@@ -2785,6 +2785,51 @@ class LuaBrain final : public Brain {
     }
     return 1;
   }
+  // wb.tameable(yards[, max]) -> places on our map within `yards` in a straight line where a beast a
+  // hunter can tame stands (an ordinary, non-exotic beast with the tameable flag), nearest first:
+  // { {entry=, x=, y=, z=, distance=, level=, min_level=}, ... }; level is the kind's highest level.
+  // From reference world data: a place may be empty on this realm. nil when the index is not installed.
+  static int l_tameable(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const ListIndex* index = ListIndex::tameable();
+    const Spawns* spawns = Spawns::get();
+    if (!index || !spawns) return 0;
+    size_t n = 0;
+    const uint32_t* kinds = index->find(0, &n);
+    if (!kinds) return 0;
+    double yards = luaL_checknumber(L, 1);
+    size_t want = static_cast<size_t>(luaL_optnumber(L, 2, 16));
+    if (want > 64) want = 64;
+    struct Hit { float d2; const SpawnPoint* p; uint32_t entry, levels; };
+    std::vector<Hit> near;
+    float reach2 = static_cast<float>(yards * yards);
+    for (size_t i = 0; i + 1 < n; i += 2) {
+      size_t count = 0;
+      const SpawnPoint* points = spawns->find(kinds[i], &count);
+      for (size_t k = 0; k < count; ++k) {
+        if (points[k].map != brain->at_map_) continue;
+        float dx = points[k].x - brain->at_x_, dy = points[k].y - brain->at_y_;
+        float d2 = dx * dx + dy * dy;
+        if (d2 <= reach2) near.push_back({d2, &points[k], kinds[i], kinds[i + 1]});
+      }
+    }
+    std::sort(near.begin(), near.end(), [](const Hit& a, const Hit& b) { return a.d2 < b.d2; });
+    if (near.size() > want) near.resize(want);
+    lua_createtable(L, static_cast<int>(near.size()), 0);
+    int k = 0;
+    for (const Hit& h : near) {
+      lua_createtable(L, 0, 7);
+      set(L, "entry", static_cast<double>(h.entry));
+      set(L, "x", static_cast<double>(h.p->x));
+      set(L, "y", static_cast<double>(h.p->y));
+      set(L, "z", static_cast<double>(h.p->z));
+      set(L, "distance", std::sqrt(static_cast<double>(h.d2)));
+      set(L, "level", static_cast<double>(h.levels & 0xff));
+      set(L, "min_level", static_cast<double>(h.levels >> 8));
+      lua_rawseti(L, -2, ++k);
+    }
+    return 1;
+  }
   // wb.quest_givers(quest) -> { {kind="creature"|"object", entry=, ender=true|false}, ... } or nil.
   static int l_quest_givers(lua_State* L) {
     const ListIndex* index = ListIndex::quest_people();
@@ -3113,7 +3158,7 @@ class LuaBrain final : public Brain {
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"casts", l_casts}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"trade_gold", l_trade_gold}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"heard", l_heard}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"flying", l_flying}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
-        {"learn_talent", l_learn_talent}, {"ground_levels", l_ground_levels}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
+        {"learn_talent", l_learn_talent}, {"ground_levels", l_ground_levels}, {"tameable", l_tameable}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     fns_.clear(), fn_names_.clear();
     for (const luaL_Reg& f : functions) {

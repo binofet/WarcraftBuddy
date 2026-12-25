@@ -191,6 +191,12 @@ const ListIndex* ListIndex::giver_quests() {
   return ok ? &index : nullptr;
 }
 
+const ListIndex* ListIndex::tameable() {
+  static ListIndex index;
+  static bool ok = index.load("tameable.bin");
+  return ok ? &index : nullptr;
+}
+
 const uint32_t* ListIndex::find(uint32_t key, size_t* count) const {
   *count = 0;
   uint32_t first = 0, n = 0;
