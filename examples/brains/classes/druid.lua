@@ -109,7 +109,8 @@ function M.support(c)
   end
   local form = c.aura(nil, "Moonkin Form")
   if form then      -- no healing in that form: leave it for someone in real trouble
-    if not wb.cancel_aura or c.mana < 0.3 or not c.hurt(0.4) or c.pressed_by_melee(8) then return false end
+    -- Nor in a burn (class.burn): the seconds out of form are the damage asked for.
+    if c.burn or not wb.cancel_aura or c.mana < 0.3 or not c.hurt(0.4) or c.pressed_by_melee(8) then return false end
     wb.cancel_aura(form.spell)
     return true
   end
