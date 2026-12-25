@@ -272,7 +272,8 @@ function M.crystals(obs, boss, stop, how)
     -- time. Only at full health, coming nearer, and awake.
     local coming = memory.gap_was and gap < memory.gap_was - 1
     memory.gap_was = gap
-    local early = weak == 0 and boss.in_combat and boss.health and boss.max_health and boss.health >= boss.max_health * 0.995 and gap < 45 and coming
+    -- (Asked "coming nearer and in a fight" it never spoke, 11:42; awake is: he looks at one of ours.)
+    local early = weak == 0 and boss.target and string.find(boss.target, "[1-9a-f]") and boss.health and boss.max_health and boss.health >= boss.max_health * 0.995 and gap < 45
     if (gap < M.NEAR or early) and weak < 8 and not (memory.used_at and obs.tick >= memory.used_at and obs.tick - memory.used_at < 6) then
       memory.used_at = obs.tick
       how.say(string.format("uses the crystal, he is %.0f yards from it%s", gap, gap >= M.NEAR and " and coming" or ""))
@@ -354,8 +355,11 @@ function M.crystals(obs, boss, stop, how)
     local on = weak > 0 and boss.target and how.tanked(boss.target) and boss.target or nil
     if on ~= memory.tank_has then memory.tank_has, memory.tank_since = on, on and obs.tick or nil end
     local wait = (obs.class == 3 or obs.class == 9) and 24 or 12
-    if not memory.tank_since or obs.tick < memory.tank_since or obs.tick - memory.tank_since < wait then
-      if memory.held_hand ~= true then memory.held_hand = true how.say(weak > 0 and "my hand is held: no tank has had him three seconds" or "my hand is held: he is strong") end
+    -- Only in his weakness. Held in his Strength too, nobody struck him at all, he went from
+    -- healer to healer away from the crystal as it was used, no weakness came, and all were dead
+    -- in thirty seconds (25 Dec 11:42).
+    if weak > 0 and (not memory.tank_since or obs.tick < memory.tank_since or obs.tick - memory.tank_since < wait) then
+      if memory.held_hand ~= true then memory.held_hand = true how.say("my hand is held: no tank has had him three seconds") end
       if obs.attacking then wb.stop_attack() end
       return true
     end
