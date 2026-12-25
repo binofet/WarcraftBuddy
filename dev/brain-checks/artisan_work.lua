@@ -322,6 +322,22 @@ do
   end
   local early, due = chosen(20, 99000), chosen(30, 99100)
   expect(early == false and due == true, "no way to a trainer before a recipe can be learned (Minor Mana Potion at 25)", tostring(early) .. " " .. tostring(due))
+  -- The near trainer has no way to it: the next, 14,000 yd off, is no answer; one 4,000 yd off is.
+  local sv0, next_at = wb.services, 14000
+  wb.services = function(flag) return flag == 0x40 and { { entry = 11, x = 30, y = 0, z = 0 }, { entry = 15, x = next_at, y = 0, z = 0 } } or {} end
+  wb.creature = function() return { subname = "Alchemy Trainer" } end
+  local function second(t)
+    skills = { { id = 171, name = "Alchemy", category = 11, value = 75, max = 75 } }
+    local s = { made = {}, failed = {}, later = { ["trainer 11"] = t + 10000, ["recipes of Alchemy"] = t + 10000 }, stat = {} }
+    for i = 1, 30 do work.town({ tick = t + i, time = (t + i) / 4, money = 100000, free_slots = 30, x = 0, y = 0, z = 0, map = 0, units = {} }, s) end
+    return s.job and s.job.entry, s.later.Alchemy
+  end
+  local far, rest = second(99200)
+  expect(far == nil and rest ~= nil, "a trainer 14,000 yd off is not set out for; asked again in an hour", far)
+  next_at = 4000
+  far = second(99300)
+  expect(far == 15, "one 4,000 yd off is", far)
+  wb.services = sv0
   recipes, bag, skills, wb.creature, wb.spell = r0, b0, k0, c0, sp0
 end
 

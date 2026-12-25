@@ -254,12 +254,16 @@ end
 -- A trainer of a profession, by the title under the name; the reference data
 -- says only that somebody teaches some craft. Titles arrive as the server
 -- answers, so nil, true means some are still unknown.
+-- None is walked further for, as residents' other teachers are not: with no way to the one 2,000 yd off, Gorfay
+-- set out from Tirisfal for Stranglethorn, 14,000 yd, again and again for its whole half hour (25 Dec).
+local TRAIN_FAR = 6000
 local function trainer_of(craft, s, obs)
   local unknown = false
   for _, p in ipairs(wb.services and wb.services(PROFESSION_TRAINER, 0, 64) or {}) do
     local c = wb.creature and wb.creature(p.entry)
     if not c then unknown = true
-    elseif string.find(c.subname or "", craft, 1, true) and not waits(s, obs, "trainer " .. p.entry) then return p end
+    elseif string.find(c.subname or "", craft, 1, true) and not waits(s, obs, "trainer " .. p.entry) and
+           travel.distance(obs, p) <= TRAIN_FAR then return p end
   end
   return nil, unknown
 end
@@ -358,13 +362,13 @@ local function choose(obs, s)
     local key = "recipes of " .. CRAFTS[line]
     local p, unknown = trainer_of(CRAFTS[line], s, obs)
     if p then return at_npc(p, "train", { craft = CRAFTS[line], recipes = names, tried = {}, key = key }) end
-    if not unknown then later(s, obs, key, 60, "no trainer of it on this map") end
+    if not unknown then later(s, obs, key, 60, "no trainer of it within reach on this map") end
   end
   local craft, k = capped()
   if craft and not waits(s, obs, craft) then
     local p, unknown = trainer_of(craft, s, obs)
     if p then return at_npc(p, "train", { craft = craft, line = k.id, max = k.max, key = craft }) end
-    if not unknown then later(s, obs, craft, 60, "no trainer of it on this map") end
+    if not unknown then later(s, obs, craft, 60, "no trainer of it within reach on this map") end
   end
   local _, blocked, whole = M.short(obs, s)
   for item, n in pairs(blocked) do
