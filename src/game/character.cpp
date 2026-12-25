@@ -1938,6 +1938,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     uint32_t h = pet->power(4);                         // Of 1,050,000: thirds.
     return h < 350000 ? 1 : h < 700000 ? 2 : 3;
   };
+  book_view_.flying = [this] {   // UNIT_FLAG_TAXI_FLIGHT, set by the server from take-off to landing.
+    const Entity* me = world_.find(self_.guid);
+    return me && (me->u32(field::UNIT_FLAGS) & 0x100000u) != 0;
+  };
   book_view_.mounted = [this] {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
