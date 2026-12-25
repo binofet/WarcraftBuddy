@@ -1195,6 +1195,23 @@ local function kill_order(obs, foes)
   if now then
     local now_kind = caller_kind(now)
     local other, why
+    -- One that summons is the head over anything that does not, whatever
+    -- ours is, at any health, hung back or not: its calls keep coming while
+    -- it lives (dga Gnomeregan 2026-12-24 19:52:31-19:54:02, a counting run
+    -- lost: a Mobile Alert System in the fight from its first second, never
+    -- the head in 90 s behind a Mechanized Sentry kept as a caller; a
+    -- Leprous pair came every ten seconds, eight pairs; three died. Thrall:
+    -- it dies first and fast).
+    local d = callers_data()
+    local function summons(u) return d and type(d[u.entry]) == "table" and d[u.entry].how == "summons" end
+    if not summons(now) then
+      for _, unit in ipairs(foes) do
+        if unit.guid ~= now.guid and summons(unit) and not class.avoided(obs, unit.guid) and (not other or unit.distance < other.distance) then
+          other, why = unit, "it summons while it lives"
+        end
+      end
+      if other then return other, why, now end
+    end
     for _, unit in ipairs(foes) do
       if unit.guid ~= now.guid and not class.avoided(obs, unit.guid) then
         local kind = caller_kind(unit)
