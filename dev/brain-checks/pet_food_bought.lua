@@ -151,4 +151,15 @@ do
   expect(#buys >= 1 and said, "bread bought for ourselves, and the line said all the same", #buys)
   wb.log = function() end
 end
+-- pet_seller is worked out once a tick (Muradin: choose() asks it for every
+-- trader): a hundred asks on one tick walk the traders once.
+do
+  local o = obs(9000)
+  local walks, was = 0, wb.item
+  errands.pet_seller(o)
+  wb.item = function(e) walks = walks + 1 return was(e) end
+  for _ = 1, 100 do errands.pet_seller(o) end
+  wb.item = was
+  expect(walks == 0, "a hundred asks on one tick: no trader walked again", walks)
+end
 if bad > 0 then error(bad .. " wrong") end

@@ -202,10 +202,32 @@ local function recover(obs)
       if type(k) == "table" and k.x and k.y and not seen[k.guid] then unseen[#unseen + 1] = k end
     end
   end
+  -- Killed by players: the ghost looks before it gets up (Thrall, 24 Dec).
+  -- Duntok rose by its body 82 s after players killed it and died to the
+  -- same ones 30 yd on. With players of the other side within 60 yd of the
+  -- body it waits: they leave, or the ghost's seven minutes run out and the
+  -- healer's sickness is taken over a third death.
+  if s.by_players and not only_body then
+    local foes = 0
+    for _, unit in ipairs(obs.units) do
+      if unit.hostile and not unit.dead and unit.is_player and
+         math.sqrt((unit.x - corpse.x) ^ 2 + (unit.y - corpse.y) ^ 2) < 60 then foes = foes + 1 end
+    end
+    if foes > 0 then
+      if not s.foes_said then
+        s.foes_said = true
+        wb.log(string.format("%d of the other side within 60 yd of the body: waiting as a ghost", foes))
+      end
+      if obs.moving then wb.stop() end
+      return
+    end
+  end
   local function clear(x, y)
     local least = 99
     for _, unit in ipairs(obs.units) do
-      if unit.hostile and not unit.dead and not unit.is_player then
+      -- Players count only after a death to players: then we rise at the
+      -- edge of the reach farthest from them.
+      if unit.hostile and not unit.dead and (not unit.is_player or s.by_players) then
         least = math.min(least, math.sqrt((unit.x - x) ^ 2 + (unit.y - y) ^ 2))
       end
     end
@@ -232,7 +254,7 @@ local function recover(obs)
   end
   -- Up by the body after all where we died twice: at the edge of the reach,
   -- the side with the most room, not in their camp again.
-  if not s.spot and (clear(obs.x, obs.y) < 25 or (only_body and s.again3)) then
+  if not s.spot and (clear(obs.x, obs.y) < 25 or (only_body and s.again3) or (s.by_players and clear(obs.x, obs.y) < 99)) then
     local around = {}
     for i = 0, 11 do
       local x, y = corpse.x + 26 * math.cos(i * math.pi / 6), corpse.y + 26 * math.sin(i * math.pi / 6)
@@ -1269,6 +1291,7 @@ local function live(obs, side)
   if s.died then s.revived = obs.tick end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
   s.crowded, s.ground_said, s.body_said, s.unseen_said = nil, nil, nil, nil
+  s.by_players, s.foes_said = nil, nil
   if flee(obs, side) then return "travel" end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
@@ -1431,6 +1454,7 @@ local function witness(obs)
     -- Twice killed by players near a town (Tarren Mill, among Tirion's
     -- residents): another town of our level for an hour.
     if f and f.players then
+      s.by_players = true          -- for the ghost (recover): it looks before it gets up
       for _, hub in ipairs(M.side and M.side.hubs or {}) do
         if hub.map == obs.map and math.abs(hub.x - obs.x) < 800 and math.abs(hub.y - obs.y) < 800 then
           -- Two within the hour (Thrall: two days apart is no reason to leave;

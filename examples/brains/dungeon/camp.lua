@@ -613,8 +613,10 @@ function M.short(obs, any_purse)
   end
   local sub, kinds = nil, nil
   if obs.class == 3 then sub, kinds = ammo_kind(obs) end
-  if sub and money > 300 and ammo_left(obs, sub) < 1000 then   -- a run takes up to about 650
-    list[#list + 1] = { kind = "a", list = kinds, have = function(o) return ammo_left(o, sub) end, want = 2000 }
+  -- A run takes about 1700 (dgh Gnomeregan 2026-12-24: Ragsyn's 1615 gone
+  -- in 105 minutes, before the last boss; Thrall: 3000). Asked below 2000.
+  if sub and money > 300 and ammo_left(obs, sub) < 2000 then
+    list[#list + 1] = { kind = "a", list = kinds, have = function(o) return ammo_left(o, sub) end, want = 3000 }
   end
   -- Below M.potions, up to it; only with a purse that bears it (a potion
   -- costs a few silver). Below one was too late: Degmir set out for
