@@ -467,6 +467,14 @@ local function swim_leg(obs, place)
     memory.swim_no = { key = key }
     say(obs, string.format("swim: not to %.0f %.0f %.0f: %s", place.x, place.y, place.z, tostring(why)))
   end
+  -- A wall, and we in the same water: under it, if the water goes there. The
+  -- cells farther along our way round by the water will do as well.
+  if string.find(tostring(why), "a wall is in the way", 1, true) then
+    local ld, later = memory.landing, {}
+    local route = type(ld) == "table" and type(ld.route) == "table" and type(ld.at) == "number" and ld.route or {}
+    if route[ld and ld.at] == place then for k = ld.at + 1, #route do later[#later + 1] = route[k] end end
+    if include("dive").start(obs, place, later, say) then return true end
+  end
   return false
 end
 
@@ -5802,7 +5810,9 @@ local function clear(obs, foes, goal)
      type(ld.x) == "number" and not near(obs, ld, 3) and not goal then
     set_phase(obs, "walk")
     if route then
-      while ld.at < #route and type(route[ld.at]) == "table" and near(obs, route[ld.at], 4) do ld.at = ld.at + 1 end
+      for k = #route - 1, ld.at, -1 do   -- the farthest we are at: a dive may pass some by
+        if type(route[k]) == "table" and type(route[k].x) == "number" and near(obs, route[k], 4) then ld.at = k + 1 break end
+      end
       local p = route[ld.at]
       if type(p) == "table" and type(p.x) == "number" then return go(obs, p, "across the water") end
     end
@@ -7669,6 +7679,7 @@ function decide(obs)
     memory.dry_ticks = (type(memory.dry_ticks) == "number" and memory.dry_ticks or 0) + 1
     if memory.dry_ticks >= 8 then memory.breath_said, memory.breath_out, memory.dive_at = nil, nil, nil end
   end
+  if include("dive").step(obs, say) then return end
   if wb.swimming and not obs.dead and not obs.ghost then
     -- Ground only where no deep water lies over us (client 441b460:
     -- wb.water; dgh BFD 04:27: "ground" kept at the surface of the lake, and
