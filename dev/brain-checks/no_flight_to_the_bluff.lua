@@ -1,5 +1,5 @@
--- No flight to the top of Thunder Bluff for a place below it: only lifts lead
--- down (world/travel.lua, plan and reaches). From up there flights are taken.
+-- No flight to the top of Thunder Bluff for a place below it where its lifts do
+-- not carry us (world/travel.lua, plan and reaches). From up there flights are taken.
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local NODES = {
@@ -12,11 +12,11 @@ function include(n)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
   return inc[n]
 end
-local function world(known)
+local function world(known, carried)
   inc, asked, moved, memory = {}, nil, nil, { travel = { air = { known = {}, asked = {} } } }
   for _, n in ipairs(NODES) do if known[n.id] then memory.travel.air.known[n.id] = n end end
-  wb = setmetatable({ log = function() end, ground_levels = function() return 5, 5 end, taxi_nodes = function(map) return map == 1 and NODES or {} end,
-    path = function(x, y, z) return { points = { { x, y, z } } } end, taxi = function() end, taxi_board = function() end,
+  wb = setmetatable({ log = function() end, quest = function() return { level = 26, players = carried and 0 or nil } end, ground_levels = function() return 5, 5 end, taxi_nodes = function(map) return map == 1 and NODES or {} end,
+    path = function(x, y, z) return { points = { { x, y, z } }, length = 3000 } end, taxi = function() end, taxi_board = function() end,
     taxi_ask = function(g) asked = g end, move_to = function(x, y) moved = { x = x, y = y } return true end }, { __index = function() return function() end end })
   return include("travel")
 end
@@ -37,4 +37,6 @@ expect(bound(T, obs(-1197, 26, 177), { map = 1, x = -2300, y = -2000, z = 95 }) 
 T = world(all)
 T.to(obs(-1500, -600, 0), { map = 1, x = -5400, y = -2400, z = 90 }, 5)
 expect(not (moved and math.abs(moved.x + 1197) < 20), "below the bluff: not to its flight master", moved and moved.x)
+T = world(all, true)
+expect(bound(T, obs(-5407, -2419, 90), BLOODHOOF) == 22, "where lifts carry us: to the bluff, and down by one", memory.travel.air.ask and memory.travel.air.ask.fly)
 if bad > 0 then error(bad .. " wrong") end

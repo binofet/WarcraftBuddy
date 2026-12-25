@@ -27,7 +27,7 @@ M.PLACES = {
            [1] = { 8629, 8631, 8632, 47100 }, [2] = { 18766, 18767, 18902 } },
   [5] = { trainer = 4773, seller = 4731, map = 0, x = 2254, y = 318, z = 35, at = "Brill", [1] = { 13331, 13332, 13333, 46308 }, [2] = { 13334, 18791, 47101 } },
   [6] = { trainer = 3690, seller = 3685, map = 1, x = -2276, y = -400, z = -9, at = "Bloodhoof Village",
-          -- Up on Thunder Bluff there is no way down but the lifts, which we cannot ride: by a flight (down_from).
+          -- Up on Thunder Bluff there is no way down but the lifts; where those do not carry us, by a flight (down_from).
           master = { map = 1, x = -1197, y = 29, z = 177, at = "the flight master of Thunder Bluff" }, [1] = { 15277, 15290, 46100 }, [2] = { 18793, 18794, 18795 } },
   [7] = { trainer = 7954, seller = 7955, map = 0, x = -5457, y = -618, z = 394, at = "Kharanos", [1] = { 8563, 8595, 13321, 13322 }, [2] = { 18772, 18773, 18774 } },
   [8] = { trainer = 7953, seller = 7952, map = 1, x = -853, y = -4885, z = 22, at = "Sen'jin Village", [1] = { 8588, 8591, 8592 }, [2] = { 18788, 18789, 18790 } },
@@ -339,7 +339,7 @@ function M.step(obs, go)
   local d = math.sqrt((place.x - obs.x) ^ 2 + (place.y - obs.y) ^ 2)
   if d < 40 then return deal(obs, s, t, w, place, go) end
   t.walked = t.walked + 1
-  local by = place.master and on_the_bluff(obs) and down_from(obs, place) or place
+  local by = place.master and on_the_bluff(obs) and not include("lifts").ride_them() and down_from(obs, place) or place
   if by ~= place and t.down_said ~= by.at then t.down_said = by.at wb.log("riding: down from here by " .. by.at) end
   local where = go(obs, { map = by.map, x = by.x, y = by.y, z = by.z }, 15)
   if where == "there" and by == place.master then       -- beside him: his answer takes a moment

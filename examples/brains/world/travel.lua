@@ -1028,10 +1028,22 @@ local function chart(obs)
   return list
 end
 
--- On top of Thunder Bluff: only its lifts lead down, and those we cannot ride
--- yet. (Undercity has a way out on foot.)
+-- Artisans and dungeon parties include this file as "world/travel", from a
+-- folder where "lifts" alone is not found.
+local lift_rule
+local function lifts()
+  if not lift_rule then
+    local ok, found = pcall(include, "lifts")
+    if not ok or type(found) ~= "table" then found = include("world/lifts") end
+    lift_rule = found
+  end
+  return lift_rule
+end
+
+-- On top of Thunder Bluff, for one its lifts do not carry (a client that shows
+-- none): no way down. (Undercity has a way out on foot.)
 local function bluff(map, p)
-  return map == 1 and p.x > -1550 and p.x < -880 and p.y > -420 and p.y < 420 and (p.z or 999) > 100
+  return map == 1 and p.x > -1550 and p.x < -880 and p.y > -420 and p.y < 420 and (p.z or 999) > 100 and not lifts().ride_them()
 end
 
 local function plan(obs, a, place)
@@ -1164,6 +1176,13 @@ function M.reaches(obs, place)
 end
 
 -- Takes the tick ("going") or leaves it to the walk (nil).
+function M.lifts_carry() return lifts().ride_them() end
+
+-- By a lift where that is the way or much the shorter one (lifts.lua), else on foot.
+local function walk_on(obs, place, within)
+  return lifts().to(obs, place, within, walk) or walk(obs, place, within)
+end
+
 local function flight(obs, place)
   if not wb.taxi_board or not wb.taxi_ask or obs.in_combat or obs.dead or obs.ghost then return nil end
   if place.map and place.map ~= obs.map then return nil end
@@ -1280,7 +1299,7 @@ local function flight(obs, place)
         grounded(obs, a, "no flight master at " .. tostring(from.name))
         return nil
       end
-      local how = walk(obs, his and { map = obs.map, x = his.x, y = his.y, z = his.z } or
+      local how = walk_on(obs, his and { map = obs.map, x = his.x, y = his.y, z = his.z } or
                             { map = from.map, x = from.x, y = from.y, z = from.z }, his and 4 or 10)
       if how == "going" then return "going" end
       if how ~= "there" then grounded(obs, a, "no way to " .. tostring(from.name) .. ": " .. tostring(how)) return nil end
@@ -1581,10 +1600,18 @@ function M.tunnel(obs)
   return true
 end
 
+local function s_lift(place)
+  local l = memory.travel and memory.travel.lifts
+  local r = type(l) == "table" and l.ride
+  return type(r) == "table" and r.x and flat(r.x, r.y, place.x, place.y) <= 40
+end
+
 function M.to(obs, place, within)
   if M.flying(obs) then return "going" end
   if not M.homing(obs) then
-    local how = M.by_portal(obs, place) or to_tunnel(obs, place) or flight(obs, place) or across(obs, place, within)
+    local way = s_lift(place) and lifts().to(obs, place, within, walk)      -- a lift chosen for this goal: held to
+    if way then return way end
+    local how = M.by_portal(obs, place) or to_tunnel(obs, place) or flight(obs, place) or lifts().to(obs, place, within, walk) or across(obs, place, within)
     if how then return how end
   end
   return walk(obs, place, within)

@@ -417,10 +417,11 @@ local function turn_in(obs, npc, id)
   return true
 end
 
--- Places the paths cannot reach yet: Thunder Bluff's top, above lifts (no
--- transports in the harness). A quest handed in only there is not worth taking.
+-- Places the paths do not reach: Thunder Bluff's top, above its lifts. Open
+-- where lifts carry us (lifts.lua), else a quest handed in only there is not worth taking.
 local OUT_OF_REACH = { { map = 1, x1 = -1500, x2 = -950, y1 = -350, y2 = 350, z = 80 } }
 local function out_of_reach(map, p)
+  if include("lifts").ride_them() then return false end
   for _, box in ipairs(OUT_OF_REACH) do
     if map == box.map and p.x > box.x1 and p.x < box.x2 and p.y > box.y1 and p.y < box.y2 and (p.z or 0) > box.z then
       return true
@@ -1279,6 +1280,15 @@ local function shelved(obs, quest)
   return facts ~= nil and facts.level > obs.level + (company(obs) and 2 or 1)
 end
 
+-- What a quest in the log has so far, all its objectives together.
+local function had(obs, id)
+  local sum = 0
+  for _, quest in ipairs(obs.quests) do
+    if quest.id == id then for _, o in ipairs(quest.objectives or {}) do sum = sum + (o.have or 0) end end
+  end
+  return sum
+end
+
 -- Far work (M.far_work) we could not get to: that quest's rests for an hour, all
 -- its places, for each asked in turn costs the planner a long route.
 M.far_work = false
@@ -1766,6 +1776,7 @@ local function round(obs, go)
           -- one town or the next for hours (25 Dec).
           if not quest.complete and d > 1500 then
             local rest = q.work_off and q.work_off[quest.id]
+            if rest and q.work_had and q.work_had[quest.id] and had(obs, quest.id) > q.work_had[quest.id] then rest = nil end    -- something was gained there
             if M.far_work and d <= 4000 and facts and (facts.level or 0) > 0 and facts.level <= obs.level and
                not (rest and obs.tick < rest and rest - obs.tick <= 14400) and (not work_d or d < work_d) then
               work_d = d
@@ -1974,6 +1985,16 @@ local function round(obs, go)
     q.trip = nil
   end
   if goal.distant and state ~= "there" then far_off(obs, q, goal, "no way on") end
+  -- There: with nothing gained by it, not again for an hour. Dunzin (27) flew
+  -- between Ratchet, where quest 1221 was given and marked, and its home in
+  -- Splintertree Post fifteen times in an hour, 640 copper each and no
+  -- experience; the quest's work is in a dungeon (25 Dec).
+  if goal.distant and state == "there" then
+    q.work_off = q.work_off or {}
+    q.work_off[goal.quest] = obs.tick + 14400
+    q.work_had = q.work_had or {}
+    q.work_had[goal.quest] = had(obs, goal.quest)
+  end
   local wait = state == "stuck" and 2400 or 720
   -- Still ours when we come again, or no way there at all: rarer each time, to an hour.
   if goal.complete and (state == "there" or state == "stuck") then
