@@ -50,6 +50,10 @@ local function wanted(obs, m)
   local g = GROUP[obs.class]
   if g then
     if g.mana and BLOWS[class_of(m)] or has(m.guid, g[1], g[2]) then return nil end
+    -- Without the reagent left the single one, which needs none: both priests of a half had no
+    -- Sacred Candle, five stood without Fortitude and the raid waited seven minutes (25 Dec 03:20).
+    local _, left = M.low(obs)
+    if left == 0 and camp.known(g[2]) then return g[2] end
     return camp.known(g[1]) and g[1] or g[2]
   end
   if obs.class ~= 2 then return nil end
