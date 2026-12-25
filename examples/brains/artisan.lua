@@ -200,7 +200,7 @@ local function node_in_sight(obs, s, have)
 end
 
 -- The nearest place not visited lately where one of the kinds `want` picks grows.
-local function nearest(obs, s, have, want, within, roam)
+local function nearest(obs, s, have, want, within, roam, fair)
   local best, far = nil, within or math.huge
   for name, kind in pairs(NODES) do
     local value = have[kind[1]]
@@ -213,7 +213,7 @@ local function nearest(obs, s, have, want, within, roam)
             if d < far and (not s.origin or apart(s.origin, p) <= (roam or ROAM)) then
               local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
               local seen = s.visited[key]
-              if not (seen and obs.tick < seen) and safe(obs, p) and not sunk(p) then
+              if not (seen and obs.tick < seen) and (not fair or fair(p) == "ours") and safe(obs, p) and not sunk(p) then
                 best, far = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key, name = name }, d
               end
             end
@@ -225,13 +225,31 @@ local function nearest(obs, s, have, want, within, roam)
   return best
 end
 
+-- Whether ground is the other side's: the inn nearest to it is theirs. For a far way only; about our own town the
+-- creatures' levels do (safe). The nearest Silverleaf to a Horde alchemist in Arathi grows in Loch Modan. nil
+-- without the harness's word of whose an inn is: then nobody goes far.
+local function whose_ground()
+  if not (wb.services and rawget(wb, "friendly")) then return nil end
+  local inns = wb.services(0x10000, 0, 16) or {}
+  return function(p)
+    local near, least
+    for _, c in ipairs(inns) do
+      if c.x and c.y and c.faction then
+        local d = apart(c, p)
+        if not least or d < least then near, least = c, d end
+      end
+    end
+    return near and wb.friendly(near.faction) and "ours" or "theirs"
+  end
+end
+
 -- Where to gather next: what the potions lack, else what teaches, else anything.
 -- What the better potions lack (a plant that asks some skill) goes before the
 -- commonest within WORTH yards: 23 of 29 plants picked in an hour were
 -- Silverleaf and Peacebloom, which make the least potion (Arlen, 24 Dec).
 -- Before both: the one plant that holds up a potion whose other plants we have (work.scarce).
 -- Where none of it grows within ROAM, it is gone for as far as FAR while enough of the free time is left, and
--- the work goes on from there: two whose half hours began in Arathi, with 50 and 41 Briarthorn and no Silverleaf
+-- the work goes on from there, never on the other side's ground: two whose half hours began in Arathi, with 50 and 41 Briarthorn and no Silverleaf
 -- within 3,000 yd, brewed nothing in an hour (25 Dec).
 -- Whatever stands in sight on the way is picked all the same.
 local function next_place(obs, s, have, left)
@@ -241,8 +259,9 @@ local function next_place(obs, s, have, left)
   -- A far way that came to nothing (no way there, a death): the ground is where we stand, not where we meant to be.
   if left and s.origin and apart(obs, s.origin) > ROAM then s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z } end
   local place = next(scarce) and nearest(obs, s, have, held_up)
-  if not place and next(scarce) and left and left >= FAR_TIME then
-    place = nearest(obs, s, have, held_up, nil, FAR)
+  local whose = not place and next(scarce) and left and left >= FAR_TIME and whose_ground()
+  if whose then
+    place = nearest(obs, s, have, held_up, nil, FAR, whose)
     if place then
       wb.log(string.format("artisan: far for %s, %.0f yd, %.0f min left", place.name, apart(obs, place), left / 60))
       s.origin = { map = place.map, x = place.x, y = place.y, z = place.z }

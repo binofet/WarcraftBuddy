@@ -246,6 +246,14 @@ do
     return memory.artisan.place and memory.artisan.place.name, memory.artisan.origin.x
   end
   local where
+  local sv1, inn_at = wb.services, 3000
+  wb.services = function(flag, ...) return flag == 0x10000 and { { entry = 1, faction = 1, x = 0, y = 0, z = 0 }, { entry = 2, faction = 2, x = inn_at, y = 0, z = 0 } } or sv1(flag, ...) end
+  got = far_to(3700, 1500)
+  expect(got == "Briarthorn", "nobody to say whose an inn is: not that far", got)
+  wb.friendly = function(f) return f == 1 end
+  got = far_to(3700, 1500)
+  expect(got == "Briarthorn", "by the other side's inn: not gone for", got)
+  inn_at = 9000
   got, where = far_to(3700, 1500)
   expect(got == "Silverleaf" and where == 3700, "Silverleaf 3,700 yd off, 25 minutes left: gone for, and the ground is there", tostring(got) .. " " .. tostring(where))
   memory.artisan.visited[memory.artisan.place.key], memory.artisan.place, memory.artisan.looked = tick + 9999, nil, nil
@@ -262,6 +270,7 @@ do
   expect(got == "Briarthorn", "5,200 yd: too far for anybody", got)
   got = far_to(3700, 1500, { [2447] = 20, [2450] = 30, [765] = 9 })
   expect(got == "Briarthorn", "with a lot's worth of it held: no far way", got)
+  wb.services, wb.friendly = sv1, nil
   recipes, spawns, skills, wb.object = was, {}, {}, object
   NAMES[2447], NAMES[765], NAMES[118], NAMES[858] = names[1], names[2], names[3], nil
 end
