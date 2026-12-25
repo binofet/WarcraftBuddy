@@ -790,8 +790,48 @@ local function going_out(obs)
   return st.phase == "leave" or (st.map ~= nil and st.map ~= obs.map)
 end
 
+-- Leaving by the hearthstone, where the instance's row says the exit cannot
+-- be walked to from this height (instances.lua, hearth_out = { above = z }).
+-- Out of a fight, standing: the stone is used, fifteen seconds allowed for
+-- its cast, three tries; refused three times (its hour not over), the walk
+-- to the exit is tried as before and the standstill alarm asks for us.
+-- True while it holds this tick.
+local function hearth_out(obs)
+  local h = here and here.hearth_out
+  if type(h) ~= "table" or type(h.above) ~= "number" or obs.map ~= here.map or type(obs.z) ~= "number" or obs.z <= h.above then return false end
+  if obs.in_combat or obs.dead or obs.ghost then return false end
+  local m = memory.hearth
+  if type(m) ~= "table" or type(m.at) ~= "number" or type(m.n) ~= "number" or obs.tick < m.at or obs.tick - m.at > 2400 then m = { at = -1000, n = 0 } end
+  if m.n >= 3 then
+    if not m.said then
+      m.said = true
+      say(obs, "the hearthstone did not take us out in three tries (its hour not over?): the walk to the exit instead")
+    end
+    m.at = obs.tick   -- stays given up for this leaving
+    memory.hearth = m
+    return false
+  end
+  if obs.tick - m.at < 60 then   -- pressed: the cast runs
+    memory.hearth = m
+    memory.waited = obs.tick
+    return true
+  end
+  local stone
+  for _, item in ipairs(obs.items or {}) do
+    if item.entry == 6948 and item.guid then stone = item break end
+  end
+  if not stone then return false end
+  if obs.moving then wb.stop() memory.hearth = m return true end
+  if m.n == 0 then say(obs, string.format("no way on foot from here (z %.0f, above %.0f) to the exit: out by the hearthstone, then the walk back", obs.z, h.above)) end
+  wb.use_item(stone.guid)
+  memory.hearth = { at = obs.tick, n = m.n + 1 }
+  memory.waited = obs.tick
+  return true
+end
+
 local function through(obs, door, back, why)
   why = why or "through a door"
+  if here and door == here.exit and hearth_out(obs) then return end
   if here and door == here.exit then memory.out_at = obs.tick end
   local key = why .. string.format(" %.0f %.0f", door.x, door.y)
   -- Said when the caller or door changes, or after twenty seconds with no
