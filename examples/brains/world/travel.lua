@@ -1118,16 +1118,25 @@ end
 -- The keep of Stormwind: a seam on the stairs at -8469 416. Milton Sheaf
 -- (quest 343) stands behind it, and from the city the planner led 2,280 yd to
 -- the spot 62 yd under him, again and again (52 newcomers held it, 25 Dec).
+-- A portal is such a gap too: `enter` and `leave` are walked into, and the
+-- server sets us down at `into` and at `out`. The mage tower of Stormwind:
+-- Jennea Cannon (quests 1860 and 1919) stands in the sanctum below it, and
+-- every way by the map ended 30 yd over her.
 local GAPS = {
   { name = "the stairs of Stormwind Keep", map = 0,
     out = { x = -8472, y = 416, z = 112.2 }, into = { x = -8465, y = 419.2, z = 113.8 },
     walked = "Elnzin, 25 Dec 2026, in 12:51:12 and out 12:52:16" },
+  { name = "the portal of Stormwind's mage tower", map = 0,
+    enter = { x = -9017.1, y = 877, z = 148.6 }, into = { x = -9018.6, y = 887.7, z = 29.6 },
+    leave = { x = -9020.4, y = 889.1, z = 29.6 }, out = { x = -9015.8, y = 874.9, z = 148.6 },
+    walked = "Elnzin, 25 Dec 2026, in 12:59:38 and out 13:00:00" },
 }
 M.gaps = GAPS   -- for dev/brain-checks/gaps.lua
 local GAP_REACH = 150         -- yards: what lies behind a gap lies within this of it
 local SIDE_FOR = 240          -- ticks: which side a place is on is believed this long
 local SIDE_WAIT = 40          -- ticks: the planner's answer is waited for so long
 local STEP_FOR = 40           -- ticks: a crossing not done by then has failed
+local PORTAL_FOR = 20         -- ticks: stood in a portal so long and still here: it does not carry us
 
 -- Behind the gap: a whole way from its inner end. true, false, or nil while
 -- the planner works. `from_us`: asked for where we stand, else for `p`.
@@ -1168,6 +1177,32 @@ function M.gap_to(obs, place)
   return false
 end
 
+local function rest_gap(obs, s, gap, why)
+  s.crossing, s.side_us, s.portal = nil, nil, nil
+  s.gap_rest = type(s.gap_rest) == "table" and s.gap_rest or {}
+  s.gap_rest[gap.name] = obs.tick + 2400
+  wb.log(why)
+end
+
+-- Through a portal: the server moves us in the middle of the walk to it, so
+-- where we are set down is what says that we are through.
+local function through_portal(obs, s, gap, inward)
+  local to = inward and gap.into or gap.out
+  if flat(obs.x, obs.y, to.x, to.y) < 8 and math.abs(obs.z - to.z) < 8 then
+    s.side_us = { gap = gap.name, x = obs.x, y = obs.y, at = obs.tick, inside = inward }
+    s.x, s.portal = nil, nil
+    wb.log("through " .. gap.name)
+    return nil
+  end
+  local from = inward and gap.enter or gap.leave
+  local how = walk(obs, { map = gap.map, x = from.x, y = from.y, z = from.z }, 1.5)
+  if how ~= "there" then s.portal = nil return how end
+  if type(s.portal) ~= "number" or obs.tick < s.portal then s.portal = obs.tick end
+  if obs.tick - s.portal < PORTAL_FOR then return "going" end
+  rest_gap(obs, s, gap, gap.name .. " does not carry us: rested ten minutes")
+  return nil
+end
+
 -- Over a gap that lies between us and the place: to its near end by the map,
 -- straight across, and the way is planned anew from there. nil: no such gap.
 local function across(obs, place, within)
@@ -1194,6 +1229,7 @@ local function across(obs, place, within)
   local gap, inward = M.gap_to(obs, place)
   if gap == nil then return "going" end
   if not gap then return nil end
+  if gap.enter then return through_portal(obs, s, gap, inward) end
   local from, to = inward and gap.out or gap.into, inward and gap.into or gap.out
   if flat(obs.x, obs.y, from.x, from.y) > 1.5 or math.abs(obs.z - from.z) > 4 then
     local how = walk(obs, { map = gap.map, x = from.x, y = from.y, z = from.z }, 1.5)
