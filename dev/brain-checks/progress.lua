@@ -75,6 +75,15 @@ for i = 1, 5 do
                  health = 13945, max_health = 13945, x = 5 + i, y = 0, z = 0, distance = 5 + i, unit_flags = 0, level = 83 }
 end
 expect(field.crowd(o, 45) == 0, "five [DND] markers: a crowd of none", field.crowd(o, 45))
+-- 2b. Another player's pet, its master not flagged for fighting (0x8 without
+-- 0x1000), is no foe; flagged, it is; a creature's own guardian (no 0x8) is.
+do
+  local function pet(flags) return { guid = "F14000028100131E", entry = 1863, name = "Succubus", hostile = true, dead = false, is_player = false,
+                                     health = 779, max_health = 779, level = 21, distance = 2, x = 1, y = 0, z = 0, unit_flags = flags } end
+  expect(field.real(pet(0x8)) == false, "a player's pet, not flagged for fighting: no foe")
+  expect(field.real(pet(0x1008)) == true, "a player's pet flagged for fighting: a foe")
+  expect(field.real(pet(0)) == true, "a creature's own guardian: a foe")
+end
 
 -- 3. Pacing eleven yards with nothing pulled for ten minutes: said, with
 -- what we were about, and the stop given up the second time.
