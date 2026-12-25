@@ -609,6 +609,34 @@ do
   wb.kept, wb.keep = real_kept, real_keep
 end
 
+-- Flight paths (flights.lua): in the air nothing else is asked; a flight master passed is the tick's; a fault costs none.
+do
+  local fl = inc.flights or include("flights")
+  local em = inc.emotes or include("emotes")
+  local real_flying, real_learn, real_tick = fl.flying, fl.learn, em.tick
+  local real_kept, real_keep, box = wb.kept, wb.keep, {}
+  wb.kept = function() return box end
+  wb.keep = function(t) box = t return true end
+  local learns, ticks = 0, 0
+  em.tick = function() ticks = ticks + 1 return false end
+  fl.learn = function() learns = learns + 1 return false end
+  fl.flying = function() return true end
+  decide(at(9310, INN.x, INN.y))
+  expect(learns == 0, "in the air: nothing of the town's is begun", learns)
+  fl.flying = function() return false end
+  decide(at(9311, INN.x, INN.y))
+  expect(learns == 1, "on the ground: a flight master passed is looked for", learns)
+  fl.flying = function() error("no board") end
+  local real_log, faults = wb.log, 0
+  rawset(wb, "log", function(t) if string.find(t, "resident: flights: ", 1, true) then faults = faults + 1 end end)
+  local ok1 = pcall(decide, at(9312, INN.x, INN.y))
+  local ok2 = pcall(decide, at(9313, INN.x, INN.y))
+  rawset(wb, "log", real_log)
+  expect(ok1 and ok2 and faults == 1 and learns == 3, "a fault in flights: no error, said once, the tick goes on", tostring(ok1) .. " " .. faults .. " " .. learns)
+  fl.flying, fl.learn, em.tick, memory.flights_fault = real_flying, real_learn, real_tick, nil
+  wb.kept, wb.keep = real_kept, real_keep
+end
+
 -- The towns to leave for (life.lua leave_zone, side.towns): our own side's inns on this map,
 -- on wb.friendly's word, with the levels of the ground round them; none without that word.
 do

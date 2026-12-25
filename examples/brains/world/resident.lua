@@ -24,6 +24,7 @@ local market = include("market")
 local combat = include("combat")
 local artisan = include("artisan")
 local emotes = include("emotes")
+local flights = include("flights")
 -- Where we died twice, were mobbed, or players hold the field, an artisan does not gather or go to the post either.
 artisan.deadly = quest.deadly
 local rally = include("rally")
@@ -692,6 +693,17 @@ local function brewing_time(obs, ahead)
   return (math.floor((obs.time + (ahead or 0)) / 1800) + sum) % 2 == 0
 end
 
+-- A call into flights.lua; a fault in it is said once and takes no tick.
+local function flight(f, obs)
+  local fine, got = pcall(f, obs)
+  if fine then return got end
+  if memory.flights_fault ~= tostring(got) then
+    memory.flights_fault = tostring(got)
+    wb.log("resident: flights: " .. tostring(got))
+  end
+  return false
+end
+
 local function steps(obs)
   if memory.resting then return "resting" end
   -- What an alchemist does not sell, in the off half hour too, looked at every five seconds.
@@ -774,6 +786,9 @@ local function steps(obs)
     supply.want(obs, { heal = 5, mana = 5, keep = keep, gear = function(entry) return gear_gain(obs, entry) end })
     if (memory.supply and memory.supply.orders and #memory.supply.orders or 0) > before then r.ordered = obs.time end
   end
+  -- A flight master of ours within 60 yd, not asked yet: asked in passing, so his node is
+  -- known (a character flies only between nodes it has asked at; Thrall, 25 Dec).
+  if flight(flights.learn, obs) then return "flight master" end
   if inn and post(obs, inn) then return "post" end
   if inn and convalesce(obs, inn) then return "convalesce" end
   if inn and not store().home_done then
@@ -810,6 +825,8 @@ function decide(obs)
     memory.emotes_fault = tostring(why)
     wb.log("resident: emotes: " .. tostring(why))
   end
+  -- In the air on a flight path (flights.lua): the server carries us, nothing is pressed.
+  if flight(flights.flying, obs) then return end
   local took = steps(obs)
   local r = memory.rally
   local id = r and r.run and r.call and r.call.id
