@@ -4178,7 +4178,7 @@ local function lead_inside(obs, foes)
       if memory.phase ~= "walk" then set_phase(obs, "walk") end
       return go(obs, { x = g.x, y = g.y, z = g.z })
     end
-    if memory.route_foe then memory.route_foe = nil say(obs, "ROUTE clear: no such one alive on the runner's way") end
+    if his and memory.route_foe then memory.route_foe = nil say(obs, "ROUTE clear: no such one alive on the runner's way") end
   end
   -- A boss that walks about is not let into another fight: Lucifron and his
   -- two guards came into the first pack of core hounds and it was over (10:44).

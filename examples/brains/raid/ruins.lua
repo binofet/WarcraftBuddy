@@ -402,6 +402,21 @@ function M.crystals(obs, boss, stop, how)
       if flat(to, boss) > M.NEAR - 3 and flat(obs, spot) > 2 then how.go(spot) return true end
     end
   end
+  -- The tanks he does not look at go before him on that way, hands off him, once the walk is due:
+  -- each led him some yards while three struck him from behind and won him back, so that in a
+  -- whole weakness he came thirty yards of 135, the runner stood waiting at the crystal, and with
+  -- nobody dead and him at 68% his Strength came back (25 Dec 13:38:30 to 13:39:15).
+  local held = memory.used_seen and obs.tick >= memory.used_seen and obs.tick - memory.used_seen < 28
+  if weak > 0 and c and how.role == "tank" and boss.target ~= obs.guid and not held then
+    local d = flat(c, boss)
+    if d > M.NEAR + 6 and weak <= d / 5 + 12 then
+      local on = math.min(15, d)
+      local p = { x = boss.x + (c.x - boss.x) / d * on, y = boss.y + (c.y - boss.y) / d * on, z = c.z }
+      if memory.before_him ~= c.guid then memory.before_him = c.guid how.say(string.format("I go before him to the next crystal, %.0f yards: hands off him", d)) end
+      if flat(obs, p) > 4 then how.go(p) elseif obs.moving then how.stand() end
+      return true
+    end
+  end
   -- One brings him, the runner waits at the next crystal, and nobody else walks for the walk's
   -- sake: when all of us walked, a fire weakness took four points off him (25 Dec 12:43). Those
   -- who strike or mend from afar stay where they are while he is within twenty-eight yards;
