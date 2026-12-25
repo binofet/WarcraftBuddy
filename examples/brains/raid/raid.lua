@@ -2295,7 +2295,10 @@ local function aloft(obs, foes, orders)
         if data.idle[u.entry] and (u.distance or 99) <= 34 and (not larva or u.distance < larva.distance) then larva = u end
       end
     end
-    if larva then
+    -- The hunters only, of those who shoot or cast: with all ten turned to each larva the mages
+    -- lost seven of sixty seconds on her to two larvae that fell in four (25 Dec 04:50); the blades
+    -- have it first of all, and a hunter's shot needs no cast.
+    if larva and obs.class == 3 then
       air_note(obs, up, "at her larva first")
       if memory.going then stand(obs) end
       combat.fight(obs, larva)
