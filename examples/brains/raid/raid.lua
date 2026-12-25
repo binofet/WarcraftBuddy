@@ -3328,11 +3328,15 @@ local function lead_fight(obs, foes)
   if memory.phase == "pull" and memory.anchor then
     for _, u in ipairs(foes) do
       local s = is_boss(u.entry)
-      if s and s.before then
+      -- The same for one who must be fought alone, fetched by himself: woken with one blow and
+      -- led eighty yards, he left the leader for a healer, three tanks went to him where he stood
+      -- and died there, "it cannot be fetched" (25 Dec 08:48). Three seconds of blows first.
+      local lone = not s and data.alone[u.entry or 0] and #foes == 1
+      if s and s.before or lone then
         local won = memory.won
         if not won or won.guid ~= u.guid or obs.tick < won.last or obs.tick - won.last > 120 then won = { guid = u.guid, n = 0, last = obs.tick } memory.won = won end
         if u.target == obs.guid and brace(obs) then won.last = obs.tick return end
-        if won.n < 16 then
+        if won.n < (lone and 12 or 16) then
           if u.distance < 7 then won.n = won.n + 1 end
           won.last, memory.since = obs.tick, obs.tick
           if obs.moving and memory.going then stand(obs) end
