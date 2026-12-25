@@ -403,6 +403,25 @@ do
   expect(looks > 0 and looks <= 11, "eighty ticks of a walk with nobody about: the units looked over ten times", looks)
 end
 
+-- A long trip whose walk is not halved, but quicker by over a minute in the
+-- air: flown (Wynnus, Menethil to Southshore, 2,100 yd less, walked it all).
+setup({ [4] = true, [2] = true })
+t = 1000
+run({ map = 0, x = 6500, y = 0, z = 0 }, 60)
+expect(#flights == 1 and flights[1] == 4, "3,600 yd of walking left against 6,500, four minutes quicker: flown", said[#said])
+setup({ [4] = true, [2] = true })
+fares[4] = 2000
+t = 1000
+run({ map = 0, x = 6500, y = 0, z = 0 }, 60)
+expect(#flights == 0, "the same at 2,000 copper of 5,000: over a third of the purse, not flown", #flights)
+-- The far node 1,500 yd past the goal: 1,350 yd saved of 3,000, all lost in the air.
+setup({ [4] = true, [2] = true })
+NODES[4].x = 4550
+t = 1000
+run({ map = 0, x = 3000, y = 0, z = 0 }, 60)
+expect(#flights == 0 and has("flight: not worth it, 1568 yd of walking left"), "1,350 yd saved, but no minute gained: walked", said[#said])
+NODES[4].x = 3000
+
 -- In a fight nothing of this: the walk as before.
 setup({ [4] = true })
 t = 1000
