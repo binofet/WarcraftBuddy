@@ -24,7 +24,9 @@ M.PLACES = {
   [3] = { trainer = 4772, seller = 1261, map = 0, x = -5522, y = -1347, z = 399, at = "Amberstill Ranch", [1] = { 5864, 5872, 5873 }, [2] = { 18785, 18786, 18787 } },
   [4] = { trainer = 4753, seller = 4730, map = 1, x = 10126, y = 2529, z = 1324, at = "Darnassus", [1] = { 8629, 8631, 8632, 47100 }, [2] = { 18766, 18767, 18902 } },
   [5] = { trainer = 4773, seller = 4731, map = 0, x = 2254, y = 318, z = 35, at = "Brill", [1] = { 13331, 13332, 13333, 46308 }, [2] = { 13334, 18791, 47101 } },
-  [6] = { trainer = 3690, seller = 3685, map = 1, x = -2276, y = -400, z = -9, at = "Bloodhoof Village", [1] = { 15277, 15290, 46100 }, [2] = { 18793, 18794, 18795 } },
+  [6] = { trainer = 3690, seller = 3685, map = 1, x = -2276, y = -400, z = -9, at = "Bloodhoof Village",
+          -- Up on Thunder Bluff there is no way down but the lifts: by the flight to Camp Taurajo, 1,500 yd from there.
+          down = { map = 1, x = -2381, y = -1883, z = 96, at = "Camp Taurajo" }, [1] = { 15277, 15290, 46100 }, [2] = { 18793, 18794, 18795 } },
   [7] = { trainer = 7954, seller = 7955, map = 0, x = -5457, y = -618, z = 394, at = "Kharanos", [1] = { 8563, 8595, 13321, 13322 }, [2] = { 18772, 18773, 18774 } },
   [8] = { trainer = 7953, seller = 7952, map = 1, x = -853, y = -4885, z = 22, at = "Sen'jin Village", [1] = { 8588, 8591, 8592 }, [2] = { 18788, 18789, 18790 } },
   [10] = { trainer = 16280, seller = 16264, map = 530, x = 9269, y = -7510, z = 38, at = "Thuron's Livery", [1] = { 28927, 29220, 29221, 29222 }, [2] = { 28936, 29223, 29224 } },
@@ -59,6 +61,11 @@ local function cut_off(obs)
   if obs.race == 10 then return obs.map ~= 530 or obs.y > -4000 end
   if obs.race == 4 then return obs.map ~= 1 or obs.x < 8600 end
   return false
+end
+
+-- On top of Thunder Bluff (its lifts' feet lie at 60, its lowest edge at 125).
+local function on_the_bluff(obs)
+  return obs.map == 1 and obs.x > -1550 and obs.x < -880 and obs.y > -420 and obs.y < 420 and obs.z > 100
 end
 
 -- What we have: the skill, and the speed of our best mount.
@@ -276,8 +283,17 @@ function M.step(obs, go)
     end
     if short > 0 or cut or (s.rest and obs.tick < s.rest) then return false end
     local life = memory.life or {}
-    if life.ride or life.leave or life.retreat or (memory.quest and memory.quest.trip) or obs.health < 0.8 * math.max(obs.max_health or 1, 1) or
-       not include("trades").free(obs) then return false end
+    local wait = (life.ride and "a ride under way") or (life.leave and "away from players for the hour") or (life.retreat and "walled in") or
+                 (memory.quest and memory.quest.trip and "a hand-in trip under way") or (obs.health < 0.8 * math.max(obs.max_health or 1, 1) and "hurt") or
+                 (#(obs.party or {}) > 0 and "in a group") or (not include("trades").free(obs) and "not free for a long way")
+    if wait then
+      s.looked = obs.tick - LOOK + 20                     -- for the moment only: again in five seconds
+      if not (s.wait_said and obs.tick >= s.wait_said and obs.tick - s.wait_said < SAY) then
+        s.wait_said = obs.tick
+        wb.log("riding: the money is there, first: " .. wait)
+      end
+      return false
+    end
     if place.map ~= obs.map and not (ride.allowed() and not ride.resting(obs) and ride.route(obs, place)) then
       if not (s.no_ride and obs.tick >= s.no_ride and obs.tick - s.no_ride < SAY) then
         s.no_ride = obs.tick
@@ -307,7 +323,9 @@ function M.step(obs, go)
   local d = math.sqrt((place.x - obs.x) ^ 2 + (place.y - obs.y) ^ 2)
   if d < 40 then return deal(obs, s, t, w, place, go) end
   t.walked = t.walked + 1
-  local where = go(obs, { map = place.map, x = place.x, y = place.y, z = place.z }, 15)
+  local by = place.down and on_the_bluff(obs) and place.down or place
+  if by ~= place and not t.down_said then t.down_said = true wb.log("riding: down from here by " .. by.at) end
+  local where = go(obs, { map = by.map, x = by.x, y = by.y, z = by.z }, 15)
   if where ~= "stuck" then return true end
   t.stuck = (t.stuck or 0) + 1
   if t.stuck >= 3 then return give_up(obs, s, "no way on") end
