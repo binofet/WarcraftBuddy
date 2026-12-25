@@ -2514,8 +2514,10 @@ local function clear_around_first(obs, unit)
   if type(r) ~= "number" or type(unit.x) ~= "number" then return false end
   local n, out, short = 0, 0, nil
   for _, u in ipairs(obs.units) do
+    -- Its own pack (within 12 yards of it) is not "others": that comes with
+    -- it whatever we do.
     if u.guid ~= unit.guid and u.hostile and not u.dead and (u.health or 0) > 0 and not u.is_player and u.entry ~= unit.entry and
-       type(u.x) == "number" and field.gap(u, unit) < r then
+       type(u.x) == "number" and field.gap(u, unit) < r and field.gap(u, unit) >= 12 then
       local far = field.walled(obs, u)
       local len = far and field.way(u) or nil
       if not far or (len and len <= 3 * r) then n = n + 1
@@ -2542,9 +2544,33 @@ local function clear_around_first(obs, unit)
 end
 
 local function skipped(obs)
+  -- One of such a caller's own pack is not pulled either while others stand
+  -- about it: pulling it brings the caller (dgh Gnomeregan 2026-12-24
+  -- 18:28-18:32: the Alert System skipped, the Sentry beside it pulled, "big
+  -- pull: 6", the Alert System first in the fight; ten joined, a wipe.
+  -- Thrall: not pulled at all until the packs in its reach are dead).
+  local alerts, held = nil, {}
+  local function with_caller(unit)
+    local cf = here and here.clear_first
+    if type(cf) ~= "table" or type(unit.x) ~= "number" then return false end
+    if not alerts then
+      alerts = {}
+      for _, a in ipairs(obs.units) do
+        if cf[a.entry] and a.hostile and not a.dead and (a.health or 0) > 0 and type(a.x) == "number" then alerts[#alerts + 1] = a end
+      end
+    end
+    for _, a in ipairs(alerts) do
+      if a.guid ~= unit.guid and field.gap(a, unit) < 12 then
+        if held[a.guid] == nil then held[a.guid] = clear_around_first(obs, a) end
+        if held[a.guid] then return true end
+      end
+    end
+    return false
+  end
   return function(unit)
     if refilled(unit) then return true end
     if clear_around_first(obs, unit) then return true end
+    if with_caller(unit) then return true end
     local s = memory.skip and memory.skip[unit.guid]
     local sapped = memory.sap
     if sapped and sapped.held and sapped.guid == unit.guid and sapped.pulls == (memory.run.pulls or 0) and camp.aura(unit.guid, "Sap") then return true end

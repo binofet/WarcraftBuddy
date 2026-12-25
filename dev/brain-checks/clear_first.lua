@@ -129,4 +129,15 @@ scene({ unit(ALERT, 7849, "Mobile Alert System", -590, 650), unit(LEPER, 6223, "
 expect(memory.pulling == ALERT and said_has("not counted: no full way to any"), "no full way: not counted, pulled, said",
        tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
 path_stub = nil
+-- 7. The Alert System with a Sentry of its own pack 5 yards from it and a
+--    Leprous one 30 yards from it: the Sentry is not pulled either (it would
+--    bring the Alert System), the Leprous one is (dgh Gnomeregan
+--    2026-12-24 18:28: the Sentry pulled, the Alert System first in the fight).
+local SENTRY = "F130000000001EAC"
+scene({ unit(ALERT, 7849, "Mobile Alert System", -590, 650), unit(SENTRY, 6233, "Mechanized Sentry", -588, 654),
+        unit(LEPER, 6223, "Leprous Defender", -600, 678) }, 40)
+expect(memory.pulling == LEPER, "the Alert System's own pack is not pulled while another stands about it", tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
+-- 8. Only its own pack left: pulled (its pack is not "others").
+scene({ unit(ALERT, 7849, "Mobile Alert System", -590, 650), unit(SENTRY, 6233, "Mechanized Sentry", -588, 654) }, 40)
+expect(memory.pulling == ALERT or memory.pulling == SENTRY, "only its own pack left: pulled", tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end
