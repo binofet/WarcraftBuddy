@@ -781,8 +781,9 @@ function M.contest(obs, x, y, r, ticks)
   q.contested[#q.contested + 1] = { map = obs.map, x = x, y = y, r = r, till = obs.tick + ticks }
 end
 
-local function deadly(obs, place, within)
-  if contested(obs, place) then return true end
+-- Where we fell twice at this level, or among three or more just now: the
+-- part of `deadly` that is about creatures, not players' closed ground.
+local function fallen(obs, place, within)
   for _, f in ipairs(store().falls or {}) do
     if f.times >= 2 and obs.level <= f.level and f.map == obs.map and apart(f, place) < (within or DANGER) then return true end
   end
@@ -793,6 +794,10 @@ local function deadly(obs, place, within)
   if m and obs.tick < m.till and obs.tick >= m.tick and m.map == obs.map and apart(m, place) < math.max(within or DANGER, 150) and
      not company(obs) then return true end
   return false
+end
+M.fallen = fallen
+local function deadly(obs, place, within)
+  return contested(obs, place) or fallen(obs, place, within)
 end
 
 M.deadly = deadly

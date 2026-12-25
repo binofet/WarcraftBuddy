@@ -287,4 +287,26 @@ do
   x, y, turn = life.off_from(me, 100, 0, 170)
   expect(turn == 0 and math.abs(x + 170) < 1, "no spawn data: straight away as before", turn)
 end
+-- The body where we fell twice at this level: the healer, not up in their camp.
+do
+  local life, quest = setup()
+  memory.quest = memory.quest or {}
+  quest.fallen({ tick = 1, map = 0, level = 27 }, { map = 0, x = 0, y = 0 })       -- the store made
+  memory.quest.falls = { { map = 0, x = 10, y = 0, z = 0, level = 27, times = 2 } }
+  memory.life.ghost_at = 500
+  life.recover(body({}))
+  expect(not reclaimed and memory.life.crowded and has("the body lies where we fell before"), "the body 10 yd from where we fell twice: the healer", said[1])
+  life, quest = setup()
+  quest.fallen({ tick = 1, map = 0, level = 27 }, { map = 0, x = 0, y = 0 })
+  memory.quest.falls = { { map = 0, x = 10, y = 0, z = 0, level = 27, times = 1 } }
+  memory.life.ghost_at = 500
+  life.recover(body({}))
+  expect(reclaimed and not memory.life.crowded, "fallen there once: up by the body as before")
+  life, quest = setup()
+  quest.fallen({ tick = 1, map = 0, level = 27 }, { map = 0, x = 0, y = 0 })
+  memory.quest.falls = { { map = 0, x = 10, y = 0, z = 0, level = 27, times = 2 } }
+  memory.life.ghost_at, memory.life.no_healer = 500, true
+  life.recover(body({}))
+  expect(not has("where we fell before"), "no healer to be had: not sent to it")
+end
 if bad > 0 then error(bad .. " wrong") end
