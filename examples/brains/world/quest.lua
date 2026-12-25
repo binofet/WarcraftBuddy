@@ -1006,13 +1006,32 @@ end
 
 -- Every place worth going to for one quest, through add(map, x, y, z).
 -- Is `name` the creature an objective speaks of ("Nestlewood Owlkin inoculated")?
+-- Asked of every kind we know for every kill with no spawn on this map, each
+-- time the quest is placed; the answer never changes, so it is remembered.
+-- Residents with "The Battle for Arathi Basin!" (four such) made 159 wb.quest
+-- calls a tick, each building the whole record: 1.5 of their 2.4 ms in wb.*
+-- ("brain profile", eleven of them, 25 Dec).
+local meants, meant_quests = {}, 0
 local function meant(quest, objective, name)
   if not name or #name < 4 then return false end
-  local facts = wb.quest(quest.id)
-  for _, need in ipairs(facts and facts.needs or {}) do
-    if need.target == objective.id and need.text and need.text ~= "" then return word_in(name, need.text) end
+  local of = meants[quest.id]
+  if not of then
+    if meant_quests >= 64 then meants, meant_quests = {}, 0 end       -- quests long done
+    of, meant_quests = {}, meant_quests + 1
+    meants[quest.id] = of
   end
-  return false
+  local by = of[objective.id]
+  if not by then by = {} of[objective.id] = by end
+  local known = by[name]
+  if known ~= nil then return known end
+  local facts = wb.quest(quest.id)
+  if not facts then return false end             -- not told yet: asked again
+  local yes = false
+  for _, need in ipairs(facts.needs or {}) do
+    if need.target == objective.id and need.text and need.text ~= "" then yes = word_in(name, need.text) break end
+  end
+  by[name] = yes
+  return yes
 end
 
 local function places(obs, quest, add)
