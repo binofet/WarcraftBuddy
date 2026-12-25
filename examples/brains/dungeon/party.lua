@@ -2772,15 +2772,24 @@ function member_fight(obs, foes, role, orders)
     if dry_in_fight(obs) then return end
     if obs.class == 11 then
       if mend.shape(obs) or mend.run(obs, lead and lead.guid, phase == "pull" or phase == "shoot") then return end
-    elseif combat.support(obs) then return end
+    elseif not (not party.raid and include("bring").heals_wait(obs, foes, phase, lead)) and combat.support(obs) then return end
     -- Shot at from afar by what stands: the tank cannot be brought to it nor
     -- it to him, so out of its sight (hide.lua).
     if hid then on_me = nil end
     -- With mana to spare, the tank is mended early: that is less rest afterwards.
-    if lead and lead.distance < 36 and not on_me and lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.5 and
+    if lead and lead.distance < 36 and not on_me and (party.raid or not include("bring").heals_wait(obs, foes, phase, lead)) and
+       lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.5 and
        (camp.press(obs, "Heal", lead.guid) or camp.press(obs, "Lesser Heal", lead.guid)) then return end
     -- Not while the tank is still on its way back to us with the pack.
     local coming = party.raid and phase == "pull" and not on_me
+    if not party.raid and phase == "pull" and lead and (on_me or lead.distance > 28) and type(orders.anchor) == "table" then
+      local place = include("bring").to_place(obs, phase, orders.anchor)
+      if place then
+        if not obs.moving or obs.tick % 4 == 0 then go(obs, place, "to where we fight") end
+        return
+      end
+      coming = true
+    end
     if lead and not coming and (lead.distance > 28 or (on_me and lead.distance > 6)) then
       if not obs.moving then wb.approach(lead.guid, on_me and 3 or 20) end   -- never lose the tank; bring him what bites us
       return
@@ -4155,6 +4164,16 @@ function lead_fight(obs, foes)
   -- Held short in sight of the rest, we fight while the net holds and walk on
   -- the moment it drops, however long that took.
   if memory.walk_on and near(obs, memory.anchor or obs, 4) then memory.walk_on = nil end
+  -- One of ours struck beside us on the way back, short of the place: we
+  -- fight here (bring.lua). In sight of what is not yet pulled we walk on.
+  if memory.phase == "pull" and not memory.walk_on and memory.plan ~= "hold" and not party.raid then
+    local who, n = include("bring").struck(obs, foes, memory.sleeper, memory.anchor)
+    if who and in_sight_of_unpulled(obs) == 0 then
+      say(obs, string.format("%d on %s beside us, %.0f yards short of the place: we fight here", n, who, field.gap(obs, memory.anchor)))
+      memory.anchor, memory.plan, memory.stuck, memory.going = { x = obs.x, y = obs.y, z = obs.z }, "hold", nil, nil
+      memory.leash, memory.changed = { ticks = 9999 }, true
+    end
+  end
   if (memory.phase == "pull" or memory.walk_on) and memory.plan ~= "hold" and memory.anchor and not obs.rooted and
      not near(obs, memory.anchor, 4) and (memory.walk_on or obs.tick - memory.since < (memory.plan == "far" and 140 or 80)) then
     if memory.walk_on and memory.phase ~= "pull" then memory.changed = true set_phase(obs, "pull") end
@@ -7023,7 +7042,8 @@ function follow(obs, foes, role)
     if not member_fight(obs, foes, role, orders) then return end
   end
   if role == "healer" and (orders.phase == "pull" or orders.phase == "shoot") and
-     (mend.shape(obs) or mend.run(obs, leader and leader.guid, true) or obs.class ~= 11 and combat.support(obs)) then return end
+     (mend.shape(obs) or mend.run(obs, leader and leader.guid, true) or obs.class ~= 11 and
+      (party.raid or not include("bring").heals_wait(obs, foes, orders.phase, leader)) and combat.support(obs)) then return end
   -- The leader in water our way on foot falls short of: swim to him, out
   -- of a fight, every two seconds at most (approach stops at the edge).
   if leader and not obs.in_combat and orders.phase ~= "down" and (leader.distance or 0) > 8 and type(leader.x) == "number" and
