@@ -271,6 +271,7 @@ class Party:
         self.since = None          # chat sequence already seen
         self.queue = []            # events waiting for a quiet moment
         self.seen = {}             # (kind, who) -> when, to fold repeats
+        self.pulling = None        # a big pull seen, waiting for its fight to end
         self.drinks = {}           # who -> times of "drinking" lines
         self.fight = None          # the fight that is on: size, first enemy, who died in it
         self.fought = None         # the last fight that ended, with its length and the tank's health at the end
@@ -402,8 +403,12 @@ class Party:
         if kind in ('fight_over', 'close', 'wipe') and self.fight:
             self.fight.update(over=now, seconds=e.get('seconds'), hp=e.get('hp'))   # in place: events of this fight hold it
             self.fought, self.fight = self.fight, None
-        if kind == 'roll_won':
-            self.rolls = [r for r in self.rolls if now - r[0] < 300] + [(now, who, e['item'])]
+            if kind != 'wipe' and self.pulling and now - self.pulling['at'] < 300:
+                self.pulling.update(at=now, fight=self.fought)   # a big pull is spoken of once it is fought, with its own fight's facts
+                self.queue.append(self.pulling)
+            self.pulling = None
+        if kind == 'roll_won':                       # every client that hears the result logs it: one roll, told once
+            self.rolls = [r for r in self.rolls if now - r[0] < 300 and r[1:] != (who, e['item'])] + [(now, who, e['item'])]
         if kind in ('fight_over', 'close'):
             self.fighting, self.quiet_at = None, now
         if kind == 'wipe':
@@ -442,6 +447,9 @@ class Party:
             self.led['runs'] += 1
             self.led['run_bosses'] = []
         e['at'] = now
+        if kind == 'big_pull':                       # logged before its fight: it waits for that fight to end
+            self.pulling = e
+            return self.save()
         e['fight'] = self.fight or (self.fought if self.fought and now - self.fought['over'] < 60 else None)   # the fight it belongs to
         self.queue.append(e)
         self.save()
