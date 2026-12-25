@@ -35,16 +35,13 @@ expect(ruins.run(o, {}, him(30), { ruins = "trap" }, how("damage")) and gap(went
 expect(not ruins.run(o, {}, him(30), { ruins = "trap" }, how("tank", true)), "his tank stays")
 expect(not ruins.run(look(2, 0), {}, him(30), { ruins = "trap" }, how("damage")), "no trap, no step")
 
-spells = { ["Drain Mana"] = 1, ["Mana Burn"] = 2 }
-expect(not ruins.run(look(3, 0, { class = 9 }), {}, him(20, { distance = 20, power = 500, max_power = 1000 }), { ruins = "mana" }, how("damage")) and not pressed, "a warlock does not drain him: he is immune", pressed)
-expect(not ruins.run(look(4, 0, { class = 9 }), {}, him(20, { distance = 20, power = 20, max_power = 1000 }), { ruins = "mana" }, how("damage")), "not when he has none")
-mates = { { guid = "tank", x = 20, y = 0, health = 500, max_health = 1000 } }
-pressed = nil
-expect(ruins.run(look(5, 0, { class = 5 }), {}, him(20, { distance = 20, power = 500, max_power = 1000 }), { ruins = "mana" }, how("healer")) and pressed == "Mana Burn boss", "a priest burns first, though somebody is hurt", pressed)
-pressed = nil
-expect(not ruins.run(look(5, 0, { class = 5, power = 50, max_power = 1000 }), {}, him(20, { distance = 20, power = 500, max_power = 1000 }), { ruins = "mana" }, how("healer")), "not with his own mana gone", pressed)
-mates[1].health = 1000
-expect(ruins.run(look(6, 0, { class = 5 }), {}, him(20, { distance = 20, power = 500, max_power = 1000 }), { ruins = "mana" }, how("healer")) and pressed == "Mana Burn boss", "and burns when all are well", pressed)
+went, pressed = nil, nil
+expect(not ruins.run(look(3, 0, { class = 5 }), {}, him(20, { power = 500, max_power = 1000 }), { ruins = "mana" }, how("healer")) and not went and not pressed, "his mana half full: nothing yet")
+expect(ruins.run(look(4, 0, { class = 5 }), {}, him(20, { power = 700, max_power = 1000 }), { ruins = "mana" }, how("healer")) and went and gap(went, 20) >= 48, "nearly full: 49 yards from him", gap(went, 20))
+went = nil
+expect(not ruins.run(look(5, 0), {}, him(20, { power = 700, max_power = 1000 }), { ruins = "mana" }, how("tank", true)) and not went, "his tank stays")
+expect(ruins.run(look(6, -30), {}, him(20, { power = 900, max_power = 1000 }), { ruins = "mana" }, how("damage")) and not went, "far enough: waits there")
+expect(not ruins.run(look(7, -30), {}, him(20, { power = 50, max_power = 1000 }), { ruins = "mana" }, how("damage")) and memory.erupt == nil, "it has burst: back to the fight")
 
 local function egg(g, x, hp) return { guid = g, entry = 15514, x = x, y = 0, z = 0, health = hp or 1000, max_health = 1000, distance = 20 } end
 memory = {}

@@ -6,7 +6,7 @@
 --
 -- A stop says which of them it is about (data.lua, `ruins`):
 --   "trap"      the ground gives way five seconds after a trap is set under one of us
---   "mana"      he drinks our mana and bursts when his is full: it is burned away
+--   "mana"      he drinks our mana and bursts when his is full: all but his tank step out of it
 --   "eggs"      he runs after one of us; an egg that breaks beside him takes 7% of him
 --   "crystals"  too strong for any tank until a crystal beside him is used, again and again
 local camp = include("dungeon/camp")
@@ -38,20 +38,27 @@ function M.trap(obs, boss, how)
 end
 
 -- ------------------------------------------------------------------ the mana
-local DRAIN = { [5] = "Mana Burn" }      -- not Drain Mana: he is immune, every cast missed (24 Dec 15:16)
-function M.mana(obs, boss, how)
-  local spell = DRAIN[obs.class]
-  if not spell or (boss.max_power or 0) <= 0 or boss.power < boss.max_power * 0.2 or not camp.known(spell) then return false end
-  -- A priest burns before anything else, healer or not. His mana is 25,000 and was full every
-  -- twenty seconds: each time 3,000 to 3,900 to everyone within 45 yards (Arcane Eruption), five
-  -- times in two minutes, and half B died of it with him at 31% (24 Dec 17:04). One burn takes a
-  -- tenth of his mana, at most a fifth of the priest's own: about 1,700 every three seconds.
-  if obs.power < obs.max_power * 0.08 then return false end
-  if not memory.burns or memory.burns ~= boss.guid then memory.burns = boss.guid how.say(string.format("his mana is at %.0f%%: burning it", boss.power / boss.max_power * 100)) end
-  if obs.casting_spell or wb.channeling and wb.channeling() then return true end
-  if boss.distance > 28 then return false end
-  if obs.moving then how.stand() return true end
-  return camp.press(obs, spell, boss.guid) and true or false
+-- Nothing of ours takes his mana: Drain Mana and Mana Burn both missed, every cast (24 Dec 15:16
+-- and 17:12). It comes from ours, a twentieth of his 25,000 each second with twenty alive and
+-- next to none with four, and when it is full everyone within 45 yards takes 3,000 to 3,900
+-- (Arcane Eruption): every twenty seconds, and half B died of it twice. So whoever does not hold
+-- him is 49 yards off when it comes, and back when it has gone.
+local ERUPTS, FULL = 49, 0.62
+function M.mana(obs, boss, how, foes)
+  if (boss.max_power or 0) <= 0 then return false end
+  local full = boss.power / boss.max_power
+  if how.holds or how.role == "tank" or full < FULL then memory.erupt = nil return false end
+  local d = flat(boss, obs)
+  if not memory.erupt then memory.erupt = obs.tick how.say(string.format("his mana is at %.0f%%: %d yards from him until it has burst, I am at %.0f", full * 100, ERUPTS, d)) end
+  if d < ERUPTS - 2 then how.go(beyond(boss, obs, ERUPTS - d)) return true end
+  -- Out here: what he sent after us (his Mana Fiends while he is stone) is fought, he is not.
+  local near
+  for _, u in ipairs(foes or {}) do
+    if u.guid ~= boss.guid and not u.dead and flat(boss, u) > ERUPTS - 6 and u.distance < 30 and (not near or u.distance < near.distance) then near = u end
+  end
+  if near and how.role ~= "healer" then how.strike(near) return true end
+  if obs.moving then how.stand() end
+  return true
 end
 
 -- ------------------------------------------------------------------ the eggs
@@ -215,7 +222,7 @@ end
 function M.run(obs, foes, boss, stop, how)
   local kind = stop.ruins
   if kind == "trap" then return not how.holds and M.trap(obs, boss, how) end      -- his tank stays: he would come along
-  if kind == "mana" then return M.mana(obs, boss, how) end
+  if kind == "mana" then return M.mana(obs, boss, how, foes) end
   if kind == "eggs" then return M.eggs(obs, foes, boss, how) end
   if kind == "crystals" then return M.crystals(obs, boss, stop, how) end
   return false
