@@ -3476,6 +3476,37 @@ for _, alive in ipairs({ true, false }) do
   else expect(pulled and not went, "none there: he is pulled", tostring(went) .. " " .. tostring(pulled)) end
 end
 
+-- Two of them near each other: waited for at ninety yards, and gone to when they have parted or after a while.
+for _, apart in ipairs({ 40, 150 }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt" })
+  local h = include("data")
+  local st = h.instances.mc.stops[1]
+  local was = { st.ruins, st.stand }
+  st.ruins, st.stand = "crystals", { x = -9407, y = 1960, z = -180 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run = true, { n = 1, at = 0 }
+  memory.phase, memory.since = "ready", 1
+  local keep = rawget(wb, "foes")
+  local function one(guid, x) return { guid = guid, entry = 15355, name = "Anubisath Guardian", x = x, y = 1940, z = -180, health = 60000, max_health = 60000, hostile = true, distance = x + 9388 } end
+  wb.foes = function(r) return r >= 200 and { one("f77", -9300), one("f78", -9300 + apart) } or {} end
+  local early, late
+  for tick = 2, 420 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 -9388 1940 -180 100 100 0 0 g" .. i .. " 90") end
+    local he = foe(1, nil, 333000, st.boss)
+    he.x, he.y, he.z, he.distance = -9420, 1950, -180, 33
+    did = {}
+    decide(look(tick, 1, { x = -9388, y = 1940, units = { he } }))
+    local m = done("move")
+    if m and m[1] == -9300 then if tick < 340 then early = true else late = true end end
+  end
+  wb.foes, st.ruins, st.stand = keep, was[1], was[2]
+  if apart < 100 then expect(not early and late, "a second near it: not gone up to for a minute and a half, then all the same", tostring(early) .. " " .. tostring(late))
+  else expect(early, "the second far from it: gone to at once", tostring(early)) end
+end
+
 -- And one that is seen only from further in: the leader goes there and looks before the pull, once.
 for _, alive in ipairs({ true, false }) do
   start("Maldan", 1, { "Defensive Stance", "Taunt" })

@@ -4285,6 +4285,25 @@ local function lead_inside(obs, foes)
         wb.log(string.format("ROUTE it is at %.0f %.0f", g.x, g.y))
         say(obs, string.format("ROUTE %s alive on the runner's way, %.0f yards off: that one before %s", g.name or "one", math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2), stop.name or "him"))
       end
+      -- Another of them near it: waited for at ninety yards until they part, a minute and a half at
+      -- most. Gone up to the first, the leader waited forty-six yards off; it set upon us in four
+      -- seconds, the second was in the fight in thirty-eight, and eighteen died (25 Dec 15:56:06).
+      local second
+      for _, u in ipairs(wb.foes(200) or {}) do
+        if u.guid ~= g.guid and data.alone[u.entry or 0] and not u.dead and u.x and (u.x - g.x) ^ 2 + (u.y - g.y) ^ 2 < 100 ^ 2 then second = u end
+      end
+      local off = math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)
+      local two = memory.route_two
+      if two and (obs.tick < two or obs.tick - two > 1200) then two = nil end
+      if second and off < 95 and (not two or obs.tick - two < 360) then
+        if not two then two = obs.tick say(obs, string.format("ROUTE a second one is near it: waited for at %.0f yards until they part", off)) end
+        memory.route_two = two
+        local b = off < 80 and field.back(obs, 30)
+        if b and (b.x - g.x) ^ 2 + (b.y - g.y) ^ 2 > off * off then return go(obs, b) end
+        if obs.moving then stand(obs) end
+        return camp.consume(obs, true) or combat.upkeep(obs)
+      end
+      memory.route_two = two
       if memory.phase ~= "walk" then set_phase(obs, "walk") end
       return go(obs, { x = g.x, y = g.y, z = g.z })
     end
