@@ -3567,10 +3567,14 @@ do
     end
   end
   scene(1, 40)
+  expect(hit == 0, "the first fifteen seconds he is on his list: the tanks alone", hit)
+  blows = 0
+  memory.careful_at = { guid = him.guid, tick = -100, last = 40 }
+  scene(41, 50)
   local before = hit
   expect(before > 0 and blows == 0, "threat at two fifths of the holder's: it strikes", before .. " " .. blows)
   mine = 950
-  scene(41, 60)
+  scene(51, 60)
   expect(hit == before and blows > 0 and memory.over_threat ~= nil, "above nine tenths in blade's reach: it stops", hit .. " " .. blows)
   mine = 400
   scene(61, 80)

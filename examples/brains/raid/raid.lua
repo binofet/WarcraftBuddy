@@ -805,7 +805,7 @@ local function hold(obs, foes, holds, tanks)
     -- Unless he is one a taunt may hold after all (`careful`: the public data gives Broodlord no
     -- such guard): at one who is no tank for half a second, the tank nearest him taunts, and a
     -- second later what he looks at is written. Two taunts that turned nothing: no more of them.
-    if stop.careful and (memory.taunt_void or 0) < 2 then
+    if stop.careful and stop.taunts and (memory.taunt_void or 0) < 2 then      -- Broodlord: missed, two of two (20:48)
       local t = memory.taunted
       if t and obs.tick - t.tick >= 4 and not t.read then
         t.read = true
@@ -2283,6 +2283,12 @@ local function fight(obs, foes, orders)
       -- At one who is no tank (Taunt missed him twice of twice, 24 Dec 20:48): nobody adds to it,
       -- so that a tank passes the one he is at. He went to a mage 23 seconds after the fetch.
       if not guids[list.holder] and list.holder ~= obs.guid then limit = 0 mine = mine or 1 end
+      -- And nobody in the first fifteen seconds he is on his list: the tanks alone, so that the
+      -- first halving halves a real lead.
+      local c = memory.careful_at
+      if not c or c.guid ~= target.guid or obs.tick < c.tick or obs.tick - c.last > 80 then c = { guid = target.guid, tick = obs.tick } memory.careful_at = c end
+      c.last = obs.tick
+      if obs.tick - c.tick < 60 and list.holder ~= obs.guid then limit = 0 mine = mine or 1 end
     end
     if held_by and mine and list.holder ~= obs.guid and held_by > 0 and mine > held_by * limit then
       if not memory.over_threat then
@@ -3153,7 +3159,10 @@ local function lead_inside(obs, foes)
       end
       local from = s.before or s.from or s.stand
       if not near(obs, from, 3) then go(obs, from) else stand(obs) end
-      if near(obs, from, 3) and there >= all * 0.95 or obs.tick - memory.staging > (s.before and 110 or s.march and 48 or 110) or obs.tick < memory.staging then
+      -- A careful one waits for thirty in place, a minute at most (21 of 38 were, 24 Dec 20:46).
+      local enough, long = all * 0.95, s.before and 110 or s.march and 48 or 110
+      if s.careful then enough, long = math.min(30, all * 0.95), 240 end
+      if near(obs, from, 3) and there >= enough or obs.tick - memory.staging > long or obs.tick < memory.staging then
         say(obs, string.format("%d of %d in place: %s is fetched", there, all, s.name))
         memory.staging, memory.since = nil, obs.tick
       end
