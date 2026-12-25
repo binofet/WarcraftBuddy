@@ -29,13 +29,15 @@ M.instances = {
 -- beasts come for him on the way, and Mutanus the Devourer rises at its
 -- end (Thrall, 2026-12-25: mastery wants the walk and Mutanus; after the
 -- first visit ends by the hearthstone, the walk back in). No levels: it is
--- never chosen by itself, only by "instance wcd" after a run of "wc" in
--- the same instance. His way and Naralex's place from the server's
--- waypoints; the word chosen is his first plain one. Not yet walked by one
--- of ours.
+-- never chosen by level: the leader goes on to it by itself after a run
+-- of "wc" in which the four died, the party kept formed (a party formed
+-- again gets a new copy), and comes back to "wc" after it. His way and
+-- Naralex's place from the server's waypoints; the word chosen is his
+-- first plain one. Not yet walked by one of ours.
 M.instances.wcd = {
   name = "Wailing Caverns: the Disciple's walk", map = 43,
   keep_copy = true,   -- the second visit: no reset before it
+  after = "wc", needs = { 3671, 3669, 3670, 3674 },   -- the row before it, and who must have died in that run
   outside = { map = 1, door = { x = -753.6, y = -2212.8, z = 16.5 }, meet = { x = -740.1, y = -2214.2, z = 16.1 } },
   exit = { x = -172.2, y = 139.0, z = -72 },
   hearth_out = { inn = { horde = { map = 1, x = -407.1, y = -2645.2, z = 96.3 }, alliance = { map = 1, x = -1050.0, y = -3664.8, z = 24.0 } } },
@@ -472,6 +474,10 @@ M.parties = {
   { "husdan", "berbel", "berzin", "desfay", "bertok", instance = "rfc" },
   { "baxhil", "baxbel", "bonzin", "dorfay", "durtok", instance = "wc" },
   { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", instance = "wc" },
+  -- Two Outland fives, level 61 (the owner, 2026-12-25: Outland dungeons
+  -- too): Alliance and Horde, warrior, priest, mage, hunter, warlock.
+  { "ouldan", "oulmir", "oultok", "oulsyn", "oulbel", instance = "ramps" },
+  { "ourdan", "ourmir", "ourtok", "oursyn", "ourbel", instance = "ramps" },
   { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
   -- The raid team's eight fives, level 60 (raid lead). `healer`: who heals, by
   -- name, where the class table says damage.

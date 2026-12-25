@@ -183,7 +183,29 @@ rawset(wb, "mounted", function() return true end)
 rawset(wb, "dismount", function() end)
 goal = { map = 0, x = 3100, y = 0, z = 0 }
 for _ = 1, 120 do travel.to(o(t), goal, 5) world_tick() t = t + 1 end
-expect(#flights == 0 and has("still mounted or in a form") and me.x > 150, "still in the saddle after five seconds: no flight asked, the walk goes on", said[#said])
+expect(#flights == 0 and has("still mounted or in a form") and me.x > 150, "still in the saddle after twenty presses: no flight asked, the walk goes on", said[#said])
+
+-- Something else takes the ticks between his answer and the flight (a rest,
+-- an errand): not grounded as "still mounted"; he is asked again and we fly.
+do
+  setup({ [2] = true, [4] = true })
+  t = 1000
+  me.x, me.y = 60, 0
+  local riding = true
+  rawset(wb, "mounted", function() return riding end)
+  rawset(wb, "dismount", function() end)
+  goal = { map = 0, x = 3100, y = 0, z = 0 }
+  for _ = 1, 60 do
+    travel.to(o(t), goal, 5) world_tick() t = t + 1
+    if memory.travel.air and memory.travel.air.board then break end
+  end
+  expect(memory.travel.air.board ~= nil and #flights == 0, "his answer is in, the flight not yet asked for", #flights)
+  local before = #asks
+  riding = false
+  for _ = 1, 30 do world_tick() t = t + 1 end          -- seven seconds of something else
+  for _ = 1, 40 do travel.to(o(t), goal, 5) world_tick() t = t + 1 if #flights > 0 then break end end
+  expect(#flights == 1 and #asks == before + 1 and not has("still mounted"), "seven seconds of something else: asked again, then flown, not grounded", said[#said])
+end
 
 -- The flight is granted but we never leave the ground: let go after twenty
 -- seconds, and the walk goes on.
@@ -333,6 +355,29 @@ do
   goal = { map = 0, x = 60, y = 900, z = 0 }           -- by Stormwind's node, Sentinel Hill 3,000 yd off
   for _ = 1, 40 do travel.to(o(t), goal, 5) world_tick() t = t + 1 end
   expect(not has("flight: not worth it"), "a goal 900 yd off by our own node, the other node 3,000 yd away: nothing said", said[1])
+end
+
+-- Held by the server a moment after a landing: the height is not used up.
+do
+  setup({ [2] = true })
+  t = 1000
+  local tried, held = {}, 2
+  wb.move_to = function(x, y, z)
+    if held > 0 then return nil, "not moving: the server is moving us" end
+    tried[#tried + 1] = z
+    if math.abs(z) > 5 then return nil, "no path: the destination is not on walkable ground" end
+    target = { x = x, y = y }
+    return true
+  end
+  local how
+  for _ = 1, 12 do how = travel.to(o(t), { map = 0, x = 300, y = 0, z = 0 }, 5) held = held - 1 world_tick() t = t + 1 end
+  expect(how == "going" and me.x > 0 and tried[1] == 0 and not has("no way to"), "held by the server two ticks: the true height is asked again, and we walk", said[1])
+  -- And a goal with no ground at any height is still refused.
+  setup({ [2] = true })
+  t = 1000
+  wb.move_to = function() return nil, "no path: the destination is not on walkable ground" end
+  for _ = 1, 30 do how = travel.to(o(t), { map = 0, x = 300, y = 0, z = 0 }, 5) if how == "stuck" then break end t = t + 1 end
+  expect(how == "stuck" and has("no way to"), "no ground at any height: stuck, as before", how)
 end
 
 -- No place we know near the goal: walked.

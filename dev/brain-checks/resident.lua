@@ -457,6 +457,92 @@ do
   memory.resident.sick = nil
 end
 
+-- A leave from our own town is on: no post, watch, sickbed, homecoming or hearthstone there.
+do
+  local lf, wt = inc.life, inc.watch
+  local real_decide, real_step, real_services = lf.decide, wt.step, wb.services
+  local real_life, real_post, real_items = memory.life, memory.resident.post, memory.shown.items
+  local reached, watched, dest = 0, {}, nil
+  lf.decide = function() reached = reached + 1 end
+  wt.step = function(_, inn) watched[#watched + 1] = inn and inn.name or "none" return false end
+  inc.travel.to = function(_, to) dest = to return "going" end
+  local THERE = { name = "Innkeeper Helbrek", map = 0, x = INN.x - 3000, y = INN.y - 260, z = 10 }
+  local function start(to, there)
+    memory.life = { leave = { till = 20000, map = 0, from = memory.resident.inn.name, level = 40, to = to, there = there } }
+    memory.resident.post = { due = true, takes = 0, skip = {}, box = { guid = "f11002327304be40", map = 0, x = INN.x + 60, y = INN.y, z = INN.z } }
+    memory.resident.sick, memory.resident.home_done = nil, true
+    reached, watched, dest, uses = 0, {}, nil, {}
+  end
+  start(THERE)
+  decide(at(9001, INN.x + 20, INN.y))
+  expect(inc.rally.shun and inc.rally.shun.name == memory.resident.inn.name, "a leave on: rally is told which town to stay away from")
+  expect(dest == nil and reached == 1 and watched[1] == "none", "a leave on: no walk to the post, the watch stands down, the tick is life's", tostring(dest and dest.x) .. " " .. reached .. " " .. tostring(watched[1]))
+  start(THERE)
+  memory.resident.home_done = nil
+  decide(at(9002, INN.x + 200, INN.y))
+  expect(dest == nil and reached == 1, "a leave on: no homecoming", tostring(dest))
+  memory.resident.home_done = true
+  -- Sick, the stone ready, home 150 yd off and then 2,000 yd off: neither walked nor hearthed to.
+  for i, d in ipairs({ 150, 2000 }) do
+    start(THERE)
+    wb.services = function(flags) if flags == 0x10000 then return { { entry = INN.entry, x = INN.x, y = INN.y, z = INN.z, distance = d } } end return {} end
+    local o = at(9010 + i, INN.x + d, INN.y)
+    o.auras, o.items = SICK, { stone }
+    decide(o)
+    expect(dest == nil and #uses == 0 and reached == 1 and memory.resident.sick.no_way == true, "a leave on, sick " .. d .. " yd from home: no walk and no stone, it waits where it is", #uses)
+  end
+  start(THERE)
+  wb.services = function(flags) if flags == 0x10000 then return { { entry = INN.entry, x = THERE.x, y = THERE.y, z = 10, distance = 120 } } end return {} end
+  local o = at(9020, THERE.x + 120, THERE.y)
+  o.auras, o.items = SICK, { stone }
+  decide(o)
+  expect(dest and dest.x == THERE.x and #uses == 0, "a leave on, sick by the inn it was sent to: there to wait", dest and dest.x)
+  wb.services = real_services
+  -- Half done at the mailbox: finished; nowhere to go: the town's life as before.
+  start(THERE)
+  memory.resident.post.pending = { id = 7, at = 9030, what = "list" }
+  decide(at(9031, INN.x + 60, INN.y))
+  expect(reached == 0, "a leave on with a mail receipt awaited: the post finishes it", reached)
+  start(false)
+  decide(at(9040, INN.x + 20, INN.y))
+  expect(inc.rally.shun == nil, "a leave with nowhere to go: calls answered as before")
+  expect(dest ~= nil and reached == 0, "a leave with nowhere to go: the post as before", reached)
+  start(THERE)
+  memory.life.leave.till = 9050
+  decide(at(9051, INN.x + 20, INN.y))
+  expect(dest == nil and reached == 1, "the hour up, the leave not yet cleared or renewed: life.lua's tick, no walk home", reached)
+  memory.life.leave = nil                              -- life.lua: not held any more
+  decide(at(9052, INN.x + 20, INN.y))
+  expect(dest ~= nil and reached == 1, "the leave cleared: the post again", reached)
+  start(THERE, true)
+  memory.life.leave.tries = 3
+  decide(at(9055, INN.x + 20, INN.y))
+  expect(dest ~= nil and reached == 0 and memory.life.leave.there == true, "three towns tried and never reached: home life as before, not sent off again", reached)
+  start(THERE, true)
+  memory.life.leave.tries = 3
+  decide(at(9056, THERE.x + 50, THERE.y))
+  decide(at(9057, INN.x + 20, INN.y))
+  expect(dest == nil and reached == 2 and memory.life.leave.there == nil, "the last of three was reached: still on leave, and sent off again", reached)
+  start(THERE)
+  memory.life.leave.from = "Innkeeper Elsewhere"
+  decide(at(9060, INN.x + 20, INN.y))
+  expect(dest ~= nil, "a leave from another town: the post at home as before")
+  -- Arrived, then back by home (a stone pressed as the last way out): sent off again, once in ten minutes.
+  start(THERE, true)
+  decide(at(9100, INN.x + 20, INN.y))
+  expect(memory.life.leave.there == nil, "arrived but back by home: off again", memory.life.leave.there)
+  memory.life.leave.there = true
+  decide(at(9200, INN.x + 20, INN.y))
+  expect(memory.life.leave.there == true, "not again within ten minutes", memory.life.leave.there)
+  decide(at(11600, INN.x + 20, INN.y))
+  expect(memory.life.leave.there == nil, "ten minutes on: again", memory.life.leave.there)
+  start(THERE, true)
+  decide(at(9300, THERE.x + 100, THERE.y))
+  expect(memory.life.leave.there == true, "where it was sent: left alone", memory.life.leave.there)
+  lf.decide, wt.step, wb.services, inc.travel.to = real_decide, real_step, real_services, real_walk
+  memory.life, memory.resident.post, memory.shown.items, memory.resident.sick, uses = real_life, real_post, real_items, nil, {}
+end
+
 -- Well again: nothing of it left.
 o = at(342, INN.x, INN.y, { keeper })
 decide(o)

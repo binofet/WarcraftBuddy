@@ -31,6 +31,14 @@ local function living(unit)
   -- "[DND] Valentine Boss - Vial Bunny" stood hostile in Shadowfang Keep's
   -- courtyard (dgh, 2026-12-23 13:40).
   if string.sub(unit.name or "", 1, 5) == "[DND]" then return false end
+  -- Another player's beast or demon, its master not flagged for fighting
+  -- (unit_flags: player-controlled 0x8, and not 0x1000): shown hostile to
+  -- the other side, and nothing of ours can strike it nor it us. The
+  -- Alliance level 21 five stood five minutes among a Horde company on the
+  -- road to the Wailing Caverns, 2026-12-25 06:50 to 06:55: "not pulling
+  -- Succubus (not reached in 25 s)", "big pull: 5", "to sleep on the pull:
+  -- Greater Duskbat", round and round (the Succubus: unit_flags=0x8).
+  if flag(unit.unit_flags, 0x8) and not flag(unit.unit_flags, 0x1000) then return false end
   for _, bit in ipairs(UNTOUCHABLE) do
     if flag(unit.unit_flags, bit) then return false end
   end
@@ -46,13 +54,89 @@ function M.real(unit)
   return unit.hostile and living(unit) or false
 end
 
--- Creatures fighting any of us, nearest first.
+-- A foe spinning: it bears an aura that sets off, every second or two, a
+-- strike on all within a few yards of it (the aura's spell has a periodic
+-- trigger, aura 23, and the spell it sets off does damage within 3 to 15
+-- yards). From the spells' own facts, no creature named. The nearest such
+-- within twelve yards of its reach, and { reach, name }; nil with none.
+local SPIN = {}   -- by aura spell: false, or { reach, name }
+local function spin_of(spell)
+  if SPIN[spell] ~= nil then return SPIN[spell] end
+  local found = false
+  local ok, f = pcall(wb.spell, spell)
+  if ok and type(f) == "table" and type(f.auras) == "table" and type(f.triggers) == "table" then
+    for i = 1, 3 do
+      if f.auras[i] == 23 and type(f.triggers[i]) == "number" and f.triggers[i] > 0 then
+        local ok2, t = pcall(wb.spell, f.triggers[i])
+        if ok2 and type(t) == "table" and type(t.radius) == "number" and t.radius >= 3 and t.radius <= 15 and type(t.effects) == "table" then
+          for j = 1, 3 do
+            local e = t.effects[j]
+            if e == 2 or e == 17 or e == 31 or e == 58 or e == 121 then found = { reach = t.radius, name = f.name or t.name } end   -- damage, by spell or by weapon
+          end
+        end
+      end
+    end
+  end
+  SPIN[spell] = found
+  return found
+end
+-- All of a unit's auras: a unit in the frame shows only its first four, and
+-- on a boss those are our own curses and sunders (Herod, 2026-12-25
+-- 07:45:19: his Whirlwind in slot 8, behind Curse of Agony, Shadow Word:
+-- Pain, two Shadow Embraces and Sunder Armor; nobody stepped out, a fourth
+-- wipe). wb.auras gives them all.
+local function auras_of(unit)
+  local ok, list = pcall(wb.auras, unit.guid)
+  if ok and type(list) == "table" then return list end
+  return type(unit.auras) == "table" and unit.auras or {}
+end
+function M.spinning(obs, foes)
+  local from, fact
+  for _, u in ipairs(foes or {}) do
+    if type(u.x) == "number" and type(u.y) == "number" then
+      for _, a in ipairs(auras_of(u)) do
+        local s = type(a) == "table" and type(a.spell) == "number" and spin_of(a.spell)
+        if s and M.gap(obs, u) < s.reach + 12 and (not from or M.gap(obs, u) < M.gap(obs, from)) then from, fact = u, s end
+      end
+    end
+  end
+  return from, fact
+end
+
+-- Creatures fighting any of us, nearest first. One that was on us within
+-- the last fifteen seconds, still in combat (unit_flags 0x80000), looking
+-- at nobody and spinning or casting, is fighting us yet: a creature
+-- spinning or channelling about itself drops its target for as long as it
+-- lasts. (Herod's
+-- Whirlwind, the Armory, 2026-12-25 07:31:32 and 07:32:03: "fight 59
+-- over" and "fight 60 over" with him alive at 95% and 49% of the tank's
+-- health, "waiting: degmir out of mana" beside him, and the five dead in
+-- eight seconds; the tank's last words "foes: none".)
+local NOBODY = { ["0000000000000000"] = true, ["0"] = true, [""] = true }
 function M.engaged(obs, ours)
   local list = {}
+  local was = memory.was_on
+  if type(was) ~= "table" then was = {} memory.was_on = was end
   for _, unit in ipairs(obs.units) do
-    if living(unit) and not ours[unit.guid] and unit.target and ours[unit.target] and
-       (unit.hostile or flag(unit.unit_flags, 0x80000)) then
-      list[#list + 1] = unit
+    if living(unit) and not ours[unit.guid] and (unit.hostile or flag(unit.unit_flags, 0x80000)) then
+      if unit.target and ours[unit.target] then
+        was[unit.guid] = obs.time
+        list[#list + 1] = unit
+      elseif (unit.target == nil or NOBODY[unit.target]) and flag(unit.unit_flags, 0x80000) then
+        local t = was[unit.guid]
+        if type(t) == "number" and obs.time >= t and obs.time - t < 15 then
+          local busy = (unit.casting_spell or 0) > 0
+          for _, a in ipairs(auras_of(unit)) do
+            if type(a) == "table" and type(a.spell) == "number" and spin_of(a.spell) then busy = true end
+          end
+          if busy then list[#list + 1] = unit end
+        end
+      end
+    end
+  end
+  if obs.tick % 240 == 0 then   -- what is long gone is forgotten
+    for guid, t in pairs(was) do
+      if type(t) ~= "number" or obs.time < t or obs.time - t > 60 then was[guid] = nil end
     end
   end
   return list

@@ -447,6 +447,15 @@ local function judge(obs, s, place, z)
   return "bend"
 end
 
+-- A refusal that says nothing of the ground: the route is still being planned,
+-- or the server still moves us. It holds us up to half a second after a flight
+-- sets us down; read as "no ground at this height", those ticks used up the
+-- true height and the rest were tried under the hill (Drafay, 4 yd from
+-- Hammerfall's flight master; seven landings of 88, 25 Dec).
+local function not_yet(why)
+  return why ~= nil and (string.find(why, "planning", 1, true) or string.find(why, "the server is moving us", 1, true)) ~= nil
+end
+
 local function walk(obs, place, within)
   local s = state()
   within = within or 5
@@ -604,11 +613,11 @@ local function walk(obs, place, within)
         end
       end
       local ok, why = wb.move_to(ax or place.x, ay or place.y, z)
-      if not ok and ax and not (why and string.find(why, "planning", 1, true)) then
+      if not ok and ax and not not_yet(why) then
         ax, ay = nil, nil                -- no ground beside it: to the unit itself
         ok, why = wb.move_to(place.x, place.y, z)
       end
-      if ok or (why and string.find(why, "planning", 1, true)) then return "going" end
+      if ok or not_yet(why) then return "going" end
       s.height = s.height + 1
       if not HEIGHTS[s.height] then
         -- Said once a goal in ten minutes: a trip that ended in seconds
@@ -930,15 +939,26 @@ local function flight(obs, place)
   end
 
   -- He will take us: down from the saddle and out of a form first, a press
-  -- a tick, then the flight. Five seconds for that and no more.
+  -- a tick, then the flight. Twenty presses for that and no more. What is
+  -- counted is presses, not time: something else (a rest, an errand, a
+  -- trade) may take the ticks between his answer and the flight, and two
+  -- mages were grounded as "still mounted" for that (Gorzin, Zagzin, 25
+  -- Dec). Left alone for two seconds, his answer is let go without a word
+  -- and the way is weighed anew: we may be bound elsewhere by then.
   if a.board then
     local b = a.board
-    if obs.tick < b.at or obs.tick - b.at > 20 then
+    local last = b.last or b.at
+    if obs.tick < last or obs.tick - last > 8 then a.board, a.plan = nil, nil end
+  end
+  if a.board then
+    local b = a.board
+    b.last = obs.tick
+    if (b.presses or 0) >= 20 then
       a.board = nil
-      grounded(obs, a, "still mounted or in a form after five seconds")
+      grounded(obs, a, "still mounted or in a form after twenty presses")
       return nil
     end
-    if afoot(obs) then return "going" end
+    if afoot(obs) then b.presses = (b.presses or 0) + 1 return "going" end
     local e = obs.errands and obs.errands[1]
     if e and e.stage == "sent" and e.age < 6 then return "going" end
     a.board = nil

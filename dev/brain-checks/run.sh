@@ -25,6 +25,14 @@ bad=0
 cc -O1 -I "$lua" "$here/globals.c" $(ls "$lua"/*.c | grep -v -e '/lua\.c$' -e '/luac\.c$') -o "$t/globals" -lm 2>/dev/null || exit 2
 if "$t/globals" $(find "$B" -name '*.lua') > "$t/out" 2>&1; then echo "ok    no undeclared names"
 else echo "FAIL  undeclared names"; head -12 "$t/out"; bad=1; fi
+# dungeon/party.lua keeps room under Lua's 200 local names: a copy with ten more must still compile.
+mkdir "$t/room" && cp -r "$B/." "$t/room/" && python3 - "$t/room/dungeon/party.lua" <<'P'
+import sys
+s=open(sys.argv[1]).read(); i=s.index('\nfunction decide(obs)')
+open(sys.argv[1],'w').write(s[:i]+'\n'+''.join('local room_%d = 0\n'%k for k in range(10))+s[i:])
+P
+if "$t/runner" "$here/locals_room.lua" "$t/room" > "$t/room.out" 2>&1; then echo "ok    party.lua has room for ten more local names"
+else echo "FAIL  party.lua has room for ten more local names"; head -3 "$t/room.out"; bad=1; fi
 # Eight at a time, reported in the order written; a check's own output and exit code are kept apart.
 n=0
 check() {   # check <name> <script>
@@ -75,6 +83,7 @@ check "a heal out of sight: four seconds of walking up to the tank" "$here/heal_
 check "a target behind a wall: a few presses, a walk in, never twelve minutes of refusals" "$here/sight_stall.lua"
 check "an effect gone from a target twice before its time: not pressed on it again" "$here/fell_off.lua"
 check "melee and pets never follow an enemy more than 25 yards from the tank" "$here/melee_leash.lua"
+check "a spinning foe: everyone but the tank steps out, and the fight is not over while it spins" "$here/spin.lua"
 check "members keep to where we fight: not after one 20 yards out; a ranged one finishes one nearly dead" "$here/member_anchor.lua"
 check "the instance table: every entry whole, RFK and the Stockade added" "$here/instances_data.lua"
 check "escort: the leader's invitation only, his fights, keeping up, standing by" "$here/escort.lua"
@@ -110,11 +119,13 @@ check "artisan: hunts grey creatures for cloth and hides, learns and sews bags" 
 check "artisan: its own purse floor and experience allowance, kept over a restart" "$here/artisan_purse.lua"
 check "skinning: the rank we know is the one pressed, no answer is no hide" "$here/skinning.lua"
 check "trades: \"trade alchemist\" learns Herbalism and Alchemy, no skinning; kept over a restart" "$here/trades_alchemist.lua"
+check "trades: a path set by hand goes far for its first lesson; what holds it back is said once" "$here/trades_far.lua"
 check "supply: price list, order, parcel with a charge, payment, and what is refused" "$here/supply.lua"
 check "supply: a store from before a reload is completed" "$here/supply_reload.lua"
 check "market: lots put up, one bought and fetched, no other mail opened" "$here/market.lua"
 check "rally: a call for help, offers, the nearest chosen, caps" "$here/rally.lua"
 check "rally: no call is answered from a flight" "$here/rally_aloft.lua"
+check "rally: away from a town for the hour, no call draws us back to it" "$here/rally_shun.lua"
 check "skip: a battleground left alone for a while, a match under way played out" "$here/skip.lua"
 check "casters on the run: one press out of a root or slow, nothing behind us" "$here/escape_casters.lua"
 check "watch: a rota per town, posts, patrol, watchers first in a call" "$here/watch.lua"
@@ -157,6 +168,7 @@ check "escape spells: every class's in training_order.ESCAPES" "$t/escapes.lua"
 check "training: escapes and heals from a thin purse, a floor kept, a trip when one is reachable" "$here/errand_training.lua"
 check "spare quest items: sold cheapest first when the bags are full, until six slots are free" "$here/spare_quest.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
+check "eots: the way down, towers by standing, the flag home" "$here/eots.lua"
 check "beside: quest givers ringed, not stacked" "$here/beside.lua"
 check "explore: no look among creatures far above us" "$here/explore.lua"
 check "explore: the ring held to 1020 yd and one empty look a tick" "$here/explore_bound.lua"

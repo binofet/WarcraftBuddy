@@ -716,11 +716,23 @@ local function out_by_via(obs, side, target, mem)
   local gap = math.sqrt((target.x - obs.x) ^ 2 + (target.y - obs.y) ^ 2)
   for _, hub in ipairs(side.hubs or {}) do
     local v = hub.via
+    -- A point that says which places it serves (via.north_of: those with a
+    -- greater x) is taken for these and no others. Measured by distance alone,
+    -- Tarren Mill's was skipped for the tower from 350 yd east of the town
+    -- (Duntok, 12,500 idle ticks in the hour to 06:57) and taken for Kargath,
+    -- far south (Dunnus, ten minutes the wrong way, 25 Dec 06:34).
+    local serves
+    if v and v.north_of then
+      -- And only from the town's side: nearer the town than the point is.
+      serves = target.x > v.north_of and
+               (hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2 < (hub.x - v.x) ^ 2 + (hub.y - v.y) ^ 2
+    elseif v then
+      serves = math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < gap - 300 or
+               math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) + math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < 2 * gap
+    end
     if v and v.map == obs.map and hub.map == obs.map and target.map == obs.map and
        math.abs(hub.x - obs.x) < 1500 and math.abs(hub.y - obs.y) < 1500 and
-       math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) > 400 and
-       (math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < gap - 300 or
-        math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) + math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < 2 * gap) then
+       math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) > 400 and serves then
       -- A point before it (via.first), for those who would reach the way
       -- point by worse ground than the town does: from south of Tarren Mill
       -- the client's route to the road point runs through Southshore, whose
@@ -1189,13 +1201,18 @@ local function worked_out(obs, side, stalled)
     if obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then
       if hub.map == obs.map and not across(hub) then
         if not here_best or fit(hub) < here_best then here_best = fit(hub) end
-      elseif ride.route(obs, hub) and (not there_best or fit(hub) < there_best) then
+      -- Never across the sea to a town where one of ours saw an enemy player
+      -- this hour: Dunzin, 27, stalled in the Barrens, was taken to Tarren
+      -- Mill while four of ours were leaving it, and made its home there (25
+      -- Dec 05:50).
+      elseif not M.sighted(obs, hub) and ride.route(obs, hub) and (not there_best or fit(hub) < there_best) then
         there_best, there_hub = fit(hub), hub
       end
     end
   end
   if there_best and (not here_best or there_best <= here_best) then return there_hub end
 end
+M.worked_out = worked_out   -- for dev/brain-checks/ride_not_to_held.lua
 local function ride_away(obs, side)
   local ride = include("ride")
   if not ride.allowed() or obs.in_combat then return false end
@@ -1330,7 +1347,8 @@ local function leave_zone(obs, side)
     L.till = obs.tick + 14400
     quest.contest(obs, from.x, from.y, 1500, 14400)
     -- Chosen anew: where we were sent may be shut since, or was never found.
-    L.to, L.there, L.skip, L.via_done = nil, nil, nil, nil
+    -- The tries too: kept, the first town refused in the new hour ended it.
+    L.to, L.there, L.skip, L.via_done, L.tries = nil, nil, nil, nil, nil
     wb.log(string.format("%s is held still: away for another hour", L.from))
   end
   if obs.in_combat or L.there then return false end
@@ -1407,7 +1425,9 @@ local function leave_zone(obs, side)
 end
 M.leave_zone = leave_zone   -- for dev/brain-checks/leave_zone.lua
 
-local function next_hub(obs, side, new)
+-- With `calm` (just off a ride) a town where ours saw an enemy player this
+-- hour comes after every other; not in general, or all would pace between two.
+local function next_hub(obs, side, new, calm)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
     if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to then
@@ -1416,11 +1436,14 @@ local function next_hub(obs, side, new)
       local seen = new and (memory.life.surveyed or {})[hub.name]
       -- A far place only within 8,000 yd or by a flight (too_far).
       if not (tired and obs.tick < tired) and not (seen and obs.level < seen + 3) and not (new and d > 4000) and not too_far(obs, hub, d) and
-         (not best or d < least) then best, least = hub, d end
+         (not best or d + (calm and sighted(obs, hub) and 1000000 or 0) < least) then
+        best, least = hub, d + (calm and sighted(obs, hub) and 1000000 or 0)
+      end
     end
   end
   return best
 end
+M.next_hub = next_hub   -- for dev/brain-checks/ride_not_to_held.lua
 
 -- A move of house (the lead, 25 Dec; the owner: players change their inn as
 -- their questing ground moves). One who has left a place by a ride or a leave
@@ -1772,7 +1795,7 @@ local function live(obs, side)
   -- (Dunbel stepped off in Orgrimmar and spent twenty minutes on grey boars
   -- and a holiday quest in Durotar, 594 xp/h, with the Crossroads 2,600 yd off).
   if s.landed and not obs.in_combat then
-    local hub = next_hub(obs, side)
+    local hub = next_hub(obs, side, nil, true)
     if not hub or obs.tick - s.landed > 7200 or (math.abs(hub.x - obs.x) < 120 and math.abs(hub.y - obs.y) < 120) then
       s.landed = nil
     else

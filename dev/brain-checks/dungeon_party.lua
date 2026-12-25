@@ -119,6 +119,75 @@ do
   wb.reset_instances = nil
 end
 
+-- Outside, a creature far above us is kept away from (the Horde Outland
+-- five and the Fel Reaver, 2026-12-25 07:08:55: five dead in thirty
+-- seconds). Eight levels over the leader, within 100 yards, nothing
+-- fighting us: 60 yards straight away from it, said once. One four levels
+-- over, or 150 yards off, changes nothing.
+do
+  local function giant(level, distance, mem, on_us, each)
+    said, moves = {}, {}
+    memory = { shop = false }
+    for k in pairs(inc) do inc[k] = nil end
+    assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+    if mem then memory.keep_off, memory.flee = mem, mem end
+    for tick = 1, 24 do
+      local o = at(tick, -740.1 + 300, -2214.2)
+      for i, n in ipairs({ "Ragmir", "Ragtok", "Ragbol", "Ragsyn" }) do
+        o.party[i] = { name = n, guid = string.format("%016X", 0x200 + i), unit = i, in_view = true, online = true, distance = 3,
+                       x = o.x - 2, y = o.y, z = o.z, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 20, dead = false }
+        memory.heard[string.lower(n)] = { time = tick / 4, map = 1, role = n == "Ragmir" and "healer" or "dps", close = true }
+      end
+      -- It stands between us and the door (west of us).
+      o.units[1] = { guid = "F130004A1B000001", entry = 18733, name = "Fel Reaver", hostile = true, dead = false, is_player = false, health = 90000, max_health = 90000,
+                     level = level, distance = distance, x = o.x - distance, y = o.y, z = o.z, unit_flags = 0, target = on_us and o.guid or nil }
+      if on_us then o.in_combat = true end
+      if each then each(o) end
+      decide(o)
+    end
+    local n = 0
+    for _, l in ipairs(said) do if string.find(l, "far above our 20: away from it", 1, true) then n = n + 1 end end
+    return n, moves[#moves]
+  end
+  local n, last = giant(29, 50)
+  expect(n == 1 and last and last.x > -440.1 + 40, "one nine levels over us, 50 yards off: away from it, said once", n .. " " .. tostring(last and last.x))
+  n, last = giant(24, 50)
+  expect(n == 0 and last and last.x < -440.1, "one four levels over us: the walk as ever", n .. " " .. tostring(last and last.x))
+  n, last = giant(29, 150)
+  expect(n == 0 and last and last.x < -440.1, "150 yards off: the walk as ever", n .. " " .. tostring(last and last.x))
+  local ok, n2 = pcall(giant, 29, 50, "x")
+  expect(ok and n2 == 1, "a mark of another shape in memory: no error", tostring(n2))
+  -- A smith it stands by is set aside (dga walked 1,110 yards to the
+  -- Bulwark's, 2026-12-25 07:57:29); one 400 yards from it is kept.
+  local function smith_by(gap, shape)
+    local ok = pcall(giant, 29, 50, nil, false, function(o)
+      if memory.shop == false then
+        memory.shop = shape or { x = o.x - 50 - gap, y = o.y, z = o.z, smith = { x = o.x - 50 - gap, y = o.y, map = 1, entry = 1 } }
+      end
+    end)
+    local c = 0
+    for _, l in ipairs(said) do if string.find(l, "no smith for us, set aside", 1, true) then c = c + 1 end end
+    return ok, c
+  end
+  local oks, c = smith_by(30)
+  expect(oks and c == 1 and type(memory.shop_bad) == "table" and #memory.shop_bad == 1, "the smith 30 yards from it: set aside, said once", tostring(oks) .. " " .. c)
+  oks, c = smith_by(400)
+  expect(oks and c == 0, "a smith 400 yards from it: kept", tostring(oks) .. " " .. c)
+  oks, c = smith_by(30, { smith = "x" })
+  expect(oks and c == 0, "a shop mark of another shape: no error", tostring(oks) .. " " .. c)
+  -- One far above us that fights us all the same (dga and High Executor
+  -- Derrington, 2026-12-25 08:01:55 to 08:03:51: two minutes, the priest
+  -- dry and dead): away from it, said once, nobody stands to it. One four
+  -- levels over that fights us is fought.
+  local function fled() local c = 0 for _, l in ipairs(said) do if string.find(l, "fights us, far above our 20", 1, true) then c = c + 1 end end return c end
+  n, last = giant(49, 8, nil, true)
+  expect(fled() == 1 and last and last.x > -440.1 + 40, "one 29 levels over us fights us: away from it, said once", fled() .. " " .. tostring(last and last.x))
+  pcall(giant, 24, 8, nil, true)   -- the fight itself is other checks' matter; this scene has no kit for it
+  expect(fled() == 0, "one four levels over us fights us: no flight", fled())
+  local ok2 = pcall(giant, 49, 8, "x", true)
+  expect(ok2 and fled() == 1, "a flight mark of another shape: no error", tostring(ok2) .. " " .. fled())
+end
+
 -- A member, Ragmir, in a group: led by Joel's character it stays; led by
 -- Ragtok (one of ours, left over from a restart) it leaves for Ragdan's.
 local function grouped(head)

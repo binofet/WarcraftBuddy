@@ -207,12 +207,14 @@ end
 -- walkway at -209 2242, 28 yards off and 58 by the way back up the steps,
 -- then our walk to the next stop back down: the "orders taking turns" and
 -- "stuck at" there.)
+local aside   -- with `set_aside`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local function set_aside(guid, seen, why)
   memory.aside[guid] = true
   wb.log(string.format("DG %.1f set aside for the run: %s at %.0f %.0f, %s", memory.now or 0, seen.name or tostring(seen.entry or guid),
                        seen.x or 0, seen.y or 0, why))
 end
-local function aside(guid, seen)
+function aside(guid, seen)
   if type(memory.aside) ~= "table" then memory.aside = {} end
   local a = memory.aside[guid]
   if a == true then return true end
@@ -243,6 +245,7 @@ local function aside(guid, seen)
     a.d, a.n = seen.distance, 0
   end
   return false
+end
 end
 wb.approach = function(guid, yards)
   local seen
@@ -471,6 +474,8 @@ end
 -- every way to it tried: told to release, and why (dgh BFD 2026-12-24
 -- 05:46-06:07: Ragdan lay twenty minutes 8 yards under the ledge; Joel's
 -- rule holds a release while a healer can raise, and this one could not).
+local swim_to_hidden   -- with `give_up_raise`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local function give_up_raise(obs)
   if type(memory.hidden) ~= "table" then return end
   local stuck = type(memory.unraised) == "table" and memory.unraised or {}
@@ -492,7 +497,7 @@ local function give_up_raise(obs)
   end
 end
 
-local function swim_to_hidden(obs)
+function swim_to_hidden(obs)
   if type(memory.hidden) ~= "table" or type(obs.z) ~= "number" then return false end
   give_up_raise(obs)
   if type(memory.swim_at) == "number" and obs.tick >= memory.swim_at and obs.tick - memory.swim_at < 8 then return obs.moving end
@@ -505,6 +510,7 @@ local function swim_to_hidden(obs)
     end
   end
   return false
+end
 end
 
 -- The swim's end, said once: where, and the breath there (for Thrall).
@@ -527,6 +533,8 @@ end
 -- from the goal, height counted, for a goal under 1,000 yards (past that
 -- the search gives up on length alone). Not walked; said at once, asking to
 -- be placed; looked at again each two minutes.
+local go   -- with `no_way_on_foot`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local function no_way_on_foot(obs, place, why)
   if not leading or not here or obs.map == here.map or type(place.x) ~= "number" then return false end
   local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
@@ -623,7 +631,7 @@ local function no_way_on_foot(obs, place, why)
   return true
 end
 
-local function go(obs, place, why)
+function go(obs, place, why)
   -- A place with no height (a member out of sight has none in the frames):
   -- our own, not an error every tick (dg4h Wailing Caverns 2026-12-24
   -- 23:41:01, "going to them": 76 errors from raw_move_to, the leader
@@ -693,6 +701,7 @@ local function go(obs, place, why)
     memory.moaned = obs.tick
     say(obs, string.format("cannot go to %.0f %.0f %.0f: %s", place.x, place.y, place.z, why))
   end
+end
 end
 
 -- The party's instance, from the input or a fallback: kept, so that a
@@ -929,13 +938,16 @@ end
 -- The inn this instance wants us bound at before a run (instances.lua,
 -- hearth_out.inn, one a side), so that leaving by the stone lands the five
 -- together. Nil where the row names none.
+local run_inn   -- with `HORDE`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local HORDE = { [2] = true, [5] = true, [6] = true, [8] = true, [10] = true }
-local function run_inn(obs)
+function run_inn(obs)
   local h = here and here.hearth_out
   local inns = type(h) == "table" and h.inn
   if type(inns) ~= "table" then return nil end
   local p = inns[HORDE[obs.race] and "horde" or "alliance"]
   if type(p) == "table" and type(p.x) == "number" and type(p.y) == "number" and type(p.map) == "number" then return p end
+end
 end
 -- Whether our home is somewhere else. False where it cannot be read, and
 -- for twenty minutes after a binding that did not take.
@@ -1255,9 +1267,11 @@ end
 
 -- What sends enemies running. In a dungeon they come back with the next room,
 -- so the class engine is told these are not to be had just now.
+local calm   -- with `SCARES`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local SCARES = { "Psychic Scream", "Fear", "Howl of Terror", "Intimidating Shout" }
 
-local function calm(obs)
+function calm(obs)
   -- A hunter without a pet does not go and tame one, be it in the next room or
   -- hundreds of yards away: the class engine does that after sixty ticks
   -- without one, so it never gets there.
@@ -1268,6 +1282,7 @@ local function calm(obs)
     local id = camp.known(name)
     if id then memory.shy[id] = { at = obs.tick, wait = 8 } end
   end
+end
 end
 
 -- Whom to kill: what is casting or can, what is nearly dead, what is near;
@@ -1281,16 +1296,21 @@ end
 -- off at low health in the twenty seconds before a joiner came. A caller is
 -- killed first, never put to sleep, gone to when it stays back, and stopped
 -- when it starts its call if we have the button.
+local callers_data   -- with `CALLERS`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local CALLERS
-local function callers_data()
+function callers_data()
   if CALLERS == nil then
     local ok, t = pcall(include, "callers")
     CALLERS = ok and type(t) == "table" and t or false
   end
   return CALLERS or nil
 end
+end
 
 -- Learned in earlier runs: kept across restarts, by entry as a string.
+local caller_kind   -- with `kept_callers`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local function kept_callers(key)
   local k = wb.kept and wb.kept()
   local c = type(k) == "table" and k[key or "callers"]
@@ -1299,7 +1319,7 @@ end
 
 -- "calls" (summons or calls for help: killed first, never slept, gone to),
 -- "flees" (flees for help: finished first once low), or nil.
-local function caller_kind(unit)
+function caller_kind(unit)
   if not unit or not unit.entry or unit.entry == 0 or unit.is_player then return nil end
   local r = type(memory.run) == "table" and type(memory.run.callers) == "table" and memory.run.callers
   if r and r[unit.entry] then return "calls" end
@@ -1316,6 +1336,7 @@ local function caller_kind(unit)
   if type(c) ~= "table" then return nil end
   if c.how == "flees for help" then return "flees" end
   return "calls"
+end
 end
 
 -- Who might be calling, seen in the fight: a summoning cast, or a run off at
@@ -1541,8 +1562,10 @@ end
 -- it runs, with the first button we have. True when it used the tick.
 local STOPS = { "Kick", "Pummel", "Shield Bash", "Counterspell", "Earth Shock", "Wind Shear", "Hammer of Justice", "Kidney Shot",
                 "Gouge", "Concussive Blow", "Bash" }
+local stop_caller   -- with `SLOWS`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local SLOWS = { "Hammer of Justice", "Kidney Shot", "Gouge", "Concussive Blow", "Hamstring", "Wing Clip", "Concussive Shot", "Bash" }
-local function stop_caller(obs, foes)
+function stop_caller(obs, foes)
   for _, u in ipairs(foes) do
     local kind = caller_kind(u)
     local calling = kind == "calls" and (u.casting_spell or 0) > 0 and (u.cast_remaining or 0) > 0.3
@@ -1561,6 +1584,7 @@ local function stop_caller(obs, foes)
     end
   end
   return false
+end
 end
 
 -- One target until it is dead. The head of the order changes only for a
@@ -1663,8 +1687,10 @@ end
 -- Before a big pull, the one to put to sleep: among the pack (not the one we
 -- pull) and those near it, a kind the spell works on, never a boss; a caster
 -- first, else the one furthest from us. Nil without a controller among us.
+local mark_sleeper   -- with `SLEEP_KINDS`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local SLEEP_KINDS = { [1] = true, [7] = true, [8] = true }
-local function mark_sleeper(obs, pack, others)
+function mark_sleeper(obs, pack, others)
   local someone = false
   for _, h in pairs(memory.heard) do if h.control and obs.time - h.time < 15 and not h.dead then someone = true end end
   if not someone then return nil end
@@ -1686,6 +1712,7 @@ local function mark_sleeper(obs, pack, others)
   end
   return best
 end
+end
 
 -- Late joiners came in on a pull here, or next to here, before.
 local function late_here(obs, unit)
@@ -1702,8 +1729,10 @@ end
 
 -- The leader's choice of sleeper: a caster if there is one, never a boss,
 -- never the kill target, only a kind the spell works on.
+local choose_sleeper   -- with `SLEEPS`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local SLEEPS = { [1] = true, [7] = true, [8] = true }   -- beast, humanoid, critter
-local function choose_sleeper(obs, foes)
+function choose_sleeper(obs, foes)
   local someone = false
   for _, h in pairs(memory.heard) do if h.control and obs.time - h.time < 15 and not h.dead then someone = true end end
   if not someone then return nil end
@@ -1745,16 +1774,19 @@ local function choose_sleeper(obs, foes)
   if best then memory.slept_at = obs.tick end
   return best and best.guid
 end
+end
 
 -- A blow at everything around wakes the one we put to sleep: within fifteen
 -- yards of the sheep none of these, whoever we are. A sheep has no target and
 -- is not among the foes, so it is looked for among all units. (dga, Stockade
 -- 2026-12-23 10:03: Degzan's Frost Nova a second after its own Polymorph woke
 -- the sheep, which joined again, and the tank died under three.)
+local gently   -- with `WIDE`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local WIDE = { "Thunder Clap", "Frost Nova", "Arcane Explosion", "Blast Wave", "Cone of Cold", "Holy Nova",
                "Consecration", "Multi-Shot", "Volley", "Cleave", "Whirlwind", "Blade Flurry", "Swipe",
                "Hellfire", "Rain of Fire", "Demoralizing Roar", "Explosive Trap", "Flamestrike", "Blizzard" }
-local function gently(obs, foes, guid)
+function gently(obs, foes, guid)
   local unit = guid and find(obs.units, guid)
   if not unit or unit.dead or unit.distance >= 15 then return end
   memory.shy = memory.shy or {}
@@ -1762,6 +1794,7 @@ local function gently(obs, foes, guid)
     local id = camp.known(name)
     if id then memory.shy[id] = { at = obs.tick, wait = 8 } end
   end
+end
 end
 
 -- The controller's part. Returns true when it used the tick.
@@ -2035,7 +2068,32 @@ end
 -- the Horde five at 30, 2026-12-25 05:51:54: the priest and the hunter dead
 -- on the same tick 27 seconds into the fight, the mage 17 seconds on, a
 -- wipe.) Straight away from the caster, five yards past the reach.
-local function off_blast(obs, foes)
+local function off_blast(obs, foes, member)
+  -- A foe spinning (field.spinning: an aura that strikes all within a few
+  -- yards every second or two): everyone but the tank steps out past its
+  -- reach and stays out until the aura is gone; the ranged go on from
+  -- there, the melee wait. The tank stays on it: nobody else is to be
+  -- looked at when it stops. (Herod's Whirlwind, the Armory, 2026-12-25
+  -- 07:32:05 to 07:32:09: priest, mage, warlock and rogue dead in four
+  -- seconds beside him.) Here and not in a function of its own: this
+  -- file's main part is at Lua's 200 local names.
+  local spinner, spin = nil, nil
+  if member then spinner, spin = field.spinning(obs, foes) end
+  if spinner then
+    local gap = field.gap(obs, spinner)
+    if gap < spin.reach + 4 then
+      if memory.spin_said ~= spinner.guid or type(memory.spin_at) ~= "number" or obs.tick - memory.spin_at > 60 or obs.tick < memory.spin_at then
+        say(obs, string.format("out of %s's %s: it strikes all within %.0f yards, we are %.0f off", spinner.name or "?", tostring(spin.name or "spin"), spin.reach, gap))
+      end
+      memory.spin_said, memory.spin_at = spinner.guid, obs.tick
+      local dx, dy = obs.x - spinner.x, obs.y - spinner.y
+      local d = math.sqrt(dx * dx + dy * dy)
+      if d < 0.5 then dx, dy, d = 1, 0, 1 end
+      go(obs, { x = spinner.x + dx / d * (spin.reach + 6), y = spinner.y + dy / d * (spin.reach + 6), z = obs.z }, "out of a spin")
+      return true
+    end
+    if MELEE[obs.class] then memory.waited = obs.tick return true end   -- out of it: the melee wait for its end
+  end
   if type(obs.max_health) ~= "number" or obs.max_health <= 0 then return false end
   local from, fact, most
   for _, u in ipairs(foes or {}) do
@@ -2177,8 +2235,10 @@ local function taunt_held(obs)
   return held
 end
 
+local taunt_back   -- with `best_on`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local best_on
-local function taunt_back(obs, foes, sleeper)
+function taunt_back(obs, foes, sleeper)
   local id = camp.known("Taunt")
   if not id or wb.cooldown(id) > 0 or taunt_held(obs) then return false end
   local ours = {}
@@ -2199,11 +2259,14 @@ local function taunt_back(obs, foes, sleeper)
   say(obs, string.format("taunt on the way: %s off %s, %.0f yards", best.name or best.entry, best_on, best.distance))
   return true
 end
+end
 
 -- A member in a retreat fight: mends itself; the mage novas a second wave
 -- on it (never by the sheep); a pet taunts what is on one of us not the tank.
+local retreat_member   -- with `TAUNTS`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local TAUNTS = { Growl = true, Torment = true, Suffering = true }
-local function retreat_member(obs, foes, role, orders)
+function retreat_member(obs, foes, role, orders)
   if self_mend(obs) then return true end
   local sheep = orders.sleeper and find(obs.units, orders.sleeper)
   local near_sheep = sheep and not sheep.dead and sheep.distance < 15
@@ -2235,6 +2298,7 @@ local function retreat_member(obs, foes, role, orders)
     end
   end
   return false
+end
 end
 
 local function mana_potion(obs)
@@ -2280,6 +2344,8 @@ local function potion_answer(obs)
   end
   if obs.tick - p.tick > 12 then p.sent = nil end
 end
+local member_fight   -- with `dry_in_fight`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local function dry_in_fight(obs)
   potion_answer(obs)
   if not obs.in_combat or obs.power_type ~= 0 or (obs.max_power or 0) <= 0 then return false end
@@ -2310,9 +2376,9 @@ local function dry_in_fight(obs)
   return true
 end
 
-local function member_fight(obs, foes, role, orders)
+function member_fight(obs, foes, role, orders)
   if off_planted(obs) then return end
-  if off_blast(obs, foes) then return end
+  if off_blast(obs, foes, true) then return end
   -- Our rogue, seen going in to Sap: back to the tank at once, who comes to
   -- meet us (Thrall, after dga run 13: four on Degbel 27-38 yards from the
   -- tank, twice). Twenty seconds at most; not when the Sap held.
@@ -2491,6 +2557,7 @@ local function member_fight(obs, foes, role, orders)
     return
   end
   engage(obs, target)
+end
 end
 
 -- --------------------------------------------------------------- leading
@@ -2938,12 +3005,14 @@ local function out_long(obs, name, how)
   end
   return false
 end
+local unready   -- with `back_in_reach`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local function back_in_reach(name)
   if type(memory.far_since) == "table" then memory.far_since[name] = nil end
   if type(memory.left_behind) == "table" then memory.left_behind[name] = nil end
 end
 
-local function unready(obs, yards, all, big)
+function unready(obs, yards, all, big)
   local full = big or boss_near(obs)   -- then rest until there is nothing left to gain
   -- Beside a crowd (no boss, no big pull) only the healer rests to full; the
   -- rest keep the everyday bar. dga Deadmines run 4: crowd90 was 487 s of
@@ -3054,6 +3123,7 @@ local function unready(obs, yards, all, big)
     end
   end
 end
+end
 
 -- Whether a shut door lies between us and a place, straight as the crow flies.
 local function behind_door(obs, place)
@@ -3114,6 +3184,8 @@ end
 -- Alert System pulled 45 yards from the anchor with nothing said of others,
 -- and eight came from 53-60 yards in 23 s; four died). What is left out is
 -- said once, with the shortest way among it.
+local skipped   -- with `clear_around_first`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local function clear_around_first(obs, unit)
   local r = here and type(here.clear_first) == "table" and here.clear_first[unit.entry]
   if type(r) ~= "number" or type(unit.x) ~= "number" then return false end
@@ -3148,7 +3220,7 @@ local function clear_around_first(obs, unit)
   return true
 end
 
-local function skipped(obs)
+function skipped(obs)
   -- One of such a caller's own pack is not pulled either while others stand
   -- about it: pulling it brings the caller (dgh Gnomeregan 2026-12-24
   -- 18:28-18:32: the Alert System skipped, the Sentry beside it pulled, "big
@@ -3182,6 +3254,7 @@ local function skipped(obs)
     if type(s) == "table" and s.long and obs.tick >= s.tick and obs.tick - s.tick < 2400 then return true end
     return type(s) == "table" and obs.tick >= s.tick and obs.tick - s.tick < 120 and unit.distance > s.distance * 0.6 or behind_door(obs, unit)
   end
+end
 end
 
 -- One we set out to pull and could not reach is left half a minute; the
@@ -3403,8 +3476,10 @@ local function in_sight_of_unpulled(obs)
   return n
 end
 
+local lead_fight   -- with `LAST_DITCH`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local LAST_DITCH = { "Shield Wall", "Last Stand", "Divine Protection", "Barkskin", "Frenzied Regeneration" }
-local function lead_fight(obs, foes)
+function lead_fight(obs, foes)
   local all_foes = foes
   memory.fought = memory.fought or {}
   -- How far from the anchor the tank fought, after six seconds to get back
@@ -3714,6 +3789,7 @@ local function lead_fight(obs, foes)
   if memory.retreat and retreat_tank(obs, foes, sleeper) then return end
   tank_fight(obs, awake(foes, sleeper))
 end
+end
 
 -- A shut door across our way. The route planner does not know doors and would
 -- walk us through, which no player can do. Try the door, then every lever and
@@ -3927,13 +4003,15 @@ end
 
 -- A door the instance opens on a death (instances.lua `opened_by`) whose
 -- creature still lives: shut by design, not a way that stays shut.
+local doors   -- with `opens_later`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local function opens_later(o)
   local by = here.opened_by
   local entry = by and (by[o.entry] or by[o.name or ""])
   return entry ~= nil and not (memory.run.down and memory.run.down[entry])
 end
 
-local function doors(obs)
+function doors(obs)
   local d = memory.door
   if not d then
     if not obs.moving then return false end
@@ -4002,6 +4080,7 @@ local function doors(obs)
   end
   if lock and opener(obs, d, lock) then return true end
   return past(obs, d, "door stays shut: " .. d.name .. (lock and (", it wants " .. lock_needs(lock)) or ""))
+end
 end
 
 -- A stop that is a thing to do: `take` an item `from` an object, or `use` one
@@ -5159,6 +5238,8 @@ end
 -- One place a tick asked of the planner for the petless hunter's stop;
 -- the first with a whole way is added to the end of the round's list.
 -- Thirty seconds without an answer for a place: the next.
+local shopping   -- with `tame_plan_step`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local function tame_plan_step(obs)
   local t = memory.tame_plan
   if t == nil then return end
@@ -5196,7 +5277,7 @@ end
 -- Where the smith is, when someone's gear or bags call for one between two
 -- runs and there is one within a sensible walk; asked once a run, when the
 -- party stands together again.
-local function shopping(obs)
+function shopping(obs)
   if memory.run.at and not memory.run.done and not memory.resupply then return nil end   -- wiped, and on the way back in
   -- A list belongs to the town it was made in (Thrall, 2026-12-24 09:50: dga,
   -- placed at Gnomeregan's door with an Ironforge stop still on it, walked
@@ -5494,6 +5575,7 @@ local function shopping(obs)
                          #who > 0 and table.concat(who, " ") or "nobody"))
   return memory.shop
 end
+end
 
 -- Companions never stop. Out of combat, not resting and with nothing named
 -- to wait for, a leader that has not got five yards further in a minute says
@@ -5501,6 +5583,8 @@ end
 -- the same stop gives that stop up (outside: gives up the shopping).
 -- Where a walk stalled, for whoever looks into the walking map: our spot,
 -- the goal, whether we moved, and how far the path reaches (Thrall).
+local stalled   -- with `stall_detail`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local function stall_detail(obs)
   local g = obs.map ~= here.map and memory.go_any or memory.go_last
   if type(g) ~= "table" or type(g.x) ~= "number" then
@@ -5525,7 +5609,7 @@ local function stall_detail(obs)
                          obs.move_remaining or -1, reach))
 end
 
-local function stalled(obs)
+function stalled(obs)
   local st = memory.stall
   -- Standing where there is no way on foot, asking to be placed: no stall.
   local cut = memory.cutoff
@@ -5575,6 +5659,7 @@ local function stalled(obs)
   end
   set_phase(obs, "ready")
   return true
+end
 end
 
 -- Companions never stop, and a leader that paces is no better than one that
@@ -5634,7 +5719,87 @@ local function no_progress(obs)
   return true
 end
 
-local function lead(obs, foes)
+-- A second visit to the instance just run (a row marked `keep_copy` whose
+-- `after` names this one, and whose `needs` all died in this run): the
+-- party does not disband at the run's end, for a party formed again gets
+-- a new copy, and goes on to that row by itself; at that row's end it
+-- disbands as ever and comes back to the first. (dg4h, the Wailing Caverns,
+-- 2026-12-25: "run 2 end wc" 07:13:13 and "no longer in a group" in the
+-- same second; sent "instance wcd", it walked back in at 07:26:30 to a
+-- cave alive again: "cannot do the Disciple of Naralex's walk: no answer".)
+local function second_visit(down)
+  if here.keep_copy or type(down) ~= "table" then return nil end
+  for key, row in pairs(data.instances) do
+    if type(row) == "table" and row.keep_copy and row.after == party.instance then
+      local all = true
+      for _, boss in ipairs(row.needs or {}) do if not down[boss] then all = false end end
+      if all then return key end
+    end
+  end
+end
+local function first_visit(obs)
+  if not here.keep_copy or type(here.after) ~= "string" or not data.instances[here.after] then return end
+  local was = type(memory.second) == "table" and memory.second.ordered == true
+  memory.second = nil
+  say(obs, string.format("%s is done with: back to %s", here.name, data.instances[here.after].name))
+  set_instance(here.after, was)
+end
+
+-- Outside, a creature far above us is kept away from: one hostile, alive,
+-- eight levels or more over the leader (or of no level we can read), seen
+-- within 100 yards while nothing fights us. The leader walks 60 yards
+-- straight away from it and the party follows; once it is 100 yards off
+-- the way is taken up again, and it is looked for every second.
+-- (The Horde Outland five, level 61, on its first walk from Thrallmar,
+-- 2026-12-25 07:08:55 to 07:09:24: "not after Fel Reaver", level 70, the
+-- tank dead in two seconds and all five in thirty.) Lua has no levels for
+-- the ground itself; this is what it can see.
+local lead   -- with `keep_off`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
+local function keep_off(obs)
+  if type(obs.level) ~= "number" then return false end
+  local worst
+  for _, u in ipairs(obs.units or {}) do
+    if field.real(u) and type(u.distance) == "number" and u.distance < 100 and type(u.x) == "number" and type(u.y) == "number" and
+       (type(u.level) ~= "number" or u.level <= 0 or u.level >= obs.level + 8) and (not worst or u.distance < worst.distance) then
+      worst = u
+    end
+  end
+  if not worst then return false end
+  -- A smith it stands by (within 150 yards of him) is no smith for us: set
+  -- aside, and the round looks for the next, or goes home by the stone as
+  -- for any smith with no way to him. The list of smiths leaves out those
+  -- of an unfriendly faction already; a neutral one in the other side's
+  -- post passes that. (The Alliance five at 32, 2026-12-25 07:57:29: "the
+  -- nearest smith is 1110 yards off and a whole way leads there: walked",
+  -- to the Bulwark; High Executor Derrington, level 61, killed four.)
+  local sh = memory.shop
+  if type(sh) == "table" and type(sh.smith) == "table" and type(sh.smith.x) == "number" and type(sh.smith.y) == "number" and sh.smith.map == obs.map and
+     (sh.smith.x - worst.x) ^ 2 + (sh.smith.y - worst.y) ^ 2 < 150 * 150 then
+    if type(memory.shop_bad) ~= "table" then memory.shop_bad = {} end
+    table.insert(memory.shop_bad, sh.smith)
+    if #memory.shop_bad > 4 then table.remove(memory.shop_bad, 1) end
+    say(obs, string.format("the smith at %.0f %.0f stands by %s (level %s), far above our %d: no smith for us, set aside", sh.smith.x, sh.smith.y,
+                           worst.name or tostring(worst.entry), type(worst.level) == "number" and worst.level > 0 and tostring(worst.level) or "?", obs.level))
+    memory.shop, memory.shop_far = nil, nil
+  end
+  -- Said once a creature a minute: seen and unseen by turns, it was said
+  -- three times in four seconds (dga and High Executor Derrington,
+  -- 2026-12-25 08:01:50 to 08:01:54).
+  local k = memory.keep_off
+  if type(k) ~= "table" or k.guid ~= worst.guid or type(k.at) ~= "number" or obs.time < k.at or obs.time - k.at > 60 then
+    memory.keep_off = { guid = worst.guid, at = obs.time }
+    say(obs, string.format("%s (level %s) %.0f yards off, far above our %d: away from it, then on", worst.name or tostring(worst.entry),
+                           type(worst.level) == "number" and worst.level > 0 and tostring(worst.level) or "?", worst.distance, obs.level))
+  end
+  local dx, dy = obs.x - worst.x, obs.y - worst.y
+  local d = math.sqrt(dx * dx + dy * dy)
+  if d < 0.5 then dx, dy, d = 1, 0, 1 end
+  go(obs, { x = obs.x + dx / d * 60, y = obs.y + dy / d * 60, z = obs.z }, "away from what is far above us")
+  return true
+end
+
+function lead(obs, foes)
   if stalled(obs) then return end
   if no_progress(obs) then return end
   -- Standing while we ask to be placed, the party is still formed: disbanded
@@ -5656,6 +5821,7 @@ local function lead(obs, foes)
     return clear(obs, foes)
   end
   memory.inside = nil
+  if #foes == 0 and not obs.in_combat and keep_off(obs) then return end
   -- "fresh" (Thrall, 2026-12-24 14:20: dga's run wiped and no longer
   -- counted; a counting run needs a new copy): the run ends as at its
   -- end, the party disbands and forms again outside.
@@ -5667,6 +5833,7 @@ local function lead(obs, foes)
     memory.reset = obs.tick + 40
     tell_all("disband")
     say(obs, "fresh start: the run ended, the party disbands and forms again for a new copy")
+    first_visit(obs)
   end
   local shop = shopping(obs)
   -- Asked to be placed in a town to shop (the smith over 600 yards off): we
@@ -5825,11 +5992,19 @@ local function lead(obs, foes)
     for _, name in ipairs(expected(obs)) do
       if memory.heard[name].map ~= obs.map then memory.waited = obs.tick return end   -- everyone out first
     end
+    local nxt = second_visit(memory.run.down)
     finish_run(obs)
     memory.run.done, memory.run.at = true, nil
     memory.phase = "travel"
-    memory.reset = obs.tick + 40
-    tell_all("disband")
+    if nxt then
+      memory.second = { ordered = memory.ordered == party.instance }
+      say(obs, string.format("the party stays formed and the copy is kept: on to %s", data.instances[nxt].name))
+      set_instance(nxt, true)
+    else
+      memory.reset = obs.tick + 40
+      tell_all("disband")
+      first_visit(obs)
+    end
   end
   if memory.reset then   -- a new party gets a new copy of the instance
     if obs.tick < memory.reset then
@@ -5931,6 +6106,7 @@ local function lead(obs, foes)
   end
   go(obs, shop or here.outside.meet)
 end
+end
 
 -- ------------------------------------------------------------- following
 
@@ -5983,6 +6159,8 @@ end
 -- it: stop, and walk the leader's own trail until we are with it (dgh
 -- 04:27-04:34, after Skum: members 36-50 yards off with 1100-1350 yards to
 -- go, out into packs). True while that walk is ours.
+local follow   -- with `trail_guard`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local function trail_guard(obs, foes, st, leader, orders)
   lead_crumb(obs, leader)
   local p = orders.phase
@@ -6018,7 +6196,7 @@ local function trail_guard(obs, foes, st, leader, orders)
   return true
 end
 
-local function follow(obs, foes, role)
+function follow(obs, foes, role)
   local st = memory.orders
   if st and (obs.time - st.time > 6 or obs.time < st.time) then st = nil end
   -- Word from before we came through a door tells of the leader's map as it
@@ -6266,6 +6444,7 @@ local function follow(obs, foes, role)
     go(obs, st)
   end
 end
+end
 
 -- ---------------------------------------------------------- entry points
 
@@ -6286,8 +6465,10 @@ end
 -- 2 gold, repairs 1 gold.
 local FUND_LINE, FUND_GIFT, FUND_KEEP, POTION_PURSE = 6000, 10000, 30000, 20000
 local LACK_LINE = { d = 5000, a = 4500, p = POTION_PURSE, b = 10000 }
+local fund   -- with `LACK_WORD`, which only it uses, in a block of their own: Lua allows this file 200 local names
+do
 local LACK_WORD = { d = "water", a = "ammunition", p = "potion", b = "repair" }
-local function fund(obs)
+function fund(obs)
   if obs.in_combat or obs.dead or obs.ghost or not wb.trade_ask or not wb.trade_gold or #obs.party == 0 then return false end
   -- Only at a shop stop, out of the dungeon: nothing is bought inside, and a
   -- trade holds both still (Thrall, 2026-12-24 15:25: Ragdan funding Ragmir
@@ -6353,6 +6534,7 @@ local function fund(obs)
     end
   end
   return false
+end
 end
 
 -- The healer's potions from our artisans: twenty mana and ten healing
@@ -6665,6 +6847,34 @@ function decide(obs)
   end
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs))))))
   if leading and party.escort then hear_frames(obs) end
+  -- Outside, one far above us fights us (eight levels or more over us, not
+  -- a player): nobody stands to it. Each of us goes fifty yards straight
+  -- away from it, again and again, until it lets go; it cannot be killed
+  -- and a healer is emptied on it. keep_off keeps us from walking up to
+  -- one; this is for one that came all the same (a pet sent at it, a
+  -- patrol). (The Alliance five at 32 outside the Scarlet Monastery,
+  -- 2026-12-25 08:01:55 to 08:03:51: High Executor Derrington, level 61,
+  -- fought for two minutes, the tank at 96%, the priest dry at 08:03:30
+  -- and dead at 08:03:51.) Not the owner's party, not a raid.
+  if here and obs.map ~= here.map and not party.escort and not party.raid and #foes > 0 and type(obs.level) == "number" and not obs.dead and not obs.ghost then
+    local big
+    for _, u in ipairs(foes) do
+      if not u.is_player and type(u.level) == "number" and u.level >= obs.level + 8 and type(u.x) == "number" and type(u.y) == "number" and not big then big = u end
+    end
+    if big then
+      local f = memory.flee
+      if type(f) ~= "table" or f.guid ~= big.guid or type(f.at) ~= "number" or obs.time < f.at or obs.time - f.at > 60 then
+        memory.flee = { guid = big.guid, at = obs.time }
+        say(obs, string.format("%s (level %d) fights us, far above our %d: away from it, nobody stands to it", big.name or tostring(big.entry), big.level, obs.level))
+      end
+      memory.waited = obs.tick
+      local dx, dy = obs.x - big.x, obs.y - big.y
+      local d = math.sqrt(dx * dx + dy * dy)
+      if d < 0.5 then dx, dy, d = 1, 0, 1 end
+      go(obs, { x = obs.x + dx / d * 50, y = obs.y + dy / d * 50, z = obs.z }, "away from one far above us that fights us")
+      return
+    end
+  end
   -- Held after a second wipe at one place: we defend ourselves, nothing more.
   if leading and memory.halt then
     if #foes > 0 then return tank_fight(obs, foes) end

@@ -83,12 +83,13 @@ said = {}
 expect(life.leave_zone(o(400), side) == true and has("leaving for Hammerfall"), "every other town sighted: the one that fits, not staying", said[1])
 -- The hour up and the town held still: away for another, its ground closed again.
 life, quest = setup()
-memory.life.leave = { till = 500, map = 0, from = "Tarren Mill", level = 38, to = side.hubs[3], there = true }
+memory.life.leave = { till = 500, map = 0, from = "Tarren Mill", level = 38, to = side.hubs[3], there = true, tries = 3 }
 board.foesseen = { other = { seen = { ["Tarren Mill"] = 1000000 + 100 } } }
 said = {}
 life.leave_zone(o(500), side)   -- (and the town to go to is chosen anew)
 expect(memory.life.leave and memory.life.leave.till == 500 + 14400 and has("held still") and
        quest.contested(o(501), side.hubs[1]), "the hour up, an enemy seen by the town this hour: away for another", said[1])
+expect((memory.life.leave.tries or 0) == 0, "and its three tries at a town are new", memory.life.leave.tries)
 -- The hour up and nobody seen there: over.
 life, quest = setup()
 memory.life.leave = { till = 500, map = 0, from = "Tarren Mill", level = 38, to = side.hubs[3], there = true }
@@ -230,6 +231,18 @@ do
   mem, went = {}, {}
   expect(life.out_by_via(west, sd, { map = 0, x = 2064, y = 289, z = 91 }, mem) == true and went[1] and went[1].y > 600,
          "already nearer the road point than the first point is: straight to the road point", went[1] and went[1].y)
+  -- A point that says which places it serves (via.north_of).
+  tm.via.north_of = 0
+  local tower, kargath = { map = 0, x = 2064, y = 289, z = 91 }, { map = 0, x = -6650, y = -2149, z = 245 }
+  local function from(t, x, y) local ob = o(t, 30) ob.x, ob.y = x, y return ob end
+  mem, went = {}, {}
+  expect(life.out_by_via(from(6000, 347, -853), sd, tower, mem) == true and went[1] and math.abs(went[1].x + 151) < 60,
+         "350 yd east of the town, for the tower: by the points west", went[1] and (went[1].x .. " " .. went[1].y))
+  mem, went = {}, {}
+  expect(life.out_by_via(from(6100, -759, -1525), sd, kargath, mem) == false and #went == 0, "for Kargath, far south: not by the points west", went[1] and went[1].y)
+  mem, went = {}, {}
+  expect(life.out_by_via(from(6200, 1200, 500), sd, tower, mem) == false and #went == 0, "past the point, on the tower's side: not sent back", went[1] and went[1].y)
+  tm.via.north_of = nil
   tm.via.first = nil
   mem, went = {}, {}
   ham.x, ham.y = -912, -3525
