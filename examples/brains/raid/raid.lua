@@ -2121,19 +2121,24 @@ local function aloft(obs, foes, orders)
   if up then
     local blade = obs.class == 1 or obs.class == 2 or obs.class == 4
     local small
+    -- What is at a healer comes first of all for the blades: all four healers died before the tank,
+    -- in reach of it, with 135 of her swarm come down (third try, 25 Dec 00:55).
+    local healer = {}
+    for name, guid in pairs(grouped()) do if data.role[name] == "healer" then healer[guid] = true end end
+    local function rank(u) return (u.target and healer[u.target] and 2 or 0) + (data.idle[u.entry] and 1 or 0) end
     for _, u in ipairs(foes) do
       -- The larva too is for the blades, and before her swarm: with the casters at larvae, many of
       -- them dead already, she lost no more than before (second try, 17:09).
       if blade and u.guid ~= up.guid and not u.dead then
-        local better = not small or (data.idle[u.entry] and not data.idle[small.entry]) or
-                       (data.idle[u.entry] == data.idle[small.entry] and u.distance < small.distance)
+        local better = not small or rank(u) > rank(small) or (rank(u) == rank(small) and u.distance < small.distance)
         if better then small = u end
       end
     end
     if memory.air ~= up.guid then memory.air = up.guid say(obs, string.format("%s is in the air: %s", up.name or "the boss", blade and "her swarm for me" or "at her")) end
     if blade then
       if small then if memory.going then stand(obs) end combat.fight(obs, small) return true end
-      local p = post(obs, orders)
+      -- With nothing down: at the healers' place, where her swarm goes, not under her.
+      local p = orders.behind and orders.behind.x and orders.behind or post(obs, orders)
       if not near(obs, p, 7) then go(obs, p) else stand(obs) end
       return true
     end
