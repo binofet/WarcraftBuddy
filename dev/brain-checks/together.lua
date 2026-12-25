@@ -55,4 +55,59 @@ local got = band.assist(o(8, "b", { mate("a", 20) }, { wolf, foe("a") }))
 expect(got and got.guid == "p", "a player of 38 on our friend: that one first, not the wolf", got and got.guid)
 got = band.assist(o(8, "b", { mate("a", 20) }, { wolf, foe("zz") }))
 expect(got and got.guid == "w", "the player on a stranger: the wolf on our friend, as before", got and got.guid)
+-- Alone with enemy players about: two of ours within 300 yd meet where they are.
+do
+  local board = {}
+  local function world(name)
+    local band = setup()
+    wb.name = name
+    wb.post = function(bd, e) board[bd] = board[bd] or {} board[bd][string.lower(name)] = e end
+    wb.posters = function(bd) local out = {} for n in pairs(board[bd] or {}) do out[#out + 1] = n end table.sort(out) return out end
+    wb.posted = function(bd, n) return board[bd] and board[bd][n] end
+    return band
+  end
+  local function alone(t, x) local ob = o(t, "g", {}, {}) ob.x, ob.time = x, 5000 + t / 4 return ob end
+  -- Dunbel, wary, posts where it stands; nobody else there: nothing to walk to.
+  local band = world("Dunbel")
+  memory.life = { sight_at = 0 }
+  expect(band.meet(alone(8, 0), walk) == false and board.alonehere.dunbel.x == 0, "alone and wary: posted, nobody to go to")
+  -- Dunzin, 200 yd off, wary and alone: its name sorts later, so it walks to Dunbel.
+  band = world("Dunzin")
+  memory.life = { sight_at = 0 }
+  went = nil
+  expect(band.meet(alone(16, 200), walk) == true and went and went.x == 0 and said[1]:find("to dunbel, 200 yd off", 1, true), "another alone 200 yd off: walks to it", said[1])
+  -- And Dunbel does not walk to Dunzin: one moves, not both.
+  band = world("Dunbel")
+  memory.life = { sight_at = 0 }
+  went = nil
+  expect(band.meet(alone(24, 0), walk) == false and went == nil, "the earlier name carries on: one walks, not both")
+  -- Not wary: nothing posted, nothing read.
+  band = world("Dunzin")
+  memory.life = {}
+  board.alonehere.dunzin = nil
+  expect(band.meet(alone(32, 200), walk) == false and board.alonehere.dunzin == nil, "no enemy seen, not leaving: no post, no walk")
+  -- 400 yd off: too far.
+  band = world("Dunzin")
+  memory.life = { sight_at = 0 }
+  expect(band.meet(alone(40, 400), walk) == false, "400 yd off: too far to meet")
+  -- A post two minutes old: nobody stands there any more.
+  band = world("Dunzin")
+  memory.life = { sight_at = 0 }
+  board.alonehere.dunbel.time = 5000 - 200
+  expect(band.meet(alone(48, 200), walk) == false, "a post over a minute old: not walked to")
+  -- Once in a group: the post is taken down, once.
+  band = world("Dunzin")
+  memory.life = { sight_at = 0 }
+  band.meet(alone(56, 200), walk)
+  local ob = alone(64, 200) ob.party = { mate("a", 20) }
+  expect(band.meet(ob, walk) == false and next(board.alonehere.dunzin) == nil, "in a group: the post taken down")
+  -- The board is not read on every tick.
+  band = world("Dunzin")
+  memory.life = { sight_at = 0 }
+  local reads = 0
+  local was = wb.posters
+  wb.posters = function(bd) reads = reads + 1 return was(bd) end
+  for t = 72, 72 + 119 do band.meet(alone(t, 200), walk) end
+  expect(reads == 1, "the board read once in thirty seconds", reads)
+end
 if bad > 0 then error(bad .. " wrong") end
