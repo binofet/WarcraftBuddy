@@ -87,6 +87,10 @@ ruins.run(look(60, 39, { objects = { crystal("a", 40, 1) } }), {}, him(35), stop
 expect(not used, "not again while he is weak", used)
 memory = {}
 local t = how("tank", true) t.me = "maldan"
+went = nil
 ruins.run(look(4, 5, { class = 1, objects = { crystal("a", 40, 35) } }), {}, him(3, { target = "me", distance = 2 }), stop, t)
-expect(went and went.x > 40, "his tank leads him to the next", went and went.x)
+expect(not went, "his tank keeps him where he stands while there is weakness to spare", went and went.x)
+auras.boss = { { spell = 25178, remaining = 15 } }
+ruins.run(look(5, 5, { class = 1, objects = { crystal("a", 40, 35) } }), {}, him(3, { target = "me", distance = 2 }), stop, t)
+expect(went and went.x > 40, "his tank leads him to the next when the walk is due", went and went.x)
 if bad > 0 then error(bad .. " wrong") end

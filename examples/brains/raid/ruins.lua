@@ -296,6 +296,15 @@ function M.crystals(obs, boss, stop, how)
       if memory.hold_said ~= memory.used_seen then memory.hold_said = memory.used_seen how.say("the crystal is used: I hold him here until it works") end
       return false
     end
+    -- Not led on while there is weakness to spare: all of us left for a crystal 96 yards off as
+    -- a fire weakness began, walked through it, and took four points off him in forty-five
+    -- seconds, where fifteen fell in thirty-seven with the next crystal 32 yards off (25 Dec
+    -- 12:43 and 11:22). He is fought where he stands until the weakness left is the walk's time
+    -- (five yards a second) and twelve seconds more.
+    if weak > 0 and c and weak > flat(c, boss) / 5 + 12 then
+      if memory.stay_said ~= c.guid then memory.stay_said = c.guid how.say(string.format("weak for %.0f s yet and the next crystal %.0f yards off: I keep him here", weak, flat(c, boss))) end
+      return false
+    end
     local to = c or not memory.led_to and M.AT[1]
     -- With none in his tank's own sight, to the runner, who stands at the next or is on his way
     -- to it: the tank held him where the first had been and no second was ever reached.
@@ -328,7 +337,7 @@ function M.crystals(obs, boss, stop, how)
         if name and string.lower(m.name or "") == name and not m.dead and m.x and flat(m, boss) < 250 then to = m end
       end
     end
-    if to and flat(to, boss) > M.NEAR and flat(obs, to) > 20 then
+    if to and flat(to, boss) > M.NEAR and flat(obs, to) > 20 and weak <= flat(to, boss) / 5 + 12 then
       if memory.moved_to ~= (to.guid or to.name) then memory.moved_to = to.guid or to.name how.say(string.format("with him to the next crystal: %.0f yards", flat(obs, to))) end
       how.go({ x = to.x, y = to.y, z = to.z })
       return true
