@@ -2474,20 +2474,22 @@ local function take_him(obs, s)
   if not s or not s.before or not memory.begun or not memory.at_him or obs.tick - memory.at_him < 60 or not near(obs, s, 80) then return false end
   if memory.phase == "pull" or memory.run and memory.run.down and memory.run.down[s.boss] then return false end
   if memory.no_take and obs.tick >= memory.no_take and obs.tick - memory.no_take < 80 then return false end
-  local ok, dead, hurt, mana = whole(obs)
-  if not ok then return false end
+  -- No wait for health or mana here: in a hall whose small ones never cease the rest never
+  -- finishes and the packs come back (fifteen minutes stood, forty dead, 24 Dec 19:13). Only the
+  -- dead count: more than two lying, and we are too few for him.
+  local _, dead, hurt, mana = whole(obs)
+  if dead > 2 then return false end
   if passing(obs, s) then return false end
   -- Every tank's line, and no pull while one lacks Fortitude, Kings or the Mark (five minutes at
   -- most): the first pull with that rule went by this way and logged none (24 Dec 18:41).
   local lines, short = buffs.tanks(obs, function(n) return data.role[n] == "tank" end)
   local w = memory.tank_wait
   if not w or w.boss ~= s.boss or obs.tick < w.tick then w = { boss = s.boss, tick = obs.tick, told = -1000 } memory.tank_wait = w end
-  if short and s.careful and not memory.unbuffed and obs.tick - w.tick < 1200 then
-    if obs.tick - w.told >= 240 then w.told = obs.tick for _, l in ipairs(lines) do wb.log("TANK waiting " .. l) end end
-    return false
-  end
-  for _, l in ipairs(lines) do wb.log(string.format("TANK %s %s%s", s.name, l, short and s.careful and " (pulled all the same after five minutes)" or "")) end
+  -- Nor a wait for a tank's buffs at this door: they are seen to before the hall; here the lines only.
+  for _, l in ipairs(lines) do wb.log(string.format("TANK %s %s", s.name, l)) end
   memory.tank_wait = nil
+  if memory.hall_at and obs.tick >= memory.hall_at then say(obs, string.format("from the hall's first yard to this pull: %.0f s", (obs.tick - memory.hall_at) / 4)) end
+  memory.hall_at = nil
   say(obs, string.format("pulling %s from his door: %d dead, %d hurt, healers' mana %.0f%%", s.name, dead, hurt, mana))
   memory.anchor, memory.behind, memory.home_to = s.stand, s.wait, nil
   memory.pulling, memory.pulled_boss, memory.pull_seen, memory.staging, memory.no_take = "him", "him", obs.tick, obs.tick, obs.tick
@@ -2548,6 +2550,7 @@ local function lead_fight(obs, foes)
   if target and target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
   -- Through the small ones, walking.
   local on = memory.begun and marching(obs, foes)
+  if on and (not memory.hall_at or obs.tick < memory.hall_at or obs.tick - memory.hall_at > 7200) then memory.hall_at = obs.tick end
   if on then
     memory.anchor, memory.behind = { x = obs.x, y = obs.y, z = obs.z }, { x = obs.x, y = obs.y, z = obs.z }
     if step_on(obs, on) then set_phase(obs, "fight") return end
