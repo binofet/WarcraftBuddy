@@ -682,6 +682,19 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         memcpy(&item, body.data() + 1, 8);
         if (item && caster_.fail_item(item, body[0], Loop::clock_ms())) return;
       }
+      if (opcode == op::SMSG_RAID_INSTANCE_INFO) {   // Which raid copies we are saved to.
+        Reader r(body);
+        uint32_t count = r.u32();
+        lockouts_.clear();
+        for (uint32_t i = 0; i < count && i < 64; ++i) {
+          Lockout l;
+          l.map = r.u32(), l.difficulty = r.u32(), l.instance = r.u64();
+          l.live = r.u8() != 0, l.extended = r.u8() != 0, l.left_s = r.u32();
+          lockouts_.push_back(l);
+        }
+        lockouts_at_ms_ = Loop::clock_ms();
+        return;
+      }
       if (opcode == op::SMSG_LOOT_START_ROLL) {
         Reader r(body);
         uint64_t source = r.u64();
@@ -844,6 +857,7 @@ void Character::on_login_verify(ByteView body) {
   set_state(State::in_world);
   ++logins_;
   conn_->send(op::CMSG_BATTLEFIELD_STATUS);  // The game client asks at every login: a battle may be waiting.
+  conn_->send(op::CMSG_REQUEST_RAID_INFO);   // And which raids we are saved to.
   if (!spells_) spells_ = spell_data(config_.dbc_dir);
   if (!names_timer_) names_timer_ = loop_.after(1000, [this] { names_tick(); }, 1000);
   if (!brain_ && brain_spec_ != "none") {
@@ -3985,6 +3999,17 @@ std::string Character::ctl(std::string_view command) {
                   : w == "accept" ? errands_.quest_accept(guid, quest, now)
                                   : errands_.quest_turn_in(guid, quest, choice, now);
     return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
+  }
+  if (verb == "lockouts") {   // lockouts: the raid copies we are saved to, as last told; asks again for next time.
+    if (conn_) conn_->send(op::CMSG_REQUEST_RAID_INFO);
+    if (!lockouts_at_ms_) return "not told yet; asked, ask again\n";
+    std::string out = strf("%zu lockouts, told %llu s ago\n", lockouts_.size(),
+                           static_cast<unsigned long long>((Loop::clock_ms() - lockouts_at_ms_) / 1000));
+    for (const Lockout& l : lockouts_)
+      out += strf("  map %u difficulty %u instance %llu %s%s resets in %u s (%.1f h)\n", l.map, l.difficulty,
+                  static_cast<unsigned long long>(l.instance), l.live ? "saved" : "expired", l.extended ? " extended" : "",
+                  l.left_s, l.left_s / 3600.0);
+    return out;
   }
   if (verb == "talents") return talents_text();
   if (verb == "talent") {
