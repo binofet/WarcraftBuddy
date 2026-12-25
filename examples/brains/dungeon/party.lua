@@ -677,7 +677,17 @@ local function through(obs, door, back, why)
   else
     memory.in_door = 0
   end
-  go(obs, memory.step_back and obs.tick < memory.step_back and back or door, why)
+  -- The step back from a door that does not take us is eight yards, toward
+  -- `back`, not the whole way to it: from an instance's exit `back` is the
+  -- first stop (dgh Gnomeregan 17:41-17:43: Ragsyn stepped back from the
+  -- exit toward Viscous Fallout's place, 170 yards off, into what stood between).
+  if memory.step_back and obs.tick < memory.step_back and back and type(back.x) == "number" then
+    local dx, dy = back.x - door.x, back.y - door.y
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len > 8 then back = { x = door.x + dx / len * 8, y = door.y + dy / len * 8, z = obs.z } end
+    return go(obs, back, why)
+  end
+  go(obs, door, why)
 end
 
 -- ------------------------------------------------------------------ dead
@@ -2361,6 +2371,13 @@ local function unready(obs, yards, all, big)
         end
       end
     end
+    -- One already inside while we stand outside is not waited for out here:
+    -- we go in to them (dgh Gnomeregan 2026-12-24 17:40:44-17:44:04: four
+    -- placed at the outer door, Ragsyn inside; "at the door, waiting: ragsyn
+    -- elsewhere" three minutes while he walked for the exit among the
+    -- Irradiated ones, 607 of 1255).
+    local ahead = here and here.outside and obs.map == here.outside.map and h.map == here.map and obs.map ~= here.map
+    if ahead then behind = true end
     if not behind and m and h.map ~= obs.map then
       if out_long(obs, name, "on another map") then behind = true else return name .. " elsewhere" end
     end
