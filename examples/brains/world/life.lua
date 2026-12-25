@@ -273,6 +273,19 @@ local function recover(obs)
     s.unseen_said = true
     wb.log(string.format("what killed us is not in sight: up away from where it stood (%d)", #unseen))
   end
+  -- The body lies where we fell twice at this level, or were killed among
+  -- three or more just now (quest.fallen): the healer, not up in their camp.
+  -- Dunzin, 26, rose by its body in the Hillsbrad Fields, marked "too
+  -- dangerous" at that death, and was killed among four on the way out six
+  -- minutes later (24 Dec 21:06, 21:12). Asked once a death.
+  if not only_body and not s.crowded and not s.fallen_asked then
+    s.fallen_asked = true
+    if quest.fallen(obs, { map = obs.map, x = corpse.x, y = corpse.y }) then
+      wb.log("the body lies where we fell before: to the spirit healer")
+      s.crowded = true
+      return
+    end
+  end
   -- Three or more hostiles within 20 yd of the body, of any level: the healer
   -- (Thrall, 23 Dec). Unless there is no healer to be had.
   if not only_body and not s.crowded then
@@ -1526,7 +1539,7 @@ local function live(obs, side)
   quest.save(obs)
   if obs.dead or obs.ghost then recover(obs) return "dead" end
   if s.died then s.revived = obs.tick end
-  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
+  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil s.fallen_asked = nil end
   s.crowded, s.ground_said, s.body_said, s.unseen_said = nil, nil, nil, nil
   if s.by_players then
     local at = type(s.foe_at) == "table" and s.foe_at or obs
