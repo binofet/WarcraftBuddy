@@ -512,5 +512,28 @@ p.tick(1020)
 text = p.asked and p.asked[0][3][1]['content']
 expect(text and 'Died in it: Roga.' in text and 'Nobody died' not in text, 'and "nobody died" is not said over the longer line', text)
 
+# Who died in the run so far is told, and asks for a sober line; a new run begins without its dead.
+def boss_told(*rows):
+    p = party()
+    write(p, 'Tanka: lua: DG 1.0 run 1 start sfk with 5', *rows[:1])       # before the program came: read back once
+    p.tick(1000)
+    write(p, *rows[1:], 'Tanka: lua: DG 60.0 fight 9 size=1 of 1 plan=hold first=Hamhock healer=100%', 'Tanka: lua: DG 70.0 boss down Hamhock',
+          'Tanka: lua: DG 70.0 fight 9 over seconds=10.0 hp=0.90 most=1')
+    p.tick(1010)
+    p.tick(1020)
+    return p.asked[0][3][0]['content'] + p.asked[0][3][1]['content']
+text = boss_told('Heala: lua: DG 5.0 died: by Rat (level 20, 1 yards)', 'Roga: lua: DG 40.0 died')
+expect('Died in this run, but not in this fight: Heala, Roga.' in text and 'Nobody died in it.' in text and 'Be sober' in text and 'I could get used to this' not in text, 'the run\'s dead are told, those from before we came too, and the line is to be sober', text)
+text = boss_told('Heala: level 20 -> 21')
+expect('Died in this run' not in text and 'Be sober' not in text and 'I could get used to this' in text, 'nobody died in the run: free to cheer', text)
+text = boss_told('Heala: lua: DG 5.0 died', 'Tanka: lua: DG 50.0 run 1 end sfk seconds=49 pulls=8 kills=9 bosses=1 gap=1.0 deaths=1 wipes=0', 'Tanka: lua: DG 55.0 run 2 start sfk with 5')
+expect('not in this fight' not in text, 'a new run begins without the dead of the last', text)
+p = party(); p.tick(1000)
+write(p, 'Tanka: lua: DG 1.0 run 1 start sfk with 5', 'Heala: lua: DG 5.0 died', 'Tanka: lua: DG 50.0 run 1 end sfk seconds=49 pulls=8 kills=9 bosses=1 gap=1.0 deaths=1 wipes=0')
+p.queue = [e for e in p.queue if e['kind'] == 'run_end']
+p.tick(1010)
+text = p.asked and p.asked[0][3][1]['content']
+expect(text and 'Be sober' in text and 'Heala' in text, 'the end of a run somebody died in is told soberly', text)
+
 if bad:
     raise SystemExit('%d wrong' % bad)
