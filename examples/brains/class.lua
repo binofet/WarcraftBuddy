@@ -1120,6 +1120,20 @@ local function taming()
   return last ~= nil and tames(last.spell) and last.stage ~= "failed" and last.stage ~= "unknown" and (last.age or 99) < 1.2
 end
 
+-- A pet's meal lasts twenty seconds, ten ticks of happiness, and a fight ends
+-- it: Zishil's pet ate, gained one tick (659,745 to 694,075), was in melee
+-- nine seconds later and gained no more; Baxtok's ate four times in three
+-- hours and stood at 0 (24 Dec, 23 of 56 pets at the lowest mood). After a
+-- food is eaten: twenty seconds out of combat in which we begin nothing. A
+-- fight that comes to us is fought at once (in combat this is false).
+local MEAL = 80
+local function feeding()
+  local f = memory.feed
+  if not f or not f.at or obs.in_combat or obs.dead or obs.ghost then return false end
+  if obs.tick < f.at or obs.tick - f.at >= MEAL then return false end
+  return rawget(wb, "pet") ~= nil and wb.pet() == f.pet
+end
+
 -- For a policy: whether this character is taming a beast, so that it takes no
 -- step and presses nothing of its own until the channel is over.
 function M.taming(o)
@@ -1606,6 +1620,7 @@ function M.rest(o)
   -- A cast under way (a mount, a heal, a ten-second summoning): hold still
   -- until it is done. Taming too: true, so the policy holds still.
   if taming() then return true end
+  if feeding() then return true end           -- the pet's meal: nothing begun for twenty seconds
   if c.waiting then return casting_still() end
   if not c.free then return false end
   c.closing, c.ranged = false, false
@@ -1620,6 +1635,20 @@ function M.rest(o)
   return (cls.support and cls.support(c)) or pet_up() or (cls.rest and cls.rest(c)) or companion_up() or mount_up() or false
 end
 
+-- For any policy (a battleground's, a raid's, a lab's), out of combat: one
+-- call a tick. It feeds the pet when its mood is under 3 and there is food
+-- it eats, and returns true for the twenty seconds of the meal: begin
+-- nothing then (no pull, no charge, no mount). False otherwise, and at once
+-- when a fight comes to us.
+function M.feed(o)
+  begin(o, nil)
+  if o.class ~= 3 or not rawget(wb, "pet") or o.in_combat or o.dead or o.ghost then return false end
+  if feeding() then return true end
+  local pet = wb.pet()
+  if pet and not is_mounted() and class_of() then feed_pet(pet) end
+  return false
+end
+
 -- A hunter with no pet, somewhere quiet (between battles, in town): true while
 -- it is busy getting one, so the policy can hold off joining the next battle.
 -- It gives up after three minutes and tries again twenty minutes later.
@@ -1628,7 +1657,8 @@ function M.pet_errand(o)
   if o.class ~= 3 or not wb.pet then return false end
   if not pet_missing() then   -- out, or stowed while we ride
     memory.pet_hold = nil
-    if not is_mounted() then feed_pet(wb.pet()) end   -- a moment's press: nothing to hold the policy for
+    if feeding() then return true end                 -- the meal: held for its twenty seconds
+    if not is_mounted() then feed_pet(wb.pet()) end   -- the press itself is a moment
     return false
   end
   if not c.known("Tame Beast") or (pet_resting() and not memory.no_pet) then return false end
