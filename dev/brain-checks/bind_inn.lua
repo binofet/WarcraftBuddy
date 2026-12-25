@@ -72,6 +72,15 @@ e = scene({ home = { map = 1, x = INN.x, y = INN.y }, peer = "durtok" })
 expect(e == nil and has("durtok to bind"), "a member not bound there: the trip for them", tostring(e) .. " | " .. table.concat(said, " | "))
 e = scene({ home = { map = 1, x = INN.x, y = INN.y }, peer = "durtok", at = INN, ticks = 700 })
 expect(has("two minutes at the inn, still unbound: durtok"), "a member who never binds: two minutes, said, on", table.concat(said, " | "))
+-- 5b. At the inn with no innkeeper in view (the Alliance five at Ratchet,
+-- 2026-12-25 04:52: two minutes there, no bind begun, nothing said of why):
+-- said once, with what is in view.
+e = scene({ home = SEP, at = INN, ticks = 700 })
+do
+  local n = 0
+  for _, t in ipairs(said) do if string.find(t, "no innkeeper in view to bind at", 1, true) then n = n + 1 end end
+  expect(n == 1 and #bound == 0 and has("two minutes at the inn, still unbound"), "at the inn, no innkeeper in view: said once, then on", n .. " | " .. table.concat(said, " | "))
+end
 -- 6. A client with no home or bind call: as before, straight in.
 e = scene({ no_api = true })
 expect(e ~= nil and not has("inn"), "no home or bind call: as before", tostring(e) .. " | " .. table.concat(said, " | "))
