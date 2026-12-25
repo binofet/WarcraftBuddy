@@ -39,7 +39,12 @@
 //                   u32 max_ms | u32 remaining_ms (0xffffffff = no timer)
 //   cast            u8 kind (0 started, 1 launched, 2 failed) | u8 wire_id | u16 0
 //                   u32 spell | u32 cast_time_ms
-//   combat          u8 kind (0 melee, 1 spell damage, 2 heal) | u8[3] 0 | u64 target
+//   combat          u8 kind (0 melee, 1 spell damage, 2 heal)
+//                   u8 flags (1 crit, 2 periodic tick, 4 glancing, 8 crushing, 16 off hand)
+//                   u8 outcome (0 landed, 1 miss, 2 dodge, 3 parry, 4 block, 5 evade, 6 immune,
+//                               7 resist, 8 deflect, 9 absorb, 10 reflect)
+//                   u8 school mask (1 physical, 2 holy, 4 fire, 8 nature, 16 frost, 32 shadow, 64 arcane; 0 unknown)
+//                   u64 target        (the three bytes were zero before 24 Dec 2026)
 //                   u32 spell | u32 amount | u32 over                     guid = source
 //   destroy, clear  (empty)
 //

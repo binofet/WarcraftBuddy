@@ -63,6 +63,12 @@ struct CombatEvent {
   uint32_t amount = 0;
   uint32_t over = 0;  // Overkill or overheal.
   bool critical = false;  // Only set by an explicit server combat flag.
+  // As the server told it, for a viewer's floating text.
+  enum Flag : uint8_t { crit = 1, periodic = 2, glancing = 4, crushing = 8, off_hand = 16 };
+  enum Outcome : uint8_t { landed, miss, dodge, parry, block, evade, immune, resist, deflect, absorb, reflect };
+  uint8_t flags = 0;
+  uint8_t outcome = landed;
+  uint8_t school = 0;     // School mask: 1 physical, 2 holy, 4 fire, 8 nature, 16 frost, 32 shadow, 64 arcane.
 };
 
 // A cast beginning or ending, as the server announced it.
