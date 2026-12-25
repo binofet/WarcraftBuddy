@@ -3726,7 +3726,11 @@ local function lead_inside(obs, foes)
   -- Everyone in first: they come through the door a few at a time.
   local inside = 1
   for _, h in ipairs(present(obs, obs.map)) do
-    if not h.dead and not h.ghost and (memory.begun or (h.x - arrival(obs).x) ^ 2 + (h.y - arrival(obs).y) ^ 2 < 80 ^ 2 and math.abs((h.z or arrival(obs).z) - arrival(obs).z) < 25) then inside = inside + 1 end
+    -- The living who are deep inside count too, once a run has been here: ten alive 560 yards in
+    -- were not counted and the leader waited at the door for eighteen (25 Dec 07:56). Deep: more
+    -- than two hundred yards from where we arrive, so no newcomer on the way in.
+    local deep = h.x and (h.x - arrival(obs).x) ^ 2 + (h.y - arrival(obs).y) ^ 2 > 200 ^ 2
+    if not h.dead and not h.ghost and (memory.begun or deep or (h.x - arrival(obs).x) ^ 2 + (h.y - arrival(obs).y) ^ 2 < 80 ^ 2 and math.abs((h.z or arrival(obs).z) - arrival(obs).z) < 25) then inside = inside + 1 end
   end
   if not memory.begun then
     -- All of us, or enough of us and nobody new for fifteen seconds.
@@ -4448,7 +4452,15 @@ local function lead(obs, foes)
     memory.run.over = true                   -- and is a run of its own
   end
   if memory.phase == "lost" then
+    -- Called lost with some of ours alive, none of them a healer, and no fight: the dead release
+    -- after twenty seconds, not ten minutes. Eleven stood alive by Moam at 1% and nine lay there
+    -- ten minutes, the watcher outside waiting for a wipe's signs (25 Dec 07:45).
+    local alive = 0
+    for _, h in ipairs(present(obs, here.map)) do if not h.dead and not h.ghost then alive = alive + 1 end end
     if not lost(obs) then set_phase(obs, "ready")
+    elseif alive > 0 and #foes == 0 and obs.tick - memory.since > 80 then
+      say(obs, string.format("RELEASE: lost with %d alive and no healer among them: the dead release and walk in", alive))
+      set_phase(obs, "wipe")
     elseif obs.tick - memory.since > 2400 then set_phase(obs, "wipe") end
   end
   form(obs)
