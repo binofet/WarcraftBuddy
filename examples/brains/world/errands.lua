@@ -754,8 +754,14 @@ function M.see(obs)
       end
     end
   end
+  -- Every tick, over every unit in view: kept cheap. No trader flag is under
+  -- 16, so most units are passed on one test; the enemies a trader may stand
+  -- among are gathered once, and only when a trader is looked at (before, each
+  -- trader walked every unit: 57 traders among 284 units were 110,000
+  -- instructions a tick; Thrall, 24 Dec, the newcomers' processes over a core).
+  local foes
   for _, u in ipairs(obs.units) do
-    if u.entry ~= 0 and not u.hostile and not u.dead and not u.is_player then
+    if (u.npc_flags or 0) >= 16 and u.entry ~= 0 and not u.hostile and not u.dead and not u.is_player then
       local teaches, mends, sells = bit(u.npc_flags, CLASS_TRAINER) and bit(u.npc_flags, TRAINER), bit(u.npc_flags, REPAIRS), bit(u.npc_flags, VENDOR)
       if teaches or mends or sells then
         local n = m.npcs[u.entry]
@@ -769,10 +775,15 @@ function M.see(obs)
         -- A trader in an enemy camp (Defias Profiteer among twenty Defias in
         -- Westfall: Elnbel died twice going to him) is no trader of ours.
         if not n.camp then
+          if not foes then
+            foes = {}
+            for _, o in ipairs(obs.units) do
+              if o.hostile and not o.dead and not o.is_player and o.x then foes[#foes + 1] = o end
+            end
+          end
           local around = 0
-          for _, o in ipairs(obs.units) do
-            if o.hostile and not o.dead and not o.is_player and o.x and
-               (o.x - u.x) ^ 2 + (o.y - u.y) ^ 2 < 900 then around = around + 1 end
+          for _, o in ipairs(foes) do
+            if (o.x - u.x) ^ 2 + (o.y - u.y) ^ 2 < 900 then around = around + 1 end
           end
           if around >= 3 then
             n.camp = true
