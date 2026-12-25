@@ -155,8 +155,11 @@ function M.fight(c)
   -- aw and hw: priests smote down to 1% mana and died under a creature with
   -- no heal left, five deaths in 30 min).
   local dying = e.health < e.max_health * 0.2
-  if alone and c.mana < 0.25 and not dying and (c.wand(e) or c.swing(e)) then return true end
-  if c.mana < 0.25 and c.wand(e) then return true end
+  -- A shadow priest in a burn (class.burn) casts through it: no wand to save
+  -- mana, in a party or out (Thrall, 25 Dec). One that heals keeps its rules.
+  local burning = c.burn and c.known("Shadowform") and true or false
+  if alone and c.mana < 0.25 and not dying and not burning and (c.wand(e) or c.swing(e)) then return true end
+  if c.mana < 0.25 and not burning and c.wand(e) then return true end
   -- With others to heal, against a creature: the wand, and mana for heals.
   -- (Dungeon parties, 23 Dec: 14 Shadow Word: Pain, 7 Mind Blast, 5 Smite a
   -- run, and the healer dry with the tank under four.) A spell only near full,
@@ -165,18 +168,18 @@ function M.fight(c)
   -- she still pressed 12 Smite, 11 Shadow Word: Pain and 8 Mind Blast in dga
   -- run 11 (a third of her presses), emptying a bar in 40-60 s under four.
   local party = party_near(c)
-  if party and not e.is_player and c.mana < 0.9 then return c.wand(e) or false end
+  if party and not burning and not e.is_player and c.mana < 0.9 then return c.wand(e) or false end
   -- A party's healer against creatures: no damage spell while a friend is
   -- under 80% or three or more are in the fight; the wand, or nothing, and
   -- the mana waits for heals (Thrall, 23 Dec; dga 17:59 and 18:19, dgh
   -- 18:00: the priest 100% to 34% in thirty seconds under four, dry, the
   -- tank dead).
-  if party and not e.is_player and (hurt_friend(c, 0.8) or in_fight(c) >= 3) then return c.wand(e) or false end
+  if party and not burning and not e.is_player and (hurt_friend(c, 0.8) or in_fight(c) >= 3) then return c.wand(e) or false end
   return c.cast("Power Infusion", "self")
       or spread(c, "Shadow Word: Pain")
       or c.dot("Devouring Plague", e)
       or c.cast("Mind Blast", e)
-      or ((alone or c.mana > 0.3) and (c.cast("Holy Fire", e) or c.cast("Penance", e, { still = true }) or c.cast("Smite", e)))
+      or ((alone or burning or c.mana > 0.3) and (c.cast("Holy Fire", e) or c.cast("Penance", e, { still = true }) or c.cast("Smite", e)))
 end
 
 
