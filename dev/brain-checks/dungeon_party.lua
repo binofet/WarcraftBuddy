@@ -684,6 +684,7 @@ do
     said, moves = {}, {}
     memory = {}
     if rose ~= nil then memory.rose_alone = rose end
+    if gap and mem then memory.stone = mem end
     for k in pairs(inc) do inc[k] = nil end
     wb.name = "Ragmir"
     assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
@@ -728,6 +729,11 @@ do
     local stays
     for _, l in ipairs(said) do if string.find(l, "staying in the town until it is off us", 1, true) then stays = (stays or 0) + 1 end end
     expect(okm and stays == 1 and #moves == 0, "the sickness at home, ours far off: stays in the town, said once, no step", tostring(stays) .. " moves " .. #moves)
+    -- A stone refused earlier (kept as failed) and a stone already tried this half hour: the stay holds all the same.
+    okm, n = pcall(member_hears, nil, { since = 1, map = 1, x = 0, y = 0, n = 1, failed = true }, 900, 1)
+    stays = nil
+    for _, l in ipairs(said) do if string.find(l, "staying in the town until it is off us", 1, true) then stays = (stays or 0) + 1 end end
+    expect(okm and n == 0 and stays == 1 and #moves == 0, "at home, a stone refused before: stays in the town all the same", tostring(n) .. " " .. tostring(stays) .. " moves " .. #moves)
     okm, n = pcall(function()
       said, moves = {}, {}
       memory = { sick_home = "x" }
