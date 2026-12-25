@@ -71,6 +71,9 @@ PATTERNS = [
     ('drink', re.compile(r'^behind: \d+ yards from the leader, drinking or eating'), 0, 0),
 ]
 KEEP = {'wipe': 300, 'boss': 300, 'run_end': 300}          # seconds an event stays worth a word; the rest, 150
+# First words the policies' own messages open with (party.lua on_message and the like). Those travel by wb.tell,
+# not by party chat, but a line of ours never opens with one all the same, and always opens with a capital.
+RESERVED = ('release', 'shop', 'st', 'lock', 'supply', 'rally', 'pause', 'logout', 'quit')
 BANNED = re.compile(r'\b(a\.?i\.?|language model|llm|prompt|chatbot|openai|as an assistant|system message)\b', re.I)
 
 
@@ -113,6 +116,9 @@ def clean(raw, name, limit):
         text = text[:limit].rsplit(' ', 1)[0].rstrip(',;:') if ' ' in text[:limit] else text[:limit]
     if not text or text.upper().rstrip('.!') == 'SILENT' or BANNED.search(text):
         return None, emote
+    if re.match(r'[a-z]+', text.lower())[0] in RESERVED if re.match(r'[a-z]', text.lower()) else False:
+        return None, emote
+    text = text[0].upper() + text[1:]
     return text, emote
 
 
