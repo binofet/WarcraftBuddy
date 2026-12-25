@@ -2318,6 +2318,42 @@ class LuaBrain final : public Brain {
   // ground there and both ends are raised by our height, as the server does for a spell aimed at
   // the ground. Only buildings block: not terrain, not trees or other doodads, and not doors or
   // gates (game objects are not in the files), so a closed gate reads as clear.
+  // wb.heard() -> the lines said or done in earshot since the last call, oldest first; an empty table when
+  // none. Each: { kind = "say"|"party"|"raid"|"guild"|"yell"|"whisper"|"battleground"|"emote", from = guid,
+  // name = the speaker, text = what was said }. An emote also has emote = its token ("cheer") and, when it
+  // was aimed at somebody, at_name = that name. The first call returns only what is new from then on.
+  static int l_heard(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const BookView* book = brain->context_.book;
+    lua_newtable(L);
+    if (!book || !book->heard) return 1;
+    std::vector<Heard> lines = book->heard(brain->heard_seq_);
+    int n = 0;
+    for (const Heard& h : lines) {
+      brain->heard_seq_ = h.seq;
+      if (!brain->heard_once_) continue;
+      lua_newtable(L);
+      lua_pushstring(L, h.kind ? h.kind : "");
+      lua_setfield(L, -2, "kind");
+      set_guid(L, "from", h.from);
+      lua_pushstring(L, h.name.c_str());
+      lua_setfield(L, -2, "name");
+      lua_pushstring(L, h.text.c_str());
+      lua_setfield(L, -2, "text");
+      if (h.kind && strcmp(h.kind, "emote") == 0) {
+        size_t space = h.text.find(' ');
+        lua_pushstring(L, h.text.substr(0, space).c_str());
+        lua_setfield(L, -2, "emote");
+        if (space != std::string::npos) {
+          lua_pushstring(L, h.text.substr(space + 1).c_str());
+          lua_setfield(L, -2, "at_name");
+        }
+      }
+      lua_rawseti(L, -2, ++n);
+    }
+    brain->heard_once_ = true;
+    return 1;
+  }
   static int l_sight(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     int answer = -1;
@@ -2963,7 +2999,7 @@ class LuaBrain final : public Brain {
         {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"friendly", l_friendly}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
-        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"trade_gold", l_trade_gold}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
+        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"trade_gold", l_trade_gold}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"heard", l_heard}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"ground_levels", l_ground_levels}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     fns_.clear(), fn_names_.clear();
@@ -2993,6 +3029,8 @@ class LuaBrain final : public Brain {
   int budget_ = 0;
   std::map<std::string, uint64_t> prof_fn_;
   uint64_t prof_samples_ = 0, prof_ticks0_ = 0;
+  uint64_t heard_seq_ = 0;   // The last line wb.heard() gave out.
+  bool heard_once_ = false;
   std::vector<lua_CFunction> fns_;
   std::vector<const char*> fn_names_;
   std::vector<uint64_t> fn_calls_, fn_us_;

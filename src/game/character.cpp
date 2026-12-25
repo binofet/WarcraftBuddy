@@ -1688,6 +1688,12 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   talent_view_.free_points = [this] { return free_talent_points(); };
   talent_view_.rank = [this](const TalentInfo& t) { return talent_rank(t); };
   talent_view_.all = [this] { return spells_ ? spells_->talents(self_.cls) : std::vector<TalentInfo>{}; };
+  book_view_.heard = [this](uint64_t since) {
+    std::vector<Heard> out;
+    for (const ChatLine& line : chat_)
+      if (line.seq > since) out.push_back({line.seq, line.sender, chat_kind(line.type), line.name, line.text});
+    return out;
+  };
   book_view_.known = [this] {
     return std::vector<uint32_t>(caster_.known().begin(), caster_.known().end());
   };
