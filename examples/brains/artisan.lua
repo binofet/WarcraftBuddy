@@ -227,10 +227,13 @@ end
 -- What the better potions lack (a plant that asks some skill) goes before the
 -- commonest within WORTH yards: 23 of 29 plants picked in an hour were
 -- Silverleaf and Peacebloom, which make the least potion (Arlen, 24 Dec).
+-- Before both: the one plant that holds up a potion whose other plants we have (work.scarce).
 -- Whatever stands in sight on the way is picked all the same.
 local function next_place(obs, s, have)
   local lacking = work.lacking(obs, s)
-  return nearest(obs, s, have, function(name, kind) return kind[2] >= 50 and lacking[name] ~= nil end, WORTH)
+  local scarce = work.scarce(obs, s)
+  return next(scarce) and nearest(obs, s, have, function(name) return scarce[name] end)
+      or nearest(obs, s, have, function(name, kind) return kind[2] >= 50 and lacking[name] ~= nil end, WORTH)
       or nearest(obs, s, have, function(name) return lacking[name] ~= nil end)
       or nearest(obs, s, have, function(_, kind, value) return value < kind[2] + GREY end)
       or nearest(obs, s, have, function() return true end)

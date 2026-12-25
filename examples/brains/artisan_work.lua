@@ -3,6 +3,7 @@
 --
 --   local work = include("artisan_work")
 --   work.lacking(obs, s)   -- { [herb name] = how many the wanted potions still need }
+--   work.scarce(obs, s)    -- { [herb name] = true }: it alone holds up a potion
 --   work.craft(obs, s)     -- true while a potion is brewed
 --   work.town(obs, s)      -- true while on an errand in town
 --   work.go(obs, s, place, within)   -- a walk, mounted when it is long: "there" | "going" | "stuck"
@@ -181,6 +182,36 @@ function M.lacking(obs, s)
   for item, n in pairs((M.short(obs, s))) do
     local name = wb.item_name and wb.item_name(item)
     if name then out[name] = n end
+  end
+  return out
+end
+
+-- The one plant that holds up a wanted potion whose other plants we have, for a lot of five: { [name] = true }.
+-- A part we make ourselves counts by its own plants; what no plant gives is bought. (25 Dec: four alchemists with
+-- 48 to 86 Mageroyal, 41 to 72 Briarthorn and next to no Silverleaf picked 65 plants in an hour and brewed nothing.)
+local LOT = 5
+function M.scarce(obs, s)
+  local out, by = {}, {}
+  local list, have, known = M.plan(obs, s)
+  for _, r in pairs(known) do if r.makes then by[r.makes] = r end end
+  local function sort_out(r, n, low, held, depth)
+    for _, g in ipairs(r.reagents) do
+      local need, own = n * g.count, to_use(have, g.item)
+      local name = wb.item_name and wb.item_name(g.item)
+      if s.grows and name and s.grows[name] then
+        if own < need then low[name] = true else held[name] = true end
+      elseif own < need and by[g.item] and depth < 3 then
+        sort_out(by[g.item], math.ceil((need - own) / g.count), low, held, depth + 1)
+      end
+    end
+  end
+  for _, p in ipairs(list) do
+    if p.missing > 0 then
+      local low, held = {}, {}
+      sort_out(p.recipe, math.min(p.missing, LOT), low, held, 1)
+      local one = next(low)
+      if one and next(low, one) == nil and next(held) then out[one] = true end
+    end
   end
   return out
 end
