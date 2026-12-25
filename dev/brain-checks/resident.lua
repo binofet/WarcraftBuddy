@@ -655,6 +655,87 @@ do
   inc.life.decide, wb.services, wb.creature, wb.kept, wb.keep = real_life, real_services, real_creature, real_kept, real_keep
 end
 
+-- Moving house (Thrall, 24 Dec): the town closed to us more than half of the last three hours,
+-- and we stand at the inn a leave sent us to: that inn is home. Once in six hours at most.
+do
+  local real_life, real_services, real_creature = inc.life.decide, wb.services, wb.creature
+  local real_kept, real_keep, box = wb.kept, wb.keep, {}
+  wb.kept = function() return box end
+  wb.keep = function(t) box = t return true end
+  inc.life.decide = function() end
+  local ANDERSON = { entry = 2352, map = 0, x = -857, y = -570, z = 11, name = "Innkeeper Anderson", faction = 12 }
+  local ADAMS = { entry = 2700, map = 0, x = -1250, y = -2530, z = 22, name = "Innkeeper Adams", faction = 12 }
+  wb.services = function() return { { entry = 2352, faction = 12, x = -857, y = -570, z = 11, distance = 2000 },
+                                    { entry = 2700, faction = 12, x = -1250, y = -2530, z = 22, distance = 5 } } end
+  wb.creature = function(e) return { name = e == 2352 and "Innkeeper Anderson" or "Innkeeper Adams" } end
+  local function home(inn, shut)
+    memory.resident = { inn = { entry = inn.entry, map = 0, x = inn.x, y = inn.y, z = inn.z, name = inn.name, faction = 12, moved = inn.moved },
+                        inn_checked = 2, home_done = true, bound = true, kept_read = true, shut = shut }
+  end
+  local function leave(from, to)
+    memory.life = { leave = { till = 10 ^ 9, map = 0, from = from.name, level = 41, there = true, to = to } }
+  end
+  local base = 2016000                      -- a multiple of 240: a whole minute
+  local function minutes(from_minute, n)
+    for m = from_minute, from_minute + n - 1 do
+      local o = at(base + m * 240, ADAMS.x + 10, ADAMS.y)
+      o.in_combat = true
+      decide(o)
+    end
+  end
+  home(ANDERSON)
+  leave(ANDERSON, ADAMS)
+  minutes(0, 90)
+  expect(memory.resident.inn.entry == 2352, "closed 90 of 180 minutes: not more than half, home stays", memory.resident.inn.entry)
+  minutes(90, 1)
+  local r = memory.resident
+  expect(r.inn.entry == 2700 and type(r.inn.moved) == "number" and not r.bound and r.home_done == true and memory.life.leave == nil,
+         "closed 91 of 180 minutes, at the inn the leave sent us to: that inn is home, to be bound at; the leave is over", r.inn.entry)
+  expect(box.resident and box.resident.inn and box.resident.inn.entry == 2700 and box.resident.inn.moved == r.inn.moved,
+         "the new home and the time of the move are kept", box.resident and box.resident.inn and box.resident.inn.entry)
+  -- After a restart the moved home is read back and not given up for the residents' town.
+  memory.resident = nil
+  local o = at(base + 92 * 240, ADAMS.x + 10, ADAMS.y)
+  o.in_combat = true
+  decide(o)
+  expect(memory.resident.inn and memory.resident.inn.entry == 2700 and type(memory.resident.inn.moved) == "number",
+         "read back after a restart: still home, not given up for the residents' town", memory.resident.inn and memory.resident.inn.entry)
+  -- Within six hours no second move, however long the new town is closed; after six, yes.
+  local moved = memory.resident.inn.moved
+  ADAMS.moved = moved
+  home(ADAMS)
+  leave(ADAMS, ANDERSON)
+  for m = 100, 300 do
+    local o2 = at(base + m * 240, ANDERSON.x + 10, ANDERSON.y)
+    o2.in_combat = true
+    decide(o2)
+  end
+  expect(memory.resident.inn.entry == 2700, "closed again within six hours of the move: no second move", memory.resident.inn.entry)
+  for m = 301, 460 do
+    local o2 = at(base + m * 240, ANDERSON.x + 10, ANDERSON.y)
+    o2.in_combat = true
+    decide(o2)
+  end
+  expect(memory.resident.inn.entry == 2352, "six hours after the move, still closed: it may move again", memory.resident.inn.entry)
+  -- Not at the inn, or the leave not from our inn: counted or not, no move.
+  ADAMS.moved = nil
+  home(ANDERSON)
+  leave(ANDERSON, ADAMS)
+  for m = 500, 640 do
+    local o2 = at(base + m * 240, ADAMS.x + 900, ADAMS.y)
+    o2.in_combat = true
+    decide(o2)
+  end
+  expect(memory.resident.inn.entry == 2352, "closed long enough but 900 yd from the inn we were sent to: no move", memory.resident.inn.entry)
+  -- A count of another shape (memory from before this): no error, begun again.
+  home(ANDERSON, "old")
+  leave(ANDERSON, ADAMS)
+  local ok = pcall(minutes, 700, 2)
+  expect(ok and type(memory.resident.shut) == "table", "a count of another shape: no error, begun again", tostring(ok))
+  memory.life, memory.resident = nil, nil
+  inc.life.decide, wb.services, wb.creature, wb.kept, wb.keep = real_life, real_services, real_creature, real_kept, real_keep
+end
+
 -- Held as a half by another policy: include("resident") hands back the same four.
 expect(type(as_half) == "table" and as_half.decide == decide and as_half.on_input == on_input
        and as_half.on_invite == on_invite and as_half.on_message == on_message,
