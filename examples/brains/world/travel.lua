@@ -211,6 +211,7 @@ end
 -- far apart: Elnfay walked in place in southern Westfall for forty minutes).
 -- The hearthstone is the way out. True while it is being cast.
 local HEARTHSTONE, HOME_SPELL = 6948, 8690
+local UNSEAT = 20             -- ticks: getting off a mount before the stone
 -- Everything held: wb.items() has no limit; obs.items stops at 64 (Thrall,
 -- 24 Dec: Nixwick could not find the pick it carried). Once a tick.
 local holdings_obs, holdings_list
@@ -247,12 +248,26 @@ function M.home(obs, why)
     local map, x, y = wb.home()
     if map == obs.map and x and flat(x, y, obs.x, obs.y) < 500 then return false end
   end
+  local s = state()
   for _, item in ipairs(holdings(obs)) do
     if item.entry == HEARTHSTONE then
+      -- The stone is refused on a mount (reason 64: Hosnus, 25 Dec): off it
+      -- first, and M.homing uses the stone once we stand. A mount that would
+      -- not let go is not tried again for ten minutes.
+      if wb.mounted and wb.dismount and wb.mounted() then
+        local u = type(s.unseat) == "table" and s.unseat or nil
+        if u and obs.tick >= u.at and obs.tick - u.at < 2400 then return obs.tick - u.at < UNSEAT end
+        wb.log(why .. ": off the mount for the hearthstone")
+        wb.stop()
+        wb.dismount()
+        s.unseat = { at = obs.tick, why = why }
+        return true
+      end
+      s.unseat = nil
       wb.log(why .. ": the hearthstone")
       wb.stop()
       wb.use_item(item.guid)
-      state().homing = obs.tick
+      s.homing = obs.tick
       return true
     end
   end
@@ -286,6 +301,12 @@ end
 -- True while the hearthstone is being cast: the caller holds still.
 function M.homing(obs)
   local s = state()
+  local u = type(s.unseat) == "table" and s.unseat or nil
+  if u and obs.tick >= u.at and obs.tick - u.at < UNSEAT and not obs.in_combat then
+    if not (wb.mounted and wb.mounted()) then return M.home(obs, u.why) end
+    if (obs.tick - u.at) % 4 == 0 and obs.tick > u.at then wb.dismount() end
+    return true
+  end
   if not s.homing then return false end
   if obs.tick >= s.homing and obs.tick - s.homing < 48 and not obs.in_combat and
      (obs.casting_spell or obs.tick - s.homing < 6) then return true end
@@ -704,6 +725,7 @@ local FLY_SAVES = 2            -- a flight is taken when it at least halves the 
 local FLY_GAIN, FLY_WALK, FLY_AIR, FLY_WAIT = 60, 7, 20, 15
 local FLY_COPPER = 0.5         -- and costs no more than a copper for two yards of walking saved
 local ASK_WITHIN = 30
+local PASS_WITHIN, PASS_FOR = 60, 240   -- a walk to him once begun: held so far out and so long (ticks)
 local GROUNDED = 2400          -- ticks: no flight tried again after a refusal
 local FLY_PURSE = 3            -- a fare is paid only when it is under a third of what we carry
 
@@ -1061,8 +1083,21 @@ local function flight(obs, place)
     end
   end
 
-  -- A flight master we pass, not asked yet.
-  if m and (m.distance or 1e9) <= ASK_WITHIN and a.asked[m.guid] ~= true and not rests(obs, a.asked[m.guid]) then
+  -- A flight master we pass, not asked yet. The walk to him is held once
+  -- begun: from 6371 550 in Auberdine he is 30 yd off and the way to him
+  -- starts away from him, so one step took us out of reach, the walk to our
+  -- own goal back into it, 230 routes each in two minutes (eighteen of the
+  -- newcomers, 25 Dec). Not there in a minute, or led farther off than
+  -- PASS_WITHIN: he rests ten minutes.
+  local p = type(a.passing) == "table" and a.passing or nil
+  if p and not (m and p.guid == m.guid and obs.tick >= p.seen and obs.tick - p.seen < 40) then p, a.passing = nil, nil end
+  if p and (m.distance > PASS_WITHIN or obs.tick - p.at >= PASS_FOR) then
+    if a.asked[m.guid] ~= true then a.asked[m.guid] = obs.tick + GROUNDED end
+    p, a.passing = nil, nil
+  end
+  if m and (p or (m.distance or 1e9) <= ASK_WITHIN) and a.asked[m.guid] ~= true and not rests(obs, a.asked[m.guid]) then
+    if not p then p = { guid = m.guid, at = obs.tick } a.passing = p end
+    p.seen = obs.tick
     local how = walk(obs, { map = obs.map, x = m.x, y = m.y, z = m.z }, 4)
     if how == "going" then return "going" end
     if how ~= "there" then a.asked[m.guid] = obs.tick + GROUNDED return nil end
