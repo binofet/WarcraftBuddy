@@ -11,7 +11,7 @@ local function first(places)
   local shaman = include("classes/shaman")
   local units = {}
   for i, at in ipairs(places) do
-    units[i] = { guid = "e" .. i, hostile = true, health = 1000, max_health = 1000, distance = 25, x = at[1], y = at[2], in_combat = at[3] }
+    units[i] = { guid = "e" .. i, hostile = true, health = 1000, max_health = 1000, distance = 25, x = at[1], y = at[2], unit_flags = at[3] == false and 0 or 0x80000 }
   end
   local cast
   local no = function() return false end

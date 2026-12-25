@@ -43,6 +43,10 @@ local MANY = 3
 -- at 14, 101 at 30, 145 at 38, 255 at 54, 560 at 80 (its ranks' tooltips).
 local function blast(level) return 0.07 * level * level + 1.2 * level end
 
+-- Whether this unit is in a fight, by its own combat bit; one that stands by
+-- (a pack not pulled yet) is no foe of this fight.
+local function fighting(u) return u.unit_flags == nil or math.floor(u.unit_flags / 0x80000) % 2 == 1 end
+
 function M.fight(c)
   if channelling(c) then return true end
   if c.hp >= 0.2 and c.stepping() then return true end
@@ -61,7 +65,7 @@ function M.fight(c)
   -- Frostbolt at one foe, and two wipes.)
   local near = 0
   for _, u in ipairs(c.obs.units) do
-    if u.hostile and not u.dead and u.in_combat ~= false and (u.distance or 99) <= 9 then near = near + 1 end
+    if u.hostile and not u.dead and fighting(u) and (u.distance or 99) <= 9 then near = near + 1 end
   end
   local burst = near >= MANY
   -- At one foe or two, Arcane Explosion only to finish: the foe at our feet,
