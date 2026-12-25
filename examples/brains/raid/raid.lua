@@ -3139,6 +3139,30 @@ local function lead_inside(obs, foes)
   end
   local why, who = unready(obs, boss ~= nil, stop.before)
   if type(lying) == "table" and not why and not pack then set_phase(obs, "walk") return go(obs, lying) end
+  -- Before a hall we march through without a stop: the one gate there is. Healers at 80% and every
+  -- tank with Fortitude, Kings and the Mark, five minutes at most; each tank's line is written.
+  if m and not march and not why and not at_door(obs, stop) and near(obs, m, 30) then
+    local _, _, _, mana = whole(obs)
+    local lines, short = buffs.tanks(obs, function(n) return data.role[n] == "tank" end)
+    local g = memory.hall_gate
+    if not g or obs.tick < g.tick or obs.tick - g.last > 400 then g = { tick = obs.tick, told = -1000 } memory.hall_gate = g end
+    g.last = obs.tick
+    if (mana < 80 or short and not memory.unbuffed) and obs.tick - g.tick < 1200 then
+      if obs.tick - g.told >= 240 then
+        g.told = obs.tick
+        say(obs, string.format("before the hall: healers' mana %.0f%%, tanks %s", mana, short and "not all buffed" or "buffed"))
+        for _, l in ipairs(lines) do wb.log("TANK waiting " .. l) end
+      end
+      if memory.phase ~= "ready" then set_phase(obs, "ready") end
+      stand(obs)
+      return buffs.run(obs) or camp.consume(obs, true) or combat.upkeep(obs)
+    end
+    if not g.done then
+      g.done = true
+      say(obs, string.format("into the hall after %.0f s at its gate: healers' mana %.0f%%", (obs.tick - g.tick) / 4, mana))
+      for _, l in ipairs(lines) do wb.log(string.format("TANK before the hall %s%s", l, short and " (five minutes waited)" or "")) end
+    end
+  end
   -- Near him there is no quiet either: a minute to drink, then he is taken.
   if not m or march or not at_door(obs, stop) then memory.at_him = nil
   elseif not memory.at_him or obs.tick < memory.at_him then memory.at_him = obs.tick end
