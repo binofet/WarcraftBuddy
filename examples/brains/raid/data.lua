@@ -115,7 +115,9 @@ M.alone = { [15355] = 60 }
 -- By an aura on him: how far behind the tanks the others stand. His Thunderclap reaches 25 yards
 -- and did more than all else, his Shadow Storm strikes those who stand far off.
 -- By the cast itself, where no aura tells: Shadow Storm strikes only those beyond melee.
-M.close = { [26546] = true, [26555] = true }
+-- The hive's Stinger Charge (25190, 25191) likewise: 59,156 in 32 charges on those who stood back,
+-- more than all the wasps' blows, and sixteen dead in a minute (25 Dec 12:09).
+M.close = { [26546] = true, [26555] = true, [25190] = true, [25191] = true }
 -- The kind of one who carries one power of several (the Anubisath Guardians), known by his first
 -- cast and said once: where those who stand back go for it. `in`: to our place (it strikes those
 -- far off, or is shared among those it lands on). `out`: that many yards back (it strikes about him).
