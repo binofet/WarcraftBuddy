@@ -2180,7 +2180,11 @@ function M.pet_errand(o)
     return true
   end
   if is_mounted() then unsaddle()   -- nothing to call or tame from the saddle
-  elseif c.free then pet_up() end
+  elseif c.free then
+    -- No pet to call, and nothing to tame or walk to: not busy. It said so for
+    -- three minutes all the same, and a party waited at a door for it.
+    if not pet_up() and memory.no_pet and not obs.moving and not lately("beast_walk", 80) then return false end
+  end
   return true
 end
 
