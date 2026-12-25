@@ -46,10 +46,18 @@ local function state()
   return s
 end
 
+-- The first of the five we lack, or nil. The book is read again only when its
+-- count changes: a policy asks needs() every tick, and step() asks again.
+local read_at, lacking
 local function lacks()
-  local have = {}
-  for _, sp in ipairs(wb.spellbook() or {}) do have[sp.name or ""] = true end
-  for _, name in ipairs(SPELLS) do if not have[name] then return name end end
+  local n = wb.spell_count()
+  if n == nil or n ~= read_at then
+    local have = {}
+    for _, sp in ipairs(wb.spellbook() or {}) do have[sp.name or ""] = true end
+    read_at, lacking = n, nil
+    for _, name in ipairs(SPELLS) do if not have[name] then lacking = name break end end
+  end
+  return lacking
 end
 
 function M.needs(obs)
