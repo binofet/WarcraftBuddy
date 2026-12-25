@@ -102,12 +102,28 @@ run(M, 900)
 expect(has("no answer") and W.learns == 0, "no answer from the trainer: given up", said[#said])
 M = world({ y = -100, x = -1300 })
 W.z = 150
-local first
+local ways = {}
 local walk = go
-go = function(o, p) if not first then first = p.y W.x, W.y, W.z = -2276, -1400, -9 end return walk(o, p) end
+go = function(o, p)
+  if ways[#ways] ~= p.y then ways[#ways + 1] = p.y end
+  if p.y == 29 then                                     -- the master: his board after a moment
+    if W.t > (W.asked or W.t) + 8 then memory.travel = { air = { known = {
+      { map = 1, x = -1197, y = 26, z = 177, name = "Thunder Bluff" }, { map = 1, x = -437, y = -2596, z = 96, name = "Crossroads" },
+      { map = 1, x = -2384, y = -1880, z = 96, name = "Camp Taurajo" }, { map = 0, x = -2270, y = -390, z = 0, name = "another map" } } } } end
+    W.asked = W.asked or W.t
+    return "there"
+  end
+  if p.y == -1880 then W.x, W.y, W.z = -2276, -1400, -9 return "going" end
+  return walk(o, p)
+end
 run(M, 900)
+expect(ways[1] == 29 and ways[2] == -1880 and W.skill == 75, "up on Thunder Bluff: the flight master, the flight he offers nearest to the village, the village", table.concat(ways, " "))
+M = world({ y = -100, x = -1300 })
+W.z = 150
+go = function() return "there" end
+run(M, 900)
+expect(has("trip given up: no flight down"), "no flight from him: given up", said[#said])
 go = walk
-expect(first == -1883 and W.skill == 75, "up on Thunder Bluff: by Camp Taurajo first, then to the village", first)
 M = world({ party = { {} } })
 expect(run(M, 300) == 0 and has("first: in a group"), "in a group: said, and not yet", said[#said])
 W.party = {}
