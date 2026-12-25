@@ -806,7 +806,7 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
     local m = done("move")
     return m and (m[1] - 1000) ^ 2 + (m[2] + 876) ^ 2 > 22 ^ 2
   end
-  expect(guardian(5000, "m1"), who .. " leaves a dying Guardian")
+  expect(not guardian(5000, "m1"), who .. " stays on a dying Guardian whose cast is not seen")      -- leaving at a fifth was taken out, 25 Dec 10:55
   expect(guardian(5000, "m1", 25698), who .. " leaves him when he bursts")
   expect(not guardian(40000, "m1"), who .. " stays while he is well")
   memory.clearing_off = nil

@@ -1608,7 +1608,10 @@ local function clear_off(obs, foes)
       if far and dying and memory.saw_burst ~= u.guid then memory.saw_burst = u.guid say(obs, string.format("%s is about to burst, %.0f yards from me", u.name or "it", u.distance or 0)) end
       -- Two fifths, not one: from a fifth he was dead in five seconds and nine stood in his burst;
       -- from a third he fell in eleven (25 Dec 05:59, and eight so at 05:04).
-      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.2 then far = dying end      -- two fifths was tried 06:03 to 06:33 and taken out: three field wipes in it, a sleeper 89 yards off in the fight four seconds after the leaving began      -- a tank from a fifth: the leader left him at two fifths (06:08)      -- thirty yards (seven died in one instant, 24 Dec 21:57)
+      -- Leaving at a fifth without his cast seen is taken out (25 Dec 10:55): five blades left one
+      -- eighteen seconds before he fell, the slowest part of the kill, and of six Guardians
+      -- since 09:15 one burst and four enraged. He is left when the cast or its mark is seen (above).
+      if false and not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.2 then far = dying end      -- two fifths was tried 06:03 to 06:33 and taken out: three field wipes in it, a sleeper 89 yards off in the fight four seconds after the leaving began      -- a tank from a fifth: the leader left him at two fifths (06:08)      -- thirty yards (seven died in one instant, 24 Dec 21:57)
       -- To read why six stood in his burst with this rule loaded (24 Dec 22:38): once for each of him.
       if dying and u.health < u.max_health * 0.35 and memory.saw_low ~= u.guid then
         memory.saw_low = u.guid
@@ -4019,7 +4022,12 @@ local function lead_inside(obs, foes)
   -- seen among all in sight. Walking the known way across his field a half was set upon three
   -- times by a Guardian 37 to 51 yards off it, fought where it stood among five more, and
   -- wiped (25 Dec 08:11, 08:22). Pulled, he is led to our place off the field as the rule has it.
-  if not pack and not march and not obs.in_combat and rawget(wb, "foes") then
+  -- Not with one of ours dead or a summoned one of his still about: the next is not woken
+  -- until the last is done with (ten lay dead as the fourth came, 25 Dec 10:51).
+  local all_up = true
+  for _, h in ipairs(present(obs, obs.map)) do if h.dead or h.ghost then all_up = false end end
+  for _, u in ipairs(obs.units or {}) do if u.hostile and not u.dead and u.in_combat and (u.distance or 99) < 60 then all_up = false end end
+  if not pack and not march and not obs.in_combat and all_up and rawget(wb, "foes") then
     local nearest
     for _, u in ipairs(wb.foes(55) or {}) do
       if data.alone[u.entry or 0] and not u.dead and u.x and not u.in_combat and not skip(u) then
@@ -4360,12 +4368,15 @@ local function lead_inside(obs, foes)
       do
         local p = { x = obs.x, y = obs.y, z = obs.z }
         local n = nearest(p)
-        if (not n or n >= 100) and (memory.anchor.x - p.x) ^ 2 + (memory.anchor.y - p.y) ^ 2 > 30 ^ 2 then
+        -- Sixty yards, not a hundred: with another 89 and 62 yards off a place farther back was
+        -- taken, and led there he was lost both times (25 Dec 10:02, 10:46).
+        if (not n or n >= 60) and (memory.anchor.x - p.x) ^ 2 + (memory.anchor.y - p.y) ^ 2 > 30 ^ 2 then
           memory.anchor, memory.behind = p, field.back(obs, RANGED_BACK) or p
-          say(obs, string.format("%s is fought where we stand: none of his kind within a hundred yards of it", pack[1].name or "he"))
+          say(obs, string.format("%s is fought where we stand: the nearest of his kind is %s yards from it", pack[1].name or "he", n and string.format("%.0f", n) or "over 150"))
+          memory.stood_for = pack[1].guid
         end
       end
-      local d = nearest(memory.anchor)
+      local d = memory.stood_for == pack[1].guid and 999 or nearest(memory.anchor)
       -- A hundred yards, not sixty: the others stand fourteen and up to forty yards behind our
       -- place, and a Guardian 68 yards from it was in the fight fifteen seconds on; our way back
       -- led towards him, the half being on its way out (25 Dec 06:20). And where we stand is a
