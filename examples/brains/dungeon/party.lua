@@ -7556,7 +7556,11 @@ local function standstill(obs)
         w.said = true
         say(obs, string.format("waiting 4 minutes at %.0f %.0f %.0f map %d: %s", obs.x, obs.y, obs.z, obs.map, what))
       end
-      if secs >= 600 and not w.placed then
+      -- Not for the hunter's lesson: that wait has its own end (an hour and
+      -- a half) and nobody is to place us out of it (the Horde 17s,
+      -- 2026-12-25 10:29:42: "PLACE US husdan wc: waiting 10 minutes … (a
+      -- hunter of ours at its lesson)", the hunter well and at its second quest).
+      if secs >= 600 and not w.placed and memory.wait_why ~= "a hunter of ours at its lesson" then
         w.placed = true
         say(obs, place_us() .. string.format("waiting 10 minutes at %.0f %.0f %.0f map %d (%s): place us, please", obs.x, obs.y, obs.z, obs.map, what))
       end
