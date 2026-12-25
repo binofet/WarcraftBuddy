@@ -1282,6 +1282,9 @@ end
 --   gcd   true for one that takes the global cooldown (the rest are pressed
 --         between two casts)
 --   healing  true for one a healer presses too, between heals (class.support)
+-- Before the rows, a class file's own M.burn(c, e) is asked, where it has one:
+-- true when it pressed something (a stance first, a press that reads combo
+-- points: what a row cannot say). Its presses are its own to log.
 -- After the class's own, for everyone: the racials, both trinkets with a use
 -- effect, one damage elixir if carried, and under 30% mana a mana potion,
 -- gem or rune rather than slowing down.
@@ -1289,14 +1292,26 @@ local function cooling(name, over)
   local id = c.known(name)
   return id ~= nil and wb.cooldown(id) > over
 end
--- For Power Infusion: a mage or warlock of ours in reach, the one with the
--- most mana; ourselves when there is none.
+-- For Power Infusion: a mage or warlock of ours in reach, and the same one
+-- each time (memory.burn_pi) while it is there. One of our own group before
+-- one of the raid's other groups (Thrall, 25 Dec: four raid priests, each
+-- gives it to a caster of its own group), then the one with the most mana,
+-- then the lower guid. Ourselves when there is none.
 local function top_caster(c)
-  local best
-  for _, u in ipairs(obs.units) do
-    if u.is_player and u.hostile == false and not u.dead and (u.class == 8 or u.class == 9) and u.distance <= 30 and
-       (u.in_party or u.in_raid) and (not best or (u.max_power or 0) > (best.max_power or 0)) then best = u end
+  local best, kept
+  local function before(u, v)
+    if (u.in_party and true or false) ~= (v.in_party and true or false) then return u.in_party and true or false end
+    if (u.max_power or 0) ~= (v.max_power or 0) then return (u.max_power or 0) > (v.max_power or 0) end
+    return tostring(u.guid) < tostring(v.guid)
   end
+  for _, u in ipairs(obs.units) do
+    if u.is_player and u.hostile == false and not u.dead and (u.class == 8 or u.class == 9) and u.distance <= 30 and (u.in_party or u.in_raid) then
+      if u.guid == memory.burn_pi then kept = u end
+      if not best or before(u, best) then best = u end
+    end
+  end
+  best = kept or best
+  if best then memory.burn_pi = best.guid end
   return best or "self"
 end
 local function pet_out() return wb.pet and wb.pet() ~= nil end
@@ -1388,6 +1403,8 @@ local function burn_press(e)
   local b = burn_state()
   c.burn = b ~= nil
   if not b or c.waiting or is_mounted() or hidden() then return false end
+  local cls = e and class_of()
+  if cls and type(cls.burn) == "function" and cls.burn(c, e) then return true end
   for _, row in ipairs(BURN[obs.class] or {}) do
     if (e or row.healing) and c.known(row.name) and not c.has(row.name) and (not row.when or row.when(c, e)) then
       local on = row.on
@@ -1409,13 +1426,15 @@ end
 -- Starts a burn of that many seconds, or lengthens the one that is on.
 function M.burn(o, seconds)
   if type(o) ~= "table" or type(seconds) ~= "number" or seconds <= 0 then return false end
-  begin(o, nil)
   local till = o.tick + math.floor(math.min(seconds, 600) * 4)
-  local b = burn_state()
-  if b then
+  -- One that is on: lengthened, and no more (a raid calls this on every tick
+  -- of a burn with the seconds left; the presses are class.fight's).
+  local b = memory.burn
+  if type(b) == "table" and type(b.on) == "number" and type(b.till) == "number" and o.tick >= b.on and o.tick < b.till then
     if till > b.till then b.till = till end
     return true
   end
+  begin(o, nil)
   memory.burn = { on = o.tick, till = till }
   local list = {}
   for _, row in ipairs(BURN[o.class] or {}) do if c.known(row.name) then list[#list + 1] = row.name end end
