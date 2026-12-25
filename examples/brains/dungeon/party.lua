@@ -5218,8 +5218,12 @@ local function clear(obs, foes, goal)
   if tank.rest(obs) then return end
   local why = memory.phase ~= "sap" and unready(obs, pack and 22 or 30)
   -- No pull without the healer, nor with the sickness on it or on us (whole.lua).
+  -- That wait has its own end, ten minutes: a wait for the standstill alarm (dg5h
+  -- 2026-12-25 13:33:39: "standing still 3 minutes" while the tank was sick).
+  local whole
   if not why and pack and memory.phase ~= "sap" and obs.map == here.map and not party.raid and not party.once then
     why = include("whole").lacks(obs, party, me, say)
+    whole = why
   end
   -- The route done, everyone makes for the same exit: one far off is on the
   -- way out too, not to be waited for. Waiting set "ready", which called the
@@ -5228,7 +5232,7 @@ local function clear(obs, foes, goal)
   -- of a run (08:14, 06:28-06:38).
   if why and not stop and not party.once and string.find(why, " far$") then why = nil end
   if why then
-    memory.tick_kind, memory.wait_why = wait_kind(why), why
+    memory.tick_kind, memory.wait_why = whole and "wait busy" or wait_kind(why), why
     memory.waited = obs.tick 
     set_phase(obs, "ready")
     -- Not beside the next lot: once a fight we go back the way we came first.
