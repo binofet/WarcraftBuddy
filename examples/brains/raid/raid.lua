@@ -1567,14 +1567,16 @@ local function clear_off(obs, foes)
     c.to = { x = from.x + yards * math.cos(angle), y = from.y + yards * math.sin(angle), z = obs.z }
     -- Not to where something stands that we have not pulled: stepping out of a Guardian's plague,
     -- one of ours came within reach of the next Guardian, 52 yards from the leader, and a third
-    -- followed at another (25 Dec 03:33). The first way of seven with nothing unpulled within
+    -- followed at another (25 Dec 03:33). The first way of three with nothing unpulled within
     -- forty yards of its end; with none such, the way first meant.
     local asleep = {}
     for _, u in ipairs(wb.foes and wb.foes(120) or obs.units or {}) do
       if u.hostile ~= false and not u.dead and u.x and not u.in_combat and not (u.target and string.find(u.target, "[1-9a-f]")) then asleep[#asleep + 1] = u end
     end
     if #asleep > 0 then
-      for _, turn in ipairs({ 0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4 }) do
+      -- Never a way that leads round to his far side: seven of ours, twenty yards out and going,
+      -- ended twelve to fifteen yards from a Guardian as he burst (25 Dec 05:04).
+      for _, turn in ipairs({ 0, 0.8, -0.8 }) do
         local p = { x = from.x + yards * math.cos(angle + turn), y = from.y + yards * math.sin(angle + turn), z = obs.z }
         local clear = true
         for _, u in ipairs(asleep) do if (u.x - p.x) ^ 2 + (u.y - p.y) ^ 2 < 40 ^ 2 then clear = false end end
