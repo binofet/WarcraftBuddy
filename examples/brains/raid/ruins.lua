@@ -186,8 +186,13 @@ function M.crystal(obs, boss)
   -- was used nineteen seconds into the fight, and three tanks were dead by then (25 Dec 09:46).
   local from = boss
   if boss.health and boss.max_health and boss.health >= boss.max_health * 0.995 then from = M.AT[1] end
-  for _, o in ipairs(obs.objects or {}) do
+  -- Every one the server has shown us, where the client can say so (wb.objects): the
+  -- observation's own list ends at eighty yards, and the runner found the next crystal by
+  -- walking six places in forty-nine seconds, one second before the weakness ended (25 Dec 10:28).
+  local all = rawget(wb, "objects") and wb.objects(300) or obs.objects
+  for _, o in ipairs(all or {}) do
     if o.entry == CRYSTAL and o.ready ~= false then
+      o.distance = o.distance or flat(o, obs)
       if o.guid == memory.crystal then kept = o end
       if not pick or flat(o, from) < flat(pick, from) then pick = o end
     end
