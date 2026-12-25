@@ -471,4 +471,31 @@ do
   recipes, bag, skills, wb.creature, wb.spell = r0, b0, k0, c0, sp0
 end
 
+-- A druid who comes to work as a cat: out of the form first, then the brew (reason 68, 25 Dec).
+do
+  local r0, b0, c0, sp0 = recipes, bag, rawget(wb, "cancel_aura"), rawget(wb, "spell")
+  local function brews(class, holds)
+    local form = true
+    memory.artisan.brew, memory.artisan.job, memory.artisan.unshaped, memory.artisan.failed, memory.artisan.made = nil, nil, nil, {}, {}
+    recipes = { { spell = 3173, makes = 3385, reagents = { { item = 785, count = 1 }, { item = 3820, count = 1 }, { item = 3371, count = 1 } } } }
+    bag = { { guid = "a", entry = 785, count = 5 }, { guid = "b", entry = 3820, count = 5 }, { guid = "c", entry = 3371, count = 5 } }
+    wb.spell = function(id) return id == 768 and { auras = { 36, 0, 0 } } or nil end
+    wb.cancel_aura = function(id) if id == 768 and not holds then form = false end return true end
+    casts = {}
+    local as_cat
+    for _ = 1, 20 do
+      step({ class = class, auras = form and { { spell = 768 } } or {} })
+      if #casts > 0 and as_cat == nil then as_cat = form end
+    end
+    return #casts, as_cat
+  end
+  local n, as_cat = brews(11)
+  expect(n > 0 and as_cat == false, "a druid leaves the cat's form before it brews", n .. " " .. tostring(as_cat))
+  n = brews(11, true)
+  expect(n > 0, "a form that will not go holds nobody up for good", n)
+  n, as_cat = brews(1)
+  expect(n > 0 and as_cat == true, "a warrior's stance is left as it is", n .. " " .. tostring(as_cat))
+  recipes, bag, wb.cancel_aura, wb.spell = r0, b0, c0, sp0
+end
+
 if bad > 0 then error(bad .. " wrong") end
