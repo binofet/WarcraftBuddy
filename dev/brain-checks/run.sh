@@ -160,6 +160,7 @@ check "long route: a partial leg is progress, asked again where it ends" "$here/
 check "rejudge: a way cut short is judged again near its end" "$here/rejudge.lua"
 check "hot goals: each refused goal remembered a minute, not only the last" "$here/hot_goals.lua"
 check "enemies just out of sight still close their way" "$here/foes_lately.lua"
+check "a new town once set out for stays the goal past the 4,000 yards" "$here/town_line.lua"
 check "flight paths: a master passed is asked once, a long walk between known places is flown" "$here/flight.lua"
 check "cut off: three places cut short from one spot, the hearthstone" "$here/cut_off.lua"
 check "ground judged for our own side, by race" "$here/ground_side.lua"

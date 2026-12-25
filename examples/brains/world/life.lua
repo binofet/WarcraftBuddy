@@ -1697,6 +1697,18 @@ local function too_hot(obs, hub)
   local h = type(memory.life.hot_hubs) == "table" and memory.life.hot_hubs[hub.name]
   return type(h) == "table" and h.twice and obs.level <= h.level and obs.tick >= h.at and obs.tick - h.at < HOT_HUB
 end
+-- A new town within NEW_TOWN yards is gone to. Once on the way it stays the goal
+-- a good way past that line, and before one that is only a little nearer: the
+-- 4,000 yards were a line to pace on. Loxbel, Pelnus, Noxnus, Rendan and Mulsyn
+-- stood in Loch Modan 4,013 to 4,020 yd from Lakeshire, Nexmir, Voxzin and Zoldan
+-- in Lakeshire as far from Thelsamar: a step nearer and the town was the goal, a
+-- step back a quest, up to 460 ways asked for in two minutes (25 Dec).
+local NEW_TOWN, PAST_IT, HELD_FOR = 4000, 800, 1200   -- yards, yards, ticks since we last walked to it
+local function bound_for(obs, hub)
+  local b = memory.life.bound
+  return type(b) == "table" and b.name == hub.name and b.map == obs.map and type(b.at) == "number" and
+         obs.tick >= b.at and obs.tick - b.at < HELD_FOR
+end
 local function next_hub(obs, side, new, calm)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
@@ -1705,9 +1717,9 @@ local function next_hub(obs, side, new, calm)
       local tired = memory.life.hubs and memory.life.hubs[hub.name]
       local seen = new and (memory.life.surveyed or {})[hub.name]
       -- A far place only within 8,000 yd or by a flight (too_far).
-      if not (tired and obs.tick < tired) and not too_hot(obs, hub) and not (seen and obs.level < seen + 3) and not (new and d > 4000) and not too_far(obs, hub, d) and
-         (not best or d + (calm and sighted(obs, hub) and 1000000 or 0) < least) then
-        best, least = hub, d + (calm and sighted(obs, hub) and 1000000 or 0)
+      if not (tired and obs.tick < tired) and not too_hot(obs, hub) and not (seen and obs.level < seen + 3) and not (new and d > NEW_TOWN + (bound_for(obs, hub) and PAST_IT or 0)) and not too_far(obs, hub, d) then
+        local cost = d + (calm and sighted(obs, hub) and 1000000 or 0) - (new and bound_for(obs, hub) and PAST_IT or 0)
+        if not best or cost < least then best, least = hub, cost end
       end
     end
   end
@@ -2197,7 +2209,8 @@ local function live(obs, side)
   local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
   if town then
     local state = to_town(obs, town)
-    if state == "going" then return "travel" end
+    if state == "going" then s.bound = { name = town.name, map = obs.map, at = obs.tick } return "travel" end
+    s.bound = nil
     not_reached(obs, town)
   end
   -- Whatever stands alone by the way is experience too.
