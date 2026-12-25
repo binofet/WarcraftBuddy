@@ -1838,8 +1838,17 @@ local function witness(obs)
     if f and f.players then
       s.by_players = true          -- for the ghost (recover): it looks before it gets up
       if f.x and f.y and not s.foe_at then s.foe_at = { x = f.x, y = f.y } end
+      -- Laid to the nearest town of ours within 1,500 yd, the ground a closure
+      -- covers (it was 800 yd a side: Duntok fell to players 854 and 578 yd
+      -- from Tarren Mill within three minutes and only one counted, 25 Dec).
+      -- The nearest only, so that a death between two towns counts once.
+      local near, near_d = nil, 1500
       for _, hub in ipairs(M.side and M.side.hubs or {}) do
-        if hub.map == obs.map and math.abs(hub.x - obs.x) < 800 and math.abs(hub.y - obs.y) < 800 then
+        local d = hub.map == obs.map and math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2) or 1e9
+        if d < near_d then near, near_d = hub, d end
+      end
+      for _, hub in ipairs(M.side and M.side.hubs or {}) do
+        if hub == near then
           -- Two within the hour (Thrall: two days apart is no reason to leave;
           -- a slow killer still counts). Kept as the ticks of those deaths; an
           -- older count (a number) from before a reload is started afresh.

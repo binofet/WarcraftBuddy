@@ -65,4 +65,26 @@ memory.life = { pvp_thrice = { ["Tarren Mill"] = 2 } }
 memory.life.fight = { players = true, plevel = 30, at = 1, n = 1, hp = 100, mp = 100, doing = "quest", x = -400, y = -500, most = "1: 0 30 (player)" }
 local ok = pcall(life.witness, { tick = 950000, dead = true, map = 0, x = -400, y = -500, z = 0, level = 30, presses = {}, units = {}, quests = {}, objects = {}, items = {} })
 expect(ok and memory.life.leave == nil and type(memory.life.pvp_thrice["Tarren Mill"]) == "table", "a count of another shape: started afresh, no error", tostring(ok))
+-- Within 1,500 yd counts, the ground a closure covers; the nearest town only.
+do
+  memory.life = {}
+  life.side = { hubs = { { name = "Tarren Mill", map = 0, x = -6, y = -942 }, { name = "Southshore inn", map = 0, x = -857, y = -571 } } }
+  local function at(t, x, y)
+    memory.life.fight = { players = true, at = t - 40, n = 1, hp = 100, mp = 100, doing = "quest", x = x, y = y, most = "1: 0 36 (player)" }
+    life.witness({ tick = t, dead = true, map = 0, x = x, y = y, z = 0, level = 30, presses = {}, units = {}, quests = {}, objects = {}, items = {} })
+  end
+  at(900000, 900, -1300)                      -- 975 yd east of the town
+  at(900700, 500, -1700)                      -- 911 yd south-east
+  expect(closed() and closed() > 900700, "two deaths 900 to 1,000 yd from the town within the hour: closed", closed())
+  expect(not (memory.life.hubs and memory.life.hubs["Southshore inn"]), "and not laid to the further town as well")
+  memory.life = {}
+  at(910000, 1600, -942)
+  at(910700, 1600, -942)
+  expect(not closed(), "1,606 yd off: laid to no town", closed())
+  memory.life = {}
+  at(920000, -700, -700)                      -- 204 yd from the second town, 735 from the first
+  at(920700, -700, -700)
+  expect(memory.life.hubs and memory.life.hubs["Southshore inn"] and not closed(), "between two towns: counted for the nearer one only")
+  life.side = { hubs = { { name = "Tarren Mill", map = 0, x = -6, y = -942 } } }
+end
 if bad > 0 then error(bad .. " wrong") end
