@@ -7,6 +7,7 @@
 #include "data/transports.h"
 
 #include <strings.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -380,6 +381,26 @@ void Character::finish_stop() {
 // Inbound packets
 
 void Character::on_packet(uint16_t opcode, ByteView body) {
+  // The packet log: every server packet as it arrived, beside a recording. The spectator stream is our
+  // world model, which holds what a brain needs; a real client draws from far more (missiles, emotes,
+  // chat, loot, sounds). This is the ground truth a renderer or an audit can be held against.
+  if (packet_log_ >= 0) {
+    timespec mono{}, wall{};
+    clock_gettime(CLOCK_MONOTONIC, &mono);
+    clock_gettime(CLOCK_REALTIME, &wall);
+    Writer w;
+    w.u64(static_cast<uint64_t>(mono.tv_sec) * 1000 + mono.tv_nsec / 1000000);
+    w.u64(static_cast<uint64_t>(wall.tv_sec) * 1000 + wall.tv_nsec / 1000000);
+    w.u16(opcode);
+    w.u16(0);
+    w.u32(static_cast<uint32_t>(body.size()));
+    ByteView head = w;
+    if (write(packet_log_, head.data(), head.size()) != static_cast<ssize_t>(head.size()) ||
+        (body.size() && write(packet_log_, body.data(), body.size()) != static_cast<ssize_t>(body.size()))) {
+      close(packet_log_);
+      packet_log_ = -1;
+    }
+  }
   switch (opcode) {
     case op::SMSG_UPDATE_OBJECT:
     case op::SMSG_COMPRESSED_UPDATE_OBJECT: {
@@ -4305,9 +4326,17 @@ std::string Character::ctl(std::string_view command) {
     }
     if (what == "stop") {
       spectator_.stop_recording();
+      if (packet_log_ >= 0) close(packet_log_), packet_log_ = -1;
       return "recording stopped\n";
     }
-    return "usage: spectate [on <socket path> | off <socket path> | record <file> | stop]\n";
+    if (what == "packets" && !where.empty()) {   // Every server packet, raw, to a new file; ends with `spectate stop`.
+      if (packet_log_ >= 0) close(packet_log_), packet_log_ = -1;
+      packet_log_ = open(std::string(where).c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+      if (packet_log_ < 0) return strf("failed: %s\n", strerror(errno));
+      if (write(packet_log_, "WBPKT1\n\0", 8) != 8) return close(packet_log_), packet_log_ = -1, std::string("failed: write\n");
+      return "logging packets\n";
+    }
+    return "usage: spectate [on <socket path> | off <socket path> | record <file> | packets <file> | stop]\n";
   }
   if (verb == "record") return record(rest);
   if (verb == "brain") {
