@@ -686,14 +686,22 @@ end
 
 -- To a town by its way point, when it has one and we are not yet near it:
 -- passed once, straight on from there.
+-- With via.only the point is on the one way there is (Revantusk Village, under
+-- cliffs: from Hammerfall by the coast at -2302 -2895, whole both ways, 25
+-- Dec): asked of whoever comes, and passed for half an hour, not for good.
+local function via_passed(obs, hub)
+  local was = (memory.life.via or {})[hub.name]
+  if hub.via and hub.via.only then return type(was) == "table" and obs.tick >= was.at and obs.tick - was.at < 7200 end
+  return was == obs.map
+end
 local function to_town(obs, hub)
   local s = memory.life
   s.via = s.via or {}
   local v = hub.via
   local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
-  if v and v.map == obs.map and d > 1000 and s.via[hub.name] ~= obs.map then
+  if v and v.map == obs.map and d > (v.only and 700 or 1000) and not via_passed(obs, hub) then
     if walk(obs, v, 25) == "going" then return "going" end
-    s.via[hub.name] = obs.map      -- There, or no way to it: straight on.
+    s.via[hub.name] = v.only and { at = obs.tick } or obs.map      -- There, or no way to it: straight on.
   end
   return walk(obs, hub, 25)
 end
@@ -1427,6 +1435,7 @@ M.sight, M.sighted = sight, sighted   -- for dev/brain-checks/leave_zone.lua
 -- four residents walked to that one spot and stuck (25 Dec).
 local function ends_short(obs, L)
   local to = L.to
+  if to.via and to.via.only and to.via.map == obs.map and not via_passed(obs, to) then return false end   -- not the straight way
   if L.looked == to.name or not rawget(wb, "path") or (to.x - obs.x) ^ 2 + (to.y - obs.y) ^ 2 > 1500 ^ 2 then return false end
   local route, no = wb.path(to.x, to.y, to.z or obs.z)
   if not route and no and string.find(no, "planning", 1, true) then
