@@ -6997,7 +6997,8 @@ local function hello(obs)
                local sl = camp.start_lacks(obs)
                if unbound(obs) then sl = (sl == "-" and "" or sl) .. "i" end
                local lo = memory.lesson_out
-               if type(lo) == "number" and obs.tick >= lo and obs.tick - lo < ((obs.dead or obs.ghost) and 2400 or 20) then sl = (sl == "-" and "" or sl) .. "q" end
+               -- Not while dead: the leader's wait would hold the party from one who needs raising.
+               if type(lo) == "number" and obs.tick >= lo and obs.tick - lo < 20 and not obs.dead and not obs.ghost then sl = (sl == "-" and "" or sl) .. "q" end
                return sl
              end)())
   end
@@ -7020,6 +7021,16 @@ function decide(obs)
     if ls and obs.tick - ls.since > 36000 then ls = nil end   -- the hour and a half, and the hour after it, are over
     local lead_out = type(st) == "table" and st.map ~= here.map and (st.phase == "travel" or st.phase == "shop") and
                      type(st.time) == "number" and (memory.now or 0) - st.time < 15
+    -- Begun only from home: within 200 yards of where our hearthstone is
+    -- set, the party in its town. Not from a dungeon's door (the Horde 17s'
+    -- hunter, 2026-12-25 09:57:51: set out from the Wailing Caverns' door
+    -- the second the party stood outside, through the cave alone, and died
+    -- in the passage at 09:59:16, 150 yards from the four).
+    if lead_out and not ls then
+      local hm, hx, hy = wb.home()
+      if not (type(hm) == "number" and hm == obs.map and type(hx) == "number" and type(hy) == "number" and
+              (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 < 200 * 200) then lead_out = false end
+    end
     -- The phase and a fresh order only begin it. Once under way it goes on
     -- whatever the leader's phase and however old its last order, unless the
     -- leader goes in or is inside: a fight at the leader's spot ("fight",

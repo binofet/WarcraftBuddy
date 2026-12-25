@@ -28,6 +28,10 @@ local function hunter(answer, from, to, phase, mem, dead)
   local phase_at = type(phase) == "function" and phase or function() return phase end
   local meet = fresh("Bertok")
   local steps = 0
+  -- Home: by default where the hunter stands (the party in its town).
+  local away = type(mem) == "table" and mem.home_away
+  if away then mem.home_away = nil end
+  wb.home = function() return 1, meet.x + 20 + (away or 0), meet.y, meet.z end
   inc["tame_lesson"] = { needs = function() return true end, step = function(o) steps = steps + 1 return answer(o.tick) end }
   for k, v in pairs(mem or {}) do memory[k] = v end
   local ok, err = true, nil
@@ -70,6 +74,12 @@ n = hunter(function() return "going" end, 2, 61, function(t) return t <= 21 and 
 expect(n == 20, "begun, then the leader goes in: no more of it", n)
 n = hunter(function() return "going" end, 2, 41, "fight")
 expect(n == 0, "the leader in a fight and no lesson begun: not begun", n)
+-- Begun only from home (the Horde 17s' hunter set out from the Wailing
+-- Caverns' door and died alone in the cave, 2026-12-25 09:59:16).
+n = hunter(function() return "going" end, 2, 41, "travel", { home_away = 800 })
+expect(n == 0 and not has("off to the hunter's lesson"), "800 yards from home: the lesson is not begun", n)
+n = hunter(function() return "going" end, 2, 41, "travel", { home_away = 800, lesson = { since = 1 }, lesson_out = 1 })
+expect(n == 40, "begun at home and now far from it: on with it", n)
 -- The leader. `word(tick)` is the hunter's last "hi" word.
 local function leader(word, from, to, mem)
   local meet = fresh("Husdan")
