@@ -4,7 +4,7 @@
 One process serves any number of parties. For each party it follows the group's
 own log from its end, turns known lines into events (a death, a wipe, a boss
 down, a level, a big pull, a sap that held or failed, the healer dry, a need
-roll, a long drink, a run's end), and in a quiet moment asks a language model
+roll and who won it, a long drink, a run's end), and in a quiet moment asks a language model
 for one line from one of the five, then one or two answers from others.
 
 Talk only. The model is given no tools: one small request makes one line of
@@ -63,6 +63,7 @@ PATTERNS = [
     ('run_end', re.compile(r'^run (\d+) end (\S+) seconds=(\d+) .*?kills=(\d+) bosses=(\d+) .*?deaths=(\d+) wipes=(\d+)'), 4, 0),
     ('died', re.compile(r'^died$'), 3, 20),
     ('level', re.compile(r'^level (\d+) -> (\d+)'), 3, 0),
+    ('roll_won', re.compile(r'^roll won: (\w+) need (\d+) on (?!item \d+$)(.+?)\s*$'), 3, 60),
     ('big_pull', re.compile(r'^big pull: (\d+) '), 2, 30),
     ('sap_failed', re.compile(r'^sap failed: '), 2, 60),
     ('need', re.compile(r'^roll: need on (.+?)\s*$'), 2, 0),
@@ -152,6 +153,11 @@ def parse(row, members):
             e['fact'] = 'The rogue\'s Sap on the pull just failed, and the pack came early.'
         elif kind == 'sap_held':
             e['fact'] = 'The rogue\'s Sap held on the last pull.'
+        elif kind == 'roll_won':                     # every client that hears the result logs it: about the winner, once
+            if g[1].lower() not in members:
+                return None
+            e['who'], e['item'] = members[g[1].lower()], g[3]
+            e['fact'] = '%s won %s with a need roll of %s.' % (e['who'], g[3], g[2])
         elif kind == 'need':
             e['item'] = g[1]
             e['fact'] = '%s rolled need on %s.' % (who, g[1])
@@ -260,15 +266,18 @@ class Party:
         if not e['weight']:
             return
         fold = next((p[3] for p in PATTERNS if p[0] == kind), 300 if kind == 'long_drink' else 0)
-        at = self.seen.get((kind, who if kind in ('died', 'long_drink') else ''))
+        key = (kind, who + ' ' + e['item'] if kind == 'roll_won' else who if kind in ('died', 'long_drink') else '')
+        at = self.seen.get(key)
         if fold and at is not None and now - at < fold:
             return
-        self.seen[(kind, who if kind in ('died', 'long_drink') else '')] = now
+        self.seen[key] = now
         c = self.led['chars'].setdefault(who, {})
         if kind == 'died':
             c['deaths'] = c.get('deaths', 0) + 1
         elif kind == 'level':
             c['level'] = str(e['level'])
+        elif kind == 'roll_won':
+            c['won'] = (c.get('won', []) + [e['item']])[-5:]
         elif kind == 'need':
             c['needs'] = (c.get('needs', []) + [e['item']])[-5:]
         elif kind == 'boss':
@@ -341,7 +350,7 @@ class Party:
     def order(self, e):
         """Who speaks first and who may answer: about one of us, another opens and the one it is about answers."""
         rest = sorted(self.names, key=lambda n: self.spoke.get(n, 0))
-        if e['kind'] in ('died', 'level', 'need', 'long_drink') and e['who'] in rest and len(rest) > 1:
+        if e['kind'] in ('died', 'level', 'need', 'roll_won', 'long_drink') and e['who'] in rest and len(rest) > 1:
             rest.remove(e['who'])
             return [rest[0], e['who']] + rest[1:]
         return rest
@@ -353,6 +362,8 @@ class Party:
         lived = []
         if c.get('deaths'):
             lived.append('has died %d time%s with this party' % (c['deaths'], '' if c['deaths'] == 1 else 's'))
+        if c.get('won'):
+            lived.append('won %s' % ', '.join(c['won'][-3:]))
         if c.get('needs'):
             lived.append('rolled need on %s' % ', '.join(c['needs'][-3:]))
         if self.led['bosses']:
