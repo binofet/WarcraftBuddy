@@ -4237,6 +4237,10 @@ local function follow(obs, foes)
         end
       end
     end
+    -- A healer keeps the leader in reach before it keeps its place: while he was fetched, the
+    -- others went back to the fight's place and the leader took him alone, healers 37 to 65 yards
+    -- off, dead in ten to twenty seconds (25 Dec 01:04, 01:24, 01:39).
+    if role == "healer" and o.x and field.gap(obs, o) > 32 and not obs.casting_spell then return go(obs, combat.spot(obs, o, 24)) end
     if role == "healer" and mend(obs, o) then return end
     local p = post(obs, o)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
