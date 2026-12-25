@@ -567,11 +567,26 @@ local function no_way_on_foot(obs, place, why)
         fa = { key = key, since = obs.tick }
         memory.far_ask = fa
       end
-      if obs.tick - fa.since < 2400 then
-        c.no = string.format("%.0f yards off, over %.0f: a placement, not a walk; in ten minutes we walk it", straight, far_limit)
+      -- Walked at once where the planner gives a whole way (Thrall,
+      -- 2026-12-25 06:42, as for the shop round: the Horde five stood ten
+      -- minutes in the Undercity, the Library's door 1,659 yards off).
+      -- Asked off the loop, thirty seconds at most. No whole way: asked
+      -- for, one minute, then walked as far as it goes, said once.
+      if fa.way == nil and rawget(wb, "path") then
+        local way, why = wb.path(place.x, place.y, place.z or obs.z)
+        if way == nil and why == "planning" and obs.tick - fa.since < 120 then return false end
+        fa.way = type(way) == "table" and not way.partial and "whole" or "none"
+        if fa.way == "whole" then
+          say(obs, string.format("%s is %.0f yards off and a whole way leads there: walked", tostring(here.name or party.instance), straight))
+        end
+      end
+      if fa.way == "whole" then
+        -- walked
+      elseif obs.tick - fa.since < 240 then
+        c.no = string.format("%.0f yards off, over %.0f, and no whole way: a placement, not a walk; in one minute we walk it", straight, far_limit)
       elseif not fa.said then
         fa.said = true
-        say(obs, string.format("not placed in ten minutes: walking the %.0f yards to %s", straight, tostring(here.name or party.instance)))
+        say(obs, string.format("not placed in a minute: walking the %.0f yards to %s", straight, tostring(here.name or party.instance)))
       end
     end
     if not c.no and straight > 40 and straight < 1000 and rawget(wb, "path") then
@@ -3233,6 +3248,7 @@ local function start_run(obs)
   memory.stop, memory.skip, memory.seen, memory.trail, memory.door, memory.shop = 1, {}, {}, nil, nil, nil
   memory.sap, memory.shut = nil, nil
   memory.gave_up_at, memory.unstick = nil, nil
+  memory.reset_run = nil   -- the next run's reset is its own
   if resume(obs) then return end
   say(obs, string.format("run %d start %s with %d", memory.run.n, party.instance, #obs.party + 1))
   keep_shopped(nil)   -- the next run's round is its own
@@ -5876,6 +5892,28 @@ local function lead(obs, foes)
       if obs.tick % 240 == 0 then say(obs, "at the door, waiting: " .. (why or "alone")) end
       set_phase(obs, "travel")
       return combat.upkeep(obs)
+    end
+    -- A new run wants a new copy: with all five at the door outside, the
+    -- leader resets the party's instances (the portrait menu's reset), once
+    -- a run, and gives the server two seconds (dg4h 2026-12-25 05:08:55 to
+    -- 05:32:15: a filmed run through a cave cleared the run before, one
+    -- boss, void). Not on the way back into a run under way, and not for a
+    -- row that wants the copy kept (`keep_copy`: the Disciple's walk needs
+    -- the four the run before killed dead).
+    local inside = false   -- one of ours heard inside: the server resets nothing then
+    for _, h in pairs(memory.heard or {}) do
+      if type(h) == "table" and type(h.time) == "number" and obs.time - h.time < 15 and h.map == here.map then inside = true end
+    end
+    if rawget(wb, "reset_instances") and not here.keep_copy and not inside and not (memory.run.at and not memory.run.done) then
+      local r = memory.reset_run
+      if type(r) ~= "table" or r.key ~= party.instance or type(r.at) ~= "number" or obs.tick < r.at then
+        memory.reset_run = { key = party.instance, at = obs.tick }
+        say(obs, "all at the door: the instance reset before the run")
+        wb.reset_instances()
+        memory.waited = obs.tick
+        return
+      end
+      if obs.tick - r.at < 8 then memory.waited = obs.tick return end
     end
     set_phase(obs, "enter")
   end
