@@ -3326,6 +3326,21 @@ local function lead_inside(obs, foes)
       if obs.tick >= at and obs.tick - at < 60 and not (u and (u.dead or u.health >= u.max_health)) then return end
     end
   end
+  -- Led a long way back, the one we fetched falls behind and for some seconds is no foe of the
+  -- leader's: the fight was called over after 9.5 seconds with him whole, and he and his came
+  -- upon a raid that believed itself at rest (25 Dec 02:25 and 03:19). While he lives, is seen
+  -- and is in a fight or looks at someone, it is not over: a minute from its beginning at most.
+  if memory.fighting and memory.phase == "fight" and #foes == 0 and memory.pulling and obs.time - memory.fighting < 60 then
+    local u = find(obs.units, memory.pulling)
+    if u and not u.dead and (u.in_combat or u.target and string.find(u.target, "[1-9a-f]")) then
+      if not memory.trailing or obs.tick < memory.trailing or obs.tick - memory.trailing > 240 then
+        memory.trailing = obs.tick
+        say(obs, string.format("not over: %s lives and comes, %.0f yards behind", u.name or "the one fetched", u.distance or 0))
+      end
+      if memory.anchor and not near(obs, memory.anchor, 4) then return go(obs, memory.anchor) end
+      return stand(obs)
+    end
+  end
   if memory.fighting and memory.phase ~= "pull" then          -- ended during a fetch, it called the fetch off (00:02)
     if obs.in_combat and obs.time - (memory.quiet or obs.time) < 5 then memory.quiet = memory.quiet or obs.time return end
     memory.quiet = nil
