@@ -204,13 +204,8 @@ p.tick(1010)
 q = B.Party(p.cfg, 'p', {'log': p.logf, 'members': NAMES})
 expect(q.led['chars']['Roga'].get('deaths') == 1 and q.led['bosses'] == ['Hamhock'] and len(q.led['said']) == 3, 'the ledger survives a restart', q.led)
 q.ctl = p.ctl
-expect('has died 1 time' in q.persona('Roga') and 'rogue' in q.persona('Roga'), 'the persona tells class and what was lived', q.persona('Roga'))
-expect(re.search(r'In all the runs this party has made together, not in this run, Roga has died 1 time', q.persona('Roga')) and 'only as the past' in q.persona('Roga'), 'totals over all runs are worded as the party\'s history, never as this run\'s', q.persona('Roga'))
-expect('In all the runs' not in q.persona('Maga'), 'one with no history is told none', q.persona('Maga'))
-expect('Hamhock' in p.persona('Roga') and 'Hamhock' not in q.persona('Roga'), 'a boss is told while the tool has watched its run, and not after a restart, when the run it fell in is unknown', (p.persona('Roga'), q.persona('Roga')))
-write(p, 'Tanka: lua: DG 62.0 run 1 end wc seconds=600 pulls=9 kills=9 bosses=1 gap=1 deaths=1 wipes=0')
-p.tick(1100)
-expect('Hamhock' not in p.persona('Roga') and p.led['bosses'] == ['Hamhock'], 'an earlier run\'s boss is not told in the next run', p.persona('Roga'))
+expect('rogue' in q.persona('Roga') and 'Dry and sly' in q.persona('Roga'), 'the persona tells who speaks: class and a voice', q.persona('Roga'))
+expect('died' not in q.persona('Roga') and 'Hamhock' not in p.persona('Roga') and 'runs' not in q.persona('Roga'), 'and nothing lived: history is not for saying', (p.persona('Roga'), q.persona('Roga')))
 p = party(answers=['Hamhock is down and my mana is gone.', 'SILENT']); p.tick(1000); p.mana = 100
 write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
 out = io.StringIO()
@@ -234,7 +229,7 @@ p = party(); p.tick(1000)
 write(p, *['%s: roll won: Heala need 87 on Staff of Tests' % n for n in NAMES])
 p.tick(1010)
 expect(len(p.asked) == 2 and p.asked[0][0] != 'Heala' and p.asked[1][0] == 'Heala' and not p.queue, 'five lines of one roll: one exchange, the winner answers', [a[0] for a in p.asked])
-expect(p.led['chars']['Heala'].get('won') == ['Staff of Tests'] and 'won Staff of Tests' in p.persona('Heala'), 'and it is kept in what the winner lived', p.led['chars']['Heala'])
+expect(p.led['chars']['Heala'].get('won') == ['Staff of Tests'] and 'Staff' not in p.persona('Heala'), 'and it is kept in the ledger, not told as lived', p.led['chars']['Heala'])
 
 # 12. What a viewer could check comes from the facts; feeling and opinion are free.
 p = party(answers=['Roga dead, and still a thing of beauty, that pull.', 'My pet is jealous of all of you.']); p.tick(1000)
@@ -244,7 +239,9 @@ p.tick(1010); p.tick(1020)
 text = p.asked[0][3][1]['content']
 expect('6 enemies' in text and 'Deviate Viper' in text and '48 seconds' in text and 'badly hurt' in text and 'Died in it: Roga.' in text, 'the facts tell the fight: size, first enemy, length, the tank at the end, who died', text)
 expect("Heala the healer's mana right now: low." in text and 'No loot is known of' in text, 'and the healer\'s mana as a word, and that no loot is known', text)
-expect('did not happen' in p.asked[0][3][0]['content'] and SPELL[p.asked[0][0]] in p.asked[0][3][0]['content'], 'the rules say what is not listed did not happen, and name the speaker\'s own spells')
+R = p.asked[0][3][0]['content']
+expect('are all you know' in R and 'what you or anyone did in the fight' in R and SPELL[p.asked[0][0]] not in R, 'the rules: the facts are all it knows, what was done in the fight is not for saying, and no spell is offered', R)
+expect('Lines of the right shape' in R and ('Orla' in R or 'Grimtooth' in R), 'with two or three lines of the right shape for this kind of event', R)
 expect('talk, not fact' in p.asked[1][3][1]['content'], 'the answerer gets the first line marked as talk')
 expect(len(said(p)) == 2, 'feeling and boasting pass', said(p))
 F = 'A big pull of 6 enemies. Nobody died in it.'
@@ -398,7 +395,7 @@ p = party(answers=['Roga died again, hm.', 'Two deaths now, I keep count.']); p.
 p.led['chars']['Roga'] = {'deaths': 1, 'class': 'Rogue', 'level': '20', 'race': 'Human'}
 write(p, 'Roga: lua: DG 61.0 died')
 p.tick(1010)
-expect(len(said(p)) == 2, 'a count the ledger holds may be said by the one it is about', said(p))
+expect(len(said(p)) == 1, 'a count from the ledger is no longer given: the answer that says it is dropped', said(p))
 
 # 17. The first line after a boss names it; a line that opens like a refusal and names nothing of the game is dropped.
 p = party(answers=['Twenty seconds, barely a scratch.', 'Cobrahn went down easy.', 'Quick work.']); p.tick(1000)
