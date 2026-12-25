@@ -283,6 +283,34 @@ static void test_loop_and_resolver() {
   CHECK(!closed_reason.empty() && !stream.is_open());
 }
 
+// A flight that begins while we walk: ending our walk states our position, and
+// that statement empties the world's copy of the path the server gave us (as
+// World::apply_self_move does). The carry must still follow the path.
+static void test_carry_while_walking() {
+  Loop loop;
+  Entity me;
+  std::string finished;
+  Mover* self = nullptr;
+  bool walked_again = false;
+  Mover mover(loop, Mover::Hooks{[](uint32_t, ByteView) { return true; }, [] { return 1u; }, nullptr,
+                                 [&](const Vec3&, float, uint32_t) { me.spline = {}; },
+                                 [&](bool, const std::string& why) {
+                                   finished = why;
+                                   walked_again = self->follow({{0, 0, 0}, {0, 50, 0}});   // A route that tries again at once.
+                                 }});
+  self = &mover;
+  mover.place(7, {0, 0, 0}, 0);
+  CHECK(mover.follow({{0, 0, 0}, {50, 0, 0}}) && mover.moving());
+  me.position = {0, 0, 0};
+  me.spline.path = {{0, 0, 0}, {1000, 0, 100}, {2000, 0, 0}};
+  me.spline.duration_ms = 88000;
+  me.spline.start_ms = Loop::clock_ms() - 44000;
+  mover.carry(me);
+  CHECK(finished == "moved by the server" && !walked_again);
+  Vec3 at = mover.position();
+  CHECK(mover.held() && at.x > 900 && at.x < 1100);
+}
+
 static void test_mover() {
   Loop loop;
   std::vector<uint32_t> sent;
@@ -3321,6 +3349,7 @@ int main() {
   test_bus();
   test_world();
   test_loop_and_resolver();
+  test_carry_while_walking();
   test_mover();
   test_caster();
   test_auras_and_combat();

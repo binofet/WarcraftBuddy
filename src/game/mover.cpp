@@ -77,12 +77,24 @@ void Mover::place(uint64_t guid, const Vec3& position, float orientation, bool n
 void Mover::carry(const Entity& self) {
   order("carried");
   if (!placed()) return;
+  // Taken before our own walk is ended: ending it sends a stop, and our own
+  // stop is written to the world's copy of us, which empties the very path
+  // `self` holds. A flight begun while walking then looked like a stop where
+  // we stood, and the body flew while we believed ourselves at the start
+  // (first policy flight, Darkshire to Sentinel Hill, 25 Dec).
+  const Vec3 from = self.position;
+  const float facing = self.orientation;
+  const Spline path = self.spline;   // Empty: the server stopped us where we are.
+  // Held from here, so that whoever hears the walk end cannot begin another
+  // under the carry.
+  carry_.position = from;
+  carry_.spline = path;
   if (moving()) end(false, "moved by the server");
   flags_ &= moveflag::kRoot;
-  position_ = self.position;
-  orientation_ = self.orientation;
-  carry_.position = self.position;
-  carry_.spline = self.spline;   // Empty: the server stopped us where we are.
+  position_ = from;
+  orientation_ = facing;
+  carry_.position = from;
+  carry_.spline = path;
   last_ms_ = Loop::clock_ms();
 }
 
