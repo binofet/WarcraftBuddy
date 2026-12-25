@@ -106,4 +106,64 @@ on_healer()
 local taunted = false
 for _, c in ipairs(cast) do if c == "Taunt" then taunted = true end end
 expect(fought and not taunted, "a foe on the healer: the warrior's Taunt left to the class file", tostring(fought) .. " taunt=" .. tostring(taunted))
+-- A foe's long cast that will burst about it (Arcanist Doan's Detonation,
+-- five seconds, 638 to 862 within 30 yards: the Horde five at 30 wiped on
+-- it, 2026-12-25 05:51:54): out of its reach until it is over, from the
+-- spell's own facts. A small burst, a short cast, or one whose reach we are
+-- already out of, is fought through as before.
+local function blast(opt)
+  local moved = {}
+  base("Degdan", { spellbook = function() return BOOK end, spell_count = function() return 2 end,
+                   auras = function(g) return g == "0000000000000300" and { { spell = 71 } } or {} end,
+                   move_to = function(x, y, z) moved[#moved + 1] = { x = x, y = y } return true end,
+                   path = function() return { length = 10, partial = false, points = {} } end })
+  local real = wb.spell
+  wb.spell = function(id)
+    if id == 9435 then
+      return { name = "Detonation", cast_time = opt.cast or 5, radius = opt.radius or 30, range = 30, range_min = 0, cost = 0, cost_percent = 0, power_type = 0,
+               cooldown = 0, range_friend = 0, effects = { 0, 2, 3 }, points = { 0, opt.hit or 862, 1 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } }
+    end
+    return real(id)
+  end
+  include("combat").fight = function() fought = true end
+  fought = false
+  memory.phase, memory.run = "fight", { n = 9, at = 0, last_fight = 0, pulls = 48, down = {} }
+  memory.stop, memory.since = 5, -100000
+  memory.on_map, memory.arrived = 34, 0
+  memory.anchor, memory.plan = { x = 0, y = 0, z = 0 }, "hold"
+  if opt.shape then memory.blast_said, memory.blast_at = {}, "x" end
+  for tick = 1, 8 do
+    local o = obs_of(51000 + tick, "0000000000000300", 1, { power = 300, max_power = 1000, health = 1400, max_health = 1484 })
+    local d = opt.distance or 4
+    o.units[1] = { guid = "F130000600000082", entry = 6487, name = "Arcanist Doan", hostile = true, dead = false, is_player = false, health = 3000,
+                   max_health = 6000, x = d, y = 0, z = 0, distance = d, moving = false, power_type = 0, max_power = 5000, power = 4000,
+                   unit_flags = 0, target = o.guid, casting_spell = opt.idle and 0 or 9435, cast_remaining = opt.idle and 0 or 4.5 - tick / 4 }
+    for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 4,
+                     x = -4, y = 0, z = 0, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 25, dead = false }
+    end
+    decide(o)
+  end
+  local out = moved[#moved]
+  local n = 0
+  for _, t in ipairs(said) do if string.find(t, "out of Arcanist Doan's Detonation", 1, true) then n = n + 1 end end
+  return out, n
+end
+local out, told_n = blast({})
+expect(out and math.abs(out.x - (4 - 35)) < 1 and told_n == 1 and not fought, "a blast of 862 within 30 yards, 4 yards off: out past its reach, said once, no press",
+       tostring(out and out.x) .. " said " .. told_n .. " fought " .. tostring(fought) .. " | " .. table.concat(said, " | "))
+out, told_n = blast({ hit = 200 })
+expect(told_n == 0 and fought, "a blast of 200 against 1484 health: fought through", told_n)
+out, told_n = blast({ cast = 1.5 })
+expect(told_n == 0 and fought, "a cast of a second and a half: fought through", told_n)
+out, told_n = blast({ radius = 8 })
+expect(told_n == 0 and fought, "a burst of eight yards: not this rule's", told_n)
+out, told_n = blast({ distance = 36 })
+expect(told_n == 0, "36 yards off already: nothing", told_n)
+out, told_n = blast({ idle = true })
+expect(told_n == 0 and fought, "no cast: fought as ever", told_n)
+do
+  local ok, err = pcall(blast, { shape = true })
+  expect(ok, "what was said, of another shape in memory: no error", tostring(err))
+end
 if bad > 0 then error("failed: " .. bad) end

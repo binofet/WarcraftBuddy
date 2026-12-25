@@ -2621,6 +2621,9 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kQuestAccept: return errands_.quest_accept(a.guid, a.spell, Loop::clock_ms());
     case brain::kQuestTurnIn:
       return errands_.quest_turn_in(a.guid, a.spell, static_cast<uint32_t>(a.param > 0 ? a.param : 0), Loop::clock_ms());
+    case brain::kResetInstances:
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      return conn_->send(op::CMSG_RESET_INSTANCES) ? 1 : refused("no connection");
     case brain::kLeaveParty:
       if (!party_.in_group) return refused("not in a group");
       return conn_->send(op::CMSG_GROUP_DISBAND) ? 1 : refused("no connection");

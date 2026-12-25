@@ -812,13 +812,22 @@ local function plan(obs, a, place)
     -- walk 700 yd less each time (the residents, 25 Dec).
     local fare = type(a.fares) == "table" and a.fares[tostring(from) .. ">" .. tostring(to)]
     p.saved = left - from_d - to_d
-    if type(fare) ~= "number" or fare <= p.saved * FLY_COPPER then
+    if type(fare) ~= "number" or (fare <= p.saved * FLY_COPPER and fare * FLY_PURSE <= (obs.money or 0)) then
       p.from, p.to = from, to
       return p
     end
-    why = string.format("%d copper to walk %.0f yd less", fare, p.saved)
-  else
+    -- A fare we know to be over a third of the purse is weighed here too,
+    -- before the walk to the master: Elnsyn (20) walked to him four times in
+    -- an hour to be told 330 copper was too much for its 224 (aw, 25 Dec).
+    if fare > p.saved * FLY_COPPER then why = string.format("%d copper to walk %.0f yd less", fare, p.saved)
+    else why = string.format("%d copper, and we carry %d", fare, obs.money or 0) end
+  elseif from_d + to_d < left then
     why = string.format("%.0f yd of walking left against %.0f", from_d + to_d, left)
+  else
+    -- The flight would lengthen the walk (a goal by the node we stand near,
+    -- the other node across the map): nothing was weighed, nothing is said.
+    -- Half of an hour's twenty lines were these.
+    return p
   end
   local said = type(a.weighed) == "table" and a.weighed or {}
   for _, w in ipairs(said) do

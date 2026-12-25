@@ -131,6 +131,22 @@ function M.rest(c)
   return shield(c) or imbue(c) or wolf(c)
 end
 
+-- Chain Lightning only where it has three to jump between: at one foe it does
+-- 1040 for 26 hundredths of base mana where Lightning Bolt does 765 for 10
+-- (3.3.5, top rank), half the damage for the mana. With a jump at 70% and
+-- another at 49% it passes the bolt at three. Foes of this fight within ten
+-- yards of the one we cast at, that one counted.
+local function chain(c, e)
+  local n = 0
+  for _, u in ipairs(c.obs.units) do
+    if u.hostile and not u.dead and u.in_combat ~= false then
+      if u.guid == e.guid then n = n + 1
+      elseif u.x and e.x and (u.x - e.x) ^ 2 + (u.y - e.y) ^ 2 <= 100 then n = n + 1 end
+    end
+  end
+  return n >= 3
+end
+
 function M.fight(c)
   local e = c.enemy
   if c.has("Ghost Wolf") then return not (c.closing and c.dist > 35) and leave(c) end
@@ -154,7 +170,7 @@ function M.fight(c)
       or (not c.closing and (c.cast("Blood Fury") or c.cast("Elemental Mastery")))
       or shock(c, function() return c.dot("Flame Shock", e) end)
       or (e.is_player and e.moving and shock(c, function() return c.cast("Frost Shock", e) end))
-      or (bolts and (c.cast("Chain Lightning", e) or c.cast("Lightning Bolt", e)))
+      or (bolts and ((chain(c, e) and c.cast("Chain Lightning", e)) or c.cast("Lightning Bolt", e)))
       or shock(c, function() return c.cast("Earth Shock", e) end)
       or c.swing(e)
       or c.cast("Lightning Bolt", e)   -- nothing else to do: better a bolt than standing idle

@@ -59,7 +59,7 @@ expect(not p:find("Lightning Bolt", 1, true) and p:find("Shock", 1, true), "a pl
 p = run(7, SHAM, { casts = { ["Lightning Bolt"] = 2.5 }, d = 8, away = 0.5 })
 expect(p:find("Lightning Bolt", 1, true) ~= nil, "a player walking off at 8 yd, well in reach: Lightning Bolt", p)
 p = run(8, { "Arcane Explosion", "Frostbolt", "Fire Blast" }, { casts = { Frostbolt = 2.5 }, d = 6 })
-expect(p:find("^Arcane Explosion") ~= nil, "a mage with a foe at its feet and no Nova: Arcane Explosion", p)
+expect(not p:find("Arcane Explosion", 1, true) and p ~= "", "a mage with one foe at its feet: no Arcane Explosion", p)
 p = run(8, { "Arcane Explosion", "Frostbolt", "Fire Blast" }, { casts = { Frostbolt = 2.5 }, d = 20 })
 expect(not p:find("Arcane Explosion", 1, true), "a mage with the foe at 20 yd: no Arcane Explosion", p)
 p = run(8, { "Frostbolt", "Fire Blast" }, { answer = 47, once = true, ticks = 12 })

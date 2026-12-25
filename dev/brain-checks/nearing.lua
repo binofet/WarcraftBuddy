@@ -255,6 +255,56 @@ local gave = false
 for _, l in ipairs(said) do if string.find(l, "at any of its places, going on", 1, true) then gave = true end end
 expect(memory.seek and #memory.seek.points >= 10 and not gave and memory.stop == 1, "four places in one spot: rings sought, not given up in ten seconds",
        tostring(memory.seek and #memory.seek.points) .. " | " .. table.concat(said, " | "))
+-- 3d2b. A boss of an earlier stop, not found at its places, seen alive as
+--      we pass (Kresh swims: dg4a 2026-12-25 05:24 "no Kresh at any of its
+--      places, going on", and no way back to him from the run's end): back
+--      for it now, sought where it was seen, once a boss a run; then on from
+--      the stop we were at. Seen only by the long look (wb.foes, 150 yards)
+--      counts too; one already down, or a stop still ahead, does not.
+local function passing(opt)
+  base("Ragdan", { friendly = function() return false end,
+                   foes = function() return opt.far and { { guid = "f130000f4a000001", entry = 3914, dead = false, health = 1400, max_health = 1400,
+                                                          distance = 120, x = -132, y = 2123, z = 81, hostile = false } } or {} end })
+  on_input("instance sfk")
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, kills = 8, down = opt.down and { [3914] = true } or {} }
+  memory.stop, memory.phase = opt.stop or 3, "walk"
+  memory.on_map, memory.arrived = 33, 0
+  for tick = 1, opt.ticks or 24 do
+    local o = obs_of(45000 + tick, "0000000000000156", 1, { map = 33, x = -252, y = 2123, z = 81, in_combat = false })
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                     x = -254, y = 2123, z = 81, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+    end
+    if opt.near then
+      o.units[#o.units + 1] = { guid = "f130000f4a000001", entry = 3914, name = "Rethilgore", hostile = false, faction = 7, unit_flags = 0, dead = false,
+                                is_player = false, health = 1400, max_health = 1400, level = 20, distance = 45, x = -207, y = 2123, z = 81 }
+    end
+    decide(o)
+  end
+  local n = 0
+  for _, l in ipairs(said) do if string.find(l, "seen in passing", 1, true) then n = n + 1 end end
+  return n
+end
+local seen_n = passing({ near = true })
+expect(seen_n == 1 and memory.stop == 1 and memory.run.resume == 3 and memory.run.backing == 1,
+       "an earlier stop's boss in view as we pass: back for it, the stop we were at kept", seen_n .. " stop " .. tostring(memory.stop) .. " | " .. table.concat(said, " | "))
+seen_n = passing({ far = true })
+expect(seen_n == 1 and memory.stop == 1 and type(memory.seek) == "table" and memory.seek.points[1] and memory.seek.points[1].x == -132,
+       "seen only by the long look, 120 yards: back for it, sought where it was seen", seen_n .. " | " .. table.concat(said, " | "))
+seen_n = passing({ near = true, down = true })
+expect(seen_n == 0 and memory.stop == 3, "its boss already down: nothing", seen_n)
+seen_n = passing({ near = true, stop = 1 })
+expect(seen_n == 0, "the stop we are walking to: not this rule's", seen_n)
+do
+  passing({ near = true })
+  memory.run.resume, memory.run.passed = "x", "y"
+  memory.stop = 2
+  local ok, err = true, nil
+  for tick = 1, 12 do
+    if ok then ok, err = pcall(decide, obs_of(46000 + tick, "0000000000000156", 1, { map = 33, x = -252, y = 2123, z = 81, in_combat = false })) end
+  end
+  expect(ok and memory.run.resume == nil and type(memory.run.back) == "table", "values of another shape for the way back: no error, the run's end as before", tostring(err) .. " " .. tostring(memory.stop))
+end
 -- 3d3. The stop's boss in sight but no enemy (Kresh, faction 7, 2026-12-25:
 --      "no Kresh at any of its places" four runs, the turtle forty yards
 --      off): found, and struck by the leader at four yards. One of a

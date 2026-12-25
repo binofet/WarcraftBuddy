@@ -98,6 +98,7 @@ static void push_item(lua_State* L, const ObsItem& it) {   // One held item as a
     set(L, "bag", static_cast<double>(it.bag));
     set(L, "slot", static_cast<double>(it.slot));
     set(L, "worn", it.worn != 0);
+    if (it.bag == 255 && it.slot >= 86) set(L, "key_ring", true);   // A key held on the ring, not in a bag.
     set(L, "damaged", it.damaged != 0);
     set(L, "durability", static_cast<double>(it.durability));
     set(L, "max_durability", static_cast<double>(it.max_durability));
@@ -2230,6 +2231,13 @@ class LuaBrain final : public Brain {
     if (!lua_isnoneornil(L, 2)) a.guid = check_guid(L, 2);
     return finish(L, a);
   }
+  // wb.reset_instances(): the portrait menu's reset, sent. The server answers per instance in the log
+  // ("instance reset" / "instance reset failed"); nothing is reset while anyone of the party is inside.
+  static int l_reset_instances(lua_State* L) {
+    Action a{};
+    a.kind = kResetInstances;
+    return finish(L, a);
+  }
   static int l_destroy(lua_State* L) {
     Action a{};
     a.kind = kDestroyItem;
@@ -3141,7 +3149,7 @@ class LuaBrain final : public Brain {
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
         {"spell", l_spell}, {"map_kind", l_map_kind}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
         {"use_item", l_use_item}, {"use_object", l_use_object}, {"equip", l_equip}, {"vendor", l_vendor}, {"sell", l_sell},
-        {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select},
+        {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select}, {"reset_instances", l_reset_instances},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
         {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},

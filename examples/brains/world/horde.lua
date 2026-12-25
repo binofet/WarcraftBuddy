@@ -52,7 +52,11 @@ local side = {
       -- refused it (Duntok, 25 Dec 01:43). Routed offline with `wb route`:
       -- town to here 1,805 yd through the Hillsbrad lowlands; here to
       -- Zapetta's tower 3,209 yd by the Silverpine road.
-      via = { map = 0, x = -512, y = 702, z = 90 } },
+      -- `first`: 280 yd west of the town, for those coming from the south,
+      -- whose route to the road point would run through Southshore (guards
+      -- of 45). Routed offline: from (-863, -1483) to it 1,100 yd by (-512,
+      -- -1024); it to the road point 1,509 yd through the lowlands.
+      via = { map = 0, x = -512, y = 702, z = 90, first = { map = 0, x = -151, y = -695, z = 67 } } },
     -- The list ended at 30: Dunnus and Dundan, 31, had no town at all (24
     -- Dec). Innkeeper Adegwa's place (9501) from the spawn data; the next
     -- zone on this map, east of Hillsbrad by Thoradin's Wall.
@@ -91,7 +95,12 @@ function decide(obs)
   include("emotes").tick(obs)
   -- A flight path carries us (travel.lua, #730): nothing to press till it sets
   -- us down; the server refuses the presses anyway.
-  if travel.flying and travel.flying(obs) then return end
+  -- rally.lua is told each tick (#798): its offers are made between ticks, from
+  -- what we last saw, which aloft is where we took off. A resident took a
+  -- call on a wind rider, landed and flew straight back for it.
+  local aloft = travel.flying and travel.flying(obs) and true or false
+  rally.aloft = aloft
+  if aloft then return end
   if memory.resting then return end
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end

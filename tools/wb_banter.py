@@ -40,17 +40,31 @@ import json, os, re, subprocess, sys, time, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 CTL = ('chat', 'status', 'obs', 'spells', 'party', 'emote')   # all this program may send a character: four reads, two ways to speak
 EMOTES = ('cheer', 'dance', 'bow', 'laugh', 'cry', 'salute', 'wave', 'applaud', 'sigh', 'shrug', 'facepalm', 'flex')
-TEMPER = {
-    'warrior': 'Blunt, proud of standing in front, short on patience for anyone who pulls before the tank.',
-    'paladin': 'Earnest and a little preachy, sure the Light had a hand in every good pull.',
-    'hunter': 'Easygoing, talks about the pet (only ever "my pet": its kind is never said) as one of the party, quick to blame the pull on someone else.',
-    'rogue': 'Dry and sly, keeps score of every sap, pretends not to care about loot.',
-    'priest': 'Kind, tired, counts everyone\'s health out loud, frets when anyone runs ahead.',
-    'shaman': 'Calm, speaks in weather and omens, fond of totems nobody notices.',
-    'mage': 'Cheerful and vain, proud of the water and the sheep.',
-    'warlock': 'Dry-humoured, fond of the demon, unbothered by a death or two.',
-    'druid': 'Mild and wry, would rather be a bear, sleeps anywhere.',
-    'death knight': 'Grim, deadpan, unimpressed by anything alive.',
+TEMPER = {   # a voice only: nothing here that a line could repeat as something done or owned
+    'warrior': 'Blunt and proud, short on patience.',
+    'paladin': 'Earnest and a little preachy.',
+    'hunter': 'Easygoing, quick to tease.',
+    'rogue': 'Dry and sly, pretends not to care.',
+    'priest': 'Kind, tired, a worrier.',
+    'shaman': 'Calm, speaks in weather and omens.',
+    'mage': 'Cheerful and vain.',
+    'warlock': 'Dry-humoured, unbothered by trouble.',
+    'druid': 'Mild and wry.',
+    'death knight': 'Grim and deadpan.',
+}
+# Two or three lines a kind of event, about another party, to show the shape: the event's own facts, a feeling, no more.
+EXAMPLES = {
+    'boss': ('Grimtooth down in 40 seconds, I could get used to this', 'Forty seconds for Grimtooth and nobody died. Well done, Orla', 'Grimtooth is dead, on to the next one'),
+    'died': ('Orla died in that one. Sorry, Orla', 'That fight took Orla from us, slower on the next pull please', 'Orla down, let us wait for you'),
+    'wipe': ('All five of us dead. Right. Again, and slower', 'That was a wipe, nothing more to say', 'Everybody up, we go again'),
+    'level': ('Orla is 24, well earned', 'Level 24, Orla! Do not let it go to your head', 'Congratulations on 24, Orla'),
+    'roll_won': ('The Iron Band goes to Orla, wear it well', 'Orla wins the Iron Band on a 71, lucky you', 'Good roll, Orla'),
+    'need': ('Orla wants the Iron Band, fair enough', 'Need on the Iron Band, Orla? Go on then'),
+    'big_pull': ('Five at once in 20 seconds, I like this pace', 'Five of them and nobody died, good work Orla', 'Twenty seconds for five, on to the next'),
+    'dry': ('Orla is out of mana, we wait', 'No pulling, Orla needs to drink', 'Take your time, Orla'),
+    'long_drink': ('Orla is still drinking, no hurry', 'Whenever you are ready, Orla', 'We wait for Orla'),
+    'run_end': ('Run done: 60 minutes, 4 bosses, nobody died. Thank you all', 'Four bosses and no wipes, I am proud of us', 'Good run, everyone'),
+    'close': ('That took 70 seconds and it was close', 'Seventy seconds, too close for me', 'Slower on the next one, please'),
 }
 LINE = re.compile(r'^(\d\d:\d\d:\d\d)\.\d+ \w+ (\w+): (.*)$')
 LEAD = re.compile(r'^lua: (?:DG [\d.]+ )?')
@@ -135,7 +149,21 @@ KINDS = ('raptor wolf bear cat lion tiger panther boar bat spider owl crab croco
          'wasp moth ravager worm rhino devilsaur chimaera hawk eagle bird dog hound imp voidwalker succubus felhunter felguard').replace(' ', '|')
 
 
-DEEDS = re.compile(r'\b(cast|casts|casted|casting|conjured|healed|summoned|sheeped|polymorphed|taunted|sapped|interrupted|resurrected|dispelled)\b', re.I)
+DEEDS = re.compile(r'\b(pressed|cast|casts|casted|casting|conjured|healed|summoned|sheeped|polymorphed|taunted|sapped|interrupted|resurrected|dispelled)\b', re.I)
+
+
+RECORDS = re.compile(r"\b(fastest|quickest|slowest|longest|shortest|cleanest|record|personal best|first time|never before|best (?:\w+ ){0,3}(?:ever|yet|so far|i've|i have|we've|we have))\b", re.I)
+OPENING = set('well look listen honestly fine sure easy please right okay yes yeah nah hey heh hah wait now then still besides anyway frankly really seriously good great nice careful steady relax '
+              'sorry thanks true fair agreed indeed clearly obviously apparently personally meanwhile next again first also and but because though either both all none nobody everyone '
+              'someone today tonight tank healer mage priest warrior warlock hunter rogue paladin shaman druid gnome dwarf human elf orc troll tauren undead friends team folks people '
+              'bruised dead alive clean quick fast slow funny cute bold brave big small same more less maybe perhaps actually admittedly luckily sadly oddly honestly congrats congratulations '
+              'come keep stay sit stand pull wait hold drink eat rest move stop try let see say tell remember mind trust believe'.split())
+
+
+HE, SHE = set('he him his himself'.split()), set('she her hers herself'.split())
+
+
+HEALTHY = re.compile(r"\b(full health|topped (?:off|up)|at full|(?:nobody|no one|none of us) (?:was |got |is |even )?(?:scratched|hurt|touched|bled)|every(?:one|body)(?:'s| is| was)? (?:fine|healthy|untouched|unhurt|unscathed))\b", re.I)
 
 
 def themes(text):
@@ -178,6 +206,21 @@ def invented(text, facts, spells, loot, names=()):
     for m in re.finditer(r"(?<![.!?] )(?<!^)\b([A-Z][a-z]{3,})(?:'s)?\b", text):
         if m[1].lower() not in held and m[1].lower() not in PLAIN and m[1] not in ('Light', 'Horde', 'Alliance', 'Azeroth', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'):
             return 'a name not given (%s)' % m[1]
+    # Somebody addressed at the start of a sentence ("Sineed, the warlock ..."): a member, or a plain word of address.
+    for m in re.finditer(r"(?:^|[.!?] )([A-Z][a-z]{2,}),", text):
+        if m[1].lower() not in held and m[1].lower() not in PLAIN and m[1].lower() not in OPENING:
+            return 'a name not given (%s)' % m[1]
+    # He or she: the tool does not know what anybody is. Only a foe whose title says it (Lord, Lady) may be so called.
+    said = {'m' if w in HE else 'f' for w in re.findall(r"[a-z]+", text.lower()) if w in HE or w in SHE}
+    known = ({'m'} if re.search(r'the boss (Lord|King|Prince|Baron)\b', facts) else set()) | ({'f'} if re.search(r'the boss (Lady|Queen|Princess|Baroness)\b', facts) else set())   # this event's boss, not one the persona remembers
+    if said - known:
+        return 'a he or she not given'
+    m = HEALTHY.search(text)                         # "everyone at full health": the facts hold the tank's state and who died, no more
+    if m and m[0].lower() not in facts.lower():
+        return 'health not given (%s)' % m[0].lower()
+    m = RECORDS.search(text)                         # "the fastest I've seen her go down": an earlier run can prove it wrong
+    if m and m[0].lower() not in facts.lower():
+        return 'a record not given (%s)' % m[0].lower()
     if not loot and re.search(r'\b(loot(ed|s)?|drop(s|ped)? (a|an|the|that|this|some|his|her|its|me|us|my|any|another)\b)', text, re.I):
         return 'loot nobody rolled on'
     return None
@@ -357,6 +400,10 @@ class Party:
             out.append('Loot rolled on: %s.' % '; '.join('%s, won by %s' % (r[2], r[1]) for r in rolls))
         elif e['kind'] != 'need':
             out.append('No loot is known of: say nothing of drops.')
+        if e['kind'] == 'level':                     # "still catching up", said by one of the same level: the levels are told
+            lv = ['%s %s' % (n, self.led['chars'][n]['level']) for n in self.names if self.led['chars'].get(n, {}).get('level')]
+            if lv:
+                out.append('Levels now: %s.' % ', '.join(lv))
         return out
 
     def own(self, name, e):
@@ -542,39 +589,29 @@ class Party:
 
     # --- the model --------------------------------------------------------
     def persona(self, name):
+        """Who speaks: a name, a level, a race, a class and a voice. Nothing lived: history is not for saying."""
         c = self.who_is(name)
         cls = (c.get('class') or 'adventurer').lower()
-        lived, past = [], []                         # this run's, and the party's history over all its runs: never to be taken for today's
-        if c.get('deaths'):
-            past.append('has died %d time%s' % (c['deaths'], '' if c['deaths'] == 1 else 's'))
-        if c.get('won'):
-            past.append('has won %s' % ', '.join(c['won'][-3:]))
-        if c.get('needs'):
-            past.append('has rolled need on %s' % ', '.join(c['needs'][-3:]))
-        if self.led.get('run_bosses'):               # this run's only: an earlier run's boss, named after today's, reads as today's order
-            lived.append('was there when %s fell earlier in this run' % ', '.join(self.led['run_bosses'][-3:]))
-        if self.led['wipes']:
-            past.append('has wiped %d time%s with them' % (self.led['wipes'], '' if self.led['wipes'] == 1 else 's'))
         text = 'You are %s, a level %s %s %s in a party of five. %s' % (name, c.get('level', '?'), c.get('race', ''), cls, TEMPER.get(cls, ''))
         if self.spec.get('personas', {}).get(name):
             text += ' ' + self.spec['personas'][name]
-        if lived:
-            text += ' %s %s.' % (name, '; '.join(lived))
-        if past:
-            text += ' In all the runs this party has made together, not in this run, %s %s. Speak of that only as the past ("in all our runs together").' % (name, '; '.join(past))
         return re.sub(r'\s+', ' ', text)
 
     def messages(self, name, e, before):
         party = ', '.join('%s (%s)' % (n, (self.led['chars'].get(n, {}).get('class') or '?').lower()) for n in self.names if n != name)
+        shown = EXAMPLES.get(e['kind']) or ('Good work, everyone', 'On to the next one')
         rules = ('%s\nThe others: %s.\n'
                  'You type in party chat like a player between pulls: one short line, a dozen words or so and never over %d characters, in your own voice. '
-                 'No quotation marks, no name in front, no stage directions, no hashtags. Stay in the world: never mention programs, models or prompts. '
-                 'Feeling, teasing, boasting and opinion are yours to make up. Anything a viewer could check must come from the facts given below: '
-                 'who died, what dropped, who won a roll, a level, anyone\'s health or mana, a number. What is not listed there did not happen. '
-                 'If you name a spell, it is one of your own: %s. Name nobody else\'s spells. '
-                 'Mana is worth a word only when the facts say somebody\'s is low or nearly empty. '
+                 'No quotation marks, no name in front, no stage directions, no hashtags. Stay in the world: never mention programs, models or prompts.\n'
+                 'The facts given below are all you know. You were not watching the fight: you know nothing else about it.\n'
+                 'A line may hold only: the facts\' own names and numbers; how you feel about them; a tease or thanks to one of the party, by name or as you; '
+                 'a plain wish about what comes next.\n'
+                 'A line may never hold, in any wording: what you or anyone did in the fight (spells, hits, damage, healing, who did most); '
+                 'anyone\'s health or mana unless a fact gives it; the order things died in; any earlier fight, run or day, or a comparison with one '
+                 '(always, again, another, as usual, the fastest); a pet or a demon; what kind the enemies were; he or she for one of the party.\n'
+                 'Lines of the right shape, about another party (do not reuse their words or names): %s.\n'
                  'Never repeat or rephrase a line already said. If you have nothing worth saying, or nothing new, answer with the single word SILENT and nothing else: never explain why.'
-                 % (self.persona(name), party, self.cfg.get('max_line_chars', 110), ', '.join(self.book_of(name)[-16:]) or 'none known'))
+                 % (self.persona(name), party, self.cfg.get('max_line_chars', 110), ' / '.join(shown)))
         if self.cfg.get('emotes'):
             rules += ' You may add a second line "EMOTE <one of: %s>" when a gesture fits.' % ', '.join(EMOTES)
         said = '\n'.join('- ' + s for s in self.led['said'][-8:]) or '(nothing yet)'
