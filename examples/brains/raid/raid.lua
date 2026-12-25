@@ -3215,6 +3215,11 @@ local function lead_fight(obs, foes)
           end
           if back then
             memory.anchor, memory.behind = back, field.back(obs, yards + RANGED_BACK) or back
+            -- And he is led there, as one who was fetched is: named "eighty yards back", the fight
+            -- stayed where the leader stood, 43 yards from the next sleeper, who was in it at
+            -- eight seconds (25 Dec 08:40).
+            set_phase(obs, "pull")
+            memory.since = obs.tick
             say(obs, yards == 80 and "set upon on open ground far from our place: fought eighty yards back along our way" or string.format("set upon on open ground far from our place: fought %d yards back along our way", yards))
           else
             local here_ = { x = obs.x, y = obs.y, z = obs.z }
