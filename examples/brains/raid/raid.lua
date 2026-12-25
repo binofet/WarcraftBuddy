@@ -2271,6 +2271,24 @@ local function fight(obs, foes, orders)
     if why then if hung then air_note(obs, hung, "not on her because " .. why) end return true end
   elseif hung then air_note(obs, hung, "not on her because the leader's phase is " .. tostring(orders.phase)) end
   if orders.phase == "fight" and role == "damage" and aloft(obs, foes, orders) then return true end
+  -- Landed, she stays theirs who shoot or cast: come down at 64% after a minute, she lost 6% in the
+  -- next two with the casters back on her swarm and only her tank at her (25 Dec 02:32). The
+  -- blades keep her swarm; one who has something at it turns to that first (below 8 yards).
+  if orders.phase == "fight" and role == "damage" and not (obs.class == 1 or obs.class == 2 or obs.class == 4) then
+    for _, u in ipairs(foes) do
+      local s = is_boss(u.entry)
+      if s and s.air and not u.dead and tank_guids(obs)[u.target or 0] then
+        local mine
+        for _, v in ipairs(foes) do if v.target == obs.guid and not v.dead and (v.distance or 99) < 8 and v.guid ~= u.guid then mine = v end end
+        if not mine then
+          air_note(obs, u, "landed: " .. air_fact(obs))
+          if memory.going then stand(obs) end
+          at_her(obs, u)
+          return true
+        end
+      end
+    end
+  end
   -- What is at a healer comes before the one the raid is on, for whoever deals damage: a Guardian
   -- summoned seven Warriors in ninety-four seconds, each went for one of ours who was no tank, the
   -- healers died to them one after another and then all twenty (25 Dec 02:17).
