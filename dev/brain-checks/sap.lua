@@ -20,7 +20,7 @@ local function base(name, extra)
   local t = {
     name = name,
     log = function(s) said[#said + 1] = s end,
-    keep = function(k) kept = k return true end, kept = function() return kept end,
+    keep = function(k) kept = k return true end, kept = function() if KEPT_BEATS then kept = kept or {} kept.beats = KEPT_BEATS end return kept end,
     spellbook = function() return {} end, spell_count = function() return 0 end,
     services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
     creature = function() return { type = 7, rank = 1 } end,
@@ -345,6 +345,16 @@ prepull(100, true)
 WALKER_MOVES = nil
 expect(has("the patrol first: Defias Walker") and memory.pulling == APART.guid, "the patrol 30 yards from the pack and in our reach: pulled by itself first",
        tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
+-- 18b. Just come into sight, not seen to move yet, but of a kind known to
+--      walk (the Horde 61s, 2026-12-25 13:10:40): waited for all the same.
+WALKER, WALKER_MOVES = nil, nil
+APART.x, APART.y, APART.moving = 24, 6, false
+prepull(20, true)
+expect(memory.pulling ~= nil, "beside the pack, of a kind we do not know: pulled as before", table.concat(said, " | "))
+KEPT_BEATS = { ["1799"] = "walks" }
+prepull(100, true)
+expect(memory.pulling == nil, "of a kind known to walk: waited for", tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
+KEPT_BEATS = nil
 -- 19. A patrol beside a pack of one: forty seconds and no more.
 PACK = 1
 APART.x, APART.y = 24, 16
