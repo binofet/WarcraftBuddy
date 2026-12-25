@@ -40,7 +40,8 @@ end
 local function kinds(o) memory = {} return camp.short_kinds(o) end
 
 expect(kinds(hunter(999)) == "a", "a hunter with 999 arrows is short of them", kinds(hunter(999)))
-expect(kinds(hunter(1000)) == "-", "with 1000, a run's worth and more, not short", kinds(hunter(1000)))
+expect(kinds(hunter(1000)) == "a", "with 1000, under a run's worth (about 1700): short", kinds(hunter(1000)))
+expect(kinds(hunter(2000)) == "-", "with 2000, a run's worth and more, not short", kinds(hunter(2000)))
 expect(kinds(hunter(0)) == "a", "with none at all, short", kinds(hunter(0)))
 expect(kinds(hunter(100, 10, 200)) == "-", "without the money, does not go for them", kinds(hunter(100, 10, 200)))
 
@@ -53,7 +54,7 @@ for t = 1, 40 do
   if not camp.draw(o) then break end
   if #bought > 0 then o.items[2].count = o.items[2].count + 200 bought = {} end
 end
-expect(o.items[2].count >= 2000 and o.items[2].count < 2200, "buys until 2000 and then stops, once short", o.items[2].count)
+expect(o.items[2].count >= 3000 and o.items[2].count < 3200, "buys until 3000 and then stops, once short", o.items[2].count)
 
 -- A gun takes shot, never arrows.
 memory, bought, vendor_open = {}, {}, nil
