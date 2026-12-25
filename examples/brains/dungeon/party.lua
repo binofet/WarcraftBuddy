@@ -1510,6 +1510,37 @@ local function unplanted(obs, foes)
   return list
 end
 
+-- One that summons and is in combat within 60 yards while we fight is one of
+-- the fight's enemies, whether or not it has any of us as its target: it
+-- attacks nobody and calls the room (dgh Gnomeregan 2026-12-24
+-- 20:36:01-20:37:09, a counting run lost with three bosses down: a Mobile
+-- Alert System "joined" in the fight's first second and was in no list of
+-- enemies 19 s later; a Guardian, an Agent, a Nullifier and three Leprous
+-- pairs came in 35 s, a wipe. dga 19:52-19:54 was the same).
+local function with_summoners(obs, foes)
+  if #foes == 0 then return foes end
+  local d = callers_data()
+  if not d then return foes end
+  local have, added = {}, nil
+  for _, u in ipairs(foes) do have[u.guid] = true end
+  for _, u in ipairs(obs.units or {}) do
+    local c = u.entry and d[u.entry]
+    if type(c) == "table" and c.how == "summons" and not have[u.guid] and u.hostile and not u.dead and (u.health or 0) > 0 and
+       u.in_combat and type(u.distance) == "number" and u.distance <= 60 then
+      if not added then
+        added = {}
+        for _, f in ipairs(foes) do added[#added + 1] = f end
+      end
+      added[#added + 1] = u
+      if memory.summoner_said ~= u.guid then
+        memory.summoner_said = u.guid
+        say(obs, string.format("%s is in combat %.0f yards off with none of us its target: one of the fight's enemies all the same", u.name or "?", u.distance))
+      end
+    end
+  end
+  return added or foes
+end
+
 -- Off all of them at once, to a place out of reach of each: away from where
 -- they stand together. The tank too: what is at us follows him off them.
 -- Said once for each new nearest.
@@ -5384,7 +5415,7 @@ function decide(obs)
   calm(obs)
   memory.inside_map = here.map
   if obs.map == here.map then camp.heel(obs) end
-  local foes = unplanted(obs, field.engaged(obs, field.ours(obs)))
+  local foes = with_summoners(obs, unplanted(obs, field.engaged(obs, field.ours(obs))))
   if leading and party.escort then hear_frames(obs) end
   -- Held after a second wipe at one place: we defend ourselves, nothing more.
   if leading and memory.halt then
