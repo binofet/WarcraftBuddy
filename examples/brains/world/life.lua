@@ -17,6 +17,7 @@ local combat = include("combat")
 local quest = include("quest")
 local pvp = include("pvp")
 local band = include("band")
+local company = include("company")
 local errands = include("errands")
 local mount = include("mount")
 errands.put_by = mount.put_by      -- riding and a mount before other buying
@@ -427,7 +428,7 @@ local function escape(obs)
     local rally = memory.rally and include("rally")
     local hm, hx, hy
     if wb.home then hm, hx, hy = wb.home() end
-    if (rally and rally.watching) or memory.rally and memory.rally.defending or memory.resting or
+    if (rally and rally.watching) or memory.rally and memory.rally.defending or memory.resting or company.on() or      -- (waiting for the others)
        (hm == obs.map and hx and math.sqrt((hx - obs.x) ^ 2 + (hy - obs.y) ^ 2) < 100) then
       stranded = false
     end
@@ -590,8 +591,9 @@ local function engage(obs, unit)
     memory.quest.wrong[unit.guid] = obs.tick + 2400
     return false
   end
-  if not unit.targeting_me and might(unit) >= obs.level + 3 and quest.dread(obs)[unit.entry] then return false end
-  if not obs.in_combat and not unit.targeting_me and not unit.is_player then
+  -- (A company on its hunt goes for such a one: company.lua.)
+  if not unit.targeting_me and might(unit) >= obs.level + 3 and not company.hunting() and quest.dread(obs)[unit.entry] then return false end
+  if not company.hunting() and not obs.in_combat and not unit.targeting_me and not unit.is_player then
     local by = walker_near(obs, unit)
     if by then
       local s = store()
@@ -2119,6 +2121,7 @@ local function live(obs, side)
   s.by_players, s.foes_said, s.foe_seen, s.at_body, s.quiet_said, s.foe_at = nil, nil, nil, nil, nil, nil
   if slip_out(obs, side) then return "travel" end
   if flee(obs, side) then return "travel" end
+  if company.fight(obs, engage) then return "fight" end        -- one target for all of a company (company.lua)
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
@@ -2137,7 +2140,7 @@ local function live(obs, side)
   -- (Where even the graveyard kills us, the hearthstone before that.)
   local hb = s.healer_bad
   if type(hb) == "table" and obs.tick >= hb.at and obs.tick - hb.at < 7200 and not obs.in_combat and escape(obs) then return "rest" end
-  if not obs.in_combat and shun(obs) then return "travel" end
+  if not obs.in_combat and not company.hunting() and shun(obs) then return "travel" end
   if escape(obs) then return "rest" end
   -- A ride under way or set: before loot, errands and the rest (Dunbel tried a
   -- vending machine on Zapetta's tower and stuck there 50 s before boarding;
@@ -2176,6 +2179,7 @@ local function live(obs, side)
   if not obs.in_combat and combat.upkeep(obs) then return "upkeep" end
   -- A hunter's beast or a warlock's demon: tamed, called or revived by class.lua.
   if not obs.in_combat and combat.pet_errand(obs) then return "upkeep" end
+  if company.go(obs, walk) then return "quest" end
   if not (memory.errands and memory.errands.broken) and quest.deliver(obs, walk) then return "quest" end
   -- Before errands too: Dunbel walked to a mender sick, in broken gear, and a
   -- bear of 12 killed it at 16. Resurrection Sickness: three-quarters of our strength gone for up to ten
@@ -2451,6 +2455,7 @@ function M.decide(obs, side)
     s.why = nil
     quest.explain(obs)
   end
+  company.look(obs)
   band.step(obs)
   witness(obs)
   local doing = live(obs, side)
