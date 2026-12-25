@@ -40,6 +40,35 @@ expect(memory.rally.answer == nil and memory.rally.offer == nil, "asked to meet 
 call(100, 250)
 rally.heard("caller", string.format("rally meet caller:%d 0 100 200", n))
 expect(memory.rally.answer ~= nil and memory.rally.answer.y == 200, "a refuge nearer than that inn: gone to")
+-- On the way: the caller runs for that inn, or the leave begins; beside the caller already, we stay.
+local function chosen(x, y)
+  call(x, y)
+  rally.heard("caller", string.format("rally you caller:%d", n))
+  told = {}
+  return memory.rally.answer
+end
+local function done() for _, t in ipairs(told) do if string.find(t, "^rally done caller:%d+ left") then return true end end return false end
+local function on(more) rally.step(obs(1000 + n * 5000 + more)) end
+expect(chosen(100, 250) ~= nil, "a caller 250 yd off: answered")
+on(4)
+expect(memory.rally.answer ~= nil and not done(), "and ridden to")
+rally.heard("caller", string.format("rally where caller:%d 0 390 0", n))
+on(8)
+expect(memory.rally.answer ~= nil, "it ran 290 yd off, the inn 300: still ridden to")
+rally.heard("caller", string.format("rally where caller:%d 0 410 0", n))
+on(12)
+expect(memory.rally.answer == nil and done(), "it ran to that inn: left, and told so", table.concat(told, " | "))
+rally.shun = nil
+chosen(420, 0)
+rally.shun = INN
+on(4)
+expect(memory.rally.answer == nil and done(), "the leave begins on the way to a caller by that inn: left", table.concat(told, " | "))
+rally.shun = nil
+chosen(110, 0)
+memory.rally.answer.arrived = 1000 + n * 5000
+rally.shun = { map = 0, x = 105, y = 0 }
+on(4)
+expect(memory.rally.answer ~= nil and not done(), "beside the caller when the leave begins: we stay with it", table.concat(told, " | "))
 rally.shun = { map = 1, x = 100, y = 0 }
 expect(call(420, 0) == 1, "that town on another map: offered as before")
 if bad > 0 then error(bad .. " wrong") end

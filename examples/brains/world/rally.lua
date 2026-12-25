@@ -420,6 +420,9 @@ local function answer(obs, s)
   if obs.dead or obs.ghost then finish("dead") return false end
   if s.run then finish("left") return false end   -- Our own call says run: our own life first (Rexxar, 23 Dec).
   if obs.map ~= a.map or obs.tick - a.at > LONGEST or obs.tick < a.at then finish("left") return false end
+  -- Riding to it, and its place is now no nearer than the town we stay away from: it ran
+  -- for that inn ("where"), or the leave began on the way (Rexxar). Beside it we stay.
+  if not a.arrived and not obs.in_combat and homeward(obs, a.x, a.y) then finish("left") return false end
   if a.ended and not obs.in_combat then finish(a.arrived and "won" or "left") return false end   -- The caller's call is over.
   local enemy
   for _, u in ipairs(obs.units or {}) do
