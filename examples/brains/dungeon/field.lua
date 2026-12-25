@@ -101,8 +101,15 @@ function M.walled(obs, unit, ours)
   local out
   if route == nil then out = why ~= nil and string.find(why, "no path", 1, true) ~= nil
   else out = route.partial == true or (route.length or 0) > 2 * unit.distance + 10 end
-  walled[unit.guid] = { tick = obs.tick, out = out }
+  walled[unit.guid] = { tick = obs.tick, out = out, len = route ~= nil and route.partial ~= true and tonumber(route.length) or nil }
   return out
+end
+
+-- The length of the full way to a unit, as walled() last had it; nil with
+-- no full way, or none asked yet.
+function M.way(unit)
+  local seen = walled[unit.guid]
+  return seen and seen.len or nil
 end
 
 -- The nearest enemy worth pulling and those that would come with it. `skip`
