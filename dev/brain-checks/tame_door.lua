@@ -103,7 +103,8 @@ expect(n == 0, "450 yards out: not asked", n)
 -- leader, and the upkeep took the tick after): a petless hunter, a tameable
 -- beast 20 yards off, the leader 30 off: the errand is asked, taming is
 -- said, and it is not called to the leader. With a pet: as before.
-local function at_beasts(petless)
+local function at_beasts(petless, lead_gap)
+  lead_gap = lead_gap or 30
   said = {}
   for k in pairs(inc) do inc[k] = nil end
   local approached = 0
@@ -128,7 +129,7 @@ local function at_beasts(petless)
     decide({ tick = tick, time = tick / 4, guid = "000000000000015A", map = 1, x = 100, y = 100, z = 0, facing = 0, health = 900,
              max_health = 900, power = 100, max_power = 100, power_type = 0, level = 27, class = 3, money = 1000, free_slots = 20, items = {}, units = { beast },
              objects = {}, party = { { name = "Ragdan", guid = "0000000000000156", online = true, in_view = true, health = 900, max_health = 900, power = 100,
-             max_power = 100, power_type = 1, dead = false, distance = 30, level = 27, x = 70, y = 100, z = 0 } }, errands = {}, presses = {}, auras = {},
+             max_power = 100, power_type = 1, dead = false, distance = lead_gap, level = 27, x = 100 - lead_gap, y = 100, z = 0 } }, errands = {}, presses = {}, auras = {},
              in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false })
   end
   return asked, approached, kept
@@ -137,6 +138,12 @@ do
   local asked, approached, kept = at_beasts(true)
   expect(asked >= 20 and approached == 0 and kept == 0 and type(memory.taming_out) == "number",
          "petless at the beasts on a shop round, the leader 30 yards off: the tame, not back to the leader, not the upkeep",
+         string.format("asked %d approached %d upkeep %d branch %s", asked, approached, kept, tostring(memory.branch)))
+  -- Not alone: the leader 215 yards off (the Horde 61s' hunter walked that
+  -- far to the beasts by itself, 2026-12-25 09:38:56, and died there): to
+  -- the leader first, no errand and no upkeep's walk.
+  asked, approached, kept = at_beasts(true, 215)
+  expect(asked == 0 and approached > 0 and kept == 0, "petless at the beasts, the leader 215 yards off: to the leader, no errand alone",
          string.format("asked %d approached %d upkeep %d branch %s", asked, approached, kept, tostring(memory.branch)))
   asked, approached = at_beasts(false)
   expect(asked == 0 and approached > 0, "with a pet there: back to the leader as before", string.format("asked %d approached %d branch %s", asked, approached, tostring(memory.branch)))
