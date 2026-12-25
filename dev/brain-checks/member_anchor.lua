@@ -14,6 +14,7 @@ local said, cast, moved = {}, {}, {}
 local none = function() end
 local LEAD, FOE = "000000000000015B", "F130000600000041"
 local SPELLS = { [133] = "Fireball", [116] = "Frostbolt" }
+local worn_bow   -- set: the member wears a bow, with no arrows in the bags
 local function scene(name, class, foe_x, foe_hp, lead_x, foe_on)
   lead_x, foe_on = lead_x or 1, foe_on or LEAD
   said, cast, moved = {}, {}, {}
@@ -25,6 +26,7 @@ local function scene(name, class, foe_x, foe_hp, lead_x, foe_on)
     spellbook = function() return {} end, spell_count = function() return 0 end,
     services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
     combo_points = function() return 0 end, cooldown = function() return 0 end,
+    item = function(e) return worn_bow and e == 19561 and { class = 2, subclass = 2 } or nil end,
     approach = function(g) moved[#moved + 1] = g return true end, move_to = function(x) moved[#moved + 1] = x return true end,
     cast = function(id, g) cast[#cast + 1] = g return true end, attack = function(g) cast[#cast + 1] = g return true end,
     spell = function(id)
@@ -39,7 +41,8 @@ local function scene(name, class, foe_x, foe_hp, lead_x, foe_on)
     local t = tick + 6000
     local o = { tick = t, time = t / 4, guid = "0000000000000162", map = 90, x = 2, y = 0, z = 0, facing = 0,
                 health = 900, max_health = 900, power = 900, max_power = 1000, power_type = class == 4 and 3 or 0, base_mana = 300, level = 28,
-                class = class, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {},
+                class = class, money = 10000, free_slots = 20,
+                items = worn_bow and { { guid = "w", entry = 19561, worn = true, slot = 17, inventory_type = 15, count = 1 } } or {}, units = {}, party = {}, errands = {}, presses = {}, auras = {},
                 objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
     o.units[1] = { guid = FOE, entry = 7849, name = "Mobile Alert System", hostile = true, dead = false, is_player = false,
                    health = foe_hp, max_health = 1000, x = foe_x, y = 0, z = 0, distance = foe_x - 2, unit_flags = 0, target = foe_on,
@@ -81,6 +84,13 @@ expect(has("shooting Mobile Alert System from our ground: 80%") and not has("not
        table.concat(said, " | "))
 scene("Degbel", 4, 25, 800, 1, OTHER)
 expect(has("not after Mobile Alert System: 25 yards"), "a rogue, the same: keeps back", table.concat(said, " | "))
+-- 4b. A hunter with a bow and no arrows fights in melee: keeps back like the
+--     rogue (dgh Gnomeregan 2026-12-24 17:14: Ragsyn, out of arrows,
+--     "shooting Mechanized Guardian from our ground").
+worn_bow = true
+scene("Degvar", 3, 25, 800, 1, OTHER)
+expect(has("not after Mobile Alert System: 25 yards") and not has("shooting"), "a hunter with no arrows, the same: keeps back", table.concat(said, " | "))
+worn_bow = nil
 -- 5. A boss the tank is in melee with, 25 yards from the anchor: all help.
 scene("Degbel", 4, 26, 900, 25)
 expect(not has("not after"), "a rogue, the tank at a boss 25 yards out: helps", table.concat(said, " | "))

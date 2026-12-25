@@ -1320,6 +1320,21 @@ end
 -- the tank fought at the mouth of Kam Deepfury's block, and Kam's room came
 -- in on Degzan, the mage, 20 to 36 s into each fight. Both wipes.)
 local MELEE = { [1] = true, [4] = true }
+-- One who fights from range: not a warrior or rogue, and not a hunter with
+-- nothing to shoot, who fights in melee (dgh Gnomeregan 2026-12-24 17:14:
+-- Ragsyn, no arrows, "shooting Mechanized Guardian from our ground").
+-- Looked up every five seconds.
+local function shooter(obs)
+  if obs.class == 1 or obs.class == 4 then return false end
+  if obs.class ~= 3 then return true end
+  local k = memory.no_ammo
+  if type(k) ~= "table" or type(k.tick) ~= "number" or obs.tick < k.tick or obs.tick - k.tick >= 20 then
+    k = { tick = obs.tick, none = string.find(camp.unfit(obs), "a", 1, true) ~= nil }
+    memory.no_ammo = k
+  end
+  return not k.none
+end
+
 local function stand_spot(obs, anchor, role)
   if MELEE[obs.class] and role ~= "healer" then return combat.spot(obs, anchor, 4) end
   local s = memory.stand
@@ -1783,7 +1798,7 @@ local function member_fight(obs, foes, role, orders)
   end
   local target = find(foes, orders.target)
   if phase == "shoot" then
-    if target and not on_me and obs.class ~= 1 and obs.class ~= 4 then return engage(obs, target) end
+    if target and not on_me and shooter(obs) then return engage(obs, target) end
     phase = "pull"   -- the others hold, and defend themselves
   end
   if not target then target = on_me or (phase ~= "pull" and foes[1]) or nil end
@@ -1817,7 +1832,7 @@ local function member_fight(obs, foes, role, orders)
   if anchor and type(anchor.x) == "number" and type(target.x) == "number" and target ~= on_me and not tank_on and field.gap(target, anchor) > 20 then
     -- A ranged one shoots it from our ground (within 20 yards of the anchor,
     -- 30 yards' reach): what we must not do is walk out, not shoot out.
-    local ranged = obs.class ~= 1 and obs.class ~= 4
+    local ranged = shooter(obs)
     if ranged and target.distance <= 30 and field.gap(obs, anchor) <= 20 then
       if memory.finishing ~= target.guid then
         memory.finishing = target.guid

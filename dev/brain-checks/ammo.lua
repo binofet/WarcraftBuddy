@@ -44,4 +44,25 @@ logs, set = run(19561, { 2515 }, 11285, 160)
 expect(set == "2515", "arrows above our level are left", set)
 logs, set = run(19561, { 2515 }, 3030, 160)
 expect(set == "2515,3030", "better ones brought later replace the old", set)
+-- A bow with nothing to shoot is no ranged weapon: the hunter fights in
+-- melee (dgh Gnomeregan 2026-12-24 17:14: Ragsyn out of arrows stood at range).
+do
+  inc, memory = { bars = false }, {}
+  wb = setmetatable({ item = function(e) return ITEMS[e] end, log = function() end }, { __index = function() return function() return nil end end })
+  local hunter = include("classes/hunter")
+  local function c_of(tick, bags, worn)
+    local items = { { guid = "w", entry = worn or 19561, worn = true, slot = 17, inventory_type = 15 } }
+    for i, e in ipairs(bags) do items[#items + 1] = { guid = "b" .. i, entry = e, count = 200 } end
+    return { obs = { tick = tick, level = 30, items = items } }
+  end
+  expect(hunter.ranged(c_of(1, { 3030 })) == true, "a bow and arrows: ranged")
+  expect(hunter.ranged(c_of(2, {})) == true, "the count is kept five seconds")
+  expect(hunter.ranged(c_of(30, {})) == false, "a bow and no arrows: melee")
+  expect(hunter.ranged(c_of(60, { 3033 })) == false, "a bow and only bullets: melee")
+  expect(hunter.ranged(c_of(90, { 11285 })) == false, "a bow and only arrows above our level: melee")
+  expect(hunter.ranged(c_of(120, { 2515 })) == true, "arrows brought: ranged again")
+  expect(hunter.ranged(c_of(150, {}, 99999)) == true, "a weapon the item table does not know: ranged as before")
+  memory.ammo_seen = "x"
+  expect(pcall(hunter.ranged, c_of(151, {})), "ammo_seen of another shape: no error")
+end
 if bad > 0 then error("failed: " .. bad) end
