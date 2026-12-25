@@ -10,6 +10,9 @@
 --   "eggs"      he runs after one of us; an egg that breaks beside him takes 7% of him
 --   "crystals"  too strong for any tank until a crystal beside him is used, again and again
 local camp = include("dungeon/camp")
+-- For some hours of 25 Dec this file kept a table under a name the classes keep a number under
+-- (class.lua): a mage who had it did nothing any more. Memory outlives a reload, so it is cleared.
+if type(memory) == "table" and type(memory.channel) == "table" then memory.channel = nil end
 local allies = include("raid/allies")
 local M = {}
 
@@ -273,14 +276,14 @@ function M.crystals(obs, boss, stop, how)
   -- Arcane Missiles are five seconds of one channel, which is not in obs.casting_spell
   -- (wb.channeling tells of it, a moment after the press; so the five seconds are counted): no
   -- step and no other press until they are out, unless he is out of reach or they were refused.
-  local ch = memory.channel
+  local ch = memory.missiles
   if type(ch) == "table" then
     local over = obs.tick < ch.at or obs.tick - ch.at >= 20 or flat(obs, boss) > 38
     for _, p in ipairs(obs.presses or {}) do
       if p.spell == ch.spell and p.stage == "failed" and (p.age or 99) <= (obs.tick - ch.at) / 4 + 0.3 then over = true end
     end
     if not over then return true end
-    memory.channel = nil
+    memory.missiles = nil
   end
   if runner(stop, how) == how.me then
     if not c then      -- none in sight: round the known places, the nearest not yet looked at first
@@ -535,7 +538,7 @@ function M.crystals(obs, boss, stop, how)
           if not obs.casting_spell and rawget(wb, "face_unit") then wb.face_unit(boss.guid) end
           if camp.press(obs, name, boss.guid) then
             memory.school_at[name] = obs.tick
-            if name == "Arcane Missiles" then memory.channel = { at = obs.tick, spell = id } end
+            if name == "Arcane Missiles" then memory.missiles = { at = obs.tick, spell = id } end
             return true
           end
         end

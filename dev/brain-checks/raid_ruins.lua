@@ -189,6 +189,7 @@ do
   end
   at(100, 20)
   expect(pressed and string.find(pressed, "Arcane Missiles"), "a mage answers arcane with his missiles", pressed)
+  expect(type(memory.channel) ~= "table", "the classes' own name for a channel is left alone", type(memory.channel))
   expect(at(108, 33) and not went and not pressed, "in the channel he neither walks nor presses", went and "walks" or pressed)
   at(109, 45)
   expect(went, "out of all reach he goes")
