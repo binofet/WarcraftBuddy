@@ -3010,6 +3010,18 @@ local function lead_fight(obs, foes)
     if r.last_fight then count("gaps", obs.time - r.last_fight) end
     say(obs, string.format("fight %d size=%d of %d plan=%s first=%s healer=%s", r.pulls, #foes, memory.plan and memory.expect or #foes, memory.plan or "attacked",
                            foes[1].name or foes[1].entry, hm and string.format("%.0f%%", hm * 100) or "-"))
+    -- Another came first than the one we were pulling: said, with where the
+    -- one we meant stood (dga Gnomeregan 2026-12-24 19:52:31, fight 34: a
+    -- Mechanized Sentry of a Mobile Alert System's pack first, 3 s after
+    -- "not pulling Mobile Alert System yet"; the log did not show whether we
+    -- had pulled it or woke it on the way to another).
+    local meant = type(memory.pulling) == "string" and memory.pulling ~= foes[1].guid and find(obs.units, memory.pulling)
+    if meant and not meant.dead then
+      say(obs, string.format("fight %d: we were pulling %s, %.0f yards off; %s came first, %.0f yards from it", r.pulls, meant.name or "?", meant.distance or 0,
+                             foes[1].name or "?", type(meant.x) == "number" and type(foes[1].x) == "number" and field.gap(meant, foes[1]) or 0))
+    elseif type(memory.pulling) ~= "string" and memory.plan then
+      say(obs, string.format("fight %d: no pull of ours under way; %s came at us", r.pulls, foes[1].name or "?"))
+    end
   end
   if sap_rescue(obs, foes) then return end
   mark_callers(obs, foes)
@@ -3097,7 +3109,8 @@ local function lead_fight(obs, foes)
     if type(memory.hung_back) ~= "table" then memory.hung_back = {} end
     if not memory.hung_back[left.guid] then
       memory.hung_back[left.guid] = true
-      say(obs, string.format("kill order: %s hangs back, %.0f yards: on to what came", left.name or "?", left.distance))
+      say(obs, string.format("kill order: %s hangs back, %.0f yards from where we fight: on to what came", left.name or "?",
+                             memory.anchor and type(left.x) == "number" and field.gap(memory.anchor, left) or left.distance))
     end
   end
   local target, why, was = kill_order(obs, list)
