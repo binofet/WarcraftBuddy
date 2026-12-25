@@ -19,6 +19,9 @@ local travel = include("travel")
 -- Towns with quests, and the levels they are for. Every one was checked to be
 -- walkable from the starting zone on its map.
 local side = {
+  -- One who has left a place by a ride or a leave binds at the first inn of the
+  -- new place (life.lua, M.moved).
+  moves_house = true,
   faction = "horde",
   home = {
     [2] = { map = 1, x = -618, y = -4251, z = 38 }, [8] = { map = 1, x = -618, y = -4251, z = 38 },

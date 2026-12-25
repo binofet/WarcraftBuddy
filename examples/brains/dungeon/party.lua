@@ -916,7 +916,26 @@ local function bind_here(obs)
     if not unit.is_player and not unit.dead and math.floor((unit.npc_flags or 0) / 65536) % 2 == 1 and
        (not keeper or (unit.distance or 99) < (keeper.distance or 99)) then keeper = unit end
   end
-  if not keeper then return false end
+  if not keeper then
+    -- Said once a run of ours at the inn: the Alliance five stood two
+    -- minutes at Ratchet's inn and none of the five began a bind, with no
+    -- line to say why (2026-12-25 04:52 to 04:54).
+    if memory.no_keeper ~= inn.x then
+      memory.no_keeper = inn.x
+      local near_one, n = nil, 0
+      for _, unit in ipairs(obs.units or {}) do
+        if not unit.is_player and not unit.dead and (unit.npc_flags or 0) > 0 then
+          n = n + 1
+          if not near_one or (unit.distance or 99) < (near_one.distance or 99) then near_one = unit end
+        end
+      end
+      say(obs, string.format("at the inn, %.0f yards from its place, and no innkeeper in view to bind at: %d with a trade in view, the nearest %s (flags %d) at %.0f yards",
+                             field.gap(obs, inn), n, tostring(near_one and near_one.name or "none"), near_one and near_one.npc_flags or 0,
+                             near_one and near_one.distance or 0))
+    end
+    return false
+  end
+  memory.no_keeper = nil
   if (keeper.distance or 99) > 4 then
     if not obs.moving then wb.approach(keeper.guid, 3) end
     return true

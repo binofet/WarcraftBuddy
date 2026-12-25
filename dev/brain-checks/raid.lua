@@ -1010,10 +1010,10 @@ do
   expect(string.find(text, "fought 80 yards back, the others 27 behind", 1, true), "alone he is fought far back, the others out of his Thunderclap", text)
   -- On open ground that others walk, it is fought at the one fixed place off it.
   local mc = include("data").instances.mc
-  mc.open = { { x = g.sweep.x - 25, y = g.sweep.y, wide = 40, anchor = { x = g.sweep.x + 150, y = g.sweep.y, z = g.z } } }
+  mc.open = { { x = g.sweep.x - 25, y = g.sweep.y, wide = 40, anchor = { x = g.sweep.x + 80, y = g.sweep.y, z = g.z } } }
   auras["foe7"] = nil
   text = pull_at(277, 280, 11667, 11667, 70)
-  expect(string.find(text, "stands on open ground", 1, true) and memory.anchor and memory.anchor.x == g.sweep.x + 150, "on open ground: fought at our fixed place off it", text)
+  expect(string.find(text, "stands on open ground", 1, true) and memory.anchor and memory.anchor.x == g.sweep.x + 80, "on open ground: fought at our fixed place off it", text)
   mc.open = nil
   auras["foe7"], auras[f7.guid], wb.spell, memory.trail = nil, nil, spell, nil
   memory.phase, memory.clearing.quiet, memory.pulling, memory.target, memory.anchor, memory.behind = "ready", 264, nil, nil, nil, nil
@@ -2776,6 +2776,8 @@ do
   local buffs = include("raid/buffs")
   buffs.lacking = function() return lack end
   buffs.missing = function() return "Kings 40" end
+  -- Its giver stands here alive: named every five minutes, and waited for.
+  buffs.stuck = function() return { { buff = "Kings", givers = { "paxdan" }, to = { "maldan", "vendan" } } } end
   for tick = 1, 1200 do inside(tick, {}) end
   expect(not memory.begun, "five minutes without Kings and it has not begun")
   local told_it = 0
@@ -3596,6 +3598,10 @@ do
   local was = wb.cast_at
   wb.cast_at = function() rained = true return true end
   include("combat").fight = function(_, u) at[u.guid] = (at[u.guid] or 0) + 1 return true end
+  -- This swarm has been about for a while: chasing it one by one is what lost the fight. One that
+  -- has just come down together is the opposite case, and is gathered for (below).
+  memory.swarm = { boss = "ayamiss", seen = {}, seen_at = -100 }
+  for i = 1, 8 do memory.swarm.seen["swarm" .. i] = -100 end
   for tick = 1, 16 do
     memory.now = tick / 4
     on_message("maldan", "rs fight 509 -9690 1548 21 swarm1 -9690 1548 21 -9690 1548 21 g1 none")
@@ -3619,6 +3625,27 @@ do
   for _, t in ipairs(said) do if string.find(t, "^AIR ") then line = t end end
   -- Nothing has launched in this scene (no press is answered): the line says that, not "on her".
   expect(line and string.find(line, "at her, nothing launched", 1, true), "and says what has happened, not what is meant", line)
+  -- The same eight, seen now for the first time, come down together.
+  memory.swarm, at.ayamiss = nil, 0
+  for tick = 17, 24 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 509 -9690 1548 21 swarm1 -9690 1548 21 -9690 1548 21 g1 none")
+    local units = {}
+    for i = 1, 8 do
+      local u = foe(i, "g1", 1500, 15546)
+      u.guid, u.name, u.x, u.y, u.z, u.distance = "swarm" .. i, "Hive'Zara Swarmer", -9690 + i, 1548, 21, 6 + i
+      units[i] = u
+    end
+    local her = foe(9, "g1", 100000, 15369)
+    her.guid, her.name, her.health, her.x, her.y, her.z, her.distance = "ayamiss", "Ayamiss the Hunter", 90000, -9689, 1548, 25, 14
+    units[9] = her
+    decide(look(tick, 8, { map = 509, in_combat = true, x = -9700, y = 1540, z = 21, units = units }))
+  end
+  local gathered
+  for _, t in ipairs(said) do if string.find(t, "SWARM: gathering", 1, true) then gathered = t end end
+  -- Not by one who casts at her: every twenty seconds she is longer in the air costs a Stinger
+  -- Spray more in the instant she lands (25 Dec 04:15). The blades and the healers gather.
+  expect(not gathered and at.ayamiss > 0, "a mage stays on her through a swarm come down together", gathered)
 end
 
 if bad > 0 then error("failed: " .. bad) end
