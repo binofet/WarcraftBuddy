@@ -164,7 +164,7 @@ M.AT = { { x = -9407.7, y = 1960.2, z = 85.6 }, { x = -9388.4, y = 1940.2, z = 8
          { x = -9248.4, y = 1974.8, z = 85.6 }, { x = -9432.4, y = 1782.5, z = 85.6 }, { x = -9299.7, y = 1748.5, z = 85.6 }, { x = -9406.1, y = 1862.4, z = 85.6 },
          { x = -9506.2, y = 1865.6, z = 85.6 }, { x = -9282.1, y = 1887.3, z = 85.6 }, { x = -9244.4, y = 1809.0, z = 85.6 }, { x = -9367.2, y = 1780.9, z = 85.6 } }
 M.NEAR = 9      -- so near he must be to the crystal when it is used
-local OF
+local OF, LIVE
 local ALWAYS = 45      -- seconds a weakness lasts, when the aura itself does not say
 
 -- Seconds he is still weak; 0 when he is not.
@@ -208,6 +208,7 @@ function M.crystal(obs, boss)
   memory.crystal = pick and pick.guid
   return pick
 end
+LIVE = { "Shield Block", "Last Stand", "Shield Wall", "Barkskin", "Survival Instincts", "Frenzied Regeneration", "Divine Protection", "Ice Barrier", "Mana Shield", "Power Word: Shield" }
 -- What each class casts of each school (5 priest, 7 shaman, 8 mage, 9 warlock, 11 druid).
 OF = {
   casts = { [5] = true, [7] = true, [8] = true, [9] = true, [11] = true },
@@ -286,6 +287,20 @@ function M.crystals(obs, boss, stop, how)
   -- warlock and a shaman through his weakness, stood at the first crystal the whole of it, and
   -- the next one, seen 79 yards off two seconds after the first was used, was never reached
   -- (25 Dec 09:25).
+  -- The one he looks at uses what it has to live, as he turns to it and not at a third of its
+  -- health: weak, he strikes a tank for 1,251 to 1,762 every 1.7 seconds, our tanks have some
+  -- 6,100, and each lasted ten to twenty seconds (25 Dec 12:48). One at a time, each tried
+  -- again after thirty seconds.
+  if boss.target == obs.guid and boss.distance and boss.distance < 40 then
+    memory.lived = type(memory.lived) == "table" and memory.lived or {}
+    for _, name in ipairs(LIVE) do
+      local at = memory.lived[name]
+      if camp.known(name) and (not at or obs.tick < at or obs.tick - at > 120) then
+        memory.lived[name] = obs.tick
+        if camp.press(obs, name) then how.say("he looks at me: " .. name) break end
+      end
+    end
+  end
   if boss.target == obs.guid then
     if memory.leads ~= boss.guid then memory.leads = boss.guid how.say(string.format("he looks at me: I lead him to the next crystal%s", c and string.format(", %.0f yards", flat(c, boss)) or "")) end
     -- A crystal just used works some five seconds after (used 10:18:15, weak 10:18:20), and only
