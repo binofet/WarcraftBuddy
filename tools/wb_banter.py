@@ -519,22 +519,24 @@ class Party:
     def persona(self, name):
         c = self.who_is(name)
         cls = (c.get('class') or 'adventurer').lower()
-        lived = []
+        lived, past = [], []                         # this run's, and the party's history over all its runs: never to be taken for today's
         if c.get('deaths'):
-            lived.append('has died %d time%s with this party' % (c['deaths'], '' if c['deaths'] == 1 else 's'))
+            past.append('has died %d time%s' % (c['deaths'], '' if c['deaths'] == 1 else 's'))
         if c.get('won'):
-            lived.append('won %s' % ', '.join(c['won'][-3:]))
+            past.append('has won %s' % ', '.join(c['won'][-3:]))
         if c.get('needs'):
-            lived.append('rolled need on %s' % ', '.join(c['needs'][-3:]))
+            past.append('has rolled need on %s' % ', '.join(c['needs'][-3:]))
         if self.led.get('run_bosses'):               # this run's only: an earlier run's boss, named after today's, reads as today's order
             lived.append('was there when %s fell earlier in this run' % ', '.join(self.led['run_bosses'][-3:]))
         if self.led['wipes']:
-            lived.append('has wiped %d time%s with them' % (self.led['wipes'], '' if self.led['wipes'] == 1 else 's'))
+            past.append('has wiped %d time%s with them' % (self.led['wipes'], '' if self.led['wipes'] == 1 else 's'))
         text = 'You are %s, a level %s %s %s in a party of five. %s' % (name, c.get('level', '?'), c.get('race', ''), cls, TEMPER.get(cls, ''))
         if self.spec.get('personas', {}).get(name):
             text += ' ' + self.spec['personas'][name]
         if lived:
             text += ' %s %s.' % (name, '; '.join(lived))
+        if past:
+            text += ' In all the runs this party has made together, not in this run, %s %s. Speak of that only as the past ("in all our runs together").' % (name, '; '.join(past))
         return re.sub(r'\s+', ' ', text)
 
     def messages(self, name, e, before):

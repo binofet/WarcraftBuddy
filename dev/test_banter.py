@@ -2,7 +2,7 @@
 """Checks of tools/wb_banter.py with a made-up party, log and model: events from log lines only, silence in a
 fight and behind the switch, the rate cap, no line twice, nothing sent but party chat and emotes.
 Run: python3 -B dev/test_banter.py"""
-import contextlib, io
+import contextlib, io, re
 import json, os, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
@@ -205,6 +205,8 @@ q = B.Party(p.cfg, 'p', {'log': p.logf, 'members': NAMES})
 expect(q.led['chars']['Roga'].get('deaths') == 1 and q.led['bosses'] == ['Hamhock'] and len(q.led['said']) == 3, 'the ledger survives a restart', q.led)
 q.ctl = p.ctl
 expect('has died 1 time' in q.persona('Roga') and 'rogue' in q.persona('Roga'), 'the persona tells class and what was lived', q.persona('Roga'))
+expect(re.search(r'In all the runs this party has made together, not in this run, Roga has died 1 time', q.persona('Roga')) and 'only as the past' in q.persona('Roga'), 'totals over all runs are worded as the party\'s history, never as this run\'s', q.persona('Roga'))
+expect('In all the runs' not in q.persona('Maga'), 'one with no history is told none', q.persona('Maga'))
 expect('Hamhock' in p.persona('Roga') and 'Hamhock' not in q.persona('Roga'), 'a boss is told while the tool has watched its run, and not after a restart, when the run it fell in is unknown', (p.persona('Roga'), q.persona('Roga')))
 write(p, 'Tanka: lua: DG 62.0 run 1 end wc seconds=600 pulls=9 kills=9 bosses=1 gap=1 deaths=1 wipes=0')
 p.tick(1100)
