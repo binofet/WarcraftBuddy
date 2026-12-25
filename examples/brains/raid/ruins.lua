@@ -171,7 +171,10 @@ local ALWAYS = 45      -- seconds a weakness lasts, when the aura itself does no
 function M.weak(obs, boss)
   for _, a in ipairs(wb.auras(boss.guid) or {}) do
     if WEAK[a.spell] then
-      memory.weak_to = WEAK[a.spell]
+      -- By the aura's own name where the client gives it ("Arcane Weakness"): by number I had
+      -- arcane and shadow each under the other's name for a whole try (25 Dec 11:11).
+      local named = type(a.name) == "string" and string.match(string.lower(a.name), "^(%a+) weakness")
+      memory.weak_to = named and OF[named] and named or WEAK[a.spell]
       if a.remaining and a.remaining > 0 then return a.remaining end
       if not memory.weak_at or obs.tick < memory.weak_at or obs.tick - memory.weak_at > ALWAYS * 4 then memory.weak_at = obs.tick end
       return math.max(1, ALWAYS - (obs.tick - memory.weak_at) / 4)

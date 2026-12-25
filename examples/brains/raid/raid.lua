@@ -4308,6 +4308,16 @@ local function lead_inside(obs, foes)
         for _, f in ipairs(here.open or {}) do
           if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 and not near(obs, f.anchor, 6) then return go(obs, f.anchor) end
         end
+        -- Nor within his reach: waited for at forty yards he came of himself in five seconds
+        -- and the second with him (25 Dec 11:12). Back along our way until he is sixty-five off.
+        local d = math.sqrt((pack[1].x - obs.x) ^ 2 + (pack[1].y - obs.y) ^ 2)
+        if d < 65 then
+          local b = field.back(obs, 30)
+          if b and (b.x - pack[1].x) ^ 2 + (b.y - pack[1].y) ^ 2 > d * d then
+            if memory.stood_off ~= w then memory.stood_off = w say(obs, string.format("%.0f yards from %s as we wait: back until sixty-five", d, pack[1].name or "it")) end
+            return go(obs, b)
+          end
+        end
         if obs.moving then stand(obs) end
         return camp.consume(obs, true) or combat.upkeep(obs)
       end
