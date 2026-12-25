@@ -173,4 +173,38 @@ do
   life.recover(o)
   expect(not has("not in sight") and reclaimed, "five minutes on: up by the body")
 end
+-- Killed by players: the ghost looks first (Thrall, 24 Dec).
+do
+  local function foe(x, y) return { guid = "p" .. x, hostile = true, is_player = true, level = 32, x = x, y = y, z = 0, distance = math.sqrt((x - 2) ^ 2 + y ^ 2) } end
+  -- One of the other side 40 yd from the body: no getting up, said once.
+  local life = setup()
+  memory.life.ghost_at, memory.life.by_players = 500, true
+  life.recover(body({ foe(40, 0) }))
+  life.recover(body({ foe(40, 0) }))
+  local n = 0
+  for _, l in ipairs(said) do if l:find("waiting as a ghost", 1, true) then n = n + 1 end end
+  expect(not reclaimed and n == 1, "a player of the other side 40 yd from the body: the ghost waits", n)
+  expect(not memory.life.crowded, "and the healer is not chosen yet: the seven minutes decide")
+  -- The same player after a death to creatures: as before, up by the body.
+  life = setup()
+  memory.life.ghost_at = 500
+  life.recover(body({ foe(40, 0) }))
+  expect(reclaimed, "not killed by players: a player 40 yd off holds nothing")
+  -- Gone beyond 60 but in sight at 80 to the east: up at the western edge.
+  life = setup()
+  memory.life.ghost_at, memory.life.by_players = 500, true
+  local went
+  wb.move_to = function(x, y) went = { x = x, y = y } return true end
+  life.recover(body({ foe(80, 0) }))
+  expect(not reclaimed and went and went.x < -20, "a player 80 yd east: to the western edge of the reach first", went and went.x)
+  local o = body({ foe(80, 0) })
+  o.tick, o.x = 600, -26
+  life.recover(o)
+  expect(reclaimed, "there: up")
+  -- Nobody in sight: up at once.
+  life = setup()
+  memory.life.ghost_at, memory.life.by_players = 500, true
+  life.recover(body({}))
+  expect(reclaimed, "killed by players, nobody in sight: up by the body")
+end
 if bad > 0 then error(bad .. " wrong") end
