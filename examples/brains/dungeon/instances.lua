@@ -32,7 +32,11 @@ M.instances.wc = {
   -- foot to the exit, and no clear drop was found (2026-12-25: twelve
   -- landings tried against the instance's model). Thrall's ruling: out by
   -- the hearthstone, then the walk back in. Below that height, the exit.
-  hearth_out = { above = -60 },
+  -- The inn each side binds at before a run, so that the stone lands the
+  -- five together and near (2026-12-25: a five hearthed out to the Sepulcher,
+  -- Ratchet and Tarren Mill). The Crossroads' innkeeper (3934) for the Horde,
+  -- 540 yards from the door; Ratchet's (6791) for the Alliance, 1,480.
+  hearth_out = { above = -60, inn = { horde = { map = 1, x = -407.1, y = -2645.2, z = 96.3 }, alliance = { map = 1, x = -1050.0, y = -3664.8, z = 24.0 } } },
   stops = {
     { boss = 3671, name = "Lady Anacondra", x = 15.3, y = 297.2, z = -87.7 },
     { boss = 3653, name = "Kresh", x = -64.4, y = 319.1, z = -106.7 },

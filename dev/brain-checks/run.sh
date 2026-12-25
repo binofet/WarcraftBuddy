@@ -188,6 +188,7 @@ check "the Wailing Caverns' upper level: the leader jumps and waits, each member
 check "water from the party's mage: no room for it, not asked again until there is more, or ten minutes" "$here/water_room.lua"
 check "what a run may not begin without: ammunition, durability, bag room, training" "$here/start_lacks.lua"
 check "leaving by the hearthstone where the exit cannot be walked to" "$here/hearth_out.lua"
+check "binding at the inn before a run left by the hearthstone" "$here/bind_inn.lua"
 check "a place fills again only when one stands there: not a walker, not just after the boss falls" "$here/refill_walkers.lua"
 check "on a death or a foe joining on one of us: the tank's last ten seconds of presses, its rage, whom each foe is on" "$here/tank_story.lua"
 check "the instance kept across a restart; a door with no way there: the nearest that suits, or the inn" "$here/kept_instance.lua"
