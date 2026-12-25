@@ -1454,6 +1454,12 @@ local function clear_off(obs, foes)
             local f = wb.spell(c.spell)
             say(obs, string.format("%s casts %s (%d)", u.name or "it", c.name or f and f.name or "?", c.spell))
           end
+          -- What strikes those who stand far off (data.close): the others come in to our place. His
+          -- auras show nothing of it at the pull, so it is known by the first cast (25 Dec 00:28).
+          if data.close[c.spell or 0] and memory.anchor and memory.behind ~= memory.anchor then
+            memory.behind = memory.anchor
+            say(obs, string.format("%s strikes those far off: everyone in to our place", u.name or "it"))
+          end
         end
       end
       -- Or he looks at nobody: that is how his Inferno shows if nothing else does.

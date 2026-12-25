@@ -114,6 +114,8 @@ M.dying = { [15355] = 30 }
 M.alone = { [15355] = 60 }
 -- By an aura on him: how far behind the tanks the others stand. His Thunderclap reaches 25 yards
 -- and did more than all else, his Shadow Storm strikes those who stand far off.
+-- By the cast itself, where no aura tells: Shadow Storm strikes only those beyond melee.
+M.close = { [26546] = true, [26555] = true }
 M.stand_off = { ["Periodic Thunderclap"] = 27, ["Periodic Shadow Storm"] = 0 }
 
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
