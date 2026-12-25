@@ -96,6 +96,15 @@ gave = walk(300, function(tick)
 end)
 expect(not gave, "the long way round, the route shrinking: walked on", has("no nearer") or "")
 
+-- 2a. A far stop planned a leg at a time (dg4h Wailing Caverns 22:58:35,
+--     Lord Pythas): a short first leg, then a long one whose route left
+--     starts above the first leg's best, the straight gap growing: walked on.
+gave = walk(700, function(tick)
+  local left = tick < 20 and 35 - 1.75 * tick or 1400 - 1.75 * (tick - 20)
+  return -181 + 1.0 * tick, 2233 - 1.5 * tick, left, true
+end)
+expect(not gave, "a new leg, the route left long again, ground covered: walked on", has("no nearer") or "")
+
 -- 2b. A fight between (dga Gnomeregan 02:22:22, Thermaplugg given up one
 --     second after a long rest): close in to 36 yards of route, then 300
 --     ticks of something else, then on from 90 yards of route the fight left
@@ -414,4 +423,34 @@ expect(gave and not has("across the water"), "no water on the way: given up as b
 OLD = true
 local ok, err = pcall(walk, 200, function(tick) return -181, 2233, 55, true end)
 expect(ok, "values of another shape: no error", tostring(err))
+-- B. The stops done and one boss not down: gone back for once, then out.
+OLD = nil
+base("Ragdan")
+on_input("instance sfk")
+do
+  local data = include("instances")
+  local stops = data.instances.sfk.stops
+  local down, miss = {}, nil
+  for i, st in ipairs(stops) do if st.boss then if i == 3 then miss = st else down[st.boss] = true end end end
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 20, kills = 30, down = down }
+  memory.stop, memory.phase, memory.on_map, memory.arrived = #stops + 1, "walk", 33, 0
+  local function tick_at(t, x)
+    local o = obs_of(40000 + t, "0000000000000156", 1, { map = 33, x = x, y = 2225, z = 77, in_combat = false, moving = true, move_remaining = 50 })
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                     x = x - 2, y = 2225, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+    end
+    decide(o)
+  end
+  tick_at(1, -181) tick_at(2, -181)
+  expect(miss and has("back for " .. miss.name) and memory.stop == 3, "the stops done, one boss not down: back for it", tostring(memory.stop) .. " | " .. table.concat(said, " | "))
+  -- Given up there again (standing, no nearer): out, and not asked a second time.
+  for t = 3, 400 do tick_at(t, -181) end
+  local n = 0 for _, l in ipairs(said) do if string.find(l, "back for ", 1, true) then n = n + 1 end end
+  expect(n == 1 and memory.phase == "leave", "given up again: out, gone back for once only", n .. " " .. tostring(memory.phase) .. " | " .. table.concat(said, " | "))
+  -- A kept value of another shape: no error.
+  memory.run.back, memory.run.backing = "x", "y"
+  memory.stop = #stops + 1
+  expect(pcall(tick_at, 401, -181), "run.back of another shape: no error", "")
+end
 if bad > 0 then error("failed: " .. bad) end

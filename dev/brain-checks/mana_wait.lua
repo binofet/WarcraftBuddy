@@ -187,6 +187,7 @@ assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 local dm = include("instances").instances.dm
 memory.woke, memory.inside, memory.phase = "used", true, "ready"
 memory.run = { n = 1, at = 0, last_fight = 0, pulls = 40, down = {} }
+for _, st in ipairs(dm.stops) do if st.boss then memory.run.down[st.boss] = true end end   -- the route done: none to go back for
 memory.stop, memory.since = #dm.stops + 1, 1000
 local waited
 for tick = 1, 40 do
@@ -210,4 +211,36 @@ end
 expect(memory.phase == "leave" and not waited, "the route done, a member 60 yards off: the leader leaves, not waits",
        tostring(memory.phase) .. " waited " .. tostring(waited) .. " | " .. table.concat(said, " | "))
 
+-- A member far off and out of sight has no height in the frames: after two
+-- minutes the leader goes to them at his own height, and no walk is asked
+-- with none (dg4h Wailing Caverns 2026-12-24 23:41:01: 76 errors).
+fresh("Degdan") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+memory.woke, memory.inside, memory.phase = "used", true, "ready"
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 40, down = {} }
+memory.stop, memory.since = 1, 1000
+local no_height, went_ok = 0, true
+local raw = wb.raw_move_to
+wb.raw_move_to = function(x, y, z) if type(z) ~= "number" then no_height = no_height + 1 error("bad argument #3 to 'raw_move_to' (number expected, got nil)") end return true end
+for tick = 1, 560 do
+  local o = body(tick + 5000, -60, -810, 36)
+  o.class, o.power_type, o.max_power, o.power = 1, 1, 100, 0
+  local names = { "Degmir", "Degzan", "Degvar", "Degbel" }
+  local classes = { 5, 8, 9, 4 }
+  for i, n in ipairs(names) do
+    local far = n == "Degbel" and 139 or 3
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = i, in_view = far < 100, online = true, distance = far,
+                   x = o.x - far, y = o.y, z = far < 100 and o.z or nil, health = 900, max_health = 900, power = 900, max_power = 900,
+                   power_type = classes[i] == 4 and 3 or 0, level = 25, dead = false }
+    memory.now = o.time
+    on_message(n, string.format("hi 36 %s 0 0 0 1 0 0 - 0", classes[i] == 5 and "healer" or "dps"))
+  end
+  if not pcall(decide, o) then went_ok = false end
+end
+local went
+for _, l in ipairs(said) do if string.find(l, "going to them", 1, true) then went = l end end
+expect(went and went_ok and no_height == 0, "one far and out of sight: gone to at our own height, no walk asked without one",
+       tostring(went) .. " errors " .. no_height .. " | " .. table.concat(said, " | "))
+wb.raw_move_to = raw
 if bad > 0 then error("failed: " .. bad) end

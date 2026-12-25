@@ -1,0 +1,131 @@
+-- A walk to a stop that gets no nearer is given up after thirty seconds,
+-- whether the body stands or paces (dgh in Shadowfang Keep, 2026-12-23
+-- 13:40 and 15:49: the body flipped between two floors, the route left
+-- jumping from 36 to 55 yards every three seconds, ten minutes each time).
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, kept, told, used, cast = {}, nil, {}, {}, {}
+local none = function() end
+local SPELLS = { [118] = "Polymorph", [12975] = "Last Stand", [2054] = "Heal" }
+local function base(name, extra)
+  said, kept, told, used, cast = {}, nil, {}, {}, {}
+  local t = {
+    name = name,
+    log = function(s) said[#said + 1] = s end,
+    keep = function(k) kept = k return true end, kept = function() return kept end,
+    spellbook = function() return {} end, spell_count = function() return 0 end,
+    services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+    creature = function() return { type = 7, rank = 1 } end,
+    combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end,
+    move_to = function() return true end, approach = function() return true end,
+    tell = function(to, s) told[#told + 1] = to .. ": " .. s end,
+    use_item = function(g) used[#used + 1] = g end,
+    cast = function(id, g) cast[#cast + 1] = SPELLS[id] or id end,
+    spell = function(id)
+      return SPELLS[id] and { name = SPELLS[id], cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 30, range_min = 0,
+                              range_friend = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } or nil
+    end,
+  }
+  for k, v in pairs(extra or {}) do t[k] = v end
+  wb = setmetatable(t, { __index = function() return none end })
+  for k in pairs(inc) do inc[k] = nil end
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance stocks")
+  memory.woke, memory.inside = "used", true
+end
+local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, true) then return s end end end
+local function obs_of(tick, guid, class, extra)
+  local o = { tick = tick, time = tick / 4, guid = guid, map = 34, x = 0, y = 0, z = 0, facing = 0,
+              health = 900, max_health = 900, power = 300, max_power = 1000, power_type = class == 1 and 1 or 0, base_mana = 300,
+              level = 25, class = class, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {},
+              auras = {}, objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+  for k, v in pairs(extra or {}) do o[k] = v end
+  return o
+end
+
+
+
+-- The Wailing Caverns' upper level (Lord Serpentis, Verdan the Everliving)
+-- is reached by a jump the walking map has no link for: a stop with jump =
+-- the landing. The leader walks to the stop, jumps (wb.jump), waits at the
+-- landing; each member, the leader over, walks to the take-off and jumps.
+local FROM, TO = { x = -293.1, y = 0.3, z = -57.9 }, { x = -288.3, y = 4.7, z = -63.8 }
+local jumps, refuse = {}, nil
+local function start(name)
+  jumps = {}
+  base(name, { jump = function(x, y, z) jumps[#jumps + 1] = { x = x, y = y, z = z } if refuse then return false, refuse end return true end })
+  on_input("instance wc")
+  memory.woke, memory.inside = "used", true
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 20, kills = 30, down = { [3671] = true, [3653] = true, [3669] = true, [3670] = true, [3674] = true } }
+  memory.phase, memory.on_map, memory.arrived = "walk", 43, 0
+end
+local data = include("instances")
+local JUMP
+for i, st in ipairs(data.instances.wc.stops) do if st.jump then JUMP = i end end
+expect(JUMP and data.instances.wc.stops[JUMP + 1] and data.instances.wc.stops[JUMP + 1].name == "Lord Serpentis", "the Caverns: a jump stop, then Lord Serpentis", tostring(JUMP))
+local function leader(tick, at, moving, far)
+  local o = obs_of(50000 + tick, "0000000000000156", 1, { map = 43, x = at.x, y = at.y, z = at.z, in_combat = false, moving = moving or false, level = 21 })
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    local d = far and i == 2 and far or 3
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = d,
+                   x = at.x - d, y = at.y, z = at.z, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 21, dead = false }
+  end
+  decide(o)
+end
+-- 1. At the take-off, standing: the jump is asked, to the landing.
+start("Ragdan") memory.stop = JUMP
+for t = 1, 6 do leader(t, FROM) end
+expect(#jumps == 1 and jumps[1].x == TO.x and jumps[1].z == TO.z and memory.stop == JUMP, "at the take-off: one jump asked, to the landing", #jumps .. " stop " .. tostring(memory.stop) .. " | " .. table.concat(said, " | "))
+-- 2. Landed, one of us 10 yards off: waited for; all near: the stop is done.
+for t = 7, 40 do leader(t, TO, false, 10) end
+expect(memory.stop == JUMP and has("waiting for the others"), "landed, one not over: waited for", tostring(memory.stop) .. " | " .. table.concat(said, " | "))
+leader(41, TO)
+expect(memory.stop == JUMP + 1 and has("all over"), "all over: on to the next stop", tostring(memory.stop) .. " | " .. table.concat(said, " | "))
+-- 3. Refused five times: said with the reason, and on without it.
+start("Ragdan") memory.stop = JUMP refuse = "too far to jump: 6.4 yards"
+for t = 1, 120 do leader(t, FROM) end
+expect(#jumps == 5 and has("no jump at the jump to the upper level (too far to jump: 6.4 yards)") and memory.stop == JUMP + 1,
+       "refused five times: said with the reason, on without it", #jumps .. " | " .. table.concat(said, " | "))
+refuse = nil
+-- 4. Not yet at the take-off: walked to, no jump.
+start("Ragdan") memory.stop = JUMP
+local walked
+wb.move_to = function(x, y, z) walked = { x = x, y = y } return true end
+for t = 1, 6 do leader(t, { x = -300, y = -40, z = -58 }) end
+expect(#jumps == 0 and walked and math.abs(walked.x - FROM.x) < 0.5, "40 yards short: walked to the take-off, no jump", #jumps .. " " .. tostring(walked and walked.x))
+-- 5. A kept record of another shape: no error.
+start("Ragdan") memory.stop = JUMP memory.jumping = "x"
+expect(pcall(leader, 1, FROM), "memory.jumping of another shape: no error", "")
+-- 6. A member, the leader at the landing: to the take-off, then the jump.
+local function member(tick, at, lead)
+  local o = obs_of(60000 + tick, "0000000000000401", 5, { map = 43, x = at.x, y = at.y, z = at.z, in_combat = false, moving = false, level = 21 })
+  o.party[1] = { name = "Ragdan", guid = "0000000000000156", unit = 100, in_view = true, online = true, distance = field_gap(at, lead),
+                 x = lead.x, y = lead.y, z = lead.z, health = 900, max_health = 900, power = 50, max_power = 100, power_type = 1, level = 21, dead = false }
+  memory.now = o.time
+  on_message("Ragdan", string.format("st ready 43 %.1f %.1f %.1f none %.1f %.1f %.1f none 0 0 0", lead.x, lead.y, lead.z, lead.x, lead.y, lead.z))
+  decide(o)
+end
+function field_gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+start("Ragmir")
+walked = nil
+wb.move_to = function(x, y, z) walked = { x = x, y = y } return true end
+for t = 1, 4 do member(t, { x = -300, y = -30, z = -60 }, TO) end
+expect(#jumps == 0 and walked and math.abs(walked.x - FROM.x) < 0.5, "a member, the leader over: walks to the take-off", #jumps .. " " .. tostring(walked and walked.x) .. " | " .. table.concat(said, " | "))
+for t = 5, 8 do member(t, FROM, TO) end
+expect(#jumps == 1 and jumps[1].x == TO.x, "a member at the take-off: jumps after him", #jumps .. " | " .. table.concat(said, " | "))
+-- 7. A member, the leader not at a landing: no jump.
+start("Ragmir")
+for t = 1, 6 do member(t, FROM, { x = -300, y = -12, z = -58 }) end
+expect(#jumps == 0, "the leader not over: no jump", #jumps)
+-- 8. The leader standing at the take-off, about to jump: we wait our turn.
+start("Ragmir")
+for t = 1, 6 do member(t, { x = FROM.x - 3, y = FROM.y, z = FROM.z }, FROM) end
+expect(#jumps == 0, "the leader at the take-off: not before him", #jumps)
+
+if bad > 0 then error("failed: " .. bad) end

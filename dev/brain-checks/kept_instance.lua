@@ -81,9 +81,15 @@ expect(memory.instance == "stocks", "after a restart: the kept instance, not the
 
 -- 2. Level 26 in Silverpine, sent to the Wailing Caverns (Kalimdor): after
 --    three refusals, said once, to Shadowfang Keep, the nearest that suits, kept.
-outside("Ragdan", 26, { move_to = NOPATH }, 120)
+--    Asked first (2c): five minutes to be placed, standing, and no stall.
+local tries = 0
+outside("Ragdan", 26, { move_to = function(x, y) if y < 0 then tries = tries + 1 return false, "no path: destination is too far for one route" end return true end }, 400)
+expect(memory.instance ~= "sfk" and not (kept and kept.assigned == "sfk") and has("place us at its door, please; in five minutes Shadowfang Keep instead") and not has("stalled") and
+       not has("): Shadowfang Keep instead, "), "asked first: the given instance kept five minutes, no stall", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
+expect(tries <= 4, "the unreachable door is not asked of the planner again while we wait", tostring(tries))
+outside("Ragdan", 26, { move_to = NOPATH }, 1400)
 expect(count_said("three refusals") == 1, "three refusals said once", table.concat(said, " | "))
-local went = has("instead")
+local went = has(": Shadowfang Keep instead, ")
 expect(went and string.find(went, "Shadowfang", 1, true) and memory.instance == "sfk" and kept and kept.assigned == "sfk",
        "the nearest instance on this continent for level 26, kept", went or table.concat(said, " | "))
 expect(count_said("cannot go to -740 -2214") <= 1, "not asked again every eleven seconds", tostring(count_said("cannot go to -740 -2214")))

@@ -400,4 +400,24 @@ base()
 fight({ foe(KA, 6226, "Leprous Machinesmith", 12, 0), foe(BOT, 7849, "Mobile Alert System", 40, 0, { moving = true }) }, 20, { target = KA })
 expect(memory.target == BOT and has("going to Mobile Alert System, 40 yards") and moved and moved.x > 20,
        "a summoner that walks about: the target, gone to", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+-- T. The fight we opened on a summoner from range: while one of its pack is
+--    on a caster the tank does not walk off to the summoner, and his Taunt
+--    goes on that one (dga Gnomeregan 2026-12-24 22:57:43).
+local CASTER = "0000000000000403"
+base()
+fight({ foe(BOT, 7849, "Mobile Alert System", 28, 0), foe(KA, 6212, "Dark Iron Agent", 18, 0, { target = CASTER }) }, 5, { opened_on = BOT })
+expect(not has("going to Mobile Alert System") and has("the tank takes what comes first") and has("taunt on the way: Dark Iron Agent"),
+       "an opening: the tank takes what is on a caster first", table.concat(said, " | ") .. " | " .. table.concat(cast, " "))
+-- T2. All that came is on the tank: to the summoner, as before.
+base()
+fight({ foe(BOT, 7849, "Mobile Alert System", 28, 0), foe(KA, 6212, "Dark Iron Agent", 4, 0) }, 5, { opened_on = BOT })
+expect(has("going to Mobile Alert System"), "an opening, all on the tank: to the summoner", table.concat(said, " | "))
+-- T3. A Taunt is never spent on one that summons.
+base()
+fight({ foe(BOT, 7849, "Mobile Alert System", 28, 0, { target = CASTER }), foe(KA, 6212, "Dark Iron Agent", 4, 0) }, 5)
+expect(not has("taunt on the way: Mobile Alert System"), "no Taunt on a summoner", table.concat(said, " | "))
+-- T4. memory.opened_on of another shape: no error.
+base()
+local okT, errT = pcall(fight, { foe(BOT, 7849, "Mobile Alert System", 28, 0), foe(KA, 6212, "Dark Iron Agent", 18, 0, { target = CASTER }) }, 5, { opened_on = 7 })
+expect(okT, "opened_on of another shape: no error", tostring(errT))
 if bad > 0 then error("failed: " .. bad) end

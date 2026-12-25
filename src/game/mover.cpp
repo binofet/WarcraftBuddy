@@ -150,7 +150,7 @@ void Mover::write_info(Writer& w) const {
   // A swimmer states its pitch; the server reads it whenever the flag is set, and drops
   // the whole packet as malformed without it.
   if (flags_ & moveflag::kSwimming) w.f32(0);
-  w.u32(0);  // Fall time.
+  w.u32(fall_ms_);  // Fall time.
   // A falling body states its fall; the server reads these four whenever the flag is set,
   // and drops the whole packet as malformed without them.
   if (flags_ & moveflag::kFalling) w.f32(fall_[0]).f32(fall_[1]).f32(fall_[2]).f32(fall_[3]);
@@ -269,6 +269,68 @@ void Mover::on_timer() {
   schedule();
 }
 
+std::string Mover::jump(const Vec3& to) {
+  constexpr float kLaunch = 7.955547f;   // A player's jump, yards a second upward.
+  if (!placed() || ride_guid_) return "not placed, or riding";
+  if (held()) return "the server is moving us";
+  if (rooted()) return "rooted";
+  if (flags_ & (moveflag::kFalling | moveflag::kSwimming)) return "in the air or in water already";
+  advance();
+  float rise = to.z - position_.z;
+  float under = kLaunch * kLaunch - 2.0f * kGravity * rise;
+  if (!(under >= 0)) return "too high: a jump rises 1.6 yd";
+  float seconds = (kLaunch + std::sqrt(under)) / kGravity;
+  float far = flat_distance(position_, to);
+  if (!(far >= 0.5f)) return "no distance to jump";
+  if (seconds > 4.0f) return "too long a fall";
+  float speed = far / seconds;
+  if (speed > speeds_[kRun] + 0.05f) return "too far: " + std::to_string(far) + " yd in " + std::to_string(seconds) + " s is faster than we run";
+  if (moving()) {
+    loop_.cancel(timer_);
+    timer_ = 0;
+    path_.clear();
+    if (hooks_.finished) hooks_.finished(false, "replaced");
+  }
+  orientation_ = heading(position_, to);
+  send_move(op::MSG_MOVE_SET_FACING);
+  jump_from_ = position_;
+  jump_to_ = to;
+  jump_seconds_ = seconds;
+  jump_ms_ = Loop::clock_ms();
+  fall_ms_ = 0;
+  fall_ = {-kLaunch, std::sin(orientation_), std::cos(orientation_), speed};
+  flags_ = (flags_ & ~(moveflag::kForward | moveflag::kBackward)) | moveflag::kFalling | moveflag::kForward;
+  send_move(op::MSG_MOVE_JUMP);
+  loop_.cancel(land_timer_);
+  land_timer_ = loop_.after(100, [this] { jump_tick(); });
+  return "";
+}
+
+void Mover::jump_tick() {
+  constexpr float kLaunch = 7.955547f;
+  land_timer_ = 0;
+  if (!jump_ms_) return;
+  float t = static_cast<float>(Loop::clock_ms() - jump_ms_) / 1000.0f;
+  if (t >= jump_seconds_) {
+    position_ = jump_to_;
+    jump_ms_ = 0;
+    fall_ms_ = 0;
+    flags_ &= ~(moveflag::kFalling | moveflag::kForward);
+    last_ms_ = Loop::clock_ms();
+    send_move(op::MSG_MOVE_FALL_LAND);
+    send_move(op::MSG_MOVE_STOP);
+    if (hooks_.finished) hooks_.finished(true, "landed");
+    return;
+  }
+  float part = t / jump_seconds_;
+  position_.x = jump_from_.x + (jump_to_.x - jump_from_.x) * part;
+  position_.y = jump_from_.y + (jump_to_.y - jump_from_.y) * part;
+  position_.z = jump_from_.z + kLaunch * t - 0.5f * kGravity * t * t;
+  fall_ms_ = static_cast<uint32_t>(t * 1000.0f);
+  send_move(op::MSG_MOVE_HEARTBEAT);
+  land_timer_ = loop_.after(100, [this] { jump_tick(); });
+}
+
 bool Mover::follow_free(std::vector<Vec3> path) {
   if (!follow(std::move(path))) return false;
   free_ = true;
@@ -276,7 +338,7 @@ bool Mover::follow_free(std::vector<Vec3> path) {
 }
 
 bool Mover::follow(std::vector<Vec3> path) {
-  if (!placed() || path.size() < 2 || held() || ride_guid_) return false;
+  if (!placed() || path.size() < 2 || held() || ride_guid_ || jump_ms_) return false;
   free_ = false;
   for (const Vec3& p : path)
     if (!(std::fabs(p.x) < 1e6f && std::fabs(p.y) < 1e6f && std::fabs(p.z) < 1e6f)) return false;
@@ -476,6 +538,8 @@ void Mover::on_knockback(Reader& r, uint32_t counter) {
     path_.clear();
     if (hooks_.finished) hooks_.finished(false, "knocked back");
   }
+  jump_ms_ = 0;
+  fall_ms_ = 0;
   flags_ = (flags_ & moveflag::kRoot) | moveflag::kFalling;
   fall_ = {vertical, sin_angle, cos_angle, horizontal};
   Writer w(80);

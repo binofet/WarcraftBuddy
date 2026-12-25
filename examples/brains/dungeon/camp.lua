@@ -476,9 +476,20 @@ function M.trade(obs)
     memory.smiths = { map = obs.map }
     for _, p in ipairs(wb.services and wb.services(SMITH, 0, 6) or {}) do memory.smiths[p.entry] = true end
   end
+  -- One we did not reach is set aside ten minutes (dg4h above the Wailing
+  -- Caverns 2026-12-25 00:00-00:07: four members with full bags walking to
+  -- Kalldan Felmoon, 53 yards off and 16 above on the hill, asked every
+  -- tick, never moving, "sold 0, not mended" every two minutes and begun
+  -- again; the leader waiting on them, the party standing).
+  local aside = type(memory.trade_aside) == "table" and memory.trade_aside or {}
+  memory.trade_aside = aside
+  local function set_aside(unit)
+    local at = aside[unit.guid]
+    return type(at) == "number" and obs.tick >= at and obs.tick - at < 2400
+  end
   local smith
   for _, unit in ipairs(obs.units) do
-    if memory.smiths[unit.entry] and not unit.hostile and not unit.dead and unit.distance < 30 and
+    if memory.smiths[unit.entry] and not unit.hostile and not unit.dead and unit.distance < 30 and not set_aside(unit) and
        (not smith or unit.distance < smith.distance) then smith = unit end
   end
   -- Bags full and no smith in reach: what is sold goes to any vendor in
@@ -492,7 +503,7 @@ function M.trade(obs)
     for _, unit in ipairs(obs.units) do
       local f = tonumber(unit.npc_flags) or 0
       if not unit.hostile and not unit.dead and not unit.is_player and unit.distance < 60 and math.floor(f / 128) % 2 == 1 and
-         (not smith or unit.distance < smith.distance) then smith, sell_only = unit, true end
+         not set_aside(unit) and (not smith or unit.distance < smith.distance) then smith, sell_only = unit, true end
     end
   end
   if not smith then memory.trading = nil return false end
@@ -506,6 +517,16 @@ function M.trade(obs)
   end
   if obs.tick - t.tick > 480 or obs.tick < t.tick then done() return false end
   if smith.distance > 4 then
+    -- Forty seconds and no nearer it than when we set out, standing: no way
+    -- there that we know. Set aside, and the tick is not held.
+    if t.guid ~= smith.guid or type(t.best) ~= "number" then t.guid, t.best, t.since = smith.guid, smith.distance, obs.tick end
+    if smith.distance < t.best - 2 then t.best, t.since = smith.distance, obs.tick end
+    if type(t.since) == "number" and obs.tick - t.since > 160 and not obs.moving then
+      aside[smith.guid] = obs.tick
+      wb.log(string.format("DG no way to %s to trade, %.0f yards off after forty seconds: set aside ten minutes", smith.name or "the vendor", smith.distance))
+      memory.trading = nil
+      return false
+    end
     if not obs.moving then wb.approach(smith.guid, 3) end
     return true
   end

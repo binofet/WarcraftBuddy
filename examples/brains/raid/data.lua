@@ -102,13 +102,13 @@ M.kept = { [22997] = true }      -- not carried off by who has a foe on him: he 
 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
 -- nobody within so many yards.
-M.burst = { [19695] = 24, [20478] = 30, [25698] = 22 }
+M.burst = { [19695] = 24, [20478] = 30, [25698] = 30 }
 -- No bosses, but these burst when they are nearly dead: an Anubisath Guardian (Ruins of
 -- Ahn'Qiraj, Explode 25698) killed fourteen of us in one moment (24 Dec 15:25). Under a tenth of
 -- his health nobody but his tank stays within so many yards, the tank until the burst shows on him.
 -- From the client's spell data: the mark (25698) stands on him seven seconds, he is stunned, then
 -- 25699 strikes for about 4,690 within 20 yards.
-M.dying = { [15355] = 22 }
+M.dying = { [15355] = 30 }
 -- Pulled only while no other foe is within so many yards of him: a second Guardian on his round
 -- joined after 24 s, and both called Warriors, eleven in a minute (24 Dec 15:35).
 M.alone = { [15355] = 60 }

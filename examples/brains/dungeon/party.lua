@@ -548,6 +548,11 @@ local function no_way_on_foot(obs, place, why)
 end
 
 local function go(obs, place, why)
+  -- A place with no height (a member out of sight has none in the frames):
+  -- our own, not an error every tick (dg4h Wailing Caverns 2026-12-24
+  -- 23:41:01, "going to them": 76 errors from raw_move_to, the leader
+  -- standing three minutes).
+  if type(place.z) ~= "number" then place = { x = place.x, y = place.y, z = obs.z } end
   note_flip(obs, place, why)
   -- The last order anywhere, for the stall line (note_flip keeps only those
   -- inside; dga 09:22, a minute's stalls above Gnomeregan's door said "no
@@ -563,6 +568,18 @@ local function go(obs, place, why)
   if type(memory.trace_till) == "number" and obs.tick <= memory.trace_till then
     say(obs, string.format("trace: %s to %.0f %.0f %.0f, %.0f yards; at %.0f %.0f %.0f", why or "?", place.x, place.y, place.z or 0,
                            field.gap(obs, place), obs.x, obs.y, obs.z))
+  end
+  -- A place found unreachable while we ask to be put at our instance's door
+  -- (stranded(), below): not tried again every tick. We stand, and that is a
+  -- wait, not a stall (dgh Orgrimmar 2026-12-24 22:01-22:06: the door asked
+  -- of the planner over and over, "stalled: travel" three times, and each
+  -- stall crossed the shopping off).
+  local asking = memory.stranded
+  if type(asking) == "table" and (asking.cut or asking.ask) and
+     memory.unreachable == string.format("%d:%d", math.floor(place.x), math.floor(place.y)) then
+    memory.waited, memory.going = obs.tick, nil
+    if obs.moving then wb.stop() end
+    return
   end
   if swim_leg(obs, place) then return end
   if no_way_on_foot(obs, place, why) then return end
@@ -611,7 +628,14 @@ end
 -- it waits at the nearest inn and says so. The no-progress alarm is the
 -- backstop, not the handler.
 local function stranded(obs)
-  if not here or party.escort or obs.map == here.map or here.outside.map == obs.map then return false end   -- Joel's party: hands off
+  if not here or party.escort then return false end   -- the owner's party: hands off
+  if obs.map == here.map or here.outside.map == obs.map then
+    -- Placed: what was asked and what could not be reached are over.
+    if type(memory.stranded) == "table" and (memory.stranded.cut or memory.stranded.ask) then
+      memory.stranded, memory.unreachable, memory.nopath = nil, nil, nil
+    end
+    return false
+  end
   local door, meet = here.outside.door, here.outside.meet
   local function key(p) return string.format("%d:%d", math.floor(p.x), math.floor(p.y)) end
   if memory.unreachable ~= key(door) and memory.unreachable ~= key(meet) then return false end
@@ -628,7 +652,6 @@ local function stranded(obs)
       say(obs, place_us() .. string.format("no way on foot to %s from here (map %d, its door on map %d: %s): we keep it; place us at its door, please",
                                            here.name or party.instance, obs.map, here.outside.map, tostring(here.outside.cut_off)))
     end
-    memory.unreachable = nil
     return false
   end
   local best, far
@@ -643,6 +666,21 @@ local function stranded(obs)
       local d = inside and 0 or field.gap(obs, inst.outside.door)
       if not far or d < far then best, far = k, d end
     end
+  end
+  -- Another instance only after asking: five minutes to be placed at the
+  -- one we were given, the shops meanwhile (dg4a Ironforge 2026-12-24
+  -- 21:51:11: twenty seconds after the five were formed for the Wailing
+  -- Caverns, "The Deadmines instead", and after the shops 2000 yards on
+  -- foot toward it). The one we stand inside is taken at once, as before.
+  if best and far > 0 then
+    local st = memory.stranded
+    if type(st) ~= "table" or st.ask ~= party.instance or type(st.at) ~= "number" or obs.time < st.at then
+      memory.stranded = { ask = party.instance, at = obs.time }
+      say(obs, place_us() .. string.format("no way on foot to %s from here (map %d, its door on map %d): place us at its door, please; in five minutes %s instead, %.0f yards off",
+                                           here.name or party.instance, obs.map, here.outside.map, data.instances[best].name or best, far))
+      return false
+    end
+    if obs.time - st.at < 300 then return false end
   end
   if best then
     say(obs, string.format("no way to %s from here (map %d, its door on map %d): %s instead, %.0f yards off", here.name or party.instance,
@@ -1107,6 +1145,28 @@ local function staying_caller(obs, foes)
     if type(c) == "table" and c.how == "summons" and u.distance >= 10 and u.guid ~= memory.sleeper and not u.dead and
        (not best or u.distance < best.distance) then
       best = u
+    end
+  end
+  -- The one we opened on from range is the shooters'. While anything is on
+  -- one of them the tank takes that first, and goes to the summoner only
+  -- once all that came is on him (the owner's rule: the tank takes every
+  -- hit. dga Gnomeregan 2026-12-24 22:57:43, the first opening: two Agents
+  -- and a Nullifier on the warlock at two seconds, the tank's Taunt spent on
+  -- the Alert System and he 38 yards off to it; won, the healer at 22%).
+  if best and best.guid == memory.opened_on then
+    local loose
+    for _, u in ipairs(foes) do
+      if u.guid ~= best.guid and not u.dead and u.guid ~= memory.sleeper and u.target and u.target ~= "0000000000000000" and
+         string.lower(u.target) ~= string.lower(obs.guid) then
+        loose = u
+      end
+    end
+    if loose then
+      if memory.opened_said ~= best.guid then
+        memory.opened_said = best.guid
+        say(obs, string.format("opened on %s: the shooters have it; the tank takes what comes first (%s is on another of us)", best.name or "?", loose.name or "?"))
+      end
+      return nil
     end
   end
   for _, u in ipairs(best and {} or foes) do
@@ -1747,9 +1807,14 @@ local function taunt_back(obs, foes, sleeper)
   local ours = {}
   for _, m in ipairs(obs.party or {}) do if m.guid then ours[string.lower(m.guid)] = m.name or "?" end end
   local best
+  local sd = callers_data()
   for _, u in ipairs(foes or {}) do
     local on = u.target and ours[string.lower(u.target)]
-    if on and not u.dead and u.guid ~= sleeper and u.distance <= 30 and (not best or u.distance < best.distance) then best, best_on = u, on end
+    -- Not on one that summons: it stands off and strikes nobody, and the
+    -- Taunt is wanted for what runs at a caster (dga 22:57:45, the same fight).
+    local c = sd and u.entry and sd[u.entry]
+    local summons = type(c) == "table" and c.how == "summons"
+    if on and not summons and not u.dead and u.guid ~= sleeper and u.distance <= 30 and (not best or u.distance < best.distance) then best, best_on = u, on end
   end
   if not best then return false end
   if not camp.press(obs, "Taunt", best.guid) then return false end
@@ -3053,7 +3118,8 @@ local function lead_fight(obs, foes)
   r.most = math.max(r.most or 0, #foes)
   if not memory.fighting then
     sap_spoiled(obs, foes)
-    memory.opening = nil
+    memory.opened_on = type(memory.opening) == "table" and type(memory.opening.guid) == "string" and memory.opening.guid or nil
+    memory.opening, memory.opened_said = nil, nil
     memory.fighting, memory.thirst, memory.guest_wait = obs.time, 0, 0
     memory.fight_gap = nil
     memory.leash = { ticks = 0 }
@@ -3120,6 +3186,8 @@ local function lead_fight(obs, foes)
   -- A caller that stays where it was pulled: the fight goes to it, the party
   -- with us (the anchor moves there), not back to the anchor.
   local staying = staying_caller(obs, foes)
+  -- Held from the summoner we opened on: the Taunt for what is on a caster.
+  if not staying and memory.opened_said and memory.opened_said == memory.opened_on then taunt_back(obs, foes, memory.sleeper) end
   if staying then
     if staying.guid ~= memory.target then memory.target, memory.changed = staying.guid, true end
     if memory.caller_went ~= staying.guid then
@@ -3652,6 +3720,17 @@ end
 -- only ticks standing still).
 local function nearer(w, obs, place)
   local gap, left, better = field.gap(obs, place), obs.moving and obs.move_remaining or nil, false
+  -- A far place is planned a leg at a time, and each new leg's route left
+  -- starts long again, above the best of the leg before (dg4h Wailing
+  -- Caverns 2026-12-24 22:58:35: Lord Pythas given up thirty seconds after
+  -- Lord Cobrahn fell, the leader 150 yards on by then and still walking).
+  -- So ground covered counts too: three yards farther from where the count
+  -- began than ever before. Pacing covers its fourteen yards once.
+  if type(w.best_gap) ~= "number" or type(w.from) ~= "table" or type(w.from.x) ~= "number" or type(w.best_far) ~= "number" then
+    w.from, w.best_far = { x = obs.x, y = obs.y }, 0
+  end
+  local far = math.sqrt((obs.x - w.from.x) ^ 2 + (obs.y - w.from.y) ^ 2)
+  if obs.moving and far > w.best_far + 3 then w.best_far, better = far, true end
   if type(w.best_gap) ~= "number" or gap < w.best_gap - 3 then w.best_gap, better = gap, true end
   if left and (type(w.best_left) ~= "number" or left < w.best_left - 3) then w.best_left, better = left, true end
   return better
@@ -4054,6 +4133,10 @@ local function clear(obs, foes, goal)
      busy(obs, "loot", camp.loot(obs)) or
      field.crowd(obs, 26) == 0 and camp.consume(obs, boss_near(obs))) then memory.waited = obs.tick return set_phase(obs, "ready") end
   form(obs)
+  -- Gone back for one boss: when its stop is over, not the stops after it again.
+  if type(memory.run.backing) == "number" and memory.stop ~= memory.run.backing then
+    memory.run.backing, memory.stop = nil, #here.stops + 1
+  end
   local stop = goal or here.stops[memory.stop]
   -- Only what would notice us walking by. Outside, where the dead come back
   -- and we outlevel most of it, that is a little less.
@@ -4234,6 +4317,20 @@ local function clear(obs, foes, goal)
     return combat.upkeep(obs)
   end
   if not stop then
+    -- A boss given up or not found on the way is gone back for once, from
+    -- where the run ends, before we leave (dg4h Wailing Caverns 2026-12-24:
+    -- Lord Pythas given up and Kresh not found, the run ended 3 of 5 without
+    -- a death; dg4a never met Kresh, 4 of 5).
+    local back = type(memory.run.back) == "table" and memory.run.back or {}
+    memory.run.back = back
+    for i, s in ipairs(here.stops) do
+      if s.boss and not (memory.run.down and memory.run.down[s.boss]) and not back[i] then
+        back[i], memory.run.backing = true, i
+        memory.stop, memory.nearing, memory.seek, memory.await, memory.gave_up_at = i, nil, nil, nil, nil
+        say(obs, string.format("back for %s (stop %d of %d): not down, once more before we leave", s.name or "?", i, #here.stops))
+        return
+      end
+    end
     set_phase(obs, "leave")
     return through(obs, here.exit, here.stops[1], "out: no stops left")
   end
@@ -4245,6 +4342,57 @@ local function clear(obs, foes, goal)
   if not goal and (stop.take or stop.use) and near(obs, stop, 20) then
     if chore(obs, stop) then return end
     memory.stop, memory.chore = memory.stop + 1, nil
+    return
+  end
+  -- A stop with a jump (instances.lua, jump = the landing): a gap or ledge a
+  -- player jumps and the walking map has no link for (wb.jump). We walk to
+  -- the stop, jump, and wait at the landing for the others, each of whom
+  -- jumps after us (follow()); two minutes at most. Five refusals and the
+  -- stop is given up, said with the reason.
+  if not goal and type(stop.jump) == "table" and type(stop.jump.x) == "number" then
+    local to = stop.jump
+    local j = memory.jumping
+    if type(j) ~= "table" or j.stop ~= memory.stop or type(j.no) ~= "number" then j = { stop = memory.stop, no = 0 } memory.jumping = j end
+    if near(obs, to, 4) then
+      if type(j.landed) ~= "number" or obs.tick < j.landed then
+        j.landed = obs.tick
+        say(obs, string.format("jumped at %s: landed at %.0f %.0f %.0f; waiting for the others", stop.name or "the jump", obs.x, obs.y, obs.z))
+      end
+      local behind
+      for _, m in ipairs(obs.party or {}) do
+        if not m.dead and m.online ~= false and (m.distance or 99) > 8 then behind = m.name or "?" end
+      end
+      if behind and obs.tick - j.landed < 480 then
+        memory.waited = obs.tick
+        if obs.moving then wb.stop() end
+        set_phase(obs, "ready")
+        return combat.upkeep(obs)
+      end
+      say(obs, string.format("stop %d reached: %s%s", memory.stop, stop.name or "the jump", behind and ("; not over in two minutes: " .. behind) or "; all over"))
+      memory.stop, memory.jumping = memory.stop + 1, nil
+      return
+    end
+    if not near(obs, stop, 2) then
+      set_phase(obs, "walk")
+      local w = memory.nearing
+      if type(w) ~= "table" or w.stop ~= memory.stop or type(w.still) ~= "number" then w = { stop = memory.stop, still = 0 } memory.nearing = w end
+      if nearer(w, obs, stop) then w.still = 0 else w.still = w.still + 1 end
+      if w.still <= 120 then return go(obs, stop, "to the jump") end
+      j.no = 5
+      j.why = string.format("no nearer to its take-off than %.0f yards", field.gap(obs, stop))
+    elseif not wb.jump then
+      j.no, j.why = 5, "this build has no wb.jump"
+    elseif j.no < 5 then
+      memory.waited = obs.tick
+      if obs.moving then wb.stop() return end
+      if type(j.tick) == "number" and obs.tick >= j.tick and obs.tick - j.tick < 16 then return end
+      j.tick = obs.tick
+      local ok, why = wb.jump(to.x, to.y, to.z)
+      if not ok then j.no, j.why = j.no + 1, tostring(why) end
+      return
+    end
+    say(obs, string.format("no jump at %s (%s): going on without it", stop.name or "the jump", tostring(j.why)))
+    memory.stop, memory.jumping = memory.stop + 1, nil
     return
   end
   if not goal then
@@ -5175,6 +5323,33 @@ local function follow(obs, foes, role)
   if obs.map == here.outside.map and not st.shop and (field.gap(st, obs) > 200 or near(obs, here.outside.meet, 25)) then
     if not near(obs, here.outside.meet, 6) then go(obs, combat.spot(obs, here.outside.meet, 5)) end
     return
+  end
+  -- The leader over a jump (a stop with jump in instances.lua) and we not:
+  -- to its take-off, and after him.
+  if obs.map == here.map and wb.jump then
+    for _, stop in ipairs(here.stops) do
+      local to = stop.jump
+      -- Over: within six yards of the landing and nearer its height than
+      -- the take-off's (the two are six yards apart; he stands at the
+      -- take-off a moment before he jumps).
+      local over = type(to) == "table" and type(to.x) == "number" and type(to.z) == "number" and type(st.z) == "number" and field.gap(st, to) <= 6 and
+                   math.abs(st.z - to.z) < math.abs(st.z - stop.z)
+      if over and not near(obs, to, 5) and field.gap(obs, stop) <= 150 then
+        if not near(obs, stop, 2) then
+          go(obs, stop, "to the jump")
+        elseif obs.moving then
+          wb.stop()
+        elseif type(memory.jump_tick) ~= "number" or obs.tick < memory.jump_tick or obs.tick - memory.jump_tick >= 16 then
+          memory.jump_tick = obs.tick
+          local ok, why = wb.jump(to.x, to.y, to.z)
+          if not ok and memory.jump_moan ~= tostring(why) then
+            memory.jump_moan = tostring(why)
+            say(obs, string.format("no jump at %s: %s", stop.name or "the jump", tostring(why)))
+          end
+        end
+        return
+      end
+    end
   end
   if leader then
     if leader.distance > 9 and not obs.moving then wb.approach(leader.guid, 5) end

@@ -709,6 +709,15 @@ class LuaBrain final : public Brain {
     a.z = static_cast<float>(luaL_checknumber(L, 3));
     return finish(L, a);
   }
+  static int l_jump(lua_State* L) {   // wb.jump(x, y, z): a player's jump: 1.6 yd up at most, no faster over the ground than we run.
+    Action a{};
+    a.kind = kMoveTo;
+    a.flags = 2;
+    a.x = static_cast<float>(luaL_checknumber(L, 1));
+    a.y = static_cast<float>(luaL_checknumber(L, 2));
+    a.z = static_cast<float>(luaL_checknumber(L, 3));
+    return finish(L, a);
+  }
   static int l_approach(lua_State* L) {
     Action a{};
     a.kind = kApproach;
@@ -3000,7 +3009,7 @@ class LuaBrain final : public Brain {
     lua_setfield(L_, LUA_REGISTRYINDEX, "wb.included");
 
     const luaL_Reg functions[] = {
-        {"move_to", l_move_to}, {"step", l_step}, {"approach", l_approach}, {"stop", l_stop}, {"face", l_face},
+        {"move_to", l_move_to}, {"step", l_step}, {"jump", l_jump}, {"approach", l_approach}, {"stop", l_stop}, {"face", l_face},
         {"face_unit", l_face_unit}, {"cast", l_cast}, {"cast_at", l_cast_at}, {"cancel", l_cancel},
         {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell}, {"keep", l_keep}, {"kept", l_kept}, {"shared_list", l_shared_list}, {"post", l_post}, {"posters", l_posters}, {"posted", l_posted},
         {"roster", l_roster}, {"foes", l_foes}, {"threat", l_threat}, {"raid_convert", l_raid_convert}, {"set_subgroup", l_set_subgroup}, {"set_loot", l_set_loot},

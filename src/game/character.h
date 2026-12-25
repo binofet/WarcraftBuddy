@@ -204,6 +204,7 @@ class Character : public ActionSink {
   // A plain step: straight to a point within 25 yards, without the mesh, when nothing stands between. For one
   // whom the mesh has left no way (a gap in it, a spot under an edge). "moving: ..." or why not.
   std::string step_to(const Vec3& goal);
+  std::string jump_to(const Vec3& goal);
   uint64_t way_off_ms_ = 0;
   Caster caster_;
   Party party_;
@@ -329,6 +330,9 @@ class Character : public ActionSink {
   Vec3 route_goal_{};
   uint64_t route_guid_ = 0;
   std::string route_reply_;
+  // The last approach that could get no closer: answered at once while neither of us has moved, since the
+  // answer worked out off the loop comes back with nobody reading it (a vendor on a hill, 25 Dec 2026).
+  struct { uint64_t guid = 0, ms = 0; Vec3 from, goal; std::string reply; } no_closer_;
   Spectator spectator_;
   ActivityTee activity_{&spectator_};
   // The training recorder, only while one is running; it listens between the activity counters and the
