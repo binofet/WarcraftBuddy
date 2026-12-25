@@ -75,6 +75,15 @@ do
          tostring(err) .. " toward " .. toward .. " door " .. at_door .. " | " .. table.concat(said, " | "))
   ok, err = pcall(scene, { died_map = 530, at = "x", ticks = 120 })
   expect(ok, "a fall mark of another shape: no error", tostring(err))
+  -- Moved as a body and released far off (the Alliance 33s' tank, placed at
+  -- Stormwind dead, 2026-12-25 10:45:55): not by where it fell.
+  local FAR = { x = MARK.x + 9000, y = MARK.y + 5000, z = 160 }
+  ok, err = pcall(scene, { died_map = 530, at = FAR, ticks = 120 })
+  local far_moves, far_said = 0, nil
+  for _, m in ipairs(moves) do if (m.x - FAR.x) ^ 2 + (m.y - FAR.y) ^ 2 < 40 * 40 then far_moves = far_moves + 1 end end
+  for _, l in ipairs(said) do if string.find(l, "going by where we fell", 1, true) then far_said = true end end
+  expect(ok and far_moves == 0 and not far_said and memory.died.at == nil, "risen over 3,000 yards from where we fell: not by where we fell",
+         tostring(err) .. " moves " .. far_moves .. " | " .. table.concat(said, " | "))
   ok, err = pcall(scene, { died_map = 530, at = { x = MARK.x + 5, y = MARK.y, z = MARK.z }, ticks = 60 })
   local said_it
   for _, l in ipairs(said) do if string.find(l, "going by where we fell", 1, true) then said_it = true end end
