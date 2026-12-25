@@ -1087,15 +1087,31 @@ local function release_word(obs)
   if not speaker then return end
   local apart = type(memory.apart) == "table" and memory.apart or {}
   memory.apart = apart
+  -- The same for one dead more than 500 yards from us on our own map: too
+  -- far to come to, and it walks back from the graveyard itself. (The
+  -- Alliance five's rogue, 2026-12-25 08:28:32: dead alone in the Alterac
+  -- Mountains, 1,435 yards from the priest at Southshore, "waiting to be
+  -- raised, a raiser lives"; the leader "waiting 4 minutes … dead: Degbel".)
+  -- Not the owner's party.
+  local off = {}
+  for _, m in ipairs(obs.party or {}) do
+    if type(m.name) == "string" and type(m.distance) == "number" then off[string.lower(m.name)] = m.distance end
+  end
   for peer, h in pairs(memory.heard or {}) do
-    if type(h) == "table" and h.dead and h.map and h.map ~= obs.map then
+    local other = type(h) == "table" and h.dead and h.map and h.map ~= obs.map
+    local far_off = type(h) == "table" and h.dead and not other and not party.escort and (off[peer] or 0) > 500
+    if other or far_off then
       local a = type(apart[peer]) == "table" and apart[peer] or { since = obs.tick }
       apart[peer] = a
-      if obs.tick < a.since then a.since = obs.tick end
+      if type(a.since) ~= "number" or obs.tick < a.since then a.since = obs.tick end
       if obs.tick - a.since > 960 and not a.told then
         a.told = true
         wb.tell(peer, "release")
-        say(obs, string.format("%s dead on map %d, we on map %d for four minutes: told to release", peer, h.map, obs.map))
+        if other then
+          say(obs, string.format("%s dead on map %d, we on map %d for four minutes: told to release", peer, h.map, obs.map))
+        else
+          say(obs, string.format("%s dead %.0f yards off for four minutes, too far to come to: told to release", peer, off[peer]))
+        end
       end
     else
       apart[peer] = nil
@@ -4658,7 +4674,21 @@ end
 local function to_far(obs, why)
   local far = string.match(why, "^(%S+) far$")
   if far then
-    if not memory.far_wait or memory.far_wait.name ~= far then memory.far_wait = { name = far, tick = obs.tick } end
+    -- One wait, whoever of ours is the far one this tick: a change of name
+    -- does not start the two minutes afresh (the Alliance 61s in the
+    -- Ramparts, 2026-12-25 08:25 to 08:30: two of ours on the level above,
+    -- 364 yards round, "waiting: oultok far" and "waiting: oulbel far" by
+    -- turns, and "going to them" never came; they stood for the leader,
+    -- the leader for them, until it asked to be placed). A wait not asked
+    -- about for half a minute is over, and the next is a new one.
+    local fw = memory.far_wait
+    if type(fw) ~= "table" or type(fw.tick) ~= "number" or type(fw.seen) ~= "number" or obs.tick < fw.seen or obs.tick - fw.seen > 120 then
+      fw = { name = far, tick = obs.tick }
+      memory.far_wait = fw
+    elseif fw.name ~= far then
+      fw.name, fw.said, fw.zi = far, nil, nil
+    end
+    fw.seen = obs.tick
     local m = member(obs, far)
     -- Out of sight they have no height in the frames: the one they last
     -- said themselves, if said in the last fifteen seconds on our map (dg4h
@@ -4710,8 +4740,6 @@ local function to_far(obs, why)
       end
       return true
     end
-  else
-    memory.far_wait = nil
   end
   return false
 end
