@@ -4741,6 +4741,21 @@ function decide(obs)
   memory.now, memory.now_tick = obs.time, obs.tick
   whole_sight(obs)
   watch_passer(obs)
+  -- The leader's own watch on itself, begun with the brain and needing nobody's job: not fifteen
+  -- yards in ten minutes outside a fight, and it says so each minute, with its phase. Twice in one
+  -- night a half stood, twenty minutes the second time, while a watch from outside had lapsed.
+  if me == data.leader then
+    local k = memory.stood
+    if not k or obs.tick < k.tick or obs.map ~= k.map or obs.in_combat or (obs.x - k.x) ^ 2 + (obs.y - k.y) ^ 2 > 15 ^ 2 then
+      if not k then wb.log("STANDSTILL watch begun: said after ten minutes within fifteen yards") end
+      k = { tick = obs.tick, x = obs.x, y = obs.y, map = obs.map, told = 0 }
+      memory.stood = k
+    elseif obs.tick - k.tick >= 2400 and obs.tick - math.max(k.told, k.tick) >= (k.told == 0 and 2400 or 240) then
+      k.told = obs.tick
+      wb.log(string.format("STANDSTILL %s: %d minutes at %.0f %.0f map %d, phase %s%s", me, math.floor((obs.tick - k.tick) / 240), obs.x, obs.y, obs.map,
+        tostring(memory.phase), memory.on_hold and ", on hold" or ""))
+    end
+  end
   -- When a boss with a clock of his own was met: first seen fighting one of us.
   local up = false
   for _, u in ipairs(obs.units) do
