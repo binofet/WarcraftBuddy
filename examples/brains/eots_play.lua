@@ -400,6 +400,8 @@ end
 
 -- ----------------------------------------------------------- the way down
 
+local HIDING = { [1784] = true, [5215] = true }   -- Stealth, Prowl
+
 -- True while we are still on the starting rock or its ledge, having used the
 -- tick to get one step further down.
 local function descend(obs, mine)
@@ -417,6 +419,11 @@ local function descend(obs, mine)
   end
   if mounted() then wb.dismount() return true end
   if obs.moving then wb.stop() return true end
+  -- A jump may be no faster than we run, and hiding slows us below what this
+  -- one needs: rogues stood here for whole matches (25 Dec).
+  for _, aura in ipairs(obs.auras) do
+    if HIDING[aura.spell] then wb.cancel_aura(aura.spell) return true end
+  end
   wb.jump(hop.to.x, hop.to.y, hop.to.z)
   E.hop, memory.goal = obs.time, nil
   return true
