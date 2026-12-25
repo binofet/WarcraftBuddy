@@ -42,8 +42,9 @@ M.OPEN = {
             at = { map = 0, x = -4758, y = -4189.1, z = 303.4 }, meet = { map = 0, x = -4804, y = -3711, z = 315 } },
   -- Tharil'zun, elite 24, on the west side of Stonewatch in Redridge: orcs of 20
   -- to 22 on the last 200 yd, up out of the empty valley west of it, 300 yd to
-  -- him. Four at least: he killed 13 who came alone (25 Dec). Not Gath'Ilzogg
-  -- (169) yet: up in the keep, with twenty orcs within 25 yd of him.
+  -- him. Four at least: 11 of ours, of 22 to 30, died 13 times in fights with him,
+  -- nearly always with his orcs in it (logs to 25 Dec). Not Gath'Ilzogg (169)
+  -- yet: up in the keep, with some twenty orcs within 25 yd of him.
   [19] = { target = 486, name = "Tharil'zun", side = "alliance", low = 22, high = 28, players = 4,
            at = { map = 0, x = -9442.2, y = -3074.3, z = 136.7 }, meet = { map = 0, x = -9602, y = -2953, z = 66.6 } },
 }
