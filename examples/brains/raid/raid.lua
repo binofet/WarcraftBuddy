@@ -2464,6 +2464,8 @@ local function skip(unit)
   local s = is_boss(unit.entry)                          -- his eggs first: he is not pulled
   if s and s.orb and not (memory.orb and memory.orb.over) then return true end
   if data.leave[unit.entry] then return true end          -- they come with their master, and do not die before him
+  local shun = memory.shun and memory.shun[unit.entry]
+  if shun and (memory.now_tick or 0) < shun and (memory.now_tick or 0) > shun - 2400 then return true end
   return memory.skip and memory.skip[unit.guid] and memory.skip[unit.guid] > (memory.now_tick or 0) or false
 end
 
@@ -2617,6 +2619,7 @@ local function lead_fight(obs, foes)
     count("pulls")
     if r.last then count("gaps", obs.time - r.last) end
     memory.fight_deaths = r.deaths or 0
+    memory.fight_kills, memory.fight_first = r.kills or 0, foes[1].entry
     say(obs, string.format("fight %d size=%d first=%s here=%d", r.pulls, #foes, foes[1].name or tostring(foes[1].entry), #present(obs, obs.map) + 1))
   end
   memory.fight_most = math.max(memory.fight_most or 0, #foes)
@@ -2741,6 +2744,19 @@ local function fight_over(obs)
   say(obs, string.format("fight %d over seconds=%.1f most=%d deaths=%d hp=%.2f", r.pulls or 0, obs.time - memory.fighting, memory.fight_most or 0,
     (r.deaths or 0) - (memory.fight_deaths or 0), obs.health / math.max(obs.max_health, 1)))
   count("fighting", obs.time - memory.fighting)
+  -- Five short fights in a row that killed nothing, begun by the same kind: that kind is let be
+  -- for ten minutes. Two that came and went were "fought" 152 times in 37 minutes (24 Dec 22:13).
+  local kind = memory.fight_first
+  if kind and (r.kills or 0) == (memory.fight_kills or 0) and obs.time - memory.fighting < 8 and not is_boss(kind) then
+    memory.vain = memory.vain or {}
+    memory.vain[kind] = (memory.vain[kind] or 0) + 1
+    if memory.vain[kind] >= 5 then
+      memory.shun = memory.shun or {}
+      memory.shun[kind] = obs.tick + 2400
+      memory.vain[kind] = nil
+      say(obs, string.format("five fights with nothing killed: %d is let be for ten minutes", kind))
+    end
+  elseif (r.kills or 0) > (memory.fight_kills or 0) then memory.vain = nil end
   r.last = obs.time
   memory.wait_at = nil
   memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind, memory.fight_most = nil, nil, nil, nil, nil, nil
