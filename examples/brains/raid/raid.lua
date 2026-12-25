@@ -3670,7 +3670,10 @@ local function lead_inside(obs, foes)
     -- healer woke four more at twenty-eight seconds and twenty died (25 Dec 01:41). Such a pack is
     -- fetched back as before; the healers keep the puller in reach now.
     local beside = memory.pack_by and memory.pack_by.guid == pack[1].guid and memory.pack_by.n > 0
-    if not at and #pack >= 5 and not small_one(pack[1].entry) and not beside then
+    -- Off unless the instance asks for it (`together`): in the hive it cost three wipes in three
+    -- hours, each time others woke by whoever stood thirty yards from the leader (25 Dec 01:41,
+    -- 01:43, 01:51), and what it was built against is met by the healers keeping the puller in reach.
+    if here.together and not at and #pack >= 5 and not small_one(pack[1].entry) and not beside then
       local g = memory.together
       if not g or obs.tick < g.tick or obs.tick - g.last > 80 then      -- said once, whichever of them is nearest this tick
         g = { guid = pack[1].guid, tick = obs.tick }
