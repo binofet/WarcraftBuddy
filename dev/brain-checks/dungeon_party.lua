@@ -390,6 +390,28 @@ t = start_for("-", 200)
 expect(t == nil, "nothing lacking: no round", table.concat(said, " | "))
 t = start_for("a", 200, { start_shop = 0 })
 expect(t == nil, "a round already made since the last run: not again for the same lack", table.concat(said, " | "))
+-- "shop" from a lead asks it again all the same.
+do
+  start_for("a", 200, { start_shop = 0 })
+  on_input("shop")
+  local again
+  said = {}
+  for tick = 31, 60 do
+    local o = at(tick, -740.1, -2214.2)
+    o.party = {}
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = -742, y = -2214, z = 16.1,
+                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false }
+    end
+    memory.trained_at = o.level
+    memory.heard.ragsyn = { time = o.time, needs = false, short = "-", map = o.map, start = "a" }
+    wb.services = function() return { { entry = 1669, x = -740.1 + 200, y = -2214, z = 16.1, distance = 200 } } end
+    decide(o)
+  end
+  wb.services = function() return {} end
+  for _, l in ipairs(said) do if string.find(l, "off to the smith") then again = l end end
+  expect(again ~= nil, "a round already made, then \"shop\" from a lead: a round again", table.concat(said, " | "))
+end
 -- The mark outlives a restart through what is kept: a round made, memory
 -- emptied, and no second round for the same lack; an hour later, or with a
 -- kept value of another shape, a round again.
