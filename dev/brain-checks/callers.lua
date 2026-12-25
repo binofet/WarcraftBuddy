@@ -177,8 +177,9 @@ expect(not has("falling back") and memory.anchor and memory.anchor.x == 0, "the 
 -- 2. A caller on the move toward us is not gone to; one that patrolled before
 --    (far 30 from where first seen) and stands now is (dga, 01:12).
 base()
-fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30, { moving = true }) }, 5)
-expect(not has("caller staying back"), "a caller walking: not gone to", table.concat(said, " | "))
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 6226, "Leprous Machinesmith", 40, 30, { moving = true }) }, 5,
+      { run = { n = 16, at = 1, last_fight = 0, pulls = 29, down = {}, callers = { [6226] = true } } })
+expect(not has("caller staying back"), "a caller walking (one that calls, not a summoner): not gone to", table.concat(said, " | "))
 base()
 fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30) }, 5)
 memory.seen[BOT].far = 30
@@ -393,4 +394,10 @@ base()
 fight({ foe(KA, 6223, "Leprous Defender", 3, 0), foe(BOT, 7849, "Mobile Alert System", 30, 0, { target = "0000000000000000", in_combat = false }) }, 20,
       { target = KA, late = BOT })
 expect(memory.target == KA and not has("is in combat"), "a summoner out of combat: not in the fight", tostring(memory.target))
+-- G. A summoner that walks about, 40 yards off, a nearer caller standing still at 12: the summoner is gone to
+--    (dga Gnomeregan 2026-12-24 21:12: never still, never gone to; four died).
+base()
+fight({ foe(KA, 6226, "Leprous Machinesmith", 12, 0), foe(BOT, 7849, "Mobile Alert System", 40, 0, { moving = true }) }, 20, { target = KA })
+expect(memory.target == BOT and has("going to Mobile Alert System, 40 yards") and moved and moved.x > 20,
+       "a summoner that walks about: the target, gone to", tostring(memory.target) .. " | " .. table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end
