@@ -1525,7 +1525,9 @@ local function clear_off(obs, foes)
       -- cast never shows as his casting_spell, and no raider saw the Guardian's mark (24 Dec 22:38).
       if not far and wb.casts then for _, c in ipairs(wb.casts(u.guid, 8) or {}) do far = far or data.burst[c.spell] end end
       if far and dying and memory.saw_burst ~= u.guid then memory.saw_burst = u.guid say(obs, string.format("%s is about to burst, %.0f yards from me", u.name or "it", u.distance or 0)) end
-      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.2 then far = dying end      -- a fifth, thirty yards (seven died in one instant, 24 Dec 21:57)
+      -- Two fifths, not one: from a fifth he was dead in five seconds and nine stood in his burst;
+      -- from a third he fell in eleven (25 Dec 05:59, and eight so at 05:04).
+      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.4 then far = dying end      -- thirty yards (seven died in one instant, 24 Dec 21:57)
       -- To read why six stood in his burst with this rule loaded (24 Dec 22:38): once for each of him.
       if dying and u.health < u.max_health * 0.35 and memory.saw_low ~= u.guid then
         memory.saw_low = u.guid
