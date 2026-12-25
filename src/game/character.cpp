@@ -4330,6 +4330,7 @@ std::string Character::ctl(std::string_view command) {
   if (verb == "spectate") {
     auto [what, where] = split(rest);
     if (what.empty()) return spectator_.status();
+    if (what == "full") return spectator_.status(true);
     if (what == "on" && !where.empty()) {
       auto [path, option] = split(where);
       spectator_.subscribe(std::string(path), option == "packets");

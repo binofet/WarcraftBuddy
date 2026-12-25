@@ -2269,6 +2269,7 @@ static void test_spectator() {
   auras(wolf, 2222, 1000);
   world.begin_cast(wolf, 5555, 9, 3000, 1500);
   CHECK(spectator.status().find("records=0") != std::string::npos);
+  CHECK(spectator.status().find("packet") == std::string::npos && spectator.status(true).find("packet_next_seq=1") != std::string::npos);
 
   // Subscribe mid-cast, with an aura already up; record to a file as well.
   std::string file = dir + "/run.wbspec";
