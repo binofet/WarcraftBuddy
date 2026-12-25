@@ -205,6 +205,17 @@ do
     expect(ok and type(memory.tame_bad) == "table", "a list of bad places of another shape: no error", tostring(ok))
     ok = with_stop(400)
     expect(ok and type(memory.shop) == "table" and memory.shop.tame == "ragsyn", "a tame stop 400 yards from it: kept", tostring(ok) .. " " .. tostring(memory.shop))
+    -- A tame stop just left, by one far above us: its place is remembered as bad.
+    local function left(last)
+      return pcall(giant, 29, 50, nil, false, function(o) if o.tick == 1 then memory.tame_bad = nil memory.tame_last = last(o) end end)
+    end
+    ok = left(function(o) return { x = o.x - 150, y = o.y, map = o.map, tick = 1 } end)
+    line = nil
+    for _, l in ipairs(said) do if string.find(l, "no stop there again", 1, true) then line = l end end
+    expect(ok and line and type(memory.tame_bad) == "table" and #memory.tame_bad == 1 and memory.tame_last == nil,
+           "a tame stop just left, 100 yards from one far above us: remembered as bad, said", tostring(ok) .. " | " .. table.concat(said, " | "))
+    ok = left(function() return "x" end)
+    expect(ok and memory.tame_bad == nil, "a left-stop mark of another shape: no error, nothing remembered", tostring(ok))
   end
   -- A smith it stands by is set aside (dga walked 1,110 yards to the
   -- Bulwark's, 2026-12-25 07:57:29); one 400 yards from it is kept.
