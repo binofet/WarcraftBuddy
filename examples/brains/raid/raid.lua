@@ -2238,7 +2238,11 @@ local function fight(obs, foes, orders)
   local up
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
-    if s and s.air and not u.dead and (u.z or obs.z) - obs.z > 8 then up = u end
+    -- In the air by her height over us, or by her health where `air` names it: called down to hang
+    -- low over us she was under eight yards up, nobody knew her in the air, and she stood at 80% for
+    -- two and a half minutes with the mages and the warlock on her swarm (25 Dec 00:07).
+    local high = (u.z or obs.z) - obs.z > 8 or type(s and s.air) == "number" and u.health > u.max_health * s.air
+    if s and s.air and not u.dead and high then up = u end
   end
   if up then
     local blade = obs.class == 1 or obs.class == 2 or obs.class == 4
