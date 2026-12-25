@@ -2775,6 +2775,27 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
     if big and waited < 60 or not big and obs.tick - d.tick < 80 then return "water", dry end
   end
   if #far > 0 and waited < 60 then memory.far_wait = true return "far", far end
+  -- One who lives and walks up is waited for three minutes, not one: a pull went at nineteen
+  -- with a mage 190 yards off and coming, and nine died in it (25 Dec 05:02). Walking: it stands
+  -- nearer to us now than ten seconds ago.
+  if #far > 0 and waited < 180 then
+    local c = memory.coming
+    if not c or obs.tick < c.tick then c = { tick = obs.tick, at = {}, walks = {} } memory.coming = c end
+    if obs.tick - c.tick >= 40 or not next(c.at) then
+      local walks = {}
+      for name, h in pairs(seen_far) do
+        local d = math.sqrt((h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2)
+        if c.at[name] and d < c.at[name] - 5 then walks[#walks + 1] = name end
+        c.at[name] = d
+      end
+      c.tick, c.walks = obs.tick, next(c.at) and walks or {}
+    end
+    if #c.walks > 0 or waited < 72 then memory.far_wait = true return "far", far end
+  end
+  if #far > 0 and memory.coming and #(memory.coming.walks or {}) > 0 then
+    say(obs, string.format("going on without %s: three minutes waited, still walking up", table.concat(memory.coming.walks, " ")))
+  end
+  memory.coming = nil
   if #far > 0 then
     memory.left_far = memory.left_far or {}
     for name, h in pairs(seen_far) do
@@ -4842,6 +4863,13 @@ function decide(obs)
   -- yards in ten minutes outside a fight, and it says so each minute, with its phase. Twice in one
   -- night a half stood, twenty minutes the second time, while a watch from outside had lapsed.
   if me == data.leader then
+    -- Where the leader walked, every ten seconds while it moves: the line a half took, for the
+    -- map and for every later "how did it come there" (one was shut in beside the way, 05:00).
+    local at = memory.at_log
+    if not at or obs.tick < at.tick or (obs.tick - at.tick >= 40 and (obs.x - at.x) ^ 2 + (obs.y - at.y) ^ 2 > 25) then
+      memory.at_log = { tick = obs.tick, x = obs.x, y = obs.y }
+      wb.log(string.format("AT %.1f %.1f %.1f map %d", obs.x, obs.y, obs.z or 0, obs.map or 0))
+    end
     local k = memory.stood
     if not k or obs.tick < k.tick or obs.map ~= k.map or obs.in_combat or (obs.x - k.x) ^ 2 + (obs.y - k.y) ^ 2 > 15 ^ 2 then
       if not k then wb.log("STANDSTILL watch begun: said after ten minutes within fifteen yards") end
