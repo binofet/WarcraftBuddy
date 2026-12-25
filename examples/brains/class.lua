@@ -1037,16 +1037,43 @@ function c.combo(unit)
   return wb.combo_points(guid_of(unit or enemy))
 end
 
+-- Whether a step to x, y brings us nearer than 25 yards to a creature that
+-- is hostile and not yet fighting: it would come too.
+local function wakes_more(x, y)
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and not u.is_player and math.floor((u.unit_flags or 0) / 0x80000) % 2 == 0 and u.guid ~= enemy.guid and u.x and u.y and
+       (not u.z or math.abs(u.z - obs.z) < 15) then
+      local then_ = (u.x - x) ^ 2 + (u.y - y) ^ 2
+      if then_ < 25 * 25 and then_ < (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 then return true end
+    end
+  end
+  return false
+end
+-- The turns tried, in degrees, when straight away leads to others.
+local TURNS = { 0, 45, -45, 90, -90 }
+
 -- Steps `yards` straight away from the target, at most once every three
 -- seconds. For a ranged class with something rooted or slowed at its feet.
+-- Not toward creatures that are not in the fight: aside then, or, with none
+-- of the ways clear, no step at all. (Oultok in the Ramparts, 25 Dec
+-- 14:10:05: off a frozen Darkcaster to within 23 yards of two packs; both
+-- came, and the tank died.)
 function c.back_off(yards)
   if not enemy or (memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 12) then return false end
   local dx, dy = obs.x - enemy.x, obs.y - enemy.y
   local d = math.sqrt(dx * dx + dy * dy)
   if d < 0.1 then return false end
-  memory.backed = obs.tick
-  wb.move_to(obs.x + dx / d * yards, obs.y + dy / d * yards, obs.z)
-  return true
+  dx, dy = dx / d, dy / d
+  for _, turn in ipairs(TURNS) do
+    local cos, sin = math.cos(math.rad(turn)), math.sin(math.rad(turn))
+    local x, y = obs.x + (dx * cos - dy * sin) * yards, obs.y + (dx * sin + dy * cos) * yards
+    if not wakes_more(x, y) then
+      memory.backed = obs.tick
+      wb.move_to(x, y, obs.z)
+      return true
+    end
+  end
+  return false
 end
 
 -- Shoots the wand at `unit` (the enemy by default), if one is worn: it costs no
