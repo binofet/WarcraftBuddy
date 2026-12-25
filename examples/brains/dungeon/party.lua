@@ -5308,7 +5308,10 @@ local function lead(obs, foes)
       if type(t) ~= "table" or t.run ~= nth or type(t.since) ~= "number" or obs.tick < t.since then t = nil end
       if #who == 0 and not memory.binding then
         if t then memory.inn_trip, memory.inn_go = nth, nil say(obs, "all bound at the inn: on to the door") end
-      elseif field.gap(obs, inn) > 1600 or field.gap(here.outside.meet, inn) > 1600 then
+      -- Measured before setting out only: a road that bends away took a five
+      -- from 1,481 yards to 1,601 on the way, and the trip was given up
+      -- there (dg4a 2026-12-25 03:05:44).
+      elseif not t and (field.gap(obs, inn) > 1600 or field.gap(here.outside.meet, inn) > 1600) then
         memory.inn_trip, memory.inn_go = nth, nil
         table.sort(who)
         say(obs, string.format("not bound at the inn (%s) and it is %.0f yards off: no trip, the stone will scatter us", table.concat(who, ", "), field.gap(obs, inn)))

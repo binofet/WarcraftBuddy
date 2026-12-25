@@ -78,4 +78,10 @@ expect(e ~= nil and not has("inn"), "no home or bind call: as before", tostring(
 -- 7. Memory of another shape: no error.
 e = scene({ home = SEP, memory = { inn_go = "x", binding = 7, bind_wait = "y", inn_trip = {} } })
 expect(has("to the inn first"), "memory of another shape: as fresh", table.concat(said, " | "))
+-- 8. On the way, the road bends 1,700 yards from the inn: the trip goes on.
+do
+  local door = include("instances").instances.wc.outside.meet
+  e = scene({ home = SEP, memory = { inn_go = { run = 0, since = 1 } }, at = { x = INN.x + 1700, y = INN.y, z = door.z } })
+  expect(not has("no trip") and moves[#moves] and math.abs(moves[#moves].x - INN.x) < 2, "under way and 1,700 yards off: the trip goes on", table.concat(said, " | "))
+end
 if bad > 0 then error("failed: " .. bad) end
