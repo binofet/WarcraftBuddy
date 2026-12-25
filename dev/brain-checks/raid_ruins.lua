@@ -168,6 +168,13 @@ do
   memory = {}
   expect(not at(450, 35, 12), "well, with him beside it, the runner waits for eight seconds")
   expect(at(451, 35, 12, 600) == "a", "hurt, it does not wait")
+  -- Struck down already, he is not taken for faster than three yards a second.
+  memory = {}
+  local burst
+  for i = 0, 12 do burst = burst or at(470 + i, i * 2 - 26, 3) end
+  expect(not burst, "a burst from sixty-six yards to forty-two: not used yet", burst)
+  for i = 13, 17 do burst = burst or at(470 + i, i * 2 - 26, 3) end
+  expect(burst == "a", "but from thirty-two", burst)
   -- None is begun with his stomp due in its five seconds.
   local function stomped(ago) memory = {} memory.stomp = { guid = "boss", seen = 459, at = 460 - ago * 4 } end
   stomped(27)
@@ -304,7 +311,7 @@ do
   at(1000, 15, nil, nil, { health = 1000 })      -- awake: the first is thirty seconds off
   for t = 1050, 1100, 50 do expect(at(t, 15) == nil, "long before a stomp nobody steps out", went and went.x) end
   expect((at(1110, 15) or 0) >= 3 + 23, "before it comes a healer steps out of its reach", went and went.x)
-  expect(at(1110, 25) == nil, "one outside it stands", went and went.x)
+  expect(at(1110, 30) == nil, "one outside it stands", went and went.x)
   expect(at(1111, 15, "tank", { class = 1 }) == nil or went.x < 26, "a tank stays with him", went and went.x)
   expect(at(1112, 15, nil, { casting_spell = 25314 }) == nil, "a heal in hand is finished first", went and went.x)
   expect(at(1113, 38) == nil, "and nobody walks after him into it", went and went.x)

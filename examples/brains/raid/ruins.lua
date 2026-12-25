@@ -298,7 +298,9 @@ end
 -- It took half of all we lost in the best try: seventeen of us struck at once for 24,000, twice, and
 -- the raid was dead half a minute after the second with him still weak (25 Dec 14:12:20, 14:12:50).
 -- The seconds until the next one, nil when none is known.
-M.STOMP, M.CLEAR = 25188, 8
+-- To twenty-seven yards and not to twenty-three: he comes after them. Nineteen of the 80 who set off
+-- were still 9 to 19 yards from him as it came, though most had gone 19 to 26 yards (25 Dec 16:19).
+M.STOMP, M.CLEAR, M.OUT = 25188, 8, 27
 function M.stomp(obs, boss)
   local s = memory.stomp
   if type(s) ~= "table" or s.guid ~= boss.guid or obs.tick < s.seen or obs.tick - s.seen > 80 then
@@ -413,7 +415,13 @@ function M.crystals(obs, boss, stop, how)
     local w = memory.pace
     if type(w) ~= "table" or w.guid ~= c.guid or obs.tick < w.at or obs.tick - w.at > 16 then w = { guid = c.guid, at = obs.tick, gap = gap } memory.pace = w end
     local ran = obs.tick - w.at
-    local due = ran >= 8 and w.gap - gap > 2 and gap - (w.gap - gap) / ran * 20 < M.USE
+    -- Once he has been struck down a little his pace is taken for three yards a second at most: a
+    -- burst of two seconds made sixty-one yards look near enough, he was 37 off as it went off, and
+    -- a half with all twenty alive was dead in a minute (25 Dec 16:21:13); from 37 he was 24 off,
+    -- and it gave nothing either (15:55:11). His first run at us, at full health, is faster.
+    local pace = ran > 0 and (w.gap - gap) / ran or 0
+    if boss.health and boss.max_health and boss.health < boss.max_health * 0.98 then pace = math.min(pace, 0.75) end
+    local due = ran >= 8 and w.gap - gap > 2 and gap - pace * 20 < M.USE
     -- And hurt with him beside it, at once: one stood at the third with him on it and twelve
     -- seconds of weakness left, waiting for eight, and was dead a second too soon (25 Dec 13:26:11).
     local hurt = gap < M.USE and obs.health and obs.max_health and obs.health < obs.max_health * 0.7
@@ -586,11 +594,11 @@ function M.crystals(obs, boss, stop, how)
   -- Dec 15:55:29): then nobody but the one he looks at is within its reach in the eight seconds
   -- before it, the other tanks neither.
   local deadly = weak == 0 and stomp and stomp <= M.CLEAR
-  if stomp and (how.role ~= "tank" or deadly) and boss.target ~= obs.guid and (deadly or stomp <= math.max(0, 23 - off) / 7 + 2.5) then
-    if off < 23 and not busy then
+  if stomp and (how.role ~= "tank" or deadly) and boss.target ~= obs.guid and (deadly or stomp <= math.max(0, M.OUT - off) / 7 + 3) then
+    if off < M.OUT and not busy then
       if memory.stomp_said ~= memory.stomp.at then memory.stomp_from = { x = obs.x, y = obs.y, t = obs.tick, off = off } memory.stomp_said = memory.stomp.at how.say(string.format("a stomp in %.0f s and he is %.0f yards from me: I step out of it", stomp, off)) end
       if obs.attacking then wb.stop_attack() end
-      how.go(beyond(boss, obs, 24 - off))
+      how.go(beyond(boss, obs, M.OUT + 3 - off))
       return true
     end
     far = false
