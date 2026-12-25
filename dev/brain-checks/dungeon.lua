@@ -96,4 +96,25 @@ expect(n == 6, "where 6 fought us before, a pull of 2 is a pull of 6", n)
 n = field.expect({ map = 36, x = 0, y = 0, z = 0 }, pack, {})
 expect(n == 2, "the same spot on another map is not that spot", n)
 
+-- A level 61 leader in a town whose sellers keep only the level 55 arrows
+-- and shot: the stop for a hunter's arrows is found there (dg5a, Honor Hold,
+-- 2026-12-25 12:13: the list ended at level 25 and the hunter got none); at
+-- 50 those are not yet ours and the level 40 kind is looked for.
+do
+  local old = SELLERS
+  SELLERS = { [28053] = { { entry = 600, x = 30, y = 0, z = 0 } }, [28060] = { { entry = 601, x = 40, y = 0, z = 0 } },
+              [11285] = { { entry = 602, x = 50, y = 0, z = 0 } }, [3030] = { { entry = 603, x = 900, y = 0, z = 0 } } }
+  wb.sellers = function(e) return SELLERS[e] or {} end
+  local at = { x = 0, y = 0, z = 0 }
+  local p, item = camp.shop_for({ level = 61 }, at, 300, "a")
+  expect(p and p.entry == 600 and item == 28053, "at 61 the arrow stop is the seller of the level 55 arrows", p and p.entry)
+  p, item = camp.shop_for_shot({ level = 61 }, at, 300)
+  expect(p and p.entry == 601 and item == 28060, "and the shot stop the seller of the level 55 shot", p and p.entry)
+  p, item = camp.shop_for({ level = 50 }, at, 300, "a")
+  expect(p and p.entry == 602 and item == 11285, "at 50 the level 40 arrows", p and p.entry)
+  p = camp.shop_for({ level = 30 }, at, 300, "a")
+  expect(p == nil, "at 30 none of these within 300 yards is ours to use", p and p.entry)
+  SELLERS = old
+end
+
 if bad > 0 then error("failed: " .. bad) end

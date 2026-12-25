@@ -588,8 +588,13 @@ end
 -- What we buy on the way, best first by the level it asks for: water for
 -- those who live on mana, arrows or shot for a hunter's bow or gun.
 local DRINKS = { { 45, 8766 }, { 35, 1645 }, { 25, 1708 }, { 15, 1205 }, { 5, 1179 }, { 1, 159 } }
-local ARROWS = { { 25, 3030 }, { 10, 2515 }, { 1, 2512 } }
-local SHOT = { { 25, 3033 }, { 10, 2519 }, { 1, 2516 } }
+-- Up to what Outland's sellers keep: theirs sell none of the level 25 kind
+-- (dg5a, Honor Hold, 2026-12-25 12:13: Oulsyn, 61, asked for arrows, the
+-- list ended at 25, no seller of those was found in the town and the round
+-- went to the smith alone; the hunter stood at the Ramparts' door with an
+-- empty quiver). The best the level may use is looked for first.
+local ARROWS = { { 65, 28056 }, { 55, 28053 }, { 40, 11285 }, { 25, 3030 }, { 10, 2515 }, { 1, 2512 } }
+local SHOT = { { 65, 28061 }, { 55, 28060 }, { 40, 11284 }, { 25, 3033 }, { 10, 2519 }, { 1, 2516 } }
 
 -- The kind of ammunition the ranged weapon we wear takes, if any.
 local function ammo_kind(obs)
