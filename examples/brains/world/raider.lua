@@ -117,7 +117,7 @@ local worn, held = {}, {}                 -- guid -> true for what is worn; entr
 local now                                 -- This tick's observation: the protected list asks our class.
 local no_use, no_letter = refused("using a consumable"), refused("a letter with kept goods or over 1 gold")
 
--- The protected list, raider.lua's own copy, and the second gear set from the raid's data.
+-- The protected list (the copy life includes) and the second gear set from the raid's data.
 -- Either missing: nil, and nothing leaves a bag.
 local keep_list, gear
 local function protected_list()
@@ -222,11 +222,9 @@ local function load(h, file)
 end
 load(halves.raid, "raid/raid")
 load(halves.life, "resident")
--- Life's own copy of the protected list learns the second gear set too, so its rules do not even ask
--- for what the guard would refuse.
-if protected_list() then
-  pcall(within, halves.life, function() include("keep").set = function(_, item) return gear[item.entry] == true end end)
-end
+-- The list is the one life includes too (the same bare name), so life's rules learn the second gear set
+-- here and do not even ask for what the guard would refuse (Tirion).
+protected_list()
 
 local function call(h, what, ...)
   local f = h.handlers[what]
