@@ -1094,7 +1094,10 @@ local function kin_fatal(obs)
   local q = store()
   q.kin_of = q.kin_of or {}
   local family = include("errands").family or {}
-  if wb.kept and (not q.kin or obs.tick ~= q.kin.at) then
+  -- Looked for once a tick: this is asked for every unit in sight (M.dread),
+  -- and each ask walked the family for a file due.
+  if wb.kept and (not q.kin or q.kin_looked ~= obs.tick) then
+    q.kin_looked = obs.tick
     for _, name in ipairs(family) do
       local seen = q.kin_of[name]
       if name ~= wb.name and (not seen or obs.tick - seen.at >= 1200) then
@@ -1962,14 +1965,24 @@ end
 
 -- A quest that asks for one of our own spells ("Unleash an Arcane Torrent on
 -- a Mana Wyrm"): cast it at, or beside, whoever the text names.
+-- The answer for a quest and objective is remembered until we learn a spell:
+-- M.prey asks it on every tick for every creature still to kill, and each
+-- ask built the quest's table, lowered its texts and searched them for every
+-- spell we know (after #652 a quarter of Zosdan's samples and 25 wb.quest
+-- calls a tick: "brain profile", 24 Dec). Not while the quest's text has not come.
 local tricks, trick_count = {}, -1
+local tricked, tricked_quests = {}, 0
 local function trick(quest, objective)
   if wb.spell_count() ~= trick_count then
     trick_count, tricks = wb.spell_count(), {}
+    tricked, tricked_quests = {}, 0
     for _, s in ipairs(wb.spellbook() or {}) do
       if not s.passive and #s.name > 4 then tricks[#tricks + 1] = s end
     end
   end
+  local of = tricked[quest.id]
+  local known = of and objective.id and of[objective.id]
+  if known then return known.best or nil, known.text end
   local facts = wb.quest(quest.id)
   local text = facts and string.lower(facts.objectives or "") or ""
   for _, need in ipairs(facts and facts.needs or {}) do
@@ -1978,6 +1991,14 @@ local function trick(quest, objective)
   local best
   for _, s in ipairs(tricks) do
     if word_in(s.name, text) and (not best or s.level > best.level) then best = s end
+  end
+  if facts and quest.id and objective.id then
+    if not of then
+      if tricked_quests >= 64 then tricked, tricked_quests = {}, 0 end     -- quests long done
+      of, tricked_quests = {}, tricked_quests + 1
+      tricked[quest.id] = of
+    end
+    of[objective.id] = { best = best or false, text = text }
   end
   return best, text
 end
