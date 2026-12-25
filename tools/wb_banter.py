@@ -75,9 +75,9 @@ PATTERNS = [
     ('fight_start', re.compile(r'^fight (\d+) size=(\d+) of (\d+).*? first=(.+?)(?: healer=(?:(\d+)%|\S*))?\s*$'), 0, 0),
     ('fight_over', re.compile(r'^fight (\d+) over seconds=([\d.]+) hp=([\d.]+)(?: most=(\d+))?'), 0, 0),
     ('wipe', re.compile(r'^wipe: all five down'), 6, 120),
-    ('boss', re.compile(r'^boss down (.+?)\s*$'), 5, 0),
+    ('boss', re.compile(r'^boss down (.+?)(?: \(seen by \w+\))?\s*$'), 5, 0),
     ('run_end', re.compile(r'^run (\d+) end (\S+) seconds=(\d+) .*?kills=(\d+) bosses=(\d+) .*?deaths=(\d+) wipes=(\d+)'), 4, 0),
-    ('died', re.compile(r'^died$'), 3, 20),
+    ('died', re.compile(r'^died(?:: .*)?$'), 3, 20),
     ('level', re.compile(r'^level (\d+) -> (\d+)'), 3, 0),
     ('roll_won', re.compile(r'^roll won: (\w+) need (\d+) on (?!item \d+$)(.+?)\s*$'), 3, 60),
     ('big_pull', re.compile(r'^big pull: ([3-9]|\d\d+) '), 2, 600),
@@ -400,6 +400,8 @@ class Party:
                 if now_hp and int(now_hp[2]) and int(now_hp[1]) / int(now_hp[2]) >= 0.8:   # healed by the time it is spoken of: not hurt any more
                     row += ', and is in good health now'
             out.append(row + '. ' + ('Died in it: %s.' % ', '.join(f['deaths']) if f['deaths'] else 'Nobody died in it.'))
+        elif f and f['deaths'] and e['kind'] != 'died':   # the leader fell, so no "over" line came: untold, a healer who had died said nobody needed it
+            out.append('Died in the fight it happened in: %s.' % ', '.join(f['deaths']))
         h = self.healer()
         m = h and re.search(r'power=(\d+)/(\d+) \(type 0\)', self.ctl(h, 'obs'))
         if m and int(m[2]) > 0 and int(m[1]) / int(m[2]) < 0.4:   # only when it is news: said every time, mana was all they talked of
