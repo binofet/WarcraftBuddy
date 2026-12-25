@@ -43,7 +43,7 @@ end
 -- next to none with four, and when it is full everyone within 45 yards takes 3,000 to 3,900
 -- (Arcane Eruption): every twenty seconds, and half B died of it twice. So whoever does not hold
 -- him is 49 yards off when it comes, and back when it has gone.
-local ERUPTS, FULL, LATE, STONE, FIEND = 49, 0.62, 0.78, 0.86, 15527
+local ERUPTS, FULL, LATE, STONE, FIEND = 49, 0.62, 0.78, 0.72, 15527      -- STONE was 0.86: with his Fiends out his mana went from 60% to 97% in six seconds and four died in the burst, none having left (25 Dec 06:57)
 function M.mana(obs, boss, how, foes)
   if (boss.max_power or 0) <= 0 then return false end
   local full = boss.power / boss.max_power
