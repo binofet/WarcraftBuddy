@@ -440,6 +440,9 @@ local function escape(obs)
   end
   if not stranded and (not s.falls or #s.falls < 3 or obs.tick - s.falls[1] > 2400) or obs.in_combat then return false end
   if s.hearth_at and obs.tick - s.hearth_at < 14400 or wb.cooldown(HEARTH_SPELL) > 0 then return false end
+  -- On our way out by a ride or a leave: home is what we are leaving (Dunmir,
+  -- bound for the zeppelin, took the stone back to Tarren Mill, 25 Dec 04:44).
+  if memory.life and (memory.life.ride or type(memory.life.leave) == "table") then return false end
   -- Home where players killed us twice this hour: not there (Duntok's
   -- hearthstone took it back to Tarren Mill, 14:44, 24 Dec).
   do
@@ -703,19 +706,26 @@ M.too_far = too_far   -- for dev/brain-checks/leave_zone.lua
 -- or when going by it is under twice the straight way: Tarren Mill's point
 -- on the road west is further from Brill than the town is, and still the way.
 local function out_by_via(obs, side, target, mem)
-  if mem.via_done then return false end
+  -- Passed, or no way to it: not asked again for ten minutes, and after that
+  -- only from the town's side of it (the test below). Dunmir passed Tarren
+  -- Mill's point, took its hearthstone back to the town, and its walk to the
+  -- tower was refused the straight way (25 Dec 04:44). An older `true` from
+  -- before a reload is asked again.
+  local done = mem.via_done
+  if type(done) == "number" and obs.tick >= done and obs.tick - done < 2400 then return false end
   local gap = math.sqrt((target.x - obs.x) ^ 2 + (target.y - obs.y) ^ 2)
   for _, hub in ipairs(side.hubs or {}) do
     local v = hub.via
     if v and v.map == obs.map and hub.map == obs.map and target.map == obs.map and
        math.abs(hub.x - obs.x) < 1500 and math.abs(hub.y - obs.y) < 1500 and
+       math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) > 400 and
        (math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < gap - 300 or
         math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) + math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < 2 * gap) then
       if walk(obs, v, 40) == "going" then return true end
       break
     end
   end
-  mem.via_done = true                    -- there, no way to it, or none applies
+  mem.via_done = obs.tick                -- there, no way to it, or none applies
   return false
 end
 M.out_by_via = out_by_via   -- for dev/brain-checks/leave_zone.lua

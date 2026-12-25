@@ -98,4 +98,83 @@ n = hunter(250, false)
 expect(n == 0, "250 yards out, no errand begun: not asked", n)
 n = hunter(450, true)
 expect(n == 0, "450 yards out: not asked", n)
+-- 8, 9. The tame itself (dgh, Tirisfal, 2026-12-25 04:23: Ragsyn pressed
+-- Tame Beast, the bat struck him, and the fight's own shots ended the tame).
+-- The tamer presses nothing while the channel lasts; the leader leaves a
+-- tameable beast on a member that says "taming" alone.
+local function tame_fight(who, channel, word)
+  said = {}
+  for k in pairs(inc) do inc[k] = nil end
+  local called = {}
+  wb = setmetatable({ name = who, log = function(s) said[#said + 1] = s end, move_to = function() return true end,
+    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+    spawns = function() return {} end, channeling = function() return channel and 1515 or nil end,
+    spell = function(id) return id == 1515 and { name = "Tame Beast", id = 1515 } or nil end,
+    creature = function() return { tameable = true, type = 1, rank = 0 } end, combo_points = function() return 0 end },
+    { __index = function(_, k) return function() called[k] = (called[k] or 0) + 1 end end })
+  memory = { shop = false }
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance bfd")
+  memory.shop, memory.woke = false, "used"
+  local meet = include("instances").instances.bfd.outside.meet
+  local me = who == "Ragsyn" and "000000000000015A" or "0000000000000156"
+  local bat = { guid = "F130000611003FA1", entry = 1553, name = "Greater Duskbat", level = 7, health = 150, max_health = 150, hostile = true, dead = false,
+                unit_flags = 0, target = "000000000000015A", x = meet.x + 6, y = meet.y, z = meet.z, distance = 6, in_combat = true, attackable = true }
+  local party
+  if who == "Ragsyn" then
+    party = { { name = "Ragdan", guid = "0000000000000156", online = true, in_view = true, health = 900, max_health = 900, power = 100, max_power = 100,
+                power_type = 1, dead = false, distance = 5, level = 27, x = meet.x - 5, y = meet.y, z = meet.z } }
+  else
+    party = { { name = "Ragsyn", guid = "000000000000015A", online = true, in_view = true, health = 880, max_health = 900, power = 100, max_power = 100,
+                power_type = 0, dead = false, distance = 5, level = 27, x = meet.x + 5, y = meet.y, z = meet.z } }
+  end
+  for tick = 1, 24 do
+    memory.now = tick / 4
+    if who == "Ragsyn" then
+      on_message("ragdan", string.format("st ready 1 %.1f %.1f %.1f - %.1f %.1f %.1f - 0 0 0", meet.x, meet.y, meet.z, meet.x, meet.y, meet.z))
+    else
+      on_message("ragsyn", string.format("hi 1 dps 0 0 0 1 0 0 - 0 1000 - %s - 0.0 h", word))
+    end
+    decide({ tick = tick, time = tick / 4, guid = me, map = 1, x = meet.x, y = meet.y, z = meet.z, facing = 0, health = 880, max_health = 900,
+             power = 100, max_power = 100, power_type = who == "Ragsyn" and 0 or 1, level = 27, class = who == "Ragsyn" and 3 or 1, money = 1000,
+             free_slots = 20, items = {}, units = { bat }, objects = {}, party = party, errands = {}, presses = {}, auras = {}, in_combat = true,
+             moving = false, move_remaining = 0, dead = false, ghost = false })
+  end
+  local n = 0
+  for k, v in pairs(called) do if string.find(k, "^cast") or string.find(k, "^attack") or string.find(k, "^target") then n = n + v end end
+  return n
+end
+n = tame_fight("Ragsyn", false)
+expect(n > 0, "a bat on the hunter, no channel: fought", n)
+n = tame_fight("Ragsyn", true)
+expect(n == 0, "the hunter channelling Tame Beast with the bat on it: nothing pressed", n)
+n = tame_fight("Ragdan", false, "0")
+expect(n > 0, "a bat on a member that is not taming: the leader fights it", n)
+n = tame_fight("Ragdan", false, "1")
+expect(n == 0, "a tameable bat on the member that says taming: left alone", n)
+-- 10. A member takes the leader's instance (dgh 2026-12-25 04:40: ordered
+-- to the Library by a word to the leader alone, the four stood at the
+-- Graveyard's door with the leader inside the Library); the leader says it.
+do
+  said = {}
+  for k in pairs(inc) do inc[k] = nil end
+  local told = {}
+  wb = setmetatable({ name = "Ragsyn", log = function(s) said[#said + 1] = s end, move_to = function() return true end,
+    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+    spawns = function() return {} end, tell = function(_, text) told[#told + 1] = tostring(text) end }, { __index = function() return none end })
+  memory = { shop = false }
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance smgy")
+  on_message("ragmir", "in smlib")
+  expect(memory.instance == "smgy", "another member's word: not taken", tostring(memory.instance))
+  on_message("ragdan", "in nosuch")
+  expect(memory.instance == "smgy", "an instance we do not know: not taken", tostring(memory.instance))
+  on_message("ragdan", "in")
+  expect(memory.instance == "smgy", "the word alone: not taken, no error", tostring(memory.instance))
+  on_message("ragdan", "in smgy")
+  expect(not has("the leader's"), "the leader on ours: nothing said")
+  on_message("ragdan", "in smlib")
+  expect(memory.instance == "smlib" and has("instance smlib: the leader's, ours was smgy"), "the leader on another: taken, said",
+         tostring(memory.instance) .. " | " .. table.concat(said, " | "))
+end
 if bad > 0 then error("failed: " .. bad) end

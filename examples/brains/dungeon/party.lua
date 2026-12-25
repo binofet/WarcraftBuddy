@@ -84,6 +84,24 @@ local function say(obs, text)
   wb.log(string.format("DG %.1f %s", obs.time, text))
 end
 
+-- How far from an instance's door a walk to it is the party's own: 1,500
+-- yards, or 200 past the farthest inn the row names to bind at on the
+-- door's map. Beyond it the party asks to be placed.
+local function door_walk(here)
+  local limit = 1500
+  local out = type(here) == "table" and here.outside
+  local inns = type(here) == "table" and type(here.hearth_out) == "table" and here.hearth_out.inn
+  if type(inns) == "table" and type(out) == "table" and (out.meet or out.door) then
+    local d = out.meet or out.door
+    for _, p in pairs(inns) do
+      if type(p) == "table" and p.map == out.map and type(p.x) == "number" and type(p.y) == "number" then
+        limit = math.max(limit, math.sqrt((p.x - d.x) ^ 2 + (p.y - d.y) ^ 2) + 200)
+      end
+    end
+  end
+  return limit
+end
+
 local function count(what, n)
   memory.run[what] = (memory.run[what] or 0) + (n or 1)
 end
@@ -541,15 +559,7 @@ local function no_way_on_foot(obs, place, why)
     -- that inn is the party's own: the limit is 200 yards past the farthest
     -- such inn on the door's map (Thrall, 2026-12-25 03:14: a five placed
     -- at Ratchet's inn binds and walks the 1,480 yards to the Caverns).
-    local far_limit = 1500
-    local inns = type(here.hearth_out) == "table" and here.hearth_out.inn
-    if type(inns) == "table" and out and (out.meet or out.door) then
-      for _, p in pairs(inns) do
-        if type(p) == "table" and p.map == out.map and type(p.x) == "number" and type(p.y) == "number" then
-          far_limit = math.max(far_limit, field.gap({ x = p.x, y = p.y }, { x = (out.meet or out.door).x, y = (out.meet or out.door).y }) + 200)
-        end
-      end
-    end
+    local far_limit = door_walk(here)
     if not c.no and out and out.map == obs.map and straight > far_limit and
        ((out.door and field.gap(place, out.door) < 3) or (out.meet and field.gap(place, out.meet) < 3)) then
       local fa = memory.far_ask
@@ -1799,6 +1809,28 @@ end
 -- target or one to taunt (dga Gnomeregan 2026-12-24 18:37:13: the tank on a
 -- Dark Iron Land Mine, and Taunt pressed on mines 11 times in 70 presses;
 -- Thrall). With nothing else in the fight the list stays as it is.
+-- The beast one of us is taming is no foe of ours: a tameable beast whose
+-- target is a member that said "taming" within fifteen seconds and stands
+-- above half its health. Anything else on that member is fought as ever.
+local function spare_tamed(obs, foes)
+  local tamers
+  for _, m in ipairs(obs.party or {}) do
+    local h = type(memory.heard) == "table" and memory.heard[string.lower(m.name or "")]
+    if type(h) == "table" and h.taming and type(h.time) == "number" and obs.time - h.time < 15 and m.guid and
+       not m.dead and (m.max_health or 0) > 0 and (m.health or 0) / m.max_health > 0.5 then
+      tamers = tamers or {}
+      tamers[m.guid] = true
+    end
+  end
+  if not tamers then return foes end
+  local kept = {}
+  for _, u in ipairs(foes) do
+    local kind = tamers[u.target] and type(u.entry) == "number" and u.entry > 0 and rawget(wb, "creature") and wb.creature(u.entry)
+    if not (type(kind) == "table" and kind.tameable and kind.type == 1) then kept[#kept + 1] = u end
+  end
+  return kept
+end
+
 local function unplanted(obs, foes)
   local nf = here and here.not_foes
   if type(nf) ~= "table" or #foes == 0 then return foes end
@@ -2636,6 +2668,11 @@ local function broadcast(obs)
   tell_all(string.format("st %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %s %d %d %d", memory.phase or "travel", obs.map,
                          obs.x, obs.y, obs.z, memory.target or "none", a.x, a.y, a.z, memory.sleeper or "none", memory.shop and 1 or 0,
                          memory.big_wait and 1 or 0, memory.retreat and 1 or 0))
+  -- Which instance we are on, every ten seconds: a member that kept another
+  -- over a restart takes ours (dgh 2026-12-25 04:40: sent to the Library
+  -- by an order to the leader alone, the four stood at the Graveyard's door
+  -- three minutes with the leader inside the Library).
+  if party.instance and obs.tick % 40 == 0 then tell_all("in " .. tostring(party.instance)) end
 end
 
 -- Members who can be here: heard from lately, on one of our two maps. Once
@@ -5080,7 +5117,30 @@ local function shopping(obs)
   if lacking or small then memory.start_shop = nth keep_shopped(obs.time) end
   -- Then on to who sells water and ammunition, if that is not far from the smith.
   local stops = {}
-  local function add(p) if p then stops[#stops + 1] = { x = p.x, y = p.y, z = p.z } end end
+  -- A round begun within the door's walk does not end beyond it: a stop
+  -- farther from the door than a walk to it may be is left for a town
+  -- (dg3h 2026-12-25: bound at the Crossroads, 540 yards from the Caverns,
+  -- its round went stop by stop to Razor Hill's trainers and ended 1,994
+  -- yards off, asking to be placed; Thrall: yes to a limit from the door).
+  local door, walk
+  do
+    local row = here
+    local out = type(row) == "table" and row.outside
+    local d = type(out) == "table" and out.map == obs.map and (out.meet or out.door)
+    if type(d) == "table" and type(d.x) == "number" and type(d.y) == "number" then
+      local limit = door_walk(row)
+      if field.gap(obs, d) <= limit then door, walk = d, limit end
+    end
+  end
+  local function add(p, what)
+    if not p then return false end
+    if door and field.gap(p, door) > walk then
+      say(obs, string.format("%s is %.0f yards from the door, over %.0f: left for a town", what or "a stop", field.gap(p, door), walk))
+      return false
+    end
+    stops[#stops + 1] = { x = p.x, y = p.y, z = p.z }
+    return true
+  end
   -- Drink within 600 yards of the smith: at Sentinel Hill the innkeeper is 448 off, and the
   -- Deadmines party bought none from 300 (20:29, Degmir and Degvar short of a run's worth).
   if string.find(kinds, "d", 1, true) then add(camp.shop_for(obs, place, 600, "d")) end
@@ -5106,7 +5166,11 @@ local function shopping(obs)
   end
   for cls, who in pairs(classes) do
     local p = camp.trainer_for(obs, cls, place, 2500)
-    if p then add(p) need = true else say(obs, "no trainer for " .. who .. " within 2500 yards of the smith") end
+    if p then
+      if add(p, "the trainer for " .. who) then need = true end
+    else
+      say(obs, "no trainer for " .. who .. " within 2500 yards of the smith")
+    end
   end
   -- A hunter of ours with no pet (it says "h"): the last stop is where
   -- beasts it may tame stand, the nearest within 1,500 yards of us with a
@@ -6308,7 +6372,20 @@ function decide(obs)
   calm(obs)
   memory.inside_map = here.map
   if obs.map == here.map then camp.heel(obs) end
-  local foes = with_summoners(obs, unplanted(obs, field.engaged(obs, field.ours(obs))))
+  -- Taming is a channel of twenty seconds with the beast striking the
+  -- tamer: the tamer presses nothing of its own until it is over, and the
+  -- rest of us leave that beast alone (dgh, Tirisfal, 2026-12-25 04:23:
+  -- Ragsyn pressed Tame Beast, the bat struck him, and the fight's own
+  -- Auto Shot and Concussive Shot ended the tame; three bats so).
+  if rawget(class, "taming") and obs.max_health and obs.max_health > 0 and obs.health / obs.max_health > 0.5 then
+    local ok, at_it = pcall(class.taming, obs)
+    if ok and at_it then
+      memory.taming_out = obs.tick
+      memory.branch = "taming"
+      return
+    end
+  end
+  local foes = with_summoners(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs)))))
   if leading and party.escort then hear_frames(obs) end
   -- Held after a second wipe at one place: we defend ourselves, nothing more.
   if leading and memory.halt then
@@ -6359,6 +6436,12 @@ function on_message(peer, text)
                       z = tonumber(words[6]), target = words[7],
                       anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) }, sleeper = words[11], shop = words[12] == "1",
                       full = words[13] == "1", retreat = words[14] == "1" }
+  elseif words[1] == "in" and party and peer == party[1] and not leading then
+    local key = words[2]
+    if type(key) == "string" and key ~= party.instance and type(data.instances[key]) == "table" and type(memory.run) == "table" then
+      wb.log(string.format("DG %.1f instance %s: the leader's, ours was %s", memory.now or 0, key, tostring(party.instance)))
+      set_instance(key)
+    end
   elseif words[1] == "down" and leading and here and memory.run then
     local entry = tonumber(words[2])
     memory.run.down = memory.run.down or {}

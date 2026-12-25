@@ -1266,8 +1266,211 @@ local function own(e)
   return type(e.guid) == "string" and string.sub(e.guid, 1, 4) == "f140" and not e.hostile
 end
 
+-- A burn: for some seconds every damage cooldown is pressed as it comes ready
+-- (the owner, 25 Dec: Ayamiss lands at 70% and the landing kills more the
+-- longer she was in the air, so the first 30% is a race; until then no policy
+-- pressed a damage cooldown at all). The caller starts it with
+-- class.burn(obs, seconds): a leader's word passed down, or a policy's own
+-- judgment at a boss pull. It ends by time. Outside a burn nothing changes.
+--
+-- BURN[class id] lists what a class presses, in order, one a tick, each only
+-- if the spellbook has it (never assumed from a talent):
+--   name  the spell
+--   on    whom: nil ourselves, "enemy", or a function(c, e) giving the unit
+--         (nil: not now)
+--   when  a function(c, e): only when true
+--   gcd   true for one that takes the global cooldown (the rest are pressed
+--         between two casts)
+--   healing  true for one a healer presses too, between heals (class.support)
+-- Before the rows, a class file's own M.burn(c, e) is asked, where it has one:
+-- true when it pressed something (a stance first, a press that reads combo
+-- points: what a row cannot say). Its presses are its own to log.
+-- After the class's own, for everyone: the racials, both trinkets with a use
+-- effect, one damage elixir if carried, and under 30% mana a mana potion,
+-- gem or rune rather than slowing down.
+local function cooling(name, over)
+  local id = c.known(name)
+  return id ~= nil and wb.cooldown(id) > over
+end
+-- For Power Infusion: a mage or warlock of ours in reach, and the same one
+-- each time (memory.burn_pi) while it is there. One of our own group before
+-- one of the raid's other groups (Thrall, 25 Dec: four raid priests, each
+-- gives it to a caster of its own group), then the one with the most mana,
+-- then the lower guid. Ourselves when there is none.
+local function top_caster(c)
+  local best, kept
+  local function before(u, v)
+    if (u.in_party and true or false) ~= (v.in_party and true or false) then return u.in_party and true or false end
+    if (u.max_power or 0) ~= (v.max_power or 0) then return (u.max_power or 0) > (v.max_power or 0) end
+    return tostring(u.guid) < tostring(v.guid)
+  end
+  for _, u in ipairs(obs.units) do
+    if u.is_player and u.hostile == false and not u.dead and (u.class == 8 or u.class == 9) and u.distance <= 30 and (u.in_party or u.in_raid) then
+      if u.guid == memory.burn_pi then kept = u end
+      if not best or before(u, best) then best = u end
+    end
+  end
+  best = kept or best
+  if best then memory.burn_pi = best.guid end
+  return best or "self"
+end
+local function pet_out() return wb.pet and wb.pet() ~= nil end
+-- Standing in front for a group: nothing that makes the blows land harder.
+local function not_tanking() return not c.has("Defensive Stance") end
+local BURN = {
+  -- Warrior. Death Wish raises the damage taken by a fifth: never on a tank.
+  -- Recklessness wants Berserker Stance first: warrior.lua's M.burn presses it.
+  [1] = { { name = "Bloodrage", when = function() return c.hp > 0.35 and c.power < 500 end }, { name = "Berserker Rage", gcd = true },
+          { name = "Death Wish", gcd = true, when = not_tanking } },
+  [2] = { { name = "Avenging Wrath" } },                                                                         -- paladin: costs a tank nothing
+  -- Rogue. Cold Blood waits for a full Eviscerate: rogue.lua's M.burn presses it.
+  [4] = { { name = "Adrenaline Rush", gcd = true, when = function() return c.power < 60 end }, { name = "Blade Flurry", gcd = true },
+          { name = "Killing Spree", on = "enemy", gcd = true } },
+  [3] = { { name = "Rapid Fire" }, { name = "Bestial Wrath", when = pet_out },                                   -- hunter
+          { name = "Readiness", when = function() return cooling("Rapid Fire", 30) and not c.has("Rapid Fire") end } },
+  [5] = { { name = "Power Infusion", on = top_caster, gcd = true, healing = true }, { name = "Inner Focus" },                     -- priest
+          { name = "Shadowfiend", on = "enemy", gcd = true } },
+  [7] = { { name = "Bloodlust", when = function() return not c.has("Sated") end },                                -- shaman
+          { name = "Heroism", when = function() return not c.has("Exhaustion") end },
+          { name = "Elemental Mastery" }, { name = "Feral Spirit", gcd = true } },
+  [8] = { { name = "Arcane Power" }, { name = "Icy Veins" }, { name = "Combustion" }, { name = "Presence of Mind" },   -- mage
+          { name = "Mirror Image", gcd = true },
+          { name = "Cold Snap", when = function() return cooling("Icy Veins", 20) and not c.has("Icy Veins") end } },
+  [9] = { { name = "Amplify Curse" }, { name = "Metamorphosis", gcd = true },                                    -- warlock
+          { name = "Demonic Empowerment", when = pet_out } },
+  [11] = { { name = "Berserk" } },                                                                               -- druid: and no shifting out (druid.lua)
+}
+local RACIALS = { "Berserking", "Blood Fury" }
+-- Damage elixirs, by item, the first carried one a class may use: Greater
+-- Arcane Elixir 13454, Elixir of Shadow Power 9264, of Frost Power 17708, of
+-- Greater Firepower 21546, of the Mongoose 13452.
+-- Melee: of the Mongoose, then of Giants 9206.
+local ELIXIRS = { [1] = { 13452, 9206 }, [2] = { 9206 }, [4] = { 13452 }, [3] = { 13452 }, [5] = { 13454, 9264 }, [7] = { 13454 }, [8] = { 13454, 17708, 21546 }, [9] = { 9264, 13454, 21546 }, [11] = { 13454 } }
+-- A trinket whose use is a way out, not damage, is left for its own moment.
+local function way_out(f)
+  local n = f and f.name or ""
+  return n == "PvP Trinket" or n == "Every Man for Himself" or string.find(n, "Insignia", 1, true) ~= nil or string.find(n, "Medallion", 1, true) ~= nil
+end
+local function burn_state()
+  local b = memory.burn
+  if type(b) ~= "table" or type(b.on) ~= "number" or type(b.till) ~= "number" then return nil end
+  if obs.tick < b.on or obs.tick >= b.till then return nil end
+  return b
+end
+-- What restores the most mana among what we carry and may use now: a potion,
+-- a mage's gem, a rune; told by its use spell (effect 30 gives power).
+local function mana_item()
+  local best, most
+  for _, item in ipairs(holdings(obs)) do
+    local kind = not item.worn and item.entry and M.item(item.entry)
+    if kind and kind.class == 0 and kind.use_spell and (kind.required_level or 0) <= obs.level then
+      local f = wb.spell(kind.use_spell)
+      local gives = 0
+      for i = 1, 3 do if f and f.effects[i] == 30 then gives = gives + math.max(f.points[i], 1) end end
+      if gives > 0 and wb.cooldown(kind.use_spell) <= 0 and (not best or gives > most) then best, most = item, gives end
+    end
+  end
+  return best
+end
+-- `healing`: a healer between heals takes the mana only; its trinkets are its own.
+local function burn_items(b, healing)
+  if not wb.use_item then return false end
+  b.used = type(b.used) == "table" and b.used or {}
+  local function use(item, what)
+    local at = b.used[item.guid]
+    if at and obs.tick >= at and obs.tick - at < 80 then return false end   -- pressed lately: refused, or on its way
+    b.used[item.guid] = obs.tick
+    wb.use_item(item.guid)
+    wb.log("BURN: " .. what)
+    return true
+  end
+  local all = holdings(obs)
+  for _, item in ipairs(healing and {} or all) do
+    if item.worn and item.inventory_type == 12 and (item.use_spell or 0) ~= 0 and wb.cooldown(item.use_spell) <= 0 and
+       not way_out(fact(item.use_spell)) and use(item, (item.entry and wb.item_name and wb.item_name(item.entry)) or "a trinket") then return true end
+  end
+  if not b.elixir and not healing then
+    for _, entry in ipairs(ELIXIRS[obs.class] or {}) do
+      for _, item in ipairs(all) do
+        if not item.worn and item.entry == entry then
+          local kind = M.item(entry)
+          local f = kind and kind.use_spell and fact(kind.use_spell)
+          b.elixir = true                           -- one a burn, taken or not
+          if f and not c.has(f.name) and use(item, f.name) then return true end
+        end
+      end
+    end
+  end
+  -- One at a time: three seconds for the first to show in our mana.
+  if obs.power_type == 0 and c.mana < 0.3 and not (b.drank and obs.tick >= b.drank and obs.tick - b.drank < 12) then
+    local item = mana_item()
+    if item then b.drank = obs.tick end
+    if item and use(item, "mana at " .. math.floor(c.mana * 100) .. "%: " .. ((item.entry and wb.item_name and wb.item_name(item.entry)) or "a potion")) then return true end
+  end
+  return false
+end
+-- One press of a burn, if there is one to make now. True when this tick is spent.
+local function burn_press(e)
+  local b = burn_state()
+  c.burn = b ~= nil
+  if not b or c.waiting or is_mounted() or hidden() then return false end
+  local cls = e and class_of()
+  if cls and type(cls.burn) == "function" and cls.burn(c, e) then return true end
+  for _, row in ipairs(BURN[obs.class] or {}) do
+    if (e or row.healing) and c.known(row.name) and not c.has(row.name) and (not row.when or row.when(c, e)) then
+      local on = row.on
+      if on == "enemy" then on = e elseif type(on) == "function" then on = on(c, e) end
+      if (row.on == nil or on ~= nil) and c.cast(row.name, on, row.gcd and nil or { off_gcd = true }) then
+        wb.log("BURN: " .. row.name)
+        return true
+      end
+    end
+  end
+  for _, name in ipairs(RACIALS) do
+    if e and c.known(name) and not c.has(name) and c.cast(name, nil, { off_gcd = true }) then
+      wb.log("BURN: " .. name)
+      return true
+    end
+  end
+  return burn_items(b, e == nil)
+end
+-- Starts a burn of that many seconds, or lengthens the one that is on.
+function M.burn(o, seconds)
+  if type(o) ~= "table" or type(seconds) ~= "number" or seconds <= 0 then return false end
+  local till = o.tick + math.floor(math.min(seconds, 600) * 4)
+  -- One that is on: lengthened, and no more (a raid calls this on every tick
+  -- of a burn with the seconds left; the presses are class.fight's).
+  local b = memory.burn
+  if type(b) == "table" and type(b.on) == "number" and type(b.till) == "number" and o.tick >= b.on and o.tick < b.till then
+    if till > b.till then b.till = till end
+    return true
+  end
+  begin(o, nil)
+  memory.burn = { on = o.tick, till = till }
+  local list = {}
+  for _, row in ipairs(BURN[o.class] or {}) do if c.known(row.name) then list[#list + 1] = row.name end end
+  for _, name in ipairs(RACIALS) do if c.known(name) then list[#list + 1] = name end end
+  for _, item in ipairs(holdings(o)) do
+    if item.worn and item.inventory_type == 12 and (item.use_spell or 0) ~= 0 and not way_out(fact(item.use_spell)) then
+      list[#list + 1] = (item.entry and wb.item_name and wb.item_name(item.entry)) or "a trinket"
+    end
+  end
+  for _, entry in ipairs(ELIXIRS[o.class] or {}) do
+    for _, item in ipairs(holdings(o)) do if not item.worn and item.entry == entry then list[#list + 1] = (wb.item_name and wb.item_name(entry)) or "an elixir" end end
+  end
+  wb.log(string.format("BURN on %d s: pressing %s", math.floor(seconds), #list > 0 and table.concat(list, ", ") or "nothing we have"))
+  return true
+end
+-- The seconds of a burn left, or nil.
+function M.burning(o)
+  local b = memory.burn
+  if type(o) ~= "table" or type(b) ~= "table" or type(b.on) ~= "number" or type(b.till) ~= "number" or o.tick < b.on or o.tick >= b.till then return nil end
+  return (b.till - o.tick) / 4
+end
+
 function M.fight(o, e)
   begin(o, e)
+  c.burn = burn_state() ~= nil
   if own(e) then
     memory.avoid = memory.avoid or {}
     if not memory.avoid[e.guid] then wb.log("fight: " .. tostring(e.guid) .. " is ours or a friendly pet, not a foe; avoided") end
@@ -1297,6 +1500,8 @@ function M.fight(o, e)
   if c.closing and ranged and e.moving and e.targeting_me and e.distance <= reach + 3.5 then c.closing = false end
   if cls.evade and not c.waiting and not is_mounted() and cls.evade(c) then return true end
   pet_fight(e)
+  -- A burn's cooldowns, once the enemy is in reach.
+  if not c.closing and burn_press(e) then return true end
   if not ranged then
     if obs.attack_target ~= e.guid then wb.attack(e.guid)
     -- The server stopped our swing (after a Gouge, a stun, a stealth) and we
@@ -1982,6 +2187,9 @@ function M.support(o)
   if not cls or not cls.support or is_mounted() then return false end
   -- Our own heal is on its way: a step would cancel it, so hold still.
   if c.waiting or (wb.channeling and wb.channeling()) then return holding() end
+  -- A burn on: a healer's part of it (Power Infusion, a mana potion) between heals.
+  c.burn = burn_state() ~= nil
+  if burn_press(nil) then return true end
   if not c.free then return false end
   c.closing = false
   return cls.support(c) or false
