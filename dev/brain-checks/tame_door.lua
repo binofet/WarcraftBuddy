@@ -152,4 +152,29 @@ n = tame_fight("Ragdan", false, "0")
 expect(n > 0, "a bat on a member that is not taming: the leader fights it", n)
 n = tame_fight("Ragdan", false, "1")
 expect(n == 0, "a tameable bat on the member that says taming: left alone", n)
+-- 10. A member takes the leader's instance (dgh 2026-12-25 04:40: ordered
+-- to the Library by a word to the leader alone, the four stood at the
+-- Graveyard's door with the leader inside the Library); the leader says it.
+do
+  said = {}
+  for k in pairs(inc) do inc[k] = nil end
+  local told = {}
+  wb = setmetatable({ name = "Ragsyn", log = function(s) said[#said + 1] = s end, move_to = function() return true end,
+    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+    spawns = function() return {} end, tell = function(_, text) told[#told + 1] = tostring(text) end }, { __index = function() return none end })
+  memory = { shop = false }
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance smgy")
+  on_message("ragmir", "in smlib")
+  expect(memory.instance == "smgy", "another member's word: not taken", tostring(memory.instance))
+  on_message("ragdan", "in nosuch")
+  expect(memory.instance == "smgy", "an instance we do not know: not taken", tostring(memory.instance))
+  on_message("ragdan", "in")
+  expect(memory.instance == "smgy", "the word alone: not taken, no error", tostring(memory.instance))
+  on_message("ragdan", "in smgy")
+  expect(not has("the leader's"), "the leader on ours: nothing said")
+  on_message("ragdan", "in smlib")
+  expect(memory.instance == "smlib" and has("instance smlib: the leader's, ours was smgy"), "the leader on another: taken, said",
+         tostring(memory.instance) .. " | " .. table.concat(said, " | "))
+end
 if bad > 0 then error("failed: " .. bad) end
