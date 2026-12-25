@@ -2240,6 +2240,16 @@ local function sap(obs, pack, others)
     local someone = false
     for _, h in pairs(memory.heard) do if h.sap and obs.time - h.time < 15 and not h.dead then someone = true end end
     if not someone or #pack < 2 then return false end
+    -- A Sap seen brings the whole pack onto the rogue, away from the tank.
+    -- In a pack of six or more that is the run (dgh Gnomeregan 2026-12-24
+    -- 21:49:49-21:51:34: a pack of eleven, the rogue seen, six on him 30
+    -- yards from the tank, four more in five seconds; a wipe, 56 fights
+    -- into a clean run). No Sap there: said once a pull.
+    if #pack >= 6 then
+      memory.sap = { pulls = memory.run.pulls or 0, tick = obs.tick, done = true, mark = memory.sleeper }
+      say(obs, string.format("no sap: a pack of %d; one seen there brings them all onto the rogue", #pack))
+      return false
+    end
     local best, no
     -- From where our rogue stands (Thrall, after dga run 13): not on one
     -- above the rogue's level; not where the way in, to the spot behind it,
@@ -2275,7 +2285,10 @@ local function sap(obs, pack, others)
         -- settle the distance.
         for _, list in ipairs({ pack, others }) do
           for _, other in ipairs(list) do
-            if fine and other.guid ~= unit.guid and other.guid ~= memory.sleeper and type(other.x) == "number" then
+            -- The one marked for the sheep sees too: it is not asleep yet
+            -- (dgh Gnomeregan 2026-12-24 21:49:49: "to sleep on the pull:
+            -- Leprous Assistant", then "rogue seen by Leprous Assistant").
+            if fine and other.guid ~= unit.guid and type(other.x) == "number" then
               local d = field.gap(other, back)
               if d < 9 and faces(other, back) then
                 fine, no = false, string.format("%s %.0f yards from the spot behind %s, facing it", other.name or other.entry, d, unit.name or unit.entry)
