@@ -1859,6 +1859,27 @@ local function unplanted(obs, foes)
   return list
 end
 
+-- Somebody we walk with after a word (a stop with `follow`): what attacks
+-- them is our fight too, though none of us is its target (the Disciple of
+-- Naralex's walk: the cavern's beasts come for him, and he must live).
+local function escorted(obs, foes)
+  local t = memory.chore
+  local who = leading and type(t) == "table" and type(t.following) == "string" and t.following
+  if not who then return foes end
+  local have, added = {}, nil
+  for _, u in ipairs(foes) do have[u.guid] = true end
+  for _, u in ipairs(obs.units or {}) do
+    if u.target == who and u.hostile and not u.dead and (u.health or 0) > 0 and not have[u.guid] and type(u.distance) == "number" and u.distance <= 60 then
+      if not added then
+        added = {}
+        for _, f in ipairs(foes) do added[#added + 1] = f end
+      end
+      added[#added + 1] = u
+    end
+  end
+  return added or foes
+end
+
 -- One that summons and is in combat within 60 yards while we fight is one of
 -- the fight's enemies, whether or not it has any of us as its target: it
 -- attacks nobody and calls the room (dgh Gnomeregan 2026-12-24
@@ -1949,8 +1970,49 @@ local function off_planted(obs)
   return true
 end
 
+-- A foe's long cast that will burst about it: out of its reach until it is
+-- over. From the spell's own facts, for any foe anywhere: a cast of three
+-- seconds or more, an effect that deals damage over fifteen yards or more,
+-- its most at least three tenths of our own health, and we within three
+-- yards of that reach with more than a third of a second of the cast left.
+-- (Arcanist Doan's Detonation: five seconds, 638 to 862 within 30 yards;
+-- the Horde five at 30, 2026-12-25 05:51:54: the priest and the hunter dead
+-- on the same tick 27 seconds into the fight, the mage 17 seconds on, a
+-- wipe.) Straight away from the caster, five yards past the reach.
+local function off_blast(obs, foes)
+  if type(obs.max_health) ~= "number" or obs.max_health <= 0 then return false end
+  local from, fact, most
+  for _, u in ipairs(foes or {}) do
+    if (u.casting_spell or 0) > 0 and (u.cast_remaining or 0) > 0.3 and type(u.x) == "number" and type(u.y) == "number" then
+      local ok, f = pcall(wb.spell, u.casting_spell)
+      if ok and type(f) == "table" and (f.cast_time or 0) >= 3 and type(f.radius) == "number" and f.radius >= 15 and f.radius <= 60 and
+         type(f.effects) == "table" and type(f.points) == "table" then
+        local hit = 0
+        for i = 1, 3 do
+          if f.effects[i] == 2 and type(f.points[i]) == "number" then hit = math.max(hit, f.points[i]) end
+        end
+        if hit >= 0.3 * obs.max_health and field.gap(obs, u) < f.radius + 3 and (not most or hit > most) then from, fact, most = u, f, hit end
+      end
+    end
+  end
+  if not from then return false end
+  if memory.blast_said ~= from.guid .. ":" .. tostring(from.casting_spell) or type(memory.blast_at) ~= "number" or obs.tick - memory.blast_at > 40 or
+     obs.tick < memory.blast_at then
+    say(obs, string.format("out of %s's %s: %.0f within %.0f yards in %.1f s, we are %.0f off with %d health", from.name or "?", tostring(fact.name or from.casting_spell),
+                           most, fact.radius, from.cast_remaining or 0, field.gap(obs, from), obs.health or 0))
+  end
+  memory.blast_said, memory.blast_at = from.guid .. ":" .. tostring(from.casting_spell), obs.tick
+  local dx, dy = obs.x - from.x, obs.y - from.y
+  local d = math.sqrt(dx * dx + dy * dy)
+  if d < 0.5 then dx, dy, d = 1, 0, 1 end
+  local reach = fact.radius + 5
+  go(obs, { x = from.x + dx / d * reach, y = from.y + dy / d * reach, z = obs.z }, "out of a blast")
+  return true
+end
+
 local function tank_fight(obs, foes)
   if off_planted(obs) then return end
+  if off_blast(obs, foes) then return end
   local target = loose(obs, foes) or find(foes, memory.target) or foes[1]
   if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and
      camp.press(obs, "Defensive Stance") then return end
@@ -2194,6 +2256,7 @@ end
 
 local function member_fight(obs, foes, role, orders)
   if off_planted(obs) then return end
+  if off_blast(obs, foes) then return end
   -- Our rogue, seen going in to Sap: back to the tank at once, who comes to
   -- meet us (Thrall, after dga run 13: four on Degbel 27-38 yards from the
   -- tank, twice). Twenty seconds at most; not when the Sap held.
@@ -3932,6 +3995,42 @@ local function talk(obs, stop)
   local t = memory.chore
   if not t or t.name ~= stop.name then t = { name = stop.name, tries = 0, walk = 0 } memory.chore = t end
   if opened then say(obs, "done: " .. stop.name) return false end
+  -- A word that sets somebody walking (`follow`): we go with them, six yards
+  -- off, and fight what comes for them (escorted(), below), until the
+  -- creature `till` stands alive in view, they are dead or out of sight a
+  -- minute, or twenty minutes are over.
+  if t.chosen and stop.follow then
+    memory.waited = obs.tick
+    local till
+    for _, u in ipairs(obs.units) do
+      if stop.till and u.entry == stop.till and not u.dead and (u.health or 0) > 0 then till = u end
+    end
+    if till then
+      say(obs, string.format("done: %s; %s is here, %.0f yards off", stop.name, till.name or tostring(stop.till), till.distance or 0))
+      return false
+    end
+    if obs.tick - t.chosen > 4800 then
+      say(obs, string.format("cannot do %s: twenty minutes with them and no end to it", stop.name))
+      return false
+    end
+    if not npc then
+      t.lost = t.lost or obs.tick
+      if obs.tick - t.lost > 240 then
+        say(obs, string.format("cannot do %s: out of sight a minute (dead, or gone on without us)", stop.name))
+        return false
+      end
+      return true
+    end
+    t.lost, t.following = nil, npc.guid
+    if (npc.distance or 0) > 8 then
+      -- The client's own approach: ours sets a target aside that is no
+      -- nearer after two tries, and one who walks ahead of us never is.
+      if not obs.moving or obs.tick % 8 == 0 then (rawget(wb, "raw_approach") or wb.approach)(npc.guid, 5) end
+    elseif obs.moving and (npc.distance or 0) < 4 then
+      wb.stop()
+    end
+    return true
+  end
   if t.chosen then
     if obs.tick - t.chosen < 360 then
       if obs.tick - t.chosen == 120 then say(obs, "waiting on " .. stop.name .. ": the door is still shut") end
@@ -4511,7 +4610,9 @@ local function clear(obs, foes, goal)
   form(obs)
   -- Gone back for one boss: when its stop is over, not the stops after it again.
   if type(memory.run.backing) == "number" and memory.stop ~= memory.run.backing then
-    memory.run.backing, memory.stop = nil, #here.stops + 1
+    -- Gone back in passing (below): on from the stop we were at.
+    local resume = type(memory.run.resume) == "number" and memory.run.resume >= 1 and memory.run.resume <= #here.stops + 1 and memory.run.resume
+    memory.run.backing, memory.run.resume, memory.stop = nil, nil, resume or #here.stops + 1
   end
   local stop = goal or here.stops[memory.stop]
   -- Only what would notice us walking by. Outside, where the dead come back
@@ -4668,6 +4769,49 @@ local function clear(obs, foes, goal)
     return
   end
   if not goal and stop and doors(obs) then return end
+  -- A boss of an earlier stop, not found at its places, seen alive as we
+  -- pass (Kresh swims the Caverns' water: dg4a 2026-12-25 05:24, "no Kresh
+  -- at any of its places, going on", and the pass back from the upper level
+  -- has no way to him; Thrall: a search by sight along his water, 150
+  -- yards, as the party passes). Back for it now, once a boss a run, then
+  -- on from the stop we were at.
+  if not goal and stop and type(memory.stop) == "number" and memory.stop > 1 and memory.run.backing == nil and obs.tick % 8 == 0 then
+    local passed = type(memory.run.passed) == "table" and memory.run.passed or {}
+    memory.run.passed = passed
+    local owed
+    for i = 1, math.min(memory.stop - 1, #here.stops) do
+      local s = here.stops[i]
+      if s.boss and not (memory.run.down and memory.run.down[s.boss]) and not passed[i] then
+        owed = owed or {}
+        owed[s.boss] = i
+      end
+    end
+    if owed then
+      local seen
+      local function look(list)
+        for _, u in ipairs(type(list) == "table" and list or {}) do
+          if type(u) == "table" and owed[u.entry] and not u.dead and (u.health or 0) > 0 and type(u.distance) == "number" and u.distance <= 150 and
+             (not seen or u.distance < seen.distance) then seen = u end
+        end
+      end
+      look(obs.units)
+      if not seen and rawget(wb, "foes") then
+        local ok, far = pcall(wb.foes, 150)
+        if ok then look(far) end
+      end
+      if seen then
+        local i = owed[seen.entry]
+        passed[i] = true
+        memory.run.backing, memory.run.resume = i, memory.stop
+        memory.stop, memory.nearing, memory.await, memory.gave_up_at = i, nil, nil, nil
+        -- Sought at once, where it was seen: not at its stop's places again.
+        memory.seek = { stop = i, since = obs.tick, points = { { x = seen.x, y = seen.y, z = seen.z or obs.z } } }
+        say(obs, string.format("%s seen in passing, %.0f yards off at %.0f %.0f: back for it now (stop %d), then on",
+                               here.stops[i].name or "?", seen.distance, seen.x or 0, seen.y or 0, i))
+        return
+      end
+    end
+  end
   if not stop and party.once then   -- a player's own copy: the run ends here
     if not memory.run.done then
       finish_run(obs)
@@ -4695,7 +4839,8 @@ local function clear(obs, foes, goal)
     set_phase(obs, "leave")
     return through(obs, here.exit, here.stops[1], "out: no stops left")
   end
-  if not goal and stop.talk and near(obs, stop, 20) then
+  if not goal and stop.talk and (near(obs, stop, 20) or stop.follow and type(memory.chore) == "table" and memory.chore.name == stop.name and
+                                 memory.chore.chosen) then
     if talk(obs, stop) then return end
     memory.stop, memory.chore = memory.stop + 1, nil
     return
@@ -6404,7 +6549,7 @@ function decide(obs)
       return
     end
   end
-  local foes = with_summoners(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs)))))
+  local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs))))))
   if leading and party.escort then hear_frames(obs) end
   -- Held after a second wipe at one place: we defend ourselves, nothing more.
   if leading and memory.halt then

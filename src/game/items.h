@@ -12,7 +12,7 @@ struct HeldItem {
   uint64_t guid = 0;
   uint32_t entry = 0, count = 1, durability = 0, max_durability = 0;
   uint8_t bag = 255;   // 255: the character itself (equipment and backpack); 19-22: a bag.
-  uint8_t slot = 0;    // On the character: 0-18 worn, 19-22 bags, 23-38 backpack.
+  uint8_t slot = 0;    // On the character: 0-18 worn, 19-22 bags, 23-38 backpack, 86-117 key ring.
   bool worn() const { return bag == 255 && slot < 19; }
   bool is_bag() const { return bag == 255 && slot >= 19 && slot < 23; }
 };

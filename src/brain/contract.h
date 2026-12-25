@@ -127,7 +127,7 @@ struct ObsItem {            // 32 bytes
   uint32_t sell_price;      // Copper each; 0 until the server has described the item.
   uint32_t use_spell;       // What using it casts; 0 for none or not yet known.
   uint16_t count;
-  uint8_t bag, slot;        // Bag 255: on the character (slot 0-18 worn, 19-22 bags, 23-38 backpack).
+  uint8_t bag, slot;        // Bag 255: on the character (slot 0-18 worn, 19-22 bags, 23-38 backpack, 86-117 key ring).
   uint8_t worn;
   uint8_t inventory_type;   // 0: cannot be worn.
   uint8_t quality;
@@ -316,6 +316,7 @@ enum ActionKind : uint8_t {
   kStandState = 70,    // spell: 0 stand, 1 sit. The server stands us again when we move.
   kSwimTo = 90,        // x, y, z: straight through water to a point in it
   kSplitItem = 91, // guid: a stack we hold; param: how many to move into an empty bag slot as a new stack.
+  kResetInstances = 92, // the portrait menu's "reset all instances": the leader's, outside, for dungeons not saved
   kGossipSelect = 55,  // guid: the creature; spell: the option's index from its last menu
   kActionKinds = 58
 };

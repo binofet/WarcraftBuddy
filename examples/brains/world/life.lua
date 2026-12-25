@@ -721,6 +721,18 @@ local function out_by_via(obs, side, target, mem)
        math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) > 400 and
        (math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < gap - 300 or
         math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) + math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < 2 * gap) then
+      -- A point before it (via.first), for those who would reach the way
+      -- point by worse ground than the town does: from south of Tarren Mill
+      -- the client's route to the road point runs through Southshore, whose
+      -- guards are 45 (Duntok and Dunmir, refused, 25 Dec 05:17). Passed once
+      -- in ten minutes, and only from further off the way point than it is.
+      local f = v.first
+      local fd = type(mem.via_first) == "number" and obs.tick >= mem.via_first and obs.tick - mem.via_first < 2400
+      if f and not fd and f.map == obs.map and
+         math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) > math.sqrt((v.x - f.x) ^ 2 + (v.y - f.y) ^ 2) + 100 then
+        if walk(obs, f, 40) == "going" then return true end
+        mem.via_first = obs.tick           -- there, or no way to it: on to the way point
+      end
       if walk(obs, v, 40) == "going" then return true end
       break
     end

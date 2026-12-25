@@ -83,6 +83,13 @@ Holdings holdings(const World& world, uint64_t self) {
       }
     }
   }
+  // The key ring: slots 86 to 117 on the character (after the backpack come the bank's 28 slots, its
+  // 7 bags and 12 buy-back slots). A looted key goes there, not to a bag: the Scarlet Key was held
+  // and nothing knew it (dga, 25 Dec 2026). Never free slots: nothing but keys can go in them.
+  for (uint8_t slot = 86; slot < 118; ++slot) {
+    uint64_t guid = me->u64(static_cast<uint16_t>(field::PLAYER_INV_SLOTS + 2 * slot));
+    if (guid) add(guid, 255, slot);
+  }
   return out;
 }
 
