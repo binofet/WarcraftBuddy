@@ -1029,6 +1029,7 @@ local function specials(obs, foes)
     -- Turned to her first: both hunters' shots were refused (reason 134), she at 2.0 and 2.2
     -- radians off the way they faced, and she raged from 20% to 3% (25 Dec 07:18).
     if obs.tick - memory.raging >= turn * 2 and raging.distance < 34 then
+      if obs.moving then stand(obs) end      -- a step still under way would turn him off her again
       if rawget(wb, "face_unit") then wb.face_unit(raging.guid) end
       if camp.press(obs, "Tranquilizing Shot", raging.guid) then return true end
     end
