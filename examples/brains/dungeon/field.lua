@@ -80,11 +80,21 @@ local function spin_of(spell)
   SPIN[spell] = found
   return found
 end
+-- All of a unit's auras: a unit in the frame shows only its first four, and
+-- on a boss those are our own curses and sunders (Herod, 2026-12-25
+-- 07:45:19: his Whirlwind in slot 8, behind Curse of Agony, Shadow Word:
+-- Pain, two Shadow Embraces and Sunder Armor; nobody stepped out, a fourth
+-- wipe). wb.auras gives them all.
+local function auras_of(unit)
+  local ok, list = pcall(wb.auras, unit.guid)
+  if ok and type(list) == "table" then return list end
+  return type(unit.auras) == "table" and unit.auras or {}
+end
 function M.spinning(obs, foes)
   local from, fact
   for _, u in ipairs(foes or {}) do
-    if type(u.auras) == "table" and type(u.x) == "number" and type(u.y) == "number" then
-      for _, a in ipairs(u.auras) do
+    if type(u.x) == "number" and type(u.y) == "number" then
+      for _, a in ipairs(auras_of(u)) do
         local s = type(a) == "table" and type(a.spell) == "number" and spin_of(a.spell)
         if s and M.gap(obs, u) < s.reach + 12 and (not from or M.gap(obs, u) < M.gap(obs, from)) then from, fact = u, s end
       end
@@ -116,7 +126,7 @@ function M.engaged(obs, ours)
         local t = was[unit.guid]
         if type(t) == "number" and obs.time >= t and obs.time - t < 15 then
           local busy = (unit.casting_spell or 0) > 0
-          for _, a in ipairs(type(unit.auras) == "table" and unit.auras or {}) do
+          for _, a in ipairs(auras_of(unit)) do
             if type(a) == "table" and type(a.spell) == "number" and spin_of(a.spell) then busy = true end
           end
           if busy then list[#list + 1] = unit end
