@@ -216,6 +216,21 @@ do
   local by_pt = o(3700, 30) by_pt.x, by_pt.y = -400, 600
   mem, went = {}, {}
   expect(life.out_by_via(by_pt, sd, { map = 0, x = 2064, y = 289, z = 91 }, mem) == false and #went == 0, "within 400 yd of the point: straight on")
+  -- A point before the way point (via.first), for those further off it than that point is.
+  tm.via.first = { map = 0, x = -151, y = -695, z = 67 }
+  local south = o(5000, 30) south.x, south.y = -863, -1483
+  mem, went = {}, {}
+  expect(life.out_by_via(south, sd, { map = 0, x = 2064, y = 289, z = 91 }, mem) == true and went[1] and math.abs(went[1].x + 151) < 60 and math.abs(went[1].y + 695) < 60,
+         "from south of the town: to the first point, not straight to the road point", went[1] and (went[1].x .. " " .. went[1].y))
+  local at_first = o(5100, 30) at_first.x, at_first.y = -150, -690
+  went = {}
+  expect(life.out_by_via(at_first, sd, { map = 0, x = 2064, y = 289, z = 91 }, mem) == true and went[1] and went[1].y > 600,
+         "at the first point: on to the road point", went[1] and went[1].y)
+  local west = o(5200, 30) west.x, west.y = -400, -100
+  mem, went = {}, {}
+  expect(life.out_by_via(west, sd, { map = 0, x = 2064, y = 289, z = 91 }, mem) == true and went[1] and went[1].y > 600,
+         "already nearer the road point than the first point is: straight to the road point", went[1] and went[1].y)
+  tm.via.first = nil
   mem, went = {}, {}
   ham.x, ham.y = -912, -3525
   expect(life.out_by_via(at_tm(411, 30), sd, ham, mem) == false and #went == 0, "to Hammerfall, east: not by the road west")
