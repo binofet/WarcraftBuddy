@@ -335,13 +335,19 @@ M.recover = recover   -- for dev/brain-checks/revive.lua
 local holdings_obs, holdings_list
 local function holdings(obs)
   if not wb.items then return obs.items or {} end
+  -- One wb.items a tick for the whole policy (Muradin, #647: each file's
+  -- own holdings() called it, four times a tick at about 100 us): the first
+  -- to ask leaves the list on the observation and the others take it.
+  if obs.held then return obs.held end
   if holdings_obs ~= obs then
     local all = wb.items()
     if type(all) ~= "table" then return obs.items or {} end
     holdings_obs, holdings_list = obs, all
   end
+  obs.held = holdings_list
   return holdings_list
 end
+M.holdings = holdings   -- for dev/brain-checks/held_shared.lua
 
 local HEARTHSTONE, HEARTH_SPELL = 6948, 8690
 local function escape(obs)
