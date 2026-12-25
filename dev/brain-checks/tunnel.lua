@@ -1,0 +1,97 @@
+-- The Deeprun tunnel (travel.lua): Stormwind to Ironforge and back on foot,
+-- and the ground under Stormwind that no way may take.
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local me, target, t, said, way, dead_door, avoided, travel
+local function setup(map, x, y, z)
+  inc, memory = {}, {}
+  me, target, t, said, way, dead_door, avoided = { map = map, x = x, y = y, z = z }, nil, 1000, {}, nil, false, nil
+  wb = setmetatable({ log = function(l) said[#said + 1] = l end, name = "Elnzin", cooldown = function() return 999 end,
+    path = function(a, b, c) return { points = way or { { a, b, c } }, length = 1 } end, ground_levels = function() return 5, 5 end,
+    avoid = function(l) avoided = l end, stop = function() target = nil end,
+    move_to = function(a, b, c) target = { x = a, y = b, z = c } return true, 1 end }, { __index = function() return function() end end })
+  travel = include("travel")
+  travel.tunnels = true
+end
+local function o(more)
+  local r = { map = me.map, x = me.x, y = me.y, z = me.z, tick = t, level = 17, race = 1, faction = 1, money = 0, objects = {}, items = {}, errands = {},
+              auras = {}, units = {}, quests = {}, moving = target ~= nil, guid = "0000000000000001" }
+  for k, v in pairs(more or {}) do r[k] = v end
+  return r
+end
+local function near(x, y, r) return math.sqrt((me.x - x) ^ 2 + (me.y - y) ^ 2) < r end
+local function world()                          -- a tick of the world: we walk, and the doors carry us
+  if target then
+    local gap = math.sqrt((target.x - me.x) ^ 2 + (target.y - me.y) ^ 2)
+    if gap <= 6 then me.x, me.y, me.z, target = target.x, target.y, target.z or me.z, nil
+    else me.x, me.y = me.x + (target.x - me.x) / gap * 6, me.y + (target.y - me.y) / gap * 6 end
+  end
+  local to
+  if dead_door then return end
+  if me.map == 0 and near(-8346.5, 514, 5) then to = { 369, 68.3, 2490.9, -4.3 }
+  elseif me.map == 0 and near(-4840.3, -1330.5, 5) then to = { 369, 69.3, 10.3, -4.3 }
+  elseif me.map == 369 and near(76, 10.5, 4) then to = { 0, -4839, -1318.5, 501.9 }
+  elseif me.map == 369 and near(80.2, 2490.9, 5) then to = { 0, -8354, 530, 91.8 } end
+  if to then me = { map = to[1], x = to[2], y = to[3], z = to[4] } target = nil end
+end
+local seen369
+local function go(place, ticks)
+  seen369 = false
+  for _ = 1, ticks do
+    if me.map == 369 then seen369 = true end
+    if not travel.tunnel(o()) then
+      local how = travel.to(o(), place, 5)
+      if how ~= "going" then return how end
+    end
+    world() t = t + 1
+  end
+  return "still going"
+end
+local TAKER, GOLDSHIRE = { map = 0, x = -4914, y = -976, z = 501.5 }, { map = 0, x = -9465, y = 65, z = 56 }
+
+setup(0, -8833, 622, 94)
+expect(travel.flies(o(), TAKER) == true, "Stormwind to Ironforge: not a matter of the ground between")
+expect(go(TAKER, 3000) == "there" and seen369 and me.map == 0, "and there by the tunnel", me.map .. " " .. me.x)
+expect(go(GOLDSHIRE, 3000) == "there" and seen369, "and back to Goldshire the same way", me.map .. " " .. me.x)
+
+setup(0, -8833, 622, 94)
+expect(not travel.flies(o(), GOLDSHIRE) and go(GOLDSHIRE, 1000) == "there" and not seen369, "Goldshire from Stormwind: no tunnel")
+setup(0, -7900, -2000, 130)
+expect(travel.by_tunnel(o(), TAKER) == nil, "from the Burning Steppes: no tunnel")
+setup(0, -8833, 622, 94) travel.tunnels = nil
+expect(travel.by_tunnel(o(), TAKER) == nil, "a policy that does not hand over map 369: no tunnel")
+setup(0, -8833, 622, 94)
+expect(travel.by_tunnel(o({ ghost = true }), TAKER) == nil, "a ghost: no tunnel")
+wb.ground_levels = function() return 30, 40 end
+expect(travel.by_tunnel(o(), TAKER) == "south" and travel.flies(o(), { map = 0, x = -5350, y = -3950, z = 300 }) == false, "a place itself on ground of level 40: the tunnel leads there, but it is not vouched for")
+
+setup(0, -8346, 530, 91.8) dead_door = true
+expect(go(TAKER, 200) == "stuck", "a door that does not carry us: given up", "going")
+expect(go(TAKER, 2) == "stuck", "and rested")
+
+setup(369, 5, 1200, -120)
+memory.travel = { in_tunnel = { out = "south", at = 900 } }
+travel.tunnel(o())
+expect(target and target.y > 2000, "after a fight in the middle: on to the end it was bound for", target and target.y)
+expect(travel.tunnel(o({ in_combat = true })) == false, "in a fight the tick is not ours")
+setup(369, 75, 2490, -4.2) memory.travel = { in_tunnel = { out = "south", at = 900 } } dead_door = true
+local least = 1e9
+for _ = 1, 60 do travel.tunnel(o()) world() t = t + 1 least = math.min(least, me.x) end
+expect(least < 60 and me.x > 70, "stood in the exit and still here: back off and in again", least .. ", then " .. me.x)
+
+-- The ground under the city.
+local UNDER = { { -7100, 537.6, 122.7 }, { -7168, 576, 60.5 }, { -7488, 597.3, 59.5 }, { -8833, 622, 94 } }
+setup(0, -7089, 447, 171) way = UNDER
+expect(travel.to(o(), { map = 0, x = -8833, y = 622, z = 94 }, 5) == "stuck" and not target, "a way down the slope and under Stormwind: refused")
+setup(0, -8600, 1250, 5) way = { { -8512, 1002.7, 59.5 }, { -8833, 622, 94 } }
+expect(travel.to(o(), { map = 0, x = -8833, y = 622, z = 94 }, 5) == "going" and target, "the harbor's ramp, at the same height: taken")
+setup(0, -8346, 584, 59.5) way = { { -8512, 700, 59.5 }, { -8789, 1173, 89.6 }, { -8833, 622, 94 } }
+expect(travel.to(o(), { map = 0, x = -8833, y = 622, z = 94 }, 5) == "going" and target, "one who stands under the city walks out")
+setup(0, -8833, 622, 94) travel.beware(o())
+expect(avoided and #avoided == 1 and avoided[1][1] == -7168, "the planner is told of the slope")
+if bad > 0 then error(bad .. " wrong") end
