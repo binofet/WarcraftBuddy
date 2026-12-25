@@ -97,6 +97,30 @@ ruins.run(look(5, 20, { class = 8, objects = { crystal("a", 90, 70) } }), {}, hi
 expect(not went, "a mage in reach does not walk with him", went and went.x)
 ruins.run(look(6, 60, { class = 8, objects = { crystal("a", 90, 30) } }), {}, him(3, { target = "other", distance = 57 }), stop, m)
 expect(went and went.x > 3 and went.x < 40, "a mage out of reach goes on along his way", went and went.x)
+-- In long strides: once gone, on until he is near, so that a whole heal fits before the next walk.
+do
+  memory = {}
+  local w = how("healer") w.me = "malmir"
+  local function at(tick, off, more)
+    pressed, went = nil, nil
+    local o = { class = 5, objects = { crystal("a", 90, 30) } }
+    for k, v in pairs(more or {}) do o[k] = v end
+    ruins.run(look(tick, off + 3, o), {}, him(3, { target = "other", distance = off }), stop, w)
+    return went
+  end
+  expect(not at(300, 30), "a healer at thirty has not set off")
+  expect(at(301, 36), "at thirty-six it sets off")
+  expect(at(302, 30), "and goes on at thirty")
+  expect(not at(303, 17), "until he is near")
+  expect(not at(304, 30), "then it stands and heals")
+  expect(not at(305, 35, { presses = { { spell = 25314, stage = "sent", age = 0.2 } } }), "a heal just asked for is not walked out of")
+  spells["Renew"] = 25315
+  at(306, 36, { moving = true })
+  expect(pressed == "Renew other", "on the way it gives what needs no standing", pressed)
+  at(307, 36, { moving = true })
+  expect(went and not pressed, "once, and walks on", pressed)
+  spells["Renew"] = nil
+end
 -- A mage's Arcane Missiles are a channel: neither a step nor another press for five seconds.
 do
   memory = {}

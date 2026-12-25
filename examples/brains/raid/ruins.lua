@@ -244,7 +244,8 @@ function M.crystals(obs, boss, stop, how)
     how.say(string.format("a crystal is used with him %.0f yards from it: he has %.0f%%", flat(seen, boss), pct))
   end
   if c then memory.seen_c = { guid = c.guid, x = c.x, y = c.y } end
-  -- Arcane Missiles are five seconds of one channel, which the client does not show as a cast: no
+  -- Arcane Missiles are five seconds of one channel, which is not in obs.casting_spell
+  -- (wb.channeling tells of it, a moment after the press; so the five seconds are counted): no
   -- step and no other press until they are out, unless he is out of reach or they were refused.
   local ch = memory.channel
   if type(ch) == "table" then
@@ -372,12 +373,28 @@ function M.crystals(obs, boss, stop, how)
   -- A heal reaches forty yards, so a healer stands to thirty-four; and a cast begun is finished
   -- first while he is within thirty-eight. Healers set off at twenty-eight in the middle of
   -- their heals, and tanks died with heals broken off at that distance (25 Dec 13:15).
+  -- And in long strides: gone after him, they go on until he is within eighteen. Stopping just
+  -- inside the reach each began a heal of three seconds, he was led out of it before the end, and
+  -- they set off again: 1,528 healed in the ten seconds in which the second tank died, where
+  -- 10,000 had been, with three healers standing (25 Dec 13:25:50). What needs no standing still
+  -- they give on the way. A press not yet answered is a cast as well.
   local reach = how.role == "healer" and 34 or 28
   local off = flat(obs, boss)
-  if weak > 0 and boss.target ~= obs.guid and not blade and off > reach and not (obs.casting_spell and off <= 38) then
+  local far = weak > 0 and boss.target ~= obs.guid and not blade
+  local busy = obs.casting_spell and obs.casting_spell ~= 0 or rawget(wb, "channeling") and wb.channeling() ~= nil
+  for _, p in ipairs(obs.presses or {}) do if (p.stage == "sent" or p.stage == "started") and (p.age or 99) < 1 then busy = true end end
+  if not far or off <= 18 then memory.striding = nil elseif off > reach then memory.striding = true end
+  if far and memory.striding and not (busy and off <= 38) then
     local d = c and flat(c, boss) or 0
     local p = d > 18 and { x = boss.x + (c.x - boss.x) / d * 18, y = boss.y + (c.y - boss.y) / d * 18, z = c.z } or { x = boss.x, y = boss.y, z = boss.z }
-    if memory.moved_to ~= (c and c.guid or "him") then memory.moved_to = c and c.guid or "him" how.say(string.format("he is %.0f yards from me: on along his way", flat(obs, boss))) end
+    if memory.moved_to ~= (c and c.guid or "him") then memory.moved_to = c and c.guid or "him" how.say(string.format("he is %.0f yards from me: on along his way", off)) end
+    if how.role == "healer" and boss.target and obs.moving then
+      memory.on_way = type(memory.on_way) == "table" and memory.on_way or {}
+      for name, wait in pairs({ ["Renew"] = 48, ["Rejuvenation"] = 40, ["Power Word: Shield"] = 60 }) do
+        local at = memory.on_way[name]
+        if camp.known(name) and not (at and obs.tick >= at and obs.tick - at < wait) and camp.press(obs, name, boss.target) then memory.on_way[name] = obs.tick return true end
+      end
+    end
     how.go(p)
     return true
   end
