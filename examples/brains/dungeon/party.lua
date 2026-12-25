@@ -6228,6 +6228,11 @@ function on_input(text)
   elseif text == "shop" then   -- to anyone: go to the smith again now, even if just there
     memory.traded, memory.drew, memory.shop = nil, nil, nil
     memory.aside = nil   -- a smith set aside at the last stop is tried again (dgh Orgrimmar 14:51)
+    -- and the round "already made since the last run" is asked again: a
+    -- round cut short left three untrained with nothing to send the leader
+    -- round once more (dgh Orgrimmar 2026-12-25 02:41).
+    memory.start_shop, memory.shopped_kept, memory.shop_far = nil, nil, nil
+    keep_shopped(nil)
   elseif text == "shops" then   -- logs the smith nearest us and who sells water and arrows by it
     local smith = (wb.services(4096, 0, 1) or {})[1]
     if not smith then wb.log("shops: no smith on this map") return end
