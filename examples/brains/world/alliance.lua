@@ -56,6 +56,7 @@ local side = {
 -- Our own characters, who share a purse by post (errands.lua).
 -- Boats by ride.lua: for all of ours, once both of the Draenei's boats were
 -- ridden and watched (25 Dec); who may ride is set in decide, by where one stands.
+travel.tunnels = true                        -- Stormwind and Ironforge on foot: decide hands map 369 to travel.tunnel.
 include("ride").side = "alliance"            -- ride.route takes only our side's routes and "both"
 include("errands").family = { "Elnbel", "Elndan", "Elnfay", "Elngor", "Elnhil", "Elnmir", "Elnnus", "Elnsyn", "Elntok", "Elnzin" }
 
@@ -75,6 +76,7 @@ function decide(obs)
   include("ride").allow = not travel.island(obs)
   memory.shown = obs                         -- Before resting: an order given while held sees where we are.
   if memory.resting then return end
+  if travel.tunnel(obs) then return end      -- Between Stormwind and Ironforge, on a map no other file knows.
   -- An ordered walk (input "to x y z"): a watched first flight. Out of a
   -- fight only; it ends there, stuck, or after ten minutes.
   local w = memory.walk

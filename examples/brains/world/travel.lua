@@ -70,6 +70,24 @@ local HOT_GOAL, HOT_GOALS = 240, 32     -- a goal refused as hot is not judged a
 local JUDGE_FROM = 150        -- walks shorter than this are not judged
 local JUDGE_AGAIN = 200       -- a way cut short is judged again this near its end
 
+-- Ground no way of ours may take: the bare terrain at height 59.5 that runs
+-- on under Stormwind, reached by a slope in the mountains west of the Burning
+-- Steppes (-7100 538 123 down to -7168 576 60). The server lets us walk it,
+-- no player is meant to. Found by Hanzin; fifty-five newcomers were on it
+-- between noon and two (25 Dec). The harbor's ramp has a point at the same
+-- height, at y 1003: hence the bounds. Who stands on it may walk off it.
+local SLOPE = { x = -7168, y = 576, r = 60 }
+local function under_city(x, y, z)
+  return math.abs(z - 59.5) < 0.6 and x > -9100 and x < -7200 and y > 380 and y < 900
+end
+local function sunk(obs, points)
+  if obs.map ~= 0 or under_city(obs.x, obs.y, obs.z) or flat(obs.x, obs.y, SLOPE.x, SLOPE.y) < SLOPE.r then return false end
+  for _, p in ipairs(points) do
+    if under_city(p[1], p[2], p[3]) or (p[3] < 70 and flat(p[1], p[2], SLOPE.x, SLOPE.y) < SLOPE.r) then return true end
+  end
+  return false
+end
+
 local function closed(obs)
   local list = {}
   for _, f in ipairs(memory.quest and memory.quest.falls or {}) do
@@ -92,6 +110,7 @@ function M.beware(obs, foes)
     sign[#sign + 1] = string.format("%.0f,%.0f,%.0f", x / 12, y / 12, r / 8)    -- A few steps of theirs are no news.
   end
   for _, f in ipairs(closed(obs)) do add(f.x, f.y, KEEP_OFF) end
+  if obs.map == 0 and flat(obs.x, obs.y, SLOPE.x, SLOPE.y) < 5000 then add(SLOPE.x, SLOPE.y, SLOPE.r) end
   s.foes = foes
   for _, c in ipairs(foes or {}) do add(c[1], c[2], c[3]) end
   -- Ground of creatures well above us that a route crossed (M.to, judged):
@@ -368,6 +387,8 @@ end
 -- planned round, "planning", or "hot" when three bends did not help.
 local function judge(obs, s, place, z)
   if not (wb.ground_levels and wb.path) or obs.ghost then return "fair" end
+  local u = s.sunk
+  if type(u) == "table" and u.map == obs.map and flat(u.x, u.y, place.x, place.y) < 40 and obs.tick >= u.at and obs.tick - u.at < 2400 then return "sunk" end
   -- A goal found hot stays so for ten minutes, asked again or not.
   local r = s.too_hot
   if r and r.map == obs.map and flat(r.x, r.y, place.x, place.y) < 40 and obs.tick >= r.at and obs.tick - r.at < 2400 then return "hot" end
@@ -399,6 +420,11 @@ local function judge(obs, s, place, z)
     if no and string.find(no, "planning", 1, true) then return "planning" end
     s.judged = true
     return "fair"                                    -- Unwalkable is M.to's own business.
+  end
+  if sunk(obs, route.points) then
+    s.sunk = { map = obs.map, x = place.x, y = place.y, at = obs.tick }
+    wb.log(string.format("the way to %.0f %.0f runs under Stormwind: not taken", place.x, place.y))
+    return "sunk"
   end
   local x, y, high = hottest(obs, route.points, place)
   if not x then
@@ -609,6 +635,11 @@ local function walk(obs, place, within)
     s.sent = obs.tick
     local verdict = judge(obs, s, place, (place.z or obs.z) + HEIGHTS[s.height])
     if verdict == "planning" or verdict == "bend" then s.sent = nil return "going" end
+    if verdict == "sunk" then
+      if obs.moving then wb.stop() end
+      s.x = nil
+      return "stuck"
+    end
     if verdict == "hot" then
       if obs.moving then wb.stop() end
       s.x = nil
@@ -967,15 +998,21 @@ local function plan(obs, a, place)
   return p
 end
 
--- Would travel.to fly there: a flight is worth it from where we stand, and
--- we are not grounded. The way on foot then says nothing of the journey.
-function M.flies(obs, place)
+local function by_air(obs, place)
   if not (wb.taxi_board and wb.taxi_ask) or obs.dead or obs.ghost or (place.map and place.map ~= obs.map) then return false end
   if M.distance(obs, place) <= FLY_OVER then return false end
   local a = air(state())
   if rests(obs, a.grounded) then return false end
   local p = plan(obs, a, place)
   return p.from ~= nil and p.to ~= nil and (type(p.node) == "table" or a.known[p.from] ~= nil)
+end
+
+-- Would travel.to bring us there otherwise than over the ground between: by a
+-- flight worth it from where we stand, or by the Deeprun tunnel (below), to a
+-- place that is itself not over us. The way on foot then says nothing of it.
+function M.flies(obs, place)
+  if by_air(obs, place) then return true end
+  return M.by_tunnel(obs, place) ~= nil and not M.hot(obs, obs.map, place.x, place.y)
 end
 
 -- Can a place be flown to: do we know a node on our map within 300 yd of
@@ -1300,10 +1337,102 @@ local function across(obs, place, within)
   return nil
 end
 
+-- ---------------------------------------------------------------- the Deeprun tunnel
+
+-- Between Stormwind and Ironforge on foot, by the tunnel of the Deeprun Tram
+-- (map 369): the cars cannot be boarded, the walk beside them is 2,570 yd,
+-- six minutes. The doors are area triggers. `door` is where one goes in, on
+-- map 0; `stop` the way out at that end, on map 369.
+-- Only where the entry policy says so (M.tunnels): it must hand every tick
+-- on map 369 to M.tunnel, for no other file knows that map.
+local TUNNEL = 369
+local ENDS = {
+  south = { name = "Stormwind", door = { map = 0, x = -8346, y = 516, z = 91.8 }, stop = { map = TUNNEL, x = 78, y = 2490.9, z = -4.2 } },
+  north = { name = "Ironforge", door = { map = 0, x = -4840.3, y = -1330.5, z = 501.9 }, stop = { map = TUNNEL, x = 76, y = 10.5, z = -4.2 } },
+}
+M.tunnel_ends = ENDS          -- for dev/brain-checks/tunnel.lua
+local OTHER = { south = "north", north = "south" }
+
+-- Which side of the mountains: Dun Morogh, Loch Modan and all north of them,
+-- or Stormwind, Elwynn, Redridge and all south. nil between (the Searing
+-- Gorge, the Badlands, the Burning Steppes): those are walked to.
+local function side_of(x, y)
+  if x > -6600 then return "north" end
+  if x < -8500 or (x < -7900 and y > -600) or (x < -7200 and y > 300) then return "south" end
+end
+
+-- The end to go in at for that place; nil when the tunnel does not lead there.
+function M.by_tunnel(obs, place)
+  if not M.tunnels or obs.map ~= 0 or obs.dead or obs.ghost or (place.map and place.map ~= 0) then return nil end
+  local here, there = side_of(obs.x, obs.y), side_of(place.x, place.y)
+  if here and there and here ~= there then return here end
+end
+
+-- To the door, when the tunnel leads there and no flight does. nil: not our way.
+local function to_tunnel(obs, place)
+  local into = M.by_tunnel(obs, place)
+  if not into then return nil end
+  local s = state()
+  local t = type(s.tunnel) == "table" and s.tunnel or nil
+  if not t or t.into ~= into or flat(t.x, t.y, place.x, place.y) > 40 or obs.tick < t.at or obs.tick - t.at >= 240 then
+    t = { into = into, x = place.x, y = place.y, at = obs.tick, air = by_air(obs, place), stood = t and t.stood }
+    s.tunnel = t
+  end
+  if t.air then return nil end
+  local rest = s.tunnel_rest
+  if type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400 then return "stuck" end
+  local door = ENDS[into].door
+  local how = flight(obs, door) or across(obs, door, 1.5) or walk(obs, door, 1.5)
+  if how ~= "there" then t.stood = nil return how end
+  if type(t.stood) ~= "number" or obs.tick < t.stood then t.stood = obs.tick end
+  if obs.tick - t.stood < PORTAL_FOR then return "going" end
+  s.tunnel, s.tunnel_rest = nil, obs.tick + 2400
+  wb.log("the tunnel's door at " .. ENDS[into].name .. " does not carry us: rested ten minutes")
+  return "stuck"
+end
+
+-- In the tunnel: on to the other end, whatever we came for. True while the
+-- tick is ours. Where we came in says which end; it is kept, for a fight or a
+-- reload in the middle.
+function M.tunnel(obs)
+  local s = state()
+  local t = type(s.in_tunnel) == "table" and s.in_tunnel or nil
+  if obs.map ~= TUNNEL then
+    if t then
+      wb.log(string.format("through the Deeprun tunnel to %s in %.0f s", ENDS[t.out] and ENDS[t.out].name or "?", (obs.tick - t.at) / 4))
+      s.in_tunnel, s.tunnel, s.x = nil, nil, nil
+    end
+    return false
+  end
+  if obs.dead or obs.ghost or obs.in_combat then return false end
+  if not t or not ENDS[t.out] or obs.tick < t.at then
+    local north = flat(obs.x, obs.y, ENDS.north.stop.x, ENDS.north.stop.y) < flat(obs.x, obs.y, ENDS.south.stop.x, ENDS.south.stop.y)
+    t = { out = OTHER[north and "north" or "south"], at = obs.tick }
+    s.in_tunnel, s.x = t, nil
+    wb.log("in the Deeprun tunnel: on foot to " .. ENDS[t.out].name)
+  end
+  if t.wait and obs.tick < t.wait and obs.tick >= t.wait - 240 then return true end
+  t.wait = nil
+  local stop = ENDS[t.out].stop
+  local how = walk(obs, t.back and { map = TUNNEL, x = stop.x - 25, y = stop.y, z = stop.z } or stop, 1.5)
+  if how == "going" then t.stood = nil return true end
+  if how == "there" and t.back then t.back = nil return true end
+  if how == "there" then
+    t.stood = t.stood or obs.tick
+    if obs.tick - t.stood < PORTAL_FOR then return true end
+    t.back = true              -- out of the trigger and into it again
+  end
+  t.stood, t.tries = nil, (t.tries or 0) + 1
+  wb.log(string.format("not out of the tunnel at %s (%s), try %d", ENDS[t.out].name, how, t.tries))
+  if t.tries >= 3 and M.home(obs, "no way out of the Deeprun tunnel") then t.tries = 0 return true end
+  if how == "stuck" then t.wait = obs.tick + 120 end
+  return true
+end
+
 function M.to(obs, place, within)
   if M.flying(obs) then return "going" end
   if not M.homing(obs) then
-    local how = flight(obs, place) or across(obs, place, within)
+    local how = to_tunnel(obs, place) or flight(obs, place) or across(obs, place, within)
     if how then return how end
   end
   return walk(obs, place, within)
