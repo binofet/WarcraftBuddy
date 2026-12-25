@@ -145,4 +145,37 @@ expect(memory.pulling == ALERT or memory.pulling == SENTRY, "only its own pack l
 scene({ unit(ALERT, 7849, "Mobile Alert System", -590, 650), unit(SENTRY, 6233, "Mechanized Sentry", -590, 663),
         unit(LEPER, 6223, "Leprous Defender", -600, 678) }, 40)
 expect(memory.pulling == LEPER, "one 13 yards from it is of its pack: not pulled while another stands about it", tostring(memory.pulling))
+-- O. A pull with a summoner in it opens on the summoner from range (Thrall,
+--    2026-12-24 21:20: three losses at the Agents, the Alert System alive to the end).
+local AGENT = "F130000000001EB1"
+local function count_said(text) local n = 0 for _, t in ipairs(said) do if string.find(t, text, 1, true) then n = n + 1 end end return n end
+scene({ unit(ALERT, 7849, "Mobile Alert System", -576, 650), unit(AGENT, 6212, "Dark Iron Agent", -584, 656) }, 40)
+expect(said_has("opening on Mobile Alert System from range, 24 yards off") and memory.phase == "shoot" and memory.target == ALERT and
+       memory.plan == "hold" and #moves == 0,
+       "a summoner in the pull: opened on from range, the leader standing", tostring(memory.phase) .. " " .. tostring(memory.target) .. " | " .. table.concat(said, " | "))
+-- O2. Thirty-eight yards off: to 28 yards from it first.
+scene({ unit(ALERT, 7849, "Mobile Alert System", -562, 650), unit(AGENT, 6212, "Dark Iron Agent", -572, 656) }, 40)
+expect(said_has("opening on Mobile Alert System from range, 38 yards off") and moves[#moves] and moves[#moves].x and math.abs(moves[#moves].x + 590) < 1,
+       "a summoner 38 yards off: walked to 28 yards from it", (moves[#moves] and tostring(moves[#moves].x) or "-") .. " | " .. table.concat(said, " | "))
+-- O3. No fight in ten seconds of shooting: the pull as before, and not opened on twice.
+scene({ unit(ALERT, 7849, "Mobile Alert System", -576, 650), unit(AGENT, 6212, "Dark Iron Agent", -584, 656) }, 140)
+expect(said_has("no fight in ten seconds of shooting; the pull as before") and count_said("opening on Mobile Alert System from range") == 1 and
+       memory.phase == "pull" and memory.opening == nil,
+       "no fight in ten seconds: the pull as before, once", tostring(memory.phase) .. " | " .. table.concat(said, " | "))
+-- O4. Another, not of its pack, beside where we would shoot from: not opened on.
+scene({ unit(ALERT, 7849, "Mobile Alert System", -557, 650), unit(AGENT, 6212, "Dark Iron Agent", -572, 650), unit(LEPER, 6223, "Leprous Defender", -577, 666) }, 40)
+expect(said_has("not opened on from range: Leprous Defender, not of its pack") and not said_has("opening on"),
+       "another beside the shooting place: not opened on, said", table.concat(said, " | "))
+-- O5. memory.opening of another shape: no error, the pull goes on.
+local okO, errO = pcall(function()
+  memory.opening = 7
+  local o = at_door(5000)
+  o.map, o.x, o.y, o.z, o.objects = 90, -600, 650, -325, {}
+  decide(o)
+  memory.opening = { guid = 3, tick = "x" }
+  decide(o)
+  memory.run.opened = "x"
+  decide(o)
+end)
+expect(okO and memory.opening == nil, "an opening of another shape: no error, dropped", tostring(errO))
 if bad > 0 then error("failed: " .. bad) end

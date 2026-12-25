@@ -28,6 +28,7 @@ local warsong = include("warsong_play")
 local combat = include("combat")
 
 function decide(obs)
+  include("emotes").tick(obs)   -- a salute now and then; never takes the tick, never presses a spell
   if memory.benched then
     local playing = false
     for _, field in ipairs(obs.battlefields) do playing = playing or field.status == "in_progress" end

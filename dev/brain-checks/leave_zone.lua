@@ -75,4 +75,58 @@ life.sight(o(104, 31, { foe }), side)
 expect(board.foesseen and board.foesseen.dunnus and board.foesseen.dunnus.seen["Tarren Mill"] and not board.foesseen.dunnus.seen["Hammerfall"],
        "an enemy player in sight 800 yd from Tarren Mill: posted for it, not for Hammerfall")
 expect(life.sighted(o(105), side.hubs[1]) == true and life.sighted(o(105), side.hubs[3]) == false, "and read back: Tarren Mill sighted, Hammerfall not")
+-- A town where an enemy player was seen comes after one where none was, and is not ruled out.
+life, quest = setup()
+memory.life.leave = { till = 14400 + 400, map = 0, from = "Tarren Mill", level = 38 }
+board.foesseen = { other = { seen = { ["Hammerfall"] = 1000000 + 100, ["The Sepulcher"] = 1000000 + 100 } } }
+said = {}
+expect(life.leave_zone(o(400), side) == true and has("leaving for Hammerfall"), "every other town sighted: the one that fits, not staying", said[1])
+-- The hour up and the town held still: away for another, its ground closed again.
+life, quest = setup()
+memory.life.leave = { till = 500, map = 0, from = "Tarren Mill", level = 38, to = side.hubs[3], there = true }
+board.foesseen = { other = { seen = { ["Tarren Mill"] = 1000000 + 100 } } }
+said = {}
+expect(life.leave_zone(o(500), side) == false and memory.life.leave and memory.life.leave.till == 500 + 14400 and has("held still") and
+       quest.contested(o(501), side.hubs[1]), "the hour up, an enemy seen by the town this hour: away for another", said[1])
+-- The hour up and nobody seen there: over.
+life, quest = setup()
+memory.life.leave = { till = 500, map = 0, from = "Tarren Mill", level = 38, to = side.hubs[3], there = true }
+expect(life.leave_zone(o(500), side) == false and memory.life.leave == nil, "the hour up, nobody seen there: over")
+-- No other town of ours on the map: a town a ride reaches, its levels nearest ours.
+life, quest = setup()
+do
+  local ride = include("ride")
+  ride.allow = true
+  ride.route = function(_, to) return to.map == 1 and { name = "Undercity-Orgrimmar zeppelin", to = to.name } or nil end
+  local lone = { hubs = { side.hubs[1], side.hubs[4], { name = "Razor Hill", map = 1, x = 340, y = -4686, z = 16, from = 5, to = 12 } } }
+  memory.life.leave = { till = 14400 + 400, map = 0, from = "Tarren Mill", level = 38 }
+  said = {}
+  expect(life.leave_zone(o(400), lone) == false and memory.life.ride and memory.life.ride.to == "Splintertree Post" and has("to the Undercity-Orgrimmar zeppelin, for Splintertree Post"),
+         "no other town here: the ride to the town nearest our level", said[1])
+  ride.allow = false
+  life, quest = setup()
+  include("ride").route = ride.route
+  memory.life.leave = { till = 14400 + 400, map = 0, from = "Tarren Mill", level = 38 }
+  expect(life.leave_zone(o(400), lone) == false and memory.life.ride == nil, "not allowed to ride: none set")
+end
+-- A policy with one hub (a resident's inn) and a list of towns: the town to leave for comes from the towns.
+life, quest = setup()
+do
+  local inn = { name = "Tarren Mill Inn", map = 0, x = 0, y = -900, z = 0, from = 1, to = 80 }
+  local res = { hubs = { inn }, towns = side.hubs }
+  memory.life.leave = { till = 14400 + 400, map = 0, from = "Tarren Mill Inn", level = 38 }
+  said = {}
+  expect(life.leave_zone(o(400), res) == true and has("leaving for Hammerfall"), "one hub and a list of towns: leaves for a town of the list", said[1])
+  life, quest = setup()
+  memory.life.leave = { till = 14400 + 400, map = 0, from = "Tarren Mill Inn", level = 38 }
+  said = {}
+  expect(life.leave_zone(o(400), { hubs = { inn } }) == false and has("no other town of ours is free"), "one hub and no list: as before, none found", said[1])
+  -- The hour up: the town left is found among the hubs though it is not in the towns.
+  life, quest = setup()
+  memory.life.leave = { till = 500, map = 0, from = "Tarren Mill Inn", level = 38, to = side.hubs[3], there = true }
+  board.foesseen = { other = { seen = { ["Tarren Mill Inn"] = 1000000 + 100 } } }
+  said = {}
+  life.leave_zone(o(500), res)
+  expect(memory.life.leave and memory.life.leave.till == 500 + 14400, "held still: the inn found among the hubs, away for another hour", said[1])
+end
 if bad > 0 then error(bad .. " wrong") end

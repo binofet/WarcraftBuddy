@@ -107,8 +107,15 @@ struct TransportView {   // A scheduled transport in view, and where its timetab
   std::vector<Stop> stops;
 };
 
+struct Heard {        // One line of what was said or done in earshot.
+  uint64_t seq = 0, from = 0;
+  const char* kind = "";   // say, party, raid, guild, yell, whisper, battleground, emote
+  std::string name, text;
+};
+
 struct BookView {     // The spellbook, cooldowns and any unit's auras; more than the observation's slots hold.
   std::function<std::vector<uint32_t>()> known;
+  std::function<std::vector<Heard>(uint64_t)> heard;    // Lines after that sequence number, oldest first.
   std::function<uint64_t(uint32_t)> cooldown_ms;         // Server-stated time left; 0 when none is known.
   std::function<bool()> mounted;                         // Riding a mount now.
   // Would the server call that spot on our map (null: where we stand) outdoors: 1 yes, 0 no,

@@ -326,6 +326,12 @@ M.instances.strat_ud = {
 M.parties = {
   { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc" },
   { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm" },
+  -- Three temporary fives borrowed from the born groups (the owner, 2026-12-24:
+  -- Ragefire Chasm and the Wailing Caverns had no clean run). Each goes back
+  -- to its born group after one clean full clear.
+  { "husdan", "berbel", "berzin", "desfay", "bertok", instance = "rfc" },
+  { "baxhil", "baxbel", "bonzin", "dorfay", "durtok", instance = "wc" },
+  { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", instance = "wc" },
   { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
   -- The raid team's eight fives, level 60 (raid lead). `healer`: who heals, by
   -- name, where the class table says damage.

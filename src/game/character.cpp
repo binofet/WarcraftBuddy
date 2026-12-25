@@ -1,4 +1,5 @@
 #include "game/character.h"
+#include "brain/emotes.h"
 
 #include <sys/time.h>
 #include "data/spawns.h"
@@ -41,6 +42,7 @@ const char* chat_kind(uint8_t type) {
     case 4: return "guild";
     case 6: return "yell";
     case 7: return "whisper";
+    case 11: return "emote";   // A text emote: the line is its token and, when aimed, at whom.
     case 44: case 45: return "battleground";
     default: return nullptr;
   }
@@ -475,6 +477,27 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     case op::SMSG_LOGIN_VERIFY_WORLD: return on_login_verify(body);
     case op::SMSG_WARDEN_DATA: return on_warden(body);
     case op::SMSG_MESSAGECHAT: return on_chat(body);
+    case op::SMSG_TEXT_EMOTE: {
+      // Who u64, emote u32, variant u32, length u32, the name it was aimed at. Into the chat feed as kind "emote".
+      Reader r(body);
+      uint64_t who = r.u64();
+      uint32_t id = r.u32();
+      r.skip(4);
+      uint32_t length = r.u32();
+      const char* token = brain::text_emote_token(id);
+      if (!r.ok() || !token || who == self_.guid || length > 64 || r.remaining() < length) return;
+      ByteView raw = r.take(length);
+      std::string line(token);
+      if (length > 1) line += " " + std::string(reinterpret_cast<const char*>(raw.data()), length - 1);
+      with_name(who, [this, who, line](const std::string& name) {
+        timeval tv{};
+        gettimeofday(&tv, nullptr);
+        chat_.push_back({++chat_seq_, static_cast<uint64_t>(tv.tv_sec) * 1000 + static_cast<uint64_t>(tv.tv_usec) / 1000,
+                         who, 11, name, line});
+        if (chat_.size() > 100) chat_.pop_front();
+      });
+      return;
+    }
     case op::SMSG_NAME_QUERY_RESPONSE: return on_name_query(body);
     case op::MSG_MOVE_TELEPORT_ACK: return on_teleport_ack(body);
     case op::SMSG_NEW_WORLD: return on_new_world(body);
@@ -710,6 +733,23 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
           FromBrain mark(&action_origin_, rec::kBetweenTicks);
           brain_->on_roll(source, slot, item, mask, *this);
         }
+        return;
+      }
+      if (opcode == op::SMSG_LOOT_ROLL_WON) {
+        // Source u64, slot u32, item u32, suffix u32, property u32, winner u64, the number u8, the kind u8.
+        Reader r(body);
+        r.u64(); r.u32();
+        uint32_t item = r.u32();
+        r.u32(); r.u32();
+        uint64_t winner = r.u64();
+        uint8_t number = r.u8(), kind = r.u8();
+        if (!r.ok()) return;
+        static const char* const kKind[] = {"pass", "need", "greed", "disenchant"};
+        with_name(winner, [this, item, number, kind](const std::string& who) {
+          const ItemName* it = Names::get().item(item);
+          WB_INFO(name(), "roll won: %s %s %u on %s", who.c_str(), kind < 4 ? kKind[kind] : "roll", number,
+                  it && !it->name.empty() ? it->name.c_str() : strf("item %u", item).c_str());
+        });
         return;
       }
       if (looter_.handle(opcode, body, Loop::clock_ms())) return;
@@ -1665,6 +1705,12 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   talent_view_.free_points = [this] { return free_talent_points(); };
   talent_view_.rank = [this](const TalentInfo& t) { return talent_rank(t); };
   talent_view_.all = [this] { return spells_ ? spells_->talents(self_.cls) : std::vector<TalentInfo>{}; };
+  book_view_.heard = [this](uint64_t since) {
+    std::vector<Heard> out;
+    for (const ChatLine& line : chat_)
+      if (line.seq > since) out.push_back({line.seq, line.sender, chat_kind(line.type), line.name, line.text});
+    return out;
+  };
   book_view_.known = [this] {
     return std::vector<uint32_t>(caster_.known().begin(), caster_.known().end());
   };
@@ -2080,7 +2126,10 @@ void Character::check_area_triggers() {
     int big = (test.box_x > 20) + (test.box_y > 20) + (test.box_z > 20);
     if (test.radius <= 0 && big >= 2) {
       for (float* side : {&test.box_x, &test.box_y}) *side -= std::min(4.0f, *side * 0.2f);
-      if (test.box_z > 20) test.box_z -= 4;   // A low box (a doorway) keeps its height: our feet must still be in it.
+      // A low box (a doorway) keeps its height: our feet must still be in it. A tall one gives its
+      // four yards at the top only: the lid is what the mesh puts our feet under; its floor is a real
+      // floor we stand on (Ragefire Chasm's doorway, 21 yd high, has its floor 0.2 yd under ours).
+      if (test.box_z > 20) test.box_z -= 4, test.z -= 2;
     }
     bool in = test.contains(at.x, at.y, at.z);
     if (in && it == inside_triggers_.end()) {
@@ -2424,6 +2473,14 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       Writer w(4);
       w.u32(a.spell ? 1 : 0);
       conn_->send(op::CMSG_STANDSTATECHANGE, w);
+      return 1;
+    }
+    case brain::kEmote: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      if (!brain::text_emote_token(a.spell)) return refused("no such emote");
+      Writer w(16);
+      w.u32(a.spell).u32(0xffffffff).u64(a.guid);
+      conn_->send(op::CMSG_TEXT_EMOTE, w);
       return 1;
     }
     case brain::kDestroyItem: {
@@ -3521,6 +3578,16 @@ std::string Character::ctl(std::string_view command) {
     if (!conn_) return "not sent: no connection\n";
     conn_->send(op::CMSG_RESET_INSTANCES);
     return "sent\n";
+  }
+  if (verb == "emote") {   // emote <token or id> [target guid]: /cheer, /dance, /wave and the rest.
+    std::string word(rest.substr(0, rest.find(' ')));
+    brain::Action act{};
+    act.kind = brain::kEmote;
+    act.spell = brain::text_emote_id(word.c_str());
+    if (!act.spell) act.spell = static_cast<uint32_t>(strtoul(word.c_str(), nullptr, 10));
+    if (rest.size() > word.size()) act.guid = strtoull(std::string(rest.substr(word.size() + 1)).c_str(), nullptr, 16);
+    std::string why;
+    return this->act(act, &why) ? "sent\n" : "not sent: " + why + "\n";
   }
   if (verb == "destroy") {   // destroy <item guid> [count]: throw an item away for good.
     brain::Action act{};

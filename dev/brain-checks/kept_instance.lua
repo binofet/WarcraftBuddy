@@ -142,4 +142,10 @@ local ok5, err5 = pcall(function()
   for tick = 1, 60 do decide(obs_of(70000 + tick, "0000000000000300", 1, { map = 1, x = -755, y = 1497, z = 17, level = 28, in_combat = false })) end
 end)
 expect(ok5, "memory.stranded of another shape: no error", tostring(err5))
+-- 6. The three temporary fives: each led by its warrior, at its dungeon.
+local inst = assert(loadfile(BRAINS .. "/dungeon/instances.lua"))()
+for _, t in ipairs({ { "husdan", "bertok", "rfc" }, { "baxhil", "baxbel", "wc" }, { "guxdan", "bexhil", "wc" } }) do
+  local p, q = inst.party_of(t[1]), inst.party_of(t[2])
+  expect(p and p == q and p[1] == t[1] and #p == 5 and p.instance == t[3] and inst.instances[t[3]], "a temporary five: " .. t[1] .. " leads to " .. t[3], p and p.instance)
+end
 if bad > 0 then error("failed: " .. bad) end

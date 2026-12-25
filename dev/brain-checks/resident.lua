@@ -586,6 +586,75 @@ do
   wb.services, wb.creature, wb.kept, wb.keep = real_services, real_creature, real_kept, real_keep
 end
 
+-- Emotes: asked once every tick, before anything else; never the tick's taker; a fault in it costs no tick.
+do
+  local em = inc.emotes or include("emotes")
+  local real_tick, asked = em.tick, 0
+  local real_kept, real_keep, box = wb.kept, wb.keep, {}
+  wb.kept = function() return box end
+  wb.keep = function(t) box = t return true end
+  em.tick = function(o) asked = asked + 1 return false end
+  decide(at(9300, INN.x, INN.y))
+  decide(at(9301, INN.x, INN.y))
+  expect(asked == 2, "emotes.tick is asked once a tick", asked)
+  em.tick = function() error("no such emote") end
+  local real_log = wb.log
+  local faults = 0
+  rawset(wb, "log", function(t) if string.find(t, "resident: emotes: ", 1, true) then faults = faults + 1 end end)
+  local ok1 = pcall(decide, at(9302, INN.x, INN.y))
+  local ok2 = pcall(decide, at(9303, INN.x, INN.y))
+  rawset(wb, "log", real_log)
+  expect(ok1 and ok2 and faults == 1, "a fault in emotes: no error, said once", tostring(ok1) .. " " .. faults)
+  em.tick, memory.emotes_fault = real_tick, nil
+  wb.kept, wb.keep = real_kept, real_keep
+end
+
+-- The towns to leave for (life.lua leave_zone, side.towns): our own side's inns on this map,
+-- on wb.friendly's word, with the levels of the ground round them; none without that word.
+do
+  local real_life, real_services, real_creature = inc.life.decide, wb.services, wb.creature
+  local real_kept, real_keep, box = wb.kept, wb.keep, {}
+  wb.kept = function() return box end
+  wb.keep = function(t) box = t return true end
+  local got
+  inc.life.decide = function(_, side) got = side end
+  wb.services = function() return {
+    { entry = 2352, faction = 12, x = -857, y = -570, z = 11, distance = 10 },
+    { entry = 2700, faction = 12, x = -1250, y = -2530, z = 22, distance = 2000 },
+    { entry = 6740, faction = 12, x = -8867, y = 673, z = 97, distance = 9000 },
+    { entry = 2388, faction = 68, x = -6, y = -942, z = 57, distance = 900 } } end
+  local asked = 0
+  wb.creature = function(e) return { name = ({ [2352] = "Innkeeper Anderson", [2700] = "Innkeeper Adams", [2388] = "Innkeeper Shay", [6740] = "Innkeeper Allison" })[e] } end
+  local function run(tick)
+    got = nil
+    for t = tick, tick + 40 do                         -- (a fight: the tick is life's)
+      local o = at(t, INN.x, INN.y)
+      o.in_combat = true
+      decide(o)
+      if got then break end
+    end
+    return got
+  end
+  local side = run(9400)
+  expect(side and side.towns == nil and #side.hubs == 1, "no wb.friendly: no towns, the one hub as before", side and tostring(side.towns))
+  rawset(wb, "friendly", function(f) return f == 12 end)
+  rawset(wb, "ground_levels", function(map, x, y) asked = asked + 1 if y < -2000 then return 33, 38 end end)
+  side = run(12000)
+  expect(side and side.towns == nil and asked == 0, "no leave on: no list built, the ground not asked", asked)
+  memory.life = type(memory.life) == "table" and memory.life or {}
+  local real_leave = memory.life.leave
+  memory.life.leave = { till = 99999, map = 0, from = "Innkeeper Anderson", level = 41 }
+  side = run(12100)
+  local names = {}
+  for _, t in ipairs(side and side.towns or {}) do names[#names + 1] = t.name .. " " .. t.from .. "-" .. t.to end
+  expect(side and #side.hubs == 1 and table.concat(names, ", ") == "Innkeeper Anderson 81-80, Innkeeper Adams 31-41",
+         "a leave on: our side's inns within 3,500 yd with the ground's levels (unknown fits nobody), not the enemy's; the hub still the one inn", table.concat(names, ", "))
+  memory.life.leave = real_leave
+  rawset(wb, "friendly", nil)
+  rawset(wb, "ground_levels", nil)
+  inc.life.decide, wb.services, wb.creature, wb.kept, wb.keep = real_life, real_services, real_creature, real_kept, real_keep
+end
+
 -- Held as a half by another policy: include("resident") hands back the same four.
 expect(type(as_half) == "table" and as_half.decide == decide and as_half.on_input == on_input
        and as_half.on_invite == on_invite and as_half.on_message == on_message,

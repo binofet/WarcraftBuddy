@@ -283,6 +283,7 @@ enum ActionKind : uint8_t {
   kBind = 44,        // guid: an innkeeper; makes that inn our home
   kWatchSpell = 34,  // spell: put it on the bar if there is room; flags bit 0: take it off
   kCancelAura = 37,  // spell: drop one of our own auras (a form, Ice Block)
+  kEmote = 97,       // spell: a text emote id (EmotesText.dbc: cheer 21, dance 34, wave 101); guid: at whom, or 0
   kDestroyItem = 40, // guid: an item we hold; param: how many of the stack (0: all). Gone for good.
   kPetCommand = 41,  // spell: 0 stay, 1 follow, 2 attack (guid: the target), 3 abandon; 16 passive, 17 defensive,
                      // 18 aggressive; 100 and up: the pet casts that spell of its own (guid: its target, 0 for

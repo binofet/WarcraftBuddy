@@ -258,4 +258,55 @@ do
   life.recover(o)
   expect(has("up by the body"), "half an hour a ghost: up by the body after all")
 end
+-- Killed by players and the body in ground far above us (an enemy town's guards): the healer, no wait, no rising there.
+do
+  local function foe() return { guid = "p9", hostile = true, is_player = true, level = 40, x = 40, y = 0, z = 0, distance = 38 } end
+  local life = setup()
+  wb.ground_levels = function() return 45, 45 end
+  memory.life.ghost_at, memory.life.by_players = 500, true
+  local o = body({ foe() }) o.race = 6
+  life.recover(o)
+  expect(not reclaimed and memory.life.crowded and has("the body lies among creatures of level 45") and not has("waiting as a ghost"),
+         "the body among guards of 45 after a death to players: the healer at once", said[1])
+  -- Ground of our level: the wait as before.
+  life = setup()
+  wb.ground_levels = function() return 28, 30 end
+  memory.life.ghost_at, memory.life.by_players = 500, true
+  o = body({ foe() }) o.race = 6
+  life.recover(o)
+  expect(not memory.life.crowded and has("waiting as a ghost"), "ground of our level: the ghost waits as before")
+  -- The way off: straight away unless it ends in ground far above us, then turned.
+  life = setup()
+  wb.ground_levels = function(_, x, y) if x < -100 then return 45, 45 end return 28, 30 end   -- an enemy town to the west
+  local me = { map = 0, x = 0, y = 0, z = 0, level = 30, race = 6 }
+  local x, y, turn = life.off_from(me, 100, 0, 170)       -- the foe to the east: straight away is west
+  expect(turn ~= 0 and x > -100, "straight away ends in an enemy town: turned aside", turn)
+  x, y, turn = life.off_from(me, -100, 0, 170)            -- the foe to the west: straight away is east
+  expect(turn == 0 and math.abs(x - 170) < 1, "straight away is clear: straight", turn)
+  wb.ground_levels = nil
+  x, y, turn = life.off_from(me, 100, 0, 170)
+  expect(turn == 0 and math.abs(x + 170) < 1, "no spawn data: straight away as before", turn)
+end
+-- The body where we fell twice at this level: the healer, not up in their camp.
+do
+  local life, quest = setup()
+  memory.quest = memory.quest or {}
+  quest.fallen({ tick = 1, map = 0, level = 27 }, { map = 0, x = 0, y = 0 })       -- the store made
+  memory.quest.falls = { { map = 0, x = 10, y = 0, z = 0, level = 27, times = 2 } }
+  memory.life.ghost_at = 500
+  life.recover(body({}))
+  expect(not reclaimed and memory.life.crowded and has("the body lies where we fell before"), "the body 10 yd from where we fell twice: the healer", said[1])
+  life, quest = setup()
+  quest.fallen({ tick = 1, map = 0, level = 27 }, { map = 0, x = 0, y = 0 })
+  memory.quest.falls = { { map = 0, x = 10, y = 0, z = 0, level = 27, times = 1 } }
+  memory.life.ghost_at = 500
+  life.recover(body({}))
+  expect(reclaimed and not memory.life.crowded, "fallen there once: up by the body as before")
+  life, quest = setup()
+  quest.fallen({ tick = 1, map = 0, level = 27 }, { map = 0, x = 0, y = 0 })
+  memory.quest.falls = { { map = 0, x = 10, y = 0, z = 0, level = 27, times = 2 } }
+  memory.life.ghost_at, memory.life.no_healer = 500, true
+  life.recover(body({}))
+  expect(not has("where we fell before"), "no healer to be had: not sent to it")
+end
 if bad > 0 then error(bad .. " wrong") end
