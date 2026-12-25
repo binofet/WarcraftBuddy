@@ -1251,6 +1251,8 @@ local function leave_zone(obs, side)
     end
     L.till = obs.tick + 14400
     quest.contest(obs, from.x, from.y, 1500, 14400)
+    -- Chosen anew: where we were sent may be shut since, or was never found.
+    L.to, L.there, L.skip = nil, nil, nil
     wb.log(string.format("%s is held still: away for another hour", L.from))
   end
   if obs.in_combat or L.there then return false end
@@ -1259,13 +1261,35 @@ local function leave_zone(obs, side)
     -- every town where none did, and is not ruled out: with the residents
     -- posting too, every town on the map was ruled out and Dunhil stayed to
     -- die three times round Southshore (24 Dec).
-    local best, rank
+    local best, rank, suits
     for _, hub in ipairs(towns) do
-      if hub.map == obs.map and hub.name ~= L.from and not quest.contested(obs, hub) then
+      if hub.map == obs.map and hub.name ~= L.from and not quest.contested(obs, hub) and not (L.skip and L.skip[hub.name]) then
         local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
         local fits = obs.level >= hub.from and obs.level <= hub.to and 0 or (obs.level >= hub.from - 2 and obs.level <= hub.to and 1 or 2)
         local r = (sighted(obs, hub) and 1000000 or 0) + fits * 100000 + d
-        if not best or r < rank then best, rank = hub, r end
+        if not best or r < rank then best, rank, suits = hub, r, fits < 2 end
+      end
+    end
+    -- No town left here that suits our level (every one closed, or no way
+    -- to it): a town on another map that a ride reaches, when its levels are
+    -- nearer ours than the best left here. Dunhil, 30, Tarren Mill held and
+    -- no way round to Hammerfall, stood 10,107 of 14,400 ticks with only
+    -- the Sepulcher (10 to 20) to go to (24 Dec 22:23). The game has places
+    -- for every level: nobody has to live where it is held (the owner).
+    if best and not suits then
+      local ride = include("ride")
+      local here = math.abs((best.from + best.to) / 2 - obs.level)
+      local there, route, least
+      for _, hub in ipairs(ride.allowed() and not s.ride and towns or {}) do
+        local r = hub.map ~= obs.map and ride.route(obs, hub)
+        local off = r and math.abs((hub.from + hub.to) / 2 - obs.level)
+        if r and off < here and (not least or off < least) then there, route, least = hub, r, off end
+      end
+      if route then
+        s.ride = route
+        L.to = false
+        wb.log(string.format("players of level %d hold %s and no town here suits level %d: to the %s, for %s", L.level or 0, L.from or "the town", obs.level, route.name, there.name))
+        return false
       end
     end
     L.to = best or false
@@ -1290,8 +1314,14 @@ local function leave_zone(obs, side)
   if not L.to then return false end
   local state = to_town(obs, L.to)
   if state == "going" then return true end
-  L.there = true
   wb.log(string.format("leaving %s: %s %s", L.from or "the town", state == "there" and "at" or "no way on to", L.to.name))
+  if state ~= "there" and (L.tries or 0) < 3 then
+    -- No way to it: not that one; another is chosen, or the ride.
+    L.skip = type(L.skip) == "table" and L.skip or {}
+    L.skip[L.to.name], L.to, L.tries = true, nil, (L.tries or 0) + 1
+    return false
+  end
+  L.there = true
   return false
 end
 M.leave_zone = leave_zone   -- for dev/brain-checks/leave_zone.lua

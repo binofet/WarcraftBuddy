@@ -86,7 +86,8 @@ life, quest = setup()
 memory.life.leave = { till = 500, map = 0, from = "Tarren Mill", level = 38, to = side.hubs[3], there = true }
 board.foesseen = { other = { seen = { ["Tarren Mill"] = 1000000 + 100 } } }
 said = {}
-expect(life.leave_zone(o(500), side) == false and memory.life.leave and memory.life.leave.till == 500 + 14400 and has("held still") and
+life.leave_zone(o(500), side)   -- (and the town to go to is chosen anew)
+expect(memory.life.leave and memory.life.leave.till == 500 + 14400 and has("held still") and
        quest.contested(o(501), side.hubs[1]), "the hour up, an enemy seen by the town this hour: away for another", said[1])
 -- The hour up and nobody seen there: over.
 life, quest = setup()
@@ -128,5 +129,41 @@ do
   said = {}
   life.leave_zone(o(500), res)
   expect(memory.life.leave and memory.life.leave.till == 500 + 14400, "held still: the inn found among the hubs, away for another hour", said[1])
+end
+-- No town left here that suits our level: the ride to one on another map nearer our level.
+do
+  local function with_ride(allow)
+    life, quest = setup()
+    local ride = include("ride")
+    ride.allow = allow
+    ride.route = function(_, to) return type(to) == "table" and to.map == 1 and { name = "Undercity-Orgrimmar zeppelin", to = to.name } or nil end
+    memory.life.leave = { till = 14400 + 400, map = 0, from = "Tarren Mill", level = 40 }
+    said = {}
+  end
+  -- Dunhil, 30: Tarren Mill held, Hammerfall closed too; the Sepulcher (10 to 20) is all that is left here.
+  with_ride(true)
+  quest.contest(o(390, 30), -900, -3500, 1500, 14400)
+  expect(life.leave_zone(o(400, 30), side) == false and memory.life.ride and memory.life.ride.to == "Splintertree Post" and
+         has("no town here suits level 30: to the Undercity-Orgrimmar zeppelin, for Splintertree Post"), "every town of our level closed: the ride", said[1])
+  expect(life.leave_zone(o(401, 30), side) == false and #said == 1, "and said once; the ride is ride_away's to steer", #said)
+  -- Not allowed to ride: the town that is left, as before.
+  with_ride(false)
+  quest.contest(o(390, 30), -900, -3500, 1500, 14400)
+  expect(life.leave_zone(o(400, 30), side) == true and has("leaving for The Sepulcher") and memory.life.ride == nil, "no ride allowed: the town left here", said[1])
+  -- Hammerfall free and of our level: walked to, no ride.
+  with_ride(true)
+  expect(life.leave_zone(o(400, 30), side) == true and has("leaving for Hammerfall") and memory.life.ride == nil, "a town of our level free here: no ride", said[1])
+  -- No way to the town chosen: not that one again; the next choice (here the ride).
+  with_ride(true)
+  wb.move_to = function() return false, "no path" end
+  life.leave_zone(o(400, 30), side)
+  for t = 401, 420 do life.leave_zone(o(t, 30), side) end
+  expect(has("no way on to Hammerfall") and memory.life.ride and memory.life.ride.to == "Splintertree Post", "no way to Hammerfall: the ride, not standing", said[#said])
+  -- The hour up and held still: the choice is made anew.
+  with_ride(false)
+  memory.life.leave = { till = 500, map = 0, from = "Tarren Mill", level = 40, to = false, there = true }
+  board.foesseen = { other = { seen = { ["Tarren Mill"] = 1000000 + 100 } } }
+  life.leave_zone(o(500, 30), side)
+  expect(memory.life.leave.to and memory.life.leave.to.name == "Hammerfall", "held still: chosen anew, where none was found before", said[#said])
 end
 if bad > 0 then error(bad .. " wrong") end
