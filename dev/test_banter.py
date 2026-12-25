@@ -115,7 +115,7 @@ p.tick(1075)
 expect(len(p.asked) == 5 and p.asked[3][0] != 'Maga' and p.asked[4][0] == 'Maga', 'a level: another opens, the one it is about answers', [a[0] for a in p.asked[3:]])
 
 # 5. Never in a fight: by the log, and by the speaker's own observation.
-p = party(); p.tick(1000)
+p = party(answers=['Roga died quick there.', 'So it goes.']); p.tick(1000)
 write(p, 'Tanka: lua: DG 60.0 fight 4 size=3 of 3 plan=far first=Thing', 'Roga: lua: DG 61.0 died')
 p.tick(1010)
 expect(not p.asked, 'a death in a fight: nothing said while it is on')
@@ -223,7 +223,7 @@ expect(len(p.asked) == 2 and p.asked[0][0] != 'Heala' and p.asked[1][0] == 'Heal
 expect(p.led['chars']['Heala'].get('won') == ['Staff of Tests'] and 'won Staff of Tests' in p.persona('Heala'), 'and it is kept in what the winner lived', p.led['chars']['Heala'])
 
 # 12. What a viewer could check comes from the facts; feeling and opinion are free.
-p = party(answers=['A thing of beauty, that pull.', 'My pet is jealous of all of you.']); p.tick(1000)
+p = party(answers=['Roga dead, and still a thing of beauty, that pull.', 'My pet is jealous of all of you.']); p.tick(1000)
 write(p, 'Tanka: lua: DG 60.0 fight 4 size=2 of 6 plan=far first=Deviate Viper healer=100%', 'Tanka: lua: DG 60.5 big pull: 6 (pack 3, 3 near it), plan=far',
       'Roga: lua: DG 61.0 died', 'Tanka: lua: DG 70.0 fight 4 over seconds=48.0 hp=0.30 most=6')
 p.tick(1010); p.tick(1020)
@@ -294,6 +294,21 @@ p.tick(1200)
 expect(len(said(p)) == 1 and p.prev == {'mana'}, 'a silent exchange in between does not free the subject', (said(p), p.prev))
 expect(B.invented('Watching all five health bars here', F, [], False) is None, 'five, of a party of five, is given')
 expect(B.invented('Not bad for a Tuesday', F, [], False, NAMES) is None, 'a weekday is no made-up name')
+
+# 15. Each caster's own mana is a fact for its own line; after a death the first line is about the death.
+p = party(); p.tick(1000); p.mana = 900
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+by = {a[0]: a[3][1]['content'] for a in p.asked}
+expect('Your own mana right now: plenty.' in by['Heala'] and 'mana' not in by['Tanka'], 'a caster is told its own mana; a warrior has none', by)
+p = party(answers=['I will conjure water for everyone.', 'Roga went too fast, that one.', 'I noticed.']); p.tick(1000)
+write(p, 'Roga: lua: DG 61.0 died')
+p.tick(1010)
+expect(not said(p), 'after a death, a first line about something else is dropped', said(p))
+p.seen = {}
+write(p, 'Roga: lua: DG 61.0 died')
+p.tick(1100)
+expect(len(said(p)) == 2 and 'about the death itself' in p.asked[1][3][1]['content'], 'a first line about the death is said, and the model is asked for that', said(p))
 
 # 11. This program refuses to send anything else.
 p = party()
