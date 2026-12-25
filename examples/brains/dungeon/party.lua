@@ -1186,6 +1186,24 @@ local function release_word(obs)
 end
 
 local function recover(obs)
+  -- Moved while a body (placed by the lead's hand): we lie where we are now,
+  -- not where we fell. And a ghost that rose over 3,000 yards from where it
+  -- fell was moved before it was released: no graveyard is that far from a
+  -- body. (The Alliance 33s' tank, 2026-12-25: dead at the Monastery
+  -- 10:44:43, placed at Stormwind 10:45:55, released 10:50:43 and "we fell
+  -- at 2881 -769 161: going by where we fell", 12,000 yards on foot.)
+  local d0 = memory.died
+  if type(d0) == "table" and type(d0.at) == "table" and type(d0.at.x) == "number" and type(d0.at.y) == "number" and
+     type(obs.x) == "number" and type(obs.y) == "number" then
+    if not obs.ghost and (d0.at.x - obs.x) ^ 2 + (d0.at.y - obs.y) ^ 2 > 50 * 50 then
+      d0.at = { x = obs.x, y = obs.y, z = obs.z }
+      d0.map = obs.map
+    elseif obs.ghost and (d0.at.x - (type(d0.rose) == "table" and tonumber(d0.rose.x) or obs.x)) ^ 2 +
+                         (d0.at.y - (type(d0.rose) == "table" and tonumber(d0.rose.y) or obs.y)) ^ 2 > 3000 * 3000 then
+      d0.at = nil
+      say(obs, "risen over 3,000 yards from where we fell: we were moved as a body, going by the body shown")
+    end
+  end
   if not memory.died then
     memory.died = { tick = obs.tick, map = obs.map }
     -- Where we fell, seen while still a body: the body lies there, whatever
