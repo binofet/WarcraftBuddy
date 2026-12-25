@@ -293,11 +293,15 @@ function M.crystals(obs, boss, stop, how)
   -- again after thirty seconds.
   if boss.target == obs.guid and boss.distance and boss.distance < 40 then
     memory.lived = type(memory.lived) == "table" and memory.lived or {}
-    for _, name in ipairs(LIVE) do
+    -- Ten seconds between one and the next: Vendan and Gardan each spent all three within a
+    -- second of his turning to them (25 Dec 12:52:21, 12:52:30).
+    local last = memory.lived_at
+    local due = not last or obs.tick < last or obs.tick - last >= 40
+    for _, name in ipairs(due and LIVE or {}) do
       local at = memory.lived[name]
       if camp.known(name) and (not at or obs.tick < at or obs.tick - at > 120) then
         memory.lived[name] = obs.tick
-        if camp.press(obs, name) then how.say("he looks at me: " .. name) break end
+        if camp.press(obs, name) then memory.lived_at = obs.tick how.say("he looks at me: " .. name) break end
       end
     end
   end
