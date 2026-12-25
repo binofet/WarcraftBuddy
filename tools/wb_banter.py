@@ -56,7 +56,7 @@ TEMPER = {   # a voice only: nothing here that a line could repeat as something 
 EXAMPLES = {
     'boss': ('Grimtooth down in 40 seconds, I could get used to this', 'Forty seconds for Grimtooth and nobody died. Well done, Orla', 'Grimtooth is dead, on to the next one'),
     'died': ('Orla died in that one. Sorry, Orla', 'That fight took Orla from us, slower on the next pull please', 'Orla down, let us wait for you'),
-    'wipe': ('All five of us dead. Right. Again, and slower', 'That was a wipe, nothing more to say', 'Everybody up, we go again'),
+    'wipe': ('All five of us dead. Right. Slower on the next one', 'That was a wipe, nothing more to say', 'Everybody up, on to the next try'),
     'level': ('Orla is 24, well earned', 'Level 24, Orla! Do not let it go to your head', 'Congratulations on 24, Orla'),
     'roll_won': ('The Iron Band goes to Orla, wear it well', 'Orla wins the Iron Band on a 71, lucky you', 'Good roll, Orla'),
     'need': ('Orla wants the Iron Band, fair enough', 'Need on the Iron Band, Orla? Go on then'),
@@ -607,8 +607,8 @@ class Party:
                  'A line may hold only: the facts\' own names and numbers; how you feel about them; a tease or thanks to one of the party, by name or as you; '
                  'a plain wish about what comes next.\n'
                  'A line may never hold, in any wording: what you or anyone did in the fight (spells, hits, damage, healing, who did most); '
-                 'anyone\'s health or mana unless a fact gives it; the order things died in; any earlier fight, run or day, or a comparison with one '
-                 '(always, again, another, as usual, the fastest); a pet or a demon; what kind the enemies were; he or she for one of the party.\n'
+                 'anyone\'s health or mana unless a fact gives it; the order things died in; any earlier fight, run or day, or a comparison with one: '
+                 'you remember none, so nobody does a thing "again" or "as always", and nothing is "another one", "as usual" or "the fastest"; a pet or a demon; what kind the enemies were; he or she for one of the party.\n'
                  'Lines of the right shape, about another party (do not reuse their words or names): %s.\n'
                  'Never repeat or rephrase a line already said. If you have nothing worth saying, or nothing new, answer with the single word SILENT and nothing else: never explain why.'
                  % (self.persona(name), party, self.cfg.get('max_line_chars', 110), ' / '.join(shown)))
