@@ -5494,6 +5494,13 @@ local function tame_plan_step(obs)
     say(obs, string.format("beasts for %s at %d place(s), but no whole way to any: no stop", t.name, #t.list))
     return
   end
+  -- Not where a stop was set aside for what stands by it (keep_off).
+  for _, b in ipairs(type(memory.tame_bad) == "table" and memory.tame_bad or {}) do
+    if type(b) == "table" and b.map == obs.map and type(b.x) == "number" and type(b.y) == "number" and (b.x - p.x) ^ 2 + (b.y - p.y) ^ 2 < 300 * 300 then
+      t.i, t.asked = t.i + 1, nil
+      return
+    end
+  end
   local whole = true
   if rawget(wb, "path") then
     local way, why = wb.path(p.x, p.y, p.z or obs.z)
@@ -6045,6 +6052,31 @@ local function keep_off(obs)
                              worst.name or tostring(worst.entry), type(worst.level) == "number" and worst.level > 0 and tostring(worst.level) or "?",
                              worst.distance))
       return false
+    end
+  end
+  -- A stop for a hunter to tame that lies within 250 yards of one far above
+  -- us is no stop for us: taken off the round's list and not planned again
+  -- (the Horde 61s, 2026-12-25 09:36 to 09:54: the tame stop lay at beasts
+  -- 185 yards from Honor Hold's guard post; the leader held on a hill short
+  -- of it, the hunter walked the last 215 yards alone and died to eight
+  -- buzzards, and the guards struck the four).
+  do
+    local prev, st, n = nil, memory.shop, 0
+    while type(st) == "table" and n < 12 do
+      if st.tame and type(st.x) == "number" and type(st.y) == "number" and (st.map == nil or st.map == obs.map) and
+         (st.x - worst.x) ^ 2 + (st.y - worst.y) ^ 2 < 250 * 250 then
+        if type(memory.tame_bad) ~= "table" then memory.tame_bad = {} end
+        table.insert(memory.tame_bad, { x = st.x, y = st.y, map = obs.map })
+        if #memory.tame_bad > 4 then table.remove(memory.tame_bad, 1) end
+        say(obs, string.format("the beasts at %.0f %.0f stand %.0f yards from %s (level %s), far above our %d: no stop there for %s to tame", st.x, st.y,
+                               math.sqrt((st.x - worst.x) ^ 2 + (st.y - worst.y) ^ 2), worst.name or tostring(worst.entry),
+                               type(worst.level) == "number" and worst.level > 0 and tostring(worst.level) or "?", obs.level, tostring(st.tame)))
+        if prev then prev.after = st.after
+        elseif type(st.after) == "table" then memory.shop = st.after
+        else memory.shop = false end
+        break
+      end
+      prev, st, n = st, st.after, n + 1
     end
   end
   -- A smith it stands by (within 150 yards of him) is no smith for us: set
@@ -6651,6 +6683,12 @@ function follow(obs, foes, role)
       if type(lacks) ~= "string" or not string.find(lacks, "h", 1, true) then return false end
       local ok, p = pcall(class.beasts_near, obs, 250, obs.level)
       if not (ok and type(p) == "table" and (type(p.x) == "number" or type(p[1]) == "table")) then return false end
+      -- By the leader: begun within 40 yards of it, gone on with out to 80.
+      -- Nobody walks to the beasts alone (the Horde 61s' hunter, 2026-12-25
+      -- 09:38:56: "walking 215 yards to where level 59 ones stand", the
+      -- leader held on a hill, dead to eight buzzards at 09:40:24).
+      local on = type(memory.taming_out) == "number" and obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20
+      if not (leader and type(leader.distance) == "number" and leader.distance <= (on and 80 or 40)) then return false end
     elseif not (obs.map == here.outside.map and orders.phase ~= "enter" and
                 -- Within 150 yards of the meeting place; once on the errand (a walk to
                 -- where beasts stand, the caster lead's, up to 250 yards on foot), on
@@ -6691,6 +6729,17 @@ function follow(obs, foes, role)
     if obs.map ~= here.map and #foes == 0 and bind_here(obs) then memory.branch = "bind" return end
     memory.branch = "tame"
     if tame_stop(true) then return end
+    -- A petless hunter on a shop round that is not by the leader goes to it
+    -- before any upkeep: the upkeep's own tame walk took it off alone.
+    if orders.phase == "shop" and obs.class == 3 and #foes == 0 and not obs.in_combat and leader and type(leader.distance) == "number" and
+       leader.distance > 40 and not (type(memory.taming_out) == "number" and obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20) then
+      local lacks = camp.start_lacks(obs)
+      if type(lacks) == "string" and string.find(lacks, "h", 1, true) then
+        memory.branch = "petless: by the leader"
+        if not obs.moving then wb.approach(leader.guid, 5) end
+        return
+      end
+    end
     memory.branch = "drink, care or upkeep"
     if combat.upkeep(obs) then return end
   end

@@ -185,6 +185,27 @@ do
     local ok, n3 = pcall(giant, 29, 50, nil, false, nil, 24, "x")
     expect(ok and n3 == 1, "a stuck mark of another shape: no error, kept off as before", tostring(n3))
   end
+  -- A tame stop within 250 yards of one far above us is taken off the list
+  -- and remembered (the Horde 61s by Honor Hold, 2026-12-25 09:36 to 09:54).
+  do
+    local function with_stop(gap, bad)
+      return pcall(giant, 29, 50, nil, false, function(o)
+        if o.tick == 1 then
+          memory.shop = { x = o.x - 50 - gap, y = o.y, z = o.z, tame = "ragsyn", map = o.map }
+          if bad then memory.tame_bad = bad end
+        end
+      end)
+    end
+    local ok = with_stop(100)
+    local line
+    for _, l in ipairs(said) do if string.find(l, "no stop there for ragsyn to tame", 1, true) then line = l end end
+    expect(ok and line and memory.shop == false and type(memory.tame_bad) == "table" and #memory.tame_bad == 1,
+           "a tame stop 100 yards from one far above us: taken off the list, remembered, said", tostring(ok) .. " | " .. table.concat(said, " | "))
+    ok = with_stop(100, "x")
+    expect(ok and type(memory.tame_bad) == "table", "a list of bad places of another shape: no error", tostring(ok))
+    ok = with_stop(400)
+    expect(ok and type(memory.shop) == "table" and memory.shop.tame == "ragsyn", "a tame stop 400 yards from it: kept", tostring(ok) .. " " .. tostring(memory.shop))
+  end
   -- A smith it stands by is set aside (dga walked 1,110 yards to the
   -- Bulwark's, 2026-12-25 07:57:29); one 400 yards from it is kept.
   local function smith_by(gap, shape)
