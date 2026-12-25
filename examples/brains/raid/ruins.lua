@@ -75,7 +75,7 @@ function M.mana(obs, boss, how, foes)
       m.at, m.full = obs.time, full
     end
     if full < 0.3 then m.rate = nil end
-    soon = m.rate and m.rate > 0 and full >= 0.3 and (1 - full) / m.rate <= math.max(ERUPTS - d, 0) / 7 + 1 or false
+    soon = m.rate and m.rate > 0 and full >= 0.5 and (1 - full) / m.rate <= math.max(ERUPTS - d, 0) / 7 + 1 or false
   end
   if how.holds or how.role == "tank" or stays or (full < from and not soon and not (memory.erupt and full >= 0.3)) then memory.erupt = nil return false end
   if not memory.erupt then memory.erupt = obs.tick how.say(string.format("his mana is at %.0f%%: %d yards from him until it has burst, I am at %.0f", full * 100, ERUPTS, d)) end
