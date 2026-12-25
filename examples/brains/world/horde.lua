@@ -107,6 +107,12 @@ function decide(obs)
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   rally.defends = not life.sick(obs)      -- sick, we answer no call: a quarter of our strength
+  -- A leave from a town on (life.lua): no call draws us back to it (#838).
+  local L = memory.life and memory.life.leave
+  rally.shun = nil
+  if type(L) == "table" and L.from and (L.to ~= false or memory.life.ride) then   -- with nowhere to go it stays, and helps
+    for _, hub in ipairs(side.hubs) do if hub.name == L.from then rally.shun = hub break end end
+  end
   local answering = rally.step(obs)
   -- Our own call says run: flee first (as resident.lua).
   if memory.rally and memory.rally.run and not obs.dead and not obs.ghost and life.flee(obs, side) then return end

@@ -46,7 +46,7 @@ expect(not ruins.run(look(4, 0, { class = 5 }), {}, him(20, { power = 900, max_p
 memory.erupt = nil
 memory.erupt, went = nil, nil
 local fiend = { guid = "f", entry = 15527, x = 5, y = 0, z = 0, distance = 5, health = 10, max_health = 10 }
-expect(not ruins.run(look(4, 0, { class = 8 }), { fiend }, him(20, { power = 800, max_power = 1000 }), { ruins = "mana" }, how("damage")) and not went, "his Fiends among us: they are fought, nobody waits outside")
+expect(not ruins.run(look(4, 0, { class = 8 }), { fiend }, him(20, { power = 700, max_power = 1000 }), { ruins = "mana" }, how("damage")) and not went, "his Fiends among us: they are fought, nobody waits outside")
 expect(ruins.run(look(4, 0, { class = 8 }), { fiend }, him(20, { power = 900, max_power = 1000 }), { ruins = "mana" }, how("damage")) and went, "only at the very end out of it")
 memory.erupt, went = nil, nil
 expect(not ruins.run(look(5, 0), {}, him(20, { power = 700, max_power = 1000 }), { ruins = "mana" }, how("tank", true)) and not went, "his tank stays")

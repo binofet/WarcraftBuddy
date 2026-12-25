@@ -440,7 +440,9 @@ for who, when in pairs({ Malbel = 1, Hoxtok = 2 }) do
   auras[enemy] = { { spell = 19451, harmful = false, remaining = 8, stacks = 1 } }
   for tick = 5, 24 do
     memory.now = tick / 4 order("fight", enemy)
-    decide(look(tick, 3, { in_combat = true, units = { foe(1, "m1", 900000, 11982) } }))
+    local raging = foe(1, "m1", 900000, 11982)
+    raging.distance = 20      -- at range: within nine yards he steps back first
+    decide(look(tick, 3, { in_combat = true, units = { raging } }))
     if not first and done("cast", "Tranquilizing Shot") then first = tick - 5 end
   end
   expect(first and (when == 1 and first == 0 or when == 2 and first > 0), who .. " shoots in turn when he rages", first)

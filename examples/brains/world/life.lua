@@ -108,7 +108,7 @@ local function recover(obs)
           s.killers[#s.killers + 1] = { guid = unit.guid, x = unit.x, y = unit.y }
         end
       end
-      quest.fell(obs, mob)
+      quest.fell(obs, mob, s.by_players)
       s.graves = s.graves or {}
       table.insert(s.graves, { map = obs.map, x = obs.x, y = obs.y })
       if #s.graves > 6 then table.remove(s.graves, 1) end
@@ -1225,6 +1225,7 @@ local function ride_away(obs, side)
   if not s.xp_at or obs.level ~= s.xp_level or have < (s.xp_seen or 0) then s.xp_seen, s.xp_at, s.xp_level = have, obs.tick, obs.level end
   if obs.tick - s.xp_at > 9600 then
     s.stalled = have - s.xp_seen < need / 20
+    if s.stalled then quest.reopen() end
     s.xp_seen, s.xp_at = have, obs.tick
   end
   local stalled = s.stalled
@@ -1443,6 +1444,22 @@ local function next_hub(obs, side, new, calm)
   end
   return best
 end
+-- Whether a walk to `hub`, with no quest to do, would only be a round of towns
+-- we know: looked round at about our level, while a town of our level is within
+-- 1,500 yd of us. Then creatures of our level here instead. Dunsyn (21, no
+-- quest left) was sent between Ratchet, Camp Taurajo and Splintertree every
+-- ten minutes, now by wind rider: six flights, 2,580 copper, 699 experience
+-- in the hour to 08:10 (25 Dec).
+local function rounds(obs, side, hub)
+  local seen = (memory.life.surveyed or {})[hub.name]
+  if not (seen and obs.level < seen + 3) then return false end
+  for _, h in ipairs(side.hubs or {}) do
+    if h.map == obs.map and obs.level >= h.from and obs.level <= h.to and
+       (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 1500 ^ 2 then return true end
+  end
+  return false
+end
+M.rounds = rounds       -- for dev/brain-checks/ride_not_to_held.lua
 M.next_hub = next_hub   -- for dev/brain-checks/ride_not_to_held.lua
 
 -- A move of house (the lead, 25 Dec; the owner: players change their inn as
@@ -1854,7 +1871,7 @@ local function live(obs, side)
   if include("class_trip").step(obs, walk) then return "quest" end
   if quest.step(obs, walk) then return "quest" end
   local hub = next_hub(obs, side)
-  if hub then
+  if hub and not rounds(obs, side, hub) then
     local state = to_town(obs, hub)
     if state == "going" then return "travel" end
     s.hubs = s.hubs or {}
@@ -1909,6 +1926,8 @@ local function live(obs, side)
   quest.explore(obs, walk, s.anchor, 400)
   return "explore"
 end
+
+M.ride_away = ride_away   -- for dev/brain-checks/player_falls.lua
 
 -- Says in the log, next tick, what is wanted and why each creature near is or is not prey.
 function M.why()
