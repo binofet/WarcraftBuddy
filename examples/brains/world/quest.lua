@@ -1530,8 +1530,27 @@ end
 -- On hw, 12:00-14:20, 9 of 18 trips begun were refused by travel's judge on
 -- the way and 4 more found no way on, some in fifteen seconds (Thrall:
 -- begin no trip whose way is not passed).
+-- Whether travel.to would fly there from here (travel.flies, Muradin). The answer
+-- is kept a minute a place: it is asked while goals are weighed.
+local function flown(obs, x, y)
+  local tv = include("travel")
+  if not tv.flies then return false end
+  local q = store()
+  local key = trip_key(obs.map, x, y)
+  q.flown = type(q.flown) == "table" and q.flown or {}
+  local f = q.flown[key]
+  if not (f and obs.tick >= f.at and obs.tick - f.at < 240) then
+    f = { at = obs.tick, yes = tv.flies(obs, { map = obs.map, x = x, y = y }) and true or false }
+    q.flown[key] = f
+  end
+  return f.yes
+end
+
 local function way_passes(obs, goal)
   local tv = include("travel")
+  -- Flown, not walked: the ground between is not ours to judge; the walk to
+  -- the flight master is judged by travel.lua as any other.
+  if flown(obs, goal.x, goal.y) then return true end
   if not (wb.path and wb.ground_levels and tv.hot) then return true end
   -- A goal with no height (a hub's place): our own, as travel plans it.
   -- wb.path raised "number expected, got nil" on four residents (Tirion, 24 Dec).
@@ -1738,7 +1757,9 @@ local function round(obs, go)
           local off = q.trip_off and q.trip_off[trip_key(map, x, y)]
           if quest.complete and d > TRIP_FROM and off and obs.tick < off then return end
           if quest.complete and d > 2000 then
-            if d <= 4500 and (not farthest or d < farthest) then
+            -- Up to 8,000 when it is flown: Westfall to Ironforge is 5,700, and
+            -- 279 newcomers held a hand-in there (Muradin, 25 Dec).
+            if (not farthest or d < farthest) and (d <= 4500 or d <= 8000 and flown(obs, x, y)) then
               farthest = d
               far = { map = map, x = x, y = y, z = z, key = (quest.complete and "e" or "d") .. quest.id .. ":" .. math.floor(x / 15) .. ":" .. math.floor(y / 15),
                       quest = quest.id, complete = true }
