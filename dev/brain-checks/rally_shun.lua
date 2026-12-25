@@ -1,0 +1,45 @@
+-- Away from a town for the hour (rally.shun, set by resident.lua): a call is
+-- answered only when the caller is nearer to us than that town's inn is.
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local inc = { combat = { fight = function() end }, travel = { to = function() return "going" end } }
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local told = {}
+local none = function() end
+memory = {}
+wb = setmetatable({ name = "def", log = none, tell = function(peer, text) told[#told + 1] = text return true end,
+                    kept = function() return {} end, kept_shared = function() return {} end, kept_list = function() return {} end },
+                  { __index = function() return none end })
+local rally = assert(loadfile(BRAINS .. "/world/rally.lua"))()
+rally.defends = true
+local function obs(tick) return { tick = tick, guid = "def", race = 1, level = 32, map = 0, x = 100, y = 0, z = 0, health = 1000, max_health = 1000,
+                                  dead = false, ghost = false, in_combat = false, units = {}, party = {}, auras = {} } end
+local function offers() local n = 0 for _, t in ipairs(told) do if string.find(t, "^rally coming ") then n = n + 1 end end return n end
+local INN = { map = 0, x = 400, y = 0, z = 0 }                 -- 300 yd from us, at 100, 0
+local n = 0
+local function call(x, y)
+  n = n + 1
+  told, memory.rally = {}, nil
+  rally.step(obs(1000 + n * 5000))
+  rally.heard("caller", string.format("rally help caller:%d 0 %d %d 1 32 32", n, x, y))
+  return offers()
+end
+expect(call(380, 0) == 1, "no town to stay away from: a call by it is offered on")
+rally.shun = INN
+expect(call(420, 0) == 0 and memory.rally.offer == nil, "the caller beyond that inn: no offer")
+expect(call(400, 0) == 0, "the caller at that inn: no offer")
+expect(call(100, 250) == 1, "the caller 250 yd off, the inn 300: offered")
+expect(call(-250, 0) == 0, "the caller 350 yd off, the inn 300: no offer, whichever way it lies")
+-- Offered, then asked to meet at a refuge: not when that is the inn we left.
+call(100, 250)
+rally.heard("caller", string.format("rally meet caller:%d 0 400 0", n))
+expect(memory.rally.answer == nil and memory.rally.offer == nil, "asked to meet at the inn we left: not gone to")
+call(100, 250)
+rally.heard("caller", string.format("rally meet caller:%d 0 100 200", n))
+expect(memory.rally.answer ~= nil and memory.rally.answer.y == 200, "a refuge nearer than that inn: gone to")
+rally.shun = { map = 1, x = 100, y = 0 }
+expect(call(420, 0) == 1, "that town on another map: offered as before")
+if bad > 0 then error(bad .. " wrong") end

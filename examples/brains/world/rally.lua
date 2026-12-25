@@ -6,6 +6,7 @@
 --
 --   local rally = include("rally")
 --   rally.defends = true                -- this character answers calls (default false: it only calls)
+--   rally.shun = { map, x, y } or nil    -- a town we are told to stay away from: no call nearer it than us is answered
 --   rally.aloft = true                  -- while a flight carries us (travel.flying): no call is answered
 --   if rally.step(obs) then return end  -- every tick, before the day's work: true while answering
 --   rally.heard(peer, text)             -- from on_message (returns true when the message was rally's)
@@ -73,6 +74,7 @@ local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 
 M.defends = false
 M.about = nil                   -- Published beside our entry, e.g. { town = "Innkeeper Shay", keen = true } (watch.lua reads it)
+M.shun = nil                    -- A town left for the hour (resident.lua): see homeward
 M.aloft = false                 -- On a flight path (the policy sets it each tick): no offer; what we last saw is where we took off
 M.watching = false              -- On watch (watch.lua): offers past the five-minute rest, and counts as nearest
 local last                      -- The latest observation, for messages between ticks.
@@ -331,6 +333,13 @@ local function free(obs, s)
   return true
 end
 
+-- Away from a town for the hour, we help those we travel with and are not drawn back:
+-- a place counts only when it is nearer to us than that town is (Thrall, 25 Dec).
+local function homeward(obs, x, y)
+  local h = M.shun
+  return h and h.map == obs.map and apart(obs, { x = x, y = y }) >= apart(obs, h) or false
+end
+
 function M.heard(peer, text)
   if string.sub(text, 1, 6) ~= "rally " then return false end
   local s = store()
@@ -344,7 +353,7 @@ function M.heard(peer, text)
     -- match, but the caller weighs all who come together (see weight below).
     if obs.level < high - UNDER or obs.level > level + 10 then return true end
     local yards = apart(obs, { x = x, y = y })
-    if yards > REACH then return true end
+    if yards > REACH or homeward(obs, x, y) then return true end
     s.offer = { id = id, peer = peer, map = map, x = x, y = y, at = obs.tick }
     s.stat.offered = s.stat.offered + 1
     local speed = math.max(obs.run_speed or 7, 7)
@@ -358,6 +367,10 @@ function M.heard(peer, text)
     end
   elseif (word == "you" or word == "meet") and obs then
     local o = s.offer
+    if word == "meet" and o and o.id == id then    -- Its refuge may be the very inn we left.
+      local _, x, y = string.match(text, "^rally meet %S+ (%d+) (%S+) (%S+)")
+      if tonumber(x) and tonumber(y) and homeward(obs, tonumber(x), tonumber(y)) then s.offer = nil return true end
+    end
     if o and o.id == id and free(obs, s) then
       s.answer = { id = id, peer = o.peer, map = o.map, x = o.x, y = o.y, z = obs.z, at = obs.tick }
       if word == "meet" then                       -- At the caller's refuge: wait there for it.
