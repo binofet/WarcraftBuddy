@@ -114,6 +114,32 @@ local function wanted(gun, level)
   end
   return nil
 end
+-- A bow or gun with nothing to shoot is no ranged weapon: we fight in melee
+-- (dgh Gnomeregan 2026-12-24 17:12-17:16: Ragsyn, out of arrows, stood at
+-- range through four fights and pressed nothing that landed). Counted every
+-- five seconds; a weapon the item table does not know shoots as before.
+local function loaded(o)
+  local seen = memory.ammo_seen
+  if type(seen) == "table" and type(seen.tick) == "number" and o.tick >= seen.tick and o.tick - seen.tick < 20 then return seen.any ~= false end
+  local gun
+  for _, item in ipairs(o.items) do
+    if item.worn and item.slot == 17 then
+      local facts = wb.item(item.entry)
+      if facts then gun = facts.subclass == GUN end
+    end
+  end
+  local any = gun == nil
+  if not any then
+    for _, item in ipairs(o.items) do
+      local facts = not item.worn and wb.item(item.entry)
+      if facts and facts.class == 6 and (facts.subclass == BULLET) == gun and (facts.required_level or 0) <= o.level then any = true break end
+    end
+  end
+  memory.ammo_seen = { tick = o.tick, any = any }
+  return any
+end
+M.ranged = function(c) return has_ranged(c) and loaded(c.obs) end
+
 local function ammo(c)
   local o = c.obs
   if memory.ammo_at and o.tick >= memory.ammo_at and o.tick - memory.ammo_at < 40 then return false end
