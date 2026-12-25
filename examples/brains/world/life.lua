@@ -186,7 +186,10 @@ local function recover(obs)
   if corpse.wait > 0 then return end
   -- No healer to be had, or ten minutes a ghost: up by the body whatever
   -- stands there (Duntok, 22, a ghost for fifty minutes between the two).
-  local only_body = s.no_healer or (s.healer_tries or 0) >= 8 or obs.tick - s.ghost_at > 2400
+  -- Killed by players, the ten minutes do not count (Thrall, 24 Dec): the
+  -- wait by the body and the healer go on, and only half an hour a ghost
+  -- ends it, so that none stays one for ever where no healer can be reached.
+  local only_body = s.no_healer or (s.healer_tries or 0) >= 8 or obs.tick - s.ghost_at > (s.by_players and 7200 or 2400)
   if only_body and not s.body_said then
     s.body_said = true
     wb.log("no spirit healer to be had: up by the body")
