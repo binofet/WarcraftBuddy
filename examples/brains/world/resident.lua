@@ -570,10 +570,46 @@ local function fit(obs)
   return not (obs.dead or obs.ghost or memory.bags_full or (e and (e.broken or e.ragged)))
 end
 
--- life.lua's map for one resident: its own town, for every level, and home for every race.
-local function side(inn)
+-- The towns a resident may leave for while its own is held (life.lua leave_zone reads
+-- side.towns, #677): the inns of our own side on this map, by the game's own data, each
+-- with the levels of the creatures round it (wb.ground_levels, eight points 300 yd out),
+-- so one of 35 is sent to Refuge Pointe before Sentinel Hill. Only on the harness's word
+-- of whose an inn is (wb.friendly): without it an enemy's inn would pass. Read once in ten
+-- minutes and on a new map. With one hub alone a resident found "no other town of ours"
+-- and stood by the closed ground (24 Dec, 97 deaths in an hour round the two towns).
+local TOWNS_EVERY = 2400
+local known = { map = nil, at = nil, list = nil }
+local function towns(obs)
+  if not (rawget(wb, "friendly") and wb.services) then return nil end
+  if known.list and known.map == obs.map and obs.tick >= known.at and obs.tick - known.at < TOWNS_EVERY then return known.list end
+  local list = {}
+  local whose = ALLIANCE_RACE[obs.race] and "alliance" or "horde"
+  for _, c in ipairs(wb.services(INNKEEPER, 0, 16) or {}) do
+    if c.x and c.y and c.faction and wb.friendly(c.faction) then
+      local low, high
+      for i = 0, 7 do
+        local typical, top
+        if rawget(wb, "ground_levels") then
+          typical, top = wb.ground_levels(obs.map, c.x + 300 * math.cos(i * math.pi / 4), c.y + 300 * math.sin(i * math.pi / 4), whose)
+        end
+        if type(typical) == "number" then
+          low = math.min(low or typical, typical)
+          high = math.max(high or typical, type(top) == "number" and top or typical)
+        end
+      end
+      list[#list + 1] = { name = inn_name(c.entry), entry = c.entry, faction = c.faction, map = obs.map, x = c.x, y = c.y, z = c.z,
+                          from = low and math.max(1, low - 2) or 1, to = high and high + 3 or 80 }
+    end
+  end
+  known.map, known.at, known.list = obs.map, obs.tick, list
+  return list
+end
+
+-- life.lua's map for one resident: its own town, for every level, and home for every race;
+-- and, with obs, the towns to leave for.
+local function side(inn, obs)
   local place = { name = inn.name, map = inn.map, x = inn.x, y = inn.y, z = inn.z, from = 1, to = 80 }
-  return { hubs = { place }, home = setmetatable({}, { __index = function() return place end }) }
+  return { hubs = { place }, towns = obs and towns(obs) or nil, home = setmetatable({}, { __index = function() return place end }) }
 end
 
 -- Gear by order (supply.lua): a number for a piece we would put on, else nil.
@@ -710,7 +746,7 @@ local function steps(obs)
     if combat.upkeep(obs) then return "upkeep" end
     if artisan.step(obs, {}) then return "artisan" end
   end
-  life.decide(obs, inn and side(inn) or { hubs = {}, home = {} })
+  life.decide(obs, inn and side(inn, obs) or { hubs = {}, home = {} })
   return "life"
 end
 
