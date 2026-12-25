@@ -673,7 +673,10 @@ local function keep_training(obs, m)
     end
   end
   for _, a in ipairs(type(m.ahead) == "table" and m.ahead or {}) do
-    if type(a) == "table" then ahead[#ahead + 1] = { spell = a.spell, level = a.level, cost = a.cost } end
+    -- (A list from before the six-level bound is cut to it here.)
+    if type(a) == "table" and (type(a.level) ~= "number" or type(obs.level) ~= "number" or a.level <= obs.level + 6) then
+      ahead[#ahead + 1] = { spell = a.spell, level = a.level, cost = a.cost }
+    end
   end
   local k = wb.kept() or {}
   k.errands = type(k.errands) == "table" and k.errands or {}
@@ -1409,7 +1412,10 @@ local function take_lesson(obs, job, unit)
     end
     -- Kept for the next trip: what we may learn now or at a later level. One
     -- still closed at our level waits on something else (an earlier rank).
-    if (s.state == "available" or (s.state == "unavailable" and s.level > obs.level)) and
+    -- Not what lies more than six levels on: the next visit lists it anew, and
+    -- the whole list to level 80 (96 lessons for Zosdan at 17) was a tenth of
+    -- every kept file (Thrall, 24 Dec: 8.7 MB of 84).
+    if (s.state == "available" or (s.state == "unavailable" and s.level > obs.level)) and s.level <= obs.level + 6 and
        not (job.learned and job.learned[s.spell]) and worthy and not skip then
       ahead[#ahead + 1] = { spell = s.spell, level = s.level, cost = s.cost }
     end
