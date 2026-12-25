@@ -75,7 +75,8 @@ KEEP = {'wipe': 600, 'boss': 600, 'run_end': 600}          # seconds an event st
 # First words the policies' own messages open with (party.lua on_message and the like). Those travel by wb.tell,
 # not by party chat, but a line of ours never opens with one all the same, and always opens with a capital.
 RESERVED = ('release', 'shop', 'st', 'lock', 'supply', 'rally', 'pause', 'logout', 'quit')
-BANNED = re.compile(r'\b(a\.?i\.?|language model|llm|prompt|chatbot|openai|as an assistant|system message)\b', re.I)
+BANNED = re.compile(r"\b(a\.?i\.?|language model|llm|prompt|chatbot|openai|as an assistant|system message|"
+                    r"(can(no|')?t|won't|unable to|not able to) (reply|respond|answer|say|repeat|comply)|already (been )?said|in this chat|the facts|was instructed|my instructions)\b", re.I)
 
 
 def log(name, text):
@@ -513,7 +514,8 @@ class Party:
                  'Feeling, teasing, boasting and opinion are yours to make up. Anything a viewer could check must come from the facts given below: '
                  'who died, what dropped, who won a roll, a level, anyone\'s health or mana, a number. What is not listed there did not happen. '
                  'If you name a spell, it is one of your own: %s. Name nobody else\'s spells. '
-                 'Never repeat or rephrase a line already said. If you have nothing worth saying, answer with the single word SILENT.'
+                 'Mana is worth a word only when the facts say somebody\'s is low or nearly empty. '
+                 'Never repeat or rephrase a line already said. If you have nothing worth saying, or nothing new, answer with the single word SILENT and nothing else: never explain why.'
                  % (self.persona(name), party, self.cfg.get('max_line_chars', 110), ', '.join(self.book_of(name)[-16:]) or 'none known'))
         if self.cfg.get('emotes'):
             rules += ' You may add a second line "EMOTE <one of: %s>" when a gesture fits.' % ', '.join(EMOTES)
@@ -555,11 +557,14 @@ class Party:
             self.down_until = now + min(600, 30 * 2 ** self.fails)
             log(self.tag, 'the model did not answer (%s): silent for %d s' % (str(err)[:80], self.down_until - now))
             return None
-        facts = ' '.join(self.told(name, e))
+        facts = ' '.join(self.told(name, e)) + ' ' + self.persona(name)   # what it has lived is given too: "six deaths" from the ledger
         text, emote = clean(raw, name, self.cfg.get('max_line_chars', 110), facts)
         why = text and invented(text, facts, self.book_of(name), 'Loot rolled on' in facts or e['kind'] in ('need', 'roll_won'), self.names)
         if not why and text and (themes(text) - {OWN_THEME.get(e['kind'])}) & self.prev:
             why = 'the last exchange\'s subject again'
+        if not why and text and re.search(r'\b(mana|oom)\b', text, re.I) and OWN_THEME.get(e['kind']) != 'mana' \
+                and not re.search(r'mana right now: (low|nearly empty)', facts):
+            why = 'mana while nobody\'s is low'
         if not why and text and not before and e['kind'] in ('died', 'wipe') and 'death' not in themes(text) and e['who'].lower() not in text.lower():
             why = 'off the event: after a death the first line is about it'
         if why:

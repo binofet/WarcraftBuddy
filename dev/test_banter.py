@@ -310,6 +310,23 @@ write(p, 'Roga: lua: DG 61.0 died')
 p.tick(1100)
 expect(len(said(p)) == 2 and 'about the death itself' in p.asked[1][3][1]['content'], 'a first line about the death is said, and the model is asked for that', said(p))
 
+# 16. A model explaining itself is never said; mana only when somebody's is low; a count from the ledger may be said.
+expect(B.clean("I can't reply to that, the exact same thing was already said in this chat", 'Tanka', 110)[0] is None, 'a model explaining itself is dropped')
+expect(B.clean('Already said my piece, pull.', 'Tanka', 110)[0] is None, 'so is "already said"')
+p = party(answers=['Mana still full, I was bored back there.', 'Hamhock never stood a chance.', 'SILENT']); p.tick(1000); p.mana = 900
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+expect(not said(p), 'mana while nobody is low is dropped', said(p))
+p = party(answers=['Heala is out of mana, sit down all of you.', 'SILENT']); p.tick(1000); p.mana = 100
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+expect(len(said(p)) == 1, 'mana when the healer is low may be said', said(p))
+p = party(answers=['Roga died again, hm.', 'Two deaths now, I keep count.']); p.tick(1000)
+p.led['chars']['Roga'] = {'deaths': 1, 'class': 'Rogue', 'level': '20', 'race': 'Human'}
+write(p, 'Roga: lua: DG 61.0 died')
+p.tick(1010)
+expect(len(said(p)) == 2, 'a count the ledger holds may be said by the one it is about', said(p))
+
 # 11. This program refuses to send anything else.
 p = party()
 try:
