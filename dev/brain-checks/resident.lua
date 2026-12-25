@@ -475,6 +475,7 @@ do
   end
   start(THERE)
   decide(at(9001, INN.x + 20, INN.y))
+  expect(inc.rally.shun and inc.rally.shun.name == memory.resident.inn.name, "a leave on: rally is told which town to stay away from")
   expect(dest == nil and reached == 1 and watched[1] == "none", "a leave on: no walk to the post, the watch stands down, the tick is life's", tostring(dest and dest.x) .. " " .. reached .. " " .. tostring(watched[1]))
   start(THERE)
   memory.resident.home_done = nil
@@ -504,11 +505,24 @@ do
   expect(reached == 0, "a leave on with a mail receipt awaited: the post finishes it", reached)
   start(false)
   decide(at(9040, INN.x + 20, INN.y))
+  expect(inc.rally.shun == nil, "a leave with nowhere to go: calls answered as before")
   expect(dest ~= nil and reached == 0, "a leave with nowhere to go: the post as before", reached)
   start(THERE)
   memory.life.leave.till = 9050
   decide(at(9051, INN.x + 20, INN.y))
-  expect(dest ~= nil and reached == 0, "the hour over: the post again", reached)
+  expect(dest == nil and reached == 1, "the hour up, the leave not yet cleared or renewed: life.lua's tick, no walk home", reached)
+  memory.life.leave = nil                              -- life.lua: not held any more
+  decide(at(9052, INN.x + 20, INN.y))
+  expect(dest ~= nil and reached == 1, "the leave cleared: the post again", reached)
+  start(THERE, true)
+  memory.life.leave.tries = 3
+  decide(at(9055, INN.x + 20, INN.y))
+  expect(dest ~= nil and reached == 0 and memory.life.leave.there == true, "three towns tried and never reached: home life as before, not sent off again", reached)
+  start(THERE, true)
+  memory.life.leave.tries = 3
+  decide(at(9056, THERE.x + 50, THERE.y))
+  decide(at(9057, INN.x + 20, INN.y))
+  expect(dest == nil and reached == 2 and memory.life.leave.there == nil, "the last of three was reached: still on leave, and sent off again", reached)
   start(THERE)
   memory.life.leave.from = "Innkeeper Elsewhere"
   decide(at(9060, INN.x + 20, INN.y))

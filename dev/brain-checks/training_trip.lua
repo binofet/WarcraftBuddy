@@ -296,4 +296,28 @@ errands.closed = nil
 m = try()
 expect(m.job and m.job.trip and m.job.entry == 1, "open again: the trip to Brill", m.job and m.job.entry)
 
+-- A route worked out before a flight, handed over after it (it starts where we
+-- took off): asked once more, the trainer not dropped as out of reach.
+do
+  local m = fresh()
+  local n = 0
+  m.npcs[1].x, m.npcs[1].y = 1750, 2250                  -- a room away
+  m.job = { entry = 1, since = 4, wanted = { train = "due" }, name = "Brill trainer" }
+  wb.path = function(x, y, z)
+    n = n + 1
+    if n == 1 then return { points = { { -500, -500, 0 }, { 200, 900, 0 } }, length = 1700, partial = true } end
+    return { points = { { 1650, 2250, 50 }, { x, y, z } }, length = 110, partial = false }
+  end
+  for t = 8, 12 do errands.step(obs(t), {}, 900) end
+  expect(n == 2 and m.job and not told("dropped"), "a route from where we took off: asked again, the errand kept", told("dropped") or n)
+  -- One that starts by us and ends short is dropped as before.
+  m = fresh()
+  m.npcs[1].x, m.npcs[1].y = 1750, 2250
+  m.job = { entry = 1, since = 4, wanted = { train = "due" }, name = "Brill trainer" }
+  wb.path = function() return { points = { { 1650, 2250, 50 }, { 1660, 2250, 50 } }, length = 10, partial = true } end
+  for t = 8, 12 do errands.step(obs(t), {}, 900) end
+  expect(told("the way ends"), "a route from here that ends short: dropped as before", said[#said])
+  wb.path = nil
+end
+
 if bad > 0 then error(bad .. " wrong", 0) end

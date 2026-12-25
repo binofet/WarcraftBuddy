@@ -70,4 +70,51 @@ expect(#used == 1, "memory of another shape: as fresh", #used)
 scene(57, 120, { member = true, map = 0, refuse = true })
 expect(moves == 0 and has("out already, on map 0: no walk to the exit"), "a member out already on another map: no walk to the exit, said",
        moves .. " moves | " .. table.concat(said, " | "))
+-- 8. The run's end outside, all five out (dg4h 2026-12-25 07:13:13: the
+-- party disbanded, and the Disciple's walk met a new copy): with the four
+-- fanglords dead the party stays formed and goes on to the second visit;
+-- one of them alive, or a row with no second visit, disbands as ever; the
+-- second visit's own end disbands and comes back to the first row.
+do
+  local function out(opt)
+    opt = opt or {}
+    local heard = {}
+    for _, n in ipairs({ "baxbel", "bonzin", "dorfay", "durtok" }) do heard[n] = { time = 0.25, map = 1, role = n == "baxbel" and "healer" or "dps", close = true } end
+    local m = { heard = heard }
+    for k, v in pairs(opt.memory or {}) do m[k] = v end
+    scene(96, 16, { map = 1, memory = m })   -- twelve ticks of standing after the stone, then the end
+  end
+  out()
+  expect(memory.instance == "wcd" and memory.reset == nil and has("the party stays formed and the copy is kept") and has("run 1 end wc"),
+         "the four dead, a run's end: no disband, on to the Disciple's walk", tostring(memory.instance) .. " " .. tostring(memory.reset) .. " | " .. table.concat(said, " | "))
+  expect(type(memory.second) == "table", "and where we came from is kept", type(memory.second))
+  out({ memory = { run = { n = 1, at = 1, down = { [3671] = true, [3669] = true, [3670] = true }, back = {} } } })
+  expect(memory.instance == "wc" and memory.reset ~= nil, "Serpentis not dead in this run: the party disbands as ever", tostring(memory.instance) .. " " .. tostring(memory.reset))
+  -- The second visit's end.
+  local function back(second)
+    said = {}
+    on_input("instance wcd")
+    memory.second = second
+    memory.phase, memory.stop, memory.inside, memory.woke, memory.shop = "leave", 3, true, "used", false
+    memory.run = { n = 2, at = 1, down = { [3654] = true }, back = {} }
+    for _, n in ipairs({ "baxbel", "bonzin", "dorfay", "durtok" }) do memory.heard[n] = { time = 4.25, map = 1, role = "dps", close = true } end
+    local four = {}
+    for i, n in ipairs({ "Baxbel", "Bonzin", "Dorfay", "Durtok" }) do
+      four[i] = { name = n, guid = string.format("%016X", 0x157 + i), online = true, in_view = true, health = 900, max_health = 900, power = 100,
+                  max_power = 100, power_type = 1, dead = false, distance = 3, x = -191, y = 76, z = 96, level = 21 }
+    end
+    memory.now = 4.25
+    decide({ tick = 17, time = 4.25, guid = "0000000000000156", map = 1, x = -192, y = 76.5, z = 96, facing = 0, health = 900,
+             max_health = 900, power = 100, max_power = 100, power_type = 1, level = 21, class = 1, money = 1000, free_slots = 20,
+             items = { STONE }, units = {}, objects = {}, party = four, errands = {}, presses = {}, auras = {},
+             in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false })
+  end
+  out()
+  back(memory.second)
+  expect(memory.instance == "wc" and memory.reset ~= nil and memory.second == nil and has("back to Wailing Caverns"),
+         "the second visit's end: the party disbands, back to the first row", tostring(memory.instance) .. " " .. tostring(memory.reset) .. " | " .. table.concat(said, " | "))
+  out()
+  local ok, err = pcall(back, "x")
+  expect(ok and memory.instance == "wc" and memory.reset ~= nil, "a mark of another shape (or none, after a restart): back all the same, no error", tostring(err) .. " " .. tostring(memory.instance))
+end
 if bad > 0 then error("failed: " .. bad) end

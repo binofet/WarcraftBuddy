@@ -766,6 +766,14 @@ function M.see(obs)
       m.job = nil
     end
   end
+  -- A far way to a first lesson (trades.lua) ends so too: trades.step is not asked while we are dead.
+  local far = type(memory.trades) == "table" and memory.trades.job
+  if (obs.dead or obs.ghost) and type(far) == "table" and far.far and far.at.map == obs.map and travel.distance(obs, far.at) > 60 then
+    m.way_deaths = type(m.way_deaths) == "table" and m.way_deaths or {}
+    table.insert(m.way_deaths, { map = obs.map, x = obs.x, y = obs.y, tick = obs.tick })
+    if #m.way_deaths > 8 then table.remove(m.way_deaths, 1) end
+    trades.fell(obs)
+  end
   look_up(obs, m)
   if obs.tick % 8 == 0 then
     local p = post_state(m)
@@ -1178,6 +1186,23 @@ M.trip_gate = nil                -- resident.lua may set function(obs) -> false 
 -- Dunnus bought food in Tarren Mill half an hour into its closed hour). One
 -- we already stand beside (60 yd) is used.
 M.closed = nil
+-- Free for a long walk of our own: alive, well, in no party, battleground or
+-- rally. For the training trip, and trades.lua's way to a first lesson.
+function trades.free(obs)
+  if obs.dead or obs.ghost or BATTLEGROUND[obs.map] or #(obs.party or {}) > 0 then return false end
+  for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end   -- resurrection sickness
+  -- A rally call open for us: its "coming" must arrive (Tirion).
+  local r = memory.rally
+  if type(r) == "table" and (r.call or r.answer or r.offer or r.defending or r.run) then return false end
+  if M.trip_gate and not M.trip_gate(obs) then return false end
+  return true
+end
+-- A teacher's place we may walk far to: not up a lift, too strong for us, the
+-- enemy's, or closed to us for its players.
+function trades.open(obs, npc)
+  return not out_of_reach(npc) and not travel.lifted(npc.map, npc.x, npc.y) and not travel.hot(obs, npc.map, npc.x, npc.y) and
+         not (M.closed and M.closed(obs, npc))
+end
 local function trip_due(obs, m)
   -- Once: the trips failed before 04:50 on 24 Dec were the client's planner
   -- refusing any goal past 6 tiles (Thrall, 44ce4e6); their hour's block and
@@ -1202,13 +1227,7 @@ local function trip_due(obs, m)
     if type(at) == "number" and obs.tick >= at and obs.tick - at < TRIP_AGAIN then quick = quick + 1 end
   end
   if quick >= TRIP_QUICKS then return false end
-  if obs.dead or obs.ghost or BATTLEGROUND[obs.map] or #(obs.party or {}) > 0 then return false end
-  for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end   -- resurrection sickness
-  -- A rally call open for us: its "coming" must arrive (Tirion).
-  local r = memory.rally
-  if type(r) == "table" and (r.call or r.answer or r.offer or r.defending or r.run) then return false end
-  if M.trip_gate and not M.trip_gate(obs) then return false end
-  return true
+  return trades.free(obs)
 end
 trip_trainer = function(obs, m)
   if not trip_due(obs, m) then return nil end
@@ -1825,7 +1844,15 @@ function M.step(obs, keep, reach)
        not (job.far_at and obs.tick >= job.far_at and obs.tick - job.far_at < 120) then
       local route, why = wb.path(npc.x, npc.y, npc.z)
       if not route and why and string.find(why, "planning", 1, true) then return true end
-      job.measured = true
+      -- A route worked out before a flight is handed over after it, and starts
+      -- where we took off: Mertok's trainer was dropped as "1927 yards short"
+      -- as it landed in Ironforge (25 Dec). Asked once more.
+      local first = route and #route.points > 1 and route.points[1]
+      if first and not job.asked_anew and math.sqrt((first[1] - obs.x) ^ 2 + (first[2] - obs.y) ^ 2) > 100 then
+        job.asked_anew = true
+        return true
+      end
+      job.measured, job.asked_anew = true, nil
       local last = route and route.points[#route.points]
       local short = last and math.sqrt((last[1] - npc.x) ^ 2 + (last[2] - npc.y) ^ 2 + (last[3] - npc.z) ^ 2) or 0
       -- Far off, a way that ends short is the planner's search running out,

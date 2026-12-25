@@ -1347,7 +1347,8 @@ local function leave_zone(obs, side)
     L.till = obs.tick + 14400
     quest.contest(obs, from.x, from.y, 1500, 14400)
     -- Chosen anew: where we were sent may be shut since, or was never found.
-    L.to, L.there, L.skip, L.via_done = nil, nil, nil, nil
+    -- The tries too: kept, the first town refused in the new hour ended it.
+    L.to, L.there, L.skip, L.via_done, L.tries = nil, nil, nil, nil, nil
     wb.log(string.format("%s is held still: away for another hour", L.from))
   end
   if obs.in_combat or L.there then return false end
