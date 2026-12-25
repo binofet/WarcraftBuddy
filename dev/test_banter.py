@@ -244,6 +244,7 @@ expect('are all you know' in R and 'what you or anyone did in the fight' in R an
 expect('"again"' in R and '"as always"' in R, 'the rule on history names "again" and "as always"', R)
 expect(not [l for ls in B.EXAMPLES.values() for l in ls if re.search(r'\b(again|always|another|usual|first|last)\b', l, re.I)], 'and no example line breaks it')
 expect('The place: the Wailing Caverns, a cave.' in p.asked[0][3][1]['content'], 'the place is a fact', p.asked[0][3][1]['content'])
+expect('exactly as given' in R and 'belongs to the one who won it' in R and 'You are %s: speak to the others' % p.asked[0][0] in R, 'the rules: a fact is kept as given, loot is its winner\'s, nobody speaks to itself', R)
 expect('Lines of the right shape' in R and ('Orla' in R or 'Grimtooth' in R), 'with two or three lines of the right shape for this kind of event', R)
 expect('talk, not fact' in p.asked[1][3][1]['content'], 'the answerer gets the first line marked as talk')
 expect(len(said(p)) == 2, 'feeling and boasting pass', said(p))
