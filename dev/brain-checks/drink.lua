@@ -100,6 +100,17 @@ p = world({ class = 8, mage = true, call = "hand", ticks = 8, units = PAL(), ite
 expect(p == "agree, cancel", "a friend, under a stack spare: none, the mage keeps its own", p)
 p = world({ class = 8, mage = true, call = "hand", ticks = 8, units = PAL(), party = { { guid = "pal", name = "Pal", level = 20 } }, trade = { with = "pal", stage = "asked" } })
 expect(p == "agree, put 2136, put 2136, accept", "our party: two stacks as before, spare or not", p)
+-- The asker said by word how many free slots it has (dg4h, 25 Dec: two stacks
+-- to a priest with one slot, the server closed all seven trades): no more
+-- stacks than that. An old word, or a memory of another shape, changes nothing.
+p = world({ class = 8, mage = true, call = "hand", ticks = 8, units = PAL(), party = { { guid = "pal", name = "Pal", level = 20 } }, memory = { water_room = { pal = { n = 1, at = 90 } } }, trade = { with = "pal", stage = "asked" } })
+expect(p == "agree, put 2136, accept", "our party, one free slot said: one stack", p)
+p = world({ class = 8, mage = true, call = "hand", ticks = 8, t0 = 1000, units = PAL(), party = { { guid = "pal", name = "Pal", level = 20 } }, memory = { water_room = { pal = { n = 1, at = 90 } } }, trade = { with = "pal", stage = "asked" } })
+expect(p == "agree, put 2136, put 2136, accept", "said four minutes ago: two stacks as before", p)
+p = world({ class = 8, mage = true, call = "hand", ticks = 8, units = PAL(), party = { { guid = "pal", name = "Pal", level = 20 } }, memory = { water_room = { pal = 1 } }, trade = { with = "pal", stage = "asked" } })
+expect(p == "agree, put 2136, put 2136, accept", "a memory of another shape: two stacks, no error", p)
+p = world({ class = 8, mage = true, call = "hand", ticks = 8, units = PAL(), party = { { guid = "pal", name = "Pal", level = 20 } }, memory = { water_room = 3 }, trade = { with = "pal", stage = "asked" } })
+expect(p == "agree, put 2136, put 2136, accept", "nor with a number where the table should be", p)
 p = world({ class = 8, mage = true, call = "hand", ticks = 8, units = PAL(), items = drinks(60, 2136), memory = { water_given = { Pal = 50 } }, trade = { with = "pal", stage = "asked" } })
 expect(p == "agree, cancel", "a friend given to within ten minutes: none", p)
 do
@@ -129,6 +140,14 @@ do
   _, w = world({ class = 8, mage = true, items = drinks(60, 2136), tell = tell })
   w.heard("Asker", "water ask 20 40")
   expect(told[1] == "Asker: water yes 40", "asked for 40 with 40 spare: yes 40", told[1])
+  told = {}
+  local mem = {}
+  _, w = world({ class = 8, mage = true, items = drinks(60, 2136), tell = tell, memory = mem })
+  w.heard("Asker", "water ask 20 40 1")
+  expect(told[1] == "Asker: water yes 20" and mem.water_room and mem.water_room.asker and mem.water_room.asker.n == 1,
+         "asked for 40 with one free slot: yes 20, and the room kept for the trade", told[1])
+  w.heard("Asker", "water ask 20 40")
+  expect(told[2] == "Asker: water yes 40" and mem.water_room.asker == nil, "asked again with no room said: the old one is forgotten", told[2])
   -- A mage without Conjure Water says so, not silence (24 Dec: 13 of 16
   -- resident mages had never trained).
   told = {}
@@ -223,12 +242,12 @@ do
   local tell = function(n, t) told[#told + 1] = n .. ": " .. t return true end
   local mem, logs = {}, {}
   p = world({ items = drinks(10), units = { unit("mage", 40, { is_player = true, hostile = false, class = 8, name = "Mage" }) }, tell = tell, memory = mem, logs = logs })
-  expect(told[1] == "Mage: water ask 20 10" and mem.water_ask and mem.water_ask.state == "asked", "short of water, our mage in sight at 60 yd or less: asked by word", told[1])
+  expect(told[1] == "Mage: water ask 20 10 10" and mem.water_ask and mem.water_ask.state == "asked", "short of water, our mage in sight at 60 yd or less: asked by word", told[1])
   -- A player unit carries no name (the client gives creatures one): the
   -- name book's, by guid (none asked in the first hours of 24 Dec).
   told, mem = {}, {}
   p = world({ items = drinks(10), units = { unit("mage", 40, { is_player = true, hostile = false, class = 8 }) }, names = { mage = "Mage" }, tell = tell, memory = mem })
-  expect(told[1] == "Mage: water ask 20 10", "our mage with no name on its unit: its name from the name book, and asked", tostring(told[1]))
+  expect(told[1] == "Mage: water ask 20 10 10", "our mage with no name on its unit: its name from the name book, and asked", tostring(told[1]))
   told = {}
   local near = { unit("mage", 50, { is_player = true, hostile = false, class = 8, name = "Mage" }), unit("shop", 3, { vendor = true, hostile = false, is_player = false, name = "Grocer" }) }
   mem, logs = {}, {}

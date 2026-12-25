@@ -548,4 +548,19 @@ do
   end)
 end
 
+-- A parcel that waits and a purse that cannot pay it: the box is not gone to; with the money it is.
+do
+  fresh(5)
+  local function asks()
+    buyer.shown = nil
+    buyer.inbox = { { id = 9, sender = seller.guid, subject = "x", cod = 1500, money = 0, items = {}, type = 0 } }
+    as(buyer, function(s) s.own.store().orders = { { seller = "brewer", entry = 3385, count = 5, price = 300, stage = "sent", at = clock } } return s.collect(obs(buyer)) end)
+    return buyer.shown ~= nil
+  end
+  buyer.money = 196
+  local poor = asks()
+  buyer.money = 12000
+  expect(poor == false and asks() == true, "a parcel the purse cannot pay is not walked for; with the money it is", tostring(poor))
+  buyer.inbox = {}
+end
 if bad > 0 then error(bad .. " wrong") end

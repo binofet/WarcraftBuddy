@@ -92,6 +92,35 @@ M.instances.rfk = {
   },
 }
 
+-- The Scarlet Monastery's Graveyard, the first of four wings that share map
+-- 189: each wing gets a row of its own, with its own door, way out and stops
+-- (the owner's notes: the wings are not one instance). Bosses from the
+-- reference spawn table; the three rares stand only on some days, and a stop
+-- whose boss is not there is done. Inside, every stop is a whole route from
+-- where the portal sets us down (the offline map, 2026-12-25).
+-- The two triggers are from the client's AreaTrigger.dbc and the public
+-- teleport table (Thrall, 2026-12-25 01:22). In: trigger 45, a sphere of 8
+-- yards at the door, setting down at 1688.99 1053.48 18.68. Out: trigger 602,
+-- a sphere of 8 yards at 1687.6 1040.1 21.0 (the floor there is 18.8),
+-- setting down outside at 2913.92 -802.40 160.33, which is the meeting place.
+-- The other wings, for their rows when a party is due there:
+--   Library   in 614 at 2859.7 -824.9 162.1 (8) -> 255.35 -209.09 18.68; out 608 at 253.6 -196.8 21.0 -> 2870.9 -820.16 160.33
+--   Armory    in 612 at 2878.0 -839.3 163.0 (6) -> 1610.83 -323.43 18.67; out 606 at 1608.7 -309.0 20.8 -> 2884.45 -822.01 160.33
+--   Cathedral in 610 at 2925.2 -820.5 161.6 (8) -> 855.68 1321.5 18.67; out 604 at 853.7 1308.1 19.7 -> 2906.14 -813.77 160.33
+M.instances.smgy = {
+  levels = { 26, 36 },
+  name = "Scarlet Monastery: Graveyard", map = 189,
+  outside = { map = 0, door = { x = 2924.4, y = -798.4, z = 160.3 }, meet = { x = 2913.9, y = -802.4, z = 160.3 } },
+  exit = { x = 1687.6, y = 1040.1, z = 18.8 },
+  stops = {
+    { boss = 3983, name = "Interrogator Vishas", x = 1786.6, y = 1124.4, z = 7.6 },
+    { boss = 6489, name = "Ironspine", x = 1749.6, y = 1247.4, z = 18.2 },
+    { boss = 6488, name = "Fallen Champion", x = 1761.3, y = 1352.5, z = 21.3 },
+    { boss = 6490, name = "Azshir the Sleepless", x = 1851.0, y = 1392.8, z = 20.5 },
+    { boss = 4543, name = "Bloodmage Thalnos", x = 1820.3, y = 1416.7, z = -7.9 },
+  },
+}
+
 -- The Stockade (about 22-30), for the Alliance party once the Deadmines was
 -- below it (level 25, 2026-12-23). Door, exit and arrival points from
 -- areatrigger_teleport 101/503 and AreaTrigger.dbc; bosses from their spawns.

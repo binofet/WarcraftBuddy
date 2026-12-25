@@ -114,6 +114,8 @@ M.dying = { [15355] = 30 }
 M.alone = { [15355] = 60 }
 -- By an aura on him: how far behind the tanks the others stand. His Thunderclap reaches 25 yards
 -- and did more than all else, his Shadow Storm strikes those who stand far off.
+-- By the cast itself, where no aura tells: Shadow Storm strikes only those beyond melee.
+M.close = { [26546] = true, [26555] = true }
 M.stand_off = { ["Periodic Thunderclap"] = 27, ["Periodic Shadow Storm"] = 0 }
 
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
@@ -386,7 +388,7 @@ M.instances = {
       -- his health, until 20%: then his shell is off and he is fought like any other.
       { boss = 15370, name = "Buru the Gorger", still = true, ruins = "eggs", x = -9236.0, y = 1234.1, z = -63.7 },
       -- In the air until 70%: only bows and spells reach. Then all anger is forgotten.
-      { boss = 15369, name = "Ayamiss the Hunter", air = true, steady = true, x = -9719.6, y = 1514.8, z = 27.6 },
+      { boss = 15369, name = "Ayamiss the Hunter", air = 0.71, steady = true, x = -9719.6, y = 1514.8, z = 27.6 },
       -- Too strong for any tank until a crystal (object 180619) is used beside him, and again when it
       -- wears off. One of the runners uses them, his tank leads him from one to the next.
       { boss = 15339, name = "Ossirian the Unscarred", still = true, ruins = "crystals", runners = { "ventok", "paxbel", "tibsyn", "sevbel", "hoxsyn" },

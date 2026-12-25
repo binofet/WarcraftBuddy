@@ -2497,6 +2497,16 @@ local function form(obs)
       return name
     end
   end
+  -- And one of ours heard on the map we stand on, wherever the instance is:
+  -- a party gone in a town far from it was never formed again (dg4a in
+  -- Ironforge 2026-12-25 01:03, bound for the Wailing Caverns on Kalimdor).
+  for _, name in ipairs(party) do
+    local h = memory.heard[name]
+    if name ~= me and type(h) == "table" and type(h.time) == "number" and obs.time - h.time < 15 and h.map == obs.map and not member(obs, name) then
+      if obs.tick % 20 == 0 then wb.invite((string.gsub(name, "^%l", string.upper))) end
+      return name
+    end
+  end
 end
 
 -- Why the party cannot move on, or nil. `yards`: how close all must be.
@@ -4046,6 +4056,72 @@ local function opening(obs)
   return true
 end
 
+-- One of ours who stays far while we wait for them: we go to them. True when
+-- it used the tick. Asked wherever the leader waits on "<name> far": on the
+-- way, and at the door (dg4h before the Wailing Caverns 2026-12-25 00:44:
+-- "at the door, waiting: baxbel far", she 180 yards up the passage, a fifth
+-- death alone).
+local function to_far(obs, why)
+  local far = string.match(why, "^(%S+) far$")
+  if far then
+    if not memory.far_wait or memory.far_wait.name ~= far then memory.far_wait = { name = far, tick = obs.tick } end
+    local m = member(obs, far)
+    -- Out of sight they have no height in the frames: the one they last
+    -- said themselves, if said in the last fifteen seconds on our map (dg4h
+    -- 2026-12-25 00:52: "going to them", the priest 198 yards up the cave
+    -- passage and 35 above; asked at our own height, "no path: the
+    -- destination is not on walkable ground", and the leader stood).
+    local h = type(memory.heard) == "table" and memory.heard[far] or nil
+    if m and m.x and type(m.z) ~= "number" and type(h) == "table" and type(h.z) == "number" and h.map == obs.map and
+       type(h.time) == "number" and (memory.now or 0) - h.time < 15 then
+      local seen = m
+      m = setmetatable({ z = h.z }, { __index = seen })
+    end
+    -- Outside the instance after twenty seconds, not two minutes: there
+    -- one of us alone is struck by whatever walks by (dg4h before the
+    -- Wailing Caverns 2026-12-25 00:21-00:34: the priest died three times
+    -- 47 to 60 yards from a leader who stood "waiting: baxbel far").
+    local patience = here and obs.map ~= here.map and 80 or 480
+    if obs.tick - memory.far_wait.tick > patience and m and m.x and not near(obs, m, 6) then
+      local fw = memory.far_wait
+      if not fw.said then
+        fw.said = true
+        count("went_to_far")
+        say(obs, string.format("%s has stayed %.0f yards off for %s: going to them", far, field.gap(obs, m),
+                               patience == 480 and "two minutes" or "twenty seconds"))
+      end
+      if not obs.moving then
+        -- One out of sight has no height in the frames. Ours first; where
+        -- that is no ground (00:32: "cannot go to -740 -2214 53", they at
+        -- 16), the height of each place we know within 80 yards of them
+        -- in turn: the door, the meeting place, the way out, the stops.
+        local heights = { type(m.z) == "number" and m.z or obs.z }
+        if type(m.z) ~= "number" and here then
+          local known = {}
+          if type(here.outside) == "table" then
+            if type(here.outside.door) == "table" then known[#known + 1] = here.outside.door end
+            if type(here.outside.meet) == "table" then known[#known + 1] = here.outside.meet end
+          end
+          if type(here.exit) == "table" then known[#known + 1] = here.exit end
+          for _, st in ipairs(type(here.stops) == "table" and here.stops or {}) do known[#known + 1] = st end
+          for _, k in ipairs(known) do
+            if type(k.x) == "number" and type(k.y) == "number" and type(k.z) == "number" and (k.x - m.x) ^ 2 + (k.y - m.y) ^ 2 < 6400 then
+              heights[#heights + 1] = k.z
+            end
+          end
+        end
+        if type(fw.zi) ~= "number" or fw.zi < 1 or fw.zi > #heights then fw.zi = 1 end
+        local ok, why = wb.move_to(m.x, m.y, heights[fw.zi])
+        if not ok and why and string.find(why, "no path", 1, true) then fw.zi = fw.zi % #heights + 1 end
+      end
+      return true
+    end
+  else
+    memory.far_wait = nil
+  end
+  return false
+end
+
 local function clear(obs, foes, goal)
   field.track(obs)
   tally(obs)
@@ -4205,22 +4281,7 @@ local function clear(obs, foes, goal)
     -- One who stays far for two minutes may have no way to us (dgh at the
     -- Wailing Caverns, 2026-12-23 10:50-11:50: Ragmir 28 yards off, her
     -- client "cannot get closer", the leader waiting an hour): we go to them.
-    local far = string.match(why, "^(%S+) far$")
-    if far then
-      if not memory.far_wait or memory.far_wait.name ~= far then memory.far_wait = { name = far, tick = obs.tick } end
-      local m = member(obs, far)
-      if obs.tick - memory.far_wait.tick > 480 and m and m.x and not near(obs, m, 6) then
-        if not memory.far_wait.said then
-          memory.far_wait.said = true
-          count("went_to_far")
-          say(obs, string.format("%s has stayed %.0f yards off for two minutes: going to them", far, field.gap(obs, m)))
-        end
-        if not obs.moving then go(obs, { x = m.x, y = m.y, z = m.z }, "to one far") end
-        return
-      end
-    else
-      memory.far_wait = nil
-    end
+    if to_far(obs, why) then return end
     if obs.moving then wb.stop() end
     if camp.consume(obs, boss_near(obs)) then return end
     if string.find(why, "out of mana", 1, true) then count("mana_ticks") mana_by(obs) end
@@ -4867,7 +4928,11 @@ end
 local function lead(obs, foes)
   if stalled(obs) then return end
   if no_progress(obs) then return end
-  if stranded(obs) then return end
+  -- Standing while we ask to be placed, the party is still formed: disbanded
+  -- there ("fresh" in a town), nobody was invited again, and with no party
+  -- there is no shop round either (dg4a in Ironforge 2026-12-25 01:03-01:06,
+  -- placed there to shop: "PLACE US guxdan wc", the five each alone).
+  if stranded(obs) then form(obs) return end
   -- Asked twice a minute, once there is a place in the party.
   if memory.guest and not memory.reset and #obs.party < 4 and #obs.party > 0 and obs.tick % 120 == 0 and not member(obs, memory.guest) then
     wb.invite((string.gsub(memory.guest, "^%l", string.upper)))
@@ -5019,6 +5084,7 @@ local function lead(obs, foes)
     end
     if why or #obs.party == 0 then
       memory.waited = obs.tick 
+      if why and to_far(obs, why) then return end
       if obs.tick % 240 == 0 then say(obs, "at the door, waiting: " .. (why or "alone")) end
       set_phase(obs, "travel")
       return combat.upkeep(obs)
@@ -5480,13 +5546,47 @@ local function buy(obs)
     end
     return true
   end
-  if supply.collect and not memory.resting_order and here and obs.map ~= here.map and supply.collect(obs) then return true end
+  -- Not alone to a far box while the leader stands at the instance or in it:
+  -- then only a box within 60 yards, the parcel waits for the party's next
+  -- time in a town (dg4h before the Wailing Caverns 2026-12-25 00:15-00:37:
+  -- the priest left the door for the box at the Crossroads, 640 yards, with
+  -- 196 copper for a parcel that costs more, and died four times alone in
+  -- the cave passage. Thrall: one of a dungeon party does not leave alone).
+  local lead = not leading and party and party[1] and type(memory.heard) == "table" and memory.heard[party[1]] or nil
+  local reach = type(lead) == "table" and lead.close and 60 or nil
+  if supply.collect and not memory.resting_order and here and obs.map ~= here.map and supply.collect(obs, reach) then return true end
   return false
+end
+
+-- "hi": where we are and what we lack, every three seconds. Said before
+-- anything else takes the tick: one of ours at a mailbox, in a trade or
+-- handing gold said nothing, the leader counted only those heard in the last
+-- fifteen seconds, and went in without them (dg4h, the Wailing Caverns
+-- 2026-12-25 00:16:38: "in: entering" and "run 1 start wc with 5", the priest
+-- 600 yards off at the Crossroads' mailbox, silent since she set out).
+local function hello(obs)
+  local role = role_of(obs)
+  if obs.tick % 12 == 0 or memory.hello ~= obs.map then
+    memory.hello = obs.map
+    tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
+                           (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0,
+                           CONTROL[obs.class] and camp.known(CONTROL[obs.class]) and 1 or 0,
+                           (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
+                           (memory.trading or memory.drawing or memory.training or camp.needs(obs) or camp.thirsty(obs) or
+                            (camp.untrained(obs) and camp.trainer_for(obs, obs.class, obs, 40))) and 1 or 0,
+                           class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0) ..
+             " " .. tostring(math.floor(obs.money or 0)) .. " " .. camp.unfit(obs) ..
+             " " .. ((type(memory.taming_out) == "number" and obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20) and "1" or "0") ..
+             " " .. camp.lacks(obs) ..
+             -- Our height: the party's frames give the others x and y of one out of sight, no z.
+             " " .. string.format("%.1f", obs.z or 0))
+  end
 end
 
 function decide(obs)
   if not party then return end
   swim_end(obs)
+  hello(obs)
   -- Loot rolls are answered every tick, whatever else we do.
   -- With the bags nearly full, pass: room is kept for water, arrows and what sells.
   if obs.free_slots < 3 and memory.rolls then
@@ -5628,19 +5728,6 @@ function decide(obs)
   end
   local role = role_of(obs)
   camp.potions = role == "healer" and 5 or nil   -- the healer carries five mana potions, bought on the way
-  if obs.tick % 12 == 0 or memory.hello ~= obs.map then
-    memory.hello = obs.map
-    tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
-                           (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0,
-                           CONTROL[obs.class] and camp.known(CONTROL[obs.class]) and 1 or 0,
-                           (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
-                           (memory.trading or memory.drawing or memory.training or camp.needs(obs) or camp.thirsty(obs) or
-                            (camp.untrained(obs) and camp.trainer_for(obs, obs.class, obs, 40))) and 1 or 0,
-                           class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0) ..
-             " " .. tostring(math.floor(obs.money or 0)) .. " " .. camp.unfit(obs) ..
-             " " .. ((type(memory.taming_out) == "number" and obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20) and "1" or "0") ..
-             " " .. camp.lacks(obs))
-  end
   -- In a group led by another of our own five (one left over when a client
   -- came back): leave it, so that our leader's invitation can land. A group
   -- led by anyone else is never left: Joel plays with these parties and may
@@ -5756,7 +5843,8 @@ function on_message(peer, text)
     end
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
-                           unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1" }
+                           unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1",
+                           z = tonumber(words[16]) }
     -- Purses kept apart: the frames rebuild what is heard every tick.
     if tonumber(words[12]) then
       if type(memory.purses) ~= "table" then memory.purses = {} end

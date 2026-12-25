@@ -170,6 +170,16 @@ function M.hand(obs)
         wb.log(string.format("gold: %d c to %s", f.amount or 0, f.name or "?"))
         memory.funding = nil
       elseif memory.hand.put > 0 then memory.conjures = 0 else memory.water_got = obs.tick end
+    elseif memory.hand and not memory.hand.asked and memory.hand.they then
+      -- The mage put water and accepted, and none came: the server found no
+      -- room for it. Not asked again until we have more free slots than now,
+      -- or ten minutes (water.lua's rule, the caster lead's; dg4h before the
+      -- Wailing Caverns 2026-12-25 00:09-00:14: the priest, one or two slots
+      -- free, asked the mage seven times, each "trade ended: status 12,
+      -- inventory result 4", every second one open forty seconds).
+      memory.water_full = { free = obs.free_slots or 0, at = obs.tick }
+      wb.log(string.format("water: the trade ended after the mage accepted: no room for water, %d free slots; not asked again until there is more room, or ten minutes",
+                           obs.free_slots or 0))
     end
     memory.hand = nil
     return false
@@ -224,6 +234,7 @@ function M.hand(obs)
     return true
   end
   -- Ours to take: we put nothing, and accept once they have.
+  if t.they_accepted then h.they = true end
   if t.they_accepted and not t.we_accepted and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
   return true
 end
@@ -254,6 +265,9 @@ local function restock(obs)
   if type(obs.free_slots) == "number" and obs.free_slots < 1 then return false end
   -- Water came by trade lately: it may lie past what we are shown. Not again for ten minutes.
   if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < 2400 then return false end
+  local full = memory.water_full
+  if type(full) == "table" and type(full.free) == "number" and type(full.at) == "number" and (obs.free_slots or 0) <= full.free and
+     obs.tick >= full.at and obs.tick - full.at < 2400 then return false end
   local mage = mage_near(obs)
   if not mage then return false end
   local tries = memory.water_tries or { n = 0, at = -999 }

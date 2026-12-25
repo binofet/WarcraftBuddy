@@ -3,6 +3,7 @@
 
     dev/economy.py LOGDIR 14 15 [--now]     # one column for 14:00-15:00 and one for 15:00-16:00, today
     dev/economy.py LOGDIR 14:21 15:21       # hours may start at any minute
+    dev/economy.py LOGDIR 22 23 --yesterday # after midnight: the hours of the day before
 
 --now adds what only the present shows: goods on offer and the artisans' purses (needs the wb binary in
 WB, default build/wb, and the boards under ~/.local/state/wb/kept/board-sellers).
@@ -26,9 +27,9 @@ RULES = {
 }
 
 
-def today(path):
-    """The lines of ours since the last midnight in the file."""
-    out, last = [], 0
+def today(path, back=0):
+    """The lines of ours since the last midnight in the file; back=1: those of the day before it."""
+    out, before, last = [], [], 0
     with open(path, "rb") as f:
         for raw in f:
             m = STAMP.match(raw)
@@ -36,13 +37,13 @@ def today(path):
                 continue
             t = int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3])
             if t < last - 6 * 3600:
-                out = []
+                out, before = [], out
             last = t
             if b": lua: " in raw:
                 m = LINE.match(raw)
                 if m:
                     out.append((t, m[4].decode(), m[5].decode(errors="replace")))
-    return out
+    return before if back else out
 
 
 def count(lines, start):
@@ -98,7 +99,7 @@ def main():
     lines = []
     for path in sorted(glob.glob(os.path.join(args[0], "*.log"))):
         if subprocess.run(["grep", "-qam1", ": lua: supply: ", path]).returncode == 0:
-            lines += today(path)
+            lines += today(path, 1 if "--yesterday" in sys.argv else 0)
     rows = collections.OrderedDict()
     for s in starts:
         h, waits, purse, buyers, sellers = count(lines, s)
