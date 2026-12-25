@@ -3417,6 +3417,8 @@ local function lead_inside(obs, foes)
       -- Eighty yards for one who must be alone: at forty, a second and a third Guardian walked into
       -- the fight after 31 and 107 seconds, three times running (24 Dec 17:31, 17:44, 17:54).
       local yards = (by > 0 or alone or here.apart) and (alone and 80 or APART) or 0
+      -- Not for the small ones of a hall we march through: they never cease, and a step back there is a step lost.
+      if small_one(pack[1].entry) then yards = 0 end
       -- Open ground that others walk (`open` in data.lua): whatever is pulled on it is fought at
       -- its one fixed place off it, however far, and that place does not move as kills are made.
       -- "Back along our trail" moved with us: deep in the Guardians' field it lay in the field,
