@@ -87,6 +87,21 @@ outside("Ragdan", 26, { move_to = function(x, y) if y < 0 then tries = tries + 1
 expect(memory.instance ~= "sfk" and not (kept and kept.assigned == "sfk") and has("place us at its door, please; in five minutes Shadowfang Keep instead") and not has("stalled") and
        not has("): Shadowfang Keep instead, "), "asked first: the given instance kept five minutes, no stall", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
 expect(tries <= 4, "the unreachable door is not asked of the planner again while we wait", tostring(tries))
+-- 2d. Asking and standing, the party gone: the others are invited all the same.
+do
+  local invited = {}
+  base("Ragdan", { no_input = true, move_to = NOPATH, invite = function(n) invited[#invited + 1] = n end })
+  memory.woke, memory.inside = "used", nil
+  memory.phase, memory.stop = "travel", 1
+  memory.on_map, memory.arrived = 0, 0
+  for tick = 1, 400 do
+    local o = obs_of(60000 + tick, "0000000000000300", 1, { map = 0, x = -755, y = 1497, z = 17, level = 26, in_combat = false })
+    memory.now = o.time
+    for _, n in ipairs({ "ragmir", "ragtok", "ragsyn", "ragbol" }) do on_message(n, "hi 0 dps 0 0 0 0 0 0 - 0 100 -") end
+    decide(o)
+  end
+  expect(has("place us at its door, please") and #invited > 0, "asking to be placed with the party gone: the others are invited", #invited .. " | " .. table.concat(said, " | "))
+end
 outside("Ragdan", 26, { move_to = NOPATH }, 1400)
 expect(count_said("three refusals") == 1, "three refusals said once", table.concat(said, " | "))
 local went = has(": Shadowfang Keep instead, ")

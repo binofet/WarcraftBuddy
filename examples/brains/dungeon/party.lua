@@ -2497,6 +2497,16 @@ local function form(obs)
       return name
     end
   end
+  -- And one of ours heard on the map we stand on, wherever the instance is:
+  -- a party gone in a town far from it was never formed again (dg4a in
+  -- Ironforge 2026-12-25 01:03, bound for the Wailing Caverns on Kalimdor).
+  for _, name in ipairs(party) do
+    local h = memory.heard[name]
+    if name ~= me and type(h) == "table" and type(h.time) == "number" and obs.time - h.time < 15 and h.map == obs.map and not member(obs, name) then
+      if obs.tick % 20 == 0 then wb.invite((string.gsub(name, "^%l", string.upper))) end
+      return name
+    end
+  end
 end
 
 -- Why the party cannot move on, or nil. `yards`: how close all must be.
@@ -4918,7 +4928,11 @@ end
 local function lead(obs, foes)
   if stalled(obs) then return end
   if no_progress(obs) then return end
-  if stranded(obs) then return end
+  -- Standing while we ask to be placed, the party is still formed: disbanded
+  -- there ("fresh" in a town), nobody was invited again, and with no party
+  -- there is no shop round either (dg4a in Ironforge 2026-12-25 01:03-01:06,
+  -- placed there to shop: "PLACE US guxdan wc", the five each alone).
+  if stranded(obs) then form(obs) return end
   -- Asked twice a minute, once there is a place in the party.
   if memory.guest and not memory.reset and #obs.party < 4 and #obs.party > 0 and obs.tick % 120 == 0 and not member(obs, memory.guest) then
     wb.invite((string.gsub(memory.guest, "^%l", string.upper)))
