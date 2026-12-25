@@ -424,7 +424,7 @@ local function dead(obs, orders)
   if not memory.died then
     memory.died = { tick = obs.tick, map = obs.map }
     say(obs, "died")
-    if data.role[me] == "tank" then wb.log(string.format("TANK DEAD %s of %d health: healers %s", me, obs.max_health or 0, healers_at(obs))) end
+    if data.role[me] == "tank" then wb.log(string.format("TANK DEAD %s of %d health: healers %s", me, memory.whole or obs.max_health or 0, healers_at(obs))) end
     local s = memory.spent
     if s and obs.tick >= s.seen and obs.tick - s.seen < 40 then
       wb.log(string.format("SPENT seconds=%.0f casting=%.0f%% out_of_fire=%.0f%% to_place=%.0f%%", s.all / 4, s.cast / s.all * 100, s.fire / s.all * 100, s.place / s.all * 100))
@@ -4428,6 +4428,7 @@ end
 function decide(obs)
   if not role then return end
   beside_death(obs)
+  if not obs.dead and not obs.ghost and (obs.max_health or 0) > 0 then memory.whole = obs.max_health end      -- what we had alive: death takes the buffs off before it is read
   memory.now, memory.now_tick = obs.time, obs.tick
   whole_sight(obs)
   watch_passer(obs)
@@ -4455,6 +4456,9 @@ function decide(obs)
   if not visitor then memory.water_low, memory.water_ahead = DRINKS, obs.class == 8 and 80 or nil end
   hello(obs)
   memory.aura = obs.map == here.map and (here.aura or {})[me] or nil
+  -- A paladin who tanks or heals keeps Devotion Aura up where nothing else is asked: the main
+  -- tank, read from its client, stood under Retribution Aura and no Devotion (25 Dec 02:18).
+  if not memory.aura and obs.map == here.map and obs.class == 2 and (role == "tank" or role == "healer") then memory.aura = "Devotion Aura" end
   if memory.aura and not (obs.dead or obs.ghost) and not camp.aura(obs.guid, memory.aura) and camp.press(obs, memory.aura) then return end
   if wb.avoid and memory.avoiding ~= obs.map then      -- ground no route may cross; again after each load
     memory.avoiding = obs.map
