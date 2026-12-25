@@ -103,6 +103,33 @@ local function sources_of(item)
   return sources[item]
 end
 
+-- The guess by name, for one creature kind and one needed item: asked once
+-- and remembered. M.prey asks it for every kind we know of and every item
+-- still needed, every tick: Zosdan, with 110 kinds and six items, made 640
+-- wb.quest calls a tick (each builds the quest's whole table) and as many
+-- lowerings and searches of the texts; that was 5.3 of its 7 ms a tick and
+-- 84% of its Lua (Thrall's "brain profile", 24 Dec). The names and texts do
+-- not change; they arrive a moment after they are first asked for, so only
+-- an answer from all three is remembered.
+local guessed, guessed_items = {}, 0
+local function guess(entry, name, need)
+  local by = guessed[need.item]
+  if not by then
+    if guessed_items >= 64 then guessed, guessed_items = {}, 0 end     -- items of quests long done
+    by, guessed_items = {}, guessed_items + 1
+    guessed[need.item] = by
+  end
+  local of = by[need.quest]
+  if not of then of = {} by[need.quest] = of end
+  local known = of[entry]
+  if known ~= nil then return known end
+  local text = wb.quest(need.quest)
+  local item = wb.item_name(need.item)
+  local yes = (named_in(name, item) or named_in(name, text and text.objectives)) and true or false
+  if name and item and text and text.objectives then of[entry] = yes end
+  return yes
+end
+
 -- Whether a creature kind is known or thought to carry an item we still need.
 local function carries(entry, name, items)
   local q = store()
@@ -114,8 +141,7 @@ local function carries(entry, name, items)
       if id == need.item then return true end
     end
     if not seen and not (facts and facts.quest_items and #facts.quest_items > 0) then
-      local text = wb.quest(need.quest)
-      if named_in(name, wb.item_name(need.item)) or named_in(name, text and text.objectives) then return true end
+      if guess(entry, name, need) then return true end
     end
   end
   return false
