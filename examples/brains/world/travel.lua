@@ -64,6 +64,7 @@ local HOT_ABOVE = 4           -- ground whose creatures reach this far over our 
 -- level-5 creatures (Henmir), and ground three over was most refusals.
 local function above(level) return (level or 1) <= 5 and 3 or HOT_ABOVE end
 local HOT_RADIUS, HOT_STEP = 75, 75
+local HOT_GOAL, HOT_GOALS = 240, 32     -- a goal refused as hot is not judged again for a minute; so many remembered
 local JUDGE_FROM = 150        -- walks shorter than this are not judged
 local JUDGE_AGAIN = 200       -- a way cut short is judged again this near its end
 
@@ -206,11 +207,15 @@ local HEARTHSTONE, HOME_SPELL = 6948, 8690
 local holdings_obs, holdings_list
 local function holdings(obs)
   if not wb.items then return obs.items or {} end
+  -- One wb.items() a tick for every file: the list is left on the
+  -- observation (obs.held) for the next to ask, and taken from there.
+  if obs.held then return obs.held end
   if holdings_obs ~= obs then
     local all = wb.items()
     if type(all) ~= "table" then return obs.items or {} end
     holdings_obs, holdings_list = obs, all
   end
+  obs.held = holdings_list
   return holdings_list
 end
 
@@ -336,6 +341,16 @@ local function judge(obs, s, place, z)
   -- A goal found hot stays so for ten minutes, asked again or not.
   local r = s.too_hot
   if r and r.map == obs.map and flat(r.x, r.y, place.x, place.y) < 40 and obs.tick >= r.at and obs.tick - r.at < 2400 then return "hot" end
+  -- And the goals refused before that one, each for a minute: with two or
+  -- more hot goals asked in turn, each took the place of the last and all were
+  -- judged again and again, three bends and four routes a time (Zosdan, 24
+  -- Dec: the same thirty goals refused 34 times each; 90,000 such lines in
+  -- born4a's log in twelve hours). A minute only: the way out below counts
+  -- other goals refused in the last two minutes, and must see them again.
+  for _, g in ipairs(type(s.hot_goals) == "table" and s.hot_goals or {}) do
+    if type(g) == "table" and type(g.x) == "number" and type(g.y) == "number" and type(g.at) == "number" and
+       g.map == obs.map and flat(g.x, g.y, place.x, place.y) < 40 and obs.tick >= g.at and obs.tick - g.at < HOT_GOAL then return "hot" end
+  end
   -- Judged as far as a way cut short by the planner's search (a table, where
   -- it ended): the rest is judged once we come near that end. Dundan (26,
   -- Horde) was judged fair at Splintertree for 3,215 yd to Ratchet on a way
@@ -400,6 +415,13 @@ local function judge(obs, s, place, z)
     recent[#recent + 1] = { map = obs.map, x = place.x, y = place.y, at = obs.tick, high = high }
     s.refused = recent
     s.too_hot = { map = obs.map, x = place.x, y = place.y, at = obs.tick }
+    local goals = {}
+    for _, g in ipairs(type(s.hot_goals) == "table" and s.hot_goals or {}) do
+      if type(g) == "table" and type(g.x) == "number" and type(g.y) == "number" and type(g.at) == "number" and obs.tick >= g.at and obs.tick - g.at < HOT_GOAL and #goals < HOT_GOALS - 1 and
+         not (g.map == obs.map and flat(g.x, g.y, place.x, place.y) < 40) then goals[#goals + 1] = g end
+    end
+    goals[#goals + 1] = { map = obs.map, x = place.x, y = place.y, at = obs.tick }
+    s.hot_goals = goals
     wb.log(string.format("the way to %.0f %.0f crosses ground of level %d at %.0f %.0f: not taken", place.x, place.y, high, x, y))
     return "hot"
   end

@@ -802,6 +802,24 @@ local function hold(obs, foes, holds, tanks)
     if stop.wide then taker, wait = nearest_tank(obs, boss), 2 end
     local spare = not (memory.stray and obs.tick - memory.stray >= wait and taker == me)
     if stop.from or stop.before then spare = true end      -- no taunt holds him
+    -- Unless he is one a taunt may hold after all (`careful`: the public data gives Broodlord no
+    -- such guard): at one who is no tank for half a second, the tank nearest him taunts, and a
+    -- second later what he looks at is written. Two taunts that turned nothing: no more of them.
+    if stop.careful and stop.taunts and (memory.taunt_void or 0) < 2 then      -- Broodlord: missed, two of two (20:48)
+      local t = memory.taunted
+      if t and obs.tick - t.tick >= 4 and not t.read then
+        t.read = true
+        local at = "nobody"
+        for name, guid in pairs(grouped()) do if guid == boss.target then at = name end end
+        if boss.target == obs.guid then at = me end
+        if data.role[at] == "tank" then memory.taunt_void = 0 else memory.taunt_void = (memory.taunt_void or 0) + 1 end
+        say(obs, string.format("taunt by %s: target now %s", me, at))
+      end
+      if memory.stray and obs.tick - memory.stray >= 2 and nearest_tank(obs, boss) == me then
+        spare = false
+        if boss.distance < 5 and (not t or obs.tick < t.tick or obs.tick - t.tick >= 32) then memory.taunted = { tick = obs.tick } end
+      end
+    end
     if stop.flank then
       -- The tank he looks at burns and stands there: the others are not beside it when it ends.
       local flank, one = flank_of(stop), find(allies.list(obs, 60), boss.target)
@@ -1826,14 +1844,19 @@ end
 -- and a half at one place, in which they are raised between the whelps.
 local function mourn(obs)
   local n, heal = fallen(obs, 45)
-  if n < 3 and heal < 1 then return false end
+  -- For a healer or five of any now, and forty-five seconds: the march stood three times in
+  -- eighteen minutes of hall, and what it raised died again (24 Dec 19:18 to 19:37).
+  -- And since 19:45 not at all (`stands` on a march would bring it back): eighteen minutes and
+  -- fifty deaths in the hall. The dead are raised by whoever is beside them out of a fight.
+  if not memory.march_stands then return false end
+  if n < 5 and heal < 1 then return false end
   local k = memory.mourn
   if not k or obs.tick < k.at or obs.tick - k.last > 160 then
     k = { at = obs.tick } memory.mourn = k
     say(obs, string.format("the march stands: %d lie here, %d of them healers", n, heal))
   end
   k.last = obs.tick
-  return obs.tick - k.at < 360
+  return obs.tick - k.at < 180
 end
 -- At his door with bodies out of reach behind us: back to the nearest, twice in one try.
 local function go_back(obs)
@@ -1896,6 +1919,12 @@ end
 -- not follow, and was whole again from 22% (01:48). A hunter plays dead.
 local SHED = { [3] = "Feign Death", [4] = "Feint", [5] = "Fade" }
 local function shed(obs, him, tanks, since)
+  -- Not at a boss marked `steady` (Ayamiss): each time her victim drops from her list she is
+  -- engaged anew and, by the public script, gets another set of timers. Her Poison Stinger came
+  -- once a second where one set gives one in two to three, and at 70% her Stinger Spray struck
+  -- seven times in a second (24 Dec 17:11). Nobody plays dead, fades or feints there.
+  local steady = is_boss(him.entry)
+  if steady and steady.steady then return false end
   local f = memory.feigned
   if f and (obs.tick < f or obs.tick - f > 40) then f, memory.feigned = nil, nil end
   if f then
@@ -2059,7 +2088,19 @@ local function fight(obs, foes, orders)
   memory.no_bounce = lone and stop.before and true or nil      -- a thrown shield sprang on to Firemaw, sixty yards off (02:09)
   local mine_to_hold = lone and orders.holds and orders.holds[lone.guid] == me
   local spent = memory.spent
-  if lone and (not spent or obs.tick < spent.seen or obs.tick - spent.seen > 80) then spent = { all = 0, fire = 0, place = 0, cast = 0, from = obs.tick } memory.spent = spent end
+  if lone and (not spent or obs.tick < spent.seen or obs.tick - spent.seen > 80) then
+    spent = { all = 0, fire = 0, place = 0, cast = 0, from = obs.tick } memory.spent = spent
+    if role == "tank" then      -- which set a tank wears as the fight begins
+      local fire, worn = 0, 0
+      for _, item in ipairs(camp.holdings(obs)) do
+        if item.worn then
+          worn = worn + 1
+          for _, w in ipairs(data.fire_gear) do if item.entry == w[1] then fire = fire + 1 end end
+        end
+      end
+      wb.log(string.format("TANK SET %s at %s: %d of %d worn pieces are fire resistance, health=%d/%d", me, lone.name or "the boss", fire, worn, obs.health, obs.max_health))
+    end
+  end
   if lone then spent.all, spent.seen = spent.all + 1, obs.tick if obs.casting_spell then spent.cast = spent.cast + 1 end end
   if not mine_to_hold and burning(obs, foes) then if lone then spent.fire = spent.fire + 1 end return true end
   if lone and stop.before and orders.phase == "fight" and role == "tank" and not mine_to_hold and guard(obs, foes, lone, stop, tanks) then return true end
@@ -2146,6 +2187,20 @@ local function fight(obs, foes, orders)
     return true
   end
   local target = find(foes, orders.target)
+  -- A careful boss in the fight heads the kill order of everyone who deals damage, but for three
+  -- mages who keep his small ones down: he lost 24% in 230 seconds to forty of us (24 Dec 19:41).
+  if role == "damage" and orders.phase == "fight" then
+    for _, u in ipairs(foes) do
+      local s = is_boss(u.entry)
+      if s and s.careful and not u.dead and u.target then
+        local rank = 0
+        if obs.class == 8 then
+          for _, m in ipairs(allies.list(obs, 80)) do if m.class == 8 and not m.dead and string.lower(m.name or "") < me then rank = rank + 1 end end
+        end
+        if obs.class ~= 8 or rank >= 3 then target = u end
+      end
+    end
+  end
   -- A boss up in the air (Ayamiss until 70%): no blade reaches her, so whoever shoots or casts is
   -- at her and at nothing else but her larva, and the blades take what she sends down. All on her
   -- swarm, she lost a sixth in three minutes and twelve of us died of her stings (24 Dec 16:54).
@@ -2203,6 +2258,53 @@ local function fight(obs, foes, orders)
   end
   -- He gives up, he is not killed: no blow at him, his own come first.
   local s = is_boss(target.entry)
+  -- A boss whose holder must stay his holder (`careful`): nobody but him above 90% of his threat
+  -- within blade's reach, 110% farther off. Who is above it stops until he is not. The list is
+  -- the server's (wb.threat); with none, or one older than three seconds, nothing is held back.
+  if s and s.careful and wb.threat then
+    local list = wb.threat(target.guid)
+    local held_by, mine = nil, nil
+    if list and list.holder and (list.age or 0) < 3 then
+      for _, e in ipairs(list) do
+        if e.guid == list.holder then held_by = e.threat end
+        if e.guid == obs.guid then mine = e.threat end
+      end
+    end
+    local limit = target.distance < 8 and 0.9 or 1.1
+    -- No taunt takes him and his Knock Away halves his holder's threat: then he goes to whoever is
+    -- highest. That must be a tank, so the measure is the next tank's threat, and half the holder's
+    -- where no tank stands that high (55 seconds among the damage dealers, 24 Dec 20:12).
+    if held_by then
+      local next_tank = 0
+      local guids = {}
+      for name, guid in pairs(grouped()) do if data.role[name] == "tank" then guids[guid] = true end end
+      for _, e in ipairs(list) do if guids[e.guid] and e.guid ~= list.holder and e.threat > next_tank then next_tank = e.threat end end
+      limit = 0.9 * math.min(1, math.max(next_tank / math.max(held_by, 1), 0.5))
+      -- At one who is no tank (Taunt missed him twice of twice, 24 Dec 20:48): nobody adds to it,
+      -- so that a tank passes the one he is at. He went to a mage 23 seconds after the fetch.
+      if not guids[list.holder] and list.holder ~= obs.guid then limit = 0 mine = mine or 1 end
+      -- And nobody in the first fifteen seconds he is on his list: the tanks alone, so that the
+      -- first halving halves a real lead.
+      local c = memory.careful_at
+      -- Counted once for each of him, and never once he is under 97%: who came late or went to a
+      -- whelp and back stood fifteen seconds again, 23 times in one fight (24 Dec 21:06).
+      if not c or c.guid ~= target.guid or obs.tick < c.tick then c = { guid = target.guid, tick = obs.tick } memory.careful_at = c end
+      if obs.tick - c.tick < 60 and target.health >= (target.max_health or 0) * 0.97 and list.holder ~= obs.guid then limit = 0 mine = mine or 1 end
+    end
+    if held_by and mine and list.holder ~= obs.guid and held_by > 0 and mine > held_by * limit then
+      if not memory.over_threat then
+        memory.over_threat = obs.tick
+        say(obs, string.format("my threat on %s is %.0f%% of his holder's, over %.0f%%: I stop", target.name or "him", mine / held_by * 100, limit * 100))
+      end
+      if (obs.casting_spell or 0) ~= 0 then wb.cancel(obs.casting_spell) end
+      if obs.attacking then wb.stop_attack() end
+      stand(obs)
+      return true
+    elseif memory.over_threat then
+      say(obs, string.format("under it again after %.0f s", (obs.tick - memory.over_threat) / 4))
+      memory.over_threat = nil
+    end
+  end
   if s and s.yields then
     if obs.attacking then wb.stop_attack() end
     stand(obs)
@@ -2374,6 +2476,32 @@ local function trace(obs, foes)
   for name, guid in pairs(grouped()) do if guid == boss.target then at = name end end
   if boss.target == obs.guid then at = me end
   local h = memory.holds and memory.holds[boss.guid]
+  local s, seen = is_boss(boss.entry), memory.boss_seen
+  if not seen or seen.guid ~= boss.guid or obs.tick < seen.tick or obs.tick - seen.last > 80 then
+    seen = { guid = boss.guid, tick = obs.tick } memory.boss_seen = seen
+    -- He came by himself before we were in place (into a whelp fight, 24 Dec 19:37): that is a
+    -- pull. To his place with him, and the lines a pull writes.
+    if me == data.leader and s and s.before and s.stand and memory.pulled_boss ~= "him" and memory.pulled_boss ~= boss.guid then
+      memory.anchor, memory.behind, memory.pulled_boss = s.stand, s.wait, boss.guid
+      say(obs, string.format("pulling %s: he came to us before we were in place, to his place with him", s.name))
+      for _, l in ipairs((include("raid/buffs").tanks(obs, function(n) return data.role[n] == "tank" end))) do wb.log(string.format("TANK %s %s", s.name, l)) end
+    end
+  end
+  seen.last = obs.tick
+  if me == data.leader and not seen.told and obs.tick - seen.tick >= 120 then
+    seen.told = true
+    local on, all = 0, 0
+    -- From his own list: whoever of our damage dealers has threat on him has struck him.
+    local has = {}
+    for _, e in ipairs(wb.threat and wb.threat(boss.guid) or {}) do if (e.threat or 0) > 0 then has[e.guid] = true end end
+    for name, guid in pairs(grouped()) do
+      if data.role[name] == "damage" then
+        all = all + 1
+        if has[guid] then on = on + 1 end
+      end
+    end
+    say(obs, string.format("on %s: %d of %d damage dealers", boss.name or "him", on, all))
+  end
   wb.log(string.format("BOSS %.1f hp=%.0f%% at %.0f %.0f on %s %.0f %.0f holder=%s pile=%d", obs.time, boss.health / math.max(boss.max_health, 1) * 100, boss.x, boss.y,
     at, t and t.x or 0, t and t.y or 0, h or "none", (pile(boss.target))) ..
     ((boss.max_power or 0) > 0 and boss.power_type == 0 and string.format(" mana=%.0f%%", (boss.power or 0) / boss.max_power * 100) or ""))
@@ -2429,9 +2557,30 @@ local function take_him(obs, s)
   if not s or not s.before or not memory.begun or not memory.at_him or obs.tick - memory.at_him < 60 or not near(obs, s, 80) then return false end
   if memory.phase == "pull" or memory.run and memory.run.down and memory.run.down[s.boss] then return false end
   if memory.no_take and obs.tick >= memory.no_take and obs.tick - memory.no_take < 80 then return false end
-  local ok, dead, hurt, mana = whole(obs)
-  if not ok then return false end
+  -- No wait for health or mana here: in a hall whose small ones never cease the rest never
+  -- finishes and the packs come back (fifteen minutes stood, forty dead, 24 Dec 19:13). Only the
+  -- dead count: more than two lying, and we are too few for him.
+  local _, dead, hurt, mana = whole(obs)
+  local alive = 1
+  for _, h in ipairs(present(obs, obs.map)) do if not (h.dead or h.ghost) then alive = alive + 1 end end
+  if alive < 30 then
+    if not memory.too_few or obs.tick < memory.too_few or obs.tick - memory.too_few > 240 then
+      memory.too_few = obs.tick
+      say(obs, string.format("%d alive at %s's door: under thirty, he is not pulled", alive, s.name))
+    end
+    return false
+  end
   if passing(obs, s) then return false end
+  -- Every tank's line, and no pull while one lacks Fortitude, Kings or the Mark (five minutes at
+  -- most): the first pull with that rule went by this way and logged none (24 Dec 18:41).
+  local lines, short = buffs.tanks(obs, function(n) return data.role[n] == "tank" end)
+  local w = memory.tank_wait
+  if not w or w.boss ~= s.boss or obs.tick < w.tick then w = { boss = s.boss, tick = obs.tick, told = -1000 } memory.tank_wait = w end
+  -- Nor a wait for a tank's buffs at this door: they are seen to before the hall; here the lines only.
+  for _, l in ipairs(lines) do wb.log(string.format("TANK %s %s", s.name, l)) end
+  memory.tank_wait = nil
+  if memory.hall_at and obs.tick >= memory.hall_at then say(obs, string.format("from the hall's first yard to this pull: %.0f s", (obs.tick - memory.hall_at) / 4)) end
+  memory.hall_at = nil
   say(obs, string.format("pulling %s from his door: %d dead, %d hurt, healers' mana %.0f%%", s.name, dead, hurt, mana))
   memory.anchor, memory.behind, memory.home_to = s.stand, s.wait, nil
   memory.pulling, memory.pulled_boss, memory.pull_seen, memory.staging, memory.no_take = "him", "him", obs.tick, obs.tick, obs.tick
@@ -2492,6 +2641,7 @@ local function lead_fight(obs, foes)
   if target and target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
   -- Through the small ones, walking.
   local on = memory.begun and marching(obs, foes)
+  if on and (not memory.hall_at or obs.tick < memory.hall_at or obs.tick - memory.hall_at > 7200) then memory.hall_at = obs.tick end
   if on then
     memory.anchor, memory.behind = { x = obs.x, y = obs.y, z = obs.z }, { x = obs.x, y = obs.y, z = obs.z }
     if step_on(obs, on) then set_phase(obs, "fight") return end
@@ -3010,7 +3160,10 @@ local function lead_inside(obs, foes)
       end
       local from = s.before or s.from or s.stand
       if not near(obs, from, 3) then go(obs, from) else stand(obs) end
-      if near(obs, from, 3) and there >= all * 0.95 or obs.tick - memory.staging > (s.before and 110 or s.march and 48 or 110) or obs.tick < memory.staging then
+      -- A careful one waits for thirty in place, a minute at most (21 of 38 were, 24 Dec 20:46).
+      local enough, long = all * 0.95, s.before and 110 or s.march and 48 or 110
+      if s.careful then enough, long = math.min(30, all * 0.95), 240 end
+      if near(obs, from, 3) and there >= enough or obs.tick - memory.staging > long or obs.tick < memory.staging then
         say(obs, string.format("%d of %d in place: %s is fetched", there, all, s.name))
         memory.staging, memory.since = nil, obs.tick
       end
@@ -3080,6 +3233,30 @@ local function lead_inside(obs, foes)
   end
   local why, who = unready(obs, boss ~= nil, stop.before)
   if type(lying) == "table" and not why and not pack then set_phase(obs, "walk") return go(obs, lying) end
+  -- Before a hall we march through without a stop: the one gate there is. Healers at 80% and every
+  -- tank with Fortitude, Kings and the Mark, five minutes at most; each tank's line is written.
+  if m and not march and not why and not at_door(obs, stop) and near(obs, m, 30) then
+    local _, _, _, mana = whole(obs)
+    local lines, short = buffs.tanks(obs, function(n) return data.role[n] == "tank" end)
+    local g = memory.hall_gate
+    if not g or obs.tick < g.tick or obs.tick - g.last > 400 then g = { tick = obs.tick, told = -1000 } memory.hall_gate = g end
+    g.last = obs.tick
+    if (mana < 80 or short and not memory.unbuffed) and obs.tick - g.tick < 1200 then
+      if obs.tick - g.told >= 240 then
+        g.told = obs.tick
+        say(obs, string.format("before the hall: healers' mana %.0f%%, tanks %s", mana, short and "not all buffed" or "buffed"))
+        for _, l in ipairs(lines) do wb.log("TANK waiting " .. l) end
+      end
+      if memory.phase ~= "ready" then set_phase(obs, "ready") end
+      stand(obs)
+      return buffs.run(obs) or camp.consume(obs, true) or combat.upkeep(obs)
+    end
+    if not g.done then
+      g.done = true
+      say(obs, string.format("into the hall after %.0f s at its gate: healers' mana %.0f%%", (obs.tick - g.tick) / 4, mana))
+      for _, l in ipairs(lines) do wb.log(string.format("TANK before the hall %s%s", l, short and " (five minutes waited)" or "")) end
+    end
+  end
   -- Near him there is no quiet either: a minute to drink, then he is taken.
   if not m or march or not at_door(obs, stop) then memory.at_him = nil
   elseif not memory.at_him or obs.tick < memory.at_him then memory.at_him = obs.tick end
@@ -3096,6 +3273,7 @@ local function lead_inside(obs, foes)
     if memory.phase ~= "ready" then set_phase(obs, "ready") end
     stand(obs)
     if obs.tick % 80 == 0 then say(obs, string.format("waiting: %s: %s", why, table.concat(who, " "))) end
+    if obs.tick % 80 == 0 then wb.log(string.format("WAIT at %s: march=%s door=%s at_him=%s z=%.0f", stop.name or "?", tostring(march), tostring(m and at_door(obs, stop)), tostring(memory.at_him and obs.tick - memory.at_him), obs.z or 0)) end
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
   -- A boss that walks about is not let into another fight: Lucifron and his
@@ -3232,6 +3410,18 @@ local function lead_inside(obs, foes)
         return buffs.run(obs) or combat.upkeep(obs)
       end
       memory.buff_wait = 0
+      -- Every tank's line before a boss; at a careful one (Broodlord) no pull while a tank lacks
+      -- Fortitude, Kings or the Mark, five minutes at most, and then it is said plainly.
+      local lines, short = buffs.tanks(obs, function(n) return data.role[n] == "tank" end)
+      local w = memory.tank_wait
+      if not w or w.boss ~= stop.boss or obs.tick < w.tick then w = { boss = stop.boss, tick = obs.tick, told = -1000 } memory.tank_wait = w end
+      if short and stop.careful and not memory.unbuffed and obs.tick - w.tick < 1200 then      -- "unbuffed" from our leader's owner lifts it
+        if obs.tick - w.told >= 240 then w.told = obs.tick for _, l in ipairs(lines) do wb.log("TANK waiting " .. l) end end
+        set_phase(obs, "ready")
+        return buffs.run(obs) or combat.upkeep(obs)
+      end
+      for _, l in ipairs(lines) do wb.log(string.format("TANK %s %s%s", stop.name, l, short and stop.careful and " (pulled all the same after five minutes)" or "")) end
+      memory.tank_wait = nil
       local by = {}
       for _, u in ipairs(others or {}) do
         if (u.x - stop.x) ^ 2 + (u.y - stop.y) ^ 2 < 40 ^ 2 then by[#by + 1] = u.name or tostring(u.entry) end
@@ -3268,8 +3458,24 @@ local function lead_inside(obs, foes)
       -- Where the others stand goes by what he carries: out of a Thunderclap, inside a Shadow Storm.
       local ranged = RANGED_BACK
       for name, yards in pairs(data.stand_off) do if camp.aura(pack[1].guid, name) then ranged = yards end end
-      local yards = (by > 0 or alone or here.apart) and (alone and 40 or APART) or 0
-      if yards > 0 or ranged ~= RANGED_BACK then
+      -- Eighty yards for one who must be alone: at forty, a second and a third Guardian walked into
+      -- the fight after 31 and 107 seconds, three times running (24 Dec 17:31, 17:44, 17:54).
+      local yards = (by > 0 or alone or here.apart) and (alone and 80 or APART) or 0
+      -- Not for the small ones of a hall we march through: they never cease, and a step back there is a step lost.
+      if small_one(pack[1].entry) then yards = 0 end
+      -- Open ground that others walk (`open` in data.lua): whatever is pulled on it is fought at
+      -- its one fixed place off it, however far, and that place does not move as kills are made.
+      -- "Back along our trail" moved with us: deep in the Guardians' field it lay in the field,
+      -- and a second Guardian walked into every fight there (24 Dec, four wipes).
+      local home
+      for _, f in ipairs(here.open or {}) do
+        if (pack[1].x - f.x) ^ 2 + (pack[1].y - f.y) ^ 2 < f.wide ^ 2 then home = f.anchor end
+      end
+      if home then
+        local d = math.sqrt((pack[1].x - home.x) ^ 2 + (pack[1].y - home.y) ^ 2)
+        memory.anchor, memory.behind = home, ranged > 0 and ruins.beyond(pack[1], home, ranged) or home
+        say(obs, string.format("%s stands on open ground: fought at our place off it, %.0f yards back, the others %d behind", pack[1].name or "it", d, ranged))
+      elseif yards > 0 or ranged ~= RANGED_BACK then
         local spot = yards > 0 and field.back(obs, yards)
         if not spot then spot, yards = memory.anchor, 0 end
         memory.anchor, memory.behind = spot, ranged > 0 and field.back(obs, yards + ranged) or spot

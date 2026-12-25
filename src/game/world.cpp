@@ -548,12 +548,35 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
   CombatEvent event;
   event.at_ms = now_ms;
   if (opcode == op::SMSG_ATTACKERSTATEUPDATE) {
-    event.critical = (r.u32() & 0x200u) != 0;  // HITINFO_CRITICALHIT
+    uint32_t hit = r.u32();
+    event.critical = (hit & 0x200u) != 0;  // HITINFO_CRITICALHIT
     event.kind = CombatEvent::melee;
     event.source = r.packed_guid();
     event.target = r.packed_guid();
     event.amount = r.u32();
     event.over = r.u32();
+    if (hit & 0x10000u) event.flags |= CombatEvent::glancing;
+    if (hit & 0x20000u) event.flags |= CombatEvent::crushing;
+    if (hit & 0x4u) event.flags |= CombatEvent::off_hand;
+    // The rest names the school and how the victim took it; a short packet leaves them unset.
+    if (Reader t = r; t.ok()) {
+      uint8_t parts = t.u8();
+      for (uint8_t i = 0; i < parts && t.ok(); ++i) { uint32_t s = t.u32(); t.u32(); t.u32(); if (!i) event.school = static_cast<uint8_t>(s); }
+      if (hit & 0x60u) for (uint8_t i = 0; i < parts; ++i) t.u32();    // Absorbed.
+      if (hit & 0x180u) for (uint8_t i = 0; i < parts; ++i) t.u32();   // Resisted.
+      uint8_t state = t.u8();
+      if (t.ok() && parts <= 4) {
+        static const uint8_t by_state[] = {0, 0, CombatEvent::dodge, CombatEvent::parry, 0, CombatEvent::block,
+                                           CombatEvent::evade, CombatEvent::immune, CombatEvent::deflect};
+        if (state < sizeof by_state) event.outcome = by_state[state];
+        if (hit & 0x10u) event.outcome = CombatEvent::miss;
+        else if (!event.outcome && (hit & 0x20u)) event.outcome = CombatEvent::absorb;
+        else if (!event.outcome && (hit & 0x80u)) event.outcome = CombatEvent::resist;
+        if (event.outcome == CombatEvent::block && event.amount) event.outcome = CombatEvent::landed;   // A partial block still lands.
+      } else {
+        event.school = 0;
+      }
+    }
   } else if (opcode == op::SMSG_SPELLNONMELEEDAMAGELOG) {
     event.kind = CombatEvent::spell_damage;
     event.target = r.packed_guid();
@@ -562,7 +585,8 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
     event.amount = r.u32();
     event.over = r.u32();
     // Wrath spell log: school, absorb, resist, physical, unused, blocked, hit info.
-    r.u8(); r.u32(); r.u32(); r.u8(); r.u8(); r.u32();
+    event.school = r.u8();
+    r.u32(); r.u32(); r.u8(); r.u8(); r.u32();
     event.critical = (r.u32() & 0x02u) != 0;  // SPELL_HIT_TYPE_CRIT
   } else if (opcode == op::SMSG_SPELLHEALLOG) {
     event.kind = CombatEvent::heal;
@@ -586,10 +610,12 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
     else return false;                    // Power gains and drains: not damage or healing.
     event.amount = r.u32();
     event.over = r.u32();
+    event.flags |= CombatEvent::periodic;
     if (event.kind == CombatEvent::heal) {
       r.u32();  // Absorb.
     } else {
-      r.u32(); r.u32(); r.u32();  // School, absorb, resist.
+      event.school = static_cast<uint8_t>(r.u32());
+      r.u32(); r.u32();  // Absorb, resist.
     }
     event.critical = r.u8() != 0;
   } else {
@@ -597,6 +623,7 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
   }
   if (!r.ok() || !event.source || !event.target) return false;
   if (event.over > event.amount) event.over = 0;  // Overkill is sent as -1 when there is none.
+  if (event.critical) event.flags |= CombatEvent::crit;
   if (combat_.size() >= 256) combat_.erase(combat_.begin(), combat_.begin() + 64);
   combat_.push_back(event);
   ++stats_.combat_events;

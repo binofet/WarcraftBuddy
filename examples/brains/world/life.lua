@@ -335,13 +335,19 @@ M.recover = recover   -- for dev/brain-checks/revive.lua
 local holdings_obs, holdings_list
 local function holdings(obs)
   if not wb.items then return obs.items or {} end
+  -- One wb.items a tick for the whole policy (Muradin, #647: each file's
+  -- own holdings() called it, four times a tick at about 100 us): the first
+  -- to ask leaves the list on the observation and the others take it.
+  if obs.held then return obs.held end
   if holdings_obs ~= obs then
     local all = wb.items()
     if type(all) ~= "table" then return obs.items or {} end
     holdings_obs, holdings_list = obs, all
   end
+  obs.held = holdings_list
   return holdings_list
 end
+M.holdings = holdings   -- for dev/brain-checks/held_shared.lua
 
 local HEARTHSTONE, HEARTH_SPELL = 6948, 8690
 local function escape(obs)
@@ -1461,6 +1467,7 @@ local function live(obs, side)
   local friend = band.assist(obs)
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
   if band.close(obs, walk) then return "travel" end
+  if band.meet(obs, walk) then return "travel" end
   -- A dreaded one in sight and still above us: out of its way before anything else.
   if not obs.in_combat and shun(obs) then return "travel" end
   if escape(obs) then return "rest" end

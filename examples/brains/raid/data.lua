@@ -297,7 +297,7 @@ M.instances = {
       { boss = -2, name = "the top of the ramp", x = -7540.0, y = -953.0, z = 428.2 },
       -- At the end of a hall where 160 whelps come back every half minute: no rest and no fetching on
       -- the way, the raid walks on and fights what comes (raid.lua, `march`: from the first yard to so near him).
-      { boss = 12017, name = "Broodlord Lashlayer", x = -7574.0, y = -1034.0, z = 449.2, march = { x = -7540.0, y = -953.0, z = 428.2, near = 50,
+      { boss = 12017, name = "Broodlord Lashlayer", careful = true, x = -7574.0, y = -1034.0, z = 449.2, march = { x = -7540.0, y = -953.0, z = 428.2, near = 50,
           -- The small ones, who come back as fast as they fall: walked through, not stood for (45 yards in nine minutes, 18:35).
           small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         -- What slows all who walk there; a rogue switches one off for half a minute to two.
@@ -306,7 +306,10 @@ M.instances = {
         -- with it), sixty yards from where he stands: east of him are eight more, and fought at his own place they
         -- came as well, 90,000 of fire in fifteen seconds (20:58). The raid south of him, off his cleave and his
         -- Blast Wave (20 yards all round, 2700 to each: thirty stood in it, 20:00). No taunt takes him; until all are there nobody goes to him.
-        before = { x = -7593.0, y = -1056.0, z = 449.3 }, stand = { x = -7582.0, y = -1041.0, z = 449.3 }, wait = { x = -7590.0, y = -1076.0, z = 449.3 } },
+        -- Twenty-five yards farther west than before: Firemaw turns at -7534 -1036 every hundred seconds, 48
+        -- yards from the old place (-7582 -1041), and on his third pass he did not turn but walked into
+        -- the fight: Shadow Flame, seventeen dead in two seconds (24 Dec 18:43). Now 77 and 100 yards from his turn.
+        before = { x = -7610.0, y = -1066.0, z = 449.3 }, stand = { x = -7606.0, y = -1062.0, z = 449.3 }, wait = { x = -7614.0, y = -1097.0, z = 449.2 } },
     },
   },
   -- The two for twenty. Places are the spawn points, what the bosses do is from
@@ -355,7 +358,10 @@ M.instances = {
     },
   },
   aq = {
-    name = "Ruins of Ahn'Qiraj", map = 509, aura = {}, thrifty = true, apart = true,      -- apart: every pack is fought back where we came from, packs on their rounds joined three fights of four
+    name = "Ruins of Ahn'Qiraj", map = 509, aura = {}, thrifty = true,
+    -- Ossirian's field, where the Anubisath Guardians walk: fought on the ramp we came up by.
+    open = { { x = -9320.0, y = 1920.0, wide = 130, anchor = { x = -9152.0, y = 2090.7, z = 47.0 } } },
+    apart = true,      -- apart: every pack is fought back where we came from, packs on their rounds joined three fights of four
     outside = { map = 1, door = { x = -8424.9, y = 1508.7, z = 32.0 }, meet = { x = -8405.0, y = 1494.0, z = 24.7 } },
     arrive = { x = -8446.6, y = 1522.8, z = 31.9 }, exit = { x = -8419.6, y = 1504.3, z = 31.7 },
     stops = {
@@ -380,7 +386,7 @@ M.instances = {
       -- his health, until 20%: then his shell is off and he is fought like any other.
       { boss = 15370, name = "Buru the Gorger", still = true, ruins = "eggs", x = -9236.0, y = 1234.1, z = -63.7 },
       -- In the air until 70%: only bows and spells reach. Then all anger is forgotten.
-      { boss = 15369, name = "Ayamiss the Hunter", air = true, x = -9719.6, y = 1514.8, z = 27.6 },
+      { boss = 15369, name = "Ayamiss the Hunter", air = true, steady = true, x = -9719.6, y = 1514.8, z = 27.6 },
       -- Too strong for any tank until a crystal (object 180619) is used beside him, and again when it
       -- wears off. One of the runners uses them, his tank leads him from one to the next.
       { boss = 15339, name = "Ossirian the Unscarred", still = true, ruins = "crystals", runners = { "ventok", "paxbel", "tibsyn", "sevbel", "hoxsyn" },

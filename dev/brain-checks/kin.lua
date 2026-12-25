@@ -52,4 +52,31 @@ expect(shared.dunbel.quest == nil, "no shared file on an old build")
 for t = 3000, 3005 do quest.dread({ tick = t, level = 17 }) end
 expect(reads.shared == 0 and memory.quest.kin.fatal[891] == 20, "read from whole kept files on an old build", memory.quest.kin.fatal[891])
 
+-- The kept file stays small (Thrall, 24 Dec: givers were half of 84 MB of
+-- kept files): whole yards, every giver with something for us, and of the
+-- rest the sixty nearest on this map.
+do
+  local files2 = setup(true)
+  memory.quest = nil
+  quest.save({ tick = 5000, level = 17, map = 0, x = 0, y = 0, z = 0 })
+  local q2 = memory.quest
+  q2.givers = {}
+  for i = 1, 150 do q2.givers[i] = { map = 0, x = i * 10 + 0.3203125, y = 0.597999572754, z = 56.597999572754, mark = "none", name = "Idle " .. i } end
+  for i = 201, 220 do q2.givers[i] = { map = 0, x = 9000.25, y = 0, z = 1, mark = "offer", name = "Giver " .. i } end
+  for i = 301, 330 do q2.givers[i] = { map = 1, x = 5, y = 5, z = 1, mark = "none", name = "Elsewhere " .. i } end
+  q2.falls = { { map = 0, x = -8240.9716796875, y = -499.53161621094, z = 12.5, level = 5, times = 2 } }
+  q2.kept_at = nil
+  quest.save({ tick = 6000, level = 17, map = 0, x = 0, y = 0, z = 0 })
+  local g = files2.dunbel and files2.dunbel.quest and files2.dunbel.quest.givers or {}
+  local n, whole = 0, true
+  for _, v in pairs(g) do n = n + 1 if v.x ~= math.floor(v.x) or v.y ~= math.floor(v.y) or v.z ~= math.floor(v.z) then whole = false end end
+  expect(n == 80, "kept: the twenty givers with an offer and the sixty nearest of the rest", n)
+  expect(g[201] and g[1] and g[60] and not g[61] and not g[301], "the far offer kept, the 61st idle one and another map's left out")
+  expect(whole and g[1].x == 10 and g[1].name == "Idle 1", "in whole yards, the name kept", g[1] and g[1].x)
+  local f = files2.dunbel.quest.falls[1]
+  expect(f and f.x == -8241 and f.y == -500 and f.times == 2, "a fall in whole yards", f and f.x)
+  local live = 0
+  for _ in pairs(q2.givers) do live = live + 1 end
+  expect(live == 200 and q2.givers[1].x ~= 10, "what is in memory is left as it was", live)
+end
 if bad > 0 then error(bad .. " wrong") end

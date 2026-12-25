@@ -397,6 +397,9 @@ class Character : public ActionSink {
   Bus bus_;
   uint64_t bus_messages_ = 0;
   uint32_t bus_seq_ = 0;
+  struct Lockout { uint32_t map = 0, difficulty = 0; uint64_t instance = 0; bool live = false, extended = false; uint32_t left_s = 0; };
+  std::vector<Lockout> lockouts_;
+  uint64_t lockouts_at_ms_ = 0;
 };
 
 const char* state_name(Character::State state);

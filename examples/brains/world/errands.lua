@@ -64,6 +64,24 @@ end
 
 local function bit(value, mask) return math.floor((value or 0) / mask) % 2 == 1 end
 
+-- An item's facts, asked of the client once: wb.item builds a table of a
+-- dozen fields and three lists on every call, and the scans here asked it for
+-- every piece held on every tick (Thrall's profile, 24 Dec: wb.item 155 calls
+-- a tick, a third of what a quiet character costs). The facts of an entry do
+-- not change once the server has described it in full (sell_price is there
+-- then); before that it is asked again. Nobody writes to the table.
+local facts_of, facts_known = {}, 0
+local function item_facts(entry)
+  local f = facts_of[entry]
+  if f then return f end
+  f = wb.item(entry)
+  if f and f.sell_price and entry then
+    if facts_known >= 2000 then facts_of, facts_known = {}, 0 end
+    facts_of[entry], facts_known = f, facts_known + 1
+  end
+  return f
+end
+
 local function cooling(obs, key)
   local till = state().cool[key]
   return till ~= nil and obs.tick < till
@@ -90,7 +108,7 @@ end
 local eats = {}
 -- What one of a food or drink restores per tick (its aura's points), or nil.
 local function restores(entry)
-  local f = wb.item(entry)
+  local f = item_facts(entry)
   local s = f and f.use_spell and wb.spell(f.use_spell)
   if not s then return nil end
   -- A drink's mana aura (85) may carry 0 and its amount sit on another
@@ -117,7 +135,7 @@ local REST_EAT_BELOW, REST_DRINK_BELOW = 0.95, 0.9
 local function provision(entry)
   local known = eats[entry]
   if known ~= nil then return known or nil end
-  local facts = wb.item(entry)
+  local facts = item_facts(entry)
   if not facts or not facts.sell_price then return nil end
   local kind = false
   if facts.class == 0 and facts.use_spell then
@@ -155,7 +173,7 @@ end
 
 -- The slot a piece would improve and by how much, or nil.
 local function improves(obs, entry)
-  local facts = wb.item(entry)
+  local facts = item_facts(entry)
   local slots = facts and SLOTS[facts.inventory_type or 0]
   if not slots or (facts.class ~= 2 and facts.class ~= 4) or not usable(obs, facts) then return nil end
   -- One rule for what is better, everywhere: class.gain (the stat score
@@ -185,7 +203,7 @@ local function improves(obs, entry)
 end
 
 function M.score(entry, obs)
-  local facts = wb.item(entry)
+  local facts = item_facts(entry)
   if not facts then return 0 end
   local slot, gain = improves(obs, entry)
   local price = facts.sell_price or 0
@@ -210,7 +228,7 @@ local function bag_wanted(obs)
   local n = bag_room(obs)
   for _, item in ipairs(obs.items) do
     if carried(item) then
-      local f = wb.item(item.entry)
+      local f = item_facts(item.entry)
       if f and f.class == 1 and f.subclass == 0 then n = n - 1 end
     end
   end
@@ -220,7 +238,7 @@ end
 -- What the worn bow or gun shoots: the subclass of its ammunition.
 local function ammunition(obs)
   local w = worn_in(obs, 17, true)   -- a broken bow still shoots these once mended
-  local f = obs.class == 3 and w and wb.item(w.entry)
+  local f = obs.class == 3 and w and item_facts(w.entry)
   if not f then return nil end
   return f.subclass == 3 and 3 or (f.subclass == 2 or f.subclass == 18) and 2 or nil
 end
@@ -230,7 +248,11 @@ end
 local held_tick, held
 local function all_items(obs)
   if not wb.items then return obs.items end
+  -- One wb.items() a tick for every file: the list is left on the
+  -- observation (obs.held) for the next to ask, and taken from there.
+  if obs.held then return obs.held end
   if held_tick ~= obs.tick then held_tick, held = obs.tick, wb.items() or obs.items end
+  if type(held) == "table" then obs.held = held end
   return held
 end
 
@@ -242,10 +264,10 @@ local BODY = { [20] = 5 }              -- a robe goes where a chest piece does
 function M.betters(obs, entry)
   local slot, gain = improves(obs, entry)
   if not slot then return nil end
-  local facts = wb.item(entry)
+  local facts = item_facts(entry)
   local kind = BODY[facts.inventory_type] or facts.inventory_type
   for _, item in ipairs(all_items(obs)) do
-    local f = carried(item) and not class.broken(item) and wb.item(item.entry)
+    local f = carried(item) and not class.broken(item) and item_facts(item.entry)
     -- One in the bags as good stops the order; one made for others or broken does not.
     if f and f.class == facts.class and (BODY[f.inventory_type] or f.inventory_type) == kind and usable(obs, f) and
        (class.gain(obs, entry, item.entry) or 1) <= 0 then return nil end
@@ -262,7 +284,7 @@ local function stock(obs, kind)
   local n = 0
   for _, item in ipairs(all_items(obs)) do
     if carried(item) and provision(item.entry) == kind and (item.required_level or 0) <= obs.level then
-      local f = kind == "drink" and wb.item(item.entry)
+      local f = kind == "drink" and item_facts(item.entry)
       if not f or (f.item_level or obs.level) >= obs.level - DRINK_BELOW then n = n + item.count end
     end
   end
@@ -314,14 +336,14 @@ end
 local function pet_eats(obs, entry)
   local p = pet_diet(obs)
   if not p then return false end
-  local f = wb.item(entry)
+  local f = item_facts(entry)
   return petfood.eats(p.family, p.level, entry, f and f.item_level) == true
 end
 -- What a food gives this pet a tick of its meal (petfood.benefit), 0 for
 -- what it does not eat.
 local function pet_gain(obs, entry)
   if not pet_eats(obs, entry) then return 0 end
-  local p, f = pet_diet(obs), wb.item(entry)
+  local p, f = pet_diet(obs), item_facts(entry)
   return petfood.benefit(p.level, f and f.item_level)
 end
 -- Counted in whole meals: a food that gives half a meal counts half, a
@@ -379,7 +401,7 @@ local function shots(obs)
   local sub, n = ammunition(obs), 0
   if not sub then return nil end
   for _, item in ipairs(obs.items) do
-    local f = carried(item) and wb.item(item.entry)
+    local f = carried(item) and item_facts(item.entry)
     if f and f.class == 6 and f.subclass == sub then n = n + item.count end
   end
   return n
@@ -405,7 +427,7 @@ local function junk(obs, item, keep)
   -- An artisan's herbs and vials (artisan.keeps), unless the bags are all but full.
   local ours = memory.artisan and memory.artisan.on and memory.artisan.keep
   if ours and ours[item.entry] and (obs.free_slots or 0) > 2 then return false end
-  local f = wb.item(item.entry)
+  local f = item_facts(item.entry)
   if not f or not f.sell_price or f.class == 13 or item.quality >= 3 then return false end
   if f.class == 12 then return spare_quest_item(obs, item, f) end
   if keep and keep[item.entry] then return false end
@@ -446,7 +468,7 @@ local function junk_item(obs, keep)
   local first, n, spare, worth = nil, 0, nil, math.huge
   for _, item in ipairs(obs.items) do
     if junk(obs, item, keep) then
-      local f = wb.item(item.entry)
+      local f = item_facts(item.entry)
       if f and f.class == 12 then
         if m.clearing then
           n = n + 1
@@ -495,7 +517,7 @@ local function wear(obs)
     local at, no = m.tried[item.guid], m.refused and m.refused[item.guid]
     if no and (obs.tick < no or obs.tick - no >= 14400) then m.refused[item.guid], no = nil, nil end
     if carried(item) and not class.broken(item) and not no and not (at and obs.tick >= at and obs.tick - at < 1200) then
-      local f = wb.item(item.entry)
+      local f = item_facts(item.entry)
       local slot
       if f and f.class == 1 and f.subclass == 0 and bag_room(obs) > 0 then slot = -1
       else slot = improves(obs, item.entry) end
@@ -517,7 +539,7 @@ local function take_stock(obs, npc, list)
   seller_changed()
   local sub, s, unknown, arms, cheap, tiers = ammunition(obs), {}, false, {}, {}, {}
   for _, item in ipairs(list.items) do
-    local f = wb.item(item.entry)
+    local f = item_facts(item.entry)
     if not f or not f.sell_price then unknown = true end
     if f and (f.required_level or 0) <= obs.level then
       local kind = provision(item.entry)
@@ -651,7 +673,10 @@ local function keep_training(obs, m)
     end
   end
   for _, a in ipairs(type(m.ahead) == "table" and m.ahead or {}) do
-    if type(a) == "table" then ahead[#ahead + 1] = { spell = a.spell, level = a.level, cost = a.cost } end
+    -- (A list from before the six-level bound is cut to it here.)
+    if type(a) == "table" and (type(a.level) ~= "number" or type(obs.level) ~= "number" or a.level <= obs.level + 6) then
+      ahead[#ahead + 1] = { spell = a.spell, level = a.level, cost = a.cost }
+    end
   end
   local k = wb.kept() or {}
   k.errands = type(k.errands) == "table" and k.errands or {}
@@ -754,8 +779,14 @@ function M.see(obs)
       end
     end
   end
+  -- Every tick, over every unit in view: kept cheap. No trader flag is under
+  -- 16, so most units are passed on one test; the enemies a trader may stand
+  -- among are gathered once, and only when a trader is looked at (before, each
+  -- trader walked every unit: 57 traders among 284 units were 110,000
+  -- instructions a tick; Thrall, 24 Dec, the newcomers' processes over a core).
+  local foes
   for _, u in ipairs(obs.units) do
-    if u.entry ~= 0 and not u.hostile and not u.dead and not u.is_player then
+    if (u.npc_flags or 0) >= 16 and u.entry ~= 0 and not u.hostile and not u.dead and not u.is_player then
       local teaches, mends, sells = bit(u.npc_flags, CLASS_TRAINER) and bit(u.npc_flags, TRAINER), bit(u.npc_flags, REPAIRS), bit(u.npc_flags, VENDOR)
       if teaches or mends or sells then
         local n = m.npcs[u.entry]
@@ -769,10 +800,15 @@ function M.see(obs)
         -- A trader in an enemy camp (Defias Profiteer among twenty Defias in
         -- Westfall: Elnbel died twice going to him) is no trader of ours.
         if not n.camp then
+          if not foes then
+            foes = {}
+            for _, o in ipairs(obs.units) do
+              if o.hostile and not o.dead and not o.is_player and o.x then foes[#foes + 1] = o end
+            end
+          end
           local around = 0
-          for _, o in ipairs(obs.units) do
-            if o.hostile and not o.dead and not o.is_player and o.x and
-               (o.x - u.x) ^ 2 + (o.y - u.y) ^ 2 < 900 then around = around + 1 end
+          for _, o in ipairs(foes) do
+            if (o.x - u.x) ^ 2 + (o.y - u.y) ^ 2 < 900 then around = around + 1 end
           end
           if around >= 3 then
             n.camp = true
@@ -831,11 +867,11 @@ local function better_arm(obs, m, npc)
   -- wand, the others by what is in the main hand.
   local lives_by = (obs.class == 3 or CASTER[obs.class]) and 17 or 15
   for _, arm in ipairs(npc.arms) do
-    local f = wb.item(arm.entry)
+    local f = item_facts(arm.entry)
     local slot = f and arm.price > 0 and arm.price <= obs.money * 0.9 and improves(obs, arm.entry)
     if slot == lives_by and (not CASTER[obs.class] or f.subclass == 19) then
       local held = worn_in(obs, slot)
-      local ours = held and wb.item(held.entry)
+      local ours = held and item_facts(held.entry)
       local dps = f.dps or 0
       -- Within 60% of what is not put by; twice the damage is worth the
       -- savings and most of the purse (Dunsyn, 6 silver after its lessons,
@@ -1376,7 +1412,10 @@ local function take_lesson(obs, job, unit)
     end
     -- Kept for the next trip: what we may learn now or at a later level. One
     -- still closed at our level waits on something else (an earlier rank).
-    if (s.state == "available" or (s.state == "unavailable" and s.level > obs.level)) and
+    -- Not what lies more than six levels on: the next visit lists it anew, and
+    -- the whole list to level 80 (96 lessons for Zosdan at 17) was a tenth of
+    -- every kept file (Thrall, 24 Dec: 8.7 MB of 84).
+    if (s.state == "available" or (s.state == "unavailable" and s.level > obs.level)) and s.level <= obs.level + 6 and
        not (job.learned and job.learned[s.spell]) and worthy and not skip then
       ahead[#ahead + 1] = { spell = s.spell, level = s.level, cost = s.cost }
     end
@@ -1504,7 +1543,7 @@ M.buy_goods = buy                 -- for dev/brain-checks/one_drink_buyer.lua
 -- About what a piece costs to mend, to put the cheap ones first: the server
 -- asks more for higher and better items, by the point of durability lost.
 local function mending_price(item)
-  local f = wb.item(item.entry)
+  local f = item_facts(item.entry)
   return (item.max_durability - item.durability) * ((f and f.item_level or 1) + 1)
 end
 
@@ -1566,7 +1605,7 @@ local function trade(obs, job, npc, unit, keep)
     else job.again = 0 end
     job.selling, job.sold = item.guid, (job.sold or 0) + 1
     -- Said, so a sale just before taking the quest that wants it shows in the log.
-    local f = wb.item(item.entry)
+    local f = item_facts(item.entry)
     if f and f.class == 12 then
       wb.log(string.format("selling quest item %s x%d (item %d): no quest in the log asks for it",
                            f.name or "?", item.count or 1, item.entry))

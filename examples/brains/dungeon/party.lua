@@ -615,6 +615,22 @@ local function stranded(obs)
   local door, meet = here.outside.door, here.outside.meet
   local function key(p) return string.format("%d:%d", math.floor(p.x), math.floor(p.y)) end
   if memory.unreachable ~= key(door) and memory.unreachable ~= key(meet) then return false end
+  -- An instance whose door cannot be walked to from anywhere (instances.lua,
+  -- outside.cut_off) is reached by being placed: we keep it and ask, once in
+  -- five minutes, and go on with what else there is to do here (the shops).
+  -- Not another instance in its stead (dgh Orgrimmar 2026-12-24 18:33-20:44:
+  -- Gnomeregan dropped for Blackfathom Deeps six times, "PLACE US ragdan
+  -- bfd", and "instance gnomer" sent by hand each time).
+  if here.outside.cut_off then
+    local at = type(memory.stranded) == "table" and memory.stranded.cut == party.instance and memory.stranded.at
+    if type(at) ~= "number" or obs.time < at or obs.time - at >= 300 then
+      memory.stranded = { cut = party.instance, at = obs.time }
+      say(obs, place_us() .. string.format("no way on foot to %s from here (map %d, its door on map %d: %s): we keep it; place us at its door, please",
+                                           here.name or party.instance, obs.map, here.outside.map, tostring(here.outside.cut_off)))
+    end
+    memory.unreachable = nil
+    return false
+  end
   local best, far
   for k, inst in pairs(data.instances) do
     local lv = inst.levels
@@ -1079,7 +1095,21 @@ end
 local function staying_caller(obs, foes)
   if not memory.fighting or obs.time - memory.fighting < 3 then return nil end
   local best
+  -- One that summons is gone to whether it stands or walks about: it does
+  -- not come to us, and what it calls does (dga Gnomeregan 2026-12-24
+  -- 21:12:16-21:13:29, fight 102: a Mobile Alert System 42 yards off in the
+  -- fight from its second second, never still for two seconds, never gone
+  -- to; a Guardian, an Agent, a Nullifier and two Leprous pairs in 31 s;
+  -- four died. dgh 20:36 the same, a wipe). Before any that only calls.
+  local sd = callers_data()
   for _, u in ipairs(foes) do
+    local c = sd and u.entry and sd[u.entry]
+    if type(c) == "table" and c.how == "summons" and u.distance >= 10 and u.guid ~= memory.sleeper and not u.dead and
+       (not best or u.distance < best.distance) then
+      best = u
+    end
+  end
+  for _, u in ipairs(best and {} or foes) do
     local still = type(memory.call_still) == "table" and memory.call_still[u.guid]
     if caller_kind(u) == "calls" and u.distance >= 10 and not u.moving and type(still) == "number" and still >= 8 and
        u.guid ~= memory.sleeper and (not best or u.distance < best.distance) then
@@ -1508,6 +1538,37 @@ local function unplanted(obs, foes)
   for _, u in ipairs(foes) do if not nf[u.entry] then list[#list + 1] = u end end
   if #list == 0 then return foes end
   return list
+end
+
+-- One that summons and is in combat within 60 yards while we fight is one of
+-- the fight's enemies, whether or not it has any of us as its target: it
+-- attacks nobody and calls the room (dgh Gnomeregan 2026-12-24
+-- 20:36:01-20:37:09, a counting run lost with three bosses down: a Mobile
+-- Alert System "joined" in the fight's first second and was in no list of
+-- enemies 19 s later; a Guardian, an Agent, a Nullifier and three Leprous
+-- pairs came in 35 s, a wipe. dga 19:52-19:54 was the same).
+local function with_summoners(obs, foes)
+  if #foes == 0 then return foes end
+  local d = callers_data()
+  if not d then return foes end
+  local have, added = {}, nil
+  for _, u in ipairs(foes) do have[u.guid] = true end
+  for _, u in ipairs(obs.units or {}) do
+    local c = u.entry and d[u.entry]
+    if type(c) == "table" and c.how == "summons" and not have[u.guid] and u.hostile and not u.dead and (u.health or 0) > 0 and
+       u.in_combat and type(u.distance) == "number" and u.distance <= 60 then
+      if not added then
+        added = {}
+        for _, f in ipairs(foes) do added[#added + 1] = f end
+      end
+      added[#added + 1] = u
+      if memory.summoner_said ~= u.guid then
+        memory.summoner_said = u.guid
+        say(obs, string.format("%s is in combat %.0f yards off with none of us its target: one of the fight's enemies all the same", u.name or "?", u.distance))
+      end
+    end
+  end
+  return added or foes
 end
 
 -- Off all of them at once, to a place out of reach of each: away from where
@@ -5384,7 +5445,7 @@ function decide(obs)
   calm(obs)
   memory.inside_map = here.map
   if obs.map == here.map then camp.heel(obs) end
-  local foes = unplanted(obs, field.engaged(obs, field.ours(obs)))
+  local foes = with_summoners(obs, unplanted(obs, field.engaged(obs, field.ours(obs))))
   if leading and party.escort then hear_frames(obs) end
   -- Held after a second wipe at one place: we defend ourselves, nothing more.
   if leading and memory.halt then

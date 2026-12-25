@@ -103,10 +103,40 @@ local function sources_of(item)
   return sources[item]
 end
 
+-- The guess by name, for one creature kind and one needed item: asked once
+-- and remembered. M.prey asks it for every kind we know of and every item
+-- still needed, every tick: Zosdan, with 110 kinds and six items, made 640
+-- wb.quest calls a tick (each builds the quest's whole table) and as many
+-- lowerings and searches of the texts; that was 5.3 of its 7 ms a tick and
+-- 84% of its Lua (Thrall's "brain profile", 24 Dec). The names and texts do
+-- not change; they arrive a moment after they are first asked for, so only
+-- an answer from all three is remembered.
+local guessed, guessed_items = {}, 0
+local guess_waits = false      -- a guess made without all its names: asked again (see M.prey)
+local drops_seen = 0           -- counts what learn_drops adds, for M.prey
+local function guess(entry, name, need)
+  local by = guessed[need.item]
+  if not by then
+    if guessed_items >= 64 then guessed, guessed_items = {}, 0 end     -- items of quests long done
+    by, guessed_items = {}, guessed_items + 1
+    guessed[need.item] = by
+  end
+  local of = by[need.quest]
+  if not of then of = {} by[need.quest] = of end
+  local known = of[entry]
+  if known ~= nil then return known end
+  local text = wb.quest(need.quest)
+  local item = wb.item_name(need.item)
+  local yes = (named_in(name, item) or named_in(name, text and text.objectives)) and true or false
+  if name and item and text and text.objectives then of[entry] = yes else guess_waits = true end
+  return yes
+end
+
 -- Whether a creature kind is known or thought to carry an item we still need.
 local function carries(entry, name, items)
   local q = store()
   local facts = wb.creature and wb.creature(entry)
+  if not facts then guess_waits = true end           -- not described yet: asked again
   for _, need in ipairs(items) do
     local seen = q.drops[need.item]
     if seen and seen[entry] then return true end
@@ -114,13 +144,13 @@ local function carries(entry, name, items)
       if id == need.item then return true end
     end
     if not seen and not (facts and facts.quest_items and #facts.quest_items > 0) then
-      local text = wb.quest(need.quest)
-      if named_in(name, wb.item_name(need.item)) or named_in(name, text and text.objectives) then return true end
+      if guess(entry, name, need) then return true end
     end
   end
   return false
 end
 
+local carriers                 -- M.prey's last answer on who carries what, and what it rested on
 function M.prey(obs)
   local kinds = {}
   for _, quest in ipairs(obs.quests) do
@@ -135,14 +165,35 @@ function M.prey(obs)
   end
   local items = unfinished_items(obs)
   if #items > 0 then
-    for entry, spots in pairs(store().spots) do
-      if not kinds[entry] and carries(entry, spots.name, items) then kinds[entry] = true end
-    end
-    for _, need in ipairs(items) do
-      for _, s in ipairs(sources_of(need.item)) do
-        if s.kind == "creature" then kinds[s.entry] = true end
+    -- Who carries the items still needed is worked out when something it
+    -- rests on changes, not every tick: the items needed, the kinds we know
+    -- of, a drop seen. (After the guess by name was remembered, this walk of
+    -- every kind times every item, a wb.creature call each, was still 36% of
+    -- Zosdan's and Goldan's samples: Thrall's profile, 24 Dec.) While a name
+    -- or a creature's facts have not come, it is worked out every ten seconds.
+    local spots, n = store().spots, 0
+    for _ in pairs(spots) do n = n + 1 end
+    local sig = {}
+    for i, need in ipairs(items) do sig[i] = need.quest .. ":" .. need.item end
+    sig = table.concat(sig, " ")
+    local c = carriers
+    if not (c and c.spots == spots and c.n == n and c.drops == drops_seen and c.sig == sig and
+            (not c.till or (obs.tick < c.till and obs.tick >= c.till - 40))) then
+      guess_waits = false
+      local set = {}
+      for entry, list in pairs(spots) do
+        if carries(entry, list.name, items) then set[entry] = true end
       end
+      for _, need in ipairs(items) do
+        for _, s in ipairs(sources_of(need.item)) do
+          if s.kind == "creature" then set[s.entry] = true end
+        end
+      end
+      -- Something not yet described: good for ten seconds, then asked again.
+      c = { spots = spots, n = n, drops = drops_seen, sig = sig, set = set, till = guess_waits and obs.tick + 40 or nil }
+      carriers = c
     end
+    for entry in pairs(c.set) do kinds[entry] = true end
   end
   return kinds
 end
@@ -160,13 +211,19 @@ end
 local holdings_obs, holdings_list
 local function holdings(obs)
   if not wb.items then return obs.items or {} end
+  -- One wb.items a tick for the whole policy (Muradin, #647: each file's
+  -- own holdings() called it, four times a tick at about 100 us): the first
+  -- to ask leaves the list on the observation and the others take it.
+  if obs.held then return obs.held end
   if holdings_obs ~= obs then
     local all = wb.items()
     if type(all) ~= "table" then return obs.items or {} end
     holdings_obs, holdings_list = obs, all
   end
+  obs.held = holdings_list
   return holdings_list
 end
+M.holdings = holdings   -- for dev/brain-checks/held_shared.lua
 
 function M.keep(obs)
   local keep = {}
@@ -259,6 +316,7 @@ local function learn_drops(obs, q)
     q.held = q.held or {}
     if entry and have > (q.held[need.item] or 0) then
       q.drops[need.item] = q.drops[need.item] or {}
+      if not q.drops[need.item][entry] then drops_seen = drops_seen + 1 end
       q.drops[need.item][entry] = true
     end
     q.held[need.item] = have
@@ -1036,7 +1094,10 @@ local function kin_fatal(obs)
   local q = store()
   q.kin_of = q.kin_of or {}
   local family = include("errands").family or {}
-  if wb.kept and (not q.kin or obs.tick ~= q.kin.at) then
+  -- Looked for once a tick: this is asked for every unit in sight (M.dread),
+  -- and each ask walked the family for a file due.
+  if wb.kept and (not q.kin or q.kin_looked ~= obs.tick) then
+    q.kin_looked = obs.tick
     for _, name in ipairs(family) do
       local seen = q.kin_of[name]
       if name ~= wb.name and (not seen or obs.tick - seen.at >= 1200) then
@@ -1687,12 +1748,18 @@ end
 -- An item the quest hands out to be used on its target ("Use the blackjack
 -- on lazy peons"): held, does something when used, and named in the text.
 local function tool(obs, quest)
-  local facts = wb.quest(quest.id)
-  if not facts or quest.complete then return nil end
+  if quest.complete then return nil end
+  -- Asked every tick for every quest (M.prey): the quest's text is fetched
+  -- and lowered once, and only when something held can be used at all.
+  local text
   for _, item in ipairs(holdings(obs)) do
-    if item.use_spell and not item.worn and item.name and
-       string.find(string.lower(facts.objectives or ""), string.lower(item.name), 1, true) then
-      return item
+    if item.use_spell and not item.worn and item.name then
+      if not text then
+        local facts = wb.quest(quest.id)
+        if not facts then return nil end
+        text = string.lower(facts.objectives or "")
+      end
+      if string.find(text, string.lower(item.name), 1, true) then return item end
     end
   end
 end
@@ -1904,14 +1971,24 @@ end
 
 -- A quest that asks for one of our own spells ("Unleash an Arcane Torrent on
 -- a Mana Wyrm"): cast it at, or beside, whoever the text names.
+-- The answer for a quest and objective is remembered until we learn a spell:
+-- M.prey asks it on every tick for every creature still to kill, and each
+-- ask built the quest's table, lowered its texts and searched them for every
+-- spell we know (after #652 a quarter of Zosdan's samples and 25 wb.quest
+-- calls a tick: "brain profile", 24 Dec). Not while the quest's text has not come.
 local tricks, trick_count = {}, -1
+local tricked, tricked_quests = {}, 0
 local function trick(quest, objective)
   if wb.spell_count() ~= trick_count then
     trick_count, tricks = wb.spell_count(), {}
+    tricked, tricked_quests = {}, 0
     for _, s in ipairs(wb.spellbook() or {}) do
       if not s.passive and #s.name > 4 then tricks[#tricks + 1] = s end
     end
   end
+  local of = tricked[quest.id]
+  local known = of and objective.id and of[objective.id]
+  if known then return known.best or nil, known.text end
   local facts = wb.quest(quest.id)
   local text = facts and string.lower(facts.objectives or "") or ""
   for _, need in ipairs(facts and facts.needs or {}) do
@@ -1920,6 +1997,14 @@ local function trick(quest, objective)
   local best
   for _, s in ipairs(tricks) do
     if word_in(s.name, text) and (not best or s.level > best.level) then best = s end
+  end
+  if facts and quest.id and objective.id then
+    if not of then
+      if tricked_quests >= 64 then tricked, tricked_quests = {}, 0 end     -- quests long done
+      of, tricked_quests = {}, tricked_quests + 1
+      tricked[quest.id] = of
+    end
+    of[objective.id] = { best = best or false, text = text }
   end
   return best, text
 end
@@ -2183,10 +2268,25 @@ function M.save(obs)
   end
   -- Falls as ours: travel.lua's old refused, refused_at and pass stay out.
   local falls = {}
+  local function yards(v) return type(v) == "number" and math.floor(v + 0.5) or v end
   for i, f in ipairs(q.falls or {}) do
-    falls[i] = { map = f.map, x = f.x, y = f.y, z = f.z, level = f.level, times = f.times, quest = f.quest }
+    falls[i] = { map = f.map, x = yards(f.x), y = yards(f.y), z = yards(f.z), level = f.level, times = f.times, quest = f.quest }
   end
-  k.quest = { spots = spots, givers = q.givers, drops = q.drops, falls = falls, fatal = q.fatal, finished = q.finished, beaten = q.beaten, dread = q.dread }
+  -- Givers in whole yards, and of those with nothing for us (108 of Zosdan's
+  -- 126) only the sixty nearest on this map: they were half of every kept
+  -- file (Thrall, 24 Dec: 41 MB of 84), each written to twelve decimals. One
+  -- left out is known again when it is next in sight.
+  local givers, idle = {}, {}
+  for entry, g in pairs(q.givers) do
+    if type(g) == "table" and type(g.x) == "number" and type(g.y) == "number" then
+      local slim = { map = g.map, x = yards(g.x), y = yards(g.y), z = yards(g.z), mark = g.mark, name = g.name }
+      if g.mark ~= "none" then givers[entry] = slim
+      elseif g.map == obs.map and obs.x and obs.y then idle[#idle + 1] = { entry = entry, far = apart(g, obs), slim = slim } end
+    end
+  end
+  table.sort(idle, function(a, b) return a.far < b.far end)
+  for i = 1, math.min(#idle, 60) do givers[idle[i].entry] = idle[i].slim end
+  k.quest = { spots = spots, givers = givers, drops = q.drops, falls = falls, fatal = q.fatal, finished = q.finished, beaten = q.beaten, dread = q.dread }
   wb.keep(k)
   -- What our siblings read, in the small shared file (8 KB at most; rally.lua
   -- has its own key there): only on builds that have it.
@@ -2233,6 +2333,7 @@ local function make_room(obs, q)
   -- of eleven left Dunbel taking nothing still.
   if #obs.quests < ROOM or not wb.quest_drop or obs.tick - on.since < 4800 then return false end
   if q.room_at and obs.tick >= q.room_at and obs.tick - q.room_at < 240 then return false end
+  if q.room_none and obs.tick >= q.room_none and obs.tick - q.room_none < 240 then return false end
   local pick, low
   for _, quest in ipairs(obs.quests) do
     if not quest.complete and elsewhere(obs, quest) and not class_quest(quest.id) then
@@ -2265,7 +2366,12 @@ local function make_room(obs, q)
     end
     why = "with no work within 1,500 yd"
   end
-  if not pick then return false end
+  -- Nothing to drop: not looked for again for a minute. This look places
+  -- every quest in the log (their spawns, the things about, every kind we
+  -- know of), and with a full log and nothing far it ran on every tick: a
+  -- quarter of Zosdan's and Goldan's samples, 40 to 49 wb.spawns and 480 to
+  -- 700 wb.object calls a tick (Thrall's profile, 24 Dec).
+  if not pick then q.room_none = obs.tick return false end
   q.room_at = obs.tick
   wb.log("dropping quest " .. pick.id .. " " .. why .. ": room for work here")
   wb.quest_drop(pick.id)
