@@ -190,22 +190,43 @@ do
   memory.life.ghost_at = 500
   life.recover(body({ foe(40, 0) }))
   expect(reclaimed, "not killed by players: a player 40 yd off holds nothing")
-  -- Gone beyond 60 but in sight at 80 to the east: up at the western edge.
+  -- In sight at 80 yd, beyond the old ring of 60: waits all the same.
   life = setup()
   memory.life.ghost_at, memory.life.by_players = 500, true
-  local went
-  wb.move_to = function(x, y) went = { x = x, y = y } return true end
   life.recover(body({ foe(80, 0) }))
-  expect(not reclaimed and went and went.x < -20, "a player 80 yd east: to the western edge of the reach first", went and went.x)
-  local o = body({ foe(80, 0) })
-  o.tick, o.x = 600, -26
+  expect(not reclaimed and has("waiting as a ghost"), "a player in sight 80 yd off: the ghost waits")
+  -- Gone from sight: not up half a minute on (Dunnus rose after 27 s and
+  -- died to the same player), up after the full minute, and says so.
+  local o = body({})
+  o.tick = 500 + 120
   life.recover(o)
-  expect(reclaimed, "there: up")
-  -- Nobody in sight: up at once.
+  expect(not reclaimed, "out of sight for half a minute: still waiting")
+  o = body({})
+  o.tick = 500 + 200
+  life.recover(body({ foe(90, 0) }))          -- seen again at tick 500: the minute starts over from the last sighting
+  o.tick = 500 + 239
+  life.recover(o)
+  expect(not reclaimed, "a minute less a tick since the last one seen: still waiting")
+  o = body({})
+  o.tick = 500 + 240
+  life.recover(o)
+  expect(reclaimed and has("a minute with none of the other side in sight"), "a full minute with none in sight: up, and said")
+  -- Nobody seen at all: twenty seconds by the body first.
   life = setup()
   memory.life.ghost_at, memory.life.by_players = 500, true
   life.recover(body({}))
-  expect(reclaimed, "killed by players, nobody in sight: up by the body")
+  expect(not reclaimed, "killed by players, nobody in sight: not up at once")
+  o = body({})
+  o.tick = 500 + 80
+  life.recover(o)
+  expect(reclaimed, "twenty seconds by the body with nobody seen: up")
+  -- No healer to be had: up by the body with one in sight, at the edge farthest from them.
+  life = setup()
+  memory.life.ghost_at, memory.life.by_players, memory.life.no_healer = 500, true, true
+  local went
+  wb.move_to = function(x, y) went = { x = x, y = y } return true end
+  life.recover(body({ foe(80, 0) }))
+  expect(not reclaimed and went and went.x < -20, "no healer to be had, a player 80 yd east: to the western edge first", went and went.x)
 end
 -- Eleven minutes a ghost after a death to players, one of them still by the
 -- body: no getting up among them; after a death to creatures, up as before.

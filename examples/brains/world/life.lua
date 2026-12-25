@@ -210,19 +210,31 @@ local function recover(obs)
   -- same ones 30 yd on. With players of the other side within 60 yd of the
   -- body it waits: they leave, or the ghost's seven minutes run out and the
   -- healer's sickness is taken over a third death.
+  -- Sixty yards and one look were not enough (hw, 24 Dec, 17:40-18:41: ten
+  -- deaths to players in the hour). Dunnus (30) waited 27 s and 35 s, got
+  -- up when the player stepped out of sight, and was killed by the same one
+  -- (38, then 36) within two minutes both times. Now: no player of the
+  -- other side in sight at any distance for a full minute since the last
+  -- one seen, and twenty seconds by the body where none was seen at all.
   if s.by_players and not only_body then
+    s.at_body = s.at_body or obs.tick
     local foes = 0
     for _, unit in ipairs(obs.units) do
-      if unit.hostile and not unit.dead and unit.is_player and
-         math.sqrt((unit.x - corpse.x) ^ 2 + (unit.y - corpse.y) ^ 2) < 60 then foes = foes + 1 end
+      if unit.hostile and not unit.dead and unit.is_player then foes = foes + 1 end
     end
-    if foes > 0 then
-      if not s.foes_said then
+    if foes > 0 then s.foe_seen = obs.tick end
+    local quiet = s.foe_seen and obs.tick - s.foe_seen >= 240 or (not s.foe_seen and obs.tick - s.at_body >= 80)
+    if not quiet then
+      if foes > 0 and not s.foes_said then
         s.foes_said = true
-        wb.log(string.format("%d of the other side within 60 yd of the body: waiting as a ghost", foes))
+        wb.log(string.format("%d of the other side in sight of the body: waiting as a ghost until a minute passes without one", foes))
       end
       if obs.moving then wb.stop() end
       return
+    end
+    if s.foes_said and not s.quiet_said then
+      s.quiet_said = true
+      wb.log(string.format("a minute with none of the other side in sight: getting up after %.0f s by the body", (obs.tick - s.at_body) / 4))
     end
   end
   local function clear(x, y)
@@ -1294,7 +1306,7 @@ local function live(obs, side)
   if s.died then s.revived = obs.tick end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
   s.crowded, s.ground_said, s.body_said, s.unseen_said = nil, nil, nil, nil
-  s.by_players, s.foes_said = nil, nil
+  s.by_players, s.foes_said, s.foe_seen, s.at_body, s.quiet_said = nil, nil, nil, nil, nil
   if flee(obs, side) then return "travel" end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
