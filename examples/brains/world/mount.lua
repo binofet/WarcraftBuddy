@@ -40,7 +40,7 @@ M.STEPS = { { level = 20, spell = 33388, skill = 75, lesson = 40000, mount = 100
 -- they go when the count has reached the sum (Thrall). Kept over a restart.
 M.LATER_SHARE = 0.25
 local RIDING = 762
-local OWN = { [2] = true, [9] = true }      -- paladin, warlock: the summon lesson (errands.lua)
+local OWN = { [2] = 3500, [9] = 10000 }     -- paladin, warlock: the summon lesson's price (errands.lua buys it)
 
 local LOOK, ANEW = 240, 2400                -- a minute between looks; the books read anew in ten
 local REST, LONG = 14400, 9600              -- an hour after a failed trip; forty minutes' walking at most
@@ -121,6 +121,13 @@ end
 function M.put_by(obs)
   local s = memory.mount
   return type(s) == "table" and type(s.hold) == "number" and s.hold or 0
+end
+
+-- Where a trip is bound for, or nil: for who would send us elsewhere meanwhile
+-- (alliance.lua: off Teldrassil by the boat; resident.lua reads memory.mount.trip).
+function M.bound(obs)
+  local s = memory.mount
+  return type(s) == "table" and type(s.trip) == "table" and M.PLACES[obs.race or 0] or nil
 end
 
 local function give_up(obs, s, why, rest)
@@ -251,7 +258,7 @@ function M.step(obs, go)
   if t and t.paid and not (w and w.lesson) and t.of == place.trainer then t.paid = nil end    -- the lesson shows
   if not w then
     if t then wb.log("riding: trip done") end
-    s.trip, s.hold, s.on = nil, 0, nil
+    s.trip, s.hold, s.on = nil, OWN[obs.class] and s.speed < 1 and OWN[obs.class] or 0, nil
     return false
   end
   s.on = w.i

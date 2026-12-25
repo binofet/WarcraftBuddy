@@ -1222,6 +1222,8 @@ local function trip_due(obs, m)
   -- A role lesson we lack: a trip once the purse covers it. Otherwise lessons
   -- overdue and level^2 x 10 in the purse.
   local role, need = lacking(obs, m)
+  -- A mount's lesson comes after all others: short of it, the ordinary trip.
+  if role and ROLE[obs.class][role] >= 1e6 and obs.money < need then role = nil end
   if role then
     if obs.money < need then return false end
   else
@@ -1730,7 +1732,7 @@ local function post(obs, m)
   for name, debt in pairs(p.owed) do
     if obs.tick - debt.at > 14400 or obs.tick < debt.at then p.owed[name] = nil
     -- One gift an hour from each giver: a long spiral cannot drain the rich one.
-    elseif obs.money >= debt.copper + 30 + obs.level * obs.level * 20 and obs.tick - (p.gave or -1e9) > 14400 then
+    elseif obs.money >= debt.copper + 30 + obs.level * obs.level * 20 + (M.put_by and M.put_by(obs) or 0) and obs.tick - (p.gave or -1e9) > 14400 then
       local box = to_box(obs, p, 300)
       if box == true then return true end
       if box then
