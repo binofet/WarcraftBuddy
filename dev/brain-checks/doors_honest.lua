@@ -134,28 +134,6 @@ expect(#used == 0 and said_n("what a script does (lock 86)") == 1, "a quick-open
 DOOR_FLAGS = nil
 scene(170558, "The Lyceum")
 expect(#used == 0, "the Lyceum's quick-open way, no flags seen: not used", #used)
--- 7. An "open" lock (type 13, the kneeling Open, or 5: a chest's lock):
--- Doan's Strongbox (103821, lock 43, one way of type 13) is a player's click (dga, the Library, 2026-12-25
--- 04:45:12: "it is locked, it wants what a script does (lock 43)", and the
--- Scarlet Key stayed in it). Flagged locked it is not; a door with such a
--- lock, its flags not seen, is not.
-do
-  with_lock[103821] = { id = 43, ways = { { lock_type = 13, skill = 0 } } }
-  with_lock[170558] = { id = 680, ways = { { lock_type = 5, skill = 0 } } }
-  local camp = include("camp")
-  local o = { items = {}, units = {}, objects = {} }
-  local ok, why = camp.may_use(o, { entry = 103821, type = 3 })
-  expect(ok == true, "an open lock on a chest: a player's click", tostring(why))
-  ok, why = camp.may_use(o, { entry = 103821, type = 3, flags = 2 })
-  expect(ok == false and why == "what a script does (lock 43)", "the chest flagged locked: not used", tostring(why))
-  ok, why = camp.may_use(o, { entry = 103821, type = 3, flags = 0 })
-  expect(ok == true, "the chest with flags seen, not locked: used", tostring(why))
-  with_lock[2843] = { id = 57, ways = { { lock_type = 5, skill = 0 } } }
-  ok, why = camp.may_use(o, { entry = 2843, type = 3 })
-  expect(ok == true, "a type 5 open lock on a chest: used too", tostring(why))
-  ok, why = camp.may_use(o, { entry = 170558, type = 0 })
-  expect(ok == false, "an open lock on a door, no flags seen: not used", tostring(why))
-end
 with_lock = nil
 
 if bad > 0 then error("failed: " .. bad) end

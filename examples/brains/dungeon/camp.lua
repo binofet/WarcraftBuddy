@@ -1080,19 +1080,6 @@ local function quick_open(object)
   return QUICK_OPEN[object.entry] == true
 end
 
--- An "open" lock (type 5, the Opening every character knows, or type 13,
--- the kneeling Open: a chest's lock) is a player's click on a chest that is
--- not flagged locked. Doan's Strongbox in the Library (103821, lock 43, one
--- way of type 13: Thrall, from the lock table the client loads) holds the
--- Scarlet Key and was refused as "what a script does (lock 43)" (dga,
--- 2026-12-25 04:45:12). A
--- door with such a lock is not a chest and stays a script's unless its
--- flags are seen and say otherwise.
-local function plain_open(object)
-  if type(object.flags) == "number" then return object.flags % 4 < 2 end
-  return object.type == 3
-end
-
 function M.may_use(obs, object)
   -- The server's own answer, where this build has it (wb.lock): any object in
   -- view, in any instance. Keys and Lockpicking are the ways a player has;
@@ -1112,8 +1099,6 @@ function M.may_use(obs, object)
         if M.lockpicking() >= (w.skill or 0) then return true end
         wants[#wants + 1] = "Lockpicking " .. (w.skill or 0)
       elseif w.lock_type == 10 and quick_open(object) then
-        return true
-      elseif (w.lock_type == 5 or w.lock_type == 13) and plain_open(object) then
         return true
       end
     end

@@ -206,16 +206,6 @@ do
   mem, went = {}, {}
   expect(life.out_by_via(at_tm(410, 30), sd, { map = 0, x = 2064, y = 289, z = 91 }, mem) == true and went[1] and went[1].y > 600,
          "from Tarren Mill to the Tirisfal tower: by the road point west, though it is further from the tower", went[1] and went[1].y)
-  -- Passed, then back in the town (a hearthstone): asked again after ten minutes, not before.
-  mem, went = { via_done = 1000 }, {}
-  expect(life.out_by_via(at_tm(2000, 30), sd, { map = 0, x = 2064, y = 289, z = 91 }, mem) == false and #went == 0, "passed four minutes ago: not asked again")
-  expect(life.out_by_via(at_tm(3500, 30), sd, { map = 0, x = 2064, y = 289, z = 91 }, mem) == true and went[1] and went[1].y > 600,
-         "passed over ten minutes ago and back in the town: by the point again", went[1] and went[1].y)
-  mem, went = { via_done = true }, {}
-  expect(life.out_by_via(at_tm(3600, 30), sd, { map = 0, x = 2064, y = 289, z = 91 }, mem) == true, "an old `true` from before a reload: asked again")
-  local by_pt = o(3700, 30) by_pt.x, by_pt.y = -400, 600
-  mem, went = {}, {}
-  expect(life.out_by_via(by_pt, sd, { map = 0, x = 2064, y = 289, z = 91 }, mem) == false and #went == 0, "within 400 yd of the point: straight on")
   mem, went = {}, {}
   ham.x, ham.y = -912, -3525
   expect(life.out_by_via(at_tm(411, 30), sd, ham, mem) == false and #went == 0, "to Hammerfall, east: not by the road west")

@@ -2668,11 +2668,6 @@ local function broadcast(obs)
   tell_all(string.format("st %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %s %d %d %d", memory.phase or "travel", obs.map,
                          obs.x, obs.y, obs.z, memory.target or "none", a.x, a.y, a.z, memory.sleeper or "none", memory.shop and 1 or 0,
                          memory.big_wait and 1 or 0, memory.retreat and 1 or 0))
-  -- Which instance we are on, every ten seconds: a member that kept another
-  -- over a restart takes ours (dgh 2026-12-25 04:40: sent to the Library
-  -- by an order to the leader alone, the four stood at the Graveyard's door
-  -- three minutes with the leader inside the Library).
-  if party.instance and obs.tick % 40 == 0 then tell_all("in " .. tostring(party.instance)) end
 end
 
 -- Members who can be here: heard from lately, on one of our two maps. Once
@@ -6436,12 +6431,6 @@ function on_message(peer, text)
                       z = tonumber(words[6]), target = words[7],
                       anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) }, sleeper = words[11], shop = words[12] == "1",
                       full = words[13] == "1", retreat = words[14] == "1" }
-  elseif words[1] == "in" and party and peer == party[1] and not leading then
-    local key = words[2]
-    if type(key) == "string" and key ~= party.instance and type(data.instances[key]) == "table" and type(memory.run) == "table" then
-      wb.log(string.format("DG %.1f instance %s: the leader's, ours was %s", memory.now or 0, key, tostring(party.instance)))
-      set_instance(key)
-    end
   elseif words[1] == "down" and leading and here and memory.run then
     local entry = tonumber(words[2])
     memory.run.down = memory.run.down or {}
