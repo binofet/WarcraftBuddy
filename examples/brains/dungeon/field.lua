@@ -169,6 +169,58 @@ function M.engaged(obs, ours)
   return list
 end
 
+-- Kinds that walk a beat, by entry, kept over a restart: a creature of that
+-- kind has been seen to walk, and none to stand a minute long. Many a kind has
+-- both (the Ramparts' Bonechewer Ravener): those are told by the creature
+-- alone, as before. (The Horde 61s, 2026-12-25 13:10:40: Watchkeeper Gargolmar
+-- and his two Watchers had just come into sight beside a pack of three, not
+-- yet seen to move twelve yards; pulled with it, all five dead by 13:11:46.)
+local WALKS, STANDS = "walks", "stands"
+local function beats()
+  if type(memory.beats) ~= "table" then
+    local set = {}
+    local k = wb.kept and wb.kept()
+    if type(k) == "table" and type(k.beats) == "table" then
+      for entry, how in pairs(k.beats) do
+        if tonumber(entry) and (how == WALKS or how == STANDS) then set[tonumber(entry)] = how end
+      end
+    end
+    memory.beats = set
+  end
+  return memory.beats
+end
+
+local function learn_beat(entry, how)
+  local set = beats()
+  if set[entry] == how or set[entry] == STANDS then return end   -- one that stands settles it
+  set[entry] = how
+  if not (wb.keep and wb.kept) then return end
+  local k = wb.kept()
+  if type(k) ~= "table" then k = {} end
+  if type(k.beats) ~= "table" then k.beats = {} end
+  k.beats[tostring(entry)] = how
+  wb.keep(k)   -- it replaces the whole table: read first, then written
+end
+
+-- One of them seen at peace (on nobody, no fight of ours): thirteen yards from
+-- where it was first seen so, it walks; a minute within three, it stands.
+local function beat_of(obs, unit, t)
+  if type(unit.entry) ~= "number" then return end
+  local calm = not obs.in_combat and (unit.target == nil or NOBODY[unit.target])
+  local c = t.calm
+  if not calm or type(c) ~= "table" or type(c.x) ~= "number" or type(c.time) ~= "number" or type(c.last) ~= "number" or
+     obs.time < c.last or obs.time - c.last > 3 then
+    t.calm = calm and { x = unit.x, y = unit.y, z = unit.z, time = obs.time, last = obs.time, far = 0 } or nil
+    return
+  end
+  c.last = obs.time
+  c.far = math.max(tonumber(c.far) or 0, M.gap(unit, c))
+  if c.far > 12 then
+    t.walked = true
+    learn_beat(unit.entry, WALKS)
+  elseif c.far < 3 and not t.walked and obs.time - c.time >= 60 then learn_beat(unit.entry, STANDS) end   -- not one that only halts on its beat
+end
+
 -- Remembers where each enemy has been, to know a patrol from a sentry.
 function M.track(obs)
   local seen = memory.seen or {}
@@ -181,6 +233,7 @@ function M.track(obs)
       else
         t.far = math.max(t.far, M.gap(unit, t))
         t.tick = obs.tick
+        beat_of(obs, unit, t)
       end
     end
   end
@@ -190,8 +243,9 @@ function M.track(obs)
 end
 
 -- Walks a beat: it has been seen further from where we first saw it than
--- anything that only shuffles about its spawn.
+-- anything that only shuffles about its spawn, or its kind is known to.
 function M.patrols(unit)
+  if unit.entry and beats()[unit.entry] == WALKS then return true end
   local t = memory.seen and memory.seen[unit.guid]
   return t ~= nil and t.far > 12
 end
