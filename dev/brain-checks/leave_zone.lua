@@ -271,4 +271,36 @@ do
   expect(life.too_far(o(406, 30), grom, 12000) == true, "a travel.lua without reaches: as before")
   travel.reaches = keep
 end
+-- A town near by whose way ends short of it (a cliff between): passed over.
+do
+  local lard = { name = "Lard", map = 0, x = 1600, y = -800, z = 0, from = 30, to = 40 }
+  local sd = { hubs = { side.hubs[1], side.hubs[3], lard } }
+  local walks
+  local function near(t) local ob = o(t) ob.x = 300 return ob end
+  local function leaving(path)
+    life, quest = setup()
+    walks = {}
+    wb.path = path
+    wb.move_to = function(x, y) walks[#walks + 1] = x return true end
+    quest.contest(o(390), 0, -900, 1500, 14400)
+    memory.life.leave = { till = 400 + 14400, map = 0, from = "Tarren Mill", level = 38 }
+  end
+  leaving(function(x) return { points = { { 0, 0, 0 }, { 1000, -800, 0 } }, partial = x == 1600 } end)
+  life.leave_zone(near(400), sd)
+  expect(has("the way ends short of Lard") and #walks == 0, "the way ends 600 yd short: not begun", said[#said])
+  life.leave_zone(near(401), sd)
+  expect(memory.life.leave.to and memory.life.leave.to.name == "Hammerfall", "and the next town chosen", said[#said])
+  leaving(function() return { points = { { 1550, -800, 0 } }, partial = true } end)
+  expect(life.leave_zone(near(400), sd) == true and #walks == 1 and not has("ends short"), "ends 50 yd short: walked", said[#said])
+  leaving(function() return { points = { { 1600, -800, 0 } }, partial = false } end)
+  expect(life.leave_zone(near(400), sd) == true and #walks == 1, "a whole way: walked", said[#said])
+  leaving(function() return nil, "planning" end)
+  expect(life.leave_zone(near(400), sd) == true and #walks == 0, "still planned: waited on")
+  life.leave_zone(near(521), sd)
+  expect(memory.life.leave.looked == "Lard" and not has("ends short"), "no answer in half a minute: left to the walk (travel.lua)", said[#said])
+  local far = near(400) far.x = -10
+  leaving(function() return { points = { { 0, 0, 0 } }, partial = true } end)
+  sd.hubs[2] = lard
+  expect(life.leave_zone(far, sd) == true and #walks == 1, "1,600 yd off: too far to tell, walked", said[#said])
+end
 if bad > 0 then error(bad .. " wrong") end

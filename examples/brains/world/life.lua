@@ -1331,6 +1331,25 @@ M.sight, M.sighted = sight, sighted   -- for dev/brain-checks/leave_zone.lua
 -- hour; one whose levels fit ours first (two under its range will do), else
 -- any town of ours: out the far side rather than standing. True while on
 -- the way.
+-- Within 1,500 yd of the town we leave for, the way is asked once: true when it
+-- is only part of a way and ends over 300 yd short of the town; "planning" while
+-- worked out (half a minute at most). So near, the planner does not run out of
+-- search: whole ways of 2,100 yd are found. Revantusk Village lies under the
+-- Hinterlands cliffs: from Hammerfall the way ends on a shelf 634 yd short, and
+-- four residents walked to that one spot and stuck (25 Dec).
+local function ends_short(obs, L)
+  local to = L.to
+  if L.looked == to.name or not rawget(wb, "path") or (to.x - obs.x) ^ 2 + (to.y - obs.y) ^ 2 > 1500 ^ 2 then return false end
+  local route, no = wb.path(to.x, to.y, to.z or obs.z)
+  if not route and no and string.find(no, "planning", 1, true) then
+    if type(L.look_at) ~= "number" or obs.tick < L.look_at then L.look_at = obs.tick end
+    if obs.tick - L.look_at < 120 then return "planning" end
+  end
+  L.looked, L.look_at = to.name, nil
+  local last = route and route.partial and route.points and route.points[#route.points]
+  return last and (last[1] - to.x) ^ 2 + (last[2] - to.y) ^ 2 > 300 ^ 2 or false
+end
+
 local function leave_zone(obs, side)
   local s = memory.life
   -- The towns to leave for: side.towns where a policy gives one (Tirion's
@@ -1420,9 +1439,14 @@ local function leave_zone(obs, side)
   end
   if not L.to then return false end
   if out_by_via(obs, side, L.to, L) then return true end
-  local state = to_town(obs, L.to)
+  local short = ends_short(obs, L)
+  if short == "planning" then
+    if obs.moving then wb.stop() end
+    return true
+  end
+  local state = short and "short" or to_town(obs, L.to)
   if state == "going" then return true end
-  wb.log(string.format("leaving %s: %s %s", L.from or "the town", state == "there" and "at" or "no way on to", L.to.name))
+  wb.log(string.format("leaving %s: %s %s", L.from or "the town", state == "there" and "at" or short and "the way ends short of" or "no way on to", L.to.name))
   if state ~= "there" and (L.tries or 0) < 3 then
     -- No way to it: not that one; another is chosen, or the ride.
     L.skip = type(L.skip) == "table" and L.skip or {}
