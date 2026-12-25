@@ -37,6 +37,12 @@ M.ROUTES = {
   { name = "Menethil-Theramore boat", proven = true, side = "alliance",
     a = { map = 0, x = -3896.0, y = -596.4, z = 5.6, at = "the Menethil pier" },
     b = { map = 1, x = -4006.6, y = -4730.7, z = 5.5, at = "the Theramore pier" } },
+  -- The Draenei's way off their islands (181646; a loop of 240 s, a minute at
+  -- each end). The pier spots are from the navigation data, 15 yd from where the
+  -- ship stops, a whole walk to each; not stood on yet: by order only (25 Dec).
+  { name = "Azuremyst-Auberdine boat", proven = false, side = "alliance",
+    a = { map = 530, x = -4265.0, y = -11332.2, z = 5.9, at = "the Azuremyst pier" },
+    b = { map = 1, x = 6544.7, y = 924.3, z = 6.2, at = "the Auberdine pier" } },
 }
 
 M.allow = M.allow or {}
