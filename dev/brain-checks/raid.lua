@@ -3156,6 +3156,38 @@ for _, kind in ipairs({ "up", "blind", "level" }) do
   end
 end
 
+-- One who is led a long way: once he is awake his tank runs to our place, and calls nobody down.
+for _, awake in ipairs({ false, true }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt" })
+  local h = include("data")
+  local st = h.instances.mc.stops[1]
+  local was = { st.escort, st.stand }
+  st.escort, st.stand = true, { x = 900, y = -900, z = -180 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run = true, { n = 1, at = 0 }
+  memory.phase, memory.since = "pull", 1
+  local ran, taunts = nil, 0
+  for tick = 2, 40 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local he = foe(1, nil, 333000, st.boss)
+    he.x, he.y, he.z, he.distance = 1018, -900, -168, 21
+    if awake then he.target = "f1" end
+    memory.pulling = he.guid
+    memory.anchor, memory.behind = memory.anchor or { x = 1000, y = -900, z = -180 }, memory.behind or { x = 990, y = -900, z = -180 }
+    did = {}
+    decide(look(tick, 1, { x = 1000, y = -900, units = { he } }))
+    local m = done("move")
+    if m and m[1] < 990 then ran = m[1] end
+    if done("cast", "Taunt") then taunts = taunts + 1 end
+  end
+  st.escort, st.stand = was[1], was[2]
+  if awake then expect(ran == 900 and taunts == 0, "awake, he is run from to our place", tostring(ran) .. " " .. taunts)
+  else expect(not ran and taunts > 0, "asleep, he is woken first", tostring(ran) .. " " .. taunts) end
+end
+
 -- The ground burns on after the fight: off it. One blow, or one who is well, is no reason.
 do
   local function scene(blows)

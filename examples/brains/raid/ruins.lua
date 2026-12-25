@@ -216,7 +216,7 @@ local function fits(id, school)
   return not f or not f.school or math.floor(f.school / MASK[school]) % 2 == 1
 end
 -- Ticks between one press and the next, for what has a cooldown or goes on working by itself.
-EVERY = { ["Serpent Sting"] = 60, ["Arcane Shot"] = 25, ["Earth Shock"] = 25, ["Flame Shock"] = 25, ["Frost Shock"] = 25, ["Mind Blast"] = 25 }
+EVERY = { ["Serpent Sting"] = 60, ["Arcane Shot"] = 25, ["Earth Shock"] = 25, ["Flame Shock"] = 25, ["Frost Shock"] = 25, ["Mind Blast"] = 25, ["Arcane Missiles"] = 20 }
 -- What each class casts of each school (5 priest, 7 shaman, 8 mage, 9 warlock, 11 druid).
 OF = {
   casts = { [5] = true, [7] = true, [8] = true, [9] = true, [11] = true },
@@ -244,6 +244,17 @@ function M.crystals(obs, boss, stop, how)
     how.say(string.format("a crystal is used with him %.0f yards from it: he has %.0f%%", flat(seen, boss), pct))
   end
   if c then memory.seen_c = { guid = c.guid, x = c.x, y = c.y } end
+  -- Arcane Missiles are five seconds of one channel, which the client does not show as a cast: no
+  -- step and no other press until they are out, unless he is out of reach or they were refused.
+  local ch = memory.channel
+  if type(ch) == "table" then
+    local over = obs.tick < ch.at or obs.tick - ch.at >= 20 or flat(obs, boss) > 38
+    for _, p in ipairs(obs.presses or {}) do
+      if p.spell == ch.spell and p.stage == "failed" and (p.age or 99) <= (obs.tick - ch.at) / 4 + 0.3 then over = true end
+    end
+    if not over then return true end
+    memory.channel = nil
+  end
   if runner(stop, how) == how.me then
     if not c then      -- none in sight: round the known places, the nearest not yet looked at first
       -- In the order of the list the next lay anywhere: one crystal was used, the runner walked
@@ -439,7 +450,11 @@ function M.crystals(obs, boss, stop, how)
         local at = memory.school_at[name]
         if id and fits(id, school) and not (at and obs.tick >= at and obs.tick - at < (EVERY[name] or 0)) then
           if not obs.casting_spell and rawget(wb, "face_unit") then wb.face_unit(boss.guid) end
-          if camp.press(obs, name, boss.guid) then memory.school_at[name] = obs.tick return true end
+          if camp.press(obs, name, boss.guid) then
+            memory.school_at[name] = obs.tick
+            if name == "Arcane Missiles" then memory.channel = { at = obs.tick, spell = id } end
+            return true
+          end
         end
       end
     end

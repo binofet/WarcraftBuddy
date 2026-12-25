@@ -97,6 +97,27 @@ ruins.run(look(5, 20, { class = 8, objects = { crystal("a", 90, 70) } }), {}, hi
 expect(not went, "a mage in reach does not walk with him", went and went.x)
 ruins.run(look(6, 60, { class = 8, objects = { crystal("a", 90, 30) } }), {}, him(3, { target = "other", distance = 57 }), stop, m)
 expect(went and went.x > 3 and went.x < 40, "a mage out of reach goes on along his way", went and went.x)
+-- A mage's Arcane Missiles are a channel: neither a step nor another press for five seconds.
+do
+  memory = {}
+  local keep = auras.boss
+  local w = how("damage") w.me = "maltok"
+  spells["Arcane Missiles"], auras.boss = 25345, { { spell = 25181, name = "Arcane Weakness", remaining = 30 } }
+  local function at(tick, off, presses)
+    pressed, went = nil, nil
+    return ruins.run(look(tick, off + 3, { class = 8, presses = presses, objects = { crystal("a", 90, 30) } }), {}, him(3, { target = "other", distance = off }), stop, w)
+  end
+  at(100, 20)
+  expect(pressed and string.find(pressed, "Arcane Missiles"), "a mage answers arcane with his missiles", pressed)
+  expect(at(108, 33) and not went and not pressed, "in the channel he neither walks nor presses", went and "walks" or pressed)
+  at(109, 45)
+  expect(went, "out of all reach he goes")
+  memory = {}
+  at(200, 20)
+  at(204, 33, { { spell = 25345, stage = "failed", reason = 134, age = 0.9 } })
+  expect(went, "refused, there is no channel to wait for")
+  spells["Arcane Missiles"], auras.boss = nil, keep
+end
 -- A healer reaches farther, and finishes the heal in hand before going (25 Dec 13:15).
 local function walks(role, off, casting)
   memory, went = {}, nil

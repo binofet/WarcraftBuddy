@@ -3991,6 +3991,14 @@ local function lead_inside(obs, foes)
     if not u then return end
     -- Waking one who is led a long way with a shot was tried once and taken out: Ossirian stands on
     -- a height, and both Shoot and Throw were refused for line of sight at 42 yards (25 Dec 08:53).
+    -- One who is led a long way: awake, he is run from at once, to our place at the first crystal.
+    -- The rule below went on calling him down from eighteen yards with him awake, and he had his
+    -- first tank dead two seconds and nine seconds after he woke, 126 yards from the crystal and
+    -- before any weakness (25 Dec 13:14:04, 13:15:27). He runs eight yards a second and we seven.
+    if s and s.escort and s.stand and u.target and string.find(u.target, "[1-9a-f]") then
+      if memory.ran_from ~= u.guid then memory.ran_from = u.guid say(obs, string.format("%s is awake %.0f yards from me: I run to our place", u.name or "he", u.distance or 0)) end
+      if not near(obs, s.stand, 4) then return go(obs, s.stand) end
+    end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
     -- One who hangs in the air is walked to by nobody (High Priestess Jeklik, eleven
     -- yards up, 24 Dec 08:52): taunted from below, eighteen yards to one side of
