@@ -4955,7 +4955,8 @@ end
 -- so with the boss already dead (Jeklik, 24 Dec 09:01).
 local function embers(obs, foes)
   local e = memory.embers
-  if #foes > 0 or obs.dead or obs.ghost or e and obs.tick < e.tick then memory.embers = nil return false end
+  -- The Plague is carried, not stood in: five steps "off it" took one away from every healer.
+  if #foes > 0 or obs.dead or obs.ghost or e and obs.tick < e.tick or camp.aura(obs.guid, "Plague") then memory.embers = nil return false end
   e = e or { hp = obs.health, turn = place_in(data.members, me) }
   if obs.health < e.hp - obs.max_health * 0.05 then
     if not e.to and e.hurt and obs.tick - e.hurt <= 16 then
@@ -5219,6 +5220,25 @@ local function follow(obs, foes)
   -- To drink is refused then; to mend and to buff is not.
   local flagged = obs.in_combat
   if flagged and role == "healer" and mend(obs, o) then return end
+  -- The fight over, one near us still sinking: him before the walk to our leader. Two carried a
+  -- Guardian's Plague out of the fight, five hundred every three seconds, and died of it in half a
+  -- minute while all four healers went "to him first" (25 Dec 14:52).
+  if role == "healer" and not flagged then
+    local low
+    for _, u in ipairs(allies.list(obs, 40)) do
+      if not u.dead and (u.health or 0) > 0 and (u.max_health or 0) > 0 and u.health < u.max_health * 0.6 then low = u end
+    end
+    if low then
+      if memory.late_mend ~= low.guid then memory.late_mend = low.guid say(obs, string.format("%s is at %.0f%% after the fight: mended before I go on", low.name or "one of us", 100 * low.health / low.max_health)) end
+      -- Not mend(): that goes to its own tank first, and he is on ahead with our leader.
+      if druid.shape(obs) or obs.casting_spell and obs.casting_spell ~= 0 then return end
+      -- A heal just begun does not show as a cast for a tick or two: not walked out of.
+      local at = memory.late_at
+      if at and obs.tick >= at and obs.tick - at <= 3 then return end
+      if obs.moving then return stand(obs) end
+      if anyone(obs) then memory.late_at = obs.tick return end
+    else memory.late_mend = nil end
+  end
   -- Far behind our leader, with nothing to fight and nobody to raise: to him first, and only there
   -- to drink and to buff. Three stood sixty yards back at some duty, stepped aside every ten
   -- seconds and were waited for at every stop (24 Dec 16:23).

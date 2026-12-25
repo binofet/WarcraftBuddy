@@ -445,6 +445,43 @@ do
   expect(done("approach", "m1") ~= nil, "and walked up to when out of sight")
 end
 
+-- The fight over and our leader sixty yards on: a healer mends one who is sinking beside it
+-- before it goes after him, and one who is whole does not hold it.
+follower("Venmir", 5, { "Greater Heal", "Flash Heal" })
+do
+  local sick = { guid = "m9", name = "Hoxbel", online = true, in_view = true, dead = false, health = 1500, max_health = 5000, distance = 12, x = 1072, y = -900, z = -180, class = 1 }
+  members = { { guid = "m1", name = "Maldan", online = true, in_view = true, health = 5000, max_health = 5000, distance = 60, x = 1000, y = -900, z = -180, class = 1 }, sick }
+  wb.roster = function() return { raid = true, members = members } end
+  local function after(from)
+    did = {}
+    for tick = from, from + 3 do memory.now = tick / 4 order("walk", "none") decide(look(tick, 5, { x = 1060 })) end
+  end
+  sick.health = 5000
+  for tick = 1, 14 do memory.now = tick / 4 order("walk", "none") decide(look(tick, 5)) end
+  sick.health = 1500
+  after(20)
+  expect((done("cast", "Greater Heal") or done("cast", "Flash Heal")) and not done("move"), "one sinking after the fight is mended before the walk to our leader", table.concat(said, "|"))
+  sick.health = 5000
+  after(40)
+  expect(done("move") ~= nil, "all whole: to our leader")
+end
+-- A Plague is carried: no stepping off the ground for it.
+follower("Maltok", 8, { "Frostbolt" })
+do
+  local function sore(from, plague)
+    did, said = {}, {}
+    NAMES[22997] = "Plague"
+    auras["0000000000000001"] = plague and { { spell = 22997, harmful = true, remaining = 30, stacks = 1 } } or nil
+    for i = 0, 5 do local t = from + i memory.now = t / 4 order("walk", "none") decide(look(t, 8, { health = 4000 - 400 * i })) end
+    return table.concat(said, "|")
+  end
+  for tick = 1, 14 do memory.now = tick / 4 order("walk", "none") decide(look(tick, 8)) end
+  local text = sore(20, false)
+  expect(string.find(text, "the ground burns here", 1, true) ~= nil, "hurt again and again with nobody at us: off that ground", text)
+  text = sore(60, true)
+  expect(not string.find(text, "the ground burns here", 1, true), "but not for a Plague we carry", text)
+end
+
 -- What kills when it runs out is taken off before a hurt tank is healed; a
 -- shaman answers a boss that frightens with its totem.
 follower("Venmir", 5, { "Dispel Magic", "Greater Heal" })
