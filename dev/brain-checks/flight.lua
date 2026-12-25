@@ -188,6 +188,21 @@ goal = { map = 0, x = 100, y = 2000, z = 0 }
 for _ = 1, 80 do travel.to(o(t), goal, 5) world_tick() t = t + 1 end
 expect(#flights == 0 and #asks == 1 and me.y > 100, "Lakeshire is 1,000 yd past the goal and not known: walked (the master passed is asked, once)", #asks)
 
+-- The units are looked over once in eight ticks of a walk, not on each.
+do
+  setup({ [4] = true })
+  t = 1000
+  me.x, me.y = -3000, 0
+  local looks = 0
+  for i = 1, 80 do
+    local ob = o(t)
+    ob.units = nil
+    setmetatable(ob, { __index = function(_, k) if k == "units" then looks = looks + 1 return {} end end })
+    travel.to(ob, { map = 0, x = -2000, y = 0, z = 0 }, 5) world_tick() t = t + 1
+  end
+  expect(looks > 0 and looks <= 11, "eighty ticks of a walk with nobody about: the units looked over ten times", looks)
+end
+
 -- In a fight nothing of this: the walk as before.
 setup({ [4] = true })
 t = 1000

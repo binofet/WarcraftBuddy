@@ -645,17 +645,28 @@ local function rests(obs, till)
   return type(till) == "number" and obs.tick < till and obs.tick > till - GROUNDED - 1
 end
 
--- The nearest flight master in sight, looked for once a tick.
+-- The nearest flight master in sight. The units are looked over once in
+-- eight ticks, not on every tick of a walk (the world tick walks no list it
+-- need not); he stands where he stands, so in between we keep who and where
+-- and only measure how far he is from us now. On every tick (now) only
+-- while we are walking to a node to fly from.
+local LOOK_EVERY = 8
 local seen_tick, seen
-local function master(obs)
-  if seen_tick ~= obs.tick then
+local function master(obs, now)
+  if (now and seen_tick ~= obs.tick) or not seen_tick or obs.tick < seen_tick or obs.tick - seen_tick >= LOOK_EVERY then
     seen_tick, seen = obs.tick, nil
+    local least
     for _, u in ipairs(obs.units or {}) do
       local flags = u.npc_flags or 0
       if flags >= FLIGHT_MASTER and flags % (2 * FLIGHT_MASTER) >= FLIGHT_MASTER and not u.hostile and not u.dead and
-         not u.is_player and u.x and (not seen or (u.distance or 1e9) < (seen.distance or 1e9)) then seen = u end
+         not u.is_player and u.x and (not least or (u.distance or 1e9) < least) then
+        least = u.distance or 1e9
+        seen = { guid = u.guid, map = obs.map, x = u.x, y = u.y, z = u.z }
+      end
     end
   end
+  if seen and seen.map ~= obs.map then seen = nil end
+  if seen then seen.distance = flat(obs.x, obs.y, seen.x, seen.y) end
   return seen
 end
 
@@ -845,6 +856,7 @@ local function flight(obs, place)
     local p = plan(obs, a, place)
     local from = p.from and p.to and a.known[p.from]
     if from then
+      m = master(obs, true)
       local his = m and flat(m.x, m.y, from.x, from.y) < 80 and m or nil
       if not his and flat(obs.x, obs.y, from.x, from.y) < 15 then
         grounded(obs, a, "no flight master at " .. tostring(from.name))
