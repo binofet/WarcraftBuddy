@@ -67,6 +67,13 @@ local function scene(opt)
 end
 -- The dead tank: it tells the party who it lies by, and does not release by itself while the healer lives.
 scene({ level = 61 })
+do
+  -- The line of the death names what was on us (the Horde 61s' hunter died
+  -- eight times on 2026-12-25 and its lines said only "died").
+  local line
+  for _, l in ipairs(said) do if string.find(l, " died: by ", 1, true) then line = l end end
+  expect(line and string.find(line, "level 61", 1, true), "the death is said with what killed us and its level", table.concat(said, " | "))
+end
 expect(released == 0 and told_has("degmir: by 61 High Executor Derrington") and has("dead by High Executor Derrington (level 61), far above our 32"),
        "dead by one 29 levels over us, the healer alive: the party told, no release of its own", released .. " | " .. table.concat(told, " | "))
 scene({ level = 61, ticks = 60 })
