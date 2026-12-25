@@ -524,6 +524,14 @@ local function exact(obs, s, entry, count, most)
   return guids, n
 end
 
+-- The price list on the board, without what is sold out; nothing left to sell: taken down.
+local function hang(s)
+  if not wb.post or not s.side then return end          -- side: missing in a store from before 25 Dec, until the next list
+  local goods = {}
+  for _, g in ipairs(s.goods or {}) do if g.stock >= (wb.split and 1 or g.lot or 1) then if wb.split then g.lot = math.min(g.lot or 1, g.stock) end goods[#goods + 1] = g end end
+  if #goods > 0 then wb.post(BOARD, { side = s.side, at = s.hung, goods = goods }) else wb.post(BOARD, nil) end
+end
+
 function M.shop(obs, a)
   local s = store()
   s.now, s.selling, s.me = obs.time, true, obs.guid
@@ -544,9 +552,9 @@ function M.shop(obs, a)
     end
   end
   s.goods = goods
-  if not wb.post then return end
-  -- The time in steps, so an unchanged list is written once in five minutes; nothing to sell: taken down.
-  if #goods > 0 then wb.post(BOARD, { side = side(obs), at = math.floor(obs.time / 300) * 300, goods = goods }) else wb.post(BOARD, nil) end
+  -- The time in steps, so an unchanged list is written once in five minutes.
+  s.side, s.hung = side(obs), math.floor(obs.time / 300) * 300
+  hang(s)
 end
 
 -- No longer selling: the list is taken down and orders are refused.
@@ -572,6 +580,8 @@ local function take_order(s, peer, entry, count, most, guid, place)
   if good.price > most then return no("the price has risen") end
   s.jobs[#s.jobs + 1] = { to = peer, entry = entry, count = n, price = good.price, at = now(s), guid = guid, place = place }
   good.stock, s.listed = good.stock - n, nil
+  -- At once, not when we next work: Muggor's list kept two potions up after its hour, and nine more ordered them (25 Dec).
+  hang(s)
   keep(s)
   wb.tell(peer, string.format("supply:yes %d %d %s", entry, n, s.me or ""))
   wb.log(string.format("supply: order from %s: %d %s at %dc each", peer, n, name_of(entry), good.price))

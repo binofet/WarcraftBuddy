@@ -393,6 +393,11 @@ do
   local told = false
   for _, t in ipairs(seller.said) do if string.find(t, "second asked for 5 .*: no, sold out") then told = true end end
   expect(told, "the last of it gone to another a moment ago: refused as sold out", seller.said[#seller.said])
+  local up
+  for name, list in pairs(boards.sellers or {}) do
+    if name == "brewer" then for _, g in ipairs(list.goods or {}) do if g.entry == 3385 then up = g.stock end end end
+  end
+  expect(up == nil, "and it is off the price list at once, without our working on", up)
 end
 seller.wb.split = nil
 
