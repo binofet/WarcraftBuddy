@@ -159,6 +159,13 @@ expect(memory.phase == "ready", "and says when the fight is over", memory.phase)
 
 -- A person plays along: invited, what it holds is left to it, and taken off it when it is nearly dead.
 did = {}
+do
+  local log, line = wb.log, nil
+  wb.log = function(t) line = t end
+  on_input("errors tibbel 41")
+  wb.log = log
+  expect(line == "ERRORS tibbel 41", "a raider's failing policy is written by the leader", line)
+end
 on_input("guest visitor")
 wb.roster = function() return { raid = true, members = members } end
 for tick = 113, 125 do inside(tick, { boss, a, b }, { in_combat = true }) end
@@ -809,6 +816,26 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
   expect(guardian(5000, "m1"), who .. " leaves a dying Guardian")
   expect(guardian(5000, "m1", 25698), who .. " leaves him when he bursts")
   expect(not guardian(40000, "m1"), who .. " stays while he is well")
+  -- Out of his burst, and his storm has all called in to him: not back in while he is dying.
+  local function back_in(health)
+    at = at + 60
+    auras, did, memory.clearing_off, memory.going = {}, {}, nil, nil
+    memory.close_on = { [boss] = true }
+    local went = false
+    for tick = at, at + 3 do
+      memory.now = tick / 4 order("fight", boss)
+      local u = foe(1, "m1", 61503, 15355)
+      u.x, u.y, u.distance, u.health = 1000, -876, 32, health
+      did = {}
+      decide(look(tick, class, { in_combat = true, x = 1000, y = -844, units = { u } }))
+      local m = done("move")
+      if m and (m[1] - 1000) ^ 2 + (m[2] + 876) ^ 2 < 5 ^ 2 then went = true end
+    end
+    memory.close_on = nil
+    return went
+  end
+  if who ~= "Vendan" then expect(back_in(40000), who .. " goes in to a storm's Guardian while he is well") end      -- a tank is at him already
+  expect(not back_in(5000), who .. " does not go back in to him as he dies")
   memory.clearing_off = nil
   local b = go_from(4, 1001, -868, 19695, boss)
   expect(b and (b[1] - 1000) ^ 2 + (b[2] + 876) ^ 2 > 24 ^ 2, who .. " leaves the Inferno", b and b[1] .. " " .. b[2])
@@ -3186,6 +3213,38 @@ for _, awake in ipairs({ false, true }) do
   st.escort, st.stand = was[1], was[2]
   if awake then expect(ran == 900 and taunts == 0, "awake, he is run from to our place", tostring(ran) .. " " .. taunts)
   else expect(not ran and taunts > 0, "asleep, he is woken first", tostring(ran) .. " " .. taunts) end
+end
+
+-- With a Guardian alive on a way between the crystals their boss is not pulled: we go to that one.
+for _, alive in ipairs({ true, false }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt" })
+  local h = include("data")
+  local st = h.instances.mc.stops[1]
+  local was = { st.ruins, st.stand }
+  st.ruins, st.stand = "crystals", { x = -9407, y = 1960, z = -180 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run = true, { n = 1, at = 0 }
+  memory.phase, memory.since = "ready", 1
+  local keep = rawget(wb, "foes")
+  local g = { guid = "f77", entry = 15355, name = "Anubisath Guardian", x = -9280, y = 1890, z = -180, health = 60000, max_health = 60000, hostile = true, distance = 119 }
+  wb.foes = function(r) return alive and r >= 119 and { g } or {} end
+  local went, pulled = nil, false
+  for tick = 2, 60 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 -9388 1940 -180 100 100 0 0 g" .. i .. " 90") end
+    local he = foe(1, nil, 333000, st.boss)
+    he.x, he.y, he.z, he.distance = -9420, 1950, -180, 33
+    did = {}
+    decide(look(tick, 1, { x = -9388, y = 1940, units = { he } }))
+    local m = done("move")
+    if m and m[1] == -9280 then went = m[1] end
+    if memory.phase == "pull" then pulled = true end
+  end
+  wb.foes, st.ruins, st.stand = keep, was[1], was[2]
+  if alive then expect(went and not pulled, "a Guardian on the runner's way is gone to first", tostring(went) .. " " .. tostring(pulled))
+  else expect(pulled and not went, "none there: he is pulled", tostring(went) .. " " .. tostring(pulled)) end
 end
 
 -- The ground burns on after the fight: off it. One blow, or one who is well, is no reason.

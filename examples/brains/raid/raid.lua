@@ -829,6 +829,12 @@ function ruins.step(obs, foes, holds)
           return true
         end,
         strike = function(t) if role ~= "tank" or not tank.raid(obs, t) then combat.fight(obs, t) end end,
+        -- How well the tank he looks at is, as a part of its whole health; nil when that is no tank.
+        holder = function(g)
+          for _, n in ipairs(data.tanks) do
+            if have[n] == g and n ~= me then local o = allies.find(obs, g) return o and not o.dead and (o.health or 1) / math.max(o.max_health or 1, 1) or nil end
+          end
+        end,
         alive = function(name)
           if name == me then return true end
           local o = have[name] and allies.find(obs, have[name])
@@ -1578,6 +1584,7 @@ local function clear_off(obs, foes)
     end
   end
   local from, yards
+  local left_alone = {}      -- those it is time to leave, whether we are out of their burst yet or not
   for _, u in ipairs(foes) do
     local s, dying = is_boss(u.entry), data.dying[u.entry]
     if s or dying and not u.dead then
@@ -1646,6 +1653,7 @@ local function clear_off(obs, foes)
         wb.log(string.format("LOW %s at %.0f%%: I am %.0f yards off, he looks at %s, leave=%s", u.name or "it", u.health / math.max(u.max_health, 1) * 100,
           math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2), u.target == obs.guid and "me" or "another", tostring(far)))
       end
+      if far then left_alone[u.guid] = true end
       if far and (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 < far * far then from, yards = u, far + 3 end
     end
   end
@@ -1669,7 +1677,10 @@ local function clear_off(obs, foes)
     for _, u in ipairs(foes) do
       -- Only the one we kill: a second of his kind is held aside by one tank, and nobody goes there.
       local target = memory.orders and memory.orders.target
-      if memory.close_on[u.guid] and not u.dead and u.x and (not target or target == u.guid) then
+      -- Nor when he has been left: past the thirty yards of his burst nobody was "leaving" any
+      -- more, this rule sent them in again, and all went to and fro on its edge until it took ten
+      -- of them, ten seconds after they had set off (25 Dec 13:40:14).
+      if memory.close_on[u.guid] and not left_alone[u.guid] and not u.dead and u.x and (not target or target == u.guid) then
         local d = math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
         if d > 6 and d < 60 then
           if memory.close_said ~= u.guid then memory.close_said = u.guid wb.log(string.format("IN ON %s: his power strikes those who stand off, I am %.0f yards from him", u.name or "him", d)) end
@@ -4164,6 +4175,22 @@ local function lead_inside(obs, foes)
     if obs.tick % 80 == 0 then wb.log(string.format("WAIT at %s: march=%s door=%s at_him=%s z=%.0f", stop.name or "?", tostring(march), tostring(m and at_door(obs, stop)), tostring(memory.at_him and obs.tick - memory.at_him), obs.z or 0)) end
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
+  -- The crystals' boss is not woken with a Guardian alive on a way his runner may take: we go to
+  -- the nearest such, and from fifty-five yards the rule for those fought alone fetches it.
+  if stop.ruins == "crystals" and not march and not obs.in_combat and rawget(wb, "foes") and near(obs, stop.stand, 200) then
+    local his = not pack
+    for _, u in ipairs(pack or {}) do his = his or is_boss(u.entry) end
+    local g = his and ruins.on_route(obs, wb.foes(200), function(u) return data.alone[u.entry or 0] and not skip(u) end)
+    if g then
+      if memory.route_foe ~= g.guid or obs.tick % 120 == 0 then
+        memory.route_foe = g.guid
+        say(obs, string.format("ROUTE %s alive on the runner's way, %.0f yards off: that one before %s", g.name or "one", math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2), stop.name or "him"))
+      end
+      if memory.phase ~= "walk" then set_phase(obs, "walk") end
+      return go(obs, { x = g.x, y = g.y, z = g.z })
+    end
+    if his and memory.route_foe then memory.route_foe = nil say(obs, "ROUTE clear: no such one alive on the runner's way") end
+  end
   -- A boss that walks about is not let into another fight: Lucifron and his
   -- two guards came into the first pack of core hounds and it was over (10:44).
   -- He passes, or comes within reach and is taken by himself. Three minutes.
@@ -5683,6 +5710,9 @@ function on_input(text)
     memory.stop, memory.run, memory.begun, memory.orb, memory.orb_word = 1, { n = memory.run and memory.run.n or 0 }, nil, nil, nil
     memory.cleared, memory.call, memory.gear_stop, memory.avoiding, memory.way, memory.changed = nil, nil, nil, nil, nil, true
     wb.log("RAID place: " .. here.name)
+  elseif string.match(text, "^errors %a+ %d+$") then      -- from dev/raid-errors.sh, to the leader
+    local name, n = string.match(text, "^errors (%a+) (%d+)$")
+    wb.log(string.format("ERRORS %s %s", name, n))
   elseif text == "hold" then   -- to the leader: everyone to it, and nothing more until told "pull"
     memory.on_hold, memory.called, memory.unbuffed = true, nil, nil
     memory.held_stop = memory.begun and memory.run.at and not memory.run.over and memory.stop or nil
