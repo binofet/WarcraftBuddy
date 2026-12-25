@@ -4219,6 +4219,23 @@ local function lead_inside(obs, foes)
       return go(obs, { x = g.x, y = g.y, z = g.z })
     end
     if his and memory.route_foe then memory.route_foe = nil say(obs, "ROUTE clear: no such one alive on the runner's way") end
+    -- And once a try from further in: one sees two hundred yards, the farthest crystals are two
+    -- hundred and forty from where he is fetched to, and a Guardian from there came into the
+    -- fight with him at 44% and thirteen of us alive (25 Dec 14:44:34).
+    if his and stop.look and memory.route_looked ~= (memory.run and memory.run.n or 0) then
+      if near(obs, stop.look, 8) then
+        memory.route_ticks = (memory.route_ticks or 0) + 1
+        if obs.moving then stand(obs) end
+        if memory.route_ticks >= 12 then
+          memory.route_ticks, memory.route_looked = nil, memory.run and memory.run.n or 0
+          say(obs, "ROUTE looked at from further in: none alive there")
+        end
+        return
+      end
+      memory.route_ticks = nil
+      if memory.phase ~= "walk" then set_phase(obs, "walk") end
+      return go(obs, stop.look)
+    end
   end
   -- A boss that walks about is not let into another fight: Lucifron and his
   -- two guards came into the first pack of core hounds and it was over (10:44).

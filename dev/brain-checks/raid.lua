@@ -3326,6 +3326,40 @@ for _, alive in ipairs({ true, false }) do
   else expect(pulled and not went, "none there: he is pulled", tostring(went) .. " " .. tostring(pulled)) end
 end
 
+-- And one that is seen only from further in: the leader goes there and looks before the pull, once.
+for _, alive in ipairs({ true, false }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt" })
+  local h = include("data")
+  local st = h.instances.mc.stops[1]
+  local was = { st.ruins, st.stand, st.look }
+  st.ruins, st.stand, st.look = "crystals", { x = -9407, y = 1960, z = -180 }, { x = -9406, y = 1880, z = -180 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run = true, { n = 1, at = 0 }
+  memory.phase, memory.since = "ready", 1
+  local keep = rawget(wb, "foes")
+  local x, y, looked, went, pulled = -9388, 1940, false, nil, false
+  local g = { guid = "f77", entry = 15355, name = "Anubisath Guardian", x = -9300, y = 1760, z = -180, health = 60000, max_health = 60000 }
+  wb.foes = function(r) return alive and r >= 119 and y < 1900 and { g } or {} end
+  for tick = 2, 90 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %d %d -180 100 100 0 0 g%d 90", x, y, i)) end
+    local he = foe(1, nil, 333000, st.boss)
+    he.x, he.y, he.z, he.distance = -9420, 1950, -180, 33
+    did = {}
+    decide(look(tick, 1, { x = x, y = y, units = y > 1900 and { he } or {} }))
+    local m = done("move")
+    if m and m[1] == -9406 then looked, x, y = true, -9406, 1880 end
+    if m and m[1] == -9300 then went = m[1] end
+    if memory.route_looked and not went then x, y = -9388, 1940 end
+    if memory.phase == "pull" then pulled = true end
+  end
+  wb.foes, st.ruins, st.stand, st.look = keep, was[1], was[2], was[3]
+  if alive then expect(looked and went and not pulled, "a Guardian seen from further in is gone to before the pull", tostring(looked) .. " " .. tostring(went) .. " " .. tostring(pulled))
+  else expect(looked and pulled and not went, "looked, and none there: he is pulled", tostring(looked) .. " " .. tostring(went) .. " " .. tostring(pulled)) end
+end
+
 -- The ground burns on after the fight: off it. One blow, or one who is well, is no reason.
 do
   local function scene(blows)
