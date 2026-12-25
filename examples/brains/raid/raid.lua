@@ -4343,6 +4343,14 @@ function on_input(text)
     local ok, why = join_raid(string.match(text, "^raid (%a+)$"))
     if not ok then error(why) end
     memory.free = nil
+  elseif data.instances[string.match(text, "^place (%a+)$") or ""] then
+    -- Which raid is ours next, told to each of us while we stand outside: the one we were last
+    -- inside stayed ours, and both halves stood silent at another's door (24 Dec 21:14).
+    local key = string.match(text, "^place (%a+)$")
+    here, memory.instance = data.instances[key], key
+    memory.stop, memory.run, memory.begun, memory.orb, memory.orb_word = 1, { n = memory.run and memory.run.n or 0 }, nil, nil, nil
+    memory.cleared, memory.call, memory.gear_stop, memory.avoiding, memory.way, memory.changed = nil, nil, nil, nil, nil, true
+    wb.log("RAID place: " .. here.name)
   elseif text == "hold" then   -- to the leader: everyone to it, and nothing more until told "pull"
     memory.on_hold, memory.called, memory.unbuffed = true, nil, nil
     memory.held_stop = memory.begun and memory.run.at and not memory.run.over and memory.stop or nil
