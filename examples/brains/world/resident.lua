@@ -23,6 +23,7 @@ local supply = include("supply")
 local market = include("market")
 local combat = include("combat")
 local artisan = include("artisan")
+local emotes = include("emotes")
 -- Where we died twice, were mobbed, or players hold the field, an artisan does not gather or go to the post either.
 artisan.deadly = quest.deadly
 local rally = include("rally")
@@ -716,6 +717,13 @@ end
 -- While our own call says run, which step took each tick: a line when it changes
 -- (Thrall, 23 Dec: so calls with no flee line are seen, not inferred).
 function decide(obs)
+  -- Emotes (emotes.lua, Jaina, #669): a cheer, a wave, a joke in town. It never takes the
+  -- tick and presses no spell; a fault in it is said once and costs no tick either.
+  local fine, why = pcall(emotes.tick, obs)
+  if not fine and memory.emotes_fault ~= tostring(why) then
+    memory.emotes_fault = tostring(why)
+    wb.log("resident: emotes: " .. tostring(why))
+  end
   local took = steps(obs)
   local r = memory.rally
   local id = r and r.run and r.call and r.call.id

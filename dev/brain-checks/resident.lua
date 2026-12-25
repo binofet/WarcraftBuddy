@@ -586,6 +586,29 @@ do
   wb.services, wb.creature, wb.kept, wb.keep = real_services, real_creature, real_kept, real_keep
 end
 
+-- Emotes: asked once every tick, before anything else; never the tick's taker; a fault in it costs no tick.
+do
+  local em = inc.emotes or include("emotes")
+  local real_tick, asked = em.tick, 0
+  local real_kept, real_keep, box = wb.kept, wb.keep, {}
+  wb.kept = function() return box end
+  wb.keep = function(t) box = t return true end
+  em.tick = function(o) asked = asked + 1 return false end
+  decide(at(9300, INN.x, INN.y))
+  decide(at(9301, INN.x, INN.y))
+  expect(asked == 2, "emotes.tick is asked once a tick", asked)
+  em.tick = function() error("no such emote") end
+  local real_log = wb.log
+  local faults = 0
+  rawset(wb, "log", function(t) if string.find(t, "resident: emotes: ", 1, true) then faults = faults + 1 end end)
+  local ok1 = pcall(decide, at(9302, INN.x, INN.y))
+  local ok2 = pcall(decide, at(9303, INN.x, INN.y))
+  rawset(wb, "log", real_log)
+  expect(ok1 and ok2 and faults == 1, "a fault in emotes: no error, said once", tostring(ok1) .. " " .. faults)
+  em.tick, memory.emotes_fault = real_tick, nil
+  wb.kept, wb.keep = real_kept, real_keep
+end
+
 -- Held as a half by another policy: include("resident") hands back the same four.
 expect(type(as_half) == "table" and as_half.decide == decide and as_half.on_input == on_input
        and as_half.on_invite == on_invite and as_half.on_message == on_message,
