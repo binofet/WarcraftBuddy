@@ -2280,6 +2280,15 @@ local function fight(obs, foes, orders)
       if s and s.air and not u.dead and tank_guids(obs)[u.target or 0] then
         local mine
         for _, v in ipairs(foes) do if v.target == obs.guid and not v.dead and (v.distance or 99) < 8 and v.guid ~= u.guid then mine = v end end
+        -- A mage keeps to her swarm while four and more of it live: with every caster on her, 28
+        -- were on us at once, the healers died from eighty seconds on and all twenty by 2 min 56 s,
+        -- her at 42% (25 Dec 02:54). The area spells are a mage's; the rest stay on her.
+        local swarm = 0
+        for _, v in ipairs(foes) do if not v.dead and v.guid ~= u.guid and not is_boss(v.entry) then swarm = swarm + 1 end end
+        if obs.class == 8 and swarm >= 4 then
+          air_note(obs, u, string.format("landed: at her swarm, %d of it", swarm))
+          mine = true
+        end
         if not mine then
           air_note(obs, u, "landed: " .. air_fact(obs))
           if memory.going then stand(obs) end
