@@ -1509,6 +1509,48 @@ local function wild_beast()
   return best
 end
 
+-- No beast in sight (a hunter at a dungeon's door, 25 Dec: Ragsyn, level 30,
+-- went into the Scarlet Monastery bare; Thrall: "widen the search for a
+-- petless hunter to what he can walk to and back in three minutes"). Where
+-- beasts a hunter may tame stand, from the reference spawn data
+-- (wb.tameable(yards, max): { entry, x, y, z, distance, level, min_level },
+-- nearest first), the nearest place within TAME_WALK yards on foot: of our
+-- level or up to five below first, any lower one else. A place the way to
+-- which is not whole or too long, or that we stand on and see no beast at, is
+-- set aside (memory.tame_far, by place). "wait" while the way is planned.
+local TAME_WALK = 250
+local function place_key(at) return math.floor(at.x / 10) .. ":" .. math.floor(at.y / 10) end
+local function beast_ground()
+  local list = rawget(wb, "tameable") and wb.tameable(TAME_WALK, 16)
+  if type(list) ~= "table" then return nil end
+  local aside = type(memory.tame_far) == "table" and memory.tame_far or {}
+  local near
+  for pass = 1, 2 do
+    for _, at in ipairs(list) do
+      if type(at) == "table" and type(at.x) == "number" and type(at.y) == "number" and type(at.distance) == "number" and
+         type(at.level) == "number" and (at.min_level or at.level) <= obs.level and (pass == 2 or at.level >= obs.level - 5) and
+         at.distance <= TAME_WALK and not aside[place_key(at)] and (not near or at.distance < near.distance) then near = at end
+    end
+    if near then break end
+  end
+  if not near then return nil end
+  local function set_aside()
+    local n = 0
+    for _ in pairs(aside) do n = n + 1 end
+    if n >= 24 then aside = {} end
+    aside[place_key(near)] = true
+    memory.tame_far = aside
+  end
+  -- There already, and nothing to tame in sight: the place is empty today.
+  if near.distance < 20 then set_aside() return nil end
+  if rawget(wb, "path") then
+    local way, why = wb.path(near.x, near.y, near.z)
+    if way == nil and why == "planning" then return "wait" end
+    if type(way) ~= "table" or way.partial or (type(way.length) == "number" and way.length > TAME_WALK) then set_aside() return nil end
+  end
+  return near
+end
+
 -- Feed Pet, out of a fight with the pet out and alive. Its happiness comes as
 -- wb.pet()'s second value (1 unhappy, 2 content, 3 happy): fed while below
 -- happy, half a minute apart (it eats for ten seconds), the hunter's own best
@@ -1696,7 +1738,17 @@ local function pet_up()
   if not beast then
     -- Nothing tameable in sight (a hunter waiting in a town): walk to where the
     -- nearest starting-zone beasts stand, from the reference spawn data.
-    if obs.moving or not wb.spawns or lately("beast_walk", 80) then return obs.moving end
+    if obs.moving or lately("beast_walk", 80) then return obs.moving end
+    -- Beasts of about our level a short walk away, before the starting zones'.
+    local ground = beast_ground()
+    if ground == "wait" then return true end
+    if ground then
+      memory.beast_walk = obs.tick
+      wb.log(string.format("pet: no beast in sight; walking %.0f yards to where level %d ones stand", ground.distance, ground.level))
+      wb.move_to(ground.x, ground.y, ground.z)
+      return true
+    end
+    if not wb.spawns then return false end
     local near
     for i = 1, #BEASTS do
       local at = wb.spawns(BEASTS[i], 1)
