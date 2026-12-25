@@ -129,6 +129,11 @@ M.kind = {
   [26546] = { name = "Shadow Storm", go = "in" }, [26555] = { name = "Shadow Storm", go = "in" },
   [24340] = { name = "Meteor", go = "in" },
   [8732] = { name = "Thunderclap", out = 27 },
+  -- And by what he casts as the fight begins. The first cast decides, and one with a Meteor as
+  -- well cast that before his first Thunderclap: all were called in, he struck them for 43,587
+  -- in 67 claps of twenty-five yards, and the half was gone (25 Dec 13:00). So those who stand
+  -- back stand back together, and each of the two clumps shares the Meteor that falls on it.
+  [2834] = { name = "Thunderclap", out = 27 },
   [22997] = { name = "Plague", out = 27 },
 }
 M.stand_off = { ["Periodic Thunderclap"] = 27, ["Periodic Shadow Storm"] = 0 }
