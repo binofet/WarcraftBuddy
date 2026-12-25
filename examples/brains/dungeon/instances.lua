@@ -70,7 +70,10 @@ M.instances.dm = {
 M.instances.rfk = {
   levels = { 29, 38 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Razorfen Kraul", map = 47,
-  outside = { map = 1, door = { x = -4456.7, y = -1656.0, z = 86.1 }, meet = { x = -4464.9, y = -1666.2, z = 81.9 }, unchecked = true },
+  -- The door checked against the client's trigger data (Thrall, 2026-12-24
+  -- 23:2x): trigger 244, map 1, a sphere of 8 yards at this spot. Not yet
+  -- walked by one of ours; the stops inside are still as written.
+  outside = { map = 1, door = { x = -4456.7, y = -1656.0, z = 86.1 }, meet = { x = -4464.9, y = -1666.2, z = 81.9 } },
   exit = { x = 1936.4, y = 1534.5, z = 86.9 },
   stops = {
     { boss = 4424, name = "Aggem Thorncurse", x = 2082.3, y = 1463.5, z = 73.2 },
