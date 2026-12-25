@@ -134,6 +134,7 @@ local function perform(obs, m, due)
       if due.at then ok = wb.emote(name, due.at) else ok = wb.emote(name) end
       if ok then
         m.last, m.did, m.n = obs.tick, name, (m.n or 0) + 1
+        if wb.log then wb.log("emote: " .. name .. (due.at and " at " .. tostring(due.at) or "") .. " (" .. due.kind .. ")") end
         return true
       end
     end
