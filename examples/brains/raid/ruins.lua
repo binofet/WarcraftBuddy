@@ -41,11 +41,13 @@ end
 local DRAIN = { [5] = "Mana Burn" }      -- not Drain Mana: he is immune, every cast missed (24 Dec 15:16)
 function M.mana(obs, boss, how)
   local spell = DRAIN[obs.class]
-  if not spell or (boss.max_power or 0) <= 0 or boss.power < boss.max_power * 0.1 or not camp.known(spell) then return false end
-  if obs.class == 5 then      -- a priest burns only while nobody needs him
-    if obs.power < obs.max_power * 0.4 then return false end
-    for _, u in ipairs(allies.list(obs, 40)) do if not u.dead and u.health < u.max_health * 0.75 then return false end end
-  end
+  if not spell or (boss.max_power or 0) <= 0 or boss.power < boss.max_power * 0.2 or not camp.known(spell) then return false end
+  -- A priest burns before anything else, healer or not. His mana is 25,000 and was full every
+  -- twenty seconds: each time 3,000 to 3,900 to everyone within 45 yards (Arcane Eruption), five
+  -- times in two minutes, and half B died of it with him at 31% (24 Dec 17:04). One burn takes a
+  -- tenth of his mana, at most a fifth of the priest's own: about 1,700 every three seconds.
+  if obs.power < obs.max_power * 0.08 then return false end
+  if not memory.burns or memory.burns ~= boss.guid then memory.burns = boss.guid how.say(string.format("his mana is at %.0f%%: burning it", boss.power / boss.max_power * 100)) end
   if obs.casting_spell or wb.channeling and wb.channeling() then return true end
   if boss.distance > 28 then return false end
   if obs.moving then how.stand() return true end
