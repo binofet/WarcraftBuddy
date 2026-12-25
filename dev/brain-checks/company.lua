@@ -1,0 +1,197 @@
+-- company.lua: holders of one group quest call each other together, meet, hunt
+-- as one and part. Several characters in one small world, each with its own
+-- memory and modules; they talk by wb.tell and the board, as in the game.
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local MEET, AT, BOSS = { x = -4804, y = -3711 }, { x = -4758, y = -4189.1 }, 1210
+local all, order, boards, foes, t, clock
+local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+
+local function enter(c)               -- the globals are this character's from here on
+  memory, wb = c.memory, c.wb
+  include = function(n)
+    if c.inc[n] == nil then c.inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua"))() end
+    return c.inc[n]
+  end
+  return include("company")
+end
+local function leave(c)
+  if not c.group then return end
+  local g = c.group
+  for i, m in ipairs(g) do if m == c then table.remove(g, i) break end end
+  c.group = nil
+  if #g == 1 then g[1].group = nil end
+end
+local function add(name, class, level, x, y, more)
+  local c = { name = name, class = class, level = level, x = x, y = y, z = 303, health = 100, memory = {}, inc = {}, said = {}, hits = {}, holds = true, guid = "g-" .. name }
+  c.wb = { name = name, log = function(l) c.said[#c.said + 1] = l end, stop = function() c.to = nil end,
+    post = function(b, e) boards[b] = boards[b] or {} boards[b][string.lower(name)] = e end,
+    posters = function(b) local l = {} for n in pairs(boards[b] or {}) do l[#l + 1] = n end return l end,
+    posted = function(b, n) return boards[b] and boards[b][n] or {} end,
+    tell = function(n, text) if all[n] and not all[n].gone then all[n].mail[#all[n].mail + 1] = { string.lower(name), text } end end,
+    invite = function(n) local o = all[n] if o and not o.group and not o.gone then o.asked_by = c end end,
+    accept_invite = function() c.accepts = true end, decline_invite = function() c.accepts = false end,
+    leave_party = function() leave(c) end }
+  c.mail = {}
+  for k, v in pairs(more or {}) do c[k] = v end
+  all[string.lower(name)] = c
+  order[#order + 1] = c
+  return c
+end
+local function world() all, order, boards, foes, t, clock = {}, {}, {}, {}, 1000, 5000 end
+local function foe(entry, x, y, health, level) foes[#foes + 1] = { guid = "f" .. #foes + 1, entry = entry, x = x, y = y, z = 303, health = health, max_health = health, level = level, hostile = true, unit_flags = 0 } return foes[#foes] end
+local function look(c)
+  local o = { tick = t, time = clock, map = 0, x = c.x, y = c.y, z = c.z, level = c.level, class = c.class, race = 1, guid = c.guid, health = c.health, max_health = 100, power_type = 1,
+              dead = c.dead or false, ghost = false, in_combat = false, free_slots = 5, auras = {}, moving = c.to ~= nil, party = {}, units = {}, quests = {} }
+  if c.holds then o.quests[1] = { id = 256, complete = c.done or false } end
+  for _, m in ipairs(c.group or {}) do
+    if m ~= c then
+      local d = flat(m, c)
+      o.party[#o.party + 1] = { guid = m.guid, name = m.name, level = m.level, health = m.health, max_health = 100, power_type = 1, online = true, in_view = d < 100, dead = m.dead or false, x = m.x, y = m.y, z = m.z, distance = d }
+    end
+  end
+  for _, u in ipairs(foes) do
+    local d = flat(u, c)
+    if d < 100 then local v = {} for k, x in pairs(u) do v[k] = x end v.distance, v.dead = d, u.health <= 0 o.units[#o.units + 1] = v if u.target then o.in_combat = o.in_combat or u.target == c.guid end end
+  end
+  return o
+end
+local first_blow, order_dead                -- who struck each first; in what order they fell
+local function tick()
+  t, clock = t + 1, clock + 0.25
+  for _, c in ipairs(order) do
+    if not c.gone then
+      local M = enter(c)
+      for _, l in ipairs(c.mail) do M.heard(l[1], l[2]) end
+      c.mail = {}
+      if c.asked_by then
+        c.accepts = nil
+        local yes = M.invited(c.asked_by.name)
+        local by = c.asked_by
+        c.asked_by = nil
+        if yes then by.group = by.group or { by } c.group = by.group by.group[#by.group + 1] = c end
+      end
+      local o = look(c)
+      M.look(o)
+      if not c.dead then
+        c.work = true
+        local function engage(_, u)
+          for _, f in ipairs(foes) do
+            if f.guid == u.guid and f.health > 0 then
+              if u.distance > 5 then c.to = { x = f.x, y = f.y }
+              else
+                first_blow[f.guid] = first_blow[f.guid] or c.name
+                f.health, f.target = f.health - 2, f.target or c.guid
+                c.hits[#c.hits + 1] = f.guid
+                if f.health <= 0 then order_dead[#order_dead + 1] = f.entry
+                  if f.entry == BOSS then for _, m in ipairs(c.group or { c }) do if not m.dead and flat(m, c) < 60 then m.done = true end end end
+                end
+              end
+            end
+          end
+          return true
+        end
+        if M.fight(o, engage) then c.work = false
+        elseif M.go(o, function(obs, p, within) if c.walled then return "stuck" end if flat(obs, p) <= within then return "there" end c.to = p return "going" end) then c.work = false end
+        if c.to then
+          local d = flat(c, c.to)
+          if d <= 3 then c.x, c.y, c.to = c.to.x, c.to.y, nil else c.x, c.y = c.x + (c.to.x - c.x) / d * 3, c.y + (c.to.y - c.y) / d * 3 end
+        end
+      end
+    end
+  end
+end
+local function run(ticks, stop) first_blow, order_dead = {}, {} for i = 1, ticks do tick() if stop and stop() then return i end end return ticks end
+local function say(c) return table.concat(c.said, " | ") end
+local function off() for _, c in ipairs(order) do enter(c) if not c.gone and include("company").on() then return false end end return true end
+local function hunting() for _, c in ipairs(order) do if c.memory.company and c.memory.company.co and c.memory.company.co.phase == "hunt" then return true end end end
+local function camp() foe(11, -4790, -3950, 40, 19) foe(12, -4765, -4180, 40, 20) foe(BOSS, AT.x, AT.y, 120, 22) end
+
+-- Four of them, one a warrior and one a priest, apart by up to 1,000 yd.
+world() camp()
+local ann, bob, cid, dot = add("Ann", 4, 20, -5300, -3000), add("Bob", 1, 19, -4900, -3300), add("Cid", 5, 20, -5000, -3000), add("Dot", 8, 21, -4700, -3000)
+local far = add("Eve", 4, 20, -9000, -900)                       -- one in another land
+local old = add("Fay", 4, 30, -5000, -3000)                      -- and one too high for it
+run(9000, function() return ann.done and off() end)
+expect(ann.done and bob.done and cid.done and dot.done, "four holders: called, met, hunted, and all four have it", say(ann))
+expect(not far.group and #far.said == 0 and #old.said == 0, "one far away and one of level 30 are left alone", say(far) .. say(old))
+expect(string.find(say(bob), "bob leads", 1, true), "the warrior leads", say(bob))
+expect(order_dead[#order_dead] == BOSS and #order_dead == 3, "the common ones fell first, the target last", table.concat(order_dead, " "))
+local led = true
+for _, who in pairs(first_blow) do if who ~= "Bob" then led = false end end
+expect(led, "each first blow was the lead's")
+expect(#ann.hits > 0 and #dot.hits > 0, "and the others struck too")
+expect(off() and not ann.group and not bob.group and not dot.group, "over, and the group is left")
+expect(next(boards.company256) == nil or (not boards.company256.ann and not boards.company256.bob), "no post of theirs is left hanging")
+
+-- Too few, or none of them able to heal or stand: nobody is called, nobody moves.
+world()
+ann, bob = add("Ann", 4, 20, -5300, -3000), add("Bob", 1, 19, -4900, -3300)
+run(3000)
+expect(ann.work and bob.work and ann.x == -5300 and not hunting() and off(), "two only: each at its own work", say(ann))
+world()
+ann, dot, cid = add("Ann", 4, 20, -5300, -3000), add("Dot", 8, 21, -4700, -3000), add("Cid", 9, 21, -4700, -3000)
+run(3000)
+expect(ann.work and off() and ann.x == -5300, "three without healer or tank: a fourth is waited for, at work", say(ann))
+add("Gil", 3, 20, -4800, -3200)
+run(4000, hunting)
+expect(hunting(), "and with the fourth they go", say(ann))
+
+-- One who cannot get there is not waited for; three with a warrior are enough.
+world() camp()
+ann, bob, cid, dot = add("Ann", 4, 20, -5300, -3000), add("Bob", 1, 19, -4900, -3300), add("Cid", 8, 20, -5000, -3000), add("Dot", 8, 21, -4700, -3000, { walled = true })
+run(9000, function() return ann.done and off() end)
+expect(ann.done and bob.done and cid.done and not dot.done, "one with no way there: the three go without it", say(ann) .. " / " .. say(dot))
+expect(dot.work and off(), "and it is back at its own work", say(dot))
+
+-- Nobody comes but one: given up in time, and not asked again for half an hour.
+world()
+ann, bob, cid = add("Ann", 1, 20, -4810, -3700), add("Bob", 1, 19, -4900, -3300, { walled = true }), add("Cid", 5, 20, -5000, -3000, { walled = true })
+local n = run(4000, function() return #ann.said > 2 and off() end)
+expect(off() and n < 3000 and not hunting(), "too few came: over within the time", n .. " " .. say(ann))
+local lines = #ann.said
+run(3000)
+expect(#ann.said == lines and ann.work, "and quiet for a while after", say(ann))
+
+-- Two fall: it ends, for all. And a caller who vanishes frees the others.
+world() camp()
+ann, bob, cid, dot = add("Ann", 4, 20, -5300, -3000), add("Bob", 1, 19, -4900, -3300), add("Cid", 5, 20, -5000, -3000), add("Dot", 8, 21, -4700, -3000)
+run(6000, hunting)
+bob.dead = true run(40)
+expect(not off() and string.find(say(ann) .. say(cid) .. say(dot), "leads now", 1, true), "the lead falls: another leads", say(ann))
+dot.dead = true run(60)
+expect(off() and not ann.group, "a second falls: over for all", say(ann))
+world() camp()
+ann, bob, cid, dot = add("Ann", 4, 20, -5300, -3000), add("Bob", 1, 19, -4900, -3300), add("Cid", 5, 20, -5000, -3000), add("Dot", 8, 21, -4700, -3000)
+run(6000, hunting)
+for _, c in ipairs(order) do if c.memory.company.co.caller == string.lower(c.name) then c.gone = true end end
+run(400)
+expect(off(), "the caller gone without a word: the others part after a minute")
+
+-- One is taken away in the hunt: by its own word, or carried off without one. The others finish.
+for _, how in ipairs({ "word", "none" }) do
+  world() camp()
+  ann, bob, cid, dot = add("Ann", 4, 20, -5300, -3000), add("Bob", 1, 19, -4900, -3300), add("Cid", 5, 20, -5000, -3000), add("Dot", 8, 21, -4700, -3000)
+  run(6000, hunting)
+  local caller = ann.memory.company.co.caller
+  local gone = caller == "dot" and ann or dot
+  if how == "word" then gone.memory.life = { leaving = t } else gone.walled = true end
+  gone.x, gone.y, gone.to = -5300, -2900, nil
+  local stayed = gone == dot and ann or dot
+  n = run(5000, function() return stayed.done and off() end)
+  expect(stayed.done and bob.done and cid.done and not gone.done, "one carried off in the hunt (" .. how .. "): the others go on without it", n .. " " .. say(bob))
+  expect(how ~= "word" or n < 2500, "and at once, when it says so", n)
+  expect(not gone.group, "and it is out of the group", say(gone))
+end
+
+-- A post of long ago counts for nothing; a memory of another shape is no company.
+world()
+bob = add("Bob", 1, 19, -4900, -3300)
+boards.company256 = {}
+for _, n in ipairs({ "ann", "cid", "dot" }) do boards.company256[n] = { map = 0, x = -4900, y = -3300, level = 20, class = 5, time = clock - 900, since = clock - 2000, side = "alliance" } end
+run(2000)
+expect(off() and bob.work and not string.find(say(bob), "calling", 1, true), "posts of a quarter of an hour ago: nobody called", say(bob))
+bob.memory.company = { co = { quest = 256 }, inbox = 3 }
+run(600)
+expect(off() and bob.work, "a memory of another shape: let go", say(bob))
+if bad > 0 then error(bad .. " wrong") end

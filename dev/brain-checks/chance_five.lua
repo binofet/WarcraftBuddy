@@ -1,0 +1,157 @@
+-- A chance five (dungeon/chance.lua): the party given by word, kept over a
+-- restart, one run with an end, and another policy holding it.
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local none = function() end
+local inc, said, told, left, store
+local function plain(n)   -- as the client: beside the policy, then one up; `under` is the policy's folder
+  if inc[n] == nil then
+    local f = loadfile(BRAINS .. "/" .. UNDER .. "/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua")
+    if not f then error("include: cannot read " .. n) end
+    inc[n] = f() or true
+  end
+  return inc[n]
+end
+local function copy(t) if type(t) ~= "table" then return t end local o = {} for k, v in pairs(t) do o[k] = copy(v) end return o end
+local function start(name, under)
+  UNDER, inc, said, told, left = under, {}, {}, {}, 0
+  include = plain
+  decide, on_input, on_message, on_invite = nil, nil, nil, nil
+  wb = setmetatable({ name = name, log = function(t) said[#said + 1] = t end, tell = function(n, t) told[#told + 1] = n .. " " .. t end,
+    kept = function() return copy(store) end, keep = function(k) store = copy(k) end, leave_party = function() left = left + 1 end,
+    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+    spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end, combo_points = function() return 0 end,
+    cooldown = function() return 0 end, mounted = function() return false end, sight = function() return true end,
+    move_to = function() return true end, approach = function() return true end }, { __index = function() return none end })
+  memory = {}
+end
+local function obs_at(sec, map, mates)
+  local o = { tick = sec * 4, time = sec, guid = "0000000000000300", map = map, x = 0, y = 0, z = 0, facing = 0, health = 900, max_health = 900, power = 0,
+    max_power = 1000, power_type = 1, base_mana = 300, level = 24, class = 1, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, quests = {},
+    errands = {}, presses = {}, auras = {}, objects = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false }
+  for i, n in ipairs(mates or {}) do
+    o.party[i] = { name = n, guid = "000000000000040" .. i, in_view = false, online = true, distance = 99, health = 900, max_health = 900, power = 900,
+      max_power = 1000, power_type = 0, level = 24, dead = false }
+  end
+  return o
+end
+local function walked(sec, map, mates, x) local o = obs_at(sec, map, mates) o.x = x return o end
+local function heard(text) for _, t in ipairs(said) do if string.find(t, text, 1, true) then return true end end return false end
+local function word(text) for _, t in ipairs(told) do if string.find(t, text, 1, true) then return true end end return false end
+local FIVE = "party Tanko Healo Mago Lokko Roga wc"
+local party = function() assert(loadfile(BRAINS .. "/dungeon/party.lua"))() end
+
+-- the word
+store = { bars = 1 }
+start("Tanko", "dungeon") party()
+on_input(FIVE)
+expect(heard("; we lead"), "the first name leads", said[#said])
+expect(store.chance and store.chance.key == "wc" and store.bars == 1, "kept, the rest of the store untouched")
+expect(not pcall(on_input, "party Tanko Healo Mago Lokko wc"), "four names are refused")
+expect(not pcall(on_input, "party Tanko Healo Mago Lokko Ragtok wc"), "one with a party of its own is refused")
+expect(not pcall(on_input, "party Tanko Healo Mago Lokko Roga gnomeregan"), "no such dungeon, refused")
+expect(not pcall(on_input, "party Tanko Healo Mago Lokko Roga bfd"), "a door nobody can walk to is refused")
+start("Ragdan", "dungeon") party()
+expect(not pcall(on_input, FIVE), "our own seven keep their list")
+
+-- a restart: memory gone, the store there
+start("Tanko", "dungeon") party()
+expect(memory.instance == "wc" and memory.chance and memory.chance.names[1] == "tanko", "taken up from what is kept")
+
+-- the end after the run
+local ok, err = pcall(decide, obs_at(1000, 43, { "Healo" }))
+expect(ok, "a tick inside runs", err)
+expect(left == 0, "nobody parts at the start")
+memory.run.done, memory.run.down = true, { [1] = true, [2] = true }
+decide(obs_at(1001, 1, { "Healo" }))
+expect(word("healo part done") and left == 1 and heard("the run is done, 2 bosses down"), "after the run they part", said[#said])
+expect(store.chance == nil and store.bars == 1, "nothing of it is kept")
+decide(obs_at(1002, 1))
+expect(left == 1, "parted once")
+
+-- given up: three wipes, then five minutes of walking out in vain
+start("Tanko", "dungeon") party() on_input(FIVE)
+decide(obs_at(2000, 43, { "Healo" }))
+for t = 1, 20 do decide(walked(2000 + t, 43, { "Healo" }, t * 6)) end
+memory.run.wipes = 3
+decide(obs_at(2021, 43, { "Healo" }))
+expect(heard("given up (three wipes), walking out") and left == 0, "three wipes: given up, walking out")
+expect(memory.stop > 5 and memory.phase == "leave", "the route is at its end", tostring(memory.stop) .. " " .. tostring(memory.phase))
+decide(obs_at(2322, 43, { "Healo" }))
+expect(word("healo part three_wipes") and left == 1, "five minutes on they part where they stand")
+
+-- standing still for six minutes: no ask to be placed, given up
+start("Tanko", "dungeon") party() on_input(FIVE)
+for t = 0, 380 do decide(obs_at(2500 + t, 1)) end
+expect((heard("over (wc), a standstill") or heard("over (wc), no way on from here")) and not heard("PLACE US"), "a standstill of six minutes ends it, nobody is asked", said[#said])
+
+start("Tanko", "dungeon") party() on_input(FIVE)
+decide(obs_at(2900, 43, { "Healo" }))
+on_message("Stranger", "giveup x") decide(obs_at(2901, 43, { "Healo" }))
+expect(not heard("given up"), "a stranger's word gives nothing up")
+on_message("Mago", "giveup no_way") decide(obs_at(2902, 43, { "Healo" }))
+expect(heard("given up (mago: no way), walking out"), "a member's does", said[#said])
+
+-- never all at the door
+start("Tanko", "dungeon") party() on_input(FIVE)
+for t = 3000, 5600, 20 do decide(walked(t, 1, nil, t % 40 * 3)) end
+expect(heard("stuck (a chance five is not placed"), "an ask is said, not sent")
+expect(not heard("over ("), "under 45 minutes: still gathering")
+decide(walked(5701, 1, nil, 9))
+expect(heard("over (wc), not all at the door"), "45 minutes and not in: over", said[#said])
+
+-- a member
+start("Healo", "dungeon") party() on_input(FIVE)
+decide(obs_at(4000, 1, { "Stranger" }))
+expect(left == 1, "out of a group with a stranger first")
+on_message("Mago", "part done") decide(obs_at(4001, 1))
+expect(not heard("over ("), "only the leader's word parts us")
+on_message("Tanko", "part three_wipes") decide(obs_at(4002, 1))
+expect(heard("over (wc), three wipes"), "the leader's word parts us", said[#said])
+start("Healo", "dungeon") party() on_input(FIVE)
+decide(obs_at(4000, 1))
+memory.chance.ask = {}
+decide(obs_at(4001, 1)) decide(obs_at(4360, 1))
+expect(not word("giveup"), "a member stuck under six minutes says nothing")
+decide(obs_at(4362, 1)) decide(obs_at(4363, 1))
+local n = 0
+for _, t in ipairs(told) do if string.find(t, "tanko giveup no_way_on_from_here", 1, true) then n = n + 1 end end
+expect(n == 1, "six minutes: told to the leader, once")
+decide(obs_at(4601, 1))
+expect(heard("no word of the leader"), "ten minutes without the leader: over", said[#said])
+
+-- held by another policy
+start("Tanko", "world") store = {}
+local mine = { a = 1 }
+memory = mine
+decide, on_input, on_message, on_invite = function() end, function() end, function() end, function() end
+local d, i, m, v, walk, close = decide, on_input, on_message, on_invite, wb.move_to, wb.approach
+local chance = include("dungeon/chance")
+local camp_was = nil
+local function whole() return memory == mine and include == plain and decide == d and on_input == i and on_message == m and on_invite == v and
+  wb.move_to == walk and wb.approach == close end
+expect(not chance.on() and not chance.message("x", "y"), "off before it begins")
+expect(select(1, chance.begin({ "tanko", "healo", "mago", "lokko" }, "wc")) == false and whole() and not chance.on(), "a bad five: false, the caller's things back")
+local yes, why = chance.begin({ "tanko", "healo", "mago", "lokko", "roga" }, "wc")
+expect(yes and chance.on(), "begun", why)
+expect(whole(), "the caller's memory, functions and walking are back")
+chance.tick(obs_at(1000, 43, { "Healo" }))
+expect(whole() and not heard("chance five: "), "after a tick too", said[#said])
+expect(mine.a == 1 and mine.run == nil and mine.dungeon_memory.run ~= nil, "the dungeon's memory is its own")
+expect(chance.message("healo", "in wc") and whole(), "words go to the party")
+mine.dungeon_memory.run.done = true
+chance.tick(obs_at(1001, 1, { "Healo" }))
+expect(not chance.on() and chance.last().done and chance.last().key == "wc", "over: the caller has the tick again")
+expect(chance.begin({ "healo", "tanko", "mago", "lokko", "roga" }, "dm") and chance.on() and mine.dungeon_memory.instance == "dm", "a second five after it")
+-- a restart in the middle, held
+start("Tanko", "world") mine = memory
+chance = include("dungeon/chance")
+expect(chance.on(), "on again after a restart")
+chance.tick(obs_at(1000, 1))
+expect(memory == mine and mine.dungeon_memory.instance == "dm" and not heard("chance five: "), "and goes on", said[#said])
+-- a policy that faults for ever does not keep the character
+wb.kept = function() return copy(store) end
+mine.dungeon_memory.heard = 5
+for t = 1, 25 do if chance.on() then chance.tick({ tick = t }) end end
+expect(not chance.on() and memory == mine, "twenty faults in a row: over", said[#said])
+if bad > 0 then error(bad .. " wrong") end
