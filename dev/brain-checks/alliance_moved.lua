@@ -1,0 +1,31 @@
+-- The Moonspray's crossing is a move of house (alliance.lua, life.moved): told
+-- once, when it sets us down on the mainland; not when it is given up.
+local inc, moved, sailing, island = {}, {}, true, true
+local quiet = { __index = function() return function() end end }
+inc.travel = setmetatable({
+  island = function() return island end, flying = function() return false end,
+  sail = function()
+    if sailing then memory.travel.sail = memory.travel.sail or { since = 1 } return true end
+    memory.travel.sail = nil
+    return false
+  end }, quiet)
+inc.life = setmetatable({ moved = function(_, from) moved[#moved + 1] = { from = from, side = rawget(inc.life, "side") } end }, quiet)
+function include(n) inc[n] = inc[n] or setmetatable({}, quiet) return inc[n] end
+memory = { travel = {} }
+wb = setmetatable({ log = function() end }, quiet)
+assert(loadfile(BRAINS .. "/world/alliance.lua"))()
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local function tick(t) decide({ tick = t, map = 1, x = island and 9800 or 6500, y = 900, z = 5, level = 12, units = {}, errands = {}, auras = {} }) end
+for t = 1, 5 do tick(t) end
+expect(#moved == 0, "under way: not yet", #moved)
+sailing, island = false, false
+for t = 6, 10 do tick(t) end
+expect(#moved == 1 and moved[1].from == "Teldrassil", "set down at Auberdine: told once", #moved)
+expect(moved[1] and moved[1].side and moved[1].side.moves_house == true, "the side asks for the move, and is known though life.decide has not run")
+moved, sailing, island = {}, true, true
+for t = 11, 13 do tick(t) end
+sailing = false
+for t = 14, 18 do tick(t) end
+expect(#moved == 0, "given up on the island: no move", #moved)
+if bad > 0 then error(bad .. " wrong") end
