@@ -2157,7 +2157,15 @@ function M.pet_errand(o)
     if not is_mounted() then feed_pet(wb.pet()) end   -- the press itself is a moment
     return false
   end
-  if not c.known("Tame Beast") or (pet_resting() and not memory.no_pet) then return false end
+  if not c.known("Tame Beast") then
+    -- Taught by the hunter's level 10 quests, not by a trainer.
+    if not memory.no_tame_said then
+      memory.no_tame_said = true
+      wb.log("pet: none, and Tame Beast is not known: this hunter cannot get one")
+    end
+    return false
+  end
+  if pet_resting() and not memory.no_pet then return false end
   -- Asked again after a pause (a match was played in between): a fresh window,
   -- or the time spent in the match uses the whole hold up.
   if memory.pet_asked and (o.tick - memory.pet_asked > 40 or o.tick < memory.pet_asked) then memory.pet_hold = nil end

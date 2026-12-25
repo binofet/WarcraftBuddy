@@ -459,4 +459,17 @@ do
   expect(meal(20, 2, { [14] = 15, [16] = 16 }) == 14, "content: the hunter's best stays where another gives as much")
   expect(meal(20, 2, { [13] = 8, [16] = 16 }) == 16, "content, the other gives a quarter: the best is fed")
 end
+-- A hunter made at its level, the level 10 quests never done: no Tame Beast.
+-- It holds nobody up, and says so once.
+do
+  local keep = NAMES
+  NAMES = { "Mend Pet", "Auto Shot", "Arcane Shot" }
+  local class, o, pressed = world(false)
+  NAMES = keep
+  local said, held = {}, false
+  wb.log = function(t) said[#said + 1] = t end
+  for t = 1, 40 do held = class.pet_errand(o(t)) or held end
+  expect(not held and #pressed == 0, "no Tame Beast in the book: no errand, nothing pressed", tostring(held) .. " " .. table.concat(pressed, ", "))
+  expect(#said == 1 and said[1]:find("Tame Beast is not known", 1, true) ~= nil, "and said once", table.concat(said, " | "))
+end
 if bad > 0 then error("failed: " .. bad) end

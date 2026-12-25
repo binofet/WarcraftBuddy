@@ -659,7 +659,11 @@ function M.start_lacks(obs)
   -- minute by the door to begin taming one (dgh 2026-12-25: Ragsyn petless
   -- through a whole filmed Kraul run, every run begun by a placement at the
   -- door and the order to enter at once).
-  if obs.class == 3 and rawget(wb, "pet") ~= nil and wb.pet() == nil then s = s .. "h" end
+  -- Only one that knows Tame Beast: without it there is nothing to wait for
+  -- (Oulsyn, level 61, 2026-12-25 07:05 to 07:18: made at its level, the
+  -- hunter's level 10 quests never done, so no Call Pet, no Tame Beast; a
+  -- trip to the beasts and two waits, and it could not begin).
+  if obs.class == 3 and rawget(wb, "pet") ~= nil and wb.pet() == nil and M.known("Tame Beast") then s = s .. "h" end
   return s == "" and "-" or s
 end
 
