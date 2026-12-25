@@ -2143,8 +2143,21 @@ local function aloft(obs, foes, orders)
       return true
     end
     local at = small or up
+    if (at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2 > 26 ^ 2 then
+      -- The place under her is on the ground, not at her height: asked for at her height it was
+      -- "not on walkable ground", and a mage stood out of reach and cast nothing at her for
+      -- eighty seconds while its line said "on her" (fourth try, 25 Dec 01:57).
+      local p = combat.spot(obs, at, 18)
+      p = { x = p.x, y = p.y, z = obs.z }
+      if wb.walkable then
+        local x, y, z = wb.walkable(p.x, p.y, obs.z, 12)
+        if x then p = { x = x, y = y, z = z } end
+      end
+      air_note(obs, up, at == up and "going under her, out of reach" or "not on her because a small one is mine")
+      go(obs, p)
+      return true
+    end
     air_note(obs, up, at == up and "on her" or "not on her because a small one is mine")
-    if (at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2 > 26 ^ 2 then go(obs, combat.spot(obs, at, 18)) return true end
     if memory.going then stand(obs) end
     combat.fight(obs, at)
     return true
