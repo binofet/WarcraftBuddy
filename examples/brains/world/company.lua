@@ -40,6 +40,12 @@ M.OPEN = {
   -- of 18 to 20 stand on the last 500 yd to him, so they meet north of the gate.
   [256] = { target = 1210, name = "Chok'sul", side = "alliance", low = 18, high = 25, players = 3,
             at = { map = 0, x = -4758, y = -4189.1, z = 303.4 }, meet = { map = 0, x = -4804, y = -3711, z = 315 } },
+  -- Tharil'zun, elite 24, on the west side of Stonewatch in Redridge: orcs of 20
+  -- to 22 on the last 200 yd, up out of the empty valley west of it, 300 yd to
+  -- him. Four at least: he killed 13 who came alone (25 Dec). Not Gath'Ilzogg
+  -- (169) yet: up in the keep, with twenty orcs within 25 yd of him.
+  [19] = { target = 486, name = "Tharil'zun", side = "alliance", low = 22, high = 28, players = 4,
+           at = { map = 0, x = -9442.2, y = -3074.3, z = 136.7 }, meet = { map = 0, x = -9602, y = -2953, z = 66.6 } },
 }
 
 local LOOK, FRESH = 480, 300          -- ticks between looks at a board; seconds a post counts
@@ -185,6 +191,7 @@ end
 local function read(obs, c, id)
   local w, all = M.OPEN[id], {}
   c.since[id] = c.since[id] or obs.time
+  if c.posted and c.posted ~= id then take_down(c) end
   wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = w.side })
   c.posted = id
   local first, sound = true, role(obs.class) ~= "other"
