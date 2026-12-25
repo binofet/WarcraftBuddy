@@ -59,9 +59,15 @@ end
 M.roll = roll
 
 -- 1 shy (a fifth), 2 plain (half), 3 warm (a fifth), 4 clown (a tenth).
+local tempers = {}
 function M.temper(guid)
-  local r = roll("temper" .. tostring(guid))
-  return r < 200 and 1 or r < 700 and 2 or r < 900 and 3 or 4
+  local t = tempers[guid]
+  if not t then
+    local r = roll("temper" .. tostring(guid))
+    t = r < 200 and 1 or r < 700 and 2 or r < 900 and 3 or 4
+    tempers[guid] = t
+  end
+  return t
 end
 
 local function state(obs)
@@ -287,7 +293,10 @@ function M.tick(obs)
   m.party = party
 
   -- Once a second, each character on its own tick of the four.
-  if (tick + roll(obs.guid)) % 4 == 0 then
+  -- (Which of the four is worked out once: the roll on every tick was most of
+  -- this file's cost, 4% of a character's Lua time on lab1, 24 Dec.)
+  if not m.phase then m.phase = roll(obs.guid) % 4 end
+  if (tick + m.phase) % 4 == 0 then
     look(obs, m)
     if wb.heard then listen(obs, m) end
     -- Idle in a town for twenty seconds: once a minute, perhaps.
