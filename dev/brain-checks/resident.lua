@@ -771,6 +771,7 @@ do
   wb.services = function() return {
     { entry = 2352, faction = 12, x = -857, y = -570, z = 11, distance = 10 },
     { entry = 2700, faction = 12, x = -1250, y = -2530, z = 22, distance = 2000 },
+    { entry = 14731, faction = 12, x = -622, y = -4583, z = 12, distance = 2100 },   -- (cut off: never offered)
     { entry = 6740, faction = 12, x = -8867, y = 673, z = 97, distance = 9000 } } end
   local asked = 0
   wb.creature = function(e) return { name = ({ [2352] = "Innkeeper Anderson", [2700] = "Innkeeper Adams", [2388] = "Innkeeper Shay", [6740] = "Innkeeper Allison" })[e] } end
