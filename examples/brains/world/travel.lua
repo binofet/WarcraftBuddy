@@ -383,10 +383,16 @@ local function hottest(obs, points, place)
   if worst then return wx, wy, worst end
 end
 
+local TUNNEL = 369            -- the Deeprun tunnel's map (M.tunnel, below)
+
 -- Before a long walk: "fair" to go on, "bend" while a hot stretch is being
 -- planned round, "planning", or "hot" when three bends did not help.
 local function judge(obs, s, place, z)
   if not (wb.ground_levels and wb.path) or obs.ghost then return "fair" end
+  -- The tunnel is not judged. The index has creatures of level 41 near its
+  -- middle (0 1404), and Elngor (24) refused to walk it and left by its
+  -- hearthstone; Elnzin (23) had walked past there twice, unharmed (25 Dec).
+  if obs.map == TUNNEL then return "fair" end
   local u = s.sunk
   if type(u) == "table" and u.map == obs.map and flat(u.x, u.y, place.x, place.y) < 40 and obs.tick >= u.at and obs.tick - u.at < 2400 then return "sunk" end
   -- A goal found hot stays so for ten minutes, asked again or not.
@@ -1345,7 +1351,6 @@ end
 -- map 0; `stop` the way out at that end, on map 369.
 -- Only where the entry policy says so (M.tunnels): it must hand every tick
 -- on map 369 to M.tunnel, for no other file knows that map.
-local TUNNEL = 369
 local ENDS = {
   south = { name = "Stormwind", door = { map = 0, x = -8346, y = 516, z = 91.8 }, stop = { map = TUNNEL, x = 78, y = 2490.9, z = -4.2 } },
   north = { name = "Ironforge", door = { map = 0, x = -4840.3, y = -1330.5, z = 501.9 }, stop = { map = TUNNEL, x = 76, y = 10.5, z = -4.2 } },
@@ -1399,7 +1404,13 @@ function M.tunnel(obs)
   local t = type(s.in_tunnel) == "table" and s.in_tunnel or nil
   if obs.map ~= TUNNEL then
     if t then
-      wb.log(string.format("through the Deeprun tunnel to %s in %.0f s", ENDS[t.out] and ENDS[t.out].name or "?", (obs.tick - t.at) / 4))
+      local e = ENDS[t.out]
+      if e and obs.map == 0 and flat(obs.x, obs.y, e.door.x, e.door.y) < 100 then
+        wb.log(string.format("through the Deeprun tunnel to %s in %.0f s", e.name, (obs.tick - t.at) / 4))
+      else                                   -- by the hearthstone, or after a death: not tried again at once
+        s.tunnel_rest = obs.tick + 2400
+        wb.log("out of the Deeprun tunnel, but not at " .. (e and e.name or "?") .. ": rested ten minutes")
+      end
       s.in_tunnel, s.tunnel, s.x = nil, nil, nil
     end
     return false
