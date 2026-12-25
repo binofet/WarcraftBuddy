@@ -28,7 +28,7 @@ local function scene(opt)
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
   on_input("instance smarm")
   memory.woke = "used"
-  if opt.shape then memory.died, memory.lies_by = { tick = 1, by = "x" }, "x" end
+  if opt.shape then memory.died, memory.lies_by, memory.apart = { tick = 1, by = "x" }, "x", { degdan = { since = "x" } } end
   for tick = 1, opt.ticks or 120 do
     local ghost = opt.ghost_from and tick >= opt.ghost_from
     memory.now = tick / 4
@@ -48,7 +48,7 @@ local function scene(opt)
                 items = {}, units = {}, objects = {}, errands = {}, presses = {}, auras = {}, in_combat = false, moving = false, move_remaining = 0,
                 dead = dead, ghost = ghost or false,
                 party = { opt.healer and { name = "Degdan", guid = "000000000000015B", online = true, in_view = false, health = 0, max_health = 1249, power = 0,
-                                           max_power = 100, power_type = 1, dead = true, distance = 140, level = 32 }
+                                           max_power = 100, power_type = 1, dead = true, distance = opt.off or 140, level = 32 }
                           or { name = "Degmir", guid = "000000000000015C", online = true, in_view = false, health = opt.healer_dead and 0 or 883, max_health = 883,
                                power = 900, max_power = 900, power_type = 0, dead = opt.healer_dead or false, distance = 140, level = 32 } } }
     if opt.level then
@@ -82,6 +82,16 @@ expect(n == 1 and has("release, degdan: your body lies by High Executor Derringt
        "the healer hears who the tank lies by: the word to release, once, said why", n .. " | " .. table.concat(said, " | "))
 scene({ healer = true, who = "Degmir", ticks = 200 })
 expect(not told_has("degdan: release"), "the healer, nothing heard of a creature: no word", table.concat(told, " | "))
+-- One dead 1,435 yards from the healer on its own map, four minutes: the word to release, once; at 140 yards none.
+scene({ healer = true, who = "Degmir", off = 1435, ticks = 1100 })
+n = 0
+for _, t in ipairs(told) do if t == "degdan: release" then n = n + 1 end end
+expect(n == 1 and has("degdan dead 1435 yards off for four minutes, too far to come to: told to release"), "dead 1,435 yards off for four minutes: told to release, once",
+       n .. " | " .. table.concat(said, " | "))
+scene({ healer = true, who = "Degmir", off = 1435, ticks = 900 })
+expect(not told_has("degdan: release"), "under four minutes of it: no word", table.concat(told, " | "))
+scene({ healer = true, who = "Degmir", off = 140, ticks = 1100 })
+expect(not told_has("degdan: release"), "dead 140 yards off: no word, the raiser goes", table.concat(told, " | "))
 do
   local ok, err = pcall(scene, { level = 61, shape = true })
   expect(ok, "marks of another shape: no error", tostring(err))
