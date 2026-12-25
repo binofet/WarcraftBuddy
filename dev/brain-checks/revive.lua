@@ -293,6 +293,7 @@ do
   memory.quest = memory.quest or {}
   quest.fallen({ tick = 1, map = 0, level = 27 }, { map = 0, x = 0, y = 0 })       -- the store made
   memory.quest.falls = { { map = 0, x = 10, y = 0, z = 0, level = 27, times = 2 } }
+  wb.spawns = function() return { { x = 400, y = 0, z = 0 } } end
   memory.life.ghost_at = 500
   life.recover(body({}))
   expect(not reclaimed and memory.life.crowded and has("the body lies where we fell before"), "the body 10 yd from where we fell twice: the healer", said[1])
@@ -308,5 +309,31 @@ do
   memory.life.ghost_at, memory.life.no_healer = 500, true
   life.recover(body({}))
   expect(not has("where we fell before"), "no healer to be had: not sent to it")
+end
+-- The healer only where its place is better than the body's.
+do
+  local function fell_at(falls, healer, ground)
+    local life, quest = setup()
+    quest.fallen({ tick = 1, map = 0, level = 27 }, { map = 0, x = 0, y = 0 })
+    memory.quest.falls = falls
+    wb.spawns = function() return { healer } end
+    wb.ground_levels = ground
+    memory.life.ghost_at = 500
+    local o = body({}) o.race = 2
+    life.recover(o)
+    return life
+  end
+  local twice = { map = 0, x = 10, y = 0, z = 0, level = 27, times = 2 }
+  fell_at({ twice }, { x = 100, y = 0, z = 0 })
+  expect(not has("where we fell before") and reclaimed, "the healer 100 yd from the body: up by the body")
+  fell_at({ twice, { map = 0, x = 410, y = 0, z = 0, level = 27, times = 2 } }, { x = 400, y = 0, z = 0 })
+  expect(not has("where we fell before") and reclaimed, "the healer's place is where we fell before too: up by the body")
+  fell_at({ twice }, { x = 400, y = 0, z = 0 }, function(_, x) if x > 300 then return 45, 45 end return 27, 28 end)
+  expect(not has("where we fell before") and reclaimed, "the healer stands among guards of 45: up by the body")
+  local life = fell_at({ twice }, { x = 400, y = 0, z = 0 }, function() return 27, 28 end)
+  expect(has("where we fell before") and not reclaimed, "the healer 400 yd off on ground of our level: the healer")
+  wb.ground_levels = function(_, x) if x > 300 then return 45, 45 end return 27, 28 end
+  expect(life.healer_safe({ map = 0, level = 27, race = 2 }, { x = 400, y = 0 }) == false and
+         life.healer_safe({ map = 0, level = 27, race = 2 }, { x = 200, y = 0 }) == true, "a healer in an enemy town is no haven")
 end
 if bad > 0 then error(bad .. " wrong") end
