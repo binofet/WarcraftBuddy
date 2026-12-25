@@ -7572,6 +7572,26 @@ function decide(obs)
   pcall(function() include("emotes").tick(obs) end)
   -- What the approach wrapper looks the target up in (the leader too).
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
+  -- Risen alone at a spirit healer, the leader more than 300 yards off or
+  -- out of sight and we not at home: home by the stone, and from there by
+  -- the road, not on foot from the graveyard with the sickness on us (the
+  -- Horde 61s' hunter, 2026-12-25 10:02:18 to 10:03:37: risen at the
+  -- graveyard 900 yards from its four, dead again sixty yards on). Once in
+  -- half an hour; with no stone or its hour not over, the walk as before.
+  if not leading and party and here and obs.map ~= here.map and not obs.dead and not obs.ghost and not obs.in_combat and memory.stone == nil and
+     memory.died == nil and (type(memory.rose_alone) ~= "number" or obs.tick < memory.rose_alone or obs.tick - memory.rose_alone > 7200) and
+     camp.aura(obs.guid, "Resurrection Sickness") then
+    local lead_m = member(obs, string.lower(party[1] or ""))
+    local hm, hx, hy = wb.home()
+    local at_home = type(hm) == "number" and hm == obs.map and type(hx) == "number" and type(hy) == "number" and
+                    (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 < 200 * 200
+    if not at_home and (not lead_m or not lead_m.in_view or type(lead_m.distance) ~= "number" or lead_m.distance > 300) then
+      memory.rose_alone = obs.tick
+      memory.stone = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
+      say(obs, string.format("risen alone with the sickness, %s: home by the hearthstone, then to ours by the road",
+                             lead_m and type(lead_m.distance) == "number" and string.format("the leader %.0f yards off", lead_m.distance) or "the leader not in sight"))
+    end
+  end
   -- The leader's "hs" heard (home by the stone to shop): before all else, out of a fight.
   if memory.stone ~= nil and not leading and stone_home(obs) then return end
   -- Input "flags <part of a name>": the unit_flags of each unit so named in

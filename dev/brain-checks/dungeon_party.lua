@@ -680,9 +680,10 @@ do
   expect(t == nil and asks() == 1 and pressed == 0, "its hour not over: not pressed, a town asked for", "pressed " .. pressed .. " | " .. table.concat(said, " | "))
   -- A member that hears the leader's "hs" uses its own stone; from another, or of another shape in memory, nothing.
   wb.cooldown = function() return 0 end
-  local function member_hears(from, mem)
+  local function member_hears(from, mem, gap, rose)
     said, moves = {}, {}
     memory = {}
+    if rose ~= nil then memory.rose_alone = rose end
     for k in pairs(inc) do inc[k] = nil end
     wb.name = "Ragmir"
     assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
@@ -690,9 +691,9 @@ do
     for tick = 1, 12 do
       local o = old_at(tick, -740.1, -2214.2)
       o.items = { { entry = 6948, guid = "4000000000000001", count = 1 } }
-      o.party = { { name = "Ragdan", guid = "0000000000000156", in_view = true, online = true, distance = 4, x = -742, y = -2214, z = 16.1,
+      o.party = { { name = "Ragdan", guid = "0000000000000156", in_view = (gap or 4) < 100, online = true, distance = gap or 4, x = -742, y = -2214, z = 16.1,
                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false } }
-      if tick == 4 then if mem then memory.stone = mem else on_message(string.lower(from), "hs") end end
+      if tick == 4 and not gap then if mem then memory.stone = mem else on_message(string.lower(from), "hs") end end
       decide(o)
     end
     wb.name = "Ragdan"
@@ -704,6 +705,32 @@ do
   expect(okm and n == 0, "hs from one who does not lead: nothing", tostring(n))
   okm, n = pcall(member_hears, nil, { since = "x", n = {} })
   expect(okm and n == 0 and memory.stone == nil, "a stone call of another shape in memory: dropped, no error", tostring(n))
+  -- Risen alone with the sickness, the leader 900 yards off: home by the
+  -- stone, once (the Horde 61s' hunter, 2026-12-25 10:02:18 to 10:03:37).
+  do
+    local old_auras, old_home = wb.auras, wb.home
+    local sick = true
+    local old_spell = wb.spell
+    wb.spell = function(id) if id == 15007 then return { name = "Resurrection Sickness", cast_time = 0 } end return old_spell(id) end
+    wb.auras = function() return sick and { { name = "Resurrection Sickness", spell = 15007 } } or {} end
+    wb.home = function() return 0, 5000, 5000, 0 end
+    okm, n = pcall(member_hears, nil, nil, 900)
+    local line
+    for _, l in ipairs(said) do if string.find(l, "risen alone with the sickness", 1, true) then line = l end end
+    expect(okm and n == 1 and line, "risen alone with the sickness, the leader 900 yards off: its own stone, once, said", tostring(n) .. " | " .. table.concat(said, " | "))
+    okm, n = pcall(member_hears, nil, nil, 30)
+    expect(okm and n == 0, "the sickness and the leader 30 yards off: no stone", tostring(n))
+    okm, n = pcall(member_hears, nil, nil, 900, "x")
+    expect(okm and n == 1, "a risen-alone mark of another shape: no error", tostring(n))
+    wb.home = function() return 1, -700, -2200, 16 end
+    okm, n = pcall(member_hears, nil, nil, 900)
+    expect(okm and n == 0, "the sickness at home: no stone", tostring(n))
+    wb.home = function() return 0, 5000, 5000, 0 end
+    sick = false
+    okm, n = pcall(member_hears, nil, nil, 900)
+    expect(okm and n == 0, "no sickness, the leader 900 yards off: no stone", tostring(n))
+    wb.auras, wb.home, wb.spell = old_auras, old_home, old_spell
+  end
   at, wb.tell, wb.use_item = old_at, old_tell, old_use
   wb.cooldown = nil
 end
