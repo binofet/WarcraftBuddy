@@ -32,7 +32,8 @@ local NEAR = 30                 -- yards: an enemy player this near a watcher is
 M.QUOTA = { ["Innkeeper Shay"] = 3, ["Innkeeper Anderson"] = 2 }               -- Tarren Mill, Southshore
 M.OWNER = { ["Innkeeper Shay"] = "horde", ["Innkeeper Anderson"] = "alliance" }   -- A watch only at our own side's inn
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
-M.ENEMY = { ["Innkeeper Shay"] = { x = -857, y = -571 }, ["Innkeeper Anderson"] = { x = -6, y = -942 } }
+M.ENEMY = { ["Innkeeper Shay"] = { name = "Innkeeper Anderson", x = -857, y = -571 },
+            ["Innkeeper Anderson"] = { name = "Innkeeper Shay", x = -6, y = -942 } }
 
 local last                      -- The latest observation, for messages between ticks.
 
