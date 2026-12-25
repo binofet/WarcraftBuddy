@@ -3346,10 +3346,11 @@ local function lead_fight(obs, foes)
       -- The same for one who must be fought alone, fetched by himself: woken with one blow and
       -- led eighty yards, he left the leader for a healer, three tanks went to him where he stood
       -- and died there, "it cannot be fetched" (25 Dec 08:48). Three seconds of blows first.
-      -- Taken out after one crossing: the blows were struck where he stood, 48 yards from the
-      -- next sleeper, the others came up to their leader, and that sleeper was in the fight at
-      -- thirteen seconds, on a tank who stood thirty yards from him (25 Dec 09:08).
-      local lone = false
+      -- Taken out for one crossing and put back: without the blows he left the leader in three
+      -- fetches of four (08:48, 08:57, 09:15), with them he came along to our place and stood
+      -- at 34% (09:08). That a sleeper 48 yards from the blows woke at thirteen seconds stands
+      -- beside it, unexplained.
+      local lone = not s and data.alone[u.entry or 0] and #foes == 1
       if s and s.before or lone then
         local won = memory.won
         if not won or won.guid ~= u.guid or obs.tick < won.last or obs.tick - won.last > 120 then won = { guid = u.guid, n = 0, last = obs.tick } memory.won = won end
