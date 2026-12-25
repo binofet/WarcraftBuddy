@@ -5187,6 +5187,10 @@ local function clear(obs, foes, goal)
   -- The rogue on its way to sap somebody is not a straggler.
   if tank.rest(obs) then return end
   local why = memory.phase ~= "sap" and unready(obs, pack and 22 or 30)
+  -- No pull without the healer, nor with the sickness on it or on us (whole.lua).
+  if not why and pack and memory.phase ~= "sap" and obs.map == here.map and not party.raid and not party.once then
+    why = include("whole").lacks(obs, party, me, say)
+  end
   -- The route done, everyone makes for the same exit: one far off is on the
   -- way out too, not to be waited for. Waiting set "ready", which called the
   -- members back, and "leave" sent them off again: dgh after Skum and dga
@@ -7907,8 +7911,10 @@ function decide(obs)
     -- risen at the spirit healer among its four, "the leader 69 yards
     -- off", home by the stone, ten minutes in the town, then across the
     -- Peninsula alone and dead 434 yards from the leader at 12:23:17).
-    local lead_far = not lead_m or type(lead_m.distance) ~= "number" or lead_m.distance > 300
-    if lead_m and type(lead_m.distance) ~= "number" and lead_m.in_view then lead_far = false end
+    -- Through a dungeon's door: the yards to the door (whole.lua).
+    local lead_gap = include("whole").lead_yards(obs, here, string.lower(party[1] or ""), lead_m)
+    local lead_far = lead_gap == nil or lead_gap > 300
+    if lead_m and lead_gap == nil and lead_m.in_view then lead_far = false end
     -- At home with the sickness and the leader far: we stay in the town
     -- until it is off us (ten minutes at most, its own length) and do not
     -- set out alone; struck, we fight as ever. (The same hunter, 10:12:52
@@ -7941,7 +7947,7 @@ function decide(obs)
       memory.rose_alone = obs.tick
       memory.stone = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
       say(obs, string.format("risen alone with the sickness, %s: home by the hearthstone, then to ours by the road",
-                             lead_m and type(lead_m.distance) == "number" and string.format("the leader %.0f yards off", lead_m.distance) or "the leader not in sight"))
+                             lead_gap and string.format("the leader %.0f yards off", lead_gap) or "the leader not in sight"))
     end
   end
   -- The leader's "hs" heard (home by the stone to shop): before all else, out of a fight.

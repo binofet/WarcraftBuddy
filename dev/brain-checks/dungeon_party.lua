@@ -731,6 +731,10 @@ do
       o.items = { { entry = 6948, guid = "4000000000000001", count = 1 } }
       o.party = { { name = "Ragdan", guid = "0000000000000156", in_view = (gap or 4) < 100, online = true, distance = gap or 4, x = -742, y = -2214, z = 16.1,
                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false } }
+      if LEADER_IN then
+        memory.heard = memory.heard or {}
+        memory.heard.ragdan = { time = o.time, map = LEADER_IN, role = "tank" }
+      end
       if tick == 4 and not gap then if mem then memory.stone = mem else on_message(string.lower(from), "hs") end end
       decide(o)
     end
@@ -756,6 +760,15 @@ do
     local line
     for _, l in ipairs(said) do if string.find(l, "risen alone with the sickness", 1, true) then line = l end end
     expect(okm and n == 1 and line, "risen alone with the sickness, the leader 900 yards off: its own stone, once, said", tostring(n) .. " | " .. table.concat(said, " | "))
+    -- The leader through the dungeon's door, we beside it: the frames measure
+    -- from one map to the other. Not far, no stone, no summons asked for (the
+    -- Horde 61s' healer, 2026-12-25 13:17:01).
+    LEADER_IN = 43
+    okm, n = pcall(member_hears, nil, nil, 1745)
+    expect(okm and n == 0 and not string.find(table.concat(said, " | "), "risen alone", 1, true), "the leader inside, we by the door: no stone", tostring(n) .. " | " .. table.concat(said, " | "))
+    okm, n = pcall(member_hears, nil, nil, 1745, nil, true)
+    expect(okm and not string.find(table.concat(said, " | "), "asking the party for a summons", 1, true), "nor a summons asked for", table.concat(said, " | "))
+    LEADER_IN = nil
     okm, n = pcall(member_hears, nil, nil, 900, nil, true)
     local asked
     for _, l in ipairs(said) do if string.find(l, "asking the party for a summons", 1, true) then asked = (asked or 0) + 1 end end
