@@ -19,4 +19,9 @@ expect(name(loch, shore, true) == "harbor boat", "by order: as asked", name(loch
 expect(name(shore, dark) == "harbor boat", "to Darkshire: by the harbor", name(shore, dark))
 expect(name(shore, menethil) ~= "harbor boat", "to Menethil: not by the harbor", name(shore, menethil))
 expect(name(isle, menethil) == "north boat" and name(isle, dark) ~= "north boat", "from Theramore: to Menethil, not to Darkshire", name(isle, dark))
+-- Teldrassil, an island: no pier of Darkshore's serves it.
+local dolanaar = { map = 1, x = 9823, y = 966 }
+expect(name(elwynn, dolanaar) == nil, "from Goldshire to Dolanaar: no ride", name(elwynn, dolanaar))
+expect(name(dolanaar, elwynn) == nil, "from Dolanaar to Goldshire: no ride", name(dolanaar, elwynn))
+expect(name({ map = 1, x = 8055, y = -1100 }, elwynn) == "harbor boat", "from Darkshore's northern tip: a ride")
 if bad > 0 then error(bad .. " wrong") end
