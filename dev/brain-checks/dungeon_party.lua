@@ -379,6 +379,27 @@ t = start_for("-", 200)
 expect(t == nil, "nothing lacking: no round", table.concat(said, " | "))
 t = start_for("a", 200, { start_shop = 0 })
 expect(t == nil, "a round already made since the last run: not again for the same lack", table.concat(said, " | "))
+-- The mark outlives a restart through what is kept: a round made, memory
+-- emptied, and no second round for the same lack; an hour later, or with a
+-- kept value of another shape, a round again.
+do
+  local kept
+  wb.keep = function(k) kept = k return true end
+  wb.kept = function() return kept end
+  t = start_for("a", 200)
+  expect(t ~= nil and type(kept) == "table" and type(kept.shopped) == "number", "a round made: its time is kept", kept and tostring(kept.shopped))
+  t = start_for("a", 200)   -- memory = {}: a restart
+  local told
+  for _, l in ipairs(said) do if string.find(l, "before a restart: no second round", 1, true) then told = l end end
+  expect(t == nil and told ~= nil, "after a restart, the round a few seconds old: no second round, said", table.concat(said, " | "))
+  kept = { shopped = -4000 }
+  t = start_for("a", 200)
+  expect(t ~= nil, "a kept round over an hour old: a round again", table.concat(said, " | "))
+  kept = { shopped = "yes" }
+  t = start_for("a", 200)
+  expect(t ~= nil, "a kept mark of another shape: a round, no error", table.concat(said, " | "))
+  wb.keep, wb.kept = nil, nil
+end
 t = start_for(nil, 200)
 expect(t == nil, "a hi of the old shape (no start word): no round, no error", table.concat(said, " | "))
 t = start_for("a", 1445)
