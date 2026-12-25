@@ -181,4 +181,24 @@ do
   said = {}
   expect(life.leave_zone(o(400, 30), far) == true and has("leaving for The Sepulcher"), "only the one 12,000 yd off fits: not walked to", said[1])
 end
+-- Out of a town's country by its own way in (hub.via), toward a place beyond it.
+do
+  local tm = { name = "Tarren Mill", map = 0, x = 0, y = -900, z = 0, from = 19, to = 30, via = { map = 0, x = 150, y = 1100, z = 0 } }
+  local brill = { name = "Brill", map = 0, x = 2267, y = 245, z = 0, from = 5, to = 12 }
+  local ham = { name = "Hammerfall", map = 0, x = -900, y = -3500, z = 0, from = 30, to = 40 }
+  local sd = { hubs = { tm, brill, ham } }
+  life, quest = setup()
+  local went = {}
+  wb.move_to = function(x, y) went[#went + 1] = { x = x, y = y } return true end
+  local mem = {}
+  expect(life.out_by_via(o(400, 26), sd, brill, mem) == true and went[1] and math.abs(went[1].x - 150) < 60 and math.abs(went[1].y - 1100) < 60,
+         "from by Tarren Mill toward Brill: first to Tarren Mill's way point", went[1] and (went[1].x .. " " .. went[1].y))
+  mem = {}
+  went = {}
+  expect(life.out_by_via(o(400, 30), sd, ham, mem) == false and mem.via_done and #went == 0, "toward Hammerfall, which the way point leads away from: straight")
+  local ob = o(401, 26) ob.x, ob.y = 150, 1090
+  mem = {}
+  expect(life.out_by_via(ob, sd, brill, mem) == false and mem.via_done, "at the way point: passed, and on to the town")
+  expect(life.out_by_via(o(402, 26), sd, brill, mem) == false, "once passed, not asked again")
+end
 if bad > 0 then error(bad .. " wrong") end
