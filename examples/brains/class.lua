@@ -477,10 +477,36 @@ function M.held(guid)
   return brittle(guid)
 end
 
+-- One of our own group turned against us (charmed, possessed): it reads as a
+-- hostile player, and dies of our damage like any other (Baxbel, a healer,
+-- under Arugal's curse in Shadowfang Keep, 25 Dec 13:27: 517 of its 595
+-- health went to our own dots, demon, Thunder Clap and Multi-Shot). It comes
+-- back by itself, so it is never harmed, only held.
+local function turned(u)
+  return type(u) == "table" and u.in_party and u.is_player and u.hostile and not u.dead or false
+end
+-- What may still be pressed at such a one: it holds, and does no harm to speak of.
+local HOLDS = { ["Polymorph"] = true, ["Fear"] = true, ["Hibernate"] = true, ["Cyclone"] = true, ["Hex"] = true, ["Repentance"] = true,
+                ["Wyvern Sting"] = true, ["Sap"] = true, ["Blind"] = true, ["Hammer of Justice"] = true, ["Seduction"] = true,
+                ["Silence"] = true, ["Counterspell"] = true, ["Spell Lock"] = true }
+
 -- Blows that land on everything around: not pressed next to somebody asleep.
 local AREA = { ["Thunder Clap"] = true, ["Cleave"] = true, ["Whirlwind"] = true, ["Sweeping Strikes"] = true,
                ["Bladestorm"] = true, ["Blade Flurry"] = true, ["Fan of Knives"] = true, ["Consecration"] = true,
                ["Multi-Shot"] = true, ["Explosive Trap"] = true, ["Volley"] = true }
+-- And these too beside one of ours turned against us.
+local WIDE = { ["Arcane Explosion"] = true, ["Cone of Cold"] = true, ["Blizzard"] = true, ["Flamestrike"] = true, ["Dragon's Breath"] = true,
+               ["Blast Wave"] = true, ["Hellfire"] = true, ["Rain of Fire"] = true, ["Seed of Corruption"] = true, ["Shadowflame"] = true,
+               ["Chain Lightning"] = true, ["Thunderstorm"] = true, ["Fire Nova"] = true, ["Magma Totem"] = true, ["Hurricane"] = true,
+               ["Starfall"] = true, ["Typhoon"] = true, ["Swipe (Bear)"] = true, ["Swipe (Cat)"] = true, ["Holy Nova"] = true,
+               ["Mind Sear"] = true, ["Divine Storm"] = true, ["Holy Wrath"] = true, ["Avenger's Shield"] = true, ["Shockwave"] = true,
+               ["Retaliation"] = true, ["Death and Decay"] = true, ["Blood Boil"] = true, ["Pestilence"] = true, ["Howling Blast"] = true }
+local function turned_near(target)
+  for _, u in ipairs(obs.units) do
+    if turned(u) and (u.distance < 12 or target and target.x and (u.x - target.x) ^ 2 + (u.y - target.y) ^ 2 < 144) then return true end
+  end
+  return false
+end
 local function sleeper_near(target)
   for _, u in ipairs(obs.units) do
     if u.hostile and not u.dead and (not target or u.guid ~= target.guid) and
@@ -598,7 +624,9 @@ function M.gain(o, new, old, off)
   return by_value
 end
 
+-- One of ours turned against us is passed over by every policy that asks.
 function M.avoided(o, guid)
+  for _, u in ipairs(o.units or {}) do if u.guid == guid then if turned(u) then return true end break end end
   local till = memory.avoid and memory.avoid[guid]
   return till ~= nil and o.tick < till and till - o.tick < 5000
 end
@@ -733,6 +761,8 @@ function c.cast(name, target, opts)
     end
   end
   if AREA[name] and sleeper_near(type(target) == "table" and target or nil) then return false end
+  if not HOLDS[name] and turned(target) then return false end
+  if (AREA[name] or WIDE[name]) and turned_near(type(target) == "table" and target or nil) then return false end
   if c.waiting or not c.ready(name) then return false end
   if not c.free and not (opts and opts.off_gcd) then return false end
   local s = book[name]
@@ -1476,6 +1506,7 @@ end
 function M.fight(o, e)
   begin(o, e)
   c.burn = burn_state() ~= nil
+  if turned(e) then return true end   -- begin has stopped our swing and called the pet
   if own(e) then
     memory.avoid = memory.avoid or {}
     if not memory.avoid[e.guid] then wb.log("fight: " .. tostring(e.guid) .. " is ours or a friendly pet, not a foe; avoided") end
@@ -2064,12 +2095,29 @@ end
 -- after the last such was seen (one at the edge of sight comes and goes).
 -- memory.pet_heel = { pet, at, tick }: the pet on passive, when last needed,
 -- and the last tick looked at (begin and M.taming both ask).
+-- So too, anywhere, while one of our own group is turned against us: a pet on
+-- defensive bites whoever strikes its master. Our own swing at it ends as well.
 function pet_heel()
+  local ours
+  for _, u in ipairs(obs.units) do if turned(u) and (u.distance or 999) < 60 then ours = u break end end
+  if ours and obs.attacking then
+    for _, u in ipairs(obs.units) do if u.guid == obs.attack_target and turned(u) then wb.stop_attack() break end end
+  end
   local pet = rawget(wb, "pet") and rawget(wb, "pet_mode") and wb.pet()
   if not pet then return end
   local h = type(memory.pet_heel) == "table" and memory.pet_heel or nil
   if h and h.tick == obs.tick then return end
   local near, fought
+  if ours then
+    if not h or h.pet ~= pet then
+      wb.pet_mode("passive")
+      memory.pet_mode = pet
+      wb.log("pet: " .. (ours.name or tostring(ours.guid)) .. " of our group is turned against us: the pet on passive")
+    end
+    if not h or h.pet ~= pet or not h.ours then wb.pet_follow() memory.pet_on = nil end   -- whatever it was at; sent again at our target
+    memory.pet_heel = { pet = pet, at = obs.tick, tick = obs.tick, ours = true }
+    return
+  end
   if outside() then
     for _, u in ipairs(obs.units) do
       if (u.distance or 999) < 100 and far_above(u) then
