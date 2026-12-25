@@ -209,8 +209,15 @@ do
   expect(not reclaimed, "a minute less a tick since the last one seen: still waiting")
   o = body({})
   o.tick = 500 + 240
+  local far
+  wb.move_to = function(x, y) far = { x = x, y = y } return true end
   life.recover(o)
-  expect(reclaimed and has("a minute with none of the other side in sight"), "a full minute with none in sight: up, and said")
+  expect(not reclaimed and has("a minute with none of the other side in sight") and far and far.x < -30,
+         "a full minute with none in sight: first to the point of the reach farthest from the last sighting (east)", far and far.x)
+  o = body({})
+  o.tick, o.x = 500 + 340, -32
+  life.recover(o)
+  expect(reclaimed, "there, 32 yd from the body on the far side: up")
   -- Nobody seen at all: twenty seconds by the body first.
   life = setup()
   memory.life.ghost_at, memory.life.by_players = 500, true

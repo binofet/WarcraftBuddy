@@ -223,6 +223,9 @@ local function recover(obs)
       if unit.hostile and not unit.dead and unit.is_player then foes = foes + 1 end
     end
     if foes > 0 then s.foe_seen = obs.tick end
+    for _, unit in ipairs(obs.units) do          -- where the last one stood: we get up and walk off away from there
+      if unit.hostile and not unit.dead and unit.is_player and unit.x then s.foe_at = { x = unit.x, y = unit.y } break end
+    end
     local quiet = s.foe_seen and obs.tick - s.foe_seen >= 240 or (not s.foe_seen and obs.tick - s.at_body >= 80)
     if not quiet then
       if foes > 0 and not s.foes_said then
@@ -269,11 +272,15 @@ local function recover(obs)
   end
   -- Up by the body after all where we died twice: at the edge of the reach,
   -- the side with the most room, not in their camp again.
-  if not s.spot and (clear(obs.x, obs.y) < 25 or (only_body and s.again3) or (s.by_players and clear(obs.x, obs.y) < 99)) then
+  -- Killed by players: never beside the body, but at the point of the reach
+  -- farthest from where the last of them was seen (Thrall, 24 Dec).
+  local from = s.by_players and type(s.foe_at) == "table" and s.foe_at or nil
+  if not s.spot and (clear(obs.x, obs.y) < 25 or (only_body and s.again3) or (s.by_players and (from or clear(obs.x, obs.y) < 99))) then
     local around = {}
+    local ring = from and 32 or 26
     for i = 0, 11 do
-      local x, y = corpse.x + 26 * math.cos(i * math.pi / 6), corpse.y + 26 * math.sin(i * math.pi / 6)
-      around[#around + 1] = { x = x, y = y, room = clear(x, y) }
+      local x, y = corpse.x + ring * math.cos(i * math.pi / 6), corpse.y + ring * math.sin(i * math.pi / 6)
+      around[#around + 1] = { x = x, y = y, room = from and math.sqrt((x - from.x) ^ 2 + (y - from.y) ^ 2) or clear(x, y) }
     end
     table.sort(around, function(a, b) return a.room > b.room end)
     s.spot = { at = obs.tick }
@@ -1206,6 +1213,36 @@ local function away(obs, from)
   return walk(obs, to, 5) == "going"
 end
 
+-- Risen after a death to players: ground first, not food (Thrall, 24 Dec).
+-- Dunnus (30) rose at half health, sat down to eat where it had died and was
+-- killed "while rest" by the same player within two minutes, twice in an
+-- hour. For two minutes after getting up: 150 yd from where the last of
+-- them was seen, and only then rest. True while walking off. A fight that
+-- comes to us is fought (this stands behind flee, pvp and engage).
+function M.ground_first(obs, s)
+  local r = s.pvp_rose
+  if type(r) ~= "table" or not r.at or obs.tick < r.at or obs.tick - r.at > 2400 or r.map ~= obs.map then s.pvp_rose = nil return false end
+  if r.done or obs.in_combat or obs.tick - r.at > 480 then return false end
+  local dx, dy = obs.x - r.x, obs.y - r.y
+  local d = math.sqrt(dx * dx + dy * dy)
+  if d >= 150 then
+    r.done = true
+    wb.log("150 yd from where the players were: now to rest")
+    return false
+  end
+  d = math.max(d, 1)
+  if not r.said then
+    r.said = true
+    wb.log(string.format("up after a death to players: 150 yd off from %.0f %.0f before any rest", r.x, r.y))
+  end
+  if walk(obs, { map = obs.map, x = r.x + dx / d * 170, y = r.y + dy / d * 170, z = obs.z }, 8) ~= "going" then
+    r.done = true
+    wb.log("no way 150 yd off: resting here")
+    return false
+  end
+  return true
+end
+
 -- Not down to eat or drink with an enemy player in sight within 40 yd: off
 -- away from them first (10 of 34 quick deaths to players came at rest,
 -- Jaina via Thrall, 23 Dec). True while walking off.
@@ -1215,8 +1252,11 @@ local function rest_off(obs, s)
                (memory.errands and type(memory.errands.resting) == "table")
   if need and not obs.in_combat then
     local near
+    -- For ten minutes after players killed us, one in sight at any distance.
+    local wary = type(s.pvp_rose) == "table" and obs.tick >= s.pvp_rose.at and obs.tick - s.pvp_rose.at < 2400
+    local reach = wary and 100 or 40
     for _, u in ipairs(obs.units) do
-      if u.is_player and u.hostile and not u.dead and (u.distance or 99) < 40 and (not near or u.distance < near.distance) then near = u end
+      if u.is_player and u.hostile and not u.dead and (u.distance or 99) < reach and (not near or u.distance < near.distance) then near = u end
     end
     -- Already by a guard (within 30 yd) or at our inn (within 100, where
     -- errands rests and does not walk there): stay; walking off would leave it.
@@ -1306,11 +1346,16 @@ local function live(obs, side)
   if s.died then s.revived = obs.tick end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
   s.crowded, s.ground_said, s.body_said, s.unseen_said = nil, nil, nil, nil
-  s.by_players, s.foes_said, s.foe_seen, s.at_body, s.quiet_said = nil, nil, nil, nil, nil
+  if s.by_players then
+    local at = type(s.foe_at) == "table" and s.foe_at or obs
+    s.pvp_rose = { at = obs.tick, map = obs.map, x = at.x, y = at.y }
+  end
+  s.by_players, s.foes_said, s.foe_seen, s.at_body, s.quiet_said, s.foe_at = nil, nil, nil, nil, nil, nil
   if flee(obs, side) then return "travel" end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
+  if M.ground_first(obs, s) then return "travel" end
   if obs.in_combat then
     -- In combat with nobody in view on us: carry on with the last one, else step away.
     for _, unit in ipairs(obs.units) do
@@ -1470,6 +1515,7 @@ local function witness(obs)
     -- residents): another town of our level for an hour.
     if f and f.players then
       s.by_players = true          -- for the ghost (recover): it looks before it gets up
+      if f.x and f.y and not s.foe_at then s.foe_at = { x = f.x, y = f.y } end
       for _, hub in ipairs(M.side and M.side.hubs or {}) do
         if hub.map == obs.map and math.abs(hub.x - obs.x) < 800 and math.abs(hub.y - obs.y) < 800 then
           -- Two within the hour (Thrall: two days apart is no reason to leave;
@@ -1487,7 +1533,9 @@ local function witness(obs)
             s.hubs[hub.name] = obs.tick + 14400
             s.pvp_deaths[hub.name] = {}
             -- Its ground too, not only the town: quests there wait the hour.
-            quest.contest(obs, hub.x, hub.y, 800, 14400)
+            -- 1,500 yd, not 800: Dunnus died to players 887 and 964 yd from
+            -- Tarren Mill within its closed hour, grazing just past the edge.
+            quest.contest(obs, hub.x, hub.y, 1500, 14400)
             wb.log("killed by players twice near " .. hub.name .. ": another town for an hour")
           end
         end
