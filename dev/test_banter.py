@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Checks of tools/wb_banter.py with a made-up party, log and model: events from log lines only, silence in a
+fight and behind the switch, the rate cap, no line twice, nothing sent but party chat and emotes.
+Run: python3 -B dev/test_banter.py"""
+import json, os, sys, tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
+import wb_banter as B
+
+bad = 0
+
+
+def expect(ok, what, got=''):
+    global bad
+    print('ok   ' if ok else 'WRONG', what, '' if ok else got)
+    if not ok:
+        bad += 1
+
+
+NAMES = ['Tanka', 'Heala', 'Maga', 'Roga', 'Hunta']
+CLASS = {'Tanka': 'Warrior', 'Heala': 'Priest', 'Maga': 'Mage', 'Roga': 'Rogue', 'Hunta': 'Hunter'}
+
+
+def party(answers=None, **cfg):
+    tmp = tempfile.mkdtemp()
+    logf = os.path.join(tmp, 'p.log')
+    open(logf, 'w').write('00:00:00.000 INF Tanka: lua: DG 1.0 boss down Old History\n')
+    c = {'wb': 'none', 'home': os.path.join(tmp, 'banter'), 'model': 'm', 'endpoint': 'http://127.0.0.1:1/v1', 'seconds_between_lines': 0}
+    c.update(cfg)
+    p = B.Party(c, 'p', {'log': logf, 'members': NAMES})
+    p.sent, p.asked, p.combat = [], [], set()
+
+    def ctl(name, *args, timeout=8):
+        if args[0] not in B.CTL:
+            raise ValueError(args[0])
+        p.sent.append((name,) + args)
+        if args[0] == 'status':
+            return 'level=20\nrace=Human\nclass=%s\n' % CLASS[name]
+        if args[0] == 'obs':
+            return 'in_combat=%d rooted=0 dead=0\n' % (1 if name in p.combat else 0)
+        if args[0] == 'chat':
+            return 'seq=3\n1\t0\twhisper\tStranger\ta secret\n2\t0\tparty\tHeala\tmana\n3\t0\temote\tMaga\tcheers\n' if p.since is not None else 'seq=0\n'
+        return 'sent\n'
+    p.ctl = ctl
+    queue = list(answers or [])
+
+    def ask(name, e, before):
+        p.asked.append((name, e['kind'], before, p.messages(name, e, before)))
+        if not queue:
+            return 'Line %d from %s' % (len(p.asked), name)
+        a = queue.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+    p.ask = ask
+    p.logf = logf
+    return p
+
+
+def write(p, *rows):
+    with open(p.logf, 'a') as f:
+        for r in rows:
+            f.write('12:00:00.000 INF %s\n' % r)
+
+
+def said(p):
+    return [s for s in p.sent if s[1] in ('party', 'emote')]
+
+
+M = {n.lower(): n for n in NAMES}
+# 1. Events from the log's own lines; other characters and other lines are nothing.
+e = B.parse('01:02:03.004 INF Tanka: lua: DG 55.0 boss down Hamhock', M)
+expect(e and e['kind'] == 'boss' and 'Hamhock' in e['fact'], 'a boss down line is an event', e)
+e = B.parse('01:02:03.004 INF Roga: lua: DG 55.0 died', M)
+expect(e and e['kind'] == 'died' and e['who'] == 'Roga', 'a death is an event, by whom', e)
+expect(B.parse('01:02:03.004 INF Tanka: lua: DG 55.0 tank story (roga died): rage 0', M) is None, 'a tank story is no second death')
+expect(B.parse('01:02:03.004 INF Other: lua: DG 55.0 died', M) is None, 'another party\'s line is nothing')
+expect(B.parse('01:02:03.004 INF Maga: level 20 -> 21', M)['level'] == 21, 'a level')
+expect(B.parse('01:02:03.004 INF Heala: lua: roll: need on Staff of Tests', M)['item'] == 'Staff of Tests', 'a need roll')
+expect(B.parse('01:02:03.004 INF Heala: lua: roll: greed on Moss Agate', M) is None, 'a greed roll is nothing')
+e = B.parse('01:02:03.004 INF Tanka: lua: DG 9.0 fight 3 over seconds=75.0 hp=0.20 most=4', M)
+expect(e['kind'] == 'close' and '20%' in e['fact'], 'a long fight ended low is a close call', e)
+expect(B.parse('01:02:03.004 INF Tanka: lua: DG 9.0 fight 3 over seconds=12.0 hp=0.90 most=1', M)['weight'] == 0, 'an easy fight is not worth a word')
+
+# 2. The log is read from its end: history is never spoken of.
+p = party()
+p.tick(1000)
+expect(not p.asked and not p.queue, 'the first pass starts at the log\'s end', p.queue)
+
+# 3. A boss down: one line, one or two answers, each one request, all in party chat.
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+expect(len(p.asked) == 3 and len(said(p)) == 3 and all(s[1] == 'party' for s in said(p)), 'a boss down: a line and two answers', said(p))
+expect(p.asked[1][2] and p.asked[1][2][0] == p.asked[0][0], 'the answer is to the one who spoke', p.asked[1][2])
+expect(len({a[0] for a in p.asked}) == 3, 'three different voices', [a[0] for a in p.asked])
+text = json.dumps(p.asked[0][3])
+expect('Hamhock' in text and 'Old History' not in text, 'the prompt carries the event and no history')
+expect('a secret' not in json.dumps(p.asked[-1][3]) and 'Stranger' not in json.dumps(p.asked[-1][3]), 'a whisper never reaches a prompt')
+expect(all(s[1] in B.CTL for s in p.sent), 'nothing sent but chat, status, obs, party, emote', p.sent)
+
+# 4. The rate: nothing more within the minute, however much happens.
+write(p, 'Maga: level 20 -> 21')
+p.tick(1030)
+expect(len(p.asked) == 3, 'no second exchange within a minute', len(p.asked))
+p.tick(1075)
+expect(len(p.asked) == 5 and p.asked[3][0] != 'Maga' and p.asked[4][0] == 'Maga', 'a level: another opens, the one it is about answers', [a[0] for a in p.asked[3:]])
+
+# 5. Never in a fight: by the log, and by the speaker's own observation.
+p = party(); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 fight 4 size=3 of 3 plan=far first=Thing', 'Roga: lua: DG 61.0 died')
+p.tick(1010)
+expect(not p.asked, 'a death in a fight: nothing said while it is on')
+write(p, 'Tanka: lua: DG 70.0 fight 4 over seconds=20.0 hp=0.80 most=3')
+p.tick(1012)
+expect(not p.asked, 'nor in the first seconds after it')
+p.tick(1020)
+expect(len(p.asked) == 2 and p.asked[0][0] != 'Roga' and p.asked[1][0] == 'Roga', 'then one speaks of it and the dead one answers', [a[0] for a in p.asked])
+p = party(); p.tick(1000)
+p.combat = set(NAMES)
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+expect(not p.asked and len(p.queue) == 1, 'all in combat by their own observation: kept for later, nothing asked', p.asked)
+p = party(); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+real = p.ask
+p.ask = lambda n, e, b: (p.combat.update(NAMES), real(n, e, b))[1]
+p.tick(1010)
+expect(len(p.asked) == 1 and not said(p), 'a fight that began while the model thought: the line is not said', said(p))
+
+# 6. The switch: no request, no line, and nothing saved up for later.
+p = party(); p.tick(1000)
+os.makedirs(p.cfg['home'], exist_ok=True)
+open(p.switch, 'w').close()
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+expect(not p.asked and not said(p), 'switched off: no request and no line')
+os.remove(p.switch)
+p.tick(1020)
+expect(not p.asked, 'switched on again: what happened meanwhile is not brought up')
+write(p, 'Tanka: lua: DG 60.0 boss down Targorr')
+p.tick(1030)
+expect(len(p.asked) == 3, 'and the next event is spoken of', len(p.asked))
+
+# 7. The model slow or down: silence and a back-off, nothing raised.
+p = party(answers=[TimeoutError('timed out')]); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+expect(len(p.asked) == 1 and not said(p) and p.down_until > 1010, 'the model down: silence, and a wait before the next request')
+write(p, 'Tanka: lua: DG 60.0 boss down Targorr')
+p.tick(1030)
+expect(len(p.asked) == 1, 'no request during the wait')
+
+# 8. No line twice; SILENT is silence; a line never opens like a command; mentions of a model are dropped.
+p = party(answers=['Big ugly ogre, that one.', 'SILENT']); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+expect(len(said(p)) == 1 and len(p.asked) == 2, 'SILENT ends the exchange', said(p))
+p.queue.append({'kind': 'boss', 'who': 'Tanka', 'weight': 5, 'fact': 'x', 'at': 1100})
+p.ask = lambda n, e, b: 'That one, big ugly ogre!'
+p.exchange(1100)
+expect(len(said(p)) == 1, 'the same words again are dropped', said(p))
+expect(B.clean('.server shutdown 1', 'Roga', 110)[0] == 'server shutdown 1', 'a leading dot is cut', B.clean('.server shutdown 1', 'Roga', 110))
+expect(B.clean('/g hello', 'Roga', 110)[0] == 'g hello', 'a leading slash is cut')
+expect(B.clean('As an AI I cannot', 'Roga', 110)[0] is None, 'a line about being a model is dropped')
+expect(B.clean('<think>hm</think>\nRoga: "Nice pull."\nEMOTE cheer', 'Roga', 110) == ('Nice pull.', 'cheer'), 'thinking, the name and quotes are cut; the emote is read', B.clean('<think>hm</think>\nRoga: "Nice pull."\nEMOTE cheer', 'Roga', 110))
+expect(B.clean('Fine.\nEMOTE explode', 'Roga', 110) == ('Fine.', None), 'an emote off the list is nothing')
+expect(len(B.clean('word ' * 60, 'Roga', 110)[0]) <= 110, 'a long line is cut')
+
+# 9. Emotes only when switched on; --dry says nothing in the game.
+p = party(answers=['Down he goes.\nEMOTE cheer', 'SILENT'], emotes=True); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+expect([s[1] for s in said(p)] == ['party', 'emote'] and said(p)[1][2] == 'cheer', 'an emote from the list is sent when emotes are on', said(p))
+p = party(answers=['Down he goes.\nEMOTE cheer', 'SILENT']); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+expect([s[1] for s in said(p)] == ['party'], 'no emote when they are off', said(p))
+p = party(dry=True); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+expect(len(p.asked) == 3 and not said(p), 'dry: asked, nothing said in the game', said(p))
+
+# 10. What was lived is kept and shapes the voice; a long drink takes three lines of it.
+p = party(); p.tick(1000)
+write(p, 'Roga: lua: DG 61.0 died', 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+q = B.Party(p.cfg, 'p', {'log': p.logf, 'members': NAMES})
+expect(q.led['chars']['Roga'].get('deaths') == 1 and q.led['bosses'] == ['Hamhock'] and len(q.led['said']) == 3, 'the ledger survives a restart', q.led)
+q.ctl = p.ctl
+expect('has died 1 time' in q.persona('Roga') and 'Hamhock' in q.persona('Roga') and 'rogue' in q.persona('Roga'), 'the persona tells class and what was lived', q.persona('Roga'))
+open(p.book, 'w').write('[1, 2]')
+q = B.Party(p.cfg, 'p', {'log': p.logf, 'members': NAMES})
+expect(q.led['said'] == [] and q.led['chars'] == {}, 'a ledger of another shape starts a new one')
+p = party(); p.tick(1000)
+row = 'Maga: lua: behind: 31 yards from the leader, drinking or eating (orders ready); at 1 2, leader at 3 4'
+write(p, row, row)
+p.tick(1005)
+expect(not p.queue and not p.asked, 'two drinking lines are nothing')
+write(p, row)
+p.tick(1010)
+expect(len(p.asked) == 2 and p.asked[0][1] == 'long_drink' and p.asked[1][0] == 'Maga', 'three within a minute and a half: a long drink, and the drinker answers', p.asked)
+
+# 11. This program refuses to send anything else.
+p = party()
+try:
+    B.Party.ctl(p, 'Tanka', 'brain', 'input', 'x')
+    expect(False, 'a brain command is refused')
+except ValueError:
+    expect(True, 'a brain command is refused')
+
+if bad:
+    raise SystemExit('%d wrong' % bad)
