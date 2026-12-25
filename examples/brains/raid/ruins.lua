@@ -350,6 +350,17 @@ function M.crystals(obs, boss, stop, how)
       for _, name in ipairs(mine or {}) do if camp.known(name) then have = have or name end end
       how.say(string.format("weak to %s: I cast %s", school, have or "(none of it) what I have"))
     end
+    -- The burn (raid.lua presses it while memory.burn_until runs) in the first weakness whose
+    -- school this one has, a blade or hunter in the first of all: a fire weakness took fifteen
+    -- points off him in thirty-seven seconds where the others took ten (25 Dec 11:22). His
+    -- leader is dead by then and calls nothing, so each sets its own, once in five minutes.
+    local has = not OF.casts[obs.class or 0]
+    for _, name in ipairs(mine or {}) do has = has or camp.known(name) ~= nil and camp.known(name) ~= false end
+    local b = memory.oss_burnt
+    if has and (not b or obs.tick < b or obs.tick - b > 1200) then
+      memory.oss_burnt, memory.burn_until = obs.tick, obs.tick + 120
+      how.say(string.format("BURN in his %s weakness", school))
+    end
     if mine and boss.distance and boss.distance <= 30 and not obs.moving then
       for _, name in ipairs(mine) do
         if camp.known(name) and camp.press(obs, name, boss.guid) then return true end
