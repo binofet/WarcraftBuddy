@@ -524,13 +524,14 @@ local function talk_to(obs, unit)
     -- "Going" without a step for fifteen seconds: up on a ledge we cannot climb
     -- (Dunfay stood 40% of a window under Ebru and Nalpak at the Wailing Caverns).
     local pin = q.talk_pin
-    if walked ~= "going" or obs.moving or not pin or pin.guid ~= unit.guid then
-      q.talk_pin = { guid = unit.guid, tick = obs.tick }
+    -- Only while we ask for it: after a fight or a meal between, it begins anew.
+    if walked ~= "going" or obs.moving or not pin or pin.guid ~= unit.guid or obs.tick - (pin.seen or 0) > 4 then
+      q.talk_pin = { guid = unit.guid, tick = obs.tick, seen = obs.tick }
     elseif obs.tick - pin.tick > 60 then
       wb.log("cannot reach " .. (unit.name or "a quest giver") .. " to talk: later")
       q.skip[unit.guid], q.talk_pin = obs.tick + 2400, nil
       return false
-    end
+    else pin.seen = obs.tick end
     return walked == "going"
   end
   if pending(obs) then return true end
@@ -688,8 +689,25 @@ function M.reach(obs)
   return obs.level + 1 - math.min(beaten, 3)
 end
 
+-- Whether a creature's people are friends of ours: asked once a faction in five
+-- minutes (reputation moves slowly), since fair() is asked for every unit.
+local kinfolk = {}
+local function townsfolk(obs, unit)
+  if unit.hostile or not unit.faction or not rawget(wb, "friendly") then return false end
+  local k = kinfolk[unit.faction]
+  if not k or obs.tick < k.at or obs.tick - k.at > 1200 then
+    k = { at = obs.tick, yes = wb.friendly(unit.faction) and true or false }
+    kinfolk[unit.faction] = k
+  end
+  return k.yes
+end
+
 function M.fair(obs, unit)
   if unit.dead or unit.is_player or unit.npc_flags ~= 0 then return false end
+  -- Not our own townspeople: without an errand of theirs they looked like any
+  -- lone creature. Elnsyn (20) took on Hargin Mundar in Menethil, and each such
+  -- one held it up to half a minute, by the givers it had come for (25 Dec).
+  if townsfolk(obs, unit) then return false end
   if math.floor(unit.unit_flags / 2) % 2 == 1 or math.floor(unit.unit_flags / 256) % 2 == 1 then return false end
   -- Another's kill, unless it is ours too (flag 8). One standing about unhurt
   -- with the flag still on pays nothing either, but its replacement will: see choose().
@@ -2131,13 +2149,13 @@ local function offered(obs, go)
   local state = go(obs, q.givers[best], 6)
   -- "Going" without a step for fifteen seconds: out of reach (Dunfay, Ebru's ledge).
   local pin = q.offer_pin
-  if state ~= "going" or obs.moving or not pin or pin.entry ~= best then
-    q.offer_pin = { entry = best, tick = obs.tick }
+  if state ~= "going" or obs.moving or not pin or pin.entry ~= best or obs.tick - (pin.seen or 0) > 4 then
+    q.offer_pin = { entry = best, tick = obs.tick, seen = obs.tick }
   elseif obs.tick - pin.tick > 60 then
     wb.log("cannot reach " .. (q.givers[best].name or "a quest giver") .. " for its quests: later")
     q.called[best], q.offer_pin = obs.tick + 2400, nil
     return false
-  end
+  else pin.seen = obs.tick end
   if state == "going" then return true end
   q.called[best] = obs.tick + 1200
   return true
@@ -2160,6 +2178,8 @@ function M.at_hand(obs)
   end
   return n
 end
+
+M.offered = offered   -- for dev/brain-checks/townsfolk.lua
 
 -- A town's offers, for whoever has just come to it: the known ones first, then
 -- a look round for more. False when the log is full enough or all has been seen.
