@@ -6096,6 +6096,22 @@ local function keep_off(obs)
   -- 185 yards from Honor Hold's guard post; the leader held on a hill short
   -- of it, the hunter walked the last 215 yards alone and died to eight
   -- buzzards, and the guards struck the four).
+  -- The same for a tame stop just left (the wait there over, the stop off
+  -- the list) within ten minutes: its place is remembered as bad. (The same
+  -- party, 10:18:15 "at the beasts" at the same place a second time,
+  -- 10:19:40 the Gryphon Rider Guard 50 yards off, 10:20:46 "fights us".)
+  do
+    local tl = memory.tame_last
+    if type(tl) == "table" and type(tl.x) == "number" and type(tl.y) == "number" and type(tl.tick) == "number" and tl.map == obs.map and
+       obs.tick >= tl.tick and obs.tick - tl.tick < 2400 and (tl.x - worst.x) ^ 2 + (tl.y - worst.y) ^ 2 < 250 * 250 then
+      if type(memory.tame_bad) ~= "table" then memory.tame_bad = {} end
+      table.insert(memory.tame_bad, { x = tl.x, y = tl.y, map = obs.map })
+      if #memory.tame_bad > 4 then table.remove(memory.tame_bad, 1) end
+      memory.tame_last = nil
+      say(obs, string.format("the beasts at %.0f %.0f we stood at lie by %s (level %s), far above our %d: no stop there again", tl.x, tl.y,
+                             worst.name or tostring(worst.entry), type(worst.level) == "number" and worst.level > 0 and tostring(worst.level) or "?", obs.level))
+    end
+  end
   do
     local prev, st, n = nil, memory.shop, 0
     while type(st) == "table" and n < 12 do
@@ -6293,6 +6309,7 @@ function lead(obs, foes)
       hold = (waited < 240 or at_it) and waited < 1200
       if not memory.shop.tame_said then
         memory.shop.tame_said = true
+        memory.tame_last = { x = memory.shop.x, y = memory.shop.y, map = obs.map, tick = obs.tick }   -- for keep_off, once the stop is off the list
         say(obs, "at the beasts: waiting for " .. tamer .. " to tame one, five minutes at most")
       end
     end
