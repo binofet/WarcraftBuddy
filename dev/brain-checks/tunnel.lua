@@ -112,7 +112,7 @@ local KEEP = { map = 0, x = -8332, y = 394 }      -- its height not known: ours,
 local sent_z
 local function keep(top)
   wb.path = function(x, y, z)
-    if z > 125 and z < 140 and top then return { points = { { -8465, 419, 113.8 }, { x, y, 122 } }, length = 1 } end
+    if z > 120 and top then return { points = { { -8465, 419, 113.8 }, { x, y, 122 } }, length = 1 } end
     if z > 50 and z < 80 then return { points = { { -8789, 1173, 89.6 }, { -8554, 850, 59.5 }, { x, y, 59.5 } }, length = 1 } end
     return nil, "the destination is not on walkable ground"
   end
