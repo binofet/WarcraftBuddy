@@ -268,7 +268,8 @@ def parse(row, members):
         g = pat.match(text)
         if not g:
             continue
-        e = {'kind': kind, 'who': who, 'weight': weight, 'fact': ''}
+        clock = re.search(r'\bDG ([\d.]+) ', m[3][:40])
+        e = {'kind': kind, 'who': who, 'weight': weight, 'fact': '', 't': float(clock[1]) if clock else None}
         if kind == 'fight_start':
             e['first'] = g[4]                        # its "of N" is who might come, not who came
         elif kind == 'fight_over':
@@ -387,11 +388,14 @@ class Party:
         """All that may be said as fact about this moment: the event, the fight it happened in, the healer's mana, loot rolled on."""
         out = [e['fact']]
         f = e.get('fight')                           # the event's own fight, not whichever came last
+        if e['kind'] == 'boss' and f and f['first'] == e['boss'] and None not in (e.get('t'), f.get('t')) and e['t'] > f['t']:
+            out[0] = 'The party just killed the boss %s, %d seconds into the fight.' % (e['boss'], e['t'] - f['t'])
         if f and 'over' in f:
             row = 'The fight it happened in: %sthe first enemy %s' % ('' if not f['size'] else 'one enemy at a time, ' if f['size'] == 1 else 'up to %d enemies at once, ' % f['size'], f['first'])
             if f.get('seconds') is not None:
                 hp = f.get('hp') or 0
-                row += '; it took %d seconds and the tank ended it %s' % (f['seconds'], 'in good health' if hp >= 0.8 else 'bruised' if hp >= 0.5 else 'badly hurt' if hp >= 0.25 else 'nearly dead')
+                # A boss's fight may go on without the boss, or have begun with others: its length is not the boss's (46 s, told as 216).
+                row += '; %sthe tank ended it %s' % ('' if e['kind'] == 'boss' else 'it took %d seconds and ' % f['seconds'], 'in good health' if hp >= 0.8 else 'bruised' if hp >= 0.5 else 'badly hurt' if hp >= 0.25 else 'nearly dead')
                 now_hp = hp < 0.8 and f.get('tank') and re.search(r'health=(\d+)/(\d+)', self.ctl(f['tank'], 'obs'))
                 if now_hp and int(now_hp[2]) and int(now_hp[1]) / int(now_hp[2]) >= 0.8:   # healed by the time it is spoken of: not hurt any more
                     row += ', and is in good health now'
@@ -462,10 +466,10 @@ class Party:
         kind, who = e['kind'], e['who']
         if kind == 'fight_start':
             self.fighting = now
-            self.fight = {'size': 0, 'first': e['first'], 'deaths': []}
+            self.fight = {'size': 0, 't': e.get('t'), 'first': e['first'], 'deaths': []}
             f = self.fought                          # the log ends a fight and begins it again with the same enemy: one fight to a viewer
             if f and f.get('seconds') is not None and now - f['over'] < 6 and f['first'] == e['first']:
-                self.fight.update(before=f['seconds'] + now - f['over'], deaths=list(f['deaths']), size=f['size'])
+                self.fight.update(before=f['seconds'] + now - f['over'], deaths=list(f['deaths']), size=f['size'], t=f.get('t'))
             return
         if kind == 'died':
             f = self.fight or (self.fought if self.fought and now - self.fought['over'] < 15 else None)
@@ -622,7 +626,7 @@ class Party:
                  'a plain wish about what comes next.\n'
                  'A line may never hold, in any wording: what you or anyone did in the fight (spells, hits, damage, healing, who did most); '
                  'anyone\'s health or mana unless a fact gives it; the order things died in; any earlier fight, run or day, or a comparison with one: '
-                 'you remember none, so nobody does a thing "again" or "as always", and nothing is "another one", "as usual" or "the fastest"; a pet or a demon; what kind the enemies were; he or she for one of the party.\n'
+                 'you remember none, so nobody does a thing "again" or "as always", and nothing is "another one", "as usual" or "the fastest", nor the "first" or "last" of the run; a pet or a demon; what kind the enemies were; he or she for one of the party.\n'
                  'Lines of the right shape, about another party (do not reuse their words or names): %s.\n'
                  'Never repeat or rephrase a line already said. If you have nothing worth saying, or nothing new, answer with the single word SILENT and nothing else: never explain why.'
                  % (self.persona(name), party, self.cfg.get('max_line_chars', 110), ' / '.join(shown)))
