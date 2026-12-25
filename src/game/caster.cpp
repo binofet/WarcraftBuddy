@@ -7,7 +7,8 @@ namespace {
 
 constexpr size_t kKeep = 128;
 constexpr uint64_t kAnswerTimeoutMs = 15000;
-constexpr uint32_t kTargetItem = 0x10, kTargetUnit = 0x2, kTargetDestination = 0x40, kTargetObject = 0x800;
+constexpr uint32_t kTargetItem = 0x10, kTargetUnit = 0x2, kTargetDestination = 0x40, kTargetObject = 0x800, kTargetTradeItem = 0x1000;
+constexpr uint64_t kTradeSlotNotTraded = 6;
 
 void write_packed(Writer& w, uint64_t guid) {
   uint8_t mask = 0, bytes[8];
@@ -91,7 +92,7 @@ void Caster::expire(uint64_t now_ms) {
     if (!p.pending()) continue;
     uint64_t allowed = kAnswerTimeoutMs + (p.stage == Press::Stage::started ? p.cast_time_ms : 0);
     if (now_ms - p.pressed_ms > allowed) {
-      p.note = "no answer from the server";
+      p.note = p.target.trade_slot ? "held by the server until both sides accept the trade" : "no answer from the server";
       resolve(p, Press::Stage::unknown, now_ms);
     }
   }
@@ -145,10 +146,11 @@ uint64_t Caster::press_any(uint32_t spell, const SpellTarget& target, uint64_t n
   else w.u8(p.wire_id).u32(spell).u8(0);
   // A guid in the item range is an item we hold (a weapon to imbue or poison).
   bool at_item = (target.unit >> 48) == 0x4000;
-  uint32_t mask = (at_item ? kTargetItem : target.unit ? kTargetUnit : target.object ? kTargetObject : 0) |
+  uint32_t mask = (target.trade_slot ? kTargetTradeItem : at_item ? kTargetItem : target.unit ? kTargetUnit : target.object ? kTargetObject : 0) |
                   (target.has_destination ? kTargetDestination : 0);
   w.u32(mask);
-  if (target.unit) write_packed(w, target.unit);
+  if (target.trade_slot) write_packed(w, kTradeSlotNotTraded);   // The slot's number stands where the guid would.
+  else if (target.unit) write_packed(w, target.unit);
   else if (target.object) write_packed(w, target.object);
   if (target.has_destination) {
     w.u8(0);  // Not on a transport.
