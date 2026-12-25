@@ -7,17 +7,18 @@ function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/"
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 
--- how: class, book (names), items, mana (0..1), pet, auras (names on us), friends (units)
+-- how: class, book (names), items, mana (0..1), pet, auras (names on us), friends (units),
+-- power (rage or energy as the client gives it), combo (points on the enemy)
 local function world(how)
   inc, memory = { bars = false }, how.memory or {}
   local names, book, ids = {}, {}, {}
   local all = { "Fireball", "Auto Shot", "Shadow Bolt", "Smite", "Lightning Bolt", "Wrath" }
   for _, n in ipairs(how.book or {}) do all[#all + 1] = n end
-  for i, n in ipairs(all) do names[500 + i] = n ids[n] = 500 + i book[i] = { id = 500 + i, name = n, level = 60 } end
+  for i, n in ipairs(all) do names[500 + i] = n ids[n] = 500 + i book[i] = { id = 500 + i, name = n, level = 60, passive = n == "Stance Mastery" } end
   -- Use spells of items: 900.. trinkets and elixirs (an aura), 950.. give mana (effect 30).
-  local USE = { [900] = "Mind Quickening", [901] = "Ephemeral Power", [902] = "PvP Trinket", [910] = "Greater Arcane Elixir", [911] = "Shadow Power",
+  local USE = { [900] = "Mind Quickening", [901] = "Ephemeral Power", [902] = "PvP Trinket", [910] = "Greater Arcane Elixir", [911] = "Shadow Power", [912] = "Greater Agility",
                 [950] = "Restore Mana", [951] = "Replenish Mana" }
-  local KIND = { [13454] = { class = 0, subclass = 2, use_spell = 910 }, [9264] = { class = 0, subclass = 2, use_spell = 911 },
+  local KIND = { [13454] = { class = 0, subclass = 2, use_spell = 910 }, [13452] = { class = 0, subclass = 2, use_spell = 912 }, [9264] = { class = 0, subclass = 2, use_spell = 911 },
                  [13444] = { class = 0, subclass = 1, use_spell = 950 }, [8008] = { class = 0, subclass = 0, use_spell = 951 } }
   local pressed, used, logs, cool, presses = {}, {}, {}, {}, {}
   local now = 0
@@ -30,7 +31,7 @@ local function world(how)
       return { name = n, cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 30, range_friend = 40, range_min = 0,
                effects = { i >= 950 and 30 or 6, 0, 0 }, points = { i == 950 and 1800 or i == 951 and 1100 or 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } }
     end,
-    creature = function() return { type = 7, rank = 0 } end, pet = function() return how.pet end, combo_points = function() return 0 end,
+    creature = function() return { type = 7, rank = 0 } end, pet = function() return how.pet end, combo_points = function() return how.combo or 0 end,
     cooldown = function(id) return cool[id] and cool[id] > now and (cool[id] - now) / 4 or 0 end,
     mounted = function() return false end, channeling = none,
     auras = function(g) local t = {} if g == nil or g == "me" then for i, n in ipairs(how.auras or {}) do for id, name in pairs(names) do if name == n then t[#t + 1] = { spell = id, mine = true } end end end end return t end,
@@ -53,7 +54,7 @@ local function world(how)
     local units = { foe }
     for _, f in ipairs(how.friends or {}) do units[#units + 1] = f end
     mana = mana or how.mana or 1
-    return { guid = "me", class = how.class, tick = t, time = t / 4, level = 60, health = 3000, max_health = 3000, power = 4000 * mana, max_power = 4000,
+    return { guid = "me", class = how.class, tick = t, time = t / 4, level = 60, health = 3000, max_health = 3000, power = how.power or 4000 * mana, max_power = how.power and 1000 or 4000,
              power_type = how.class == 3 and 0 or 0, base_mana = 1000, x = 0, y = 0, z = 0, in_combat = true, units = units, auras = {}, presses = presses,
              items = {}, moving = false, party = {} }
   end
@@ -231,5 +232,54 @@ do
   class.burn(o(1), 20)
   for t = 2, 40 do class.fight(o(t), foe) end
   expect(not has(pressed, "Mind Blast") and not has(pressed, "Smite"), "a priest without Shadowform in a burn: its mana is still for heals", table.concat(pressed, ", "))
+end
+-- The melee classes: the enemy at 3 yards.
+do
+  -- A warrior in Battle Stance with Stance Mastery: Berserker Stance, then Recklessness, then the rows.
+  local cds = { ["Recklessness"] = true, ["Death Wish"] = true, ["Bloodrage"] = true, ["Berserker Rage"] = true }
+  local book = { "Recklessness", "Death Wish", "Bloodrage", "Berserker Rage", "Battle Stance", "Berserker Stance", "Defensive Stance", "Stance Mastery", "Heroic Strike" }
+  local class, o, foe, pressed, used, logs = world({ class = 1, book = book, burns = cds, at = 3, power = 300, auras = { "Battle Stance" } })
+  class.burn(o(1), 20)
+  expect(has(logs, "Bloodrage, Berserker Rage, Death Wish"), "a warrior: the first line names its rows", logs[#logs])
+  for t = 2, 40 do class.fight(o(t), foe) end
+  expect(has(pressed, "Berserker Stance") and not has(pressed, "Recklessness"), "Recklessness wants Berserker Stance: the stance is pressed first", table.concat(pressed, ", "))
+  expect(has(pressed, "Death Wish") and has(pressed, "Bloodrage") and has(pressed, "Berserker Rage"), "and Death Wish, Bloodrage and Berserker Rage from the rows", burnt(logs))
+  -- In the stance already: Recklessness itself.
+  class, o, foe, pressed, used, logs = world({ class = 1, book = book, burns = cds, at = 3, power = 300, auras = { "Berserker Stance" } })
+  class.burn(o(1), 20)
+  for t = 2, 40 do class.fight(o(t), foe) end
+  expect(count(pressed, "Recklessness") == 1 and has(logs, "BURN: Recklessness"), "in Berserker Stance: Recklessness, once", table.concat(pressed, ", "))
+  -- Tanking: no Death Wish, no Recklessness, no leaving the stance.
+  class, o, foe, pressed, used, logs = world({ class = 1, book = book, burns = cds, at = 3, power = 300, auras = { "Defensive Stance" },
+    friends = { { guid = "heal", class = 5, is_player = true, hostile = false, dead = false, distance = 12, in_party = true, max_power = 5000, health = 1, max_health = 1, x = 0, y = 12, z = 0 } } })
+  class.burn(o(1), 20)
+  for t = 2, 40 do class.fight(o(t), foe) end
+  expect(not has(pressed, "Death Wish") and not has(pressed, "Recklessness") and not has(pressed, "Berserker Stance"), "a warrior tanking: neither Death Wish nor Recklessness, and its stance kept", table.concat(pressed, ", "))
+  expect(has(pressed, "Bloodrage") and has(pressed, "Berserker Rage"), "but Bloodrage and Berserker Rage, which cost it no armour", table.concat(pressed, ", "))
+  -- A rogue: the rows; Cold Blood only with the points of a full Eviscerate.
+  local rb = { "Adrenaline Rush", "Blade Flurry", "Cold Blood", "Sinister Strike", "Eviscerate" }
+  local rc = { ["Adrenaline Rush"] = true, ["Blade Flurry"] = true, ["Cold Blood"] = true }
+  class, o, foe, pressed, used, logs = world({ class = 4, book = rb, burns = rc, at = 3, power = 30, combo = 1 })
+  class.burn(o(1), 20)
+  for t = 2, 40 do class.fight(o(t), foe) end
+  expect(has(pressed, "Adrenaline Rush") and has(pressed, "Blade Flurry") and not has(pressed, "Cold Blood"), "a rogue at one point: Adrenaline Rush and Blade Flurry, Cold Blood kept", table.concat(pressed, ", "))
+  class, o, foe, pressed, used, logs = world({ class = 4, book = rb, burns = rc, at = 3, power = 90, combo = 5 })
+  class.burn(o(1), 20)
+  for t = 2, 40 do class.fight(o(t), foe) end
+  expect(count(pressed, "Cold Blood") == 1 and has(pressed, "Eviscerate"), "at five points: Cold Blood, once, and the Eviscerate it is for", table.concat(pressed, ", "))
+  expect(not has(pressed, "Adrenaline Rush"), "with energy to spare: no Adrenaline Rush yet", table.concat(pressed, ", "))
+  class, o, foe, pressed, used, logs = world({ class = 4, book = rb, burns = rc, at = 3, power = 90, combo = 5 })
+  for t = 1, 40 do class.fight(o(t), foe) end
+  expect(not has(pressed, "Cold Blood"), "no burn: Cold Blood is not pressed", table.concat(pressed, ", "))
+  -- A paladin.
+  class, o, foe, pressed, used, logs = world({ class = 2, book = { "Avenging Wrath", "Righteous Fury" }, burns = { ["Avenging Wrath"] = true }, at = 3, auras = { "Righteous Fury" } })
+  class.burn(o(1), 20)
+  for t = 2, 40 do class.fight(o(t), foe) end
+  expect(burnt(logs) == "Avenging Wrath", "a paladin, tanking or not: Avenging Wrath", burnt(logs))
+  -- A melee elixir.
+  class, o, foe, pressed, used, logs = world({ class = 4, at = 3, power = 90, items = { { guid = "m1", entry = 13452 } } })
+  class.burn(o(1), 20)
+  for t = 2, 40 do class.fight(o(t), foe) end
+  expect(table.concat(used, " ") == "m1", "a rogue carrying Elixir of the Mongoose drinks it, once", table.concat(used, " "))
 end
 if bad > 0 then error(bad .. " wrong") end
