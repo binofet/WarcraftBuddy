@@ -751,6 +751,16 @@ function M.over(obs, boss, c, weak, how)
   if leg and d and (c.guid ~= leg.guid or d <= M.LONG_END) then leg = nil end
   memory.long_leg = leg
   local over = false
+  -- The second trial, on the same half: nobody but the tanks at all on such a leg. With the measure
+  -- alone he went 80 yards in forty-two seconds (25 Dec 16:09:36), and with the leading tank stunned
+  -- by his winds he went through three damage dealers (16:21:47).
+  if leg and how.stop then
+    if memory.leg_over ~= true then how.say("a long leg: only his tanks strike until he is within forty yards of the next") end
+    memory.leg_over = true
+    if (obs.casting_spell or 0) ~= 0 then wb.cancel(obs.casting_spell) end
+    if obs.attacking then wb.stop_attack() end
+    return true
+  end
   if opening then leg = memory.woke end
   if leg and boss.target and how.tanked(boss.target) then
     local list = how.threat(boss.guid)

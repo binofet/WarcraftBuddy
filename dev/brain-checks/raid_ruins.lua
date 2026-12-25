@@ -102,6 +102,11 @@ do   -- On a long leg nobody passes four fifths of his tank's threat.
   expect(not leg(14, 60, 950, "mage"), "at one who is no tank: that is the other rule's")
   expect(not leg(15, 60, 950, nil, 9) and not leg(16, 60), "an old list, or none: nobody is held")
   expect(not leg(17, 38, 950) and not leg(18, 60, 950), "within forty yards of the next it is over")
+  h.stop, memory = true, {}
+  expect(not leg(19, 100, 10), "the full stop: not on a short leg")
+  expect(leg(20, 180, 10) and leg(21, 60, 10, "mage", nil, 0), "on a long one nobody but the tanks, whoever he looks at")
+  expect(not leg(22, 38, 10), "until he is within forty yards")
+  h.stop = nil
   memory, h.long = {}, false
   expect(not leg(20, 180, 950), "the half that does not try it: nobody is held on a long leg")
   -- From his waking.

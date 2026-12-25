@@ -847,6 +847,7 @@ function ruins.step(obs, foes, holds)
         threat = rawget(wb, "threat"),
         -- On the long legs tried on the second half alone first, to be measured against the other.
         long = have.tibdan and not have.maldan,
+        stop = have.tibdan and not have.maldan,
         call = function(c)
           for name in pairs(have) do
             if name ~= me and data.role[name] then wb.tell(name, string.format("rk %s %.1f %.1f %.1f", c.guid, c.x, c.y, c.z or obs.z)) end
