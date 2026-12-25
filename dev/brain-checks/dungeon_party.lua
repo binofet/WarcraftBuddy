@@ -770,6 +770,33 @@ do
     stays = nil
     for _, l in ipairs(said) do if string.find(l, "staying in the town until it is off us", 1, true) then stays = (stays or 0) + 1 end end
     expect(okm and n == 0 and stays == 1 and #moves == 0, "at home, a stone refused before: stays in the town all the same", tostring(n) .. " " .. tostring(stays) .. " moves " .. #moves)
+    -- Placed elsewhere with the stone under way: its cast is cancelled (the
+    -- Alliance 33s' priest, placed at the Monastery 10:44:19 and home by
+    -- the stone at 10:44:28, 2026-12-25).
+    do
+      local cancelled, old_cancel = 0, rawget(wb, "cancel")
+      wb.cancel = function(id) if id == 8690 then cancelled = cancelled + 1 end end
+      wb.home = function() return 0, 5000, 5000, 0 end
+      sick = false
+      said, moves = {}, {}
+      memory = { stone = { since = 1, map = 1, x = 900, y = -1500, n = 1, at = 1 } }
+      for k in pairs(inc) do inc[k] = nil end
+      wb.name = "Ragmir"
+      assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+      local o = old_at(2, -740.1, -2214.2)
+      o.casting_spell = 8690
+      o.party = { { name = "Ragdan", guid = "0000000000000156", in_view = true, online = true, distance = 4, x = -742, y = -2214, z = 16.1,
+                    health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false } }
+      local okp, errp = pcall(decide, o)
+      wb.name = "Ragdan"
+      local off
+      for _, l in ipairs(said) do if string.find(l, "placed elsewhere with the hearthstone under way", 1, true) then off = true end end
+      expect(okp and cancelled == 1 and off and memory.stone == nil, "placed elsewhere with the stone under way: the cast cancelled, said",
+             tostring(errp) .. " cancelled " .. cancelled .. " | " .. table.concat(said, " | "))
+      wb.cancel = old_cancel
+      wb.home = function() return 1, -700, -2200, 16 end
+      sick = true
+    end
     okm, n = pcall(function()
       said, moves = {}, {}
       memory = { sick_home = "x" }
