@@ -4711,6 +4711,27 @@ local function shopping(obs)
       kinds = kinds .. (h.short or "") who[#who + 1] = peer .. ":" .. (h.short or "?")
     end
   end
+  -- No run begins short (Thrall, 2026-12-25): a hunter under two stacks of
+  -- ammunition, a worn piece under a fifth, fewer than four free slots make
+  -- a round now, whatever else was said; one a level past their training
+  -- makes one where a smith is within 300 yards (a town). Once between two
+  -- runs, kept by the number of the last run, so that one who cannot pay
+  -- does not send us round again.
+  local nth = type(memory.run) == "table" and memory.run.n or 0
+  local lacking = false
+  if memory.start_shop ~= nth then
+    local mine = camp.start_lacks(obs)
+    local function take(name, letters)
+      if type(letters) ~= "string" or letters == "-" then return end
+      if string.find(letters, "[abr]") then need, lacking = true, true elseif string.find(letters, "t", 1, true) then small = true end
+      kinds = kinds .. (string.find(letters, "a", 1, true) and "a" or "") .. (string.find(letters, "t", 1, true) and "t" or "")
+      who[#who + 1] = name .. ":" .. letters .. " (to begin)"
+    end
+    take(me, mine)
+    for peer, h in pairs(memory.heard) do
+      if type(h) == "table" and type(h.time) == "number" and obs.time - h.time < 15 then take(peer, h.start) end
+    end
+  end
   if not need and not small then return nil end
   -- Only potions or training: asked of the town a minute at a time.
   if not need then
@@ -4742,6 +4763,29 @@ local function shopping(obs)
     return nil
   end
   if not need and field.gap(obs, place) > 300 then return nil end
+  -- Over 600 yards to the nearest smith is not a shop round (Thrall,
+  -- 2026-12-25 01:02: the Alliance five's 1,640 yards to Ratchet on foot
+  -- past boars): said, and stood for ten minutes to be placed in a town.
+  -- Then on as we are, said once.
+  if field.gap(obs, place) > 600 then
+    local f = memory.shop_far
+    if type(f) ~= "table" or f.map ~= obs.map or type(f.x) ~= "number" or type(f.since) ~= "number" or obs.tick < f.since or
+       (f.x - obs.x) ^ 2 + (f.y - obs.y) ^ 2 > 2500 then
+      f = { map = obs.map, x = obs.x, y = obs.y, since = obs.tick }
+      memory.shop_far = f
+      table.sort(who)
+      say(obs, place_us("a town to shop") .. string.format("the nearest smith is %.0f yards off, over 600: not walked; lacking %s; place us in a town, please; in ten minutes on as we are",
+                                                          field.gap(obs, place), #who > 0 and table.concat(who, " ") or "?"))
+    end
+    if obs.tick - f.since >= 2400 then
+      say(obs, "not placed in a town in ten minutes: on as we are, the shopping given up")
+      memory.shop, memory.shop_far, memory.start_shop = false, nil, nth
+      memory.shop_quit = { map = obs.map, x = obs.x, y = obs.y }
+    end
+    return nil
+  end
+  memory.shop_far = nil
+  if lacking or small then memory.start_shop = nth end
   -- Then on to who sells water and ammunition, if that is not far from the smith.
   local stops = {}
   local function add(p) if p then stops[#stops + 1] = { x = p.x, y = p.y, z = p.z } end end
@@ -4960,6 +5004,21 @@ local function lead(obs, foes)
     say(obs, "fresh start: the run ended, the party disbands and forms again for a new copy")
   end
   local shop = shopping(obs)
+  -- Asked to be placed in a town to shop (the smith over 600 yards off): we
+  -- stand where we asked, and fight what comes.
+  -- An ask left behind (placed somewhere else, the shopping switched off,
+  -- a reload with another clock) holds nobody: it is dropped.
+  local far = memory.shop_far
+  if type(far) == "table" and not (far.map == obs.map and type(far.x) == "number" and type(far.y) == "number" and type(far.since) == "number" and
+                                   (far.x - obs.x) ^ 2 + (far.y - obs.y) ^ 2 <= 2500 and obs.tick >= far.since and obs.tick - far.since < 2440) then
+    memory.shop_far = nil
+  end
+  if not shop and type(memory.shop_far) == "table" and #foes == 0 then
+    memory.waited = obs.tick
+    place_us("a town to shop")   -- a wait, for the standstill alarm
+    if obs.moving then wb.stop() end
+    return combat.upkeep(obs)
+  end
   if shop and near(obs, shop, 12) and #foes == 0 then
     memory.phase = "shop"
     memory.waited = obs.tick 
@@ -5579,7 +5638,9 @@ local function hello(obs)
              " " .. ((type(memory.taming_out) == "number" and obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20) and "1" or "0") ..
              " " .. camp.lacks(obs) ..
              -- Our height: the party's frames give the others x and y of one out of sight, no z.
-             " " .. string.format("%.1f", obs.z or 0))
+             " " .. string.format("%.1f", obs.z or 0) ..
+             -- What we lack to begin a run (camp.start_lacks): the leader shops for it first.
+             " " .. camp.start_lacks(obs))
   end
 end
 
@@ -5844,7 +5905,7 @@ function on_message(peer, text)
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
                            unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1",
-                           z = tonumber(words[16]) }
+                           z = tonumber(words[16]), start = words[17] }
     -- Purses kept apart: the frames rebuild what is heard every tick.
     if tonumber(words[12]) then
       if type(memory.purses) ~= "table" then memory.purses = {} end
