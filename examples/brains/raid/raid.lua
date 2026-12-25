@@ -1443,18 +1443,25 @@ local function clear_off(obs, foes)
     if s or dying and not u.dead then
       local far = data.burst[u.casting_spell or 0]
       -- What this one carries, by his casts, once each: to read which pair he has.
-      if dying and me == data.leader and (u.casting_spell or 0) ~= 0 then
+      if dying and me == data.leader then
         memory.casts = memory.casts or {}
-        local key = u.guid .. ":" .. u.casting_spell
-        if not memory.casts[key] then
-          memory.casts[key] = true
-          local f = wb.spell(u.casting_spell)
-          say(obs, string.format("%s casts %s (%d)", u.name or "it", f and f.name or "?", u.casting_spell))
+        local seen = { { spell = u.casting_spell or 0 } }
+        if wb.casts then seen = wb.casts(u.guid, 10) or seen end
+        for _, c in ipairs(seen) do
+          local key = u.guid .. ":" .. (c.spell or 0)
+          if (c.spell or 0) ~= 0 and not memory.casts[key] then
+            memory.casts[key] = true
+            local f = wb.spell(c.spell)
+            say(obs, string.format("%s casts %s (%d)", u.name or "it", c.name or f and f.name or "?", c.spell))
+          end
         end
       end
       -- Or he looks at nobody: that is how his Inferno shows if nothing else does.
       if not far and s and s.burst and (not u.target or not string.find(u.target, "[1-9a-f]")) then far = s.burst end
       if not far then for _, a in ipairs(wb.auras(u.guid) or {}) do far = far or data.burst[a.spell] end end
+      -- Or by what he has cast these eight seconds (wb.casts, a later build): an instant or a short
+      -- cast never shows as his casting_spell, and no raider saw the Guardian's mark (24 Dec 22:38).
+      if not far and wb.casts then for _, c in ipairs(wb.casts(u.guid, 8) or {}) do far = far or data.burst[c.spell] end end
       if far and dying and memory.saw_burst ~= u.guid then memory.saw_burst = u.guid say(obs, string.format("%s is about to burst, %.0f yards from me", u.name or "it", u.distance or 0)) end
       if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.2 then far = dying end      -- a fifth, thirty yards (seven died in one instant, 24 Dec 21:57)
       -- To read why six stood in his burst with this rule loaded (24 Dec 22:38): once for each of him.
