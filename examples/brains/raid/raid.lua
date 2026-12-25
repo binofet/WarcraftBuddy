@@ -2253,6 +2253,16 @@ local function fight(obs, foes, orders)
       end
     end
     local limit = target.distance < 8 and 0.9 or 1.1
+    -- No taunt takes him and his Knock Away halves his holder's threat: then he goes to whoever is
+    -- highest. That must be a tank, so the measure is the next tank's threat, and half the holder's
+    -- where no tank stands that high (55 seconds among the damage dealers, 24 Dec 20:12).
+    if held_by then
+      local next_tank = 0
+      local guids = {}
+      for name, guid in pairs(grouped()) do if data.role[name] == "tank" then guids[guid] = true end end
+      for _, e in ipairs(list) do if guids[e.guid] and e.guid ~= list.holder and e.threat > next_tank then next_tank = e.threat end end
+      limit = 0.9 * math.min(1, math.max(next_tank / math.max(held_by, 1), 0.5))
+    end
     if held_by and mine and list.holder ~= obs.guid and held_by > 0 and mine > held_by * limit then
       if not memory.over_threat then
         memory.over_threat = obs.tick
@@ -3230,6 +3240,7 @@ local function lead_inside(obs, foes)
     if memory.phase ~= "ready" then set_phase(obs, "ready") end
     stand(obs)
     if obs.tick % 80 == 0 then say(obs, string.format("waiting: %s: %s", why, table.concat(who, " "))) end
+    if obs.tick % 80 == 0 then wb.log(string.format("WAIT at %s: march=%s door=%s at_him=%s z=%.0f", stop.name or "?", tostring(march), tostring(m and at_door(obs, stop)), tostring(memory.at_him and obs.tick - memory.at_him), obs.z or 0)) end
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
   -- A boss that walks about is not let into another fight: Lucifron and his

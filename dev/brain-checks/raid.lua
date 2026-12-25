@@ -3557,7 +3557,7 @@ do
   include("combat").fight = function() hit = hit + 1 end
   wb.stop_attack = function() blows = blows + 1 return true end
   local him = foe(1, "m1", 300000, 12017)
-  local mine, age = 500, 0
+  local mine, age = 400, 0      -- no other tank on the list: the measure is half the holder's
   wb.threat = function(guid) return { holder = "m1", age = age, { guid = "m1", threat = 1000 }, { guid = "0000000000000001", threat = mine } } end
   local function scene(from, to)
     for tick = from, to do
@@ -3568,11 +3568,11 @@ do
   end
   scene(1, 40)
   local before = hit
-  expect(before > 0 and blows == 0, "threat at half the holder's: it strikes", before .. " " .. blows)
+  expect(before > 0 and blows == 0, "threat at two fifths of the holder's: it strikes", before .. " " .. blows)
   mine = 950
   scene(41, 60)
   expect(hit == before and blows > 0 and memory.over_threat ~= nil, "above nine tenths in blade's reach: it stops", hit .. " " .. blows)
-  mine = 800
+  mine = 400
   scene(61, 80)
   expect(hit > before and memory.over_threat == nil, "under it again: it goes on", hit)
   mine, age = 950, 10
