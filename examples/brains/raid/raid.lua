@@ -4994,6 +4994,24 @@ function decide(obs)
       wb.log(string.format("AIR %.0f s, landed at %.0f%%", (obs.tick - k.tick) / 4, 100 * boss_on.health / math.max(boss_on.max_health, 1)))
     end
   end
+  -- A phase that is a race (data: race = seconds): called once as he is first fought, to every
+  -- raider; each presses what its class has for it (class.race, where the class file gives one).
+  if leading and boss_on and (is_boss(boss_on.entry) or {}).race and boss_on.in_combat ~= false then
+    local s = is_boss(boss_on.entry)
+    if memory.burn_for ~= boss_on.guid then
+      memory.burn_for = boss_on.guid
+      wb.log(string.format("BURN called at %s for %d s", boss_on.name or "the boss", s.race))
+      for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, "rb " .. s.race) end end
+      memory.burn_until = obs.tick + s.race * 4
+    end
+  end
+  do
+    local till = memory.burn_until
+    if till and obs.tick < till and till - obs.tick < 2400 and not (obs.dead or obs.ghost) then
+      local class = include("class")
+      if type(class) == "table" and class.burn then class.burn(obs, (till - obs.tick) / 4) end
+    elseif till then memory.burn_until = nil end
+  end
   if boss_on and role == "tank" and not (obs.dead or obs.ghost) then
     local s = is_boss(boss_on.entry)
     local holds = leading and memory.holds or memory.orders and memory.orders.holds or {}
@@ -5062,6 +5080,8 @@ function on_message(peer, text)
   elseif w[1] == "rt" and peer == data.leader then
     if wb.gossip_select then memory.speaking = { npc = tonumber(w[2]), at = memory.now_tick or 0, tries = 0 }
     else wb.tell(data.leader, "rn") end
+  elseif w[1] == "rb" and peer == data.leader then
+    memory.burn_until = (memory.now_tick or 0) + (tonumber(w[2]) or 0) * 4
   elseif w[1] == "rr" and leading then
     reagents_out(peer, table.concat(w, " ", 2))
   elseif (w[1] == "rn" or w[1] == "rd") and leading and memory.call then
