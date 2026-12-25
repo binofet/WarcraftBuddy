@@ -1988,6 +1988,9 @@ local function back_to_dead(obs)
     memory.dead_behind = b
     say(obs, string.format("back for %s, who lies at %.0f %.0f: %d dead behind us", body.name, body.x, body.y, n))
   end
+  -- The three minutes are this body's own: counted on from an earlier one, a tank seventy seconds
+  -- dead was told to release while the half walked to it (25 Dec 05:24).
+  if b.name ~= body.name then b.name, b.at, b.by, b.told = body.name, obs.tick, nil, nil end
   -- Stood by the body three minutes and it lies there still (a raise refused for want of sight,
   -- seventeen minutes, 25 Dec 00:23): that one is told to release, and comes back by the door.
   if near(obs, body, 20) then
