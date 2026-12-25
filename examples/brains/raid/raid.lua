@@ -2094,19 +2094,30 @@ end
 
 -- (moved out of fight(), to run before the area spells and the specials: three tries on Ayamiss
 -- and the mages and the warlock were never on her, 25 Dec 00:55.)
+-- A boss in the air among these, or nil. By height over us, or by health where `air` names a share.
+local function air_boss(obs, foes)
+  local up
+  for _, u in ipairs(foes) do
+    local s = is_boss(u.entry)
+    local high = (u.z or obs.z) - obs.z > 8 or type(s and s.air) == "number" and u.health > u.max_health * s.air
+    if s and s.air and not u.dead and high then up = u end
+  end
+  return up
+end
+-- One line from whoever shoots or casts, when it changes: on her, or why not. Two guesses at why
+-- the casters were not on Ayamiss missed, forty minutes a try (25 Dec).
+local function air_note(obs, boss, text)
+  if obs.class == 1 or obs.class == 2 or obs.class == 4 or role ~= "damage" then return end
+  local key = boss.guid .. text
+  if memory.air_said == key then return end
+  memory.air_said = key
+  wb.log(string.format("AIR %s %.0f%%: %s", boss.name or "the boss", boss.health / math.max(boss.max_health, 1) * 100, text))
+end
 local function aloft(obs, foes, orders)
   -- A boss up in the air (Ayamiss until 70%): no blade reaches her, so whoever shoots or casts is
   -- at her and at nothing else but her larva, and the blades take what she sends down. All on her
   -- swarm, she lost a sixth in three minutes and twelve of us died of her stings (24 Dec 16:54).
-  local up
-  for _, u in ipairs(foes) do
-    local s = is_boss(u.entry)
-    -- In the air by her height over us, or by her health where `air` names it: called down to hang
-    -- low over us she was under eight yards up, nobody knew her in the air, and she stood at 80% for
-    -- two and a half minutes with the mages and the warlock on her swarm (25 Dec 00:07).
-    local high = (u.z or obs.z) - obs.z > 8 or type(s and s.air) == "number" and u.health > u.max_health * s.air
-    if s and s.air and not u.dead and high then up = u end
-  end
+  local up = air_boss(obs, foes)
   if up then
     local blade = obs.class == 1 or obs.class == 2 or obs.class == 4
     local small
@@ -2127,6 +2138,7 @@ local function aloft(obs, foes, orders)
       return true
     end
     local at = small or up
+    air_note(obs, up, at == up and "on her" or "not on her because a small one is mine")
     if (at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2 > 26 ^ 2 then go(obs, combat.spot(obs, at, 18)) return true end
     if memory.going then stand(obs) end
     combat.fight(obs, at)
@@ -2178,7 +2190,11 @@ local function fight(obs, foes, orders)
     end
   end
   if orders.phase == "fight" and role ~= "tank" and MELEE[obs.class] and cloud(obs, foes) then return true end
-  if orders.phase == "fight" and (strip(obs, foes) or uncurse(obs, foes) or step_out(obs, foes, orders)) then return true end
+  local hung = role == "damage" and air_boss(obs, foes)
+  if orders.phase == "fight" then
+    local why = strip(obs, foes) and "taking magic off a foe" or uncurse(obs, foes) and "lifting a curse" or step_out(obs, foes, orders) and "stepping out of a burst"
+    if why then if hung then air_note(obs, hung, "not on her because " .. why) end return true end
+  elseif hung then air_note(obs, hung, "not on her because the leader's phase is " .. tostring(orders.phase)) end
   if orders.phase == "fight" and role == "damage" and aloft(obs, foes, orders) then return true end
   if orders.phase == "fight" and wide(obs, foes, orders) then return true end
   local tanks = tank_guids(obs)
@@ -4077,7 +4093,11 @@ local function follow(obs, foes)
   if obs.dead or obs.ghost then return dead(obs, o) end
   memory.died = nil
   if not o then
-    if #foes > 0 then return combat.fight(obs, foes[1]) end
+    if #foes > 0 then
+      local hung = air_boss(obs, foes)
+      if hung then air_note(obs, hung, "not on her because no orders have come from the leader") end
+      return combat.fight(obs, foes[1])
+    end
     if obs.map == here.outside.map and not near(obs, here.outside.meet, 14) then return go(obs, combat.spot(obs, here.outside.meet, 10)) end
     return camp.consume(obs, true) or combat.upkeep(obs)
   end

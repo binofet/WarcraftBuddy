@@ -3586,4 +3586,38 @@ do
   wb.threat = nil
 end
 
+-- Ayamiss hanging four yards over us at 90%, eight of her swarm about the tank: a mage with
+-- Blizzard and Arcane Explosion known casts at her, not at the swarm (three tries, 25 Dec).
+do
+  follower("Norbel", 8, { "Frostbolt", "Blizzard", "Arcane Explosion" })
+  memory.instance = "aq"
+  members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Norbel" } }
+  local rained, at = false, {}
+  local was = wb.cast_at
+  wb.cast_at = function() rained = true return true end
+  include("combat").fight = function(_, u) at[u.guid] = (at[u.guid] or 0) + 1 return true end
+  for tick = 1, 16 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 509 -9690 1548 21 swarm1 -9690 1548 21 -9690 1548 21 g1 none")
+    local units = {}
+    for i = 1, 8 do
+      local u = foe(i, "g1", 1500, 15546)
+      u.guid, u.name, u.x, u.y, u.z, u.distance = "swarm" .. i, "Hive'Zara Swarmer", -9690 + i, 1548, 21, 6 + i
+      units[i] = u
+    end
+    local her = foe(9, "g1", 100000, 15369)
+    her.guid, her.name, her.health, her.x, her.y, her.z, her.distance = "ayamiss", "Ayamiss the Hunter", 90000, -9689, 1548, 25, 14
+    units[9] = her
+    decide(look(tick, 8, { map = 509, in_combat = true, x = -9700, y = 1540, z = 21, units = units }))
+  end
+  wb.cast_at = was
+  local swarm = 0
+  for g, n in pairs(at) do if g ~= "ayamiss" then swarm = swarm + n end end
+  expect((at.ayamiss or 0) > 0 and swarm == 0 and not rained, "a mage is at Ayamiss in the air, not at her swarm",
+         string.format("her %d swarm %d rained %s", at.ayamiss or 0, swarm, tostring(rained)))
+  local line
+  for _, t in ipairs(said) do if string.find(t, "^AIR ") then line = t end end
+  expect(line and string.find(line, "on her", 1, true), "and says so once", line)
+end
+
 if bad > 0 then error("failed: " .. bad) end
