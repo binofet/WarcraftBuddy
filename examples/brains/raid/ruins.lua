@@ -342,7 +342,7 @@ function M.crystals(obs, boss, stop, how)
   -- nothing of the school casts what it has; blades and healers go on as they are.
   local school = weak > 0 and memory.weak_to
   if not school then memory.school_said = nil end
-  if school and how.role ~= "tank" and how.role ~= how.healer and not how.holds then
+  if school and how.role ~= "tank" and how.role ~= "healer" and not how.holds then      -- (how.healer is a number: for one try the healers cast Mind Blast and Wrath and three tanks died in twenty seconds, 25 Dec 11:23)
     local mine = OF[school][obs.class or 0]
     if OF.casts[obs.class or 0] and memory.school_said ~= school then
       memory.school_said = school
