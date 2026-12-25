@@ -507,6 +507,38 @@ do
   fresh(5)
 end
 
+-- A capital's own boxes: for its own side. Undercity's for who is down there, and only those; for nobody above.
+do
+  local spawns = seller.wb.object_spawns
+  local WHERE = { [195626] = { 1547, 277, -62 }, [143990] = { 2237, 254, 34 }, [195603] = { -8815, 653, 95 }, [143985] = { -9456, 46, 57 } }
+  local function box_for(race, x, y, z)
+    fresh(5)
+    local went
+    seller.wb.object_spawns = function(entry)
+      local w = WHERE[entry]
+      return w and { { x = w[1], y = w[2], z = w[3], distance = math.sqrt((w[1] - x) ^ 2 + (w[2] - y) ^ 2) } } or {}
+    end
+    kept.Brewer = { supply = { jobs = { { to = "one", entry = 3385, count = 5, price = 150, at = clock - 1000 } } } }
+    clock = clock + 1
+    as(seller, function(m)
+      local o = obs(seller)
+      o.objects, o.race, o.map, o.x, o.y, o.z = {}, race, 0, x, y, z
+      return m.deliver(o, work, function(_, b) went = b.x return "going" end)
+    end)
+    return went
+  end
+  local got = box_for(2, 1567, 266, -43)
+  expect(got == 1547, "in Undercity: the box down there", got)
+  got = box_for(2, 1600, 240, 60)
+  expect(got == 2237, "above it: Brill's, not the one below that only the lift reaches", got)
+  got = box_for(1, -8800, 640, 95)
+  expect(got == -8815, "in Stormwind, one of ours: the city's box", got)
+  got = box_for(2, -8800, 640, 95)
+  expect(got == -9456, "one of the other side: never a box inside our city", got)
+  seller.wb.object_spawns = spawns
+  fresh(5)
+end
+
 -- One ride for several parcels: not for each order, unless it is close by or has waited.
 do
   local away, went, spawns = nil, 0, seller.wb.object_spawns
