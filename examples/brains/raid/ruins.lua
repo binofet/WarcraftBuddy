@@ -265,9 +265,17 @@ function M.crystals(obs, boss, stop, how)
     if c.distance > 4 then how.go({ x = c.x, y = c.y, z = c.z }) return true end
     if obs.moving then how.stand() return true end
     local gap = flat(c, boss)
-    if gap < M.NEAR and weak < 8 and not (memory.used_at and obs.tick >= memory.used_at and obs.tick - memory.used_at < 6) then
+    -- The first of a try as he comes, not when he is there: it works five seconds after it is
+    -- used, and in those seconds, strong among us at the crystal, he killed two or three
+    -- every try (used 11:32:58 with him 7 yards off, weak 11:33:03, three dead between). He
+    -- ran the last eighty yards to us in eight seconds, so from forty-five he is beside it in
+    -- time. Only at full health, coming nearer, and awake.
+    local coming = memory.gap_was and gap < memory.gap_was - 1
+    memory.gap_was = gap
+    local early = weak == 0 and boss.in_combat and boss.health and boss.max_health and boss.health >= boss.max_health * 0.995 and gap < 45 and coming
+    if (gap < M.NEAR or early) and weak < 8 and not (memory.used_at and obs.tick >= memory.used_at and obs.tick - memory.used_at < 6) then
       memory.used_at = obs.tick
-      how.say(string.format("uses the crystal, he is %.0f yards from it", gap))
+      how.say(string.format("uses the crystal, he is %.0f yards from it%s", gap, gap >= M.NEAR and " and coming" or ""))
       wb.use_object(c.guid)
     end
     return true
