@@ -413,7 +413,7 @@ M.instances = {
         via = { x = -9170, y = 2038, z = 50, name = "the field" } },
       -- Too strong for any tank until a crystal (object 180619) is used beside him, and again when it
       -- wears off. One of the runners uses them, his tank leads him from one to the next.
-      { boss = 15339, name = "Ossirian the Unscarred", still = true, ruins = "crystals", runners = { "ventok", "paxbel", "tibsyn", "sevbel", "hoxsyn" },
+      { boss = 15339, name = "Ossirian the Unscarred", still = true, escort = true, ruins = "crystals", runners = { "ventok", "paxbel", "tibsyn", "sevbel", "hoxsyn" },
         stand = { x = -9407.7, y = 1960.2, z = 85.6 }, wait = { x = -9388.4, y = 1940.2, z = 85.6 }, x = -9502.8, y = 2042.7, z = 105.3 },
     },
   },

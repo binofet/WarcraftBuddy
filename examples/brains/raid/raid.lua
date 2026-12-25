@@ -3313,8 +3313,24 @@ local function lead_fight(obs, foes)
   end
   -- Coming back with them: to where the raid waits, fifteen seconds at most.
   if memory.phase == "pull" and memory.anchor and not near(obs, memory.anchor, 4) and obs.tick - memory.since < 100 then
+    -- A boss led a long way to his place (`escort` in data.lua): the others come to meet their
+    -- leader while he is more than thirty yards from it. Ossirian is fetched a hundred yards
+    -- from his first crystal; the healers stood at it, 42 to 45 yards from the leader as the
+    -- fight began, and he was dead in seven and eight seconds, twice (25 Dec 08:21, 08:31).
+    for _, u in ipairs(foes) do
+      local s = is_boss(u.entry)
+      if s and s.escort and not near(obs, memory.anchor, 30) then
+        if not memory.behind_kept then
+          memory.behind_kept = memory.behind or memory.anchor
+          say(obs, string.format("leading %s %.0f yards to our place: come to meet me", s.name, math.sqrt((obs.x - memory.anchor.x) ^ 2 + (obs.y - memory.anchor.y) ^ 2)))
+        end
+        memory.behind = { x = obs.x, y = obs.y, z = obs.z }
+      end
+    end
+    if memory.behind_kept and near(obs, memory.anchor, 30) then memory.behind, memory.behind_kept = memory.behind_kept, nil end
     return go(obs, memory.anchor)
   end
+  if memory.behind_kept then memory.behind, memory.behind_kept = memory.anchor and memory.behind_kept or memory.behind, nil end
   set_phase(obs, "fight")
   memory.going = nil
   if clear_off(obs, foes) then return end
