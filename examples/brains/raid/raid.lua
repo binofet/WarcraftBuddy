@@ -829,15 +829,7 @@ function ruins.step(obs, foes, holds)
           return true
         end,
         strike = function(t) if role ~= "tank" or not tank.raid(obs, t) then combat.fight(obs, t) end end,
-        -- Who takes him next: the first living tank in our order whom he does not look at. And how
-        -- well the one he looks at is, as a part of its whole health; nil when that is no tank.
-        next_tank = function(g)
-          for _, n in ipairs(data.tanks) do
-            local id = n == me and obs.guid or have[n]
-            local o = id and id ~= obs.guid and allies.find(obs, id)
-            if id and id ~= g and not (o and (o.dead or o.ghost)) then return n end
-          end
-        end,
+        -- How well the tank he looks at is, as a part of its whole health; nil when that is no tank.
         holder = function(g)
           for _, n in ipairs(data.tanks) do
             if have[n] == g and n ~= me then local o = allies.find(obs, g) return o and not o.dead and (o.health or 1) / math.max(o.max_health or 1, 1) or nil end

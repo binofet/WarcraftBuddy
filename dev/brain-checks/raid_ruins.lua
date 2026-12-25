@@ -124,23 +124,23 @@ do
   expect(pressed == "Aspect of the Cheetah ", "a hunter runs by the Cheetah", pressed)
   spells["Aspect of the Cheetah"], auras.boss, pressed = nil, keep, nil
 end
--- One tank has him: the next in order just ahead of him, the others off to the next crystal.
+-- His other tanks strike him until the walk is due; then from just ahead of him.
 do
   local keep = auras.boss
-  auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = 38 } }
-  local function at(tick, next, well, x)
+  local function at(tick, left, well, x, used)
     went, struck = nil, nil
+    auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = left } }
     local w = how("tank", true) w.me = "vendan"
-    w.next_tank, w.holder = function() return next end, function() return well end
-    memory = {}
-    return ruins.run(look(tick, x, { class = 1, objects = { crystal("a", 140, 140 - x) } }), {}, him(3, { target = "other", distance = math.abs(3 - x) }), stop, w)
+    w.holder = function() return well end
+    memory = { used_seen = used }
+    return ruins.run(look(tick, x, { class = 1, objects = { crystal("a", 103, 103 - x) } }), {}, him(3, { target = "other", distance = math.abs(3 - x) }), stop, w)
   end
-  expect(at(500, "gardan", 0.9, 1) and went and went.x == 140, "a tank not next goes to the next crystal", went and went.x)
-  expect(at(501, "vendan", 0.9, 1) and went and went.x == 7, "the next one goes just ahead of him", went and went.x)
-  expect(not at(502, "vendan", 0.9, 7) and not went, "and strikes from there")
-  expect(not at(503, "vendan", 0.2, 1) and not went, "from anywhere when the holder is nearly dead")
-  expect(not at(504, "vendan", nil, 1) and not went, "or when no tank has him")
-  expect(at(505, "gardan", 0.2, 1) and went and went.x == 140, "but only the next one", went and went.x)
+  expect(not at(500, 44, 0.9, 1) and not went, "before the walk is due a tank strikes him", went and went.x)
+  expect(at(501, 30, 0.9, 1) and went and went.x == 7, "then it goes just ahead of him", went and went.x)
+  expect(not at(502, 30, 0.9, 7) and not went, "and strikes from there")
+  expect(not at(503, 30, 0.2, 1) and not went, "from anywhere when the holder is nearly dead")
+  expect(not at(504, 30, nil, 1) and not went, "or when no tank has him")
+  expect(not at(505, 30, 0.9, 1, 500) and not went, "nor while the crystal just used has yet to work")
   auras.boss = keep
 end
 -- A Guardian on a way between two crystals is found; one far off every way, dead or of another kind is not.
