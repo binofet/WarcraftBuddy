@@ -55,6 +55,10 @@ local PARTS = { [2996] = 2963, [2997] = 2964, [2318] = 2881 }
 local LESSONS = { [171] = { 2330, 2331, 2337, 3173, 3447, 3452, 7181, 11448 }, [197] = { 2963, 3755, 2964, 3757, 2387, 12044, 2401, 3843 },
   [165] = { 2152, 2881, 9059, 9058, 2149, 3763, 9068 } }
 
+-- The skill at which a trainer teaches each (the realm's public trainer table); none: with the craft itself.
+local TAUGHT_AT = { [2331] = 25, [2337] = 55, [3447] = 110, [3173] = 120, [7181] = 155, [3452] = 160, [11448] = 205,
+  [3755] = 45, [2964] = 75, [3757] = 80, [3843] = 85, [2401] = 95, [3763] = 80, [9068] = 95 }
+
 -- Everything held: obs.items stops at 64, and an artisan holds well over a
 -- hundred (Nixwick bought three mining picks and saw none of them, 23 Dec).
 local held_obs, held_list
@@ -319,7 +323,9 @@ local function unlearned(s, obs)
     if skill_of(line) and not waits(s, obs, "recipes of " .. CRAFTS[line]) then
       local names = {}
       for _, id in ipairs(spells) do
-        local sp = not known[id] and wb.spell(id)
+        -- Not before the trainer would teach it: the way there is long, and found nothing (eight of ten
+        -- alchemists spent a half hour on it after a restart, 25 Dec).
+        local sp = not known[id] and (TAUGHT_AT[id] or 0) <= (skill_of(line) or 0) and wb.spell(id)
         if sp and sp.name then names[sp.name] = true end
       end
       if next(names) then return line, names end
@@ -513,8 +519,10 @@ function M.town(obs, s)
     if not job then return false end
     job.since, job.at.map = obs.tick, obs.map
     s.job = job
-    wb.log(string.format("artisan: off to %s%s, %.0f yd", job.kind, job.craft and (" " .. job.craft) or
-                         job.item and (" " .. (wb.item_name(job.item) or job.item)) or "", travel.distance(obs, job.at)))
+    -- For which of the two a trainer is sought: the log could not tell them apart (25 Dec).
+    wb.log(string.format("artisan: off to %s%s, %.0f yd%s", job.kind, job.craft and (" " .. job.craft) or
+                         job.item and (" " .. (wb.item_name(job.item) or job.item)) or "", travel.distance(obs, job.at),
+                         job.kind == "train" and (job.recipes and ": recipes" or ": the next rank") or ""))
   end
   if job.at.map ~= obs.map or obs.tick < job.since then s.job = nil return false end
   s.doing = "errand: " .. job.kind
