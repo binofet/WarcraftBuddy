@@ -349,7 +349,7 @@ expect(memory.target == KB, "hung_back of another shape: no error, the caller is
 -- K6. Ours 30 yards from the anchor among those that did not come: said once, on to what came.
 base()
 fight({ foe(KA, 6226, "Leprous Machinesmith", 30, 0, { target = "0000000000000401" }), foe(KB, 6223, "Leprous Defender", 3, 0) }, 20, { target = KA })
-expect(has("kill order: Leprous Machinesmith hangs back, 30 yards: on to what came") and memory.target == KB and
+expect(has("kill order: Leprous Machinesmith hangs back, 30 yards from where we fight: on to what came") and memory.target == KB and
        type(memory.hung_back) == "table" and memory.hung_back[KA], "ours hangs back: said, kept for the fight", tostring(memory.target) .. " | " .. table.concat(said, " | "))
 -- K7. A fleer at 8% and 28 yards off does not take the head from ours at 3 (dgh
 --     Gnomeregan 2026-12-24 19:13:26: four swaps in one second); at 15 yards it does.
@@ -363,4 +363,21 @@ expect(memory.target == KA and not has("kill order:"), "a fleer at 8%, 28 yards 
 o7.units[2].x, o7.units[2].distance = 15, 15
 decide(o7)
 expect(memory.target == KB and has("it runs for help at low health"), "the same at 15 yards: the head, said", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+-- K8. A summoner in the fight is the head over a caller we are on, at any health of ours and though it hung
+--     back (dga Gnomeregan 2026-12-24 19:52-19:54: a Mobile Alert System never the head in 90 s).
+base()
+fight({ foe(KA, 6233, "Mechanized Sentry", 3, 0, { health = 300 }), foe(BOT, 7849, "Mobile Alert System", 8, 0, { moving = true }) }, 20,
+      { target = KA, hung_back = { [BOT] = true } })
+expect(memory.target == BOT and has("kill order: Mobile Alert System now, not Mechanized Sentry at 33%: it summons while it lives"),
+       "a summoner over a caller at 33%, though it hung back: the head, said", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+-- P. Another came first than the one we were pulling: said (dga Gnomeregan 2026-12-24 19:52:31).
+base()
+fight({ foe(KA, 6233, "Mechanized Sentry", 8, 0), foe(KB, 6223, "Leprous Defender", 30, 0, { target = "0000000000000000", in_combat = false }) }, 0,
+      { fighting = false, fought = false, pulling = KB, plan = "far", late = KB })
+expect(has("we were pulling Leprous Defender, 30 yards off; Mechanized Sentry came first, 22 yards from it"),
+       "another came first than the one we pulled: said", table.concat(said, " | "))
+-- P2. The one we pulled came: nothing more said.
+base()
+fight({ foe(KA, 6233, "Mechanized Sentry", 8, 0) }, 0, { fighting = false, fought = false, pulling = KA, plan = "far" })
+expect(not has("we were pulling") and not has("no pull of ours"), "the one we pulled came first: nothing said of it", table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end

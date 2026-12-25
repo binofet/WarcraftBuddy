@@ -521,6 +521,49 @@ class LuaBrain final : public Brain {
   }
 
   uint64_t sources() const override { return sources_; }
+  std::string profile() override {
+    uint64_t ticks = ticks_ - prof_ticks0_;
+    std::string out = strf("window: %llu ticks, %llu samples (one per %d instructions), %.1f samples a tick\n",
+                           static_cast<unsigned long long>(ticks), static_cast<unsigned long long>(prof_samples_), kHookEvery,
+                           ticks ? static_cast<double>(prof_samples_) / ticks : 0.0);
+    std::vector<std::pair<uint64_t, std::string>> rows;
+    for (const auto& [key, n] : prof_fn_) rows.emplace_back(n, key);
+    std::sort(rows.rbegin(), rows.rend());
+    out += "functions by samples (file:line where defined):\n";
+    for (size_t i = 0; i < rows.size() && i < 25; ++i)
+      out += strf("  %5.1f%%  %8llu  %s\n", prof_samples_ ? 100.0 * rows[i].first / prof_samples_ : 0.0,
+                  static_cast<unsigned long long>(rows[i].first), rows[i].second.c_str());
+    rows.clear();
+    uint64_t all_us = 0;
+    for (size_t i = 0; i < fn_us_.size(); ++i) {
+      all_us += fn_us_[i];
+      if (fn_calls_[i]) rows.emplace_back(fn_us_[i], strf("%-18s %9llu calls  %7.1f a tick  %6.1f us each", fn_names_[i],
+                                                           static_cast<unsigned long long>(fn_calls_[i]),
+                                                           ticks ? static_cast<double>(fn_calls_[i]) / ticks : 0.0,
+                                                           static_cast<double>(fn_us_[i]) / fn_calls_[i]));
+    }
+    std::sort(rows.rbegin(), rows.rend());
+    out += strf("wb.* calls by time, %llu us in all (%.0f us a tick):\n", static_cast<unsigned long long>(all_us),
+                ticks ? static_cast<double>(all_us) / ticks : 0.0);
+    for (size_t i = 0; i < rows.size() && i < 25; ++i)
+      out += strf("  %9llu us  wb.%s\n", static_cast<unsigned long long>(rows[i].first), rows[i].second.c_str());
+    prof_fn_.clear();
+    prof_samples_ = 0;
+    prof_ticks0_ = ticks_;
+    std::fill(fn_calls_.begin(), fn_calls_.end(), 0);
+    std::fill(fn_us_.begin(), fn_us_.end(), 0);
+    return out;
+  }
+  // Every wb.* function is entered through here, so its calls and time are counted.
+  static int timed(lua_State* L) {
+    LuaBrain* brain = self(L);
+    size_t i = static_cast<size_t>(lua_tointeger(L, lua_upvalueindex(2)));
+    auto t0 = std::chrono::steady_clock::now();
+    int results = brain->fns_[i](L);  // An error unwinds past the count; the call is then not counted.
+    brain->fn_us_[i] += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
+    ++brain->fn_calls_[i];
+    return results;
+  }
   std::string status() const override {
     std::string included;                 // Class files load when they are first needed.
     for (const auto& [name, sha1] : included_) included += (included.empty() ? "" : " ") + name + ":" + sha1;
@@ -573,10 +616,19 @@ class LuaBrain final : public Brain {
 
   static LuaBrain* self(lua_State* L) { return static_cast<LuaBrain*>(lua_touserdata(L, lua_upvalueindex(1))); }
 
-  static void count_hook(lua_State* L, lua_Debug*) {
+  // Fires every kHookEvery instructions: the budget, and one sample of which
+  // function is running, by where it is defined. Samples by function are the
+  // policy's cost shares; `brain profile` prints them.
+  static void count_hook(lua_State* L, lua_Debug* ar) {
     lua_getfield(L, LUA_REGISTRYINDEX, "wb.brain");
     auto* brain = static_cast<LuaBrain*>(lua_touserdata(L, -1));
     lua_pop(L, 1);
+    if (lua_getinfo(L, "S", ar)) {
+      char key[LUA_IDSIZE + 16];
+      snprintf(key, sizeof key, "%s:%d", ar->short_src, ar->linedefined);
+      ++brain->prof_fn_[key];
+      ++brain->prof_samples_;
+    }
     if ((brain->budget_ -= kHookEvery) < 0) luaL_error(L, "instruction budget exceeded");
   }
 
@@ -2901,11 +2953,15 @@ class LuaBrain final : public Brain {
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"trade_gold", l_trade_gold}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"ground_levels", l_ground_levels}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
+    fns_.clear(), fn_names_.clear();
     for (const luaL_Reg& f : functions) {
       lua_pushlightuserdata(L_, this);
-      lua_pushcclosure(L_, f.func, 1);
+      lua_pushinteger(L_, static_cast<lua_Integer>(fns_.size()));
+      lua_pushcclosure(L_, timed, 2);
       lua_setfield(L_, -2, f.name);
+      fns_.push_back(f.func), fn_names_.push_back(f.name);
     }
+    fn_calls_.assign(fns_.size(), 0), fn_us_.assign(fns_.size(), 0);
     lua_pushstring(L_, context_.name.c_str());
     lua_setfield(L_, -2, "name");
     lua_setglobal(L_, "wb");
@@ -2922,6 +2978,11 @@ class LuaBrain final : public Brain {
   BrainContext context_;
   ActionSink* sink_ = nullptr;
   int budget_ = 0;
+  std::map<std::string, uint64_t> prof_fn_;
+  uint64_t prof_samples_ = 0, prof_ticks0_ = 0;
+  std::vector<lua_CFunction> fns_;
+  std::vector<const char*> fn_names_;
+  std::vector<uint64_t> fn_calls_, fn_us_;
   size_t used_ = 0;
   uint32_t revision_ = 0, tell_seq_ = 0;
   static constexpr int kKeptBytes = 256 * 1024;

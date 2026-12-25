@@ -1096,6 +1096,82 @@ function M.ride_now(obs, to_map)
   return "riding the " .. route.name
 end
 
+-- Enemy players seen, by town, shared between our characters (a board:
+-- one entry each, { seen = { [town] = obs.time } }). Posted at most once in
+-- five minutes; a town is "sighted" for an hour after any of ours saw one
+-- within 1,500 yd of it.
+local FOES = "foesseen"
+local function sight(obs, side)
+  local s = memory.life
+  if not (wb.post and type(obs.time) == "number") or (s.sight_at and obs.tick >= s.sight_at and obs.tick - s.sight_at < 1200) then return end
+  local any = false
+  for _, u in ipairs(obs.units) do if u.is_player and u.hostile and not u.dead then any = true break end end
+  if not any then return end
+  s.sight_at = obs.tick
+  s.sights = type(s.sights) == "table" and s.sights or {}
+  for _, hub in ipairs(side.hubs or {}) do
+    if hub.map == obs.map and math.abs(hub.x - obs.x) < 1500 and math.abs(hub.y - obs.y) < 1500 then s.sights[hub.name] = obs.time end
+  end
+  for name, at in pairs(s.sights) do if type(at) ~= "number" or obs.time - at > 3600 then s.sights[name] = nil end end
+  wb.post(FOES, { seen = s.sights })
+end
+local function sighted(obs, hub)
+  if not (wb.posters and wb.posted and type(obs.time) == "number") then return false end
+  local s = memory.life
+  if type(s.sighted) ~= "table" or obs.tick < s.sighted.at or obs.tick - s.sighted.at > 240 then
+    local set = {}
+    for _, name in ipairs(wb.posters(FOES) or {}) do
+      local e = wb.posted(FOES, name)
+      for town, at in pairs(type(e) == "table" and type(e.seen) == "table" and e.seen or {}) do
+        if type(at) == "number" and obs.time - at < 3600 and obs.time >= at then set[town] = true end
+      end
+    end
+    s.sighted = { at = obs.tick, set = set }
+  end
+  return s.sighted.set[hub.name] == true
+end
+M.sight, M.sighted = sight, sighted   -- for dev/brain-checks/leave_zone.lua
+
+-- Leaving a zone for the hour (Thrall, 24 Dec): its town closed for players
+-- five or more levels over us. hw, 18:51-19:51: thirteen deaths to players
+-- of 35 to 41 in Hillsbrad, six of ten characters, and those shut out stood
+-- idle a third of the hour. To a town chosen from the data: on this map,
+-- outside the closed ground, where none of ours saw an enemy player this
+-- hour; one whose levels fit ours first (two under its range will do), else
+-- any town of ours: out the far side rather than standing. True while on
+-- the way.
+local function leave_zone(obs, side)
+  local s = memory.life
+  local L = s.leave
+  if type(L) ~= "table" or type(L.till) ~= "number" or obs.tick >= L.till or obs.tick < L.till - 14400 or L.map ~= obs.map then
+    s.leave = nil
+    return false
+  end
+  if obs.in_combat or L.there then return false end
+  if L.to == nil then
+    local best, rank
+    for _, hub in ipairs(side.hubs or {}) do
+      if hub.map == obs.map and hub.name ~= L.from and not quest.contested(obs, hub) and not sighted(obs, hub) then
+        local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
+        local fits = obs.level >= hub.from and obs.level <= hub.to and 0 or (obs.level >= hub.from - 2 and obs.level <= hub.to and 1 or 2)
+        local r = fits * 100000 + d
+        if not best or r < rank then best, rank = hub, r end
+      end
+    end
+    L.to = best or false
+    wb.log(best and string.format("players of level %d hold %s: leaving for %s, %.0f yd, for the hour", L.level or 0, L.from or "the town", best.name,
+                                  math.sqrt((best.x - obs.x) ^ 2 + (best.y - obs.y) ^ 2))
+                 or string.format("players of level %d hold %s and no other town of ours is free on this map", L.level or 0, L.from or "the town"))
+  end
+  if not L.to then return false end
+  local state = to_town(obs, L.to)
+  if state == "going" then return true end
+  L.there = true
+  wb.log(string.format("leaving %s: %s %s", L.from or "the town", state == "there" and "at" or "no way on to", L.to.name))
+  return false
+end
+M.leave_zone = leave_zone   -- for dev/brain-checks/leave_zone.lua
+
 local function next_hub(obs, side, new)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
@@ -1382,6 +1458,7 @@ local function live(obs, side)
   end
   local friend = band.assist(obs)
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
+  if band.close(obs, walk) then return "travel" end
   -- A dreaded one in sight and still above us: out of its way before anything else.
   if not obs.in_combat and shun(obs) then return "travel" end
   if escape(obs) then return "rest" end
@@ -1433,6 +1510,8 @@ local function live(obs, side)
   if settle(obs, side) then return "errand" end
   if survey(obs, side) then return "quest" end
   -- Little to do, and a town for us not yet looked round: go there first.
+  sight(obs, side)
+  if leave_zone(obs, side) then return "travel" end
   if leave_by_orb(obs, side, walk) then return "travel" end
   if ride_away(obs, side) then return "travel" end
   local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
@@ -1554,6 +1633,11 @@ local function witness(obs)
             -- 1,500 yd, not 800: Dunnus died to players 887 and 964 yd from
             -- Tarren Mill within its closed hour, grazing just past the edge.
             quest.contest(obs, hub.x, hub.y, 1500, 14400)
+            -- Killers five or more levels over us: no edge of this ground is
+            -- ours for the hour. Leave the zone (leave_zone, below).
+            if (f.plevel or 0) >= obs.level + 5 then
+              s.leave = { till = obs.tick + 14400, map = obs.map, from = hub.name, level = f.plevel }
+            end
             wb.log("killed by players twice near " .. hub.name .. ": another town for an hour")
           end
         end
@@ -1604,7 +1688,7 @@ local function witness(obs)
   for _, u in ipairs(obs.units) do
     if u.targeting_me and not u.dead and u.hostile then
       by[#by + 1] = (u.name or u.entry) .. " " .. u.level .. (u.is_player and " (player)" or "")
-      if u.is_player then f.players = true end
+      if u.is_player then f.players, f.plevel = true, math.max(f.plevel or 0, u.level or 0) end
     end
     -- One far above us on us: if we die, it is dreaded (Son of Arugal, 20, on Dunsyn at 15).
     if u.targeting_me and not u.dead and u.hostile and not u.is_player and u.level >= obs.level + 4 then
