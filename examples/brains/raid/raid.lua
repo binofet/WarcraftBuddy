@@ -4258,18 +4258,6 @@ local function lead_inside(obs, foes)
         if not found and obs.tick - w.at < 240 then return stand(obs) end
       end
     end
-    -- Before a boss the leader says its own health against its best and what it lacks, when it is
-    -- a twentieth short: it went at Ayamiss with 6,319 where it had had 8,214 and was dead eight
-    -- seconds after taking her (25 Dec 07:55). Said, not waited for here: the wait for what the
-    -- raid can cast is the one before every boss ("before <boss>: N% lack a buff").
-    if at and not obs.in_combat then
-      memory.best_health = math.max(memory.best_health or 0, obs.max_health or 0)
-      if (obs.max_health or 0) < memory.best_health * 0.95 and memory.lead_short ~= pack[1].guid then
-        memory.lead_short = pack[1].guid
-        local lines = buffs.tanks(obs, function(n) return n == me end)
-        say(obs, string.format("LEADER SHORT before %s: health %d of %d at best; %s", pack[1].name or "the boss", obs.max_health or 0, memory.best_health, lines[1] or "nothing lacking that is known"))
-      end
-    end
     -- No pull goes out with a healer out of reach of the one who pulls: half a minute is waited
     -- for them, standing. Four blows kill a tank of 5,159; the healers were 41 to 48 yards off (01:04).
     do
