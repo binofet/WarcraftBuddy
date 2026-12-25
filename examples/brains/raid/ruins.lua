@@ -181,12 +181,18 @@ end
 -- The crystal to go for: of those in sight the nearest to him, and the same one until it is gone.
 function M.crystal(obs, boss)
   local pick, kept
+  -- Before the first blow has told (he is whole), the one nearest our own place, where all of us
+  -- wait: with two in sight the runner took the one nearer to him, 67 yards from us, the first
+  -- was used nineteen seconds into the fight, and three tanks were dead by then (25 Dec 09:46).
+  local from = boss
+  if boss.health and boss.max_health and boss.health >= boss.max_health * 0.995 then from = M.AT[1] end
   for _, o in ipairs(obs.objects or {}) do
     if o.entry == CRYSTAL and o.ready ~= false then
       if o.guid == memory.crystal then kept = o end
-      if not pick or flat(o, boss) < flat(pick, boss) then pick = o end
+      if not pick or flat(o, from) < flat(pick, from) then pick = o end
     end
   end
+  if from ~= boss then memory.crystal = pick and pick.guid return pick end
   if kept and flat(kept, boss) > flat(pick, boss) + 25 then kept = nil end
   pick = kept or pick
   memory.crystal = pick and pick.guid
