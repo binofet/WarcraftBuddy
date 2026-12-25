@@ -3279,6 +3279,13 @@ local function lead_inside(obs, foes)
     r.waits = r.waits or {}
     r.waits[why] = (r.waits[why] or 0) + 1
     if memory.phase ~= "ready" then set_phase(obs, "ready") end
+    -- Health and mana are not waited for on open ground others walk: at our place off it. Two
+    -- Guardians came to us on the ramp while we drank (24 Dec 22:09).
+    if why ~= "dead" and why ~= "far" then
+      for _, f in ipairs(here.open or {}) do
+        if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 and not near(obs, f.anchor, 8) then return go(obs, f.anchor) end
+      end
+    end
     stand(obs)
     if obs.tick % 80 == 0 then say(obs, string.format("waiting: %s: %s", why, table.concat(who, " "))) end
     if obs.tick % 80 == 0 then wb.log(string.format("WAIT at %s: march=%s door=%s at_him=%s z=%.0f", stop.name or "?", tostring(march), tostring(m and at_door(obs, stop)), tostring(memory.at_him and obs.tick - memory.at_him), obs.z or 0)) end
