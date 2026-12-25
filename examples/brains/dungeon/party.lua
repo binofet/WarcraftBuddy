@@ -5898,7 +5898,10 @@ function stalled(obs)
   local cut = memory.cutoff
   local asking = type(cut) == "table" and cut.no and type(cut.tick) == "number" and obs.tick >= cut.tick and obs.tick - cut.tick <= 480 and
                  cut.map == obs.map and type(cut.at) == "table" and type(cut.at.x) == "number" and field.gap(obs, cut.at) <= 50
-  if not st or field.gap(st, obs) > 5 or obs.in_combat or obs.dead or obs.ghost or memory.resting_order or asking or
+  -- (In combat with no fight of ours for half a minute is no fight: standstill, below, keeps the count.)
+  local hollow = obs.in_combat and not memory.fighting and type(memory.hollow_combat) == "number" and obs.tick >= memory.hollow_combat and
+                 obs.tick - memory.hollow_combat >= 120
+  if not st or field.gap(st, obs) > 5 or (obs.in_combat and not hollow) or obs.dead or obs.ghost or memory.resting_order or asking or
      (memory.waited or -9) >= obs.tick - 2 or obs.tick < st.tick then
     if not st or field.gap(st, obs) > 5 or obs.tick < st.tick then
       memory.stall = { x = obs.x, y = obs.y, z = obs.z, tick = obs.tick, n = 0, times = st and st.times or {} }
@@ -7514,7 +7517,20 @@ local function standstill(obs)
   for _, a in ipairs(obs.auras or {}) do
     if a.name == "Drink" or a.name == "Food" or a.name == "Refreshment" then drinking = true end
   end
-  if obs.dead or obs.ghost or obs.in_combat or memory.fighting or memory.resting_order then
+  -- In combat by the server's word with no fight of ours for half a minute
+  -- is no fight: it holds the alarm off no longer. (The Horde 23s in
+  -- Shadowfang Keep, 2026-12-25 10:15:55 to 10:28:16: the leader shuffled a
+  -- yard on one spot for twelve minutes after three brushes of 0.2 s with
+  -- a Haunting Spirit, and neither this alarm nor the stall rule spoke.)
+  local hollow = false
+  if obs.in_combat and not memory.fighting and not obs.dead and not obs.ghost then
+    local hc = memory.hollow_combat
+    if type(hc) ~= "number" or obs.tick < hc then hc = obs.tick memory.hollow_combat = hc end
+    hollow = obs.tick - hc >= 120
+  else
+    memory.hollow_combat = nil
+  end
+  if obs.dead or obs.ghost or (obs.in_combat and not hollow) or memory.fighting or memory.resting_order then
     memory.still, memory.still_wait = nil, nil
     return
   end
