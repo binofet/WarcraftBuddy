@@ -164,7 +164,7 @@ M.AT = { { x = -9407.7, y = 1960.2, z = 85.6 }, { x = -9388.4, y = 1940.2, z = 8
          { x = -9248.4, y = 1974.8, z = 85.6 }, { x = -9432.4, y = 1782.5, z = 85.6 }, { x = -9299.7, y = 1748.5, z = 85.6 }, { x = -9406.1, y = 1862.4, z = 85.6 },
          { x = -9506.2, y = 1865.6, z = 85.6 }, { x = -9282.1, y = 1887.3, z = 85.6 }, { x = -9244.4, y = 1809.0, z = 85.6 }, { x = -9367.2, y = 1780.9, z = 85.6 } }
 M.NEAR = 9      -- so near he must be to the crystal when it is used
-local OF, LIVE
+local OF, LIVE, MASK, EVERY
 local ALWAYS = 45      -- seconds a weakness lasts, when the aura itself does not say
 
 -- Seconds he is still weak; 0 when he is not.
@@ -209,14 +209,22 @@ function M.crystal(obs, boss)
   return pick
 end
 LIVE = { "Shield Block", "Last Stand", "Shield Wall", "Barkskin", "Survival Instincts", "Frenzied Regeneration", "Divine Protection", "Ice Barrier", "Mana Shield", "Power Word: Shield" }
+-- The school of a spell by its own mask, so that a wrong line in the table below casts nothing.
+MASK = { fire = 4, nature = 8, frost = 16, shadow = 32, arcane = 64 }
+local function fits(id, school)
+  local f = type(id) == "number" and wb.spell(id)
+  return not f or not f.school or math.floor(f.school / MASK[school]) % 2 == 1
+end
+-- Ticks between one press and the next, for what has a cooldown or goes on working by itself.
+EVERY = { ["Serpent Sting"] = 60, ["Arcane Shot"] = 25, ["Earth Shock"] = 25, ["Flame Shock"] = 25, ["Frost Shock"] = 25, ["Mind Blast"] = 25 }
 -- What each class casts of each school (5 priest, 7 shaman, 8 mage, 9 warlock, 11 druid).
 OF = {
   casts = { [5] = true, [7] = true, [8] = true, [9] = true, [11] = true },
   fire = { [8] = { "Fireball" }, [9] = { "Searing Pain", "Immolate" }, [7] = { "Flame Shock" } },
   frost = { [8] = { "Frostbolt" }, [7] = { "Frost Shock" } },
-  arcane = { [8] = { "Arcane Missiles" }, [11] = { "Starfire" } },
+  arcane = { [3] = { "Arcane Shot" }, [8] = { "Arcane Missiles" }, [11] = { "Starfire" } },
   shadow = { [9] = { "Shadow Bolt" }, [5] = { "Mind Blast" } },
-  nature = { [7] = { "Lightning Bolt" }, [11] = { "Wrath" } },
+  nature = { [3] = { "Serpent Sting" }, [7] = { "Earth Shock", "Lightning Bolt" }, [11] = { "Wrath" } },
 }
 -- Who uses them: the first alive of the runners, by turns of who is there.
 local function runner(stop, how)
@@ -421,8 +429,13 @@ function M.crystals(obs, boss, stop, how)
       for _, name in ipairs(mine) do
         -- Turned to him first: 4, 4 and 3 Shadow Bolts of three warlocks were refused for not
         -- facing him (134), he being led about (25 Dec 13:02).
-        if camp.known(name) and not obs.casting_spell and rawget(wb, "face_unit") then wb.face_unit(boss.guid) end
-        if camp.known(name) and camp.press(obs, name, boss.guid) then return true end
+        local id = camp.known(name)
+        memory.school_at = type(memory.school_at) == "table" and memory.school_at or {}
+        local at = memory.school_at[name]
+        if id and fits(id, school) and not (at and obs.tick >= at and obs.tick - at < (EVERY[name] or 0)) then
+          if not obs.casting_spell and rawget(wb, "face_unit") then wb.face_unit(boss.guid) end
+          if camp.press(obs, name, boss.guid) then memory.school_at[name] = obs.tick return true end
+        end
       end
     end
   end
