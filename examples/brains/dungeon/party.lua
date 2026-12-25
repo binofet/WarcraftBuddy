@@ -564,6 +564,18 @@ local function go(obs, place, why)
     say(obs, string.format("trace: %s to %.0f %.0f %.0f, %.0f yards; at %.0f %.0f %.0f", why or "?", place.x, place.y, place.z or 0,
                            field.gap(obs, place), obs.x, obs.y, obs.z))
   end
+  -- A place found unreachable while we ask to be put at our instance's door
+  -- (stranded(), below): not tried again every tick. We stand, and that is a
+  -- wait, not a stall (dgh Orgrimmar 2026-12-24 22:01-22:06: the door asked
+  -- of the planner over and over, "stalled: travel" three times, and each
+  -- stall crossed the shopping off).
+  local asking = memory.stranded
+  if type(asking) == "table" and (asking.cut or asking.ask) and
+     memory.unreachable == string.format("%d:%d", math.floor(place.x), math.floor(place.y)) then
+    memory.waited, memory.going = obs.tick, nil
+    if obs.moving then wb.stop() end
+    return
+  end
   if swim_leg(obs, place) then return end
   if no_way_on_foot(obs, place, why) then return end
   local ok, why = wb.move_to(place.x, place.y, place.z)
@@ -611,7 +623,14 @@ end
 -- it waits at the nearest inn and says so. The no-progress alarm is the
 -- backstop, not the handler.
 local function stranded(obs)
-  if not here or party.escort or obs.map == here.map or here.outside.map == obs.map then return false end   -- Joel's party: hands off
+  if not here or party.escort then return false end   -- the owner's party: hands off
+  if obs.map == here.map or here.outside.map == obs.map then
+    -- Placed: what was asked and what could not be reached are over.
+    if type(memory.stranded) == "table" and (memory.stranded.cut or memory.stranded.ask) then
+      memory.stranded, memory.unreachable, memory.nopath = nil, nil, nil
+    end
+    return false
+  end
   local door, meet = here.outside.door, here.outside.meet
   local function key(p) return string.format("%d:%d", math.floor(p.x), math.floor(p.y)) end
   if memory.unreachable ~= key(door) and memory.unreachable ~= key(meet) then return false end
@@ -628,7 +647,6 @@ local function stranded(obs)
       say(obs, place_us() .. string.format("no way on foot to %s from here (map %d, its door on map %d: %s): we keep it; place us at its door, please",
                                            here.name or party.instance, obs.map, here.outside.map, tostring(here.outside.cut_off)))
     end
-    memory.unreachable = nil
     return false
   end
   local best, far
@@ -643,6 +661,21 @@ local function stranded(obs)
       local d = inside and 0 or field.gap(obs, inst.outside.door)
       if not far or d < far then best, far = k, d end
     end
+  end
+  -- Another instance only after asking: five minutes to be placed at the
+  -- one we were given, the shops meanwhile (dg4a Ironforge 2026-12-24
+  -- 21:51:11: twenty seconds after the five were formed for the Wailing
+  -- Caverns, "The Deadmines instead", and after the shops 2000 yards on
+  -- foot toward it). The one we stand inside is taken at once, as before.
+  if best and far > 0 then
+    local st = memory.stranded
+    if type(st) ~= "table" or st.ask ~= party.instance or type(st.at) ~= "number" or obs.time < st.at then
+      memory.stranded = { ask = party.instance, at = obs.time }
+      say(obs, place_us() .. string.format("no way on foot to %s from here (map %d, its door on map %d): place us at its door, please; in five minutes %s instead, %.0f yards off",
+                                           here.name or party.instance, obs.map, here.outside.map, data.instances[best].name or best, far))
+      return false
+    end
+    if obs.time - st.at < 300 then return false end
   end
   if best then
     say(obs, string.format("no way to %s from here (map %d, its door on map %d): %s instead, %.0f yards off", here.name or party.instance,
