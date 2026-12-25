@@ -6356,6 +6356,33 @@ local function keep_off(obs)
 end
 
 function lead(obs, foes)
+  -- Pacing: a minute within six yards of one spot, out of a fight, walking
+  -- for at least a quarter of it. The stall check does not see it (we
+  -- move) and the turn-taking line only orders to places thirty yards
+  -- apart; so the orders are traced for fifteen seconds, once in ten
+  -- minutes, and the lines name who sends us each way. (dg4h, Shadowfang
+  -- Keep, 2026-12-25 12:24:00 to 12:34:30: two yards up and down the
+  -- courtyard steps every three seconds, 207 times, and no line but "no
+  -- progress for 10 min" at the end.)
+  do
+    local pc = memory.pace
+    if type(pc) ~= "table" or type(pc.x) ~= "number" or type(pc.y) ~= "number" or type(pc.tick) ~= "number" or type(pc.moved) ~= "number" or
+       obs.tick < pc.tick or obs.in_combat or obs.dead or obs.ghost or memory.resting_order or
+       (pc.x - obs.x) ^ 2 + (pc.y - obs.y) ^ 2 > 36 then
+      memory.pace = { x = obs.x, y = obs.y, tick = obs.tick, moved = 0, said = type(pc) == "table" and type(pc.said) == "number" and pc.said or nil }
+    else
+      if obs.moving then pc.moved = pc.moved + 1 end
+      if obs.tick - pc.tick >= 240 then
+        if pc.moved >= 60 and (not pc.said or obs.tick < pc.said or obs.tick - pc.said > 2400) then
+          pc.said = obs.tick
+          memory.trace_till = obs.tick + 60
+          say(obs, string.format("pacing: a minute within six yards of %.0f %.0f %.0f, walking %d s of it; phase=%s plan=%s: the orders traced for fifteen seconds",
+                                 pc.x, pc.y, obs.z, pc.moved / 4, tostring(memory.phase), tostring(memory.plan)))
+        end
+        pc.tick, pc.moved = obs.tick, 0
+      end
+    end
+  end
   if stalled(obs) then return end
   if no_progress(obs) then return end
   -- Standing while we ask to be placed, the party is still formed: disbanded
