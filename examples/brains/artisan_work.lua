@@ -339,6 +339,24 @@ end
 M.junk = junk          -- for dev/brain-checks/keep.lua
 local FULL, TRIP = 3, 4       -- free slots at which anything goes; else so many grey stacks are worth the way
 
+-- Gear that wants a smith. low: a weapon under a quarter, or a piece at nothing. down: not fit to fight, a weapon at
+-- nothing (a wand is one, for who shoots it) or three pieces. (Arlen fought one troll for an hour with every piece
+-- at nothing: the server broke off each shot of the wand; Nixwick died again and again so, 25 Dec.)
+local REPAIRS = 0x1000
+local function wear(obs)
+  local low, down, gone = false, false, 0
+  for _, i in ipairs(M.holdings(obs)) do
+    if i.worn and (i.max_durability or 0) > 0 then
+      local part = (i.durability or 0) / i.max_durability
+      local arm = i.slot == 15 or i.slot == 17
+      if part <= 0 then gone = gone + 1 end
+      if arm and part < 0.25 or part <= 0 then low = true end
+      if arm and part <= 0 then down = true end
+    end
+  end
+  return low, down or gone >= 3
+end
+
 local function at_npc(p, kind, extra)
   local job = { kind = kind, at = { x = p.x, y = p.y, z = p.z }, entry = p.entry }
   for k, v in pairs(extra or {}) do job[k] = v end
@@ -368,8 +386,14 @@ local function unlearned(s, obs)
   end
 end
 
--- The next errand, or nil. Room first, then tools, training and vials.
+local LEAST_MEND = 100         -- copper: with less no smith is gone to
+
+-- The next errand, or nil. Whole gear first, then room, then tools, training and vials.
 local function choose(obs, s)
+  if (obs.money or 0) >= LEAST_MEND and not waits(s, obs, "mending") and wear(obs) then
+    local p = trader(obs, s, wb.services(REPAIRS, 0, 8))
+    if p then return at_npc(p, "mend", { key = "mending", tried = {} }) end
+  end
   if obs.free_slots < 10 and not waits(s, obs, "selling") then
     local full = obs.free_slots <= FULL
     local item, n = junk(obs, full)
@@ -494,6 +518,28 @@ local function serve(obs, s, job, unit)
     job.learned = obs.tick
     return true
   end
+  if job.kind == "mend" then
+    if job.at_it and obs.tick - job.at_it < 4 then return true end
+    -- The weapons first, then what is at nothing, then the rest: a thin purse goes where it counts.
+    local pick, rank, left = nil, nil, 0
+    for _, i in ipairs(M.holdings(obs)) do
+      if i.worn and (i.max_durability or 0) > 0 and (i.durability or 0) < i.max_durability then
+        left = left + 1
+        local n = (i.slot == 15 or i.slot == 17) and 0 or (i.durability or 0) <= 0 and 1 or 2
+        if not job.tried[i.guid] and (not pick or n < rank) then pick, rank = i, n end
+      end
+    end
+    if pick then
+      job.tried[pick.guid], job.at_it = true, obs.tick
+      wb.repair(unit.guid, pick.guid)
+      return true
+    end
+    -- All asked for: what is still worn the purse did not bear, or the smith would not.
+    if left > 0 and obs.tick - job.at_it < 5 * TICKS then return true end
+    wb.log(string.format("artisan: gear mended, %d pieces still worn, money %d", left, obs.money or 0))
+    if left > 0 then later(s, obs, "mending", 30) end
+    return false
+  end
   -- A vendor: its list first.
   local list = wb.vendor_items()
   if not job.asked or not list or list.npc ~= unit.guid then
@@ -543,6 +589,24 @@ local function serve(obs, s, job, unit)
   end
   later(s, obs, job.key, 60, "not sold here")
   return false
+end
+
+-- Something is on us and our gear is not fit to fight it: away, to the nearest smith. False when there is none to
+-- go to, or nothing to run from: then it is fought as before.
+function M.away(obs, s)
+  if (obs.money or 0) < LEAST_MEND then return false end
+  local _, down = wear(obs)
+  if not down then return false end
+  if not (s.job and s.job.kind == "mend") then
+    if waits(s, obs, "mending") then return false end
+    local p = trader(obs, s, wb.services(REPAIRS, 0, 8))
+    if not p then return false end
+    s.job = at_npc(p, "mend", { key = "mending", tried = {}, since = obs.tick })
+    s.job.at.map = obs.map
+    wb.log(string.format("artisan: gear broken, away from the fight to a smith, %.0f yd", travel.distance(obs, s.job.at)))
+  end
+  if s.job.at.map ~= obs.map then return false end
+  return M.go(obs, s, s.job.at, 6) == "going"
 end
 
 function M.town(obs, s)

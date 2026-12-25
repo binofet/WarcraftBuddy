@@ -275,6 +275,47 @@ do
   NAMES[2447], NAMES[765], NAMES[118], NAMES[858] = names[1], names[2], names[3], nil
 end
 
+-- Gear worn out: a smith before anything else, the weapon first; and on us with broken gear, away instead of a fight
+-- that cannot be won. Whole gear, or no smith: as before.
+do
+  local sv, un, cs, cb = wb.services, wb.repair, wb.creature, include("combat").fight
+  local SMITH, mended, fought = { entry = 21, guid = "s", distance = 3 }, {}, 0
+  local smith = true
+  wb.services = function(flag) return flag == 0x1000 and smith and { { entry = 21, x = 300, y = 0, z = 0 } } or {} end
+  wb.repair = function(_, g) mended[#mended + 1] = g for _, i in ipairs(bag) do if i.guid == g then i.durability = i.max_durability end end return true end
+  include("combat").fight = function() fought = fought + 1 end
+  local function dress(wand, robe)
+    memory, moves, mended, fought, riding, recipes, skills = { artisan = nil }, {}, {}, 0, true, {}, {}
+    bag = { { guid = "robe", entry = 1, worn = true, slot = 4, durability = robe, max_durability = 80, count = 1 },
+            { guid = "wand", entry = 2, worn = true, slot = 17, durability = wand, max_durability = 65, count = 1 } }
+    artisan.input("artisan on")
+  end
+  local function fight(n)
+    for _ = 1, n do
+      tick = tick + 1
+      artisan.step({ tick = tick, time = 1000 + tick / 4, guid = "1", race = 1, level = 56, map = 0, x = 0, y = 0, z = 0, free_slots = 30, in_combat = true,
+                     objects = {}, units = {}, party = {}, items = bag, errands = {}, money = money }, { { guid = "foe", target = "1", distance = 25 } })
+    end
+  end
+  dress(10, 60)
+  for _ = 1, 21 do step() end
+  expect(memory.artisan.job and memory.artisan.job.kind == "mend", "a wand at 10 of 65: off to a smith", memory.artisan.job and memory.artisan.job.kind)
+  for _ = 1, 40 do step({ units = { SMITH } }) end
+  expect(mended[1] == "wand" and mended[2] == "robe" and memory.artisan.job == nil, "the weapon first, then the rest, and done", table.concat(mended, " "))
+  dress(60, 40)
+  for _ = 1, 21 do step() end
+  expect(memory.artisan.job == nil, "gear half worn: no way for it yet", memory.artisan.job and memory.artisan.job.kind)
+  dress(0, 60) fight(4)
+  expect(fought == 0 and moves[1] and moves[1].x > 200, "on us with a broken wand: away to the smith, no fight", fought)
+  dress(60, 60) fight(4)
+  expect(fought == 4, "with whole gear: fought", fought)
+  smith = false
+  dress(0, 60) fight(4)
+  expect(fought == 4, "broken, and no smith on the map: fought all the same", fought)
+  wb.services, wb.repair, wb.creature, include("combat").fight = sv, un, cs, cb
+  bag, recipes, skills = {}, {}, {}
+end
+
 -- A count of our own make that is too high comes down to what the bags hold.
 do
   local work = include("artisan_work")

@@ -318,6 +318,7 @@ function M.step(obs, foes, left)
   -- 1. Whatever is on us: fought, nothing pulled.
   for _, f in ipairs(foes or {}) do
     if f.target == obs.guid then
+      if work.away(obs, s) then s.doing = "away" return true end
       if s.doing ~= "fight" then s.stat.fights = s.stat.fights + 1 end
       s.doing = "fight"
       combat.fight(obs, f)
@@ -426,6 +427,12 @@ function M.back(obs)
 end
 
 -- A sale by hand under way: before any other answer to a trade.
+-- Whether a drink or a meal would break off what is under way: a plant being picked, a brew.
+function M.busy(obs)
+  local s = memory.artisan
+  return s ~= nil and (s.pending ~= nil or s.brew ~= nil) or obs.casting_spell ~= nil or
+         obs.loot ~= nil and (obs.loot.stage == "opening" or obs.loot.stage == "taking")
+end
 function M.hand(obs) return supply.hand(obs, memory.artisan) end
 function M.heard(peer, text) return supply.heard(peer, text) end
 
