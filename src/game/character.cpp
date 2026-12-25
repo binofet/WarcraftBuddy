@@ -4102,8 +4102,9 @@ std::string Character::ctl(std::string_view command) {
       if (!ok) return "failed: " + error + "\n";
       return what == "reload" ? "reloaded\n" + brain_->status() : "delivered\n";
     }
+    if (what == "profile") return brain_ ? brain_->profile() : "no brain\n";
     if (!what.empty())
-      return "usage: brain [off | on | reload | input <text> | input advice [<socket> | off] | use <none | lua:<script> | external:<socket>>]\n";
+      return "usage: brain [off | on | reload | profile | input <text> | input advice [<socket> | off] | use <none | lua:<script> | external:<socket>>]\n";
     return brain_text();
   }
   if (verb == "heartbeat" || verb == "stamp") {   // heartbeat [ms] | stamp [ms]: movement report timing
