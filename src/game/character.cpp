@@ -735,6 +735,23 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         }
         return;
       }
+      if (opcode == op::SMSG_LOOT_ROLL_WON) {
+        // Source u64, slot u32, item u32, suffix u32, property u32, winner u64, the number u8, the kind u8.
+        Reader r(body);
+        r.u64(); r.u32();
+        uint32_t item = r.u32();
+        r.u32(); r.u32();
+        uint64_t winner = r.u64();
+        uint8_t number = r.u8(), kind = r.u8();
+        if (!r.ok()) return;
+        static const char* const kKind[] = {"pass", "need", "greed", "disenchant"};
+        with_name(winner, [this, item, number, kind](const std::string& who) {
+          const ItemName* it = Names::get().item(item);
+          WB_INFO(name(), "roll won: %s %s %u on %s", who.c_str(), kind < 4 ? kKind[kind] : "roll", number,
+                  it && !it->name.empty() ? it->name.c_str() : strf("item %u", item).c_str());
+        });
+        return;
+      }
       if (looter_.handle(opcode, body, Loop::clock_ms())) return;
       if (opcode == op::SMSG_QUEST_QUERY_RESPONSE) return void(Names::get().apply_quest(body));
       if (opcode == op::SMSG_QUEST_POI_QUERY_RESPONSE) return void(Names::get().apply_quest_poi(body));
