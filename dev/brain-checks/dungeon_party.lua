@@ -125,12 +125,12 @@ end
 -- fighting us: 60 yards straight away from it, said once. One four levels
 -- over, or 150 yards off, changes nothing.
 do
-  local function giant(level, distance, mem)
+  local function giant(level, distance, mem, on_us)
     said, moves = {}, {}
     memory = { shop = false }
     for k in pairs(inc) do inc[k] = nil end
     assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
-    if mem then memory.keep_off = mem end
+    if mem then memory.keep_off, memory.flee = mem, mem end
     for tick = 1, 24 do
       local o = at(tick, -740.1 + 300, -2214.2)
       for i, n in ipairs({ "Ragmir", "Ragtok", "Ragbol", "Ragsyn" }) do
@@ -140,7 +140,8 @@ do
       end
       -- It stands between us and the door (west of us).
       o.units[1] = { guid = "F130004A1B000001", entry = 18733, name = "Fel Reaver", hostile = true, dead = false, is_player = false, health = 90000, max_health = 90000,
-                     level = level, distance = distance, x = o.x - distance, y = o.y, z = o.z, unit_flags = 0 }
+                     level = level, distance = distance, x = o.x - distance, y = o.y, z = o.z, unit_flags = 0, target = on_us and o.guid or nil }
+      if on_us then o.in_combat = true end
       decide(o)
     end
     local n = 0
@@ -155,6 +156,17 @@ do
   expect(n == 0 and last and last.x < -440.1, "150 yards off: the walk as ever", n .. " " .. tostring(last and last.x))
   local ok, n2 = pcall(giant, 29, 50, "x")
   expect(ok and n2 == 1, "a mark of another shape in memory: no error", tostring(n2))
+  -- One far above us that fights us all the same (dga and High Executor
+  -- Derrington, 2026-12-25 08:01:55 to 08:03:51: two minutes, the priest
+  -- dry and dead): away from it, said once, nobody stands to it. One four
+  -- levels over that fights us is fought.
+  local function fled() local c = 0 for _, l in ipairs(said) do if string.find(l, "fights us, far above our 20", 1, true) then c = c + 1 end end return c end
+  n, last = giant(49, 8, nil, true)
+  expect(fled() == 1 and last and last.x > -440.1 + 40, "one 29 levels over us fights us: away from it, said once", fled() .. " " .. tostring(last and last.x))
+  pcall(giant, 24, 8, nil, true)   -- the fight itself is other checks' matter; this scene has no kit for it
+  expect(fled() == 0, "one four levels over us fights us: no flight", fled())
+  local ok2 = pcall(giant, 49, 8, "x", true)
+  expect(ok2 and fled() == 1, "a flight mark of another shape: no error", tostring(ok2) .. " " .. fled())
 end
 
 -- A member, Ragmir, in a group: led by Joel's character it stays; led by
