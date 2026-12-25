@@ -95,6 +95,35 @@ do
   expect(walked == 0 and has("it is on map 1, we are on map 0; not walked") and has("place us at its door, please; in five minutes Shadowfang Keep instead"),
          "a door on another map, a path to its numbers on ours: not walked, a placement asked", walked .. " | " .. table.concat(said, " | "):sub(1, 500))
 end
+-- 2g. A lead's order names the instance ("instance wc"): never another in
+--     its stead, asked again every five minutes; and so after a restart.
+do
+  local function run(from, to)
+    for tick = from, to do
+      local o = obs_of(60000 + tick, "0000000000000300", 1, { map = 0, x = -755, y = 1497, z = 17, level = 26, in_combat = false })
+      for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+        o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 4,
+                       x = -751, y = 1495, z = 17, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+      end
+      decide(o)
+    end
+  end
+  base("Ragdan", { no_input = true, move_to = NOPATH })
+  on_input("instance wc")
+  memory.woke, memory.inside = "used", nil
+  memory.phase, memory.stop = "travel", 1
+  memory.on_map, memory.arrived = 0, 0
+  run(1, 2600)
+  expect(memory.instance == "wc" and count_said("a lead's order names it, we keep it") >= 2 and not has("instead"),
+         "a lead's order: the instance kept, asked again every five minutes, never another", tostring(memory.instance) .. " | " .. table.concat(said, " | "):sub(-500))
+  expect(type(kept) == "table" and kept.ordered == "wc", "the order is kept beside the instance", kept and tostring(kept.ordered))
+  base("Ragdan", { keep_kept = true, no_input = true, move_to = NOPATH })
+  memory.woke, memory.inside = "used", nil
+  memory.phase, memory.stop = "travel", 1
+  memory.on_map, memory.arrived = 0, 0
+  run(1, 1500)
+  expect(memory.instance == "wc" and not has("instead"), "after a restart: still the ordered instance", tostring(memory.instance) .. " | " .. table.concat(said, " | "):sub(-300))
+end
 -- 2d. Asking and standing, the party gone: the others are invited all the same.
 do
   local invited = {}
