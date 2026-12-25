@@ -49,6 +49,7 @@ def main():
            ('20:04:09.398', 'Vok', 'lua: rally: player Calfay (level 41) died at -22 -981, with us: urknus, tardan'),
            ('20:04:09.409', 'Mug', 'lua: rally: player Calfay (level 41) died at -22 -981, with us: nobody'),
            ('20:04:09.507', 'Dra', 'lua: rally: player Calfay (level 41) died at -22 -981, with us: zagbel, urknus'),
+           ('20:04:20.000', 'Vok', 'lua: rally: player Boss (level 60) died at 5 6, with us: boss, tardan'),   # the owner's character, as victim and as helper
            ('20:04:24.325', 'Zag', 'lua: rally: outcome zag:40 plan=run attackers=1 coming=1 arrived=1 arrived_alive=1 defenders_dead=0 caller=lived'),
            ('20:04:30.783', 'Gor', 'lua: rally: outcome gor:16 plan=fight attackers=2 coming=0 arrived=0 arrived_alive=0 defenders_dead=0 caller=died')]
     with open(run + 'brawl-horde.log', 'w') as f:
@@ -127,9 +128,10 @@ def main():
         ('The Stockade', int(stamp('2026-01-02', '18:00:00')), True, ['Second Boss'])], two['runs']
     assert [(b['dungeon'], b['boss'], b['into_median']) for b in two['bosses']] == [('The Deadmines', 'First Boss', 1200), ('The Stockade', 'Second Boss', 1200)], two['bosses']
     wj = json.load(open(tmp + '/data/site/data/world.json'))
-    assert wj['pvp_total'] == 2 and [(d['victim'], d['level'], d['victim_side'], d['helpers']) for d in wj['pvp']] == [
-        ('Calfay', 41, 'alliance', ['Tardan', 'Urknus', 'Zagbel']), ('Rakfay', 40, 'alliance', ['Gilmir'])], wj['pvp']
-    assert wj['pvp_hours'] == [[int(stamp('2026-01-02', '20:00:00')), 0, 2]] and wj['rally_hours'][0][1:] == [2, 1, 1, 0, 1, 1], (wj['pvp_hours'], wj['rally_hours'])
+    assert 'Boss' not in json.dumps(wj) and 'boss' not in json.dumps(wj['pvp'])
+    assert wj['pvp_total'] == 3 and [(d['victim'], d['level'], d['victim_side'], d['helpers']) for d in wj['pvp']] == [
+        ('Owner', 60, 'alliance', ['Owner', 'Tardan']), ('Calfay', 41, 'alliance', ['Tardan', 'Urknus', 'Zagbel']), ('Rakfay', 40, 'alliance', ['Gilmir'])], wj['pvp']
+    assert wj['pvp_hours'] == [[int(stamp('2026-01-02', '20:00:00')), 0, 3]] and wj['rally_hours'][0][1:] == [2, 1, 1, 0, 1, 1], (wj['pvp_hours'], wj['rally_hours'])
     print('statsd: all checks pass')
 
 
