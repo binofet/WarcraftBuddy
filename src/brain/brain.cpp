@@ -326,6 +326,7 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     op.stage = static_cast<uint8_t>(it->stage);
     op.fail_reason = it->fail_reason;
     op.interrupted = it->interrupted;
+    op.miss = it->stage == Press::Stage::launched ? it->miss_kind : 0;
   }
 
   // Nearest first. Party members always get a slot, at the expense of the

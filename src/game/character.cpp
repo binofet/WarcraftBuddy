@@ -3370,7 +3370,7 @@ std::string Character::presses_text(size_t count) {
                 spell_label(p.spell).c_str(), static_cast<unsigned long long>(p.target.unit ? p.target.unit : p.target.object),
                 stage_name(p.stage));
     if (p.stage == Press::Stage::started) out += strf(" (%u ms cast)", p.cast_time_ms);
-    if (p.stage == Press::Stage::launched) out += strf(" (hit %u, missed %u)", p.hits, p.misses);
+    if (p.stage == Press::Stage::launched) out += strf(" (hit %u, missed %u%s)", p.hits, p.misses, p.miss_kind ? strf(", kind %u", p.miss_kind).c_str() : "");
     if (p.stage == Press::Stage::failed)
       out += strf(" (server reason %u %s%s)", p.fail_reason, fail_reason_name(p.fail_reason),
                   p.interrupted ? ", after it started" : "");

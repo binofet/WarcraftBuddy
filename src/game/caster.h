@@ -53,6 +53,9 @@ struct Press {
   // so a reply carrying it cannot be pinned on either.
   bool ambiguous_wire = false;
   uint8_t hits = 0, misses = 0;
+  // How the first target it did not land on escaped it (server SpellMissInfo: 1 miss, 2 resist, 3 dodge,
+  // 4 parry, 5 block, 6 evade, 7 and 8 immune, 9 deflect, 10 absorb, 11 reflect); 0 when it landed on all.
+  uint8_t miss_kind = 0;
   // Where we stood to the target unit when pressing, and again when the server refused: our facing,
   // the direction to the target (radians) and the distance. NaN when there was no unit or no position.
   float facing = NAN, angle = NAN, yards = NAN, fail_facing = NAN, fail_angle = NAN, fail_yards = NAN;
