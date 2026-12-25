@@ -670,10 +670,14 @@ do
   end
   local side = run(9400)
   expect(side and side.towns == nil and #side.hubs == 1, "no wb.friendly: no towns, the one hub as before", side and tostring(side.towns))
+  expect(side and side.theirs == nil, "no wb.friendly: no word of the other side's inns either", side and tostring(side.theirs))
   rawset(wb, "friendly", function(f) return f == 12 end)
   rawset(wb, "ground_levels", function(map, x, y) asked = asked + 1 if y < -2000 then return 33, 38 end end)
   side = run(12000)
   expect(side and side.towns == nil and asked == 0, "no leave on: no list built, the ground not asked", asked)
+  local foes = {}
+  for _, t in ipairs(side and side.theirs or {}) do foes[#foes + 1] = string.format("%s %d %d", t.name, t.x, t.y) end
+  expect(table.concat(foes, ", ") == "Innkeeper Shay -6 -942", "the other side's inns within 3,500 yd are given, leave or no leave (side.theirs)", table.concat(foes, ", "))
   memory.life = type(memory.life) == "table" and memory.life or {}
   local real_leave = memory.life.leave
   memory.life.leave = { till = 99999, map = 0, from = "Innkeeper Anderson", level = 41 }
