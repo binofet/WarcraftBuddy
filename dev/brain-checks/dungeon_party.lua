@@ -759,6 +759,10 @@ do
     expect(okm and n == 0, "the sickness and the leader 30 yards off: no stone", tostring(n))
     okm, n = pcall(member_hears, nil, nil, 900, "x")
     expect(okm and n == 1, "a risen-alone mark of another shape: no error", tostring(n))
+    -- The leader 150 yards off and out of view (behind a rise): not far, no
+    -- stone (the Horde 61s' hunter, 12:12:08, "the leader 69 yards off").
+    okm, n = pcall(member_hears, nil, nil, 150)
+    expect(okm and n == 0, "the sickness and the leader 150 yards off, out of view: no stone", tostring(n))
     wb.home = function() return 1, -700, -2200, 16 end
     okm, n = pcall(member_hears, nil, nil, 900)
     expect(okm and n == 0, "the sickness at home: no stone", tostring(n))

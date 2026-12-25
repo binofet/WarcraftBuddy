@@ -7810,7 +7810,13 @@ function decide(obs)
     local hm, hx, hy = wb.home()
     local at_home = type(hm) == "number" and hm == obs.map and type(hx) == "number" and type(hy) == "number" and
                     (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 < 200 * 200
-    local lead_far = not lead_m or not lead_m.in_view or type(lead_m.distance) ~= "number" or lead_m.distance > 300
+    -- Far by the yards where they are known: a leader 69 yards off behind
+    -- a rise is not in view and is not far (the same hunter, 12:12:08:
+    -- risen at the spirit healer among its four, "the leader 69 yards
+    -- off", home by the stone, ten minutes in the town, then across the
+    -- Peninsula alone and dead 434 yards from the leader at 12:23:17).
+    local lead_far = not lead_m or type(lead_m.distance) ~= "number" or lead_m.distance > 300
+    if lead_m and type(lead_m.distance) ~= "number" and lead_m.in_view then lead_far = false end
     -- At home with the sickness and the leader far: we stay in the town
     -- until it is off us (ten minutes at most, its own length) and do not
     -- set out alone; struck, we fight as ever. (The same hunter, 10:12:52
