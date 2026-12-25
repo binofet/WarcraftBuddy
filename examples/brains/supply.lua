@@ -17,6 +17,7 @@
 --   supply.hand(obs)              -- every tick, BEFORE any other answer to a trade (camp.hand, water.hand):
 --                                 -- true while a sale by hand of ours is under way, false for any other trade
 --
+--   supply.stock_up(obs, wants, go)   -- before a dungeon run: parcels, an order, a vendor, the auction house (stock_up.lua)
 --   supply.open(kind)             -- true while some of a kind is ordered, or bought at the auction house and on its way
 --
 -- The artisan (artisan.lua calls these):
@@ -220,14 +221,14 @@ local function look_round(obs, s)
 end
 
 -- The best thing of a kind we may drink that somebody has for sale.
-local function offer(obs, s, kind, most)
+local function offer(obs, s, kind, most, least)
   local best
   for _, one in ipairs(s.sellers and s.sellers.list or {}) do
     local name, shop = one.name, one.shop
     if math.abs(obs.time - (shop.at or 0)) < FRESH and string.lower(name) ~= string.lower(wb.name or "") then
       for _, g in ipairs(shop.goods or {}) do
         local what = M.GOODS[g.entry]
-        if what and what[1] == kind and what[2] <= obs.level and (g.lot or 1) * g.price <= most and
+        if what and what[1] == kind and what[2] <= obs.level and what[2] >= (least or 0) and (g.lot or 1) * g.price <= most and
            not (s.refused[name .. g.entry] and obs.time < s.refused[name .. g.entry]) and
            (not best or what[2] > best.level or what[2] == best.level and g.price < best.price) then
           best = { seller = name, entry = g.entry, price = g.price, stock = g.stock, lot = g.lot or 1, level = what[2] }
@@ -279,6 +280,26 @@ local function awaited(s, kind, rank)
   end
   return false
 end
+
+-- For stock_up.lua: the two best ranks we can drink, best first; what we hold against a rank; whether one is on its way.
+function M.ranks(obs, kind)
+  local list = {}
+  for entry, g in pairs(M.GOODS) do if g[1] == kind and g[2] <= obs.level then list[#list + 1] = { entry = entry, level = g[2] } end end
+  table.sort(list, function(a, b) return a.level > b.level end)
+  return { list[1], list[2] }
+end
+M.counted = counted
+-- One of those two on its way: ordered, or posted within the hour. An older parcel lies where we do not get to it.
+function M.awaited(obs, kind)
+  local s, ranks = store(), M.ranks(obs, kind)
+  local least = #ranks > 0 and ranks[#ranks].level or 0
+  local function fits(x) local g = M.GOODS[x.entry] return x.kind == kind and g ~= nil and g[2] >= least end
+  for _, o in ipairs(s.orders) do if fits(o) and (o.stage ~= "sent" or now(s) - o.at < HOUR) then return true end end
+  for _, b in ipairs(s.bought) do if fits(b) and now(s) >= b.at and now(s) - b.at < HOUR then return true end end
+  return false
+end
+-- A caster's potions before a dungeon run: see stock_up.lua.
+function M.stock_up(obs, wants, go) return include("stock_up").step(obs, wants, go) end
 
 local function place_text(p) return p and string.format(" %d %.1f %.1f %.1f", p.map, p.x, p.y, p.z) or "" end
 function M.waiting(obs)
@@ -356,12 +377,14 @@ function M.want(obs, wants)
     if kind == "mana" and obs.power_type ~= 0 then want = 0 end
     local money = obs.money or 0
     if want > 0 and money < LEAST then return end
-    if want > 0 and counted(obs, kind, math.huge) < want / 2 and not awaited(s, kind, math.huge) then
+    local under = wants.full and want or want / 2           -- full: filled up to the number, not only when half is gone
+    if want > 0 and counted(obs, kind, math.huge) < under and not awaited(s, kind, math.huge) then
       look_round(obs, s)
       local most = math.floor(math.min(money * (wants.share or SHARE), money - (wants.keep or 0)))
-      local g = offer(obs, s, kind, most)
+      local ranks = wants.fit and M.ranks(obs, kind)          -- fit: none below our two best
+      local g = offer(obs, s, kind, most, ranks and #ranks > 0 and ranks[#ranks].level or nil)
       local have = g and counted(obs, kind, g.level) or 0
-      if g and have < want / 2 and not awaited(s, kind, g.level) then
+      if g and have < under and not awaited(s, kind, g.level) then
         local n = math.min(want - have, g.stock, math.floor(most / g.price))
         n = math.max(n, g.lot)
         s.orders[#s.orders + 1] = { kind = kind, entry = g.entry, count = n, price = g.price, seller = string.lower(g.seller), at = obs.time, stage = "asked", meet = wants.meet and true or nil }
@@ -438,7 +461,7 @@ local function walk(obs, place, within)
   return travel.to(obs, place, within)
 end
 
-function M.collect(obs, within)
+function M.collect(obs, within, go)
   local s = store()
   s.now = obs.time
   if obs.in_combat or obs.dead or obs.ghost or not BY_POST[obs.map] or visiting(obs, s.purchase, 300) then return false end   -- the answer awaited may be the auction house's
@@ -468,7 +491,7 @@ function M.collect(obs, within)
       return false
     end
   end
-  local box = to_box(obs, s, within or 600, walk)
+  local box = to_box(obs, s, within or 600, go or walk)
   if box == true then return true end
   if not box then s.look_again = obs.time + 120 return false end
   local stage, p, e = answered(obs, s)

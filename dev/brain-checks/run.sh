@@ -133,6 +133,7 @@ check "trades: a path set by hand goes far for its first lesson; what holds it b
 check "supply: price list, order, parcel with a charge, payment, and what is refused" "$here/supply.lua"
 check "supply: a store from before a reload is completed" "$here/supply_reload.lua"
 check "market: lots put up, one bought and fetched, no other mail opened" "$here/market.lua"
+check "a caster's potions before a dungeon run: parcel, order, vendor, auction house, near and in time" "$here/stock_up.lua"
 check "rally: a call for help, offers, the nearest chosen, caps" "$here/rally.lua"
 check "rally: no call is answered from a flight" "$here/rally_aloft.lua"
 check "rally: away from a town for the hour, no call draws us back to it" "$here/rally_shun.lua"
