@@ -435,10 +435,12 @@ class Party:
             c['needs'] = (c.get('needs', []) + [e['item']])[-5:]
         elif kind == 'boss':
             self.led['bosses'] = (self.led['bosses'] + [e['boss']])[-12:]
+            self.led['run_bosses'] = (self.led.get('run_bosses') or []) + [e['boss']]   # a ledger from before this key has none: nothing is told
         elif kind == 'wipe':
             self.led['wipes'] += 1
         elif kind == 'run_end':
             self.led['runs'] += 1
+            self.led['run_bosses'] = []
         e['at'] = now
         e['fight'] = self.fight or (self.fought if self.fought and now - self.fought['over'] < 60 else None)   # the fight it belongs to
         self.queue.append(e)
@@ -524,8 +526,8 @@ class Party:
             lived.append('won %s' % ', '.join(c['won'][-3:]))
         if c.get('needs'):
             lived.append('rolled need on %s' % ', '.join(c['needs'][-3:]))
-        if self.led['bosses']:
-            lived.append('was there when %s fell' % ', '.join(self.led['bosses'][-3:]))
+        if self.led.get('run_bosses'):               # this run's only: an earlier run's boss, named after today's, reads as today's order
+            lived.append('was there when %s fell earlier in this run' % ', '.join(self.led['run_bosses'][-3:]))
         if self.led['wipes']:
             lived.append('has wiped %d time%s with them' % (self.led['wipes'], '' if self.led['wipes'] == 1 else 's'))
         text = 'You are %s, a level %s %s %s in a party of five. %s' % (name, c.get('level', '?'), c.get('race', ''), cls, TEMPER.get(cls, ''))
@@ -627,7 +629,9 @@ class Party:
         if emote and not dry:
             self.ctl(name, 'emote', emote)
         self.spoke[name] = now
-        log(self.tag, '%s%s [%s]: %s%s' % ('(dry) ' if dry else '', name, e['kind'], text or '', ' /%s' % emote if emote else ''))
+        held = re.findall(r"(\w+ the healer's|Your own) mana right now: (low|nearly empty)", facts) if text and re.search(r'\b(mana|oom)\b', text, re.I) else []
+        log(self.tag, '%s%s [%s]: %s%s%s' % ('(dry) ' if dry else '', name, e['kind'], text or '', ' /%s' % emote if emote else '',
+                                         ''.join('   (given: %s mana %s)' % (name + '\'s own' if w == 'Your own' else w, v) for w, v in held)))
         self.save()
         return text
 
