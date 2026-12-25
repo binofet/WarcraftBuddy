@@ -1425,9 +1425,9 @@ do
   memory.no_take = 425
   aside(426, b.wait.x, b.wait.y)
   local since = memory.at_him
-  aside(430, -7625, -1066)
+  aside(430, -7625, -1058)
   expect(since and memory.at_him == since, "sixty yards from him the minute is not begun anew", tostring(since) .. " " .. tostring(memory.at_him))
-  local back = aside(434, -7625, -1066, "0000000000000001")
+  local back = aside(434, -7625, -1058, "0000000000000001")
   expect(back and back[1] == b.wait.x, "a whelp is brought to where the raid waits", back and back[1])
   -- A Hatcher joins on the way: the walk is called off.
   do
@@ -1704,9 +1704,9 @@ do
   members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Malmir" } }
   for tick = 1, 60 do
     memory.now = tick / 4
-    on_message("maldan", "rs door 469 -7540 -953 428 none -7540 -953 428 -7540 -953 428 g1 none")
-    decide(look(tick, 5, { map = 469, in_combat = true, x = -7540, y = -955, z = 428, units = { { guid = "g1", name = "Maldan", class = 1,
-      x = -7545, y = -960, z = 428, distance = 8, health = 2700, max_health = 5969, is_player = true, hostile = false } } }))
+    on_message("maldan", "rs door 469 -7564 -953 428 none -7564 -953 428 -7564 -953 428 g1 none")
+    decide(look(tick, 5, { map = 469, in_combat = true, x = -7564, y = -955, z = 428, units = { { guid = "g1", name = "Maldan", class = 1,
+      x = -7569, y = -960, z = 428, distance = 8, health = 2700, max_health = 5969, is_player = true, hostile = false } } }))
   end
   local c = done("cast")
   expect(c and c[2] == "g1", "the hurt are mended though we count as fighting", c and c[2])
@@ -1721,22 +1721,22 @@ do
     for tick = 1, 60 do
       if tick == 40 then did = {} end
       memory.now = tick / 4
-      on_message("maldan", "rs fight 469 -7582 -1041 449 him -7582 -1041 449 -7580 -1068 449 g1 none")
+      on_message("maldan", "rs fight 469 -7606 -1062 449 him -7606 -1062 449 -7604 -1089 449 g1 none")
       local him = foe(20, "g1", 900000, 12017)
-      him.guid, him.x, him.y, him.z, him.distance = "him", -7582, -1041, 449, math.sqrt((x + 7582) ^ 2 + (y + 1041) ^ 2)
+      him.guid, him.x, him.y, him.z, him.distance = "him", -7606, -1062, 449, math.sqrt((x + 7606) ^ 2 + (y + 1062) ^ 2)
       decide(look(tick, 9, { map = 469, in_combat = true, x = x, y = y, z = 449, units = { him }, presses = presses }))
     end
     return done("move"), done("cast")
   end
-  local function off(m) return m and math.sqrt((m[1] + 7582) ^ 2 + (m[2] + 1041) ^ 2) or 0 end
-  local e = up(-7555, -1041, {})
-  expect(e and e[1] < -7572 and e[2] < -1050 and off(e) > 25 and off(e) < 29, "from the east, where Firemaw turns, it goes round to our side", e and e[1])
-  local m = up(-7582, -1075, {})
+  local function off(m) return m and math.sqrt((m[1] + 7606) ^ 2 + (m[2] + 1062) ^ 2) or 0 end
+  local e = up(-7579, -1062, {})
+  expect(e and e[1] < -7596 and e[2] < -1071 and off(e) > 25 and off(e) < 29, "from the east, where Firemaw turns, it goes round to our side", e and e[1])
+  local m = up(-7606, -1096, {})
   expect(off(m) > 25 and off(m) < 28.5, "from 34 yards a warlock comes in to 27", off(m))
-  local n, c = up(-7582, -1068, {})
+  local n, c = up(-7606, -1089, {})
   expect(not n and c, "and there it stays and shoots", n and n[1])
-  m = up(-7556, -1048, { { stage = "failed", reason = 47, age = 0.2, spell = 1 } })
-  expect(m and m[2] < -1062 and off(m) > 25 and off(m) < 28.5, "refused sight it goes round to our place", m and m[2])
+  m = up(-7580, -1069, { { stage = "failed", reason = 47, age = 0.2, spell = 1 } })
+  expect(m and m[2] < -1083 and off(m) > 25 and off(m) < 28.5, "refused sight it goes round to our place", m and m[2])
 end
 
 -- The seventh tank keeps the whelps off the casters, 27 yards from him; and goes up when three before it are dead.
@@ -1748,18 +1748,18 @@ do
     local men = {}
     for i, n in ipairs({ "Maldan", "Vendan", "Hoxdan", "Gardan", "Tibdan", "Sevdan" }) do
       members[#members + 1] = { guid = "t" .. i, name = n }
-      men[i] = { guid = "t" .. i, name = n, class = 1, x = -7582, y = -1041, z = 449, distance = 20, health = 100, max_health = 100, is_player = true, hostile = false, dead = i > 6 - dead }
+      men[i] = { guid = "t" .. i, name = n, class = 1, x = -7606, y = -1062, z = 449, distance = 20, health = 100, max_health = 100, is_player = true, hostile = false, dead = i > 6 - dead }
     end
     for tick = 1, 60 do
       if tick == 30 then did = {} end
       memory.now = tick / 4
-      on_message("maldan", "rs fight 469 -7582 -1041 449 him -7582 -1041 449 -7580 -1068 449 t1 maldan=him")
+      on_message("maldan", "rs fight 469 -7606 -1062 449 him -7606 -1062 449 -7604 -1089 449 t1 maldan=him")
       local him, whelp = foe(20, "t1", 900000, 12017), foe(9, "healer", 2400, 14022)
-      him.guid, him.x, him.y, him.z = "him", -7584, -1045, 449
-      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7580, -1072, 449
+      him.guid, him.x, him.y, him.z = "him", -7608, -1066, 449
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7604, -1093, 449
       local units = { him, whelp }
       for _, m in ipairs(men) do units[#units + 1] = m end
-      decide(look(tick, 1, { map = 469, in_combat = true, x = -7580, y = -1063, z = 449, units = units }))
+      decide(look(tick, 1, { map = 469, in_combat = true, x = -7604, y = -1084, z = 449, units = units }))
     end
     local hits = {}
     for _, d in ipairs(did) do for i = 1, 3 do if d[i] == "him" or d[i] == "whelp" then hits[d[i] ] = true end end end
@@ -1783,10 +1783,10 @@ do
       if tick == from then did = {} end
       auras.g1 = blow and tick >= blow and tick < blow + 20 and { { spell = 24573, stacks = 1 } } or nil
       memory.now = tick / 4
-      on_message("maldan", "rs fight 469 -7582 -1041 449 him -7582 -1041 449 -7580 -1068 449 g1 none")
+      on_message("maldan", "rs fight 469 -7606 -1062 449 him -7606 -1062 449 -7604 -1089 449 g1 none")
       local him = foe(20, "g1", 900000, 12017)
-      him.guid, him.x, him.y, him.z = "him", -7584, -1045, 449
-      decide(look(tick, 5, { map = 469, in_combat = true, x = -7580, y = -1066, z = 449, units = { him, { guid = "g1", name = "Maldan", class = 1, x = -7582, y = -1041, z = 449, distance = 25, health = 100, max_health = 100, is_player = true, hostile = false } } }))
+      him.guid, him.x, him.y, him.z = "him", -7608, -1066, 449
+      decide(look(tick, 5, { map = 469, in_combat = true, x = -7604, y = -1087, z = 449, units = { him, { guid = "g1", name = "Maldan", class = 1, x = -7606, y = -1062, z = 449, distance = 25, health = 100, max_health = 100, is_player = true, hostile = false } } }))
       if not first and done("cast", "Pain Suppression") then first = tick end
     end
     return first, done("cast", "Power Word: Shield")

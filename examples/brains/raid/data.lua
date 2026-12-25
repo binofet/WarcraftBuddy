@@ -297,7 +297,7 @@ M.instances = {
       { boss = -2, name = "the top of the ramp", x = -7540.0, y = -953.0, z = 428.2 },
       -- At the end of a hall where 160 whelps come back every half minute: no rest and no fetching on
       -- the way, the raid walks on and fights what comes (raid.lua, `march`: from the first yard to so near him).
-      { boss = 12017, name = "Broodlord Lashlayer", careful = true, x = -7574.0, y = -1034.0, z = 449.2, march = { x = -7540.0, y = -953.0, z = 428.2, near = 50,
+      { boss = 12017, name = "Broodlord Lashlayer", careful = true, x = -7574.0, y = -1034.0, z = 449.2, march = { x = -7540.0, y = -953.0, z = 428.2, near = 70,
           -- The small ones, who come back as fast as they fall: walked through, not stood for (45 yards in nine minutes, 18:35).
           small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         -- What slows all who walk there; a rogue switches one off for half a minute to two.
@@ -306,7 +306,10 @@ M.instances = {
         -- with it), sixty yards from where he stands: east of him are eight more, and fought at his own place they
         -- came as well, 90,000 of fire in fifteen seconds (20:58). The raid south of him, off his cleave and his
         -- Blast Wave (20 yards all round, 2700 to each: thirty stood in it, 20:00). No taunt takes him; until all are there nobody goes to him.
-        before = { x = -7593.0, y = -1056.0, z = 449.3 }, stand = { x = -7582.0, y = -1041.0, z = 449.3 }, wait = { x = -7590.0, y = -1076.0, z = 449.3 } },
+        -- Twenty-five yards farther west than before: Firemaw turns at -7534 -1036 every hundred seconds, 48
+        -- yards from the old place (-7582 -1041), and on his third pass he did not turn but walked into
+        -- the fight: Shadow Flame, seventeen dead in two seconds (24 Dec 18:43). Now 77 and 100 yards from his turn.
+        before = { x = -7617.0, y = -1077.0, z = 449.3 }, stand = { x = -7606.0, y = -1062.0, z = 449.3 }, wait = { x = -7614.0, y = -1097.0, z = 449.2 } },
     },
   },
   -- The two for twenty. Places are the spawn points, what the bosses do is from
