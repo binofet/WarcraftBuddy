@@ -88,6 +88,22 @@ local function sunk(obs, points)
   return false
 end
 
+-- Every route near the city is looked at as it is taken, at each height tried:
+-- judged once at the start, a goal in the keep whose height was not walkable
+-- was then found on the ground 60 yd under it (Tulbel, 25 Dec, 15:36).
+-- "low": it ends down there, another height may be the true one; "sunk": it
+-- leads through; nil: neither, or not known.
+local CITY = { x = -8200, y = 640, r = 1500 }
+local function under(obs, place, z)
+  if obs.map ~= 0 or obs.ghost or not wb.path or
+     (flat(obs.x, obs.y, CITY.x, CITY.y) > CITY.r and flat(place.x, place.y, CITY.x, CITY.y) > CITY.r) then return nil end
+  local route, no = wb.path(place.x, place.y, z)
+  if not route then return no and string.find(no, "planning", 1, true) and "planning" or nil end
+  local last = route.points and route.points[#route.points]
+  if last and not route.partial and under_city(last[1], last[2], last[3]) then return "low" end
+  return sunk(obs, route.points or {}) and "sunk" or nil
+end
+
 local function closed(obs)
   local list = {}
   for _, f in ipairs(memory.quest and memory.quest.falls or {}) do
@@ -427,11 +443,8 @@ local function judge(obs, s, place, z)
     s.judged = true
     return "fair"                                    -- Unwalkable is M.to's own business.
   end
-  if sunk(obs, route.points) then
-    s.sunk = { map = obs.map, x = place.x, y = place.y, at = obs.tick }
-    wb.log(string.format("the way to %.0f %.0f runs under Stormwind: not taken", place.x, place.y))
-    return "sunk"
-  end
+  -- One that runs under Stormwind is refused where it is taken (walk).
+  if sunk(obs, route.points) then return "fair" end
   local x, y, high = hottest(obs, route.points, place)
   if not x then
     local last = route.points[#route.points]
@@ -714,8 +727,19 @@ local function walk(obs, place, within)
           return "stuck"
         end
       end
-      local ok, why = wb.move_to(ax or place.x, ay or place.y, z)
-      if not ok and ax and not not_yet(why) then
+      local low = under(obs, place, z)
+      if low == "planning" then s.sent = nil return "going" end
+      if low == "sunk" then
+        s.sunk = { map = obs.map, x = place.x, y = place.y, at = obs.tick }
+        wb.log(string.format("the way to %.0f %.0f runs under Stormwind: not taken", place.x, place.y))
+        if obs.moving then wb.stop() end
+        s.x = nil
+        return "stuck"
+      end
+      local ok, why
+      if low then ok, why = false, "only on the ground under Stormwind"
+      else ok, why = wb.move_to(ax or place.x, ay or place.y, z) end
+      if not ok and ax and not low and not not_yet(why) then
         ax, ay = nil, nil                -- no ground beside it: to the unit itself
         ok, why = wb.move_to(place.x, place.y, z)
       end
