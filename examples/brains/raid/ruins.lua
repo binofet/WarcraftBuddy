@@ -419,6 +419,9 @@ function M.crystals(obs, boss, stop, how)
     end
     if mine and boss.distance and boss.distance <= 30 and not obs.moving then
       for _, name in ipairs(mine) do
+        -- Turned to him first: 4, 4 and 3 Shadow Bolts of three warlocks were refused for not
+        -- facing him (134), he being led about (25 Dec 13:02).
+        if camp.known(name) and not obs.casting_spell and rawget(wb, "face_unit") then wb.face_unit(boss.guid) end
         if camp.known(name) and camp.press(obs, name, boss.guid) then return true end
       end
     end

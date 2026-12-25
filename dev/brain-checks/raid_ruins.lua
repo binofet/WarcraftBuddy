@@ -98,11 +98,11 @@ expect(not went, "a mage in reach does not walk with him", went and went.x)
 ruins.run(look(6, 60, { class = 8, objects = { crystal("a", 90, 30) } }), {}, him(3, { target = "other", distance = 57 }), stop, m)
 expect(went and went.x > 3 and went.x < 40, "a mage out of reach goes on along his way", went and went.x)
 -- A healer is not taken for a caster in a weakness (it was, 25 Dec 11:23, and three tanks died).
-local h, pressed = how("healer"), nil
-h.me = "malmir"
-local cast = wb.cast
-wb.cast = function(id) pressed = id end
+local h = how("healer") h.me = "malmir"
+spells["Mind Blast"], pressed, auras.boss = true, nil, { { spell = 25183, remaining = 30 } }
 ruins.run(look(7, 20, { class = 5, objects = {} }), {}, him(3, { target = "other", distance = 17 }), stop, h)
-wb.cast = cast
 expect(not pressed, "a healer casts nothing at him in his weakness", pressed)
+memory = {}
+ruins.run(look(8, 20, { class = 5, objects = {} }), {}, him(3, { target = "other", distance = 17 }), stop, m)
+expect(pressed and string.find(pressed, "Mind Blast"), "one who is no healer casts the school he is weak to", pressed)
 if bad > 0 then error(bad .. " wrong") end

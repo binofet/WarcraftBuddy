@@ -821,7 +821,13 @@ function ruins.step(obs, foes, holds)
       local have = grouped()
       return ruins.run(obs, foes, u, s, { me = me, role = role, healer = HEALER, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
         go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
-        tanked = function(g) for _, n in ipairs(data.tanks) do if have[n] == g then return true end end return false end,
+        -- By a tank, or by what is none of us: a warlock's or a mage's summoned one holds him as
+        -- well, and all hands were held seventeen seconds of a weakness for it (25 Dec 13:01:42).
+        tanked = function(g)
+          for _, n in ipairs(data.tanks) do if have[n] == g then return true end end
+          for _, h in pairs(have) do if h == g then return false end end
+          return true
+        end,
         strike = function(t) if role ~= "tank" or not tank.raid(obs, t) then combat.fight(obs, t) end end,
         alive = function(name)
           if name == me then return true end
