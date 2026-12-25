@@ -397,6 +397,15 @@ ts = tame_round(function(o, yards, level) return { { x = 500, y = -2214, z = 16.
 expect(ts and math.abs(ts.x - (-720 + 350)) < 1, "a list of places, no whole way to the first: the second is the stop", tostring(ts and ts.x) .. " | " .. table.concat(said, " | "))
 ts = tame_round(function() return { { x = 500, y = -2214, z = 16.1, level = 18, distance = 1240 } } end, 0)
 expect(not ts, "no whole way to any place: no stop", table.concat(said, " | "))
+-- The planner says "planning" for the first ticks (it answers one question
+-- at a time): waited for, then the stop (dgh, the Undercity, 2026-12-25
+-- 04:06:24: three places with ways, all taken as "no whole way").
+do
+  local asks = 0
+  wb.path = function() asks = asks + 1 if asks <= 6 then return nil, "planning" end return { length = 300 } end
+  ts = tame_round(BEASTS, 0)
+  expect(ts and math.abs(ts.x - (-720 + 300)) < 1 and asks >= 7, "the planner still planning: asked again, then the stop", tostring(ts and ts.x) .. " asks " .. asks .. " | " .. table.concat(said, " | "))
+end
 wb.path = nil
 ts = tame_round(function() return {} end, 0)
 expect(not ts, "an empty list: no stop, no error", table.concat(said, " | "))
@@ -404,6 +413,13 @@ ts = tame_round(function() return nil end, 0)
 expect(not ts, "no beasts in reach: no stop", table.concat(said, " | "))
 ts = tame_round(nil, 0)
 expect(not ts, "a class file without the lookup: no stop, no error", table.concat(said, " | "))
+do
+  local old = tame_round
+  ts = old(BEASTS, 0)
+  memory.shop = { x = -720, y = -2214, z = 16.1, map = 1 }
+  memory.tame_plan = "x"
+  expect(pcall(decide, at(5000, -740.1, -2214.2)) and memory.tame_plan == nil, "a plan of another shape in memory: dropped, no error")
+end
 ts = tame_round(function() error("x") end, 0)
 expect(not ts, "a lookup that fails: no stop, no error", table.concat(said, " | "))
 wb.services = function() return {} end

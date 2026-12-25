@@ -4898,6 +4898,43 @@ local function straggling(obs)
   return false
 end
 
+-- One place a tick asked of the planner for the petless hunter's stop;
+-- the first with a whole way is added to the end of the round's list.
+-- Thirty seconds without an answer for a place: the next.
+local function tame_plan_step(obs)
+  local t = memory.tame_plan
+  if t == nil then return end
+  if type(t) ~= "table" or type(t.list) ~= "table" or type(t.i) ~= "number" or type(t.since) ~= "number" or type(t.name) ~= "string" or
+     obs.tick < t.since or obs.tick - t.since > 480 or t.map ~= obs.map or type(memory.shop) ~= "table" then
+    memory.tame_plan = nil
+    return
+  end
+  local p = t.list[t.i]
+  if type(p) ~= "table" or type(p.x) ~= "number" or type(p.y) ~= "number" then
+    memory.tame_plan = nil
+    say(obs, string.format("beasts for %s at %d place(s), but no whole way to any: no stop", t.name, #t.list))
+    return
+  end
+  local whole = true
+  if rawget(wb, "path") then
+    local way, why = wb.path(p.x, p.y, p.z or obs.z)
+    if way == nil and why == "planning" then
+      t.asked = t.asked or obs.tick
+      if obs.tick - t.asked < 120 and obs.tick >= t.asked then return end
+    end
+    whole = type(way) == "table" and not way.partial
+  end
+  if not whole then
+    t.i, t.asked = t.i + 1, nil
+    return
+  end
+  local tail, n = memory.shop, 0
+  while type(tail.after) == "table" and n < 12 do tail, n = tail.after, n + 1 end
+  tail.after = { x = p.x, y = p.y, z = p.z, tame = t.name, map = obs.map, made_gap = 100000 }
+  memory.tame_plan = nil
+  say(obs, string.format("a stop for %s to tame: level %s beasts, %.0f yards off", t.name, tostring(p.level or "?"), field.gap(obs, p)))
+end
+
 -- Where the smith is, when someone's gear or bags call for one between two
 -- runs and there is one within a sensible walk; asked once a run, when the
 -- party stands together again.
@@ -4921,6 +4958,7 @@ local function shopping(obs)
       memory.shop = nil
     end
   end
+  tame_plan_step(obs)
   if memory.shop then return memory.shop end
   -- Shopping given up there is not given up here: once on another map or
   -- 500 yards off, asked again (dga 2026-12-24 09:15: given up by
@@ -5076,35 +5114,31 @@ local function shopping(obs)
   -- wrong place for a tame; from Orgrimmar that is Durotar outside the
   -- gate). The place is the caster lead's to find (class.beasts_near, nil
   -- on a client without the call); the tame is the hunter's own, there.
+  -- The planner answers one question at a time, "planning" until it has:
+  -- the places are asked about over the next ticks (tame_plan_step, from
+  -- shopping()) and the stop is added to the list's end when one has a
+  -- whole way. Asked all at once in the tick the list was made, three
+  -- places with ways were all "no whole way" (dgh, the Undercity,
+  -- 2026-12-25 04:06:24).
   local near_beasts = rawget(class, "beasts_near")
+  memory.tame_plan = nil
   if near_beasts then
     for _, m in ipairs(obs.party or {}) do
       local name = string.lower(m.name or "")
       local h = memory.heard[name]
       if type(h) == "table" and type(h.start) == "string" and string.find(h.start, "h", 1, true) and type(h.time) == "number" and
          obs.time - h.time < 15 then
-        -- A list of up to three places, the best first; the first with a
-        -- whole way is taken. (One place alone is read as a list of one.)
         local ok, list = pcall(near_beasts, obs, 1500, m.level or obs.level)
         if ok and type(list) == "table" and type(list.x) == "number" then list = { list } end
-        local taken, seen = nil, 0
-        for i = 1, (ok and type(list) == "table") and math.min(#list, 3) or 0 do
-          local p = list[i]
-          if not taken and type(p) == "table" and type(p.x) == "number" and type(p.y) == "number" then
-            seen = seen + 1
-            local whole = true
-            if rawget(wb, "path") then
-              local way = wb.path(p.x, p.y, p.z or obs.z)
-              whole = type(way) == "table" and not way.partial
-            end
-            if whole then taken = p end
+        local places = {}
+        for k = 1, (ok and type(list) == "table") and math.min(#list, 3) or 0 do
+          local p = list[k]
+          if type(p) == "table" and type(p.x) == "number" and type(p.y) == "number" then
+            places[#places + 1] = { x = p.x, y = p.y, z = p.z, level = p.level }
           end
         end
-        if taken then
-          stops[#stops + 1] = { x = taken.x, y = taken.y, z = taken.z, tame = name }
-          say(obs, string.format("a stop for %s to tame: level %s beasts, %.0f yards off", name, tostring(taken.level or "?"), field.gap(obs, taken)))
-        elseif seen > 0 then
-          say(obs, string.format("beasts for %s at %d place(s), but no whole way to any: no stop", name, seen))
+        if #places > 0 then
+          memory.tame_plan = { name = name, list = places, i = 1, since = obs.tick, map = obs.map }
         else
           say(obs, "no beasts for " .. name .. " to tame within 1500 yards")
         end
