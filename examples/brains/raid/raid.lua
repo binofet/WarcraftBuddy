@@ -5057,7 +5057,12 @@ function decide(obs)
     local s = is_boss(boss_on.entry)
     local holds = leading and memory.holds or memory.orders and memory.orders.holds or {}
     local taunt = ({ [1] = 355, [11] = 6795, [2] = 62124 })[obs.class]
-    if s and s.air and taunt and (holds[boss_on.guid] == me or not holds[boss_on.guid] and leading) and not air_boss(obs, foes) and
+    -- Every tank in its turn, two seconds each: one tank's taunt holds her three seconds of its
+    -- eight, and she had been burned by ten of ours for a minute while no tank could touch her:
+    -- fifteen taunts of her one tank in thirty seconds and she stayed on those who cast, the half
+    -- dying one by one from 68% to 55% (25 Dec 04:51).
+    local turn = math.floor(obs.tick / 8) % math.max(#data.tanks, 1) == place_in(data.tanks, me) - 1
+    if s and s.air and taunt and turn and not air_boss(obs, foes) and
        boss_on.target and boss_on.target ~= obs.guid and not tank_guids(obs)[boss_on.target] and (boss_on.distance or 99) < 30 and
        (not memory.landed_taunt or obs.tick < memory.landed_taunt or obs.tick - memory.landed_taunt >= 8) then
       memory.landed_taunt = obs.tick
