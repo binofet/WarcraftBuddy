@@ -26,10 +26,14 @@ ITEMS = { { entry = 100, worn = true, slot = 5, count = 1, durability = 19, max_
 expect(camp.start_lacks(obs(10)) == "b", "a worn piece at 19 of 100: b", camp.start_lacks(obs(10)))
 ITEMS = { { entry = 100, worn = true, slot = 5, count = 1, durability = 20, max_durability = 100 } }
 expect(camp.start_lacks(obs(10)) == "-", "at 20 of 100: nothing", camp.start_lacks(obs(10)))
-expect(camp.start_lacks(obs(3)) == "r", "three free slots: r", camp.start_lacks(obs(3)))
+expect(camp.start_lacks(obs(3)) == "-", "three free slots, nothing a smith buys: nothing (a round would free none)", camp.start_lacks(obs(3)))
+INFO[200] = { class = 15, subclass = 0 }
+ITEMS[#ITEMS + 1] = { entry = 200, count = 5, sell_price = 38 }
+expect(camp.start_lacks(obs(3)) == "r", "three free slots and one stack to sell: r", camp.start_lacks(obs(3)))
+expect(camp.start_lacks(obs(2)) == "-", "two free slots and one stack to sell: nothing (still under four after it)", camp.start_lacks(obs(2)))
 expect(camp.start_lacks(obs(4)) == "-", "four free slots: nothing", camp.start_lacks(obs(4)))
 ITEMS = { bow(), { entry = 100, worn = true, slot = 5, count = 1, durability = 0, max_durability = 100 } }
-expect(camp.start_lacks(obs(0)) == "abr", "no arrows, a broken piece, no room: abr", camp.start_lacks(obs(0)))
+expect(camp.start_lacks(obs(0)) == "ab", "no arrows, a broken piece, no room and nothing to sell: ab", camp.start_lacks(obs(0)))
 local o = obs(10) o.free_slots = nil
 ITEMS = {}
 expect(camp.start_lacks(o) == "-", "free slots not told: no error, nothing", camp.start_lacks(o))

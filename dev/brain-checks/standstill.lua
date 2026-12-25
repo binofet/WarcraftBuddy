@@ -23,8 +23,19 @@ wb = setmetatable({
 memory = {}
 assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 on_input("instance stocks")
+-- The Stockade's door is 4,282 yards from here: its placement ask (ten
+-- minutes, then the walk) is taken as already over, so that the standstill
+-- on the walk is what this scene sees. Renewed by `walked()` before each part.
+local function walked(t)
+  local d = include("instances").instances.stocks.outside
+  for _, p in ipairs({ d.door, d.meet }) do
+    if string.format("%d:%d", math.floor(p.x), math.floor(p.y)) == (memory.far_ask and memory.far_ask.key) then return end
+  end
+  memory.far_ask = { key = string.format("%d:%d", math.floor(d.meet.x), math.floor(d.meet.y)), since = t - 2400, said = true }
+end
 memory.woke = "used"
 local function tick(t)
+  if type(memory.far_ask) ~= "table" or t - memory.far_ask.since > 7000 then memory.far_ask = nil walked(t) end
   decide({ tick = t, time = t / 4, guid = "0000000000000401", map = 0, x = -4900, y = -950, z = 501, facing = 0,
            health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 29, class = 1, money = 10000, free_slots = 20,
            items = {}, units = {}, objects = {}, errands = {}, presses = {}, auras = {},

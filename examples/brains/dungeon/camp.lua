@@ -625,7 +625,20 @@ function M.start_lacks(obs)
   for _, item in ipairs(holdings(obs)) do
     if item.worn and (item.max_durability or 0) > 0 and (item.durability or item.max_durability) < item.max_durability * 0.2 then s = s .. "b" break end
   end
-  if type(obs.free_slots) == "number" and obs.free_slots < 4 then s = s .. "r" end
+  -- Bag room only where a smith can make it: enough stacks he buys to
+  -- bring us to four (dga 2026-12-25 02:21:53: Degzan at three free four
+  -- minutes after a full round, the rest water, food and gems we keep; a
+  -- town was asked for again).
+  if type(obs.free_slots) == "number" and obs.free_slots < 4 then
+    local sell = 0
+    for _, item in ipairs(holdings(obs)) do
+      if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
+        local info = wb.item(item.entry)
+        if info and SELLS[info.class] then sell = sell + 1 end
+      end
+    end
+    if obs.free_slots + sell >= 4 then s = s .. "r" end
+  end
   if M.untrained and M.untrained(obs) then s = s .. "t" end
   -- "h": a hunter with no pet out. Not shopped for: the leader gives it a
   -- minute by the door to begin taming one (dgh 2026-12-25: Ragsyn petless
