@@ -718,6 +718,11 @@ end
 -- and stood by the closed ground (24 Dec, 97 deaths in an hour round the two towns).
 local TOWNS_EVERY = 2400
 local FAR_TOWN = 3500           -- yards: Southshore to Refuge Pointe is 2,000, Tarren Mill to Hammerfall 2,750
+-- Never one to leave for: Lard's at Revantusk. The straight way ends on the shelf above the
+-- village, and 25 of 27 sent there on 25 Dec were turned back. There is a way round by the
+-- coast (Vokfay walked it), but it is 5,000 yd from Hammerfall and 6,200 from Tarren Mill,
+-- ten to fifteen minutes of the hour, and the way back out has the same trap.
+local NOT_FOR_LEAVE = { [14731] = true }
 local known = { map = nil, at = nil, list = nil }
 local function towns(obs)
   if not (rawget(wb, "friendly") and wb.services) then return nil end
@@ -726,7 +731,7 @@ local function towns(obs)
   local list = {}
   local whose = ALLIANCE_RACE[obs.race] and "alliance" or "horde"
   for _, c in ipairs(wb.services(INNKEEPER, 0, 16) or {}) do
-    if c.x and c.y and c.faction and (c.distance or 0) <= FAR_TOWN and wb.friendly(c.faction) then
+    if c.x and c.y and c.faction and (c.distance or 0) <= FAR_TOWN and not NOT_FOR_LEAVE[c.entry] and wb.friendly(c.faction) then
       local low, high
       for i = 0, 7 do
         local typical, top
