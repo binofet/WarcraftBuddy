@@ -317,7 +317,8 @@ function M.crystals(obs, boss, stop, how)
   -- forty-five standing still (25 Dec 10:51). Once the seven seconds at a used crystal are over,
   -- all of us walk to within twenty yards of the next one (the runner's place where we see none)
   -- and fight on from there; he comes to whoever he looks at, and all of those are there.
-  if weak > 0 and boss.target ~= obs.guid and not (memory.used_seen and obs.tick >= memory.used_seen and obs.tick - memory.used_seen < 28) then
+  -- Not his tanks: they stay at him and strike, so that the next he turns to is a tank too.
+  if weak > 0 and boss.target ~= obs.guid and how.role ~= "tank" and not (memory.used_seen and obs.tick >= memory.used_seen and obs.tick - memory.used_seen < 28) then
     local to = c
     if not to and rawget(wb, "roster") then
       local name = runner(stop, how)
@@ -344,6 +345,22 @@ function M.crystals(obs, boss, stop, how)
     return true
   end
   memory.leads = nil
+  -- A tank's hand on him first. No taunt takes him ("Taunt ... missed 1, kind 8", every press),
+  -- he goes to whoever has struck him most, and in every try he killed the hunters, then the
+  -- warlocks, then a tank who had not touched him (25 Dec 11:33). So nobody but a tank
+  -- strikes him in his Strength, nor in his weakness until he has looked at one same tank for
+  -- three seconds, six for hunters and warlocks; and again after each time he turns.
+  if how.role ~= "tank" and how.role ~= "healer" and boss.target ~= obs.guid and how.tanked then
+    local on = weak > 0 and boss.target and how.tanked(boss.target) and boss.target or nil
+    if on ~= memory.tank_has then memory.tank_has, memory.tank_since = on, on and obs.tick or nil end
+    local wait = (obs.class == 3 or obs.class == 9) and 24 or 12
+    if not memory.tank_since or obs.tick < memory.tank_since or obs.tick - memory.tank_since < wait then
+      if memory.held_hand ~= true then memory.held_hand = true how.say(weak > 0 and "my hand is held: no tank has had him three seconds" or "my hand is held: he is strong") end
+      if obs.attacking then wb.stop_attack() end
+      return true
+    end
+    if memory.held_hand then memory.held_hand = nil how.say("a tank has him: I strike") end
+  end
   -- In his weakness each caster casts the school he is weak to, read from the aura he carries:
   -- through three weaknesses Frostbolts struck him for 97 to 388, thirteen Shadow Bolts for
   -- 2,456 together, and all of us took ten points off him a round (25 Dec 11:01). One with

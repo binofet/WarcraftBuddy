@@ -821,6 +821,7 @@ function ruins.step(obs, foes, holds)
       local have = grouped()
       return ruins.run(obs, foes, u, s, { me = me, role = role, healer = HEALER, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
         go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
+        tanked = function(g) for _, n in ipairs(data.tanks) do if have[n] == g then return true end end return false end,
         strike = function(t) if role ~= "tank" or not tank.raid(obs, t) then combat.fight(obs, t) end end,
         alive = function(name)
           if name == me then return true end
