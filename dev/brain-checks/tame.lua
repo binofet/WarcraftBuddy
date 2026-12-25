@@ -301,6 +301,10 @@ do
   local after = table.concat(pressed, ", ", before + 1)
   expect(log:find("there is none; taming one", 1, true) ~= nil and not log:find("resting the errand", 1, true),
          "six refusals for no pet (84): none, straight to taming, no ten minutes' rest", log)
+  -- One refusal for no pet is enough (25 Dec: six were pressed after every
+  -- restart, and the ten minutes' rest fell on the leader's wait at the door).
+  local calls = select(2, all:gsub("Call Pet", "")) + select(2, all:gsub("Revive Pet", ""))
+  expect(calls == 1, "Call Pet refused once for no pet: no second call, no Revive Pet", all)
   expect(all:find("Tame Beast on crab", 1, true) ~= nil and not after:find("Call Pet", 1, true) and not after:find("Revive Pet", 1, true),
          "no calling or reviving once there is none", all)
 end

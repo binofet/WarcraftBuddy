@@ -1638,7 +1638,7 @@ local function pet_up()
   end
   if obs.class ~= 3 or not c.known("Call Pet") then return false end
   if pet then
-    memory.petless, memory.pet_fails, memory.no_call, memory.no_pet, memory.no_pet84 = nil, 0, nil, nil, nil
+    memory.petless, memory.pet_fails, memory.no_call, memory.no_pet, memory.no_pet84 = nil, 0, nil, nil, nil   -- no_pet84: a count kept until 25 Dec, cleared
     -- A pet newly out (a tame, a call): on defensive, as in a fight.
     if memory.pet_mode ~= pet and rawget(wb, "pet_mode") then
       wb.pet_mode("defensive")
@@ -1668,11 +1668,14 @@ local function pet_up()
     -- The server says there is no pet at all (84, SPELL_FAILED_NO_PET):
     -- calling and reviving are over until a tame takes; straight to taming,
     -- no rest (Thrall, 2026-12-24 11:58: Ragsyn pressed six refused calls
-    -- and rested ten minutes 106 times in a day).
-    if last.reason == 84 and f.name ~= "Tame Beast" then memory.no_pet84 = (memory.no_pet84 or 0) + 1 end
-    if (memory.no_pet84 or 0) >= 6 and not memory.no_pet then
-      memory.no_pet, memory.no_call, memory.pet_fails = true, true, 0
-      wb.log("pet: six refusals for no pet (reason 84): there is none; taming one, no more calling")
+    -- and rested ten minutes 106 times in a day). The first such refusal is
+    -- enough: the server has said it. Six were waited for until 25 Dec, and
+    -- after each restart (memory is new) the six in a row rested the errand
+    -- ten minutes first, through the leader's wait at the door (Thrall: "he
+    -- keeps pressing Call Pet or Revive Pet with no pet to call").
+    if last.reason == 84 and f.name ~= "Tame Beast" and not memory.no_pet then
+      memory.no_pet, memory.no_call, memory.pet_fails, memory.pet_rest = true, true, 0, nil
+      wb.log("pet: " .. f.name .. " refused for no pet (reason 84): there is none; taming one, no more calling")
     elseif memory.pet_fails >= 6 and not memory.no_pet then
       memory.pet_rest, memory.pet_fails = obs.tick, 0
       wb.log("pet: six refusals in a row (last reason " .. tostring(last.reason) .. "), resting the errand ten minutes")
