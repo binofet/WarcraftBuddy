@@ -88,7 +88,7 @@ mine = setup(36000, 1000)
 on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 p 0 500")
 o = rogue(40000, mine) memory.now = o.time decide(o)
 expect(has("12000 c from our 36000 c"), "a third of our purse at most", table.concat(said, " | "))
--- 3c. The hunter short of arrows ("a") with 18 silver: the rest to 30 silver.
+-- 3c. The hunter short of arrows ("a") with 18 silver: the rest to 45 silver.
 local function hunter_in(o)
   o.party[3] = { name = "Ragsyn", guid = "0000000000000207", unit = 253, in_view = true, online = true, distance = 5, x = -401, y = 50, z = -208,
                  health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 27, dead = false }
@@ -99,7 +99,7 @@ on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 - 0 50000")
 on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 a 0 1803")
 o = hunter_in(rogue(40000, mine))
 memory.now = o.time decide(o)
-expect(has("funding ragsyn: 1803 c in the purse, under the ammunition line; 1197 c from our 124000 c"), "a hunter short of arrows: the rest to 30 silver",
+expect(has("funding ragsyn: 1803 c in the purse, under the ammunition line; 2697 c from our 124000 c"), "a hunter short of arrows: the rest to 45 silver",
        table.concat(said, " | "))
 -- 3d. Too poor to say "a" in his wants, but lacking it (the 15th word): funded.
 mine = setup(124000, 1000)

@@ -4857,10 +4857,10 @@ end
 -- and a hunter who cannot pay for arrows is a rule missing"): anyone who
 -- lacks what the run needs and has under its line is funded up to it, by
 -- the richest, a third of that purse at most. The lines, in copper: water
--- 50 silver, ammunition 30 silver (2000 arrows), the healer's mana potions
+-- 50 silver, ammunition 45 silver (3000 arrows), the healer's mana potions
 -- 2 gold, repairs 1 gold.
 local FUND_LINE, FUND_GIFT, FUND_KEEP, POTION_PURSE = 6000, 10000, 30000, 20000
-local LACK_LINE = { d = 5000, a = 3000, p = POTION_PURSE, b = 10000 }
+local LACK_LINE = { d = 5000, a = 4500, p = POTION_PURSE, b = 10000 }
 local LACK_WORD = { d = "water", a = "ammunition", p = "potion", b = "repair" }
 local function fund(obs)
   if obs.in_combat or obs.dead or obs.ghost or not wb.trade_ask or not wb.trade_gold or #obs.party == 0 then return false end
