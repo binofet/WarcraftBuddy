@@ -8,7 +8,8 @@
 -- casters have 4,000 to 4,500 health. Not yet fought by one of ours.)
 local M = {}
 
-local PAST = 5       -- yards beyond the reach we go to
+local EDGE = 6       -- yards beyond the reach: nearer is struck (both bodies count; bane.lua)
+local PAST = 9       -- yards beyond the reach we go to
 local AFTER = 4      -- ticks after the aura is gone
 local LONGEST = 60   -- ticks: an aura that stays longer is no warning
 
@@ -53,7 +54,7 @@ function M.off(obs, foes, row, close, go, say)
   if not m or obs.tick - m.at > LONGEST then return false end
   local dx, dy = obs.x - m.x, obs.y - m.y
   local d = math.sqrt(dx * dx + dy * dy)
-  if d < m.reach + 2 then
+  if d < m.reach + EDGE then
     if d < 0.5 then dx, dy, d = 1, 0, 1 end
     local out = m.reach + PAST
     go(obs, { x = m.x + dx / d * out, y = m.y + dy / d * out, z = obs.z }, "out of a burst")
