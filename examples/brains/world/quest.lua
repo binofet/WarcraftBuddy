@@ -403,6 +403,11 @@ local function turn_in(obs, npc, id)
   q.offers[key] = (q.offers[key] or 0) + 1
   if q.offers[key] > 3 then                     -- It will not take it: come back in twenty minutes.
     q.skip[npc], q.offers[key] = obs.tick + 4800, nil
+    -- An object's skip is for its offers; a hand-in to it is tried in spite of
+    -- it (talk). Guxzin handed quest 8768 to a present under the tree 221
+    -- times in 40 minutes, the server silent each time (25 Dec).
+    q.no_take = q.no_take or {}
+    q.no_take[npc] = obs.tick + 4800
     wb.log("quest " .. id .. " is not taken here")
     return false
   end
