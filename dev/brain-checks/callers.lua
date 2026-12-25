@@ -87,16 +87,28 @@ fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert 
 expect(memory.target == BOT, "the alarm bot 50 yards off is the target, not the Defender at 4", memory.target)
 expect(has("caller staying back: going to Mobile Alert System, 50 yards") and moved and moved.x > 20, "going to it, and said", table.concat(said, " | "))
 expect(memory.anchor and memory.anchor.x == 40 and memory.plan == "hold", "the party's anchor moves to it", memory.anchor and memory.anchor.x)
--- 1c. The bot among others not in the fight (dga Gnomeregan 09:55: a
---     Mobile Alert System 42 yards off among the Leprous ones; fifteen joined,
---     four died): not gone to, said; we hold.
+-- 1b. Gone to, it runs: 8 yards on, the anchor stays; 25 yards on, it moves
+--     (dgh Gnomeregan 2026-12-24 18:28:56-18:29:35: four moves in 40 s).
+memory.fought = nil
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 46, 35) }, 20,
+      { anchor = { x = 40, y = 30, z = 0 }, caller_went = BOT, caller_anchor = BOT })
+expect(memory.anchor and memory.anchor.x == 40, "the caller 8 yards from the anchor we took to it: the anchor stays", memory.anchor and memory.anchor.x)
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 60, 45) }, 25,
+      { anchor = { x = 40, y = 30, z = 0 }, caller_went = BOT, caller_anchor = BOT })
+expect(memory.anchor and memory.anchor.x == 60, "25 yards from it: the anchor moves", memory.anchor and memory.anchor.x)
+memory.caller_anchor = 7
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 46, 35) }, 20, { caller_anchor = 7 })
+expect(memory.caller_anchor == BOT, "caller_anchor of another shape: no error, set anew", tostring(memory.caller_anchor))
+-- 1c. The bot among others not in the fight, the fight 5 s on: one that
+--     summons is gone to at once (Thrall, 2026-12-24 18:40; dgh Gnomeregan
+--     18:28:42: held 13 s, five on us by then, a wipe).
 base()
 local IDLE = "f1300007ac000003"
 fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30),
         foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 5, { late = IDLE })
-expect(not has("caller staying back: going to") and has("caller staying back among 1 not in the fight: not going to Mobile Alert System"),
-       "the bot among others not in the fight: not gone to, said", table.concat(said, " | "))
-expect(not (memory.anchor and memory.anchor.x == 40), "the anchor stays", memory.anchor and memory.anchor.x)
+expect(has("Mobile Alert System summons while it lives: going to it") and has("caller staying back: going to") and memory.target == BOT,
+       "a summoner among others, the fight 5 s on: gone to at once", table.concat(said, " | "))
+expect(memory.anchor and memory.anchor.x == 40, "the anchor goes with us", memory.anchor and memory.anchor.x)
 -- 1d. The same, the fight 12 s on: one that summons is gone to after all
 --     (dga Gnomeregan 13:16-13:18: held 77 s, a Leprous pair every ~10 s, a wipe).
 base()
