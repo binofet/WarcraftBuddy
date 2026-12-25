@@ -1010,10 +1010,10 @@ do
   expect(string.find(text, "fought 80 yards back, the others 27 behind", 1, true), "alone he is fought far back, the others out of his Thunderclap", text)
   -- On open ground that others walk, it is fought at the one fixed place off it.
   local mc = include("data").instances.mc
-  mc.open = { { x = g.sweep.x - 25, y = g.sweep.y, wide = 40, anchor = { x = g.sweep.x + 150, y = g.sweep.y, z = g.z } } }
+  mc.open = { { x = g.sweep.x - 25, y = g.sweep.y, wide = 40, anchor = { x = g.sweep.x + 80, y = g.sweep.y, z = g.z } } }
   auras["foe7"] = nil
   text = pull_at(277, 280, 11667, 11667, 70)
-  expect(string.find(text, "stands on open ground", 1, true) and memory.anchor and memory.anchor.x == g.sweep.x + 150, "on open ground: fought at our fixed place off it", text)
+  expect(string.find(text, "stands on open ground", 1, true) and memory.anchor and memory.anchor.x == g.sweep.x + 80, "on open ground: fought at our fixed place off it", text)
   mc.open = nil
   auras["foe7"], auras[f7.guid], wb.spell, memory.trail = nil, nil, spell, nil
   memory.phase, memory.clearing.quiet, memory.pulling, memory.target, memory.anchor, memory.behind = "ready", 264, nil, nil, nil, nil

@@ -2842,7 +2842,7 @@ local function lead_fight(obs, foes)
       for _, f in ipairs(here.open or {}) do
         -- Only within 220 yards of it, as at a pull: from 308 yards the healers ran for it past
         -- another Guardian, who came at one of them 57 yards from the leader (25 Dec 02:25).
-        if not upon and (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 and (obs.x - f.anchor.x) ^ 2 + (obs.y - f.anchor.y) ^ 2 < 220 ^ 2 then
+        if not upon and (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 and (obs.x - f.anchor.x) ^ 2 + (obs.y - f.anchor.y) ^ 2 < 100 ^ 2 then
           -- The others behind it as at any pull: with all on the one spot seven died in his burst (21:57).
           memory.anchor, memory.behind = f.anchor, foes[1] and foes[1].x and ruins.beyond(foes[1], f.anchor, RANGED_BACK) or f.anchor
           say(obs, "set upon on open ground: fought at our place off it")
@@ -3757,10 +3757,12 @@ local function lead_inside(obs, foes)
       -- and a second Guardian walked into every fight there (24 Dec, four wipes).
       local home
       for _, f in ipairs(here.open or {}) do
+        -- Within a hundred yards only (220 until 25 Dec 03:19: led 195 yards back across the field,
+        -- he brought three more Guardians into the fight, at 32 to 41 yards from the leader as they joined).
         -- Only while that place is near enough: from 342 and 363 yards the others ran back to it at
         -- once while the leader fetched him, the healers 41 to 60 yards from it as the fight began,
         -- and it was dead in sixteen and twenty-one seconds (25 Dec 01:04, 01:24). From 178 and 181 it held.
-        if (pack[1].x - f.x) ^ 2 + (pack[1].y - f.y) ^ 2 < f.wide ^ 2 and (obs.x - f.anchor.x) ^ 2 + (obs.y - f.anchor.y) ^ 2 < 220 ^ 2 then home = f.anchor end
+        if (pack[1].x - f.x) ^ 2 + (pack[1].y - f.y) ^ 2 < f.wide ^ 2 and (obs.x - f.anchor.x) ^ 2 + (obs.y - f.anchor.y) ^ 2 < 100 ^ 2 then home = f.anchor end
       end
       if home then
         local d = math.sqrt((pack[1].x - home.x) ^ 2 + (pack[1].y - home.y) ^ 2)
