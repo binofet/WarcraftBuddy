@@ -72,7 +72,7 @@ function timeChart(el, opts) {
   const W = Math.max(280, el.clientWidth || 600), H = opts.height || 210, m = { l: 44, r: 12, t: 8, b: 22 };
   let series = opts.series.map(sr => ({ ...sr, data: sr.data.filter(p => Number.isFinite(p[1]) && (!opts.range || (p[0] >= opts.range[0] && p[0] <= opts.range[1]))) }));
   el.replaceChildren();
-  if (series.length > 1) el.append(legend(series, !!opts.stack));
+  if (series.length > 1 && opts.legend !== false) el.append(legend(series, !!opts.stack));
   const all = series.flatMap(sr => sr.data);
   if (!all.length) { el.append(h('p', { class: 'note' }, 'No data in this time range yet.')); return; }
   const lo = Math.min(...all.map(p => p[0])), hi = Math.max(...all.map(p => p[0]));
