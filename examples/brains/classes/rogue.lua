@@ -299,4 +299,18 @@ function M.fight(c)
       or c.cast("Sinister Strike", e)
 end
 
+-- A burn called by the leader (class.burn): what a plain row in class.lua
+-- cannot press. Slice and Dice is kept up through it, and Cold Blood waits for
+-- the points of a full Eviscerate, which the fight then presses.
+function M.burn(c, e)
+  if c.has("Stealth") or c.has("Vanish") or c.dist > 5 then return false end
+  local points = c.combo(e)
+  if points >= 1 and c.buff("Slice and Dice") then return true end   -- the rotation's own press: no line
+  if points >= 4 and not c.has("Cold Blood") and c.cast("Cold Blood", nil, NOW) then
+    wb.log("BURN: Cold Blood")
+    return true
+  end
+  return false
+end
+
 return M
