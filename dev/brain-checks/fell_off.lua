@@ -10,7 +10,8 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local SPELLS = { [172] = { "Corruption", 0, 18 }, [980] = { "Curse of Agony", 0, 24 }, [686] = { "Shadow Bolt", 2.5, 0 },
                  [702] = { "Curse of Weakness", 0, 120 }, [2974] = { "Wing Clip", 0, 10, 5 } }
 -- sticks(name, guid, nth press): whether that press leaves its aura on the unit.
-local function fight(sticks, ticks, foes, cls)
+local SCHOOL   -- [spell name] = school, where the facts name one
+local function fight(sticks, ticks, foes, cls, miss)
   inc, memory = { bars = false, ["classes/warlock"] = cls }, {}
   local count, presses, on, nth, said = {}, {}, {}, {}, {}
   local book = {}
@@ -21,7 +22,7 @@ local function fight(sticks, ticks, foes, cls)
     spell_count = function() return #book end, spellbook = function() return book end,
     spell = function(i)
       local s = SPELLS[i]
-      return s and { name = s[1], cost = 10, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = s[2], duration = s[3], range = s[4] or 30, range_friend = 0,
+      return s and { name = s[1], cost = 10, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = s[2], duration = s[3], range = s[4] or 30, school = SCHOOL and SCHOOL[s[1]] or nil, range_friend = 0,
                      range_min = 0, effects = { 6, 0, 0 }, points = { 10, 0, 0 }, auras = { s[3] > 0 and 3 or 0, 0, 0 }, targets = { 6, 0, 0 } } end,
     cooldown = function() return 0 end, mounted = function() return false end, combo_points = function() return 0 end,
     auras = function(guid)
@@ -35,7 +36,7 @@ local function fight(sticks, ticks, foes, cls)
       local name, g = SPELLS[i][1], target
       local k = name .. " " .. g
       count[k] = (count[k] or 0) + 1
-      presses = { { id = #said + now, spell = i, stage = "launched" } }
+      presses = { { id = #said + now, spell = i, stage = "launched", miss = miss and miss(name, g, count[k]) or nil } }
       if SPELLS[i][3] > 0 and sticks(name, g, count[k]) then on[g] = on[g] or {} on[g][i] = now + SPELLS[i][3] * 4 end
       return now
     end,
@@ -80,4 +81,37 @@ expect(n["Curse of Weakness nullifier"] == 2, "a curse pressed through c.cast: t
 local clip = { fight = function(c) return c.dot("Wing Clip", c.enemy) end }
 n = fight(function() return false end, 480, { "boar" }, clip)
 expect((n["Wing Clip boar"] or 0) > 10, "Wing Clip dodged over and over: still pressed", n["Wing Clip boar"])
+-- The server names what became of a press (press.miss). Immune or reflected:
+-- off that target at once for twelve seconds (it may be a bubble that passes);
+-- again after that, and it is left for the fight.
+SCHOOL = { ["Corruption"] = 32, ["Curse of Agony"] = 32, ["Shadow Bolt"] = 32, ["Curse of Weakness"] = 32, ["Immolate"] = 4 }
+SPELLS[348] = { "Immolate", 2, 15 }
+local fire = { ranged = true, nuke = "Shadow Bolt", fight = function(c)
+  local e = c.enemy
+  return c.dot("Immolate", e) or c.cast("Shadow Bolt", e)
+end }
+local function only_fire(name) return name == "Immolate" end
+n, said = fight(only_fire, 480, { "nullifier" }, fire, function(name) return name == "Shadow Bolt" and "immune" or nil end)
+expect(n["Shadow Bolt nullifier"] == 2, "immune to Shadow Bolt for good: once, once more after twelve seconds, then never", n["Shadow Bolt nullifier"])
+expect((n["Immolate nullifier"] or 0) >= 5 and #said == 1, "Immolate goes on; said once", tostring(n["Immolate nullifier"]) .. "/" .. #said)
+-- A bubble: immune for the first ten seconds only. Pressed again after twelve, and from then on.
+local t0
+n = fight(only_fire, 480, { "paladin" }, fire, function(_, _, k) return k == 1 and "immune" or nil end)
+expect((n["Shadow Bolt paladin"] or 0) > 10, "a shield that passes: Shadow Bolt back after twelve seconds", n["Shadow Bolt paladin"])
+-- Reflected: nothing of that school on it; another school goes on.
+local both = { ranged = true, nuke = "Shadow Bolt", fight = function(c)
+  local e = c.enemy
+  return c.dot("Corruption", e) or c.dot("Immolate", e) or c.cast("Shadow Bolt", e)
+end }
+n = fight(only_fire, 480, { "nullifier" }, both, function(name) return name ~= "Immolate" and "reflect" or nil end)
+local shadow = (n["Corruption nullifier"] or 0) + (n["Shadow Bolt nullifier"] or 0)
+expect(shadow == 2, "shadow reflected: one shadow spell, one more after twelve seconds, then none", shadow)
+expect((n["Immolate nullifier"] or 0) >= 5, "fire goes on", n["Immolate nullifier"])
+-- No school in the facts (a client not yet restarted): the reflected spell alone.
+SCHOOL = nil
+n = fight(only_fire, 480, { "nullifier" }, both, function(name) return name == "Corruption" and "reflect" or nil end)
+expect(n["Corruption nullifier"] == 2 and (n["Shadow Bolt nullifier"] or 0) > 10, "no school known: the reflected spell alone is left", tostring(n["Corruption nullifier"]) .. "/" .. tostring(n["Shadow Bolt nullifier"]))
+-- An evade is never held against the target.
+n = fight(only_fire, 480, { "boar" }, fire, function(name, _, k) return name == "Shadow Bolt" and k <= 3 and "evade" or nil end)
+expect((n["Shadow Bolt boar"] or 0) > 10, "evaded three times: still pressed", n["Shadow Bolt boar"])
 if bad > 0 then error(bad .. " wrong") end
