@@ -403,6 +403,19 @@ local function form(obs)
   end
 end
 
+
+-- Where our healers are, from where I stand: read after a tank dead in the first seconds of a
+-- fight, to tell a pull that outran them from blows too heavy for the gear (25 Dec 00:28).
+local function healers_at(obs)
+  local out = {}
+  for _, h in ipairs(present(obs, obs.map)) do
+    if data.role[h.name] == "healer" and h.x then
+      out[#out + 1] = string.format("%s %s%.0f", h.name, (h.dead or h.ghost) and "dead " or "", math.sqrt((h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2))
+    end
+  end
+  return table.concat(out, ", ")
+end
+
 -- ------------------------------------------------------------- the dead
 
 -- Dead: lie still until raised. Release only when the leader says so, or
@@ -411,6 +424,7 @@ local function dead(obs, orders)
   if not memory.died then
     memory.died = { tick = obs.tick, map = obs.map }
     say(obs, "died")
+    if data.role[me] == "tank" then wb.log(string.format("TANK DEAD %s of %d health: healers %s", me, obs.max_health or 0, healers_at(obs))) end
     local s = memory.spent
     if s and obs.tick >= s.seen and obs.tick - s.seen < 40 then
       wb.log(string.format("SPENT seconds=%.0f casting=%.0f%% out_of_fire=%.0f%% to_place=%.0f%%", s.all / 4, s.cast / s.all * 100, s.fire / s.all * 100, s.place / s.all * 100))
@@ -420,6 +434,7 @@ local function dead(obs, orders)
   if raise.offered(obs) then return end
   if not obs.ghost then
     local told = orders and orders.phase == "wipe" or leading and memory.phase == "wipe"
+    if memory.release_told and obs.tick >= memory.release_told and obs.tick - memory.release_told < 240 then told = true end
     if (told or (not orders and not leading and obs.tick - d.tick > 7200)) and obs.tick % 8 == 0 then wb.release() end
     return
   end
@@ -1454,6 +1469,12 @@ local function clear_off(obs, foes)
             local f = wb.spell(c.spell)
             say(obs, string.format("%s casts %s (%d)", u.name or "it", c.name or f and f.name or "?", c.spell))
           end
+          -- What strikes those who stand far off (data.close): the others come in to our place. His
+          -- auras show nothing of it at the pull, so it is known by the first cast (25 Dec 00:28).
+          if data.close[c.spell or 0] and memory.anchor and memory.behind ~= memory.anchor then
+            memory.behind = memory.anchor
+            say(obs, string.format("%s strikes those far off: everyone in to our place", u.name or "it"))
+          end
         end
       end
       -- Or he looks at nobody: that is how his Inferno shows if nothing else does.
@@ -1908,6 +1929,16 @@ local function back_to_dead(obs)
     memory.dead_behind = b
     say(obs, string.format("back for %s, who lies at %.0f %.0f: %d dead behind us", body.name, body.x, body.y, n))
   end
+  -- Stood by the body three minutes and it lies there still (a raise refused for want of sight,
+  -- seventeen minutes, 25 Dec 00:23): that one is told to release, and comes back by the door.
+  if near(obs, body, 20) then
+    b.by = b.by or obs.tick
+    if obs.tick - b.by > 720 and not b.told then
+      b.told = true
+      wb.tell(body.name, "rx")
+      say(obs, string.format("%s is not raised in three minutes beside it: told to release", body.name))
+    end
+  end
   return near(obs, body, 20) or body
 end
 
@@ -2238,7 +2269,11 @@ local function fight(obs, foes, orders)
   local up
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
-    if s and s.air and not u.dead and (u.z or obs.z) - obs.z > 8 then up = u end
+    -- In the air by her height over us, or by her health where `air` names it: called down to hang
+    -- low over us she was under eight yards up, nobody knew her in the air, and she stood at 80% for
+    -- two and a half minutes with the mages and the warlock on her swarm (25 Dec 00:07).
+    local high = (u.z or obs.z) - obs.z > 8 or type(s and s.air) == "number" and u.health > u.max_health * s.air
+    if s and s.air and not u.dead and high then up = u end
   end
   if up then
     local blade = obs.class == 1 or obs.class == 2 or obs.class == 4
@@ -2635,12 +2670,20 @@ local function lead_fight(obs, foes)
   memory.staging = nil
   if not memory.fighting then
     memory.fighting = obs.time
+    -- Set upon, not by a pull of ours, with our last place far behind: the fight is here, where the
+    -- healers are. The leader walked 58 yards back to the last fight's place while a Guardian was
+    -- among the healers, and three of four were dead before it (25 Dec 00:39).
+    local upon = memory.phase ~= "pull" and foes[1] and (foes[1].distance or 99) < 40
+    if upon and memory.anchor and not near(obs, memory.anchor, 30) then
+      memory.anchor, memory.behind = nil, nil
+      say(obs, "set upon far from our last place: fought here")
+    end
     if not memory.anchor then
       memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
       memory.behind = field.back(obs, RANGED_BACK) or memory.anchor
       -- Set upon on open ground: the fight is taken to our place off it all the same.
       for _, f in ipairs(here.open or {}) do
-        if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 then
+        if not upon and (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 then
           -- The others behind it as at any pull: with all on the one spot seven died in his burst (21:57).
           memory.anchor, memory.behind = f.anchor, foes[1] and foes[1].x and ruins.beyond(foes[1], f.anchor, RANGED_BACK) or f.anchor
           say(obs, "set upon on open ground: fought at our place off it")
@@ -2652,6 +2695,7 @@ local function lead_fight(obs, foes)
     memory.fight_deaths = r.deaths or 0
     memory.fight_kills, memory.fight_first = r.kills or 0, foes[1].entry
     say(obs, string.format("fight %d size=%d first=%s here=%d", r.pulls, #foes, foes[1].name or tostring(foes[1].entry), #present(obs, obs.map) + 1))
+    if is_boss(foes[1].entry) or data.dying[foes[1].entry] then wb.log(string.format("FIGHT BEGINS on %s at %.0f yards: healers %s", foes[1].name or "it", foes[1].distance or 0, healers_at(obs))) end
   end
   memory.fight_most = math.max(memory.fight_most or 0, #foes)
   r.most = math.max(r.most or 0, #foes)
@@ -4421,6 +4465,7 @@ function on_message(peer, text)
                            mana = tonumber(w[7]), dead = w[8] == "1", ghost = w[9] == "1", guid = w[10], gear = tonumber(w[11] or ""), water = tonumber(w[12] or ""), counted = was and was.counted }
   elseif w[1] == "ri" and peer == data.leader and w[2] then wb.invite(proper(w[2]))
   elseif w[1] == "ro" and peer == data.leader then orb.heard(w, memory.now_tick or 0)
+  elseif w[1] == "rx" and peer == data.leader then memory.release_told = memory.now_tick or 0
   elseif w[1] == "rg" and leading then
     for _, s in ipairs(here.stops) do
       if s.orb then orb.heard_by_leader(peer, w, s.orb, memory.now_tick or 0, function(t) wb.log(string.format("RAID %.1f %s", memory.now or 0, t)) end) end

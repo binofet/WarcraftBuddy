@@ -28,6 +28,9 @@ function M.other_floor(obs, u)
   return up > 12 and up > 0.6 * math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
 end
 
+-- Refused three times from on top of it: nobody tries that body again.
+function M.refused(guid) return memory.raise_refused ~= nil and (memory.raise_refused[guid] or 0) >= 3 end
+
 function M.run(obs, own)
   local spell = SPELL[obs.class]
   if not spell or obs.in_combat or not camp.known(spell) then return false end
@@ -39,7 +42,19 @@ function M.run(obs, own)
   -- Near, but behind a wall (Degmir, the Stockade, 23 Dec 2026 10:44: fourteen
   -- yards off, refused for want of sight again and again): step up to that one.
   local hidden, one = memory.hidden, memory.raising
-  if one and M.unseen(obs, camp.known(spell)) then hidden[one], memory.raised[one], memory.raising = obs.tick, nil, nil end
+  if one and M.unseen(obs, camp.known(spell)) then
+    hidden[one], memory.raised[one], memory.raising = obs.tick, nil, nil
+    -- Refused on the body itself, three times: said, and that one is left to release (M.refused).
+    -- A priest pressed it from 4.6 yards for seventeen minutes, refused each time (25 Dec 00:23).
+    for _, u in ipairs(dead) do
+      if u.guid == one and u.distance <= 2.5 then
+        memory.raise_refused = memory.raise_refused or {}
+        local n = (memory.raise_refused[one] or 0) + 1
+        memory.raise_refused[one] = n
+        if n == 3 then wb.log(string.format("RAISE refused three times on the body of %s: it must release", u.name or "one of us")) end
+      end
+    end
+  end
   -- Cast to the end and nobody rose: the server drops an unseen body without a word
   -- (24 Dec 13:18, seven casts by five of us from twenty-five yards). Up to it as well.
   local since = one and memory.raised[one]
@@ -51,13 +66,14 @@ function M.run(obs, own)
   for i = 0, #dead - 1 do
     local u = dead[((own or 0) + i) % #dead + 1]
     local at = memory.raised[u.guid]
-    if not (at and obs.tick >= at and obs.tick - at < 60) then
+    if not (at and obs.tick >= at and obs.tick - at < 60) and not M.refused(u.guid) then
       if u.distance > 28 then
         if not obs.moving then wb.approach(u.guid, 24) end
         return true
       end
-      if hidden[u.guid] and obs.tick >= hidden[u.guid] and obs.tick - hidden[u.guid] < 240 and u.distance > 5 then
-        if not obs.moving then wb.approach(u.guid, 4) end
+      -- Onto the body itself: five yards off, over an edge, is out of sight still.
+      if hidden[u.guid] and obs.tick >= hidden[u.guid] and obs.tick - hidden[u.guid] < 240 and u.distance > 2 then
+        if not obs.moving then wb.approach(u.guid, 1) end
         return true
       end
       -- Too little mana for it: drink, and come back to it.

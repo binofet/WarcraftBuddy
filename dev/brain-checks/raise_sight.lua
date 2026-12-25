@@ -23,8 +23,23 @@ local function look(tick, presses)
 end
 expect(raise.run(look(10)) and pressed == 1 and not walked, "a body fourteen yards off is raised from there", pressed)
 raise.run(look(12, { { spell = 1, stage = "failed", reason = 47, age = 0.4 } }))
-expect(walked == 4, "refused for want of sight: up to the body", walked)
-body.distance = 4
+expect(walked == 1, "refused for want of sight: up to the body", walked)
+body.distance = 1
 raise.run(look(60, {}))
 expect(pressed == 2, "and pressed again from beside it", pressed)
 if bad > 0 then error("failed: " .. bad) end
+
+-- Refused three times from on top of the body: said, and that body is tried no more.
+do
+  memory = {}
+  body.distance = 1
+  local n = pressed
+  for i = 0, 2 do
+    raise.run(look(400 + i * 80))
+    raise.run(look(404 + i * 80, { { spell = 1, stage = "failed", reason = 47, age = 0.4 } }))
+  end
+  expect(raise.refused(body.guid), "refused three times on the body: given up", tostring(memory.raise_refused and memory.raise_refused[body.guid]))
+  local before = pressed
+  raise.run(look(900))
+  expect(pressed == before, "and not pressed on that body again", pressed - before)
+end
