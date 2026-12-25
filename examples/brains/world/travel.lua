@@ -447,6 +447,15 @@ local function judge(obs, s, place, z)
   return "bend"
 end
 
+-- A refusal that says nothing of the ground: the route is still being planned,
+-- or the server still moves us. It holds us up to half a second after a flight
+-- sets us down; read as "no ground at this height", those ticks used up the
+-- true height and the rest were tried under the hill (Drafay, 4 yd from
+-- Hammerfall's flight master; seven landings of 88, 25 Dec).
+local function not_yet(why)
+  return why ~= nil and (string.find(why, "planning", 1, true) or string.find(why, "the server is moving us", 1, true)) ~= nil
+end
+
 local function walk(obs, place, within)
   local s = state()
   within = within or 5
@@ -604,11 +613,11 @@ local function walk(obs, place, within)
         end
       end
       local ok, why = wb.move_to(ax or place.x, ay or place.y, z)
-      if not ok and ax and not (why and string.find(why, "planning", 1, true)) then
+      if not ok and ax and not not_yet(why) then
         ax, ay = nil, nil                -- no ground beside it: to the unit itself
         ok, why = wb.move_to(place.x, place.y, z)
       end
-      if ok or (why and string.find(why, "planning", 1, true)) then return "going" end
+      if ok or not_yet(why) then return "going" end
       s.height = s.height + 1
       if not HEIGHTS[s.height] then
         -- Said once a goal in ten minutes: a trip that ended in seconds
