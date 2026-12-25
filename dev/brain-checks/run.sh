@@ -87,6 +87,7 @@ check "a target behind a wall: a few presses, a walk in, never twelve minutes of
 check "an effect gone from a target twice before its time: not pressed on it again" "$here/fell_off.lua"
 check "melee and pets never follow an enemy more than 25 yards from the tank" "$here/melee_leash.lua"
 check "a ghost who died inside keeps to a door that does not take it; each step back differs" "$here/ghost_door.lua"
+check "a placement in the middle of a standing intent walks nobody back" "$here/placed.lua"
 check "dead by a creature far above us: released to the spirit healer, no raiser waited for" "$here/dead_by.lua"
 check "a spinning foe: everyone but the tank steps out, and the fight is not over while it spins" "$here/spin.lua"
 check "members keep to where we fight: not after one 20 yards out; a ranged one finishes one nearly dead" "$here/member_anchor.lua"
