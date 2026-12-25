@@ -1828,6 +1828,9 @@ local function mourn(obs)
   local n, heal = fallen(obs, 45)
   -- For a healer or five of any now, and forty-five seconds: the march stood three times in
   -- eighteen minutes of hall, and what it raised died again (24 Dec 19:18 to 19:37).
+  -- And since 19:45 not at all (`stands` on a march would bring it back): eighteen minutes and
+  -- fifty deaths in the hall. The dead are raised by whoever is beside them out of a fight.
+  if not memory.march_stands then return false end
   if n < 5 and heal < 1 then return false end
   local k = memory.mourn
   if not k or obs.tick < k.at or obs.tick - k.last > 160 then
@@ -2166,6 +2169,20 @@ local function fight(obs, foes, orders)
     return true
   end
   local target = find(foes, orders.target)
+  -- A careful boss in the fight heads the kill order of everyone who deals damage, but for three
+  -- mages who keep his small ones down: he lost 24% in 230 seconds to forty of us (24 Dec 19:41).
+  if role == "damage" and orders.phase == "fight" then
+    for _, u in ipairs(foes) do
+      local s = is_boss(u.entry)
+      if s and s.careful and not u.dead and u.target then
+        local rank = 0
+        if obs.class == 8 then
+          for _, m in ipairs(allies.list(obs, 80)) do if m.class == 8 and not m.dead and string.lower(m.name or "") < me then rank = rank + 1 end end
+        end
+        if obs.class ~= 8 or rank >= 3 then target = u end
+      end
+    end
+  end
   -- A boss up in the air (Ayamiss until 70%): no blade reaches her, so whoever shoots or casts is
   -- at her and at nothing else but her larva, and the blades take what she sends down. All on her
   -- swarm, she lost a sixth in three minutes and twelve of us died of her stings (24 Dec 16:54).
@@ -2421,6 +2438,30 @@ local function trace(obs, foes)
   for name, guid in pairs(grouped()) do if guid == boss.target then at = name end end
   if boss.target == obs.guid then at = me end
   local h = memory.holds and memory.holds[boss.guid]
+  local s, seen = is_boss(boss.entry), memory.boss_seen
+  if not seen or seen.guid ~= boss.guid or obs.tick < seen.tick or obs.tick - seen.last > 80 then
+    seen = { guid = boss.guid, tick = obs.tick } memory.boss_seen = seen
+    -- He came by himself before we were in place (into a whelp fight, 24 Dec 19:37): that is a
+    -- pull. To his place with him, and the lines a pull writes.
+    if me == data.leader and s and s.before and s.stand and memory.pulled_boss ~= "him" and memory.pulled_boss ~= boss.guid then
+      memory.anchor, memory.behind, memory.pulled_boss = s.stand, s.wait, boss.guid
+      say(obs, string.format("pulling %s: he came to us before we were in place, to his place with him", s.name))
+      for _, l in ipairs((include("raid/buffs").tanks(obs, function(n) return data.role[n] == "tank" end))) do wb.log(string.format("TANK %s %s", s.name, l)) end
+    end
+  end
+  seen.last = obs.tick
+  if me == data.leader and not seen.told and obs.tick - seen.tick >= 120 then
+    seen.told = true
+    local on, all = 0, 0
+    for _, u in ipairs(obs.units or {}) do
+      local name = u.is_player and string.lower(u.name or "")
+      if name and data.role[name] == "damage" and not u.dead then
+        all = all + 1
+        if u.target == boss.guid then on = on + 1 end
+      end
+    end
+    say(obs, string.format("on %s: %d of %d damage dealers", boss.name or "him", on, all))
+  end
   wb.log(string.format("BOSS %.1f hp=%.0f%% at %.0f %.0f on %s %.0f %.0f holder=%s pile=%d", obs.time, boss.health / math.max(boss.max_health, 1) * 100, boss.x, boss.y,
     at, t and t.x or 0, t and t.y or 0, h or "none", (pile(boss.target))) ..
     ((boss.max_power or 0) > 0 and boss.power_type == 0 and string.format(" mana=%.0f%%", (boss.power or 0) / boss.max_power * 100) or ""))
@@ -2480,7 +2521,15 @@ local function take_him(obs, s)
   -- finishes and the packs come back (fifteen minutes stood, forty dead, 24 Dec 19:13). Only the
   -- dead count: more than two lying, and we are too few for him.
   local _, dead, hurt, mana = whole(obs)
-  if dead > 2 then return false end
+  local alive = 1
+  for _, h in ipairs(present(obs, obs.map)) do if not (h.dead or h.ghost) then alive = alive + 1 end end
+  if alive < 30 then
+    if not memory.too_few or obs.tick < memory.too_few or obs.tick - memory.too_few > 240 then
+      memory.too_few = obs.tick
+      say(obs, string.format("%d alive at %s's door: under thirty, he is not pulled", alive, s.name))
+    end
+    return false
+  end
   if passing(obs, s) then return false end
   -- Every tank's line, and no pull while one lacks Fortitude, Kings or the Mark (five minutes at
   -- most): the first pull with that rule went by this way and logged none (24 Dec 18:41).
