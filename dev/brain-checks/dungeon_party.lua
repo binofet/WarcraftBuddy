@@ -119,6 +119,44 @@ do
   wb.reset_instances = nil
 end
 
+-- Outside, a creature far above us is kept away from (the Horde Outland
+-- five and the Fel Reaver, 2026-12-25 07:08:55: five dead in thirty
+-- seconds). Eight levels over the leader, within 100 yards, nothing
+-- fighting us: 60 yards straight away from it, said once. One four levels
+-- over, or 150 yards off, changes nothing.
+do
+  local function giant(level, distance, mem)
+    said, moves = {}, {}
+    memory = { shop = false }
+    for k in pairs(inc) do inc[k] = nil end
+    assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+    if mem then memory.keep_off = mem end
+    for tick = 1, 24 do
+      local o = at(tick, -740.1 + 300, -2214.2)
+      for i, n in ipairs({ "Ragmir", "Ragtok", "Ragbol", "Ragsyn" }) do
+        o.party[i] = { name = n, guid = string.format("%016X", 0x200 + i), unit = i, in_view = true, online = true, distance = 3,
+                       x = o.x - 2, y = o.y, z = o.z, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 20, dead = false }
+        memory.heard[string.lower(n)] = { time = tick / 4, map = 1, role = n == "Ragmir" and "healer" or "dps", close = true }
+      end
+      -- It stands between us and the door (west of us).
+      o.units[1] = { guid = "F130004A1B000001", entry = 18733, name = "Fel Reaver", hostile = true, dead = false, is_player = false, health = 90000, max_health = 90000,
+                     level = level, distance = distance, x = o.x - distance, y = o.y, z = o.z, unit_flags = 0 }
+      decide(o)
+    end
+    local n = 0
+    for _, l in ipairs(said) do if string.find(l, "far above our 20: away from it", 1, true) then n = n + 1 end end
+    return n, moves[#moves]
+  end
+  local n, last = giant(29, 50)
+  expect(n == 1 and last and last.x > -440.1 + 40, "one nine levels over us, 50 yards off: away from it, said once", n .. " " .. tostring(last and last.x))
+  n, last = giant(24, 50)
+  expect(n == 0 and last and last.x < -440.1, "one four levels over us: the walk as ever", n .. " " .. tostring(last and last.x))
+  n, last = giant(29, 150)
+  expect(n == 0 and last and last.x < -440.1, "150 yards off: the walk as ever", n .. " " .. tostring(last and last.x))
+  local ok, n2 = pcall(giant, 29, 50, "x")
+  expect(ok and n2 == 1, "a mark of another shape in memory: no error", tostring(n2))
+end
+
 -- A member, Ragmir, in a group: led by Joel's character it stays; led by
 -- Ragtok (one of ours, left over from a restart) it leaves for Ragdan's.
 local function grouped(head)

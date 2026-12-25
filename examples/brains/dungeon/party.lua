@@ -5634,6 +5634,38 @@ local function no_progress(obs)
   return true
 end
 
+-- Outside, a creature far above us is kept away from: one hostile, alive,
+-- eight levels or more over the leader (or of no level we can read), seen
+-- within 100 yards while nothing fights us. The leader walks 60 yards
+-- straight away from it and the party follows; once it is 100 yards off
+-- the way is taken up again, and it is looked for every second.
+-- (The Horde Outland five, level 61, on its first walk from Thrallmar,
+-- 2026-12-25 07:08:55 to 07:09:24: "not after Fel Reaver", level 70, the
+-- tank dead in two seconds and all five in thirty.) Lua has no levels for
+-- the ground itself; this is what it can see.
+local function keep_off(obs)
+  if type(obs.level) ~= "number" then return false end
+  local worst
+  for _, u in ipairs(obs.units or {}) do
+    if field.real(u) and type(u.distance) == "number" and u.distance < 100 and type(u.x) == "number" and type(u.y) == "number" and
+       (type(u.level) ~= "number" or u.level <= 0 or u.level >= obs.level + 8) and (not worst or u.distance < worst.distance) then
+      worst = u
+    end
+  end
+  if not worst then memory.keep_off = nil return false end
+  local k = memory.keep_off
+  if type(k) ~= "table" or k.guid ~= worst.guid then
+    memory.keep_off = { guid = worst.guid }
+    say(obs, string.format("%s (level %s) %.0f yards off, far above our %d: away from it, then on", worst.name or tostring(worst.entry),
+                           type(worst.level) == "number" and worst.level > 0 and tostring(worst.level) or "?", worst.distance, obs.level))
+  end
+  local dx, dy = obs.x - worst.x, obs.y - worst.y
+  local d = math.sqrt(dx * dx + dy * dy)
+  if d < 0.5 then dx, dy, d = 1, 0, 1 end
+  go(obs, { x = obs.x + dx / d * 60, y = obs.y + dy / d * 60, z = obs.z }, "away from what is far above us")
+  return true
+end
+
 local function lead(obs, foes)
   if stalled(obs) then return end
   if no_progress(obs) then return end
@@ -5656,6 +5688,7 @@ local function lead(obs, foes)
     return clear(obs, foes)
   end
   memory.inside = nil
+  if #foes == 0 and not obs.in_combat and keep_off(obs) then return end
   -- "fresh" (Thrall, 2026-12-24 14:20: dga's run wiped and no longer
   -- counted; a counting run needs a new copy): the run ends as at its
   -- end, the party disbands and forms again outside.
