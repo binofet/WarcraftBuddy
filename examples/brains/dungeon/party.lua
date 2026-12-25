@@ -1949,8 +1949,49 @@ local function off_planted(obs)
   return true
 end
 
+-- A foe's long cast that will burst about it: out of its reach until it is
+-- over. From the spell's own facts, for any foe anywhere: a cast of three
+-- seconds or more, an effect that deals damage over fifteen yards or more,
+-- its most at least three tenths of our own health, and we within three
+-- yards of that reach with more than a third of a second of the cast left.
+-- (Arcanist Doan's Detonation: five seconds, 638 to 862 within 30 yards;
+-- the Horde five at 30, 2026-12-25 05:51:54: the priest and the hunter dead
+-- on the same tick 27 seconds into the fight, the mage 17 seconds on, a
+-- wipe.) Straight away from the caster, five yards past the reach.
+local function off_blast(obs, foes)
+  if type(obs.max_health) ~= "number" or obs.max_health <= 0 then return false end
+  local from, fact, most
+  for _, u in ipairs(foes or {}) do
+    if (u.casting_spell or 0) > 0 and (u.cast_remaining or 0) > 0.3 and type(u.x) == "number" and type(u.y) == "number" then
+      local ok, f = pcall(wb.spell, u.casting_spell)
+      if ok and type(f) == "table" and (f.cast_time or 0) >= 3 and type(f.radius) == "number" and f.radius >= 15 and f.radius <= 60 and
+         type(f.effects) == "table" and type(f.points) == "table" then
+        local hit = 0
+        for i = 1, 3 do
+          if f.effects[i] == 2 and type(f.points[i]) == "number" then hit = math.max(hit, f.points[i]) end
+        end
+        if hit >= 0.3 * obs.max_health and field.gap(obs, u) < f.radius + 3 and (not most or hit > most) then from, fact, most = u, f, hit end
+      end
+    end
+  end
+  if not from then return false end
+  if memory.blast_said ~= from.guid .. ":" .. tostring(from.casting_spell) or type(memory.blast_at) ~= "number" or obs.tick - memory.blast_at > 40 or
+     obs.tick < memory.blast_at then
+    say(obs, string.format("out of %s's %s: %.0f within %.0f yards in %.1f s, we are %.0f off with %d health", from.name or "?", tostring(fact.name or from.casting_spell),
+                           most, fact.radius, from.cast_remaining or 0, field.gap(obs, from), obs.health or 0))
+  end
+  memory.blast_said, memory.blast_at = from.guid .. ":" .. tostring(from.casting_spell), obs.tick
+  local dx, dy = obs.x - from.x, obs.y - from.y
+  local d = math.sqrt(dx * dx + dy * dy)
+  if d < 0.5 then dx, dy, d = 1, 0, 1 end
+  local reach = fact.radius + 5
+  go(obs, { x = from.x + dx / d * reach, y = from.y + dy / d * reach, z = obs.z }, "out of a blast")
+  return true
+end
+
 local function tank_fight(obs, foes)
   if off_planted(obs) then return end
+  if off_blast(obs, foes) then return end
   local target = loose(obs, foes) or find(foes, memory.target) or foes[1]
   if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and
      camp.press(obs, "Defensive Stance") then return end
@@ -2194,6 +2235,7 @@ end
 
 local function member_fight(obs, foes, role, orders)
   if off_planted(obs) then return end
+  if off_blast(obs, foes) then return end
   -- Our rogue, seen going in to Sap: back to the tank at once, who comes to
   -- meet us (Thrall, after dga run 13: four on Degbel 27-38 yards from the
   -- tank, twice). Twenty seconds at most; not when the Sap held.
