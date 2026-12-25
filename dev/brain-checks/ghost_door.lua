@@ -151,6 +151,14 @@ do
   expect(n == 0 and h == 0, "the body 300 yards off: the walk to it as ever", n .. " " .. h)
   n, h = far(1800, 1700)
   expect(n == 0 and h == 0, "the body far and the party far too (by the body): the walk to it as ever", n .. " " .. h)
+  -- Risen 11,000 yards away and placed here since: the healer nearest us, not our own side's by where we rose.
+  do
+    local own
+    n, h, own = far(11000, 70, nil, { x = 2793 + 11000, y = -690, z = 100, map = 0 })
+    expect(h > 0 and own == 0, "placed 11,000 yards from where we rose: the spirit healer nearest us", h .. " " .. own)
+    n, h, own = far(1800, 70, nil, { x = 3500, y = -690, z = 100, map = 0 })
+    expect(own > 0 and h == 0, "risen 700 yards off: our own side's healer by where we rose, as before", h .. " " .. own)
+  end
   local ok, err = pcall(far, 1800, 70, "x")
   expect(ok, "a healer mark of another shape: no error", tostring(err))
   -- The server put our ghost by the farther healer (our own side's): that
