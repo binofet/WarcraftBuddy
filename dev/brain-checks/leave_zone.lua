@@ -70,8 +70,9 @@ expect(life.leave_zone(o(10 + 14401), side) == false and memory.life.leave == ni
 -- A sighting is posted for the towns within 1,500 yd, once in five minutes.
 life, quest = setup()
 local foe = { guid = "p", is_player = true, hostile = true, level = 38, x = -90, y = -800, z = 0, distance = 10 }
-life.sight(o(100, 31, { foe }), side)
+life.sight(o(103, 31, { foe }), side)   -- not looked on this tick
+life.sight(o(104, 31, { foe }), side)
 expect(board.foesseen and board.foesseen.dunnus and board.foesseen.dunnus.seen["Tarren Mill"] and not board.foesseen.dunnus.seen["Hammerfall"],
        "an enemy player in sight 800 yd from Tarren Mill: posted for it, not for Hammerfall")
-expect(life.sighted(o(101), side.hubs[1]) == true and life.sighted(o(101), side.hubs[3]) == false, "and read back: Tarren Mill sighted, Hammerfall not")
+expect(life.sighted(o(105), side.hubs[1]) == true and life.sighted(o(105), side.hubs[3]) == false, "and read back: Tarren Mill sighted, Hammerfall not")
 if bad > 0 then error(bad .. " wrong") end
