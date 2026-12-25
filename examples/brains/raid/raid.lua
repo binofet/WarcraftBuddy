@@ -4304,6 +4304,18 @@ local function lead_inside(obs, foes)
         end
         return best
       end
+      -- Where we stand first of all, when none of his kind is within a hundred yards of it: led
+      -- eighty yards back from a raid that stood thirty-seven behind its leader, he stayed with
+      -- the raid both times, the leader arrived alone, and the half fought in two places sixty
+      -- yards apart (25 Dec 08:48, 08:57).
+      do
+        local p = { x = obs.x, y = obs.y, z = obs.z }
+        local n = nearest(p)
+        if (not n or n >= 100) and (memory.anchor.x - p.x) ^ 2 + (memory.anchor.y - p.y) ^ 2 > 30 ^ 2 then
+          memory.anchor, memory.behind = p, field.back(obs, RANGED_BACK) or p
+          say(obs, string.format("%s is fought where we stand: none of his kind within a hundred yards of it", pack[1].name or "he"))
+        end
+      end
       local d = nearest(memory.anchor)
       -- A hundred yards, not sixty: the others stand fourteen and up to forty yards behind our
       -- place, and a Guardian 68 yards from it was in the fight fifteen seconds on; our way back
