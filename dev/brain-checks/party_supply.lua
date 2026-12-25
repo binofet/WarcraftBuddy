@@ -55,14 +55,14 @@ for t = 1, 400 do tick(50 + t) end
 expect(#WANTED == 0, "just loaded, no meeting place given: no order yet", #WANTED)
 for t = 401, 500 do tick(50 + t) end
 expect(#WANTED >= 1 and WANTED[1].meet == nil, "two minutes on: the order, by post", #WANTED)
--- 1. The healer out of a fight: an order of 20 mana, 5 healing, 3000 kept, a quarter of the purse.
+-- 1. The healer out of a fight: an order of 10 healing, 3000 kept, a quarter of the purse.
 base("Degmir", stub(false))
 memory.on_map, memory.arrived = 0, 0
 on_input("meet off")
 for t = 1, 8 do tick(100 + t) end
 local w = WANTED[1]
-expect(#WANTED == 1 and w.mana == 20 and w.heal == 10 and w.keep == 3000 and w.share == 0.25 and w.meet == nil,
-       "the healer out of a fight: one order, 20 mana, 10 healing, 3000 kept, a quarter", #WANTED .. " " .. tostring(w and w.mana))
+expect(#WANTED == 1 and w.mana == nil and w.heal == 10 and w.keep == 3000 and w.share == 0.25 and w.meet == nil,
+       "the healer out of a fight: one order, 10 healing, no mana (stock.lua buys that), 3000 kept, a quarter", #WANTED .. " " .. tostring(w and w.mana))
 expect(HANDED > 0, "a sale by hand of ours is looked at every tick", HANDED)
 -- 2. In a fight: no order.
 base("Degmir", stub(false))
