@@ -35,6 +35,15 @@ local side = {
     { name = "Lakeshire", map = 0, x = -9224, y = -2157, z = 64, from = 15, to = 25 },
     { name = "Darkshire", map = 0, x = -10516, y = -1161, z = 28, from = 19, to = 30 },
     { name = "Menethil Harbor", map = 0, x = -3828, y = -832, z = 10, from = 20, to = 30 },
+    -- More places for 30 to 45 (Thrall, 24 Dec; added by Rexxar with the
+    -- Horde's in horde.lua): an innkeeper's place with a vendor and a gryphon
+    -- or hippogryph master, from the spawn data: Lyshaerya 11103, Janene
+    -- 6272, Skindle 6807. far: life.lua walks to one only within 8,000 yd;
+    -- until the client can fly the others stay listed and unreached. Booty
+    -- Bay is neutral ground, so last.
+    { name = "Nijel's Point", map = 1, x = 256, y = 1254, z = 192, from = 30, to = 40, far = true },
+    { name = "Theramore Isle", map = 1, x = -3616, y = -4471, z = 14, from = 35, to = 45, far = true },
+    { name = "Booty Bay", map = 0, x = -14458, y = 495, z = 15, from = 35, to = 45, far = true },
   },
 }
 

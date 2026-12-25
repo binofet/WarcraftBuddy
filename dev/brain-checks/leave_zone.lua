@@ -166,4 +166,19 @@ do
   life.leave_zone(o(500, 30), side)
   expect(memory.life.leave.to and memory.life.leave.to.name == "Hammerfall", "held still: chosen anew, where none was found before", said[#said])
 end
+-- A far place (hub.far) is walked to only within 8,000 yd.
+do
+  local far = { hubs = { side.hubs[1], side.hubs[2],
+    { name = "Grom'gol Base Camp", map = 0, x = -12434, y = 212, z = 2, from = 30, to = 40, far = true },
+    { name = "Kargath", map = 0, x = -6650, y = -2149, z = 245, from = 28, to = 45, far = true } } }
+  life, quest = setup()
+  memory.life.leave = { till = 14400 + 400, map = 0, from = "Tarren Mill", level = 40 }
+  said = {}
+  expect(life.leave_zone(o(400, 30), far) == true and has("leaving for Kargath"), "a far place of our level 6,700 yd off: taken; one 12,000 yd off: not", said[1])
+  far.hubs[4] = nil
+  life, quest = setup()
+  memory.life.leave = { till = 14400 + 400, map = 0, from = "Tarren Mill", level = 40 }
+  said = {}
+  expect(life.leave_zone(o(400, 30), far) == true and has("leaving for The Sepulcher"), "only the one 12,000 yd off fits: not walked to", said[1])
+end
 if bad > 0 then error(bad .. " wrong") end
