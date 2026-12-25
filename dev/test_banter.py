@@ -276,6 +276,25 @@ p.prev = {'mana'}
 p.tick(1200)
 expect(len(p.asked) == 3, 'a small event on the subject just talked about is let go', len(p.asked))
 
+# 14. An event keeps its own fight; an exchange with nothing said changes no subject.
+p = party(); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 fight 4 size=3 of 3 plan=far first=Old Foe healer=100%', 'Roga: lua: DG 61.0 died', 'Tanka: lua: DG 70.0 fight 4 over seconds=30.0 hp=0.40 most=3')
+p.tick(1002)
+write(p, 'Tanka: lua: DG 80.0 fight 5 size=1 of 1 plan=far first=New Foe healer=100%', 'Tanka: lua: DG 85.0 fight 5 over seconds=5.0 hp=1.00 most=1')
+p.tick(1004); p.tick(1020)
+text = p.asked[0][3][1]['content']
+expect('Old Foe' in text and 'Died in it: Roga.' in text and 'New Foe' not in text, 'a death is told with the fight it happened in, not the one after', text)
+p = party(answers=['I need a drink after that.', 'SILENT', 'SILENT', 'Out of mana again, me.']); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+write(p, 'Tanka: lua: DG 60.0 boss down Targorr')
+p.tick(1100)
+write(p, 'Tanka: lua: DG 60.0 boss down Kam')
+p.tick(1200)
+expect(len(said(p)) == 1 and p.prev == {'mana'}, 'a silent exchange in between does not free the subject', (said(p), p.prev))
+expect(B.invented('Watching all five health bars here', F, [], False) is None, 'five, of a party of five, is given')
+expect(B.invented('Not bad for a Tuesday', F, [], False, NAMES) is None, 'a weekday is no made-up name')
+
 # 11. This program refuses to send anything else.
 p = party()
 try:
