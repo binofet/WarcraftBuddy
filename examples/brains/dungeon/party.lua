@@ -2917,6 +2917,9 @@ function member_fight(obs, foes, role, orders)
     memory.leashed = obs.tick
     return
   end
+  -- Behind a boss the tank holds, not before him (behind.lua).
+  if not party.raid and role ~= "healer" and MELEE[obs.class] and not on_me and here and
+     include("behind").step(obs, target, lead, here.stops, foes, go, say) then return end
   engage(obs, target)
 end
 end
