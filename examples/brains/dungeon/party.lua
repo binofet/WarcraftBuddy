@@ -3213,7 +3213,13 @@ end
 local function broadcast(obs)
   if not memory.changed and obs.tick % 3 ~= 0 then return end
   memory.changed = nil
-  local a = memory.anchor or obs
+  -- Where we fight: never a place left over from a fight elsewhere. The others
+  -- keep within twenty yards of it, and none would help. (Southshore, dga,
+  -- 2026-12-25 14:50:16: two naga on the tank beside them, "not after
+  -- Daggerspine Shorehunter: 1142 yards from where we fight", the place one
+  -- in the Library; dgh outside the Library 14:23:30, 2737 yards.)
+  local a = memory.anchor
+  if type(a) ~= "table" or type(a.x) ~= "number" or type(a.y) ~= "number" or type(a.z) ~= "number" or field.gap(obs, a) > 150 then a = obs end
   tell_all(string.format("st %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %s %d %d %d", memory.phase or "travel", obs.map,
                          obs.x, obs.y, obs.z, memory.target or "none", a.x, a.y, a.z, memory.sleeper or "none", memory.shop and 1 or 0,
                          memory.big_wait and 1 or 0, memory.retreat and 1 or 0))
@@ -7498,6 +7504,7 @@ function decide(obs)
   -- Just through a door: stand for three seconds. A step taken at once, on
   -- what was planned on the other side, has carried members straight back in.
   if memory.on_map ~= obs.map then
+    if memory.on_map ~= nil then memory.anchor = nil end   -- a place on the other map
     memory.on_map, memory.arrived, memory.arrived_time = obs.map, obs.tick, obs.time
     if obs.moving then wb.stop() end
   end
