@@ -3526,12 +3526,14 @@ std::string Character::auras_text(uint64_t guid) {
   return out.empty() ? "no auras\n" : out;
 }
 
-std::string Character::combat_text(size_t count) {
+std::string Character::combat_text(size_t count, size_t skip) {
   static const char* const kinds[] = {"melee", "spell", "heal"};
   const auto& log = world_.combat_log();
   uint64_t now = Loop::clock_ms();
   std::string out;
-  for (size_t i = log.size() > count ? log.size() - count : 0; i < log.size(); ++i) {
+  // `skip` leaves out that many of the newest, so a long record can be read in pages that fit a reply.
+  size_t end = log.size() > skip ? log.size() - skip : 0;
+  for (size_t i = end > count ? end - count : 0; i < end; ++i) {
     const CombatEvent& e = log[i];
     out += strf("%5.1f s ago  %-5s %llx -> %llx  %s%samount %u%s%s\n",
                 static_cast<double>(now - e.at_ms) / 1000.0, kinds[e.kind],
@@ -4354,7 +4356,11 @@ std::string Character::ctl(std::string_view command) {
     for (const auto& [who, how] : t->list) out += strf("  %llx %u\n", static_cast<unsigned long long>(who), how);
     return out;
   }
-  if (verb == "combat") return combat_text(rest.empty() ? 15 : static_cast<size_t>(atoi(std::string(rest).c_str())));
+  if (verb == "combat") {   // combat [count [skip]]: the last `count` lines, leaving out the newest `skip`.
+    int count = 15, skip = 0;
+    sscanf(std::string(rest).c_str(), "%d %d", &count, &skip);
+    return combat_text(static_cast<size_t>(std::max(count, 0)), static_cast<size_t>(std::max(skip, 0)));
+  }
   if (verb == "target" || verb == "attack") {
     uint64_t guid = 0;
     if (!parse_guid(rest, &guid)) return "usage: " + std::string(verb) + " <guid>\n";
