@@ -2280,6 +2280,9 @@ local function fight(obs, foes, orders)
       for name, guid in pairs(grouped()) do if data.role[name] == "tank" then guids[guid] = true end end
       for _, e in ipairs(list) do if guids[e.guid] and e.guid ~= list.holder and e.threat > next_tank then next_tank = e.threat end end
       limit = 0.9 * math.min(1, math.max(next_tank / math.max(held_by, 1), 0.5))
+      -- At one who is no tank (Taunt missed him twice of twice, 24 Dec 20:48): nobody adds to it,
+      -- so that a tank passes the one he is at. He went to a mage 23 seconds after the fetch.
+      if not guids[list.holder] and list.holder ~= obs.guid then limit = 0 mine = mine or 1 end
     end
     if held_by and mine and list.holder ~= obs.guid and held_by > 0 and mine > held_by * limit then
       if not memory.over_threat then
