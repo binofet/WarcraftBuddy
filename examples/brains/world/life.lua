@@ -1315,7 +1315,10 @@ local function ride_away(obs, side)
     -- called stalled again on the walk to the Crossroads (the forty minutes
     -- began before the ride) and rode straight back, then again.
     if s.landed or (s.rode_at and obs.tick >= s.rode_at and obs.tick - s.rode_at < 28800) then return false end
-    if not stalled and quest.at_hand(obs) > 0 then return false end
+    -- Landed half way (by_two_rides): on, whatever quest of this map is held;
+    -- for an hour, then this map is as any other.
+    local through = type(s.through) == "table" and s.through.map == obs.map and obs.tick >= s.through.at and obs.tick - s.through.at < 14400
+    if not stalled and not through and quest.at_hand(obs) > 0 then return false end
     local to_hub = worked_out(obs, side, stalled)    -- the town; ride.route picks the dock nearest it
     local route = to_hub and ride.route(obs, to_hub)
     if not route then return false end
@@ -1332,6 +1335,7 @@ local function ride_away(obs, side)
   local state = ride.step(obs, route, walk)
   if state == "there" then
     s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, not route.onward and obs.tick or nil
+    s.through = route.onward and { map = obs.map, at = obs.tick } or nil
     M.moved(obs, route.name)
     s.xp_seen, s.xp_at, s.xp_level, s.stalled = have, obs.tick, obs.level, nil   -- a new map, a new count
   end

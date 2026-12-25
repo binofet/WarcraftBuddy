@@ -53,7 +53,12 @@ memory.ride = { name = "island boat", to_map = 1, stage = "off", since = 1300, t
 life.ride_away(o(2000, 1, 23, 6545, 924), side)
 expect(memory.life.ride == nil and memory.life.landed == 2000 and memory.life.rode_at == nil, "landed on the way: the two hours' rest does not begin", memory.life.rode_at)
 memory.life.landed = nil
-memory.life.stalled = true
+-- With a quest to do on this shore: on all the same, for an hour.
+include("quest").at_hand = function() return 1 end
+memory.life.xp_at = 16000                       -- not stalled
+life.ride_away(o(2000 + 14401, 1, 23, 6545, 924), side)
+expect(memory.life.ride == nil, "a quest held here, over an hour after the landing: stays for it")
+memory.life.xp_at = 2000
 life.ride_away(o(2100, 1, 23, 6545, 924), side)
 r = memory.life.ride
 expect(r and r.name == "east boat" and not r.onward, "and the second boat is taken", r and r.name)
