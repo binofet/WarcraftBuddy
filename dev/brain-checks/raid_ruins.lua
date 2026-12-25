@@ -142,6 +142,16 @@ do
   expect((at(601, "b", -130, 9) or 0) > 40, "used thirty yards ahead of him, he is still led to where it stood", went and went.x)
   expect(at(610, "b", -130, 36) == nil, "and is held beside it", went and went.x)
   expect((at(640, "b", -130, 36) or 0) < -130, "and when it has worked, on to the next", went and went.x)
+  -- The next one out of everybody's sight: the first is known for used all the same.
+  local function none(tick, bx)
+    went = nil
+    ruins.run(look(tick, bx + 2, { class = 1, objects = {} }), {}, him(bx, { target = "me", distance = 2 }), stop, w)
+    return went and went.x
+  end
+  memory = {}
+  at(700, "a", 40, 12)
+  expect((none(701, 13) or 0) > 40, "gone with no other in sight: led to where it stood", went and went.x)
+  expect(none(710, 36) == nil, "and held there too", went and went.x)
   auras.boss = keep
 end
 -- His other tanks strike him until the walk is due; then from just ahead of him.

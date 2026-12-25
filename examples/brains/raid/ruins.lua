@@ -301,10 +301,14 @@ function M.crystals(obs, boss, stop, how)
   -- A crystal used, seen by every one of us alike: the one we looked to is gone from those that
   -- are ready, and he stood beside it. Seven seconds from then nobody leads him on (below).
   local seen = memory.seen_c
-  if c and seen and seen.guid ~= c.guid and flat(seen, boss) < 50 then
+  -- Also when no next one is in sight: it stood two hundred yards off, the tank he looked at knew
+  -- of no crystal used, led him on, and he was 44 yards from it when it went off (25 Dec 15:14:06).
+  local gone = seen and (c and seen.guid ~= c.guid or not c and flat(seen, obs) < 60)
+  if gone and flat(seen, boss) < 50 then
     memory.used_seen, memory.used_place = obs.tick, { x = seen.x, y = seen.y, z = seen.z }
     how.say(string.format("a crystal is used with him %.0f yards from it: he has %.0f%%", flat(seen, boss), pct))
   end
+  if gone then memory.seen_c = nil end
   if c then memory.seen_c = { guid = c.guid, x = c.x, y = c.y, z = c.z } end
   -- Arcane Missiles are five seconds of one channel, which is not in obs.casting_spell
   -- (wb.channeling tells of it, a moment after the press; so the five seconds are counted): no
