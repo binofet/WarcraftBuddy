@@ -352,14 +352,18 @@ function M.crystals(obs, boss, stop, how)
   -- strikes him in his Strength, nor in his weakness until he has looked at one same tank for
   -- three seconds, six for hunters and warlocks; and again after each time he turns.
   if how.role ~= "tank" and how.role ~= "healer" and boss.target ~= obs.guid and how.tanked then
-    local on = weak > 0 and boss.target and how.tanked(boss.target) and boss.target or nil
+    -- On any tank, not one same tank three seconds: he went from tank to tank, the count began
+    -- again each time, a mage's hand was held 18, 15 and 26 seconds of 94 and cast ten
+    -- Frostbolts in a frost weakness (1,295 apiece); 99% to 88% in three weaknesses with fifteen
+    -- of us alive (25 Dec 12:21). Hunters and warlocks wait two seconds, the rest none.
+    local on = weak > 0 and boss.target and how.tanked(boss.target) and true or nil
     if on ~= memory.tank_has then memory.tank_has, memory.tank_since = on, on and obs.tick or nil end
-    local wait = (obs.class == 3 or obs.class == 9) and 24 or 12
+    local wait = (obs.class == 3 or obs.class == 9) and 8 or 0
     -- Only in his weakness. Held in his Strength too, nobody struck him at all, he went from
     -- healer to healer away from the crystal as it was used, no weakness came, and all were dead
     -- in thirty seconds (25 Dec 11:42).
     if weak > 0 and (not memory.tank_since or obs.tick < memory.tank_since or obs.tick - memory.tank_since < wait) then
-      if memory.held_hand ~= true then memory.held_hand = true how.say("my hand is held: no tank has had him three seconds") end
+      if memory.held_hand ~= true then memory.held_hand = true how.say("my hand is held: he looks at one who is no tank") end
       if obs.attacking then wb.stop_attack() end
       return true
     end
