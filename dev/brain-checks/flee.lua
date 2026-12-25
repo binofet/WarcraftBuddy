@@ -529,4 +529,28 @@ do
   expect(flee(o, hub) == false, "sick, the player 120 yd off: not yet")
   expect(life.sick({ auras = { { spell = 15007 } } }) == true and life.sick({ auras = {} }) == false and life.sick({}) == false, "sick is the aura 15007")
 end
+-- Driven off again and again, and alive: the ground is left for the hour.
+do
+  local ratchet = { map = 0, x = 200, y = 0, z = 0, name = "Ratchet", from = 1, to = 60 }
+  local function driven(side, every, times, rally)
+    life = setup() flee = life.flee
+    if rally then memory.rally = { run = { map = 0, x = 50, y = 0, z = 0, name = "the inn" } } end
+    for i = 1, times do
+      local o = obs_with({ foe(1), foe(2), foe(3) }) o.tick = 1000 + i * every
+      flee(o, side)
+      memory.life.fleeing = nil                                   -- "no longer outnumbered", and on us again
+    end
+    return type(memory.life.leave) == "table" and memory.life.leave
+  end
+  local L = driven({ hubs = { ratchet } }, 100, 12)
+  expect(L and L.from == "Ratchet" and L.level == 20 and L.map == 0 and has("driven off 12 times in ten minutes near Ratchet"),
+         "twelve flights in five minutes: leaves for the hour", said[#said])
+  expect(include("quest").contested({ tick = 2300, map = 0 }, { map = 0, x = 100, y = 0 }), "and the ground there is closed")
+  expect(not driven({ hubs = { ratchet } }, 100, 11), "eleven: not yet")
+  expect(not driven({ hubs = { ratchet } }, 300, 20), "twenty in twenty-five minutes: play")
+  expect(not driven({ hubs = { ratchet }, towns = { ratchet } }, 100, 20), "one with a home to keep: stays")
+  expect(not driven({ hubs = { ratchet } }, 100, 20, true), "runs that rally.lua asks for do not count")
+  L = driven({ hubs = { { map = 0, x = 3000, y = 0, z = 0, name = "Theramore", from = 1, to = 60 } } }, 100, 12)
+  expect(L and L.from == nil and has("near 0 0: leaving"), "its nearest town 3,000 yd off: leaves the place all the same", said[#said])
+end
 if bad > 0 then error(bad .. " wrong") end
