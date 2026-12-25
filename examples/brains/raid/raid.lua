@@ -2426,14 +2426,19 @@ local function fight(obs, foes, orders)
     local up = air_boss(obs, foes)
     local k = memory.came_down
     if up then memory.came_down = { guid = up.guid, aloft = obs.tick }
-    elseif k and k.aloft and obs.tick >= k.aloft and obs.tick - k.aloft < 32 then      -- eight seconds: five were over before a tank had walked to her (05:12)
+    elseif k and k.aloft and not k.over and obs.tick >= k.aloft and obs.tick - k.aloft < 120 then
+      -- Not on the clock: until she looks at a tank (thirty seconds at the very most, and not at
+      -- all once no tank lives near). At five and at eight seconds no tank had yet walked to her.
       local her
       for _, u in ipairs(foes) do if u.guid == k.guid and not u.dead then her = u end end
-      if her and not tank_guids(obs)[her.target or 0] then
+      local tanks, living = tank_guids(obs), false
+      for _, m in ipairs(allies.list(obs, 100)) do if tanks[m.guid or 0] and not m.dead and (m.health or 1) > 0 then living = true end end
+      if her and tanks[her.target or 0] or not living then k.over = true end
+      if her and not k.over then
         if not k.told then
           k.told = true
           memory.burn_until = nil
-          air_note(obs, her, "landed: eight seconds for the tanks, nothing pressed")
+          air_note(obs, her, "landed: nothing pressed until a tank has her")
           if rawget(wb, "stop_attack") then wb.stop_attack() end
           if rawget(wb, "pet_follow") and rawget(wb, "pet") and wb.pet() then wb.pet_follow() memory.pet_on = nil end
           if obs.casting_spell and obs.casting_spell ~= 0 and rawget(wb, "cancel") then wb.cancel() end
@@ -2764,6 +2769,26 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
   -- four minutes stood beside one body (21:44). Ten seconds, then on.
   if obs.in_combat and waited >= 10 then return end
   -- (It may be the healers alone who are held, and he not: one or two dead are worth a minute and a half: thirty seconds were one cast, 24 Dec 13:19.)
+  -- Nobody alive who can raise, and no fight: the dead are told to release, once, and are waited
+  -- for where we stand (they walk up from the way in: seven minutes, not three). A half stood six
+  -- minutes beside its four healers, its shaman and its paladin, all dead (25 Dec 05:10).
+  if #down > 0 and not obs.in_combat and waited >= 20 and rawget(wb, "roster") then
+    local r = wb.roster()
+    local can, known = false, false
+    for _, m in ipairs(r and r.members or {}) do
+      if m.class then
+        known = true
+        if (m.class == 2 or m.class == 5 or m.class == 7 or m.class == 11) and m.online ~= false and not m.dead and (m.health == nil or m.health > 0) then can = true end
+      end
+    end
+    if obs.class == 2 or obs.class == 5 or obs.class == 7 or obs.class == 11 then can = true end
+    if known and not can and (not memory.released or obs.tick < memory.released or obs.tick - memory.released > 1200) then
+      memory.released = obs.tick
+      say(obs, string.format("RELEASE: nobody alive can raise, %d dead: told to release, waited for here", #down))
+      memory.phase, memory.since, memory.changed = "wipe", memory.now_tick or 0, true
+      return "dead", down
+    end
+  end
   if #down > 0 and waited < ((big and not fetches or memory.dead_behind or #down > 2) and 240 or 90) then return "dead", down end
   if #low > 0 and waited < 60 then return "hurt", low end
   if #drink > 0 and waited < (not healers and 30 or big and 150 or 90) then return "mana", drink end   -- damage alone: half a minute
@@ -2778,7 +2803,8 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
   -- One who lives and walks up is waited for three minutes, not one: a pull went at nineteen
   -- with a mage 190 yards off and coming, and nine died in it (25 Dec 05:02). Walking: it stands
   -- nearer to us now than ten seconds ago.
-  if #far > 0 and waited < 180 then
+  local long = memory.released and obs.tick >= memory.released and obs.tick - memory.released < 1920
+  if #far > 0 and waited < (long and 420 or 180) then
     local c = memory.coming
     if not c or obs.tick < c.tick then c = { tick = obs.tick, at = {}, walks = {} } memory.coming = c end
     if obs.tick - c.tick >= 40 or not next(c.at) then
@@ -2790,7 +2816,7 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
       end
       c.tick, c.walks = obs.tick, next(c.at) and walks or {}
     end
-    if #c.walks > 0 or waited < 72 then memory.far_wait = true return "far", far end
+    if #c.walks > 0 or waited < 72 or long then memory.far_wait = true return "far", far end
   end
   if #far > 0 and memory.coming and #(memory.coming.walks or {}) > 0 then
     say(obs, string.format("going on without %s: three minutes waited, still walking up", table.concat(memory.coming.walks, " ")))
