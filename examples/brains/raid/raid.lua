@@ -5026,6 +5026,20 @@ function decide(obs)
     local till = memory.burn_until
     if till and obs.tick < till and till - obs.tick < 2400 and not (obs.dead or obs.ghost) then
       local class = include("class")
+      -- A priest's Power Infusion goes to one caster of its own raid, the same each time and not
+      -- the other priest's: the priests in their order, the mages (then warlocks) by name.
+      if obs.class == 5 and memory.burn_pi_for ~= till then
+        local mine, casters = place_in(data.priests, me), {}
+        for _, c in ipairs({ 8, 9 }) do
+          local some = {}
+          for _, m in ipairs(allies.list(obs, 100)) do if m.class == c and not m.dead and m.name then some[#some + 1] = m end end
+          table.sort(some, function(x, y) return x.name < y.name end)
+          for _, m in ipairs(some) do casters[#casters + 1] = m end
+        end
+        local to = casters[math.max(mine, 1)] or casters[1]
+        memory.burn_pi_for, memory.burn_pi = till, to and to.guid or nil
+        if to then say(obs, string.format("BURN: my Power Infusion is for %s", to.name)) end
+      end
       if type(class) == "table" and class.burn then class.burn(obs, (till - obs.tick) / 4) end
     elseif till then memory.burn_until = nil end
   end
