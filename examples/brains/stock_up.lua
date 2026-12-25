@@ -8,9 +8,9 @@
 --     parcels  only what waits in the mail (at a dungeon's door)
 --     go       function(obs, place, within) -> "there" | "going" | anything else for no way
 --
--- In turn: parcels that wait, an order to our alchemists (comes by post later, or not at all in Outland), and only
+-- In turn: parcels that wait, an order to our alchemists (comes by post later), and only
 -- when none of ours sells a fitting one, a vendor, then the auction house. Only the two best ranks we can drink; where
--- neither is to be had, the third from a vendor (the healer of the Horde's 61s died at Omor with 1% mana, 25 Dec).
+-- neither is to be had, the third, of ours or a vendor (the healer of the Horde's 61s died at Omor with 1% mana, 25 Dec).
 local M = {}
 local supply = include("supply")
 local market = include("market")
@@ -20,7 +20,7 @@ local GAP = 240                     -- ticks not called after which it is anothe
 local APART = 60                    -- so many yards from the last stop, too
 local LIMIT, NEAR = 720, 150
 local REPLY = 12                    -- ticks a purchase or a vendor's list is waited for
-local OLD_WORLD = { [0] = true, [1] = true }
+local BY_POST = { [0] = true, [1] = true, [530] = true }
 
 local function apart(p, q) return math.sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2) end
 
@@ -131,16 +131,21 @@ function M.step(obs, wants, go)
     if not short and (wants[kind] or 0) > 0 and (kind ~= "mana" or obs.power_type == 0) and supply.counted(obs, kind, math.huge) < wants[kind] then short = kind end
   end
   if not short then return nothing() end
-  -- Ours first. In Outland there is no post yet, so an order would only wait for ever.
-  if OLD_WORLD[obs.map] and not t.vendor and not supply.own.store().purchase then
-    supply.want(obs, { mana = wants.mana, heal = wants.heal, keep = wants.keep, share = wants.share or 0.25, full = true, fit = true })
+  -- Ours first.
+  local function order(fit)
+    if not BY_POST[obs.map] or t.vendor or supply.own.store().purchase then return end
+    supply.want(obs, { mana = wants.mana, heal = wants.heal, keep = wants.keep, share = wants.share or 0.25, full = true, fit = fit })
   end
+  order(2)
   if supply.awaited(obs, short) then return nothing() end
   local most = math.floor(math.min((obs.money or 0) * (wants.share or 0.25), (obs.money or 0) - (wants.keep or 0)))
   if vendor(obs, t, short, wants[short], most, near, go, supply.ranks(obs, short)) then return true end
   if supply.counted(obs, short, math.huge) >= wants[short] then return nothing() end
   if leash > 0 and market.buy(obs, { [short] = wants[short], keep = wants.keep or 0, share = wants.share or 0.25, reach = leash, fit = true }, go) then return true end
+  -- Nothing better to be had: the third kind, ours first again. At 61 that is Greater Mana, the best any of ours brews.
   local three = supply.ranks(obs, short, 3)
+  if three[3] and supply.counted(obs, short, three[3].level) < wants[short] then order(3) end
+  if supply.awaited(obs, short, 3) then return nothing() end
   if three[3] and supply.counted(obs, short, three[3].level) < wants[short] and
      vendor(obs, t, short, wants[short], most, near, go, three) then return true end
   return nothing()
