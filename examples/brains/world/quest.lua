@@ -1899,6 +1899,48 @@ end
 
 M.tool = tool
 
+-- "Find Kodo Rock and drink the Earth Sapta": the spirit that takes the quest is
+-- seen only by who has drunk. At its spot, with none of its takers in sight, the
+-- drink is taken, once a minute at most. Dungor walked to both of the spirit's
+-- places in one hour with the sapta in its bags ("nobody took quests 1520"), and
+-- "class trip for quest 1520 gave up: not taken at the ender" stood 284 times in
+-- the logs of the newcomers and residents (25 Dec).
+local SPOT = 40
+function M.sip(obs)
+  local q = store()
+  if q.sip_at and obs.tick >= q.sip_at and obs.tick - q.sip_at < 240 then return obs.casting_spell and true or false end
+  for _, quest in ipairs(obs.quests) do
+    if quest.complete and not quest.failed then
+      local facts = wb.quest(quest.id)
+      local text = facts and string.lower(facts.objectives or "") or ""
+      if string.find(text, "drink the ", 1, true) then
+        local drink
+        for _, item in ipairs(holdings(obs)) do
+          if item.use_spell and not item.worn and item.name and string.find(text, "drink the " .. string.lower(item.name), 1, true) then drink = item break end
+        end
+        local near, seen = false, false
+        for _, who in ipairs(drink and wb.quest_givers and wb.quest_givers(quest.id) or {}) do
+          if who.ender and who.kind ~= "object" then
+            for _, p in ipairs(wb.spawns and wb.spawns(who.entry, 4) or {}) do
+              if (not p.map or p.map == obs.map) and apart(p, obs) < SPOT and math.abs((p.z or obs.z) - obs.z) < 20 then near = true end
+            end
+            for _, u in ipairs(obs.units) do if u.entry == who.entry and not u.dead then seen = true end end
+          end
+        end
+        if near and not seen then
+          if obs.moving then wb.stop() return true end
+          if wb.mounted and wb.mounted() then wb.dismount() return true end
+          q.sip_at = obs.tick
+          wb.log(string.format("drinking the %s for quest %d", drink.name, quest.id))
+          wb.use_item(drink.guid)
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 -- Every quest of the hunters' taming chains, per race: three rods, then the
 -- lesson in the capital.
 local TAMING_CHAIN = {}
@@ -2617,6 +2659,7 @@ function M.step(obs, go)
   make_room(obs, q)
   -- What this tick went to is kept for M.explain.
   if talk(obs) then q.busy = "talk" return true end
+  if obs.tick % 4 == 0 and not obs.in_combat and M.sip(obs) then q.busy = "sip" return true end
   if gather(obs) then q.busy = "gather" return true end
   if use_tools(obs) then q.busy = "tools" return true end
   if use_rod(obs, go) then q.busy = "rod" return true end
