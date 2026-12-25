@@ -5725,7 +5725,8 @@ local function clear(obs, foes, goal)
   if w.still > 120 and not goal then
     local water = rawget(wb, "water")
     local was = memory.landing
-    local tried = type(was) == "table" and was.stop == memory.stop and was.run == (memory.run and memory.run.n) and type(was.tries) == "number" and was.tries or 0
+    local tried = type(was) == "table" and was.stop == memory.stop and was.run == (memory.run and memory.run.n) and type(was.tries) == "number" and
+                  type(was.tick) == "number" and obs.tick >= was.tick and obs.tick - was.tick < 2400 and was.tries or 0   -- sent back later: two more
     if water and rawget(wb, "swim_to") and tried < 2 and type(stop.z) == "number" then
       local dx, dy = obs.x - stop.x, obs.y - stop.y
       local d = math.sqrt(dx * dx + dy * dy)
