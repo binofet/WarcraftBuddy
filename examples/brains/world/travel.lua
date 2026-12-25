@@ -1443,7 +1443,7 @@ end
 function M.to(obs, place, within)
   if M.flying(obs) then return "going" end
   if not M.homing(obs) then
-    local how = to_tunnel(obs, place) or flight(obs, place) or across(obs, place, within)
+    local how = M.by_portal(obs, place) or to_tunnel(obs, place) or flight(obs, place) or across(obs, place, within)
     if how then return how end
   end
   return walk(obs, place, within)
@@ -1462,6 +1462,31 @@ local LOOP = 1300                       -- the boat's round, 312 s, in ticks
 
 function M.island(obs) return obs.map == 1 and obs.x > 8000 end
 local function rut_theran(obs) return obs.map == 1 and obs.x > 8300 and obs.x < 9100 and obs.z < 120 end
+
+-- Between Rut'theran at the foot of Teldrassil and the land on top there is no
+-- way but Darnassus's portal. Down was ridden on 22 December; up walked by
+-- Elnmir on 25 December: into trigger 542 at 15:29:35, set down at 9945 2617
+-- 1316. The flight from Auberdine lands at the foot, so with this Darnassus
+-- is reached from the mainland. nil: not our way.
+local PORTAL_UP = { map = 1, x = 8799.4, y = 969.8, z = 30.2 }
+local function at_foot(p)
+  if p.z then return p.x > 8300 and p.x < 9100 and p.z < 120 end
+  return flat(p.x, p.y, DOCK.x, DOCK.y) < 400          -- no height: about the village only
+end
+function M.by_portal(obs, place)
+  if not M.island(obs) or obs.dead or obs.ghost or (place.map and place.map ~= 1) or place.x <= 8000 then return nil end
+  local s, foot = state(), rut_theran(obs)
+  if foot == at_foot(place) then s.gate = nil return nil end
+  local rest = s.gate_rest
+  if type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400 then return "stuck" end
+  local how = walk(obs, foot and PORTAL_UP or PORTAL, 1.5)
+  if how ~= "there" then s.gate = nil return how end
+  if type(s.gate) ~= "number" or obs.tick < s.gate then s.gate = obs.tick end
+  if obs.tick - s.gate < PORTAL_FOR then return "going" end
+  s.gate, s.gate_rest = nil, obs.tick + 2400
+  wb.log("Darnassus's portal does not carry us: rested ten minutes")
+  return "stuck"
+end
 
 local function boat()
   for _, b in ipairs(wb.transports and wb.transports() or {}) do
