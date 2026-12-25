@@ -63,13 +63,15 @@ list = { { spell = 2484, cost = 2000, level = 30, state = "available" },
          { spell = 131, cost = 1500, level = 30, state = "available" },
          { spell = 8005, cost = 2500, level = 30, state = "available" },
          { spell = 2645, cost = 2200, level = 32, state = "unavailable" },
-         { spell = 546, cost = 1800, level = 28, state = "unavailable" } }
+         { spell = 546, cost = 1800, level = 28, state = "unavailable" },
+         { spell = 403, cost = 30000, level = 44, state = "unavailable" } }
 local m = visit(3000)
 expect(learned[1] == "Earthbind Totem" and #learned == 1, "a poor level 30 learns Earthbind Totem, and nothing past the floor", names())
 local ahead = {}
 for _, a in ipairs(m.ahead or {}) do ahead[a.spell] = a end
 expect(ahead[8005] and ahead[2645], "Healing Wave and Ghost Wolf (level 32) kept for the next trip")
 expect(not ahead[131] and not ahead[546], "neither Water Breathing nor a lesson closed at our level is kept")
+expect(not ahead[403], "a lesson fourteen levels on is not kept: the next visit lists it anew")
 
 list = { { spell = 2484, cost = 2000, level = 30, state = "available" } }
 visit(2500)

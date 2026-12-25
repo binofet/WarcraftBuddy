@@ -2215,10 +2215,25 @@ function M.save(obs)
   end
   -- Falls as ours: travel.lua's old refused, refused_at and pass stay out.
   local falls = {}
+  local function yards(v) return type(v) == "number" and math.floor(v + 0.5) or v end
   for i, f in ipairs(q.falls or {}) do
-    falls[i] = { map = f.map, x = f.x, y = f.y, z = f.z, level = f.level, times = f.times, quest = f.quest }
+    falls[i] = { map = f.map, x = yards(f.x), y = yards(f.y), z = yards(f.z), level = f.level, times = f.times, quest = f.quest }
   end
-  k.quest = { spots = spots, givers = q.givers, drops = q.drops, falls = falls, fatal = q.fatal, finished = q.finished, beaten = q.beaten, dread = q.dread }
+  -- Givers in whole yards, and of those with nothing for us (108 of Zosdan's
+  -- 126) only the sixty nearest on this map: they were half of every kept
+  -- file (Thrall, 24 Dec: 41 MB of 84), each written to twelve decimals. One
+  -- left out is known again when it is next in sight.
+  local givers, idle = {}, {}
+  for entry, g in pairs(q.givers) do
+    if type(g) == "table" and type(g.x) == "number" and type(g.y) == "number" then
+      local slim = { map = g.map, x = yards(g.x), y = yards(g.y), z = yards(g.z), mark = g.mark, name = g.name }
+      if g.mark ~= "none" then givers[entry] = slim
+      elseif g.map == obs.map and obs.x and obs.y then idle[#idle + 1] = { entry = entry, far = apart(g, obs), slim = slim } end
+    end
+  end
+  table.sort(idle, function(a, b) return a.far < b.far end)
+  for i = 1, math.min(#idle, 60) do givers[idle[i].entry] = idle[i].slim end
+  k.quest = { spots = spots, givers = givers, drops = q.drops, falls = falls, fatal = q.fatal, finished = q.finished, beaten = q.beaten, dread = q.dread }
   wb.keep(k)
   -- What our siblings read, in the small shared file (8 KB at most; rally.lua
   -- has its own key there): only on builds that have it.
