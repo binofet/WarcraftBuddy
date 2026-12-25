@@ -588,6 +588,15 @@ local function no_way_on_foot(obs, place, why)
         -- not walked over; a placement is asked for, ten minutes, then the
         -- walk all the same (nobody stands for ever), said.
         local top = fa.way == "whole" and field.way_top(obs, way) or nil
+        -- No whole way and the door over 3,000 yards off: what the planner
+        -- has of the way says nothing of the rest, and the rest is another
+        -- land (dga, 2026-12-25 12:22:51: home in Northshire to shop, "not
+        -- placed in a minute: walking the 12001 yards to Scarlet Monastery:
+        -- Library", and all five dead among level 54 to 57 in the Burning
+        -- Steppes by 12:28:11). Asked for ten minutes like deadly ground.
+        if fa.way == "none" and straight > 3000 then
+          fa.way, fa.top = "unknown", type(way) == "table" and field.way_top(obs, way) or nil
+        end
         if top and top >= obs.level + 8 then
           fa.way, fa.top = "deadly", top
         elseif fa.way == "whole" then
@@ -600,11 +609,13 @@ local function no_way_on_foot(obs, place, why)
       elseif fa.way == "deadly" and obs.tick - fa.since < 2400 then
         c.no = string.format("%.0f yards off by a whole way over ground of level %s, far above our %d: a placement, not a walk; in ten minutes we walk it",
                              straight, tostring(fa.top), obs.level)
+      elseif fa.way == "unknown" and obs.tick - fa.since < 2400 then
+        c.no = string.format("%.0f yards off and no whole way, the ground between not known to us: a placement, not a walk; in ten minutes we walk it", straight)
       elseif obs.tick - fa.since < 240 then
         c.no = string.format("%.0f yards off, over %.0f, and no whole way: a placement, not a walk; in one minute we walk it", straight, far_limit)
       elseif not fa.said then
         fa.said = true
-        say(obs, string.format("not placed in a minute: walking the %.0f yards to %s", straight, tostring(here.name or party.instance)))
+        say(obs, string.format("not placed in %s: walking the %.0f yards to %s", fa.way == "unknown" and "ten minutes" or "a minute", straight, tostring(here.name or party.instance)))
       end
     end
     if not c.no and straight > 40 and straight < 1000 and rawget(wb, "path") then
