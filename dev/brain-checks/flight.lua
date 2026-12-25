@@ -134,6 +134,37 @@ t = t + 2400
 for _ = 1, 40 do travel.to(o(t), goal, 5) world_tick() t = t + 1 if #flights > 1 then break end end
 expect(#flights == 2, "ten minutes on, from the same place: tried again", #flights)
 
+-- Mounted, or in a form: down and out first, then the flight; never asked
+-- for from the saddle.
+for _, case in ipairs({ "mounted", "form" }) do
+  setup({ [2] = true, [4] = true })
+  t = 1000
+  me.x, me.y = 60, 0
+  local riding, form, pressed, from_saddle = case == "mounted", case == "form", 0, false
+  rawset(wb, "mounted", function() return riding end)
+  rawset(wb, "dismount", function() riding, pressed = false, pressed + 1 end)
+  rawset(wb, "cancel_aura", function(spell) if spell == 783 then form, pressed = false, pressed + 1 end end)
+  local fly = wb.taxi
+  rawset(wb, "taxi", function(guid, node) from_saddle = from_saddle or riding or form fly(guid, node) end)
+  goal = { map = 0, x = 3100, y = 0, z = 0 }
+  for _ = 1, 60 do
+    local ob = o(t)
+    ob.auras = form and { { spell = 783 } } or {}
+    travel.to(ob, goal, 5) world_tick() t = t + 1
+    if #flights > 0 then break end
+  end
+  expect(#flights == 1 and pressed == 1 and not from_saddle, case .. ": one press to get down, then the flight", pressed)
+end
+-- A mount that will not let us down: said after five seconds, and walked.
+setup({ [2] = true, [4] = true })
+t = 1000
+me.x, me.y = 60, 0
+rawset(wb, "mounted", function() return true end)
+rawset(wb, "dismount", function() end)
+goal = { map = 0, x = 3100, y = 0, z = 0 }
+for _ = 1, 120 do travel.to(o(t), goal, 5) world_tick() t = t + 1 end
+expect(#flights == 0 and has("still mounted or in a form") and me.x > 150, "still in the saddle after five seconds: no flight asked, the walk goes on", said[#said])
+
 -- No place we know near the goal: walked.
 setup({ [2] = true, [4] = true })
 t = 1000

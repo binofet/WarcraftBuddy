@@ -693,6 +693,23 @@ function M.flying(obs)
   return false
 end
 
+-- A flight master refuses the mounted (code 8) and the shapeshifted (code
+-- 9): every rider was grounded ten minutes at each try (Thrall, 25 Dec).
+-- True when a press was made to get down or out; the flight is asked for on
+-- a later tick. The forms by their spells: Cat, Bear, Dire Bear, Travel,
+-- Aquatic, Moonkin, Tree of Life, the two Flight Forms, Ghost Wolf.
+local FORMS = { [768] = true, [5487] = true, [9634] = true, [783] = true, [1066] = true, [24858] = true,
+                [33891] = true, [33943] = true, [40120] = true, [2645] = true }
+local function afoot(obs)
+  if wb.mounted and wb.dismount and wb.mounted() then wb.dismount() return true end
+  if wb.cancel_aura then
+    for _, au in ipairs(obs.auras or {}) do
+      if FORMS[au.spell] then wb.cancel_aura(au.spell) return true end
+    end
+  end
+  return false
+end
+
 local function grounded(obs, a, why)
   a.grounded, a.plan = obs.tick + GROUNDED, nil
   wb.log("flight: none for ten minutes: " .. why)
@@ -757,9 +774,24 @@ local function flight(obs, place)
       grounded(obs, a, string.format("%d copper to %s, and we carry %d", fare, tostring(to and to.name), obs.money or 0))
       return nil
     end
+    a.board = { guid = ask.guid, to = ask.fly, at = obs.tick, fare = fare }
+  end
+
+  -- He will take us: down from the saddle and out of a form first, a press
+  -- a tick, then the flight. Five seconds for that and no more.
+  if a.board then
+    local b = a.board
+    if obs.tick < b.at or obs.tick - b.at > 20 then
+      a.board = nil
+      grounded(obs, a, "still mounted or in a form after five seconds")
+      return nil
+    end
+    if afoot(obs) then return "going" end
     local e = obs.errands and obs.errands[1]
-    wb.taxi(ask.guid, ask.fly)
-    a.go = { guid = ask.guid, to = ask.fly, at = obs.tick, before = e and e.id, fare = fare }
+    if e and e.stage == "sent" and e.age < 6 then return "going" end
+    a.board = nil
+    wb.taxi(b.guid, b.to)
+    a.go = { guid = b.guid, to = b.to, at = obs.tick, before = e and e.id, fare = b.fare }
     return "going"
   end
 
