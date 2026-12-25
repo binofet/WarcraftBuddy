@@ -345,6 +345,12 @@ prepull(100, true)
 WALKER_MOVES = nil
 expect(has("the patrol first: Defias Walker") and memory.pulling == APART.guid, "the patrol 30 yards from the pack and in our reach: pulled by itself first",
        tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
+-- 19. A patrol beside a pack of one: forty seconds and no more.
+PACK = 1
+APART.x, APART.y = 24, 16
+prepull(260, true)
+expect(not has("pulled the moment they are apart") and memory.pulling ~= nil, "a patrol beside a pack of one: no two minutes' wait, pulled after forty seconds",
+       tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
 APART, WALKER = nil, nil
 PACK = 4
 if bad > 0 then error("failed: " .. bad) end
