@@ -213,6 +213,14 @@ function M.crystal(obs, boss)
       if not pick or flat(o, from) < flat(pick, from) then pick = o end
     end
   end
+  -- None in our own sight: the one the runner has called. His tank could not see the next, 188 yards
+  -- off, knew no way to lead him and stood twelve seconds of his weakness, with the runner looking
+  -- at it (25 Dec 15:31:57). One called and near us but not to be seen has been used.
+  local t = memory.called_c
+  if not pick and type(t) == "table" then
+    if obs.tick < t.tick or obs.tick - t.tick > 240 or flat(t, obs) < 60 then memory.called_c = nil
+    else pick = { guid = t.guid, x = t.x, y = t.y, z = t.z, distance = flat(t, obs), called = true } end
+  end
   if from ~= boss then memory.crystal = pick and pick.guid return pick end
   if kept and flat(kept, boss) > flat(pick, boss) + 25 then kept = nil end
   pick = kept or pick
@@ -379,6 +387,10 @@ function M.crystals(obs, boss, stop, how)
       how.say(string.format("crystal at %.0f %.0f: %.0f yards from me, %.0f from him", c.x, c.y, c.distance or 0, flat(c, boss)))
     end
     memory.look, memory.looked = nil, nil
+    if how.call and not c.called and (memory.call_c ~= c.guid or obs.tick < memory.call_at or obs.tick - memory.call_at >= 32) then
+      memory.call_c, memory.call_at = c.guid, obs.tick
+      how.call(c)
+    end
     -- Hunters run first, by the Cheetah while there is a way to go; a rogue is worth more at his back.
     if c.distance > 20 and camp.known("Aspect of the Cheetah") and not camp.aura(obs.guid, "Aspect of the Cheetah") and camp.press(obs, "Aspect of the Cheetah") then return true end
     if c.distance > 4 then how.go({ x = c.x, y = c.y, z = c.z }) return true end

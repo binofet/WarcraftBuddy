@@ -79,6 +79,12 @@ local function crystal(g, x, d) return { guid = g, entry = 180619, x = x, y = 0,
 memory = {}
 ruins.run(look(1, 0, { objects = { crystal("a", 40, 40), crystal("b", 90, 90) } }), {}, him(30), stop, how("damage"))
 expect(went and went.x == 40 and not used, "the runner goes to the crystal nearest to him", went and went.x)
+do
+  local h, called = how("damage"), nil
+  h.call = function(c) called = c.guid end
+  ruins.run(look(2, 39, { objects = { crystal("a", 40, 1) } }), {}, him(10), stop, h)
+  expect(called == "a", "the runner calls the crystal it sees", called)
+end
 ruins.run(look(2, 39, { objects = { crystal("a", 40, 1) } }), {}, him(10), stop, how("damage"))
 expect(not used, "not used while he is thirty yards off", used)
 ruins.run(look(3, 39, { objects = { crystal("a", 40, 1) } }), {}, him(35), stop, how("damage"))
@@ -158,6 +164,13 @@ do
     ruins.run(look(tick, bx + 2, { class = 1, objects = {} }), {}, him(bx, { target = "me", distance = 2 }), stop, w)
     return went and went.x
   end
+  memory = {}
+  at(700, "a", 40, 12)
+  memory = { called_c = { guid = "c", x = 190, y = 0, z = 0, tick = 720 } }
+  expect((none(721, 36) or 0) > 190, "none in sight, but called by the runner: led there", went and went.x)
+  memory = { called_c = { guid = "c", x = 60, y = 0, z = 0, tick = 720 } }
+  none(721, 36)
+  expect(memory.called_c == nil, "called, near, and not to be seen: it is used")
   memory = {}
   at(700, "a", 40, 12)
   expect((none(701, 13) or 0) > 40, "gone with no other in sight: led to where it stood", went and went.x)

@@ -844,6 +844,11 @@ function ruins.step(obs, foes, holds)
       local have = grouped()
       return ruins.run(obs, foes, u, s, { me = me, role = role, healer = HEALER, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
         go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
+        call = function(c)
+          for name in pairs(have) do
+            if name ~= me and data.role[name] then wb.tell(name, string.format("rk %s %.1f %.1f %.1f", c.guid, c.x, c.y, c.z or obs.z)) end
+          end
+        end,
         -- By a tank, or by what is none of us: a warlock's or a mage's summoned one holds him as
         -- well, and all hands were held seventeen seconds of a weakness for it (25 Dec 13:01:42).
         tanked = function(g)
@@ -5814,6 +5819,11 @@ function on_message(peer, text)
   elseif w[1] == "ri" and peer == data.leader and w[2] then wb.invite(proper(w[2]))
   elseif w[1] == "ro" and peer == data.leader then orb.heard(w, memory.now_tick or 0)
   elseif w[1] == "rx" and peer == data.leader then memory.release_told = memory.now_tick or 0
+  elseif w[1] == "rk" and data.role[peer] and tonumber(w[3]) and tonumber(w[4]) then      -- the runner sees a crystal
+    if not (type(memory.called_c) == "table" and memory.called_c.guid == w[2]) then
+      wb.log(string.format("CRYSTAL called by %s at %s %s", peer, w[3], w[4]))
+    end
+    memory.called_c = { guid = w[2], x = tonumber(w[3]), y = tonumber(w[4]), z = tonumber(w[5]), tick = memory.now_tick or 0 }
   elseif w[1] == "ru" and w[2] then
     memory.unreached = type(memory.unreached) == "table" and memory.unreached or {}
     local now, at = memory.now_tick or 0, memory.unreached[w[2]]
