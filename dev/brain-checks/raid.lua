@@ -3359,6 +3359,39 @@ for _, held in ipairs({ false, true }) do
   else expect(not to and not memory.fighting, "with none left the fight is over", tostring(to)) end
 end
 
+-- One who is led a long way is woken with a shot from where he is in sight, and walked up to if that fails.
+for _, seen in ipairs({ true, false }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Shoot", "Throw" })
+  local h = include("data")
+  local st = h.instances.mc.stops[1]
+  local was = { st.escort, st.stand }
+  st.escort, st.stand = true, { x = 900, y = -900, z = -180 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run, memory.stop = true, { n = 1, at = 0 }, 1
+  memory.phase, memory.since = "pull", 1
+  local sight = rawget(wb, "sight")
+  rawset(wb, "sight", function() return seen end)
+  local shots, early, late = 0, false, false
+  for tick = 2, 40 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local he = foe(1, nil, 333000, st.boss)
+    he.x, he.y, he.z, he.distance = 1026, -900, -180, 26
+    memory.pulling = he.guid
+    memory.anchor, memory.behind = memory.anchor or { x = 1000, y = -900, z = -180 }, memory.behind or { x = 990, y = -900, z = -180 }
+    did = {}
+    decide(look(tick, 1, { x = 1000, y = -900, units = { he } }))
+    if done("cast", "Shoot") or done("cast", "Throw") then shots = shots + 1 end
+    if done("approach") then if tick < 24 then early = true else late = true end end
+  end
+  rawset(wb, "sight", sight)
+  st.escort, st.stand = was[1], was[2]
+  if seen then expect(shots >= 2 and not early and late, "in sight at 26 yards: shot at first, then walked up to", shots .. " " .. tostring(early) .. " " .. tostring(late))
+  else expect(shots == 0 and early, "not in sight: walked up to", shots .. " " .. tostring(early)) end
+end
+
 -- On the road to one who is led a long way, the leader's wall is not spent on a Guardian.
 for _, led in ipairs({ false, true }) do
   start("Maldan", 1, { "Defensive Stance", "Taunt", "Shield Wall" })

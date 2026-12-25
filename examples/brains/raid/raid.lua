@@ -4091,8 +4091,6 @@ local function lead_inside(obs, foes)
       return
     end
     if not u then return end
-    -- Waking one who is led a long way with a shot was tried once and taken out: Ossirian stands on
-    -- a height, and both Shoot and Throw were refused for line of sight at 42 yards (25 Dec 08:53).
     -- One who is led a long way: awake, he is run from at once, to our place at the first crystal.
     -- The rule below went on calling him down from eighteen yards with him awake, and he had his
     -- first tank dead two seconds and nine seconds after he woke, 126 yards from the crystal and
@@ -4105,6 +4103,27 @@ local function lead_inside(obs, foes)
       -- killed one in two blows, 6,083 and 6,158, ninety-seven yards out, the wall unused (25 Dec 15:11:02).
       wall_up(obs, u, s)
       if not near(obs, s.stand, 4) then return go(obs, s.stand) end
+    end
+    -- Asleep, he is woken with a throw or a shot from twenty-eight yards, where he is in sight: woken
+    -- by walking up, at two, three and ten yards, he had his waker dead within four seconds, the wall
+    -- up or not; at eleven one lived two and a half minutes (25 Dec 15:30 to 16:09). The shot tried
+    -- before was from forty-two yards, and both reach thirty. Not awake after six seconds: walked up to.
+    if s and s.escort and s.stand and u.distance <= 29 and u.distance > 6 and (not rawget(wb, "sight") or wb.sight(u.guid)) then
+      local w = memory.waking
+      if type(w) ~= "table" or w.guid ~= u.guid or obs.tick < w.at or obs.tick - w.at > 600 then
+        w = { guid = u.guid, at = obs.tick }
+        memory.waking = w
+        say(obs, string.format("%s in sight at %.0f yards: woken from here", u.name or "he", u.distance))
+      end
+      if obs.tick - w.at < 24 then
+        if obs.moving then return stand(obs) end
+        if (obs.casting_spell or 0) == 0 and (obs.tick - w.at) % 6 == 1 then
+          if rawget(wb, "face_unit") then wb.face_unit(u.guid) end
+          camp.press(obs, (obs.tick - w.at) % 12 == 1 and "Shoot" or "Throw", u.guid)
+        end
+        return
+      end
+      if not w.told then w.told = true say(obs, "not woken by a shot: I walk up to him") end
     end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
     -- One who hangs in the air is walked to by nobody (High Priestess Jeklik, eleven
