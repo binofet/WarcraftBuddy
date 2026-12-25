@@ -23,6 +23,27 @@ M.instances = {
   },
 }
 
+-- The Wailing Caverns a second time, for what the first visit leaves: the
+-- Disciple of Naralex by the entrance walks to Naralex once the four
+-- fanglords are dead (Anacondra, Cobrahn, Pythas, Serpentis), the cavern's
+-- beasts come for him on the way, and Mutanus the Devourer rises at its
+-- end (Thrall, 2026-12-25: mastery wants the walk and Mutanus; after the
+-- first visit ends by the hearthstone, the walk back in). No levels: it is
+-- never chosen by itself, only by "instance wcd" after a run of "wc" in
+-- the same instance. His way and Naralex's place from the server's
+-- waypoints; the word chosen is his first plain one. Not yet walked by one
+-- of ours.
+M.instances.wcd = {
+  name = "Wailing Caverns: the Disciple's walk", map = 43,
+  outside = { map = 1, door = { x = -753.6, y = -2212.8, z = 16.5 }, meet = { x = -740.1, y = -2214.2, z = 16.1 } },
+  exit = { x = -172.2, y = 139.0, z = -72 },
+  hearth_out = { inn = { horde = { map = 1, x = -407.1, y = -2645.2, z = 96.3 }, alliance = { map = 1, x = -1050.0, y = -3664.8, z = 24.0 } } },
+  stops = {
+    { talk = 3678, follow = true, till = 3654, name = "the Disciple of Naralex's walk", x = -120.9, y = 132.8, z = -79.3 },
+    { boss = 3654, name = "Mutanus the Devourer", x = 114.6, y = 235.9, z = -96.0 },
+  },
+}
+
 M.instances.wc = {
   levels = { 17, 24 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Wailing Caverns", map = 43,
