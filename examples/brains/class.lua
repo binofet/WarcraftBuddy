@@ -1300,7 +1300,17 @@ local function top_caster(c)
   return best or "self"
 end
 local function pet_out() return wb.pet and wb.pet() ~= nil end
+-- Standing in front for a group: nothing that makes the blows land harder.
+local function not_tanking() return not c.has("Defensive Stance") end
 local BURN = {
+  -- Warrior. Death Wish raises the damage taken by a fifth: never on a tank.
+  -- Recklessness wants Berserker Stance first: warrior.lua's burn presses it.
+  [1] = { { name = "Bloodrage", when = function() return c.hp > 0.35 and c.power < 500 end }, { name = "Berserker Rage", gcd = true },
+          { name = "Death Wish", gcd = true, when = not_tanking } },
+  [2] = { { name = "Avenging Wrath" } },                                                                         -- paladin: costs a tank nothing
+  -- Rogue. Cold Blood waits for a full Eviscerate: rogue.lua's burn presses it.
+  [4] = { { name = "Adrenaline Rush", gcd = true, when = function() return c.power < 60 end }, { name = "Blade Flurry", gcd = true },
+          { name = "Killing Spree", on = "enemy", gcd = true } },
   [3] = { { name = "Rapid Fire" }, { name = "Bestial Wrath", when = pet_out },                                   -- hunter
           { name = "Readiness", when = function() return cooling("Rapid Fire", 30) and not c.has("Rapid Fire") end } },
   [5] = { { name = "Power Infusion", on = top_caster, gcd = true, healing = true }, { name = "Inner Focus" },                     -- priest
@@ -1319,7 +1329,8 @@ local RACIALS = { "Berserking", "Blood Fury" }
 -- Damage elixirs, by item, the first carried one a class may use: Greater
 -- Arcane Elixir 13454, Elixir of Shadow Power 9264, of Frost Power 17708, of
 -- Greater Firepower 21546, of the Mongoose 13452.
-local ELIXIRS = { [3] = { 13452 }, [5] = { 13454, 9264 }, [7] = { 13454 }, [8] = { 13454, 17708, 21546 }, [9] = { 9264, 13454, 21546 }, [11] = { 13454 } }
+-- Melee: of the Mongoose, then of Giants 9206.
+local ELIXIRS = { [1] = { 13452, 9206 }, [2] = { 9206 }, [4] = { 13452 }, [3] = { 13452 }, [5] = { 13454, 9264 }, [7] = { 13454 }, [8] = { 13454, 17708, 21546 }, [9] = { 9264, 13454, 21546 }, [11] = { 13454 } }
 -- A trinket whose use is a way out, not damage, is left for its own moment.
 local function way_out(f)
   local n = f and f.name or ""
@@ -1388,6 +1399,14 @@ local function burn_press(e)
   local b = burn_state()
   c.burn = b ~= nil
   if not b or c.waiting or is_mounted() or hidden() then return false end
+  -- What a row cannot say (a stance first, combo points): the class file's own
+  -- burn, which presses it and gives its name.
+  local cls = e and class_of()
+  local own = cls and cls.burn and cls.burn(c)
+  if own then
+    wb.log("BURN: " .. tostring(own))
+    return true
+  end
   for _, row in ipairs(BURN[obs.class] or {}) do
     if (e or row.healing) and c.known(row.name) and not c.has(row.name) and (not row.when or row.when(c, e)) then
       local on = row.on
@@ -1419,6 +1438,8 @@ function M.burn(o, seconds)
   memory.burn = { on = o.tick, till = till }
   local list = {}
   for _, row in ipairs(BURN[o.class] or {}) do if c.known(row.name) then list[#list + 1] = row.name end end
+  local cls = class_of()
+  for _, name in ipairs(cls and cls.BURNS or {}) do if c.known(name) then list[#list + 1] = name end end
   for _, name in ipairs(RACIALS) do if c.known(name) then list[#list + 1] = name end end
   for _, item in ipairs(holdings(o)) do
     if item.worn and item.inventory_type == 12 and (item.use_spell or 0) ~= 0 and not way_out(fact(item.use_spell)) then
