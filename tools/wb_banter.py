@@ -135,6 +135,9 @@ KINDS = ('raptor wolf bear cat lion tiger panther boar bat spider owl crab croco
          'wasp moth ravager worm rhino devilsaur chimaera hawk eagle bird dog hound imp voidwalker succubus felhunter felguard').replace(' ', '|')
 
 
+DEEDS = re.compile(r'\b(cast|casts|casted|casting|conjured|healed|summoned|sheeped|polymorphed|taunted|sapped|interrupted|resurrected|dispelled)\b', re.I)
+
+
 def themes(text):
     return {t for t, pat in THEMES.items() if re.search(pat, text, re.I)}
 
@@ -161,6 +164,9 @@ def invented(text, facts, spells, loot, names=()):
     for m in re.finditer(r"\b(?:my|your|his|her|their|our|[a-z]+'s) (?:[a-z]+ )?(%s)s?\b" % KINDS, text.lower()):   # "my raptor": the tool does not know what the pet is
         if m[1] not in facts.lower():
             return 'a pet\'s kind not given (%s)' % m[1]
+    m = DEEDS.search(text)                           # "never had to cast a heal", "water's conjured": the party's log holds no casts
+    if m and not re.search(r'\b%s' % ('sap' if m[1].lower() == 'sapped' else m[1].lower() + r'\b'), facts.lower()):
+        return 'a deed not given (%s)' % m[1].lower()
     flat = ' '.join(spells).lower().replace(' ', '').replace("'", '')
     for m in re.finditer(r"\b([a-z]{3,})([ -]?)(%s)s?\b" % SPELLISH, text.lower()):
         if m[2] and m[1] in PLAIN:                   # "good shot", "that storm": plain speech, not a name
