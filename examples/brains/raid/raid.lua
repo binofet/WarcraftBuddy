@@ -3905,6 +3905,21 @@ local function lead_inside(obs, foes)
     boss = nil
   end
   local why, who = unready(obs, boss ~= nil, stop.before)
+  -- A wait is not taken within a boss's reach: twice Moam came at a half that waited on water 43
+  -- and 49 yards from him, all on one spot and nobody at a place, and both fights began so (25 Dec
+  -- 07:30, 07:42). Within seventy-five yards of where the stop's boss stands, the wait is taken
+  -- back along our way until it is eighty.
+  if why and stop and stop.x and stop.still and not obs.in_combat and not (memory.run.down or {})[stop.boss] then
+    local d = math.sqrt((obs.x - stop.x) ^ 2 + (obs.y - stop.y) ^ 2)
+    if d < 75 then
+      local p = field.back(obs, 85 - d)
+      if p then
+        if memory.wait_back ~= stop.boss then memory.wait_back = stop.boss say(obs, string.format("waiting on %s %.0f yards from %s: back to eighty first", why, d, stop.name or "him")) end
+        if memory.phase ~= "walk" then set_phase(obs, "walk") end
+        return go(obs, p)
+      end
+    else memory.wait_back = nil end
+  end
   -- Going back for one who lies there, only our own hurt holds us: the dead one himself, those far
   -- off and a healer's mana each stopped the walk and sent the leader to the place off open ground,
   -- walk and ready by turns every two seconds, a quarter of an hour 43 yards from the body (25 Dec 03:29).
