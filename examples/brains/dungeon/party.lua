@@ -5506,7 +5506,15 @@ local function buy(obs)
     end
     return true
   end
-  if supply.collect and not memory.resting_order and here and obs.map ~= here.map and supply.collect(obs) then return true end
+  -- Not alone to a far box while the leader stands at the instance or in it:
+  -- then only a box within 60 yards, the parcel waits for the party's next
+  -- time in a town (dg4h before the Wailing Caverns 2026-12-25 00:15-00:37:
+  -- the priest left the door for the box at the Crossroads, 640 yards, with
+  -- 196 copper for a parcel that costs more, and died four times alone in
+  -- the cave passage. Thrall: one of a dungeon party does not leave alone).
+  local lead = not leading and party and party[1] and type(memory.heard) == "table" and memory.heard[party[1]] or nil
+  local reach = type(lead) == "table" and lead.close and 60 or nil
+  if supply.collect and not memory.resting_order and here and obs.map ~= here.map and supply.collect(obs, reach) then return true end
   return false
 end
 
