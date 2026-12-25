@@ -1,0 +1,54 @@
+-- quest.prey is asked every tick, and guesses by name which creature kinds
+-- carry an item still needed: for every kind we know of and every such item.
+-- Zosdan, with 110 kinds and six items, made 640 wb.quest calls a tick, 5.3
+-- of its 7 ms (Thrall's "brain profile", 24 Dec: every newcomer process over
+-- a core). Each guess is now made once; the answers are the same.
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+memory = {}
+local asked, late = 0, true
+local ITEM = { [501] = "Goretusk Liver", [502] = "Crisp Spider Meat", [503] = "Stringy Vulture Meat" }
+wb = setmetatable({ name = "Zosdan", log = function() end, spawns = function() return {} end,
+  quest = function(id) asked = asked + 1 return { title = "Quest " .. id, objectives = id == 22 and "Bring 8 livers to Salma. The Young Fleshrippers carry something too." or "Bring them." } end,
+  item_name = function(id) if id == 503 and late then return nil end return ITEM[id] end,
+  creature = function() return { quest_items = {} } end },
+  { __index = function() return function() end end })
+local quest = include("quest")
+local function obs(tick)
+  return { tick = tick, map = 0, x = 0, y = 0, z = 0, level = 17, moving = false, units = {}, objects = {}, party = {}, items = {},
+           quests = { { id = 22, complete = false, failed = false, objectives = {
+                        { kind = "item", id = 501, done = false }, { kind = "item", id = 502, done = false }, { kind = "item", id = 503, done = false } } } } }
+end
+quest.prey(obs(1))
+local q = memory.quest
+-- A hundred kinds we know of, four of them named in an item or the text.
+q.spots = {}
+for e = 1, 96 do q.spots[1000 + e] = { name = "Defias Trapper " .. e, level = 17 } end
+q.spots[1] = { name = "Goretusk", level = 16 }
+q.spots[2] = { name = "Forest Spider", level = 16 }
+q.spots[3] = { name = "Young Fleshripper", level = 16 }
+q.spots[4] = { name = "Dire Vulture", level = 16 }
+asked = 0
+local kinds = quest.prey(obs(2))
+expect(kinds[1] and kinds[2] and kinds[3], "named in the item or in the quest's text: prey (Goretusk, Forest Spider, Young Fleshripper)")
+expect(not kinds[1001] and not kinds[4], "a Defias Trapper is not; nor the vulture while its item's name has not come")
+local first = asked
+expect(first > 0 and first <= 100 * 3, "the first ask: each kind and item once at most", first)
+asked = 0
+for t = 3, 102 do kinds = quest.prey(obs(t)) end
+-- The vulture's item has no name yet: that one guess is asked again, the rest are not.
+expect(asked <= 100 * 100, "a hundred more ticks: only the guesses still waiting on a name are made again", asked)
+expect(asked < first * 100 / 2, "and far fewer than every tick anew", asked .. " of " .. first * 100)
+late = false
+kinds = quest.prey(obs(103))
+expect(kinds[4], "the item's name come: Dire Vulture is prey for Stringy Vulture Meat")
+asked = 0
+for t = 104, 203 do kinds = quest.prey(obs(t)) end
+-- (One ask a tick is left: quest.tool looks at each quest in the log.)
+expect(asked <= 100 and kinds[1] and kinds[4] and not kinds[1001], "every name known: a hundred ticks, no guess made again, the same prey", asked)
+if bad > 0 then error(bad .. " wrong") end
