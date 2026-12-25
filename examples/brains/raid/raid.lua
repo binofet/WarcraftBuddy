@@ -4308,6 +4308,14 @@ local function follow(obs, foes)
     -- others went back to the fight's place and the leader took him alone, healers 37 to 65 yards
     -- off, dead in ten to twenty seconds (25 Dec 01:04, 01:24, 01:39).
     if role == "healer" and o.x and field.gap(obs, o) > 32 and not obs.casting_spell then return go(obs, combat.spot(obs, o, 24)) end
+    -- The other tanks go with the one who fetches, where no boss's places are set: what comes
+    -- finds four tanks, not one. Fetching five Wasps from 43 yards with its healers at 19 to 29
+    -- yards, the leader was dead five seconds after the fight began (25 Dec 02:05); going to
+    -- them all twenty together woke their neighbours three times (01:41, 01:43, 01:51).
+    if o.phase == "pull" and role == "tank" and me ~= data.leader and o.x and o.anchor and not staged(o) and
+       field.gap(o, o.anchor) > 12 and field.gap(obs, o) > 8 then
+      return go(obs, combat.spot(obs, o, 5))
+    end
     if role == "healer" and mend(obs, o) then return end
     local p = post(obs, o)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
