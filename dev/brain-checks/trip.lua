@@ -79,6 +79,19 @@ state = "there"
 quest.round(obs(2000, 2995, 0, { done(1483) }), go)
 quest.round(obs(2121, 2995, 0, { done(1483) }), go)
 expect(memory.quest.trip == nil and has("nobody took quests 1483, given up for an hour"), "nobody took it: given up, said")
+-- An hour on, once more; in vain again: eight hours, not one.
+state = "going"
+quest.round(obs(2121 + 14401, 0, 0, { done(1483) }), go)
+expect(memory.quest.trip ~= nil, "after the hour: tried once more")
+state = "there"
+quest.round(obs(18000, 2995, 0, { done(1483) }), go)
+quest.round(obs(18121, 2995, 0, { done(1483) }), go)
+expect(memory.quest.trip == nil and has("nobody took quests 1483, given up for eight hours"), "in vain twice: eight hours", said[#said])
+state = "going"
+quest.round(obs(18121 + 14401, 0, 0, { done(1483) }), go)
+expect(memory.quest.trip == nil, "an hour later: not walked to again")
+quest.round(obs(18121 + 115201, 0, 0, { done(1483) }), go)
+expect(memory.quest.trip ~= nil, "eight hours later: tried")
 -- To the taker's own spawn, not the quest's map point.
 quest = setup()
 where[1483] = { x = 3000, y = 0, done = true }
