@@ -69,6 +69,8 @@ EXAMPLES = {
 LINE = re.compile(r'^(\d\d:\d\d:\d\d)\.\d+ \w+ (\w+): (.*)$')
 LEAD = re.compile(r'^lua: (?:DG [\d.]+ )?')
 # kind, pattern, weight (0: state only), seconds within which the same kind from the same character is one event
+PLACES = {33: 'Shadowfang Keep, a castle', 34: 'the Stockade, a prison', 36: 'the Deadmines, a mine', 43: 'the Wailing Caverns, a cave', 47: 'Razorfen Kraul, a maze of thorns',
+          48: 'Blackfathom Deeps, a sunken temple', 90: 'Gnomeregan, a gnomish city underground', 129: 'Razorfen Downs, a maze of thorns', 189: 'the Scarlet Monastery', 389: 'Ragefire Chasm, a cave of fire'}
 PATTERNS = [
     ('fight_start', re.compile(r'^fight (\d+) size=(\d+) of (\d+).*? first=(.+?)(?: healer=(?:(\d+)%|\S*))?\s*$'), 0, 0),
     ('fight_over', re.compile(r'^fight (\d+) over seconds=([\d.]+) hp=([\d.]+)'), 0, 0),
@@ -389,7 +391,7 @@ class Party:
             row = 'The fight it happened in: %d enem%s, the first of them %s' % (f['size'], 'y' if f['size'] == 1 else 'ies', f['first'])
             if f.get('seconds') is not None:
                 hp = f.get('hp') or 0
-                row += '; it took %d seconds and the tank ended it %s' % (f['seconds'], 'barely scratched' if hp >= 0.8 else 'bruised' if hp >= 0.5 else 'badly hurt' if hp >= 0.25 else 'nearly dead')
+                row += '; it took %d seconds and the tank ended it %s' % (f['seconds'], 'in good health' if hp >= 0.8 else 'bruised' if hp >= 0.5 else 'badly hurt' if hp >= 0.25 else 'nearly dead')
             out.append(row + '. ' + ('Died in it: %s.' % ', '.join(f['deaths']) if f['deaths'] else 'Nobody died in it.'))
         h = self.healer()
         m = h and re.search(r'power=(\d+)/(\d+) \(type 0\)', self.ctl(h, 'obs'))
@@ -400,6 +402,9 @@ class Party:
             out.append('Loot rolled on: %s.' % '; '.join('%s, won by %s' % (r[2], r[1]) for r in rolls))
         elif e['kind'] != 'need':
             out.append('No loot is known of: say nothing of drops.')
+        m = re.search(r'^map=(\d+)', self.ctl(self.names[0], 'status'), re.M)
+        if m and int(m[1]) in PLACES:                # untold, a line called the Caverns a swamp
+            out.append('The place: %s.' % PLACES[int(m[1])])
         if e['kind'] == 'level':                     # "still catching up", said by one of the same level: the levels are told
             lv = ['%s %s' % (n, self.led['chars'][n]['level']) for n in self.names if self.led['chars'].get(n, {}).get('level')]
             if lv:

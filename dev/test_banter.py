@@ -38,7 +38,7 @@ def party(answers=None, **cfg):
             raise ValueError(args[0])
         p.sent.append((name,) + args)
         if args[0] == 'status':
-            return 'level=20\nrace=Human\nclass=%s\n' % CLASS[name]
+            return 'level=20\nrace=Human\nclass=%s\nmap=43\n' % CLASS[name]
         if args[0] == 'obs':
             return 'health=1/1 power=%d/1000 (type %d)\nin_combat=%d rooted=0 dead=0\n' % (p.mana, 0 if name != 'Tanka' else 1, 1 if name in p.combat else 0)
         if args[0] == 'spells':
@@ -243,6 +243,7 @@ R = p.asked[0][3][0]['content']
 expect('are all you know' in R and 'what you or anyone did in the fight' in R and SPELL[p.asked[0][0]] not in R, 'the rules: the facts are all it knows, what was done in the fight is not for saying, and no spell is offered', R)
 expect('"again"' in R and '"as always"' in R, 'the rule on history names "again" and "as always"', R)
 expect(not [l for ls in B.EXAMPLES.values() for l in ls if re.search(r'\b(again|always|another|usual)\b', l, re.I)], 'and no example line breaks it')
+expect('The place: the Wailing Caverns, a cave.' in p.asked[0][3][1]['content'], 'the place is a fact', p.asked[0][3][1]['content'])
 expect('Lines of the right shape' in R and ('Orla' in R or 'Grimtooth' in R), 'with two or three lines of the right shape for this kind of event', R)
 expect('talk, not fact' in p.asked[1][3][1]['content'], 'the answerer gets the first line marked as talk')
 expect(len(said(p)) == 2, 'feeling and boasting pass', said(p))
