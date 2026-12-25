@@ -38,14 +38,20 @@
 -- NPC), wb.accept_invite and wb.decline_invite. Nothing that moves, casts or
 -- touches a bag.
 --
--- Until Malfurion's protected list exists, a raider's bags, gear and gold are
--- kept while life ticks. Refused in the life half:
---   wb.sell, wb.auction_sell, wb.trade_put, wb.destroy    nothing leaves a bag
+-- A raider's bags, gear and gold are kept while life ticks. Refused in the life half:
+--   wb.sell, wb.auction_sell, wb.trade_put, wb.destroy,   what the protected list keeps (keep.lua, Malfurion:
+--     and goods in a letter                               worn, the second gear set, raid consumables,
+--                                                         ammunition, reagents, tokens, epics ...) and what is
+--                                                         not in the bags this tick. Anything else may go:
+--                                                         a potion brewed for a resident, a herb, a grey.
+--                                                         All of it is refused, as before, while the list or
+--                                                         the second gear set (raid/data: fire_gear,
+--                                                         cool_gear) cannot be read.
 --   wb.equip                                              nothing worn changes
 --   wb.use_item on a consumable (item class 0) that is no food, drink or bandage,
 --     and on anything not in the bags this tick           potions, flasks, elixirs, runes stay
 --   wb.mail_return, wb.mail_delete                        no letter is lost
---   wb.trade_gold; wb.mail_send with goods or above 1 gold   the repair money stays
+--   wb.trade_gold; wb.mail_send above 1 gold              the repair money stays
 -- Gathering, crafting and the watch go on.
 
 memory = memory or {}
@@ -107,13 +113,54 @@ local function refused(what)
   end
 end
 local carried = {}                        -- guid -> entry, of this tick's bags.
-local no_use, no_letter = refused("using a consumable"), refused("a letter with goods or over 1 gold")
+local worn, held = {}, {}                 -- guid -> true for what is worn; entry -> true for what is in the bags.
+local now                                 -- This tick's observation: the protected list asks our class.
+local no_use, no_letter = refused("using a consumable"), refused("a letter with kept goods or over 1 gold")
+
+-- The protected list, raider.lua's own copy, and the second gear set from the raid's data.
+-- Either missing: nil, and nothing leaves a bag.
+local keep_list, gear
+local function protected_list()
+  if keep_list == nil then
+    local ok, k = pcall(base.include, "keep")
+    keep_list = ok and type(k) == "table" and type(k.keep) == "function" and k or false
+  end
+  if gear == nil then
+    local ok, d = pcall(raid_include, "data")
+    gear = false
+    if ok and type(d) == "table" and type(d.fire_gear) == "table" and type(d.cool_gear) == "table" then
+      gear = {}
+      for _, list in ipairs({ d.fire_gear, d.cool_gear }) do for _, pair in ipairs(list) do gear[pair[1]] = true end end
+      if d.fire_potion then gear[d.fire_potion] = true end
+    end
+  end
+  if not keep_list or not gear then return nil end
+  keep_list.set = function(_, item) return gear[item.entry] == true end
+  return keep_list
+end
+
+-- Whether a thing may leave the bags: x is a guid of this tick's bags, or an item entry (a trade puts by entry).
+local function may_go(x)
+  local list = protected_list()
+  if not list or not now then return false end
+  local entry = carried[x] or type(x) == "number" and held[x] and x
+  if not entry then return false end
+  return not list.keep(now, { entry = entry, guid = carried[x] and x or nil, worn = worn[x] })
+end
+-- which: the place of the item among the arguments.
+local function unless_kept(name, what, which)
+  local no = refused(what)
+  return function(...)
+    if may_go((select(which or 1, ...))) then return base.wb[name](...) end
+    return no()
+  end
+end
 local LIFE_GUARD = {
-  sell = refused("selling"),
-  auction_sell = refused("an auction"),
-  trade_put = refused("a trade"),
+  sell = unless_kept("sell", "selling"),
+  auction_sell = unless_kept("auction_sell", "an auction", 2),
+  trade_put = unless_kept("trade_put", "a trade"),
   trade_gold = refused("gold in a trade"),
-  destroy = refused("destroying"),
+  destroy = unless_kept("destroy", "destroying"),
   equip = refused("wearing"),
   mail_return = refused("returning a letter"),
   mail_delete = refused("deleting a letter"),
@@ -124,7 +171,8 @@ local LIFE_GUARD = {
     return base.use_item(guid, ...)
   end,
   mail_send = function(box, to, subject, body, money, items, ...)
-    if not base.mail_send or (type(items) == "table" and next(items)) or (tonumber(money) or 0) > PURSE then return no_letter() end
+    if not base.mail_send or (tonumber(money) or 0) > PURSE then return no_letter() end
+    for _, guid in ipairs(type(items) == "table" and items or {}) do if not may_go(guid) then return no_letter() end end
     return base.mail_send(box, to, subject, body, money, items, ...)
   end,
 }
@@ -174,6 +222,11 @@ local function load(h, file)
 end
 load(halves.raid, "raid/raid")
 load(halves.life, "resident")
+-- Life's own copy of the protected list learns the second gear set too, so its rules do not even ask
+-- for what the guard would refuse.
+if protected_list() then
+  pcall(within, halves.life, function() include("keep").set = function(_, item) return gear[item.entry] == true end end)
+end
 
 local function call(h, what, ...)
   local f = h.handlers[what]
@@ -211,7 +264,13 @@ function decide(obs)
   if not r.wound then r.wound = true tell_life("wind down") end
   look_at_raid()
   for k in pairs(carried) do carried[k] = nil end
-  for _, item in ipairs(obs.items or {}) do if item.guid then carried[item.guid] = item.entry end end
+  for k in pairs(worn) do worn[k] = nil end
+  for k in pairs(held) do held[k] = nil end
+  now = obs
+  for _, item in ipairs(obs.items or {}) do
+    if item.guid then carried[item.guid] = item.entry end
+    if item.guid and item.worn then worn[item.guid] = true elseif item.entry then held[item.entry] = true end
+  end
   -- Inside: a dungeon or a raid by wb.map_kind (builds from 24 Dec 16:04); where the
   -- build has none, or does not know the map, any map not on the open list.
   local kind = wb.map_kind and wb.map_kind(obs.map)
