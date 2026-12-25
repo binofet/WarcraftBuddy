@@ -45,7 +45,7 @@ TEMPER = {
     'paladin': 'Earnest and a little preachy, sure the Light had a hand in every good pull.',
     'hunter': 'Easygoing, talks about the pet as a sixth member, quick to blame the pull on someone else.',
     'rogue': 'Dry and sly, keeps score of every sap, pretends not to care about loot.',
-    'priest': 'Kind, tired, counts everyone\'s health and their own mana out loud.',
+    'priest': 'Kind, tired, counts everyone\'s health out loud, frets when anyone runs ahead.',
     'shaman': 'Calm, speaks in weather and omens, fond of totems nobody notices.',
     'mage': 'Cheerful and vain, proud of the water and the sheep.',
     'warlock': 'Dry-humoured, fond of the demon, unbothered by a death or two.',
@@ -128,6 +128,9 @@ def named(text, name):
     return any(re.search(r'\b%s' % re.escape(w), text.lower()) for w in parts or [name.lower()])
 
 
+ORDINAL = {w: i + 3 for i, w in enumerate('third fourth fifth sixth seventh eighth ninth tenth'.split())}
+
+
 def themes(text):
     return {t for t, pat in THEMES.items() if re.search(pat, text, re.I)}
 
@@ -136,6 +139,10 @@ def invented(text, facts, spells, loot, names=()):
     """Why a line says something a viewer could check and the facts do not hold, or None. Feeling and opinion pass."""
     given = set(re.findall(r'\d+', facts)) | {'5'}   # the party is five
     toks = re.findall(r"[a-z]+", text.lower())
+    for m in re.finditer(r"\b(\d+|[a-z]+) times\b|\b(%s)\b" % '|'.join(ORDINAL), text.lower()):   # "five times", "a fifth robe": a count, never the party's size
+        v = ORDINAL.get(m[2]) if m[2] else int(m[1]) if m[1].isdigit() else NUMBER.get(m[1])
+        if v is not None and str(v) not in re.findall(r'\d+', facts):
+            return 'a count not given (%d)' % v
     i = 0
     while i < len(toks):
         v = NUMBER.get(toks[i])
@@ -337,13 +344,13 @@ class Party:
         return out
 
     def own(self, name, e):
-        """The speaker's own mana, as a rough word, read once an exchange; None for one who has none."""
+        """The speaker's own mana when it is low, as a rough word, read once an exchange; None otherwise."""
         known = e.setdefault('own', {})
         if name not in known:
             m = re.search(r'power=(\d+)/(\d+) \(type 0\)', self.ctl(name, 'obs'))
             share = int(m[1]) / int(m[2]) if m and int(m[2]) > 0 else None
-            known[name] = None if share is None else 'Your own mana right now: %s.' % (
-                'nearly empty' if share < 0.15 else 'low' if share < 0.4 else 'about half' if share < 0.7 else 'plenty')
+            known[name] = None if share is None or share >= 0.4 else 'Your own mana right now: %s.' % (
+                'nearly empty' if share < 0.15 else 'low')   # mana that is not low is not a subject: told, it was said every time
         return known[name]
 
     def told(self, name, e):
@@ -595,6 +602,7 @@ class Party:
         if why:
             log(self.tag, '%s: dropped, %s: %s' % (name, why, text))
             text = None
+            self.spoke[name] = now                   # a turn all the same: another opens next time
         if text and similar(text, self.led['said'][-200:]):
             log(self.tag, '%s: dropped, said before: %s' % (name, text))
             text = None
@@ -645,6 +653,9 @@ class Party:
     def lines(self, first, order, e, now, wait):
         said = self.line(first, e, None, now)
         if not said:
+            if e['kind'] == 'boss' and not e.get('again') and not self.off():
+                e['again'] = True                    # a boss is worth one more try, by another, at the next exchange
+                self.queue.append(e)
             return True
         before = (first, said)
         answers = min(self.cfg.get('max_answers', 1) + (1 if e['weight'] >= 5 else 0), len(order) - 1)
