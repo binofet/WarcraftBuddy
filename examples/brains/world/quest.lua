@@ -2695,7 +2695,7 @@ local function make_room(obs, q)
   if q.room_none and obs.tick >= q.room_none and obs.tick - q.room_none < 240 then return false end
   local pick, low
   for _, quest in ipairs(obs.quests) do
-    if not quest.complete and elsewhere(obs, quest) and not class_quest(quest.id) then
+    if not quest.complete and elsewhere(obs, quest) and not class_quest(quest.id) and not include("company").keeps(obs, quest.id) then
       local facts = wb.quest(quest.id)
       local level = facts and facts.level or 0
       if not low or level < low then pick, low = quest, level end
@@ -2709,7 +2709,8 @@ local function make_room(obs, q)
   if not pick then
     for _, quest in ipairs(obs.quests) do
       local fresh = q.taken and q.taken[quest.id] and obs.tick >= q.taken[quest.id] and obs.tick - q.taken[quest.id] < 3600
-      if not quest.complete and not quest.failed and not fresh and not class_quest(quest.id) and
+      -- (Nor one a company may be called for: company.lua.)
+      if not quest.complete and not quest.failed and not fresh and not class_quest(quest.id) and not include("company").keeps(obs, quest.id) and
          not (q.toil and q.toil.quest == quest.id and obs.tick - q.toil.tick < 2400) then
         local facts = wb.quest(quest.id)
         local level = facts and facts.level or 0

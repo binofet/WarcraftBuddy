@@ -1,0 +1,514 @@
+-- A company: three to five of ours who hold the same group quest call each
+-- other together, meet short of the target, fight as one, and part again.
+-- (band.lua's groups are of those who happen to meet; each does its own work.)
+--
+--   company.look(obs)            -- every tick, dead or alive (life.decide): the board, the calling, the caller's part
+--   company.fight(obs, engage)   -- true: a blow for the company
+--   company.go(obs, walk)        -- true: on the way, waiting at the meeting place, or following the lead
+--   company.on()                 -- are we in one
+--   company.keeps(obs, id)       -- a quest kept in the log for one
+--   company.heard(peer, text), company.invited(name)      -- from band.lua
+--
+-- 1. The board. One who holds a quest of M.OPEN and is free for it posts itself
+--    on that quest's board (wb.post) and reads the board, once in two minutes.
+--    A post older than five minutes counts for nothing; one's own comes down on
+--    joining, on giving up and at a load. Until enough are there each goes on
+--    with its own work.
+-- 2. The call. Of those within reach the one waiting longest is the caller. It
+--    asks up to four, a healer and a tank first, then the nearest; each says yes
+--    or no at once. Three will do if one of them can heal or take the blows, else four.
+-- 3. The meeting, off the ground of the target's own: five minutes, eight from
+--    far off. Whoever is not there by then is not waited for.
+-- 4. The hunt. One leads (a tank, if there is one): it picks who is fought, one
+--    at a time, the common ones first; the others strike what it strikes and
+--    stay with it. It goes on when all are near and rested. An enemy player on
+--    one of us is everybody's fight.
+-- 5. The end: all have what they came for; or two deaths, or the time is up.
+--    Then the group is left, and after a failure the next try is half an hour off.
+--
+-- Messages, all "company <word> <id> ...": call, yes, no, set, off, hunt, still, hit, here, have, out.
+-- Each member's role is known from the start: "tank", "healer" or "other".
+-- State is in memory.company.
+local M = {}
+
+-- The quests open to this: the target, where it stands, where to meet, and the
+-- levels that fit (under them it is too strong, over them it is done alone).
+-- The meeting places are read off the published spawns: nothing hostile within 70 yd.
+M.OPEN = {
+  -- Chok'sul, elite 22, at the back of Mo'grosh Stronghold in Loch Modan; ogres
+  -- of 18 to 20 stand on the last 500 yd to him, so they meet north of the gate.
+  [256] = { target = 1210, name = "Chok'sul", side = "alliance", low = 18, high = 25, players = 3,
+            at = { map = 0, x = -4758, y = -4189.1, z = 303.4 }, meet = { map = 0, x = -4804, y = -3711, z = 315 } },
+}
+
+local LOOK, FRESH = 480, 300          -- ticks between looks at a board; seconds a post counts
+local REACH, FAR_OFF = 2500, 1200     -- yards to the meeting place; from here on it is "far"
+local MOST = 5
+local SOON, LATE = 1200, 1920         -- ticks to be at the meeting place: five minutes, eight
+local HUNT = 6000                     -- and for the hunt itself: 25 minutes, half a camp to get through
+local REST = 7200                     -- after a failure, half an hour
+local ANSWERS = 16                    -- ticks the caller waits for yes and no
+local SILENT = 240                    -- nothing from the caller for a minute: it is gone
+local DEATHS = 2
+local HERE, WITH = 15, 12             -- yards: at the meeting place; beside the lead
+local TOGETHER = 30                   -- all this near before a new fight
+local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+local CLOTH = { [5] = true, [8] = true, [9] = true }
+
+local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+local function me() return string.lower(wb.name or "") end
+local function store()
+  if type(memory.company) ~= "table" then memory.company = {} end
+  local c = memory.company
+  if type(c.inbox) ~= "table" then c.inbox = {} end
+  if type(c.since) ~= "table" then c.since = {} end
+  return c
+end
+local function board(id) return "company" .. id end
+local function role(class) return class == 5 and "healer" or (class == 1 or class == 2) and "tank" or "other" end
+M.role = role
+
+-- A company with its shape whole; one from an older policy is let go.
+local function mine()
+  local co = store().co
+  if type(co) == "table" and M.OPEN[co.quest] and type(co.members) == "table" and co.caller and co.phase and co.till then return co end
+  store().co = nil
+end
+function M.on() return mine() ~= nil end
+
+local function held(obs, id)
+  for _, quest in ipairs(obs.quests or {}) do if quest.id == id then return quest end end
+end
+function M.keeps(obs, id)
+  local w = M.OPEN[id]
+  return w ~= nil and obs.level <= w.high
+end
+
+-- Free to be called: well, and with no trip of its own under way.
+local function free(obs, id)
+  local w, quest = M.OPEN[id], held(obs, id)
+  if not quest or quest.complete or quest.failed or obs.level < w.low or obs.level > w.high then return false end
+  if (ALLIANCE[obs.race] and "alliance" or "horde") ~= w.side or obs.map ~= w.meet.map or flat(obs, w.meet) > REACH then return false end
+  if obs.dead or obs.ghost or obs.in_combat or mine() then return false end
+  local life, quests, errands = memory.life or {}, memory.quest or {}, memory.errands or {}
+  if life.ride or life.landed or life.leave or quests.trip or errands.broken or (memory.travel and memory.travel.sail) then return false end
+  if type(memory.mount) == "table" and memory.mount.trip then return false end
+  if (obs.free_slots or 0) < 1 or memory.bags_full then return false end
+  for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end       -- Resurrection Sickness
+  local rest = store().rest
+  return not (type(rest) == "number" and obs.tick < rest and obs.tick >= rest - REST)
+end
+
+local function take_down(c)
+  if c.posted and wb.post then wb.post(board(c.posted), nil) end
+  c.posted = nil
+end
+
+local function tell(co, name, word, more)
+  if name ~= me() then wb.tell(name, "company " .. word .. " " .. co.id .. (more and " " .. more or "")) end
+end
+local function tell_all(co, word, more)
+  for name in pairs(co.members) do tell(co, name, word, more) end
+end
+
+local function over(obs, why, won)
+  local c = store()
+  local co = c.co
+  c.co, c.look_at = nil, obs.tick + LOOK
+  if not co then return end
+  if not won then c.rest = obs.tick + REST end
+  wb.log(string.format("company: over for quest %d after %.0f s, %s", co.quest, (obs.tick - co.at) / 4, why))
+  if #(obs.party or {}) > 0 then wb.leave_party() end
+end
+-- The caller's end is everybody's.
+local function off(obs, co, why, won)
+  tell_all(co, "off", (won and "won " or "lost ") .. why)
+  over(obs, why, won)
+end
+
+-- Enough to begin: three with a healer or a tank among them, else four; the quest's own number if that is more.
+local function enough(co, count)
+  local n, sound = 0, false
+  for _, m in pairs(co.members) do
+    if count(m) then n = n + 1 if m.role ~= "other" then sound = true end end
+  end
+  return n >= math.max(M.OPEN[co.quest].players, sound and 3 or 4), n
+end
+
+-- Who leads: a tank, else one not in cloth, the higher level first.
+local function choose_lead(co, count)
+  local best, score
+  for name, m in pairs(co.members) do
+    if count(m) then
+      local s = (m.role == "tank" and 1000 or m.role == "healer" and -1000 or 0) + (CLOTH[m.class] and -200 or 0) + (m.level or 0)
+      if not best or s > score or (s == score and name < best) then best, score = name, s end
+    end
+  end
+  return best
+end
+
+local function call(obs, c, id, list)
+  local w = M.OPEN[id]
+  take_down(c)
+  if #(obs.party or {}) > 0 then wb.leave_party() end          -- a chance group: the company is its own
+  local co = { id = me() .. obs.tick, quest = id, caller = me(), phase = "call", at = obs.tick, members = {}, deaths = 0, heard = obs.tick }
+  co.members[me()] = { class = obs.class, level = obs.level, role = role(obs.class), yes = true }
+  table.sort(list, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
+  local picked, far = {}, flat(obs, w.meet)
+  for _, want in ipairs({ "healer", "tank", "any" }) do
+    for _, e in ipairs(list) do
+      if #picked < MOST - 1 and not e.taken and (want == "any" or role(e.class) == want) then
+        e.taken = true
+        picked[#picked + 1] = e
+        far = math.max(far, e.d)
+        if want ~= "any" then break end
+      end
+    end
+  end
+  co.till = obs.tick + (far > FAR_OFF and LATE or SOON)
+  c.co = co
+  local names = {}
+  for _, e in ipairs(picked) do
+    co.members[e.name] = { class = e.class, level = e.level, role = role(e.class) }
+    names[#names + 1] = e.name
+    tell(co, e.name, "call", string.format("%d %d", id, (co.till - obs.tick) / 4))
+  end
+  wb.log(string.format("company: calling %s for %s (quest %d)", table.concat(names, ", "), w.name, id))
+end
+
+-- The board of a quest: ourselves on it, and the call when we have waited longest.
+local function read(obs, c, id)
+  local w, all = M.OPEN[id], {}
+  c.since[id] = c.since[id] or obs.time
+  wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = w.side })
+  c.posted = id
+  local first, sound = true, role(obs.class) ~= "other"
+  for _, name in ipairs(wb.posters(board(id)) or {}) do
+    local e = name ~= me() and wb.posted(board(id), name)
+    if type(e) == "table" and type(e.time) == "number" and type(e.since) == "number" and type(e.x) == "number" and type(e.y) == "number" and
+       type(e.level) == "number" and type(e.class) == "number" and e.side == w.side and e.map == w.meet.map and
+       obs.time - e.time < FRESH and obs.time - e.time > -5 and e.level >= w.low and e.level <= w.high then
+      local d = flat(e, w.meet)
+      if d <= REACH then
+        all[#all + 1] = { name = name, d = d, class = e.class, level = e.level }
+        if role(e.class) ~= "other" then sound = true end
+        if e.since < c.since[id] or (e.since == c.since[id] and name < me()) then first = false end
+      end
+    end
+  end
+  if first and #all + 1 >= math.max(w.players, sound and 3 or 4) then call(obs, c, id, all) end
+end
+
+local WORDS = {}
+function WORDS.call(obs, c, peer, id, quest, seconds)
+  quest, seconds = tonumber(quest), tonumber(seconds)
+  local function answer(word, more) wb.tell(peer, "company " .. word .. " " .. id .. " " .. more) end
+  if not quest or not seconds or not M.OPEN[quest] then return answer("no", "unknown") end
+  if not free(obs, quest) then return answer("no", "busy") end
+  take_down(c)
+  if #(obs.party or {}) > 0 then wb.leave_party() end
+  c.co = { id = id, quest = quest, caller = peer, phase = "meet", at = obs.tick, till = obs.tick + seconds * 4, members = {}, heard = obs.tick }
+  wb.log(string.format("company: %s calls for %s (quest %d): going", peer, M.OPEN[quest].name, quest))
+  answer("yes", string.format("%d %d", obs.class, obs.level))
+end
+-- To the caller.
+function WORDS.yes(obs, c, peer, id, class, level)
+  local co = mine()
+  local m = co and co.id == id and co.caller == me() and co.members[peer]
+  if not m or m.out then wb.tell(peer, "company off " .. id .. " lost it is over") return end
+  m.yes, m.class, m.level, m.role = true, tonumber(class) or m.class, tonumber(level) or m.level, role(tonumber(class) or m.class)
+end
+function WORDS.no(obs, c, peer, id) local co = mine() if co and co.id == id and co.caller == me() then co.members[peer] = nil end end
+function WORDS.here(obs, c, peer, id) local co = mine() local m = co and co.id == id and co.members[peer] if m then m.here = true end end
+function WORDS.have(obs, c, peer, id) local co = mine() local m = co and co.id == id and co.members[peer] if m then m.have = true end end
+function WORDS.out(obs, c, peer, id, ...)
+  local co = mine()
+  if co and co.id == id and co.caller == me() and co.members[peer] and not co.members[peer].out then
+    co.members[peer].out = true
+    wb.log("company: without " .. peer .. ": " .. table.concat({ ... }, " "))
+  end
+end
+-- From the caller.
+local function from_caller(peer, id)
+  local co = mine()
+  if co and co.id == id and co.caller == peer and peer ~= me() then return co end
+end
+function WORDS.off(obs, c, peer, id, how, ...)
+  if from_caller(peer, id) then over(obs, table.concat({ ... }, " "), how == "won") end
+end
+function WORDS.set(obs, c, peer, id, ...)
+  local co = from_caller(peer, id)
+  if not co then return end
+  co.heard, co.members = obs.tick, {}
+  for _, name in ipairs({ ... }) do co.members[name] = {} end
+end
+function WORDS.still(obs, c, peer, id, phase, lead)
+  local co = from_caller(peer, id)
+  if not co then return end
+  co.heard, co.lead = obs.tick, lead ~= "-" and lead or nil
+  if phase == "hunt" and co.phase ~= "hunt" then
+    co.phase, co.till = "hunt", obs.tick + HUNT + SILENT
+    wb.log("company: the hunt begins, " .. tostring(co.lead) .. " leads")
+  end
+end
+-- From the lead.
+function WORDS.hit(obs, c, peer, id, guid)
+  local co = mine()
+  if co and co.id == id and co.lead == peer then co.hit, co.hit_at = guid, obs.tick end
+end
+
+function M.heard(peer, text)
+  if string.sub(text, 1, 8) ~= "company " then return false end
+  local box = store().inbox
+  if #box < 40 then box[#box + 1] = { peer = string.lower(peer), text = text } end
+  return true
+end
+function M.invited(name)
+  local co = mine()
+  if not co then return nil end                      -- band.lua's to answer
+  return string.lower(name) == co.caller
+end
+
+local function in_party(obs, name)
+  for _, m in ipairs(obs.party or {}) do if m.name and string.lower(m.name) == name then return m end end
+end
+
+-- The caller's part, a tick: answers, invitations, the start, the lead, the end.
+local function tend(obs, co)
+  local w = M.OPEN[co.quest]
+  local function going(m) return m.yes and not m.out end
+  if co.phase == "call" then
+    local waiting = false
+    for _, m in pairs(co.members) do if not m.yes then waiting = true end end
+    if waiting and obs.tick - co.at < ANSWERS then return end
+    for name, m in pairs(co.members) do if not m.yes then tell(co, name, "off", "lost no answer") co.members[name] = nil end end
+    if not enough(co, going) then
+      -- Asked in vain: nobody has walked a step for it, so the next look asks again.
+      tell_all(co, "off", "lost too few said yes")
+      wb.log("company: too few said yes")
+      store().co, store().look_at = nil, obs.tick + LOOK
+      return
+    end
+    local names = {}
+    for name in pairs(co.members) do names[#names + 1] = name end
+    table.sort(names)
+    co.phase = "meet"
+    tell_all(co, "set", table.concat(names, " "))
+    wb.log("company: " .. table.concat(names, ", ") .. string.format(" meet for %s, %.0f s", w.name, (co.till - obs.tick) / 4))
+  end
+  if obs.tick - (co.said or -99) >= 20 or obs.tick < (co.said or 0) then
+    co.said = obs.tick
+    tell_all(co, "still", co.phase .. " " .. (co.lead or "-"))
+    for name, m in pairs(co.members) do                     -- one invitation at a time
+      if name ~= me() and going(m) and not in_party(obs, name) and (co.phase == "meet" or m.here) and
+         (not m.asked or obs.tick - m.asked >= 80 or obs.tick < m.asked) and #(obs.party or {}) < 4 then
+        m.asked = obs.tick
+        wb.invite(name)
+        break
+      end
+    end
+  end
+  if not enough(co, going) then return off(obs, co, "too few left") end
+  if co.phase == "meet" then
+    local all = true
+    for _, m in pairs(co.members) do if going(m) and not m.here then all = false end end
+    local late = obs.tick >= co.till
+    if not all and not late then return end
+    local function here(m) return going(m) and m.here end
+    local will, n = enough(co, here)
+    if not will then return off(obs, co, string.format("%d came in time", n)) end
+    for name, m in pairs(co.members) do if not here(m) then tell(co, name, "off", "lost too late") co.members[name] = nil end end
+    co.phase, co.till, co.said, co.lead = "hunt", obs.tick + HUNT, nil, choose_lead(co, here)
+    wb.log(string.format("company: %d set out for %s, %s leads", n, w.name, tostring(co.lead)))
+    return
+  end
+  -- The hunt.
+  local have, lack = 0, 0
+  for name, m in pairs(co.members) do
+    local p = name == me() and obs or in_party(obs, name)
+    local dead = p and (p.dead or p.ghost) or false
+    if dead and not m.dead then
+      co.deaths = (co.deaths or 0) + 1
+      wb.log("company: " .. name .. " fell")
+    end
+    m.dead = dead
+    if m.have then have = have + 1 elseif not dead and not m.out then lack = lack + 1 end
+  end
+  if have > 0 and not co.first then co.first = obs.tick end
+  if have > 0 and lack == 0 then return off(obs, co, string.format("%s is dead, %d have it", w.name, have), true) end
+  if co.first and obs.tick - co.first > 480 then return off(obs, co, string.format("%s is dead, %d have it, %d do not", w.name, have, lack), true) end
+  if (co.deaths or 0) >= DEATHS then return off(obs, co, "two fell") end
+  if obs.tick >= co.till then return off(obs, co, "the time is up") end
+  local lead = co.members[co.lead]
+  if not lead or lead.dead or lead.out then
+    co.lead, co.said = choose_lead(co, function(m) return going(m) and not m.dead end), nil
+    if not co.lead then return off(obs, co, "nobody to lead") end
+    wb.log("company: " .. co.lead .. " leads now")
+  end
+end
+
+local loaded = false
+function M.look(obs)
+  if not (wb.post and wb.posters and wb.posted and wb.tell) or type(obs.time) ~= "number" then return end
+  local c = store()
+  if not loaded then                                 -- at a load: no post of ours stands, and we do not all read at once
+    loaded = true
+    for id in pairs(M.OPEN) do if held(obs, id) then wb.post(board(id), nil) end end
+    local sum = 0
+    for i = 1, #me() do sum = (sum * 31 + string.byte(me(), i)) % LOOK end
+    c.posted, c.look_at = nil, obs.tick + sum
+  end
+  local box = c.inbox
+  c.inbox = {}
+  for _, l in ipairs(box) do
+    local words = {}
+    for v in string.gmatch(l.text, "%S+") do words[#words + 1] = v end
+    local said = WORDS[words[2]]
+    if said and words[3] then said(obs, c, l.peer, unpack(words, 3)) end
+  end
+  local co = mine()
+  if co then
+    local quest = held(obs, co.quest)
+    if quest and quest.complete and not co.have then
+      co.have = true
+      if co.members[me()] then co.members[me()].have = true end
+      tell(co, co.caller, "have")
+    elseif not quest and not co.have then                     -- not in our log any more
+      if co.caller == me() then return off(obs, co, "the quest is gone") end
+      tell(co, co.caller, "out", "no such quest")
+      return over(obs, "the quest is gone")
+    end
+    if co.caller == me() then return tend(obs, co) end
+    if obs.tick - co.heard > SILENT or obs.tick < co.heard or obs.tick > co.till + SILENT then return over(obs, "nothing from " .. co.caller) end
+    return
+  end
+  if type(c.look_at) == "number" and obs.tick < c.look_at and obs.tick >= c.look_at - LOOK then return end
+  if obs.in_combat then return end                   -- looked at after the fight; our post, if any, stands
+  c.look_at = obs.tick + LOOK
+  for id in pairs(M.OPEN) do
+    if not held(obs, id) then c.since[id] = nil elseif free(obs, id) then return read(obs, c, id) end
+  end
+  take_down(c)
+end
+
+-- ---------------------------------------------------------------- the hunt
+
+local function strikable(u)
+  local f = u.unit_flags or 0
+  return not u.dead and not u.is_player and u.hostile and math.floor(f / 2) % 2 == 0 and math.floor(f / 256) % 2 == 0 and math.floor(f / 33554432) % 2 == 0
+end
+local function ours(obs)
+  local set = { [obs.guid or ""] = true }
+  for _, m in ipairs(obs.party or {}) do if m.guid then set[m.guid] = true end end
+  return set
+end
+local function rested(u)
+  return (u.health or 0) >= 0.75 * math.max(u.max_health or 1, 1) and
+         (u.power_type ~= 0 or (u.max_power or 0) <= 0 or (u.power or 0) >= 0.5 * u.max_power)
+end
+-- All who live, near and rested.
+local function ready(obs)
+  if not rested(obs) then return false end
+  for _, m in ipairs(obs.party or {}) do
+    if m.online and not m.dead and (not m.in_view or (m.distance or 999) > TOGETHER or not rested(m)) then return false end
+  end
+  return true
+end
+-- Whom the lead has fought: what is on us already, the weakest first and the
+-- target last; else, all being ready, the common one that stands most alone;
+-- the target itself when nothing stands within 20 yd of it.
+local function pick(obs, co)
+  local w, set = M.OPEN[co.quest], ours(obs)
+  local best, least
+  for _, u in ipairs(obs.units or {}) do
+    if strikable(u) and (u.distance or 99) < 45 and u.target and set[u.target] then
+      local s = u.health + (u.entry == w.target and 1e6 or 0) - (u.guid == co.hit and u.entry ~= w.target and 60 or 0)
+      if not best or s < least then best, least = u, s end
+    end
+  end
+  if best then return best end
+  if not ready(obs) then return nil end
+  for _, u in ipairs(obs.units or {}) do
+    if strikable(u) and (u.distance or 99) < 30 and math.abs((u.z or obs.z) - obs.z) < 12 then
+      local by = 0
+      for _, v in ipairs(obs.units) do
+        if v ~= u and strikable(v) and v.x and u.x and flat(u, v) < 20 then by = by + 1 end
+      end
+      if u.entry ~= w.target or by == 0 then
+        local s = u.distance + by * 15 - (u.guid == co.hit and 20 or 0)
+        if not best or s < least then best, least = u, s end
+      end
+    end
+  end
+  return best
+end
+
+function M.fight(obs, engage)
+  local co = mine()
+  if not co or co.phase ~= "hunt" or obs.dead or obs.ghost then return false end
+  local set, foe = ours(obs), nil
+  for _, u in ipairs(obs.units or {}) do                      -- an enemy player on one of us
+    if u.is_player and u.hostile and not u.dead and u.target and set[u.target] and (u.distance or 99) < 60 and u.level <= obs.level + 5 and
+       (not foe or u.health < foe.health) then foe = u end
+  end
+  if foe then return engage(obs, foe) and true or false end
+  if co.lead == me() then
+    local u = pick(obs, co)
+    if not u then co.hit = nil return false end
+    if co.hit ~= u.guid or not co.hit_said or obs.tick - co.hit_said >= 12 or obs.tick < co.hit_said then
+      co.hit, co.hit_said = u.guid, obs.tick
+      tell_all(co, "hit", u.guid)
+    end
+    return engage(obs, u) and true or false
+  end
+  if not co.hit or not co.hit_at or obs.tick - co.hit_at > 40 or obs.tick < co.hit_at then return false end
+  for _, u in ipairs(obs.units or {}) do
+    -- Not before the lead has it: the first blow is the lead's.
+    if u.guid == co.hit and not u.dead and (u.distance or 99) < 60 and ((u.target and set[u.target]) or u.health < u.max_health) then
+      return engage(obs, u) and true or false
+    end
+  end
+  return false
+end
+
+local function stand(obs) if obs.moving then wb.stop() end return true end
+
+function M.go(obs, walk)
+  local co = mine()
+  if not co or obs.dead or obs.ghost or co.phase == "call" then return false end
+  local w = M.OPEN[co.quest]
+  local function to(place, within)
+    local how = walk(obs, place, within)
+    if how == "stuck" then
+      co.stuck = (co.stuck or 0) + 1
+      if co.stuck >= 60 then
+        if co.caller == me() then off(obs, co, "no way for me")
+        else tell(co, co.caller, "out", "no way") over(obs, "no way there") end
+        return false
+      end
+    elseif how == "going" then co.stuck = 0 end
+    return true
+  end
+  if co.phase == "meet" then
+    if flat(obs, w.meet) > HERE then return to(w.meet, HERE - 5) end
+    if not co.here or obs.tick - co.here >= 40 or obs.tick < co.here then
+      if not co.here then wb.log("company: at the meeting place") end
+      co.here = obs.tick
+      if co.members[me()] then co.members[me()].here = true end
+      tell(co, co.caller, "here")
+    end
+    return stand(obs)
+  end
+  if co.lead == me() then
+    if not ready(obs) then return stand(obs) end
+    if flat(obs, w.at) > 8 then return to(w.at, 5) end
+    if not co.there then co.there = true wb.log("company: at " .. w.name .. "'s place") end
+    return stand(obs)
+  end
+  local lead = co.lead and in_party(obs, co.lead)
+  if not lead or not lead.x then return stand(obs) end         -- the caller sees to a lead who is gone
+  if (lead.distance or 0) > WITH then return to({ map = obs.map, x = lead.x, y = lead.y, z = lead.z or obs.z }, WITH - 4) end
+  return stand(obs)
+end
+
+return M

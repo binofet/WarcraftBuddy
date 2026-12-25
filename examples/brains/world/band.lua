@@ -13,6 +13,7 @@
 -- State is in memory.band.
 
 local M = {}
+local company = include("company")     -- a group called together for one quest: while it stands, nothing here moves it
 local MOST = 3                   -- Three share a kill at little loss; more thin it out.
 local NEAR, FAR = 45, 250
 
@@ -25,6 +26,7 @@ end
 local HAIL, ANSWER = "world:hail", "world:here"
 
 function M.heard(peer, text)
+  if company.heard(peer, text) then return end
   if text ~= HAIL and text ~= ANSWER then return end
   peer = string.lower(peer)
   store().ours[peer] = true
@@ -32,6 +34,11 @@ function M.heard(peer, text)
 end
 
 function M.invited(name)
+  local called = company.invited(name)
+  if called ~= nil then
+    if called then return wb.accept_invite() end
+    return wb.decline_invite()
+  end
   if store().ours[string.lower(name)] then return wb.accept_invite() end
   wb.decline_invite()
 end
@@ -53,7 +60,7 @@ local function useful(obs, level)
 end
 
 function M.step(obs)
-  if obs.tick % 8 ~= 0 or obs.dead or obs.ghost then return end
+  if obs.tick % 8 ~= 0 or obs.dead or obs.ghost or company.on() then return end
   local b = store()
   if #obs.party > 0 then
     local with = false
@@ -95,6 +102,7 @@ end
 -- in reach carries on, the others come to it. True while walking to it.
 local CLOSE, WARY = 40, 2400
 function M.close(obs, walk)
+  if company.on() then return false end
   local b = store()
   -- Alone: nothing to keep with, and nothing looked at. The look for enemy
   -- players is once in two seconds, not each tick (Thrall: the tick is dear).
@@ -156,6 +164,7 @@ end
 local ALONE, EVERY, MEET = "alonehere", 120, 300
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 function M.meet(obs, walk)
+  if company.on() then return false end
   local b = store()
   if obs.tick % 8 ~= 0 and not b.meeting then return false end
   local life = memory.life or {}
