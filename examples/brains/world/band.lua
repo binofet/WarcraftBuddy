@@ -111,9 +111,12 @@ function M.close(obs, walk)
     if m.online and not m.dead and m.guid and m.x and m.distance and m.distance < FAR and
        useful(obs, m.level) and m.guid < obs.guid and (not lead or m.guid < lead.guid) then lead = m end
   end
-  if not lead or lead.distance <= CLOSE then b.closing = nil return false end
-  if not b.closing then
-    b.closing = obs.tick
+  -- Begun over 40 yd, and carried on to 25: stopping at 40 had Dungor step in
+  -- and out across the line for four minutes, eighty lines said (24 Dec).
+  if not lead or lead.distance <= CLOSE - 15 or (lead.distance <= CLOSE and not b.closing) then b.closing = nil return false end
+  b.closing = b.closing or obs.tick
+  if not b.close_said or obs.tick < b.close_said or obs.tick - b.close_said > WARY then
+    b.close_said = obs.tick
     wb.log(string.format("enemy players about: keeping with the group (%.0f yd off)", lead.distance))
   end
   return walk(obs, { map = obs.map, x = lead.x, y = lead.y, z = lead.z or obs.z }, CLOSE - 15) == "going"

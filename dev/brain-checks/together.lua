@@ -118,4 +118,14 @@ do
   for t = 72, 72 + 119 do band.meet(alone(t, 200), walk) end
   expect(reads == 1, "the board read once in thirty seconds", reads)
 end
+-- Begun over 40 yd, the walk carries on to 25, and is said once: not in and out across the line.
+band = setup()
+said = {}
+expect(band.close(o(8, "b", { mate("a", 42) }, { foe() }), walk) == true, "42 yd off: to the group")
+went = nil
+expect(band.close(o(9, "b", { mate("a", 38) }, {}), walk) == true and went, "38 yd, on the way: carried on")
+expect(band.close(o(10, "b", { mate("a", 24) }, {}), walk) == false, "24 yd: there")
+expect(band.close(o(11, "b", { mate("a", 38) }, {}), walk) == false, "38 yd, not on the way: left be")
+band.close(o(12, "b", { mate("a", 42) }, {}), walk)
+expect(#said == 1, "said once in the ten minutes", #said)
 if bad > 0 then error(bad .. " wrong") end
