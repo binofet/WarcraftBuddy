@@ -3924,6 +3924,20 @@ local function lead_inside(obs, foes)
   local small = m and m.small or {}                    -- back as fast as they fall: never fetched
   local pack, others = field.pack(obs, 45, function(u) return small[u.entry] or skip(u) end)
   for i = #(others or {}), 1, -1 do if small[others[i].entry] then table.remove(others, i) end end
+  -- One who must be fought alone is fetched before he comes of himself: from fifty-five yards,
+  -- seen among all in sight. Walking the known way across his field a half was set upon three
+  -- times by a Guardian 37 to 51 yards off it, fought where it stood among five more, and
+  -- wiped (25 Dec 08:11, 08:22). Pulled, he is led to our place off the field as the rule has it.
+  if not pack and not march and not obs.in_combat and rawget(wb, "foes") then
+    local nearest
+    for _, u in ipairs(wb.foes(55) or {}) do
+      if data.alone[u.entry or 0] and not u.dead and u.x and not u.in_combat and not skip(u) then
+        u.distance = u.distance or math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
+        if not nearest or u.distance < nearest.distance then nearest = u end
+      end
+    end
+    if nearest then pack, others = { nearest }, {} end
+  end
   local lying = nil
   if not march and not stop.before and not obs.in_combat then lying = back_to_dead(obs) end
   if type(lying) == "table" then      -- on the way: what stands close by is fought, a boss never begun
