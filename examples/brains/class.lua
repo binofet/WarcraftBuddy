@@ -1058,7 +1058,8 @@ local TURNS = { 0, 45, -45, 90, -90 }
 -- of the ways clear, no step at all. (Oultok in the Ramparts, 25 Dec
 -- 14:10:05: off a frozen Darkcaster to within 23 yards of two packs; both
 -- came, and the tank died.)
-function c.back_off(yards)
+-- `flee`: for a getaway, where standing is worse: with no way clear, straight away.
+function c.back_off(yards, flee)
   if not enemy or (memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 12) then return false end
   local dx, dy = obs.x - enemy.x, obs.y - enemy.y
   local d = math.sqrt(dx * dx + dy * dy)
@@ -1073,7 +1074,10 @@ function c.back_off(yards)
       return true
     end
   end
-  return false
+  if not flee then return false end
+  memory.backed = obs.tick
+  wb.move_to(obs.x + dx * yards, obs.y + dy * yards, obs.z)
+  return true
 end
 
 -- Shoots the wand at `unit` (the enemy by default), if one is worn: it costs no
