@@ -57,13 +57,22 @@ include("ride").stones = side.hubs     -- way points to a tower beyond one route
 include("errands").family = { "Dundan", "Dunmir", "Duntok", "Dunsyn", "Dunbel", "Dungor", "Dunzin", "Dunfay", "Dunnus", "Dunhil" }
 
 function on_invite(name) include("band").invited(name) end
-function on_message(peer, text) include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
+-- A call for help when players attack one of us, and an answer to another's
+-- (rally.lua, as the residents have it: 44 calls in the hour they killed
+-- ours thirteen times, two or three coming to each).
+local rally = include("rally")
+function on_message(peer, text) if rally.heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
 
 function decide(obs)
   memory.shown = obs                      -- for the "errands" input
   if memory.resting then return end
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
+  rally.defends = true
+  local answering = rally.step(obs)
+  -- Our own call says run: flee first (as resident.lua).
+  if memory.rally and memory.rally.run and not obs.dead and not obs.ghost and life.flee(obs, side) then return end
+  if answering then return end
   life.decide(obs, side)
 end
 
