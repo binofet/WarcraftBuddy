@@ -403,6 +403,11 @@ local function turn_in(obs, npc, id)
   q.offers[key] = (q.offers[key] or 0) + 1
   if q.offers[key] > 3 then                     -- It will not take it: come back in twenty minutes.
     q.skip[npc], q.offers[key] = obs.tick + 4800, nil
+    -- An object's skip is for its offers; a hand-in to it is tried in spite of
+    -- it (talk). Guxzin handed quest 8768 to a present under the tree 221
+    -- times in 40 minutes, the server silent each time (25 Dec).
+    q.no_take = q.no_take or {}
+    q.no_take[npc] = obs.tick + 4800
     wb.log("quest " .. id .. " is not taken here")
     return false
   end
@@ -523,7 +528,16 @@ local function talk_to(obs, unit)
   local walked = up_to(obs, unit, 4)
   if walked ~= "there" then
     q.greeted = nil
-    if walked == "no" then q.skip[unit.guid] = obs.tick + 1200 end   -- Come back later.
+    if walked == "no" then
+      -- Come back later: in five minutes, and each time after that three times
+      -- as long, to an hour. Nalpak stands on a ledge at the Wailing Caverns:
+      -- 34 stood under it at once, many with a quest to hand in (25 Dec).
+      q.talk_vain = q.talk_vain or {}
+      local v = q.talk_vain[unit.guid]
+      if not v or obs.tick < v.tick or obs.tick - v.tick > 28800 then v = { n = 0 } end
+      q.skip[unit.guid] = obs.tick + math.min(1200 * 3 ^ v.n, 14400)
+      q.talk_vain[unit.guid] = { n = math.min(v.n + 1, 5), tick = obs.tick }
+    end
     -- "Going" without a step for fifteen seconds: up on a ledge we cannot climb
     -- (Dunfay stood 40% of a window under Ebru and Nalpak at the Wailing Caverns).
     local pin = q.talk_pin
@@ -537,6 +551,7 @@ local function talk_to(obs, unit)
     else pin.seen = obs.tick end
     return walked == "going"
   end
+  if q.talk_vain then q.talk_vain[unit.guid] = nil end
   if pending(obs) then return true end
   local dialog = wb.dialog()
   if q.greeted ~= unit.guid or not dialog or dialog.npc ~= unit.guid then
@@ -1474,6 +1489,41 @@ local function ender_spot(obs, ids, x, y)
   return best
 end
 
+-- A finished quest whose way ends right under or over its taker, on another
+-- level: "no", else "yes", or nil while the way is planned. Quest 343: from
+-- Stormwind's trade district the way runs 2,284 yards through a level under the
+-- city and ends 62 yards below the keep. Characters walked it, stood there, and
+-- began again; 114 of 735 newcomers held such a quest (Muradin, 25 Dec). Only
+-- an end near the taker on the map says it: a long way cut short elsewhere is
+-- the planner's search running out.
+local BELOW_FLAT, BELOW = 60, 20
+local function reaches_taker(obs, goal)
+  if not wb.path then return "yes" end
+  local spot = goal.z and goal or ender_spot(obs, { goal.quest }, goal.x, goal.y)
+  if not (spot and spot.z) then return "yes" end
+  local route, no = wb.path(spot.x, spot.y, spot.z)
+  if not route then return not (no and string.find(no, "planning", 1, true)) and "yes" or nil end
+  local last = route.partial and route.points and route.points[#route.points]
+  if not last then return "yes" end
+  local flat = math.sqrt((last[1] - spot.x) ^ 2 + (last[2] - spot.y) ^ 2)
+  local high = math.abs((last[3] or spot.z) - spot.z)
+  if not (flat < BELOW_FLAT and high > 8 and math.sqrt(flat ^ 2 + high ^ 2) > BELOW) then return "yes" end
+  -- A gap in the map that travel.to knows and crosses by itself (the keep's
+  -- stairs, quest 343): a table. False: none. Nil: not planned yet.
+  local tv = include("travel")
+  if not tv.gap_to then return "no" end
+  local gap = tv.gap_to(obs, { map = goal.map, x = spot.x, y = spot.y, z = spot.z })
+  if gap == nil then return nil end
+  return gap and "yes" or "no"
+end
+
+-- Such a quest rests an hour, then four at a time: from another side there may
+-- be a way (Elnsyn came by the gate and handed 343 in).
+local function rests_below(obs, id)
+  local b = store().below and store().below[id]
+  return b and obs.tick >= b.at and obs.tick < b.till or false
+end
+
 -- Before a hand-in trip: the planned way, every 40 yd past the first 60,
 -- through travel's own ground test. True when it passes; false and why when
 -- ground over us lies on it or there is no way; nil while it is planned.
@@ -1637,7 +1687,7 @@ local function round(obs, go)
       local facts = not quest.complete and wb.quest(quest.id)
       -- Grey work pays next to nothing: not worth a walk across a spent zone.
       local grey = facts and (facts.level or 0) > 0 and facts.level <= obs.level - 6 and not class_quest(quest.id)
-      if not quest.failed and not grey and not shelved(obs, quest) then
+      if not quest.failed and not grey and not shelved(obs, quest) and not (quest.complete and rests_below(obs, quest.id)) then
         -- Work above our level waits while there is easier work: 60 yards a level.
         -- A finished one draws us back, more with every minute it is carried about.
         q.ready = q.ready or {}
@@ -1765,6 +1815,19 @@ local function round(obs, go)
     end
   end
   if not goal then return false end
+  -- Asked once a walk (every eighth tick until the planner has said).
+  if goal.complete and not goal.trip and not goal.asked and obs.tick % 8 == 0 then
+    goal.asked = reaches_taker(obs, goal)
+    if goal.asked == "no" then
+      q.below = q.below or {}
+      local b = q.below[goal.quest]
+      q.below[goal.quest] = { at = obs.tick, till = obs.tick + (b and 57600 or 14400) }
+      wb.log(string.format("the way to who takes quest %d ends on another level under or over them: not for %s", goal.quest, b and "four hours" or "an hour"))
+      q.goal, q.pin = nil, nil
+      if obs.moving then wb.stop() end
+      return true
+    end
+  end
   q.base = { map = goal.map, x = goal.x, y = goal.y, tick = obs.tick }
   if not goal.complete then q.toil = { quest = goal.quest, map = goal.map, x = goal.x, y = goal.y, tick = obs.tick } end
   local them = obs.moving and crowd(obs)
@@ -1802,6 +1865,9 @@ local function round(obs, go)
   end
   -- Not into the middle of them: from here we see who stands alone.
   local state = go(obs, goal, goal.complete and 6 or 25)
+  -- A hand-in close by whose way ends short of it (up on a ledge): no way, at
+  -- once, not after a minute pressed against the rock.
+  if goal.complete and state == "going" and obs.tick % 8 == 0 and M.ends_short(obs, goal) then state = "stuck" end
   -- A minute without moving two yards while the way says "going": pressed
   -- against something (Elnzin, six minutes at Sentinel Hill's tower). Give it up.
   local pin = q.pin
@@ -2269,6 +2335,8 @@ local function ends_short(obs, g)
   return d > 10 and d or nil
 end
 
+M.ends_short = ends_short   -- for M.round, above
+
 local function offered(obs, go)
   local q = store()
   local best, least
@@ -2366,7 +2434,7 @@ function M.deliver(obs, go)
     local least = 250
     goal = nil
     for _, quest in ipairs(obs.quests) do
-      if quest.complete and not quest.failed and not (q.vain and q.vain[quest.id]) then
+      if quest.complete and not quest.failed and not (q.vain and q.vain[quest.id]) and not rests_below(obs, quest.id) then
         places(obs, quest, function(map, x, y, z)
           if map ~= obs.map then return end
           local d = apart({ x = x, y = y }, obs)

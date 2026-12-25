@@ -123,4 +123,40 @@ for tick = 1, 60 do
   if not fine then ok, err = false, e end
 end
 expect(ok and type(memory.progress) == "table", "an old progress value: started again", tostring(err or memory.progress))
+
+-- 5. Pacing two yards (dg4h, Shadowfang Keep, 2026-12-25 12:24-12:34): after
+-- a minute it is said and the orders are traced for fifteen seconds; once
+-- in ten minutes. Standing still a minute is not pacing. A pace mark of
+-- another shape is started again.
+local function pace(ticks, moving, seed)
+  base("Ragdan")
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 30, kills = 40, down = {} }
+  memory.stop, memory.phase = 2, "ready"
+  if seed ~= nil then memory.pace = seed end
+  local fine, e = true, nil
+  for tick = 1, ticks do
+    local x = moving and ((math.floor(tick / 12) % 2 == 0) and 0 or 2) or 0
+    local o = obs_of(tick, "0000000000000156", 1, { in_combat = false, x = x, moving = moving, move_remaining = moving and 35 or 0 })
+    for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                     x = x - 3, y = 0, z = 0, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 25, dead = false }
+    end
+    memory.stop = 2
+    local ok2, e2 = pcall(decide, o)
+    if not ok2 then fine, e = false, e2 end
+  end
+  local n = 0
+  for _, l in ipairs(said) do if string.find(l, "pacing: a minute within six yards", 1, true) then n = n + 1 end end
+  return n, fine, e
+end
+local n, fine, e = pace(260, true)
+expect(fine and n == 1 and type(memory.trace_till) == "number" and memory.trace_till >= 260, "a minute pacing two yards: said, the orders traced", tostring(n) .. " " .. tostring(e))
+n = pace(1000, true)
+expect(n == 1, "said once in ten minutes", n)
+n = pace(260, false)
+expect(n == 0, "a minute standing still is not pacing", n)
+n, fine, e = pace(260, true, 12)
+expect(fine and n == 1, "a pace mark of another shape: started again, no error", tostring(n) .. " " .. tostring(e))
+n, fine, e = pace(260, true, { x = "a", tick = {}, moved = false })
+expect(fine and n == 1, "a pace table of another shape: started again, no error", tostring(n) .. " " .. tostring(e))
 if bad > 0 then error("failed: " .. bad) end

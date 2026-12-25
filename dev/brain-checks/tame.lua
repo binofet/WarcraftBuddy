@@ -505,6 +505,25 @@ for _, k in ipairs({ { "dungeon", false }, { "raid", false }, { "world", true },
            table.concat(pressed, ", ") .. " | " .. table.concat(moved, ", ") .. " | " .. walks)
   end
 end
+-- A beast that attacks on sight is tamed from outside its notice (some twenty
+-- yards at our level): never sent nearer than that, and pressed from there.
+do
+  local class, o, pressed = world(false)
+  memory.no_pet, memory.no_call, memory.petless = true, true, 1
+  local stop
+  wb.approach = function(_, d) stop = d end
+  local ob = o(2)
+  local beast
+  for _, u in ipairs(ob.units) do if u.guid == "lone" then beast = u end end
+  ob.units = { beast }
+  beast.x, beast.y, beast.z, beast.distance = 40, 0, 0, 40
+  class.rest(ob)
+  expect(stop and stop > 20 and stop < 28, "the walk to a beast ends outside its notice, inside Tame Beast's reach", stop)
+  ob = o(40) ob.units = { beast }
+  beast.x, beast.distance = 26, 26
+  class.rest(ob)
+  expect(table.concat(pressed, ","):find("Tame Beast", 1, true), "at 26 yards: Tame Beast is pressed", table.concat(pressed, ","))
+end
 -- A hunter made at its level, the level 10 quests never done: no Tame Beast.
 -- It holds nobody up, and says so once.
 do

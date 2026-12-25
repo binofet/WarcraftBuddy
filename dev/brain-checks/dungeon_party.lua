@@ -759,6 +759,10 @@ do
     expect(okm and n == 0, "the sickness and the leader 30 yards off: no stone", tostring(n))
     okm, n = pcall(member_hears, nil, nil, 900, "x")
     expect(okm and n == 1, "a risen-alone mark of another shape: no error", tostring(n))
+    -- The leader 150 yards off and out of view (behind a rise): not far, no
+    -- stone (the Horde 61s' hunter, 12:12:08, "the leader 69 yards off").
+    okm, n = pcall(member_hears, nil, nil, 150)
+    expect(okm and n == 0, "the sickness and the leader 150 yards off, out of view: no stone", tostring(n))
     wb.home = function() return 1, -700, -2200, 16 end
     okm, n = pcall(member_hears, nil, nil, 900)
     expect(okm and n == 0, "the sickness at home: no stone", tostring(n))
@@ -985,6 +989,34 @@ do
   local w = 0
   for _, l in ipairs(said) do if string.find(l, "not placed in a minute: walking the", 1, true) then w = w + 1 end end
   expect(w == 1 and #moves > 0, "not placed in a minute: the walk begins, said once", w .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(-400))
+  -- The door 5,000 yards off and the planner's way partial: not walked after
+  -- a minute, asked for ten (dga, 2026-12-25 12:22:51: 12,001 yards walked
+  -- after one minute, dead in the Burning Steppes); then walked, said once.
+  local function later(since)
+    memory.far_ask.since = since
+    memory.cutoff = nil
+    said, moves = {}, {}
+    for tick = 31, 60 do
+      local o = at(tick, -740.1 + 5000, -2214.2)
+      o.party = {}
+      for i, nm in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+        o.party[i] = { name = nm, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = o.x - 2, y = -2214, z = 16.1,
+                       health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false }
+      end
+      memory.trained_at, memory.shop = o.level, false
+      decide(o)
+    end
+  end
+  wb.path = function() return { length = 900, partial = true, points = {} } end
+  n = door_at(5000)
+  expect(n == 1 and #moves == 0 and memory.far_ask.way == "unknown", "the door 5,000 yards off, no whole way: asked for, standing", n .. " " .. tostring(memory.far_ask.way))
+  later(-300)
+  expect(#moves == 0, "and after a minute still not walked", #moves .. " | " .. table.concat(said, " | "):sub(-300))
+  later(-2500)
+  w = 0
+  for _, l in ipairs(said) do if string.find(l, "not placed in ten minutes: walking the", 1, true) then w = w + 1 end end
+  expect(w == 1 and #moves > 0, "after ten minutes it is walked, said once", w .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(-300))
+  wb.path = nil
 end
 -- Not placed in a minute: said once, on as we are, and no second ask.
 do

@@ -588,6 +588,15 @@ local function no_way_on_foot(obs, place, why)
         -- not walked over; a placement is asked for, ten minutes, then the
         -- walk all the same (nobody stands for ever), said.
         local top = fa.way == "whole" and field.way_top(obs, way) or nil
+        -- No whole way and the door over 3,000 yards off: what the planner
+        -- has of the way says nothing of the rest, and the rest is another
+        -- land (dga, 2026-12-25 12:22:51: home in Northshire to shop, "not
+        -- placed in a minute: walking the 12001 yards to Scarlet Monastery:
+        -- Library", and all five dead among level 54 to 57 in the Burning
+        -- Steppes by 12:28:11). Asked for ten minutes like deadly ground.
+        if fa.way == "none" and straight > 3000 then
+          fa.way, fa.top = "unknown", type(way) == "table" and field.way_top(obs, way) or nil
+        end
         if top and top >= obs.level + 8 then
           fa.way, fa.top = "deadly", top
         elseif fa.way == "whole" then
@@ -600,11 +609,13 @@ local function no_way_on_foot(obs, place, why)
       elseif fa.way == "deadly" and obs.tick - fa.since < 2400 then
         c.no = string.format("%.0f yards off by a whole way over ground of level %s, far above our %d: a placement, not a walk; in ten minutes we walk it",
                              straight, tostring(fa.top), obs.level)
+      elseif fa.way == "unknown" and obs.tick - fa.since < 2400 then
+        c.no = string.format("%.0f yards off and no whole way, the ground between not known to us: a placement, not a walk; in ten minutes we walk it", straight)
       elseif obs.tick - fa.since < 240 then
         c.no = string.format("%.0f yards off, over %.0f, and no whole way: a placement, not a walk; in one minute we walk it", straight, far_limit)
       elseif not fa.said then
         fa.said = true
-        say(obs, string.format("not placed in a minute: walking the %.0f yards to %s", straight, tostring(here.name or party.instance)))
+        say(obs, string.format("not placed in %s: walking the %.0f yards to %s", fa.way == "unknown" and "ten minutes" or "a minute", straight, tostring(here.name or party.instance)))
       end
     end
     if not c.no and straight > 40 and straight < 1000 and rawget(wb, "path") then
@@ -1332,6 +1343,12 @@ local function recover(obs)
   end
   died.seen = obs.tick
   if died.by == true then died.healer = true end   -- the body lies by one far above us: not walked back to
+  -- The spirit healer chosen because the body lies far from our party stays
+  -- chosen after a gap in the ticks (a hold, a reload): away from the party
+  -- it was not chosen again, and the walk to the body began. (The Alliance
+  -- 33s' mage, 2026-12-25: held a ghost 1,300 yards from its four, let go
+  -- at 12:51:55, and off south for a body 9,669 yards away.)
+  if died.far == true then died.healer = true end
   -- The body lies far from where the party now is (more than 500 yards
   -- from us, most of the living of ours within 150 of us): up at the spirit
   -- healer, not a walk back alone to where we died. (The Alliance five's
@@ -1348,7 +1365,7 @@ local function recover(obs)
       end
     end
     if living > 0 and with_us * 2 > living then
-      died.healer = true
+      died.healer, died.far = true, true
       say(obs, string.format("the body lies %.0f yards off and %d of ours stand here: up at the spirit healer, no walk back alone", obs.corpse.distance, with_us))
     end
   end
@@ -1376,6 +1393,19 @@ local function recover(obs)
     -- not known (we were restarted a ghost), the nearest as before.
     local rose = died.rose
     local by = type(rose) == "table" and type(rose.x) == "number" and type(rose.y) == "number" and rose.map == obs.map and rose or nil
+    -- Placed since as a ghost, over 3,000 yards from where we rose: that
+    -- graveyard is no longer ours to go to; the nearest to where we stand.
+    -- (The Alliance 33s' mage, 2026-12-25: risen a ghost in the Burning
+    -- Steppes 12:28:11, placed at the Monastery 12:28:19 and again 12:39:55,
+    -- and each time off for the healer where it first rose, 11,000 yards
+    -- south: 5,252 yards from its four at 12:39:30.)
+    if by and (by.x - obs.x) ^ 2 + (by.y - obs.y) ^ 2 > 3000 * 3000 then
+      if not died.rose_far then
+        died.rose_far = true
+        say(obs, string.format("a ghost %.0f yards from where we rose: we were moved, the spirit healer nearest us now", field.gap(obs, by)))
+      end
+      by = nil
+    end
     local spot, best
     for _, p in ipairs(wb.spawns and wb.spawns(6491, by and 8 or 1) or {}) do
       if type(p) == "table" and type(p.x) == "number" and type(p.y) == "number" then
@@ -6345,6 +6375,33 @@ local function keep_off(obs)
 end
 
 function lead(obs, foes)
+  -- Pacing: a minute within six yards of one spot, out of a fight, walking
+  -- for at least a quarter of it. The stall check does not see it (we
+  -- move) and the turn-taking line only orders to places thirty yards
+  -- apart; so the orders are traced for fifteen seconds, once in ten
+  -- minutes, and the lines name who sends us each way. (dg4h, Shadowfang
+  -- Keep, 2026-12-25 12:24:00 to 12:34:30: two yards up and down the
+  -- courtyard steps every three seconds, 207 times, and no line but "no
+  -- progress for 10 min" at the end.)
+  do
+    local pc = memory.pace
+    if type(pc) ~= "table" or type(pc.x) ~= "number" or type(pc.y) ~= "number" or type(pc.tick) ~= "number" or type(pc.moved) ~= "number" or
+       obs.tick < pc.tick or obs.in_combat or obs.dead or obs.ghost or memory.resting_order or
+       (pc.x - obs.x) ^ 2 + (pc.y - obs.y) ^ 2 > 36 then
+      memory.pace = { x = obs.x, y = obs.y, tick = obs.tick, moved = 0, said = type(pc) == "table" and type(pc.said) == "number" and pc.said or nil }
+    else
+      if obs.moving then pc.moved = pc.moved + 1 end
+      if obs.tick - pc.tick >= 240 then
+        if pc.moved >= 60 and (not pc.said or obs.tick < pc.said or obs.tick - pc.said > 2400) then
+          pc.said = obs.tick
+          memory.trace_till = obs.tick + 60
+          say(obs, string.format("pacing: a minute within six yards of %.0f %.0f %.0f, walking %d s of it; phase=%s plan=%s: the orders traced for fifteen seconds",
+                                 pc.x, pc.y, obs.z, pc.moved / 4, tostring(memory.phase), tostring(memory.plan)))
+        end
+        pc.tick, pc.moved = obs.tick, 0
+      end
+    end
+  end
   if stalled(obs) then return end
   if no_progress(obs) then return end
   -- Standing while we ask to be placed, the party is still formed: disbanded
@@ -7810,7 +7867,13 @@ function decide(obs)
     local hm, hx, hy = wb.home()
     local at_home = type(hm) == "number" and hm == obs.map and type(hx) == "number" and type(hy) == "number" and
                     (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 < 200 * 200
-    local lead_far = not lead_m or not lead_m.in_view or type(lead_m.distance) ~= "number" or lead_m.distance > 300
+    -- Far by the yards where they are known: a leader 69 yards off behind
+    -- a rise is not in view and is not far (the same hunter, 12:12:08:
+    -- risen at the spirit healer among its four, "the leader 69 yards
+    -- off", home by the stone, ten minutes in the town, then across the
+    -- Peninsula alone and dead 434 yards from the leader at 12:23:17).
+    local lead_far = not lead_m or type(lead_m.distance) ~= "number" or lead_m.distance > 300
+    if lead_m and type(lead_m.distance) ~= "number" and lead_m.in_view then lead_far = false end
     -- At home with the sickness and the leader far: we stay in the town
     -- until it is off us (ten minutes at most, its own length) and do not
     -- set out alone; struck, we fight as ever. (The same hunter, 10:12:52
