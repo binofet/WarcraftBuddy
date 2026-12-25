@@ -98,6 +98,15 @@ world({ map = 530, level = 61, sellers = { brewer = shop(2000, 13444) }, shops =
 run(300)
 expect(#w.told == 0 and held(13444) == 5, "in Outland: no order, a vendor on the spot", #w.told .. " " .. held(13444))
 
+world({ map = 530, level = 61, shops = { { entry = 1, item = 6149, x = 30 } }, money = 700000 })
+run(300)
+expect(held(6149) == 5, "at 61 and nothing better near: five Greater Mana", held(6149))
+w.tick = w.tick + 400
+expect(run(100) == 0 and held(6149) == 5, "and no more of them at the next stop", held(6149))
+world({ map = 530, level = 61, shops = { { entry = 1, item = 6149, x = 20 }, { entry = 2, item = 13443, x = 60 } }, money = 700000 })
+run(300)
+expect(held(13443) == 5 and held(6149) == 0, "a better one farther off goes first", held(13443) .. " " .. held(6149))
+
 -- The auction house: a fair price only, and the parcel fetched.
 world({ house = 60, lots = { { id = 7, entry = 6149, count = 5, buyout = 9000, owner = "x" } } })
 run(300)

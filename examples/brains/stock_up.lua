@@ -9,7 +9,8 @@
 --     go       function(obs, place, within) -> "there" | "going" | anything else for no way
 --
 -- In turn: parcels that wait, an order to our alchemists (comes by post later, or not at all in Outland), and only
--- when none of ours sells a fitting one, a vendor, then the auction house. Never for a rank below our two best.
+-- when none of ours sells a fitting one, a vendor, then the auction house. Only the two best ranks we can drink; where
+-- neither is to be had, the third from a vendor (the healer of the Horde's 61s died at Omor with 1% mana, 25 Dec).
 local M = {}
 local supply = include("supply")
 local market = include("market")
@@ -34,15 +35,17 @@ local function stop_of(obs, wants)
   return t
 end
 
--- From a vendor who stands near: true while under way.
-local function vendor(obs, t, kind, want, most, near, go)
+-- From a vendor who stands near: true while under way. ranks: what is looked for; what counts as held is the last of
+-- them or better.
+local function vendor(obs, t, kind, want, most, near, go, ranks)
   if not (wb.sellers and wb.vendor and wb.vendor_items and wb.buy) or obs.free_slots == 0 then return false end
   local v = t.vendor
+  if type(v) == "table" and v.n ~= #ranks then return false end
   if type(v) ~= "table" then
-    for _, r in ipairs(supply.ranks(obs, kind)) do
+    for _, r in ipairs(ranks) do
       for _, p in ipairs(wb.sellers(r.entry, 4) or {}) do
         local key = p.entry .. ":" .. r.entry
-        if not v and not t.tried[key] and apart(p, t) <= near then v = { key = key, entry = p.entry, item = r.entry, x = p.x, y = p.y, z = p.z, map = obs.map, at = obs.tick } end
+        if not v and not t.tried[key] and apart(p, t) <= near then v = { key = key, entry = p.entry, item = r.entry, x = p.x, y = p.y, z = p.z, map = obs.map, n = #ranks, least = ranks[#ranks].level } end
       end
       if v then break end
     end
@@ -54,7 +57,7 @@ local function vendor(obs, t, kind, want, most, near, go)
     t.tried[v.key], t.vendor = true, nil
     return false
   end
-  local have = supply.counted(obs, kind, math.huge)
+  local have = supply.counted(obs, kind, v.least)
   if v.buying then
     if have > v.had then
       t.bought = t.bought + have - v.had
@@ -134,9 +137,12 @@ function M.step(obs, wants, go)
   end
   if supply.awaited(obs, short) then return nothing() end
   local most = math.floor(math.min((obs.money or 0) * (wants.share or 0.25), (obs.money or 0) - (wants.keep or 0)))
-  if vendor(obs, t, short, wants[short], most, near, go) then return true end
+  if vendor(obs, t, short, wants[short], most, near, go, supply.ranks(obs, short)) then return true end
   if supply.counted(obs, short, math.huge) >= wants[short] then return nothing() end
   if leash > 0 and market.buy(obs, { [short] = wants[short], keep = wants.keep or 0, share = wants.share or 0.25, reach = leash, fit = true }, go) then return true end
+  local three = supply.ranks(obs, short, 3)
+  if three[3] and supply.counted(obs, short, three[3].level) < wants[short] and
+     vendor(obs, t, short, wants[short], most, near, go, three) then return true end
   return nothing()
 end
 

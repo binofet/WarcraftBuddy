@@ -266,27 +266,26 @@ local function counted(obs, kind, rank)
   return n
 end
 
--- Whether an order or a purchase of ours stands in the way of one more of this rank. One on its way for over an hour
--- only stops the same rank and lower: three healers of the parties had each a parcel of Minor Mana nobody fetched,
+-- Whether an order or a purchase of ours stands in the way of one more. One on its way for over an hour only stops
+-- an order for the same potion (`entry`; nil: any): three healers of the parties had each a parcel of Minor Mana nobody fetched,
 -- and ordered nothing for up to 24 hours (25 Dec).
-local function awaited(s, kind, rank)
+local function awaited(s, kind, entry)
   for _, o in ipairs(s.orders) do
-    local g = M.GOODS[o.entry]
-    if o.kind == kind and not (o.stage == "sent" and now(s) - o.at >= HOUR and g and g[2] < rank) then return true end
+    if o.kind == kind and not (o.stage == "sent" and now(s) - o.at >= HOUR and o.entry ~= entry) then return true end
   end
   for _, b in ipairs(s.bought) do
-    local g = M.GOODS[b.entry]
-    if b.kind == kind and now(s) >= b.at and now(s) - b.at < 24 * HOUR and not (now(s) - b.at >= HOUR and g and g[2] < rank) then return true end
+    if b.kind == kind and now(s) >= b.at and now(s) - b.at < 24 * HOUR and not (now(s) - b.at >= HOUR and b.entry ~= entry) then return true end
   end
   return false
 end
 
--- For stock_up.lua: the two best ranks we can drink, best first; what we hold against a rank; whether one is on its way.
-function M.ranks(obs, kind)
+-- For stock_up.lua: the best ranks we can drink, best first, two of them or `n`; what we hold against a rank; whether one is on its way.
+function M.ranks(obs, kind, n)
   local list = {}
   for entry, g in pairs(M.GOODS) do if g[1] == kind and g[2] <= obs.level then list[#list + 1] = { entry = entry, level = g[2] } end end
   table.sort(list, function(a, b) return a.level > b.level end)
-  return { list[1], list[2] }
+  while #list > (n or 2) do table.remove(list) end
+  return list
 end
 M.counted = counted
 -- One of those two on its way: ordered, or posted within the hour. An older parcel lies where we do not get to it.
@@ -378,13 +377,13 @@ function M.want(obs, wants)
     local money = obs.money or 0
     if want > 0 and money < LEAST then return end
     local under = wants.full and want or want / 2           -- full: filled up to the number, not only when half is gone
-    if want > 0 and counted(obs, kind, math.huge) < under and not awaited(s, kind, math.huge) then
+    if want > 0 and counted(obs, kind, math.huge) < under and not awaited(s, kind) then
       look_round(obs, s)
       local most = math.floor(math.min(money * (wants.share or SHARE), money - (wants.keep or 0)))
       local ranks = wants.fit and M.ranks(obs, kind)          -- fit: none below our two best
       local g = offer(obs, s, kind, most, ranks and #ranks > 0 and ranks[#ranks].level or nil)
       local have = g and counted(obs, kind, g.level) or 0
-      if g and have < under and not awaited(s, kind, g.level) then
+      if g and have < under and not awaited(s, kind, g.entry) then
         local n = math.min(want - have, g.stock, math.floor(most / g.price))
         n = math.max(n, g.lot)
         s.orders[#s.orders + 1] = { kind = kind, entry = g.entry, count = n, price = g.price, seller = string.lower(g.seller), at = obs.time, stage = "asked", meet = wants.meet and true or nil }
