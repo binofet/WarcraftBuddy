@@ -3316,7 +3316,7 @@ local function lead_inside(obs, foes)
     -- Guardians came to us on the ramp while we drank (24 Dec 22:09).
     if why ~= "dead" then      -- for those far off too: they stood at that place and we on the field (22:25)
       for _, f in ipairs(here.open or {}) do
-        if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 and not near(obs, f.anchor, 8) then return go(obs, f.anchor) end
+        if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < (f.wide + 40) ^ 2 and not near(obs, f.anchor, 8) then return go(obs, f.anchor) end
       end
     end
     stand(obs)
