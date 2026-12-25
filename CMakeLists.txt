@@ -51,6 +51,7 @@ add_library(wbcore STATIC
   src/data/spells.cpp
   src/data/spawns.cpp
   src/data/transports.cpp
+  src/data/taxi.cpp
   src/brain/brain.cpp
   src/brain/lua_brain.cpp
   src/brain/senses.cpp

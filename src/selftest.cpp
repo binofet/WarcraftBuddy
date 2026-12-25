@@ -28,6 +28,7 @@ extern "C" {
 #include "brain/recorder.h"
 #include "brain/senses.h"
 #include "data/spells.h"
+#include "data/taxi.h"
 #include "data/transports.h"
 #include "game/caster.h"
 #include "game/errands.h"
@@ -1752,7 +1753,7 @@ static void test_post() {
   const uint64_t box = 0xF110000000000123ull, npc = 0xF130000000002211ull;
   const uint64_t ore = 0x4000000000000a01ull, bar = 0x4000000000000a02ull, friend_guid = 0x99;
   CHECK(std::string(errand_kind_name(Errand::Kind::mail_list)) == "mail_list" &&
-        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" && kErrandKinds == 32 &&
+        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" && kErrandKinds == 34 &&
         std::string(errand_kind_name(static_cast<Errand::Kind>(200))) == "none");
 
   // --- Mail. Nothing can be taken before a list has arrived.
@@ -2319,6 +2320,31 @@ static void test_spectator() {
 
 // Needs the client's DBC files; set WB_DBC_DIR to exercise it. The two
 // templates are public world data, given here so no index file is needed.
+static void test_taxi() {
+  // By hand: 1 -> 2 -> 3 costs 30, 1 -> 3 direct costs 50, 4 is reachable only through 5, which is not known.
+  Taxi t;
+  for (uint32_t id = 1; id <= 5; ++id) t.add_node({id, 0, {}, "n", 1, 1});
+  t.add_leg(1, 2, 10), t.add_leg(2, 3, 20), t.add_leg(1, 3, 50), t.add_leg(1, 5, 5), t.add_leg(5, 4, 5), t.add_leg(3, 1, 7);
+  std::vector<uint32_t> known = {0x1u | 0x2u | 0x4u | 0x8u};   // 1, 2, 3, 4
+  uint32_t cost = 0;
+  std::vector<uint32_t> way = t.route(1, 3, known, &cost);
+  CHECK(way == (std::vector<uint32_t>{1, 2, 3}) && cost == 30);
+  CHECK(t.route(1, 4, known).empty());                 // only through a node we do not know
+  CHECK(t.route(1, 5, known).empty());                 // the goal itself is not known
+  CHECK(t.route(1, 1, known).empty() && t.route(3, 2, known).size() == 3);   // 3 -> 1 -> 2
+  known[0] |= 0x10u;
+  CHECK(t.route(1, 4, known, &cost) == (std::vector<uint32_t>{1, 5, 4}) && cost == 10);
+  CHECK(Taxi::in_mask(known, 5) && !Taxi::in_mask(known, 6) && !Taxi::in_mask(known, 0) && !Taxi::in_mask(known, 33));
+  if (const Taxi* real = Taxi::get()) {
+    const TaxiNode* sw = real->node(2);
+    CHECK(sw && sw->name.find("Stormwind") == 0 && sw->alliance_mount && !sw->horde_mount && sw->map == 0);
+    std::vector<uint32_t> all(14, 0xffffffffu);
+    CHECK(real->route(2, 6, all, &cost).size() >= 2 && cost > 0);   // Stormwind to Ironforge
+  } else {
+    fprintf(stderr, "taxi: the client tables skipped (set WB_DBC_DIR to the dbc directory)\n");
+  }
+}
+
 static void test_transports() {
   {  // A passenger's offset and its place in the world convert both ways, at any facing.
     for (float facing : {0.0f, 0.7f, 1.5707964f, 3.1415927f, 4.4f, 6.2f}) {
@@ -3306,6 +3332,7 @@ int main() {
   test_battlefield();
   test_post();
   test_spell_data();
+  test_taxi();
   test_transports();
   test_spectator();
   test_path_from();

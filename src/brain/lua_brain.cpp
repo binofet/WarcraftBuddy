@@ -23,6 +23,7 @@
 // policy that writes `memory = memory or {}` keeps its memory across edits.
 // A tick is bounded in instructions and the state in memory; exceeding
 // either is an error for that tick, and the next tick runs normally.
+#include "data/taxi.h"
 #include "brain/lua_brain.h"
 #include "brain/emotes.h"
 
@@ -1140,6 +1141,79 @@ class LuaBrain final : public Brain {
   static int l_spirit_queue(lua_State* L) { return errand(L, kSpiritQueue, true, 0, 0); }
   // wb.bind(innkeeper): make that inn our home, where the hearthstone takes us. An errand (kind 18).
   static int l_bind(lua_State* L) { return errand(L, kBind, true, 0, 0); }
+  // Flight paths. A flight master is a unit with npc flag 0x2000; stand beside him.
+  // wb.taxi_ask(flight_master): an errand ("taxi_ask"); done, wb.taxi_board() holds what he showed.
+  //   A node new to us is learned by asking (the errand's note says "learned this node").
+  // wb.taxi(flight_master, node): an errand ("taxi_go"): fly to a known node by the cheapest way over
+  //   known nodes. Failed with a note when he was not asked first, the node is not known or no way
+  //   leads there; failed with the server's code otherwise (3 not enough money, 8 mounted, 9
+  //   shapeshifted, 10 moving, 12 not standing). Done: we are in the air; the server carries us
+  //   (obs unit_flags bit 0x100000 on ourselves while flying) and sets us down at the node.
+  // wb.taxi_board(): nil before any flight master was asked, else { npc, here, age (seconds),
+  //   nodes = { { id, name, map, x, y, z, legs, cost (copper, before any discount) }, ... } }: every
+  //   node we know; legs is 0 for the node we stand at, nil when no way leads there.
+  // wb.taxi_nodes([map]): every node of the client's data { id, name, map, x, y, z, horde, alliance }
+  //   (horde/alliance: that side flies from it), known to us or not; the policy picks one near a goal.
+  static int l_taxi_ask(lua_State* L) { return errand(L, kTaxiAsk, true, 0, 0); }
+  static int l_taxi(lua_State* L) { return errand(L, kTaxiGo, true, static_cast<uint32_t>(luaL_checknumber(L, 2)), 0); }
+  static void push_taxi_node(lua_State* L, const TaxiNode& n) {
+    lua_newtable(L);
+    lua_pushnumber(L, n.id); lua_setfield(L, -2, "id");
+    lua_pushstring(L, n.name.c_str()); lua_setfield(L, -2, "name");
+    lua_pushnumber(L, n.map); lua_setfield(L, -2, "map");
+    lua_pushnumber(L, n.pos.x); lua_setfield(L, -2, "x");
+    lua_pushnumber(L, n.pos.y); lua_setfield(L, -2, "y");
+    lua_pushnumber(L, n.pos.z); lua_setfield(L, -2, "z");
+  }
+  static int l_taxi_board(lua_State* L) {
+    const Errands* errands = self(L)->context_.errands;
+    const Taxi* taxi = Taxi::get();
+    if (!errands || !taxi || !errands->taxi().here) return 0;
+    const TaxiBoard& b = errands->taxi();
+    lua_newtable(L);
+    char text[17];
+    snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(b.npc));
+    lua_pushstring(L, text); lua_setfield(L, -2, "npc");
+    lua_pushnumber(L, b.here); lua_setfield(L, -2, "here");
+    lua_pushnumber(L, static_cast<double>(Loop::clock_ms() - b.at_ms) / 1000.0); lua_setfield(L, -2, "age");
+    lua_newtable(L);
+    int i = 0;
+    for (const TaxiNode& n : taxi->nodes()) {
+      if (!Taxi::in_mask(b.known, n.id)) continue;
+      push_taxi_node(L, n);
+      if (n.id == b.here) {
+        lua_pushnumber(L, 0); lua_setfield(L, -2, "legs");
+        lua_pushnumber(L, 0); lua_setfield(L, -2, "cost");
+      } else {
+        uint32_t cost = 0;
+        size_t way = taxi->route(b.here, n.id, b.known, &cost).size();
+        if (way >= 2) {
+          lua_pushnumber(L, static_cast<double>(way - 1)); lua_setfield(L, -2, "legs");
+          lua_pushnumber(L, cost); lua_setfield(L, -2, "cost");
+        }
+      }
+      lua_rawseti(L, -2, ++i);
+    }
+    lua_setfield(L, -2, "nodes");
+    return 1;
+  }
+  static int l_taxi_nodes(lua_State* L) {
+    const Taxi* taxi = Taxi::get();
+    if (!taxi) return 0;
+    bool any = lua_isnoneornil(L, 1);
+    uint32_t map = any ? 0 : static_cast<uint32_t>(luaL_checknumber(L, 1));
+    lua_newtable(L);
+    int i = 0;
+    for (const TaxiNode& n : taxi->nodes()) {
+      if (!any && n.map != map) continue;
+      if (!n.horde_mount && !n.alliance_mount) continue;
+      push_taxi_node(L, n);
+      lua_pushboolean(L, n.horde_mount != 0); lua_setfield(L, -2, "horde");
+      lua_pushboolean(L, n.alliance_mount != 0); lua_setfield(L, -2, "alliance");
+      lua_rawseti(L, -2, ++i);
+    }
+    return 1;
+  }
 
   // The post. A mailbox is a game object of type 19 in obs.objects; stand beside it. Every
   // request is an errand: true and its id come back, and its outcome shows in obs.errands
@@ -3022,7 +3096,8 @@ class LuaBrain final : public Brain {
         {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
-        {"trainer_spells", l_trainer_spells}, {"bind", l_bind},
+        {"trainer_spells", l_trainer_spells}, {"bind", l_bind}, {"taxi_ask", l_taxi_ask}, {"taxi", l_taxi},
+        {"taxi_board", l_taxi_board}, {"taxi_nodes", l_taxi_nodes},
         {"mail_list", l_mail_list}, {"mail", l_mail}, {"mail_take", l_mail_take}, {"mail_send", l_mail_send},
         {"mail_delete", l_mail_delete}, {"mail_return", l_mail_return}, {"mail_check", l_mail_check},
         {"mail_waiting", l_mail_waiting}, {"auction_search", l_auction_search}, {"auctions", l_auctions},
