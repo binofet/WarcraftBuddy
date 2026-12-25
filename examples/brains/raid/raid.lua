@@ -1469,6 +1469,21 @@ local function clear_off(obs, foes)
             local f = wb.spell(c.spell)
             say(obs, string.format("%s casts %s (%d)", u.name or "it", c.name or f and f.name or "?", c.spell))
           end
+          -- His kind, by the first cast that tells it, said once, and the place of those who stand
+          -- back chosen from it (data.kind).
+          local kind = data.kind[c.spell or 0]
+          memory.kinds = memory.kinds or {}
+          if kind and not memory.kinds[u.guid] then
+            memory.kinds[u.guid] = kind.name
+            local to = "as they stand"
+            if kind.go == "in" and memory.anchor then
+              memory.behind, to = memory.anchor, "everyone in to our place"
+            elseif kind.out and memory.anchor then
+              local back = field.back(obs, kind.out)
+              if back then memory.behind, to = back, string.format("those who stand back, %d yards back", kind.out) end
+            end
+            say(obs, string.format("KIND %s is of %s: %s", u.name or "it", kind.name, to))
+          end
           -- What strikes those who stand far off (data.close): the others come in to our place. His
           -- auras show nothing of it at the pull, so it is known by the first cast (25 Dec 00:28).
           if data.close[c.spell or 0] and memory.anchor and memory.behind ~= memory.anchor then
