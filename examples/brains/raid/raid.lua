@@ -1483,6 +1483,13 @@ local function clear_off(obs, foes)
     local s, dying = is_boss(u.entry), data.dying[u.entry]
     if s or dying and not u.dead then
       local far = data.burst[u.casting_spell or 0]
+      -- One whose power strikes only those beyond his reach (data.close), known to each of us by
+      -- his cast: remembered, and stood on (below).
+      if dying and wb.casts and not (memory.close_on and memory.close_on[u.guid]) then
+        for _, c in ipairs(wb.casts(u.guid, 10) or {}) do
+          if data.close[c.spell or 0] then memory.close_on = memory.close_on or {} memory.close_on[u.guid] = true end
+        end
+      end
       -- What this one carries, by his casts, once each: to read which pair he has.
       if dying and me == data.leader then
         memory.casts = memory.casts or {}
@@ -1546,6 +1553,22 @@ local function clear_off(obs, foes)
         for _, m in ipairs(allies.list(obs, 25)) do if not m.dead and m.x then n, x, y = n + 1, x + m.x, y + m.y end end
         if n == 0 then if memory.clearing_off then memory.clearing_off = nil stand(obs) end return true end   -- far enough: wait for it here
         from, yards = { x = x / n, y = y / n }, 32
+      end
+    end
+  end
+  -- On him, healers too, while his power strikes only those who stand off: "in to our place" left
+  -- the healers 28 and 29 yards from one held elsewhere, each storm landed on them for a whole
+  -- fight and all four died (25 Dec 06:43). The guides say it of his Shadow Storm; one fight is
+  -- to show it. Not his tanks, who are there; and not when it is time to leave him (above).
+  if not from and role ~= "tank" and memory.close_on then
+    for _, u in ipairs(foes) do
+      if memory.close_on[u.guid] and not u.dead and u.x then
+        local d = math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
+        if d > 6 and d < 60 then
+          if memory.close_said ~= u.guid then memory.close_said = u.guid wb.log(string.format("IN ON %s: his power strikes those who stand off, I am %.0f yards from him", u.name or "him", d)) end
+          go(obs, { x = u.x, y = u.y, z = u.z or obs.z })
+          return true
+        end
       end
     end
   end
