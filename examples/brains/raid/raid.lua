@@ -2180,6 +2180,53 @@ local function at_her(obs, her, as)
   if ok then wb.cast = real end
   if not fine then error(err, 0) end
 end
+-- Her swarm comes down together (eleven Swarmers joined within fifteen seconds, 25 Dec 03:57): a
+-- short phase with its own place. Three and more of it new within five seconds: everyone to the
+-- point under her and what hits many, for as long as three and more of it live within ten yards
+-- of that point (six seconds at least, thirty at most). This is the opposite of chasing her swarm
+-- one by one, which loses the fight (24 Dec 16:54): all of it at once, in one place, and back.
+local AT_MANY = {
+  [8] = { "Arcane Explosion" }, [1] = { "Thunder Clap", "Whirlwind", "Cleave" }, [2] = { "Consecration" },
+  [3] = { "Multi-Shot" }, [9] = { "Hellfire" }, [5] = { "Holy Nova" },
+}
+local function swarm_time(obs, foes, up)
+  local w = memory.swarm
+  if w and (w.boss ~= up.guid or obs.tick < w.seen_at) then w = nil memory.swarm = nil end
+  w = w or { boss = up.guid, seen = {}, seen_at = obs.tick }
+  memory.swarm = w
+  local fresh, live, close, nearest = 0, 0, 0, nil
+  for _, u in ipairs(foes) do
+    if not u.dead and u.guid ~= up.guid and not is_boss(u.entry) and not data.idle[u.entry] then
+      live = live + 1
+      w.seen[u.guid] = w.seen[u.guid] or obs.tick
+      if obs.tick - w.seen[u.guid] <= 20 then fresh = fresh + 1 end
+      if w.at and u.x and (u.x - w.at.x) ^ 2 + (u.y - w.at.y) ^ 2 <= 100 then close = close + 1 end
+      if not nearest or (u.distance or 99) < (nearest.distance or 99) then nearest = u end
+    end
+  end
+  if not w.at then
+    if fresh < 3 then return false end
+    w.at, w.since = { x = up.x, y = up.y, z = obs.z }, obs.tick
+    if wb.walkable then local x, y, z = wb.walkable(w.at.x, w.at.y, obs.z, 12) if x then w.at = { x = x, y = y, z = z } end end
+    say(obs, string.format("SWARM: gathering at %.0f %.0f, %d swarmers", w.at.x, w.at.y, live))
+  end
+  local long = obs.tick - w.since
+  if long > 120 or long > 24 and close < 3 then
+    say(obs, string.format("SWARM over after %.0f s", long / 4))
+    w.at, w.since = nil, nil
+    return false
+  end
+  if not near(obs, w.at, 5) then go(obs, w.at) return true end
+  if memory.going then stand(obs) end
+  if obs.casting_spell and obs.casting_spell ~= 0 then return true end
+  for _, name in ipairs(AT_MANY[obs.class] or {}) do
+    local ok = not (name == "Hellfire" and obs.health < obs.max_health * 0.6)
+    if ok and camp.known(name) and camp.press(obs, name, name == "Multi-Shot" and nearest and nearest.guid or nil) then return true end
+  end
+  if role ~= "healer" and nearest and (nearest.distance or 99) < 30 then combat.fight(obs, nearest) return true end
+  return role ~= "healer"
+end
+
 local function aloft(obs, foes, orders)
   -- A boss up in the air (Ayamiss until 70%): no blade reaches her, so whoever shoots or casts is
   -- at her and at nothing else but her larva, and the blades take what she sends down. All on her
@@ -2207,6 +2254,7 @@ local function aloft(obs, foes, orders)
     end
     if memory.air ~= up.guid then memory.air = up.guid say(obs, string.format("%s is in the air: %s", up.name or "the boss", blade and "her swarm for me" or "at her")) end
     if blade then
+      if not (small and data.idle[small.entry]) and swarm_time(obs, foes, up) then return true end
       if small then if memory.going then stand(obs) end combat.fight(obs, small) return true end
       -- With nothing down: at the healers' place, where her swarm goes, not under her.
       local p = orders.behind and orders.behind.x and orders.behind or post(obs, orders)
@@ -2227,6 +2275,7 @@ local function aloft(obs, foes, orders)
       combat.fight(obs, larva)
       return true
     end
+    if swarm_time(obs, foes, up) then return true end
     local at = small or up
     -- She hangs twenty-seven yards up: from twenty-six yards off along the ground she is thirty-seven
     -- away, and from right under her still twenty-seven, one more than the reach at which a caster
@@ -4555,14 +4604,27 @@ local function follow(obs, foes)
         end
         -- The one she looks at is whom she shoots: the first two healers are his alone, the others
         -- take him when he is below six tenths.
+        -- One laid at her altar cannot act (a healer lay there 59 seconds and cast nothing, 03:57):
+        -- the two are the first two healers who live and are not laid down, and the next says so.
+        local turn, have = 0, grouped()
+        for i, name in ipairs(data.healers) do
+          if i < HEALER then
+            local h = have[name] and allies.find(obs, have[name])
+            if h and not h.dead and not camp.aura(h.guid, "Paralyze") then turn = turn + 1 end
+          end
+        end
+        local mine = turn < 2
+        if mine and HEALER > 2 and memory.took_over ~= up.guid then memory.took_over = up.guid say(obs, "one of the two on whom she shoots is dead or laid at her altar: I take over") end
+        if not mine then memory.took_over = nil end
         local shot = up.target and allies.find(obs, up.target)
         if shot and not shot.dead and (shot.distance or 99) < 38 then
           local hp = shot.health / math.max(shot.max_health, 1)
-          if memory.shot ~= shot.guid then memory.shot = shot.guid say(obs, string.format("she shoots %s: %s", shot.name or "one of ours", HEALER <= 2 and "mine to heal" or "mine below six tenths")) end
+          if memory.shot ~= shot.guid then memory.shot = shot.guid say(obs, string.format("she shoots %s: %s", shot.name or "one of ours", mine and "mine to heal" or "mine below six tenths")) end
           if obs.casting_spell and obs.casting_spell ~= 0 then return end
-          if (HEALER <= 2 or hp < 0.6) and hp < 0.75 and press_one(obs, BIG[obs.class], shot.guid) then return end
-          if HEALER <= 2 and hp < 0.95 and press_one(obs, SMALL[obs.class], shot.guid) then return end
+          if (mine or hp < 0.6) and hp < 0.75 and press_one(obs, BIG[obs.class], shot.guid) then return end
+          if mine and hp < 0.95 and press_one(obs, SMALL[obs.class], shot.guid) then return end
         end
+        if not mine and swarm_time(obs, foes, up) then return end
         if mend(obs, o) then return end
         return stand(obs)
       end

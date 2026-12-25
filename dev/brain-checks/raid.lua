@@ -3598,6 +3598,10 @@ do
   local was = wb.cast_at
   wb.cast_at = function() rained = true return true end
   include("combat").fight = function(_, u) at[u.guid] = (at[u.guid] or 0) + 1 return true end
+  -- This swarm has been about for a while: chasing it one by one is what lost the fight. One that
+  -- has just come down together is the opposite case, and is gathered for (below).
+  memory.swarm = { boss = "ayamiss", seen = {}, seen_at = -100 }
+  for i = 1, 8 do memory.swarm.seen["swarm" .. i] = -100 end
   for tick = 1, 16 do
     memory.now = tick / 4
     on_message("maldan", "rs fight 509 -9690 1548 21 swarm1 -9690 1548 21 -9690 1548 21 g1 none")
@@ -3621,6 +3625,26 @@ do
   for _, t in ipairs(said) do if string.find(t, "^AIR ") then line = t end end
   -- Nothing has launched in this scene (no press is answered): the line says that, not "on her".
   expect(line and string.find(line, "at her, nothing launched", 1, true), "and says what has happened, not what is meant", line)
+  -- The same eight, seen now for the first time: come down together, they are gathered for at the
+  -- point under her, and nobody is at her for those seconds.
+  memory.swarm, at.ayamiss = nil, 0
+  for tick = 17, 24 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 509 -9690 1548 21 swarm1 -9690 1548 21 -9690 1548 21 g1 none")
+    local units = {}
+    for i = 1, 8 do
+      local u = foe(i, "g1", 1500, 15546)
+      u.guid, u.name, u.x, u.y, u.z, u.distance = "swarm" .. i, "Hive'Zara Swarmer", -9690 + i, 1548, 21, 6 + i
+      units[i] = u
+    end
+    local her = foe(9, "g1", 100000, 15369)
+    her.guid, her.name, her.health, her.x, her.y, her.z, her.distance = "ayamiss", "Ayamiss the Hunter", 90000, -9689, 1548, 25, 14
+    units[9] = her
+    decide(look(tick, 8, { map = 509, in_combat = true, x = -9700, y = 1540, z = 21, units = units }))
+  end
+  local gathered
+  for _, t in ipairs(said) do if string.find(t, "SWARM: gathering", 1, true) then gathered = t end end
+  expect(gathered and at.ayamiss == 0, "a swarm come down together is gathered for under her", gathered)
 end
 
 if bad > 0 then error("failed: " .. bad) end
