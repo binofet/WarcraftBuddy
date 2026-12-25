@@ -699,7 +699,9 @@ M.too_far = too_far   -- for dev/brain-checks/leave_zone.lua
 -- Tarren Mill for Brill, 2,591 yd: travel.lua found the straight way to
 -- cross ground of 41, tried three ways round, and refused it within two
 -- seconds (25 Dec 00:00). `mem` keeps whether the point is passed. True
--- while walking to it.
+-- while walking to it. The point is taken when the place is nearer from it,
+-- or when going by it is under twice the straight way: Tarren Mill's point
+-- on the road west is further from Brill than the town is, and still the way.
 local function out_by_via(obs, side, target, mem)
   if mem.via_done then return false end
   local gap = math.sqrt((target.x - obs.x) ^ 2 + (target.y - obs.y) ^ 2)
@@ -707,7 +709,8 @@ local function out_by_via(obs, side, target, mem)
     local v = hub.via
     if v and v.map == obs.map and hub.map == obs.map and target.map == obs.map and
        math.abs(hub.x - obs.x) < 1500 and math.abs(hub.y - obs.y) < 1500 and
-       math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < gap - 300 then
+       (math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < gap - 300 or
+        math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) + math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < 2 * gap) then
       if walk(obs, v, 40) == "going" then return true end
       break
     end
