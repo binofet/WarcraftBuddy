@@ -25,6 +25,14 @@ bad=0
 cc -O1 -I "$lua" "$here/globals.c" $(ls "$lua"/*.c | grep -v -e '/lua\.c$' -e '/luac\.c$') -o "$t/globals" -lm 2>/dev/null || exit 2
 if "$t/globals" $(find "$B" -name '*.lua') > "$t/out" 2>&1; then echo "ok    no undeclared names"
 else echo "FAIL  undeclared names"; head -12 "$t/out"; bad=1; fi
+# dungeon/party.lua keeps room under Lua's 200 local names: a copy with ten more must still compile.
+mkdir "$t/room" && cp -r "$B/." "$t/room/" && python3 - "$t/room/dungeon/party.lua" <<'P'
+import sys
+s=open(sys.argv[1]).read(); i=s.index('\nfunction decide(obs)')
+open(sys.argv[1],'w').write(s[:i]+'\n'+''.join('local room_%d = 0\n'%k for k in range(10))+s[i:])
+P
+if "$t/runner" "$here/locals_room.lua" "$t/room" > "$t/room.out" 2>&1; then echo "ok    party.lua has room for ten more local names"
+else echo "FAIL  party.lua has room for ten more local names"; head -3 "$t/room.out"; bad=1; fi
 # Eight at a time, reported in the order written; a check's own output and exit code are kept apart.
 n=0
 check() {   # check <name> <script>
