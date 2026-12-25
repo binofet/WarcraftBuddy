@@ -30,6 +30,7 @@
 -- game's own post. A parcel is paid for only when it matches an order of ours:
 -- the sender, the thing, the count, and no more than the price agreed.
 local M = {}
+local protect = include("keep")          -- `keep` here is the store being saved
 
 local TICKS = 4
 local HOUR = 3600
@@ -502,7 +503,7 @@ function M.shop(obs, a)
   s.listed = obs.time
   local goods = {}
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
-    if r.makes and (a.made[r.makes] or 0) > 0 and (M.GOODS[r.makes] or piece(r.makes)) then
+    if r.makes and (a.made[r.makes] or 0) > 0 and (M.GOODS[r.makes] or piece(r.makes)) and not protect.keep(obs, { entry = r.makes }) then
       local free = math.min(a.made[r.makes], count_of(obs, r.makes)) - promised(s, r.makes)
       local price = free > 0 and M.price(r.makes, r, a.grows)
       if price then
@@ -537,6 +538,8 @@ local function take_order(s, peer, entry, count, most, guid, place)
   if not good then return no("none in stock") end
   -- Where a stack can be cut, what is left is sold, however little: 14 of 73 orders in an hour were refused for
   -- the lot on the board, while stock stood there (24 Dec).
+  -- The last of it went to another a moment ago: said as it is (23 of 25 refusals in an hour read "fewer than a stack", 24 Dec).
+  if good.stock < 1 then return no("sold out") end
   if n < (wb.split and 1 or good.lot) then return no("fewer than a stack") end
   if good.price > most then return no("the price has risen") end
   s.jobs[#s.jobs + 1] = { to = peer, entry = entry, count = n, price = good.price, at = now(s), guid = guid, place = place }

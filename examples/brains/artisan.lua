@@ -32,6 +32,7 @@ local M = {}
 
 local combat = include("combat")
 local work = include("artisan_work")
+local protect = include("keep")
 local hunt = include("artisan_hunt")
 local supply = include("supply")
 -- A policy that remembers deadly ground sets this: function(obs, place) -> true where we do not go to work.
@@ -396,7 +397,7 @@ local function own_up(obs, s)
   local held = work.counts(obs)
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
     local g = r.makes and supply.GOODS[r.makes]
-    if g then
+    if g and not protect.keep(obs, { entry = r.makes }) then
       local better = 0
       for _, o in pairs(supply.GOODS) do if o[1] == g[1] and o[2] > g[2] and o[2] <= obs.level then better = better + 1 end end
       if better >= 2 and (held[r.makes] or 0) > (s.made[r.makes] or 0) and not s.brew then
