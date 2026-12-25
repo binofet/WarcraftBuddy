@@ -716,11 +716,23 @@ local function out_by_via(obs, side, target, mem)
   local gap = math.sqrt((target.x - obs.x) ^ 2 + (target.y - obs.y) ^ 2)
   for _, hub in ipairs(side.hubs or {}) do
     local v = hub.via
+    -- A point that says which places it serves (via.north_of: those with a
+    -- greater x) is taken for these and no others. Measured by distance alone,
+    -- Tarren Mill's was skipped for the tower from 350 yd east of the town
+    -- (Duntok, 12,500 idle ticks in the hour to 06:57) and taken for Kargath,
+    -- far south (Dunnus, ten minutes the wrong way, 25 Dec 06:34).
+    local serves
+    if v and v.north_of then
+      -- And only from the town's side: nearer the town than the point is.
+      serves = target.x > v.north_of and
+               (hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2 < (hub.x - v.x) ^ 2 + (hub.y - v.y) ^ 2
+    elseif v then
+      serves = math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < gap - 300 or
+               math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) + math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < 2 * gap
+    end
     if v and v.map == obs.map and hub.map == obs.map and target.map == obs.map and
        math.abs(hub.x - obs.x) < 1500 and math.abs(hub.y - obs.y) < 1500 and
-       math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) > 400 and
-       (math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < gap - 300 or
-        math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) + math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < 2 * gap) then
+       math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) > 400 and serves then
       -- A point before it (via.first), for those who would reach the way
       -- point by worse ground than the town does: from south of Tarren Mill
       -- the client's route to the road point runs through Southshore, whose
