@@ -537,7 +537,20 @@ local function no_way_on_foot(obs, place, why)
     -- to (Thrall, 2026-12-25 02:21: the Alliance five, shopped in
     -- Ironforge, set off for the Scarlet Monastery across the other side's
     -- land). Ten minutes; then it is walked, said once.
-    if not c.no and out and out.map == obs.map and straight > 1500 and
+    -- Where the row names an inn to bind at before the run, the walk from
+    -- that inn is the party's own: the limit is 200 yards past the farthest
+    -- such inn on the door's map (Thrall, 2026-12-25 03:14: a five placed
+    -- at Ratchet's inn binds and walks the 1,480 yards to the Caverns).
+    local far_limit = 1500
+    local inns = type(here.hearth_out) == "table" and here.hearth_out.inn
+    if type(inns) == "table" and out and (out.meet or out.door) then
+      for _, p in pairs(inns) do
+        if type(p) == "table" and p.map == out.map and type(p.x) == "number" and type(p.y) == "number" then
+          far_limit = math.max(far_limit, field.gap({ x = p.x, y = p.y }, { x = (out.meet or out.door).x, y = (out.meet or out.door).y }) + 200)
+        end
+      end
+    end
+    if not c.no and out and out.map == obs.map and straight > far_limit and
        ((out.door and field.gap(place, out.door) < 3) or (out.meet and field.gap(place, out.meet) < 3)) then
       local fa = memory.far_ask
       if type(fa) ~= "table" or fa.key ~= key or type(fa.since) ~= "number" or obs.tick < fa.since or obs.tick - fa.since > 7200 then
@@ -545,7 +558,7 @@ local function no_way_on_foot(obs, place, why)
         memory.far_ask = fa
       end
       if obs.tick - fa.since < 2400 then
-        c.no = string.format("%.0f yards off, over 1500: a placement, not a walk; in ten minutes we walk it", straight)
+        c.no = string.format("%.0f yards off, over %.0f: a placement, not a walk; in ten minutes we walk it", straight, far_limit)
       elseif not fa.said then
         fa.said = true
         say(obs, string.format("not placed in ten minutes: walking the %.0f yards to %s", straight, tostring(here.name or party.instance)))

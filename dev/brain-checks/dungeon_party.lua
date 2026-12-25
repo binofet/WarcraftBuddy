@@ -523,7 +523,7 @@ do
       decide(o)
     end
     local n = 0
-    for _, l in ipairs(said) do if string.find(l, "over 1500: a placement, not a walk", 1, true) and string.find(l, "PLACE US ragdan", 1, true) then n = n + 1 end end
+    for _, l in ipairs(said) do if string.find(l, ": a placement, not a walk", 1, true) and string.find(l, "PLACE US ragdan", 1, true) then n = n + 1 end end
     return n
   end
   local n = door_at(2000)

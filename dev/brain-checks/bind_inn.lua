@@ -84,4 +84,18 @@ do
   e = scene({ home = SEP, memory = { inn_go = { run = 0, since = 1 } }, at = { x = INN.x + 1700, y = INN.y, z = door.z } })
   expect(not has("no trip") and moves[#moves] and math.abs(moves[#moves].x - INN.x) < 2, "under way and 1,700 yards off: the trip goes on", table.concat(said, " | "))
 end
+-- 9. Bound at Ratchet's inn (an Alliance five) and standing there, the door
+-- 1,480 yards off: walked, not asked for; 1,800 yards off is asked for.
+do
+  local RAT = { x = -1050.0, y = -3664.8, z = 24.0 }
+  local door = include("instances").instances.wc.outside.meet
+  local gap = math.sqrt((RAT.x - door.x) ^ 2 + (RAT.y - door.y) ^ 2)
+  local by = { x = RAT.x - 20, y = RAT.y - 90, z = RAT.z }
+  gap = math.sqrt((by.x - door.x) ^ 2 + (by.y - door.y) ^ 2)
+  e = scene({ home = { map = 1, x = INN.x, y = INN.y }, at = by })
+  expect(gap > 1520 and not has("a placement, not a walk") and moves[#moves] ~= nil, string.format("by Ratchet's inn, %.0f yards from the door: walked", gap),
+         table.concat(said, " | "))
+  e = scene({ home = { map = 1, x = INN.x, y = INN.y }, at = { x = RAT.x - 150, y = RAT.y - 300, z = RAT.z } })
+  expect(has("a placement, not a walk"), "300 yards beyond it: a placement asked", table.concat(said, " | "))
+end
 if bad > 0 then error("failed: " .. bad) end
