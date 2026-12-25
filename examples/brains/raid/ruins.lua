@@ -418,9 +418,10 @@ function M.crystals(obs, boss, stop, how)
     -- seconds of weakness left, waiting for eight, and was dead a second too soon (25 Dec 13:26:11).
     local hurt = gap < M.USE and obs.health and obs.max_health and obs.health < obs.max_health * 0.7
     if hurt and weak >= 8 or (gap < M.USE or early or due) and weak < 8 then early = true else early = false end
-    -- It is five seconds of casting, and his stomp stuns who casts it: used one second before a stomp
-    -- that struck the runner, it was gone and no weakness came (25 Dec 15:34:20). With one due in
-    -- those seconds it is used before that, or when it has passed.
+    -- Its spell is five seconds of casting, by a hidden creature beside the crystal and not by who
+    -- uses it. Used one second before his stomp with him eleven yards off, it was gone and no
+    -- weakness came (25 Dec 15:34:20); whether the stomp broke that cast is not known. With one due
+    -- in those seconds it is used before that, or when it has passed.
     local stomp = gap < 26 and M.stomp(obs, boss)
     if stomp and stomp > 0 then
       if stomp <= 5.5 then

@@ -168,7 +168,7 @@ do
   memory = {}
   expect(not at(450, 35, 12), "well, with him beside it, the runner waits for eight seconds")
   expect(at(451, 35, 12, 600) == "a", "hurt, it does not wait")
-  -- His stomp stuns who casts: none is begun with one due in its five seconds.
+  -- None is begun with his stomp due in its five seconds.
   local function stomped(ago) memory = {} memory.stomp = { guid = "boss", seen = 459, at = 460 - ago * 4 } end
   stomped(27)
   expect(not at(460, 35, 6), "a stomp in three seconds: the crystal waits for it")
