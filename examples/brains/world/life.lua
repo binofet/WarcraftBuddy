@@ -1103,6 +1103,8 @@ end
 local FOES = "foesseen"
 local function sight(obs, side)
   local s = memory.life
+  -- Looked for once in two seconds, not each tick (Thrall: the tick is dear).
+  if obs.tick % 8 ~= 0 then return end
   if not (wb.post and type(obs.time) == "number") or (s.sight_at and obs.tick >= s.sight_at and obs.tick - s.sight_at < 1200) then return end
   local any = false
   for _, u in ipairs(obs.units) do if u.is_player and u.hostile and not u.dead then any = true break end end

@@ -96,11 +96,16 @@ end
 local CLOSE, WARY = 40, 2400
 function M.close(obs, walk)
   local b = store()
-  for _, unit in ipairs(obs.units) do
-    if unit.is_player and unit.hostile and not unit.dead then b.foe_at = obs.tick break end
+  -- Alone: nothing to keep with, and nothing looked at. The look for enemy
+  -- players is once in two seconds, not each tick (Thrall: the tick is dear).
+  if #obs.party == 0 then b.closing = nil return false end
+  if obs.tick % 8 == 0 then
+    for _, unit in ipairs(obs.units) do
+      if unit.is_player and unit.hostile and not unit.dead then b.foe_at = obs.tick break end
+    end
   end
   if not b.foe_at or obs.tick < b.foe_at or obs.tick - b.foe_at > WARY then return false end
-  if #obs.party == 0 or obs.in_combat or obs.dead or obs.ghost then return false end
+  if obs.in_combat or obs.dead or obs.ghost then return false end
   local lead
   for _, m in ipairs(obs.party) do
     if m.online and not m.dead and m.guid and m.x and m.distance and m.distance < FAR and
