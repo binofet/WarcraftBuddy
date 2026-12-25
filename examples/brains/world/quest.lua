@@ -1446,6 +1446,8 @@ local function way_passes(obs, goal)
   if not route then
     if no and string.find(no, "planning", 1, true) then return nil end
     if no == nil then return true end                -- unknown, as travel's judge: the walk's business
+    -- Our height is only a guess at its: travel.to tries others.
+    if not goal.z and string.find(no, "not on walkable", 1, true) then return true end
     return false, "no way there (" .. tostring(no) .. ")"
   end
   local ax, ay, walked, at = obs.x, obs.y, 0, 60
@@ -1663,7 +1665,7 @@ local function round(obs, go)
     q.goal = goal
     if goal and goal.complete and not q.trip then
       local d = apart(goal, obs)
-      local passes, why = true, nil
+      local passes, why, spot = true, nil, nil
       -- Takers known, none within 600 yd of the point on this map: they
       -- stand on another continent (Dunbel, Barrens, three times to
       -- -667 -2491 with four of Silverpine's quests: nobody took them).
@@ -1672,11 +1674,18 @@ local function round(obs, go)
         for _, who in ipairs(wb.quest_givers and wb.quest_givers(goal.quest) or {}) do
           if who.ender then listed = true end
         end
-        if listed and not ender_spot(obs, { goal.quest }, goal.x, goal.y) then
+        spot = ender_spot(obs, { goal.quest }, goal.x, goal.y)
+        if listed and not spot then
           passes, why = false, "its taker is not near that point on this map"
         end
       end
-      if d > TRIP_FROM and passes then passes, why = way_passes(obs, goal) end
+      -- A quest's marker on the map has no height, its taker has: the way is
+      -- asked to where the taker stands. Elnsyn (20) held five finished quests
+      -- and began no trip: at the Wetlands' height the place for quest 310, 397
+      -- yd up in Dun Morogh, is under the mountain (25 Dec).
+      if d > TRIP_FROM and passes then
+        passes, why = way_passes(obs, spot and not goal.z and { map = goal.map, x = spot.x, y = spot.y, z = spot.z } or goal)
+      end
       -- A long way takes the planner a while: up to half a minute (Dunbel's
       -- 2,188 yd to the Control Console was still planned after five
       -- seconds, and was rested four hours for it). Still planned then: ten
