@@ -26,8 +26,15 @@ local function scene(opt)
     spawns = function() return { { x = 1900, y = -700, z = 50 } } end }, { __index = function() return none end })
   memory = { shop = false }
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  -- The priest knows Resurrection unless the case says not.
+  do
+    local camp = include("camp")
+    local known = camp.known
+    camp.known = function(name) if name == "Resurrection" then return not opt.no_spell and 2006 or nil end return known(name) end
+  end
   on_input("instance smarm")
   memory.woke = "used"
+  if opt.shape then memory.no_raise = "x" end
   if opt.shape then memory.died, memory.lies_by, memory.apart = { tick = 1, by = "x" }, "x", { degdan = { since = "x" } } end
   for tick = 1, opt.ticks or 120 do
     local ghost = opt.ghost_from and tick >= opt.ghost_from
@@ -92,6 +99,16 @@ scene({ healer = true, who = "Degmir", off = 1435, ticks = 900 })
 expect(not told_has("degdan: release"), "under four minutes of it: no word", table.concat(told, " | "))
 scene({ healer = true, who = "Degmir", off = 140, ticks = 1100 })
 expect(not told_has("degdan: release"), "dead 140 yards off: no word, the raiser goes", table.concat(told, " | "))
+-- A priest who knows no Resurrection: the dead one beside it is told to release at once, once, and why.
+scene({ healer = true, who = "Degmir", no_spell = true, ticks = 60 })
+n = 0
+for _, t in ipairs(told) do if t == "degdan: release" then n = n + 1 end end
+expect(n == 1 and has("release, degdan: we know no Resurrection to raise you with"), "a priest with no Resurrection: the word at once, once, said why",
+       n .. " | " .. table.concat(said, " | "))
+do
+  local ok, err = pcall(scene, { healer = true, who = "Degmir", no_spell = true, ticks = 60, shape = true })
+  expect(ok, "the same with marks of another shape: no error", tostring(err))
+end
 do
   local ok, err = pcall(scene, { level = 61, shape = true })
   expect(ok, "marks of another shape: no error", tostring(err))
