@@ -672,6 +672,13 @@ function go(obs, place, why)
   -- 23:41:01, "going to them": 76 errors from raw_move_to, the leader
   -- standing three minutes).
   if type(place.z) ~= "number" then place = { x = place.x, y = place.y, z = obs.z } end
+  -- A place behind a gap in the walking map (a trainer below the mage tower
+  -- of Stormwind): by the gap (gaps.lua).
+  if here and obs.map ~= here.map then
+    local by, hold = include("gaps").by(obs, place, say)
+    if hold then memory.waited = obs.tick return end
+    if by then place, why = by, "by the gap" end
+  end
   note_flip(obs, place, why)
   -- The last order anywhere, for the stall line (note_flip keeps only those
   -- inside; dga 09:22, a minute's stalls above Gnomeregan's door said "no
@@ -7196,6 +7203,11 @@ function follow(obs, foes, role)
         return
       end
     end
+  end
+  -- The leader through a portal of the town, or back out of it: after him.
+  if leader and leader.distance > 9 and obs.map ~= here.map then
+    local by, hold = include("gaps").by(obs, leader, say)
+    if by or hold then return go(obs, leader) end
   end
   if leader then
     if leader.distance > 9 and not obs.moving then wb.approach(leader.guid, 5) end
