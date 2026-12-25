@@ -241,6 +241,8 @@ expect('6 enemies' in text and 'Deviate Viper' in text and '48 seconds' in text 
 expect("Heala the healer's mana right now: low." in text and 'No loot is known of' in text, 'and the healer\'s mana as a word, and that no loot is known', text)
 R = p.asked[0][3][0]['content']
 expect('are all you know' in R and 'what you or anyone did in the fight' in R and SPELL[p.asked[0][0]] not in R, 'the rules: the facts are all it knows, what was done in the fight is not for saying, and no spell is offered', R)
+expect('"again"' in R and '"as always"' in R, 'the rule on history names "again" and "as always"', R)
+expect(not [l for ls in B.EXAMPLES.values() for l in ls if re.search(r'\b(again|always|another|usual)\b', l, re.I)], 'and no example line breaks it')
 expect('Lines of the right shape' in R and ('Orla' in R or 'Grimtooth' in R), 'with two or three lines of the right shape for this kind of event', R)
 expect('talk, not fact' in p.asked[1][3][1]['content'], 'the answerer gets the first line marked as talk')
 expect(len(said(p)) == 2, 'feeling and boasting pass', said(p))
