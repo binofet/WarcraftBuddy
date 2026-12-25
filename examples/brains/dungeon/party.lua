@@ -1090,6 +1090,15 @@ local function release_word(obs)
     else
       apart[peer] = nil
     end
+    -- One who lies dead by a creature far above us (its own word, "by",
+    -- within the last half minute): we cannot come, and say so.
+    local lies = type(memory.lies_by) == "table" and memory.lies_by[peer]
+    if type(h) == "table" and h.dead and type(lies) == "table" and type(lies.time) == "number" and obs.time >= lies.time and obs.time - lies.time < 30 and
+       not lies.told then
+      lies.told = true
+      wb.tell(peer, "release")
+      say(obs, string.format("release, %s: your body lies by %s (level %s), far above us, I cannot come", peer, tostring(lies.name), tostring(lies.level)))
+    end
   end
 end
 
@@ -1134,6 +1143,37 @@ local function recover(obs)
     -- Owner's rule: no release while a living raiser can bring us back,
     -- unless the healer or the leader says so (dgh SFK 2026-12-23 22:50:
     -- the tank released after two quiet minutes with the priest alive).
+    -- Outside, dead within 60 yards of a living creature far above us
+    -- (eight levels or more): no raiser can come there, and a body walked
+    -- back to stands up in its reach. The owner's rule stands: the dead one
+    -- does not release by itself. After twenty seconds it tells the party
+    -- who it lies by ("by <level> <name>", every ten seconds), and the
+    -- healer (or, the healer dead, the leader) answers with the word to
+    -- release (release_word); released by any way, the ghost takes the
+    -- spirit healer and not the walk back. (The Alliance five's tank,
+    -- 2026-12-25 08:08:13 to 08:15: dead in the Bulwark by High Executor
+    -- Derrington, level 61, "waiting to be raised, a raiser lives", the
+    -- priest 140 yards off and rightly not coming; seven minutes.) Not the
+    -- owner's party.
+    if here and obs.map ~= here.map and not party.escort and type(obs.level) == "number" and waited > 80 then
+      local by
+      for _, u in ipairs(obs.units) do
+        if field.real(u) and type(u.level) == "number" and u.level >= obs.level + 8 and type(u.distance) == "number" and u.distance < 60 then by = u end
+      end
+      if by then
+        if memory.died.by ~= true then
+          memory.died.by = true
+          say(obs, string.format("dead by %s (level %d), far above our %d: no raiser can come here; telling the party", by.name or tostring(by.entry), by.level, obs.level))
+        end
+        if obs.tick % 40 == 0 then
+          for _, name in ipairs(party) do
+            if name ~= me then wb.tell(name, string.format("by %d %s", by.level, by.name or tostring(by.entry))) end
+          end
+        end
+        -- A leader dead with no healer alive to say it says it itself: the rule's own "or the leader".
+        if leading and not raiser then memory.died.told = me end
+      end
+    end
     if raiser and not memory.died.told then
       if not memory.died.said then
         memory.died.said = true
@@ -1157,6 +1197,7 @@ local function recover(obs)
     died.best, died.best_at, died.healer, died.asked = nil, nil, nil, nil
   end
   died.seen = obs.tick
+  if died.by == true then died.healer = true end   -- the body lies by one far above us: not walked back to
   if died.healer then
     for _, unit in ipairs(obs.units) do
       if unit.spirit_healer then
@@ -5758,11 +5799,21 @@ local lead   -- with `keep_off`, which only it uses, in a block of their own: Lu
 do
 local function keep_off(obs)
   if type(obs.level) ~= "number" then return false end
+  -- With several, the way out is away from all of them together, the near
+  -- ones counting most: away from the nearest alone, between two, is toward
+  -- the other and back (the Alliance five's tank, up from his body in the
+  -- Bulwark, 2026-12-25 08:19:27 to 08:19:37: "Werg Thickblade (level 55)
+  -- 59 yards off" and "Alexi Barov (level 60) 56 yards off" by turns, eight
+  -- lines in ten seconds, standing between them).
   local worst
+  local n, ax, ay = 0, 0, 0
   for _, u in ipairs(obs.units or {}) do
     if field.real(u) and type(u.distance) == "number" and u.distance < 100 and type(u.x) == "number" and type(u.y) == "number" and
-       (type(u.level) ~= "number" or u.level <= 0 or u.level >= obs.level + 8) and (not worst or u.distance < worst.distance) then
-      worst = u
+       (type(u.level) ~= "number" or u.level <= 0 or u.level >= obs.level + 8) then
+      if not worst or u.distance < worst.distance then worst = u end
+      local ux, uy = obs.x - u.x, obs.y - u.y
+      local ud = math.max(math.sqrt(ux * ux + uy * uy), 1)
+      n, ax, ay = n + 1, ax + ux / (ud * ud), ay + uy / (ud * ud)
     end
   end
   if not worst then return false end
@@ -5787,14 +5838,17 @@ local function keep_off(obs)
   -- three times in four seconds (dga and High Executor Derrington,
   -- 2026-12-25 08:01:50 to 08:01:54).
   local k = memory.keep_off
-  if type(k) ~= "table" or k.guid ~= worst.guid or type(k.at) ~= "number" or obs.time < k.at or obs.time - k.at > 60 then
+  if type(k) ~= "table" or type(k.at) ~= "number" or obs.time < k.at or obs.time - k.at > 60 or (n == 1 and k.guid ~= worst.guid) then
     memory.keep_off = { guid = worst.guid, at = obs.time }
-    say(obs, string.format("%s (level %s) %.0f yards off, far above our %d: away from it, then on", worst.name or tostring(worst.entry),
-                           type(worst.level) == "number" and worst.level > 0 and tostring(worst.level) or "?", worst.distance, obs.level))
+    say(obs, string.format("%s (level %s) %.0f yards off%s, far above our %d: away from %s, then on", worst.name or tostring(worst.entry),
+                           type(worst.level) == "number" and worst.level > 0 and tostring(worst.level) or "?", worst.distance,
+                           n > 1 and string.format(" and %d more such within 100", n - 1) or "", obs.level, n > 1 and "them" or "it"))
   end
-  local dx, dy = obs.x - worst.x, obs.y - worst.y
+  local dx, dy = ax, ay
   local d = math.sqrt(dx * dx + dy * dy)
-  if d < 0.5 then dx, dy, d = 1, 0, 1 end
+  -- Ringed evenly, the pulls cancel: away from the nearest then.
+  if d < 0.002 then dx, dy = obs.x - worst.x, obs.y - worst.y d = math.sqrt(dx * dx + dy * dy) end
+  if d < 0.0005 then dx, dy, d = 1, 0, 1 end
   go(obs, { x = obs.x + dx / d * 60, y = obs.y + dy / d * 60, z = obs.z }, "away from what is far above us")
   return true
 end
@@ -6902,6 +6956,13 @@ function on_message(peer, text)
      type(memory.heard[peer]) == "table" and memory.heard[peer].role == "healer") then
     if type(memory.died) == "table" then memory.died.told = peer end
     wb.log(string.format("DG %.1f told to release by %s", memory.now or 0, peer))
+    return
+  end
+  if words[1] == "by" and party and tonumber(words[2]) then
+    if type(memory.lies_by) ~= "table" then memory.lies_by = {} end
+    local was = memory.lies_by[peer]
+    memory.lies_by[peer] = { level = tonumber(words[2]), name = table.concat(words, " ", 3), time = memory.now or 0,
+                             told = type(was) == "table" and type(was.time) == "number" and (memory.now or 0) - was.time < 30 and was.told or nil }
     return
   end
   if words[1] == "hi" then

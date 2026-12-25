@@ -41,6 +41,10 @@ expect(camp.start_lacks(o) == "-", "free slots not told: no error, nothing", cam
 -- pet call at all, nothing.
 local h = obs(10) h.class = 3
 rawset(wb, "pet", function() return nil end)
+rawset(wb, "spell_count", function() return 0 end)
+expect(camp.start_lacks(h) == "-", "a hunter, no pet, Tame Beast not known: nothing to wait for", camp.start_lacks(h))
+rawset(wb, "spell_count", function() return 1 end)
+rawset(wb, "spellbook", function() return { { id = 1515, name = "Tame Beast", level = 10 } } end)
 expect(camp.start_lacks(h) == "h", "a hunter, no pet: h", camp.start_lacks(h))
 rawset(wb, "pet", function() return "f140000000000001" end)
 expect(camp.start_lacks(h) == "-", "a hunter with its pet out: nothing", camp.start_lacks(h))

@@ -157,6 +157,19 @@ do
   expect(n == 0 and last and last.x < -440.1, "150 yards off: the walk as ever", n .. " " .. tostring(last and last.x))
   local ok, n2 = pcall(giant, 29, 50, "x")
   expect(ok and n2 == 1, "a mark of another shape in memory: no error", tostring(n2))
+  -- Two of them, one west at 50 yards and one north at 50: away from both
+  -- (south-east), said once, not from each in turn.
+  do
+    local ok = pcall(giant, 29, 50, nil, false, function(o)
+      o.units[2] = { guid = "F130004A1B000002", entry = 18734, name = "Another", hostile = true, dead = false, is_player = false, health = 90000, max_health = 90000,
+                     level = 29, distance = 50, x = o.x, y = o.y + 50, z = o.z, unit_flags = 0 }
+    end)
+    local c = 0
+    for _, l in ipairs(said) do if string.find(l, "far above our 20", 1, true) then c = c + 1 end end
+    local m = moves[#moves]
+    expect(ok and c == 1 and m and m.x > -440.1 + 30 and m.y < -2214.2 - 30, "two of them, west and north: away from both, said once",
+           tostring(ok) .. " " .. c .. " " .. tostring(m and m.x) .. " " .. tostring(m and m.y))
+  end
   -- A smith it stands by is set aside (dga walked 1,110 yards to the
   -- Bulwark's, 2026-12-25 07:57:29); one 400 yards from it is kept.
   local function smith_by(gap, shape)

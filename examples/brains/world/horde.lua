@@ -14,6 +14,7 @@ local life = include("life")
 include("ride").allow = true
 include("ride").side = "horde"
 local quest = include("quest")
+quest.far_work = true          -- with nothing nearer to do, to work up to 4,000 yd off
 local travel = include("travel")
 
 -- Towns with quests, and the levels they are for. Every one was checked to be

@@ -1205,8 +1205,17 @@ local function worked_out(obs, side, stalled)
       -- this hour: Dunzin, 27, stalled in the Barrens, was taken to Tarren
       -- Mill while four of ours were leaving it, and made its home there (25
       -- Dec 05:50).
-      elseif not M.sighted(obs, hub) and ride.route(obs, hub) and (not there_best or fit(hub) < there_best) then
-        there_best, there_hub = fit(hub), hub
+      elseif (not there_best or fit(hub) < there_best) and ride.route(obs, hub) then
+        if not M.sighted(obs, hub) then there_best, there_hub = fit(hub), hub
+        elseif not here_best or fit(hub) <= here_best then
+          -- Said once an hour a town, to count whom this holds back (Thrall).
+          local said = memory.life.passed_over or {}
+          memory.life.passed_over = said
+          if not said[hub.name] or obs.tick < said[hub.name] or obs.tick - said[hub.name] >= 14400 then
+            said[hub.name] = obs.tick
+            wb.log(string.format("no ride to %s: one of ours saw an enemy player by it this hour", hub.name))
+          end
+        end
       end
     end
   end
