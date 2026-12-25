@@ -631,6 +631,11 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
   return true;
 }
 
+void World::note_cast(const CastEvent& e) {
+  if (casts_.size() >= 384) casts_.erase(casts_.begin(), casts_.begin() + 128);
+  casts_.push_back(e);
+}
+
 void World::begin_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, uint32_t cast_time_ms,
                        uint64_t now_ms) {
   if (Entity* e = find_mutable(guid)) {
@@ -638,6 +643,7 @@ void World::begin_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, uint32_t 
     e->casting_wire_id = wire_id;
     e->casting_until_ms = now_ms + cast_time_ms;
   }
+  note_cast({CastEvent::started, now_ms, guid, spell, wire_id, cast_time_ms});
   if (listener_)
     listener_->on_cast({CastEvent::started, now_ms, guid, spell, wire_id, cast_time_ms});
 }
@@ -650,6 +656,7 @@ void World::end_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, bool launch
     e->casting_wire_id = 0;
     e->casting_until_ms = 0;
   }
+  if (launched) note_cast({CastEvent::launched, now_ms, guid, spell, wire_id, 0});
   if (listener_)
     listener_->on_cast({launched ? CastEvent::launched : CastEvent::failed, now_ms, guid, spell,
                         wire_id, 0});

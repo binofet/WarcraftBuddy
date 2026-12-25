@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """One inference process that advises any number of characters.
 
-    serve.py <policy.pt> <dbc folder> <socket path> [--minutes 60] [--classes 8] [--idle 300]
+    serve.py <policy.pt> <dbc folder> <socket path> [--minutes 60] [--classes 8] [--idle 300] [--refusal head.pt]
     wb ctl <name> brain input advice <socket path>
 
 It takes every (Observation, Senses) datagram that has arrived, runs one
 forward pass over them and answers each with an Advice: the spell the net
 would press now if it had to press one, at whom, and how sure it is. When to
 press stays with the Lua policy. Out of a fight it advises nothing (spell 0).
+With --refusal, a second net that predicts the server's refusal of a press
+withholds advice it expects to be refused (spell 0 again; counted as withheld).
 It stops by itself after --minutes, or --idle seconds without a datagram, and
 prints its counts and timings as it goes.
 """
@@ -23,7 +25,7 @@ import torch
 
 import features
 import wbrec
-from model import Policy, sizes
+from model import Policy, Refusal, sizes
 
 BUS = struct.Struct("<IHHIQ")
 BUS_MAGIC, K_OBSERVATION, K_ADVICE = 0x31424257, 40, 42
@@ -33,7 +35,7 @@ OBS_MAGIC, SENSES_MAGIC = 0x3153424F, 0x31534E53
 
 
 class Adviser:
-    def __init__(self, path, dbc, classes=(), device=None):
+    def __init__(self, path, dbc, classes=(), device=None, refusal=None):
         self.device = device or ("cuda:0" if torch.cuda.is_available() else "cpu")
         saved = torch.load(path, map_location=self.device, weights_only=True)
         if saved["contract"] != wbrec.CONTRACT or saved["senses"] != wbrec.SENSES or saved["last_target"]:
@@ -45,6 +47,15 @@ class Adviser:
         self.net.eval()
         self.at_self = set(saved["at_self"])
         self.classes = list(classes or saved["classes"])
+        self.refusal, self.withheld = None, 0
+        if refusal:
+            head = torch.load(refusal, map_location=self.device, weights_only=True)
+            if list(head["names"]) != list(saved["names"]) or bool(head.get("sight", False)) != self.sight:
+                raise SystemExit("this refusal head was not trained on this policy's inputs")
+            self.refusal = Refusal(len(head["names"]), sizes=sizes(self.sight)).to(self.device)
+            self.refusal.load_state_dict(head["model"])
+            self.refusal.eval()
+            self.threshold = float(head["threshold"])
 
     def warm_up(self):
         """The first passes set up the GPU and are slow; no character should wait for them."""
@@ -68,8 +79,14 @@ class Adviser:
         buttons, targets = self.net(x)
         sure, slot = buttons[:, 1:].softmax(1).max(1)      # Given that something is pressed.
         at = targets[torch.arange(len(rows)), slot].argmax(1)
+        veto = np.zeros(len(rows), bool)
+        if self.refusal is not None:
+            veto = (self.refusal.refuse(x, slot, at).sigmoid() > self.threshold).cpu().numpy()
+            self.withheld += int(veto.sum())
         sure, slot, at = sure.cpu().numpy(), slot.cpu().numpy(), at.cpu().numpy()
         for k, row in enumerate(rows):
+            if veto[k]:
+                continue
             spell = int(s["spells"]["spell"][k, slot[k]])
             if at[k]:
                 guid = int(o["units"]["guid"][k, at[k] - 1])
@@ -85,10 +102,12 @@ def main():
     ap.add_argument("--minutes", type=float, default=60)
     ap.add_argument("--idle", type=float, default=300)
     ap.add_argument("--classes", default="")
+    ap.add_argument("--refusal", help="a refusal head (model.Refusal, with its threshold): advice it expects refused is withheld")
     args = ap.parse_args()
     torch.set_num_threads(2)
-    adviser = Adviser(args.policy, args.dbc, [int(c) for c in args.classes.split(",") if c])
+    adviser = Adviser(args.policy, args.dbc, [int(c) for c in args.classes.split(",") if c], refusal=args.refusal)
     adviser.warm_up()
+    adviser.withheld = 0
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 << 20)
     sock.bind(args.socket)       # Fails if the path is taken: never pushes another service off it.
@@ -143,12 +162,12 @@ def main():
             passes, spent, slowest = passes + 1, spent + took, max(slowest, took)
             if time.monotonic() - told > 60:
                 told = time.monotonic()
-                print(f"characters {len(seen)} passes {passes} advised {advised} bad {bad} unsent {unsent} "
+                print(f"characters {len(seen)} passes {passes} advised {advised} withheld {adviser.withheld} bad {bad} unsent {unsent} "
                       f"mean {1000 * spent / passes:.1f} ms slowest {1000 * slowest:.0f} ms cpu {time.process_time():.0f} s", flush=True)
     finally:
         sock.close()
         os.unlink(args.socket)
-        print(f"stopped: characters {len(seen)} passes {passes} advised {advised} bad {bad} unsent {unsent} "
+        print(f"stopped: characters {len(seen)} passes {passes} advised {advised} withheld {adviser.withheld} bad {bad} unsent {unsent} "
               f"mean {1000 * spent / max(passes, 1):.1f} ms slowest {1000 * slowest:.0f} ms cpu {time.process_time():.0f} s", flush=True)
 
 

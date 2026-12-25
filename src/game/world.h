@@ -191,6 +191,7 @@ class World {
     return it == threat_.end() ? nullptr : &it->second;
   }
   // A unit began a timed cast.
+  void note_cast(const CastEvent& e);
   void begin_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, uint32_t cast_time_ms, uint64_t now_ms);
   // A cast launched or failed. The unit's active cast is cleared only when
   // it is this very cast; an instant spell or a rejected second press leaves
@@ -198,6 +199,7 @@ class World {
   void end_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, bool launched, uint64_t now_ms);
   // The most recent combat lines, oldest first.
   const std::vector<CombatEvent>& combat_log() const { return combat_; }
+  const std::vector<CastEvent>& cast_log() const { return casts_; }   // Started and launched, the last few hundred.
 
   // Our own body moved: the server does not echo that back to us.
   void apply_self_move(uint64_t guid, const Vec3& position, float orientation, uint32_t flags,
@@ -226,6 +228,7 @@ class World {
   std::array<size_t, kObjectTypeCount> counts_{};
   std::vector<uint16_t> changed_;  // Scratch, reused across updates.
   std::vector<CombatEvent> combat_;
+  std::vector<CastEvent> casts_;
   Bytes inflated_;                 // Scratch, reused across packets.
   WorldListener* listener_ = nullptr;
   Stats stats_;

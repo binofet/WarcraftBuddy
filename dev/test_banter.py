@@ -17,6 +17,8 @@ def expect(ok, what, got=''):
         bad += 1
 
 
+SPELL = {'Tanka': 'Sunder Armor', 'Heala': 'Flash Heal', 'Maga': 'Frostbolt', 'Roga': 'Sinister Strike', 'Hunta': 'Arcane Shot'}
+WORDS = ['apple', 'birch', 'cedar', 'delta', 'ember', 'flint', 'grove', 'heron', 'ivory', 'jolly', 'kelp', 'lotus']
 NAMES = ['Tanka', 'Heala', 'Maga', 'Roga', 'Hunta']
 CLASS = {'Tanka': 'Warrior', 'Heala': 'Priest', 'Maga': 'Mage', 'Roga': 'Rogue', 'Hunta': 'Hunter'}
 
@@ -28,7 +30,7 @@ def party(answers=None, **cfg):
     c = {'wb': 'none', 'home': os.path.join(tmp, 'banter'), 'model': 'm', 'endpoint': 'http://127.0.0.1:1/v1', 'seconds_between_lines': 0}
     c.update(cfg)
     p = B.Party(c, 'p', {'log': logf, 'members': NAMES})
-    p.sent, p.asked, p.combat = [], [], set()
+    p.sent, p.asked, p.combat, p.mana = [], [], set(), 300
 
     def ctl(name, *args, timeout=8):
         if args[0] not in B.CTL:
@@ -37,7 +39,9 @@ def party(answers=None, **cfg):
         if args[0] == 'status':
             return 'level=20\nrace=Human\nclass=%s\n' % CLASS[name]
         if args[0] == 'obs':
-            return 'in_combat=%d rooted=0 dead=0\n' % (1 if name in p.combat else 0)
+            return 'health=1/1 power=%d/1000 (type %d)\nin_combat=%d rooted=0 dead=0\n' % (p.mana, 0 if name != 'Tanka' else 1, 1 if name in p.combat else 0)
+        if args[0] == 'spells':
+            return '3 known:\n  81 Dodge (Passive)\n  116 %s (Rank 1)\n  205 %s (Rank 2)\n  203 Unarmed\n' % ((SPELL[name],) * 2)
         if args[0] == 'chat':
             return 'seq=3\n1\t0\twhisper\tStranger\ta secret\n2\t0\tparty\tHeala\tmana\n3\t0\temote\tMaga\tcheers\n' if p.since is not None else 'seq=0\n'
         return 'sent\n'
@@ -47,7 +51,7 @@ def party(answers=None, **cfg):
     def ask(name, e, before):
         p.asked.append((name, e['kind'], before, p.messages(name, e, before)))
         if not queue:
-            return 'Line %d from %s' % (len(p.asked), name)
+            return '%s %s says %s' % (WORDS[len(p.asked) % len(WORDS)], WORDS[-len(p.asked)], name)
         a = queue.pop(0)
         if isinstance(a, Exception):
             raise a
@@ -164,12 +168,15 @@ p.queue.append({'kind': 'boss', 'who': 'Tanka', 'weight': 5, 'fact': 'x', 'at': 
 p.ask = lambda n, e, b: 'That one, big ugly ogre!'
 p.exchange(1100)
 expect(len(said(p)) == 1, 'the same words again are dropped', said(p))
-expect(B.clean('.server shutdown 1', 'Roga', 110)[0] == 'Server shutdown 1', 'a leading dot is cut', B.clean('.server shutdown 1', 'Roga', 110))
+expect(B.clean('.server shutdown now', 'Roga', 110)[0] == 'Server shutdown now', 'a leading dot is cut', B.clean('.server shutdown now', 'Roga', 110))
 expect(B.clean('/g hello', 'Roga', 110)[0] == 'G hello', 'a leading slash is cut')
 expect(B.clean('As an AI I cannot', 'Roga', 110)[0] is None, 'a line about being a model is dropped')
 expect(B.clean('<think>hm</think>\nRoga: "Nice pull."\nEMOTE cheer', 'Roga', 110) == ('Nice pull.', 'cheer'), 'thinking, the name and quotes are cut; the emote is read', B.clean('<think>hm</think>\nRoga: "Nice pull."\nEMOTE cheer', 'Roga', 110))
 expect(B.clean('Fine.\nEMOTE explode', 'Roga', 110) == ('Fine.', None), 'an emote off the list is nothing')
-expect(len(B.clean('word ' * 60, 'Roga', 110)[0]) <= 110, 'a long line is cut')
+expect(B.clean('word ' * 60, 'Roga', 110)[0] is None, 'a line too long with no sentence that fits is dropped')
+expect(B.clean('Nice pull. ' + 'word ' * 60, 'Roga', 110)[0] == 'Nice pull.', 'a line too long keeps the whole sentences that fit')
+expect(B.clean('I am at 340 mana, go easy.', 'Roga', 110, 'Tanka rolled need on Gloves.')[0] is None, 'a number the log did not give is dropped')
+expect(B.clean('An 87, lucky you.', 'Roga', 110, 'Heala won Staff with a need roll of 87.')[0] == 'An 87, lucky you.', 'a number from the event may be said')
 expect(B.clean('release now, all of you', 'Roga', 110)[0] is None, 'a line opening with a word the policies use is dropped')
 expect(B.clean('Shop: closed', 'Roga', 110)[0] is None, 'whatever its case or punctuation')
 expect(B.clean('releasing my grip on hope', 'Roga', 110)[0] == 'Releasing my grip on hope', 'another word is fine, and a line opens with a capital')
@@ -214,6 +221,52 @@ write(p, *['%s: roll won: Heala need 87 on Staff of Tests' % n for n in NAMES])
 p.tick(1010)
 expect(len(p.asked) == 2 and p.asked[0][0] != 'Heala' and p.asked[1][0] == 'Heala' and not p.queue, 'five lines of one roll: one exchange, the winner answers', [a[0] for a in p.asked])
 expect(p.led['chars']['Heala'].get('won') == ['Staff of Tests'] and 'won Staff of Tests' in p.persona('Heala'), 'and it is kept in what the winner lived', p.led['chars']['Heala'])
+
+# 12. What a viewer could check comes from the facts; feeling and opinion are free.
+p = party(answers=['A thing of beauty, that pull.', 'My pet is jealous of all of you.']); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 fight 4 size=2 of 6 plan=far first=Deviate Viper healer=100%', 'Tanka: lua: DG 60.5 big pull: 6 (pack 3, 3 near it), plan=far',
+      'Roga: lua: DG 61.0 died', 'Tanka: lua: DG 70.0 fight 4 over seconds=48.0 hp=0.30 most=6')
+p.tick(1010); p.tick(1020)
+text = p.asked[0][3][1]['content']
+expect('6 enemies' in text and 'Deviate Viper' in text and '48 seconds' in text and 'badly hurt' in text and 'Died in it: Roga.' in text, 'the facts tell the fight: size, first enemy, length, the tank at the end, who died', text)
+expect("Heala the healer's mana right now: low." in text and 'No loot is known of' in text, 'and the healer\'s mana as a word, and that no loot is known', text)
+expect('did not happen' in p.asked[0][3][0]['content'] and SPELL[p.asked[0][0]] in p.asked[0][3][0]['content'], 'the rules say what is not listed did not happen, and name the speaker\'s own spells')
+expect('talk, not fact' in p.asked[1][3][1]['content'], 'the answerer gets the first line marked as talk')
+expect(len(said(p)) == 2, 'feeling and boasting pass', said(p))
+F = 'A big pull of 6 enemies. Nobody died in it.'
+expect(B.invented('Thirty-fourty mana and climbing', F, [], False), 'a number in words that was not given is caught')
+expect(B.invented('Six at once, lovely', F, [], False) is None, 'a number in words that was given may be said')
+expect(B.invented('That one was mine, no one else', F, [], False) is None, '"one" is not a count')
+expect(B.invented('Level twenty two already', 'Hunta just reached level 22.', [], False) is None, 'twenty two is 22')
+expect(B.invented('Your voidbolt spam carried', F, ['Frostbolt', 'Fireball'], False), 'a spell that is in nobody\'s book is caught')
+expect(B.invented('My Frostbolt did the work', F, ['Frostbolt', 'Fireball'], False) is None, 'the speaker\'s own spell may be named')
+expect(B.invented('Shadow Bolt for the win', F, ['Frostbolt'], False), 'another class\'s spell is caught, two words or one')
+expect(B.invented('Good shot, that', F, [], False) is None, 'plain speech is not a spell')
+expect(B.invented('He dropped that robe though', F, [], False), 'loot nobody rolled on is caught')
+expect(B.invented('That robe dropped for me', F, [], True) is None, 'loot may be spoken of when it was rolled on')
+
+# 13. Loot rolled on reaches the facts with its winner; big pulls once in ten minutes; no subject twice running.
+p = party(); p.tick(1000)
+write(p, 'Tanka: roll won: Heala need 87 on Staff of Tests', 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+expect('Loot rolled on: Staff of Tests, won by Heala.' in p.asked[0][3][1]['content'], 'a boss down with loot: the item and its winner are facts', p.asked[0][3][1]['content'])
+p = party(); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.5 big pull: 6 (pack 3, 3 near it), plan=far')
+p.tick(1010)
+n = len(p.asked)
+write(p, 'Tanka: lua: DG 60.5 big pull: 5 (pack 3, 2 near it), plan=far')
+p.tick(1200); p.tick(1210)
+expect(n == 2 and len(p.asked) == n, 'a second big pull within ten minutes is not spoken of', len(p.asked))
+p = party(answers=['I need a drink after that.', 'SILENT', 'Out of mana again, me.', 'Fine work, all.']); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+write(p, 'Tanka: lua: DG 60.0 boss down Targorr')
+p.tick(1100)
+expect(len(said(p)) == 1 and 'leave that subject alone' in p.asked[2][3][1]['content'], 'the last exchange\'s subject again is dropped, and the model is told to leave it', said(p))
+write(p, 'Tanka: lua: DG 60.0 the healer is dry, and nothing is kept for it')
+p.prev = {'mana'}
+p.tick(1200)
+expect(len(p.asked) == 3, 'a small event on the subject just talked about is let go', len(p.asked))
 
 # 11. This program refuses to send anything else.
 p = party()

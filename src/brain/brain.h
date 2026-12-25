@@ -113,6 +113,13 @@ struct Heard {        // One line of what was said or done in earshot.
   std::string name, text;
 };
 
+struct SeenCast {     // A cast some unit began or let go, as the server told us.
+  uint32_t spell = 0;
+  bool launched = false;   // false: it began (a cast time follows); true: it went off.
+  uint32_t cast_time_ms = 0;
+  uint64_t at_ms = 0;
+};
+
 struct BookView {     // The spellbook, cooldowns and any unit's auras; more than the observation's slots hold.
   std::function<std::vector<uint32_t>()> known;
   std::function<std::vector<Heard>(uint64_t)> heard;    // Lines after that sequence number, oldest first.
@@ -207,6 +214,7 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<bool(brain::Advice*, uint64_t*)> advice;   // The newest from an inference service, and its age in ticks.
   std::function<bool(std::string_view)> advised;         // Counts what became of advice (Advisor::kNotes).
   std::function<uint8_t(uint64_t)> combo;                // Combo points held on that unit.
+  std::function<std::vector<SeenCast>(uint64_t, uint64_t)> casts;   // A unit's casts since a time (ms), oldest first.
   std::function<std::vector<Aura>(uint64_t)> auras;      // Every aura the world model holds for a unit.
 };
 

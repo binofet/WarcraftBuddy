@@ -31,15 +31,34 @@ class Policy(nn.Module):
         there = (name != 0).unsqueeze(-1)
         return (torch.tanh(self.name(name) + self.aura_x(x)) * there).sum(-2) / 4
 
-    def forward(self, b):
+    def tokens(self, b):
+        """What the body makes of a frame: (batch, 1 + units + spells, width), and which of them are empty."""
         me = self.self_in(b["self_x"]) + self.cls(b["cls"]) + self.auras(b["self_aura"], b["self_aura_x"])
         units = self.unit_in(b["unit_x"]) + self.cls(b["unit_cls"]) + self.auras(b["unit_aura"], b["unit_aura_x"])
         spells = self.spell_in(b["spell_x"]) + self.name(b["spell_name"])
         x = torch.cat([(me + self.kind[0]).unsqueeze(1), units + self.kind[1], spells + self.kind[2]], 1)
         hide = torch.cat([torch.zeros_like(b["unit_mask"][:, :1]), ~b["unit_mask"], ~b["spell_mask"]], 1)
-        x = self.norm(self.body(x, src_key_padding_mask=hide))
-        n = units.shape[1]
+        return self.norm(self.body(x, src_key_padding_mask=hide)), hide
+
+    def forward(self, b):
+        x, hide = self.tokens(b)
+        n = b["unit_x"].shape[1]
         own, spells = x[:, :1 + n], x[:, 1 + n:]
         buttons = torch.cat([self.none(x[:, 0]), self.button(spells).squeeze(-1).masked_fill(~b["spell_mask"], -1e9)], 1)
         targets = self.ask(spells) @ self.answer(own).transpose(1, 2) / self.width ** 0.5
         return buttons, targets.masked_fill(hide[:, None, :1 + n], -1e9)   # (batch, 65), (batch, 64 spells, 25)
+
+
+class Refusal(Policy):
+    """Will the server refuse this press? The policy's body, and a head over ourselves, the spell and the target
+    (target 0: ourselves or nobody; i + 1: unit i). Trained on presses and what the server answered them."""
+
+    def __init__(self, names, **more):
+        super().__init__(names, **more)
+        self.head = nn.Sequential(nn.Linear(3 * self.width, self.width), nn.GELU(), nn.Linear(self.width, 1))
+
+    def refuse(self, b, slot, target):
+        """A logit per row for spell slot `slot` (from 0) pressed at `target`."""
+        x, _ = self.tokens(b)
+        row = torch.arange(len(x), device=x.device)
+        return self.head(torch.cat([x[row, 0], x[row, 1 + b["unit_x"].shape[1] + slot], x[row, target]], 1)).squeeze(-1)

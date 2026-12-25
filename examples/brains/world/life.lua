@@ -45,6 +45,21 @@ local function worn(times)
   memory.errands.deaths = (memory.errands.deaths or 0) + times
 end
 
+-- Whether a spirit healer's place is one to come back to life at: not where
+-- we fell before, and not in ground far above us (the spawn data: an enemy
+-- town). Dunzin, 26, 24 Dec 22:56-23:01: sent to the healer for a body in
+-- fallen ground, it came to life at the graveyard beside the Hillsbrad
+-- Fields and was killed there at rest twice; then "dying here again and
+-- again" chose the healer in Southshore, and a guard of 45 killed it.
+local function healer_safe(obs, p)
+  if quest.fallen(obs, { map = obs.map, x = p.x, y = p.y }) then return false end
+  local faction = wb.ground_levels and travel.side(obs)
+  local _, top
+  if faction then _, top = wb.ground_levels(obs.map, p.x, p.y, faction) end
+  return not (top and top > obs.level + 4)
+end
+M.healer_safe = healer_safe   -- for dev/brain-checks/revive.lua
+
 local function recover(obs)
   local s = store()
   for _, e in ipairs(obs.errands) do
@@ -141,7 +156,7 @@ local function recover(obs)
         end
         local key = math.floor(p.x) .. ":" .. math.floor(p.y)
         if math.sqrt((p.x - fell.x) ^ 2 + (p.y - fell.y) ^ 2) > 300 and not near_grave and not s.bad_havens[key] and
-           not quest.deadly(obs, p) then
+           not quest.deadly(obs, p) and healer_safe(obs, p) then
           s.haven = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key }
           wb.log(string.format("dying here again and again: to the spirit healer at %.0f %.0f", p.x, p.y))
           break
@@ -280,7 +295,11 @@ local function recover(obs)
   -- minutes later (24 Dec 21:06, 21:12). Asked once a death.
   if not only_body and not s.crowded and not s.fallen_asked then
     s.fallen_asked = true
-    if quest.fallen(obs, { map = obs.map, x = corpse.x, y = corpse.y }) then
+    -- Only when the nearest healer's place is a better one than the body's:
+    -- over 150 yd from it and safe (healer_safe). Else up by the body.
+    local near = wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
+    if near and quest.fallen(obs, { map = obs.map, x = corpse.x, y = corpse.y }) and
+       math.sqrt((near.x - corpse.x) ^ 2 + (near.y - corpse.y) ^ 2) > 150 and healer_safe(obs, near) then
       wb.log("the body lies where we fell before: to the spirit healer")
       s.crowded = true
       return

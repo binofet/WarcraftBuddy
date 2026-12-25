@@ -59,13 +59,15 @@ end
 M.roll = roll
 
 -- 1 shy (a fifth), 2 plain (half), 3 warm (a fifth), 4 clown (a tenth).
-local tempers = {}
+-- Kept for the guids asked about, a few hundred at most.
+local tempers, kept = {}, 0
 function M.temper(guid)
   local t = tempers[guid]
   if not t then
     local r = roll("temper" .. tostring(guid))
     t = r < 200 and 1 or r < 700 and 2 or r < 900 and 3 or 4
-    tempers[guid] = t
+    if kept >= 200 then tempers, kept = {}, 0 end
+    tempers[guid], kept = t, kept + 1
   end
   return t
 end
