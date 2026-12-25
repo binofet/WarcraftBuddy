@@ -939,12 +939,19 @@ local FLY_LEARN = 2500
 local BORN_WITH = { [1] = { 2 }, [3] = { 6 }, [7] = { 6 }, [4] = { 26, 27 }, [11] = { 94 },
                     [2] = { 23 }, [8] = { 23 }, [6] = { 22 }, [5] = { 11 }, [10] = { 82 } }
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+-- Points on the client's list where no flight master stands: scenes and quest
+-- flights ("CC Prologue - ...", "Filming"), old doubles, the plague towers. On
+-- 25 Dec 83 of the newcomers' flights ended at one of these, nobody there.
+local NO_MASTER = { [1] = true, [3] = true, [9] = true, [15] = true, [36] = true, [84] = true, [85] = true, [86] = true, [87] = true, [168] = true }
 local charted = {}            -- map -> the client's own list of its nodes
 local function chart(obs)
   local list = charted[obs.map]
   if not list then
     list = wb.taxi_nodes and wb.taxi_nodes(obs.map) or nil
     if type(list) ~= "table" then return {} end
+    local real = {}
+    for _, n in ipairs(list) do if not NO_MASTER[n.id] and not string.find(tostring(n.name), " - ", 1, true) then real[#real + 1] = n end end
+    list = real
     charted[obs.map] = list
   end
   return list
@@ -980,7 +987,9 @@ local function plan(obs, a, place)
   for _ in pairs(a.known) do nodes = nodes + 1 end
   local function shut(id) return type(a.no_way) == "table" and a.no_way[tostring(id) .. ">" .. tostring(to)] == nodes end
   for id, n in pairs(at) do
-    if id ~= to and (up or not bluff(obs.map, n)) then
+    -- (Beyond the tunnel is no walk to a master: Hangor, in Ironforge, was sent
+    -- on foot to Stormwind's, and refused the ground under the city, 25 Dec.)
+    if id ~= to and (up or not bluff(obs.map, n)) and not M.by_tunnel(obs, n) then
       local d = flat(n.x, n.y, obs.x, obs.y)
       if not from or d < from_d then from, from_d = id, d end
     end
@@ -994,7 +1003,7 @@ local function plan(obs, a, place)
   if not from or shut(from) or not gains(at[from], from_d) then
     local new, new_d
     for _, n in ipairs(chart(obs)) do
-      if n[ALLIANCE[obs.race] and "alliance" or "horde"] and not at[n.id] and (up or not bluff(obs.map, n)) then
+      if n[ALLIANCE[obs.race] and "alliance" or "horde"] and not at[n.id] and (up or not bluff(obs.map, n)) and not M.by_tunnel(obs, n) then
         local d = flat(n.x, n.y, obs.x, obs.y)
         if d <= FLY_LEARN and (not new or d < new_d) and gains(n, d) then new, new_d = n, d end
       end
@@ -1432,6 +1441,8 @@ local function to_tunnel(obs, place)
     t = { into = into, x = place.x, y = place.y, at = obs.tick, air = by_air(obs, place), stood = t and t.stood }
     s.tunnel = t
   end
+  -- A flight that came to nothing leaves us the tunnel, not the road round.
+  if t.air and rests(obs, air(s).grounded) then t.air = false end
   if t.air then return nil end
   local rest = s.tunnel_rest
   if type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400 then return "stuck" end
