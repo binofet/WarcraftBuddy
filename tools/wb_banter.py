@@ -113,7 +113,7 @@ def themes(text):
 
 def invented(text, facts, spells, loot, names=()):
     """Why a line says something a viewer could check and the facts do not hold, or None. Feeling and opinion pass."""
-    given = set(re.findall(r'\d+', facts))
+    given = set(re.findall(r'\d+', facts)) | {'5'}   # the party is five
     toks = re.findall(r"[a-z]+", text.lower())
     i = 0
     while i < len(toks):
@@ -133,7 +133,7 @@ def invented(text, facts, spells, loot, names=()):
     # A name in the middle of a sentence that the facts, the party and the speaker's spells do not hold: a pet, a place, a foe.
     held = set(re.findall(r"[a-z']+", (facts + ' ' + ' '.join(spells) + ' ' + ' '.join(names)).lower()))
     for m in re.finditer(r"(?<![.!?] )(?<!^)\b([A-Z][a-z]{3,})(?:'s)?\b", text):
-        if m[1].lower() not in held and m[1].lower() not in PLAIN and m[1] not in ('Light', 'Horde', 'Alliance', 'Azeroth'):
+        if m[1].lower() not in held and m[1].lower() not in PLAIN and m[1] not in ('Light', 'Horde', 'Alliance', 'Azeroth', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'):
             return 'a name not given (%s)' % m[1]
     if not loot and re.search(r'\b(loot(ed|s)?|drop(s|ped)? (a|an|the|that|this|some|his|her|its|me|us|my|any|another)\b)', text, re.I):
         return 'loot nobody rolled on'
@@ -254,7 +254,7 @@ class Party:
         self.last = 0.0            # when the last exchange began
         self.stamps = []           # when each line was said, for the hourly cap
         self.fails, self.down_until = 0, 0.0
-        self.now_themes = set()
+        self.now_themes, self.said_now = set(), False
         self.was_off = None
 
     # --- the game: reads, and the two things we may say -------------------
@@ -295,11 +295,11 @@ class Party:
         return None
 
     def facts(self, e, now):
-        """All that may be said as fact about this moment: the event, the last fight, the healer's mana, loot rolled on."""
+        """All that may be said as fact about this moment: the event, the fight it happened in, the healer's mana, loot rolled on."""
         out = [e['fact']]
-        f = self.fought
-        if f and now - f['over'] < 180:
-            row = 'The last fight: %d enem%s, the first of them %s' % (f['size'], 'y' if f['size'] == 1 else 'ies', f['first'])
+        f = e.get('fight')                           # the event's own fight, not whichever came last
+        if f and 'over' in f:
+            row = 'The fight it happened in: %d enem%s, the first of them %s' % (f['size'], 'y' if f['size'] == 1 else 'ies', f['first'])
             if f.get('seconds') is not None:
                 hp = f.get('hp') or 0
                 row += '; it took %d seconds and the tank ended it %s' % (f['seconds'], 'barely scratched' if hp >= 0.8 else 'bruised' if hp >= 0.5 else 'badly hurt' if hp >= 0.25 else 'nearly dead')
@@ -356,8 +356,8 @@ class Party:
             if f is not None and who not in f['deaths']:
                 f['deaths'].append(who)
         if kind in ('fight_over', 'close', 'wipe') and self.fight:
-            self.fought = dict(self.fight, over=now, seconds=e.get('seconds'), hp=e.get('hp'))
-            self.fight = None
+            self.fight.update(over=now, seconds=e.get('seconds'), hp=e.get('hp'))   # in place: events of this fight hold it
+            self.fought, self.fight = self.fight, None
         if kind == 'roll_won':
             self.rolls = [r for r in self.rolls if now - r[0] < 300] + [(now, who, e['item'])]
         if kind in ('fight_over', 'close'):
@@ -396,6 +396,7 @@ class Party:
         elif kind == 'run_end':
             self.led['runs'] += 1
         e['at'] = now
+        e['fight'] = self.fight or (self.fought if self.fought and now - self.fought['over'] < 60 else None)   # the fight it belongs to
         self.queue.append(e)
         self.save()
 
@@ -563,6 +564,7 @@ class Party:
             self.led['said'] = (self.led['said'] + [text])[-200:]
             self.hear(name, text)
             self.now_themes |= themes(text)
+            self.said_now = True
             self.stamps.append(now)
         if not self.cfg.get('emotes'):
             emote = None
@@ -587,10 +589,12 @@ class Party:
         self.last = now
         e['facts'] = self.facts(e, now)
         self.now_themes = {OWN_THEME[e['kind']]} if e['kind'] in OWN_THEME else set()
+        self.said_now = False
         try:
             return self.lines(first, order, e, now, wait)
         finally:
-            self.prev = self.now_themes
+            if self.said_now:   # an exchange in which nothing was said changes no subject
+                self.prev = self.now_themes
 
     def lines(self, first, order, e, now, wait):
         said = self.line(first, e, None, now)
