@@ -2463,11 +2463,13 @@ local function trace(obs, foes)
   if me == data.leader and not seen.told and obs.tick - seen.tick >= 120 then
     seen.told = true
     local on, all = 0, 0
-    for _, u in ipairs(obs.units or {}) do
-      local name = u.is_player and string.lower(u.name or "")
-      if name and data.role[name] == "damage" and not u.dead then
+    -- From his own list: whoever of our damage dealers has threat on him has struck him.
+    local has = {}
+    for _, e in ipairs(wb.threat and wb.threat(boss.guid) or {}) do if (e.threat or 0) > 0 then has[e.guid] = true end end
+    for name, guid in pairs(grouped()) do
+      if data.role[name] == "damage" then
         all = all + 1
-        if u.target == boss.guid then on = on + 1 end
+        if has[guid] then on = on + 1 end
       end
     end
     say(obs, string.format("on %s: %d of %d damage dealers", boss.name or "him", on, all))
