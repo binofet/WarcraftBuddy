@@ -3020,6 +3020,35 @@ end
 
 local function lead_fight(obs, foes)
   trace(obs, foes)
+  -- Where each of a kind that must be fought alone (data.alone) stood when the fight began, and
+  -- where it is when it comes into the fight: twice a second Guardian came into a fight and
+  -- nothing in the log said from where (25 Dec 04:29, 05:19).
+  if rawget(wb, "foes") and memory.fighting then
+    local w = memory.kin
+    if not w or w.fight ~= memory.fighting then
+      w = { fight = memory.fighting, at = {}, said = {} }
+      memory.kin = w
+      local list = {}
+      for _, u in ipairs(wb.foes(200) or {}) do
+        if data.alone[u.entry or 0] and not u.dead and u.x then
+          w.at[u.guid] = { x = u.x, y = u.y, fought = u.in_combat or false }
+          list[#list + 1] = string.format("%.0f %.0f %s", u.x, u.y, u.in_combat and "in the fight" or "asleep")
+        end
+      end
+      wb.log(string.format("KIN at the fight's beginning, I at %.0f %.0f: %s", obs.x, obs.y, #list > 0 and table.concat(list, "; ") or "none in sight"))
+    elseif obs.tick % 4 == 0 then
+      for _, u in ipairs(wb.foes(200) or {}) do
+        if data.alone[u.entry or 0] and not u.dead and u.x and u.in_combat and not w.said[u.guid] then
+          local was = w.at[u.guid]
+          if not was or not was.fought then
+            w.said[u.guid] = true
+            wb.log(string.format("KIN CAME %s into the fight after %.0f s: now at %.0f %.0f, %s, I at %.0f %.0f", u.name or "one", obs.time - memory.fighting, u.x, u.y,
+              was and string.format("stood at %.0f %.0f at its beginning", was.x, was.y) or "not in sight at its beginning", obs.x, obs.y))
+          end
+        end
+      end
+    end
+  end
   local r = memory.run
   memory.fought = memory.fought or {}
   for _, u in ipairs(foes) do
