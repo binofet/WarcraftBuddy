@@ -111,6 +111,9 @@ do
   at(400, 0, 9)
   expect(not at(404, -1, 7), "not while he stands forty yards off")
   memory = {}
+  at(406, 30, 9)
+  expect(at(408, 30, 7) == "a", "used with him standing ten yards off")
+  memory = {}
   at(410, -5, 9)
   expect(at(420, 10, 7) == "a", "used thirty yards ahead of him as he comes fast")
   memory = {}

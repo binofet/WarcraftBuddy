@@ -167,6 +167,11 @@ M.AT = { { x = -9407.7, y = 1960.2, z = 85.6 }, { x = -9388.4, y = 1940.2, z = 8
          { x = -9248.4, y = 1974.8, z = 85.6 }, { x = -9432.4, y = 1782.5, z = 85.6 }, { x = -9299.7, y = 1748.5, z = 85.6 }, { x = -9406.1, y = 1862.4, z = 85.6 },
          { x = -9506.2, y = 1865.6, z = 85.6 }, { x = -9282.1, y = 1887.3, z = 85.6 }, { x = -9244.4, y = 1809.0, z = 85.6 }, { x = -9367.2, y = 1780.9, z = 85.6 } }
 M.NEAR = 9      -- so near he must be to the crystal when it is used
+-- And so near it may be used: the spell reaches thirty yards at the end of its five seconds. Waited
+-- for within nine, he stood ten yards from it for half a minute, his reach keeping him so far from
+-- the tank beside it; it was used twelve seconds after his Strength was back, and eight were dead
+-- (25 Dec 14:42:20 to 14:42:49).
+M.USE = 20
 -- Yards a second he comes when he is led: 120 to 83 in nine seconds, and with five reckoned he was
 -- eighty-three yards short as his Strength came back (25 Dec 13:54:49).
 M.PACE = 4
@@ -366,14 +371,14 @@ function M.crystals(obs, boss, stop, how)
     local w = memory.pace
     if type(w) ~= "table" or w.guid ~= c.guid or obs.tick < w.at or obs.tick - w.at > 16 then w = { guid = c.guid, at = obs.tick, gap = gap } memory.pace = w end
     local ran = obs.tick - w.at
-    local due = ran >= 8 and w.gap - gap > 2 and gap - (w.gap - gap) / ran * 20 < M.NEAR
+    local due = ran >= 8 and w.gap - gap > 2 and gap - (w.gap - gap) / ran * 20 < M.USE
     -- And hurt with him beside it, at once: one stood at the third with him on it and twelve
     -- seconds of weakness left, waiting for eight, and was dead a second too soon (25 Dec 13:26:11).
-    local hurt = gap < M.NEAR and obs.health and obs.max_health and obs.health < obs.max_health * 0.7
-    if hurt and weak >= 8 or (gap < M.NEAR or early or due) and weak < 8 then early = true else early = false end
+    local hurt = gap < M.USE and obs.health and obs.max_health and obs.health < obs.max_health * 0.7
+    if hurt and weak >= 8 or (gap < M.USE or early or due) and weak < 8 then early = true else early = false end
     if early and not (memory.used_at and obs.tick >= memory.used_at and obs.tick - memory.used_at < 6) then
       memory.used_at = obs.tick
-      how.say(string.format("uses the crystal, he is %.0f yards from it%s", gap, gap >= M.NEAR and " and coming" or hurt and ", and I am hurt" or ""))
+      how.say(string.format("uses the crystal, he is %.0f yards from it%s", gap, gap >= M.USE and " and coming" or hurt and ", and I am hurt" or ""))
       wb.use_object(c.guid)
     end
     return true
