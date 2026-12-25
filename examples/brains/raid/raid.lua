@@ -3314,7 +3314,7 @@ local function lead_inside(obs, foes)
     if memory.phase ~= "ready" then set_phase(obs, "ready") end
     -- Health and mana are not waited for on open ground others walk: at our place off it. Two
     -- Guardians came to us on the ramp while we drank (24 Dec 22:09).
-    if why ~= "dead" and why ~= "far" then
+    if why ~= "dead" then      -- for those far off too: they stood at that place and we on the field (22:25)
       for _, f in ipairs(here.open or {}) do
         if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 and not near(obs, f.anchor, 8) then return go(obs, f.anchor) end
       end
