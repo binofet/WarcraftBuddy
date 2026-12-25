@@ -2783,6 +2783,9 @@ function member_fight(obs, foes, role, orders)
     if lead and lead.distance < 36 and not on_me and (party.raid or not include("bring").heals_wait(obs, foes, phase, lead)) and
        lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.5 and
        (camp.press(obs, "Heal", lead.guid) or camp.press(obs, "Lesser Heal", lead.guid)) then return end
+    -- The one we walk with, once the party is safe (ward_heal.lua).
+    if not party.raid and not on_me and here and not include("bring").heals_wait(obs, foes, phase, lead) and
+       include("ward_heal").mend(obs, here.stops, lead, camp.press, say) then return end
     -- Not while the tank is still on its way back to us with the pack.
     local coming = party.raid and phase == "pull" and not on_me
     if not party.raid and phase == "pull" and lead and (on_me or lead.distance > 28) and type(orders.anchor) == "table" then
