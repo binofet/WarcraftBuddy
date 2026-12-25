@@ -2275,7 +2275,25 @@ local function aloft(obs, foes, orders)
       combat.fight(obs, larva)
       return true
     end
-    if swarm_time(obs, foes, up) then return true end
+    -- Her Stinger Spray reaches a hundred yards (the spell's own figure), so no place escapes it,
+    -- and in the instant she lands she casts it several times at once: five blows each on eleven
+    -- of us, 4,300 to 5,400, all dead in one second at 70% (25 Dec 04:15:12, after 96 seconds in
+    -- the air; six so at 03:58:28 after 72; two and three blows at 03:11 after 55, and that half
+    -- lived to 24%). So whoever shoots or casts stays on her through her swarm (the blades and the
+    -- healers gather for it), and just short of her landing holds until all of ours stand above
+    -- 85% of their health, eight seconds at most.
+    local sb = is_boss(up.entry)
+    if type(sb and sb.air) == "number" and up.health <= up.max_health * (sb.air + 0.03) then
+      local low = 0
+      for _, m in ipairs(allies.list(obs, 80)) do if not m.dead and (m.health or 0) < (m.max_health or 1) * 0.85 then low = low + 1 end end
+      local h = memory.land_hold
+      if not h or h.guid ~= up.guid or obs.tick < h.tick then h = { guid = up.guid, tick = obs.tick } memory.land_hold = h end
+      if low > 0 and obs.tick - h.tick < 32 then
+        air_note(obs, up, string.format("holding before she lands: %d of ours below 85%%", low))
+        if memory.going then stand(obs) end
+        return true
+      end
+    end
     local at = small or up
     -- She hangs twenty-seven yards up: from twenty-six yards off along the ground she is thirty-seven
     -- away, and from right under her still twenty-seven, one more than the reach at which a caster

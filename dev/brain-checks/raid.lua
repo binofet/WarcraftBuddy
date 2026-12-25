@@ -3625,8 +3625,7 @@ do
   for _, t in ipairs(said) do if string.find(t, "^AIR ") then line = t end end
   -- Nothing has launched in this scene (no press is answered): the line says that, not "on her".
   expect(line and string.find(line, "at her, nothing launched", 1, true), "and says what has happened, not what is meant", line)
-  -- The same eight, seen now for the first time: come down together, they are gathered for at the
-  -- point under her, and nobody is at her for those seconds.
+  -- The same eight, seen now for the first time, come down together.
   memory.swarm, at.ayamiss = nil, 0
   for tick = 17, 24 do
     memory.now = tick / 4
@@ -3644,7 +3643,9 @@ do
   end
   local gathered
   for _, t in ipairs(said) do if string.find(t, "SWARM: gathering", 1, true) then gathered = t end end
-  expect(gathered and at.ayamiss == 0, "a swarm come down together is gathered for under her", gathered)
+  -- Not by one who casts at her: every twenty seconds she is longer in the air costs a Stinger
+  -- Spray more in the instant she lands (25 Dec 04:15). The blades and the healers gather.
+  expect(not gathered and at.ayamiss > 0, "a mage stays on her through a swarm come down together", gathered)
 end
 
 if bad > 0 then error("failed: " .. bad) end
