@@ -1110,10 +1110,111 @@ local function flight(obs, place)
   return nil
 end
 
+-- Gaps in the walking map: a place whose floor is there and whose way is cut,
+-- so that no plan leads in or out. `out` and `into` lie a few yards either
+-- side of the cut; between them we go straight (wb.step: 25 yd at most, and
+-- refused through a wall). Nothing enters this table that one of ours has not
+-- walked both ways: `walked` says who and when.
+-- The keep of Stormwind: a seam on the stairs at -8469 416. Milton Sheaf
+-- (quest 343) stands behind it, and from the city the planner led 2,280 yd to
+-- the spot 62 yd under him, again and again (52 newcomers held it, 25 Dec).
+local GAPS = {
+  { name = "the stairs of Stormwind Keep", map = 0,
+    out = { x = -8472, y = 416, z = 112.2 }, into = { x = -8465, y = 419.2, z = 113.8 },
+    walked = "Elnzin, 25 Dec 2026, in 12:51:12 and out 12:52:16" },
+}
+M.gaps = GAPS   -- for dev/brain-checks/gaps.lua
+local GAP_REACH = 150         -- yards: what lies behind a gap lies within this of it
+local SIDE_FOR = 240          -- ticks: which side a place is on is believed this long
+local SIDE_WAIT = 40          -- ticks: the planner's answer is waited for so long
+local STEP_FOR = 40           -- ticks: a crossing not done by then has failed
+
+-- Behind the gap: a whole way from its inner end. true, false, or nil while
+-- the planner works. `from_us`: asked for where we stand, else for `p`.
+local function behind(obs, s, gap, p, from_us)
+  if flat(p.x, p.y, gap.into.x, gap.into.y) > GAP_REACH then return false end
+  if not from_us and not p.z then return false end          -- no height: not to be told apart from the street below
+  local key = from_us and "side_us" or "side_goal"
+  local m = type(s[key]) == "table" and s[key] or nil
+  if m and (m.gap ~= gap.name or obs.tick < m.at or (not from_us and flat(m.x, m.y, p.x, p.y) > 3)) then m = nil end
+  if m and m.inside ~= nil and obs.tick - m.at < SIDE_FOR then return m.inside end
+  if not m or m.inside ~= nil then
+    m = { gap = gap.name, x = p.x, y = p.y, at = obs.tick }
+    s[key] = m
+  end
+  local route, why
+  if from_us then route, why = wb.path(gap.into.x, gap.into.y, gap.into.z)
+  else route, why = wb.path_from(gap.into.x, gap.into.y, gap.into.z, p.x, p.y, p.z) end
+  if not route and why and string.find(why, "planning", 1, true) and obs.tick - m.at < SIDE_WAIT then return nil end
+  m.inside, m.at = (route and not route.partial) and true or false, obs.tick
+  return m.inside
+end
+
+-- The gap between us and `place`, and whether we go in or out; false when
+-- there is none; nil while the planner works.
+function M.gap_to(obs, place)
+  if not (wb.step and wb.path and wb.path_from) or obs.ghost or (place.map and place.map ~= obs.map) then return false end
+  local s = state()
+  for _, gap in ipairs(GAPS) do
+    local rest = type(s.gap_rest) == "table" and s.gap_rest[gap.name]
+    if gap.map == obs.map and not (type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400) then
+      local there = behind(obs, s, gap, place)
+      if there == nil then return nil end
+      local here = behind(obs, s, gap, obs, true)
+      if here == nil then return nil end
+      if there ~= here then return gap, there end
+    end
+  end
+  return false
+end
+
+-- Over a gap that lies between us and the place: to its near end by the map,
+-- straight across, and the way is planned anew from there. nil: no such gap.
+local function across(obs, place, within)
+  local s = state()
+  local c = type(s.crossing) == "table" and s.crossing or nil
+  if c and (obs.tick < c.seen or obs.tick - c.seen > 8) then c, s.crossing, s.side_us = nil, nil, nil end
+  if c then
+    c.seen = obs.tick
+    if flat(obs.x, obs.y, c.x, c.y) <= 2 then
+      s.crossing = nil
+      s.side_us = { gap = c.gap, x = obs.x, y = obs.y, at = obs.tick, inside = c.inside }
+      s.x = nil
+      wb.log("over the gap: " .. c.gap)
+      return nil
+    end
+    if obs.tick - c.at < STEP_FOR then return "going" end
+    s.crossing, s.side_us = nil, nil
+    s.gap_rest = type(s.gap_rest) == "table" and s.gap_rest or {}
+    s.gap_rest[c.gap] = obs.tick + 2400
+    wb.log("not over the gap in ten seconds: " .. c.gap .. ", rested ten minutes")
+    return nil
+  end
+  if M.distance(obs, place) <= (within or 5) and (not place.z or math.abs(place.z - obs.z) < 12) then return nil end
+  local gap, inward = M.gap_to(obs, place)
+  if gap == nil then return "going" end
+  if not gap then return nil end
+  local from, to = inward and gap.out or gap.into, inward and gap.into or gap.out
+  if flat(obs.x, obs.y, from.x, from.y) > 1.5 or math.abs(obs.z - from.z) > 4 then
+    local how = walk(obs, { map = gap.map, x = from.x, y = from.y, z = from.z }, 1.5)
+    if how ~= "there" then return how end
+  end
+  local ok, why = wb.step(to.x, to.y, to.z)
+  if ok then
+    s.crossing = { gap = gap.name, x = to.x, y = to.y, inside = inward, at = obs.tick, seen = obs.tick }
+    return "going"
+  end
+  if not_yet(why) then return "going" end
+  s.gap_rest = type(s.gap_rest) == "table" and s.gap_rest or {}
+  s.gap_rest[gap.name] = obs.tick + 2400
+  wb.log("no step over the gap: " .. gap.name .. ": " .. tostring(why))
+  return nil
+end
+
 function M.to(obs, place, within)
   if M.flying(obs) then return "going" end
   if not M.homing(obs) then
-    local how = flight(obs, place)
+    local how = flight(obs, place) or across(obs, place, within)
     if how then return how end
   end
   return walk(obs, place, within)
