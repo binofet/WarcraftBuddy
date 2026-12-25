@@ -3206,7 +3206,13 @@ local function lead_fight(obs, foes)
           -- The others behind it as at any pull: with all on the one spot seven died in his burst (21:57).
           memory.anchor, memory.behind = f.anchor, foes[1] and foes[1].x and ruins.beyond(foes[1], f.anchor, RANGED_BACK) or f.anchor
           say(obs, "set upon on open ground: fought at our place off it")
-        elseif not upon and (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 then
+        elseif not upon and (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 and (function()
+          -- Only for one who must be fought alone: for a Swarmguard left over from the Guardian
+          -- just killed, the leader went eighty yards back twice in two seconds, away from a
+          -- raid at 42% of its health, and into the next two Guardians (25 Dec 09:24).
+          for _, u in ipairs(foes) do if data.alone[u.entry or 0] then return true end end
+          return false
+        end)() then
           -- Farther in: eighty yards back along our own way, as a pull there is, not where we
           -- stand. Fought where it met us on the walk, a Guardian was joined by a second at 21
           -- seconds and a third at 66, 38 to 42 yards from the leader (25 Dec 04:28).
