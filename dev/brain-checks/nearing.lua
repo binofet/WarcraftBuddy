@@ -176,6 +176,30 @@ end
 local flips2 = 0 for _, l in ipairs(said) do if string.find(l, "orders taking turns: walk to stop", 1, true) then flips2 = flips2 + 1 end end
 expect(flips2 == 0, "just after a fight: not said", flips2)
 
+-- 3c3. One change of order and no going back (dga Gnomeregan 2026-12-24
+--      17:41-17:50: a walk that became a withdrawal before a pull, said
+--      five times in nine minutes): not said.
+OLD = nil
+base("Ragdan")
+on_input("instance sfk")
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 20, kills = 30, down = { [3914] = true } }
+memory.phase, memory.on_map, memory.arrived = "walk", 33, 0
+for tick = 1, 200 do
+  memory.stop = tick < 40 and 3 or 4
+  memory.nearing = nil
+  local o = obs_of(30000 + tick, "0000000000000156", 1, { map = 33, x = -181, y = 2225, z = 77, in_combat = false, moving = false })
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                   x = -183, y = 2225, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+  end
+  decide(o)
+end
+local flips3 = 0 for _, l in ipairs(said) do if string.find(l, "orders taking turns", 1, true) then flips3 = flips3 + 1 end end
+expect(flips3 == 0, "one change of order, no going back: not said", flips3 .. " | " .. table.concat(said, " | "))
+memory.go_prev = "x"
+expect(pcall(decide, obs_of(30300, "0000000000000156", 1, { map = 33, x = -181, y = 2225, z = 77, in_combat = false, moving = false })),
+       "go_prev of another shape: no error")
+
 -- 3d. Seeking a boss with a known place by the exit (dgh SFK 21:48:24: the
 --     leader seeking Rethilgore walked to -235 2093, past the exit at -231
 --     2105, and was out): that place is not sought.

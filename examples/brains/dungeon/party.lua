@@ -244,7 +244,15 @@ local function note_flip(obs, place, why)
     memory.go_last = { x = place.x, y = place.y, tick = obs.tick, why = why }
     return
   end
-  if type(last) == "table" and type(last.x) == "number" and type(last.tick) == "number" and obs.tick - last.tick < 60 and
+  -- Turns, not one turn: the place before the last one is gone back to
+  -- (within 30 yards of it, half a minute). One change of order is how a
+  -- walk becomes a withdrawal before a pull (dga Gnomeregan 2026-12-24
+  -- 17:41-17:50: five such lines in nine minutes, "walk to stop 2, then
+  -- withdraw from the next lot", each followed by the pull as meant).
+  local prev = memory.go_prev
+  local back = type(prev) == "table" and type(prev.x) == "number" and type(prev.tick) == "number" and obs.tick >= prev.tick and
+               obs.tick - prev.tick < 120 and ((place.x - prev.x) ^ 2 + (place.y - prev.y) ^ 2) <= 900
+  if back and type(last) == "table" and type(last.x) == "number" and type(last.tick) == "number" and obs.tick - last.tick < 60 and
      obs.tick >= last.tick and ((place.x - last.x) ^ 2 + (place.y - last.y) ^ 2) > 900 and
      (type(memory.flip_said) ~= "number" or obs.tick - memory.flip_said > 120 or obs.tick < memory.flip_said) then
     memory.flip_said = obs.tick
@@ -253,6 +261,7 @@ local function note_flip(obs, place, why)
                            tostring(last.why), last.x, last.y, why or "?", place.x, place.y, (obs.tick - last.tick) / 4, obs.x, obs.y, obs.z))
   end
   if type(last) ~= "table" or last.x ~= place.x or last.y ~= place.y then
+    memory.go_prev = type(last) == "table" and last or nil
     memory.go_last = { x = place.x, y = place.y, tick = obs.tick, why = why or "?" }
   end
 end
