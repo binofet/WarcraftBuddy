@@ -176,6 +176,7 @@ check "training: escapes and heals from a thin purse, a floor kept, a trip when 
 check "spare quest items: sold cheapest first when the bags are full, until six slots are free" "$here/spare_quest.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
 check "eots: the way down, towers by standing, the flag home" "$here/eots.lua"
+check "arathi and eots: a character waiting in the queue keeps its place" "$here/queue_place.lua"
 check "beside: quest givers ringed, not stacked" "$here/beside.lua"
 check "explore: no look among creatures far above us" "$here/explore.lua"
 check "explore: the ring held to 1020 yd and one empty look a tick" "$here/explore_bound.lua"
