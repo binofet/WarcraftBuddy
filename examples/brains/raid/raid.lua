@@ -4105,8 +4105,26 @@ local function unstick(obs, foes, o)
       return true
     end
   end
-  k.n = k.n + 1
-  k.to, k.by = { x = obs.x + 10 * math.cos(k.n * 2.4), y = obs.y + 10 * math.sin(k.n * 2.4), z = obs.z }, obs.tick + 16
+  -- No landing from which there is no whole way back to where we stand (wb.path_from, where the
+  -- client has it): a step aside from the ledge landed three of us on ground joined to nothing,
+  -- seven minutes (25 Dec 01:18). Asked once a tick; six landings refused, and we stand a while.
+  local c = k.cand
+  if not c then
+    k.n = k.n + 1
+    c = { x = obs.x + 10 * math.cos(k.n * 2.4), y = obs.y + 10 * math.sin(k.n * 2.4), z = obs.z }
+    k.cand, k.asked = c, (k.asked or 0) + 1
+  end
+  if rawget(wb, "path_from") then
+    local way, why = wb.path_from(c.x, c.y, c.z, obs.x, obs.y, obs.z)
+    if not way and why == "planning" then return true end
+    if not way or way.partial or (way.length or 99) > 30 then
+      k.cand = nil
+      if k.asked >= 6 then k.asked, k.x, k.y, k.since = nil, obs.x, obs.y, obs.tick end
+      return true
+    end
+  end
+  k.cand, k.asked = nil, nil
+  k.to, k.by = c, obs.tick + 16
   say(obs, string.format("left behind at %.0f %.0f %.0f: a step aside", obs.x, obs.y, obs.z))
   return true
 end
