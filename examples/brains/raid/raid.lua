@@ -4717,6 +4717,22 @@ function decide(obs)
   local boss_on = alone_with(foes) or nil
   for _, u in ipairs(foes) do if is_boss(u.entry) then boss_on = u end end
   if not boss_on and here.thrifty then boss_on = select(2, ruins.lot(foes)) end      -- his officers are his fight already
+  -- Come down from the air she is taken by her tank at once, from as far as a taunt carries: she
+  -- landed on the hunter she had been shooting and killed him with nine blows of 500 to 620 in
+  -- eight seconds, while her tank taunted her swarm (25 Dec 03:09). One press every two seconds.
+  if boss_on and role == "tank" and not (obs.dead or obs.ghost) then
+    local s = is_boss(boss_on.entry)
+    local holds = leading and memory.holds or memory.orders and memory.orders.holds or {}
+    local taunt = ({ [1] = 355, [11] = 6795, [2] = 62124 })[obs.class]
+    if s and s.air and taunt and (holds[boss_on.guid] == me or not holds[boss_on.guid] and leading) and not air_boss(obs, foes) and
+       boss_on.target and boss_on.target ~= obs.guid and not tank_guids(obs)[boss_on.target] and (boss_on.distance or 99) < 30 and
+       (not memory.landed_taunt or obs.tick < memory.landed_taunt or obs.tick - memory.landed_taunt >= 8) then
+      memory.landed_taunt = obs.tick
+      wb.log(string.format("LANDED %s is at one who is no tank, %.0f yards from me: taunted", boss_on.name or "the boss", boss_on.distance or 0))
+      wb.cast(taunt, boss_on.guid)
+      return
+    end
+  end
   if boss_on and buffs.fight(obs, (leading and memory.holds or memory.orders and memory.orders.holds or {})[boss_on.guid] == me) then return end
   -- What keeps the tick from the raid for a minute on end is named (GATE): a leader stood ten
   -- minutes after a new login with nothing in its log (25 Dec 02:30).
