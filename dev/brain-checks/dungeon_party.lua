@@ -668,6 +668,27 @@ expect(t == nil and asked() and string.find(asked(), "no whole way to the neares
 wb.path = function() return { length = 1500, partial = false, points = {} } end
 t = trip_for("b", 1445)
 expect(t ~= nil and asks() == 0, "a whole way to the smith 1445 yards off: the trip, nothing asked", table.concat(said, " | "))
+-- What stands on the way: ground far above us is not walked over, and the
+-- level seen is in the "walked" line.
+do
+  local old_path, old_levels = wb.path, wb.ground_levels
+  wb.path = function(x, y, z) return { length = 1500, partial = false, points = { { x + 700, y, z }, { x + 300, y, z }, { x, y, z } } } end
+  local high = 51
+  wb.ground_levels = function(map, x, y, side) return 10, high end
+  t = trip_for("b", 1445)
+  local line
+  for _, l in ipairs(said) do if string.find(l, "over ground of level 51, far above our", 1, true) then line = l end end
+  expect(t == nil and line, "a whole way of 1445 yards over ground of level 51: not walked, said with the level", table.concat(said, " | "))
+  high = 22
+  t = trip_for("b", 1445)
+  line = nil
+  for _, l in ipairs(said) do if string.find(l, "a whole way leads there, over ground up to level 22: walked", 1, true) then line = l end end
+  expect(t ~= nil and line, "the same way over ground of level 22: walked, the level in the line", table.concat(said, " | "))
+  wb.ground_levels = function() error("no such map") end
+  t = trip_for("b", 1445)
+  expect(t ~= nil, "the level call failing: walked as before, no error", table.concat(said, " | "))
+  wb.path, wb.ground_levels = old_path, old_levels
+end
 t = trip_for("b", 2019)
 local too_far
 for _, l in ipairs(said) do if string.find(l, "too far to walk for a shop round", 1, true) then too_far = true end end
