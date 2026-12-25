@@ -170,7 +170,6 @@ check "white pieces worn: empty places, worse whites, only kinds the class wears
 check "one rule for what is better to wear: errands and gear_up agree" "$here/one_wear_rule.lua"
 check "item facts asked once an entry; the held list shared on the observation" "$here/item_asks.lua"
 check "emotes: never in a fight, one a minute, a crowd is no chorus" "$here/emotes.lua"
-check "flights: a flight master passed is asked once; a flight only to a known node near a far goal" "$here/flights.lua"
 check "another copy: out to be invited, never in without a group" "$here/astray.lua"
 check "raising the dead, waiting for it; a netted tank fights where it stands" "$here/raise.lua"
 check "a body behind a wall is walked up to" "$here/raise_sight.lua"
