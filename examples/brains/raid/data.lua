@@ -117,7 +117,11 @@ M.alone = { [15355] = 60 }
 -- By the cast itself, where no aura tells: Shadow Storm strikes only those beyond melee.
 -- The hive's Stinger Charge (25190, 25191) likewise: 59,156 in 32 charges on those who stood back,
 -- more than all the wasps' blows, and sixteen dead in a minute (25 Dec 12:09).
-M.close = { [26546] = true, [26555] = true, [25190] = true, [25191] = true }
+-- And the Guardian's "Periodic Shadow Storm" (2148), which he casts as the fight begins, nine
+-- seconds before his first storm: in those seconds his Meteor, shared among those it lands on,
+-- fell on two and three who stood back and killed them (5,977 and 2,765; four dead in one second
+-- at 12:09:14 and six at 12:11:18, 25 Dec).
+M.close = { [26546] = true, [26555] = true, [25190] = true, [25191] = true, [2148] = true }
 -- The kind of one who carries one power of several (the Anubisath Guardians), known by his first
 -- cast and said once: where those who stand back go for it. `in`: to our place (it strikes those
 -- far off, or is shared among those it lands on). `out`: that many yards back (it strikes about him).
