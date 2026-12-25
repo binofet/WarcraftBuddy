@@ -160,6 +160,7 @@ check "explore: the ring held to 1020 yd and one empty look a tick" "$here/explo
 check "prey: the guess by name made once a kind and item, not every tick" "$here/prey_cost.lua"
 check "round: hub first, a cost not a rule" "$here/round.lua"
 check "band: one invite at a time in a crowd" "$here/band.lua"
+check "horde: emotes.tick once a tick, before any return" "$here/horde_emotes.lua"
 check "raid tanks: the bear, Righteous Fury, taunts; the eight parties" "$here/raid_tank.lua"
 check "the raid's buffers say when reagents run low" "$here/raid_reagents.lua"
 check "water in a raid: asked for by word, given by the mages" "$here/raid_water.lua"

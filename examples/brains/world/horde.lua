@@ -65,6 +65,9 @@ function on_message(peer, text) if rally.heard(peer, text) then return end inclu
 
 function decide(obs)
   memory.shown = obs                      -- for the "errands" input
+  -- Emotes (Jaina's emotes.lua, #669; Joel asked for them): once a tick, before
+  -- any return. It never takes the tick and does nothing without wb.emote.
+  include("emotes").tick(obs)
   if memory.resting then return end
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
