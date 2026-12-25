@@ -201,4 +201,27 @@ do
   expect(life.out_by_via(ob, sd, brill, mem) == false and mem.via_done, "at the way point: passed, and on to the town")
   expect(life.out_by_via(o(402, 26), sd, brill, mem) == false, "once passed, not asked again")
 end
+-- A far place beyond 8,000 yd is in reach when a flight path we know sets us down by it.
+do
+  life, quest = setup()
+  local travel = include("travel")
+  local grom = { name = "Grom'gol Base Camp", map = 0, x = -12434, y = 212, z = 2, from = 30, to = 40, far = true }
+  local keep = travel.reaches
+  travel.reaches = function() return false end
+  expect(life.too_far(o(400, 30), grom, 12000) == true, "12,000 yd off and no flight to it: too far")
+  travel.reaches = function() return true, nil end
+  expect(life.too_far(o(401, 30), grom, 12000) == true, "a node by it but none to start from: too far")
+  travel.reaches = function() return true, 5000 end
+  expect(life.too_far(o(402, 30), grom, 12000) == true, "the flight starts 5,000 yd from us: too far")
+  travel.reaches = function() return true, 900 end
+  expect(life.too_far(o(403, 30), grom, 12000) == false, "a flight from 900 yd off sets us down by it: in reach")
+  expect(life.too_far(o(404, 30), grom, 6000) == false, "within 8,000 yd: in reach whatever the flights")
+  grom.far = nil
+  travel.reaches = function() return false end
+  expect(life.too_far(o(405, 30), grom, 12000) == false, "not a far place: never asked")
+  travel.reaches = nil
+  grom.far = true
+  expect(life.too_far(o(406, 30), grom, 12000) == true, "a travel.lua without reaches: as before")
+  travel.reaches = keep
+end
 if bad > 0 then error(bad .. " wrong") end
