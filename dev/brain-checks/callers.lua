@@ -298,4 +298,33 @@ fight({ foe(NEAR, 6223, "Leprous Defender", 3, 0), foe("f1300007ac000020", 6223,
         foe(X2, 5555, "Gnome Shouter", 6, 0, { power_type = 0, max_power = 500, power = 500 }) }, 5)
 expect(memory.target == X and memory.sleeper and memory.sleeper ~= X2, "two callers: one the target, the other not put to sleep",
        tostring(memory.target) .. " " .. tostring(memory.sleeper))
+-- K. One target until it is dead (dga Gnomeregan 2026-12-24 18:36:47-18:37:23:
+--    the head went Nullifier, Agent, Nullifier in 15 s).
+local KA, KB, MINE = "f1300007ac0000a1", "f1300007ac0000a2", "f1300007ac0000a3"
+base()
+fight({ foe(KA, 6223, "Leprous Defender", 12, 0), foe(KB, 6223, "Leprous Technician", 3, 0, { health = 400 }) }, 20, { target = KA })
+expect(memory.target == KA and not has("kill order:"), "ours at 12 yards and full, another at 3 and hurt: ours stays", tostring(memory.target))
+-- K2. Another that calls for help: the head changes, and says why.
+base()
+memory.run = nil
+local o = fight({ foe(KA, 6223, "Leprous Defender", 12, 0), foe(KB, 6226, "Leprous Machinesmith", 3, 0) }, 20, { target = KA })
+memory.run.callers = { [6226] = true }
+decide(o)
+expect(memory.target == KB and has("kill order: Leprous Machinesmith now, not Leprous Defender at 100%: it calls for help"),
+       "a caller in the fight when ours is none: the head changes, said", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+-- K3. Ours 30 yards off, another at 3: changed, said.
+base()
+fight({ foe(KA, 6223, "Leprous Defender", 30, 0), foe(KB, 6223, "Leprous Technician", 3, 0) }, 20, { target = KA, leash = { ticks = 800 } })
+expect(memory.target == KB and has("ours is 30 yards off"), "ours 30 yards off with another at 3: changed, said", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+-- M. A mine (instances.lua, not_foes) nearer than the other and on our healer: not the target, nothing pressed on it.
+base()
+cast = {}
+fight({ foe(KA, 6223, "Leprous Defender", 8, 0), foe(MINE, 8035, "Dark Iron Land Mine", 2, 1, { target = "0000000000000401", health = 5, max_health = 5 }) }, 20)
+local on_mine = false
+for _, c in ipairs(cast) do if string.find(c, MINE, 1, true) then on_mine = c end end
+expect(memory.target == KA and not on_mine, "a mine nearer than the other, on our healer: not the target, nothing pressed on it", tostring(on_mine))
+-- M2. Only the mine left: the list stays (the fight is not lost sight of).
+base()
+fight({ foe(MINE, 8035, "Dark Iron Land Mine", 9, 9, { health = 5, max_health = 5 }) }, 20)
+expect(memory.target == MINE, "only the mine in the fight: it is the target", tostring(memory.target))
 if bad > 0 then error("failed: " .. bad) end
