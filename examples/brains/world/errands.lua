@@ -317,13 +317,24 @@ local function pet_eats(obs, entry)
   local f = wb.item(entry)
   return petfood.eats(p.family, p.level, entry, f and f.item_level) == true
 end
+-- What a food gives this pet a tick of its meal (petfood.benefit), 0 for
+-- what it does not eat.
+local function pet_gain(obs, entry)
+  if not pet_eats(obs, entry) then return 0 end
+  local p, f = pet_diet(obs), wb.item(entry)
+  return petfood.benefit(p.level, f and f.item_level)
+end
+-- Counted in whole meals: a food that gives half a meal counts half, a
+-- quarter a quarter. Rexhil (11) held Tough Jerky (item level 5), fed it
+-- twice and its pet stood at 138,000 of a million (24 Dec).
 local stock_obs, stock_was
 local function pet_stock(obs)
   if stock_obs == obs then return stock_was end
   local n = 0
   for _, item in ipairs(all_items(obs)) do
-    if carried(item) and pet_eats(obs, item.entry) then n = n + item.count end
+    if carried(item) then n = n + item.count * pet_gain(obs, item.entry) / 35000 end
   end
+  n = math.floor(n)
   stock_obs, stock_was = obs, n
   return n
 end
@@ -1008,8 +1019,11 @@ local function offer(obs, npc, kind)
   -- A hunter short of pet food buys what the pet eats, one kind for both:
   -- of those, the tier as for ourselves, else the cheapest the pet eats.
   if list and kind == "food" and pet_diet(obs) and pet_stock(obs) < PET_HIGH then
-    local theirs = {}
-    for _, it in ipairs(list) do if pet_eats(obs, it.entry) then theirs[#theirs + 1] = it end end
+    -- Of what the pet eats, only what gives it the most a tick: bought by
+    -- the food's item level against the pet's level, not by its price alone.
+    local theirs, most = {}, 0
+    for _, it in ipairs(list) do most = math.max(most, pet_gain(obs, it.entry)) end
+    for _, it in ipairs(list) do if most > 0 and pet_gain(obs, it.entry) == most then theirs[#theirs + 1] = it end end
     if #theirs > 0 then list = theirs
     elseif stock(obs, "food") >= FOOD_HELD then
       return nil

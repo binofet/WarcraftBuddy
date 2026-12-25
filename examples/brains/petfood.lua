@@ -81,6 +81,19 @@ M.DIET = {
   [46] = { [1] = true, [2] = true }, -- Spirit Beast
 }
 
+-- What one tick of a meal gives (ten ticks a meal), by the food's item level
+-- against the pet's own level: AzerothCore's Pet::GetCurrentFoodBenefitLevel
+-- (read by Thrall, 24 Dec). Tough Jerky (item level 5) gives a pet of 11
+-- half a meal and a pet of 20 nothing, though the press succeeds: pets
+-- "fed" and still at 0. Unknown levels count as a whole meal.
+function M.benefit(level, food_level)
+  if not level or not food_level then return 35000 end
+  if level <= food_level + 5 then return 35000 end
+  if level <= food_level + 10 then return 17000 end
+  if level <= food_level + 14 then return 8000 end
+  return 0
+end
+
 -- Would a pet of this family and level eat it? nil when we cannot say.
 -- The server takes no food more than fourteen levels below the pet.
 function M.eats(family, level, entry, food_level)

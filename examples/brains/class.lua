@@ -1451,13 +1451,26 @@ local function feed_pet(pet)
       family, level = k and k.family, u.level
     end
   end
-  -- Content, not unhappy: the hunter's own best food stays for the hunter.
-  local first = (mood == 2 and #foods > 0) and 2 or 1
-  local best
-  for i = first, #foods do
-    if foods[i].item.entry ~= (foods[1] and first == 2 and foods[1].item.entry) and not f.bad[foods[i].item.entry]
-       and petfood.eats(family, level, foods[i].item.entry, foods[i].level) ~= false then best = foods[i].item break end
+  -- The food that gives the most a tick (petfood.benefit: the item level
+  -- against the pet's level), the highest item level among those. Content,
+  -- not unhappy: the hunter's own best food stays for the hunter, where
+  -- another gives the pet as much.
+  local can = {}
+  for i = 1, #foods do
+    if not f.bad[foods[i].item.entry] and petfood.eats(family, level, foods[i].item.entry, foods[i].level) ~= false then
+      can[#can + 1] = { item = foods[i].item, gives = petfood.benefit(level, foods[i].level), top = foods[i].item.entry == foods[1].item.entry }
+    end
   end
+  local best
+  for _, x in ipairs(can) do                       -- in order of item level: the first of the most wins
+    if x.gives > 0 and (not best or x.gives > best.gives) then best = x end
+  end
+  if best and best.top and mood == 2 then
+    for _, x in ipairs(can) do
+      if not x.top and x.gives == best.gives then best = x break end
+    end
+  end
+  best = best and best.item
   if not best then return false end
   local id = c.known("Feed Pet")
   f.before = nil
