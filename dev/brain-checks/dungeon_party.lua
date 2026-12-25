@@ -116,6 +116,48 @@ do
   expect(resets == 0, "on the way back into a run under way: no reset", resets .. " | " .. tostring(t2))
   went, t2 = fresh(function() on_input("instance wcd") end)
   expect(resets == 0, "a row that keeps its copy (the Disciple's walk): no reset", resets .. " | " .. tostring(t2))
+  -- A run begun without that reset does not count (dg3h, 2026-12-25 12:05:
+  -- "run 1" in the copy where Lady Anacondra had died an hour before): said
+  -- at its start, kept over a restart; after the reset, nothing of it.
+  local function inside_now(ticks, from)
+    for tick = from, from + ticks do
+      local o = at(tick, -120, 135)
+      o.map = 43
+      for i, n in ipairs({ "Ragmir", "Ragtok", "Ragbol", "Ragsyn" }) do
+        o.party[i] = { name = n, guid = string.format("%016X", 0x200 + i), unit = i, in_view = true, online = true, distance = 3,
+                       x = o.x - 2, y = o.y, z = o.z, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 20, dead = false }
+        memory.heard[string.lower(n)] = { time = tick / 4, map = 43, role = n == "Ragmir" and "healer" or "dps", close = true }
+      end
+      decide(o)
+    end
+    return table.concat(said, " | ")
+  end
+  local function woke(kept_table, key)
+    local store = kept_table
+    wb.keep, wb.kept = function(t) store = t end, function() return store end
+    said, moves = {}, {}
+    memory = { shop = false }
+    for k in pairs(inc) do inc[k] = nil end
+    assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+    if key then on_input("instance " .. key) end
+    return inside_now(45, 1), function() return store end
+  end
+  local keep_was, kept_was = wb.keep, wb.kept
+  local NOT = "does not count"
+  fresh()
+  local t3 = inside_now(45, 201)
+  expect(string.find(t3, "run 1 start wc", 1, true) and not string.find(t3, NOT, 1, true) and not memory.run.used, "reset at the door, then in: the run counts", t3)
+  local t4, store = woke({})
+  expect(string.find(t4, "run 1 start wc", 1, true) and string.find(t4, NOT, 1, true) and memory.run.used == true, "awake inside with nothing kept: the run does not count, said", t4)
+  local d = store().dungeon
+  expect(type(d) == "table" and d.used == true, "and that is kept for a restart", tostring(d and d.used))
+  woke({ dungeon = { instance = "wc", map = 43, stop = 3, n = 1, down = { 3671 }, used = true } })
+  expect(memory.run.resumed and memory.run.used == true, "taken up after a restart: still not counting", tostring(memory.run.used))
+  woke({ dungeon = { instance = "wc", map = 43, stop = 3, n = 1, down = { 3671 } } })
+  expect(memory.run.resumed and memory.run.used == nil, "a run that counted, taken up: counts yet", tostring(memory.run.used))
+  local t5 = woke({}, "wcd")
+  expect(not string.find(t5, NOT, 1, true), "a row that keeps its copy: nothing said", t5)
+  wb.keep, wb.kept = keep_was, kept_was
   wb.reset_instances = nil
 end
 
