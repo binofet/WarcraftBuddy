@@ -2306,7 +2306,9 @@ local function aloft(obs, foes, orders)
     -- raid: all on one spot, her Stinger Spray (a cone, 650 to 1,030 a blow, two and three blows at
     -- once) took everyone before her at each cast; it is in every death record of 03:08 and 03:11.
     local ring = place_in(data.members, me) * 2 * math.pi / math.max(#data.members, 1)
-    local mine_under = { x = at.x + 12 * math.cos(ring), y = at.y + 12 * math.sin(ring), z = obs.z }      -- twelve: 29.5 yards from her at 27 up, and her reach is 3
+    -- One spot again, right under her (25 Dec 04:20): her Spray reaches a hundred yards, so the ring
+    -- saved nobody and the walk to it lengthened her time in the air, which is what kills.
+    local mine_under = { x = at.x + 2 * math.cos(ring), y = at.y + 2 * math.sin(ring), z = obs.z }
     -- In place: within four yards of that spot, or anywhere within thirteen of the point under her
     -- once the walk there has ended (she drifts, and a spot off the walking map is never reached).
     if not memory.under_walk or obs.tick < memory.under_walk or memory.under_for ~= at.guid then memory.under_walk, memory.under_for, memory.under_her = obs.tick, at.guid, nil end
@@ -2317,7 +2319,7 @@ local function aloft(obs, foes, orders)
     -- The hunters open on her and the others begin three seconds after: whom she shoots in the air
     -- is whoever is highest on her, and a hunter has the health for it and the healers' eyes.
     if not memory.air_first or memory.air_first.guid ~= up.guid or obs.tick < memory.air_first.tick then memory.air_first = { guid = up.guid, tick = obs.tick } end
-    if at == up and obs.class ~= 3 and there and obs.tick - memory.air_first.tick < 12 and up.health >= up.max_health * 0.97 then
+    if false and at == up and obs.class ~= 3 and there and obs.tick - memory.air_first.tick < 12 and up.health >= up.max_health * 0.97 then      -- off: it cost seconds aloft (04:20)
       air_note(obs, up, "at her, holding three seconds for the hunters to open")
       if memory.going then stand(obs) end
       return true
@@ -4615,7 +4617,7 @@ local function follow(obs, foes)
         local flat = math.sqrt((up.x - obs.x) ^ 2 + (up.y - obs.y) ^ 2)
         if flat > 24 and not obs.casting_spell then
           local ring = place_in(data.members, me) * 2 * math.pi / math.max(#data.members, 1)      -- apart from one another, for her Stinger Spray
-          local p = { x = up.x + 20 * math.cos(ring + 0.16), y = up.y + 20 * math.sin(ring + 0.16), z = obs.z }      -- between two places of the casters' ring, not behind one
+          local p = { x = up.x + 8 * math.cos(ring + 0.16), y = up.y + 8 * math.sin(ring + 0.16), z = obs.z }      -- between two places of the casters' ring, not behind one
           if wb.walkable then local x, y, z = wb.walkable(p.x, p.y, obs.z, 12) if x then p = { x = x, y = y, z = z } end end
           if memory.under ~= up.guid then memory.under = up.guid say(obs, "under her with those who cast: she shoots one of them") end
           return go(obs, p)
@@ -4963,6 +4965,17 @@ function decide(obs)
   -- Come down from the air she is taken by her tank at once, from as far as a taunt carries: she
   -- landed on the hunter she had been shooting and killed him with nine blows of 500 to 620 in
   -- eight seconds, while her tank taunted her swarm (25 Dec 03:09). One press every two seconds.
+  -- How long a boss of the air was aloft, and at what health she came down: on every try. Each
+  -- twenty seconds aloft cost a Stinger Spray more in the instant of landing (three tries, 25 Dec).
+  if leading and boss_on and (is_boss(boss_on.entry) or {}).air then
+    local k = memory.aloft
+    if air_boss(obs, foes) then
+      if not k or k.guid ~= boss_on.guid or obs.tick < k.tick or k.down then memory.aloft = { guid = boss_on.guid, tick = obs.tick } end
+    elseif k and k.guid == boss_on.guid and not k.down and not boss_on.dead then
+      k.down = true
+      wb.log(string.format("AIR %.0f s, landed at %.0f%%", (obs.tick - k.tick) / 4, 100 * boss_on.health / math.max(boss_on.max_health, 1)))
+    end
+  end
   if boss_on and role == "tank" and not (obs.dead or obs.ghost) then
     local s = is_boss(boss_on.entry)
     local holds = leading and memory.holds or memory.orders and memory.orders.holds or {}
