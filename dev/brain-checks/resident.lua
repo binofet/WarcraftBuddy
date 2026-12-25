@@ -782,7 +782,16 @@ do
   decide(at(9301, INN.x + 20, INN.y))
   expect(seen == "none" and may == false, "on the riding trip: the watch stands down, no queue is joined", tostring(seen) .. " " .. tostring(may))
   memory.mount = {}
+  local mk, er, keep = inc.market, inc.errands, nil
+  local real_buy, real_by = mk.buy, er.put_by
+  mk.buy = function(_, want) keep = want.keep return false end
+  er.put_by = nil
   decide(at(9302, INN.x + 20, INN.y))
+  local before = keep
+  er.put_by = function() return 2500 end
+  decide(at(9303, INN.x + 20, INN.y))
+  expect(before and keep == before + 2500, "what is set aside for riding is kept from the auction house", tostring(before) .. " " .. tostring(keep))
+  mk.buy, er.put_by = real_buy, real_by
   expect(seen == memory.resident.inn.name and may ~= false, "the trip over: both as before", tostring(seen) .. " " .. tostring(may))
   lf.decide, wt.step, dy.step, memory.mount, memory.life = real_decide, real_step, real_days, real_mount, real_life
   memory.resident.post, memory.shown.items = real_post, real_items

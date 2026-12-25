@@ -73,6 +73,12 @@ errands.trip_gate = function(obs)
   end
   return true
 end
+-- Kept out of the auction house and potion orders: the repair, the next lesson, and what is
+-- set aside for riding (errands.put_by, which life.lua fills from mount.lua).
+local function put_by(obs)
+  return (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0) +
+         (errands.put_by and errands.put_by(obs) or 0)
+end
 -- And once under way to the riding trainer (mount.lua), it is seen through: no watch, queue
 -- or alchemist's half hour takes it over. A watch would have walked us home, or on another
 -- map had us stand still for the shift.
@@ -910,7 +916,7 @@ local function steps(obs)
   -- eight times the vendor's price, from an auctioneer within 400 yd. Every
   -- tick while a purchase is under way, even once it has walked us from the inn.
   if inn and (r.buying or (not away and apart(obs, inn) < 300)) then
-    local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
+    local keep = put_by(obs)
     r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2 }, function(o, place, within)
       local st = travel.to(o, place, within)
       if st == "planning" then return "going" end
@@ -920,7 +926,7 @@ local function steps(obs)
   end
   if inn and obs.tick % 40 == 0 and apart(obs, inn) < 300 and obs.time and
      not (r.ordered and obs.time >= r.ordered and obs.time - r.ordered < 3600) then
-    local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
+    local keep = put_by(obs)
     local before = memory.supply and memory.supply.orders and #memory.supply.orders or 0
     supply.want(obs, { heal = 5, mana = 5, keep = keep, gear = function(entry) return gear_gain(obs, entry) end })
     if (memory.supply and memory.supply.orders and #memory.supply.orders or 0) > before then r.ordered = obs.time end
