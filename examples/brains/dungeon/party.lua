@@ -2477,17 +2477,37 @@ end
 -- Gnomeregan 11:39:29: fight 11 opened on the Mobile Alert System, the
 -- first joiners came 14 s after the pull, four Leprous in 30 s with two
 -- land mines, the healer dry at 50 s and a wipe at 11:41; at 09:55 the
--- first came after 10 s). Those it cannot reach on foot do not count.
+-- first came after 10 s). Those with no full way to us do not count. Those
+-- with a long way round do, up to three times the yards: what it calls
+-- runs the whole way (dgh Gnomeregan 2026-12-24 17:21:06, fight 102: the
+-- Alert System pulled 45 yards from the anchor with nothing said of others,
+-- and eight came from 53-60 yards in 23 s; four died). What is left out is
+-- said once, with the shortest way among it.
 local function clear_around_first(obs, unit)
   local r = here and type(here.clear_first) == "table" and here.clear_first[unit.entry]
   if type(r) ~= "number" or type(unit.x) ~= "number" then return false end
-  local n = 0
+  local n, out, short = 0, 0, nil
   for _, u in ipairs(obs.units) do
     if u.guid ~= unit.guid and u.hostile and not u.dead and (u.health or 0) > 0 and not u.is_player and u.entry ~= unit.entry and
-       type(u.x) == "number" and field.gap(u, unit) < r and not field.walled(obs, u) then n = n + 1 end
+       type(u.x) == "number" and field.gap(u, unit) < r then
+      local far = field.walled(obs, u)
+      local len = far and field.way(u) or nil
+      if not far or (len and len <= 3 * r) then n = n + 1
+      else
+        out = out + 1
+        if len and (not short or len < short) then short = len end
+      end
+    end
   end
-  if n == 0 then return false end
   if type(memory.clear_first_said) ~= "table" then memory.clear_first_said = {} end
+  if n == 0 then
+    if out > 0 and not memory.clear_first_said[unit.guid .. ":out"] then
+      memory.clear_first_said[unit.guid .. ":out"] = true
+      say(obs, string.format("%s: %d others within %d yards of it not counted: %s", unit.name or tostring(unit.entry), out, r,
+                             short and string.format("the shortest way to one is %.0f yards", short) or "no full way to any"))
+    end
+    return false
+  end
   if not memory.clear_first_said[unit.guid] then
     memory.clear_first_said[unit.guid] = true
     say(obs, string.format("not pulling %s yet: %d others within %d yards of it, cleared first", unit.name or tostring(unit.entry), n, r))

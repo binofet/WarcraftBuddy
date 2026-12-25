@@ -12,6 +12,7 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 
 local said, told, used, moves, kept, skill = {}, {}, {}, {}, nil, 0
 local none = function() end
+path_stub = nil   -- set by a scene: the way to a place
 local function fresh(name)
   said, told, used, moves = {}, {}, {}, {}
   for k in pairs(inc) do inc[k] = nil end
@@ -27,6 +28,7 @@ local function fresh(name)
     kept = function() return kept end,
     spellbook = function() return {} end, spell_count = function() return 0 end,
     services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+    path = function(x, y, z) if path_stub then return path_stub(x, y, z) end end,
   }, { __index = function() return none end })
 end
 local function said_has(text) for _, t in ipairs(said) do if string.find(t, text, 1, true) then return t end end end
@@ -108,4 +110,23 @@ scene({ unit(ALERT, 6212, "Dark Iron Agent", -590, 650), unit(LEPER, 6223, "Lepr
 expect(memory.pulling == ALERT and not said_has("cleared first"), "a caller not in the list: pulled as before",
        tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
 
+-- 4. A Leprous one 45 yards from the Alert System with a long way round to
+--    us (140 yards, more than twice the line): it comes all the same, so it
+--    is cleared first (dgh Gnomeregan 2026-12-24 17:21: eight came from
+--    53-60 yards in 23 s).
+path_stub = function(x, y) if y > 680 then return { length = 140, partial = false } end return { length = 12, partial = false } end
+scene({ unit(ALERT, 7849, "Mobile Alert System", -590, 650), unit(LEPER, 6223, "Leprous Defender", -600, 694) }, 40)
+expect(said_has("not pulling Mobile Alert System yet: 1 others within 55 yards of it, cleared first"),
+       "a Leprous one with a 140-yard way round: counted, the Alert System not pulled", tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
+-- 5. The way 400 yards: not counted, the Alert System pulled, and said.
+path_stub = function(x, y) if y > 680 then return { length = 400, partial = false } end return { length = 12, partial = false } end
+scene({ unit(ALERT, 7849, "Mobile Alert System", -590, 650), unit(LEPER, 6223, "Leprous Defender", -600, 694) }, 40)
+expect(memory.pulling == ALERT and said_has("Mobile Alert System: 1 others within 55 yards of it not counted: the shortest way to one is 400 yards"),
+       "a way of 400 yards: not counted, pulled, said", tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
+-- 6. No full way: not counted, pulled, said.
+path_stub = function(x, y) if y > 680 then return { length = 60, partial = true } end return { length = 12, partial = false } end
+scene({ unit(ALERT, 7849, "Mobile Alert System", -590, 650), unit(LEPER, 6223, "Leprous Defender", -600, 694) }, 40)
+expect(memory.pulling == ALERT and said_has("not counted: no full way to any"), "no full way: not counted, pulled, said",
+       tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
+path_stub = nil
 if bad > 0 then error("failed: " .. bad) end
