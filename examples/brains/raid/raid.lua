@@ -1998,6 +1998,24 @@ local function step_on(obs, stop)
   if b then
     if obs.tick < b.at or obs.tick - b.at > 720 or near(obs, b, 8) then memory.backfor = nil else stop = b end
   end
+  -- A partial way to a stop is never followed: it ends wherever the map comes nearest, which may
+  -- be a dead end far from any way on. With no whole way from here, by the stop's known place.
+  if stop.via and not b and rawget(wb, "path") then
+    local v = memory.via
+    if not v or v.stop ~= stop.name or obs.tick < v.tick then v = { stop = stop.name, tick = obs.tick } memory.via = v end
+    if not v.done and near(obs, stop.via, 14) then v.done = true end
+    if not v.done and (v.by == nil or obs.tick - v.asked > 80) then
+      local way, why = wb.path(stop.x, stop.y, stop.z)
+      if way or not (why and string.find(why, "planning")) then
+        v.asked = obs.tick
+        local by = not way or way.partial == true
+        if by and v.by ~= true then say(obs, string.format("no whole way to %s from here: by %s", stop.name, stop.via.name or "its known place")) end
+        v.by = by
+      end
+    end
+    if v.by == nil and not v.done then stand(obs) return true end      -- not yet answered: no step on a guess
+    if v.by and not v.done then stop = stop.via end
+  end
   if not mourn(obs) and not hush(obs) and obs.tick % 32 < 24 and back <= all * 0.25 and heal >= math.min(3, healers) and obs.health > obs.max_health * 0.5 then
     memory.on_the_way = true
     go(obs, stop)
