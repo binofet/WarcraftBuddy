@@ -5194,9 +5194,14 @@ local function clear(obs, foes, goal)
           pack, others = group, rest
           plan, anchor = field.plan(obs, pack, others)
           patrol, through = nil, nil
-        elseif field.gap(first, pack[1]) < 45 then
+        elseif field.gap(first, pack[1]) < 45 and #pack + #group >= 4 then
           patrol, lurks = patrol or first, true
         end
+        -- Fewer than four in all, the pack and those on the beat: the old
+        -- forty seconds and no more (the Alliance 23s, 2026-12-25 11:53:54:
+        -- "waiting: Defias Digger still stands with the pack of 1 … two
+        -- minutes in all at most", for a pull of two).
+        if #pack + #group < 4 and (memory.patrol_wait or 0) >= 160 then patrol, through, lurks = nil, nil, false end
       end
     end
     if patrol and (memory.patrol_wait or 0) < 160 then
