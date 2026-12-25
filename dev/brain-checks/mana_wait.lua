@@ -187,6 +187,7 @@ assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 local dm = include("instances").instances.dm
 memory.woke, memory.inside, memory.phase = "used", true, "ready"
 memory.run = { n = 1, at = 0, last_fight = 0, pulls = 40, down = {} }
+for _, st in ipairs(dm.stops) do if st.boss then memory.run.down[st.boss] = true end end   -- the route done: none to go back for
 memory.stop, memory.since = #dm.stops + 1, 1000
 local waited
 for tick = 1, 40 do

@@ -3715,6 +3715,17 @@ end
 -- only ticks standing still).
 local function nearer(w, obs, place)
   local gap, left, better = field.gap(obs, place), obs.moving and obs.move_remaining or nil, false
+  -- A far place is planned a leg at a time, and each new leg's route left
+  -- starts long again, above the best of the leg before (dg4h Wailing
+  -- Caverns 2026-12-24 22:58:35: Lord Pythas given up thirty seconds after
+  -- Lord Cobrahn fell, the leader 150 yards on by then and still walking).
+  -- So ground covered counts too: three yards farther from where the count
+  -- began than ever before. Pacing covers its fourteen yards once.
+  if type(w.best_gap) ~= "number" or type(w.from) ~= "table" or type(w.from.x) ~= "number" or type(w.best_far) ~= "number" then
+    w.from, w.best_far = { x = obs.x, y = obs.y }, 0
+  end
+  local far = math.sqrt((obs.x - w.from.x) ^ 2 + (obs.y - w.from.y) ^ 2)
+  if obs.moving and far > w.best_far + 3 then w.best_far, better = far, true end
   if type(w.best_gap) ~= "number" or gap < w.best_gap - 3 then w.best_gap, better = gap, true end
   if left and (type(w.best_left) ~= "number" or left < w.best_left - 3) then w.best_left, better = left, true end
   return better
@@ -4117,6 +4128,10 @@ local function clear(obs, foes, goal)
      busy(obs, "loot", camp.loot(obs)) or
      field.crowd(obs, 26) == 0 and camp.consume(obs, boss_near(obs))) then memory.waited = obs.tick return set_phase(obs, "ready") end
   form(obs)
+  -- Gone back for one boss: when its stop is over, not the stops after it again.
+  if type(memory.run.backing) == "number" and memory.stop ~= memory.run.backing then
+    memory.run.backing, memory.stop = nil, #here.stops + 1
+  end
   local stop = goal or here.stops[memory.stop]
   -- Only what would notice us walking by. Outside, where the dead come back
   -- and we outlevel most of it, that is a little less.
@@ -4297,6 +4312,20 @@ local function clear(obs, foes, goal)
     return combat.upkeep(obs)
   end
   if not stop then
+    -- A boss given up or not found on the way is gone back for once, from
+    -- where the run ends, before we leave (dg4h Wailing Caverns 2026-12-24:
+    -- Lord Pythas given up and Kresh not found, the run ended 3 of 5 without
+    -- a death; dg4a never met Kresh, 4 of 5).
+    local back = type(memory.run.back) == "table" and memory.run.back or {}
+    memory.run.back = back
+    for i, s in ipairs(here.stops) do
+      if s.boss and not (memory.run.down and memory.run.down[s.boss]) and not back[i] then
+        back[i], memory.run.backing = true, i
+        memory.stop, memory.nearing, memory.seek, memory.await, memory.gave_up_at = i, nil, nil, nil, nil
+        say(obs, string.format("back for %s (stop %d of %d): not down, once more before we leave", s.name or "?", i, #here.stops))
+        return
+      end
+    end
     set_phase(obs, "leave")
     return through(obs, here.exit, here.stops[1], "out: no stops left")
   end
