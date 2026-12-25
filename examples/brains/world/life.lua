@@ -217,6 +217,22 @@ local function recover(obs)
   -- (38, then 36) within two minutes both times. Now: no player of the
   -- other side in sight at any distance for a full minute since the last
   -- one seen, and twenty seconds by the body where none was seen at all.
+  -- A body in ground far above us (an enemy town's guards, by the spawn
+  -- data) is not waited by and not risen at: the healer, now. Dunhil's body
+  -- lay in Southshore twice; it waited for the players to step out of sight,
+  -- rose among the guards of 45 and was dead in six seconds (24 Dec). This
+  -- look came only after the wait for players.
+  if s.by_players and not only_body and not s.ground_said and wb.ground_levels then
+    local faction = travel.side(obs)
+    local _, top
+    if faction then _, top = wb.ground_levels(obs.map, corpse.x, corpse.y, faction) end
+    s.ground_said = true                    -- asked once a death, here or below
+    if top and top > obs.level + 4 then
+      wb.log(string.format("the body lies among creatures of level %d: to the spirit healer", top))
+      s.crowded = true
+      return
+    end
+  end
   if s.by_players and not only_body then
     s.at_body = s.at_body or obs.tick
     local foes = 0
@@ -729,6 +745,27 @@ local function nearest_guard(obs, s)
   end
   return best and string.format(", nearest guard %.0f yd", best) or ", no guard known"
 end
+-- A point `far` yards straight away from (fx, fy), or turned 60 or 120
+-- degrees to either side when the straight way ends in ground far above us
+-- (the spawn data: an enemy town and its guards). Dunhil, off "away from
+-- them" from -450 -479, went straight into Southshore (24 Dec). Asked when
+-- a way off is chosen, not each tick.
+local function off_from(obs, fx, fy, far)
+  local dx, dy = obs.x - fx, obs.y - fy
+  local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
+  dx, dy = dx / d, dy / d
+  local faction = wb.ground_levels and travel.side(obs)
+  for _, turn in ipairs({ 0, 60, -60, 120, -120 }) do
+    local a = math.rad(turn)
+    local x = obs.x + (dx * math.cos(a) - dy * math.sin(a)) * far
+    local y = obs.y + (dx * math.sin(a) + dy * math.cos(a)) * far
+    local _, top
+    if faction then _, top = wb.ground_levels(obs.map, x, y, faction) end
+    if not top or top <= obs.level + 4 then return x, y, turn end
+  end
+  return obs.x + dx * far, obs.y + dy * far, 0
+end
+M.off_from = off_from   -- for dev/brain-checks/revive.lua
 
 local function flee(obs, side)
   if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end    -- the open world only
@@ -834,9 +871,18 @@ local function flee(obs, side)
       if u.is_player and u.hostile and not u.dead and u.x and (not near or u.distance < near.distance) then near = u end
     end
     if near then
+      -- Which way is chosen once in ten seconds (off_from asks the spawn data).
+      local w = s.away
+      if type(w) ~= "table" or obs.tick < w.at or obs.tick - w.at >= 40 then
+        local _, _, turn = off_from(obs, near.x, near.y, 300)
+        w = { at = obs.tick, turn = turn }
+        s.away = w
+      end
       local dx, dy = obs.x - near.x, obs.y - near.y
       local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
-      to = { x = obs.x + dx / d * 300, y = obs.y + dy / d * 300, z = obs.z, map = obs.map, distance = 300, name = "away from them (the town is closed to us)" }
+      local a = math.rad(w.turn or 0)
+      dx, dy = (dx * math.cos(a) - dy * math.sin(a)) / d, (dx * math.sin(a) + dy * math.cos(a)) / d
+      to = { x = obs.x + dx * 300, y = obs.y + dy * 300, z = obs.z, map = obs.map, distance = 300, name = "away from them (the town is closed to us)" }
     end
   end
   if not to then return false end
@@ -1365,12 +1411,13 @@ function M.ground_first(obs, s)
     wb.log("150 yd from where the players were: now to rest")
     return false
   end
-  d = math.max(d, 1)
-  if not r.said then
+  if not r.said or not r.tx then            -- (not r.tx: one risen before this was loaded)
+    r.tx, r.ty = off_from(obs, r.x, r.y, 170)
+    if r.said then return true end
     r.said = true
     wb.log(string.format("up after a death to players: 150 yd off from %.0f %.0f before any rest", r.x, r.y))
   end
-  if walk(obs, { map = obs.map, x = r.x + dx / d * 170, y = r.y + dy / d * 170, z = obs.z }, 8) ~= "going" then
+  if walk(obs, { map = obs.map, x = r.tx, y = r.ty, z = obs.z }, 8) ~= "going" then
     r.done = true
     wb.log("no way 150 yd off: resting here")
     return false
