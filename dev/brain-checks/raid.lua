@@ -1047,6 +1047,13 @@ do
   expect(string.find(text, "pulling foe7", 1, true) and not string.find(text, "yards back", 1, true), "a pack by itself where we stand", text)
   text = pull_at(273, 276, 15355, 15355, 50)
   expect(string.find(text, "waited for until he is alone", 1, true) and not string.find(text, "pulling", 1, true), "a Guardian with another near is waited for", text)
+  local as_was = {}
+  for k, v in pairs(memory) do as_was[k] = v end
+  memory.alone_wait = nil
+  text = pull_at(273, 276, 15355, 15355, 88)
+  expect(string.find(text, "waited for until he is alone", 1, true) and not string.find(text, "pulling", 1, true), "so is one with another ninety yards off, for they walk", text)
+  for k in pairs(memory) do if as_was[k] == nil then memory[k] = nil end end
+  for k, v in pairs(as_was) do memory[k] = v end
   local spell = wb.spell
   wb.spell = function(id) return id == 2834 and { id = id, name = "Periodic Thunderclap" } or spell(id) end
   auras["foe7"] = { { spell = 2834, remaining = 0, stacks = 1 } }

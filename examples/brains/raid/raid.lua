@@ -4401,14 +4401,17 @@ local function lead_inside(obs, foes)
       -- Behind a wall they count too: fifteen came round a corner to six Drones (24 Dec 15:51).
       local inside = {}
       for _, u in ipairs(pack) do inside[u.guid] = true end
-      for _, u in ipairs(wb.foes and wb.foes(90) or others or {}) do
-        if not u.dead and not inside[u.guid] and u.x and field.gap(u, pack[1]) < wide and math.abs((u.z or obs.z) - pack[1].z) < 25 and
+      -- His own kind from forty yards farther, for they walk: the next was 91 yards from him and
+      -- coming, he was pulled with it at 88, it was in the fight in twelve seconds, and the two
+      -- of them killed all twenty (25 Dec 14:52:24).
+      for _, u in ipairs(wb.foes and wb.foes(alone and 160 or 90) or others or {}) do
+        if not u.dead and not inside[u.guid] and u.x and field.gap(u, pack[1]) < (alone and u.entry == pack[1].entry and wide + 40 or wide) and math.abs((u.z or obs.z) - pack[1].z) < 25 and
            not is_boss(u.entry) and not data.never[u.entry] and not skip(u) then by = by + 1 end
       end
       -- One who patrols with others like him: until he is by himself, a minute at most.
       local w = memory.alone_wait
       if not w or obs.tick < w.tick or obs.tick - w.tick > 480 then w = { tick = obs.tick } end
-      if alone and by > 0 and obs.tick - w.tick < 240 then
+      if alone and by > 0 and obs.tick - w.tick < 360 then
         if w ~= memory.alone_wait then say(obs, string.format("%d more within %d of %s: waited for until he is alone", by, wide, pack[1].name or "it")) end
         memory.alone_wait, memory.anchor, memory.behind = w, nil, nil
         set_phase(obs, "ready")
