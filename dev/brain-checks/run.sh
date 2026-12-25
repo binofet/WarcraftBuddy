@@ -134,6 +134,7 @@ check "errands: training's marks and savings kept over a restart" "$here/errands
 check "errands.see: cost grows with the units in view, not traders times units" "$here/errands_see_cost.lua"
 check "long route: a partial leg is progress, asked again where it ends" "$here/long_route.lua"
 check "rejudge: a way cut short is judged again near its end" "$here/rejudge.lua"
+check "hot goals: each refused goal remembered a minute, not only the last" "$here/hot_goals.lua"
 check "cut off: three places cut short from one spot, the hearthstone" "$here/cut_off.lua"
 check "ground judged for our own side, by race" "$here/ground_side.lua"
 check "past level 5, among ground over us: the least hot way out is taken" "$here/hot_way_out.lua"
