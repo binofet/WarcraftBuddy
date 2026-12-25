@@ -3639,12 +3639,22 @@ local function lead_inside(obs, foes)
   -- leader's: the fight was called over after 9.5 seconds with him whole, and he and his came
   -- upon a raid that believed itself at rest (25 Dec 02:25 and 03:19). While he lives, is seen
   -- and is in a fight or looks at someone, it is not over: a minute from its beginning at most.
-  if memory.fighting and memory.phase == "fight" and #foes == 0 and memory.pulling and obs.time - memory.fighting < 60 then
+  if memory.fighting and memory.phase == "fight" and #foes == 0 and memory.pulling and obs.time - memory.fighting < 90 then
+    -- Seen from afar too (wb.foes): beyond what the leader's own sight lists he was "gone", and
+    -- the fight was called over at 9.5 and 10.8 seconds with nineteen still on him, 60 to 130
+    -- yards from a leader who walked on to the place alone (25 Dec 05:05, 06:20, 06:22).
     local u = find(obs.units, memory.pulling)
+    if not u and rawget(wb, "foes") then u = find(wb.foes(200) or {}, memory.pulling) end
     if u and not u.dead and (u.in_combat or u.target and string.find(u.target, "[1-9a-f]")) then
+      local d = u.x and math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2) or u.distance or 0
+      -- Held by another of ours and not coming: the fight is where he is, and the leader goes there.
+      local held = u.target and u.target ~= obs.guid and string.find(u.target, "[1-9a-f]") and d > 30
       if not memory.trailing or obs.tick < memory.trailing or obs.tick - memory.trailing > 240 then
         memory.trailing = obs.tick
-        say(obs, string.format("not over: %s lives and comes, %.0f yards behind", u.name or "the one fetched", u.distance or 0))
+        say(obs, string.format(held and "not over: %s lives and is held %.0f yards from me: to him" or "not over: %s lives and comes, %.0f yards behind", u.name or "the one fetched", d))
+      end
+      if held and u.x then
+        return go(obs, { x = u.x, y = u.y, z = u.z or obs.z })
       end
       if memory.anchor and not near(obs, memory.anchor, 4) then return go(obs, memory.anchor) end
       return stand(obs)
