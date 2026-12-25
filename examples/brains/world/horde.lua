@@ -52,11 +52,13 @@ local side = {
       -- refused it (Duntok, 25 Dec 01:43). Routed offline with `wb route`:
       -- town to here 1,805 yd through the Hillsbrad lowlands; here to
       -- Zapetta's tower 3,209 yd by the Silverpine road.
+      -- `north_of`: for places north of x 0 only (Silverpine, Tirisfal), not
+      -- for Hammerfall, Kargath or the rest to the south.
       -- `first`: 280 yd west of the town, for those coming from the south,
       -- whose route to the road point would run through Southshore (guards
       -- of 45). Routed offline: from (-863, -1483) to it 1,100 yd by (-512,
       -- -1024); it to the road point 1,509 yd through the lowlands.
-      via = { map = 0, x = -512, y = 702, z = 90, first = { map = 0, x = -151, y = -695, z = 67 } } },
+      via = { map = 0, x = -512, y = 702, z = 90, north_of = 0, first = { map = 0, x = -151, y = -695, z = 67 } } },
     -- The list ended at 30: Dunnus and Dundan, 31, had no town at all (24
     -- Dec). Innkeeper Adegwa's place (9501) from the spawn data; the next
     -- zone on this map, east of Hillsbrad by Thoradin's Wall.

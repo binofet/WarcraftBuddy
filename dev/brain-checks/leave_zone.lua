@@ -230,6 +230,18 @@ do
   mem, went = {}, {}
   expect(life.out_by_via(west, sd, { map = 0, x = 2064, y = 289, z = 91 }, mem) == true and went[1] and went[1].y > 600,
          "already nearer the road point than the first point is: straight to the road point", went[1] and went[1].y)
+  -- A point that says which places it serves (via.north_of).
+  tm.via.north_of = 0
+  local tower, kargath = { map = 0, x = 2064, y = 289, z = 91 }, { map = 0, x = -6650, y = -2149, z = 245 }
+  local function from(t, x, y) local ob = o(t, 30) ob.x, ob.y = x, y return ob end
+  mem, went = {}, {}
+  expect(life.out_by_via(from(6000, 347, -853), sd, tower, mem) == true and went[1] and math.abs(went[1].x + 151) < 60,
+         "350 yd east of the town, for the tower: by the points west", went[1] and (went[1].x .. " " .. went[1].y))
+  mem, went = {}, {}
+  expect(life.out_by_via(from(6100, -759, -1525), sd, kargath, mem) == false and #went == 0, "for Kargath, far south: not by the points west", went[1] and went[1].y)
+  mem, went = {}, {}
+  expect(life.out_by_via(from(6200, 1200, 500), sd, tower, mem) == false and #went == 0, "past the point, on the tower's side: not sent back", went[1] and went[1].y)
+  tm.via.north_of = nil
   tm.via.first = nil
   mem, went = {}, {}
   ham.x, ham.y = -912, -3525
