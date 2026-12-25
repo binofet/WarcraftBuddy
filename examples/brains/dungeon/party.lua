@@ -5070,6 +5070,48 @@ local function shopping(obs)
     local p = camp.trainer_for(obs, cls, place, 2500)
     if p then add(p) need = true else say(obs, "no trainer for " .. who .. " within 2500 yards of the smith") end
   end
+  -- A hunter of ours with no pet (it says "h"): the last stop is where
+  -- beasts it may tame stand, the nearest within 1,500 yards of us with a
+  -- whole way on foot (Thrall, 2026-12-25 03:23: the dungeon's door is the
+  -- wrong place for a tame; from Orgrimmar that is Durotar outside the
+  -- gate). The place is the caster lead's to find (class.beasts_near, nil
+  -- on a client without the call); the tame is the hunter's own, there.
+  local near_beasts = rawget(class, "beasts_near")
+  if near_beasts then
+    for _, m in ipairs(obs.party or {}) do
+      local name = string.lower(m.name or "")
+      local h = memory.heard[name]
+      if type(h) == "table" and type(h.start) == "string" and string.find(h.start, "h", 1, true) and type(h.time) == "number" and
+         obs.time - h.time < 15 then
+        -- A list of up to three places, the best first; the first with a
+        -- whole way is taken. (One place alone is read as a list of one.)
+        local ok, list = pcall(near_beasts, obs, 1500, m.level or obs.level)
+        if ok and type(list) == "table" and type(list.x) == "number" then list = { list } end
+        local taken, seen = nil, 0
+        for i = 1, (ok and type(list) == "table") and math.min(#list, 3) or 0 do
+          local p = list[i]
+          if not taken and type(p) == "table" and type(p.x) == "number" and type(p.y) == "number" then
+            seen = seen + 1
+            local whole = true
+            if rawget(wb, "path") then
+              local way = wb.path(p.x, p.y, p.z or obs.z)
+              whole = type(way) == "table" and not way.partial
+            end
+            if whole then taken = p end
+          end
+        end
+        if taken then
+          stops[#stops + 1] = { x = taken.x, y = taken.y, z = taken.z, tame = name }
+          say(obs, string.format("a stop for %s to tame: level %s beasts, %.0f yards off", name, tostring(taken.level or "?"), field.gap(obs, taken)))
+        elseif seen > 0 then
+          say(obs, string.format("beasts for %s at %d place(s), but no whole way to any: no stop", name, seen))
+        else
+          say(obs, "no beasts for " .. name .. " to tame within 1500 yards")
+        end
+        break
+      end
+    end
+  end
   for i = #stops - 1, 1, -1 do stops[i].after = stops[i + 1] end
   memory.shop = { x = place.x, y = place.y, z = place.z, after = stops[1], smith = { x = place.x, y = place.y, map = obs.map, entry = place.entry },
                   map = obs.map }
@@ -5332,8 +5374,21 @@ local function lead(obs, foes)
     -- 2026-12-24 12:09:36: "done trading" after 15 s with Degzan worn and
     -- Degmir's bags full, both 40-56 yards back; then on to the innkeeper).
     local at_smith = type(memory.shop.smith) == "table" and memory.shop.smith.x == memory.shop.x
-    if (waited < 60 or someone and not memory.shop.after or gear and at_smith) and waited < 720 then return combat.upkeep(obs) end
-    say(obs, "done trading")
+    local hold = (waited < 60 or someone and not memory.shop.after or gear and at_smith) and waited < 720
+    -- Where a hunter tames: a minute for it to begin, then while it says it
+    -- is at it, five minutes at most.
+    local tamer = memory.shop.tame
+    if type(tamer) == "string" then
+      local h = memory.heard[tamer]
+      local at_it = type(h) == "table" and h.taming and type(h.time) == "number" and obs.time - h.time < 15
+      hold = (waited < 240 or at_it) and waited < 1200
+      if not memory.shop.tame_said then
+        memory.shop.tame_said = true
+        say(obs, "at the beasts: waiting for " .. tamer .. " to tame one, five minutes at most")
+      end
+    end
+    if hold then return combat.upkeep(obs) end
+    say(obs, type(tamer) == "string" and ("done waiting for " .. tamer .. "'s tame") or "done trading")
     memory.shop = memory.shop.after or false   -- false: until the next run
     if memory.shop then return end
     if memory.resupply then say(obs, "resupplied: back in") memory.resupply = nil end
@@ -5735,6 +5790,18 @@ local function follow(obs, foes, role)
   -- nor once the leader has said enter.
   if obs.map ~= here.map and #foes == 0 and bind_here(obs) then memory.branch = "bind" return end
   memory.branch = "tame"
+  -- On a shop round: only where beasts we may tame stand within 250 yards
+  -- (the round's last stop for a petless hunter).
+  if orders.phase == "shop" and #foes == 0 and not obs.in_combat and obs.class == 3 and rawget(class, "beasts_near") then
+    local lacks = camp.start_lacks(obs)
+    if type(lacks) == "string" and string.find(lacks, "h", 1, true) then
+      local ok, p = pcall(class.beasts_near, obs, 250, obs.level)
+      if ok and type(p) == "table" and (type(p.x) == "number" or type(p[1]) == "table") and combat.pet_errand(obs) then
+        memory.taming_out = obs.tick
+        return
+      end
+    end
+  end
   if obs.map == here.outside.map and #foes == 0 and not obs.in_combat and orders.phase ~= "enter" and orders.phase ~= "shop" and
      -- Within 150 yards of the meeting place; once on the errand (a walk to
      -- where beasts stand, the caster lead's, up to 250 yards on foot), on
