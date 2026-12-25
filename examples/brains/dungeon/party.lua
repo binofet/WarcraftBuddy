@@ -55,6 +55,23 @@ if here then camp.run_drinks = 20 + 10 * #here.stops end
 
 -- The fixed head of every ask to be placed, for whoever watches the logs
 -- (Thrall, 2026-12-24 09:50: "a party must not stand unseen").
+-- "Shopped since the last run" outlives a restart through what is kept
+-- (dga 2026-12-25 02:21:53: restarted four minutes after a full round, the
+-- mark gone with memory, a town asked for again). Kept as the clock's time
+-- of the round; good for an hour, and until a run starts.
+local function keep_shopped(time)
+  if not (wb.keep and wb.kept) then return end
+  local k = wb.kept()
+  if type(k) ~= "table" then k = {} end
+  if k.shopped == time then return end
+  k.shopped = time
+  wb.keep(k)
+end
+if party and wb.kept then
+  local k = wb.kept()
+  if type(k) == "table" and type(k.shopped) == "number" then memory.shopped_kept = k.shopped end
+end
+
 local function place_us(what)
   memory.place_asked = memory.now   -- a wait, for the standstill alarm
   return string.format("PLACE US %s %s: ", me, what or tostring(memory.instance or (party and party.instance) or "?"))
@@ -600,6 +617,23 @@ local function go(obs, place, why)
     return
   end
   if swim_leg(obs, place) then return end
+  -- The instance's door on another map is never walked to as if its place
+  -- were on ours (dgh 2026-12-25 02:20-02:27: sent to the Scarlet Monastery,
+  -- map 0, from Orgrimmar on map 1; the planner found a way to those numbers
+  -- on Kalimdor and the five walked 1,800 yards north into Ashenvale). It is
+  -- unreachable from the first tick: the stranded ask takes it from there.
+  if leading and here and here.outside and obs.map ~= here.map and here.outside.map ~= obs.map then
+    local out = here.outside
+    if (type(out.door) == "table" and field.gap(place, out.door) < 3) or (type(out.meet) == "table" and field.gap(place, out.meet) < 3) then
+      local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
+      if memory.unreachable ~= key then
+        memory.unreachable = key
+        say(obs, string.format("no way to %.0f %.0f %.0f: it is on map %d, we are on map %d; not walked", place.x, place.y, place.z or 0, out.map, obs.map))
+      end
+      if obs.moving then wb.stop() end
+      return
+    end
+  end
   if no_way_on_foot(obs, place, why) then return end
   local ok, why = wb.move_to(place.x, place.y, place.z)
   if not ok and why and string.find(why, "no path", 1, true) then
@@ -2885,6 +2919,7 @@ local function start_run(obs)
   memory.gave_up_at, memory.unstick = nil, nil
   if resume(obs) then return end
   say(obs, string.format("run %d start %s with %d", memory.run.n, party.instance, #obs.party + 1))
+  keep_shopped(nil)   -- the next run's round is its own
   memory.aside = nil   -- what was set aside, for the run
 end
 
@@ -4737,6 +4772,15 @@ local function shopping(obs)
   -- does not send us round again.
   local nth = type(memory.run) == "table" and memory.run.n or 0
   local lacking = false
+  -- Read once after a load: a round made before a restart counts.
+  local sk = memory.shopped_kept
+  if sk ~= nil then
+    memory.shopped_kept = nil
+    if type(sk) == "number" and memory.start_shop ~= nth and obs.time >= sk and obs.time - sk < 3600 then
+      memory.start_shop = nth
+      say(obs, string.format("shopped %.0f minutes ago, before a restart: no second round for the same lack", (obs.time - sk) / 60))
+    end
+  end
   if memory.start_shop ~= nth then
     local mine = camp.start_lacks(obs)
     local function take(name, letters)
@@ -4798,12 +4842,13 @@ local function shopping(obs)
     if obs.tick - f.since >= 2400 then
       say(obs, "not placed in a town in ten minutes: on as we are, the shopping given up")
       memory.shop, memory.shop_far, memory.start_shop = false, nil, nth
+      keep_shopped(obs.time)
       memory.shop_quit = { map = obs.map, x = obs.x, y = obs.y }
     end
     return nil
   end
   memory.shop_far = nil
-  if lacking or small then memory.start_shop = nth end
+  if lacking or small then memory.start_shop = nth keep_shopped(obs.time) end
   -- Then on to who sells water and ammunition, if that is not far from the smith.
   local stops = {}
   local function add(p) if p then stops[#stops + 1] = { x = p.x, y = p.y, z = p.z } end end

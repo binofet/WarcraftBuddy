@@ -245,7 +245,8 @@ expect(memory.shop == nil, "instance: a shop picked for the old place is dropped
 for k in pairs(inc) do inc[k] = nil end
 assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 said, moves = {}, {}
-for tick = 1, 40 do decide(at(tick, -7600, -1239.1)) end
+-- On the Spire's own map (0): on another one its door is asked for, not walked to.
+for tick = 1, 40 do local o = at(tick, -7600, -1239.1) o.map = 0 decide(o) end
 local to = moves[#moves]
 expect(to ~= nil and math.abs(to.x + 7524.7) < 6, "after instance lbrs and a reload, the leader heads for the Spire's door", to and string.format("%.0f %.0f", to.x, to.y) or "no move")
 local ok = pcall(on_input, "instance nowhere")
@@ -379,6 +380,27 @@ t = start_for("-", 200)
 expect(t == nil, "nothing lacking: no round", table.concat(said, " | "))
 t = start_for("a", 200, { start_shop = 0 })
 expect(t == nil, "a round already made since the last run: not again for the same lack", table.concat(said, " | "))
+-- The mark outlives a restart through what is kept: a round made, memory
+-- emptied, and no second round for the same lack; an hour later, or with a
+-- kept value of another shape, a round again.
+do
+  local kept
+  wb.keep = function(k) kept = k return true end
+  wb.kept = function() return kept end
+  t = start_for("a", 200)
+  expect(t ~= nil and type(kept) == "table" and type(kept.shopped) == "number", "a round made: its time is kept", kept and tostring(kept.shopped))
+  t = start_for("a", 200)   -- memory = {}: a restart
+  local told
+  for _, l in ipairs(said) do if string.find(l, "before a restart: no second round", 1, true) then told = l end end
+  expect(t == nil and told ~= nil, "after a restart, the round a few seconds old: no second round, said", table.concat(said, " | "))
+  kept = { shopped = -4000 }
+  t = start_for("a", 200)
+  expect(t ~= nil, "a kept round over an hour old: a round again", table.concat(said, " | "))
+  kept = { shopped = "yes" }
+  t = start_for("a", 200)
+  expect(t ~= nil, "a kept mark of another shape: a round, no error", table.concat(said, " | "))
+  wb.keep, wb.kept = nil, nil
+end
 t = start_for(nil, 200)
 expect(t == nil, "a hi of the old shape (no start word): no round, no error", table.concat(said, " | "))
 t = start_for("a", 1445)

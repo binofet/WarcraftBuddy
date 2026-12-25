@@ -87,6 +87,14 @@ outside("Ragdan", 26, { move_to = function(x, y) if y < 0 then tries = tries + 1
 expect(memory.instance ~= "sfk" and not (kept and kept.assigned == "sfk") and has("place us at its door, please; in five minutes Shadowfang Keep instead") and not has("stalled") and
        not has("): Shadowfang Keep instead, "), "asked first: the given instance kept five minutes, no stall", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
 expect(tries <= 4, "the unreachable door is not asked of the planner again while we wait", tostring(tries))
+-- 2e. The planner finds a way to the door's numbers on OUR map (they are a
+--     place on the other continent): not walked, asked from the first tick.
+do
+  local walked = 0
+  outside("Ragdan", 26, { move_to = function() walked = walked + 1 return true end }, 400)
+  expect(walked == 0 and has("it is on map 1, we are on map 0; not walked") and has("place us at its door, please; in five minutes Shadowfang Keep instead"),
+         "a door on another map, a path to its numbers on ours: not walked, a placement asked", walked .. " | " .. table.concat(said, " | "):sub(1, 500))
+end
 -- 2d. Asking and standing, the party gone: the others are invited all the same.
 do
   local invited = {}
@@ -103,7 +111,7 @@ do
   expect(has("place us at its door, please") and #invited > 0, "asking to be placed with the party gone: the others are invited", #invited .. " | " .. table.concat(said, " | "))
 end
 outside("Ragdan", 26, { move_to = NOPATH }, 1400)
-expect(count_said("three refusals") == 1, "three refusals said once", table.concat(said, " | "))
+expect(count_said("three refusals") == 0 and count_said("we are on map 0; not walked") == 1, "the door on another map: said once, the planner not tried three times", table.concat(said, " | "))
 local went = has(": Shadowfang Keep instead, ")
 expect(went and string.find(went, "Shadowfang", 1, true) and memory.instance == "sfk" and kept and kept.assigned == "sfk",
        "the nearest instance on this continent for level 26, kept", went or table.concat(said, " | "))

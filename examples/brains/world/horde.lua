@@ -43,7 +43,13 @@ local side = {
     -- From the Undercity by Silverpine, not over the Alterac foothills (Dunnus,
     -- 21, died twice to Syndicate of 36 on the straight way).
     { name = "Tarren Mill", map = 0, x = -6, y = -942, z = 57, from = 19, to = 30,
-      via = { map = 0, x = 153, y = 1090, z = 90 } },
+      -- On the road west, at the Silverpine border. The point before this one
+      -- (153 1090, in Silverpine) could not be walked to from the town: the
+      -- client's route to it runs over the Alterac foothills, and travel.lua
+      -- refused it (Duntok, 25 Dec 01:43). Routed offline with `wb route`:
+      -- town to here 1,805 yd through the Hillsbrad lowlands; here to
+      -- Zapetta's tower 3,209 yd by the Silverpine road.
+      via = { map = 0, x = -512, y = 702, z = 90 } },
     -- The list ended at 30: Dunnus and Dundan, 31, had no town at all (24
     -- Dec). Innkeeper Adegwa's place (9501) from the spawn data; the next
     -- zone on this map, east of Hillsbrad by Thoradin's Wall.
