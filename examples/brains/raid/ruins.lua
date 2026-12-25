@@ -236,7 +236,7 @@ function M.crystals(obs, boss, stop, how)
     if c.distance > 4 then how.go({ x = c.x, y = c.y, z = c.z }) return true end
     if obs.moving then how.stand() return true end
     local gap = flat(c, boss)
-    if gap < M.NEAR and weak < 1.5 and not (memory.used_at and obs.tick >= memory.used_at and obs.tick - memory.used_at < 6) then
+    if gap < M.NEAR and weak < 8 and not (memory.used_at and obs.tick >= memory.used_at and obs.tick - memory.used_at < 6) then
       memory.used_at = obs.tick
       how.say(string.format("uses the crystal, he is %.0f yards from it", gap))
       wb.use_object(c.guid)
@@ -250,6 +250,21 @@ function M.crystals(obs, boss, stop, how)
   -- (25 Dec 09:25).
   if boss.target == obs.guid then
     if memory.leads ~= boss.guid then memory.leads = boss.guid how.say(string.format("he looks at me: I lead him to the next crystal%s", c and string.format(", %.0f yards", flat(c, boss)) or "")) end
+    -- A crystal just used works some five seconds after (used 10:18:15, weak 10:18:20), and only
+    -- on one who is still beside it: at the second, used at 10:19:03, the next was in sight a
+    -- second later, he was led off towards it, no weakness came, and sixteen died in thirty-three
+    -- seconds (25 Dec 10:19). So: seven seconds held where the one we led him to was used.
+    local l = memory.lead
+    if c and (not l or l.guid ~= c.guid) then
+      if l and l.x and flat(l, boss) < M.NEAR + 8 and not (l.held and obs.tick >= l.held and obs.tick - l.held < 28) then
+        l.held = l.held or obs.tick
+      end
+      if l and l.held and obs.tick >= l.held and obs.tick - l.held < 28 then
+        if not l.said then l.said = true how.say("the crystal is used: I hold him here until it works") end
+        return false
+      end
+      memory.lead = { guid = c.guid, x = c.x, y = c.y }
+    end
     local to = c or not memory.led_to and M.AT[1]
     -- With none in his tank's own sight, to the runner, who stands at the next or is on his way
     -- to it: the tank held him where the first had been and no second was ever reached.
