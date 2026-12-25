@@ -1578,6 +1578,7 @@ local function clear_off(obs, foes)
     end
   end
   local from, yards
+  local left_alone = {}      -- those it is time to leave, whether we are out of their burst yet or not
   for _, u in ipairs(foes) do
     local s, dying = is_boss(u.entry), data.dying[u.entry]
     if s or dying and not u.dead then
@@ -1646,6 +1647,7 @@ local function clear_off(obs, foes)
         wb.log(string.format("LOW %s at %.0f%%: I am %.0f yards off, he looks at %s, leave=%s", u.name or "it", u.health / math.max(u.max_health, 1) * 100,
           math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2), u.target == obs.guid and "me" or "another", tostring(far)))
       end
+      if far then left_alone[u.guid] = true end
       if far and (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 < far * far then from, yards = u, far + 3 end
     end
   end
@@ -1669,7 +1671,10 @@ local function clear_off(obs, foes)
     for _, u in ipairs(foes) do
       -- Only the one we kill: a second of his kind is held aside by one tank, and nobody goes there.
       local target = memory.orders and memory.orders.target
-      if memory.close_on[u.guid] and not u.dead and u.x and (not target or target == u.guid) then
+      -- Nor when he has been left: past the thirty yards of his burst nobody was "leaving" any
+      -- more, this rule sent them in again, and all went to and fro on its edge until it took ten
+      -- of them, ten seconds after they had set off (25 Dec 13:40:14).
+      if memory.close_on[u.guid] and not left_alone[u.guid] and not u.dead and u.x and (not target or target == u.guid) then
         local d = math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
         if d > 6 and d < 60 then
           if memory.close_said ~= u.guid then memory.close_said = u.guid wb.log(string.format("IN ON %s: his power strikes those who stand off, I am %.0f yards from him", u.name or "him", d)) end

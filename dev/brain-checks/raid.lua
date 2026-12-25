@@ -809,6 +809,26 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
   expect(guardian(5000, "m1"), who .. " leaves a dying Guardian")
   expect(guardian(5000, "m1", 25698), who .. " leaves him when he bursts")
   expect(not guardian(40000, "m1"), who .. " stays while he is well")
+  -- Out of his burst, and his storm has all called in to him: not back in while he is dying.
+  local function back_in(health)
+    at = at + 60
+    auras, did, memory.clearing_off, memory.going = {}, {}, nil, nil
+    memory.close_on = { [boss] = true }
+    local went = false
+    for tick = at, at + 3 do
+      memory.now = tick / 4 order("fight", boss)
+      local u = foe(1, "m1", 61503, 15355)
+      u.x, u.y, u.distance, u.health = 1000, -876, 32, health
+      did = {}
+      decide(look(tick, class, { in_combat = true, x = 1000, y = -844, units = { u } }))
+      local m = done("move")
+      if m and (m[1] - 1000) ^ 2 + (m[2] + 876) ^ 2 < 5 ^ 2 then went = true end
+    end
+    memory.close_on = nil
+    return went
+  end
+  if who ~= "Vendan" then expect(back_in(40000), who .. " goes in to a storm's Guardian while he is well") end      -- a tank is at him already
+  expect(not back_in(5000), who .. " does not go back in to him as he dies")
   memory.clearing_off = nil
   local b = go_from(4, 1001, -868, 19695, boss)
   expect(b and (b[1] - 1000) ^ 2 + (b[2] + 876) ^ 2 > 24 ^ 2, who .. " leaves the Inferno", b and b[1] .. " " .. b[2])
