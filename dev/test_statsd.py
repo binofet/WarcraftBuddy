@@ -36,6 +36,14 @@ def main():
     with open(run + 'raid-aldan.log', 'w') as f:
         for t, text in raid: f.write('%s INF Aldan: lua: %s\n' % (t, text))
     os.utime(run + 'raid-aldan.log', (stamp('2026-01-02', '00:21:01'),) * 2)
+    # A dungeon leader's log over a client restart: the policy's clock starts again, so the second day repeats the first day's readings
+    dg = [('20:00:00.000', 'DG 500.0 run 1 start dm with 5'), ('20:20:00.000', 'DG 1700.0 boss down First Boss'), ('20:40:00.000', 'DG 2900.0 run 1 end dm seconds=2400 deaths=0 wipes=0'),
+          ('21:30:00.000', 'DG 5900.0 run 1 start dm with 5'), ('21:40:00.000', 'DG 6500.0 fight 1 over seconds=20.0 most=1 deaths=0 hp=0.9'),
+          ('22:10:00.000', 'DG 30.0 run 1 end dm seconds=27 deaths=0 wipes=0'), ('17:00:00.000', 'DG 400.0 waiting'),
+          ('18:00:00.000', 'DG 500.0 run 2 start stocks with 5'), ('18:20:00.000', 'DG 1700.0 boss down Second Boss'), ('18:40:00.000', 'DG 2900.0 run 2 end stocks seconds=2400 deaths=0 wipes=0')]
+    with open(run + 'dga-alliance.log', 'w') as f:
+        for t, text in dg: f.write('%s INF Lead: lua: %s\n' % (t, text))
+    os.utime(run + 'dga-alliance.log', (stamp('2026-01-02', '18:40:00'),) * 2)
     # A quester's log over two midnights, few lines: the first line is two days before the last write.
     world = [
         ('22:00:00.000', 'Walker', 'lua: handing in quest 11'),
@@ -85,7 +93,7 @@ def main():
     assert full['makers'][0]['made'] == 3, full['makers']
     # a second pass reads nothing twice
     c.follow(); c.db.commit()
-    assert c.db.execute("select count(*) from ev where kind='boss_down'").fetchone()[0] == 2
+    assert c.db.execute("select count(*) from ev where src='raid' and kind='boss_down'").fetchone()[0] == 2
     assert c.db.execute('select sum(quests) from world').fetchone()[0] == 3
     # a leader starting again in a cleared copy is not a run; a short run with a death, a boss or no end line still is
     base = {'start': 1000, 'end': 1264, 'bosses': [], 'dead': 0, 'fights': [[1010, 20.0, '', 0, 0, 0.9]], 'stats': {}}
@@ -93,6 +101,21 @@ def main():
     assert not statsd.restart({**base, 'dead': 1}) and not statsd.restart({**base, 'bosses': [[1200, 'X']]})
     assert not statsd.restart({**base, 'end': 1700}) and not statsd.restart({**base, 'end': None})
     assert not statsd.restart({**base, 'fights': [[1010, 20.0, '', 0, 2, 0.1]]}) and not statsd.restart({**base, 'stats': {'wipes': 1.0}})
+    # per dungeon and per boss: the boss belongs to the pull that its "boss down" line fell in
+    runs = [{'instance': 'Cave', 'grp': 'dga', 'start': 1000, 'end': 2800, 'dead': 1, 'stats': {'seconds': 1800.0, 'deaths': 2.0, 'wipes': 1.0},
+             'fights': [[1100, 30.0, '', 0, 0, 0.9], [1500, 60.0, '', 0, 1, 0.5]], 'bosses': [[1562, 'Big One (seen by xx)']]},
+            {'instance': 'Cave', 'grp': 'dga', 'start': 5000, 'end': 6000, 'dead': 0, 'stats': {},
+             'fights': [[5300, 40.0, '', 0, 0, 0.9]], 'bosses': [[5338, 'Big One']]},
+            {'instance': 'Cave', 'grp': 'dga', 'start': 7000, 'dead': 0, 'fights': [[7100, 10.0, '', 0, 0, 1.0]], 'bosses': []}]
+    a, b = statsd.dungeon_summary(runs)
+    assert len(a) == 1 and (a[0]['runs'], a[0]['ended'], a[0]['median_s'], a[0]['best_s'], a[0]['wipes'], a[0]['deaths_per_run']) == (3, 2, 1400.0, 1000, 1, 1.0), a
+    assert len(b) == 1 and (b[0]['boss'], b[0]['kills'], b[0]['pull_median'], b[0]['pull_best'], b[0]['into_median'], b[0]['deaths']) == ('Big One', 2, 50.0, 40.0, 450.0, 1), b
+    two = json.load(open(tmp + '/data/site/data/dungeons.json'))
+    # the quiet afternoon (22:10, then 17:00) is a midnight; the run begun at 21:30 has no end; the 27-second end line is a restart, not a run
+    assert [(r['instance'], r['start'], bool(r.get('end')), [b[1] for b in r['bosses']]) for r in two['runs']] == [
+        ('The Deadmines', int(stamp('2026-01-01', '20:00:00')), True, ['First Boss']), ('The Deadmines', int(stamp('2026-01-01', '21:30:00')), False, []),
+        ('The Stockade', int(stamp('2026-01-02', '18:00:00')), True, ['Second Boss'])], two['runs']
+    assert [(b['dungeon'], b['boss'], b['into_median']) for b in two['bosses']] == [('The Deadmines', 'First Boss', 1200), ('The Stockade', 'Second Boss', 1200)], two['bosses']
     print('statsd: all checks pass')
 
 
