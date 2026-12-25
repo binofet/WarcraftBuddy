@@ -164,7 +164,7 @@ M.AT = { { x = -9407.7, y = 1960.2, z = 85.6 }, { x = -9388.4, y = 1940.2, z = 8
          { x = -9248.4, y = 1974.8, z = 85.6 }, { x = -9432.4, y = 1782.5, z = 85.6 }, { x = -9299.7, y = 1748.5, z = 85.6 }, { x = -9406.1, y = 1862.4, z = 85.6 },
          { x = -9506.2, y = 1865.6, z = 85.6 }, { x = -9282.1, y = 1887.3, z = 85.6 }, { x = -9244.4, y = 1809.0, z = 85.6 }, { x = -9367.2, y = 1780.9, z = 85.6 } }
 M.NEAR = 9      -- so near he must be to the crystal when it is used
-local OF
+local OF, LIVE, MASK, EVERY
 local ALWAYS = 45      -- seconds a weakness lasts, when the aura itself does not say
 
 -- Seconds he is still weak; 0 when he is not.
@@ -208,14 +208,23 @@ function M.crystal(obs, boss)
   memory.crystal = pick and pick.guid
   return pick
 end
+LIVE = { "Shield Block", "Last Stand", "Shield Wall", "Barkskin", "Survival Instincts", "Frenzied Regeneration", "Divine Protection", "Ice Barrier", "Mana Shield", "Power Word: Shield" }
+-- The school of a spell by its own mask, so that a wrong line in the table below casts nothing.
+MASK = { fire = 4, nature = 8, frost = 16, shadow = 32, arcane = 64 }
+local function fits(id, school)
+  local f = type(id) == "number" and wb.spell(id)
+  return not f or not f.school or math.floor(f.school / MASK[school]) % 2 == 1
+end
+-- Ticks between one press and the next, for what has a cooldown or goes on working by itself.
+EVERY = { ["Serpent Sting"] = 60, ["Arcane Shot"] = 25, ["Earth Shock"] = 25, ["Flame Shock"] = 25, ["Frost Shock"] = 25, ["Mind Blast"] = 25, ["Arcane Missiles"] = 20 }
 -- What each class casts of each school (5 priest, 7 shaman, 8 mage, 9 warlock, 11 druid).
 OF = {
   casts = { [5] = true, [7] = true, [8] = true, [9] = true, [11] = true },
   fire = { [8] = { "Fireball" }, [9] = { "Searing Pain", "Immolate" }, [7] = { "Flame Shock" } },
   frost = { [8] = { "Frostbolt" }, [7] = { "Frost Shock" } },
-  arcane = { [8] = { "Arcane Missiles" }, [11] = { "Starfire" } },
+  arcane = { [3] = { "Arcane Shot" }, [8] = { "Arcane Missiles" }, [11] = { "Starfire" } },
   shadow = { [9] = { "Shadow Bolt" }, [5] = { "Mind Blast" } },
-  nature = { [7] = { "Lightning Bolt" }, [11] = { "Wrath" } },
+  nature = { [3] = { "Serpent Sting" }, [7] = { "Earth Shock", "Lightning Bolt" }, [11] = { "Wrath" } },
 }
 -- Who uses them: the first alive of the runners, by turns of who is there.
 local function runner(stop, how)
@@ -235,6 +244,17 @@ function M.crystals(obs, boss, stop, how)
     how.say(string.format("a crystal is used with him %.0f yards from it: he has %.0f%%", flat(seen, boss), pct))
   end
   if c then memory.seen_c = { guid = c.guid, x = c.x, y = c.y } end
+  -- Arcane Missiles are five seconds of one channel, which the client does not show as a cast: no
+  -- step and no other press until they are out, unless he is out of reach or they were refused.
+  local ch = memory.channel
+  if type(ch) == "table" then
+    local over = obs.tick < ch.at or obs.tick - ch.at >= 20 or flat(obs, boss) > 38
+    for _, p in ipairs(obs.presses or {}) do
+      if p.spell == ch.spell and p.stage == "failed" and (p.age or 99) <= (obs.tick - ch.at) / 4 + 0.3 then over = true end
+    end
+    if not over then return true end
+    memory.channel = nil
+  end
   if runner(stop, how) == how.me then
     if not c then      -- none in sight: round the known places, the nearest not yet looked at first
       -- In the order of the list the next lay anywhere: one crystal was used, the runner walked
@@ -286,6 +306,24 @@ function M.crystals(obs, boss, stop, how)
   -- warlock and a shaman through his weakness, stood at the first crystal the whole of it, and
   -- the next one, seen 79 yards off two seconds after the first was used, was never reached
   -- (25 Dec 09:25).
+  -- The one he looks at uses what it has to live, as he turns to it and not at a third of its
+  -- health: weak, he strikes a tank for 1,251 to 1,762 every 1.7 seconds, our tanks have some
+  -- 6,100, and each lasted ten to twenty seconds (25 Dec 12:48). One at a time, each tried
+  -- again after thirty seconds.
+  if boss.target == obs.guid and boss.distance and boss.distance < 40 then
+    memory.lived = type(memory.lived) == "table" and memory.lived or {}
+    -- Ten seconds between one and the next: Vendan and Gardan each spent all three within a
+    -- second of his turning to them (25 Dec 12:52:21, 12:52:30).
+    local last = memory.lived_at
+    local due = not last or obs.tick < last or obs.tick - last >= 40
+    for _, name in ipairs(due and LIVE or {}) do
+      local at = memory.lived[name]
+      if camp.known(name) and (not at or obs.tick < at or obs.tick - at > 120) then
+        memory.lived[name] = obs.tick
+        if camp.press(obs, name) then memory.lived_at = obs.tick how.say("he looks at me: " .. name) break end
+      end
+    end
+  end
   if boss.target == obs.guid then
     if memory.leads ~= boss.guid then memory.leads = boss.guid how.say(string.format("he looks at me: I lead him to the next crystal%s", c and string.format(", %.0f yards", flat(c, boss)) or "")) end
     -- A crystal just used works some five seconds after (used 10:18:15, weak 10:18:20), and only
@@ -294,6 +332,19 @@ function M.crystals(obs, boss, stop, how)
     -- seconds (25 Dec 10:19). So: seven seconds held where the one we led him to was used.
     if memory.used_seen and obs.tick >= memory.used_seen and obs.tick - memory.used_seen < 28 then
       if memory.hold_said ~= memory.used_seen then memory.hold_said = memory.used_seen how.say("the crystal is used: I hold him here until it works") end
+      return false
+    end
+    -- Not led on while there is weakness to spare: all of us left for a crystal 96 yards off as
+    -- a fire weakness began, walked through it, and took four points off him in forty-five
+    -- seconds, where fifteen fell in thirty-seven with the next crystal 32 yards off (25 Dec
+    -- 12:43 and 11:22). He is fought where he stands until the weakness left is the walk's time
+    -- (five yards a second) and twelve seconds more.
+    -- That is for one who is no tank. A tank leads him from the start: kept standing until the
+    -- walk was due, with three tanks alive the whole weakness, he came to the next crystal 98
+    -- yards off twenty-nine seconds after his Strength was back (25 Dec 13:02). Nobody else
+    -- stops striking for it (below).
+    if weak > 0 and c and how.role ~= "tank" and weak > flat(c, boss) / 5 + 12 then
+      if memory.stay_said ~= c.guid then memory.stay_said = c.guid how.say(string.format("weak for %.0f s yet and the next crystal %.0f yards off: I keep him here", weak, flat(c, boss))) end
       return false
     end
     local to = c or not memory.led_to and M.AT[1]
@@ -312,27 +363,23 @@ function M.crystals(obs, boss, stop, how)
       if flat(to, boss) > M.NEAR - 3 and flat(obs, spot) > 2 then how.go(spot) return true end
     end
   end
-  -- Everyone moves with him to the next crystal, not only the one he looks at: led by whoever
-  -- he looked at, each from where it stood, he covered 56 yards in thirty-seven seconds and 87
-  -- yards not at all, and lost 20% in eighty-seven seconds of weakness where he had lost 41 in
-  -- forty-five standing still (25 Dec 10:51). Once the seven seconds at a used crystal are over,
-  -- all of us walk to within twenty yards of the next one (the runner's place where we see none)
-  -- and fight on from there; he comes to whoever he looks at, and all of those are there.
-  -- Not his tanks: they stay at him and strike, so that the next he turns to is a tank too.
-  if weak > 0 and boss.target ~= obs.guid and how.role ~= "tank" and not (memory.used_seen and obs.tick >= memory.used_seen and obs.tick - memory.used_seen < 28) then
-    local to = c
-    if not to and rawget(wb, "roster") then
-      local name = runner(stop, how)
-      local r = wb.roster()
-      for _, m in ipairs(r and r.members or {}) do
-        if name and string.lower(m.name or "") == name and not m.dead and m.x and flat(m, boss) < 250 then to = m end
-      end
-    end
-    if to and flat(to, boss) > M.NEAR and flat(obs, to) > 20 then
-      if memory.moved_to ~= (to.guid or to.name) then memory.moved_to = to.guid or to.name how.say(string.format("with him to the next crystal: %.0f yards", flat(obs, to))) end
-      how.go({ x = to.x, y = to.y, z = to.z })
-      return true
-    end
+  -- One brings him, the runner waits at the next crystal, and nobody else walks for the walk's
+  -- sake: when all of us walked, a fire weakness took four points off him (25 Dec 12:43). Those
+  -- who strike or mend from afar stay where they are while he is within twenty-eight yards;
+  -- beyond it they go to a place eighteen yards past him on the way to the next crystal, so
+  -- that he comes towards them. Blades are at him and go with him of themselves.
+  local blade = obs.class == 1 or obs.class == 4 or how.role == "tank"
+  -- A heal reaches forty yards, so a healer stands to thirty-four; and a cast begun is finished
+  -- first while he is within thirty-eight. Healers set off at twenty-eight in the middle of
+  -- their heals, and tanks died with heals broken off at that distance (25 Dec 13:15).
+  local reach = how.role == "healer" and 34 or 28
+  local off = flat(obs, boss)
+  if weak > 0 and boss.target ~= obs.guid and not blade and off > reach and not (obs.casting_spell and off <= 38) then
+    local d = c and flat(c, boss) or 0
+    local p = d > 18 and { x = boss.x + (c.x - boss.x) / d * 18, y = boss.y + (c.y - boss.y) / d * 18, z = c.z } or { x = boss.x, y = boss.y, z = boss.z }
+    if memory.moved_to ~= (c and c.guid or "him") then memory.moved_to = c and c.guid or "him" how.say(string.format("he is %.0f yards from me: on along his way", flat(obs, boss))) end
+    how.go(p)
+    return true
   end
   -- While he is strong everyone else keeps out of his arms' reach; spells and arrows go on.
   -- His tanks too, all but the one he looks at: each tank went to him in his Strength and all
@@ -352,14 +399,18 @@ function M.crystals(obs, boss, stop, how)
   -- strikes him in his Strength, nor in his weakness until he has looked at one same tank for
   -- three seconds, six for hunters and warlocks; and again after each time he turns.
   if how.role ~= "tank" and how.role ~= "healer" and boss.target ~= obs.guid and how.tanked then
-    local on = weak > 0 and boss.target and how.tanked(boss.target) and boss.target or nil
+    -- On any tank, not one same tank three seconds: he went from tank to tank, the count began
+    -- again each time, a mage's hand was held 18, 15 and 26 seconds of 94 and cast ten
+    -- Frostbolts in a frost weakness (1,295 apiece); 99% to 88% in three weaknesses with fifteen
+    -- of us alive (25 Dec 12:21). Hunters and warlocks wait two seconds, the rest none.
+    local on = weak > 0 and boss.target and how.tanked(boss.target) and true or nil
     if on ~= memory.tank_has then memory.tank_has, memory.tank_since = on, on and obs.tick or nil end
-    local wait = (obs.class == 3 or obs.class == 9) and 24 or 12
+    local wait = (obs.class == 3 or obs.class == 9) and 8 or 0
     -- Only in his weakness. Held in his Strength too, nobody struck him at all, he went from
     -- healer to healer away from the crystal as it was used, no weakness came, and all were dead
     -- in thirty seconds (25 Dec 11:42).
     if weak > 0 and (not memory.tank_since or obs.tick < memory.tank_since or obs.tick - memory.tank_since < wait) then
-      if memory.held_hand ~= true then memory.held_hand = true how.say("my hand is held: no tank has had him three seconds") end
+      if memory.held_hand ~= true then memory.held_hand = true how.say("my hand is held: he looks at one who is no tank") end
       if obs.attacking then wb.stop_attack() end
       return true
     end
@@ -392,7 +443,19 @@ function M.crystals(obs, boss, stop, how)
     end
     if mine and boss.distance and boss.distance <= 30 and not obs.moving then
       for _, name in ipairs(mine) do
-        if camp.known(name) and camp.press(obs, name, boss.guid) then return true end
+        -- Turned to him first: 4, 4 and 3 Shadow Bolts of three warlocks were refused for not
+        -- facing him (134), he being led about (25 Dec 13:02).
+        local id = camp.known(name)
+        memory.school_at = type(memory.school_at) == "table" and memory.school_at or {}
+        local at = memory.school_at[name]
+        if id and fits(id, school) and not (at and obs.tick >= at and obs.tick - at < (EVERY[name] or 0)) then
+          if not obs.casting_spell and rawget(wb, "face_unit") then wb.face_unit(boss.guid) end
+          if camp.press(obs, name, boss.guid) then
+            memory.school_at[name] = obs.tick
+            if name == "Arcane Missiles" then memory.channel = { at = obs.tick, spell = id } end
+            return true
+          end
+        end
       end
     end
   end

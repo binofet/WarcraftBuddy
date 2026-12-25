@@ -821,7 +821,13 @@ function ruins.step(obs, foes, holds)
       local have = grouped()
       return ruins.run(obs, foes, u, s, { me = me, role = role, healer = HEALER, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
         go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
-        tanked = function(g) for _, n in ipairs(data.tanks) do if have[n] == g then return true end end return false end,
+        -- By a tank, or by what is none of us: a warlock's or a mage's summoned one holds him as
+        -- well, and all hands were held seventeen seconds of a weakness for it (25 Dec 13:01:42).
+        tanked = function(g)
+          for _, n in ipairs(data.tanks) do if have[n] == g then return true end end
+          for _, h in pairs(have) do if h == g then return false end end
+          return true
+        end,
         strike = function(t) if role ~= "tank" or not tank.raid(obs, t) then combat.fight(obs, t) end end,
         alive = function(name)
           if name == me then return true end
@@ -1012,6 +1018,24 @@ local function mend(obs, orders)
       local u = find(obs.units, guid)
       local s = u and is_boss(u.entry)
       if s and s.before and name ~= "guest" and have[name] then charge, awake = name, true end
+    end
+  end
+  -- One who takes no taunt and goes to whoever struck him most (the crystals' boss): the first
+  -- three mend whoever he looks at and change with him, the fourth the rest. Their charge was
+  -- the first tank, dead in the fight's first seconds, so all four mended anyone: 770 a second
+  -- over twenty of us against 900 a second on the one he struck, and each tank lasted ten to
+  -- twenty seconds (25 Dec 12:48).
+  if HEALER <= 3 then
+    for _, u in ipairs(obs.units or {}) do
+      local s = is_boss(u.entry)
+      if s and s.ruins == "crystals" and not u.dead and u.target then
+        for name, guid in pairs(have) do
+          if guid == u.target then
+            charge, awake = name, true
+            if memory.mends ~= name then memory.mends = name say(obs, "he looks at " .. name .. ": I mend " .. name) end
+          end
+        end
+      end
     end
   end
   -- Mana without end (Vaelastrasz's gift): the first four keep a big heal under
@@ -3967,6 +3991,14 @@ local function lead_inside(obs, foes)
     if not u then return end
     -- Waking one who is led a long way with a shot was tried once and taken out: Ossirian stands on
     -- a height, and both Shoot and Throw were refused for line of sight at 42 yards (25 Dec 08:53).
+    -- One who is led a long way: awake, he is run from at once, to our place at the first crystal.
+    -- The rule below went on calling him down from eighteen yards with him awake, and he had his
+    -- first tank dead two seconds and nine seconds after he woke, 126 yards from the crystal and
+    -- before any weakness (25 Dec 13:14:04, 13:15:27). He runs eight yards a second and we seven.
+    if s and s.escort and s.stand and u.target and string.find(u.target, "[1-9a-f]") then
+      if memory.ran_from ~= u.guid then memory.ran_from = u.guid say(obs, string.format("%s is awake %.0f yards from me: I run to our place", u.name or "he", u.distance or 0)) end
+      if not near(obs, s.stand, 4) then return go(obs, s.stand) end
+    end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
     -- One who hangs in the air is walked to by nobody (High Priestess Jeklik, eleven
     -- yards up, 24 Dec 08:52): taunted from below, eighteen yards to one side of
@@ -5547,7 +5579,10 @@ function decide(obs)
       return
     end
   end
-  if boss_on and buffs.fight(obs, (leading and memory.holds or memory.orders and memory.orders.holds or {})[boss_on.guid] == me) then return end
+  -- Or the tank he looks at, where he goes to whoever struck him most: who holds him is the
+  -- leader's word, and at Ossirian the leader is dead within seconds.
+  if boss_on and buffs.fight(obs, (leading and memory.holds or memory.orders and memory.orders.holds or {})[boss_on.guid] == me or
+     role == "tank" and boss_on.target == obs.guid and (is_boss(boss_on.entry) or {}).ruins == "crystals") then return end
   -- What keeps the tick from the raid for a minute on end is named (GATE): a leader stood ten
   -- minutes after a new login with nothing in its log (25 Dec 02:30).
   local function gate(name)
