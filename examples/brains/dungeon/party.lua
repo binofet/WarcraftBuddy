@@ -3991,10 +3991,33 @@ local function seek(obs, stop)
     return false
   end
   if memory.run.down and memory.run.down[stop.boss] then return over(string.format("stop %d reached: %s", memory.stop, stop.name)) end
+  -- A stop's boss that is neither enemy nor friend (Kresh, the Caverns'
+  -- turtle, faction 7: both fives stood forty yards from him and said "no
+  -- Kresh at any of its places", four runs, 2026-12-25) is found as well,
+  -- and struck by the leader within five yards: from then on he is a foe
+  -- like any other. Never one of a friendly faction, nor one that cannot be
+  -- attacked (flags 0x2, 0x80, 0x100, 0x2000000).
+  local function neutral(unit)
+    local friendly = rawget(wb, "friendly")
+    if unit.hostile or unit.is_player or not friendly or type(unit.faction) ~= "number" then return false end
+    local f = unit.unit_flags or 0
+    for _, bit in ipairs({ 0x2, 0x80, 0x100, 0x2000000 }) do
+      if f % (bit * 2) >= bit then return false end
+    end
+    return not friendly(unit.faction)
+  end
   for _, unit in ipairs(obs.units) do
-    if unit.entry == stop.boss and unit.hostile and not unit.dead then
+    if unit.entry == stop.boss and not unit.dead and (unit.hostile or neutral(unit)) then
       if not s.found then s.found = true say(obs, string.format("found %s at %.0f %.0f, %.0f yards off", stop.name, unit.x, unit.y, unit.distance)) end
       set_phase(obs, "walk")
+      if not unit.hostile and (unit.distance or 99) <= 5 then
+        if type(s.struck) ~= "number" or obs.tick - s.struck >= 8 or obs.tick < s.struck then
+          if not s.struck then say(obs, string.format("%s is no enemy until struck: striking first", stop.name)) end
+          s.struck = obs.tick
+          wb.attack(unit.guid)
+        end
+        return false
+      end
       go(obs, unit, "seek: the boss in sight")
       return false
     end
