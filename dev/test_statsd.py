@@ -87,6 +87,12 @@ def main():
     c.follow(); c.db.commit()
     assert c.db.execute("select count(*) from ev where kind='boss_down'").fetchone()[0] == 2
     assert c.db.execute('select sum(quests) from world').fetchone()[0] == 3
+    # a leader starting again in a cleared copy is not a run; a short run with a death, a boss or no end line still is
+    base = {'start': 1000, 'end': 1264, 'bosses': [], 'dead': 0, 'fights': [[1010, 20.0, '', 0, 0, 0.9]], 'stats': {}}
+    assert statsd.restart(base)
+    assert not statsd.restart({**base, 'dead': 1}) and not statsd.restart({**base, 'bosses': [[1200, 'X']]})
+    assert not statsd.restart({**base, 'end': 1700}) and not statsd.restart({**base, 'end': None})
+    assert not statsd.restart({**base, 'fights': [[1010, 20.0, '', 0, 2, 0.1]]}) and not statsd.restart({**base, 'stats': {'wipes': 1.0}})
     print('statsd: all checks pass')
 
 

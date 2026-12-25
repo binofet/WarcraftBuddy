@@ -75,7 +75,9 @@ function timeChart(el, opts) {
   if (series.length > 1) el.append(legend(series, !!opts.stack));
   const all = series.flatMap(sr => sr.data);
   if (!all.length) { el.append(h('p', { class: 'note' }, 'No data in this time range yet.')); return; }
-  const t0 = opts.range ? opts.range[0] : Math.min(...all.map(p => p[0])), t1 = opts.range ? opts.range[1] : Math.max(...all.map(p => p[0]));
+  const lo = Math.min(...all.map(p => p[0])), hi = Math.max(...all.map(p => p[0]));
+  // fit: a chart of single events starts at its first event, so the plot fills the card
+  const t0 = opts.range && !opts.fit ? opts.range[0] : lo - (opts.fit ? Math.max(60, (hi - lo) * .01) : 0), t1 = opts.range ? opts.range[1] : hi;
   let stacked = null, ymax;
   if (opts.stack) {                                      // all series share one list of times
     const times = series[0].data.map(p => p[0]); stacked = [];
