@@ -238,7 +238,12 @@ function M.crystals(obs, boss, stop, how)
     return true
   end
   -- His tank leads him from one to the next: there and three yards past it.
-  if boss.target == obs.guid and how.role == "tank" then
+  -- Whoever he looks at, not a tank alone: with the leader dead at ten seconds he looked at a
+  -- warlock and a shaman through his weakness, stood at the first crystal the whole of it, and
+  -- the next one, seen 79 yards off two seconds after the first was used, was never reached
+  -- (25 Dec 09:25).
+  if boss.target == obs.guid then
+    if memory.leads ~= boss.guid then memory.leads = boss.guid how.say(string.format("he looks at me: I lead him to the next crystal%s", c and string.format(", %.0f yards", flat(c, boss)) or "")) end
     local to = c or not memory.led_to and M.AT[1]
     -- With none in his tank's own sight, to the runner, who stands at the next or is on his way
     -- to it: the tank held him where the first had been and no second was ever reached.
@@ -261,6 +266,7 @@ function M.crystals(obs, boss, stop, how)
     how.go(beyond(boss, obs, 18))
     return true
   end
+  memory.leads = nil
   return false
 end
 
