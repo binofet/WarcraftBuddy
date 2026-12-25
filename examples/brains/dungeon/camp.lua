@@ -611,6 +611,43 @@ function M.unfit(obs)
   return s == "" and "-" or s
 end
 
+-- What we lack to begin a run (Thrall, 2026-12-25 01:02, after two fives
+-- went in unshopped behind a restart and one came out again for arrows):
+-- "a" a ranged weapon worn and under two stacks of ammunition for it; "b" a
+-- worn piece under a fifth of its durability; "r" fewer than four free slots;
+-- "t" a level past our last training; "h" a hunter with no pet (not shopped
+-- for, see below). "-" with none. Said in "hi"; the
+-- leader makes a shop round of it before going in, once a run.
+function M.start_lacks(obs)
+  local s = ""
+  local sub = ammo_kind(obs)
+  if sub and ammo_left(obs, sub) < 400 then s = s .. "a" end
+  for _, item in ipairs(holdings(obs)) do
+    if item.worn and (item.max_durability or 0) > 0 and (item.durability or item.max_durability) < item.max_durability * 0.2 then s = s .. "b" break end
+  end
+  -- Bag room only where a smith can make it: enough stacks he buys to
+  -- bring us to four (dga 2026-12-25 02:21:53: Degzan at three free four
+  -- minutes after a full round, the rest water, food and gems we keep; a
+  -- town was asked for again).
+  if type(obs.free_slots) == "number" and obs.free_slots < 4 then
+    local sell = 0
+    for _, item in ipairs(holdings(obs)) do
+      if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
+        local info = wb.item(item.entry)
+        if info and SELLS[info.class] then sell = sell + 1 end
+      end
+    end
+    if obs.free_slots + sell >= 4 then s = s .. "r" end
+  end
+  if M.untrained and M.untrained(obs) then s = s .. "t" end
+  -- "h": a hunter with no pet out. Not shopped for: the leader gives it a
+  -- minute by the door to begin taming one (dgh 2026-12-25: Ragsyn petless
+  -- through a whole filmed Kraul run, every run begun by a placement at the
+  -- door and the order to enter at once).
+  if obs.class == 3 and rawget(wb, "pet") ~= nil and wb.pet() == nil then s = s .. "h" end
+  return s == "" and "-" or s
+end
+
 -- Mana potions, best first by the level each asks for, bought for the
 -- party's healer (M.potions: how many to carry, set by the party). dga's
 -- Degmir ran dry three times on 2026-12-23 with "no mana potion to drink";

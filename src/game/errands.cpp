@@ -1,4 +1,5 @@
 #include "game/errands.h"
+#include "data/taxi.h"
 
 #include "base/log.h"
 #include "game/items.h"
@@ -52,7 +53,7 @@ const char* errand_kind_name(Errand::Kind kind) {
                                       "bg_join", "bg_enter", "bg_leave", "spirit_queue", "bind",
                                       "mail_list", "mail_send", "mail_take", "mail_delete", "mail_return",
                                       "auction_hello", "auction_list", "auction_mine", "auction_bids",
-                                      "auction_sell", "auction_bid", "auction_cancel", "gossip_select"};
+                                      "auction_sell", "auction_bid", "auction_cancel", "gossip_select", "taxi_ask", "taxi_go"};
   static_assert(sizeof(names) / sizeof(names[0]) == kErrandKinds);
   return names[kind < Errand::Kind::count_ ? static_cast<int>(kind) : 0];
 }
@@ -250,6 +251,36 @@ uint64_t Errands::bind(uint64_t npc, uint64_t now_ms) {
   return post(e, op::CMSG_BINDER_ACTIVATE, w);
 }
 
+uint64_t Errands::taxi_ask(uint64_t npc, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::taxi_ask, npc, 0, 0, now_ms);
+  Writer w(8);
+  w.u64(npc);
+  return post(e, op::CMSG_TAXIQUERYAVAILABLENODES, w);
+}
+
+uint64_t Errands::taxi_go(uint64_t npc, uint32_t node, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::taxi_go, npc, node, 0, now_ms);
+  auto refuse = [&](const char* why) {
+    e.note = why;
+    settle(e, Errand::Stage::failed, now_ms);
+    return e.id;
+  };
+  const Taxi* taxi = Taxi::get();
+  if (!taxi) return refuse("no flight path data");
+  if (taxi_.npc != npc || !taxi_.here) return refuse("this flight master was not asked first");
+  if (taxi_.here == node) return refuse("we stand at that node");
+  if (!Taxi::in_mask(taxi_.known, node)) return refuse("that node is not known to us");
+  uint32_t cost = 0;
+  std::vector<uint32_t> way = taxi->route(taxi_.here, node, taxi_.known, &cost);
+  if (way.size() < 2) return refuse("no way there over the nodes we know");
+  e.count = static_cast<uint32_t>(way.size() - 1);   // legs
+  e.money = cost;
+  Writer w(12 + way.size() * 4);
+  w.u64(npc).u32(static_cast<uint32_t>(way.size()));
+  for (uint32_t n : way) w.u32(n);
+  return post(e, op::CMSG_ACTIVATETAXIEXPRESS, w);
+}
+
 uint64_t Errands::repair(uint64_t npc, uint64_t now_ms, uint64_t item) {
   Errand& e = begin(Errand::Kind::repair, npc, 0, 0, now_ms);
   e.count = holdings(world_, *self_).damaged();
@@ -416,6 +447,42 @@ bool Errands::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       h.x = r.f32(), h.y = r.f32(), h.z = r.f32();
       h.map = r.u32(), h.area = r.u32();
       if (r.ok()) h.known = true, home_ = h;
+      return true;
+    }
+    case op::SMSG_SHOWTAXINODES: {   // u32 1, the flight master, the node he stands at, the mask of nodes known.
+      r.u32();
+      TaxiBoard b;
+      b.npc = r.u64();
+      b.here = r.u32();
+      while (r.ok() && !r.done()) b.known.push_back(r.u32());
+      if (!r.ok()) return true;
+      b.at_ms = now_ms;
+      Errand* e = pending(Errand::Kind::taxi_ask, b.npc);
+      if (e) {
+        e->arg = b.here;
+        e->count = 0;
+        for (uint32_t word : b.known) e->count += static_cast<uint32_t>(__builtin_popcount(word));
+      }
+      taxi_ = std::move(b);
+      if (e) settle(*e, Errand::Stage::done, now_ms);
+      return true;
+    }
+    case op::SMSG_NEW_TAXI_PATH: {   // His node was new to us and is learned; he shows nothing, so ask again.
+      if (Errand* e = pending(Errand::Kind::taxi_ask)) {
+        e->note = "learned this node";
+        Writer w(8);
+        w.u64(e->guid);
+        if (e->code == 0 && send_(op::CMSG_TAXIQUERYAVAILABLENODES, w)) e->code = 1;   // once
+        else settle(*e, Errand::Stage::done, now_ms);
+      }
+      return true;
+    }
+    case op::SMSG_ACTIVATETAXIREPLY: {
+      uint32_t reply = r.u32();
+      if (Errand* e = r.ok() ? pending(Errand::Kind::taxi_go) : nullptr) {
+        e->code = reply;
+        settle(*e, reply == 0 ? Errand::Stage::done : Errand::Stage::failed, now_ms);
+      }
       return true;
     }
     case op::SMSG_PLAYERBOUND: {

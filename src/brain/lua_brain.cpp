@@ -23,6 +23,7 @@
 // policy that writes `memory = memory or {}` keeps its memory across edits.
 // A tick is bounded in instructions and the state in memory; exceeding
 // either is an error for that tick, and the next tick runs normally.
+#include "data/taxi.h"
 #include "brain/lua_brain.h"
 #include "brain/emotes.h"
 
@@ -1140,6 +1141,79 @@ class LuaBrain final : public Brain {
   static int l_spirit_queue(lua_State* L) { return errand(L, kSpiritQueue, true, 0, 0); }
   // wb.bind(innkeeper): make that inn our home, where the hearthstone takes us. An errand (kind 18).
   static int l_bind(lua_State* L) { return errand(L, kBind, true, 0, 0); }
+  // Flight paths. A flight master is a unit with npc flag 0x2000; stand beside him.
+  // wb.taxi_ask(flight_master): an errand ("taxi_ask"); done, wb.taxi_board() holds what he showed.
+  //   A node new to us is learned by asking (the errand's note says "learned this node").
+  // wb.taxi(flight_master, node): an errand ("taxi_go"): fly to a known node by the cheapest way over
+  //   known nodes. Failed with a note when he was not asked first, the node is not known or no way
+  //   leads there; failed with the server's code otherwise (3 not enough money, 8 mounted, 9
+  //   shapeshifted, 10 moving, 12 not standing). Done: we are in the air; the server carries us
+  //   (obs unit_flags bit 0x100000 on ourselves while flying) and sets us down at the node.
+  // wb.taxi_board(): nil before any flight master was asked, else { npc, here, age (seconds),
+  //   nodes = { { id, name, map, x, y, z, legs, cost (copper, before any discount) }, ... } }: every
+  //   node we know; legs is 0 for the node we stand at, nil when no way leads there.
+  // wb.taxi_nodes([map]): every node of the client's data { id, name, map, x, y, z, horde, alliance }
+  //   (horde/alliance: that side flies from it), known to us or not; the policy picks one near a goal.
+  static int l_taxi_ask(lua_State* L) { return errand(L, kTaxiAsk, true, 0, 0); }
+  static int l_taxi(lua_State* L) { return errand(L, kTaxiGo, true, static_cast<uint32_t>(luaL_checknumber(L, 2)), 0); }
+  static void push_taxi_node(lua_State* L, const TaxiNode& n) {
+    lua_newtable(L);
+    lua_pushnumber(L, n.id); lua_setfield(L, -2, "id");
+    lua_pushstring(L, n.name.c_str()); lua_setfield(L, -2, "name");
+    lua_pushnumber(L, n.map); lua_setfield(L, -2, "map");
+    lua_pushnumber(L, n.pos.x); lua_setfield(L, -2, "x");
+    lua_pushnumber(L, n.pos.y); lua_setfield(L, -2, "y");
+    lua_pushnumber(L, n.pos.z); lua_setfield(L, -2, "z");
+  }
+  static int l_taxi_board(lua_State* L) {
+    const Errands* errands = self(L)->context_.errands;
+    const Taxi* taxi = Taxi::get();
+    if (!errands || !taxi || !errands->taxi().here) return 0;
+    const TaxiBoard& b = errands->taxi();
+    lua_newtable(L);
+    char text[17];
+    snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(b.npc));
+    lua_pushstring(L, text); lua_setfield(L, -2, "npc");
+    lua_pushnumber(L, b.here); lua_setfield(L, -2, "here");
+    lua_pushnumber(L, static_cast<double>(Loop::clock_ms() - b.at_ms) / 1000.0); lua_setfield(L, -2, "age");
+    lua_newtable(L);
+    int i = 0;
+    for (const TaxiNode& n : taxi->nodes()) {
+      if (!Taxi::in_mask(b.known, n.id)) continue;
+      push_taxi_node(L, n);
+      if (n.id == b.here) {
+        lua_pushnumber(L, 0); lua_setfield(L, -2, "legs");
+        lua_pushnumber(L, 0); lua_setfield(L, -2, "cost");
+      } else {
+        uint32_t cost = 0;
+        size_t way = taxi->route(b.here, n.id, b.known, &cost).size();
+        if (way >= 2) {
+          lua_pushnumber(L, static_cast<double>(way - 1)); lua_setfield(L, -2, "legs");
+          lua_pushnumber(L, cost); lua_setfield(L, -2, "cost");
+        }
+      }
+      lua_rawseti(L, -2, ++i);
+    }
+    lua_setfield(L, -2, "nodes");
+    return 1;
+  }
+  static int l_taxi_nodes(lua_State* L) {
+    const Taxi* taxi = Taxi::get();
+    if (!taxi) return 0;
+    bool any = lua_isnoneornil(L, 1);
+    uint32_t map = any ? 0 : static_cast<uint32_t>(luaL_checknumber(L, 1));
+    lua_newtable(L);
+    int i = 0;
+    for (const TaxiNode& n : taxi->nodes()) {
+      if (!any && n.map != map) continue;
+      if (!n.horde_mount && !n.alliance_mount) continue;
+      push_taxi_node(L, n);
+      lua_pushboolean(L, n.horde_mount != 0); lua_setfield(L, -2, "horde");
+      lua_pushboolean(L, n.alliance_mount != 0); lua_setfield(L, -2, "alliance");
+      lua_rawseti(L, -2, ++i);
+    }
+    return 1;
+  }
 
   // The post. A mailbox is a game object of type 19 in obs.objects; stand beside it. Every
   // request is an errand: true and its id come back, and its outcome shows in obs.errands
@@ -2239,6 +2313,11 @@ class LuaBrain final : public Brain {
   static int l_quest_drop(lua_State* L) {   // wb.quest_drop(quest id): abandon a quest in our log.
     return errand(L, kDropQuest, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
   }
+  static int l_flying(lua_State* L) {   // wb.flying() -> on a flight path now (the server's own flag on us).
+    const BookView* book = self(L)->context_.book;
+    lua_pushboolean(L, book && book->flying && book->flying());
+    return 1;
+  }
   static int l_mounted(lua_State* L) {   // wb.mounted() -> riding a mount now.
     const BookView* book = self(L)->context_.book;
     lua_pushboolean(L, book && book->mounted && book->mounted());
@@ -3022,7 +3101,8 @@ class LuaBrain final : public Brain {
         {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
-        {"trainer_spells", l_trainer_spells}, {"bind", l_bind},
+        {"trainer_spells", l_trainer_spells}, {"bind", l_bind}, {"taxi_ask", l_taxi_ask}, {"taxi", l_taxi},
+        {"taxi_board", l_taxi_board}, {"taxi_nodes", l_taxi_nodes},
         {"mail_list", l_mail_list}, {"mail", l_mail}, {"mail_take", l_mail_take}, {"mail_send", l_mail_send},
         {"mail_delete", l_mail_delete}, {"mail_return", l_mail_return}, {"mail_check", l_mail_check},
         {"mail_waiting", l_mail_waiting}, {"auction_search", l_auction_search}, {"auctions", l_auctions},
@@ -3032,7 +3112,7 @@ class LuaBrain final : public Brain {
         {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"friendly", l_friendly}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"casts", l_casts}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
-        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"trade_gold", l_trade_gold}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"heard", l_heard}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
+        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"trade_gold", l_trade_gold}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"heard", l_heard}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"flying", l_flying}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"ground_levels", l_ground_levels}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     fns_.clear(), fn_names_.clear();

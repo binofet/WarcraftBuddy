@@ -3,6 +3,7 @@
 
 #include <sys/time.h>
 #include "data/spawns.h"
+#include "data/taxi.h"
 #include "data/transports.h"
 
 #include <strings.h>
@@ -1326,6 +1327,11 @@ std::string Character::status_text() {
                 class_name(self_.cls), self_.map, at.x, at.y, at.z, latency_ms_,
                 world_.entities().size(), mover_.moving() || route_ticket_ ? "yes" : "no");
     if (mover_.moving()) out += strf("remaining_yards=%.1f\n", mover_.remaining_yards());
+    if (const Entity* me = world_.find(self_.guid)) {
+      // UNIT_FIELD_RESISTANCES (0x63, armour first) and the five stats (0x54): our own, sent only to us.
+      out += strf("armor=%u\nstats=%u %u %u %u %u\n", me->u32(0x63), me->u32(0x54), me->u32(0x55), me->u32(0x56),
+                  me->u32(0x57), me->u32(0x58));
+    }
     if (played_at_ms_)
       out += strf("played_seconds=%u\nplayed_level_seconds=%u\n", played_total_ + static_cast<uint32_t>((now - played_at_ms_) / 1000),
                   played_level_ + static_cast<uint32_t>((now - played_at_ms_) / 1000));
@@ -1937,6 +1943,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     uint32_t h = pet->power(4);                         // Of 1,050,000: thirds.
     return h < 350000 ? 1 : h < 700000 ? 2 : 3;
   };
+  book_view_.flying = [this] {   // UNIT_FLAG_TAXI_FLIGHT, set by the server from take-off to landing.
+    const Entity* me = world_.find(self_.guid);
+    return me && (me->u32(field::UNIT_FLAGS) & 0x100000u) != 0;
+  };
   book_view_.mounted = [this] {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
@@ -2444,6 +2454,8 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kSpiritHealer: return errands_.spirit_healer(a.guid, Loop::clock_ms());
     case brain::kSpiritQueue: return errands_.spirit_queue(a.guid, Loop::clock_ms());
     case brain::kBind: return errands_.bind(a.guid, Loop::clock_ms());
+    case brain::kTaxiAsk: return errands_.taxi_ask(a.guid, Loop::clock_ms());
+    case brain::kTaxiGo: return errands_.taxi_go(a.guid, a.spell, Loop::clock_ms());
     case brain::kMailList: return errands_.mail_list(a.guid, Loop::clock_ms());
     case brain::kMailTake: return errands_.mail_take(a.guid, a.spell, Loop::clock_ms());
     case brain::kMailDelete: return errands_.mail_delete(a.guid, a.spell, Loop::clock_ms());
@@ -3988,6 +4000,34 @@ std::string Character::ctl(std::string_view command) {
   if (verb == "home") {
     const Errands::Home& h = errands_.home();
     return h.known ? strf("home: map %u area %u at %.1f %.1f %.1f\n", h.map, h.area, h.x, h.y, h.z) : "home: not told yet\n";
+  }
+  if (verb == "taxi") {   // taxi | taxi <flight master guid> | taxi <flight master guid> <node>
+    const Taxi* taxi = Taxi::get();
+    const TaxiBoard& b = errands_.taxi();
+    if (rest.empty()) {
+      if (!b.here) return "taxi: no flight master asked yet\n";
+      std::string out = strf("taxi: at node %u (%s), asked %llu s ago\n", b.here,
+                             taxi && taxi->node(b.here) ? taxi->node(b.here)->name.c_str() : "?",
+                             static_cast<unsigned long long>((Loop::clock_ms() - b.at_ms) / 1000));
+      if (taxi)
+        for (const TaxiNode& n : taxi->nodes())
+          if (Taxi::in_mask(b.known, n.id)) {
+            uint32_t cost = 0;
+            size_t legs = taxi->route(b.here, n.id, b.known, &cost).size();
+            out += strf("  %3u %-40s map %u %.0f %.0f %.0f  %s\n", n.id, n.name.c_str(), n.map, n.pos.x, n.pos.y, n.pos.z,
+                        n.id == b.here ? "here" : legs ? strf("%zu legs, %u c", legs - 1, cost).c_str() : "no way");
+          }
+      return out;
+    }
+    std::string all(rest);
+    std::string first = all.substr(0, all.find(' ')), second = all.find(' ') == std::string::npos ? std::string() : all.substr(all.find(' ') + 1);
+    uint64_t guid = 0;
+    if (!parse_guid(first, &guid)) return "usage: taxi [<flight master guid> [<node>]]\n";
+    if (state_ != State::in_world) return "not in world\n";
+    uint64_t id = second.empty() ? errands_.taxi_ask(guid, Loop::clock_ms())
+                                 : errands_.taxi_go(guid, static_cast<uint32_t>(strtoul(second.c_str(), nullptr, 10)), Loop::clock_ms());
+    const Errand& e = errands_.errands().back();
+    return strf("errand %llu: %s%s%s\n", static_cast<unsigned long long>(id), errand_stage_name(e.stage), e.note.empty() ? "" : ": ", e.note.c_str());
   }
   if (verb == "bind") {
     uint64_t guid = 0;

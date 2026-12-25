@@ -24,7 +24,7 @@ struct Errand {
                              spirit_queue, bind,
                              mail_list, mail_send, mail_take, mail_delete, mail_return,
                              auction_hello, auction_list, auction_mine, auction_bids,
-                             auction_sell, auction_bid, auction_cancel, gossip_select, count_ };
+                             auction_sell, auction_bid, auction_cancel, gossip_select, taxi_ask, taxi_go, count_ };
   enum class Stage : uint8_t { not_sent, sent, done, failed, unknown };
   uint64_t id = 0;
   Kind kind = Kind::none;
@@ -47,6 +47,12 @@ struct VendorItem {
   uint32_t slot = 0, entry = 0;
   int32_t available = -1;   // -1: unlimited.
   uint32_t price = 0, buy_count = 1, extended_cost = 0;
+};
+// What a flight master last showed: the node we stand at and the server's mask of nodes we know.
+struct TaxiBoard {
+  uint64_t npc = 0, at_ms = 0;
+  uint32_t here = 0;
+  std::vector<uint32_t> known;
 };
 struct Vendor {
   uint64_t npc = 0, at_ms = 0;
@@ -161,6 +167,15 @@ class Errands {
   uint64_t spirit_queue(uint64_t npc, uint64_t now_ms);
   // Makes the innkeeper's inn our home (where the hearthstone goes). Done on SMSG_PLAYERBOUND.
   uint64_t bind(uint64_t npc, uint64_t now_ms);
+  // Flight paths. Asking a flight master shows which nodes we know (and learns his, if new: the
+  // errand's note says so). Done: arg is the node we stand at, count how many we know.
+  uint64_t taxi_ask(uint64_t npc, uint64_t now_ms);
+  // Flies from the flight master last asked to `node`, over known nodes, by the cheapest way.
+  // Failed at once, with a note, when he was not asked, the node is not known or no way leads there;
+  // failed with the server's code otherwise (3 not enough money, 4 too far from him, 8 mounted,
+  // 9 shapeshifted, 10 moving, 12 not standing). Done when the server says we are off.
+  uint64_t taxi_go(uint64_t npc, uint32_t node, uint64_t now_ms);
+  const TaxiBoard& taxi() const { return taxi_; }
   struct Home { bool known = false; uint32_t map = 0, area = 0; float x = 0, y = 0, z = 0; };
   const Home& home() const { return home_; }
 
@@ -259,6 +274,7 @@ class Errands {
   uint64_t next_id_ = 1;
   std::deque<Errand> errands_;
   Vendor vendor_;
+  TaxiBoard taxi_;
   Dialog dialog_;
   Trainer trainer_;
   Corpse corpse_;

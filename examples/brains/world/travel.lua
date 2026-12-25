@@ -437,7 +437,7 @@ local function judge(obs, s, place, z)
   return "bend"
 end
 
-function M.to(obs, place, within)
+local function walk(obs, place, within)
   local s = state()
   within = within or 5
   if M.homing(obs) then return "going" end        -- Ten seconds' cast: hold still.
@@ -615,6 +615,320 @@ function M.to(obs, place, within)
     s.sent = nil            -- no ground there yet: try the next heights at once
   end
   return "going"
+end
+
+-- ---------------------------------------------------------------- flight paths
+
+-- The client's flight paths (wb.taxi_ask, wb.taxi, wb.taxi_board; Thrall, 25
+-- Dec). Two things, both inside M.to so that every caller has them:
+--   a flight master within 30 yd of a walk is asked once, which learns his
+--   node and tells us every node we know;
+--   a walk of over 800 yd with a node we know within 400 yd of us and
+--   another within 300 yd of the goal is flown.
+-- The server decides the rest: a refusal (no money, mounted, shapeshifted)
+-- grounds us for ten minutes and the walk goes on as before.
+local FLIGHT_MASTER = 0x2000
+local FLY_OVER, FLY_FROM, FLY_NEAR = 800, 400, 300
+local ASK_WITHIN = 30
+local GROUNDED = 2400          -- ticks: no flight tried again after a refusal
+local FLY_PURSE = 3            -- a fare is paid only when it is under a third of what we carry
+
+local function air(s)
+  if type(s.air) ~= "table" then s.air = {} end
+  local a = s.air
+  if type(a.known) ~= "table" then a.known = {} end
+  if type(a.asked) ~= "table" then a.asked = {} end
+  return a
+end
+
+local function rests(obs, till)
+  return type(till) == "number" and obs.tick < till and obs.tick > till - GROUNDED - 1
+end
+
+-- The nearest flight master in sight. The units are looked over once in
+-- eight ticks, not on every tick of a walk (the world tick walks no list it
+-- need not); he stands where he stands, so in between we keep who and where
+-- and only measure how far he is from us now. On every tick (now) only
+-- while we are walking to a node to fly from.
+local LOOK_EVERY = 8
+local seen_tick, seen
+local function master(obs, now)
+  if (now and seen_tick ~= obs.tick) or not seen_tick or obs.tick < seen_tick or obs.tick - seen_tick >= LOOK_EVERY then
+    seen_tick, seen = obs.tick, nil
+    local least
+    for _, u in ipairs(obs.units or {}) do
+      local flags = u.npc_flags or 0
+      if flags >= FLIGHT_MASTER and flags % (2 * FLIGHT_MASTER) >= FLIGHT_MASTER and not u.hostile and not u.dead and
+         not u.is_player and u.x and (not least or (u.distance or 1e9) < least) then
+        least = u.distance or 1e9
+        seen = { guid = u.guid, map = obs.map, x = u.x, y = u.y, z = u.z }
+      end
+    end
+  end
+  if seen and seen.map ~= obs.map then seen = nil end
+  if seen then seen.distance = flat(obs.x, obs.y, seen.x, seen.y) end
+  return seen
+end
+
+-- An errand of ours answered since we sent it: "done", "failed", or nil while
+-- we wait (ten seconds at most). The errand that stood first when we sent is
+-- not ours, whatever it says.
+local function answer(obs, sent, kind)
+  local e = obs.errands and obs.errands[1]
+  if e and e.kind == kind and e.id ~= sent.before and e.guid == sent.guid and e.stage ~= "sent" then
+    return e.stage == "done" and "done" or "failed", e
+  end
+  if obs.tick < sent.at or obs.tick - sent.at > 40 then return "failed" end
+  return nil
+end
+
+-- True while a flight carries us: nothing is pressed. We have no word of
+-- our own flags yet, so: in the air while our place keeps changing (it
+-- follows a flight, about 300 yd every ten seconds: Thrall's trial, 25 Dec);
+-- set down when it has not changed for five seconds; and if it never
+-- changed at all, the flight did not begin: let go after twenty seconds.
+local NEVER_UP = 80
+-- The flight is granted: we are in the air from here.
+local function lift(obs, a, go)
+  local to = type(a.known) == "table" and a.known[go.to]
+  local far = to and flat(obs.x, obs.y, to.x, to.y) or 0
+  a.up = { since = obs.tick, at = obs.tick, x = obs.x, y = obs.y, to = go.to }
+  a.go, a.plan = nil, nil
+  wb.log(string.format("flight: to %s, %.0f yd, %d copper", tostring(to and to.name), far, go.fare or 0))
+end
+
+-- A client that has wb.flying() (the server's own flag on us, from take-off
+-- to landing) is believed when it says yes, and its no after a yes is the
+-- landing, with no five seconds' wait. A no that was never a yes proves
+-- nothing (the flag may come a moment after the flight is granted, and it
+-- had not been seen true in a live flight when this was written): then the
+-- place rule above decides, and the set-down line says what the flag read.
+function M.flying(obs)
+  local a = memory.travel and memory.travel.air
+  local up = type(a) == "table" and a.up
+  local flag = rawget(wb, "flying")
+  local aloft = type(flag) == "function" and flag() == true
+  if type(up) ~= "table" then
+    -- The flag may say yes before the errand's answer is read: that is our
+    -- flight, begun.
+    if aloft and type(a) == "table" and type(a.go) == "table" then lift(obs, a, a.go) end
+    return aloft                                    -- else a flight we did not begin (a reload in the air)
+  end
+  if obs.tick >= up.since and obs.tick - up.since < 4800 and not obs.dead and not obs.ghost then
+    if flat(obs.x, obs.y, up.x, up.y) > 3 then up.x, up.y, up.at, up.moved = obs.x, obs.y, obs.tick, true end
+    if aloft then
+      up.flag, up.moved = true, true
+      return true
+    end
+    if up.flag then up.at = obs.tick - 20 end       -- yes, then no: down now
+    if up.moved and obs.tick - up.at < 20 then return true end
+    if not up.moved and obs.tick - up.since < NEVER_UP then return true end
+  end
+  local n = a.known and a.known[up.to]
+  if not up.moved then
+    -- Granted, and we never left: no second try from here for ten minutes.
+    a.grounded, a.plan, a.up = obs.tick + GROUNDED, nil, nil
+    memory.travel.x = nil
+    wb.log("flight: none for ten minutes: granted to " .. tostring(n and n.name) .. ", and we never left the ground")
+    return false
+  end
+  wb.log(string.format("flight: set down at %.0f %.0f%s%s", obs.x, obs.y,
+                       n and string.format(", %.0f yd from %s", flat(obs.x, obs.y, n.x, n.y), tostring(n.name)) or "",
+                       type(flag) ~= "function" and "" or up.flag and " (wb.flying read true aloft)" or " (wb.flying never read true)"))
+  a.up = nil
+  memory.travel.x = nil          -- the walk is planned anew from here
+  return false
+end
+
+-- A flight master refuses the mounted (code 8) and the shapeshifted (code
+-- 9): every rider was grounded ten minutes at each try (Thrall, 25 Dec).
+-- True when a press was made to get down or out; the flight is asked for on
+-- a later tick. The forms by their spells: Cat, Bear, Dire Bear, Travel,
+-- Aquatic, Moonkin, Tree of Life, the two Flight Forms, Ghost Wolf.
+local FORMS = { [768] = true, [5487] = true, [9634] = true, [783] = true, [1066] = true, [24858] = true,
+                [33891] = true, [33943] = true, [40120] = true, [2645] = true }
+local function afoot(obs)
+  if wb.mounted and wb.dismount and wb.mounted() then wb.dismount() return true end
+  if wb.cancel_aura then
+    for _, au in ipairs(obs.auras or {}) do
+      if FORMS[au.spell] then wb.cancel_aura(au.spell) return true end
+    end
+  end
+  return false
+end
+
+local function grounded(obs, a, why)
+  a.grounded, a.plan = obs.tick + GROUNDED, nil
+  wb.log("flight: none for ten minutes: " .. why)
+end
+
+-- The nodes we know nearest to us and to the goal, kept for a minute a goal.
+local function plan(obs, a, place)
+  local p = a.plan
+  if type(p) == "table" and flat(p.x, p.y, place.x, place.y) < 40 and obs.tick >= p.at and obs.tick - p.at < 240 then return p end
+  p = { x = place.x, y = place.y, at = obs.tick }
+  local from_d, to_d = FLY_FROM, FLY_NEAR
+  for id, n in pairs(a.known) do
+    if type(n) == "table" and n.map == obs.map then
+      local d = flat(n.x, n.y, place.x, place.y)
+      if d < to_d then p.to, to_d = id, d end
+    end
+  end
+  for id, n in pairs(a.known) do
+    if type(n) == "table" and n.map == obs.map and id ~= p.to then
+      local d = flat(n.x, n.y, obs.x, obs.y)
+      if d < from_d then p.from, from_d = id, d end
+    end
+  end
+  a.plan = p
+  return p
+end
+
+-- Can a place be flown to: do we know a node within 300 yd of it on our map?
+-- Where we stand is not asked: a caller ranking towns from afar (life.lua's
+-- next_hub and leave_zone) wants to know whether the town can be reached
+-- once we have walked to a flight master. Second, how far from us the
+-- nearest other node we know is, nil when there is none: the walk a flight
+-- there would begin with.
+function M.reaches(obs, place)
+  local a = memory.travel and memory.travel.air
+  if type(a) ~= "table" or type(a.known) ~= "table" or not place or (place.map and place.map ~= obs.map) then return false end
+  local by, by_d = nil, FLY_NEAR
+  for id, n in pairs(a.known) do
+    if type(n) == "table" and n.map == obs.map then
+      local d = flat(n.x, n.y, place.x, place.y)
+      if d < by_d then by, by_d = id, d end
+    end
+  end
+  if not by then return false end
+  local from
+  for id, n in pairs(a.known) do
+    if type(n) == "table" and n.map == obs.map and id ~= by then
+      local d = flat(n.x, n.y, obs.x, obs.y)
+      if not from or d < from then from = d end
+    end
+  end
+  return true, from
+end
+
+-- Takes the tick ("going") or leaves it to the walk (nil).
+local function flight(obs, place)
+  if not wb.taxi_board or not wb.taxi_ask or obs.in_combat or obs.dead or obs.ghost then return nil end
+  if place.map and place.map ~= obs.map then return nil end
+  local s = state()
+  if not s.air and not master(obs) then return nil end     -- nothing learned, nobody to ask
+  local a = air(s)
+
+  if a.ask then
+    local ask = a.ask
+    local how = answer(obs, ask, "taxi_ask")
+    if not how then return "going" end
+    a.ask = nil
+    local board = how == "done" and wb.taxi_board() or nil
+    if type(board) ~= "table" or type(board.nodes) ~= "table" then
+      a.asked[ask.guid] = obs.tick + GROUNDED
+      if ask.fly then grounded(obs, a, "the flight master did not answer") end
+      return nil
+    end
+    local count, fare, legs = 0, nil, nil
+    for _, n in ipairs(board.nodes) do
+      a.known[n.id] = { map = n.map, x = n.x, y = n.y, z = n.z, name = n.name }
+      count = count + 1
+      if n.id == ask.fly then fare, legs = n.cost or 0, n.legs end
+    end
+    if a.asked[ask.guid] ~= true then
+      a.asked[ask.guid], a.plan = true, nil
+      local here = a.known[board.here]
+      wb.log(string.format("flight: asked at %s, %d places known", tostring(here and here.name or board.here), count))
+    end
+    if not ask.fly then return nil end
+    local to = a.known[ask.fly]
+    if not legs or legs < 1 then grounded(obs, a, "no way over the places we know to " .. tostring(to and to.name)) return nil end
+    if fare * FLY_PURSE > (obs.money or 0) then
+      grounded(obs, a, string.format("%d copper to %s, and we carry %d", fare, tostring(to and to.name), obs.money or 0))
+      return nil
+    end
+    a.board = { guid = ask.guid, to = ask.fly, at = obs.tick, fare = fare }
+  end
+
+  -- He will take us: down from the saddle and out of a form first, a press
+  -- a tick, then the flight. Five seconds for that and no more.
+  if a.board then
+    local b = a.board
+    if obs.tick < b.at or obs.tick - b.at > 20 then
+      a.board = nil
+      grounded(obs, a, "still mounted or in a form after five seconds")
+      return nil
+    end
+    if afoot(obs) then return "going" end
+    local e = obs.errands and obs.errands[1]
+    if e and e.stage == "sent" and e.age < 6 then return "going" end
+    a.board = nil
+    wb.taxi(b.guid, b.to)
+    a.go = { guid = b.guid, to = b.to, at = obs.tick, before = e and e.id, fare = b.fare }
+    return "going"
+  end
+
+  if a.go then
+    local go = a.go
+    local how, e = answer(obs, go, "taxi_go")
+    if not how then return "going" end
+    a.go = nil
+    if how ~= "done" then
+      grounded(obs, a, "refused" .. (e and e.code and string.format(" (code %d)", e.code) or ""))
+      return nil
+    end
+    lift(obs, a, go)
+    return "going"
+  end
+
+  -- A walk long enough, and a place we know at each end of it.
+  local m = master(obs)
+  if not rests(obs, a.grounded) and M.distance(obs, place) > FLY_OVER then
+    local p = plan(obs, a, place)
+    local from = p.from and p.to and a.known[p.from]
+    if from then
+      m = master(obs, true)
+      local his = m and flat(m.x, m.y, from.x, from.y) < 80 and m or nil
+      if not his and flat(obs.x, obs.y, from.x, from.y) < 15 then
+        grounded(obs, a, "no flight master at " .. tostring(from.name))
+        return nil
+      end
+      local how = walk(obs, his and { map = obs.map, x = his.x, y = his.y, z = his.z } or
+                            { map = from.map, x = from.x, y = from.y, z = from.z }, his and 4 or 10)
+      if how == "going" then return "going" end
+      if how ~= "there" then grounded(obs, a, "no way to " .. tostring(from.name) .. ": " .. tostring(how)) return nil end
+      if his then
+        local e = obs.errands and obs.errands[1]
+        if e and e.stage == "sent" and e.age < 6 then return "going" end
+        wb.taxi_ask(his.guid)
+        a.ask = { guid = his.guid, at = obs.tick, fly = p.to, before = e and e.id }
+      end
+      return "going"
+    end
+  end
+
+  -- A flight master we pass, not asked yet.
+  if m and (m.distance or 1e9) <= ASK_WITHIN and a.asked[m.guid] ~= true and not rests(obs, a.asked[m.guid]) then
+    local how = walk(obs, { map = obs.map, x = m.x, y = m.y, z = m.z }, 4)
+    if how == "going" then return "going" end
+    if how ~= "there" then a.asked[m.guid] = obs.tick + GROUNDED return nil end
+    local e = obs.errands and obs.errands[1]
+    if e and e.stage == "sent" and e.age < 6 then return "going" end
+    wb.taxi_ask(m.guid)
+    a.ask = { guid = m.guid, at = obs.tick, before = e and e.id }
+    return "going"
+  end
+  return nil
+end
+
+function M.to(obs, place, within)
+  if M.flying(obs) then return "going" end
+  if not M.homing(obs) then
+    local how = flight(obs, place)
+    if how then return how end
+  end
+  return walk(obs, place, within)
 end
 
 -- Teldrassil to Darkshore. The island has no way off on foot: Darnassus's
