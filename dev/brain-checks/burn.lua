@@ -140,6 +140,45 @@ do
   for t = 2, 60 do class.fight(o(t), foe) end
   expect(count(pressed, "Power Infusion") == 1 and not has(pressed, "Power Infusion on"), "no caster of ours near: on ourselves", table.concat(pressed, ", "))
 end
+-- Four raid priests: each gives Power Infusion to a caster of its own group,
+-- and the same one each time.
+do
+  local function unit(guid, class, party, mana, d) return { guid = guid, class = class, is_player = true, hostile = false, dead = false, distance = d or 12,
+                                                             in_party = party, in_raid = true, max_power = mana, health = 1, max_health = 1, x = 0, y = d or 12, z = 0 } end
+  local friends = { unit("other-mage", 8, false, 9000), unit("our-lock", 9, true, 5000), unit("our-mage", 8, true, 6000) }
+  local class, o, foe, pressed, used, logs = world({ class = 5, book = { "Power Infusion" }, burns = {}, friends = friends })
+  class.burn(o(1), 60)
+  for t = 2, 30 do class.fight(o(t), foe) end
+  expect(has(pressed, "Power Infusion on our-mage") and not has(pressed, "on other-mage"), "a caster of our own group before a richer one of another", table.concat(pressed, ", "))
+  friends[3].max_power, friends[2].max_power = 100, 8000   -- the mage has spent its mana since
+  local n = #pressed
+  for t = 31, 60 do class.fight(o(t), foe) end
+  local later = table.concat(pressed, ", ", n + 1)
+  expect(later:find("Power Infusion on our-mage", 1, true) ~= nil and not later:find("on our-lock", 1, true), "the same one each time", later)
+end
+-- A class file's own M.burn is asked before the rows, and takes the tick when it presses.
+do
+  local class, o, foe, pressed, used, logs = world({ class = 8, book = { "Arcane Power" }, burns = { ["Arcane Power"] = true } })
+  local mage = include("classes/mage")
+  local asked, n = 0, 0
+  mage.burn = function(c, e) asked = asked + 1 if asked <= 2 then return true end return false end
+  for t = 1, 5 do class.fight(o(t), foe) end
+  expect(asked == 0, "no burn: the class file's M.burn is not asked", asked)
+  class.burn(o(6), 20)
+  class.fight(o(7), foe) class.fight(o(8), foe)
+  expect(asked == 2 and burnt(logs) == "", "a burn: asked first, and its press takes the tick", asked .. " / " .. burnt(logs))
+  for t = 9, 20 do class.fight(o(t), foe) end
+  expect(burnt(logs) == "Arcane Power", "it has none: the rows after it", burnt(logs))
+  mage.burn = nil
+end
+-- Called on every tick with the seconds left (a raid does): one line, one burn.
+do
+  local class, o, foe, pressed, used, logs = world({ class = 8, book = { "Arcane Power" }, burns = { ["Arcane Power"] = true } })
+  for t = 1, 40 do class.burn(o(t), (41 - t) / 4) class.fight(o(t), foe) end
+  expect(count(logs, "BURN on") == 1 and burnt(logs) == "Arcane Power", "called every tick: one line, each cooldown once", count(logs, "BURN on") .. " / " .. burnt(logs))
+  for t = 41, 60 do class.fight(o(t), foe) end
+  expect(class.burning(o(41)) == nil, "and it ends when the caller's seconds do", tostring(class.burning(o(41))))
+end
 -- Trinkets, the elixir, and mana.
 do
   local items = { { guid = "t1", entry = 1, worn = true, inventory_type = 12, use_spell = 900 }, { guid = "t2", entry = 2, worn = true, inventory_type = 12, use_spell = 901 },
