@@ -1485,6 +1485,7 @@ local function clear_off(obs, foes)
   end
   if not c or obs.tick < c.tick or obs.tick - c.tick > 40 then
     count("cleared_off")
+    wb.log(string.format("LEAVE %s: %.0f yards from it, to %.0f", from.name or "a spot", math.sqrt((from.x - obs.x) ^ 2 + (from.y - obs.y) ^ 2), yards))
     c = { tick = obs.tick, turn = place_in(data.members, me) % 3, x = obs.x, y = obs.y }
     memory.clearing_off = c
   elseif obs.tick - c.tick >= 8 and (obs.x - c.x) ^ 2 + (obs.y - c.y) ^ 2 < 9 then
