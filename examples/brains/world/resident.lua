@@ -912,7 +912,7 @@ local function steps(obs)
   -- artisan.step does not rest us.
   if not obs.in_combat and fit(obs) and brewing_time(obs) and both_trades() then
     if combat.upkeep(obs) then return "upkeep" end
-    if artisan.step(obs, {}) then return "artisan" end
+    if artisan.step(obs, {}, 1800 - obs.time % 1800) then return "artisan" end
   end
   life.decide(obs, inn and side(inn, obs) or { hubs = {}, home = {} })
   return "life"

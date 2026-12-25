@@ -47,6 +47,8 @@ local SKILL = { mine = 186, herb = 182 }             -- Mining, Herbalism
 -- for the first live test (Thrall's list, point 2).
 local NEAR = 4                                       -- yards to stand from a node to open it
 local ROAM = 3000                                    -- yards from where free time began: the farthest it goes (four minutes' ride back)
+local FAR = 5000                                     -- the same for the one plant that holds up a potion, for who has nobody waiting
+local FAR_TIME = 900                                 -- seconds of free time that must be left to set out that far
 local WORTH = 800                                    -- yards a better plant is gone for before a common one nearer by
 local SEEN = 60                                      -- yards: a growing place passed this near, with nothing up, is visited
 local AGAIN = 2400                                   -- ticks (10 min) before a visited place is tried again
@@ -198,7 +200,7 @@ local function node_in_sight(obs, s, have)
 end
 
 -- The nearest place not visited lately where one of the kinds `want` picks grows.
-local function nearest(obs, s, have, want, within)
+local function nearest(obs, s, have, want, within, roam)
   local best, far = nil, within or math.huge
   for name, kind in pairs(NODES) do
     local value = have[kind[1]]
@@ -208,7 +210,7 @@ local function nearest(obs, s, have, want, within)
         if known and known.name == name then
           for _, p in ipairs(wb.object_spawns and wb.object_spawns(kind[i], 64) or {}) do
             local d = apart(obs, p)
-            if d < far and (not s.origin or apart(s.origin, p) <= ROAM) then
+            if d < far and (not s.origin or apart(s.origin, p) <= (roam or ROAM)) then
               local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
               local seen = s.visited[key]
               if not (seen and obs.tick < seen) and safe(obs, p) and not sunk(p) then
@@ -228,11 +230,25 @@ end
 -- commonest within WORTH yards: 23 of 29 plants picked in an hour were
 -- Silverleaf and Peacebloom, which make the least potion (Arlen, 24 Dec).
 -- Before both: the one plant that holds up a potion whose other plants we have (work.scarce).
+-- Where none of it grows within ROAM, it is gone for as far as FAR while enough of the free time is left, and
+-- the work goes on from there: two whose half hours began in Arathi, with 50 and 41 Briarthorn and no Silverleaf
+-- within 3,000 yd, brewed nothing in an hour (25 Dec).
 -- Whatever stands in sight on the way is picked all the same.
-local function next_place(obs, s, have)
+local function next_place(obs, s, have, left)
   local lacking = work.lacking(obs, s)
   local scarce = work.scarce(obs, s)
-  return next(scarce) and nearest(obs, s, have, function(name) return scarce[name] end)
+  local function held_up(name) return scarce[name] end
+  -- A far way that came to nothing (no way there, a death): the ground is where we stand, not where we meant to be.
+  if left and s.origin and apart(obs, s.origin) > ROAM then s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z } end
+  local place = next(scarce) and nearest(obs, s, have, held_up)
+  if not place and next(scarce) and left and left >= FAR_TIME then
+    place = nearest(obs, s, have, held_up, nil, FAR)
+    if place then
+      wb.log(string.format("artisan: far for %s, %.0f yd, %.0f min left", place.name, apart(obs, place), left / 60))
+      s.origin = { map = place.map, x = place.x, y = place.y, z = place.z }
+    end
+  end
+  return place
       or nearest(obs, s, have, function(name, kind) return kind[2] >= 50 and lacking[name] ~= nil end, WORTH)
       or nearest(obs, s, have, function(name) return lacking[name] ~= nil end)
       or nearest(obs, s, have, function(_, kind, value) return value < kind[2] + GREY end)
@@ -253,8 +269,9 @@ local function hourly(obs, s)
     st.crafted or 0, st.delivered or 0, st.earned or 0, stock, obs.money or 0))
 end
 
--- One tick of free time. foes: those engaged with us (from escort.lua's field.engaged).
-function M.step(obs, foes)
+-- One tick of free time. foes: those engaged with us (from escort.lua's field.engaged). left: seconds of it left,
+-- from who has no party to come back to; without it nothing is gone for past ROAM.
+function M.step(obs, foes, left)
   local s = store()
   if not s.on then return false end
   if obs.dead or obs.ghost then return false end
@@ -352,7 +369,7 @@ function M.step(obs, foes)
     place = nil
   end
   if not place and not (s.looked and obs.tick >= s.looked and obs.tick - s.looked < 8) then
-    place = next_place(obs, s, have)
+    place = next_place(obs, s, have, left)
     s.looked = not place and obs.tick or nil
   end
   s.place = place
