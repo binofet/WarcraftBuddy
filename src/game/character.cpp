@@ -3407,11 +3407,16 @@ std::string Character::approach_once(uint64_t guid, float stop_yards) {
   }
   if (route_ticket_ && route_kind_ == kRouteApproach && route_guid_ == guid && distance(route_goal_, goal) < 2.0f)
     return "planning: this approach is already being worked out\n";
+  if (no_closer_.guid == guid && Loop::clock_ms() - no_closer_.ms < 60000 && distance(no_closer_.from, from) < 1.5f &&
+      distance(no_closer_.goal, goal) < 2.0f)
+    return no_closer_.reply;
   chase_goal_ = goal;
   route_reply_.clear();
   plan_route(from, goal, kRouteApproach,
              [this, guid, stop_yards, goal](bool ok, NavMap::Path& path, const std::string& error) {
                route_reply_ = finish_approach(guid, stop_yards, goal, ok, path, error);
+               if (route_reply_.compare(0, 18, "cannot get closer:") == 0 && mover_.placed())
+                 no_closer_ = {guid, Loop::clock_ms(), mover_.position(), goal, route_reply_};
                // An answer that came later has nobody to read it: a chase that cannot go on ends here.
                if (route_reply_.compare(0, 11, "approaching") != 0 && chase_guid_ == guid) end_chase();
              });
