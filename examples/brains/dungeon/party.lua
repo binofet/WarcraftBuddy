@@ -2757,6 +2757,8 @@ function member_fight(obs, foes, role, orders)
       say(obs, string.format("no sight of the tank, %.0f yards: stepping up", lead.distance))
       memory.sight_until = obs.tick + 16
     end
+    -- And on his way back with a pack that strikes him (haul.lua).
+    include("haul").step_up(obs, foes, phase, lead, say)
     if memory.sight_until and obs.tick < memory.sight_until and lead and lead.distance > 5 then
       -- The tank down in deep water below us: swim to him, not a walk along
       -- the bank above (dgh BFD 2026-12-24 05:45: Ragdan 8 yards under at
@@ -2790,6 +2792,7 @@ function member_fight(obs, foes, role, orders)
     local coming = party.raid and phase == "pull" and not on_me
     if not party.raid and phase == "pull" and lead and (on_me or lead.distance > 28) and type(orders.anchor) == "table" then
       local place = include("bring").to_place(obs, phase, orders.anchor)
+      if place and not on_me and include("haul").stay(obs, phase) then place = nil end   -- not back out of his sight
       if place then
         if not obs.moving or obs.tick % 4 == 0 then go(obs, place, "to where we fight") end
         return
@@ -4206,6 +4209,7 @@ function lead_fight(obs, foes)
      not near(obs, memory.anchor, 4) and (memory.walk_on or obs.tick - memory.since < (memory.plan == "far" and 140 or 80)) then
     if memory.walk_on and memory.phase ~= "pull" then memory.changed = true set_phase(obs, "pull") end
     taunt_back(obs, foes, memory.sleeper)
+    include("haul").keep_alive(obs, foes, camp.press, camp.known, say)
     return go(obs, memory.anchor, "anchor")
   end
   set_phase(obs, "fight")
