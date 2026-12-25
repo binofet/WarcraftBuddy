@@ -1563,6 +1563,32 @@ M.leave_by_orb = leave_by_orb   -- for dev/brain-checks/orb.lua
 
 -- With `calm` (just off a ride) a town where ours saw an enemy player this
 -- hour comes after every other; not in general, or all would pace between two.
+-- A town we did not reach: ten minutes. When travel's judge refused the way for
+-- ground over us a second time at the same level (the first may lie in where we
+-- started: Dungor was refused from Ratchet), until we have gained one, four hours
+-- at most: the ground does not change, we do. Duntok (30) set out for Freewind Post again and again
+-- through ground of 35 before it, went thousands of yards off to hunt between,
+-- and gained nothing in an hour (25 Dec).
+local HOT_HUB = 57600
+local function not_reached(obs, hub)
+  local L = memory.life
+  L.hubs = L.hubs or {}
+  L.hubs[hub.name] = obs.tick + 2400
+  -- travel.lua's own refusal of this goal (as quest.lua reads it); it holds there for ten minutes.
+  local tv = memory.travel
+  local r = type(tv) == "table" and tv.too_hot
+  if type(r) == "table" and r.map == obs.map and math.abs(r.x - hub.x) < 40 and math.abs(r.y - hub.y) < 40 and obs.tick >= r.at and obs.tick - r.at < 2400 then
+    L.hot_hubs = type(L.hot_hubs) == "table" and L.hot_hubs or {}
+    local h = L.hot_hubs[hub.name]
+    local again = type(h) == "table" and h.level == obs.level and obs.tick >= h.at and obs.tick - h.at < HOT_HUB
+    L.hot_hubs[hub.name] = { at = obs.tick, level = obs.level, twice = again }
+    if again then wb.log(string.format("no way to %s for level %d, twice refused: not before the next", hub.name, obs.level)) end
+  end
+end
+local function too_hot(obs, hub)
+  local h = type(memory.life.hot_hubs) == "table" and memory.life.hot_hubs[hub.name]
+  return type(h) == "table" and h.twice and obs.level <= h.level and obs.tick >= h.at and obs.tick - h.at < HOT_HUB
+end
 local function next_hub(obs, side, new, calm)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
@@ -1571,7 +1597,7 @@ local function next_hub(obs, side, new, calm)
       local tired = memory.life.hubs and memory.life.hubs[hub.name]
       local seen = new and (memory.life.surveyed or {})[hub.name]
       -- A far place only within 8,000 yd or by a flight (too_far).
-      if not (tired and obs.tick < tired) and not (seen and obs.level < seen + 3) and not (new and d > 4000) and not too_far(obs, hub, d) and
+      if not (tired and obs.tick < tired) and not too_hot(obs, hub) and not (seen and obs.level < seen + 3) and not (new and d > 4000) and not too_far(obs, hub, d) and
          (not best or d + (calm and sighted(obs, hub) and 1000000 or 0) < least) then
         best, least = hub, d + (calm and sighted(obs, hub) and 1000000 or 0)
       end
@@ -1608,6 +1634,7 @@ local function rounds(obs, side, hub)
   return false
 end
 M.rounds = rounds       -- for dev/brain-checks/ride_not_to_held.lua
+M.not_reached = not_reached   -- for dev/brain-checks/hot_hub.lua
 M.next_hub = next_hub   -- for dev/brain-checks/ride_not_to_held.lua
 
 -- A move of house (the lead, 25 Dec; the owner: players change their inn as
@@ -2062,8 +2089,7 @@ local function live(obs, side)
   if town then
     local state = to_town(obs, town)
     if state == "going" then return "travel" end
-    s.hubs = s.hubs or {}
-    s.hubs[town.name] = obs.tick + 2400
+    not_reached(obs, town)
   end
   -- Whatever stands alone by the way is experience too.
   local game = quest.game(obs)
@@ -2074,8 +2100,7 @@ local function live(obs, side)
   if hub and not rounds(obs, side, hub) then
     local state = to_town(obs, hub)
     if state == "going" then return "travel" end
-    s.hubs = s.hubs or {}
-    s.hubs[hub.name] = obs.tick + 2400
+    not_reached(obs, hub)
   end
   -- No way to creatures of our level twice in ten minutes: walled in where we
   -- stand (Dunsyn, 15, by Pyrewood: every spot behind a closed place, 24 times
