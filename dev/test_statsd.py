@@ -153,6 +153,17 @@ def main():
     assert (half[0]['status'], half[0]['most'], half[0]['clean'], half[0]['best_s']) == ('in progress', 1, 0, None), half
     real = statsd.load_instances([statsd.HERE + '../examples/brains/dungeon/instances.lua'])
     assert real['smgy']['bosses'] == ['Interrogator Vishas', 'Bloodmage Thalnos'] and len(real['smgy']['rare']) == 3 and len(real['sfk']['bosses']) == 8 and real['rfc']['name'] == 'Ragefire Chasm', real['smgy']
+    # a processor figure below zero or above the machine's threads is no sample: a counter that started again
+    assert [statsd.cores(v) for v in (-1050.41, -0.01, 0, 24.5, statsd.THREADS, statsd.THREADS + 0.5, None)] == [None, None, 0, 24.5, statsd.THREADS, None, None]
+    assert statsd.ticks_between({('1', 'a'): 100, ('2', 'a'): 5000, ('3', 'a'): 70}, {('1', 'a'): 160, ('2', 'b'): 3, ('4', 'a'): 900}) == 60     # 2 restarted, 3 gone, 4 new
+    t9 = int(stamp('2026-01-03', '10:00:00'))
+    for i, (cpu, srv) in enumerate([(24.0, 3.5), (-1050.41, 3.6), (25.0, -2.0), (statsd.THREADS + 400.0, 3.7)]):
+        c.db.execute('insert into samples(ts, online, cpu, mem_mb, procs, in_combat, dead, j) values(?,?,?,?,?,?,?,?)', (t9 + 60 * i, 10, cpu, 100, 5, 0, 0, json.dumps({'srv_cpu': srv, 'levels': {}, 'classes': {}, 'races': {}, 'kinds': {}, 'sides': {}, 'maps': {}})))
+    c.db.commit(); c.write_history(); c.write_live({})
+    got = [(x[2], x[8]) for x in json.load(open(tmp + '/data/site/data/history.json'))['samples'] if t9 <= x[0] < t9 + 240]
+    assert got == [(24.0, 3.5), (None, 3.6), (25.0, None), (None, 3.7)], got
+    lv = json.load(open(tmp + '/data/site/data/live.json'))
+    assert lv['cpu'] == 25.0 and lv['srv_cpu'] is None, (lv['cpu'], lv['srv_cpu'])
     print('statsd: all checks pass')
 
 

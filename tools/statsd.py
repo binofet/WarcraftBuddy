@@ -175,6 +175,21 @@ def mastery(runs, inst, hand):
     return sorted(rows.values(), key=low)
 
 
+THREADS = os.cpu_count() or 64
+
+
+def ticks_between(before, now):
+    """Processor time used between two readings, counted process by process over those in both: a process that was
+    restarted in between has a new counter and is left out of this one difference, where a plain sum would fall."""
+    return sum(max(0, t - before[k]) for k, t in now.items() if k in before)
+
+
+def cores(v):
+    """A processor figure in cores, or None when it cannot be one: below zero or above the machine's threads. Such a
+    figure comes from a counter that started again (a group or the machine restarted between two readings)."""
+    return v if isinstance(v, (int, float)) and 0 <= v <= THREADS else None
+
+
 def restart(r):
     """A leader starting again inside a copy that is already cleared (after a client restart) writes a start and an
     end line, but it is not a run: it ended in under ten minutes with no boss, nobody dead and no wipe."""
@@ -457,13 +472,14 @@ class Collector:
 
     # ---- the live sample --------------------------------------------------------------------------------------
     def load(self):
-        cpu = rss = n = 0
+        """Processor time (clock ticks, per process), memory and count of the player processes."""
+        cpu = {}; rss = n = 0
         for f in glob.glob(self.run + '*.pid'):
             try:
                 pid = int(open(f).read().split()[0])
                 if b'wb' not in open('/proc/%d/cmdline' % pid, 'rb').read(): continue
                 st = open('/proc/%d/stat' % pid).read().rsplit(')', 1)[1].split()
-                cpu += int(st[11]) + int(st[12]); n += 1
+                cpu[(pid, st[19])] = int(st[11]) + int(st[12]); n += 1      # keyed by pid and start time: a new process is not the old one
                 rss += int(next(l for l in open('/proc/%d/status' % pid) if l.startswith('VmRSS')).split()[1])
             except (OSError, ValueError, StopIteration, IndexError): pass
         return cpu, rss, n, time.time()
@@ -488,8 +504,8 @@ class Collector:
         rows = [r for r in rows if r.get('state') == 'in_world']
         if not rows: return None
         now = int(time.time())
-        cpu, rss, procs, at = self.load(); cores = None
-        if self.prev_cpu: cores = round((cpu - self.prev_cpu[0]) / os.sysconf('SC_CLK_TCK') / max(1e-6, at - self.prev_cpu[1]), 2)
+        cpu, rss, procs, at = self.load(); used = None
+        if self.prev_cpu: used = cores(round(ticks_between(self.prev_cpu[0], cpu) / os.sysconf('SC_CLK_TCK') / max(1e-6, at - self.prev_cpu[1]), 2))
         self.prev_cpu = (cpu, at)
         lat = self.latency() if with_latency else (None, None)
         srv = self.server()
@@ -516,10 +532,10 @@ class Collector:
             if g: a = grp_rate[g]; a[0] += r.get('damage_done', 0); a[1] += r.get('healing_done', 0); a[2] += 1
         for g, a in grp_rate.items(): self.db.execute('insert or replace into rate values(?,?,?,?,?)', (now, g, a[0], a[1], a[2]))
         self.battlegrounds(rows, now); self.boards(now)
-        j = {'levels': levels, 'classes': classes, 'races': races, 'kinds': kinds, 'sides': sides, 'srv_cpu': srv[0], 'srv_mem_mb': srv[1],
+        j = {'levels': levels, 'classes': classes, 'races': races, 'kinds': kinds, 'sides': sides, 'srv_cpu': cores(srv[0]), 'srv_mem_mb': srv[1],
              'maps': dict(sorted(maps.items(), key=lambda x: -x[1])[:24])}
         self.db.execute('insert or replace into samples values(?,?,?,?,?,?,?,?,?,?)',
-                        (now, len(rows), cores, rss // 1024, procs, lat[0], lat[1], combat, dead, json.dumps(j)))
+                        (now, len(rows), used, rss // 1024, procs, lat[0], lat[1], combat, dead, json.dumps(j)))
         self.db.commit()
         return {'pts': pts}
 
@@ -614,7 +630,7 @@ class Collector:
         if not row: return
         lat = q('select lat_med, lat_p95, ts from samples where lat_med is not null order by ts desc limit 1').fetchone() or (None, None, None)
         j = json.loads(row[9]); now = time.time()
-        cpu = q('select cpu, j from samples where cpu is not null order by ts desc limit 1').fetchone() or (None, '{}')
+        cpu = q('select cpu, j from samples where cpu between 0 and ? order by ts desc limit 1', (THREADS,)).fetchone() or (None, '{}')
         srv = json.loads(cpu[1])
         ticker = []
         for ts, who, kind, text in q("select ts, who, kind, text from notable where kind='level' order by ts desc limit 12"):
@@ -629,7 +645,7 @@ class Collector:
         ticker.sort(reverse=True)
         hour = q('select coalesce(sum(quests),0), coalesce(sum(levelups),0), coalesce(sum(deaths),0), coalesce(sum(xp),0) from world where bucket>=?', (int((now - 3600) // BUCKET),)).fetchone()
         self.put('live.json', {
-            'at': row[0], 'online': row[1], 'cpu': cpu[0], 'srv_cpu': srv.get('srv_cpu'), 'srv_mem_mb': srv.get('srv_mem_mb'), 'mem_mb': row[3], 'procs': row[4], 
+            'at': row[0], 'online': row[1], 'cpu': cpu[0], 'srv_cpu': cores(srv.get('srv_cpu')), 'srv_mem_mb': srv.get('srv_mem_mb'), 'mem_mb': row[3], 'procs': row[4], 
             'in_combat': row[7], 'dead': row[8], 'levels': j['levels'], 'classes': j['classes'], 'races': j['races'], 'kinds': j['kinds'],
             'sides': j['sides'], 'maps': j['maps'], 'pts': (extra or {}).get('pts', []), 'ticker': ticker[:24],
             'hour': {'quests': hour[0], 'levelups': hour[1], 'deaths': hour[2], 'xp': hour[3]},
@@ -721,13 +737,13 @@ class Collector:
         samples = []
         for r in q('select ts, online, cpu, mem_mb, null, null, in_combat, dead, j from samples order by ts'):
             jj = json.loads(r[8]) if r[8] else {}
-            samples.append(list(r[:8]) + [jj.get('srv_cpu'), jj.get('srv_mem_mb')])
+            samples.append([r[0], r[1], cores(r[2])] + list(r[3:8]) + [cores(jj.get('srv_cpu')), jj.get('srv_mem_mb')])
         if len(samples) > 3000:                       # older than a day: one point in five
             cut = now - 86400; samples = [s for i, s in enumerate(samples) if s[0] >= cut or i % 5 == 0]
         old = []
         try:                                          # the old page's five-minute history, for the time before this collector
             for l in open(self.data + 'history.jsonl' if os.path.exists(self.data + 'history.jsonl') else ROOT + 'local/stats/history.jsonl'):
-                h = json.loads(l); old.append([int(time.mktime(time.strptime(h['at'], '%Y-%m-%d %H:%M:%S'))), h.get('n'), h.get('cpu'), None, h.get('lat'), None, None, None, None, None])
+                h = json.loads(l); old.append([int(time.mktime(time.strptime(h['at'], '%Y-%m-%d %H:%M:%S'))), h.get('n'), cores(h.get('cpu')), None, h.get('lat'), None, None, None, None, None])
         except (OSError, ValueError, KeyError): pass
         first = samples[0][0] if samples else now
         world = collections.defaultdict(lambda: [0, 0, 0, 0, 0, 0])

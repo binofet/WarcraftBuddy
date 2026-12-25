@@ -37,7 +37,7 @@ section { padding-top: 28px; }
 h2 { font-size: 1.5rem; letter-spacing: -.02em; margin: 0 0 4px; }
 h2 + p.sub { color: var(--ink2); margin: 0 0 14px; max-width: 80ch; }
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(12, 1fr); align-items: start; }
-.card { grid-column: span 6; background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 14px 16px 12px; min-width: 0; }
+.card { grid-column: span 6; background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 14px 16px 12px; min-width: 0; overflow: clip; }
 .card.w12 { grid-column: span 12; } .card.w4 { grid-column: span 4; } .card.w8 { grid-column: span 8; } .card.w3 { grid-column: span 3; }
 @media (max-width: 900px) { .card, .card.w4, .card.w8, .card.w3 { grid-column: span 12; } .card.w3 { grid-column: span 6; } }
 .card h3 { font-size: .95rem; margin: 0; font-weight: 600; }
