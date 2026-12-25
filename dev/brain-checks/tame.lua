@@ -170,7 +170,7 @@ do
   expect(class.feed(ob(42, true)) == false, "a fight that comes to us: no hold")
   local held = 0
   for t = 43, 120 do if class.feed(ob(t)) then held = t end end
-  expect(#fed == 1 and held >= first + 76 and held <= first + 82, "true for twenty seconds from the meal, then free", tostring(held) .. " from " .. tostring(first))
+  expect(#fed == 1 and held >= first + 44 and held <= first + 50, "true for twelve seconds from the meal, then free", tostring(held) .. " from " .. tostring(first))
   local war = ob(1) war.class = 1
   expect(class.feed(war) == false, "not a hunter: nothing")
 end
