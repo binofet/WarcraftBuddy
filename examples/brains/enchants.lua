@@ -20,9 +20,9 @@ local supply = include("supply")
 
 local BOARD = "enchanters"
 local FRESH, LOOK = 600, 60         -- seconds: a list older than that is of one not at work; a look at the board is good for
-local OFF = 120                     -- seconds without work after which our list comes down and orders are refused
+local OFF = 60                      -- seconds without work after which our list comes down and orders are refused
 local WAIT = 360                    -- seconds from order to trade, for both
-local FAR = 1500                    -- yards an enchanter goes for one customer
+local FAR, RIDES = 1500, 2500       -- yards an enchanter goes for one customer: on foot, and from level 40, mounted
 local REACH, PATIENCE, TRIES = 6, 60, 3
 local ANSWER = 30
 local AGAIN = 3600                  -- seconds between two orders of one customer
@@ -58,6 +58,7 @@ local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 local function side(obs) return ALLIANCE[obs.race] and "alliance" or "horde" end
 local function name_of(spell) local f = wb.spell and wb.spell(spell) return f and f.name or "enchant " .. spell end
 local function able() return wb.trade_show ~= nil and wb.cast_trade ~= nil and wb.trade ~= nil end
+local function reach(obs) return (obs.level or 0) >= 40 and RIDES or FAR end
 local function apart(p, q) return math.sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2) end
 
 local seen                          -- the last observation: an order comes by word, between ticks
@@ -125,7 +126,7 @@ function M.shop(obs, a)
   if not s.priced or obs.time < s.priced then s.priced = obs.time
   elseif obs.time - s.priced >= 3600 then s.ask, s.priced = math.max(s.ask * 0.9, 0.5), obs.time end
   s.up = true
-  if wb.post then wb.post(BOARD, { side = side(obs), at = math.floor(obs.time / 120) * 120, map = obs.map, x = math.floor(obs.x), y = math.floor(obs.y), goods = goods }) end
+  if wb.post then wb.post(BOARD, { side = side(obs), far = reach(obs), at = math.floor(obs.time / 120) * 120, map = obs.map, x = math.floor(obs.x), y = math.floor(obs.y), goods = goods }) end
 end
 
 local function drop_job(s, why, tell)
@@ -145,7 +146,7 @@ local function take_order(s, peer, spell, most, guid, place)
   for _, g in ipairs(s.goods or {}) do if g.spell == spell and g.stock > 0 then good = g end end
   if not good then return no("no materials") end
   if good.price > most then return no("the price has risen") end
-  if place.map ~= seen.map or apart(place, seen) > FAR then return no("too far") end
+  if place.map ~= seen.map or apart(place, seen) > reach(seen) then return no("too far") end
   if supply.deadly and supply.deadly(seen, place) then return no("no way for us there") end
   s.job = { to = peer, spell = spell, price = good.price, guid = guid, place = place, at = now, tries = 0 }
   wb.tell(peer, string.format("enchant:yes %d %d %s", spell, good.price, seen.guid))
@@ -232,7 +233,7 @@ function M.want(obs, wants)
     if item then
       for _, one in ipairs(list) do
         local shop, off = one.shop, s.refused[one.name]
-        if obs.time - (shop.at or 0) < FRESH and shop.map == place.map and apart(shop, place) <= FAR and not (off and obs.time < off and off - obs.time <= 1800) then
+        if obs.time - (shop.at or 0) < FRESH and shop.map == place.map and apart(shop, place) <= (shop.far or FAR) and not (off and obs.time < off and off - obs.time <= 1800) then
           for _, g in ipairs(shop.goods or {}) do
             local e = M.LIST[g.spell]
             if e and e.on == on and g.price <= most and g.stock > 0 and not (e.who == "fighter" and CASTER[obs.class]) and
@@ -350,7 +351,7 @@ function M.hand(obs, a)
       return true
     end
     for _, p in ipairs(obs.presses or {}) do
-      if p.spell == j.spell and p.stage == "failed" and (p.age or 0) <= obs.time - h.cast then
+      if p.spell == j.spell and (p.stage == "failed" or p.stage == "not_sent") and (p.age or 0) <= obs.time - h.cast then
         if h.casts >= 2 then return no("the enchant failed") end
         h.cast = nil
         return true

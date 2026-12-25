@@ -195,4 +195,41 @@ run(2, m, b)
 expect(has(b, "formula"), "the wanted formula is told of", b.said[1])
 wb = b.wb
 expect(assert(loadfile(BRAINS .. "/keep.lua"))().keep({ class = 1 }, b.bag[3]) == true, "and kept", "sold")
+
+-- 8. A press that never left counts as a failure. A mounted enchanter goes farther than one on foot.
+m, b = fresh()
+local cast = m.wb.cast_trade
+m.wb.cast_trade = function(id) cast(id) window.sides[MIRA].spell = 0 m.presses[1].stage = "not_sent" return true end
+run(150, m, b)
+expect(b.money == 100000 and has(m, "the enchant failed"), "a press not sent: called off, nothing paid", m.said[#m.said])
+m, b = fresh()
+b.x = 1800
+run(4, m, b)
+expect(b.memory.enchants.order == nil, "1,800 yd: too far for one on foot", "ordered")
+local seen_as = obs
+obs = function(p) local o = seen_as(p) o.level = 60 return o end
+m, b = fresh()
+b.x = 1800
+run(4, m, b)
+expect(b.memory.enchants.order and m.memory.enchants.job, "but not for a rider", m.said[#m.said])
+
+-- 9. A companion in its own free time (artisan.lua) orders too, and stands still until the enchanter is there.
+m, b = fresh()
+b.silent = true
+run(2, m, b)
+b.wb.on_ground = function() return true end
+local held, stopped = 0, false
+b.wb.stop = function() stopped = true end
+as(b, function() b.inc.supply = assert(loadfile(BRAINS .. "/supply.lua"))() b.artisan = include("artisan") b.artisan.input("artisan on") end)
+for _ = 1, 40 do
+  second(m, b)
+  as(b, function()
+    local o = obs(b)
+    o.time, o.tick, o.free_slots, o.loot = clock, tick, 10, {}
+    if include("enchants").waiting(o) then o.moving = true if b.artisan.step(o, {}) then held = held + 1 end
+    else b.artisan.step(o, {}) end
+  end)
+end
+expect(has(b, "ordered Enchant 7788"), "a companion orders one", b.said[#b.said])
+expect(held > 5 and stopped, "and waits where it is", held)
 if bad > 0 then error(bad .. " wrong") end

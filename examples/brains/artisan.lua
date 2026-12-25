@@ -338,6 +338,15 @@ function M.step(obs, foes, left)
   supply.shop(obs, s)
   enchants.shop(obs, s)
   local function go(o, place, within) return work.go(o, s, place, within) end
+  -- An enchant for ourselves, of another who sells them (enchants.lua): it comes to where we are, so we wait there.
+  if not s.brew and not s.job and obs.tick % 40 == 0 then
+    enchants.want(obs, { keep = work.floor(), share = 0.2, meet = { map = obs.map, x = obs.x, y = obs.y, z = obs.z } })
+  end
+  if enchants.waiting(obs) then
+    s.doing = "waiting for an enchanter"
+    if obs.moving then wb.stop() end
+    return true
+  end
   if not s.brew and (enchants.meet(obs, s, go) or supply.meet(obs, s, go)
      or supply.deliver(obs, s, go) or s.market and market.stall(obs, s, go)) then return true end
   if work.craft(obs, s) then return true end
