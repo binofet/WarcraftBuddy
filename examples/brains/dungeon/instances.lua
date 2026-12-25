@@ -121,6 +121,24 @@ M.instances.smgy = {
   },
 }
 
+-- The Scarlet Monastery's Library, the second wing (the Graveyard clean on
+-- 2026-12-25). Its own door, way out and stops on the shared map 189. In:
+-- trigger 614, a sphere of 8 yards, setting down at 255.35 -209.09 18.68.
+-- Out: trigger 608 at 253.6 -196.8 21.0 (the floor there is 18.8), setting
+-- down outside at 2870.9 -820.16 160.33, the meeting place. Bosses from the
+-- reference spawn table. The offline map: set-down to Loksey 178 yards, on
+-- to Doan 373, back to the way out 469, each whole.
+M.instances.smlib = {
+  levels = { 29, 39 },
+  name = "Scarlet Monastery: Library", map = 189,
+  outside = { map = 0, door = { x = 2859.7, y = -824.9, z = 160.3 }, meet = { x = 2870.9, y = -820.2, z = 160.3 } },
+  exit = { x = 253.6, y = -196.8, z = 18.8 },
+  stops = {
+    { boss = 3974, name = "Houndmaster Loksey", x = 119.9, y = -260.9, z = 18.6 },
+    { boss = 6487, name = "Arcanist Doan", x = 148.3, y = -428.7, z = 18.5 },
+  },
+}
+
 -- The Stockade (about 22-30), for the Alliance party once the Deadmines was
 -- below it (level 25, 2026-12-23). Door, exit and arrival points from
 -- areatrigger_teleport 101/503 and AreaTrigger.dbc; bosses from their spawns.
