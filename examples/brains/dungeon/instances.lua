@@ -92,6 +92,29 @@ M.instances.rfk = {
   },
 }
 
+-- The Scarlet Monastery's Graveyard, the first of four wings that share map
+-- 189: each wing gets a row of its own, with its own door, way out and stops
+-- (the owner's notes: the wings are not one instance). Bosses from the
+-- reference spawn table; the three rares stand only on some days, and a stop
+-- whose boss is not there is done. Inside, every stop is a whole route from
+-- where the portal sets us down (the offline map, 2026-12-25). The door and
+-- the way out are from memory of the game's trigger table and the edge of
+-- the walkable ground, not yet from the client's data: `unchecked` until a
+-- run has walked them.
+M.instances.smgy = {
+  levels = { 26, 36 },
+  name = "Scarlet Monastery: Graveyard", map = 189,
+  outside = { map = 0, door = { x = 2913.9, y = -802.4, z = 160.3 }, meet = { x = 2904.6, y = -806.1, z = 160.5 }, unchecked = true },
+  exit = { x = 1685.5, y = 1053.5, z = 18.7 },
+  stops = {
+    { boss = 3983, name = "Interrogator Vishas", x = 1786.6, y = 1124.4, z = 7.6 },
+    { boss = 6489, name = "Ironspine", x = 1749.6, y = 1247.4, z = 18.2 },
+    { boss = 6488, name = "Fallen Champion", x = 1761.3, y = 1352.5, z = 21.3 },
+    { boss = 6490, name = "Azshir the Sleepless", x = 1851.0, y = 1392.8, z = 20.5 },
+    { boss = 4543, name = "Bloodmage Thalnos", x = 1820.3, y = 1416.7, z = -7.9 },
+  },
+}
+
 -- The Stockade (about 22-30), for the Alliance party once the Deadmines was
 -- below it (level 25, 2026-12-23). Door, exit and arrival points from
 -- areatrigger_teleport 101/503 and AreaTrigger.dbc; bosses from their spawns.
