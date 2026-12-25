@@ -2158,11 +2158,24 @@ local function aloft(obs, foes, orders)
       return true
     end
     local at = small or up
-    if (at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2 > 26 ^ 2 then
+    -- She hangs twenty-seven yards up: from twenty-six yards off along the ground she is thirty-seven
+    -- away, and from right under her still twenty-seven, one more than the reach at which a caster
+    -- counts itself close enough to cast (the spell's range less four). So: under her, and there
+    -- she counts as in reach, the server deciding each cast. All "on her", five casters pressed
+    -- nothing at her but a Counterspell and she lost 5% in ninety-five seconds (25 Dec 02:09).
+    local hunter = obs.class == 3 or (at.z or obs.z) - obs.z <= 15      -- a hunter's shot carries; and one that hangs low is reached from afar
+    local flat = math.sqrt((at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2)
+    if at == up and not hunter and flat <= 10 and (at.distance or 99) <= 34 then
+      air_note(obs, up, "on her")
+      if memory.going then stand(obs) end
+      combat.fight(obs, setmetatable({ distance = math.min(at.distance or 20, 20) }, { __index = at }))
+      return true
+    end
+    if flat > (at == up and not hunter and 10 or 26) then
       -- The place under her is on the ground, not at her height: asked for at her height it was
       -- "not on walkable ground", and a mage stood out of reach and cast nothing at her for
       -- eighty seconds while its line said "on her" (fourth try, 25 Dec 01:57).
-      local p = combat.spot(obs, at, 18)
+      local p = combat.spot(obs, at, (at == up and not hunter) and 5 or 18)
       p = { x = p.x, y = p.y, z = obs.z }
       if wb.walkable then
         local x, y, z = wb.walkable(p.x, p.y, obs.z, 12)
