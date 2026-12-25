@@ -159,17 +159,22 @@ end
 
 -- -------------------------------------------------------------- the crystals
 local CRYSTAL = 180619
-local WEAK = { [25177] = true, [25178] = true, [25180] = true, [25181] = true, [25183] = true }
+local WEAK = { [25177] = "fire", [25178] = "frost", [25180] = "nature", [25181] = "arcane", [25183] = "shadow" }
 M.AT = { { x = -9407.7, y = 1960.2, z = 85.6 }, { x = -9388.4, y = 1940.2, z = 85.6 }, { x = -9357.9, y = 1929.1, z = 85.6 }, { x = -9383.3, y = 2012.7, z = 85.7 },
          { x = -9248.4, y = 1974.8, z = 85.6 }, { x = -9432.4, y = 1782.5, z = 85.6 }, { x = -9299.7, y = 1748.5, z = 85.6 }, { x = -9406.1, y = 1862.4, z = 85.6 },
          { x = -9506.2, y = 1865.6, z = 85.6 }, { x = -9282.1, y = 1887.3, z = 85.6 }, { x = -9244.4, y = 1809.0, z = 85.6 }, { x = -9367.2, y = 1780.9, z = 85.6 } }
 M.NEAR = 9      -- so near he must be to the crystal when it is used
+local OF
 local ALWAYS = 45      -- seconds a weakness lasts, when the aura itself does not say
 
 -- Seconds he is still weak; 0 when he is not.
 function M.weak(obs, boss)
   for _, a in ipairs(wb.auras(boss.guid) or {}) do
     if WEAK[a.spell] then
+      -- By the aura's own name where the client gives it ("Arcane Weakness"): by number I had
+      -- arcane and shadow each under the other's name for a whole try (25 Dec 11:11).
+      local named = type(a.name) == "string" and string.match(string.lower(a.name), "^(%a+) weakness")
+      memory.weak_to = named and OF[named] and named or WEAK[a.spell]
       if a.remaining and a.remaining > 0 then return a.remaining end
       if not memory.weak_at or obs.tick < memory.weak_at or obs.tick - memory.weak_at > ALWAYS * 4 then memory.weak_at = obs.tick end
       return math.max(1, ALWAYS - (obs.tick - memory.weak_at) / 4)
@@ -203,6 +208,15 @@ function M.crystal(obs, boss)
   memory.crystal = pick and pick.guid
   return pick
 end
+-- What each class casts of each school (5 priest, 7 shaman, 8 mage, 9 warlock, 11 druid).
+OF = {
+  casts = { [5] = true, [7] = true, [8] = true, [9] = true, [11] = true },
+  fire = { [8] = { "Fireball" }, [9] = { "Searing Pain", "Immolate" }, [7] = { "Flame Shock" } },
+  frost = { [8] = { "Frostbolt" }, [7] = { "Frost Shock" } },
+  arcane = { [8] = { "Arcane Missiles" }, [11] = { "Starfire" } },
+  shadow = { [9] = { "Shadow Bolt" }, [5] = { "Mind Blast" } },
+  nature = { [7] = { "Lightning Bolt" }, [11] = { "Wrath" } },
+}
 -- Who uses them: the first alive of the runners, by turns of who is there.
 local function runner(stop, how)
   for _, name in ipairs(stop.runners or {}) do if how.alive(name) then return name end end
@@ -210,7 +224,7 @@ end
 function M.crystals(obs, boss, stop, how)
   local weak, c = M.weak(obs, boss), M.crystal(obs, boss)
   local pct = boss.health and boss.max_health and boss.max_health > 0 and boss.health / boss.max_health * 100 or 0
-  if weak > 0 and memory.was_weak ~= true then how.say(string.format("weak for %.0f s", weak)) end
+  if weak > 0 and memory.was_weak ~= true then how.say(string.format("weak for %.0f s to %s: he has %.0f%%", weak, tostring(memory.weak_to), pct)) end
   if weak == 0 and memory.was_weak == true then how.say(string.format("his Strength is back: he has %.0f%%", pct)) end
   memory.was_weak = weak > 0
   -- A crystal used, seen by every one of us alike: the one we looked to is gone from those that
@@ -251,9 +265,18 @@ function M.crystals(obs, boss, stop, how)
     if c.distance > 4 then how.go({ x = c.x, y = c.y, z = c.z }) return true end
     if obs.moving then how.stand() return true end
     local gap = flat(c, boss)
-    if gap < M.NEAR and weak < 8 and not (memory.used_at and obs.tick >= memory.used_at and obs.tick - memory.used_at < 6) then
+    -- The first of a try as he comes, not when he is there: it works five seconds after it is
+    -- used, and in those seconds, strong among us at the crystal, he killed two or three
+    -- every try (used 11:32:58 with him 7 yards off, weak 11:33:03, three dead between). He
+    -- ran the last eighty yards to us in eight seconds, so from forty-five he is beside it in
+    -- time. Only at full health, coming nearer, and awake.
+    local coming = memory.gap_was and gap < memory.gap_was - 1
+    memory.gap_was = gap
+    -- (Asked "coming nearer and in a fight" it never spoke, 11:42; awake is: he looks at one of ours.)
+    local early = weak == 0 and boss.target and string.find(boss.target, "[1-9a-f]") and boss.health and boss.max_health and boss.health >= boss.max_health * 0.995 and gap < 45
+    if (gap < M.NEAR or early) and weak < 8 and not (memory.used_at and obs.tick >= memory.used_at and obs.tick - memory.used_at < 6) then
       memory.used_at = obs.tick
-      how.say(string.format("uses the crystal, he is %.0f yards from it", gap))
+      how.say(string.format("uses the crystal, he is %.0f yards from it%s", gap, gap >= M.NEAR and " and coming" or ""))
       wb.use_object(c.guid)
     end
     return true
@@ -295,7 +318,8 @@ function M.crystals(obs, boss, stop, how)
   -- forty-five standing still (25 Dec 10:51). Once the seven seconds at a used crystal are over,
   -- all of us walk to within twenty yards of the next one (the runner's place where we see none)
   -- and fight on from there; he comes to whoever he looks at, and all of those are there.
-  if weak > 0 and boss.target ~= obs.guid and not (memory.used_seen and obs.tick >= memory.used_seen and obs.tick - memory.used_seen < 28) then
+  -- Not his tanks: they stay at him and strike, so that the next he turns to is a tank too.
+  if weak > 0 and boss.target ~= obs.guid and how.role ~= "tank" and not (memory.used_seen and obs.tick >= memory.used_seen and obs.tick - memory.used_seen < 28) then
     local to = c
     if not to and rawget(wb, "roster") then
       local name = runner(stop, how)
@@ -322,6 +346,56 @@ function M.crystals(obs, boss, stop, how)
     return true
   end
   memory.leads = nil
+  -- A tank's hand on him first. No taunt takes him ("Taunt ... missed 1, kind 8", every press),
+  -- he goes to whoever has struck him most, and in every try he killed the hunters, then the
+  -- warlocks, then a tank who had not touched him (25 Dec 11:33). So nobody but a tank
+  -- strikes him in his Strength, nor in his weakness until he has looked at one same tank for
+  -- three seconds, six for hunters and warlocks; and again after each time he turns.
+  if how.role ~= "tank" and how.role ~= "healer" and boss.target ~= obs.guid and how.tanked then
+    local on = weak > 0 and boss.target and how.tanked(boss.target) and boss.target or nil
+    if on ~= memory.tank_has then memory.tank_has, memory.tank_since = on, on and obs.tick or nil end
+    local wait = (obs.class == 3 or obs.class == 9) and 24 or 12
+    -- Only in his weakness. Held in his Strength too, nobody struck him at all, he went from
+    -- healer to healer away from the crystal as it was used, no weakness came, and all were dead
+    -- in thirty seconds (25 Dec 11:42).
+    if weak > 0 and (not memory.tank_since or obs.tick < memory.tank_since or obs.tick - memory.tank_since < wait) then
+      if memory.held_hand ~= true then memory.held_hand = true how.say("my hand is held: no tank has had him three seconds") end
+      if obs.attacking then wb.stop_attack() end
+      return true
+    end
+    if memory.held_hand then memory.held_hand = nil how.say("a tank has him: I strike") end
+  end
+  -- In his weakness each caster casts the school he is weak to, read from the aura he carries:
+  -- through three weaknesses Frostbolts struck him for 97 to 388, thirteen Shadow Bolts for
+  -- 2,456 together, and all of us took ten points off him a round (25 Dec 11:01). One with
+  -- nothing of the school casts what it has; blades and healers go on as they are.
+  local school = weak > 0 and memory.weak_to
+  if not school then memory.school_said = nil end
+  if school and how.role ~= "tank" and how.role ~= "healer" and not how.holds then      -- (how.healer is a number: for one try the healers cast Mind Blast and Wrath and three tanks died in twenty seconds, 25 Dec 11:23)
+    local mine = OF[school][obs.class or 0]
+    if OF.casts[obs.class or 0] and memory.school_said ~= school then
+      memory.school_said = school
+      local have
+      for _, name in ipairs(mine or {}) do if camp.known(name) then have = have or name end end
+      how.say(string.format("weak to %s: I cast %s", school, have or "(none of it) what I have"))
+    end
+    -- The burn (raid.lua presses it while memory.burn_until runs) in the first weakness whose
+    -- school this one has, a blade or hunter in the first of all: a fire weakness took fifteen
+    -- points off him in thirty-seven seconds where the others took ten (25 Dec 11:22). His
+    -- leader is dead by then and calls nothing, so each sets its own, once in five minutes.
+    local has = not OF.casts[obs.class or 0]
+    for _, name in ipairs(mine or {}) do has = has or camp.known(name) ~= nil and camp.known(name) ~= false end
+    local b = memory.oss_burnt
+    if has and (not b or obs.tick < b or obs.tick - b > 1200) then
+      memory.oss_burnt, memory.burn_until = obs.tick, obs.tick + 120
+      how.say(string.format("BURN in his %s weakness", school))
+    end
+    if mine and boss.distance and boss.distance <= 30 and not obs.moving then
+      for _, name in ipairs(mine) do
+        if camp.known(name) and camp.press(obs, name, boss.guid) then return true end
+      end
+    end
+  end
   return false
 end
 

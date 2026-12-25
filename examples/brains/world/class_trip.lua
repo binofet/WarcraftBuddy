@@ -371,6 +371,7 @@ function M.step(obs, go)
           if quest.talk_to(obs, u) then return true end
         end
       end
+      if t.handin and quest.sip then quest.sip(obs) end          -- a taker seen only by who has drunk its sapta
       return true
     elseif where == "going" or where == "planning" or where == "bend" then
       return true
