@@ -25,15 +25,18 @@ local MAGE = 8
 -- every few minutes for an hour and bought nothing).
 local USES_MANA = { [2] = true, [3] = true, [5] = true, [7] = true, [8] = true, [9] = true, [11] = true }
 
--- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick.
+-- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick,
+-- by whichever file asks first: the list is left on the observation (obs.held).
 local holdings_obs, holdings_list
 local function holdings(obs)
+  if obs.held then return obs.held end     -- another file asked this tick: its list
   if not wb.items then return obs.items or {} end
   if holdings_obs ~= obs then
     local all = wb.items()
     if type(all) ~= "table" then return obs.items or {} end
     holdings_obs, holdings_list = obs, all
   end
+  obs.held = holdings_list
   return holdings_list
 end
 
