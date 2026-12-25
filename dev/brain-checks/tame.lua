@@ -388,6 +388,19 @@ do
   expect(#went2 == 0 and #pressed == 0, "the way still planning: waits", #went2)
   went = far({ { entry = 1, x = 8, y = 0, z = 0, distance = 8, level = 28, min_level = 27 }, { entry = 1, x = 0, y = 150, z = 0, distance = 150, level = 28, min_level = 27 } }, whole)
   expect(went[1] == "0 150", "standing on a place with no beast at it: on to the next", went[1])
+  -- None near: said, and once in ten minutes; not said while one is walked to.
+  local function told(places)
+    local class, o = world84({}, whole)
+    memory.no_pet, memory.no_call, memory.petless = true, true, 1
+    local n = 0
+    wb.tameable = function() return places end
+    wb.move_to = function() end
+    wb.log = function(t) if t:find("nothing to tame in sight", 1, true) then n = n + 1 end end
+    for t = 2, 400 do class.rest(o(t)) end
+    return n
+  end
+  expect(told({}) == 1, "no beasts near at all: said once", told({}))
+  expect(told({ { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 28, min_level = 27 } }) == 0, "one to walk to: not said")
   -- A client without the call, or an answer of another shape: as before.
   went = far(nil, whole)
   expect(#went == 0, "no answer: no walk, no error", went[1])

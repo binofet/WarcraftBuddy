@@ -1778,7 +1778,7 @@ local function beast_ground()
   if type(list) ~= "table" then return nil end
   local aside = type(memory.tame_far) == "table" and memory.tame_far or {}
   local near = beast_place(list, obs.level, TAME_WALK, aside)
-  if not near then return nil end
+  if not near then return nil, "none" end   -- none at all, or all of them set aside
   local function set_aside()
     local n = 0
     for _ in pairs(aside) do n = n + 1 end
@@ -1993,13 +1993,20 @@ local function pet_up()
     -- nearest starting-zone beasts stand, from the reference spawn data.
     if obs.moving or lately("beast_walk", 80) then return obs.moving end
     -- Beasts of about our level a short walk away, before the starting zones'.
-    local ground = beast_ground()
+    local ground, none = beast_ground()
     if ground == "wait" then return true end
     if ground then
       memory.beast_walk = obs.tick
       wb.log(string.format("pet: no beast in sight; walking %.0f yards to where level %d ones stand", ground.distance, ground.level))
       wb.move_to(ground.x, ground.y, ground.z)
       return true
+    end
+    -- Nothing within the walk: said every ten minutes, or a hunter waited for
+    -- at a door stands there with no word why (Oulsyn at the Ramparts, 25 Dec
+    -- 09:23: a minute's wait, no taming line).
+    if none and not lately("no_beast_said", 2400) then
+      memory.no_beast_said = obs.tick
+      wb.log(string.format("pet: nothing to tame in sight, and no place for our level %d within %d yards with a way to it", obs.level, TAME_WALK))
     end
     if not wb.spawns then return false end
     local near
