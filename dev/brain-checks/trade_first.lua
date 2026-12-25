@@ -56,6 +56,23 @@ camp = world({})
 local any = false
 for t = 1, 12 do if camp.trade(o(t, 10, 50, { VENDOR })) then any = true end end
 expect(not any and #calls == 0, "room in the bags, gear worn, only a vendor: not traded there", joined())
+-- 3b. Gear at 80%, room in the bags, a smith beside us: mended (dgh
+--     Orgrimmar 2026-12-24 17:36-17:39: Ragdan at 80%, never mended).
+camp = world({ { entry = 26752 } })
+for t = 1, 80 do camp.trade(o(t, 20, 80, { SMITH })) end
+expect(joined():find("repair s1", 1, true), "gear at 80% by a smith: mended", joined())
+-- then not again within ten minutes
+calls = {}
+for t = 81, 160 do camp.trade(o(t, 20, 80, { SMITH })) end
+expect(#calls == 0, "and not again within ten minutes", joined())
+-- 3c. Gear at 96%: not. A smith 40 yards off at 80%: no walk to it.
+camp = world({ { entry = 26752 } })
+for t = 1, 80 do camp.trade(o(t, 20, 96, { SMITH })) end
+expect(#calls == 0, "gear at 96% by a smith: left", joined())
+camp = world({ { entry = 26752 } })
+local off = { guid = "s1", entry = 26752, hostile = false, dead = false, distance = 40, npc_flags = 4096 + 128 }
+for t = 1, 80 do camp.trade(o(t, 20, 80, { off })) end
+expect(#calls == 0, "gear at 80%, the smith 40 yards off: no walk to it", joined())
 -- 4. A member outside, 26 yards from the smith, gear worn, no water and the
 --    mage beside her: the smith first, not the water ask (dga Kharanos
 --    12:17:35-12:18: placed there, only the leader traded).
