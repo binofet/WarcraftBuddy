@@ -3007,6 +3007,11 @@ end
 
 local function fight_over(obs)
   local r = memory.run
+  -- Over with the one we fetched whole and living: three wipes hid behind "hp=1.00" (25 Dec).
+  local first = memory.pulling and find(obs.units, memory.pulling)
+  if first and not first.dead and first.health >= first.max_health then
+    wb.log(string.format("OVER BUT ALIVE %s: whole, %.0f yards from me", first.name or "the one fetched", first.distance or 0))
+  end
   say(obs, string.format("fight %d over seconds=%.1f most=%d deaths=%d hp=%.2f", r.pulls or 0, obs.time - memory.fighting, memory.fight_most or 0,
     (r.deaths or 0) - (memory.fight_deaths or 0), obs.health / math.max(obs.max_health, 1)))
   count("fighting", obs.time - memory.fighting)
@@ -3571,7 +3576,14 @@ local function lead_inside(obs, foes)
     boss = nil
   end
   local why, who = unready(obs, boss ~= nil, stop.before)
-  if type(lying) == "table" and not why and not pack then set_phase(obs, "walk") return go(obs, lying) end
+  -- Going back for one who lies there, only our own hurt holds us: the dead one himself, those far
+  -- off and a healer's mana each stopped the walk and sent the leader to the place off open ground,
+  -- walk and ready by turns every two seconds, a quarter of an hour 43 yards from the body (25 Dec 03:29).
+  if type(lying) == "table" and (not why or why ~= "hurt") and not pack then
+    memory.retiring = nil
+    if memory.phase ~= "walk" then set_phase(obs, "walk") end
+    return go(obs, lying)
+  end
   -- Before a hall we march through without a stop: the one gate there is. Healers at 80% and every
   -- tank with Fortitude, Kings and the Mark, five minutes at most; each tank's line is written.
   if m and not march and not why and not at_door(obs, stop) and near(obs, m, 30) then
