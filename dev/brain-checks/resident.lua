@@ -609,6 +609,44 @@ do
   wb.kept, wb.keep = real_kept, real_keep
 end
 
+-- The towns to leave for (life.lua leave_zone, side.towns): our own side's inns on this map,
+-- on wb.friendly's word, with the levels of the ground round them; none without that word.
+do
+  local real_life, real_services, real_creature = inc.life.decide, wb.services, wb.creature
+  local real_kept, real_keep, box = wb.kept, wb.keep, {}
+  wb.kept = function() return box end
+  wb.keep = function(t) box = t return true end
+  local got
+  inc.life.decide = function(_, side) got = side end
+  wb.services = function() return {
+    { entry = 2352, faction = 12, x = -857, y = -570, z = 11, distance = 10 },
+    { entry = 2700, faction = 12, x = -1250, y = -2530, z = 22, distance = 2000 },
+    { entry = 2388, faction = 68, x = -6, y = -942, z = 57, distance = 900 } } end
+  wb.creature = function(e) return { name = ({ [2352] = "Innkeeper Anderson", [2700] = "Innkeeper Adams", [2388] = "Innkeeper Shay" })[e] } end
+  local function run(tick)
+    got = nil
+    for t = tick, tick + 40 do                         -- (a fight: the tick is life's)
+      local o = at(t, INN.x, INN.y)
+      o.in_combat = true
+      decide(o)
+      if got then break end
+    end
+    return got
+  end
+  local side = run(9400)
+  expect(side and side.towns == nil and #side.hubs == 1, "no wb.friendly: no towns, the one hub as before", side and tostring(side.towns))
+  rawset(wb, "friendly", function(f) return f == 12 end)
+  rawset(wb, "ground_levels", function(map, x, y) if y < -2000 then return 33, 38 end end)
+  side = run(12000)
+  local names = {}
+  for _, t in ipairs(side and side.towns or {}) do names[#names + 1] = t.name .. " " .. t.from .. "-" .. t.to end
+  expect(side and #side.hubs == 1 and table.concat(names, ", ") == "Innkeeper Anderson 1-80, Innkeeper Adams 31-41",
+         "with wb.friendly: our side's inns with the ground's levels, not the enemy's; the hub still the one inn", table.concat(names, ", "))
+  rawset(wb, "friendly", nil)
+  rawset(wb, "ground_levels", nil)
+  inc.life.decide, wb.services, wb.creature, wb.kept, wb.keep = real_life, real_services, real_creature, real_kept, real_keep
+end
+
 -- Held as a half by another policy: include("resident") hands back the same four.
 expect(type(as_half) == "table" and as_half.decide == decide and as_half.on_input == on_input
        and as_half.on_invite == on_invite and as_half.on_message == on_message,
