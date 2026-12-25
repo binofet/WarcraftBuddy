@@ -86,7 +86,7 @@ do
   texts = 0
   for t = 502, 601 do kinds = quest.prey(log(t)) end
   expect(kinds[9001] and kinds[9002], "both still prey")
-  expect(texts <= 100 * 2, "a hundred ticks: the tricks not searched for again (quest.tool still reads each quest once a tick)", texts)
+  expect(texts == 0, "a hundred ticks: the tricks not searched for again, and with nothing usable held quest.tool reads no quest", texts)
   book[3], count = { name = "Mana Wyrm", level = 5 }, 3
   texts = 0
   spell = quest.trick(o.quests[1], o.quests[1].objectives[1])

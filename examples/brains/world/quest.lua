@@ -1748,12 +1748,18 @@ end
 -- An item the quest hands out to be used on its target ("Use the blackjack
 -- on lazy peons"): held, does something when used, and named in the text.
 local function tool(obs, quest)
-  local facts = wb.quest(quest.id)
-  if not facts or quest.complete then return nil end
+  if quest.complete then return nil end
+  -- Asked every tick for every quest (M.prey): the quest's text is fetched
+  -- and lowered once, and only when something held can be used at all.
+  local text
   for _, item in ipairs(holdings(obs)) do
-    if item.use_spell and not item.worn and item.name and
-       string.find(string.lower(facts.objectives or ""), string.lower(item.name), 1, true) then
-      return item
+    if item.use_spell and not item.worn and item.name then
+      if not text then
+        local facts = wb.quest(quest.id)
+        if not facts then return nil end
+        text = string.lower(facts.objectives or "")
+      end
+      if string.find(text, string.lower(item.name), 1, true) then return item end
     end
   end
 end
