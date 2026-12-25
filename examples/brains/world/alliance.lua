@@ -54,8 +54,8 @@ local side = {
 }
 
 -- Our own characters, who share a purse by post (errands.lua).
--- Boats by ride.lua: Elntok first, for the ordered Menethil-Theramore ride.
-include("ride").allow = { Elntok = true }
+-- Boats by ride.lua: for all of ours, once both of the Draenei's boats were
+-- ridden and watched (25 Dec); who may ride is set in decide, by where one stands.
 include("ride").side = "alliance"            -- ride.route takes only our side's routes and "both"
 include("errands").family = { "Elnbel", "Elndan", "Elnfay", "Elngor", "Elnhil", "Elnmir", "Elnnus", "Elnsyn", "Elntok", "Elnzin" }
 
@@ -70,6 +70,9 @@ function decide(obs)
   emotes.tick(obs)                           -- A bit of character (#669): never takes the tick, and keeps its own limits.
   if travel.flying(obs) then return end      -- A flight path carries us: nothing to press till it sets us down.
   side.hubs = (obs.map == 1 and obs.x > 8000) and island_hubs or side.all_hubs
+  -- Not from Teldrassil: its one way off is travel.sail's (the Moonspray), and no
+  -- pier of ride.lua's can be walked to from there.
+  include("ride").allow = not travel.island(obs)
   memory.shown = obs                         -- Before resting: an order given while held sees where we are.
   if memory.resting then return end
   -- An ordered walk (input "to x y z"): a watched first flight. Out of a
