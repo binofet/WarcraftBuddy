@@ -5380,6 +5380,14 @@ function on_input(text)
     memory.call = nil
     memory.run.down = memory.run.down or {}      -- those before it are dead, in later tries too
     for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
+  -- "boss N": that one stop and no other before it, though an earlier "stop" counted it dead:
+  -- "stop 3" after a night of "stop 5" left Moam counted dead and the half walked on to the fifth.
+  elseif string.match(text, "^boss %d+$") then
+    memory.stop = tonumber(string.match(text, "%d+"))
+    memory.call = nil
+    memory.run.down = memory.run.down or {}
+    for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
+    if here.stops[memory.stop] then memory.run.down[here.stops[memory.stop].boss] = nil end
   elseif gift.order(text) then return      -- loot to who can use it (raid/gift.lua)
   else error("unknown input: " .. text) end
 end
