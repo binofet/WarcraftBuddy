@@ -1041,7 +1041,12 @@ local function through(obs, door, back, why)
   memory.through_at = obs.tick
   if near(obs, door, 3) then
     memory.in_door = (memory.in_door or 0) + 1
-    if memory.in_door > 20 then memory.step_back = obs.tick + 24 end
+    if memory.in_door > 20 then
+      if type(memory.step_back) ~= "number" or memory.step_back < obs.tick then
+        memory.knock_n = (type(memory.knock_n) == "number" and memory.knock_n or 0) + 1
+      end
+      memory.step_back = obs.tick + 24
+    end
   else
     memory.in_door = 0
   end
@@ -1049,10 +1054,15 @@ local function through(obs, door, back, why)
   -- `back`, not the whole way to it: from an instance's exit `back` is the
   -- first stop (dgh Gnomeregan 17:41-17:43: Ragsyn stepped back from the
   -- exit toward Viscous Fallout's place, 170 yards off, into what stood between).
-  if memory.step_back and obs.tick < memory.step_back and back and type(back.x) == "number" then
+  if type(memory.step_back) == "number" and obs.tick < memory.step_back and back and type(back.x) == "number" then
     local dx, dy = back.x - door.x, back.y - door.y
     local len = math.sqrt(dx * dx + dy * dy)
-    if len > 8 then back = { x = door.x + dx / len * 8, y = door.y + dy / len * 8, z = obs.z } end
+    -- A ghost steps back a different distance each time (8, 13, 18, 23
+    -- yards): the server takes a door's crossing by where it last heard us,
+    -- and the same run-up crossed it the same step late five times running.
+    local step = 8
+    if obs.ghost and type(memory.knock_n) == "number" then step = 8 + 5 * (memory.knock_n % 4) end
+    if len > step then back = { x = door.x + dx / len * step, y = door.y + dy / len * step, z = obs.z } end
     return go(obs, back, why)
   end
   go(obs, door, why)
@@ -1250,8 +1260,10 @@ local function recover(obs)
       if died.placing ~= died.best_at then
         died.placing = died.best_at
         died.asked_at = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }
-        say(obs, place_us() .. string.format("cannot reach the body: no nearer in three minutes (%.0f yards, %.0f from the door); waiting here to be placed",
-                               gap, field.gap(obs, here.outside.door)))
+        say(obs, place_us() .. string.format("cannot reach the body: no nearer in three minutes (%.0f yards, %.0f from the door)%s; waiting here to be placed",
+                               gap, field.gap(obs, here.outside.door),
+                               died.map == here.map and type(died.knocks) == "number" and died.knocks >= 120 and obs.map ~= here.map
+                                 and ": the door has not taken us, the body is inside, place us inside" or ""))
       end
       if obs.moving then wb.stop() end
       return
@@ -1268,7 +1280,13 @@ local function recover(obs)
   if obs.map ~= here.map and (memory.died.map == here.map or memory.died.inside) then
     -- Half a minute in the doorway for nothing: then it is out here after all.
     if near(obs, door, 6) then memory.died.knocks = (memory.died.knocks or 0) + 1 end
-    if (memory.died.knocks or 0) < 120 then
+    -- One who died on the instance's own map knows where the body is: it
+    -- keeps to the door, whatever the knocks. (The Horde 61s' tank at the
+    -- Ramparts, 2026-12-25 08:21:46 to 08:22:37: at the door five times and
+    -- not taken, the server hearing each crossing a step late; then "out
+    -- here after all", to the body's marker, which the ground maps put fifty
+    -- yards under the wall; placed at the door, down again.)
+    if (memory.died.knocks or 0) < 120 or memory.died.map == here.map then
       return through(obs, door, here.outside.meet, "out by the portal")   -- the portal gives the body back
     end
     memory.died.inside, memory.died.map, memory.died.knocks, memory.died.tries = nil, obs.map, 0, -20
