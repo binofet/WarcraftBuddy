@@ -69,7 +69,7 @@ def per_tick(rec, weights=WEIGHTS):
         parts["killing_blow"][i] += weights["killing_blow"] * add["killing_blows"]
         parts["honorable_kill"][i] += weights["honorable_kill"] * add["honorable_kills"]
         parts["objective"][i] += weights["objective"] * add["objectives"]
-        if ended and winner:
+        if ended and winner in ("horde", "alliance"):   # a match with no winner pays neither side
             parts["end"][i] += weights["won"] if winner == side else weights["lost"]
     for d in rec.deaths[rec.deaths["ourselves"] != 0]:
         parts["death"][tick_of(d["time_ms"])] += weights["death"]
