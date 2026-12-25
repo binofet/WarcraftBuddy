@@ -2448,6 +2448,13 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
   -- them within reach, the next out of it, twice a second (24 Dec 09:22, 10:12).
   local reach = memory.far_wait and 30 or 45
   memory.far_wait = nil
+  -- On open ground or at its edge nobody is left behind and nobody is "shut in": the leader
+  -- crossed three hundred yards of the Guardians' field without two of its four healers, and
+  -- never said so (25 Dec 01:15). Four minutes are waited there, not one.
+  local openg = false
+  for _, f in ipairs(here.open or {}) do
+    if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < (f.wide + 60) ^ 2 then openg = true end
+  end
   if obs.health < obs.max_health * 0.85 then low[#low + 1] = me end
   local with = grouped()
   local seen_far, stuck = {}, nil
@@ -2462,7 +2469,7 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
       -- One we have waited a whole minute for and who stands where it stood is shut in there:
       -- not waited for again at every stop (Garbel, 24 Dec 16:18). It says so itself, each minute.
       local l = memory.left_far and memory.left_far[h.name]
-      if l and (l.x - h.x) ^ 2 + (l.y - h.y) ^ 2 < 9 then stuck = (stuck or 0) + 1 else far[#far + 1], seen_far[h.name] = h.name, h end
+      if l and not openg and (l.x - h.x) ^ 2 + (l.y - h.y) ^ 2 < 9 then stuck = (stuck or 0) + 1 else far[#far + 1], seen_far[h.name] = h.name, h end
     elseif h.hp < 80 then low[#low + 1] = h.name
     elseif h.mana < (data.role[h.name] == "healer" and (big and 90 or 75) or big and 80 or 40) then
       drink[#drink + 1], healers = h.name, healers or data.role[h.name] == "healer"
@@ -2489,7 +2496,7 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
     if not d or obs.tick < d.tick or obs.tick - d.tick > 720 then d = { tick = obs.tick } memory.dry_wait = d end
     if big and waited < 60 or not big and obs.tick - d.tick < 80 then return "water", dry end
   end
-  if #far > 0 and waited < 60 then memory.far_wait = true return "far", far end
+  if #far > 0 and waited < (openg and 240 or 60) then memory.far_wait = true return "far", far end
   if #far > 0 then
     memory.left_far = memory.left_far or {}
     for name, h in pairs(seen_far) do
@@ -2692,7 +2699,10 @@ local function lead_fight(obs, foes)
   for _, u in ipairs(foes) do
     if memory.fighting and not memory.fought[u.guid] and obs.time - memory.fighting > 10 then
       count("late_joins")
-      say(obs, string.format("joined: %s after %.0f s", u.name or tostring(u.entry), obs.time - memory.fighting))
+      -- Whom it came for: to tell who brought a second Guardian into a fight (25 Dec 01:14).
+      local whom = "nobody"
+      for name, guid in pairs(grouped()) do if guid == u.target then whom = name end end
+      say(obs, string.format("joined: %s after %.0f s, at %s, %.0f yards from me", u.name or tostring(u.entry), obs.time - memory.fighting, whom, u.distance or 0))
     end
     memory.fought[u.guid] = true
   end
