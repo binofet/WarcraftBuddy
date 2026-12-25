@@ -18,8 +18,52 @@ local NEARER_TICKS = 240      -- a minute moving without coming ten yards nearer
 local HEIGHTS = { 0 }
 for i = 1, 14 do HEIGHTS[2 * i], HEIGHTS[2 * i + 1] = 11 * i, -11 * i end
 
+-- The flight points we know and the fares we were told, over a restart, under
+-- k.travel.air beside the walls. Dunhil, who had flown to Camp Taurajo twice,
+-- walked along the edge of Thunder Bluff after one (Rexxar, 25 Dec).
+local function keep_air(a)
+  if not (wb.keep and wb.kept) then return end
+  local k = wb.kept() or {}
+  k.travel = type(k.travel) == "table" and k.travel or {}
+  local known, fares = {}, {}
+  for id, n in pairs(type(a.known) == "table" and a.known or {}) do
+    if type(id) == "number" and type(n) == "table" then known[id] = { map = n.map, x = n.x, y = n.y, z = n.z, name = n.name } end
+  end
+  for way, fare in pairs(type(a.fares) == "table" and a.fares or {}) do fares[way] = fare end
+  k.travel.air = { known = known, fares = fares }
+  wb.keep(k)
+end
+
+-- Once in a memory: what was kept, beside what we know already.
+local function recall_air(s)
+  s.air_kept = true
+  local k = wb.kept and wb.kept()
+  local kept = type(k) == "table" and type(k.travel) == "table" and k.travel.air
+  kept = type(kept) == "table" and kept or {}
+  local new = false              -- known here, and never written
+  for id in pairs(type(s.air) == "table" and type(s.air.known) == "table" and s.air.known or {}) do
+    if type(kept.known) ~= "table" or not kept.known[id] then new = true end
+  end
+  for id, n in pairs(type(kept.known) == "table" and kept.known or {}) do
+    if type(id) == "number" and type(n) == "table" and type(n.map) == "number" and type(n.x) == "number" and type(n.y) == "number" and type(n.z) == "number" then
+      if type(s.air) ~= "table" then s.air = {} end
+      if type(s.air.known) ~= "table" then s.air.known = {} end
+      s.air.known[id] = s.air.known[id] or n
+    end
+  end
+  if type(s.air) ~= "table" then return end
+  for way, fare in pairs(type(kept.fares) == "table" and kept.fares or {}) do
+    if type(fare) == "number" then
+      if type(s.air.fares) ~= "table" then s.air.fares = {} end
+      s.air.fares[way] = s.air.fares[way] or fare
+    end
+  end
+  if new then keep_air(s.air) end
+end
+
 local function state()
   memory.travel = memory.travel or {}
+  if not memory.travel.air_kept then recall_air(memory.travel) end
   return memory.travel
 end
 
@@ -86,6 +130,22 @@ local function sunk(obs, points)
     if under_city(p[1], p[2], p[3]) or (p[3] < 70 and flat(p[1], p[2], SLOPE.x, SLOPE.y) < SLOPE.r) then return true end
   end
   return false
+end
+
+-- Every route near the city is looked at as it is taken, at each height tried:
+-- judged once at the start, a goal in the keep whose height was not walkable
+-- was then found on the ground 60 yd under it (Tulbel, 25 Dec, 15:36).
+-- "low": it ends down there, another height may be the true one; "sunk": it
+-- leads through; nil: neither, or not known.
+local CITY = { x = -8200, y = 640, r = 1500 }
+local function under(obs, place, z)
+  if obs.map ~= 0 or obs.ghost or not wb.path or
+     (flat(obs.x, obs.y, CITY.x, CITY.y) > CITY.r and flat(place.x, place.y, CITY.x, CITY.y) > CITY.r) then return nil end
+  local route, no = wb.path(place.x, place.y, z)
+  if not route then return no and string.find(no, "planning", 1, true) and "planning" or nil end
+  local last = route.points and route.points[#route.points]
+  if last and not route.partial and under_city(last[1], last[2], last[3]) then return "low" end
+  return sunk(obs, route.points or {}) and "sunk" or nil
 end
 
 local function closed(obs)
@@ -427,11 +487,8 @@ local function judge(obs, s, place, z)
     s.judged = true
     return "fair"                                    -- Unwalkable is M.to's own business.
   end
-  if sunk(obs, route.points) then
-    s.sunk = { map = obs.map, x = place.x, y = place.y, at = obs.tick }
-    wb.log(string.format("the way to %.0f %.0f runs under Stormwind: not taken", place.x, place.y))
-    return "sunk"
-  end
+  -- One that runs under Stormwind is refused where it is taken (walk).
+  if sunk(obs, route.points) then return "fair" end
   local x, y, high = hottest(obs, route.points, place)
   if not x then
     local last = route.points[#route.points]
@@ -714,8 +771,19 @@ local function walk(obs, place, within)
           return "stuck"
         end
       end
-      local ok, why = wb.move_to(ax or place.x, ay or place.y, z)
-      if not ok and ax and not not_yet(why) then
+      local low = under(obs, place, z)
+      if low == "planning" then s.sent = nil return "going" end
+      if low == "sunk" then
+        s.sunk = { map = obs.map, x = place.x, y = place.y, at = obs.tick }
+        wb.log(string.format("the way to %.0f %.0f runs under Stormwind: not taken", place.x, place.y))
+        if obs.moving then wb.stop() end
+        s.x = nil
+        return "stuck"
+      end
+      local ok, why
+      if low then ok, why = false, "only on the ground under Stormwind"
+      else ok, why = wb.move_to(ax or place.x, ay or place.y, z) end
+      if not ok and ax and not low and not not_yet(why) then
         ax, ay = nil, nil                -- no ground beside it: to the unit itself
         ok, why = wb.move_to(place.x, place.y, z)
       end
@@ -915,12 +983,19 @@ local FLY_LEARN = 2500
 local BORN_WITH = { [1] = { 2 }, [3] = { 6 }, [7] = { 6 }, [4] = { 26, 27 }, [11] = { 94 },
                     [2] = { 23 }, [8] = { 23 }, [6] = { 22 }, [5] = { 11 }, [10] = { 82 } }
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+-- Points on the client's list where no flight master stands: scenes and quest
+-- flights ("CC Prologue - ...", "Filming"), old doubles, the plague towers. On
+-- 25 Dec 83 of the newcomers' flights ended at one of these, nobody there.
+local NO_MASTER = { [1] = true, [3] = true, [9] = true, [15] = true, [36] = true, [84] = true, [85] = true, [86] = true, [87] = true, [168] = true }
 local charted = {}            -- map -> the client's own list of its nodes
 local function chart(obs)
   local list = charted[obs.map]
   if not list then
     list = wb.taxi_nodes and wb.taxi_nodes(obs.map) or nil
     if type(list) ~= "table" then return {} end
+    local real = {}
+    for _, n in ipairs(list) do if not NO_MASTER[n.id] and not string.find(tostring(n.name), " - ", 1, true) then real[#real + 1] = n end end
+    list = real
     charted[obs.map] = list
   end
   return list
@@ -968,7 +1043,9 @@ local function plan(obs, a, place)
   for _ in pairs(a.known) do nodes = nodes + 1 end
   local function shut(id) return type(a.no_way) == "table" and a.no_way[tostring(id) .. ">" .. tostring(to)] == nodes end
   for id, n in pairs(at) do
-    if id ~= to and (up or not bluff(obs.map, n)) then
+    -- (Beyond the tunnel is no walk to a master: Hangor, in Ironforge, was sent
+    -- on foot to Stormwind's, and refused the ground under the city, 25 Dec.)
+    if id ~= to and (up or not bluff(obs.map, n)) and not M.by_tunnel(obs, n) then
       local d = flat(n.x, n.y, obs.x, obs.y)
       if not from or d < from_d then from, from_d = id, d end
     end
@@ -982,7 +1059,7 @@ local function plan(obs, a, place)
   if not from or shut(from) or not gains(at[from], from_d) then
     local new, new_d
     for _, n in ipairs(chart(obs)) do
-      if n[ALLIANCE[obs.race] and "alliance" or "horde"] and not at[n.id] and (up or not bluff(obs.map, n)) then
+      if n[ALLIANCE[obs.race] and "alliance" or "horde"] and not at[n.id] and (up or not bluff(obs.map, n)) and not M.by_tunnel(obs, n) then
         local d = flat(n.x, n.y, obs.x, obs.y)
         if d <= FLY_LEARN and (not new or d < new_d) and gains(n, d) then new, new_d = n, d end
       end
@@ -1110,6 +1187,7 @@ local function flight(obs, place)
         a.fares[tostring(board.here) .. ">" .. tostring(n.id)] = n.cost
       end
     end
+    keep_air(a)
     if a.asked[ask.guid] ~= true then
       a.asked[ask.guid], a.plan = true, nil
       local here = a.known[board.here]
@@ -1427,6 +1505,8 @@ local function to_tunnel(obs, place)
     t = { into = into, x = place.x, y = place.y, at = obs.tick, air = by_air(obs, place), stood = t and t.stood }
     s.tunnel = t
   end
+  -- A flight that came to nothing leaves us the tunnel, not the road round.
+  if t.air and rests(obs, air(s).grounded) then t.air = false end
   if t.air then return nil end
   local rest = s.tunnel_rest
   if type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400 then return "stuck" end

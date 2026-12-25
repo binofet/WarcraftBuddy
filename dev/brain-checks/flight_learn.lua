@@ -68,4 +68,13 @@ expect(asks == 1 and #flights == 0 and me.x > 100, "he knows no way there: asked
 
 setup(-700, { [23] = true })
 expect(travel.flies(o(2), TAKER) == false, "an orc: the Alliance's nodes are not weighed")
+-- Points on the client's list with no master: a scene, a quest's flight.
+for id, name in pairs({ [168] = "Filming", [392] = "CC Prologue - GT - Quest - Vent Horizon - Start" }) do
+  setup(-1000, { [6] = true })
+  NODES[2].x = -90000
+  NODES[id] = { id = id, name = name, map = 0, x = -900, y = 0, z = 0, alliance = true, horde = true }
+  expect(travel.flies(o(3), TAKER) == false, name .. ": nobody to walk to")
+  NODES[id], NODES[2].x = nil, 0
+end
+
 if bad > 0 then error(bad .. " wrong") end

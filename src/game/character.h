@@ -182,6 +182,7 @@ class Character : public ActionSink {
   std::unique_ptr<Warden> warden_;
   AuthResult session_;
   Realm realm_;
+  bool direct_ = false, direct_failed_ = false;  // Connecting to WB_WORLD_DIRECT; it did not answer last time.
 
   std::vector<CharacterSummary> roster_;
   CharacterSummary self_;

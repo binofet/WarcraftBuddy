@@ -2089,6 +2089,9 @@ local function live(obs, side)
   -- Just off a ride: to the nearest town of our level before anything else
   -- (Dunbel stepped off in Orgrimmar and spent twenty minutes on grey boars
   -- and a holiday quest in Durotar, 594 xp/h, with the Crossroads 2,600 yd off).
+  -- Not on the way to a mount: Dundan, 32 gold, off the zeppelin in Orgrimmar
+  -- by its riding trainer, was sent to Freewind Post (25 Dec).
+  if s.landed and mount.bound(obs) then s.landed, s.landed_said, s.landed_stuck = nil, nil, nil end
   if s.landed and not obs.in_combat then
     local hub = next_hub(obs, side, nil, true)
     if not hub or obs.tick - s.landed > 7200 or (math.abs(hub.x - obs.x) < 120 and math.abs(hub.y - obs.y) < 120) then
