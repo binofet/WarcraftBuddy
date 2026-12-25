@@ -2991,6 +2991,15 @@ local function lead_fight(obs, foes)
           -- The others behind it as at any pull: with all on the one spot seven died in his burst (21:57).
           memory.anchor, memory.behind = f.anchor, foes[1] and foes[1].x and ruins.beyond(foes[1], f.anchor, RANGED_BACK) or f.anchor
           say(obs, "set upon on open ground: fought at our place off it")
+        elseif not upon and (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 then
+          -- Farther in: eighty yards back along our own way, as a pull there is, not where we
+          -- stand. Fought where it met us on the walk, a Guardian was joined by a second at 21
+          -- seconds and a third at 66, 38 to 42 yards from the leader (25 Dec 04:28).
+          local back = field.back(obs, 80)
+          if back then
+            memory.anchor, memory.behind = back, field.back(obs, 80 + RANGED_BACK) or back
+            say(obs, "set upon on open ground far from our place: fought eighty yards back along our way")
+          end
         end
       end
     end
