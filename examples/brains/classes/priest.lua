@@ -61,6 +61,21 @@ local function creatures_only(c, who)
   return any
 end
 
+-- Creatures on us with one of our party in reach to take them back (a
+-- warrior, a paladin, a death knight, a bear): Fade, and they turn to
+-- whoever is next on their list. Not from a player, whom it does not move,
+-- nor with nobody to turn to. (Nusbel, 24, in the Stockade, 25 Dec 14:59:05:
+-- three on the priest after a Renew, the warrior six yards off; a shield, a Renew
+-- and a Heal that was broken, and dead in eight seconds, Fade never pressed.)
+local function fade(c)
+  if not c.obs.in_combat or not creatures_only(c, "self") then return false end
+  for _, u in ipairs(c.obs.units) do
+    if u.in_party and u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.distance <= 30 and
+       (u.power_type == 1 or u.class == 2 or u.class == 6) then return c.cast("Fade") end
+  end
+  return false
+end
+
 function M.support(c)
   local who, part, foes, danger = triage(c)
   if part > 0.5 and foes == 0 and not c.obs.in_combat and c.mana < 0.9 and c.has("Drink") then return false end   -- a scratch can wait
@@ -68,6 +83,9 @@ function M.support(c)
     if c.ready("Inner Focus") and c.cast("Inner Focus", nil, { off_gcd = true }) then return true end
     if (foes > 0 and c.cast("Pain Suppression", who)) or shield(c, who) then return true end
   end
+  -- Before our own shield and heals, which only hold what is on us; not
+  -- before the heal of another who is nearly dead.
+  if (who == "self" or danger >= 0.35) and fade(c) then return true end
   -- Shield what is being hit before it is hurt: it costs a heal and saves two.
   -- Not a warrior or a bear under creatures: a shield takes the rage the hits
   -- would give, the rage that holds them, for less healing per mana than Renew
