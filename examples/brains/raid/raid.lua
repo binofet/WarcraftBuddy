@@ -5041,6 +5041,16 @@ function decide(obs)
         if to then say(obs, string.format("BURN: my Power Infusion is for %s", to.name)) end
       end
       if type(class) == "table" and class.burn then class.burn(obs, (till - obs.tick) / 4) end
+      -- A raid healer's tick does not pass through class.support, where the class file presses it:
+      -- pressed here, once for each burn, between two heals.
+      if obs.class == 5 and role == "healer" and memory.burn_pi and memory.burn_pi_done ~= till and camp.known("Power Infusion") and
+         not (obs.casting_spell and obs.casting_spell ~= 0) then
+        local to = allies.find(obs, memory.burn_pi)
+        if to and not to.dead and (to.distance or 99) < 30 and camp.press(obs, "Power Infusion", to.guid) then
+          memory.burn_pi_done = till
+          wb.log(string.format("BURN: Power Infusion on %s", to.name or "my caster"))
+        end
+      end
     elseif till then memory.burn_until = nil end
   end
   if boss_on and role == "tank" and not (obs.dead or obs.ghost) then
