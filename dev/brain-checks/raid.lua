@@ -1813,9 +1813,9 @@ end
 
 -- While Broodlord sleeps a tank after a whelp goes no nearer than 33 yards; once he fights it may.
 do
-  local function by(asleep, x)
+  local function by(asleep, x, was)
     follower("Sevdan", 1, { "Devastate" })
-    memory.instance = "bwl"
+    memory.instance, memory.kept_off = "bwl", was
     members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Sevdan" } }
     did = {}
     for tick = 1, 12 do
@@ -1829,6 +1829,11 @@ do
     return memory.kept_off
   end
   expect(by(true, -7600), "a tank near him while he sleeps goes back")
+  -- What Ossirian's rule left there, a name, stops nothing.
+  local ran, got = pcall(by, true, -7600, "f130003beb000317")
+  expect(ran and type(got) == "number", "nor does a name kept there from another boss stop it", got)
+  ran, got = pcall(by, true, -7615, "f130003beb000317")
+  expect(ran, "farther off neither", got)
   expect(not by(true, -7615), "farther off it fights where it is")
   expect(not by(false, -7600), "and once he fights nobody is kept off")
 end

@@ -5073,7 +5073,8 @@ local function keep_off(obs)
     if s and s.before and s.wait and not u.dead and not u.in_combat and not (u.target and string.find(u.target, "[^0]")) then
       local d = math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
       if d < 33 and math.abs((u.z or obs.z) - obs.z) < 8 then memory.kept_off = obs.tick end
-      local k = memory.kept_off
+      -- (Ossirian's rule kept a name here, and three tanks' policies stopped at each look, 25 Dec 16:54.)
+      local k = type(memory.kept_off) == "number" and memory.kept_off or nil
       if k and (obs.tick < k or obs.tick - k > 40 or d > 38) then k, memory.kept_off = nil, nil end
       if not k then return false end
       if obs.attacking then wb.stop_attack() end

@@ -667,7 +667,7 @@ function M.crystals(obs, boss, stop, how)
   -- and through the weakness he then killed one who was no tank every four seconds (25 Dec
   -- 09:46 to 10:05). A tank kept whole takes him when he is weak.
   if weak == 0 and boss.target ~= obs.guid and (how.role == "tank" or not how.holds and (obs.class == 4 or obs.class == 1)) and boss.distance < (stomp and stomp < 22 and 22 or 14) then
-    if how.role == "tank" and memory.kept_off ~= boss.guid then memory.kept_off = boss.guid how.say("he is strong and looks at another: I keep out of his reach until he is weak") end
+    if how.role == "tank" and memory.strong_off ~= boss.guid then memory.strong_off = boss.guid how.say("he is strong and looks at another: I keep out of his reach until he is weak") end
     if obs.attacking then wb.stop_attack() end
     -- Out of his stomp's reach as well, but for the first eight seconds after one.
     how.go(beyond(boss, obs, stomp and stomp < 22 and math.max(24 - flat(boss, obs), 4) or 18))
