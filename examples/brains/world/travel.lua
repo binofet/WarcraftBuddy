@@ -939,15 +939,26 @@ local function flight(obs, place)
   end
 
   -- He will take us: down from the saddle and out of a form first, a press
-  -- a tick, then the flight. Five seconds for that and no more.
+  -- a tick, then the flight. Twenty presses for that and no more. What is
+  -- counted is presses, not time: something else (a rest, an errand, a
+  -- trade) may take the ticks between his answer and the flight, and two
+  -- mages were grounded as "still mounted" for that (Gorzin, Zagzin, 25
+  -- Dec). Left alone for two seconds, his answer is let go without a word
+  -- and the way is weighed anew: we may be bound elsewhere by then.
   if a.board then
     local b = a.board
-    if obs.tick < b.at or obs.tick - b.at > 20 then
+    local last = b.last or b.at
+    if obs.tick < last or obs.tick - last > 8 then a.board, a.plan = nil, nil end
+  end
+  if a.board then
+    local b = a.board
+    b.last = obs.tick
+    if (b.presses or 0) >= 20 then
       a.board = nil
-      grounded(obs, a, "still mounted or in a form after five seconds")
+      grounded(obs, a, "still mounted or in a form after twenty presses")
       return nil
     end
-    if afoot(obs) then return "going" end
+    if afoot(obs) then b.presses = (b.presses or 0) + 1 return "going" end
     local e = obs.errands and obs.errands[1]
     if e and e.stage == "sent" and e.age < 6 then return "going" end
     a.board = nil

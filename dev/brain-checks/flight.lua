@@ -183,7 +183,29 @@ rawset(wb, "mounted", function() return true end)
 rawset(wb, "dismount", function() end)
 goal = { map = 0, x = 3100, y = 0, z = 0 }
 for _ = 1, 120 do travel.to(o(t), goal, 5) world_tick() t = t + 1 end
-expect(#flights == 0 and has("still mounted") and me.x > 150, "still in the saddle after five seconds: no flight asked, the walk goes on", said[#said])
+expect(#flights == 0 and has("still mounted or in a form") and me.x > 150, "still in the saddle after twenty presses: no flight asked, the walk goes on", said[#said])
+
+-- Something else takes the ticks between his answer and the flight (a rest,
+-- an errand): not grounded as "still mounted"; he is asked again and we fly.
+do
+  setup({ [2] = true, [4] = true })
+  t = 1000
+  me.x, me.y = 60, 0
+  local riding = true
+  rawset(wb, "mounted", function() return riding end)
+  rawset(wb, "dismount", function() end)
+  goal = { map = 0, x = 3100, y = 0, z = 0 }
+  for _ = 1, 60 do
+    travel.to(o(t), goal, 5) world_tick() t = t + 1
+    if memory.travel.air and memory.travel.air.board then break end
+  end
+  expect(memory.travel.air.board ~= nil and #flights == 0, "his answer is in, the flight not yet asked for", #flights)
+  local before = #asks
+  riding = false
+  for _ = 1, 30 do world_tick() t = t + 1 end          -- seven seconds of something else
+  for _ = 1, 40 do travel.to(o(t), goal, 5) world_tick() t = t + 1 if #flights > 0 then break end end
+  expect(#flights == 1 and #asks == before + 1 and not has("still mounted"), "seven seconds of something else: asked again, then flown, not grounded", said[#said])
+end
 
 -- The flight is granted but we never leave the ground: let go after twenty
 -- seconds, and the walk goes on.
