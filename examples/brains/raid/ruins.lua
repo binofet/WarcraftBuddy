@@ -258,6 +258,31 @@ function M.on_route(obs, foes, wanted)
   end
   return best
 end
+-- War Stomp: every thirty seconds from his waking, to the second in seven tries, within twenty yards.
+-- It took half of all we lost in the best try: seventeen of us struck at once for 24,000, twice, and
+-- the raid was dead half a minute after the second with him still weak (25 Dec 14:12:20, 14:12:50).
+-- The seconds until the next one, nil when none is known.
+M.STOMP = 25188
+function M.stomp(obs, boss)
+  local s = memory.stomp
+  if type(s) ~= "table" or s.guid ~= boss.guid or obs.tick < s.seen or obs.tick - s.seen > 80 then
+    s = { guid = boss.guid, seen = obs.tick }
+    memory.stomp = s
+  end
+  s.seen = obs.tick
+  local awake = boss.target and string.find(boss.target, "[1-9a-f]")
+  if not s.at and awake and boss.health and boss.max_health and boss.health >= boss.max_health * 0.995 then s.at = obs.tick end
+  if rawget(wb, "casts") then
+    for _, c in ipairs(wb.casts(boss.guid, 10) or {}) do
+      if c.spell == M.STOMP and c.went then s.at = obs.tick - math.floor((c.ago or 0) * 4 + 0.5) end
+    end
+  end
+  if not s.at then return nil end
+  -- One and a half seconds late it is taken for passed unseen, and the next is counted from there.
+  local left = 120 - (obs.tick - s.at) % 120
+  if left > 114 and obs.tick - s.at >= 120 then return 0 end
+  return left / 4
+end
 -- Who uses them: the first alive of the runners, by turns of who is there.
 local function runner(stop, how)
   for _, name in ipairs(stop.runners or {}) do if how.alive(name) then return name end end
@@ -461,6 +486,22 @@ function M.crystals(obs, boss, stop, how)
   local far = weak > 0 and boss.target ~= obs.guid and not blade
   local busy = obs.casting_spell and obs.casting_spell ~= 0 or rawget(wb, "channeling") and wb.channeling() ~= nil
   for _, p in ipairs(obs.presses or {}) do if (p.stage == "sent" or p.stage == "started") and (p.age or 99) < 1 then busy = true end end
+  -- Out of the stomp's twenty yards before it comes, all but the tanks and the one he looks at. A
+  -- cast in hand is finished first, so they set off two and a half seconds before the walk is due.
+  local stomp = M.stomp(obs, boss)
+  if stomp and how.role ~= "tank" and boss.target ~= obs.guid and stomp <= math.max(0, 23 - off) / 7 + 2.5 then
+    if off < 23 and not busy then
+      if memory.stomp_said ~= memory.stomp.at then memory.stomp_said = memory.stomp.at how.say(string.format("a stomp in %.0f s and he is %.0f yards from me: I step out of it", stomp, off)) end
+      if obs.attacking then wb.stop_attack() end
+      how.go(beyond(boss, obs, 24 - off))
+      return true
+    end
+    far = false
+    if blade and off >= 20 then
+      if obs.attacking then wb.stop_attack() end
+      return true
+    end
+  end
   if not far or off <= 18 then memory.striding = nil elseif off > reach then memory.striding = true end
   if far and memory.striding and not (busy and off <= 38) then
     local d = c and flat(c, boss) or 0

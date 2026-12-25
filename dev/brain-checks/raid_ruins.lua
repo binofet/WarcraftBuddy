@@ -194,6 +194,37 @@ do
   expect(went and not pressed, "once, and walks on", pressed)
   spells["Renew"] = nil
 end
+-- His stomp comes every thirty seconds: all but the tanks are out of its twenty yards before it.
+do
+  local keep = auras.boss
+  auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = 40 } }
+  local casts = {}
+  wb.casts = function() return casts end
+  local function at(tick, off, role, more, boss)
+    went = nil
+    local o = { class = 5, objects = { crystal("a", 90, 60) } }
+    for k, v in pairs(more or {}) do o[k] = v end
+    local b = { target = "other", distance = off }
+    for k, v in pairs(boss or {}) do b[k] = v end
+    local w = how(role or "healer", role == "tank") w.me = "malmir"
+    local r = ruins.run(look(tick, 3 + off, o), {}, him(3, b), stop, w)
+    return went and went.x, r
+  end
+  memory = {}
+  at(1000, 15, nil, nil, { health = 1000 })      -- awake: the first is thirty seconds off
+  for t = 1050, 1100, 50 do expect(at(t, 15) == nil, "long before a stomp nobody steps out", went and went.x) end
+  expect((at(1110, 15) or 0) >= 3 + 23, "before it comes a healer steps out of its reach", went and went.x)
+  expect(at(1110, 25) == nil, "one outside it stands", went and went.x)
+  expect(at(1111, 15, "tank", { class = 1 }) == nil or went.x < 26, "a tank stays with him", went and went.x)
+  expect(at(1112, 15, nil, { casting_spell = 25314 }) == nil, "a heal in hand is finished first", went and went.x)
+  expect(at(1113, 38) == nil, "and nobody walks after him into it", went and went.x)
+  casts = { { spell = 25188, went = true, ago = 0.5 } }
+  expect(at(1126, 15) == nil, "when it has come they stay again", went and went.x)
+  casts = {}
+  expect(at(1190, 15) == nil, "counted from the one seen", went and went.x)
+  expect((at(1234, 15) or 0) >= 26, "and out before the next", went and went.x)
+  wb.casts, auras.boss = nil, keep
+end
 -- A mage's Arcane Missiles are a channel: neither a step nor another press for five seconds.
 do
   memory = {}
