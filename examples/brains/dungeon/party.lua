@@ -5165,6 +5165,28 @@ local function clear(obs, foes, goal)
       set_phase(obs, "ready")
       return
     end
+    -- The forty seconds over and it still stands among them, or within
+    -- their call: pulled the moment they are apart, two minutes in all at
+    -- most, then as it stands. (The Alliance 61s, 2026-12-25 11:20:16
+    -- "waiting: a patrol near Bonechewer Ravener", 11:20:38 "big pull: 9
+    -- (pack 6, 3 near it)": the forty seconds ended at a moment the
+    -- Watchkeeper's beat had him in the pack; the tank dead in 14 s.)
+    if patrol and (memory.patrol_wait or 0) < 480 then
+      local close = through ~= nil
+      if not close then
+        for _, u in ipairs(pack) do if field.gap(u, patrol) < field.ASSIST then close = true end end
+      end
+      if close then
+        memory.patrol_wait = (memory.patrol_wait or 0) + 1
+        memory.waited = obs.tick
+        if memory.patrol_wait == 161 then
+          say(obs, string.format("waiting: %s still stands with the pack of %d: pulled the moment they are apart, two minutes in all at most",
+                                 patrol.name or tostring(patrol.entry), #pack))
+        end
+        set_phase(obs, "ready")
+        return
+      end
+    end
     memory.patrol_wait = 0
     -- A pull that may bring four or more is the whole lot: rested to the
     -- full first, and fought well back on ground already cleared.
