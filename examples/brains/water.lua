@@ -176,6 +176,14 @@ local function same(a, b) return a ~= nil and b ~= nil and string.lower(a) == st
 -- keep that many for themselves, and nobody waits ten minutes for a second word.
 local function pause(ticks) return memory.water_low and math.min(ticks, 240) or ticks end
 
+-- What an asker said it has room for (see answer, below), while fresh.
+local ROOM_FRESH = 240
+local function room_for(obs, name)
+  local all = memory.water_room
+  local r = type(all) == "table" and name and all[string.lower(name)]
+  if type(r) == "table" and type(r.n) == "number" and type(r.at) == "number" and obs.tick >= r.at and obs.tick - r.at <= ROOM_FRESH then return r.n end
+end
+
 local function given_lately(obs, key)
   if not key then return false end
   for k, at in pairs(memory.water_given or {}) do
@@ -306,6 +314,10 @@ function M.hand(obs)
         h.stacks = math.min(2, math.floor(n / STACK))
         if given_lately(obs, h.key) or given_lately(obs, t.with) then h.stacks, h.again = 0, true end
       end
+      -- No more stacks than the asker said it has slots for (one at least:
+      -- with none it would not have asked).
+      local room = room_for(obs, m.name)
+      if room then h.stacks = math.min(h.stacks or 2, math.max(room, 1)) end
     end
     if id and h.put < (h.stacks or 2) and not h.out then
       if wb.trade_put(id) then h.put = h.put + 1 else h.out = true end
@@ -422,12 +434,25 @@ end
 -- The last observation, for an answer given from on_message (which has none).
 local seen_obs
 
--- An ask over the bus: "water ask <level> <want>". Yes with how many we can
--- give, or no with why: fight (in combat), busy (a trade with another),
+-- An ask over the bus: "water ask <level> <want> [<room>]". Yes with how many
+-- we can give, or no with why: fight (in combat), busy (a trade with another),
 -- again (given to them within ten minutes), dry (nothing spare: we make some).
-local function answer(peer, level, want)
+-- Room is the asker's free bag slots: a stack needs one, and a trade with more
+-- stacks than slots is closed by the server with nothing given (dg4h, 25 Dec:
+-- seven trades of two stacks to a priest with one slot, all "bag full").
+-- memory.water_room[name] = { n, at } keeps it for the trade that follows.
+local function answer(peer, level, want, room)
   local obs = seen_obs
   if not obs or obs.class ~= MAGE then return end
+  -- Only the fresh ones are kept: a handful at most.
+  local rooms = {}
+  if type(memory.water_room) == "table" then
+    for name, r in pairs(memory.water_room) do
+      if type(r) == "table" and type(r.at) == "number" and obs.tick >= r.at and obs.tick - r.at <= ROOM_FRESH then rooms[name] = r end
+    end
+  end
+  rooms[string.lower(peer)] = room and { n = room, at = obs.tick } or nil
+  memory.water_room = rooms
   local function say(text) if wb.tell then wb.tell(peer, text) end wb.log("water: " .. peer .. " asked, " .. text) end
   -- A mage that cannot conjure says so (most residents had not trained, 24
   -- Dec): the asker goes to the vendor at once, not after 20 s of silence.
@@ -442,15 +467,15 @@ local function answer(peer, level, want)
     if id and id ~= water_for(obs.level) then memory.water_rank = { level = level, at = obs.tick } end
     return say("water no dry")
   end
-  return say(string.format("water yes %d", math.min(n, want or 2 * STACK, 2 * STACK)))
+  return say(string.format("water yes %d", math.min(n, want or 2 * STACK, 2 * STACK, room and math.max(room, 1) * STACK or 2 * STACK)))
 end
 
 function M.heard(peer, text)
   local word, rest = string.match(text or "", "^water (%a+)%s*(.*)$")
   if not word then return false end
   if word == "ask" then
-    local level, want = string.match(rest, "^(%d+)%s*(%d*)")
-    answer(peer, tonumber(level), tonumber(want))
+    local level, want, room = string.match(rest, "^(%d+)%s*(%d*)%s*(%d*)")
+    answer(peer, tonumber(level), tonumber(want), tonumber(room))
     return true
   end
   local a = memory.water_ask
@@ -487,6 +512,7 @@ local function ask_mage(obs)
     local full = memory.water_full
     if full and (obs.free_slots or 0) <= full.free and obs.tick >= full.at and obs.tick - full.at < 2400 then return false end
     if BATTLEGROUND[obs.map] then return false end
+    if obs.free_slots == 0 then return false end      -- nowhere to put a stack
     local mage
     for _, u in ipairs(obs.units) do
       local name = u.is_player and u.hostile == false and u.class == MAGE and not u.dead and u.distance <= ASK_NEAR and name_of(u)
@@ -496,7 +522,9 @@ local function ask_mage(obs)
     end
     if not mage then return false end
     local want = memory.water_low and 40 or math.min(M.need(obs) - M.stock(obs), 40)
-    wb.tell(mage.name, string.format("water ask %d %d", obs.level, want))
+    -- With our free slots, where we know them: the mage puts no more stacks.
+    wb.tell(mage.name, obs.free_slots and string.format("water ask %d %d %d", obs.level, want, obs.free_slots)
+                       or string.format("water ask %d %d", obs.level, want))
     memory.water_ask = { guid = mage.guid, name = mage.name, at = obs.tick, state = "asked", want = want }
     wb.log("water: asked " .. mage.name .. " for water")
     return false                                     -- the answer comes by message; meanwhile our day goes on

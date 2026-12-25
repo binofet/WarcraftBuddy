@@ -29,10 +29,10 @@ memory = { water_low = 20 }
 held = 25 water.keep(look(1, 3))
 expect(#told == 0, "with twenty-five nobody is asked", told[1])
 held = 12 water.keep(look(2, 3))
-expect(told[1] == "Tibbel: water ask 60 40", "with twelve the nearest mage is, for forty", told[1])
+expect(told[1] == "Tibbel: water ask 60 40 20", "with twelve the nearest mage is, for forty", told[1])
 water.heard("tibbel", "water no fight")
 for t = 3, 140 do water.keep(look(t, 3)) end
-expect(told[2] == "Norbel: water ask 60 40", "a no: the other mage half a minute later", told[2])
+expect(told[2] == "Norbel: water ask 60 40 20", "a no: the other mage half a minute later", told[2])
 told, memory, mage = {}, { water_low = 20, water_ahead = 80 }, true
 held = 84 water.keep(look(1, 8))
 water.heard("tibtok", "water ask 60 40")
