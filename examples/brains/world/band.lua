@@ -149,7 +149,12 @@ end
 -- off, walks to it, and band.step invites within 45 yd. Of two, the one
 -- whose name sorts later walks. The board is written and read once in
 -- thirty seconds, never each tick. True while walking.
+-- Each entry says its side: the board is every character's. Without it Lontok,
+-- a dwarf, walked 238 yd to Dungor, a tauren, "to go on as two",
+-- and the two stood and faced each other for six minutes (25 Dec). One that
+-- does not say (posted by an older policy) is not walked to.
 local ALONE, EVERY, MEET = "alonehere", 120, 300
+local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 function M.meet(obs, walk)
   local b = store()
   if obs.tick % 8 ~= 0 and not b.meeting then return false end
@@ -164,11 +169,12 @@ function M.meet(obs, walk)
   end
   if not b.met_at or obs.tick < b.met_at or obs.tick - b.met_at >= EVERY then
     b.met_at, b.posted = obs.tick, true
-    wb.post(ALONE, { map = obs.map, x = obs.x, y = obs.y, z = obs.z, level = obs.level, time = obs.time })
+    local ours = ALLIANCE[obs.race] and "alliance" or "horde"
+    wb.post(ALONE, { map = obs.map, x = obs.x, y = obs.y, z = obs.z, level = obs.level, time = obs.time, side = ours })
     local me, best, least = string.lower(wb.name or ""), nil, nil
     for _, name in ipairs(wb.posters(ALONE) or {}) do
       local e = name ~= me and wb.posted(ALONE, name)
-      if type(e) == "table" and e.map == obs.map and type(e.x) == "number" and type(e.time) == "number" and
+      if type(e) == "table" and e.side == ours and e.map == obs.map and type(e.x) == "number" and type(e.time) == "number" and
          obs.time - e.time < 60 and obs.time >= e.time and useful(obs, e.level or 0) and name < me then
         local d = math.sqrt((e.x - obs.x) ^ 2 + (e.y - obs.y) ^ 2)
         if d < MEET and d > NEAR and (not least or d < least) then best, least = { name = name, map = e.map, x = e.x, y = e.y, z = e.z or obs.z }, d end
