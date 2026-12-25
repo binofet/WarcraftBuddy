@@ -28,6 +28,11 @@ M.instances.wc = {
   name = "Wailing Caverns", map = 43,
   outside = { map = 1, door = { x = -753.6, y = -2212.8, z = 16.5 }, meet = { x = -740.1, y = -2214.2, z = 16.1 } },
   exit = { x = -172.2, y = 139.0, z = -72 },
+  -- From the upper level (Serpentis, Verdan: above z -60) there is no way on
+  -- foot to the exit, and no clear drop was found (2026-12-25: twelve
+  -- landings tried against the instance's model). Thrall's ruling: out by
+  -- the hearthstone, then the walk back in. Below that height, the exit.
+  hearth_out = { above = -60 },
   stops = {
     { boss = 3671, name = "Lady Anacondra", x = 15.3, y = 297.2, z = -87.7 },
     { boss = 3653, name = "Kresh", x = -64.4, y = 319.1, z = -106.7 },
