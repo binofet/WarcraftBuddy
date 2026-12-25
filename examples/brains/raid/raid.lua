@@ -2913,6 +2913,16 @@ local function tally(obs)
       memory.fell[u.guid] = nil
       if obs.time - f > 60 then say(obs, string.format("back: %s at %.0f %.0f, %.0f s after it fell", u.name or u.entry, u.x, u.y, obs.time - f)) end
     end
+    -- A boss found dead whom this leader did not see die: Moam fell to the eleven who lived after
+    -- the run was called lost at his 1%, the leader dead, and no line said so (25 Dec 07:45). His
+    -- body is his death: written when it is seen, once.
+    local body = u.dead and not memory.fought[u.guid] and is_boss(u.entry)
+    if body and not memory.run.down[u.entry] then
+      memory.run.down[u.entry] = true
+      count("bosses")
+      wb.log(string.format("FOUND DEAD %s at %.0f %.0f: not seen to die by me", body.name, u.x or 0, u.y or 0))
+      say(obs, "boss down " .. body.name)
+    end
     if u.dead and memory.fought[u.guid] then
       memory.fought[u.guid] = nil
       if not is_boss(u.entry) then
