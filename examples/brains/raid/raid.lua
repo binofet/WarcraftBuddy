@@ -1970,6 +1970,13 @@ local function back_to_dead(obs)
       say(obs, string.format("%s is not raised in three minutes beside it: told to release", body.name))
     end
   end
+  -- Nor reached in three minutes of going there: the leader stood 43 yards from a body, flipping
+  -- between walking and standing, and it lay fourteen minutes (25 Dec 03:29 to 03:43).
+  if not near(obs, body, 20) and obs.tick - b.at > 720 and not b.told then
+    b.told = true
+    wb.tell(body.name, "rx")
+    say(obs, string.format("%s is not reached in three minutes, %.0f yards off: told to release", body.name, math.sqrt((body.x - obs.x) ^ 2 + (body.y - obs.y) ^ 2)))
+  end
   return near(obs, body, 20) or body
 end
 
