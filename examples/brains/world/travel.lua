@@ -926,6 +926,24 @@ local function chart(obs)
   return list
 end
 
+-- Artisans and dungeon parties include this file as "world/travel", from a
+-- folder where "lifts" alone is not found.
+local lift_rule
+local function lifts()
+  if not lift_rule then
+    local ok, found = pcall(include, "lifts")
+    if not ok or type(found) ~= "table" then found = include("world/lifts") end
+    lift_rule = found
+  end
+  return lift_rule
+end
+
+-- On top of Thunder Bluff, for one its lifts do not carry (a client that shows
+-- none): no way down. (Undercity has a way out on foot.)
+local function bluff(map, p)
+  return map == 1 and p.x > -1550 and p.x < -880 and p.y > -420 and p.y < 420 and (p.z or 999) > 100 and not lifts().ride_them()
+end
+
 local function plan(obs, a, place)
   local p = a.plan
   if type(p) == "table" and flat(p.x, p.y, place.x, place.y) < 40 and obs.tick >= p.at and obs.tick - p.at < 240 then return p end
@@ -936,9 +954,13 @@ local function plan(obs, a, place)
   for _, id in ipairs(BORN_WITH[obs.race] or {}) do
     if not at[id] then for _, n in ipairs(chart(obs)) do if n.id == id then at[id] = n end end end
   end
+  -- Not up there for a place below, nor from there when we stand below: Dunhil,
+  -- bound for Bloodhoof Village, was flown from Freewind Post to the bluff over
+  -- it, walked along its edge and came away by the hearthstone (25 Dec).
+  local up, up_there = bluff(obs.map, obs), bluff(obs.map, place)
   for id, n in pairs(at) do
     local d = flat(n.x, n.y, place.x, place.y)
-    if not to or d < to_d then to, to_d = id, d end
+    if (not to or d < to_d) and (up_there or not bluff(obs.map, n)) then to, to_d = id, d end
   end
   a.plan = p
   if not to then return p end
@@ -946,7 +968,7 @@ local function plan(obs, a, place)
   for _ in pairs(a.known) do nodes = nodes + 1 end
   local function shut(id) return type(a.no_way) == "table" and a.no_way[tostring(id) .. ">" .. tostring(to)] == nodes end
   for id, n in pairs(at) do
-    if id ~= to then
+    if id ~= to and (up or not bluff(obs.map, n)) then
       local d = flat(n.x, n.y, obs.x, obs.y)
       if not from or d < from_d then from, from_d = id, d end
     end
@@ -960,7 +982,7 @@ local function plan(obs, a, place)
   if not from or shut(from) or not gains(at[from], from_d) then
     local new, new_d
     for _, n in ipairs(chart(obs)) do
-      if n[ALLIANCE[obs.race] and "alliance" or "horde"] and not at[n.id] then
+      if n[ALLIANCE[obs.race] and "alliance" or "horde"] and not at[n.id] and (up or not bluff(obs.map, n)) then
         local d = flat(n.x, n.y, obs.x, obs.y)
         if d <= FLY_LEARN and (not new or d < new_d) and gains(n, d) then new, new_d = n, d end
       end
@@ -1033,7 +1055,7 @@ function M.reaches(obs, place)
   if type(a) ~= "table" or type(a.known) ~= "table" or not place or (place.map and place.map ~= obs.map) then return false end
   local by, by_d = nil, math.max(FLY_NEAR, flat(obs.x, obs.y, place.x, place.y) / FLY_SAVES)
   for id, n in pairs(a.known) do
-    if type(n) == "table" and n.map == obs.map then
+    if type(n) == "table" and n.map == obs.map and (bluff(n.map, place) or not bluff(n.map, n)) then
       local d = flat(n.x, n.y, place.x, place.y)
       if d < by_d then by, by_d = id, d end
     end
@@ -1050,17 +1072,6 @@ function M.reaches(obs, place)
 end
 
 -- Takes the tick ("going") or leaves it to the walk (nil).
--- Artisans and dungeon parties include this file as "world/travel", from a
--- folder where "lifts" alone is not found.
-local lift_rule
-local function lifts()
-  if not lift_rule then
-    local ok, found = pcall(include, "lifts")
-    if not ok or type(found) ~= "table" then found = include("world/lifts") end
-    lift_rule = found
-  end
-  return lift_rule
-end
 function M.lifts_carry() return lifts().ride_them() end
 
 -- By a lift where that is the way or much the shorter one (lifts.lua), else on foot.
