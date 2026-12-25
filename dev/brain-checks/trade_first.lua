@@ -39,6 +39,25 @@ local function joined() return table.concat(calls, ", ") end
 local camp = world({})
 for t = 1, 12 do camp.trade(o(t, 0, 90, { VENDOR })) end
 expect(joined():find("sell g1", 1, true) and not joined():find("repair", 1, true), "bags full, a vendor beside us: sold there, not mended", joined())
+-- 1a. Three slots free and one stack a smith buys, the rest kept (the mage
+--     with 96 conjured waters, dgh 2026-12-25 03:16:00, a town asked for at
+--     the dungeon's door): no errand. Three such stacks: one. Seven free and
+--     one stack: one, as before.
+do
+  camp = world({})
+  local function bags(free, stacks)
+    local ob = o(1, free, 90, {})
+    ob.items = { { guid = "w1", entry = 901, worn = true, durability = 90, max_durability = 100 } }
+    for i = 1, stacks do ob.items[#ob.items + 1] = { guid = "g" .. i, entry = 900, sell_price = 40, worn = false, count = 1 } end
+    for i = 1, 5 do ob.items[#ob.items + 1] = { guid = "k" .. i, entry = 2288, sell_price = 0, worn = false, count = 20 } end
+    return ob
+  end
+  expect(not camp.needs(bags(3, 1)), "three free, one stack to sell among kept goods: no errand")
+  expect(camp.needs(bags(3, 3)), "three free, three stacks to sell: an errand")
+  expect(camp.needs(bags(7, 1)), "seven free, one stack to sell: an errand")
+  expect(camp.needs(bags(1, 1)), "one free, one stack to sell: an errand")
+  expect(not camp.needs(bags(0, 0)), "none free, nothing a smith buys: no errand")
+end
 -- 1b. The vendor 44 yards off (Kharanos: Kreg Bilmn 33, Golorn 44): walked to; at 70, not.
 camp = world({})
 local far = { guid = "v2", entry = 1247, hostile = false, dead = false, distance = 44, npc_flags = 128 + 1 }
