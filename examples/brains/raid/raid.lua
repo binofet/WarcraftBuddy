@@ -2192,7 +2192,11 @@ local function aloft(obs, foes, orders)
     -- in reach of it, with 135 of her swarm come down (third try, 25 Dec 00:55).
     local healer = {}
     for name, guid in pairs(grouped()) do if data.role[name] == "healer" then healer[guid] = true end end
-    local function rank(u) return (u.target and healer[u.target] and 2 or 0) + (data.idle[u.entry] and 1 or 0) end
+    -- Her larva above all: every eight to seventeen seconds she lays one of us at her altar (the
+    -- server's "placed us at" line, thirty times in two tries) and a larva walks there; the third
+    -- larva of the try came with her swarm, nobody left the swarm for it, and the healer at the
+    -- altar was dead nine seconds later (25 Dec 03:58).
+    local function rank(u) return (data.idle[u.entry] and 4 or 0) + (u.target and healer[u.target] and 2 or 0) end
     for _, u in ipairs(foes) do
       -- The larva too is for the blades, and before her swarm: with the casters at larvae, many of
       -- them dead already, she lost no more than before (second try, 17:09).
@@ -2207,6 +2211,20 @@ local function aloft(obs, foes, orders)
       -- With nothing down: at the healers' place, where her swarm goes, not under her.
       local p = orders.behind and orders.behind.x and orders.behind or post(obs, orders)
       if not near(obs, p, 7) then go(obs, p) else stand(obs) end
+      return true
+    end
+    -- Whoever shoots or casts takes a larva within its reach before her.
+    local swarm, larva = 0, nil
+    for _, u in ipairs(foes) do
+      if not u.dead and u.guid ~= up.guid and not is_boss(u.entry) then
+        swarm = swarm + 1
+        if data.idle[u.entry] and (u.distance or 99) <= 34 and (not larva or u.distance < larva.distance) then larva = u end
+      end
+    end
+    if larva then
+      air_note(obs, up, "at her larva first")
+      if memory.going then stand(obs) end
+      combat.fight(obs, larva)
       return true
     end
     local at = small or up
