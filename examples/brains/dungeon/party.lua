@@ -1142,6 +1142,28 @@ local function staying_caller(obs, foes)
       best = u
     end
   end
+  -- The one we opened on from range is the shooters'. While anything is on
+  -- one of them the tank takes that first, and goes to the summoner only
+  -- once all that came is on him (the owner's rule: the tank takes every
+  -- hit. dga Gnomeregan 2026-12-24 22:57:43, the first opening: two Agents
+  -- and a Nullifier on the warlock at two seconds, the tank's Taunt spent on
+  -- the Alert System and he 38 yards off to it; won, the healer at 22%).
+  if best and best.guid == memory.opened_on then
+    local loose
+    for _, u in ipairs(foes) do
+      if u.guid ~= best.guid and not u.dead and u.guid ~= memory.sleeper and u.target and u.target ~= "0000000000000000" and
+         string.lower(u.target) ~= string.lower(obs.guid) then
+        loose = u
+      end
+    end
+    if loose then
+      if memory.opened_said ~= best.guid then
+        memory.opened_said = best.guid
+        say(obs, string.format("opened on %s: the shooters have it; the tank takes what comes first (%s is on another of us)", best.name or "?", loose.name or "?"))
+      end
+      return nil
+    end
+  end
   for _, u in ipairs(best and {} or foes) do
     local still = type(memory.call_still) == "table" and memory.call_still[u.guid]
     if caller_kind(u) == "calls" and u.distance >= 10 and not u.moving and type(still) == "number" and still >= 8 and
@@ -1780,9 +1802,14 @@ local function taunt_back(obs, foes, sleeper)
   local ours = {}
   for _, m in ipairs(obs.party or {}) do if m.guid then ours[string.lower(m.guid)] = m.name or "?" end end
   local best
+  local sd = callers_data()
   for _, u in ipairs(foes or {}) do
     local on = u.target and ours[string.lower(u.target)]
-    if on and not u.dead and u.guid ~= sleeper and u.distance <= 30 and (not best or u.distance < best.distance) then best, best_on = u, on end
+    -- Not on one that summons: it stands off and strikes nobody, and the
+    -- Taunt is wanted for what runs at a caster (dga 22:57:45, the same fight).
+    local c = sd and u.entry and sd[u.entry]
+    local summons = type(c) == "table" and c.how == "summons"
+    if on and not summons and not u.dead and u.guid ~= sleeper and u.distance <= 30 and (not best or u.distance < best.distance) then best, best_on = u, on end
   end
   if not best then return false end
   if not camp.press(obs, "Taunt", best.guid) then return false end
@@ -3086,7 +3113,8 @@ local function lead_fight(obs, foes)
   r.most = math.max(r.most or 0, #foes)
   if not memory.fighting then
     sap_spoiled(obs, foes)
-    memory.opening = nil
+    memory.opened_on = type(memory.opening) == "table" and type(memory.opening.guid) == "string" and memory.opening.guid or nil
+    memory.opening, memory.opened_said = nil, nil
     memory.fighting, memory.thirst, memory.guest_wait = obs.time, 0, 0
     memory.fight_gap = nil
     memory.leash = { ticks = 0 }
@@ -3153,6 +3181,8 @@ local function lead_fight(obs, foes)
   -- A caller that stays where it was pulled: the fight goes to it, the party
   -- with us (the anchor moves there), not back to the anchor.
   local staying = staying_caller(obs, foes)
+  -- Held from the summoner we opened on: the Taunt for what is on a caster.
+  if not staying and memory.opened_said and memory.opened_said == memory.opened_on then taunt_back(obs, foes, memory.sleeper) end
   if staying then
     if staying.guid ~= memory.target then memory.target, memory.changed = staying.guid, true end
     if memory.caller_went ~= staying.guid then
