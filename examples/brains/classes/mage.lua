@@ -37,6 +37,12 @@ function M.rest(c)
   return channelling(c) or armor(c) or (not c.has("Arcane Brilliance") and c.buff("Arcane Intellect")) or (c.mana < 0.4 and evocate(c))
 end
 
+-- How many foes in reach make Arcane Explosion and Cone of Cold worth their mana.
+local MANY = 3
+-- About what one Arcane Explosion does at our level, with no spell power: 34
+-- at 14, 101 at 30, 145 at 38, 255 at 54, 560 at 80 (its ranks' tooltips).
+local function blast(level) return 0.07 * level * level + 1.2 * level end
+
 function M.fight(c)
   if channelling(c) then return true end
   if c.hp >= 0.2 and c.stepping() then return true end
@@ -44,14 +50,29 @@ function M.fight(c)
   local melee = c.pressed_by_melee(9)
   local frozen = c.aura(e, "Frost Nova") or c.aura(e, "Frostbite")
   local dying = e.health < e.max_health * 0.2
-  -- In a raid (memory.unpressed: a tank has them all) what bursts about us is for
-  -- three and more: at one boss it drank the mana, and the wand did the rest.
-  local burst = c.dist <= 9
-  if burst and memory.unpressed == c.obs.tick then
-    local n = 0
-    for _, u in ipairs(c.obs.units) do if u.hostile and not u.dead and u.in_combat ~= false and (u.distance or 99) <= 9 then n = n + 1 end end
-    burst = n >= 3
+  -- What hits everything about us goes by how many living foes of this fight
+  -- stand in its reach, in a raid, a party and alone alike. Three: by the
+  -- spells' own numbers (3.3.5, top rank) Frostbolt does about 75 damage for
+  -- each hundredth of base mana (830 for 11), Arcane Explosion 25 a foe (560
+  -- for 22) and Cone of Cold 30 a foe (740 for 25); at 38 it is 21 against 6.6
+  -- and 7. So at two foes they give two thirds of a Frostbolt's damage for the
+  -- mana, and at three they draw level and do it in half the time. (Ragtok at
+  -- Arcanist Doan, 25 Dec 05:57: 28 Arcane Explosion and 10 Cone of Cold to 17
+  -- Frostbolt at one foe, and two wipes.)
+  local near = 0
+  for _, u in ipairs(c.obs.units) do
+    if u.hostile and not u.dead and u.in_combat ~= false and (u.distance or 99) <= 9 then near = near + 1 end
   end
+  local burst = near >= MANY
+  -- At one foe or two, Arcane Explosion only to finish: the foe at our feet,
+  -- within two blasts of dead, and no instant left to do it with (Fire Blast
+  -- cooling): a cast would not end before the blow that kills us or it.
+  local finish = not burst and c.dist <= 9 and e.health <= 2 * blast(c.obs.level or 1) and c.known("Fire Blast") and not c.ready("Fire Blast")
+  -- And Cone of Cold at one foe only as the slow to get away with: what hits
+  -- us in melee with Frost Nova spent, once a Cone, and then a step away
+  -- from what the Cone slowed.
+  local coned = melee and c.aura(melee, "Cone of Cold")
+  local slow = not burst and melee and not frozen and not coned and c.known("Frost Nova") and not c.ready("Frost Nova")
   return c.interrupt("Counterspell")
       or (c.hp < 0.2 and (c.cast("Ice Block") or (c.known("Ice Block") and c.cast("Cold Snap"))))
       or (c.obs.in_combat and c.buff("Ice Barrier"))
@@ -59,10 +80,11 @@ function M.fight(c)
       -- Away from what is frozen. Not from what is only slowed: it follows, and
       -- a step every three seconds leaves no time to cast.
       or (frozen and c.dist < 10 and c.back_off(15))
+      or (coned and c.dist < 10 and c.back_off(15))
       or (dying and c.cast("Fire Blast", e))
-      or (burst and c.cast("Cone of Cold"))
-      -- In melee, an instant that moves with us. Not at what is frozen: it breaks the Nova.
-      or (burst and not frozen and c.cast("Arcane Explosion"))
+      or ((burst or slow) and c.cast("Cone of Cold"))
+      -- Not at what is frozen: it breaks the Nova.
+      or ((burst or finish) and not frozen and c.cast("Arcane Explosion"))
       or (not c.closing and (c.cast("Summon Water Elemental") or c.cast("Icy Veins")))
       or (frozen and (c.cast("Deep Freeze", e) or c.cast("Ice Lance", e)))
       or (c.mana < 0.1 and not melee and evocate(c))
