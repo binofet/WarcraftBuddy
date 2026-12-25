@@ -2092,6 +2092,49 @@ local function guard(obs, foes, him, stop, tanks)
   return true
 end
 
+-- (moved out of fight(), to run before the area spells and the specials: three tries on Ayamiss
+-- and the mages and the warlock were never on her, 25 Dec 00:55.)
+local function aloft(obs, foes, orders)
+  -- A boss up in the air (Ayamiss until 70%): no blade reaches her, so whoever shoots or casts is
+  -- at her and at nothing else but her larva, and the blades take what she sends down. All on her
+  -- swarm, she lost a sixth in three minutes and twelve of us died of her stings (24 Dec 16:54).
+  local up
+  for _, u in ipairs(foes) do
+    local s = is_boss(u.entry)
+    -- In the air by her height over us, or by her health where `air` names it: called down to hang
+    -- low over us she was under eight yards up, nobody knew her in the air, and she stood at 80% for
+    -- two and a half minutes with the mages and the warlock on her swarm (25 Dec 00:07).
+    local high = (u.z or obs.z) - obs.z > 8 or type(s and s.air) == "number" and u.health > u.max_health * s.air
+    if s and s.air and not u.dead and high then up = u end
+  end
+  if up then
+    local blade = obs.class == 1 or obs.class == 2 or obs.class == 4
+    local small
+    for _, u in ipairs(foes) do
+      -- The larva too is for the blades, and before her swarm: with the casters at larvae, many of
+      -- them dead already, she lost no more than before (second try, 17:09).
+      if blade and u.guid ~= up.guid and not u.dead then
+        local better = not small or (data.idle[u.entry] and not data.idle[small.entry]) or
+                       (data.idle[u.entry] == data.idle[small.entry] and u.distance < small.distance)
+        if better then small = u end
+      end
+    end
+    if memory.air ~= up.guid then memory.air = up.guid say(obs, string.format("%s is in the air: %s", up.name or "the boss", blade and "her swarm for me" or "at her")) end
+    if blade then
+      if small then if memory.going then stand(obs) end combat.fight(obs, small) return true end
+      local p = post(obs, orders)
+      if not near(obs, p, 7) then go(obs, p) else stand(obs) end
+      return true
+    end
+    local at = small or up
+    if (at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2 > 26 ^ 2 then go(obs, combat.spot(obs, at, 18)) return true end
+    if memory.going then stand(obs) end
+    combat.fight(obs, at)
+    return true
+  end
+  return false
+end
+
 local function fight(obs, foes, orders)
   caught(obs, foes)
   if break_cast(obs, foes) then return true end
@@ -2135,7 +2178,9 @@ local function fight(obs, foes, orders)
     end
   end
   if orders.phase == "fight" and role ~= "tank" and MELEE[obs.class] and cloud(obs, foes) then return true end
-  if orders.phase == "fight" and (strip(obs, foes) or uncurse(obs, foes) or step_out(obs, foes, orders) or wide(obs, foes, orders)) then return true end
+  if orders.phase == "fight" and (strip(obs, foes) or uncurse(obs, foes) or step_out(obs, foes, orders)) then return true end
+  if orders.phase == "fight" and role == "damage" and aloft(obs, foes, orders) then return true end
+  if orders.phase == "fight" and wide(obs, foes, orders) then return true end
   local tanks = tank_guids(obs)
   local lone, stop = alone_with(foes)
   memory.unpressed = obs.tick      -- classes/mage.lua
@@ -2262,43 +2307,6 @@ local function fight(obs, foes, orders)
     for _, u in ipairs(foes) do
       if not u.dead and not data.dying[u.entry] and not is_boss(u.entry) and (u.distance or 99) < 45 then target = u break end
     end
-  end
-  -- A boss up in the air (Ayamiss until 70%): no blade reaches her, so whoever shoots or casts is
-  -- at her and at nothing else but her larva, and the blades take what she sends down. All on her
-  -- swarm, she lost a sixth in three minutes and twelve of us died of her stings (24 Dec 16:54).
-  local up
-  for _, u in ipairs(foes) do
-    local s = is_boss(u.entry)
-    -- In the air by her height over us, or by her health where `air` names it: called down to hang
-    -- low over us she was under eight yards up, nobody knew her in the air, and she stood at 80% for
-    -- two and a half minutes with the mages and the warlock on her swarm (25 Dec 00:07).
-    local high = (u.z or obs.z) - obs.z > 8 or type(s and s.air) == "number" and u.health > u.max_health * s.air
-    if s and s.air and not u.dead and high then up = u end
-  end
-  if up then
-    local blade = obs.class == 1 or obs.class == 2 or obs.class == 4
-    local small
-    for _, u in ipairs(foes) do
-      -- The larva too is for the blades, and before her swarm: with the casters at larvae, many of
-      -- them dead already, she lost no more than before (second try, 17:09).
-      if blade and u.guid ~= up.guid and not u.dead then
-        local better = not small or (data.idle[u.entry] and not data.idle[small.entry]) or
-                       (data.idle[u.entry] == data.idle[small.entry] and u.distance < small.distance)
-        if better then small = u end
-      end
-    end
-    if memory.air ~= up.guid then memory.air = up.guid say(obs, string.format("%s is in the air: %s", up.name or "the boss", blade and "her swarm for me" or "at her")) end
-    if blade then
-      if small then if memory.going then stand(obs) end combat.fight(obs, small) return true end
-      local p = post(obs, orders)
-      if not near(obs, p, 7) then go(obs, p) else stand(obs) end
-      return true
-    end
-    local at = small or up
-    if (at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2 > 26 ^ 2 then go(obs, combat.spot(obs, at, 18)) return true end
-    if memory.going then stand(obs) end
-    combat.fight(obs, at)
-    return true
   end
   -- Somebody is attacked where the leader does not see it, or its target is
   -- out of our sight: help with what is here rather than stand by.
