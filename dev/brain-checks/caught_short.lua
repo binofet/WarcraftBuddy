@@ -94,4 +94,16 @@ do
   r = o(600, 60, 90, { player(30, 60) }) r.in_combat = false
   expect(life.rest_off(r, memory.life) == true, "ten minutes after players killed us: one in sight 60 yd off, no rest")
 end
+-- The town closed to us for its players: the flight does not run there.
+do
+  local life = setup()
+  life.flee(o(100, 100, 20, { player(30) }), side)
+  expect(has("running to Town"), "the town open: the flight runs to it")
+  life = setup()
+  include("quest").contest(o(99, 100, 100, {}), 300, 0, 1500, 14400)
+  local went = life.flee(o(100, 100, 20, { player(30) }), side)
+  expect(went == true and not has("running to Town") and has("running to away from them (the town is closed to us), 300 yd"),
+         "the town closed: 300 yd straight away from them", said[#said])
+  expect(moved[#moved] == nil or moved[#moved].x > 0, "away: east, the player being west of us", moved[#moved] and moved[#moved].x)
+end
 if bad > 0 then error(bad .. " wrong") end
