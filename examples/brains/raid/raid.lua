@@ -3805,6 +3805,12 @@ local function lead_inside(obs, foes)
   r.done = nil                       -- a stop more than there was (a policy loaded anew)
   if memory.phase == "pull" then
     local u = find(obs.units, memory.pulling)
+    -- Not among the enemies shown, he is looked for in all that are in sight: Ossirian, 44 to 54
+    -- yards off on his height, was "pulled" and let go every five seconds for seven minutes (25 Dec 08:13).
+    if not u and rawget(wb, "foes") then
+      u = find(wb.foes(150) or {}, memory.pulling)
+      if u and u.x and not u.distance then u.distance = math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2) end
+    end
     if not u and stop.before then
       for _, v in ipairs(obs.units) do if v.entry == stop.boss and not v.dead then u = v memory.pulling, memory.pulled_boss = v.guid, v.guid end end
     end
