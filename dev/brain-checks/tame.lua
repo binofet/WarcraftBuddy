@@ -340,6 +340,51 @@ do
          "a beast with no whole way to it: left alone", table.concat(moved, ","))
 end
 do
+  -- No beast in sight, at a dungeon's door: where tameable beasts stand, from
+  -- the spawn data, within 250 yards on foot. The nearest of our level or up
+  -- to five below; a place past a wall or too long a way round is set aside.
+  local function far(places, path, level)
+    local class, o, pressed, moved = world84({}, path)
+    memory.no_pet, memory.no_call, memory.petless = true, true, 1
+    local went, asked = {}, 0
+    wb.tameable = function(yards, max) asked = asked + 1 return type(places) == "function" and places() or places end
+    wb.move_to = function(x, y) went[#went + 1] = x .. " " .. y end
+    for t = 2, 400 do local ob = o(t) ob.level = level or 30 class.rest(ob) end
+    return went, asked, pressed
+  end
+  local whole = function(x) return { points = {}, length = math.abs(x) + 10, partial = false } end
+  local went, asked = far({ { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 20, min_level = 19 },
+                            { entry = 1, x = 0, y = 180, z = 0, distance = 180, level = 28, min_level = 27 },
+                            { entry = 1, x = -60, y = 0, z = 0, distance = 60, level = 33, min_level = 32 } }, whole)
+  expect(went[1] == "0 180", "no beast in sight: the place of beasts within five levels, past a nearer low one and a higher one", went[1])
+  expect(#went >= 2 and #went <= 5 and asked <= 6, "asked and walked once in twenty seconds, not every tick", #went .. " / " .. asked)
+  went = far({ { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 20, min_level = 19 } }, whole)
+  expect(went[1] == "90 0", "only lower ones near: those (a poor pet beats none)", went[1])
+  went = far({ { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 33, min_level = 32 } }, whole)
+  expect(#went == 0, "only higher ones: no walk", went[1])
+  went = far({ { entry = 1, x = 200, y = 0, z = 0, distance = 200, level = 28, min_level = 27 }, { entry = 1, x = 0, y = 230, z = 0, distance = 230, level = 28, min_level = 27 } },
+             function(x) return x == 200 and { points = {}, length = 400, partial = false } or { points = {}, length = 240, partial = false } end)
+  expect(went[1] == "0 230" and memory.tame_far and memory.tame_far["20:0"], "a way round of 400 yards: that place set aside, the next taken", went[1])
+  went = far({ { entry = 1, x = 200, y = 0, z = 0, distance = 200, level = 28, min_level = 27 } }, function() return { points = {}, length = 150, partial = true } end)
+  expect(#went == 0, "no whole way: no walk", went[1])
+  local went2, _, pressed = far({ { entry = 1, x = 200, y = 0, z = 0, distance = 200, level = 28, min_level = 27 } }, function() return nil, "planning" end)
+  expect(#went2 == 0 and #pressed == 0, "the way still planning: waits", #went2)
+  went = far({ { entry = 1, x = 8, y = 0, z = 0, distance = 8, level = 28, min_level = 27 }, { entry = 1, x = 0, y = 150, z = 0, distance = 150, level = 28, min_level = 27 } }, whole)
+  expect(went[1] == "0 150", "standing on a place with no beast at it: on to the next", went[1])
+  -- A client without the call, or an answer of another shape: as before.
+  went = far(nil, whole)
+  expect(#went == 0, "no answer: no walk, no error", went[1])
+  went = far({ 5, { x = "a" }, { entry = 1, x = 90, y = 0, z = 0, distance = 90 } }, whole)
+  expect(#went == 0, "an answer of another shape: no walk, no error", went[1])
+  local class, o = world84({}, whole)
+  memory.no_pet, memory.no_call, memory.petless, memory.tame_far = true, true, 1, 7
+  local n = 0
+  wb.tameable = function() return { { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 28, min_level = 27 } } end
+  wb.move_to = function() n = n + 1 end
+  for t = 2, 40 do local ob = o(t) ob.level = 30 class.rest(ob) end
+  expect(n == 1, "a memory of another shape for the places set aside: walks, no error", n)
+end
+do
   -- Tamed: the new pet put on defensive.
   local class, o, pressed, moved, set_pet, mode = world84({})
   memory.no_pet, memory.no_call, memory.petless = true, true, 1
