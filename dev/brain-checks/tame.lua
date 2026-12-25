@@ -347,4 +347,38 @@ do
   for t = 2, 6 do class.rest(o(t)) end
   expect(mode() == "defensive" and memory.no_pet == nil, "tamed: the pet on defensive, calling allowed again", tostring(mode()))
 end
+-- The food by its item level against the pet's own level (petfood.benefit).
+do
+  local function meal(pet_level, mood, levels)
+    inc, memory = { bars = false }, {}
+    local presses, fed, items = {}, {}, {}
+    for e, l in pairs(levels) do items[#items + 1] = { guid = tostring(e), entry = e } end
+    table.sort(items, function(a, b) return a.entry < b.entry end)
+    local none = function() return nil end
+    wb = setmetatable({
+      spell_count = function() return 1 end, spellbook = function() return { { id = 6991, name = "Feed Pet", level = 10 } } end,
+      spell = function(i) return i == 6991 and { name = "Feed Pet", cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 0,
+                                                 range_friend = 0, range_min = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
+      item = function(e) return levels[e] and { class = 0, subclass = 5, item_level = levels[e] } end,
+      pet = function() return "wolf", mood end, cooldown = function() return 0 end, mounted = function() return false end,
+      auras = function() return {} end, combo_points = function() return 0 end,
+      cast = function(id, g) fed[#fed + 1] = tonumber(g) table.insert(presses, 1, { id = #fed, spell = id, stage = "launched" }) return #fed end },
+      { __index = function() return none end })
+    local class = include("class")
+    for t = 1, 12 do
+      class.feed({ guid = "me", class = 3, tick = t, time = t / 4, level = pet_level, health = 250, max_health = 250, power = 300, max_power = 300,
+                   power_type = 0, base_mana = 200, x = 0, y = 0, z = 0, in_combat = false, moving = false, presses = presses, auras = {},
+                   units = { { guid = "wolf", entry = 99, level = pet_level, hostile = false, dead = false, health = 100, max_health = 100, x = 2, y = 0, z = 0, distance = 2, bearing = 0 } },
+                   items = items })
+    end
+    return fed[1]
+  end
+  local petfood = include("petfood")
+  expect(petfood.benefit(11, 5) == 17000 and petfood.benefit(10, 5) == 35000 and petfood.benefit(19, 5) == 8000 and petfood.benefit(20, 5) == 0,
+         "a tick of the meal: whole within 5 levels, half within 10, a quarter within 14, then nothing")
+  expect(meal(20, 1, { [12] = 5, [13] = 8, [14] = 15, [15] = 12 }) == 14, "a pet of 20: the food of item level 15, not 5, 8 or 12")
+  expect(meal(20, 1, { [12] = 5 }) == nil, "a pet of 20 with only item level 5: nothing pressed, it gives nothing")
+  expect(meal(20, 2, { [14] = 15, [16] = 16 }) == 14, "content: the hunter's best stays where another gives as much")
+  expect(meal(20, 2, { [13] = 8, [16] = 16 }) == 16, "content, the other gives a quarter: the best is fed")
+end
 if bad > 0 then error("failed: " .. bad) end

@@ -162,4 +162,26 @@ do
   wb.item = was
   expect(walks == 0, "a hundred asks on one tick: no trader walked again", walks)
 end
+-- Counted and bought by the food's item level against the pet's level: a
+-- wolf of 30 with twenty of a meat of item level 17 (a quarter of a meal
+-- each) holds four meals, and at the counter takes the meat of 25.
+do
+  local LOW
+  for e, k in pairs(petfood.KIND) do if k == 1 and e ~= MEAT and (not LOW or e < LOW) then LOW = e end end
+  ITEMS[LOW] = { name = "Old Meat", class = 0, subclass = 5, item_level = 17, required_level = 5, sell_price = 2, use_spell = 1 }
+  memory, kept, buys, pet_out = {}, {}, {}, true
+  held = { [LOW] = 20 }
+  local o = obs(12000)
+  expect(errands.pet_stock(o) == 4, "twenty of a food that gives a quarter: four meals", errands.pet_stock(o))
+  held = { [LOW] = 20, [MEAT] = 6 }
+  o = obs(12001)
+  expect(errands.pet_stock(o) == 10, "with six whole ones: ten", errands.pet_stock(o))
+  held = { [BREAD] = 20 }
+  o = obs(12002)
+  errands.needs(o, {})
+  local npc = { entry = 5, map = 0, x = 3, y = 0, z = 0, sells = true }
+  errands.take_stock(o, npc, { items = { { entry = LOW, price = 5, stack = 5 }, { entry = MEAT, price = 60, stack = 5 } } })
+  local it = errands.offer(o, npc, "food")
+  expect(it and it.entry == MEAT, "at the counter: the meat of item level 25, not the cheap one of 17", it and it.entry)
+end
 if bad > 0 then error(bad .. " wrong") end
