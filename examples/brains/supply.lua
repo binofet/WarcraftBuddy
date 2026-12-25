@@ -48,7 +48,7 @@ local BATCH, RIPE = 5, 900           -- orders, or seconds since the first of th
 local LEAST = 100                   -- copper: a purse under this orders nothing
 local POSTAGE = 30                  -- copper the server takes for each thing sent
 local MAILBOX = 19                  -- a game object's type
-local BY_POST = { [0] = true, [1] = true }
+local BY_POST = { [0] = true, [1] = true, [530] = true }
 
 -- Mailboxes of the old world by entry (reference data): each stands in one place.
 local BOXES = { 32349, 142075, 142089, 142093, 142094, 142095, 142102, 142103, 142109, 142110, 142111, 142117, 142119, 143981, 143982,
@@ -63,6 +63,14 @@ local CITY = { alliance = { 195467, 195468, 195528, 195529, 195530, 195603, 1956
 -- Undercity's, for who is down there: a lift is the only way in or out, and we do not ride it yet.
 local DEEP_CITY = { 195624, 195625, 195626, 195627, 195628, 195629 }
 local function down_there(obs) return obs.map == 0 and (obs.z or 0) < -30 and (obs.x - 1600) ^ 2 + (obs.y - 240) ^ 2 < 500 ^ 2 end
+
+-- Map 530, Outland and the two isles: whose town each stands in, by its innkeeper and flight master in the reference data.
+-- Left out: the Aldor's and the Scryers' own, who turn on the friends of the other.
+local OUTLAND = {
+  both = { 183039, 183047, 184085, 184135, 184136, 184137, 184138, 184139, 184140, 185477 },
+  alliance = { 181380, 182939, 182948, 182949, 182950, 182955, 183038, 183040, 183042, 183856, 183857, 183858, 184147, 184652, 184944 },
+  horde = { 181381, 181883, 181980, 182356, 182357, 182359, 182360, 182361, 182362, 182363, 182364, 182365, 182391, 182567, 182946, 183037,
+            183167, 184148, 185472, 185473, 188132 } }
 
 -- What we deal in: what it gives, and from what level it is drunk.
 M.GOODS = {
@@ -152,6 +160,11 @@ local function nearest_box(obs, s, within)
   local ours = obs.race and (ALLIANCE[obs.race] and "alliance" or "horde")
   if ours == "horde" and down_there(obs) then
     for _, entry in ipairs(DEEP_CITY) do look(entry) end
+    return best
+  end
+  if obs.map == 530 then
+    for _, entry in ipairs(OUTLAND.both) do look(entry) end
+    for _, entry in ipairs(ours and OUTLAND[ours] or {}) do look(entry) end
     return best
   end
   for _, entry in ipairs(BOXES) do look(entry) end
@@ -289,8 +302,8 @@ function M.ranks(obs, kind, n)
 end
 M.counted = counted
 -- One of those two on its way: ordered, or posted within the hour. An older parcel lies where we do not get to it.
-function M.awaited(obs, kind)
-  local s, ranks = store(), M.ranks(obs, kind)
+function M.awaited(obs, kind, n)
+  local s, ranks = store(), M.ranks(obs, kind, n)
   local least = #ranks > 0 and ranks[#ranks].level or 0
   local function fits(x) local g = M.GOODS[x.entry] return x.kind == kind and g ~= nil and g[2] >= least end
   for _, o in ipairs(s.orders) do if fits(o) and (o.stage ~= "sent" or now(s) - o.at < HOUR) then return true end end
@@ -380,7 +393,7 @@ function M.want(obs, wants)
     if want > 0 and counted(obs, kind, math.huge) < under and not awaited(s, kind) then
       look_round(obs, s)
       local most = math.floor(math.min(money * (wants.share or SHARE), money - (wants.keep or 0)))
-      local ranks = wants.fit and M.ranks(obs, kind)          -- fit: none below our two best
+      local ranks = wants.fit and M.ranks(obs, kind, tonumber(wants.fit))   -- fit: none below our two best, or as many as it says
       local g = offer(obs, s, kind, most, ranks and #ranks > 0 and ranks[#ranks].level or nil)
       local have = g and counted(obs, kind, g.level) or 0
       if g and have < under and not awaited(s, kind, g.entry) then
