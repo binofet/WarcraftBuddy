@@ -1095,7 +1095,21 @@ end
 local function staying_caller(obs, foes)
   if not memory.fighting or obs.time - memory.fighting < 3 then return nil end
   local best
+  -- One that summons is gone to whether it stands or walks about: it does
+  -- not come to us, and what it calls does (dga Gnomeregan 2026-12-24
+  -- 21:12:16-21:13:29, fight 102: a Mobile Alert System 42 yards off in the
+  -- fight from its second second, never still for two seconds, never gone
+  -- to; a Guardian, an Agent, a Nullifier and two Leprous pairs in 31 s;
+  -- four died. dgh 20:36 the same, a wipe). Before any that only calls.
+  local sd = callers_data()
   for _, u in ipairs(foes) do
+    local c = sd and u.entry and sd[u.entry]
+    if type(c) == "table" and c.how == "summons" and u.distance >= 10 and u.guid ~= memory.sleeper and not u.dead and
+       (not best or u.distance < best.distance) then
+      best = u
+    end
+  end
+  for _, u in ipairs(best and {} or foes) do
     local still = type(memory.call_still) == "table" and memory.call_still[u.guid]
     if caller_kind(u) == "calls" and u.distance >= 10 and not u.moving and type(still) == "number" and still >= 8 and
        u.guid ~= memory.sleeper and (not best or u.distance < best.distance) then
