@@ -542,6 +542,17 @@ local function talk_to(obs, unit)
   if q.greeted ~= unit.guid or not dialog or dialog.npc ~= unit.guid then
     q.hellos = q.greeted == unit.guid and (q.hellos or 0) + 1 or 0
     if q.hellos > 1 then
+      -- Opened twice and no word of it, but we know what it takes: handed in
+      -- outright. The Old Lion Statue (quest 94) answers no opening and took the
+      -- quest at once when it was handed in by hand (Elnfay, aw, 25 Dec).
+      if unit.object and unit.takes then
+        if q.handing and q.handing.id == unit.takes and obs.tick - q.handing.tick < 20 then return true end
+        q.greeted = nil
+        if turn_in(obs, unit.guid, unit.takes) then return true end
+        q.no_take = q.no_take or {}
+        q.no_take[unit.guid] = obs.tick + 4800            -- three times in vain: twenty minutes, for a hand-in too
+        return false
+      end
       q.skip[unit.guid], q.greeted = obs.tick + 4800, nil        -- It does not answer.
       return false
     end
@@ -604,7 +615,7 @@ local function board_has(obs, entry)
   local offer
   for _, row in ipairs(list) do
     local mine = in_log(obs, row.quest)
-    if row.ender and mine and mine.complete then return "reward" end
+    if row.ender and mine and mine.complete then return "reward", row.quest end
     if not offer and not row.ender and not mine and not (q.finished and q.finished[row.quest]) and #obs.quests < LOG_FULL then
       local facts = wb.quest(row.quest)
       if facts and facts.level <= obs.level + 3 then offer = "offer" end
@@ -622,10 +633,11 @@ local function talk(obs)
   for _, object in ipairs(obs.objects) do
     local skip = q.skip[object.guid]
     if object.type == 2 and object.distance < 60 then
-      local what = board_has(obs, object.entry)
+      local what, takes = board_has(obs, object.entry)
+      local refused = q.no_take and q.no_take[object.guid]
       -- Skipped after an offer that came to nothing; a hand-in is still tried.
-      if what and not (skip and obs.tick < skip and what ~= "reward") then
-        best = { guid = object.guid, distance = object.distance, quest = what, object = true, name = object.name } break
+      if what and not (skip and obs.tick < skip and what ~= "reward") and not (what == "reward" and refused and obs.tick < refused) then
+        best = { guid = object.guid, distance = object.distance, quest = what, takes = takes, object = true, name = object.name } break
       end
     end
   end
