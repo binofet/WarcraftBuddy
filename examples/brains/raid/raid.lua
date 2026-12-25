@@ -105,6 +105,12 @@ local buffs = include("raid/buffs")
 local blood = include("raid/blood")
 buffs.paladins = data.paladins
 dispel.keep = data.keep
+-- A body no raise reaches is told to our leader, with its place (a floor it fell through is a fault to find).
+raise.told = function(obs, u)
+  if data.leader and data.leader ~= me then
+    wb.tell(data.leader, string.format("ru %s %.1f %.1f %.1f %s %.1f", string.lower(u.name or "one"), u.x or 0, u.y or 0, u.z or 0, tostring(obs.map), obs.z or 0))
+  end
+end
 raise.reach = 45   -- nobody walks off alone to a body beside the next pack
 
 local function near(obs, p, yards)
@@ -202,7 +208,20 @@ local function by_way(obs, stop)
   if v.by == nil then return nil end
   return v.by and stop.via or stop
 end
+-- The ground at a point made from an offset of our own place, with our own height: the upper one
+-- where two lie closer than anyone can stand between. One was stepped about on such a patch
+-- (83.3 under 85.8, fifteen yards wide in the Ruins), went in under the floor by a whole and
+-- short way, and no heal and no raise reached it there (25 Dec 14:52).
+local function top_ground(obs, p)
+  if not rawget(wb, "walkable") then return p end
+  for _, up in ipairs({ 3, 2, 1, 0 }) do
+    local x, y, z = wb.walkable(p.x, p.y, obs.z + up, 1)
+    if x and z then return { x = p.x, y = p.y, z = z } end
+  end
+  return p
+end
 local function go(obs, p)
+  if p.z == obs.z and (p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2 > 1 then p = top_ground(obs, p) end
   if leading and p.via then
     p = by_way(obs, p)
     if not p then if obs.moving then wb.stop() end return end
@@ -825,6 +844,14 @@ function ruins.step(obs, foes, holds)
       local have = grouped()
       return ruins.run(obs, foes, u, s, { me = me, role = role, healer = HEALER, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
         go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
+        threat = rawget(wb, "threat"),
+        -- On the long legs tried on the second half alone first, to be measured against the other.
+        long = have.tibdan and not have.maldan,
+        call = function(c)
+          for name in pairs(have) do
+            if name ~= me and data.role[name] then wb.tell(name, string.format("rk %s %.1f %.1f %.1f", c.guid, c.x, c.y, c.z or obs.z)) end
+          end
+        end,
         -- By a tank, or by what is none of us: a warlock's or a mage's summoned one holds him as
         -- well, and all hands were held seventeen seconds of a weakness for it (25 Dec 13:01:42).
         tanked = function(g)
@@ -1026,6 +1053,19 @@ local function mend(obs, orders)
   have[me] = obs.guid
   local charge = data.tanks[HEALER <= 3 and 1 or HEALER]
   local awake = false
+  for _, u in ipairs(obs.units or {}) do
+    local s = is_boss(u.entry)
+    if s and s.ruins == "crystals" and not u.dead and ruins.early(obs, u) then
+      local low = obs.health < (obs.max_health or 1) * 0.4
+      for _, a in ipairs(allies.list(obs, 60)) do if not a.dead and (a.health or 1) < math.max(a.max_health or 1, 1) * 0.4 then low = true end end
+      if not low then
+        if memory.first_said ~= memory.woke.at then memory.first_said = memory.woke.at say(obs, "he is just awake: no heal but a shield for five seconds") end
+        if u.target and u.target ~= obs.guid and camp.known("Power Word: Shield") and memory.first_shield ~= memory.woke.at
+           and camp.press(obs, "Power Word: Shield", u.target) then memory.first_shield = memory.woke.at end
+        return true
+      end
+    end
+  end
   -- One with no taunt goes from tank to tank: the first five mend whoever has him.
   if HEALER <= 5 then
     for guid, name in pairs(orders and orders.holds or {}) do
@@ -2156,10 +2196,14 @@ local function back_to_dead(obs)
   -- seventeen minutes, 25 Dec 00:23): that one is told to release, and comes back by the door.
   if near(obs, body, 20) then
     b.by = b.by or obs.tick
-    if obs.tick - b.by > 720 and not b.told then
+    -- One refused for sight three times by one standing on it (raise.lua tells us): a minute. It
+    -- lay three yards under the floor and twenty stood over it for four (25 Dec 14:52).
+    local blind = memory.unreached and memory.unreached[string.lower(body.name)]
+    blind = blind and obs.tick >= blind and obs.tick - blind < 1200
+    if obs.tick - b.by > (blind and 240 or 720) and not b.told then
       b.told = true
       wb.tell(body.name, "rx")
-      say(obs, string.format("%s is not raised in three minutes beside it: told to release", body.name))
+      say(obs, string.format("%s is not raised in %s beside it: told to release", body.name, blind and "a minute, no raise reaches it," or "three minutes"))
     end
   end
   -- Nor reached in three minutes of going there: the leader stood 43 yards from a body, flipping
@@ -3225,7 +3269,25 @@ local function take_him(obs, s)
   return true
 end
 
+-- He who woke one who is led a long way raises his wall: at arm's length at once, else when he is
+-- close behind and our place near (each blow is six thousand, 15,528 when it is critical).
+local function wall_up(obs, u, s)
+  if not s.stand or not ((u.distance or 99) < 12 or (u.distance or 99) < 22 and near(obs, s.stand, 60)) then return end
+  for _, name in ipairs({ "Shield Wall", "Divine Protection", "Barkskin" }) do
+    if camp.known(name) and (memory.wall_at or -4000) + 400 < obs.tick and camp.press(obs, name) then
+      memory.wall_at = obs.tick
+      say(obs, string.format("%s: he is %.0f yards behind me", name, u.distance or 0))
+      return
+    end
+  end
+end
 local function lead_fight(obs, foes)
+  -- Awake he is a foe, and this is where we come, not to the rule of the pull: the wall stood only
+  -- there, and three leaders died within four seconds of waking him without it (25 Dec 15:11, 15:30, 15:33).
+  for _, u in ipairs(foes) do
+    local s = is_boss(u.entry)
+    if s and s.escort and role == "tank" and u.target == obs.guid and (u.health or 0) >= (u.max_health or 1) * 0.995 then wall_up(obs, u, s) end
+  end
   trace(obs, foes)
   -- Where each of a kind that must be fought alone (data.alone) stood when the fight began, and
   -- where it is when it comes into the fight: twice a second Guardian came into a fight and
@@ -3855,6 +3917,17 @@ local function lead_inside(obs, foes)
   -- leader's: the fight was called over after 9.5 seconds with him whole, and he and his came
   -- upon a raid that believed itself at rest (25 Dec 02:25 and 03:19). While he lives, is seen
   -- and is in a fight or looks at someone, it is not over: a minute from its beginning at most.
+  -- One who set upon us was never "pulled": he too is known, from those in sight who fight us and
+  -- are fought alone. Drawn eighty yards back from one held by three tanks, the leader saw no foe,
+  -- called it over and walked off with sixteen; a tank died (25 Dec 15:40:58).
+  if memory.fighting and memory.phase == "fight" and #foes == 0 and rawget(wb, "foes") then
+    local seen = memory.pulling and find(obs.units, memory.pulling) or memory.pulling and find(wb.foes(200) or {}, memory.pulling)
+    if not seen or seen.dead or not seen.in_combat then
+      for _, u in ipairs(wb.foes(200) or {}) do
+        if data.alone[u.entry or 0] and not u.dead and u.in_combat and u.target and string.find(u.target, "[1-9a-f]") then memory.pulling = u.guid break end
+      end
+    end
+  end
   if memory.fighting and memory.phase == "fight" and #foes == 0 and memory.pulling and obs.time - memory.fighting < 90 then
     -- Seen from afar too (wb.foes): beyond what the leader's own sight lists he was "gone", and
     -- the fight was called over at 9.5 and 10.8 seconds with nineteen still on him, 60 to 130
@@ -4018,8 +4091,6 @@ local function lead_inside(obs, foes)
       return
     end
     if not u then return end
-    -- Waking one who is led a long way with a shot was tried once and taken out: Ossirian stands on
-    -- a height, and both Shoot and Throw were refused for line of sight at 42 yards (25 Dec 08:53).
     -- One who is led a long way: awake, he is run from at once, to our place at the first crystal.
     -- The rule below went on calling him down from eighteen yards with him awake, and he had his
     -- first tank dead two seconds and nine seconds after he woke, 126 yards from the crystal and
@@ -4028,16 +4099,31 @@ local function lead_inside(obs, foes)
       if memory.ran_from ~= u.guid then memory.ran_from = u.guid say(obs, string.format("%s is awake %.0f yards from me: I run to our place", u.name or "he", u.distance or 0)) end
       -- Behind us by twenty yards he strikes: 6,101 and 7,349 killed one who ran with nothing raised,
       -- a second before the crystal was used (25 Dec 13:53:58).
-      if (u.distance or 99) < 22 and near(obs, s.stand, 60) then
-        for _, name in ipairs({ "Shield Wall", "Divine Protection", "Barkskin" }) do
-          if camp.known(name) and (memory.wall_at or -4000) + 400 < obs.tick and camp.press(obs, name) then
-            memory.wall_at = obs.tick
-            say(obs, string.format("%s: he is %.0f yards behind me", name, u.distance or 0))
-            break
-          end
-        end
-      end
+      -- And at any distance from our place once he is at arm's length: woken from nine yards, he
+      -- killed one in two blows, 6,083 and 6,158, ninety-seven yards out, the wall unused (25 Dec 15:11:02).
+      wall_up(obs, u, s)
       if not near(obs, s.stand, 4) then return go(obs, s.stand) end
+    end
+    -- Asleep, he is woken with a throw or a shot from twenty-eight yards, where he is in sight: woken
+    -- by walking up, at two, three and ten yards, he had his waker dead within four seconds, the wall
+    -- up or not; at eleven one lived two and a half minutes (25 Dec 15:30 to 16:09). The shot tried
+    -- before was from forty-two yards, and both reach thirty. Not awake after six seconds: walked up to.
+    if s and s.escort and s.stand and u.distance <= 29 and u.distance > 6 and (not rawget(wb, "sight") or wb.sight(u.guid)) then
+      local w = memory.waking
+      if type(w) ~= "table" or w.guid ~= u.guid or obs.tick < w.at or obs.tick - w.at > 600 then
+        w = { guid = u.guid, at = obs.tick }
+        memory.waking = w
+        say(obs, string.format("%s in sight at %.0f yards: woken from here", u.name or "he", u.distance))
+      end
+      if obs.tick - w.at < 24 then
+        if obs.moving then return stand(obs) end
+        if (obs.casting_spell or 0) == 0 and (obs.tick - w.at) % 6 == 1 then
+          if rawget(wb, "face_unit") then wb.face_unit(u.guid) end
+          camp.press(obs, (obs.tick - w.at) % 12 == 1 and "Shoot" or "Throw", u.guid)
+        end
+        return
+      end
+      if not w.told then w.told = true say(obs, "not woken by a shot: I walk up to him") end
     end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
     -- One who hangs in the air is walked to by nobody (High Priestess Jeklik, eleven
@@ -4209,15 +4295,80 @@ local function lead_inside(obs, foes)
   if stop.ruins == "crystals" and not march and not obs.in_combat and rawget(wb, "foes") and near(obs, stop.stand, 200) then
     local his = not pack
     for _, u in ipairs(pack or {}) do his = his or is_boss(u.entry) end
-    local g = his and ruins.on_route(obs, wb.foes(200), function(u) return data.alone[u.entry or 0] and not skip(u) end)
+    memory.route_known = type(memory.route_known) == "table" and memory.route_known or {}
+    local g, lost
+    if his then g, lost = ruins.hunted(obs, wb.foes(200), function(u) return data.alone[u.entry or 0] and not skip(u) end, memory.route_known) end
     if g then
       if memory.route_foe ~= g.guid or obs.tick % 120 == 0 then
         memory.route_foe = g.guid
+        wb.log(string.format("ROUTE it is at %.0f %.0f", g.x, g.y))
         say(obs, string.format("ROUTE %s alive on the runner's way, %.0f yards off: that one before %s", g.name or "one", math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2), stop.name or "him"))
       end
+      -- All who live within eighty yards of us first, three minutes at most: with a healer stuck 398
+      -- yards behind, a Guardian was gone up to and eighteen died (25 Dec 15:56:06). After one minute
+      -- we go back towards the one missing, who may see no whole way to us from where it is stuck.
+      local missing, away
+      local ours = grouped()
+      for _, h in ipairs(present(obs)) do
+        local d = h.map == obs.map and math.sqrt((h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2) or 999
+        if ours[h.name] and not (h.dead or h.ghost) and d > 80 and (not away or d > away) then missing, away = h, d end
+      end
+      local gather = memory.route_gather
+      if gather and (obs.tick < gather or obs.tick - gather > 2400) then gather = nil end
+      if missing and (not gather or obs.tick - gather < 720) then
+        if not gather then gather = obs.tick say(obs, string.format("ROUTE all of us first: %s is %.0f yards off", missing.name, away)) end
+        memory.route_gather = gather
+        if obs.tick - gather >= 240 and missing.map == obs.map and away > 60 then return go(obs, { x = missing.x, y = missing.y, z = missing.z }) end
+        if obs.moving then stand(obs) end
+        return camp.consume(obs, true) or combat.upkeep(obs)
+      end
+      memory.route_gather = missing and gather or nil
+      -- Another of them near it: waited for at ninety yards until they part, a minute and a half at
+      -- most. Gone up to the first, the leader waited forty-six yards off; it set upon us in four
+      -- seconds, the second was in the fight in thirty-eight, and eighteen died (25 Dec 15:56:06).
+      local second
+      for _, u in ipairs(wb.foes(200) or {}) do
+        if u.guid ~= g.guid and data.alone[u.entry or 0] and not u.dead and u.x and (u.x - g.x) ^ 2 + (u.y - g.y) ^ 2 < 100 ^ 2 then second = u end
+      end
+      local off = math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)
+      local two = memory.route_two
+      if two and (obs.tick < two or obs.tick - two > 1200) then two = nil end
+      if second and off < 95 and (not two or obs.tick - two < 360) then
+        if not two then two = obs.tick say(obs, string.format("ROUTE a second one is near it: waited for at %.0f yards until they part", off)) end
+        memory.route_two = two
+        local b = off < 80 and field.back(obs, 30)
+        if b and (b.x - g.x) ^ 2 + (b.y - g.y) ^ 2 > off * off then return go(obs, b) end
+        if obs.moving then stand(obs) end
+        return camp.consume(obs, true) or combat.upkeep(obs)
+      end
+      memory.route_two = two
       if memory.phase ~= "walk" then set_phase(obs, "walk") end
       return go(obs, { x = g.x, y = g.y, z = g.z })
     end
+    -- Known and out of sight: to where it was last, and there a minute's wait for it to come round.
+    -- Then it is given up and said: after a restart of the realm it lives on under another guid.
+    if lost then
+      if memory.route_lost ~= lost.guid then
+        memory.route_lost, memory.route_wait = lost.guid, nil
+        say(obs, string.format("ROUTE one seen alive at %.0f %.0f is out of sight: looked for before %s", lost.x, lost.y, stop.name))
+      end
+      if not near(obs, lost, 40) then
+        memory.route_far = memory.route_far and obs.tick >= memory.route_far and memory.route_far or obs.tick
+        if obs.tick - memory.route_far < 480 then
+          if memory.phase ~= "walk" then set_phase(obs, "walk") end
+          return go(obs, { x = lost.x, y = lost.y, z = lost.z })
+        end
+      end
+      memory.route_wait = memory.route_wait and obs.tick >= memory.route_wait and memory.route_wait or obs.tick
+      if near(obs, lost, 40) and obs.tick - memory.route_wait < 240 then
+        if obs.moving then stand(obs) end
+        return camp.consume(obs, true) or combat.upkeep(obs)
+      end
+      memory.route_known[lost.guid], memory.route_lost, memory.route_wait, memory.route_far = nil, nil, nil, nil
+      say(obs, string.format("ROUTE the one seen at %.0f %.0f was not found again: given up", lost.x, lost.y))
+      return
+    end
+    memory.route_far = nil
     if his and memory.route_foe then memory.route_foe = nil say(obs, "ROUTE clear: no such one alive on the runner's way") end
     -- And once a try from further in: one sees two hundred yards, the farthest crystals are two
     -- hundred and forty from where he is fetched to, and a Guardian from there came into the
@@ -4400,7 +4551,12 @@ local function lead_inside(obs, foes)
       local by, wide = 0, alone or 40
       -- Behind a wall they count too: fifteen came round a corner to six Drones (24 Dec 15:51).
       local inside = {}
-      for _, u in ipairs(pack) do inside[u.guid] = true end
+      -- Two of his kind who come together are one pack, and he was "alone" with the second nine
+      -- yards from him: 19 dead (25 Dec 15:00:52). Of his kind only he himself is left out.
+      for i, u in ipairs(pack) do
+        inside[u.guid] = true
+        if alone and i > 1 and u.entry == pack[1].entry and not u.dead then by = by + 1 end
+      end
       -- His own kind from forty yards farther, for they walk: the next was 91 yards from him and
       -- coming, he was pulled with it at 88, it was in the fight in twelve seconds, and the two
       -- of them killed all twenty (25 Dec 14:52:24).
@@ -4711,6 +4867,9 @@ local function lead(obs, foes)
   if gone and (#foes == 0 or obs.tick - memory.lost_at > 480) then
     memory.lost_at = nil
     count("wipes")
+    -- The map is loaded anew once we are all outside, every creature with a new id: the one hunted
+    -- on the runner's way is no longer known by his.
+    memory.route_known, memory.route_lost, memory.route_wait, memory.route_far = nil, nil, nil, nil
     set_phase(obs, "lost")
     memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind = nil, nil, nil, nil, nil
     finish(obs, "wipe")
@@ -4940,17 +5099,39 @@ end
 -- so with the boss already dead (Jeklik, 24 Dec 09:01).
 local function embers(obs, foes)
   local e = memory.embers
-  if #foes > 0 or obs.dead or obs.ghost or e and obs.tick < e.tick then memory.embers = nil return false end
+  -- The Plague is carried, not stood in: five steps "off it" took one away from every healer.
+  if #foes > 0 or obs.dead or obs.ghost or e and obs.tick < e.tick or camp.aura(obs.guid, "Plague") then memory.embers = nil return false end
   e = e or { hp = obs.health, turn = place_in(data.members, me) }
   if obs.health < e.hp - obs.max_health * 0.05 then
-    if not e.to and e.hurt and obs.tick - e.hurt <= 16 then
-      e.turn = e.turn + 1
-      e.to, e.by = { x = obs.x + 10 * math.cos(e.turn * 2.4), y = obs.y + 10 * math.sin(e.turn * 2.4), z = obs.z }, obs.tick + 16
-      say(obs, "the ground burns here: off it")
-    end
+    if not e.to and not e.tries and e.hurt and obs.tick - e.hurt <= 16 then e.tries = 0 end
     e.hurt = obs.tick
   end
   e.hp, e.tick, memory.embers = obs.health, obs.tick, e
+  -- Only to where a whole and short way leads, and within a healer's reach if one is about. One way
+  -- is asked for at a time and answered a tick later; eight looked at, and we stay for this time.
+  if e.tries and not e.to then
+    if not e.cand then
+      local healers = {}
+      for _, u in ipairs(allies.list(obs, 60)) do
+        if not u.dead and u.name and data.role[string.lower(u.name)] == "healer" and u.x then healers[#healers + 1] = u end
+      end
+      while not e.cand and e.tries < 8 do
+        e.turn, e.tries = e.turn + 1, e.tries + 1
+        local p = { x = obs.x + 10 * math.cos(e.turn * 2.4), y = obs.y + 10 * math.sin(e.turn * 2.4), z = obs.z }
+        local seen = #healers == 0 or role == "healer"
+        for _, u in ipairs(healers) do if (u.x - p.x) ^ 2 + (u.y - p.y) ^ 2 < 35 ^ 2 then seen = true end end
+        if seen then e.cand = top_ground(obs, p) end
+      end
+    end
+    if not e.cand then e.tries = nil return false end
+    if rawget(wb, "path") then
+      local way, why = wb.path(e.cand.x, e.cand.y, e.cand.z)
+      if not way and why and string.find(why, "planning") then return true end
+      if not way or way.partial or (way.length or 99) > 20 then e.cand = nil return true end
+    end
+    e.to, e.by, e.cand, e.tries = e.cand, obs.tick + 16, nil, nil
+    say(obs, "the ground burns here: off it")
+  end
   if not e.to then return false end
   if near(obs, e.to, 2) or obs.tick > e.by then e.to = nil stand(obs) return false end
   go(obs, e.to)
@@ -5009,7 +5190,7 @@ local function unstick(obs, foes, o)
   local c = k.cand
   if not c then
     k.n = k.n + 1
-    c = { x = obs.x + 10 * math.cos(k.n * 2.4), y = obs.y + 10 * math.sin(k.n * 2.4), z = obs.z }
+    c = top_ground(obs, { x = obs.x + 10 * math.cos(k.n * 2.4), y = obs.y + 10 * math.sin(k.n * 2.4), z = obs.z })
     k.cand, k.asked = c, (k.asked or 0) + 1
   end
   if rawget(wb, "path_from") then
@@ -5204,6 +5385,25 @@ local function follow(obs, foes)
   -- To drink is refused then; to mend and to buff is not.
   local flagged = obs.in_combat
   if flagged and role == "healer" and mend(obs, o) then return end
+  -- The fight over, one near us still sinking: him before the walk to our leader. Two carried a
+  -- Guardian's Plague out of the fight, five hundred every three seconds, and died of it in half a
+  -- minute while all four healers went "to him first" (25 Dec 14:52).
+  if role == "healer" and not flagged then
+    local low
+    for _, u in ipairs(allies.list(obs, 40)) do
+      if not u.dead and (u.health or 0) > 0 and (u.max_health or 0) > 0 and u.health < u.max_health * 0.6 then low = u end
+    end
+    if low then
+      if memory.late_mend ~= low.guid then memory.late_mend = low.guid say(obs, string.format("%s is at %.0f%% after the fight: mended before I go on", low.name or "one of us", 100 * low.health / low.max_health)) end
+      -- Not mend(): that goes to its own tank first, and he is on ahead with our leader.
+      if druid.shape(obs) or obs.casting_spell and obs.casting_spell ~= 0 then return end
+      -- A heal just begun does not show as a cast for a tick or two: not walked out of.
+      local at = memory.late_at
+      if at and obs.tick >= at and obs.tick - at <= 3 then return end
+      if obs.moving then return stand(obs) end
+      if anyone(obs) then memory.late_at = obs.tick return end
+    else memory.late_mend = nil end
+  end
   -- Far behind our leader, with nothing to fight and nobody to raise: to him first, and only there
   -- to drink and to buff. Three stood sixty yards back at some duty, stepped aside every ten
   -- seconds and were waited for at every stop (24 Dec 16:23).
@@ -5706,6 +5906,18 @@ function on_message(peer, text)
   elseif w[1] == "ri" and peer == data.leader and w[2] then wb.invite(proper(w[2]))
   elseif w[1] == "ro" and peer == data.leader then orb.heard(w, memory.now_tick or 0)
   elseif w[1] == "rx" and peer == data.leader then memory.release_told = memory.now_tick or 0
+  elseif w[1] == "rk" and data.role[peer] and tonumber(w[3]) and tonumber(w[4]) then      -- the runner sees a crystal
+    if not (type(memory.called_c) == "table" and memory.called_c.guid == w[2]) then
+      wb.log(string.format("CRYSTAL called by %s at %s %s", peer, w[3], w[4]))
+    end
+    memory.called_c = { guid = w[2], x = tonumber(w[3]), y = tonumber(w[4]), z = tonumber(w[5]), tick = memory.now_tick or 0 }
+  elseif w[1] == "ru" and w[2] then
+    memory.unreached = type(memory.unreached) == "table" and memory.unreached or {}
+    local now, at = memory.now_tick or 0, memory.unreached[w[2]]
+    if not at or now < at or now - at >= 1200 then
+      memory.unreached[w[2]] = memory.now_tick or 0
+      wb.log(string.format("BODY OUT OF REACH %s at %s %s height %s, map %s; %s stands on it at height %s", w[2], w[3] or "?", w[4] or "?", w[5] or "?", w[6] or "?", peer, w[7] or "?"))
+    end
   elseif w[1] == "rg" and leading then
     for _, s in ipairs(here.stops) do
       if s.orb then orb.heard_by_leader(peer, w, s.orb, memory.now_tick or 0, function(t) wb.log(string.format("RAID %.1f %s", memory.now or 0, t)) end) end

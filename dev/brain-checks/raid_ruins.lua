@@ -79,6 +79,52 @@ local function crystal(g, x, d) return { guid = g, entry = 180619, x = x, y = 0,
 memory = {}
 ruins.run(look(1, 0, { objects = { crystal("a", 40, 40), crystal("b", 90, 90) } }), {}, him(30), stop, how("damage"))
 expect(went and went.x == 40 and not used, "the runner goes to the crystal nearest to him", went and went.x)
+do   -- On a long leg nobody passes four fifths of his tank's threat.
+  local was = memory
+  memory = {}
+  local stops, cancels, list = 0, 0, nil
+  local w_stop, w_cancel = rawget(wb, "stop_attack"), rawget(wb, "cancel")
+  rawset(wb, "stop_attack", function() stops = stops + 1 end)
+  rawset(wb, "cancel", function() cancels = cancels + 1 end)
+  local h = how("damage")
+  h.tanked = function(g) return g == "tank" end
+  h.threat = function() return list end
+  h.long = true
+  local function leg(tick, away, mine, target, age, weak)
+    list = mine and { holder = "tank", age = age or 0, { guid = "tank", threat = 1000 }, { guid = "me", threat = mine } } or nil
+    local o = { guid = "me", tick = tick, x = 0, y = 0, z = 0, attacking = true, casting_spell = 5 }
+    return ruins.over(o, { guid = "boss", x = 0, y = 0, z = 0, target = target or "tank" }, { guid = "n", x = away, y = 0, z = 0 }, weak or 30, h)
+  end
+  expect(not leg(10, 100, 950), "a short leg: nobody is held")
+  expect(leg(11, 180, 950) and stops == 1 and cancels == 1, "a long one, over four fifths: stops, cast and all", stops)
+  expect(not leg(12, 170, 700), "under it: strikes")
+  expect(leg(13, 60, 950, nil, nil, 0), "still held in the gap at its end, sixty yards off")
+  expect(not leg(14, 60, 950, "mage"), "at one who is no tank: that is the other rule's")
+  expect(not leg(15, 60, 950, nil, 9) and not leg(16, 60), "an old list, or none: nobody is held")
+  expect(not leg(17, 38, 950) and not leg(18, 60, 950), "within forty yards of the next it is over")
+  memory, h.long = {}, false
+  expect(not leg(20, 180, 950), "the half that does not try it: nobody is held on a long leg")
+  -- From his waking.
+  local up = { guid = "boss", x = 0, y = 0, z = 0, target = "tank", in_combat = true, health = 1000, max_health = 1000 }
+  local function open(tick, mine, weak)
+    list = { holder = "tank", age = 0, { guid = "tank", threat = 1000 }, { guid = "me", threat = mine } }
+    return ruins.over({ guid = "me", tick = tick, x = 0, y = 0, z = 0 }, up, nil, weak, h)
+  end
+  memory = {}
+  expect(ruins.early({ tick = 100 }, up) and ruins.early({ tick = 119 }, up) and not ruins.early({ tick = 120 }, up), "his first five seconds")
+  expect(open(121, 950, 0) and not open(122, 700, 0), "then the same measure, until he is weak")
+  expect(not open(123, 950, 30) and not open(124, 950, 0), "and no longer")
+  memory = {}
+  up.health = 900
+  expect(not ruins.early({ tick = 100 }, up), "who comes late counts no waking")
+  wb.stop_attack, wb.cancel, memory = w_stop, w_cancel, was
+end
+do
+  local h, called = how("damage"), nil
+  h.call = function(c) called = c.guid end
+  ruins.run(look(2, 39, { objects = { crystal("a", 40, 1) } }), {}, him(10), stop, h)
+  expect(called == "a", "the runner calls the crystal it sees", called)
+end
 ruins.run(look(2, 39, { objects = { crystal("a", 40, 1) } }), {}, him(10), stop, how("damage"))
 expect(not used, "not used while he is thirty yards off", used)
 ruins.run(look(3, 39, { objects = { crystal("a", 40, 1) } }), {}, him(35), stop, how("damage"))
@@ -122,6 +168,23 @@ do
   memory = {}
   expect(not at(450, 35, 12), "well, with him beside it, the runner waits for eight seconds")
   expect(at(451, 35, 12, 600) == "a", "hurt, it does not wait")
+  -- Struck down already, he is not taken for faster than three yards a second.
+  memory = {}
+  local burst
+  for i = 0, 12 do burst = burst or at(470 + i, i * 2 - 26, 3) end
+  expect(not burst, "a burst from sixty-six yards to forty-two: not used yet", burst)
+  for i = 13, 17 do burst = burst or at(470 + i, i * 2 - 26, 3) end
+  expect(burst == "a", "but from thirty-two", burst)
+  -- None is begun with his stomp due in its five seconds.
+  local function stomped(ago) memory = {} memory.stomp = { guid = "boss", seen = 459, at = 460 - ago * 4 } end
+  stomped(27)
+  expect(not at(460, 35, 6), "a stomp in three seconds: the crystal waits for it")
+  stomped(1)
+  expect(at(460, 35, 6) == "a", "the stomp past, it is used")
+  stomped(21)
+  expect(at(460, 35, 12) == "a", "due while the weakness ends: it is used before")
+  stomped(10)
+  expect(not at(460, 35, 12), "far from a stomp it waits as ever")
   memory, pressed, spells["Aspect of the Cheetah"] = {}, nil, 5118
   ruins.run(look(460, 0, { objects = { crystal("a", 60, 60) } }), {}, him(-30, { target = "other" }), stop, how("damage"))
   expect(pressed == "Aspect of the Cheetah ", "a hunter runs by the Cheetah", pressed)
@@ -142,6 +205,26 @@ do
   expect((at(601, "b", -130, 9) or 0) > 40, "used thirty yards ahead of him, he is still led to where it stood", went and went.x)
   expect(at(610, "b", -130, 36) == nil, "and is held beside it", went and went.x)
   expect((at(640, "b", -130, 36) or 0) < -130, "and when it has worked, on to the next", went and went.x)
+  memory = {}
+  at(650, "a", 40, -17)
+  expect((at(651, "b", -130, -16) or 0) > 40, "used with him fifty-six yards off and coming, he is led on to it", went and went.x)
+  -- The next one out of everybody's sight: the first is known for used all the same.
+  local function none(tick, bx)
+    went = nil
+    ruins.run(look(tick, bx + 2, { class = 1, objects = {} }), {}, him(bx, { target = "me", distance = 2 }), stop, w)
+    return went and went.x
+  end
+  memory = {}
+  at(700, "a", 40, 12)
+  memory = { called_c = { guid = "c", x = 190, y = 0, z = 0, tick = 720 } }
+  expect((none(721, 36) or 0) > 190, "none in sight, but called by the runner: led there", went and went.x)
+  memory = { called_c = { guid = "c", x = 60, y = 0, z = 0, tick = 720 } }
+  none(721, 36)
+  expect(memory.called_c == nil, "called, near, and not to be seen: it is used")
+  memory = {}
+  at(700, "a", 40, 12)
+  expect((none(701, 13) or 0) > 40, "gone with no other in sight: led to where it stood", went and went.x)
+  expect(none(710, 36) == nil, "and held there too", went and went.x)
   auras.boss = keep
 end
 -- His other tanks strike him until the walk is due; then from just ahead of him.
@@ -172,6 +255,17 @@ do
   expect(find(g("far", -8900, 1500)) == nil, "one far off every way is not")
   expect(find(g("dead", -9330, 1900, { dead = true }), g("other", -9330, 1900, { entry = 1 })) == nil, "nor one dead, nor one of another kind")
   expect(find(g("two", -9250, 1830), g("one", -9350, 1910)) == "one", "the nearest first")
+  -- Once on the way, wanted until dead: out of sight it is looked for, off the way it is still wanted.
+  local known = {}
+  local function hunt(tick, ...) me.tick = tick local u, l = ruins.hunted(me, { ... }, function(v) return v.entry == 15355 end, known) return u and u.guid, l and l.guid end
+  expect(hunt(1, g("walks", -9330, 1900)) == "walks", "one on the way is hunted")
+  local here, gone = hunt(2)
+  expect(not here and gone == "walks", "out of sight it is not forgotten", gone)
+  expect(hunt(3, g("walks", -8900, 1500), g("other", -8900, 1500)) == "walks", "off the way it is hunted still, and no other")
+  local _, off = ruins.hunted(me, { g("walks", -8900, 1500) }, function() return false end, known)
+  expect(not off, "in sight and let be for a while, it is not lost", off and off.guid)
+  here, gone = hunt(4, g("walks", -8900, 1500, { dead = true }))
+  expect(not here and not gone, "dead, it is done with", gone)
 end
 -- In long strides: once gone, on until he is near, so that a whole heal fits before the next walk.
 do
@@ -217,16 +311,61 @@ do
   at(1000, 15, nil, nil, { health = 1000 })      -- awake: the first is thirty seconds off
   for t = 1050, 1100, 50 do expect(at(t, 15) == nil, "long before a stomp nobody steps out", went and went.x) end
   expect((at(1110, 15) or 0) >= 3 + 23, "before it comes a healer steps out of its reach", went and went.x)
-  expect(at(1110, 25) == nil, "one outside it stands", went and went.x)
+  expect(at(1110, 30) == nil, "one outside it stands", went and went.x)
   expect(at(1111, 15, "tank", { class = 1 }) == nil or went.x < 26, "a tank stays with him", went and went.x)
   expect(at(1112, 15, nil, { casting_spell = 25314 }) == nil, "a heal in hand is finished first", went and went.x)
   expect(at(1113, 38) == nil, "and nobody walks after him into it", went and went.x)
+  said = nil
+  at(1119, 21)
+  expect(said and string.find(said, "STOMP due: he is 21 yards", 1, true), "as it is due, one who set off says how far they came", said)
   casts = { { spell = 25188, went = true, ago = 0.5 } }
   expect(at(1126, 15) == nil, "when it has come they stay again", went and went.x)
   casts = {}
   expect(at(1190, 15) == nil, "counted from the one seen", went and went.x)
   expect((at(1234, 15) or 0) >= 26, "and out before the next", went and went.x)
+  -- In his Strength: eight seconds before it, and the other tanks and the blades as well.
+  auras.boss = {}
+  memory = {}
+  at(3000, 30, nil, nil, { health = 1000 })
+  expect((at(3060, 18, "damage", { class = 4 }) or 0) >= 26, "a blade stands off outside it", went and went.x)
+  expect(at(3080, 15) == nil, "ten seconds before it a healer stays", went and went.x)
+  expect((at(3092, 15) or 0) >= 26, "in his Strength out of its reach seven seconds before it", went and went.x)
+  expect((at(3093, 15, "tank", { class = 1 }) or 0) >= 26, "the other tanks as well", went and went.x)
+  casts = { { spell = 25188, went = true, ago = 0.5 } }
+  at(3122, 30)
+  casts = {}
+  expect(at(3126, 18, "damage", { class = 4 }) == nil, "but nearer just after one", went and went.x)
   wb.casts, auras.boss = nil, keep
+end
+-- His winds stun the one he looks at: freed at once by one who can, and not again within two minutes.
+do
+  memory = {}
+  local racial = "Every Man for Himself"
+  spells[racial] = 59752
+  local freed, lines
+  local function at(tick, on, target)
+    local w = how("tank", true) w.me = "maldan"
+    lines, freed = {}, false
+    w.say = function(t) lines[#lines + 1] = t end
+    auras.me = on and { { spell = 25189, name = "Enveloping Winds", remaining = 9 } } or {}
+    pressed = nil
+    local press = inc["dungeon/camp"].press
+    inc["dungeon/camp"].press = function(_, n) if n == racial then freed = true end return true end
+    ruins.run(look(tick, 3, { class = 1 }), {}, him(0, { target = target or "me", distance = 3 }), stop, w)
+    inc["dungeon/camp"].press = press
+    return freed
+  end
+  expect(not at(5000, false), "no winds, nothing pressed")
+  expect(at(5001, true) and string.find(table.concat(lines, "|"), "WINDS on me, and he looks at me", 1, true), "stunned with him looking at us: freed", table.concat(lines, "|"))
+  expect(not at(5002, true), "once")
+  at(5010, false)
+  expect(string.find(table.concat(lines, "|"), "WINDS off me after", 1, true), "and how long it held is told", table.concat(lines, "|"))
+  expect(not at(5100, true), "not again within two minutes")
+  at(5110, false)
+  expect(at(5500, true), "after them again")
+  memory = {}
+  expect(not at(6000, true, "other"), "kept while he looks at another")
+  spells[racial], auras.me = nil, nil
 end
 -- A mage's Arcane Missiles are a channel: neither a step nor another press for five seconds.
 do

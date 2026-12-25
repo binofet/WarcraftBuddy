@@ -31,11 +31,20 @@ end
 -- Refused three times from on top of it: nobody tries that body again.
 function M.refused(guid) return memory.raise_refused ~= nil and (memory.raise_refused[guid] or 0) >= 3 end
 
+-- On the body by the ground's measure too: one lay 2.75 yards under our feet, through the floor,
+-- and by the straight line nobody was ever on it (25 Dec 14:52).
+local function on(obs, u)
+  return u.distance <= 2.5 or u.x ~= nil and obs.x ~= nil and u.distance < 12 and (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 <= 2.5 ^ 2
+end
 function M.run(obs, own)
   local spell = SPELL[obs.class]
   if not spell or obs.in_combat or not camp.known(spell) then return false end
   local dead = {}
-  for _, u in ipairs(allies.list(obs, M.reach or 60)) do if u.dead and not M.other_floor(obs, u) then dead[#dead + 1] = u end end
+  for _, u in ipairs(allies.list(obs, M.reach or 60)) do
+    -- Up again: what was refused on that body does not count for the next.
+    if not u.dead and memory.raise_refused then memory.raise_refused[u.guid] = nil end
+    if u.dead and not M.other_floor(obs, u) then dead[#dead + 1] = u end
+  end
   if #dead == 0 then return false end
   table.sort(dead, function(a, b) return a.guid < b.guid end)
   memory.raised, memory.hidden = memory.raised or {}, memory.hidden or {}
@@ -47,10 +56,11 @@ function M.run(obs, own)
     -- Refused on the body itself, three times: said, and that one is left to release (M.refused).
     -- A priest pressed it from 4.6 yards for seventeen minutes, refused each time (25 Dec 00:23).
     for _, u in ipairs(dead) do
-      if u.guid == one and u.distance <= 2.5 then
+      if u.guid == one and on(obs, u) then
         memory.raise_refused = memory.raise_refused or {}
         local n = (memory.raise_refused[one] or 0) + 1
         memory.raise_refused[one] = n
+        if n == 3 and M.told then M.told(obs, u) end
         if n == 3 then wb.log(string.format("RAISE refused three times on the body of %s: it must release", u.name or "one of us")) end
       end
     end
@@ -77,7 +87,7 @@ function M.run(obs, own)
         return true
       end
       -- Onto the body itself: five yards off, over an edge, is out of sight still.
-      if hidden[u.guid] and obs.tick >= hidden[u.guid] and obs.tick - hidden[u.guid] < 240 and u.distance > 2 then
+      if hidden[u.guid] and obs.tick >= hidden[u.guid] and obs.tick - hidden[u.guid] < 240 and u.distance > 2 and not on(obs, u) then
         if not obs.moving then wb.approach(u.guid, 1) end
         return true
       end
