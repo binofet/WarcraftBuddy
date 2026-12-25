@@ -2035,7 +2035,32 @@ end
 -- the Horde five at 30, 2026-12-25 05:51:54: the priest and the hunter dead
 -- on the same tick 27 seconds into the fight, the mage 17 seconds on, a
 -- wipe.) Straight away from the caster, five yards past the reach.
-local function off_blast(obs, foes)
+local function off_blast(obs, foes, member)
+  -- A foe spinning (field.spinning: an aura that strikes all within a few
+  -- yards every second or two): everyone but the tank steps out past its
+  -- reach and stays out until the aura is gone; the ranged go on from
+  -- there, the melee wait. The tank stays on it: nobody else is to be
+  -- looked at when it stops. (Herod's Whirlwind, the Armory, 2026-12-25
+  -- 07:32:05 to 07:32:09: priest, mage, warlock and rogue dead in four
+  -- seconds beside him.) Here and not in a function of its own: this
+  -- file's main part is at Lua's 200 local names.
+  local spinner, spin = nil, nil
+  if member then spinner, spin = field.spinning(obs, foes) end
+  if spinner then
+    local gap = field.gap(obs, spinner)
+    if gap < spin.reach + 4 then
+      if memory.spin_said ~= spinner.guid or type(memory.spin_at) ~= "number" or obs.tick - memory.spin_at > 60 or obs.tick < memory.spin_at then
+        say(obs, string.format("out of %s's %s: it strikes all within %.0f yards, we are %.0f off", spinner.name or "?", tostring(spin.name or "spin"), spin.reach, gap))
+      end
+      memory.spin_said, memory.spin_at = spinner.guid, obs.tick
+      local dx, dy = obs.x - spinner.x, obs.y - spinner.y
+      local d = math.sqrt(dx * dx + dy * dy)
+      if d < 0.5 then dx, dy, d = 1, 0, 1 end
+      go(obs, { x = spinner.x + dx / d * (spin.reach + 6), y = spinner.y + dy / d * (spin.reach + 6), z = obs.z }, "out of a spin")
+      return true
+    end
+    if MELEE[obs.class] then memory.waited = obs.tick return true end   -- out of it: the melee wait for its end
+  end
   if type(obs.max_health) ~= "number" or obs.max_health <= 0 then return false end
   local from, fact, most
   for _, u in ipairs(foes or {}) do
@@ -2312,7 +2337,7 @@ end
 
 local function member_fight(obs, foes, role, orders)
   if off_planted(obs) then return end
-  if off_blast(obs, foes) then return end
+  if off_blast(obs, foes, true) then return end
   -- Our rogue, seen going in to Sap: back to the tank at once, who comes to
   -- meet us (Thrall, after dga run 13: four on Degbel 27-38 yards from the
   -- tank, twice). Twenty seconds at most; not when the Sap held.

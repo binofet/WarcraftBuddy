@@ -75,6 +75,7 @@ check "a heal out of sight: four seconds of walking up to the tank" "$here/heal_
 check "a target behind a wall: a few presses, a walk in, never twelve minutes of refusals" "$here/sight_stall.lua"
 check "an effect gone from a target twice before its time: not pressed on it again" "$here/fell_off.lua"
 check "melee and pets never follow an enemy more than 25 yards from the tank" "$here/melee_leash.lua"
+check "a spinning foe: everyone but the tank steps out, and the fight is not over while it spins" "$here/spin.lua"
 check "members keep to where we fight: not after one 20 yards out; a ranged one finishes one nearly dead" "$here/member_anchor.lua"
 check "the instance table: every entry whole, RFK and the Stockade added" "$here/instances_data.lua"
 check "escort: the leader's invitation only, his fights, keeping up, standing by" "$here/escort.lua"
