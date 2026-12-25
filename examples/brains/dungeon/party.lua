@@ -1078,7 +1078,12 @@ local function through(obs, door, back, why)
   -- there was never "at the door": the Alliance 61s' priest and warlock at
   -- the Ramparts' exit, 2026-12-25 09:00:30 to 09:05: 5.8 yards from it,
   -- not taken out, no step back, four and a half minutes).
-  if near(obs, door, 3) or (not obs.moving and near(obs, door, 8)) then
+  -- Not counted while we step back: where `back` is itself within eight yards
+  -- of the door the step back renewed itself every tick, for good (dg4a, the
+  -- Stockade's meeting place, four yards from its door, 2026-12-25 13:35:01).
+  if type(memory.step_back) == "number" and obs.tick < memory.step_back then
+    memory.in_door = 0
+  elseif near(obs, door, 3) or (not obs.moving and near(obs, door, 8)) then
     memory.in_door = (type(memory.in_door) == "number" and memory.in_door or 0) + 1
     if memory.in_door > 20 then
       if type(memory.step_back) ~= "number" or memory.step_back < obs.tick then
@@ -5230,7 +5235,10 @@ local function clear(obs, foes, goal)
   -- members back, and "leave" sent them off again: dgh after Skum and dga
   -- after VanCleef, 1300-1500-yard walks to the exit and back, ten minutes
   -- of a run (08:14, 06:28-06:38).
-  if why and not stop and not party.once and string.find(why, " far$") then why = nil end
+  -- One through the door already ("elsewhere") is out, where we all go: dg4a,
+  -- the Stockade cleared, "waiting: delzin elsewhere" two yards from the
+  -- exit with three outside, 2026-12-25 13:35:55.
+  if why and not stop and not party.once and (string.find(why, " far$") or string.find(why, " elsewhere$")) then why = nil end
   if why then
     memory.tick_kind, memory.wait_why = whole and "wait busy" or wait_kind(why), why
     memory.waited = obs.tick 
