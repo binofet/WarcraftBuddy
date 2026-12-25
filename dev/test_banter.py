@@ -489,5 +489,28 @@ write(p, 'Maga: level 20 -> 21')
 p.tick(1010)
 expect(len(p.asked) == 2 and len(said(p)) == 1, 'an answer is held back when a fight began while it was written', (len(p.asked), said(p)))
 
+# The policies' longer death line, and a boss killed after the leader fell: no "over" line comes, and another client saw the boss die.
+for tail in (': by Archmage Arugal (level 21, 1 yards); the leader 4 yards off', ': nothing hostile seen within sixty yards'):
+    e = B.parse('01:02:03.004 INF Heala: lua: DG 55.0 died' + tail, M)
+    expect(e and e['kind'] == 'died' and e['fact'] == 'Heala just died.', 'a death told with what killed it is a death', e)
+e = B.parse('01:02:03.004 INF Tanka: lua: DG 55.0 boss down Archmage Arugal (seen by maga)', M)
+expect(e and e['boss'] == 'Archmage Arugal', 'who saw a boss die is no part of its name', e)
+p = party(); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 fight 4 size=1 of 1 plan=hold first=Archmage Arugal healer=100%',
+      'Heala: lua: DG 97.0 died: by Archmage Arugal (level 21, 1 yards); the leader 4 yards off',
+      'Tanka: lua: DG 115.0 died: by Archmage Arugal (level 21, 2 yards)',
+      'Tanka: lua: DG 138.0 boss down Archmage Arugal (seen by maga)')
+p.tick(1010)
+p.tick(1320)
+text = p.asked and p.asked[0][3][1]['content']
+expect(text and 'Died in the fight it happened in: Heala, Tanka.' in text and '78 seconds into the fight' in text and 'Nobody died' not in text, 'the dead of a fight the leader did not see the end of are told with its boss', text)
+p = party(); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 fight 4 size=2 of 2 plan=hold first=Thing healer=100%', 'Roga: lua: DG 61.0 died: by Thing (level 20, 1 yards)',
+      'Tanka: lua: DG 70.0 boss down Hamhock', 'Tanka: lua: DG 71.0 fight 4 over seconds=11.0 hp=0.90 most=2')
+p.tick(1010)
+p.tick(1020)
+text = p.asked and p.asked[0][3][1]['content']
+expect(text and 'Died in it: Roga.' in text and 'Nobody died' not in text, 'and "nobody died" is not said over the longer line', text)
+
 if bad:
     raise SystemExit('%d wrong' % bad)
