@@ -1026,7 +1026,12 @@ local function specials(obs, foes)
     memory.raging = memory.raging or obs.tick
     local turn = 0
     for i, name in ipairs(data.members) do if name == me then turn = math.floor((i - 1) / 5) end end   -- no five has two hunters
-    if obs.tick - memory.raging >= turn * 2 and raging.distance < 34 and camp.press(obs, "Tranquilizing Shot", raging.guid) then return true end
+    -- Turned to her first: both hunters' shots were refused (reason 134), she at 2.0 and 2.2
+    -- radians off the way they faced, and she raged from 20% to 3% (25 Dec 07:18).
+    if obs.tick - memory.raging >= turn * 2 and raging.distance < 34 then
+      if rawget(wb, "face_unit") then wb.face_unit(raging.guid) end
+      if camp.press(obs, "Tranquilizing Shot", raging.guid) then return true end
+    end
   end
   if obs.class == 7 and camp.known("Tremor Totem") and not (memory.tremor and obs.tick >= memory.tremor and obs.tick - memory.tremor < 240) then
     for _, u in ipairs(foes) do
