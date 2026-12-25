@@ -195,6 +195,35 @@ do
   expect(travel.flying(o(t)) == false and has("never left the ground") and #flights == 1 and me.x > 150, "twenty seconds still: let go and said, no second try, the walk goes on", me.x)
 end
 
+-- A client with wb.flying(): believed aloft, and its no after a yes is the
+-- landing at once; a flag that never says yes leaves it to the place rule.
+for _, case in ipairs({ "true aloft", "never true" }) do
+  setup({ [2] = true, [4] = true })
+  t = 1000
+  me.x, me.y = 60, 0
+  rawset(wb, "flying", function() return case == "true aloft" and world.air ~= nil end)
+  goal = { map = 0, x = 3100, y = 0, z = 0 }
+  for _ = 1, 40 do travel.to(o(t), goal, 5) world_tick() t = t + 1 if #flights > 0 then break end end
+  local down, was_up
+  for _ = 1, 200 do
+    travel.to(o(t), goal, 5) world_tick() t = t + 1
+    if world.air then was_up = true elseif was_up and not down then down = t end
+    if has("flight: set down") then break end
+  end
+  if case == "true aloft" then
+    expect(has("(wb.flying read true aloft)") and t - down <= 3, "wb.flying true aloft: its no is the landing, within a tick or two", t - down)
+  else
+    expect(has("(wb.flying never read true)") and t - down >= 18, "wb.flying never true: the place rule sets us down after five seconds, and says so", t - down)
+  end
+  expect(#flights == 1 and run(goal, 400) == "there", case .. ": the rest walked")
+end
+do
+  setup({ [4] = true })
+  t = 1000
+  rawset(wb, "flying", function() return true end)
+  expect(travel.flying(o(t)) == true and travel.to(o(t), { map = 0, x = 500, y = 0, z = 0 }, 5) == "going" and moves == 0, "aloft by the flag with no flight of ours on record (a reload in the air): nothing pressed", moves)
+end
+
 -- No place we know near the goal: walked.
 setup({ [2] = true, [4] = true })
 t = 1000
