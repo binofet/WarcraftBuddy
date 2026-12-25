@@ -2413,10 +2413,7 @@ local function off_blast(obs, foes, member)
         say(obs, string.format("out of %s's %s: it strikes all within %.0f yards, we are %.0f off", spinner.name or "?", tostring(spin.name or "spin"), spin.reach, gap))
       end
       memory.spin_said, memory.spin_at = spinner.guid, obs.tick
-      local dx, dy = obs.x - spinner.x, obs.y - spinner.y
-      local d = math.sqrt(dx * dx + dy * dy)
-      if d < 0.5 then dx, dy, d = 1, 0, 1 end
-      go(obs, { x = spinner.x + dx / d * (spin.reach + 6), y = spinner.y + dy / d * (spin.reach + 6), z = obs.z }, "out of a spin")
+      go(obs, include("circle").place(obs, spinner, spin.reach + 6, party and party[1]), "out of a spin")   -- round it, not off with it
       return true
     end
     if MELEE[obs.class] then memory.waited = obs.tick return true end   -- out of it: the melee wait for its end
