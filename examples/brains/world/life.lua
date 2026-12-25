@@ -643,6 +643,11 @@ local function leave_by_orb(obs, side, walk)
   local s = memory.life
   if obs.map ~= ORB.map then s.orb_at, s.orb_failed, s.orb_said = nil, nil, nil end    -- Each trip afresh (Dunnus, hearthed back).
   if s.orb_failed or obs.in_combat or not outgrown(obs, side) then return false end
+  -- The orb is the Horde's. Draenei past 20 (no town of theirs is left on that
+  -- map) walked for it from their islands, at the sea, for hours, and nothing
+  -- after this in the tick had a turn: 84 characters, one of them 56,829 of
+  -- 80,160 ticks (25 Dec).
+  if (side.faction or travel.side and travel.side(obs)) == "alliance" then return false end
   if not s.orb_said then s.orb_said = true wb.log("no town here for us: to the orb in Silvermoon") end
   local d = math.sqrt((ORB.x - obs.x) ^ 2 + (ORB.y - obs.y) ^ 2)
   if d > 6 then return walk(obs, ORB, 4) == "going" end
@@ -1458,6 +1463,7 @@ local function leave_zone(obs, side)
   return false
 end
 M.leave_zone = leave_zone   -- for dev/brain-checks/leave_zone.lua
+M.leave_by_orb = leave_by_orb   -- for dev/brain-checks/orb.lua
 
 -- With `calm` (just off a ride) a town where ours saw an enemy player this
 -- hour comes after every other; not in general, or all would pace between two.
