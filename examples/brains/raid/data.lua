@@ -355,7 +355,10 @@ M.instances = {
     },
   },
   aq = {
-    name = "Ruins of Ahn'Qiraj", map = 509, aura = {}, thrifty = true, apart = true,      -- apart: every pack is fought back where we came from, packs on their rounds joined three fights of four
+    name = "Ruins of Ahn'Qiraj", map = 509, aura = {}, thrifty = true,
+    -- Ossirian's field, where the Anubisath Guardians walk: fought on the ramp we came up by.
+    open = { { x = -9320.0, y = 1920.0, wide = 130, anchor = { x = -9152.0, y = 2090.7, z = 47.0 } } },
+    apart = true,      -- apart: every pack is fought back where we came from, packs on their rounds joined three fights of four
     outside = { map = 1, door = { x = -8424.9, y = 1508.7, z = 32.0 }, meet = { x = -8405.0, y = 1494.0, z = 24.7 } },
     arrive = { x = -8446.6, y = 1522.8, z = 31.9 }, exit = { x = -8419.6, y = 1504.3, z = 31.7 },
     stops = {

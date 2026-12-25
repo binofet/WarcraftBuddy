@@ -3304,7 +3304,19 @@ local function lead_inside(obs, foes)
       -- Eighty yards for one who must be alone: at forty, a second and a third Guardian walked into
       -- the fight after 31 and 107 seconds, three times running (24 Dec 17:31, 17:44, 17:54).
       local yards = (by > 0 or alone or here.apart) and (alone and 80 or APART) or 0
-      if yards > 0 or ranged ~= RANGED_BACK then
+      -- Open ground that others walk (`open` in data.lua): whatever is pulled on it is fought at
+      -- its one fixed place off it, however far, and that place does not move as kills are made.
+      -- "Back along our trail" moved with us: deep in the Guardians' field it lay in the field,
+      -- and a second Guardian walked into every fight there (24 Dec, four wipes).
+      local home
+      for _, f in ipairs(here.open or {}) do
+        if (pack[1].x - f.x) ^ 2 + (pack[1].y - f.y) ^ 2 < f.wide ^ 2 then home = f.anchor end
+      end
+      if home then
+        local d = math.sqrt((pack[1].x - home.x) ^ 2 + (pack[1].y - home.y) ^ 2)
+        memory.anchor, memory.behind = home, ranged > 0 and ruins.beyond(pack[1], home, ranged) or home
+        say(obs, string.format("%s stands on open ground: fought at our place off it, %.0f yards back, the others %d behind", pack[1].name or "it", d, ranged))
+      elseif yards > 0 or ranged ~= RANGED_BACK then
         local spot = yards > 0 and field.back(obs, yards)
         if not spot then spot, yards = memory.anchor, 0 end
         memory.anchor, memory.behind = spot, ranged > 0 and field.back(obs, yards + ranged) or spot
