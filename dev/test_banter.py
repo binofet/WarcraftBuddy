@@ -2,6 +2,7 @@
 """Checks of tools/wb_banter.py with a made-up party, log and model: events from log lines only, silence in a
 fight and behind the switch, the rate cap, no line twice, nothing sent but party chat and emotes.
 Run: python3 -B dev/test_banter.py"""
+import contextlib, io
 import json, os, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
@@ -203,7 +204,17 @@ p.tick(1010)
 q = B.Party(p.cfg, 'p', {'log': p.logf, 'members': NAMES})
 expect(q.led['chars']['Roga'].get('deaths') == 1 and q.led['bosses'] == ['Hamhock'] and len(q.led['said']) == 3, 'the ledger survives a restart', q.led)
 q.ctl = p.ctl
-expect('has died 1 time' in q.persona('Roga') and 'Hamhock' in q.persona('Roga') and 'rogue' in q.persona('Roga'), 'the persona tells class and what was lived', q.persona('Roga'))
+expect('has died 1 time' in q.persona('Roga') and 'rogue' in q.persona('Roga'), 'the persona tells class and what was lived', q.persona('Roga'))
+expect('Hamhock' in p.persona('Roga') and 'Hamhock' not in q.persona('Roga'), 'a boss is told while the tool has watched its run, and not after a restart, when the run it fell in is unknown', (p.persona('Roga'), q.persona('Roga')))
+write(p, 'Tanka: lua: DG 62.0 run 1 end wc seconds=600 pulls=9 kills=9 bosses=1 gap=1 deaths=1 wipes=0')
+p.tick(1100)
+expect('Hamhock' not in p.persona('Roga') and p.led['bosses'] == ['Hamhock'], 'an earlier run\'s boss is not told in the next run', p.persona('Roga'))
+p = party(answers=['Hamhock is down and my mana is gone.', 'SILENT']); p.tick(1000); p.mana = 100
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+out = io.StringIO()
+with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+    p.tick(1010)
+expect('(given:' in out.getvalue() and 'mana nearly empty)' in out.getvalue(), 'a said line about mana is logged with the mana it was given', out.getvalue())
 open(p.book, 'w').write('[1, 2]')
 q = B.Party(p.cfg, 'p', {'log': p.logf, 'members': NAMES})
 expect(q.led['said'] == [] and q.led['chars'] == {}, 'a ledger of another shape starts a new one')
