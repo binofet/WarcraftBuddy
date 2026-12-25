@@ -1224,6 +1224,26 @@ local function recover(obs)
   end
   died.seen = obs.tick
   if died.by == true then died.healer = true end   -- the body lies by one far above us: not walked back to
+  -- The body lies far from where the party now is (more than 500 yards
+  -- from us, most of the living of ours within 150 of us): up at the spirit
+  -- healer, not a walk back alone to where we died. (The Alliance five's
+  -- priest, 2026-12-25 08:44:55: the party placed at the Monastery, her
+  -- body 1,800 yards back in the Alterac Mountains among what killed her,
+  -- and her ghost set off for it.) Outside an instance; not the owner's party.
+  if not died.healer and here and obs.map ~= here.map and not party.escort and obs.corpse and obs.corpse.same_map and
+     type(obs.corpse.distance) == "number" and obs.corpse.distance > 500 then
+    local with_us, living = 0, 0
+    for _, m in ipairs(obs.party) do
+      if m.online ~= false and not m.dead then
+        living = living + 1
+        if type(m.distance) == "number" and m.distance < 150 then with_us = with_us + 1 end
+      end
+    end
+    if living > 0 and with_us * 2 > living then
+      died.healer = true
+      say(obs, string.format("the body lies %.0f yards off and %d of ours stand here: up at the spirit healer, no walk back alone", obs.corpse.distance, with_us))
+    end
+  end
   if died.healer then
     for _, unit in ipairs(obs.units) do
       if unit.spirit_healer then

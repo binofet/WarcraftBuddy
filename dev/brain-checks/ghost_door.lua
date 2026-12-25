@@ -74,4 +74,46 @@ do
   local ok, err = pcall(scene, { died_map = 543, ticks = 200, shape = true })
   expect(ok, "knock marks of another shape: no error", tostring(err))
 end
+-- A ghost outside whose body lies far off while the party stands by it: the spirit healer, said once; with the
+-- body near, or the party not here, the walk to the body as ever.
+do
+  local asked, went, lines
+  local function far(corpse_gap, party_gap, shape)
+    asked, went, lines = 0, {}, {}
+    for k in pairs(inc) do inc[k] = nil end
+    wb = setmetatable({ name = "Degmir", log = function(s) lines[#lines + 1] = s end,
+      move_to = function(x, y, z) went[#went + 1] = { x = x, y = y } return true end, spirit_healer = function() asked = asked + 1 end,
+      spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+      spawns = function(entry) return entry == 6491 and { { x = 2800, y = -700, z = 100 } } or {} end }, { __index = function() return none end })
+    memory = { shop = false }
+    assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+    on_input("instance smarm")
+    memory.woke = "used"
+    memory.died = { tick = 1, map = 0, healer = shape }
+    for tick = 2, 40 do
+      memory.now = tick / 4
+      decide({ tick = tick, time = tick / 4, guid = "000000000000015C", map = 0, x = 2793, y = -690, z = 100, facing = 0, health = 1, max_health = 910,
+               power = 0, max_power = 900, power_type = 0, level = 33, class = 5, money = 1000, free_slots = 20, items = {}, units = {}, objects = {},
+               errands = {}, presses = {}, auras = {}, in_combat = false, moving = false, move_remaining = 0, dead = true, ghost = true,
+               corpse = { x = 2793 - corpse_gap, y = -690, z = 100, distance = corpse_gap, same_map = true, wait = 0 },
+               party = { { name = "Degdan", guid = "000000000000015B", online = true, in_view = party_gap < 100, health = 900, max_health = 1449, power = 0,
+                           max_power = 100, power_type = 1, dead = false, distance = party_gap, level = 32 },
+                         { name = "Degzan", guid = "000000000000015D", online = true, in_view = party_gap < 100, health = 900, max_health = 1057, power = 900,
+                           max_power = 900, power_type = 0, dead = false, distance = party_gap, level = 33 } } })
+    end
+    local n = 0
+    for _, l in ipairs(lines) do if string.find(l, "up at the spirit healer, no walk back alone", 1, true) then n = n + 1 end end
+    local to_healer = 0
+    for _, m in ipairs(went) do if m.x == 2800 then to_healer = to_healer + 1 end end
+    return n, to_healer
+  end
+  local n, h = far(1800, 70)
+  expect(n == 1 and h > 0, "the body 1,800 yards off, the party by us: to the spirit healer, said once", n .. " " .. h)
+  n, h = far(300, 70)
+  expect(n == 0 and h == 0, "the body 300 yards off: the walk to it as ever", n .. " " .. h)
+  n, h = far(1800, 1700)
+  expect(n == 0 and h == 0, "the body far and the party far too (by the body): the walk to it as ever", n .. " " .. h)
+  local ok, err = pcall(far, 1800, 70, "x")
+  expect(ok, "a healer mark of another shape: no error", tostring(err))
+end
 if bad > 0 then error("failed: " .. bad) end
