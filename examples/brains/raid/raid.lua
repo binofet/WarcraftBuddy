@@ -2128,6 +2128,21 @@ local function air_note(obs, boss, text)
   memory.air_said = key
   wb.log(string.format("AIR %s %.0f%%: %s", boss.name or "the boss", boss.health / math.max(boss.max_health, 1) * 100, text))
 end
+-- What that line says of being on her is what has happened, not what is meant: "on her" only when
+-- a press that carries twenty yards has launched these eight seconds. Five wrote "on her" and
+-- pressed nothing at her, and it cost a try (25 Dec 02:09).
+local function air_fact(obs)
+  local why
+  for _, p in ipairs(obs.presses or {}) do
+    if (p.age or 99) < 8 then
+      local f = wb.spell(p.spell)
+      if p.stage == "launched" and f and (f.range or 0) >= 20 then return "on her" end
+      if p.stage == "failed" and not why then why = (f and f.name or tostring(p.spell)) .. " failed, " .. (p.reason_name or tostring(p.reason or "?")) end
+    end
+  end
+  if obs.casting_spell and obs.casting_spell ~= 0 then return "at her, casting, nothing launched yet" end
+  return "at her, nothing launched: " .. (why or "nothing pressed")
+end
 local function aloft(obs, foes, orders)
   -- A boss up in the air (Ayamiss until 70%): no blade reaches her, so whoever shoots or casts is
   -- at her and at nothing else but her larva, and the blades take what she sends down. All on her
@@ -2166,7 +2181,7 @@ local function aloft(obs, foes, orders)
     local hunter = obs.class == 3 or (at.z or obs.z) - obs.z <= 15      -- a hunter's shot carries; and one that hangs low is reached from afar
     local flat = math.sqrt((at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2)
     if at == up and not hunter and flat <= 10 and (at.distance or 99) <= 34 then
-      air_note(obs, up, "on her")
+      air_note(obs, up, air_fact(obs))
       if memory.going then stand(obs) end
       combat.fight(obs, setmetatable({ distance = math.min(at.distance or 20, 20) }, { __index = at }))
       return true
@@ -2185,7 +2200,7 @@ local function aloft(obs, foes, orders)
       go(obs, p)
       return true
     end
-    air_note(obs, up, at == up and "on her" or "not on her because a small one is mine")
+    air_note(obs, up, at == up and air_fact(obs) or "not on her because a small one is mine")
     if memory.going then stand(obs) end
     combat.fight(obs, at)
     return true
