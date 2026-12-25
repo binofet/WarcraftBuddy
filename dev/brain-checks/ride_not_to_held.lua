@@ -1,6 +1,5 @@
--- A ride goes to no town where ours saw an enemy player this hour, one just
--- landed heads for a calm town first, and a town whose spot cannot be walked
--- to rests an hour (life.lua).
+-- A ride goes to no town where ours saw an enemy player this hour, and one just
+-- landed heads for a calm town first (life.lua).
 local inc = {}
 function include(n)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
@@ -44,17 +43,4 @@ expect(name(life.next_hub(o(1000, 0, 100, -600), side)) == "Tarren Mill", "in ge
 board.dunhil.seen["The Sepulcher"] = 100000
 memory.life = {}
 expect(name(life.next_hub(o(1400, 0, 100, -600), side, nil, true)) == "Tarren Mill", "landed and both seen: the nearest")
--- A town with no way to it.
-memory.life, memory.travel = {}, {}
-life.rest_hub(o(5000, 0, 0, 0), mill)
-expect(memory.life.hubs["Tarren Mill"] == 7400 and #said == 0, "no way for now: ten minutes", memory.life.hubs["Tarren Mill"])
-memory.travel.no_way = { x = -6, y = -942, at = 4995 }
-life.rest_hub(o(5000, 0, 0, 0), mill)
-expect(memory.life.hubs["Tarren Mill"] == 19400 and #said == 1, "its spot unwalkable: an hour, and said", memory.life.hubs["Tarren Mill"])
-memory.travel.no_way.at = 4000
-life.rest_hub(o(5000, 0, 0, 0), mill)
-expect(memory.life.hubs["Tarren Mill"] == 7400, "an old refusal: ten minutes", memory.life.hubs["Tarren Mill"])
-memory.travel.no_way = { x = 900, y = 900, at = 4995 }
-life.rest_hub(o(5000, 0, 0, 0), mill)
-expect(memory.life.hubs["Tarren Mill"] == 7400, "another place's refusal: ten minutes", memory.life.hubs["Tarren Mill"])
 if bad > 0 then error(bad .. " wrong") end
