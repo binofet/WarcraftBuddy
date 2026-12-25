@@ -316,6 +316,47 @@ do
   expect(first and first < 140 and toward, "at the door, one 120 yards off: gone to after twenty seconds",
          tostring(first) .. " asked " .. #asked .. " | " .. table.concat(said, " | "))
 end
+-- One dead out of sight outside is gone to as one far: nobody raises what
+-- it cannot see (the Horde 17s' hunter dead 150 yards up the cave passage,
+-- 2026-12-25 09:59:16: "waiting: bertok dead", nobody came).
+for _, case in ipairs({ { 150, true }, { 20, false } }) do
+  fresh("Degdan") kept = {}
+  memory = { instance = "dm", shop = false }
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  local d = include("instances").instances.dm.outside
+  memory.woke, memory.phase = "used", "travel"
+  memory.run = { n = 1, last_fight = 0, pulls = 0, down = {}, done = true }
+  memory.stop, memory.since = 1, 1000
+  local asked = {}
+  wb.raw_move_to = function(x, y, z) asked[#asked + 1] = { x = x, y = y } return true end
+  local first
+  for tick = 1, 200 do
+    local o = body(tick + 12000, d.meet.x, d.meet.y, d.map)
+    o.z = d.meet.z
+    o.class, o.power_type, o.max_power, o.power = 1, 1, 100, 0
+    local names = { "Degmir", "Degzan", "Degvar", "Degbel" }
+    local classes = { 5, 8, 9, 4 }
+    for i, n in ipairs(names) do
+      local far = n == "Degbel" and case[1] or 3
+      local dead = n == "Degbel"
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = i, in_view = far < 40, online = true, distance = far,
+                     x = o.x - far, y = o.y, z = far < 40 and o.z or nil, health = dead and 0 or 900, max_health = 900, power = 900, max_power = 900,
+                     power_type = classes[i] == 4 and 3 or 0, level = 25, dead = dead }
+      memory.now = o.time
+      on_message(n, string.format("hi %d %s 0 0 0 %d 0 0 - 0", d.map, classes[i] == 5 and "healer" or "dps", far < 40 and 1 or 0))
+    end
+    decide(o)
+    if not first then for _, l in ipairs(said) do if string.find(l, "going to them", 1, true) then first = tick end end end
+  end
+  if case[2] then
+    local toward = false
+    for _, a in ipairs(asked) do if math.abs(a.x - (d.meet.x - case[1])) < 1 then toward = true end end
+    expect(first and first < 140 and toward, "outside, one dead 150 yards off out of sight: gone to after twenty seconds",
+           tostring(first) .. " asked " .. #asked .. " | " .. table.concat(said, " | "))
+  else
+    expect(not first, "outside, one dead 20 yards off in sight: waited for where we stand, as before", tostring(first))
+  end
+end
 -- One far and out of sight says their own height in "hi": the walk is asked
 -- there, not at ours (dg4h 00:52: the priest 198 yards up the passage and 35
 -- above the door; "going to them" and no step, the walk refused).
