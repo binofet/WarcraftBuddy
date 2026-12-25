@@ -2194,18 +2194,18 @@ local function aloft(obs, foes, orders)
     -- nothing at her but a Counterspell and she lost 5% in ninety-five seconds (25 Dec 02:09).
     local hunter = obs.class == 3 or (at.z or obs.z) - obs.z <= 15      -- a hunter's shot carries; and one that hangs low is reached from afar
     local flat = math.sqrt((at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2)
-    -- Each at its own place on a ring of nine yards about the point under her, by its place in the
+    -- Each at its own place on a ring of twelve yards about the point under her, by its place in the
     -- raid: all on one spot, her Stinger Spray (a cone, 650 to 1,030 a blow, two and three blows at
     -- once) took everyone before her at each cast; it is in every death record of 03:08 and 03:11.
     local ring = place_in(data.members, me) * 2 * math.pi / math.max(#data.members, 1)
-    local mine_under = { x = at.x + 9 * math.cos(ring), y = at.y + 9 * math.sin(ring), z = obs.z }
+    local mine_under = { x = at.x + 12 * math.cos(ring), y = at.y + 12 * math.sin(ring), z = obs.z }      -- twelve: 29.5 yards from her at 27 up, and her reach is 3
     -- In place: within four yards of that spot, or anywhere within thirteen of the point under her
     -- once the walk there has ended (she drifts, and a spot off the walking map is never reached).
     if not memory.under_walk or obs.tick < memory.under_walk or memory.under_for ~= at.guid then memory.under_walk, memory.under_for, memory.under_her = obs.tick, at.guid, nil end
     local there = (mine_under.x - obs.x) ^ 2 + (mine_under.y - obs.y) ^ 2 <= 16 or
-                  flat <= 13 and (memory.under_her == at.guid or obs.tick - memory.under_walk > 32)      -- eight seconds of walking, and near enough
+                  flat <= 15 and (memory.under_her == at.guid or obs.tick - memory.under_walk > 32)      -- eight seconds of walking, and near enough
     if there then memory.under_her = at.guid end
-    if flat > 13 then memory.under_her = nil end
+    if flat > 15 then memory.under_her = nil end
     if at == up and not hunter and there and (at.distance or 99) <= 34 then
       air_note(obs, up, air_fact(obs))
       if memory.going then stand(obs) end
@@ -4420,12 +4420,22 @@ local function follow(obs, foes)
       local up = air_boss(obs, foes)
       if up and (up.z or obs.z) - obs.z > 15 then
         local flat = math.sqrt((up.x - obs.x) ^ 2 + (up.y - obs.y) ^ 2)
-        if flat > 16 and not obs.casting_spell then
+        if flat > 24 and not obs.casting_spell then
           local ring = place_in(data.members, me) * 2 * math.pi / math.max(#data.members, 1)      -- apart from one another, for her Stinger Spray
-          local p = { x = up.x + 14 * math.cos(ring), y = up.y + 14 * math.sin(ring), z = obs.z }
+          local p = { x = up.x + 20 * math.cos(ring + 0.16), y = up.y + 20 * math.sin(ring + 0.16), z = obs.z }      -- between two places of the casters' ring, not behind one
           if wb.walkable then local x, y, z = wb.walkable(p.x, p.y, obs.z, 12) if x then p = { x = x, y = y, z = z } end end
           if memory.under ~= up.guid then memory.under = up.guid say(obs, "under her with those who cast: she shoots one of them") end
           return go(obs, p)
+        end
+        -- The one she looks at is whom she shoots: the first two healers are his alone, the others
+        -- take him when he is below six tenths.
+        local shot = up.target and allies.find(obs, up.target)
+        if shot and not shot.dead and (shot.distance or 99) < 38 then
+          local hp = shot.health / math.max(shot.max_health, 1)
+          if memory.shot ~= shot.guid then memory.shot = shot.guid say(obs, string.format("she shoots %s: %s", shot.name or "one of ours", HEALER <= 2 and "mine to heal" or "mine below six tenths")) end
+          if obs.casting_spell and obs.casting_spell ~= 0 then return end
+          if (HEALER <= 2 or hp < 0.6) and hp < 0.75 and press_one(obs, BIG[obs.class], shot.guid) then return end
+          if HEALER <= 2 and hp < 0.95 and press_one(obs, SMALL[obs.class], shot.guid) then return end
         end
         if mend(obs, o) then return end
         return stand(obs)
