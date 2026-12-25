@@ -71,6 +71,15 @@ function decide(obs)
   side.hubs = (obs.map == 1 and obs.x > 8000) and island_hubs or side.all_hubs
   memory.shown = obs                         -- Before resting: an order given while held sees where we are.
   if memory.resting then return end
+  -- An ordered walk (input "to x y z"): a watched first flight. Out of a
+  -- fight only; it ends there, stuck, or after ten minutes.
+  local w = memory.walk
+  if type(w) == "table" and not obs.in_combat and not obs.dead and not obs.ghost then
+    local how = obs.tick >= w.at and obs.tick - w.at < 2400 and w.map == obs.map and travel.to(obs, w, 10) or "over"
+    if how == "going" then return end
+    wb.log(string.format("ordered walk to %.0f %.0f: %s", w.x, w.y, tostring(how)))
+    memory.walk = nil
+  end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   -- Teldrassil's own quests end about level 11; past that, Darkshore.
   if (travel.island(obs) and obs.level >= 12) or (memory.travel and memory.travel.sail) or (wb.riding and wb.riding()) then
@@ -133,6 +142,22 @@ function on_input(text)
     for v in string.gmatch(text, "-?[%d.]+") do n[#n + 1] = tonumber(v) end
     local ok, why = wb.alight(n[1], n[2], n[3])
     wb.log(ok and string.format("off the transport at %.1f %.1f %.1f", n[1], n[2], n[3]) or ("cannot step off: " .. tostring(why)))
+  elseif text == "air" then                -- The flight nodes we know (travel.lua), nearest first.
+    local known, rows = memory.travel and memory.travel.air and memory.travel.air.known or {}, {}
+    for id, n in pairs(known) do
+      rows[#rows + 1] = { id = id, n = n, d = n.map == memory.shown.map and math.sqrt((n.x - memory.shown.x) ^ 2 + (n.y - memory.shown.y) ^ 2) or math.huge }
+    end
+    table.sort(rows, function(a, b) return a.d < b.d end)
+    wb.log(string.format("air: %d nodes known", #rows))
+    for _, r in ipairs(rows) do
+      wb.log(string.format("air: %d %s map %d at %.0f %.0f %.0f, %.0f yd", r.id, tostring(r.n.name), r.n.map, r.n.x, r.n.y, r.n.z, r.d))
+    end
+  elseif string.find(text, "^to ") then     -- "to x y z": walk there now by travel.to, which flies when it can.
+    local n = {}
+    for v in string.gmatch(text, "-?[%d.]+") do n[#n + 1] = tonumber(v) end
+    if not (n[1] and n[2] and n[3] and memory.shown) then error("to x y z") end
+    memory.walk = { map = memory.shown.map, x = n[1], y = n[2], z = n[3], at = memory.shown.tick }
+    wb.log(string.format("ordered walk to %.0f %.0f %.0f", n[1], n[2], n[3]))
   else
     error("unknown input: " .. text)
   end
