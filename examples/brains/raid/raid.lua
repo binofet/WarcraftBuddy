@@ -663,7 +663,31 @@ local function hold_aside(obs, foes, holds)
       if holds and holds[u.guid] == me then mine = u end
     elseif is_boss(u.entry) then master = u end
   end
+  -- Two of a kind that must be fought alone, in one fight: fought as a pair. The one we kill
+  -- stays at our place; the tank who holds the other leads him twenty-five yards to one side
+  -- and only holds him, so that neither's clap or storm reaches both groups. Two stood nine
+  -- yards apart on the Guardians' field and came as one (25 Dec 08:32).
+  local pair = false
+  if not master then
+    local kin = {}
+    for _, u in ipairs(foes) do if data.alone[u.entry] and not u.dead then kin[#kin + 1] = u end end
+    if #kin >= 2 then
+      local target = leading and memory.target or memory.orders and memory.orders.target
+      for _, u in ipairs(kin) do if u.guid == target then master = u end end
+      master = master or kin[1]
+      for _, u in ipairs(kin) do
+        if u.guid ~= master.guid then
+          memory.asides[u.guid] = holds and holds[u.guid]
+          if holds and holds[u.guid] == me then mine, pair = u, true end
+        end
+      end
+    end
+  end
   if not mine or not master then memory.aside = nil return false end
+  if pair and memory.pair_said ~= mine.guid then
+    memory.pair_said = mine.guid
+    say(obs, string.format("PAIR: I hold the second %s aside, twenty-five yards from our place", mine.name or "one"))
+  end
   local anchor = leading and memory.anchor or memory.orders and memory.orders.anchor
   local behind = leading and memory.behind or memory.orders and memory.orders.behind
   if mine.target == obs.guid and anchor and behind then
@@ -677,7 +701,8 @@ local function hold_aside(obs, foes, holds)
     end
     if not a.x then
       local back = math.atan2(behind.y - anchor.y, behind.x - anchor.x) + a.side * math.pi / 3
-      a.x, a.y, a.z = anchor.x + data.aside * math.cos(back), anchor.y + data.aside * math.sin(back), anchor.z
+      local far = pair and 25 or data.aside
+      a.x, a.y, a.z = anchor.x + far * math.cos(back), anchor.y + far * math.sin(back), anchor.z
       a.tick, a.there = obs.tick, false
     end
     if near(obs, a, 6) then a.there = true end
@@ -1596,7 +1621,9 @@ local function clear_off(obs, foes)
   -- to show it. Not his tanks, who are there; and not when it is time to leave him (above).
   if not from and role ~= "tank" and memory.close_on then
     for _, u in ipairs(foes) do
-      if memory.close_on[u.guid] and not u.dead and u.x then
+      -- Only the one we kill: a second of his kind is held aside by one tank, and nobody goes there.
+      local target = memory.orders and memory.orders.target
+      if memory.close_on[u.guid] and not u.dead and u.x and (not target or target == u.guid) then
         local d = math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
         if d > 6 and d < 60 then
           if memory.close_said ~= u.guid then memory.close_said = u.guid wb.log(string.format("IN ON %s: his power strikes those who stand off, I am %.0f yards from him", u.name or "him", d)) end
