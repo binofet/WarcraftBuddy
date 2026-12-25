@@ -1209,6 +1209,10 @@ M.sight, M.sighted = sight, sighted   -- for dev/brain-checks/leave_zone.lua
 -- the way.
 local function leave_zone(obs, side)
   local s = memory.life
+  -- The towns to leave for: side.towns where a policy gives one (Tirion's
+  -- residents: side.hubs is the one inn a resident lives by, and with only
+  -- that no other town was ever found), else side.hubs as for the questers.
+  local towns = side.towns or side.hubs or {}
   local L = s.leave
   if type(L) ~= "table" or type(L.till) ~= "number" or obs.tick < L.till - 14400 or L.map ~= obs.map then
     s.leave = nil
@@ -1221,6 +1225,7 @@ local function leave_zone(obs, side)
     -- and died four times more (24 Dec).
     local from
     for _, hub in ipairs(side.hubs or {}) do if hub.name == L.from then from = hub end end
+    for _, hub in ipairs(towns) do if hub.name == L.from then from = hub end end
     if not (from and sighted(obs, from)) then
       s.leave = nil
       return false
@@ -1236,7 +1241,7 @@ local function leave_zone(obs, side)
     -- posting too, every town on the map was ruled out and Dunhil stayed to
     -- die three times round Southshore (24 Dec).
     local best, rank
-    for _, hub in ipairs(side.hubs or {}) do
+    for _, hub in ipairs(towns) do
       if hub.map == obs.map and hub.name ~= L.from and not quest.contested(obs, hub) then
         local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
         local fits = obs.level >= hub.from and obs.level <= hub.to and 0 or (obs.level >= hub.from - 2 and obs.level <= hub.to and 1 or 2)
@@ -1253,7 +1258,7 @@ local function leave_zone(obs, side)
       -- the one whose levels are nearest ours (ride.lua; ride_away steers).
       local ride = include("ride")
       local there, route, least
-      for _, hub in ipairs(ride.allowed() and not s.ride and side.hubs or {}) do
+      for _, hub in ipairs(ride.allowed() and not s.ride and towns or {}) do
         local r = hub.map ~= obs.map and ride.route(obs, hub)
         local off = r and math.abs((hub.from + hub.to) / 2 - obs.level)
         if r and (not least or off < least) then there, route, least = hub, r, off end
