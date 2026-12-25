@@ -180,7 +180,33 @@ local function detour(obs, p)
   if bad == false then return { x = o.x, y = o.y, z = o.z } end
   return nil, bad == true
 end
+-- A partial way to a stop is never followed: it ends wherever the map comes nearest, which may
+-- be a dead end far from any way on (a half walked twice to one in the hive, 409 yards short of
+-- Ayamiss, 25 Dec 04:20 and 04:28). With no whole way from here, by the stop's known place (data:
+-- via) first. Nil: not yet answered, no step on a guess.
+local function by_way(obs, stop)
+  if not rawget(wb, "path") then return stop end
+  local v = memory.via
+  if not v or v.stop ~= stop.name or obs.tick < v.tick then v = { stop = stop.name, tick = obs.tick } memory.via = v end
+  if not v.done and (obs.x - stop.via.x) ^ 2 + (obs.y - stop.via.y) ^ 2 < 14 ^ 2 then v.done = true end
+  if v.done then return stop end
+  if v.by == nil or obs.tick - v.asked > 80 then
+    local way, why = wb.path(stop.x, stop.y, stop.z)
+    if way or not (why and string.find(why, "planning")) then
+      v.asked = obs.tick
+      local by = not way or way.partial == true
+      if by and v.by ~= true then wb.log(string.format("RAID no whole way to %s from here: by %s", stop.name or "the stop", stop.via.name or "its known place")) end
+      v.by = by
+    end
+  end
+  if v.by == nil then return nil end
+  return v.by and stop.via or stop
+end
 local function go(obs, p)
+  if leading and p.via then
+    p = by_way(obs, p)
+    if not p then if obs.moving then wb.stop() end return end
+  end
   p = off_coals(obs, p)
   if obs.moving and memory.going == p.x then return end
   if memory.gone and obs.tick >= memory.gone and obs.tick - memory.gone < 4 then return end
@@ -1997,24 +2023,6 @@ local function step_on(obs, stop)
   local b = memory.backfor
   if b then
     if obs.tick < b.at or obs.tick - b.at > 720 or near(obs, b, 8) then memory.backfor = nil else stop = b end
-  end
-  -- A partial way to a stop is never followed: it ends wherever the map comes nearest, which may
-  -- be a dead end far from any way on. With no whole way from here, by the stop's known place.
-  if stop.via and not b and rawget(wb, "path") then
-    local v = memory.via
-    if not v or v.stop ~= stop.name or obs.tick < v.tick then v = { stop = stop.name, tick = obs.tick } memory.via = v end
-    if not v.done and near(obs, stop.via, 14) then v.done = true end
-    if not v.done and (v.by == nil or obs.tick - v.asked > 80) then
-      local way, why = wb.path(stop.x, stop.y, stop.z)
-      if way or not (why and string.find(why, "planning")) then
-        v.asked = obs.tick
-        local by = not way or way.partial == true
-        if by and v.by ~= true then say(obs, string.format("no whole way to %s from here: by %s", stop.name, stop.via.name or "its known place")) end
-        v.by = by
-      end
-    end
-    if v.by == nil and not v.done then stand(obs) return true end      -- not yet answered: no step on a guess
-    if v.by and not v.done then stop = stop.via end
   end
   if not mourn(obs) and not hush(obs) and obs.tick % 32 < 24 and back <= all * 0.25 and heal >= math.min(3, healers) and obs.health > obs.max_health * 0.5 then
     memory.on_the_way = true
