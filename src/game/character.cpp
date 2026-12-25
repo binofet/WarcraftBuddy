@@ -316,7 +316,13 @@ void Character::on_auth(const AuthResult& result, const std::string& error) {
   events.packet = [this](uint16_t opcode, ByteView body) { on_packet(opcode, body); };
   events.closed = [this](const std::string& reason) { drop("world: " + reason); };
   std::string connect_error;
-  if (!conn_->connect(realm_.host, realm_.port, std::move(events), &connect_error))
+  // WB_WORLD_DIRECT: another address of the same world server, past a relay the realm list names
+  // (Docker's port proxy spent four cores on 2,100 characters). When it does not answer, the next
+  // try goes to the realm list's own address, and the one after that here again.
+  const char* direct = getenv("WB_WORLD_DIRECT");
+  direct_ = direct && *direct && !direct_failed_;
+  direct_failed_ = false;
+  if (!conn_->connect(direct_ ? std::string(direct) : realm_.host, realm_.port, std::move(events), &connect_error))
     drop(connect_error);
 }
 
@@ -325,6 +331,7 @@ void Character::on_auth(const AuthResult& result, const std::string& error) {
 void Character::drop(const std::string& reason, bool fatal) {
   if (state_ == State::stopped) return;
   last_error_ = reason;
+  if (direct_ && state_ == State::connecting) direct_failed_ = true;
   cancel_route();
   mover_.reset();
   puppet_.reset();

@@ -535,6 +535,53 @@ local function attacker(obs)
   return best
 end
 
+-- How strong a creature is for one of us alone: an elite as if five levels
+-- higher. Knucklerot and Luzran, elites of 21 on the roads of the Ghostlands,
+-- were among the killers in 489 of the newcomers' deaths; 195 of those were 19
+-- or 20, to whom they counted as creatures of their own level (25 Dec).
+local ranks = {}
+local function might(unit)
+  local elite = ranks[unit.entry]
+  if elite == nil then
+    local c = wb.creature and wb.creature(unit.entry)
+    elite = c and (c.rank or 0) >= 1 and c.rank <= 3 or false
+    if c then ranks[unit.entry] = elite end
+  end
+  return unit.level + (elite and 5 or 0)
+end
+M.might = might
+
+-- A dreaded one that walks about, within 80 yd of what we would attack: it
+-- comes by in the middle of the fight. 195 of the 489 died fighting something
+-- else. One that stands where it stood is no reason (a camp's own guard).
+local WALKS = 80
+local function walker_near(obs, unit)
+  local s = store()
+  local seen = type(s.walkers) == "table" and s.walkers or {}
+  s.walkers = seen
+  if s.walkers_at ~= obs.tick then
+    s.walkers_at, s.walker = obs.tick, nil
+    local dread = quest.dread(obs)
+    if next(dread) then
+      for guid, w in pairs(seen) do if obs.tick < w.at or obs.tick - w.at > 2400 then seen[guid] = nil end end
+      local on
+      for _, u in ipairs(obs.units) do
+        if dread[u.entry] and not u.dead and not u.is_player and u.x and might(u) >= obs.level + 3 then
+          local w = seen[u.guid]
+          if not w then w = { x = u.x, y = u.y } seen[u.guid] = w end
+          w.at = obs.tick
+          if not w.walks and (u.x - w.x) ^ 2 + (u.y - w.y) ^ 2 > 64 then w.walks = true end
+          if w.walks then on = on or {} on[#on + 1] = u end
+        end
+      end
+      s.walker = on
+    end
+  end
+  for _, u in ipairs(s.walker or {}) do
+    if u.guid ~= unit.guid and unit.x and (u.x - unit.x) ^ 2 + (u.y - unit.y) ^ 2 < WALKS ^ 2 then return u end
+  end
+end
+
 local function engage(obs, unit)
   -- Not attackable (0x2), immune to players (0x100) or not selectable
   -- (0x2000000): a vendor's display mounts, say. Whatever chose it, pass it by.
@@ -543,7 +590,18 @@ local function engage(obs, unit)
     memory.quest.wrong[unit.guid] = obs.tick + 2400
     return false
   end
-  if not unit.targeting_me and unit.level >= obs.level + 3 and quest.dread(obs)[unit.entry] then return false end
+  if not unit.targeting_me and might(unit) >= obs.level + 3 and quest.dread(obs)[unit.entry] then return false end
+  if not obs.in_combat and not unit.targeting_me and not unit.is_player then
+    local by = walker_near(obs, unit)
+    if by then
+      local s = store()
+      if not s.walker_said or obs.tick < s.walker_said or obs.tick - s.walker_said > 480 then
+        s.walker_said = obs.tick
+        wb.log(string.format("no fight begun: %s (%d) walks by, %.0f yd off", by.name or "?", by.level, by.distance or 0))
+      end
+      return false
+    end
+  end
   if not tag(obs, unit) then return false end
   -- The class files close in only from a standstill, so a route walked before
   -- the fight would carry us on through the creature's neighbours. Stop when it
@@ -1639,6 +1697,18 @@ local function too_hot(obs, hub)
   local h = type(memory.life.hot_hubs) == "table" and memory.life.hot_hubs[hub.name]
   return type(h) == "table" and h.twice and obs.level <= h.level and obs.tick >= h.at and obs.tick - h.at < HOT_HUB
 end
+-- A new town within NEW_TOWN yards is gone to. Once on the way it stays the goal
+-- a good way past that line, and before one that is only a little nearer: the
+-- 4,000 yards were a line to pace on. Loxbel, Pelnus, Noxnus, Rendan and Mulsyn
+-- stood in Loch Modan 4,013 to 4,020 yd from Lakeshire, Nexmir, Voxzin and Zoldan
+-- in Lakeshire as far from Thelsamar: a step nearer and the town was the goal, a
+-- step back a quest, up to 460 ways asked for in two minutes (25 Dec).
+local NEW_TOWN, PAST_IT, HELD_FOR = 4000, 800, 1200   -- yards, yards, ticks since we last walked to it
+local function bound_for(obs, hub)
+  local b = memory.life.bound
+  return type(b) == "table" and b.name == hub.name and b.map == obs.map and type(b.at) == "number" and
+         obs.tick >= b.at and obs.tick - b.at < HELD_FOR
+end
 local function next_hub(obs, side, new, calm)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
@@ -1647,9 +1717,9 @@ local function next_hub(obs, side, new, calm)
       local tired = memory.life.hubs and memory.life.hubs[hub.name]
       local seen = new and (memory.life.surveyed or {})[hub.name]
       -- A far place only within 8,000 yd or by a flight (too_far).
-      if not (tired and obs.tick < tired) and not too_hot(obs, hub) and not (seen and obs.level < seen + 3) and not (new and d > 4000) and not too_far(obs, hub, d) and
-         (not best or d + (calm and sighted(obs, hub) and 1000000 or 0) < least) then
-        best, least = hub, d + (calm and sighted(obs, hub) and 1000000 or 0)
+      if not (tired and obs.tick < tired) and not too_hot(obs, hub) and not (seen and obs.level < seen + 3) and not (new and d > NEW_TOWN + (bound_for(obs, hub) and PAST_IT or 0)) and not too_far(obs, hub, d) then
+        local cost = d + (calm and sighted(obs, hub) and 1000000 or 0) - (new and bound_for(obs, hub) and PAST_IT or 0)
+        if not best or cost < least then best, least = hub, cost end
       end
     end
   end
@@ -1957,7 +2027,7 @@ local function shun(obs)
     local rest = s.shun_kind and s.shun_kind[unit.entry]
     local let = rest and obs.tick >= rest.at and obs.tick - rest.at < 2400 and rest.map == obs.map and
                 (rest.x - obs.x) ^ 2 + (rest.y - obs.y) ^ 2 < (2 * SHUN_GROUND) ^ 2
-    if d and not let and not unit.dead and unit.distance < 45 and unit.level >= obs.level + 3 and
+    if d and not let and not unit.dead and unit.distance < 45 and might(unit) >= obs.level + 3 and
        not (s.shun_skip[unit.guid] and obs.tick < s.shun_skip[unit.guid] and obs.tick > s.shun_skip[unit.guid] - 2400) then
       -- A minute keeping off one and no further from it: let it be for ten
       -- (Jeldan, 2, kept off a Mangy Wolf at 44 yd for eight minutes, 23 Dec).
@@ -2139,7 +2209,8 @@ local function live(obs, side)
   local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
   if town then
     local state = to_town(obs, town)
-    if state == "going" then return "travel" end
+    if state == "going" then s.bound = { name = town.name, map = obs.map, at = obs.tick } return "travel" end
+    s.bound = nil
     not_reached(obs, town)
   end
   -- Whatever stands alone by the way is experience too.
@@ -2358,7 +2429,7 @@ local function witness(obs)
       if u.is_player then f.players, f.plevel = true, math.max(f.plevel or 0, u.level or 0) end
     end
     -- One far above us on us: if we die, it is dreaded (Son of Arugal, 20, on Dunsyn at 15).
-    if u.targeting_me and not u.dead and u.hostile and not u.is_player and u.level >= obs.level + 4 then
+    if u.targeting_me and not u.dead and u.hostile and not u.is_player and might(u) >= obs.level + 4 then
       f.big = f.big or {}
       f.big[u.entry] = { name = u.name, level = u.level }
     end
@@ -2457,4 +2528,6 @@ end
 M.ride_away = ride_away     -- for dev/brain-checks/flee.lua
 M.settle = settle
 M.shun = shun      -- for dev/brain-checks/flee.lua
+M.walker_near = walker_near   -- for dev/brain-checks/elites.lua
+M.engage = engage
 return M
