@@ -108,7 +108,7 @@ local function recover(obs)
           s.killers[#s.killers + 1] = { guid = unit.guid, x = unit.x, y = unit.y }
         end
       end
-      quest.fell(obs, mob)
+      quest.fell(obs, mob, s.by_players)
       s.graves = s.graves or {}
       table.insert(s.graves, { map = obs.map, x = obs.x, y = obs.y })
       if #s.graves > 6 then table.remove(s.graves, 1) end
@@ -1225,6 +1225,7 @@ local function ride_away(obs, side)
   if not s.xp_at or obs.level ~= s.xp_level or have < (s.xp_seen or 0) then s.xp_seen, s.xp_at, s.xp_level = have, obs.tick, obs.level end
   if obs.tick - s.xp_at > 9600 then
     s.stalled = have - s.xp_seen < need / 20
+    if s.stalled then quest.reopen() end
     s.xp_seen, s.xp_at = have, obs.tick
   end
   local stalled = s.stalled
@@ -1909,6 +1910,8 @@ local function live(obs, side)
   quest.explore(obs, walk, s.anchor, 400)
   return "explore"
 end
+
+M.ride_away = ride_away   -- for dev/brain-checks/player_falls.lua
 
 -- Says in the log, next tick, what is wanted and why each creature near is or is not prey.
 function M.why()
