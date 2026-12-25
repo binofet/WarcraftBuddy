@@ -5565,7 +5565,10 @@ function decide(obs)
       return
     end
   end
-  if boss_on and buffs.fight(obs, (leading and memory.holds or memory.orders and memory.orders.holds or {})[boss_on.guid] == me) then return end
+  -- Or the tank he looks at, where he goes to whoever struck him most: who holds him is the
+  -- leader's word, and at Ossirian the leader is dead within seconds.
+  if boss_on and buffs.fight(obs, (leading and memory.holds or memory.orders and memory.orders.holds or {})[boss_on.guid] == me or
+     role == "tank" and boss_on.target == obs.guid and (is_boss(boss_on.entry) or {}).ruins == "crystals") then return end
   -- What keeps the tick from the raid for a minute on end is named (GATE): a leader stood ten
   -- minutes after a new login with nothing in its log (25 Dec 02:30).
   local function gate(name)
