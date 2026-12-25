@@ -3610,6 +3610,7 @@ local function lead_inside(obs, foes)
       end
       memory.alone_wait = nil
       -- Where the others stand goes by what he carries: out of a Thunderclap, inside a Shadow Storm.
+      memory.pack_by = { guid = pack[1].guid, n = by }      -- how many others stand near this pack, for the rule on large packs
       local ranged = RANGED_BACK
       for name, yards in pairs(data.stand_off) do if camp.aura(pack[1].guid, name) then ranged = yards end end
       -- Eighty yards for one who must be alone: at forty, a second and a third Guardian walked into
@@ -3665,7 +3666,11 @@ local function lead_inside(obs, foes)
       local u = find(obs.units, memory.together.guid)
       if u and not u.dead then memory.together.last = obs.tick return go(obs, u) end
     end
-    if not at and #pack >= 5 and not small_one(pack[1].entry) then
+    -- Not with another pack within forty yards of it: gone to together beside its neighbours, a
+    -- healer woke four more at twenty-eight seconds and twenty died (25 Dec 01:41). Such a pack is
+    -- fetched back as before; the healers keep the puller in reach now.
+    local beside = memory.pack_by and memory.pack_by.guid == pack[1].guid and memory.pack_by.n > 0
+    if not at and #pack >= 5 and not small_one(pack[1].entry) and not beside then
       local g = memory.together
       if not g or obs.tick < g.tick or obs.tick - g.last > 80 then      -- said once, whichever of them is nearest this tick
         g = { guid = pack[1].guid, tick = obs.tick }
