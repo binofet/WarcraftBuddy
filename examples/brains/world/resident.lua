@@ -64,6 +64,28 @@ local function in_field(obs)
   return false
 end
 
+-- A long walk of our own (errands.lua's training trip, mount.lua's for riding) begins
+-- neither on watch, where the post would stand empty, nor in a battleground's queue.
+errands.trip_gate = function(obs)
+  if rally.watching then return false end
+  for _, f in ipairs(obs.battlefields or {}) do
+    if f.status == "queued" or f.status == "invited" then return false end
+  end
+  return true
+end
+-- Kept out of the auction house and potion orders: the repair, the next lesson, and what is
+-- set aside for riding (errands.put_by, which life.lua fills from mount.lua).
+local function put_by(obs)
+  return (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0) +
+         (errands.put_by and errands.put_by(obs) or 0)
+end
+-- And once under way to the riding trainer (mount.lua), it is seen through: no watch, queue
+-- or alchemist's half hour takes it over. A watch would have walked us home, or on another
+-- map had us stand still for the shift.
+local function on_trip()
+  return type(memory.mount) == "table" and type(memory.mount.trip) == "table"
+end
+
 local INNKEEPER = 0x10000
 local TOWN = 1500          -- Yards: the inn a resident first wakes near is its town's.
 local BOUND = 60           -- Yards: a home this near the inn is that inn.
@@ -894,7 +916,7 @@ local function steps(obs)
   -- eight times the vendor's price, from an auctioneer within 400 yd. Every
   -- tick while a purchase is under way, even once it has walked us from the inn.
   if inn and (r.buying or (not away and apart(obs, inn) < 300)) then
-    local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
+    local keep = put_by(obs)
     r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2 }, function(o, place, within)
       local st = travel.to(o, place, within)
       if st == "planning" then return "going" end
@@ -904,7 +926,7 @@ local function steps(obs)
   end
   if inn and obs.tick % 40 == 0 and apart(obs, inn) < 300 and obs.time and
      not (r.ordered and obs.time >= r.ordered and obs.time - r.ordered < 3600) then
-    local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
+    local keep = put_by(obs)
     local before = memory.supply and memory.supply.orders and #memory.supply.orders or 0
     supply.want(obs, { heal = 5, mana = 5, keep = keep, gear = function(entry) return gear_gain(obs, entry) end })
     if (memory.supply and memory.supply.orders and #memory.supply.orders or 0) > before then r.ordered = obs.time end
@@ -916,19 +938,19 @@ local function steps(obs)
     if homecoming(obs, inn) then return "homecoming" end
   end
   -- On watch this shift: at the inn door or on the road, answering calls first.
-  -- With no town (a leave on) watch.step only stands down, so another takes the post.
-  if inn and store().home_done and not memory.resting and watch.step(obs, not away and inn or nil, rally) then return "watch" end
+  -- With no town (a leave on, or a trip) watch.step only stands down, so another takes the post.
+  if inn and store().home_done and not memory.resting and watch.step(obs, not away and not on_trip() and inn or nil, rally) then return "watch" end
   -- No battleground is joined or entered in an alchemist's half hour, nor in the five minutes before it: both of
   -- them lost most of one to matches (24 Dec). A match under way is played out.
   local brews = memory.artisan and memory.artisan.on and (brewing_time(obs) or brewing_time(obs, 300)) and both_trades()
-  if store().home_done and days.step(obs, open_fields(obs), fit(obs) and not brews) then return "days" end
+  if store().home_done and days.step(obs, open_fields(obs), fit(obs) and not brews and not on_trip()) then return "days" end
   -- An alchemist's spare time (artisan.lua, Malfurion): picks, brews, sells,
   -- out of town too. Only once both trades are learnt (trades.lua) and the
   -- character is switched on ("artisan on"); never in a fight; only when fit
   -- (errands for torn gear or full bags go to life); and every other half hour,
   -- so life still has quests, lessons and repairs. Eating and drinking first:
   -- artisan.step does not rest us.
-  if not obs.in_combat and fit(obs) and brewing_time(obs) and both_trades() then
+  if not obs.in_combat and fit(obs) and brewing_time(obs) and both_trades() and not on_trip() then
     if combat.upkeep(obs) then return "upkeep" end
     if artisan.step(obs, {}, 1800 - obs.time % 1800) then return "artisan" end
   end
