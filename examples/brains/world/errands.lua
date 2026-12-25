@@ -862,8 +862,16 @@ local function purse(obs, m)
   local put_by = m.owed or (not m.trained and obs.level >= 4 and 95) or 0
   if m.next_level and m.next_level <= obs.level + 1 then put_by = put_by + (m.next_cost or 0) end
   if m.unpaid then put_by = put_by + m.unpaid end      -- broken gear before bread
+  if M.put_by then                                      -- riding and a mount (life.lua sets it: mount.lua)
+    local rides = M.put_by(obs)
+    -- A warlock's or paladin's mount is a class lesson: once a trainer has named
+    -- it, it is in m.owed already, and counts once (Muradin).
+    if m.owed and (obs.class == 2 or obs.class == 9) and lacking(obs, m) then rides = math.max(rides - m.owed, 0) end
+    put_by = put_by + rides
+  end
   return math.max(obs.money - put_by, 0)
 end
+M.purse = purse                      -- for dev/brain-checks/riding.lua
 
 -- For those who live by their weapon: the best one a vendor has that hits a
 -- quarter harder than ours and leaves money over, or nil.
@@ -1152,12 +1160,19 @@ local ROLE = {
   [1] = { ["Defensive Stance"] = 3, ["Berserker Stance"] = 3, ["Taunt"] = 3 },
   [8] = { ["Conjure Water"] = 1, ["Conjure Food"] = 2 },
   [11] = { ["Dire Bear Form"] = 3 },
+  -- A mount of their own, and Riding with it (1 g; 35 s): after every other lesson.
+  [9] = { ["Summon Felsteed"] = 1e6 },
+  [2] = { ["Summon Warhorse"] = 1e6 },
 }
+-- What the lesson is called in the book once learned, when not by its own name.
+local TEACHES = { ["Summon Felsteed"] = "Felsteed", ["Summon Warhorse"] = "Warhorse" }
+local FIRST_PRICE = { ["Summon Felsteed"] = 10000, ["Summon Warhorse"] = 3500 }
 local SHARED = { ["Conjure Water"] = true, ["Conjure Food"] = true }
 -- The level each is first taught at, and its price where no trainer has said
 -- it yet: level^2 x 10, about what trainers ask (Tardan, 37: 16,000 c a lesson).
 local ROLE_LEVEL = { ["Defensive Stance"] = 10, ["Taunt"] = 10, ["Berserker Stance"] = 30,
-                     ["Dire Bear Form"] = 40, ["Conjure Water"] = 4, ["Conjure Food"] = 6 }
+                     ["Dire Bear Form"] = 40, ["Conjure Water"] = 4, ["Conjure Food"] = 6,
+                     ["Summon Felsteed"] = 20, ["Summon Warhorse"] = 20 }
 -- The cheapest role lesson we lack and may learn at our level: its name and
 -- what the purse must hold for it (its price, and the floor kept back).
 lacking = function(obs, m)
@@ -1165,8 +1180,8 @@ lacking = function(obs, m)
   for name in pairs(ROLE[obs.class] or {}) do
     local at = ROLE_LEVEL[name] or 1
     local untaught = type(m.untaught) == "table" and m.untaught[name]
-    if obs.level >= at and not untaught and not (water.known and water.known(name)) then
-      local paid = type(m.prices) == "table" and type(m.prices[name]) == "number" and m.prices[name] or at * at * 10
+    if obs.level >= at and not untaught and not (water.known and (water.known(name) or TEACHES[name] and water.known(TEACHES[name]))) then
+      local paid = type(m.prices) == "table" and type(m.prices[name]) == "number" and m.prices[name] or FIRST_PRICE[name] or at * at * 10
       local n = paid + (SHARED[name] and 0 or obs.level * obs.level)
       if not need or n < need then best, need = name, n end
     end
@@ -1214,6 +1229,8 @@ local function trip_due(obs, m)
   -- A role lesson we lack: a trip once the purse covers it. Otherwise lessons
   -- overdue and level^2 x 10 in the purse.
   local role, need = lacking(obs, m)
+  -- A mount's lesson comes after all others: short of it, the ordinary trip.
+  if role and ROLE[obs.class][role] >= 1e6 and obs.money < need then role = nil end
   if role then
     if obs.money < need then return false end
   else
@@ -1229,6 +1246,7 @@ local function trip_due(obs, m)
   if quick >= TRIP_QUICKS then return false end
   return trades.free(obs)
 end
+M.trip_due = trip_due                -- for dev/brain-checks/riding.lua
 trip_trainer = function(obs, m)
   if not trip_due(obs, m) then return nil end
   local side = travel.side and travel.side(obs) or "horde"
@@ -1722,7 +1740,7 @@ local function post(obs, m)
   for name, debt in pairs(p.owed) do
     if obs.tick - debt.at > 14400 or obs.tick < debt.at then p.owed[name] = nil
     -- One gift an hour from each giver: a long spiral cannot drain the rich one.
-    elseif obs.money >= debt.copper + 30 + obs.level * obs.level * 20 and obs.tick - (p.gave or -1e9) > 14400 then
+    elseif obs.money >= debt.copper + 30 + obs.level * obs.level * 20 + (M.put_by and M.put_by(obs) or 0) and obs.tick - (p.gave or -1e9) > 14400 then
       local box = to_box(obs, p, 300)
       if box == true then return true end
       if box then
