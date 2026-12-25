@@ -758,6 +758,36 @@ do
   wb.kept, wb.keep = real_kept, real_keep
 end
 
+-- A long walk of our own: not begun on watch or in a queue, and once begun to the riding
+-- trainer no watch, queue or brewing half hour takes it over.
+do
+  local gate, rl = inc.errands.trip_gate, inc.rally
+  local watching = rl.watching
+  local function field(status) local o = at(9300, INN.x, INN.y) o.battlefields = { { type = 2, status = status } } return o end
+  rl.watching = false
+  expect(gate(at(9300, INN.x, INN.y)) == true and gate(field("none")) == true, "no watch, no queue: a trip may begin")
+  expect(gate(field("queued")) == false and gate(field("invited")) == false, "in a queue or invited: no trip begins")
+  rl.watching = true
+  expect(gate(at(9300, INN.x, INN.y)) == false, "on watch: no trip begins")
+  rl.watching = watching
+  local lf, wt, dy, real_mount, real_life = inc.life, inc.watch, inc.days, memory.mount, memory.life
+  local real_decide, real_step, real_days = lf.decide, wt.step, dy.step
+  local seen, may = nil, nil
+  lf.decide = function() end
+  wt.step = function(_, inn) seen = inn and inn.name or "none" return false end
+  dy.step = function(_, _, f) may = f return false end
+  local real_post, real_items = memory.resident.post, memory.shown.items
+  memory.life, memory.resident.home_done, memory.resident.post, memory.resident.sick = {}, true, { due = false, takes = 0, skip = {} }, nil
+  memory.mount = { trip = { at = 9300 } }
+  decide(at(9301, INN.x + 20, INN.y))
+  expect(seen == "none" and may == false, "on the riding trip: the watch stands down, no queue is joined", tostring(seen) .. " " .. tostring(may))
+  memory.mount = {}
+  decide(at(9302, INN.x + 20, INN.y))
+  expect(seen == memory.resident.inn.name and may ~= false, "the trip over: both as before", tostring(seen) .. " " .. tostring(may))
+  lf.decide, wt.step, dy.step, memory.mount, memory.life = real_decide, real_step, real_days, real_mount, real_life
+  memory.resident.post, memory.shown.items = real_post, real_items
+end
+
 -- The towns to leave for (life.lua leave_zone, side.towns): our own side's inns on this map,
 -- on wb.friendly's word, with the levels of the ground round them; none without that word.
 do
