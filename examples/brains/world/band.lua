@@ -171,13 +171,18 @@ function M.meet(obs, walk)
     b.met_at, b.posted = obs.tick, true
     local ours = ALLIANCE[obs.race] and "alliance" or "horde"
     wb.post(ALONE, { map = obs.map, x = obs.x, y = obs.y, z = obs.z, level = obs.level, time = obs.time, side = ours })
+    -- Not to one who stands in ground closed to us, unless we stand in it too: those on
+    -- leave from a town were led back to it so, up to 300 yd at a time. It came within
+    -- seven minutes before 8 of 13 deaths of residents on ground they had left (Tirion, 25 Dec).
+    local closed = include("quest").contested
+    local within = closed and closed(obs, obs)
     local me, best, least = string.lower(wb.name or ""), nil, nil
     for _, name in ipairs(wb.posters(ALONE) or {}) do
       local e = name ~= me and wb.posted(ALONE, name)
       if type(e) == "table" and e.side == ours and e.map == obs.map and type(e.x) == "number" and type(e.time) == "number" and
          obs.time - e.time < 60 and obs.time >= e.time and useful(obs, e.level or 0) and name < me then
         local d = math.sqrt((e.x - obs.x) ^ 2 + (e.y - obs.y) ^ 2)
-        if d < MEET and d > NEAR and (not least or d < least) then best, least = { name = name, map = e.map, x = e.x, y = e.y, z = e.z or obs.z }, d end
+        if d < MEET and d > NEAR and (not least or d < least) and (within or not (closed and closed(obs, e))) then best, least = { name = name, map = e.map, x = e.x, y = e.y, z = e.z or obs.z }, d end
       end
     end
     if best and not (b.meeting and b.meeting.name == best.name) then

@@ -821,6 +821,16 @@ do
     expect(#closed == 1, "the hour renewed: closed again", #closed)
     got1 = away({ name = "Near", map = 0, x = 300, y = -1700, z = 0 })
     expect(got1 == "-6 -942 658 13950", "sent to a town 758 yd from it: closed short of that town", got1)
+    -- Too far off for the other side's inns to be listed: asked again once nearer.
+    local listed = wb.services
+    wb.services = function() return {} end
+    closed = {}
+    memory.life.leave = { till = 60000, map = 0, from = "Innkeeper Anderson", level = 41, to = far, there = true }
+    decide(at(50000, -1250, -6500))
+    local none = #closed
+    wb.services = listed
+    decide(at(52500, -1250, -2500))
+    expect(none == 0 and #closed == 1, "further off than the inns are listed: closed once we are nearer", none .. " " .. #closed)
     got1 = away(far, { no_way = true }) .. away(false)
     expect(got1 == "", "a town we cannot reach, or nowhere to go: nothing closed", got1)
     Q.contest = real_contest
