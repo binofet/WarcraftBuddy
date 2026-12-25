@@ -779,7 +779,7 @@ function ruins.step(obs, foes, holds)
     local s = is_boss(u.entry)
     if s and s.ruins and not u.dead then
       local have = grouped()
-      return ruins.run(obs, foes, u, s, { me = me, role = role, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
+      return ruins.run(obs, foes, u, s, { me = me, role = role, healer = HEALER, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
         go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
         strike = function(t) if role ~= "tank" or not tank.raid(obs, t) then combat.fight(obs, t) end end,
         alive = function(name)

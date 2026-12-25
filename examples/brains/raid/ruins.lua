@@ -56,7 +56,14 @@ function M.mana(obs, boss, how, foes)
   local fiends = false
   for _, u in ipairs(foes or {}) do if u.entry == FIEND and not u.dead then fiends = true end end
   local from = fiends and STONE or d > 20 and not memory.erupt and LATE or FULL
-  if how.holds or how.role == "tank" or how.role == "healer" or full < from then memory.erupt = nil return false end
+  -- Healers by turns: all staying, each took every burst and all four were dead at 57, 57, 80 and
+  -- 102 seconds, the tanks five seconds after the last, he at 30% (25 Dec 06:35). Half of them
+  -- are out for each burst, the other half for the next; so each takes every other one.
+  local m = memory.bursts
+  if not m or m.boss ~= boss.guid then m = { boss = boss.guid, n = 0 } memory.bursts = m end
+  if m.high and full < 0.3 then m.n, m.high = m.n + 1, nil elseif full > 0.8 then m.high = true end
+  local stays = how.role == "healer" and ((how.healer or 0) + m.n) % 2 == 0
+  if how.holds or how.role == "tank" or stays or full < from then memory.erupt = nil return false end
   if not memory.erupt then memory.erupt = obs.tick how.say(string.format("his mana is at %.0f%%: %d yards from him until it has burst, I am at %.0f", full * 100, ERUPTS, d)) end
   if d < ERUPTS - 2 then how.go(beyond(boss, obs, ERUPTS - d)) return true end
   -- Out here: what he sent after us (his Mana Fiends while he is stone) is fought, he is not.
