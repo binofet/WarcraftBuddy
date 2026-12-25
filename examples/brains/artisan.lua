@@ -35,6 +35,7 @@ local work = include("artisan_work")
 local protect = include("keep")
 local hunt = include("artisan_hunt")
 local supply = include("supply")
+local enchants = include("enchants")
 local water = include("water")
 -- A policy that remembers deadly ground sets this: function(obs, place) -> true where we do not go to work.
 -- The post asks it too (supply.lua).
@@ -335,8 +336,9 @@ function M.step(obs, foes, left)
   if s.job and work.town(obs, s) then return true end
   -- Then parcels ordered of us, and what was paid.
   supply.shop(obs, s)
+  enchants.shop(obs, s)
   local function go(o, place, within) return work.go(o, s, place, within) end
-  if not s.brew and (supply.meet(obs, s, go)
+  if not s.brew and (enchants.meet(obs, s, go) or supply.meet(obs, s, go)
      or supply.deliver(obs, s, go) or s.market and market.stall(obs, s, go)) then return true end
   if work.craft(obs, s) then return true end
   if work.town(obs, s) then return true end
@@ -435,8 +437,8 @@ function M.busy(obs)
   return s ~= nil and (s.pending ~= nil or s.brew ~= nil) or obs.casting_spell ~= nil or
          obs.loot ~= nil and (obs.loot.stage == "opening" or obs.loot.stage == "taking")
 end
-function M.hand(obs) return supply.hand(obs, memory.artisan) end
-function M.heard(peer, text) return supply.heard(peer, text) end
+function M.hand(obs) return enchants.hand(obs, memory.artisan) or supply.hand(obs, memory.artisan) end
+function M.heard(peer, text) return enchants.heard(peer, text) or supply.heard(peer, text) end
 
 -- A resident has no party whose potions it might carry: those it can brew itself, and that are two ranks or more
 -- below what it drinks at its level, are its own to sell, whenever they were brewed (Gildan held 34, 24 Dec).

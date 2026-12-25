@@ -20,6 +20,7 @@ local days = include("days")
 local lineage = include("lineage")
 local errands = include("errands")
 local supply = include("supply")
+local enchants = include("enchants")
 local market = include("market")
 local combat = include("combat")
 local artisan = include("artisan")
@@ -871,6 +872,7 @@ local function steps(obs)
   -- A trade window for a potion we ordered (supply.lua, Malfurion): his before
   -- water's (combat.upkeep), which would answer any trade. False when the
   -- window is not about an order of ours.
+  if enchants.hand(obs, memory.artisan) then return "enchant_trade" end
   if supply.hand(obs) then return "potion_trade" end
   if in_field(obs) then                         -- In a match: nothing of the town's here.
     days.step(obs, open_fields(obs), fit(obs))
@@ -930,6 +932,15 @@ local function steps(obs)
     local before = memory.supply and memory.supply.orders and #memory.supply.orders or 0
     supply.want(obs, { heal = 5, mana = 5, keep = keep, gear = function(entry) return gear_gain(obs, entry) end })
     if (memory.supply and memory.supply.orders and #memory.supply.orders or 0) > before then r.ordered = obs.time end
+  end
+  -- An enchant on what we wear, from an enchanter at work near by (enchants.lua, Malfurion): it comes to us, so we
+  -- stand where we ordered it, six minutes at most. One an hour.
+  if inn and not away and apart(obs, inn) < 300 and obs.time and not obs.in_combat then
+    if obs.tick % 40 == 20 then enchants.want(obs, { keep = put_by(obs), share = 0.2, meet = { map = obs.map, x = obs.x, y = obs.y, z = obs.z } }) end
+    if enchants.waiting(obs) then
+      if obs.moving then wb.stop() end
+      return "enchanter"
+    end
   end
   if inn and (not away or (r.post and r.post.pending)) and post(obs, inn) then return "post" end
   if inn and convalesce(obs, inn, away) then return "convalesce" end
@@ -1044,7 +1055,7 @@ function on_message(peer, text)
   if rally.heard(peer, text) then return end
   if watch.heard(peer, text) then return end
   if include("water").heard(peer, text) then return end
-  if supply.heard(peer, text) then return end
+  if enchants.heard(peer, text) or supply.heard(peer, text) then return end
   include("band").heard(peer, text)
   for _, f in ipairs(fields) do if f.play.heard then f.play.heard(peer, text) end end
 end
