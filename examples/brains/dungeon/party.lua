@@ -3281,6 +3281,14 @@ function unready(obs, yards, all, big)
     if not behind then
     if not m then return name .. " not grouped" end
     if h.map ~= obs.map then return name .. " elsewhere" end
+    -- One dead out of sight, outside the instance: nobody raises what it
+    -- cannot see, so it is one who is far, and we go to it (the Horde 17s
+    -- before the Wailing Caverns, 2026-12-25 09:59:16 to 10:05: the hunter
+    -- dead 150 yards up the cave passage, "waiting: bertok dead", the
+    -- shaman standing by the leader).
+    if (m.dead or h.dead) and here and obs.map ~= here.map and not m.in_view and type(m.distance) == "number" and m.distance > 40 and m.x then
+      return name .. " far"
+    end
     if m.dead or h.dead then return name .. " dead" end
     if not m.in_view or m.distance > yards then
       if not out_long(obs, name, string.format("%.0f yards off", m.distance or -1)) then return name .. " far" end
