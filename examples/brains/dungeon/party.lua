@@ -5155,6 +5155,50 @@ local function clear(obs, foes, goal)
       if walkers == 0 or standers == 0 then through = nil end
     end
     patrol = patrol or through
+    -- The patrol by itself first, on the far leg of its beat, as a player
+    -- would (Thrall, 2026-12-25 11:26): with a wait for it begun, the
+    -- moment those that walk the beat are all more than twenty yards from
+    -- everything that stands, and the nearest of them within 38 yards of
+    -- us, they are the pack and the rest waits its turn. Until then one of
+    -- them within 45 yards of the pack is waited on like one beside it.
+    local lurks = false
+    if patrol or (memory.patrol_wait or 0) > 0 then
+      local first, standers = nil, {}
+      for _, list in ipairs({ pack, others }) do
+        for _, u in ipairs(list) do
+          if field.patrols(u) then
+            if not first or u.distance < first.distance then first = u end
+          else
+            standers[#standers + 1] = u
+          end
+        end
+      end
+      if first and #standers > 0 then
+        local group, rest, apart = {}, {}, first.distance <= 38
+        for _, list in ipairs({ pack, others }) do
+          for _, u in ipairs(list) do
+            if field.patrols(u) and field.gap(u, first) <= 12 then
+              if u.guid == first.guid then table.insert(group, 1, u) else group[#group + 1] = u end
+              for _, st in ipairs(standers) do if field.gap(u, st) <= 20 then apart = false end end
+            else
+              rest[#rest + 1] = u
+            end
+          end
+        end
+        if apart then
+          if memory.patrol_first ~= first.guid then
+            memory.patrol_first = first.guid
+            say(obs, string.format("the patrol first: %s and %d with it, %.0f yards off and over twenty from all that stands", first.name or tostring(first.entry),
+                                   #group - 1, first.distance))
+          end
+          pack, others = group, rest
+          plan, anchor = field.plan(obs, pack, others)
+          patrol, through = nil, nil
+        elseif field.gap(first, pack[1]) < 45 then
+          patrol, lurks = patrol or first, true
+        end
+      end
+    end
     if patrol and (memory.patrol_wait or 0) < 160 then
       memory.patrol_wait = (memory.patrol_wait or 0) + 1
       memory.waited = obs.tick 
@@ -5172,7 +5216,7 @@ local function clear(obs, foes, goal)
     -- (pack 6, 3 near it)": the forty seconds ended at a moment the
     -- Watchkeeper's beat had him in the pack; the tank dead in 14 s.)
     if patrol and (memory.patrol_wait or 0) < 480 then
-      local close = through ~= nil
+      local close = through ~= nil or lurks
       if not close then
         for _, u in ipairs(pack) do if field.gap(u, patrol) < field.ASSIST then close = true end end
       end
