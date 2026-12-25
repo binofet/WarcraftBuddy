@@ -547,12 +547,21 @@ function M.crystals(obs, boss, stop, how)
   -- time, but he takes no taunt: 2,177 struck by tanks where 20,626 had been, 22 of his 25 blows
   -- on those who are no tanks where 2 of 27 had been, everybody's hands held, and he lost 8%
   -- where he had lost 32% (13:48:28).
-  if weak > 0 and c and how.role == "tank" and boss.target ~= obs.guid and how.holder and not held then
+  if weak > 0 and c and how.role == "tank" and boss.target ~= obs.guid and how.holder and not (held and flat(c, boss) <= 60) then
     local d = flat(c, boss)
     local well = how.holder(boss.target)
-    if d > M.NEAR + 6 and weak <= d / M.PACE + 10 and well and well >= 1 / 3 then
+    -- On a long leg they leave at once and keep fourteen yards before him. His winds stunned the
+    -- one who led him ninety-six yards from the crystal, the next was behind them both, and he ran
+    -- forty-five yards back to it: the leg was lost by that and half B with it (25 Dec 16:45:18).
+    local long = d > 60
+    if d > M.NEAR + 6 and weak <= d / M.PACE + 10 and well and (long or well >= 1 / 3) then
       local front = ((obs.x - boss.x) * (c.x - boss.x) + (obs.y - boss.y) * (c.y - boss.y)) / d
       if memory.before_him ~= c.guid then memory.before_him = c.guid how.say(string.format("the walk is due: just ahead of him to the next crystal, %.0f yards", d)) end
+      if long then
+        if front >= 12 then if obs.moving then how.stand() end return true end
+        how.go({ x = boss.x + (c.x - boss.x) / d * 16, y = boss.y + (c.y - boss.y) / d * 16, z = c.z })
+        return true
+      end
       if front > 1 and flat(obs, boss) <= 5 then return false end
       local p = { x = boss.x + (c.x - boss.x) / d * 4, y = boss.y + (c.y - boss.y) / d * 4, z = c.z }
       if flat(obs, p) > 1.5 then how.go(p) elseif obs.moving then how.stand() end
