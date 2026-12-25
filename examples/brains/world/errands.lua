@@ -766,6 +766,14 @@ function M.see(obs)
       m.job = nil
     end
   end
+  -- A far way to a first lesson (trades.lua) ends so too: trades.step is not asked while we are dead.
+  local far = type(memory.trades) == "table" and memory.trades.job
+  if (obs.dead or obs.ghost) and type(far) == "table" and far.far and far.at.map == obs.map and travel.distance(obs, far.at) > 60 then
+    m.way_deaths = type(m.way_deaths) == "table" and m.way_deaths or {}
+    table.insert(m.way_deaths, { map = obs.map, x = obs.x, y = obs.y, tick = obs.tick })
+    if #m.way_deaths > 8 then table.remove(m.way_deaths, 1) end
+    trades.fell(obs)
+  end
   look_up(obs, m)
   if obs.tick % 8 == 0 then
     local p = post_state(m)

@@ -150,6 +150,20 @@ local function put_off(obs, t, key, ticks, why)
   return false
 end
 
+-- Died on a far way (errands.see): it ends, and no other for an hour.
+function M.fell(obs)
+  local t = state()
+  wb.log(string.format("trade: died on the way to %s, %.0f yd short: not again for an hour", wb.creature_name(t.job.entry) or t.job.entry, travel.distance(obs, t.job.at)))
+  t.job, t.quick, t.far_later = nil, nil, obs.tick + FAR_AGAIN
+end
+
+-- Sick or under half health: a far way waits, rest first (as the training trip).
+local function unwell(obs)
+  if obs.health and obs.health / math.max(obs.max_health or 1, 1) < 0.5 then return true end
+  for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return true end end
+  return false
+end
+
 -- The nearest teacher of a craft, or seller of its tool, worth the walk: within
 -- reach, or with `far` as far as that where the way is open to us. Else nil, the
 -- nearest passed over { entry, distance }, and whether some titles are still to come.
@@ -223,7 +237,7 @@ function M.step(obs, reach)
       t.want[craft.line] = able and tooled or nil
       t.keep[craft.tool] = true
     end
-    if t.job and t.job.craft == craft.spell and (not t.job.lesson or t.job.need == "learn" and able or t.job.need == "tool" and tooled) then t.job = nil end
+    if t.job and t.job.craft == craft.spell and (not t.job.lesson or t.job.need == "learn" and able or t.job.need == "tool" and tooled) then t.job, t.quick = nil, nil end
     local job = t.job
     if not job and obs.tick % 40 == 0 and not (able and tooled) and obs.level >= craft.level then
       local e = memory.errands or {}
@@ -256,6 +270,7 @@ function M.step(obs, reach)
     end
     if job and job.craft == craft.spell then
       if job.at.map ~= obs.map then t.job = nil return false end
+      if job.far and unwell(obs) then return false end
       if obs.tick - job.since > (job.far and FAR_LONG or 2000) then return put_off(obs, t, job.entry, 4800, "took too long") end
       local unit
       for _, u in ipairs(obs.units) do

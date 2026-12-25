@@ -79,6 +79,29 @@ expect(said("waits: gear to mend") == 1, "what holds it back is said once", said
 memory.errands = nil
 step(120, { free_slots = 0 }) step(160, { money = 20 })
 expect(said("no free bag slot") == 1 and said("too little money") == 1, "each cause by its name", table.concat(logs, "; "))
+-- Sick, or under half health, on the way: it waits, and goes on after.
+fresh()
+local walked = 0
+travel.to = function() walked = walked + 1 return how end
+step(40)
+walked = 0
+step(44, { health = 40, max_health = 100 }) step(48, { auras = { { spell = 15007 } } })
+expect(walked == 0 and memory.trades.job ~= nil, "hurt or sick on the way: no step further, the trip kept", walked)
+step(52, { health = 80, max_health = 100 })
+expect(walked == 1, "well again: on", walked)
+-- Dead on the way: the trip ends, the place is remembered, no other for an hour.
+local function see(t, o)
+  local r = { tick = t, level = 37, race = 1, class = 5, money = 7725, free_slots = 28, items = {}, units = {}, objects = {}, auras = {}, party = {}, quests = {}, errands = {},
+              health = 0, max_health = 100, map = 0, x = -500, y = 0, z = 0, dead = true }
+  for k, v in pairs(o or {}) do r[k] = v end
+  errands.see(r)
+end
+see(56, { map = 529 })
+expect(memory.trades.job ~= nil, "a death in a battleground is not one on the way", "")
+see(60) see(61)
+local deaths = memory.errands.way_deaths or {}
+expect(not memory.trades.job and #deaths == 1 and deaths[1].x == -500 and said("died on the way to Herb Teacher, 1500 yd short") == 1, "dead on the way: the trip ends, the place remembered once", #deaths)
+expect(not step(600) and not step(14000) and step(14480) ~= nil, "and no other for an hour", "")
 -- Memory of an earlier version, a job under way: goes on, with its old limit.
 fresh()
 memory.trades = { want = {}, keep = {}, later = {}, job = { craft = "Herb Gathering", lesson = "Apprentice Herbalist", need = "learn", entry = 10, at = { map = 0, x = -2000, y = 0, z = 0 }, since = 40 } }
