@@ -621,8 +621,10 @@ do
   wb.services = function() return {
     { entry = 2352, faction = 12, x = -857, y = -570, z = 11, distance = 10 },
     { entry = 2700, faction = 12, x = -1250, y = -2530, z = 22, distance = 2000 },
+    { entry = 6740, faction = 12, x = -8867, y = 673, z = 97, distance = 9000 },
     { entry = 2388, faction = 68, x = -6, y = -942, z = 57, distance = 900 } } end
-  wb.creature = function(e) return { name = ({ [2352] = "Innkeeper Anderson", [2700] = "Innkeeper Adams", [2388] = "Innkeeper Shay" })[e] } end
+  local asked = 0
+  wb.creature = function(e) return { name = ({ [2352] = "Innkeeper Anderson", [2700] = "Innkeeper Adams", [2388] = "Innkeeper Shay", [6740] = "Innkeeper Allison" })[e] } end
   local function run(tick)
     got = nil
     for t = tick, tick + 40 do                         -- (a fight: the tick is life's)
@@ -636,12 +638,18 @@ do
   local side = run(9400)
   expect(side and side.towns == nil and #side.hubs == 1, "no wb.friendly: no towns, the one hub as before", side and tostring(side.towns))
   rawset(wb, "friendly", function(f) return f == 12 end)
-  rawset(wb, "ground_levels", function(map, x, y) if y < -2000 then return 33, 38 end end)
+  rawset(wb, "ground_levels", function(map, x, y) asked = asked + 1 if y < -2000 then return 33, 38 end end)
   side = run(12000)
+  expect(side and side.towns == nil and asked == 0, "no leave on: no list built, the ground not asked", asked)
+  memory.life = type(memory.life) == "table" and memory.life or {}
+  local real_leave = memory.life.leave
+  memory.life.leave = { till = 99999, map = 0, from = "Innkeeper Anderson", level = 41 }
+  side = run(12100)
   local names = {}
   for _, t in ipairs(side and side.towns or {}) do names[#names + 1] = t.name .. " " .. t.from .. "-" .. t.to end
-  expect(side and #side.hubs == 1 and table.concat(names, ", ") == "Innkeeper Anderson 1-80, Innkeeper Adams 31-41",
-         "with wb.friendly: our side's inns with the ground's levels, not the enemy's; the hub still the one inn", table.concat(names, ", "))
+  expect(side and #side.hubs == 1 and table.concat(names, ", ") == "Innkeeper Anderson 81-80, Innkeeper Adams 31-41",
+         "a leave on: our side's inns within 3,500 yd with the ground's levels (unknown fits nobody), not the enemy's; the hub still the one inn", table.concat(names, ", "))
+  memory.life.leave = real_leave
   rawset(wb, "friendly", nil)
   rawset(wb, "ground_levels", nil)
   inc.life.decide, wb.services, wb.creature, wb.kept, wb.keep = real_life, real_services, real_creature, real_kept, real_keep

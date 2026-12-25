@@ -574,18 +574,24 @@ end
 -- side.towns, #677): the inns of our own side on this map, by the game's own data, each
 -- with the levels of the creatures round it (wb.ground_levels, eight points 300 yd out),
 -- so one of 35 is sent to Refuge Pointe before Sentinel Hill. Only on the harness's word
--- of whose an inn is (wb.friendly): without it an enemy's inn would pass. Read once in ten
--- minutes and on a new map. With one hub alone a resident found "no other town of ours"
+-- of whose an inn is (wb.friendly): without it an enemy's inn would pass. Where the ground's
+-- levels are not known (a capital) the town fits nobody, so it comes after every town that
+-- does and is still not ruled out. No inn further than FAR_TOWN: leave_zone sets no limit
+-- to the walk. Built only while a leave is on (memory.life.leave; Rexxar: nobody else
+-- reads it, and it is up to 128 calls in a tick), then once in ten minutes and on a new
+-- map. With one hub alone a resident found "no other town of ours"
 -- and stood by the closed ground (24 Dec, 97 deaths in an hour round the two towns).
 local TOWNS_EVERY = 2400
+local FAR_TOWN = 3500           -- yards: Southshore to Refuge Pointe is 2,000, Tarren Mill to Hammerfall 2,750
 local known = { map = nil, at = nil, list = nil }
 local function towns(obs)
   if not (rawget(wb, "friendly") and wb.services) then return nil end
+  if type(memory.life) ~= "table" or type(memory.life.leave) ~= "table" then return nil end
   if known.list and known.map == obs.map and obs.tick >= known.at and obs.tick - known.at < TOWNS_EVERY then return known.list end
   local list = {}
   local whose = ALLIANCE_RACE[obs.race] and "alliance" or "horde"
   for _, c in ipairs(wb.services(INNKEEPER, 0, 16) or {}) do
-    if c.x and c.y and c.faction and wb.friendly(c.faction) then
+    if c.x and c.y and c.faction and (c.distance or 0) <= FAR_TOWN and wb.friendly(c.faction) then
       local low, high
       for i = 0, 7 do
         local typical, top
@@ -598,7 +604,7 @@ local function towns(obs)
         end
       end
       list[#list + 1] = { name = inn_name(c.entry), entry = c.entry, faction = c.faction, map = obs.map, x = c.x, y = c.y, z = c.z,
-                          from = low and math.max(1, low - 2) or 1, to = high and high + 3 or 80 }
+                          from = low and math.max(1, low - 2) or 81, to = high and high + 3 or 80 }
     end
   end
   known.map, known.at, known.list = obs.map, obs.tick, list
