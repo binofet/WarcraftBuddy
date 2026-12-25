@@ -138,6 +138,14 @@ KINDS = ('raptor wolf bear cat lion tiger panther boar bat spider owl crab croco
 DEEDS = re.compile(r'\b(cast|casts|casted|casting|conjured|healed|summoned|sheeped|polymorphed|taunted|sapped|interrupted|resurrected|dispelled)\b', re.I)
 
 
+RECORDS = re.compile(r"\b(fastest|quickest|slowest|longest|shortest|cleanest|record|personal best|first time|never before|best (?:\w+ ){0,3}(?:ever|yet|so far|i've|i have|we've|we have))\b", re.I)
+OPENING = set('well look listen honestly fine sure easy please right okay yes yeah nah hey heh hah wait now then still besides anyway frankly really seriously good great nice careful steady relax '
+              'sorry thanks true fair agreed indeed clearly obviously apparently personally meanwhile next again first also and but because though either both all none nobody everyone '
+              'someone today tonight tank healer mage priest warrior warlock hunter rogue paladin shaman druid gnome dwarf human elf orc troll tauren undead friends team folks people '
+              'bruised dead alive clean quick fast slow funny cute bold brave big small same more less maybe perhaps actually admittedly luckily sadly oddly honestly congrats congratulations '
+              'come keep stay sit stand pull wait hold drink eat rest move stop try let see say tell remember mind trust believe'.split())
+
+
 def themes(text):
     return {t for t, pat in THEMES.items() if re.search(pat, text, re.I)}
 
@@ -178,6 +186,13 @@ def invented(text, facts, spells, loot, names=()):
     for m in re.finditer(r"(?<![.!?] )(?<!^)\b([A-Z][a-z]{3,})(?:'s)?\b", text):
         if m[1].lower() not in held and m[1].lower() not in PLAIN and m[1] not in ('Light', 'Horde', 'Alliance', 'Azeroth', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'):
             return 'a name not given (%s)' % m[1]
+    # Somebody addressed at the start of a sentence ("Sineed, the warlock ..."): a member, or a plain word of address.
+    for m in re.finditer(r"(?:^|[.!?] )([A-Z][a-z]{2,}),", text):
+        if m[1].lower() not in held and m[1].lower() not in PLAIN and m[1].lower() not in OPENING:
+            return 'a name not given (%s)' % m[1]
+    m = RECORDS.search(text)                         # "the fastest I've seen her go down": an earlier run can prove it wrong
+    if m and m[0].lower() not in facts.lower():
+        return 'a record not given (%s)' % m[0].lower()
     if not loot and re.search(r'\b(loot(ed|s)?|drop(s|ped)? (a|an|the|that|this|some|his|her|its|me|us|my|any|another)\b)', text, re.I):
         return 'loot nobody rolled on'
     return None
