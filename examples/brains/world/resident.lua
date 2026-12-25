@@ -224,6 +224,31 @@ local function move_house(obs, inn)
   return s.inn
 end
 
+-- A leave from our own town is on (life.lua, memory.life.leave) and there is somewhere to
+-- go: nothing of the town's brings us back to it. Wynnus, told to stay away, went to the
+-- post, stood its watch and died twice beside Southshore in three minutes; Mernus, 6,159 yd
+-- off and sick, took the hearthstone back to it (25 Dec 06:21, 06:56). With nowhere to go
+-- (to = false and no ride) it lives at home as before.
+local function leaving(obs, inn)
+  local L = type(memory.life) == "table" and memory.life.leave
+  if type(L) ~= "table" or type(L.till) ~= "number" or obs.tick >= L.till or obs.tick < L.till - 14400 then return false end
+  if L.from ~= inn.name or L.map ~= inn.map then return false end
+  return L.to ~= false or (memory.life.ride and true or false)
+end
+
+-- Arrived where the leave sent us, then back by our own town all the same (a hearthstone
+-- pressed as the last way out, a match that set us down here): sent off again, once in ten
+-- minutes. life.lua takes a leave that has arrived as done.
+local BACK, BACK_REST = 500, 2400                 -- yards, ticks
+local function off_again(obs, inn)
+  local L = memory.life.leave
+  if L.there ~= true or type(L.to) ~= "table" or obs.dead or obs.ghost or obs.in_combat or obs.map ~= inn.map then return end
+  if apart(obs, inn) > BACK or apart(L.to, inn) < 2 * BACK then return end
+  if type(L.back) == "number" and obs.tick >= L.back and obs.tick - L.back < BACK_REST then return end
+  L.back, L.there, L.via_done = obs.tick, nil, nil
+  wb.log(string.format("resident: back by %s with the leave on: off to %s again, %.0f yd", inn.name, tostring(L.to.name), apart(obs, L.to)))
+end
+
 -- Where a run goes (rally's refuge): our town's inn while it is within FAR; farther
 -- off, the nearest inn of our side if it is nearer. In 20:25-21:25 (23 Dec) 62 run
 -- calls began over 1,000 yd from home, residents questing near Arathi running back
@@ -533,23 +558,25 @@ end
 
 -- Home far off: an inn of our side, or a guard in sight, within WALK (Thrall: a
 -- companion waits where people are, not alone by the spirit healer). The way is
--- travel's to find; refused, it waits by the healer.
-local function nearby(obs)
+-- travel's to find; refused, it waits by the healer. `shut`: our own inn while a leave
+-- from it is on: neither it nor a guard of its town.
+local function nearby(obs, shut)
   local best
   for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
-    if c.distance and c.distance <= WALK and ours(obs, c.faction, inn_name(c.entry)) and (not best or c.distance < best.distance) then
+    if c.distance and c.distance <= WALK and ours(obs, c.faction, inn_name(c.entry)) and (not best or c.distance < best.distance) and
+       not (shut and c.x and apart(c, shut) < 300) then
       best = { x = c.x, y = c.y, z = c.z, map = obs.map, distance = c.distance, name = inn_name(c.entry) }
     end
   end
   if best then return best end
   local g = life.nearest_guard and life.nearest_guard(obs)
-  if g and g.guid and g.distance <= WALK then
+  if g and g.guid and g.distance <= WALK and not (shut and apart(g, shut) < 300) then
     return { x = g.x, y = g.y, z = g.z, map = obs.map, distance = g.distance, name = "a guard" }
   end
   return nil
 end
 
-local function convalesce(obs, inn)
+local function convalesce(obs, inn, away)
   local s = store()
   if not sick(obs) then s.sick = nil return false end
   if obs.in_combat or obs.dead or obs.ghost then if s.sick then s.sick.sat = nil end return false end
@@ -558,7 +585,7 @@ local function convalesce(obs, inn)
   end
   if not s.sick then
     s.sick = { at = obs.tick }
-    if (not inn.map or inn.map == obs.map) and apart(obs, inn) <= WALK then
+    if not away and (not inn.map or inn.map == obs.map) and apart(obs, inn) <= WALK then
       wb.log(string.format("resident: sick: home to %s to wait it out, %.0f yd", inn.name or "the inn", apart(obs, inn)))
     end
   end
@@ -570,10 +597,10 @@ local function convalesce(obs, inn)
     if apart(obs, inn) < 60 and (not inn.map or inn.map == obs.map) then c.arrived = obs.tick end
   end
   if not c.arrived then
-    local far = (inn.map and inn.map ~= obs.map) or apart(obs, inn) > WALK
-    if far and not c.near and hearth(obs, c, inn, "home %.0f yd off") then return true end
+    local far = away or (inn.map and inn.map ~= obs.map) or apart(obs, inn) > WALK     -- a leave on: home is no place to wait
+    if far and not away and not c.near and hearth(obs, c, inn, "home %.0f yd off") then return true end
     if far and not c.near then
-      c.near = nearby(obs)
+      c.near = nearby(obs, away and inn or nil)
       if c.near then
         wb.log(string.format("resident: sick, home %.0f yd off: to %s, %.0f yd, to wait it out", apart(obs, inn), c.near.name, c.near.distance))
       end
@@ -583,11 +610,13 @@ local function convalesce(obs, inn)
     if state == "going" then return true end
     -- No way on foot (2021-12-22: 4 of the first 6 were "stuck" at once): the
     -- hearthstone, as a person would, once it is bound here and the stone is ready.
-    if state ~= "there" and state ~= "far" and hearth(obs, c, inn, "no way home on foot") then return true end
+    if state ~= "there" and state ~= "far" and not away and hearth(obs, c, inn, "no way home on foot") then return true end
     if state ~= "there" then
       c.no_way = true
       local left = sickness_left(obs)
-      if state == "far" then
+      if away then
+        wb.log(string.format("resident: sick, away from %s for the hour and no inn or guard to go to (%s): waiting here, %.0f s of sickness left", inn.name or "home", tostring(state), left))
+      elseif state == "far" then
         wb.log(string.format("resident: sick, home %.0f yd off, no hearthstone ready and nothing of ours within %d yd: waiting by the spirit healer, %.0f s of sickness left", apart(obs, inn), WALK, left))
       else
         wb.log(string.format("resident: sick, and no way to %s (%s): waiting here, %.0f s of sickness left", dest.name or "the inn", tostring(state), left))
@@ -767,7 +796,11 @@ local function steps(obs)
   end
   if answering then return "answering" end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
-  if inn and settle(obs, inn) then return "settle" end
+  -- A leave from our town on: no binding, market, post, sickbed, homecoming or watch there
+  -- (Thrall, 25 Dec). What is half done at the mailbox or the auctioneer is finished first.
+  local away = inn and leaving(obs, inn) or false
+  if away then off_again(obs, inn) end
+  if inn and not away and settle(obs, inn) then return "settle" end
   -- Potions by order from our artisans (supply.lua, Malfurion): looked at in
   -- town every ten seconds; it never takes the tick. Kept back: the repair and
   -- the next lesson, where errands can say.
@@ -778,7 +811,7 @@ local function steps(obs)
   -- The auction house (market.lua, Malfurion): a lot at the buyout, never above
   -- eight times the vendor's price, from an auctioneer within 400 yd. Every
   -- tick while a purchase is under way, even once it has walked us from the inn.
-  if inn and (r.buying or apart(obs, inn) < 300) then
+  if inn and (r.buying or (not away and apart(obs, inn) < 300)) then
     local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
     r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2 }, function(o, place, within)
       local st = travel.to(o, place, within)
@@ -794,14 +827,15 @@ local function steps(obs)
     supply.want(obs, { heal = 5, mana = 5, keep = keep, gear = function(entry) return gear_gain(obs, entry) end })
     if (memory.supply and memory.supply.orders and #memory.supply.orders or 0) > before then r.ordered = obs.time end
   end
-  if inn and post(obs, inn) then return "post" end
-  if inn and convalesce(obs, inn) then return "convalesce" end
-  if inn and not store().home_done then
+  if inn and (not away or (r.post and r.post.pending)) and post(obs, inn) then return "post" end
+  if inn and convalesce(obs, inn, away) then return "convalesce" end
+  if inn and not away and not store().home_done then
     quest.see(obs)                         -- What the town holds is remembered on the way (life.lua does it after).
     if homecoming(obs, inn) then return "homecoming" end
   end
   -- On watch this shift: at the inn door or on the road, answering calls first.
-  if inn and store().home_done and not memory.resting and watch.step(obs, inn, rally) then return "watch" end
+  -- With no town (a leave on) watch.step only stands down, so another takes the post.
+  if inn and store().home_done and not memory.resting and watch.step(obs, not away and inn or nil, rally) then return "watch" end
   -- No battleground is joined or entered in an alchemist's half hour, nor in the five minutes before it: both of
   -- them lost most of one to matches (24 Dec). A match under way is played out.
   local brews = memory.artisan and memory.artisan.on and (brewing_time(obs) or brewing_time(obs, 300)) and both_trades()
