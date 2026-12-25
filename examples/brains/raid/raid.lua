@@ -3670,6 +3670,37 @@ local function lead_inside(obs, foes)
     end
     if at and at.rooted then memory.anchor, memory.behind = at.wait, at.wait
     elseif at and at.stand and at.wait and not at.comes then memory.anchor, memory.behind = at.stand, at.wait end      -- `comes`: that place is for when he comes by himself, too far to fetch him to (14:57)
+    -- One who must be alone is fought only at a place sixty yards from every other of his kind in
+    -- sight: where our place has one nearer, a place farther back along our way is taken, and
+    -- with none to be had the pull waits for him to walk on (a minute, then it goes as it is).
+    if not at and data.dying[pack[1].entry] and memory.anchor and not obs.in_combat then
+      local function nearest(p)
+        local best
+        for _, u in ipairs(wb.foes and wb.foes(150) or foes) do
+          if not u.dead and u.guid ~= pack[1].guid and u.entry == pack[1].entry and u.x then
+            local d = math.sqrt((u.x - p.x) ^ 2 + (u.y - p.y) ^ 2)
+            if not best or d < best then best = d end
+          end
+        end
+        return best
+      end
+      local d = nearest(memory.anchor)
+      if d and d < 60 then
+        local found
+        for _, back in ipairs({ 80, 110, 140, 170 }) do
+          local p = field.back(obs, back)
+          local n = p and nearest(p)
+          if p and (not n or n >= 60) then found = p memory.anchor, memory.behind = p, field.back(obs, back + RANGED_BACK) or p break end
+        end
+        local w = memory.kind_wait
+        if not w or obs.tick < w.at or obs.tick - w.last > 40 then
+          w = { at = obs.tick } memory.kind_wait = w
+          say(obs, string.format("another %s %.0f yards from our place: %s", pack[1].name or "of his kind", d, found and "a place farther back is taken" or "no pull until he has walked on"))
+        end
+        w.last = obs.tick
+        if not found and obs.tick - w.at < 240 then return stand(obs) end
+      end
+    end
     -- No pull goes out with a healer out of reach of the one who pulls: half a minute is waited
     -- for them, standing. Four blows kill a tank of 5,159; the healers were 41 to 48 yards off (01:04).
     do
