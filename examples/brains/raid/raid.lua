@@ -2605,6 +2605,13 @@ local function lead_fight(obs, foes)
     if not memory.anchor then
       memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
       memory.behind = field.back(obs, RANGED_BACK) or memory.anchor
+      -- Set upon on open ground: the fight is taken to our place off it all the same.
+      for _, f in ipairs(here.open or {}) do
+        if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 then
+          memory.anchor, memory.behind = f.anchor, f.anchor
+          say(obs, "set upon on open ground: fought at our place off it")
+        end
+      end
     end
     count("pulls")
     if r.last then count("gaps", obs.time - r.last) end
@@ -3451,6 +3458,11 @@ local function lead_inside(obs, foes)
         if w ~= memory.alone_wait then say(obs, string.format("%d more within %d of %s: waited for until he is alone", by, wide, pack[1].name or "it")) end
         memory.alone_wait, memory.anchor, memory.behind = w, nil, nil
         set_phase(obs, "ready")
+        -- Not waited for on the open ground he walks: at our place off it. He came to us at the
+        -- ramp's top while we waited, and a second with him (24 Dec 21:30).
+        for _, f in ipairs(here.open or {}) do
+          if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 and not near(obs, f.anchor, 6) then return go(obs, f.anchor) end
+        end
         if obs.moving then stand(obs) end
         return camp.consume(obs, true) or combat.upkeep(obs)
       end
