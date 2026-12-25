@@ -47,6 +47,9 @@ local leading = party ~= nil and party[1] == me
 if party and not memory.instance and wb.kept then
   local k = wb.kept()
   if type(k) == "table" and type(k.assigned) == "string" and data.instances[k.assigned] then memory.instance = k.assigned end
+  -- and whether a lead's order named it (kept beside it): such an instance
+  -- is never changed for another by an unanswered ask.
+  if type(k) == "table" and type(k.ordered) == "string" and k.ordered == memory.instance then memory.ordered = k.ordered end
 end
 if party and memory.instance and data.instances[memory.instance] then party.instance = memory.instance end
 local here = party and data.instances[party.instance]
@@ -656,7 +659,8 @@ end
 
 -- The party's instance, from the input or a fallback: kept, so that a
 -- restart takes it up again.
-local function set_instance(key)
+local function set_instance(key, ordered)
+  memory.ordered = ordered and key or nil
   memory.instance, party.instance, here = key, key, data.instances[key]
   camp.run_drinks = 20 + 10 * #here.stops
   memory.stop, memory.door, memory.inside, memory.seek, memory.halt = 1, nil, nil, nil, nil
@@ -680,6 +684,7 @@ local function set_instance(key)
     local k = wb.kept()
     if type(k) ~= "table" then k = {} end
     k.assigned = key
+    k.ordered = memory.ordered == key and key or nil
     wb.keep(k)
   end
 end
@@ -713,6 +718,19 @@ local function stranded(obs)
       memory.stranded = { cut = party.instance, at = obs.time }
       say(obs, place_us() .. string.format("no way on foot to %s from here (map %d, its door on map %d: %s): we keep it; place us at its door, please",
                                            here.name or party.instance, obs.map, here.outside.map, tostring(here.outside.cut_off)))
+    end
+    return false
+  end
+  -- A lead's order names this instance: an unanswered ask never changes it
+  -- for another (Thrall, 2026-12-25 02:45: dgh, ordered to the Scarlet
+  -- Monastery and waiting in a city, took Blackfathom Deeps by itself after
+  -- five minutes). Asked again every five minutes; the shops meanwhile.
+  if memory.ordered == party.instance then
+    local st = memory.stranded
+    if type(st) ~= "table" or st.ask ~= party.instance or type(st.at) ~= "number" or obs.time < st.at or obs.time - st.at >= 300 then
+      memory.stranded = { ask = party.instance, at = obs.time }
+      say(obs, place_us() .. string.format("no way on foot to %s from here (map %d, its door on map %d): a lead's order names it, we keep it; place us at its door, please",
+                                           here.name or party.instance, obs.map, here.outside.map))
     end
     return false
   end
@@ -6307,7 +6325,7 @@ function on_input(text)
   elseif string.match(text, "^instance %S+$") then   -- to the leader: the next run is there; the one under way ends
     local key = string.match(text, "^instance (%S+)$")
     if not data.instances[key] then error("no such instance: " .. key) end
-    set_instance(key)
+    set_instance(key, true)
   elseif string.match(text, "^forget caller %d+$") then   -- a caller learned wrongly: out of the run and the kept file
     local entry = tonumber(string.match(text, "%d+$"))
     for _, key in ipairs({ "callers", "fleers" }) do
