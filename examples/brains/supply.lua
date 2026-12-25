@@ -30,6 +30,7 @@
 -- game's own post. A parcel is paid for only when it matches an order of ours:
 -- the sender, the thing, the count, and no more than the price agreed.
 local M = {}
+local protect = include("keep")          -- `keep` here is the store being saved
 
 local TICKS = 4
 local HOUR = 3600
@@ -502,7 +503,7 @@ function M.shop(obs, a)
   s.listed = obs.time
   local goods = {}
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
-    if r.makes and (a.made[r.makes] or 0) > 0 and (M.GOODS[r.makes] or piece(r.makes)) then
+    if r.makes and (a.made[r.makes] or 0) > 0 and (M.GOODS[r.makes] or piece(r.makes)) and not protect.keep(obs, { entry = r.makes }) then
       local free = math.min(a.made[r.makes], count_of(obs, r.makes)) - promised(s, r.makes)
       local price = free > 0 and M.price(r.makes, r, a.grows)
       if price then

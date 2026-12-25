@@ -11,6 +11,7 @@
 local M = {}
 
 local supply = include("supply")
+local protect = include("keep")
 local own = supply.own
 
 local AUCTIONEER = 0x200000
@@ -82,7 +83,7 @@ local function lots(obs, s, a, up)
     for i = 1, math.min(UP - (up[g.entry] or 0), math.floor((g.stock - RESERVE) / LOT)) do add(g.entry, LOT, g.price * LOT, { made = true }) end
   end
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
-    local n = r.makes and not supply.GOODS[r.makes] and math.min(a.made[r.makes] or 0, own.count_of(obs, r.makes)) or 0
+    local n = r.makes and not supply.GOODS[r.makes] and not protect.keep(obs, { entry = r.makes }) and math.min(a.made[r.makes] or 0, own.count_of(obs, r.makes)) or 0
     if n > 0 and supply.piece(r.makes) then                -- a piece to wear: one stays for whoever orders it
       n = -1
       for _, g in ipairs(s.goods or {}) do if g.entry == r.makes then n = g.stock - 1 end end
@@ -91,7 +92,7 @@ local function lots(obs, s, a, up)
     if price then for i = 1, math.min(UP - (up[r.makes] or 0), n) do add(r.makes, 1, price, { made = true }) end end
   end
   for _, i in ipairs(own.holdings(obs)) do
-    local times = not i.worn and PIECE[i.inventory_type or 0] and TIMES[i.quality or 0]
+    local times = not i.worn and not protect.keep(obs, i) and PIECE[i.inventory_type or 0] and TIMES[i.quality or 0]
     if times and (i.sell_price or 0) > 0 and not (s.unsold and s.unsold[i.guid]) and not (a.made[i.entry] and a.made[i.entry] > 0) and
        (up[i.entry] or 0) < 1 then
       add(i.entry, 1, i.sell_price * times, { guid = i.guid })
