@@ -1826,14 +1826,16 @@ end
 -- and a half at one place, in which they are raised between the whelps.
 local function mourn(obs)
   local n, heal = fallen(obs, 45)
-  if n < 3 and heal < 1 then return false end
+  -- For a healer or five of any now, and forty-five seconds: the march stood three times in
+  -- eighteen minutes of hall, and what it raised died again (24 Dec 19:18 to 19:37).
+  if n < 5 and heal < 1 then return false end
   local k = memory.mourn
   if not k or obs.tick < k.at or obs.tick - k.last > 160 then
     k = { at = obs.tick } memory.mourn = k
     say(obs, string.format("the march stands: %d lie here, %d of them healers", n, heal))
   end
   k.last = obs.tick
-  return obs.tick - k.at < 360
+  return obs.tick - k.at < 180
 end
 -- At his door with bodies out of reach behind us: back to the nearest, twice in one try.
 local function go_back(obs)
