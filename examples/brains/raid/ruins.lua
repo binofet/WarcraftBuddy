@@ -402,18 +402,31 @@ function M.crystals(obs, boss, stop, how)
       if flat(to, boss) > M.NEAR - 3 and flat(obs, spot) > 2 then how.go(spot) return true end
     end
   end
-  -- The tanks he does not look at go before him on that way, hands off him, once the walk is due:
-  -- each led him some yards while three struck him from behind and won him back, so that in a
-  -- whole weakness he came thirty yards of 135, the runner stood waiting at the crystal, and with
-  -- nobody dead and him at 68% his Strength came back (25 Dec 13:38:30 to 13:39:15).
-  local held = memory.used_seen and obs.tick >= memory.used_seen and obs.tick - memory.used_seen < 28
-  if weak > 0 and c and how.role == "tank" and boss.target ~= obs.guid and not held then
+  -- One tank has him at a time: the one he looks at, who leads him. The others keep their hands
+  -- off and go ahead to the next crystal. Each led him some yards while three struck him from
+  -- behind and won him back, so that in a whole weakness he came thirty yards of 135, the runner
+  -- stood waiting at the crystal, and with nobody dead and him at 68% his Strength came back
+  -- (25 Dec 13:38:30 to 13:39:15).
+  -- He takes no taunt (kind 8), and with no tank next to the holder in his mind he would go to a
+  -- warlock when the holder falls. So the next in order keeps just ahead of him and strikes from
+  -- there, where to be looked at brings him on; and from anywhere once no tank has him or the
+  -- holder is under a third.
+  if weak > 0 and c and how.role == "tank" and boss.target ~= obs.guid and how.next_tank then
     local d = flat(c, boss)
-    if d > M.NEAR + 6 and weak <= d / 5 + 12 then
-      local on = math.min(15, d)
+    if d > M.NEAR + 6 then
+      local mine = how.next_tank(boss.target) == how.me
+      local well = how.holder(boss.target)
+      if mine and (not well or well < 1 / 3) then
+        if memory.takes_him ~= boss.target then memory.takes_him = boss.target how.say("no tank has him, or not for long: I take him") end
+        return false
+      end
+      memory.takes_him = nil
+      local front = ((obs.x - boss.x) * (c.x - boss.x) + (obs.y - boss.y) * (c.y - boss.y)) / d
+      if mine and front > 1 and flat(obs, boss) <= 5 then return false end
+      local on = mine and 4 or d
       local p = { x = boss.x + (c.x - boss.x) / d * on, y = boss.y + (c.y - boss.y) / d * on, z = c.z }
-      if memory.before_him ~= c.guid then memory.before_him = c.guid how.say(string.format("I go before him to the next crystal, %.0f yards: hands off him", d)) end
-      if flat(obs, p) > 4 then how.go(p) elseif obs.moving then how.stand() end
+      if memory.before_him ~= c.guid then memory.before_him = c.guid how.say(string.format("%s, %.0f yards", mine and "I am next: just ahead of him to the next crystal" or "hands off him: ahead to the next crystal", d)) end
+      if flat(obs, p) > (mine and 1.5 or 5) then how.go(p) elseif obs.moving then how.stand() end
       return true
     end
   end
