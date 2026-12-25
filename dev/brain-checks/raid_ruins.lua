@@ -197,6 +197,10 @@ do
   at(200, 20)
   at(204, 33, { { spell = 25345, stage = "failed", reason = 134, age = 0.9 } })
   expect(went, "refused, there is no channel to wait for")
+  memory = {}
+  at(300, 20)
+  at(302, 20, { { spell = 25345, stage = "failed", reason = 51, age = 0.4 } })
+  expect(pressed and string.find(pressed, "Arcane Missiles"), "refused, they are asked for again at once", pressed)
   spells["Arcane Missiles"], auras.boss = nil, keep
 end
 -- A healer reaches farther, and finishes the heal in hand before going (25 Dec 13:15).

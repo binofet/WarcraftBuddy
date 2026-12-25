@@ -283,7 +283,14 @@ function M.crystals(obs, boss, stop, how)
   if type(ch) == "table" then
     local over = obs.tick < ch.at or obs.tick - ch.at >= 20 or flat(obs, boss) > 38
     for _, p in ipairs(obs.presses or {}) do
-      if p.spell == ch.spell and p.stage == "failed" and (p.age or 99) <= (obs.tick - ch.at) / 4 + 0.3 then over = true end
+      -- Refused, it is asked for again at once: each mage had four tries in the 45 seconds of an
+      -- arcane weakness, three refused (51 moving, 67 not ready) and five seconds waited after each
+      -- as if it had gone off, and he lost four points in it (25 Dec 14:01:54).
+      if p.spell == ch.spell and p.stage == "failed" and (p.age or 99) <= (obs.tick - ch.at) / 4 + 0.3 then
+        over = true
+        if type(memory.school_at) == "table" then memory.school_at["Arcane Missiles"] = nil end
+        if type(memory.camp_at) == "table" then memory.camp_at[ch.spell] = nil end
+      end
     end
     if not over then return true end
     memory.missiles = nil
