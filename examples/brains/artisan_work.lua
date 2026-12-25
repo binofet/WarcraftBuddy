@@ -107,6 +107,26 @@ end
 -- (four orders for Minor Healing were broken in an hour: brewed into Lesser, 24 Dec).
 local function to_use(have, item) return math.max((have[item] or 0) - supply.promised(item), 0) end
 
+-- Out of an animal's form: in one the server refuses a brew and the saddle alike (reason 68). The three druids among
+-- our alchemists were the only ones whose tries "made nothing", 53 times in the logs: Sornus came to work as a cat
+-- and brewed nothing for whole half hours, all plants in the bag (25 Dec). True while it is being left; two seconds at most.
+local SHAPE, DRUID, SHAMAN = 36, 11, 7
+local function in_form(obs, s)
+  if (obs.class ~= DRUID and obs.class ~= SHAMAN) or not wb.cancel_aura then return false end
+  for _, a in ipairs(obs.auras or {}) do
+    local f = a.spell and wb.spell and wb.spell(a.spell)
+    for _, kind in ipairs(f and f.auras or {}) do
+      if kind == SHAPE then
+        if not s.unshaped or obs.tick < s.unshaped or obs.tick - s.unshaped > 40 then s.unshaped = obs.tick end
+        if obs.tick - s.unshaped >= 8 then return false end
+        wb.cancel_aura(a.spell)
+        return true
+      end
+    end
+  end
+  return false
+end
+
 function M.go(obs, s, place, within)
   local far = travel.distance(obs, place)
   if far > 120 and not obs.in_combat and not (wb.mounted and wb.mounted()) and wb.outdoors and wb.outdoors() and
@@ -114,6 +134,7 @@ function M.go(obs, s, place, within)
     if s.mount == nil then s.mount = our_mount() or false end
     if s.mount then
       if obs.moving then wb.stop() return "going" end
+      if in_form(obs, s) then return "going" end
       s.saddled = obs.tick
       wb.cast(s.mount)
       return "going"
@@ -260,6 +281,7 @@ function M.craft(obs, s)
       s.doing = "crafting"
       if obs.moving then wb.stop() return true end
       if wb.mounted and wb.mounted() then wb.dismount() return true end
+      if in_form(obs, s) then return true end
       s.brew = { spell = p.spell, makes = p.makes, had = have[p.makes] or 0, tick = obs.tick, run = s.made[p.makes] or 0,
                   name = p.recipe.name, from = p.recipe.reagents }
       s.crafted_at = obs.tick
