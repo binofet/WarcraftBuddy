@@ -84,4 +84,75 @@ local why
 for _, t in ipairs(said) do if string.find(t, "cannot do free Deathstalker Adamant: nobody there", 1, true) then why = t end end
 expect(done and why and #chosen == 0, "nobody there: said, nothing chosen, and on without", tostring(done) .. " | " .. table.concat(said, " | "))
 
+-- A `talk` stop with `follow` (the Disciple of Naralex's walk, Wailing
+-- Caverns): after the word the leader goes with him wherever he walks, what
+-- comes for him is the party's fight, and the stop is done when `till`
+-- (Mutanus the Devourer) stands alive in view; out of sight a minute, it is
+-- given up, said.
+local DISCIPLE, approached, attacked = "F130000E5E000001", 0, 0
+wb.raw_approach = function(g) if g == DISCIPLE then approached = approached + 1 end return true end
+wb.attack = function() attacked = attacked + 1 return true end
+local function walk(opt)
+  said, kept, hello, chosen, dialog, approached, attacked = {}, nil, 0, {}, nil, 0, 0
+  for k in pairs(inc) do inc[k] = nil end
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance wcd")
+  memory.woke, memory.inside, memory.phase = "used", true, "ready"
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+  memory.stop, memory.since = 1, 1000
+  local stop = include("instances").instances.wcd.stops[1]
+  local start, fought
+  for tick = 1, opt.ticks or 200 do
+    local t = tick + 4000
+    start = start or (#chosen > 0 and tick)
+    local off = start and (tick - start) * 0.5 or 0   -- he walks half a yard a tick; we are carried along 12 yards behind
+    local o = { tick = t, time = t / 4, guid = "0000000000000342", map = 43, x = stop.x + 1 + math.max(0, off - 12), y = stop.y, z = stop.z, facing = 0,
+                health = 900, max_health = 900, power = 0, max_power = 1000, power_type = 1, level = 22, class = 1,
+                money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {},
+                in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false }
+    if not (opt.gone and start and tick - start >= opt.gone) then
+      o.units[#o.units + 1] = { guid = DISCIPLE, entry = 3678, name = "Disciple of Naralex", hostile = false, dead = false, is_player = false,
+                                health = 500, max_health = 500, x = stop.x + off, y = stop.y, z = stop.z, distance = math.max(1, math.min(off, 12)),
+                                unit_flags = 0 }
+    end
+    if opt.beast and start and tick - start >= opt.beast then
+      o.units[#o.units + 1] = { guid = "F130000E6A000002", entry = 3636, name = "Deviate Ravager", hostile = true, dead = false, is_player = false,
+                                health = 700, max_health = 700, level = 19, x = stop.x + off + 3, y = stop.y, z = stop.z, distance = 14, unit_flags = 0,
+                                target = DISCIPLE, in_combat = true, attackable = true }
+    end
+    if opt.mutanus and start and tick - start >= opt.mutanus then
+      o.units[#o.units + 1] = { guid = "F130000E46000003", entry = 3654, name = "Mutanus the Devourer", hostile = true, dead = false, is_player = false,
+                                health = 5000, max_health = 5000, level = 22, x = stop.x + off + 30, y = stop.y, z = stop.z, distance = 40, unit_flags = 0 }
+    end
+    local names, classes = { "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }, { 5, 8, 3, 4 }
+    for i, n in ipairs(names) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x500 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                     x = o.x - 3, y = o.y, z = o.z, health = 800, max_health = 800, power = 800, max_power = 800,
+                     power_type = classes[i] == 4 and 3 or 0, level = 22, dead = false }
+      memory.now = o.time
+      on_message(n, string.format("hi 43 %s 0 0 0 1 0 0 - 0", n == "Ragmir" and "healer" or "dps"))
+    end
+    decide(o)
+    if memory.fighting then fought = true end
+    if memory.stop ~= 1 then return tick, fought end
+  end
+  return nil, fought
+end
+local function line_of(text) for _, t in ipairs(said) do if string.find(t, text, 1, true) then return t end end end
+local at, fought = walk({ mutanus = 120 })
+expect(#chosen == 1 and line_of("said to Disciple of Naralex") and approached >= 10, "the word, then with him as he walks", #chosen .. " chosen, approached " .. approached)
+expect(at and line_of("done: the Disciple of Naralex's walk; Mutanus the Devourer is here"), "Mutanus in view: the walk is done, on to him",
+       tostring(at) .. " | " .. table.concat(said, " | "))
+expect(memory.stop == 2 and include("instances").instances.wcd.stops[2].boss == 3654, "the next stop is Mutanus", tostring(memory.stop))
+at, fought = walk({ beast = 30, ticks = 80 })
+expect(fought or attacked > 0, "a beast on him, none of us its target: our fight", tostring(fought) .. " " .. attacked .. " | " .. table.concat(said, " | "))
+at = walk({ gone = 20, ticks = 400 })
+expect(at and line_of("out of sight a minute"), "out of sight a minute: given up, said", tostring(at) .. " | " .. table.concat(said, " | "))
+memory.chore = "x"
+expect(pcall(decide, { tick = 9000, time = 2250, guid = "0000000000000342", map = 43, x = 0, y = 0, z = 0, facing = 0, health = 900, max_health = 900, power = 0,
+                       max_power = 1000, power_type = 1, level = 22, class = 1, money = 1, free_slots = 20, items = {}, units = {}, party = {}, errands = {},
+                       presses = {}, auras = {}, objects = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false }),
+       "a chore of another shape in memory: no error")
+
 if bad > 0 then error("failed: " .. bad) end
