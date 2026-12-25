@@ -2776,6 +2776,8 @@ do
   local buffs = include("raid/buffs")
   buffs.lacking = function() return lack end
   buffs.missing = function() return "Kings 40" end
+  -- Its giver stands here alive: named every five minutes, and waited for.
+  buffs.stuck = function() return { { buff = "Kings", givers = { "paxdan" }, to = { "maldan", "vendan" } } } end
   for tick = 1, 1200 do inside(tick, {}) end
   expect(not memory.begun, "five minutes without Kings and it has not begun")
   local told_it = 0

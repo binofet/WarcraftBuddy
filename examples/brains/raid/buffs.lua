@@ -270,6 +270,25 @@ function M.tanks(obs, is_tank)
   end
   return lines, short
 end
+-- Each buff somebody within 45 yards is without: who of those here should be giving it, and to
+-- whom. No giver named: nobody alive and near can give it.
+function M.stuck(obs)
+  local list, out = people(obs, 45), {}
+  local function name(m) return string.lower(m == obs and wb.name or m.name or "?") end
+  local function row(buff, gives, got)
+    local r = { buff = buff, givers = {}, to = {} }
+    for _, m in ipairs(list) do
+      if gives(m) then r.givers[#r.givers + 1] = name(m) end
+      if not got(m) then r.to[#r.to + 1] = name(m) end
+    end
+    if #r.to > 0 then out[#out + 1] = r end
+  end
+  local function class(c) return function(m) return (m == obs and obs.class or m.class) == c end end
+  row("Fortitude", class(5), function(m) return has(m.guid, "Prayer of Fortitude", "Power Word: Fortitude") end)
+  row("Gift of the Wild", class(11), function(m) return has(m.guid, "Gift of the Wild", "Mark of the Wild") end)
+  row("Kings", function(m) return name(m) == M.paladins[1] end, function(m) return has(m.guid, KINGS, PLAIN[KINGS]) end)
+  return out
+end
 -- In words: how many are without which.
 function M.missing(obs)
   local _, n, kings = lacks(obs, people(obs, 45))

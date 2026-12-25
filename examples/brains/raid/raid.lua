@@ -3268,6 +3268,25 @@ local function unbuffed(obs, what)
       end
     end
   end
+  -- With nobody out of anything: every five minutes of it a loud line naming who has not given
+  -- what to whom, and we go on only when nobody alive and near can give what is lacked. A stuck
+  -- buff is a named fault, not a silent wait.
+  local fives = math.floor((obs.tick - memory.unbuffed_since) / 1200)
+  if fives >= 1 and memory.unbuffed_fives ~= memory.unbuffed_since + fives then
+    memory.unbuffed_fives = memory.unbuffed_since + fives
+    local given = false
+    for _, r in ipairs(buffs.stuck(obs)) do
+      if #r.givers > 0 then
+        given = true
+        wb.log(string.format("BUFF STUCK %s: %s has not given it to %s", r.buff, table.concat(r.givers, ", "), table.concat(r.to, ", ")))
+      end
+    end
+    if not given then
+      say(obs, string.format("going on without: %s; %d minutes, and nobody here alive can give it", buffs.missing(obs), fives * 5))
+      memory.unbuffed_go = memory.unbuffed_since
+    end
+  end
+  if memory.unbuffed_go == memory.unbuffed_since then return false end
   local at = memory.unbuffed_told
   if not at or obs.tick < at or obs.tick - at >= 240 then
     memory.unbuffed_told = obs.tick
