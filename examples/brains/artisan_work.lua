@@ -16,6 +16,7 @@ local M = {}
 
 local travel = include("world/travel")
 local supply = include("supply")
+local protect = include("keep")
 
 M.FLOOR = 50000              -- copper never spent on trade: a companion's purse for its party ("artisan purse N" sets another)
 -- What the purse must keep; a tool may take it below the floor.
@@ -292,10 +293,11 @@ local function junk(obs, all)
   local made, counts = memory.artisan and memory.artisan.made or {}, all and M.counts(obs)
   if all then for _, r in ipairs(wb.recipes and wb.recipes() or {}) do for _, g in ipairs(r.reagents or {}) do uses[g.item] = true end end end
   for _, item in ipairs(M.holdings(obs)) do
-    if not item.worn and (item.sell_price or 0) > 0 and (item.quality == 0 or (made[item.entry] or 0) == 0 and (plain(item) or all and stray(item, uses, counts))) then first, n = first or item, n + 1 end
+    if not item.worn and not protect.keep(obs, item) and (item.sell_price or 0) > 0 and (item.quality == 0 or (made[item.entry] or 0) == 0 and (plain(item) or all and stray(item, uses, counts))) then first, n = first or item, n + 1 end
   end
   return first, n
 end
+M.junk = junk          -- for dev/brain-checks/keep.lua
 local FULL, TRIP = 3, 4       -- free slots at which anything goes; else so many grey stacks are worth the way
 
 local function at_npc(p, kind, extra)
