@@ -680,6 +680,31 @@ local function to_town(obs, hub)
   return walk(obs, hub, 25)
 end
 
+-- Out of a town's country by its own way in. A hub's `via` is the point its
+-- safe road passes (Tarren Mill's lies in Silverpine: the straight way runs
+-- over the Alterac foothills, level 36 to 41). Coming in, to_town walks by
+-- it; going out toward a place beyond it, the same holds. Dunzin, 26, left
+-- Tarren Mill for Brill, 2,591 yd: travel.lua found the straight way to
+-- cross ground of 41, tried three ways round, and refused it within two
+-- seconds (25 Dec 00:00). `mem` keeps whether the point is passed. True
+-- while walking to it.
+local function out_by_via(obs, side, target, mem)
+  if mem.via_done then return false end
+  local gap = math.sqrt((target.x - obs.x) ^ 2 + (target.y - obs.y) ^ 2)
+  for _, hub in ipairs(side.hubs or {}) do
+    local v = hub.via
+    if v and v.map == obs.map and hub.map == obs.map and target.map == obs.map and
+       math.abs(hub.x - obs.x) < 1500 and math.abs(hub.y - obs.y) < 1500 and
+       math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < gap - 300 then
+      if walk(obs, v, 40) == "going" then return true end
+      break
+    end
+  end
+  mem.via_done = true                    -- there, no way to it, or none applies
+  return false
+end
+M.out_by_via = out_by_via   -- for dev/brain-checks/leave_zone.lua
+
 -- Never without water (Joel): how much drink a mana user should carry, more
 -- the farther its next goal lies from the nearest town (a vendor), and the
 -- floor handed to errands.lua (errands.drink_floor) to buy up to.
@@ -1164,6 +1189,9 @@ local function ride_away(obs, side)
   end
   local route = memory.life.ride
   if not route then memory.ride = nil return false end
+  -- To the dock by the town's own way out, as a leave walks (out_by_via).
+  if type(route.from) == "table" and route.from.x and obs.map == route.from.map and not (wb.riding and wb.riding()) and
+     out_by_via(obs, side, route.from, route) then return true end
   local state = ride.step(obs, route, walk)
   if state == "there" then
     s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, obs.tick
@@ -1264,7 +1292,7 @@ local function leave_zone(obs, side)
     L.till = obs.tick + 14400
     quest.contest(obs, from.x, from.y, 1500, 14400)
     -- Chosen anew: where we were sent may be shut since, or was never found.
-    L.to, L.there, L.skip = nil, nil, nil
+    L.to, L.there, L.skip, L.via_done = nil, nil, nil, nil
     wb.log(string.format("%s is held still: away for another hour", L.from))
   end
   if obs.in_combat or L.there then return false end
@@ -1325,13 +1353,14 @@ local function leave_zone(obs, side)
     end
   end
   if not L.to then return false end
+  if out_by_via(obs, side, L.to, L) then return true end
   local state = to_town(obs, L.to)
   if state == "going" then return true end
   wb.log(string.format("leaving %s: %s %s", L.from or "the town", state == "there" and "at" or "no way on to", L.to.name))
   if state ~= "there" and (L.tries or 0) < 3 then
     -- No way to it: not that one; another is chosen, or the ride.
     L.skip = type(L.skip) == "table" and L.skip or {}
-    L.skip[L.to.name], L.to, L.tries = true, nil, (L.tries or 0) + 1
+    L.skip[L.to.name], L.to, L.tries, L.via_done = true, nil, (L.tries or 0) + 1, nil
     return false
   end
   L.there = true
