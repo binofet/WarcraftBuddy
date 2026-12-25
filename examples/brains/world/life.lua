@@ -18,6 +18,8 @@ local quest = include("quest")
 local pvp = include("pvp")
 local band = include("band")
 local errands = include("errands")
+local mount = include("mount")
+errands.put_by = mount.put_by      -- riding and a mount before other buying
 errands.closed = function(obs, place) return quest.contested(obs, place) end   -- no trader in ground closed to us
 local travel = include("travel")
 local gather = include("gather")
@@ -2123,6 +2125,7 @@ local function live(obs, side)
   -- deaths in twenty minutes round the Crossroads at 179 health). Sit it out.
   if sit_out(obs, s) then return "rest" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
+  if mount.step(obs, walk) then return "errand" end      -- riding and a mount of our own
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
