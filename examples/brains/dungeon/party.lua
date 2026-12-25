@@ -733,6 +733,11 @@ local function stranded(obs)
       return false
     end
     if obs.time - st.at < 300 then return false end
+    -- Not in the middle of a shop round: the change of instance waits for
+    -- the list to end (dgh Orgrimmar 2026-12-25 02:41: asked at
+    -- Splintertree, placed in a city to train, the five minutes running
+    -- out three stops into the round).
+    if type(memory.shop) == "table" then return false end
   end
   if best then
     say(obs, string.format("no way to %s from here (map %d, its door on map %d): %s instead, %.0f yards off", here.name or party.instance,

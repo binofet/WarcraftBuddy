@@ -95,6 +95,30 @@ do
   expect(walked == 0 and has("it is on map 1, we are on map 0; not walked") and has("place us at its door, please; in five minutes Shadowfang Keep instead"),
          "a door on another map, a path to its numbers on ours: not walked, a placement asked", walked .. " | " .. table.concat(said, " | "):sub(1, 500))
 end
+-- 2f. The five minutes run out in the middle of a shop round: no change of
+--     instance while the list lasts; once it is gone, the change.
+do
+  base("Ragdan", { no_input = true, move_to = NOPATH })
+  memory.woke, memory.inside = "used", nil
+  memory.phase, memory.stop = "travel", 1
+  memory.on_map, memory.arrived = 0, 0
+  local function run(from, to, list)
+    for tick = from, to do
+      local o = obs_of(60000 + tick, "0000000000000300", 1, { map = 0, x = -755, y = 1497, z = 17, level = 26, in_combat = false })
+      for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+        o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 4,
+                       x = -751, y = 1495, z = 17, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+      end
+      if list and tick > from + 40 then memory.shop = { x = -755, y = 1497, z = 17, map = 0, made_gap = 0, smith = { x = -755, y = 1497, map = 0, entry = 0 } } end
+      decide(o)
+    end
+  end
+  run(1, 1400, true)
+  expect(memory.instance ~= "sfk" and not has("): Shadowfang Keep instead, "), "five minutes over, a shop round under way: the instance is kept", tostring(memory.instance) .. " | " .. table.concat(said, " | "):sub(-400))
+  memory.shop = false
+  run(1401, 1500, false)
+  expect(memory.instance == "sfk", "the round over: the other instance is taken", tostring(memory.instance) .. " | " .. table.concat(said, " | "):sub(-400))
+end
 -- 2d. Asking and standing, the party gone: the others are invited all the same.
 do
   local invited = {}
