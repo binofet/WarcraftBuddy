@@ -349,6 +349,17 @@ local function asks_two(cut)
 end
 expect(asks_two(seller.wb.split) == "yes", "fewer than the lot on the board are sold where a stack can be cut", "no")
 expect(asks_two(false) == "no", "and refused where it cannot", "yes")
+do
+  fresh(5)
+  seller.bag, work.made[3385] = { stack("last", 5) }, 5
+  as(seller, function(s) s.shop(obs(seller), work) end)
+  wires = {}
+  as(seller, function(s) s.heard("first", "supply:order 3385 5 99999 " .. buyer.guid) s.heard("second", "supply:order 3385 5 99999 " .. buyer.guid) end)
+  wires = {}
+  local told = false
+  for _, t in ipairs(seller.said) do if string.find(t, "second asked for 5 .*: no, sold out") then told = true end end
+  expect(told, "the last of it gone to another a moment ago: refused as sold out", seller.said[#seller.said])
+end
 seller.wb.split = nil
 
 -- A crowd: the customer stands where it said, but obs.units has no room for it.
