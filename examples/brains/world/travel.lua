@@ -186,6 +186,7 @@ local function lately(obs, s, foes)
   return out
 end
 
+local SAME_LIST = 240           -- ticks
 function M.beware(obs, foes)
   local s = state()
   if not wb.avoid then return end
@@ -219,6 +220,14 @@ function M.beware(obs, foes)
   for _, c in ipairs(lately(obs, s, foes)) do add(c[1], c[2], c[3]) end
   table.sort(sign, function(p, q) return tostring(p) < tostring(q) end)
   local now = table.concat(sign, " ")
+  -- Two ways to one goal took turns (pacing): for a minute the list stays as it
+  -- was told, unless one three levels over us is among them.
+  local till = s.same_list
+  if type(till) == "number" and obs.tick < till and till - obs.tick <= SAME_LIST and s.told and now ~= s.told then
+    local strong = false
+    for _, c in ipairs(foes or {}) do strong = strong or c[3] > 20 end
+    if not strong then return end
+  end
   if now ~= s.told or not s.told_at or obs.tick < s.told_at or obs.tick - s.told_at > 240 then
     if now ~= s.told and #list > 0 then s.sent = nil end      -- A route under way keeps its old line: ask again.
     s.told, s.told_at = now, obs.tick
@@ -599,8 +608,45 @@ end
 -- within 60 yd and no experience gained. Said once in ten minutes, with the
 -- goals asked for, so that such a loop is seen: 126 newcomers paced a giver's
 -- 500-yard line in Stormwind and Auberdine for hours, always "moving", a new
--- route every six ticks, and no line told of it (25 Dec). It only tells.
+-- route every six ticks, and no line told of it (25 Dec).
+-- It is ended sooner, after half a minute. Two goals asked in turn, by two parts
+-- of the policy that do not know of each other: the nearer is kept and the other
+-- refused for five minutes. Soxtok paced Ironforge's hall, 89 routes to the
+-- gryphons and 88 to Menethil in two minutes, Dilmir, Fixmir and Naxsyn the same
+-- (25 Dec). One goal with a new way every two seconds: the list of enemies to
+-- keep off is held for a minute (beware).
 local PACE_ROUTES, PACE_WITHIN, PACE_FOR, PACE_AGAIN = 50, 60, 480, 2400
+local TURNS, TURNS_FOR, YIELD_FOR = 10, 120, 1200
+local function yields(obs, s, place)
+  for _, y in ipairs(type(s.yield) == "table" and s.yield or {}) do
+    if type(y) == "table" and y.map == obs.map and type(y.x) == "number" and type(y.y) == "number" and type(y.till) == "number" and
+       obs.tick < y.till and y.till - obs.tick <= YIELD_FOR and flat(y.x, y.y, place.x, place.y) < 5 then return true end
+  end
+  return false
+end
+local function end_pacing(obs, s, p, goal)
+  if goal and p.last ~= goal then p.turns, p.last = (p.turns or 0) + 1, goal end
+  local since = obs.tick - (p.ended or p.at)
+  if since < TURNS_FOR or obs.in_combat then return end
+  local a, b
+  for _, g in ipairs(p.goals) do
+    if not a or g.n > a.n then a, b = g, a elseif not b or g.n > b.n then b = g end
+  end
+  if b and (p.turns or 0) >= TURNS and a.n + b.n >= 0.8 * p.n and b.n >= 0.25 * p.n then
+    if flat(obs.x, obs.y, b.x, b.y) < flat(obs.x, obs.y, a.x, a.y) then a, b = b, a end
+    local list = {}
+    for _, y in ipairs(type(s.yield) == "table" and s.yield or {}) do
+      if type(y) == "table" and type(y.till) == "number" and obs.tick < y.till and #list < 7 then list[#list + 1] = y end
+    end
+    list[#list + 1] = { map = obs.map, x = b.x, y = b.y, till = obs.tick + YIELD_FOR }
+    s.yield = list
+    wb.log(string.format("two goals in turn, %.0f %.0f and %.0f %.0f: the nearer kept, the other in five minutes", a.x, a.y, b.x, b.y))
+    s.pace = nil
+  elseif a and a.n >= 0.8 * p.n and a.n >= TURNS and p.n * 12 > obs.tick - p.at then
+    s.same_list, p.ended = obs.tick + SAME_LIST, obs.tick + SAME_LIST
+    wb.log(string.format("a new way to %.0f %.0f %d times in %.0f s: the enemies to keep off held for a minute", a.x, a.y, a.n, (obs.tick - p.at) / 4))
+  end
+end
 local function pacing(obs, s, place)
   local have = wb.xp and wb.xp() or 0
   local p = s.pace
@@ -615,6 +661,8 @@ local function pacing(obs, s, place)
   if goal then goal.n = goal.n + 1
   elseif #p.goals < 8 then p.goals[#p.goals + 1] = { x = place.x, y = place.y, n = 1 }
   else p.more = (p.more or 0) + 1 end
+  goal = goal or p.goals[#p.goals]
+  end_pacing(obs, s, p, flat(goal.x, goal.y, place.x, place.y) < 5 and goal or nil)
   if p.n < PACE_ROUTES or obs.tick - p.at < PACE_FOR then return end
   s.pace = nil
   if type(s.paced) == "number" and obs.tick >= s.paced and obs.tick - s.paced < PACE_AGAIN then return end
@@ -643,6 +691,7 @@ local function walk(obs, place, within)
     return "there"
   end
   s.inside = nil
+  if yields(obs, s, place) then return "stuck" end      -- (the way to the goal we keep goes on)
   local fresh = not s.x or flat(s.x, s.y, place.x, place.y) > 3 or obs.tick < s.called or obs.tick - s.called > 40
   if fresh then
     -- The same goal asked for again (a vendor a few yards on, after a fight)
