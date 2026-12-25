@@ -845,9 +845,9 @@ function ruins.step(obs, foes, holds)
       return ruins.run(obs, foes, u, s, { me = me, role = role, healer = HEALER, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
         go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
         threat = rawget(wb, "threat"),
-        -- On the long legs tried on the second half alone first, to be measured against the other.
-        long = have.tibdan and not have.maldan,
-        stop = have.tibdan and not have.maldan,
+        -- On the long legs nobody but his tanks strikes: tried on the second half alone, he went 5.9
+        -- and some seven yards a second, where 2.9 and 1.9 had been without (25 Dec 16:32, 16:45).
+        long = true, stop = true,
         -- Every second one of the healers who live, in their order.
         van = (function()
           local n = 0

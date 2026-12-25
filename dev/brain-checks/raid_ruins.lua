@@ -346,6 +346,29 @@ do
   casts = {}
   expect(at(3126, 18, "damage", { class = 4 }) == nil, "but nearer just after one", went and went.x)
   wb.casts, auras.boss = nil, keep
+  -- One who walks away from us takes his stomp with him; one who comes, or stands, does not.
+  do
+    local kept = auras.boss
+    auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = 30 } }
+    local first = 0
+    local function walked(step)
+      memory, casts, first = {}, {}, first + 1000
+      local back
+      local w = how("healer") w.me = "malmir"
+      for i = 0, 55 do
+        went = nil
+        local x = step > 0 and 18 + (i - 44) * step or 15
+        -- He wakes 60 ticks before the rest, and his first stomp comes 120 after he woke.
+        if i == 0 then ruins.run(look(5000 + first, 0, { class = 5, objects = { crystal("a", 160, 0) } }), {}, him(x, { target = "other", health = 1000, distance = math.abs(x) }), stop, w) end
+        ruins.run(look(5060 + first + i, 0, { class = 5, objects = { crystal("a", 160, 0) } }), {}, him(x, { target = "other", distance = math.abs(x) }), stop, w)
+        if i > 35 and went and went.x < 0 then back = i end
+      end
+      return back
+    end
+    expect(not walked(1.5), "he walks away from us: nobody steps back", walked(1.5))
+    expect(walked(0), "he stands: out of his stomp", walked(0))
+    auras.boss, memory = kept, {}
+  end
 end
 -- His winds stun the one he looks at: freed at once by one who can, and not again within two minutes.
 do

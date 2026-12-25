@@ -603,7 +603,18 @@ function M.crystals(obs, boss, stop, how)
   -- Dec 15:55:29): then nobody but the one he looks at is within its reach in the eight seconds
   -- before it, the other tanks neither.
   local deadly = weak == 0 and stomp and stomp <= M.CLEAR
-  if stomp and (how.role ~= "tank" or deadly) and boss.target ~= obs.guid and (deadly or stomp <= math.max(0, M.OUT - off) / 7 + 3) then
+  -- One he is walking away from need not step out: three healers at 22 yards went backwards for a
+  -- stomp in four seconds while he went from them at six yards a second; two seconds after it they
+  -- were 48 to 53 yards from the tank he looked at, and it died (25 Dec 16:43:04 to 16:43:11).
+  local then_at = memory.his_way
+  if type(then_at) ~= "table" or then_at.guid ~= boss.guid or obs.tick < then_at.t or obs.tick - then_at.t > 12 then then_at = nil memory.his_way = { guid = boss.guid, x = boss.x, y = boss.y, t = obs.tick }
+  elseif obs.tick - then_at.t >= 8 then memory.his_way = { guid = boss.guid, x = boss.x, y = boss.y, t = obs.tick, vx = (boss.x - then_at.x) / (obs.tick - then_at.t), vy = (boss.y - then_at.y) / (obs.tick - then_at.t) } end
+  local v = memory.his_way
+  local gone = false
+  if stomp and weak > 0 and v.vx and (v.vx ^ 2 + v.vy ^ 2) ^ 0.5 * 4 > 3 then
+    gone = flat(obs, { x = boss.x + v.vx * stomp * 4, y = boss.y + v.vy * stomp * 4 }) >= M.OUT and flat(obs, { x = boss.x + v.vx * 4, y = boss.y + v.vy * 4 }) > off
+  end
+  if stomp and not gone and (how.role ~= "tank" or deadly) and boss.target ~= obs.guid and (deadly or stomp <= math.max(0, M.OUT - off) / 7 + 3) then
     if off < M.OUT and not busy then
       if memory.stomp_said ~= memory.stomp.at then memory.stomp_from = { x = obs.x, y = obs.y, t = obs.tick, off = off } memory.stomp_said = memory.stomp.at how.say(string.format("a stomp in %.0f s and he is %.0f yards from me: I step out of it", stomp, off)) end
       if obs.attacking then wb.stop_attack() end
