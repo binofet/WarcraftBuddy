@@ -1,0 +1,58 @@
+-- Not alone where enemy players are about (world/band.lua close and assist;
+-- Thrall and Joel, 24 Dec): for ten minutes after an enemy player was in
+-- sight, those in a group keep within 40 yd of the one with the lowest
+-- guid; an enemy player on one of us is helped against at once.
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, went
+local function setup()
+  inc, memory, said, went = {}, {}, {}, nil
+  wb = setmetatable({ log = function(t) said[#said + 1] = t end }, { __index = function() return function() end end })
+  return include("band")
+end
+local function walk(_, place, within) went = { x = place.x, within = within } return "going" end
+local function mate(guid, d, level) return { guid = guid, online = true, dead = false, level = level or 30, x = d, y = 0, distance = d, in_view = d < 100 } end
+local function foe(target) return { guid = "p", is_player = true, hostile = true, dead = false, level = 38, health = 900, target = target, distance = 30, x = 30, y = 0 } end
+local function o(t, guid, party, units)
+  return { tick = t, guid = guid, map = 0, x = 0, y = 0, z = 0, level = 30, in_combat = false, party = party or {}, units = units or {} }
+end
+
+local band = setup()
+expect(band.close(o(8, "b", { mate("a", 120) }), walk) == false and went == nil, "no enemy player seen: each to its own quests, 120 yd apart")
+-- One seen: the one with the higher guid comes to the other.
+band = setup()
+expect(band.close(o(8, "b", { mate("a", 120) }, { foe() }), walk) == true and went and went.x == 120 and went.within == 25, "an enemy player in sight: to the group, 120 yd off", went and went.x)
+expect(said[1] and said[1]:find("keeping with the group", 1, true), "said once")
+band.close(o(9, "b", { mate("a", 110) }), walk)
+expect(#said == 1, "not said again while walking")
+-- The lowest guid carries on.
+band = setup()
+expect(band.close(o(8, "a", { mate("b", 120) }, { foe() }), walk) == false and went == nil, "the lowest guid carries on: the others come to it")
+-- Within 40 yd: nothing to do.
+band = setup()
+expect(band.close(o(8, "b", { mate("a", 35) }, { foe() }), walk) == false, "within 40 yd already: nothing")
+-- Ten minutes later, no enemy seen since: each its own way again.
+band = setup()
+band.close(o(8, "b", { mate("a", 35) }, { foe() }), walk)
+went = nil
+expect(band.close(o(8 + 2401, "b", { mate("a", 120) }), walk) == false and went == nil, "ten minutes with none seen: its own way again")
+expect(band.close(o(8 + 2000, "b", { mate("a", 120) }), walk) == true, "within the ten minutes: still together")
+-- In a fight, or the other 300 yd off or eight levels away: not this rule's business.
+band = setup()
+local f = o(8, "b", { mate("a", 120) }, { foe() }) f.in_combat = true
+expect(band.close(f, walk) == false, "in a fight: no walking off")
+expect(band.close(o(9, "b", { mate("a", 300) }, { foe() }), walk) == false, "300 yd off: too far to count")
+expect(band.close(o(10, "b", { mate("a", 120, 20) }, { foe() }), walk) == false, "ten levels under us: not our company")
+-- An enemy player on one of us is helped against, before a creature and whatever its level.
+band = setup()
+local wolf = { guid = "w", is_player = false, dead = false, level = 28, health = 10, target = "a", distance = 10 }
+local got = band.assist(o(8, "b", { mate("a", 20) }, { wolf, foe("a") }))
+expect(got and got.guid == "p", "a player of 38 on our friend: that one first, not the wolf", got and got.guid)
+got = band.assist(o(8, "b", { mate("a", 20) }, { wolf, foe("zz") }))
+expect(got and got.guid == "w", "the player on a stranger: the wolf on our friend, as before", got and got.guid)
+if bad > 0 then error(bad .. " wrong") end
