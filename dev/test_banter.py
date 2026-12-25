@@ -244,6 +244,14 @@ expect(B.invented('Shadow Bolt for the win', F, ['Frostbolt'], False), 'another 
 expect(B.invented('Good shot, that', F, [], False) is None, 'plain speech is not a spell')
 expect(B.invented('He dropped that robe though', F, [], False), 'loot nobody rolled on is caught')
 expect(B.invented('That robe dropped for me', F, [], True) is None, 'loot may be spoken of when it was rolled on')
+expect(B.invented('Sixty-six seconds and nobody dropped', F + ' It took 66 seconds.', [], False) is None, 'nobody dropped is about dying, not loot')
+expect(B.invented('Wrap it up, Ratzquil is hungry', F, [], False, NAMES), 'a name nobody gave (a pet, a place) is caught')
+expect(B.invented('Wrap it up, Roga. Good pull, Tanka', F, [], False, NAMES) is None, 'the party\'s own names may be said')
+expect(B.invented('That Viper never saw my Frostbolt', F + ' The first of them Deviate Viper.', ['Frostbolt'], False, NAMES) is None, 'and names from the facts and the spellbook')
+p = party(); p.tick(1000); p.mana = 900
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+expect('mana' not in p.asked[0][3][1]['content'], 'the healer\'s mana is no fact while it is not low', p.asked[0][3][1]['content'])
 
 # 13. Loot rolled on reaches the facts with its winner; big pulls once in ten minutes; no subject twice running.
 p = party(); p.tick(1000)

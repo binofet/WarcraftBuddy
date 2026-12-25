@@ -71,7 +71,7 @@ PATTERNS = [
     ('sap_held', re.compile(r'^sap holds after ([\d.]+) s'), 1, 0),
     ('drink', re.compile(r'^behind: \d+ yards from the leader, drinking or eating'), 0, 0),
 ]
-KEEP = {'wipe': 300, 'boss': 300, 'run_end': 300}          # seconds an event stays worth a word; the rest, 150
+KEEP = {'wipe': 600, 'boss': 600, 'run_end': 600}          # seconds an event stays worth a word (a party that chain-pulls is rarely quiet); the rest, 150
 # First words the policies' own messages open with (party.lua on_message and the like). Those travel by wb.tell,
 # not by party chat, but a line of ours never opens with one all the same, and always opens with a capital.
 RESERVED = ('release', 'shop', 'st', 'lock', 'supply', 'rally', 'pause', 'logout', 'quit')
@@ -111,7 +111,7 @@ def themes(text):
     return {t for t, pat in THEMES.items() if re.search(pat, text, re.I)}
 
 
-def invented(text, facts, spells, loot):
+def invented(text, facts, spells, loot, names=()):
     """Why a line says something a viewer could check and the facts do not hold, or None. Feeling and opinion pass."""
     given = set(re.findall(r'\d+', facts))
     toks = re.findall(r"[a-z]+", text.lower())
@@ -130,7 +130,12 @@ def invented(text, facts, spells, loot):
             continue
         if m[1] + m[3] not in flat:
             return 'a spell not in the speaker\'s book (%s)' % m[0]
-    if not loot and re.search(r'\b(drop(s|ped)?|loot(ed|s)?)\b', text, re.I):
+    # A name in the middle of a sentence that the facts, the party and the speaker's spells do not hold: a pet, a place, a foe.
+    held = set(re.findall(r"[a-z']+", (facts + ' ' + ' '.join(spells) + ' ' + ' '.join(names)).lower()))
+    for m in re.finditer(r"(?<![.!?] )(?<!^)\b([A-Z][a-z]{3,})(?:'s)?\b", text):
+        if m[1].lower() not in held and m[1].lower() not in PLAIN and m[1] not in ('Light', 'Horde', 'Alliance', 'Azeroth'):
+            return 'a name not given (%s)' % m[1]
+    if not loot and re.search(r'\b(loot(ed|s)?|drop(s|ped)? (a|an|the|that|this|some|his|her|its|me|us|my|any|another)\b)', text, re.I):
         return 'loot nobody rolled on'
     return None
 
@@ -301,9 +306,8 @@ class Party:
             out.append(row + '. ' + ('Died in it: %s.' % ', '.join(f['deaths']) if f['deaths'] else 'Nobody died in it.'))
         h = self.healer()
         m = h and re.search(r'power=(\d+)/(\d+) \(type 0\)', self.ctl(h, 'obs'))
-        if m and int(m[2]) > 0:
-            share = int(m[1]) / int(m[2])
-            out.append('%s the healer\'s mana right now: %s.' % (h, 'nearly empty' if share < 0.15 else 'low' if share < 0.4 else 'about half' if share < 0.7 else 'plenty'))
+        if m and int(m[2]) > 0 and int(m[1]) / int(m[2]) < 0.4:   # only when it is news: said every time, mana was all they talked of
+            out.append('%s the healer\'s mana right now: %s.' % (h, 'nearly empty' if int(m[1]) / int(m[2]) < 0.15 else 'low'))
         rolls = [r for r in self.rolls if now - r[0] < 180]
         if rolls:
             out.append('Loot rolled on: %s.' % '; '.join('%s, won by %s' % (r[2], r[1]) for r in rolls))
@@ -538,7 +542,7 @@ class Party:
             return None
         facts = ' '.join(e.get('facts') or [e['fact']])
         text, emote = clean(raw, name, self.cfg.get('max_line_chars', 110), facts)
-        why = text and invented(text, facts, self.book_of(name), 'Loot rolled on' in facts or e['kind'] in ('need', 'roll_won'))
+        why = text and invented(text, facts, self.book_of(name), 'Loot rolled on' in facts or e['kind'] in ('need', 'roll_won'), self.names)
         if not why and text and (themes(text) - {OWN_THEME.get(e['kind'])}) & self.prev:
             why = 'the last exchange\'s subject again'
         if why:
