@@ -160,6 +160,32 @@ end
 -- the closed places, and `foes`, circles { x, y, radius } round enemies in
 -- sight (quest.shun), which the entry policy hands in every couple of seconds.
 -- Told again now and then: the harness forgets them in a restart.
+--
+-- One seen a moment ago and now too far off to see still counts, for a minute.
+-- Forgotten at once, the way past it was open again, and a few steps on it was
+-- seen and the way closed: Guxgor and Dulmir ran eight yards to and fro between
+-- two ways of 930 and 1,010 yd, each for minutes (by Moonbrook, 25 Dec).
+local SEEN_FOR, NEARER, SAME = 240, 10, 25   -- ticks; yards
+local function lately(obs, s, foes)
+  local old, new = type(s.lately) == "table" and s.lately or {}, {}
+  for _, c in ipairs(foes or {}) do new[#new + 1] = { c[1], c[2], c[3], map = obs.map, at = obs.tick, off = flat(obs.x, obs.y, c[1], c[2]) } end
+  local n = #new
+  for _, c in ipairs(old) do
+    if #new < 48 and type(c) == "table" and type(c[1]) == "number" and type(c[2]) == "number" and type(c[3]) == "number" and
+       type(c.at) == "number" and c.map == obs.map and obs.tick >= c.at and obs.tick - c.at < SEEN_FOR and
+       type(c.off) == "number" and c.off > 40 and
+       flat(obs.x, obs.y, c[1], c[2]) > c.off - NEARER then      -- nearer than when seen, and not seen: it is gone, dead, or the one we are after
+      local seen = false
+      for i = 1, #new do if flat(new[i][1], new[i][2], c[1], c[2]) < (i <= n and SAME or 1) then seen = true break end end
+      if not seen then new[#new + 1] = c end
+    end
+  end
+  s.lately = new
+  local out = {}
+  for i = n + 1, #new do out[#out + 1] = new[i] end
+  return out
+end
+
 function M.beware(obs, foes)
   local s = state()
   if not wb.avoid then return end
@@ -190,6 +216,7 @@ function M.beware(obs, foes)
     local f = falls[i]
     if (f.times or 0) == 1 and obs.level <= f.level and f.map == obs.map then add(f.x, f.y, KEEP_OFF_ONCE) end
   end
+  for _, c in ipairs(lately(obs, s, foes)) do add(c[1], c[2], c[3]) end
   table.sort(sign, function(p, q) return tostring(p) < tostring(q) end)
   local now = table.concat(sign, " ")
   if now ~= s.told or not s.told_at or obs.tick < s.told_at or obs.tick - s.told_at > 240 then
