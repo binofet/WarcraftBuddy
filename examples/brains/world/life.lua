@@ -799,14 +799,26 @@ local function off_from(obs, fx, fy, far)
 end
 M.off_from = off_from   -- for dev/brain-checks/revive.lua
 
+-- Resurrection Sickness on us: three-quarters of our strength gone.
+local function sick(obs)
+  for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return true end end
+  return false
+end
+M.sick = sick
+
 local function flee(obs, side)
   if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end    -- the open world only
   guards_seen(obs, memory.life)
   if memory.rally and memory.rally.defending then return false end              -- answering a call: stand
+  -- Sick, any enemy player within 80 yd is one on us, before it strikes, and
+  -- we are outclassed by it whatever its level: Duntok, 30, sat out its
+  -- sickness by Hammerfall, a player of 33 came, and it fought at a quarter
+  -- of its strength and died (24 Dec 23:06).
+  local ill = sick(obs)
   local foes, levels, friends, top = 0, 0, 1, 0
   for _, u in ipairs(obs.units) do
     if u.is_player and not u.dead then
-      if u.hostile and (u.targeting_me or (u.distance < 30 and obs.in_combat)) then     -- not a band passing by
+      if u.hostile and (u.targeting_me or (u.distance < 30 and obs.in_combat) or (ill and u.distance < 80)) then     -- not a band passing by
         foes, levels, top = foes + 1, levels + u.level, math.max(top, u.level)
       elseif u.hostile == false and u.distance < 40 then
         friends = friends + 1
@@ -825,7 +837,7 @@ local function flee(obs, side)
   -- One player four or more levels over us is reason enough, from the first
   -- hit: the sum above lets a single 70 on a 36 through, and residents so
   -- caught fought and were dead in a median 17 s (Jaina, Thrall, 23 Dec).
-  local outclassed = top >= obs.level + 4
+  local outclassed = top >= obs.level + 4 or (ill and foes > 0)
   -- Caught short by a player: struck while low on mana (a mana user under
   -- 30%), under half health, or sitting to eat or drink. Judged in the first
   -- two seconds of their being on us, then held twenty seconds. Jaina, via
@@ -1611,7 +1623,7 @@ local function live(obs, side)
       if unit.guid == s.foe and not unit.dead and engage(obs, unit) then return "fight" end
     end
   end
-  local friend = band.assist(obs)
+  local friend = not sick(obs) and band.assist(obs)        -- sick, we help nobody: a quarter of our strength
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
   if band.close(obs, walk) then return "travel" end
   if band.meet(obs, walk) then return "travel" end

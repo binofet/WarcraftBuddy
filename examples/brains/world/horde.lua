@@ -71,7 +71,7 @@ function decide(obs)
   if memory.resting then return end
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
-  rally.defends = true
+  rally.defends = not life.sick(obs)      -- sick, we answer no call: a quarter of our strength
   local answering = rally.step(obs)
   -- Our own call says run: flee first (as resident.lua).
   if memory.rally and memory.rally.run and not obs.dead and not obs.ghost and life.flee(obs, side) then return end

@@ -512,4 +512,20 @@ do
   g = life.nearest_guard(o)
   expect(g and g.guid == "g" and g.distance == 50, "one in sight nearer: it, with its guid", g and g.distance)
 end
+-- Sick (Resurrection Sickness): an enemy player within 80 yd is run from before it strikes, whatever its level.
+do
+  local hub = { hubs = { { map = 0, x = 300, y = 0, z = 0, name = "the inn" } } }
+  life = setup() flee = life.flee
+  local f = foe(1) f.level, f.targeting_me, f.distance = 18, false, 60
+  local o = obs_with({ f }) o.in_combat = false
+  expect(flee(o, hub) == false, "well, a player of our level 60 yd off and not on us: no run")
+  life = setup() flee = life.flee
+  o = obs_with({ f }) o.in_combat = false o.auras = { { spell = 15007 } }
+  expect(flee(o, hub) == true and has("running to the inn"), "sick, the same player: runs for the inn", said[#said])
+  f.distance = 120
+  life = setup() flee = life.flee
+  o = obs_with({ f }) o.in_combat = false o.auras = { { spell = 15007 } }
+  expect(flee(o, hub) == false, "sick, the player 120 yd off: not yet")
+  expect(life.sick({ auras = { { spell = 15007 } } }) == true and life.sick({ auras = {} }) == false and life.sick({}) == false, "sick is the aura 15007")
+end
 if bad > 0 then error(bad .. " wrong") end
