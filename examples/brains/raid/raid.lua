@@ -3630,6 +3630,20 @@ local function lead_inside(obs, foes)
     end
     if at and at.rooted then memory.anchor, memory.behind = at.wait, at.wait
     elseif at and at.stand and at.wait and not at.comes then memory.anchor, memory.behind = at.stand, at.wait end      -- `comes`: that place is for when he comes by himself, too far to fetch him to (14:57)
+    -- No pull goes out with a healer out of reach of the one who pulls: half a minute is waited
+    -- for them, standing. Four blows kill a tank of 5,159; the healers were 41 to 48 yards off (01:04).
+    do
+      local far
+      for _, h in ipairs(present(obs, obs.map)) do
+        if data.role[h.name] == "healer" and not h.dead and not h.ghost and h.x and (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 > 28 ^ 2 then far = h.name end
+      end
+      local w = memory.heal_wait
+      if far and not obs.in_combat then
+        if not w or obs.tick < w.at or obs.tick - w.last > 40 then w = { at = obs.tick } memory.heal_wait = w say(obs, "no pull yet: " .. far .. " is out of reach of me") end
+        w.last = obs.tick
+        if obs.tick - w.at < 120 then return stand(obs) end
+      end
+    end
     -- Five and more that are no boss's: not fetched by one of us. All go to them together, so
     -- that each tank takes one as it comes and the healers have the first of us in reach. Our
     -- leader fetched six from 44 yards and was dead six seconds after the first reached it,
