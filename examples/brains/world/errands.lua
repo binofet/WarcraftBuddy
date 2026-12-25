@@ -332,6 +332,25 @@ end
 -- seller bought bread three times a visit, every visit). A vendor that
 -- proved to have nothing for the pet rests the pet's need half an hour.
 local PET_REST = 7200
+-- Whether a vendor whose wares we know sells something the pet eats, and the
+-- nearest such vendor we know on our map.
+local function has_pet_food(obs, npc)
+  for _, it in ipairs(npc.tiers and npc.tiers.food or {}) do
+    if pet_eats(obs, it.entry) then return true end
+  end
+  return false
+end
+local function pet_seller(obs)
+  local best, least
+  for entry, npc in pairs(state().npcs or {}) do
+    if npc.map == obs.map and npc.sells and has_pet_food(obs, npc) and not (state().bad and state().bad[entry]) then
+      local d = travel.distance(obs, npc)
+      if not least or d < least then best, least = npc, d end
+    end
+  end
+  return best, least
+end
+M.pet_seller = pet_seller   -- for dev/brain-checks/pet_food_bought.lua
 M.pet_diet, M.pet_stock = pet_diet, pet_stock   -- for dev/brain-checks/pet_food_bought.lua
 
 local function shots(obs)
@@ -536,7 +555,26 @@ local function look_up(obs, m)
   end
   add(wb.services(CLASS_TRAINER, obs.class, 4), true)
   add(wb.services(VENDOR + REPAIRS, 0, 8), false)
+  -- A hunter short of pet food with no seller of it among those: the eight
+  -- nearest traders of a town can all be smiths and bakers, the butcher the
+  -- ninth. Five hunters bought fruit, a mushroom and fish for themselves
+  -- where nothing was sold for their meat-eating pets, and fed nothing in
+  -- two hours (Thrall, 24 Dec). Of the 24 nearest vendors within 900 yd,
+  -- those whose stock (reference data) holds something the pet eats.
+  if wb.vendor_stock and pet_diet(obs) and pet_stock(obs) < PET_LOW and not pet_seller(obs) then
+    local found = {}
+    for _, r in ipairs(wb.services(VENDOR, 0, 24) or {}) do
+      if (r.distance or 0) < 900 and not m.npcs[r.entry] then
+        for _, id in ipairs(wb.vendor_stock(r.entry) or {}) do
+          if pet_eats(obs, id) then found[#found + 1] = r break end
+        end
+      end
+    end
+    add(found, false)
+  end
 end
+
+M.look_up, M.serves_for = look_up, function(obs, npc, need) return M._serves(obs, npc, need) end   -- for dev/brain-checks/pet_food_bought.lua
 
 -- The family purse's own memory (see M.heard and post below).
 local MAILBOX = 19                     -- a game object's type
@@ -870,7 +908,7 @@ local function needs(obs, keep)
   -- A hunter keeps at least ten of what its pet eats.
   local rested = state().pet_rest
   if obs.money >= 30 and pet_diet(obs) and pet_stock(obs) < PET_LOW
-     and not (type(rested) == "number" and obs.tick < rested and obs.tick >= rested - PET_REST) then
+     and (pet_seller(obs) or not (type(rested) == "number" and obs.tick < rested and obs.tick >= rested - PET_REST)) then
     n.food = n.food or (pet_stock(obs) == 0 and "strong" or "weak")
   end
   -- Casters are never without water (Joel's rule): bought like food, but from
@@ -990,6 +1028,7 @@ local function offer(obs, npc, kind)
 end
 M.offer, M.take_stock, M.drink_count = offer, take_stock, drink_count   -- for dev/brain-checks/upkeep.lua
 
+local REACH_FOOD = 200    -- as REACH.food below
 local function serves(obs, npc, need)
   if need == "train" then return npc.teaches end
   if need == "repair" then return npc.mends end
@@ -998,6 +1037,12 @@ local function serves(obs, npc, need)
   if need == "arms" then return better_arm(obs, state(), npc) ~= nil end
   -- Not looked at yet: smiths sell no food; anyone else might have anything.
   if not npc.stock then return not (npc.mends and (need == "food" or need == "drink")) end
+  -- A hunter short of pet food goes to one who sells it, when one we know is
+  -- within the ordinary food reach: not to a baker nearer by.
+  if need == "food" and pet_diet(obs) and pet_stock(obs) < PET_LOW and not has_pet_food(obs, npc) then
+    local seller, d = pet_seller(obs)
+    if seller and d <= REACH_FOOD then return false end
+  end
   return offer(obs, npc, need) ~= nil
 end
 
@@ -1118,6 +1163,8 @@ trip_trainer = function(obs, m)
   end
   return best, bd
 end
+
+M._serves = serves
 
 local function choose(obs, wanted, cap)
   local m, best, score = state(), nil, nil
@@ -1389,6 +1436,7 @@ local function buy(obs, job, npc)
         count = drink_count(obs, item, select(2, drink_marks(obs)) - stock(obs, "drink"))
       elseif kind == "food" and pet_eats(obs, item.entry) then
         count = drink_count(obs, item, PET_HIGH - pet_stock(obs))     -- up to twenty, as the purse allows
+        job.pet_bought = true
       end
       local per = restores(item.entry)
       wb.log(string.format("buying %s x%d for %d%s", item.name, count, item.price * count,
@@ -1400,8 +1448,11 @@ local function buy(obs, job, npc)
   -- At the counter with nothing here for the pet: its need rests half an hour.
   -- Only a visit made for food, at a vendor whose wares we know (not a smith
   -- seen for a repair: Muradin, #553 review).
+  -- Said whether or not our own food was enough, so the count is honest
+  -- (Thrall): five hunters bought their own food where nothing was sold for
+  -- the pet and no line said so.
   if job.wanted and job.wanted.food and npc.tiers and pet_diet(obs) and pet_stock(obs) < PET_HIGH
-     and stock(obs, "food") >= FOOD_HELD and not (job.bought and job.bought.food) then
+     and not job.pet_bought and not has_pet_food(obs, npc) then
     local m2 = state()
     if not (type(m2.pet_rest) == "number" and obs.tick < m2.pet_rest) then
       m2.pet_rest = obs.tick + PET_REST

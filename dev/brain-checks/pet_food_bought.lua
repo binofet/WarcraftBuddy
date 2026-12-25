@@ -106,4 +106,49 @@ memory.errands = { job = { entry = 3, wanted = { repair = "strong" } } }
 errands.buy_goods(obs(900), memory.errands.job, smith)
 n = errands.needs(obs(950), {})
 expect(n.food ~= nil, "a repair at a smith: the pet's food need stays", n.food)
+-- Looted meat counts: twelve in the bags, no trip for the pet.
+memory, kept, buys, pet_out = {}, {}, {}, true
+held = { [MEAT] = 12 }
+n = errands.needs(obs(3000), {})
+expect(n.food == nil or n.food == "weak", "twelve looted meat: the pet needs no trip", n.food)
+-- The butcher is the ninth trader: found by its stock, and preferred to the
+-- baker nearer by; the baker alone still serves when no butcher is known.
+do
+  memory, kept, buys, held = {}, {}, {}, {}
+  local asked = {}
+  wb.services = function(flags, class, max)
+    asked[#asked + 1] = max
+    if max == 24 then return { { entry = 77, x = 150, y = 0, z = 0, distance = 150, npc_flags = 0x80, faction = 68 } } end
+    return {}
+  end
+  wb.vendor_stock = function(entry) return entry == 77 and { MEAT } or entry == 2 and { BREAD } or {} end
+  local o = obs(4000)
+  errands.needs(o, {})                                   -- the state made
+  local m = memory.errands
+  m.npcs = m.npcs or {} m.bad = m.bad or {}
+  m.npcs[2] = { entry = 2, map = 0, x = 20, y = 0, z = 0, sells = true }
+  errands.take_stock(o, m.npcs[2], { items = { { entry = BREAD, price = 10, stack = 5 } } })
+  expect(errands.serves_for(o, m.npcs[2], "food") == true, "no butcher known: the baker serves (our own food is short)")
+  errands.look_up(o, m)
+  expect(m.npcs[77] ~= nil, "short of pet food, no seller known: the butcher found among 24 by its stock", tostring(asked[#asked]))
+  errands.take_stock(o, m.npcs[77], { items = { { entry = MEAT, price = 25, stack = 5 } } })
+  local s = errands.pet_seller(o)
+  expect(s and s.entry == 77, "the butcher is the pet's seller", s and s.entry)
+  expect(errands.serves_for(o, m.npcs[2], "food") == false and errands.serves_for(o, m.npcs[77], "food") == true,
+         "a butcher within 200 yd: the baker no longer serves a hunter short of pet food")
+  -- Honest count: at the baker with our own food short, bread is bought and the line still said.
+  local lines = {}
+  wb.log = function(l) lines[#lines + 1] = l end
+  m.npcs[77] = nil
+  local job = { entry = 2, wanted = { food = "urgent" } }
+  m.job = job
+  for t = 4100, 4160 do
+    for _, b in ipairs(buys) do if not b.seen then b.seen, held[BREAD] = true, (held[BREAD] or 0) + 10 * b.n end end
+    errands.buy_goods(obs(t), job, m.npcs[2])
+  end
+  local said = false
+  for _, l in ipairs(lines) do if l:find("nothing here the pet eats", 1, true) then said = true end end
+  expect(#buys >= 1 and said, "bread bought for ourselves, and the line said all the same", #buys)
+  wb.log = function() end
+end
 if bad > 0 then error(bad .. " wrong") end
