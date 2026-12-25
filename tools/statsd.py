@@ -108,6 +108,14 @@ def group_of(fname):
     return b
 
 
+def restart(r):
+    """A leader starting again inside a copy that is already cleared (after a client restart) writes a start and an
+    end line, but it is not a run: it ended in under ten minutes with no boss, nobody dead and no wipe."""
+    st = r.get('stats') or {}
+    return bool(r.get('end')) and not r['bosses'] and r['end'] - r['start'] < 600 and not r['dead'] \
+        and not any(f[4] for f in r['fights']) and not float(st.get('wipes', 0) or 0) and not float(st.get('deaths', 0) or 0)
+
+
 class Collector:
     def __init__(self, data, run):
         self.data, self.run = data, run
@@ -345,6 +353,9 @@ class Collector:
         return cpu, rss, n, time.time()
 
     def latency(self):
+        """Not used on the page. The client's "latency" runs from the moment it sends a ping to the moment its own loop
+        reads the answer, so it holds the realm server's wait for its next world update and the client's wait for its
+        next turn, and says nothing about the network."""
         try: out = subprocess.run([ROOT + 'build/wb', 'ps'], capture_output=True, text=True, timeout=90).stdout
         except (OSError, subprocess.SubprocessError): return None, None
         lat = sorted(int(p[-1]) for p in (l.split() for l in out.split('\n')[1:]) if len(p) >= 7 and p[-1].isdigit() and int(p[-1]) > 0)
@@ -496,7 +507,7 @@ class Collector:
         ticker.sort(reverse=True)
         hour = q('select coalesce(sum(quests),0), coalesce(sum(levelups),0), coalesce(sum(deaths),0), coalesce(sum(xp),0) from world where bucket>=?', (int((now - 3600) // BUCKET),)).fetchone()
         self.put('live.json', {
-            'at': row[0], 'online': row[1], 'cpu': cpu[0], 'srv_cpu': srv.get('srv_cpu'), 'srv_mem_mb': srv.get('srv_mem_mb'), 'mem_mb': row[3], 'procs': row[4], 'lat_med': lat[0], 'lat_p95': lat[1], 'lat_at': lat[2],
+            'at': row[0], 'online': row[1], 'cpu': cpu[0], 'srv_cpu': srv.get('srv_cpu'), 'srv_mem_mb': srv.get('srv_mem_mb'), 'mem_mb': row[3], 'procs': row[4], 
             'in_combat': row[7], 'dead': row[8], 'levels': j['levels'], 'classes': j['classes'], 'races': j['races'], 'kinds': j['kinds'],
             'sides': j['sides'], 'maps': j['maps'], 'pts': (extra or {}).get('pts', []), 'ticker': ticker[:24],
             'hour': {'quests': hour[0], 'levelups': hour[1], 'deaths': hour[2], 'xp': hour[3]},
@@ -581,7 +592,7 @@ class Collector:
     def write_history(self):
         q = self.db.execute; now = time.time()
         samples = []
-        for r in q('select ts, online, cpu, mem_mb, lat_med, lat_p95, in_combat, dead, j from samples order by ts'):
+        for r in q('select ts, online, cpu, mem_mb, null, null, in_combat, dead, j from samples order by ts'):
             jj = json.loads(r[8]) if r[8] else {}
             samples.append(list(r[:8]) + [jj.get('srv_cpu'), jj.get('srv_mem_mb')])
         if len(samples) > 3000:                       # older than a day: one point in five
@@ -614,7 +625,7 @@ class Collector:
         mastery = []
         try: mastery = json.load(open(HERE + 'stats_site/mastery.json'))
         except (OSError, ValueError): pass
-        self.put('dungeons.json', {'runs': self.runs('dg'), 'rate': {g: v for g, v in rate.items() if g != 'raid'}, 'mastery': mastery})
+        self.put('dungeons.json', {'runs': [r for r in self.runs('dg') if not restart(r)], 'rate': {g: v for g, v in rate.items() if g != 'raid'}, 'mastery': mastery})
         raids = self.runs('raid')
         self.put('raids.json', {'runs': raids, 'bosses': self.boss_fights(raids), 'rate': rate.get('raid', [])})
         # battlegrounds
@@ -724,7 +735,7 @@ class Collector:
         while True:
             t0 = time.time()
             self.follow()
-            extra = self.sample(with_latency=(n % 5 == 0))
+            extra = self.sample(with_latency=False)   # the client's figure is not network latency: see latency()
             self.write_live(extra)
             if n % 5 == 0: self.page(); self.write_history()
             self.send('all' if n % 5 == 0 else 'live')

@@ -27,11 +27,11 @@ const Sections = [
   { id: 'realm', title: 'Realm', needs: ['history'], mapMode: 'level', build(sec) {
       const strip = h('div', { class: 'strip' }, h('div', { class: 'eyebrow' }, 'Happening now'), h('ul', { class: 'ticker', id: 'ticker' }));
       sec.querySelector('.hero').append(strip);
-      sec.append(h('div', { class: 'tiles' }, tile('processor cores, all players', 'cpu'), tile('processor cores, realm server', 'scpu'), tile('memory, all players', 'mem'), tile('memory, realm server', 'smem'), tile('latency, median', 'lat'), tile('latency, 95th percentile', 'lat95'), tile('in a fight right now', 'combat'), tile('quests handed in, last hour', 'hq')));
+      sec.append(h('div', { class: 'tiles' }, tile('processor cores, all players', 'cpu'), tile('processor cores, realm server', 'scpu'), tile('memory, all players', 'mem'), tile('memory, realm server', 'smem'), tile('in a fight right now', 'combat'), tile('quests handed in, last hour', 'hq')));
       const g = h('div', { class: 'grid' }); sec.append(g);
       this.c = { map: card('Where they are, right now', '', 'w12'), online: card('Characters in the world', 'One reading of every character each minute.', 'w12'),
         cpu: card('Processor', 'Cores in use: all player processes together, and the realm server. The machine has 64 threads.'), mem: card('Memory', 'Resident memory in GB: all player processes together, and the realm server.'),
-        lat: card('Latency', 'Round trip to the realm server as each player measures it, in ms: median and 95th percentile.'), busy: card('Fighting and dead', 'Characters in combat and characters dead at each reading.'),
+        busy: card('Fighting and dead', 'Characters in combat and characters dead at each reading.'),
         level: card('By level', 'Characters at each level, now.', 'w8'), kind: card('What they are doing', 'By the kind of scene each is in, now.', 'w4'),
         cls: card('By class', '', 'w4'), race: card('By race', 'Blue is Alliance, red is Horde.', 'w4'), side: card('By side and place', 'Characters per continent or instance, now.', 'w4') };
       for (const k in this.c) g.append(this.c[k]);
@@ -48,7 +48,7 @@ const Sections = [
       $('hero-n').textContent = L.online.toLocaleString('en');
       setTile('cpu', L.cpu == null ? null : L.cpu.toFixed(1), L.procs + ' processes, of 64 threads'); setTile('scpu', L.srv_cpu == null ? null : L.srv_cpu.toFixed(1), 'one process for the whole world');
       setTile('mem', (L.mem_mb / 1024).toFixed(1) + ' GB'); setTile('smem', L.srv_mem_mb == null ? null : (L.srv_mem_mb / 1024).toFixed(1) + ' GB');
-      setTile('lat', L.lat_med == null ? null : L.lat_med + ' ms', L.lat_at ? 'read ' + Fmt.hm(L.lat_at) : ''); setTile('lat95', L.lat_p95 == null ? null : L.lat_p95 + ' ms');
+      
       setTile('combat', Fmt.full(L.in_combat), L.dead + ' dead at this moment'); setTile('hq', Fmt.full(L.hour.quests), Fmt.full(L.hour.levelups) + ' levels gained, ' + Fmt.full(L.hour.deaths) + ' deaths');
       const lv = []; for (let i = 1; i <= 80; i++) lv.push({ label: String(i), value: L.levels[i] || 0 });
       barChart(this.c.level.body, { items: lv, unit: 'characters', category: 'Level', labelPrefix: 'Level ', height: 200 }); this.c.level.src(srcLine('wb discover', L.at));
@@ -70,9 +70,8 @@ const Sections = [
       this.c.online.src(srcLine('wb discover each minute; before 24 Dec 15:25, the old page\'s five-minute history', D.history.generated));
       timeChart(this.c.cpu.body, { series: [{ name: 'All players', color: 'var(--s1)', data: S.filter(p => p[3] != null).map(p => [p[0], p[2]]) }, { name: 'Realm server', color: 'var(--s2)', data: S.map(p => [p[0], p[8]]) }], range: r, onZoom: zoom, fmt: v => v.toFixed(0), tipFmt: v => v.toFixed(1) });
       timeChart(this.c.mem.body, { series: [{ name: 'All players', color: 'var(--s1)', data: S.map(p => [p[0], p[3] == null ? null : p[3] / 1024]) }, { name: 'Realm server', color: 'var(--s2)', data: S.map(p => [p[0], p[9] == null ? null : p[9] / 1024]) }], range: r, onZoom: zoom, fmt: v => v.toFixed(0), tipFmt: v => v.toFixed(1) });
-      timeChart(this.c.lat.body, { series: [{ name: 'Median', color: 'var(--s1)', data: S.map(p => [p[0], p[4]]) }, { name: '95th percentile', color: 'var(--s2)', data: S.map(p => [p[0], p[5]]) }], range: r, onZoom: zoom });
       timeChart(this.c.busy.body, { series: [{ name: 'In a fight', color: 'var(--s2)', data: S.map(p => [p[0], p[6]]) }, { name: 'Dead', color: 'var(--s8)', data: S.map(p => [p[0], p[7]]) }], range: r, onZoom: zoom });
-      this.c.cpu.src(srcLine('process accounting of the player processes, each minute, from 24 Dec 15:26; the realm server from its container\'s own counter')); this.c.lat.src(srcLine('wb ps every five minutes'));
+      this.c.cpu.src(srcLine('process accounting of the player processes, each minute, from 24 Dec 15:26; the realm server from its container\'s own counter'));
     } },
 
   { id: 'economy', title: 'Economy', needs: ['economy'], sub: 'Some characters are artisans: they gather herbs and ore, brew and sew, and other characters order from them, pay in copper and wait for the post. Nobody tells a buyer to buy or a seller to sell. The experiment is days old and small; the numbers are what happened, not a forecast.',
@@ -81,7 +80,7 @@ const Sections = [
         side: card('Sold per hour, by the seller\'s side', 'Pieces sold and paid for.'), cu: card('Money between characters per hour', 'In gold; 1 gold is 10,000 copper.'),
         ord: card('Orders per hour', 'Asked, filled, refused, and never arrived.'), wait: card('Buyers\' waiting time', 'Minutes from order to goods in hand: median and longest of each hour.'),
         look: card('Looking for a seller', 'Share of looks at the sellers\' board that found nobody selling.'), offer: card('On offer', 'Pieces in stock on the sellers\' boards, read each minute.'), onow: card('On offer now', 'Every good on a seller\'s board at the last reading.', 'w12'),
-        price: card('Prices paid', 'Copper for one piece, each lot a dot; the four most sold goods. Sellers set their prices; a flat row of dots means that price has not moved.', 'w12'), ptab: card('Prices by good', 'Copper for one piece.', 'w12'),
+        price: card('Prices paid', 'Copper for one piece, each lot a dot; the four most sold goods. Sellers set their prices; a flat row of dots means that price has not moved. The time axis starts at the first sale in the chosen range.', 'w12'), ptab: card('Prices by good', 'Copper for one piece.', 'w12'),
         sell: card('Who sells', 'Every character who was paid for goods.', 'w12'), make: card('Who makes', 'Every artisan who made something, with side.', 'w12'),
         made: card('Most made', '', 'w4'), sold: card('Most sold', '', 'w4'), gath: card('Most gathered', '', 'w4'), tab: card('Hour by hour', '', 'w12') };
       for (const k in this.c) g.append(this.c[k]); },
@@ -105,7 +104,7 @@ const Sections = [
       dataTable(this.c.onow.body, [{ k: 'name', t: 'Good', f: (v, x) => v || 'item no. ' + x.entry }, { k: 'side', t: 'Side', f: v => ({ alliance: 'Alliance', horde: 'Horde' })[v] || '–' }, { k: 'price', t: 'Price for one', n: 1, f: v => v + 'c' }, { k: 'stock', t: 'In stock', n: 1 }, { k: 'boards', t: 'Sellers offering', n: 1 }], E.offer_now || [], { sort: 'stock' });
       this.c.onow.src('A good shows by its number until its seller\'s board carries the name.');
       const P = E.prices.slice(0, 4);
-      tc(this.c.price, { points: true, series: P.map((x, i) => ({ name: x.item, color: col(i), data: x.points })), tipFmt: v => Math.round(v) + 'c', height: 240 });
+      tc(this.c.price, { points: true, fit: true, series: P.map((x, i) => ({ name: x.item, color: col(i), data: x.points })), tipFmt: v => Math.round(v) + 'c', height: 240 });
       dataTable(this.c.ptab.body, [{ k: 'item', t: 'Good' }, { k: 'pieces', t: 'Pieces sold', n: 1 }, { k: 'lots', t: 'Lots', n: 1 }, { k: 'low', t: 'Lowest', n: 1, f: v => v + 'c' }, { k: 'median', t: 'Median', n: 1, f: v => v + 'c' }, { k: 'high', t: 'Highest', n: 1, f: v => v + 'c' }], E.prices, { sort: 'pieces' });
       const few = l => l.map(x => x[0] + ' ' + x[1]).join(', ') || '–', SD = { alliance: 'Alliance', horde: 'Horde' };
       dataTable(this.c.sell.body, [{ k: 'name', t: 'Seller' }, { k: 'side', t: 'Side', f: v => SD[v] || '–' }, { k: 'class', t: 'Class' }, { k: 'sold', t: 'Pieces sold', n: 1 }, { k: 'lots', t: 'Lots', n: 1 }, { k: 'copper', t: 'Earned', n: 1, f: Fmt.gold }, { k: 'first', t: 'First goods received by a buyer', f: v => Fmt.dt(v) }, { k: 'last', t: 'Latest', f: v => Fmt.dt(v) }, { k: 'items', t: 'Sells', f: few, w: 1 }], E.sellers, { sort: 'sold' });
