@@ -2477,6 +2477,17 @@ local function take_him(obs, s)
   local ok, dead, hurt, mana = whole(obs)
   if not ok then return false end
   if passing(obs, s) then return false end
+  -- Every tank's line, and no pull while one lacks Fortitude, Kings or the Mark (five minutes at
+  -- most): the first pull with that rule went by this way and logged none (24 Dec 18:41).
+  local lines, short = buffs.tanks(obs, function(n) return data.role[n] == "tank" end)
+  local w = memory.tank_wait
+  if not w or w.boss ~= s.boss or obs.tick < w.tick then w = { boss = s.boss, tick = obs.tick, told = -1000 } memory.tank_wait = w end
+  if short and s.careful and not memory.unbuffed and obs.tick - w.tick < 1200 then
+    if obs.tick - w.told >= 240 then w.told = obs.tick for _, l in ipairs(lines) do wb.log("TANK waiting " .. l) end end
+    return false
+  end
+  for _, l in ipairs(lines) do wb.log(string.format("TANK %s %s%s", s.name, l, short and s.careful and " (pulled all the same after five minutes)" or "")) end
+  memory.tank_wait = nil
   say(obs, string.format("pulling %s from his door: %d dead, %d hurt, healers' mana %.0f%%", s.name, dead, hurt, mana))
   memory.anchor, memory.behind, memory.home_to = s.stand, s.wait, nil
   memory.pulling, memory.pulled_boss, memory.pull_seen, memory.staging, memory.no_take = "him", "him", obs.tick, obs.tick, obs.tick
