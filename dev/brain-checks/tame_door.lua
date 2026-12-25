@@ -10,7 +10,7 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local said = {}
 local none = function() end
 local function has(t) for _, s in ipairs(said) do if string.find(s, t, 1, true) then return s end end end
-local function scene(taming, ticks, old)
+local function scene(taming, ticks, old, petless)
   said = {}
   for k in pairs(inc) do inc[k] = nil end
   wb = setmetatable({ name = "Ragdan", log = function(s) said[#said + 1] = s end, move_to = function() return true end,
@@ -32,7 +32,7 @@ local function scene(taming, ticks, old)
     memory.now = tick / 4
     for _, n in ipairs(names) do
       local t = (n == "Ragsyn" and taming(tick)) and "1" or "0"
-      on_message(string.lower(n), old and "hi 1 dps 0 0 0 1 0 0 - 0 1000 -" or string.format("hi 1 dps 0 0 0 1 0 0 - 0 1000 - %s", t))
+      on_message(string.lower(n), old and "hi 1 dps 0 0 0 1 0 0 - 0 1000 -" or string.format("hi 1 dps 0 0 0 1 0 0 - 0 1000 - %s - 0.0 %s", t, (petless and n == "Ragsyn") and "h" or "-"))
     end
     decide({ tick = tick, time = tick / 4, guid = "0000000000000156", map = 1, x = meet.x, y = meet.y, z = meet.z, facing = 0, health = 900,
              max_health = 900, power = 100, max_power = 100, power_type = 1, level = 27, class = 1, money = 1000, free_slots = 20, items = {}, units = {},
@@ -56,4 +56,11 @@ expect(e ~= nil and e >= 1200 and e < 1300 and has("still taming after five minu
 -- 4. An old member's line without the word: no wait.
 e = scene(function() return false end, 200, true)
 expect(e ~= nil, "a line without the taming word: as before", tostring(e))
+-- 5. Ragsyn says it has no pet and never begins: a minute, then in.
+e = scene(function() return false end, 600, false, true)
+expect(e ~= nil and e >= 240 and e < 300 and has("ragsyn has no pet: waiting by the door"), "no pet said, no taming begun: a minute by the door, then in",
+       tostring(e) .. " | " .. table.concat(said, " | "))
+-- 6. No pet said, taming begun after ten seconds, two minutes of it: waited for.
+e = scene(function(t) return t >= 40 and t < 480 end, 800, false, true)
+expect(e ~= nil and e >= 480 and e < 560, "no pet said, then taming two minutes: waited for, then in", tostring(e) .. " | " .. table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end

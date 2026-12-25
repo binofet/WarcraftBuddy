@@ -5128,6 +5128,18 @@ local function lead(obs, foes)
         if type(h) == "table" and h.taming and type(h.time) == "number" and (memory.now or 0) - h.time < 15 then tamer = peer end
       end
       local tw = memory.tame_wait
+      -- One who only says it has no pet ("h" in what it lacks to begin) is
+      -- given the first minute of that wait to start: placed at the door,
+      -- the order to enter came before its first try (dgh 2026-12-25).
+      if not tamer then
+        local fresh = type(tw) ~= "table" or tw.run ~= (memory.run.n or 0) or type(tw.since) ~= "number" or obs.tick < tw.since
+        if fresh or obs.tick - tw.since < 240 then
+          for peer, h in pairs(memory.heard) do
+            if type(h) == "table" and type(h.start) == "string" and string.find(h.start, "h", 1, true) and type(h.time) == "number" and
+               (memory.now or 0) - h.time < 15 then tamer = peer end
+          end
+        end
+      end
       if tamer then
         if type(tw) ~= "table" or tw.run ~= (memory.run.n or 0) or type(tw.since) ~= "number" or obs.tick < tw.since then
           tw = { run = memory.run.n or 0, since = obs.tick }
