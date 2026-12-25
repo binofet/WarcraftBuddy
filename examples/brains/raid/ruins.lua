@@ -159,7 +159,7 @@ end
 
 -- -------------------------------------------------------------- the crystals
 local CRYSTAL = 180619
-local WEAK = { [25177] = true, [25178] = true, [25180] = true, [25181] = true, [25183] = true }
+local WEAK = { [25177] = "fire", [25178] = "frost", [25180] = "nature", [25181] = "shadow", [25183] = "arcane" }
 M.AT = { { x = -9407.7, y = 1960.2, z = 85.6 }, { x = -9388.4, y = 1940.2, z = 85.6 }, { x = -9357.9, y = 1929.1, z = 85.6 }, { x = -9383.3, y = 2012.7, z = 85.7 },
          { x = -9248.4, y = 1974.8, z = 85.6 }, { x = -9432.4, y = 1782.5, z = 85.6 }, { x = -9299.7, y = 1748.5, z = 85.6 }, { x = -9406.1, y = 1862.4, z = 85.6 },
          { x = -9506.2, y = 1865.6, z = 85.6 }, { x = -9282.1, y = 1887.3, z = 85.6 }, { x = -9244.4, y = 1809.0, z = 85.6 }, { x = -9367.2, y = 1780.9, z = 85.6 } }
@@ -170,6 +170,7 @@ local ALWAYS = 45      -- seconds a weakness lasts, when the aura itself does no
 function M.weak(obs, boss)
   for _, a in ipairs(wb.auras(boss.guid) or {}) do
     if WEAK[a.spell] then
+      memory.weak_to = WEAK[a.spell]
       if a.remaining and a.remaining > 0 then return a.remaining end
       if not memory.weak_at or obs.tick < memory.weak_at or obs.tick - memory.weak_at > ALWAYS * 4 then memory.weak_at = obs.tick end
       return math.max(1, ALWAYS - (obs.tick - memory.weak_at) / 4)
@@ -210,7 +211,7 @@ end
 function M.crystals(obs, boss, stop, how)
   local weak, c = M.weak(obs, boss), M.crystal(obs, boss)
   local pct = boss.health and boss.max_health and boss.max_health > 0 and boss.health / boss.max_health * 100 or 0
-  if weak > 0 and memory.was_weak ~= true then how.say(string.format("weak for %.0f s", weak)) end
+  if weak > 0 and memory.was_weak ~= true then how.say(string.format("weak for %.0f s to %s: he has %.0f%%", weak, tostring(memory.weak_to), pct)) end
   if weak == 0 and memory.was_weak == true then how.say(string.format("his Strength is back: he has %.0f%%", pct)) end
   memory.was_weak = weak > 0
   -- A crystal used, seen by every one of us alike: the one we looked to is gone from those that
