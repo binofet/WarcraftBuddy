@@ -4087,11 +4087,15 @@ local function to_far(obs, why)
         -- in turn: the door, the meeting place, the way out, the stops.
         local heights = { type(m.z) == "number" and m.z or obs.z }
         if type(m.z) ~= "number" and here then
-          local known = { here.outside and here.outside.door, here.outside and here.outside.meet, here.exit }
-          for _, st in ipairs(here.stops or {}) do known[#known + 1] = st end
-          for i = 1, #here.stops + 3 do
-            local k = known[i]
-            if type(k) == "table" and type(k.x) == "number" and type(k.z) == "number" and (k.x - m.x) ^ 2 + (k.y - m.y) ^ 2 < 6400 then
+          local known = {}
+          if type(here.outside) == "table" then
+            if type(here.outside.door) == "table" then known[#known + 1] = here.outside.door end
+            if type(here.outside.meet) == "table" then known[#known + 1] = here.outside.meet end
+          end
+          if type(here.exit) == "table" then known[#known + 1] = here.exit end
+          for _, st in ipairs(type(here.stops) == "table" and here.stops or {}) do known[#known + 1] = st end
+          for _, k in ipairs(known) do
+            if type(k.x) == "number" and type(k.y) == "number" and type(k.z) == "number" and (k.x - m.x) ^ 2 + (k.y - m.y) ^ 2 < 6400 then
               heights[#heights + 1] = k.z
             end
           end
