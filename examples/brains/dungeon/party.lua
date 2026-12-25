@@ -2567,6 +2567,8 @@ function taunt_back(obs, foes, sleeper)
   if not id or wb.cooldown(id) > 0 or taunt_held(obs) then return false end
   local ours = {}
   for _, m in ipairs(obs.party or {}) do if m.guid then ours[string.lower(m.guid)] = m.name or "?" end end
+  local with = type(memory.chore) == "table" and memory.chore.following   -- and the one we walk with
+  if type(with) == "string" then ours[string.lower(with)] = "the one we walk with" end
   local best
   local sd = callers_data()
   for _, u in ipairs(foes or {}) do
@@ -4065,6 +4067,25 @@ function lead_fight(obs, foes)
   -- A caller that stays where it was pulled: the fight goes to it, the party
   -- with us (the anchor moves there), not back to the anchor.
   local staying = staying_caller(obs, foes)
+  -- The one we walk with is struck: we fight beside him, and neither fall
+  -- back from him nor go off to a caller (ward.lua).
+  local ward = include("ward")
+  local him = ward.struck(obs, memory.chore, foes)
+  if him then
+    if staying and field.gap(staying, him) > ward.CALLER then staying = nil end
+    if not staying then
+      if not memory.anchor or field.gap(memory.anchor, him) > ward.FROM then
+        say(obs, string.format("%s is struck, %.0f yards off: we fight beside them", him.name or "the one we walk with", field.gap(obs, him)))
+        memory.anchor, memory.plan, memory.walk_on, memory.changed = { x = him.x, y = him.y, z = him.z }, "hold", nil, true
+      end
+      memory.leash = { ticks = 9999 }
+      if field.gap(obs, him) > ward.REACH and not obs.rooted then
+        set_phase(obs, "fight")
+        taunt_back(obs, foes, memory.sleeper)
+        return go(obs, memory.anchor, "beside the one we walk with")
+      end
+    end
+  end
   -- Held from the summoner we opened on: the Taunt for what is on a caster.
   if not staying and memory.opened_said and memory.opened_said == memory.opened_on then taunt_back(obs, foes, memory.sleeper) end
   if staying then
