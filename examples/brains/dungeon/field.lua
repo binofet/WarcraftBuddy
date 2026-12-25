@@ -31,6 +31,14 @@ local function living(unit)
   -- "[DND] Valentine Boss - Vial Bunny" stood hostile in Shadowfang Keep's
   -- courtyard (dgh, 2026-12-23 13:40).
   if string.sub(unit.name or "", 1, 5) == "[DND]" then return false end
+  -- Another player's beast or demon, its master not flagged for fighting
+  -- (unit_flags: player-controlled 0x8, and not 0x1000): shown hostile to
+  -- the other side, and nothing of ours can strike it nor it us. The
+  -- Alliance level 21 five stood five minutes among a Horde company on the
+  -- road to the Wailing Caverns, 2026-12-25 06:50 to 06:55: "not pulling
+  -- Succubus (not reached in 25 s)", "big pull: 5", "to sleep on the pull:
+  -- Greater Duskbat", round and round (the Succubus: unit_flags=0x8).
+  if flag(unit.unit_flags, 0x8) and not flag(unit.unit_flags, 0x1000) then return false end
   for _, bit in ipairs(UNTOUCHABLE) do
     if flag(unit.unit_flags, bit) then return false end
   end
