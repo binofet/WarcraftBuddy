@@ -4553,7 +4553,9 @@ local function clear(obs, foes, goal)
   form(obs)
   -- Gone back for one boss: when its stop is over, not the stops after it again.
   if type(memory.run.backing) == "number" and memory.stop ~= memory.run.backing then
-    memory.run.backing, memory.stop = nil, #here.stops + 1
+    -- Gone back in passing (below): on from the stop we were at.
+    local resume = type(memory.run.resume) == "number" and memory.run.resume >= 1 and memory.run.resume <= #here.stops + 1 and memory.run.resume
+    memory.run.backing, memory.run.resume, memory.stop = nil, nil, resume or #here.stops + 1
   end
   local stop = goal or here.stops[memory.stop]
   -- Only what would notice us walking by. Outside, where the dead come back
@@ -4710,6 +4712,49 @@ local function clear(obs, foes, goal)
     return
   end
   if not goal and stop and doors(obs) then return end
+  -- A boss of an earlier stop, not found at its places, seen alive as we
+  -- pass (Kresh swims the Caverns' water: dg4a 2026-12-25 05:24, "no Kresh
+  -- at any of its places, going on", and the pass back from the upper level
+  -- has no way to him; Thrall: a search by sight along his water, 150
+  -- yards, as the party passes). Back for it now, once a boss a run, then
+  -- on from the stop we were at.
+  if not goal and stop and type(memory.stop) == "number" and memory.stop > 1 and memory.run.backing == nil and obs.tick % 8 == 0 then
+    local passed = type(memory.run.passed) == "table" and memory.run.passed or {}
+    memory.run.passed = passed
+    local owed
+    for i = 1, math.min(memory.stop - 1, #here.stops) do
+      local s = here.stops[i]
+      if s.boss and not (memory.run.down and memory.run.down[s.boss]) and not passed[i] then
+        owed = owed or {}
+        owed[s.boss] = i
+      end
+    end
+    if owed then
+      local seen
+      local function look(list)
+        for _, u in ipairs(type(list) == "table" and list or {}) do
+          if type(u) == "table" and owed[u.entry] and not u.dead and (u.health or 0) > 0 and type(u.distance) == "number" and u.distance <= 150 and
+             (not seen or u.distance < seen.distance) then seen = u end
+        end
+      end
+      look(obs.units)
+      if not seen and rawget(wb, "foes") then
+        local ok, far = pcall(wb.foes, 150)
+        if ok then look(far) end
+      end
+      if seen then
+        local i = owed[seen.entry]
+        passed[i] = true
+        memory.run.backing, memory.run.resume = i, memory.stop
+        memory.stop, memory.nearing, memory.await, memory.gave_up_at = i, nil, nil, nil
+        -- Sought at once, where it was seen: not at its stop's places again.
+        memory.seek = { stop = i, since = obs.tick, points = { { x = seen.x, y = seen.y, z = seen.z or obs.z } } }
+        say(obs, string.format("%s seen in passing, %.0f yards off at %.0f %.0f: back for it now (stop %d), then on",
+                               here.stops[i].name or "?", seen.distance, seen.x or 0, seen.y or 0, i))
+        return
+      end
+    end
+  end
   if not stop and party.once then   -- a player's own copy: the run ends here
     if not memory.run.done then
       finish_run(obs)
