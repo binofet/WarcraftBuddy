@@ -2399,6 +2399,19 @@ local function aloft(obs, foes, orders)
         if up.distance and up.distance <= 34 and not obs.moving then
           if memory.air_shot ~= up.guid then memory.air_shot = up.guid say(obs, string.format("in the air and nothing down: I shoot at her from %.0f yards", up.distance)) end
           wb.face_unit(up.guid)
+          -- A crossbow shoots only what is set as its ammunition, and only a hunter's own rules
+          -- set it: the arrows in the bags, once every five minutes while they are there.
+          local set = memory.shot_ammo
+          if rawget(wb, "set_ammo") and not (type(set) == "table" and obs.tick >= set.tick and obs.tick - set.tick < 1200) then
+            for _, it in ipairs(obs.items or {}) do
+              if not it.worn and (it.entry == 18042 or it.id == 18042 or it.item == 18042) then
+                memory.shot_ammo = { tick = obs.tick }
+                wb.set_ammo(18042)
+                say(obs, "arrows set for the crossbow")
+                break
+              end
+            end
+          end
           if obs.tick % 8 == 0 then camp.press(obs, (obs.tick / 8) % 4 == 3 and "Throw" or "Shoot", up.guid) end
         end
       end
