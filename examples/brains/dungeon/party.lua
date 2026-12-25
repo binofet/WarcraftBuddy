@@ -5141,7 +5141,13 @@ local function clear(obs, foes, goal)
       -- what comes must come round it, close, and the mage's sheep goes on
       -- the second that arrives, not after the third and fourth.
       local corner = obs.map == here.map and field.corner(obs, 12, 35)
-      local far = corner or (obs.map == here.map and field.back(obs, 25))
+      -- With no corner: ground 25 to 60 yards back with none of the others
+      -- in reach of it, where the trail has such; else 25 back as before.
+      -- (The Alliance 61s at Watchkeeper Gargolmar, 2026-12-25 09:59:28 to
+      -- 10:00:48: he walks his round among standing packs; the plan's own
+      -- clear ground was put aside here for a fixed 25 yards back, -1183
+      -- 1465, and seven more joined from 23 to 53 yards east of it; a wipe.)
+      local far = corner or (obs.map == here.map and (field.clear_back(obs, others, field.REACH, 25, 60) or field.back(obs, 25)))
       if far then plan, anchor = "far", far end
       memory.big = true
       -- The sheep is chosen before the pull and cast as it comes into reach:
