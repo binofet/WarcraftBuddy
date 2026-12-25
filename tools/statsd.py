@@ -114,6 +114,67 @@ def group_of(fname):
     return b
 
 
+def dungeon_group(grp):
+    """The dungeon parties are dga and dgh and any later five named dg<number><side letter>; a new one is known by its log's name."""
+    m = re.match(r'dg(\d+)([ah])$', grp or '')
+    if m and grp not in GROUPS: GROUPS[grp] = ('%s dungeon party %s' % ('Alliance' if m.group(2) == 'a' else 'Horde', m.group(1)), 'dungeon')
+    return grp in GROUPS and re.match(r'dg\d*[ah]$', grp) is not None
+
+
+def load_instances(paths):
+    """The dungeons as the parties know them: per key the name, the levels, and the bosses a full clear needs.
+    Read from examples/brains/dungeon/instances.lua: a stop with `boss = ` is a boss; one marked `rare = true` stands
+    only on some days and is not needed. Of several copies of the file the first that has a key gives its row."""
+    out = {}
+    for path in paths:
+        try: text = open(path).read()
+        except OSError: continue
+        later = re.search(r'^M\.instances\.\w+ = \{', text, re.M)        # rows inside the first table are indented by two; later ones are named in full
+        heads = [(m.start(), m.group(1) or m.group(2)) for m in re.finditer(r'^(?:M\.instances\.(\w+) = \{|  (\w+) = \{)[^\n]*$', text, re.M)
+                 if m.group(1) or not later or m.start() < later.start()]
+        for i, (at, key) in enumerate(heads):
+            block = text[at:heads[i + 1][0] if i + 1 < len(heads) else len(text)]
+            nm = re.search(r'name = "([^"]+)", map = \d+', block)
+            if not nm or key in out: continue
+            lv = re.search(r'levels = \{ *(\d+), *(\d+) *\}', block)
+            stops = re.findall(r'\{ *boss = \d+, name = "([^"]+)"([^\n]*)', block)
+            out[key] = {'name': nm.group(1), 'levels': [int(lv.group(1)), int(lv.group(2))] if lv else None,
+                        'bosses': [n for n, rest in stops if not re.search(r'\brare = true', rest)],
+                        'rare': [n for n, rest in stops if re.search(r'\brare = true', rest)]}
+    return out
+
+
+def mastery(runs, inst, hand):
+    """The mastery table, from the runs themselves. A dungeon is mastered at a clean full clear: a run with a "run end"
+    line that says deaths=0 and wipes=0, in which every boss its row in instances.lua needs fell (rare ones excepted).
+    Per dungeon: when it was first mastered and by whom, the shortest clean full clear, how many there were, and,
+    until then, the most needed bosses any run killed. `hand` is the hand-kept file: levels where the row has none,
+    a note, the "on film" mark, and rows for dungeons not yet tried. Only the dungeon parties' runs count."""
+    by_name = {v['name']: v for v in inst.values()}
+    rows = {}
+    def row(name):
+        i = by_name.get(name) or {}
+        return rows.setdefault(name, {'dungeon': name, 'levels': '%d-%d' % tuple(i['levels']) if i.get('levels') else None, 'needed': len(i.get('bosses') or []) or None,
+                                      'status': 'not tried', 'mastered_at': None, 'by': None, 'best_s': None, 'best_at': None, 'best_by': None, 'clean': 0, 'runs': 0, 'most': 0, 'note': None, 'film': False})
+    for r in runs:
+        if not r.get('instance') or not dungeon_group(r['grp']) or not (r['fights'] or r.get('end')): continue
+        d = row(r['instance']); d['runs'] += 1; d['status'] = 'in progress' if d['status'] == 'not tried' else d['status']
+        need = (by_name.get(r['instance']) or {}).get('bosses') or []
+        killed = {n.split(' (seen by')[0] for _, n in r['bosses']}
+        d['most'] = max(d['most'], len(killed & set(need)) if need else len(killed))
+        st = r.get('stats') or {}
+        if not (r.get('end') and need and set(need) <= killed and 'deaths' in st and not st.get('deaths') and not st.get('wipes')): continue
+        secs = st.get('seconds') or r['end'] - r['start']; who = GROUPS[r['grp']][0]
+        d['clean'] += 1; d['status'] = 'mastered'
+        if d['mastered_at'] is None or r['end'] < d['mastered_at']: d['mastered_at'], d['by'] = r['end'], who
+        if d['best_s'] is None or secs < d['best_s']: d['best_s'], d['best_at'], d['best_by'] = secs, r['end'], who
+    for h in (hand or {}).get('rows', []):
+        if not h.get('dungeon'): continue
+        d = row(h['dungeon']); d['note'] = h.get('note'); d['film'] = bool(h.get('film')); d['levels'] = d['levels'] or h.get('levels')
+    low = lambda d: (int(re.match(r'\d+', d['levels']).group()) if d['levels'] else 99, d['dungeon'])
+    return sorted(rows.values(), key=low)
+
+
 def restart(r):
     """A leader starting again inside a copy that is already cleared (after a client restart) writes a start and an
     end line, but it is not a run: it ended in under ten minutes with no boss, nobody dead and no wipe."""
@@ -168,6 +229,7 @@ class Collector:
         try: self.companions = {r['name'].lower() for r in json.load(open(ROOT + PRIVATE['companions']))} - set(PRIVATE['rename'])
         except (OSError, ValueError, KeyError, TypeError): pass
         self.epoch0 = None
+        self.instances()
         self.pending = collections.defaultdict(lambda: collections.Counter())     # (table, bucket, grp) -> counts
         self.chars = collections.defaultdict(lambda: collections.Counter())       # name -> quests, deaths, levelups
         self.money, self.killed_by, self.char_grp = {}, {}, {}
@@ -241,7 +303,7 @@ class Collector:
         known = {r[0]: r[1:] for r in cur.execute('select file, inode, pos, day, tod from offsets')}
         for path in sorted(glob.glob(self.run + '*.log')):
             name = os.path.basename(path); grp = group_of(name)
-            if grp not in GROUPS: continue
+            if grp not in GROUPS and not dungeon_group(grp): continue
             try: st = os.stat(path)
             except OSError: continue
             inode, pos, day, tod = known.get(name, (None, 0, None, 0.0))
@@ -448,7 +510,7 @@ class Collector:
             self.db.execute('insert or ignore into chars(name, first_ts) values(?,?)', (name, now))
             self.db.execute('update chars set side=?, race=?, class=?, level=?, dist=dist+?, damage=?, healing=?, last_ts=? where name=?',
                             (side, r.get('race'), r.get('class'), lv, d, r.get('damage_done', 0), r.get('healing_done', 0), now, name))
-        party = {n: g for n, g in self.db.execute("select name, grp from chars where grp in ('dga','dgh','raid','owner')")}
+        party = {n: g for n, g in self.db.execute("select name, grp from chars") if g in ('raid', 'owner') or dungeon_group(g)}
         for r in rows:
             g = party.get(r['character'])
             if g: a = grp_rate[g]; a[0] += r.get('damage_done', 0); a[1] += r.get('healing_done', 0); a[2] += 1
@@ -533,6 +595,12 @@ class Collector:
         tmp = self.data + 'site/data/.' + name
         with open(tmp, 'w') as h: json.dump(obj, h, separators=(',', ':'))
         os.replace(tmp, self.data + 'site/data/' + name)
+
+    def instances(self):
+        """The dungeon rows, read again each time (a new dungeon gets its row while we run); their names replace the keys."""
+        inst = load_instances([HERE + '../examples/brains/dungeon/instances.lua', ROOT + 'examples/brains/dungeon/instances.lua'])
+        INSTANCES.update({k: v['name'] for k, v in inst.items()})
+        return inst
 
     def nm(self, s):
         if not s: return s
@@ -681,11 +749,16 @@ class Collector:
         # dungeons and raids
         rate = collections.defaultdict(list)
         for ts, grp, dmg, heal, n in q('select ts, grp, damage, healing, n from rate order by ts'): rate[grp].append([ts, dmg, heal, n])
-        mastery = []
-        try: mastery = json.load(open(HERE + 'stats_site/mastery.json'))
+        hand = {}
+        try: hand = json.load(open(HERE + 'stats_site/mastery.json'))
         except (OSError, ValueError): pass
-        dgr = [r for r in self.runs('dg') if not restart(r)]; by_dungeon, dg_bosses = dungeon_summary(dgr)
-        self.put('dungeons.json', {'runs': dgr, 'by_dungeon': by_dungeon, 'bosses': dg_bosses, 'rate': {g: v for g, v in rate.items() if g != 'raid'}, 'mastery': mastery})
+        inst = self.instances()
+        dgr = [r for r in self.runs('dg') if not restart(r)]
+        for r in dgr: r['instance'] = INSTANCES.get(r['instance'], r['instance'])      # a key first seen before its row was known
+        by_dungeon, dg_bosses = dungeon_summary(dgr)
+        self.put('dungeons.json', {'runs': dgr, 'by_dungeon': by_dungeon, 'bosses': dg_bosses, 'rate': {g: v for g, v in rate.items() if g != 'raid'},
+                                   'mastery': {'rows': mastery(dgr, inst, hand), 'source': hand.get('source')},
+                                   'groups': {g: v[0] for g, v in GROUPS.items() if v[1] in ('dungeon', 'raid')}})
         raids = self.runs('raid')
         self.put('raids.json', {'runs': raids, 'bosses': self.boss_fights(raids), 'rate': rate.get('raid', [])})
         # battlegrounds

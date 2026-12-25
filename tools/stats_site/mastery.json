@@ -1,82 +1,30 @@
 {
- "as_of": "2026-12-25 03:35",
- "source": "The dungeon lead's mastery table. Rule: mastered at a clean full clear, every boss in the party's route, no wipe.",
+ "source": "Status, dates and times are counted from the parties' own run logs against the bosses each dungeon's row needs. Kept by hand here: levels where the row has none, the note, and whether a clean full clear is on film.",
  "rows": [
   {
    "dungeon": "Ragefire Chasm",
    "levels": "13-18",
-   "party": "Horde party",
-   "status": "mastered",
-   "note": "4 of 4 bosses, no deaths, 4,134 s; on film"
+   "film": true
   },
   {
    "dungeon": "Wailing Caverns",
-   "levels": "17-24",
-   "party": "both sides",
-   "status": "in progress",
-   "note": "best: 6 of 7 bosses with one death; Kresh, the Disciple and Mutanus still to do in one clean run"
+   "note": "Kresh, the Disciple and Mutanus still to do in one clean run"
   },
   {
    "dungeon": "The Deadmines",
-   "levels": "17-26",
-   "party": "Alliance party",
-   "status": "mastered",
-   "note": "6 of 6 bosses, no deaths, 3,857 s; on film"
-  },
-  {
-   "dungeon": "Shadowfang Keep",
-   "levels": "22-30",
-   "party": "Horde party",
-   "status": "mastered",
-   "note": "8 of 8 bosses, no deaths, 6,831 s"
-  },
-  {
-   "dungeon": "Blackfathom Deeps",
-   "levels": "20-30",
-   "party": "Horde party",
-   "status": "mastered",
-   "note": "5 of 5 bosses in the route, no deaths, 10,870 s"
-  },
-  {
-   "dungeon": "The Stockade",
-   "levels": "22-30",
-   "party": "Alliance party",
-   "status": "mastered",
-   "note": "5 of 5 bosses, no deaths, 4,286 s"
-  },
-  {
-   "dungeon": "Gnomeregan",
-   "levels": "24-34",
-   "party": "Alliance party",
-   "status": "mastered",
-   "note": "4 of 4 bosses, no deaths, 6,847 s"
+   "film": true
   },
   {
    "dungeon": "Razorfen Kraul",
-   "levels": "29-38",
-   "party": "Horde party",
-   "status": "mastered",
-   "note": "5 of 5 bosses, no deaths, 6,092 s; on film"
+   "film": true
   },
   {
    "dungeon": "Scarlet Monastery: Graveyard",
-   "levels": "26-36",
-   "party": "Alliance party",
-   "status": "mastered",
-   "note": "3 of 3 bosses always there (two rare ones absent), no deaths, 2,609 s"
-  },
-  {
-   "dungeon": "Scarlet Monastery: Library",
-   "levels": "29-39",
-   "party": "Alliance party",
-   "status": "mastered",
-   "note": "2 of 2 bosses, no deaths, 3,457 s, on the first try"
+   "note": "three of its five bosses are rare and not needed"
   },
   {
    "dungeon": "Scarlet Monastery: Armory",
    "levels": "32-42",
-   "party": "Alliance party",
-   "status": "unmastered",
    "note": "next; needs the Scarlet Key from the Library"
   }
  ]
