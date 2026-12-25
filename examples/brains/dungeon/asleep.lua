@@ -32,4 +32,56 @@ function M.last(obs, aura, healer_mana, say)
   return unit
 end
 
+-- One marked for sleep that stands off and shoots at us. It never comes to our
+-- ground, so its eight seconds never began: nobody slept it, for the mage stood
+-- 34 yards from it, and nobody shot it, for it was the sleeper. (The Horde
+-- five in the Ramparts, 2026-12-25 14:24:36: a Darkcaster shot the healer dead
+-- in 35 seconds, and the tank fell after.)
+local field = include("field")
+local GIVEN = 32                  -- ticks: eight seconds of standing and shooting
+local FAR, CAST = 42, 26          -- yards: stepped after from no further; where the step ends
+local STRAY, CLEAR = 15, 25       -- yards: from our ground at most; from any not in the fight at least
+local STEPS = 20                  -- ticks: five seconds of it for one sleeper
+
+local function stands_at_us(obs, unit)
+  return not unit.dead and not unit.moving and type(unit.target) == "string" and field.ours(obs)[unit.target] == true
+end
+
+-- The leader's: true once it has stood and shot at us for eight seconds.
+function M.shoots(obs, unit, say)
+  local w = memory.sleeper_shoots
+  if type(w) ~= "table" or w.guid ~= unit.guid or type(w.at) ~= "number" or obs.tick < w.at then w = nil end
+  if not stands_at_us(obs, unit) then memory.sleeper_shoots = nil return false end
+  if not w then memory.sleeper_shoots = { guid = unit.guid, at = obs.tick } return false end
+  if obs.tick - w.at <= GIVEN then return false end
+  memory.sleeper_shoots = nil
+  say(obs, string.format("%s was to sleep and does not: it stands %.0f yards off and shoots; fought like the others", unit.name or tostring(unit.entry), unit.distance or 0))
+  return true
+end
+
+-- The mage's: a place to put it to sleep from, or nil. Near our ground, and no
+-- nearer to any who are not in the fight.
+function M.nearer(obs, unit, anchor)
+  if obs.rooted or type(unit.x) ~= "number" or unit.distance > FAR or not stands_at_us(obs, unit) then return nil end
+  local w = memory.sleep_step
+  if type(w) ~= "table" or w.guid ~= unit.guid or type(w.at) ~= "number" or obs.tick < w.at then
+    w = { guid = unit.guid, at = obs.tick }
+    memory.sleep_step = w
+  end
+  if obs.tick - w.at > STEPS then return nil end
+  local dx, dy = obs.x - unit.x, obs.y - unit.y
+  local d = math.sqrt(dx * dx + dy * dy)
+  if d <= CAST then return nil end
+  local to = { x = unit.x + dx / d * CAST, y = unit.y + dy / d * CAST, z = obs.z }
+  if type(anchor) == "table" and type(anchor.x) == "number" and field.gap(to, anchor) > STRAY then return nil end
+  for _, u in ipairs(obs.units or {}) do
+    if u.hostile and not u.dead and not u.is_player and u.guid ~= unit.guid and type(u.x) == "number" and
+       math.floor((u.unit_flags or 0) / 0x80000) % 2 == 0 and math.abs((u.z or obs.z) - obs.z) < 15 then
+      local after = field.gap(u, to)
+      if after < CLEAR and after < field.gap(u, obs) then return nil end
+    end
+  end
+  return to
+end
+
 return M
