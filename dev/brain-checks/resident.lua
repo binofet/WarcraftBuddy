@@ -508,7 +508,19 @@ do
   start(THERE)
   memory.life.leave.till = 9050
   decide(at(9051, INN.x + 20, INN.y))
-  expect(dest ~= nil and reached == 0, "the hour over: the post again", reached)
+  expect(dest == nil and reached == 1, "the hour up, the leave not yet cleared or renewed: life.lua's tick, no walk home", reached)
+  memory.life.leave = nil                              -- life.lua: not held any more
+  decide(at(9052, INN.x + 20, INN.y))
+  expect(dest ~= nil and reached == 1, "the leave cleared: the post again", reached)
+  start(THERE, true)
+  memory.life.leave.tries = 3
+  decide(at(9055, INN.x + 20, INN.y))
+  expect(dest ~= nil and reached == 0 and memory.life.leave.there == true, "three towns tried and never reached: home life as before, not sent off again", reached)
+  start(THERE, true)
+  memory.life.leave.tries = 3
+  decide(at(9056, THERE.x + 50, THERE.y))
+  decide(at(9057, INN.x + 20, INN.y))
+  expect(dest == nil and reached == 2 and memory.life.leave.there == nil, "the last of three was reached: still on leave, and sent off again", reached)
   start(THERE)
   memory.life.leave.from = "Innkeeper Elsewhere"
   decide(at(9060, INN.x + 20, INN.y))
