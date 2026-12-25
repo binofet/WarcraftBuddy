@@ -634,4 +634,39 @@ do
   expect(poor == false and asks() == true, "a parcel the purse cannot pay is not walked for; with the money it is", tostring(poor))
   buyer.inbox = {}
 end
+
+-- What counts as stock, and what an old parcel stands in the way of (three healers of the dungeon parties, 25 Dec).
+do
+  local function asks(level, bag, orders, goods)
+    clock = clock + 4000
+    local p = person("Healer" .. clock, 1, bag, 100000)
+    boards = { sellers = {} }
+    local board
+    p.wb.posters = function() return { "brewer" } end
+    p.wb.posted = function() return { side = "alliance", at = clock, goods = goods } end
+    wires = {}
+    return as(p, function(s)
+      local o = obs(p)
+      o.level, o.time = level, clock
+      s.want(o, { mana = 5 })                          -- a store of its own
+      memory.supply.orders, memory.supply.sellers, memory.supply.refused = {}, nil, {}
+      for _, x in ipairs(orders) do x.kind, x.count, x.price, x.seller, x.at = "mana", 1, 70, "other", clock - x.age memory.supply.orders[#memory.supply.orders + 1] = x end
+      local before = #memory.supply.orders
+      s.want(o, { mana = 5 })
+      local last = #memory.supply.orders > before and memory.supply.orders[#memory.supply.orders]
+      return last and last.entry or nil, last and last.count
+    end)
+  end
+  local MINOR, LESSER, GREATER = { entry = 2455, price = 70, stock = 10, lot = 1 }, { entry = 3385, price = 170, stock = 10, lot = 1 }, { entry = 6149, price = 610, stock = 20, lot = 1 }
+  local function held(entry, n) return { { guid = "m", entry = entry, count = n } } end
+  local e, n = asks(34, held(2455, 18), {}, { MINOR, GREATER })
+  expect(e == 6149 and n == 5, "18 minor potions at 34: five Greater Mana ordered all the same", tostring(e) .. " " .. tostring(n))
+  expect(asks(34, held(2455, 18), {}, { MINOR }) == nil, "but no more minor ones", "ordered")
+  expect(asks(34, held(6149, 4), {}, { MINOR, GREATER }) == nil, "four Greater Mana held: enough", "ordered")
+  expect(asks(34, held(3827, 4), {}, { MINOR, GREATER }) == nil, "four of the rank below: enough", "ordered")
+  expect(asks(24, {}, { { entry = 2455, stage = "sent", age = 20000 } }, { MINOR, LESSER }) == 3385, "an old parcel of minor potions does not hold up a better one", "held up")
+  expect(asks(24, {}, { { entry = 2455, stage = "sent", age = 20000 } }, { MINOR }) == nil, "it does hold up more of the same", "ordered")
+  expect(asks(24, {}, { { entry = 2455, stage = "sent", age = 600 } }, { LESSER }) == nil, "a parcel of ten minutes ago is waited for", "ordered")
+  expect(asks(24, {}, { { entry = 2455, stage = "agreed", age = 5000 } }, { LESSER }) == nil, "so is an order not yet posted", "ordered")
+end
 if bad > 0 then error(bad .. " wrong") end
