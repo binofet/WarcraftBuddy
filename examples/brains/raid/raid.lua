@@ -4038,7 +4038,9 @@ local function lead_inside(obs, foes)
       if memory.ran_from ~= u.guid then memory.ran_from = u.guid say(obs, string.format("%s is awake %.0f yards from me: I run to our place", u.name or "he", u.distance or 0)) end
       -- Behind us by twenty yards he strikes: 6,101 and 7,349 killed one who ran with nothing raised,
       -- a second before the crystal was used (25 Dec 13:53:58).
-      if (u.distance or 99) < 22 and near(obs, s.stand, 60) then
+      -- And at any distance from our place once he is at arm's length: woken from nine yards, he
+      -- killed one in two blows, 6,083 and 6,158, ninety-seven yards out, the wall unused (25 Dec 15:11:02).
+      if (u.distance or 99) < 12 or (u.distance or 99) < 22 and near(obs, s.stand, 60) then
         for _, name in ipairs({ "Shield Wall", "Divine Protection", "Barkskin" }) do
           if camp.known(name) and (memory.wall_at or -4000) + 400 < obs.tick and camp.press(obs, name) then
             memory.wall_at = obs.tick

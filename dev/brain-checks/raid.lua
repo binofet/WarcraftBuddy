@@ -3277,7 +3277,8 @@ for _, kind in ipairs({ "up", "blind", "level" }) do
 end
 
 -- One who is led a long way: once he is awake his tank runs to our place, and calls nobody down.
-for _, awake in ipairs({ false, true }) do
+for _, awake in ipairs({ false, true, "close" }) do
+  local close = awake == "close"   -- nine yards from us when he wakes, our place a hundred off
   start("Maldan", 1, { "Defensive Stance", "Taunt", "Shield Wall" })
   local h = include("data")
   local st = h.instances.mc.stops[1]
@@ -3294,6 +3295,7 @@ for _, awake in ipairs({ false, true }) do
     for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
     local he = foe(1, nil, 333000, st.boss)
     he.x, he.y, he.z, he.distance = 1018, -900, -168, 21
+    if close then he.x, he.z, he.distance = 1009, -180, 9 end
     if awake then he.target = "f1" end
     memory.pulling = he.guid
     memory.anchor, memory.behind = memory.anchor or { x = 1000, y = -900, z = -180 }, memory.behind or { x = 990, y = -900, z = -180 }
@@ -3304,9 +3306,9 @@ for _, awake in ipairs({ false, true }) do
     if done("cast", "Taunt") then taunts = taunts + 1 end
     if done("cast", "Shield Wall") then walls = walls + 1 end
     -- The last ten ticks: our place is fifty yards off.
-    if tick == 30 and awake then expect(walls == 0, "none yet", walls) st.stand = { x = 950, y = -900, z = -180 } end
+    if tick == 30 and awake then expect(walls == (close and 1 or 0), close and "at arm's length the wall goes up at once" or "none yet", walls) st.stand = { x = 950, y = -900, z = -180 } end
   end
-  if awake then expect(walls == 1, "near our place, with him behind us, the wall goes up once", walls) walls = 0 st.stand = { x = 900, y = -900, z = -180 } end
+  if awake then expect(walls == 1, "near our place, with him behind us, the wall is up once", walls) walls = 0 st.stand = { x = 900, y = -900, z = -180 } end
   st.escort, st.stand = was[1], was[2]
   if awake then expect(ran == 900 and taunts == 0, "awake, he is run from to our place", tostring(ran) .. " " .. taunts)
   else expect(not ran and taunts > 0, "asleep, he is woken first", tostring(ran) .. " " .. taunts) end
