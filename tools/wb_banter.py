@@ -96,7 +96,7 @@ def similar(text, said):
     return False
 
 
-def clean(raw, name, limit):
+def clean(raw, name, limit, fact=''):
     """One sayable line from a model's answer, and an emote token if it gave one; (None, None) for silence."""
     raw = re.sub(r'<think>.*?</think>', '', raw or '', flags=re.S)
     raw = re.sub(r'<think>.*', '', raw, flags=re.S)
@@ -113,9 +113,12 @@ def clean(raw, name, limit):
     text = re.sub(r'^\[?%s\]?\s*(\(\w+\))?\s*[:>-]\s*' % re.escape(name), '', text, flags=re.I)
     text = re.sub(r'\s+', ' ', text).strip().strip('"\u201c\u201d\'`*').strip()
     text = re.sub(r'^[^A-Za-z0-9]+', '', text)       # never a line that opens like a command (. / ! #)
-    if len(text) > limit:
-        text = text[:limit].rsplit(' ', 1)[0].rstrip(',;:') if ' ' in text[:limit] else text[:limit]
+    if len(text) > limit:                            # too long: whole sentences that fit, or nothing
+        ends = [m.end() for m in re.finditer(r'[.!?](?= |$)', text[:limit])]
+        text = text[:ends[-1]] if ends else ''
     if not text or text.upper().rstrip('.!') == 'SILENT' or BANNED.search(text):
+        return None, emote
+    if set(re.findall(r'\d+', text)) - set(re.findall(r'\d+', fact)):   # a number the log did not give: invented
         return None, emote
     if re.match(r'[a-z]+', text.lower())[0] in RESERVED if re.match(r'[a-z]', text.lower()) else False:
         return None, emote
@@ -386,9 +389,9 @@ class Party:
     def messages(self, name, e, before):
         party = ', '.join('%s (%s)' % (n, (self.led['chars'].get(n, {}).get('class') or '?').lower()) for n in self.names if n != name)
         rules = ('%s\nThe others: %s.\n'
-                 'You type in party chat like a player between pulls: one short line, under %d characters, in your own voice. '
+                 'You type in party chat like a player between pulls: one short line, a dozen words or so and never over %d characters, in your own voice. '
                  'No quotation marks, no name in front, no stage directions, no hashtags. Stay in the world: never mention programs, models or prompts. '
-                 'Speak only of what is given below as having happened; invent no events, loot, names or numbers. '
+                 'Speak only of what is given below as having happened; invent no events, loot or names, and use no numbers at all unless they are given below. '
                  'Never repeat or rephrase a line already said. If you have nothing worth saying, answer with the single word SILENT.'
                  % (self.persona(name), party, self.cfg.get('max_line_chars', 110)))
         if self.cfg.get('emotes'):
@@ -428,7 +431,7 @@ class Party:
             self.down_until = now + min(600, 30 * 2 ** self.fails)
             log(self.tag, 'the model did not answer (%s): silent for %d s' % (str(err)[:80], self.down_until - now))
             return None
-        text, emote = clean(raw, name, self.cfg.get('max_line_chars', 110))
+        text, emote = clean(raw, name, self.cfg.get('max_line_chars', 110), e['fact'])
         if text and similar(text, self.led['said'][-200:]):
             log(self.tag, '%s: dropped, said before: %s' % (name, text))
             text = None
