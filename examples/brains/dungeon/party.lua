@@ -86,7 +86,8 @@ end
 
 -- How far from an instance's door a walk to it is the party's own: 1,500
 -- yards, or 200 past the farthest inn the row names to bind at on the
--- door's map. Beyond it the party asks to be placed.
+-- door's map. Beyond it the party asks to be placed. An inn with a road of
+-- its own (`by`, road.lua) does not widen it: from there the road is walked.
 local function door_walk(here)
   local limit = 1500
   local out = type(here) == "table" and here.outside
@@ -94,7 +95,7 @@ local function door_walk(here)
   if type(inns) == "table" and type(out) == "table" and (out.meet or out.door) then
     local d = out.meet or out.door
     for _, p in pairs(inns) do
-      if type(p) == "table" and p.map == out.map and type(p.x) == "number" and type(p.y) == "number" then
+      if type(p) == "table" and p.map == out.map and not p.by and type(p.x) == "number" and type(p.y) == "number" then
         limit = math.max(limit, math.sqrt((p.x - d.x) ^ 2 + (p.y - d.y) ^ 2) + 200)
       end
     end
@@ -678,6 +679,13 @@ function go(obs, place, why)
     local by, hold = include("gaps").by(obs, place, say)
     if hold then memory.waited = obs.tick return end
     if by then place, why = by, "by the gap" end
+    -- To the door from a far inn: by the places its row names (road.lua).
+    local inns = type(here.hearth_out) == "table" and here.hearth_out.inn
+    if type(inns) == "table" then
+      local side = ({ [2] = true, [5] = true, [6] = true, [8] = true, [10] = true })[obs.race] and "horde" or "alliance"
+      local on = include("road").by(obs, place, here.outside, inns[side], say)
+      if on then place, why = on, "by the road" end
+    end
   end
   note_flip(obs, place, why)
   -- The last order anywhere, for the stall line (note_flip keeps only those
@@ -6652,6 +6660,16 @@ function lead(obs, foes)
   -- of us not bound there binds (Thrall, 2026-12-25). Once between two
   -- runs; ten minutes for the walk, two at the inn; only an inn within
   -- 1,600 yards of us and of the door.
+  -- A trip let be for the distance alone, and now we are set down by the inn
+  -- (Southshore's, for the Monastery): made after all, whatever we were at
+  -- the door for.
+  if type(memory.inn_far) == "number" and memory.inn_far == (memory.run.n or 0) and obs.map ~= here.map and memory.phase ~= "leave" and not memory.reset then
+    local inn = run_inn(obs)
+    if inn and obs.map == inn.map and field.gap(obs, inn) <= 1600 then
+      memory.inn_trip, memory.inn_far = nil, nil
+      if memory.phase == "enter" then set_phase(obs, "travel") end
+    end
+  end
   if not shop and #foes == 0 and obs.map ~= here.map and memory.phase ~= "leave" and memory.phase ~= "enter" and not memory.reset then
     local inn, nth = run_inn(obs), memory.run.n or 0
     if inn and memory.inn_trip ~= nth and obs.map == inn.map then
@@ -6668,8 +6686,9 @@ function lead(obs, foes)
       -- Measured before setting out only: a road that bends away took a five
       -- from 1,481 yards to 1,601 on the way, and the trip was given up
       -- there (dg4a 2026-12-25 03:05:44).
-      elseif not t and (field.gap(obs, inn) > 1600 or field.gap(here.outside.meet, inn) > 1600) then
+      elseif not t and (field.gap(obs, inn) > 1600 or not inn.by and field.gap(here.outside.meet, inn) > 1600) then
         memory.inn_trip, memory.inn_go = nth, nil
+        memory.inn_far = inn.by and nth or nil
         table.sort(who)
         say(obs, string.format("not bound at the inn (%s) and it is %.0f yards off: no trip, the stone will scatter us", table.concat(who, ", "), field.gap(obs, inn)))
       else
