@@ -405,6 +405,23 @@ do
   did = {}
   expect(raiser.run(look(11, 5), 0) and not done("cast"), "a tick later we still raise, though no cast shows")
   expect(not raiser.run(look(20, 5), 0), "nothing begun of it by then: free for other things")
+  -- One under the floor: refused three times by one who stands over it, it is told to our leader once.
+  local body, told = { guid = "under", name = "Hoxbel", dead = true, distance = 2.75, x = 1000, y = -900, z = -182.75 }, 0
+  allies.list = function() return { body } end
+  local keep = raiser.told
+  raiser.told = function(_, u) if u.name == "Hoxbel" then told = told + 1 end end
+  memory.raised, memory.raising, memory.hidden, memory.raise_refused = nil, nil, nil, nil
+  for tick = 100, 500 do
+    did = {}
+    raiser.run(look(tick, 5, { presses = tick % 20 == 0 and { { spell = 1, stage = "failed", reason = 47, age = 0.3 } } or {} }), 0)
+  end
+  expect(told == 1, "a body under the floor is told to our leader, once", told)
+  body.dead = false
+  raiser.run(look(501, 5), 0)
+  body.dead, body.z, body.distance, did = true, -180, 1, {}
+  raiser.run(look(600, 5), 0)
+  expect(done("cast", "Resurrection"), "raised since, it is raised again when it falls elsewhere")
+  raiser.told = keep
   allies.list = list
 end
 -- Out of sight behind a wall, near as it is: the healer steps up, to raise and to mend.
@@ -1062,6 +1079,9 @@ do
   expect(string.find(text, "waited for until he is alone", 1, true) and not string.find(text, "pulling", 1, true), "a Guardian with another near is waited for", text)
   local as_was = {}
   for k, v in pairs(memory) do as_was[k] = v end
+  memory.alone_wait = nil
+  text = pull_at(273, 276, 15355, 15355, 9)
+  expect(string.find(text, "waited for until he is alone", 1, true) and not string.find(text, "pulling", 1, true), "two of them side by side are not one pack to be pulled", text)
   memory.alone_wait = nil
   text = pull_at(273, 276, 15355, 15355, 88)
   expect(string.find(text, "waited for until he is alone", 1, true) and not string.find(text, "pulling", 1, true), "so is one with another ninety yards off, for they walk", text)

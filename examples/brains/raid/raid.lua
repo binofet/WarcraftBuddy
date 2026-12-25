@@ -105,6 +105,12 @@ local buffs = include("raid/buffs")
 local blood = include("raid/blood")
 buffs.paladins = data.paladins
 dispel.keep = data.keep
+-- A body no raise reaches is told to our leader, with its place (a floor it fell through is a fault to find).
+raise.told = function(obs, u)
+  if data.leader and data.leader ~= me then
+    wb.tell(data.leader, string.format("ru %s %.1f %.1f %.1f %s %.1f", string.lower(u.name or "one"), u.x or 0, u.y or 0, u.z or 0, tostring(obs.map), obs.z or 0))
+  end
+end
 raise.reach = 45   -- nobody walks off alone to a body beside the next pack
 
 local function near(obs, p, yards)
@@ -2156,10 +2162,14 @@ local function back_to_dead(obs)
   -- seventeen minutes, 25 Dec 00:23): that one is told to release, and comes back by the door.
   if near(obs, body, 20) then
     b.by = b.by or obs.tick
-    if obs.tick - b.by > 720 and not b.told then
+    -- One refused for sight three times by one standing on it (raise.lua tells us): a minute. It
+    -- lay three yards under the floor and twenty stood over it for four (25 Dec 14:52).
+    local blind = memory.unreached and memory.unreached[string.lower(body.name)]
+    blind = blind and obs.tick >= blind and obs.tick - blind < 1200
+    if obs.tick - b.by > (blind and 240 or 720) and not b.told then
       b.told = true
       wb.tell(body.name, "rx")
-      say(obs, string.format("%s is not raised in three minutes beside it: told to release", body.name))
+      say(obs, string.format("%s is not raised in %s beside it: told to release", body.name, blind and "a minute, no raise reaches it," or "three minutes"))
     end
   end
   -- Nor reached in three minutes of going there: the leader stood 43 yards from a body, flipping
@@ -4400,7 +4410,12 @@ local function lead_inside(obs, foes)
       local by, wide = 0, alone or 40
       -- Behind a wall they count too: fifteen came round a corner to six Drones (24 Dec 15:51).
       local inside = {}
-      for _, u in ipairs(pack) do inside[u.guid] = true end
+      -- Two of his kind who come together are one pack, and he was "alone" with the second nine
+      -- yards from him: 19 dead (25 Dec 15:00:52). Of his kind only he himself is left out.
+      for i, u in ipairs(pack) do
+        inside[u.guid] = true
+        if alone and i > 1 and u.entry == pack[1].entry and not u.dead then by = by + 1 end
+      end
       -- His own kind from forty yards farther, for they walk: the next was 91 yards from him and
       -- coming, he was pulled with it at 88, it was in the fight in twelve seconds, and the two
       -- of them killed all twenty (25 Dec 14:52:24).
@@ -5706,6 +5721,13 @@ function on_message(peer, text)
   elseif w[1] == "ri" and peer == data.leader and w[2] then wb.invite(proper(w[2]))
   elseif w[1] == "ro" and peer == data.leader then orb.heard(w, memory.now_tick or 0)
   elseif w[1] == "rx" and peer == data.leader then memory.release_told = memory.now_tick or 0
+  elseif w[1] == "ru" and w[2] then
+    memory.unreached = type(memory.unreached) == "table" and memory.unreached or {}
+    local now, at = memory.now_tick or 0, memory.unreached[w[2]]
+    if not at or now < at or now - at >= 1200 then
+      memory.unreached[w[2]] = memory.now_tick or 0
+      wb.log(string.format("BODY OUT OF REACH %s at %s %s height %s, map %s; %s stands on it at height %s", w[2], w[3] or "?", w[4] or "?", w[5] or "?", w[6] or "?", peer, w[7] or "?"))
+    end
   elseif w[1] == "rg" and leading then
     for _, s in ipairs(here.stops) do
       if s.orb then orb.heard_by_leader(peer, w, s.orb, memory.now_tick or 0, function(t) wb.log(string.format("RAID %.1f %s", memory.now or 0, t)) end) end
