@@ -926,6 +926,12 @@ local function chart(obs)
   return list
 end
 
+-- On top of Thunder Bluff: only its lifts lead down, and those we cannot ride
+-- yet. (Undercity has a way out on foot.)
+local function bluff(map, p)
+  return map == 1 and p.x > -1550 and p.x < -880 and p.y > -420 and p.y < 420 and (p.z or 999) > 100
+end
+
 local function plan(obs, a, place)
   local p = a.plan
   if type(p) == "table" and flat(p.x, p.y, place.x, place.y) < 40 and obs.tick >= p.at and obs.tick - p.at < 240 then return p end
@@ -936,9 +942,13 @@ local function plan(obs, a, place)
   for _, id in ipairs(BORN_WITH[obs.race] or {}) do
     if not at[id] then for _, n in ipairs(chart(obs)) do if n.id == id then at[id] = n end end end
   end
+  -- Not up there for a place below, nor from there when we stand below: Dunhil,
+  -- bound for Bloodhoof Village, was flown from Freewind Post to the bluff over
+  -- it, walked along its edge and came away by the hearthstone (25 Dec).
+  local up, up_there = bluff(obs.map, obs), bluff(obs.map, place)
   for id, n in pairs(at) do
     local d = flat(n.x, n.y, place.x, place.y)
-    if not to or d < to_d then to, to_d = id, d end
+    if (not to or d < to_d) and (up_there or not bluff(obs.map, n)) then to, to_d = id, d end
   end
   a.plan = p
   if not to then return p end
@@ -946,7 +956,7 @@ local function plan(obs, a, place)
   for _ in pairs(a.known) do nodes = nodes + 1 end
   local function shut(id) return type(a.no_way) == "table" and a.no_way[tostring(id) .. ">" .. tostring(to)] == nodes end
   for id, n in pairs(at) do
-    if id ~= to then
+    if id ~= to and (up or not bluff(obs.map, n)) then
       local d = flat(n.x, n.y, obs.x, obs.y)
       if not from or d < from_d then from, from_d = id, d end
     end
@@ -960,7 +970,7 @@ local function plan(obs, a, place)
   if not from or shut(from) or not gains(at[from], from_d) then
     local new, new_d
     for _, n in ipairs(chart(obs)) do
-      if n[ALLIANCE[obs.race] and "alliance" or "horde"] and not at[n.id] then
+      if n[ALLIANCE[obs.race] and "alliance" or "horde"] and not at[n.id] and (up or not bluff(obs.map, n)) then
         local d = flat(n.x, n.y, obs.x, obs.y)
         if d <= FLY_LEARN and (not new or d < new_d) and gains(n, d) then new, new_d = n, d end
       end
@@ -1033,7 +1043,7 @@ function M.reaches(obs, place)
   if type(a) ~= "table" or type(a.known) ~= "table" or not place or (place.map and place.map ~= obs.map) then return false end
   local by, by_d = nil, math.max(FLY_NEAR, flat(obs.x, obs.y, place.x, place.y) / FLY_SAVES)
   for id, n in pairs(a.known) do
-    if type(n) == "table" and n.map == obs.map then
+    if type(n) == "table" and n.map == obs.map and (bluff(n.map, place) or not bluff(n.map, n)) then
       local d = flat(n.x, n.y, place.x, place.y)
       if d < by_d then by, by_d = id, d end
     end
@@ -1469,7 +1479,7 @@ function M.to(obs, place, within)
   if not M.homing(obs) then
     local way = s_lift(place) and lifts().to(obs, place, within, walk)      -- a lift chosen for this goal: held to
     if way then return way end
-    local how = to_tunnel(obs, place) or flight(obs, place) or lifts().to(obs, place, within, walk) or across(obs, place, within)
+    local how = M.by_portal(obs, place) or to_tunnel(obs, place) or flight(obs, place) or lifts().to(obs, place, within, walk) or across(obs, place, within)
     if how then return how end
   end
   return walk(obs, place, within)
@@ -1488,6 +1498,31 @@ local LOOP = 1300                       -- the boat's round, 312 s, in ticks
 
 function M.island(obs) return obs.map == 1 and obs.x > 8000 end
 local function rut_theran(obs) return obs.map == 1 and obs.x > 8300 and obs.x < 9100 and obs.z < 120 end
+
+-- Between Rut'theran at the foot of Teldrassil and the land on top there is no
+-- way but Darnassus's portal. Down was ridden on 22 December; up walked by
+-- Elnmir on 25 December: into trigger 542 at 15:29:35, set down at 9945 2617
+-- 1316. The flight from Auberdine lands at the foot, so with this Darnassus
+-- is reached from the mainland. nil: not our way.
+local PORTAL_UP = { map = 1, x = 8799.4, y = 969.8, z = 30.2 }
+local function at_foot(p)
+  if p.z then return p.x > 8300 and p.x < 9100 and p.z < 120 end
+  return flat(p.x, p.y, DOCK.x, DOCK.y) < 400          -- no height: about the village only
+end
+function M.by_portal(obs, place)
+  if not M.island(obs) or obs.dead or obs.ghost or (place.map and place.map ~= 1) or place.x <= 8000 then return nil end
+  local s, foot = state(), rut_theran(obs)
+  if foot == at_foot(place) then s.gate = nil return nil end
+  local rest = s.gate_rest
+  if type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400 then return "stuck" end
+  local how = walk(obs, foot and PORTAL_UP or PORTAL, 1.5)
+  if how ~= "there" then s.gate = nil return how end
+  if type(s.gate) ~= "number" or obs.tick < s.gate then s.gate = obs.tick end
+  if obs.tick - s.gate < PORTAL_FOR then return "going" end
+  s.gate, s.gate_rest = nil, obs.tick + 2400
+  wb.log("Darnassus's portal does not carry us: rested ten minutes")
+  return "stuck"
+end
 
 local function boat()
   for _, b in ipairs(wb.transports and wb.transports() or {}) do

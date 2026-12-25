@@ -88,12 +88,14 @@ function decide(obs)
   end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   -- Teldrassil's own quests end about level 11; past that, Darkshore.
-  if (travel.island(obs) and obs.level >= 12) or (memory.travel and memory.travel.sail) or (wb.riding and wb.riding()) then
+  -- One who has come back to buy its mount in Darnassus stays till that is done.
+  if (travel.island(obs) and obs.level >= 12 and not include("mount").bound(obs)) or (memory.travel and memory.travel.sail) or (wb.riding and wb.riding()) then
     local crossing = memory.travel and memory.travel.sail
     if travel.sail(obs) then return end
     -- Set down on the mainland: Teldrassil is a place left (life.moved), and
     -- Auberdine's inn is home. A crossing given up on the island is not one.
-    if crossing and not memory.travel.sail and not travel.island(obs) then
+    -- Nor is that of one of 20 and over, who had been back for its mount.
+    if crossing and not memory.travel.sail and not travel.island(obs) and obs.level < 20 then
       life.side = side           -- life.decide sets it, and has not run since a reload at sea.
       life.moved(obs, "Teldrassil")
     end

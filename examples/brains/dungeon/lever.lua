@@ -1,0 +1,64 @@
+-- A stop that is a lever (instances.lua, `click` the object, `opens` a door):
+-- pressed once with everybody rested, and held at until the door is open.
+-- What it lets loose comes to us and is fought like any others. (Broggok's
+-- cells, the Blood Furnace: four waves, then his door.)
+local M = {}
+
+local WAIT = 2400     -- ticks from the press: ten minutes, and on without it
+local AGAIN = 40      -- ticks: a lever that can be pressed again was reset
+local REST = 480      -- ticks at the lever before the press, at most
+local WALK = 120      -- ticks to reach it from the stop
+local TRIES = 5
+
+-- True while at it; false when the door is open, or it came to nothing.
+function M.pull(obs, stop, use)
+  local lever, open
+  for _, o in ipairs(obs.objects or {}) do
+    if o.entry == stop.click and (not lever or (o.distance or 99) < (lever.distance or 99)) then lever = o end
+    if o.entry == stop.opens and not o.ready then open = true end
+  end
+  local t = memory.chore
+  if type(t) ~= "table" or t.name ~= stop.name or type(t.begun) ~= "number" or type(t.tries) ~= "number" or type(t.walk) ~= "number" or obs.tick < t.begun then
+    t = { name = stop.name, begun = obs.tick, tries = 0, walk = 0 }
+    memory.chore = t
+  end
+  if open then use.say(obs, "done: " .. stop.name) return false end
+  if type(t.first) == "number" and obs.tick - t.first > WAIT then
+    use.say(obs, string.format("ten minutes since %s and the way is not open: on without it", stop.name))
+    return false
+  end
+  if t.first and (not lever or not lever.ready or obs.in_combat or obs.tick - (t.at or 0) < AGAIN) then   -- what it let loose is still to come
+    memory.waited = obs.tick
+    if obs.moving then wb.stop() end
+    return true
+  end
+  if not lever or t.tries >= TRIES or t.walk > WALK then
+    use.say(obs, string.format("cannot do %s: %s", stop.name, not lever and "not there" or t.tries >= TRIES and "no effect" or "no way to it"))
+    return false
+  end
+  if not t.rested then
+    memory.waited = obs.tick
+    if obs.tick - t.begun < REST and (use.unready(obs, 30, nil, true) or use.consume(obs, true)) then
+      if obs.moving then wb.stop() end
+      return true
+    end
+    t.rested = true
+  end
+  if (lever.distance or 99) > 4 then
+    t.walk = t.walk + 1
+    if not obs.moving then wb.approach(lever.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  local may, wants = use.may_use(obs, lever)
+  if not may then
+    use.say(obs, string.format("cannot do %s: it is locked, it wants %s", stop.name, tostring(wants)))
+    return false
+  end
+  t.tries, t.at, t.first = t.tries + 1, obs.tick, t.first or obs.tick
+  use.say(obs, "pressing " .. stop.name)
+  wb.use_object(lever.guid)
+  return true
+end
+
+return M

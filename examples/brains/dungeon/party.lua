@@ -2400,6 +2400,7 @@ local function off_blast(obs, foes, member)
   -- tank stays on what it holds: cursed itself, the others leave it.
   -- (Omor the Unscarred's Treacherous Aura, 2026-12-25 08:39:15.)
   if role_of(obs) ~= "tank" and include("bane").apart(obs, go, say) then return true end
+  if include("burst").off(obs, foes, here, MELEE[obs.class], go, say) then return true end
   local spinner, spin = nil, nil
   if member then spinner, spin = field.spinning(obs, foes) end
   if spinner then
@@ -4493,6 +4494,7 @@ end
 -- `on` an object until what it `opens` is open. Returns false when it is done,
 -- or has failed five times.
 local function chore(obs, stop)
+  if stop.click then return include("lever").pull(obs, stop, { say = say, unready = unready, consume = camp.consume, may_use = camp.may_use }) end
   local held, object, opened
   for _, item in ipairs(camp.holdings(obs)) do if item.entry == (stop.take or stop.use) then held = item end end
   for _, o in ipairs(obs.objects) do
@@ -5572,7 +5574,7 @@ local function clear(obs, foes, goal)
     memory.stop, memory.chore = memory.stop + 1, nil
     return
   end
-  if not goal and (stop.take or stop.use) and near(obs, stop, 20) then
+  if not goal and (stop.take or stop.use or stop.click) and near(obs, stop, 20) then
     if chore(obs, stop) then return end
     memory.stop, memory.chore = memory.stop + 1, nil
     return
