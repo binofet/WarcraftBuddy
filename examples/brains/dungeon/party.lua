@@ -634,6 +634,20 @@ local function no_way_on_foot(obs, place, why)
       -- (Thrall, 2026-12-24 11:50: dgh's ask at 11:46 named bfd and "stop 6"
       -- for a smith 1433 yards off).
       local what, sh, n = nil, memory.shop, 0
+      -- A stop after the smith (a trainer, a seller) that nobody can walk to
+      -- is left out, and the round goes on: the Alliance 23s stood in
+      -- Stormwind for the mage trainer in the wizards' tower, behind a
+      -- portal, asking to be placed at "the smith" (dg4a, 2026-12-25
+      -- 13:49:48). Only the list's first stop is the smith, and says so.
+      if type(sh) == "table" and type(sh.smith) ~= "table" and type(sh.x) == "number" and math.abs(sh.x - place.x) < 2 and
+         math.abs(sh.y - place.y) < 2 then
+        say(obs, string.format("no way on foot to a shop stop at %.0f %.0f %.0f: %s; left out%s", place.x, place.y, place.z or 0, c.no,
+                               type(sh.after) == "table" and ", on to the next" or ", the round is done"))
+        memory.shop, memory.cutoff = type(sh.after) == "table" and sh.after or false, nil
+        if not memory.shop and memory.resupply then say(obs, "resupplied: back in") memory.resupply = nil end
+        if obs.moving then wb.stop() end
+        return true
+      end
       while type(sh) == "table" and n < 12 do
         if type(sh.x) == "number" and math.abs(sh.x - place.x) < 2 and math.abs(sh.y - place.y) < 2 then
           what = string.format("%s at %.0f %.0f map %d (shopping)", n == 0 and "the smith" or "a shop stop", place.x, place.y, obs.map)
