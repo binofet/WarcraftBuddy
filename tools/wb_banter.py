@@ -108,6 +108,26 @@ THEMES = {'mana': r'\b(mana|drink\w*|water|thirst\w*|dry|regen\w*|oom)\b', 'deat
 OWN_THEME = {'dry': 'mana', 'long_drink': 'mana', 'died': 'death', 'wipe': 'death', 'need': 'loot', 'roll_won': 'loot'}
 
 
+OPENERS = re.compile(r"^(i can(no|')?t|i won'?t|i'?m not|i am not|i do not|i don'?t|sorry|as |unfortunately|i apologi[sz]e)\b", re.I)
+COMMON = set('that this with from they them their there have just were been what when then than your about into over after before first last them took fight party right know only happened ended enemy enemies seconds nobody died them'.split())
+
+
+def about_task(text, facts, names, spells):
+    """A line that opens like a refusal and names no member, no spell of the speaker's and nothing from the facts:
+    about the conversation, not the game. This does not depend on what the refusal says. When in doubt, silence."""
+    if not OPENERS.match(text.strip()):
+        return False
+    said = set(re.findall(r"[a-z]{4,}", text.lower()))
+    things = set(re.findall(r"[a-z]{4,}", (facts + ' ' + ' '.join(spells)).lower())) - COMMON
+    return not (said & things or said & {n.lower() for n in names})
+
+
+def named(text, name):
+    """Whether a line names a boss: any word of its name that is not a title."""
+    parts = [w for w in re.findall(r"[a-z']{3,}", name.lower()) if w not in ('lord', 'lady', 'the', 'king', 'queen', 'captain', 'high', 'master')]
+    return any(re.search(r'\b%s' % re.escape(w), text.lower()) for w in parts or [name.lower()])
+
+
 def themes(text):
     return {t for t, pat in THEMES.items() if re.search(pat, text, re.I)}
 
@@ -528,7 +548,8 @@ class Party:
         if before:
             user += '%s just said (talk, not fact: nothing in it happened unless it is in the facts): %s\nAnswer %s in one line.' % (before[0], before[1], before[0])
         else:
-            user += 'Say one line to the party about the death itself.' if e['kind'] in ('died', 'wipe') else 'Say one line about it to the party.'
+            user += ('Say one line to the party about the death itself.' if e['kind'] in ('died', 'wipe') else
+                     'Say one line to the party about the kill, and name %s in it.' % e['boss'] if e['kind'] == 'boss' else 'Say one line about it to the party.')
         return [{'role': 'system', 'content': rules}, {'role': 'user', 'content': user}]
 
     def ask(self, name, e, before):
@@ -567,6 +588,10 @@ class Party:
             why = 'mana while nobody\'s is low'
         if not why and text and not before and e['kind'] in ('died', 'wipe') and 'death' not in themes(text) and e['who'].lower() not in text.lower():
             why = 'off the event: after a death the first line is about it'
+        if not why and text and not before and e['kind'] == 'boss' and not named(text, e['boss']):
+            why = 'off the event: the first line after a boss names it'
+        if not why and text and about_task(text, ' '.join(e.get('facts') or [e['fact']]), self.names, self.book_of(name)):
+            why = 'opens like a refusal and names nothing of the game'
         if why:
             log(self.tag, '%s: dropped, %s: %s' % (name, why, text))
             text = None

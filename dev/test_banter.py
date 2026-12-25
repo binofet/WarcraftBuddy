@@ -51,7 +51,7 @@ def party(answers=None, **cfg):
     def ask(name, e, before):
         p.asked.append((name, e['kind'], before, p.messages(name, e, before)))
         if not queue:
-            return '%s %s says %s' % (WORDS[len(p.asked) % len(WORDS)], WORDS[-len(p.asked)], name)
+            return '%s%s %s says %s' % (e['boss'] + ' ' if e['kind'] == 'boss' and not before else '', WORDS[len(p.asked) % len(WORDS)], WORDS[-len(p.asked)], name)
         a = queue.pop(0)
         if isinstance(a, Exception):
             raise a
@@ -160,12 +160,12 @@ p.tick(1030)
 expect(len(p.asked) == 1, 'no request during the wait')
 
 # 8. No line twice; SILENT is silence; a line never opens like a command; mentions of a model are dropped.
-p = party(answers=['Big ugly ogre, that one.', 'SILENT']); p.tick(1000)
+p = party(answers=['Big ugly ogre, that Hamhock.', 'SILENT']); p.tick(1000)
 write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
 p.tick(1010)
 expect(len(said(p)) == 1 and len(p.asked) == 2, 'SILENT ends the exchange', said(p))
-p.queue.append({'kind': 'boss', 'who': 'Tanka', 'weight': 5, 'fact': 'x', 'at': 1100})
-p.ask = lambda n, e, b: 'That one, big ugly ogre!'
+p.queue.append({'kind': 'boss', 'who': 'Tanka', 'weight': 5, 'fact': 'x', 'at': 1100, 'boss': 'Hamhock'})
+p.ask = lambda n, e, b: 'That Hamhock, big ugly ogre!'
 p.exchange(1100)
 expect(len(said(p)) == 1, 'the same words again are dropped', said(p))
 expect(B.clean('.server shutdown now', 'Roga', 110)[0] == 'Server shutdown now', 'a leading dot is cut', B.clean('.server shutdown now', 'Roga', 110))
@@ -182,11 +182,11 @@ expect(B.clean('Shop: closed', 'Roga', 110)[0] is None, 'whatever its case or pu
 expect(B.clean('releasing my grip on hope', 'Roga', 110)[0] == 'Releasing my grip on hope', 'another word is fine, and a line opens with a capital')
 
 # 9. Emotes only when switched on; --dry says nothing in the game.
-p = party(answers=['Down he goes.\nEMOTE cheer', 'SILENT'], emotes=True); p.tick(1000)
+p = party(answers=['Down goes Hamhock.\nEMOTE cheer', 'SILENT'], emotes=True); p.tick(1000)
 write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
 p.tick(1010)
 expect([s[1] for s in said(p)] == ['party', 'emote'] and said(p)[1][2] == 'cheer', 'an emote from the list is sent when emotes are on', said(p))
-p = party(answers=['Down he goes.\nEMOTE cheer', 'SILENT']); p.tick(1000)
+p = party(answers=['Down goes Hamhock.\nEMOTE cheer', 'SILENT']); p.tick(1000)
 write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
 p.tick(1010)
 expect([s[1] for s in said(p)] == ['party'], 'no emote when they are off', said(p))
@@ -265,7 +265,7 @@ n = len(p.asked)
 write(p, 'Tanka: lua: DG 60.5 big pull: 5 (pack 3, 2 near it), plan=far')
 p.tick(1200); p.tick(1210)
 expect(n == 2 and len(p.asked) == n, 'a second big pull within ten minutes is not spoken of', len(p.asked))
-p = party(answers=['I need a drink after that.', 'SILENT', 'Out of mana again, me.', 'Fine work, all.']); p.tick(1000)
+p = party(answers=['I need a drink after that Hamhock.', 'SILENT', 'Out of mana again after Targorr, me.', 'Fine work, all.']); p.tick(1000)
 write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
 p.tick(1010)
 write(p, 'Tanka: lua: DG 60.0 boss down Targorr')
@@ -284,7 +284,7 @@ write(p, 'Tanka: lua: DG 80.0 fight 5 size=1 of 1 plan=far first=New Foe healer=
 p.tick(1004); p.tick(1020)
 text = p.asked[0][3][1]['content']
 expect('Old Foe' in text and 'Died in it: Roga.' in text and 'New Foe' not in text, 'a death is told with the fight it happened in, not the one after', text)
-p = party(answers=['I need a drink after that.', 'SILENT', 'SILENT', 'Out of mana again, me.']); p.tick(1000)
+p = party(answers=['I need a drink after that Hamhock.', 'SILENT', 'SILENT', 'Out of mana again after Kam, me.']); p.tick(1000)
 write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
 p.tick(1010)
 write(p, 'Tanka: lua: DG 60.0 boss down Targorr')
@@ -313,11 +313,11 @@ expect(len(said(p)) == 2 and 'about the death itself' in p.asked[1][3][1]['conte
 # 16. A model explaining itself is never said; mana only when somebody's is low; a count from the ledger may be said.
 expect(B.clean("I can't reply to that, the exact same thing was already said in this chat", 'Tanka', 110)[0] is None, 'a model explaining itself is dropped')
 expect(B.clean('Already said my piece, pull.', 'Tanka', 110)[0] is None, 'so is "already said"')
-p = party(answers=['Mana still full, I was bored back there.', 'Hamhock never stood a chance.', 'SILENT']); p.tick(1000); p.mana = 900
+p = party(answers=['Mana still full, Hamhock bored me back there.', 'Hamhock never stood a chance.', 'SILENT']); p.tick(1000); p.mana = 900
 write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
 p.tick(1010)
 expect(not said(p), 'mana while nobody is low is dropped', said(p))
-p = party(answers=['Heala is out of mana, sit down all of you.', 'SILENT']); p.tick(1000); p.mana = 100
+p = party(answers=['Hamhock is down and Heala is out of mana, sit.', 'SILENT']); p.tick(1000); p.mana = 100
 write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
 p.tick(1010)
 expect(len(said(p)) == 1, 'mana when the healer is low may be said', said(p))
@@ -326,6 +326,24 @@ p.led['chars']['Roga'] = {'deaths': 1, 'class': 'Rogue', 'level': '20', 'race': 
 write(p, 'Roga: lua: DG 61.0 died')
 p.tick(1010)
 expect(len(said(p)) == 2, 'a count the ledger holds may be said by the one it is about', said(p))
+
+# 17. The first line after a boss names it; a line that opens like a refusal and names nothing of the game is dropped.
+p = party(answers=['Twenty seconds, barely a scratch.', 'Cobrahn went down easy.', 'Quick work.']); p.tick(1000)
+write(p, 'Tanka: lua: DG 59.0 fight 4 size=1 of 1 plan=far first=Lord Cobrahn healer=100%', 'Tanka: lua: DG 60.0 boss down Lord Cobrahn', 'Tanka: lua: DG 60.0 fight 4 over seconds=20.0 hp=0.90 most=1')
+p.tick(1010)
+p.tick(1020)
+expect(not said(p) and 'name Lord Cobrahn in it' in p.asked[0][3][1]['content'], 'a first line that does not name the boss is dropped; the model is asked to name it', said(p))
+p.seen = {}
+write(p, 'Tanka: lua: DG 60.0 boss down Lord Cobrahn')
+p.tick(1100); p.tick(1110)
+expect(len(said(p)) >= 2, 'a first line with the name is said, and the answer need not name it', said(p))
+F2 = 'The party just killed the boss Lord Cobrahn. Nobody died in it.'
+expect(B.about_task("I'm not able to help with that request", F2, NAMES, []), 'opens like a refusal, names nothing of the game: about the task')
+expect(B.about_task('Sorry, that would repeat an earlier line', F2, NAMES, []), 'whatever the wording')
+expect(B.about_task("I won't do that one again", F2, NAMES, []), 'when in doubt, silence')
+expect(not B.about_task("I'm not carrying Roga through another one", F2, NAMES, []), 'the same opening with a member named is talk')
+expect(not B.about_task("Sorry Cobrahn, wrong party to hiss at", F2, NAMES, []), 'or with a thing from the event')
+expect(not B.about_task('Quick work, that.', F2, NAMES, []), 'a line that opens otherwise is not judged by this')
 
 # 11. This program refuses to send anything else.
 p = party()
