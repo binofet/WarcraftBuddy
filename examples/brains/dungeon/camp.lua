@@ -615,7 +615,8 @@ end
 -- went in unshopped behind a restart and one came out again for arrows):
 -- "a" a ranged weapon worn and under two stacks of ammunition for it; "b" a
 -- worn piece under a fifth of its durability; "r" fewer than four free slots;
--- "t" a level past our last training. "-" with none. Said in "hi"; the
+-- "t" a level past our last training; "h" a hunter with no pet (not shopped
+-- for, see below). "-" with none. Said in "hi"; the
 -- leader makes a shop round of it before going in, once a run.
 function M.start_lacks(obs)
   local s = ""
@@ -626,6 +627,11 @@ function M.start_lacks(obs)
   end
   if type(obs.free_slots) == "number" and obs.free_slots < 4 then s = s .. "r" end
   if M.untrained and M.untrained(obs) then s = s .. "t" end
+  -- "h": a hunter with no pet out. Not shopped for: the leader gives it a
+  -- minute by the door to begin taming one (dgh 2026-12-25: Ragsyn petless
+  -- through a whole filmed Kraul run, every run begun by a placement at the
+  -- door and the order to enter at once).
+  if obs.class == 3 and rawget(wb, "pet") ~= nil and wb.pet() == nil then s = s .. "h" end
   return s == "" and "-" or s
 end
 

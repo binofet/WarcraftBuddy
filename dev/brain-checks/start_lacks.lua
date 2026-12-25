@@ -33,4 +33,14 @@ expect(camp.start_lacks(obs(0)) == "abr", "no arrows, a broken piece, no room: a
 local o = obs(10) o.free_slots = nil
 ITEMS = {}
 expect(camp.start_lacks(o) == "-", "free slots not told: no error, nothing", camp.start_lacks(o))
+-- A hunter with no pet out says "h"; with one, or where the client has no
+-- pet call at all, nothing.
+local h = obs(10) h.class = 3
+rawset(wb, "pet", function() return nil end)
+expect(camp.start_lacks(h) == "h", "a hunter, no pet: h", camp.start_lacks(h))
+rawset(wb, "pet", function() return "f140000000000001" end)
+expect(camp.start_lacks(h) == "-", "a hunter with its pet out: nothing", camp.start_lacks(h))
+h.class = 1
+rawset(wb, "pet", function() return nil end)
+expect(camp.start_lacks(h) == "-", "a warrior: nothing", camp.start_lacks(h))
 if bad > 0 then error("failed: " .. bad) end
