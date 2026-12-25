@@ -29,11 +29,15 @@ local USES_MANA = { [2] = true, [3] = true, [5] = true, [7] = true, [8] = true, 
 local holdings_obs, holdings_list
 local function holdings(obs)
   if not wb.items then return obs.items or {} end
+  -- One wb.items() a tick for every file: the list is left on the
+  -- observation (obs.held) for the next to ask, and taken from there.
+  if obs.held then return obs.held end
   if holdings_obs ~= obs then
     local all = wb.items()
     if type(all) ~= "table" then return obs.items or {} end
     holdings_obs, holdings_list = obs, all
   end
+  obs.held = holdings_list
   return holdings_list
 end
 

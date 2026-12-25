@@ -88,6 +88,7 @@ check "held: no press stunned, feared, dead; silenced, no mana spells" "$here/he
 check "range and sight: no slow cast at a runner, a pause after no sight" "$here/reach.lua"
 check "water for all groups: conjure, trade, buy for what is ahead" "$here/drink.lua"
 check "drink sold only above the mark it is bought to" "$here/drink_not_sold.lua"
+check "what is held and what an item is: asked of the client once" "$here/held_once.lua"
 check "drink: one buyer at a time, and the bags shown between buys" "$here/one_drink_buyer.lua"
 check "the vanity companion: never with a foe about" "$here/companion.lua"
 check "the saddle: down to eat, drink or call a pet" "$here/saddle.lua"

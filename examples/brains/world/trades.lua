@@ -116,7 +116,8 @@ end
 -- saw its knife, bought another and never skinned (Malfurion, 24 Dec: the same
 -- in artisan.lua sent Nixwick for three picks). wb.items() has no limit.
 local function carries(obs, entry)
-  local all = wb.items and wb.items()
+  local all = obs.held or (wb.items and wb.items())      -- obs.held: one wb.items() a tick for every file
+  if type(all) == "table" then obs.held = all end
   for _, item in ipairs(type(all) == "table" and all or obs.items or {}) do
     if item.entry == entry then return true end
   end
