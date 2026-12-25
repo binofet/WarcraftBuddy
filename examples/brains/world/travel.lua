@@ -720,6 +720,33 @@ local function plan(obs, a, place)
   return p
 end
 
+-- Can a place be flown to: do we know a node within 300 yd of it on our map?
+-- Where we stand is not asked: a caller ranking towns from afar (life.lua's
+-- next_hub and leave_zone) wants to know whether the town can be reached
+-- once we have walked to a flight master. Second, how far from us the
+-- nearest other node we know is, nil when there is none: the walk a flight
+-- there would begin with.
+function M.reaches(obs, place)
+  local a = memory.travel and memory.travel.air
+  if type(a) ~= "table" or type(a.known) ~= "table" or not place or (place.map and place.map ~= obs.map) then return false end
+  local by, by_d = nil, FLY_NEAR
+  for id, n in pairs(a.known) do
+    if type(n) == "table" and n.map == obs.map then
+      local d = flat(n.x, n.y, place.x, place.y)
+      if d < by_d then by, by_d = id, d end
+    end
+  end
+  if not by then return false end
+  local from
+  for id, n in pairs(a.known) do
+    if type(n) == "table" and n.map == obs.map and id ~= by then
+      local d = flat(n.x, n.y, obs.x, obs.y)
+      if not from or d < from then from = d end
+    end
+  end
+  return true, from
+end
+
 -- Takes the tick ("going") or leaves it to the walk (nil).
 local function flight(obs, place)
   if not wb.taxi_board or not wb.taxi_ask or obs.in_combat or obs.dead or obs.ghost then return nil end
