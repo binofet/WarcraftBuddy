@@ -4147,12 +4147,21 @@ local function lead_inside(obs, foes)
         return best
       end
       local d = nearest(memory.anchor)
-      if d and d < 60 then
+      -- A hundred yards, not sixty: the others stand fourteen and up to forty yards behind our
+      -- place, and a Guardian 68 yards from it was in the fight fifteen seconds on; our way back
+      -- led towards him, the half being on its way out (25 Dec 06:20). And where we stand is a
+      -- place too, when no place back will do.
+      if d and d < 100 then
         local found
         for _, back in ipairs({ 80, 110, 140, 170 }) do
           local p = field.back(obs, back)
           local n = p and nearest(p)
-          if p and (not n or n >= 60) then found = p memory.anchor, memory.behind = p, field.back(obs, back + RANGED_BACK) or p break end
+          if p and (not n or n >= 100) then found = p memory.anchor, memory.behind = p, field.back(obs, back + RANGED_BACK) or p break end
+        end
+        if not found then
+          local p = { x = obs.x, y = obs.y, z = obs.z }
+          local n = nearest(p)
+          if not n or n >= 100 then found = p memory.anchor, memory.behind = p, p end
         end
         local w = memory.kind_wait
         if not w or obs.tick < w.at or obs.tick - w.last > 40 then
