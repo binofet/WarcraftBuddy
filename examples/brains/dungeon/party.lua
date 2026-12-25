@@ -1039,8 +1039,13 @@ local function through(obs, door, back, why)
     memory.through_said = key
   end
   memory.through_at = obs.tick
-  if near(obs, door, 3) then
-    memory.in_door = (memory.in_door or 0) + 1
+  -- At the door: within three yards of it, or standing within eight (the
+  -- walk to a door's own numbers can end short of them, and one standing
+  -- there was never "at the door": the Alliance 61s' priest and warlock at
+  -- the Ramparts' exit, 2026-12-25 09:00:30 to 09:05: 5.8 yards from it,
+  -- not taken out, no step back, four and a half minutes).
+  if near(obs, door, 3) or (not obs.moving and near(obs, door, 8)) then
+    memory.in_door = (type(memory.in_door) == "number" and memory.in_door or 0) + 1
     if memory.in_door > 20 then
       if type(memory.step_back) ~= "number" or memory.step_back < obs.tick then
         memory.knock_n = (type(memory.knock_n) == "number" and memory.knock_n or 0) + 1

@@ -116,4 +116,32 @@ do
   local ok, err = pcall(far, 1800, 70, "x")
   expect(ok, "a healer mark of another shape: no error", tostring(err))
 end
+-- One alive, standing 5.8 yards from an exit that does not take it (the walk ends short of the door's numbers):
+-- it counts as at the door, and steps back to cross again.
+do
+  for k in pairs(inc) do inc[k] = nil end
+  local went = {}
+  wb = setmetatable({ name = "Oulmir", log = function() end, move_to = function(x, y, z) went[#went + 1] = { x = x, y = y } return true end,
+    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+    spawns = function() return {} end }, { __index = function() return none end })
+  memory = { shop = false }
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance ramps")
+  memory.woke, memory.inside = "used", true
+  memory.in_door = "x"
+  local ok, err = true, nil
+  for tick = 2, 60 do
+    memory.now = tick / 4
+    on_message("Ouldan", "st leave 530 -360.7 3071.9 -15.1 none -360.7 3071.9 -15.1 none 0 0 0")
+    local o = { tick = tick, time = tick / 4, guid = "000000000000035C", map = 543, x = -1354.4, y = 1631.7, z = 68.5, facing = 0, health = 3867, max_health = 3867,
+                power = 900, max_power = 900, power_type = 0, level = 61, class = 5, money = 1000, free_slots = 20, items = {}, units = {}, objects = {},
+                errands = {}, presses = {}, auras = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false,
+                party = { { name = "Ouldan", guid = "000000000000035B", online = true, in_view = false, health = 5022, max_health = 5022, power = 0, max_power = 100,
+                            power_type = 1, dead = false, distance = 9999, level = 61 } } }
+    local k, e = pcall(decide, o)
+    if not k then ok, err = false, e end
+  end
+  expect(ok, "an in-door count of another shape: no error", tostring(err))
+  expect(type(memory.step_back) == "number", "standing 5.8 yards from an exit that does not take us: a step back is made", tostring(memory.step_back) .. " in_door " .. tostring(memory.in_door))
+end
 if bad > 0 then error("failed: " .. bad) end
