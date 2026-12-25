@@ -3634,8 +3634,9 @@ local function keep_run(obs)
   local old = k.dungeon
   local out = memory.resupply and obs.map ~= here.map or nil
   if old and old.instance == party.instance and old.stop == memory.stop and old.n == memory.run.n and #(old.down or {}) == #down and
-     old.out == out then return end
-  k.dungeon = { instance = party.instance, map = here.map, stop = memory.stop, n = memory.run.n, down = down, out = out }
+     old.out == out and old.used == (memory.run.used == true or nil) then return end
+  k.dungeon = { instance = party.instance, map = here.map, stop = memory.stop, n = memory.run.n, down = down, out = out,
+                used = memory.run.used == true or nil }
   wb.keep(k)
 end
 
@@ -3659,6 +3660,7 @@ local function resume(obs)
     for _, stop in ipairs(here.stops) do if stop.boss == entry then names[#names + 1] = stop.name end end
   end
   memory.run.resumed = true
+  memory.run.used = d.used == true or nil
   say(obs, string.format("run %d taken up after a restart at stop %d of %d; down before it: %s", memory.run.n, d.stop, #here.stops,
                          #names > 0 and table.concat(names, ", ") or "none"))
   return true
@@ -3669,9 +3671,19 @@ local function start_run(obs)
   memory.stop, memory.skip, memory.seen, memory.trail, memory.door, memory.shop = 1, {}, {}, nil, nil, nil
   memory.sap, memory.shut = nil, nil
   memory.gave_up_at, memory.unstick = nil, nil
+  -- Only a reset at the door proves a new copy. Without one its bosses may be
+  -- dead already: the Horde 19s, restarted inside the Caverns with nothing
+  -- kept to take up, began "run 1" in the copy where they had killed Lady
+  -- Anacondra an hour before (dg3h, 2026-12-25 11:05 and 12:05): five bosses
+  -- of seven, a full clear that could not be. Such a run is played, and does
+  -- not count. (A row that wants the copy kept is as it should be.)
+  local r = memory.reset_run
+  local used = rawget(wb, "reset_instances") and not here.keep_copy and not (type(r) == "table" and r.key == party.instance) or nil
   memory.reset_run = nil   -- the next run's reset is its own
   if resume(obs) then return end
+  memory.run.used = used
   say(obs, string.format("run %d start %s with %d", memory.run.n, party.instance, #obs.party + 1))
+  if used then say(obs, string.format("run %d does not count: no reset before it, some bosses may be dead already in this copy", memory.run.n)) end
   keep_shopped(nil)   -- the next run's round is its own
   memory.aside = nil   -- what was set aside, for the run
 end
@@ -3766,6 +3778,7 @@ local function finish_run(obs)
                          100 * (r.start_mana or 0) / math.max(r.start_fights or 0, 1), r.dry_starts or 0, r.retreats or 0, r.tails or 0, r.settles or 0, r.stuck or 0, r.walk_taunts or 0,
                          r.sap_held or 0, r.sap_failed or 0, r.sap_fail_deaths or 0,
                          r.callers_learned or 0, r.caller_goes or 0, r.caller_stops or 0))
+  if r.used == true then say(obs, string.format("run %d does not count: it was begun in a copy not reset", r.n or 0)) end
 end
 
 local function tally(obs)
