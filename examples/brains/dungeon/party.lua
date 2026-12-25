@@ -921,7 +921,20 @@ local function stone_home(obs)
   end
   if m.failed then return false end
   if m.map ~= obs.map or (m.x - obs.x) ^ 2 + (m.y - obs.y) ^ 2 > 90000 then
-    say(obs, "home by the hearthstone: the shopping from here")
+    -- Somewhere else and not at home: we were placed with the stone under
+    -- way, and a placement does not stop its cast. The cast is cancelled.
+    -- (The Alliance 33s' priest, 2026-12-25: the stone begun 10:44:18 in
+    -- the Plaguelands, placed at the Monastery 10:44:19, "server placed us
+    -- at (-8950.0, -132.5, 83.5)" 10:44:28: home, 3,000 yards from the
+    -- four it had just been set beside.)
+    local hm, hx, hy = wb.home()
+    if type(hm) == "number" and type(hx) == "number" and type(hy) == "number" and
+       not (hm == obs.map and (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 < 200 * 200) then
+      if obs.casting_spell == 8690 and rawget(wb, "cancel") then wb.cancel(8690) end
+      say(obs, "placed elsewhere with the hearthstone under way: the stone is off")
+    else
+      say(obs, "home by the hearthstone: the shopping from here")
+    end
     memory.stone = nil
     return false
   end
