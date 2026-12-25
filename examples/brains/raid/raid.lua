@@ -3340,24 +3340,12 @@ local function lead_fight(obs, foes)
   end
   -- Coming back with them: to where the raid waits, fifteen seconds at most.
   if memory.phase == "pull" and memory.anchor and not near(obs, memory.anchor, 4) and obs.tick - memory.since < 100 then
-    -- A boss led a long way to his place (`escort` in data.lua): the others come to meet their
-    -- leader while he is more than thirty yards from it. Ossirian is fetched a hundred yards
-    -- from his first crystal; the healers stood at it, 42 to 45 yards from the leader as the
-    -- fight began, and he was dead in seven and eight seconds, twice (25 Dec 08:21, 08:31).
-    for _, u in ipairs(foes) do
-      local s = is_boss(u.entry)
-      if s and s.escort and not near(obs, memory.anchor, 30) then
-        if not memory.behind_kept then
-          memory.behind_kept = memory.behind or memory.anchor
-          say(obs, string.format("leading %s %.0f yards to our place: come to meet me", s.name, math.sqrt((obs.x - memory.anchor.x) ^ 2 + (obs.y - memory.anchor.y) ^ 2)))
-        end
-        memory.behind = { x = obs.x, y = obs.y, z = obs.z }
-      end
-    end
-    if memory.behind_kept and near(obs, memory.anchor, 30) then memory.behind, memory.behind_kept = memory.behind_kept, nil end
+    -- The others coming to meet a leader who leads one a long way was tried once and taken out:
+    -- healers two to nine yards from him, he was dead in four seconds all the same and the half
+    -- stood far from the crystal (25 Dec 08:41).
     return go(obs, memory.anchor)
   end
-  if memory.behind_kept then memory.behind, memory.behind_kept = memory.anchor and memory.behind_kept or memory.behind, nil end
+  if memory.behind_kept then memory.behind, memory.behind_kept = memory.behind_kept, nil end      -- left from a version before
   set_phase(obs, "fight")
   memory.going = nil
   if clear_off(obs, foes) then return end
@@ -3912,6 +3900,26 @@ local function lead_inside(obs, foes)
       return
     end
     if not u then return end
+    -- One led a long way to his place is woken from as far as a shot carries, and the way back
+    -- begun at once: walked up to, Ossirian was on the leader at thirteen yards and the leader
+    -- dead in four, seven and eight seconds, three times, healers beside him or not (25 Dec
+    -- 08:21, 08:31, 08:41). Six seconds of shots that wake nobody, and he is walked up to.
+    local led = is_boss(u.entry)
+    if led and led.escort and not u.in_combat and u.distance <= 30 and u.distance > 8 then
+      local w = memory.woke
+      if not w or w.guid ~= u.guid or obs.tick < w.tick then
+        w = { guid = u.guid, tick = obs.tick }
+        memory.woke = w
+        say(obs, string.format("waking %s with a shot from %.0f yards", led.name, u.distance))
+      end
+      if obs.tick - w.tick < 24 then
+        if obs.moving then stand(obs) end
+        wb.face_unit(u.guid)
+        if obs.tick % 6 == 0 then camp.press(obs, (obs.tick / 6) % 2 == 0 and "Shoot" or "Throw", u.guid) end
+        memory.since = obs.tick
+        return
+      end
+    end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
     -- One who hangs in the air is walked to by nobody (High Priestess Jeklik, eleven
     -- yards up, 24 Dec 08:52): taunted from below, eighteen yards to one side of
