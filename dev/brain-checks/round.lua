@@ -102,6 +102,38 @@ do
   local too = pick(obs(500020, 0, 0, { { id = 97, objectives = {}, complete = true } }))
   expect(too == nil, "4,500 yd and more: still waits", too)
 end
+-- Unfinished work over 1,500 yd off: only for a policy that asks, only with
+-- nothing nearer, up to 4,000 yd and our level; no way to it, an hour's rest.
+do
+  local level = 22
+  wb.quest = function(id) return { level = id == 104 and level or 22, needs = {} } end
+  where[101], where[102], where[103], where[104] = { x = 3000, y = 0 }, { x = 400, y = 0 }, { x = 4300, y = 0 }, { x = 2000, y = 0 }
+  memory.quest.base, memory.quest.ready, memory.quest.been = nil, nil, {}
+  expect(pick(obs(600000, 0, 0, { work(101, 0, 10) })) == nil, "work 3,000 yd off, not asked for: left, as before")
+  quest.far_work = true
+  expect(pick(obs(600010, 0, 0, { work(101, 0, 10) })) == 101, "asked for and nothing nearer: to it")
+  expect(pick(obs(600020, 0, 0, { work(101, 0, 10), work(102, 0, 10) })) == 102, "work nearer: that first")
+  expect(pick(obs(600030, 0, 0, { work(103, 0, 10) })) == nil, "4,300 yd: too far")
+  level = 23
+  expect(pick(obs(600040, 0, 0, { work(104, 0, 10) })) == nil, "a level over us: not that far for it")
+  level = 22
+  memory.quest.goal = nil
+  quest.round(obs(600050, 0, 0, { work(101, 0, 10) }), function() return "stuck" end)
+  memory.quest.been = {}
+  expect(memory.quest.work_off and memory.quest.work_off[101] == 600050 + 14400 and pick(obs(600060, 0, 0, { work(101, 0, 10) })) == nil, "no way to it: rests an hour")
+  expect(pick(obs(600050 + 14401, 0, 0, { work(101, 0, 10) })) == 101, "the hour over: again")
+  quest.far_work = false
+end
+-- Finished quests nobody here takes don't fill the log's room for work.
+do
+  local dropped = {}
+  wb.quest_drop = function(id) dropped[#dropped + 1] = id return true end
+  local z = obs(700000, 0, 0, {})
+  for i = 1, 6 do z.quests[i] = { id = 200 + i, objectives = {}, complete = true } end
+  z.quests[7] = { id = 80, objectives = { { kind = "creature", id = 7001, have = 0, need = 5 } } }
+  memory.quest.on_map, memory.quest.room_at, memory.quest.room_none, memory.quest.toil, memory.quest.taken = { map = 1, since = 0 }, nil, nil, nil, {}
+  expect(not quest.make_room(z, memory.quest) and #dropped == 0, "six finished and one far: the far one kept", dropped[1])
+end
 -- A failed quest is dropped after a minute failed.
 do
   local dropped = {}

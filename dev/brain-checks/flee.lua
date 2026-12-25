@@ -433,8 +433,9 @@ wb.quest = function(id) return { level = lv[id] or 20 } end
 local where = { [501] = 3000, [503] = 200, [505] = 300, [507] = 3000, [509] = 2500 }
 wb.quest_poi = function(id) return { { objective = 0, map = 1, x = where[id] or 0, y = 0, points = {} } } end
 local zone = { map = 1, x = 0, y = 0, z = 0, level = 24, tick = 200000, quests = {}, units = {}, objects = {}, party = {} }
-for i, id in ipairs({ 501, 503, 505, 507, 509, 511, 513 }) do zone.quests[i] = { id = id, objectives = {}, complete = (id == 507) } end
-where[511], where[513] = 100, 150
+for i, id in ipairs({ 501, 503, 505, 507, 509, 511, 513, 515 }) do   -- the finished one (507) takes no room
+  zone.quests[i] = { id = id, objectives = {}, complete = (id == 507) } end
+where[511], where[513], where[515] = 100, 150, 120
 memory.quest.toil = { quest = 509, tick = 199000 }
 wb.quest_drop = function(id)
   dropped[#dropped + 1] = id
