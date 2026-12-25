@@ -65,6 +65,22 @@ local function stone_for(obs, to)
   return best
 end
 M.stone_for = stone_for
+-- Another way round when the straight one is refused: by a place nearer the
+-- dock than we are, yet well off both, so that it is another way. From Tarren
+-- Mill the straight way to Zapetta's tower runs through ground of level 34 to 41
+-- and is not taken; by the Sepulcher there is one (nine refusals of nine, hw,
+-- 25 Dec 05:17-09:26, half an hour lost to each).
+local function way_round(obs, to)
+  local best, cost
+  for _, st in ipairs(M.stones) do
+    if st.map == obs.map and within_span(obs, st) and within_span(st, to) and apart(obs, st) > 500 and
+       apart(st, to) > 500 and apart(st, to) < apart(obs, to) then
+      local c = apart(obs, st) + apart(st, to)
+      if not best or c < cost then best, cost = st, c end
+    end
+  end
+  return best
+end
 
 local function store()
   memory.ride = memory.ride or {}
@@ -113,11 +129,19 @@ local function docked(obs, to)
   end
 end
 
+-- After a failed ride none is chosen for half an hour: asked before the choice.
+-- Dunzin's was made anew on each tick from 09:32, 1,047 lines in six minutes.
+function M.resting(obs)
+  local till = memory.ride and memory.ride.failed_till
+  return till ~= nil and obs.tick < till and till - obs.tick <= 7200
+end
+
 function M.step(obs, route, walk)
   local r = store()
   if r.failed_till and obs.tick < r.failed_till then return "failed" end
   if r.name ~= route.name or r.to_map ~= route.to.map then
     r.name, r.to_map, r.stage, r.since, r.tries = route.name, route.to.map, "going", obs.tick, 0
+    r.round, r.rounded = nil, nil
   end
   local riding = wb.riding()
   if riding then
@@ -165,8 +189,19 @@ function M.step(obs, route, walk)
       if r.stone ~= stone.name then r.stone = stone.name wb.log("to " .. route.from.at .. " by " .. (stone.name or "a way point")) end
       if walk(obs, stone, 25) == "going" then return "going" end
     end
+    if r.round then
+      if walk(obs, r.round, 25) == "going" then return "going" end
+      r.round = nil                    -- There, or no way there either: the dock once more.
+    end
     if walk(obs, route.from, 6) == "going" then return "going" end
     if apart(obs, route.from) > 25 then
+      local by = not r.rounded and way_round(obs, route.from)
+      if by then
+        r.rounded, r.round = true, { name = by.name, map = by.map, x = by.x, y = by.y, z = by.z }
+        wb.log("no straight way to " .. route.from.at .. ": round by " .. (by.name or "a way point"))
+        return "going"
+      end
+      r.rounded = nil
       wb.log("no way to " .. route.from.at .. ": not riding for half an hour")
       r.failed_till = obs.tick + 7200
       return "failed"

@@ -1273,6 +1273,7 @@ local function ride_away(obs, side)
   end
   local stalled = s.stalled
   if not memory.life.ride then
+    if ride.resting(obs) then return false end
     -- Two hours on a map after a ride, and the walk to town done, before the
     -- next: Dunbel, stalled in Silverpine at 17, rode to Orgrimmar, was
     -- called stalled again on the walk to the Crossroads (the forty minutes
