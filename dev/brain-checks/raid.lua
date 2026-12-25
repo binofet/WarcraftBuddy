@@ -3569,7 +3569,7 @@ do
   scene(1, 40)
   expect(hit == 0, "the first fifteen seconds he is on his list: the tanks alone", hit)
   blows = 0
-  memory.careful_at = { guid = him.guid, tick = -100, last = 40 }
+  memory.careful_at = { guid = him.guid, tick = -100 }
   scene(41, 50)
   local before = hit
   expect(before > 0 and blows == 0, "threat at two fifths of the holder's: it strikes", before .. " " .. blows)

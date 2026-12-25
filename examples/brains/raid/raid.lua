@@ -2286,9 +2286,10 @@ local function fight(obs, foes, orders)
       -- And nobody in the first fifteen seconds he is on his list: the tanks alone, so that the
       -- first halving halves a real lead.
       local c = memory.careful_at
-      if not c or c.guid ~= target.guid or obs.tick < c.tick or obs.tick - c.last > 80 then c = { guid = target.guid, tick = obs.tick } memory.careful_at = c end
-      c.last = obs.tick
-      if obs.tick - c.tick < 60 and list.holder ~= obs.guid then limit = 0 mine = mine or 1 end
+      -- Counted once for each of him, and never once he is under 97%: who came late or went to a
+      -- whelp and back stood fifteen seconds again, 23 times in one fight (24 Dec 21:06).
+      if not c or c.guid ~= target.guid or obs.tick < c.tick then c = { guid = target.guid, tick = obs.tick } memory.careful_at = c end
+      if obs.tick - c.tick < 60 and target.health >= (target.max_health or 0) * 0.97 and list.holder ~= obs.guid then limit = 0 mine = mine or 1 end
     end
     if held_by and mine and list.holder ~= obs.guid and held_by > 0 and mine > held_by * limit then
       if not memory.over_threat then
