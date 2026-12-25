@@ -271,11 +271,11 @@ function M.crystals(obs, boss, stop, how)
   -- A crystal used, seen by every one of us alike: the one we looked to is gone from those that
   -- are ready, and he stood beside it. Seven seconds from then nobody leads him on (below).
   local seen = memory.seen_c
-  if c and seen and seen.guid ~= c.guid and flat(seen, boss) < M.NEAR + 8 then
-    memory.used_seen = obs.tick
+  if c and seen and seen.guid ~= c.guid and flat(seen, boss) < 50 then
+    memory.used_seen, memory.used_place = obs.tick, { x = seen.x, y = seen.y, z = seen.z }
     how.say(string.format("a crystal is used with him %.0f yards from it: he has %.0f%%", flat(seen, boss), pct))
   end
-  if c then memory.seen_c = { guid = c.guid, x = c.x, y = c.y } end
+  if c then memory.seen_c = { guid = c.guid, x = c.x, y = c.y, z = c.z } end
   -- Arcane Missiles are five seconds of one channel, which is not in obs.casting_spell
   -- (wb.channeling tells of it, a moment after the press; so the five seconds are counted): no
   -- step and no other press until they are out, unless he is out of reach or they were refused.
@@ -353,6 +353,14 @@ function M.crystals(obs, boss, stop, how)
     end
     return true
   end
+  -- One used as he comes is the one he is led to until it has worked, not the next: used with him
+  -- 32 yards off, it was gone from sight, his tanks turned that same second for one 138 yards
+  -- away, no weakness came, and all were dead in a minute with him at 68% (25 Dec 14:08:19).
+  local held = memory.used_seen and obs.tick >= memory.used_seen and obs.tick - memory.used_seen < 28
+  local place = held and type(memory.used_place) == "table" and memory.used_place or nil
+  if place and flat(place, boss) > M.NEAR then
+    held, c = false, { guid = "used", x = place.x, y = place.y, z = place.z or boss.z }
+  end
   -- His tank leads him from one to the next: there and three yards past it.
   -- Whoever he looks at, not a tank alone: with the leader dead at ten seconds he looked at a
   -- warlock and a shaman through his weakness, stood at the first crystal the whole of it, and
@@ -382,7 +390,7 @@ function M.crystals(obs, boss, stop, how)
     -- on one who is still beside it: at the second, used at 10:19:03, the next was in sight a
     -- second later, he was led off towards it, no weakness came, and sixteen died in thirty-three
     -- seconds (25 Dec 10:19). So: seven seconds held where the one we led him to was used.
-    if memory.used_seen and obs.tick >= memory.used_seen and obs.tick - memory.used_seen < 28 then
+    if held then
       if memory.hold_said ~= memory.used_seen then memory.hold_said = memory.used_seen how.say("the crystal is used: I hold him here until it works") end
       return false
     end
@@ -422,7 +430,6 @@ function M.crystals(obs, boss, stop, how)
   -- time, but he takes no taunt: 2,177 struck by tanks where 20,626 had been, 22 of his 25 blows
   -- on those who are no tanks where 2 of 27 had been, everybody's hands held, and he lost 8%
   -- where he had lost 32% (13:48:28).
-  local held = memory.used_seen and obs.tick >= memory.used_seen and obs.tick - memory.used_seen < 28
   if weak > 0 and c and how.role == "tank" and boss.target ~= obs.guid and how.holder and not held then
     local d = flat(c, boss)
     local well = how.holder(boss.target)

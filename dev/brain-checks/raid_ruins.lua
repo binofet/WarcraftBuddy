@@ -124,6 +124,23 @@ do
   expect(pressed == "Aspect of the Cheetah ", "a hunter runs by the Cheetah", pressed)
   spells["Aspect of the Cheetah"], auras.boss, pressed = nil, keep, nil
 end
+-- A crystal used as he comes: he is led on to where it stood until it works, then to the next.
+do
+  local keep = auras.boss
+  auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = 6 } }
+  local w = how("tank", true) w.me = "maldan"
+  local function at(tick, guid, x, bx)
+    went = nil
+    ruins.run(look(tick, bx + 2, { class = 1, objects = { crystal(guid, x, 40) } }), {}, him(bx, { target = "me", distance = 2 }), stop, w)
+    return went and went.x
+  end
+  memory = {}
+  expect((at(600, "a", 40, 8) or 0) > 40, "he is led to the crystal")
+  expect((at(601, "b", -130, 9) or 0) > 40, "used thirty yards ahead of him, he is still led to where it stood", went and went.x)
+  expect(at(610, "b", -130, 36) == nil, "and is held beside it", went and went.x)
+  expect((at(640, "b", -130, 36) or 0) < -130, "and when it has worked, on to the next", went and went.x)
+  auras.boss = keep
+end
 -- His other tanks strike him until the walk is due; then from just ahead of him.
 do
   local keep = auras.boss
