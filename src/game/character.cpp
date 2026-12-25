@@ -133,7 +133,12 @@ Character::Character(Loop& loop, Config config)
                                  [this] { return ticks(); }, nullptr, nullptr, nullptr, nullptr, nullptr}),
       mover_(loop,
              Mover::Hooks{
-                 [this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); },
+                 [this](uint32_t opcode, ByteView body) {
+                   if (!conn_ || !conn_->send(opcode, body)) return false;
+                   // The server never sends our own movement back: a watcher of packets gets it from us.
+                   if (spectator_.wants_packets()) spectator_.packet(1, static_cast<uint16_t>(opcode), body, Loop::clock_ms());
+                   return true;
+                 },
                  [this] { return ticks(); },
                  [this](Vec3* p) {
                    NavMap* nav = nav_map(config_.nav_dir, self_.map);
@@ -391,6 +396,7 @@ void Character::finish_stop() {
 // Inbound packets
 
 void Character::on_packet(uint16_t opcode, ByteView body) {
+  if (spectator_.wants_packets()) spectator_.packet(0, opcode, body, Loop::clock_ms());   // Before what our model makes of it.
   // The packet log: every server packet as it arrived, beside a recording. The spectator stream is our
   // world model, which holds what a brain needs; a real client draws from far more (missiles, emotes,
   // chat, loot, sounds). This is the ground truth a renderer or an audit can be held against.
@@ -4325,14 +4331,16 @@ std::string Character::ctl(std::string_view command) {
     auto [what, where] = split(rest);
     if (what.empty()) return spectator_.status();
     if (what == "on" && !where.empty()) {
-      spectator_.subscribe(std::string(where));
-      return "subscribed\n";
+      auto [path, option] = split(where);
+      spectator_.subscribe(std::string(path), option == "packets");
+      return option == "packets" ? "subscribed, with packets\n" : "subscribed\n";
     }
     if (what == "off" && !where.empty())
       return spectator_.unsubscribe(std::string(where)) ? "unsubscribed\n" : "not subscribed\n";
     if (what == "record" && !where.empty()) {
       std::string error;
-      return spectator_.record(std::string(where), &error) ? "recording\n" : "failed: " + error + "\n";
+      auto [file, option] = split(where);
+      return spectator_.record(std::string(file), &error, option == "packets") ? "recording\n" : "failed: " + error + "\n";
     }
     if (what == "stop") {
       spectator_.stop_recording();

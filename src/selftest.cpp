@@ -2276,6 +2276,24 @@ static void test_spectator() {
   CHECK(!spectator.record(file, &error));  // Never overwrites a recording.
   CHECK(spectator.record(file + "2", &error));
   spectator.subscribe(viewer.path());
+  // A second viewer asks for the packets too: a stream of its own, and the first one's is as it was.
+  Bus packet_viewer(loop);
+  SpectatorMirror with_packets;
+  std::string packet_text;
+  CHECK(packet_viewer.open(dir + "/spectators", "packets", [&](const bus::Message& m, const sockaddr_un&, socklen_t) {
+    CHECK(with_packets.apply(m.body, &packet_text));
+  }, &error));
+  CHECK(!spectator.wants_packets());
+  spectator.packet(0, op::SMSG_ATTACKERSTATEUPDATE, Bytes{1, 2, 3}, 1900);   // Nobody asked yet: nothing.
+  spectator.subscribe(packet_viewer.path(), true);
+  CHECK(spectator.wants_packets());
+  spectator.packet(0, op::SMSG_ATTACKERSTATEUPDATE, Bytes{1, 2, 3}, 1950);
+  spectator.packet(0, op::SMSG_AUTH_RESPONSE, Bytes{9}, 1951);               // The session's own: left out.
+  spectator.packet(0, op::SMSG_MESSAGECHAT, Bytes{7, 0, 0}, 1952);           // A whisper: left out.
+  spectator.packet(0, op::SMSG_MESSAGECHAT, Bytes{1, 0, 0}, 1953);           // Said aloud: kept.
+  spectator.packet(1, op::MSG_MOVE_HEARTBEAT, Bytes{4, 5}, 1954);            // Our own movement: kept.
+  spectator.packet(1, op::CMSG_MESSAGECHAT, Bytes{6}, 1955);                 // Anything else we send: left out.
+  spectator.packet(0, op::SMSG_COMPRESSED_UPDATE_OBJECT, Bytes(90000, 0x5a), 1956);   // Too big for one batch: three pieces.
   create(bear, 3, 30, 300, 2000);
   set_health(wolf, 20, 2100);
   world.apply_self_move(me, {5, 1, 0}, 0.5f, 1, 2200);
@@ -2316,6 +2334,11 @@ static void test_spectator() {
   };
   CHECK(world.entities().size() == 2 && !world.find(wolf) && world.find(bear)->casting_spell == 6666);
   same(live);
+  CHECK(live.packets() == 0 && text.find("packet") == std::string::npos);
+  CHECK(with_packets.synced() && with_packets.gaps() == 0 && with_packets.entities().size() == world.entities().size());
+  CHECK(with_packets.packets() == 4 && with_packets.packet_bytes() == 3 + 3 + 2 + 90000);
+  CHECK(packet_text.find("received 0x14a 3 bytes") != std::string::npos && packet_text.find("sent 0x0ee 2 bytes") != std::string::npos);
+  CHECK(packet_text.find("(more follow)") != std::string::npos && packet_text.find("starts spell 6666") != std::string::npos);
   CHECK(text.find("starts spell 6666") != std::string::npos && text.find("hits") != std::string::npos);
 
   // The recording replays to the same state.
@@ -2335,9 +2358,10 @@ static void test_spectator() {
   // A dead subscriber is dropped.
   CHECK(spectator.status().find("subscriber=") != std::string::npos);
   viewer.close();
+  packet_viewer.close();
   set_health(bear, 250, 5000);
   spectator.flush();
-  CHECK(spectator.status().find("subscriber=") == std::string::npos);
+  CHECK(spectator.status().find("subscriber=") == std::string::npos && !spectator.wants_packets());
 
   character.close();
   unlink(file.c_str());
