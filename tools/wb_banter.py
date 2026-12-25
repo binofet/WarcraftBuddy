@@ -408,6 +408,7 @@ class Party:
                 self.queue.append(self.pulling)
             self.pulling = None
         if kind == 'roll_won':                       # every client that hears the result logs it: one roll, told once
+            # Two real drops of one item to one winner within five minutes (bags, cloth) are told as one too: accepted.
             self.rolls = [r for r in self.rolls if now - r[0] < 300 and r[1:] != (who, e['item'])] + [(now, who, e['item'])]
         if kind in ('fight_over', 'close'):
             self.fighting, self.quiet_at = None, now
