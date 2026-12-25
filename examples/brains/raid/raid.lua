@@ -2136,12 +2136,26 @@ local function air_fact(obs)
   for _, p in ipairs(obs.presses or {}) do
     if (p.age or 99) < 8 then
       local f = wb.spell(p.spell)
-      if p.stage == "launched" and f and (f.range or 0) >= 20 then return "on her" end
+      -- A press at her carries the tag 509 back (at_her below); where the tag could not be put
+      -- on, any press that carries twenty yards counts.
+      if p.stage == "launched" and (p.tag == 509 or not memory.air_tagged and f and (f.range or 0) >= 20) then return "on her" end
       if p.stage == "failed" and not why then why = (f and f.name or tostring(p.spell)) .. " failed, " .. (p.reason_name or tostring(p.reason or "?")) end
     end
   end
   if obs.casting_spell and obs.casting_spell ~= 0 then return "at her, casting, nothing launched yet" end
   return "at her, nothing launched: " .. (why or "nothing pressed")
+end
+-- Fight her, every press at her tagged 509 so that obs.presses tells it from any other press of
+-- ours. The class files press through wb.cast: wrapped for this one call, put back after it.
+local function at_her(obs, her, as)
+  local real = wb.cast
+  local ok = pcall(function()
+    wb.cast = function(spell, guid, tag) return real(spell, guid, tag or (guid == her.guid and 509) or nil) end
+  end)
+  memory.air_tagged = ok or nil
+  local fine, err = pcall(combat.fight, obs, as or her)
+  if ok then wb.cast = real end
+  if not fine then error(err, 0) end
 end
 local function aloft(obs, foes, orders)
   -- A boss up in the air (Ayamiss until 70%): no blade reaches her, so whoever shoots or casts is
@@ -2183,7 +2197,7 @@ local function aloft(obs, foes, orders)
     if at == up and not hunter and flat <= 10 and (at.distance or 99) <= 34 then
       air_note(obs, up, air_fact(obs))
       if memory.going then stand(obs) end
-      combat.fight(obs, setmetatable({ distance = math.min(at.distance or 20, 20) }, { __index = at }))
+      at_her(obs, up, setmetatable({ distance = math.min(at.distance or 20, 20) }, { __index = at }))
       return true
     end
     if flat > (at == up and not hunter and 10 or 26) then
@@ -2202,7 +2216,7 @@ local function aloft(obs, foes, orders)
     end
     air_note(obs, up, at == up and air_fact(obs) or "not on her because a small one is mine")
     if memory.going then stand(obs) end
-    combat.fight(obs, at)
+    if at == up then at_her(obs, up) else combat.fight(obs, at) end
     return true
   end
   return false
