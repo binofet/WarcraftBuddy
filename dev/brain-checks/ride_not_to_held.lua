@@ -32,7 +32,12 @@ memory.life = {}
 expect(name(life.worked_out(o(1400, 1, 0, 0), side, true)) == "The Sepulcher", "a foe seen by it this hour: the other town", name(life.worked_out(o(1400, 1, 0, 0), side, true)))
 board.dunhil.seen["The Sepulcher"] = 100000
 memory.life = {}
+said = {}
 expect(life.worked_out(o(1800, 1, 0, 0), side, true) == nil, "both seen: no ride")
+expect(#said == 2 and said[1]:find("no ride to Tarren Mill", 1, true), "and said, once for each", said[1])
+life.worked_out(o(1900, 1, 0, 0), side, true)
+expect(#said == 2, "not again within the hour", #said)
+said = {}
 memory.life = {}
 expect(name(life.worked_out(o(1000 + 14800, 1, 0, 0), side, true)) == "Tarren Mill", "over an hour ago: open again")
 -- Just landed, by Tarren Mill's side of the map.
