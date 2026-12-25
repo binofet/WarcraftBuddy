@@ -458,6 +458,37 @@ local function not_yet(why)
   return why ~= nil and (string.find(why, "planning", 1, true) or string.find(why, "the server is moving us", 1, true)) ~= nil
 end
 
+-- Running on the spot: fifty routes asked for in two minutes or more, all from
+-- within 60 yd and no experience gained. Said once in ten minutes, with the
+-- goals asked for, so that such a loop is seen: 126 newcomers paced a giver's
+-- 500-yard line in Stormwind and Auberdine for hours, always "moving", a new
+-- route every six ticks, and no line told of it (25 Dec). It only tells.
+local PACE_ROUTES, PACE_WITHIN, PACE_FOR, PACE_AGAIN = 50, 60, 480, 2400
+local function pacing(obs, s, place)
+  local have = wb.xp and wb.xp() or 0
+  local p = s.pace
+  if type(p) ~= "table" or type(p.goals) ~= "table" or p.map ~= obs.map or p.xp ~= have or obs.tick < p.at or
+     obs.tick - p.at > PACE_AGAIN or flat(p.x, p.y, obs.x, obs.y) > PACE_WITHIN then
+    p = { map = obs.map, x = obs.x, y = obs.y, at = obs.tick, xp = have, n = 0, goals = {} }
+    s.pace = p
+  end
+  p.n = p.n + 1
+  local goal
+  for _, g in ipairs(p.goals) do if flat(g.x, g.y, place.x, place.y) < 5 then goal = g end end
+  if goal then goal.n = goal.n + 1
+  elseif #p.goals < 8 then p.goals[#p.goals + 1] = { x = place.x, y = place.y, n = 1 }
+  else p.more = (p.more or 0) + 1 end
+  if p.n < PACE_ROUTES or obs.tick - p.at < PACE_FOR then return end
+  s.pace = nil
+  if type(s.paced) == "number" and obs.tick >= s.paced and obs.tick - s.paced < PACE_AGAIN then return end
+  s.paced = obs.tick
+  table.sort(p.goals, function(a, b) return a.n > b.n end)
+  local to = {}
+  for i = 1, math.min(3, #p.goals) do to[i] = string.format("%.0f %.0f (%d)", p.goals[i].x, p.goals[i].y, p.goals[i].n) end
+  wb.log(string.format("running on the spot: %d routes in %.0f s within %d yd of %d %.0f %.0f, nothing gained: to %s%s", p.n, (obs.tick - p.at) / 4,
+                       PACE_WITHIN, obs.map, p.x, p.y, table.concat(to, ", "), (#p.goals > 3 or p.more) and " and others" or ""))
+end
+
 local function walk(obs, place, within)
   local s = state()
   within = within or 5
@@ -632,6 +663,7 @@ local function walk(obs, place, within)
       end
       -- 2: planned off the loop, and till it is ready the old path goes on.
       if ok and not s.on then s.on = obs.tick + (why == 2 and LATE_TICKS or 0) end
+      if ok then pacing(obs, s, place) end
       if ok or not_yet(why) then return "going" end
       s.height = s.height + 1
       if not HEIGHTS[s.height] then
