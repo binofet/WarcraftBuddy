@@ -139,7 +139,7 @@ def _scores(payload, time_ms):
         players.append(dict(zip(("guid", "killing_blows", "honorable_kills", "deaths", "honor", "damage", "healing"), row),
                             objectives=struct.unpack_from(f"<{row[7]}I", payload, at)))
         at += 4 * row[7]
-    return dict(time_ms=time_ms, ended=bool(ended), winner=("horde", "alliance")[winner] if ended else None, players=players)
+    return dict(time_ms=time_ms, ended=bool(ended), winner=("horde", "alliance", "none")[min(winner, 2)] if ended else None, players=players)
 
 
 def load(path):
