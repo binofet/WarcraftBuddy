@@ -3305,6 +3305,12 @@ local function lead_inside(obs, foes)
     if few or not home then r.buffing = nil else r.buffing = r.buffing or obs.tick end
     -- Told "hold" far in: all stay with the leader. They walked 250 yards back to
     -- the door, from before a boss (24 Dec 08:35).
+    -- On hold says so, each minute: held after a new login, half B stood twelve minutes at the
+    -- way in with nothing in its log, and nobody knew the word was wanted (25 Dec 02:30).
+    if memory.on_hold and (not memory.hold_said or obs.tick < memory.hold_said or obs.tick - memory.hold_said >= 240) then
+      memory.hold_said = obs.tick
+      say(obs, "ON HOLD: nothing begins until told \"pull\"")
+    end
     if memory.on_hold and not home then
       -- Whoever is dead or far off meanwhile is named every half minute: one lay dead for
       -- eight minutes and nobody read it anywhere (24 Dec 13:31).
