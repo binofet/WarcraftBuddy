@@ -152,8 +152,15 @@ do
   expect(ride.route(blood, 1) == nil, "Azuremyst: not of our own accord yet")
   local out, back = ride.route(blood, 1, true), ride.route(shore, 530, true)
   expect(out and out.to.at == "the Auberdine pier" and back and back.to.at == "the Azuremyst pier", "by order, both ways", out and out.to.at)
+  -- Walks at both ends out of proportion: not of our own accord.
+  local thel = { map = 0, x = -5378, y = -2974 }
+  expect(ride.route(thel, { map = 1, x = 6407, y = 516 }) == nil, "Loch Modan by Theramore to Auberdine, 14,500 yd of walking: no ride")
+  expect(ride.route(thel, { map = 1, x = 6407, y = 516 }, true) ~= nil, "by order: as asked")
+  expect(ride.route(thel, { map = 1, x = -3616, y = -4471 }) ~= nil, "Loch Modan to Theramore: a ride")
   ride.side = "horde"
   expect(ride.route(blood, 1, true) == nil, "not for the Horde, even by order")
+  expect(ride.route({ map = 0, x = -912, y = -3525 }, { map = 1, x = -5478, y = -2460 }) ~= nil, "Hammerfall to Freewind Post, 12,000 yd: a ride still")
+  expect(ride.route({ map = 1, x = 1331, y = -4649 }, { map = 0, x = -12434, y = 212 }) == nil, "Orgrimmar by Undercity to Grom'gol: none")
   ride.side = was
 end
 -- A route proven one way only ("b": leaving its b end).
