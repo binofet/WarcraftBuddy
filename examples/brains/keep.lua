@@ -14,6 +14,9 @@
 --   the reagents of our class                      (REAGENTS, by class id)
 --   conjured food, water, gems and stones          (they cannot be sold or mailed anyway)
 --   raid tokens                                    (Hearts of Hakkar, Bijous, Coins, Primal Hakkari pieces)
+--   quest items and keys                           (item classes 12 and 13: attunements, instance keys)
+--   bandages                                       (the raid's own)
+--   what only some classes may use, ours among them  (poisons, class tokens)
 --   anything epic or better
 -- A thing the client knows nothing about is kept too: what cannot be judged is not given away.
 --
@@ -27,25 +30,40 @@ M.set = nil
 M.REAGENTS = {
   [2] = { 21177, 17033 },                                   -- paladin: Symbol of Kings, Symbol of Divinity
   [4] = { 5140, 5530 },                                     -- rogue: Flash Powder, Blinding Powder
-  [5] = { 17028, 17029 },                                   -- priest: Holy Candle, Sacred Candle
+  [5] = { 17028, 17029, 44615, 17056 },                     -- priest: Holy, Sacred and Devout Candle, Light Feather
   [7] = { 17030 },                                          -- shaman: Ankh
-  [8] = { 17020, 17031, 17032 },                            -- mage: Arcane Powder, Rune of Teleportation, Rune of Portals
-  [9] = { 6265 },                                           -- warlock: Soul Shard
-  [11] = { 17021, 17026, 17034, 17035, 17036, 17037, 17038 },   -- druid: Wild Berries, Wild Thornroot, the seeds
+  [8] = { 17020, 17031, 17032, 17056 },                     -- mage: Arcane Powder, Rune of Teleportation, Rune of Portals, Light Feather
+  [9] = { 6265, 5565, 16583 },                              -- warlock: Soul Shard, Infernal Stone, Demonic Figurine
+  [11] = { 17021, 17026, 17034, 17035, 17036, 17037, 17038, 22147, 44614 },   -- druid: Wild Berries, Wild Thornroot, the seeds
 }
 local reagent = {}
 for class, list in pairs(M.REAGENTS) do reagent[class] = {} for _, e in ipairs(list) do reagent[class][e] = true end end
 
--- Conjured water (the makes of water.lua's CONJURE table), food, mana gems and Healthstones.
+-- Conjured water (the makes of water.lua's CONJURE table), food, mana gems, Healthstones, and a warlock's
+-- Soulstones, Firestones and Spellstones (checked by Jaina against the item table, 24 Dec).
 local CONJURED = {}
 for _, e in ipairs({ 5350, 2288, 2136, 3772, 8077, 8078, 8079, 30703, 22018,
-                    5349, 1113, 1114, 1487, 8075, 8076, 22895, 5514, 5513, 8007, 8008, 5512, 5511, 5509, 5510, 9421, 22103 }) do CONJURED[e] = true end
+                    5349, 1113, 1114, 1487, 8075, 8076, 22895, 22019, 34062, 43518, 43523,
+                    5514, 5513, 8007, 8008, 22044, 33312,
+                    5512, 5511, 5509, 5510, 9421, 22103, 22104, 22105,
+                    5232, 16892, 16893, 16895, 16896, 22116, 36895, 40773 }) do CONJURED[e] = true end
+for _, range in ipairs({ { 19004, 19013 }, { 36889, 36894 }, { 41169, 41174 }, { 41191, 41196 } }) do
+  for e = range[1], range[2] do CONJURED[e] = true end
+end
 
 -- Zul'Gurub: Heart of Hakkar; Coins 19698-19706; Bijous 19707-19715; Primal Hakkari pieces 19716-19724.
 local function token(entry) return entry == 19802 or entry >= 19698 and entry <= 19724 end
 
-local CONSUMABLE, PROJECTILE, QUIVER = 0, 6, 11
-local FLASK, POTION, ELIXIR = 3, 1, 2
+local CONSUMABLE, PROJECTILE, QUIVER, QUEST, KEY = 0, 6, 11, 12, 13
+local FLASK, POTION, ELIXIR, BANDAGE = 3, 1, 2, 7
+local ALL_CLASSES = 1535                 -- the mask of every class; -1 and 0 mean no limit too
+
+-- Bit (class - 1) of a thing's `classes`, where that is a real limit.
+local function ours_only(f, class)
+  local mask = f.classes or 0
+  if not class or mask <= 0 or mask >= ALL_CLASSES then return false end
+  return math.floor(mask / 2 ^ (class - 1)) % 2 == 1
+end
 local RAID_LEVEL = 45
 
 function M.keep(obs, item)
@@ -62,6 +80,12 @@ function M.keep(obs, item)
   local f = wb.item and wb.item(entry) or item.quality ~= nil and item
   if not f then return true, "unknown" end
   if f.class == PROJECTILE or f.class == QUIVER then return true, "ammunition" end
+  if f.class == QUEST or f.class == KEY then return true, "quest item or key" end
+  if f.class == CONSUMABLE and f.subclass == BANDAGE then return true, "bandage" end
+  if ours_only(f, obs and obs.class) then return true, "our class's own" end
+  -- A rogue's poisons, should the item table not limit them to rogues: a consumable of the "other" kind
+  -- (subclass 8) named a poison. Not by the name alone: quest items carry it too (Jaina).
+  if obs and obs.class == 4 and f.class == CONSUMABLE and f.subclass == 8 and string.find(f.name or "", "Poison", 1, true) then return true, "poison" end
   if f.class == CONSUMABLE and (f.subclass == FLASK or (f.subclass == POTION or f.subclass == ELIXIR) and (f.required_level or 0) >= RAID_LEVEL) then
     return true, "raid consumable"
   end

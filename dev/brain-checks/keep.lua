@@ -19,6 +19,11 @@ local FACTS = {
   [16922] = { class = 4, subclass = 1, quality = 4, inventory_type = 5 },     -- an epic robe
   [2589] = { class = 7, subclass = 5, quality = 1 },                          -- Linen Cloth
   [17020] = { class = 5, subclass = 0, quality = 1 },                         -- Arcane Powder
+  [18250] = { class = 13, subclass = 0, quality = 1 },                        -- a key
+  [17333] = { class = 12, subclass = 0, quality = 1 },                        -- a quest item
+  [14530] = { class = 0, subclass = 7, quality = 1 },                         -- a bandage
+  [8928] = { class = 0, subclass = 8, quality = 1, classes = 8 },             -- a rogue's poison
+  [6947] = { class = 0, subclass = 8, quality = 1, name = "Instant Poison" },   -- one the table does not limit to rogues
   [4000] = { class = 4, subclass = 2, quality = 1, inventory_type = 5, sell_price = 50 },   -- a plain white chest piece
 }
 local bag, kept, sold = {}, {}, {}
@@ -43,6 +48,11 @@ expect(why(mage, { entry = 19802 }) == "raid token" and why(mage, { entry = 1970
 expect(why(mage, { entry = 16922 }) == "epic", "anything epic", why(mage, { entry = 16922 }))
 expect(why(mage, { entry = 2589 }) == "free", "cloth is free", why(mage, { entry = 2589 }))
 expect(why(mage, { entry = 77777 }) == "unknown" and why(mage, nil) == "unknown", "what the client does not know is kept", why(mage, { entry = 77777 }))
+expect(why(mage, { entry = 18250 }) == "quest item or key" and why(mage, { entry = 17333 }) == "quest item or key", "quest items and keys", why(mage, { entry = 18250 }))
+expect(why(mage, { entry = 14530 }) == "bandage", "bandages", why(mage, { entry = 14530 }))
+expect(why({ class = 4, level = 60 }, { entry = 8928 }) == "our class's own" and why(mage, { entry = 8928 }) == "free", "a rogue's poison for the rogue, not for the mage", why(mage, { entry = 8928 }))
+expect(why({ class = 4, level = 60 }, { entry = 6947 }) == "poison" and why(mage, { entry = 6947 }) == "free", "a poison with no class limit, by its kind and name, for the rogue alone", why({ class = 4, level = 60 }, { entry = 6947 }))
+expect(why({ class = 9, level = 60 }, { entry = 19008 }) == "conjured" and why({ class = 9, level = 60 }, { entry = 41193 }) == "conjured", "talented Healthstones and Spellstones", "free")
 keep.set = function(_, item) return item.guid == "second" end
 expect(why(mage, { entry = 4000, guid = "second" }) == "gear set" and why(mage, { entry = 4000, guid = "other" }) == "free", "a piece of the second gear set, by the policy's word", why(mage, { entry = 4000, guid = "second" }))
 
