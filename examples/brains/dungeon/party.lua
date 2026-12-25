@@ -6542,6 +6542,35 @@ function follow(obs, foes, role)
     if not near(obs, spot, 3) then go(obs, spot) end
     return
   end
+  -- A petless hunter's tame, on the shop round's stop or by the door: tried
+  -- after drink and care and before the upkeep, and no "rest by the leader"
+  -- takes its tick (the Alliance 61s' hunter at the beasts, 2026-12-25
+  -- 09:12:39 to 09:13:54: the beasts themselves were the crowd that called
+  -- it back to the leader, the upkeep's own tame walk took the next tick,
+  -- and this branch below both was never reached: the leader heard no
+  -- "taming" and gave the stop up at the minute; the caster lead's reading).
+  -- `try` false only asks whether a tame is ours to make here.
+  local function tame_stop(try)
+    if #foes > 0 or obs.in_combat or obs.class ~= 3 then return false end
+    if orders.phase == "shop" then
+      if not rawget(class, "beasts_near") then return false end
+      local lacks = camp.start_lacks(obs)
+      if type(lacks) ~= "string" or not string.find(lacks, "h", 1, true) then return false end
+      local ok, p = pcall(class.beasts_near, obs, 250, obs.level)
+      if not (ok and type(p) == "table" and (type(p.x) == "number" or type(p[1]) == "table")) then return false end
+    elseif not (obs.map == here.outside.map and orders.phase ~= "enter" and
+                -- Within 150 yards of the meeting place; once on the errand (a walk to
+                -- where beasts stand, the caster lead's, up to 250 yards on foot), on
+                -- with it out to 400.
+                (field.gap(obs, here.outside.meet) < 150 or field.gap(obs, here.outside.meet) < 400 and type(memory.taming_out) == "number" and
+                 obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20)) then
+      return false
+    end
+    if not try then return true end
+    if not combat.pet_errand(obs) then return false end
+    memory.taming_out = obs.tick
+    return true
+  end
   if orders.phase ~= "fight" and not (orders.phase == "leave") then
     memory.branch = "raising the dead"
     if swim_to_hidden(obs) then return end
@@ -6557,13 +6586,20 @@ function follow(obs, foes, role)
     if camp.dress(obs) or camp.room(obs) or camp.loot(obs) then return end
     memory.branch = "rest by the leader"
     -- Rest where the leader rests, not beside the next lot of enemies.
-    if leader and leader.distance > 9 and field.crowd(obs, 26) > 0 then
+    if leader and leader.distance > 9 and field.crowd(obs, 26) > 0 and
+       not (orders.phase == "shop" and tame_stop(false)) then
       if not obs.moving then wb.approach(leader.guid, 5) end
       return
     end
     -- Before a big pull the leader asks for everything full.
     memory.branch = "drink, care or upkeep"
-    if camp.consume(obs, boss_near(obs) or orders.full) or camp.care(obs, role) or combat.upkeep(obs) then return end
+    if camp.consume(obs, boss_near(obs) or orders.full) or camp.care(obs, role) then return end
+    -- (The inn's binding keeps its place ahead of the tame.)
+    if obs.map ~= here.map and #foes == 0 and bind_here(obs) then memory.branch = "bind" return end
+    memory.branch = "tame"
+    if tame_stop(true) then return end
+    memory.branch = "drink, care or upkeep"
+    if combat.upkeep(obs) then return end
   end
   -- A hunter with no pet, outside by the door and out of a fight: tames one
   -- there, the leader waiting by the door (Thrall, 2026-12-24 11:58: Ragsyn,
@@ -6571,27 +6607,7 @@ function follow(obs, foes, role)
   -- nor once the leader has said enter.
   if obs.map ~= here.map and #foes == 0 and bind_here(obs) then memory.branch = "bind" return end
   memory.branch = "tame"
-  -- On a shop round: only where beasts we may tame stand within 250 yards
-  -- (the round's last stop for a petless hunter).
-  if orders.phase == "shop" and #foes == 0 and not obs.in_combat and obs.class == 3 and rawget(class, "beasts_near") then
-    local lacks = camp.start_lacks(obs)
-    if type(lacks) == "string" and string.find(lacks, "h", 1, true) then
-      local ok, p = pcall(class.beasts_near, obs, 250, obs.level)
-      if ok and type(p) == "table" and (type(p.x) == "number" or type(p[1]) == "table") and combat.pet_errand(obs) then
-        memory.taming_out = obs.tick
-        return
-      end
-    end
-  end
-  if obs.map == here.outside.map and #foes == 0 and not obs.in_combat and orders.phase ~= "enter" and orders.phase ~= "shop" and
-     -- Within 150 yards of the meeting place; once on the errand (a walk to
-     -- where beasts stand, the caster lead's, up to 250 yards on foot), on
-     -- with it out to 400.
-     (field.gap(obs, here.outside.meet) < 150 or field.gap(obs, here.outside.meet) < 400 and type(memory.taming_out) == "number" and
-      obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20) and combat.pet_errand(obs) then
-    memory.taming_out = obs.tick
-    return
-  end
+  if tame_stop(true) then return end
   memory.branch = "trade or buy"
   -- Out of the dungeon on any map: the next dungeon may be on another
   -- continent than the town we shop in (dgh Orgrimmar 2026-12-24 15:03-15:07:
