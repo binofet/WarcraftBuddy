@@ -159,12 +159,15 @@ p.queue.append({'kind': 'boss', 'who': 'Tanka', 'weight': 5, 'fact': 'x', 'at': 
 p.ask = lambda n, e, b: 'That one, big ugly ogre!'
 p.exchange(1100)
 expect(len(said(p)) == 1, 'the same words again are dropped', said(p))
-expect(B.clean('.server shutdown 1', 'Roga', 110)[0] == 'server shutdown 1', 'a leading dot is cut', B.clean('.server shutdown 1', 'Roga', 110))
-expect(B.clean('/g hello', 'Roga', 110)[0] == 'g hello', 'a leading slash is cut')
+expect(B.clean('.server shutdown 1', 'Roga', 110)[0] == 'Server shutdown 1', 'a leading dot is cut', B.clean('.server shutdown 1', 'Roga', 110))
+expect(B.clean('/g hello', 'Roga', 110)[0] == 'G hello', 'a leading slash is cut')
 expect(B.clean('As an AI I cannot', 'Roga', 110)[0] is None, 'a line about being a model is dropped')
 expect(B.clean('<think>hm</think>\nRoga: "Nice pull."\nEMOTE cheer', 'Roga', 110) == ('Nice pull.', 'cheer'), 'thinking, the name and quotes are cut; the emote is read', B.clean('<think>hm</think>\nRoga: "Nice pull."\nEMOTE cheer', 'Roga', 110))
 expect(B.clean('Fine.\nEMOTE explode', 'Roga', 110) == ('Fine.', None), 'an emote off the list is nothing')
 expect(len(B.clean('word ' * 60, 'Roga', 110)[0]) <= 110, 'a long line is cut')
+expect(B.clean('release now, all of you', 'Roga', 110)[0] is None, 'a line opening with a word the policies use is dropped')
+expect(B.clean('Shop: closed', 'Roga', 110)[0] is None, 'whatever its case or punctuation')
+expect(B.clean('releasing my grip on hope', 'Roga', 110)[0] == 'Releasing my grip on hope', 'another word is fine, and a line opens with a capital')
 
 # 9. Emotes only when switched on; --dry says nothing in the game.
 p = party(answers=['Down he goes.\nEMOTE cheer', 'SILENT'], emotes=True); p.tick(1000)
