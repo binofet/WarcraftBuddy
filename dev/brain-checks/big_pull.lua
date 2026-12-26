@@ -57,6 +57,16 @@ memory.trail = { map = 34 }
 for i = 12, 1, -1 do memory.trail[#memory.trail + 1] = { x = -4 * i, y = 0, z = 0 } end
 local c = field.corner and field.corner({ x = 0, y = 0, z = 0, map = 34 }, 12, 35)
 expect(c and c.x == -20, "a corner: the first crumb 12 to 35 yards back out of our sight", c and c.x)
+-- 1b. Not one within the notice of another lot (the Alliance 36s, the
+--     Cathedral, 2026-12-26 06:17:55: eighteen yards from a Centurion; five
+--     more joined within ten seconds, a wipe): the next one back, else none.
+local function centurion(x, y) return { { guid = "F130000600000077", name = "Scarlet Centurion", hostile = true, dead = false, health = 100, max_health = 100, x = x, y = y, z = 0, level = 38, unit_flags = 0 } } end
+c = field.corner({ x = 0, y = 0, z = 0, map = 34, level = 36 }, 12, 35, nil, centurion(-14, 17))
+expect(c and c.x < -20, "a corner in the notice of another lot: the next one back", c and c.x)
+c = field.corner({ x = 0, y = 0, z = 0, map = 34, level = 36 }, 12, 35, nil, centurion(-28, 10))
+expect(c == nil, "every corner in their notice: none", c and c.x)
+c = field.corner({ x = 0, y = 0, z = 0, map = 34, level = 36 }, 12, 35, nil, centurion(20, 30))
+expect(c and c.x == -20, "another lot far from it: the corner as before", c and c.x)
 wb.sight = function() return true end
 expect(field.corner and field.corner({ x = 0, y = 0, z = 0, map = 34 }, 12, 35) == nil, "no corner when all of it is in sight", "")
 

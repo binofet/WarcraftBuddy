@@ -574,45 +574,6 @@ function M.shooter(obs, foes, ours)
   end
 end
 
--- A corner on the way we came: the first crumb between `from` and `to` yards
--- back that we cannot see from here by the server's own geometry (wb.sight
--- on a spot). What we pull must come round it to reach us, and close: the
--- casters among them cannot cast from where they stand. Nil when there is
--- none, or no geometry to ask.
--- With `seen_by` (a unit): out of its sight, not ours. The crumb is asked
--- first, then the unit's place: a build that knows only one place answers
--- from where we stand to the crumb, as without it (Thrall, 2026-12-24 13:35:
--- wb.sight(x, y, z, x2, y2, z2) between two places).
-function M.corner(obs, from, to, seen_by)
-  if not wb.sight then return nil end
-  local trail, at, walked, asked = memory.trail or {}, obs, 0, 0
-  for i = #trail, 1, -1 do
-    walked = walked + M.gap(at, trail[i])
-    at = trail[i]
-    if walked > to or asked >= 10 then return nil end
-    if walked >= from then
-      asked = asked + 1
-      local sees
-      if type(seen_by) == "table" and type(seen_by.x) == "number" then
-        sees = wb.sight(at.x, at.y, at.z, seen_by.x, seen_by.y, seen_by.z or at.z)
-      else
-        sees = wb.sight(at.x, at.y, at.z)
-      end
-      if sees == false then return at end
-    end
-  end
-end
-
--- A place about `yards` back along our trail, or nil.
-function M.back(obs, yards)
-  local trail, from, walked = memory.trail or {}, obs, 0
-  for i = #trail, 1, -1 do
-    walked = walked + M.gap(from, trail[i])
-    from = trail[i]
-    if walked >= yards then return from end
-  end
-end
-
 -- How many yards `at` lies outside the notice of the nearest of `others`: 20
 -- yards at our level, one more or less a level, by the lowest of us, who
 -- stands there too.
@@ -627,6 +588,49 @@ local function to_spare(obs, others, at)
     end
   end
   return least
+end
+
+-- A corner on the way we came: the first crumb between `from` and `to` yards
+-- back that we cannot see from here by the server's own geometry (wb.sight
+-- on a spot). What we pull must come round it to reach us, and close: the
+-- casters among them cannot cast from where they stand. Nil when there is
+-- none, or no geometry to ask.
+-- With `seen_by` (a unit): out of its sight, not ours. The crumb is asked
+-- first, then the unit's place: a build that knows only one place answers
+-- from where we stand to the crumb, as without it (Thrall, 2026-12-24 13:35:
+-- wb.sight(x, y, z, x2, y2, z2) between two places).
+-- With `others`: no corner within the notice of one of them. (The Alliance 36s
+-- in the Cathedral, 2026-12-26 06:17:55: "big pull: 4 … round a corner", from
+-- 874 1387 to 888 1404, eighteen yards from a Centurion of the next lot; two
+-- pulled, five more joined within ten seconds, all five dead.)
+function M.corner(obs, from, to, seen_by, others)
+  if not wb.sight then return nil end
+  local trail, at, walked, asked = memory.trail or {}, obs, 0, 0
+  for i = #trail, 1, -1 do
+    walked = walked + M.gap(at, trail[i])
+    at = trail[i]
+    if walked > to or asked >= 10 then return nil end
+    if walked >= from then
+      asked = asked + 1
+      local sees
+      if type(seen_by) == "table" and type(seen_by.x) == "number" then
+        sees = wb.sight(at.x, at.y, at.z, seen_by.x, seen_by.y, seen_by.z or at.z)
+      else
+        sees = wb.sight(at.x, at.y, at.z)
+      end
+      if sees == false and (not others or to_spare(obs, others, at) > 0) then return at end
+    end
+  end
+end
+
+-- A place about `yards` back along our trail, or nil.
+function M.back(obs, yards)
+  local trail, from, walked = memory.trail or {}, obs, 0
+  for i = #trail, 1, -1 do
+    walked = walked + M.gap(from, trail[i])
+    from = trail[i]
+    if walked >= yards then return from end
+  end
 end
 
 -- `yards` back as M.back, but not into the notice of others: then the first
