@@ -8386,6 +8386,12 @@ function decide(obs)
   if party and here then field.crowded(obs, say) end   -- the list of units full: whoever fights ours farther off is put in
   -- What the approach wrapper looks the target up in (the leader too).
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
+  -- Struck by players of the other side: before all else, whatever we were told.
+  if party and here and include("fend").step(obs, combat.fight, say) then
+    memory.waited, memory.fought_at = obs.tick, obs.time
+    hello(obs)
+    return
+  end
   if party and party.single and include("chance").step(obs, party, { leading = leading, here = here, tell_all = tell_all,
       foes = function(o) return field.engaged(o, field.ours(o)) end, fight = combat.fight }) then return end
   -- A summons for one of ours far off (summon.lua): the portal opened,
