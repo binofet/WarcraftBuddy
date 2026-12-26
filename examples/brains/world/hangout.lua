@@ -71,17 +71,53 @@ local function has_word(name, words)
   return false
 end
 
--- Somebody (or some creature) on this point already.
-local function taken(obs, x, y, z, within)
+-- The places ours have taken, by their own notes. In a crowd obs.units does not show them: its slots go to enemies and to
+-- who offers a service first, to our own side last. (Shattrath, 26 Dec: four of the Horde took one point at one fire within
+-- fifty seconds; none was among the units of the others.) Read when a place is chosen and once on arrival, not each tick.
+local function claims(obs, s)
+  s.others = {}
+  if not (wb.posters and wb.posted) then return end
+  for _, name in ipairs(wb.posters("hangouts") or {}) do
+    local note = wb.posted("hangouts", name)
+    if type(note) == "table" and type(note.till) == "number" and type(note.at) == "number" and type(note.x) == "number" and type(note.y) == "number" and
+       type(note.z) == "number" and note.guid ~= obs.guid and note.map == obs.map and obs.time < note.till then
+      s.others[#s.others + 1] = note
+    end
+  end
+end
+
+-- Our own note: written when a place is chosen, again when we are there, and taken away when we leave it.
+local function tell(obs, s)
+  local job = s.job
+  if job and (job.kind == "beside" or job.stroll) then job = nil end
+  local told = job and (job.here and "here" or "going") or nil
+  if s.told == told and (not job or job.told) then return end
+  s.told = told
+  if not wb.post then return end
+  if not job then wb.post("hangouts", nil) return end
+  job.told, job.claimed = true, job.claimed or obs.time
+  local till = job.here and s.till or obs.time + math.max(WAY, flat(obs, job) * 4) / 4
+  wb.post("hangouts", { guid = obs.guid, map = obs.map, x = job.x, y = job.y, z = job.z, at = job.claimed, till = till })
+end
+
+-- Somebody (or some creature) on this point already, or one of ours on its way there; with `since`, only who chose it before then.
+local function taken(obs, s, x, y, z, within, since)
   for _, u in ipairs(obs.units or {}) do
     if u.guid ~= obs.guid and not u.dead and math.abs(u.z - z) < 3 and (u.x - x) ^ 2 + (u.y - y) ^ 2 < within ^ 2 then return true end
   end
+  for _, o in ipairs(s.others or {}) do
+    if math.abs(o.z - z) < 3 and (o.x - x) ^ 2 + (o.y - y) ^ 2 < within ^ 2 and
+       (not since or o.at < since or o.at == since and tostring(o.guid) < tostring(obs.guid)) then return true end
+  end
   return false
 end
-local function people(obs, x, y, within)
-  local n = 0
+local function people(obs, s, x, y, within)
+  local n, seen = 0, {}
   for _, u in ipairs(obs.units or {}) do
-    if u.is_player and not u.dead and (u.x - x) ^ 2 + (u.y - y) ^ 2 < within ^ 2 then n = n + 1 end
+    if u.is_player and not u.dead and (u.x - x) ^ 2 + (u.y - y) ^ 2 < within ^ 2 then n, seen[u.guid] = n + 1, true end
+  end
+  for _, o in ipairs(s.others or {}) do
+    if not seen[o.guid] and (o.x - x) ^ 2 + (o.y - y) ^ 2 < within ^ 2 then n = n + 1 end
   end
   return n
 end
@@ -172,12 +208,12 @@ local function slot(obs, s, p)
   end
   local r = p.r or P.circle[p.kind]
   local most = P.company[1] + math.floor(chance("company" .. math.floor(p.x) .. ":" .. math.floor(p.y)) * (P.company[2] - P.company[1] + 1))
-  if people(obs, mid.x, mid.y, r + 1.5) >= most then return nil end
+  if people(obs, s, mid.x, mid.y, r + 1.5) >= most then return nil end
   local first = math.floor(roll(obs, s) * SLOTS)
   for i = 0, SLOTS - 1 do
     local a = ((first + i) % SLOTS) * 2 * math.pi / SLOTS
     local x, y, z = wb.walkable(mid.x + r * math.cos(a), mid.y + r * math.sin(a), mid.z, 2)
-    if x and math.abs(z - mid.z) <= 3 and not taken(obs, x, y, z, 1.3) and not (wb.water and wb.water(x, y, z)) and
+    if x and math.abs(z - mid.z) <= 3 and not taken(obs, s, x, y, z, 1.3) and not (wb.water and wb.water(x, y, z)) and
        wb.sight(x, y, z, mid.x, mid.y, math.max(mid.z, z)) ~= false then
       return { kind = p.kind, x = x, y = y, z = z, face = math.atan2(mid.y - y, mid.x - x) }
     end
@@ -189,12 +225,13 @@ end
 local function claim(obs, s, p)
   if s.at and flat(p, s.at) < 6 then return nil end                 -- where we have just been
   if s.bad and s.bad[string.format("%d:%d", p.x, p.y)] then return nil end
-  if p.kind == "chair" then return not taken(obs, p.x, p.y, p.z, 1) and p or nil end
-  if p.kind == "view" or p.kind == "shore" or p.alone then return not taken(obs, p.x, p.y, p.z, 1.5) and p or nil end
+  if p.kind == "chair" then return not taken(obs, s, p.x, p.y, p.z, 1) and p or nil end
+  if p.kind == "view" or p.kind == "shore" or p.alone then return not taken(obs, s, p.x, p.y, p.z, 1.5) and p or nil end
   return slot(obs, s, p)
 end
 
 local function choose(obs, s, base)
+  claims(obs, s)
   local by, sum = places(obs, s, base), 0
   for kind in pairs(by) do sum = sum + (P.weights[kind] or 0) end
   for _ = 1, 6 do
@@ -211,7 +248,7 @@ local function choose(obs, s, base)
     for _ = 1, 3 do
       local p = one_of(obs, s, by[kind])
       local mine = claim(obs, s, p)
-      local n = mine and people(obs, p.x, p.y, 7) or 0
+      local n = mine and people(obs, s, p.x, p.y, 7) or 0
       if mine and (not most or n > most) then best, most = mine, n end
     end
     if best then return best end
@@ -324,7 +361,7 @@ end
 -- ---------------------------------------------------------- there
 
 local function act(obs, s, job)
-  local crowd = people(obs, obs.x, obs.y, 20)
+  local crowd = people(obs, s, obs.x, obs.y, 20)
   s.next = obs.time + math.max(between(obs, s, P.every), crowd * P.each)
   local seen = memory.emotes                                          -- emotes.lua keeps the minute between two
   local last = type(seen) == "table" and seen.last
@@ -397,7 +434,8 @@ local function go(obs, s, job)
       s.job = nil
       return
     end
-    if taken(obs, job.x, job.y, job.z, job.kind == "chair" and 0.8 or 0.7) then return drop(obs, s, job, "taken") end
+    claims(obs, s)
+    if taken(obs, s, job.x, job.y, job.z, job.kind == "chair" and 0.8 or 0.7, job.claimed or obs.time) then return drop(obs, s, job, "taken") end
     return settle(obs, s, job)
   end
   job.time = job.time or math.max(WAY, far * 4)                      -- a walk is two and a half yards a second
@@ -594,10 +632,11 @@ function M.leave()
   if type(s) ~= "table" then return end
   walk_ends(s)
   s.job, s.till = nil, nil
+  if s.told and wb.post then s.told = nil wb.post("hangouts", nil) end
   pace(false)
 end
 
-function M.step(obs)
+local function step(obs)
   local s = state(obs)
   local tick = obs.tick
   if tick - s.tick > GONE then
@@ -695,6 +734,12 @@ function M.step(obs)
   s.job = s.job or choose(obs, s, base)
   if not s.job then s.rest = tick + 80 end
   return s.job ~= nil
+end
+
+function M.step(obs)
+  local busy = step(obs)
+  tell(obs, state(obs))
+  return busy
 end
 
 return M

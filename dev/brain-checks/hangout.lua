@@ -52,7 +52,7 @@ local hangout = include("world/hangout")
 local function observe(c, tick)
   local units = {}
   for _, o in ipairs(crowd) do
-    if o ~= c and o.map == c.map and c.blind ~= o.guid then
+    if o ~= c and o.map == c.map and c.blind ~= o.guid and not c.crowded then
       units[#units + 1] = { guid = o.guid, is_player = true, hostile = o.side ~= c.side, dead = false, x = o.x, y = o.y, z = 0, distance = dist(o, c), unit_flags = 0, moving = o.goal ~= nil, facing = o.facing or 0 }
     end
   end
@@ -145,9 +145,11 @@ wb.walking = function() return me.slow == true end
 wb.name = "somebody"
 wb.is_ours = function() return true end
 wb.player_name = function(guid) return "P" .. guid end
-wb.post = function(_, t) board["p" .. me.guid] = t end
-wb.posters = function() local l = {} for n in pairs(board) do l[#l + 1] = n end return l end
-wb.posted = function(_, n) return board[n] or {} end
+local places_board = {}
+local function on(b) return b == "strolls" and board or places_board end
+wb.post = function(b, t) on(b)["p" .. me.guid] = t end
+wb.posters = function(b) local l = {} for n in pairs(on(b)) do l[#l + 1] = n end table.sort(l) return l end
+wb.posted = function(b, n) return on(b)[n] or {} end
 local bank, inn = { flags = 0x20000, map = 571, entry = 5, x = 50, y = -60, z = 0 }, SERVICES[1]
 SERVICES = { inn, bank, { flags = 0x200000, map = 571, entry = 6, x = -80, y = -70, z = 0 }, { flags = 0x10000, map = 571, entry = 7, x = -90, y = 60, z = 0 } }
 OBJECTS[#OBJECTS + 1] = { guid = "bridge", type = 5, name = "Bridge to Spirit Rise", x = 10, y = 110, z = 0 }
@@ -265,6 +267,28 @@ run(1000, 3 * 60 * 4)
 local settled_there = 0
 for _, c in ipairs(crowd) do if c.memory.hangout.job and dist(c, { x = 0, y = 0 }) > 1 then settled_there = settled_there + 1 end end
 expect(settled_there >= 4, "on ground no route has been over, and with no chair, they find places too", settled_there)
+OBJECTS = kept
+
+-- ---------------------------------------------------------- a crowd so big that ours are not among the units shown
+OBJECTS = { { guid = "fire", type = 8, name = "Bonfire", x = -20, y = 5, z = 0 } }
+people(12, 571, 0, 0)
+places_board = {}
+for _, c in ipairs(crowd) do c.crowded = true end
+local at, here, same = 1000, 0, 0
+local function settled_at(c) local job = c.memory.hangout.job return job and job.here and job.kind ~= "beside" and job.kind ~= "sight" end
+for minute = 1, 30 do
+  at = run(at, 240)
+  for i, c in ipairs(crowd) do
+    if settled_at(c) then
+      if minute == 5 then here = here + 1 end
+      for j = i + 1, #crowd do if settled_at(crowd[j]) and dist(c, crowd[j]) < 0.7 then same = same + 1 end end
+    end
+  end
+end
+expect(here >= 6, "unseen by each other, they have places", here)
+expect(same == 0, "and never two the same, half an hour long", same)
+for _, c in ipairs(crowd) do me, memory = c, c.memory hangout.leave() end
+expect(next(places_board) == nil, "whoever leaves takes its note away")
 OBJECTS = kept
 
 if bad > 0 then error(bad .. " wrong") end
