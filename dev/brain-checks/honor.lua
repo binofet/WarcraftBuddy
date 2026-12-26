@@ -109,6 +109,16 @@ expect(got == "walk" and over == false, "no way there: said and left out", got)
 
 fresh(750) mode = "busy" got = run(200)
 expect(got == "" and over == false, "not free for a walk of our own: no errand", got)
+local asked, described = 0, 0
+opts.shut = function() asked = asked + 1 return false end
+run(200)
+expect(asked == 0, "nor is the ground looked at while it is not free", asked)
+fresh(0) local item = class.item
+class.item = function(e) described = described + 1 return item(e) end
+run(200)
+expect(described == 0, "no honor: no look at what the sellers have", described)
+class.item, purse = item, 750 got = run(200)
+expect(got:find("buy 2", 1, true), "as soon as there is honor: looks, and goes", got)
 fresh(750) mode = "shut" got = run(200)
 expect(got == "" and over == false, "the seller stands in ground that is shut: not gone to", got)
 mode = nil got = run(200)

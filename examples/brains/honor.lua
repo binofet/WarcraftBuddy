@@ -354,19 +354,21 @@ function M.step(obs, o)
   if not rawget(wb, "honor") or obs.dead or obs.ghost or obs.in_combat then return false end
   local s = state()
   if s.trip then return on_the_way(obs, s, o) end
+  local purse = purse_now()
+  if purse <= 0 then return false end          -- most of the newcomers: no look at the sellers for them
   local w = s.wish
   if type(w) ~= "table" or w.map ~= obs.map or w.level ~= obs.level then
     s.wish = nil
-    if wb.honor() then look(obs, s) end          -- nil before we are in the world
+    look(obs, s)
     return false
   end
-  local purse, to, near = nil, nil, nil
+  if obs.free_slots == 0 or o.free and not o.free(obs) then return false end
+  local to, near
   for _, v in ipairs(w) do
-    purse = purse or purse_now()
     local d = v.honor <= purse and (v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2
     if d and (not near or d < near) and not (o.shut and o.shut(obs, { map = w.map, x = v.x, y = v.y, z = v.z })) then to, near = v, d end
   end
-  if not to or obs.free_slots == 0 or o.free and not o.free(obs) then return false end
+  if not to then return false end
   -- Since the look we may have found something better: the same seller once more before the walk.
   local l = { has = {}, next = w.next, held = held_now(obs) }
   weigh(obs, s, l, to.entry)
