@@ -49,6 +49,25 @@ local n, why = open_it(HERE.stops, 2)
 expect(n == 1 and (why == nil or why == "tried a moment ago"), "a boss, two places left: opened", tostring(n) .. " " .. tostring(why))
 expect(open_it(HERE.stops, 0) == 0, "no place at all: not")
 expect(open_it({}, 2) == 0, "no boss of ours, two places left for the quest: not, as before")
+-- A boss as far as we see it, once; another's body thirty yards at most (Arugal, dg4h, 2026-12-26 13:13:27).
+do
+  local went = {}
+  local was = wb.approach
+  wb.approach = function(g) went[#went + 1] = g return true end
+  local function far(stops, tried)
+    went, memory = {}, { looted = tried and { f1 = 1 } or nil } camp.stops = stops
+    local o = { tick = 900, guid = "me", units = { { guid = "f1", entry = 6243, dead = true, lootable = true, distance = 42, x = 42, y = 0, z = 0 } }, free_slots = 9, in_combat = false,
+      x = 0, y = 0, z = 0, items = {}, presses = {}, quests = {} }
+    return camp.loot(o), #went, camp.closed(o, o.units[1])
+  end
+  local got, n, why = far(HERE.stops)
+  expect(got == true and n == 1 and why == nil, "a boss 42 yards off: gone to", tostring(got) .. " " .. n .. " " .. tostring(why))
+  got, n, why = far(HERE.stops, true)
+  expect(got == false and n == 0 and why == "42 yards off", "tried once: not gone back to", tostring(got) .. " " .. n .. " " .. tostring(why))
+  got, n = far({})
+  expect(got == false and n == 0, "no boss of ours: not, as before", tostring(got) .. " " .. n)
+  wb.approach = was
+end
 -- And a place is made for it (room.lua).
 local thrown = {}
 wb.destroy = function(g) thrown[#thrown + 1] = g end
