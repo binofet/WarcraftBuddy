@@ -1,4 +1,5 @@
--- Rounds in the pit (world/pit.lua) and nothing else: for trying them with a few. Between rounds it hangs out.
+-- Rounds in the pit (world/pit.lua) and nothing else: for trying them with a few. Between rounds it stands where it is:
+-- there is no inn near the arena, and hangout.lua would walk to one.
 --
 --   wb ctl <name> brain use lua:/path/to/world/pit_fight.lua
 --   wb ctl <name> brain input round first 60 Saldor Salhal Surzel Surmar     -- to one of them: the bell in sixty seconds
@@ -6,16 +7,13 @@
 memory = memory or {}
 local pit = include("world/pit")
 local referee = include("world/referee")
-local hangout = include("world/hangout")
 local emotes = include("emotes")
 local now
 
 function decide(obs)
   now = obs
   referee.step(obs)
-  if pit.step(obs) then hangout.leave() return end
-  emotes.tick(obs)
-  hangout.step(obs)
+  if not pit.step(obs) then emotes.tick(obs) end
 end
 
 function on_message() end

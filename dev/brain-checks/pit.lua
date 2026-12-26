@@ -87,6 +87,7 @@ expect(math.abs(pit.radius(36) - 36) < 0.01 and pit.radius(99) == 36 and math.ab
 crowd(8)
 run(8)
 expect(all[1].busy == false, "no round: not used", all[1].busy)
+for i = 1, 8 do all[i].goal = { x = MID.x - 900, y = MID.y } end          -- each on a walk of its own when it is called
 call("one", 8, 40)
 run(4 * 39)
 expect(count("ready", 8) == 8 and blows == 0, "eight at their places before the bell, no blow", count("ready", 8) .. " " .. blows)

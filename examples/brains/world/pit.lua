@@ -116,7 +116,9 @@ local function before(obs, p)
   end
   local at = place(p)
   if flat(obs, at) > 3 then
-    if not obs.moving then wb.move_to(at.x, at.y, at.z) end
+    -- At once, and again when it stands short of it. Whoever is called may be on another walk (26 Dec 2026, the first round:
+    -- all four were off to an inn, went on to it, and were out at the bell for not being there).
+    if not p.sent or not obs.moving then p.sent = true wb.move_to(at.x, at.y, at.z) end
     return
   end
   note(p, obs, "ready")
@@ -128,7 +130,7 @@ end
 local function fight(obs, p)
   if obs.ffa ~= true then
     if not p.unmarked then p.unmarked = true wb.log("pit: " .. p.id .. ": the bell, but no free-for-all mark on us: no blow") end
-    if flat(obs, MIDDLE) > FLOOR and not obs.moving then wb.move_to(MIDDLE.x, MIDDLE.y, MIDDLE.z) end
+    if flat(obs, MIDDLE) > FLOOR and (not p.sent or not obs.moving) then p.sent = true wb.move_to(MIDDLE.x, MIDDLE.y, MIDDLE.z) end
     return
   end
   note(p, obs, "in")
