@@ -6321,6 +6321,7 @@ function on_input(text)
     for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
     if here.stops[memory.stop] then memory.run.down[here.stops[memory.stop].boss] = nil end
   elseif spare.order(text) then return      -- gear nobody wears (raid/spare.lua)
+  elseif include("raid/pets").order(text) then return      -- "pets in", "pets out" (raid/pets.lua)
   elseif gift.order(text) then return      -- loot to who can use it (raid/gift.lua)
   else error("unknown input: " .. text) end
 end
