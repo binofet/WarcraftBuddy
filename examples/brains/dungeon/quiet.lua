@@ -112,7 +112,7 @@ function M.step(obs, foes, sleeper, leash, say)
                            foe.distance or 0, field.gap(at, foe), hidden and "out of its sight: it has to come" or "in sight of it: we shoot from there"))
     return at
   end
-  local by, most = 0, type(leash.most) == "number" and leash.most or 0
+  local by, most = 0, type(leash.risky) == "number" and leash.risky or 0
   for _, u in ipairs(others) do if field.gap(u, foe) < 24 then by = by + 1 end end
   by = math.max(by, most)   -- one out of view from here counts too
   if by <= 2 then

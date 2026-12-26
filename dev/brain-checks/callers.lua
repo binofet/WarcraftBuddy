@@ -183,6 +183,15 @@ fight({ foe(SHOOTER, 6223, "Leprous Defender", 28, 0), foe(IDLE, 6223, "Leprous 
       { late = IDLE, leash = { ticks = 19 }, anchor = { x = 0, y = 0, z = 0 }, plan = "hold" })
 expect(not has("falling back") and memory.anchor and memory.anchor.x == 0, "the trail back leads toward them: not fallen back along it",
        table.concat(said, " | ") .. " anchor " .. tostring(memory.anchor and memory.anchor.x))
+-- 1i. Five were seen by it from nearer; from the anchor only two are. The five
+--     count, so we wait on and do not step to and fro (Bixdan, 2026-12-25 21:25).
+for _, seen in ipairs({ false, 5 }) do
+  base({ sight = function() return true end })
+  memory.trail = {}
+  fight({ foe(SHOOTER, 6223, "Leprous Defender", 28, 0), foe(IDLE, 6223, "Leprous Defender", 34, 6, { target = "0000000000000000", in_combat = false }) }, 1,
+        { late = IDLE, leash = { ticks = 300, risky = seen or nil }, anchor = { x = 0, y = 0, z = 0 }, plan = "hold" })
+  expect((memory.phase == "pull") == (seen == 5), seen and "five seen by it before: we wait on" or "one by it and fifty seconds gone: to it", tostring(memory.phase))
+end
 -- 2. A caller on the move toward us is not gone to; one that patrolled before
 --    (far 30 from where first seen) and stands now is (dga, 01:12).
 base()
