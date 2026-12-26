@@ -190,7 +190,13 @@ function M.hand(obs)
   if not wb.trade then return false end
   local t = wb.trade()
   if not t then
-    if memory.hand and wb.trade_last and wb.trade_last() == "complete" then
+    local whole = memory.hand and wb.trade_last and wb.trade_last() == "complete"
+    if memory.hand and memory.hand.potions then   -- mana potions to the healer (share.lua): no water in it
+      include("share").over(whole)
+      memory.hand = nil
+      return false
+    end
+    if whole then
       local f = memory.funding
       if type(f) == "table" and f.gold and memory.hand.with == f.guid then
         wb.log(string.format("gold: %d c to %s", f.amount or 0, f.name or "?"))
@@ -241,6 +247,7 @@ function M.hand(obs)
     if not t.we_accepted and obs.tick - h.since > 4 and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
     return true
   end
+  if include("share").put(obs, t, h) then return true end
   if h.asked and obs.class == MAGE then
     -- Two stacks of the best water they can drink, by item id.
     local id = water_for(m.level and m.level > 0 and m.level or obs.level)
@@ -258,6 +265,10 @@ function M.hand(obs)
     if not t.we_accepted and obs.tick - h.since > 4 and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
     if h.put > 0 and not h.said then h.said = true wb.log(string.format("water: %d stacks to %s", h.put, m.name or "?")) end
     return true
+  end
+  -- Mana potions handed to us are no water (share.lua): we may ask for that all the same.
+  for _, i in ipairs(type(t.their_items) == "table" and t.their_items or {}) do
+    for _, d in ipairs(M.MANA_POTIONS) do if d[2] == i.entry then h.potions = true end end
   end
   -- Ours to take: we put nothing, and accept once they have.
   if t.they_accepted then h.they = true end
@@ -718,18 +729,24 @@ end
 -- Degmir ran dry three times on 2026-12-23 with "no mana potion to drink";
 -- the party earns its own, so it buys them on the way like water.
 local MANA_POTIONS = { { 49, 13444 }, { 41, 13443 }, { 31, 6149 }, { 22, 3827 }, { 14, 3385 }, { 5, 2455 } }
-local function potions(obs)
+M.MANA_POTIONS = MANA_POTIONS
+local function potions(obs, list)
   local n = 0
   for _, item in ipairs(holdings(obs)) do
     local info = item.use_spell and (item.required_level or 0) <= obs.level and wb.item(item.entry)
     if info and info.class == 0 and info.subclass == 1 then
       local f = wb.spell(item.use_spell)
-      for i = 1, 3 do if f and f.effects and f.effects[i] == 30 then n = n + (item.count or 1) break end end
+      for i = 1, 3 do if f and f.effects and f.effects[i] == 30 then
+        n = n + (item.count or 1)
+        if list then list[#list + 1] = { guid = item.guid, count = item.count or 1, level = item.required_level or 0 } end
+        break
+      end end
     end
   end
   return n
 end
 M.potion_count = potions
+function M.potion_list(obs) local list = {} potions(obs, list) return list end
 
 -- Copper water leaves in the purse: 5000 while we want mana potions and have
 -- none, or have a level to train; else nil.
