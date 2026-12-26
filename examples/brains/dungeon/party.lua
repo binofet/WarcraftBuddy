@@ -8307,7 +8307,7 @@ function decide(obs)
     end
   end
   -- Loot rolls are answered every tick, whatever else we do.
-  -- With the bags nearly full, pass: room is kept for water, arrows and what sells.
+  -- With the bags full, pass; room is made first (room.lua).
   local function pass(roll)
     wb.roll(roll.source, roll.slot, "pass")
     wb.log("roll: pass on " .. (wb.item_name(roll.item) or tostring(roll.item)) .. ", bags full")
@@ -8316,9 +8316,8 @@ function decide(obs)
   if not party.raid then include("ponder").hold(obs) end   -- each after a time of its own, and none in a fight
   if camp.keep_all then   -- a raid's five: a blue or better is rolled for, and room made for it (room.lua)
     include("room").rolls(obs, camp.holdings(obs), camp.drink, pass)
-  elseif obs.free_slots < 3 and memory.rolls then
-    for _, roll in ipairs(memory.rolls) do pass(roll) end
-    memory.rolls = {}
+  else
+    include("room").five(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, pass)
   end
   if combat.rolls then combat.rolls(obs) end
   -- A sale by hand of ours first: camp.hand takes any trade the other side
