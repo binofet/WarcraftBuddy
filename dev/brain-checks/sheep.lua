@@ -83,7 +83,7 @@ expect(line ~= nil and string.find(line, "Defias", 1, true) ~= nil, "the choice 
 -- The mage beside the sheep: no Frost Nova, nor any other blow at all around,
 -- within fifteen yards of it; farther off, nothing held back. (dga, the
 -- Stockade, 10:03: a Frost Nova a second after the Polymorph woke the sheep.)
-local function mage_beside(sheep_yards)
+local function mage_beside(sheep_yards, awake, caster)
   said, kept, sheep = {}, nil, {}
   for k in pairs(inc) do inc[k] = nil end
   wb.name = "Degzan"
@@ -94,7 +94,7 @@ local function mage_beside(sheep_yards)
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
   memory.woke, memory.inside = "used", true
   local SHEEP, FOE, LEAD = "F130000600000011", "F130000600000012", "0000000000000401"
-  sheep[SHEEP] = true
+  sheep[SHEEP] = not awake or nil
   for tick = 1, 12 do
     local t = tick + 2000
     local o = { tick = t, time = t / 4, guid = "0000000000000402", map = 36, x = 0, y = 0, z = 0, facing = 0,
@@ -107,6 +107,11 @@ local function mage_beside(sheep_yards)
                    x = 20, y = 0, z = 0, distance = 20, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0, target = LEAD }
     o.units[3] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 20, y = 1, z = 0, distance = 20,
                    health = 900, max_health = 900 }
+    if caster == "self" then o.casting_spell, o.cast_remaining = 118, 1 end
+    if caster == "other" then
+      o.units[4] = { guid = "0000000000000403", name = "Degvar", class = 8, is_player = true, hostile = false, dead = false, x = 5, y = 1, z = 0,
+                     distance = 5, health = 900, max_health = 900, target = SHEEP, casting_spell = 118, cast_remaining = 1 }
+    end
     o.party[1] = { name = "Degdan", guid = LEAD, unit = 3, in_view = true, online = true, distance = 20, x = 20, y = 1, z = 0,
                    health = 900, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 25, dead = false }
     memory.now = o.time
@@ -120,5 +125,15 @@ local nova, blast = mage_beside(6)
 expect(nova and blast, "the sheep 6 yards off: Frost Nova and Arcane Explosion held back", tostring(nova) .. " " .. tostring(blast))
 nova, blast = mage_beside(25)
 expect(not nova and not blast, "the sheep 25 yards off: nothing held back", tostring(nova) .. " " .. tostring(blast))
+
+-- Named for sleep and awake (immune, or not yet cast at): nothing is held back
+-- for it. (dg5h, the Slave Pens, 2026-12-26 05:52:46: no Thunder Clap and no
+-- Cleave for a Greater Bogstrok twice immune, up to ten on the tank.)
+nova, blast = mage_beside(6, true)
+expect(not nova and not blast, "named for sleep but awake: nothing held back", tostring(nova) .. " " .. tostring(blast))
+nova, blast = mage_beside(6, true, "other")
+expect(nova and blast, "one of ours casting Polymorph on it: held back", tostring(nova) .. " " .. tostring(blast))
+nova, blast = mage_beside(6, true, "self")
+expect(nova and blast, "our own Polymorph on its way: held back", tostring(nova) .. " " .. tostring(blast))
 
 if bad > 0 then error("failed: " .. bad) end
