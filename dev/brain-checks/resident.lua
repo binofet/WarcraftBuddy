@@ -1204,6 +1204,45 @@ do
   inc.life.decide, wb.services, wb.creature, wb.kept, wb.keep = real_life, real_services, real_creature, real_kept, real_keep
 end
 
+-- Converted (the owner, 26 Dec): what was brought along is written once, and not for those who always were residents.
+do
+  local kept, keep, honor, log, shown = rawget(wb, "kept"), rawget(wb, "keep"), rawget(wb, "honor"), rawget(wb, "log"), memory.shown
+  local file, writes, said, h = { mount = { x = 1 }, resident = { other = 5 } }, 0, {}, nil
+  rawset(wb, "kept", function() return file end)
+  rawset(wb, "keep", function(k) file = k writes = writes + 1 return true end)
+  rawset(wb, "log", function(t) if string.find(t, "converted", 1, true) then said[#said + 1] = t end end)
+  local n = 900000
+  memory.resident = memory.resident or {}
+  local function live(times) for _ = 1, times do n = n + 1 local o = at(n, INN.x, INN.y, { keeper }) o.level, o.money, o.z = 50, 0, INN.z decide(o) end end
+  local function mine() return type(file.resident) == "table" and file.resident.converted or nil end
+  memory.resident.converted_done = nil
+  live(3)
+  expect(mine() == nil and #said == 0, "one who always was a resident: nothing written", #said)
+  expect(not pcall(on_input, "converted") and mine() == nil, "without a date: refused", "taken")
+  on_input("converted 1798304625")
+  local c = mine()
+  expect(c and c.level == 50 and c.money == 0 and c.at == 1798304625 and c.clock == math.floor(n / 4) and c.kills == nil and file.mount.x == 1 and file.resident.other == 5, "converted on a client without wb.honor: the moment is written, the rest of the file stands", c and tostring(c.kills))
+  expect(type(file.lineage) == "table" and file.lineage.life and file.lineage.life.converted == c.at or memory.lineage.rec.life.converted == c.at, "and its life's record says so: no parent yet", "no")
+  local at_first = c.at
+  live(3)
+  -- A new client: not in the world yet (nil), then it can say.
+  rawset(wb, "honor", function() return h end)
+  memory.resident.converted_done = nil
+  live(2)
+  expect(mine().kills == nil, "asked before it can say: nothing yet", tostring(mine().kills))
+  h = { honor = 75000, kills = 1200, arena = 0, earned = 0 }
+  live(2)
+  expect(mine().kills == 1200 and mine().honor == 75000 and mine().at == at_first and mine().counted > at_first, "and then its kills and honor, with their own moment", tostring(mine().kills))
+  h = { honor = 75000, kills = 1300, arena = 0, earned = 0 }
+
+  on_input("converted 1798399999")
+  memory.resident.converted_done = nil
+  live(3)
+  expect(mine().kills == 1200 and mine().at == at_first, "said twice, or after a restart: the first word stands", mine().kills)
+  rawset(wb, "kept", kept) rawset(wb, "keep", keep) rawset(wb, "honor", honor) rawset(wb, "log", log)
+  memory.shown = shown
+end
+
 -- Held as a half by another policy: include("resident") hands back the same four.
 expect(type(as_half) == "table" and as_half.decide == decide and as_half.on_input == on_input
        and as_half.on_invite == on_invite and as_half.on_message == on_message,
