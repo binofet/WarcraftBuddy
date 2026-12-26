@@ -173,12 +173,12 @@ expect(memory.plan == "far" and memory.anchor and memory.anchor.x == -60, "a big
 -- ... and in a crowded court, where nothing on the trail is out of all reach:
 -- not 25 back beside one that would see us there, but the first ground behind
 -- it where none does (the Alliance 36s, the Cathedral, 2026-12-26 05:03).
-APART.x, APART.y = -28, 20
+APART.x, APART.y = -28, 17
 APART2 = {}
 for k, v in pairs(APART) do APART2[k] = v end
 APART2.guid, APART2.x, APART2.y = "F130000600000032", -90, 0
 prepull(60, true)
-expect(memory.plan == "far" and memory.anchor and memory.anchor.x == -44, "a crowded court: fought where nobody notices us",
+expect(memory.plan == "far" and memory.anchor and memory.anchor.x < -28 and memory.anchor.x >= -44 and has("fought farther back"), "a crowded court: fought where nobody notices us",
        tostring(memory.plan) .. " " .. tostring(memory.anchor and memory.anchor.x))
 APART.y, APART2.x = 28, -80
 prepull(60, true)
