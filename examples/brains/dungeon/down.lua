@@ -26,6 +26,11 @@ local M = {}
 local LAUNCH, GRAVITY = 7.955547, 19.291105
 local STEP = 3    -- yards between two places asked about: the walking map's own cells are finer, a person's step wider than none
 local AIM = 16    -- directions of a jump
+-- The walking map lies over the ground: on that cap 62.4 where we stood at
+-- 61.9, and 59.6 to our 59.0 at its edge. Looked from there a rim was clear
+-- that the client then found "in the way, 1.9 yd along" (15:58:30 to 15:59:07,
+-- two of three refused at every jump).
+local OVER = 0.6
 
 -- How far a jump carries over the ground that lands `drop` yards lower.
 local function carry(drop, speed)
@@ -47,24 +52,27 @@ end
 
 local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
--- The jumps from `a` with clear air, the shortest first, put on the list.
-local function from_here(obs, d, a)
+-- The jumps from `a` with clear air, the shortest each way, put on the list
+-- (`first`: at its head, we stand there). True: there is one.
+local function from_here(obs, d, a, first)
   local speed = (obs.run_speed or 0) > 0 and obs.run_speed or 7
-  local reach = carry(a.z - d.goal.z, speed)
+  local reach, had, put = carry(a.z - d.goal.z, speed), {}, 0
   for far = STEP, reach, STEP do
     for k = 0, AIM - 1 do
       local t = k * 2 * math.pi / AIM
-      local x, y, z = wb.walkable(a.x + far * math.cos(t), a.y + far * math.sin(t), d.goal.z)
+      local x, y, z
+      if not had[k] then x, y, z = wb.walkable(a.x + far * math.cos(t), a.y + far * math.sin(t), d.goal.z) end
       if x then
         local b = { x = x, y = y, z = z }
         local over = flat(a, b)
         if a.z - z > STEP and over >= 0.5 and over < carry(a.z - z, speed) and clear(a, b) then
-          d.ways[#d.ways + 1] = { from = a, to = b }
-          return
+          had[k], put = true, put + 1
+          table.insert(d.ways, first and put or #d.ways + 1, { from = a, to = b, here = first })
         end
       end
     end
   end
+  return put > 0
 end
 
 -- The places of one ring about where we stood, `n` steps out.
@@ -93,7 +101,7 @@ local function search(obs, d)
   local x, y, z = wb.walkable(p.x, p.y, d.high, STEP + d.n * STEP / 2)   -- it may slope as we go out
   if x and flat({ x = x, y = y }, p) <= STEP / 2 and z - d.goal.z > STEP then
     d.found = true
-    from_here(obs, d, { x = x, y = y, z = z })
+    from_here(obs, d, { x = x, y = y, z = z - OVER })
   end
   return true
 end
@@ -191,6 +199,12 @@ function M.step(obs, use)
     return true
   end
   if obs.moving then return true end
+  -- Looked at anew from where we really came to stand.
+  if not w.here and (flat(w.from, obs) > 0.1 or math.abs(w.from.z - obs.z) > 0.1) then
+    table.remove(d.ways, 1)
+    from_here(obs, d, { x = obs.x, y = obs.y, z = obs.z }, true)
+    return true
+  end
   local ok, why = jump.leap(obs, w.to)
   if ok then
     d.jumped = true
