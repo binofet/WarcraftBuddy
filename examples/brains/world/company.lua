@@ -170,7 +170,9 @@ local function over(obs, why, won)
   local co = c.co
   c.co, c.look_at = nil, obs.tick + LOOK
   if not co then return end
-  if not won then c.rest = obs.tick + (why == "too late" and REST_LATE or REST) end
+  -- Asked in vain, nobody has walked a step for it: free for the next call at once. (Three of the
+  -- first five for the Deadmines, 25 Dec, would have rested half an hour for the fourth's "no".)
+  if not won and why ~= "too few said yes" and why ~= "no answer" then c.rest = obs.tick + (why == "too late" and REST_LATE or REST) end
   wb.log(string.format("company: over for quest %d after %.0f s, %s", co.quest, (obs.tick - co.at) / 4, why))
   if #(obs.party or {}) > 0 then wb.leave_party() end
 end
@@ -228,6 +230,10 @@ local function call(obs, c, id, list)
     co.members[e.name] = { class = e.class, level = e.level, role = part(w, e.class) }
     names[#names + 1] = e.name
     tell(co, e.name, "call", string.format("%d %d", id, (co.till - obs.tick) / 4))
+  end
+  if w.dungeon then                                  -- all five or none: who else could be asked
+    co.spare = {}
+    for _, e in ipairs(list) do if not e.taken then co.spare[#co.spare + 1] = { name = e.name, class = e.class, level = e.level } end end
   end
   wb.log(string.format("company: calling %s for %s (quest %d)", table.concat(names, ", "), w.name, id))
 end
@@ -356,8 +362,23 @@ local function tend(obs, co)
   if co.phase == "call" then
     local waiting = false
     for _, m in pairs(co.members) do if not m.yes then waiting = true end end
-    if waiting and obs.tick - co.at < ANSWERS then return end
+    if waiting and obs.tick - (co.asked_at or co.at) < ANSWERS then return end
     for name, m in pairs(co.members) do if not m.yes then tell(co, name, "off", "lost no answer") co.members[name] = nil end end
+    -- Somebody said no: the next of the kind that is wanting.
+    local n, has = 0, {}
+    for _, m in pairs(co.members) do n = n + 1 has[m.role] = true end
+    if type(co.spare) == "table" and n < MOST then
+      local want = not has.tank and "tank" or not has.healer and "healer" or "any"
+      for i, e in ipairs(co.spare) do
+        if want == "any" or part(w, e.class) == want then
+          table.remove(co.spare, i)
+          co.members[e.name], co.asked_at = { class = e.class, level = e.level, role = part(w, e.class) }, obs.tick
+          tell(co, e.name, "call", string.format("%d %d", co.quest, (co.till - obs.tick) / 4))
+          wb.log("company: calling " .. e.name .. " in place of one who did not come")
+          return
+        end
+      end
+    end
     if not enough(co, going) then
       -- Asked in vain: nobody has walked a step for it, so the next look asks again.
       tell_all(co, "off", "lost too few said yes")

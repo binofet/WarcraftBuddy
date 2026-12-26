@@ -260,6 +260,25 @@ for _, near_calls in ipairs({ false, true }) do
   local r = tostring(runs[1])
   expect(#runs == 5 and r:find("bob fay", 1, true) and not r:find(" ann", 1, true), "two priests, " .. (near_calls and "the guest waiting longest" or "the guest nearer") .. ": the holder goes", r)
 end
+-- One says no: the next is asked; with no other left nobody rests for it.
+local function refuses(c)
+  enter(c)
+  local real = c.inc.company.heard
+  c.inc.company.heard = function(p, text)
+    if text:find("^company call") then c.wb.tell(p, "company no " .. text:match("^company call (%S+)") .. " busy") return true end
+    return real(p, text)
+  end
+end
+deadmines(function(l) five("Fay", 9, -9000, 1000) refuses(l[4]) end)
+local r = tostring(runs[1])
+expect(#runs == 5 and r:find("fay", 1, true) and not r:find("dot", 1, true), "one says no: the sixth is asked in its place", r)
+l = deadmines(function(l) refuses(l[4]) end)
+local resting, called = 0, 0
+for _, c in ipairs(l) do
+  if c.memory.company.rest then resting = resting + 1 end
+  for _, s in ipairs(c.said) do if s:find("company: calling", 1, true) then called = called + 1 end end
+end
+expect(#runs == 0 and resting == 0 and called > 1, "no sixth: no run, nobody rests for it, and it is tried again", #runs .. " " .. resting .. " " .. called)
 -- One free for two boards is on both, and called once.
 world()
 ann = add("Ann", 5, 21, -10600, 1200) ann.memory.company = { posted = 256 }
