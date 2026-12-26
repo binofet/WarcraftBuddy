@@ -5675,6 +5675,19 @@ local function to_far(obs, why)
     -- Wailing Caverns 2026-12-25 00:21-00:34: the priest died three times
     -- 47 to 60 yards from a leader who stood "waiting: baxbel far").
     local patience = here and obs.map ~= here.map and 80 or 480
+    -- One that comes nearer does not stay: the wait begins anew with each yard,
+    -- till we have set out ourselves. (dg5a, the Slave Pens, 2026-12-26: the
+    -- tank back at the entrance 14:04:41, the four on their way, 605 yards and
+    -- then 311; two minutes on it went to them alone, and four Bogstroks that
+    -- stood between killed it at 14:08:22.)
+    if not fw.went and m and m.x then
+      if type(fw.least) ~= "table" then fw.least = {} end
+      local d, least = field.gap(obs, m), fw.least[far]
+      if type(least) ~= "number" or d < least - 1 then
+        if least then fw.tick = obs.tick end
+        fw.least[far] = d
+      end
+    end
     -- Set down at the door before the others, we stay there: they are set
     -- down too, or come (dg5h before the Slave Pens, 2026-12-26 04:27:16:
     -- "ourmir has stayed 4186 yards off for twenty seconds: going to them",
@@ -5688,7 +5701,7 @@ local function to_far(obs, why)
     if not far_off and obs.tick - memory.far_wait.tick > patience and m and m.x and not near(obs, m, 6) then
       local fw = memory.far_wait
       if not fw.said then
-        fw.said = true
+        fw.said, fw.went = true, true
         count("went_to_far")
         say(obs, string.format("%s has stayed %.0f yards off for %s: going to them", far, field.gap(obs, m),
                                patience == 480 and "two minutes" or "twenty seconds"))
