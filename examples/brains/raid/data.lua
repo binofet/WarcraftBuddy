@@ -330,7 +330,9 @@ M.instances = {
         -- The three whose twenty yards cover where those who mend and cast stand, all beyond his Blast Wave: each
         -- a rogue's for the whole fight. They come back within two minutes, and with them on a Frostbolt took
         -- 4.5 s and not 2.5, a Flash of Light 2.6 and not 1.45 (25 Dec 19:05, down to 38%).
-        quiet = { { x = -7620, y = -1076 }, { x = -7628, y = -1095 }, { x = -7596, y = -1080 } },
+        -- Where the three stand: off his Blast Wave, and in sight and reach of theirs (the first two of
+        -- -7620 -1076, -7628 -1095 and -7638 -1081, the third of -7596 -1080).
+        quiet = { { x = -7624, y = -1087 }, { x = -7628, y = -1082 }, { x = -7596, y = -1094 } },
         -- His tank has the room's north-west corner at its back (he throws it off, and half his anger is gone
         -- with it), sixty yards from where he stands: east of him are eight more, and fought at his own place they
         -- came as well, 90,000 of fire in fifteen seconds (20:58). The raid south of him, off his cleave and his
