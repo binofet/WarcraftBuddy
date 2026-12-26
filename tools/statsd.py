@@ -157,6 +157,19 @@ def felled(r, hand):
     return out
 
 
+def close_by_hand(runs, hand):
+    """A party sent home by the stone after its last boss leaves no "run end" line. The hand-kept file names such a run
+    under `closed`, by dungeon, group, leader and start; it then ends at its last boss. Deaths and wipes stay what the log
+    shows: a run with a death in it is never made clean here. Such a run counts, but its time does not: it lacks the way out."""
+    for c in (hand or {}).get('closed', []):
+        t0 = time.mktime(time.strptime(c['started'], '%Y-%m-%d %H:%M:%S'))
+        for r in runs:
+            if (r['instance'], r['grp'], r['leader']) != (c['dungeon'], c['group'], c['leader']) or abs(r['start'] - t0) >= 2 or r.get('end') or not r['bosses']: continue
+            r['end'] = r['bosses'][-1][0]; r['by_hand'] = True
+            r['stats'] = {'deaths': float(max(r['dead'], sum(f[4] for f in r['fights']))), 'wipes': float(c.get('wipes', 0))}
+    return runs
+
+
 def side_of(grp):
     return 'horde' if grp.endswith('h') else 'alliance'
 
@@ -204,7 +217,7 @@ def mastery(runs, inst, hand):
         secs = st.get('seconds') or r['end'] - r['start']; who = 'Five of the raid' if r['grp'] == 'raid' else GROUPS[r['grp']][0]
         d['clean'] += 1; d['status'] = 'mastered'
         if d['mastered_at'] is None or r['end'] < d['mastered_at']: d['mastered_at'], d['by'] = r['end'], who
-        if d['best_s'] is None or secs < d['best_s']: d['best_s'], d['best_at'], d['best_by'] = secs, r['end'], who
+        if not r.get('by_hand') and (d['best_s'] is None or secs < d['best_s']): d['best_s'], d['best_at'], d['best_by'] = secs, r['end'], who
     for h in (hand or {}).get('rows', []):
         if not h.get('dungeon'): continue
         d = row(h['dungeon']); d['note'] = h.get('note'); d['film'] = bool(h.get('film')); d['levels'] = d['levels'] or h.get('levels')
@@ -258,8 +271,10 @@ def dungeon_summary(runs):
         d = by.setdefault((r['instance'], r['grp']), {'dungeon': r['instance'], 'grp': r['grp'], 'runs': 0, 'ended': 0, 'times': [], 'full': [], 'bosses': [], 'deaths': [], 'wipes': 0, 'last': 0})
         d['runs'] += 1; d['last'] = max(d['last'], r['start']); d['bosses'].append(len(r['bosses']))
         if r.get('end'):
-            d['ended'] += 1; d['times'].append(st.get('seconds') or r['end'] - r['start'])
-            d['full'].append((-len({n.split(' (seen by')[0] for _, n in r['bosses']}), d['times'][-1]))
+            d['ended'] += 1
+            if not r.get('by_hand'):
+                d['times'].append(st.get('seconds') or r['end'] - r['start'])
+                d['full'].append((-len({n.split(' (seen by')[0] for _, n in r['bosses']}), d['times'][-1]))
             d['deaths'].append(st.get('deaths', r['dead'])); d['wipes'] += int(st.get('wipes', 0) or 0)
         for ts, name in r['bosses']:
             name = name.split(' (seen by')[0]
@@ -671,7 +686,7 @@ class Collector:
     def dungeon_runs(self):
         out = [r for r in self.runs('dg') if not restart(r)]
         for r in out: r['instance'] = INSTANCES.get(r['instance'], r['instance'])      # a key first seen before its row was known
-        return out
+        return close_by_hand(out, self.hand())
 
     def nm(self, s):
         if not s: return s
