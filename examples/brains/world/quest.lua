@@ -849,7 +849,11 @@ end
 -- one or two, higher for each one won. See M.fought.
 local function nerve(obs)
   local q = store()
-  if q.nerve_level ~= obs.level then q.nerve, q.nerve_level = math.max(q.nerve or 1, memory.genes and memory.genes.nerve or 0.9), obs.level end
+  if q.nerve_level ~= obs.level then
+    -- An heir begins with its own number, a timid one timid; anybody else with 1. A new level forgets losses up to that number.
+    local own = memory.genes and memory.genes.nerve
+    q.nerve, q.nerve_level = math.max(q.nerve or own or 1, own or 0.9), obs.level
+  end
   return q.nerve
 end
 
