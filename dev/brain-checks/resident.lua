@@ -566,6 +566,9 @@ do
   wait(kind.homebody, 12)
   expect(first and string.find(first, "no lesson or no pole, Innkeeper", 1, true) and said and string.find(said, "no water by it, Innkeeper", 1, true),
          "not fished: the log says why and at which inn", tostring(first) .. " / " .. tostring(said))
+  memory.fishing = { hobby = { spot = {}, able = true } }
+  wait(kind.homebody, 12)
+  expect(said and string.find(said, "water by it, but not now, Innkeeper", 1, true), "able, and still not fished (an enemy near, full bags): said as that", said)
   -- Well again half way to the teacher: the errand is left.
   memory.fishing, taught = { hobby = { spot = {}, able = false } }, 0
   fish.lesson = function() return true end

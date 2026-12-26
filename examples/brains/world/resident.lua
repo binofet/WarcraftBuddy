@@ -750,7 +750,7 @@ local function pastime(obs, c, away, home)
   c.fishing = fishing.may(obs, o) and fishing.hobby(obs, o) or nil
   local water = type(memory.fishing) == "table" and memory.fishing.hobby
   if type(water) == "table" and not c.fishing then
-    c.dry = water.none and "no water by it" or water.spot and "no lesson or no pole" or c.dry
+    c.dry = water.none and "no water by it" or water.spot and (water.able == false and "no lesson or no pole" or c.dry or "water by it, but not now") or c.dry
     if water.spot and not water.able and fishing.lesson(obs, lesson) then c.lesson = true return true end
   end
   if c.fishing then c.fished = (c.fished or 0) + 1 end
