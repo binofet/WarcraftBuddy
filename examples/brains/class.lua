@@ -1972,8 +1972,14 @@ upkeep_due = function()
   return false
 end
 
--- Out of a fight: bring the class pet out, back to life, or (a hunter with none) go and tame one.
-local function pet_up()
+-- Out of a fight: bring the class pet out or back to life.
+-- `tame`: a hunter with none tames one, in sight or up to TAME_WALK yards off.
+-- Only the pet errand asks for that, which a policy calls when there is time
+-- for it; the upkeep between fights never does (Sevsyn and Paxsyn, home from a
+-- dungeon, 26 Dec 04:00:42 and 04:04:06: off alone to beasts 206 and 208 yards
+-- away within four seconds, before food, vendor or smith; and a tame is a
+-- minute's fight, Paxsyn left at 1,235 of 4,233 health).
+local function pet_up(tame)
   -- A hunter goes on in a fight: the beast it is taming is hitting it.
   if not wb.pet or (obs.in_combat and obs.class ~= 3) then return false end
   local pet = wb.pet()
@@ -2036,6 +2042,7 @@ local function pet_up()
     if not lately("revived", 240) and obs.tick - memory.petless > 12 and press("Revive Pet", nil, "revived") then return true end
   end
   -- Called and revived, and still nothing: there is no pet. Tame the nearest beast.
+  if not tame then return false end
   if (obs.tick - memory.petless < 60 and not memory.no_pet) or not c.known("Tame Beast") then return false end
   -- Not inside a dungeon or a raid: its beasts are in packs, and the walk to
   -- one leaves the party (Oulsyn in Hellfire Ramparts, 25 Dec 09:28 to 09:39:
@@ -2278,7 +2285,7 @@ function M.pet_errand(o)
   elseif c.free then
     -- No pet to call, and nothing to tame or walk to: not busy. It said so for
     -- three minutes all the same, and a party waited at a door for it.
-    if not pet_up() and memory.no_pet and not obs.moving and not lately("beast_walk", 80) then return false end
+    if not pet_up(true) and memory.no_pet and not obs.moving and not lately("beast_walk", 80) then return false end
   end
   return true
 end
