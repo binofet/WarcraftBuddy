@@ -15,8 +15,8 @@
 --   ground.stop("why")                                  -- given up by the caller; it still dresses first
 --   ground.last()                                       -- of the last way: done, why, dead, deaths, seconds (undressed), won (yards, one for each
 --                                                       -- death), wear (what the most worn piece lost, as a share), broken (a piece's name)
--- step() is false while the tick is the caller's: a fight while dressed, or a
--- player on us. It never heals nor strikes. Dead on such a way it releases at
+-- step() is false while the tick is the caller's: a fight while dressed, a
+-- player on us, or a ghost whose body is not known. It never heals nor strikes. Dead on such a way it releases at
 -- once, for a healer near too: in a party that is the leader's word, given
 -- once for the whole stretch.
 --
@@ -356,9 +356,19 @@ local function dead(obs, g)
     return
   end
   local body = obs.corpse
-  if not body or not body.same_map then
-    if obs.moving then wb.stop() end
-    return
+  if body and not body.same_map then
+    close(obs, g, "our body is on another map", false)
+    over(obs, g)
+    return false
+  end
+  -- None shown to us: the server has not said yet where it lies, or there is
+  -- none. Said once a death, and the tick is the caller's until it is shown.
+  if not body then
+    if not g.no_body then
+      g.no_body = true
+      say("a ghost, and no body known: the caller's until there is one")
+    end
+    return false
   end
   -- Chosen once there: from the graveyard nothing about the body is shown to
   -- us. And looked at once more when the wait is over.
@@ -390,8 +400,8 @@ function M.step(obs)
     for _, i in ipairs(items(obs)) do if i.worn and (i.max_durability or 0) > 0 then g.was[i.guid] = i.durability or 0 end end
     if next(g.was) then keep(g) end
   end
-  if obs.dead or obs.ghost then dead(obs, g) return true end
-  if g.fell then g.fell, g.rise, g.looked, g.go = nil, nil, nil, nil end
+  if obs.dead or obs.ghost then return dead(obs, g) ~= false end
+  if g.fell then g.fell, g.rise, g.looked, g.go, g.no_body = nil, nil, nil, nil, nil end
   if player_on(obs) then
     dress(obs, g, true)
     return false
