@@ -64,8 +64,8 @@ expect(#votes == 1 and votes[1].tick >= 200 and votes[1].tick < 240, "a fight th
 base(2, false) tick(2, 1) offer(0)
 for t = 2, 241 do tick(2, t) end
 expect(#votes == 1, "an item never described: answered within the minute too", #votes)
-base(2) tick(2, 1, false, 1) offer(0)
-for t = 2, 70 do tick(2, t, false, 1) end
+base(2) tick(2, 1, false, 0) offer(0)
+for t = 2, 70 do tick(2, t, false, 0) end
 expect(#votes == 1 and votes[1].vote == "pass" and votes[1].tick >= 14, "bags full: passed on, after a time too", votes[1] and votes[1].vote .. " " .. votes[1].tick)
 base(2) memory.rolls_later = "x" memory.rolls_until = {} tick(2, 1) offer(0)
 local ok, err = pcall(function() for t = 2, 70 do tick(2, t) end end)

@@ -83,5 +83,5 @@ expect(#votes == 1 and votes[1] ~= "pass", "its facts come after two seconds: wa
 run("Hoxdan", 0, FULL, {}, 60)
 expect(#thrown == 0, "no drop: nothing thrown away", t())
 run("Degdan", 1, FULL, { BLUE }, 70)   -- after a time of its own (ponder.lua)
-expect(v() == "pass", "a party of our own: as before", v())
+expect(#votes == 1 and v() ~= "pass", "a party of our own, one slot free: rolled for (five_room.lua)", v())
 if bad > 0 then error("failed: " .. bad) end
