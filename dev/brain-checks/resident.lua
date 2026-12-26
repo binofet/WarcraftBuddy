@@ -330,6 +330,25 @@ do
     expect(worked == 1 and steps == had + 1, "an alchemist in broken gear works; with full bags as well it does not", worked .. " " .. steps - had)
     memory.errands, memory.bags_full, steps, lifes = was, bags, had, lived
   end
+  -- One who fishes: in its hour the line has the tick, before life and with no queue joined; else as ever.
+  do
+    local fish = include("fishing")
+    local time, step, skills, had, lived, days_step = fish.time, fish.step, wb.skills, steps, lifes, inc.days.step
+    local lines, queue = 0, nil
+    wb.skills = function() return {} end
+    fish.step = function() lines = lines + 1 return true end
+    inc.days.step = function(_, _, ok) queue = ok return false end
+    fish.time = function() return true, 900 end
+    tick(6106, 3600)
+    local q1, l1, n1 = queue, lifes, lines
+    tick(6106, 3600, function(o) o.in_combat = true end)
+    local n2 = lines
+    fish.time = function() return false end
+    tick(6106, 3600)
+    expect(n1 == 1 and l1 == lived and q1 == false and n2 == 1 and lines == 1 and queue == true, "one who fishes: its hour goes to the line, no queue; a fight and the other hour as ever",
+           n1 .. " " .. l1 - lived .. " " .. tostring(q1) .. " " .. n2 .. " " .. lines .. " " .. tostring(queue))
+    fish.time, fish.step, wb.skills, steps, lifes, inc.days.step = time, step, skills, had, lived, days_step
+  end
   -- Battlegrounds: held in the half hour and just before it, for one switched on; not otherwise.
   local fits
   inc.days.step = function(_, _, f) fits = f return false end

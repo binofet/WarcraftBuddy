@@ -366,6 +366,7 @@ end
 function decide(obs)
   recall()
   memory.now = obs.time
+  if artisan and artisan.guard then artisan.guard(obs) end      -- the fishing pole is no weapon
   if memory.resting then return end
   -- Held by hand: no move of our own for a while. Rolls are still answered,
   -- what attacks us is still fought, and a healer still heals.

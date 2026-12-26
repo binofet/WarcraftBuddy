@@ -127,6 +127,8 @@ check "artisan: gathering, switched off, within skill, safe, experience kept" "$
 check "artisan: brews, buys vials, trains, sells greys only, goes for what is lacking" "$here/artisan_work.lua"
 check "artisan: hunts grey creatures for cloth and hides, learns and sews bags" "$here/artisan_hunt.lua"
 check "an artisan dives for a plant: from the shore, one a dive, up at half the breath" "$here/artisan_dive.lua"
+check "the camera is told of a plant ahead of time, and it is taken back" "$here/artisan_show.lua"
+check "fishing: lesson, pole, a place at the water, the bite; the weapon back for a fight" "$here/fishing.lua"
 check "artisan: its own purse floor and experience allowance, kept over a restart" "$here/artisan_purse.lua"
 check "skinning: the rank we know is the one pressed, no answer is no hide" "$here/skinning.lua"
 check "trades: \"trade alchemist\" learns Herbalism and Alchemy, no skinning; kept over a restart" "$here/trades_alchemist.lua"
