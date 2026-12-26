@@ -16,7 +16,7 @@ local function enter(c)
 end
 local function fresh(c)                 -- a process begun: memory and modules are new, the kept file is not
   c.memory = { life = {} }
-  c.inc = { errands = { sell = function() return false end }, quest = { keep = function() return {} end }, water = { stock = function() return 40 end },
+  c.inc = { errands = { sell = function() return false end, junk = function() return false end }, quest = { keep = function() return {} end }, water = { stock = function() return 40 end },
             ["dungeon/chance"] = { begin = function(names, key) c.began = key return true end, last = function() return c.last end },
             ["dungeon/instances"] = { instances = {} }, travel = { home = function() return false end, afresh = function() end } }
   enter(c)
@@ -31,7 +31,7 @@ local function add(name, class, level, more)
     posted = function(b, n) return boards[b] and boards[b][n] or nil end,
     tell = function(n, text) if all[n] then all[n].mail[#all[n].mail + 1] = { string.lower(name), text } end end,
     invite = function() end, leave_party = function() end, spellbook = function() return { { id = 355 } } end,
-    items = function() return c.shield == false and {} or { { inventory_type = 14 } } end,
+    items = function() return c.shield == false and {} or { { entry = 2446, inventory_type = 14, worn = true } } end,
     transports = function() return {} end, board = function() end, alight = function() end, riding = function() return c.aboard end,
     kept = function() return copy(c.file or {}) end, keep = function(k) c.file = copy(k) end }
   for k, v in pairs(more or {}) do c[k] = v end
