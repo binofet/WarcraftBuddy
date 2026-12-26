@@ -717,7 +717,7 @@ end
 -- party's healer (M.potions: how many to carry, set by the party). dga's
 -- Degmir ran dry three times on 2026-12-23 with "no mana potion to drink";
 -- the party earns its own, so it buys them on the way like water.
-local MANA_POTIONS = { { 49, 13444 }, { 41, 13443 }, { 31, 6149 }, { 22, 3827 }, { 14, 3385 }, { 5, 2455 } }
+local MANA_POTIONS = { { 55, 22832 }, { 49, 13444 }, { 41, 13443 }, { 31, 6149 }, { 22, 3827 }, { 14, 3385 }, { 5, 2455 } }
 local function potions(obs)
   local n = 0
   for _, item in ipairs(holdings(obs)) do
