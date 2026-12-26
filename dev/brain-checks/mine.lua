@@ -90,6 +90,11 @@ for _, c in ipairs({ { "sick", function(o) o.auras = { { spell = 15007 } } end }
   fresh({ veins = { { guid = "a", x = 30, y = 0 } } })
   expect(run(100, c[2]) == 0, c[1] .. ": left alone", w.said[1])
 end
+for _, c in ipairs({ { "gear to mend", { errands = { broken = true } } }, { "leaving ground that keeps killing it", { life = { leave = { x = 1, y = 1 } } } }, { "on the way to a mount", { mount = { trip = {} } } } }) do
+  fresh({ veins = { { guid = "a", x = 30, y = 0 } } })
+  for k, v in pairs(c[2]) do memory[k] = v end
+  expect(run(100) == 0, c[1] .. ": left alone", w.said[1])
+end
 fresh({ veins = { { guid = "a", x = 30, y = 0 } }, stuck = true })
 run(400)
 expect(said("no way there") and #w.said == 1, "no way there: not tried again for a while", #w.said)
@@ -99,6 +104,17 @@ run(400)
 expect(#w.used == 1 and said("nothing came of it"), "nothing in it: once", #w.used)
 expect(memory.trades.keep[2770] and not memory.trades.keep[2318], "ore is kept from the vendor, hides are not", "")
 expect(w.stand and w.stand.keep == 500 and not w.stand.junk() and w.collects > 0, "and put up at the auction house we come by, the repair money kept back", "")
+local asked, item = 0, wb.item
+wb.item = function(e) asked = asked + 1 return item(e) end
+run(80)
+expect(asked == 0, "what a thing is, is asked once", asked)
+do
+  local n = 0
+  inc.market.stand = function() n = n + 1 w.x = w.x + 3 return n < 40 end
+  run(60)
+  expect(said("to the auction house or the post: 117 yd off"), "the walk to the auction house is told too", w.said[#w.said])
+  inc.market.stand = function() return false end
+end
 run(8, function(o) o.free_slots = 2 end)
 expect(not memory.trades.keep[2770], "full bags: the vendor gets it after all", "")
 memory.mine = { mined = 3 }

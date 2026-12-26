@@ -26,7 +26,7 @@ local ORE, GEM, METAL = 7, 3, 7     -- item classes and the subclass "metal and 
 local function store()
   local s = memory.mine or {}
   memory.mine = s
-  s.tried, s.mined, s.held = s.tried or {}, s.mined or 0, s.held or {}
+  s.tried, s.mined, s.held, s.spent = s.tried or {}, s.mined or 0, s.held or {}, s.spent or 0      -- spent: ticks at it
   return s
 end
 
@@ -103,13 +103,21 @@ local function set_out(obs, s, v)
 end
 
 -- What we mined is not sold to a vendor on the way (errands.junk asks trades.keep), until the bags need the room.
+local ores = {}                     -- [entry] = is it: asked of the client once, the noes too
+local function ore(entry)
+  if ores[entry] == nil then
+    local f = wb.item(entry)
+    if not (f and f.class) then return false end           -- the server has not told yet
+    ores[entry] = f.class == ORE and f.subclass == METAL or f.class == GEM
+  end
+  return ores[entry]
+end
 local function hold(obs, s)
   local t = memory.trades
   if type(t) ~= "table" then return end
   t.keep = t.keep or {}
   for _, i in ipairs(obs.items or {}) do
-    local f = not i.worn and not s.held[i.entry] and not t.keep[i.entry] and wb.item(i.entry)
-    if f and (f.class == ORE and f.subclass == METAL or f.class == GEM) then s.held[i.entry] = true end
+    if not i.worn and not s.held[i.entry] and not t.keep[i.entry] and ore(i.entry) then s.held[i.entry] = true end
   end
   for entry in pairs(s.held) do t.keep[entry] = (obs.free_slots or 0) > 2 or nil end
 end
@@ -137,7 +145,7 @@ local function work(obs, s)
     if not mine and obs.tick - v.used < 40 then return true end
     local took = mine and (l.taken or 0) > 0
     if took then s.mined = s.mined + 1 end
-    over(obs, s, took and "mined, " .. s.mined .. " so far, skill " .. skill() or "nothing came of it")
+    over(obs, s, took and "mined, " .. s.mined .. string.format(" so far, skill %d, %.0f min at it in all", skill(), s.spent / 240) or "nothing came of it")
     s.round = took and obs.tick or s.round
     return true
   end
@@ -161,16 +169,44 @@ local function work(obs, s)
   return true
 end
 
+-- A trip of its own under way, as company.lua's free(): off a ride, off ground that keeps killing it, gear to mend first.
+local function bound()
+  local life, quests, errands, mount = memory.life or {}, memory.quest or {}, memory.errands or {}, memory.mount
+  return life.ride or life.landed or life.leave or life.leaving or quests.trip or errands.broken or errands.ragged or
+         memory.travel and memory.travel.sail or type(mount) == "table" and mount.trip
+end
+
 local function fit(obs)
-  if obs.dead or obs.ghost or obs.in_combat or #(obs.party or {}) > 0 or include("company").on() then return false end
+  if obs.dead or obs.ghost or obs.in_combat or #(obs.party or {}) > 0 or include("company").on() or bound() then return false end
   if (obs.health or 0) < 0.5 * (obs.max_health or 1) then return false end
   for _, a in ipairs(obs.auras or {}) do if a.spell == SICK then return false end end
   return true
 end
 
+-- The walk to an auctioneer or a mailbox, one line each.
+local function errand(obs, s)
+  local on = sell(obs, s)
+  local e = s.errand
+  if on then
+    e = e or { at = obs.tick, x = obs.x, y = obs.y, far = 0 }
+    e.far = math.max(e.far, travel.distance(obs, e))
+    s.errand = e
+  elseif e then
+    s.errand = nil
+    wb.log(string.format("mine: to the auction house or the post: %.0f yd off, %.0f s", e.far, (obs.tick - e.at) / 4))
+  end
+  return on
+end
+
+local step
 function M.step(obs)
+  local used = step(obs)
+  if used then store().spent = store().spent + 1 end
+  return used
+end
+function step(obs)
   local s = store()
-  if s.at and (obs.tick < s.at or obs.tick - s.at > 240) then s.vein, s.round = nil, nil end     -- a death or a match in between
+  if s.at and (obs.tick < s.at or obs.tick - s.at > 240) then s.vein, s.round, s.errand = nil, nil, nil end     -- a death or a match in between
   if not fit(obs) then
     show(false)
     if not obs.in_combat then s.vein, s.round = nil, nil end
@@ -183,7 +219,7 @@ function M.step(obs)
   end
   if s.selling or obs.tick % 4 == 0 then
     hold(obs, s)
-    s.selling = sell(obs, s) or nil
+    s.selling = errand(obs, s) or nil
     if s.selling then show(false) return true end
   end
   if obs.tick % 4 ~= 0 then return s.round ~= nil and s.shown ~= nil end
