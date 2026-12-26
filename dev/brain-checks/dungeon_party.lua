@@ -823,7 +823,7 @@ do
     memory = {}
     if rose ~= nil then memory.rose_alone = rose end
     if gap and not asking then memory.sum_stray = { since = 0, over = true } end   -- a summons asked for and none to come
-    if gap and mem then memory.stone = mem end
+    if gap and mem then memory.home_by = mem end
     for k in pairs(inc) do inc[k] = nil end
     wb.name = "Ragmir"
     assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
@@ -841,7 +841,7 @@ do
         memory.heard = memory.heard or {}
         memory.heard.ragdan = { time = o.time, map = LEADER_IN, role = "tank" }
       end
-      if tick == 4 and not gap then if mem then memory.stone = mem else on_message(string.lower(from), "hs") end end
+      if tick == 4 and not gap then if mem then memory.home_by = mem else on_message(string.lower(from), "hs") end end
       decide(o)
     end
     wb.name = "Ragdan"
@@ -856,7 +856,7 @@ do
   okm, n = pcall(member_hears, "Ragtok")
   expect(okm and n == 0, "hs from one who does not lead: nothing", tostring(n))
   okm, n = pcall(member_hears, nil, { since = "x", n = {} })
-  expect(okm and n == 0 and memory.stone == nil, "a stone call of another shape in memory: dropped, no error", tostring(n))
+  expect(okm and n == 0 and memory.home_by == nil, "a stone call of another shape in memory: dropped, no error", tostring(n))
   -- Risen alone with the sickness, the leader 900 yards off: home by the
   -- stone, once (the Horde 61s' hunter, 2026-12-25 10:02:18 to 10:03:37).
   do
@@ -922,7 +922,7 @@ do
       wb.home = function() return 0, 5000, 5000, 0 end
       sick = false
       said, moves = {}, {}
-      memory = { stone = { since = 1, map = 1, x = 900, y = -1500, n = 1, at = 1 } }
+      memory = { home_by = { since = 1, map = 1, x = 900, y = -1500, n = 1, at = 1 } }
       for k in pairs(inc) do inc[k] = nil end
       wb.name = "Ragmir"
       assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
@@ -934,8 +934,13 @@ do
       wb.name = "Ragdan"
       local off
       for _, l in ipairs(said) do if string.find(l, "placed elsewhere with the hearthstone under way", 1, true) then off = true end end
-      expect(okp and cancelled == 1 and off and memory.stone == nil, "placed elsewhere with the stone under way: the cast cancelled, said",
+      expect(okp and cancelled == 1 and off and memory.home_by == nil, "placed elsewhere with the stone under way: the cast cancelled, said",
              tostring(errp) .. " cancelled " .. cancelled .. " | " .. table.concat(said, " | "))
+      -- The refused stone a client kept from before, where the warlock's file
+      -- wants a tick (Degvar, 2026-12-26 00:23:56): moved, and none left there.
+      memory = { stone = { since = 1, map = 1, x = 900, y = -1500, n = 1, failed = true } }
+      okp, errp = pcall(decide, old_at(2, -740.1, -2214.2))
+      expect(okp and memory.stone == nil and type(memory.home_by) == "table" and memory.home_by.failed, "a refused hearthstone kept under the old name: moved off the Healthstone's", tostring(errp))
       wb.cancel = old_cancel
       wb.home = function() return 1, -700, -2200, 16 end
       sick = true
