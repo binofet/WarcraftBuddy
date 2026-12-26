@@ -22,7 +22,7 @@ wb = setmetatable({
   path = function(x, y, z) return { length = 10, partial = false, points = {} } end,
 }, { __index = function() return none end })
 local first
-local function run(far_of, ticks, shape)
+local function run(far_of, ticks, shape, dist)
   said, moves, first = {}, {}, nil
   for k in pairs(inc) do inc[k] = nil end
   memory = {}
@@ -41,14 +41,14 @@ local function run(far_of, ticks, shape)
     for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
       local far = n == far_of(tick)
       o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = not far, online = true, distance = far and 45 or 3,
-                     x = far and 30 or -3, y = far and 33 or 0, z = 0, health = 900, max_health = 900, power = 900, max_power = 900,
+                     x = far and (dist and dist(tick) or 30) or -3, y = far and (dist and 0 or 33) or 0, z = 0, health = 900, max_health = 900, power = 900, max_power = 900,
                      power_type = 0, level = 25, dead = false }
       memory.now = o.time
       on_message(n, string.format("hi 34 %s 0 0 0 1 0 0 - 0", n == "Degmir" and "healer" or "dps"))
     end
     local before = #moves
     decide(o)
-    if not first and #moves > before and moves[#moves].x == 30 then first = tick end
+    if not first and #moves > before and (dist or moves[#moves].x == 30) then first = tick end
   end
 end
 run(function() return "Degmir" end, 560)
@@ -69,4 +69,10 @@ do
   ok, err = pcall(run, function() return "Degmir" end, 100, { name = "degmir", tick = "x" })
   expect(ok, "a wait of the old shape with a bad tick: no error", tostring(err))
 end
+-- On the way to us, 605 yards and nearer by four each second: waited for, however long
+-- (Ouldan, the Slave Pens, 2026-12-26 14:06:41). And once they stop: two minutes.
+run(function() return "Degmir" end, 560, nil, function(tick) return 605 - tick end)
+expect(first == nil, "on the way to us: not gone to", tostring(first))
+run(function() return "Degmir" end, 900, nil, function(tick) return 605 - math.min(tick, 300) end)
+expect(first and first > 700 and first < 860, "they stop on the way: two minutes from then", tostring(first))
 if bad > 0 then error("failed: " .. bad) end
