@@ -20,14 +20,15 @@ local function load()
   on_input("instance stocks")
 end
 local stops
+local frame_dead, word_dead = false, false
 local function look(t, units)
   local o = { tick = t, time = t / 4, guid = "0000000000000300", map = 34, x = 54, y = 0, z = -18, facing = 0, health = 600, max_health = 600, power = 0, max_power = 100,
     power_type = 1, base_mana = 0, level = 24, class = 1, race = 1, money = 10000, free_slots = 20, items = {}, units = units or {}, errands = {}, presses = {}, auras = {}, objects = {},
     bar = {}, cooldowns = {}, loot = {}, quests = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false, is_leader = true,
     party = { { name = "Degmir", guid = "0000000000000401", in_view = true, online = true, distance = 3, x = 57, y = 0, z = -18, health = 600, max_health = 600, power = 900,
-                max_power = 1000, power_type = 0, level = 24, dead = false } } }
+                max_power = 1000, power_type = 0, level = 24, dead = frame_dead } } }
   memory.now = o.time
-  on_message("Degmir", "hi 34 healer 0 0 0 1 0 0 - 0")
+  on_message("Degmir", "hi 34 healer " .. (word_dead and "1" or "0") .. " 0 0 1 0 0 - 0")
   decide(o)
 end
 load()
@@ -60,4 +61,19 @@ for t = 40400, 40460 do
   look(t, t > 40440 and { { guid = "f1", entry = boss, name = "Boss", hostile = true, dead = false, health = 900, max_health = 900, level = 25, x = 90, y = 0, z = -18, distance = 36, unit_flags = 0, target = "0" } } or {})
 end
 expect(not memory.run.bosses and not memory.run.deaths and memory.run.at and memory.run.at > 10000, "a boss of its list alive: a new copy, nothing counted", tostring(memory.run.bosses) .. " " .. tostring(memory.run.at))
+-- Every death once: seen in the frames, told by the dead one, or both.
+local function deaths(steps)
+  saved.tally = nil kept = {} load()
+  memory.woke, memory.inside, memory.on_map, memory.arrived, memory.phase, memory.stop = "used", true, 34, 0, "ready", 2
+  memory.run = { n = 1, at = 9000, last_fight = 9990, pulls = 20, down = {} }
+  local t = 40001
+  for _, s in ipairs(steps) do frame_dead, word_dead = s[1], s[2] for _ = 1, s[3] do look(t) t = t + 1 end end
+  frame_dead, word_dead = false, false
+  return memory.run.deaths or 0
+end
+expect(deaths({ { false, false, 8 }, { true, false, 1 }, { false, false, 8 } }) == 1, "up at once by a soulstone, never told: one", deaths({ { false, false, 8 }, { true, false, 1 }, { false, false, 8 } }))
+expect(deaths({ { false, false, 8 }, { true, false, 6 }, { true, true, 8 }, { false, true, 4 }, { false, false, 8 } }) == 1, "seen, then told: one")
+expect(deaths({ { false, false, 8 }, { false, true, 4 }, { true, true, 8 }, { false, false, 8 } }) == 1, "told, then seen: one")
+expect(deaths({ { false, false, 8 }, { true, false, 1 }, { false, false, 8 }, { true, false, 4 }, { true, true, 8 }, { false, false, 8 } }) == 2, "a soulstone, and dead once more: two")
+expect(deaths({ { false, false, 8 }, { false, true, 8 }, { false, false, 8 } }) == 1, "told and not seen: one, as before")
 if bad > 0 then error("failed: " .. bad) end
