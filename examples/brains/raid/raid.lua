@@ -2100,6 +2100,51 @@ local function step_out(obs, foes, orders)
   return true
 end
 
+-- Low, and close to those whose fire bursts on all about them (data.blasts): out of its reach of all of
+-- them until whole again. Below 55% out, over 85% back in. Not a tank, and not who has one of them at
+-- him: it would come along. Out there a caster and a hunter fight on; the others wait to be mended.
+local function out_of_blast(obs, foes)
+  local hp = obs.health / math.max(obs.max_health, 1)
+  local all, near_one, mine = {}, false, false
+  for _, u in ipairs(foes) do
+    local reach = data.blasts[u.entry]
+    if reach and not u.dead and u.x then
+      all[#all + 1] = { x = u.x, y = u.y, reach = reach }
+      near_one = near_one or (u.distance or 99) < reach
+      mine = mine or u.target == obs.guid
+    end
+  end
+  local b = memory.blast
+  if #all == 0 or mine or role == "tank" or b and (obs.tick < b.at or hp > 0.85) then memory.blast = nil return false end
+  if not b then
+    if hp >= 0.55 or not near_one then return false end
+    b = { at = obs.tick }
+    memory.blast = b
+    say(obs, string.format("low at %.0f%% beside a fire that bursts: out of it", hp * 100))
+  end
+  if not near_one then
+    if obs.moving and memory.going then stand(obs) end
+    return MELEE[obs.class] == true
+  end
+  if b.to and obs.tick - (b.set or 0) < 12 then go(obs, b.to) return true end
+  -- The nearest place clear of every one of them that can be walked, and is not in lava.
+  for d = 4, 28, 4 do
+    for i = 0, 15 do
+      local x, y, z = obs.x + d * math.cos(i * math.pi / 8), obs.y + d * math.sin(i * math.pi / 8), obs.z
+      local clear = true
+      for _, u in ipairs(all) do clear = clear and (u.x - x) ^ 2 + (u.y - y) ^ 2 > (u.reach + 1) ^ 2 end
+      if clear and wb.walkable then x, y, z = wb.walkable(x, y, obs.z, 4) clear = x ~= nil end
+      if clear and here.lava then clear = lava.dry(x, y, z) end
+      if clear then
+        b.to, b.set = { x = x, y = y, z = z }, obs.tick
+        go(obs, b.to)
+        return true
+      end
+    end
+  end
+  return false
+end
+
 -- How far from him one is when his burst comes: nobody has told us his reach.
 local function caught(obs, foes)
   local boss, s = alone_with(foes)
@@ -2719,7 +2764,7 @@ local function fight(obs, foes, orders)
   if orders.phase == "fight" and role ~= "tank" and MELEE[obs.class] and cloud(obs, foes) then return true end
   local hung = role == "damage" and air_boss(obs, foes)
   if orders.phase == "fight" then
-    local why = strip(obs, foes) and "taking magic off a foe" or uncurse(obs, foes) and "lifting a curse" or step_out(obs, foes, orders) and "stepping out of a burst"
+    local why = out_of_blast(obs, foes) and "out of a fire that bursts" or strip(obs, foes) and "taking magic off a foe" or uncurse(obs, foes) and "lifting a curse" or step_out(obs, foes, orders) and "stepping out of a burst"
     if why then if hung then air_note(obs, hung, "not on her because " .. why) end return true end
   elseif hung then air_note(obs, hung, "not on her because the leader's phase is " .. tostring(orders.phase)) end
   if orders.phase == "fight" and role == "damage" and aloft(obs, foes, orders) then return true end

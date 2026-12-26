@@ -2665,6 +2665,47 @@ for _, rest in ipairs({ false, true }) do
   expect(string.find(table.concat(said, "|"), "WOULD done: 0", 1, true), "asked in a town, at rest " .. tostring(rest) .. ": it answers", string.sub(table.concat(said, "|"), -200))
 end
 
+-- Beside those whose fire bursts on all about them: low, out of the reach of all, back when whole.
+do
+  local function scene(name, class, target, steps)
+    follower(name, class, {})
+    wb.walkable = function(x, y, z) return x, y, z end
+    local struck, seen = 0, {}
+    include("combat").fight = function() struck = struck + 1 end
+    local tick = 0
+    for _, step in ipairs(steps) do
+      did, struck = {}, 0
+      for _ = 1, 8 do
+        tick = tick + 1
+        memory.now = tick / 4
+        order("fight", "e1")
+        local o = look(tick, class, { in_combat = true, health = step[1] * 40, x = step[2] or 1000 })
+        o.units = {}
+        for i, y in ipairs({ -900, -906 }) do
+          local e = foe(i, target or "m1", 60000, 11664)
+          e.guid, e.y = "e" .. i, y
+          e.distance = math.sqrt((o.x - e.x) ^ 2 + (o.y - e.y) ^ 2)
+          o.units[i] = e
+        end
+        decide(o)
+      end
+      local m = done("move")
+      seen[#seen + 1] = { to = m, struck = struck,
+        clear = m and (m[1] - 1003) ^ 2 + (m[2] + 900) ^ 2 > 169 and (m[1] - 1003) ^ 2 + (m[2] + 906) ^ 2 > 169 }
+    end
+    return seen
+  end
+  local r = scene("Ventok", 4, nil, { { 70 }, { 40 }, { 60, 980 }, { 90, 980 } })
+  expect(not r[1].clear and r[1].struck > 0, "at 70% a rogue strikes on", r[1].struck)
+  expect(r[2].clear and r[2].struck == 0, "at 40% out of the reach of both", tostring(r[2].to and r[2].to[1]) .. " " .. r[2].struck)
+  expect(r[3].struck == 0, "out there it waits until whole", r[3].struck)
+  expect(r[4].struck > 0, "whole again it strikes", r[4].struck)
+  r = scene("Vendan", 1, nil, { { 40 } })
+  expect(not r[1].clear, "a tank stays")
+  r = scene("Ventok", 4, "0000000000000001", { { 40 } })
+  expect(not r[1].clear, "who has one at him stays: it would come along")
+end
+
 -- A shield in the bags goes on a tank, and not on a warrior who is here to strike.
 do
   local function put_on(name, class)
