@@ -367,6 +367,20 @@ for _, case in ipairs({ { "one", function(l, c) return c == l[2] end }, { "the c
   run(3000, function() return #runs == 5 end)
   expect(#out > 0 and #runs == 5, case[1] .. " back after half a minute: all five begin", #out .. " " .. #runs .. " " .. say(out[1] or l[1]))
 end
+-- A caller restarted that kept nothing: asked after a minute, it says so, and the others are free at once.
+world() runs = {}
+l = { five("Ann", 5, -10600, 1200, { holds = false }), five("Bob", 1, -10620, 1150), five("Cid", 8, -10400, 1100), five("Dot", 3, -10700, 1000), five("Eve", 2, -10000, 1300) }
+run(3000, function() return l[2].memory.company.co and l[2].memory.company.co.here end)
+local first
+for _, c in ipairs(l) do if c.memory.company.co.caller == string.lower(c.name) then first = c end end
+local id = first.memory.company.co.id
+log_out(first) run(120) log_in(first) first.file = nil
+run(200)
+local still, rest = 0, 0
+for _, c in ipairs(l) do local k = c.memory.company if k.co and k.co.id == id then still = still + 1 end if k.rest then rest = rest + 1 end end
+expect(still == 0 and rest == 0, "the caller forgot the company: the others free within a minute and a half, with no rest", still .. " " .. rest)
+run(4000, function() return #runs == 5 end)
+expect(#runs == 5, "and a new five is called and begins", #runs)
 -- What is kept is of another shape: no fault, no company.
 for _, k in ipairs({ { company = 5 }, { company = { co = 7, run = "x" } }, { company = { co = { id = "a1", quest = 2040, caller = "bob", phase = "meet", members = { 3 }, at = 5000, till = "soon" } } } }) do
   world() runs = {}

@@ -191,7 +191,7 @@ local function over(obs, why, won)
   if co.caller == me() and wb.post then wb.post(out_board(co.quest), nil) end
   -- Asked in vain, nobody has walked a step for it: free for the next call at once. (Three of the
   -- first five for the Deadmines, 25 Dec, would have rested half an hour for the fourth's "no".)
-  if not won and why ~= "too few said yes" and why ~= "no answer" then c.rest = obs.tick + (why == "too late" and REST_LATE or REST) end
+  if not won and why ~= "too few said yes" and why ~= "no answer" and why ~= "the caller knows of none" then c.rest = obs.tick + (why == "too late" and REST_LATE or REST) end
   wb.log(string.format("company: over for quest %d after %.0f s, %s", co.quest, (obs.tick - co.at) / 4, why))
   if #(obs.party or {}) > 0 then wb.leave_party() end
 end
@@ -583,7 +583,8 @@ end
 function WORDS.back(obs, c, peer, id)
   local co = mine()
   local m = co and co.id == id and co.caller == me() and co.members[peer]
-  if not m or m.out then wb.tell(peer, "company off " .. id .. " lost it went on without us") end
+  if not co or co.id ~= id then wb.tell(peer, "company off " .. id .. " lost the caller knows of none")
+  elseif not m or m.out then wb.tell(peer, "company off " .. id .. " lost it went on without us") end
 end
 
 local loaded = false
@@ -633,6 +634,12 @@ function look(obs)
       return over(obs, away)
     end
     if co.caller == me() then return tend(obs, co) end
+    -- A minute without a word: it is asked. One that was restarted and forgot us says so, and we are
+    -- free at once (Hulsyn's five, 25 Dec, 18:04: four would have stood fifteen minutes at the inn).
+    if obs.tick - co.heard > 240 and (not co.asked_caller or obs.tick - co.asked_caller >= 240 or obs.tick < co.asked_caller) then
+      co.asked_caller = obs.tick
+      tell(co, co.caller, "back")
+    end
     if obs.tick - co.heard > (M.OPEN[co.quest].silent or SILENT) or obs.tick < co.heard or obs.tick > co.till + SILENT then return over(obs, "nothing from " .. co.caller) end
     return
   end
