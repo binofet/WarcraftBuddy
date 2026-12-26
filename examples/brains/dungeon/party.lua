@@ -1681,9 +1681,9 @@ end
 -- Learned in earlier runs: kept across restarts, by entry as a string.
 local caller_kind   -- with `kept_callers`, which only it uses, in a block of their own: Lua allows this file 200 local names
 do
-local function kept_callers(key)
+local function kept_callers()
   local k = wb.kept and wb.kept()
-  local c = type(k) == "table" and k[key or "callers"]
+  local c = type(k) == "table" and k.callers
   return type(c) == "table" and c or nil
 end
 
@@ -1693,14 +1693,10 @@ function caller_kind(unit)
   if not unit or not unit.entry or unit.entry == 0 or unit.is_player then return nil end
   local r = type(memory.run) == "table" and type(memory.run.callers) == "table" and memory.run.callers
   if r and r[unit.entry] then return "calls" end
-  local f = type(memory.run) == "table" and type(memory.run.fleers) == "table" and memory.run.fleers
-  if f and f[unit.entry] then return "flees" end
   if memory.kept_callers == nil or (memory.kept_callers_at or 0) + 240 < (memory.last_tick or 0) then
     memory.kept_callers, memory.kept_callers_at = kept_callers() or false, memory.last_tick or 0
-    memory.kept_fleers = kept_callers("fleers") or false
   end
   if type(memory.kept_callers) == "table" and memory.kept_callers[tostring(unit.entry)] then return "calls" end
-  if type(memory.kept_fleers) == "table" and memory.kept_fleers[tostring(unit.entry)] then return "flees" end
   local d = callers_data()
   local c = d and d[unit.entry]
   if type(c) ~= "table" then return nil end
@@ -1709,13 +1705,11 @@ function caller_kind(unit)
 end
 end
 
--- Who might be calling, seen in the fight: a summoning cast, or a run off at
--- low health. Kept per fight.
+-- Who might be calling, seen in the fight: a summoning cast. Kept per fight.
 local function mark_callers(obs, foes)
   if type(memory.call_marks) ~= "table" then memory.call_marks = {} end
-  if type(memory.call_dist) ~= "table" then memory.call_dist = {} end
   if type(memory.call_still) ~= "table" then memory.call_still = {} end
-  local marks, dist, still = memory.call_marks, memory.call_dist, memory.call_still
+  local marks, still = memory.call_marks, memory.call_still
   for _, u in ipairs(foes) do
     if (u.casting_spell or 0) > 0 then
       local f = wb.spell(u.casting_spell)
@@ -1723,73 +1717,40 @@ local function mark_callers(obs, foes)
         if e == 28 or e == 56 then marks[u.guid] = { tick = obs.tick, how = "cast " .. tostring(f.name or u.casting_spell) } end
       end
     end
-    local was = dist[u.guid]
-    if type(was) == "number" and u.moving and u.max_health > 0 and u.health < u.max_health * 0.3 and u.distance > was + 1 then
-      marks[u.guid] = { tick = obs.tick, how = "ran off at low health" }
-    end
-    dist[u.guid] = u.distance
     still[u.guid] = not u.moving and (type(still[u.guid]) == "number" and still[u.guid] or 0) + 1 or 0
   end
 end
 
--- A late joiner: which unit of the fight brought it. The latest summoning
--- or flight in the twenty seconds before, else the one it appeared beside
--- (first seen within 8 yards of it, not another joiner), if only one stood
--- there: in a melee pile every unit stands beside it, and an ambiguous match
--- stays unresolved (dgh SFK 2026-12-24 02:01: the Lupine Horror's Delusions
--- appeared in the pile, and Shadowfang Ragetooth was learned).
+-- A late joiner: which unit of the fight brought it: the one that cast a
+-- summoning in the twenty seconds before. Nothing else is taken for a call.
+-- (Until 2026-12-26 the one it appeared beside was, and one that had run off
+-- at low health. Held against the published scripts, what the leaders had
+-- learned so was wrong in all but the few that callers.lua lists anyway:
+-- cadavers, skeletons, a mech and a boss as creatures that flee for help.)
 local function learn_caller(obs, joiner)
   -- A mine laid is nobody called. (dg4a, Gnomeregan, 2026-12-25 21:23: "learned
   -- caller: Dark Iron Agent: Dark Iron Land Mine cast Dark Iron Land Mine";
   -- from then on the tank left his place for each Agent that hung back, 20
   -- and 30 yards into the room, and the room came: wiped 21:47 and 00:04.)
   if here and type(here.not_foes) == "table" and here.not_foes[joiner.entry] then return end
-  if type(memory.joiners) ~= "table" then memory.joiners = {} end
-  memory.joiners[joiner.guid] = true
   local by, how
   if type(memory.call_marks) == "table" then
     local best
     for guid, m in pairs(memory.call_marks) do
-      if guid ~= joiner.guid and type(m) == "table" and type(m.tick) == "number" and obs.tick - m.tick <= 80 and (not best or m.tick > best.tick) then
+      if guid ~= joiner.guid and type(m) == "table" and type(m.tick) == "number" and obs.tick - m.tick <= 80 and
+         string.sub(tostring(m.how), 1, 5) == "cast " and (not best or m.tick > best.tick) then
         local u
         for _, x in ipairs(obs.units) do if x.guid == guid then u = x end end
         if u then best, by, how = m, u, m.how end
       end
     end
   end
-  local first = type(memory.seen) == "table" and memory.seen[joiner.guid]
-  if not by and type(first) == "table" and type(first.x) == "number" then
-    -- One of its own kind beside it is a packmate or a wanderer come to the
-    -- noise, not one it called: a call for help shows as a flight or a cast,
-    -- above (dgh SFK 02:29, a Lupine Horror learned for another; dga
-    -- Gnomeregan 02:45, an Irradiated Pillager for another).
-    local near_it, same = {}, false
-    for _, u in ipairs(obs.units) do
-      if u.guid ~= joiner.guid and not u.is_player and not u.dead and u.health > 0 and memory.fought and memory.fought[u.guid] and
-         not memory.joiners[u.guid] and field.gap(u, first) < 8 then
-        near_it[#near_it + 1] = u
-        if u.entry == joiner.entry then same = true end
-      end
-    end
-    if same then return end
-    if #near_it == 1 then by, how = near_it[1], "came beside it"
-    elseif #near_it > 1 then
-      say(obs, string.format("caller not learned: %s came beside %d of the fight", joiner.name or tostring(joiner.entry), #near_it))
-      return
-    end
-  end
   if not by or caller_kind(by) == "calls" then return end
-  -- One that ran off at low health and came back with help flees for help:
-  -- finished first once low, not gone to where it stands (dga Gnomeregan
-  -- 2026-12-24 02:57: an Irradiated Pillager learned so, as one that calls,
-  -- and the tank walked 23 yards off to it).
-  local key = how == "ran off at low health" and "fleers" or "callers"
-  if key == "fleers" and caller_kind(by) == "flees" then return end
   -- Learned on a second sighting, in another fight (Thrall, 2026-12-24:
   -- after a third false one, dga Gnomeregan 04:58, an Arcane Nullifier X-21
   -- learned when a Dark Iron Land Mine "ran off at low health").
   if type(memory.caller_seen) ~= "table" then memory.caller_seen = {} end
-  local sk = key .. ":" .. tostring(by.entry)
+  local sk = "callers:" .. tostring(by.entry)
   local sight = memory.caller_seen[sk]
   if type(sight) ~= "table" or type(sight.n) ~= "number" then sight = { n = 0 } end
   if sight.fight ~= memory.fighting then sight.n, sight.fight = sight.n + 1, memory.fighting end
@@ -1802,12 +1763,12 @@ local function learn_caller(obs, joiner)
     end
     return
   end
-  if type(memory.run[key]) ~= "table" then memory.run[key] = {} end
-  memory.run[key][by.entry] = by.name or tostring(by.entry)
+  if type(memory.run.callers) ~= "table" then memory.run.callers = {} end
+  memory.run.callers[by.entry] = by.name or tostring(by.entry)
   local k = wb.kept and wb.kept()
   if type(k) ~= "table" then k = {} end
-  if type(k[key]) ~= "table" then k[key] = {} end
-  k[key][tostring(by.entry)] = by.name or tostring(by.entry)
+  if type(k.callers) ~= "table" then k.callers = {} end
+  k.callers[tostring(by.entry)] = by.name or tostring(by.entry)
   if wb.keep then wb.keep(k) end
   memory.kept_callers = nil
   count("callers_learned")
@@ -5394,7 +5355,7 @@ local function clear(obs, foes, goal)
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
     memory.hung_back, memory.waking = nil, nil
-    memory.call_marks, memory.call_dist, memory.call_still, memory.joiners, memory.first_join, memory.caller_went, memory.caller_anchor = nil, nil, nil, nil, nil, nil, nil
+    memory.call_marks, memory.call_still, memory.first_join, memory.caller_went, memory.caller_anchor = nil, nil, nil, nil, nil
     memory.sapped = nil
     memory.retreat = nil
     memory.run.last_fight = obs.time
