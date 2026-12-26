@@ -138,6 +138,15 @@ fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 9045, "Scarshield Ac
       { late = IDLE, caller_corner = BOT, caller_held = BOT, caller_peak = 4 })
 expect(has("what it called is down, 1 other in the fight: going to it") and memory.target == BOT,
        "what it called down, one other left: all go for it", table.concat(said, " | "))
+-- 1g. Two of them asleep, nothing dead: held (dg5a, the Blood Furnace, 2026-12-25 18:51:25, a wipe).
+base()
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 9045, "Scarshield Acolyte", 40, 30),
+        foe(J1, 6223, "Leprous Defender", 16, 2, { target = "0000000000000000", in_combat = true }),
+        foe(J2, 7603, "Leprous Assistant", 15, -2, { target = "0000000000000000", in_combat = true }),
+        foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 6,
+      { late = IDLE, caller_corner = BOT, caller_peak = 4 })
+expect(not has("what it called is down") and has("not going to Scarshield Acolyte") and memory.target ~= BOT,
+       "two asleep and none dead: not gone to", table.concat(said, " | "))
 -- 1e2. A summoner among others: no corner, it is gone to after 12 s (Thrall 13:28).
 base({ sight = function(x, y) if type(x) == "number" and x < -15 then return false end return true end })
 memory.trail = { { x = -40, y = 0, z = 0 }, { x = -30, y = 0, z = 0 }, { x = -20, y = 0, z = 0 }, { x = -10, y = 0, z = 0 } }

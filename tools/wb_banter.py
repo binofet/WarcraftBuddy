@@ -181,6 +181,8 @@ def invented(text, facts, spells, loot, names=()):
     given = set(re.findall(r'\d+', facts))
     if re.search(r"\b(party of|the) five\b|\bfive (of us|health|bars|members|people|man)\b", text.lower()):
         given.add('5')                               # the party is five; five of anything else is a count like any other
+    if re.search(r'\b(no (deaths|wipes)|nobody died)\b', facts, re.I):
+        given.add('0')                               # "zero deaths" of a run without any
     toks = re.findall(r"[a-z]+", text.lower())
     for m in re.finditer(r"\b(\d+|[a-z]+) times\b|\b(%s)\b" % '|'.join(ORDINAL), text.lower()):   # "five times", "a fifth robe": a count, never the party's size
         v = ORDINAL.get(m[2]) if m[2] else int(m[1]) if m[1].isdigit() else NUMBER.get(m[1])
@@ -218,7 +220,7 @@ def invented(text, facts, spells, loot, names=()):
             return 'a name not given (%s)' % m[1]
     # He or she: the tool does not know what anybody is. Only a foe whose title says it (Lord, Lady) may be so called.
     said = {'m' if w in HE else 'f' for w in re.findall(r"[a-z]+", text.lower()) if w in HE or w in SHE}
-    known = ({'m'} if re.search(r'the boss (Lord|King|Prince|Baron)\b', facts) else set()) | ({'f'} if re.search(r'the boss (Lady|Queen|Princess|Baroness)\b', facts) else set())   # this event's boss, not one the persona remembers
+    known = ({'m'} if re.search(r'the boss (?:[A-Z]\w+ )*(Lord|King|Prince|Baron)\b', facts) else set()) | ({'f'} if re.search(r'the boss (?:[A-Z]\w+ )*(Lady|Queen|Princess|Baroness)\b', facts) else set())   # this event's boss, not one the persona remembers
     if said - known:
         return 'a he or she not given'
     m = HEALTHY.search(text)                         # "everyone at full health": the facts hold the tank's state and who died, no more
@@ -428,7 +430,7 @@ class Party:
                 hp = f.get('hp') or 0
                 # A boss's fight may go on without the boss, or have begun with others: its length is not the boss's (46 s, told as 216).
                 row += '; %sthe tank%s ended it %s' % ('' if e['kind'] == 'boss' else 'it took %d seconds and ' % f['seconds'], ' ' + f['tank'] if f.get('tank') else '',
-                                                  'all but unhurt' if hp >= 0.97 else 'lightly hurt' if hp >= 0.8   # "in good health" at 89%: told as "not a scratch"
+                                                  'at nearly full health (how much it was hurt and healed on the way is not known)' if hp >= 0.97 else 'lightly hurt' if hp >= 0.8   # "in good health" at 89%: told as "not a scratch"
                                                   else 'bruised' if hp >= 0.5 else 'badly hurt' if hp >= 0.25 else 'nearly dead')
                 now_hp = hp < 0.8 and f.get('tank') and re.search(r'health=(\d+)/(\d+)', self.ctl(f['tank'], 'obs'))
                 if now_hp and int(now_hp[2]) and int(now_hp[1]) / int(now_hp[2]) >= 0.8:   # healed by the time it is spoken of: not hurt any more
@@ -819,8 +821,8 @@ class Party:
     def lines(self, first, order, e, now, wait):
         said = self.line(first, e, None, now)
         if not said:
-            if e['kind'] == 'boss' and not e.get('again') and not self.off():
-                e['again'] = True                    # a boss is worth one more try, by another, at the next exchange
+            if e['kind'] in ('boss', 'run_end') and not e.get('again') and not self.off():
+                e['again'] = True                    # a boss, or a whole run, is worth one more try, by another, at the next exchange
                 self.queue.append(e)
             return True
         before = (first, said)

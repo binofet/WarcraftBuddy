@@ -197,6 +197,20 @@ local function taunt_spent(c)
   return held or (at ~= nil and o.tick - at < 32)
 end
 
+-- A strike laid on the next swing and not landed yet. Laying another, the same
+-- or not, takes the first off again: a tank pressed Cleave each tick at 45
+-- rage and more, 26 were cut and one landed (dg5a Blood Furnace, 25 Dec).
+local SWING = { ["Cleave"] = true, ["Heroic Strike"] = true }
+local function laid(o)
+  for _, p in ipairs(o.presses or {}) do
+    if (p.stage == "sent" or p.stage == "started") and (p.age or 0) < 4 then
+      local f = p.spell and wb.spell(p.spell)
+      if f and SWING[f.name] then return true end
+    end
+  end
+  return false
+end
+
 -- Tanking for a group (the dungeon party puts us in Defensive Stance): no
 -- stance changes, and threat first. Whatever has gone for someone else is
 -- taunted back from up to 30 yards; with Taunt spent, Challenging Shout for
@@ -224,7 +238,7 @@ local function tank(c, e)
       or ((near >= 2 or c.power >= 200) and demo and c.cast("Demoralizing Shout"))
       or c.cast("Devastate", e)
       or c.cast("Sunder Armor", e)
-      or (c.power >= 450 and c.dist <= 5 and (near >= 2 and c.cast("Cleave", e, NEXT_SWING) or c.cast("Heroic Strike", e, NEXT_SWING)))
+      or (c.power >= 450 and c.dist <= 5 and not laid(o) and (near >= 2 and c.cast("Cleave", e, NEXT_SWING) or c.cast("Heroic Strike", e, NEXT_SWING)))
       or (c.power >= 200 and c.dist <= 8 and c.buff("Battle Shout"))
       or (c.power >= 200 and e.health > e.max_health * 0.5 and c.dot("Rend", e))
       or false

@@ -90,6 +90,23 @@ local function ups(obs, s, row, more)
   return #kept
 end
 
+-- Does a lift join where we are to a place near by, one of us above and one
+-- below? No route is asked: for one who found the way on foot to end short.
+-- (Whether it is ridden just now is M.to's to say.)
+function M.leads(obs, place)
+  if not place.z or (place.map and place.map ~= obs.map) or not M.ride_them() then return false end
+  for _, row in ipairs(M.LIFTS) do
+    if row.map == obs.map then
+      for from, to in pairs({ foot = "top", top = "foot" }) do
+        local a, b = row[from], row[to]
+        if flat(obs.x, obs.y, a[1], a[2]) < NEAR and flat(place.x, place.y, b[1], b[2]) < NEAR and
+           math.abs(obs.z - a[3]) < math.abs(obs.z - b[3]) and math.abs(place.z - b[3]) < math.abs(place.z - a[3]) then return true end
+      end
+    end
+  end
+  return false
+end
+
 -- The way by a lift for this goal: the row and which end is ours; "planning"
 -- while the routes are worked out; nil for none.
 local function weigh(obs, s, place)

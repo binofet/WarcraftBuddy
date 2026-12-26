@@ -1886,7 +1886,13 @@ function M.step(obs, keep, reach)
       -- not a wall: Elnsyn's rogue trainers, 3,300 yd off, "ended 430 yards
       -- short" (Thrall, 23 Dec). Walked on, and looked at again every half
       -- minute; judged once the trader is within FAR_PLAN yards.
-      if route and route.partial and short > 10 and travel.distance(obs, npc) > FAR_PLAN then
+      -- A trader above a lift, or below it: travel.to rides there. What follows
+      -- judges the way on foot, which ends at the cliff. Three on the ground
+      -- under Thunder Bluff dropped every trader up there and used their
+      -- hearthstones (hw, 25 Dec).
+      local lifted = route and route.partial and short > 10 and travel.distance(obs, npc) <= FAR_PLAN and travel.lift_leads and travel.lift_leads(obs, npc)
+      if lifted then                                          -- nothing dropped, nothing judged
+      elseif route and route.partial and short > 10 and travel.distance(obs, npc) > FAR_PLAN then
         job.measured, job.far_at = nil, obs.tick
       elseif route and route.partial and short > 10 then
         wb.log(string.format("errand to %s dropped: the way ends %.0f yards short", job.name or job.entry, short))
@@ -1894,7 +1900,7 @@ function M.step(obs, keep, reach)
         if travel.cut_off(obs, npc) then return true end      -- Or we stand where no way leads anywhere.
         return homeward(obs, job)
       end
-      if job.measured then
+      if job.measured and not lifted then
       -- A lesson or a repair is worth as long a walk as it would be on a straight road.
       local worth = 0
       for need, how in pairs(job.wanted) do

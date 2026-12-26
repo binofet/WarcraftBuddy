@@ -137,13 +137,19 @@ end
 
 -- A warrior's, for the raid (party.lua has its own): stance, taunt, the
 -- shield up while something hits us, then threat with every point of rage.
+-- He met Broodlord with no rage at all, one blow of 145, and lost him in two seconds (25 Dec 18:09:55).
+function M.rage(obs, target)
+  return obs.class == 1 and target.distance < 20 and obs.power < 200 and obs.health > obs.max_health * 0.6 and press(obs, "Bloodrage")
+end
+
 local function as_warrior(obs, target)
   if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and press(obs, "Defensive Stance") then return true end
   close_in(obs, target)
+  if M.rage(obs, target) then return true end
   if not M.spare and target.target ~= obs.guid and target.distance < 5 and press(obs, "Taunt", target.guid) then return true end
   if obs.health < obs.max_health * 0.35 and press(obs, "Last Stand") then return true end
   -- Fourteen imps killed the first tank in three seconds (10:18): against a crowd it does not wait.
-  if obs.health < obs.max_health * (close(obs, 10) >= 6 and 0.85 or 0.25) and press(obs, "Shield Wall") then return true end
+  if not M.keep_wall and obs.health < obs.max_health * (close(obs, 10) >= 6 and 0.85 or 0.25) and press(obs, "Shield Wall") then return true end
   if target.distance > 5 then return true end
   if target.target == obs.guid and press(obs, "Shield Block") then return true end
   if close(obs, 8) >= 2 and press(obs, "Shockwave", target.guid) then return true end

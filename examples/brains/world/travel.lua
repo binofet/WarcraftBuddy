@@ -1270,6 +1270,8 @@ end
 
 -- Takes the tick ("going") or leaves it to the walk (nil).
 function M.lifts_carry() return lifts().ride_them() end
+-- A near place the way on foot ends short of: does a lift lead there?
+function M.lift_leads(obs, place) return lifts().leads(obs, place) end
 
 -- By a lift where that is the way or much the shorter one (lifts.lua), else on foot.
 local function walk_on(obs, place, within)

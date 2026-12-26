@@ -75,6 +75,7 @@ function M.order(text, data, me)
   end
   if not ours then return nil, "party: " .. me .. " is not among them" end
   memory.chance, memory.instance, memory.ordered = c, key, key
+  c.new = true
   local k = kept()
   k.chance = { names = c.names, key = key }
   k.dungeon, k.assigned, k.ordered = nil, nil, nil
@@ -126,13 +127,19 @@ function M.step(obs, party, p)
   end
   if type(c.since) ~= "number" or obs.time < c.since then
     c.since, c.heard, c.leaving = obs.time, obs.time, nil
-    -- Still in a group with one who is not of the five: out of it, or the
-    -- tank's invitation cannot land.
+    -- Still in a group, seen or not, without one of the five in it: out of
+    -- it, or the tank's invitation cannot land. (Melbel, 2026-12-25 18:36:57:
+    -- "refused by the server: result 5", in a group already, every five
+    -- seconds, and no group in the frames.) Unseen only when the five were just
+    -- named: after a restart in the run the frames fill a moment later.
+    local mate, stranger = false, false
     for _, m in ipairs(obs.party) do
       local of_us = false
       for _, n in ipairs(party) do of_us = of_us or n == string.lower(m.name or "") end
-      if not of_us then wb.leave_party() break end
+      if of_us then mate = true else stranger = true end
     end
+    if stranger or c.new == true and not mate then wb.leave_party() end
+    c.new = nil
   end
   local run = type(memory.run) == "table" and memory.run or {}
   local inside = obs.map == p.here.map
@@ -311,11 +318,17 @@ function M.busy(obs)
   return type(q) == "table" and type(q.at) == "number" and obs.tick >= q.at and obs.tick - q.at < 6
 end
 
+local read_for, on_file   -- the memory the kept file was read for, and the party in it (false: none)
 local function record()
   local d = memory.dungeon_memory
   local c = type(d) == "table" and d.chance
   if type(c) == "table" then return c end
-  return kept().chance   -- after a restart: memory is empty, the party is kept
+  -- After a restart: memory is empty, the party is kept. Read once for a memory, not every tick:
+  -- world/alliance.lua asks M.on() each tick, and reading the whole kept file each time took 2 to
+  -- 2.7 ms, half a core for a program of fifty (25 Dec). Written since only by a party of ours,
+  -- which is in memory then; one that would not begin: M.begin.
+  if read_for ~= memory then read_for, on_file = memory, kept().chance or false end
+  return on_file or nil
 end
 
 function M.on()
@@ -333,6 +346,7 @@ function M.begin(names, key)
   if M.on() then return false, "a run is under way" end
   memory.dungeon_memory = { heard = {}, stop = 1, run = { n = 0 } }
   local ok, err = within("on_input", "party " .. table.concat(names, " ") .. " " .. key)
+  read_for = nil
   if not ok then memory.dungeon_memory = nil return false, tostring(err) end
   return true
 end

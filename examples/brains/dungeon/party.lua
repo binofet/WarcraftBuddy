@@ -606,6 +606,13 @@ local function no_way_on_foot(obs, place, why)
         local way, why = wb.path(place.x, place.y, place.z or obs.z)
         if way == nil and why == "planning" and obs.tick - fa.since < 120 then return false end
         fa.way = type(way) == "table" and not way.partial and "whole" or "none"
+        -- From very far the planner can end on the ground over a door that lies
+        -- under it: the way to there is known, and from there it finds the
+        -- door. (A chance five, the Deadmines, 2026-12-25 18:39:18: the tank
+        -- 3,533 yards off, "no whole way", stood and the run was given up; the
+        -- way ended 26 yards from the door and 21 above it.)
+        local e = fa.way == "none" and type(way) == "table" and type(way.points) == "table" and way.points[#way.points]
+        if type(e) == "table" and type(e[1]) == "number" and field.gap({ x = e[1], y = e[2] }, place) < 60 then fa.way = "whole" end
         -- What stands on that way: ground eight levels or more above us is
         -- not walked over; a placement is asked for, ten minutes, then the
         -- walk all the same (nobody stands for ever), said.
@@ -1223,17 +1230,23 @@ local function release_word(obs)
   for peer, h in pairs(memory.heard or {}) do
     local other = type(h) == "table" and h.dead and h.map and h.map ~= obs.map
     local far_off = type(h) == "table" and h.dead and not other and not party.escort and (off[peer] or 0) > 500
-    if other or far_off then
+    -- Inside, a hundred yards and one minute out of a fight: the raise is
+    -- begun only on a body in sight, and the leader waits for the dead one.
+    -- (dg5h, the Blood Furnace, 2026-12-25 18:52:44: four well at the door,
+    -- the mage dead 457 yards in, nobody going and no word for good.)
+    local inside = type(h) == "table" and h.dead and not other and not far_off and not party.escort and here and h.map == here.map and
+                   not obs.in_combat and (off[peer] or 0) > 100
+    if other or far_off or inside then
       local a = type(apart[peer]) == "table" and apart[peer] or { since = obs.tick }
       apart[peer] = a
       if type(a.since) ~= "number" or obs.tick < a.since then a.since = obs.tick end
-      if obs.tick - a.since > 960 and not a.told then
+      if obs.tick - a.since > (inside and 240 or 960) and not a.told then
         a.told = true
         wb.tell(peer, "release")
         if other then
           say(obs, string.format("%s dead on map %d, we on map %d for four minutes: told to release", peer, h.map, obs.map))
         else
-          say(obs, string.format("%s dead %.0f yards off for four minutes, too far to come to: told to release", peer, off[peer]))
+          say(obs, string.format("%s dead %.0f yards off for %s, too far to come to: told to release", peer, off[peer], inside and "a minute" or "four minutes"))
         end
       end
     else
@@ -1841,7 +1854,17 @@ local function staying_caller(obs, foes)
     -- What it called is dead and at most one other is in the fight: all go
     -- for it at once; while it lives it calls again (Thrall, 13:25).
     if memory.caller_corner == best.guid then memory.caller_peak = math.max(memory.caller_peak or 0, #foes) end
-    if others > 0 and #foes <= 2 and memory.caller_corner == best.guid and (memory.caller_peak or 0) > #foes then
+    -- One asleep is not down: it is out of `foes`, and in combat still.
+    -- (dg5a, the Blood Furnace, 2026-12-25 18:51:25: nothing dead, two of
+    -- four asleep, "what it called is down"; the tank 49 yards off to a
+    -- Shadowmoon Summoner, the healer 35 yards behind with two on it, five
+    -- more awake there; a wipe.)
+    local held = #foes
+    for _, u in ipairs(obs.units or {}) do
+      if u.hostile and u.in_combat and not u.dead and not u.is_player and not fighting[u.guid] and u.guid ~= best.guid and
+         type(u.distance) == "number" and u.distance < 60 then held = held + 1 end
+    end
+    if others > 0 and held <= 2 and memory.caller_corner == best.guid and (memory.caller_peak or 0) > held then
       if memory.caller_summoner ~= best.guid then
         memory.caller_summoner = best.guid
         say(obs, string.format("%s: what it called is down, %d other in the fight: going to it, %.0f yards", best.name or "?", #foes - 1, best.distance))
@@ -2122,6 +2145,7 @@ function choose_sleeper(obs, foes)
                  (kind.rank or 0) < 3 and not (memory.sleepless and memory.sleepless[unit.guid]) and unit.guid ~= sapped_now()
     for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then fine = false end end
     if caller_kind(unit) == "calls" then fine = false end
+    if fine and include("swarm").weak(obs, unit) then fine = false end   -- a blow or two kills it, and a sleeper holds back every wide one
     if fine and (not best or (unit.power_type == 0 and unit.max_power > 0 and best.power_type ~= 0)) then best = unit end
   end
   if best then memory.slept_at = obs.tick end
@@ -2247,9 +2271,17 @@ local function planted_near(obs)
   if type(w.last) ~= "number" or obs.tick < w.last or obs.tick - w.last > 8 then w.since = obs.tick end
   w.last = obs.tick
   local watched = type(w.since) == "number" and obs.tick - w.since >= 8
-  local found = {}
-  for _, u in ipairs(obs.units or {}) do
-    if u.hostile and not u.dead and not u.is_player and type(u.distance) == "number" and u.guid and type(u.x) == "number" then
+  local found, list = {}, {}
+  for _, u in ipairs(obs.units or {}) do if u.hostile and not u.dead and not u.is_player then list[#list + 1] = u end end
+  -- A trap among the objects (type 6) is one too, a hunter's own not. (The
+  -- Blood Furnace, the Horde 61s, 2026-12-25 18:49:09 to 18:49:15, by the
+  -- film: two Proximity Bombs thrown among us, five seconds each, then 1,800
+  -- on all within ten yards; healer and warlock dead, the tank after them.)
+  for _, g in ipairs(obs.objects or {}) do
+    if g.type == 6 and not string.find(g.name or "", "Trap", 1, true) then list[#list + 1] = g end
+  end
+  for _, u in ipairs(list) do
+    if type(u.distance) == "number" and u.guid and type(u.x) == "number" then
       local f = seen[u.guid]
       if type(f) ~= "table" or type(f.tick) ~= "number" or obs.tick < f.tick then
         local close = u.distance <= 6
@@ -2261,7 +2293,7 @@ local function planted_near(obs)
         seen[u.guid] = f
       end
       if f.moved == nil and u.moving then f.moved = true end
-      if f.near and not f.moved and not u.moving and u.distance < PLANTED_REACH then found[#found + 1] = u end
+      if f.near and not f.moved and not u.moving and u.distance < PLANTED_REACH + (u.type == 6 and 2 or 0) then found[#found + 1] = u end
     end
   end
   table.sort(found, function(a, b) return a.distance < b.distance end)
@@ -2380,6 +2412,7 @@ local function off_planted(obs)
                            #found > 1 and string.format(" and %d more", #found - 1) or "", first.distance))
   end
   local step = PLANTED_REACH + 2
+  if first.type == 6 and first.distance < 2 then step = step + 2 end   -- as far out as from any
   -- Not toward those we have not woken: straight away from the mines took
   -- the healer and the tank into the next packs' reach (dga Gnomeregan
   -- 2026-12-24 16:07:49-16:09:10: five steps off mines in ten seconds, then
@@ -2761,6 +2794,7 @@ function member_fight(obs, foes, role, orders)
       return
     end
   end
+  if include("swarm").fight(obs, foes, party.healer, go, say) then return end
   gently(obs, foes, orders.sleeper)
   include("los").watch(obs, foes, orders.sleeper, say)
   if put_to_sleep(obs, foes, orders.sleeper, orders.anchor) then return end
@@ -5375,7 +5409,7 @@ local function clear(obs, foes, goal)
   -- 2026-12-25 13:33:39: "standing still 3 minutes" while the tank was sick).
   local whole
   if not why and pack and memory.phase ~= "sap" and obs.map == here.map and not party.raid and not party.once then
-    why = include("whole").lacks(obs, party, me, say)
+    why = include("whole").poisoned(obs, say) or include("whole").lacks(obs, party, me, say)
     whole = why
   end
   -- The route done, everyone makes for the same exit: one far off is on the
@@ -8318,6 +8352,17 @@ function decide(obs)
       elseif not m.dead then
         memory.run.seen_dead[name] = nil
       end
+    end
+  end
+  if party and here and not obs.dead and not obs.ghost then
+    include("shut").keep(obs, here, type(memory.run) == "table" and memory.run.down, say)
+    -- One about to burst is stunned by it and has no target: no enemy of the
+    -- fight, and the fight "over" (Keli'dan, 2026-12-25 19:05:50 to
+    -- 19:05:55). So it is looked for here among all in sight, in any phase.
+    if here.map == obs.map and here.bursts and include("burst").off(obs, obs.units, here, obs.class == 1 or obs.class == 4, go, say) then
+      budget(obs)
+      hello(obs)
+      return
     end
   end
   local result = think(obs)
