@@ -2133,6 +2133,48 @@ local function outside()
   return rawget(wb, "map_kind") ~= nil and obs.map ~= nil and wb.map_kind(obs.map) == "world"
 end
 
+-- In a raid the pet is on passive for good: it goes at what we send it at and
+-- at nothing by itself, is sent only at what a tank has, and is called back
+-- once we have not fought for two seconds (a retreat, a walk). A pet left at
+-- its foe holds its hunter in combat, on foot and away from food (Paxsyn, 26
+-- Dec 04:11:33 to about 04:13, the pet and a scorpion 258 yards behind).
+-- Uther asks for it for the raid; dungeons and the open world stay as they are.
+local function in_raid()
+  return rawget(wb, "map_kind") ~= nil and obs.map ~= nil and wb.map_kind(obs.map) == "raid"
+end
+
+local PET_BACK = 8     -- ticks without a fight, and the pet is called
+local LOOKS_OFF = 12   -- ticks a tank's foe may look at another (a cast at somebody) before the pet leaves it
+
+-- Whether a living warrior, paladin, death knight or bear of our group, not us,
+-- is what it looks at. obs.units holds the nearest 24 only: the roster knows the rest.
+local function tanked(e)
+  if not e.target or e.target == obs.guid then return false end
+  local function tank(m)
+    return not m.dead and (m.class == 1 or m.class == 2 or m.class == 6 or m.class == 11 and m.power_type == 1)
+  end
+  for _, u in ipairs(obs.units) do
+    if u.guid == e.target then return u.is_player and u.in_party and u.hostile == false and tank(u) or false end
+  end
+  local all = rawget(wb, "roster") and wb.roster()
+  for _, m in ipairs(type(all) == "table" and type(all.members) == "table" and all.members or {}) do
+    if m.guid == e.target then return tank(m) end
+  end
+  return false
+end
+
+-- For a policy, at a retreat: the pet leaves its foe and comes, now, wherever
+-- we are. The next M.fight sends it again.
+function M.pet_back(o)
+  local pet = rawget(wb, "pet") and rawget(wb, "pet_follow") and wb.pet()
+  if not pet then return false end
+  local b = memory.pet_back
+  if memory.pet_on == nil and type(b) == "table" and b.pet == pet and o.tick >= b.tick and o.tick - b.tick < 20 then return false end
+  wb.pet_follow()
+  memory.pet_on, memory.pet_back = nil, { pet = pet, tick = o.tick }
+  return true
+end
+
 -- Outside an instance, with one far above us within a hundred yards that does
 -- not fight us yet, the pet is on passive and at our side: it cannot be the
 -- one that brings it (Thrall, 25 Dec: High Executor Derrington, level 61, on a
@@ -2163,6 +2205,18 @@ function pet_heel()
     if not h or h.pet ~= pet or not h.ours then wb.pet_follow() memory.pet_on = nil end   -- whatever it was at; sent again at our target
     memory.pet_heel = { pet = pet, at = obs.tick, tick = obs.tick, ours = true }
     return
+  end
+  if in_raid() then
+    if memory.pet_leash ~= pet or h then   -- h: one of ours was turned, and is ours again
+      wb.pet_mode("passive")
+      memory.pet_leash, memory.pet_mode, memory.pet_heel = pet, pet, nil
+    end
+    local last = memory.pet_fought
+    if memory.pet_on and (type(last) ~= "number" or obs.tick < last or obs.tick - last >= PET_BACK) then M.pet_back(obs) end
+    return
+  elseif memory.pet_leash then   -- out of the raid
+    if memory.pet_leash == pet then wb.pet_mode("defensive") end
+    memory.pet_leash = nil
   end
   if outside() then
     for _, u in ipairs(obs.units) do
@@ -2198,7 +2252,16 @@ function pet_fight(e)
     if memory.pet_on then wb.pet_follow() memory.pet_on = nil end
     return
   end
-  if memory.pet_mode ~= pet then
+  if in_raid() then
+    memory.pet_fought = obs.tick
+    local t = memory.pet_tanked
+    if tanked(e) then
+      memory.pet_tanked = { guid = e.guid, tick = obs.tick }
+    elseif not (type(t) == "table" and t.guid == e.guid and obs.tick >= t.tick and obs.tick - t.tick < LOOKS_OFF) then
+      if memory.pet_on then M.pet_back(obs) end
+      return
+    end
+  elseif memory.pet_mode ~= pet then
     wb.pet_mode("defensive")
     memory.pet_mode = pet
   end
