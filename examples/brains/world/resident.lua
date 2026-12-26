@@ -972,11 +972,14 @@ local function steps(obs)
     if homecoming(obs, inn) then return "homecoming" end
   end
   -- On watch this shift: at the inn door or on the road, answering calls first.
-  -- With no town (a leave on, or a trip) watch.step only stands down, so another takes the post.
-  if inn and store().home_done and not memory.resting and watch.step(obs, not away and not on_trip() and inn or nil, rally) then return "watch" end
+  -- With no town (a leave on, a trip, or an alchemist's half hour) watch.step only stands down, so another takes the
+  -- post: Gorfay stood three shifts running through the whole of its half hour (25 Dec).
+  local alchemist = memory.artisan and memory.artisan.on and both_trades()
+  local free = not away and not on_trip() and not (alchemist and brewing_time(obs))
+  if inn and store().home_done and not memory.resting and watch.step(obs, free and inn or nil, rally) then return "watch" end
   -- No battleground is joined or entered in an alchemist's half hour, nor in the five minutes before it: both of
   -- them lost most of one to matches (24 Dec). A match under way is played out.
-  local brews = memory.artisan and memory.artisan.on and (brewing_time(obs) or brewing_time(obs, 300)) and both_trades()
+  local brews = alchemist and (brewing_time(obs) or brewing_time(obs, 300))
   if store().home_done and days.step(obs, open_fields(obs), fit(obs) and not brews and not on_trip()) then return "days" end
   -- An alchemist's spare time (artisan.lua, Malfurion): picks, brews, sells,
   -- out of town too. Only once both trades are learnt (trades.lua) and the
