@@ -421,6 +421,20 @@ function M.room(obs)
     if item.bag == 255 and item.slot >= 19 and item.slot <= 22 then bags = bags + 1 end
   end
   memory.dressed = memory.dressed or {}
+  -- All four taken and a bigger one carried: in the place of the smallest
+  -- (bags.lua). Refused, as by a client that knows no such place: not again
+  -- for an hour.
+  local bigger, off = include("bags").swap(holdings(obs))
+  if bigger then
+    if type(memory.rebagged) ~= "table" then memory.rebagged = {} end
+    local at = memory.rebagged[bigger.guid]
+    if not (type(at) == "number" and obs.tick >= at and obs.tick - at < 14400) then
+      memory.rebagged[bigger.guid] = obs.tick
+      wb.log(string.format("a bigger bag: %s in the place of %s", bigger.name or bigger.entry, off.name or off.entry))
+      wb.equip(bigger.guid, off.slot)
+      return true
+    end
+  end
   for _, item in ipairs(holdings(obs)) do
     local at = memory.dressed[item.guid]
     if not item.worn and not (at and obs.tick >= at and obs.tick - at < 240) then
@@ -443,7 +457,7 @@ end
 
 -- What goes to the vendor: weapons and armor we could wear and do not (what
 -- is better was put on already), grey things, cloth and stones, recipes.
--- Never food, water, bags, ammunition, quest things or what we cannot wear yet.
+-- Never food, water, a bag we could use, ammunition, quest things or what we cannot wear yet.
 local SELLS = { [2] = true, [4] = true, [7] = true, [9] = true, [15] = true }
 local function goods(obs)
   for _, item in ipairs(holdings(obs)) do
@@ -452,6 +466,7 @@ local function goods(obs)
       if info and SELLS[info.class] then return item end
     end
   end
+  return include("bags").spare(holdings(obs))   -- a bag we have no place for
 end
 
 local function wear(obs)
