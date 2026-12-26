@@ -106,6 +106,25 @@ end
 -- healer's name and yards, or nil; ten minutes at most, then as before.
 -- `ready`: a hearthstone of ours can be used, so there is no waiting to be said.
 local BACK = 200    -- yards: nearer is on its way with us
+
+-- We were set down somewhere: over sixty yards in a second at most, on one
+-- map. The others may come a moment later, one by one, and for twenty seconds
+-- nobody's distance is taken for the truth in what sends the party away.
+-- (dg4a at Gnomeregan's door, 2026-12-26 00:10:10: the leader set down, the
+-- healer half a second behind, "nusbel is 748 yards off: home by the
+-- hearthstone to shop, all five"; four in Ratchet, and the leader alone at
+-- the door and dead.)
+function M.watch(obs)
+  local w = memory.spot_was
+  if type(w) == "table" and type(w.x) == "number" and type(w.time) == "number" and w.map == obs.map and obs.time >= w.time and obs.time - w.time <= 1 and
+     (w.x - obs.x) ^ 2 + (w.y - obs.y) ^ 2 > 3600 then memory.set_down = obs.time end
+  memory.spot_was = { map = obs.map, x = obs.x, y = obs.y, time = obs.time }
+end
+function M.just_placed(now)
+  local t = memory.set_down
+  return type(t) == "number" and type(now) == "number" and now >= t and now - t < 20
+end
+
 function M.healer_far(obs, party, me, ready, say)
   local who, yards
   for _, name in ipairs(party) do
