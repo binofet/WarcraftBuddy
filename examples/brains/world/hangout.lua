@@ -14,6 +14,10 @@
 -- numbers, the words and any spot added by hand. An inn near by is visited
 -- now and then. Four to thirteen minutes in one place, then another.
 --
+-- Slow walks are half of it: through the town at a walking pace, alone or two or three side by side, with a
+-- stop to look about at the bank, the auction house, the bridge. The one who sets out asks who stands near
+-- (the board "strolls"); those keep beside. Only for a client with wb.walk: at a run it would be no walk.
+--
 -- Circles: everybody works out the same middle and the same six places about
 -- it, takes one that is free, and faces the middle. Nothing is said for it.
 --
@@ -80,6 +84,16 @@ local function people(obs, x, y, within)
     if u.is_player and not u.dead and (u.x - x) ^ 2 + (u.y - y) ^ 2 < within ^ 2 then n = n + 1 end
   end
   return n
+end
+
+-- A walking pace, or back to a run.
+local function pace(obs, s, slow)
+  local walk = rawget(wb, "walk")
+  if not walk then return end
+  local now = obs.walking
+  if now == nil then now = s.slow or false end
+  if now ~= slow then walk(slow) end
+  s.slow = slow
 end
 
 -- ---------------------------------------------------------- the places
@@ -246,6 +260,7 @@ local function walk_out(obs, s)
     end
     wb.log(string.format("hangout: out of the starting place, %d yd to an inn", flat(obs, s.road)))
   end
+  pace(obs, s, false)
   local travel, class = include("world/travel"), include("class")
   local left = flat(obs, s.road)
   if left > 40 and class.travel and class.travel(obs, { remaining = left }) then return true end
@@ -326,7 +341,9 @@ end
 
 local function settle(obs, s, job)
   job.here, s.at = obs.tick, { x = job.x, y = job.y }
-  s.till, s.next = obs.time + between(obs, s, P.stay), obs.time + between(obs, s, { 15, P.every[2] })
+  local sight = job.kind == "sight"
+  s.till = obs.time + between(obs, s, sight and P.walk.pause or P.stay)
+  s.next = obs.time + between(obs, s, sight and { 3, 12 } or { 15, P.every[2] })
   s.sits, s.danced, s.tries = nil, nil, 0
   if job.kind == "chair" then
     wb.use_object(job.guid)
@@ -344,14 +361,20 @@ local function drop(obs, s, job, why)
   if s.bads > 60 then s.bad, s.bads = {}, 1 end
   s.bad[string.format("%d:%d", job.x, job.y)] = why
   s.job, s.tries = nil, (s.tries or 0) + 1
+  if s.walk then s.rest = nil return end                             -- on to the next sight
   s.rest = obs.tick + math.min(s.tries, 10) * 16
 end
 
 -- Under way. The route is looked at before it is walked: none round half the town for a chair next door.
 local function go(obs, s, job)
+  if job.wait then
+    if obs.tick < job.wait and job.wait - obs.tick <= 24 then return end
+    job.wait = nil
+  end
   if not job.asked then job.asked = obs.tick end
   local far = flat(obs, job)
   if far <= (job.kind == "chair" and 2.5 or 0.8) and math.abs(obs.z - job.z) < 4 then
+    if obs.moving then return end                                    -- the last step, or the turn is undone by it
     if job.stroll then
       s.base = { map = obs.map, x = job.x, y = job.y, z = job.z, home = job.home }
       s.job = nil
@@ -360,7 +383,8 @@ local function go(obs, s, job)
     if taken(obs, job.x, job.y, job.z, job.kind == "chair" and 0.8 or 0.7) then return drop(obs, s, job, "taken") end
     return settle(obs, s, job)
   end
-  if obs.tick - job.asked > WAY * (job.stroll and 3 or 1) then return drop(obs, s, job, "too long") end
+  job.time = job.time or math.max(WAY, far * 4)                      -- a walk is two and a half yards a second
+  if obs.tick - job.asked > job.time then return drop(obs, s, job, "too long") end
   if not job.off then
     local way, why = wb.path(job.x, job.y, job.z)
     if not way then
@@ -373,8 +397,140 @@ local function go(obs, s, job)
   if not obs.moving then
     if job.off >= 4 then return drop(obs, s, job, "stopped short") end
     job.off = job.off + 1
+    pace(obs, s, true)
     wb.move_to(job.x, job.y, job.z)
   end
+end
+
+-- ---------------------------------------------------------- slow walks
+
+-- What there is to see about `base`, one of a kind within 25 yards.
+local function sights(obs, base)
+  local list, W = {}, P.walk
+  local function add(p)
+    if flat(p, base) > W.range then return end
+    for _, o in ipairs(list) do if flat(o, p) < 25 then return end end
+    list[#list + 1] = { x = p.x, y = p.y, z = p.z }
+  end
+  for _, p in ipairs(P.sights) do if p.map == obs.map then add(p) end end
+  for _, flag in ipairs({ 0x20000, 0x200000, 0x10000 }) do
+    for _, n in ipairs(wb.services and wb.services(flag, 0, 24) or {}) do add(n) end
+  end
+  for _, g in ipairs(wb.objects and wb.objects(200) or {}) do if has_word(g.name, W.words) then add(g) end end
+  return list
+end
+
+local function walk_ends(s)
+  if s.walk and s.walk.posted and wb.post then wb.post("strolls", nil) end
+  s.walk = nil
+end
+
+-- The way to the next sight, or nil when there is none: the walk is over.
+local function leg(obs, s)
+  local w, W = s.walk, P.walk
+  if w.left <= 0 then return nil end
+  w.left = w.left - 1
+  local list = {}
+  for _, p in ipairs(w.sights) do
+    local d = flat(p, obs)
+    if not p.seen and d >= W.leg[1] and d <= W.leg[2] then list[#list + 1] = p end
+  end
+  for _ = 1, math.min(#list, 4) do
+    local p = one_of(obs, s, list)
+    local a = roll(obs, s) * 2 * math.pi
+    local x, y, z = wb.walkable(p.x + 6 * math.cos(a), p.y + 6 * math.sin(a), p.z, 4)
+    if not x then x, y, z = p.x + 3 * math.cos(a), p.y + 3 * math.sin(a), p.z end      -- ground not looked at yet: the route says
+    p.seen = true
+    return { kind = "sight", x = x, y = y, z = z, face = math.atan2(p.y - y, p.x - x) }
+  end
+  return nil
+end
+
+-- Sets out, with up to two of ours who stand near and are not under way themselves.
+local function set_out(obs, s, base)
+  local W = P.walk
+  if not rawget(wb, "walk") then return nil end
+  local list = sights(obs, base)
+  if #list < W.fewest then return nil end
+  s.walk = { left = math.floor(between(obs, s, { W.legs[1], W.legs[2] + 0.99 })), sights = list }
+  local first = leg(obs, s)
+  if not first then s.walk = nil return nil end
+  local dice, with = roll(obs, s), {}
+  local want = dice < W.alone and 0 or dice < W.alone + W.two and 1 or 2
+  if want > 0 and wb.post and wb.posted and wb.posters and wb.name then
+    for _, u in ipairs(obs.units or {}) do
+      if #with >= want then break end
+      if u.is_player and u.hostile == false and not u.dead and not u.moving and u.distance <= 12 then
+        local name = wb.player_name and wb.player_name(u.guid)
+        if name and name ~= "" and wb.is_ours and wb.is_ours(name) then with[#with + 1] = u.guid end
+      end
+    end
+    if #with > 0 then
+      s.walk.posted = true
+      wb.post("strolls", { at = obs.time, guid = obs.guid, with = with })
+      first.wait = obs.tick + 24                                     -- six seconds for them to get up
+    end
+  end
+  wb.log(string.format("hangout: a walk through the town, %d sights known, %d asked along", #list, #with))
+  return first
+end
+
+-- Asked along? Only the notes of those who stand near are read.
+local function asked(obs, s)
+  if not (rawget(wb, "walk") and wb.posters and wb.posted and wb.player_name) then return nil end
+  for _, name in ipairs(wb.posters("strolls")) do
+    for _, u in ipairs(obs.units or {}) do
+      if u.is_player and u.distance <= 15 and string.lower(wb.player_name(u.guid) or "") == name then
+        local note = wb.posted("strolls", name)
+        if type(note.at) == "number" and obs.time >= note.at and obs.time - note.at < 8 and note.guid == u.guid and type(note.with) == "table" then
+          for i, guid in ipairs(note.with) do
+            if guid == obs.guid then return { kind = "beside", lead = u.guid, name = name, note = note.at, side = i == 1 and 1 or -1, met = obs.tick } end
+          end
+        end
+      end
+    end
+  end
+  return nil
+end
+
+-- Beside the one who leads: level with it while it walks, and looking where it looks when it stops.
+local function beside(obs, s, job)
+  local lead
+  for _, u in ipairs(obs.units or {}) do if u.guid == job.lead then lead = u break end end
+  if lead then job.met = obs.tick elseif obs.tick - job.met > 32 then s.job = nil return end
+  if not lead then return end
+  if obs.tick >= (job.ask or 0) then
+    job.ask = obs.tick + 16
+    if wb.posted("strolls", job.name).at ~= job.note then s.job = nil return end          -- the walk is over
+  end
+  local f = lead.facing or 0
+  local on = lead.moving and 4 or 0                                  -- where it will be when we get there
+  local x = lead.x + on * math.cos(f) - job.side * P.walk.apart * math.sin(f)
+  local y = lead.y + on * math.sin(f) + job.side * P.walk.apart * math.cos(f)
+  local off = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2)
+  if lead.moving then
+    -- Fallen behind: at a run until level again (at the same pace the gap would stay).
+    if lead.distance > 4.5 then job.late = true elseif lead.distance < 3 then job.late = nil end
+    job.faced = nil
+    if obs.tick >= (job.again or 0) and off > 1 then
+      job.again = obs.tick + 4
+      pace(obs, s, not job.late)
+      local px, py, pz = wb.walkable(x, y, lead.z, 1.5)
+      if not px then px, py, pz = lead.x - 2 * math.cos(f), lead.y - 2 * math.sin(f), lead.z end      -- a narrow place: behind it
+      wb.move_to(px, py, pz)
+    end
+  elseif off > 1.2 and not job.faced then
+    if not obs.moving and obs.tick >= (job.again or 0) then
+      job.again = obs.tick + 8
+      job.tries = (job.tries or 0) + 1
+      if job.tries > 3 then job.faced = true return end
+      pace(obs, s, true)
+      wb.move_to(x, y, lead.z)
+    end
+  elseif not obs.moving and not job.faced then
+    job.faced, job.tries, s.next = true, nil, obs.time + between(obs, s, { 3, 20 })
+    wb.face(f)
+  elseif job.faced and obs.time >= (s.next or 0) then act(obs, s, { kind = "sight", x = obs.x, y = obs.y, z = obs.z }) end
 end
 
 -- Now and then an inn near by, or from there back to where we were.
@@ -396,16 +552,30 @@ end
 
 function M.leave()
   local s = memory.hangout
-  if type(s) == "table" then s.job, s.till = nil, nil end
+  if type(s) ~= "table" then return end
+  walk_ends(s)
+  s.job, s.till = nil, nil
+  if s.slow then pace({}, s, false) end
 end
 
 function M.step(obs)
   local s = state(obs)
   local tick = obs.tick
-  if tick - s.tick > GONE then s.job, s.rest = nil, nil end
+  if tick - s.tick > GONE then
+    walk_ends(s)
+    s.job, s.rest = nil, nil
+  end
   s.tick = tick
-  if obs.dead or obs.ghost then s.job = nil return body(obs) end
-  if obs.in_combat then return defend(obs, s) end
+  if obs.dead or obs.ghost then
+    walk_ends(s)
+    s.job = nil
+    return body(obs)
+  end
+  if obs.in_combat then
+    walk_ends(s)
+    pace(obs, s, false)
+    return defend(obs, s)
+  end
   if s.fought then                                                   -- the swing does not outlast the fight
     s.fought = nil
     wb.stop_attack()
@@ -419,9 +589,10 @@ function M.step(obs)
 
   -- Where we hang out: here, unless here is the newborn's.
   local base = s.base
-  if not base or base.map ~= obs.map or flat(base, obs) > P.range + 80 and not (job and job.stroll) then
+  if not base or base.map ~= obs.map or flat(base, obs) > P.walk.range + 100 and not (job and job.stroll) then
     if M.starting_place(obs.map, obs.x, obs.y) then return walk_out(obs, s) end
     base = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
+    walk_ends(s)
     s.base, s.job, s.at, s.bad, job = base, nil, nil, nil, nil
     s.rest = tick + math.floor(chance(tostring(obs.guid) .. "first") * P.first * 4)
   end
@@ -438,12 +609,28 @@ function M.step(obs)
       s.job, s.sit_at, s.turn = nil, nil, nil
       if s.sits then s.sits = nil wb.stand() end
       s.rest = tick + 2
-    elseif obs.time >= (s.next or 0) then act(obs, s, job) end
+    elseif obs.time >= (s.next or 0) then act(obs, s, job)
+    elseif not s.walk and not s.danced then
+      local come = asked(obs, s)
+      if come then
+        s.job, s.sit_at, s.turn = come, nil, nil
+        if s.sits then s.sits = nil wb.stand() end
+      end
+    end
     return true
   end
-  if job then go(obs, s, job) return true end
+  if job then
+    if job.kind == "beside" then beside(obs, s, job) else go(obs, s, job) end
+    return true
+  end
+  if s.walk then
+    s.job = leg(obs, s)
+    if s.job then return true end
+    walk_ends(s)
+  end
   if s.rest and tick < s.rest and s.rest - tick <= 400 then return false end
-  if roll(obs, s) < P.strolls and s.at then s.job = stroll(obs, s) end
+  if s.at and roll(obs, s) < P.walk.share then s.job = set_out(obs, s, base)
+  elseif s.at and roll(obs, s) < P.strolls then s.job = stroll(obs, s) end
   s.job = s.job or choose(obs, s, base)
   if not s.job then s.rest = tick + 80 end
   return s.job ~= nil

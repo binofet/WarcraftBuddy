@@ -21,6 +21,24 @@ return {
   -- With r, a circle of people about the point; without, one person there. Within `range` of where we hang out.
   spots = {},
 
+  -- Slow walks through the town, for a client that can walk (wb.walk): from sight to sight, a
+  -- stop at each to look about, then on. Sights are the banks, auction houses and inns, objects with one
+  -- of these words in their names, and what is listed below.
+  walk = {
+    share = 0.5,                   -- how often a change of place is such a walk
+    alone = 0.35, two = 0.4,       -- how many go alone, and in twos; the rest in threes
+    range = 350,                   -- yards about the place we hang out in
+    leg = { 30, 220 },             -- yards from one sight to the next
+    legs = { 3, 6 },               -- sights on one walk
+    pause = { 8, 30 },             -- seconds at each
+    fewest = 3,                    -- sights a place must have to be walked about in
+    apart = 1.8,                   -- yards between two side by side
+    words = { "Bridge", "Fountain", "Bank", "Auction", "XMasTree", "Christmas Tree" },
+  },
+  sights = {
+    { map = 0, x = -8965, y = 510, z = 96 },          -- the bridge in the Valley of Heroes, Stormwind
+  },
+
   range = 90,            -- yards about the place we hang out in
   stroll = 700,          -- yards: an inn this near is visited now and then
   strolls = 0.12,        -- how often a change of place is such a visit, or the way back from one
@@ -50,5 +68,6 @@ return {
     view = { "ponder", "point", "yawn", "think", "drink" },
     shore = { "ponder", "drink", "yawn", "think", "sing" },
     spot = { "talk", "laugh", "cheer", "dance" },
+    sight = { "point", "ponder", "talk", "laugh", "nod", "flex", "wave", "bow" },
   },
 }

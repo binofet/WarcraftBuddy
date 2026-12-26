@@ -1,7 +1,7 @@
 -- Time off (world/hangout.lua): a crowd put down on one point spreads over
 -- chairs, fires and small circles facing their middle; few emotes; nobody is
 -- attacked who does not attack; out of a starting place to a town, which is
--- home from then on. The world here is flat ground with a wall of nothing east of x = 60.
+-- home from then on. Slow walks from sight to sight, two or three abreast. The world here is flat ground with a wall of nothing east of x = 60.
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 
@@ -53,7 +53,7 @@ local function observe(c, tick)
   local units = {}
   for _, o in ipairs(crowd) do
     if o ~= c and o.map == c.map then
-      units[#units + 1] = { guid = o.guid, is_player = true, hostile = o.side ~= c.side, dead = false, x = o.x, y = o.y, z = 0, distance = dist(o, c), unit_flags = 0 }
+      units[#units + 1] = { guid = o.guid, is_player = true, hostile = o.side ~= c.side, dead = false, x = o.x, y = o.y, z = 0, distance = dist(o, c), unit_flags = 0, moving = o.goal ~= nil, facing = o.facing or 0 }
     end
   end
   table.sort(units, function(a, b) return a.distance < b.distance end)
@@ -69,8 +69,10 @@ local function run(from, ticks)
       c.now = tick / 4
       if c.goal then
         local d = dist(c, c.goal)
-        if d <= 1.75 then c.x, c.y, c.goal = c.goal.x, c.goal.y, nil
-        else c.x, c.y = c.x + (c.goal.x - c.x) / d * 1.75, c.y + (c.goal.y - c.y) / d * 1.75 end
+        local pace = c.slow and 0.625 or 1.75
+        if d > 0 then c.facing = math.atan2(c.goal.y - c.y, c.goal.x - c.x) end
+        if d <= pace then c.x, c.y, c.goal = c.goal.x, c.goal.y, nil
+        else c.x, c.y = c.x + (c.goal.x - c.x) / d * pace, c.y + (c.goal.y - c.y) / d * pace end
       end
       hangout.step(observe(c, tick))
     end
@@ -134,6 +136,54 @@ expect(moved >= 30 and moved <= 350, "they change place every so often", moved)
 for _, c in ipairs(crowd) do if math.abs(c.x) > 100 or math.abs(c.y) > 100 then ok = false end end
 expect(ok, "and stay about where they were put")
 expect(#fought == 0, "both sides together half an hour: nobody is attacked", #fought)
+
+-- ---------------------------------------------------------- slow walks
+expect(#log > 0 and not string.find(table.concat(log), "a walk through"), "without wb.walk nobody promenades at a run")
+local board = {}
+wb.walk = function(on) me.slow = on end
+wb.name = "somebody"
+wb.is_ours = function() return true end
+wb.player_name = function(guid) return "P" .. guid end
+wb.post = function(_, t) board["p" .. me.guid] = t end
+wb.posters = function() local l = {} for n in pairs(board) do l[#l + 1] = n end return l end
+wb.posted = function(_, n) return board[n] or {} end
+local bank, inn = { flags = 0x20000, map = 571, entry = 5, x = 50, y = -60, z = 0 }, SERVICES[1]
+SERVICES = { inn, bank, { flags = 0x200000, map = 571, entry = 6, x = -80, y = -70, z = 0 }, { flags = 0x10000, map = 571, entry = 7, x = -90, y = 60, z = 0 } }
+OBJECTS[#OBJECTS + 1] = { guid = "bridge", type = 5, name = "Bridge to Spirit Rise", x = 10, y = 110, z = 0 }
+people(12, 571, 0, 0)
+for _, c in ipairs(crowd) do c.side = 1 end
+local pairs_on, abreast, slowly, fast, stops, walks = 0, 0, 0, 0, {}, 0
+for _ = 1, 30 * 60 do
+  local was = {}
+  for i, c in ipairs(crowd) do was[i] = { x = c.x, y = c.y } end
+  at = run(at, 4)
+  for i, c in ipairs(crowd) do
+    local h = c.memory.hangout
+    if h.walk and h.job and h.job.here then stops[c.guid .. h.job.x] = true end
+    if h.walk and c.goal then
+      if dist(c, was[i]) <= 2.6 then slowly = slowly + 1 else fast = fast + 1 end
+      for _, o in ipairs(crowd) do
+        local b = o.memory.hangout.job
+        if b and b.kind == "beside" and b.lead == c.guid then
+          pairs_on = pairs_on + 1
+          if dist(o, c) < 5 then abreast = abreast + 1 end
+        end
+      end
+    end
+  end
+end
+for _, t in ipairs(log) do if string.find(t, "a walk through", 1, true) then walks = walks + 1 end end
+local n = 0
+for _ in pairs(stops) do n = n + 1 end
+expect(walks >= 10, "with it they walk through the town", walks)
+expect(slowly > 0 and fast == 0, "at a walking pace", fast .. " of " .. (fast + slowly))
+expect(n >= walks, "with stops at the sights", n .. " in " .. walks)
+expect(pairs_on > 0 and abreast / pairs_on > 0.7, "those who come along keep beside", abreast .. " of " .. pairs_on)
+local left = 0
+for _, c in ipairs(crowd) do if c.memory.hangout.walk then left = left + 1 end end
+local notes = 0
+for _ in pairs(board) do notes = notes + 1 end
+expect(notes <= left, "a walk that is over leaves no note", notes)
 
 -- ---------------------------------------------------------- trouble
 crowd = { crowd[1] }
