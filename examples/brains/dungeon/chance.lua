@@ -23,6 +23,7 @@ local M = {}
 
 local GATHER, WHOLE, UNHEARD, OUT = 2700, 10800, 600, 300   -- seconds: to be in, in all, without the leader's word, to walk out
 local MOST = 900   -- and to walk out in all; OUT is without coming nearer the door
+local LONGEST, ONWARD = 16200, 2700   -- past the three hours as long as one gets on: in all, and since the last boss down
 local WIPES, STUCK = 3, 360
 
 local function kept()
@@ -152,7 +153,7 @@ function M.step(obs, party, p)
     if type(h) == "table" and type(h.time) == "number" and h.time > (c.heard or 0) then c.heard = h.time end
     if c.parted then over(obs, c, c.parted, c.parted == "the run is done")
     elseif obs.time - (c.heard or obs.time) > UNHEARD then over(obs, c, "no word of the leader for ten minutes")
-    elseif obs.time - c.since > WHOLE + MOST + OUT then over(obs, c, "three hours are over") end
+    elseif obs.time - c.since > LONGEST + MOST + OUT then over(obs, c, "three hours are over") end
     return c.over ~= nil
   end
   if c.began and not c.quit and run.done and not inside then
@@ -161,7 +162,23 @@ function M.step(obs, party, p)
     return true
   end
   if not c.quit then
-    if obs.time - c.since > WHOLE then c.quit = "three hours are over"
+    -- Three hours; a five that still gets on, a boss down in the last
+    -- three quarters of an hour (a stop passed may be one given up), has an hour and a half more. (The
+    -- Deadmines, 2026-12-25 21:55:20: Mr. Smite four minutes dead, nobody
+    -- else, all well, and VanCleef not tried.)
+    local n = 0
+    for _ in pairs(type(run.down) == "table" and run.down or {}) do n = n + 1 end
+    local on = c.onward
+    if type(on) ~= "table" or type(on.n) ~= "number" or type(on.time) ~= "number" or obs.time < on.time then
+      on = { n = n, time = obs.time } c.onward = on
+    elseif n > on.n then on.n, on.time = n, obs.time end
+    local late = obs.time - c.since > WHOLE
+    local more = late and obs.time - on.time < ONWARD and obs.time - c.since <= LONGEST and inside
+    if more and not on.said then
+      on.said = true
+      wb.log(string.format("DG %.1f chance five: three hours are over, and we get on, the last boss down %.0f minutes ago: an hour and a half more at most", obs.time, (obs.time - on.time) / 60))
+    end
+    if late and not more then c.quit = "three hours are over"
     elseif not c.began and obs.time - c.since > GATHER then c.quit = "not all at the door in 45 minutes"
     elseif (run.wipes or 0) >= WIPES then c.quit = "three wipes"
     else c.quit = stuck(obs, c) end
@@ -365,6 +382,15 @@ end
 
 -- A fault is said once and costs the tick; twenty in a row end the run.
 function M.tick(obs)
+  -- The offers of loot come to the holder's on_roll, into its memory: handed
+  -- to the party, whose votes they are. (The Deadmines, 2026-12-25 18:55 to
+  -- 22:00: twenty offers to each of five, not one answered in the run.)
+  local d = memory.dungeon_memory
+  if type(d) == "table" and type(memory.rolls) == "table" and #memory.rolls > 0 then
+    if type(d.rolls) ~= "table" then d.rolls = {} end
+    for _, r in ipairs(memory.rolls) do d.rolls[#d.rolls + 1] = r end
+    memory.rolls = nil
+  end
   local ok, err = within("decide", obs)
   if ok then M.faults = 0 return end
   M.faults = (M.faults or 0) + 1
