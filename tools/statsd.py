@@ -692,15 +692,16 @@ class Collector:
             kind, text = finished(r, rows.get(r['instance']), hand); dungeon_group(r['grp'])
             ticker.append([r['end'], kind, GROUPS.get(r['grp'], (r['grp'],))[0], text])
         for src, grp, leader, ts, name in q("select src, grp, leader, ts, name from ev where kind='boss_down' order by ts desc limit 12"):
-            ticker.append([int(ts), 'boss', self.nm(leader) + "'s " + ('raid' if src == 'raid' else 'party'), name])
+            ticker.append([int(ts), 'boss', self.nm(leader) + "'s " + ('raid' if src == 'raid' else 'party'), (name or '').split(' (seen by')[0]])
         for ts, grp, w in q('select ts, grp, winner from bg order by ts desc limit 8'):
             ticker.append([int(ts), 'match', GROUPS[grp][0], w + ' won'])
         ticker.sort(reverse=True)
+        last_run = next((t for t in ticker if t[1] in ('clear', 'ended')), None)     # stays in view until the next run ends
         hour = q('select coalesce(sum(quests),0), coalesce(sum(levelups),0), coalesce(sum(deaths),0), coalesce(sum(xp),0) from world where bucket>=?', (int((now - 3600) // BUCKET),)).fetchone()
         self.put('live.json', {
             'at': row[0], 'online': row[1], 'cpu': cpu[0], 'srv_cpu': cores(srv.get('srv_cpu')), 'srv_mem_mb': srv.get('srv_mem_mb'), 'mem_mb': row[3], 'procs': row[4], 
             'in_combat': row[7], 'dead': row[8], 'levels': j['levels'], 'classes': j['classes'], 'races': j['races'], 'kinds': j['kinds'],
-            'sides': j['sides'], 'maps': j['maps'], 'pts': (extra or {}).get('pts', []), 'ticker': ticker[:24],
+            'sides': j['sides'], 'maps': j['maps'], 'pts': (extra or {}).get('pts', []), 'ticker': ticker[:24], 'last_run': last_run,
             'hour': {'quests': hour[0], 'levelups': hour[1], 'deaths': hour[2], 'xp': hour[3]},
             'totals': {'bg_matches': q('select count(*) from bg').fetchone()[0],
                        'dungeon_runs': q("select count(*) from ev where src='dg' and kind='run_end'").fetchone()[0],
