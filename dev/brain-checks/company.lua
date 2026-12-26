@@ -370,11 +370,19 @@ expect(w.memory.company.shield == 1, "the shield in the bags is known, so that i
 w = shop(100)
 expect(#w.buys == 0 and #runs == 0, "too poor for one: refused as before", say(w))
 w = shop(9000, function(w) w.wall = function(p) return math.abs(p.x - CROSS[1] - 200) < 1 end end)
-expect(#w.buys == 0 and w.memory.company.no_shield and w.memory.company.no_shield[90] == 21, "no way to that trader: not asked again at this level", say(w))
+expect(#w.buys == 0 and w.memory.company.shieldless and w.memory.company.shieldless[90] == 21, "no way to that trader: not asked again at this level", say(w))
 w = shop(9000, function(w) w.wb.buy = function(i) w.buys[#w.buys + 1] = i end end)
-expect(#w.buys == 1 and w.memory.company.no_shield[90] == 21, "bought and not come: once, not again and again", #w.buys)
+expect(#w.buys == 1 and w.memory.company.shieldless[90] == 21, "bought and not come: once, not again and again", #w.buys)
+w = shop(9000, function(w)
+  w.free = 0
+  w.bags = { { entry = 7, junk = true } }
+  w.sell = function(o) if o.tick % 4 ~= 0 then return false end w.free = 3 return true end       -- as the errands look: every fourth tick
+end)
+expect(#w.buys == 1 and #runs == 5, "full bags at the shield trader: sold there, then bought", say(w))
+w = shop(9000, function(w) w.free, w.bags = 0, { { entry = 7, junk = true } } end)
+expect(#w.buys == 0 and w.memory.company.shieldless[90] == 21, "nothing goes after all: away again, not for ever at the counter", say(w))
 w = shop(9000, function(w) w.memory.company = { shop = { entry = 90, item = 2445, map = 1, x = CROSS[1] + 200, y = CROSS[2], z = 303, died = true } } end)
-expect(#w.buys == 0 and w.memory.company.no_shield[90] == 21, "died on the way: that trader is off", say(w))
+expect(#w.buys == 0 and w.memory.company.shieldless[90] == 21, "died on the way: that trader is off", say(w))
 l = cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[4].y = CROSS[2] + 9000 end)
 do
   local asked = false
