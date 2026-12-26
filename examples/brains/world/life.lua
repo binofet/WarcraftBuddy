@@ -2027,19 +2027,67 @@ local function earn(obs, side)
   return quest.explore(obs, walk, home, 300)
 end
 
--- A step away from the nearest hostile within 40 yd that could hurt us.
-local function away(obs, from)
-  local near = from
-  for _, unit in ipairs(from and {} or obs.units) do
-    if unit.hostile and not unit.dead and not unit.is_player and unit.level >= obs.level - 8 and unit.distance < 40
-       and (not near or unit.distance < near.distance) then near = unit end
+-- A step away from the nearest hostile within 40 yd that could hurt us, or from `from`: to a place 50 yd off, chosen
+-- once and walked to. It was "50 yd from the nearest", asked anew each tick: between two of them every step made the
+-- other the nearest. Five sick ones stood in Redridge with a Blackrock Sentry at 36.6 yd and one at 36.9 and turned
+-- about up to 40 times in ten seconds, on the owner's stream (26 Dec, 16:28).
+-- The place is the one of eight that lies clearest of all in sight; none clearer than here: we stay.
+local STEP, TOLD = 50, 8          -- yards; ticks without a call after which the walk is no longer ours (as shun's)
+local function dangers(obs, from)
+  local list, near = { from }, from
+  for _, unit in ipairs(obs.units) do
+    if unit ~= from and unit.x and unit.hostile and not unit.dead and not unit.is_player and unit.level >= obs.level - 8 then
+      list[#list + 1] = unit
+      if not from and unit.distance < 40 and (not near or unit.distance < near.distance) then near = unit end
+    end
   end
+  return list, near
+end
+local function clear_of(list, x, y)
+  local least = math.huge
+  for _, u in ipairs(list) do least = math.min(least, math.sqrt((u.x - x) ^ 2 + (u.y - y) ^ 2)) end
+  return least
+end
+-- On to the place chosen: true while under way.
+local function on_off(obs, s, who)
+  local h = s.off_to
+  if type(h) ~= "table" or h.who ~= who or h.map ~= obs.map or type(h.x) ~= "number" or type(h.y) ~= "number" or type(h.last) ~= "number" or
+     obs.tick < h.last or obs.tick - h.last > TOLD then return false end
+  h.last = obs.tick
+  local how = walk(obs, { map = h.map, x = h.x, y = h.y, z = h.z or obs.z }, 5)
+  if how == "going" then return true end
+  s.off_to = nil
+  s.off_try = how == "stuck" and (type(s.off_try) == "number" and s.off_try or 0) + 1 or nil      -- the next best place then
+  return false
+end
+local function away(obs, from)
+  local s = store()
+  local who = from and from.guid or "all"
+  local list, near = dangers(obs, from)
+  local h = s.off_to
+  -- (One that has since come nearer to the place than we are to any: another place.)
+  if type(h) == "table" and type(h.x) == "number" and type(h.y) == "number" and clear_of(list, h.x, h.y) < clear_of(list, obs.x, obs.y) then s.off_to = nil end
+  if on_off(obs, s, who) then return true end
   if not near then return false end
   local dx, dy = obs.x - near.x, obs.y - near.y
-  local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
-  local to = { map = obs.map, x = obs.x + dx / d * 50, y = obs.y + dy / d * 50, z = obs.z }
-  return walk(obs, to, 5) == "going"
+  local d = math.sqrt(dx * dx + dy * dy)
+  if d < 1 then dx, dy, d = 1, 0, 1 end
+  local here, places = clear_of(list, obs.x, obs.y), {}
+  for i, turn in ipairs({ 0, 45, -45, 90, -90, 135, -135, 180 }) do
+    local a = math.rad(turn)
+    local x = obs.x + (dx * math.cos(a) - dy * math.sin(a)) / d * STEP
+    local y = obs.y + (dx * math.sin(a) + dy * math.cos(a)) / d * STEP
+    local clear = clear_of(list, x, y)
+    if clear > here and (not from or clear_of({ from }, x, y) > d) then places[#places + 1] = { x = x, y = y, clear = clear, i = i } end
+  end
+  if #places == 0 then return false end
+  table.sort(places, function(a, b) if a.clear ~= b.clear then return a.clear > b.clear end return a.i < b.i end)
+  -- One is asked for a tick; no way there: the next best the next time.
+  local p = places[(type(s.off_try) == "number" and s.off_try or 0) % #places + 1]
+  s.off_to = { who = who, map = obs.map, x = p.x, y = p.y, z = obs.z, last = obs.tick }
+  return on_off(obs, s, who)
 end
+M.away = away       -- for dev/brain-checks/about_turns.lua
 
 -- Risen after a death to creatures, by the body or by the spirit healer: to ground where none of them
 -- live, and only then rest, loot or summon. Desfay (25) was killed by a Felmusk Rogue, got up, rested
@@ -2193,9 +2241,24 @@ M.rest_off = rest_off   -- for dev/brain-checks/caught_short.lua
 -- and one back to the work, and each step out of sight began the minute anew.
 -- Luxhil gained nothing from 12:00 to 12:28 by a Thistlefur Shaman at 44 yd;
 -- 100 of the newcomers wrote ten and more such lines in forty minutes (25 Dec).
+-- Once off, the whole way to the place chosen (away), though it is over 45 yards by then: let go at 45, the work took
+-- one step back in and we turned about again, up to 38 times in ten seconds (ten of the eleven who did so on
+-- 26 Dec, 16:29).
 local SHUN_ALL, SHUN_GROUND, SHUN_GAP = 480, 80, 120
 local function shun(obs)
   local s = store()
+  if s.shun_on and type(s.off_to) == "table" and s.off_to.who == s.shun_on then
+    local seen
+    for _, unit in ipairs(obs.units) do if unit.guid == s.shun_on then seen = unit break end end
+    -- (In sight within 45 yards the rest below has its say: the minute, the two minutes.)
+    if not (seen and not seen.dead and seen.distance < 45) then
+      if not (seen and seen.dead) and on_off(obs, s, s.shun_on) then
+        if type(s.shun_sum) == "table" then s.shun_sum.last = obs.tick end
+        return true
+      end
+      s.off_to = nil
+    end
+  end
   local dread = quest.dread(obs)
   for _, unit in ipairs(obs.units) do
     local d = dread[unit.entry]
