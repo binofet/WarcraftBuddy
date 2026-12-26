@@ -11,7 +11,7 @@
 --   local genes = include("genes")
 --   genes.first(guid)                 -- generation 0: today's numbers
 --   genes.parents(lives, heir)        -- two records, or nil and why; heir = { guid =, faction = }
---   genes.mix(a, b, guid, steps)      -- the heir's genes from its parents' (either may lack some)
+--   genes.mix(a, b, guid, steps)      -- the heir's genes from its parents' (either may lack some), and what they gave before its own step
 --   genes.child(lives, child)         -- a child's first kept file and a line to read, or nil and why
 --   genes.play(own)                   -- the same genes as the modules read them: whole where they count things
 --   genes.place(guid)                 -- its own place in its generation's range of ages, 0 to 1
@@ -190,6 +190,12 @@ function M.parents(lives, heir)
   return { pool[a], pool[b] }
 end
 
+-- How far two numbers of one gene are apart, in the measure its steps are taken in.
+function M.distance(gene, v, w)
+  if gene[3] == "share" then return math.abs(math.log(v / (1 - v)) - math.log(w / (1 - w))) end
+  return math.abs(math.log(v / w))
+end
+
 -- One step from v, as long as `by`: a size by a factor, a share by a factor on its odds.
 local function moved(gene, v, by)
   if gene[3] ~= "share" then return held(gene, v * math.exp(by)) or v end
@@ -209,7 +215,7 @@ function M.mix(a, b, guid, steps)
   local own = { "step", nil, "size" }
   local step = either(own, 900)
   step = step and moved(own, step, LEARN * normal(901)) or STEPS[steps or "strong"]
-  local out, first = { step = step }, nil
+  local out, from, first = { step = step }, {}, nil
   for i, g in ipairs(GENES) do
     local n = 1000 + i * 10
     local v = either(g, n)
@@ -217,9 +223,10 @@ function M.mix(a, b, guid, steps)
       first = first or M.first(guid)
       v = first[g[1]]
     end
+    from[g[1]] = v
     out[g[1]] = moved(g, v, step * normal(n + 1))
   end
-  return out
+  return out, from
 end
 
 local function who(life) return life.life.name or life.life.guid end
@@ -239,8 +246,8 @@ function M.child(lives, child)
     generation = math.max(tonumber(a.life.generation) or 0, tonumber(b.life.generation) or 0) + 1,
     lineage = a.life.lineage or a.life.guid,
     parents = { { guid = a.life.guid, name = a.life.name }, { guid = b.life.guid, name = b.life.name } },
-    genes = M.mix(a.genes, b.genes, child.guid, child.steps),
   }
+  born.genes, born.from = M.mix(a.genes, b.genes, child.guid, child.steps)      -- from: what it falls back on (kin.lua)
   return { born = born }, string.format("%s, generation %d, born to %s and %s", child.name or child.guid, born.generation, who(a), who(b))
 end
 

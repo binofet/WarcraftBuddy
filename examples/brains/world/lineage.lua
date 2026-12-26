@@ -73,6 +73,7 @@ local function born(obs, seed)
       born_played = p,
     },
     genes = seed and type(seed.genes) == "table" and seed.genes or nil,
+    from = seed and type(seed.from) == "table" and seed.from or nil,      -- what its parents gave it (kin.lua)
     record = {
       level_from = level_now(obs), level = obs.level, xp_levels = 0,
       money_from = obs.money, money = 0,
@@ -151,6 +152,7 @@ local function minute(obs, s)
   end
   r.level = obs.level
   r.xp_levels = level_now(obs) - r.level_from
+  if p and include("kin").step(obs, s.rec, p - r.field_minutes * 60) then s.urgent = true end
   r.money = obs.money - (r.money_from or obs.money)
   for _, m in ipairs(obs.party or {}) do
     if m.name then r.friends[m.name] = (r.friends[m.name] or 0) + 1 end

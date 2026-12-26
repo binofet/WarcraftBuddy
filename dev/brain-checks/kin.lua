@@ -1,6 +1,5 @@
--- Siblings' deadly quests and dreaded creatures (world/quest.lua): written to
--- the small shared kept file beside rally's key, read from it first, one
--- sibling a tick; on a build without the shared file, the whole kept file.
+-- A child behind the middle one of its kind takes its numbers back, one for each level
+-- it is behind, and its record says which, when and why (world/kin.lua).
 local inc = {}
 function include(n)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
@@ -8,75 +7,116 @@ function include(n)
 end
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local GUID = "00000000000008ff"
+local kept, said, clock = {}, {}, 0
+local function copy(t) if type(t) ~= "table" then return t end local c = {} for k, v in pairs(t) do c[k] = copy(v) end return c end
+wb = setmetatable({ log = function(t) said[#said + 1] = t end, xp = function() return 0, 1000 end, played = function() return clock end,
+  keep = function(t) kept = copy(t) return true end, kept = function() return copy(kept) end, map_kind = function() return "world" end, skills = function() return {} end },
+  { __index = function() return function() end end })
+local genes, hours = include("genes"), include("kin_hours")
 
-local function setup(shared_build)
-  inc, memory = {}, {}
-  local files, shared, reads = {}, { dunbel = { rally = { calls = 1 } } }, { kept = 0, shared = 0 }
-  files.dunsyn = { quest = { fatal = { [891] = { level = 20, times = 2 } }, dread = { [111] = { name = "Big", level = 30 } } } }
-  shared.dungor = { quest = { fatal = { [891] = { level = 21, times = 2 } }, dread = {} } }
-  wb = { name = "Dunbel", log = function() end,
-         keep = function(t) files.dunbel = t end,
-         kept = function(n) reads.kept = reads.kept + 1 return files[(n or "Dunbel"):lower()] end }
-  if shared_build then
-    wb.keep_shared = function(t) shared.dunbel = t end
-    wb.kept_shared = function(n) reads.shared = reads.shared + 1 return shared[(n or "Dunbel"):lower()] end
+-- The table itself: every kind goes up level by level.
+local rising, kinds = true, 0
+for _, k in pairs(hours) do
+  kinds = kinds + 1
+  for l = 3, 80 do if k[l] and not (k[l - 1] and k[l] >= k[l - 1]) then rising = false end end
+end
+expect(rising and kinds >= 28, "the middle of every kind: later for every level", kinds)
+for class = 1, 11 do if class ~= 6 and class ~= 10 and not hours["0:" .. class] then expect(false, "a table for class " .. class) end end
+
+-- A child of two of today's, by the same road as a real one.
+local lives = {}
+for n = 1, 2 do
+  local g = string.format("%016x", n)
+  lives[n] = { population = "lifecycle", life = { guid = g, name = "P" .. n, faction = "horde", generation = 0 }, record = {}, genes = genes.first(g) }
+end
+local file = genes.child(lives, { guid = GUID, name = "Slow", faction = "horde", at = 5 })
+expect(file.born.from and file.born.from.danger == 90 and file.born.genes.danger ~= 90, "born with what its parents gave beside its own")
+local born = copy(file.born.genes)
+
+local tick = 0
+local function restart() inc.lineage = nil memory = { stats = { idle = 0 }, quest = { done = 0 } } end
+local function minute(level, seconds, map)
+  clock = seconds
+  for _ = 1, 241 do
+    tick = tick + 1
+    include("lineage").step({ tick = tick, guid = GUID, race = 8, class = 1, level = level, money = 0, map = map or 1, x = 0, y = 0, z = 0, units = {}, party = {} })
   end
-  include("errands").family = { "Dunbel", "Dunsyn", "Dungor" }
-  return files, shared, reads
 end
-
-local files, shared, reads = setup(true)
-local quest = include("quest")
-memory.quest = nil
-quest.save({ tick = 1000, level = 17, map = 0, x = 0, y = 0, z = 0 })
-local q = memory.quest
-q.fatal = { [42] = { level = 17, times = 2 } }
-q.kept_at = nil
-quest.save({ tick = 2000, level = 17, map = 0, x = 0, y = 0, z = 0 })
-expect(shared.dunbel and shared.dunbel.quest and shared.dunbel.quest.fatal[42], "fatal quests written to the shared file")
-expect(shared.dunbel.rally and shared.dunbel.rally.calls == 1, "rally's key there kept")
-expect(files.dunbel.quest.fatal[42], "and still in the whole kept file")
-
-local before = reads.kept + reads.shared
-quest.dread({ tick = 3000, level = 17 })
-expect(reads.kept + reads.shared - before <= 2, "one sibling a tick", reads.kept + reads.shared - before)
-for t = 3001, 3005 do quest.dread({ tick = t, level = 17 }) end
-local fatal = q.kin and q.kin.fatal or {}
-expect(fatal[891] == 25, "two siblings dead on 891: four levels more than the highest", fatal[891])
-expect(quest.dread({ tick = 3006, level = 17 })[111], "a sibling's dread from its whole file when it has no shared one")
-
-files, shared, reads = setup(false)
-quest = include("quest")
-quest.save({ tick = 1000, level = 17, map = 0, x = 0, y = 0, z = 0 })
-expect(shared.dunbel.quest == nil, "no shared file on an old build")
-for t = 3000, 3005 do quest.dread({ tick = t, level = 17 }) end
-expect(reads.shared == 0 and memory.quest.kin.fatal[891] == 20, "read from whole kept files on an old build", memory.quest.kin.fatal[891])
-
--- The kept file stays small (Thrall, 24 Dec: givers were half of 84 MB of
--- kept files): whole yards, every giver with something for us, and of the
--- rest the sixty nearest on this map.
-do
-  local files2 = setup(true)
-  memory.quest = nil
-  quest.save({ tick = 5000, level = 17, map = 0, x = 0, y = 0, z = 0 })
-  local q2 = memory.quest
-  q2.givers = {}
-  for i = 1, 150 do q2.givers[i] = { map = 0, x = i * 10 + 0.3203125, y = 0.597999572754, z = 56.597999572754, mark = "none", name = "Idle " .. i } end
-  for i = 201, 220 do q2.givers[i] = { map = 0, x = 9000.25, y = 0, z = 1, mark = "offer", name = "Giver " .. i } end
-  for i = 301, 330 do q2.givers[i] = { map = 1, x = 5, y = 5, z = 1, mark = "none", name = "Elsewhere " .. i } end
-  q2.falls = { { map = 0, x = -8240.9716796875, y = -499.53161621094, z = 12.5, level = 5, times = 2 } }
-  q2.kept_at = nil
-  quest.save({ tick = 6000, level = 17, map = 0, x = 0, y = 0, z = 0 })
-  local g = files2.dunbel and files2.dunbel.quest and files2.dunbel.quest.givers or {}
-  local n, whole = 0, true
-  for _, v in pairs(g) do n = n + 1 if v.x ~= math.floor(v.x) or v.y ~= math.floor(v.y) or v.z ~= math.floor(v.z) then whole = false end end
-  expect(n == 80, "kept: the twenty givers with an offer and the sixty nearest of the rest", n)
-  expect(g[201] and g[1] and g[60] and not g[61] and not g[301], "the far offer kept, the 61st idle one and another map's left out")
-  expect(whole and g[1].x == 10 and g[1].name == "Idle 1", "in whole yards, the name kept", g[1] and g[1].x)
-  local f = files2.dunbel.quest.falls[1]
-  expect(f and f.x == -8241 and f.y == -500 and f.times == 2, "a fall in whole yards", f and f.x)
-  local live = 0
-  for _ in pairs(q2.givers) do live = live + 1 end
-  expect(live == 200 and q2.givers[1].x ~= 10, "what is in memory is left as it was", live)
+local kind = hours["0:1"]                       -- A troll warrior: nobody of its race began, so all warriors.
+kept = copy(file)
+restart()
+minute(1, 60)
+minute(1, kind[2])
+local function rec() return kept.lineage end
+expect(rec().record.returned == nil and memory.genes.danger == genes.play(born).danger, "as quick as the middle one: it keeps its own numbers")
+said = {}
+minute(1, kind[2] + 1)
+local r = rec().record.returned
+expect(r and #r == 1, "still level 1 when the middle one had level 2: one number back", r and #r)
+local far, most = nil, -1
+local own, from = genes.play(born), genes.play(file.born.from)
+for _, g in ipairs(genes.GENES) do
+  local d = own[g[1]] ~= from[g[1]] and genes.distance(g, born[g[1]], file.born.from[g[1]]) or -1
+  if d > most then far, most = g[1], d end
 end
+expect(r[1].gene == far and r[1].had == born[far] and r[1].now == file.born.from[far], "the one farthest from its parents'", r[1].gene .. " not " .. tostring(far))
+expect(math.abs(r[1].hours * 3600 - kind[2] - 1) < 1e-6 and r[1].at == kind[2] + 1 and r[1].level == 1 and
+       r[1].why == string.format("level 1 after %.1f h, the middle one of its kind had level 2 after %.1f h", (kind[2] + 1) / 3600, kind[2] / 3600), "with the hour and the reason", r[1].why)
+expect(rec().genes[far] == file.born.from[far] and memory.genes[far] == genes.play(file.born.from)[far], "and it plays by it at once")
+expect(rec().born_genes[far] == born[far], "what it was born with is kept apart")
+expect(said[1] and said[1]:find("kin: takes back " .. far, 1, true), "one line in the log", said[1])
+said = {}
+minute(1, kind[2] + 60)
+expect(#rec().record.returned == 1 and #said == 0, "a minute later: no second one")
+restart()
+minute(1, kind[2] + 120)
+expect(#rec().record.returned == 1 and memory.genes[far] == genes.play(file.born.from)[far], "nor after a restart, and it still plays by the parents'")
+minute(1, kind[3] + 1)
+expect(#rec().record.returned == 2 and rec().record.returned[2].gene ~= far, "two levels behind: another", #rec().record.returned)
+minute(4, kind[4])
+minute(4, kind[5] + 1)
+expect(#rec().record.returned == 2, "caught up, then one behind again: two are back already")
+-- Hours in battlegrounds are left out, as in the table.
+kept.lineage.record.field_minutes = 600
+restart()
+minute(5, kind[8] + 1)
+expect(#rec().record.returned == 2, "ten hours of battlegrounds: not behind for them", #rec().record.returned)
+kept.lineage.record.field_minutes = 0
+restart()
+for _ = 1, 20 do minute(1, 1e9) end
+local all = true
+own = genes.play(rec().genes)
+for k, v in pairs(from) do if own[k] ~= v then all = false end end
+expect(all and #rec().record.returned <= #genes.GENES, "hopelessly behind: at last it plays as its parents gave it, and no further", #rec().record.returned)
+expect(rec().genes.step == born.step, "its step is not touched")
+-- Its own children get what it plays by now.
+local twin = copy(rec())
+twin.life.guid = "0000000000000900"
+local child = genes.child({ copy(rec()), twin }, { guid = "0000000000000901", name = "Next", faction = "horde", at = 6 })
+expect(child.born.from[far] == file.born.from[far] and child.born.from[far] ~= born[far], "and hands that on, not what it was born with")
+-- Too timid to fight: its nerve begins anew with what its parents gave.
+kept = copy(file)
+kept.born.genes = copy(file.born.from)
+kept.born.genes.nerve = 0.05
+restart()
+memory.quest.nerve, memory.quest.nerve_level = 0.05, 1
+minute(1, kind[2] + 1)
+expect(rec().record.returned[1].gene == "nerve" and memory.quest.nerve == nil and memory.quest.nerve_level == nil and memory.genes.nerve == 0.9, "too timid to fight: its nerve begins anew")
+
+-- Nobody else: a life without parents, one born before this was kept, one above the table.
+kept = {}
+restart()
+minute(1, 1e9)
+expect(rec().record.returned == nil and memory.genes == nil, "generation 0: never")
+kept = copy(file)
+kept.born.from = nil
+restart()
+minute(1, 1e9)
+expect(rec().record.returned == nil, "born before parents' numbers were kept (Oranar): left as it is")
+kept = copy(file)
+restart()
+minute(79, 1e9)
+expect(rec().record.returned == nil, "above the levels the newcomers have reached: not judged")
+for _, l in ipairs(said) do if l:find("cannot count", 1, true) then expect(false, "no error in the counting", l) end end
 if bad > 0 then error(bad .. " wrong") end
