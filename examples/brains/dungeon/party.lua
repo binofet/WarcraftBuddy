@@ -1437,6 +1437,13 @@ local function recover(obs)
     end
     if standing then fighting = #field.engaged(obs, field.ours(obs)) > 0 end
     if raise.offered(obs) then return end
+    if not party.raid then   -- up by ourselves (soulstone.lua)
+      local tank = leading and obs.guid or nil
+      for _, m in ipairs(obs.party) do
+        if party and type(m.name) == "string" and string.lower(m.name) == party[1] and not m.dead and m.in_view ~= false then tank = m.guid end
+      end
+      if include("soulstone").step(obs, party, me, fighting, tank ~= nil and tank ~= obs.guid, say) then return end
+    end
     local waited = obs.tick - memory.died.tick
     -- One of ours who can raise stands: we wait for that, two minutes once it
     -- is quiet. No release while a living healer can bring us back (owner's
@@ -1447,6 +1454,9 @@ local function recover(obs)
       local h = memory.heard[string.lower(m.name or "")]
       local cannot = type(memory.died.cannot) == "table" and memory.died.cannot[string.lower(m.name or "")]
       if m.online ~= false and not m.dead and not (h and h.dead) and not cannot and (unit and raise.can(unit.class) or h and h.role == "healer") then raiser = true end
+      -- Dead too, but a stone will raise that one (soulstone.lua).
+      if m.online ~= false and not party.raid and not cannot and (unit and raise.can(unit.class) or h and h.role == "healer" or string.lower(m.name or "") == party.healer) and
+         include("soulstone").of(string.lower(m.name or "")) then raiser = true end
     end
     if fighting then memory.died.quiet = nil else memory.died.quiet = memory.died.quiet or obs.tick end
     -- Owner's rule: no release while a living raiser can bring us back,
@@ -8665,6 +8675,7 @@ function on_message(peer, text)
   end
   if party and include("crossing").heard(peer, text, party[1], data.instances) then return end
   if party and (include("fetch").heard(peer, text, party[1]) or include("sneaks").heard(text) or include("wakeful").heard(text)) then return end
+  if party and include("soulstone").heard(peer, text) then return end
   if words[1] == "by" and party and tonumber(words[2]) then
     if type(memory.lies_by) ~= "table" then memory.lies_by = {} end
     local was = memory.lies_by[peer]
