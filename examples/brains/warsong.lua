@@ -1,5 +1,6 @@
 -- Warsong Gulch, played by every character on both sides from this one file:
--- queue, play the match (warsong_play.lua), queue again.
+-- queue, play the match (warsong_play.lua), queue again. Between two matches
+-- it hangs out in a town (world/hangout.lua), never in a starting place.
 --
 -- Everyone tells the team where it is, how hurt it is and whether it holds
 -- the flag, and passes on where it sees the enemy's carrier or a flag on the
@@ -26,19 +27,24 @@ memory = memory or {}
 
 local warsong = include("warsong_play")
 local combat = include("combat")
+local hangout = include("world/hangout")
 
 function decide(obs)
   include("emotes").tick(obs)   -- a salute now and then; never takes the tick, never presses a spell
   if memory.benched then
     local playing = false
     for _, field in ipairs(obs.battlefields) do playing = playing or field.status == "in_progress" end
-    if memory.benched == "now" or not playing then return warsong.leave(obs) end
+    if memory.benched == "now" or not playing then
+      warsong.leave(obs)
+      if not playing then hangout.step(obs) end
+      return
+    end
   end
   if memory.resting then return end
   -- A hunter with no pet tames one before the next match.
   local hold = obs.map ~= 489 and combat.pet_errand(obs)
   warsong.queue(obs, hold)
-  warsong.play(obs)
+  if not warsong.play(obs) and not hold then hangout.step(obs) end
 end
 
 function on_message(peer, text) warsong.heard(peer, text) end
