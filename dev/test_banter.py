@@ -674,10 +674,23 @@ expect(B.invented('Make sure of it before you strike a pose', 'Nothing.', [], Fa
 
 # 20. When nothing has happened for a while: the last fights together, the bosses still to come, or nothing much.
 LIST = B.bosses_of(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'examples', 'brains', 'dungeon', 'instances.lua'))
-expect(LIST['bfd'][0] == 48 and LIST['bfd'][1][0] == 'Ghamoo-ra' and len(LIST['bfd'][1]) == 5 and LIST['rfc'][1][0] == 'Oggleflint', 'the policies\' own list of bosses is read', LIST.get('bfd'))
+expect(LIST['bfd'][0] == 48 and LIST['bfd'][1][0] == 'Ghamoo-ra' and len(LIST['bfd'][1]) >= 5 and LIST['rfc'][1][0] == 'Oggleflint', 'the policies\' own list of bosses is read', LIST.get('bfd'))
+
+# A list of our own from here on: the policies' one grows, and what is told of it does not hang on how many it has.
+OWN = os.path.join(tempfile.mkdtemp(), 'instances.lua')
+
+
+def own_list(*names):
+    with open(OWN, 'w', encoding='utf-8') as f:
+        f.write('M.instances.bfd = {\n  name = "Blackfathom Deeps", map = 48,\n  stops = {\n%s  },\n}\n' % ''.join('    { boss = %d, name = "%s", x = 1.0,\n      lure = { y = 2.0 } },\n' % (i + 1, n) for i, n in enumerate(names)))
+
+
+FIVE = ('Ghamoo-ra', 'Lady Sarevess', 'Gelihast', 'Lorgus Jett', 'Twilight Lord Kelris')
+own_list(*FIVE)
 
 
 def quiet_party(place='48', **cfg):
+    cfg.setdefault('instances', OWN)
     q = party(**cfg)
     q.cfg['quiet_seconds'] = 300
     old = q.ctl
@@ -717,6 +730,12 @@ p.tick(1010); n = len(p.asked)
 p.tick(1400)
 t = ' '.join(a[3][1]['content'] for a in p.asked[n:])
 expect('1 down so far: Ghamoo-ra' in t and 'order of the way: Lady Sarevess' in t, 'a boss that fell is told as down', t)
+own_list(*FIVE, "Old Serra'kis"); n = len(p.asked)
+for at in (1720, 2040, 2360, 2680):
+    p.tick(at)
+t = [a[3][1]['content'] for a in p.asked[n:] if a[1] == 'road']
+expect(t and 'Of the 6 bosses' in t[-1] and "Old Serra'kis" in t[-1], 'a boss put in the list while the party is inside is counted from then on', t)
+own_list(*FIVE)
 p = quiet_party(place='0'); p.tick(1000)
 write(p, ev('Tanka: lua: DG 5.0 run 1 start bfd')); p.tick(1010); p.tick(1400)
 expect([a[1] for a in p.asked][:1] == ['idle'], 'outside the dungeon nothing is said of its bosses', [a[1] for a in p.asked])

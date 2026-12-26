@@ -438,7 +438,8 @@ class Party:
         self.dries = []            # (when, who) sat down to drink
         self.begun = None          # our own first look
         self.talked = {}           # kind of quiet talk -> when it was last begun
-        self.bosses = bosses_of(cfg.get('instances') or os.path.join(HERE, '..', 'examples', 'brains', 'dungeon', 'instances.lua'))
+        self.lists = cfg.get('instances') or os.path.join(HERE, '..', 'examples', 'brains', 'dungeon', 'instances.lua')
+        self.bosses, self.lists_at = {}, None   # read when first asked for, and again when the file has changed
         self.rolls = []            # (when, winner, item) of need rolls won
         self.votes = []            # (when, who, item) of every need or greed, whoever won
         self.sex, self.sex_at = {}, 0.0   # name -> 'm' or 'f'
@@ -778,7 +779,7 @@ class Party:
                 'The tank %s came out of the worst of them %s. ' % (since[-1].get('tank') or '', 'at nearly full health' if worst >= 0.97 else 'lightly hurt, and better out of the others' if worst >= 0.8 else
                                                              'bruised, and better out of the others' if worst >= 0.5 else 'alive, but badly hurt') if worst > 0 else '',
                 'Died in them: %s' % listed(died) if died else 'Nobody died in them', ' Sat down to drink meanwhile: %s.' % listed(drank) if drank else '')
-        here = self.bosses.get((self.run or {}).get('instance'))
+        here = self.boss_list().get((self.run or {}).get('instance'))
         m = here and here[1] and re.search(r'^map=(\d+)', self.ctl(self.names[0], 'status'), re.M)
         if m and int(m[1]) == here[0]:               # inside it, and its beginning seen
             down, left = [b for b in here[1] if b in self.run['down']], [b for b in here[1] if b not in self.run['down']]
@@ -790,6 +791,17 @@ class Party:
         self.prev = set()                            # so long after, no subject is worn
         self.queue.append({'kind': kind, 'who': self.names[0], 'weight': 1, 'fold': 0, 'fact': made[kind] + (' ' + made['road'] if kind != 'road' and 'road' in made else ''), 't': None, 'at': now, 'dead': self.dead,
                            'deaths': sum(len(f['deaths']) for f in since) if kind == 'stretch' else 0})
+
+    def boss_list(self):
+        """The policies' own list as the file has it now: one more boss was put in while a party was inside, and it was told one too few."""
+        try:
+            st = os.stat(self.lists)
+            at = (st.st_mtime_ns, st.st_ino, st.st_size)
+        except OSError:
+            at = None
+        if at != self.lists_at:
+            self.bosses, self.lists_at = bosses_of(self.lists) if at else {}, at
+        return self.bosses
 
     def may_start(self, now):
         if self.off() or now < self.down_until:
