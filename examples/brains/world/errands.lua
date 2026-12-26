@@ -802,6 +802,15 @@ function M.see(obs)
       npc.killed_on_way = obs.level
       wb.log(string.format("died on the way to %s, %.0f yd short: not from afar again at this level", m.job.name or m.job.entry, travel.distance(obs, npc)))
       m.cool[m.job.entry] = obs.tick + 2400                  -- As finish() does, which is further down.
+      -- A training trip ended by an enemy player says little about the road: the level goes back, and the next
+      -- nearest trainer may be tried (trip_trainer passes this one). Desfay (25), killed 582 yd short of Ratchet
+      -- by one of 24, would have waited for level 27 (Tirion, 26 Dec). life.lua's record of the fight, of the tick before.
+      local trip, fight = m.job.trip, type(memory.life) == "table" and memory.life.fight
+      if type(trip) == "table" and type(fight) == "table" and fight.players then
+        m.trip_level = trip.level
+        wb.log("training trip ended: killed by a player on the way; another trainer may be tried")
+        keep_training(obs, m)
+      end
       m.job = nil
     end
   end
@@ -1311,7 +1320,8 @@ trip_trainer = function(obs, m)
   for entry, npc in pairs(m.npcs) do
     if npc.teaches and npc.map == obs.map and not m.bad[entry] and not out_of_reach(npc) and not cooling(obs, entry) then
       local d = travel.distance(obs, npc)
-      if d <= TRIP_FAR and (not bd or d < bd) then
+      local deadly_way = npc.killed_on_way and obs.level <= npc.killed_on_way and d > 150       -- as choose() has it
+      if d <= TRIP_FAR and not deadly_way and (not bd or d < bd) then
         if travel.lifted(npc.map, npc.x, npc.y) then
           if not (m.lift_said and m.lift_said[entry]) then
             m.lift_said = m.lift_said or {}
