@@ -32,6 +32,31 @@ function M.last(obs, aura, healer_mana, say)
   return unit
 end
 
+-- Where a fight comes in waves (`waves` on the stop, instances.lua) the last
+-- of one, asleep, is a breather: the next comes when it dies, and nobody can
+-- drink in between. The healer's mana comes back meanwhile. (The Horde 62s,
+-- the Blood Furnace, 2026-12-25 23:06:39: the last orc woken at once, Broggok
+-- on us eleven seconds later, the healer at 31% fourteen seconds after that;
+-- all but one dead.) True while we wait. `sleep`: the aura on it, or nil.
+local ENOUGH = 0.7   -- the healer's mana at which we go on
+local BREATH = 160   -- ticks at most for one sleeper: forty seconds
+local WAKES = 5      -- seconds of sleep left: it is struck before it wakes by itself
+function M.breather(obs, stop, sleep, healer_mana, say)
+  local guid = memory.sleeper
+  if type(stop) ~= "table" or not stop.waves or memory.waking or not guid or not sleep or not healer_mana then return false end
+  local b = memory.breather
+  if type(b) ~= "table" or b.guid ~= guid or type(b.at) ~= "number" or obs.tick < b.at then b = nil end
+  if healer_mana >= ENOUGH or b and obs.tick - b.at > BREATH or type(sleep.remaining) == "number" and sleep.remaining < WAKES then return false end
+  local unit
+  for _, u in ipairs(obs.units or {}) do if u.guid == guid then unit = u break end end
+  if not unit or unit.dead or (unit.distance or 99) > NEAR then return false end
+  if not b then
+    memory.breather = { guid = guid, at = obs.tick }
+    say(obs, string.format("the last one is asleep: %s; more come when it dies: a breather for the healer, at %.0f%%", tostring(unit.name or unit.entry), healer_mana * 100))
+  end
+  return true
+end
+
 -- One marked for sleep that stands off and shoots at us. It never comes to our
 -- ground, so its eight seconds never began: nobody slept it, for the mage stood
 -- 34 yards from it, and nobody shot it, for it was the sleeper. (The Horde
