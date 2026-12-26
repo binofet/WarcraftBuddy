@@ -5004,7 +5004,41 @@ local function resupply_due(obs)
   -- Not fit to pull: out to mend and buy at once, once a run (Thrall,
   -- 2026-12-24); said with who and what.
   local unfit = unfit_ones(obs)
-  if #unfit > 0 and not memory.resupply and memory.resupplied_unfit ~= memory.run.n and not obs.in_combat then
+  -- Where the one way out is the hearthstone there is no walk back: no trip at
+  -- a run's start, nor for ammunition or water; noted, and on short. Out only
+  -- when we cannot fight on: the tank's gear broken, or that of three of us
+  -- (Thrall, 2026-12-26). (Vendan's five, Stratholme, 01:10:35: out by the
+  -- stone for two without arrows, warrior and rogue; home on the other
+  -- continent nobody sold any, and the run was over before its first pull.)
+  local h = here.hearth_out
+  local far = type(h) == "table" and type(h.above) == "number" and type(obs.z) == "number" and obs.z > h.above
+  local broken, tank = 0, false
+  for _, u in ipairs(unfit) do
+    local who, what = string.match(u, "^(.-):(.*)$")
+    if what and string.find(what, "b", 1, true) then broken, tank = broken + 1, tank or who == party[1] end
+  end
+  local spent = (tank or broken >= 3) and (memory.run.pulls or 0) > 0
+  if far and #unfit > 0 and not spent and not memory.resupply and memory.far_short ~= memory.run.n then
+    memory.far_short = memory.run.n
+    say(obs, "short: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken); the only way out is the hearthstone, with no walk back: no trip for it, going on short")
+  end
+  -- Out to mend, and inside with all of us heard and fit: that is done.
+  -- (The same five, given arrows and set down inside again, 01:12:26: "out to
+  -- mend and buy, 315 yards", into five packs on the way to the far door.)
+  if memory.resupply and type(memory.resupply_why) == "string" and string.find(memory.resupply_why, "out to mend and buy", 1, true) and
+     (#unfit == 0 or far and not spent) then
+    local all = true
+    for _, name in ipairs(party) do
+      local o = memory.heard[name]
+      if name ~= me and (not o or o.map ~= obs.map or obs.time - (o.time or 0) >= 15) then all = false end
+    end
+    if all then
+      memory.resupply, memory.resupply_why = nil, nil
+      say(obs, #unfit == 0 and "all fit again: no more going out to mend and buy" or "short, but able to fight on: no more going out for it")
+      return false
+    end
+  end
+  if #unfit > 0 and (spent or not far) and not memory.resupply and memory.resupplied_unfit ~= memory.run.n and not obs.in_combat then
     memory.resupply, memory.resupplied_unfit, memory.shop = true, memory.run.n, nil
     memory.resupply_why = "out to mend and buy: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken)"
     say(obs, memory.resupply_why)
@@ -5013,7 +5047,7 @@ local function resupply_due(obs)
   local dry = dry_ones(obs)
   if #dry == 0 then memory.dry_for = nil return false end
   count("dry_ticks")
-  if memory.resupply or memory.resupplied == memory.run.n or mage_along(obs) or obs.in_combat then return false end
+  if far or memory.resupply or memory.resupplied == memory.run.n or mage_along(obs) or obs.in_combat then return false end
   memory.dry_for = (memory.dry_for or 0) + 1
   if memory.dry_for < 240 then return false end
   memory.resupply, memory.resupplied, memory.shop, memory.dry_for = true, memory.run.n, nil, nil
@@ -7128,6 +7162,22 @@ function lead(obs, foes)
         end
       end
     end
+    -- Short where there is no coming out to buy (resupply_due): said, and not
+    -- in. Ten minutes for somebody to bring what is wanting, then in as we are.
+    if not why and type(here.hearth_out) == "table" and type(here.hearth_out.above) == "number" and not (memory.run.at and not memory.run.done) then
+      local unfit = unfit_ones(obs)
+      local sw = memory.short_wait
+      if type(sw) ~= "table" or type(sw.since) ~= "number" or sw.run ~= (memory.run.n or 0) or sw.key ~= party.instance or obs.tick < sw.since then sw = nil end
+      if #unfit > 0 then
+        if not sw then
+          sw = { run = memory.run.n or 0, key = party.instance, since = obs.tick }
+          memory.short_wait = sw
+          say(obs, string.format("SHORT before %s: %s (a: no ammunition, b: a worn piece broken): not going in, ten minutes at most", here.name or party.instance, table.concat(unfit, " ")))
+        end
+        if obs.tick - sw.since < 2400 then why = "short: " .. table.concat(unfit, " ")
+        elseif not sw.said then sw.said = true say(obs, "still short after ten minutes: going in as we are") end
+      end
+    end
     if why or #obs.party == 0 then
       memory.waited = obs.tick 
       if why and to_far(obs, why) then return end
@@ -8561,6 +8611,12 @@ function decide(obs)
       return
     end
   end
+  if memory.order_check and type(obs.items) == "table" and #obs.items > 0 then   -- before anybody is placed (Uther, 2026-12-26)
+    memory.order_check = nil
+    local lack = camp.unfit(obs)
+    if lack ~= "-" then say(obs, string.format("not fit for %s: %s%s", here and here.name or "a dungeon", string.find(lack, "a", 1, true) and "no ammunition for the ranged weapon" or "",
+                                               string.find(lack, "b", 1, true) and (lack == "b" and "a worn piece is broken" or ", a worn piece is broken") or "")) end
+  end
   local result = think(obs)
   budget(obs)
   if leading then standstill(obs) end
@@ -8629,6 +8685,7 @@ function on_input(text)
     local key = string.match(text, "^instance (%S+)$")
     if not data.instances[key] then error("no such instance: " .. key) end
     set_instance(key, true)
+    memory.order_check = true   -- what we lack for it, said at our next tick
   elseif string.match(text, "^forget caller %d+$") then   -- a caller learned wrongly: out of the run and the kept file
     local entry = tonumber(string.match(text, "%d+$"))
     for _, key in ipairs({ "callers", "fleers" }) do
