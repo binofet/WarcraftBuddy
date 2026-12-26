@@ -1,5 +1,5 @@
 -- arathi_warsong.lua: a character in both queues joins each beside the other,
--- enters the first that calls, and gives up the other queue once it plays.
+-- enters the first that calls, and is not held up by what is left of the other queue.
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 
@@ -42,21 +42,31 @@ got = run(160, 0, f(3, "queued"), f(2, "invited"))
 expect(got == "bg_enter 2", "Warsong calls: enters it", got)
 got = run(170, 0, f(3, "invited"), f(2, "queued"))
 expect(got == "bg_enter 3", "Arathi calls: enters it", got)
+-- Entering takes us out of the other queue, and the realm says nothing of it:
+-- the entry stays in the list and grows older all through the battle.
 local who
-got, who = run(200, 489, f(3, "queued"), f(2, "in_progress"))
-expect(got == "bg_leave 3" and who == "warsong_play", "in Warsong: plays it, gives up Arathi's queue", got .. " / " .. who)
-got, who = run(300, 529, f(3, "in_progress"), f(2, "invited"))
-expect(got == "bg_leave 2" and who == "arathi_play", "in Arathi, Warsong calls: turned down", got .. " / " .. who)
-got = run(320, 529, f(3, "in_progress"))
+got, who = run(200, 489, f(3, "queued", 60), f(2, "in_progress"))
+expect(got == "" and who == "warsong_play", "in Warsong: plays it, nothing asked of a queue we are no longer in", got .. " / " .. who)
+got = run(900, 0, f(3, "queued", 760))
+expect(got == "bg_join 3,bg_join 2", "after the battle: the old entry is no place in the queue, joins both", got)
+got = run(920, 0, f(3, "queued", 15), f(2, "queued", 15))
+expect(got == "", "the new entries are places: waits", got)
+got, who = run(1000, 529, f(3, "in_progress"), f(2, "invited", 40))
+expect(got == "" and who == "arathi_play", "in Arathi, an invitation to Warsong left over: not taken", got .. " / " .. who)
+got = run(1700, 0, f(2, "invited", 0))
+expect(got == "bg_join 3,bg_join 2", "after it: an invitation run out is not entered, joins both", got)
+got = run(1800, 529, f(3, "in_progress"))
 expect(got == "", "one battle, no queue: nothing pressed for the queues", got)
 on_input("bench")
-got = run(400, 0, f(3, "queued"), f(2, "queued"))
+got = run(1900, 0, f(3, "queued"), f(2, "queued"))
 expect(got == "bg_leave 3", "bench: out of the first queue", got)
-got = run(402, 0, f(2, "queued"))
+got = run(1902, 0, f(2, "queued"))
 expect(got == "bg_leave 2", "and out of the second", got)
-expect(run(500, 0) == "", "and joins neither")
+got = run(1950, 0, f(2, "queued", 900))
+expect(got == "", "bench: nothing asked of a leftover", got)
+expect(run(2000, 0) == "", "and joins neither")
 on_input("go")
-got = run(600, 0)
+got = run(2100, 0)
 expect(got == "bg_join 3,bg_join 2", "go: joins both again", got)
 
 if bad > 0 then error(bad .. " wrong") end
