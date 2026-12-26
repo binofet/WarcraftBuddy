@@ -2466,8 +2466,22 @@ local function planted_near(obs)
   local watched = type(w.since) == "number" and obs.tick - w.since >= 8
   local nf = here and type(here.not_foes) == "table" and here.not_foes or {}   -- a mine is one wherever it was laid
   local found, list = {}, {}
+  -- One that has one of us as its target, can walk and strike by its flags (a
+  -- land mine's say neither: 0x4, 0x20000), and is no totem, bomb or trap
+  -- (types 11 and 10 in the game's data) fights: it was called, or stepped out
+  -- of something, and has not walked yet. (All our logs to 2026-12-26 11:10: of 3,055 steps off what
+  -- was "planted" 953 were off Sneed, VanCleef's Blackguards, the Golem and
+  -- the like; the tank let go of them for it.)
+  local ours = field.ours(obs)
+  local function fights(u)
+    if not u.target or not ours[u.target] or nf[u.entry] or select(2, planted_reach(u)) then return false end
+    local flags = u.unit_flags or 0
+    if math.floor(flags / 0x4) % 2 == 1 or math.floor(flags / 0x20000) % 2 == 1 then return false end
+    local fact = u.entry and rawget(wb, "creature") and wb.creature(u.entry)
+    return type(fact) == "table" and type(fact.type) == "number" and fact.type ~= 11 and fact.type ~= 10
+  end
   for _, u in ipairs(obs.units or {}) do
-    if u.hostile and not u.dead and not u.is_player and not include("mends").is(here, u) then list[#list + 1] = u end   -- one that mends them harms nobody
+    if u.hostile and not u.dead and not u.is_player and not include("mends").is(here, u) and not fights(u) then list[#list + 1] = u end   -- one that mends them harms nobody
   end
   -- A trap among the objects (type 6) is one too, a hunter's own not. (The
   -- Blood Furnace, the Horde 61s, 2026-12-25 18:49:09 to 18:49:15, by the
