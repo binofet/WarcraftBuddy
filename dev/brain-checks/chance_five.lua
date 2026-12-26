@@ -104,6 +104,22 @@ expect(heard("over (wc), not all at the door"), "45 minutes and not in: over", s
 start("Healo", "dungeon") party() on_input(FIVE)
 decide(obs_at(4000, 1, { "Stranger" }))
 expect(left == 1, "out of a group with a stranger first")
+do
+  local was = store
+  start("Healo", "dungeon") party() on_input(FIVE)
+  decide(obs_at(4000, 1))
+  expect(left == 1, "just named and no group in sight: out of any the server still has us in", left)
+  decide(obs_at(4001, 1))
+  expect(left == 1, "once", left)
+  start("Healo", "dungeon") party()   -- a restart in the run
+  decide(obs_at(4002, 1))
+  expect(memory.chance and left == 0, "after a restart, the frames still empty: in the party", left)
+  start("Healo", "dungeon") party() on_input(FIVE)
+  decide(obs_at(4000, 1, { "Tanko" }))
+  expect(left == 0, "the tank's group already: stays", left)
+  store = was
+  start("Healo", "dungeon") party() on_input(FIVE) decide(obs_at(4000, 1, { "Stranger" }))
+end
 on_message("Mago", "part done") decide(obs_at(4001, 1))
 expect(not heard("over ("), "only the leader's word parts us")
 on_message("Tanko", "part three_wipes") decide(obs_at(4002, 1))
