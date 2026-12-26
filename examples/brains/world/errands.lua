@@ -17,6 +17,7 @@ local class = include("class")
 local water = include("water")         -- how much drink is enough, conjuring, buying within 40 yd
 local petfood = include("petfood")     -- what each kind of pet eats (Thrall, 24 Dec)
 local trades = include("trades")
+local protect = include("keep")        -- what is never sold (Malfurion)
 local trip_trainer                      -- a training trip's trainer (below)
 local lacking                           -- the cheapest role lesson we lack (below)
 local drink_marks                       -- how many drinks are low and how many enough (below)
@@ -172,6 +173,12 @@ local function usable(obs, facts)
 end
 
 -- The slot a piece would improve and by how much, or nil.
+-- Weapons of the kind "miscellaneous" (subclass 14): skinning knives, picks, hammers of the trades.
+function M.tool(entry)
+  local f = item_facts(entry)
+  return f ~= nil and f.class == 2 and f.subclass == 14
+end
+
 local function improves(obs, entry)
   local facts = item_facts(entry)
   local slots = facts and SLOTS[facts.inventory_type or 0]
@@ -182,14 +189,18 @@ local function improves(obs, entry)
   local main_gain
   local main = worn_in(obs, 15)
   local two_handed = main and main.inventory_type == 17
+  -- A tool in the main hand is no weapon, and the shield beside it no reason against a two-hander: tanks of 21 to 24
+  -- came out of the Wailing Caverns with a Skinning Knife (1.2 damage a second) and a shield, which outweighed any
+  -- axe by its armour; they sold the axe and went on with the knife (26 Dec).
+  local tool = main and facts.class == 2 and M.tool(main.entry)
   for _, slot in ipairs(slots) do
     local allowed = true
     if slot == 16 then
       allowed = not two_handed and (facts.class == 4 or skilled("Dual Wield"))
     end
     if allowed then
-      local other = worn_in(obs, slot)
-      local off = facts.inventory_type == 17 and worn_in(obs, 16)
+      local other = not (tool and slot == 15) and worn_in(obs, slot)
+      local off = not tool and facts.inventory_type == 17 and worn_in(obs, 16)
       local g = class.gain(obs, entry, other and other.entry, off and off.entry) or -1
       if slot == 15 then main_gain = g end
       if g > gain then best, gain = slot, g end
@@ -261,13 +272,14 @@ end
 -- same place that is as good. (Four with a Deviate Scale Belt in the bag
 -- ordered a plainer one, 24 Dec.)
 local BODY = { [20] = 5 }              -- a robe goes where a chest piece does
-function M.betters(obs, entry)
+-- held: the piece is one of ours, waiting in the bags to be put on; it does not stand in its own way.
+function M.betters(obs, entry, held)
   local slot, gain = improves(obs, entry)
   if not slot then return nil end
   local facts = item_facts(entry)
   local kind = BODY[facts.inventory_type] or facts.inventory_type
   for _, item in ipairs(all_items(obs)) do
-    local f = carried(item) and not class.broken(item) and item_facts(item.entry)
+    local f = carried(item) and not (held and item.entry == entry) and not class.broken(item) and item_facts(item.entry)
     -- One in the bags as good stops the order; one made for others or broken does not.
     if f and f.class == facts.class and (BODY[f.inventory_type] or f.inventory_type) == kind and usable(obs, f) and
        (class.gain(obs, entry, item.entry) or 1) <= 0 then return nil end
@@ -421,13 +433,34 @@ local function spare_quest_item(obs, item, f)
   return true
 end
 
+-- The one-hander a tank carries for its shield (company.lua keeps the shield), and its damage: nil and 0 without
+-- one, a tool counting for none; false when we are no such tank.
+local spare_obs, spare_was, spare_dps
+local function spare_arm(obs)
+  if spare_obs == obs then return spare_was, spare_dps end
+  local best, most, shield = nil, 0, false
+  local wanted = obs.class == 1 and type(memory.company) == "table" and memory.company.shield
+  for _, item in ipairs(wanted and all_items(obs) or {}) do
+    local f = item_facts(item.entry)
+    if item.entry == wanted then shield = true
+    elseif f and f.class == 2 and (f.inventory_type == 13 or f.inventory_type == 21) and not M.tool(item.entry) and usable(obs, f) and
+           (f.dps or 0) > most then best, most = item, f.dps end
+  end
+  if not shield then best, most = false, 0 end
+  spare_obs, spare_was, spare_dps = obs, best, most
+  return best, most
+end
+
 local function junk(obs, item, keep)
   if not carried(item) or (item.sell_price or 0) == 0 then return false end
+  local spare = spare_arm(obs)
+  if spare and spare.entry == item.entry then return false end
   if memory.trades and memory.trades.keep and memory.trades.keep[item.entry] then return false end
   -- An artisan's herbs and vials (artisan.keeps), unless the bags are all but full.
   local ours = memory.artisan and memory.artisan.on and memory.artisan.keep
   if ours and ours[item.entry] and (obs.free_slots or 0) > 2 then return false end
   local f = item_facts(item.entry)
+  if protect.fishing(item, f) then return false end
   if not f or not f.sell_price or f.class == 13 or item.quality >= 3 then return false end
   if f.class == 12 then return spare_quest_item(obs, item, f) end
   if keep and keep[item.entry] then return false end
@@ -459,7 +492,8 @@ end
 -- are free, the cheapest stack first: Okra and Rethban Ore drop before their
 -- quests are taken (Elndan sold nine ore and Okra for Westfall Stew, 23 Dec),
 -- and a character merely short of room keeps the dearest of them.
-M.junk = junk                    -- for dev/brain-checks/drink_not_sold.lua
+M.junk = junk                    -- for market.lua's lots (resident.lua), and dev/brain-checks/drink_not_sold.lua
+M.provision = provision          -- food or drink
 
 -- Room is being made just now, for a dungeon (M.sell).
 local function making_room(obs, m)
@@ -768,6 +802,15 @@ function M.see(obs)
       npc.killed_on_way = obs.level
       wb.log(string.format("died on the way to %s, %.0f yd short: not from afar again at this level", m.job.name or m.job.entry, travel.distance(obs, npc)))
       m.cool[m.job.entry] = obs.tick + 2400                  -- As finish() does, which is further down.
+      -- A training trip ended by an enemy player says little about the road: the level goes back, and the next
+      -- nearest trainer may be tried (trip_trainer passes this one). Desfay (25), killed 582 yd short of Ratchet
+      -- by one of 24, would have waited for level 27 (Tirion, 26 Dec). life.lua's record of the fight, of the tick before.
+      local trip, fight = m.job.trip, type(memory.life) == "table" and memory.life.fight
+      if type(trip) == "table" and type(fight) == "table" and fight.players then
+        m.trip_level = trip.level
+        wb.log("training trip ended: killed by a player on the way; another trainer may be tried")
+        keep_training(obs, m)
+      end
       m.job = nil
     end
   end
@@ -884,12 +927,19 @@ local FIGHTER = { [1] = true, [2] = true, [3] = true, [4] = true }
 local function better_arm(obs, m, npc)
   if not (FIGHTER[obs.class] or CASTER[obs.class]) or not npc.arms then return nil end
   local best, most
+  local spare, spare_dps = spare_arm(obs)
+  local spares, spares_dps
   -- A hunter lives by the bow, a priest, mage or warlock out of mana by the
   -- wand, the others by what is in the main hand.
   local lives_by = (obs.class == 3 or CASTER[obs.class]) and 17 or 15
   for _, arm in ipairs(npc.arms) do
     local f = item_facts(arm.entry)
     local slot = f and arm.price > 0 and arm.price <= obs.money * 0.9 and improves(obs, arm.entry)
+    -- A tank's one-hander to go with its shield, worse though it is than the two-hander in hand: bought when it does
+    -- twice the damage of the one it has, as for the weapon we live by (below). Ten tanks held a knife (Bolvar, 26 Dec).
+    if spare ~= false and f and arm.price > 0 and arm.price <= obs.money * 0.9 and slot ~= lives_by and
+       (f.inventory_type == 13 or f.inventory_type == 21) and (f.dps or 0) > 0 and f.dps >= spare_dps * 2 and
+       (not spares or f.dps > spares_dps) then spares, spares_dps = arm, f.dps end
     if slot == lives_by and (not CASTER[obs.class] or f.subclass == 19) then
       local held = worn_in(obs, slot)
       local ours = held and item_facts(held.entry)
@@ -904,8 +954,9 @@ local function better_arm(obs, m, npc)
       if same and dps > (ours and ours.dps or 0) * 1.25 and (not best or dps > most) then best, most = arm, dps end
     end
   end
-  return best
+  return best or spares
 end
+M.better_arm = better_arm            -- for dev/brain-checks/tank_arm.lua
 
 -- How whole our gear is, from 0 to 1: the weapon we live by, and the worst piece.
 local function condition(obs)
@@ -1167,20 +1218,27 @@ local TRIP_FAR, TRIP_LONG, TRIP_AGAIN = 6000, 9600, 14400
 local ROLE = {
   [1] = { ["Defensive Stance"] = 3, ["Berserker Stance"] = 3, ["Taunt"] = 3 },
   [8] = { ["Conjure Water"] = 1, ["Conjure Food"] = 2 },
-  [11] = { ["Dire Bear Form"] = 3 },
+  -- To raise the dead, worth a trip of its own: 55 of 139 druids from level 14 on, 21 of 143
+  -- priests and 12 of 142 shamans were without, most with money for it, and waited for a visit
+  -- that is due after four levels (26 Dec). A paladin's comes of a quest, not of a trainer.
+  [5] = { ["Resurrection"] = 2 },
+  [7] = { ["Ancestral Spirit"] = 2 },
+  [11] = { ["Dire Bear Form"] = 3, ["Revive"] = 2 },
   -- A mount of their own, and Riding with it (1 g; 35 s): after every other lesson.
   [9] = { ["Summon Felsteed"] = 1e6 },
   [2] = { ["Summon Warhorse"] = 1e6 },
 }
 -- What the lesson is called in the book once learned, when not by its own name.
 local TEACHES = { ["Summon Felsteed"] = "Felsteed", ["Summon Warhorse"] = "Warhorse" }
-local FIRST_PRICE = { ["Summon Felsteed"] = 10000, ["Summon Warhorse"] = 3500 }
-local SHARED = { ["Conjure Water"] = true, ["Conjure Food"] = true }
+local FIRST_PRICE = { ["Summon Felsteed"] = 10000, ["Summon Warhorse"] = 3500,
+                      ["Resurrection"] = 300, ["Ancestral Spirit"] = 800, ["Revive"] = 800 }      -- (published trainer lists)
+local SHARED = { ["Conjure Water"] = true, ["Conjure Food"] = true, ["Resurrection"] = true, ["Ancestral Spirit"] = true, ["Revive"] = true }
 -- The level each is first taught at, and its price where no trainer has said
 -- it yet: level^2 x 10, about what trainers ask (Tardan, 37: 16,000 c a lesson).
 local ROLE_LEVEL = { ["Defensive Stance"] = 10, ["Taunt"] = 10, ["Berserker Stance"] = 30,
                      ["Dire Bear Form"] = 40, ["Conjure Water"] = 4, ["Conjure Food"] = 6,
-                     ["Summon Felsteed"] = 20, ["Summon Warhorse"] = 20 }
+                     ["Summon Felsteed"] = 20, ["Summon Warhorse"] = 20,
+                     ["Resurrection"] = 10, ["Ancestral Spirit"] = 12, ["Revive"] = 12 }
 -- The cheapest role lesson we lack and may learn at our level: its name and
 -- what the purse must hold for it (its price, and the floor kept back).
 lacking = function(obs, m)
@@ -1262,7 +1320,8 @@ trip_trainer = function(obs, m)
   for entry, npc in pairs(m.npcs) do
     if npc.teaches and npc.map == obs.map and not m.bad[entry] and not out_of_reach(npc) and not cooling(obs, entry) then
       local d = travel.distance(obs, npc)
-      if d <= TRIP_FAR and (not bd or d < bd) then
+      local deadly_way = npc.killed_on_way and obs.level <= npc.killed_on_way and d > 150       -- as choose() has it
+      if d <= TRIP_FAR and not deadly_way and (not bd or d < bd) then
         if travel.lifted(npc.map, npc.x, npc.y) then
           if not (m.lift_said and m.lift_said[entry]) then
             m.lift_said = m.lift_said or {}
@@ -1414,9 +1473,11 @@ local function take_lesson(obs, job, unit)
     return true
   end
   -- A pet trainer wears the class trainer's flag and answers with one lesson
-  -- for level 20. Ours has something we know or could learn by now.
+  -- for level 20. Ours has something we know or could learn by now, and more than one:
+  -- at 20 and over the pet trainer's "Charm" looked like ours, and we were noted as
+  -- trained (Dulmir, druid 21, at Karrina Mekenda, 25 Dec 19:08).
   local ours = false
-  for _, s in ipairs(list.spells) do
+  for _, s in ipairs(#list.spells > 1 and list.spells or {}) do
     if s.state ~= "unavailable" or s.level <= obs.level then ours = true break end
   end
   if not ours then
@@ -1597,7 +1658,70 @@ M.buy_goods = buy                 -- for dev/brain-checks/one_drink_buyer.lua
 -- asks more for higher and better items, by the point of durability lost.
 local function mending_price(item)
   local f = item_facts(item.entry)
-  return (item.max_durability - item.durability) * ((f and f.item_level or 1) + 1)
+  return (item.max_durability - item.durability) * ((f and f.item_level or 1) + 1), f and f.item_level
+end
+
+-- What that is in copper: measured on our own repairs, piece by piece, the purse before
+-- against the purse once it is mended. Kept over a restart (k.errands.mending).
+local function sound_rate(r)
+  return type(r) == "table" and type(r.paid) == "number" and type(r.points) == "number" and r.paid > 0 and r.points > 0
+end
+local function mending_rate()
+  local m = state()
+  if not sound_rate(m.mending_paid) then
+    m.mending_paid = nil
+    if not m.mending_looked then
+      m.mending_looked = true
+      local k = wb.kept and wb.kept()
+      local r = type(k) == "table" and type(k.errands) == "table" and k.errands.mending
+      if sound_rate(r) then m.mending_paid = { paid = r.paid, points = r.points } end
+    end
+  end
+  local r = m.mending_paid
+  return r and r.paid / r.points
+end
+-- Copper it would cost to have all we wear mended now; 0 before our first repair.
+function M.repair_estimate(obs)
+  local rate, points = mending_rate(), 0
+  if not rate then return 0 end
+  for _, item in ipairs(obs.items or {}) do
+    if item.worn and (item.max_durability or 0) > 0 and item.durability < item.max_durability then points = points + mending_price(item) end
+  end
+  return math.ceil(points * rate)
+end
+-- The piece asked for last is mended: what it cost, and what we would have guessed.
+local function mending_paid(obs, job)
+  local last, asked = obs.errands[1], job.mending
+  if not (asked and asked.purse and last and last.kind == "repair" and (last.stage == "done" or last.stage == "unknown")) then return end
+  local cost = asked.purse - obs.money
+  local rate = mending_rate()
+  local b = job.bill or { pieces = 0, paid = 0, guess = 0, unread = 0 }
+  job.bill, asked.purse = b, nil
+  -- The purse has not moved, no word came, or an item's level was not known: no measure of
+  -- anything. Nor is the next one then, whose purse may pay for both (Muradin).
+  local late, unseen = job.purse_late, last.stage ~= "done" or cost <= 0
+  job.purse_late = unseen or nil
+  if unseen or late or not asked.known then b.unread = b.unread + 1 return end
+  b.pieces, b.paid = b.pieces + 1, b.paid + cost
+  if rate and b.guess then b.guess = b.guess + asked.price * rate else b.guess = nil end
+  local m = state()
+  local r = m.mending_paid or { paid = 0, points = 0 }
+  r.paid, r.points = r.paid + cost, r.points + asked.price
+  m.mending_paid = r
+end
+-- One line for each visit to the smith.
+local function mending_told(job)
+  local b = job.bill
+  if not b then return end
+  job.bill = nil
+  wb.log(string.format("mended %d pieces for %d copper, guessed %s%s", b.pieces, b.paid, b.pieces > 0 and b.guess and string.format("%.0f", b.guess) or "nothing yet",
+                       b.unread > 0 and string.format("; %d more whose cost was not seen", b.unread) or ""))
+  local r = state().mending_paid
+  if not (r and wb.keep and wb.kept) then return end
+  local k = wb.kept() or {}
+  k.errands = type(k.errands) == "table" and k.errands or {}
+  k.errands.mending = { paid = r.paid, points = r.points }
+  wb.keep(k)
 end
 
 -- The weapon first, then what is broken, then what is worn, cheap before dear.
@@ -1606,6 +1730,7 @@ local function mend(obs, job, unit)
   local m = state()
   job.mended = job.mended or {}
   local last = obs.errands[1]
+  mending_paid(obs, job)
   if job.mending and last and last.kind == "repair" and last.stage == "failed" and last.id ~= job.refused then
     job.refused = last.id
     if job.mending.arm then m.unpaid_arm = obs.money end
@@ -1613,22 +1738,24 @@ local function mend(obs, job, unit)
     m.unpaid, m.unpaid_at = obs.money, obs.tick
     job.mending = nil
   end
-  local pick, rank, cost
+  local pick, rank, cost, known
   for _, item in ipairs(obs.items) do
     if item.worn and (item.max_durability or 0) > 0 and item.durability < item.max_durability and not job.mended[item.guid] then
-      local price = mending_price(item)
+      local price, level = mending_price(item)
       local arm = item.slot == (obs.class == 3 and 17 or 15)
       local r = (arm and 0 or item.durability <= 0 and 100000 or 200000) + price
-      if price < (job.too_dear or math.huge) and (not pick or r < rank) then pick, rank, cost = item, r, price end
+      if price < (job.too_dear or math.huge) and (not pick or r < rank) then pick, rank, cost, known = item, r, price, level end
     end
   end
-  if not pick then return false end
+  if not pick then mending_told(job) return false end
   job.mended[pick.guid] = true
-  job.mending = { price = cost, arm = pick.slot == (obs.class == 3 and 17 or 15) }
+  job.mending = { price = cost, known = known ~= nil, purse = obs.money, arm = pick.slot == (obs.class == 3 and 17 or 15) }
   m.deaths = 0
   wb.repair(unit.guid, pick.guid)
   return true
 end
+
+M.mend = mend                       -- for dev/brain-checks/repair_estimate.lua
 
 local function trade(obs, job, npc, unit, keep)
   local list = wb.vendor_items()
@@ -2013,15 +2140,21 @@ local function consuming(obs, wanted)
   return false
 end
 
+-- How near a creature notices us, by the server's own rule (AzerothCore,
+-- Creature::GetAggroRange): 20 yards at our level, one less for each level it
+-- is below us, never under 5.
+local function notice(obs, u) return math.max(5, 20 - (obs.level - u.level)) end
+
 function M.rest(obs)
   local m = state()
   if obs.in_combat or obs.dead or obs.ghost then m.resting = nil return false end
+  if class.slip and class.slip(obs) then return true end   -- hidden a moment ago: away first, then the meal
   local hp = obs.health / math.max(obs.max_health, 1)
   local mana = USES_MANA[obs.class] and obs.power_type == 0 and obs.power / math.max(obs.max_power, 1) or 1
   local r = m.resting
+  local own = memory.genes or {}                     -- an heir's own numbers (genes.lua)
   if not r then
     -- One creature of our own level takes most of a bar: begin nothing on less.
-    local own = memory.genes or {}                   -- an heir's own numbers (genes.lua)
     if hp >= (own.rest_hp or 0.8) and mana >= (own.rest_mana or 0.6) then return false end
     r = { since = obs.tick }
     m.resting = r
@@ -2062,14 +2195,20 @@ function M.rest(obs)
     end
     r.inn, r.since = false, obs.tick
   end
-  if (hp >= 0.95 and mana >= 0.9) or obs.tick - r.since > 240 then m.resting = nil return false end
+  -- Never ended below where the next would begin: an heir may rest later than we do.
+  local full, filled = math.max(0.95, own.rest_hp or 0), math.max(0.9, own.rest_mana or 0)
+  if (hp >= full and mana >= filled) or obs.tick - r.since > 240 then m.resting = nil return false end
   -- Not within reach of an enemy that could come or cast at us: Westfall's
   -- Defias Pillagers killed Elnbel and Elnfay resting at 71% and 76% health.
   -- Away from the nearest, three times at most; then rest where we stand.
+  -- One further below us only from where it notices us: a level 42 ate two
+  -- yards from a Shadowforge Digger of 35 and was dead in 17 s (26 Dec).
+  -- Before the meal only: once eating, a low one close by would hide a strong
+  -- one coming from further off (Muradin).
   if r.away and obs.tick < r.away then return true end
   local near
   for _, u in ipairs(obs.units) do
-    if u.hostile and not u.dead and not u.is_player and u.x and u.distance < 35 and u.level >= obs.level - 4 and
+    if u.hostile and not u.dead and not u.is_player and u.x and u.distance < (u.level >= obs.level - 4 and 35 or r.ate and 0 or notice(obs, u)) and
        (not near or u.distance < near.distance) then near = u end
   end
   -- Once eating, only for one that comes close: walking off spoils the meal
@@ -2105,7 +2244,7 @@ function M.rest(obs)
     end
   end
   -- Nothing to eat: sit out only what makes the next fight unsafe.
-  if not r.ate and hp >= 0.85 and mana >= 0.7 then m.resting = nil return false end
+  if not r.ate and hp >= math.max(0.85, own.rest_hp or 0) and mana >= math.max(0.7, own.rest_mana or 0) then m.resting = nil return false end
   return true
 end
 

@@ -35,7 +35,7 @@ local function add(name, class, level, x, y, more)
     leave_party = function() leave(c) end,
     kept = function() return copy(c.file or {}) end, keep = function(k) c.file, c.writes = copy(k), (c.writes or 0) + 1 end }
   c.mail = {}
-  c.inc.errands = { sell = function(o, _, reach) return c.sell ~= nil and c.sell(o, reach) or false end }
+  c.inc.errands = { sell = function(o, _, reach) return c.sell ~= nil and c.sell(o, reach) or false end, junk = function(_, i) return i.junk == true end }
   c.inc.quest = { keep = function() return {} end }
   for k, v in pairs(more or {}) do c[k] = v end
   all[string.lower(name)] = c
@@ -46,7 +46,7 @@ local function world() all, order, boards, foes, t, clock = {}, {}, {}, {}, 1000
 local function foe(entry, x, y, health, level) foes[#foes + 1] = { guid = "f" .. #foes + 1, entry = entry, x = x, y = y, z = 303, health = health, max_health = health, level = level, hostile = true, unit_flags = 0 } return foes[#foes] end
 local function look(c)
   local o = { tick = t - (c.t0 or 0), time = clock, map = c.map or 0, x = c.x, y = c.y, z = c.z, level = c.level, class = c.class, race = c.race or 1, guid = c.guid, health = c.health, max_health = 100, power_type = 1,
-              dead = c.dead or false, ghost = false, in_combat = false, free_slots = c.free or 5, auras = {}, moving = c.to ~= nil, party = {}, units = {}, quests = {} }
+              dead = c.dead or false, ghost = false, in_combat = false, free_slots = c.free or 5, items = c.bags or {}, money = c.money or 0, auras = {}, moving = c.to ~= nil, party = {}, units = {}, quests = {} }
   if c.holds and o.tick > (c.log_at or -1) then o.quests[1] = { id = c.quest or 256, complete = c.done or false } end
   for _, m in ipairs(c.group or {}) do
     if m ~= c then
@@ -293,7 +293,27 @@ run(500)
 local back = 0
 for _, c in ipairs(l) do for _, s in ipairs(c.said) do if s:find("back from the Deadmines", 1, true) then back = back + 1 end end end
 expect(back == 5, "back: said once by each how it went", back)
+local places = false
+for _, t in ipairs(l[1].said) do places = places or t:find("8 free places, 8 before", 1, true) ~= nil or t:find("%d+ free places, %d+ before") ~= nil end
+expect(places, "and with how many free places, now and before")
 expect(#runs == 5, "and no second run at once", #runs)
+-- Out with fuller bags than before: by the hearthstone to the inn where they met, once.
+local function comes_out(free, bound, x, y)
+  local l = deadmines()
+  local c = l[2]
+  local used, casting = {}, false
+  c.inc.travel = setmetatable({ home = function(_, why) used[#used + 1] = why casting = true return true end,
+                                homing = function() local was = casting casting = false return was end }, { __index = include("travel") })
+  c.wb.home = function() return bound and 0 or 1, -10653, 1167 end
+  c.x, c.y, c.free = x or -11208, y or 1672, free
+  run(100)
+  return used, c
+end
+local used, c = comes_out(2, true)
+expect(#used == 1 and used[1]:find("2 places free", 1, true), "back with full bags: the hearthstone, once", #used .. " " .. say(c))
+expect(#comes_out(9, true) == 0, "no fuller than before: on foot")
+expect(#comes_out(2, false) == 0, "bound somewhere else: no")
+expect(#comes_out(2, true, -10653, 1167) == 0, "out where they met, as at Ragefire: no")
 for _, case in ipairs({ { "no shield", function(l) l[2].noshield = true end }, { "no Taunt", function(l) l[2].notaunt = true end },
                         { "a mage without water", function(l) l[3].dry = true end }, { "a paladin is no tank", function(l) l[2].class = 2 end },
                         { "no priest", function(l) l[1].class = 7 l[1].holds = true end }, { "four only", function(l) l[5].gone = true end },
@@ -310,6 +330,96 @@ for _, near_calls in ipairs({ false, true }) do
   end)
   local r = tostring(runs[1])
   expect(#runs == 5 and r:find("bob fay", 1, true) and not r:find(" ann", 1, true), "two priests, " .. (near_calls and "the guest waiting longest" or "the guest nearer") .. ": the holder goes", r)
+end
+-- Ragefire and the Wailing Caverns: one board for all a dungeon's quests, each five of one side.
+local function cavern(race, x, y, quests, change)
+  world() runs = {}
+  local l = { five("Ann", 5, x + 40, y), five("Bob", 1, x + 60, y), five("Cid", 8, x, y + 50), five("Dot", 3, x, y + 70), five("Eve", 4, x - 60, y) }
+  for i, c in ipairs(l) do c.map, c.race, c.quest, c.free = 1, race, quests[i], 8 end
+  if change then change(l) end
+  run(3000, function() return #runs == 5 end)
+  return l
+end
+local ORG, CROSS, RATCHET = { 1813, -4418 }, { -407, -2645 }, { -1050, -3664 }
+l = cavern(2, ORG[1], ORG[2], { 5722, 5723, 5728, 5761, 5725 }, function(l) l[1].done = true end)
+expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve rfc", 1, true), "Ragefire: five with five of its quests, the satchel's complete when taken", tostring(runs[1]) .. " " .. say(l[1]))
+l = cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 })
+expect(#runs == 5 and tostring(runs[1]):find(" wc", 1, true), "the Caverns: the Horde's five, at the Crossroads", tostring(runs[1]) .. " " .. say(l[1]))
+for _, c in ipairs(l) do expect(flat(c, { x = CROSS[1], y = CROSS[2] }) < 20, c.name .. " came to the Crossroads", c.x .. " " .. c.y) end
+l = cavern(1, RATCHET[1], RATCHET[2], { 959, 1486, 1486, 1487, 1491 })
+expect(#runs == 5 and flat(l[2], { x = RATCHET[1], y = RATCHET[2] }) < 20, "and the Alliance's, at Ratchet", tostring(runs[1]) .. " " .. l[2].x .. " " .. l[2].y)
+cavern(8, CROSS[1], CROSS[2], { 1486, 1486, 1486, 1487, 1491 }, function(l) l[1].race, l[4].race = 1, 1 end)
+expect(#runs == 0, "three of one side and two of the other: no five", runs[1])
+cavern(1, ORG[1], ORG[2], { 5723, 5723, 5723, 5723, 5723 })
+expect(#runs == 0, "Ragefire is not the Alliance's yet", runs[1])
+cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[4].done = true end)
+expect(#runs == 0, "one whose quest is finished has no need to go in", runs[1])
+cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[3].free = 1 end)
+expect(#runs == 5, "one place free: no reason to stay behind there", #runs)
+cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[3].free, l[3].bags = 0, { { entry = 7, junk = true } } end)
+expect(#runs == 5, "no place free, but something to sell: goes", #runs)
+cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[3].free, l[3].bags = 0, { { entry = 7 } } end)
+expect(#runs == 0, "no place free and nothing to sell: stays", #runs)
+-- The warrior without a shield: bought at the nearest trader, the best it can pay; then they go.
+local function shop(money, change)
+  local w
+  local got = cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l)
+    w = l[2]
+    w.noshield, w.money, w.asked, w.buys = true, money, {}, {}
+    w.wb.sellers = function(item)
+      if item == 2445 then return { { entry = 90, x = CROSS[1] + 200, y = CROSS[2], z = 303 } } end
+      if item == 2446 or item == 1202 then return { { entry = 91, x = CROSS[1] + 900, y = CROSS[2], z = 303 } } end
+      return {}
+    end
+    w.wb.approach = function() end
+    w.wb.vendor = function(g) w.asked[#w.asked + 1] = g end
+    w.wb.vendor_items = function() return #w.asked > 0 and { npc = w.asked[#w.asked], items = { { entry = 2445, price = 3433 }, { entry = 2446, price = 6182 } } } or nil end
+    w.wb.buy = function(item) w.buys[#w.buys + 1] = item w.noshield = false end
+    foes[#foes + 1] = { guid = "smith", entry = 90, x = CROSS[1] + 200, y = CROSS[2], z = 303, health = 100, max_health = 100, level = 30 }
+    if change then change(w) end
+  end)
+  return w, got
+end
+local w = shop(9000)
+expect(#w.buys == 1 and w.buys[1] == 2445, "a shield from the nearest trader, once", table.concat(w.buys, " ") .. " " .. say(w))
+expect(#runs == 5, "and then the five go", #runs .. " " .. say(w))
+expect(w.memory.company.shield == 1, "the shield in the bags is known, so that it is not sold", w.memory.company.shield)
+w = shop(100)
+expect(#w.buys == 0 and #runs == 0, "too poor for one: refused as before", say(w))
+w = shop(9000, function(w) w.wall = function(p) return math.abs(p.x - CROSS[1] - 200) < 1 end end)
+expect(#w.buys == 0 and w.memory.company.shieldless and w.memory.company.shieldless[90] == 21, "no way to that trader: not asked again at this level", say(w))
+w = shop(9000, function(w) w.wb.buy = function(i) w.buys[#w.buys + 1] = i end end)
+expect(#w.buys == 1 and w.memory.company.shieldless[90] == 21, "bought and not come: once, not again and again", #w.buys)
+w = shop(9000, function(w)
+  w.free = 0
+  w.bags = { { entry = 7, junk = true } }
+  w.sell = function(o) if o.tick % 4 ~= 0 then return false end w.free = 3 return true end       -- as the errands look: every fourth tick
+end)
+expect(#w.buys == 1 and #runs == 5, "full bags at the shield trader: sold there, then bought", say(w))
+w = shop(9000, function(w) w.free, w.bags = 0, { { entry = 7, junk = true } } end)
+expect(#w.buys == 0 and w.memory.company.shieldless[90] == 21, "nothing goes after all: away again, not for ever at the counter", say(w))
+w = shop(9000, function(w) w.memory.company = { shop = { entry = 90, item = 2445, map = 1, x = CROSS[1] + 200, y = CROSS[2], z = 303, died = true } } end)
+expect(#w.buys == 0 and w.memory.company.shieldless[90] == 21, "died on the way: that trader is off", say(w))
+l = cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[4].y = CROSS[2] + 9000 end)
+do
+  local asked = false
+  for _, c in ipairs(l) do for _, t in ipairs(c.said) do asked = asked or t:find("calling", 1, true) ~= nil and (t:find("dot", 1, true) ~= nil or c.name == "Dot") end end
+  expect(asked, "one 9,000 yd off is asked too", say(l[1]))
+end
+do                                                      -- done on the way there: the company stands
+  local l
+  l = cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(m)
+    m[5].x = CROSS[1] - 900
+    local real = m[5].wb.log
+    m[5].wb.log = function(t) if t:find(": going", 1, true) or t:find(" meet for ", 1, true) then m[5].done = true end return real(t) end
+  end)
+  expect(#runs == 5 and l[5].done, "a quest done on the way to the inn: all five go in", tostring(runs[1]) .. " " .. say(l[5]))
+end
+do
+  local M = enter(l[1])
+  local function o(level) return { level = level, race = 8, map = 1 } end
+  expect(M.keeps(o(21), 1487) and M.keeps(o(20), 962) and not M.keeps(o(26), 1487) and not M.keeps(o(17), 1487), "the Caverns' other quests are kept in the log while the level fits")
+  expect(M.keeps(o(15), 2040) and not M.keeps(o(21), 1), "the Deadmines' as before; another's not")
 end
 -- One says no: the next is asked; with no other left nobody rests for it.
 local function refuses(c)
@@ -482,5 +592,169 @@ do
   expect(homes == 1, "not put out in a minute and a half: the hearthstone", homes)
   expect(tick(5362, { map = 0 }) ~= true and M.invited("Mul") == nil and not M.on(), "outside: as ever")
   expect(tick(5400, { ghost = true }) ~= true, "a ghost in there is left to its own way")
+end
+-- Old companions are asked before those who are nearer: by the friends of the life's record, or a first shared.
+do
+  local function called(rec)
+    world() runs = {}
+    local l = { five("Bob", 1, -10653, 1170), five("Ann", 5, -10600, 1200), five("Pam", 5, -9900, 1200), five("Cid", 8, -10600, 1100), five("Dot", 3, -10650, 1100), five("Eve", 2, -10600, 1160), five("Fay", 9, -9800, 1100) }
+    l[1].memory.lineage = rec and { rec = { life = {}, record = rec } } or nil
+    enter(l[1])
+    for i = 2, #l do l[i].memory.company = { look_at = 1 } end
+    l[1].memory.company = { since = { [2040] = 1 } }
+    run(1500, function() return say(l[1]):find("calling", 1, true) end)
+    return say(l[1]):match("calling (.-) for") or say(l[1])
+  end
+  local plain = called(nil)
+  expect(plain:find("ann", 1, true) and not plain:find("pam", 1, true) and not plain:find("fay", 1, true), "no record: the nearest", plain)
+  expect(say(order[1]):find("0 old companions", 1, true), "and said so", say(order[1]))
+  local with = called({ friends = { Pam = 300 }, deeds = { { kind = "dungeon", what = "x", with = { "Fay" } } } })
+  expect(with:find("^pam") and with:find("fay", 1, true), "a friend who heals and one of a first together, both farther off: she is the healer, and both are asked", with)
+  expect(say(order[1]):find("2 old companions, the farthest 856 yd", 1, true), "how many, and how far the farthest comes, is said", say(order[1]))
+  expect(called({ friends = 5, deeds = { { with = "x" } } }) == plain, "a record of another shape: as if none")
+end
+
+-- The Horde's march to the Deadmines: who dares, together from Orgrimmar's inn, home by the stone, on record.
+do
+  local INN, ROW = { 1634, -4439 }, -36
+  local MINE = "the march to the Deadmines"
+  local function seen(n) local d = {} for i = 1, n do d[i] = { kind = "boss", what = "boss " .. i } end return d end
+  local function deeds(c) return c.memory.lineage.rec.record.deeds end
+  local over                             -- what chance.last() says; nil: a run is on
+  local function marcher(name, class, x, y, bosses)
+    local c = five(name, class, INN[1] + x, INN[2] + y)
+    c.map, c.race, c.holds, c.free = 1, 2, false, 12
+    c.memory.lineage = { rec = { life = {}, record = { deeds = seen(bosses or 7) } } }
+    c.inc["dungeon/chance"].last = function() return over end
+    c.inc["dungeon/chance"].on = function() return over == nil and c.memory.company ~= nil and type(c.memory.company.run) == "table" end
+    c.wb.home = function() return 1, 340, -4686 end
+    c.stone, c.used = 0, 0
+    c.inc.travel = { homing = function() return false end, home = function(o) if c.stone > 0 then return false end c.used = c.used + 1 c.map, c.x, c.y = 1, 340, -4686 return true end }
+    enter(c).marches = true
+    return c
+  end
+  local function march(change)
+    world() runs, over = {}, nil
+    local l = { marcher("Ann", 5, 40, 0), marcher("Bob", 1, 60, 0), marcher("Cid", 8, 0, 50), marcher("Dot", 3, 0, 70), marcher("Eve", 7, -60, 0) }
+    if change then change(l) end
+    run(3000, function() return #runs == 5 end)
+    return l
+  end
+  local function abroad(l, map) for _, c in ipairs(l) do c.map, c.x, c.y = map or 0, -11208, 1672 enter(c).sign(look(c)) end end
+  local l = march()
+  expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve dm", 1, true), "five who have seen seven bosses fall, no quest held: they march", #runs .. " " .. say(l[1]))
+  for _, c in ipairs(l) do expect(flat(c, { x = INN[1], y = INN[2] }) < 20 and c.file.company.run.five[5] == "eve", c.name .. " met the others at the inn, and the five are kept") end
+  l = march(function(l) l[3].memory.lineage.rec.record.deeds = seen(6) end)
+  expect(#runs == 0, "one of them has seen six: no five", #runs)
+  l = march(function(l) l[3].memory.lineage.rec.record.deeds, l[3].memory.genes = seen(6), { courage = 1.7 } end)
+  expect(#runs == 5, "but a bold one goes with six", #runs)
+  l = march(function(l) l[3].memory.genes = { courage = 1.2 } end)
+  expect(#runs == 0, "and a timid one not with seven", #runs)
+  l = march(function(l) for _, c in ipairs(l) do enter(c).DARING = 0.5 end end)
+  expect(#runs == 0, "the weight halved: fourteen are asked", #runs)
+  l = march(function(l) for _, c in ipairs(l) do enter(c).marches = false end end)
+  expect(#runs == 0, "under a policy that knows nothing of it (the residents'): none", #runs)
+  l = march(function(l) for _, c in ipairs(l) do c.race = 1 end end)
+  expect(#runs == 0, "and none of the Alliance", #runs)
+  l = march(function(l) l[2].memory.lineage = nil end)
+  expect(#runs == 0, "no record yet: not", #runs)
+  local still = setmetatable({}, { __index = function(_, k) return k == "time" and clock or nil end })      -- said anew all the time
+  l = march(function() boards.marchdm = { zed = still } end)
+  expect(#runs == 0, "another five on its way, none ever back: one at a time", #runs)
+  l = march(function() boards.marchdm = { zed = { time = clock - 400 } } end)
+  expect(#runs == 5, "a sign of long ago counts for nothing", #runs)
+  l = march(function() boards.marchdm = { zed = still, yul = { back = true } } end)
+  expect(#runs == 5, "one five has been there and back: as many as like", #runs)
+
+  -- Won: home from inside by its own stone (the party's), on record for all five.
+  l = march()
+  abroad(l) abroad(l, 36)
+  for _, c in ipairs(l) do c.map, c.x, c.y = 1, 340, -4686 end
+  over = { key = "dm", why = "the run is done", done = true, bosses = 7 }
+  run(5)
+  local d = deeds(l[1])
+  d = d[#d]
+  expect(d.kind == "march" and d.what == MINE and d.won == true and d.bosses == 7 and d.level == 21 and table.concat(d.with, " ") == "Bob Cid Dot Eve", "won and home: on record, with whom", d.kind .. " " .. tostring(d.with and table.concat(d.with, " ")))
+  expect(l[1].used == 0 and l[1].memory.company.run == nil and boards.marchdm.ann.back, "no second stone, and the others may read of it")
+  runs = {} for _, c in ipairs(l) do c.x, c.y = INN[1], INN[2] end
+  run(9000)
+  expect(#runs == 0, "won once: not again", #runs)
+
+  -- Lost in Westfall: the stone is cooling, one is dead, one was restarted there.
+  l = march()
+  abroad(l)
+  l[1].stone, l[2].dead = 1, true
+  log_out(l[3]) run(20)
+  local rec, chance = l[3].memory.lineage, l[3].inc["dungeon/chance"]
+  log_in(l[3]) l[3].memory.lineage = rec enter(l[3]).marches = true
+  over = { key = "dm", why = "three wipes", done = false, bosses = 2 }
+  run(40)
+  for i = 3, 5 do d = deeds(l[i]) d = d[#d] expect(l[i].used == 1 and l[i].map == 1 and d.kind == "march" and d.won == false and d.bosses == 2, l[i].name .. ": home by the stone, and lost is on record", l[i].used .. " " .. say(l[i])) end
+  expect(l[2].memory.life.crowded == true and not l[1].memory.life.crowded, "the dead one is sent to the spirit healer, not back to its body")
+  expect(l[1].map == 0 and l[1].work and l[1].memory.company.run and l[2].map == 0, "the stone cooling, or dead: not home, not idle, not forgotten")
+  local read = l[1].file.company.run
+  expect(read.across and read.ended.why == "three wipes", "how it ended is kept over a restart")
+  l[1].stone, l[2].dead = 0, nil
+  run(10)
+  expect(l[1].used == 1 and l[1].map == 1 and l[2].used == 1 and deeds(l[2])[8].kind == "march", "ready again, and raised: home too", l[1].used .. " " .. l[2].used)
+  runs, over = {}, nil
+  for _, c in ipairs(l) do c.x, c.y = INN[1], INN[2] end
+  run(9000)
+  expect(#runs == 0, "lost: not again at this level", #runs)
+  for _, c in ipairs(l) do c.level = 22 end
+  run(3000, function() return #runs == 5 end)
+  expect(#runs == 5, "but at the next", #runs)
+
+  -- Given up while undressed on the way, with the real enemy_ground.lua: the gear first, then the stone.
+  local function bared(case, also)
+    l = march()
+    abroad(l)
+    local e, events = l[5], {}
+    local gear = { { guid = "sword", name = "sword", slot = 15 }, { guid = "vest", name = "vest", slot = 4 } }
+    for _, i in ipairs(gear) do i.worn, i.durability, i.max_durability = false, 50, 50 end
+    e.wb.items = function() return gear end
+    e.wb.equip = function(g) for _, i in ipairs(gear) do if i.guid == g then i.worn = true events[#events + 1] = g end end end
+    e.wb.release = function() end
+    local home = e.inc.travel.home
+    e.inc.travel.home = function(o) events[#events + 1] = "stone" return home(o) end
+    local k = e.wb.kept()
+    k.enemy_ground = { to = { x = -11196, y = 258, z = 31 }, map = 0, stage = "bare", off = { { g = "sword", s = 15 }, { g = "vest", s = 4 } }, deaths = 0, won = {}, was = {}, spent = 0 }
+    k.crossing = { key = "dm", word = "on" }
+    e.wb.keep(k)
+    over = { key = "dm", why = "a fault in the policy", done = false, bosses = 0 }
+    if also then also(e, events) end
+    run(20)
+    expect(table.concat(events, " ") == "sword vest stone" and e.used == 1, case .. ": both pieces on, then one stone", table.concat(events, " "))
+    expect(e.file.enemy_ground == nil and e.file.crossing == nil and e.memory.company.run == nil, "and nothing left on file")
+  end
+  bared("given up undressed on the way")
+  bared("dead there", function(e, events)
+    e.dead = true run(20)
+    expect(#events == 0 and e.map == 0, "dead: nothing until raised", table.concat(events, " "))
+    e.dead = nil
+  end)
+  bared("restarted while dressing", function(e, events)
+    run(100, function() return #events == 1 end)
+    local rec = e.memory.lineage
+    log_out(e) run(20) log_in(e)
+    e.memory.lineage = rec enter(e).marches = true
+  end)
+
+  -- A restart empties the board: who has won says so again.
+  world() runs, over = {}, nil
+  local w = marcher("Wim", 8, 0, 50)
+  w.memory.lineage.rec.record.deeds = { { kind = "march", what = MINE, won = true } }
+  local x = marcher("Xan", 8, 0, 60)
+  x.memory.lineage.rec.record.deeds = { { kind = "march", what = MINE, won = false, level = 21 } }
+  run(3)
+  expect(boards.marchdm.wim.back and not boards.marchdm.xan, "a winner loaded anew: it says again that it can be done; a loser does not")
+
+  -- Over before the ship was taken: nothing to tell.
+  l = march()
+  run(5)
+  over = { key = "dm", why = "a standstill", done = false, bosses = 0 }
+  run(10)
+  expect(#deeds(l[1]) == 7 and l[1].memory.company.run == nil and l[1].used == 0, "given up on our own side: no march on record, no stone")
+  expect(not enter(l[1]).keeps({ level = 21, quests = {} }, 36), "and the key keeps no quest")
 end
 if bad > 0 then error(bad .. " wrong") end

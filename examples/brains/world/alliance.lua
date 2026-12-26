@@ -12,6 +12,8 @@ local quest = include("quest")
 local class = include("class")
 local emotes = include("emotes")
 local chance = include("dungeon/chance")
+local abroad = include("abroad")              -- the fives' journey to Ratchet, for the Wailing Caverns
+abroad.allow = true
 
 -- Where each race begins, and towns with quests for the levels they are for.
 -- A town is only tried when it is on this map.
@@ -59,6 +61,7 @@ local side = {
 -- ridden and watched (25 Dec); who may ride is set in decide, by where one stands.
 travel.tunnels = true                        -- Stormwind and Ironforge on foot: decide hands map 369 to travel.tunnel.
 include("ride").side = "alliance"            -- ride.route takes only our side's routes and "both"
+include("trades").mines = true             -- some of ours take up Mining (trades.lua)
 include("errands").family = { "Elnbel", "Elndan", "Elnfay", "Elngor", "Elnhil", "Elnmir", "Elnnus", "Elnsyn", "Elntok", "Elnzin" }
 
 -- Teldrassil has no way off on foot: from there, no mainland town.
@@ -70,11 +73,23 @@ end
 local lineage, birth = include("lineage"), include("birth")
 lineage.every = 10                            -- minutes between writes of a life's record: there are 1,500 of us
 
+-- The fishing pole is no weapon: away with it in a fight, in a dungeon, or when the fishing is over
+-- (company.lua's callers fish). Only for one who has fished: the file is not loaded for the rest.
+local fished
+local function weapon_back(obs)
+  if fished == nil then
+    local k = wb.kept and wb.kept()
+    fished = type(k) == "table" and k.fishing ~= nil
+  end
+  if fished or type(memory.fishing) == "table" then include("fishing").guard(obs) end
+end
+
 function decide(obs)
+  weapon_back(obs)
   lineage.step(obs)                           -- The life's record (Tirion): counts only, changes nothing.
   -- In a dungeon with four more (company.lua called them): the whole tick is the
   -- party's, unless an order holds us.
-  if not memory.resting and chance.on() then memory.shown = obs chance.tick(obs) return end
+  if not memory.resting and chance.on() then memory.shown = obs abroad.sign(obs) chance.tick(obs) return end
   if class.taming(obs) then return end      -- Any step or press breaks the Tame Beast channel.
   emotes.tick(obs)                           -- A bit of character (#669): never takes the tick, and keeps its own limits.
   if travel.flying(obs) then return end      -- A flight path carries us: nothing to press till it sets us down.
@@ -109,6 +124,7 @@ function decide(obs)
       life.moved(obs, "Teldrassil")
     end
   end
+  side.hubs = abroad.step(obs, side.hubs) or side.hubs
   life.decide(obs, side)
   if obs.tick % 240 == 0 and wb.xp then
     local have, need = wb.xp()

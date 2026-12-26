@@ -15,6 +15,7 @@
 --   local lineage = include("lineage")
 --   lineage.step(obs)               -- every tick, after life.decide
 --   lineage.match(result)           -- once a match is decided (days.lua calls it)
+--   lineage.deed(kind, what, more)  -- a first another module saw it do (company.lua: a march)
 --   lineage.every = minutes         -- between writes (1): the newcomers, 1,500 of them, write every ten
 local M = {}
 M.every = 1
@@ -57,7 +58,12 @@ local function trim(t, n)
 end
 
 local function born(obs, seed)
-  if seed and seed.guid and seed.guid ~= obs.guid then seed = nil end      -- another's birth, under a name used again
+  -- Another's birth, under a name used again, is set aside, and said: the second child
+  -- lived its first minutes as nobody's, since its guid had been written in capitals (26 Dec).
+  if seed and seed.guid and string.lower(tostring(seed.guid)) ~= string.lower(obs.guid) then
+    wb.log(string.format("lineage: the birth in our kept file is another's (%s, we are %s): set aside, a life without parents", tostring(seed.guid), obs.guid))
+    seed = nil
+  end
   local p = played()
   return {
     v = 1,
@@ -109,7 +115,7 @@ local function store(obs)
   if type(rec.life) == "table" and (rec.life.generation or 0) == 0 then
     if type(rec.genes) ~= "table" then rec.genes = include("genes").first(obs.guid) end
   elseif type(rec.genes) == "table" then
-    memory.genes = rec.genes
+    memory.genes = include("genes").play(rec.genes)
   end
   s.rec = rec
   memory.lineage = s
@@ -131,7 +137,25 @@ local function minute(obs, s)
   local done = memory.quest and memory.quest.done
   r.idle = r.idle + since(s, "idle", stats.idle) / 4
   r.quests = r.quests + since(s, "quests", done)
-  s.last = { idle = stats.idle, quests = done }
+  -- Fights won and lost, whoever began them, and creatures an heir passed over by its nerve:
+  -- as it was born, or after lost fights (quest.lua). Quests without a fight show here too.
+  local q = memory.quest or {}
+  local no = q.no or {}
+  local counts = { won = q.won or 0, lost = q.lost or 0, gene = no.gene or 0, losses = no.losses or 0 }
+  r.fights = type(r.fights) == "table" and r.fights or { won = 0, lost = 0 }
+  for _, k in ipairs({ "won", "lost" }) do r.fights[k] = r.fights[k] + since(s, k, counts[k]) end
+  if memory.genes then
+    r.passed_over = type(r.passed_over) == "table" and r.passed_over or { gene = 0, losses = 0 }
+    for _, k in ipairs({ "gene", "losses" }) do r.passed_over[k] = r.passed_over[k] + since(s, k, counts[k]) end
+    r.passed_over.nerve, r.passed_over.born = q.nerve, memory.genes.nerve
+  end
+  -- Seconds lost to ways planned again and again, and how often (travel.lua): our fault,
+  -- to be taken off before a life is laid beside others.
+  local way = memory.travel or {}
+  counts.lost_s, counts.lost_n = way.lost or 0, way.losses or 0
+  r.held_up = type(r.held_up) == "table" and r.held_up or { seconds = 0, times = 0 }
+  r.held_up.seconds, r.held_up.times = r.held_up.seconds + since(s, "lost_s", counts.lost_s), r.held_up.times + since(s, "lost_n", counts.lost_n)
+  s.last = { lost_s = counts.lost_s, lost_n = counts.lost_n, idle = stats.idle, quests = done, won = counts.won, lost = counts.lost, gene = counts.gene, losses = counts.losses }
   r.minutes = r.minutes + 1
   -- Time in battlegrounds apart, so that what is done out in the world is measured over
   -- the hours spent there (genes.lua). Matches from before this was counted: field_before.
@@ -143,8 +167,25 @@ local function minute(obs, s)
     r.played = p - life.born_played            -- as long as this record has run: what the counts are over
     r.age = p                                  -- the whole life, before the record began too
   end
+  -- When it reached each level: seconds of life out in the world. So that lives of one race
+  -- and class can be set side by side at the same level, whenever each began (genes.lua).
+  if p and r.level and obs.level > r.level then
+    r.reached = type(r.reached) == "table" and r.reached or {}
+    r.reached[obs.level] = r.reached[obs.level] or p - r.field_minutes * 60
+  end
+  -- How long, out in the world, since it last gained any experience, and how often it died
+  -- meanwhile. No limit is set: dev/lives.sh stuck lists the longest first. A newcomer was
+  -- killed over a hundred times in 43 hours of this and nobody saw it (24 to 26 Dec).
+  local now = level_now(obs)
+  if p then
+    local out = p - r.field_minutes * 60
+    if type(r.dry) ~= "table" or not r.dry.level or now > r.dry.level or out < r.dry.from then
+      r.dry = { level = now, from = out, deaths = 0, most = type(r.dry) == "table" and math.max(r.dry.most or 0, r.dry.deaths or 0) or 0 }
+    end
+    r.dry.now = out
+  end
   r.level = obs.level
-  r.xp_levels = level_now(obs) - r.level_from
+  r.xp_levels = now - r.level_from
   r.money = obs.money - (r.money_from or obs.money)
   for _, m in ipairs(obs.party or {}) do
     if m.name then r.friends[m.name] = (r.friends[m.name] or 0) + 1 end
@@ -193,6 +234,13 @@ local function died(obs, s)
   r.died_at = trim(r.died_at, PLACES)
   wb.log(string.format("lineage: death %d by %s at %s", r.deaths.player + r.deaths.creature,
     #by > 0 and table.concat(by, ", ") or "creatures", cell))
+  -- More deaths without any gain between them than ever in this life: said each time.
+  if type(r.dry) == "table" and obs.level < TOP and not FIELDS[obs.map] then
+    r.dry.deaths = r.dry.deaths + 1
+    if r.dry.deaths > math.max(r.dry.most, 1) then
+      wb.log(string.format("lineage: %d deaths and nothing gained since, %.1f h at level %d", r.dry.deaths, (r.dry.now - r.dry.from) / 3600, obs.level))
+    end
+  end
 end
 
 -- The age of this life in seconds: all it ever played, or nil while that is not
@@ -203,11 +251,18 @@ local function age() return played() end
 -- a farewell): { kind =, what =, age = seconds of life, id =, n =, with = names }. Only what
 -- it saw or did itself. Forty at most: the least goes first, a raid or the finish never.
 local DEEDS = 40
-local WORTH = { craft = 1, level = 2, match = 3, boss = 4, dungeon = 5, raid = 9, finish = 9 }
+local WORTH = { craft = 1, level = 2, match = 3, boss = 4, dungeon = 5, march = 5, raid = 9, finish = 9 }
 local function deed(s, kind, what, more)
   local r = s.rec.record
   r.deeds = type(r.deeds) == "table" and r.deeds or {}
-  for _, d in ipairs(r.deeds) do if d.kind == kind and d.what == what then return end end
+  for n, d in ipairs(r.deeds) do
+    if d.kind == kind and d.what == what then
+      -- A march lost is told until it is won; then that is the one.
+      if kind ~= "march" or d.won or not (more and (more.won or (more.level or 0) > (d.level or 0))) then return end
+      table.remove(r.deeds, n)
+      break
+    end
+  end
   local d = { kind = kind, what = what, age = age() }
   for k, v in pairs(more or {}) do d[k] = v end
   r.deeds[#r.deeds + 1] = d
@@ -349,6 +404,15 @@ function M.match(result)
   if result.won then m.won = m.won + 1 end
   if result.won and result.field then deed(s, "match", result.field) end
   m.killing_blows = m.killing_blows + (tonumber(result.killing_blows) or 0)
+end
+
+-- What another module saw it do (company.lua: the march to the Deadmines, `won` or lost, and at
+-- what level). Only what it did itself. Nothing while there is no record.
+function M.deed(kind, what, more)
+  local s = memory.lineage
+  if type(s) ~= "table" or type(s.rec) ~= "table" or type(s.rec.record) ~= "table" then return end
+  deed(s, kind, what, more)
+  s.urgent = true
 end
 
 function M.record()

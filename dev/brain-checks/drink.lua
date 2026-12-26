@@ -42,6 +42,7 @@ local function world(how)
     log = function(t) if how.logs then how.logs[#how.logs + 1] = t end end },
     { __index = function() return function() return nil end end })
   local water = include("water")
+  if how.keep then water.keep_back = function() return how.keep end end
   for t = 1, how.ticks or 1 do
     local o = { guid = "me", class = how.class or 5, level = 20, tick = (how.t0 or 100) + t, map = how.map or 0, power_type = how.power_type or 0, power = how.power or 500, max_power = 600,
                 base_mana = 500, money = how.money or 10000, free_slots = how.free or 10, in_combat = false, moving = false, units = how.units or {},
@@ -73,6 +74,15 @@ p = world({ units = MAGE_NEAR(20), ticks = 70 })
 expect(select(2, p:gsub("approach", "")) <= 62, "a mage it cannot reach: given up after fifteen seconds", p:sub(1, 60))
 p = world({ items = drinks(10), units = SHOP(3), money = 30, ticks = 3 })
 expect(p:find("buy 159", 1, true) and not p:find("1205", 1, true), "a thin purse: the cheap drink", p)
+-- Money kept back for a repair (water.keep_back).
+p = world({ items = drinks(10), units = SHOP(3), money = 400, ticks = 3 })
+expect(p:find("buy 1205", 1, true), "400 copper, nothing kept back: the best drink", p)
+p = world({ items = drinks(10), units = SHOP(3), money = 400, keep = 300, ticks = 3 })
+expect(p == "vendor shop, buy 1179, buy 1179", "300 of the 400 kept back: the drink a purse of 100 affords", p)
+p = world({ items = drinks(10), units = SHOP(3), money = 400, keep = 500, ticks = 3 })
+expect(not p:find("buy", 1, true), "more kept back than we have, 10 drinks held: none bought", p)
+p = world({ units = SHOP(3), money = 400, keep = 500, ticks = 2 })
+expect(p == "vendor shop, buy 159", "the same with nothing to drink: the cheapest", p)
 p = world({ items = drinks(25), map = 489 })
 expect(p == "", "a priest with 25 drinks in Warsong: no vendor, nothing", p)
 local mem = {}
@@ -206,6 +216,12 @@ p = world({ class = 3, units = MAGE_NEAR(5), memory = full, ticks = 300 })
 expect(p == "", "water offered and no room for it: not asked again with the same free slots", p:sub(1, 60))
 p = world({ class = 3, units = MAGE_NEAR(5), memory = full, free = 11 })
 expect(p == "ask mage", "a slot freed since: asked again", p)
+-- The party's asks (dungeon/camp.lua, below forty) are counted in the same place.
+local counted = { water_tries = { n = 2, at = 0 } }
+world({ units = MAGE_NEAR(5), items = drinks(20, 1179), memory = counted, ticks = 40 })
+expect(counted.water_tries ~= nil and counted.water_tries.n == 2, "20 drinks: the count of the party's asks is left alone", tostring(counted.water_tries))
+world({ units = MAGE_NEAR(5), items = drinks(20, 1179), memory = counted, ticks = 1300 })
+expect(counted.water_tries == nil, "20 drinks, five minutes on: the old count goes", tostring(counted.water_tries))
 p = world({ units = MAGE_NEAR(20), map = 489 })
 expect(p == "", "in Warsong, our mage at 20 yd: no walk off for water", p)
 p = world({ units = MAGE_NEAR(5), map = 489 })

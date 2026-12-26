@@ -13,6 +13,7 @@
 -- State is in memory.band.
 
 local M = {}
+local struck = include("struck")       -- which enemy players have truly struck one of us
 local company = include("company")     -- a group called together for one quest: while it stands, nothing here moves it
 local MOST = 3                   -- Three share a kill at little loss; more thin it out.
 local NEAR, FAR = 45, 250
@@ -59,7 +60,16 @@ local function useful(obs, level)
   return math.abs(level - obs.level) <= 3
 end
 
+-- An invitation from before this policy was loaded was answered by nobody, and while the
+-- server holds it every later one is refused as "in a group already" (Laxbel, 26 Dec, 07:52
+-- to 08:05: 262 refusals). In no group at our first look: whatever it holds is declined.
+local looked = false
 function M.step(obs)
+  struck.world(obs)                    -- every tick: a wound is told from the health of the tick before
+  if not looked then
+    looked = true
+    if #(obs.party or {}) == 0 then wb.decline_invite() end
+  end
   if obs.tick % 8 ~= 0 or obs.dead or obs.ghost or company.on() then return end
   local b = store()
   if #obs.party > 0 then
@@ -130,17 +140,15 @@ function M.close(obs, walk)
   return walk(obs, { map = obs.map, x = lead.x, y = lead.y, z = lead.z or obs.z }, CLOSE - 15) == "going"
 end
 
--- What is hitting a friend close by. An enemy player on one of us is helped
--- against at once, whatever its level.
+-- What is hitting a friend close by. An enemy player who has struck one of us is
+-- helped against at once, whatever its level; one who only has one of us selected
+-- is left alone (struck.lua).
 function M.assist(obs)
   if #obs.party == 0 then return end
-  local best
+  local best = struck.pick(obs, function(_, whom) return whom ~= obs.guid end)      -- (on ourselves: pvp.lua weighs that one)
+  if best then return best end
   for _, unit in ipairs(obs.units) do
-    if not unit.dead and unit.is_player and unit.hostile and unit.target and unit.distance < 60 then
-      for _, m in ipairs(obs.party) do
-        if m.guid == unit.target and (not best or not best.is_player or unit.health < best.health) then best = unit end
-      end
-    elseif not (best and best.is_player) and not unit.dead and not unit.is_player and unit.target and unit.distance < 30 and unit.level <= obs.level + 4 then
+    if not unit.dead and not unit.is_player and unit.target and unit.distance < 30 and unit.level <= obs.level + 4 then
       for _, m in ipairs(obs.party) do
         if m.guid == unit.target and (not best or unit.health < best.health) then best = unit end
       end

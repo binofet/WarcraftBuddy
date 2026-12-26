@@ -57,6 +57,16 @@ memory.trail = { map = 34 }
 for i = 12, 1, -1 do memory.trail[#memory.trail + 1] = { x = -4 * i, y = 0, z = 0 } end
 local c = field.corner and field.corner({ x = 0, y = 0, z = 0, map = 34 }, 12, 35)
 expect(c and c.x == -20, "a corner: the first crumb 12 to 35 yards back out of our sight", c and c.x)
+-- 1b. Not one within the notice of another lot (the Alliance 36s, the
+--     Cathedral, 2026-12-26 06:17:55: eighteen yards from a Centurion; five
+--     more joined within ten seconds, a wipe): the next one back, else none.
+local function centurion(x, y) return { { guid = "F130000600000077", name = "Scarlet Centurion", hostile = true, dead = false, health = 100, max_health = 100, x = x, y = y, z = 0, level = 38, unit_flags = 0 } } end
+c = field.corner({ x = 0, y = 0, z = 0, map = 34, level = 36 }, 12, 35, nil, centurion(-14, 17))
+expect(c and c.x < -20, "a corner in the notice of another lot: the next one back", c and c.x)
+c = field.corner({ x = 0, y = 0, z = 0, map = 34, level = 36 }, 12, 35, nil, centurion(-28, 10))
+expect(c == nil, "every corner in their notice: none", c and c.x)
+c = field.corner({ x = 0, y = 0, z = 0, map = 34, level = 36 }, 12, 35, nil, centurion(20, 30))
+expect(c and c.x == -20, "another lot far from it: the corner as before", c and c.x)
 wb.sight = function() return true end
 expect(field.corner and field.corner({ x = 0, y = 0, z = 0, map = 34 }, 12, 35) == nil, "no corner when all of it is in sight", "")
 
@@ -341,21 +351,23 @@ expect(#releases() == 1 and releases()[1] == "degdan: release" and said_why, "th
 -- 7e. Something planted at our feet mid-fight, two seconds watched (dga Gnomeregan 06:03:31: three
 --     Dark Iron Land Mines 2-3 yards off Degmir): off it, nine yards; one that
 --     walked in from far off is fought where it is.
-local function planted(first_at, by_tank)
+local function planted(first_at, by_tank, reach, rooted, kind, idle, entry)   -- reach: the row knows it, and it stays where it came; kind: it is on the tank, and of this type
   local went
-  base("Degmir", { move_to = function(x, y, z) went = { x = x, y = y } return true end })
+  base("Degmir", { move_to = function(x, y, z) went = { x = x, y = y } return true end,
+                   creature = function(e) return { type = e == (entry or 7527) and (kind or 9) or 7, rank = 1 } end })
   local LEAD = "000000000000015B"
+  include("instances").instances.stocks.planted = reach and { [7527] = reach } or nil
   for tick = 1, 16 do
-    local o = obs_of(9500 + tick, "000000000000015C", 5, { power = 1400, max_power = 1500 })
-    local d = tick <= 10 and first_at or 2
+    local o = obs_of(9500 + tick, "000000000000015C", 5, { power = 1400, max_power = 1500, rooted = rooted })
+    local d = (tick <= 10 or reach) and first_at or 2
     local mx = by_tank and (tick <= 12 and 13 or 6) or -d     -- beside the tank (14 0): we 13 yards off, then come up to 6
     o.units[1] = { guid = "F130000600000031", entry = 1707, name = "Defias Inmate", hostile = true, dead = false, is_player = false,
                    health = 1400, max_health = 1400, x = 16, y = 0, z = 0, distance = 16, unit_flags = 0, target = LEAD }
     o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 14, y = 0, z = 0, distance = 14,
                    health = 800, max_health = 900 }
     if tick >= 10 then
-      o.units[3] = { guid = "F130000600000099", entry = 7527, name = "Goblin Land Mine", hostile = true, dead = false, is_player = false,
-                     health = 500, max_health = 500, x = by_tank and 13 or -d, y = 0, z = 0, distance = by_tank and mx or d, moving = tick == 10 and first_at > 6, unit_flags = 0 }
+      o.units[3] = { guid = "F130000600000099", entry = entry or 7527, name = "Goblin Land Mine", hostile = true, dead = false, is_player = false,
+                     health = 500, max_health = 500, x = by_tank and 13 or -d, y = 0, z = 0, distance = by_tank and mx or d, moving = tick == 10 and first_at > 6 and not reach, unit_flags = kind and 0 or 0x20004, target = kind and not idle and LEAD or nil }
       if by_tank then o.x = 13 - mx end
     end
     o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 14, x = 14, y = 0, z = 0,
@@ -369,9 +381,35 @@ end
 local went7e = planted(2)
 expect(went7e and went7e.x > 6 and has("off Goblin Land Mine, planted 2 yards from us: out of their reach"), "planted at our feet mid-fight: out of its reach, said",
        tostring(went7e and went7e.x) .. " | " .. table.concat(said, " | "))
+-- 7e1. Sneed out of his Shredder, VanCleef's Blackguards: they come into being
+--      beside us and stand, and fight one of us. 953 steps off such by 26 December.
+went7e = planted(2, false, nil, nil, 7)
+expect(not has("off Goblin Land Mine"), "on the tank and no totem: it fights, we stay", table.concat(said, " | "))
+went7e = planted(2, false, nil, nil, 7, true)
+expect(not has("off Goblin Land Mine"), "one that can walk and strike and looks at none of us just now (it casts): not stepped off", table.concat(said, " | "))
+went7e = planted(2, false, nil, nil, 6, true, 10383)
+expect(went7e and has("off Goblin Land Mine"), "a Broken Cadaver, which blows up: stepped off, though it can walk", table.concat(said, " | "))
+went7e = planted(2, false, nil, nil, 11)
+expect(has("off Goblin Land Mine"), "a totem, its target one of us: off it all the same", table.concat(said, " | "))
+went7e = planted(2, false, nil, nil, 10)
+expect(has("off Goblin Land Mine"), "a bomb by its type, the same", table.concat(said, " | "))
+went7e = planted(2, false, 15, nil, 7)
+expect(has("off Goblin Land Mine"), "its reach is in the row: off it, whatever its target", table.concat(said, " | "))
 went7e = planted(20)
 expect(not has("off Goblin Land Mine"), "one that walked in from twenty yards: not taken for planted", table.concat(said, " | "))
 expect(not has("off Defias Inmate"), "one beside us from the first look (a load, a door): not taken for planted", table.concat(said, " | "))
+-- 7e2. How far it reaches is in the row (Mennu's totems, the Slave Pens,
+--      2026-12-26 06:17:12: Fire Nova to 15 yards, all five 12 yards off and
+--      struck for 2,006 to 2,660 each).
+went7e = planted(13, false, 15)
+expect(went7e and went7e.x + 13 >= 15 and has("off Goblin Land Mine, planted 13 yards"), "one that reaches 15 yards, we at 13: off it, beyond the fifteen",
+       tostring(went7e and went7e.x) .. " | " .. table.concat(said, " | "))
+went7e = planted(2, false, 0)
+expect(not has("off Goblin Land Mine"), "one that harms nobody: we stay", table.concat(said, " | "))
+went7e = planted(2, false, 15, true)
+expect(not has("off Goblin Land Mine") and not (went7e and went7e.x > 10), "rooted: no walk off it is ordered, the tick is for the fight",
+       tostring(went7e and went7e.x) .. " | " .. table.concat(said, " | "))
+include("instances").instances.stocks.planted = nil
 -- 7f. Planted at the tank's feet while we stood 13 yards back (dga 07:46: the
 --     healer came up to the tank and died on the mines): off it when we come near.
 went7e = planted(2, true)
@@ -397,7 +435,7 @@ local function tank_mine(IDLE, check)
     if tick >= 10 then
       o.units[3] = { guid = "F130000600000098", entry = 8035, name = "Dark Iron Land Mine", hostile = true, dead = false, is_player = false,
                      health = 500, max_health = 500, x = -1.5, y = 0.5, z = 0, distance = 1.6, moving = false, power_type = 1, max_power = 0, power = 0,
-                     unit_flags = 0, target = o.guid }
+                     unit_flags = 0x20004, target = o.guid }
     end
     if IDLE then
       o.units[4] = { guid = "F130000600000077", entry = 6229, name = "Mechanized Guardian", hostile = true, dead = false, is_player = false,

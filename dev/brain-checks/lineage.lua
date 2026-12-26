@@ -166,6 +166,19 @@ lineage = fresh()
 run(lineage, 1)
 expect(memory.genes and memory.genes.reach == 2, "an heir: its own genes are in play", memory.genes and memory.genes.reach)
 
+-- When each level was reached: hours in battlegrounds left out, kept over a restart, never moved.
+kept, clock = {}, 7200
+harness(true)
+lineage = fresh()
+run(lineage, 1)
+clock = 10800
+run(lineage, 260, { level = 13 })
+expect(kept.lineage.record.reached and kept.lineage.record.reached[13] == 10800 and kept.lineage.record.reached[12] == nil, "level 13 reached at three hours; when 12 was, nobody saw", kept.lineage.record.reached and kept.lineage.record.reached[13])
+kept.lineage.record.field_minutes = 30
+clock = 18000
+lineage = fresh()
+run(lineage, 260, { level = 14 })
+expect(kept.lineage.record.reached[13] == 10800 and kept.lineage.record.reached[14] == 18000 - 30 * 60, "level 14 after a restart: half an hour of battlegrounds left out", kept.lineage.record.reached[14])
 -- A child's first file (genes.child): its parents and its genes are taken from it.
 kept, clock = { born = { guid = GUID, at = 5000, generation = 3, lineage = "line", parents = { { guid = "a", name = "Ann" }, { guid = "b" } }, genes = { reach = 2 } } }, 0
 harness(true)
@@ -181,10 +194,18 @@ said = {}
 lineage = fresh()
 run(lineage, 1)
 expect(#said == 0 and memory.genes and memory.genes.reach == 2, "after a restart: the same genes, not said again", said[1])
+kept = { born = { guid = string.upper(GUID), generation = 3, genes = { reach = 2 } } }
+lineage = fresh()
+run(lineage, 1)
+expect(lineage.record().life.generation == 3 and memory.genes and memory.genes.reach == 2, "our guid in capitals: still ours", lineage.record().life.generation)
+said = {}
 kept = { born = { guid = "another", generation = 3, genes = { reach = 2 } } }
 lineage = fresh()
 run(lineage, 1)
 expect(kept.lineage.life.generation == 0 and memory.genes == nil, "another's birth under our name: not ours")
+local told
+for _, l in ipairs(said) do if l:find("another's (another, we are " .. GUID .. "): set aside", 1, true) then told = true end end
+expect(told, "and it says so", said[1])
 
 -- Time in battlegrounds is counted apart; a record from before that says how many matches it had.
 kept, clock = {}, 100
@@ -312,4 +333,16 @@ lineage.count = count
 clock = 400
 run(lineage, 500)
 expect(kept.lineage.record.age == 400, "and counting goes on once it can", kept.lineage.record.age)
+-- The march to the Deadmines (company.lua tells of it): lost until won, and the winning one stays.
+memory.lineage = nil
+expect(pcall(lineage.deed, "march", "M", { won = true }), "a deed before there is a record: nothing, no error")
+memory.lineage = { rec = { life = {}, record = {} } }
+local r = memory.lineage.rec.record
+clock = 1000 lineage.deed("march", "M", { won = false, level = 21 })
+clock = 2000 lineage.deed("march", "M", { won = false, level = 22 })
+expect(#r.deeds == 1 and r.deeds[1].level == 22 and memory.lineage.urgent, "lost twice: the later one, and kept at once", #r.deeds)
+clock = 3000 lineage.deed("march", "M", { won = true, level = 23 })
+expect(#r.deeds == 1 and r.deeds[1].won and r.deeds[1].age == 3000, "then won: that one, at its age", r.deeds[1].age)
+clock = 4000 lineage.deed("march", "M", { won = false, level = 24 }) lineage.deed("march", "M", { won = true, level = 25 })
+expect(#r.deeds == 1 and r.deeds[1].won and r.deeds[1].age == 3000, "lost or won after that: the first win stays", r.deeds[1].age)
 if bad > 0 then error(bad .. " wrong") end

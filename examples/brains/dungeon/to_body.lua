@@ -12,6 +12,7 @@ local M = {}
 local CAST = 28          -- yards: from here the raise is pressed (raid/raise.lua)
 local LOOK = 80          -- yards: bodies farther off are not ours to look for
 local AGAIN = 60         -- ticks between two looks for places
+local BEGUN = 8          -- ticks for an ordered swim to show as moving
 local LONGEST = 960      -- ticks out of a fight without one raised: told to release
 local SPELL = { [2] = "Redemption", [5] = "Resurrection", [7] = "Ancestral Spirit" }
 
@@ -46,6 +47,21 @@ local function places(obs, b)
   return out
 end
 
+-- We are in the water with one of ours to raise, not yet told to release: that
+-- comes before the swim to the leader. (Guxdan's five, Blackfathom Deeps,
+-- 2026-12-26 11:30:53 to 11:33:22: the healer eight times by the body, five
+-- yards off and in sight of it, and each time off again to the leader forty
+-- yards behind the wall; no raise pressed, and the body told to release.)
+function M.first(obs)
+  if not rawget(wb, "swimming") or not wb.swimming() then return false end
+  local t = memory.to_body
+  local told = type(t) == "table" and type(t.told) == "table" and t.told or {}
+  for _, b in ipairs(M.bodies(obs)) do
+    if not told[b.guid] and not raise.refused(b.guid) then return true end
+  end
+  return false
+end
+
 -- True while we swim there. False: the raise's own turn, or nothing to do.
 function M.step(obs, say)
   if obs.in_combat or obs.casting_spell or not rawget(wb, "water") or not rawget(wb, "sight") or not rawget(wb, "swim_to") or
@@ -78,11 +94,26 @@ function M.step(obs, say)
     end
     return false
   end
-  if type(t.to) == "table" and obs.moving then return true end
+  -- Ordered a moment ago and not yet moving is under way too. And a place
+  -- set out for in vain is not chosen again, with a line to say how it ended.
+  -- (dg4h, 2026-12-26 05:14:52 to 05:18:52: "to where Bonzin's body is in
+  -- sight: 28 yards", sixteen times from the same place, nothing between.)
+  if type(t.to) == "table" and (obs.moving or type(t.look) == "number" and obs.tick >= t.look and obs.tick - t.look < BEGUN) then return true end
   if type(t.look) == "number" and obs.tick >= t.look and obs.tick - t.look < AGAIN then return false end
+  if type(t.vain) ~= "table" then t.vain = {} end
+  if type(t.to) == "table" and type(t.to.x) == "number" then
+    t.vain[#t.vain + 1] = { x = t.to.x, y = t.to.y, z = t.to.z }
+    say(obs, string.format("no raise from %.0f %.0f %.0f: %.0f yards from it now, the body %.0f off, sight %s: another place", t.to.x, t.to.y, t.to.z,
+                           gap(obs, t.to), gap(obs, dead[1]), tostring(wb.sight(dead[1].guid))))
+  end
   t.look, t.to = obs.tick, nil
   for _, b in ipairs(dead) do
-    local spots = places(obs, b)
+    local spots = {}
+    for _, p in ipairs(places(obs, b)) do
+      local vain = false
+      for _, v in ipairs(t.vain) do vain = vain or gap(p, v) < 3 end
+      if not vain then spots[#spots + 1] = p end
+    end
     for i, p in ipairs(spots) do
       if wb.swim_to(p.x, p.y, p.z) then
         t.to = p

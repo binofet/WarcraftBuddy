@@ -172,7 +172,8 @@ class World {
   // SMSG_DESTROY_OBJECT.
   void apply_destroy(ByteView body, uint64_t now_ms);
   // Any MSG_MOVE_* relayed for another unit: packed guid + movement info.
-  bool apply_player_move(ByteView body, uint64_t now_ms);
+  // `landed`: a jump from one place to another (a boss that blinks about its room): it stands there.
+  bool apply_player_move(ByteView body, uint64_t now_ms, bool landed = false);
   // SMSG_MONSTER_MOVE.
   bool apply_monster_move(ByteView body, uint64_t now_ms);
   // SMSG_AURA_UPDATE (one slot) and SMSG_AURA_UPDATE_ALL (every slot).

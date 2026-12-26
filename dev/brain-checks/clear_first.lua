@@ -67,17 +67,18 @@ local function at_door(tick)
 end
 
 local ALERT, LEPER, LEPER2 = "F130000000001EA9", "F130000000001EAA", "F130000000001EAB"
+local ROW
 local function scene(units, ticks)
   fresh("Degdan") kept = {}
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
-  on_input("instance gnomer")
+  on_input("instance " .. (ROW and ROW.key or "gnomer"))
   memory.woke, memory.inside, memory.phase = "used", true, "walk"
   memory.run = { n = 1, at = 0, last_fight = 0, pulls = 10, down = { [7079] = true, [6235] = true, [6229] = true } }
-  memory.stop, memory.on_map, memory.arrived = 4, 90, 0
+  memory.stop, memory.on_map, memory.arrived = ROW and ROW.stop or 4, ROW and 189 or 90, 0
   for tick = 1, ticks do
     local o = at_door(tick + 1000)
-    o.map, o.x, o.y, o.z = 90, -600, 650, -325
+    o.map, o.x, o.y, o.z = ROW and 189 or 90, -600, 650, -325
     for i, m in ipairs(o.party) do m.x, m.y, m.z = -602, 650, -325 o.units[i].x, o.units[i].y, o.units[i].z = -602, 650, -325 end
     o.objects = {}
     for _, u in ipairs(units) do
@@ -178,4 +179,22 @@ local okO, errO = pcall(function()
   decide(o)
 end)
 expect(okO and memory.opening == nil, "an opening of another shape: no error, dropped", tostring(errO))
+-- M. The Cathedral's Mograine calls six kinds within 80 yards, and nobody
+--    else (dga, 2026-12-26 05:12:48: pulled with sixteen in the aisles, a wipe).
+do
+  local row = include("instances").instances.smcath
+  local n for i, s in ipairs(row.stops) do if s.boss == 3976 then n = i end end
+  ROW = { key = "smcath", stop = n }
+  local MOG, WHITE, CHAMP = "F130000000000F88", "F130000000000F89", "F1300000000010CE"
+  scene({ unit(MOG, 3976, "Scarlet Commander Mograine", -575, 650), unit(CHAMP, 4302, "Scarlet Champion", -575, 695) }, 40)
+  expect(memory.pulling ~= MOG and said_has("not pulling Scarlet Commander Mograine yet: 1 others within 80 yards of it"),
+         "Mograine, a Champion in the aisle 45 yards from him: not pulled", tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
+  scene({ unit(MOG, 3976, "Scarlet Commander Mograine", -575, 650), unit(WHITE, 3977, "High Inquisitor Whitemane", -527, 650) }, 40)
+  expect(not said_has("not pulling Scarlet Commander Mograine yet") and (memory.pulling == MOG or memory.target == MOG),
+         "Whitemane behind her door is not one he calls: pulled", tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
+  local at = {}
+  for i, s in ipairs(row.stops) do at[s.name] = i end
+  expect(at["the north aisle"] < n and at["the south aisle"] < n and row.stops[n - 1].name == "the nave again", "both aisles before him, and up to him by the nave", n)
+  ROW = nil
+end
 if bad > 0 then error("failed: " .. bad) end

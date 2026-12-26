@@ -438,6 +438,16 @@ void Mover::face(float orientation) {
   send_move(op::MSG_MOVE_SET_FACING);
 }
 
+bool Mover::walk(bool on) {
+  if (!placed() || held()) return false;
+  if (walking() == on) return true;
+  advance();  // Distance already covered was covered at the old pace.
+  flags_ = on ? flags_ | moveflag::kWalking : flags_ & ~moveflag::kWalking;
+  send_move(on ? op::MSG_MOVE_SET_WALK_MODE : op::MSG_MOVE_SET_RUN_MODE);
+  if (moving()) schedule();
+  return true;
+}
+
 bool Mover::handle(uint16_t opcode, ByteView body) {
   for (const SpeedOrder& order : kSpeedOrders) {
     if (opcode != order.order) continue;

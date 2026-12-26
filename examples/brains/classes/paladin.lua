@@ -92,6 +92,11 @@ local function seal(c)
   return c.buff("Seal of Righteousness")
 end
 
+-- Heals one to full (class.lua, M.tend): the quick heal when it alone does it.
+function M.close(c, who, missing)
+  return (c.fills("Flash of Light", missing) and c.cast("Flash of Light", who)) or c.cast("Holy Light", who) or c.cast("Flash of Light", who)
+end
+
 function M.rest(c)
   return seal(c)
       -- One aura at a time: asking for the second when the first is up swaps them for ever.

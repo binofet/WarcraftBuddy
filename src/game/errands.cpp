@@ -53,7 +53,7 @@ const char* errand_kind_name(Errand::Kind kind) {
                                       "bg_join", "bg_enter", "bg_leave", "spirit_queue", "bind",
                                       "mail_list", "mail_send", "mail_take", "mail_delete", "mail_return",
                                       "auction_hello", "auction_list", "auction_mine", "auction_bids",
-                                      "auction_sell", "auction_bid", "auction_cancel", "gossip_select", "taxi_ask", "taxi_go"};
+                                      "auction_sell", "auction_bid", "auction_cancel", "gossip_select", "taxi_ask", "taxi_go", "unequip", "self_raise"};
   static_assert(sizeof(names) / sizeof(names[0]) == kErrandKinds);
   return names[kind < Errand::Kind::count_ ? static_cast<int>(kind) : 0];
 }
@@ -162,6 +162,16 @@ uint64_t Errands::release(uint64_t now_ms) {
   return post(e, op::CMSG_REPOP_REQUEST, w);
 }
 
+uint32_t Errands::self_raise() const {
+  const Entity* me = world_.find(*self_);
+  return me ? me->u32(field::PLAYER_SELF_RES_SPELL) : 0;
+}
+
+uint64_t Errands::raise_self(uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::self_raise, 0, self_raise(), 0, now_ms);
+  return post(e, op::CMSG_SELF_RES, Writer(1));
+}
+
 uint64_t Errands::reclaim(uint64_t now_ms) {
   // The packet names the corpse object when it is in view; the server finds
   // the character's corpse either way.
@@ -203,6 +213,21 @@ uint64_t Errands::equip(uint64_t item, uint64_t now_ms, int slot) {
   Writer w(2);
   w.u8(at->bag).u8(at->slot);
   return post(e, op::CMSG_AUTOEQUIP_ITEM, w);
+}
+
+uint64_t Errands::unequip(uint64_t item, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::unequip, item, 0, 0, now_ms);
+  Holdings held = holdings(world_, *self_);
+  const HeldItem* at = held.find(item);
+  if (!at || !at->worn()) {
+    e.note = at ? "not worn" : "not holding that item";
+    e.resolved_ms = now_ms;
+    return e.id;
+  }
+  e.arg = at->entry;
+  Writer w(3);
+  w.u8(at->bag).u8(at->slot).u8(0);   // Bag 0: wherever there is room.
+  return post(e, op::CMSG_AUTOSTORE_BAG_ITEM, w);
 }
 
 uint64_t Errands::vendor_list(uint64_t npc, uint64_t now_ms) {
@@ -337,6 +362,9 @@ void Errands::poll(uint64_t now_ms) {
       case Errand::Kind::equip:
         if (const HeldItem* at = look().find(e.guid); at && (at->worn() || at->is_bag())) settle(e, Errand::Stage::done, now_ms);
         break;
+      case Errand::Kind::unequip:
+        if (const HeldItem* at = look().find(e.guid); at && !at->worn()) settle(e, Errand::Stage::done, now_ms);
+        break;
       case Errand::Kind::sell: {
         // Sold when the stack we saw has shrunk or gone. An item never seen
         // proves nothing by being absent.
@@ -361,6 +389,7 @@ void Errands::poll(uint64_t now_ms) {
         }
         break;
       case Errand::Kind::reclaim:
+      case Errand::Kind::self_raise:
       case Errand::Kind::spirit_healer:
         if (const Entity* me = world_.find(*self_); me && me->health() > 0 && !ghost()) {
           settle(e, Errand::Stage::done, now_ms);
@@ -568,7 +597,9 @@ bool Errands::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       uint8_t code = r.u8();
       if (!code || !r.ok()) return false;
       uint64_t item = r.u64();
-      if (Errand* e = r.ok() && item ? pending(Errand::Kind::equip, item) : nullptr) {
+      Errand* worn = r.ok() && item ? pending(Errand::Kind::equip, item) : nullptr;
+      if (!worn && r.ok() && item) worn = pending(Errand::Kind::unequip, item);
+      if (Errand* e = worn) {
         e->code = code;
         settle(*e, Errand::Stage::failed, now_ms);
         return true;

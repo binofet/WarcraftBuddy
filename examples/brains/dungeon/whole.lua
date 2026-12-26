@@ -8,10 +8,23 @@ local M = {}
 
 local MOST = 600   -- seconds: the sickness' own length; no wait is longer
 
+-- The healer is out there and has not come in all that time: then we come out
+-- to it, the run ended, and no boss is tried or gone back for without it.
+-- (Thrall, 2026-12-26 10:29, on Guxdan's four in Blackfathom, their healer a
+-- ghost outside for twenty-five minutes.) Before, "on as we are": pulls of
+-- four with nobody to heal them.
+local function come_out(here, who, say, after)
+  local r = memory.run
+  if type(here) ~= "table" or type(here.stops) ~= "table" or type(r) ~= "table" then return false end
+  r.unhealed = true   -- party.lua leaves by it
+  say(string.format("%s and our healer %s is still outside: no pull without it, we come out", after, who))
+  return true
+end
+
 -- Why the leader does not pull yet, or nil: the healer heard on another map
 -- and no other healer here, or the sickness on the tank or on the healer. Ten
 -- minutes at most in all, said; then as before, until the party is whole again.
-function M.lacks(obs, party, me, say)
+function M.lacks(obs, party, me, say, here)
   local why
   local here_one, away
   for _, name in ipairs(party) do
@@ -37,6 +50,7 @@ function M.lacks(obs, party, me, say)
   if obs.time - w.since < MOST then return why end
   if not w.over then
     w.over = true
+    if away and not here_one and come_out(here, away, function(t) say(obs, t) end, "ten minutes") then return away .. " elsewhere" end
     say(obs, string.format("ten minutes and still %s: on as we are", why))
   end
   return nil
@@ -95,6 +109,10 @@ function M.outside(obs, party, me, here, say)
   -- Not counted as "no progress": the second such alarm gives up the stop, and
   -- with it its boss (the same party, 18:08:25: Broggok's lever given up).
   if obs.time - w.since < OUTSIDE then memory.progress = nil return who .. " elsewhere" end
+  if not w.said and healer and come_out(here, healer, function(t) say(obs, t) end, "fifteen minutes") then
+    w.said = true
+    return who .. " elsewhere"
+  end
   if not w.said then w.said = true say(obs, "fifteen minutes and " .. who .. " is still outside: on as we are") end
   return nil
 end

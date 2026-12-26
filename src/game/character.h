@@ -259,7 +259,7 @@ class Character : public ActionSink {
   uint64_t observe_total_us_ = 0, tick_total_us_ = 0, upkeep_total_us_ = 0, upkeep_runs_ = 0;
   uint64_t giver_asked_ms_ = 0, giver_seen_creates_ = 0;
   uint32_t giver_seen_log_ = 0;
-  uint64_t use_item(uint64_t item, uint64_t target, std::string* why);
+  uint64_t use_item(uint64_t item, uint64_t target, std::string* why, const Vec3* ground = nullptr);
   uint64_t use_object(uint64_t guid, std::string* how);
   std::string objects_text(float yards);
   bool item_arg(std::string_view text, uint64_t* guid);
@@ -341,6 +341,9 @@ class Character : public ActionSink {
   // answer worked out off the loop comes back with nobody reading it (a vendor on a hill, 25 Dec 2026).
   struct { uint64_t guid = 0, ms = 0; Vec3 from, goal; std::string reply; } no_closer_;
   Spectator spectator_;
+  void name_items_for_viewers(uint16_t opcode, ByteView body);
+  uint32_t viewers_named_ = 0;                 // Spectator::packet_joins() when items_named_ was begun.
+  std::unordered_set<uint32_t> items_named_;   // Asked for since: the viewers have these names.
   int packet_log_ = -1;   // `spectate packets <file>`: every server packet, raw.
   ActivityTee activity_{&spectator_};
   // The training recorder, only while one is running; it listens between the activity counters and the
@@ -385,6 +388,7 @@ class Character : public ActionSink {
   uint64_t last_pong_ms_ = 0;
   uint32_t latency_ms_ = 0;
   uint32_t played_total_ = 0, played_level_ = 0;   // Seconds, as the server last said, at played_at_ms_.
+  uint64_t honor_earned_ = 0;   // Credited since this login.
   uint64_t played_at_ms_ = 0, played_asked_ms_ = 0;
   uint64_t bite_guid_ = 0, bite_at_ms_ = 0;         // The bobber a fish last bit at, and when.
   std::string show_;                                // What our policy said is worth seeing here, until when.

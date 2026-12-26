@@ -30,6 +30,17 @@ local all = { unit("o3", 30, 0) }
 for i = 1, 12 do all[#all + 1] = unit("t" .. i, -5 * i, 20) end
 plan, at = field.plan(obs, pack, all)
 expect(plan ~= "far" or at.x == nil, "no clear ground within fifty yards: not moved for it", tostring(plan) .. " " .. tostring(at and at.x))
+-- 3b. Beside a crowd: the first ground 25 yards back is 23 yards from one of
+--     them, outside its notice (20): farther back, out of reach of all
+--     (the Slave Pens, 2026-12-26 08:27:45).
+local crowded = { unit("c1", 28, 5), unit("c2", 28, -5), unit("c3", 30, 0), unit("c4", -15, 21) }
+plan, at = field.plan(obs, pack, crowded)
+expect(plan == "far" and at and not field.reached(at, crowded, field.REACH), "beside a crowd: ground none of the others reaches", tostring(plan) .. " " .. tostring(at and at.x))
+-- 3c. ... and with no such ground: outside their notice, as before.
+local along = { unit("c1", 28, 5), unit("c2", 28, -5), unit("c3", 30, 0) }
+for i = 1, 8 do along[#along + 1] = unit("a" .. i, -12 * i, 24) end
+plan, at = field.plan(obs, pack, along)
+expect(plan == "far" and at and at.x == -25, "no such ground: outside their notice, as before", tostring(plan) .. " " .. tostring(at and at.x))
 -- 4. One on another level (12 yards below): not in reach.
 local low = unit("o4", 30, 0) low.z = -12
 plan, at = field.plan(obs, pack, { low })

@@ -111,12 +111,20 @@ function M.together(obs, party, me, here, role, go, say)
   if not leader or leader.dead then return false end
   local far = type(leader.distance) == "number" and leader.distance or 999
   if far < SEEN then memory.lead_fell, memory.go_together = nil, nil return false end
-  -- Who goes first, and the others of us in here.
+  -- Who goes first, and the others of us in here. One beside the tank
+  -- already is no longer of those who gather. (dga, the Cathedral, 2026-12-26
+  -- 05:14:39: three up again at the entrance with the tank, one still alive
+  -- 318 yards inside, sent to the first of the three as the one to gather by.)
+  local function by_him(f)
+    return f.in_view == leader.in_view and type(f.x) == "number" and type(leader.x) == "number" and type(f.y) == "number" and type(leader.y) == "number" and
+           (f.x - leader.x) ^ 2 + (f.y - leader.y) ^ 2 < SEEN * SEEN
+  end
   local first, others = nil, {}
   for i = 2, #party do
     local name = party[i]
     local o, frame = name ~= me and memory.heard[name], nil
     for _, m in ipairs(obs.party or {}) do if string.lower(m.name or "") == name then frame = m end end
+    if frame and by_him(frame) then frame = nil end
     local here_too = name == me or type(o) == "table" and type(o.time) == "number" and obs.time - o.time < 15 and not o.dead and o.map == obs.map and frame and not frame.dead
     if here_too then
       if not first and (name == me and role or name ~= me and o.role) ~= "healer" then first = { name = name, frame = frame } end
@@ -129,6 +137,26 @@ function M.together(obs, party, me, here, role, go, say)
     t = { fell = fell, first = first.name }
     memory.go_together = t
     say(obs, string.format("the tank comes back by the entrance, %.0f yards off: the %d of us gather by %s and go to him together", far, #others + 1, first.name))
+  end
+  -- No whole way back to them: we stay, and do not walk to where it ends.
+  -- (Ouldan's four, the Slave Pens, 2026-12-26 14:16:57: from past the leap to
+  -- a hole at 21 -426, shut in there.) Asked once; a leader who comes to us, or
+  -- calls us out, is heard as ever.
+  local orders = memory.orders
+  if type(orders) == "table" and orders.phase == "leave" then return false end
+  if t.cut == nil and rawget(wb, "path") then
+    local z = type(leader.z) == "number" and leader.z or h.z
+    if type(leader.x) == "number" and type(leader.y) == "number" and type(z) == "number" then
+      local way = wb.path(leader.x, leader.y, z)
+      if type(way) == "table" then
+        t.cut = way.partial == true
+        if t.cut then say(obs, string.format("no whole way back to the tank, %.0f yards off: staying here", far)) end
+      end
+    end
+  end
+  if t.cut then
+    if obs.moving then wb.stop() end
+    return true
   end
   if first.name ~= me then
     local f = first.frame

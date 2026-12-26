@@ -60,11 +60,18 @@ function M.aura(guid, name)
   end
 end
 
--- Whether a body lies where fetching it would wake somebody.
+-- Whether a body lies where fetching it would wake somebody. A creature sets on
+-- one who comes near only where it can see them (AzerothCore,
+-- Creature::CanStartAttack ends in IsWithinLOSInMap): who has a floor or a wall
+-- between counts for nothing. (Shadowfang Keep, dg4h, 2026-12-26 08:58 to
+-- 09:01: Odo the Blindwatcher on the floor above, six yards across and nine
+-- higher, kept Rethilgore's body closed till the party was gone. Nozdormu's
+-- finding, from the film.)
 local function guarded(obs, body)
   for _, unit in ipairs(obs.units) do
     if field.real(unit) and
-       (unit.x - body.x) ^ 2 + (unit.y - body.y) ^ 2 < 20 ^ 2 and math.abs(unit.z - body.z) < 10 then return true end
+       (unit.x - body.x) ^ 2 + (unit.y - body.y) ^ 2 < 20 ^ 2 and math.abs(unit.z - body.z) < 10 and
+       not (rawget(wb, "sight") and wb.sight(body.x, body.y, body.z, unit.x, unit.y, unit.z) == false) then return true end
   end
   return false
 end
@@ -93,6 +100,24 @@ end
 -- Shredder lack his Sprecklesprocket; one got it at the second try, "refused
 -- by the bags" at the first. With no place left at all we open nothing.)
 local KEPT = 2
+-- A boss of the run (M.stops, set by party.lua): the places kept for a quest
+-- are not kept from it. (Gelihast, dg4h, 2026-12-26 06:54:04: one and two
+-- places left, a quest open, and nobody opened him.)
+function M.boss(unit)
+  for _, stop in ipairs(M.stops or {}) do
+    if stop.boss and stop.boss == unit.entry then return true end
+  end
+  return false
+end
+
+-- Near enough to go and open it: thirty yards; a boss of the run as far as we
+-- see it, until we have tried once. (Archmage Arugal, dg4h, 2026-12-26
+-- 13:13:27: he teleports between places up to 34 yards apart in his room, and
+-- his body lay at another than the one we fought at.)
+local function in_reach(unit)
+  return unit.distance < 30 or M.boss(unit) and not (memory.looted and memory.looted[unit.guid])
+end
+
 function M.loot(obs)
   if obs.in_combat or obs.free_slots == 0 then return false end
   if obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") then return true end
@@ -100,8 +125,8 @@ function M.loot(obs)
   local wants = obs.free_slots <= KEPT and quest_wants(obs) or nil
   for _, unit in ipairs(obs.units) do
     local at = memory.looted[unit.guid]
-    if unit.lootable and unit.dead and unit.distance < 30 and not (at and obs.tick >= at and obs.tick - at < 240) and
-       (not wants or drops_one(unit.entry, wants)) and not guarded(obs, unit) then
+    if unit.lootable and unit.dead and in_reach(unit) and not (at and obs.tick >= at and obs.tick - at < 240) and
+       (not wants or M.boss(unit) or drops_one(unit.entry, wants)) and not guarded(obs, unit) then
       if unit.distance > 4 then
         -- Six seconds without a step towards it: no way there, left (a healer
         -- stood a minute over one, the way being worked out again each tick).
@@ -118,12 +143,26 @@ function M.loot(obs)
         wb.stop()
       else
         memory.looted[unit.guid] = obs.tick
+        if type(memory.loot_opened) ~= "table" then memory.loot_opened = {} end
+        memory.loot_opened[unit.guid] = obs.tick
         wb.loot(unit.guid)
       end
       return true
     end
   end
   return false
+end
+
+-- Why M.loot leaves this body closed just now; nil when it would open it.
+function M.closed(obs, unit)
+  if obs.free_slots == 0 then return "no free place in the bags" end
+  if obs.in_combat then return "in a fight" end
+  local wants = obs.free_slots <= KEPT and quest_wants(obs) or nil
+  if wants and not M.boss(unit) and not drops_one(unit.entry, wants) then return string.format("%d places left, kept for a quest", obs.free_slots) end
+  if not in_reach(unit) then return string.format("%.0f yards off", unit.distance) end
+  if guarded(obs, unit) then return "somebody living within twenty yards of it" end
+  local at = memory.looted and memory.looted[unit.guid]
+  if at and obs.tick >= at and obs.tick - at < 240 then return "tried a moment ago" end
 end
 
 -- What a consumable restores, by the auras of its use: 84 health, 85 mana.
@@ -332,6 +371,7 @@ end
 -- `full`: a hard fight is next, so top up what is only a little down.
 function M.consume(obs, full)
   if obs.in_combat then return false end
+  if rawget(class, "tend") and class.tend(obs) then return true end   -- a wound that only full health ends: closed before we drink
   local mana = obs.power_type == 0 and obs.power / math.max(obs.max_power, 1) or 1
   local hp = obs.health / math.max(obs.max_health, 1)
   if M.aura(obs.guid, "Drink") and mana < 0.98 then return true end
@@ -361,7 +401,8 @@ function M.care(obs, role)
       end
     end
     if worst then
-      for _, name in ipairs({ "Heal", "Lesser Heal", "Holy Light", "Healing Touch" }) do
+      -- Greater Heal costs what Heal does (32% of base mana, the same cast time) for 1,966 against 712 (spell data, last ranks).
+      for _, name in ipairs({ "Greater Heal", "Heal", "Lesser Heal", "Holy Light", "Healing Touch" }) do
         if M.press(obs, name, worst.guid) then return true end
       end
     end
@@ -506,14 +547,23 @@ local SELLS = { [2] = true, [4] = true, [7] = true, [9] = true, [15] = true }
 -- sold, thrown away or put on by item level alone. A raider's bags hold what
 -- is worn against one boss, books and tokens (Uther's forty, 2026-12-25: a
 -- tank's spare shield and fire set would have gone to the first smith).
-local function goods(obs)
-  if M.keep_all then return nil end
+-- M.tank (party.lua sets it for the leader): its best arms stay (arms.lua).
+local function for_sale(obs)
+  local out = {}
+  local stays = M.tank and include("arms").kept(holdings(obs), obs.level) or {}
   for _, item in ipairs(holdings(obs)) do
-    if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
+    if not item.worn and not stays[item.guid] and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
       local info = wb.item(item.entry)
-      if info and SELLS[info.class] then return item end
+      if info and SELLS[info.class] then out[#out + 1] = item end
     end
   end
+  return out
+end
+
+local function goods(obs)
+  if M.keep_all then return nil end
+  local first = for_sale(obs)[1]
+  if first then return first end
   return include("bags").spare(holdings(obs))   -- a bag we have no place for
 end
 
@@ -540,13 +590,7 @@ function M.needs(obs)
   -- town was asked for at the dungeon's door).
   if type(obs.free_slots) ~= "number" or obs.free_slots >= 8 then return false end
   if M.keep_all then return false end   -- nothing to sell: no errand for room
-  local sell = 0
-  for _, item in ipairs(holdings(obs)) do
-    if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
-      local info = wb.item(item.entry)
-      if info and SELLS[info.class] then sell = sell + 1 end
-    end
-  end
+  local sell = #for_sale(obs)
   -- With one slot or none any stack sold is room for loot.
   return sell >= (obs.free_slots < 2 and 1 or math.min(3, 8 - obs.free_slots))
 end
@@ -1226,7 +1270,11 @@ end
 -- AzerothCore's files, 2026-12-24: dga run 1 stood at its door 08:21:38,
 -- "what a script does (lock 86)", and left Thermaplugg). Until the objects
 -- we see carry their flags, those known to be unflagged by name.
-local QUICK_OPEN = { [142207] = true }   -- The Final Chamber
+-- "Open Tinkering" (type 12) is the same: every character knows the Opening
+-- for it (6477), and a wall's torch or lever has it. The Torch by the Secret
+-- Door in the Cathedral (97701, lock 93, not flagged) was refused as a
+-- script's, and Fairbanks behind it left (dga, 2026-12-26 05:12:38).
+local QUICK_OPEN = { [142207] = true, [97701] = true }   -- The Final Chamber; the Cathedral's Torch
 local function quick_open(object)
   if type(object.flags) == "number" then return object.flags % 4 < 2 end
   return QUICK_OPEN[object.entry] == true
@@ -1263,7 +1311,7 @@ function M.may_use(obs, object)
       elseif w.lock_type == 1 then
         if M.lockpicking() >= (w.skill or 0) then return true end
         wants[#wants + 1] = "Lockpicking " .. (w.skill or 0)
-      elseif w.lock_type == 10 and quick_open(object) then
+      elseif (w.lock_type == 10 or w.lock_type == 12) and quick_open(object) then
         return true
       elseif (w.lock_type == 5 or w.lock_type == 13) and plain_open(object) then
         return true

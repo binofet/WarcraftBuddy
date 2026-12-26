@@ -73,6 +73,13 @@ bool is_relayed_move(uint16_t opcode) {
     case op::MSG_MOVE_FALL_LAND: case op::MSG_MOVE_START_SWIM: case op::MSG_MOVE_STOP_SWIM:
     case op::MSG_MOVE_SET_FACING: case op::MSG_MOVE_SET_PITCH: case op::MSG_MOVE_HEARTBEAT:
     case op::MSG_MOVE_START_ASCEND: case op::MSG_MOVE_START_DESCEND: case op::MSG_MOVE_STOP_ASCEND:
+    // These begin with the same guid and movement; what follows it (a speed, a push) is not read.
+    case op::MSG_MOVE_TELEPORT: case op::MSG_MOVE_ROOT: case op::MSG_MOVE_UNROOT: case op::MSG_MOVE_KNOCK_BACK:
+    case op::MSG_MOVE_HOVER: case op::MSG_MOVE_FEATHER_FALL: case op::MSG_MOVE_WATER_WALK:
+    case op::MSG_MOVE_UPDATE_CAN_FLY: case op::MSG_MOVE_GRAVITY_CHNG: case op::MSG_MOVE_SET_COLLISION_HGT:
+    case op::MSG_MOVE_SET_RUN_SPEED: case op::MSG_MOVE_SET_RUN_BACK_SPEED: case op::MSG_MOVE_SET_WALK_SPEED:
+    case op::MSG_MOVE_SET_SWIM_SPEED: case op::MSG_MOVE_SET_SWIM_BACK_SPEED: case op::MSG_MOVE_SET_TURN_RATE:
+    case op::MSG_MOVE_SET_FLIGHT_SPEED: case op::MSG_MOVE_SET_FLIGHT_BACK_SPEED: case op::MSG_MOVE_SET_PITCH_RATE:
       return true;
     default:
       return false;
@@ -143,13 +150,8 @@ Character::Character(Loop& loop, Config config)
                  [this](Vec3* p) {
                    NavMap* nav = nav_map(config_.nav_dir, self_.map);
                    if (!nav || !nav->ground(p, 3.0f)) return false;
-                   // The mesh only approximates the ground. Where it agrees with the real
-                   // terrain to within a yard we are on that terrain: report its exact
-                   // height. Further apart means a floor, a bridge or a cave: keep the mesh.
-                   float exact;
-                   if (terrain_height(config_.nav_dir + "/../maps", self_.map, p->x, p->y, &exact) &&
-                       std::fabs(exact - p->z) < 1.0f)
-                     p->z = exact;
+                   // The mesh only approximates the ground: stand on what is really there.
+                   p->z = standing_height(config_.nav_dir + "/..", self_.map, p->x, p->y, p->z, 3.0f);
                    // Open water: the mesh is its surface. A body wades on the bottom while it
                    // can stand, and swims just under the surface where it cannot.
                    float level, floor;
@@ -402,8 +404,24 @@ void Character::finish_stop() {
 // ---------------------------------------------------------------------------
 // Inbound packets
 
+// We may have known an item's name for days, from our store on disk; whoever draws this feed has not,
+// and leaves out the line about it (loot, 26 Dec 2026: "nothing pops up"). So we ask as a client that
+// meets the item for the first time does, once for each viewer that joined; the answer goes by the feed.
+void Character::name_items_for_viewers(uint16_t opcode, ByteView body) {
+  if (viewers_named_ != spectator_.packet_joins()) viewers_named_ = spectator_.packet_joins(), items_named_.clear();
+  for (uint32_t item : spectate::items_named(opcode, body)) {
+    if (!conn_ || !items_named_.insert(item).second) continue;
+    Writer w(4);
+    w.u32(item);
+    conn_->send(op::CMSG_ITEM_QUERY_SINGLE, w);
+  }
+}
+
 void Character::on_packet(uint16_t opcode, ByteView body) {
-  if (spectator_.wants_packets()) spectator_.packet(0, opcode, body, Loop::clock_ms());   // Before what our model makes of it.
+  if (spectator_.wants_packets()) {
+    spectator_.packet(0, opcode, body, Loop::clock_ms());   // Before what our model makes of it.
+    name_items_for_viewers(opcode, body);
+  }
   // The packet log: every server packet as it arrived, beside a recording. The spectator stream is our
   // world model, which holds what a brain needs; a real client draws from far more (missiles, emotes,
   // chat, loot, sounds). This is the ground truth a renderer or an audit can be held against.
@@ -669,6 +687,12 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       if (const Entity* line = bobber(); line && line->guid == guid) bite_guid_ = guid, bite_at_ms_ = Loop::clock_ms();
       return;
     }
+    case op::SMSG_PVP_CREDIT: {   // Honor credited, at the ceiling of the purse too, where the total no longer moves.
+      if (body.size() < 4) return;
+      Reader r(body);
+      honor_earned_ += r.u32();
+      return;
+    }
     case op::SMSG_PLAYED_TIME: {
       if (body.size() < 8) return;
       Reader r(body);
@@ -824,7 +848,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       if (opcode == op::SMSG_CREATURE_QUERY_RESPONSE) return void(Names::get().apply_creature(body));
       if (opcode == op::SMSG_ITEM_QUERY_SINGLE_RESPONSE) return void(Names::get().apply_item(body));
       if (is_relayed_move(opcode)) {
-        world_.apply_player_move(body, Loop::clock_ms());
+        world_.apply_player_move(body, Loop::clock_ms(), opcode == op::MSG_MOVE_TELEPORT);
         return;
       }
       ++unhandled_packets_;
@@ -1625,6 +1649,17 @@ std::string Character::finish_goto(bool ok, NavMap::Path& path, const std::strin
   return "moving: " + summary;
 }
 
+// A plan this long is worth knowing by its place: the totals alone do not say where it was.
+constexpr uint64_t kSlowPlanUs = 200'000;
+
+static void log_slow_plan(const std::string& who, uint32_t map, const Vec3& a, const Vec3& b, uint64_t us, bool ok,
+                          const NavMap::Path& path, const std::string& error, const char* how) {
+  if (us < kSlowPlanUs) return;
+  WB_INFO(who, "slow plan: %llu ms, map %u, (%.1f %.1f %.1f) to (%.1f %.1f %.1f), %s, %zu points, %.0f yd, %s",
+          static_cast<unsigned long long>(us / 1000), map, a.x, a.y, a.z, b.x, b.y, b.z,
+          !ok ? error.c_str() : path.partial ? "partial" : "whole", path.points.size(), path.length, how);
+}
+
 void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, RouteThen then) {
   cancel_route();
   route_goal_ = goal;
@@ -1632,12 +1667,14 @@ void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, Rou
   auto late = std::make_shared<bool>(false);
   uint64_t ticket = Router::get().plan(
       loop_, config_.nav_dir, self_.map, from, goal,
-      [this, late, then = std::move(then)](bool ok, NavMap::Path& path, const std::string& error, uint64_t us) {
+      [this, late, from, goal, map = self_.map, then = std::move(then)](bool ok, NavMap::Path& path, const std::string& error,
+                                                                        uint64_t us) {
         route_ticket_ = 0;
         ++path_queries_;
         path_last_us_ = us;
         path_total_us_ += us;
         if (us > path_max_us_) path_max_us_ = us;
+        log_slow_plan(name(), map, from, goal, us, ok, path, error, *late ? "off the loop" : "answered at once");
         if (Loop::clock_ms() < trace_moves_until_ms_) {
           Vec3 at = mover_.placed() ? mover_.position() : Vec3{};
           std::string way;
@@ -1883,6 +1920,11 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   book_view_.known = [this] {
     return std::vector<uint32_t>(caster_.known().begin(), caster_.known().end());
   };
+  book_view_.known_mark = [this] {
+    size_t n = caster_.known().size();
+    return n ? static_cast<double>(n) + 1e6 * caster_.replaced() : 0.0;
+  };
+  book_view_.self_raise = [this] { return errands_.self_raise(); };
   book_view_.cooldown_ms = [this](uint32_t spell) { return caster_.cooldown_left(spell, Loop::clock_ms()); };
   book_view_.uses = [this] {
     return std::vector<std::pair<uint32_t, uint32_t>>(caster_.launches().begin(), caster_.launches().end());
@@ -2121,6 +2163,21 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   book_view_.mounted = [this] {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
+  };
+  book_view_.walking = [this] { return mover_.walking(); };
+  book_view_.blows = [this](double seconds) {
+    const auto& log = world_.combat_log();
+    const uint64_t now = Loop::clock_ms(), back = seconds > 0 ? static_cast<uint64_t>(seconds * 1000) : 0;
+    size_t from = log.size();
+    while (from > 0 && log[from - 1].at_ms + back >= now) --from;
+    return std::vector<CombatEvent>(log.begin() + static_cast<std::ptrdiff_t>(from), log.end());
+  };
+  book_view_.honor = [this](uint32_t* honor, uint32_t* arena, uint32_t* kills, uint64_t* earned) {
+    const Entity* me = world_.find(self_.guid);
+    if (!me) return false;
+    *earned = honor_earned_;
+    *honor = me->u32(field::PLAYER_HONOR), *arena = me->u32(field::PLAYER_ARENA_POINTS), *kills = me->u32(field::PLAYER_LIFETIME_KILLS);
+    return true;
   };
   book_view_.swimming = [this] { return mover_.placed() && in_water(mover_.position()); };
   book_view_.water = [this](const Vec3& p, float* level, float* floor) { return liquid_at(p, level, floor); };
@@ -2444,6 +2501,7 @@ bool Character::find_path_timed(NavMap* nav, const Vec3& from, const Vec3& to, N
   path_last_us_ = us;
   path_total_us_ += us;
   if (us > path_max_us_) path_max_us_ = us;
+  log_slow_plan(name(), self_.map, from, to, us, ok, *path, *error, "on the loop");
   return ok;
 }
 
@@ -2653,7 +2711,8 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       return conn_->send(op::CMSG_GROUP_DECLINE) ? 1 : refused("no connection");
     case brain::kLoot: return looter_.open(a.guid, Loop::clock_ms());
     case brain::kUseItem: {
-      uint64_t press = use_item(a.guid, a.target, &reason);
+      Vec3 ground{a.x, a.y, a.z};
+      uint64_t press = use_item(a.guid, a.target, &reason, a.flags & brain::kActionGroundTarget ? &ground : nullptr);
       return press ? press : refused(reason);
     }
     case brain::kUseObject: {
@@ -2666,10 +2725,12 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kBuy: return errands_.buy(a.spell, static_cast<uint32_t>(a.param > 1 ? a.param : 1), Loop::clock_ms());
     case brain::kRepair: return errands_.repair(a.guid, Loop::clock_ms(), a.target);
     case brain::kRelease: return errands_.release(Loop::clock_ms());
+    case brain::kRaiseSelf: return errands_.raise_self(Loop::clock_ms());
     case brain::kReclaim: return errands_.reclaim(Loop::clock_ms());
     case brain::kSpiritHealer: return errands_.spirit_healer(a.guid, Loop::clock_ms());
     case brain::kSpiritQueue: return errands_.spirit_queue(a.guid, Loop::clock_ms());
     case brain::kBind: return errands_.bind(a.guid, Loop::clock_ms());
+    case brain::kUnequip: return errands_.unequip(a.guid, Loop::clock_ms());
     case brain::kTaxiAsk: return errands_.taxi_ask(a.guid, Loop::clock_ms());
     case brain::kTaxiGo: return errands_.taxi_go(a.guid, a.spell, Loop::clock_ms());
     case brain::kMailList: return errands_.mail_list(a.guid, Loop::clock_ms());
@@ -2726,6 +2787,7 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       conn_->send(op::CMSG_PET_ACTION, w);
       return 1;
     }
+    case brain::kWalkMode: return mover_.walk(a.spell != 0) ? 1 : refused("the server is moving us");
     case brain::kStandState: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       Writer w(4);
@@ -2964,6 +3026,8 @@ std::string Character::inventory_text() {
   if (const Entity* me = world_.find(self_.guid)) {
     uint32_t copper = me->u32(field::PLAYER_COINAGE);
     out += strf("money: %ug %us %uc\n", copper / 10000, copper / 100 % 100, copper % 100);
+    out += strf("honor: %u points, %u arena points, %u kills\n", me->u32(field::PLAYER_HONOR),
+                me->u32(field::PLAYER_ARENA_POINTS), me->u32(field::PLAYER_LIFETIME_KILLS));
   }
   Holdings held = holdings(world_, self_.guid);
   out += strf("%zu items, %u free slots\n", held.items.size(), held.free_slots);
@@ -2986,7 +3050,7 @@ std::string Character::inventory_text() {
   return out;
 }
 
-uint64_t Character::use_item(uint64_t item, uint64_t target, std::string* why) {
+uint64_t Character::use_item(uint64_t item, uint64_t target, std::string* why, const Vec3* ground) {
   // The packet names a bag position, so the item has to be found first.
   Holdings held = holdings(world_, self_.guid);
   const HeldItem* at = held.find(item);
@@ -3000,6 +3064,7 @@ uint64_t Character::use_item(uint64_t item, uint64_t target, std::string* why) {
   if ((target >> 48) == 0x4000) on.unit = target;
   else if (const Entity* e = target ? world_.find(target) : nullptr) (e->is_unit() ? on.unit : on.object) = target;
   else on.unit = target;
+  if (ground) on.has_destination = true, on.destination = *ground;   // A feast, a banner, a flare: put down there.
   const ItemName* info = Names::get().item(at->entry);
   return caster_.press_item(at->bag, at->slot, item, info ? info->use_spell : 0, Loop::clock_ms(), 0, on);
 }
@@ -3080,6 +3145,7 @@ std::string Character::errands_text() {
     out += strf("errand %llu %s", static_cast<unsigned long long>(e.id), errand_kind_name(e.kind));
     switch (e.kind) {
       case Errand::Kind::equip:
+      case Errand::Kind::unequip:
       case Errand::Kind::sell: {
         const ItemName* info = Names::get().item(e.arg);
         out += strf(" %s", info ? info->name.c_str() : strf("item %llx", static_cast<unsigned long long>(e.guid)).c_str());
@@ -4189,7 +4255,7 @@ std::string Character::ctl(std::string_view command) {
     for (uint64_t guid : worn) write_packed_guid(w, guid);
     return sent(conn_->send(op::CMSG_EQUIPMENT_SET_SAVE, w));
   }
-  if (verb == "use" || verb == "equip" || verb == "sell") {
+  if (verb == "use" || verb == "equip" || verb == "unequip" || verb == "sell") {
     uint64_t guid = 0;
     if (!item_arg(rest, &guid)) return "usage: " + std::string(verb) + " <item guid | item id held>" + (verb == "equip" ? " [worn slot 0-18]" : "") + "\n";
     if (state_ != State::in_world) return "not in world\n";
@@ -4197,10 +4263,16 @@ std::string Character::ctl(std::string_view command) {
     if (verb == "use") {
       std::string why;
       uint64_t on = 0;
+      if (size_t at = rest.find(" at "); at != std::string_view::npos) {
+        Vec3 spot;
+        if (sscanf(std::string(rest.substr(at + 4)).c_str(), "%f %f %f", &spot.x, &spot.y, &spot.z) != 3) return "usage: use <item> at <x> <y> <z>\n";
+        uint64_t press = use_item(guid, 0, &why, &spot);
+        return press ? strf("press %llu: sent\n", static_cast<unsigned long long>(press)) : why + "\n";
+      }
       size_t gap = rest.find_first_not_of(' ');
       gap = gap == std::string_view::npos ? gap : rest.find(' ', gap);
       if (gap != std::string_view::npos && !parse_guid(rest.substr(rest.find_first_not_of(' ', gap)), &on))
-        return "usage: use <item> [target guid]\n";
+        return "usage: use <item> [target guid | at <x> <y> <z>]\n";
       uint64_t press = use_item(guid, on, &why);
       return press ? strf("press %llu: sent\n", static_cast<unsigned long long>(press)) : why + "\n";
     }
@@ -4208,7 +4280,8 @@ std::string Character::ctl(std::string_view command) {
     space = space == std::string_view::npos ? space : rest.find(' ', space);
     uint32_t count = space == std::string_view::npos ? 0 : static_cast<uint32_t>(strtoul(std::string(rest.substr(space)).c_str(), nullptr, 10));
     uint64_t id = verb == "equip" ? errands_.equip(guid, now, space == std::string_view::npos ? -1 : static_cast<int>(count))
-                                 : errands_.sell(guid, count, now);
+                  : verb == "unequip" ? errands_.unequip(guid, now)
+                                      : errands_.sell(guid, count, now);
     return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
   }
   if (verb == "vendor" || verb == "repair") {
@@ -4519,6 +4592,7 @@ std::string Character::ctl(std::string_view command) {
     if (what == "use") {
       std::string error;
       if (!set_brain(std::string(spec), &error)) return error + "\n";
+      mover_.walk(false);   // The last policy's pace is not the next one's.
       return "brain: " + brain_spec_ + "\n";
     }
     if (what == "reload" || what == "input") {

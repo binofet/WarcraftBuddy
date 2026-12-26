@@ -40,6 +40,7 @@ enum : uint16_t {
   UNIT_CREATED_BY_SPELL = 0x51,
   UNIT_NPC_FLAGS = 0x52,
   UNIT_BASE_MANA = 0x78,
+  UNIT_BYTES_2 = 0x7a,         // sheath, PvP flags (0x400: free-for-all), ...
   ITEM_OWNER = 0x06,           // 2
   ITEM_STACK_COUNT = 0x0e,
   ITEM_ENCHANTMENT = 0x16,     // the permanent enchantment's id; then its duration and charges, then the temporary one's three...
@@ -58,6 +59,10 @@ enum : uint16_t {
   PLAYER_SKILL_INFO = 0x27c,   // 128 x 3: id | step << 16, value | max << 16, bonuses
   PLAYER_CHARACTER_POINTS1 = 0x3fc,  // Talent points not yet spent.
   PLAYER_COINAGE = 0x492,
+  PLAYER_SELF_RES_SPELL = 0x4af,     // What would raise us from the dead by ourselves (a soulstone, an ankh); 0: nothing.
+  PLAYER_LIFETIME_KILLS = 0x4cc,     // Honorable kills in all.
+  PLAYER_HONOR = 0x4fd,              // Honor points to spend.
+  PLAYER_ARENA_POINTS = 0x4fe,
   PLAYER_END = 0x52e,
 
   GAMEOBJECT_CREATED_BY = 0x06, // 2

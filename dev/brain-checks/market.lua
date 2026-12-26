@@ -181,6 +181,169 @@ do
   house = hers
 end
 
+-- Anybody (market.stand): what it has no use for, by its own rules, where an auctioneer is near.
+do
+  local hers, fell = house, clock
+  house, clock = {}, clock + 200000
+  local FACTS = {
+    [4306] = { class = 7, sell_price = 150, buy_price = 600 }, [2289] = { class = 0, sell_price = 87, buy_price = 350 },
+    [1180] = { class = 0, sell_price = 1, buy_price = 6 }, [414] = { class = 0, sell_price = 25, buy_price = 100 },
+    [3827] = { class = 0, sell_price = 120, buy_price = 480 }, [3385] = { class = 0, sell_price = 30, buy_price = 120 }, [2455] = { class = 0, sell_price = 10, buy_price = 40 },
+    [600] = { class = 4, sell_price = 3000, buy_price = 15000, required_level = 20 }, [601] = { class = 4, sell_price = 3000, buy_price = 15000, required_level = 20 },
+    [602] = { class = 4, sell_price = 3000, buy_price = 15000, required_level = 30 }, [603] = { class = 4, sell_price = 500, buy_price = 2500 },
+    [604] = { class = 2, sell_price = 90, buy_price = 400 }, [605] = { class = 12, sell_price = 90, buy_price = 400 }, [606] = { class = 7, sell_price = 90, buy_price = 400 } }
+  local function thing(g, e, n, q, t) return { guid = g, entry = e, count = n, quality = q or 1, inventory_type = t or 0, sell_price = FACTS[e].sell_price, bag = 19, slot = 1 } end
+  local function full() return { thing("silk", 4306, 5), thing("scroll", 2289, 2), thing("cheap", 1180, 1), thing("bread", 414, 20), thing("mp1", 3827, 5), thing("mp2", 3827, 5),
+    thing("lmp", 3385, 5), thing("blue", 600, 1, 3, 5), thing("wanted", 601, 1, 3, 5), thing("soon", 602, 1, 3, 5), thing("green", 603, 1, 2, 5), thing("white", 604, 1, 1, 17),
+    thing("quest", 605, 1), thing("ours", 606, 1) } end
+  local m = person("Resident", full(), 20000)
+  m.wb.item = function(e) return FACTS[e] end
+  m.wb.recipes = function() return {} end
+  m.wb.auctions = function(which) local l = {} for _, x in ipairs(house) do if which ~= "mine" or x.owner == m.guid then l[#l + 1] = x end end if l[1] then l[1].total = #l end return l end
+  m.wb.auction_sell = function(_, g, n, bid, buyout)
+    for k, i in ipairs(m.bag) do
+      if i.guid == g then
+        table.remove(m.bag, k)
+        last_id = last_id + 1
+        house[#house + 1] = { id = last_id, entry = i.entry, count = n, owner = m.guid, start_bid = bid, bid = 0, buyout = buyout, guid = g }
+        m.errands[#m.errands + 1] = { id = 90000 + last_id, stage = "done", arg = last_id }
+        return true, 90000 + last_id
+      end
+    end
+  end
+  local far, power, keep = false, 0, 0
+  m.wb.services = function() return { { entry = 8670, x = 100, y = 0, z = 0, distance = far and 900 or 100 } } end
+  local function stand(n)
+    for _ = 1, n do
+      clock = clock + 1
+      as(m, function(k)
+        local o = obs(m)
+        o.power_type = power
+        k.news(o)
+        return k.stand(o, { keep = keep, food = function(e) return e == 414 end, better = function(e) return e == 601 end,
+                            junk = function(i) return i.entry == 4306 or i.entry == 603 end }, go)
+      end)
+    end
+  end
+  local function up() local l = {} for _, x in ipairs(house) do l[x.guid] = x.buyout end return l end
+  far = true
+  stand(200)
+  expect(#house == 0, "stand: no auctioneer near, nobody travels for it", #house)
+  far = false
+  stand(200)
+  local l = up()
+  expect(l.silk == 3000 and l.scroll == 700, "cloth and scrolls at what a vendor would ask for them", tostring(l.silk) .. " " .. tostring(l.scroll))
+  expect(l.blue == 18000 and l.green == 2000, "pieces it does not wear at six and four times a vendor's price", tostring(l.blue) .. " " .. tostring(l.green))
+  expect(not l.wanted and not l.soon, "what it would wear, or will in two levels, stays", "")
+  expect(not l.bread and not l.white and not l.quest and not l.ours, "food, white pieces, quest things and what its rules keep stay", "")
+  expect(not l.cheap, "nothing whose keep at the house costs more than it brings", l.cheap)
+  expect((l.mp1 and 1 or 0) + (l.mp2 and 1 or 0) == 1 and l.lmp == 600, "five of its best mana potions stay, the rest go", tostring(l.mp1) .. tostring(l.mp2) .. tostring(l.lmp))
+  expect(string.find(table.concat(m.said, "\n"), "lots at the alliance house", 1, true), "how many lots stand there is told", table.concat(m.said, "; "))
+  local n = #house
+  stand(4000)
+  expect(#house == n, "and nothing twice", #house - n)
+  -- Sold, and come back.
+  local silk, scroll
+  for _, x in ipairs(house) do if x.guid == "silk" then silk = x.id elseif x.guid == "scroll" then scroll = x.id end end
+  m.wb.auction_notices = function() return { { auction = silk, item = 4306, ours = true, bid = 3000 }, { auction = scroll, item = 2289, ours = true, bid = 0 }, { auction = 1, item = 9, ours = false, bid = 5 } } end
+  m.bag = { thing("scroll", 2289, 2), thing("green2", 603, 1, 2, 5) }
+  house = {}
+  stand(4000)
+  local said = table.concat(m.said, "\n")
+  expect(string.find(said, "market: sold 5 Other4306 for 3000c", 1, true) and select(2, string.gsub(said, "market: sold", "")) == 1, "what was sold is told, once", said)
+  expect(up().scroll == 494, "what nobody bought is put up again for less", up().scroll)
+  -- A piece that came back is offered for less, each time half way down to where a vendor pays as much, then no more.
+  local asks = {}
+  m.bag, m.wb.auction_notices = { thing("coat", 600, 1, 3, 5), thing("rag", 2289, 2) }, function() return {} end
+  for round = 1, 9 do
+    house = {}
+    clock = clock + 13 * 3600
+    m.memory.supply.unsold = nil
+    if round == 6 then                                     -- the world was restarted meanwhile: only what is kept remains
+      local k = m.kept.supply
+      m.memory = { supply = nil }
+      m.kept = { supply = k }
+    end
+    stand(200)
+    asks[#asks + 1] = up().coat
+    if up().coat then m.bag[#m.bag + 1] = thing("coat", 600, 1, 3, 5) end
+    for i = 1, 2 do m.bag[#m.bag + 1] = thing("silk" .. round .. i, 4306, 5) end      -- always something else worth the walk
+  end
+  local falls = true
+  for i = 2, #asks do falls = falls and asks[i] < asks[i - 1] end
+  expect(asks[1] == 18000 and asks[2] == 10815 and falls and #asks < 9 and asks[#asks] > 3000 * 1.2, "a coat nobody buys: cheaper each time, never near what a vendor gives", table.concat(asks, " "))
+  print("ok   ", "(its prices: " .. table.concat(asks, " ") .. ")")
+  -- One that sold is asked for at what it brought.
+  m.memory.supply.asks["600"] = { p = 7000 }
+  house, clock, m.bag = {}, clock + 13 * 3600, { thing("coat2", 600, 1, 3, 5), thing("silkz", 4306, 5) }
+  stand(200)
+  expect(up().coat2 == 7000, "what sold is asked for again", up().coat2)
+  -- A purse that must keep what it has, and one who has no mana. A store from before: no lots, no visits known.
+  m = person("Resident", full(), 20000)
+  local w2 = m.wb
+  house = {}
+  w2.item, w2.recipes = function(e) return FACTS[e] end, function() return {} end
+  w2.auctions = function() return {} end
+  local sold = {}
+  w2.auction_sell = function(_, g) sold[g] = true for k, i in ipairs(m.bag) do if i.guid == g then table.remove(m.bag, k) break end end m.errands[#m.errands + 1] = { id = 70000 + clock, stage = "done", arg = clock } return true, 70000 + clock end
+  m.memory.supply = { orders = {}, jobs = {} }
+  keep = 20000
+  stand(200)
+  expect(next(sold) == nil, "what the purse must keep is not spent on lots", next(sold))
+  keep, power = 0, 1
+  clock = clock + 4000
+  stand(200)
+  expect(sold.mp1 and sold.mp2 and sold.lmp, "who has no mana keeps no mana potions; an older store serves", "")
+  house, clock = hers, clock
+end
+
+-- A piece to wear (market.buy, gear): the best it can pay for, over several pages, one an hour.
+do
+  local hers = house
+  clock = clock + 300000
+  local rows, asked, bids, told = {}, {}, {}, 0
+  local function lot(id, entry, buyout, class, owner) rows[#rows + 1] = { id = id, entry = entry, count = 1, owner = owner or "x", buyout = buyout, bid = 0, class = class } end
+  local GOOD = { [700] = 20, [701] = 30, [702] = 40, [703] = 30, [705] = 50, [706] = 60 }
+  lot(1, 700, 1000, 4) lot(2, 703, 1500, 4) lot(3, 701, 1800, 4) lot(4, 704, 1900, 4) lot(5, 706, 1950, 4, "Wearer-guid") lot(6, 702, 9000, 4) lot(7, 705, 1999, 2)
+  local m = person("Wearer", {}, 10000)
+  m.wb.item = function(e) told = told + 1 if told < 4 then return nil end return { sell_price = e == 705 and 100 or 500, class = 4 } end
+  m.wb.auction_search = function(_, q) asked[#asked + 1] = q return true, (function() m.errands[#m.errands + 1] = { id = 5000 + #asked, stage = "done", code = 0 } return 5000 + #asked end)() end
+  m.wb.auctions = function()
+    local q, l, n = asked[#asked], {}, 0
+    for _, r in ipairs(rows) do if r.class == q.class then n = n + 1 if n > q.start and #l < 2 then l[#l + 1] = r end end end
+    for _, r in ipairs(l) do r.total = n end
+    return l
+  end
+  m.wb.auction_bid = function(_, id, c) bids[#bids + 1] = id .. ":" .. c m.errands[#m.errands + 1] = { id = 6000 + #bids, stage = "done", code = 0 } return true, 6000 + #bids end
+  local w3 = { mana = 0, heal = 0, share = 0.2, gear = function(e) return GOOD[e] end }
+  m.memory.supply = { orders = {}, jobs = {}, purchase_rest = clock + 1700 }      -- a store from before, just back from an empty shelf of potions
+  local function shop2(n, w) for _ = 1, n do clock = clock + 1 as(m, function(k) return k.buy(obs(m), w or w3, go) end) end end
+  shop2(60)
+  expect(#bids == 1 and bids[1] == "2:1500", "gear: the best it can pay for, of two as good the cheaper; never its own, nor one far above its worth", table.concat(bids, " "))
+  expect(asked[1] and asked[1].usable == true and asked[1].quality == 2 and asked[1].class == 4, "only what we can use is asked for", "")
+  local most, weapons = 0, false
+  for _, q in ipairs(asked) do most = math.max(most, q.start) weapons = weapons or q.class == 2 end
+  expect(most == 4 and weapons, "page after page until they cost too much, then the weapons", most)
+  expect(m.memory.supply.bought[1] and m.memory.supply.bought[1].kind == "gear", "and it is waited for at the post", "")
+  shop2(3000)
+  expect(#bids == 1, "no second one within the hour", #bids)
+  clock = clock + 3600
+  shop2(60)
+  expect(#bids == 1, "nor while the first is on its way", #bids)
+  m.memory.supply.bought = {}
+  GOOD = {}
+  shop2(60)
+  expect(#bids == 1 and string.find(table.concat(m.said, "\n"), "nothing to wear for up to 2000c", 1, true), "nothing it would wear: nothing bought, and said", m.said[#m.said])
+  local n = #asked
+  shop2(1000)
+  expect(#asked == n, "and not asked again for half an hour", #asked - n)
+  clock = clock + 4000
+  GOOD = { [700] = 20 }
+  shop2(60, { mana = 0, heal = 0, share = 0.2, keep = 9500, gear = w3.gear })
+  expect(#bids == 1, "what the purse must keep is not spent on a coat", #bids)
+  house = hers
+end
+
 -- What its lots brought; the letter says which, and nothing else is opened.
 local purse = brewer.money
 brewer.inbox[#brewer.inbox + 1] = { id = 1, type = 0, money = 1212778, cod = 0, subject = "Sold bag clutter", items = {} }

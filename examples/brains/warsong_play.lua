@@ -43,18 +43,21 @@ local ALLIANCE_RACES = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = 
 local WARSONG = 2
 -- Each side's places. Standing on `flag` with the enemy's flag scores while
 -- our own is home; `hold` is in the same room, off that spot. The flag room
--- is reached by the `tunnel` or by the `ramp` that passes the graveyard.
+-- is reached by the `tunnel` or by the `ramp` that passes the graveyard. Each
+-- is the foot of a way up that the realm's own mesh has (`wb route 489`, 26 Dec:
+-- from the ramps' feet 237 and 231 yards to the flag). Below the graveyards
+-- themselves there is none: from there the way leads back out to the tunnel.
 local BASE = {
   [true] = {    -- Alliance
     flag = { x = 1539.9, y = 1481.4, z = 352.7 }, hold = { x = 1530.0, y = 1478.1, z = 352.0 },
     graveyard = { x = 1415.3, y = 1554.8, z = 343.2 },
-    tunnel = { x = 1377.1, y = 1459.6, z = 325.3 }, ramp = { x = 1337.7, y = 1535.1, z = 313.4 },
+    tunnel = { x = 1377.1, y = 1459.6, z = 325.3 }, ramp = { x = 1364.0, y = 1390.9, z = 327.2 },
     rally = { x = 1300.0, y = 1478.0, z = 316.0 },
   },
   [false] = {   -- Horde
     flag = { x = 918.5, y = 1434.0, z = 346.1 }, hold = { x = 928.5, y = 1437.0, z = 345.8 },
     graveyard = { x = 1029.1, y = 1387.5, z = 340.8 },
-    tunnel = { x = 1064.3, y = 1461.2, z = 320.0 }, ramp = { x = 1085.1, y = 1366.2, z = 319.8 },
+    tunnel = { x = 1064.3, y = 1461.2, z = 320.0 }, ramp = { x = 1077.3, y = 1542.1, z = 318.6 },
     rally = { x = 1134.0, y = 1462.5, z = 314.0 },
   },
 }
@@ -162,6 +165,7 @@ local function dead(obs)
     W.at_guide = nil
     return false
   end
+  W.run = nil
   if not W.at_guide then
     for _, unit in ipairs(obs.units) do
       if unit.name and string.find(unit.name, "Spirit Guide", 1, true) and unit.distance < 40 then
@@ -383,15 +387,39 @@ end
 
 -- To a side's flag room by the given ways out of the one base and into the
 -- other. True when within `near` of `place` (by default, the flag itself).
+-- A stage passed stays passed until the next run (a death, the other side, the
+-- flag room we set out from), and so does the way out. Judged anew each tick, a
+-- way on that swung back over the line sent us back to the stage: 241 turns in
+-- 64 seconds at one spot (lab2, 26 Dec).
+local ROOM = 45     -- attack's own "in their room"
 local function run_to(obs, side, out, into, place, near)
   local from, to = BASE[not side], BASE[side]
   local way = side and 1 or -1            -- The Alliance base lies at the high end of x.
-  -- Just back from the dead: the ramp is right there.
-  if apart(obs.x, obs.y, from.graveyard.x, from.graveyard.y) < 45 then out = "ramp" end
-  local first, second = from[out], to[into]
-  if (first.x - obs.x) * way > 8 then go(obs, first, 6) return false end
-  if (second.x - obs.x) * way > 8 then go(obs, second, 6) return false end
+  local run = W.run
+  if not run or run.side ~= side or run.stage > 1 and apart(obs.x, obs.y, from.flag.x, from.flag.y) < ROOM then
+    run = { side = side, stage = 1, out = out }
+    W.run = run
+  end
+  -- Just back from the dead: the way past the graveyard is right there.
+  if apart(obs.x, obs.y, from.graveyard.x, from.graveyard.y) < 45 then run.out = "ramp" end
+  local first, second = from[run.out], to[into]
+  if run.stage == 1 and (first.x - obs.x) * way > 8 then go(obs, first, 6) return false end
+  if run.stage < 3 and (second.x - obs.x) * way > 8 then run.stage = 2 go(obs, second, 6) return false end
+  run.stage = 3
   return go(obs, place or to.flag, near or 3)
+end
+
+-- Into the enemy's flag room, then to our own spot in it. True once we are
+-- there: whoever has been at the flag goes back to it only after leaving the
+-- room. Asked anew each tick, the flag and the spot took turns (a check that
+-- walks it, 26 Dec: a turn every tick, dev/brain-checks/battleground_turns.lua).
+local function lurk(obs, field, mine, near)
+  local flag = BASE[not mine].flag
+  if apart(obs.x, obs.y, flag.x, flag.y) > ROOM then W.lurking = nil end
+  if not W.lurking then
+    W.lurking = run_to(obs, not mine, route(obs, field, 0), route(obs, field, 1), nil, near) or nil
+  end
+  return W.lurking == true
 end
 
 -- Crossing one at a time only feeds the other side. Those bound for the enemy
@@ -630,7 +658,7 @@ local function hunt(obs, field, mine, thief_unit, foes, team)
   end
   if team and rally(obs, team, mine, true) then return end
   if seen and apart(obs.x, obs.y, seen.x, seen.y) < 100 then go(obs, seen, 3) return end
-  if run_to(obs, not mine, route(obs, field, 0), route(obs, field, 1), nil, 8) then
+  if lurk(obs, field, mine, 8) then
     enemy = foes(40)
     if enemy then fight(obs, enemy) else go(obs, combat.spot(obs, inside(not mine, 0.8), 7), 3) end
   end
@@ -652,12 +680,12 @@ local function attack(obs, field, mine, foes, team)
   local there = apart(obs.x, obs.y, flag.x, flag.y)
   -- On the way, only fights worth having; in their room, anyone.
   local fair = worth(obs, mine)
-  local enemy = foes(30, function(foe) return there < 45 or fair(foe) end)
+  local enemy = foes(30, function(foe) return there < ROOM or fair(foe) end)
   if enemy then fight(obs, enemy) return end
   if not obs.in_combat and combat.upkeep(obs) then return end
   if there > 60 and not obs.in_combat and rune(obs, obs.health < obs.max_health * 0.5) then return end
   if rally(obs, team, mine) then return end
-  if run_to(obs, not mine, route(obs, field, 0), route(obs, field, 1), nil, 6) then
+  if lurk(obs, field, mine, 6) then
     go(obs, combat.spot(obs, inside(not mine, 0.8), 7), 3)
   end
 end

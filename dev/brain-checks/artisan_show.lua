@@ -66,4 +66,59 @@ expect(now == "herbs", "a store from before these fields: said all the same", li
 memory.artisan.shown_at = tick + 5000                    -- the count of ticks began anew
 step(1, plant)
 expect(memory.artisan.shown_at == nil, "a mark from before a restart is dropped", memory.artisan.shown_at)
+
+-- Crafting: ten in a row, a camera called first, and picking goes on until it is there.
+do
+  world({ places = { 5000 } })
+  local work, herbs, camera, casts = include("artisan_work"), 3, nil, 0
+  local LMP, made = 3385, 0
+  wb.recipes = function() return { { spell = 3173, name = "Lesser Mana Potion", makes = LMP, reagents = { { item = 785, count = 1 } } } } end
+  wb.watched = function() return camera end
+  wb.item_name = function(i) return "thing " .. i end
+  wb.mounted = function() return false end
+  wb.cast = function() casts, herbs, made = casts + 1, herbs - 1, made + 1 end
+  local s
+  local shelf = { entry = LMP, stock = 2 }                 -- what another of our side has on the board
+  wb.posters = function() return { "other" } end
+  wb.posted = function() return { side = "horde", at = tick / 4, goods = { shelf } } end
+  local function craft(n, left, free)
+    local busy = 0
+    for _ = 1, n do
+      tick = tick + 12
+      local bag = { { guid = "h", entry = 785, count = herbs } }
+      if herbs == 0 then bag = {} end
+      if made > 0 then bag[#bag + 1] = { guid = "p", entry = LMP, count = made } end
+      wb.items = function() return bag end
+      if work.craft({ tick = tick, time = tick / 4, money = 0, free_slots = free or 20, x = 0, y = 0, z = 0, map = 0, units = {}, items = bag }, s, left) then busy = busy + 1 end
+    end
+    return busy
+  end
+  local function fresh(h) s, herbs, made, casts, calls, now, camera = { made = {}, failed = {}, later = {}, stat = {} }, h, 0, 0, {}, nil, nil end
+  fresh(3)
+  craft(10)
+  expect(casts == 0 and #calls == 0, "three could be made: kept for later, nobody called", casts .. " " .. list())
+  craft(10, 100)
+  expect(casts == 3, "the working time ends: they are made", casts)
+  fresh(3) craft(10, nil, 4)
+  expect(casts == 3, "or the bags are nearly full", casts)
+  fresh(3) craft(620)
+  expect(casts == 3 and #calls == 0, "or they have waited half an hour; nobody is called for three", casts .. " " .. list())
+  fresh(12) craft(5)
+  expect(casts == 0 and calls[1] == "crafting", "twelve: a camera is called, and we go on picking till it comes", casts .. " " .. list())
+  camera = 1 craft(20)
+  expect(casts == 12, "it is here: all twelve in a row", casts)
+  fresh(12) craft(10)
+  local early = casts
+  craft(40)
+  expect(early == 0 and casts == 12, "none comes: made all the same after a minute", early .. " " .. casts)
+  shelf.stock = 0
+  fresh(3) craft(20)
+  expect(casts == 3 and #calls == 0, "nobody of our side has one for sale: the three are made at once", casts .. " " .. list())
+  shelf.stock, shelf.entry = 2, 929                        -- only healing potions on the board
+  fresh(3) craft(20)
+  expect(casts == 3, "another kind on the board does not count", casts)
+  shelf.entry = LMP
+  fresh(12) s = { made = {}, failed = {}, stat = {}, later = {}, hold = tick + 9999, called = tick + 9999 } craft(60)
+  expect(casts == 12, "marks from before a restart do not hold it up", casts)
+end
 if bad > 0 then error(bad .. " wrong") end

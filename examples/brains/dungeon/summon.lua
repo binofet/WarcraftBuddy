@@ -115,6 +115,23 @@ local function answer(obs, say)
   return false
 end
 
+-- Whether the last press of all was the ritual on this one, broken off by the
+-- server as it began (40). It takes whom to summon from our selection; a
+-- press that names one on another map it cancels at the first look (its
+-- Spell::update). But our client has selected the one named, and that stays:
+-- the next press names nobody. (Oulbel in the Slave Pens for Oulsyn outside,
+-- 2026-12-26 08:20:37 to 08:20:47: six presses on Oulsyn, each broken off
+-- within 24 ms, no shard and no cooldown spent; Oulsyn walked, and died.)
+local function selected(obs, id, who)
+  local b = table_of(memory.sum_for, "time")
+  if not b or b.who ~= who or not b.named then return false end   -- the client does not say whom a press was on: noted at the press
+  local last
+  for _, p in ipairs(obs.presses or {}) do
+    if type(p.id) == "number" and (not last or p.id > last.id) then last = p end
+  end
+  return last ~= nil and last.spell == id and last.stage == "failed" and last.reason == 40
+end
+
 -- The warlock's part.
 local function open(obs, party, me, say)
   local ask = table_of(memory.sum_ask, "time")
@@ -168,11 +185,13 @@ local function open(obs, party, me, say)
   yes()
   if wb.mounted and wb.mounted() then wb.dismount() return true end
   if obs.moving then wb.stop() return true end
-  if camp.press(obs, RITUAL, m.guid) then
+  local known = selected(obs, id, ask.who)
+  if camp.press(obs, RITUAL, not known and m.guid or nil) then
     memory.sum_cast = obs.time
-    memory.sum_for = { who = ask.who, time = obs.time }
+    memory.sum_for = { who = ask.who, time = obs.time, named = not known }
     tell_all(party, me, "sumhold")
-    say(obs, string.format("a portal for %s, %s", m.name, type(m.distance) == "number" and string.format("%.0f yards off", m.distance) or "out of sight"))
+    say(obs, string.format("a portal for %s, %s%s", m.name, type(m.distance) == "number" and string.format("%.0f yards off", m.distance) or "out of sight",
+                           known and ", pressed without the name: on another map" or ""))
   end
   return true
 end

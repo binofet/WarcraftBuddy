@@ -614,9 +614,9 @@ struct MapTree {
   bool ok = false;        // and it reads.
   bool tiled = false;
   Bih tree;
-  // The buildings met so far, by their place in the tree. Doodads (M2 models) never say
-  // where one is, so they are not kept: on the Eastern Kingdoms that is 9 in 10 of them.
-  std::unordered_map<uint32_t, Instance> buildings;
+  // The buildings met so far, by their place in the tree. Doodads (M2 models: trees, stones, small
+  // bridges) are kept apart: they never say where one is and stop no spell, but one can stand on them.
+  std::unordered_map<uint32_t, Instance> buildings, doodads;
   std::unordered_map<uint32_t, bool> tiles;   // Tile -> its file read without error.
 };
 
@@ -660,8 +660,8 @@ bool load_tile(const Store& store, uint32_t map, int tx, int ty, MapTree* tree) 
     if (!read_spawn(c, &spawn)) break;
     uint32_t slot = c.u32();
     if (!c.ok) break;
-    if (spawn.flags & kModM2) continue;
-    tree->buildings.emplace(slot, std::move(spawn));   // The first to claim a slot keeps it.
+    auto& kept = spawn.flags & kModM2 ? tree->doodads : tree->buildings;
+    kept.emplace(slot, std::move(spawn));   // The first to claim a slot keeps it.
   }
   bool ok = c.ok;
   munmap(const_cast<uint8_t*>(file.base), file.size);
@@ -843,6 +843,61 @@ bool building_liquid(const std::string& data_dir, uint32_t map, float x, float y
   });
   if (wet) *floor = ground;
   return wet;
+}
+
+bool surface(const std::string& data_dir, uint32_t map, float x, float y, float z, float reach, bool doodads, float* height) {
+  if (data_dir.empty() || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !(reach > 0)) return false;
+  Store& store = store_at(data_dir);
+  if (!store.vmaps) return false;
+  MapTree& tree = tree_of(store, map);
+  if (!tree.ok) return false;
+  if (tree.tiled) {
+    int tx, ty;
+    if (tile_of(x, y, &tx, &ty) && !tile_ready(store, map, tx, ty, &tree)) return false;
+  }
+  float best = reach;
+  bool found = false;
+  // From above downwards, surface by surface: the first one under `z` is the last that can be nearest.
+  for (float top = z + reach; top > z - best;) {
+    Ray ray{V3{kMid - x, kMid - y, top}, V3{0.0f, 0.0f, -1.0f}};
+    float distance = top - (z - reach);
+    bool hit = false;
+    bih_ray(tree.tree, ray, [&](const Ray& r, uint32_t entry, float& dist, bool stop) {
+      auto it = tree.buildings.find(entry);
+      if (it == tree.buildings.end()) {
+        if (!doodads) return false;
+        it = tree.doodads.find(entry);
+        if (it == tree.doodads.end()) return false;
+      }
+      Instance& inst = it->second;
+      if (!ray_meets(r, inst.bound)) return false;
+      const Model* model = model_of(store, inst);
+      if (!model) return false;
+      Ray in_model{inst.to_model(r.origin - inst.pos) * inst.inv_scale, inst.to_model(r.dir)};
+      float d = dist * inst.inv_scale;
+      if (!model->ray(in_model, d, stop)) return false;
+      dist = d * inst.scale;
+      hit = true;
+      return true;
+    }, distance, false);
+    if (!hit) break;
+    float at = top - distance;
+    if (std::fabs(at - z) < best) best = std::fabs(at - z), *height = at, found = true;
+    if (at <= z) break;
+    top = at - 0.01f;   // On below that surface.
+  }
+  return found;
+}
+
+float standing_height(const std::string& data_dir, uint32_t map, float x, float y, float mesh, float reach) {
+  float best = mesh, off = reach, at;
+  auto consider = [&] {
+    if (std::fabs(at - mesh) < off) off = std::fabs(at - mesh), best = at;
+  };
+  if (terrain_height(data_dir + "/maps", map, x, y, &at)) consider();
+  if (surface(data_dir, map, x, y, mesh, reach, false, &at)) consider();
+  if (off >= kMeshStray && surface(data_dir, map, x, y, mesh, reach, true, &at)) consider();
+  return best;
 }
 
 bool outdoors(const std::string& data_dir, const std::string& dbc_dir, uint32_t map, float x, float y, float z,

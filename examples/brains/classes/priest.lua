@@ -44,6 +44,10 @@ local function shield(c, who)
   return c.cast("Power Word: Shield", who)
 end
 
+-- Greater Heal takes the time and the mana of Heal (3 s, 32% of base mana, by
+-- the spell data), for 1,966 at rank 5 against 712 at Heal's last rank.
+local MENDS = { "Greater Heal", "Heal", "Flash Heal" }
+
 local function renew(c, who)
   return not c.aura(who, "Renew", true) and c.cast("Renew", who)
 end
@@ -59,6 +63,15 @@ local function creatures_only(c, who)
     end
   end
   return any
+end
+
+-- Whether this friend's wounds may be the work of players: one is on it, or
+-- nobody is and an enemy player is in view (a bolt, what still burns). Nobody
+-- on it and no such player: a creature's breath or volley, no hurry.
+local function by_players(c, who, foes)
+  if foes > 0 then return not creatures_only(c, who) end
+  for _, e in ipairs(c.obs.units) do if e.hostile and e.is_player and not e.dead then return true end end
+  return false
 end
 
 -- Creatures on us with one of our party in reach to take them back (a
@@ -86,6 +99,11 @@ function M.support(c)
   -- Before our own shield and heals, which only hold what is on us; not
   -- before the heal of another who is nearly dead.
   if (who == "self" or danger >= 0.35) and fade(c) then return true end
+  -- One of ours held by magic, with nobody nearly dead: off with it before the
+  -- next shield or heal. (Recordings: in Warsong, 21 Dec, four priests stood in
+  -- reach of 348 such holds of more than 1.5 s in 680 minutes; in dungeons, 24
+  -- Dec, 526 in 6,105. Dispel Magic was never pressed.)
+  if danger >= 0.35 and c.free_friend("Dispel Magic") then return true end
   -- Shield what is being hit before it is hurt: it costs a heal and saves two.
   -- Not a warrior or a bear under creatures: a shield takes the rage the hits
   -- would give, the rage that holds them, for less healing per mana than Renew
@@ -97,15 +115,35 @@ function M.support(c)
   local extra = c.favour(who)
   if part < 0.65 + extra then
     -- Under creatures, Flash Heal for the dying only: it heals least for its
-    -- mana. Under players, quick heals first, as before.
+    -- mana. Under players, quick heals first, as before. (Until 26 Dec whoever
+    -- no creature was on counted as under players: under Quagmirran's volleys
+    -- seven of a priest's last twelve presses were Flash Heals, 07:33:28 to
+    -- 07:33:52, ending at 4% mana.)
+    -- Five hurt together: one heal for all where that mends more for the mana.
+    -- Not with one nearly dead (three seconds are too long), nor with a player
+    -- on whoever is worst (quick heals then, as below). (29 dungeon
+    -- recordings, 24 and 25 Dec, heals begun with the worst hurt between 35% and
+    -- 65%: it would have mended more for its mana at 234 of 464 for our priests
+    -- of 61, at 46 of 219 for those in their 30s; it was pressed at none.)
     return c.cast("Penance", who, { still = true })
-        or ((not pve or part < 0.4) and c.cast("Flash Heal", who))
+        or (danger >= 0.35 and (pve or foes == 0) and c.group_heal("Prayer of Healing", MENDS))
+        or ((part < 0.4 or by_players(c, who, foes)) and c.cast("Flash Heal", who))
         or renew(c, who)
-        or c.cast("Heal", who)
-        or c.cast("Flash Heal", who)
+        or c.thrifty(MENDS, who)
         or c.cast("Lesser Heal", who)
   end
   return part < 0.9 + extra / 2 and renew(c, who) or false
+end
+
+-- Heals one to full (class.lua, M.tend): the quick heal when it alone does it.
+-- One nearly dead is saved first: the shield takes the wound's ticks too.
+function M.close(c, who, missing)
+  return (c.hurt(0.35) and M.support(c))
+      or c.cast("Penance", who, { still = true })
+      or (c.fills("Flash Heal", missing) and c.cast("Flash Heal", who))
+      or renew(c, who)
+      or c.thrifty(MENDS, who)
+      or c.cast("Lesser Heal", who)
 end
 
 function M.rest(c)
@@ -185,7 +223,12 @@ function M.fight(c)
   -- No wand, no spell instead: Degmir has none, and with the wand rule alone
   -- she still pressed 12 Smite, 11 Shadow Word: Pain and 8 Mind Blast in dga
   -- run 11 (a third of her presses), emptying a bar in 40-60 s under four.
-  local party = party_near(c)
+  -- Not against the one whose death ends the match (memory.decider, a guid the
+  -- policy sets): mana kept past that is lost. He is fought as a player is:
+  -- heals first, then spells, down to the mana kept below against players.
+  -- (Alterac, 26 Dec, 11:57 to 12:21, two matches: priests stood at the
+  -- general with 15 to 89% mana and nothing pressed for 3 s, 45 times.)
+  local party = party_near(c) and memory.decider ~= e.guid
   if party and not burning and not e.is_player and c.mana < 0.9 then return c.wand(e) or false end
   -- A party's healer against creatures: no damage spell while a friend is
   -- under 80% or three or more are in the fight; the wand, or nothing, and
@@ -194,6 +237,7 @@ function M.fight(c)
   -- tank dead).
   if party and not burning and not e.is_player and (hurt_friend(c, 0.8) or in_fight(c) >= 3) then return c.wand(e) or false end
   return c.cast("Power Infusion", "self")
+      or c.strip("Dispel Magic", e)
       or spread(c, "Shadow Word: Pain")
       or c.dot("Devouring Plague", e)
       or c.cast("Mind Blast", e)

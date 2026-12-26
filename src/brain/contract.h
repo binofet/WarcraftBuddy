@@ -87,7 +87,8 @@ struct ObsCorpse {          // 24 bytes: where the body lies, once released.
   float wait_s;             // The server's stated wait before it can be taken back.
   uint8_t known;
   uint8_t same_map;
-  uint8_t pad[2];
+  uint8_t ffa;              // Of this character, not of its body: it is marked free-for-all. Was padding.
+  uint8_t pad;
 };
 
 struct ObsErrand {          // 32 bytes
@@ -101,6 +102,7 @@ struct ObsErrand {          // 32 bytes
                             // 9 trainer_list 10 learn 11 release 12 reclaim 13 spirit_healer (18 bind)
                             // 19 mail_list 20 mail_send 21 mail_take 22 mail_delete 23 mail_return 24 auction_hello
                             // 25 auction_list 26 auction_mine 27 auction_bids 28 auction_sell 29 auction_bid 30 auction_cancel
+                            // 31 gossip_select 32 taxi_ask 33 taxi_go 34 unequip 35 self_raise
   uint8_t stage;            // 0 not_sent 1 sent 2 done 3 failed 4 unknown
   uint8_t pad[2];
 };
@@ -182,7 +184,8 @@ struct ObsUnit {            // 152 bytes
   uint8_t quest_status;     // 0 none 2 low-level quest on offer 5 unfinished quest of ours 8 quest on offer 10 will pay out
   uint8_t hostile;          // Its faction is an enemy of ours. In a crowd, hostile units are listed first.
   uint8_t in_sight;         // The server's line of sight to it: 1 clear, 2 blocked, 0 unknown. Filled within 45 yards, for a recorder or an advisor.
-  uint8_t pad[5];
+  uint8_t ffa;              // Marked free-for-all: marked too, we and it are enemies whatever the faction. Was padding.
+  uint8_t pad[4];
   ObsAura auras[kUnitAuraSlots];
 };
 
@@ -284,6 +287,9 @@ enum ActionKind : uint8_t {
   kWatchSpell = 34,  // spell: put it on the bar if there is room; flags bit 0: take it off
   kCancelAura = 37,  // spell: drop one of our own auras (a form, Ice Block)
   kTaxiAsk = 98,     // guid: a flight master; shows the nodes we know (and learns his)
+  kUnequip = 100,    // guid: a piece we wear: into any free bag place
+  kRaiseSelf = 101,  // dead, not released: up by the soulstone or ankh the server holds for us
+  kWalkMode = 102,   // spell: 1 walking pace, 0 running; holds for later moves
   kTaxiGo = 99,      // guid: the flight master last asked; spell: the node to fly to
   kEmote = 97,       // spell: a text emote id (EmotesText.dbc: cheer 21, dance 34, wave 101); guid: at whom, or 0
   kDestroyItem = 40, // guid: an item we hold; param: how many of the stack (0: all). Gone for good.

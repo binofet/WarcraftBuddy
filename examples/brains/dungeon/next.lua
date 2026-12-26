@@ -17,7 +17,7 @@ function M.on_trip(party, here)
   local k = wb.kept and wb.kept()
   local d = type(k) == "table" and k.dungeon
   return memory.woke == "outside" and type(d) == "table" and d.out == true and d.instance == party.instance and d.map == here.map and
-         type(d.stop) == "number" and d.stop > 1 and d.stop <= #here.stops
+         type(d.stop) == "number" and d.stop >= 1 and d.stop <= #here.stops
 end
 
 -- Every boss down that must be there (a rare one may not be), nobody dead,
@@ -78,8 +78,10 @@ local function cleared(instances, party, key)
 end
 M.cleared = cleared
 
--- The next one: suits the lowest and the highest of us, on a side that can
--- get in, not cleared; of several the one that begins at the highest level.
+-- The next one: suits the lowest and the highest of us, not cleared. One whose
+-- door stands on the other side's land (`land`) comes after all others: it is
+-- open to us, by a long way on foot. Of several the one that begins at the
+-- highest level.
 function M.pick(obs, instances, party)
   local low, high = obs.level, obs.level
   for _, m in ipairs(obs.party or {}) do
@@ -89,9 +91,12 @@ function M.pick(obs, instances, party)
   local best
   for key, inst in pairs(instances) do
     local lv = type(inst) == "table" and inst.levels
-    if type(lv) == "table" and inst.outside and not inst.raid and low >= lv[1] and high <= lv[2] and (not inst.side or inst.side == side) and
+    if type(lv) == "table" and inst.outside and not inst.raid and low >= lv[1] and high <= lv[2] and
        not cleared(instances, party, key) then
-      if not best or lv[1] > instances[best].levels[1] or lv[1] == instances[best].levels[1] and key < best then best = key end
+      local far = inst.land ~= nil and inst.land ~= side
+      local b = best and instances[best]
+      local b_far = b and b.land ~= nil and b.land ~= side
+      if not b or b_far and not far or far == b_far and (lv[1] > b.levels[1] or lv[1] == b.levels[1] and key < best) then best = key end
     end
   end
   return best

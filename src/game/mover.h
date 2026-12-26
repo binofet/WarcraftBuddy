@@ -69,6 +69,10 @@ class Mover {
   bool jumping() const { return jump_ms_ != 0; }   // The same, in three dimensions and off the ground: a swim.
   void stop(const std::string& why = "stopped");
   void face(float orientation);
+  // Walking pace or running, as a player's key toggles it: standing or on the way, and for every
+  // later move. A new map, a blow that throws us or the server moving us sets it back to running.
+  bool walk(bool on);
+  bool walking() const { return (flags_ & 0x100u) != 0; }
   // Tells the server where we stand, unprompted. After a long teleport it
   // sends what is around the new spot only once it has heard this.
   void report();

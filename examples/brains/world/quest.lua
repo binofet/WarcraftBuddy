@@ -317,6 +317,9 @@ function M.keep(obs)
     local facts = class.item(item.entry)
     if facts and facts.class == 12 then keep[item.entry] = true end   -- quest items
   end
+  -- A warrior's one shield, for a dungeon (company.lua): with a two-hander in hand it betters nothing.
+  local company = memory.company
+  if type(company) == "table" and company.shield then keep[company.shield] = true end
   return keep
 end
 
@@ -797,7 +800,7 @@ end
 function M.reach(obs)
   local beaten = math.ceil(store().beaten or 0)
   if beaten <= 0 then return obs.level + (memory.genes and memory.genes.reach or 3) end      -- an heir's own number (genes.lua), else 3
-  return obs.level + 1 - math.min(beaten, 3)
+  return math.max(obs.level + 1 - math.min(beaten, 3), 1)      -- (nothing is under level 1: beaten twice there, it had nothing left to win against)
 end
 
 -- Whether a creature's people are friends of ours: asked once a faction in five
@@ -849,21 +852,28 @@ end
 -- one or two, higher for each one won. See M.fought.
 local function nerve(obs)
   local q = store()
-  if q.nerve_level ~= obs.level then q.nerve, q.nerve_level = math.max(q.nerve or 1, memory.genes and memory.genes.nerve or 0.9), obs.level end
+  if q.nerve_level ~= obs.level then
+    -- An heir begins with its own number, a timid one timid; anybody else with 1. A new level forgets losses up to that number.
+    local own = memory.genes and memory.genes.nerve
+    q.nerve, q.nerve_level = math.max(q.nerve or own or 1, own or 0.9), obs.level
+  end
   return q.nerve
 end
 
 function M.fought(obs, won, foes)
+  if not won and type(memory.enemy_ground) == "table" then return end      -- meant to be killed there: see M.fell
   local now = nerve(obs)
   local q = store()
+  q.won, q.lost = (q.won or 0) + (won and 1 or 0), (q.lost or 0) + (won and 0 or 1)      -- (for its record: lineage.lua)
   if won then
     q.beaten = math.max((q.beaten or 0) - 0.34, 0)
   elseif foes == 1 then
     q.beaten = math.min(math.ceil(q.beaten or 0) + 1, 3)
     wb.log("beaten by a single one: pulling up to level " .. M.reach(obs))
   end
-  if won then store().nerve = math.min(now + 0.02, 1.15)
-  elseif foes <= 2 then store().nerve = math.max(now * (memory.genes and memory.genes.wary or 0.88), 0.65) end
+  -- An heir may begin above or below these ends (genes.lua): a win never lowers it, a loss never raises it.
+  if won then store().nerve = math.max(now, math.min(now + 0.02, 1.15))
+  elseif foes <= 2 then store().nerve = math.min(now, math.max(now * (memory.genes and memory.genes.wary or 0.88), 0.65)) end
 end
 
 local function strength(obs)
@@ -881,7 +891,30 @@ local function strength(obs)
   for _, a in ipairs(obs.auras or {}) do
     if a.spell == 15007 then can = can * 0.3 break end
   end
-  return can * (0.4 + 0.6 * fit)
+  can = can * (0.4 + 0.6 * fit)
+  return can, can / nerve(obs)               -- second: with a nerve of 1, which everybody but an heir begins with
+end
+
+-- An heir passes over a creature it would have taken on with a nerve of 1: kept apart, so
+-- that a life that refuses its fights shows whether it was born so or a rule of ours holds
+-- it (the owner, 26 Dec: let genes decide). By its gene, when it would have refused with
+-- the nerve it was born with too; else by its lost fights. Each creature is counted once;
+-- one line for each kind of it at each level.
+local function said_no(obs, unit, load, can, usual)
+  local own = memory.genes and memory.genes.nerve
+  if not own then return end
+  local q = store()
+  local no = q.no or { gene = 0, losses = 0, seen = {}, told = {} }
+  q.no = no
+  if no.seen[unit.guid] then return end
+  no.seen[unit.guid] = true
+  local why = load > usual * own and "gene" or "losses"
+  no[why] = no[why] + 1
+  local key = obs.level .. ":" .. unit.entry .. ":" .. why
+  if no.told[key] then return end
+  no.told[key] = true
+  wb.log(string.format("passes over %s (%d): %.2f is more than the %.2f it dares, by %s (nerve %.2f, born with %.2f; with 1 it would dare %.2f)", unit.name or unit.entry, unit.level, load, can,
+    why == "gene" and "its gene" or "its lost fights", nerve(obs), own, usual))
 end
 
 -- A place where we died twice at this level (see M.fell).
@@ -935,8 +968,8 @@ M.deadly = deadly
 -- The creature to pull: near, and with as few others beside it as possible.
 -- Company we could not survive rules it out: there are others elsewhere.
 local function choose(obs, kinds, room)
-  local best, least
-  local can = strength(obs)
+  local best, least, no
+  local can, usual = strength(obs)
   for _, unit in ipairs(obs.units) do
     if unit.distance < 45 and kinds[unit.entry] and M.fair(obs, unit) and not deadly(obs, unit) then
       local score = unit.distance + math.max(unit.level - obs.level, 0) * 12
@@ -957,8 +990,11 @@ local function choose(obs, kinds, room)
         end
       end
       if load <= can and (not best or score < least) then best, least = unit, score end
+      if load > can and load <= usual then no = no or {} no[#no + 1] = { unit, load } end
     end
   end
+  -- Passed over for another is no refusal: only when it takes none of them.
+  for _, one in ipairs(not best and no or {}) do said_no(obs, one[1], one[2], can, usual) end
   return best
 end
 
@@ -1404,7 +1440,10 @@ end
 -- The round: of all the places all our quests point at, the nearest not
 -- visited in the last few minutes. Kept until reached.
 -- Where we died: after two deaths around a place it waits until we have grown.
+-- On a way over enemy ground (dungeon/enemy_ground.lua) we go to be killed: such a
+-- death says nothing of the place, the creature or our strength.
 function M.fell(obs, mob, by_players)
+  if type(memory.enemy_ground) == "table" then return end
   local q = store()
   local trip = q.trip
   if trip and trip.map == obs.map then
@@ -1796,13 +1835,43 @@ local function way_passes(obs, goal)
 end
 M.way_passes = way_passes   -- for dev/brain-checks/trip.lua
 
+-- Where a hand-in trip came to its end with no way on, short of the taker (Dunhil, 33:
+-- three times in ninety minutes up the same spur by Thunder Bluff, 1,027 yd short, for
+-- three takers near each other, and home by the hearthstone each time, 26 Dec). At the
+-- same level no trip is begun again to that taker, or to one nearer to it than the
+-- spur was, while we stand nearer to the spur or to where that trip began than to the
+-- taker: from its far side the way is another. A new level opens other ways too.
+local function off_xy(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
+local function ended_short(obs, q, map, x, y)
+  local list = type(q.short_ends) == "table" and q.short_ends or {}
+  for _, e in ipairs(list) do
+    if e.map == map and map == obs.map and e.level == obs.level and off_xy(x, y, e.gx, e.gy) < off_xy(e.x, e.y, e.gx, e.gy) and
+       off_xy(x, y, e.gx, e.gy) < off_xy(x, y, e.x, e.y) and
+       math.min(off_xy(obs.x, obs.y, e.x, e.y), off_xy(obs.x, obs.y, e.fx, e.fy)) < off_xy(obs.x, obs.y, e.gx, e.gy) then return true end
+  end
+  return false
+end
+M.ended_short = ended_short
+local function mark_short(obs, q, trip)
+  local from = trip.from
+  if type(from) ~= "table" or off_xy(obs.x, obs.y, trip.x, trip.y) >= off_xy(from.x, from.y, trip.x, trip.y) then return end      -- it led nowhere yet
+  local list = {}
+  for _, e in ipairs(type(q.short_ends) == "table" and q.short_ends or {}) do
+    if e.level == obs.level and not (e.map == trip.map and e.gx == trip.x and e.gy == trip.y) then list[#list + 1] = e end
+  end
+  list[#list + 1] = { map = trip.map, x = obs.x, y = obs.y, gx = trip.x, gy = trip.y, fx = from.x, fy = from.y, level = obs.level }
+  q.short_ends = list
+  wb.log(string.format("the way to %.0f %.0f ended at %.0f %.0f %.0f, %.0f yd short: not again at this level from this side", trip.x, trip.y, obs.x, obs.y, obs.z or 0,
+                       off_xy(obs.x, obs.y, trip.x, trip.y)))
+end
+
 local function begin_trip(obs, q, goal, d)
   local ids = trip_quests(obs, goal.map, goal.x, goal.y)
   if #ids == 0 then ids = { goal.quest } end
   local spot = ender_spot(obs, ids, goal.x, goal.y)
   if spot then goal.x, goal.y, goal.z = spot.x, spot.y, spot.z or goal.z end
   local key = trip_key(goal.map, goal.x, goal.y)
-  q.trip = { map = goal.map, x = goal.x, y = goal.y, z = goal.z, key = key, quests = ids, at = obs.tick, deaths = {} }
+  q.trip = { map = goal.map, x = goal.x, y = goal.y, z = goal.z, key = key, quests = ids, at = obs.tick, deaths = {}, from = { x = obs.x, y = obs.y } }
   wb.log(string.format("hand-in trip begun to %.0f %.0f for quests %s: %.0f yd", goal.x, goal.y, table.concat(ids, ", "), d))
   local peers = 0
   for peer in pairs(memory.band and memory.band.ours or {}) do
@@ -1822,11 +1891,11 @@ local function answer_calls(obs, q)
     if obs.tick - c.seen > 240 or obs.tick < c.seen then q.calls[peer] = nil
     elseif c.map == obs.map and not q.trip and math.sqrt((c.cx - obs.x) ^ 2 + (c.cy - obs.y) ^ 2) < TRIP_CALL then
       local mine = trip_quests(obs, c.map, c.x, c.y)
-      if #mine > 0 then
+      if #mine > 0 and not (q.short_ends and M.ended_short(obs, q, c.map, c.x, c.y)) then
         -- The call names no height; the taker's own is known here as well. Without
         -- it one far below the place finds no way there at once (25 Dec).
         local spot = ender_spot(obs, mine, c.x, c.y)
-        q.trip = { map = c.map, x = c.x, y = c.y, z = spot and spot.z, key = trip_key(c.map, c.x, c.y), quests = mine, at = obs.tick, deaths = {},
+        q.trip = { map = c.map, x = c.x, y = c.y, z = spot and spot.z, key = trip_key(c.map, c.x, c.y), quests = mine, at = obs.tick, deaths = {}, from = { x = obs.x, y = obs.y },
                    meet = { x = c.cx, y = c.cy }, leader = peer }
         q.goal = nil
         wb.tell(peer, JOIN .. " " .. table.concat(mine, ","))
@@ -1990,7 +2059,7 @@ local function round(obs, go)
           -- nearer to do it is taken, not waited on (Duntok, 28, 23 Dec: two
           -- finished quests held a whole hour while it fought for xp).
           local off = q.trip_off and q.trip_off[trip_key(map, x, y)]
-          if quest.complete and d > TRIP_FROM and off and obs.tick < off then return end
+          if quest.complete and d > TRIP_FROM and (off and obs.tick < off or q.short_ends and M.ended_short(obs, q, map, x, y)) then return end
           if quest.complete and d > 2000 then
             -- Up to 8,000 when it is flown: Westfall to Ironforge is 5,700, and
             -- 279 newcomers held a hand-in there (Muradin, 25 Dec).
@@ -2184,6 +2253,7 @@ local function round(obs, go)
     q.trip_off[trip.key] = obs.tick + 14400
     wb.log(string.format("hand-in trip to %.0f %.0f given up for an hour: %s", trip.x, trip.y,
                          hot and "travel's judge refused the way" or state == "stuck" and "no way on" or tostring(state)))
+    if state == "stuck" and not hot then mark_short(obs, q, trip) end
     q.trip = nil
   end
   if goal.distant and state ~= "there" then far_off(obs, q, goal, "no way on") end
@@ -3040,6 +3110,81 @@ local function search_near(obs, q, id)
     wb.log(string.format("not searching for quest %d from here: taken %.0f yd off", id, apart(from, obs)))
   end
   return false
+end
+
+-- Inside a dungeon, for one of a party of five (dungeon/chance.lua, chance.inside): a
+-- plant or a chest of a quest of ours, or who takes one, close by. The other four wait
+-- meanwhile, so only what is near on foot, on our level, and with nothing hostile about
+-- it or beside the way to it (as dungeon/on_way.lua measures it for the tank). True while at it; asked between fights only, a minute at a time.
+local ASIDE, ASIDE_WALK, ASIDE_HIGH, ASIDE_CLEAR = 30, 45, 8, 20      -- yards: in a line, on foot, up or down, and from it to the nearest foe
+local ASIDE_SIDE, ASIDE_FLOOR = 12, 6      -- yards from a foe to any piece of the way, and over or under it: another floor
+local function beside_way(obs, points)
+  local last, near = 1, nil
+  for i = 2, #points do                    -- (what is walked already is behind us)
+    local a, b = points[i - 1], points[i]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local l2 = dx * dx + dy * dy
+    local t = l2 > 0 and math.max(0, math.min(1, ((obs.x - a[1]) * dx + (obs.y - a[2]) * dy) / l2)) or 0
+    local d = (obs.x - a[1] - t * dx) ^ 2 + (obs.y - a[2] - t * dy) ^ 2
+    if not near or d < near then near, last = d, i end
+  end
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and u.x then
+      local px, py, pz = obs.x, obs.y, obs.z
+      for i = last, #points do
+        local b = points[i]
+        local dx, dy = b[1] - px, b[2] - py
+        local l2 = dx * dx + dy * dy
+        local t = l2 > 0 and math.max(0, math.min(1, ((u.x - px) * dx + (u.y - py) * dy) / l2)) or 0
+        if math.abs((u.z or pz) - pz - t * (b[3] - pz)) <= ASIDE_FLOOR and
+           (u.x - px - t * dx) ^ 2 + (u.y - py - t * dy) ^ 2 <= ASIDE_SIDE ^ 2 then return true end
+        px, py, pz = b[1], b[2], b[3]
+      end
+    end
+  end
+  return false
+end
+local function aside(obs, q, thing)
+  if not thing.x or not thing.y or (thing.distance or 99) > ASIDE or math.abs((thing.z or obs.z) - obs.z) > ASIDE_HIGH then return false end
+  local off = q.aside_off[thing.guid]
+  if off and obs.tick < off and off - obs.tick <= 2400 then return false end
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and u.guid ~= thing.guid and u.x and apart(u, thing) < ASIDE_CLEAR then return false end
+  end
+  if (thing.distance or 99) <= 4 then return true end
+  local known = q.aside_way
+  if q.aside_to == thing.guid and known and known.guid == thing.guid then return not beside_way(obs, known.points) end
+  local way, no = wb.path(thing.x, thing.y, thing.z or obs.z)
+  if not way then
+    if not (no and string.find(no, "planning", 1, true)) then q.aside_off[thing.guid] = obs.tick + 2400 end
+    return false
+  end
+  if way.partial or (way.length or 0) > ASIDE_WALK then q.aside_off[thing.guid] = obs.tick + 2400 return false end
+  local points = { { obs.x, obs.y, obs.z } }      -- (the way's own points need not begin where we stand)
+  for _, p in ipairs(way.points or {}) do points[#points + 1] = p end
+  if #points < 2 or beside_way(obs, points) then return false end
+  q.aside_way = { guid = thing.guid, points = points }
+  return true
+end
+function M.inside(obs)
+  local q = store()
+  settle(obs, q)
+  q.aside_off = type(q.aside_off) == "table" and q.aside_off or {}
+  local near = setmetatable({ objects = {}, units = {} }, { __index = obs })
+  for _, o in ipairs(obs.objects or {}) do
+    if (o.type == 2 or o.marked and o.ready) and aside(obs, q, o) then near.objects[#near.objects + 1] = o end
+  end
+  for _, u in ipairs(obs.units or {}) do
+    if (u.quest == "reward" or u.quest == "offer") and not u.hostile and aside(obs, q, u) then near.units[#near.units + 1] = u end
+  end
+  local at = (#near.objects > 0 or #near.units > 0) and (talk(near) or gather(near)) or false
+  if at then
+    local thing = near.objects[1] or near.units[1]
+    if q.aside_said ~= thing.guid then q.aside_said = thing.guid wb.log("aside for " .. (thing.name or "a quest's thing") .. string.format(", %.0f yd", thing.distance or 0)) end
+  end
+  if not at and q.aside_to and obs.moving then wb.stop() end      -- something came by: not on toward it
+  q.aside_to = at and q.toward or nil
+  return at and true or false
 end
 
 function M.step(obs, go)

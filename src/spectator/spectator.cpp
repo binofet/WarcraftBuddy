@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstring>
 
+#include "net/opcodes.h"
 #include "base/log.h"
 #include "game/update_fields.h"
 
@@ -255,13 +256,85 @@ std::vector<Bytes> Spectator::snapshot(uint32_t seq) const {
   return out;
 }
 
+Bytes spectate::rest_of_flight(const Entity& e, uint64_t now_ms) {
+  constexpr uint32_t kFlying = 0x2000, kCatmullRom = 0x40000;
+  const Spline& s = e.spline;
+  if (!s.active(now_ms) || s.path.size() < 2 || now_ms < s.start_ms || !(s.flags & (kFlying | kCatmullRom))) return {};
+  auto length = [&](size_t i) { return distance(s.path[i - 1], s.path[i]); };
+  float total = 0;
+  for (size_t i = 1; i < s.path.size(); ++i) total += length(i);
+  float flown = total * static_cast<float>(now_ms - s.start_ms) / static_cast<float>(s.duration_ms);
+  size_t next = 1;   // The first point still ahead.
+  while (next + 1 < s.path.size() && flown >= length(next)) flown -= length(next++);
+  auto points = static_cast<uint32_t>(s.path.size() - next);
+  auto vec3 = [](Writer& w, const Vec3& p) { w.f32(p.x).f32(p.y).f32(p.z); };
+  Writer w;
+  size_t mask = w.data().size();
+  w.u8(0);
+  for (int i = 0; i < 8; ++i)
+    if (auto byte = static_cast<uint8_t>(e.guid >> (8 * i))) {
+      w.data()[mask] |= static_cast<uint8_t>(1u << i);
+      w.u8(byte);
+    }
+  w.u8(0);
+  vec3(w, e.position_at(now_ms));
+  w.u32(s.id).u8(0);
+  w.u32(points > 1 ? s.flags & (kFlying | kCatmullRom) : kFlying);   // No curve through a single point.
+  w.u32(static_cast<uint32_t>(s.start_ms + s.duration_ms - now_ms)).u32(points);
+  for (size_t i = next; i < s.path.size(); ++i) vec3(w, s.path[i]);
+  return std::move(w.data());
+}
+
+// Somebody already in the air: the server tells the path once, at take-off, and nothing more until the
+// landing. Who joins in between gets the rest of it.
+void Spectator::tell_flight() {
+  uint64_t now = Loop::clock_ms();
+  if (const Entity* self = world_.find(guid_))
+    if (Bytes rest = spectate::rest_of_flight(*self, now); !rest.empty()) packet(0, op::SMSG_MONSTER_MOVE, rest, now);
+}
+
+std::vector<uint32_t> spectate::items_named(uint16_t opcode, ByteView body) {
+  std::vector<uint32_t> out;
+  auto at = [&](size_t offset) {
+    Reader r(body);
+    r.skip(offset);
+    uint32_t item = r.u32();
+    if (r.ok() && item) out.push_back(item);
+  };
+  switch (opcode) {
+    case op::SMSG_LOOT_RESPONSE:   // Guid, kind u8, money u32, count u8; then 22 bytes each: slot u8, item u32, ...
+      if (body.size() > 13)
+        for (size_t i = 0; i < body[13]; ++i) at(14 + 22 * i + 1);
+      break;
+    case op::SMSG_LOOT_START_ROLL: at(16); break;
+    case op::SMSG_LOOT_ROLL: at(20); break;
+    case op::SMSG_LOOT_ROLL_WON:
+    case op::SMSG_LOOT_ALL_PASSED: at(12); break;
+    case op::SMSG_ITEM_PUSH_RESULT: at(25); break;
+    case op::SMSG_MESSAGECHAT: {   // "|Hitem:2318:0:..."
+      std::string_view text(reinterpret_cast<const char*>(body.data()), body.size());
+      constexpr std::string_view link = "|Hitem:";
+      for (size_t p = text.find(link); p != text.npos; p = text.find(link, p + 1)) {
+        uint64_t item = 0;
+        for (size_t i = p + link.size(); i < text.size() && text[i] >= '0' && text[i] <= '9' && item < 0xffffffffull; ++i)
+          item = item * 10 + static_cast<uint64_t>(text[i] - '0');
+        if (item && item <= 0xffffffffull) out.push_back(static_cast<uint32_t>(item));
+      }
+      break;
+    }
+  }
+  return out;
+}
+
 void Spectator::subscribe(const std::string& socket_path, bool packets) {
   flush();  // What is buffered describes changes the snapshot will already contain.
   unsubscribe(socket_path);
+  packet_joins_ += packets;
   Subscriber subscriber{socket_path, packets};
   for (const Bytes& batch : snapshot(next_seq_[packets ? 1 : 0]))
     if (!deliver(subscriber, batch)) return;
   subscribers_.push_back(std::move(subscriber));
+  if (packets) tell_flight();
 }
 
 bool Spectator::unsubscribe(const std::string& socket_path) {
@@ -280,9 +353,11 @@ bool Spectator::record(const std::string& file, std::string* error, bool packets
   if (file_ < 0) return *error = strf("%s: %s", file.c_str(), strerror(errno)), false;
   file_path_ = file;
   file_packets_ = packets;
+  packet_joins_ += packets;
   file_bytes_ = 8;
   if (write(file_, kFileMagic, 8) != 8) return *error = strerror(errno), stop_recording(), false;
   for (const Bytes& batch : snapshot(next_seq_[packets ? 1 : 0])) write_file(batch);
+  if (packets && file_ >= 0) tell_flight();
   return file_ >= 0;
 }
 

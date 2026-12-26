@@ -242,6 +242,16 @@ static void test_world() {
   CHECK(world.apply_monster_move(stop, 3000));
   CHECK(world.find(wolf)->position_at(9000).x == 15);
 
+  // It walks on, and jumps to another place in the middle of it (Archmage Arugal): it stands there, whatever
+  // flags of the walk the message still carries.
+  CHECK(world.apply_monster_move(m, 3010) && world.find(wolf)->spline.active(3020));
+  Writer jump;
+  packed(jump, wolf);
+  jump.u32(0x08000001).u16(0).u32(3050).f32(15).f32(21).f32(30).f32(1.5f).u32(0);
+  CHECK(world.apply_player_move(jump, 3050, true));
+  e = world.find(wolf);
+  CHECK(!e->spline.active(3060) && e->position_at(9000).x == 15 && e->position_at(9000).y == 21 && e->move_flags == 0);
+
   // Truncated input is refused without disturbing what is known.
   Bytes cut(w.data().begin(), w.data().begin() + 40);
   CHECK(!world.apply_update(cut, false, 3100, &error));
@@ -415,6 +425,29 @@ static void test_mover() {
   CHECK(read_movement_info(r, &info) && r.done());
   CHECK(info.flags == 0 && info.time == 1234 && info.position.x == 20 && info.position.y == 10);
 
+  // Walking pace, taken up on the way: the ground covered so far was run, the rest is walked.
+  sent.clear(), bodies.clear();
+  mover.place(7, {0, 0, 0}, 0);
+  mover.set_speed(kRun, 100), mover.set_speed(kWalk, 10);
+  CHECK(!mover.walking() && mover.follow({{0, 0, 0}, {40, 0, 0}}));
+  float turned = 0, later = 0;
+  loop.after(100, [&] { CHECK(mover.walk(true) && mover.walk(true)); turned = mover.position().x; });
+  loop.after(300, [&] { later = mover.position().x; loop.stop(); });
+  loop.run();
+  CHECK(turned > 7 && later - turned > 1 && later - turned < 5);
+  CHECK(std::count(sent.begin(), sent.end(), op::MSG_MOVE_SET_WALK_MODE) == 1);
+  mover.stop();
+  CHECK(mover.walking());   // Standing still, too.
+  Reader pace(bodies.back());
+  pace.packed_guid();
+  MovementInfo slow;
+  CHECK(read_movement_info(pace, &slow) && slow.flags == moveflag::kWalking);
+  CHECK(mover.walk(false) && !mover.walking() && sent.back() == op::MSG_MOVE_SET_RUN_MODE);
+  mover.walk(true);
+  mover.place(7, {0, 0, 0}, 0, true);
+  CHECK(!mover.walking());  // Another map: nobody walks into a match.
+  mover.place(7, {20, 10, 5}, 0);
+
   // A stop mid-run reports where we actually got to.
   sent.clear();
   mover.set_speed(kRun, 10);
@@ -491,6 +524,15 @@ static void test_caster() {
   Writer book;
   book.u8(0).u16(2).u32(635).u16(0).u32(21084).u16(0).u16(0);
   CHECK(caster.handle(op::SMSG_INITIAL_SPELLS, book, 0));
+  {   // A new rank in place of the old: as many spells as before, and yet another book.
+    size_t n = caster.known().size();
+    uint32_t old = *caster.known().begin(), times = caster.replaced();
+    Writer up, down;
+    up.u32(old), up.u32(900001);
+    down.u32(900001), down.u32(old);
+    CHECK(caster.handle(op::SMSG_SUPERCEDED_SPELL, up, 0) && caster.known().size() == n && !caster.knows(old) && caster.replaced() == times + 1);
+    CHECK(caster.handle(op::SMSG_SUPERCEDED_SPELL, down, 0) && caster.knows(old) && !caster.knows(900001));
+  }
   CHECK(caster.knows(635) && caster.knows(21084) && !caster.knows(78));
 
   // Three presses of the same spell in a row: three packets, three identities.
@@ -1150,6 +1192,52 @@ static void test_party() {
   build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
   CHECK(!shown(last) && shown(wolf));
 
+  // Free-for-all: only where both carry the mark is one of any side an enemy,
+  // never one of our own group, and it is shown before twenty-four others.
+  auto set_mark = [&](uint64_t guid, uint32_t bytes) {
+    static_assert(field::UNIT_BYTES_2 >= 96 && field::UNIT_BYTES_2 < 128);
+    Writer w;
+    w.u32(1).u8(0);
+    packed(w, guid);
+    w.u8(4).u32(0).u32(0).u32(0).u32(1u << (field::UNIT_BYTES_2 - 96)).u32(bytes);
+    std::string why;
+    CHECK(world.apply_update(w, false, 2000, &why));
+  };
+  auto set_owner = [&](uint64_t guid, uint64_t owner) {
+    static_assert(field::UNIT_SUMMONED_BY < 31);
+    Writer w;
+    w.u32(1).u8(0);
+    packed(w, guid);
+    w.u8(1).u32(3u << field::UNIT_SUMMONED_BY).u64(owner);
+    std::string why;
+    CHECK(world.apply_update(w, false, 2000, &why));
+  };
+  auto seen = [&](uint64_t guid) -> const ObsUnit* {
+    for (int i = 0; i < o.unit_count; ++i)
+      if (o.units[i].guid == guid) return &o.units[i];
+    return nullptr;
+  };
+  auto look = [&] { build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o); };
+  set_owner(last, 0x777);
+  set_mark(last, 0x400);
+  set_mark(healer, 0x400);
+  look();
+  CHECK(!o.corpse.ffa && !seen(last));             // It alone is marked: as ever.
+  set_mark(me, 0x400);
+  look();
+  CHECK(o.corpse.ffa && o.units[0].guid == last && o.units[0].hostile && o.units[0].ffa && o.unit_count == kUnitSlots);
+  CHECK(seen(healer) && seen(healer)->ffa && !seen(healer)->hostile);
+  set_owner(last, me);
+  look();
+  CHECK(!seen(last) || !seen(last)->hostile);      // Our own pet carries the mark, too.
+  set_owner(last, healer);
+  look();
+  CHECK(!seen(last) || !seen(last)->hostile);
+  set_owner(last, 0);
+  set_mark(last, 0), set_mark(healer, 0), set_mark(me, 0);
+  look();
+  CHECK(!o.corpse.ffa && !seen(last) && seen(wolf));
+
   // Lua sees the party, answers an invitation, and tells its members.
   std::string dir = strf("/tmp/wb-selftest-party-%d", getpid()), error;
   mkdir(dir.c_str(), 0700);
@@ -1540,6 +1628,17 @@ static void test_items_and_quests() {
   errands.poll(350);
   CHECK(last().stage == Stage::done);
 
+  // Taking off: only what is worn; done when seen in a bag, failed when refused.
+  before = sent.size();
+  errands.unequip(pelt, 360);
+  CHECK(sent.size() == before && last().stage == Stage::not_sent && last().note == "not worn");
+  uint8_t sword_slot = holdings(world, me).find(sword_guid)->slot;
+  errands.unequip(sword_guid, 370);
+  CHECK(sent.back().opcode == op::CMSG_AUTOSTORE_BAG_ITEM && sent.back().body == Bytes({255, sword_slot, 0}) && last().pending());
+  Writer full;
+  full.u8(50).u64(sword_guid).u64(0).u8(0);
+  CHECK(errands.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, full, 380) && last().stage == Stage::failed && last().code == 50);
+
   // Vendors: nothing can be sold or bought before a list has arrived.
   errands.sell(pelt, 0, 400);
   CHECK(last().stage == Stage::not_sent);
@@ -1700,6 +1799,16 @@ static void test_items_and_quests() {
   // body is back when it is seen alive and no longer one.
   CHECK(change_object(world, me, {{field::UNIT_HEALTH, 0}}));
   CHECK(!errands.ghost());
+  // A soulstone: the server names its spell on our body, and it brings us back without a release.
+  CHECK(errands.self_raise() == 0);
+  CHECK(change_object(world, me, {{field::PLAYER_SELF_RES_SPELL, 3026}}));
+  CHECK(errands.self_raise() == 3026);
+  errands.raise_self(15900);
+  CHECK(sent.back().opcode == op::CMSG_SELF_RES && last().pending() && last().arg == 3026);
+  CHECK(change_object(world, me, {{field::UNIT_HEALTH, 400}, {field::PLAYER_SELF_RES_SPELL, 0}}));
+  errands.poll(15950);
+  CHECK(last().stage == Stage::done && errands.self_raise() == 0);
+  CHECK(change_object(world, me, {{field::UNIT_HEALTH, 0}}));
   errands.release(16000);
   CHECK(sent.back().opcode == op::CMSG_REPOP_REQUEST && last().pending());
   CHECK(change_object(world, me, {{field::UNIT_HEALTH, 1}, {field::PLAYER_FLAGS, 0x10}}));
@@ -1801,6 +1910,15 @@ static void test_items_and_quests() {
   CHECK(cast_sent.back().opcode == op::CMSG_USE_ITEM && cast_sent.back().body[20] == 0x02);
   CHECK(caster.fail_item(potion, 38, 21050) && caster.presses().back().stage == Press::Stage::failed &&
         caster.presses().back().item_error == 38 && !caster.fail_item(potion, 38, 21060));
+  SpellTarget on_ground;   // A feast put down on a spot: the ground's mask and three coordinates after "not on a transport".
+  on_ground.has_destination = true;
+  on_ground.destination = {1.5f, 2.5f, 3.5f};
+  caster.press_item(255, 4, potion, 439, 20700, 0, on_ground);
+  {
+    Reader r(cast_sent.back().body);
+    r.skip(20);
+    CHECK(r.u32() == 0x40 && r.u8() == 0 && r.f32() == 1.5f && r.f32() == 2.5f && r.f32() == 3.5f && r.ok() && r.remaining() == 0);
+  }
 
   // All of it reaches the brain.
   Loop loop;
@@ -1885,7 +2003,8 @@ static void test_post() {
   const uint64_t box = 0xF110000000000123ull, npc = 0xF130000000002211ull;
   const uint64_t ore = 0x4000000000000a01ull, bar = 0x4000000000000a02ull, friend_guid = 0x99;
   CHECK(std::string(errand_kind_name(Errand::Kind::mail_list)) == "mail_list" &&
-        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" && kErrandKinds == 34 &&
+        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" &&
+        std::string(errand_kind_name(static_cast<Errand::Kind>(kErrandKinds - 1))) == "self_raise" &&
         std::string(errand_kind_name(static_cast<Errand::Kind>(200))) == "none");
 
   // --- Mail. Nothing can be taken before a list has arrived.
@@ -2328,7 +2447,52 @@ static void test_spell_data() {
 
 // A consumer that takes a snapshot and then follows the stream ends up with
 // the same entities as the world model it is watching.
+// A camera that joins in mid-air gets the rest of the path, not the whole and not a hop.
+static void test_rest_of_flight() {
+  Entity e;
+  e.guid = 0x0600000000000223ull;
+  e.has_position = true;
+  CHECK(spectate::rest_of_flight(e, 1000).empty());   // On the ground.
+  e.spline.id = 7;
+  e.spline.flags = 0x42000;
+  e.spline.start_ms = 1000;
+  e.spline.duration_ms = 3000;
+  e.spline.path = {{0, 0, 50}, {100, 0, 50}, {100, 100, 50}, {100, 200, 50}};
+  Bytes rest = spectate::rest_of_flight(e, 2500);   // Halfway: 50 yards into the second leg.
+  Reader r(rest);
+  CHECK(r.packed_guid() == e.guid && r.u8() == 0);
+  float x = r.f32(), y = r.f32(), z = r.f32();
+  CHECK(std::fabs(x - 100) < 0.1f && std::fabs(y - 50) < 0.1f && z == 50);
+  CHECK(r.u32() == 7 && r.u8() == 0 && r.u32() == 0x42000 && r.u32() == 1500 && r.u32() == 2);
+  CHECK(r.f32() == 100 && r.f32() == 100 && r.f32() == 50 && r.f32() == 100 && r.f32() == 200 && r.f32() == 50);
+  CHECK(r.ok() && r.remaining() == 0);
+  Bytes last = spectate::rest_of_flight(e, 3900);   // One point ahead: straight there, still flying.
+  Reader q(last);
+  q.packed_guid();
+  q.skip(1 + 12 + 4 + 1);
+  CHECK(q.u32() == 0x2000 && q.u32() == 100 && q.u32() == 1);
+  CHECK(spectate::rest_of_flight(e, 4000).empty());   // Landed.
+  e.spline.flags = 0;
+  CHECK(spectate::rest_of_flight(e, 2500).empty());   // A walk or a fear on the ground is none.
+}
+
 static void test_spectator() {
+  {   // The items packets name, each in its own place.
+    Writer window, start, won, push, chat;
+    window.u64(1).u8(1).u32(50).u8(2);
+    for (uint32_t item : {2318u, 7718u}) window.u8(0).u32(item).u32(1).u32(0).u32(0).u32(0).u8(0);
+    CHECK((spectate::items_named(op::SMSG_LOOT_RESPONSE, window) == std::vector<uint32_t>{2318, 7718}));
+    start.u64(1).u32(189).u32(0).u32(7717).u32(0);
+    CHECK((spectate::items_named(op::SMSG_LOOT_START_ROLL, start) == std::vector<uint32_t>{7717}));
+    won.u64(1).u32(0).u32(7717).u32(0);
+    CHECK((spectate::items_named(op::SMSG_LOOT_ROLL_WON, won) == std::vector<uint32_t>{7717}));
+    push.u64(1).u32(0).u32(0).u32(1).u8(255).u32(23).u32(7717).u32(0);
+    CHECK((spectate::items_named(op::SMSG_ITEM_PUSH_RESULT, push) == std::vector<uint32_t>{7717}));
+    std::string line = "|cff0070dd|Hitem:7717:0:0|h[Ravager]|h|r and |Hitem:2318:0|h[Light Leather]|h";
+    chat.bytes(ByteView(reinterpret_cast<const uint8_t*>(line.data()), line.size()));
+    CHECK((spectate::items_named(op::SMSG_MESSAGECHAT, chat) == std::vector<uint32_t>{7717, 2318}));
+    CHECK(spectate::items_named(op::SMSG_LOOT_ROLL, Bytes{1, 2, 3}).empty());   // Cut short: nothing.
+  }
   const uint64_t me = 7, wolf = 0xF130000123000001ull, bear = 0xF130000123000002ull;
   std::string dir = strf("/tmp/wb-selftest-spec-%d", getpid());
   Loop loop;
@@ -3030,6 +3194,28 @@ static void test_all_items() {
   rmdir(dir.c_str());
 }
 
+// The height a body stands at: no up and down from one step to the next where the mesh and the
+// terrain are a yard apart (three steps of Duntok's, 26 Dec 2026: 185.6, 186.9, 185.7).
+static void test_standing_height() {
+  const char* nav = getenv("WB_NAV_DIR");
+  struct stat st;
+  if (!nav || !*nav || stat((std::string(nav) + "/../vmaps/001.vmtree").c_str(), &st) != 0) return;
+  std::string data = std::string(nav) + "/..";
+  NavMap mesh(nav, 1);
+  Vec3 steps[3] = {{1280.89f, 748.21f, 185.63f}, {1280.57f, 748.58f, 186.88f}, {1279.87f, 748.63f, 185.72f}};
+  float at[3];
+  for (int i = 0; i < 3; ++i) {
+    mesh.load(steps[i]);
+    CHECK(mesh.ground(&steps[i], 3.0f));
+    at[i] = standing_height(data, 1, steps[i].x, steps[i].y, steps[i].z, 3.0f);
+  }
+  CHECK(std::fabs(at[1] - at[0]) < 0.6f && std::fabs(at[2] - at[1]) < 0.6f);
+  // Where nothing is near, the mesh's word stands.
+  CHECK(standing_height(data, 1, 1280.89f, 748.21f, 500.0f, 3.0f) == 500.0f);
+  float none;
+  CHECK(!surface(data, 1, 1280.89f, 748.21f, 500.0f, 3.0f, true, &none));
+}
+
 // The server's line of sight over its own vmaps, between the heights it uses. Needs the
 // realm's data: vmaps/ beside the mmaps WB_NAV_DIR names, and WB_DBC_DIR.
 static void test_sight() {
@@ -3598,6 +3784,7 @@ int main() {
   test_spell_data();
   test_taxi();
   test_transports();
+  test_rest_of_flight();
   test_spectator();
   test_path_from();
   test_recorder();
@@ -3606,6 +3793,7 @@ int main() {
   test_outdoors();
   test_all_items();
   test_sight();
+  test_standing_height();
   test_example_policies_compile();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
   unlink(clock_file.c_str());

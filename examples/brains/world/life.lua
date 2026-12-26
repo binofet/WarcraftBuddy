@@ -18,6 +18,9 @@ local quest = include("quest")
 local pvp = include("pvp")
 local band = include("band")
 local company = include("company")
+-- In a dungeon with four more: a quest's plant or a hand-in close by (quest.lua).
+-- Set here, at the load, so that a run taken up again after a restart has it too.
+include("dungeon/chance").inside = function(obs) return include("quest").inside(obs) end
 local errands = include("errands")
 local mount = include("mount")
 errands.put_by = mount.put_by      -- riding and a mount before other buying
@@ -754,6 +757,8 @@ local function leave_by_orb(obs, side, walk)
   return false
 end
 
+-- The end of the Deeprun tunnel to go in at for a town; nil when it is not on the way there.
+local function beyond(obs, hub) return travel.by_tunnel and travel.by_tunnel(obs, hub) or nil end
 -- To a town by its way point, when it has one and we are not yet near it:
 -- passed once, straight on from there.
 local function to_town(obs, hub)
@@ -761,6 +766,7 @@ local function to_town(obs, hub)
   s.via = s.via or {}
   local v = hub.via
   local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
+  if beyond(obs, hub) then s.through = hub.name elseif s.through ~= hub.name then s.through = nil end
   if v and v.map == obs.map and d > 1000 and s.via[hub.name] ~= obs.map then
     if walk(obs, v, 25) == "going" then return "going" end
     s.via[hub.name] = obs.map      -- There, or no way to it: straight on.
@@ -1056,7 +1062,7 @@ local function flee(obs, side)
   -- One player four or more levels over us is reason enough, from the first
   -- hit: the sum above lets a single 70 on a 36 through, and residents so
   -- caught fought and were dead in a median 17 s (Jaina, Thrall, 23 Dec).
-  local outclassed = top >= obs.level + 4 or (ill and foes > 0)
+  local outclassed = top >= obs.level + pvp.OVER or (ill and foes > 0)
   -- Caught short by a player: struck while low on mana (a mana user under
   -- 30%), under half health, or sitting to eat or drink. Judged in the first
   -- two seconds of their being on us, then held twenty seconds. Jaina, via
@@ -1069,11 +1075,8 @@ local function flee(obs, side)
   else
     s.player_on = s.player_on or obs.tick
     if obs.tick - s.player_on <= 8 and not (s.short_until and obs.tick < s.short_until) then
-      local hp = obs.health and obs.max_health and obs.max_health > 0 and obs.health / obs.max_health or 1
-      local mana = obs.power_type == 0 and obs.max_power and obs.max_power > 0 and obs.power / obs.max_power or 1
       local resting = memory.errands and type(memory.errands.resting) == "table"
-      local why = resting and "caught resting" or mana < 0.3 and string.format("mana %.0f%%", mana * 100)
-                  or hp < 0.5 and string.format("health %.0f%%", hp * 100)
+      local why = resting and "caught resting" or pvp.low(obs)
       if why then
         s.short_until = obs.tick + 80
         wb.log(string.format("caught short by a player (level %d): %s", top, why))
@@ -1473,7 +1476,8 @@ local function ride_away(obs, side)
 end
 
 -- The "ride [map]" input: a ride now, to that map (default: the other end of
--- the first route from here), for a watched first ride. Returns what it did.
+-- the first route from here), or to the dock nearest a place { map, x, y }, for a
+-- watched first ride. Returns what it did.
 function M.ride_now(obs, to_map)
   local ride = include("ride")
   if not obs then return "no observation yet" end
@@ -1485,8 +1489,9 @@ function M.ride_now(obs, to_map)
     end
   end
   local route = to_map and ride.route(obs, to_map, true)     -- an order may try an unproven route
-  if not route then return "no route from map " .. tostring(obs.map) .. " to " .. tostring(to_map) end
+  if not route then return "no route from map " .. tostring(obs.map) .. " to " .. (type(to_map) == "table" and string.format("%d %.0f %.0f", to_map.map, to_map.x, to_map.y) or tostring(to_map)) end
   memory.ride, memory.life.ride = nil, route
+  memory.life.landed = nil                   -- just off another ride: this one first, not the walk to town
   wb.log("asked to ride: to the " .. route.name .. ", from " .. route.from.at)
   return "riding the " .. route.name
 end
@@ -1688,6 +1693,46 @@ M.leave_by_orb = leave_by_orb   -- for dev/brain-checks/orb.lua
 -- through ground of 35 before it, went thousands of yards off to hunt between,
 -- and gained nothing in an hour (25 Dec).
 local HOT_HUB = 57600
+-- A town beyond the Deeprun tunnel whose way from the far door is over ground too high for us:
+-- not gone through for again at this level. Rezshan and Narmik (5) went twice for Kharanos and
+-- were refused at Ironforge both times, some 24 minutes of their first hour (26 Dec).
+-- hot_across: town -> the level we had. It closes the crossing only: on that side already, the
+-- town is judged as any other.
+local function shut_beyond(obs, hub)
+  local h = type(memory.life.hot_across) == "table" and memory.life.hot_across[hub.name]
+  return type(h) == "number" and obs.level <= h and beyond(obs, hub) ~= nil
+end
+local function shut(obs, hub, why)
+  local L = memory.life
+  L.hot_across = type(L.hot_across) == "table" and L.hot_across or {}
+  L.hot_across[hub.name] = obs.level
+  wb.log(string.format("%s: %s; not through the tunnel for it at level %d", hub.name, why, obs.level))
+end
+-- Judged before the crossing, once for a town and level, and only where a town as good lies on
+-- this side: the first way may be hot and one round it fair (47 of 83 for Lakeshire, to 26 Dec).
+-- True when the crossing is off. The answer takes a moment; we walk on to the door meanwhile.
+local function hot_beyond(obs, side, hub)
+  local into = beyond(obs, hub)
+  local L, t = memory.life, type(memory.travel) == "table" and memory.travel.tunnel
+  -- By the tunnel now, not by a flight (travel.lua has weighed the two).
+  if not into or type(t) ~= "table" or t.air or t.x ~= hub.x or t.y ~= hub.y or not (hub.z and wb.path_from and wb.ground_levels and travel.hottest and travel.tunnel_ends) then return false end
+  local key = hub.name .. " " .. obs.level
+  if L.judged_across == key then return false end
+  local as_good = false
+  for _, h in ipairs(side.hubs or {}) do
+    if h.map == obs.map and obs.level >= h.from and obs.level <= h.to and h.to >= hub.to and not beyond(obs, h) then as_good = true break end
+  end
+  if not as_good then return false end
+  local door = travel.tunnel_ends[into == "south" and "north" or "south"].door
+  local way, why = wb.path_from(door.x, door.y, door.z, hub.x, hub.y, hub.z)
+  if not way and type(why) == "string" and string.find(why, "planning", 1, true) then return false end
+  L.judged_across = key
+  if not way then return false end
+  local x, y, high = travel.hottest({ map = door.map, x = door.x, y = door.y, level = obs.level, race = obs.race }, way.points, hub)
+  if not x then return false end
+  shut(obs, hub, string.format("ground of level %d at %.0f %.0f beyond the tunnel", high, x, y))
+  return true
+end
 local function not_reached(obs, hub)
   local L = memory.life
   L.hubs = L.hubs or {}
@@ -1697,11 +1742,13 @@ local function not_reached(obs, hub)
   local r = type(tv) == "table" and tv.too_hot
   if type(r) == "table" and r.map == obs.map and math.abs(r.x - hub.x) < 40 and math.abs(r.y - hub.y) < 40 and obs.tick >= r.at and obs.tick - r.at < 2400 then
     L.hot_hubs = type(L.hot_hubs) == "table" and L.hot_hubs or {}
+    if L.through == hub.name and not beyond(obs, hub) then shut(obs, hub, "refused after the crossing") end
     local h = L.hot_hubs[hub.name]
     local again = type(h) == "table" and h.level == obs.level and obs.tick >= h.at and obs.tick - h.at < HOT_HUB
     L.hot_hubs[hub.name] = { at = obs.tick, level = obs.level, twice = again }
     if again then wb.log(string.format("no way to %s for level %d, twice refused: not before the next", hub.name, obs.level)) end
   end
+  L.through = nil
 end
 local function too_hot(obs, hub)
   local h = type(memory.life.hot_hubs) == "table" and memory.life.hot_hubs[hub.name]
@@ -1727,7 +1774,7 @@ local function next_hub(obs, side, new, calm)
       local tired = memory.life.hubs and memory.life.hubs[hub.name]
       local seen = new and (memory.life.surveyed or {})[hub.name]
       -- A far place only within 8,000 yd or by a flight (too_far).
-      if not (tired and obs.tick < tired) and not too_hot(obs, hub) and not (seen and obs.level < seen + 3) and not (new and d > NEW_TOWN + (bound_for(obs, hub) and PAST_IT or 0)) and not too_far(obs, hub, d) then
+      if not (tired and obs.tick < tired) and not too_hot(obs, hub) and not shut_beyond(obs, hub) and not (seen and obs.level < seen + 3) and not (new and d > NEW_TOWN + (bound_for(obs, hub) and PAST_IT or 0)) and not too_far(obs, hub, d) then
         local cost = d + (calm and sighted(obs, hub) and 1000000 or 0) - (new and bound_for(obs, hub) and PAST_IT or 0)
         if not best or cost < least then best, least = hub, cost end
       end
@@ -1765,6 +1812,7 @@ local function rounds(obs, side, hub)
 end
 M.rounds = rounds       -- for dev/brain-checks/ride_not_to_held.lua
 M.not_reached = not_reached   -- for dev/brain-checks/hot_hub.lua
+M.hot_beyond, M.to_town = hot_beyond, to_town   -- for dev/brain-checks/beyond_tunnel.lua
 M.next_hub = next_hub   -- for dev/brain-checks/ride_not_to_held.lua
 
 -- A move of house (the lead, 25 Dec; the owner: players change their inn as
@@ -2099,14 +2147,62 @@ local function sick_far_over(obs, s)
   return n >= 5 and travel.home(obs, string.format("sick, with creatures of level %d and over on %d of 8 sides", least, n))
 end
 
+-- Fishing (fishing.lua, Malfurion), for one who was told "hobby on" (horde.lua). Told so, it
+-- goes once for the lesson and the pole and fishes out that half hour ("fish now"); after
+-- that it fishes where it has to wait anyway: sick. Kept over a restart.
+function M.hobby(text)
+  local s = store()
+  local to = text == "on" and "learn" or text == "learnt" or nil
+  if to == "learn" then include("fishing").input("fish now") else include("fishing").input("fish off") end
+  s.hobby, s.hobby_left, s.fished = to or false, nil, nil
+  local k = wb.kept and wb.kept()
+  if type(k) ~= "table" then k = {} end
+  k.life = type(k.life) == "table" and k.life or {}
+  k.life.hobby = to ~= nil or nil
+  if wb.keep then wb.keep(k) end
+  return "hobby: " .. text
+end
+
+local function has_hobby(s)
+  if s.hobby == nil then
+    local k = wb.kept and wb.kept()
+    s.hobby = type(k) == "table" and type(k.life) == "table" and k.life.hobby == true
+  end
+  return s.hobby
+end
+
+local function no_grave(obs) return function(p) return not quest.deadly(obs, p) end end
+
+-- The half hour of the lesson; true when it used the tick.
+local function learns(obs, s)
+  if has_hobby(s) ~= "learn" or obs.in_combat then return false end
+  local fishing = include("fishing")
+  local on, left = fishing.time(obs)
+  -- (Its next hour by the clock is not ours: there more is left than a moment ago.)
+  if not on or s.hobby_left and left > s.hobby_left then wb.log(M.hobby("learnt")) return false end
+  s.hobby_left = left
+  return fishing.step(obs, { left = left, safe = no_grave(obs) })
+end
+
+-- While we wait; true when it used the tick.
+local function fishes(obs, s)
+  if has_hobby(s) ~= true then return false end
+  local fishing, o = include("fishing"), { safe = no_grave(obs) }
+  if not (fishing.may(obs, o) and fishing.hobby(obs, o)) then s.fished = nil return false end
+  s.fished = obs.tick
+  return true
+end
+
 local function sit_out(obs, s)
   for _, a in ipairs(obs.auras or {}) do
     if a.spell == 15007 then
       -- Not among those that killed us (Duntok sat down by the raptors and
       -- died in 5 s): away from the nearest hostile first.
       if away(obs) then s.sick_sat = nil return true end
-      if obs.moving then wb.stop() s.sick_sat = nil return true end
-      if sick_far_over(obs, s) then s.sick_sat = nil return true end
+      local at_it = s.fished and obs.tick - s.fished == 1           -- the steps to the water are no stop
+      if obs.moving and not at_it then wb.stop() s.sick_sat = nil return true end
+      if not obs.moving and sick_far_over(obs, s) then s.sick_sat = nil return true end
+      if fishes(obs, s) then s.sick_sat = nil return true end
       if obs.tick - (s.sick_said or -9999) > 2400 then
         s.sick_said = obs.tick
         wb.log("sitting out Resurrection Sickness")
@@ -2122,6 +2218,7 @@ local function sit_out(obs, s)
     end
   end
   s.sick_sat = nil
+  if s.fished then s.fished = nil include("fishing").stop(obs) end
   return false
 end
 M.sit_out = sit_out   -- for dev/brain-checks/sick_sit.lua
@@ -2136,7 +2233,7 @@ local function slip_out(obs, side)
   if type(L) ~= "table" or not L.driven or obs.in_combat or sick(obs) or obs.health < 0.9 * math.max(obs.max_health or 1, 1) or
      (memory.rally and (memory.rally.run or memory.rally.defending)) then return false end
   for _, u in ipairs(obs.units) do
-    if u.is_player and u.hostile and not u.dead and u.targeting_me and u.level >= obs.level + 4 then return false end     -- outclassed: flee
+    if u.is_player and u.hostile and not u.dead and u.targeting_me and u.level >= obs.level + pvp.OVER then return false end     -- outclassed: flee
   end
   if s.leaving then return escape(obs) end                 -- the stone's cast under way
   if s.ride and ride_away(obs, side) then return true end
@@ -2218,6 +2315,10 @@ local function live(obs, side)
   -- Step away and heal before looting or anything else.
   local fresh = s.revived and obs.tick - s.revived < 480 and obs.health < 0.9 * obs.max_health
   if fresh and away(obs) then return "rest" end
+  -- A rogue that vanished out of a fight a moment ago: away from what it fled, not to a body beside it (class.lua).
+  if class.slip and class.slip(obs) then return "rest" end
+  -- A line in the water is seen to first: the bite is gone in seconds.
+  if s.hobby and not obs.in_combat and include("fishing").busy(obs) and (learns(obs, s) or fishes(obs, s)) then return "fish" end
   if not fresh and loot(obs) then return "loot" end
   if gather.step(obs) then s.loot_why = "skin-" .. (memory.gather.why or "?") return "loot" end
   if rest_off(obs, s) then return "rest" end
@@ -2236,6 +2337,7 @@ local function live(obs, side)
   if first and mount.step(obs, walk) then return "errand" end      -- before the money goes to a class trainer beside ours
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
   if not first and mount.step(obs, walk) then return "errand" end      -- riding and a mount of our own
+  if learns(obs, s) then return "fish" end
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
@@ -2248,7 +2350,7 @@ local function live(obs, side)
   if ride_away(obs, side) then return "travel" end
   local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
   if town then
-    local state = to_town(obs, town)
+    local state = not hot_beyond(obs, side, town) and to_town(obs, town)
     if state == "going" then s.bound = { name = town.name, map = obs.map, at = obs.tick } return "travel" end
     s.bound = nil
     not_reached(obs, town)
@@ -2260,7 +2362,7 @@ local function live(obs, side)
   if quest.step(obs, walk) then return "quest" end
   local hub = next_hub(obs, side)
   if hub and not rounds(obs, side, hub) then
-    local state = to_town(obs, hub)
+    local state = not hot_beyond(obs, side, hub) and to_town(obs, hub)
     if state == "going" then return "travel" end
     not_reached(obs, hub)
   end
@@ -2322,6 +2424,15 @@ function M.why()
 end
 
 -- How the fight we are in began and who is in it, for the log when it kills us.
+-- In a fight with us. "hostile" is only what attacks at sight: the wolves, boars, kobolds
+-- and undead of the starting valleys are neutral to us, and no fight with them was ever
+-- counted (Narmik, Northshire, 26 Dec: 5,500 ticks of fighting and a death, 0 won, 0 lost).
+-- Those count once they fight (unit flag "in combat"). A player only as an enemy.
+local function on_us(u)
+  if not u.targeting_me or u.dead then return false end
+  return u.hostile or not u.is_player and math.floor((u.unit_flags or 0) / 0x80000) % 2 == 1
+end
+
 local function witness(obs)
   local s = store()
   if obs.dead or obs.ghost then
@@ -2464,12 +2575,12 @@ local function witness(obs)
   end
   local by = {}
   for _, u in ipairs(obs.units) do
-    if u.targeting_me and not u.dead and u.hostile then
+    if on_us(u) then
       by[#by + 1] = (u.name or u.entry) .. " " .. u.level .. (u.is_player and " (player)" or "")
       if u.is_player then f.players, f.plevel = true, math.max(f.plevel or 0, u.level or 0) end
     end
     -- One far above us on us: if we die, it is dreaded (Son of Arugal, 20, on Dunsyn at 15).
-    if u.targeting_me and not u.dead and u.hostile and not u.is_player and might(u) >= obs.level + 4 then
+    if on_us(u) and not u.is_player and might(u) >= obs.level + 4 then
       f.big = f.big or {}
       f.big[u.entry] = { name = u.name, level = u.level }
     end
@@ -2521,7 +2632,7 @@ function M.decide(obs, side)
   n[doing] = (n[doing] or 0) + 1
   -- Idle: neither moving, fighting, casting nor resting for over two seconds;
   -- at a merchant or a corpse, where answers take a moment, for over five.
-  if obs.moving or obs.in_combat or obs.casting_spell or doing == "rest" or doing == "dead" then
+  if obs.moving or obs.in_combat or obs.casting_spell or doing == "rest" or doing == "dead" or doing == "fish" then
     s.still = 0
   else
     s.still = (s.still or 0) + 1

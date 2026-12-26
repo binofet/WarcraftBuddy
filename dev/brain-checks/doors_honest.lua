@@ -153,6 +153,15 @@ do
   with_lock[2843] = { id = 57, ways = { { lock_type = 5, skill = 0 } } }
   ok, why = camp.may_use(o, { entry = 2843, type = 3 })
   expect(ok == true, "a type 5 open lock on a chest: used too", tostring(why))
+  -- Type 12, "Open Tinkering": the Cathedral's Torch (97701, lock 93), which opens the Secret Door before Fairbanks.
+  with_lock[97701] = { id = 93, ways = { { lock_type = 12, skill = 0 } } }
+  with_lock[90858] = { id = 93, ways = { { lock_type = 12, skill = 0 } } }
+  ok, why = camp.may_use(o, { entry = 97701, type = 1, flags = 0 })
+  expect(ok == true, "the Torch on the Cathedral's wall: a player's click", tostring(why))
+  ok, why = camp.may_use(o, { entry = 97701, type = 1 })
+  expect(ok == true, "and by name, its flags not seen", tostring(why))
+  ok, why = camp.may_use(o, { entry = 90858, type = 1, flags = 2 })
+  expect(ok == false, "such a lock on an object flagged locked: not used", tostring(why))
   ok, why = camp.may_use(o, { entry = 170558, type = 0 })
   expect(ok == false, "an open lock on a door, no flags seen: not used", tostring(why))
 end

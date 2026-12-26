@@ -503,6 +503,7 @@ local function hottest(obs, points, place)
   end
   if worst then return wx, wy, worst end
 end
+M.hottest = hottest           -- life.lua judges a way from the far door of the tunnel by it
 
 local TUNNEL = 369            -- the Deeprun tunnel's map (M.tunnel, below)
 
@@ -592,6 +593,37 @@ end
 
 -- Before a long walk: "fair" to go on, "bend" while a hot stretch is being
 -- planned round, "planning", or "hot" when three bends did not help.
+-- From Tirisfal to the south by Silverpine. The short way crosses Alterac by the Stormpike guards of
+-- level 61 (105 -181), and the way round them the planner finds next leads by the Bulwark through the
+-- Western Plaguelands, 51 to 58: "fair" for one of 55 by the rule above, and both who took it died there
+-- alone (Kerzin, 55, and Varbel, 50, 26 Dec). By the Sepulcher it is 6,370 yd to Tarren Mill instead of
+-- 4,460, and nothing on it is over 31 (levels.bin, the Horde's enemies). So when the way is found hot,
+-- the way on from the Sepulcher is judged by itself; fair, we walk there first (round_west, in M.to).
+local WEST = { map = 0, x = 507, y = 1622, z = 126 }
+local WEST_NEAR = 100          -- yards: there; the rest is planned from here
+local function in_tirisfal(p) return p.x > 1000 and p.y > -800 end       -- the Bulwark is at -750
+local function west_due(obs, place)
+  return obs.map == 0 and in_tirisfal(obs) and place.z ~= nil and place.x < 700 and flat(place.x, place.y, WEST.x, WEST.y) > JUDGE_FROM
+end
+local function west_question(obs, s, place)
+  local q = s.west_ask
+  if type(q) == "table" and type(q.gx) == "number" and type(q.gy) == "number" and type(q.at) == "number" and west_due(obs, place) and
+     flat(q.gx, q.gy, place.x, place.y) < 40 and obs.tick >= q.at and obs.tick - q.at < LIFT_SAID then return q end
+  s.west_ask = nil
+end
+-- "planning", true (that way), or false.
+local function west_asked(obs, q, place)
+  local way, why = wb.path_from(WEST.x, WEST.y, WEST.z, place.x, place.y, place.z)
+  if not way and type(why) == "string" and string.find(why, "planning", 1, true) and obs.tick - q.at < LIFT_ASK then return "planning" end
+  local x, y, high
+  if way then x, y, high = hottest({ map = 0, x = WEST.x, y = WEST.y, level = obs.level, race = obs.race }, way.points, place) end
+  local yes = way ~= nil and x == nil
+  wb.log(string.format("the way to %.0f %.0f by the Sepulcher: %s", place.x, place.y,
+                       yes and "taken" or way and string.format("ground of level %d at %.0f %.0f: no better", high, x, y) or "none told"))
+  if not yes then q.no = true end
+  return yes
+end
+
 local function judge(obs, s, place, z)
   if not (wb.ground_levels and wb.path) or obs.ghost then return "fair" end
   -- The tunnel is not judged. The index has creatures of level 41 near its
@@ -636,6 +668,16 @@ local function judge(obs, s, place, z)
       return "fair"
     end
   end
+  -- The same for the way on from the Sepulcher.
+  local w = west_question(obs, s, place)
+  if w and not w.no then
+    local how = west_asked(obs, w, place)
+    if how == "planning" then return how end
+    if how then
+      s.west, s.west_ask = { gx = place.x, gy = place.y }, nil
+      return "bend"                                  -- M.to walks there first from the next tick on
+    end
+  end
   local route, no = wb.path(place.x, place.y, z)
   if not route then
     if no and string.find(no, "planning", 1, true) then return "planning" end
@@ -661,6 +703,10 @@ local function judge(obs, s, place, z)
       s.judged = true
     end
     return "fair"
+  end
+  if wb.path_from and not w and west_due(obs, place) then
+    s.west_ask = { gx = place.x, gy = place.y, at = obs.tick }
+    return "planning"
   end
   s.bends = (s.bends or 0) + 1
   if s.bends > 3 then
@@ -762,6 +808,9 @@ local function yield(obs, s, g)
   list[#list + 1] = { map = obs.map, x = g.x, y = g.y, till = obs.tick + YIELD_FOR }
   s.yield, s.pace = list, nil
 end
+-- Time lost to ways planned again and again, for the life's record (lineage.lua): the fault
+-- is ours, and must not count against anybody's genes. The minute's hold is not in it.
+local function lost(s, since) s.lost, s.losses = (s.lost or 0) + since / 4, (s.losses or 0) + 1 end
 local function end_pacing(obs, s, p, goal)
   if goal and p.last ~= goal then p.turns, p.last = (p.turns or 0) + 1, goal end
   local since = obs.tick - (p.ended or p.at)
@@ -773,6 +822,7 @@ local function end_pacing(obs, s, p, goal)
   if b and (p.turns or 0) >= TURNS and a.n + b.n >= 0.8 * p.n and b.n >= 0.25 * p.n then
     if flat(obs.x, obs.y, b.x, b.y) < flat(obs.x, obs.y, a.x, a.y) then a, b = b, a end
     yield(obs, s, b)
+    lost(s, since)
     wb.log(string.format("two goals in turn, %.0f %.0f and %.0f %.0f: the nearer kept, the other in five minutes", a.x, a.y, b.x, b.y))
   elseif a and a.n >= 0.8 * p.n and a.n >= TURNS and p.n * 12 > obs.tick - p.at then
     local h, strong = s.held_for, false
@@ -780,10 +830,12 @@ local function end_pacing(obs, s, p, goal)
     if flat(obs.x, obs.y, a.x, a.y) > PACE_WITHIN and (strong or type(h) == "table" and h.map == obs.map and obs.tick >= h.at and obs.tick - h.at < PACE_AGAIN and flat(h.x, h.y, a.x, a.y) < 5) then
       s.held_for = nil
       yield(obs, s, a)
+      lost(s, since)
       wb.log(string.format("still a new way to %.0f %.0f %d times in %.0f s: not there for five minutes", a.x, a.y, a.n, (obs.tick - p.at) / 4))
       return
     end
     s.held_for = { map = obs.map, x = a.x, y = a.y, at = obs.tick }
+    lost(s, since)
     s.same_list, p.ended = obs.tick + SAME_LIST, obs.tick + SAME_LIST
     wb.log(string.format("a new way to %.0f %.0f %d times in %.0f s: the enemies to keep off held for a minute", a.x, a.y, a.n, (obs.tick - p.at) / 4))
   end
@@ -1832,12 +1884,29 @@ local function s_lift(place)
   return type(r) == "table" and r.x and flat(r.x, r.y, place.x, place.y) <= 40
 end
 
+-- The way by Silverpine (judge): to the Sepulcher first. nil: not on it, or there.
+local function round_west(obs, place)
+  local s = state()
+  local w = s.west
+  if w == nil or obs.dead or obs.ghost then return nil end
+  if type(w) ~= "table" or type(w.gx) ~= "number" or type(w.gy) ~= "number" or obs.map ~= 0 or obs.x < WEST.x - WEST_NEAR or obs.y < -800 then
+    s.west = nil                                       -- carried off, or past it
+    return nil
+  end
+  if (place.map and place.map ~= 0) or flat(w.gx, w.gy, place.x, place.y) > 40 then return nil end      -- another goal in between
+  local how = flat(obs.x, obs.y, WEST.x, WEST.y) <= WEST_NEAR and "there" or walk(obs, WEST, WEST_NEAR)
+  if how == "going" then return how end
+  s.west = nil
+  wb.log(how == "there" and "at the Sepulcher: on to the south" or "no way to the Sepulcher")
+  return how == "stuck" and how or nil
+end
+
 function M.to(obs, place, within)
   if M.flying(obs) then return "going" end
   if not M.homing(obs) then
     local way = s_lift(place) and lifts().to(obs, place, within, walk)      -- a lift chosen for this goal: held to
     if way then return way end
-    local how = M.by_portal(obs, place) or to_tunnel(obs, place) or flight(obs, place) or lifts().to(obs, place, within, walk) or across(obs, place, within)
+    local how = M.by_portal(obs, place) or to_tunnel(obs, place) or flight(obs, place) or round_west(obs, place) or lifts().to(obs, place, within, walk) or across(obs, place, within)
     if how then return how end
   end
   local how = walk(obs, place, within)

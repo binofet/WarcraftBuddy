@@ -17,7 +17,7 @@ local function scene(z, ticks, opt)
   said, used, moves, told, off = {}, {}, 0, {}, false
   for k in pairs(inc) do inc[k] = nil end
   wb = setmetatable({ name = opt.member and "Durtok" or "Baxhil", log = function(s) said[#said + 1] = s end,
-    kept = function() return { cleared = { bfd = true } } end,   -- nothing else left for them to clear
+    kept = function() return { cleared = { bfd = true, dm = true } } end,   -- nothing else left for them to clear
     home = function() if opt.home then return opt.home[1], opt.home[2], opt.home[3], 0 end end,
     tell = function(n, t) told[#told + 1] = t end, mounted = function() return opt.mounted and not off end, dismount = function() off = true end,
     path = opt.whole ~= nil and function() return { length = 200, points = {}, partial = not opt.whole } end or nil,

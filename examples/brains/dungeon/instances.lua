@@ -11,7 +11,7 @@ local M = {}
 
 M.instances = {
   rfc = {
-    name = "Ragefire Chasm", map = 389,
+    name = "Ragefire Chasm", map = 389, land = "horde",   -- its door is in Orgrimmar
     outside = { map = 1, door = { x = 1818, y = -4427, z = -18 }, meet = { x = 1813.5, y = -4418.6, z = -18.6 } },
     exit = { x = 2.6, y = 0, z = -16 },
     stops = {
@@ -83,11 +83,21 @@ M.instances.wc = {
   },
 }
 
+-- `land`: the side whose ground the door stands on. The other side gets in
+-- too (the owner, 2026-12-26: both do both); it only has no town there, so it
+-- shops before the way, goes home by the hearthstone, and shops there.
 M.instances.dm = {
-  side = "alliance",   -- Westfall: no town for the Horde to shop in
+  land = "alliance",   -- Westfall
   levels = { 17, 26 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Deadmines", map = 36,
   outside = { map = 0, door = { x = -11208.5, y = 1685.3, z = 25.8 }, meet = { x = -11208.3, y = 1672.5, z = 24.7 } },
+  -- The Horde's way (crossing.lua; the owner, 2026-12-26: both sides do both).
+  -- From Grom'gol on foot, 3,430 yards by the client's map. Published spawns that
+  -- would notice a level 24 on it: from yard 326 (a raptor, 35-36) to yard
+  -- 1,279 (a basilisk, 31-32), nine; beyond it one of 20 and one of 18, and no
+  -- guard. Undressed at yard 299, dressed at 1,351. NOT WALKED YET.
+  across = { horde = { by = { x = -12441.3, y = 215.0, z = 31.3 }, bare = { x = -12213.8, y = 190.2, z = 6.2 }, dress = { x = -11196.0, y = 258.4, z = 31.4 },
+                       hearth_out = { above = -1000 } } },
   exit = { x = -14.4, y = -393.4, z = 62.5 },
   stops = {
     { boss = 644, name = "Rhahk'Zor", x = -192.9, y = -448.2, z = 54.4 },
@@ -280,15 +290,27 @@ M.instances.smarm = {
 --     out of her door, and at half her health sleeps the party and raises
 --     him: both are fought again and both must die.
 -- The map has a whole way from the set-down to Mograine, 372 yards, and to
--- Fairbanks's room, 403. Not yet run by one of ours.
+-- Fairbanks's room, 403.
+-- On 2026-12-26 05:12:48 the tank walked straight to Mograine with both side
+-- aisles standing (sixteen of the forty-two): opened on, eight came at once,
+-- all five dead. So the aisles are stops of their own, and he is not pulled
+-- while any of the six kinds he calls stands (clear_first; not Whitemane nor
+-- Fairbanks, who do not come and are within the 80 yards too). From aisle to
+-- aisle by the nave: the straight way passes 9 to 14 yards from him.
 M.instances.smcath = {
   levels = { 36, 44 },
   name = "Scarlet Monastery: Cathedral", map = 189,
   outside = { map = 0, door = { x = 2925.2, y = -820.5, z = 160.3 }, meet = { x = 2906.1, y = -813.8, z = 160.3 } },
   exit = { x = 853.7, y = 1308.1, z = 18.7 },
   hearth_out = { inn = { alliance = SOUTHSHORE } },
+  clear_first = { [3976] = { yards = 80, calls = { [4540] = true, [4303] = true, [4302] = true, [4301] = true, [4300] = true, [4299] = true } } },
   stops = {
+    { name = "the north aisle", x = 1140.0, y = 1446.0, z = 30.6, visit = true },
+    { name = "the north aisle's end", x = 1160.0, y = 1446.0, z = 30.6, visit = true },
+    { name = "the nave", x = 1110.0, y = 1399.0, z = 30.6, visit = true },
+    { name = "the south aisle", x = 1140.0, y = 1352.0, z = 30.6, visit = true },
     { boss = 4542, name = "High Inquisitor Fairbanks", x = 1158.9, y = 1354.3, z = 30.4 },
+    { name = "the nave again", x = 1110.0, y = 1399.0, z = 30.6, visit = true },
     { boss = 3976, name = "Scarlet Commander Mograine", x = 1153.9, y = 1398.4, z = 32.6 },
     { boss = 3977, name = "High Inquisitor Whitemane", x = 1202.1, y = 1399.1, z = 29.1 },
   },
@@ -317,6 +339,11 @@ M.instances.ulda = {
   outside = { map = 0, door = { x = -6060.0, y = -2954.8, z = 210.0 }, meet = { x = -6073.0, y = -2957.0, z = 210.0 }, unchecked = true },
   exit = { x = -228.2, y = 40.0, z = -45.9 },
   opened_by = { [124367] = 4857, [124369] = 2748 },
+  -- With him dead no more are woken. The guides say more, that all he called
+  -- die with him (Icy Veins, Uldaman guide; Warcraft Tavern; Warcraft Wiki),
+  -- and that is not so here: dga, 2026-12-26, he fell 12:24:22, two Warders
+  -- never woke, but the one already up fought on and killed the tank 12:24:58.
+  last_blow = { [2748] = true },
   stops = {
     { boss = 6910, name = "Revelosh", x = -225.6, y = 161.2, z = -44.5 },
     { boss = 7206, name = "Ancient Stone Keeper", x = -38.4, y = 221.3, z = -48.4 },
@@ -389,15 +416,19 @@ M.instances.bfd = {
     -- a yard above its surface (-31.8); the place at the surface beside it;
     -- the way in through the opening under the hall, its end sixteen yards
     -- from the nearest point of his round (waypoints of spawn 27402). Every
-    -- line of it checked for walls against the building's own model.
+    -- line of it checked for walls against the building's own model. Out into
+    -- the pool first: from the shelf's east end its corner is before the
+    -- opening (Baxhil, 2026-12-26 04:51 to 05:03, five swims of no yard).
     { boss = 4830, name = "Old Serra'kis", x = -812.0, y = -102.0, z = -31.4,
       lure = { shore = { x = -812.0, y = -102.0, z = -31.4 }, fight = { x = -810.0, y = -106.0, z = -33.4 },
-               way = { { x = -798.0, y = -134.0, z = -35.5 }, { x = -802.0, y = -158.0, z = -39.5 } } } },
+               way = { { x = -812.0, y = -111.0, z = -35.0 }, { x = -798.0, y = -134.0, z = -35.5 }, { x = -802.0, y = -158.0, z = -39.5 } } } },
     { boss = 4832, name = "Twilight Lord Kelris", x = -818.8, y = -155.6, z = -25.8 },
     -- The four fires about him, by any hand and in any order: each calls its
     -- wave from both ends of the hall, and all are fought before the next
-    -- (lever.lua). Four softshells, two servants with a Frostbolt Volley, four
-    -- crustaceans, four snapjaws; the published world data.
+    -- (lever.lua): "make sure you light one brazier at a time" (Icy Veins,
+    -- Blackfathom guide). Softshells, servants, crustaceans and snapjaws, a
+    -- kind to each fire; the door opens when the last wave is dead (Warcraft
+    -- Wiki; dg4a, 2026-12-26 12:16:39).
     { name = "the first fire of Aku'mai", click = 21119, lit = true, x = -814.5, y = -168.0, z = -25.8 },
     { name = "the second fire of Aku'mai", click = 21121, lit = true, x = -822.5, y = -160.5, z = -25.8 },
     { name = "the third fire of Aku'mai", click = 21120, lit = true, x = -822.5, y = -168.0, z = -25.8 },
@@ -407,7 +438,7 @@ M.instances.bfd = {
 }
 
 M.instances.stocks = {
-  side = "alliance",   -- its door is in Stormwind
+  land = "alliance",   -- its door is in Stormwind
   levels = { 22, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Stockade", map = 34,
   outside = { map = 0, door = { x = -8761.8, y = 848.6, z = 87.8 }, meet = { x = -8764.8, y = 846.1, z = 87.5 }, unchecked = true },
@@ -448,7 +479,8 @@ M.instances.gnomer = {
     -- Last, on the way out: she stands 377 yards from the way we came in by.
     -- She walks to two tunnels and lays charges; ten ambushers come at her
     -- first, then four, then five, then Grubbis with Chomper. The blasts kill
-    -- whoever is within thirty yards of them (blast.lua).
+    -- whoever is in the tunnels: "leave those tunnels" when she says so
+    -- (Warcraft Wiki, Gnomeregan; blast.lua).
     { talk = 7998, follow = true, till = 7361, says = "ready", name = "Emi Shortfuse's charges", x = -514.9, y = -138.5, z = -152.4,
       blasts = { { x = -563.9, y = -118.2, r = 32 }, { x = -479.8, y = -86.9, r = 32 } } },
     { boss = 7361, name = "Grubbis", x = -520.9, y = -117.7, z = -156.1 },
@@ -577,9 +609,10 @@ M.instances.strat = {
     { boss = 10516, name = "The Unforgiven", x = 3706.8, y = -3413.0, z = 132.1 },
     { boss = 10808, name = "Timmy the Cruel", x = 3624.6, y = -3188.0, z = 130.6, round = true,
       -- Unseen until none of these lives within 70 yards of his place, then he
-      -- comes and walks a round (published script): Crimson Guardsman,
+      -- comes and walks a round (Icy Veins, Stratholme: "once all the Scarlet
+      -- mobs in the Crusader's Square area are killed"): Crimson Guardsman,
       -- Conjuror, Initiate, Gallant.
-      hidden_by = { 10418, 10419, 10420, 10424, within = 70 } },
+      hidden_by = { 10418, 10419, 10420, 10424 } },   -- those whose place is nearer to his than to any other boss's
     { boss = 11032, name = "Malor the Zealous", x = 3621.1, y = -3126.8, z = 135.7 },   -- alone in a side hall; heals himself under half
     { boss = 10997, name = "Cannon Master Willey", x = 3573.6, y = -2937.3, z = 125.1 },
     { boss = 10811, name = "Archivist Galford", x = 3456.0, y = -3103.4, z = 136.5 },
@@ -639,8 +672,9 @@ M.instances.ramps = {
 -- Broggok cannot be struck until his prisoners are: the lever before his door
 -- opens four cells, one after the other, and with the last of them dead the
 -- door opens and he comes. Keli'dan cannot be until his five channelers are
--- dead, and bursts (burst.lua). By the published spawns and scripts; not yet
--- run by one of ours.
+-- dead, and bursts (burst.lua). Places by the published
+-- spawns; what they do by our own runs of 25 and 26 December 2026 (recordings
+-- dg5a-bf-run1, dg5a-bf-pk1, dg5h-bf-pk1).
 M.instances.bf = {
   levels = { 61, 65 },
   name = "The Blood Furnace", map = 542,
@@ -649,12 +683,12 @@ M.instances.bf = {
   hearth_out = { inn = { horde = { map = 530, x = 190.9, y = 2610.9, z = 87.4 }, alliance = { map = 530, x = -708.9, y = 2739.1, z = 94.8 } } },
   opened_by = { [181812] = 17381, [181823] = 17377, [181766] = 17377 },
   shut = { { entry = 181766, by = 17377, x = -3.0, y = -115.5 }, { entry = 181823, by = 17377, x = 260.4, y = -125.8 } },   -- his two doors to the exit (shut.lua)
-  bursts = { [30940] = 33132 },   -- Burning Nova, then Fire Nova
-  keep_off = { [17380] = 30 },    -- Broggok's Poison Bolt: all within 30 yards of him (aloof.lua)
-  clouds = { [30916] = { name = "Broggok Poison Cloud", secs = 60 } },   -- under him, every twenty seconds (mines.lua)
-  -- The Shadowmoon Summoner calls a felhound and a seductress in the fight's
-  -- first nine seconds, once each, and only shoots from then on (published
-  -- scripts): its call is stopped if we can, but it is not gone after for it.
+  bursts = { [30940] = 33132 },   -- Burning Nova, then Fire Nova: five of them in our recordings (burst.lua)
+  keep_off = { [17380] = 30 },    -- Broggok's Poison Bolt, 30 yards by the spell's own data; 129 hits in our two recordings, all but one within 28 (aloof.lua)
+  clouds = { [30916] = { name = "Broggok Poison Cloud" } },   -- under him, twenty seconds apart in both our recordings; how long one lies is the spell\'s own data (mines.lua)
+  -- The Shadowmoon Summoner calls a felhound and a seductress, once each: none
+  -- of those in our three recordings called either a second time. So its call
+  -- is stopped if we can, but it is not gone after for it.
   calls_once = { [17395] = true },
   stops = {
     { boss = 17381, name = "The Maker", x = 327.0, y = 138.0, z = 9.6 },
@@ -678,14 +712,62 @@ M.instances.bf = {
 M.instances.slave = {
   levels = { 62, 65 },
   name = "The Slave Pens", map = 547,
+  -- How far what Mennu plants reaches, from Spell.dbc: the Corrupted Nova
+  -- Totem's Fire Nova (33132) 15 yards, 2,313 to 2,687, five seconds after it
+  -- is planted; the Tainted Earthgrab Totem's root (31983) 10; the Tainted
+  -- Stoneskin Totem's (31986) is for him, and harms nobody.
+  planted = { [18179] = 15, [18176] = 10, [18177] = 0 },
+  mends = { [20208] = true },   -- Mennu's Healing Ward: 2,000 to 2,700 health for him every two seconds
   outside = { map = 530, door = { x = 744.0, y = 7012.0, z = -72.5 }, meet = { x = 719.5, y = 6999.3, z = -73.1 }, unchecked = true,
               cut_off = "the door is in a cave under the lake, reached only by diving" },
   exit = { x = 120.4, y = -142.0, z = -0.5 },
-  hearth_out = { above = -1000 },
+  hearth_out = { above = -1000, walk = true },
   stops = {
     { boss = 17941, name = "Mennu the Betrayer", x = 49.5, y = -380.2, z = 3.0 },
+    -- Over the high bridge and down its left side, 48 yards: it costs about two
+    -- thirds of full health. No other way: the lake between is closed and its
+    -- far bank eight yards above the water (dg5h, 2026-12-26 05:15-05:27, both
+    -- bosses behind it given up from the water). Measured on our map.
+    -- The landing 15.7 yards out: nearer ones have the bridge's own deck in the
+    -- way (`wb sights 547`, 92 places within 0.3 yards of the take-off: -191
+    -- -404 is open from 85 of them, -198 -402 from all). 5.8 yards a second.
+    { name = "the leap from the bridge", x = -182.7, y = -405.3, z = 56.9, jump = { x = -198.0, y = -402.0, z = 8.4 } },
     { boss = 17991, name = "Rokmar the Crackler", x = 18.3, y = -448.4, z = 3.1 },
-    { boss = 17942, name = "Quagmirran", x = -281.1, y = -667.1, z = 9.4 },
+    -- Area trigger 4295 (12.75 yards about here) calls him up out of his pit; he stops at -199 -706.
+    { name = "Quagmirran's lair", x = -139.9, y = -753.1, z = 37.9, visit = true },
+    { boss = 17942, name = "Quagmirran", x = -199.5, y = -705.6, z = 37.8 },
+  },
+}
+
+-- The Underbog (map 546), the next cave in the Reservoir: in by area trigger
+-- 4363, out by 4367. As at the Slave Pens a party is placed before the door and
+-- goes home by the hearthstone (from the Black Stalker the walking map leads
+-- to a ledge 21 yards above the entrance and no further).
+-- By the walking map: 527 yards to Hungarfen, 501 on to the upper walkway of
+-- the tank, where area trigger 4302 (ten yards about here) calls Ghaz'an up
+-- out of the water; he stops at 200 -472. From him down and across the tank's
+-- surface (51) to a crack in its rim, and from the crack a fall of 28 yards
+-- into the tunnel, 28% of full health; no other way: under the surface the
+-- tank is closed all round (`wb sights 546`, stepped out from his spawn). The
+-- landing is clear from every place within a yard of the take-off that is not
+-- behind the rim. 390 yards from there to Swamplord Musel'ek, 291 to the last.
+-- That one jumps into the water after Ghaz'an and through a crack in the wall
+-- is also what Almar's Guides say. Places by the published spawns; not yet run
+-- by one of ours, so nothing is said here of what its bosses do.
+M.instances.ubog = {
+  levels = { 64, 65 },
+  name = "The Underbog", map = 546,
+  outside = { map = 530, door = { x = 782.9, y = 6741.9, z = -72.5 }, meet = { x = 777.1, y = 6763.5, z = -72.1 }, unchecked = true,
+              cut_off = "the door is in a cave under the lake, reached only by diving" },
+  exit = { x = 4.0, y = -8.2, z = -2.8 },
+  hearth_out = { above = -1000, walk = true },
+  stops = {
+    { boss = 17770, name = "Hungarfen", x = -121.0, y = -389.0, z = 37.5 },
+    { name = "Ghaz'an's walkway", x = 235.0, y = -379.3, z = 72.6, visit = true },
+    { boss = 18105, name = "Ghaz'an", x = 200.0, y = -472.0, z = 78.0 },
+    { name = "the leap through the crack", x = 335.5, y = -477.3, z = 52.1, jump = { x = 348.0, y = -475.5, z = 24.6 } },
+    { boss = 17826, name = "Swamplord Musel'ek", x = 289.0, y = -122.0, z = 29.8 },
+    { boss = 17882, name = "The Black Stalker", x = 143.0, y = 9.0, z = 27.0 },
   },
 }
 

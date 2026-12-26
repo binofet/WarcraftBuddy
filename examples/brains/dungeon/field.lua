@@ -210,13 +210,95 @@ end
 -- health, "waiting: degmir out of mana" beside him, and the five dead in
 -- eight seconds; the tank's last words "foes: none".)
 local NOBODY = { ["0000000000000000"] = true, ["0"] = true, [""] = true }
+-- A creature turned on one of ours that cannot come to them, nor they to it:
+-- the server has us out of combat, nobody loses health and nor does it. That
+-- is no fight, and what is ours to do is walk on. When we do, it either comes
+-- where it can be fought or is left behind. (Blackfathom, Guxdan's five,
+-- 2026-12-26 10:02 to 10:30: a Myrmidon four yards off on a scrap of the
+-- walking map joined to nothing. "stalled: fight" twenty-eight times, ten
+-- stops given up for it without a step taken; all five led a few yards aside,
+-- it was struck within three seconds and dead in thirty.)
+-- How long: longer than any real fight stood still. In 2,044 fights of forty
+-- whole recordings (24 to 26 December) the longest stretch in which neither
+-- side lost health, with blows before and after it, was 21.3 seconds (a
+-- Death's Head Adept, Razorfen Kraul, 25 December 10:37). Four stood longer,
+-- 28 to 172 seconds, each with one that shoots standing off where neither side
+-- reached the other. The moment any of ours is struck or in combat, or it
+-- loses health, it counts again.
+local STOOD = 88     -- ticks: twenty-two seconds
+-- Our own doing is no wound: Bloodrage takes 53 health once a minute, and
+-- Guxdan pressed it all those 28 minutes; Life Tap turns health into mana.
+local RAGE = { [2687] = true, [29131] = true }
+local function own_cost(guid, unit, before, power)
+  if type(power) == "number" and type(before) == "number" and power > before and unit and unit.class == 9 then return true end
+  for _, a in ipairs((rawget(wb, "auras") and wb.auras(guid)) or {}) do if type(a) == "table" and RAGE[a.spell] then return true end end
+  return false
+end
+-- Whether one of ours was struck since the last look. Where the client tells
+-- the blows (wb.blows, from 26 December 10:15 on), they say it; else a loss of
+-- health that is not our own doing.
+local function struck(obs, v)
+  local health, power, unit = {}, {}, {}
+  for _, m in ipairs(obs.party or {}) do if m.guid then health[m.guid], power[m.guid] = m.health, m.power end end
+  if obs.guid then health[obs.guid], power[obs.guid] = obs.health, obs.power unit[obs.guid] = obs end
+  for _, u in ipairs(obs.units or {}) do if u.is_player then unit[u.guid] = u end end
+  local hit = false
+  local blows = rawget(wb, "blows") and wb.blows(1)
+  if type(blows) == "table" then
+    for _, b in ipairs(blows) do if b.kind ~= "heal" and health[b.to] ~= nil and health[b.by] == nil then hit = true end end
+  else
+    for guid, h in pairs(health) do
+      local before = type(v.health) == "table" and v.health[guid]
+      if type(h) == "number" and type(before) == "number" and h < before and
+         not own_cost(guid, unit[guid], type(v.power) == "table" and v.power[guid], power[guid]) then hit = true end
+    end
+  end
+  v.power = power
+  return hit, health
+end
+-- Whether a creature is set aside; asked once a tick.
+local function set_aside(obs)
+  local v = memory.no_fight
+  if type(v) ~= "table" or type(v.foes) ~= "table" or type(v.tick) ~= "number" or obs.tick < v.tick or obs.tick - v.tick > 40 then
+    v = { foes = {} } memory.no_fight = v
+  end
+  if v.tick == obs.tick then return v.foes end
+  v.tick = obs.tick
+  local hit, health = struck(obs, v)
+  local hurt = obs.in_combat or hit
+  v.health = health
+  if hurt then v.foes = {} return v.foes end
+  local seen = {}
+  for _, unit in ipairs(obs.units) do
+    if not unit.is_player and unit.target and health[unit.target] ~= nil then
+      seen[unit.guid] = true
+      local f = v.foes[unit.guid]
+      if type(f) ~= "table" or type(f.since) ~= "number" or type(unit.health) ~= "number" or type(f.health) ~= "number" or unit.health < f.health then
+        v.foes[unit.guid] = { since = obs.tick, health = unit.health }
+      else
+        f.health = unit.health
+        if not f.out and obs.tick - f.since >= STOOD then
+          f.out = true
+          wb.log(string.format("DG %.1f no fight: %s, %.0f yards off, %.0f s with nobody struck and us out of combat: it cannot come to us, we go on",
+                               obs.time, unit.name or tostring(unit.entry), unit.distance or 0, STOOD / 4))
+        end
+      end
+    end
+  end
+  for guid in pairs(v.foes) do if not seen[guid] then v.foes[guid] = nil end end
+  return v.foes
+end
+
 function M.engaged(obs, ours)
   local list = {}
+  local aside = set_aside(obs)
   local was = memory.was_on
   if type(was) ~= "table" then was = {} memory.was_on = was end
   for _, unit in ipairs(obs.units) do
     if living(unit) and not ours[unit.guid] and (unit.hostile or flag(unit.unit_flags, 0x80000)) then
-      if unit.target and ours[unit.target] then
+      if type(aside[unit.guid]) == "table" and aside[unit.guid].out then
+        was[unit.guid] = nil
+      elseif unit.target and ours[unit.target] then
         was[unit.guid] = obs.time
         list[#list + 1] = unit
       elseif (unit.target == nil or NOBODY[unit.target]) and flag(unit.unit_flags, 0x80000) then
@@ -505,7 +587,14 @@ function M.plan(obs, pack, others)
     end
   end
   -- Beside a crowd each one that runs or shouts brings the next lot: well away from it.
-  local far = crowd >= 3 and obs.map == memory.inside_map and M.back(obs, 25)
+  -- First where none of them is within reach at all, as for a pull of four or
+  -- more (party.lua), then only outside their notice. (The Slave Pens,
+  -- 2026-12-26, 08:16:21 and 08:27:45: ground 23 yards from a Slavehandler
+  -- and his three, four beyond their notice; the tank strayed seven yards in
+  -- the fight with six, and the four came too, three of ours dead. In 7,724
+  -- fights of our logs the tank ended 10 yards from the ground at the median,
+  -- 28 or more in every tenth.)
+  local far = crowd >= 3 and obs.map == memory.inside_map and (M.clear_back(obs, others, M.REACH, 25, 60) or M.back_quiet(obs, others, 25))
   if far then return "far", far end
   -- Others not in the pull within reach of where we would fight join it:
   -- back along our trail to ground with none of them in reach (dga
@@ -540,7 +629,7 @@ function M.clear_back(obs, others, reach, least, most)
     walked = walked + M.gap(from, trail[i])
     from = trail[i]
     if walked > most then return nil end
-    if walked >= least and not reached(from, others, reach) then return from end
+    if walked >= least and not reached(from, others, reach) and include("bystander").room(obs, from) > 0 then return from end
   end
 end
 
@@ -574,6 +663,37 @@ function M.shooter(obs, foes, ours)
   end
 end
 
+-- How many yards `at` lies outside the notice of the nearest of `others`: 20
+-- yards at our level, one more or less a level, by the lowest of us, who
+-- stands there too.
+-- Nor beside those who sit quiet (bystander.lua).
+local function to_spare(obs, others, at)
+  local low, least = obs.level or 60, include("bystander").room(obs, at)
+  for _, m in ipairs(obs.party or {}) do
+    if type(m.level) == "number" and m.level > 0 and m.level < low then low = m.level end
+  end
+  for _, u in ipairs(others) do
+    if living(u) and u.x and math.abs((u.z or at.z or 0) - (at.z or u.z or 0)) < 10 then
+      least = math.min(least, M.gap(u, at) - math.max(5, math.min(45, 20 + (u.level or low) - low)))
+    end
+  end
+  return least
+end
+
+-- Those in view who are not in the fight: `foes` are.
+function M.others(obs, foes)
+  local ours, out = {}, {}
+  for _, f in ipairs(foes) do ours[f.guid] = true end
+  for _, u in ipairs(obs.units or {}) do if u.hostile and not u.is_player and living(u) and not ours[u.guid] then out[#out + 1] = u end end
+  return out
+end
+M.to_spare = to_spare
+-- `at` is outside the notice of all of them, and no nearer to it than `from`.
+function M.aside(obs, others, from, at)
+  local spare = to_spare(obs, others, at)
+  return spare > 0 and spare >= to_spare(obs, others, from)
+end
+
 -- A corner on the way we came: the first crumb between `from` and `to` yards
 -- back that we cannot see from here by the server's own geometry (wb.sight
 -- on a spot). What we pull must come round it to reach us, and close: the
@@ -583,7 +703,11 @@ end
 -- first, then the unit's place: a build that knows only one place answers
 -- from where we stand to the crumb, as without it (Thrall, 2026-12-24 13:35:
 -- wb.sight(x, y, z, x2, y2, z2) between two places).
-function M.corner(obs, from, to, seen_by)
+-- With `others`: no corner within the notice of one of them. (The Alliance 36s
+-- in the Cathedral, 2026-12-26 06:17:55: "big pull: 4 … round a corner", from
+-- 874 1387 to 888 1404, eighteen yards from a Centurion of the next lot; two
+-- pulled, five more joined within ten seconds, all five dead.)
+function M.corner(obs, from, to, seen_by, others)
   if not wb.sight then return nil end
   local trail, at, walked, asked = memory.trail or {}, obs, 0, 0
   for i = #trail, 1, -1 do
@@ -598,7 +722,7 @@ function M.corner(obs, from, to, seen_by)
       else
         sees = wb.sight(at.x, at.y, at.z)
       end
-      if sees == false then return at end
+      if sees == false and (not others or to_spare(obs, others, at) > 0) then return at end
     end
   end
 end
@@ -611,6 +735,37 @@ function M.back(obs, yards)
     from = trail[i]
     if walked >= yards then return from end
   end
+end
+
+-- `yards` back as M.back, but not into the notice of others: then the first
+-- place farther back on our trail outside all of it; with none, whichever of
+-- them has the most room. How far that was is logged once a place: no limit
+-- is measured. (The Alliance 36s in the Cathedral, 2026-12-26 05:03: one
+-- pulled, fought 23 yards from where a Champion of 39 stands, whose notice
+-- is 23; it was on the rogue before the tank was back, six more joined, all
+-- five dead. In that court nothing is 42 yards from all.)
+local logged
+function M.back_quiet(obs, others, yards)
+  local at = M.back(obs, yards)
+  if not at then return nil end
+  local best, most, far = at, to_spare(obs, others, at), nil
+  if most > 0 then return at end
+  local trail, from, walked = memory.trail or {}, obs, 0
+  for i = #trail, 1, -1 do
+    walked = walked + M.gap(from, trail[i])
+    from = trail[i]
+    if walked >= yards then
+      local spare = to_spare(obs, others, from)
+      if spare > most then best, most, far = from, spare, walked end
+      if spare > 0 then break end
+    end
+  end
+  local key = string.format("%.0f:%.0f", best.x, best.y)
+  if far and logged ~= key then
+    logged = key
+    wb.log(string.format("fought farther back: %.0f yards on our trail in place of %.0f, %.0f outside the notice of the nearest other", far, yards, most))
+  end
+  return best
 end
 
 -- The highest level of what stands on the ground along a planned way (the

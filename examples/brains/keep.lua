@@ -19,9 +19,10 @@
 --   what only some classes may use, ours among them  (poisons, class tokens)
 --   the formula for Minor Beastslayer              (wanted by our enchanters)
 --   anything epic or better
+--   a fishing pole, and the weapon it took the place of  (fishing.lua)
 -- A thing the client knows nothing about is kept too: what cannot be judged is not given away.
 --
--- It holds no memory, includes nothing and presses nothing.
+-- It holds no memory of its own (it reads which weapon the fishing pole took the place of), includes nothing and presses nothing.
 local M = {}
 
 -- function(obs, item) -> true for a piece of a second gear set. Set by the policy that knows the set.
@@ -67,6 +68,14 @@ local function ours_only(f, class)
 end
 local RAID_LEVEL = 45
 
+-- A fishing pole, or the weapon that waits in the bags while the pole is in hand. Merbel and Barmir sold the pole they
+-- had just bought to the same trader and bought it again, 60 and 68 times (26 Dec).
+function M.fishing(item, facts)
+  if facts and facts.class == 2 and facts.subclass == 20 then return true end
+  local s = memory and memory.fishing
+  return type(s) == "table" and item.guid ~= nil and (item.guid == s.hand or item.guid == s.off)
+end
+
 function M.keep(obs, item)
   if type(item) == "number" then item = { entry = item } end
   if not item or not item.entry then return true, "unknown" end
@@ -81,6 +90,7 @@ function M.keep(obs, item)
   -- The client's facts; where it has none, those the held thing carries itself.
   local f = wb.item and wb.item(entry) or item.quality ~= nil and item
   if not f then return true, "unknown" end
+  if M.fishing(item, f) then return true, "fishing" end
   if f.class == PROJECTILE or f.class == QUIVER then return true, "ammunition" end
   if f.class == QUEST or f.class == KEY then return true, "quest item or key" end
   if f.class == CONSUMABLE and f.subclass == BANDAGE then return true, "bandage" end

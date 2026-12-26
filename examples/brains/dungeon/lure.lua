@@ -37,6 +37,10 @@ function M.below(stop, unit, obs)
   return stop.lure and flat(obs, stop.lure.shore) < 25 and unit and type(unit.z) == "number" and unit.z < stop.lure.shore.z - 1.5 or false
 end
 
+-- No swim from here: refused, asked once more from the same place for the
+-- same one, and refused again. Rock does not move: a third would say the same.
+local function no_way(l) return type(l.refused) == "table" and l.refused.twice == true end
+
 -- The leader's, at the stop and out of a fight. True while at it; false when
 -- he is down or it came to nothing: on to the next stop.
 function M.step(obs, here, n, use)
@@ -69,7 +73,7 @@ function M.step(obs, here, n, use)
     if not use.consume(obs, true) then use.upkeep(obs) end
     return true
   end
-  l.tries, l.asked, l.out, l.leg, l.back, l.held, l.pressed = l.tries + 1, nil, obs.tick, 1, nil, nil, nil
+  l.tries, l.asked, l.out, l.leg, l.back, l.held, l.pressed, l.refused = l.tries + 1, nil, obs.tick, 1, nil, nil, nil, nil
   use.hold(stop.lure.shore)
   use.phase(obs, "pull")
   use.say(obs, string.format("%s: the tank swims in alone (%d), the others stay on the shelf", stop.name, l.tries))
@@ -92,12 +96,14 @@ function M.swim(obs, here, foes, use)
     elseif type(obs.health) == "number" and (obs.max_health or 0) > 0 and obs.health < obs.max_health * HURT then
       why = string.format("%.0f%% health", 100 * obs.health / obs.max_health)
     elseif type(left) == "number" and left < AIR then why = string.format("%.0f s of breath left", left)
+    elseif no_way(l) then why = "no swim from here"
     elseif obs.tick - l.out > OUT / 2 + WAIT then why = "nothing came"
     elseif l.leg > #w.way then
       l.held = type(l.held) == "number" and l.held or obs.tick
       if obs.tick - l.held > WAIT then why = "nothing came by" end
     end
     if why then
+      l.refused = nil
       l.back, l.leg, l.pressed = true, math.min(l.leg, #w.way) - 1, nil
       use.say(obs, string.format("%s: back up to the shelf, %.0f yards from it", why, flat(obs, w.fight)))
     end
@@ -109,7 +115,7 @@ function M.swim(obs, here, foes, use)
       if l.leg < 1 then to = nil else l.leg = l.leg - 1 to = l.leg >= 1 and w.way[l.leg] or w.fight end
       l.pressed = nil
     end
-    if not to or obs.tick - l.out > OUT + WAIT then
+    if not to or obs.tick - l.out > OUT + WAIT or no_way(l) then
       -- Up: the fight, or the next swim, is the ordinary way's.
       l.out = nil
       if obs.moving then wb.stop() end
@@ -127,6 +133,12 @@ function M.swim(obs, here, foes, use)
     if type(l.pressed) ~= "number" or obs.tick < l.pressed or obs.tick - l.pressed >= AGAIN then
       l.pressed = obs.tick
       local ok, no = wb.swim_to(to.x, to.y, to.z)
+      if ok then l.refused = nil
+      else
+        local r = l.refused
+        l.refused = { x = obs.x, y = obs.y, z = obs.z, tx = to.x, ty = to.y, tz = to.z,
+                      twice = type(r) == "table" and r.tx == to.x and r.ty == to.y and r.tz == to.z and type(r.x) == "number" and gap(obs, r) < AT }
+      end
       if not ok and l.no ~= to then
         l.no = to
         use.say(obs, string.format("swim: not to %.0f %.0f %.0f: %s", to.x, to.y, to.z, tostring(no)))
