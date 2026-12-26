@@ -14,6 +14,14 @@
 -- and a fall we live through. The fight goes on meanwhile; only the walk to
 -- the edge and the jump take the tick.
 --
+-- Before that, in the air itself: down at once, before any walk. The client
+-- does not fall where a spell leaves us, and a walk ordered from the air goes
+-- to the ground nearest to us, the cap. (Ourdan, tank, the Underbog, 16:16:00:
+-- left at 141 -4 52 over a floor at 27, walked up through the air to 67 and
+-- onto the cap in eight seconds; all five dead by 16:17:27. Every one of the
+-- six thrown that day was left at that same point.) Hovering by the spell's
+-- own aura (201, flight): straight down, as a flier would; without it: a fall.
+--
 --   down.step(obs, use)         true while the tick is ours
 --                               use = { go = , say = , hands = fights hand to hand }
 --   down.told()                 the word from outside that we were thrown: before this was
@@ -141,6 +149,50 @@ local function look(obs)
   return dt > 0 and math.abs(obs.z - was.z) > LAUNCH * dt
 end
 
+-- In the air: no ground at our feet, and a floor below. That floor, or nil.
+local FEET = 2    -- yards: the walking map lies 0.6 over the ground, and wb.walkable asks for whole yards
+local function aloft(obs)
+  if wb.walkable(obs.x, obs.y, obs.z, FEET) then return nil end
+  return floor(obs, obs, obs.x, obs.y)
+end
+
+local FLIGHT = 201
+local function hovers(obs)
+  for _, a in ipairs(wb.auras(obs.guid) or {}) do
+    local ok, f = pcall(wb.spell, a.spell)
+    if ok and type(f) == "table" then for _, kind in ipairs(f.auras or {}) do if kind == FLIGHT then return true end end end
+  end
+  return false
+end
+
+local FAR = 24    -- yards: wb.step takes 25 at most
+local function sink(obs, b, use)
+  local s = memory.sinking
+  if type(s) ~= "table" or type(s.z) ~= "number" or type(s.tick) ~= "number" or obs.tick < s.tick then s = nil end
+  if s and obs.moving and obs.z < s.z then s.z = obs.z return true end   -- on the way down
+  local flat_to, drop = flat(obs, b), obs.z - b.z
+  local ok, why
+  if hovers(obs) then
+    local far = math.sqrt(flat_to * flat_to + drop * drop)
+    local part = math.min(1, FAR / far)
+    ok, why = wb.step(obs.x + (b.x - obs.x) * part, obs.y + (b.y - obs.y) * part, obs.z - drop * part)
+  elseif jump.safe(obs, b) then
+    -- A jump wants half a yard to the side.
+    local to = b
+    if flat_to < 0.5 then
+      local x, y, z = wb.walkable(b.x + 1, b.y, b.z, FEET)
+      to = x and { x = x, y = y, z = z } or b
+    end
+    ok, why = jump.leap(obs, to)
+  else return false end
+  if not s then
+    use.say(obs, string.format("left in the air at %.0f %.0f %.0f, %.0f yards over the floor: down at once%s", obs.x, obs.y, obs.z, drop,
+                               ok and "" or ", refused: " .. tostring(why)))
+  end
+  memory.sinking = { z = obs.z, tick = obs.tick }
+  return ok and true or false
+end
+
 function M.told() memory.perched, memory.thrown_from = "thrown", nil end
 
 local function sound(d, obs)
@@ -163,6 +215,9 @@ function M.step(obs, use)
   if jump.falling(obs) then return true end
 
   if d == "thrown" then
+    local b = aloft(obs)
+    if b then return sink(obs, b, use) end
+    memory.sinking = nil
     if obs.moving or obs.tick % 4 ~= 0 then return false end
     local to
     for _, u in ipairs(obs.units) do   -- not field.engaged: one that cannot come to us is set aside there, and it is she
@@ -208,7 +263,7 @@ function M.step(obs, use)
                                  d.name or "the fight", d.n, d.at.x, d.at.y, d.at.z))
     end
     -- Gone through for nothing: again from another place, for one enemy that has moved.
-    if flat(d.at, obs) > STEP then memory.perched = nil end
+    if flat(d.at, obs) > STEP then memory.perched = "thrown" end
     return false
   end
   -- Both ends on foot: to the edge from here, and from the landing to the fight.
