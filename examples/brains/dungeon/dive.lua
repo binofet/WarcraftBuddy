@@ -21,7 +21,6 @@ local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (a
 -- The question is put for one standing there, eyes two yards up; the swim's
 -- own test looks one yard over the place.
 local function clear(a, b) return wb.sight(a.x, a.y, a.z - 1, b.x, b.y, b.z - 1) end
-local function key_of(p) return string.format("%d:%d:%d", math.floor(p.x / 5), math.floor(p.y / 5), math.floor(p.z / 5)) end
 local function current(d, obs)
   return type(d) == "table" and d.map == obs.map and type(d.since) == "number" and obs.tick >= d.since and obs.tick - d.since < 400 and
          (type(d.open) == "table" and type(d.seen) == "table" and type(d.goals) == "table" and placed(d.from) or type(d.way) == "table" and type(d.at) == "number")
@@ -37,13 +36,15 @@ function M.start(obs, place, later, say)
   local depth, surface = water(obs.x, obs.y, obs.z)
   if type(depth) ~= "number" or depth < 1.4 or type(surface) ~= "number" or obs.z > surface + 1 then return false end   -- one who floats bobs over it
   local no = memory.dive_no
-  if type(no) == "table" and no.key == key_of(place) and type(no.tick) == "number" and obs.tick >= no.tick and obs.tick - no.tick < AGAIN then return false end
+  -- Nor for a place near that one: a leader who drifts a yard began it anew
+  -- each ten seconds (dg4h, 2026-12-25 17:06:32-17:07:28).
+  if type(no) == "table" and placed(no.to) and gap(no.to, place) < 15 and placed(no.at) and gap(no.at, obs) < 15 and type(no.tick) == "number" and obs.tick >= no.tick and obs.tick - no.tick < AGAIN then return false end
   local goals = {}
   for _, p in ipairs({ place, unpack(later or {}) }) do
     if #goals < 12 and placed(p) and gap(obs, p) < REACH then goals[#goals + 1] = { x = p.x, y = p.y, z = math.min(p.z, surface - 0.5) } end
   end
   if #goals == 0 then return false end
-  memory.dive = { map = obs.map, since = obs.tick, key = key_of(place), goals = goals, surface = surface, rays = 0,
+  memory.dive = { map = obs.map, since = obs.tick, to = { x = place.x, y = place.y, z = place.z }, goals = goals, surface = surface, rays = 0,
                   from = { x = obs.x, y = obs.y, z = math.min(obs.z, surface - 1) }, open = { "0:0:0" }, seen = { ["0:0:0"] = { i = 0, j = 0, k = 0, g = 0, h = 0 } } }
   if obs.moving then wb.stop() end
   say(obs, string.format("dive: a wall before %.0f %.0f %.0f: looking for a way under it", place.x, place.y, place.z))
@@ -51,7 +52,7 @@ function M.start(obs, place, later, say)
 end
 
 local function give_up(obs, d, why, say)
-  memory.dive, memory.dive_no = nil, { key = d.key, tick = obs.tick }
+  memory.dive, memory.dive_no = nil, { to = d.to, at = { x = obs.x, y = obs.y, z = obs.z }, tick = obs.tick }
   say(obs, "dive: " .. why)
   return false
 end
@@ -91,7 +92,7 @@ local function search(obs, d, say)
           local long, low, last = 0, d.from.z, d.from
           for _, p in ipairs(way) do long, low, last = long + gap(last, p), math.min(low, p.z), p end
           if long > LONGEST then return give_up(obs, d, string.format("the way under it is %.0f yards long: not on one breath", long), say) end
-          memory.dive = { map = d.map, since = obs.tick, key = d.key, way = way, at = 1, no = 0 }
+          memory.dive = { map = d.map, since = obs.tick, to = d.to, way = way, at = 1, no = 0 }
           say(obs, string.format("dive: under it in %d legs, %.0f yards, %.0f down (%d questions)", #way, long, d.surface - low, d.rays))
           return true
         end
