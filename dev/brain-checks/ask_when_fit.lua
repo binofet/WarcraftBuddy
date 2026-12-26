@@ -74,4 +74,27 @@ run(DOOR, 170, "a")
 expect(not has("home by the hearthstone"), "just set down at the door: no hearthstone", all())
 run(DOOR, 30, "a")
 expect(has("home by the hearthstone"), "after three minutes, all there: as before", all())
+-- One of us with no spell to raise the dead: held as for arrows. Any rank will do.
+do
+  start(false) wb.home = function() return 0, TOWN.x, TOWN.y end
+  local ask = include("ask")
+  local o = { guid = "me", time = 10, x = 0, y = 0, party = { { name = "Ragmir", guid = "g", dead = false } } }
+  memory.heard = { ragmir = { time = 9, start = "tv" } }
+  expect(table.concat(ask.unfit(o, { "ragdan", "ragmir" }, "ragdan", "-", "-"), " ") == "ragmir:v", "a healer without the raise: listed", table.concat(ask.unfit(o, { "ragdan", "ragmir" }, "ragdan", "-", "-"), " "))
+  local list = ask.unfit(o, { "ragdan", "ragmir" }, "ragdan", "-", "-", function(g) return g == "g" end)
+  smith = nil
+  expect(ask.town(o, list) == true, "one sick from the spirit healer and no smith about: a town is asked for", table.concat(list, " "))
+  smith = { x = 50, y = 0, z = 0 }
+  expect(ask.town(o, list) == false, "in a town already: not another", table.concat(list, " "))
+  expect(ask.town(o, { "ragmir:v" }) == false, "nobody sick: no town for that")
+  -- The walk tried first.
+  local fa, t = {}, 0
+  local function go(seconds, gap) local r for _ = 1, seconds * 2 do t = t + 2 o.tick = t r = ask.stopped(o, fa, gap(t)) end return r end
+  expect(not go(300, function(n) return 2000 - n end), "five minutes getting nearer: not stopped", fa.still)
+  expect(not go(50, function() return 800 end) and go(20, function() return 800 end), "no nearer for a minute: stopped", fa.still)
+  t = t + 2400
+  expect(not go(5, function() return 800 end), "ten minutes on: tried again", fa.still)
+  fa = {} go(30, function() return 700 end) t = t + 2000
+  expect(not go(5, function() return 700 end), "a long fight or rest between: not counted", fa.still)
+end
 if bad > 0 then error("failed: " .. bad) end

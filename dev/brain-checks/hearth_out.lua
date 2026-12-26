@@ -23,6 +23,7 @@ local function scene(z, ticks, opt)
     path = opt.whole ~= nil and function() return { length = 200, points = {}, partial = not opt.whole } end or nil,
     move_to = function() moves = moves + 1 if opt.refuse then return false, "no path: the destination is not on walkable ground" end return true end,
     use_item = function(g) used[#used + 1] = g end,
+    items = opt.beyond and function() return { STONE } end or nil,   -- all we hold; obs.items stops at 64
     spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
     spawns = function() return {} end }, { __index = function() return none end })
   memory = { shop = false }
@@ -48,7 +49,7 @@ local function scene(z, ticks, opt)
     if opt.member then on_message("baxhil", "st leave 0 509 1634 125 - 509 1634 125 - 0 0 0") end
     decide({ tick = tick, time = tick / 4, guid = "0000000000000156", map = opt.map or 43, x = -192, y = 76.5, z = z, facing = 0, health = 900,
              max_health = 900, power = 100, max_power = 100, power_type = 1, level = 21, race = 6, class = 1, money = 1000, free_slots = 20,
-             items = opt.no_stone and {} or { STONE }, units = {}, objects = {}, party = four, errands = {}, presses = {}, auras = {},
+             items = (opt.no_stone or opt.beyond) and {} or { STONE }, units = {}, objects = {}, party = four, errands = {}, presses = {}, auras = {},
              in_combat = opt.combat or false, moving = false, move_remaining = 0, dead = false, ghost = false })
   end
 end
@@ -68,6 +69,9 @@ expect(#used == 0, "in a fight: the stone is not used", #used)
 -- 5. No stone in the bags: the walk, no error.
 scene(-47.4, 40, { no_stone = true })
 expect(#used == 0 and moves > 0, "no hearthstone: the walk as before", #used .. " used, " .. moves .. " moves")
+-- 5b. The stone the 77th thing we hold: used all the same (Vendan's five, Stratholme, 2026-12-26 02:25:52).
+scene(-47.4, 40, { beyond = true })
+expect(#used == 1 and moves == 0, "the stone beyond the list's 64: used", #used .. " used, " .. moves .. " moves")
 -- 6. A value of another shape in memory: no error, the stone.
 scene(-47.4, 40, { memory = { hearth = { at = "x" } } })
 expect(#used == 1, "memory of another shape: as fresh", #used)

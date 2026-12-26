@@ -20,9 +20,20 @@ end
 
 -- Who is not fit to go in, wherever we stand: party.lua's own list knows only
 -- those on the dungeon's map or its door's.
-function M.unfit(obs, party, me, mine)
+-- `lacks`: what we ourselves lack to begin; its "v", no spell to raise the
+-- dead, counts too. "s": sick from a spirit healer's raising (`sick(guid)`).
+function M.unfit(obs, party, me, mine, lacks, sick)
   local list = {}
   if type(mine) == "string" and mine ~= "-" then list[1] = me .. ":" .. mine end
+  if type(lacks) == "string" and string.find(lacks, "v", 1, true) then list[#list + 1] = me .. ":v" end
+  if sick and sick(obs.guid) then list[#list + 1] = me .. ":s" end
+  for _, m in ipairs(obs.party or {}) do
+    local h = m.name and type(memory.heard) == "table" and memory.heard[string.lower(m.name)]
+    if type(h) == "table" and type(h.start) == "string" and string.find(h.start, "v", 1, true) and type(h.time) == "number" and obs.time - h.time < 15 then
+      list[#list + 1] = string.lower(m.name) .. ":v"
+    end
+    if m.name and m.guid and not m.dead and sick and sick(m.guid) then list[#list + 1] = string.lower(m.name) .. ":s" end
+  end
   for _, name in ipairs(party) do
     local h = name ~= me and type(memory.heard) == "table" and memory.heard[name]
     if type(h) == "table" and type(h.unfit) == "string" and type(h.time) == "number" and obs.time - h.time < 15 then list[#list + 1] = name .. ":" .. h.unfit end
@@ -45,7 +56,7 @@ function M.hold(obs, key, unfit, me, say)
   st.at = obs.time   -- a wait, for the standstill alarm
   if not st.said then
     st.said = true
-    say(obs, string.format("SHORT %s %s: %s (a: no ammunition, b: a worn piece broken): not asking to be placed yet, ten minutes at most", me, tostring(key), table.concat(unfit, " ")))
+    say(obs, string.format("SHORT %s %s: %s (a: no ammunition, b: a worn piece broken, v: no spell to raise the dead, s: sick from the spirit healer): not asking to be placed yet, ten minutes at most", me, tostring(key), table.concat(unfit, " ")))
   end
   if memory.shop == false and not st.home then
     st.home = true
@@ -58,6 +69,17 @@ function M.hold(obs, key, unfit, me, say)
     end
   end
   return true
+end
+
+-- Up at the spirit healer after a wipe, with a door nobody can walk to: a
+-- town is what we need, not the door. (dg4a, Gnomeregan, 2026-12-26 02:08:
+-- set down at the door with the sickness on four of them, troggs about; the
+-- tank at 261 of 626, the healer dry. Thrall: "it is a town, not a door".)
+function M.town(obs, unfit)
+  local sick = false
+  for _, u in ipairs(unfit) do if string.find(u, ":s", 1, true) then sick = true end end
+  local smith = sick and wb.services and (wb.services(4096, 0, 1) or {})[1]
+  return sick and not (type(smith) == "table" and type(smith.x) == "number" and (smith.x - obs.x) ^ 2 + (smith.y - obs.y) ^ 2 < 300 * 300)
 end
 
 function M.waiting(obs)
@@ -83,6 +105,26 @@ function M.settling(obs, here)
     if p and type(p.x) == "number" and (p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2 < 200 * 200 then return true end
   end
   return false
+end
+
+-- A walk to the dungeon's door that the planner knows no whole way for: tried
+-- first, and only when it has got no nearer for a minute of walking is a
+-- placement asked for; tried again ten minutes on. (dga, 2026-12-26 02:10:
+-- 1,569 yards from the Armory, "not placed in a minute: walking", and all
+-- five walked it to the door. Thrall: a walk first.) Called while we want to
+-- go on; the time of fights and rests does not count. True: it has stopped.
+function M.stopped(obs, fa, gap)
+  if type(fa.stuck) == "number" then
+    if obs.tick >= fa.stuck and obs.tick - fa.stuck < 2400 then return true end
+    fa.stuck, fa.best, fa.said = nil, nil, nil
+  end
+  if type(fa.best) ~= "number" or gap < fa.best - 5 then fa.best, fa.still = gap, 0 end
+  local since = type(fa.seen) == "number" and obs.tick - fa.seen or 0
+  fa.seen = obs.tick
+  if since > 0 then fa.still = (fa.still or 0) + math.min(since, 8) end
+  if fa.still < 240 then return false end
+  fa.stuck, fa.still = obs.tick, 0
+  return true
 end
 
 return M
