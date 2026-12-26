@@ -15,6 +15,7 @@ local SHARED = {
   drew = { "tick", "dungeon/camp", "dungeon/party" },
   fails = { "table by spell", "class", "combat" },
   funding = { "table: guid, name", "dungeon/camp", "dungeon/party" },
+  ground = { "table: x, y, z, map; nil", "dungeon/over_jump", "dungeon/party" },
   hand = { "table: a trade under way", "dungeon/camp", "water" },
   instance = { "key of instances.lua", "dungeon/chance", "dungeon/party" },
   ordered = { "key of instances.lua", "dungeon/chance", "dungeon/party" },

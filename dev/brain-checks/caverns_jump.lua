@@ -178,6 +178,23 @@ for t = 1, 40 do boss(t, TOP, 580) end
 expect(#jumps == 0 and memory.stop == BRIDGE, "64% health on the bridge: no jump", #jumps .. " | " .. table.concat(said, " | "))
 for t = 41, 60 do boss(t, TOP, 880) end
 expect(#jumps >= 1 and jumps[1].z == LAND.z, "whole again: he jumps", #jumps .. " | " .. table.concat(said, " | "))
+-- 9b. Into the pool below: no place of the fall is taken for dry ground, nor
+--     the bridge we came from (2026-12-26 06:40:31: "out of the water: 15 s
+--     standing in it, to the ground at -196 -402 20", all ten, two minutes).
+pens("Ourdan")
+wb.swimming = function() return false end
+wb.water = function(_, _, z) return z < 8.5 and 5.2 or nil end
+boss(0, TOP, 880)
+for t = 1, 3 do if #jumps == 0 then boss(t, TOP, 880) end end
+expect(#jumps == 1 and memory.ground == nil, "he jumps: the bridge is no ground to go back to", #jumps .. " " .. tostring(memory.ground and memory.ground.z))
+for t = 1, 9 do boss(3 + t, { x = TOP.x + (LAND.x - TOP.x) * t / 10, y = TOP.y, z = TOP.z - 4.8 * t }, 880) end
+expect(memory.ground == nil, "in the air: no dry ground noted", tostring(memory.ground and memory.ground.z))
+for t = 13, 120 do boss(t, LAND, 880) end
+expect(not has("out of the water") and memory.stop == BRIDGE + 1, "in the pool: he waits there for the others, and on", memory.stop .. " | " .. table.concat(said, " | "))
+boss(121, { x = LAND.x, y = LAND.y, z = 20 }, 880) boss(122, { x = LAND.x, y = LAND.y, z = 20 }, 880)
+expect(memory.ground and memory.ground.z == 20, "standing dry again: noted as ever", tostring(memory.ground and memory.ground.z))
+pens("Ourdan") memory.leaping = "x"
+expect(pcall(boss, 1, TOP, 880), "memory.leaping of another shape: no error", "")
 -- 10. Back to life at the door, the next boss behind the jump: that jump once more, once.
 local function ways(x, y, z)
   if math.abs(x - TOP.x) < 1 and math.abs(y - TOP.y) < 1 then return { length = 700, partial = false, points = {} } end

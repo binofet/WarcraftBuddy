@@ -44,4 +44,24 @@ function M.behind(here, goal, before)
   return nil
 end
 
+-- The jump itself. The dry ground we came from is above us then and no way
+-- back, and there is none in the air: noted again only once we have come to
+-- rest. (The Slave Pens, 2026-12-26 06:40:31: all ten over the bridge and in
+-- the pool below, then two minutes of "out of the water ... to the ground at
+-- -196 -402 20", a place of their own fall, twelve yards above the water.)
+function M.leap(obs, to)
+  local ok, why = wb.jump(to.x, to.y, to.z)
+  if ok then memory.leaping, memory.ground = { x = obs.x, y = obs.y, z = obs.z }, nil end
+  return ok, why
+end
+
+-- Whether we are still in the air from it: until two looks find us at one place.
+function M.falling(obs)
+  local l = memory.leaping
+  if type(l) ~= "table" then return false end
+  if l.x == obs.x and l.y == obs.y and l.z == obs.z then memory.leaping = nil return false end
+  memory.leaping = { x = obs.x, y = obs.y, z = obs.z }
+  return true
+end
+
 return M
