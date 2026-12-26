@@ -193,4 +193,37 @@ got = include("abroad").step(look(s), HUBS)
 expect(got == nil and s.memory.abroad.done, "one for whom a town there fits stays", phase(s))
 -- 959 in the log is kept as a quest of the Caverns, not as the journey.
 expect(include("company").keeps({ level = 25 }, 959) == true and include("company").keeps({ level = 19 }, 959) == false, "the quest itself is kept by the Caverns' levels")
+
+-- One comes three hours late: the four in Ratchet do not begin without it, and no other five sets out.
+all, order, boards = {}, {}, {}
+local f = { add("Tank", 1, 21), add("Priest", 5, 21), add("Rogue", 4, 21), add("Mage", 8, 21), add("Druid", 11, 21) }
+for _ = 1, 4000 do tick(1) if phase(f[5]) ~= "none" then break end end
+local g = { add("Tanktwo", 1, 21), add("Priesttwo", 5, 21), add("Roguetwo", 4, 21), add("Magetwo", 8, 21), add("Druidtwo", 11, 21) }
+local function came(l) local k = 0 for _, c in ipairs(l) do if c.map == 1 and phase(c) == "there" then k = k + 1 c.quests = { { id = 959 } } end end return k end
+local function count(l, p) local k = 0 for _, c in ipairs(l) do if p(c) then k = k + 1 end end return k end
+local function began(c) return c.began == "wc" end
+f[5].pace = 0.12
+tick(43200)
+expect(came(f) == 4 and count(f, began) == 0, "one three hours late: four wait, no run without it", came(f) .. " " .. count(f, began))
+expect(count(g, function(c) return phase(c) ~= "none" end) == 0, "and nobody else sets out for it", phase(g[1]))
+f[5].pace = 60
+for _ = 1, 60 do tick(100) came(f) if count(f, began) == 5 then break end end
+expect(count(f, began) == 5, "it comes: the five begin", count(f, began))
+expect(count(f, function(c) return said(c, "over for quest 962") ~= nil end) == 0, "with no call given up before", said(f[1], "over for quest 962"))
+
+-- One is carried home before the run: the next five may set out, and one of them makes up the five.
+all, order, boards = {}, {}, {}
+f = { add("Tank", 1, 21), add("Priest", 5, 21), add("Rogue", 4, 21), add("Mage", 8, 21), add("Druid", 11, 21) }
+for _ = 1, 40 do tick(100) if came(f) == 5 then break end end
+for _, c in ipairs(f) do c.quests, c.began = {}, nil end
+f[5].map, f[5].x, f[5].y = 0, -9000, 900
+tick(2)
+expect(phase(f[5]) == "done" and count(f, function(c) return phase(c) == "there" end) == 4, "one carried home: its journey is over, the four stay", phase(f[5]))
+fresh(f[1])
+g = { add("Tanktwo", 1, 21), add("Priesttwo", 5, 21), add("Roguetwo", 4, 21), add("Magetwo", 8, 21), add("Druidtwo", 11, 21) }
+for _ = 1, 60 do tick(100) if came(g) == 5 then break end end
+expect(came(g) == 5, "the next five sets out and arrives", came(g))
+came(f)
+for _ = 1, 60 do tick(100) if count(f, began) == 4 then break end end
+expect(count(f, began) + count(g, began) >= 5 and count(f, began) > 0, "and the run begins, with those who waited", count(f, began) .. " " .. count(g, began))
 if bad > 0 then error(bad .. " wrong") end
