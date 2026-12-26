@@ -9,43 +9,50 @@
 -- One character and a way, no party and no dungeon in it. The caller:
 --   local ground = include("dungeon/enemy_ground")      -- or include("enemy_ground") beside party.lua
 --   ground.start({ map =, x =, y =, z =,                -- where to
---                  bare = { x =, y =, z = },            -- undress on coming by here; nil: at once
---                  dress = { x =, y =, z = } })         -- dress on coming by here; nil: at the end of the way
+--                  bare = { x =, y =, z = },            -- walked to first, dressed; undressed there. nil: at once
+--                  dress = { x =, y =, z = } })         -- dressed there, and the way is done. nil: at its end
 --   if ground.on() and ground.step(obs) then return end -- before anything else, alive, dead and as a ghost
 --   ground.stop("why")                                  -- given up by the caller; it still dresses first
---   ground.last()                                       -- { done =, why =, deaths =, dead = } of the last way
--- step() is false while the tick is the caller's: a fight before we undress,
--- or a player on us. It never heals nor strikes. Dead on such a way it
--- releases at once, for a healer near too: in a party that is the leader's
--- word, given once for the whole stretch.
+--   ground.last()                                       -- of the last way: done, why, dead, deaths, seconds (undressed), won (yards, one for each
+--                                                       -- death), wear (what the most worn piece lost, as a share), broken (a piece's name)
+-- step() is false while the tick is the caller's: a fight while dressed, or a
+-- player on us. It never heals nor strikes. Dead on such a way it releases at
+-- once, for a healer near too: in a party that is the leader's word, given
+-- once for the whole stretch.
+--
+-- It sets itself no limit of deaths, time or yards: none is measured yet
+-- (AGENTS.md, "Numbers come from data"). Each death is logged with the yards
+-- won, the seconds and the wear, for the first walks to show what a limit
+-- would be. It ends when a piece we wear breaks, when the planner knows no
+-- way, or on the caller's word.
 --
 -- memory.enemy_ground is a table while on such a way and for as long as we
 -- are dead on it: no death then is one to learn a place or a creature from.
 -- The way, the stage and what is in the bags are kept over a restart.
 local M = {}
 
-local NEAR = 25       -- yards: come by a named place
-local THERE = 6       -- yards: at the end of the way
-local REACH = 36      -- yards from the body we stand up within; the server's own is 39
-local EACH = 4        -- yards between two places asked about for standing up
-local PIECE = 3       -- ticks between two pieces off or on
-local TRIES = 4       -- tries for one piece, then it stays where it is
-local STEP = 10       -- yards nearer, or a death brought us nothing
-local VAIN = 3        -- such deaths in a row, and it is given up
-local WORN = 0.30     -- of its durability, on any piece: given up, the way home is still to be fought
-local LONG = 3600     -- seconds undressed at most
-local LOST = 240      -- ticks without a way before it is given up
-local AFTER = 2400    -- ticks to stand up and dress once it is given up
-local GHOST = 1200    -- ticks as a ghost and no nearer the body: handed back dead, the caller's rules know a spirit healer
+-- The game's: 7 yards a second on foot, four looks a second; two looks' walk is as near as we can say.
+local STEP = 7 / 4 * 2
+-- The server's: a body is taken back from 39 yards (CORPSE_RECLAIM_RADIUS); a step less, to be inside it.
+local REACH = 39 - STEP
 
 local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+local function gap3(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + ((a.z or 0) - (b.z or 0)) ^ 2) end
 local function place(p) return type(p) == "table" and type(p.x) == "number" and type(p.y) == "number" and type(p.z) == "number" end
 local function say(s) wb.log("enemy ground: " .. s) end
 
+-- The server's notice (Creature::GetAggroRange): 20 yards at our level,
+-- one more for each level it is above us, one less for each below; 5 at the
+-- least, 45 at the most.
+local function notice(u, level)
+  return math.max(5, math.min(45, 20 + (u.level or level) - level))
+end
+
 local function sound(g)
-  if type(g) ~= "table" or not place(g.to) or type(g.map) ~= "number" or type(g.deaths) ~= "number" or type(g.vain) ~= "number" then return nil end
+  if type(g) ~= "table" or not place(g.to) or type(g.map) ~= "number" or type(g.deaths) ~= "number" then return nil end
   if g.stage ~= "dressed" and g.stage ~= "bare" and g.stage ~= "last" then return nil end
-  if type(g.off) ~= "table" then g.off = {} end
+  for _, k in ipairs({ "off", "won", "was" }) do if type(g[k]) ~= "table" then g[k] = {} end end
+  if type(g.spent) ~= "number" then g.spent = 0 end
   if g.bare ~= nil and not place(g.bare) then g.bare = nil end
   if g.dress ~= nil and not place(g.dress) then g.dress = nil end
   return g
@@ -56,8 +63,8 @@ local function keep(g)
   if not (wb.keep and wb.kept) then return end
   local k = wb.kept()
   k = type(k) == "table" and k or {}
-  k.enemy_ground = g and { to = g.to, map = g.map, bare = g.bare, dress = g.dress, stage = g.stage, off = g.off, deaths = g.deaths, vain = g.vain,
-                           left = g.left, spent = g.spent, why = g.why, done = g.done } or nil
+  k.enemy_ground = g and { to = g.to, map = g.map, bare = g.bare, dress = g.dress, stage = g.stage, off = g.off, deaths = g.deaths, left = g.left,
+                           won = g.won, was = g.was, spent = g.spent, why = g.why, done = g.done, broken = g.broken } or nil
   wb.keep(k)
 end
 
@@ -83,22 +90,40 @@ function M.start(way)
   if type(way) ~= "table" or type(way.map) ~= "number" or not place(way) then return false, "no such way" end
   if state() then return false, "on such a way already" end
   local function at(p) return place(p) and { x = p.x, y = p.y, z = p.z } or nil end
-  memory.enemy_ground = { to = at(way), map = way.map, bare = at(way.bare), dress = at(way.dress), stage = "dressed", off = {}, deaths = 0, vain = 0, spent = 0 }
+  memory.enemy_ground = { to = at(way), map = way.map, bare = at(way.bare), dress = at(way.dress), stage = "dressed", off = {}, deaths = 0, won = {}, was = {}, spent = 0 }
   memory.enemy_ground_last = nil
   keep(memory.enemy_ground)
   return true
 end
 
-local function close(g, why, done)
+local function items(obs) return wb.items and wb.items() or obs.items or {} end
+
+-- What the most worn piece has lost since we set out, as a share; and the name of one that broke on the way.
+local function wear(obs, g)
+  local most, broken = 0, nil
+  for _, i in ipairs(items(obs)) do
+    local was = g.was[i.guid]
+    if type(was) == "number" and (i.max_durability or 0) > 0 and i.durability then
+      most = math.max(most, (was - i.durability) / i.max_durability)
+      if i.durability <= 0 and was > 0 then broken = i.name or "a piece" end
+    end
+  end
+  return most, broken
+end
+
+local function close(obs, g, why, done)
   if g.why then return end
-  g.why, g.done, g.stage, g.stop_at, g.try, g.points = why, done or false, "last", nil, nil, nil
+  g.why, g.done, g.stage, g.points, g.go, g.no = why, done or false, "last", nil, nil, nil
   keep(g)
-  say(string.format("%s (%s), %d deaths", done and "there" or "given up", why, g.deaths))
+  local yards = 0
+  for _, w in ipairs(g.won) do yards = yards + w end
+  say(string.format("%s (%s): %d deaths, %.0f yards won by them, %.0f s undressed, the most worn piece lost %.0f%%", done and "there" or "given up", why,
+                    g.deaths, yards, g.spent, 100 * (obs and wear(obs, g) or 0)))
 end
 
 function M.stop(why)
   local g = state()
-  if g then close(g, tostring(why or "stopped"), false) end
+  if g then close(nil, g, tostring(why or "stopped"), false) end
 end
 
 function M.last()
@@ -107,12 +132,42 @@ function M.last()
 end
 
 local function over(obs, g)
-  memory.enemy_ground_last = { done = g.done == true, why = g.why, deaths = g.deaths, dead = (obs.dead or obs.ghost) and true or false, bare = #g.off }
+  memory.enemy_ground_last = { done = g.done == true, why = g.why, deaths = g.deaths, dead = (obs.dead or obs.ghost) and true or false, bare = #g.off,
+                               seconds = g.spent, won = g.won, wear = (wear(obs, g)), broken = g.broken }
   memory.enemy_ground = nil
   keep(nil)
 end
 
-local function items(obs) return wb.items and wb.items() or obs.items or {} end
+-- Our last errand of a kind, for one thing or any.
+local function errand(obs, kind, guid)
+  local e
+  for _, x in ipairs(obs.errands or {}) do
+    if x.kind == kind and (not guid or x.guid == guid) and (not e or x.id > e.id) then e = x end
+  end
+  return e
+end
+local function under_way(e) return e ~= nil and (e.stage == "sent" or e.stage == "not_sent") end
+
+-- One change of a piece, asked for and waited for by the server's answer. A
+-- refusal in a fight is asked again out of it; any other stands, and is said.
+-- True: may be asked for now.
+local function may_ask(obs, g, kind, i)
+  if type(g.no) ~= "table" then g.no = {} end
+  local e = errand(obs, kind, i.guid)
+  if e and e.stage == "failed" and g.no[i.guid] ~= e.id and not (type(g.no_fight) == "table" and g.no_fight[i.guid] == e.id) then
+    if obs.in_combat then
+      if type(g.no_fight) ~= "table" then g.no_fight = {} end
+      g.no_fight[i.guid] = e.id
+    else
+      g.no[i.guid] = e.id
+      say(string.format("%s: %s refused, code %s: left as it is", i.name or "a piece", kind, tostring(e.code)))
+    end
+  end
+  if g.no[i.guid] then return false end
+  return not obs.in_combat or not (type(g.no_fight) == "table" and g.no_fight[i.guid])
+end
+
+local function in_hand(slot) return slot == 15 or slot == 16 or slot == 17 end   -- all that a fight lets us change
 
 -- The pieces off, one after another. True while at it.
 local function undress(obs, g)
@@ -123,15 +178,14 @@ local function undress(obs, g)
     say("this client cannot take gear off: on as we are")
     return false
   end
-  -- In a fight only what is in the hands can be changed: the rest at the next quiet moment.
-  if g.at and obs.tick >= g.at and obs.tick - g.at < PIECE then return true end
-  if type(g.try) ~= "table" then g.try = {} end
-  local off = {}
-  for _, p in ipairs(g.off) do off[p.g] = true end
-  local more, waiting = nil, false
+  if under_way(errand(obs, "unequip")) or g.asked_at == obs.tick - 1 then return not obs.in_combat end
+  local written, more, later = {}, nil, false
+  for _, p in ipairs(g.off) do written[p.g] = true end
   for _, i in ipairs(items(obs)) do
-    if i.worn and (i.max_durability or 0) > 0 and (g.try[i.guid] or 0) < TRIES then
-      if not obs.in_combat or i.slot == 15 or i.slot == 16 or i.slot == 17 then more = more or i else waiting = true end
+    if i.worn and (i.max_durability or 0) > 0 then
+      if obs.in_combat and not in_hand(i.slot) then later = true
+      elseif may_ask(obs, g, "unequip", i) then more = more or i
+      elseif not g.no[i.guid] then later = true end
     end
   end
   if more and (obs.free_slots or 0) < 1 then
@@ -140,40 +194,35 @@ local function undress(obs, g)
     return false
   end
   if not more then
-    if not waiting then
+    if not later then
       g.bared = true
       say(string.format("%d pieces in the bags", #g.off))
     end
     return false
   end
   -- Written down before it is off: a restart between the two loses nothing.
-  if not off[more.guid] then
+  if not written[more.guid] then
     g.off[#g.off + 1] = { g = more.guid, s = more.slot }
     keep(g)
   end
-  g.try[more.guid], g.at = (g.try[more.guid] or 0) + 1, obs.tick
   if obs.moving and not obs.in_combat then wb.stop() end
-  take_off(more.slot)
+  g.asked_at = obs.tick
+  take_off(more.guid)
   return true
 end
 
 -- The pieces on again. True while at it; `hands`: only what a fight allows.
 local function dress(obs, g, hands)
   if #g.off == 0 then return false end
-  if g.at and obs.tick >= g.at and obs.tick - g.at < PIECE then return not hands end
-  if type(g.back) ~= "table" then g.back = {} end
-  local held = {}
+  if under_way(errand(obs, "equip")) or g.asked_at == obs.tick - 1 then return not hands end
+  local held, left, todo = {}, {}, nil
   for _, i in ipairs(items(obs)) do held[i.guid] = i end
-  local left, todo = {}, nil
   for _, p in ipairs(g.off) do
     local i = held[p.g]
     if i and not i.worn then
-      if (g.back[p.g] or 0) < TRIES then
-        left[#left + 1] = p
-        if not todo and (not hands or p.s == 15 or p.s == 16 or p.s == 17) then todo = p end
-      else
-        say(string.format("%s does not go on again: left in the bag", i.name or "a piece"))
-      end
+      local may = may_ask(obs, g, "equip", i)
+      if may or not g.no[p.g] then left[#left + 1] = p end
+      if may and not todo and (not hands or in_hand(p.s)) then todo = p end
     end
   end
   if #left ~= #g.off then
@@ -181,9 +230,8 @@ local function dress(obs, g, hands)
     keep(g)
   end
   if not todo then return false end
-  if obs.in_combat and not hands then return false end
-  g.back[todo.g], g.at = (g.back[todo.g] or 0) + 1, obs.tick
   if obs.moving and not hands then wb.stop() end
+  g.asked_at = obs.tick
   wb.equip(todo.g, todo.s)
   return true
 end
@@ -191,23 +239,20 @@ end
 -- A player on us: never left undefended.
 local function player_on(obs)
   for _, u in ipairs(obs.units or {}) do
-    if u.is_player and u.hostile and not u.dead and (u.targeting_me or u.target == obs.guid) and (u.distance or 99) < 40 then return u end
+    if u.is_player and u.hostile and not u.dead and (u.targeting_me or u.target == obs.guid) then return u end
   end
 end
 
--- The way ahead of `from`, in places EACH yards apart, to `yards` in all; and how long the whole of it is.
-local function ahead(from, points, yards)
+-- The way from `from` on, in places a step apart, and how long it is. `within`: only those it says yes to are listed.
+local function ahead(from, points, within)
   local out, walked, at = {}, 0, from
   for _, p in ipairs(points) do
     local b = { x = p[1], y = p[2], z = p[3] }
     local l = gap(at, b)
-    local n = math.floor(l / EACH)
-    if walked <= yards then
-      for i = 1, n do
-        local t = i * EACH / l
-        out[#out + 1] = { x = at.x + (b.x - at.x) * t, y = at.y + (b.y - at.y) * t, z = at.z + (b.z - at.z) * t, on = walked + i * EACH }
-      end
-      out[#out + 1] = { x = b.x, y = b.y, z = b.z, on = walked + l }
+    for i = 1, within and math.ceil(l / STEP) or 0 do
+      local t = math.min(1, i * STEP / l)
+      local q = { x = at.x + (b.x - at.x) * t, y = at.y + (b.y - at.y) * t, z = at.z + (b.z - at.z) * t, on = walked + l * t }
+      if within(q) then out[#out + 1] = q end
     end
     walked, at = walked + l, b
   end
@@ -225,7 +270,7 @@ local function rest_of(g, p)
     local l2 = dx * dx + dy * dy
     local t = l2 > 0 and math.max(0, math.min(1, ((p.x - a[1]) * dx + (p.y - a[2]) * dy) / l2)) or 0
     local at = { x = a[1] + t * dx, y = a[2] + t * dy, z = a[3] + t * (b[3] - a[3]) }
-    local d = gap(at, p) + math.abs(at.z - (p.z or at.z))
+    local d = gap3(at, p)
     if not near or d < near then best, near, from = i, d, at end
   end
   local out = {}
@@ -233,40 +278,53 @@ local function rest_of(g, p)
   return out, from
 end
 
--- Where to stand up: far along the way within reach of the body, and clear of
--- what is about; once given up, on whichever side has the most room.
+-- Where to stand up: the farthest along the way, within reach of the body,
+-- that nothing in view would notice us at; where all is noticed, or once
+-- given up, the place with the most room.
 local function rise_at(obs, g, body)
-  local best, score = { x = body.x, y = body.y, z = body.z }, -1
+  local function within(p) return gap3(p, body) <= REACH end
   local pts, from = rest_of(g, body)
-  local places = pts and ahead(from, pts, REACH + 10) or {}
+  local places = pts and ahead(from, pts, within) or {}
+  places[#places + 1] = { x = body.x, y = body.y, z = body.z, on = 0 }
   if g.stage == "last" then
-    for _, p in ipairs(places) do p.on = 0 end
     for i = 0, 7 do
-      local x, y = body.x + 30 * math.cos(i * math.pi / 4), body.y + 30 * math.sin(i * math.pi / 4)
-      places[#places + 1] = { x = x, y = y, z = body.z, on = 0 }
+      places[#places + 1] = { x = body.x + REACH * math.cos(i * math.pi / 4), y = body.y + REACH * math.sin(i * math.pi / 4), z = body.z, on = 0 }
     end
   end
+  local far, roomy
   for _, p in ipairs(places) do
-    if math.sqrt((p.x - body.x) ^ 2 + (p.y - body.y) ^ 2 + (p.z - body.z) ^ 2) <= REACH then
-      local room = 30
-      for _, u in ipairs(obs.units or {}) do
-        if u.hostile and not u.dead and u.x then room = math.min(room, gap(u, p)) end
-      end
-      local s = p.on + 1.5 * room
-      if s > score then best, score = p, s end
+    p.room = math.huge
+    for _, u in ipairs(obs.units or {}) do
+      if u.hostile and not u.dead and not u.is_player and u.x then p.room = math.min(p.room, gap(u, p) - notice(u, obs.level or 1)) end
     end
+    if p.room > 0 and (not far or p.on > far.on) then far = p end
+    if not roomy or p.room > roomy.room then roomy = p end
   end
-  return best
+  return g.stage ~= "last" and far or roomy
 end
 
+-- To a place by the planner's way. "there", "going", or "none" and why.
 local function walk(obs, g, to)
-  if type(g.go) ~= "table" or g.go.x ~= to.x or g.go.y ~= to.y or obs.tick < g.go.at then g.go = { x = to.x, y = to.y, at = -99, none = nil } end
+  if gap3(obs, to) <= STEP then return "there" end
   local go = g.go
-  if obs.moving then go.none = nil if obs.tick - go.at < 40 then return end end
-  if obs.tick - go.at < 4 then return end
+  if type(go) ~= "table" or go.x ~= to.x or go.y ~= to.y then go = { x = to.x, y = to.y } g.go = go end
+  if obs.moving then go.ends = nil return "going" end
+  -- One order a second while we stand: each plans the way anew, and a long one takes the planner 200 ms and more.
+  if type(go.at) == "number" and obs.tick >= go.at and obs.tick - go.at < 4 then return "going" end
+  local way, no = wb.path(to.x, to.y, to.z)
+  if type(way) ~= "table" then
+    if no and string.find(no, "planning", 1, true) then return "going" end
+    return "none", tostring(no or "no way")
+  end
+  local pts = { { obs.x, obs.y, obs.z } }
+  for _, p in ipairs(way.points or {}) do if type(p[3]) == "number" then pts[#pts + 1] = p end end
+  local last = pts[#pts]
+  -- Short of the place, and we stand at that end already.
+  if way.partial and #pts > 1 and gap3(obs, { x = last[1], y = last[2], z = last[3] }) <= STEP then return "none", "the way ends here, short of it" end
   go.at = obs.tick
-  if not obs.moving then go.none = go.none or obs.tick end
-  wb.move_to(to.x, to.y, to.z)
+  if not obs.ghost then g.points = pts end   -- the way of the living, for where to stand up
+  if not wb.move_to(to.x, to.y, to.z) and way.partial then wb.move_to(last[1], last[2], last[3]) end
+  return "going"
 end
 
 -- Dead: released, back to the body, up at the far end of the reach.
@@ -274,45 +332,51 @@ local function dead(obs, g)
   if not g.fell then
     g.fell = obs.tick
     g.deaths = g.deaths + 1
+    local lost, broken = wear(obs, g)
     if g.stage ~= "last" then
       local pts, from = rest_of(g, obs)
-      local left
-      if pts then _, left = ahead(from, pts, 0) end
-      left = left or gap(obs, g.to)
-      g.vain = type(g.left) == "number" and left > g.left - STEP and g.vain + 1 or 0
-      g.left = math.min(left, type(g.left) == "number" and g.left or left)
-      say(string.format("death %d at %.0f %.0f, %.0f yards to go%s", g.deaths, obs.x, obs.y, left, g.vain > 0 and ", no nearer than before" or ""))
-      if g.vain >= VAIN then close(g, "three deaths and no nearer", false) end
+      local left = pts and select(2, ahead(from, pts)) or gap(obs, g.dress or g.to)
+      local won = type(g.left) == "number" and g.left - left or 0
+      if type(g.left) == "number" then g.won[#g.won + 1] = won end
+      g.left = left
+      say(string.format("death %d at %.0f %.0f: %.0f yards since the last, %.0f to go, %.0f s undressed, the most worn piece lost %.0f%%, %d in the bags",
+                        g.deaths, obs.x, obs.y, won, left, g.spent, 100 * lost, #g.off))
+    end
+    if broken then
+      g.broken = broken
+      close(obs, g, broken .. " broke", false)
     end
     keep(g)
   end
   if not obs.ghost then
-    if type(g.released) ~= "number" or obs.tick - g.released >= 20 or obs.tick < g.released then
-      g.released = obs.tick
+    if not under_way(errand(obs, "release")) and g.asked_at ~= obs.tick - 1 then
+      g.asked_at = obs.tick
       wb.release()
     end
     return
   end
   local body = obs.corpse
-  local off = body and body.same_map and gap(obs, body) or 9999
-  if type(g.near) ~= "table" or off < g.near.off - 5 or off <= REACH or obs.tick < g.near.at then g.near = { off = off, at = obs.tick } end
-  if obs.tick - g.near.at > GHOST then
-    close(g, "no way back to the body", false)
-    over(obs, g)
-    return
-  end
   if not body or not body.same_map then
     if obs.moving then wb.stop() end
     return
   end
-  -- Chosen in sight of the body: before that nobody there is shown to us.
-  if gap(obs, body) > 60 then g.rise = nil return walk(obs, g, body) end
-  if not g.rise or body.wait > 0 and obs.tick - g.rise_seen >= 20 and gap(obs, g.rise) > 8 then g.rise, g.rise_seen = rise_at(obs, g, body), obs.tick end
-  if gap(obs, g.rise) > 3 and not (g.go and g.go.none and obs.tick - g.go.none > 40) then return walk(obs, g, g.rise) end
-  if gap(obs, body) > REACH then g.rise = { x = body.x, y = body.y, z = body.z } g.rise_seen, g.go = obs.tick, nil return walk(obs, g, body) end
+  -- Chosen once there: from the graveyard nothing about the body is shown to
+  -- us. And looked at once more when the wait is over.
+  if not g.rise and gap3(obs, body) <= REACH or g.rise and body.wait <= 0 and not g.looked then
+    g.looked = body.wait <= 0
+    g.rise = rise_at(obs, g, body)
+  end
+  local got, why = walk(obs, g, g.rise or body)
+  if got == "none" and g.rise and gap3(obs, body) <= REACH then got = "there" end   -- no way to the chosen place: from here, then
+  if got == "none" then
+    close(obs, g, "no way back to the body: " .. why, false)
+    over(obs, g)
+    return
+  end
+  if got ~= "there" or not g.rise then return end
   if obs.moving then return wb.stop() end
-  if body.wait <= 0 and (type(g.asked) ~= "number" or obs.tick - g.asked >= 8 or obs.tick < g.asked) then
-    g.asked = obs.tick
+  if body.wait <= 0 and not under_way(errand(obs, "reclaim")) and g.asked_at ~= obs.tick - 1 then
+    g.asked_at = obs.tick
     wb.reclaim()
   end
 end
@@ -320,24 +384,19 @@ end
 function M.step(obs)
   local g = state()
   if not g then return false end
-  if type(g.tick) == "number" and obs.tick >= g.tick and g.stage == "bare" then g.spent = (type(g.spent) == "number" and g.spent or 0) + math.min(obs.tick - g.tick, 40) / 4 end
-  g.tick = obs.tick
-  if g.stage == "last" then
-    if type(g.stop_at) ~= "number" or obs.tick < g.stop_at then g.stop_at = obs.tick end
-    if obs.tick - g.stop_at > AFTER then
-      say("ten minutes and not dressed: handed back as we are")
-      over(obs, g)
-      return false
-    end
-  elseif g.spent > LONG and not g.why then
-    close(g, "an hour of it", false)
+  if type(g.time) == "number" and obs.time > g.time and g.stage == "bare" then g.spent = g.spent + obs.time - g.time end
+  g.time = obs.time
+  if not next(g.was) then
+    for _, i in ipairs(items(obs)) do if i.worn and (i.max_durability or 0) > 0 then g.was[i.guid] = i.durability or 0 end end
+    if next(g.was) then keep(g) end
   end
   if obs.dead or obs.ghost then dead(obs, g) return true end
-  if g.fell then g.fell, g.released, g.asked, g.rise, g.go, g.points, g.near = nil, nil, nil, nil, nil, nil, nil end
+  if g.fell then g.fell, g.rise, g.looked, g.go = nil, nil, nil, nil end
   if player_on(obs) then
     dress(obs, g, true)
     return false
   end
+  if not obs.in_combat then g.no_fight = nil end
   if g.stage == "last" then
     if obs.in_combat and #g.off > 0 then   -- struck while we dress: what a fight allows, and the caller fights
       dress(obs, g, true)
@@ -347,39 +406,21 @@ function M.step(obs)
     over(obs, g)
     return false
   end
-  if obs.map ~= g.map then close(g, "on another map", false) return true end
-  if gap(obs, g.to) <= THERE and math.abs(obs.z - g.to.z) < 10 then close(g, "the end of the way", true) return true end
+  if obs.map ~= g.map then close(obs, g, "on another map", false) return true end
   if g.stage == "dressed" then
     if obs.in_combat then return false end
-    if not g.bare or gap(obs, g.bare) <= NEAR then
-      g.stage = "bare"
-      keep(g)
-      say("gear off, and on without a fight")
-    end
+    local got, why = "there", nil
+    if g.bare then got, why = walk(obs, g, g.bare) end
+    if got == "none" then close(obs, g, "no way to where we undress: " .. why, false) end
+    if got ~= "there" then return true end
+    g.stage, g.go = "bare", nil
+    keep(g)
+    say("gear off, and on without a fight")
   end
-  if g.stage == "bare" then
-    if g.dress and gap(obs, g.dress) <= NEAR then
-      close(g, "past the last of them", true)
-      return true
-    end
-    for _, i in ipairs(items(obs)) do
-      if (i.max_durability or 0) > 0 and i.durability and i.durability <= i.max_durability * WORN then
-        close(g, (i.name or "a piece") .. " nearly broken", false)
-        return true
-      end
-    end
-    if undress(obs, g) then return true end
-  end
-  if not g.points or obs.tick - (g.planned or 0) > 2400 or obs.tick < (g.planned or 0) then
-    local way = wb.path and wb.path(g.to.x, g.to.y, g.to.z)
-    if type(way) == "table" and type(way.points) == "table" and not way.partial then
-      local pts = { { obs.x, obs.y, obs.z } }
-      for _, p in ipairs(way.points) do if type(p[3]) == "number" then pts[#pts + 1] = p end end
-      g.points, g.planned = pts, obs.tick
-    end
-  end
-  walk(obs, g, g.to)
-  if g.go.none and obs.tick - g.go.none > LOST then close(g, "no way on from here", false) end
+  if undress(obs, g) then return true end
+  local got, why = walk(obs, g, g.dress or g.to)
+  if got == "there" then close(obs, g, g.dress and "where we dress" or "the end of the way", true)
+  elseif got == "none" then close(obs, g, "no way on: " .. why, false) end
   return true
 end
 

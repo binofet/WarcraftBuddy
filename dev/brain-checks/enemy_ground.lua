@@ -11,19 +11,25 @@ local W, ground
 local function copy(v) if type(v) ~= "table" then return v end local o = {} for k, x in pairs(v) do o[k] = copy(x) end return o end
 -- A straight way of 400 yd along x; from `from` to `to` something kills us in five seconds.
 local function start(w)
-  W = { x = 0, y = 0, t = 1000, hp = 100, from = 120, to = 250, said = {}, kept = {}, deaths = 0, worn_deaths = 0, units = {}, grave = -60, wait = 0, fights = 0 }
+  W = { x = 0, y = 0, t = 1000, hp = 100, from = 120, to = 250, said = {}, kept = {}, deaths = 0, worn_deaths = 0, units = {}, grave = -60, wait = 0, fights = 0, errands = {}, id = 0 }
   for k, v in pairs(w or {}) do W[k] = v end
   W.gear = {}
   for _, s in ipairs({ 0, 4, 6, 15, 10 }) do W.gear[#W.gear + 1] = { guid = "I" .. s, slot = s, worn = true, name = "piece " .. s, max_durability = s ~= 10 and 100 or 0, durability = s ~= 10 and (W.dur or 100) or 0 } end
   local none = function() end
+  -- The server's answer comes three ticks after the asking.
+  local function ask(kind, guid, f) W.id = W.id + 1 table.insert(W.errands, 1, { id = W.id, kind = kind, guid = guid, stage = "sent", code = 0, due = W.t + 3, f = f }) return true end
+  local function by_guid(g) for _, i in ipairs(W.gear) do if i.guid == g then return i end end end
   wb = setmetatable({ name = "Ann", log = function(l) W.said[#W.said + 1] = l end, items = function() return W.gear end,
     kept = function() return copy(W.kept) end, keep = function(k) W.kept = copy(k) return true end,
-    path = function(x, y, z) if W.nopath then return nil, "no way" end return { length = math.abs(x - W.x), points = { { W.x, 0, 0 }, { x, y, z } } } end,
+    path = function(x, y, z) if W.nopath then return nil, "no way" end if W.stuck and W.ghost then return nil, "no way" end return { length = math.abs(x - W.x), points = { { W.x, 0, 0 }, { x, y, z } } } end,
     move_to = function(x, y) if W.nopath or W.stuck and W.ghost then return nil, "no way" end W.go = { x = x, y = y } return true end, stop = function() W.go = nil end,
-    release = function() if W.dead then W.ghost, W.dead, W.x, W.go = true, false, W.grave, nil end end,
-    reclaim = function() if W.ghost and W.wait <= 0 and math.abs(W.x - W.body) <= 39 then W.ghost, W.hp, W.body, W.go = false, 50, nil, nil end end,
-    equip = function(g, s) for _, i in ipairs(W.gear) do if i.guid == g and (not W.combat or s >= 15) then i.worn, i.slot = true, s end end return true end,
-    unequip = not W.old and function(s) for _, i in ipairs(W.gear) do if i.worn and i.slot == s and (not W.combat or s >= 15) then i.worn, i.slot = false, 20 + s end end return true end or nil,
+    release = function() return ask("release", nil, function() W.ghost, W.dead, W.x, W.go = true, false, W.grave, nil return true end) end,
+    reclaim = function() return ask("reclaim", nil, function() if W.wait > 0 or math.abs(W.x - W.body) > 39 then return false, 1 end W.ghost, W.hp, W.body, W.go = false, 50, nil, nil return true end) end,
+    equip = function(g, s) return ask("equip", g, function() if W.combat and s < 15 then return false, 60 end by_guid(g).worn, by_guid(g).slot = true, s return true end) end,
+    unequip = not W.old and function(g) return ask("unequip", g, function()
+      if W.refuse == g then return false, 22 end
+      if W.combat and by_guid(g).slot < 15 then return false, 60 end
+      by_guid(g).worn, by_guid(g).slot = false, 20 + by_guid(g).slot return true end) end or nil,
   }, { __index = function(_, k) if k == "unequip" then return nil end return none end })
   inc, memory = {}, {}
   ground = include("enemy_ground")
@@ -36,17 +42,21 @@ local function tick()
     if math.abs(d) <= speed then W.x, W.go = W.go.x, nil else W.x = W.x + (d > 0 and speed or -speed) end
   end
   if W.wait > 0 then W.wait = W.wait - 0.25 end
+  for _, e in ipairs(W.errands) do
+    if e.stage == "sent" and W.t >= e.due then local ok, code = e.f() e.stage, e.code = ok and "done" or "failed", code or 0 end
+  end
+  while #W.errands > 8 do table.remove(W.errands) end
   W.combat = not W.dead and not W.ghost and W.x >= W.from and W.x <= W.to
   if W.combat then
     W.hp = W.hp - 5
     if W.hp <= 0 then
       W.dead, W.body, W.go, W.wait, W.deaths, W.combat = true, W.x, nil, 30, W.deaths + 1, false
-      for _, i in ipairs(W.gear) do if i.worn and i.max_durability > 0 then i.durability = i.durability - 10 W.worn_deaths = W.worn_deaths + 1 end end
+      for _, i in ipairs(W.gear) do if i.worn and i.max_durability > 0 then i.durability = math.max(0, i.durability - 10) W.worn_deaths = W.worn_deaths + 1 end end
       if W.back then W.x, W.body = W.back, W.back end
     end
   end
   local o = { tick = W.t, time = W.t / 4, guid = "ME", map = 0, x = W.x, y = 0, z = 0, health = math.max(W.hp, 0), max_health = 100, dead = W.dead or false, ghost = W.ghost or false,
-              in_combat = W.combat or false, moving = W.go ~= nil, free_slots = W.room or 9, units = W.units, party = {}, items = W.gear }
+              in_combat = W.combat or false, moving = W.go ~= nil, free_slots = W.room or 9, units = W.units, party = {}, items = W.gear, errands = W.errands }
   if W.body then o.corpse = { x = W.body, y = 0, z = 0, distance = math.abs(W.x - W.body), wait = W.wait, same_map = true } end
   local ours = ground.on() and ground.step(o)
   if not ours and W.combat then W.fights = W.fights + 1 end
@@ -82,14 +92,27 @@ ground = include("enemy_ground")
 expect(ground.on() and ground.last() == nil, "after a restart: still on it")
 expect(run(12000) and ground.last().done and off() == 0 and W.worn_deaths == 0, "and brought to its end, dressed", table.concat(W.said, " | "))
 
+-- No limit of its own on deaths or time: as long as it takes, each death measured.
 start({ to = 399, back = 150 })
 ground.start(WAY)
-expect(run(20000) and not ground.last().done and string.find(ground.last().why, "no nearer", 1, true), "no nearer three deaths in a row: given up", table.concat(W.said, " | "))
-expect(ground.last().dead == (W.dead or W.ghost or false), "killers on all of the reach: told whether it is handed back dead", tostring(ground.last().dead))
+expect(not run(60000) and W.deaths > 12 and off() == 4, "the same place over and over: it goes on, until the caller says", W.deaths)
+expect(said(": 0 yards since the last") and said("s undressed, the most worn piece lost 0%"), "each death told with yards, seconds and wear", W.said[#W.said])
+W.from, W.to = 0, -1
+ground.stop("the caller's word")
+expect(run(3000) and ground.last().why == "the caller's word" and #ground.last().won == ground.last().deaths - 1 and ground.last().seconds > 0 and off() == 0,
+       "stopped: dressed, and the measures handed over", tostring(ground.last() and ground.last().seconds))
 
-start({ dur = 30 })
+start({ old = true, dur = 20 })
 ground.start(WAY)
-expect(run(3000) and string.find(ground.last().why, "nearly broken", 1, true) and W.deaths == 0 and off() == 0, "a piece at 30%: given up before a death, dressed", ground.last() and ground.last().why)
+expect(run(20000) and ground.last().broken and ground.last().deaths == 2 and ground.last().wear > 0.19, "a piece we wear breaks: that ends it", table.concat(W.said, " | "))
+
+start({ from = 500, refuse = "I4" })
+ground.start(WAY)
+expect(run(3000) and ground.last().done and off() == 0 and said("piece 4: unequip refused, code 22"), "a piece the server will not take off: left on, said, the rest off", table.concat(W.said, " | "))
+
+start({ from = 88, to = 140 })
+ground.start(WAY)
+expect(run(12000) and ground.last().done and off() == 0, "struck while undressing: on, the rest at the next quiet moment", table.concat(W.said, " | "))
 
 start({ old = true, from = 500 })
 ground.start(WAY)
@@ -111,11 +134,11 @@ expect(ours == false and W.gear[4].worn and off() == 3, "a player on us: the wea
 
 start({ stuck = true })
 ground.start(WAY)
-expect(run(6000) and ground.last().dead and string.find(ground.last().why, "no way back", 1, true), "a ghost with no way to its body: handed back after five minutes, and said so", table.concat(W.said, " | "))
+expect(run(6000) and ground.last().dead and string.find(ground.last().why, "no way back", 1, true), "a ghost with no way to its body: handed back dead, and said so", table.concat(W.said, " | "))
 
 start({ nopath = true })
 ground.start(WAY)
-expect(run(3000) and string.find(ground.last().why, "no way on", 1, true), "no way at all: given up", ground.last() and ground.last().why)
+expect(run(3000) and string.find(ground.last().why, "no way to where we undress", 1, true), "no way at all: given up", ground.last() and ground.last().why)
 
 start({ kept = { enemy_ground = { to = 5, stage = "bare" }, other = 1 } })
 expect(not ground.on(), "a kept record of another shape: none", "on")
