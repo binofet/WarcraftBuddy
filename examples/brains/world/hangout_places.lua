@@ -60,6 +60,12 @@ return {
   -- `every` seconds, and longer in a crowd: `each` seconds for every person near.
   every = { 80, 200 },
   each = 14,
+  -- Inside an inn, for who came to sit there (tavern.lua). A joke only with somebody near to hear it.
+  tavern = {
+    chair = { "drink", "drink", "joke", "laugh", "talk", "toast", "nod", "chuckle" },
+    keeper = { "drink", "toast", "joke", "laugh", "cheer", "talk" },
+    fire = { "talk", "joke", "laugh", "drink", "toast", "sing" },
+  },
   acts = {
     chair = { "drink", "drink", "eat", "laugh", "talk", "nod", "toast", "chuckle" },
     keeper = { "drink", "toast", "laugh", "cheer", "talk", "thirsty" },

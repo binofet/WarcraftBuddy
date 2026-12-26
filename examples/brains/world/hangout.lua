@@ -4,6 +4,8 @@
 --   local hangout = include("world/hangout")
 --   hangout.step(obs)          -- every tick there is nothing better to do; true when it used the tick
 --   hangout.leave()            -- optional: drops what it was at (a match, a pull)
+--   hangout.step(obs, { inn = { x =, y =, z = } })   -- inside that inn only: its chairs, its fire, its bar; no walks (tavern.lua)
+--   hangout.company(obs)       -- how many of ours sit with us, and until when the first of them stays
 --
 -- As a policy of its own: world/offduty.lua.
 --
@@ -90,14 +92,14 @@ end
 local function tell(obs, s)
   local job = s.job
   if job and (job.kind == "beside" or job.stroll) then job = nil end
-  local told = job and (job.here and "here" or "going") or nil
+  local told = job and (job.here and (s.sits and "seated" or "here") or "going") or nil
   if s.told == told and (not job or job.told) then return end
   s.told = told
   if not wb.post then return end
   if not job then wb.post("hangouts", nil) return end
   job.told, job.claimed = true, job.claimed or obs.time
   local till = job.here and s.till or obs.time + math.max(WAY, flat(obs, job) * 4) / 4
-  wb.post("hangouts", { guid = obs.guid, map = obs.map, x = job.x, y = job.y, z = job.z, at = job.claimed, till = till })
+  wb.post("hangouts", { guid = obs.guid, map = obs.map, x = job.x, y = job.y, z = job.z, at = job.claimed, till = till, seated = told == "seated" or nil })
 end
 
 -- Somebody (or some creature) on this point already, or one of ours on its way there; with `since`, only who chose it before then.
@@ -169,7 +171,7 @@ end
 local function places(obs, s, base)
   local by = {}
   local function add(p) by[p.kind] = by[p.kind] or {} table.insert(by[p.kind], p) end
-  local function near(p) return flat(p, base) <= P.range and math.abs(p.z - base.z) <= 25 end
+  local function near(p) return flat(p, base) <= (base.inn and TOWN or P.range) and math.abs(p.z - base.z) <= 25 end
   for _, g in ipairs(wb.objects and wb.objects(P.range + flat(obs, base)) or {}) do
     if near(g) then
       if g.type == 7 then
@@ -184,6 +186,7 @@ local function places(obs, s, base)
   for _, p in ipairs(P.spots) do
     if p.map == obs.map and near(p) then add({ kind = "spot", x = p.x, y = p.y, z = p.z, face = p.face, alone = not p.r, r = p.r }) end
   end
+  if base.inn then return by end
   for _, p in ipairs(open_middles(obs, base)) do add(p) end
   if wb.walkable and wb.water and wb.sight and wb.outdoors then
     for _ = 1, 8 do
@@ -372,7 +375,7 @@ local function act(obs, s, job)
     s.turn = obs.tick + 6
     return
   end
-  local list = P.acts[job.kind]
+  local list = s.base and s.base.inn and P.tavern[job.kind] or P.acts[job.kind]
   if not list then return end
   local what = one_of(obs, s, list)
   if what == s.did then what = one_of(obs, s, list) end
@@ -381,9 +384,12 @@ local function act(obs, s, job)
   for _, u in ipairs(obs.units or {}) do
     if u.is_player and u.hostile == false and not u.dead and u.distance <= 7 and (not least or u.distance < least) then near, least = u.guid, u.distance end
   end
-  if (what == "talk" or what == "toast" or what == "flirt" or what == "agree") and not near then return end
+  if what == "joke" and s.base and s.base.inn or what == "talk" or what == "toast" or what == "flirt" or what == "agree" then
+    if not near and not (s.base and s.base.inn) then return end
+    if not near then what = "drink" end                               -- alone at the inn: a sip
+  end
   local ok
-  if near and what ~= "dance" and what ~= "drink" and what ~= "eat" and what ~= "yawn" then ok = wb.emote(what, near) else ok = wb.emote(what) end
+  if near and what ~= "dance" and what ~= "drink" and what ~= "eat" and what ~= "yawn" and what ~= "joke" then ok = wb.emote(what, near) else ok = wb.emote(what) end
   if not ok then return end
   s.did = what
   if type(seen) == "table" then seen.last, seen.did = obs.tick, what end
@@ -636,8 +642,17 @@ function M.leave()
   pace(false)
 end
 
-local function step(obs)
+local function step(obs, o)
   local s = state(obs)
+  local inn = o and o.inn
+  if s.base and (s.base.inn or false) ~= (inn and true or false) or inn and s.base and flat(s.base, inn) > TOWN then
+    M.leave()
+    s.base = nil
+  end
+  if inn and not s.base then
+    s.base = { map = obs.map, x = inn.x, y = inn.y, z = inn.z, fit = true, inn = true }
+    s.job, s.at, s.bad, s.rest = nil, nil, nil, nil
+  end
   local tick = obs.tick
   if tick - s.tick > GONE then
     walk_ends(s)
@@ -692,7 +707,7 @@ local function step(obs)
       s.rest = tick + 2
     elseif obs.time >= (s.next or 0) then act(obs, s, job)
     elseif not (s.walk and s.walk.posted) and not s.danced then      -- one out alone who stops where we stop comes along too
-      local come = asked(obs, s)
+      local come = not inn and asked(obs, s)
       if come then
         walk_ends(s)
         s.job, s.sit_at, s.turn = come, nil, nil
@@ -729,15 +744,30 @@ local function step(obs)
   end
   local walked = s.walked
   s.walked = nil
-  if s.at and not walked and roll(obs, s) < P.walk.share then s.job = set_out(obs, s, base)
+  if inn then s.job = nil
+  elseif s.at and not walked and roll(obs, s) < P.walk.share then s.job = set_out(obs, s, base)
   elseif s.at and roll(obs, s) < P.strolls then s.job = stroll(obs, s) end
   s.job = s.job or choose(obs, s, base)
   if not s.job then s.rest = tick + 80 end
   return s.job ~= nil
 end
 
-function M.step(obs)
-  local busy = step(obs)
+-- Who of ours sits by us while we sit: how many, and the time the first of us gets up. By their notes, as a crowd hides
+-- our own side from obs.units; seven yards, as when a place with company is chosen.
+function M.company(obs)
+  local s = state(obs)
+  local job = s.job
+  if not (job and job.here and s.sits) then return 0 end
+  claims(obs, s)
+  local n, till = 0, s.till
+  for _, o in ipairs(s.others) do
+    if o.seated and math.abs(o.z - job.z) < 3 and flat(o, job) <= 7 then n, till = n + 1, math.min(till, o.till) end
+  end
+  return n, till
+end
+
+function M.step(obs, o)
+  local busy = step(obs, o)
   tell(obs, state(obs))
   return busy
 end

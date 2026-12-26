@@ -29,6 +29,7 @@ local artisan = include("artisan")
 local fishing = include("fishing")
 local ride = include("ride")
 local emotes = include("emotes")
+local tavern = include("world/tavern")          -- a drink, a chair and a joke at the inn, while sick
 -- Where we died twice, were mobbed, or players hold the field, an artisan does not gather or go to the post either.
 artisan.deadly = quest.deadly
 local rally = include("rally")
@@ -930,6 +931,7 @@ local function convalesce(obs, inn, away)
   if not sick(obs) then
     local c = s.sick
     s.sick = nil
+    tavern.leave(obs)
     if c and (c.fishing or c.lesson) then fishing.stop(obs) end
     if c and c.idle then
       wb.log(string.format("resident: well again: %.0f s with nothing to do, %.0f of them fishing%s", c.idle / 4, (c.fished or 0) / 4,
@@ -937,9 +939,9 @@ local function convalesce(obs, inn, away)
     end
     return false
   end
-  if obs.in_combat or obs.dead or obs.ghost then if s.sick then s.sick.sat = nil end return false end
+  if obs.in_combat or obs.dead or obs.ghost then tavern.leave(obs) if s.sick then s.sick.sat = nil end return false end
   for _, unit in ipairs(obs.units) do
-    if unit.targeting_me and unit.hostile and not unit.dead then if s.sick then s.sick.sat = nil end return false end
+    if unit.targeting_me and unit.hostile and not unit.dead then tavern.leave(obs) if s.sick then s.sick.sat = nil end return false end
   end
   if not s.sick then
     s.sick = { at = obs.tick }
@@ -984,8 +986,14 @@ local function convalesce(obs, inn, away)
     c.arrived = obs.tick
   end
   -- Not with the line out: the errands would walk off with every catch to sell it.
-  if not (c.fishing or c.lesson or c.back) and errands.step(obs, quest.keep(obs), ERRANDS_REACH) then c.sat = nil return true end
-  if pastime(obs, c, away, c.near or inn) then c.sat = nil return true end
+  if not (c.fishing or c.lesson or c.back) and errands.step(obs, quest.keep(obs), ERRANDS_REACH) then tavern.leave(obs) c.sat = nil return true end
+  if pastime(obs, c, away, c.near or inn) then tavern.leave(obs) c.sat = nil return true end
+  -- An inn, not "a guard": a drink of its own coppers, a chair by the others. No chair free for two seconds: the floor.
+  local at = c.near or inn
+  if at.x and at.name ~= "a guard" then
+    if tavern.step(obs, at, put_by(obs)) then c.sat, c.stood = nil, obs.tick return true end
+    if c.stood and obs.tick - c.stood < 8 then return true end
+  end
   if obs.moving then wb.stop() c.sat = nil end
   -- Seated while it waits (Thrall, for the stream: a wait must not read as a
   -- character stuck). The server stands us up on a move or a hit: sit again.
