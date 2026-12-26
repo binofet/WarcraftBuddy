@@ -563,7 +563,7 @@ local function ask(obs)
     -- Enough for us, but dungeon/camp.lua asks below forty and counts its asks
     -- in the same place: cleared here each tick, its fifteen seconds between
     -- asks never held, and a healer with 5 to 39 asked every two seconds, the
-    -- mage hardly conjuring in between (dg5h, 26 Dec 07:08). So a count goes
+    -- mage hardly conjuring in between (dg4h, 26 Dec 07:15; dg5h the day before). So a count goes
     -- only once its five minutes off are over.
     local t = memory.water_tries
     if t and (obs.tick < t.at or obs.tick - t.at >= 1200) then memory.water_tries = nil end
@@ -645,6 +645,21 @@ end
 -- that a third of the purse buys, enough to reach the need. Nothing in a
 -- battleground (no vendor there) or with full bags. A vendor with no drink, or
 -- one we are done with, rests ten minutes.
+-- Copper that is not for drink: whoever knows of a coming cost sets this to a
+-- function (obs) -> copper (the residents' repair). Nil: the whole purse counts.
+M.keep_back = nil
+-- What drink may cost now: the purse less that. With nothing at all to drink it
+-- is the whole purse, but for the cheapest only: a dry caster earns no repair.
+-- (Rakhil, a priest of 47, filled up to forty again and again between
+-- battlegrounds and stood at 51 copper; Tirion, 26 Dec.)
+local function to_spend(obs)
+  local money = obs.money or 0
+  local back = M.keep_back and M.keep_back(obs) or 0
+  if back <= 0 then return money, false end
+  if M.stock(obs) == 0 then return money, true end
+  return math.max(money - back, 0), false
+end
+
 local function buy(obs)
   if not wb.vendor or not wb.vendor_items or obs.free_slots == 0 then return false end
   -- One owner per purchase: an errand that came for drink buys it, to the
@@ -697,14 +712,15 @@ local function buy(obs)
   end
   -- The best drink we can drink and pay for.
   local pick, level
+  local money, cheap = to_spend(obs)
   for _, item in ipairs(list.items or {}) do
     local l = drink_level(item.entry)
-    if l and l <= obs.level and item.available ~= 0 and item.price <= (obs.money or 0) * 0.34 and
-       (not pick or l > level or (l == level and item.price < pick.price)) then pick, level = item, l end
+    if l and l <= obs.level and item.available ~= 0 and item.price <= money * 0.34 and
+       (not pick or (cheap and item.price < pick.price) or (not cheap and (l > level or (l == level and item.price < pick.price)))) then pick, level = item, l end
   end
   if not pick then return finish((vendor.name or "the vendor") .. " has no drink we can buy") end
   local stack = math.max(pick.stack or 1, 1)
-  if have >= need or shop.bought >= 12 or pick.price > (obs.money or 0) * 0.34 then
+  if have >= need or shop.bought >= 12 or pick.price > money * 0.34 then
     if shop.bought > 0 then wb.log(string.format("water: bought %d of %s, %d held", shop.bought * stack, pick.name or pick.entry, have)) end
     return finish()
   end
