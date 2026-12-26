@@ -1380,8 +1380,10 @@ std::string Character::discover_text() {
     const CreatureName* kind = Names::get().creature(e.entry());
     if (kind && kind->rank == 3) { boss = e.entry(); break; }
   }
-  out += strf("still_ms=%lld\nbg_queue=%s\nghost=%s\nboss=%u\n", ago(still_since_ms_), queue,
-              errands_.ghost() ? "yes" : "no", boss);
+  // Warsong Flag, Silverwing Flag, Netherstorm Flag: worn by whoever carries it.
+  bool flag = me && (me->aura(23333) || me->aura(23335) || me->aura(34976));
+  out += strf("still_ms=%lld\nbg_queue=%s\nghost=%s\nboss=%u\nflag=%s\n", ago(still_since_ms_), queue,
+              errands_.ghost() ? "yes" : "no", boss, flag ? "yes" : "no");
   return out;
 }
 
