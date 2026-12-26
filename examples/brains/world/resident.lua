@@ -873,7 +873,7 @@ local function brewing_time(obs, ahead)
 end
 
 local function steps(obs)
-  fishing.guard(obs)                      -- the fishing pole is no weapon: away with it in a fight, or when the hour is over
+  (artisan.guard or fishing.guard)(obs)   -- the fishing pole is no weapon: away with it in a fight, or when the hour is over
   if memory.resting then return "resting" end
   -- What an alchemist does not sell, in the off half hour too, looked at every five seconds.
   if artisan.keeps and (obs.tick % 20 == 0 or not memory.artisan) then artisan.keeps(obs) end
