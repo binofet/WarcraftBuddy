@@ -19,7 +19,7 @@ wb = setmetatable({
   item = function(e) return NAMES[e] and { class = 0, subclass = 5 } or nil end,
   item_name = function(e) return NAMES[e] end,
   spell = function(i) if i == 430 then return { name = "Drink", auras = { 0, 85, 0 } } end
-                      if i == 10140 then return { name = "Conjure Water", cost = 0, cost_percent = 0, power_type = 0, cast_time = 3 } end end,
+                      if i == 10140 then return { name = "Conjure Water", cost = 0, cost_percent = 0, power_type = 0, cast_time = 3, cooldown = 0, range_min = 0, range = 0, range_friend = 0, auras = { 0, 0, 0 }, effects = { 24, 0, 0 }, points = { 0, 0, 0 }, targets = { 1, 0, 0 } } end end,
   spellbook = function() return MAGE and { { id = 10140, name = "Conjure Water", level = 60 } } or {} end,
   spell_count = function() return MAGE and 1 or 0 end,
   channeling = function() return nil end, auras = function() return {} end,

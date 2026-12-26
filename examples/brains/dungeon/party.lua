@@ -8524,6 +8524,13 @@ function decide(obs)
   end
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs))))))
   if leading and party.escort then hear_frames(obs) end
+  -- A wound that only full health ends (class.lua, tend) comes before
+  -- everything else once the fight is over: raising, loot, drink. (Rokmar, both
+  -- fives, 2026-12-26 06:48: the tank dead of it 14 and 16 seconds after him.)
+  if #foes == 0 and not obs.in_combat and not party.raid and rawget(class, "tend") and class.tend(obs) then
+    memory.branch = "a wound to close"
+    return
+  end
   -- Outside, one far above us fights us (eight levels or more over us, not
   -- a player): nobody stands to it. Each of us goes fifty yards straight
   -- away from it, again and again, until it lets go; it cannot be killed
