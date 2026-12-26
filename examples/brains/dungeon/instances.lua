@@ -84,6 +84,7 @@ M.instances.wc = {
 }
 
 M.instances.dm = {
+  side = "alliance",   -- Westfall: no town for the Horde to shop in
   levels = { 17, 26 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Deadmines", map = 36,
   outside = { map = 0, door = { x = -11208.5, y = 1685.3, z = 25.8 }, meet = { x = -11208.3, y = 1672.5, z = 24.7 } },
@@ -308,6 +309,7 @@ M.instances.bfd = {
 }
 
 M.instances.stocks = {
+  side = "alliance",   -- its door is in Stormwind
   levels = { 22, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Stockade", map = 34,
   outside = { map = 0, door = { x = -8761.8, y = 848.6, z = 87.8 }, meet = { x = -8764.8, y = 846.1, z = 87.5 }, unchecked = true },
@@ -542,18 +544,20 @@ M.instances.bf = {
 -- and say nothing over the bus; their party frames stand in for it. `once`:
 -- one run and stop at the end, no reset (a player's own saved instance).
 M.parties = {
-  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc" },
-  { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm" },
+  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc",
+    cleared = { "sfk", "bfd", "gnomer", "rfk", "smgy", "smlib", "smarm" } },   -- before next.lua kept such a list
+  { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm",
+    cleared = { "dm", "stocks", "gnomer", "rfk", "smgy", "smlib", "smarm" } },
   -- Three temporary fives borrowed from the born groups (the owner, 2026-12-24:
   -- Ragefire Chasm and the Wailing Caverns had no clean run). Each goes back
   -- to its born group after one clean full clear.
-  { "husdan", "berbel", "berzin", "desfay", "bertok", instance = "rfc" },
-  { "baxhil", "baxbel", "bonzin", "dorfay", "durtok", instance = "wc" },
-  { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", instance = "wc" },
+  { "husdan", "berbel", "berzin", "desfay", "bertok", instance = "rfc", cleared = { "rfc", "wc", "wcd" } },
+  { "baxhil", "baxbel", "bonzin", "dorfay", "durtok", instance = "wc", cleared = { "wc", "wcd", "sfk", "bfd" } },
+  { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", instance = "wc", cleared = { "wc", "wcd", "dm", "stocks" } },
   -- Two Outland fives, level 61 (the owner, 2026-12-25: Outland dungeons
   -- too): Alliance and Horde, warrior, priest, mage, hunter, warlock.
-  { "ouldan", "oulmir", "oultok", "oulsyn", "oulbel", instance = "ramps" },
-  { "ourdan", "ourmir", "ourtok", "oursyn", "ourbel", instance = "ramps" },
+  { "ouldan", "oulmir", "oultok", "oulsyn", "oulbel", instance = "ramps", cleared = { "ramps" } },
+  { "ourdan", "ourmir", "ourtok", "oursyn", "ourbel", instance = "ramps", cleared = { "ramps" } },
   { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
   -- The raid team's eight fives, level 60 (raid lead). `healer`: who heals, by
   -- name, where the class table says damage.

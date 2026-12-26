@@ -7026,6 +7026,9 @@ function lead(obs, foes)
     end
     local nxt = not party.single and second_visit(memory.run.down)
     finish_run(obs)
+    -- A clean one is written down, and the party goes on (next.lua).
+    local clean = not party.single and not party.raid and not party.escort and not party.once and include("next").clean(memory.run, here)
+    if clean then include("next").record(party.instance) end
     memory.run.done, memory.run.at = true, nil
     memory.phase = "travel"
     if nxt then
@@ -7036,6 +7039,13 @@ function lead(obs, foes)
       memory.reset = obs.tick + 40
       tell_all("disband")
       first_visit(obs)
+      if clean and include("next").cleared(data.instances, party, party.instance) then
+        local on = include("next").pick(obs, data.instances, party)
+        if on then
+          say(obs, string.format("%s is cleared, nobody dead: next %s, the one not yet cleared for our levels", here.name or party.instance, data.instances[on].name or on))
+          set_instance(on, true)
+        else say(obs, string.format("%s is cleared, nobody dead; none left for our levels: again here", here.name or party.instance)) end
+      end
     end
   end
   if memory.reset then   -- a new party gets a new copy of the instance
