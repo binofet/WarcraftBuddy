@@ -2419,6 +2419,13 @@ end
 
 M.ends_short = ends_short   -- for M.round, above
 
+-- A policy that would rather keep away from some ground sets this: function(obs, place) -> true.
+-- New quests there come after every other within reach, hunting grounds there unless the other is 2,000 yards
+-- further: a ground is given up after five minutes' walk. What is in the log is worked as ever.
+M.last = nil
+local LAST_OFFER, LAST_GROUND = 100000, 2000
+local function put_last(obs, x, y, yards) return M.last and M.last(obs, { map = obs.map, x = x, y = y }) and yards or 0 end
+
 local function offered(obs, go)
   local q = store()
   local best, least
@@ -2443,7 +2450,10 @@ local function offered(obs, go)
       -- Tarren Mill forty minutes into the hour the town was closed to it.
       if g.mark == "offer" and g.map == obs.map and not (tried and obs.tick < tried) and not deadly(obs, g) then
         local d = apart(g, obs)
-        if d < OFFER_NEAR and (not best or d < least) then best, least = entry, d end
+        if d < OFFER_NEAR then
+          d = d + put_last(obs, g.x, g.y, LAST_OFFER)
+          if not best or d < least then best, least = entry, d end
+        end
       end
     end
   end
@@ -2563,7 +2573,10 @@ function M.graze(obs, go, easy)
           local far = apart(p, obs) + (obs.level - spots.level) * 60      -- Those of our level give the most.
           if (not least or far < least) and not (q.been and q.been[key] and obs.tick < q.been[key]) and
              not deadly(obs, p) and not crowded(obs, p) then
-            goal, least = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key, since = obs.tick, easy = easy or false }, far
+            far = far + put_last(obs, p.x, p.y, LAST_GROUND)
+            if not least or far < least then
+              goal, least = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key, since = obs.tick, easy = easy or false }, far
+            end
           end
         end
       end

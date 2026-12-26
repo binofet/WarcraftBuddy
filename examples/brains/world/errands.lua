@@ -1273,6 +1273,11 @@ end
 
 M._serves = serves
 
+-- A policy that would rather keep away from some ground sets this: function(obs, npc) -> true.
+-- A trader there is taken only when no other in reach serves; an urgent repair goes where it always did.
+M.last = nil
+local LAST = 10000
+
 local function choose(obs, wanted, cap)
   local m, best, score = state(), nil, nil
   for entry, npc in pairs(m.npcs) do
@@ -1292,7 +1297,10 @@ local function choose(obs, wanted, cap)
           use = use + (how == "weak" and 10 or 100)
         end
       end
-      if use > 0 and (not best or far - use < score) then best, score = npc, far - use end
+      if use > 0 then
+        local s = far - use + (M.last and wanted.repair ~= "urgent" and M.last(obs, npc) and LAST or 0)
+        if not best or s < score then best, score = npc, s end
+      end
     end
   end
   return best
