@@ -369,11 +369,9 @@ M.instances.sfk = {
 -- 745.9) lies 11.9 yards from it, inside its radius, so the meeting place is
 -- sixteen yards out along the same line. The exit inside, trigger 259
 -- (radius 12), with arrival 257 fourteen yards from it. Bosses from their
--- spawns, in the way through. Left out: Old Serra'kis (under water, as
--- Kresh in the Wailing Caverns, never reached), Baron Aquanis (comes from
--- the Fathom Stone).
+-- spawns, in the way through. Left out: Baron Aquanis (comes from the Fathom
+-- Stone, by a quest).
 M.instances.bfd = {
-  without = { alliance = "Old Serra'kis", horde = "Old Serra'kis" },   -- under water, no swim to him written: not a full clear yet (next.lua)
   levels = { 20, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackfathom Deeps", map = 48,
   outside = { map = 1, door = { x = 4252.4, y = 757.0, z = -23.1 }, meet = { x = 4246.2, y = 742.2, z = -24.8 }, unchecked = true,
@@ -386,6 +384,15 @@ M.instances.bfd = {
     { boss = 4831, name = "Lady Sarevess", x = -299.9, y = 413.8, z = -57.1 },
     { boss = 6243, name = "Gelihast", x = -412.7, y = 40.9, z = -48.1 },
     { boss = 12902, name = "Lorgus Jett", x = -622.4, y = -10.4, z = -22.8 },
+    -- Under the hall, in water he cannot leave (published movement data: he
+    -- swims and does not walk). `lure`, lure.lua: the shelf by the pool, half
+    -- a yard above its surface (-31.8); the place at the surface beside it;
+    -- the way in through the opening under the hall, its end sixteen yards
+    -- from the nearest point of his round (waypoints of spawn 27402). Every
+    -- line of it checked for walls against the building's own model.
+    { boss = 4830, name = "Old Serra'kis", x = -812.0, y = -102.0, z = -31.4,
+      lure = { shore = { x = -812.0, y = -102.0, z = -31.4 }, fight = { x = -810.0, y = -106.0, z = -33.4 },
+               way = { { x = -798.0, y = -134.0, z = -35.5 }, { x = -802.0, y = -158.0, z = -39.5 } } } },
     { boss = 4832, name = "Twilight Lord Kelris", x = -818.8, y = -155.6, z = -25.8 },
     -- The four fires about him, by any hand and in any order: each calls its
     -- wave from both ends of the hall, and all are fought before the next
