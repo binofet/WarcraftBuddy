@@ -6533,7 +6533,11 @@ function shopping(obs)
         if not from_prev or e < from_prev then from_prev = e end
       end
     end
-    st.map, st.made_gap = obs.map, math.max(from_us or 0, from_prev or 0)
+    -- And never less than the way to the stop itself: the trainer first, a
+    -- smith left behind us (dg4h, the Barrens, 2026-12-26 02:25:39: "made
+    -- elsewhere", 420 yards on the way to the trainer, twice).
+    local own = field.gap(i > 1 and { x = chain[i - 1].x, y = chain[i - 1].y } or obs, { x = st.x, y = st.y })
+    st.map, st.made_gap = obs.map, math.max(from_us or 0, from_prev or 0, own)
   end
   table.sort(who)
   say(obs, string.format("off to the smith, %.0f yards, then %d more stops; asked by %s", field.gap(obs, place), #stops,

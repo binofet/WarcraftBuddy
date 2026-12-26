@@ -53,10 +53,11 @@ expect(not camp.no_raise(obs(103, 5, 3098, at)), "not again at once if it was no
 book = { SMITE, RAISE } base("Nusbel") camp = include("camp")
 expect(not string.find(camp.start_lacks(obs(100, 5, 3098)), "v", 1, true), "known: nothing lacking", camp.start_lacks(obs(100, 5, 3098)))
 -- The leader's round.
-local function round()
-  book = { SMITE } base("Guxdan")
-  for t = 40001, 40100 do
+local function round(later)
+  if not later then book = { SMITE } base("Guxdan") end
+  for t = later and 40101 or 40001, later and 40104 or 40100 do
     local o = obs(t, 1, 10000)
+    o.x = later or 0
     for i, n in ipairs({ "Nusbel", "Delzin", "Joxfay", "Bexhil" }) do
       local c = ({ 5, 8, 4, 3 })[i]
       o.units[i] = { guid = string.format("%016X", 0x400 + i), name = n, class = c, is_player = true, hostile = false, dead = false, distance = 3, x = 2, y = 0, z = 0, health = 9, max_health = 9 }
@@ -71,4 +72,7 @@ round()
 local sh = memory.shop
 expect(type(sh) == "table" and sh.x == 200 and type(sh.after) == "table" and sh.after.x == 40 and type(sh.after.smith) == "table",
        "a round for it alone, the trainer before the smith", tostring(type(sh) == "table" and sh.x) .. " " .. tostring(memory.phase) .. all())
+trainer = { x = -900, y = 0, z = 0, entry = 376, name = "Trainer" }
+round() round(-430)
+expect(not string.find(all(), "made elsewhere", 1, true) and type(memory.shop) == "table" and memory.shop.x == -900, "half way to a trainer 900 yards off, the smith behind us: the list is kept", all())
 if bad > 0 then error("failed: " .. bad) end

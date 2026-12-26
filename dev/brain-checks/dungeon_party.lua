@@ -615,8 +615,8 @@ do
   for k in pairs(inc) do inc[k] = nil end
   wb.name = "Ragdan"
   wb.services = function(kind)
-    if kind == 4096 then return { { entry = 1669, x = -740 + 1460, y = -2214, z = 16.1, distance = 20 } } end
-    if kind == 32 then return { { entry = 3354, x = -740 + 1560, y = -2214, z = 16.1, distance = 120 } } end
+    if kind == 4096 then return { { entry = 1669, x = -740 + 1470, y = -2214, z = 16.1, distance = 20 } } end
+    if kind == 32 then return { { entry = 3354, x = -740 + 1700, y = -2214, z = 16.1, distance = 120 } } end
     return {}
   end
   wb.sellers = function() return {} end
@@ -634,8 +634,8 @@ do
     decide(o)
   end
   local stop = memory.shop
-  expect(type(stop) == "table" and type(stop.after) == "table" and stop.after.x == -740 + 1560,
-         "smith 1,460 yards from the door, the trainer 100 yards on from the smith: on the list", table.concat(said, " | "))
+  expect(type(stop) == "table" and type(stop.after) == "table" and stop.after.x == -740 + 1700,
+         "smith 1,470 yards from the door, the trainer 230 yards on from the smith: on the list", table.concat(said, " | "))
 end
 -- A hunter of ours says it has no pet ("h"): the round's last stop is where
 -- beasts it may tame stand (Thrall, 2026-12-25 03:23), from the caster
