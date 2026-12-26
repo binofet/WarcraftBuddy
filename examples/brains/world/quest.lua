@@ -2711,7 +2711,7 @@ function M.graze(obs, go, easy)
              not deadly(obs, p) and not crowded(obs, p) then
             far = far + put_last(obs, p.x, p.y, LAST_GROUND)
             if not least or far < least then
-              goal, least = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key, since = obs.tick, easy = easy or false }, far
+              goal, least = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key, since = obs.tick, easy = easy or false, fx = obs.x, fy = obs.y }, far
             end
           end
         end
@@ -2739,7 +2739,11 @@ function M.graze(obs, go, easy)
   if state == "crowd" or state == "far" then wb.stop() end
   q.been[goal.key], q.graze = obs.tick + 960, nil
   -- Refused at once, again and again: no way to any of them from here. Two minutes without.
-  q.graze_refused = obs.tick - goal.since < 3 and (q.graze_refused or 0) + 1 or 0
+  -- Refused too: given up where it was chosen, however long the asking took.
+  -- With three ways round tried first it takes two seconds, and Barmir, in
+  -- Stormwind with every way north closed, chose 450 grounds an hour (25 Dec).
+  local here = (state == "stuck" or state == "far") and goal.fx and (obs.x - goal.fx) ^ 2 + (obs.y - goal.fy) ^ 2 < 100
+  q.graze_refused = (obs.tick - goal.since < 3 or here) and (q.graze_refused or 0) + 1 or 0
   if q.graze_refused >= 4 then
     q.graze_off, q.graze_refused = obs.tick + 480, 0
     wb.log("no way to creatures of our level from here")
