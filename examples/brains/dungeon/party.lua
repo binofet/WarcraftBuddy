@@ -2758,6 +2758,7 @@ end
 local function tank_fight(obs, foes)
   if off_planted(obs) then return end
   if off_blast(obs, foes) then return end
+  if not party.raid and include("cone").step(obs, foes, go, say) then return end   -- sprayed at another, the tank between
   local target = loose(obs, foes) or find(foes, memory.target) or foes[1]
   if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and
      camp.press(obs, "Defensive Stance") then return end
