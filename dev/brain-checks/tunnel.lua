@@ -143,6 +143,29 @@ setup(0, -8600, 1250, 5) way = { { -8512, 1002.7, 59.5 }, { -8833, 622, 94 } }
 expect(travel.to(o(), { map = 0, x = -8833, y = 622, z = 94 }, 5) == "going" and target, "the harbor's ramp, at the same height: taken")
 setup(0, -8346, 584, 59.5) way = { { -8512, 700, 59.5 }, { -8789, 1173, 89.6 }, { -8833, 622, 94 } }
 expect(travel.to(o(), { map = 0, x = -8833, y = 622, z = 94 }, 5) == "going" and target, "one who stands under the city walks out")
+-- As the client has it: one slot, planned off the loop, and an answer is read once.
+do
+  local function client(route)
+    local slot
+    wb.path = function(a, b, c)
+      if slot and slot[1] == a and slot[2] == b and slot[3] == c and t > slot.at then slot = nil if route then return { points = route, length = 1 } end return nil, "no way" end
+      if not (slot and slot[1] == a and slot[2] == b and slot[3] == c) then slot = { a, b, c, at = t } end
+      return nil, "planning"
+    end
+  end
+  local function walks(route, falls)
+    setup(0, -8840, 475, 110)
+    memory.quest = { falls = falls }
+    client(route)
+    local moved
+    for _ = 1, 40 do travel.to(o(), GOLDSHIRE, 5) moved = moved or target t = t + 1 end
+    return moved ~= nil
+  end
+  local FALLS = { { map = 0, x = -9900, y = -2500, level = 17, times = 2, tick = 900 } }
+  expect(walks({ { -8919, 518, 94 }, { -9465, 65, 56 } }, nil), "by Stormwind's gryphons, nothing closed: walks off")
+  expect(walks({ { -8919, 518, 94 }, { -9465, 65, 56 } }, FALLS), "and with ground closed far off, where we died twice: walks off as well")
+  expect(walks(nil, FALLS), "a route refused with closed ground known: handed to the walk, not asked for ever")
+end
 -- A goal in the keep with nothing to stand on at its own height: the next heights are tried, but never the ground below.
 local KEEP = { map = 0, x = -8332, y = 394 }      -- its height not known: ours, then others
 local sent_z
