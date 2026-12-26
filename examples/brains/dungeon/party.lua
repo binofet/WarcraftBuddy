@@ -977,6 +977,22 @@ local function hearth_out(obs)
   local h = here and here.hearth_out
   if type(h) ~= "table" or type(h.above) ~= "number" or obs.map ~= here.map or type(obs.z) ~= "number" or obs.z <= h.above then return false end
   if obs.in_combat or obs.dead or obs.ghost then return false end
+  -- A row whose way out is only cut off further in: from where a whole way
+  -- leads to the exit, we walk. (Oulsyn, the Slave Pens, 2026-12-26 08:10:00:
+  -- 129 yards from the exit, the stone ready, home by it, and the four at the
+  -- door without their hunter.) Looked at every five seconds.
+  local pressed = type(memory.hearth) == "table" and memory.hearth.at
+  pressed = type(pressed) == "number" and obs.tick >= pressed and obs.tick - pressed < 60   -- the cast runs: not broken off
+  if h.walk and not pressed and wb.path and here.exit then
+    local w = memory.walk_out
+    if type(w) ~= "table" or type(w.at) ~= "number" or obs.tick < w.at or obs.tick - w.at >= 20 then
+      local way, why = wb.path(here.exit.x, here.exit.y, here.exit.z)
+      if not way and why == "planning" then return false end   -- not known yet: the walk till then
+      w = { at = obs.tick, whole = type(way) == "table" and way.partial == false }
+      memory.walk_out = w
+    end
+    if w.whole then return false end
+  end
   local m = memory.hearth
   -- Its hour not over, by the server's own word: the walk meanwhile, and the
   -- stone as soon as it is ready. (dg5h, the Slave Pens, 2026-12-26 07:34:37:

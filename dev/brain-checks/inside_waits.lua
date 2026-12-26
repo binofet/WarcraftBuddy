@@ -9,6 +9,7 @@ end
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local said, used, moves
 local left = function() return 0 end
+local whole = false
 local none = function() end
 local NAMES = { "Ouldan", "Oulmir", "Oultok", "Oulsyn", "Oulbel" }
 local function start(i)
@@ -17,7 +18,7 @@ local function start(i)
   wb = setmetatable({ name = NAMES[i], log = function(t) said[#said + 1] = t end, cooldown = function(id) return id == 8690 and left() or 0 end, use_item = function(g) if g == "stone" then used = used + 1 end return true end,
     move_to = function(x, y) moves[#moves + 1] = { x = x, y = y } return true end, approach = function() return true end, skills = function() return {} end,
     kept = function() return {} end, keep = function() return true end, home = function() return 530, -707, 2736, 95 end,
-    path = function() return { partial = false, length = 20, points = {} } end,
+    path = function() return { partial = not whole, length = 20, points = {} } end,
     spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end },
     { __index = function() return none end })
   memory = {}
@@ -70,6 +71,13 @@ expect(used > 0, "given up before, ready now: used", used .. " " .. table.concat
 inside("leave", 719.5, 6999.3, { at = 1000, n = 3, said = true, ready = true })
 expect(used == 0, "ready and refused three times: given up for this leaving, as before", used .. " " .. table.concat(said, " | "))
 left = function() return 0 end
+-- Near the exit, with a whole way to it: on foot, the stone ready or not (Oulsyn, 2026-12-26 08:10:00).
+whole = true
+inside("leave", 719.5, 6999.3)
+expect(used == 0 and has("to the door at 120"), "a whole way to the exit: walked, no stone", used .. " " .. table.concat(said, " | "))
+inside("leave", 719.5, 6999.3, { at = -1000, n = 0, later = true })
+expect(used == 0, "the stone gets ready near the exit: walked all the same", used .. " " .. table.concat(said, " | "))
+whole = false
 -- The leader at the door, all others inside or all at the door; the hunter without a pet.
 local function door(map)
   start(1)
