@@ -20,13 +20,15 @@ import argparse, collections, glob, json, math, os, struct, subprocess, tempfile
 # what the character itself says of the scene. Whether a camera can draw a map is found out by trying (no_map).
 MAPS = {}                                         # map -> 0 the world, 1 dungeon, 2 raid, 3 battleground, 4 arena
 KINDS = {0: "Fights in the world", 1: "Dungeons", 2: "Raids", 3: "Battlegrounds", 4: "Battlegrounds"}
+# "At work" is whatever else a policy announces and that is not rare (gathering, a craft, a drink in a tavern). It had
+# to stand against everybody on the road and never won: of 14 who announced it in 40 s none was on offer (26 Dec).
 # All below are first values: --tuning names a file of {"SHARES": {...}, "FLOOR": {...}, ...} that is read again
 # whenever it changes, while this runs.
 # Share: airtime weight, names on offer, at most so many of one party or match.
 SHARES = {"Raids": (22, 8, 3), "Dungeons": (24, 9, 2), "Battlegrounds": (14, 6, 3),
-          "Fights in the world": (20, 9, 2), "Out in the world": (14, 7, 1)}
+          "Fights in the world": (20, 9, 2), "Out in the world": (14, 7, 1), "At work": (12, 6, 2)}
 PAGE = ("Realm statistics", 6)                    # the statistics page's own share: no character in it
-REST = {"Raids": 600, "Dungeons": 900, "Battlegrounds": 1500, "Fights in the world": 7200, "Out in the world": 7200}
+REST = {"Raids": 600, "Dungeons": 900, "Battlegrounds": 1500, "Fights in the world": 7200, "Out in the world": 7200, "At work": 1800}
 PLACE_REST = 1500                                 # a place in the world, shown, is not looked for again so soon
 HALF = 25.0                                       # seconds in which what was done counts half
 OPENS, SHUT = 40, 1800                            # seconds a camera may take to open; how long one that never did is left alone
@@ -34,7 +36,7 @@ KEEP = 100                                        # seconds a name stays offered
 # The best who are not on offer yet, told as "soon": the stream keeps their last seconds ready, and a camera on one of
 # them then airs 11 s sooner. Of 24 wishes on 26 Dec, 12 were ready with 0 more names, 16 with 30, 21 with 300.
 SOON = 30
-FLOOR = {"Raids": 30, "Dungeons": 16, "Battlegrounds": 34, "Fights in the world": 40, "Out in the world": 30}
+FLOOR = {"Raids": 30, "Dungeons": 16, "Battlegrounds": 34, "Fights in the world": 40, "Out in the world": 30, "At work": 30}
 
 
 # What a policy can announce with wb.show, and what it is worth: a life's beginning and end before all else.
@@ -174,7 +176,7 @@ class Rank:
             if s.fight < 0.35:                             # no fight: one on the way, seeing the land
                 share, score = "Out in the world", 60 * s.move + min(number(r, "units_in_view") + 2 * number(r, "players_in_view"), 25)
         if announced(r.get("show")) and not fighting and share in ("Fights in the world", "Out in the world"):
-            return announced(r["show"]), "Out in the world"    # its policy says ahead of time what is about to happen (wb.show)
+            return announced(r["show"]), "Out in the world" if r["show"] in RARE else "At work"    # its policy says ahead of time what is about to happen (wb.show)
         if r.get("fishing") == "yes" and not fighting and share in ("Fights in the world", "Out in the world"):
             return 95, "Out in the world"                  # the owner's wish: a line in the water is worth watching, standing still or not
         if r.get("bg_queue") in ("queued", "invited") and not fighting and s.move < 0.3 or now - s.still > 20:
@@ -223,7 +225,7 @@ class Rank:
 
             def add(n, since):
                 r = by[n][0]
-                key = r["scene"] if share != "Out in the world" else place(r)
+                key = r["scene"] if share not in ("Out in the world", "At work") else place(r) if share != "At work" else r.get("show")
                 if len(take) < most and crowd[key] < each and n not in chosen:
                     crowd[key] += 1
                     take.append(n)
