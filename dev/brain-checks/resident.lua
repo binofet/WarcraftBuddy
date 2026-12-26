@@ -1417,6 +1417,51 @@ do
   end
   got = { kept_cave(nil), kept_cave(true) }
   expect(got[1] == 7733 and got[2] == 18542, "a town chosen by the older rule and never reached: chosen afresh; one lived in stays", table.concat(got, " "))
+  -- The draenei's isles, to one of 49: all of it grey, so no town there; the boat, and a town where it lands. The boat
+  -- itself is played (ride.lua has checks of its own): this proves when it is asked for and what comes after.
+  do
+    local ride = include("ride")
+    local step, state, rides, resting = ride.step, "going", 0, ride.resting
+    ride.step = function(_, route) rides = rides + 1 return state end
+    for _, k in ipairs({ "transports", "board", "alight" }) do put(k, function() return {} end) end
+    put("riding", function() return state == "riding" and "1f" or nil end)
+    local isle = { entry = 17553, x = -2059, y = -11897, z = 46, distance = 2600 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { isle } or {} end)
+    ground = { [-2059] = { 9, 20 } }
+    local function on(n, level, map, f)
+      rides = 0
+      live(n, -3961, -13931, function(o) o.map, o.level, o.race = map, level, 11 if f then f(o) end end)
+      return memory.resident.inn and memory.resident.inn.entry
+    end
+    memory = {}
+    local a = on(3, 18, 530)
+    expect(a == 17553 and rides == 0, "18 on the draenei's isles: a town there, no boat", tostring(a) .. " " .. rides)
+    memory = {}
+    a = on(5, 49, 530)
+    expect(a == nil and rides == 4 and memory.resident.off and memory.resident.off.to.map == 1, "49: all grey: no town there, to the boat", tostring(a) .. " " .. rides)
+    a = on(3, 49, 530, function(o) o.in_combat = true end)
+    expect(rides == 0 and a == nil, "in a fight: life.lua's", rides)
+    state = "riding"
+    a = on(3, 49, 1, function(o) o.in_combat = true end)
+    expect(rides == 3 and a == nil, "aboard, the far map already: still the boat's, no town asked for", tostring(a) .. " " .. rides)
+    state = "there"
+    ground = { [-7158] = { 40, 45 } }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { TANARIS } or {} end)
+    a = on(2, 49, 1)
+    expect(a == 7733 and rides == 1, "landed: the town by level there", tostring(a) .. " " .. rides)
+    -- No way to the pier: no town for beginners after all, and the boat again after its rest.
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { isle } or {} end)
+    ground, state, memory = { [-2059] = { 9, 20 } }, "failed", {}
+    local tired = false
+    ride.resting = function() return tired end
+    on(1, 49, 530) tired = true
+    a = on(5, 49, 530)
+    local during = rides
+    tired, state = false, "going"
+    local b = on(3, 49, 530)
+    expect(a == nil and b == nil and during <= 1 and rides >= 2, "refused: waits its rest out, then the boat again", during .. " " .. rides)
+    ride.step, ride.resting = step, resting
+  end
   memory = mem
   er.step, tr.to, inc.life.decide, inc.watch.step = was.step, was.to, was.decide, was.watch
   for _, k in ipairs({ "services", "creature", "friendly", "kept", "mail_check", "mail_waiting", "ground_levels", "home" }) do rawset(wb, k, nil) end

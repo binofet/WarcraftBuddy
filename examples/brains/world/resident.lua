@@ -27,6 +27,7 @@ local market = include("market")
 local combat = include("combat")
 local artisan = include("artisan")
 local fishing = include("fishing")
+local ride = include("ride")
 local emotes = include("emotes")
 -- Where we died twice, were mobbed, or players hold the field, an artisan does not gather or go to the post either.
 artisan.deadly = quest.deadly
@@ -180,21 +181,64 @@ end
 -- of our inns whose ground does not begin above us, the one whose creatures come nearest to our level, by the game's
 -- own data, however far; of equals the nearest. An inn counts where a flight master of ours stands in town (300 yd, as
 -- everywhere here): Vargor (50) took the Caverns of Time, with neither quests nor a mailbox (26 Dec).
+-- The game's own line: a creature of this level or under gives us no experience.
+local function grey(level)
+  if level <= 5 then return 0 elseif level < 40 then return level - 5 - math.floor(level / 10) elseif level < 60 then return level - 1 - math.floor(level / 5) end
+  return level - 9
+end
+-- Second result: every town of ours here with known ground lies in ground grey to us (the draenei's isles to one of 49).
 local FLIGHTS = 0x2000
 local function fitting_town(obs)
   if not obs.level then return nil end
-  local best, gap
+  local best, gap, all_grey
   local flights = wb.services(FLIGHTS, 0, 64) or {}
   for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do      -- the nearest first
     local town
     for _, f in ipairs(flights) do town = town or apart(f, c) < 300 and ours(obs, f.faction, nil) end
     if town and ours(obs, c.faction, inn_name(c.entry)) then
       local low, high = ground_round(obs, c)
+      if low then all_grey = all_grey ~= false and high <= grey(obs.level) end
       local g = low and low <= obs.level and math.max(0, obs.level - high)
       if g and (not gap or g < gap) then best, gap = c, g end
     end
   end
+  if all_grey then return nil, true end
   return best
+end
+
+-- Nothing here for our level, and a proven boat or zeppelin leaves for another map: no town is taken on this one, the
+-- ride is, and the town is chosen where it lands. Valgor (49) and Kelgor (58) have their stone in the Exodar, and the
+-- isles end at 20 (26 Dec). True while it uses the tick. A fight or a death on the way is life.lua's.
+local function way_off(obs)
+  ride.side = ALLIANCE_RACE[obs.race] and "alliance" or "horde"
+  if ride.resting(obs) then return nil end
+  local best
+  for _, r in ipairs(ride.ROUTES) do
+    for _, far in ipairs({ r.a, r.b }) do
+      if far.map ~= obs.map then
+        local w = ride.route(obs, far.map)
+        if w and (not best or apart(obs, w.from) < apart(obs, best.from)) then best = w end
+      end
+    end
+  end
+  return best
+end
+local function off_the_map(obs)
+  local s = store()
+  local route = s.off
+  if type(route) ~= "table" or type(route.to) ~= "table" then return false end
+  if obs.dead or obs.ghost then return false end
+  if not (wb.riding and wb.riding()) then
+    if obs.in_combat then return false end
+    for _, unit in ipairs(obs.units) do
+      if unit.targeting_me and unit.hostile and not unit.dead then return false end
+    end
+  end
+  local state = ride.step(obs, route, travel.to)
+  if state ~= "there" and state ~= "failed" then return true end
+  wb.log(state == "there" and "resident: across by the " .. route.name .. ": a town here" or "resident: the " .. route.name .. " came to nothing: again in half an hour")
+  s.off, s.off_failed = nil, state == "failed" or nil
+  return false
 end
 
 local function keep_inn(inn)
@@ -256,7 +300,17 @@ local function town(obs)
   end
   if s.inn then return s.inn end
   if obs.dead or obs.ghost then return nil end
-  local n = residents_town(obs) or fitting_town(obs)
+  if s.off or s.off_failed and ride.resting(obs) then return nil end      -- failed: the ride is asked for again after its rest
+  s.off_failed = nil
+  local n, nothing = residents_town(obs), nil
+  if not n then n, nothing = fitting_town(obs) end
+  if nothing then
+    s.off = way_off(obs)
+    if s.off then
+      wb.log(string.format("resident: no ground for level %d here: to the %s, %.0f yd", obs.level, s.off.name, apart(obs, s.off.from)))
+      return nil
+    end
+  end
   if not n then
     for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
       if c.distance <= TOWN and ours(obs, c.faction, inn_name(c.entry)) then n = c break end
@@ -1099,6 +1153,7 @@ local function steps(obs)
     days.step(obs, open_fields(obs), fit(obs))
     return "in_field"
   end
+  if off_the_map(obs) then return "ride" end      -- before a town is asked for: on the water there is none
   -- Between Stormwind and Ironforge on foot, by the Deeprun tunnel (travel.lua, Muradin): the road goes through the
   -- Burning Steppes and is refused, so Barmir never got out of Stormwind and Fendan not to its riding trainer
   -- (25 Dec). The Alliance's only: its doors are in the two cities. On its map every tick is travel.tunnel's, but
