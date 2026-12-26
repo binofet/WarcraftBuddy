@@ -99,10 +99,19 @@ local function scene(ticks, deep, ground)
     local gap = math.sqrt((at.x - BODY.x) ^ 2 + (at.y - BODY.y) ^ 2 + (at.z - BODY.z) ^ 2)
     o.party[1] = { name = "Husdan", guid = "0000000000001249", unit = 255, in_view = true, online = true, distance = gap, x = BODY.x, y = BODY.y, z = BODY.z,
                    health = 0, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 23, class = 1, dead = true, is_leader = true }
-    wb.roster = function() return { raid = false, members = { o.party[1] } } end
+    wb.roster = function() return { raid = false, members = o.party } end
+    if LEADER then   -- the leader up, on our side of the wall; the dead one another of us
+      o.party[1].name, o.party[1].guid, o.party[1].is_leader = "Bertok", "000000000000124a", false
+      local lg = math.sqrt((at.x - LEADER.x) ^ 2 + (at.y - LEADER.y) ^ 2)
+      o.party[2] = { name = "Husdan", guid = "0000000000001249", unit = 255, in_view = true, online = true, distance = lg, x = LEADER.x, y = LEADER.y, z = LEADER.z,
+                     health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 23, class = 1, dead = false, is_leader = true }
+      r.apart = math.max(r.apart or 0, lg)
+    end
     o.party_leader = "0000000000001249"
     memory.now = o.time
-    if t % 8 == 1 then on_message("Husdan", "st down 48 -334.0 220.0 -57.0 none -334.0 220.0 -57.0 none 0 0 0") end
+    if LEADER then
+      if t % 8 == 1 then on_message("Husdan", string.format("st ready 48 %.1f %.1f %.1f none %.1f %.1f %.1f none 0 0 0", LEADER.x, LEADER.y, LEADER.z, LEADER.x, LEADER.y, LEADER.z)) end
+    elseif t % 8 == 1 then on_message("Husdan", "st down 48 -334.0 220.0 -57.0 none -334.0 220.0 -57.0 none 0 0 0") end
     decide(o)
     r.far = math.max(r.far, gap)
     if r.raised then break end
@@ -127,4 +136,13 @@ STAY = nil
 r = scene(1400, true, true)
 expect(not r.raised and r.far < 30, "a wall down to the bed: we stay by the body", r.far)
 expect(#r.told == 1 and r.told[1] == "husdan release", "and it is told to release after four minutes, once", table.concat(r.told, " | "))
+-- The leader alive in the same water, on our side of the wall: the body first.
+LEADER = { x = -362, y = 220, z = -57 }
+r = scene(400, false, false)
+expect(r.raised, "the leader up and sixteen yards behind us: under the wall and raised all the same", r.casts .. " casts; " .. table.concat(said, " | "))
+expect(not has("dive: a wall before -362") and not has("swim: to -362"), "and not off to the leader first, nor back to him from beside the body", table.concat(said, " | "))
+r = scene(1400, true, false)
+expect(#r.told == 1 and r.told[1] == "bertok release", "no way to it: told to release as before", table.concat(r.told, " | "))
+expect(math.abs(r.at.x - LEADER.x) < 12, "and then to the leader", r.at.x)
+LEADER = nil
 if bad > 0 then error("failed: " .. bad) end
