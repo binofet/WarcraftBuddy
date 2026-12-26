@@ -115,7 +115,7 @@ expect(heard("given up (mago: no way), walking out"), "a member's does", said[#s
 -- never all at the door
 start("Tanko", "dungeon") party() on_input(FIVE)
 for t = 3000, 5600, 20 do decide(walked(t, 1, nil, t % 40 * 3)) end
-expect(heard("stuck (a chance five is not placed"), "an ask is said, not sent")
+expect(heard("we try the walk") and not heard("PLACE US"), "a far door: the walk is tried, nobody is asked", said[#said])
 expect(not heard("over ("), "under 45 minutes: still gathering")
 decide(walked(5701, 1, nil, 9))
 expect(heard("over (wc), not all at the door"), "45 minutes and not in: over", said[#said])

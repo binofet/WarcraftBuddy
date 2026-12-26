@@ -1137,7 +1137,7 @@ do
     return n
   end
   local n = door_at(2000)
-  expect(n == 1 and #moves == 0, "the dungeon's door 2,000 yards off: asked for once, standing", n .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(1, 400))
+  expect(n == 0 and #moves > 0, "the dungeon's door 2,000 yards off, no whole way known: the walk is tried, nothing asked", n .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(1, 400))
   -- A whole way there: walked at once, nothing asked (Thrall, 2026-12-25 06:42).
   wb.path = function() return { length = 2100, partial = false, points = {} } end
   n = door_at(2000)
@@ -1145,11 +1145,9 @@ do
   wb.path = nil
   n = door_at(1000)
   expect(n == 0 and #moves > 0, "the dungeon's door 1,000 yards off: walked", n .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(1, 400))
-  -- A minute unanswered: walked, said once.
+  -- No nearer for a minute: asked for, once, standing. Ten minutes on: tried again.
   door_at(2000)
-  memory.far_ask.since = -240
-  memory.cutoff = nil
-  for tick = 31, 60 do
+  for tick = 31, 400 do
     local o = at(tick, -740.1 + 2000, -2214.2)
     o.party = {}
     for i, nm in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
@@ -1160,8 +1158,9 @@ do
     decide(o)
   end
   local w = 0
-  for _, l in ipairs(said) do if string.find(l, "not placed in a minute: walking the", 1, true) then w = w + 1 end end
-  expect(w == 1 and #moves > 0, "not placed in a minute: the walk begins, said once", w .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(-400))
+  for _, l in ipairs(said) do if string.find(l, "got no nearer for a minute", 1, true) and string.find(l, "PLACE US ragdan", 1, true) then w = w + 1 end end
+  local n0 = #moves
+  expect(w == 1 and n0 > 0 and memory.far_ask.stuck, "the walk no nearer for a minute: asked for, once", w .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(-400))
   -- The door 5,000 yards off and the planner's way partial: not walked after
   -- a minute, asked for ten (dga, 2026-12-25 12:22:51: 12,001 yards walked
   -- after one minute, dead in the Burning Steppes); then walked, said once.

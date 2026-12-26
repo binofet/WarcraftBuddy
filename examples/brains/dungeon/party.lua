@@ -570,6 +570,9 @@ local function no_way_on_foot(obs, place, why)
   -- there (placed), asked again (Thrall, 2026-12-24 10:01: Degdan, placed
   -- as a ghost 14 yards from Gnomeregan's portal, stood on the answer
   -- given in Kharanos).
+  local tried = memory.far_ask
+  if type(tried) == "table" and tried.key == key and tried.way == "none" and tried.stuck == nil and not party.single and   -- a chance five is not placed
+     include("ask").stopped(obs, tried, field.gap(obs, place)) then c = nil end
   local moved = type(c) == "table" and (c.map ~= obs.map or type(c.at) ~= "table" or type(c.at.x) ~= "number" or field.gap(obs, c.at) > 50)
   if type(c) ~= "table" or moved or c.key ~= key or type(c.tick) ~= "number" or obs.tick - c.tick > 480 or obs.tick < c.tick then
     c = { key = key, tick = obs.tick, map = obs.map, at = { x = obs.x, y = obs.y, z = obs.z } }
@@ -605,8 +608,8 @@ local function no_way_on_foot(obs, place, why)
       -- Walked at once where the planner gives a whole way (Thrall,
       -- 2026-12-25 06:42, as for the shop round: the Horde five stood ten
       -- minutes in the Undercity, the Library's door 1,659 yards off).
-      -- Asked off the loop, thirty seconds at most. No whole way: asked
-      -- for, one minute, then walked as far as it goes, said once.
+      -- Asked off the loop, thirty seconds at most. No whole way: walked as
+      -- far as it goes, said once, and asked for when that stops (ask.lua).
       if fa.way == nil and rawget(wb, "path") then
         local way, why = wb.path(place.x, place.y, place.z or obs.z)
         if way == nil and why == "planning" and obs.tick - fa.since < 120 then return false end
@@ -638,6 +641,7 @@ local function no_way_on_foot(obs, place, why)
                                  top and string.format(", over ground up to level %d", top) or ""))
         end
       end
+      fa.way = fa.way or "none"
       if fa.way == "whole" then
         -- walked
       elseif fa.way == "deadly" and obs.tick - fa.since < 2400 then
@@ -645,11 +649,12 @@ local function no_way_on_foot(obs, place, why)
                              straight, tostring(fa.top), obs.level)
       elseif fa.way == "unknown" and obs.tick - fa.since < 2400 then
         c.no = string.format("%.0f yards off and no whole way, the ground between not known to us: a placement, not a walk; in ten minutes we walk it", straight)
-      elseif obs.tick - fa.since < 240 then
-        c.no = string.format("%.0f yards off, over %.0f, and no whole way: a placement, not a walk; in one minute we walk it", straight, far_limit)
+      elseif fa.way == "none" and type(fa.stuck) == "number" and include("ask").stopped(obs, fa, straight) then
+        c.no = string.format("%.0f yards off, no whole way, and the walk has got no nearer for a minute: a placement; in ten minutes we try it again", straight)
       elseif not fa.said then
         fa.said = true
-        say(obs, string.format("not placed in %s: walking the %.0f yards to %s", fa.way == "unknown" and "ten minutes" or "a minute", straight, tostring(here.name or party.instance)))
+        say(obs, fa.way == "none" and string.format("%s is %.0f yards off and no whole way is known: we try the walk", tostring(here.name or party.instance), straight) or
+                 string.format("not placed in ten minutes: walking the %.0f yards to %s", straight, tostring(here.name or party.instance)))
       end
     end
     if not c.no and straight > 40 and straight < 1000 and rawget(wb, "path") then
@@ -690,7 +695,9 @@ local function no_way_on_foot(obs, place, why)
         end
         sh, n = sh.after, n + 1
       end
-      say(obs, place_us(what) .. string.format("no way on foot to %s at %.0f %.0f %.0f, %.0f yards: %s; not walking it: place us there, please",
+      local held = not what and type(memory.shop) ~= "table" and not_fit(obs)   -- the standstill alarm asks later
+      if held == "town" then what, held = "a town (up at the spirit healer, the sickness on us)", nil end
+      say(obs, (held and "short, so not asked yet: " or place_us(what)) .. string.format("no way on foot to %s at %.0f %.0f %.0f, %.0f yards: %s; not walking it: place us there, please",
                              tostring(why or "?"), place.x, place.y, place.z or 0, straight, c.no))
     end
     memory.cutoff = c
@@ -844,7 +851,7 @@ local function stranded(obs)
   -- bfd", and "instance gnomer" sent by hand each time).
   if here.outside.cut_off then
     local at = type(memory.stranded) == "table" and memory.stranded.cut == party.instance and memory.stranded.at
-    if type(at) ~= "number" or obs.time < at or obs.time - at >= 300 then
+    if (type(at) ~= "number" or obs.time < at or obs.time - at >= 300) and not not_fit(obs) then
       memory.stranded = { cut = party.instance, at = obs.time }
       say(obs, place_us() .. string.format("no way on foot to %s from here (map %d, its door on map %d: %s): we keep it; place us at its door, please",
                                            here.name or party.instance, obs.map, here.outside.map, tostring(here.outside.cut_off)))
@@ -857,7 +864,7 @@ local function stranded(obs)
   -- five minutes). Asked again every five minutes; the shops meanwhile.
   if memory.ordered == party.instance then
     local st = memory.stranded
-    if type(st) ~= "table" or st.ask ~= party.instance or type(st.at) ~= "number" or obs.time < st.at or obs.time - st.at >= 300 then
+    if (type(st) ~= "table" or st.ask ~= party.instance or type(st.at) ~= "number" or obs.time < st.at or obs.time - st.at >= 300) and not not_fit(obs) then
       memory.stranded = { ask = party.instance, at = obs.time }
       say(obs, place_us() .. string.format("no way on foot to %s from here (map %d, its door on map %d): a lead's order names it, we keep it; place us at its door, please",
                                            here.name or party.instance, obs.map, here.outside.map))
@@ -885,6 +892,7 @@ local function stranded(obs)
   if best and far > 0 then
     local st = memory.stranded
     if type(st) ~= "table" or st.ask ~= party.instance or type(st.at) ~= "number" or obs.time < st.at then
+      if not_fit(obs) then return false end
       memory.stranded = { ask = party.instance, at = obs.time }
       say(obs, place_us() .. string.format("no way on foot to %s from here (map %d, its door on map %d): place us at its door, please; in five minutes %s instead, %.0f yards off",
                                            here.name or party.instance, obs.map, here.outside.map, data.instances[best].name or best, far))
@@ -5071,6 +5079,18 @@ local function unfit_ones(obs)
   return list
 end
 
+-- Not the moment to ask for a dungeon's door (ask.lua). A global: stranded(),
+-- far above, asks it, and this file is near Lua's 200 local names.
+function not_fit(obs)
+  local ask = include("ask")
+  local unfit = ask.unfit(obs, party, me, camp.unfit(obs), camp.start_lacks(obs), function(g) return camp.aura(g, "Resurrection Sickness") end)
+  if ask.town(obs, unfit) then return "town" end
+  local held, anew = ask.hold(obs, party.instance, unfit, me, say)
+  if anew then memory.shop = nil end
+  if held and type(memory.shop) ~= "table" then memory.waited = obs.tick end
+  return held
+end
+
 local function resupply_due(obs)
   -- Not fit to pull: out to mend and buy at once, once a run (Thrall,
   -- 2026-12-24); said with who and what.
@@ -6242,7 +6262,13 @@ end
 -- runs and there is one within a sensible walk; asked once a run, when the
 -- party stands together again.
 function shopping(obs)
-  if memory.run.at and not memory.run.done and not memory.resupply then return nil end   -- wiped, and on the way back in
+  -- Wiped, and on the way back in: no round, but in a town, where we were set
+  -- down after it (dg4a in Kharanos, 2026-12-26 02:10 to 02:22: beside smith and
+  -- trainers, the healer without a raise, and only asked for the door).
+  if memory.run.at and not memory.run.done and not memory.resupply and type(memory.shop) ~= "table" then
+    local smith = (memory.run.wipes or 0) > 0 and wb.services and (wb.services(4096, 0, 1) or {})[1]
+    if type(smith) ~= "table" or type(smith.x) ~= "number" or field.gap(obs, smith) > 300 then return nil end
+  end
   -- A list belongs to the town it was made in (Thrall, 2026-12-24 09:50: dga,
   -- placed at Gnomeregan's door with an Ironforge stop still on it, walked
   -- back toward Ironforge): on another map, or 300 yards farther from all
@@ -6369,7 +6395,8 @@ function shopping(obs)
   -- Nor is it walked with our healer far off (whole.lua): home by the stone
   -- where one can be used, else we wait here for them.
   local gone, gone_yards
-  if (not place or field.gap(obs, place) > 60) and include("whole").just_placed(obs.time) then
+  if (not place or field.gap(obs, place) > 60) and include("whole").just_placed(obs.time) or
+     (not place or field.gap(obs, place) > 600) and include("ask").settling(obs, here) then
     memory.shop_far, memory.healer_out = nil, obs.tick   -- a wait, as for a healer far off
     return nil
   end
@@ -6384,14 +6411,15 @@ function shopping(obs)
     if gone and not stone then memory.shop_far, memory.healer_out = nil, obs.tick return nil end
   end
   local unraised = raiseless(obs)
-  if not place or gone or field.gap(obs, place) > 600 then
+  local home = include("ask").home(obs)
+  if not place or gone or home or field.gap(obs, place) > 600 then
     local f = memory.shop_far
     if type(f) ~= "table" or f.map ~= obs.map or type(f.x) ~= "number" or type(f.since) ~= "number" or obs.tick < f.since or
        (f.x - obs.x) ^ 2 + (f.y - obs.y) ^ 2 > 2500 then
       f = { map = obs.map, x = obs.x, y = obs.y, since = obs.tick }
       memory.shop_far = f
     end
-    if gone then f.way = "none" end
+    if gone or home then f.way = "none" end
     if f.way == nil then
       if not place then
         f.way = "none"
@@ -6425,7 +6453,7 @@ function shopping(obs)
     if f.way ~= "whole" then
       table.sort(who)
       local lack = #who > 0 and table.concat(who, " ") or "?"
-      local what = gone and string.format("%s is %.0f yards off", gone, gone_yards) or place and string.format("no whole way to the nearest smith, %.0f yards off", field.gap(obs, place)) or "no smith known from here"
+      local what = gone and string.format("%s is %.0f yards off", gone, gone_yards) or home and "not to be had in this town" or place and string.format("no whole way to the nearest smith, %.0f yards off", field.gap(obs, place)) or "no smith known from here"
       if f.stone == nil then
         f.stone = obs.tick
         memory.home_by = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
@@ -8423,6 +8451,7 @@ local function standstill(obs)
   if memory.phase == "shop" and not waiting then
     waiting, memory.wait_why = true, "shopping: the party at a stop"
   end
+  if not waiting and include("ask").waiting(obs) then waiting, memory.wait_why = true, "short: not asking to be placed yet" end
   -- Waiting for one of ours at the hunter's lesson: a wait with its own end.
   local lw = memory.lesson_wait
   if not waiting and type(lw) == "table" and type(lw.seen) == "number" and obs.tick >= lw.seen and obs.tick - lw.seen < 8 then
@@ -8494,7 +8523,7 @@ local function standstill(obs)
       end
       if #ghosts > 0 then
         w.ghost_placed = true
-        say(obs, place_us() .. string.format("ghost with no way to the door (%s): %s; we wait at %.0f %.0f %.0f map %d: place them by us, please",
+        say(obs, place_us("a town") .. string.format("ghost with no way to the door (%s): %s; the others up at %.0f %.0f %.0f map %d: all of us in a town, please",
                                              tostring(here.outside.cut_off), table.concat(ghosts, ", "), obs.x, obs.y, obs.z, obs.map))
       end
     end

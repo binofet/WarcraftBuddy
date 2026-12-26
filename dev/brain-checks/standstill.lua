@@ -31,7 +31,7 @@ local function walked(t)
   for _, p in ipairs({ d.door, d.meet }) do
     if string.format("%d:%d", math.floor(p.x), math.floor(p.y)) == (memory.far_ask and memory.far_ask.key) then return end
   end
-  memory.far_ask = { key = string.format("%d:%d", math.floor(d.meet.x), math.floor(d.meet.y)), since = t - 2400, said = true }
+  memory.far_ask = { key = string.format("%d:%d", math.floor(d.meet.x), math.floor(d.meet.y)), since = t - 2400, said = true, way = "whole" }
 end
 memory.woke = "used"
 local function tick(t)
