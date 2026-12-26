@@ -26,7 +26,8 @@ local function begin(o)
   end
   wb = { log = function(t) w.said[#w.said + 1] = t end, stop = function() end, mounted = function() return false end,
     skills = function() return { { id = 186, value = w.value } } end, ground_levels = function() return 5, o.ground or 10 end,
-    object = function(e) return ({ [1731] = { name = "Copper Vein" }, [1732] = { name = "Tin Vein" } })[e] end,
+    lock = function(e) w.locks = (w.locks or 0) + 1 return ({ [1731] = { ways = { { lock_type = 3, skill = 1 } } }, [1732] = { ways = { { item = 5 }, { lock_type = 3, skill = 65 } } },
+      [1617] = { ways = { { lock_type = 2, skill = 1 } } }, [181555] = { ways = { { lock_type = 3, skill = 300 } } }, [9] = { ways = {} } })[e] end,
     object_spawns = function(e) return e == 1731 and w.spawns or {} end,
     item = function(e) return e == 2770 and { class = 7, subclass = 7 } or { class = 7, subclass = 6 } end,
     show = function(what) w.shows[#w.shows + 1] = what or "off" end,
@@ -46,7 +47,7 @@ local function run(n, change)
     local objects = {}
     for _, v in ipairs(w.veins) do
       local d = math.sqrt((v.x - w.x) ^ 2 + (v.y - w.y) ^ 2)
-      if not v.gone and d < 100 then objects[#objects + 1] = { guid = v.guid, name = v.name or "Copper Vein", x = v.x, y = v.y, z = 0, distance = d, ready = true } end
+      if not v.gone and d < 100 then objects[#objects + 1] = { guid = v.guid, name = v.name or "Copper Vein", entry = v.entry or 1731, x = v.x, y = v.y, z = 0, distance = d, ready = true } end
     end
     local obs = { tick = w.tick, time = w.tick / 4, x = w.x, y = w.y, z = 0, map = 0, level = 20, health = 100, max_health = 100, auras = {}, party = w.party or {}, presses = {},
       objects = objects, units = w.units, loot = w.loot, free_slots = w.free, items = { { entry = 2770, count = 9 }, { entry = 2318, count = 5 } } }
@@ -74,10 +75,17 @@ run(900)
 expect(#w.used == 2 and w.used[2] == "b", "from a vein on to where the next grows, not to one far off", #w.used .. " " .. table.concat(w.said, "; "))
 fresh({ spawns = { { x = 60, y = 0, z = 0 } } })
 expect(run(300) == 0, "no vein in sight: no round is begun", w.said[1])
-fresh({ veins = { { guid = "a", x = 60, y = 0, name = "Tin Vein" } } })
+fresh({ veins = { { guid = "a", x = 60, y = 0, name = "Tin Vein", entry = 1732 } } })
 expect(run(100) == 0, "more than the skill bears: left alone", w.said[1])
 w.value = 65
 expect(run(100) > 0, "and with the skill: taken", w.said[1])
+fresh({ value = 299, veins = { { guid = "a", x = 60, y = 0, name = "Fel Iron Deposit", entry = 181555 } } })
+expect(run(100) == 0, "Outland's ore: left alone below what its lock asks", w.said[1])
+w.value = 300
+expect(run(300) > 0 and w.used[1] == "a", "and mined from there on, though no list names it", w.said[1])
+fresh({ veins = { { guid = "a", x = 30, y = 0, name = "Silverleaf", entry = 1617 }, { guid = "b", x = 20, y = 0, name = "Chest", entry = 9 }, { guid = "c", x = 20, y = 5, name = "?", entry = 77 } } })
+expect(run(100) == 0, "a plant, a chest, a thing not told of yet: left alone", w.said[1])
+expect(w.locks < 40, "and what is known is asked once", w.locks)
 local near = { { guid = "a", x = 30, y = 0 } }
 for _, c in ipairs({ { "a company waits", { company = true } }, { "in a party", { party = { {} } } }, { "ground above us", { ground = 21 } },
                      { "an enemy beside it", { units = { { hostile = true, x = 40, y = 0, distance = 40 } } } } }) do

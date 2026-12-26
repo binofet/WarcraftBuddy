@@ -3,19 +3,14 @@
 --
 --   mine.step(obs)   -- true when it used the tick (gather.lua, out of a fight)
 --
--- memory.mine = { tried = { [guid or place] = tick }, vein, round, held, mined }
+-- memory.mine = { tried = { [guid or place] = tick }, kinds = { [entry] = name }, vein, round, held, mined, spent }
 
 local travel = include("travel")
 local M = {}
 
 local MINING, SICK = 186, 15007
--- The skill each asks, and the entries it stands in the world by. The name is the server's word for it, so it decides.
-local VEINS = {
-  ["Copper Vein"] = { 1, 1731, 3763, 2055 }, ["Tin Vein"] = { 65, 1732, 3764, 2054 }, ["Silver Vein"] = { 75, 1733 },
-  ["Iron Deposit"] = { 125, 1735 }, ["Gold Vein"] = { 155, 1734 }, ["Mithril Deposit"] = { 175, 2040 },
-  ["Truesilver Deposit"] = { 230, 2047 }, ["Small Thorium Vein"] = { 245, 324 }, ["Rich Thorium Vein"] = { 275, 175404 },
-}
-M.VEINS = VEINS
+-- The game's own lock data say what opens a thing: a vein is what Mining opens, at the skill it asks (LockType.dbc).
+local BY_PICK = 3
 local REACH = 4                     -- yards to stand from a vein
 local GUARDED = 20                  -- yards: what is hostile this near a vein comes for whoever mines it
 local AGAIN = 2400                  -- ticks: what gave nothing is left alone, as artisan.lua leaves a bare place
@@ -27,6 +22,7 @@ local function store()
   local s = memory.mine or {}
   memory.mine = s
   s.tried, s.mined, s.held, s.spent = s.tried or {}, s.mined or 0, s.held or {}, s.spent or 0      -- spent: ticks at it
+  s.kinds = s.kinds or {}           -- [entry] = name: the veins seen so far
   return s
 end
 
@@ -40,6 +36,17 @@ end
 local function skill()
   for _, x in ipairs(wb.skills and wb.skills() or {}) do if x.id == MINING then return x.value or 0 end end
   return 0
+end
+
+local asks = {}                     -- [entry] = the skill a vein asks, false for anything else; asked of the client once
+local function vein(entry)
+  if entry and asks[entry] == nil then
+    local lock = wb.lock and wb.lock(entry)
+    if not lock then return false end                      -- the server has not told yet
+    asks[entry] = false
+    for _, way in ipairs(lock.ways or {}) do if way.lock_type == BY_PICK then asks[entry] = way.skill or 0 end end
+  end
+  return asks[entry]
 end
 
 local function waits(s, obs, key)
@@ -63,26 +70,23 @@ end
 local function seen(obs, s, value)
   local best
   for _, o in ipairs(obs.objects or {}) do
-    local kind = o.name and VEINS[o.name]
-    if kind and o.ready and value >= kind[1] and not waits(s, obs, o.guid) and (not best or o.distance < best.distance) and safe(obs, o) then best = o end
+    local need = o.ready and vein(o.entry)
+    if need then s.kinds[o.entry] = o.name or "vein" end
+    if need and value >= need and not waits(s, obs, o.guid) and (not best or o.distance < best.distance) and safe(obs, o) then best = o end
   end
-  return best and { guid = best.guid, name = best.name, map = obs.map, x = best.x, y = best.y, z = best.z, key = best.guid }
+  return best and { guid = best.guid, name = best.name or "vein", map = obs.map, x = best.x, y = best.y, z = best.z, key = best.guid }
 end
 
--- Where ore grows next, near enough to the last vein that a camera sees the way and the work.
+-- Where a kind we have seen grows next, near enough to the last vein that a camera sees the way and the work.
 local function grows(obs, s, value)
   local best, least = nil, NEXT
-  for name, kind in pairs(VEINS) do
-    for i = 2, #kind do
-      local known = value >= kind[1] and wb.object and wb.object(kind[i])
-      if known and known.name == name then
-        for _, p in ipairs(wb.object_spawns and wb.object_spawns(kind[i], 16) or {}) do
-          local d = travel.distance(obs, { map = obs.map, x = p.x, y = p.y })
-          local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
-          if d < least and not waits(s, obs, key) and safe(obs, p) then
-            best, least = { name = name, map = obs.map, x = p.x, y = p.y, z = p.z, key = key, place = true }, d
-          end
-        end
+  for entry, name in pairs(s.kinds) do
+    local need = vein(entry)
+    for _, p in ipairs(need and value >= need and wb.object_spawns and wb.object_spawns(entry, 16) or {}) do
+      local d = travel.distance(obs, { map = obs.map, x = p.x, y = p.y })
+      local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
+      if d < least and not waits(s, obs, key) and safe(obs, p) then
+        best, least = { name = name, map = obs.map, x = p.x, y = p.y, z = p.z, key = key, place = true }, d
       end
     end
   end
