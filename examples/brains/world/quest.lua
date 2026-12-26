@@ -3042,6 +3042,47 @@ local function search_near(obs, q, id)
   return false
 end
 
+-- Inside a dungeon, for one of a party of five (dungeon/chance.lua, chance.inside): a
+-- plant or a chest of a quest of ours, or who takes one, close by. The other four wait
+-- meanwhile, so only what is near on foot, on our level, and with nothing hostile about
+-- it. True while at it; asked between fights only, a minute at a time.
+local ASIDE, ASIDE_WALK, ASIDE_HIGH, ASIDE_CLEAR = 30, 45, 8, 20      -- yards: in a line, on foot, up or down, and from it to the nearest foe
+local function aside(obs, q, thing)
+  if not thing.x or not thing.y or (thing.distance or 99) > ASIDE or math.abs((thing.z or obs.z) - obs.z) > ASIDE_HIGH then return false end
+  local off = q.aside_off[thing.guid]
+  if off and obs.tick < off and off - obs.tick <= 2400 then return false end
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and u.guid ~= thing.guid and u.x and apart(u, thing) < ASIDE_CLEAR then return false end
+  end
+  if q.aside_to == thing.guid or (thing.distance or 99) <= 4 or not wb.path then return true end
+  local way, no = wb.path(thing.x, thing.y, thing.z or obs.z)
+  if not way then
+    if not (no and string.find(no, "planning", 1, true)) then q.aside_off[thing.guid] = obs.tick + 2400 end
+    return false
+  end
+  if way.partial or (way.length or 0) > ASIDE_WALK then q.aside_off[thing.guid] = obs.tick + 2400 return false end
+  return true
+end
+function M.inside(obs)
+  local q = store()
+  settle(obs, q)
+  q.aside_off = type(q.aside_off) == "table" and q.aside_off or {}
+  local near = setmetatable({ objects = {}, units = {} }, { __index = obs })
+  for _, o in ipairs(obs.objects or {}) do
+    if (o.type == 2 or o.marked and o.ready) and aside(obs, q, o) then near.objects[#near.objects + 1] = o end
+  end
+  for _, u in ipairs(obs.units or {}) do
+    if (u.quest == "reward" or u.quest == "offer") and not u.hostile and aside(obs, q, u) then near.units[#near.units + 1] = u end
+  end
+  local at = (#near.objects > 0 or #near.units > 0) and (talk(near) or gather(near)) or false
+  if at then
+    local thing = near.objects[1] or near.units[1]
+    if q.aside_said ~= thing.guid then q.aside_said = thing.guid wb.log("aside for " .. (thing.name or "a quest's thing") .. string.format(", %.0f yd", thing.distance or 0)) end
+  end
+  q.aside_to = at and q.toward or nil
+  return at and true or false
+end
+
 function M.step(obs, go)
   local q = store()
   settle(obs, q)
