@@ -731,11 +731,28 @@ end
 -- water and for how long are fishing.lua's own. The errands come first; nothing is spent
 -- that the smith or a lesson will want. True when it used the tick. Counted for the log: the
 -- ticks with nothing else to do, and those fished, so that it shows where no water is near.
-local function pastime(obs, c, away)
+-- Of the first 16 waits (26 Dec) none was fished: they had never learnt it. Where there is water by the inn, the
+-- first lesson and a pole are fetched (fishing.lesson), no further than the errands go from here, then back.
+local ERRANDS_REACH = 900
+local function pastime(obs, c, away, home)
   if away or fishing.on() or days.temperament(obs.guid).name ~= "homebody" then return false end
   c.idle = (c.idle or 0) + 1
   local o = { left = sickness_left(obs), keep = put_by(obs), safe = function(p) return not quest.deadly(obs, p) end }
+  local lesson = { near = ERRANDS_REACH, keep = o.keep, safe = o.safe }
+  if c.lesson then
+    if fishing.lesson(obs, lesson) then return true end
+    c.lesson, c.back = nil, true
+  end
+  if c.back then
+    if travel.to(obs, home, 25) == "going" then return true end
+    c.back = nil
+  end
   c.fishing = fishing.may(obs, o) and fishing.hobby(obs, o) or nil
+  local water = type(memory.fishing) == "table" and memory.fishing.hobby
+  if type(water) == "table" and not c.fishing then
+    c.dry = water.none and "no water by it" or water.spot and "no lesson or no pole" or c.dry
+    if water.spot and not water.able and fishing.lesson(obs, lesson) then c.lesson = true return true end
+  end
   if c.fishing then c.fished = (c.fished or 0) + 1 end
   return c.fishing or false
 end
@@ -745,9 +762,10 @@ local function convalesce(obs, inn, away)
   if not sick(obs) then
     local c = s.sick
     s.sick = nil
-    if c and c.fishing then fishing.stop(obs) end
+    if c and (c.fishing or c.lesson) then fishing.stop(obs) end
     if c and c.idle then
-      wb.log(string.format("resident: well again: %.0f s with nothing to do, %.0f of them fishing", c.idle / 4, (c.fished or 0) / 4))
+      wb.log(string.format("resident: well again: %.0f s with nothing to do, %.0f of them fishing%s", c.idle / 4, (c.fished or 0) / 4,
+                           not c.fished and c.dry and ": " .. c.dry .. ", " .. (c.near and c.near.name or inn.name or "the inn") or ""))
     end
     return false
   end
@@ -798,8 +816,8 @@ local function convalesce(obs, inn, away)
     c.arrived = obs.tick
   end
   -- Not with the line out: the errands would walk off with every catch to sell it.
-  if not c.fishing and errands.step(obs, quest.keep(obs), 900) then c.sat = nil return true end
-  if pastime(obs, c, away) then c.sat = nil return true end
+  if not (c.fishing or c.lesson or c.back) and errands.step(obs, quest.keep(obs), ERRANDS_REACH) then c.sat = nil return true end
+  if pastime(obs, c, away, c.near or inn) then c.sat = nil return true end
   if obs.moving then wb.stop() c.sat = nil end
   -- Seated while it waits (Thrall, for the stream: a wait must not read as a
   -- character stuck). The server stands us up on a move or a hit: sit again.
