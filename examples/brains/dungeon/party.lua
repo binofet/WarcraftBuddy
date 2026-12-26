@@ -4594,6 +4594,18 @@ function lead_fight(obs, foes)
       return
     end
   end
+  -- "We fight here" (`hold`, no leash): what has come to this place is fought
+  -- before what stands off from it, as on any other ground. (The Library,
+  -- 2026-12-26 13:00:01 to 13:01:41: a Sap failed, "we fight here", then after
+  -- Diviners who stood off, 54 yards on, five more joined and one still on the
+  -- hunter at the old place; tank and healer dead.)
+  if memory.plan == "hold" and leash.ticks >= 9999 and #come > 0 and #come < #foes and not him and not party.raid then
+    if not leash.stayed then
+      leash.stayed = true
+      say(obs, string.format("we fight here: %d came to us, %d stand off: what came first", #come, #foes - #come))
+    end
+    foes = come
+  end
   -- Never the sheep: a caster beside the tank scored highest, and a kill
   -- target that is the sleeper makes the leader choose another one.
   -- The one we were on is in the fight but not among those that came to our
