@@ -1133,6 +1133,7 @@ class LuaBrain final : public Brain {
   static int l_equip(lua_State* L) {   // wb.equip(item[, worn slot 0-18, bag place 19-22])
     return errand(L, kEquip, true, lua_isnoneornil(L, 2) ? 0 : static_cast<uint32_t>(luaL_checknumber(L, 2)) + 1, 0);
   }
+  static int l_unequip(lua_State* L) { return errand(L, kUnequip, true, 0, 0); }   // wb.unequip(item we wear): into a bag
   static int l_vendor(lua_State* L) { return errand(L, kVendorList, true, 0, 0); }
   static int l_sell(lua_State* L) {
     return errand(L, kSell, true, 0, static_cast<float>(luaL_optnumber(L, 2, 0)));
@@ -3369,7 +3370,7 @@ class LuaBrain final : public Brain {
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
         {"spell", l_spell}, {"map_kind", l_map_kind}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
-        {"use_item", l_use_item}, {"use_object", l_use_object}, {"equip", l_equip}, {"vendor", l_vendor}, {"sell", l_sell},
+        {"use_item", l_use_item}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"vendor", l_vendor}, {"sell", l_sell},
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select}, {"reset_instances", l_reset_instances},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
         {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},

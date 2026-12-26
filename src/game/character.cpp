@@ -2684,6 +2684,7 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kSpiritHealer: return errands_.spirit_healer(a.guid, Loop::clock_ms());
     case brain::kSpiritQueue: return errands_.spirit_queue(a.guid, Loop::clock_ms());
     case brain::kBind: return errands_.bind(a.guid, Loop::clock_ms());
+    case brain::kUnequip: return errands_.unequip(a.guid, Loop::clock_ms());
     case brain::kTaxiAsk: return errands_.taxi_ask(a.guid, Loop::clock_ms());
     case brain::kTaxiGo: return errands_.taxi_go(a.guid, a.spell, Loop::clock_ms());
     case brain::kMailList: return errands_.mail_list(a.guid, Loop::clock_ms());
@@ -3094,6 +3095,7 @@ std::string Character::errands_text() {
     out += strf("errand %llu %s", static_cast<unsigned long long>(e.id), errand_kind_name(e.kind));
     switch (e.kind) {
       case Errand::Kind::equip:
+      case Errand::Kind::unequip:
       case Errand::Kind::sell: {
         const ItemName* info = Names::get().item(e.arg);
         out += strf(" %s", info ? info->name.c_str() : strf("item %llx", static_cast<unsigned long long>(e.guid)).c_str());
@@ -4203,7 +4205,7 @@ std::string Character::ctl(std::string_view command) {
     for (uint64_t guid : worn) write_packed_guid(w, guid);
     return sent(conn_->send(op::CMSG_EQUIPMENT_SET_SAVE, w));
   }
-  if (verb == "use" || verb == "equip" || verb == "sell") {
+  if (verb == "use" || verb == "equip" || verb == "unequip" || verb == "sell") {
     uint64_t guid = 0;
     if (!item_arg(rest, &guid)) return "usage: " + std::string(verb) + " <item guid | item id held>" + (verb == "equip" ? " [worn slot 0-18]" : "") + "\n";
     if (state_ != State::in_world) return "not in world\n";
@@ -4222,7 +4224,8 @@ std::string Character::ctl(std::string_view command) {
     space = space == std::string_view::npos ? space : rest.find(' ', space);
     uint32_t count = space == std::string_view::npos ? 0 : static_cast<uint32_t>(strtoul(std::string(rest.substr(space)).c_str(), nullptr, 10));
     uint64_t id = verb == "equip" ? errands_.equip(guid, now, space == std::string_view::npos ? -1 : static_cast<int>(count))
-                                 : errands_.sell(guid, count, now);
+                  : verb == "unequip" ? errands_.unequip(guid, now)
+                                      : errands_.sell(guid, count, now);
     return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
   }
   if (verb == "vendor" || verb == "repair") {

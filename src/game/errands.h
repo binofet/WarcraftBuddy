@@ -24,7 +24,7 @@ struct Errand {
                              spirit_queue, bind,
                              mail_list, mail_send, mail_take, mail_delete, mail_return,
                              auction_hello, auction_list, auction_mine, auction_bids,
-                             auction_sell, auction_bid, auction_cancel, gossip_select, taxi_ask, taxi_go, count_ };
+                             auction_sell, auction_bid, auction_cancel, gossip_select, taxi_ask, taxi_go, unequip, count_ };
   enum class Stage : uint8_t { not_sent, sent, done, failed, unknown };
   uint64_t id = 0;
   Kind kind = Kind::none;
@@ -138,6 +138,7 @@ class Errands {
   // `slot` is a worn slot (0 head ... 15 main hand, 16 off hand, 17 ranged), or
   // -1 to let the server choose.
   uint64_t equip(uint64_t item, uint64_t now_ms, int slot = -1);
+  uint64_t unequip(uint64_t item, uint64_t now_ms);   // A worn piece into any free bag place.
   uint64_t vendor_list(uint64_t npc, uint64_t now_ms);
   // Selling and buying go to the vendor whose list was last received.
   uint64_t sell(uint64_t item, uint32_t count, uint64_t now_ms);
