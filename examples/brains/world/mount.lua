@@ -206,6 +206,8 @@ local function deal(obs, s, t, w, place, go)
     if obs.tick - t.paid < 40 then return true end
     t.paid, t.asked, t.fails = nil, nil, (t.fails or 0) + 1
     if t.fails >= 3 then return give_up(obs, s, teach and "the lesson did not come" or "the mount did not come") end
+    s.read = nil                                          -- the books first: it may have come unseen
+    return true
   end
   if not t.asked or t.asked.of ~= entry or obs.tick - t.asked.at > 40 then
     if t.asked and t.asked.of == entry then
@@ -301,7 +303,10 @@ function M.step(obs, go)
   end
   if obs.in_combat then return false end
   if not s.read or obs.tick < s.read or s.level ~= obs.level or obs.tick - s.read > ANEW or
-     (t and obs.tick % 8 == 0 and wb.spell_count() ~= s.count) then
+     (t and obs.tick % 8 == 0 and (t.paid or wb.spell_count() ~= s.count)) then
+     -- (Paid: whatever the count says. A new rank takes the old one's place in the book and leaves the
+     -- count as it was: Fendan had its 47 g lesson, was judged short of the money for it, and went
+     -- home without the mount, 25 Dec.)
     local before = s.speed
     look(obs, s)
     if before and before < s.speed then wb.log(string.format("riding: a mount of our own, %d%% faster", s.speed)) s.uses = nil end
