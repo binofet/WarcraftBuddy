@@ -17,17 +17,31 @@ for m in re.finditer(r"\(\d+,(\d+),(\d+),(\d+),(\d+),", open(sql + '/creature.sq
 names = {}
 for m in re.finditer(r"\((\d+),\d+,\d+,\d+,\d+,\d+,'((?:[^'\\]|\\.)*)'", open(sql + '/creature_template.sql', errors='ignore').read()):
     names[int(m.group(1))] = m.group(2).replace("\\'", "'")
-rows = {}
-for m in re.finditer(r"\((-?\d+),(\d+),(\d+),(\d+),(\d+),(-?\d+),(-?\d+),(-?\d+),(-?\d+),(-?\d+),(-?\d+),(-?\d+),(-?\d+),(-?\d+),(\d+),", open(sql + '/smart_scripts.sql', errors='ignore').read()):
+rows, param = {}, {}   # (entry, id) -> (link, event, action), and (the event's first number, the action's)
+for m in re.finditer(r"\((-?\d+),(\d+),(\d+),(\d+),(\d+),(-?\d+),(-?\d+),(-?\d+),(-?\d+),(-?\d+),(-?\d+),(-?\d+),(-?\d+),(-?\d+),(\d+),(\d+),", open(sql + '/smart_scripts.sql', errors='ignore').read()):
     e, src, i, link, ev, act = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5)), int(m.group(15))
-    if src == 0 and e in on: rows[(e, i)] = (link, ev, act)
+    if src == 0 and e in on:
+        rows[(e, i)] = (link, ev, act)
+        param[(e, i)] = (int(m.group(9)), int(m.group(16)))
 OUT_OF_COMBAT = {1, 10, 11, 25, 34, 37, 38, 40, 58, 60, 63, 68, 77}   # ooc update, ooc los, respawn, reset, ...
 parent = {(e, link): (e, i) for (e, i), (link, ev, act) in rows.items() if link}
-def origin(key):
+SPELLHIT, TIMED, START_TIMED, OUT = 8, 59, 67, 1
+def origin(key, asked=frozenset()):
     seen = set()
     while rows[key][1] == 61 and key in parent and key not in seen:   # a linked row: its event is the parent's
         seen.add(key); key = parent[key]
-    return rows[key][1]
+    e, ev = key[0], rows[key][1]
+    # A timed event is what the row that starts it is (Scarlet Commander
+    # Mograine's only summoning: a timed event after a spell of the Ashbringer
+    # story; as a summoner he drew five off Whitemane, dga, 2026-12-26 05:38:25).
+    if ev == TIMED:
+        starts = [k for k in rows if k[0] == e and rows[k][2] == START_TIMED and param[k][1] == param[key][0]]
+        if starts and key not in asked:
+            all_of = {origin(k, asked | {key}) for k in starts}
+            return next((x for x in all_of if x not in OUT_OF_COMBAT), OUT)
+    # Hit by one spell in particular: a story's, not the fight's.
+    if ev == SPELLHIT and param[key][0]: return OUT
+    return ev
 HOW = {12: "summons", 25: "flees for help", 39: "calls for help"}
 found = {}
 for key, (link, ev, act) in rows.items():
