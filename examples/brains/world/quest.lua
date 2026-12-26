@@ -1028,7 +1028,7 @@ function M.explore(obs, go, anchor, limit, once)
     local key = goal.key
     local state = q.cells[key] and "there" or go(obs, goal, 12)
     -- Near as the crow flies, far on foot: not worth a look.
-    goal.asked = goal.asked or obs.tick
+    if not goal.asked then goal.asked, goal.fx, goal.fy = obs.tick, obs.x, obs.y end
     if state == "going" and obs.moving and obs.tick - goal.asked >= 6 and obs.move_remaining > 2.5 * apart(goal, obs) + 150 then
       wb.stop()
       state = "stuck"
@@ -1040,7 +1040,11 @@ function M.explore(obs, go, anchor, limit, once)
     if state == "going" then return true end
     if state == "stuck" then q.cells[key] = obs.tick end
     -- Refused at once, several in a row: the ground here is closed (see M.step).
-    if state ~= "there" and obs.tick - goal.asked < 3 then q.refusals = (q.refusals or 0) + 1 else q.refusals = 0 end
+    -- Or given up where it was asked, however long that took (as in M.graze):
+    -- Dunhil, by a cliff in Thousand Needles, stood over four minutes of an
+    -- hour while every way up was tried and refused (25 Dec).
+    local here = goal.fx and (obs.x - goal.fx) ^ 2 + (obs.y - goal.fy) ^ 2 < 100
+    if state ~= "there" and (obs.tick - goal.asked < 3 or here) then q.refusals = (q.refusals or 0) + 1 else q.refusals = 0 end
     q.look = nil
   end
   -- One fruitless look round a place a tick: each unplaced quest asks again.
