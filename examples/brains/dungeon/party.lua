@@ -8602,11 +8602,6 @@ function decide(obs)
   if obs.dead or obs.ghost then return recover(obs) end
   release_word(obs)
   if here and obs.map == here.map and include("door_shut").step(obs, say) then return end
-  -- Between dying and being a ghost we look alive for a moment: be sure first.
-  if memory.died then
-    memory.died.alive = (memory.died.alive or 0) + 1
-    if memory.died.alive > 12 then memory.died = nil end
-  end
   calm(obs)
   memory.inside_map = here.map
   if obs.map == here.map then camp.heel(obs) end
@@ -8947,6 +8942,15 @@ function decide(obs)
   -- (Laxbel, 2026-12-26: invited 07:52:51, the policy loaded 07:53:27, 266
   -- invitations refused, the run given up at the door 08:05:20.)
   if party and not leading and #obs.party == 0 and obs.tick % 40 == 0 then wb.decline_invite() end
+  -- Up again: the death is over. Between dying and being a ghost we look alive
+  -- for a moment: be sure first. Before the fight with players below, which
+  -- takes the tick: three who stood up into one and fell again kept the first
+  -- death's clock, and stood at the graveyard as "no nearer in three minutes"
+  -- (Husdan's five, 2026-12-26 09:40:59).
+  if type(memory.died) == "table" and not obs.dead and not obs.ghost then
+    memory.died.alive = (memory.died.alive or 0) + 1
+    if memory.died.alive > 12 then memory.died = nil end
+  end
   -- Struck by players of the other side: before all else, whatever we were told.
   if party and here and include("fend").step(obs, combat.fight, say) then
     memory.waited, memory.fought_at = obs.tick, obs.time
