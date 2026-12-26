@@ -1625,6 +1625,17 @@ std::string Character::finish_goto(bool ok, NavMap::Path& path, const std::strin
   return "moving: " + summary;
 }
 
+// A plan this long is worth knowing by its place: the totals alone do not say where it was.
+constexpr uint64_t kSlowPlanUs = 200'000;
+
+static void log_slow_plan(const std::string& who, uint32_t map, const Vec3& a, const Vec3& b, uint64_t us, bool ok,
+                          const NavMap::Path& path, const std::string& error, const char* how) {
+  if (us < kSlowPlanUs) return;
+  WB_INFO(who, "slow plan: %llu ms, map %u, (%.1f %.1f %.1f) to (%.1f %.1f %.1f), %s, %zu points, %.0f yd, %s",
+          static_cast<unsigned long long>(us / 1000), map, a.x, a.y, a.z, b.x, b.y, b.z,
+          !ok ? error.c_str() : path.partial ? "partial" : "whole", path.points.size(), path.length, how);
+}
+
 void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, RouteThen then) {
   cancel_route();
   route_goal_ = goal;
@@ -1632,12 +1643,14 @@ void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, Rou
   auto late = std::make_shared<bool>(false);
   uint64_t ticket = Router::get().plan(
       loop_, config_.nav_dir, self_.map, from, goal,
-      [this, late, then = std::move(then)](bool ok, NavMap::Path& path, const std::string& error, uint64_t us) {
+      [this, late, from, goal, map = self_.map, then = std::move(then)](bool ok, NavMap::Path& path, const std::string& error,
+                                                                        uint64_t us) {
         route_ticket_ = 0;
         ++path_queries_;
         path_last_us_ = us;
         path_total_us_ += us;
         if (us > path_max_us_) path_max_us_ = us;
+        log_slow_plan(name(), map, from, goal, us, ok, path, error, *late ? "off the loop" : "answered at once");
         if (Loop::clock_ms() < trace_moves_until_ms_) {
           Vec3 at = mover_.placed() ? mover_.position() : Vec3{};
           std::string way;
@@ -2444,6 +2457,7 @@ bool Character::find_path_timed(NavMap* nav, const Vec3& from, const Vec3& to, N
   path_last_us_ = us;
   path_total_us_ += us;
   if (us > path_max_us_) path_max_us_ = us;
+  log_slow_plan(name(), self_.map, from, to, us, ok, *path, *error, "on the loop");
   return ok;
 }
 
