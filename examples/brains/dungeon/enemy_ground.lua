@@ -169,6 +169,36 @@ end
 
 local function in_hand(slot) return slot == 15 or slot == 16 or slot == 17 end   -- all that a fight lets us change
 
+-- A slot for a piece: the conjured drink or food of the lowest level goes, the
+-- smaller stack first. A mage makes it again for nothing; a piece left on may
+-- break, and then the way is over. (Husdan's five, 2026-12-26 09:17, before
+-- their walk: two slots free with the healer, seven stacks of such water in
+-- the bags, eleven with the mage.) One stack at a time, each asked once.
+local function make_room(obs, g)
+  if type(g.threw) ~= "table" then g.threw = {} end
+  local worst
+  for _, i in ipairs(items(obs)) do
+    if not i.worn and not g.threw[i.guid] and string.find(i.name or "", "^Conjured") then
+      local a, b = i.required_level or 0, worst and (worst.required_level or 0)
+      if not worst or a < b or a == b and (i.count or 1) < (worst.count or 1) then worst = i end
+    end
+  end
+  if not worst or not rawget(wb, "destroy") then return false end
+  g.threw[worst.guid] = obs.tick
+  say(string.format("no slot for a piece: %d %s thrown away", worst.count or 1, worst.name))
+  wb.destroy(worst.guid)
+  return true
+end
+-- One thrown away and still in the bags: the server has not answered yet. Four
+-- looks, a second, as water.lua waits between two throws.
+local function throwing(obs, g)
+  for _, i in ipairs(items(obs)) do
+    local at = type(g.threw) == "table" and g.threw[i.guid]
+    if type(at) == "number" and obs.tick >= at and obs.tick - at < 4 then return true end
+  end
+  return false
+end
+
 -- The pieces off, one after another. True while at it.
 local function undress(obs, g)
   if g.bared then return false end
@@ -188,6 +218,7 @@ local function undress(obs, g)
       elseif not g.no[i.guid] then later = true end
     end
   end
+  if more and (obs.free_slots or 0) < 1 and (throwing(obs, g) or make_room(obs, g)) then return not obs.in_combat end
   if more and (obs.free_slots or 0) < 1 then
     g.bared = true
     say("the bags are full: the rest stays on")
