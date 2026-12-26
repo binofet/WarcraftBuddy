@@ -24,8 +24,8 @@ end
 expect(#wrong == 0, "every instance has a map, door, meet, exit and placed stops; no boss twice", table.concat(wrong, "; "))
 
 local rfk, stocks = data.instances.rfk, data.instances.stocks
-expect(rfk and rfk.map == 47 and rfk.outside.map == 1 and #rfk.stops == 5 and rfk.stops[5].boss == 4421,
-       "Razorfen Kraul: map 47, door in Kalimdor, five bosses ending with Charlga Razorflank", rfk and #rfk.stops)
+expect(rfk and rfk.map == 47 and rfk.outside.map == 1 and #rfk.stops == 6 and rfk.stops[6].boss == 4421,
+       "Razorfen Kraul: map 47, door in Kalimdor, six bosses ending with Charlga Razorflank", rfk and #rfk.stops)
 expect(stocks and stocks.map == 34 and stocks.outside.map == 0 and #stocks.stops == 5 and stocks.stops[1].boss == 1696,
        "the Stockade: map 34, door in Stormwind, five bosses from Targorr the Dread", stocks and #stocks.stops)
 local lib = data.instances.smlib

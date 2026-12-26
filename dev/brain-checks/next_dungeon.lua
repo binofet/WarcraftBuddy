@@ -48,8 +48,8 @@ local DG4H, DG4A = { "Baxhil", "Baxbel", "Bonzin", "Dorfay", "Durtok" }, { "Guxd
 local DGH = { "Ragdan", "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }
 local TAUREN, HUMAN, ORC = 6, 1, 2
 
-expect(finish(DG4H, "bfd", 25, TAUREN) == "gnomer" and has("is cleared, nobody dead: next Gnomeregan"), "Blackfathom clean at 25: Gnomeregan", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
-expect(kept and kept.cleared and kept.cleared.bfd == true and kept.assigned == "gnomer", "written down, and the new one kept", kept and tostring(kept.assigned))
+expect(finish(DG4H, "bfd", 25, TAUREN) == "gnomer" and has("is cleared but for Aku'mai and Old Serra'kis, nobody dead: next Gnomeregan"), "Blackfathom clean at 25: Gnomeregan", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
+expect(kept and kept.cleared and kept.cleared.bfd == "Aku'mai and Old Serra'kis" and kept.assigned == "gnomer", "written down, and the new one kept", kept and tostring(kept.assigned))
 expect(finish(DG4H, "bfd", 25, TAUREN, { deaths = 1 }) == "bfd" and not (kept and kept.cleared), "one death: again there, not written down", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { wipes = 1 }) == "bfd", "a wipe: again there", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { missing = 4832 }) == "bfd", "a boss not down: again there", memory.instance)
@@ -71,6 +71,12 @@ do
   kept = { cleared = { u = "X" } }
   local N = assert(loadfile(BRAINS .. "/dungeon/next.lua"))()
   expect(N.cleared(rows, {}, "u") == true, "so written, and still left out: not sent there again", "")
+  rows.u.without = { alliance = "Y" }
+  expect(N.cleared(rows, {}, "u") == false, "the row has some of them now: back to it", "")
+  expect(N.cleared(rows, { but = { u = "Y" } }, "u") == false and N.cleared(rows, { but = { v = "Y" } }, "v") == false, "what we wrote down goes before the party's own list", "")
+  kept = nil
+  expect(N.cleared(rows, { but = { u = "Y" } }, "u") == true and N.cleared(rows, { but = { u = "X" } }, "u") == false, "a party's list from before: the same rule", "")
+  kept = { cleared = { u = "X" } }
   rows.u.without = nil
   expect(N.cleared(rows, {}, "u") == false, "the row has them all now: not cleared, back to it", "")
   N.record("u") expect(kept.cleared.u == true and N.cleared(rows, {}, "u"), "a full clear writes over it", tostring(kept.cleared.u))
@@ -78,7 +84,8 @@ do
   kept = was
 end
 expect(finish(DG4H, "gnomer", 24, TAUREN) ~= "stocks", "never the Stockade for the Horde", memory.instance)
-expect(finish(DGH, "smarm", 33, ORC) == "smarm", "all cleared at 33: again there", memory.instance)
+expect(finish(DGH, "smarm", 33, ORC) == "rfk", "at 33: Razorfen Kraul, which has Roogug now", memory.instance)
+expect(finish(DGH, "smarm", 33, ORC, { kept = { cleared = { rfk = true } } }) == "smarm", "all cleared at 33: again there", memory.instance)
 expect(finish(DGH, "smarm", 36, ORC) == "smcath", "at 36: the Cathedral", memory.instance)
 expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true } } }) == "gnomer", "what was written down counts", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { kept = { cleared = "x" } }) == "gnomer", "a kept list of another shape: no fault", memory.instance)
