@@ -8366,6 +8366,15 @@ local think = decide
 function decide(obs)
   memory.now = obs.time
   memory.last_tick = obs.tick
+  -- A boss that turns into another in the fight (`turns_into` in its row) is
+  -- its stop's boss still, alive and dead. (Stratholme, 2026-12-26 00:38:17:
+  -- Dathrohan died as Balnazzar, no "boss down", and he was sought for two
+  -- minutes.)
+  for _, st in ipairs(here and here.stops or {}) do
+    if st.turns_into then
+      for _, u in ipairs(obs.units or {}) do if u.entry == st.turns_into then u.entry = st.boss end end
+    end
+  end
   -- Our hearthstone under way was `memory.stone` until 2026-12-26, where the
   -- warlock's file keeps the tick of its Healthstone: with a stone refused left
   -- there, every tick under 40% health failed until death (Degvar, 00:23:56).
