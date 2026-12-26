@@ -862,8 +862,9 @@ function M.fought(obs, won, foes)
     q.beaten = math.min(math.ceil(q.beaten or 0) + 1, 3)
     wb.log("beaten by a single one: pulling up to level " .. M.reach(obs))
   end
-  if won then store().nerve = math.min(now + 0.02, 1.15)
-  elseif foes <= 2 then store().nerve = math.max(now * (memory.genes and memory.genes.wary or 0.88), 0.65) end
+  -- An heir may begin above or below these ends (genes.lua): a win never lowers it, a loss never raises it.
+  if won then store().nerve = math.max(now, math.min(now + 0.02, 1.15))
+  elseif foes <= 2 then store().nerve = math.min(now, math.max(now * (memory.genes and memory.genes.wary or 0.88), 0.65)) end
 end
 
 local function strength(obs)

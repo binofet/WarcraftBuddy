@@ -2019,9 +2019,9 @@ function M.rest(obs)
   local hp = obs.health / math.max(obs.max_health, 1)
   local mana = USES_MANA[obs.class] and obs.power_type == 0 and obs.power / math.max(obs.max_power, 1) or 1
   local r = m.resting
+  local own = memory.genes or {}                     -- an heir's own numbers (genes.lua)
   if not r then
     -- One creature of our own level takes most of a bar: begin nothing on less.
-    local own = memory.genes or {}                   -- an heir's own numbers (genes.lua)
     if hp >= (own.rest_hp or 0.8) and mana >= (own.rest_mana or 0.6) then return false end
     r = { since = obs.tick }
     m.resting = r
@@ -2062,7 +2062,9 @@ function M.rest(obs)
     end
     r.inn, r.since = false, obs.tick
   end
-  if (hp >= 0.95 and mana >= 0.9) or obs.tick - r.since > 240 then m.resting = nil return false end
+  -- Never ended below where the next would begin: an heir may rest later than we do.
+  local full, filled = math.max(0.95, own.rest_hp or 0), math.max(0.9, own.rest_mana or 0)
+  if (hp >= full and mana >= filled) or obs.tick - r.since > 240 then m.resting = nil return false end
   -- Not within reach of an enemy that could come or cast at us: Westfall's
   -- Defias Pillagers killed Elnbel and Elnfay resting at 71% and 76% health.
   -- Away from the nearest, three times at most; then rest where we stand.
@@ -2105,7 +2107,7 @@ function M.rest(obs)
     end
   end
   -- Nothing to eat: sit out only what makes the next fight unsafe.
-  if not r.ate and hp >= 0.85 and mana >= 0.7 then m.resting = nil return false end
+  if not r.ate and hp >= math.max(0.85, own.rest_hp or 0) and mana >= math.max(0.7, own.rest_mana or 0) then m.resting = nil return false end
   return true
 end
 
