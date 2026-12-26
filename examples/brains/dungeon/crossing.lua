@@ -199,6 +199,22 @@ function M.step(obs, t)
     else t.tell(t.leader, "crossat " .. c.key .. " " .. at) end
   end
 
+  -- One group from the inn on, not five who walk alone: whoever says where it
+  -- is on this way is asked in, one at a time and every five seconds, as
+  -- party.lua's form() does, which hears nobody on it. (The first Horde five
+  -- from the world, 2026-12-26 15:22 to 15:39: a group only at the far end.)
+  if t.leading and obs.tick % 20 == 0 and type(obs.party) == "table" then
+    local with = {}
+    for _, m in ipairs(obs.party) do with[string.lower(m.name or "")] = true end
+    for _, n in ipairs(t.names) do
+      local h = c.at[n]
+      if n ~= t.leader and not with[n] and type(h) == "table" and (memory.now or 0) - (h.time or 0) < FRESH then
+        wb.invite((string.gsub(n, "^%l", string.upper)))
+        break
+      end
+    end
+  end
+
   if t.leading then
     local missing, failed = {}, at == "failed" and t.leader or nil
     local want = c.word == "go" and "here" or "crossed"

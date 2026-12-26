@@ -127,6 +127,21 @@ start({ from = 500, room = 0 })
 ground.start(WAY)
 expect(run(3000) and off() == 0 and said("the bags are full"), "no room in the bags: kept on, said", off())
 
+-- Two slots for four pieces: the dearest come off (Peshil, 2026-12-26 15:26:41: weapon and shield stayed on).
+start({ from = 500, room = 2, tight = true })
+for _, i in ipairs(W.gear) do i.sell_price = ({ I0 = 400, I4 = 300, I6 = 1100, I15 = 2300, I10 = 5000 })[i.guid] end
+ground.start(WAY)
+do
+  local off_first = {}
+  for _ = 1, 3000 do
+    tick()
+    for _, i in ipairs(W.gear) do if not i.worn then off_first[i.guid] = true end end
+    if not ground.on() then break end
+  end
+  local l = {} for g in pairs(off_first) do l[#l + 1] = g end table.sort(l)
+  expect(table.concat(l, " ") == "I15 I6", "two slots free: the weapon and the dearest piece come off", table.concat(l, " "))
+end
+
 -- Husdan's healer, 2026-12-26 09:17: two slots free, the rest of the bags the mage's water.
 local function water()
   for n, w in ipairs({ { 2136, 15, 20 }, { 2288, 5, 19 }, { 2288, 5, 13 }, { 2136, 15, 4 } }) do
