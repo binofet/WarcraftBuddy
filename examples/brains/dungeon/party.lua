@@ -1998,9 +1998,15 @@ local function kill_order(obs, foes)
     -- it dies first and fast).
     local d = callers_data()
     local function summons(u) return here and type(here.lays) == "table" and here.lays[u.entry] or d and type(d[u.entry]) == "table" and d[u.entry].how == "summons" end
+    -- What is beside us keeps the head from one beyond 25 yards: the rule
+    -- below hands it straight back (dg5a, the Blood Furnace, 2026-12-26
+    -- 02:13:58 to 02:14:02: a Shadowmoon Summoner 26-38 yards off and the
+    -- Enforcer beside the tank took the head from each other ten times in
+    -- four seconds, six on us, no blow struck, dead with no rage).
+    local function back_again(u) return u.distance > 25 and now.distance < 10 end
     if not summons(now) then
       for _, unit in ipairs(foes) do
-        if unit.guid ~= now.guid and summons(unit) and not class.avoided(obs, unit.guid) and (not other or unit.distance < other.distance) then
+        if unit.guid ~= now.guid and summons(unit) and not back_again(unit) and not class.avoided(obs, unit.guid) and (not other or unit.distance < other.distance) then
           other, why = unit, "it summons while it lives"
         end
       end
@@ -2016,7 +2022,7 @@ local function kill_order(obs, foes)
         -- Guardian we were on at 91%, 72% and 32%; the Agent stepped out of
         -- our ground each time and the head fell back).
         local hung = type(memory.hung_back) == "table" and memory.hung_back[unit.guid]
-        if kind == "calls" and now_kind ~= "calls" and not hung and now.health >= now.max_health * 0.5 then r = "it calls for help"
+        if kind == "calls" and now_kind ~= "calls" and not hung and not back_again(unit) and now.health >= now.max_health * 0.5 then r = "it calls for help"
         -- Only one within 20 yards: further off it is the ranged members',
         -- and the rule below would hand the head straight back (dgh
         -- Gnomeregan 2026-12-24 19:13:25.9-19:13:26.9: a Holdout Technician
@@ -2926,6 +2932,26 @@ function member_fight(obs, foes, role, orders)
         wb.pet_attack(next_far.guid)
       end
       return
+    end
+  end
+  -- One that calls or summons, too far from the tank to be his: ours who
+  -- shoot, from where we stand, while he holds what is beside him. (Thrall,
+  -- 2026-12-26: else it is never killed before its helpers.)
+  if phase == "fight" and role ~= "healer" and shooter(obs) and lead and type(lead.x) == "number" and not (on_me and on_me.distance <= 10) and
+     not (orders.anchor and field.gap(obs, orders.anchor) > 20) then
+    local far
+    for _, u in ipairs(foes) do
+      local kind = caller_kind(u)
+      if (kind == "calls" or here and type(here.lays) == "table" and here.lays[u.entry]) and u.guid ~= orders.target and not class.avoided(obs, u.guid) and type(u.x) == "number" and
+         field.gap(u, lead) > 25 and u.distance <= 30 and (not far or u.distance < far.distance) and
+         include("los").from_here(obs, u, orders.anchor or lead) then far = u end
+    end
+    if far then
+      if memory.far_caller ~= far.guid then
+        memory.far_caller = far.guid
+        say(obs, string.format("%s calls from %.0f yards off the tank: we who shoot take it", far.name or far.entry, field.gap(far, lead)))
+      end
+      return engage(obs, far)
     end
   end
   if not target then target = on_me or (phase ~= "pull" and foes[1]) or nil end

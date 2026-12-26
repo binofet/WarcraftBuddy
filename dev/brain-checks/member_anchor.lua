@@ -56,8 +56,12 @@ local function scene(name, class, foe_x, foe_hp, lead_x, foe_on)
                    health = 900, max_health = 900, power = 900, max_power = 1000, power_type = 0, level = 28, dead = false }
     o.units[3] = { guid = "0000000000000401", name = "Degmir", class = 5, is_player = true, hostile = false, dead = false, x = -2, y = 0, z = 0, distance = 4,
                    health = 900, max_health = 900 }
+    if beside then
+      o.units[4] = { guid = beside, entry = 6223, name = "Leprous Defender", hostile = true, dead = false, is_player = false, health = 500, max_health = 1000,
+                     x = 3, y = 0, z = 0, distance = 1, unit_flags = 0, target = LEAD, targeting_me = false, moving = false }
+    end
     memory.now = o.time
-    on_message("Degdan", string.format("st fight 90 %.1f 0.0 0.0 %s 0.0 0.0 0.0 none 0 0 0", lead_x, FOE))
+    on_message("Degdan", string.format("st fight 90 %.1f 0.0 0.0 %s 0.0 0.0 0.0 none 0 0 0", lead_x, beside or FOE))
     decide(o)
   end
 end
@@ -92,6 +96,19 @@ worn_bow = true
 scene("Degvar", 3, 25, 800, 1, OTHER)
 expect(has("not after Mobile Alert System: 25 yards") and not has("shooting"), "a hunter with no arrows, the same: keeps back", table.concat(said, " | "))
 worn_bow = nil
+-- 4c. (The mage of this scene has no spells on her bars: her word only.) The tank on what is beside him, a caller 28 yards off him: those who
+--     shoot take it from our ground, the rogue stays with the tank (dg5a, the
+--     Blood Furnace, 2026-12-26 02:14; Thrall).
+beside = "f13000184f000077"
+for _, w in ipairs({ { "Degzan", 8 }, { "Degvar", 3 } }) do
+  scene(w[1], w[2], 29, 1000, 1, OTHER)
+  expect(has("we who shoot take it") and (w[2] == 8 or cast[#cast] == FOE), w[1] .. ": a caller 28 yards off the tank: ours", tostring(cast[#cast]) .. " " .. table.concat(said, " | "))
+end
+scene("Degbel", 4, 29, 1000, 1, OTHER)
+expect(not has("we who shoot take it") and cast[#cast] == beside, "a rogue: with the tank", tostring(cast[#cast]) .. " " .. table.concat(said, " | "))
+scene("Degvar", 3, 15, 1000, 1, OTHER)
+expect(not has("we who shoot take it") and cast[#cast] == beside, "a caller 14 yards off: the tank's target", tostring(cast[#cast]) .. " " .. table.concat(said, " | "))
+beside = nil
 -- 5. A boss the tank is in melee with, 25 yards from the anchor: all help.
 scene("Degbel", 4, 26, 900, 25)
 expect(not has("not after"), "a rogue, the tank at a boss 25 yards out: helps", table.concat(said, " | "))
