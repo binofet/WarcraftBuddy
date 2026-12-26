@@ -77,7 +77,7 @@ local REST = 7200                     -- after a failure, half an hour
 local REST_LATE = 2400                -- for one who was only late, ten minutes
 local ASTRAY, AWAY = 720, 80          -- alive but over 80 yd from the lead for three minutes: let go
 local ANSWERS = 16                    -- ticks the caller waits for yes and no
-local SILENT = 240                    -- nothing from the caller for a minute: it is gone
+local SILENT = 720                    -- nothing from the caller for three minutes: it is gone (a restart takes half a minute)
 local DEATHS = 2
 local HERE, WITH = 15, 12             -- yards: at the meeting place; beside the lead
 local TOGETHER = 30                   -- all this near before a new fight
@@ -511,8 +511,90 @@ local function tend(obs, co)
   end
 end
 
+-- Over a restart: memory is lost, the kept file is not. Goldan, at the meeting place with two more of
+-- a Deadmines five, was logged out for half a minute (25 Dec, 17:48), knew of no company when it came
+-- back and went off to hand in a quest. Kept by the clock, as ticks begin anew: who is in it, how far
+-- it is, and the run a five has begun.
+local FLAGS = { "yes", "here", "have", "out" }
+local function mark_of(c)
+  local co = type(c.co) == "table" and c.co.phase ~= "call" and type(c.co.members) == "table" and c.co or nil
+  if not co and type(c.run) ~= "table" then return nil end
+  if not co then return "run " .. tostring(c.run.at) end
+  local l = {}
+  for name, m in pairs(co.members) do
+    local s = name .. ":" .. tostring(m.role)
+    for _, f in ipairs(FLAGS) do s = s .. (m[f] and "1" or "0") end
+    l[#l + 1] = s
+  end
+  table.sort(l)
+  return table.concat({ tostring(co.id), co.phase, tostring(co.lead), tostring(co.by), tostring(co.have), tostring(co.deaths), tostring(co.first), tostring(co.till), table.concat(l, " ") }, "|")
+end
+local function keep(obs, c)
+  if not (wb.keep and wb.kept) then return end
+  local mark = mark_of(c)
+  if mark == c.kept_mark then return end
+  c.kept_mark = mark
+  local k = wb.kept() or {}
+  k.company = nil
+  if mark then
+    local co = c.co
+    local function clock(tick) return type(tick) == "number" and obs.time + (tick - obs.tick) / 4 or nil end
+    k.company = { run = type(c.run) == "table" and { quest = c.run.quest, at = c.run.at } or nil }
+    if type(co) == "table" then
+      local all = {}
+      for name, m in pairs(co.members) do
+        all[name] = { class = m.class, level = m.level, role = m.role }
+        for _, f in ipairs(FLAGS) do all[name][f] = m[f] and true or nil end
+      end
+      k.company.co = { id = co.id, quest = co.quest, caller = co.caller, phase = co.phase, lead = co.lead, by = co.by, have = co.have, deaths = co.deaths,
+                       at = clock(co.at), till = clock(co.till), first = clock(co.first), members = all, spare = co.spare }
+    end
+  end
+  wb.keep(k)
+end
+-- Once in a memory, at the first look. True while it waits for our quest log, which comes a moment after us.
+local function recall(obs, c)
+  if c.recalled then return false end
+  local k = wb.keep and wb.kept and wb.kept()
+  local any = type(k) == "table" and k.company ~= nil
+  k = any and type(k.company) == "table" and k.company or {}
+  local s, now = k.co, obs.time
+  local good = not c.co and type(s) == "table" and M.OPEN[s.quest] and type(s.id) == "string" and type(s.caller) == "string" and type(s.members) == "table" and
+               (s.phase == "meet" or s.phase == "hunt") and type(s.at) == "number" and type(s.till) == "number" and s.at <= now + 5 and now < s.till + SILENT / 4
+  if good and #(obs.quests or {}) == 0 then
+    c.asleep = c.asleep or obs.tick
+    if obs.tick >= c.asleep and obs.tick - c.asleep < 80 then return true end
+  end
+  c.recalled, c.asleep = true, nil
+  c.kept_mark = any and "of before" or nil                 -- what is there is written over, or taken out
+  if type(k.run) == "table" and type(k.run.at) == "number" and not c.run then c.run = { quest = k.run.quest, at = k.run.at } end
+  if not good then return false end
+  local function tick(at) return type(at) == "number" and obs.tick + math.floor((at - now) * 4 + 0.5) or nil end
+  local co = { id = s.id, quest = s.quest, caller = s.caller, phase = s.phase, lead = s.lead, have = s.have, deaths = tonumber(s.deaths) or 0,
+               at = tick(s.at), till = tick(s.till), first = tick(s.first), heard = obs.tick, members = {}, spare = type(s.spare) == "table" and s.spare or nil }
+  if s.by ~= nil then co.by = s.by end
+  for name, m in pairs(s.members) do if type(name) == "string" and type(m) == "table" then co.members[name] = m end end
+  c.co = co
+  wb.log(string.format("company: back in the company of %s for %s after a restart", co.caller, M.OPEN[co.quest].name))
+  if co.caller ~= me() then tell(co, co.caller, "back") end
+  return false
+end
+-- To the caller, from one who was away: is there still a company, and are we of it?
+function WORDS.back(obs, c, peer, id)
+  local co = mine()
+  local m = co and co.id == id and co.caller == me() and co.members[peer]
+  if not m or m.out then wb.tell(peer, "company off " .. id .. " lost it went on without us") end
+end
+
 local loaded = false
+local look
 function M.look(obs)
+  if not (wb.post and wb.posters and wb.posted and wb.tell) or type(obs.time) ~= "number" then return end
+  if recall(obs, store()) then return end
+  look(obs)
+  keep(obs, store())
+end
+function look(obs)
   if not (wb.post and wb.posters and wb.posted and wb.tell) or type(obs.time) ~= "number" then return end
   local c = store()
   if not loaded then                                 -- at a load: no post of ours stands, and we do not all read at once
