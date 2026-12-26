@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tools/wb_camtalk.py with made-up cameras, clients and a made-up model: who talks, where, when, and what may never be sent."""
-import json, os, random, sys, tempfile
+import json, os, random, struct, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 import wb_camtalk as C
@@ -45,7 +45,9 @@ class Fake(C.Show):
         home = tempfile.mkdtemp()
         base = {'wb': 'none', 'home': home, 'model': 'm', 'endpoint': 'none', 'kept': home, 'leave_out': ['Ownera'], 'never_say': [], 'answered': 1.0, 'seconds_between_lines': 0}
         base.update(cfg)
+        base.setdefault('lives', os.path.join(home, 'lives.jsonl'))
         super().__init__(base, {14: ('Durotar', 0), 362: ('Razor Hill', 14)})
+        self.maps = {1: ('Kalimdor', 0), 489: ('Warsong Gulch', 3), 43: ('Wailing Caverns', 1), 369: ('Deeprun Tram', 0), 900: ('A New Field', 3)}
         self.sent, self.asked, self.kit, self.reads, self.n = [], [], dict(map=1, hp=90, fight=0, level=5, mates=''), [], 0
         self.people = {1: 'Hunta', 2: 'Heala', 3: 'Ownera'}
 
@@ -94,7 +96,7 @@ expect(len(s.show.sent) == 1 and s.show.sent[0][:2] == ('hunta', 'say'), 'then a
 s.go(60)
 expect(3 <= len(s.show.sent) <= 5, 'and one every twenty seconds or so', len(s.show.sent))
 user, rules = s.show.asked[0][1]['content'], s.show.asked[0][0]['content']
-expect('Razor Hill, in Durotar' in user and 'Crag Boar' in user and '2 of 9' in user and 'Totem' not in user, 'the place, who is near and the errand are told', user)
+expect('Razor Hill, in Durotar' in user and 'Crag Boar' in user and '2 done and 7 still to go' in user and 'Totem' not in user, 'the place, who is near and the errand are told', user)
 expect('Night Elf Hunter' in rules and 'other folk' not in user.replace('There are other folk about', ''), 'who it is', rules[:200])
 n = len(s.show.sent)
 s.show.kit['level'] = 6
@@ -132,6 +134,13 @@ for what, name, guid, mates in (('one left out', 'Ownera', 3, ''), ('one we do n
     s.camera(name, guid)
     s.go(40)
     expect(not s.show.sent and not s.show.asked, what + ': not a word, not a request', s.show.sent)
+s = Stage()
+s.camera('Hunta', 1)
+s.go(8)
+s.show.people[9] = 'Babya'
+s.camera('Babya', 9)
+s.go(8)
+expect([x[0] for x in s.show.sent] == ['hunta', 'babya'], 'one who came into the world since the list was read is known at once', s.show.sent)
 s = Stage()
 open(os.path.join(s.show.cfg['home'], 'off'), 'w').close()
 s.camera('Hunta', 1)
@@ -172,6 +181,73 @@ s.show.answer = moved
 s.camera('Hunta', 1)
 s.go(5)
 expect(not s.show.sent, 'the camera left while the model thought: not said')
+
+# --- which map is what, from the game's own table ---
+def table(folder, name, records):
+    cols, strings, out = 66, b'\0', b''
+    for r in records:
+        row = [0] * cols
+        for at, v in r.items():
+            if isinstance(v, str):
+                row[at], strings = len(strings), strings + v.encode() + b'\0'
+            else:
+                row[at] = v
+        out += struct.pack('<%dI' % cols, *row)
+    with open(os.path.join(folder, name), 'wb') as f:
+        f.write(b'WDBC' + struct.pack('<4I', len(records), cols, cols * 4, len(strings)) + out + strings)
+
+
+home = tempfile.mkdtemp()
+table(home, 'Map.dbc', [{0: 0, 2: 0, 5: 'Eastern Kingdoms'}, {0: 30, 2: 3, 5: 'Alterac Valley'}, {0: 36, 2: 1, 5: 'Deadmines'}, {0: 628, 2: 3, 5: 'Isle of Conquest'}])
+expect(C.maps_of(home) == {0: ('the Eastern Kingdoms', 0), 30: ('Alterac Valley', 3), 36: ('Deadmines', 1), 628: ('the Isle of Conquest', 3)}, 'names and kinds of maps are read', C.maps_of(home))
+for m, chan, told in ((900, 'bgsay', 'You are in A New Field.'), (43, 'say', 'You are in Wailing Caverns, a dungeon.'), (369, 'say', 'the train under the mountains'), (1, 'say', 'Razor Hill, in Durotar.')):
+    s = Stage()
+    s.show.kit['map'] = m
+    s.camera('Hunta', 1)
+    s.go(8)
+    expect([x[1] for x in s.show.sent] == [chan] and told in s.show.asked[0][1]['content'], 'map %d: %s' % (m, chan), (s.show.sent, s.show.asked[0][1]['content']))
+
+
+# --- a birth and a farewell ---
+def write(s, **v):
+    with open(s.show.cfg['lives'], 'a') as f:
+        f.write(json.dumps(dict({'v': 1, 'guid': '0000000000000001', 'name': 'Hunta', 'at': s.now, 'reason': 'early'}, **v)) + '\n')
+
+
+s = Stage()
+write(s, event='birth', stage='notice', moment_at=s.now + 120, parents=[{'guid': '7', 'name': 'Mamawow'}, {'guid': '8', 'name': 'Papawow'}])
+s.camera('Hunta', 1)
+s.go(100)
+said = [a[1]['content'] for a in s.show.asked]
+expect(len(s.show.sent) >= 3 and all('came into the world a moment ago' in x and 'Mamawow and Papawow' in x for x in said) and {k for k in C.TURNS['birth'] if any(C.SPARKS[k] in x for x in said)} == set(C.TURNS['birth']), 'one newly born speaks of that, each of its subjects once', said)
+expect('No memories' in s.show.asked[0][0]['content'], 'and remembers nothing')
+s.go(20)
+write(s, event='birth', stage='moment')
+n = len(s.show.asked)
+s.go(40)
+expect('very first steps' in s.show.asked[n][1]['content'] and 'came into the world' not in s.show.asked[-1][1]['content'], 'it sets out, and is one like any other', s.show.asked[n][1]['content'])
+
+s = Stage()
+end = s.now + 120
+write(s, event='death', stage='notice', moment_at=end)
+s.camera('Hunta', 1)
+times, real = [], s.show.speak
+s.show.speak = lambda *a: (times.append(s.now), real(*a))
+s.go(120)
+write(s, event='death', stage='moment')
+s.go(40)
+expect(times[-1] == end - 15 and all(b - a >= 9 for a, b in zip(times, times[1:])), 'a farewell: the last words fifteen seconds before the moment, then silence', (times, end))
+expect(C.SPARKS['goodbye'] in s.show.asked[-1][1]['content'] and 'at peace' in s.show.asked[-1][0]['content'] and not any('early' in m['content'] for a in s.show.asked for m in a), 'they are a goodbye, and why it ends is told to nobody')
+s.go(30)
+expect(len(times) and times[-1] > end + 45 and 'ends here today' not in s.show.asked[-1][1]['content'], 'still here when the standing is over: it lives on, and talks so', times)
+s = Stage()
+write(s, event='death', stage='notice', moment_at=s.now + 120)
+write(s, event='death', stage='cancel')
+with open(s.show.cfg['lives'], 'a') as f:
+    f.write('{"half a li')
+s.camera('Hunta', 1)
+s.go(8)
+expect(len(s.show.sent) == 1 and 'goodbye' not in s.show.asked[0][1]['content'], 'a farewell called off: a day like any other')
 for verb in ('raid', 'cast', 'goto', 'whisper', 'yell', 'quit', 'brain'):
     try:
         s.show.ctl('Hunta', verb, 'x')

@@ -14,7 +14,7 @@ never reach a prompt, and real players are never named in one.
 What is told as fact is read from the client (`obs`, `near`, `quests`, `loots`,
 `outdoors`) and from the life record kept by world/lineage.lua. Moods, jokes,
 opinions and dreams are the speaker's own. Each has a steady voice drawn from
-its guid, race and class.
+its guid, race and class. One newly born, or at its farewell (lives.jsonl), speaks of that.
 
     tools/wb_camtalk.py camtalk.json           # talk
     tools/wb_camtalk.py camtalk.json --dry     # ask the model, print the lines, say nothing in the game
@@ -22,7 +22,7 @@ its guid, race and class.
 camtalk.json (keep it under local/: it names endpoints and paths):
     { "endpoint": "http://127.0.0.1:8000/v1", "model": "some-model", "wb": "build/wb", "home": "local/camtalk",
       "slots": { "A": ".../camera-live-WB_A.json", "B": ".../camera-live-WB_B.json" },
-      "dbc": ".../dbc", "kept": ".../kept",
+      "dbc": ".../dbc", "kept": ".../kept", "lives": ".../lives.jsonl (births and farewells; without it, where the client writes it)",
       "leave_out": ["Names", "never", "spoken", "for"], "never_say": ["words"],
       "until": "2026-12-26 23:59" }
 
@@ -37,8 +37,8 @@ from wb_banter import ARMOUR, BANNED, REFUSAL, RESERVED, similar   # noqa: E402
 
 READS = ('status', 'obs', 'near', 'quests', 'loots', 'outdoors', 'group')
 SPEAK = ('say', 'party', 'bgsay')        # never "raid": that verb turns a party into a raid
-BATTLEGROUNDS = {30: 'Alterac Valley', 489: 'Warsong Gulch', 529: 'Arathi Basin', 566: 'Eye of the Storm', 607: 'Strand of the Ancients', 628: 'the Isle of Conquest'}
-CONTINENTS = {0: 'the Eastern Kingdoms', 1: 'Kalimdor', 530: 'Outland', 571: 'Northrend'}
+WORLD, BATTLEGROUND, ARENA = 0, 3, 4       # Map.dbc, the kind of a map; 1 and 2 are dungeons, for five and for many
+TRAM = 369                                # of the world's kind there, though it is a tunnel with nothing above it
 
 # --- a voice, steady for life: one from each, drawn from the guid ----------
 RACE = {
@@ -84,7 +84,16 @@ SPARKS = {
     'company': 'whoever is with you: a tease, thanks, a question to them',
     'fight': 'the fight you are in, in a few words, between blows',
     'match': 'the battle going on around you, short, to your side',
+    'first': 'the world, seen for the very first time: one thing in it that surprises you',
+    'parents': 'your parents, and what you mean to do like them or quite differently',
+    'road': 'what you will do with the life that begins now',
+    'thanks': 'somebody or something in your life that you are thankful for',
+    'back': 'one thing from your life as you look back on it',
+    'goodbye': 'goodbye: your last words, to the world or to whoever hears them',
 }
+TURNS = {'birth': ('first', 'parents', 'road'), 'death': ('thanks', 'back')}
+LAST_WORDS = 15     # seconds before the moment of a farewell, and
+STANDS = 45         # after it, in silence: both from the farewell as it is planned (it waves 105 s into its 120 s of notice, and stands 45 s)
 COMPANIONS = r'Totem|^(Water Elemental|Succubus|Imp|Voidwalker|Felhunter|Felguard|Ghoul|Shadowfiend|Mirror Image)$|(?i:trigger|bunny|invisible|dummy|credit|\[)'   # somebody's, or the game's own hidden helpers
 # Not for a public chat, and nothing that steps out of the world.
 NASTY = re.compile(r"\b(f+u+c+k\w*|sh[i1]t\w*|bitch\w*|cunt\w*|d[i1]ck(?:s|head)?|cocks?|puss(?:y|ies)|n[i1]gg\w*|fagg?\w*|retard\w*|rap(?:e[ds]?|ist)|nazi\w*|hitler|sex\w*|porn\w*|slut\w*|whore\w*|bastard\w*|arse\w*|ass(?:es|hole\w*)?|"
@@ -149,12 +158,12 @@ def areas_of(folder):
 
 
 def maps_of(folder):
-    """Map.dbc: map id -> its name."""
+    """Map.dbc: map id -> (its name, its kind)."""
     try:
         d = open(os.path.join(folder, 'Map.dbc'), 'rb').read()
     except (OSError, TypeError):
         return {}
-    return {f[0]: text(f[5]) for f, text in dbc(d) if text(f[5])}
+    return {f[0]: (re.sub(r'^(?=Isle |Eastern Kingdoms)', 'the ', text(f[5])), f[2]) for f, text in dbc(d) if text(f[5])}
 
 
 def dbc(d):
@@ -241,6 +250,7 @@ class Mind:
         self.news, self.was = [], None           # (when, what) seen to happen since the camera came
         self.seen_loot = None
         self.facts, self.who, self.now = [], {}, {}
+        self.turn = None                         # its birth or its farewell, while that lasts
         self.record = record_of(os.path.join(show.cfg.get('kept') or '', name.lower() + '.lua'))
 
     def read(self, *args):
@@ -278,7 +288,13 @@ class Mind:
             for q in (n['done'] - w['done']) & w['quests']:
                 self.tell(now, 'You have just finished what a quest asked for: %s.' % self.titles().get(q, 'an errand'))
         self.was = self.now = n
+        before, self.turn = self.turn, self.show.turn_of(self.guid, now)
+        if before and before['event'] == 'birth' and not self.turn:
+            self.tell(now, 'You have just taken your very first steps out into the world.')
         return True
+
+    def kind(self):
+        return self.show.maps.get(self.now['map'], (None, None))[1]
 
     def tell(self, now, what):
         self.news = [x for x in self.news if now - x[0] < 60] + [(now, what)]
@@ -292,12 +308,13 @@ class Mind:
         if not self.who:
             st = dict(x.split('=', 1) for x in rows(self.read('status')) if '=' in x)
             self.who = {'race': re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', st.get('race', '')), 'class': st.get('class', '')}
-        spot = n['map'] in CONTINENTS and re.search(r'\barea (\d+)', self.read('outdoors'))   # in a dungeon it gives what lies on the ground above
+        kind = self.kind()
+        spot = kind == WORLD and re.search(r'\barea (\d+)', self.read('outdoors'))   # in a dungeon it gives what lies on the ground above
         area = self.show.areas.get(int(spot[1])) if spot else None
         zone = self.show.areas.get(area[1]) if area and area[1] else None
-        here = BATTLEGROUNDS.get(n['map']) or (area and (area[0] + (', in ' + zone[0] if zone and zone[0] != area[0] else ''))) or CONTINENTS.get(n['map']) or self.show.maps.get(n['map'])
+        here = (area and (area[0] + (', in ' + zone[0] if zone and zone[0] != area[0] else ''))) or self.show.maps.get(n['map'], ('', None))[0]
         if here:
-            out.append('You are in %s%s.' % (here, '' if n['map'] in CONTINENTS or n['map'] in BATTLEGROUNDS else ', the train under the mountains' if n['map'] == 369 else ', a dungeon'))
+            out.append('You are in %s%s.' % (here, ', the train under the mountains' if n['map'] == TRAM else '' if kind in (WORLD, BATTLEGROUND) else ', an arena' if kind == ARENA else ', a dungeon'))
         if n['dead']:
             out.append('You are dead at the moment, a ghost.')
         elif n['fight']:
@@ -326,7 +343,7 @@ class Mind:
         self.mates = [self.show.names[g] for g in n['mates'] if g in self.show.names and g != self.guid]
         if self.mates:
             out.append('With you, your party: %s.' % ', '.join(self.mates))
-        if n['map'] not in BATTLEGROUNDS:
+        if kind != BATTLEGROUND:
             open_, title = [], None
             for r in rows(self.read('quests')):
                 m = re.match(r'quest \d+ (.+?)(  \[(\w+)\])?$', r)
@@ -337,7 +354,7 @@ class Mind:
                 elif title and re.match(r'\s+(kill|item|use|talk)?', r):
                     g = re.match(r'\s+(\w+) (.+): (\d+)/(\d+)', r)
                     if g and int(g[3]) < int(g[4]):
-                        open_.append((0 if int(g[3]) else 2, '"%s": %s %s, %s of %s so far' % (title, {'kill': 'kill', 'item': 'gather'}.get(g[1], g[1]), g[2], g[3], g[4])))
+                        open_.append((0 if int(g[3]) else 2, '"%s": %s %s, %s done and %d still to go' % (title, {'kill': 'kill', 'item': 'gather'}.get(g[1], g[1]), g[2], g[3], int(g[4]) - int(g[3]))))
             if open_:
                 r = random.Random('%s %d' % (self.name, now // 40))
                 open_.sort(key=lambda q: (q[0], r.random()))
@@ -348,8 +365,17 @@ class Mind:
         self.seen_loot = len(got)
         gold = n['money'] / 10000
         out.append('Your purse: %s.%s' % ('%d gold' % gold if gold >= 1 else '%d silver' % (n['money'] // 100), ' Your bags are full.' if n['free'] == 0 else ''))
+        if self.turn:
+            out += self.turning()
         self.facts = out
         return out
+
+    def turning(self):
+        """Its birth or its farewell in plain words. Why a life ends is not told: not here, not to anybody."""
+        if self.turn['event'] == 'birth':
+            names = [str(p['name']) for p in self.turn.get('parents') or [] if isinstance(p, dict) and p.get('name')]
+            return ['You came into the world a moment ago. You have seen nothing of it yet and done nothing in it; in a minute or two you set out.'] + (['Your parents: %s.' % ' and '.join(names)] if names else [])
+        return ['Your life ends here today, in a minute or two. You have come to this place to say goodbye.']
 
     def life(self):
         """The record of its life, in a few sentences; real players are not named."""
@@ -380,13 +406,18 @@ class Mind:
 
     # --- what to say ---
     def channel(self):
-        if self.now['map'] in BATTLEGROUNDS:
+        if self.kind() == BATTLEGROUND:
             return 'bgsay'
         return 'party' if getattr(self, 'mates', None) else 'say'
 
-    def spark(self, rng, life):
+    def spark(self, rng, life, now=0):
         n = self.now
-        if n['map'] in BATTLEGROUNDS:
+        if self.turn and not n['fight']:
+            if self.turn['event'] == 'death' and now >= self.turn['moment_at'] - LAST_WORDS:
+                return 'goodbye'
+            can = [s for s in TURNS[self.turn['event']] if s != 'parents' or 'Your parents' in ' '.join(self.facts)]
+            return min(can, key=lambda s: (self.used.count(s), rng.random()))
+        if self.kind() == BATTLEGROUND:
             can = {'match': 5, 'fight': 3 if n['fight'] else 0, 'body': 1, 'odd': 1, 'opinion': 1, 'life': 1 if life else 0}
         elif n['fight']:
             can = {'fight': 4, 'foe': 3, 'opinion': 1, 'odd': 1}
@@ -414,7 +445,10 @@ class Mind:
                  'Ordinary spelling, no written accent. Anybody may overhear: nothing crude, cruel or about anybody\'s body, sex, faith or the politics of the real world. Never leave the world: no players, games, cameras or machines. '
                  'Just the spoken words: no quotation marks, no stage directions, no name in front.'
                  % (self.name, level, c['race'], c['class'], voice(self.guid, c['race'], c['class'], spark), ' Wears %s.' % worn[level >= 40] if worn else '', how, limit))
-        facts = [w for w in self.facts] + (life if spark == 'life' else [])
+        if self.turn:
+            rules += {'birth': '\nYou are new to everything. No memories, no past, no home before this one; wonder, plans and wrong guesses.',
+                      'death': '\nThese are your last words in this world, and you are at peace with it. Warm and plain, a smile is welcome. No fear, no pain, no bitterness, no wish to die, and no reason why.'}[self.turn['event']]
+        facts = [w for w in self.facts] + (life if spark == 'life' or self.turn and self.turn['event'] == 'death' else [])
         user = 'How things are:\n%s\n' % '\n'.join('- ' + f for f in facts)
         if news:
             user += 'Just now: %s\n' % ' '.join(news)
@@ -439,6 +473,7 @@ class Show:
         self.maps = maps_of(cfg.get('dbc'))
         self.vocabulary = {w for name, _ in self.areas.values() for w in re.findall(r"[a-z']+", name.lower())}
         self.names, self.names_at = {}, 0
+        self.turns, self.turns_at = {}, None
         self.out = {x.lower() for x in cfg.get('leave_out') or []}
         self.book = os.path.join(cfg['home'], 'said.json')
         self.said, self.stop, self.fails, self.down_until = [], False, 0, 0
@@ -462,9 +497,9 @@ class Show:
             raise ValueError('wb_camtalk does not send "%s"' % verb)
         return self.run(['ctl', name.lower(), verb, *args])
 
-    def who_plays(self, now):
-        """guid -> name of everyone of ours in the world (`wb discover`), read again after ten minutes."""
-        if now - self.names_at > 600:
+    def who_plays(self, now, guid=None):
+        """guid -> name of everyone of ours in the world (`wb discover`), read again after ten minutes, and for one not in it: it may be newly born."""
+        if now - self.names_at > 600 or guid is not None and guid not in self.names:
             found = {}
             for r in rows(self.run(['discover'], 20)):
                 try:
@@ -475,6 +510,31 @@ class Show:
             if found:
                 self.names, self.names_at = found, now
         return self.names
+
+    def turn_of(self, guid, now):
+        """The birth or the farewell somebody is in the middle of, as the game's client wrote it down (wb.life_event), or None.
+        A farewell lasts until its standing is over: whoever is still here after that lives on."""
+        path = self.cfg.get('lives') or os.path.expanduser('~/.local/state/wb/lives.jsonl')
+        try:
+            at = os.stat(path)
+            if (at.st_mtime_ns, at.st_size) != self.turns_at:
+                found = {}
+                with open(path, encoding='utf-8', errors='replace') as f:
+                    for r in f:
+                        try:
+                            v = json.loads(r)
+                            g, stage = int(v['guid'], 16), v['stage']
+                            if v['event'] not in TURNS or stage == 'cancel' or stage == 'moment' and v['event'] == 'birth':
+                                found.pop(g, None)
+                            else:
+                                found[g] = {'event': v['event'], 'parents': v.get('parents'), 'moment_at': v['at'] if stage == 'moment' else v['moment_at']}
+                        except (ValueError, KeyError, TypeError):
+                            pass             # a line half written, or of another make
+                self.turns, self.turns_at = found, (at.st_mtime_ns, at.st_size)
+        except OSError:
+            return None
+        t = self.turns.get(guid)
+        return t if t and now < t['moment_at'] + (STANDS if t['event'] == 'death' else 0) else None
 
     def silent(self, name):
         home = self.cfg['home']
@@ -553,7 +613,7 @@ class Slot:
             return
         if self.on != s[:3]:
             self.on, self.mind, self.next, self.looked, self.skip = s[:3], None, 0, 0, None
-            self.show.who_plays(now)
+            self.show.who_plays(now, s[1])
             if s[0].lower() in self.show.out:
                 self.skip = 'left out'
             elif self.show.names.get(s[1]) != s[0]:
@@ -578,6 +638,12 @@ class Slot:
             self.next = now + self.show.cfg.get('first_after', 4)
         if m.news and self.next - now > 3 and now - getattr(m, 'spoke', 0) >= 9:
             self.next = now                          # something happened: not in twenty seconds, now
+        last = m.turn['moment_at'] - LAST_WORDS if m.turn and m.turn['event'] == 'death' else None
+        if last:
+            if getattr(m, 'spoke', 0) >= last or now >= last + LAST_WORDS:
+                return                               # the last words are said
+            if now < last and self.next > last - 9:
+                self.next = last                     # and nothing just before them
         if now >= self.next:
             said = self.talk(now)
             low, high = self.show.cfg.get('every', (17, 25))
@@ -588,8 +654,8 @@ class Slot:
         m.know(now)
         life, news = m.life(), [x[1] for x in m.news if now - x[0] < 45]
         for _ in range(2):                           # a line that may not be said: once more, about something else
-            spark = 'news' if news else m.spark(self.rng, life)
-            text = show.line(self.tag, m, spark, news, life)
+            spark = 'news' if news and not m.turn else m.spark(self.rng, life, now)
+            text = show.line(self.tag, m, spark, [] if m.turn else news, life)
             m.used.append(spark)
             if text:
                 break
@@ -599,7 +665,7 @@ class Slot:
             show.log(self.tag, '%s: not said, the camera has moved on' % m.name)
             return False
         channel = m.channel()
-        show.speak(self.tag, m.name, channel, text, spark, m.facts + news + (life if spark == 'life' else []))
+        show.speak(self.tag, m.name, channel, text, spark, m.facts + news + (life if spark == 'life' or m.turn else []))
         m.news, m.spoke = [], self.clock()
         m.lines = (m.lines + [(m.name, text)])[-8:]
         if channel == 'party' and self.rng.random() < show.cfg.get('answered', 0.7):
@@ -642,6 +708,8 @@ def main():
     until = time.mktime(time.strptime(cfg['until'], '%Y-%m-%d %H:%M'))   # no start without an end
     os.makedirs(cfg['home'], exist_ok=True)
     show = Show(cfg)
+    if not show.maps:
+        raise SystemExit('no Map.dbc in "dbc" (%s): which map is a battleground, and so which chat, would be a guess' % cfg.get('dbc'))
     show.log('-', 'talking for the cameras %s until %s%s' % (', '.join(cfg['slots']), cfg['until'], ', saying nothing in the game' if cfg['dry'] else ''))
     slots = [threading.Thread(target=Slot(show, tag, path).loop, daemon=True) for tag, path in cfg['slots'].items()]
     for t in slots:
