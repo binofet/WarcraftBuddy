@@ -27,12 +27,18 @@ local function mine(x, y, t)
   for k, v in pairs(t or {}) do u[k] = v end
   return u
 end
-local function walk(x, y) walks = 0 local ok = wb.move_to(x, y, 0) return walks, ok end
-local function anew() memory.mines = nil said = "" stops = 0 end
+local at
+local function walk(x, y) walks = 0 at = nil local ok = wb.move_to(x, y, 0) return walks, ok end
+local function anew() memory.mines, memory.round_mine, memory.fighting = nil, nil, nil said = "" stops = 0 end
+local function lain(units, seconds, t) look(units, t) for _ = 1, seconds * 4 do look(units, t) end end
+-- A corridor: no way beside the straight one, unless said.
+local narrow = true
+wb.raw_move_to = function(x, y) if narrow and math.abs(y) > 5 and math.abs(y) < 20 then return false end walks = walks + 1 at = { x = x, y = y } return true end
+wb.raw_approach = function() walks = walks + 1 return true end
 
-look({ mine(20, 0) })
+lain({ mine(20, 0) }, 7)
 local n, ok = walk(40, 0)
-expect(n == 0 and ok == true, "a mine on the way: not begun, and no refusal (three would call the place unreachable)", n)
+expect(n == 0 and ok == true, "an armed mine on the way, no way round: not begun, and no refusal", n)
 expect(string.find(said, "lies in the way at 20 0", 1, true), "said", said)
 expect(walk(40, 40) == 1, "past it by fourteen yards: walked", walks)
 expect(walk(15, 0) == 0 and walk(10, 0) == 1, "up to eight yards from it, no nearer", walks)
@@ -41,23 +47,38 @@ walks = 0 wb.approach("foe", 2.5)
 expect(walks == 0, "nor after an enemy beyond it", walks)
 look({ mine(20, 0) }, { moving = true }) walk(40, 0)
 expect(stops > 0, "walking already: stopped", stops)
-anew() look({ mine(3, 0) })
+narrow = false
+n = walk(40, 0)
+expect(n == 1 and at.x == 20 and math.abs(at.y) == 10, "room beside it: the way round", at and at.x .. " " .. at.y)
+look({ mine(20, 0) }, { moving = true })
+expect(walk(40, 0) == 0, "on that way: not asked anew each tick", walks)
+look({ mine(20, 0) }, { moving = true, x = 20, y = 10 }) memory.round_mine = nil
+expect(walk(40, 0) == 1 and at.x == 40, "beside it: on to where we were going", at and at.x)
+narrow = true
+anew() lain({ mine(20, 0) }, 7) memory.fighting = 100
+expect(walk(40, 0) == 1 and at.x == 40, "the tank in a fight is never made to stand", at and at.x)
+anew() lain({ mine(20, 0) }, 2)
+expect(walk(40, 0) == 1, "laid two seconds ago, not armed yet: over it", walks)
+anew() lain({ mine(3, 0) }, 7)
 expect(walk(-20, 0) == 1, "beside it: away from it is free", walks)
 expect(walk(20, 0) == 0, "and over it is not", walks)
 M.free = true local f = walk(20, 0) M.free = false
 expect(f == 1, "the step off one is never held", f)
-anew() look({ mine(50, 0) }) for _ = 1, 80 do look() end
+anew() lain({ mine(50, 0) }, 7) for _ = 1, 80 do look() end
 expect(walk(80, 0) == 0, "out of sight twenty seconds: it still lies there", walks)
-anew() look({ mine(20, 0) }) for _ = 1, 16 do look() end
+anew() lain({ mine(20, 0) }, 7) for _ = 1, 16 do look() end
 expect(walk(40, 0) == 1, "gone from close by: it burst, walk on", walks)
-anew() for _ = 1, 310 do look({ mine(20, 0) }) end
+anew() lain({ mine(20, 0) }, 77)
 expect(walk(40, 0) == 1, "there after seventy-five seconds: a part of the place, no standing for ever", walks)
-anew() look({ mine(20, 0, { entry = 6212 }) })
+anew() lain({ mine(20, 0, { entry = 6212 }) }, 7)
 expect(walk(40, 0) == 1, "an enemy is no mine", walks)
-anew() look({}, { objects = { { guid = "o", type = 6, name = "Proximity Bomb", x = 20, y = 0 } } })
-expect(walk(40, 0) == 0, "a bomb among the objects is one", walks)
-anew() look({}, { objects = { { guid = "o", type = 6, name = "Freezing Trap", x = 20, y = 0 } } })
+local function bomb(name) return { objects = { { guid = "o", type = 6, name = name, x = 20, y = 0 } } } end
+anew() look({}, bomb("Proximity Bomb"))
+expect(walk(40, 0) == 0, "a bomb just thrown is one", walks)
+lain({}, 9, bomb("Proximity Bomb"))
+expect(walk(40, 0) == 1, "nine seconds on it has burst, though it is still listed (dg5a, 00:05:21)", walks)
+anew() look({}, bomb("Freezing Trap"))
 expect(walk(40, 0) == 1, "a hunter's trap is not", walks)
-memory.mines = "x" look({ mine(20, 0) })
+memory.mines = "x" memory.round_mine = "x" lain({ mine(20, 0) }, 7)
 expect(walk(40, 0) == 0, "another shape in memory: no error", walks)
 if bad > 0 then error("failed: " .. bad) end

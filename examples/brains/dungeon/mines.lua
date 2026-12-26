@@ -11,7 +11,15 @@
 -- the place. Where it was is kept while it is out of sight.
 local M = { free = false }      -- free: the step off one, never held
 
+-- A bomb thrown (an object) bursts after five seconds, and its object stays
+-- in the lists after that: eight seconds. A mine laid is not armed for ten:
+-- until six there is time to be over it. The first evening of this rule cost
+-- two parties their tank's place in a fight (2026-12-26 00:04 to 00:05: dg5a's
+-- held from the summoner on its healer by a bomb eighteen seconds old; dg4a's
+-- held while falling back, "stuck 23 yards from the anchor"). So the way
+-- round is tried first, and a tank in a fight is never made to stand.
 local NEAR, LIES, LOST = 8, 75, 3
+local BOMB, ARMS = 8, 6
 
 local function store()
   if type(memory.mines) ~= "table" then memory.mines = {} end
@@ -20,16 +28,16 @@ end
 
 function M.note(obs, here)
   local s, nf = store(), here and type(here.not_foes) == "table" and here.not_foes or {}
-  local function mark(u)
+  local function mark(u, bomb)
     local m = s[u.guid]
     if type(m) ~= "table" or type(m.first) ~= "number" or obs.time < m.first then m = { first = obs.time } s[u.guid] = m end
-    m.x, m.y, m.seen, m.map, m.name = u.x, u.y, obs.time, obs.map, u.name
+    m.x, m.y, m.seen, m.map, m.name, m.bomb = u.x, u.y, obs.time, obs.map, u.name, bomb
   end
   for _, u in ipairs(obs.units or {}) do
     if nf[u.entry] and u.hostile and not u.dead and type(u.x) == "number" then mark(u) end
   end
   for _, g in ipairs(obs.objects or {}) do
-    if g.type == 6 and type(g.x) == "number" and not string.find(g.name or "", "Trap", 1, true) then mark(g) end
+    if g.type == 6 and type(g.x) == "number" and not string.find(g.name or "", "Trap", 1, true) then mark(g, true) end
   end
   for guid, m in pairs(s) do
     local gone = type(m) ~= "table" or type(m.x) ~= "number" or type(m.seen) ~= "number" or m.map ~= obs.map or obs.time < m.seen
@@ -38,18 +46,25 @@ function M.note(obs, here)
     if gone or obs.time - m.seen > LIES or
        (obs.time - m.seen > LOST and (m.x - obs.x) ^ 2 + (m.y - obs.y) ^ 2 < 900) then s[guid] = nil end
   end
-  M.at = { x = obs.x, y = obs.y, time = obs.time, moving = obs.moving }
+  M.at = { x = obs.x, y = obs.y, z = obs.z, time = obs.time, moving = obs.moving }
+end
+
+-- Seconds until one is nothing to mind any more; nil when it is not to be minded now.
+local function minds(m, now)
+  local age = now - m.first
+  if m.bomb then return age < BOMB and BOMB - age or nil end
+  return age >= ARMS and age < LIES and LIES - age or nil
 end
 
 -- The mine a straight walk from where we are to x, y would come upon, or nil.
 -- One we stand by already holds no step that takes us no nearer to it.
-function M.over(x, y)
-  local a = M.at
+function M.over(x, y, from)
+  local a = M.at and { x = (from or M.at).x, y = (from or M.at).y, time = M.at.time }
   if M.free or not a or type(x) ~= "number" or type(y) ~= "number" or type(memory.mines) ~= "table" then return nil end
   local dx, dy = x - a.x, y - a.y
   local len = dx * dx + dy * dy
   for _, m in pairs(memory.mines) do
-    if a.time - m.first < LIES then
+    if minds(m, a.time) then
       local t = len > 0 and math.max(0, math.min(1, ((m.x - a.x) * dx + (m.y - a.y) * dy) / len)) or 0
       local d = math.sqrt((a.x + t * dx - m.x) ^ 2 + (a.y + t * dy - m.y) ^ 2)
       if d < NEAR and d < math.sqrt((a.x - m.x) ^ 2 + (a.y - m.y) ^ 2) - 0.5 then return m end
@@ -58,13 +73,39 @@ function M.over(x, y)
   return nil
 end
 
--- True when the walk is not to be begun: we stand, and it is said once a mine.
-function M.hold(x, y)
+-- A step beside the mine, ten yards from it, from which the rest of the way is
+-- free; the side nearer to where we go first.
+local function round(m, x, y, walk)
+  local a = M.at
+  local dx, dy = x - a.x, y - a.y
+  local len = math.sqrt(dx * dx + dy * dy)
+  if len < 1 or type(a.z) ~= "number" then return false end
+  local best = {}
+  for _, side in ipairs({ 1, -1 }) do
+    local p = { x = m.x - dy / len * 10 * side, y = m.y + dx / len * 10 * side }
+    p.d = math.sqrt((p.x - a.x) ^ 2 + (p.y - a.y) ^ 2) + math.sqrt((p.x - x) ^ 2 + (p.y - y) ^ 2)
+    if p.d < len + 20 and not M.over(p.x, p.y) and not M.over(x, y, p) then best[#best + 1] = p end
+  end
+  table.sort(best, function(p, q) return p.d < q.d end)
+  for _, p in ipairs(best) do if walk(p.x, p.y, a.z) then return true end end
+  return false
+end
+
+-- True when the walk is not to be begun as asked: by the way round, or else we
+-- stand, said once a mine. `walk`: the bare walk. `must`: a tank in a fight.
+function M.hold(x, y, walk, must)
   local m = M.over(x, y)
   if not m then return false end
+  if walk then
+    -- One step round at a time: asked again each tick, it would start anew.
+    local r = memory.round_mine
+    if type(r) == "table" and r.x == x and r.y == y and type(r.at) == "number" and M.at.moving and M.at.time >= r.at and M.at.time - r.at < 2 then return true end
+    if round(m, x, y, walk) then memory.round_mine = { x = x, y = y, at = M.at.time } return true end
+  end
+  if must then return false end
   if not m.said then
     m.said = true
-    wb.log(string.format("DG %.1f %s lies in the way at %.0f %.0f: not over it, %.0f s at most", M.at.time, m.name or "a mine", m.x, m.y, LIES - (M.at.time - m.first)))
+    wb.log(string.format("DG %.1f %s lies in the way at %.0f %.0f: not over it, %.0f s at most", M.at.time, m.name or "a mine", m.x, m.y, minds(m, M.at.time) or 0))
   end
   if M.at.moving and wb.stop then wb.stop() end
   memory.waited = memory.last_tick
