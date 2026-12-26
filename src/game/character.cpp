@@ -953,6 +953,10 @@ void Character::on_login_verify(ByteView body) {
   retries_ = 0;
   last_error_.clear();
   set_state(State::in_world);
+  // An invitation from before this login that nobody answered can still be
+  // held by the server, which then refuses every other one, and does not tell
+  // us of it. It ignores this when there is none.
+  if (conn_) conn_->send(op::CMSG_GROUP_DECLINE);
   ++logins_;
   conn_->send(op::CMSG_BATTLEFIELD_STATUS);  // The game client asks at every login: a battle may be waiting.
   conn_->send(op::CMSG_REQUEST_RAID_INFO);   // And which raids we are saved to.
@@ -2613,7 +2617,8 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       return conn_->send(op::CMSG_GROUP_ACCEPT, w) ? 1 : refused("no connection");
     }
     case brain::kDeclineInvite:
-      if (party_.invite_from.empty()) return refused("no pending invitation");
+      // Sent also when we know of none: the server may hold one we do not know.
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
       party_.invite_from.clear();
       return conn_->send(op::CMSG_GROUP_DECLINE) ? 1 : refused("no connection");
     case brain::kLoot: return looter_.open(a.guid, Loop::clock_ms());
@@ -3482,13 +3487,16 @@ bool Character::on_party_packet(uint16_t opcode, ByteView body) {
       if (r.ok() && result != 0)
         WB_INFO(name(), "group command %u on '%s' refused by the server: result %u", operation,
                 member.c_str(), result);
-      // "Not the leader", to one who sees no group: a group nobody else is in
-      // was left over on the server. Every invitation from us and to us is
-      // refused until we leave it. (A group we just joined is listed to us
-      // before the server answers a later invitation, so this is not one.)
+      // "Not the leader", to one who sees no group: the server holds an
+      // invitation nobody answered, or a group nobody else is in. Every other
+      // invitation from us and to us is refused until it is gone. The decline
+      // clears the first, the leave the second; each is ignored where it does
+      // not apply. (A group we just joined is listed to us before the server
+      // answers a later invitation, so this is not one.)
       constexpr uint32_t kInvite = 0, kNotLeader = 7;
       if (r.ok() && operation == kInvite && result == kNotLeader && !party_.in_group && conn_ && state_ == State::in_world) {
-        WB_INFO(name(), "leaving a group the server holds for us and we do not see");
+        WB_INFO(name(), "clearing an invitation or group the server holds for us and we do not see");
+        conn_->send(op::CMSG_GROUP_DECLINE);
         conn_->send(op::CMSG_GROUP_DISBAND);
       }
       return true;
