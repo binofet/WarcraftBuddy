@@ -2382,6 +2382,35 @@ static void test_spell_data() {
 
 // A consumer that takes a snapshot and then follows the stream ends up with
 // the same entities as the world model it is watching.
+// A camera that joins in mid-air gets the rest of the path, not the whole and not a hop.
+static void test_rest_of_flight() {
+  Entity e;
+  e.guid = 0x0600000000000223ull;
+  e.has_position = true;
+  CHECK(spectate::rest_of_flight(e, 1000).empty());   // On the ground.
+  e.spline.id = 7;
+  e.spline.flags = 0x42000;
+  e.spline.start_ms = 1000;
+  e.spline.duration_ms = 3000;
+  e.spline.path = {{0, 0, 50}, {100, 0, 50}, {100, 100, 50}, {100, 200, 50}};
+  Bytes rest = spectate::rest_of_flight(e, 2500);   // Halfway: 50 yards into the second leg.
+  Reader r(rest);
+  CHECK(r.packed_guid() == e.guid && r.u8() == 0);
+  float x = r.f32(), y = r.f32(), z = r.f32();
+  CHECK(std::fabs(x - 100) < 0.1f && std::fabs(y - 50) < 0.1f && z == 50);
+  CHECK(r.u32() == 7 && r.u8() == 0 && r.u32() == 0x42000 && r.u32() == 1500 && r.u32() == 2);
+  CHECK(r.f32() == 100 && r.f32() == 100 && r.f32() == 50 && r.f32() == 100 && r.f32() == 200 && r.f32() == 50);
+  CHECK(r.ok() && r.remaining() == 0);
+  Bytes last = spectate::rest_of_flight(e, 3900);   // One point ahead: straight there, still flying.
+  Reader q(last);
+  q.packed_guid();
+  q.skip(1 + 12 + 4 + 1);
+  CHECK(q.u32() == 0x2000 && q.u32() == 100 && q.u32() == 1);
+  CHECK(spectate::rest_of_flight(e, 4000).empty());   // Landed.
+  e.spline.flags = 0;
+  CHECK(spectate::rest_of_flight(e, 2500).empty());   // A walk or a fear on the ground is none.
+}
+
 static void test_spectator() {
   {   // The items packets name, each in its own place.
     Writer window, start, won, push, chat;
@@ -3690,6 +3719,7 @@ int main() {
   test_spell_data();
   test_taxi();
   test_transports();
+  test_rest_of_flight();
   test_spectator();
   test_path_from();
   test_recorder();

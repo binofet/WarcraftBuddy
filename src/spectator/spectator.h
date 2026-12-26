@@ -89,6 +89,8 @@ bool packet_wanted(uint8_t direction, uint16_t opcode, ByteView body);
 // client that draws it shows no line about an item it has no name for, and the server names an item
 // only to whoever asks: see Character::name_items_for_viewers.
 std::vector<uint32_t> items_named(uint16_t opcode, ByteView body);
+// What is left of a flight, as the server's own move message from where the flyer is now. Empty: not flying.
+Bytes rest_of_flight(const Entity& e, uint64_t now_ms);
 }  // namespace spectate
 
 class Spectator final : public WorldListener {
@@ -139,6 +141,7 @@ class Spectator final : public WorldListener {
   bool watched(int stream) const;
   void put(int stream, uint16_t type, uint64_t time_ms, uint64_t guid, ByteView body);
   void flush_stream(int stream);
+  void tell_flight();
   bool deliver(Subscriber& subscriber, ByteView batch);
   void write_file(ByteView batch);
 
