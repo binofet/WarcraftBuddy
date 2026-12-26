@@ -1062,7 +1062,7 @@ local function flee(obs, side)
   -- One player four or more levels over us is reason enough, from the first
   -- hit: the sum above lets a single 70 on a 36 through, and residents so
   -- caught fought and were dead in a median 17 s (Jaina, Thrall, 23 Dec).
-  local outclassed = top >= obs.level + 4 or (ill and foes > 0)
+  local outclassed = top >= obs.level + pvp.OVER or (ill and foes > 0)
   -- Caught short by a player: struck while low on mana (a mana user under
   -- 30%), under half health, or sitting to eat or drink. Judged in the first
   -- two seconds of their being on us, then held twenty seconds. Jaina, via
@@ -1075,11 +1075,8 @@ local function flee(obs, side)
   else
     s.player_on = s.player_on or obs.tick
     if obs.tick - s.player_on <= 8 and not (s.short_until and obs.tick < s.short_until) then
-      local hp = obs.health and obs.max_health and obs.max_health > 0 and obs.health / obs.max_health or 1
-      local mana = obs.power_type == 0 and obs.max_power and obs.max_power > 0 and obs.power / obs.max_power or 1
       local resting = memory.errands and type(memory.errands.resting) == "table"
-      local why = resting and "caught resting" or mana < 0.3 and string.format("mana %.0f%%", mana * 100)
-                  or hp < 0.5 and string.format("health %.0f%%", hp * 100)
+      local why = resting and "caught resting" or pvp.low(obs)
       if why then
         s.short_until = obs.tick + 80
         wb.log(string.format("caught short by a player (level %d): %s", top, why))
@@ -2236,7 +2233,7 @@ local function slip_out(obs, side)
   if type(L) ~= "table" or not L.driven or obs.in_combat or sick(obs) or obs.health < 0.9 * math.max(obs.max_health or 1, 1) or
      (memory.rally and (memory.rally.run or memory.rally.defending)) then return false end
   for _, u in ipairs(obs.units) do
-    if u.is_player and u.hostile and not u.dead and u.targeting_me and u.level >= obs.level + 4 then return false end     -- outclassed: flee
+    if u.is_player and u.hostile and not u.dead and u.targeting_me and u.level >= obs.level + pvp.OVER then return false end     -- outclassed: flee
   end
   if s.leaving then return escape(obs) end                 -- the stone's cast under way
   if s.ride and ride_away(obs, side) then return true end
