@@ -22,6 +22,7 @@
 local M = {}
 
 local GATHER, WHOLE, UNHEARD, OUT = 2700, 10800, 600, 300   -- seconds: to be in, in all, without the leader's word, to walk out
+local MOST = 900   -- and to walk out in all; OUT is without coming nearer the door
 local WIPES, STUCK = 3, 360
 
 local function kept()
@@ -151,7 +152,7 @@ function M.step(obs, party, p)
     if type(h) == "table" and type(h.time) == "number" and h.time > (c.heard or 0) then c.heard = h.time end
     if c.parted then over(obs, c, c.parted, c.parted == "the run is done")
     elseif obs.time - (c.heard or obs.time) > UNHEARD then over(obs, c, "no word of the leader for ten minutes")
-    elseif obs.time - c.since > WHOLE + 2 * OUT then over(obs, c, "three hours are over") end
+    elseif obs.time - c.since > WHOLE + MOST + OUT then over(obs, c, "three hours are over") end
     return c.over ~= nil
   end
   if c.began and not c.quit and run.done and not inside then
@@ -170,9 +171,20 @@ function M.step(obs, party, p)
     c.leaving = obs.time
     wb.log(string.format("DG %.1f chance five: given up (%s)%s", obs.time, c.quit, inside and ", walking out" or ""))
   end
+  -- Nearer the door by five yards or more: the five minutes begin anew. (The
+  -- Deadmines, 2026-12-25 22:00:21: from Mr. Smite's ship, a fight on the
+  -- way, they were parted walking, most of 389 yards behind them.)
+  local door = inside and p.here.exit
+  if type(door) == "table" and type(door.x) == "number" and type(door.y) == "number" and type(obs.x) == "number" and type(obs.y) == "number" then
+    local off = math.sqrt((obs.x - door.x) ^ 2 + (obs.y - door.y) ^ 2)
+    if type(c.off) ~= "number" or type(c.nearer) ~= "number" or c.nearer < c.leaving or c.nearer > obs.time or off <= c.off - 5 then
+      c.off, c.nearer = off, obs.time
+    end
+  end
+  local nearer = type(c.nearer) == "number" and c.nearer >= c.leaving and c.nearer <= obs.time and c.nearer or c.leaving
   -- Outside, or five minutes of walking out in vain: parted. The server puts
   -- one without a party out of the instance after a minute.
-  if not inside and not obs.dead and not obs.ghost or obs.time - c.leaving > OUT then
+  if not inside and not obs.dead and not obs.ghost or obs.time - nearer > OUT or obs.time - c.leaving > MOST then
     p.tell_all("part " .. string.gsub(c.quit, "%s+", "_"))
     over(obs, c, c.quit)
     return true
