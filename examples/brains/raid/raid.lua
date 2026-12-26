@@ -1330,10 +1330,11 @@ local function crowd(obs, foes, tanks)
   return true
 end
 
--- A shield for every one but a warrior who is here to strike: one of those fought all of Molten Core
--- with an axe of level 51 and a shield, two better weapons in his bags (25 Dec).
+-- Sword and shield are put into the hands of tanks only. A warrior who is here to strike fought all of
+-- Molten Core with an axe of level 51 and a shield, two better weapons in his bags; a shaman held a
+-- shield of the first level before a purple piece (25 Dec).
 local function shielded(obs)
-  if obs.class == 1 and data.role[me] and data.role[me] ~= "tank" then return false end
+  if data.role[me] and data.role[me] ~= "tank" then return false end
   return camp.shield(obs)
 end
 

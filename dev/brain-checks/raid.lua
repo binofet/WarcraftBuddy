@@ -2667,8 +2667,8 @@ end
 
 -- A shield in the bags goes on a tank, and not on a warrior who is here to strike.
 do
-  local function put_on(name)
-    follower(name, 1, {})
+  local function put_on(name, class)
+    follower(name, class or 1, {})
     local on = {}
     wb.equip = function(guid) on[#on + 1] = guid return true end
     local things = { { guid = "axe", entry = 1, slot = 15, bag = 255, worn = true, inventory_type = 17, quality = 3, required_level = 50, count = 1 },
@@ -2679,6 +2679,7 @@ do
     return table.concat(on, " ")
   end
   local t, d = put_on("Vendan"), put_on("Hoxbel")
+  expect(put_on("Norsyn", 7) == "", "nor is a shaman made to")
   expect(string.find(t, "sword", 1, true), "a tank takes sword and shield", t)
   expect(d == "", "a warrior who strikes keeps the two-hander", d)
 end
