@@ -200,6 +200,53 @@ function M.engaged(obs, ours)
   return list
 end
 
+-- Those shown are twenty-four at most, the nearest: where the dead and a
+-- designer's markers fill the list, one that fights ours farther off is not
+-- in it. (The Horde 22s, Shadowfang Keep, 2026-12-25 22:31:31: some twenty
+-- "[DND] Valentine Boss - Vial Bunny" about the tank; "fight 5 over" with a
+-- worg on the hunter thirty yards off, "foes: none", the hunter dead ten
+-- seconds later, and nobody had turned.) With a full list, whoever fights one
+-- of us or our beasts is put in from wb.foes. Not the others: an idle one put
+-- in would be pulled.
+local FULL = 24
+function M.crowded(obs, say)
+  local foes = rawget(wb, "foes")
+  if not foes or type(obs.units) ~= "table" then return end
+  local kinds = memory.crowd_names
+  if type(kinds) ~= "table" then kinds = {} memory.crowd_names = kinds end
+  for _, u in ipairs(obs.units) do
+    if u.entry and u.entry ~= 0 and type(u.name) == "string" then kinds[u.entry] = u.name end
+  end
+  if #obs.units < FULL then return end
+  local seen, ours = {}, M.ours(obs)
+  for _, u in ipairs(obs.units) do seen[u.guid] = true end
+  local was = type(memory.was_on) == "table" and memory.was_on or {}
+  local ok, list = pcall(foes, 60)
+  if not ok or type(list) ~= "table" then return end
+  for _, f in ipairs(list) do
+    local t = was[f.guid]
+    local lately = type(t) == "number" and obs.time >= t and obs.time - t < 15
+    if not seen[f.guid] and not ours[f.guid] and not f.dead and not f.is_player and f.in_combat and
+       ((f.target and ours[f.target]) or lately) then
+      local b = math.atan2(f.y - obs.y, f.x - obs.x) - (obs.orientation or 0)
+      obs.units[#obs.units + 1] = {
+        guid = f.guid, target = f.target, entry = f.entry, name = kinds[f.entry], level = f.level,
+        health = f.health, max_health = f.max_health, power = 0, max_power = 0, power_type = 0,
+        unit_flags = 0x80000, npc_flags = 0, dynamic_flags = 0, faction = 0, hostile = f.hostile,
+        casting_spell = f.casting_spell ~= 0 and f.casting_spell or nil, cast_remaining = f.cast_remaining,
+        x = f.x, y = f.y, z = f.z, distance = f.distance, bearing = math.atan2(math.sin(b), math.cos(b)),
+        facing = 0, reach = 1.5, is_player = false, moving = false, targeting_me = f.target == obs.guid,
+        in_party = false, dead = false, lootable = false, auras = {},
+      }
+      local at = memory.crowd_said
+      if say and not (type(at) == "number" and obs.time >= at and obs.time - at < 60) then
+        memory.crowd_said = obs.time
+        say(obs, string.format("beyond the %d shown, and on one of us: %s, %.0f yards off", FULL, kinds[f.entry] or tostring(f.entry), f.distance))
+      end
+    end
+  end
+end
+
 -- Kinds that walk a beat, by entry, kept over a restart: a creature of that
 -- kind has been seen to walk, and none to stand a minute long. Many a kind has
 -- both (the Ramparts' Bonechewer Ravener): those are told by the creature

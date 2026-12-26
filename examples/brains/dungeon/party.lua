@@ -8319,6 +8319,7 @@ function decide(obs)
   -- any early return. It takes no tick and presses no spell; guarded, so a
   -- fault in it costs a run nothing.
   pcall(function() include("emotes").tick(obs) end)
+  if party and here then field.crowded(obs, say) end   -- the list of units full: whoever fights ours farther off is put in
   -- What the approach wrapper looks the target up in (the leader too).
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
   if party and party.single and include("chance").step(obs, party, { leading = leading, here = here, tell_all = tell_all,
