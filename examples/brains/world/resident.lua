@@ -136,8 +136,11 @@ local function ours(obs, faction, name)
   return true
 end
 
+-- The residents' own two are known by number as well: on a new resident's first ticks the server has
+-- not told any name yet, and Valdan took Stormwind for its town, Varbel (50) Hammerfall (26 Dec).
+local KNOWN = { [2352] = "Innkeeper Anderson", [2388] = "Innkeeper Shay" }
 local function inn_name(entry)
-  return (wb.creature and wb.creature(entry) or {}).name or wb.creature_name(entry) or tostring(entry)
+  return (wb.creature and wb.creature(entry) or {}).name or wb.creature_name(entry) or KNOWN[entry] or tostring(entry)
 end
 
 -- The town: chosen once in a life, kept across restarts (wb.keep, k.resident.inn),
@@ -147,7 +150,7 @@ end
 -- A home chosen by an older rule is looked at once more: the enemy's, or another
 -- inn while a residents' town of ours is on the map, is given up, and with it
 -- the bind and homecoming, so the resident goes to the right one.
-local CHECK = 2
+local CHECK = 3
 
 local function residents_town(obs)
   local best
@@ -174,16 +177,24 @@ local function ground_round(obs, c)
 end
 
 -- No town of the residents' on this map (one of 55 wakes in the Valley of Trials, where creatures are of 1 to 5):
--- the nearest inn of ours with creatures of our level round it, by the game's own data, however far.
--- None fits, or nothing is known of the ground: the nearest within TOWN, as before.
+-- of our inns whose ground does not begin above us, the one whose creatures come nearest to our level, by the game's
+-- own data, however far; of equals the nearest. An inn counts where a flight master of ours stands in town (300 yd, as
+-- everywhere here): Vargor (50) took the Caverns of Time, with neither quests nor a mailbox (26 Dec).
+local FLIGHTS = 0x2000
 local function fitting_town(obs)
   if not obs.level then return nil end
+  local best, gap
+  local flights = wb.services(FLIGHTS, 0, 64) or {}
   for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do      -- the nearest first
-    if ours(obs, c.faction, inn_name(c.entry)) then
+    local town
+    for _, f in ipairs(flights) do town = town or apart(f, c) < 300 and ours(obs, f.faction, nil) end
+    if town and ours(obs, c.faction, inn_name(c.entry)) then
       local low, high = ground_round(obs, c)
-      if low and low <= obs.level and obs.level <= high then return c end
+      local g = low and low <= obs.level and math.max(0, obs.level - high)
+      if g and (not gap or g < gap) then best, gap = c, g end
     end
   end
+  return best
 end
 
 local function keep_inn(inn)
@@ -227,8 +238,8 @@ local function town(obs)
     if not ours(obs, s.inn.faction, s.inn.name) then
       why = "is the other side's inn"
     elseif not watch.OWNER[s.inn.name] and type(s.inn.moved) ~= "number" then   -- (a house moved to is meant, below)
-      local r = residents_town(obs)
-      if r then why = "is not the residents' town (" .. inn_name(r.entry) .. " is)" end
+      local r = residents_town(obs) or not s.home_done and fitting_town(obs)      -- one never reached is chosen afresh
+      if r and r.entry ~= s.inn.entry then why = "is not the residents' town (" .. inn_name(r.entry) .. " is)" end
     end
     if why then
       wb.log(string.format("resident: %s %s: a home there instead", s.inn.name, why))
@@ -1078,7 +1089,9 @@ local function steps(obs)
   -- (Thrall, 25 Dec). What is half done at the mailbox or the auctioneer is finished first.
   local away = inn and leaving(obs, inn) or false
   if away then off_again(obs, inn) close_theirs(obs, inn) end
-  if inn and not away and settle(obs, inn) then return "settle" end
+  local first = inn and not away and before_leaving(obs, inn)
+  if first == true then return "before leaving" end
+  if inn and not away and not first and settle(obs, inn) then return "settle" end
   -- Potions by order from our artisans (supply.lua, Malfurion): looked at in
   -- town every ten seconds; it never takes the tick. Kept back: the repair and
   -- the next lesson, where errands can say.
@@ -1133,8 +1146,6 @@ local function steps(obs)
   end
   if inn and (not away or (r.post and r.post.pending)) and post(obs, inn) then return "post" end
   if inn and convalesce(obs, inn, away) then return "convalesce" end
-  local first = inn and not away and before_leaving(obs, inn)
-  if first == true then return "before leaving" end
   if inn and not away and not store().home_done and not first then
     quest.see(obs)                         -- What the town holds is remembered on the way (life.lua does it after).
     if homecoming(obs, inn) then return "homecoming" end
