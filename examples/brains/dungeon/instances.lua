@@ -392,10 +392,12 @@ M.instances.bfd = {
     -- a yard above its surface (-31.8); the place at the surface beside it;
     -- the way in through the opening under the hall, its end sixteen yards
     -- from the nearest point of his round (waypoints of spawn 27402). Every
-    -- line of it checked for walls against the building's own model.
+    -- line of it checked for walls against the building's own model. Out into
+    -- the pool first: from the shelf's east end its corner is before the
+    -- opening (Baxhil, 2026-12-26 04:51 to 05:03, five swims of no yard).
     { boss = 4830, name = "Old Serra'kis", x = -812.0, y = -102.0, z = -31.4,
       lure = { shore = { x = -812.0, y = -102.0, z = -31.4 }, fight = { x = -810.0, y = -106.0, z = -33.4 },
-               way = { { x = -798.0, y = -134.0, z = -35.5 }, { x = -802.0, y = -158.0, z = -39.5 } } } },
+               way = { { x = -812.0, y = -111.0, z = -35.0 }, { x = -798.0, y = -134.0, z = -35.5 }, { x = -802.0, y = -158.0, z = -39.5 } } } },
     { boss = 4832, name = "Twilight Lord Kelris", x = -818.8, y = -155.6, z = -25.8 },
     -- The four fires about him, by any hand and in any order: each calls its
     -- wave from both ends of the hall, and all are fought before the next

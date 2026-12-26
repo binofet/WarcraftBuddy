@@ -26,7 +26,7 @@ local function run(opt)
     spawns = function() return {} end, auras = function() return {} end, spell = function() return nil end, combo_points = function() return 0 end,
     cooldown = function() return 0 end, mounted = function() return false end, breath = function() if me.z < -33.9 then return opt.air or 170, 180 end end,
     water = function(_, _, z) if z < -31.8 then return 15, -31.8, -50 end end,
-    swim_to = function(x, y, z) swims[#swims + 1] = { x = x, y = y, z = z } to = { x = x, y = y, z = z } return true end,
+    swim_to = function(x, y, z) if opt.wall and opt.wall(me, x, y) then return nil, "not swimming: a wall is in the way" end swims[#swims + 1] = { x = x, y = y, z = z } to = { x = x, y = y, z = z } return true end,
     move_to = function(x, y, z) walks[#walks + 1] = { x = x, y = y } to = { x = x, y = y, z = z } return true end, stop = function() to = nil end,
     approach = function() return true end, sight = function() return true end,
     path = function(x, y) return { length = 10, partial = false, points = {} } end }, { __index = function() return none end })
@@ -96,6 +96,11 @@ run({ name = "Ragdan", ticks = 40, mem = { lure = 5 } })
 expect(has("swims in alone (1)"), "memory of another shape: no error", table.concat(said, " | "))
 run({ name = "Ragdan", ticks = 40, mem = { lure = { stop = 5, run = 1, tries = 8, since = 8000 } } })
 expect(has("going on without it") and memory.stop == 6, "eight swims for nothing: on to the next", tostring(memory.stop) .. table.concat(said, " | "))
+-- Blackfathom, 2026-12-26 04:51: afloat at the shelf's east end, its corner before the opening.
+me, far = run({ name = "Ragdan", x = -810.45, y = -103.3, z = -33.1, boss = ROUND, ticks = 300, wall = function(m, _, y) return m.y > -106 and y < -130 end })
+expect(far.y < -150 and has("Old Serra'kis is on us: back up"), "round the shelf's corner, and he is brought up", far.x .. " " .. far.y .. " " .. table.concat(said, " | "))
+run({ name = "Ragdan", x = -812, y = -102, z = -33.1, ticks = 160, wall = function() return true end })
+expect(has("no swim from here") and has("swims in alone (2)"), "every way refused: ten seconds and tried anew, not two minutes afloat", table.concat(said, " | "))
 -- A member on the shelf, the leader in the water.
 local deep = { x = -802, y = -158, z = -39.5 }
 local function order(p) return function() on_message("Ragdan", p) end end
