@@ -1,4 +1,5 @@
 // Offline checks for the pieces that must be bit-exact. No server needed.
+#include <fstream>
 #include <ctime>
 #include <filesystem>
 
@@ -913,6 +914,7 @@ static void test_lua_brain() {
 
   {  // wb.keep / wb.kept: a table that outlives the Lua state, one file per character.
     setenv("WB_KEPT_DIR", (dir + "/kept").c_str(), 1);
+    setenv("WB_LIVES_FILE", (dir + "/lives.jsonl").c_str(), 1);
     std::string keeper = dir + "/keeper.lua";
     FILE* f = fopen(keeper.c_str(), "w");
     fputs(R"(
@@ -927,6 +929,8 @@ static void test_lua_brain() {
           assert(next(wb.kept("Nobody")) == nil and next(wb.kept("../x")) == nil)
           assert(wb.kept("Keeper").deaths == 3 and wb.played() == nil and wb.bobber() == nil)
           assert(wb.watched() == nil and select("#", wb.show("a trip\nx=1", 1/0), wb.show(), wb.show("fishing", 0/0)) >= 0)
+          assert(not pcall(wb.life_event, {event = "wedding", stage = "moment"}) and not wb.life_event({event = "birth", stage = "moment", f = print}))
+          assert(wb.life_event({event = "birth", stage = "notice", moment_in = 120, id = "a \"b\"\n", parents = {{name = "X"}, {name = "Y"}}, deeds = {{n = 1.5}}}))
           assert(wb.kept_shared().role == "soldier" and wb.kept_shared("Keeper").at[2] == 2 and wb.kept_shared("Keeper").deaths == nil)
           assert(next(wb.kept_shared("Nobody")) == nil and wb.kept().role == nil)
           local bolt = wb.recipe(3915)   -- Tailoring: Brown Linen Shirt, from linen cloth and thread.
@@ -972,6 +976,15 @@ static void test_lua_brain() {
     other->decide(early, kept_sink);
     CHECK(other->input("clock", kept_sink, &error) && kept_sink.got.size() == 6);
     unsetenv("WB_KEPT_DIR");
+    {   // One line for each good call (the check runs twice), none for the refused ones.
+      std::ifstream lives(dir + "/lives.jsonl");
+      std::string all((std::istreambuf_iterator<char>(lives)), {});
+      CHECK(std::count(all.begin(), all.end(), '\n') == 2 && all.find("wedding") == std::string::npos);
+      CHECK(all.find("\"parents\":[{\"name\":\"X\"},{\"name\":\"Y\"}]") != std::string::npos && all.find("\"id\":\"a \\\"b\\\"\\u000a\"") != std::string::npos);
+      CHECK(all.find("\"moment_at\":") != std::string::npos && all.find("moment_in") == std::string::npos && all.find("[{\"n\":1.5}]") != std::string::npos);
+      unlink((dir + "/lives.jsonl").c_str());
+      unsetenv("WB_LIVES_FILE");
+    }
   }
 
   Observation o{};

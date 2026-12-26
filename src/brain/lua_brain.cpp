@@ -28,6 +28,7 @@
 #include "brain/emotes.h"
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <time.h>
 #include <strings.h>
 #include <sys/stat.h>
@@ -1563,6 +1564,97 @@ class LuaBrain final : public Brain {
     if (!(seconds > 0)) seconds = 0;
     if (book && book->show) book->show(what, std::min(seconds, 600.0));
     return 0;
+  }
+  // A Lua value as JSON: a table with items 1..n is a list, any other an object by its string keys.
+  static bool to_json(lua_State* L, int index, int depth, std::string* out) {
+    if (index < 0) index = lua_gettop(L) + 1 + index;
+    if (depth > 6 || out->size() > 4000 || !lua_checkstack(L, 4)) return false;
+    char number[40];
+    switch (lua_type(L, index)) {
+      case LUA_TBOOLEAN: *out += lua_toboolean(L, index) ? "true" : "false"; return true;
+      case LUA_TNUMBER: {
+        double v = lua_tonumber(L, index);
+        if (!std::isfinite(v)) { *out += "null"; return true; }
+        snprintf(number, sizeof number, "%.15g", v);
+        *out += number;
+        return true;
+      }
+      case LUA_TSTRING: {
+        size_t n = 0;
+        const char* s = lua_tolstring(L, index, &n);
+        *out += '"';
+        for (size_t i = 0; i < n; ++i) {
+          unsigned char c = static_cast<unsigned char>(s[i]);
+          if (c == '"' || c == '\\') *out += '\\', *out += static_cast<char>(c);
+          else if (c < 0x20) snprintf(number, sizeof number, "\\u%04x", c), *out += number;
+          else *out += static_cast<char>(c);
+        }
+        *out += '"';
+        return true;
+      }
+      case LUA_TTABLE: break;
+      default: return false;
+    }
+    if (size_t n = lua_objlen(L, index)) {
+      *out += '[';
+      for (size_t i = 1; i <= n; ++i) {
+        if (i > 1) *out += ',';
+        lua_rawgeti(L, index, static_cast<int>(i));
+        bool ok = to_json(L, -1, depth + 1, out);
+        lua_pop(L, 1);
+        if (!ok) return false;
+      }
+      *out += ']';
+      return true;
+    }
+    *out += '{';
+    bool first = true;
+    lua_pushnil(L);
+    while (lua_next(L, index)) {
+      if (lua_type(L, -2) == LUA_TSTRING) {
+        if (!first) *out += ',';
+        first = false;
+        bool ok = to_json(L, -2, depth + 1, out);
+        *out += ':';
+        if (!ok || !to_json(L, -1, depth + 1, out)) { lua_pop(L, 2); return false; }
+      }
+      lua_pop(L, 1);
+    }
+    *out += '}';
+    return true;
+  }
+  // wb.life_event({ event = "birth" | "death", stage = "notice" | "moment" | "cancel", ... }): one line more in
+  // ~/.local/state/wb/lives.jsonl, for the stream and the statistics. v, at and, from `moment_in` seconds, moment_at
+  // are added here. True when it is written. It says what happened; it makes nothing happen.
+  static int l_life_event(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_newtable(L);                         // A copy: the caller's table stays as it was.
+    lua_pushnil(L);
+    while (lua_next(L, 1)) lua_pushvalue(L, -2), lua_insert(L, -2), lua_rawset(L, 2);
+    lua_getfield(L, 2, "event");
+    lua_getfield(L, 2, "stage");
+    const std::string event = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "", stage = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+    lua_pop(L, 2);
+    if ((event != "birth" && event != "death") || (stage != "notice" && stage != "moment" && stage != "cancel"))
+      return luaL_error(L, "life_event: event is birth or death, stage is notice, moment or cancel");
+    const double at = static_cast<double>(time(nullptr));
+    lua_pushnumber(L, 1), lua_setfield(L, 2, "v");
+    lua_pushnumber(L, at), lua_setfield(L, 2, "at");
+    lua_getfield(L, 2, "moment_in");
+    if (lua_isnumber(L, -1)) lua_pushnumber(L, at + std::floor(lua_tonumber(L, -1))), lua_setfield(L, 2, "moment_at");
+    lua_pop(L, 1);
+    lua_pushnil(L), lua_setfield(L, 2, "moment_in");
+    std::string line, path;
+    if (const char* file = getenv("WB_LIVES_FILE"); file && *file) path = file;
+    else if (const char* home = getenv("HOME")) path = std::string(home) + "/.local/state/wb/lives.jsonl";
+    bool ok = to_json(L, 2, 0, &line) && !path.empty();
+    line += '\n';
+    // One write to a file opened for appending: lines of many programs do not mix.
+    int fd = ok ? ::open(path.c_str(), O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0600) : -1;
+    ok = fd >= 0 && ::write(fd, line.data(), line.size()) == static_cast<ssize_t>(line.size());
+    if (fd >= 0) ::close(fd);
+    lua_pushboolean(L, ok);
+    return 1;
   }
   static int l_watched(lua_State* L) {   // wb.watched(): how many have our picture open (a camera, a recorder), or nil for none.
     const BookView* book = self(L)->context_.book;
@@ -3291,7 +3383,7 @@ class LuaBrain final : public Brain {
         {"auction_sell", l_auction_sell}, {"auction_bid", l_auction_bid}, {"auction_mine", l_auction_mine},
         {"auction_bids", l_auction_bids}, {"auction_cancel", l_auction_cancel}, {"auction_hello", l_auction_hello},
         {"auction_notices", l_auction_notices}, {"home", l_home}, {"transports", l_transports}, {"board", l_board},
-        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"bobber", l_bobber}, {"show", l_show}, {"watched", l_watched}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"friendly", l_friendly}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"bobber", l_bobber}, {"show", l_show}, {"watched", l_watched}, {"life_event", l_life_event}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"friendly", l_friendly}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"casts", l_casts}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"trade_gold", l_trade_gold}, {"trade_show", l_trade_show}, {"cast_trade", l_cast_trade}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"heard", l_heard}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"flying", l_flying}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
