@@ -17,7 +17,12 @@ local function fresh(w)
   for k, v in pairs(w or {}) do W[k] = v end
   local function level(z) return z > 15 and 30 or 0 end
   wb = setmetatable({ name = "Ann", log = function() end,
-    walkable = function(x, y, z, r) if level(z) == 30 then if on_cap(x, y) then return x, y, 30 end return nil end if not W.floor then return nil end return x, y, 0 end,
+    walkable = function(x, y, z, r)
+      r = r or 8
+      if on_cap(x, y) and math.abs(z - 30) <= r then return x, y, 30 end
+      if W.floor and math.abs(z) <= r then return x, y, 0 end
+      return nil
+    end,
     sight = function(a, b, c, x, y, z)
       if x == nil then return not (W.z > 15 and on_cap(W.foe.x, W.foe.y)) end
       -- through the cap's plate at 30, seen from two yards over the feet: blocked when the line passes it inside the round
@@ -27,7 +32,7 @@ local function fresh(w)
       return not on_cap(a + (x - a) * f, b + (y - b) * f)
     end,
     path = function(x, y, z) W.asked = (W.asked or 0) + 1 if W.asked % 2 == 1 then return nil, "planning" end return { partial = level(z) ~= level(W.z), points = {} } end,
-    path_from = function(fx, fy, fz, x, y, z) return { partial = W.cut or level(fz) ~= level(z), points = {} } end,
+    path_from = function(fx, fy, fz, x, y, z) return { partial = W.cut or level(fz) ~= level(z) or W.others == z, points = {} } end,
     jump = function(x, y, z)
       if W.rim and math.sqrt(W.x * W.x + W.y * W.y) < 11.2 then W.refused = (W.refused or 0) + 1 return nil, "in the way" end
       if W.rim and x < 0 then W.refused = (W.refused or 0) + 1 return nil, "in the way" end
@@ -47,7 +52,7 @@ local function tick(n)
     end
     local foe = { guid = "F", name = "The Black Stalker", hostile = true, dead = false, unit_flags = 0x80000, x = W.foe.x, y = W.foe.y, z = W.foe.z }
     W.held = include("down").step({ guid = "me", tick = W.t, time = W.t / 4, map = 546, x = W.x, y = W.y, z = W.z, health = W.hp, max_health = 100, run_speed = 7,
-      in_combat = W.combat, moving = W.go ~= nil or W.air ~= nil, units = W.combat and { foe } or {}, party = { { guid = "L", name = "Lee", in_view = true, x = 5, y = 5, z = 0 } }, auras = {} },
+      in_combat = W.combat, moving = W.go ~= nil or W.air ~= nil, units = W.combat and { foe } or {}, party = { { guid = "D", name = "Dee", in_view = true, x = 80, y = 5, z = W.others or 0 }, { guid = "L", name = "Lee", in_view = true, x = 5, y = 5, z = 0 } }, auras = {} },
       { say = function(_, t) W.said[#W.said + 1] = t end, go = function(_, p) W.go = { x = p.x, y = p.y } end, hands = W.hands })
   end
 end
@@ -68,6 +73,11 @@ W.combat = false tick(400)
 expect(W.jumps == 1, "the fight over: down to the others", W.jumps .. " " .. lines())
 fresh({ hands = true }) tick(8) W.foe = { x = 30, y = 0, z = 0 } W.z = 30 tick(400)
 expect(W.jumps == 1, "one that fights hand to hand: down, seen or not", W.jumps)
+
+fresh({ others = -30 }) tick(8) W.foe = { x = 30, y = 0, z = 0 } W.z = 30 tick(20) W.combat = false tick(600)
+expect(W.jumps == 1 and W.z == 0, "over, one of us at the door a storey lower with no way there: down to where we stood", W.jumps .. " " .. lines())
+fresh({ others = -30 }) W.foe = { x = 30, y = 0, z = 0 } W.z = 30 tick(8) include("down").told() W.combat = false tick(600)
+expect(W.jumps == 1 and W.z == 0 and lines():find("no way down to Lee", 1, true), "where we stood not known: down to the nearest of us", W.jumps .. " " .. lines())
 
 fresh({ hp = 20 }) tick(8) W.z = 30 tick(400)
 expect(W.jumps == 0 and lines():find("healed first", 1, true), "too weak for the fall: not yet, said", lines())

@@ -52,24 +52,45 @@ end
 
 local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
+-- The floor under a place past the edge: the first below that we live to
+-- stand on. Looked for from the top down, not at the goal's height: the fight
+-- over, the others may be at the door by then, a storey lower than the floor
+-- beneath us. (16:07:04: "no place to jump from", the tank at -3, the floor
+-- under the cap at 27.)
+local LOOK = 8    -- wb.walkable's own reach, up and down
+local function floor(obs, a, x, y)
+  local z = a.z - STEP - LOOK
+  while true do
+    if not jump.safe({ z = a.z, health = obs.max_health, max_health = obs.max_health }, { z = z }) then return nil end
+    local fx, fy, fz = wb.walkable(x, y, z, LOOK)
+    if fx and a.z - fz > STEP then return { x = fx, y = fy, z = fz } end
+    z = z - LOOK
+  end
+end
+
 -- The jumps from `a` with clear air, the shortest each way, put on the list
 -- (`first`: at its head, we stand there). True: there is one.
 local function from_here(obs, d, a, first)
-  local speed = (obs.run_speed or 0) > 0 and obs.run_speed or 7
-  local reach, had, put = carry(a.z - d.goal.z, speed), {}, 0
-  for far = STEP, reach, STEP do
-    for k = 0, AIM - 1 do
-      local t = k * 2 * math.pi / AIM
-      local x, y, z
-      if not had[k] then x, y, z = wb.walkable(a.x + far * math.cos(t), a.y + far * math.sin(t), d.goal.z) end
-      if x then
-        local b = { x = x, y = y, z = z }
-        local over = flat(a, b)
-        if a.z - z > STEP and over >= 0.5 and over < carry(a.z - z, speed) and clear(a, b) then
-          had[k], put = true, put + 1
+  local speed, put = (obs.run_speed or 0) > 0 and obs.run_speed or 7, 0
+  for k = 0, AIM - 1 do
+    local t, ground, far = k * 2 * math.pi / AIM, a.z, STEP
+    while true do
+      local x, y = a.x + far * math.cos(t), a.y + far * math.sin(t)
+      if wb.sight(a.x, a.y, a.z, x, y, a.z) ~= true then break end   -- a wall, and nothing beyond it
+      local gx, gy, gz = wb.walkable(x, y, ground, STEP)
+      if gx and flat({ x = gx, y = gy }, { x = x, y = y }) <= 1 then
+        ground = gz                       -- what we stand on goes on here
+      else
+        local b = floor(obs, a, x, y)
+        if not b or flat(a, b) >= carry(a.z - b.z, speed) then break end
+        if flat(a, b) >= 0.5 and clear(a, b) then
+          put = put + 1
           table.insert(d.ways, first and put or #d.ways + 1, { from = a, to = b, here = first })
+          break
         end
       end
+      far = far + STEP
+      if far > d.reach then break end
     end
   end
   return put > 0
@@ -89,6 +110,11 @@ end
 
 -- One place more of the search. False: the ground about us is all gone through.
 local function search(obs, d)
+  if not d.reach then   -- as far as any jump carries that we live through: the ground under one place need be known no farther
+    local drop = STEP
+    while jump.safe({ z = drop, health = obs.max_health, max_health = obs.max_health }, { z = 0 }) do drop = drop + STEP end
+    d.reach = carry(drop, (obs.run_speed or 0) > 0 and obs.run_speed or 7)
+  end
   if not d.ring then d.n, d.i, d.found, d.ring, d.high = 0, 0, false, ring(d, 0), d.at.z end
   d.i = d.i + 1
   local p = d.ring[d.i]
@@ -98,8 +124,8 @@ local function search(obs, d)
     d.i, d.found, d.ring = 0, false, ring(d, d.n)
     return true
   end
-  local x, y, z = wb.walkable(p.x, p.y, d.high, STEP + d.n * STEP / 2)   -- it may slope as we go out
-  if x and flat({ x = x, y = y }, p) <= STEP / 2 and z - d.goal.z > STEP then
+  local x, y, z = wb.walkable(p.x, p.y, d.high, math.min(LOOK, STEP + d.n * STEP / 2))   -- it may slope as we go out, but no storey below is ours
+  if x and flat({ x = x, y = y }, p) <= STEP / 2 then
     d.found = true
     from_here(obs, d, { x = x, y = y, z = z - OVER })
   end
@@ -109,13 +135,13 @@ end
 -- Thrown: the height changed faster than a jump's own start.
 local function look(obs)
   local was = memory.height
-  memory.height = { z = obs.z, time = obs.time, map = obs.map }
+  memory.height = { x = obs.x, y = obs.y, z = obs.z, time = obs.time, map = obs.map }
   if type(was) ~= "table" or was.map ~= obs.map or type(was.z) ~= "number" or type(was.time) ~= "number" then return false end
   local dt = obs.time - was.time
   return dt > 0 and math.abs(obs.z - was.z) > LAUNCH * dt
 end
 
-function M.told() memory.perched = "thrown" end
+function M.told() memory.perched, memory.thrown_from = "thrown", nil end
 
 local function sound(d, obs)
   return type(d) == "table" and d.map == obs.map and type(d.goal) == "table" and type(d.at) == "table" and type(d.ways) == "table" and
@@ -124,7 +150,12 @@ end
 
 function M.step(obs, use)
   local d = memory.perched
-  if look(obs) and (obs.in_combat or d ~= nil) and not (type(d) == "table" and d.jumped) then d = "thrown" memory.perched = d end
+  local was = memory.height
+  if look(obs) and (obs.in_combat or d ~= nil) and not (type(d) == "table" and d.jumped) then
+    if d == nil then memory.thrown_from = was end   -- the ground under us the tick before
+    d = "thrown"
+    memory.perched = d
+  end
   if d ~= nil and d ~= "thrown" and not sound(d, obs) then d, memory.perched = nil, nil end
   if obs.dead or obs.ghost or not wb.jump or not wb.sight or not wb.walkable or not wb.path_from then memory.perched = nil return false end
   if rawget(wb, "riding") and wb.riding() then return false end
@@ -137,9 +168,14 @@ function M.step(obs, use)
     for _, u in ipairs(obs.units) do   -- not field.engaged: one that cannot come to us is set aside there, and it is she
       if u.hostile and not u.dead and field.in_fight(u) and type(u.z) == "number" and obs.z - u.z > STEP and (use.hands or wb.sight(u.guid) == false) then to = u break end
     end
-    if not to and not obs.in_combat then   -- the fight is over: down to the others
-      for _, m in ipairs(obs.party) do
-        if m.guid ~= obs.guid and m.in_view and type(m.z) == "number" and obs.z - m.z > STEP then to = m break end
+    if not to and not obs.in_combat then
+      -- The fight is over: down to where we were thrown from, else to the
+      -- nearest of the others. Not to any of them: from the Black Stalker's
+      -- room no way leads back to the door, over a leap that goes one way.
+      local f = memory.thrown_from
+      if type(f) == "table" and f.map == obs.map and type(f.z) == "number" and obs.z - f.z > STEP then to = { x = f.x, y = f.y, z = f.z, name = "where we stood" } end
+      for _, m in ipairs(to and {} or obs.party) do
+        if m.guid ~= obs.guid and m.in_view and type(m.z) == "number" and obs.z - m.z > STEP and (not to or field.gap(m, obs) < field.gap(to, obs)) then to = m end
       end
       if not to then memory.perched = nil end
     end
