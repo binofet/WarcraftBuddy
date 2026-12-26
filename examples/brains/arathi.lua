@@ -10,7 +10,6 @@ memory = memory or {}
 
 local combat = include("combat")
 local arathi = include("arathi_play")
-local honor = include("honor")
 
 -- Benched, to free a place for somebody else: out of the battle and the queue.
 local function sit_out(obs)
@@ -28,7 +27,6 @@ function decide(obs)
   include("emotes").tick(obs)   -- a salute now and then; never takes the tick, never presses a spell
   if memory.benched then return sit_out(obs) end
   if memory.resting then return end
-  if honor.step(obs) then return end   -- between matches: what was earned is spent on gear
   -- A hunter with no pet gets one before the next match.
   local hold = obs.map ~= 529 and combat.pet_errand(obs)
   arathi.queue(obs, hold)

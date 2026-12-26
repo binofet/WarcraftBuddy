@@ -23,6 +23,7 @@ local company = include("company")
 include("dungeon/chance").inside = function(obs) return include("quest").inside(obs) end
 local errands = include("errands")
 local mount = include("mount")
+local honor = include("honor")
 errands.put_by = mount.put_by      -- riding and a mount before other buying
 errands.closed = function(obs, place) return quest.contested(obs, place) end   -- no trader in ground closed to us
 local travel = include("travel")
@@ -39,6 +40,11 @@ local function walk(obs, place, within)
   if state == "stuck" then memory.stats.stuck = memory.stats.stuck + 1 end
   return state
 end
+
+-- To a seller for honor (honor.lua): as any long walk of our own, and not into ground that kills us.
+local HONOR = { walk = walk, free = errands.free, shut = function(obs, place)
+  return quest.deadly(obs, place) or travel.hot(obs, place.map, place.x, place.y)
+end }
 
 -- ---------------------------------------------------------------- death
 
@@ -2242,6 +2248,7 @@ local function live(obs, side)
   local first = mount.nearly(obs)
   if first and mount.step(obs, walk) then return "errand" end      -- before the money goes to a class trainer beside ours
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
+  if honor.step(obs, HONOR) then return "errand" end      -- what battlegrounds earned, spent on gear
   if not first and mount.step(obs, walk) then return "errand" end      -- riding and a mount of our own
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)

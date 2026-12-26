@@ -1,7 +1,9 @@
--- honor.lua: a character goes to the nearest seller with something for it, buys what gains
--- most for a point of honor, wears it, saves for what it cannot pay, believes the counter
--- over the table, never asks twice for a purchase whose end it does not know, and waits
--- its turn when too few would be left for a match.
+-- honor.lua: a resident goes to the nearest seller with something for it, buys what gains most
+-- for a point of honor, wears it, saves for what it cannot pay, believes the counter over the
+-- table, never asks twice for a purchase whose end it does not know, keeps from ground that is
+-- shut, and, converted from a battleground team, spends only what it earned since.
+-- The sellers are a table of our own here: wb.vendor_stock, which honor.lua first asked, has none
+-- who sells for honor, and a stand-in that had one hid it. The generated table is looked at last.
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 
@@ -11,13 +13,12 @@ local ITEMS = { [1] = { w = 10, inv = 1 }, [2] = { w = 30, inv = 1 }, [3] = { w 
 for _, f in pairs(ITEMS) do f.inventory_type, f.quality, f.required_level = f.inv, 3, f.lvl or 1 end
 local COST = { [2] = { honor = 100 }, [3] = { honor = 600 }, [4] = { honor = 10 }, [5] = { honor = 5000 },
                [6] = { honor = 50, tokens = { { item = 9, count = 3 } } }, [7] = { honor = 1 }, [8] = { honor = 1 } }
-local TABLE = { takes = { [3] = 8 }, sellers = { [12781] = { map = 1, x = 100, y = 0, z = 0, asks = { [100] = { 2 }, [600] = { 3 }, [10] = { 4 }, [5000] = { 5 }, [50] = { 6 }, [1] = { 7, 8 } } },
+local TABLE = { sellers = { [12781] = { map = 1, x = 100, y = 0, z = 0, asks = { [100] = { 2 }, [600] = { 3 }, [10] = { 4 }, [5000] = { 5 }, [50] = { 6 }, [1] = { 7, 8 } } },
   [99] = { map = 1, x = 1, y = 0, z = 0, side = "alliance", asks = { [1] = { 3 } } }, [98] = { map = 0, x = 1, y = 0, z = 0, asks = { [1] = { 3 } } } } }
 local STOCK = { [12781] = { 2, 3, 4, 5, 6, 7, 8 } }
 local SLOTS = { [1] = { 0 }, [5] = { 4 }, [7] = { 6 }, [8] = { 7 }, [10] = { 9 }, [6] = { 5 }, [19] = { 18 } }
 
-local ours, board = 15, {}
-local calls, logs, purse, bag, errands, next_id, list, tick, mode, kept, inc, at
+local calls, logs, purse, bag, errands, next_id, list, tick, mode, kept, inc, at, earned
 local combat = { SLOTS = SLOTS, pet_errand = function() return false end, upkeep = function() return false end, fight = function() calls[#calls + 1] = "fight" end,
   fits = function(o, f) return f.required_level <= o.level end, worth = function(_, e) return ITEMS[e].w end,
   upgrade = function(o, i)
@@ -25,16 +26,19 @@ local combat = { SLOTS = SLOTS, pet_errand = function() return false end, upkeep
     return true
   end }
 local class = { item = function(e) return ITEMS[e] end, gain = function(_, e) return ITEMS[e].ilvl or 1 end }
-local travel = { to = function() calls[#calls + 1] = "walk" if mode == "stuck" then return "stuck" end at = true return "going" end }
+local opts
+local function options()
+  return { walk = function() calls[#calls + 1] = "walk" if mode == "stuck" then return "stuck" end if mode ~= "far" then at = true end return "going" end,
+    free = function() return mode ~= "busy" end, shut = function() return mode == "shut" end }
+end
 function include(n)
-  if n == "combat" then return combat elseif n == "honor_sellers" then return TABLE elseif n == "class" then return class elseif n == "world/travel" then return travel end
+  if n == "combat" then return combat elseif n == "honor_sellers" then return TABLE elseif n == "class" then return class end
   if not inc[n] then inc[n] = assert(loadfile(BRAINS .. "/" .. n .. ".lua"))() end
   return inc[n]
 end
 local function send(kind) next_id = next_id + 1 errands[1] = { id = next_id, stage = "sent", kind = kind } return true, next_id end
-wb = { honor = function() return { honor = purse, arena = 0, kills = 0 } end, log = function(s) logs[#logs + 1] = s end,
-  name = "Me", match_ended = function() return "horde" end, roster = function() local m = {} for i = 1, ours - 1 do m[i] = {} end return { members = m } end,
-  post = function(_, e) board.me = e end, posters = function() local l = {} for n in pairs(board) do l[#l + 1] = n end return l end, posted = function(_, n) return board[n] or {} end,
+wb = { honor = function() return { honor = purse, arena = 0, kills = 0, earned = earned } end, log = function(s) logs[#logs + 1] = s end,
+  name = "Me",
   items = function() return bag end, item_name = function(e) return "piece " .. e end, stop = function() end, approach = function() end,
   release = function() calls[#calls + 1] = "release" end, reclaim = function() calls[#calls + 1] = "reclaim" end, move_to = function() end,
   kept = function() return kept end, keep = function(k) kept = k end, vendor_items = function() return list end,
@@ -44,10 +48,9 @@ wb = { honor = function() return { honor = purse, arena = 0, kills = 0 } end, lo
 
 local honor
 local function fresh(points, keep)
-  calls, logs, purse, bag, errands, next_id, list, tick, mode, at, inc = {}, {}, points, { { entry = 1, guid = "g1", worn = true, slot = 0 } }, {}, 0, nil, 0, nil, nil, {}
+  calls, logs, purse, bag, errands, next_id, list, tick, mode, at, earned, inc = {}, {}, points, { { entry = 1, guid = "g1", worn = true, slot = 0 } }, {}, 0, nil, 0, nil, nil, 0, {}
   if not keep then kept = {} end
-  memory, board = {}, {} honor = include("honor")
-  if wb.honor then honor.step({ level = 55, race = 2, battlefields = { { status = "in_progress", type = 3 } } }) end   -- a match decided
+  memory = { stats = { deaths = 0 } } honor = include("honor") opts = options()
 end
 local over, tock
 -- The realm's side: answers what was asked at the last tick, unless told to be silent.
@@ -72,7 +75,8 @@ function tock(more)
   local o = { tick = tick, time = tick / 4, guid = "me", level = 55, class = 1, race = 2, map = 1, x = 0, y = 0, z = 0, items = bag, free_slots = 9, money = 0,
     battlefields = {}, errands = errands, units = at and { { entry = 12781, guid = "npc", distance = 3, x = 3, y = 0, z = 0 } } or {} }
   for k, v in pairs(more or {}) do o[k] = v end
-  return honor.step(o)
+  honor.note(o)
+  return honor.step(o, opts)
 end
 local function run(n, more) for _ = 1, n do over = tock(more) end return table.concat(calls, ",") end
 local function said() return table.concat(logs, " | ") end
@@ -102,19 +106,21 @@ expect(got == "walk,vendor,buy 2" and over == false, "refused: left alone, back 
 fresh(750) mode = "stuck" got = run(200)
 expect(got == "walk" and over == false, "no way there: said and left out", got)
 
-fresh(750) got = run(200, { battlefields = { { status = "queued", type = 3, map = 529, time = 1 } } })
-expect(got == "" and over == false, "waiting in a queue: no errand", got)
-fresh(750) got = run(200, { battlefields = { { status = "in_progress", type = 3, map = 529, time = 1 } } })
-expect(got == "" and over == false, "in a match: no errand", got)
+fresh(750) mode = "busy" got = run(200)
+expect(got == "" and over == false, "not free for a walk of our own: no errand", got)
+fresh(750) mode = "shut" got = run(200)
+expect(got == "" and over == false, "the seller stands in ground that is shut: not gone to", got)
+mode = nil got = run(200)
+expect(got:find("buy 2", 1, true), "open again: goes", got)
 fresh(750) got = run(200, { free_slots = 0 })
 expect(got == "" and over == false, "no room in the bags: no errand", got)
-fresh(750) memory.honor.trip = { entry = 12781, map = 1, x = 100, y = 0, z = 0 }
-got = run(1, { units = { { entry = 5, guid = "wolf", distance = 5, targeting_me = true, hostile = true } } })
-expect(got == "fight", "set upon on the way: fights", got)
-got = run(1, { dead = true })
-expect(got == "fight,release", "dead on the way: lets go", got)
-got = run(1, { ghost = true, corpse = { distance = 5, wait = 0, same_map = true, x = 0, y = 0, z = 0 } })
-expect(got == "fight,release,reclaim", "and gets up at the body", got)
+fresh(750) mode = "far" got = run(20, { x = 60 })
+expect(got:find("walk", 1, true) and over == true, "on the way", got)
+expect(tock({ x = 60, in_combat = true }) == false and tock({ x = 60, dead = true }) == false, "a fight or a death on the way is the day's own", "took the tick")
+memory.stats.deaths = 1 calls = {} got = run(100, { x = 60 })
+expect(got == "" and said():find("died on the way", 1, true), "died on the way: not again at this level", got)
+got = run(100, { x = 60, level = 56 })
+expect(got:find("walk", 1, true), "at the next level: again", got)
 -- A level 56 piece for the head, better than piece 2: at 55 the head waits for it, at 54 it does not.
 ITEMS[10] = { w = 70, inv = 1, inventory_type = 1, quality = 3, required_level = 56 } COST[10] = { honor = 200 } table.insert(STOCK[12781], 10)
 fresh(750) got = run(200)
@@ -127,25 +133,27 @@ ITEMS[10].w = 20
 fresh(750) got = run(200)
 expect(got == "walk,vendor,buy 2,equip g2 0,buy 3,equip g3 4", "what waits is no better: bought now", got)
 ITEMS[10].required_level = 80
--- Turns: fifteen of us, a match takes eight: seven may be away.
-local function others(n, away, honor) for i = 1, n do board["m" .. i] = { type = 3, side = "horde", tens = 5, away = away, honor = honor } end end
-fresh(750) others(6, true, 10) got = run(200)
-expect(got:find("buy 2", 1, true) and board.me == nil, "six away: the seventh goes, and is off the board after", got)
-fresh(750) others(7, true, 10) got = run(200)
-expect(got == "" and over == false and board.me == nil, "seven away: plays on", got)
-fresh(750) others(7, false, 900) got = run(200)
-expect(got == "", "seven richer ask at the same time: they first", got)
-fresh(750) others(7, false, 100) got = run(200)
-expect(got ~= "", "seven poorer ask: we first", got)
-fresh(750) others(9, true, 10) for _, e in pairs(board) do e.side = "alliance" end got = run(200)
-expect(got ~= "", "the other side's do not count", got)
-ours = 5 fresh(750) others(9, true, 10) got = run(200)
-expect(got ~= "", "fewer than a match takes: nobody waits", got)
-ours = 15
-fresh(750) others(9, true, 10) memory.honor.ours, memory.honor.type = nil, nil got = run(200)
-expect(got == "", "no match seen yet: we do not know how many we are, no errand", got)
-fresh(750) others(9, true, 10) memory.honor.ours, memory.honor.type = nil, nil got = run(200, { auras = { { spell = 26013 } } })
-expect(got ~= "", "a deserter, whom no queue takes: goes at once", got)
+-- Converted from a battleground team: only what it earned since.
+fresh(75000) kept = { resident = { converted = { at = 1 } } } earned = 3000 got = run(200)
+expect(got == "", "converted: what it brought along is left alone", got)
+earned = 3700 got = run(200)
+expect(got == "walk,vendor,buy 2,equip g2 0,buy 3,equip g3 4" and kept.honor.own == 0, "700 earned since, at a full purse: spent, and no more", got .. " " .. tostring(kept.honor.own))
+fresh(75000) kept = { resident = { converted = { at = 1 } }, honor = { own = 90, told = { [12781] = { items = { [6] = false } } } } } run(20) earned = 5 run(20) earned = 3 got = run(100)
+expect(got == "" and kept.honor.own == 98, "over a login the count begins anew and the purse goes on", kept.honor.own)
+earned = 5 got = run(200)
+expect(got == "walk,vendor,buy 2,equip g2 0" and kept.honor.own == 0, "at a hundred: bought", got)
+fresh(75000) run(1) kept.resident = { converted = { at = 1 } } got = run(200)
+expect(got == "", "converted while the policy runs: from that moment on", got)
+fresh(75000) kept = { resident = { converted = { at = 1 } }, honor = { own = 150 } } mode = "lost" run(200)
+expect(kept.honor.own == 50, "a purchase of unknown end is counted as spent", kept.honor.own)
+-- Our own dressing was quicker than we.
+fresh(100) local buy = wb.buy
+wb.buy = function(e) local ok, id = buy(e) errands[1].worn = true return ok, id end
+local plain = answer
+answer = function() local e = errands[1] local w = e and e.worn and e.stage == "sent" plain() if w then bag[1].worn, bag[1].slot = nil, nil bag[#bag].worn, bag[#bag].slot = true, 0 end end
+COST[3].honor, TABLE.sellers[12781].asks[600] = 90000, { 3 } got = run(200)
+expect(got == "walk,vendor,buy 2" and said():find("bought piece 2", 1, true), "already worn when we look: said, not worn twice", got)
+COST[3].honor, wb.buy, answer = 600, buy, plain
 -- A seller the table does not have, met at its counter.
 local own = TABLE.sellers[12781]
 fresh(750) TABLE.sellers[12781] = nil list = { npc = "npc", items = { { entry = 3, price = 0, special = 1, honor = 40, tokens = {} } } } at = true
@@ -155,7 +163,7 @@ TABLE.sellers[12781] = own
 -- The table itself.
 local real, n = assert(loadfile(BRAINS .. "/honor_sellers.lua"))(), 0
 for e, v in pairs(real.sellers) do n = n + 1 expect(type(v.map) == "number" and next(v.asks) and (v.side == nil or v.side == "horde" or v.side == "alliance"), "seller " .. e, "no place or price") end
-expect(n > 0 and real.takes[3] == 8 and real.takes[7] == 8 and real.sellers[12793].side == "horde" and real.sellers[12781].side == "alliance", "the generated table is whole", n)
+expect(n > 0 and real.sellers[12793].side == "horde" and real.sellers[12781].side == "alliance", "the generated table is whole", n)
 -- A better one for the same place at the same counter: that one, not the cheap step before it.
 ITEMS[10] = { w = 70, inv = 1, inventory_type = 1, quality = 3, required_level = 50 } own.asks[200] = { 10 }
 fresh(750) got = run(200)
@@ -163,16 +171,13 @@ expect(got == "walk,vendor,buy 10,equip g10 0", "the best for the place, not the
 fresh(750) bag[1].quality = 7 got = run(200)
 expect(got == "walk,vendor,buy 3,equip g3 4", "an heirloom keeps its place", got)
 own.asks[200], ITEMS[10].required_level = nil, 80
--- Not described yet: the queue is joined meanwhile, and it goes once they are.
-fresh(750) local kept3 = ITEMS[3] ITEMS[3] = nil got = run(30)
-expect(got == "" and board.me == nil, "a piece not described yet: no errand, not on the board", got)
-local held_up = 0 for _ = 1, 20 do if tock() then held_up = held_up + 1 end end
-expect(held_up < 20, "and the queue gets its ticks", held_up)
+-- Not described yet: the day goes on, and it goes once they are.
+fresh(750) local kept3 = ITEMS[3] ITEMS[3] = nil got = run(60)
+expect(got == "" and over == false, "a piece not described yet: no errand", got)
 ITEMS[3] = kept3 got = run(200)
 expect(got:find("buy 3", 1, true), "described: goes", got)
-fresh(750) ITEMS[3] = nil run(30) honor.step({ level = 55, race = 2, battlefields = { { status = "in_progress", type = 3 } } })
-got = run(60) ITEMS[3] = kept3
-expect(got:find("buy 2", 1, true), "still not after a whole match: goes without it", got)
+fresh(750) ITEMS[3] = nil run(60) got = run(200, { level = 56 }) ITEMS[3] = kept3
+expect(got:find("buy 2", 1, true), "still not at the next level: goes without it", got)
 wb.honor = nil
 fresh(750) got = run(50)
 expect(got == "" and over == false, "an older client: nothing", got)
