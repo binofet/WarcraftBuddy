@@ -259,6 +259,14 @@ angler({ x = 0, time = 3600 * 3 - 300 })
 wb.watched = nil
 run(1500)
 expect(not w.took and find("staff").worn, "a client that cannot tell: over with the hour", log())
+-- Water well below, and no deeper than the server asks for (Dunzin by the pond in Orgrimmar, 26 Dec: "no place").
+for _, pond in ipairs({ { 9, 2, true, "nine yards below us" }, { 1.5, 0.9, true, "not a yard deep" }, { 1.5, 0.6, false, "too shallow for the server" } }) do
+  angler({ x = 5 })
+  local top, depth = 3 - pond[1], pond[2]
+  wb.water = function(x, y, z) if x > 20 and z < top + 1 and z > top - depth - 1 then return depth, top, top - depth end end
+  run(400)
+  expect((w.casts > 0) == pond[3], "water " .. pond[4] .. (pond[3] and ": fished" or ": not tried"), w.casts)
+end
 -- The next rank, from the teacher of whom the client still has the list of the first lesson.
 angler({ x = 5, skill = 73, camera = 1 })                              -- two fish with the old rank first
 w.shown = { npc = "t", spells = { { spell = 7734, name = "Journeyman Fishing", state = "unavailable", cost = 500 } } }

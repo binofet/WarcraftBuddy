@@ -2834,6 +2834,29 @@ class LuaBrain final : public Brain {
     lua_setfield(L, -2, "items");
     return 1;
   }
+  // wb.blows(seconds) -> { { by =, to =, kind = "melee" | "spell" | "heal", spell =, amount =, landed =, age = }, ... }:
+  // who struck or healed whom near us in the last so many seconds, oldest first, as the server told it. A blow
+  // dodged or missed is there too, landed false: it was struck all the same. Nothing is guessed.
+  static int l_blows(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    if (!book || !book->blows) return 0;
+    const auto list = book->blows(luaL_optnumber(L, 1, 1));
+    const uint64_t now = Loop::clock_ms();
+    lua_createtable(L, static_cast<int>(list.size()), 0);
+    int n = 0;
+    for (const CombatEvent& e : list) {
+      lua_createtable(L, 0, 7);
+      set_guid(L, "by", e.source);
+      set_guid(L, "to", e.target);
+      set(L, "kind", e.kind == CombatEvent::melee ? "melee" : e.kind == CombatEvent::heal ? "heal" : "spell");
+      if (e.spell) set(L, "spell", static_cast<double>(e.spell));
+      set(L, "amount", static_cast<double>(e.amount));
+      set(L, "landed", e.outcome == CombatEvent::landed);
+      set(L, "age", static_cast<double>(now - e.at_ms) / 1000.0);
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
   // wb.honor() -> { honor = points to spend, arena = arena points, kills = honorable kills in all,
   // earned = honor credited since this login, whether or not the purse was full }, or nil
   // before we are in the world. A vendor list's items (wb.vendor_items) say what they cost in these.
@@ -3432,7 +3455,7 @@ class LuaBrain final : public Brain {
         {"use_item", l_use_item}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"vendor", l_vendor}, {"sell", l_sell},
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select}, {"reset_instances", l_reset_instances},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
-        {"vendor_items", l_vendor_items}, {"honor", l_honor}, {"release", l_release}, {"self_raise", l_self_raise}, {"raise_self", l_raise_self}, {"reclaim", l_reclaim},
+        {"vendor_items", l_vendor_items}, {"honor", l_honor}, {"blows", l_blows}, {"release", l_release}, {"self_raise", l_self_raise}, {"raise_self", l_raise_self}, {"reclaim", l_reclaim},
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
         {"trainer_spells", l_trainer_spells}, {"bind", l_bind}, {"taxi_ask", l_taxi_ask}, {"taxi", l_taxi},
