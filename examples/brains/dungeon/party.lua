@@ -1479,7 +1479,11 @@ local function recover(obs)
      type(obs.corpse.distance) == "number" and obs.corpse.distance > 500 then
     local with_us, living = 0, 0
     for _, m in ipairs(obs.party) do
-      if m.online ~= false and not m.dead then
+      -- A ghost is not marked dead: it has one health. (dg4a, Gnomeregan,
+      -- 2026-12-26 04:11:32: all five down, three ghosts side by side each
+      -- took the two others for living; up at the spirit healer, home over
+      -- the sea to Ratchet, and the last two went in by the portal alone.)
+      if m.online ~= false and not m.dead and (m.health or 2) > 1 then
         living = living + 1
         if type(m.distance) == "number" and m.distance < 150 then with_us = with_us + 1 end
       end
