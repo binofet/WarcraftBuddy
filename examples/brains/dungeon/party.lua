@@ -2255,9 +2255,17 @@ local function planted_near(obs)
   if type(w.last) ~= "number" or obs.tick < w.last or obs.tick - w.last > 8 then w.since = obs.tick end
   w.last = obs.tick
   local watched = type(w.since) == "number" and obs.tick - w.since >= 8
-  local found = {}
-  for _, u in ipairs(obs.units or {}) do
-    if u.hostile and not u.dead and not u.is_player and type(u.distance) == "number" and u.guid and type(u.x) == "number" then
+  local found, list = {}, {}
+  for _, u in ipairs(obs.units or {}) do if u.hostile and not u.dead and not u.is_player then list[#list + 1] = u end end
+  -- A trap among the objects (type 6) is one too, a hunter's own not. (The
+  -- Blood Furnace, the Horde 61s, 2026-12-25 18:49:09 to 18:49:15, by the
+  -- film: two Proximity Bombs thrown among us, five seconds each, then 1,800
+  -- on all within ten yards; healer and warlock dead, the tank after them.)
+  for _, g in ipairs(obs.objects or {}) do
+    if g.type == 6 and not string.find(g.name or "", "Trap", 1, true) then list[#list + 1] = g end
+  end
+  for _, u in ipairs(list) do
+    if type(u.distance) == "number" and u.guid and type(u.x) == "number" then
       local f = seen[u.guid]
       if type(f) ~= "table" or type(f.tick) ~= "number" or obs.tick < f.tick then
         local close = u.distance <= 6
@@ -2269,7 +2277,7 @@ local function planted_near(obs)
         seen[u.guid] = f
       end
       if f.moved == nil and u.moving then f.moved = true end
-      if f.near and not f.moved and not u.moving and u.distance < PLANTED_REACH then found[#found + 1] = u end
+      if f.near and not f.moved and not u.moving and u.distance < PLANTED_REACH + (u.type == 6 and 2 or 0) then found[#found + 1] = u end
     end
   end
   table.sort(found, function(a, b) return a.distance < b.distance end)
@@ -2388,6 +2396,7 @@ local function off_planted(obs)
                            #found > 1 and string.format(" and %d more", #found - 1) or "", first.distance))
   end
   local step = PLANTED_REACH + 2
+  if first.type == 6 and first.distance < 2 then step = step + 2 end   -- as far out as from any
   -- Not toward those we have not woken: straight away from the mines took
   -- the healer and the tank into the next packs' reach (dga Gnomeregan
   -- 2026-12-24 16:07:49-16:09:10: five steps off mines in ten seconds, then
