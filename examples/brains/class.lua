@@ -14,6 +14,9 @@
 --   class.held(guid)          -- asleep, sapped or frozen: any damage would wake it
 --   class.travel(obs, how)    -- running: speed, freedom; true: order no move this tick
 --
+-- A policy may set memory.decider to the guid of a creature whose death ends the
+-- match (a battleground's general): a healer then spends its spare mana on it.
+--
 -- A class file (classes/<name>.lua) returns a table:
 --
 --   ranged   true, or a function(c) -> boolean: fights from a distance
