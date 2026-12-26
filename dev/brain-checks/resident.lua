@@ -1270,6 +1270,14 @@ do
   memory.resident.converted_done = nil
   live(3)
   expect(mine().kills == 1200 and mine().at == at_first, "said twice, or after a restart: the first word stands", mine().kills)
+  -- One of a dungeon five: the same record, a parent like any other, and its party's last orders gone.
+  file = { assigned = "sfk", ordered = "sfk", shooters = { a = 1 } }
+  memory.resident.converted_done = nil
+  memory.lineage.rec.life.converted = nil
+  on_input("joined 1798310000")
+  live(3)
+  expect(mine() and mine().joined and mine().at == 1798310000 and memory.lineage.rec.life.converted == nil and not file.assigned and not file.ordered and file.shooters.a == 1,
+         "one of a dungeon five: its orders gone, what it learned stays, and it may be a parent", tostring(memory.lineage.rec.life.converted))
   rawset(wb, "kept", kept) rawset(wb, "keep", keep) rawset(wb, "honor", honor) rawset(wb, "log", log)
   memory.shown = shown
 end
@@ -1287,7 +1295,7 @@ do
     decide(at(950000, -8890, 616, {}))
     return memory.resident and memory.resident.inn and memory.resident.inn.entry
   end
-  local got, other = first(2352), first(1464)
+  local got, other = first(2352), first(999999)
   expect(got == 2352 and other == 6740, "no name known yet: the residents' town by its number; without one, the inn near by", tostring(got) .. " " .. tostring(other))
   memory = mem
   for k, f in pairs(old) do rawset(wb, k, f or nil) end
@@ -1455,11 +1463,13 @@ do
     put("services", function(f) return (f == 0x10000 or f == 0x2000) and { isle, hold } or {} end)
     ground, state, memory = { [-2059] = { 9, 20 }, [-708] = { 58, 62 } }, "going", {}
     memory = { resident = { inn = { entry = 17553, map = 530, x = isle.x, y = isle.y, z = isle.z, name = "Innkeeper" }, home_done = true, bound = true, inn_checked = 3 } }
+    put("kept", function() return { resident = { converted = { at = 1 } } } end)
     a = on(3, 49, 530)
     expect(a == nil and rides >= 1, "settled there by the older rule: it goes too", tostring(a) .. " " .. rides)
     memory = { resident = { inn = { entry = 17553, map = 530, x = isle.x, y = isle.y, z = isle.z, name = "Innkeeper" }, home_done = true, bound = true, inn_checked = 3 } }
     a = on(3, 18, 530)
     expect(a == 17553 and rides == 0, "one of 18 stays", tostring(a) .. " " .. rides)
+    put("kept", function() return {} end)
     state, memory = "failed", {}
     local tired = false
     ride.resting = function() return tired end
@@ -1480,13 +1490,64 @@ do
     local function tree(n) live(n, 9800, 977, function(o) o.map, o.level, o.race = 1, 49, 4 end) return memory.resident.inn and memory.resident.inn.entry end
     memory = { resident = { set_out = true } }
     a = tree(4)
-    expect(a == 7736 and ships >= 3, "on Teldrassil, the town on the mainland: the ship", tostring(a) .. " " .. ships)
+    expect(a == 7733 and ships >= 3, "on Teldrassil, the town on the mainland: the ship", tostring(a) .. " " .. ships)
     afloat = false
     local how = tr.to
     tr.to = function() return "stuck" end
     tree(1) a = tree(2)
-    expect(a == 7733 and memory.resident.wait, "no way to it: the next best town; no way there either: ten minutes, not a round each tick", tostring(a))
+    expect(a == 7736 and memory.resident.wait, "no way to it: the next best town; no way there either: ten minutes, not a round each tick", tostring(a))
     tr.to, tr.sail = how, sail
+    -- By quests, from the published data itself (town_quests.lua): Southshore has none at 49, Aerie Peak eleven.
+    local SOUTH, PEAK = { entry = 2352, x = -857, y = -570, z = 11, distance = 300 }, { entry = 7744, x = 399, y = -2119, z = 131, distance = 2000 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { SOUTH, PEAK } or {} end)
+    ground = {}
+    local function lives(level, came, new)
+      put("kept", function() return { resident = { converted = came and { at = 1 } or nil } } end)
+      memory = { resident = { set_out = true, inn_checked = 6, home_done = true, bound = true, arrived = 5,
+                              inn = not new and { entry = 2352, map = 0, x = SOUTH.x, y = SOUTH.y, z = SOUTH.z, name = "Innkeeper Anderson" } or nil } }
+      live(3, -1081, -398, function(o) o.map, o.level, o.race = 0, level, 1 end)
+      return memory.resident.inn and memory.resident.inn.entry
+    end
+    lives(49, true)
+    expect(memory.resident.arrived == nil and not memory.resident.home_done, "and the new town is looked round on arrival", tostring(memory.resident.arrived))
+    got = { lives(49, true), lives(49, false), lives(35, true), lives(49, true, true), lives(35, true, true) }
+    expect(got[1] == 7744, "came later, 49, in Southshore: not a quest there, so Aerie Peak", tostring(got[1]))
+    expect(got[2] == 2352, "one of the first residents stays, whatever its level", tostring(got[2]))
+    expect(got[3] == 2352, "came later, 35: Southshore has quests: it stays", tostring(got[3]))
+    expect(got[4] == 7744 and got[5] == 2352, "a first town: the one with the most quests for the level", tostring(got[4]) .. " " .. tostring(got[5]))
+    -- Gadgetzan is nobody's side: the client does not call its innkeeper a friend, and the enemy's neither (26 Dec).
+    put("friendly", function(f) return f == 80 end)
+    put("kept", function() return { resident = { converted = { at = 1 } } } end)
+    local GOBLIN, ISLE = { entry = 7733, x = -7158, y = -3841, z = 9, distance = 9000, faction = 474 }, { entry = 7736, x = -4382, y = 3289, z = 14, distance = 6000, faction = 80 }
+    local ENEMY = { entry = 7737, x = -4460, y = 243, z = 39, distance = 5000, faction = 85 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { ENEMY, ISLE, GOBLIN } or {} end)
+    memory = { resident = { set_out = true } }
+    local function south(n) live(n, 929, 804, function(o) o.map, o.level, o.race = 1, 49, 11 end) return memory.resident.inn and memory.resident.inn.entry end
+    a = south(2)
+    memory.resident.inn_checked, memory.resident.home_done = nil, true
+    local b = south(2)
+    expect(a == 7733 and b == 7733, "a neutral town takes us in, and is kept; the enemy's with more quests is not asked", tostring(a) .. " " .. tostring(b))
+    -- A blood elf of 50 in Quel'Thalas: one quest, grey ground: by the orb. life.lua's step is played (dev/brain-checks/orb.lua has it).
+    put("friendly", function() return true end)
+    local JOVIA = { entry = 17630, x = 9566, y = -7223, z = 16, distance = 500, faction = 1604 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { JOVIA, hold } or {} end)
+    ground = { [9566] = { 5, 7 }, [-708] = { 58, 62 } }
+    local orb, steps, works = inc.life.leave_by_orb, 0, true
+    inc.life.leave_by_orb = function() steps = steps + 1 return works end
+    local function silver(n, map, y) live(n, 9411, y or -6822, function(o) o.map, o.level, o.race = map, 50, 10 end) return memory.resident.inn and memory.resident.inn.entry end
+    memory = { resident = { set_out = true, inn = { entry = 17630, map = 530, x = 9566, y = -7223, z = 16, name = "Innkeeper Jovia", faction = 1604 }, home_done = true, bound = true, inn_checked = 5 } }
+    a = silver(4, 530)
+    expect(a == nil and steps >= 2 and memory.resident.off and memory.resident.off.orb, "50 in Quel'Thalas: by the orb, one quest or none", tostring(a) .. " " .. steps)
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { { entry = 2388, x = -5, y = -942, z = 57, distance = 3000, faction = 68 } } or {} end)
+    a = silver(2, 0, 346)
+    expect(a == 2388 and not memory.resident.off, "in the Undercity's ruins: a town there", tostring(a))
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { JOVIA } or {} end)
+    works, memory = false, { resident = { set_out = true } }
+    a = silver(60, 530)
+    expect(a == nil and memory.resident.off_failed and ride.resting({ tick = memory.ride.failed_till - 10 }), "the orb out of reach: half an hour's rest, then again", tostring(a))
+    inc.life.leave_by_orb = orb
+    put("friendly", nil)
+    put("kept", function() return {} end)
   end
   memory = mem
   er.step, tr.to, inc.life.decide, inc.watch.step = was.step, was.to, was.decide, was.watch
