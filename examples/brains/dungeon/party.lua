@@ -1230,17 +1230,23 @@ local function release_word(obs)
   for peer, h in pairs(memory.heard or {}) do
     local other = type(h) == "table" and h.dead and h.map and h.map ~= obs.map
     local far_off = type(h) == "table" and h.dead and not other and not party.escort and (off[peer] or 0) > 500
-    if other or far_off then
+    -- Inside, a hundred yards and one minute out of a fight: the raise is
+    -- begun only on a body in sight, and the leader waits for the dead one.
+    -- (dg5h, the Blood Furnace, 2026-12-25 18:52:44: four well at the door,
+    -- the mage dead 457 yards in, nobody going and no word for good.)
+    local inside = type(h) == "table" and h.dead and not other and not far_off and not party.escort and here and h.map == here.map and
+                   not obs.in_combat and (off[peer] or 0) > 100
+    if other or far_off or inside then
       local a = type(apart[peer]) == "table" and apart[peer] or { since = obs.tick }
       apart[peer] = a
       if type(a.since) ~= "number" or obs.tick < a.since then a.since = obs.tick end
-      if obs.tick - a.since > 960 and not a.told then
+      if obs.tick - a.since > (inside and 240 or 960) and not a.told then
         a.told = true
         wb.tell(peer, "release")
         if other then
           say(obs, string.format("%s dead on map %d, we on map %d for four minutes: told to release", peer, h.map, obs.map))
         else
-          say(obs, string.format("%s dead %.0f yards off for four minutes, too far to come to: told to release", peer, off[peer]))
+          say(obs, string.format("%s dead %.0f yards off for %s, too far to come to: told to release", peer, off[peer], inside and "a minute" or "four minutes"))
         end
       end
     else
