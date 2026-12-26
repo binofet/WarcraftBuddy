@@ -6221,6 +6221,9 @@ function on_input(text)
     memory.stop, memory.run, memory.begun, memory.orb, memory.orb_word = 1, { n = memory.run and memory.run.n or 0 }, nil, nil, nil
     memory.cleared, memory.call, memory.gear_stop, memory.avoiding, memory.way, memory.changed = nil, nil, nil, nil, nil, true
     wb.log("RAID place: " .. here.name)
+  elseif string.match(text, "^lava %-?[%d.]+ %-?[%d.]+ %-?[%d.]+$") then      -- what the ground is there, for a place we mean to stand on
+    local x, y, z = string.match(text, "^lava (%S+) (%S+) (%S+)$")
+    lava.tell(tonumber(x), tonumber(y), tonumber(z))
   elseif string.match(text, "^errors %a+ %d+$") then      -- from dev/raid-errors.sh, to the leader
     local name, n = string.match(text, "^errors (%a+) (%d+)$")
     wb.log(string.format("ERRORS %s %s", name, n))

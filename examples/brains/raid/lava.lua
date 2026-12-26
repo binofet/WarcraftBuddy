@@ -3,6 +3,7 @@
 --
 --   lava.out(obs, on, go)      `on`: this place has lava. In it: back to where we last stood dry.
 --                              True while it uses the tick
+--   lava.tell(x, y, z)         ("lava x y z" to any of us) the ground there, in the log
 --   lava.dry(x, y, z)          solid ground within three yards up or eight down, no liquid over it
 --   lava.away(obs, from, yards, angle)   a place that far from `from`, near that direction, with
 --                              dry ground all the way; nil when there is none
@@ -44,6 +45,12 @@ function M.away(obs, from, yards, angle)
     end
   end
   return nil
+end
+
+function M.tell(x, y, z)
+  local depth, level, bed = wb.water(x, y, z)
+  local ok, ground = M.dry(x, y, z)
+  wb.log(string.format("GROUND at %.1f %.1f %.1f: %s, mesh %s, lava %s, bed %s", x, y, z, ok and "dry" or "NOT dry", tostring(ground), tostring(depth and level), tostring(depth and bed)))
 end
 
 -- The nearest dry ground about us, from `from` yards on, sixteen ways and up to thirty yards; nil when there is none.
