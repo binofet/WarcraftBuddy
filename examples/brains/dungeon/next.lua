@@ -8,6 +8,18 @@ local M = {}
 
 local HORDE = { [2] = true, [5] = true, [6] = true, [8] = true, [10] = true }
 
+-- A run kept as out on a supply trip, and a restart since (memory.run is empty
+-- then): its copy stands, and is not to be reset at the door. (Jaldan's five,
+-- the Deadmines, 2026-12-25: out to mend with four bosses down, a restart in
+-- town at 22:44, "the instance reset before the run" at 23:07:54, then the
+-- old run taken up in the new copy: twenty minutes to stop 6 for nothing.)
+function M.on_trip(party, here)
+  local k = wb.kept and wb.kept()
+  local d = type(k) == "table" and k.dungeon
+  return memory.woke == "outside" and type(d) == "table" and d.out == true and d.instance == party.instance and d.map == here.map and
+         type(d.stop) == "number" and d.stop > 1 and d.stop <= #here.stops
+end
+
 -- Every boss down that must be there (a rare one may not be), nobody dead,
 -- begun in a new copy. A placement in the middle of a run is not seen here.
 function M.clean(run, inst)
