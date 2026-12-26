@@ -59,9 +59,17 @@ expect(heard("fight over"), "and says when it is over", said[#said])
 -- The second of two, refused by the server: counted, named, and then it stops.
 run({ box(2) })
 for _ = 1, 2 do run({ box(2) }, { presses = { { id = 3, stage = "failed", reason = 50, reason_name = "low skill" } } }) end
-expect(heard("PICK 2 .*press=failed reason=low skill") and heard("stop: as many as asked for"), "a refusal is named; two asked for, two done", said[#said])
+expect(heard("PICK 2 .*press=failed reason=50 low skill") and heard("stop: as many as asked for"), "a refusal is named; two asked for, two done", said[#said])
 run({ box(2) })
 expect(#used == 3, "nothing more after that", #used)
+
+-- A slip (132) is over at once, though the client still waits for loot from it.
+on_input("boxes 1")
+run({ box(2) })
+local before = #used
+for _ = 1, 2 do run({ box(2) }, { presses = { { id = before, stage = "failed", reason = 132, reason_name = "" } }, loot = { id = 9, guid = box(2).guid, stage = "opening" } }) end
+expect(heard("PICK 3 .*reason=slipped loot=none"), "a slip is named and not waited on", said[#said])
+used[4] = nil
 
 -- No more points here; dead.
 value = 101
