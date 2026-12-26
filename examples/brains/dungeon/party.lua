@@ -4432,16 +4432,22 @@ function lead_fight(obs, foes)
         -- the walk out to the pull, and "back" along it led into their room
         -- (dga Gnomeregan 2026-12-24 14:06:37: the anchor 46 yards toward
         -- where the pack had stood; ten more joined, a wipe).
+        -- Nor nearer the notice of one not in the fight. (The Alliance 36s,
+        -- the Cathedral, 2026-12-26 07:09:27: from the north aisle, 1137 1440,
+        -- back to 1120 1398, out in the nave; Mograine and five of his court
+        -- were on them within seven seconds, all five dead. Who woke them is
+        -- not known, a Wizard of the fight was running too.)
         local from = memory.anchor or obs
+        local others = field.others(obs, foes)
         local function away(p)
-          if type(p) ~= "table" then return nil end
+          if type(p) ~= "table" or not field.aside(obs, others, from, p) then return nil end
           for _, f in ipairs(foes) do
             if type(f.x) == "number" and field.gap(p, f) + 2 < field.gap(from, f) then return nil end
           end
           return p
         end
-        local corner = away(field.corner(obs, 8, 35))
-        local place = corner or away(field.back(obs, 18))
+        local corner = away(field.corner(obs, 8, 35, nil, others))
+        local place = corner or away(field.back_quiet(obs, others, 18))
         if place then memory.anchor = place say(obs, corner and "falling back round a corner" or "falling back") end
       end
       memory.changed = memory.changed or memory.phase ~= "pull"
