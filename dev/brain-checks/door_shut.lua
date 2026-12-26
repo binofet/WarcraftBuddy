@@ -30,7 +30,7 @@ local function tick(t, opt)
   local here = include("instances").instances[opt.key or "smcath"]
   local o = { tick = 1000 + t, time = 250 + t / 4, guid = "000000000000015C", map = here.map, x = 1071, y = 1402, z = 30, facing = 0,
               health = 900, max_health = 900, power = 900, max_power = 1500, power_type = 0, base_mana = 900, level = 36, class = 5, money = 0, free_slots = 9,
-              items = {}, units = {}, errands = {}, auras = {}, in_combat = opt.fight ~= false, moving = false, move_remaining = 0, dead = false, ghost = false,
+              items = {}, units = opt.units or {}, errands = {}, auras = {}, in_combat = opt.fight ~= false, moving = false, move_remaining = 0, dead = false, ghost = false,
               presses = opt.reason and { { id = t, spell = 2053, age = 0.2, stage = "failed", reason = opt.reason } } or {},
               objects = { { guid = DOORG, entry = 104591, name = "Chapel Door", type = 0, ready = not opt.open, distance = opt.off or 3, x = 1070, y = 1399, z = 30 } },
               party = { { name = "Degdan", guid = TANK, online = true, in_view = true, unit = nil, x = 1072, y = 1402, z = 30, distance = 1,
@@ -62,6 +62,16 @@ base() memory.stood_open = nil for t = 1, 6 do tick(t, { reason = 47, off = 20 }
 expect(#used == 0 and #walked == 0, "never seen open: it did not fall shut", #walked)
 base() memory.stood_open = nil for t = 1, 3 do tick(t, { open = true }) end for t = 4, 9 do tick(t, { reason = 47 }) end
 expect(#used == 1, "seen open, now shut: opened", #used)
+-- One that sleeps beside the way to it.
+local function by_it(flags)
+  return { { guid = "F130000600000031", entry = 4300, name = "Scarlet Wizard", hostile = true, dead = false, is_player = false, health = 900, max_health = 900,
+             level = 38, x = 1070, y = 1396, z = 30, distance = 6, unit_flags = flags } }
+end
+local function straight() wb.path = function(x, y, z) return { points = { { x, y, z } }, length = 3 } end end
+base() straight() for t = 1, 6 do tick(t, { reason = 47, units = by_it(0) }) end
+expect(#used == 0, "one not in the fight stands by it: not there", #used)
+base() straight() for t = 1, 6 do tick(t, { reason = 47, units = by_it(0x80000) }) end
+expect(#used == 1, "it is in the fight already: opened", #used)
 base() memory.stood_open = 7
 expect(pcall(tick, 1, { reason = 47 }), "memory.stood_open of another shape: no error", "")
 if bad > 0 then error("failed: " .. bad) end

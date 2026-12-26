@@ -18,6 +18,7 @@ local camp = include("camp")
 local M = {}
 
 local DOOR, NO_SIGHT = 0, 47
+local IN_FIGHT = 0x80000   -- of unit_flags
 
 -- How far the spell reaches that was refused for want of sight; nil: none was.
 local function refused(obs)
@@ -65,6 +66,8 @@ function M.step(obs, say)
       if o.type == DOOR and o.ready and stood[o.guid] and o.distance <= reach and (not best or o.distance < best.distance) then best = o end
     end
     if not best or not camp.may_use(obs, best) then return false end
+    -- Nor past one that is not in the fight: it would be on us alone.
+    if include("on_way").first(obs, best, 0, function(u) return math.floor((u.unit_flags or 0) / IN_FIGHT) % 2 == 1 end) then return false end
     d = { guid = best.guid, tries = 0 }
     memory.leaf = d
     say(obs, string.format("%s fell shut between us, %.0f yards off: opening it", best.name or tostring(best.entry), best.distance))
