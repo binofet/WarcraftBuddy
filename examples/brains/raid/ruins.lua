@@ -697,7 +697,7 @@ function M.crystals(obs, boss, stop, how)
     end
     if memory.held_hand then memory.held_hand = nil how.say("a tank has him: I strike") end
     if how.threat and M.early(obs, boss) then
-      if memory.first_said ~= memory.woke.at then memory.first_said = memory.woke.at how.say("he is just awake: five seconds for his tank alone") end
+      if memory.first_said ~= memory.boss_woke.at then memory.first_said = memory.boss_woke.at how.say("he is just awake: five seconds for his tank alone") end
       if obs.attacking then wb.stop_attack() end
       return true
     end
@@ -758,11 +758,11 @@ M.LONG, M.LONG_END, M.SHARE = 120, 40, 0.8
 
 -- Ticks since he woke, nil when that is not known: he is seen in combat at full health.
 function M.woke(obs, boss)
-  local w = memory.woke
+  local w = memory.boss_woke
   if type(w) ~= "table" or w.guid ~= boss.guid or obs.tick < w.at then w = nil end
   if not boss.in_combat then w = nil
   elseif not w and boss.max_health and (boss.health or 0) >= boss.max_health * 0.995 then w = { guid = boss.guid, at = obs.tick } end
-  memory.woke = w
+  memory.boss_woke = w
   return w and obs.tick - w.at or nil
 end
 
@@ -778,8 +778,8 @@ end
 function M.over(obs, boss, c, weak, how)
   -- And from his waking to his first weakness the same measure, on whatever leg.
   local t = M.woke(obs, boss)
-  if t and weak > 0 then memory.woke.weak = true end
-  local opening = t and t < 160 and not memory.woke.weak
+  if t and weak > 0 then memory.boss_woke.weak = true end
+  local opening = t and t < 160 and not memory.boss_woke.weak
   local leg = memory.long_leg
   if type(leg) ~= "table" or obs.tick < leg.at or obs.tick - leg.at > 400 then leg = nil end
   local d = c and flat(c, boss)
@@ -800,7 +800,7 @@ function M.over(obs, boss, c, weak, how)
     if obs.attacking then wb.stop_attack() end
     return true
   end
-  if opening then leg = memory.woke end
+  if opening then leg = memory.boss_woke end
   if leg and boss.target and how.tanked(boss.target) then
     local list = how.threat(boss.guid)
     local his, mine

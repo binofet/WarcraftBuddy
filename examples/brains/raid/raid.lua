@@ -1070,9 +1070,9 @@ local function mend(obs, orders)
       local low = obs.health < (obs.max_health or 1) * 0.4
       for _, a in ipairs(allies.list(obs, 60)) do if not a.dead and (a.health or 1) < math.max(a.max_health or 1, 1) * 0.4 then low = true end end
       if not low then
-        if memory.first_said ~= memory.woke.at then memory.first_said = memory.woke.at say(obs, "he is just awake: no heal but a shield for five seconds") end
-        if u.target and u.target ~= obs.guid and camp.known("Power Word: Shield") and memory.first_shield ~= memory.woke.at
-           and camp.press(obs, "Power Word: Shield", u.target) then memory.first_shield = memory.woke.at end
+        if memory.first_said ~= memory.boss_woke.at then memory.first_said = memory.boss_woke.at say(obs, "he is just awake: no heal but a shield for five seconds") end
+        if u.target and u.target ~= obs.guid and camp.known("Power Word: Shield") and memory.first_shield ~= memory.boss_woke.at
+           and camp.press(obs, "Power Word: Shield", u.target) then memory.first_shield = memory.boss_woke.at end
         return true
       end
     end
@@ -5515,8 +5515,8 @@ local function whole_sight(obs)
       n = n + 1
     end
   end
-  if n > (memory.unseen or 0) then
-    memory.unseen = n
+  if n > (memory.sight_most or 0) then
+    memory.sight_most = n
     wb.log(string.format("SIGHT %d enemies beyond the twenty-four shown", n))
   end
 end
