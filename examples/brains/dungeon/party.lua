@@ -8486,6 +8486,7 @@ function decide(obs)
   end
   if obs.dead or obs.ghost then return recover(obs) end
   release_word(obs)
+  if here and obs.map == here.map and include("door_shut").step(obs, say) then return end
   -- Between dying and being a ghost we look alive for a moment: be sure first.
   if memory.died then
     memory.died.alive = (memory.died.alive or 0) + 1
