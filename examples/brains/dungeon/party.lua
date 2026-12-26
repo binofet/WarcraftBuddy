@@ -4011,9 +4011,18 @@ local function keep_run(obs)
   -- dropped"; Muradin's finding).
   local out = (memory.resupply or obs.map ~= here.map) and true or nil
   if old and old.instance == party.instance and old.stop == memory.stop and old.n == memory.run.n and #(old.down or {}) == #down and
-     old.out == out and old.used == (memory.run.used == true or nil) then return end
+     old.out == out and old.used == (memory.run.used == true or nil) and type(old.tally) == "table" and
+     old.tally.pulls == memory.run.pulls and old.tally.deaths == memory.run.deaths and old.tally.wipes == memory.run.wipes then return end
+  -- What the run has counted so far too. (Newcomers' Caverns and Deadmines,
+  -- 2026-12-26: 57 runs taken up after a restart began their count anew, and
+  -- full clears stood in the run's line, and on the stats page, with three or
+  -- four bosses, and with no death from before the restart.)
+  local tally = {}
+  for what, v in pairs(memory.run) do
+    if type(v) == "number" and what ~= "n" and what ~= "last_fight" and what ~= "boss_at" then tally[what] = v end
+  end
   k.dungeon = { instance = party.instance, map = here.map, stop = memory.stop, n = memory.run.n, down = down, out = out,
-                used = memory.run.used == true or nil }
+                used = memory.run.used == true or nil, tally = tally }
   wb.keep(k)
 end
 
@@ -4038,6 +4047,12 @@ local function resume(obs)
     memory.run.down[entry] = true
     for _, stop in ipairs(here.stops) do if stop.boss == entry then names[#names + 1] = stop.name end end
   end
+  for what, v in pairs(type(d.tally) == "table" and d.tally or {}) do
+    if type(v) == "number" and what ~= "at" then memory.run[what] = v end
+  end
+  -- Our clock goes on over a restart of ours, not over one of the machine.
+  local at = type(d.tally) == "table" and d.tally.at
+  if type(at) == "number" and at <= obs.time then memory.run.at = at end
   memory.run.resumed = true
   memory.run.used = d.used == true or nil
   say(obs, string.format("run %d taken up after a restart at stop %d of %d; down before it: %s", memory.run.n, d.stop, #here.stops,
@@ -4094,7 +4109,8 @@ local function new_instance(obs)
     if memory.run.down[u.entry] and not u.dead and u.hostile then
       say(obs, string.format("%s stands alive: a new instance, not the run kept; starting it afresh", u.name or tostring(u.entry)))
       drop_kept()
-      memory.run.down, memory.run.resumed, memory.stop, memory.skip, memory.seen, memory.shut = {}, nil, 1, {}, {}, nil
+      memory.run = { n = memory.run.n, at = obs.time, last_fight = obs.time, used = memory.run.used, down = {} }   -- and nothing counted yet
+      memory.stop, memory.skip, memory.seen, memory.shut = 1, {}, {}, nil
       return true
     end
   end
