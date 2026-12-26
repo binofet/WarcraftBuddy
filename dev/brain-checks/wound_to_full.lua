@@ -8,10 +8,11 @@ local NAMES = { [31956] = "Grievous Wound", [900] = "Rend", [1] = "Flash Heal", 
 local HEALS = { [1] = 900, [3] = 1966, [4] = 712, [7] = 2000, [8] = 400, [9] = 1700, [10] = 800 }
 local BOOK = { [5] = { 1, 2, 3, 4, 5, 6, 14, 15, 16 }, [2] = { 7, 8 }, [7] = { 9, 10 }, [11] = { 11, 12 } }
 local log, on, book, cooling, seen
+local rank = {}   -- what a rank gives, when not HEALS'
 wb = setmetatable({ spell_count = function() return #book end,
   spellbook = function() local t = {} for i, id in ipairs(book) do t[i] = { id = id, name = NAMES[id], level = 1, passive = id == 5 } end return t end,
-  spell = function(id) return NAMES[id] and { name = NAMES[id], cost = 0, cost_percent = (HEALS[id] and 32 or 0), power_type = 0, cast_time = HEALS[id] and 2.5 or 0, cooldown = 0,
-    range_min = 0, range = 40, range_friend = 40, points = { HEALS[id] or 0, 0, 0 }, auras = { 0, 0, 0 }, effects = { HEALS[id] and 10 or 0, 0, 0 }, targets = { 0, 0, 0 } } end,
+  spell = function(id) return NAMES[id] and { name = NAMES[id], cost = 0, cost_percent = (id == 1 and 18 or HEALS[id] and 32 or 0), power_type = 0, cast_time = HEALS[id] and 2.5 or 0, cooldown = 0,
+    range_min = 0, range = 40, range_friend = 40, points = { rank[id] or HEALS[id] or 0, 0, 0 }, auras = { 0, 0, 0 }, effects = { HEALS[id] and 10 or 0, 0, 0 }, targets = { 0, 0, 0 } } end,
   cooldown = function(id) return cooling[id] and 9 or 0 end, mounted = function() return false end, channeling = function() return nil end,
   auras = function(g) local t = {} for _, id in ipairs(on[g] or {}) do t[#t + 1] = { spell = id, mine = true } end return t end,
   sight = function() return seen end,
@@ -22,6 +23,7 @@ local bad = 0
 local water = { guid = "water", name = "Dew", entry = 1, count = 20, slot = 30, use_spell = 5, required_level = 1 }
 -- s.hp: the tank's share of 9,000 health.
 local function run(call, s)
+  rank = s.gives or {}
   inc, memory, log = {}, s.memory or {}, {}
   book, cooling, seen = BOOK[s.class or 5], s.cooling or {}, s.seen
   on = { tank = { s.wound == false and OTHER or WOUND }, me = s.mine or { 14, 15 } }
@@ -67,4 +69,11 @@ T("paladin, the wounded at 17%: the big heal", "tend", { class = 2, hp = 0.17, m
 local dying = { guid = "mage", name = "Mage", hostile = false, is_player = true, in_party = true, health = 300, max_health = 3000, distance = 10, x = 5, y = 5, z = 0, bearing = 0, entry = 0,
   level = 60, power_type = 0, class = 8 }
 T("another nearly dead: that one first", "tend", { hp = 0.8, other = dying, cooling = { [2] = true, [6] = true, [16] = true } }, "Flash Heal mage", true)
+-- Every heal by the rank known (Vanndar, 26 Dec): health for the mana.
+local ogre = { guid = "ogre", hostile = true, is_player = false, health = 1000, max_health = 1000, distance = 12, x = 12, y = 0, z = 0, bearing = 0, target = "tank", entry = 0, level = 60 }
+T("level 64's ranks, the tank at 50%: Greater Heal", "support", { hp = 0.5, combat = true, wound = false, other = ogre, gives = { [1] = 913 }, cooling = late }, "Greater Heal tank", true)
+T("level 80, Greater Heal rank 5, Flash Heal rank 11: Flash Heal", "support", { hp = 0.5, combat = true, wound = false, other = ogre, gives = { [1] = 1887 }, cooling = late }, "Flash Heal tank", true)
+T("level 80, both at their last rank: Greater Heal", "support", { hp = 0.5, combat = true, wound = false, other = ogre, gives = { [1] = 1887, [3] = 3950 }, cooling = late }, "Greater Heal tank", true)
+T("level 36, Heal rank 4 and Flash Heal rank 3: Heal", "support", { hp = 0.5, combat = true, wound = false, other = ogre, gives = { [1] = 327 }, cooling = { [2] = true, [6] = true, [3] = true } }, "Heal tank", true)
+T("a wound 4,500 short, Flash Heal the better rank: Flash Heal", "tend", { hp = 0.5, gives = { [1] = 1887 }, cooling = late }, "Flash Heal tank", true)
 if bad > 0 then error("failed: " .. bad .. " wrong") end

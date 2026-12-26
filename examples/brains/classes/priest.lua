@@ -44,6 +44,10 @@ local function shield(c, who)
   return c.cast("Power Word: Shield", who)
 end
 
+-- Greater Heal takes the time and the mana of Heal (3 s, 32% of base mana, by
+-- the spell data), for 1,966 at rank 5 against 712 at Heal's last rank.
+local MENDS = { "Greater Heal", "Heal", "Flash Heal" }
+
 local function renew(c, who)
   return not c.aura(who, "Renew", true) and c.cast("Renew", who)
 end
@@ -101,11 +105,7 @@ function M.support(c)
     return c.cast("Penance", who, { still = true })
         or ((not pve or part < 0.4) and c.cast("Flash Heal", who))
         or renew(c, who)
-        -- The same cast time and mana as Heal (both 32% of base mana, by the
-        -- spell data), for 1,966 at rank 5 against 712 at Heal's last rank.
-        or c.cast("Greater Heal", who)
-        or c.cast("Heal", who)
-        or c.cast("Flash Heal", who)
+        or c.thrifty(MENDS, who)
         or c.cast("Lesser Heal", who)
   end
   return part < 0.9 + extra / 2 and renew(c, who) or false
@@ -118,9 +118,7 @@ function M.close(c, who, missing)
       or c.cast("Penance", who, { still = true })
       or (c.fills("Flash Heal", missing) and c.cast("Flash Heal", who))
       or renew(c, who)
-      or c.cast("Greater Heal", who)
-      or c.cast("Heal", who)
-      or c.cast("Flash Heal", who)
+      or c.thrifty(MENDS, who)
       or c.cast("Lesser Heal", who)
 end
 
