@@ -40,9 +40,9 @@ def main():
     dg = [('20:00:00.000', 'DG 500.0 run 1 start dm with 5'), ('20:20:00.000', 'DG 1700.0 boss down First Boss'), ('20:40:00.000', 'DG 2900.0 run 1 end dm seconds=2400 deaths=0 wipes=0'),
           ('21:30:00.000', 'DG 5900.0 run 1 start dm with 5'), ('21:40:00.000', 'DG 6500.0 fight 1 over seconds=20.0 most=1 deaths=0 hp=0.9'),
           ('22:10:00.000', 'DG 30.0 run 1 end dm seconds=27 deaths=0 wipes=0'), ('17:00:00.000', 'DG 400.0 waiting'),
-          ('18:00:00.000', 'DG 500.0 run 2 start stocks with 5'), ('18:20:00.000', 'DG 1700.0 boss down Second Boss'), ('18:40:00.000', 'DG 2900.0 run 2 end stocks seconds=2400 deaths=0 wipes=0')]
+          ('18:00:00.000', 'DG 500.0 run 2 start stocks with 5'), ('18:20:00.000', 'DG 1700.0 boss down Second Boss'), ('18:30:00.000', 'DG 2300.0 died: by nothing on us'), ('18:40:00.000', 'DG 2900.0 run 2 end stocks seconds=2400 deaths=0 wipes=0')]
     with open(run + 'dga-alliance.log', 'w') as f:
-        for t, text in dg: f.write('%s INF Lead: lua: %s\n' % (t, text))
+        for t, text in dg: f.write('%s INF %s: lua: %s\n' % (t, 'Member' if ' died: ' in text else 'Lead', text))
     os.utime(run + 'dga-alliance.log', (stamp('2026-01-02', '18:40:00'),) * 2)
     # World PvP as the residents write it: three residents log one death, a fourth line is another death; two calls for help
     pvp = [('20:02:19.327', 'Cal', 'lua: rally: player Rakfay (level 40) died at 399 -340, with us: gilmir'),
@@ -102,6 +102,9 @@ def main():
     assert full['sellers'][0]['name'] == 'Brewer' and full['sellers'][0]['sold'] == 2 and full['sellers'][0]['copper'] == 600, full['sellers']
     assert full['prices'][0]['item'] == 'Healing Potion' and full['prices'][0]['median'] == 300.0, full['prices']
     assert full['makers'][0]['made'] == 3, full['makers']
+    # a member who died and stood up at once: the leader's end line says deaths=0, the member's own line counts all the same
+    ends = {r['start']: (r['stats']['deaths'], r['dead']) for r in c.runs('dg') if r.get('end') and r['grp'] == 'dga'}
+    assert ends[int(stamp('2026-01-02', '18:00:00'))] == (1.0, 1) and sum(d for d, _ in ends.values()) == 1, ends
     # a second pass reads nothing twice
     c.follow(); c.db.commit()
     assert c.db.execute("select count(*) from ev where src='raid' and kind='boss_down'").fetchone()[0] == 2
@@ -125,7 +128,7 @@ def main():
     assert len(b) == 1 and (b[0]['boss'], b[0]['kills'], b[0]['pull_median'], b[0]['pull_best'], b[0]['into_median'], b[0]['deaths']) == ('Big One', 2, 50.0, 40.0, 450.0, 1), b
     two = json.load(open(tmp + '/data/site/data/dungeons.json'))
     # the quiet afternoon (22:10, then 17:00) is a midnight; the run begun at 21:30 has no end; the 27-second end line is a restart, not a run
-    assert [(r['instance'], r['start'], bool(r.get('end')), [b[1] for b in r['bosses']]) for r in two['runs']] == [
+    assert [(r['instance'], r['start'], bool(r.get('end')), [b[1] for b in r['bosses']]) for r in two['runs'] if r['instance']] == [
         ('The Deadmines', int(stamp('2026-01-01', '20:00:00')), True, ['First Boss']), ('The Deadmines', int(stamp('2026-01-01', '21:30:00')), False, []),
         ('The Stockade', int(stamp('2026-01-02', '18:00:00')), True, ['Second Boss'])], two['runs']
     assert [(b['dungeon'], b['boss'], b['into_median']) for b in two['bosses']] == [('The Deadmines', 'First Boss', 1200), ('The Stockade', 'Second Boss', 1200)], two['bosses']

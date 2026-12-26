@@ -34,9 +34,10 @@ local function walked(t)
   memory.far_ask = { key = string.format("%d:%d", math.floor(d.meet.x), math.floor(d.meet.y)), since = t - 2400, said = true, way = "whole" }
 end
 memory.woke = "used"
+local WHERE = {}   -- another place than the road, for one scene
 local function tick(t)
   if type(memory.far_ask) ~= "table" or t - memory.far_ask.since > 7000 then memory.far_ask = nil walked(t) end
-  decide({ tick = t, time = t / 4, guid = "0000000000000401", map = 0, x = -4900, y = -950, z = 501, facing = 0,
+  decide({ tick = t, time = t / 4, guid = "0000000000000401", map = WHERE.map or 0, x = WHERE.x or -4900, y = WHERE.y or -950, z = WHERE.z or 501, facing = 0,
            health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 29, class = 1, money = 10000, free_slots = 20,
            items = {}, units = {}, objects = {}, errands = {}, presses = {}, auras = {},
            party = { { name = "Degmir", guid = "0000000000000402", unit = 0, in_view = false, online = true, distance = 6, x = -4905, y = -950, z = 501,
@@ -61,6 +62,24 @@ do
   said = {}
   memory.still, memory.still_wait, memory.hollow_combat, memory.stall = nil, nil, nil, nil
 end
+-- Inside, the same combat for six minutes: the stop is not given up for it
+-- (Guxdan, Blackfathom, 2026-12-26 10:03:53 to 10:19:53: nine of them).
+do
+  local keep = {}
+  for k, v in pairs(memory) do keep[k] = v end
+  WHERE.map, COMBAT = include("instances").instances.stocks.map, true
+  local s2 = include("instances").instances.stocks.stops[2]
+  WHERE.x, WHERE.y, WHERE.z = s2.x + 40, s2.y, s2.z
+  memory.on_map, memory.arrived, memory.phase, memory.stop, memory.inside = WHERE.map, 0, "fight", 2, true
+  memory.run = { n = 1, at = 1, last_fight = 0, pulls = 3, down = {} }
+  local ok, err = pcall(function() for t = 901, 901 + 4 * 360 do tick(t) end end)
+  expect(ok and has("the stop is kept") and not has("giving up"), "inside, in combat with nothing to fight: stalled is said, the stop is kept",
+         tostring(err) .. " stop " .. tostring(memory.stop) .. " | " .. table.concat(said, " | "))
+  WHERE, COMBAT = {}, nil
+  for k in pairs(memory) do memory[k] = nil end
+  for k, v in pairs(keep) do memory[k] = v end
+end
+said = {}
 for t = 1001, 1001 + 4 * 100 do tick(t) end
 expect(has("standing still 90 s at -4900 -950 501 map 0: phase=") and not has("standing still 3 minutes"), "90 s on one spot: one line with phase, step and order",
        table.concat(said, " | "))

@@ -79,6 +79,32 @@ at = { x = -11195 - 45, y = 1573, z = 28 }
 for _ = 1, 200 do look() end
 expect(up == 0 and has(said, "PLACE US") and has(told, "rise stuck"), "45 yards off: asks to be placed, and tells the others", up)
 at = { x = -11195, y = 1573, z = 28 }
+-- Killed by players: up only when none has been in sight for a minute.
+do
+  local FOE = { guid = "p1", is_player = true, hostile = true, dead = false, x = -11150, y = 1560, z = 28, distance = 45, health = 900, max_health = 900, level = 21, unit_flags = 8, auras = {} }
+  local function wait(n, with, by)
+    memory.rising, memory.died, up, said = nil, nil, 0, {}
+    at = { x = -11195, y = 1573, z = 28 }
+    look({ dead = true, ghost = false, corpse = false, units = { { guid = by and "p2" or "c2", is_player = by, hostile = true, dead = false, distance = 3, x = at.x, y = at.y, z = at.z, health = 9, max_health = 9, level = 20, entry = by and 0 or 5, unit_flags = 0 } } })
+    local first
+    for i = 1, n do look({ units = i <= with and { FOE } or {} }) if up > 0 and not first then first = i end end
+    return first
+  end
+  local i = wait(500, 100, true)
+  expect(i and i >= 338 and i < 420, "players by the body: up a minute after the last", i)
+  expect(has(said, "not up until a minute") and has(said, "a minute with none of theirs"), "and said", table.concat(said, " | "))
+  i = wait(300, 300, false)
+  expect(i and i < 100, "killed by creatures, a player passing: up at once", i)
+  i = wait(300, 0, true)
+  expect(i and i < 100, "killed by players, none in sight now: up at once", i)
+  local rise = include("rise")
+  memory.chance = { key = "dm" }
+  local died, o = { by_players = true, at_body = 1000 }, { tick = 1000 + 372 * 4 + 1, units = { FOE } }
+  expect(rise.players(o, died, none) and memory.chance.crowded == "players of the other side by our bodies", "a five that met by itself: given up then, not up", tostring(memory.chance.crowded))
+  memory.chance = nil
+  i = wait(1700, 1700, true)
+  expect(i and i > 1488 and i < 1600, "never a quiet minute: up all the same after the longest wait that ended well", i)
+end
 memory.rising, up = "x", 0
 expect(pcall(look), "memory.rising of another shape: no error", "")
 if bad > 0 then error("failed: " .. bad) end

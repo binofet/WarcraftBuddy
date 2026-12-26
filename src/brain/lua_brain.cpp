@@ -228,6 +228,7 @@ void push_observation(lua_State* L, const Observation& o, const BookView* book) 
   }
   set(L, "free_slots", static_cast<double>(o.free_slots));
   set(L, "ghost", o.ghost != 0);
+  set(L, "ffa", o.corpse.ffa != 0);   // Free-for-all: units marked so are enemies whatever the faction, and listed first.
   if (o.corpse.known) {
     lua_createtable(L, 0, 6);
     set(L, "x", static_cast<double>(o.corpse.x)), set(L, "y", static_cast<double>(o.corpse.y));
@@ -363,7 +364,7 @@ void push_observation(lua_State* L, const Observation& o, const BookView* book) 
   lua_createtable(L, o.unit_count, 0);
   for (int i = 0; i < o.unit_count; ++i) {
     const ObsUnit& u = o.units[i];
-    lua_createtable(L, 0, 28);
+    lua_createtable(L, 0, 29);
     set_guid(L, "guid", u.guid);
     set_guid(L, "target", u.target);
     set(L, "entry", static_cast<double>(u.entry));
@@ -375,6 +376,7 @@ void push_observation(lua_State* L, const Observation& o, const BookView* book) 
     set(L, "dynamic_flags", static_cast<double>(u.dynamic_flags));
     set(L, "faction", static_cast<double>(u.faction));
     set(L, "hostile", u.hostile != 0);
+    set(L, "ffa", u.ffa != 0);
     if (u.casting_spell) {
       set(L, "casting_spell", static_cast<double>(u.casting_spell));
       set(L, "cast_remaining", static_cast<double>(u.cast_remaining_s));
@@ -1127,6 +1129,16 @@ class LuaBrain final : public Brain {
     a.kind = kUseItem;
     a.guid = check_guid(L, 1);
     if (!lua_isnoneornil(L, 2)) a.target = check_guid(L, 2);
+    return finish(L, a);
+  }
+  static int l_use_item_at(lua_State* L) {  // wb.use_item_at(item, x, y, z): put down on the ground there
+    Action a{};
+    a.kind = kUseItem;
+    a.flags = kActionGroundTarget;
+    a.guid = check_guid(L, 1);
+    a.x = static_cast<float>(luaL_checknumber(L, 2));
+    a.y = static_cast<float>(luaL_checknumber(L, 3));
+    a.z = static_cast<float>(luaL_checknumber(L, 4));
     return finish(L, a);
   }
   static int l_use_object(lua_State* L) { return errand(L, kUseObject, true, 0, 0); }
@@ -3452,7 +3464,7 @@ class LuaBrain final : public Brain {
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
         {"spell", l_spell}, {"map_kind", l_map_kind}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
-        {"use_item", l_use_item}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"vendor", l_vendor}, {"sell", l_sell},
+        {"use_item", l_use_item}, {"use_item_at", l_use_item_at}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"vendor", l_vendor}, {"sell", l_sell},
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select}, {"reset_instances", l_reset_instances},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
         {"vendor_items", l_vendor_items}, {"honor", l_honor}, {"blows", l_blows}, {"release", l_release}, {"self_raise", l_self_raise}, {"raise_self", l_raise_self}, {"reclaim", l_reclaim},

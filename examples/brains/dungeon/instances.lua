@@ -339,6 +339,11 @@ M.instances.ulda = {
   outside = { map = 0, door = { x = -6060.0, y = -2954.8, z = 210.0 }, meet = { x = -6073.0, y = -2957.0, z = 210.0 }, unchecked = true },
   exit = { x = -228.2, y = 40.0, z = -45.9 },
   opened_by = { [124367] = 4857, [124369] = 2748 },
+  -- With him dead no more are woken. The guides say more, that all he called
+  -- die with him (Icy Veins, Uldaman guide; Warcraft Tavern; Warcraft Wiki),
+  -- and that is not so here: dga, 2026-12-26, he fell 12:24:22, two Warders
+  -- never woke, but the one already up fought on and killed the tank 12:24:58.
+  last_blow = { [2748] = true },
   stops = {
     { boss = 6910, name = "Revelosh", x = -225.6, y = 161.2, z = -44.5 },
     { boss = 7206, name = "Ancient Stone Keeper", x = -38.4, y = 221.3, z = -48.4 },
@@ -420,8 +425,10 @@ M.instances.bfd = {
     { boss = 4832, name = "Twilight Lord Kelris", x = -818.8, y = -155.6, z = -25.8 },
     -- The four fires about him, by any hand and in any order: each calls its
     -- wave from both ends of the hall, and all are fought before the next
-    -- (lever.lua). Four softshells, two servants with a Frostbolt Volley, four
-    -- crustaceans, four snapjaws; the published world data.
+    -- (lever.lua): "make sure you light one brazier at a time" (Icy Veins,
+    -- Blackfathom guide). Softshells, servants, crustaceans and snapjaws, a
+    -- kind to each fire; the door opens when the last wave is dead (Warcraft
+    -- Wiki; dg4a, 2026-12-26 12:16:39).
     { name = "the first fire of Aku'mai", click = 21119, lit = true, x = -814.5, y = -168.0, z = -25.8 },
     { name = "the second fire of Aku'mai", click = 21121, lit = true, x = -822.5, y = -160.5, z = -25.8 },
     { name = "the third fire of Aku'mai", click = 21120, lit = true, x = -822.5, y = -168.0, z = -25.8 },
@@ -472,7 +479,8 @@ M.instances.gnomer = {
     -- Last, on the way out: she stands 377 yards from the way we came in by.
     -- She walks to two tunnels and lays charges; ten ambushers come at her
     -- first, then four, then five, then Grubbis with Chomper. The blasts kill
-    -- whoever is within thirty yards of them (blast.lua).
+    -- whoever is in the tunnels: "leave those tunnels" when she says so
+    -- (Warcraft Wiki, Gnomeregan; blast.lua).
     { talk = 7998, follow = true, till = 7361, says = "ready", name = "Emi Shortfuse's charges", x = -514.9, y = -138.5, z = -152.4,
       blasts = { { x = -563.9, y = -118.2, r = 32 }, { x = -479.8, y = -86.9, r = 32 } } },
     { boss = 7361, name = "Grubbis", x = -520.9, y = -117.7, z = -156.1 },
@@ -601,9 +609,10 @@ M.instances.strat = {
     { boss = 10516, name = "The Unforgiven", x = 3706.8, y = -3413.0, z = 132.1 },
     { boss = 10808, name = "Timmy the Cruel", x = 3624.6, y = -3188.0, z = 130.6, round = true,
       -- Unseen until none of these lives within 70 yards of his place, then he
-      -- comes and walks a round (published script): Crimson Guardsman,
+      -- comes and walks a round (Icy Veins, Stratholme: "once all the Scarlet
+      -- mobs in the Crusader's Square area are killed"): Crimson Guardsman,
       -- Conjuror, Initiate, Gallant.
-      hidden_by = { 10418, 10419, 10420, 10424, within = 70 } },
+      hidden_by = { 10418, 10419, 10420, 10424 } },   -- those whose place is nearer to his than to any other boss's
     { boss = 11032, name = "Malor the Zealous", x = 3621.1, y = -3126.8, z = 135.7 },   -- alone in a side hall; heals himself under half
     { boss = 10997, name = "Cannon Master Willey", x = 3573.6, y = -2937.3, z = 125.1 },
     { boss = 10811, name = "Archivist Galford", x = 3456.0, y = -3103.4, z = 136.5 },
@@ -663,8 +672,9 @@ M.instances.ramps = {
 -- Broggok cannot be struck until his prisoners are: the lever before his door
 -- opens four cells, one after the other, and with the last of them dead the
 -- door opens and he comes. Keli'dan cannot be until his five channelers are
--- dead, and bursts (burst.lua). By the published spawns and scripts; not yet
--- run by one of ours.
+-- dead, and bursts (burst.lua). Places by the published
+-- spawns; what they do by our own runs of 25 and 26 December 2026 (recordings
+-- dg5a-bf-run1, dg5a-bf-pk1, dg5h-bf-pk1).
 M.instances.bf = {
   levels = { 61, 65 },
   name = "The Blood Furnace", map = 542,
@@ -673,12 +683,12 @@ M.instances.bf = {
   hearth_out = { inn = { horde = { map = 530, x = 190.9, y = 2610.9, z = 87.4 }, alliance = { map = 530, x = -708.9, y = 2739.1, z = 94.8 } } },
   opened_by = { [181812] = 17381, [181823] = 17377, [181766] = 17377 },
   shut = { { entry = 181766, by = 17377, x = -3.0, y = -115.5 }, { entry = 181823, by = 17377, x = 260.4, y = -125.8 } },   -- his two doors to the exit (shut.lua)
-  bursts = { [30940] = 33132 },   -- Burning Nova, then Fire Nova
-  keep_off = { [17380] = 30 },    -- Broggok's Poison Bolt: all within 30 yards of him (aloof.lua)
-  clouds = { [30916] = { name = "Broggok Poison Cloud", secs = 60 } },   -- under him, every twenty seconds (mines.lua)
-  -- The Shadowmoon Summoner calls a felhound and a seductress in the fight's
-  -- first nine seconds, once each, and only shoots from then on (published
-  -- scripts): its call is stopped if we can, but it is not gone after for it.
+  bursts = { [30940] = 33132 },   -- Burning Nova, then Fire Nova: five of them in our recordings (burst.lua)
+  keep_off = { [17380] = 30 },    -- Broggok's Poison Bolt, 30 yards by the spell's own data; 129 hits in our two recordings, all but one within 28 (aloof.lua)
+  clouds = { [30916] = { name = "Broggok Poison Cloud" } },   -- under him, twenty seconds apart in both our recordings; how long one lies is the spell\'s own data (mines.lua)
+  -- The Shadowmoon Summoner calls a felhound and a seductress, once each: none
+  -- of those in our three recordings called either a second time. So its call
+  -- is stopped if we can, but it is not gone after for it.
   calls_once = { [17395] = true },
   stops = {
     { boss = 17381, name = "The Maker", x = 327.0, y = 138.0, z = 9.6 },
@@ -726,6 +736,38 @@ M.instances.slave = {
     -- Area trigger 4295 (12.75 yards about here) calls him up out of his pit; he stops at -199 -706.
     { name = "Quagmirran's lair", x = -139.9, y = -753.1, z = 37.9, visit = true },
     { boss = 17942, name = "Quagmirran", x = -199.5, y = -705.6, z = 37.8 },
+  },
+}
+
+-- The Underbog (map 546), the next cave in the Reservoir: in by area trigger
+-- 4363, out by 4367. As at the Slave Pens a party is placed before the door and
+-- goes home by the hearthstone (from the Black Stalker the walking map leads
+-- to a ledge 21 yards above the entrance and no further).
+-- By the walking map: 527 yards to Hungarfen, 501 on to the upper walkway of
+-- the tank, where area trigger 4302 (ten yards about here) calls Ghaz'an up
+-- out of the water; he stops at 200 -472. From him down and across the tank's
+-- surface (51) to a crack in its rim, and from the crack a fall of 28 yards
+-- into the tunnel, 28% of full health; no other way: under the surface the
+-- tank is closed all round (`wb sights 546`, stepped out from his spawn). The
+-- landing is clear from every place within a yard of the take-off that is not
+-- behind the rim. 390 yards from there to Swamplord Musel'ek, 291 to the last.
+-- That one jumps into the water after Ghaz'an and through a crack in the wall
+-- is also what Almar's Guides say. Places by the published spawns; not yet run
+-- by one of ours, so nothing is said here of what its bosses do.
+M.instances.ubog = {
+  levels = { 64, 65 },
+  name = "The Underbog", map = 546,
+  outside = { map = 530, door = { x = 782.9, y = 6741.9, z = -72.5 }, meet = { x = 777.1, y = 6763.5, z = -72.1 }, unchecked = true,
+              cut_off = "the door is in a cave under the lake, reached only by diving" },
+  exit = { x = 4.0, y = -8.2, z = -2.8 },
+  hearth_out = { above = -1000, walk = true },
+  stops = {
+    { boss = 17770, name = "Hungarfen", x = -121.0, y = -389.0, z = 37.5 },
+    { name = "Ghaz'an's walkway", x = 235.0, y = -379.3, z = 72.6, visit = true },
+    { boss = 18105, name = "Ghaz'an", x = 200.0, y = -472.0, z = 78.0 },
+    { name = "the leap through the crack", x = 335.5, y = -477.3, z = 52.1, jump = { x = 348.0, y = -475.5, z = 24.6 } },
+    { boss = 17826, name = "Swamplord Musel'ek", x = 289.0, y = -122.0, z = 29.8 },
+    { boss = 17882, name = "The Black Stalker", x = 143.0, y = 9.0, z = 27.0 },
   },
 }
 

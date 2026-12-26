@@ -8,7 +8,9 @@
 -- Or it is a fire that stays lit (`lit`; Aku'mai's four, Blackfathom): each a
 -- stop of its own, done once it burns and what it called is dead. The last
 -- has `opens` too: Aku'mai's door opens when all four burn and every wave is
--- dead, whichever was lit last.
+-- dead, whichever was lit last. One passed over before is lit from there
+-- (`use.fires`, all of the row): Guxdan's five, 2026-12-26 12:03:45, lit the
+-- last alone, the other three given up two hours before, and stood at the door.
 local M = {}
 
 local WAIT = 2400     -- ticks from the press: ten minutes, and on without it
@@ -34,8 +36,10 @@ end
 -- True while at it; false when the door is open, or it came to nothing.
 function M.pull(obs, stop, use)
   local lever, open
+  local kept = memory.chore
+  local click = type(kept) == "table" and kept.name == stop.name and type(kept.click) == "number" and kept.click or stop.click
   for _, o in ipairs(obs.objects or {}) do
-    if o.entry == stop.click and (not lever or (o.distance or 99) < (lever.distance or 99)) then lever = o end
+    if o.entry == click and (not lever or (o.distance or 99) < (lever.distance or 99)) then lever = o end
     if o.entry == stop.opens and not o.ready then open = true end
   end
   local t = memory.chore
@@ -49,7 +53,7 @@ function M.pull(obs, stop, use)
   -- before that; Broggok left behind his bars.)
   local last = type(t.last) == "number" and t.last or t.at
   if t.first and lever and lever.ready and not open and type(last) == "number" and (obs.tick - last > AWAY or obs.tick < last) then
-    t = { name = stop.name, begun = obs.tick, tries = 0, walk = 0 }
+    t = { name = stop.name, begun = obs.tick, tries = 0, walk = 0, click = t.click }
     memory.chore = t
   end
   t.last = obs.tick
@@ -63,6 +67,15 @@ function M.pull(obs, stop, use)
     if type(t.burns) ~= "number" or obs.tick < t.burns or obs.in_combat then t.burns = obs.tick end
     if not stop.opens and obs.tick - t.burns >= QUIET then use.say(obs, "done: " .. stop.name) return false end
     t.first = t.first or obs.tick   -- lit before we came: the same wait for its wave, and for the door
+    if stop.opens and obs.tick - t.burns >= QUIET and type(use.fires) == "table" then
+      for _, o in ipairs(obs.objects or {}) do
+        if use.fires[o.entry] and o.entry ~= click and o.ready then
+          use.say(obs, string.format("%s burns and the way is shut: another beside it does not burn yet, that next, %.0f yards", stop.name, o.distance or 0))
+          memory.chore = { name = stop.name, begun = obs.tick, tries = 0, walk = 0, last = obs.tick, click = o.entry }
+          return true
+        end
+      end
+    end
   end
   -- One that brings a boss is pressed more than once: ten minutes from each.
   -- Not to be clicked before our own first press: somebody's wave, the same.
@@ -124,6 +137,13 @@ function M.pull(obs, stop, use)
   use.say(obs, "pressing " .. stop.name)
   wb.use_object(lever.guid)
   return true
+end
+
+-- The fires of a row, by entry.
+function M.fires(stops)
+  local all = {}
+  for _, s in ipairs(type(stops) == "table" and stops or {}) do if s.lit and s.click then all[s.click] = true end end
+  return all
 end
 
 -- The stop to begin at for stop `i`: the lever before it, when it has one.

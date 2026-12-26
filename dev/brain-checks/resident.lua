@@ -547,6 +547,34 @@ do
   switched = true
   l = wait(kind.homebody, 12)
   expect(l == 0 and asked == 0, "nor one who fishes by the clock", l .. " " .. asked)
+  -- Water by the inn and no lesson yet: fetched, then back to the inn, then the line; no errand of the day meanwhile.
+  switched, water = false, false
+  local lesson, to, real_to, kept_fishing = fish.lesson, nil, inc.travel.to, memory.fishing
+  local taught, walked = 0, 0
+  memory.fishing = { hobby = { spot = {}, able = false } }
+  fish.lesson = function(_, o) taught = taught + 1 to = o.near if taught < 5 then return true end water = true return false end
+  inc.travel.to = function(_, p, near) if p.x == INN.x and taught >= 5 and walked < 3 then walked = walked + 1 return "going" end return "there" end
+  l = wait(kind.homebody, 20)
+  expect(taught == 5 and walked == 3 and to == 900, "never learnt: the lesson and the pole are fetched, then the way back", taught .. " " .. walked .. " " .. tostring(to))
+  expect(l > 0 and sold <= 4, "then the line; the day's errands do not walk off between", l .. " " .. sold)
+  -- None to be had, and a dry inn: it waits, and the log says why and where.
+  fish.lesson = function() return false end
+  water, memory.fishing = false, { hobby = { spot = {}, able = false } }
+  wait(kind.homebody, 12)
+  local first = said
+  memory.fishing = { hobby = { none = true } }
+  wait(kind.homebody, 12)
+  expect(first and string.find(first, "no lesson or no pole, Innkeeper", 1, true) and said and string.find(said, "no water by it, Innkeeper", 1, true),
+         "not fished: the log says why and at which inn", tostring(first) .. " / " .. tostring(said))
+  memory.fishing = { hobby = { spot = {}, able = true } }
+  wait(kind.homebody, 12)
+  expect(said and string.find(said, "water by it, but not now, Innkeeper", 1, true), "able, and still not fished (an enemy near, full bags): said as that", said)
+  -- Well again half way to the teacher: the errand is left.
+  memory.fishing, taught = { hobby = { spot = {}, able = false } }, 0
+  fish.lesson = function() return true end
+  wait(kind.homebody, 8)
+  expect(stops == 1, "well again on the way to the teacher: left", stops)
+  fish.lesson, inc.travel.to, memory.fishing = lesson, real_to, kept_fishing
   fish.may, fish.hobby, fish.stop, fish.on, inc.errands.step = may, hobby, stop, on, step
   rawset(wb, "log", log)
 end
@@ -1242,6 +1270,27 @@ do
   memory.resident.converted_done = nil
   live(3)
   expect(mine().kills == 1200 and mine().at == at_first, "said twice, or after a restart: the first word stands", mine().kills)
+  -- One of a dungeon five: the same record, a parent like any other, and its party's last orders gone.
+  file = { assigned = "sfk", ordered = "sfk", shooters = { a = 1 } }
+  memory.resident.converted_done = nil
+  memory.lineage.rec.life.converted = nil
+  on_input("joined 1798310000")
+  live(3)
+  expect(mine() and mine().joined and mine().at == 1798310000 and memory.lineage.rec.life.converted == nil and not file.assigned and not file.ordered and file.shooters.a == 1,
+         "one of a dungeon five: its orders gone, what it learned stays, and it may be a parent", tostring(memory.lineage.rec.life.converted))
+  local leave, left, name = rawget(wb, "leave_party"), 0, rawget(wb, "name")
+  rawset(wb, "leave_party", function() left = left + 1 end)
+  rawset(wb, "name", "Bertok")
+  memory.shown.party = {}
+  on_input("joined 1798310000")
+  memory.shown.party = { { name = "Husdan" } }
+  on_input("joined 1798310000")
+  expect(left == 1, "it leaves its old party, if it is in one", left)
+  memory.lineage.rec.record.friends = { Husdan = 2000, Other = 3 }
+  on_input("companions 1738 Husdan Berbel Bertok")
+  local f = memory.lineage.rec.record.friends
+  expect(f.Husdan == 2000 and f.Berbel == 1738 and f.Bertok == nil and f.Other == 3, "companions of before are friends in its record, itself not", tostring(f.Berbel))
+  rawset(wb, "leave_party", leave) rawset(wb, "name", name)
   rawset(wb, "kept", kept) rawset(wb, "keep", keep) rawset(wb, "honor", honor) rawset(wb, "log", log)
   memory.shown = shown
 end
@@ -1259,9 +1308,49 @@ do
     decide(at(950000, -8890, 616, {}))
     return memory.resident and memory.resident.inn and memory.resident.inn.entry
   end
-  local got, other = first(2352), first(1464)
+  local got, other = first(2352), first(999999)
   expect(got == 2352 and other == 6740, "no name known yet: the residents' town by its number; without one, the inn near by", tostring(got) .. " " .. tostring(other))
   memory = mem
+  for k, f in pairs(old) do rawset(wb, k, f or nil) end
+end
+
+-- No way on foot to a town never lived in: the hearthstone to the old home, and from there on (Varbel, 26 Dec).
+do
+  local mem, tr, lf = memory, inc.travel, inc.life
+  local to, decide_life, old = tr.to, lf.decide, {}
+  local function put(k, f) if old[k] == nil then old[k] = rawget(wb, k) or false end rawset(wb, k, f) end
+  local hx, cool, used, walks = 1676, 0, {}, 0
+  put("home", function() return 0, hx, 1678, 121, 85 end)
+  put("cooldown", function() return cool end)
+  put("resident_use_item", function(g) used[#used + 1] = g return true, 1 end)
+  put("items", function() return { { guid = "4000000000004a4f", entry = 6948, bag = 255, slot = 23 } } end)
+  put("kept", function() return {} end)
+  put("mail_check", nil)
+  tr.to = function() walks = walks + 1 return "stuck" end
+  lf.decide = function() end
+  local tick = 970000
+  local function live(n, change, moved)
+    used, walks = {}, 0
+    memory = { resident = { inn = { entry = 2352, map = 0, x = INN.x, y = INN.y, z = INN.z, name = "Innkeeper Anderson", moved = moved }, inn_checked = 3, set_out = true } }
+    for _ = 1, n do tick = tick + 1 local o = at(tick, 1849, -2147) if change then change(o) end decide(o) end
+  end
+  live(30)
+  expect(#used == 1 and walks == 1, "no way to the new town: the stone, once, and still while it is cast", #used .. " " .. walks)
+  for _ = 1, 40 do tick = tick + 1 decide(at(tick, 1676, 1678)) end
+  expect(#used == 1 and walks > 1, "set down at the old home: the way is asked again, no second stone there", #used .. " " .. walks)
+  live(5, function(o) o.in_combat = true end)
+  expect(#used == 0, "not in a fight", #used)
+  live(5, function() memory.resident.home_done = true end)
+  expect(#used == 1, "one who gave the first walk up (home_done), and was never bound there: the stone too", #used)
+  cool = 900 live(5) cool = 0
+  expect(#used == 0, "not while the stone is cold", #used)
+  live(5, nil, 5)
+  expect(#used == 0, "one who moved house does not go back to where it left", #used)
+  hx = 1849 + 100
+  put("home", function() return 0, hx, -2147, 60, 85 end)
+  live(5)
+  expect(#used == 0, "the old home is here: nothing gained by the stone", #used)
+  tr.to, lf.decide, memory = to, decide_life, mem
   for k, f in pairs(old) do rawset(wb, k, f or nil) end
 end
 
@@ -1311,6 +1400,13 @@ do
   calls = 0
   live(8, STORM.x + 300, STORM.y)
   expect(toward(INN) and calls == 0, "and not again on the way", calls)
+  -- The town's own inn is the nearest: its mail waits for the homecoming (Varbel, 26 Dec: "to Innkeeper Shay first").
+  local both = wb.services
+  rawset(wb, "services", function(f) return f == 0x10000 and { { entry = 2352, x = INN.x, y = INN.y, z = INN.z, distance = 1999 } } or {} end)
+  memory, waits, calls, busy = {}, true, 0, 0
+  live(16, INN.x + 2000, INN.y)
+  expect(not memory.resident.mail_at and memory.resident.set_out, "the nearest inn is the town's own: straight home", tostring(memory.resident.mail_at))
+  rawset(wb, "services", both)
   memory, waits, calls, busy = {}, false, 0, 0
   live(16, -8950, 132)
   expect(memory.resident.set_out and toward(INN) and not toward(STORM), "no mail: no way to a mailbox")
@@ -1342,6 +1438,153 @@ do
   end
   got = { kept_cave(nil), kept_cave(true) }
   expect(got[1] == 7733 and got[2] == 18542, "a town chosen by the older rule and never reached: chosen afresh; one lived in stays", table.concat(got, " "))
+  -- The draenei's isles, to one of 49: all of it grey, so no town there; the boat, and a town where it lands. The boat
+  -- itself is played (ride.lua has checks of its own): this proves when it is asked for and what comes after.
+  do
+    local ride = include("ride")
+    local step, state, rides, resting = ride.step, "going", 0, ride.resting
+    ride.step = function(_, route) rides = rides + 1 return state end
+    for _, k in ipairs({ "transports", "board", "alight" }) do put(k, function() return {} end) end
+    put("riding", function() return state == "riding" and "1f" or nil end)
+    local isle = { entry = 17553, x = -2059, y = -11897, z = 46, distance = 2600 }
+    -- The isles share their map with Outland: a town there, far above us, as the client answers (Valgor, 26 Dec).
+    local hold = { entry = 16826, x = -708, y = 2740, z = 94, distance = 17000 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { isle, hold } or {} end)
+    ground = { [-2059] = { 9, 20 }, [-708] = { 58, 62 } }
+    local function on(n, level, map, f)
+      rides = 0
+      live(n, -3961, -13931, function(o) o.map, o.level, o.race = map, level, 11 if f then f(o) end end)
+      return memory.resident.inn and memory.resident.inn.entry
+    end
+    memory = {}
+    local a = on(3, 18, 530)
+    expect(a == 17553 and rides == 0, "18 on the draenei's isles: a town there, no boat", tostring(a) .. " " .. rides)
+    memory = {}
+    a = on(5, 49, 530)
+    expect(a == nil and rides == 4 and memory.resident.off and memory.resident.off.to.map == 1, "49: all grey: no town there, to the boat", tostring(a) .. " " .. rides)
+    a = on(3, 49, 530, function(o) o.in_combat = true end)
+    expect(rides == 0 and a == nil, "in a fight: life.lua's", rides)
+    state = "riding"
+    a = on(3, 49, 1, function(o) o.in_combat = true end)
+    expect(rides == 3 and a == nil, "aboard, the far map already: still the boat's, no town asked for", tostring(a) .. " " .. rides)
+    state = "there"
+    ground = { [-7158] = { 40, 45 } }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { TANARIS } or {} end)
+    a = on(2, 49, 1)
+    expect(a == 7733 and rides == 1, "landed: the town by level there", tostring(a) .. " " .. rides)
+    -- No way to the pier: no town for beginners after all, and the boat again after its rest.
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { isle, hold } or {} end)
+    ground, state, memory = { [-2059] = { 9, 20 }, [-708] = { 58, 62 } }, "going", {}
+    memory = { resident = { inn = { entry = 17553, map = 530, x = isle.x, y = isle.y, z = isle.z, name = "Innkeeper" }, home_done = true, bound = true, inn_checked = 3 } }
+    put("kept", function() return { resident = { converted = { at = 1 } } } end)
+    a = on(3, 49, 530)
+    expect(a == nil and rides >= 1, "settled there by the older rule: it goes too", tostring(a) .. " " .. rides)
+    memory = { resident = { inn = { entry = 17553, map = 530, x = isle.x, y = isle.y, z = isle.z, name = "Innkeeper" }, home_done = true, bound = true, inn_checked = 3 } }
+    a = on(3, 18, 530)
+    expect(a == 17553 and rides == 0, "one of 18 stays", tostring(a) .. " " .. rides)
+    put("kept", function() return {} end)
+    state, memory = "failed", {}
+    local tired = false
+    ride.resting = function() return tired end
+    on(1, 49, 530) tired = true
+    a = on(5, 49, 530)
+    local during = rides
+    tired, state = false, "going"
+    local b = on(3, 49, 530)
+    expect(a == nil and b == nil and during <= 1 and rides >= 2, "refused: waits its rest out, then the boat again", during .. " " .. rides)
+    ride.step, ride.resting = step, resting
+    -- A town by level that nobody walks to: the ship off the tree, then the next best town.
+    local FEATHER = { entry = 7736, x = -4382, y = 3289, z = 14, distance = 14000 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { TANARIS, FEATHER } or {} end)
+    ground = { [-7158] = { 40, 43 }, [-4382] = { 42, 49 } }
+    put("riding", function() return nil end)
+    local sail, ships, afloat = tr.sail, 0, true
+    tr.sail = function() if afloat then ships = ships + 1 end return afloat end
+    local function tree(n) live(n, 9800, 977, function(o) o.map, o.level, o.race = 1, 49, 4 end) return memory.resident.inn and memory.resident.inn.entry end
+    memory = { resident = { set_out = true } }
+    a = tree(4)
+    expect(a == 7733 and ships >= 3, "on Teldrassil, the town on the mainland: the ship", tostring(a) .. " " .. ships)
+    afloat = false
+    local how = tr.to
+    tr.to = function() return "stuck" end
+    tree(1) a = tree(2)
+    expect(a == 7736 and memory.resident.wait, "no way to it: the next best town; no way there either: ten minutes, not a round each tick", tostring(a))
+    tr.to, tr.sail = how, sail
+    -- By quests, from the published data itself (town_quests.lua): Southshore has none at 49, Aerie Peak eleven.
+    local SOUTH, PEAK = { entry = 2352, x = -857, y = -570, z = 11, distance = 300 }, { entry = 7744, x = 399, y = -2119, z = 131, distance = 2000 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { SOUTH, PEAK } or {} end)
+    ground = {}
+    local function lives(level, came, new)
+      put("kept", function() return { resident = { converted = came and { at = 1 } or nil } } end)
+      memory = { resident = { set_out = true, inn_checked = 6, home_done = true, bound = true, arrived = 5,
+                              inn = not new and { entry = 2352, map = 0, x = SOUTH.x, y = SOUTH.y, z = SOUTH.z, name = "Innkeeper Anderson" } or nil } }
+      live(3, -1081, -398, function(o) o.map, o.level, o.race = 0, level, 1 end)
+      return memory.resident.inn and memory.resident.inn.entry
+    end
+    lives(49, true)
+    expect(memory.resident.arrived == nil and not memory.resident.home_done, "and the new town is looked round on arrival", tostring(memory.resident.arrived))
+    got = { lives(49, true), lives(49, false), lives(35, true), lives(49, true, true), lives(35, true, true) }
+    expect(got[1] == 7744, "came later, 49, in Southshore: not a quest there, so Aerie Peak", tostring(got[1]))
+    expect(got[2] == 2352, "one of the first residents stays, whatever its level", tostring(got[2]))
+    expect(got[3] == 2352, "came later, 35: Southshore has quests: it stays", tostring(got[3]))
+    -- Forty-five: Southshore four by the data, Aerie Peak twelve. It goes only after a whole stretch of questing with none done.
+    local function stretches(kind, done_after, held)
+      local log = {}
+      for n = 1, held or 4 do log[n] = { id = 900000 + n, objectives = {} } end
+      lives(45, true)
+      local first, rec, seen = memory.resident.inn.entry, { quests = 3 }, {}
+      memory.lineage = { rec = { record = rec } }
+      for n = 1, 3 do
+        if n == 3 then rec.quests = done_after end
+        memory.resident.days = { n = n, kind = kind, since = 0, till = 1e9, want = 1, matches = 0, asked = 0 }
+        live(1, -1081, -398, function(o) o.map, o.level, o.race, o.quests = 0, 45, 1, log end)      -- one tick: with no battleground days.lua goes over to questing at once
+        seen[n] = memory.resident.inn and memory.resident.inn.entry
+      end
+      return first, seen[2], seen[3]
+    end
+    local a, b, c = stretches("quest", 3)
+    expect(a == 2352 and b == 2352 and c == 7744, "a whole stretch and no quest done, more elsewhere: there", tostring(b) .. " " .. tostring(c))
+    a, b, c = stretches("quest", 4)
+    expect(c == 2352, "one done: it stays", tostring(c))
+    a, b, c = stretches("bg", 3)
+    expect(c == 2352, "a stretch of battlegrounds says nothing of the town", tostring(c))
+    a, b, c = stretches("quest", 3, 3)
+    expect(c == 2352, "none done, but four to be had here and three in the log: not the town's fault, it stays", tostring(c))
+    expect(got[4] == 7744 and got[5] == 2352, "a first town: the one with the most quests for the level", tostring(got[4]) .. " " .. tostring(got[5]))
+    -- Gadgetzan is nobody's side: the client does not call its innkeeper a friend, and the enemy's neither (26 Dec).
+    put("friendly", function(f) return f == 80 end)
+    put("kept", function() return { resident = { converted = { at = 1 } } } end)
+    local GOBLIN, ISLE = { entry = 7733, x = -7158, y = -3841, z = 9, distance = 9000, faction = 474 }, { entry = 7736, x = -4382, y = 3289, z = 14, distance = 6000, faction = 80 }
+    local ENEMY = { entry = 7737, x = -4460, y = 243, z = 39, distance = 5000, faction = 85 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { ENEMY, ISLE, GOBLIN } or {} end)
+    memory = { resident = { set_out = true } }
+    local function south(n) live(n, 929, 804, function(o) o.map, o.level, o.race = 1, 49, 11 end) return memory.resident.inn and memory.resident.inn.entry end
+    a = south(2)
+    memory.resident.inn_checked, memory.resident.home_done = nil, true
+    local b = south(2)
+    expect(a == 7733 and b == 7733, "a neutral town takes us in, and is kept; the enemy's with more quests is not asked", tostring(a) .. " " .. tostring(b))
+    -- A blood elf of 50 in Quel'Thalas: one quest, grey ground: by the orb. life.lua's step is played (dev/brain-checks/orb.lua has it).
+    put("friendly", function() return true end)
+    local JOVIA = { entry = 17630, x = 9566, y = -7223, z = 16, distance = 500, faction = 1604 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { JOVIA, hold } or {} end)
+    ground = { [9566] = { 5, 7 }, [-708] = { 58, 62 } }
+    local orb, steps, works = inc.life.leave_by_orb, 0, true
+    inc.life.leave_by_orb = function() steps = steps + 1 return works end
+    local function silver(n, map, y) live(n, 9411, y or -6822, function(o) o.map, o.level, o.race = map, 50, 10 end) return memory.resident.inn and memory.resident.inn.entry end
+    memory = { resident = { set_out = true, inn = { entry = 17630, map = 530, x = 9566, y = -7223, z = 16, name = "Innkeeper Jovia", faction = 1604 }, home_done = true, bound = true, inn_checked = 5 } }
+    a = silver(4, 530)
+    expect(a == nil and steps >= 2 and memory.resident.off and memory.resident.off.orb, "50 in Quel'Thalas: by the orb, one quest or none", tostring(a) .. " " .. steps)
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { { entry = 2388, x = -5, y = -942, z = 57, distance = 3000, faction = 68 } } or {} end)
+    a = silver(2, 0, 346)
+    expect(a == 2388 and not memory.resident.off, "in the Undercity's ruins: a town there", tostring(a))
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { JOVIA } or {} end)
+    works, memory = false, { resident = { set_out = true } }
+    a = silver(60, 530)
+    expect(a == nil and memory.resident.off_failed and ride.resting({ tick = memory.ride.failed_till - 10 }), "the orb out of reach: half an hour's rest, then again", tostring(a))
+    inc.life.leave_by_orb = orb
+    put("friendly", nil)
+    put("kept", function() return {} end)
+  end
   memory = mem
   er.step, tr.to, inc.life.decide, inc.watch.step = was.step, was.to, was.decide, was.watch
   for _, k in ipairs({ "services", "creature", "friendly", "kept", "mail_check", "mail_waiting", "ground_levels", "home" }) do rawset(wb, k, nil) end

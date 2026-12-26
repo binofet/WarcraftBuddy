@@ -39,6 +39,7 @@ local function base(extra)
   for k in pairs(inc) do inc[k] = nil end
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  include("callers")[9045] = { name = "Scarshield Acolyte", how = "summoned" }   -- a caller for the scenes: none of ours has met one
   on_input("instance gnomer")
   memory.woke, memory.inside = "used", true
 end
@@ -412,6 +413,21 @@ memory.run.callers = { [6226] = true }
 decide(o)
 expect(memory.target == KB and has("kill order: Leprous Machinesmith now, not Leprous Defender at 100%: it calls for help"),
        "a caller in the fight when ours is none: the head changes, said", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+-- K2a. Another that mends its own (menders.lua; the Cathedral, 2026-12-26 15:26): the head changes, and says why.
+for _, m in ipairs({ { 900, true, "ours at full health" }, { 300, false, "ours at a third: finished first" } }) do
+  base()
+  kept = { menders = { ["4303"] = { name = "Scarlet Abbot", spell = 6064 } } }
+  local ours = foe(KA, 6223, "Leprous Defender", 4, 0, { health = m[1] })
+  fight({ ours, foe(KB, 4303, "Scarlet Abbot", 6, 0) }, 20, { target = KA })
+  expect((memory.target == KB) == m[2] and (has("kill order: Scarlet Abbot now, not Leprous Defender at 100%: it mends the others") ~= nil) == m[2],
+         "one that mends the others, " .. m[3], tostring(memory.target) .. " | " .. table.concat(said, " | "))
+end
+base()
+kept = { menders = { ["4303"] = { name = "Scarlet Abbot", spell = 6064 } } }
+fight({ foe(KA, 6223, "Leprous Defender", 3, 0), foe(KB, 4303, "Scarlet Abbot", 8, 0) }, 20)
+expect(memory.target == KB, "no target yet: the one that mends first", tostring(memory.target))
+base()
+kept = nil
 -- K2b. The same caller 33 yards off, ours beside us: ours stays, and nothing flips.
 base()
 memory.run = nil
@@ -563,4 +579,75 @@ expect(has("on caller Shadowmoon Summoner, calling"), "its call: stopped", table
 once({ casting_spell = 133, cast_remaining = 1.2 }, 4)
 expect(not has("on caller Shadowmoon Summoner"), "its Fireball: no stop kept for a call is spent", table.concat(said, " | "))
 expect(include("instances").instances.bf.calls_once[17395], "the Blood Furnace's row says so")
+-- L. One whose death takes the others along (Archaedas and his Vault Warders,
+--    Uldaman, dga, 2026-12-26 12:00:51: 6,524 damage on the Warders, he left at 7,554).
+local LORD, W1, W2, SMALL = "f130000abc0000b1", "f1300027880000b2", "f1300027880000b3", "f130001c8d0000b4"
+local function there() base() include("instances").instances.gnomer.last_blow = include("instances").instances.ulda.last_blow end   -- the scenes play in Gnomeregan
+local function lord(health, x) return foe(LORD, 2748, "Archaedas", x or 4, 0, { health = health, max_health = 22860 }) end
+local function warder(g, y, health) return foe(g, 10120, "Vault Warder", 3, y, { health = health or 5836, max_health = 5836 }) end
+there()
+fight({ lord(8000), warder(W1, 1), warder(W2, -1) }, 20, { target = W1 })
+expect(memory.target == LORD and has("kill order: Archaedas now, not Vault Warder at 100%: at its death no more are woken"), "he at 8,000, two Warders at 5,836: him",
+       tostring(memory.target) .. " | " .. table.concat(said, " | "))
+there()
+fight({ lord(8000), warder(W1, 1), warder(W2, -1) }, 20, {})
+expect(memory.target == LORD, "nobody chosen yet: him too", tostring(memory.target))
+there()
+fight({ lord(8000), warder(W1, 1), warder(W2, -1), foe(SMALL, 7309, "Earthen Custodian", 3, 3, { health = 349, max_health = 349 }) }, 20, { target = LORD })
+expect(memory.target == SMALL, "a Custodian of 349 comes: it first", tostring(memory.target))
+there()
+fight({ lord(8000), warder(W1, 1, 1500), warder(W2, -1) }, 20, { target = W1 })
+expect(memory.target == W1 and not has("kill order:"), "the Warder we are on nearly down: to its end", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+there()
+fight({ lord(900), warder(W1, 1, 1500), foe(SMALL, 7309, "Earthen Custodian", 3, 3, { health = 349, max_health = 349 }) }, 20, { target = LORD })
+expect(memory.target == LORD, "he at 900 of 22,860: him, even before a Custodian", tostring(memory.target))
+there()
+fight({ lord(8000, 32), warder(W1, 1) }, 20, { target = W1 })
+expect(memory.target == W1, "he 32 yards off, the Warder beside us: the Warder", tostring(memory.target))
+base()
+fight({ lord(8000), warder(W1, 1), warder(W2, -1) }, 20, { target = W1 })
+expect(memory.target == W1, "a dungeon whose row does not say it: the usual order", tostring(memory.target))
+base()
+include("instances").instances.gnomer.last_blow = "x"
+fight({ lord(8000), warder(W1, 1) }, 20, { target = W1 })
+expect(memory.target == W1, "a row of another shape: no error", tostring(memory.target))
+-- R. Who runs off when low, by what is seen (ran_off.lua): near one of us
+--    under 30%, then 15 yards from all of us: known at once, and kept.
+local RUNNER = "f1300007ac0000c1"
+local function step(list, tick)
+  for _, u in ipairs(list) do include("ran_off").see({ tick = tick }, u, u.distance, include("instances").instances.gnomer, function(_, t) said[#said + 1] = t end) end
+end
+local function runner(x, health, entry) return foe(RUNNER, entry or 6223, "Leprous Defender", x, 0, { health = health }) end
+base()
+kept = nil
+step({ runner(3, 200) }, 100) step({ runner(12, 180) }, 104)
+expect(not include("ran_off").known(6223), "12 yards off: not yet", "known")
+step({ runner(16, 180) }, 108)
+expect(include("ran_off").known(6223) and kept and kept.ran_off and kept.ran_off["6223"] and has("learned: Leprous Defender (entry 6223) runs off when low"),
+       "16 yards off at 20%: learned, kept, said", table.concat(said, " | "))
+local before = kept
+base()
+kept = before
+fight({ foe(KA, 5558, "Gnome Mage", 6, 0), foe(KB, 6223, "Leprous Defender", 8, 0, { health = 200 }) }, 20, { target = KA })
+expect(memory.target == KB and has("it runs for help at low health"), "after a restart it is known still: the one at 22% is finished first", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+base()
+kept = nil
+step({ runner(20, 200) }, 100) step({ runner(25, 100) }, 104)
+expect(not include("ran_off").known(6223), "never near one of us when low (one that shoots): not learned", "known")
+step({ runner(3, 200) }, 200) step({ runner(5, 700) }, 204) step({ runner(18, 700) }, 208)
+expect(not include("ran_off").known(6223), "healed again before it went: not learned", "known")
+step({ runner(3, 200, 7800) }, 300) step({ runner(18, 200, 7800) }, 304)
+expect(not include("ran_off").known(7800), "a boss of the row: not learned", "known")
+kept = { ran_off = "x" }
+base()
+local fine, err = pcall(step, { runner(3, 200) }, 400)
+expect(fine and not include("ran_off").known(6223), "kept of another shape: no error", err)
+kept = nil
+-- What the table says is what ours have seen: nothing that only a script names.
+base()
+local t = include("callers")
+local odd = {}
+for e, c in pairs(t) do if type(c) ~= "table" or not c.name or not (c.how == "ran off" or c.how == "summoned" or c.how == "summons") then odd[#odd + 1] = e end end
+expect(#odd == 0 and t[7849].how == "summons" and t[622].how == "summoned" and t[4291].how == "ran off" and not t[4279] and not t[1706],
+       "the table: the Alert System, an Engineer, a Diviner; not Odo, not a Prisoner who never ran", table.concat(odd, ","))
 if bad > 0 then error("failed: " .. bad) end

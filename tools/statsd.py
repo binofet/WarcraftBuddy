@@ -9,7 +9,8 @@ small JSON files for the statistics page (tools/stats_site).
 
 DIR (default local/stats) gets stats.db and site/ (the page from tools/stats_site, and data/*.json).
 Reads only: the group logs in local/run (each followed from where the last pass stopped), the
-rosters (names and sides only), and one `wb discover` and one `docker stats` per minute. No ctl calls.
+rosters (names and sides only), and one `wb discover` and one `docker stats` per minute. Its only ctl calls are
+those of tools/rankings.py, four short ones for each battleground fighter every fifteen minutes.
 
 Time. Log lines carry a time of day and no date: every line is dated by counting midnights
 back from the file's last write. Lines of the dungeon and raid policies also carry the
@@ -762,11 +763,27 @@ class Collector:
                 r['stats'] = {k: (float(v) if re.match(r'^-?[\d.]+$', v) else v) for k, v in f.items()}
                 out.append(r); cur.pop(key)
         out += [r for r in cur.values()]
+        if src == 'dg': self.missed_deaths(out)
         for r in out:
             r.pop('open', None)
             if src == 'raid' and r['instance']:       # the log shortens some names ("Molten")
                 r['instance'] = next((full for full in RAIDS if full.startswith(r['instance'])), r['instance'])
         return sorted(out, key=lambda r: r['start'])
+
+    def missed_deaths(self, runs):
+        """A leader counts the deaths it sees. One who stood up at once by a soulstone was missed, and the run said deaths=0.
+        Everybody logs a line of their own when they die, so a run has at least as many deaths as its party wrote.
+        Only for the groups that are one party each: among the newcomers no line says whose party somebody was in."""
+        died = collections.defaultdict(list)
+        for grp, ts in self.db.execute("select grp, ts from ev where src='dg' and kind='dead' and (name='' or name like ':%')"):
+            if GROUPS.get(grp, ('', ''))[1] == 'dungeon': died[grp].append(ts)
+        later = {}
+        for r in sorted((r for r in runs if r['instance'] and r['grp'] in died), key=lambda r: -r['start']):
+            until = r['end'] + 1 if r.get('end') else later.get(r['grp'], float('inf'))      # the end is kept in whole seconds
+            later[r['grp']] = r['start']
+            n = sum(1 for ts in died[r['grp']] if r['start'] <= ts < until)
+            r['dead'] = max(r['dead'], n)
+            if 'stats' in r: r['stats']['deaths'] = max(float(r['stats'].get('deaths', 0) or 0), float(n))
 
     def boss_fights(self, raids):
         """Per boss and raid leader: tries, kills, first kill and best kill.
@@ -940,8 +957,11 @@ class Collector:
 
     # ---- main -------------------------------------------------------------------------------------------------
     def page(self):
-        """Copies the page's own files beside the data, when they are newer."""
-        src = HERE + 'stats_site/'; dst = self.data + 'site/'
+        """Copies the page's own files beside the data, when they are newer: the statistics page, and the rankings below it."""
+        for sub in ('', 'rankings/'): self.copy_page(HERE + 'stats_site/' + sub, self.data + 'site/' + sub)
+
+    def copy_page(self, src, dst):
+        os.makedirs(dst, exist_ok=True)
         for f in os.listdir(src):
             a, b = src + f, dst + f
             if os.path.isfile(a) and f != 'index.html' and (not os.path.exists(b) or os.path.getmtime(a) > os.path.getmtime(b)): shutil.copy2(a, b)
@@ -958,6 +978,11 @@ class Collector:
         try: subprocess.run([self.publish, self.data + 'site', what], timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError): pass
 
+    def rankings(self):
+        """Every fifteen minutes everybody who fights in battlegrounds is asked for their honor and kills. A failed reading leaves the last one."""
+        try: subprocess.run([sys.executable, HERE + 'rankings.py', '--data', self.data], timeout=50, stdout=subprocess.DEVNULL, env=dict(os.environ, WB_ROOT=ROOT))
+        except (OSError, subprocess.SubprocessError): pass
+
     def loop(self, once):
         self.find_epoch0()
         n = 0
@@ -966,6 +991,7 @@ class Collector:
             self.follow()
             extra = self.sample(with_latency=False)   # the client's figure is not network latency: see latency()
             self.write_live(extra)
+            if n % 15 == 0: self.rankings()
             if n % 5 == 0: self.page(); self.write_history()
             self.send('all' if n % 5 == 0 else 'live')
             if n % 30 == 0: self.find_epoch0()

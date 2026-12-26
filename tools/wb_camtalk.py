@@ -29,7 +29,7 @@ camtalk.json (keep it under local/: it names endpoints and paths):
 The switch: while <home>/off exists nobody talks; <home>/<name, lower case>.off silences one.
 Standard library only.
 """
-import json, os, random, re, struct, subprocess, sys, threading, time, urllib.request
+import collections, json, os, random, re, struct, subprocess, sys, threading, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -79,9 +79,15 @@ SPARKS = {
     'dream': 'something you want, or would rather be doing',
     'opinion': 'an opinion nobody asked for, set off by something here',
     'odd': 'an odd small thought that has just come to you',
+    'joke': 'a joke, made up by you this moment out of something here; not one anybody has heard before',
+    'wonder': 'something in the world you have never understood, as a question',
+    'memory': 'one small memory of home or of when you were young',
+    'supper': 'what you would give for a proper meal, or what you ate instead',
+    'trade': 'a trick of your calling that you are proud of, or never got right',
     'find': 'something you have just picked up',
     'purse': 'your purse, your bags or what things cost',
     'company': 'whoever is with you: a tease, thanks, a question to them',
+    'rumour': 'the talk going round (the fact that begins with "Folk say"): what you make of it, what you would do, whether you believe it',
     'fight': 'the fight you are in, in a few words, between blows',
     'match': 'the battle going on around you, short, to your side',
     'first': 'the world, seen for the very first time: one thing in it that surprises you',
@@ -91,6 +97,12 @@ SPARKS = {
     'back': 'one thing from your life as you look back on it',
     'goodbye': 'goodbye: your last words, to the world or to whoever hears them',
 }
+ONLY = {'purse': 'Your purse:', 'quest': 'Among your errands:'}   # told when it is the subject and not else: told each time, one line in five
+# was about gold (543 of 2,733 on 26 December), though it was the subject of one in fifty
+SMALL = set('''about after again against ain't alone always another anybody anything around away back because been before behind being best better between both can't come could couldn't didn't doesn't
+don't down each else enough even ever every everything from give going gone good have haven't here here's into isn't it's itself just keep know last least less like little long look looks made make makes maybe
+might more most much must need never next nobody nothing once only other over people same seen should since some somebody someone something still such take tell than that that's their them then there there's these they
+they're thing things think this those though through time together under until very want wants well were what what's when where which while whole will with without won't would wouldn't your you're yourself'''.split())
 TURNS = {'birth': ('first', 'parents', 'road'), 'death': ('thanks', 'back')}
 LAST_WORDS = 15     # seconds before the moment of a farewell, and
 STANDS = 45         # after it, in silence: both from the farewell as it is planned (it waves 105 s into its 120 s of notice, and stands 45 s)
@@ -250,6 +262,7 @@ class Mind:
         self.news, self.was = [], None           # (when, what) seen to happen since the camera came
         self.seen_loot = None
         self.facts, self.who, self.now = [], {}, {}
+        self.heard = None                        # what goes round, for a line about it
         self.turn = None                         # its birth or its farewell, while that lasts
         self.record = record_of(os.path.join(show.cfg.get('kept') or '', name.lower() + '.lua'))
 
@@ -418,13 +431,17 @@ class Mind:
             can = [s for s in TURNS[self.turn['event']] if s != 'parents' or 'Your parents' in ' '.join(self.facts)]
             return min(can, key=lambda s: (self.used.count(s), rng.random()))
         if self.kind() == BATTLEGROUND:
-            can = {'match': 5, 'fight': 3 if n['fight'] else 0, 'body': 1, 'odd': 1, 'opinion': 1, 'life': 1 if life else 0}
+            can = {'match': 5, 'fight': 3 if n['fight'] else 0, 'body': 1, 'odd': 1, 'opinion': 1, 'joke': 1, 'life': 1 if life else 0}
         elif n['fight']:
             can = {'fight': 4, 'foe': 3, 'opinion': 1, 'odd': 1}
         else:
             t = ' '.join(self.facts)
             can = {'quest': 3 if 'errands' in t else 0, 'foe': 2 if 'killed' in t or 'Near you' in t else 0, 'place': 3, 'body': 2, 'life': 3 if life else 0, 'dream': 2, 'opinion': 2, 'odd': 2,
+                   'joke': 2, 'wonder': 2, 'memory': 2, 'supper': 1, 'trade': 1,
                    'purse': 1, 'company': 5 if self.mates else 0}
+            rumours = self.show.rumours()
+            if rumours:
+                can['rumour'], self.heard = rumours[0], 'Folk say ' + rng.choice(rumours[1])
         for s in self.used[-4:]:
             can[s] = 0
         left = [s for s in can if can[s]] or ['odd']
@@ -448,7 +465,9 @@ class Mind:
         if self.turn:
             rules += {'birth': '\nYou are new to everything. No memories, no past, no home before this one; wonder, plans and wrong guesses.',
                       'death': '\nThese are your last words in this world, and you are at peace with it. Warm and plain, a smile is welcome. No fear, no pain, no bitterness, no wish to die, and no reason why.'}[self.turn['event']]
-        facts = [w for w in self.facts] + (life if spark == 'life' or self.turn and self.turn['event'] == 'death' else [])
+        facts = [w for w in self.facts if not any(w.startswith(start) and spark != of for of, start in ONLY.items())] + (life if spark == 'life' or self.turn and self.turn['event'] == 'death' else [])
+        heard = [self.heard] if spark == 'rumour' and self.heard else []
+        facts += heard
         user = 'How things are:\n%s\n' % '\n'.join('- ' + f for f in facts)
         if news:
             user += 'Just now: %s\n' % ' '.join(news)
@@ -457,6 +476,9 @@ class Mind:
         old = sorted({' '.join(t.split()[:2]) for t in self.show.said[-14:]})   # how they began and no more: another's foes were taken for one's own
         if old:
             user += '\nDo not begin with any of these: %s.\n' % ' / '.join(old)
+        worn = [w for w in self.show.worn_words() if w not in ' '.join(heard).lower()]
+        if worn:
+            user += '\nTalked to death lately, so leave these and what they stand for alone: %s.\n' % ', '.join(worn)
         if answer:
             user += '\n%s just said: %s\nAnswer in one line: tease, agree, argue or wander off the subject. Do not repeat the words.' % answer['said']
         elif news:
@@ -467,6 +489,21 @@ class Mind:
 
 
 class Show:
+    def worn_words(self):
+        """The eight words most lines of the last sixty have in common, if at least three do; small words don't count."""
+        lines = collections.Counter(w for t in self.said[-60:] for w in set(re.findall(r"[a-z][a-z']{3,}", t.lower())) if w not in SMALL)
+        return [w for w, c in lines.most_common(8) if c >= 3]
+
+    def rumours(self):
+        """(how often, what goes round) from rumours.json, read anew each time: {"weight": 3, "heard": ["there will be ..."]}. None: no talk going round.
+        The weight stands beside those of the other subjects, some 25 in all."""
+        try:
+            v = json.load(open(os.path.join(self.cfg['home'], 'rumours.json')))
+            heard = [str(x) for x in v['heard'] if x]
+            return (float(v['weight']), heard) if heard and float(v['weight']) > 0 else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
     def __init__(self, cfg, areas=None):
         self.cfg, self.lock = cfg, threading.Lock()
         self.areas = areas_of(cfg.get('dbc')) if areas is None else areas

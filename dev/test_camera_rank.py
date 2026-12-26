@@ -31,7 +31,7 @@ assert plain["soon"] == [] and c.show(lists, soon=["Eve"])["soon"] == ["Eve"]
 assert all(0 < r["weight"] <= 100 for r in first["shares"])         # the stream refuses the whole list otherwise
 print("all checks pass")
 
-# What a person announces: in its time only, the policy's own word first, an odd file changes nothing.
+# What a person announces: in its time only, the stronger of it and the policy's own word, an odd file changes nothing.
 import json, tempfile
 with tempfile.TemporaryDirectory() as d:
     f = os.path.join(d, "events.json")
@@ -40,8 +40,11 @@ with tempfile.TemporaryDirectory() as d:
         rows = [dict(character="Ann"), dict(character="Bob", show="fishing"), dict(character="Cid"), dict(character="Dan")]
         c.announce(rows, path, at)
         return [r.get("show") for r in rows]
-    assert told(15) == ["journey", "fishing", "nonsense", None]      # a kind nobody named before is worth a look too (SHOWN_OTHER)
-    assert told(5) == told(20) == [None, "fishing", "nonsense", None]
+    assert told(15) == ["journey", "journey", "nonsense", None]      # a kind nobody named before is worth a look too (SHOWN_OTHER)
+    assert told(5) == [None, "journey", "nonsense", None] and told(20) == [None, "fishing", "nonsense", None]
+    farewell = [dict(character="Bob", show="farewell")]
+    c.announce(farewell, f, 15)
+    assert farewell[0]["show"] == "farewell"                          # nothing a person announces hides a farewell
     assert told(15, "") == told(15, f + "x") == [None, "fishing", None, None]
 assert c.rare({"Ann": row("journey"), "Bob": row("fishing")}, {}) == ["Bob"] and c.rare({"Ann": row("journey")}, {}) == ["Ann"]
 
@@ -79,3 +82,36 @@ c.SOON = 0
 r.choose(rows, 1000)
 assert r.soon == []
 print("next ones pass")
+
+# A shot that somebody asked for has a length of its own; other rare ones get the stream's.
+by = {n: (dict(character=n, show=kind), c.SHOWN[kind], "Dungeons") for n, kind in (("Ann", "feature"), ("Bob", "fishing"))}
+top = lambda **k: c.show({}, by=by, **k)["shares"][0]
+assert top(first=["Ann"])["hold"] == {"Ann": 45} and top(held=["Ann", "Bob"])["hold"] == {"Ann": 45}
+assert "hold" not in top(first=["Bob"])
+print("lengths pass")
+
+# Quiet work has a share of its own: it never won against those on the road. What is rare stays where it was.
+def soul(name, guid, **more):
+    return dict(dict(character=name, guid=guid, map=0, position=[guid * 900.0, 0, 0], session="s", scene="x%d" % guid, scene_kind="", health=9, max_health=9,
+                     in_combat="no", units_in_view=30, players_in_view=6), **more)
+crowd = [soul("Walker%d" % i, 100 + i) for i in range(20)]
+work = [soul("Herb", 1, show="herbs"), soul("Skin", 2, show="skinning"), soul("Cook", 3, show="crafting"), soul("Ale", 4, show="tavern"), soul("Angler", 5, show="fishing")]
+r = c.Rank()
+for t in range(0, 90, 3):
+    for w in crowd:
+        w["position"] = [w["position"][0] + 20, 0, 0]
+    r.learn(crowd + work, 1000.0 + t)
+lists, by = r.choose(crowd + work, 1090.0)
+assert set(lists["At work"]) == {"Herb", "Skin", "Cook", "Ale"} and by["Angler"][2] == "Out in the world", lists
+assert len(lists["Out in the world"]) == c.SHARES["Out in the world"][1]      # and nobody on the road lost a place
+print("quiet work passes")
+
+
+# Whoever turns to and fro is not shown; one that says nothing, or little, is.
+said = []
+rows = [{"character": "Spinner", "about_turns_10s": 40}, {"character": "Fighter", "about_turns_10s": 8}, {"character": "Old"},
+        {"character": "Odd", "about_turns_10s": "many"}]
+kept = [r["character"] for r in c.steady(rows, told=lambda *a, **k: said.append(a))]
+assert kept == ["Fighter", "Old", "Odd"], kept
+assert len(said) == 1 and "Spinner" in said[0], said
+print("ok   a spinning character is left out and named")

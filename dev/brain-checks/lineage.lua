@@ -89,6 +89,23 @@ run(lineage, 2)
 r = lineage.record().record
 expect(r.deaths.player == 1 and r.rivals.Rival == 1, "a player who was hurting us takes the death, and is a rival", r.deaths.player)
 
+-- On a way meant to be died on: apart, and nothing else of the record moves.
+do
+  local cells, dry = 0, r.dry and r.dry.deaths
+  for _, n in pairs(r.died_at) do cells = cells + n end
+  local creature, player, rival = r.deaths.creature, r.deaths.player, r.rivals.Rival
+  memory.enemy_ground = { deaths = 0 }
+  run(lineage, 1, { units = { foe } })
+  run(lineage, 1, { dead = true })
+  run(lineage, 2)
+  memory.enemy_ground = nil
+  r = lineage.record().record
+  local after = 0
+  for _, n in pairs(r.died_at) do after = after + n end
+  expect(r.deaths.meant == 1 and r.deaths.creature == creature and r.deaths.player == player, "a death on a way meant to be died on stands apart", r.deaths.meant)
+  expect(after == cells and r.rivals.Rival == rival and (r.dry and r.dry.deaths) == dry, "it marks no place, no rival and no stretch without gain", after .. " " .. tostring(r.dry and r.dry.deaths))
+end
+
 -- A name the harness learns only after it is first asked (a name query): asked
 -- while the player is hurting us, so it is known by the time we die.
 local asked = {}
@@ -333,4 +350,16 @@ lineage.count = count
 clock = 400
 run(lineage, 500)
 expect(kept.lineage.record.age == 400, "and counting goes on once it can", kept.lineage.record.age)
+-- The march to the Deadmines (company.lua tells of it): lost until won, and the winning one stays.
+memory.lineage = nil
+expect(pcall(lineage.deed, "march", "M", { won = true }), "a deed before there is a record: nothing, no error")
+memory.lineage = { rec = { life = {}, record = {} } }
+local r = memory.lineage.rec.record
+clock = 1000 lineage.deed("march", "M", { won = false, level = 21 })
+clock = 2000 lineage.deed("march", "M", { won = false, level = 22 })
+expect(#r.deeds == 1 and r.deeds[1].level == 22 and memory.lineage.urgent, "lost twice: the later one, and kept at once", #r.deeds)
+clock = 3000 lineage.deed("march", "M", { won = true, level = 23 })
+expect(#r.deeds == 1 and r.deeds[1].won and r.deeds[1].age == 3000, "then won: that one, at its age", r.deeds[1].age)
+clock = 4000 lineage.deed("march", "M", { won = false, level = 24 }) lineage.deed("march", "M", { won = true, level = 25 })
+expect(#r.deeds == 1 and r.deeds[1].won and r.deeds[1].age == 3000, "lost or won after that: the first win stays", r.deeds[1].age)
 if bad > 0 then error(bad .. " wrong") end

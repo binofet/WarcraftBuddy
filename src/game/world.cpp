@@ -353,7 +353,7 @@ void World::apply_destroy(ByteView body, uint64_t now_ms) {
   if (r.ok()) remove(guid, now_ms);
 }
 
-bool World::apply_player_move(ByteView body, uint64_t now_ms) {
+bool World::apply_player_move(ByteView body, uint64_t now_ms, bool landed) {
   Reader r(body);
   uint64_t guid = r.packed_guid();
   MovementInfo info;
@@ -364,7 +364,8 @@ bool World::apply_player_move(ByteView body, uint64_t now_ms) {
   e->position = info.position;
   e->orientation = info.orientation;
   e->position_ms = now_ms;
-  e->move_flags = info.flags;
+  // The server sends a creature's flags from the walk it was on; the walk ended with the jump.
+  e->move_flags = landed ? info.flags & ~(0xffu | moveflag::kSplineEnabled) : info.flags;
   e->transport = info.transport;
   e->transport_offset = info.transport_offset;
   e->spline = {};

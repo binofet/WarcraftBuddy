@@ -87,7 +87,8 @@ struct ObsCorpse {          // 24 bytes: where the body lies, once released.
   float wait_s;             // The server's stated wait before it can be taken back.
   uint8_t known;
   uint8_t same_map;
-  uint8_t pad[2];
+  uint8_t ffa;              // Of this character, not of its body: it is marked free-for-all. Was padding.
+  uint8_t pad;
 };
 
 struct ObsErrand {          // 32 bytes
@@ -183,7 +184,8 @@ struct ObsUnit {            // 152 bytes
   uint8_t quest_status;     // 0 none 2 low-level quest on offer 5 unfinished quest of ours 8 quest on offer 10 will pay out
   uint8_t hostile;          // Its faction is an enemy of ours. In a crowd, hostile units are listed first.
   uint8_t in_sight;         // The server's line of sight to it: 1 clear, 2 blocked, 0 unknown. Filled within 45 yards, for a recorder or an advisor.
-  uint8_t pad[5];
+  uint8_t ffa;              // Marked free-for-all: marked too, we and it are enemies whatever the faction. Was padding.
+  uint8_t pad[4];
   ObsAura auras[kUnitAuraSlots];
 };
 

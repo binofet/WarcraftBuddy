@@ -48,8 +48,12 @@ function M.step(obs, here, n, use)
   local run = type(memory.run) == "table" and memory.run or {}
   if run.down and run.down[stop.boss] then memory.lure = nil return false end
   local l = state()
-  if not l or l.stop ~= n or l.run ~= run.n or type(l.tries) ~= "number" or type(l.since) ~= "number" or obs.tick < l.since then
-    l = { stop = n, run = run.n, tries = 0, since = obs.tick }
+  -- Come back for him before we leave: a visit of its own, begun anew. (Guxdan's
+  -- five, 2026-12-26 14:51:42: the clock of the first visit, 13:56, still ran;
+  -- given up on the way to the shelf, "in 8 swims", after four.)
+  local again = run.backing == n
+  if not l or l.stop ~= n or l.run ~= run.n or (l.again == true) ~= again or type(l.tries) ~= "number" or type(l.since) ~= "number" or obs.tick < l.since then
+    l = { stop = n, run = run.n, tries = 0, since = obs.tick, again = again }
     memory.lure = l
   end
   use.wait(obs)
@@ -61,7 +65,8 @@ function M.step(obs, here, n, use)
   if flat(obs, stop.lure.shore) > 3 then
     use.phase(obs, "walk")
     use.go(obs, stop.lure.shore, "to the shelf")
-    if obs.tick - l.since > READY * 2 then l.tries = TRIES end
+    -- No clock of its own: one who gets no nearer has "stalled", and that gives
+    -- the stop up (party.lua).
     return true
   end
   local why = use.unready(obs, 15, true)

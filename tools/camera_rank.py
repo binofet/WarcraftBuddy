@@ -20,13 +20,15 @@ import argparse, collections, glob, json, math, os, struct, subprocess, tempfile
 # what the character itself says of the scene. Whether a camera can draw a map is found out by trying (no_map).
 MAPS = {}                                         # map -> 0 the world, 1 dungeon, 2 raid, 3 battleground, 4 arena
 KINDS = {0: "Fights in the world", 1: "Dungeons", 2: "Raids", 3: "Battlegrounds", 4: "Battlegrounds"}
+# "At work" is whatever else a policy announces and that is not rare (gathering, a craft, a drink in a tavern). It had
+# to stand against everybody on the road and never won: of 14 who announced it in 40 s none was on offer (26 Dec).
 # All below are first values: --tuning names a file of {"SHARES": {...}, "FLOOR": {...}, ...} that is read again
 # whenever it changes, while this runs.
 # Share: airtime weight, names on offer, at most so many of one party or match.
 SHARES = {"Raids": (22, 8, 3), "Dungeons": (24, 9, 2), "Battlegrounds": (14, 6, 3),
-          "Fights in the world": (20, 9, 2), "Out in the world": (14, 7, 1)}
+          "Fights in the world": (20, 9, 2), "Out in the world": (14, 7, 1), "At work": (12, 6, 2)}
 PAGE = ("Realm statistics", 6)                    # the statistics page's own share: no character in it
-REST = {"Raids": 600, "Dungeons": 900, "Battlegrounds": 1500, "Fights in the world": 7200, "Out in the world": 7200}
+REST = {"Raids": 600, "Dungeons": 900, "Battlegrounds": 1500, "Fights in the world": 7200, "Out in the world": 7200, "At work": 1800}
 PLACE_REST = 1500                                 # a place in the world, shown, is not looked for again so soon
 HALF = 25.0                                       # seconds in which what was done counts half
 OPENS, SHUT = 40, 1800                            # seconds a camera may take to open; how long one that never did is left alone
@@ -34,11 +36,18 @@ KEEP = 100                                        # seconds a name stays offered
 # The best who are not on offer yet, told as "soon": the stream keeps their last seconds ready, and a camera on one of
 # them then airs 11 s sooner. Of 24 wishes on 26 Dec, 12 were ready with 0 more names, 16 with 30, 21 with 300.
 SOON = 30
-FLOOR = {"Raids": 30, "Dungeons": 16, "Battlegrounds": 34, "Fights in the world": 40, "Out in the world": 30}
+# About-turns in ten seconds, by a character's own count (about_turns_10s), from which nobody is shown: no viewer is
+# to be made seasick. 26 Dec 2026: two gatherers turning to and fro did about 40; of 140 in play for a minute, a
+# battleground among them, the highest was 8 and nine in ten stayed at 3 or less. One that does not count says nothing
+# and is shown.
+SPIN = 20
+FLOOR = {"Raids": 30, "Dungeons": 16, "Battlegrounds": 34, "Fights in the world": 40, "Out in the world": 30, "At work": 30}
 
 
 # What a policy can announce with wb.show, and what it is worth: a life's beginning and end before all else.
-SHOWN = {"birth": 125, "farewell": 130, "fishing": 95, "mining": 80, "herbs": 80, "skinning": 70, "crafting": 70, "journey": 100}
+SHOWN = {"birth": 125, "farewell": 130, "fishing": 95, "mining": 80, "herbs": 80, "skinning": 70, "crafting": 70, "journey": 100, "feature": 110}
+# Seconds one shot of these lasts, whatever else begins meanwhile. A kind that is not here gets the stream's own length.
+HOLD = {"feature": 45}
 SHOWN_OTHER = 70                                  # anything else a policy announces: worth a look
 
 
@@ -56,7 +65,7 @@ def read_maps(path):
         return {}
 
 
-TUNABLE = ("SHARES", "PAGE", "REST", "PLACE_REST", "HALF", "OPENS", "SHUT", "KEEP", "SOON", "FLOOR", "SHOWN", "SHOWN_OTHER", "RARE")
+TUNABLE = ("SHARES", "PAGE", "REST", "PLACE_REST", "HALF", "OPENS", "SHUT", "KEEP", "SOON", "FLOOR", "SHOWN", "SHOWN_OTHER", "RARE", "HOLD", "SPIN")
 
 
 def tune(path, last):
@@ -73,7 +82,7 @@ def tune(path, last):
             old = here.get(key) if key in TUNABLE else None
             if isinstance(old, dict) and isinstance(new, dict):
                 like = next(iter(old.values()))
-                fits = {k: tuple(v) if isinstance(v, list) else v for k, v in new.items() if good(v, like) and (k in old or key == "SHOWN")}
+                fits = {k: tuple(v) if isinstance(v, list) else v for k, v in new.items() if good(v, like) and (k in old or key in ("SHOWN", "HOLD"))}
                 here[key] = {**old, **fits}
                 ok = len(fits) == len(new)
             elif key == "RARE" and isinstance(new, list) and all(isinstance(x, str) for x in new):
@@ -109,6 +118,18 @@ def usable(r):
     p = r.get("position")
     return (r.get("state") == "in_world" and r.get("spectate_available") == "yes" and r.get("scene") and r.get("guid")
             and type(r.get("map")) is int and isinstance(p, list) and len(p) == 3 and "health" in r and str(r.get("character", "")).isalpha())
+
+
+def steady(rows, told=print):
+    """The rows without those turning to and fro, each of whom is named."""
+    out = []
+    for r in rows:
+        n = r.get("about_turns_10s")
+        if isinstance(n, (int, float)) and not isinstance(n, bool) and n >= SPIN:
+            told(time.strftime("%H:%M:%S"), "not shown, turning about:", r.get("character"), int(n), "in 10 s", flush=True)
+        else:
+            out.append(r)
+    return out
 
 
 def share_of(r):
@@ -160,6 +181,8 @@ class Rank:
         if share is None or r.get("dead") == "yes" or r.get("ghost") == "yes" or r["health"] <= 1:
             return 0, share
         fighting = r.get("in_combat") == "yes"
+        if r.get("show") == "feature":
+            return announced("feature"), share             # a person asked for this one: in a dungeon and in a fight too
         score = 55 * s.fight + 30 * s.blow + 12 * fighting + 14 * s.move
         if now - s.death_at < 45:
             score += 12                                    # somebody fell near by: it is a real one
@@ -170,7 +193,7 @@ class Rank:
             if s.fight < 0.35:                             # no fight: one on the way, seeing the land
                 share, score = "Out in the world", 60 * s.move + min(number(r, "units_in_view") + 2 * number(r, "players_in_view"), 25)
         if announced(r.get("show")) and not fighting and share in ("Fights in the world", "Out in the world"):
-            return announced(r["show"]), "Out in the world"    # its policy says ahead of time what is about to happen (wb.show)
+            return announced(r["show"]), "Out in the world" if r["show"] in RARE else "At work"    # its policy says ahead of time what is about to happen (wb.show)
         if r.get("fishing") == "yes" and not fighting and share in ("Fights in the world", "Out in the world"):
             return 95, "Out in the world"                  # the owner's wish: a line in the water is worth watching, standing still or not
         if r.get("bg_queue") in ("queued", "invited") and not fighting and s.move < 0.3 or now - s.still > 20:
@@ -219,7 +242,7 @@ class Rank:
 
             def add(n, since):
                 r = by[n][0]
-                key = r["scene"] if share != "Out in the world" else place(r)
+                key = r["scene"] if share not in ("Out in the world", "At work") else place(r) if share != "At work" else r.get("show")
                 if len(take) < most and crowd[key] < each and n not in chosen:
                     crowd[key] += 1
                     take.append(n)
@@ -243,7 +266,7 @@ class Rank:
 
 # Scenes too rare to wait for their share's turn, the most pressing first: until one who has not been shown
 # yet has a camera, nobody new is offered but these. Each scene jumps the queue once; how often is in the log.
-RARE = ("farewell", "birth", "fishing", "journey")
+RARE = ("farewell", "birth", "feature", "fishing", "journey")
 
 
 def scenes(rows, since, now):
@@ -277,7 +300,8 @@ def show(lists, first=(), held=(), by=None, soon=()):
     if special:
         for r in rows:
             r["names"] = [n for n in r["names"] if n not in special and (n in held or not first)]
-        rows.insert(0, dict(name="Rare moments", weight=SHARES["Out in the world"][0], names=special))
+        hold = {n: HOLD[by[n][0]["show"]] for n in special if by and n in by and HOLD.get(by[n][0].get("show"))}
+        rows.insert(0, dict(name="Rare moments", weight=SHARES["Out in the world"][0], names=special, **({"hold": hold} if hold else {})))
     return dict(shares=rows + [dict(name=PAGE[0], weight=PAGE[1], names=[])], soon=list(soon))
 
 
@@ -309,13 +333,14 @@ def discover(wb):
 
 def announce(rows, path, now):
     """What a person announces, as a policy does with wb.show: a file of {name: {"show": kind, "from": s, "until": s}}
-    (unix seconds). For what no policy can know of itself: a road nobody of ours has walked before. What the
-    character's own policy says goes first; a file that is missing or odd changes nothing."""
+    (unix seconds). For what no policy can know of itself: a road nobody of ours has walked before. Of this
+    and what the character's own policy says the stronger counts: a wish to see somebody who had an unlucky turn
+    already is a new scene. A file that is missing or odd changes nothing."""
     try:
         notes = json.load(open(path)) if path else {}
         for r in rows:
             note = notes.get(r["character"])
-            if isinstance(note, dict) and not r.get("show") and announced(note.get("show")) and \
+            if isinstance(note, dict) and announced(note.get("show")) > announced(r.get("show")) and \
                     float(note.get("from", 0)) <= now < float(note.get("until", 0)):
                 r["show"] = note["show"]
     except (OSError, ValueError, TypeError, AttributeError):
@@ -365,7 +390,7 @@ def main():
         began = time.time()
         tuned = tune(a.tuning, tuned)
         try:
-            rows = discover(a.wb)
+            rows = steady(discover(a.wb))
         except (OSError, subprocess.SubprocessError):
             rows = []
         if len(rows) >= 20:                                # a failed scan changes nothing

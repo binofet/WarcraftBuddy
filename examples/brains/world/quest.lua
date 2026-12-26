@@ -1442,7 +1442,8 @@ end
 -- Where we died: after two deaths around a place it waits until we have grown.
 -- On a way over enemy ground (dungeon/enemy_ground.lua) we go to be killed: such a
 -- death says nothing of the place, the creature or our strength.
-function M.fell(obs, mob, by_players)
+-- `alone`: to a single creature, in a fight begun at full health (life.lua witness): once is enough then.
+function M.fell(obs, mob, by_players, alone)
   if type(memory.enemy_ground) == "table" then return end
   local q = store()
   local trip = q.trip
@@ -1495,13 +1496,17 @@ function M.fell(obs, mob, by_players)
   for _, f in ipairs(q.falls) do
     if f.map == obs.map and apart(f, obs) < danger() / 2 then
       -- Once closed, a single death after the next level closes it again.
-      f.times, f.level = ((f.level == obs.level or f.times >= 2) and f.times or 0) + 1, obs.level
+      f.times, f.level = math.max(((f.level == obs.level or f.times >= 2) and f.times or 0) + 1, alone and 2 or 0), obs.level
       if f.times >= 2 then wb.log("too dangerous for now: around " .. math.floor(f.x) .. " " .. math.floor(f.y)) end
       q.goal = nil
       return
     end
   end
-  q.falls[#q.falls + 1] = { map = obs.map, x = obs.x, y = obs.y, level = obs.level, times = 1 }
+  q.falls[#q.falls + 1] = { map = obs.map, x = obs.x, y = obs.y, level = obs.level, times = alone and 2 or 1 }
+  if alone then
+    q.goal = nil
+    wb.log(string.format("too dangerous for now: around %.0f %.0f, beaten there by a single one at full health", obs.x, obs.y))
+  end
 end
 
 -- The places we died are open again: for one who has earned nothing for forty

@@ -24,7 +24,7 @@ local LOT = 5                       -- potions in a lot
 local UP = 4                        -- lots of a kind up at once
 local RESERVE = 5                   -- of a kind kept back for a sale by hand
 local WORTH = 2                     -- lots that are worth a walk
-local HOURS = 24
+local HOURS = 12                    -- how long a lot stands: the shortest there is, so the price finds its place sooner and the fee is halved
 local EVERY = 1800                  -- seconds between visits
 local DEAR = 8
 local REACH = 400                   -- yards a customer goes for it
@@ -80,6 +80,27 @@ local function fee(f, count) return math.max(100, math.floor(0.15 * HOURS / 12 *
 -- Worth it even when it has to be put up twice: more than the vendor gives, after both.
 local function pays(f, count, price) return price * 0.95 - fee(f, count) > (f.sell_price or 0) * count end
 
+-- What to ask for a lot, `first` when its kind was never offered. One that sold: the same again. One that came back: half
+-- way down to where the vendor pays as much (26 Dec: gear stood at 187 silver at the median, and of 15 who looked for some
+-- nine could give 30 or less). nil: what is left to gain is less than the fee of one more try, so no more tries.
+local function ask_for(s, entry, f, count, first)
+  local was = type(s.asks) == "table" and s.asks[tostring(entry)]
+  if type(was) ~= "table" or type(was.p) ~= "number" or not first then return first end
+  local last = was.p * count
+  if not was.back then return last end
+  local least = ((f.sell_price or 0) * count + fee(f, count)) / 0.95
+  local price = least + (last - least) / 2
+  return price - least >= fee(f, count) and price or nil
+end
+-- A lot of ours that lies in the bags again was not sold, though nobody told us (a restart in between).
+local function returned(s, items)
+  local by = {}
+  for _, i in ipairs(items) do by[i.guid] = true end
+  for _, l in ipairs(s.lots) do
+    if l.guid and not l.told and by[l.guid] then l.told = true own.fared(s, l, true) end
+  end
+end
+
 -- What our own artisans ask for one, or what a vendor would ask: the measure for what no recipe of ours tells.
 local function asking(obs, entry, f)
   local ours = supply.GOODS[entry] and supply.going(obs, entry)
@@ -110,9 +131,10 @@ local function lots(obs, s, a, up)
   end
   for _, i in ipairs(own.holdings(obs)) do
     local times = not i.worn and not protect.keep(obs, i) and PIECE[i.inventory_type or 0] and TIMES[i.quality or 0]
-    if times and (i.sell_price or 0) > 0 and not (s.unsold and s.unsold[i.guid]) and not (a.made[i.entry] and a.made[i.entry] > 0) and
+    local price = times and ask_for(s, i.entry, i, 1, (i.sell_price or 0) * times)
+    if price and (i.sell_price or 0) > 0 and not (s.unsold and s.unsold[i.guid]) and not (a.made[i.entry] and a.made[i.entry] > 0) and
        (up[i.entry] or 0) < 1 then
-      add(i.entry, 1, i.sell_price * times, { guid = i.guid })
+      add(i.entry, 1, price, { guid = i.guid })
     end
   end
   -- What it picked and no recipe asks for that it has or is to learn (26 Dec: 13 of them held 3,158 herbs).
@@ -126,9 +148,10 @@ local function lots(obs, s, a, up)
     local f = not i.worn and not uses[i.entry] and not (a.made[i.entry] and a.made[i.entry] > 0) and not (s.unsold and s.unsold[i.guid]) and
               not protect.keep(obs, i) and wb.item(i.entry)
     local price = f and f.class == 7 and (f.sell_price or 0) > 0 and asking(obs, i.entry, f)
-    if price and pays(f, i.count, price * i.count) and (up[i.entry] or 0) + (n_of[i.entry] or 0) < UP then
+    price = price and ask_for(s, i.entry, f, i.count, price * i.count)
+    if price and pays(f, i.count, price) and (up[i.entry] or 0) + (n_of[i.entry] or 0) < UP then
       n_of[i.entry] = (n_of[i.entry] or 0) + 1
-      add(i.entry, i.count, price * i.count, { guid = i.guid })
+      add(i.entry, i.count, price, { guid = i.guid })
     end
   end
   return list
@@ -142,7 +165,8 @@ local function spare(obs, s, o, up)
   local potions = { heal = {}, mana = {} }
   local function add(i, f, price)
     local count = i.count or 1
-    price = price and math.floor(price * count)
+    price = price and ask_for(s, i.entry, f, count, price * count)
+    price = price and math.floor(price)
     if not price or not pays(f, count, price) then return end
     list[#list + 1] = { entry = i.entry, count = count, price = price, guid = i.guid, fee = fee(f, count) }
   end
@@ -182,7 +206,7 @@ local function spare(obs, s, o, up)
   return out
 end
 
--- What the server said of our lots since: sold, or come back. What came back is not put up again.
+-- What the server said of our lots since: sold, or come back. What came back is offered for less (ask_for).
 function M.news(obs)
   local s = own.store()
   if #s.lots == 0 or not wb.auction_notices then return end
@@ -190,9 +214,9 @@ function M.news(obs)
     for _, l in ipairs(note.ours and s.lots or {}) do
       if l.id == note.auction and l.id ~= 0 and not l.told then
         l.told = true
+        own.fared(s, l, note.bid == 0)
         if note.bid > 0 then wb.log(string.format("market: sold %d %s for %dc after %.0f minutes", l.count, own.name_of(l.entry), note.bid, (obs.time - l.at) / 60))
         else
-          if l.guid then s.unsold = s.unsold or {} s.unsold[l.guid] = true end
           wb.log(string.format("market: nobody bought %d %s for %dc", l.count, own.name_of(l.entry), l.price))
         end
         own.keep(s)
@@ -210,8 +234,9 @@ local function trade(obs, a, o, go)
   if not s.stall then
     if s.counted and obs.time >= s.counted and obs.time - s.counted < 60 then return false end
     s.counted = obs.time
+    returned(s, own.holdings(obs))
     local up = {}
-    for _, l in ipairs(s.lots) do if obs.time >= l.at and obs.time - l.at < HOURS * 3600 then up[l.entry] = (up[l.entry] or 0) + 1 end end
+    for _, l in ipairs(s.lots) do if not l.told and obs.time >= l.at and obs.time - l.at < HOURS * 3600 then up[l.entry] = (up[l.entry] or 0) + 1 end end
     if #lots(obs, s, a, up) < WORTH then return false end
   end
   local v, over, late = visit(obs, s, "stall", 1200)

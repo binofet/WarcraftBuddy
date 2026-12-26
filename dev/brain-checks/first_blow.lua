@@ -41,4 +41,19 @@ expect(meet(true, 18, 400, wolf("zz")) and fights == 1, "hurt with the wolf on a
 company = false
 meet(true, 22, 400, wolf("me"))
 expect(said[#said]:find("level 22", 1, true) and said[#said]:find("we begin", 1, true), "alone, only selected while the wolf bites: the log says we begin", said[#said])
+-- Not begun: one we would run from (life.lua, flee).
+memory, fights, company = {}, 0, false
+local function sees(level, more)
+  tick = tick + 1
+  local o = { tick = tick, guid = "me", time = 100 + tick / 4, x = 0, y = 0, z = 0, level = 25, health = 500, max_health = 500, power_type = 0, power = 900, max_power = 1000,
+              in_combat = false, party = {}, units = { { guid = "f", is_player = true, hostile = false, dead = false, level = 40, health = 900, max_health = 900, distance = 10, x = 10, y = 0 },
+              { guid = "q" .. level, is_player = true, hostile = true, dead = false, level = level, health = 500, max_health = 500, distance = 30, x = 30, y = 0, target = "0", unit_flags = 0 } } }
+  for k, v in pairs(more or {}) do o[k] = v end
+  return pvp.step(o)
+end
+expect(sees(34) == false and fights == 0, "nine levels over us, a strong friend beside us: not begun", fights)
+expect(sees(29) == false and sees(28) == true and fights == 1, "four over: not begun; three: begun", fights)
+expect(sees(26, { power = 220 }) == false and sees(27, { health = 200 }) == false, "low on mana or health: not begun")
+sees(28)
+expect(sees(28, { power = 220 }) == true, "one already taken on is not let go for that")
 if bad > 0 then error(bad .. " wrong") end

@@ -170,7 +170,8 @@ local function recover(obs)
           s.killers[#s.killers + 1] = { guid = unit.guid, x = unit.x, y = unit.y }
         end
       end
-      quest.fell(obs, mob, s.by_players)
+      quest.fell(obs, mob, s.by_players, s.lone_loss)
+      s.lone_loss = nil
       -- No combat flag here: the dead are never in combat, so it says nothing.
       local fl = s.flight_hurt
       local flight = ""
@@ -1102,7 +1103,7 @@ local function flee(obs, side)
   -- One player four or more levels over us is reason enough, from the first
   -- hit: the sum above lets a single 70 on a 36 through, and residents so
   -- caught fought and were dead in a median 17 s (Jaina, Thrall, 23 Dec).
-  local outclassed = top >= obs.level + 4 or (ill and foes > 0)
+  local outclassed = top >= obs.level + pvp.OVER or (ill and foes > 0)
   -- Caught short by a player: struck while low on mana (a mana user under
   -- 30%), under half health, or sitting to eat or drink. Judged in the first
   -- two seconds of their being on us, then held twenty seconds. Jaina, via
@@ -1115,11 +1116,8 @@ local function flee(obs, side)
   else
     s.player_on = s.player_on or obs.tick
     if obs.tick - s.player_on <= 8 and not (s.short_until and obs.tick < s.short_until) then
-      local hp = obs.health and obs.max_health and obs.max_health > 0 and obs.health / obs.max_health or 1
-      local mana = obs.power_type == 0 and obs.max_power and obs.max_power > 0 and obs.power / obs.max_power or 1
       local resting = memory.errands and type(memory.errands.resting) == "table"
-      local why = resting and "caught resting" or mana < 0.3 and string.format("mana %.0f%%", mana * 100)
-                  or hp < 0.5 and string.format("health %.0f%%", hp * 100)
+      local why = resting and "caught resting" or pvp.low(obs)
       if why then
         s.short_until = obs.tick + 80
         wb.log(string.format("caught short by a player (level %d): %s", top, why))
@@ -2043,6 +2041,83 @@ local function away(obs, from)
   return walk(obs, to, 5) == "going"
 end
 
+-- Risen after a death to creatures, by the body or by the spirit healer: to ground where none of them
+-- live, and only then rest, loot or summon. Desfay (25) was killed by a Felmusk Rogue, got up, rested
+-- 20 yd off and was killed by a Felmusk Shadowstalker of the same camp after 28 s (26 Dec, 14:58); of
+-- 18,734 defeats by a single creature at full health in our logs 3,447 were followed by another death
+-- within ten minutes and 150 yd, half of them within 152 s. The graveyard of Hillsbrad lies 14 yd from
+-- its Footmen: seven deaths of hw in three hours. The camp is every creature that would attack our side
+-- by the spawn data (wb.ground_levels, 75 yd round a point), those far below us left out as in away().
+-- The nearest such ground, away from the killer first; looked for a ring a tick, no further than our
+-- nearest town, and where there is none we rest here as before. True while looking or walking.
+local RING = 75                           -- yards: wb.ground_levels takes the square of 50 yd asked and its neighbours (spawns.h)
+function M.off_camp(obs, s)
+  local r = s.camp_rose
+  if type(r) ~= "table" then return false end
+  local faction = wb.ground_levels and travel.side(obs)
+  if not faction or r.map ~= obs.map or type(r.at) ~= "number" or obs.tick < r.at then s.camp_rose = nil return false end
+  if obs.in_combat then return false end
+  local function held(x, y)
+    local _, top = wb.ground_levels(obs.map, x, y, faction)
+    return top ~= nil and top >= obs.level - 8
+  end
+  if not held(obs.x, obs.y) then
+    if r.to then wb.log(string.format("off their ground after %.0f s: now to rest", (obs.tick - r.at) / 4)) end
+    s.camp_rose = nil
+    return false
+  end
+  if not r.to then
+    if not r.ring then
+      r.ring, r.ox, r.oy, r.far = 0, obs.x, obs.y, math.huge
+      for _, hub in ipairs(M.side and M.side.hubs or {}) do
+        if hub.map == obs.map then r.far = math.min(r.far, math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)) end
+      end
+      if r.far == math.huge then s.camp_rose = nil return false end
+      for _, u in ipairs(obs.units) do    -- by the healer it is those in sight there, not the one by our body
+        if u.hostile and not u.dead and not u.is_player and (not r.near or u.distance < r.near) then r.near, r.x, r.y = u.distance, u.x, u.y end
+      end
+    end
+    r.ring = r.ring + 1
+    if r.ring * RING >= r.far then
+      wb.log("no ground without them nearer than our town: resting here")
+      s.camp_rose = nil
+      return false
+    end
+    local toward = math.atan2(r.oy - r.y, r.ox - r.x)
+    for _, turn in ipairs({ 0, 45, -45, 90, -90, 135, -135, 180 }) do
+      local a = toward + math.rad(turn)
+      local x, y = r.ox + r.ring * RING * math.cos(a), r.oy + r.ring * RING * math.sin(a)
+      if not held(x, y) then
+        local z
+        x, y, z = wb.walkable(x, y, obs.z, 40)
+        if x and y and not held(x, y) then
+          r.to = { map = obs.map, x = x, y = y, z = z or obs.z }
+          wb.log(string.format("up again on their ground: %.0f yd off to %.0f %.0f before any rest", r.ring * RING, x, y))
+          break
+        end
+      end
+    end
+    if not r.to then return true end
+  end
+  if walk(obs, r.to, 8) == "stuck" then
+    wb.log("no way off their ground: resting here")
+    s.camp_rose = nil
+    return false
+  end
+  return true
+end
+
+-- What off_camp starts from, on the tick we are up again; nil for no such walk. On a company's hunt
+-- one up by the body stays: its companions stand there, and rest there with it (Tirion, 26 Dec). By
+-- the spirit healer it is alone, on a hunt too.
+function M.camp_rise(obs, s)
+  local k = not s.by_players and type(s.killers) == "table" and s.killers[1]
+  if type(k) ~= "table" or not k.x or not k.y then return nil end
+  local healer = type(s.healer_up) == "table" and s.healer_up.at == obs.tick
+  if company.hunting() and not healer then return nil end
+  return { at = obs.tick, map = obs.map, x = k.x, y = k.y }
+end
+
 -- Risen after a death to players: ground first, not food (Thrall, 24 Dec).
 -- Dunnus (30) rose at half health, sat down to eat where it had died and was
 -- killed "while rest" by the same player within two minutes, twice in an
@@ -2276,7 +2351,7 @@ local function slip_out(obs, side)
   if type(L) ~= "table" or not L.driven or obs.in_combat or sick(obs) or obs.health < 0.9 * math.max(obs.max_health or 1, 1) or
      (memory.rally and (memory.rally.run or memory.rally.defending)) then return false end
   for _, u in ipairs(obs.units) do
-    if u.is_player and u.hostile and not u.dead and u.targeting_me and u.level >= obs.level + 4 then return false end     -- outclassed: flee
+    if u.is_player and u.hostile and not u.dead and u.targeting_me and u.level >= obs.level + pvp.OVER then return false end     -- outclassed: flee
   end
   if s.leaving then return escape(obs) end                 -- the stone's cast under way
   if s.ride and ride_away(obs, side) then return true end
@@ -2294,6 +2369,8 @@ local function live(obs, side)
   if s.died and (s.healer_tries or 0) > 0 and s.healer_at and obs.tick - s.healer_at < 40 then
     s.healer_up = { map = obs.map, x = obs.x, y = obs.y, at = obs.tick }
   end
+  -- Killed by creatures: up from here and off their ground before we rest (M.off_camp).
+  if s.died then s.camp_rose = M.camp_rise(obs, s) end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil s.fallen_asked = nil end
   s.crowded, s.ground_said, s.body_said, s.unseen_said = nil, nil, nil, nil
   if s.by_players then
@@ -2357,6 +2434,7 @@ local function live(obs, side)
   -- stand round it (Dundan and Dunhil died again within a minute, looting).
   -- Step away and heal before looting or anything else.
   local fresh = s.revived and obs.tick - s.revived < 480 and obs.health < 0.9 * obs.max_health
+  if M.off_camp(obs, s) then return "travel" end
   if fresh and away(obs) then return "rest" end
   -- A rogue that vanished out of a fight a moment ago: away from what it fled, not to a body beside it (class.lua).
   if class.slip and class.slip(obs) then return "rest" end
@@ -2499,6 +2577,9 @@ local function witness(obs)
       wb.log("last presses: " .. (#last > 0 and table.concat(last, " ") or "none"))
     end
     if f and f.n > 0 then quest.fought(obs, false, f.n) end
+    -- One creature, and we began the fight whole: the ground is too much for us (quest.lua fell). A quarter of our
+    -- strength in the sickness says nothing of the ground.
+    s.lone_loss = f and f.n == 1 and not f.players and f.hp >= 100 and not f.sick or nil
     for entry, b in pairs(f and f.big or {}) do quest.dreaded(obs, entry, b.name, b.level) end
     -- Twice killed by players near a town (Tarren Mill, among Tirion's
     -- residents): another town of our level for an hour.
@@ -2590,7 +2671,7 @@ local function witness(obs)
   end
   local f = s.fight
   if not f then
-    f = { at = obs.tick, doing = s.doing or "?", hp = 100 * obs.health / math.max(obs.max_health, 1), n = 0,
+    f = { at = obs.tick, sick = sick(obs) or nil, doing = s.doing or "?", hp = 100 * obs.health / math.max(obs.max_health, 1), n = 0,
           mp = 100 * obs.power / math.max(obs.max_power, 1), x = obs.x, y = obs.y, pulled = s.foe and s.fought and obs.tick - s.fought < 8 }
     -- How far the others stood when it began: from the one we pulled, else from us.
     local first = obs

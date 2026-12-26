@@ -8,6 +8,7 @@ function include(n)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
   return inc[n]
 end
+local client = assert(loadfile(BRAINS .. "/../../dev/brain-checks/client/strict.lua"))()
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local said, board
@@ -16,9 +17,9 @@ local function setup()
   inc, memory, said, board = {}, { life = {}, stats = { stuck = 0, idle = 0 } }, {}, {}
   wb = setmetatable({ name = "Dunnus", log = function(t) said[#said + 1] = t end,
     move_to = function() return true end,
-    post = function(b, t) board[b] = board[b] or {} board[b].dunnus = t end,
+    post = function(b, t) board[b] = board[b] or {} board[b].dunnus = client.board(b, t) end,
     posters = function(b) local o = {} for n in pairs(board[b] or {}) do o[#o + 1] = n end return o end,
-    posted = function(b, n) return board[b] and board[b][n] end },
+    posted = function(b, n) return board[b] and board[b][n] or {} end },
     { __index = function() return function() end end })
   return include("life"), include("quest")
 end

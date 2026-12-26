@@ -36,7 +36,7 @@ local function member(name)
     local was_memory, was_wb = memory, wb   -- a word passed on inside another's tick
     memory = m.memory
     memory.now = clock / 4
-    wb = { name = m.name, log = function() end, transports = function() return {} end, board = 1, alight = 1, riding = function() return nil end,
+    wb = { name = m.name, log = function() end, invite = function(n) m.invited = m.invited or {} m.invited[#m.invited + 1] = n end, transports = function() return {} end, board = 1, alight = 1, riding = function() return nil end,
            keep = function(k) m.kept = k end, kept = function() return m.kept end, stop = function() end, move_to = function() return true end,
            use_item = function() m.stones = m.stones + 1 m.pos = { map = 1, x = -409, y = -2645, z = 96 } end, items = function() return { { entry = 6948, guid = "stone" } } end }
     local r, why = f(...)
@@ -47,7 +47,7 @@ local function member(name)
   return m
 end
 local function ours() local l = {} for i, n in ipairs(NAMES) do l[i] = { guid = "G" .. i, name = n } end return l end
-local function obs(m) return { guid = "me", party = ours(), units = m.units or {}, tick = clock, time = clock / 4, map = m.pos.map, x = m.pos.x, y = m.pos.y, z = m.pos.z, race = m.race, moving = false, in_combat = m.combat, dead = m.dead or false, ghost = false } end
+local function obs(m) return { guid = "me", party = m.party or ours(), units = m.units or {}, tick = clock, time = clock / 4, map = m.pos.map, x = m.pos.x, y = m.pos.y, z = m.pos.z, race = m.race, moving = false, in_combat = m.combat, dead = m.dead or false, ghost = false } end
 local function round(n)
   for _ = 1, n do
     clock = clock + 1
@@ -71,6 +71,19 @@ fresh()
 expect(begin() == true and word() == "go", "a Horde leader in Orgrimmar: begun", word())
 round(25)
 expect(word(5) == "go" and five[5].held, "the word reaches all, each to the ship", word(5))
+expect(not five[1].invited, "a group already: nobody is asked in", table.concat(five[1].invited or {}, " "))
+-- No group at the inn: each heard on the way is asked in, one at a time, and one who is silent is not.
+do
+  fresh() begin()
+  five[1].party, five[4].off = {}, true
+  round(45)
+  expect(table.concat(five[1].invited or {}, " ") == "Berbel Berbel", "no group yet: the first one heard is asked in, every five seconds", table.concat(five[1].invited or {}, " "))
+  five[1].invited, five[1].party = nil, { { guid = "G2", name = "Berbel" }, { guid = "G3", name = "Berzin" } }
+  round(40)
+  expect(table.concat(five[1].invited or {}, " ") == "Bertok Bertok", "then the next; the silent one is passed over", table.concat(five[1].invited or {}, " "))
+  expect(not five[2].invited, "only the leader asks", "")
+  fresh() begin() round(25)
+end
 for i = 1, 4 do five[i].got = "there" end
 round(2000)
 expect(word() == "go" and not five[1].way, "one still on the way: the four wait on the far side, eight minutes and more", word())

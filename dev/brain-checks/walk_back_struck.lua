@@ -71,8 +71,10 @@ all, n = priest(500, 50, false, "0000000000000999")
 expect(n == 0, "nothing on him: no", n)
 all, n = priest(500, 30, true, LEAD)
 expect(n == 0, "in reach and in sight: no", n)
-all, n = priest(500, 80, false, LEAD)
-expect(n == 0, "eighty yards off: no walk back to us", n)
+for _, far in ipairs({ 79, 107 }) do   -- Ouldan, the Slave Pens, 2026-12-26 14:00:54 to 14:01:07
+  all, n = priest(500, far, false, LEAD)
+  expect(string.find(all, "to " .. LEAD, 1, true) and n == 1, far .. " yards off, struck: up to him all the same", n .. " " .. all)
+end
 priest(250, 30, true, LEAD)
 expect(healed > 0, "in reach at 42%: healed", healed)
 

@@ -19,7 +19,8 @@
 --
 -- The fishermen, who are switched on, and that is kept over a restart:
 --
---   fishing.input(text)       -- "fish on", "fish off", "fish now" (half an hour from this moment, whatever the clock says)
+--   fishing.input(text)       -- "fish on", "fish off", "fish now" (half an hour from this moment, whatever the clock says),
+--                             -- and for anybody "fish look": looks round where it stands and logs the place or the water found
 --   fishing.time(obs)         -- its hour? then the seconds left of it as well: every other hour, which one goes by the name
 --   fishing.step(obs, o)      -- true when it used the tick. o.left: seconds left; o.keep: copper not to be spent; o.safe(p)
 --   fishing.busy(obs)         -- the line is out, or the catch is being taken: nothing else may take the tick
@@ -38,8 +39,9 @@ local POLE, POLE_COST = 6256, 23
 -- own: the client leaves out who is our enemy.
 local WATERS = { [5493] = 75, [5494] = 75, [1651] = 25,  -- the canals of Stormwind; the lake by Goldshire
   [5690] = 25,                                           -- Brightwater Lake in Tirisfal; not the Undercity's slime near by
-  [3332] = 75, [3333] = 75, [3028] = 75, [3029] = 75,    -- Orgrimmar; Thunder Bluff
   [4156] = 75, [4222] = 75 }                             -- Darnassus
+-- Not the ponds of Orgrimmar (3332, 3333) and Thunder Bluff (3028, 3029): no place was found at either (26 Dec), and one
+-- walked 3,259 yards for it. "fish look" said to somebody there tells what the client knows of the water.
 local FAR = 3500                                         -- yards to a water, a teacher or a seller
 local AROUND = 48                                        -- yards about such a one in which a place is looked for
 local LESSONS = { [0] = { 0, 100 }, [75] = { 50, 500 }, [150] = { 125, 10000 } }     -- by the cap: from which skill, and the price
@@ -76,8 +78,9 @@ function M.on() return store().on == true end
 
 function M.input(text)
   local to = type(text) == "string" and string.match(text, "^fish (%a+)$")
-  if to ~= "on" and to ~= "off" and to ~= "now" then return false end
+  if to ~= "on" and to ~= "off" and to ~= "now" and to ~= "look" then return false end
   local s = store()
+  if to == "look" then s.survey = {} return true end
   s.on, s.now = to ~= "off" or nil, to == "now" or nil
   if to ~= "off" then s.bought, s.lost = nil, nil end
   if to == "off" then s.job, s.spot, s.till = nil, nil, nil end
@@ -119,10 +122,9 @@ turn = function(obs, s)
   return (math.floor(obs.time / 3600) + sum) % 2 == 0, 3600 - obs.time % 3600
 end
 
--- The stream's camera is told (wb.show, for a client that has it): on the way to the water, and again each minute while
--- the line goes out; taken back when it is over. Never for the way to a teacher or a seller. 95 in 100 cameras are
--- there within 62 s (measured on 26 December): said that long before we are.
-local CAMERA = 62
+-- The stream's camera is told (wb.show, for a client that has it) once a line lies in the water, and again each minute
+-- while they go out from that place; taken back when the place is given up or it is over. Not on the way: a camera came
+-- for Voknus, saw nothing but refused casts and was gone when the first line held, 40 s later (26 Dec).
 local function show(obs, s)
   if not s.shown then s.seen = nil end
   if s.shown and obs.tick >= s.shown and obs.tick - s.shown < 240 then return end
@@ -172,9 +174,11 @@ end
 
 -- ---------------------------------------------------------- pole and weapon
 
+local survey
 -- s.held: the pole took the weapon's place, and which that was is kept over a restart.
 function M.guard(obs)
   local s = store()
+  if s.survey then survey(obs, s) end
   local idle = not s.asked or obs.tick < s.asked or obs.tick - s.asked > 12
   if idle or obs.dead or obs.in_combat then hide(s) end
   if not s.held or obs.dead or obs.ghost then return end
@@ -287,30 +291,40 @@ end
 
 -- ---------------------------------------------------------- the place
 
--- Water that takes a line from p looking towards `a`: the line falls ten to twenty yards ahead, up to 17 degrees aside.
-local function takes_line(p, a)
-  for _, d in ipairs({ 10, 15, 20 }) do
-    for _, t in ipairs({ -0.3, 0, 0.3 }) do
-      local x, y, wet = p.x + math.cos(a + t) * d, p.y + math.sin(a + t) * d, false
-      -- Water is only told for a point in it or at most a yard above, so it is felt for downwards, as far as the line
-      -- goes out. The server asks for 0.75 yards of it and does not mind how far below us it lies.
-      for down = 1, 20, 2.5 do
-        local depth, top = wb.water(x, y, p.z - down)
-        if type(depth) == "number" and depth > 0.75 and top <= p.z + 0.5 then wet = true break end
+-- How many of nine lines from p looking towards `a` would lie in water. They fall twelve to twenty-two yards ahead (what
+-- the log said of 416 of them, 26 Dec; the server adds our own reach to its ten to twenty), up to 17 degrees aside. A
+-- spot we do not see (the wall of a canal hides the water at its foot) the server swaps for one that we do, and that is
+-- on the quay: "not here", 25 times of 32 in the Undercity.
+local LINES = 9
+local function lines(p, a)
+  local n = 0
+  local function lands(d, t)
+    local x, y = p.x + math.cos(a + t) * d, p.y + math.sin(a + t) * d
+    -- Water is only told for a point in it or at most a yard above, so it is felt for downwards, as far as the line
+    -- goes out. The server asks for 0.75 yards of it and does not mind how far below us it lies.
+    for down = 1, 20, 2.5 do
+      local depth, top = wb.water(x, y, p.z - down)
+      if type(depth) == "number" and depth > 0.75 and top <= p.z + 0.5 then
+        return not wb.sight or wb.sight(p.x, p.y, p.z, x, y, top - 1) ~= false
       end
-      if not wet then return false end
     end
+    return false
   end
-  return true
+  if not lands(17, 0) then return 0 end                  -- most places are nowhere near water: one look is enough
+  for _, d in ipairs({ 12, 17, 22 }) do
+    for _, t in ipairs({ -0.3, 0, 0.3 }) do if lands(d, t) then n = n + 1 end end
+  end
+  return n
 end
 
--- A few points a tick, from the middle outward. The place; nil while looking; false when there is none.
+-- A few points a tick, from the middle outward: the first place from where every line would lie in water, else the best
+-- of all. The place; nil while looking; false when there is none.
 local function look(obs, s, water)
   local l = s.look
   if not l or l.entry ~= water.entry then l = { entry = water.entry, i = 0 } s.look = l end
   for _ = 1, 3 do
     local ring, turn = math.floor(l.i / 16) + 1, l.i % 16
-    if ring * 4 > (water.around or AROUND) then s.look = nil return false end
+    if ring * 4 > (water.around or AROUND) then s.look = nil return l.best or false end
     l.i = l.i + 1
     local x, y = water.x + math.cos(turn * math.pi / 8) * ring * 4, water.y + math.sin(turn * math.pi / 8) * ring * 4
     local px, py, pz = wb.walkable(x, y, water.z, 4)
@@ -319,15 +333,49 @@ local function look(obs, s, water)
     if p and not waits(s, obs, "place " .. key) and not wb.water(px, py, pz) then
       for j = 0, 7 do
         local a = j * math.pi / 4
-        if takes_line(p, a) then
-          s.look = nil
-          p.face, p.key, p.fails = a, key, 0
-          return p
+        local n = lines(p, a)
+        if n > 0 and (not l.best or n > l.best.lines) then
+          l.best = { x = px, y = py, z = pz, map = obs.map, face = a, key = key, fails = 0, lines = n }
+          if n == LINES then s.look = nil return l.best end
         end
       end
     end
   end
   return nil
+end
+
+-- "fish look": the search as it is made at a water, from where we stand, and what water the client knows round about.
+-- A few points a tick; walking on does not disturb it. The answer goes to the log.
+survey = function(obs, s)
+  local v = s.survey
+  if not (wb.water and wb.walkable) or v.at and v.at.map ~= obs.map then s.survey = nil say("looked round: broken off") return end
+  v.at = v.at or { entry = "look", x = obs.x, y = obs.y, z = obs.z, map = obs.map }
+  v.eye = v.eye or { later = {} }
+  v.ring, v.n, v.wet = v.ring or 1, v.n or 0, v.wet or 0
+  if v.place == nil then v.place = look(obs, v.eye, v.at) end
+  if v.ring * 4 <= AROUND + 20 then                      -- as far as a line from the last place would fall
+    for turn = 0, 15 do
+      v.n = v.n + 1
+      local x, y = v.at.x + math.cos(turn * math.pi / 8) * v.ring * 4, v.at.y + math.sin(turn * math.pi / 8) * v.ring * 4
+      for down = -5, 20, 2.5 do
+        local depth, top = wb.water(x, y, v.at.z - down)
+        if type(depth) == "number" then
+          v.wet = v.wet + 1
+          v.near = v.near or { far = v.ring * 4, x = x, y = y, depth = depth, down = v.at.z - top }
+          break
+        end
+      end
+    end
+    v.ring = v.ring + 1
+    return
+  end
+  if v.place == nil then return end
+  s.survey = nil
+  local p, w = v.place, v.near
+  say(string.format("looked round from %.0f %.0f %.0f: %s; %s", v.at.x, v.at.y, v.at.z,
+    p and string.format("a place %.0f yd off at %.0f %.0f %.0f", apart(v.at, p), p.x, p.y, p.z) or "no place to fish from",
+    w and string.format("the nearest water %d yd off at %.0f %.0f, %.1f yd deep, %.1f yd below; water at %d of %d points", w.far, w.x, w.y, w.depth, w.down, v.wet, v.n)
+      or string.format("no water the client knows within %d yd", AROUND + 20)))
 end
 
 local function water_near(obs, s, o)
@@ -378,6 +426,7 @@ local function give_up(obs, s, why)
   later(s, obs, "place " .. s.spot.key, 60)
   say("another place: " .. why)
   s.spot = nil
+  hide(s)
 end
 
 -- True while a line is out or its end is being seen to.
@@ -388,7 +437,8 @@ local function line(obs, s)
     s.cast_at = nil
     if s.line ~= b.guid then
       s.line, s.out = b.guid, obs.tick
-      if s.spot then s.spot.fails = 0 end
+      if s.spot then s.spot.fails, s.spot.held = 0, true end
+      show(obs, s)
       say(string.format("the line is out, %.0f yd off", apart(obs, b)))
     end
     if b.bite and not s.pulled then
@@ -513,7 +563,6 @@ local function work_line(obs, s, o)
         apart(obs, s.water), WATERS[s.water.entry]))
     end
     s.doing = "to the water"
-    if apart(obs, s.water) <= CAMERA * (wb.mounted and wb.mounted() and 11 or 7) then show(obs, s) end
     if apart(obs, s.water) > AROUND then
       if work.go(obs, s, s.water, 8) == "stuck" then later(s, obs, "water " .. s.water.entry, 60, "cannot get there") s.water = nil end
       return true
@@ -525,8 +574,7 @@ local function work_line(obs, s, o)
     if p == false then later(s, obs, "water " .. s.water.entry, 60, "no place to fish from") s.water = nil return true end
     if not p then return true end
     s.spot = p
-    show(obs, s)
-    say(string.format("a place %.0f yd off at %.0f %.0f %.0f", apart(obs, p), p.x, p.y, p.z))
+    say(string.format("a place %.0f yd off at %.0f %.0f %.0f, %d of %d lines would lie in water", apart(obs, p), p.x, p.y, p.z, p.lines or LINES, LINES))
     return true
   end
   s.doing = "to the place"
@@ -537,6 +585,7 @@ local function work_line(obs, s, o)
   end
   if obs.moving then wb.stop() return true end
   if wb.mounted and wb.mounted() then wb.dismount() return true end
+  if work.in_form(obs, s) then return true end           -- no cat holds a pole (Fonmir, 26 Dec: 21 casts, all refused)
   local up = take_up(obs, s, main, off, pole)
   if up == false then later(s, obs, "a pole", 20, "it cannot be taken up") return done() end
   if not up then return true end
@@ -549,7 +598,7 @@ local function work_line(obs, s, o)
   end
   s.cast = fishing_spell()
   if not s.cast then return done() end
-  show(obs, s)
+  if spot.held then show(obs, s) end
   local watched = rawget(wb, "watched")
   s.watched = watched ~= nil and watched() ~= nil or nil
   s.had, s.cast_at = work.counts(obs), obs.tick
@@ -603,7 +652,7 @@ function M.may(obs, o)
     if obs.moving then return false end                  -- about where one stands idle, not on the way through
     h.at = h.at or { entry = "here", x = obs.x, y = obs.y, z = obs.z, map = obs.map, around = near }
     local p = look(obs, s, h.at)
-    if p == false then h.none = true return false end
+    if p == false then h.none = true say(string.format("no place to fish from within %d yd of here", near)) return false end
     if not p or o.safe and not o.safe(p) then return false end
     h.spot = p
   end

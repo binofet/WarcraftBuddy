@@ -22,7 +22,8 @@ function M.look(obs, here)
           end
           if u.lootable then
             local tried = memory.looted and memory.looted[u.guid]
-            b.why = tried and "tried once, something is still on it" or camp.closed(obs, u) or "on the way to it"
+            b.opened = type(memory.loot_opened) == "table" and memory.loot_opened[u.guid] and true or false
+            b.why = tried and "no way to it, tried once" or camp.closed(obs, u) or "on the way to it"
           end
           if b.ours and not u.lootable and not b.over then
             b.over = true
@@ -36,7 +37,11 @@ function M.look(obs, here)
   for guid, b in pairs(kept) do
     if type(b) ~= "table" then kept[guid] = nil
     elseif not seen[guid] and not b.over then
-      local why = b.ours and "left closed: " .. tostring(b.why) or "never ours to open"
+      -- Opened, and still marked when we left: what is rolled for stays on it
+      -- until the roll is over, and goes to the winner by itself. (VanCleef,
+      -- dg3h, 2026-12-26 12:34:59: opened by four, the one item on it rolled
+      -- for and won 11 seconds later, and all five said "left closed".)
+      local why = b.ours and (b.opened and "opened once, and not again before we left" or "left closed: " .. tostring(b.why)) or "never ours to open"
       if b.said ~= why then
         b.said = why
         wb.log(string.format("LOOT %s: %s", tostring(b.name), why))

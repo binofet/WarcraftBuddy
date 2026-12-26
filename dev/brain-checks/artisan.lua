@@ -62,6 +62,20 @@ artisan.step(obs({}, { loot = { stage = "done", age = 1, taken = 2, left = 0 }, 
 local told = said[#said] or ""
 expect(string.find(told, "node Copper Vein: errand 2 done, loot done taken=2 left=0", 1, true) ~= nil, "each node's outcome is logged: errand and loot", told)
 
+-- Two in sight: the one set out for is kept when the other becomes the nearer on the way, and the way is asked for once.
+moves = {}
+memory.artisan.tried["f1100000000000aa"] = nil
+local A, B = "f1100000000000a1", "f1100000000000b1"
+artisan.step(obs({ vein("Copper Vein", 40, A), vein("Copper Vein", 50, B) }))
+artisan.step(obs({ vein("Copper Vein", 45, A), vein("Copper Vein", 44, B) }, { moving = true }))
+artisan.step(obs({ vein("Copper Vein", 46, A), vein("Copper Vein", 43, B) }, { moving = true }))
+expect(#moves == 1 and moves[1].x == 40, "two veins: the first is kept, its way asked for once", #moves)
+artisan.step(obs({ vein("Copper Vein", 46, A), vein("Copper Vein", 43, B) }))
+expect(#moves == 2 and moves[2].x == 46, "standing still, the way to the same one is asked for again", #moves)
+artisan.step(obs({ vein("Copper Vein", 43, B) }, { moving = true }))
+expect(#moves == 3 and moves[3].x == 43, "the first gone: the other", #moves)
+memory.artisan.node, memory.artisan.sent = nil, nil
+
 -- Beyond our skill: left alone.
 moves = {}
 memory.artisan.tried["f1100000000000aa"] = nil

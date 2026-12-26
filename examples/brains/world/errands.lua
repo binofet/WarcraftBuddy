@@ -173,6 +173,12 @@ local function usable(obs, facts)
 end
 
 -- The slot a piece would improve and by how much, or nil.
+-- Weapons of the kind "miscellaneous" (subclass 14): skinning knives, picks, hammers of the trades.
+function M.tool(entry)
+  local f = item_facts(entry)
+  return f ~= nil and f.class == 2 and f.subclass == 14
+end
+
 local function improves(obs, entry)
   local facts = item_facts(entry)
   local slots = facts and SLOTS[facts.inventory_type or 0]
@@ -183,14 +189,18 @@ local function improves(obs, entry)
   local main_gain
   local main = worn_in(obs, 15)
   local two_handed = main and main.inventory_type == 17
+  -- A tool in the main hand is no weapon, and the shield beside it no reason against a two-hander: tanks of 21 to 24
+  -- came out of the Wailing Caverns with a Skinning Knife (1.2 damage a second) and a shield, which outweighed any
+  -- axe by its armour; they sold the axe and went on with the knife (26 Dec).
+  local tool = main and facts.class == 2 and M.tool(main.entry)
   for _, slot in ipairs(slots) do
     local allowed = true
     if slot == 16 then
       allowed = not two_handed and (facts.class == 4 or skilled("Dual Wield"))
     end
     if allowed then
-      local other = worn_in(obs, slot)
-      local off = facts.inventory_type == 17 and worn_in(obs, 16)
+      local other = not (tool and slot == 15) and worn_in(obs, slot)
+      local off = not tool and facts.inventory_type == 17 and worn_in(obs, 16)
       local g = class.gain(obs, entry, other and other.entry, off and off.entry) or -1
       if slot == 15 then main_gain = g end
       if g > gain then best, gain = slot, g end
@@ -423,8 +433,28 @@ local function spare_quest_item(obs, item, f)
   return true
 end
 
+-- The one-hander a tank carries for its shield (company.lua keeps the shield), and its damage: nil and 0 without
+-- one, a tool counting for none; false when we are no such tank.
+local spare_obs, spare_was, spare_dps
+local function spare_arm(obs)
+  if spare_obs == obs then return spare_was, spare_dps end
+  local best, most, shield = nil, 0, false
+  local wanted = obs.class == 1 and type(memory.company) == "table" and memory.company.shield
+  for _, item in ipairs(wanted and all_items(obs) or {}) do
+    local f = item_facts(item.entry)
+    if item.entry == wanted then shield = true
+    elseif f and f.class == 2 and (f.inventory_type == 13 or f.inventory_type == 21) and not M.tool(item.entry) and usable(obs, f) and
+           (f.dps or 0) > most then best, most = item, f.dps end
+  end
+  if not shield then best, most = false, 0 end
+  spare_obs, spare_was, spare_dps = obs, best, most
+  return best, most
+end
+
 local function junk(obs, item, keep)
   if not carried(item) or (item.sell_price or 0) == 0 then return false end
+  local spare = spare_arm(obs)
+  if spare and spare.entry == item.entry then return false end
   if memory.trades and memory.trades.keep and memory.trades.keep[item.entry] then return false end
   -- An artisan's herbs and vials (artisan.keeps), unless the bags are all but full.
   local ours = memory.artisan and memory.artisan.on and memory.artisan.keep
@@ -473,7 +503,9 @@ end
 local function junk_item(obs, keep)
   local m = state()
   local free = obs.free_slots or 0
-  if free <= 2 or free < 6 and making_room(obs, m) then m.clearing = true elseif free >= 6 then m.clearing = nil end
+  local making = making_room(obs, m)
+  local want = making and type(m.places) == "number" and math.max(m.places, 6) or 6     -- (M.sell)
+  if free <= 2 or free < want and making then m.clearing = true elseif free >= want then m.clearing = nil end
   local first, n, spare, worth = nil, 0, nil, math.huge
   for _, item in ipairs(obs.items) do
     if junk(obs, item, keep) then
@@ -772,6 +804,15 @@ function M.see(obs)
       npc.killed_on_way = obs.level
       wb.log(string.format("died on the way to %s, %.0f yd short: not from afar again at this level", m.job.name or m.job.entry, travel.distance(obs, npc)))
       m.cool[m.job.entry] = obs.tick + 2400                  -- As finish() does, which is further down.
+      -- A training trip ended by an enemy player says little about the road: the level goes back, and the next
+      -- nearest trainer may be tried (trip_trainer passes this one). Desfay (25), killed 582 yd short of Ratchet
+      -- by one of 24, would have waited for level 27 (Tirion, 26 Dec). life.lua's record of the fight, of the tick before.
+      local trip, fight = m.job.trip, type(memory.life) == "table" and memory.life.fight
+      if type(trip) == "table" and type(fight) == "table" and fight.players then
+        m.trip_level = trip.level
+        wb.log("training trip ended: killed by a player on the way; another trainer may be tried")
+        keep_training(obs, m)
+      end
       m.job = nil
     end
   end
@@ -888,12 +929,19 @@ local FIGHTER = { [1] = true, [2] = true, [3] = true, [4] = true }
 local function better_arm(obs, m, npc)
   if not (FIGHTER[obs.class] or CASTER[obs.class]) or not npc.arms then return nil end
   local best, most
+  local spare, spare_dps = spare_arm(obs)
+  local spares, spares_dps
   -- A hunter lives by the bow, a priest, mage or warlock out of mana by the
   -- wand, the others by what is in the main hand.
   local lives_by = (obs.class == 3 or CASTER[obs.class]) and 17 or 15
   for _, arm in ipairs(npc.arms) do
     local f = item_facts(arm.entry)
     local slot = f and arm.price > 0 and arm.price <= obs.money * 0.9 and improves(obs, arm.entry)
+    -- A tank's one-hander to go with its shield, worse though it is than the two-hander in hand: bought when it does
+    -- twice the damage of the one it has, as for the weapon we live by (below). Ten tanks held a knife (Bolvar, 26 Dec).
+    if spare ~= false and f and arm.price > 0 and arm.price <= obs.money * 0.9 and slot ~= lives_by and
+       (f.inventory_type == 13 or f.inventory_type == 21) and (f.dps or 0) > 0 and f.dps >= spare_dps * 2 and
+       (not spares or f.dps > spares_dps) then spares, spares_dps = arm, f.dps end
     if slot == lives_by and (not CASTER[obs.class] or f.subclass == 19) then
       local held = worn_in(obs, slot)
       local ours = held and item_facts(held.entry)
@@ -908,8 +956,9 @@ local function better_arm(obs, m, npc)
       if same and dps > (ours and ours.dps or 0) * 1.25 and (not best or dps > most) then best, most = arm, dps end
     end
   end
-  return best
+  return best or spares
 end
+M.better_arm = better_arm            -- for dev/brain-checks/tank_arm.lua
 
 -- How whole our gear is, from 0 to 1: the weapon we live by, and the worst piece.
 local function condition(obs)
@@ -1273,7 +1322,8 @@ trip_trainer = function(obs, m)
   for entry, npc in pairs(m.npcs) do
     if npc.teaches and npc.map == obs.map and not m.bad[entry] and not out_of_reach(npc) and not cooling(obs, entry) then
       local d = travel.distance(obs, npc)
-      if d <= TRIP_FAR and (not bd or d < bd) then
+      local deadly_way = npc.killed_on_way and obs.level <= npc.killed_on_way and d > 150       -- as choose() has it
+      if d <= TRIP_FAR and not deadly_way and (not bd or d < bd) then
         if travel.lifted(npc.map, npc.x, npc.y) then
           if not (m.lift_said and m.lift_said[entry]) then
             m.lift_said = m.lift_said or {}
@@ -1897,14 +1947,15 @@ end
 
 -- Sells what can go at a trader near by, and mends there: nothing else is
 -- begun, and an errand under way is dropped for it (company.lua, before a
--- dungeon). True while at it.
-function M.sell(obs, keep, reach)
+-- dungeon). True while at it. `places`: so many are to be free, where six are
+-- too few for what is to go into the bags; spare quest items go until then.
+function M.sell(obs, keep, reach, places)
   local m = state()
   if not making_room(obs, m) and m.job then
     wb.log("errand to " .. tostring(m.job.name or m.job.entry) .. " left for later: room for a dungeon first")
     m.job = nil
   end
-  m.room = obs.tick
+  m.room, m.places = obs.tick, places
   return M.step(obs, keep, reach)
 end
 

@@ -30,7 +30,8 @@ local function store()
 end
 
 -- What a boss lays on the ground, from his own cast (the row's `clouds`: by the
--- spell, { name, secs }): it lies where he stood. The list of units holds the
+-- spell, { name }): it lies where he stood, for as long as the spell's own data
+-- say (Broggok's: 60 seconds; the longest seen by us 33, then he was dead). The list of units holds the
 -- nearest 24, and with more about us the dead of the fight come before what
 -- nobody can select: a cloud is then in no list. (dg5h, the Blood Furnace,
 -- 2026-12-26 03:48:47 to 03:49:16: fourteen orcs dead about the tank, thirty
@@ -49,12 +50,14 @@ local function lay(obs, here)
       if u.hostile and not u.dead and not u.is_player and type(u.x) == "number" and type(u.y) == "number" then
         for _, c in ipairs(wb.casts(u.guid, 2) or {}) do
           local row = c.went and rows[c.spell]
-          if type(row) == "table" then
+          local f = type(row) == "table" and wb.spell and wb.spell(c.spell)
+          local lasts = type(f) == "table" and f.duration or 0
+          if lasts > 0 then
             local at, known = obs.time - (c.ago or 0), false
             for _, k in ipairs(list) do if k.by == u.guid and k.spell == c.spell and math.abs(k.at - at) < 3 then known = true end end
             if not known then
               list[#list + 1] = { guid = string.format("laid:%s:%.0f", u.guid, at), by = u.guid, spell = c.spell, name = row.name, x = u.x, y = u.y, z = u.z,
-                                  at = at, till = at + row.secs }
+                                  at = at, till = at + lasts }
             end
           end
         end
