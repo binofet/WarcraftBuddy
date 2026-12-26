@@ -5331,6 +5331,12 @@ local function clear(obs, foes, goal)
   if #foes > 0 then return lead_fight(obs, foes) end
   -- Only the one we put to sleep is left: fought now (asleep.lua).
   if memory.fighting and obs.map == here.map then
+    if include("asleep").breather(obs, here.stops[memory.stop], memory.sleeper and camp.aura(memory.sleeper, "Polymorph"), healer_mana(obs), say) then
+      memory.quiet, memory.waited = nil, obs.tick
+      if obs.moving then wb.stop() end
+      wb.stop_attack()
+      return
+    end
     local last = include("asleep").last(obs, function(guid)
       for _, spell in pairs(CONTROL) do if camp.aura(guid, spell) then return true end end
       return false

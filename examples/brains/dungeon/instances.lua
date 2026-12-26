@@ -532,8 +532,8 @@ M.instances.bf = {
   bursts = { [30940] = 33132 },   -- Burning Nova, then Fire Nova
   stops = {
     { boss = 17381, name = "The Maker", x = 327.0, y = 138.0, z = 9.6 },
-    { name = "the lever of Broggok's cells", click = 181982, opens = 181819, x = 456.5, y = 56.0, z = 9.6 },
-    { boss = 17380, name = "Broggok", x = 455.0, y = -2.0, z = 9.6 },
+    { name = "the lever of Broggok's cells", click = 181982, opens = 181819, waves = true, x = 456.5, y = 56.0, z = 9.6 },
+    { boss = 17380, name = "Broggok", waves = true, x = 455.0, y = -2.0, z = 9.6 },
     { boss = 17377, name = "Keli'dan the Breaker", x = 327.0, y = -86.0, z = -24.6 },
   },
 }
