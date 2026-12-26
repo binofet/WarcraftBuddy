@@ -11,7 +11,8 @@ local M = {}
 local AT = 3          -- yards: a point of the way reached
 local WAIT = 240      -- ticks at the far end for him to come by: his round is 120 yards
 local OUT = 600       -- ticks for one swim, there and back
-local AIR = 90        -- seconds of breath left: back
+local AIR = 90        -- seconds of breath left: back, whatever happens (the way up is fifteen)
+local HURT = 0.5      -- of its health: back, whatever happens
 local TRIES = 8       -- swims; what lives on the way costs some
 local READY = 720     -- ticks for the others to be ready before a swim
 local AGAIN = 8       -- ticks between two orders to swim
@@ -88,6 +89,8 @@ function M.swim(obs, here, foes, use)
   if not l.back then
     local why
     if #foes > 0 then why = string.format("%s is on us", foes[1].name or "something")
+    elseif type(obs.health) == "number" and (obs.max_health or 0) > 0 and obs.health < obs.max_health * HURT then
+      why = string.format("%.0f%% health", 100 * obs.health / obs.max_health)
     elseif type(left) == "number" and left < AIR then why = string.format("%.0f s of breath left", left)
     elseif obs.tick - l.out > OUT / 2 + WAIT then why = "nothing came"
     elseif l.leg > #w.way then
