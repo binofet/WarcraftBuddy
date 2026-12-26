@@ -1,0 +1,50 @@
+-- Who among us can hold one enemy out of a fight, and of which kind.
+--
+-- The mage's Polymorph was the only one used. A priest's Shackle Undead was
+-- never pressed: the Alliance five at the second gong of Razorfen Downs, four
+-- Tomb Reavers on the tank at once (2026-12-26 13:45:12 to 13:46:16, recording
+-- dga-rfd-pk1), 10,030 damage in a minute, three of them dead after 46
+-- seconds, the healer dry, and the last one killed the tank. A Shackle costs
+-- the healer 75 mana and holds one for thirty seconds; what one of the four
+-- did in that time cost three Flash Heals and more.
+--
+--   hold.kinds(obs)    -- { [creature type] = true } that somebody alive among us can hold; nil: none
+--   hold.aura(guid)    -- held by one of these now: the aura, or nil
+--   hold.word(obs)     -- what we say of ourselves in "hi": 0, 1 (Polymorph) or 2 (Shackle Undead)
+local camp = include("camp")
+local M = {}
+
+M.SPELLS = { [5] = "Shackle Undead", [8] = "Polymorph" }   -- by class
+
+local POLYMORPH = { [1] = true, [7] = true, [8] = true }   -- beast, humanoid, critter
+local SHACKLE = 6                                          -- undead
+
+function M.kinds(obs)
+  local list
+  for _, h in pairs(memory.heard or {}) do
+    if type(h) == "table" and (h.control or h.shackle) and obs.time - h.time < 15 and not h.dead then
+      list = list or {}
+      if h.control then for k in pairs(POLYMORPH) do list[k] = true end end
+      if h.shackle then list[SHACKLE] = true end
+    end
+  end
+  return list
+end
+
+function M.aura(guid)
+  for _, spell in pairs(M.SPELLS) do
+    local a = camp.aura(guid, spell)
+    if a then return a end
+  end
+  return nil
+end
+
+-- A raid's healers are not asked: who holds what there is the raid's own.
+function M.word(obs, raid)
+  local spell = M.SPELLS[obs.class]
+  if not spell or not camp.known(spell) then return 0 end
+  if obs.class == 5 then return raid and 0 or 2 end
+  return 1
+end
+
+return M

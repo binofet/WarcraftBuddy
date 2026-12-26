@@ -2070,7 +2070,7 @@ local function staying_caller(obs, foes)
         -- "2 others on us", a second later the Polymorph begun on one of
         -- them, "going to Shadowmoon Summoner, 52 yards"; that one on the
         -- healer, five more on us, all five dead by 22:23:31.)
-        local out = u.guid == memory.sleeper and camp.aura(u.guid, "Polymorph")
+        local out = u.guid == memory.sleeper and include("hold").aura(u.guid)
         if u.guid ~= best.guid and not out and not u.dead and u.distance < 40 then on_us = on_us + 1 end
       end
       local w = memory.caller_wait
@@ -2216,7 +2216,7 @@ local function find(list, guid)
 end
 
 -- Crowd control: with three or more on us, one is put to sleep by whoever can.
-local CONTROL = { [8] = "Polymorph" }
+local CONTROL = include("hold").SPELLS
 
 -- The one our rogue sapped before the pull, while the Sap holds.
 local function sapped_now()
@@ -2238,18 +2238,15 @@ end
 -- Before a big pull, the one to put to sleep: among the pack (not the one we
 -- pull) and those near it, a kind the spell works on, never a boss; a caster
 -- first, else the one furthest from us. Nil without a controller among us.
-local mark_sleeper   -- with `SLEEP_KINDS`, which only it uses, in a block of their own: Lua allows this file 200 local names
-do
-local SLEEP_KINDS = { [1] = true, [7] = true, [8] = true }
+local mark_sleeper
 function mark_sleeper(obs, pack, others)
-  local someone = false
-  for _, h in pairs(memory.heard) do if h.control and obs.time - h.time < 15 and not h.dead then someone = true end end
-  if not someone then return nil end
+  local kinds = include("hold").kinds(obs)
+  if not kinds then return nil end
   local best
   local function consider(unit)
     if unit.guid == pack[1].guid or unit.dead or unit.guid == memory.sapped or (memory.sleepless and memory.sleepless[unit.guid]) or include("wakeful").known(unit.entry) then return end
     local kind = wb.creature(unit.entry)
-    if not kind or not SLEEP_KINDS[kind.type] or (kind.rank or 0) >= 3 or unit.max_health >= obs.max_health * 4 then return end
+    if not kind or not kinds[kind.type] or (kind.rank or 0) >= 3 or unit.max_health >= obs.max_health * 4 then return end
     for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then return end end
     local caster = unit.power_type == 0 and (unit.max_power or 0) > 0
     local was = best and best.power_type == 0 and (best.max_power or 0) > 0
@@ -2262,7 +2259,6 @@ function mark_sleeper(obs, pack, others)
     end
   end
   return best
-end
 end
 
 -- Late joiners came in on a pull here, or next to here, before.
@@ -2280,13 +2276,10 @@ end
 
 -- The leader's choice of sleeper: a caster if there is one, never a boss,
 -- never the kill target, only a kind the spell works on.
-local choose_sleeper   -- with `SLEEPS`, which only it uses, in a block of their own: Lua allows this file 200 local names
-do
-local SLEEPS = { [1] = true, [7] = true, [8] = true }   -- beast, humanoid, critter
+local choose_sleeper
 function choose_sleeper(obs, foes)
-  local someone = false
-  for _, h in pairs(memory.heard) do if h.control and obs.time - h.time < 15 and not h.dead then someone = true end end
-  if not someone then return nil end
+  local kinds = include("hold").kinds(obs)
+  if not kinds then return nil end
   -- A sheep has no target, so it drops out of the fight's list the moment it
   -- lands: kept while it stands alive in view. Lost from the list, a new one
   -- was chosen, and the mage's next Polymorph woke the first: Degzan in the
@@ -2320,7 +2313,7 @@ function choose_sleeper(obs, foes)
   for _, unit in ipairs(foes) do
     local kind = wb.creature(unit.entry)
     local fine = unit.guid ~= memory.target and unit.health > unit.max_health * 0.8 and
-                 unit.max_health < obs.max_health * 4 and kind ~= nil and SLEEPS[kind.type] == true and
+                 unit.max_health < obs.max_health * 4 and kind ~= nil and kinds[kind.type] == true and
                  (kind.rank or 0) < 3 and not (memory.sleepless and memory.sleepless[unit.guid]) and unit.guid ~= sapped_now()
     for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then fine = false end end
     if caller_kind(unit) == "calls" or include("wakeful").known(unit.entry) then fine = false end
@@ -2329,7 +2322,6 @@ function choose_sleeper(obs, foes)
   end
   if best then memory.slept_at = obs.tick end
   return best and best.guid
-end
 end
 
 -- A blow at everything around wakes the one we put to sleep: within fifteen
@@ -3060,7 +3052,9 @@ function member_fight(obs, foes, role, orders)
   if include("asleep").over(obs, foes, orders.sleeper, orders.phase == "down", say) then orders.sleeper = nil end
   gently(obs, foes, orders.sleeper)
   include("los").watch(obs, foes, orders.sleeper, say)
-  if put_to_sleep(obs, foes, orders.sleeper, orders.anchor) then return end
+  -- The healer's turn for it comes after the heals, below.
+  if role ~= "healer" and put_to_sleep(obs, foes, orders.sleeper, orders.anchor) then return end
+  local all = foes
   if role ~= "healer" and stop_caller(obs, foes) then return end
   if orders.retreat and retreat_member(obs, foes, role, orders) then return end
   foes = awake(foes, orders.sleeper)
@@ -3126,6 +3120,9 @@ function member_fight(obs, foes, role, orders)
     if obs.class == 11 then
       if mend.shape(obs) or mend.run(obs, lead and lead.guid, phase == "pull" or phase == "shoot") then return end
     elseif not (not party.raid and include("bring").heals_wait(obs, foes, phase, lead)) and combat.support(obs) then return end
+    -- Nobody needs a heal this moment: the undead one named for it is shackled
+    -- (hold.lua). A thirty seconds' blow at the tank saved for one cast.
+    if put_to_sleep(obs, all, orders.sleeper, orders.anchor) then return end
     -- Shot at from afar by what stands: the tank cannot be brought to it nor
     -- it to him, so out of its sight (hide.lua).
     if hid then on_me = nil end
@@ -5755,7 +5752,7 @@ local function clear(obs, foes, goal)
   if #foes > 0 then return lead_fight(obs, foes) end
   -- Only the one we put to sleep is left: fought now (asleep.lua).
   if memory.fighting and obs.map == here.map then
-    if include("asleep").breather(obs, here.stops[memory.stop], memory.sleeper and camp.aura(memory.sleeper, "Polymorph"), healer_mana(obs), say) then
+    if include("asleep").breather(obs, here.stops[memory.stop], memory.sleeper and include("hold").aura(memory.sleeper), healer_mana(obs), say) then
       memory.quiet, memory.waited = nil, obs.tick
       if obs.moving then wb.stop() end
       wb.stop_attack()
@@ -8387,7 +8384,7 @@ local function hello(obs)
     memory.hello = obs.map
     tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
                            (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening") or party.single and include("chance").busy(obs)) and 1 or 0,
-                           CONTROL[obs.class] and camp.known(CONTROL[obs.class]) and 1 or 0,
+                           include("hold").word(obs, party.raid),
                            (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
                            (memory.trading or memory.drawing or memory.training or camp.needs(obs) or camp.thirsty(obs) or
                             (camp.untrained(obs) and camp.trainer_for(obs, obs.class, obs, 40))) and 1 or 0,
@@ -8842,7 +8839,7 @@ function on_message(peer, text)
       if memory.short_fight then count("short_rest_deaths") end
     end
     if seen and words[4] ~= "1" and seen[peer] ~= "lies" then seen[peer] = nil end
-    memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
+    memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1", shackle = words[6] == "2",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
                            unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1",
                            z = tonumber(words[16]), start = words[17], stocking = words[18] == "1" }

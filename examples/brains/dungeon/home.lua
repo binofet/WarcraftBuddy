@@ -32,7 +32,7 @@ function M.back(obs, foes, anchor, say)
       if type(at) ~= "number" or obs.tick < at or obs.tick - at > LONG + PAUSE then at = nil h.at[u.guid] = nil end
       for _, m in ipairs(obs.party or {}) do
         if m.guid == u.target and not m.dead and m.in_view ~= false and placed(m) and field.gap(obs, m) > BEHIND and
-           field.gap(m, anchor) < out and not camp.aura(u.guid, "Polymorph") and (not at or obs.tick - at <= LONG) and (not best or (u.distance or 0) < (best.distance or 0)) then
+           field.gap(m, anchor) < out and not include("hold").aura(u.guid) and (not at or obs.tick - at <= LONG) and (not best or (u.distance or 0) < (best.distance or 0)) then
           best, on = u, m
         end
       end
