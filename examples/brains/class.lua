@@ -702,19 +702,35 @@ end
 -- (39, 40), or heals over time (8). Not Divine Shield: under it nothing of ours
 -- lands. Which magic goes is chance (the server picks), so among many buffs a
 -- press may take another.
+-- Once for each time it is put up: a press resisted is not made again until the
+-- enemy lays it anew. (26 Dec, 07:53 to 08:58: 180 of 518 presses were at what
+-- had just been pressed at; a shaman of 21 pressed Purge eleven times in fifteen
+-- seconds, 77% to 45% mana, at a Wild Regeneration that heals 380 in all.)
 local SHELTERS = { [8] = true, [39] = true, [40] = true, [69] = true }
 function c.strip(name, unit)
   if not unit or not unit.hostile or not c.ready(name) then return false end
-  local why
+  if not obs.in_combat or type(memory.stripped) ~= "table" then memory.stripped = {} end
+  local tried = memory.stripped
+  local why, key, ends
   for _, a in ipairs(auras_of(unit.guid)) do
     local f = not a.harmful and fact(a.spell)
     if f and f.name == "Divine Shield" then return false end
     if f and f.dispel == MAGIC and not ((a.remaining or 0) > 0 and a.remaining <= GLOBAL) then
-      for i = 1, 3 do if SHELTERS[f.auras[i]] then why = f.name end end
+      -- When this laying of it runs out (untimed: 0). A later end than the one
+      -- we pressed at is a new laying; the global cooldown lies between any two
+      -- presses of ours, so less than that is only the clock's grain.
+      local k = unit.guid .. ":" .. a.spell
+      local stops = (a.remaining or 0) > 0 and obs.tick / 4 + a.remaining or 0
+      if not (tried[k] and stops <= tried[k] + GLOBAL) then
+        for i = 1, 3 do if SHELTERS[f.auras[i]] then why, key, ends = f.name, k, stops end end
+      end
     end
   end
   if not why or not c.cast(name, unit) then return false end
-  if memory.pressed_at == obs.tick then wb.log(string.format("strip: %s off the enemy, mana %d%%", why, c.mana * 100)) end
+  if memory.pressed_at == obs.tick then
+    tried[key] = ends
+    wb.log(string.format("strip: %s off the enemy, mana %d%%", why, c.mana * 100))
+  end
   return true
 end
 
