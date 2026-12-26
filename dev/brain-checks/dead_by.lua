@@ -44,15 +44,15 @@ local function scene(opt)
       memory.heard["degmir"] = { time = tick / 4, map = 0, role = "healer", close = false, dead = opt.healer_dead or nil }
       if opt.word_at and tick == opt.word_at then on_message("degmir", "release") end
     else
-      memory.heard["degdan"] = { time = tick / 4, map = 0, role = "tank", close = false, dead = true }
+      memory.heard["degdan"] = { time = tick / 4, map = opt.map or 0, role = "tank", close = false, dead = true }
       if opt.by_at and tick >= opt.by_at and tick % 40 == 0 then on_message("degdan", "by 61 High Executor Derrington") end
     end
     local dead = not opt.healer
-    local o = { tick = tick, time = tick / 4, guid = opt.healer and "000000000000015C" or "000000000000015B", map = 0, x = opt.healer and 1840 or 1701,
+    local o = { tick = tick, time = tick / 4, guid = opt.healer and "000000000000015C" or "000000000000015B", map = opt.map or 0, x = opt.healer and 1840 or 1701,
                 y = opt.healer and -742 or -679, z = 48, facing = 0, health = dead and 0 or 883,
                 max_health = dead and 1249 or 883, power = dead and 0 or 900, max_power = dead and 100 or 900, power_type = dead and 1 or 0, level = 32,
                 class = opt.healer and 5 or 1, money = 1000, free_slots = 20,
-                items = {}, units = {}, objects = {}, errands = {}, presses = {}, auras = {}, in_combat = false, moving = false, move_remaining = 0,
+                items = {}, units = {}, objects = {}, errands = {}, presses = {}, auras = {}, in_combat = opt.fight or false, moving = false, move_remaining = 0,
                 dead = dead, ghost = ghost or false,
                 party = { opt.healer and { name = "Degdan", guid = "000000000000015B", online = true, in_view = false, health = 0, max_health = 1249, power = 0,
                                            max_power = 100, power_type = 1, dead = true, distance = opt.off or 140, level = 32 }
@@ -106,6 +106,19 @@ scene({ healer = true, who = "Degmir", off = 1435, ticks = 900 })
 expect(not told_has("degdan: release"), "under four minutes of it: no word", table.concat(told, " | "))
 scene({ healer = true, who = "Degmir", off = 140, ticks = 1100 })
 expect(not told_has("degdan: release"), "dead 140 yards off: no word, the raiser goes", table.concat(told, " | "))
+-- The same inside the dungeon (dg5h, the Blood Furnace, 2026-12-25 18:52:44: 457 yards in, four well at the door).
+local IN = include("instances").instances.smarm.map
+scene({ healer = true, who = "Degmir", map = IN, off = 457, ticks = 300 })
+n = 0
+for _, t in ipairs(told) do if t == "degdan: release" then n = n + 1 end end
+expect(n == 1 and has("degdan dead 457 yards off for a minute, too far to come to: told to release"), "inside, dead 457 yards off for a minute: told to release, once",
+       n .. " | " .. table.concat(said, " | "))
+scene({ healer = true, who = "Degmir", map = IN, off = 457, ticks = 200 })
+expect(not told_has("degdan: release"), "inside, under a minute of it: no word", table.concat(told, " | "))
+scene({ healer = true, who = "Degmir", map = IN, off = 60, ticks = 600 })
+expect(not told_has("degdan: release"), "inside, sixty yards off: the raiser goes", table.concat(told, " | "))
+scene({ healer = true, who = "Degmir", map = IN, off = 457, ticks = 600, fight = true })
+expect(not told_has("degdan: release"), "inside, we in a fight: not yet", table.concat(told, " | "))
 -- A priest who knows no Resurrection: the dead one beside it is told to release at once, once, and why.
 scene({ healer = true, who = "Degmir", no_spell = true, ticks = 60 })
 n = 0
