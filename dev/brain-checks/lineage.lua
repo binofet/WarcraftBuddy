@@ -194,10 +194,18 @@ said = {}
 lineage = fresh()
 run(lineage, 1)
 expect(#said == 0 and memory.genes and memory.genes.reach == 2, "after a restart: the same genes, not said again", said[1])
+kept = { born = { guid = string.upper(GUID), generation = 3, genes = { reach = 2 } } }
+lineage = fresh()
+run(lineage, 1)
+expect(lineage.record().life.generation == 3 and memory.genes and memory.genes.reach == 2, "our guid in capitals: still ours", lineage.record().life.generation)
+said = {}
 kept = { born = { guid = "another", generation = 3, genes = { reach = 2 } } }
 lineage = fresh()
 run(lineage, 1)
 expect(kept.lineage.life.generation == 0 and memory.genes == nil, "another's birth under our name: not ours")
+local told
+for _, l in ipairs(said) do if l:find("another's (another, we are " .. GUID .. "): set aside", 1, true) then told = true end end
+expect(told, "and it says so", said[1])
 
 -- Time in battlegrounds is counted apart; a record from before that says how many matches it had.
 kept, clock = {}, 100

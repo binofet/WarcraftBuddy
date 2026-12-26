@@ -57,7 +57,12 @@ local function trim(t, n)
 end
 
 local function born(obs, seed)
-  if seed and seed.guid and seed.guid ~= obs.guid then seed = nil end      -- another's birth, under a name used again
+  -- Another's birth, under a name used again, is set aside, and said: the second child
+  -- lived its first minutes as nobody's, since its guid had been written in capitals (26 Dec).
+  if seed and seed.guid and string.lower(tostring(seed.guid)) ~= string.lower(obs.guid) then
+    wb.log(string.format("lineage: the birth in our kept file is another's (%s, we are %s): set aside, a life without parents", tostring(seed.guid), obs.guid))
+    seed = nil
+  end
   local p = played()
   return {
     v = 1,
