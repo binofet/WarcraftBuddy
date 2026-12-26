@@ -1792,7 +1792,11 @@ local function staying_caller(obs, foes)
   local sd = callers_data()
   for _, u in ipairs(foes) do
     local c = sd and u.entry and sd[u.entry]
-    if type(c) == "table" and c.how == "summons" and u.distance >= 10 and u.guid ~= memory.sleeper and not u.dead and
+    -- Once gone to, it is ours until it is down, near as well as far. (dg4h,
+    -- Gnomeregan, 2026-12-26 01:00:56: the tank came within ten yards of a
+    -- Mobile Alert System, this let go of it, and seventeen yards from the
+    -- anchor it "hung back": whole, it called five more; a wipe.)
+    if type(c) == "table" and c.how == "summons" and (u.distance >= 10 or memory.caller_went == u.guid) and u.guid ~= memory.sleeper and not u.dead and
        (not best or u.distance < best.distance) then
       best = u
     end
@@ -4191,10 +4195,11 @@ function lead_fight(obs, foes)
       say(obs, string.format("caller staying back: going to %s, %.0f yards", staying.name or "?", staying.distance))
     end
     -- The anchor moves to it once. After that only when it stands over
-    -- twenty yards from it: the party is not walked after each of its steps
+    -- sixteen yards from it (the others go no farther than twenty from the
+    -- anchor: three of dg4h's stood back from one 20 and 21 yards off): the party is not walked after each of its steps
     -- (dgh Gnomeregan 2026-12-24 18:28:56-18:29:35: the anchor moved four
     -- times in 40 s after a Mobile Alert System that ran at low health).
-    if not memory.anchor or memory.plan ~= "hold" or memory.caller_anchor ~= staying.guid or field.gap(memory.anchor, staying) > 20 then
+    if not memory.anchor or memory.plan ~= "hold" or memory.caller_anchor ~= staying.guid or field.gap(memory.anchor, staying) > 16 then
       memory.anchor, memory.plan, memory.walk_on, memory.changed = { x = staying.x, y = staying.y, z = staying.z }, "hold", nil, true
       memory.caller_anchor = staying.guid
     end

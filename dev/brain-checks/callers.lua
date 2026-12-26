@@ -101,6 +101,21 @@ expect(memory.anchor and memory.anchor.x == 60, "25 yards from it: the anchor mo
 memory.caller_anchor = 7
 fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 46, 35) }, 20, { caller_anchor = 7 })
 expect(memory.caller_anchor == BOT, "caller_anchor of another shape: no error, set anew", tostring(memory.caller_anchor))
+-- 1b2. Once gone to it is ours to the end: nine yards off now and moving,
+--      seventeen from the anchor, and one it called on us (dg4h, Gnomeregan,
+--      2026-12-26 01:00:56: "hangs back, 17 yards from where we fight", and it
+--      called on, whole; a wipe). The anchor goes to it.
+said = {}
+fight({ foe(BOT, 7849, "Mobile Alert System", 9, 0, { moving = true }), foe("f130001f1e00aa01", 6234, "Mechanized Guardian", 3, 0) }, 12,
+      { anchor = { x = -8, y = 0, z = 0 }, caller_went = BOT, caller_anchor = BOT, target = BOT })
+expect(memory.target == BOT and not has("hangs back") and memory.anchor and memory.anchor.x == 9,
+       "nine yards from the summoner we went to: on it still, the anchor by it", tostring(memory.target) .. " " .. tostring(memory.anchor and memory.anchor.x) .. " " .. table.concat(said, " | "))
+-- One never gone to, as near: the head is chosen as before, the anchor stands.
+said, memory.caller_went, memory.caller_anchor, memory.fought = {}, nil, nil, nil
+fight({ foe(BOT, 7849, "Mobile Alert System", 9, 0, { moving = true }), foe("f130001f1e00aa01", 6234, "Mechanized Guardian", 3, 0) }, 12,
+      { anchor = { x = 0, y = 0, z = 0 } })
+expect(memory.anchor and memory.anchor.x == 0 and not has("caller staying back"), "one that came to us: the anchor stands", table.concat(said, " | "))
+
 -- 1c. The bot among others not in the fight, the fight 5 s on: one that
 --     summons is gone to at once (Thrall, 2026-12-24 18:40; dgh Gnomeregan
 --     18:28:42: held 13 s, five on us by then, a wipe).
