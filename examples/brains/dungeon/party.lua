@@ -7270,7 +7270,14 @@ function follow(obs, foes, role)
   memory.branch = "fight"
   if #foes > 0 then
     memory.resting = nil
-    if not member_fight(obs, foes, role, orders) then return end
+    -- The leader's orders are for his own map: on another we fight for
+    -- ourselves. (The Horde 62s before the Blood Furnace, 2026-12-25
+    -- 20:46-20:48: he inside, "ready"; four outside among Shattered Hand
+    -- Grunts, each waiting for him to have them first and sent to his place
+    -- as if it were on theirs: "cannot go to -4 17 -45". The priest died.)
+    local mine = orders
+    if st and type(st.map) == "number" and st.map ~= obs.map then mine = { unit = leader } end
+    if not member_fight(obs, foes, role, mine) then return end
   end
   if role == "healer" and (orders.phase == "pull" or orders.phase == "shoot") and
      (mend.shape(obs) or mend.run(obs, leader and leader.guid, true) or obs.class ~= 11 and
