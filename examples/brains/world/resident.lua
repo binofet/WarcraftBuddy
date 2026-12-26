@@ -404,8 +404,37 @@ local function at_home(inn)
 end
 
 -- Make the inn our home: walk there, speak to the innkeeper, once. True while it uses the tick.
+-- No way on foot to a town never lived in, and the stone's home is another place: the stone, at once. Varbel (50) set
+-- out from Tirisfal and lay an hour in the Western Plaguelands, killed four times, every way out "not taken"; the
+-- stone in its bags led back to where the safe road begins (26 Dec). Not one who has moved house: it left that place.
+local STONE, STONE_SPELL = 6948, 8690
+local function stone_back(obs, inn)
+  local s = store()
+  -- (home_done is no sign of having lived there: homecoming sets it when it gives the walk up, too.)
+  if type(inn.moved) == "number" or not (wb.home and wb.use_item) or obs.in_combat then return false end
+  local map, x, y = wb.home()
+  if not (map and x and y) or map == obs.map and apart(obs, { x = x, y = y }) <= TOWN then return false end
+  if wb.cooldown and (wb.cooldown(STONE_SPELL) or 0) > 0 then return false end
+  if wb.mounted and wb.mounted() == true then wb.dismount() end
+  for _, item in ipairs(wb.items and wb.items() or obs.items or {}) do
+    if item.entry == STONE then
+      if obs.moving then wb.stop() end
+      wb.log(string.format("resident: no way to %s from here: the hearthstone to our old home first", inn.name))
+      s.stoned = obs.tick;
+      (rawget(wb, "resident_use_item") or wb.use_item)(item.guid)      -- past guard_hearth: this is the way to our town
+      return true
+    end
+  end
+  return false
+end
+
 local function settle(obs, inn)
   local s = store()
+  -- Ten seconds' cast and the trip, as when sick (convalesce).
+  if s.stoned then
+    if obs.tick >= s.stoned and obs.tick - s.stoned < 60 and not obs.in_combat then return true end
+    s.stoned, s.wait = nil, nil
+  end
   if s.bound or not wb.bind then return false end     -- A build with no wb.bind: the life goes on unbound.
   if at_home(inn) then
     s.bound = true
@@ -446,6 +475,7 @@ local function settle(obs, inn)
   if state == "going" then return true end
   wb.log("resident: no way to the inn (" .. tostring(state) .. ")")
   s.wait = obs.tick + RETRY
+  if state ~= "there" and stone_back(obs, inn) then return true end
   if state == "there" then s.no_way = nil else no_way_home(obs, inn) end     -- "there": its keeper is out of sight.
   return false
 end

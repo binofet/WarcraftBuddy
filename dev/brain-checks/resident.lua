@@ -1293,6 +1293,46 @@ do
   for k, f in pairs(old) do rawset(wb, k, f or nil) end
 end
 
+-- No way on foot to a town never lived in: the hearthstone to the old home, and from there on (Varbel, 26 Dec).
+do
+  local mem, tr, lf = memory, inc.travel, inc.life
+  local to, decide_life, old = tr.to, lf.decide, {}
+  local function put(k, f) if old[k] == nil then old[k] = rawget(wb, k) or false end rawset(wb, k, f) end
+  local hx, cool, used, walks = 1676, 0, {}, 0
+  put("home", function() return 0, hx, 1678, 121, 85 end)
+  put("cooldown", function() return cool end)
+  put("resident_use_item", function(g) used[#used + 1] = g return true, 1 end)
+  put("items", function() return { { guid = "4000000000004a4f", entry = 6948, bag = 255, slot = 23 } } end)
+  put("kept", function() return {} end)
+  put("mail_check", nil)
+  tr.to = function() walks = walks + 1 return "stuck" end
+  lf.decide = function() end
+  local tick = 970000
+  local function live(n, change, moved)
+    used, walks = {}, 0
+    memory = { resident = { inn = { entry = 2352, map = 0, x = INN.x, y = INN.y, z = INN.z, name = "Innkeeper Anderson", moved = moved }, inn_checked = 3, set_out = true } }
+    for _ = 1, n do tick = tick + 1 local o = at(tick, 1849, -2147) if change then change(o) end decide(o) end
+  end
+  live(30)
+  expect(#used == 1 and walks == 1, "no way to the new town: the stone, once, and still while it is cast", #used .. " " .. walks)
+  for _ = 1, 40 do tick = tick + 1 decide(at(tick, 1676, 1678)) end
+  expect(#used == 1 and walks > 1, "set down at the old home: the way is asked again, no second stone there", #used .. " " .. walks)
+  live(5, function(o) o.in_combat = true end)
+  expect(#used == 0, "not in a fight", #used)
+  live(5, function() memory.resident.home_done = true end)
+  expect(#used == 1, "one who gave the first walk up (home_done), and was never bound there: the stone too", #used)
+  cool = 900 live(5) cool = 0
+  expect(#used == 0, "not while the stone is cold", #used)
+  live(5, nil, 5)
+  expect(#used == 0, "one who moved house does not go back to where it left", #used)
+  hx = 1849 + 100
+  put("home", function() return 0, hx, -2147, 60, 85 end)
+  live(5)
+  expect(#used == 0, "the old home is here: nothing gained by the stone", #used)
+  tr.to, lf.decide, memory = to, decide_life, mem
+  for k, f in pairs(old) do rawset(wb, k, f or nil) end
+end
+
 -- Before the first long walk: the mail that waits, then lessons and what else errands wants, then home (Valdan, 26 Dec).
 -- The client's answers and errands' are played; what errands does by itself is errands.lua's own check.
 do
