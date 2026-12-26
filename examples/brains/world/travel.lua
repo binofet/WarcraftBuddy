@@ -503,6 +503,7 @@ local function hottest(obs, points, place)
   end
   if worst then return wx, wy, worst end
 end
+M.hottest = hottest           -- life.lua judges a way from the far door of the tunnel by it
 
 local TUNNEL = 369            -- the Deeprun tunnel's map (M.tunnel, below)
 
