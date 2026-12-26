@@ -432,6 +432,17 @@ expect(memory.target == KA and not has("kill order:"), "a fleer at 8%, 28 yards 
 o7.units[2].x, o7.units[2].distance = 15, 15
 decide(o7)
 expect(memory.target == KB and has("it runs for help at low health"), "the same at 15 yards: the head, said", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+-- K7a. Two such at once, both beside us: the one we are on until it is dead
+--      (dg3h, Blackfathom 2026-12-26 03:35:15: the head changed every tick).
+base()
+local o7a = fight({ foe(KA, 4807, "Blackfathom Myrmidon", 3, 0, { health = 90 }), foe(KB, 4807, "Blackfathom Myrmidon", 5, 0, { health = 60 }) }, 20,
+                  { target = KA, leash = { ticks = 800 } })
+said = {}
+decide(o7a) decide(o7a) decide(o7a)
+expect(memory.target == KA and not has("kill order:"), "two fleers near their end: on to the end of the first", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+o7a.units[1].health = 500
+decide(o7a)
+expect(memory.target == KB, "ours not near its end: the fleer that is", tostring(memory.target))
 -- K8. A summoner in the fight is the head over a caller we are on, at any health of ours and though it hung
 --     back (dga Gnomeregan 2026-12-24 19:52-19:54: a Mobile Alert System never the head in 90 s).
 base()
