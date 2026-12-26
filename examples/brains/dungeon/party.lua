@@ -7813,9 +7813,22 @@ function decide(obs)
     -- every fifteen seconds "out of the water ... to the ground" swam on the spot).
     local water = rawget(wb, "water")
     local depth = water and water(obs.x, obs.y, obs.z)
+    -- One who breathes stays by a leader who stands dry: he waits for us
+    -- there. (dg4h, Blackfathom, 2026-12-25 20:32-20:36: he on a dry patch in
+    -- the shallows, the others at five yards sent back every fifteen seconds
+    -- to the shore 38 yards off; each time "far", he paused, and the thirty
+    -- seconds after which he looks for a way by water began anew.)
+    local dry_leader = false
+    if not leading and party[1] and type(left) ~= "number" and type(depth) == "number" then
+      local m = member(obs, party[1])
+      if m and m.in_view and not m.dead and type(m.z) == "number" and type(m.distance) == "number" and m.distance <= 15 then
+        local his = water(m.x, m.y, m.z)
+        dry_leader = not (type(his) == "number" and his >= 1.4)
+      end
+    end
     if not wb.swimming() and type(left) ~= "number" and not (type(depth) == "number" and depth >= 1.4) then
       memory.ground, memory.wet_since = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }, nil
-    elseif not obs.in_combat and not obs.moving then
+    elseif not obs.in_combat and not obs.moving and not dry_leader then
       if type(memory.wet_since) ~= "number" or obs.tick < memory.wet_since then memory.wet_since = obs.tick end
       local g = memory.ground
       -- Already at it, or two minutes going there and still in the water:
