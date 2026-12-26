@@ -9,10 +9,13 @@
 --
 -- 1. Out. A row of company.lua with `journey` calls five together at the pier
 --    (a tank with a shield, a priest, three more), so nobody waits over there
---    for a five that never comes. All ride; then each walks by M.TO's points.
+--    for a five that never comes. All ride; then each walks by M.TO's points,
+--    at its own pace: the call over there counts only who has arrived.
 -- 2. There. Ratchet is its town: its quests, and the ground about it, till
 --    company.lua's row for the dungeon calls the five. Home is moved there by
 --    the rules there are: life.moved after a ride, or the five's own binding.
+--    One of the five back on our side before the run (a stone, a death) is lost to
+--    it: the others wait there for one of the next five, which may then set out.
 -- 3. Home, the same way back, once the run is done, or once we are over the
 --    dungeon's levels. life.moved makes the first inn there home again. One for
 --    whom a town over there fits stays.
@@ -64,12 +67,12 @@ local function keep(j)
   memory.abroad = j
   if not (wb.keep and wb.kept) then return end
   local k = kept()
-  k.abroad = j.done and { done = true } or { to = j.to, phase = j.phase, leg = j.leg, over = j.over }
+  k.abroad = j.done and { done = true } or { to = j.to, phase = j.phase, leg = j.leg, over = j.over, five = j.five }
   wb.keep(k)
 end
-local function finish(j, why)
+local function finish(j, why, lost)
   wb.log("abroad: over, " .. why)
-  if wb.post then wb.post("abroad" .. j.to, nil) end
+  if wb.post then wb.post("abroad" .. j.to, lost and { lost = true } or nil) end
   keep({ done = true })
 end
 
@@ -89,12 +92,20 @@ function M.wanted(obs)
   return true
 end
 
--- Until a five has been there and back, one at a time. `but`: names that do not count.
+-- Until a five has been there and back, one at a time; one that has lost somebody
+-- needs the next. `but`: names that do not count.
 function M.taken(obs, key, but)
   if M.TO[key].proven or not (wb.posters and wb.posted) then return false end
+  local function whole(five)
+    for _, n in ipairs(type(five) == "table" and five or {}) do
+      local e = wb.posted("abroad" .. key, n)
+      if type(e) == "table" and e.lost then return false end
+    end
+    return true
+  end
   for _, name in ipairs(wb.posters("abroad" .. key) or {}) do
     local e = name ~= me() and not (but and but[name]) and wb.posted("abroad" .. key, name)
-    if type(e) == "table" and type(e.time) == "number" and obs.time - e.time < FRESH and obs.time - e.time > -5 then return true end
+    if type(e) == "table" and type(e.time) == "number" and obs.time - e.time < FRESH and obs.time - e.time > -5 and whole(e.five) then return true end
   end
   return false
 end
@@ -104,7 +115,7 @@ function M.sign(obs)
   if not on(j) or not wb.post or type(obs.time) ~= "number" then return end
   if j.signed and obs.time >= j.signed and obs.time - j.signed < FRESH / 5 then return end
   j.signed = obs.time
-  wb.post("abroad" .. j.to, { time = obs.time, phase = j.phase })
+  wb.post("abroad" .. j.to, { time = obs.time, phase = j.phase, five = j.five })
 end
 
 -- All five are at the pier (company.lua). True, or false and why not.
@@ -113,7 +124,7 @@ function M.begin(obs, key, names)
   for _, n in ipairs(names) do five[n] = true end
   if journey() then return false, "been abroad" end
   if M.taken(obs, key, five) then return false, "another five is out" end
-  keep({ to = key, phase = "out", leg = 1 })
+  keep({ to = key, phase = "out", leg = 1, five = names })
   M.sign(obs)
   return true
 end
@@ -169,7 +180,11 @@ function M.step(obs, hubs)
     return nil
   end
   if obs.map == t.from.map then
-    if j.over then finish(j, j.phase == "home" and "home again" or "back on our side before the run") return nil end
+    if j.over then
+      local lost = j.phase ~= "home"
+      finish(j, lost and "back on our side before the run" or "home again", lost)
+      return nil
+    end
     if j.phase == "out" then ride_to(obs, life, obs, there) end
     return nil
   end
