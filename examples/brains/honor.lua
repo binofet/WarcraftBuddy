@@ -4,9 +4,9 @@
 --
 --   local honor = include("honor")
 --   honor.step(obs, { walk =, free =, shut = })   -- where the day's errands are; true while on one
---   honor.away()                 -- whether it is on such an errand
 --     walk(obs, place, within) -> "there" | "going" | "planning" | "stuck", as life.lua's
 --     free(obs) -> whether to begin one now; shut(obs, place) -> ground not to go to now
+--   honor.away()                 -- whether it is on such an errand
 --
 -- Which piece: for each place on the body the best a seller has, and of those first
 -- the one that gains most for each point of honor. It has to be better twice: as we
