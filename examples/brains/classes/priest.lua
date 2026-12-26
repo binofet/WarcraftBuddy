@@ -101,11 +101,27 @@ function M.support(c)
     return c.cast("Penance", who, { still = true })
         or ((not pve or part < 0.4) and c.cast("Flash Heal", who))
         or renew(c, who)
+        -- The same cast time and mana as Heal (both 32% of base mana, by the
+        -- spell data), for 1,966 at rank 5 against 712 at Heal's last rank.
+        or c.cast("Greater Heal", who)
         or c.cast("Heal", who)
         or c.cast("Flash Heal", who)
         or c.cast("Lesser Heal", who)
   end
   return part < 0.9 + extra / 2 and renew(c, who) or false
+end
+
+-- Heals one to full (class.lua, M.tend): the quick heal when it alone does it.
+-- One nearly dead is saved first: the shield takes the wound's ticks too.
+function M.close(c, who, missing)
+  return (c.hurt(0.35) and M.support(c))
+      or c.cast("Penance", who, { still = true })
+      or (c.fills("Flash Heal", missing) and c.cast("Flash Heal", who))
+      or renew(c, who)
+      or c.cast("Greater Heal", who)
+      or c.cast("Heal", who)
+      or c.cast("Flash Heal", who)
+      or c.cast("Lesser Heal", who)
 end
 
 function M.rest(c)

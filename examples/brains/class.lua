@@ -6,6 +6,7 @@
 --   class.fight(obs, enemy)   -- position and press; false if this class has no file
 --   class.rest(obs)           -- out of a fight: buffs, ammunition; true if it acted
 --   class.support(obs)        -- heal or shield a teammate; true if it acted
+--   class.tend(obs)           -- before eating or drinking: true while a wound is being healed shut
 --   class.control(obs, unit)  -- put that one enemy out of the fight: "busy", "held" or nil
 --   class.can_control(obs, unit)  -- whether this character could do that now
 --   class.held(guid)          -- asleep, sapped or frozen: any damage would wake it
@@ -18,6 +19,8 @@
 --   fight    function(c) -> true when it pressed something
 --   rest     function(c), optional
 --   support  function(c), optional
+--   close    function(c, who, missing), optional: heals `who` to full, `missing`
+--            health short of it (see M.tend)
 --   control  function(c, unit), optional: see M.control; can_control goes with it
 --   evade    function(c), optional: called first in a fight; true when it is
 --            getting away, and then nothing else is ordered
@@ -1043,6 +1046,39 @@ function c.hurt(below, yards)
     end
   end
   return worst or hidden
+end
+
+-- Wounds with no end by time: the server takes them off only when a tick finds
+-- their bearer at full health (SpellAuraEffects.cpp, the periodic damage tick,
+-- lists these ids; 38772 ends at a share of health, so full ends it too).
+-- (Slave Pens, 26 Dec: 31956 does 685 to 815 every two seconds; two tanks at 17
+-- and 22% when Rokmar fell died of it 14 and 16 s later, the healer drinking.)
+local TO_FULL = { [31956] = true, [38801] = true, [43093] = true, [35321] = true, [38363] = true, [39215] = true, [38772] = true }
+-- The worst-hurt of our party (ourselves: "self") with such a wound, in reach
+-- and in sight, and the health it is short of full; or nil.
+function c.wounded()
+  local worst, least, missing
+  local function look(who, u, part)
+    if part >= 1 or least and part >= least then return end
+    for _, a in ipairs(auras_of(u.guid)) do
+      if TO_FULL[a.spell] then worst, least, missing = who, part, u.max_health - u.health return end
+    end
+  end
+  look("self", obs, c.hp)
+  for _, u in ipairs(obs.units) do
+    if u.in_party and u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.max_health > 0 and
+       u.distance <= 38 and c.sees(u) ~= false then look(u, u, u.health / u.max_health) end
+  end
+  return worst, missing
+end
+
+-- Whether the named heal, at its least, gives `missing` health.
+function c.fills(name, missing)
+  local s = book[name]
+  local f = s and fact(s.id)
+  if not f then return false end
+  for i = 1, 3 do if f.effects[i] == 10 and (f.points[i] or 0) >= missing then return true end end
+  return false
 end
 
 -- Combo points held on a unit.
@@ -2308,6 +2344,40 @@ function M.slip(o)
   return cls ~= nil and cls.evade ~= nil and not is_mounted() and cls.evade(c) or false
 end
 
+-- Heals a wound shut (c.wounded). Another of ours nearly dead goes first, by
+-- the class's own support (0.35: what the class files call low already). Not
+-- the bearer by support: a paladin's small heals there give less than the
+-- wound takes. In a fight only one who is there to heal; out of it whoever
+-- can. True when it used the tick.
+local function shut(cls)
+  if not cls.close or obs.in_combat and obs.class ~= 5 and include("talents").role ~= "healer" then return false end
+  local who, missing = c.wounded()
+  if not who then memory.wound_on = nil return false end
+  local low = c.hurt(0.35)
+  if low and low ~= who and cls.support and cls.support(c) then return true end
+  if not cls.close(c, who, missing) then return false end
+  local guid = guid_of(who)
+  if memory.wound_on ~= guid then
+    memory.wound_on = guid
+    wb.log(string.format("wound: healing %s to full, %d short, mana %d%%", who == "self" and "ourselves" or who.name or guid, missing, c.mana * 100))
+  end
+  return true
+end
+
+-- For a policy, before it eats or drinks: true while somebody of ours in reach
+-- has a wound only full health ends and we are healing it, the moments between
+-- two heals included: do not sit down. False when there is none, or nothing
+-- we can press for it (no mana, no heal): drink then.
+function M.tend(o)
+  begin(o, nil)
+  local cls = class_of()
+  if not cls or not cls.close or o.dead or o.ghost or is_mounted() then return false end
+  if not c.wounded() then memory.wound_on = nil return false end
+  if c.waiting or not c.free or (wb.channeling and wb.channeling()) then return true end
+  c.closing, c.ranged = false, false
+  return shut(cls)
+end
+
 function M.rest(o)
   begin(o, nil)
   if bars then bars.arrange(o, book, mount) end   -- for whoever watches this character in a game client
@@ -2328,7 +2398,7 @@ function M.rest(o)
     end
     return false
   end
-  return (cls.support and cls.support(c)) or pet_up() or (cls.rest and cls.rest(c)) or companion_up() or mount_up() or false
+  return shut(cls) or (cls.support and cls.support(c)) or pet_up() or (cls.rest and cls.rest(c)) or companion_up() or mount_up() or false
 end
 
 -- For any policy (a battleground's, a raid's, a lab's), out of combat: one
@@ -2486,7 +2556,7 @@ function M.support(o)
   if burn_press(nil) then return true end
   if not c.free then return false end
   c.closing = false
-  return cls.support(c) or false
+  return shut(cls) or cls.support(c) or false
 end
 
 return M

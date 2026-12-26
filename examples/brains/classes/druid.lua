@@ -122,6 +122,16 @@ function M.support(c)
   return who ~= nil and not c.aura(who, "Rejuvenation", true) and c.cast("Rejuvenation", who) or false
 end
 
+-- Heals one to full (class.lua, M.tend). Out of a form for it only when the
+-- fight is over: in one, the shape is worth more than the wound.
+function M.close(c, who)
+  local form = c.aura(nil, "Moonkin Form") or c.aura(nil, "Bear Form") or c.aura(nil, "Dire Bear Form")
+  local shape, spell = running(c)
+  if shape or form then return not c.obs.in_combat and not flagged(c) and leave(spell or form.spell, c) end
+  return (not c.aura(who, "Regrowth", true) and c.cast("Regrowth", who)) or c.cast("Healing Touch", who) or
+         (not c.aura(who, "Rejuvenation", true) and c.cast("Rejuvenation", who)) or false
+end
+
 function M.rest(c)
   local o = c.obs
   local shape, spell = running(c)

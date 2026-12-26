@@ -105,6 +105,12 @@ function M.support(c)
   return heal(c, who)
 end
 
+-- Heals one to full (class.lua, M.tend): the quick heal when it alone does it.
+function M.close(c, who, missing)
+  if c.has("Ghost Wolf") then return not flagged(c) and leave(c) end
+  return (c.fills("Lesser Healing Wave", missing) and c.cast("Lesser Healing Wave", who)) or c.cast("Healing Wave", who) or heal(c, who)
+end
+
 local function company(c)
   for _, u in ipairs(c.obs.units) do
     if u.is_player and u.hostile == false and not u.dead and u.distance <= 40 then return true end
