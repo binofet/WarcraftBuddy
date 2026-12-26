@@ -8,7 +8,9 @@
         At the birth, right before the login: sets the time, puts the draft where the client
         looks for it (KEPT) and reads it back. Never over a file that is there.
   dev/birth.py watch NAME LOG
-        Follows the client's log until the child has said whose it is, or that something is wrong.
+        Follows the client's log until the child has said whose it is, or that something is wrong;
+        then asks the client for its presses until the first spell of its class has gone off.
+        None in the first five minutes: STOP, and `wb ctl NAME presses` says what it did instead.
 
 It starts and stops no client and touches no other file. Anything odd ends it with a line
 that begins with "STOP" and exit code 1: then do not log in (prepare, place), or take the
@@ -17,7 +19,7 @@ child out again (watch). The guid is never typed: it comes from the realm's answ
 A child whose client has no game data is not born either: `place` wants nav_dir in its config,
 `watch` the client's word that the spells are loaded. Four children had neither spells nor
 paths for up to three and a half hours, and nothing said so (26 Dec).
-Environment: KEPT, BIRTHS, CONFIGS (folders), WB (the client, for `wb ps`), RUNNER (see dev/lives.sh).
+Environment: KEPT, BIRTHS, CONFIGS (folders), WB (the client, for `wb ps` and `wb ctl`), RUNNER (see dev/lives.sh).
 """
 import os, re, subprocess, sys, time
 
@@ -166,6 +168,25 @@ def verdict(lines, name, parents):
     return None
 
 
+# Class spells have ranks from the first level on; food, drink, opening and the hearthstone have none.
+CAST = re.compile(r"^press \d+ \d+ (.* \(Rank \d+\)) on [0-9a-f]+: launched", re.M)
+FIRST_SPELL = 300      # seconds from the birth's first line, its two quiet minutes among them: the lead's order of 26 Dec, not measured
+
+
+def casts(name, wait=FIRST_SPELL):
+    """The first spell of its class, or STOP. Says the seconds it took, so that the five minutes can be measured."""
+    begun = time.time()
+    while True:
+        said = subprocess.run([WB, "ctl", name, "presses", "200"], capture_output=True, text=True).stdout
+        found = CAST.search(said)
+        if found:
+            print("casts: %s, seen %d s after the birth" % (found[1], time.time() - begun))
+            return
+        if time.time() - begun >= wait:
+            stop("born, but no spell of its class in %d s; its last presses: %s" % (wait, " | ".join(said.split("\n")[-4:]).strip(" |") or "none"))
+        time.sleep(1)
+
+
 def watch(name, log):
     draft = files(name)[0]
     if not os.path.exists(draft):
@@ -179,7 +200,8 @@ def watch(name, log):
                 stop(found[1])
             if not any(SPELLS.search(l) for l in lines):      # said at the login, before the policy starts
                 stop("born, but its client has loaded no spells: it cannot cast")
-            print("born: " + found[1])
+            print("born: " + found[1], flush=True)
+            casts(name)
             return
         time.sleep(1)
 
