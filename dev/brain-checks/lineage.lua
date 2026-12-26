@@ -18,11 +18,15 @@ local function copy(t)
   for k, v in pairs(t) do c[k] = copy(v) end
   return c
 end
+local KINDS = { [533] = "raid", [615] = "raid", [616] = "raid", [603] = "raid", [649] = "raid", [631] = "raid", [724] = "raid" }
+local skills = {}
 local function harness(with_keep)
   local w = {
     log = function(t) said[#said + 1] = t end,
     xp = function() return 250, 1000 end,
     player_name = function(g) return names[g] end,
+    map_kind = function(m) return KINDS[m] or (m == 389 and "dungeon") or "world" end,
+    skills = function() return skills end,
   }
   if with_keep then
     w.keep = function(t) kept = copy(t) writes = writes + 1 return true end
@@ -224,10 +228,10 @@ do
   expect(not (got().endgame or {})[15990], "found dead: not ours")
   run(lineage, 1, { level = 80, map = 533, units = boss(15990, 500) })
   run(lineage, 1, { level = 80, map = 533, units = boss(15990, 0) })
-  expect(not got().endgame[15990], "hurt while we stood out of the fight: not ours")
+  expect(not (got().endgame or {})[15990], "hurt while we stood out of the fight: not ours")
   run(lineage, 1, { level = 79, map = 533, in_combat = true, units = boss(15990, 500) })
   run(lineage, 1, { level = 79, map = 533, in_combat = true, units = boss(15990, 0) })
-  expect(not got().endgame[15990], "at 79: does not count")
+  expect(not (got().endgame or {})[15990], "at 79: does not count")
   run(lineage, 1, { level = 80, map = 533, in_combat = true, units = boss(15990, 500) })
   run(lineage, 1, { level = 80, map = 533, units = boss(15990, 0) })
   expect(got().endgame[15990] == 10800 and not got().finished, "fought and dead: kept with our whole age, not yet finished", got().endgame[15990])
@@ -242,6 +246,41 @@ do
   run(lineage, 240, { level = 80 })
   expect(kept.lineage.record.finished == 14400 and kept.lineage.record.endgame[36597] == 14400, "and kept")
 end
+-- Deeds: what a life did for the first time.
+kept, clock, skills = {}, 5000, { { id = 164, name = "Blacksmithing", category = 11, value = 74 }, { id = 762, name = "Riding", category = 9, value = 75 }, { id = 95, name = "Defense", category = 6, value = 200 } }
+harness(true)
+lineage = fresh()
+local function deeds(kind)
+  local out = {}
+  for _, d in ipairs(lineage.record().record.deeds or {}) do if not kind or d.kind == kind then out[#out + 1] = d end end
+  return out
+end
+run(lineage, 240, { level = 19 })
+expect(#deeds() == 0, "what it was already when the record began is no deed", #deeds())
+skills[1].value = 80
+run(lineage, 480, { level = 20 })
+expect(#deeds("level") == 1 and deeds("level")[1].what == "level 20" and deeds("level")[1].age == 5000, "twenty reached: once, with its age", #deeds("level"))
+expect(#deeds("craft") == 1 and deeds("craft")[1].what == "Blacksmithing 75" and lineage.record().record.craft.Blacksmithing == 80 and not lineage.record().record.craft.Riding, "a trade past 75; riding and defence are no trades", #deeds("craft"))
+local function fell(entry, over)
+  local o = { level = 20, map = 389, in_combat = true, party = { { name = "Ann" }, { name = "Bob" } }, units = { { guid = "b", entry = entry, name = "x", health = 5, max_health = 10 } } }
+  for k, v in pairs(over or {}) do o[k] = v end
+  run(lineage, 1, o)
+  o.units = { { guid = "b", entry = entry, name = "x", health = 0, max_health = 10, dead = true } }
+  run(lineage, 1, o)
+end
+fell(11517) fell(11517)
+expect(#deeds("boss") == 1 and deeds("boss")[1].what == "Oggleflint" and deeds("boss")[1].with[2] == "Bob" and #deeds("dungeon") == 0, "a dungeon's first boss, twice killed: one deed, with whom", #deeds("boss"))
+fell(11519)
+expect(#deeds("dungeon") == 1 and deeds("dungeon")[1].what == "Ragefire Chasm", "its last boss: the dungeon too", #deeds("dungeon"))
+fell(999)
+expect(#deeds("boss") == 2, "any other creature there: none", #deeds("boss"))
+fell(15990, { map = 533, level = 80 })
+expect(#deeds("raid") == 1, "a raid's boss", #deeds("raid"))
+lineage.match({ field = "Warsong Gulch", won = false }) lineage.match({ field = "Warsong Gulch", won = true }) lineage.match({ field = "Warsong Gulch", won = true })
+expect(#deeds("match") == 1 and deeds("match")[1].what == "Warsong Gulch", "the first match won in a field, not the first played", #deeds("match"))
+for n = 1, 60 do lineage.match({ field = "field " .. n, won = true }) end
+expect(#deeds() == 40 and #deeds("raid") == 1 and #deeds("dungeon") == 1 and #deeds("craft") == 0 and #deeds("level") == 0, "forty at most: trades and levels go first, the raid stays", #deeds())
+
 for _, line in ipairs(said) do expect(not line:find("cannot count", 1, true), "no error hidden by the guard", line) end
 
 -- Half a record, and an error: neither stops the character, and it is said once.
