@@ -136,6 +136,29 @@ do
   expect(type(t) == "number" and has("dive: under it"), "a wall in the lake: under it, and out", tostring(t) .. ": " .. at.x .. " " .. at.y .. " " .. at.z .. " | " .. table.concat(said, " | "))
 end
 
+-- Held up on the way across: the shore behind us does not call us back
+-- meanwhile (dg4h, 22:23:44 to 22:30:41); once that way is given up, it does.
+for _, old in ipairs({ false, true }) do
+  base() at = { x = -330, y = 299, z = -57 }
+  wb.swimming = function() return true end
+  wb.breath = function() return nil end
+  wb.water = function(x, y, z) if wet(x, y) and z < -55.5 then return 1.5, -56, -81 end return nil end
+  wb.swim_to = function() return false, "not swimming: a wall is in the way" end
+  local v
+  for k = 1, 40 do   -- the version now kept: asked of the rule itself
+    memory.ashore = { v = k, tick = 40000, tries = 1, tried = 40000, goes = 0, been = {}, still = 0, x = at.x, y = at.y, map = 48, at = 1, since = 40000,
+                      route = { { x = -345, y = 299, z = -57 }, { x = -385, y = 260, z = -57 } } }
+    local busy = include("ashore").busy
+    if not busy then break end
+    if busy(obs_of(40001)) then v = k break end
+  end
+  if old then memory.ashore.since = 30000 end
+  memory.wet_since, memory.ground = 39900, { x = -305, y = 299, z = -55, map = 48 }
+  play(40)
+  if old then expect(has("out of the water: "), "that way over: out of the water again", table.concat(said, " | "))
+  else expect(v and not has("out of the water: "), "on the way across: not called back to the shore", table.concat(said, " | ")) end
+end
+
 base() at = { x = -390, y = 230, z = -55 }
 t = play(120)
 expect(not has("out by the water"), "a way on foot: no swim", said[#said])

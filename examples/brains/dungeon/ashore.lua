@@ -25,6 +25,17 @@ local function sound(m, obs)
          num(m.x) and num(m.y) and m.map == obs.map
 end
 
+-- Whether a way out by the water is being swum or looked for: the rule that
+-- takes us out of water we stand in is silent as long. (dg4h, 2026-12-25
+-- 22:23:44 to 22:30:41: "out of the water" to the shore behind them and "out
+-- across the water" in turns, every fifteen seconds.) Each has its end.
+function M.busy(obs)
+  local m = memory.ashore
+  if not sound(m, obs) or not num(m.since) or obs.tick < m.since then return false end
+  if type(m.route) == "table" then return obs.tick - m.since < 240 + 40 * #m.route end
+  return (type(m.back) == "table" or m.asking == true) and obs.tick - m.since < 240
+end
+
 -- The cells of our way behind `place`, as good for a dive as itself: that one
 -- may lie in the rock. (dg4h, 2026-12-25 22:23:17: -363 296, in the wall over
 -- the arch they had come in by, the only place the dive looked for a way to.)
