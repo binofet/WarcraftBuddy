@@ -568,7 +568,7 @@ M.instances.strat = {
     { boss = 11032, name = "Malor the Zealous", x = 3621.1, y = -3126.8, z = 135.7 },   -- alone in a side hall; heals himself under half
     { boss = 10997, name = "Cannon Master Willey", x = 3573.6, y = -2937.3, z = 125.1 },
     { boss = 10811, name = "Archivist Galford", x = 3456.0, y = -3103.4, z = 136.5 },
-    { boss = 10812, name = "Grand Crusader Dathrohan", x = 3415.8, y = -3044.5, z = 136.8 },
+    { boss = 10812, name = "Grand Crusader Dathrohan", turns_into = 10813, x = 3415.8, y = -3044.5, z = 136.8 },   -- Balnazzar, under 40% health
   },
 }
 
