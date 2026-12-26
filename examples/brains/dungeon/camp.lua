@@ -142,6 +142,8 @@ local function stock(obs, aura)
   return n, one
 end
 
+function M.drink(item) return restores(item, 85) end   -- it restores mana, sitting
+
 -- Water from the party's mage, by trade (Joel: "Mages should make water for
 -- themselves and other casters in their party"). A mage cannot see the
 -- others' bags, so the one without water asks; the mage agrees to a party
