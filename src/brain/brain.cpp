@@ -341,7 +341,30 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     const Entity* e = world.find(member.guid);
     if (e && e->has_position && std::find(near.begin(), near.end(), e) == near.end()) near.push_back(e);
   }
-  if (near.size() > static_cast<size_t>(kUnitSlots) ||
+  // Free-for-all (an arena in the open world): whoever carries the mark as we do
+  // is an enemy, whatever the faction, unless it is of our own group. The living
+  // ones come before everybody else: those on us, other players, then pets.
+  auto marked = [](const Entity* e) { return e && (e->u32(field::UNIT_BYTES_2) & 0x400u) != 0; };
+  const bool ffa = marked(me_entity);
+  o.corpse.ffa = ffa;
+  auto rival = [&](const Entity* e) {
+    if (!ffa || !marked(e) || party.find(e->guid)) return false;
+    if (e->type == ObjectType::player) return true;
+    uint64_t owner = e->u64(field::UNIT_CHARMED_BY);
+    if (!owner) owner = e->u64(field::UNIT_SUMMONED_BY);
+    if (!owner) owner = e->u64(field::UNIT_CREATED_BY);
+    return owner != 0 && owner != self.guid && !party.find(owner);
+  };
+  std::vector<const Entity*> rivals;
+  if (ffa) {
+    auto rest = std::stable_partition(near.begin(), near.end(), [&](const Entity* e) { return rival(e) && e->health() > 0; });
+    rivals.assign(near.begin(), rest);
+    near.erase(near.begin(), rest);
+    auto turn = [&](const Entity* e) { return e->type != ObjectType::player ? 2 : e->u64(field::UNIT_TARGET) == self.guid ? 0 : 1; };
+    std::stable_sort(rivals.begin(), rivals.end(), [&](const Entity* a, const Entity* b) { return turn(a) < turn(b); });
+  }
+  const size_t slots = static_cast<size_t>(kUnitSlots) - std::min(rivals.size(), static_cast<size_t>(kUnitSlots));
+  if (near.size() > slots ||
       (!near.empty() && distance(at, near.back()->position_at(now_ms)) > kViewYards)) {
     // In a crowd the slots go first to whoever is on us and to enemies (up to
     // two thirds of them), then to our own group (a battleground team is one
@@ -379,7 +402,7 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
       return e->type == ObjectType::unit && e->u32(field::UNIT_NPC_FLAGS) != 0 ? 2 : 5;
     };
     std::vector<const Entity*> kept, later;
-    const size_t slots = static_cast<size_t>(kUnitSlots), enemy_share = slots * 2 / 3;
+    const size_t enemy_share = slots * 2 / 3;
     // Two slots are held for creatures that offer a service, spirit healers and
     // guides first: a ghost in a forty-strong raid beside a fight must still
     // see the guide that can raise it. `near` is nearest first.
@@ -415,6 +438,7 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     });
     near = std::move(kept);
   }
+  near.insert(near.begin(), rivals.begin(), rivals.end());
   int n = 0;
   for (const Entity* e : near) {
     if (n == kUnitSlots) break;
@@ -449,7 +473,8 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     // Hostile by faction, and attackable at all: not flagged non-attackable (0x2, 0x80),
     // immune to players (0x100) or not selectable (0x2000000). A mount on show at a
     // vendor is an enemy faction's creature that nothing can hit (21 Dec 2026, hw).
-    u.hostile = spells && spells->hostile(my_faction, u.faction) &&
+    u.ffa = marked(e);
+    u.hostile = rival(e) || spells && spells->hostile(my_faction, u.faction) &&
                 (u.is_player || (u.unit_flags & (0x2u | 0x80u | 0x100u | 0x2000000u)) == 0);
     if (errands) u.quest_status = errands->giver_status(e->guid);
     fill_auras(*e, self.guid, now_ms, u.auras, kUnitAuraSlots);

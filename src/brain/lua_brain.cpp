@@ -228,6 +228,7 @@ void push_observation(lua_State* L, const Observation& o, const BookView* book) 
   }
   set(L, "free_slots", static_cast<double>(o.free_slots));
   set(L, "ghost", o.ghost != 0);
+  set(L, "ffa", o.corpse.ffa != 0);   // Free-for-all: units marked so are enemies whatever the faction, and listed first.
   if (o.corpse.known) {
     lua_createtable(L, 0, 6);
     set(L, "x", static_cast<double>(o.corpse.x)), set(L, "y", static_cast<double>(o.corpse.y));
@@ -363,7 +364,7 @@ void push_observation(lua_State* L, const Observation& o, const BookView* book) 
   lua_createtable(L, o.unit_count, 0);
   for (int i = 0; i < o.unit_count; ++i) {
     const ObsUnit& u = o.units[i];
-    lua_createtable(L, 0, 28);
+    lua_createtable(L, 0, 29);
     set_guid(L, "guid", u.guid);
     set_guid(L, "target", u.target);
     set(L, "entry", static_cast<double>(u.entry));
@@ -375,6 +376,7 @@ void push_observation(lua_State* L, const Observation& o, const BookView* book) 
     set(L, "dynamic_flags", static_cast<double>(u.dynamic_flags));
     set(L, "faction", static_cast<double>(u.faction));
     set(L, "hostile", u.hostile != 0);
+    set(L, "ffa", u.ffa != 0);
     if (u.casting_spell) {
       set(L, "casting_spell", static_cast<double>(u.casting_spell));
       set(L, "cast_remaining", static_cast<double>(u.cast_remaining_s));

@@ -1192,6 +1192,52 @@ static void test_party() {
   build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
   CHECK(!shown(last) && shown(wolf));
 
+  // Free-for-all: only where both carry the mark is one of any side an enemy,
+  // never one of our own group, and it is shown before twenty-four others.
+  auto set_mark = [&](uint64_t guid, uint32_t bytes) {
+    static_assert(field::UNIT_BYTES_2 >= 96 && field::UNIT_BYTES_2 < 128);
+    Writer w;
+    w.u32(1).u8(0);
+    packed(w, guid);
+    w.u8(4).u32(0).u32(0).u32(0).u32(1u << (field::UNIT_BYTES_2 - 96)).u32(bytes);
+    std::string why;
+    CHECK(world.apply_update(w, false, 2000, &why));
+  };
+  auto set_owner = [&](uint64_t guid, uint64_t owner) {
+    static_assert(field::UNIT_SUMMONED_BY < 31);
+    Writer w;
+    w.u32(1).u8(0);
+    packed(w, guid);
+    w.u8(1).u32(3u << field::UNIT_SUMMONED_BY).u64(owner);
+    std::string why;
+    CHECK(world.apply_update(w, false, 2000, &why));
+  };
+  auto seen = [&](uint64_t guid) -> const ObsUnit* {
+    for (int i = 0; i < o.unit_count; ++i)
+      if (o.units[i].guid == guid) return &o.units[i];
+    return nullptr;
+  };
+  auto look = [&] { build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o); };
+  set_owner(last, 0x777);
+  set_mark(last, 0x400);
+  set_mark(healer, 0x400);
+  look();
+  CHECK(!o.corpse.ffa && !seen(last));             // It alone is marked: as ever.
+  set_mark(me, 0x400);
+  look();
+  CHECK(o.corpse.ffa && o.units[0].guid == last && o.units[0].hostile && o.units[0].ffa && o.unit_count == kUnitSlots);
+  CHECK(seen(healer) && seen(healer)->ffa && !seen(healer)->hostile);
+  set_owner(last, me);
+  look();
+  CHECK(!seen(last) || !seen(last)->hostile);      // Our own pet carries the mark, too.
+  set_owner(last, healer);
+  look();
+  CHECK(!seen(last) || !seen(last)->hostile);
+  set_owner(last, 0);
+  set_mark(last, 0), set_mark(healer, 0), set_mark(me, 0);
+  look();
+  CHECK(!o.corpse.ffa && !seen(last) && seen(wolf));
+
   // Lua sees the party, answers an invitation, and tells its members.
   std::string dir = strf("/tmp/wb-selftest-party-%d", getpid()), error;
   mkdir(dir.c_str(), 0700);

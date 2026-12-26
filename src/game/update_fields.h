@@ -40,6 +40,7 @@ enum : uint16_t {
   UNIT_CREATED_BY_SPELL = 0x51,
   UNIT_NPC_FLAGS = 0x52,
   UNIT_BASE_MANA = 0x78,
+  UNIT_BYTES_2 = 0x7a,         // sheath, PvP flags (0x400: free-for-all), ...
   ITEM_OWNER = 0x06,           // 2
   ITEM_STACK_COUNT = 0x0e,
   ITEM_ENCHANTMENT = 0x16,     // the permanent enchantment's id; then its duration and charges, then the temporary one's three...
