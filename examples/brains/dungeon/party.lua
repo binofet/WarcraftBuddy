@@ -1418,6 +1418,9 @@ local function recover(obs)
     local by, lead_gap, killer = {}, nil, nil
     if not obs.ghost then
       for _, u in ipairs(obs.units or {}) do
+        if type(u) == "table" and u.is_player and u.hostile and not u.dead and type(u.distance) == "number" and (u.target == obs.guid or u.distance < 15) then
+          memory.died.by_players = true   -- for rise.lua
+        end
         if #by < 3 and type(u) == "table" and u.hostile and not u.dead and type(u.distance) == "number" and (u.target == obs.guid or u.distance < 15) then
           killer = killer or u.name
           by[#by + 1] = string.format("%s (level %s%s, %.0f yards)", tostring(u.name or u.entry), tostring(u.level or "?"), u.is_player and ", a player" or "", u.distance)
@@ -1751,6 +1754,12 @@ local function recover(obs)
     memory.died.best_at, memory.died.still = obs.tick, nil
     if rise then rise.tell(obs, "coming", party, me) end
   else
+    if rise and rise.players(obs, memory.died, function(s) say(obs, s) end) then
+      rise.tell(obs, "coming", party, me)   -- so nobody stands up into them
+      memory.died.best_at, memory.died.still = obs.tick, nil
+      if obs.moving then wb.stop() end
+      return
+    end
     if rise then
       rise.tell(obs, "ready", party, me)
       local who = rise.coming(memory.now or 0)

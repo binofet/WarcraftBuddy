@@ -112,6 +112,32 @@ expect(not memory.chance.quit, "no party shown at all: on", memory.chance.quit)
 step(sea(1004, 1, { "Healo", "Mago", "Lokko" }), "Tanko")
 expect(memory.chance.quit == "roga left the party on the way", "one who was in it and left: given up", memory.chance.quit)
 
+-- beaten outside
+do
+  go("Tanko")
+  step(sea(1000, 0), "Tanko")
+  local function fall(sec, ghosts, me)
+    local o = sea(sec, 0) o.dead = me ~= false
+    for i, m in ipairs(o.party) do if i <= ghosts then m.health = 1 end end
+    step(o, "Tanko")
+  end
+  fall(1100, 3) expect(not memory.chance.lost, "four of five down: no defeat", memory.chance.lost)
+  fall(1101, 4) fall(1102, 4)
+  expect(memory.chance.lost == 1, "all five down outside: one, once", memory.chance.lost)
+  step(sea(1200, 0), "Tanko")
+  memory.crossing = { key = "dm", word = "on", at = {} }
+  fall(1300, 4) expect(memory.chance.lost == 1, "on the stretch where we mean to die: none", memory.chance.lost)
+  memory.crossing = nil step(sea(1301, 0), "Tanko")
+  fall(1400, 4) step(sea(1500, 0), "Tanko") expect(not memory.chance.quit, "two: on", memory.chance.quit)
+  fall(1600, 4)
+  expect(memory.chance.over == "three defeats on the way" and word("all part three_defeats_on_the_way"), "the third: parted at once, dead as we are", tostring(memory.chance.over))
+  go("Healo")
+  step(sea(1000, 0), "Healo")
+  memory.chance.crowded = "players of the other side by our bodies"
+  step(sea(1001, 0), "Healo")
+  expect(word("giveup players_of_the_other_side_by_our_bodies"), "a member with players by its body: told to the leader", table.concat(told, " | "))
+end
+
 -- the gear on again before we part: the whole policy, the piece in the bags
 local function piece(worn) return { guid = "P1", entry = 1, name = "Vest", worn = worn, slot = 5, max_durability = 50, durability = 50, count = 1 } end
 local function undressed(name)

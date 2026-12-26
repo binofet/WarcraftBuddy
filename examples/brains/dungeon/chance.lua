@@ -95,6 +95,7 @@ function M.ask()
 end
 
 local function stuck(obs, c)
+  if type(c.crowded) == "string" then return c.crowded end   -- rise.lua: no quiet minute by our bodies
   -- On the way over the sea we wait for whoever is missing (crossing.lua):
   -- that is no standstill, and nothing of it is one afterwards. (Husdan's
   -- five, 2026-12-26 09:25:20 to 09:31:45: four stood six minutes, dressed,
@@ -143,6 +144,23 @@ local function gone(obs, c, party)
     if here[party[i]] then c.with[party[i]] = true
     elseif c.with[party[i]] then return party[i] .. " left the party on the way" end
   end
+end
+
+-- All five down outside, on the far side of the sea: a defeat like one inside,
+-- once for each time. (Husdan's five, 2026-12-26: three at the mine, 09:38,
+-- 09:42 and 10:02, and no rule of ours would have sent them home.) Not on the stretch where
+-- we mean to be killed.
+local function beaten(obs, c, party)
+  if not c.sea or c.began then return nil end
+  if not obs.dead and not obs.ghost then c.down = nil return nil end
+  if c.down or type(memory.crossing) == "table" or include("enemy_ground").on() or #(obs.party or {}) < #party - 1 then return nil end
+  for _, m in ipairs(obs.party) do
+    local h = type(memory.heard) == "table" and memory.heard[string.lower(m.name or "")]
+    if not (m.dead or type(h) == "table" and h.dead or (m.health or 2) <= 1) then return nil end
+  end
+  c.down, c.lost = true, (type(c.lost) == "number" and c.lost or 0) + 1
+  wb.log(string.format("DG %.1f chance five: all five down outside, defeat %d", obs.time, c.lost))
+  return c.lost >= WIPES and "three defeats on the way" or nil
 end
 
 -- Undressed on the other side's land (enemy_ground.lua): the gear is on again
@@ -238,7 +256,7 @@ function M.step(obs, party, p)
     if late and not more then c.quit = "three hours are over"
     elseif not c.began and not sea and obs.time - c.since > GATHER then c.quit = "not all at the door in 45 minutes"
     elseif (run.wipes or 0) >= WIPES then c.quit = "three wipes"
-    else c.quit = gone(obs, c, party) or stuck(obs, c) end
+    else c.quit = beaten(obs, c, party) or gone(obs, c, party) or stuck(obs, c) end
   end
   if not c.quit then return false end
   if not c.leaving then
@@ -259,7 +277,10 @@ function M.step(obs, party, p)
   if not inside and dressing(c.quit) then return false end
   -- Outside, or five minutes of walking out in vain: parted. The server puts
   -- one without a party out of the instance after a minute.
-  if not inside and not obs.dead and not obs.ghost or obs.time - nearer > OUT or obs.time - c.leaving > MOST then
+  -- Dead on the far side, or with players by the bodies: at once. The way home
+  -- by the spirit healer is the holder's (world/company.lua).
+  local there = c.sea and not c.began or type(c.crowded) == "string"
+  if not inside and (there or not obs.dead and not obs.ghost) or obs.time - nearer > OUT or obs.time - c.leaving > MOST then
     p.tell_all("part " .. string.gsub(c.quit, "%s+", "_"))
     over(obs, c, c.quit)
     return true
