@@ -2474,7 +2474,7 @@ function M.decide(obs, side)
     s.why = nil
     quest.explain(obs)
   end
-  company.look(obs)
+  if company.look(obs) then return end           -- a dungeon run began: nothing of ours any more (chance.lua)
   band.step(obs)
   witness(obs)
   local doing = live(obs, side)
