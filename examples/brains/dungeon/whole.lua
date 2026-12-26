@@ -92,7 +92,9 @@ function M.outside(obs, party, me, here, say)
     say(obs, string.format("%s is outside, %d of the others in here with us: we wait for them, fifteen minutes at most", who, inside))
   end
   w.last = obs.time
-  if obs.time - w.since < OUTSIDE then return who .. " elsewhere" end
+  -- Not counted as "no progress": the second such alarm gives up the stop, and
+  -- with it its boss (the same party, 18:08:25: Broggok's lever given up).
+  if obs.time - w.since < OUTSIDE then memory.progress = nil return who .. " elsewhere" end
   if not w.said then w.said = true say(obs, "fifteen minutes and " .. who .. " is still outside: on as we are") end
   return nil
 end

@@ -68,4 +68,10 @@ local first = scene(4, 4200)
 expect(first and first >= 3600 and has("is still outside: on as we are"), "fifteen minutes: on, said", tostring(first))
 local ok, err = pcall(scene, 4, 40, { shape = { since = "x" } })
 expect(ok, "memory of another shape: no error", err)
+-- The wait is no lack of progress: two alarms in it gave up the stop.
+scene(4, 3400)
+expect(memory.stop == 3 and not has("no progress for"), "fourteen minutes of waiting: the stop is kept", table.concat(said, " | "))
+memory.progress = { sig = "x", time = 1, n = 1 }
+on_input("rest") on_input("go")
+expect(memory.progress == nil, "rest, then go: the clock begins afresh")
 if bad > 0 then error("failed: " .. bad) end
