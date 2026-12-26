@@ -17,7 +17,6 @@ return {
   [1732] = { map = 36, name = "Defias Squallshaper", how = "flees for help" },
   [3637] = { map = 43, name = "Deviate Guardian", how = "calls for help" },
   [3947] = { map = 36, name = "Goblin Shipbuilder", how = "flees for help" },
-  [3976] = { map = 189, name = "Scarlet Commander Mograine", how = "summons" },
   [4279] = { map = 33, name = "Odo the Blindwatcher", how = "calls for help" },
   [4286] = { map = 189, name = "Scarlet Soldier", how = "flees for help" },
   [4287] = { map = 189, name = "Scarlet Gallant", how = "flees for help" },

@@ -1980,18 +1980,25 @@ upkeep_due = function()
   if obs.power_type == 0 and (obs.max_power or 0) > 0 and obs.power / obs.max_power < 0.5 then return true end
   -- Two minutes to bring one out; after that a hunter without one may ride.
   local fresh = not memory.petless or obs.tick < memory.petless or obs.tick - memory.petless < 480
-  if (obs.class == 3 or obs.class == 9) and wb.pet and pet_missing() and fresh and not pet_resting() then
+  if (obs.class == 3 or obs.class == 9) and wb.pet and memory.pet_away ~= true and pet_missing() and fresh and not pet_resting() then
     if c.known("Call Pet") or c.known("Revive Pet") then return true end
     for _, name in ipairs(DEMONS) do if c.known(name) then return true end end
   end
   return false
 end
 
--- Out of a fight: bring the class pet out, back to life, or (a hunter with none) go and tame one.
-local function pet_up()
+-- Out of a fight: bring the class pet out or back to life.
+-- `tame`: a hunter with none tames one, in sight or up to TAME_WALK yards off.
+-- Only the pet errand asks for that, which a policy calls when there is time
+-- for it; the upkeep between fights never does (Sevsyn and Paxsyn, home from a
+-- dungeon, 26 Dec 04:00:42 and 04:04:06: off alone to beasts 206 and 208 yards
+-- away within four seconds, before food, vendor or smith; and a tame is a
+-- minute's fight, Paxsyn left at 1,235 of 4,233 health).
+local function pet_up(tame)
   -- A hunter goes on in a fight: the beast it is taming is hitting it.
   if not wb.pet or (obs.in_combat and obs.class ~= 3) then return false end
   local pet = wb.pet()
+  if not pet and memory.pet_away == true then return false end   -- the policy wants none now (M.pet_away)
   if obs.class == 9 then
     if pet then return false end
     -- The better demons cost a Soul Shard; a refused one is left for two minutes and the next is tried.
@@ -2051,6 +2058,7 @@ local function pet_up()
     if not lately("revived", 240) and obs.tick - memory.petless > 12 and press("Revive Pet", nil, "revived") then return true end
   end
   -- Called and revived, and still nothing: there is no pet. Tame the nearest beast.
+  if not tame then return false end
   if (obs.tick - memory.petless < 60 and not memory.no_pet) or not c.known("Tame Beast") then return false end
   -- Not inside a dungeon or a raid: its beasts are in packs, and the walk to
   -- one leaves the party (Oulsyn in Hellfire Ramparts, 25 Dec 09:28 to 09:39:
@@ -2133,6 +2141,48 @@ local function outside()
   return rawget(wb, "map_kind") ~= nil and obs.map ~= nil and wb.map_kind(obs.map) == "world"
 end
 
+-- In a raid the pet is on passive for good: it goes at what we send it at and
+-- at nothing by itself, is sent only at what a tank has, and is called back
+-- once we have not fought for two seconds (a retreat, a walk). A pet left at
+-- its foe holds its hunter in combat, on foot and away from food (Paxsyn, 26
+-- Dec 04:11:33 to about 04:13, the pet and a scorpion 258 yards behind).
+-- Uther asks for it for the raid; dungeons and the open world stay as they are.
+local function in_raid()
+  return rawget(wb, "map_kind") ~= nil and obs.map ~= nil and wb.map_kind(obs.map) == "raid"
+end
+
+local PET_BACK = 8     -- ticks without a fight, and the pet is called
+local LOOKS_OFF = 12   -- ticks a tank's foe may look at another (a cast at somebody) before the pet leaves it
+
+-- Whether a living warrior, paladin, death knight or bear of our group, not us,
+-- is what it looks at. obs.units holds the nearest 24 only: the roster knows the rest.
+local function tanked(e)
+  if not e.target or e.target == obs.guid then return false end
+  local function tank(m)
+    return not m.dead and (m.class == 1 or m.class == 2 or m.class == 6 or m.class == 11 and m.power_type == 1)
+  end
+  for _, u in ipairs(obs.units) do
+    if u.guid == e.target then return u.is_player and u.in_party and u.hostile == false and tank(u) or false end
+  end
+  local all = rawget(wb, "roster") and wb.roster()
+  for _, m in ipairs(type(all) == "table" and type(all.members) == "table" and all.members or {}) do
+    if m.guid == e.target then return tank(m) end
+  end
+  return false
+end
+
+-- For a policy, at a retreat: the pet leaves its foe and comes, now, wherever
+-- we are. The next M.fight sends it again.
+function M.pet_back(o)
+  local pet = rawget(wb, "pet") and rawget(wb, "pet_follow") and wb.pet()
+  if not pet then return false end
+  local b = memory.pet_back
+  if memory.pet_on == nil and type(b) == "table" and b.pet == pet and o.tick >= b.tick and o.tick - b.tick < 20 then return false end
+  wb.pet_follow()
+  memory.pet_on, memory.pet_back = nil, { pet = pet, tick = o.tick }
+  return true
+end
+
 -- Outside an instance, with one far above us within a hundred yards that does
 -- not fight us yet, the pet is on passive and at our side: it cannot be the
 -- one that brings it (Thrall, 25 Dec: High Executor Derrington, level 61, on a
@@ -2163,6 +2213,18 @@ function pet_heel()
     if not h or h.pet ~= pet or not h.ours then wb.pet_follow() memory.pet_on = nil end   -- whatever it was at; sent again at our target
     memory.pet_heel = { pet = pet, at = obs.tick, tick = obs.tick, ours = true }
     return
+  end
+  if in_raid() then
+    if memory.pet_leash ~= pet or h then   -- h: one of ours was turned, and is ours again
+      wb.pet_mode("passive")
+      memory.pet_leash, memory.pet_mode, memory.pet_heel = pet, pet, nil
+    end
+    local last = memory.pet_fought
+    if memory.pet_on and (type(last) ~= "number" or obs.tick < last or obs.tick - last >= PET_BACK) then M.pet_back(obs) end
+    return
+  elseif memory.pet_leash then   -- out of the raid
+    if memory.pet_leash == pet then wb.pet_mode("defensive") end
+    memory.pet_leash = nil
   end
   if outside() then
     for _, u in ipairs(obs.units) do
@@ -2198,7 +2260,16 @@ function pet_fight(e)
     if memory.pet_on then wb.pet_follow() memory.pet_on = nil end
     return
   end
-  if memory.pet_mode ~= pet then
+  if in_raid() then
+    memory.pet_fought = obs.tick
+    local t = memory.pet_tanked
+    if tanked(e) then
+      memory.pet_tanked = { guid = e.guid, tick = obs.tick }
+    elseif not (type(t) == "table" and t.guid == e.guid and obs.tick >= t.tick and obs.tick - t.tick < LOOKS_OFF) then
+      if memory.pet_on then M.pet_back(obs) end
+      return
+    end
+  elseif memory.pet_mode ~= pet then
     wb.pet_mode("defensive")
     memory.pet_mode = pet
   end
@@ -2216,6 +2287,25 @@ function casting_still()
   local last = obs.presses[1]
   local f = fact(obs.casting_spell or last and last.spell or 0)
   return f ~= nil and f.cast_time > 0
+end
+
+-- Out of combat, before a rest: getting away, when a press to get away (a
+-- Vanish, a Blind) has just ended the fight. The class file's evade runs in a
+-- fight only, and that press ends it: residents sat down to eat two to ten
+-- yards from what they had fled (Tirion, 26 Dec: rogues died within 30 s of
+-- beginning a rest 20 times in 1,000, every other class 0.3 to 3.5).
+-- True while it uses the tick.
+function M.slip(o)
+  local at = memory.fled
+  if not at or o.tick < at or o.tick - at > 60 or o.in_combat then return false end
+  local near
+  for _, u in ipairs(o.units) do
+    if u.hostile and not u.dead and u.x and u.health > 1 and u.distance <= 25 and (not near or u.distance < near.distance) then near = u end
+  end
+  if not near then return false end
+  begin(o, near)
+  local cls = class_of()
+  return cls ~= nil and cls.evade ~= nil and not is_mounted() and cls.evade(c) or false
 end
 
 function M.rest(o)
@@ -2255,6 +2345,14 @@ function M.feed(o)
   return false
 end
 
+-- For a policy: no pet now (`on` true), until it says otherwise (`on` false) or
+-- its memory is cleared. None is called, revived, summoned or tamed, and nobody
+-- gets off a mount for one. A pet that is out stays out: dismissing it is the
+-- policy's. (Uther, 26 Dec: a pet dismissed before a raid was called again at once.)
+function M.pet_away(on)
+  memory.pet_away = on and true or nil
+end
+
 -- A hunter with no pet, somewhere quiet (between battles, in town): true while
 -- it is busy getting one, so the policy can hold off joining the next battle.
 -- It gives up after three minutes and tries again twenty minutes later.
@@ -2267,6 +2365,7 @@ function M.pet_errand(o)
     if not is_mounted() then feed_pet(wb.pet()) end   -- the press itself is a moment
     return false
   end
+  if memory.pet_away == true then return false end   -- the policy wants none now
   if not c.known("Tame Beast") then
     -- Taught by the hunter's level 10 quests, not by a trainer.
     if not memory.no_tame_said then
@@ -2293,7 +2392,7 @@ function M.pet_errand(o)
   elseif c.free then
     -- No pet to call, and nothing to tame or walk to: not busy. It said so for
     -- three minutes all the same, and a party waited at a door for it.
-    if not pet_up() and memory.no_pet and not obs.moving and not lately("beast_walk", 80) then return false end
+    if not pet_up(true) and memory.no_pet and not obs.moving and not lately("beast_walk", 80) then return false end
   end
   return true
 end

@@ -30,6 +30,7 @@ local CELL = 100                  -- yards: deaths are counted in squares this w
 local LAST = { [533] = 15990, [615] = 28860, [616] = 28859, [603] = 33288, [649] = 34564, [631] = 36597, [724] = 39863 }
 local TOP = 80
 local FIGHT = 240                 -- a minute: it was fought this recently when it fell
+local FIELDS = { [30] = true, [489] = true, [529] = true, [566] = true, [607] = true, [628] = true }      -- battlegrounds
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 
 local function level_now(obs)
@@ -108,7 +109,7 @@ local function store(obs)
   if type(rec.life) == "table" and (rec.life.generation or 0) == 0 then
     if type(rec.genes) ~= "table" then rec.genes = include("genes").first(obs.guid) end
   elseif type(rec.genes) == "table" then
-    memory.genes = rec.genes
+    memory.genes = include("genes").play(rec.genes)
   end
   s.rec = rec
   memory.lineage = s
@@ -132,14 +133,35 @@ local function minute(obs, s)
   r.quests = r.quests + since(s, "quests", done)
   s.last = { idle = stats.idle, quests = done }
   r.minutes = r.minutes + 1
+  -- Time in battlegrounds apart, so that what is done out in the world is measured over
+  -- the hours spent there (genes.lua). Matches from before this was counted: field_before.
+  if type(r.field_minutes) ~= "number" then r.field_minutes, r.field_before = 0, type(r.matches) == "table" and r.matches.played or 0 end
+  if FIELDS[obs.map] then r.field_minutes = r.field_minutes + 1 end
   local p = played()
   if p then
     life.born_played = life.born_played or p
     r.played = p - life.born_played            -- as long as this record has run: what the counts are over
     r.age = p                                  -- the whole life, before the record began too
   end
+  -- When it reached each level: seconds of life out in the world. So that lives of one race
+  -- and class can be set side by side at the same level, whenever each began (genes.lua).
+  if p and r.level and obs.level > r.level then
+    r.reached = type(r.reached) == "table" and r.reached or {}
+    r.reached[obs.level] = r.reached[obs.level] or p - r.field_minutes * 60
+  end
+  -- How long, out in the world, since it last gained any experience, and how often it died
+  -- meanwhile. No limit is set: dev/lives.sh stuck lists the longest first. A newcomer was
+  -- killed over a hundred times in 43 hours of this and nobody saw it (24 to 26 Dec).
+  local now = level_now(obs)
+  if p then
+    local out = p - r.field_minutes * 60
+    if type(r.dry) ~= "table" or not r.dry.level or now > r.dry.level or out < r.dry.from then
+      r.dry = { level = now, from = out, deaths = 0, most = type(r.dry) == "table" and math.max(r.dry.most or 0, r.dry.deaths or 0) or 0 }
+    end
+    r.dry.now = out
+  end
   r.level = obs.level
-  r.xp_levels = level_now(obs) - r.level_from
+  r.xp_levels = now - r.level_from
   r.money = obs.money - (r.money_from or obs.money)
   for _, m in ipairs(obs.party or {}) do
     if m.name then r.friends[m.name] = (r.friends[m.name] or 0) + 1 end
@@ -188,34 +210,123 @@ local function died(obs, s)
   r.died_at = trim(r.died_at, PLACES)
   wb.log(string.format("lineage: death %d by %s at %s", r.deaths.player + r.deaths.creature,
     #by > 0 and table.concat(by, ", ") or "creatures", cell))
+  -- More deaths without any gain between them than ever in this life: said each time.
+  if type(r.dry) == "table" and obs.level < TOP and not FIELDS[obs.map] then
+    r.dry.deaths = r.dry.deaths + 1
+    if r.dry.deaths > math.max(r.dry.most, 1) then
+      wb.log(string.format("lineage: %d deaths and nothing gained since, %.1f h at level %d", r.dry.deaths, (r.dry.now - r.dry.from) / 3600, obs.level))
+    end
+  end
 end
 
 -- The age of this life in seconds: all it ever played, or nil while that is not
 -- known. Not from where its record begins: today's lives were older by then.
 local function age() return played() end
 
--- In a raid of the last level: its last boss fought, then dead before our eyes.
--- Kept with our age at it; with the last of them, the age at which we finished.
-local function endgame(obs, s)
-  local boss = obs.level >= TOP and LAST[obs.map]
-  if not boss then return end
+-- What a life did for the first time, for those who tell of it later (the stats page,
+-- a farewell): { kind =, what =, age = seconds of life, id =, n =, with = names }. Only what
+-- it saw or did itself. Forty at most: the least goes first, a raid or the finish never.
+local DEEDS = 40
+local WORTH = { craft = 1, level = 2, match = 3, boss = 4, dungeon = 5, raid = 9, finish = 9 }
+local function deed(s, kind, what, more)
   local r = s.rec.record
-  r.endgame = type(r.endgame) == "table" and r.endgame or {}
-  if r.endgame[boss] then return end
-  for _, u in ipairs(obs.units or {}) do
-    if u.entry == boss then
-      if not u.dead and (u.health or 0) > 0 then
-        if obs.in_combat and (u.health or 0) < (u.max_health or 0) then s.boss = { entry = boss, t = obs.tick } end
-      elseif s.boss and s.boss.entry == boss and obs.tick >= s.boss.t and obs.tick - s.boss.t <= FIGHT then
-        r.endgame[boss] = age() or 0
-        s.boss, s.urgent = nil, true
-        local all = true
-        for _, entry in pairs(LAST) do all = all and r.endgame[entry] ~= nil end
-        if all and not r.finished then r.finished = age() or 0 end
-        wb.log(string.format("lineage: %s seen dead at %.1f hours of this life%s", u.name or "the last boss " .. boss, (age() or 0) / 3600,
-                             r.finished and ": the endgame is finished" or ""))
+  r.deeds = type(r.deeds) == "table" and r.deeds or {}
+  for _, d in ipairs(r.deeds) do if d.kind == kind and d.what == what then return end end
+  local d = { kind = kind, what = what, age = age() }
+  for k, v in pairs(more or {}) do d[k] = v end
+  r.deeds[#r.deeds + 1] = d
+  if #r.deeds > DEEDS then
+    local at
+    for n, one in ipairs(r.deeds) do
+      local w = WORTH[one.kind] or 0
+      if w < 9 and (not at or w < (WORTH[r.deeds[at].kind] or 0)) then at = n end
+    end
+    if at then table.remove(r.deeds, at) end
+  end
+  wb.log(string.format("lineage: a first: %s %s%s", kind, tostring(what), d.with and " with " .. table.concat(d.with, ", ") or ""))
+end
+
+-- The bosses of a map, by entry: { name =, last = the one it ends with, dungeon = its name }.
+-- Dungeons from our own list of them; in a raid, whatever the game itself ranks a boss.
+local here, bosses, kind_here
+local function bosses_of(map)
+  if here == map then return bosses, kind_here end
+  here, bosses, kind_here = map, nil, wb.map_kind and wb.map_kind(map)
+  if kind_here == "dungeon" then
+    bosses = {}
+    for _, i in pairs(include("dungeon/instances").instances or {}) do
+      if i.map == map then
+        local last
+        for _, stop in ipairs(i.stops or {}) do
+          if stop.boss then bosses[stop.boss] = bosses[stop.boss] or { name = stop.name } last = stop.boss end
+        end
+        if last then bosses[last].last, bosses[last].dungeon = true, i.name end
       end
-      return
+    end
+  elseif kind_here == "raid" then bosses = {} end
+  return bosses, kind_here
+end
+
+local function names(obs)
+  local out = {}
+  for _, m in ipairs(obs.party or {}) do if m.name and #out < 4 then out[#out + 1] = m.name end end
+  return #out > 0 and out or nil
+end
+
+-- A boss fought, then dead before our eyes. Found dead, or hurt while we stood out of
+-- it, it is not ours. Of the last level's raids the last boss is kept with our age,
+-- and with the last of them the age at which we finished.
+local function witness_boss(obs, s)
+  local known, kind = bosses_of(obs.map)
+  if not known then return end
+  for _, u in ipairs(obs.units or {}) do
+    local b = u.entry and known[u.entry]
+    if b == nil and kind == "raid" and u.entry then
+      local facts = wb.creature and wb.creature(u.entry)
+      if facts then b = (facts.rank == 3 or LAST[obs.map] == u.entry) and { name = facts.name } or false known[u.entry] = b end
+      if not facts and LAST[obs.map] == u.entry then b = { name = u.name } end
+    end
+    if b then
+      s.bosses = type(s.bosses) == "table" and s.bosses or {}
+      if not u.dead and (u.health or 0) > 0 then
+        if obs.in_combat and (u.health or 0) < (u.max_health or 0) then s.bosses[u.entry] = obs.tick end
+      elseif s.bosses[u.entry] and obs.tick >= s.bosses[u.entry] and obs.tick - s.bosses[u.entry] <= FIGHT then
+        s.bosses[u.entry] = nil
+        local r = s.rec.record
+        local name = b.name or u.name or "boss " .. u.entry
+        deed(s, kind == "raid" and "raid" or "boss", name, { id = u.entry, with = names(obs) })
+        if b.last then deed(s, "dungeon", b.dungeon, { id = obs.map, with = names(obs) }) end
+        s.urgent = true
+        if obs.level >= TOP and LAST[obs.map] == u.entry then
+          r.endgame = type(r.endgame) == "table" and r.endgame or {}
+          if not r.endgame[u.entry] then
+            r.endgame[u.entry] = age() or 0
+            local all = true
+            for _, entry in pairs(LAST) do all = all and r.endgame[entry] ~= nil end
+            if all and not r.finished then r.finished = age() or 0 deed(s, "finish", "the endgame") end
+            wb.log(string.format("lineage: %s seen dead at %.1f hours of this life%s", name, (age() or 0) / 3600, r.finished and ": the endgame is finished" or ""))
+          end
+        end
+      end
+    end
+  end
+end
+
+-- Every tenth level reached, and each trade at every rank it completes.
+local CRAFT = { [9] = true, [11] = true }              -- skill categories: secondary trades, professions
+local RIDING = 762                                     -- stands among them, and is no craft
+local function grown(obs, s)
+  local r = s.rec.record
+  local ten = math.floor(obs.level / 10) * 10
+  if ten >= 10 and (s.level or obs.level) < ten then deed(s, "level", "level " .. ten) end
+  s.level = obs.level
+  for _, k in ipairs(rawget(wb, "skills") and wb.skills() or {}) do
+    if CRAFT[k.category] and k.id ~= RIDING and k.name and k.name ~= "" and (k.value or 0) > 0 then
+      r.craft = type(r.craft) == "table" and r.craft or {}
+      local before, now = r.craft[k.name], k.value
+      local rank = math.floor(now / 75) * 75
+      if before and rank >= 75 and before < rank then deed(s, "craft", k.name .. " " .. rank, { id = k.id }) end
+      if not before or now > before then r.craft[k.name] = now end
     end
   end
 end
@@ -241,12 +352,13 @@ function M.count(obs)
   if down and not s.down then died(obs, s) end
   s.down = down
   if not down then witness(obs, s) end
-  endgame(obs, s)
+  witness_boss(obs, s)
   for guid, seen in pairs(s.recent) do
     if obs.tick - seen.t > NEAR or obs.tick < seen.t then s.recent[guid] = nil end
   end
   if not s.at or obs.tick - s.at >= EVERY or obs.tick < s.at then
     s.at = obs.tick
+    grown(obs, s)
     minute(obs, s)
     include("ending").step(obs, s.rec)        -- A dry run: says when this life would end, and ends nothing.
   end
@@ -259,6 +371,7 @@ function M.match(result)
   local m = s.rec.record.matches
   m.played = m.played + 1
   if result.won then m.won = m.won + 1 end
+  if result.won and result.field then deed(s, "match", result.field) end
   m.killing_blows = m.killing_blows + (tonumber(result.killing_blows) or 0)
 end
 

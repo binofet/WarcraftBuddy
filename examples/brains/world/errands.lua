@@ -2013,15 +2013,21 @@ local function consuming(obs, wanted)
   return false
 end
 
+-- How near a creature notices us, by the server's own rule (AzerothCore,
+-- Creature::GetAggroRange): 20 yards at our level, one less for each level it
+-- is below us, never under 5.
+local function notice(obs, u) return math.max(5, 20 - (obs.level - u.level)) end
+
 function M.rest(obs)
   local m = state()
   if obs.in_combat or obs.dead or obs.ghost then m.resting = nil return false end
+  if class.slip and class.slip(obs) then return true end   -- hidden a moment ago: away first, then the meal
   local hp = obs.health / math.max(obs.max_health, 1)
   local mana = USES_MANA[obs.class] and obs.power_type == 0 and obs.power / math.max(obs.max_power, 1) or 1
   local r = m.resting
+  local own = memory.genes or {}                     -- an heir's own numbers (genes.lua)
   if not r then
     -- One creature of our own level takes most of a bar: begin nothing on less.
-    local own = memory.genes or {}                   -- an heir's own numbers (genes.lua)
     if hp >= (own.rest_hp or 0.8) and mana >= (own.rest_mana or 0.6) then return false end
     r = { since = obs.tick }
     m.resting = r
@@ -2062,14 +2068,20 @@ function M.rest(obs)
     end
     r.inn, r.since = false, obs.tick
   end
-  if (hp >= 0.95 and mana >= 0.9) or obs.tick - r.since > 240 then m.resting = nil return false end
+  -- Never ended below where the next would begin: an heir may rest later than we do.
+  local full, filled = math.max(0.95, own.rest_hp or 0), math.max(0.9, own.rest_mana or 0)
+  if (hp >= full and mana >= filled) or obs.tick - r.since > 240 then m.resting = nil return false end
   -- Not within reach of an enemy that could come or cast at us: Westfall's
   -- Defias Pillagers killed Elnbel and Elnfay resting at 71% and 76% health.
   -- Away from the nearest, three times at most; then rest where we stand.
+  -- One further below us only from where it notices us: a level 42 ate two
+  -- yards from a Shadowforge Digger of 35 and was dead in 17 s (26 Dec).
+  -- Before the meal only: once eating, a low one close by would hide a strong
+  -- one coming from further off (Muradin).
   if r.away and obs.tick < r.away then return true end
   local near
   for _, u in ipairs(obs.units) do
-    if u.hostile and not u.dead and not u.is_player and u.x and u.distance < 35 and u.level >= obs.level - 4 and
+    if u.hostile and not u.dead and not u.is_player and u.x and u.distance < (u.level >= obs.level - 4 and 35 or r.ate and 0 or notice(obs, u)) and
        (not near or u.distance < near.distance) then near = u end
   end
   -- Once eating, only for one that comes close: walking off spoils the meal
@@ -2105,7 +2117,7 @@ function M.rest(obs)
     end
   end
   -- Nothing to eat: sit out only what makes the next fight unsafe.
-  if not r.ate and hp >= 0.85 and mana >= 0.7 then m.resting = nil return false end
+  if not r.ate and hp >= math.max(0.85, own.rest_hp or 0) and mana >= math.max(0.7, own.rest_mana or 0) then m.resting = nil return false end
   return true
 end
 

@@ -470,6 +470,12 @@ expect(memory.target == KA and not has("kill order:"), "two fleers near their en
 o7a.units[1].health = 500
 decide(o7a)
 expect(memory.target == KB, "ours not near its end: the fleer that is", tostring(memory.target))
+-- K7b. The Cathedral's last fight: on Whitemane, who heals them both, until
+--      she is dead. Mograine summons nobody (dga, 2026-12-26 05:38:25: "it
+--      summons while it lives", off her at 96%; all five dead).
+base()
+fight({ foe(KA, 3977, "High Inquisitor Whitemane", 6, 0, { health = 860 }), foe(KB, 3976, "Scarlet Commander Mograine", 3, 0) }, 20, { target = KA })
+expect(memory.target == KA and not has("kill order:"), "Mograine back on his feet: on with Whitemane", tostring(memory.target) .. " | " .. table.concat(said, " | "))
 -- K8. A summoner in the fight is the head over a caller we are on, at any health of ours and though it hung
 --     back (dga Gnomeregan 2026-12-24 19:52-19:54: a Mobile Alert System never the head in 90 s).
 base()

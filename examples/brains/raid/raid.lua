@@ -5830,6 +5830,7 @@ function decide(obs)
   end
   whole_sight(obs)
   watch_passer(obs)
+  if not obs.dead and not obs.ghost and include("raid/pets").run(obs) then return end      -- a hunter taming holds still
   -- The leader's own watch on itself, begun with the brain and needing nobody's job: not fifteen
   -- yards in ten minutes outside a fight, and it says so each minute, with its phase. Twice in one
   -- night a half stood, twenty minutes the second time, while a watch from outside had lapsed.
@@ -6320,6 +6321,7 @@ function on_input(text)
     for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
     if here.stops[memory.stop] then memory.run.down[here.stops[memory.stop].boss] = nil end
   elseif spare.order(text) then return      -- gear nobody wears (raid/spare.lua)
+  elseif include("raid/pets").order(text) then return      -- "pets in", "pets out" (raid/pets.lua)
   elseif gift.order(text) then return      -- loot to who can use it (raid/gift.lua)
   else error("unknown input: " .. text) end
 end

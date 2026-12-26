@@ -387,6 +387,9 @@ function M.walled(obs, unit, ours)
   return out
 end
 
+-- Ask again at once: the answer was given from another place.
+function M.reask(unit) walled[unit.guid] = nil end
+
 -- The length of the full way to a unit, as walled() last had it; nil with
 -- no full way, or none asked yet.
 function M.way(unit)
@@ -502,7 +505,7 @@ function M.plan(obs, pack, others)
     end
   end
   -- Beside a crowd each one that runs or shouts brings the next lot: well away from it.
-  local far = crowd >= 3 and obs.map == memory.inside_map and M.back(obs, 25)
+  local far = crowd >= 3 and obs.map == memory.inside_map and M.back_quiet(obs, others, 25)
   if far then return "far", far end
   -- Others not in the pull within reach of where we would fight join it:
   -- back along our trail to ground with none of them in reach (dga
@@ -608,6 +611,53 @@ function M.back(obs, yards)
     from = trail[i]
     if walked >= yards then return from end
   end
+end
+
+-- How many yards `at` lies outside the notice of the nearest of `others`: 20
+-- yards at our level, one more or less a level, by the lowest of us, who
+-- stands there too.
+local function to_spare(obs, others, at)
+  local low, least = obs.level or 60, 99
+  for _, m in ipairs(obs.party or {}) do
+    if type(m.level) == "number" and m.level > 0 and m.level < low then low = m.level end
+  end
+  for _, u in ipairs(others) do
+    if living(u) and u.x and math.abs((u.z or at.z or 0) - (at.z or u.z or 0)) < 10 then
+      least = math.min(least, M.gap(u, at) - math.max(5, math.min(45, 20 + (u.level or low) - low)))
+    end
+  end
+  return least
+end
+
+-- `yards` back as M.back, but not into the notice of others: then the first
+-- place farther back on our trail outside all of it; with none, whichever of
+-- them has the most room. How far that was is logged once a place: no limit
+-- is measured. (The Alliance 36s in the Cathedral, 2026-12-26 05:03: one
+-- pulled, fought 23 yards from where a Champion of 39 stands, whose notice
+-- is 23; it was on the rogue before the tank was back, six more joined, all
+-- five dead. In that court nothing is 42 yards from all.)
+local logged
+function M.back_quiet(obs, others, yards)
+  local at = M.back(obs, yards)
+  if not at then return nil end
+  local best, most, far = at, to_spare(obs, others, at), nil
+  if most > 0 then return at end
+  local trail, from, walked = memory.trail or {}, obs, 0
+  for i = #trail, 1, -1 do
+    walked = walked + M.gap(from, trail[i])
+    from = trail[i]
+    if walked >= yards then
+      local spare = to_spare(obs, others, from)
+      if spare > most then best, most, far = from, spare, walked end
+      if spare > 0 then break end
+    end
+  end
+  local key = string.format("%.0f:%.0f", best.x, best.y)
+  if far and logged ~= key then
+    logged = key
+    wb.log(string.format("fought farther back: %.0f yards on our trail in place of %.0f, %.0f outside the notice of the nearest other", far, yards, most))
+  end
+  return best
 end
 
 -- The highest level of what stands on the ground along a planned way (the

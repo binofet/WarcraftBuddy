@@ -11,7 +11,7 @@ local M = {}
 
 M.instances = {
   rfc = {
-    name = "Ragefire Chasm", map = 389,
+    name = "Ragefire Chasm", map = 389, land = "horde",   -- its door is in Orgrimmar
     outside = { map = 1, door = { x = 1818, y = -4427, z = -18 }, meet = { x = 1813.5, y = -4418.6, z = -18.6 } },
     exit = { x = 2.6, y = 0, z = -16 },
     stops = {
@@ -83,8 +83,11 @@ M.instances.wc = {
   },
 }
 
+-- `land`: the side whose ground the door stands on. The other side gets in
+-- too (the owner, 2026-12-26: both do both); it only has no town there, so it
+-- shops before the way, goes home by the hearthstone, and shops there.
 M.instances.dm = {
-  side = "alliance",   -- Westfall: no town for the Horde to shop in
+  land = "alliance",   -- Westfall
   levels = { 17, 26 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Deadmines", map = 36,
   outside = { map = 0, door = { x = -11208.5, y = 1685.3, z = 25.8 }, meet = { x = -11208.3, y = 1672.5, z = 24.7 } },
@@ -280,15 +283,27 @@ M.instances.smarm = {
 --     out of her door, and at half her health sleeps the party and raises
 --     him: both are fought again and both must die.
 -- The map has a whole way from the set-down to Mograine, 372 yards, and to
--- Fairbanks's room, 403. Not yet run by one of ours.
+-- Fairbanks's room, 403.
+-- On 2026-12-26 05:12:48 the tank walked straight to Mograine with both side
+-- aisles standing (sixteen of the forty-two): opened on, eight came at once,
+-- all five dead. So the aisles are stops of their own, and he is not pulled
+-- while any of the six kinds he calls stands (clear_first; not Whitemane nor
+-- Fairbanks, who do not come and are within the 80 yards too). From aisle to
+-- aisle by the nave: the straight way passes 9 to 14 yards from him.
 M.instances.smcath = {
   levels = { 36, 44 },
   name = "Scarlet Monastery: Cathedral", map = 189,
   outside = { map = 0, door = { x = 2925.2, y = -820.5, z = 160.3 }, meet = { x = 2906.1, y = -813.8, z = 160.3 } },
   exit = { x = 853.7, y = 1308.1, z = 18.7 },
   hearth_out = { inn = { alliance = SOUTHSHORE } },
+  clear_first = { [3976] = { yards = 80, calls = { [4540] = true, [4303] = true, [4302] = true, [4301] = true, [4300] = true, [4299] = true } } },
   stops = {
+    { name = "the north aisle", x = 1140.0, y = 1446.0, z = 30.6, visit = true },
+    { name = "the north aisle's end", x = 1160.0, y = 1446.0, z = 30.6, visit = true },
+    { name = "the nave", x = 1110.0, y = 1399.0, z = 30.6, visit = true },
+    { name = "the south aisle", x = 1140.0, y = 1352.0, z = 30.6, visit = true },
     { boss = 4542, name = "High Inquisitor Fairbanks", x = 1158.9, y = 1354.3, z = 30.4 },
+    { name = "the nave again", x = 1110.0, y = 1399.0, z = 30.6, visit = true },
     { boss = 3976, name = "Scarlet Commander Mograine", x = 1153.9, y = 1398.4, z = 32.6 },
     { boss = 3977, name = "High Inquisitor Whitemane", x = 1202.1, y = 1399.1, z = 29.1 },
   },
@@ -389,10 +404,12 @@ M.instances.bfd = {
     -- a yard above its surface (-31.8); the place at the surface beside it;
     -- the way in through the opening under the hall, its end sixteen yards
     -- from the nearest point of his round (waypoints of spawn 27402). Every
-    -- line of it checked for walls against the building's own model.
+    -- line of it checked for walls against the building's own model. Out into
+    -- the pool first: from the shelf's east end its corner is before the
+    -- opening (Baxhil, 2026-12-26 04:51 to 05:03, five swims of no yard).
     { boss = 4830, name = "Old Serra'kis", x = -812.0, y = -102.0, z = -31.4,
       lure = { shore = { x = -812.0, y = -102.0, z = -31.4 }, fight = { x = -810.0, y = -106.0, z = -33.4 },
-               way = { { x = -798.0, y = -134.0, z = -35.5 }, { x = -802.0, y = -158.0, z = -39.5 } } } },
+               way = { { x = -812.0, y = -111.0, z = -35.0 }, { x = -798.0, y = -134.0, z = -35.5 }, { x = -802.0, y = -158.0, z = -39.5 } } } },
     { boss = 4832, name = "Twilight Lord Kelris", x = -818.8, y = -155.6, z = -25.8 },
     -- The four fires about him, by any hand and in any order: each calls its
     -- wave from both ends of the hall, and all are fought before the next
@@ -407,7 +424,7 @@ M.instances.bfd = {
 }
 
 M.instances.stocks = {
-  side = "alliance",   -- its door is in Stormwind
+  land = "alliance",   -- its door is in Stormwind
   levels = { 22, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Stockade", map = 34,
   outside = { map = 0, door = { x = -8761.8, y = 848.6, z = 87.8 }, meet = { x = -8764.8, y = 846.1, z = 87.5 }, unchecked = true },
@@ -678,14 +695,22 @@ M.instances.bf = {
 M.instances.slave = {
   levels = { 62, 65 },
   name = "The Slave Pens", map = 547,
+  mends = { [20208] = true },   -- Mennu's Healing Ward: 2,000 to 2,700 health for him every two seconds
   outside = { map = 530, door = { x = 744.0, y = 7012.0, z = -72.5 }, meet = { x = 719.5, y = 6999.3, z = -73.1 }, unchecked = true,
               cut_off = "the door is in a cave under the lake, reached only by diving" },
   exit = { x = 120.4, y = -142.0, z = -0.5 },
   hearth_out = { above = -1000 },
   stops = {
     { boss = 17941, name = "Mennu the Betrayer", x = 49.5, y = -380.2, z = 3.0 },
+    -- Over the high bridge and down its left side, 48 yards: it costs about two
+    -- thirds of full health. No other way: the lake between is closed and its
+    -- far bank eight yards above the water (dg5h, 2026-12-26 05:15-05:27, both
+    -- bosses behind it given up from the water). Measured on our map.
+    { name = "the leap from the bridge", x = -182.7, y = -405.3, z = 56.9, jump = { x = -191.0, y = -404.0, z = 8.4 } },
     { boss = 17991, name = "Rokmar the Crackler", x = 18.3, y = -448.4, z = 3.1 },
-    { boss = 17942, name = "Quagmirran", x = -281.1, y = -667.1, z = 9.4 },
+    -- Area trigger 4295 (12.75 yards about here) calls him up out of his pit; he stops at -199 -706.
+    { name = "Quagmirran's lair", x = -139.9, y = -753.1, z = 37.9, visit = true },
+    { boss = 17942, name = "Quagmirran", x = -199.5, y = -705.6, z = 37.8 },
   },
 }
 

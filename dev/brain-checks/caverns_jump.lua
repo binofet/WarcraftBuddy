@@ -128,4 +128,69 @@ start("Ragmir")
 for t = 1, 6 do member(t, { x = FROM.x - 3, y = FROM.y, z = FROM.z }, FROM) end
 expect(#jumps == 0, "the leader at the take-off: not before him", #jumps)
 
+-- 9. A deep one (the Slave Pens' bridge, 48.5 yards: 66% of full health by
+-- the server's rule, the hop upward counted): not before we would live.
+local over = include("over_jump")
+expect(math.abs(over.fall({ z = 56.9 }, { z = 8.4 }) - 0.66) < 0.01, "what the fall from the bridge costs", over.fall({ z = 56.9 }, { z = 8.4 }))
+expect(over.fall(FROM, TO) == 0, "six yards cost nothing", over.fall(FROM, TO))
+local BRIDGE
+for i, st in ipairs(data.instances.slave.stops) do if st.jump then BRIDGE = i end end
+local TOP, LAND = data.instances.slave.stops[BRIDGE], data.instances.slave.stops[BRIDGE].jump
+local function pens(name)
+  start(name)
+  on_input("instance slave")
+  memory.woke, memory.inside, memory.stop = "used", true, BRIDGE
+  memory.on_map = 547
+end
+local function boss(tick, at, health)
+  local o = obs_of(70000 + tick, "0000000000000156", 1, { map = 547, x = at.x, y = at.y, z = at.z, in_combat = false, health = health, max_health = 900, level = 63 })
+  for i, n in ipairs({ "Ourmir", "Ourtok", "Oursyn", "Ourbel" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                   x = at.x - 3, y = at.y, z = at.z, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 63, dead = false }
+  end
+  decide(o)
+end
+pens("Ourdan")
+for t = 1, 40 do boss(t, TOP, 580) end
+expect(#jumps == 0 and memory.stop == BRIDGE, "64% health on the bridge: no jump", #jumps .. " | " .. table.concat(said, " | "))
+for t = 41, 60 do boss(t, TOP, 880) end
+expect(#jumps >= 1 and jumps[1].z == LAND.z, "whole again: he jumps", #jumps .. " | " .. table.concat(said, " | "))
+-- 10. Back to life at the door, the next boss behind the jump: that jump once more, once.
+local function ways(x, y, z)
+  if math.abs(x - TOP.x) < 1 and math.abs(y - TOP.y) < 1 then return { length = 700, partial = false, points = {} } end
+  return { length = 300, partial = true, points = {} }
+end
+local DOOR = { x = 100, y = -150, z = 0 }
+pens("Ourdan")
+wb.path = ways
+memory.stop = BRIDGE + 1
+for t = 1, 160 do boss(t, DOOR, 900) end
+expect(memory.stop == BRIDGE and has("that jump once more"), "back at the door: the jump once more", memory.stop .. " | " .. table.concat(said, " | "))
+pens("Ourdan")
+wb.path = ways
+memory.stop, memory.jump_again = BRIDGE + 1, BRIDGE
+for t = 1, 160 do boss(t, DOOR, 900) end
+expect(not has("that jump once more"), "sent back to it already and not landed: not again", table.concat(said, " | "))
+-- 11. A member back at the door alone, the leader below and out of view.
+local function late(tick, at, health)
+  local o = obs_of(80000 + tick, "0000000000000401", 5, { map = 547, x = at.x, y = at.y, z = at.z, in_combat = false, level = 63, health = health or 900, max_health = 900 })
+  o.party[1] = { name = "Ourdan", guid = "0000000000000156", unit = 100, in_view = false, online = true, distance = 9999,
+                 x = 18, y = -448, health = 900, max_health = 900, power = 50, max_power = 100, power_type = 1, level = 63, dead = false }
+  memory.now = o.time
+  on_message("Ourdan", "st ready 547 18.0 -448.0 3.0 none 18.0 -448.0 3.0 none 0 0 0")
+  decide(o)
+end
+pens("Ourmir")
+wb.path = ways
+walked = nil
+wb.move_to = function(x, y, z) walked = { x = x, y = y } return true end
+for t = 1, 8 do late(t, DOOR) end
+expect(walked and math.abs(walked.x - TOP.x) < 0.5, "a member back at the door, the leader below: to the take-off", tostring(walked and walked.x) .. " | " .. table.concat(said, " | "))
+for t = 9, 14 do late(t, TOP, 580) end
+expect(#jumps == 0, "at 64% it does not jump to its death", #jumps)
+for t = 15, 20 do late(t, TOP) end
+expect(#jumps >= 1 and jumps[1].x == LAND.x, "and jumps after him", #jumps .. " | " .. table.concat(said, " | "))
+for t = 21, 24 do late(t, LAND) end
+expect(memory.behind_jump == nil, "landed: no longer behind it", tostring(memory.behind_jump))
+
 if bad > 0 then error("failed: " .. bad) end

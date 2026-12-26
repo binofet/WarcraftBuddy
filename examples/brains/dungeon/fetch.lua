@@ -111,12 +111,20 @@ function M.together(obs, party, me, here, role, go, say)
   if not leader or leader.dead then return false end
   local far = type(leader.distance) == "number" and leader.distance or 999
   if far < SEEN then memory.lead_fell, memory.go_together = nil, nil return false end
-  -- Who goes first, and the others of us in here.
+  -- Who goes first, and the others of us in here. One beside the tank
+  -- already is no longer of those who gather. (dga, the Cathedral, 2026-12-26
+  -- 05:14:39: three up again at the entrance with the tank, one still alive
+  -- 318 yards inside, sent to the first of the three as the one to gather by.)
+  local function by_him(f)
+    return f.in_view == leader.in_view and type(f.x) == "number" and type(leader.x) == "number" and type(f.y) == "number" and type(leader.y) == "number" and
+           (f.x - leader.x) ^ 2 + (f.y - leader.y) ^ 2 < SEEN * SEEN
+  end
   local first, others = nil, {}
   for i = 2, #party do
     local name = party[i]
     local o, frame = name ~= me and memory.heard[name], nil
     for _, m in ipairs(obs.party or {}) do if string.lower(m.name or "") == name then frame = m end end
+    if frame and by_him(frame) then frame = nil end
     local here_too = name == me or type(o) == "table" and type(o.time) == "number" and obs.time - o.time < 15 and not o.dead and o.map == obs.map and frame and not frame.dead
     if here_too then
       if not first and (name == me and role or name ~= me and o.role) ~= "healer" then first = { name = name, frame = frame } end

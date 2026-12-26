@@ -170,6 +170,10 @@ def close_by_hand(runs, hand):
     return runs
 
 
+# Parties of the newcomers share one name in the logs' group; the page says whose side each is on.
+BORN = {'horde': 'Born-Horde', 'alliance': 'Born-Alliance'}
+
+
 def side_of(grp):
     return 'horde' if grp.endswith('h') else 'alliance'
 
@@ -708,7 +712,7 @@ class Collector:
         rows = {v['name']: v for v in self.instances().values()}; hand = self.hand()
         for r in sorted((r for r in self.dungeon_runs() if r.get('end') and r['bosses']), key=lambda r: -r['end'])[:6]:
             kind, text = finished(r, rows.get(r['instance']), hand); dungeon_group(r['grp'])
-            ticker.append([r['end'], kind, GROUPS.get(r['grp'], (r['grp'],))[0], text])
+            ticker.append([r['end'], kind, GROUPS.get(r['grp'], (BORN.get(r['grp'][5:], r['grp']),))[0], text])
         for src, grp, leader, ts, name in q("select src, grp, leader, ts, name from ev where kind='boss_down' order by ts desc limit 12"):
             ticker.append([int(ts), 'boss', self.nm(leader) + "'s " + ('raid' if src == 'raid' else 'party'), (name or '').split(' (seen by')[0]])
         for ts, grp, w in q('select ts, grp, winner from bg order by ts desc limit 8'):
@@ -729,9 +733,10 @@ class Collector:
 
     def runs(self, src):
         """Runs of a party or raid, each with its fights and bosses, from the ordered events of one leader."""
-        out = []; cur = {}
+        out = []; cur = {}; side = getattr(self, 'side', {})
         for grp, leader, ts, kind, n, name, kv in self.db.execute('select grp, leader, ts, kind, n, name, kv from ev where src=? order by leader, clock', (src,)):
             f = json.loads(kv) if kv else {}
+            if grp == 'born' and side.get(leader) in BORN: grp = 'born-' + side[leader]
             key = (grp, leader); r = cur.get(key)
             if kind == 'run_start' or r is None:
                 if r and not r.get('end'): out.append(r)
@@ -843,7 +848,7 @@ class Collector:
         by_dungeon, dg_bosses = dungeon_summary(dgr)
         self.put('dungeons.json', {'runs': dgr, 'by_dungeon': by_dungeon, 'bosses': dg_bosses, 'rate': {g: v for g, v in rate.items() if g != 'raid'},
                                    'mastery': {'rows': mastery(dgr, inst, hand), 'source': hand.get('source')},
-                                   'groups': {g: v[0] for g, v in GROUPS.items() if v[1] in ('dungeon', 'raid')}})
+                                   'groups': {**{g: v[0] for g, v in GROUPS.items() if v[1] in ('dungeon', 'raid')}, **{'born-' + s: t for s, t in BORN.items()}}})
         raids = self.runs('raid')
         self.put('raids.json', {'runs': raids, 'bosses': self.boss_fights(raids), 'rate': rate.get('raid', [])})
         # battlegrounds

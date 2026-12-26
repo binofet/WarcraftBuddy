@@ -1,0 +1,255 @@
+-- fishing.lua against a small world: a teacher and a seller by a canal, water where x > 20, fish that bite.
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/" .. n .. ".lua") or loadfile(BRAINS .. "/world/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local none = function() end
+local TEACHER, SELLER, STAFF, DAGGER, POLE = 5493, 5494, 1, 2, 6256
+local w, fishing, store
+local function bags()
+  local l = {}
+  for _, i in ipairs(w.items) do l[#l + 1] = i end
+  return l
+end
+local function find(guid) for _, i in ipairs(w.items) do if i.guid == guid then return i end end end
+local function world(o)
+  w = { tick = 1000, time = 7200, x = -100, y = 0, z = 3, money = 5000, free = 5, skill = nil, max = 75, said = {}, casts = 0, pulls = 0, facing = 3, bite_at = 40, equips = 0,
+        items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15, quality = 2 }, { guid = "dagger", entry = DAGGER, count = 1, worn = true, slot = 16, quality = 2 } } }
+  for k, v in pairs(o or {}) do w[k] = v end
+  for k in pairs(inc) do inc[k] = nil end
+  memory, store = {}, w.kept or {}
+  inc["world/travel"] = { distance = function(ob, p) return math.sqrt((ob.x - p.x) ^ 2 + (ob.y - p.y) ^ 2) end,
+    to = function(ob, p, within) if math.sqrt((ob.x - p.x) ^ 2 + (ob.y - p.y) ^ 2) <= within then w.goal = nil return "there" end w.goal = p return "going" end }
+  wb = setmetatable({ name = "B",                                  -- "b" is 98: its hours are the even ones
+    show = function(what, n) w.shows = (w.shows or 0) + 1 w.showing = what if what and not n then w.bad_show = true end end,
+    watched = function() return w.camera end,
+    log = function(t) w.said[#w.said + 1] = t end,
+    kept = function() return store end, keep = function(k) store = k return true end,
+    items = bags, item_name = function(e) return e == 6291 and "Raw Brilliant Smallfish" or "thing " .. e end,
+    item = function(e) return e == POLE and { class = 2, subclass = 20 } or e == 6291 and { class = 7, subclass = 8 } or { class = 2, subclass = 10 } end,
+    skills = function() return w.skill and { { id = 356, value = w.skill, max = w.max } } or {} end,
+    spell_count = function() return w.skill and 2 or 1 end,
+    spellbook = function() return w.skill and { { id = 7620, name = "Fishing" }, { id = 7738, name = "Fishing Poles" } } or {} end,
+    creature = function(e) return { subname = e == TEACHER and "Fishing Trainer" or e == SELLER and "Fishing Supplies" or "Tailoring Trainer" } end,
+    services = function() return { { entry = 77, x = -90, y = 0, z = 3, distance = 10 }, { entry = TEACHER, x = 0, y = 0, z = 3, distance = 100 } } end,
+    sellers = function() return { { entry = SELLER, x = 2, y = 0, z = 3, distance = 102 } } end,
+    spawns = function(e) return e == TEACHER and { { x = 0, y = 0, z = 3, distance = 100 } } or e == SELLER and { { x = 2, y = 0, z = 3, distance = 102 } } or {} end,
+    trainer = function() w.shown = { npc = "t", spells = { { spell = 7733, name = "Apprentice Fishing", state = "available", cost = 100 } } } end,
+    trainer_spells = function() return w.shown end,
+    learn = function() w.skill, w.money = 1, w.money - 100 end,
+    vendor = function() w.sold = { npc = "s", items = { { entry = POLE, price = 23 } } } end,
+    vendor_items = function() return w.sold end,
+    buy = function() w.money = w.money - 23 w.items[#w.items + 1] = { guid = "pole", entry = POLE, count = 1, quality = 1 } end,
+    walkable = function(x, y) if x <= 20 then return x, y, 3 end end,
+    water = function(x, y, z) if x > 20 and z < 2.5 then return 5, 1.5, -3.5 end end,       -- told only for a point near its surface
+    face = function(a) w.facing = a end,
+    stop = function() w.goal = nil end,
+    equip = function(guid, slot)
+      w.equips = w.equips + 1
+      for _, i in ipairs(w.items) do if i.worn and i.slot == slot then i.worn, i.slot = nil, nil end end
+      if guid == "pole" then for _, i in ipairs(w.items) do if i.worn and i.slot == 16 then i.worn, i.slot = nil, nil end end end
+      local i = find(guid) i.worn, i.slot = true, slot
+    end,
+    cast = function(id)
+      w.casts = w.casts + 1
+      local ahead = w.x + math.cos(w.facing) * 15
+      if id == 7620 and find("pole") and find("pole").worn and ahead > 20 and not w.refuse then w.line = { guid = "f" .. w.casts, at = w.tick } end
+    end,
+    bobber = function() if w.line then return { guid = w.line.guid, x = w.x + 15, y = 0, z = 1.5, bite = w.tick - w.line.at >= w.bite_at, bite_ago = 0.1 } end end,
+    use_object = function(g)
+      if w.line and g == w.line.guid and w.tick - w.line.at >= w.bite_at then
+        w.pulls, w.line = w.pulls + 1, nil
+        w.items[#w.items + 1] = { guid = "fish" .. w.pulls, entry = 6291, count = 1, quality = 1 }
+        w.skill = w.skill + 1
+      end
+    end,
+  }, { __index = function() return none end })
+  fishing = include("fishing")
+end
+local function run(n, f, alone)
+  for _ = 1, n do
+    w.tick, w.time = w.tick + 1, w.time + 0.25
+    if w.goal then
+      local d = math.sqrt((w.goal.x - w.x) ^ 2 + (w.goal.y - w.y) ^ 2)
+      if d < 2 then w.x, w.y = w.goal.x, w.goal.y else w.x, w.y = w.x + (w.goal.x - w.x) / d * 2, w.y + (w.goal.y - w.y) / d * 2 end
+      if w.line then w.broken, w.line = true, nil end
+    end
+    if w.line and w.tick - w.line.at > 68 then w.line = nil end
+    local units = {}
+    local dt, ds = math.sqrt(w.x ^ 2 + w.y ^ 2), math.sqrt((w.x - 2) ^ 2 + w.y ^ 2)
+    if dt < 60 then units = { { guid = "t", entry = TEACHER, x = 0, y = 0, z = 3, distance = dt }, { guid = "s", entry = SELLER, x = 2, y = 0, z = 3, distance = ds } } end
+    local ob = { tick = w.tick, time = w.time, map = 0, x = w.x, y = w.y, z = 3, facing = w.facing, money = w.money, free_slots = w.free, moving = w.goal ~= nil, class = 9, level = 40,
+                 units = units, items = {}, presses = {}, in_combat = w.fight or false, dead = false }
+    if f then f(ob) end
+    w.ob = ob
+    fishing.guard(ob)
+    if alone then return end
+    local mine, left = fishing.time(ob)
+    w.took = mine and not w.away and fishing.step(ob, { left = left }) or false
+  end
+end
+local function said(what) for _, t in ipairs(w.said) do if string.find(t, what, 1, true) then return true end end return false end
+local function log() return table.concat(w.said, "; ") end
+
+world()
+run(800)
+expect(w.casts == 0 and w.x == -100 and w.equips == 0, "not switched on: nothing", w.casts)
+
+world()
+fishing.input("fish on")
+run(1200)
+expect(w.skill and said("learning Apprentice Fishing for 100c") and said("buying a pole for 23c"), "the lesson and the pole, from its own purse", log())
+expect(w.pulls >= 5 and w.pulls >= w.casts - 1, "every bite is pulled in, one cast after the other", w.pulls .. " of " .. w.casts)
+expect(said("caught 1 Raw Brilliant Smallfish"), "and what was caught is told", log())
+expect(not w.broken, "nobody walks while the line is out", "broken")
+expect(w.x <= 20 and store.fishing.held and store.fishing.hand == "staff" and store.fishing.off == "dagger", "the pole in hand; what it took the place of is kept", "")
+
+expect(w.showing == "fishing" and w.shows >= 2 and w.shows <= 6, "the camera is told, once a minute", (w.shows or 0) .. " " .. tostring(w.showing))
+-- A fight: pole away, both weapons back; after it the pole again.
+w.fight, w.line = true, nil
+run(20)
+expect(find("staff").worn and find("staff").slot == 15 and find("dagger").worn and not find("pole").worn, "a fight: both weapons are back in hand", log())
+expect(w.showing == nil, "and it is taken back", tostring(w.showing))
+local before = w.pulls
+w.fight = false
+run(300)
+expect(w.pulls > before and find("pole").worn, "after it the pole again", w.pulls)
+
+-- Its hour is over, or another matter has the tick: the weapon too.
+w.away, w.line = true, nil
+run(40)
+expect(find("staff").worn and find("dagger").worn and not store.fishing.held, "no longer asked: the weapon is back", log())
+w.away = false
+w.time = 3600 * 3 + 5
+run(100)
+expect(find("staff").worn and not w.took, "the other hour is free", "")
+fishing.input("fish now")
+run(100)
+expect(find("pole").worn, "'fish now': whatever the clock says", log())
+
+-- A restart with the pole in hand: memory is gone, the kept file is not.
+local kept, items = store, w.items
+world({ kept = kept, items = items, skill = 5, away = true })
+run(30)
+expect(find("staff").worn and find("dagger").worn, "after a restart it still knows its weapon", log())
+
+-- No lack of an end: a place that takes no line is left, and so is one without room or money.
+world({ skill = 5, refuse = true, items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } } })
+fishing.input("fish on")
+run(400)
+expect(said("another place") and w.casts < 60, "three refusals: another place", w.casts .. " " .. log())
+world({ skill = 5, free = 0, items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } } })
+fishing.input("fish on")
+run(100)
+expect(w.casts == 0 and not w.took and find("staff").worn, "full bags: the tick goes to others, who sell", log())
+world({ money = 10 })
+fishing.input("fish on")
+run(100)
+expect(not w.shows, "and no camera is called for nothing", w.shows)
+expect(not w.took and w.x == -100, "no money for the lesson: nobody sets out", log())
+
+-- The line comes in without a bite: cast again.
+world({ skill = 5, bite_at = 999, x = 0, items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } } })
+fishing.input("fish on")
+run(400)
+expect(said("without a bite") and w.casts >= 3, "no bite: the line goes out again", w.casts)
+
+-- A hobby: nobody switched on. By the canal with the teacher and the seller near: learnt, bought, fished, and an end to it.
+local function pass(n, o, f)
+  for _ = 1, n do
+    run(1, f, true)
+    local ob = w.ob
+    w.may = fishing.may(ob, o)
+    w.used = w.may and fishing.hobby(ob, o) or false
+  end
+end
+world({ x = 5 })
+wb.services = function() return { { entry = TEACHER, x = 0, y = 0, z = 3, distance = 5 } } end
+wb.sellers = function() return { { entry = SELLER, x = 2, y = 0, z = 3, distance = 3 } } end
+pass(1600)
+expect(w.skill and w.pulls >= 5 and find("pole").worn and not w.broken, "a hobby: learnt, a pole bought and fished, with nobody switched on", w.pulls .. " " .. log())
+pass(1400)
+expect(not w.used and find("staff").worn and said("enough for now"), "after ten minutes enough, and the weapon back", log())
+local lines = w.casts
+pass(2000)
+expect(w.casts == lines, "and none for a while", w.casts - lines)
+world({ x = 5, skill = 5, items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } } })
+pass(300)
+local casting = w.casts
+fishing.stop(w.ob)
+w.line = nil
+run(30)
+expect(casting > 0 and find("staff").worn, "stop: the weapon back at once", log())
+local function angler(o)
+  o.items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } }
+  o.skill = o.skill or 5
+  world(o)
+  fishing.input("fish on")
+end
+-- The camera: told on the way, some way before the water; the trip is not over before one has had it.
+angler({ x = -900 })
+local told
+run(700, function() if w.showing and not told then told = w.x end end)
+expect(told and told < -300 and told > -500, "the camera is told on the way, a minute before the water", told)
+angler({ x = 0, time = 3600 * 3 - 300 })
+run(1400)
+local lines = w.casts
+run(400)
+expect(w.casts > lines and said("no camera has been here yet"), "its time is over, no camera came: it goes on", log())
+w.camera = 1
+run(200)
+expect(said("a camera has had it") and not w.took and find("staff").worn and not w.showing, "one has had a catch from the cast on: then it is over", log())
+angler({ x = 0, time = 3600 * 3 - 300, camera = 1 })
+run(1500)
+expect(not w.took and not said("no camera has been here"), "had it in time: over with the hour", log())
+angler({ x = 0, time = 3600 * 3 - 300 })
+run(1200 + 14160)
+expect(said("no camera came in 3540 s"), "none in the whole hour after: no longer", log())
+w.time = 3600 * 5 - 300
+run(1500)
+expect(not w.took and find("staff").worn, "and the next time it does not wait at all", log())
+angler({ x = 0, time = 3600 * 3 - 300 })
+wb.watched = nil
+run(1500)
+expect(not w.took and find("staff").worn, "a client that cannot tell: over with the hour", log())
+-- The next rank, from the teacher of whom the client still has the list of the first lesson.
+angler({ x = 5, skill = 75, camera = 1 })
+w.shown = { npc = "t", spells = { { spell = 7734, name = "Journeyman Fishing", state = "unavailable", cost = 500 } } }
+wb.trainer = function() w.reply = w.tick + 3 end
+wb.learn = function(id) if id == 7734 then w.max = 150 end end
+run(400, function() if w.reply and w.tick >= w.reply then w.shown = { npc = "t", spells = { { spell = 7734, name = "Journeyman Fishing", state = "available", cost = 500 } } } end end)
+expect(w.max == 150 and said("learning Journeyman Fishing"), "the next rank: the old list is not believed", log())
+-- A water kept from before that is none of ours any more, or far from where the lesson took us.
+angler({ x = 0 })
+memory.fishing = { on = true, water = { entry = 4574, x = -600, y = 0, z = 3, map = 0 } }
+run(200)
+expect(w.x >= 0 and w.casts > 0, "a water no longer in the list is forgotten: the near one", w.x)
+
+world({ x = -100, skill = 5, items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } } })
+pass(400)
+expect(not w.may and w.x == -100 and w.casts == 0, "no water near: no, and nobody walks", w.x)
+world({ x = 5, money = 10 })
+wb.services = function() return { { entry = TEACHER, x = 0, y = 0, z = 3, distance = 5 } } end
+pass(400)
+expect(not w.may and w.equips == 0, "no money for the lesson: no", log())
+world({ x = 5, money = 5000 })
+pass(400)
+expect(not w.may and w.x == 5, "teacher and seller a hundred yards off: not for a hobby", w.x)
+world({ x = 5, skill = 5, items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } } })
+pass(300, nil, function(o) o.units[#o.units + 1] = { guid = "m", hostile = true, level = 39, distance = 20, x = 10, y = 10, z = 3 } end)
+expect(not w.may and w.casts == 0, "an enemy near by: no", w.casts)
+
+world({ x = 5, skill = 5, refuse = true, items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } } })
+wb.walkable = function(x, y) if x > 10 and x <= 20 and math.abs(y) < 3 then return x, y, 3 end end      -- three places in all
+pass(1500)
+expect(not w.used and w.casts <= 12 and find("staff").worn, "every place refuses the line: the hobby ends, not only its ten minutes", w.casts .. " " .. log())
+
+-- A store from before a field was added.
+world({ skill = 5, x = 0, items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } } })
+memory.fishing = { on = true }
+run(200)
+expect(w.casts >= 4, "an older store: works", log())
+if bad > 0 then error(bad .. " wrong") end

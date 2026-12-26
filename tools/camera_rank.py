@@ -191,8 +191,43 @@ class Rank:
         return lists, by
 
 
-def show(lists):
+# Scenes too rare to wait for their share's turn, the most pressing first: until one who has not been shown
+# yet has a camera, nobody new is offered but these. Each scene jumps the queue once; how often is in the log.
+RARE = ("farewell", "birth", "fishing")
+
+
+def scenes(rows, since, now):
+    """When each one's announced scene began, by name: `since` as it was a round ago, None at the first. A new
+    trip to the water is a new scene. One who did not answer this time keeps what was known."""
+    out = dict(since or {})
+    for r in rows:
+        n, kind = r["character"], r.get("show")
+        if kind not in RARE:
+            out.pop(n, None)
+        elif n not in out or out[n][0] != kind:
+            out[n] = (kind, 0 if since is None else now)      # on already as this program began: not new
+    return out
+
+
+def rare(by, shown, since={}):
+    """The names of what is rare, on now, and not shown since it began; the most pressing kind only."""
+    for kind in RARE:
+        fresh = [n for n, (r, score, share) in by.items() if r.get("show") == kind and score >= SHOWN[kind] and
+                 (n not in shown or shown[n] < since.get(n, (kind, 0))[1])]
+        if fresh:
+            return fresh
+    return []
+
+
+def show(lists, first=(), held=(), by=None):
+    """The list the stream reads. What is rare has a share of its own, which the stream lets in level with the one
+    that has waited longest; who has a camera for it keeps that place until the camera moves on."""
     rows = [dict(name=s, weight=SHARES[s][0], names=lists.get(s, [])) for s in SHARES]
+    special = list(first) + [n for n in held if n not in first and by and n in by and by[n][0].get("show") in RARE]
+    if special:
+        for r in rows:
+            r["names"] = [n for n in r["names"] if n not in special and (n in held or not first)]
+        rows.insert(0, dict(name="Rare moments", weight=SHARES["Out in the world"][0], names=special))
     return dict(shares=rows + [dict(name=PAGE[0], weight=PAGE[1], names=[])])
 
 
@@ -250,6 +285,7 @@ def main():
     a.add_argument("--dry", type=float, default=0); a.add_argument("--memory", default="")
     a = a.parse_args()
     rank, start, told, away = Rank(), time.time(), 0, 0
+    jumped, since = [], None
     if a.memory:                                           # who was shown outlives a restart of this program
         try:
             kept = json.load(open(a.memory))
@@ -265,13 +301,18 @@ def main():
         if len(rows) >= 20:                                # a failed scan changes nothing
             rank.filmed = filmed(a.filmed, began)
             rank.learn(rows, began)
+            since = scenes(rows, since, began)
             air = requested(a.program) if a.program else []
             rank.on_program(air, rows, began)
             held = [r["character"] for r in rows if str(r["guid"]) in air]
             lists, by = rank.choose(rows, began, held)
             if began - start > 12 and any(lists.values()):
                 if not a.dry:
-                    write(a.show, show(lists))
+                    first = rare(by, rank.shown, since)
+                    if first and first != jumped:
+                        print(time.strftime("%H:%M:%S"), "before all others:", by[first[0]][0]["show"], *first, flush=True)
+                    jumped = first
+                    write(a.show, show(lists, first, held, by))
                 if began - told > 60:
                     told = began
                     print(time.strftime("%H:%M:%S"), len(rows), "asked in %.1f s;" % (time.time() - began),

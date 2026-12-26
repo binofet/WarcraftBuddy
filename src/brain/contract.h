@@ -101,6 +101,7 @@ struct ObsErrand {          // 32 bytes
                             // 9 trainer_list 10 learn 11 release 12 reclaim 13 spirit_healer (18 bind)
                             // 19 mail_list 20 mail_send 21 mail_take 22 mail_delete 23 mail_return 24 auction_hello
                             // 25 auction_list 26 auction_mine 27 auction_bids 28 auction_sell 29 auction_bid 30 auction_cancel
+                            // 31 gossip_select 32 taxi_ask 33 taxi_go 34 unequip
   uint8_t stage;            // 0 not_sent 1 sent 2 done 3 failed 4 unknown
   uint8_t pad[2];
 };
@@ -284,6 +285,7 @@ enum ActionKind : uint8_t {
   kWatchSpell = 34,  // spell: put it on the bar if there is room; flags bit 0: take it off
   kCancelAura = 37,  // spell: drop one of our own auras (a form, Ice Block)
   kTaxiAsk = 98,     // guid: a flight master; shows the nodes we know (and learns his)
+  kUnequip = 100,    // guid: a piece we wear: into any free bag place
   kTaxiGo = 99,      // guid: the flight master last asked; spell: the node to fly to
   kEmote = 97,       // spell: a text emote id (EmotesText.dbc: cheer 21, dance 34, wave 101); guid: at whom, or 0
   kDestroyItem = 40, // guid: an item we hold; param: how many of the stack (0: all). Gone for good.

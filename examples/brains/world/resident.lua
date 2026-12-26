@@ -19,12 +19,14 @@ local travel = include("travel")
 local class = include("class")
 local days = include("days")
 local lineage = include("lineage")
+local rest_note = include("rest_note")
 local errands = include("errands")
 local supply = include("supply")
 local enchants = include("enchants")
 local market = include("market")
 local combat = include("combat")
 local artisan = include("artisan")
+local fishing = include("fishing")
 local emotes = include("emotes")
 -- Where we died twice, were mobbed, or players hold the field, an artisan does not gather or go to the post either.
 artisan.deadly = quest.deadly
@@ -872,6 +874,7 @@ local function brewing_time(obs, ahead)
 end
 
 local function steps(obs)
+  (artisan.guard or fishing.guard)(obs)   -- the fishing pole is no weapon: away with it in a fight, or when the hour is over
   if memory.resting then return "resting" end
   -- What an alchemist does not sell, in the off half hour too, looked at every five seconds.
   if artisan.keeps and (obs.tick % 20 == 0 or not memory.artisan) then artisan.keeps(obs) end
@@ -896,6 +899,7 @@ local function steps(obs)
   guard_hearth()
   closed.step(obs)                           -- Ground closed to us, over a restart (closed_kept.lua).
   lineage.step(obs)                          -- The life's record: counts only, changes nothing.
+  pcall(rest_note.step, obs)                 -- What a rogue's rest begins and ends with: a line in the log, for a while.
   if artisan.air and artisan.air(obs) then return "air" end      -- in the water after a plant: up for air, and out of it
   -- A trade window for a potion we ordered (supply.lua, Malfurion): his before
   -- water's (combat.upkeep), which would answer any trade. False when the
@@ -990,12 +994,19 @@ local function steps(obs)
   -- With no town (a leave on, a trip, or an alchemist's half hour) watch.step only stands down, so another takes the
   -- post: Gorfay stood three shifts running through the whole of its half hour (25 Dec).
   local alchemist = memory.artisan and memory.artisan.on and both_trades()
-  local free = not away and not on_trip() and not (alchemist and brewing_time(obs))
+  -- One who fishes (fishing.lua, "fish on") has its own hour, every other one; an alchemist only in its free half hour.
+  local fishes, fishing_left = fishing.time(obs)
+  if alchemist and brewing_time(obs) then fishes = false end
+  local free = not away and not on_trip() and not (alchemist and brewing_time(obs)) and not fishes
   if inn and store().home_done and not memory.resting and watch.step(obs, free and inn or nil, rally) then return "watch" end
   -- No battleground is joined or entered in an alchemist's half hour, nor in the five minutes before it: both of
   -- them lost most of one to matches (24 Dec). A match under way is played out.
   local brews = alchemist and (brewing_time(obs) or brewing_time(obs, 300))
-  if store().home_done and days.step(obs, open_fields(obs), fit(obs) and not brews and not on_trip()) then return "days" end
+  if store().home_done and days.step(obs, open_fields(obs), fit(obs) and not brews and not fishes and not on_trip()) then return "days" end
+  if fishes and store().home_done and not obs.in_combat and not on_trip() then
+    if not fishing.busy(obs) and combat.upkeep(obs) then return "upkeep" end
+    if fishing.step(obs, { left = fishing_left, keep = put_by(obs), safe = function(p) return not quest.deadly(obs, p) end }) then return "fishing" end
+  end
   -- An alchemist's spare time (artisan.lua, Malfurion): picks, brews, sells,
   -- out of town too. Only once both trades are learnt (trades.lua) and the
   -- character is switched on ("artisan on"); never in a fight; only when fit
@@ -1055,6 +1066,7 @@ function on_input(text)
   -- (Muradin, #478) in wb.kept(), so it outlasts a restart.
   local trades = include("trades")
   if trades.input and trades.input(text) then return end
+  if fishing.input(text) then return end                                       -- "fish on", "fish off", "fish now"
   if string.match(text, "^artisan ") and artisan.input(text) then return end   -- "artisan on", "artisan purse 1500", ...
   if text == "rest" then
     memory.resting = true
