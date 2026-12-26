@@ -6267,6 +6267,10 @@ function shopping(obs)
   -- Nor is it walked with our healer far off (whole.lua): home by the stone
   -- where one can be used, else we wait here for them.
   local gone, gone_yards
+  if (not place or field.gap(obs, place) > 60) and include("whole").just_placed(obs.time) then
+    memory.shop_far, memory.healer_out = nil, obs.tick   -- a wait, as for a healer far off
+    return nil
+  end
   if place and field.gap(obs, place) > 60 and not party.raid and not party.escort and not party.once then
     local stone = false
     for _, item in ipairs(obs.items or {}) do if item.entry == 6948 then stone = true end end
@@ -8216,7 +8220,7 @@ function on_message(peer, text)
                       z = tonumber(words[6]), target = words[7],
                       anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) }, sleeper = words[11], shop = words[12] == "1",
                       full = words[13] == "1", retreat = words[14] == "1" }
-  elseif words[1] == "hs" and party and peer == party[1] and not leading then
+  elseif words[1] == "hs" and party and peer == party[1] and not leading and not include("whole").just_placed(memory.now) then
     -- The leader goes home by the stone to shop: so do we, from where we stand.
     local t = memory.last_tick
     local m = memory.stone
@@ -8404,6 +8408,7 @@ function decide(obs)
   -- What the approach wrapper looks the target up in (the leader too).
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
   include("mines").note(obs, here)
+  include("whole").watch(obs)
   -- Struck by players of the other side: before all else, whatever we were told.
   if party and here and include("fend").step(obs, combat.fight, say) then
     memory.waited, memory.fought_at = obs.tick, obs.time

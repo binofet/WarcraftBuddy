@@ -714,6 +714,7 @@ local function trip_for(short, far)
     memory.trained_at = o.level
     memory.heard = memory.heard or {}
     memory.heard.ragmir = { time = o.time, needs = true, short = short, map = o.map }
+    if SET_DOWN then memory.set_down = SET_DOWN end
     if HEALER_AT then memory.heard.ragmir.role, o.party[1].distance = "healer", HEALER_AT end
     decide(o)
   end
@@ -796,6 +797,14 @@ do
   t = apart_for(500, 0)
   expect(t == nil and pressed == 1 and hs >= 4 and line("ragmir is 500 yards off: home by the hearthstone"), "the healer 500 yards off: home by the stone, not walked",
          "pressed " .. pressed .. " | " .. table.concat(said, " | "))
+  -- Set down a moment before the healer is (dg4a, 2026-12-26 00:10:10): no
+  -- stone and no word to the party for twenty seconds, then as ever.
+  SET_DOWN = 0
+  t = apart_for(500, 0, 60)
+  expect(t == nil and pressed == 0 and hs == 0 and #moves == 0, "just set down, the healer 500 yards off: nobody is sent home", "pressed " .. pressed .. " hs " .. hs)
+  t = apart_for(500, 0, 120)
+  expect(pressed == 1 and hs >= 1, "still 500 yards off after twenty seconds: home by the stone", "pressed " .. pressed .. " hs " .. hs)
+  SET_DOWN = nil
   t = apart_for(500, 1200)
   expect(t == nil and pressed == 0 and #moves == 0 and asks() == 0 and line("no walk to the shops yet: ragmir is 500 yards off"),
          "no stone to use: the healer waited for, said, nothing asked", "moves " .. #moves .. " | " .. table.concat(said, " | "))
@@ -819,6 +828,7 @@ do
     wb.name = "Ragmir"
     assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
     pressed = 0
+    if JUST_SET then memory.set_down = 0 end
     if LEAP == "shape" then memory.lead_gap = { tick = 1, gap = "x", leapt = {} } end
     local far = gap
     for tick = 1, type(LEAP) == "number" and LEAP or 12 do
@@ -839,6 +849,10 @@ do
   end
   local okm, n = pcall(member_hears, "Ragdan")
   expect(okm and n == 1, "a member hears the leader's hs: its own stone, once", tostring(n))
+  JUST_SET = true
+  okm, n = pcall(member_hears, "Ragdan")
+  expect(okm and n == 0, "a member just set down hears it: no stone", tostring(n))
+  JUST_SET = nil
   okm, n = pcall(member_hears, "Ragtok")
   expect(okm and n == 0, "hs from one who does not lead: nothing", tostring(n))
   okm, n = pcall(member_hears, nil, { since = "x", n = {} })
