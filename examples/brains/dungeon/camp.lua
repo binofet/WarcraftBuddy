@@ -829,7 +829,7 @@ function M.train(obs)
       k.trained = obs.level
       if wb.keep then wb.keep(k) end
     end
-    wb.log(string.format("DG trained at level %d: %s, %dc left", obs.level, what, obs.money or 0))
+    wb.log(string.format("DG trained at level %d: %s, %dc before the last lessons are paid", obs.level, what, obs.money or 0))
     return false
   end
   if obs.tick - t.tick > 480 or obs.tick < t.tick then return done("gave up") end

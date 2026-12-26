@@ -14,6 +14,14 @@ local LIMIT = 720      -- ticks at one stop; the leader waits no longer
 local NEAR = 150       -- yards from the leader; none of a dungeon party goes off alone
 local NO_NEARER = 160  -- ticks of walking that brings us no nearer
 
+-- What stays in the purse: the silver a repair may want, less at a low level.
+-- (Nusbel, 25, 2026-12-25 18:15:20: two lessons bought, some 2,500c left,
+-- 3,000 to be kept, and five potions for 570c not bought. Malfurion.)
+function M.keep(level)
+  local l = type(level) == "number" and level or 60
+  return math.min(3000, 2 * l * l)
+end
+
 -- party.lua's go() says nothing about how it went; stock_up asks.
 local function walker(go)
   return function(obs, place, within)
@@ -55,7 +63,7 @@ function M.step(obs, role, orders, inside_map, go)
   end
   local has, supply = pcall(include, "supply")
   if not has or type(supply) ~= "table" or not supply.stock_up then return false end
-  local ok, busy = pcall(supply.stock_up, obs, { mana = 5, keep = 3000, share = 0.25, near = NEAR, limit = LIMIT, at = { x = a.x, y = a.y } }, walker(go))
+  local ok, busy = pcall(supply.stock_up, obs, { mana = 5, keep = M.keep(obs.level), share = 0.25, near = NEAR, limit = LIMIT, at = { x = a.x, y = a.y } }, walker(go))
   if not ok then
     if memory.stock_err ~= tostring(busy) then
       memory.stock_err = tostring(busy)

@@ -52,7 +52,7 @@ expect(#asked == 0, "the leader just come: not yet", #asked)
 run(5, 6011, 6030, "shop", still)
 expect(#asked > 0, "the healer three seconds on: buying", #asked)
 local w = asked[1] and asked[1].wants or {}
-expect(w.mana == 5 and w.keep == 3000 and w.share == 0.25 and w.near == 150 and w.limit == 720 and w.at and w.at.x == 3, "as agreed: five, within 150 yards of the leader")
+expect(w.mana == 5 and w.keep == 2312 and w.share == 0.25 and w.near == 150 and w.limit == 720 and w.at and w.at.x == 3, "as agreed: five, within 150 yards of the leader")
 expect(string.find(told[#told] or "", " 1$") ~= nil, "it says so in its word", told[#told])
 answer = false run(5, 6031, 6070, "shop", still)
 expect(string.find(told[#told] or "", " 0$") ~= nil, "and that it is done", told[#told])
@@ -105,4 +105,10 @@ local gone, held, over = hold("0", 200), hold("1", 200), hold("1", 900)
 expect(gone ~= nil, "nobody buying: on to the next stop", gone)
 expect(held == nil, "the healer buying: the stop is held", held)
 expect(over ~= nil and over <= 730, "three minutes in all at most", over)
+-- The purse kept: a repair's worth, less at a low level (a priest of 25 with 2,500c, 2026-12-25 18:15:20).
+do
+  local M = include("stock")
+  expect(M.keep(25) == 1250 and math.min(2500 * 0.25, 2500 - M.keep(25)) >= 570, "at 25 with 2,500c: five potions for 570c can be bought", M.keep(25))
+  expect(M.keep(39) == 3000 and M.keep(60) == 3000 and M.keep(nil) == 3000, "from 39 on, or not known: 3,000c")
+end
 if bad > 0 then error("failed: " .. bad) end
