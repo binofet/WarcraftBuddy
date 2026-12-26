@@ -57,6 +57,10 @@ expect(finish(DG4H, "bfd", 25, TAUREN, { used = true }) == "bfd", "a copy not re
 expect(finish(DG4H, "gnomer", 26, TAUREN, { lowest = 25 }) == "gnomer" and has("none left for our levels: again here"), "one of us still 25: no Graveyard yet; said", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
 expect(finish(DG4H, "gnomer", 26, TAUREN) == "smgy", "all 26: the Graveyard", memory.instance)
 expect(finish(DG4A, "gnomer", 25, HUMAN) == "sfk", "the Alliance at 25, the Stockade cleared: Shadowfang Keep", memory.instance)
+local DGA = { "Degdan", "Degmir", "Degzan", "Degvar", "Degbel" }
+expect(finish(DGA, "smarm", 36, HUMAN) == "smcath", "the Armory clean at 36: the Cathedral, before Uldaman", memory.instance)
+expect(finish(DGA, "smcath", 36, HUMAN, { kept = { cleared = { smarm = true } } }) == "ulda", "the Cathedral clean at 36: Uldaman", memory.instance)
+expect(finish(DGH, "smcath", 37, ORC, { kept = { cleared = { smarm = true } } }) == "ulda", "and the Horde the same", memory.instance)
 expect(finish(DG4H, "gnomer", 24, TAUREN) ~= "stocks", "never the Stockade for the Horde", memory.instance)
 expect(finish(DGH, "smarm", 33, ORC) == "smarm", "all cleared at 33: again there", memory.instance)
 expect(finish(DGH, "smarm", 36, ORC) == "smcath", "at 36: the Cathedral", memory.instance)

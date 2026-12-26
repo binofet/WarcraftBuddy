@@ -52,6 +52,13 @@ expect(gy and gy.map == 189 and gy.outside.map == 0 and not gy.outside.unchecked
 local sfk = data.instances.sfk
 expect(sfk and sfk.map == 33 and sfk.outside.map == 0 and #sfk.stops == 9 and sfk.stops[2].talk == 3849 and sfk.stops[2].opens == 18895,
        "Shadowfang Keep: map 33, Rethilgore, then Adamant opens the courtyard, eight bosses", sfk and #sfk.stops)
+-- Uldaman: each altar is a lever with its own door, before what it wakes, and
+-- a door that opens on a death names one that dies on the way there.
+local ul = data.instances.ulda
+expect(ul and ul.map == 70 and ul.outside.map == 0 and not ul.side and ul.levels[1] == 36 and #ul.stops == 7 and ul.stops[1].boss == 6910 and
+       ul.stops[5].click == 130511 and ul.stops[5].opens == 124367 and ul.opened_by[124367] == 4857 and
+       ul.stops[6].click == 133234 and ul.stops[6].opens == 124369 and ul.stops[7].boss == 2748 and ul.opened_by[124369] == 2748,
+       "Uldaman: map 70, both sides, Revelosh to Grimlok, the keepers' altar, then Archaedas's and himself", ul and #ul.stops)
 -- The parties keep their instance until told: a reload mid-run must not
 -- send a group in Wailing Caverns or the Deadmines somewhere else.
 local by = {}
