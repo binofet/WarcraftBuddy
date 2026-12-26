@@ -10,7 +10,7 @@ end
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local none = function() end
 local NAMES = { [118] = "Polymorph", [9484] = "Shackle Undead", [9474] = "Flash Heal", [6064] = "Heal" }
-local kind, held, book, cast = 6, {}, {}, {}
+local kind, held, book, cast, HP, ALONE = 6, {}, {}, {}, 3700, false
 local function fresh(name)
   for k in pairs(inc) do inc[k] = nil end
   held, cast = {}, {}
@@ -30,7 +30,7 @@ local function fresh(name)
   memory.woke, memory.inside = "used", true
 end
 local function foe(i, x, target)
-  return { guid = "F130001CB700000" .. i, entry = 7351, name = "Tomb Reaver", hostile = true, dead = false, is_player = false, health = 3700, max_health = 3700,
+  return { guid = "F130001CB700000" .. i, entry = 7351, name = "Tomb Reaver", hostile = true, dead = false, is_player = false, health = HP, max_health = HP,
     x = x, y = 0, z = 0, distance = x, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0x80000, target = target }
 end
 
@@ -88,6 +88,7 @@ local function healer(tank, on, knows)
     o.party[1] = { name = "Degdan", guid = LEAD, unit = 3, in_view = true, online = true, distance = 13, x = 13, y = 1, z = 0, health = tank, max_health = 1845,
       power = 300, max_power = 1000, power_type = 1, level = 37, dead = false }
     memory.now = o.time
+    if ALONE then table.remove(o.units, 1) o.party[1].unit = 2 end
     on_message("Degdan", string.format("st fight 129 13.0 1.0 0.0 %s 13.0 0.0 0.0 %s 0 0", foe(1, 1).guid, foe(2, 1).guid))
     decide(o)
     if #cast > 0 then break end
@@ -103,4 +104,9 @@ expect(what ~= "Shackle Undead" and what ~= "nothing", "the tank at a third: a h
 expect(healer(1845, 9484) ~= "Shackle Undead", "held already: not again")
 what, on, word = healer(1845, nil, false)
 expect(what ~= "Shackle Undead" and word == 0, "not learned: neither pressed nor said", what .. " " .. tostring(word))
+-- The first three shackles in play, 2026-12-26 13:58: skeletons of 305 health.
+HP = 305
+expect(leader(6, 2, 1) == nil, "undead that fall in three blows: none named", leader(6, 2, 1))
+HP, ALONE = 3700, true
+expect(healer(1845) ~= "Shackle Undead", "the last one left: fought, not shackled")
 if bad > 0 then error("failed: " .. bad) end
