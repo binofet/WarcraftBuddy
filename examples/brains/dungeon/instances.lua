@@ -141,7 +141,7 @@ M.instances.rfk = {
 -- Cathedral and Uldaman come before it (next.lua). Left out: Ragglesnout, who
 -- is rare, and Belnistrasz's quest. Not walked by a party yet.
 M.instances.rfd = {
-  levels = { 35, 44 },
+  levels = { 37, 44 },   -- its elites are 34 to 36, its bosses 37
   name = "Razorfen Downs", map = 129,
   outside = { map = 1, door = { x = -4661.6, y = -2531.3, z = 83.1 }, meet = { x = -4650.0, y = -2515.0, z = 82.1 }, unchecked = true },
   exit = { x = 2593.5, y = 1117.0, z = 52.5 },
@@ -691,7 +691,8 @@ M.parties = {
     cleared = { "sfk", "smgy", "smlib", "smarm" },   -- before next.lua kept such a list
     but = { bfd = "Aku'mai and Old Serra'kis", gnomer = "Grubbis" } },   -- cleared, all but these; Razorfen Kraul was without Roogug
   { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm",
-    cleared = { "dm", "stocks", "smgy", "smlib", "smarm" }, but = { gnomer = "Grubbis" } },
+    -- Razorfen Kraul: theirs was without Roogug; whole by the Horde's five on 2026-12-26, and once by either side counts.
+    cleared = { "dm", "stocks", "smgy", "smlib", "smarm", "rfk" }, but = { gnomer = "Grubbis" } },
   -- Three temporary fives borrowed from the born groups (the owner, 2026-12-24:
   -- Ragefire Chasm and the Wailing Caverns had no clean run). Each goes back
   -- to its born group after one clean full clear.
