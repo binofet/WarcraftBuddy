@@ -269,6 +269,14 @@ end
 -- A door takes who steps into it: refused once (a boss was still fighting
 -- inside, 11:39), eight stood in it for good. Out again and in, every five seconds.
 local function through(obs, door, back)
+  -- Still saved to the old copy: not a step into it, whoever says so (raid/opens.lua).
+  if door == here.outside.door and not obs.dead and not obs.ghost and include("raid/opens").shut(obs, memory.instance or data.place) then
+    memory.in_door = nil
+    if not near(obs, back, 14) then return go(obs, back) end
+    memory.going = nil
+    if obs.moving then wb.stop() end
+    return camp.consume(obs, true) or combat.upkeep(obs)
+  end
   if near(obs, door, 3) then memory.in_door = (memory.in_door or 0) + 1 else memory.in_door = 0 end
   if memory.in_door > 20 then memory.step_back = obs.tick end
   local out = memory.step_back and obs.tick >= memory.step_back and obs.tick - memory.step_back < 20
@@ -5177,6 +5185,11 @@ local function lead(obs, foes)
   for _, h in ipairs(present(obs, obs.map)) do
     if have[h.name] and not h.dead and not h.ghost and (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 40 ^ 2 then at = at + 1 end
   end
+  local shut = include("raid/opens").shut(obs, memory.instance or data.place)
+  if shut then
+    if obs.tick % 240 == 0 then say(obs, string.format("the door is shut to us for %.0f s yet, %d of %d here and grouped", shut, at + 1, #data.members)) end
+    return camp.consume(obs, true) or combat.upkeep(obs)
+  end
   if at + 1 >= (memory.start and 1 or data.need) then
     say(obs, string.format("going in with %d", at + 1))
     return set_phase(obs, "enter")
@@ -6242,6 +6255,7 @@ function decide(obs)
     if dress(obs) then return gate("dress") end
     if drink_fire(obs, foes) then return gate("drink_fire") end
   end
+  include("raid/opens").tick(obs)
   if in_town(obs) and not (obs.dead or obs.ghost) then
     if leading then set_phase(obs, "door") memory.begun = nil end
     return town(obs)
@@ -6376,6 +6390,7 @@ function on_input(text)
     for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
     if here.stops[memory.stop] then memory.run.down[here.stops[memory.stop].boss] = nil end
   elseif spare.order(text) then return      -- gear nobody wears (raid/spare.lua)
+  elseif include("raid/opens").order(text) then return      -- "opens zg 1200" (raid/opens.lua)
   elseif include("raid/pets").order(text) then return      -- "pets in", "pets out" (raid/pets.lua)
   elseif gift.order(text) then return      -- loot to who can use it (raid/gift.lua)
   else error("unknown input: " .. text) end

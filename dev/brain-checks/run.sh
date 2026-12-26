@@ -33,6 +33,11 @@ open(sys.argv[1],'w').write(s[:i]+'\n'+''.join('local room_%d = 0\n'%k for k in 
 P
 if "$t/runner" "$here/locals_room.lua" "$t/room" > "$t/room.out" 2>&1; then echo "ok    party.lua has room for ten more local names"
 else echo "FAIL  party.lua has room for ten more local names"; head -3 "$t/room.out"; bad=1; fi
+# Every file these policies can ask for is where the client looks for it.
+for policy in raid/raid dungeon/party dungeon/lockpick; do
+  if python3 "$here/includes.py" "$B" $policy > "$t/includes.out" 2>&1; then echo "ok    $policy.lua finds every file it asks for"
+  else echo "FAIL  $policy.lua finds every file it asks for"; head -12 "$t/includes.out"; bad=1; fi
+done
 # Eight at a time, reported in the order written; a check's own output and exit code are kept apart.
 n=0
 check() {   # check <name> <script>
@@ -132,6 +137,8 @@ check "the camera is told of a plant ahead of time, and it is taken back" "$here
 check "fishing: lesson, pole, a place at the water, the bite; the weapon back for a fight" "$here/fishing.lua"
 check "artisan: its own purse floor and experience allowance, kept over a restart" "$here/artisan_purse.lua"
 check "skinning: the rank we know is the one pressed, no answer is no hide" "$here/skinning.lua"
+check "mining: a vein in sight, then where the next grows; what is left alone; the camera; the ore for the auction house" "$here/mine.lua"
+check "the auction house: who sells there now and then fetches the money and what came back" "$here/market_post.lua"
 check "trades: \"trade alchemist\" learns Herbalism and Alchemy, no skinning; kept over a restart" "$here/trades_alchemist.lua"
 check "trades: a path set by hand goes far for its first lesson; what holds it back is said once" "$here/trades_far.lua"
 check "supply: price list, order, parcel with a charge, payment, and what is refused" "$here/supply.lua"

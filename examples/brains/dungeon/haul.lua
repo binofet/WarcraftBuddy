@@ -9,7 +9,6 @@ local M = {}
 local CLOSE = 8        -- yards between the tank and what strikes him
 local HURT = 0.85      -- of his health: under it the healer comes to where it can reach him
 local REACH = 36       -- yards a heal goes, with some to spare
-local FAR = 65         -- yards: farther off than this is no walk back to us
 local LOW = 0.4        -- of his health: under it he presses what he keeps
 local KEPT = { "Shield Wall", "Last Stand", "Divine Protection", "Barkskin", "Frenzied Regeneration" }
 
@@ -26,10 +25,13 @@ local function on_him(foes, guid, x, y)
 end
 
 -- For the healer: is the tank struck on his way back where no heal of ours
--- gets to him?
+-- gets to him? However far off: past 65 yards it was "no walk back to us", a
+-- number nobody measured, and a tank with three on him died 69 yards away, 13
+-- seconds without a heal, coming from 107 (dg5a, the Slave Pens, 2026-12-26
+-- 14:00:54 to 14:01:07).
 function M.cut_off(obs, foes, phase, lead)
   if phase ~= "pull" or type(lead) ~= "table" or lead.dead or type(lead.guid) ~= "string" or type(lead.x) ~= "number" or type(lead.y) ~= "number" or
-     type(lead.distance) ~= "number" or lead.distance > FAR or share(lead) >= HURT then return false end
+     type(lead.distance) ~= "number" or share(lead) >= HURT then return false end
   if lead.distance <= REACH and not (wb.sight and wb.sight(lead.guid) == false) then return false end
   return on_him(foes, lead.guid, lead.x, lead.y) > 0
 end

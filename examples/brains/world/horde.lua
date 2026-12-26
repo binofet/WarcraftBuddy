@@ -90,6 +90,9 @@ include("errands").family = { "Dundan", "Dunmir", "Duntok", "Dunsyn", "Dunbel", 
 -- A dungeon with four more of ours, called together by company.lua: while a run is on
 -- the character is the party's (dungeon/chance.lua), as in alliance.lua.
 local chance = include("dungeon/chance")
+local company = include("company")
+company.marches = true                  -- to the Deadmines, for whoever dares
+include("trades").mines = true          -- some of ours take up Mining (trades.lua)
 function on_invite(name) if chance.invite(name) then return end include("band").invited(name) end
 -- A call for help when players attack one of us, and an answer to another's
 -- (rally.lua, as the residents have it: 44 calls in the hour they killed
@@ -105,7 +108,7 @@ function decide(obs)
   include("fishing").guard(obs)         -- a pole in hand is no weapon: away with it in a fight or when the fishing is over
   lineage.step(obs)                     -- The life's record (Tirion): counts only, changes nothing.
   memory.shown = obs                      -- for the "errands" input
-  if not memory.resting and chance.on() then chance.tick(obs) return end      -- the whole tick is the dungeon party's
+  if not memory.resting and chance.on() then company.sign(obs) chance.tick(obs) return end      -- the whole tick is the dungeon party's
   -- Emotes (Jaina's emotes.lua, #669; the owner asked for them): once a tick, before
   -- any return. It never takes the tick and does nothing without wb.emote.
   include("emotes").tick(obs)
@@ -116,7 +119,7 @@ function decide(obs)
   -- call on a wind rider, landed and flew straight back for it.
   local aloft = travel.flying and travel.flying(obs) and true or false
   rally.aloft = aloft
-  if aloft then return end
+  if aloft then company.aloft(obs) return end
   if memory.resting then return end
   if birth.step(obs, lineage.record()) then return end      -- A child's first two minutes (Tirion); nobody else's.
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.

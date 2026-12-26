@@ -73,6 +73,13 @@ bool is_relayed_move(uint16_t opcode) {
     case op::MSG_MOVE_FALL_LAND: case op::MSG_MOVE_START_SWIM: case op::MSG_MOVE_STOP_SWIM:
     case op::MSG_MOVE_SET_FACING: case op::MSG_MOVE_SET_PITCH: case op::MSG_MOVE_HEARTBEAT:
     case op::MSG_MOVE_START_ASCEND: case op::MSG_MOVE_START_DESCEND: case op::MSG_MOVE_STOP_ASCEND:
+    // These begin with the same guid and movement; what follows it (a speed, a push) is not read.
+    case op::MSG_MOVE_TELEPORT: case op::MSG_MOVE_ROOT: case op::MSG_MOVE_UNROOT: case op::MSG_MOVE_KNOCK_BACK:
+    case op::MSG_MOVE_HOVER: case op::MSG_MOVE_FEATHER_FALL: case op::MSG_MOVE_WATER_WALK:
+    case op::MSG_MOVE_UPDATE_CAN_FLY: case op::MSG_MOVE_GRAVITY_CHNG: case op::MSG_MOVE_SET_COLLISION_HGT:
+    case op::MSG_MOVE_SET_RUN_SPEED: case op::MSG_MOVE_SET_RUN_BACK_SPEED: case op::MSG_MOVE_SET_WALK_SPEED:
+    case op::MSG_MOVE_SET_SWIM_SPEED: case op::MSG_MOVE_SET_SWIM_BACK_SPEED: case op::MSG_MOVE_SET_TURN_RATE:
+    case op::MSG_MOVE_SET_FLIGHT_SPEED: case op::MSG_MOVE_SET_FLIGHT_BACK_SPEED: case op::MSG_MOVE_SET_PITCH_RATE:
       return true;
     default:
       return false;
@@ -841,7 +848,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       if (opcode == op::SMSG_CREATURE_QUERY_RESPONSE) return void(Names::get().apply_creature(body));
       if (opcode == op::SMSG_ITEM_QUERY_SINGLE_RESPONSE) return void(Names::get().apply_item(body));
       if (is_relayed_move(opcode)) {
-        world_.apply_player_move(body, Loop::clock_ms());
+        world_.apply_player_move(body, Loop::clock_ms(), opcode == op::MSG_MOVE_TELEPORT);
         return;
       }
       ++unhandled_packets_;
@@ -2704,7 +2711,8 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       return conn_->send(op::CMSG_GROUP_DECLINE) ? 1 : refused("no connection");
     case brain::kLoot: return looter_.open(a.guid, Loop::clock_ms());
     case brain::kUseItem: {
-      uint64_t press = use_item(a.guid, a.target, &reason);
+      Vec3 ground{a.x, a.y, a.z};
+      uint64_t press = use_item(a.guid, a.target, &reason, a.flags & brain::kActionGroundTarget ? &ground : nullptr);
       return press ? press : refused(reason);
     }
     case brain::kUseObject: {
@@ -3042,7 +3050,7 @@ std::string Character::inventory_text() {
   return out;
 }
 
-uint64_t Character::use_item(uint64_t item, uint64_t target, std::string* why) {
+uint64_t Character::use_item(uint64_t item, uint64_t target, std::string* why, const Vec3* ground) {
   // The packet names a bag position, so the item has to be found first.
   Holdings held = holdings(world_, self_.guid);
   const HeldItem* at = held.find(item);
@@ -3056,6 +3064,7 @@ uint64_t Character::use_item(uint64_t item, uint64_t target, std::string* why) {
   if ((target >> 48) == 0x4000) on.unit = target;
   else if (const Entity* e = target ? world_.find(target) : nullptr) (e->is_unit() ? on.unit : on.object) = target;
   else on.unit = target;
+  if (ground) on.has_destination = true, on.destination = *ground;   // A feast, a banner, a flare: put down there.
   const ItemName* info = Names::get().item(at->entry);
   return caster_.press_item(at->bag, at->slot, item, info ? info->use_spell : 0, Loop::clock_ms(), 0, on);
 }
@@ -4254,10 +4263,16 @@ std::string Character::ctl(std::string_view command) {
     if (verb == "use") {
       std::string why;
       uint64_t on = 0;
+      if (size_t at = rest.find(" at "); at != std::string_view::npos) {
+        Vec3 spot;
+        if (sscanf(std::string(rest.substr(at + 4)).c_str(), "%f %f %f", &spot.x, &spot.y, &spot.z) != 3) return "usage: use <item> at <x> <y> <z>\n";
+        uint64_t press = use_item(guid, 0, &why, &spot);
+        return press ? strf("press %llu: sent\n", static_cast<unsigned long long>(press)) : why + "\n";
+      }
       size_t gap = rest.find_first_not_of(' ');
       gap = gap == std::string_view::npos ? gap : rest.find(' ', gap);
       if (gap != std::string_view::npos && !parse_guid(rest.substr(rest.find_first_not_of(' ', gap)), &on))
-        return "usage: use <item> [target guid]\n";
+        return "usage: use <item> [target guid | at <x> <y> <z>]\n";
       uint64_t press = use_item(guid, on, &why);
       return press ? strf("press %llu: sent\n", static_cast<unsigned long long>(press)) : why + "\n";
     }

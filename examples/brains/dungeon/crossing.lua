@@ -126,6 +126,13 @@ local function over(obs, c, say, text)
   if text then say(obs, "crossing: " .. text) end
 end
 
+-- The five part (chance.lua): nothing of the way is left, or the next five of
+-- ours takes it up again.
+function M.drop()
+  memory.crossing, memory.cross_word = nil, nil
+  if kept().crossing ~= nil then keep(nil) end
+end
+
 -- A creature that fights one of ours, in view. (Husdan's five, 2026-12-26
 -- 09:30:32: one came over with a basilisk behind, two casters fought it, and
 -- the tank and the hunter, over and dressed, stood 27 yards off for a minute.)
@@ -190,6 +197,22 @@ function M.step(obs, t)
     if t.leading then
       for _, n in ipairs(t.names) do if n ~= t.leader then t.tell(n, "cross " .. c.key .. " " .. c.word) end end
     else t.tell(t.leader, "crossat " .. c.key .. " " .. at) end
+  end
+
+  -- One group from the inn on, not five who walk alone: whoever says where it
+  -- is on this way is asked in, one at a time and every five seconds, as
+  -- party.lua's form() does, which hears nobody on it. (The first Horde five
+  -- from the world, 2026-12-26 15:22 to 15:39: a group only at the far end.)
+  if t.leading and obs.tick % 20 == 0 and type(obs.party) == "table" then
+    local with = {}
+    for _, m in ipairs(obs.party) do with[string.lower(m.name or "")] = true end
+    for _, n in ipairs(t.names) do
+      local h = c.at[n]
+      if n ~= t.leader and not with[n] and type(h) == "table" and (memory.now or 0) - (h.time or 0) < FRESH then
+        wb.invite((string.gsub(n, "^%l", string.upper)))
+        break
+      end
+    end
   end
 
   if t.leading then

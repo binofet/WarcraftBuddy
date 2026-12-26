@@ -503,7 +503,9 @@ end
 local function junk_item(obs, keep)
   local m = state()
   local free = obs.free_slots or 0
-  if free <= 2 or free < 6 and making_room(obs, m) then m.clearing = true elseif free >= 6 then m.clearing = nil end
+  local making = making_room(obs, m)
+  local want = making and type(m.places) == "number" and math.max(m.places, 6) or 6     -- (M.sell)
+  if free <= 2 or free < want and making then m.clearing = true elseif free >= want then m.clearing = nil end
   local first, n, spare, worth = nil, 0, nil, math.huge
   for _, item in ipairs(obs.items) do
     if junk(obs, item, keep) then
@@ -802,6 +804,15 @@ function M.see(obs)
       npc.killed_on_way = obs.level
       wb.log(string.format("died on the way to %s, %.0f yd short: not from afar again at this level", m.job.name or m.job.entry, travel.distance(obs, npc)))
       m.cool[m.job.entry] = obs.tick + 2400                  -- As finish() does, which is further down.
+      -- A training trip ended by an enemy player says little about the road: the level goes back, and the next
+      -- nearest trainer may be tried (trip_trainer passes this one). Desfay (25), killed 582 yd short of Ratchet
+      -- by one of 24, would have waited for level 27 (Tirion, 26 Dec). life.lua's record of the fight, of the tick before.
+      local trip, fight = m.job.trip, type(memory.life) == "table" and memory.life.fight
+      if type(trip) == "table" and type(fight) == "table" and fight.players then
+        m.trip_level = trip.level
+        wb.log("training trip ended: killed by a player on the way; another trainer may be tried")
+        keep_training(obs, m)
+      end
       m.job = nil
     end
   end
@@ -1311,7 +1322,8 @@ trip_trainer = function(obs, m)
   for entry, npc in pairs(m.npcs) do
     if npc.teaches and npc.map == obs.map and not m.bad[entry] and not out_of_reach(npc) and not cooling(obs, entry) then
       local d = travel.distance(obs, npc)
-      if d <= TRIP_FAR and (not bd or d < bd) then
+      local deadly_way = npc.killed_on_way and obs.level <= npc.killed_on_way and d > 150       -- as choose() has it
+      if d <= TRIP_FAR and not deadly_way and (not bd or d < bd) then
         if travel.lifted(npc.map, npc.x, npc.y) then
           if not (m.lift_said and m.lift_said[entry]) then
             m.lift_said = m.lift_said or {}
@@ -1935,14 +1947,15 @@ end
 
 -- Sells what can go at a trader near by, and mends there: nothing else is
 -- begun, and an errand under way is dropped for it (company.lua, before a
--- dungeon). True while at it.
-function M.sell(obs, keep, reach)
+-- dungeon). True while at it. `places`: so many are to be free, where six are
+-- too few for what is to go into the bags; spare quest items go until then.
+function M.sell(obs, keep, reach, places)
   local m = state()
   if not making_room(obs, m) and m.job then
     wb.log("errand to " .. tostring(m.job.name or m.job.entry) .. " left for later: room for a dungeon first")
     m.job = nil
   end
-  m.room = obs.tick
+  m.room, m.places = obs.tick, places
   return M.step(obs, keep, reach)
 end
 

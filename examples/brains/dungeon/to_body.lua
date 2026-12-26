@@ -47,6 +47,21 @@ local function places(obs, b)
   return out
 end
 
+-- We are in the water with one of ours to raise, not yet told to release: that
+-- comes before the swim to the leader. (Guxdan's five, Blackfathom Deeps,
+-- 2026-12-26 11:30:53 to 11:33:22: the healer eight times by the body, five
+-- yards off and in sight of it, and each time off again to the leader forty
+-- yards behind the wall; no raise pressed, and the body told to release.)
+function M.first(obs)
+  if not rawget(wb, "swimming") or not wb.swimming() then return false end
+  local t = memory.to_body
+  local told = type(t) == "table" and type(t.told) == "table" and t.told or {}
+  for _, b in ipairs(M.bodies(obs)) do
+    if not told[b.guid] and not raise.refused(b.guid) then return true end
+  end
+  return false
+end
+
 -- True while we swim there. False: the raise's own turn, or nothing to do.
 function M.step(obs, say)
   if obs.in_combat or obs.casting_spell or not rawget(wb, "water") or not rawget(wb, "sight") or not rawget(wb, "swim_to") or

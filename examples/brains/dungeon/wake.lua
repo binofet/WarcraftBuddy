@@ -15,14 +15,20 @@ local STRIKES = 6     -- yards from the one of ours it is on: it strikes them
 
 local function placed(u) return type(u.x) == "number" and type(u.y) == "number" end
 
--- `foes` without those, and the first one left out (nil with none).
-function M.leave(obs, foes)
+-- Those in view who are not in the fight.
+local function not_in_it(obs, foes)
   local fighting, idle = {}, {}
   for _, u in ipairs(foes) do fighting[u.guid] = true end
   local sap = type(memory.sap) == "table" and memory.sap.held and memory.sap.guid or nil
   for _, u in ipairs(obs.units or {}) do
     if field.real(u) and placed(u) and not field.in_fight(u) and not fighting[u.guid] and u.guid ~= sap then idle[#idle + 1] = u end
   end
+  return idle
+end
+
+-- `foes` without those, and the first one left out (nil with none).
+function M.leave(obs, foes)
+  local idle = not_in_it(obs, foes)
   if #idle == 0 then return foes end
   local function strikes(u)
     for _, m in ipairs(obs.party or {}) do
@@ -42,6 +48,38 @@ function M.leave(obs, foes)
   end
   if #out == 0 then return foes end
   return out, left
+end
+
+-- Nothing at hand, and what is on us is still on its way: the tank waits for
+-- it where it stands, when nobody else notices us here and somebody would
+-- where it is. (The Cathedral, 2026-12-26 15:25:22: a Wizard came at us, the
+-- tank went eight yards to meet it, into the notice of an Abbot 23 yards off;
+-- it came with four more, then five from behind them, all five dead.) One that
+-- has stood still longer than the game's global cooldown, a second and a half,
+-- does not come: gone to as before.
+local COOLDOWN = 1.5
+function M.await(obs, foes, say)
+  local a = memory.awaited
+  if type(a) ~= "table" or type(a.at) ~= "table" or a.fight ~= memory.fighting then a = { at = {}, fight = memory.fighting } memory.awaited = a end
+  local ours = field.ours(obs)
+  local others = not_in_it(obs, foes)
+  if #foes == 0 or #others == 0 or field.to_spare(obs, others, obs) <= 0 then return nil end
+  local wakes
+  for _, u in ipairs(foes) do
+    if not placed(u) or (u.distance or 0) <= BESIDE or not (u.target and ours[u.target]) then return nil end
+    for _, m in ipairs(obs.party or {}) do
+      if m.guid and string.lower(m.guid) == string.lower(u.target) and placed(m) and field.gap(m, u) < STRIKES then return nil end
+    end
+    local since = a.at[u.guid]
+    if u.moving or type(since) ~= "number" or since > obs.time then since = obs.time a.at[u.guid] = since end
+    if obs.time - since > COOLDOWN then return nil end
+    if field.to_spare(obs, others, u) <= 0 then wakes = wakes or u end
+  end
+  if wakes and a.said ~= wakes.guid then
+    a.said = wakes.guid
+    say(obs, string.format("%s comes to us, %.0f yards off, in the notice of others: waited for here", wakes.name or "?", wakes.distance or 0))
+  end
+  return wakes
 end
 
 return M

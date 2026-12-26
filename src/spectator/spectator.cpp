@@ -256,6 +256,43 @@ std::vector<Bytes> Spectator::snapshot(uint32_t seq) const {
   return out;
 }
 
+Bytes spectate::rest_of_flight(const Entity& e, uint64_t now_ms) {
+  constexpr uint32_t kFlying = 0x2000, kCatmullRom = 0x40000;
+  const Spline& s = e.spline;
+  if (!s.active(now_ms) || s.path.size() < 2 || now_ms < s.start_ms || !(s.flags & (kFlying | kCatmullRom))) return {};
+  auto length = [&](size_t i) { return distance(s.path[i - 1], s.path[i]); };
+  float total = 0;
+  for (size_t i = 1; i < s.path.size(); ++i) total += length(i);
+  float flown = total * static_cast<float>(now_ms - s.start_ms) / static_cast<float>(s.duration_ms);
+  size_t next = 1;   // The first point still ahead.
+  while (next + 1 < s.path.size() && flown >= length(next)) flown -= length(next++);
+  auto points = static_cast<uint32_t>(s.path.size() - next);
+  auto vec3 = [](Writer& w, const Vec3& p) { w.f32(p.x).f32(p.y).f32(p.z); };
+  Writer w;
+  size_t mask = w.data().size();
+  w.u8(0);
+  for (int i = 0; i < 8; ++i)
+    if (auto byte = static_cast<uint8_t>(e.guid >> (8 * i))) {
+      w.data()[mask] |= static_cast<uint8_t>(1u << i);
+      w.u8(byte);
+    }
+  w.u8(0);
+  vec3(w, e.position_at(now_ms));
+  w.u32(s.id).u8(0);
+  w.u32(points > 1 ? s.flags & (kFlying | kCatmullRom) : kFlying);   // No curve through a single point.
+  w.u32(static_cast<uint32_t>(s.start_ms + s.duration_ms - now_ms)).u32(points);
+  for (size_t i = next; i < s.path.size(); ++i) vec3(w, s.path[i]);
+  return std::move(w.data());
+}
+
+// Somebody already in the air: the server tells the path once, at take-off, and nothing more until the
+// landing. Who joins in between gets the rest of it.
+void Spectator::tell_flight() {
+  uint64_t now = Loop::clock_ms();
+  if (const Entity* self = world_.find(guid_))
+    if (Bytes rest = spectate::rest_of_flight(*self, now); !rest.empty()) packet(0, op::SMSG_MONSTER_MOVE, rest, now);
+}
+
 std::vector<uint32_t> spectate::items_named(uint16_t opcode, ByteView body) {
   std::vector<uint32_t> out;
   auto at = [&](size_t offset) {
@@ -297,6 +334,7 @@ void Spectator::subscribe(const std::string& socket_path, bool packets) {
   for (const Bytes& batch : snapshot(next_seq_[packets ? 1 : 0]))
     if (!deliver(subscriber, batch)) return;
   subscribers_.push_back(std::move(subscriber));
+  if (packets) tell_flight();
 }
 
 bool Spectator::unsubscribe(const std::string& socket_path) {
@@ -319,6 +357,7 @@ bool Spectator::record(const std::string& file, std::string* error, bool packets
   file_bytes_ = 8;
   if (write(file_, kFileMagic, 8) != 8) return *error = strerror(errno), stop_recording(), false;
   for (const Bytes& batch : snapshot(next_seq_[packets ? 1 : 0])) write_file(batch);
+  if (packets && file_ >= 0) tell_flight();
   return file_ >= 0;
 }
 

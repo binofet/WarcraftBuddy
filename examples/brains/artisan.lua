@@ -398,7 +398,7 @@ function M.step(obs, foes, left)
   end
   if not s.brew and (enchants.meet(obs, s, go) or supply.meet(obs, s, go)
      or supply.deliver(obs, s, go) or s.market and market.stall(obs, s, go)) then return true end
-  if work.craft(obs, s) then return true end
+  if work.craft(obs, s, left) then return true end
   if work.town(obs, s) then return true end
   if water.spill(obs) then s.doing = "making room" return true end
   if obs.free_slots <= 2 then

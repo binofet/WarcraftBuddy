@@ -233,11 +233,20 @@ local function angler(o)
   world(o)
   fishing.input("fish on")
 end
--- The camera: told on the way, some way before the water; the trip is not over before one has had it.
+-- The camera: told when a line lies in the water, not before; the trip is not over before one has had it.
 angler({ x = -900 })
-local told
-run(700, function() if w.showing and not told then told = w.x end end)
-expect(told and told < -300 and told > -500, "the camera is told on the way, a minute before the water", told)
+local early, held
+run(900, function() if w.line then held = true elseif w.showing and not held then early = w.x end end)
+expect(held and not early and w.showing == "fishing", "the camera is told once a line holds, not on the way", early)
+angler({ x = 5, refuse = true })
+run(400)
+expect(w.casts > 3 and not w.shows, "casts that are refused: no camera", w.shows)
+w.refuse = false
+run(400)
+expect(w.showing == "fishing", "then one holds: told", w.showing)
+w.refuse = true
+run(100)
+expect(w.showing == nil, "the place is given up: taken back", w.showing)
 angler({ x = 0, time = 3600 * 3 - 300 })
 run(1400)
 local lines = w.casts
@@ -266,6 +275,26 @@ for _, pond in ipairs({ { 9, 2, true, "nine yards below us" }, { 1.5, 0.9, true,
   wb.water = function(x, y, z) if x > 20 and z < top + 1 and z > top - depth - 1 then return depth, top, top - depth end end
   run(400)
   expect((w.casts > 0) == pond[3], "water " .. pond[4] .. (pond[3] and ": fished" or ": not tried"), w.casts)
+end
+-- Where the line falls: a canal's own wall hides the water at its foot from some places, and a narrow one takes some lines only.
+do
+  angler({ x = 5 })
+  wb.sight = function(x, y) return y > 6 end               -- only from further along the quay is the water seen
+  run(600)
+  expect(w.casts > 0 and w.y > 6, "water hidden by the wall: a place from which it is seen", w.casts .. " " .. string.format("%.0f", w.y))
+  angler({ x = 5 })
+  wb.water = function(x, y, z) if x > 20 and x < 28 and z < 2.5 then return 5, 1.5, -3.5 end end
+  run(600)
+  expect(w.casts > 0 and said("of 9 lines would lie in water") and not said("9 of 9"), "a narrow canal: the best place there is", log())
+  angler({ x = 5 })
+  local shape = true
+  wb.spell = function(id) return id == 768 and { auras = { 36 } } or nil end
+  wb.cancel_aura = function() shape = false end
+  local while_cat = 0
+  local cast = wb.cast
+  wb.cast = function(id) if shape then while_cat = while_cat + 1 end cast(id) end
+  run(600, function(ob) ob.class, ob.auras = 11, shape and { { spell = 768 } } or {} end)
+  expect(w.casts > 0 and while_cat == 0, "a cat takes its own shape first", w.casts .. " " .. while_cat)
 end
 -- "fish look": what is found from where one stands, for one who does not fish; on the way as well as standing.
 do

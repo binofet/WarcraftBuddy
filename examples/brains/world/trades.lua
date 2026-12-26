@@ -9,6 +9,11 @@
 -- never sold. First comes skinning: beasts are most of what we kill, it costs
 -- coppers, and the leather is money.
 --
+-- Mining beside it, for some (M.mines, set by the newcomers' policies): the homebodies, one in five, by
+-- their nature (days.likes), once copper grows where they are and a teacher is near. No long way for it,
+-- and nobody whose two professions are taken or set. Whoever knows Mining and has lost the pick buys another.
+-- The ore itself is Malfurion's: `want` tells it.
+--
 -- A character set to another path learns that instead, and no skinning, so
 -- both profession slots stay free for it:
 --   trades.input("trade alchemist")   -- Herbalism and Alchemy, first rank each
@@ -27,6 +32,11 @@ local CRAFTS = {
                  ["Eladriel"] = true, ["Gurf"] = true, ["Thuwd"] = true, ["Rand Rhobart"] = true, ["Yonn Deepcut"] = true,
                  ["Dranh"] = true, ["Mooranta"] = true, ["Killian Hagey"] = true, ["Mathreyn"] = true } },
 }
+local MINING = { line = 186, spell = "Mining", lesson = "Apprentice Miner", tool = 2901, level = 5, title = "Mining Trainer" }
+M.mines = false               -- may one of ours take it up
+-- Copper Vein, both kinds; "where they are": within 300 yd. Of 243 newcomers within 700 yd of a teacher
+-- (26 Dec) 193 had one so near; those who had not stood in the cities.
+local COPPER, AROUND = { 1731, 3763 }, 300
 -- By skill line, and the trainer by the title under his name: a rank once
 -- learned replaces the spell before it, so the name alone can mislead.
 local HERBALISM = { line = 182, spell = "Herb Gathering", lesson = "Apprentice Herbalist", level = 5, title = "Herbalism" }
@@ -119,6 +129,33 @@ local function known(name)
     for _, s in ipairs(wb.spellbook() or {}) do names[s.name] = true end
   end
   return names[name]
+end
+
+-- Is it a miner? Asked every fourth tick, so read again only when a spell came or went.
+local miner, miner_count = false, -1
+local function mines()
+  if wb.spell_count() ~= miner_count then miner_count, miner = wb.spell_count(), has_line(MINING.line) or known(MINING.spell) or false end
+  return miner
+end
+
+-- Would it take up Mining, here and now?
+local function would_mine(obs)
+  if not M.mines or not wb.object_spawns or not obs.guid or include("days").likes(obs.guid).name ~= "homebody" or no_room({ CRAFTS[1], MINING }) then return false end
+  for _, kind in ipairs(COPPER) do
+    local near = (wb.object_spawns(kind, 1) or {})[1]
+    if near and near.distance <= AROUND then return true end
+  end
+  return false
+end
+
+-- The crafts to see to this tick. An artisan's Mining is artisan.lua's.
+local function crafts(obs, t)
+  local path = M.path()
+  if path then return PATHS[path] end
+  local on = type(memory.artisan) == "table" and memory.artisan.on
+  if not on and (mines() or t.job and t.job.craft == MINING.spell or not t.job and obs.tick % 40 == 0 and would_mine(obs)) then return { CRAFTS[1], MINING } end
+  t.want[MINING.line] = nil
+  return CRAFTS
 end
 
 -- All we hold: obs.items stops at 64 things, and a skinner with more never
@@ -230,12 +267,12 @@ function M.step(obs, reach)
     end
     t.full = nil
   end
-  for _, craft in ipairs(PATHS[path or ""] or CRAFTS) do
+  for _, craft in ipairs(crafts(obs, t)) do
     local able = known(craft.spell) or has_line(craft.line)
     local tooled = not craft.tool or carries(obs, craft.tool)
     if craft.tool then
       t.want[craft.line] = able and tooled or nil
-      t.keep[craft.tool] = true
+      if able or craft ~= MINING then t.keep[craft.tool] = true end
     end
     if t.job and t.job.craft == craft.spell and (not t.job.lesson or t.job.need == "learn" and able or t.job.need == "tool" and tooled) then t.job, t.quick = nil, nil end
     local job = t.job

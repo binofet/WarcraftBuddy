@@ -110,4 +110,34 @@ for _, phase in ipairs({ "pull", "ready" }) do
     anchor = { x = -812, y = -102, z = -31.4 } } end })
   if phase == "pull" then expect(#swims == 0, "the others stay dry", #swims) else expect(#swims > 0, "another time they swim after him, as before", #swims) end
 end
+-- And the leader tells them while it swims (silent, they kept "ready" and followed it in).
+local heard, quiet, worst = {}, 0, 0
+run({ name = "Ragdan", ticks = 200, each = function(_, at)
+  local word
+  for _, m in ipairs(told) do word = string.match(m, "^ragmir (st .*)") or word end
+  told = {}
+  if at.y > -112 then return end
+  quiet = word and 0 or quiet + 1
+  worst = math.max(worst, quiet)
+  if word then heard[#heard + 1] = word end
+end })
+local right = #heard > 0
+for _, w in ipairs(heard) do if not string.find(w, "^st pull 48 .* %-812.0 %-102.0 %-31.4 none") then right = w end end
+expect(right == true, "the tank in the water: the others hear pull, and the shelf to stand on", tostring(right))
+expect(worst < 24, "and never six seconds without a word", worst)
+-- Come back for him at the end of the run: the first visit's clock does not
+-- count (Guxdan's five, 2026-12-26 14:51:42), nor do its swims.
+local function visit(back) return function(tick)
+  if tick ~= 1 then return end
+  memory.lure = { stop = memory.stop, run = 1, tries = 4, since = 1000 }
+  if back then memory.run.back, memory.run.backing = { [memory.stop] = true }, memory.stop end
+end end
+run({ name = "Ragdan", x = -812, y = -80, z = -31.4, ticks = 160, each = visit(true) })
+expect(has("swims in alone (1)") and not has("going on without it"), "gone back for: a visit of its own, from its first swim", table.concat(said, " | "))
+-- The same visit still, the way to the shelf long: walked as long as he comes nearer.
+run({ name = "Ragdan", x = -812, y = -80, z = -31.4, ticks = 160, each = visit(false) })
+expect(has("swims in alone (5)") and not has("going on without it"), "a long way back to the shelf: not given up while he comes nearer", table.concat(said, " | "))
+-- No nearer at all: the stalled rule gives it up.
+run({ name = "Ragdan", x = -812, y = -80, z = -31.4, ticks = 1500, each = function(_, at) at.x, at.y, at.z = -812, -80, -31.4 end })
+expect(has("giving up Old Serra'kis"), "no nearer to the shelf at all: given up as any stop is", table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end

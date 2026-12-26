@@ -1,6 +1,6 @@
 -- Gathering in the field, on the way and never at the price of a fight:
--- skinning what we have killed. Herbs, ore and fishing come when the harness
--- can tell them. trades.lua (in town) learns the skill and buys the tool.
+-- skinning what we have killed, and mining (mine.lua). trades.lua (in town)
+-- learns the skill and buys the tool.
 --
 --   gather.step(obs)   -- true when it used the tick
 --
@@ -9,7 +9,7 @@
 
 local M = {}
 
-local SKINNING_LINE = 393
+local SKINNING_LINE, MINING_LINE = 393, 186
 -- A rank learned takes the place of the one before: the server does not even
 -- answer a press of the old one (Rook, a Journeyman, got one hide from 31 wolves, 24 Dec).
 local RANKS = { [8613] = 1, [8617] = 2, [8618] = 3, [10768] = 4, [32678] = 5, [50305] = 6 }
@@ -28,6 +28,19 @@ local function store()
   return g
 end
 
+-- The stream's camera is told (wb.show, for a client that has it) once a pile of beasts is being skinned: it needs up to
+-- a minute to come, and most hides are the only one. Of 8,626 in three hours (26 Dec, 918 of us) another followed within
+-- 30 to 150 s after 43 in 100; after the fourth in three minutes, after 62.
+local PILE, PILE_TICKS, SHOW = 4, 720, 120
+local function show(obs, g)
+  local lately = {}
+  for _, at in ipairs(g.lately or {}) do if obs.tick >= at and obs.tick - at < PILE_TICKS then lately[#lately + 1] = at end end
+  lately[#lately + 1] = obs.tick
+  g.lately = lately
+  local f = rawget(wb, "show")
+  if f and #lately >= PILE and obs.free_slots > 1 then f("skinning", SHOW) end
+end
+
 local function skin(obs)
   local g = store()
   local last = obs.presses[1]
@@ -36,6 +49,7 @@ local function skin(obs)
     if g.press ~= last.id and last.stage ~= "failed" and last.stage ~= "unknown" then
       g.press, g.skinned = last.id, g.skinned + 1
       wb.log("skinned one, " .. g.skinned .. " so far")
+      show(obs, g)
       if g.hide then                    -- The hide is a second loot on the same corpse.
         g.why = "hide"
         wb.loot(g.hide)
@@ -77,7 +91,10 @@ end
 function M.step(obs)
   local want = memory.trades and memory.trades.want
   if not want or obs.in_combat then return false end
-  return want[SKINNING_LINE] and skin(obs) or false
+  if want[SKINNING_LINE] and skin(obs) then return true end
+  if not want[MINING_LINE] or not include("mine").step(obs) then return false end
+  store().why = "mine"                    -- life.lua reads it, also of one who never skinned
+  return true
 end
 
 return M

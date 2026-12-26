@@ -73,4 +73,38 @@ end
 expect(has("dive: under it") and through and low < -63, "under the wall to the leader", table.concat(said, " | "))
 expect(through and through < 100, "in under twenty-five seconds", through)
 expect(math.abs(at.x + 325) < 9, "and by him at the end", at.x)
+
+-- Short of air behind that wall, the place we breathed at beyond it: under it
+-- in time (Joxfay and Delzin, dg4a, 2026-12-26 13:58:28 to 14:00:06: the search
+-- begun and never gone on with, both drowned).
+local function airless(airs, first)
+  at, to = { x = -346, y = 220, z = -60 }, nil
+  local swim = wb.swim_to
+  base("Ragsyn", function() return { length = 40, partial = true, points = { { -346, 220, -57 } } } end)
+  wb.water = function(_, _, z) if z < -55 then return 20, -56, -76 end end
+  wb.sight = function(a, _, c, d, _, f) if not d then return true end return not blocked(a, c + 2, d, f + 2) end
+  wb.swimming, wb.swim_to = function() return true end, swim
+  memory.woke, memory.on_map, memory.arrived = "used", 48, 0
+  on_input("instance bfd")
+  memory.airs = airs
+  if first then memory.dive_no = first end
+  local left = 89
+  for t = 1, 356 do
+    local d = to and math.sqrt((to.x - at.x) ^ 2 + (to.y - at.y) ^ 2 + (to.z - at.z) ^ 2) or 0
+    if d > 0.1 then local k = math.min(1, 1.2 / d) at = { x = at.x + (to.x - at.x) * k, y = at.y + (to.y - at.y) * k, z = at.z + (to.z - at.z) * k } end
+    left = 89 - t / 4
+    if at.x > -338 then return left end
+    wb.breath = function() return left, 180 end
+    local o = obs_of(50000 + t, "0000000000000158", 48, at.x, at.y, at.z)
+    o.moving = d > 0.1
+    memory.now = o.time
+    decide(o)
+  end
+  return nil
+end
+local spare = airless({ { x = -330, y = 220, z = -57, map = 48 } })
+expect(spare and spare > 45, "short of air, a wall before it: under it with breath to spare", tostring(spare) .. " " .. table.concat(said, " | "))
+spare = airless({ { x = -330, y = 220, z = -57, map = 48 }, { x = -330, y = 245, z = -57, map = 48 } },
+                { to = { x = -330, y = 245, z = -57 }, at = { x = -346, y = 220, z = -60 }, tick = 50000 })
+expect(spare and spare > 45, "no way to the last such place: to the one before", tostring(spare) .. " " .. table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end

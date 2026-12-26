@@ -61,6 +61,7 @@ local side = {
 -- ridden and watched (25 Dec); who may ride is set in decide, by where one stands.
 travel.tunnels = true                        -- Stormwind and Ironforge on foot: decide hands map 369 to travel.tunnel.
 include("ride").side = "alliance"            -- ride.route takes only our side's routes and "both"
+include("trades").mines = true             -- some of ours take up Mining (trades.lua)
 include("errands").family = { "Elnbel", "Elndan", "Elnfay", "Elngor", "Elnhil", "Elnmir", "Elnnus", "Elnsyn", "Elntok", "Elnzin" }
 
 -- Teldrassil has no way off on foot: from there, no mainland town.

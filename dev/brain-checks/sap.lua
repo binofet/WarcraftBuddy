@@ -277,6 +277,36 @@ for _, c in ipairs(cast) do if c == "Challenging Shout" then shouted = true end 
 expect(shouted and has("sap failed: Challenging Shout, "), "two and more on the rogue beside the tank, Taunt cooling: Challenging Shout",
        table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
 
+-- 12a. "We fight here", and one has come while the others stand off: that one
+--      first, also when the kill order was another's; none here, and the tank
+--      goes to them as before. (The Library, 2026-12-26 13:00:01.)
+do
+  local function later(tick, near, first)
+    local x = obs_of(tick, ME, 1, { in_combat = true, power = 0 })
+    pack_of(x, true)
+    for i = 1, PACK do
+      local d = i == 1 and near or 34 + i
+      x.units[i].x, x.units[i].y, x.units[i].distance, x.units[i].target = d, 0, d, ME
+    end
+    x.party = o.party
+    for i = 1, 4 do x.units[#x.units + 1] = { guid = o.party[i].guid, is_player = true, x = -4, y = 0, z = 0, distance = 4, health = 900, max_health = 900, level = 25 } end
+    memory.sap_failed, memory.sleeper = nil, nil
+    memory.target = x.units[first].guid
+    said, moved = {}, nil
+    decide(x)
+    return x
+  end
+  local x = later(50060, 3, 3)
+  expect(memory.leash.ticks >= 9999 and memory.target == x.units[1].guid and has("we fight here: 1 came to us, 3 stand off"),
+         "fighting here: the one that came before those who stand off", tostring(memory.target) .. " " .. table.concat(said, " | "))
+  later(50061, 3, 3)
+  expect(not has("we fight here: 1 came"), "said once a fight", table.concat(said, " | "))
+  x = later(50062, 34, 3)
+  local far = false
+  for i = 1, PACK do far = far or memory.target == x.units[i].guid end
+  expect(far and not has("we fight here:"), "nobody here: to them, as before", tostring(memory.target) .. " " .. table.concat(said, " | "))
+end
+
 -- 12b. A paladin tank, and they turn from the rogue to another of ours and
 --      back: one place for the whole of it, neither to the rogue nor back to
 --      the anchor, and his own taunts. (Paxdan, Stratholme, 2026-12-26

@@ -223,7 +223,12 @@ function M.fight(c)
   -- No wand, no spell instead: Degmir has none, and with the wand rule alone
   -- she still pressed 12 Smite, 11 Shadow Word: Pain and 8 Mind Blast in dga
   -- run 11 (a third of her presses), emptying a bar in 40-60 s under four.
-  local party = party_near(c)
+  -- Not against the one whose death ends the match (memory.decider, a guid the
+  -- policy sets): mana kept past that is lost. He is fought as a player is:
+  -- heals first, then spells, down to the mana kept below against players.
+  -- (Alterac, 26 Dec, 11:57 to 12:21, two matches: priests stood at the
+  -- general with 15 to 89% mana and nothing pressed for 3 s, 45 times.)
+  local party = party_near(c) and memory.decider ~= e.guid
   if party and not burning and not e.is_player and c.mana < 0.9 then return c.wand(e) or false end
   -- A party's healer against creatures: no damage spell while a friend is
   -- under 80% or three or more are in the fight; the wand, or nothing, and
