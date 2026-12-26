@@ -1329,9 +1329,9 @@ local function release_word(obs)
   -- Mountains, 1,435 yards from the priest at Southshore, "waiting to be
   -- raised, a raiser lives"; the leader "waiting 4 minutes … dead: Degbel".)
   -- Not the owner's party.
-  local off = {}
+  local off, member = {}, {}
   for _, m in ipairs(obs.party or {}) do
-    if type(m.name) == "string" and type(m.distance) == "number" then off[string.lower(m.name)] = m.distance end
+    if type(m.name) == "string" and type(m.distance) == "number" then off[string.lower(m.name)], member[string.lower(m.name)] = m.distance, m end
   end
   for peer, h in pairs(memory.heard or {}) do
     local other = type(h) == "table" and h.dead and h.map and h.map ~= obs.map
@@ -1347,7 +1347,7 @@ local function release_word(obs)
     -- Blackfathom, 2026-12-26 07:27:59: the mage dead 71 yards off, the priest
     -- full of mana, all four standing there more than five minutes).
     local inside = type(h) == "table" and h.dead and not other and not far_off and not party.escort and here and h.map == here.map and
-                   not obs.in_combat and (off[peer] or 0) > (raise.reach or 60)
+                   not obs.in_combat and ((off[peer] or 0) > (raise.reach or 60) or not party.raid and member[peer] and include("far_body").barred(obs, member[peer]))
     if other or far_off or inside then
       local a = type(apart[peer]) == "table" and apart[peer] or { since = obs.tick }
       apart[peer] = a
@@ -7878,6 +7878,7 @@ local function trail_guard(obs, foes, st, leader, orders)
     -- and back in, the leader 166 yards off over the drop and 703 to walk;
     -- stopped again at each try, and he waited for them.)
     if type(memory.arrived) == "number" and obs.tick >= memory.arrived and obs.tick - memory.arrived < 1200 and leader.distance > 60 then return false end
+    if include("far_body").bound(obs) then return false end   -- to raise one of ours, by a safe way
     local asked = memory.asked or "?"
     wb.log(string.format("long way: %.0f yards to go for a leader %.0f yards off (asked: %s); walking the leader's trail",
                          left, leader.distance, asked))
@@ -8763,6 +8764,7 @@ function decide(obs)
   end
   if obs.dead or obs.ghost then return recover(obs) end
   release_word(obs)
+  if party and not party.raid then raise.bars = here and obs.map == here.map and include("far_body").barred or nil end
   if party and here and obs.map == here.map and not party.raid and not party.escort and not memory.resting_order and
      include("far_body").step(obs, role_of(obs) == "healer" and raise.can(obs.class) and camp.known(({ [2] = "Redemption", [5] = "Resurrection", [7] = "Ancestral Spirit" })[obs.class] or "Revive") and true or false, {
        reach = raise.reach or 60, say = say, tell = tell_all, go = function(p, why) go(obs, p, why) end,
