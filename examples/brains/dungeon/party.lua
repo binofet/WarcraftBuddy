@@ -606,6 +606,13 @@ local function no_way_on_foot(obs, place, why)
         local way, why = wb.path(place.x, place.y, place.z or obs.z)
         if way == nil and why == "planning" and obs.tick - fa.since < 120 then return false end
         fa.way = type(way) == "table" and not way.partial and "whole" or "none"
+        -- From very far the planner can end on the ground over a door that lies
+        -- under it: the way to there is known, and from there it finds the
+        -- door. (A chance five, the Deadmines, 2026-12-25 18:39:18: the tank
+        -- 3,533 yards off, "no whole way", stood and the run was given up; the
+        -- way ended 26 yards from the door and 21 above it.)
+        local e = fa.way == "none" and type(way) == "table" and type(way.points) == "table" and way.points[#way.points]
+        if type(e) == "table" and type(e[1]) == "number" and field.gap({ x = e[1], y = e[2] }, place) < 60 then fa.way = "whole" end
         -- What stands on that way: ground eight levels or more above us is
         -- not walked over; a placement is asked for, ten minutes, then the
         -- walk all the same (nobody stands for ever), said.
