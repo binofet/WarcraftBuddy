@@ -16,6 +16,7 @@ local function scene(z, ticks, opt)
   said, used, moves = {}, {}, 0
   for k in pairs(inc) do inc[k] = nil end
   wb = setmetatable({ name = opt.member and "Durtok" or "Baxhil", log = function(s) said[#said + 1] = s end,
+    kept = function() return { cleared = { bfd = "Old Serra'kis" } } end,   -- nothing else left for them to clear
     move_to = function() moves = moves + 1 if opt.refuse then return false, "no path: the destination is not on walkable ground" end return true end,
     use_item = function(g) used[#used + 1] = g end,
     spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,

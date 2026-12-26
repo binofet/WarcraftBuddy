@@ -371,10 +371,9 @@ M.instances.sfk = {
 -- (radius 12), with arrival 257 fourteen yards from it. Bosses from their
 -- spawns, in the way through. Left out: Old Serra'kis (under water, as
 -- Kresh in the Wailing Caverns, never reached), Baron Aquanis (comes from
--- the Fathom Stone) and Aku'mai (behind the Moonshrine's four braziers, a
--- scripted event).
+-- the Fathom Stone).
 M.instances.bfd = {
-  without = { alliance = "Aku'mai and Old Serra'kis", horde = "Aku'mai and Old Serra'kis" },   -- behind the four fires, and under water: not a full clear yet (next.lua)
+  without = { alliance = "Old Serra'kis", horde = "Old Serra'kis" },   -- under water, no swim to him written: not a full clear yet (next.lua)
   levels = { 20, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackfathom Deeps", map = 48,
   outside = { map = 1, door = { x = 4252.4, y = 757.0, z = -23.1 }, meet = { x = 4246.2, y = 742.2, z = -24.8 }, unchecked = true,
@@ -388,6 +387,15 @@ M.instances.bfd = {
     { boss = 6243, name = "Gelihast", x = -412.7, y = 40.9, z = -48.1 },
     { boss = 12902, name = "Lorgus Jett", x = -622.4, y = -10.4, z = -22.8 },
     { boss = 4832, name = "Twilight Lord Kelris", x = -818.8, y = -155.6, z = -25.8 },
+    -- The four fires about him, by any hand and in any order: each calls its
+    -- wave from both ends of the hall, and all are fought before the next
+    -- (lever.lua). Four softshells, two servants with a Frostbolt Volley, four
+    -- crustaceans, four snapjaws; the published world data.
+    { name = "the first fire of Aku'mai", click = 21119, lit = true, x = -814.5, y = -168.0, z = -25.8 },
+    { name = "the second fire of Aku'mai", click = 21121, lit = true, x = -822.5, y = -160.5, z = -25.8 },
+    { name = "the third fire of Aku'mai", click = 21120, lit = true, x = -822.5, y = -168.0, z = -25.8 },
+    { name = "the last fire of Aku'mai", click = 21118, lit = true, opens = 21117, x = -814.5, y = -160.5, z = -25.8 },
+    { boss = 4829, name = "Aku'mai", x = -848.4, y = -453.9, z = -33.9 },
   },
 }
 
