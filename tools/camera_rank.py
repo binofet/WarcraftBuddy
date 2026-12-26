@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""Who is worth a camera right now, out of everybody.
+
+Every few seconds this asks every running character for its public row
+(`wb discover`), keeps a running picture of what each has done in the last
+minute or so, and writes the show list the cameras choose from: a few names in
+each airtime share, the busiest first to come in, those shown lately last.
+
+A camera needs three quarters of a minute from choice to picture, so what
+counts is action that goes on, not one blow. It chooses names only: it moves no
+character and starts no camera.
+
+  camera_rank.py <show.json> [--wb build/wb] [--every 4] [--hours 24]
+                 [--program <folder with wanted.json>] [--while-unit <systemd unit>] [--dry <seconds>]
+"""
+import argparse, collections, json, math, os, subprocess, tempfile, time, zlib
+
+BATTLEGROUNDS = {489, 529, 30}                    # those the cameras can draw
+CONTINENTS = {0, 1, 530, 571}
+RAIDS = {249, 309, 409, 469, 509, 531, 532, 533}
+# Share: airtime weight, names on offer, at most so many of one party or match.
+SHARES = {"Raids": (22, 8, 3), "Dungeons": (24, 9, 2), "Battlegrounds": (14, 6, 3),
+          "Fights in the world": (20, 9, 2), "Out in the world": (14, 7, 1)}
+PAGE = ("Realm statistics", 6)                    # the statistics page's own share: no character in it
+REST = {"Raids": 600, "Dungeons": 900, "Battlegrounds": 1500, "Fights in the world": 7200, "Out in the world": 7200}
+PLACE_REST = 1500                                 # a place in the world, shown, is not looked for again so soon
+HALF = 25.0                                       # seconds in which what was done counts half
+KEEP = 100                                        # seconds a name stays offered once chosen, while it is worth it
+FLOOR = {"Raids": 30, "Dungeons": 16, "Battlegrounds": 34, "Fights in the world": 40, "Out in the world": 30}
+
+
+class Seen:
+    __slots__ = ("at", "pos", "map", "session", "dealt", "events", "fight", "blow", "move", "deaths", "death_at", "still")
+
+    def __init__(self, r, now):
+        self.at, self.pos, self.map, self.session = now, r["position"], r["map"], r["session"]
+        self.dealt, self.events = number(r, "damage_done") + number(r, "healing_done"), number(r, "seen_combat_events")
+        self.fight = 1.0 if r.get("in_combat") == "yes" else 0.0
+        self.blow = self.move = 0.0
+        self.deaths, self.death_at, self.still = number(r, "seen_player_deaths"), -1e9, now
+
+
+def number(r, key):
+    v = r.get(key)
+    return v if type(v) in (int, float) else 0
+
+
+def usable(r):
+    p = r.get("position")
+    return (r.get("state") == "in_world" and r.get("spectate_available") == "yes" and r.get("scene") and r.get("guid")
+            and type(r.get("map")) is int and isinstance(p, list) and len(p) == 3 and "health" in r and str(r.get("character", "")).isalpha())
+
+
+def share_of(r):
+    m, kind = r["map"], r.get("scene_kind")
+    if kind == "battleground":
+        return "Battlegrounds" if m in BATTLEGROUNDS else None
+    if m in RAIDS:
+        return "Raids"
+    if m not in CONTINENTS:
+        return "Dungeons"
+    return "Fights in the world"
+
+
+def place(r):
+    return r["map"], round(r["position"][0] / 700), round(r["position"][1] / 700)
+
+
+class Rank:
+    def __init__(self):
+        self.seen, self.chosen, self.shown, self.places = {}, {}, {}, {}
+
+    def learn(self, rows, now):
+        for r in rows:
+            n = r["character"]
+            s = self.seen.get(n)
+            if s is None or s.session != r["session"] or s.map != r["map"]:
+                self.seen[n] = Seen(r, now)
+                continue
+            dt = max(now - s.at, 0.5)
+            old = 0.5 ** (dt / HALF)
+            walked = math.dist(s.pos[:2], r["position"][:2])
+            dealt = number(r, "damage_done") + number(r, "healing_done")
+            events = number(r, "seen_combat_events")
+            fighting = r.get("in_combat") == "yes" or 0 <= r.get("combat_ago_ms", -1) <= 5000
+            s.fight = s.fight * old + (1 - old) * fighting
+            s.blow = s.blow * old + (1 - old) * (min(max(events - s.events, 0) / dt, 12) / 12 if fighting else 0)
+            s.move = s.move * old + (1 - old) * (2 < walked / dt < 60)
+            if walked > 1.5 or fighting:
+                s.still = now
+            deaths = number(r, "seen_player_deaths")
+            if deaths > s.deaths:
+                s.death_at = now
+            s.at, s.pos, s.dealt, s.events, s.deaths = now, r["position"], dealt, events, deaths
+        if len(self.seen) > 6000:
+            self.seen = {n: s for n, s in self.seen.items() if now - s.at < 600}
+
+    def worth(self, r, now):
+        """0 to about 130, and the share it is for. What goes on leads; one who stands about is worth nothing."""
+        s, share = self.seen[r["character"]], share_of(r)
+        if share is None or r.get("dead") == "yes" or r.get("ghost") == "yes" or r["health"] <= 1:
+            return 0, share
+        fighting = r.get("in_combat") == "yes"
+        score = 55 * s.fight + 30 * s.blow + 12 * fighting + 14 * s.move
+        if now - s.death_at < 45:
+            score += 12                                    # somebody fell near by: it is a real one
+        if number(r, "boss") > 0:
+            score += 25
+        if share == "Fights in the world":
+            score += min(number(r, "players_in_view"), 6) * 3 if s.fight > 0.2 else 0
+            if s.fight < 0.35:                             # no fight: one on the way, seeing the land
+                share, score = "Out in the world", 60 * s.move + min(number(r, "units_in_view") + 2 * number(r, "players_in_view"), 25)
+        if r.get("bg_queue") in ("queued", "invited") and not fighting and s.move < 0.3 or now - s.still > 20:
+            score = min(score, 5)
+        return score, share
+
+    def on_program(self, names, rows, now):
+        """Who is on air or being prepared: a turn taken."""
+        for r in rows:
+            if str(r["guid"]) in names:
+                self.shown[r["character"]] = now
+                if share_of(r) == "Fights in the world":
+                    self.places[place(r)] = now
+
+    def choose(self, rows, now, held=()):
+        pool = collections.defaultdict(list)
+        by = {}
+        for r in rows:
+            score, share = self.worth(r, now)
+            n = r["character"]
+            by[n] = r, score, share
+            if share is None or score < FLOOR[share] or n in held:
+                continue
+            ago = now - self.shown.get(n, -1e9)
+            if ago < REST[share] and n not in self.chosen:
+                score -= 60 * (1 - ago / REST[share])
+            if share in ("Fights in the world", "Out in the world") and n not in self.chosen:
+                there = now - self.places.get(place(r), -1e9)
+                if there < PLACE_REST:
+                    score -= 35 * (1 - there / PLACE_REST)
+            score += zlib.crc32(b"%d%s" % (now // 600, n.encode())) % 13   # equals take turns, not the alphabet
+            pool[share].append((score, n))
+        lists, chosen = {}, {}
+        for share, (_, most, each) in SHARES.items():
+            crowd, take = collections.Counter(), []
+
+            def add(n, since):
+                r = by[n][0]
+                key = r["scene"] if share != "Out in the world" else place(r)
+                if len(take) < most and crowd[key] < each and n not in chosen:
+                    crowd[key] += 1
+                    take.append(n)
+                    chosen[n] = since
+            for n in held:                                 # on air or half prepared: never pulled away for a better one
+                if n in by and by[n][1] > 5 and (by[n][2] == share or self.chosen.get(n, (0, None))[1] == share):
+                    add(n, self.chosen.get(n, (now, share)))
+            scored = sorted(pool[share], reverse=True)
+            for score, n in scored:
+                since = self.chosen.get(n)
+                if since and since[1] == share and now - since[0] < KEEP and n not in take and now - self.shown.get(n, -1e9) > 60:
+                    add(n, since)
+            for score, n in scored:
+                if n not in take and score > 0:
+                    add(n, (now, share))
+            lists[share] = take
+        self.chosen = chosen
+        return lists, by
+
+
+def show(lists):
+    rows = [dict(name=s, weight=SHARES[s][0], names=lists.get(s, [])) for s in SHARES]
+    return dict(shares=rows + [dict(name=PAGE[0], weight=PAGE[1], names=[])])
+
+
+def write(path, doc):
+    text = json.dumps(doc, indent=1)
+    try:
+        if open(path).read() == text:
+            return
+    except OSError:
+        pass
+    with tempfile.NamedTemporaryFile("w", dir=os.path.dirname(os.path.abspath(path)), delete=False) as f:
+        f.write(text)
+    os.chmod(f.name, 0o644)
+    os.replace(f.name, path)
+
+
+def discover(wb):
+    out = subprocess.run([wb, "discover"], capture_output=True, text=True, timeout=15).stdout
+    rows = []
+    for line in out.splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue                                       # one odd row costs only itself
+        if isinstance(r, dict) and usable(r):
+            rows.append(r)
+    return rows
+
+
+def requested(folder):
+    try:
+        doc = json.load(open(os.path.join(folder, "wanted.json")))
+        return [str(v.get("camera")) for v in doc["slots"].values() if v.get("producer") == "wow"]
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return []
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("show"); a.add_argument("--wb", default="build/wb"); a.add_argument("--every", type=float, default=4)
+    a.add_argument("--hours", type=float, default=24); a.add_argument("--program", default=""); a.add_argument("--while-unit", default="")
+    a.add_argument("--dry", type=float, default=0); a.add_argument("--memory", default="")
+    a = a.parse_args()
+    rank, start, told, away = Rank(), time.time(), 0, 0
+    if a.memory:                                           # who was shown outlives a restart of this program
+        try:
+            kept = json.load(open(a.memory))
+            rank.shown = {str(k): float(v) for k, v in kept.items()}
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+    while time.time() - start < (a.dry or a.hours * 3600):
+        began = time.time()
+        try:
+            rows = discover(a.wb)
+        except (OSError, subprocess.SubprocessError):
+            rows = []
+        if len(rows) >= 20:                                # a failed scan changes nothing
+            rank.learn(rows, began)
+            air = requested(a.program) if a.program else []
+            rank.on_program(air, rows, began)
+            held = [r["character"] for r in rows if str(r["guid"]) in air]
+            lists, by = rank.choose(rows, began, held)
+            if began - start > 12 and any(lists.values()):
+                if not a.dry:
+                    write(a.show, show(lists))
+                if began - told > 60:
+                    told = began
+                    print(time.strftime("%H:%M:%S"), len(rows), "asked in %.1f s;" % (time.time() - began),
+                          "; ".join(s + ": " + " ".join("%s %d" % (n, by[n][1]) for n in names) for s, names in lists.items()), flush=True)
+                    if a.memory and not a.dry:
+                        rank.shown = {n: t for n, t in rank.shown.items() if began - t < 7200}
+                        write(a.memory, rank.shown)
+        if a.while_unit:                                   # ends with the broadcast, half an hour after it at most
+            on = subprocess.run(["systemctl", "--user", "is-active", "--quiet", a.while_unit]).returncode == 0
+            away = 0 if on else away + a.every
+            if away > 1800:
+                break
+        time.sleep(max(0.5, a.every - (time.time() - began)))
+
+
+if __name__ == "__main__":
+    main()
