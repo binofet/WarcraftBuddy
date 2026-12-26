@@ -427,7 +427,9 @@ class Party:
             if f.get('seconds') is not None:
                 hp = f.get('hp') or 0
                 # A boss's fight may go on without the boss, or have begun with others: its length is not the boss's (46 s, told as 216).
-                row += '; %sthe tank ended it %s' % ('' if e['kind'] == 'boss' else 'it took %d seconds and ' % f['seconds'], 'in good health' if hp >= 0.8 else 'bruised' if hp >= 0.5 else 'badly hurt' if hp >= 0.25 else 'nearly dead')
+                row += '; %sthe tank%s ended it %s' % ('' if e['kind'] == 'boss' else 'it took %d seconds and ' % f['seconds'], ' ' + f['tank'] if f.get('tank') else '',
+                                                  'all but unhurt' if hp >= 0.97 else 'lightly hurt' if hp >= 0.8   # "in good health" at 89%: told as "not a scratch"
+                                                  else 'bruised' if hp >= 0.5 else 'badly hurt' if hp >= 0.25 else 'nearly dead')
                 now_hp = hp < 0.8 and f.get('tank') and re.search(r'health=(\d+)/(\d+)', self.ctl(f['tank'], 'obs'))
                 if now_hp and int(now_hp[2]) and int(now_hp[1]) / int(now_hp[2]) >= 0.8:   # healed by the time it is spoken of: not hurt any more
                     row += ', and is in good health now'
@@ -694,7 +696,7 @@ class Party:
                  'The facts given below are all you know. You were not watching the fight: you know nothing else about it.\n'
                  'A line may hold only: the facts\' own names and numbers; how you feel about them; a tease, thanks or plain praise ("nice work") to one of the party, by name or as you; '
                  'a plain wish about what comes next.\n'
-                 'A line may never hold, in any wording: what you or anyone did in the fight (spells, hits, damage, healing, who held the enemies, who did most); '
+                 'A line may never hold, in any wording: what you or anyone did in the fight (spells, hits, damage, healing, who did most), but the tank may be praised for holding the enemies, which is the tank\'s part; '
                  'anyone\'s health or mana unless a fact gives it; the order things died in; any earlier fight, run or day, or a comparison with one: '
                  'you remember none, so nobody does a thing "again" or "as always", and nothing is "another one", "as usual" or "the fastest", nor the "first" or "last" of the run; a pet or a demon; what kind the enemies were; he or she for one of the party.\n'
                  'Keep each fact exactly as given, no better and no worse: a tank that ended the fight bruised is bruised, not "barely scratched"; '
