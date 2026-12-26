@@ -85,6 +85,13 @@ M.OPEN = {
             slots = 6, reach = 8000, gather = 9600, silent = 3600,
             at = { map = 1, x = -740.1, y = -2214.2, z = 16.1 },
             meet = { horde = { map = 1, x = -407.1, y = -2645.2, z = 96.3 }, alliance = { map = 1, x = -1050, y = -3664.8, z = 24 } } },
+  -- And how the Alliance's five get there: `journey` (abroad.lua) is no run but the way to
+  -- Ratchet, together from the Stormwind pier. For whoever fits and has none of our own side's
+  -- dungeon quests to do; 959 is the one all can take there at once. A level under the Caverns'
+  -- highest, as some is gained on the way.
+  [959] = { dungeon = "wc", journey = true, name = "the journey to Ratchet", side = "alliance", low = 20, high = 24, players = 5,
+            slots = 6, reach = 8000, gather = 9600, silent = 3600,
+            at = { map = 0, x = -8650.2, y = 1331, z = 5.6 }, meet = { map = 0, x = -8650.2, y = 1331, z = 5.6 } },
 }
 
 local LOOK, FRESH = 480, 300          -- ticks between looks at a board; seconds a post counts
@@ -137,6 +144,10 @@ M.meet = meet
 -- The quest of a row that we hold; of several, one there is still work for.
 local function held(obs, id)
   local w, any = M.OPEN[id], nil
+  if w and w.journey then                            -- no quest: whoever would go
+    local co = store().co
+    return (type(co) == "table" and co.quest == id or w.side == side_of(obs) and include("abroad").wanted(obs)) and { id = id } or nil
+  end
   for _, quest in ipairs(obs.quests or {}) do
     if quest.id == id or w and w.also and w.also[quest.id] then
       if not (w and w.also) or not quest.failed and (not quest.complete or w.inside and w.inside[quest.id]) then return quest end
@@ -150,9 +161,9 @@ end
 local LATER = { [4021] = { high = 24 } }
 function M.keeps(obs, id)
   local w = M.OPEN[id] or LATER[id]
-  if w then return obs.level <= w.high end
+  if w and not w.journey then return obs.level <= w.high end
   for _, row in pairs(M.OPEN) do                    -- (several places of the log: only while the level fits)
-    if row.also and row.also[id] then return obs.level >= row.low and obs.level <= row.high end
+    if not row.journey and row.also and row.also[id] then return obs.level >= row.low and obs.level <= row.high end
   end
   return false
 end
@@ -183,6 +194,7 @@ local function free(obs, id)
   if type(memory.mount) == "table" and memory.mount.trip then return false end
   if (obs.free_slots or 0) < 1 or memory.bags_full then return false end
   for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end       -- Resurrection Sickness
+  if w.journey and include("abroad").taken(obs, w.dungeon) then return false end
   local rest = store().rest
   if type(rest) == "number" and obs.tick < rest and obs.tick >= rest - REST then return false end
   local why = w.dungeon and unfit(obs, w)
@@ -386,6 +398,12 @@ local function begin(obs, co, names)
   local c, w = store(), M.OPEN[co.quest]
   c.co, c.look_at, c.began = nil, obs.tick + LOOK, obs.tick
   if #(obs.party or {}) > 0 then wb.leave_party() end
+  if w.journey then
+    local ok, why = include("abroad").begin(obs, w.dungeon, names)
+    wb.log(string.format("company: %s, %s: %s", table.concat(names, ", "), w.name, ok and "we set out" or "not now, " .. tostring(why)))
+    if not ok then c.rest = obs.tick + REST end
+    return
+  end
   local ok, why = include("dungeon/chance").begin(names, w.dungeon)
   wb.log(string.format("company: %s for %s: %s", table.concat(names, ", "), w.name, ok and "the run begins" or "no run, " .. tostring(why)))
   if ok then c.run = { quest = co.quest, at = obs.time } else c.rest = obs.tick + REST end
@@ -640,7 +658,7 @@ local function stranded(obs)
   if not maps then
     maps = {}
     local all = include("dungeon/instances").instances or {}
-    for _, w in pairs(M.OPEN) do if w.dungeon and all[w.dungeon] then maps[all[w.dungeon].map] = w.name end end
+    for _, w in pairs(M.OPEN) do if w.dungeon and not w.journey and all[w.dungeon] then maps[all[w.dungeon].map] = w.name end end
   end
   local name = maps[obs.map]
   if not name or obs.dead or obs.ghost then inside = nil return false end
@@ -726,6 +744,7 @@ function look(obs)
       wb.log(string.format("company: back from %s after %.0f min: %s, %d bosses down", w.name, (obs.time - (tonumber(c.run.at) or obs.time)) / 60,
                            last and tostring(last.why) or "no word of it", last and last.bosses or 0))
     end
+    if w and w.dungeon then include("abroad").back(w.dungeon, last) end
     c.run, c.rest = nil, obs.tick + REST
   end
   if type(c.look_at) == "number" and obs.tick < c.look_at and obs.tick >= c.look_at - LOOK then return end
