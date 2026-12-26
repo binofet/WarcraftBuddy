@@ -1608,7 +1608,67 @@ M.buy_goods = buy                 -- for dev/brain-checks/one_drink_buyer.lua
 -- asks more for higher and better items, by the point of durability lost.
 local function mending_price(item)
   local f = item_facts(item.entry)
-  return (item.max_durability - item.durability) * ((f and f.item_level or 1) + 1)
+  return (item.max_durability - item.durability) * ((f and f.item_level or 1) + 1), f and f.item_level
+end
+
+-- What that is in copper: measured on our own repairs, piece by piece, the purse before
+-- against the purse once it is mended. Kept over a restart (k.errands.mending).
+local function sound_rate(r)
+  return type(r) == "table" and type(r.paid) == "number" and type(r.points) == "number" and r.paid > 0 and r.points > 0
+end
+local function mending_rate()
+  local m = state()
+  if not sound_rate(m.mending_paid) then
+    m.mending_paid = nil
+    if not m.mending_looked then
+      m.mending_looked = true
+      local k = wb.kept and wb.kept()
+      local r = type(k) == "table" and type(k.errands) == "table" and k.errands.mending
+      if sound_rate(r) then m.mending_paid = { paid = r.paid, points = r.points } end
+    end
+  end
+  local r = m.mending_paid
+  return r and r.paid / r.points
+end
+-- Copper it would cost to have all we wear mended now; 0 before our first repair.
+function M.repair_estimate(obs)
+  local rate, points = mending_rate(), 0
+  if not rate then return 0 end
+  for _, item in ipairs(obs.items or {}) do
+    if item.worn and (item.max_durability or 0) > 0 and item.durability < item.max_durability then points = points + mending_price(item) end
+  end
+  return math.ceil(points * rate)
+end
+-- The piece asked for last is mended: what it cost, and what we would have guessed.
+local function mending_paid(obs, job)
+  local last, asked = obs.errands[1], job.mending
+  if not (asked and asked.purse and last and last.kind == "repair" and last.stage == "done") then return end
+  local cost = asked.purse - obs.money
+  local rate = mending_rate()
+  local b = job.bill or { pieces = 0, paid = 0, guess = 0, unread = 0 }
+  job.bill, asked.purse = b, nil
+  -- The purse has not moved, or an item's level was not known: no measure of anything.
+  if cost <= 0 or not asked.known then b.unread = b.unread + 1 return end
+  b.pieces, b.paid = b.pieces + 1, b.paid + cost
+  if rate and b.guess then b.guess = b.guess + asked.price * rate else b.guess = nil end
+  local m = state()
+  local r = m.mending_paid or { paid = 0, points = 0 }
+  r.paid, r.points = r.paid + cost, r.points + asked.price
+  m.mending_paid = r
+end
+-- One line for each visit to the smith.
+local function mending_told(job)
+  local b = job.bill
+  if not b then return end
+  job.bill = nil
+  wb.log(string.format("mended %d pieces for %d copper, guessed %s%s", b.pieces, b.paid, b.pieces > 0 and b.guess and string.format("%.0f", b.guess) or "nothing yet",
+                       b.unread > 0 and string.format("; %d more whose cost was not seen", b.unread) or ""))
+  local r = state().mending_paid
+  if not (r and wb.keep and wb.kept) then return end
+  local k = wb.kept() or {}
+  k.errands = type(k.errands) == "table" and k.errands or {}
+  k.errands.mending = { paid = r.paid, points = r.points }
+  wb.keep(k)
 end
 
 -- The weapon first, then what is broken, then what is worn, cheap before dear.
@@ -1617,6 +1677,7 @@ local function mend(obs, job, unit)
   local m = state()
   job.mended = job.mended or {}
   local last = obs.errands[1]
+  mending_paid(obs, job)
   if job.mending and last and last.kind == "repair" and last.stage == "failed" and last.id ~= job.refused then
     job.refused = last.id
     if job.mending.arm then m.unpaid_arm = obs.money end
@@ -1624,22 +1685,24 @@ local function mend(obs, job, unit)
     m.unpaid, m.unpaid_at = obs.money, obs.tick
     job.mending = nil
   end
-  local pick, rank, cost
+  local pick, rank, cost, known
   for _, item in ipairs(obs.items) do
     if item.worn and (item.max_durability or 0) > 0 and item.durability < item.max_durability and not job.mended[item.guid] then
-      local price = mending_price(item)
+      local price, level = mending_price(item)
       local arm = item.slot == (obs.class == 3 and 17 or 15)
       local r = (arm and 0 or item.durability <= 0 and 100000 or 200000) + price
-      if price < (job.too_dear or math.huge) and (not pick or r < rank) then pick, rank, cost = item, r, price end
+      if price < (job.too_dear or math.huge) and (not pick or r < rank) then pick, rank, cost, known = item, r, price, level end
     end
   end
-  if not pick then return false end
+  if not pick then mending_told(job) return false end
   job.mended[pick.guid] = true
-  job.mending = { price = cost, arm = pick.slot == (obs.class == 3 and 17 or 15) }
+  job.mending = { price = cost, known = known ~= nil, purse = obs.money, arm = pick.slot == (obs.class == 3 and 17 or 15) }
   m.deaths = 0
   wb.repair(unit.guid, pick.guid)
   return true
 end
+
+M.mend = mend                       -- for dev/brain-checks/repair_estimate.lua
 
 local function trade(obs, job, npc, unit, keep)
   local list = wb.vendor_items()
