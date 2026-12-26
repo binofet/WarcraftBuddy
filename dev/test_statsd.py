@@ -196,6 +196,9 @@ def main():
     got = [(x[2], x[8]) for x in json.load(open(tmp + '/data/site/data/history.json'))['samples'] if t9 <= x[0] < t9 + 240]
     assert got == [(24.0, 3.5), (None, 3.6), (25.0, None), (None, 3.7)], got
     lv = json.load(open(tmp + '/data/site/data/live.json'))
+    assert not any('seen by' in t[3] for t in lv['ticker']), lv['ticker']
+    ends = [r['end'] for r in c.dungeon_runs() if r.get('end') and r['bosses']]
+    assert ends and lv['last_run'][0] == max(ends) and lv['last_run'][1] in ('clear', 'ended') and 'finished' in lv['last_run'][3], (lv['last_run'], ends)
     assert lv['cpu'] == 25.0 and lv['srv_cpu'] is None, (lv['cpu'], lv['srv_cpu'])
     print('statsd: all checks pass')
 

@@ -62,6 +62,7 @@ const Sections = [
       this.drawMap();
       const ICON = { boss: '☠', match: '⚑', level: '▲', clear: '✓' };
       let nm = 0, nl = 0; const tk = L.ticker.filter(t => t[1] === 'match' ? nm++ < 2 : t[1] === 'level' ? nl++ < 2 : true).slice(0, 7);
+      if (L.last_run && !tk.some(t => t[1] === 'clear' || t[1] === 'ended')) tk.splice(6, 1, L.last_run);      // the newest finished run keeps the last line
       $('ticker').replaceChildren(...tk.map(t => h('li', {}, h('time', {}, Fmt.hm(t[0])), h('i', { class: 'ic ' + t[1] }, ICON[t[1]] || '·'), h('span', {}, h('b', {}, t[1] === 'boss' ? t[3] + ' down' : t[1] === 'level' ? t[2] + ' ' + t[3] : t[1] === 'match' ? t[3][0].toUpperCase() + t[3].slice(1) : t[3][0].toUpperCase() + t[3].slice(1)), t[1] === 'level' ? '' : ' · ' + t[2]))));
     },
     draw(D) {
