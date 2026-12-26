@@ -1,6 +1,6 @@
 -- lockpick.lua: picks only when told, only boxes it can open and learn from,
 -- one line an opening, fights who attacks, lies still when dead.
-memory = {}
+memory = nil                -- as the client starts a policy
 local fought, used, moved, said, value, max = 0, {}, 0, {}, 1, 300
 function include(n)
   if n == "combat" then return { fight = function() fought = fought + 1 end } end

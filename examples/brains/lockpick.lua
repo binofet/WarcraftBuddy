@@ -19,6 +19,7 @@
 -- Attacked, by a creature or by a player, it fights whoever is on it, and goes
 -- back to the boxes after. Dead, it lies still and says so: whoever sent it
 -- decides (wb ctl <name> release).
+memory = memory or {}      -- the client starts a policy without it; it survives a reload
 local combat = include("combat")
 
 local PICK_LOCK, LOCKPICKING, LOCK_TYPE = 1804, 633, 1   -- the spell, the skill line, LockType.dbc
