@@ -845,8 +845,19 @@ function ruins.step(obs, foes, holds)
       return ruins.run(obs, foes, u, s, { me = me, role = role, healer = HEALER, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
         go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
         threat = rawget(wb, "threat"),
-        -- On the long legs tried on the second half alone first, to be measured against the other.
-        long = have.tibdan and not have.maldan,
+        -- On the long legs nobody but his tanks strikes: tried on the second half alone, he went 5.9
+        -- and some seven yards a second, where 2.9 and 1.9 had been without (25 Dec 16:32, 16:45).
+        long = true, stop = true,
+        -- Every second one of the healers who live, in their order.
+        van = (function()
+          local n = 0
+          for _, name in ipairs(HEALER and data.healers or {}) do
+            local o = name ~= me and have[name] and allies.find(obs, have[name])
+            if name == me or have[name] and not (o and (o.dead or o.ghost)) then n = n + 1 end
+            if name == me then return n % 2 == 0 end
+          end
+          return false
+        end)(),
         call = function(c)
           for name in pairs(have) do
             if name ~= me and data.role[name] then wb.tell(name, string.format("rk %s %.1f %.1f %.1f", c.guid, c.x, c.y, c.z or obs.z)) end
@@ -1059,9 +1070,9 @@ local function mend(obs, orders)
       local low = obs.health < (obs.max_health or 1) * 0.4
       for _, a in ipairs(allies.list(obs, 60)) do if not a.dead and (a.health or 1) < math.max(a.max_health or 1, 1) * 0.4 then low = true end end
       if not low then
-        if memory.first_said ~= memory.woke.at then memory.first_said = memory.woke.at say(obs, "he is just awake: no heal but a shield for five seconds") end
-        if u.target and u.target ~= obs.guid and camp.known("Power Word: Shield") and memory.first_shield ~= memory.woke.at
-           and camp.press(obs, "Power Word: Shield", u.target) then memory.first_shield = memory.woke.at end
+        if memory.first_said ~= memory.boss_woke.at then memory.first_said = memory.boss_woke.at say(obs, "he is just awake: no heal but a shield for five seconds") end
+        if u.target and u.target ~= obs.guid and camp.known("Power Word: Shield") and memory.first_shield ~= memory.boss_woke.at
+           and camp.press(obs, "Power Word: Shield", u.target) then memory.first_shield = memory.boss_woke.at end
         return true
       end
     end
@@ -3920,6 +3931,22 @@ local function lead_inside(obs, foes)
   -- One who set upon us was never "pulled": he too is known, from those in sight who fight us and
   -- are fought alone. Drawn eighty yards back from one held by three tanks, the leader saw no foe,
   -- called it over and walked off with sixteen; a tank died (25 Dec 15:40:58).
+  -- And whatever the leader believes: called "ready" with him alive, it stood and drank with
+  -- sixteen while two bears held him 190 yards off and two of ours died there (25 Dec 16:56:06).
+  if #foes == 0 and memory.phase ~= "pull" and memory.phase ~= "door" and not obs.dead and not obs.ghost and rawget(wb, "foes") then
+    for _, u in ipairs(wb.foes(200) or {}) do
+      if data.alone[u.entry or 0] and not u.dead and u.in_combat and u.target and u.target ~= obs.guid then
+        local ours
+        for name, g in pairs(grouped()) do if g == u.target then ours = name end end
+        if ours and (memory.phase ~= "fight" or not memory.fighting or obs.time - memory.fighting >= 85) then
+          say(obs, string.format("%s fights %s, and I am %s: back to them", u.name or "one of his kind", ours, memory.phase or "idle"))
+          memory.pulling, memory.fighting, memory.trailing = u.guid, obs.time, nil
+          if memory.phase ~= "fight" then set_phase(obs, "fight") end
+        end
+        if ours then break end
+      end
+    end
+  end
   if memory.fighting and memory.phase == "fight" and #foes == 0 and rawget(wb, "foes") then
     local seen = memory.pulling and find(obs.units, memory.pulling) or memory.pulling and find(wb.foes(200) or {}, memory.pulling)
     if not seen or seen.dead or not seen.in_combat then
@@ -4205,7 +4232,15 @@ local function lead_inside(obs, foes)
     pack, others = field.pack(obs, 28, function(u) return is_boss(u.entry) or skip(u) end)
     boss = nil
   end
-  local why, who = unready(obs, boss ~= nil, stop.before)
+  -- On the road to one who is led a long way, Guardians walk about, and each is a boss's work: we
+  -- are ready there as for a boss. Two halves went on, or were come upon, just raised, without buffs
+  -- and with half their mana, and died on that road (25 Dec 15:56, 17:03).
+  local why, who = unready(obs, boss ~= nil or stop.escort, stop.before)
+  if not why and stop.escort and not boss and not pack and type(lying) ~= "table" and not obs.in_combat and unbuffed(obs, "the road to " .. (stop.name or "him")) then
+    if memory.phase ~= "ready" then set_phase(obs, "ready") end
+    if obs.moving then stand(obs) end
+    return tank.rest(obs) or buffs.run(obs) or camp.consume(obs, true) or combat.upkeep(obs)
+  end
   -- A wait is not taken within a boss's reach: twice Moam came at a half that waited on water 43
   -- and 49 yards from him, all on one spot and nobody at a place, and both fights began so (25 Dec
   -- 07:30, 07:42). Within seventy-five yards of where the stop's boss stands, the wait is taken
@@ -5062,7 +5097,8 @@ local function keep_off(obs)
     if s and s.before and s.wait and not u.dead and not u.in_combat and not (u.target and string.find(u.target, "[^0]")) then
       local d = math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
       if d < 33 and math.abs((u.z or obs.z) - obs.z) < 8 then memory.kept_off = obs.tick end
-      local k = memory.kept_off
+      -- (Ossirian's rule kept a name here, and three tanks' policies stopped at each look, 25 Dec 16:54.)
+      local k = type(memory.kept_off) == "number" and memory.kept_off or nil
       if k and (obs.tick < k or obs.tick - k > 40 or d > 38) then k, memory.kept_off = nil, nil end
       if not k then return false end
       if obs.attacking then wb.stop_attack() end
@@ -5487,8 +5523,8 @@ local function whole_sight(obs)
       n = n + 1
     end
   end
-  if n > (memory.unseen or 0) then
-    memory.unseen = n
+  if n > (memory.sight_most or 0) then
+    memory.sight_most = n
     wb.log(string.format("SIGHT %d enemies beyond the twenty-four shown", n))
   end
 end
@@ -5563,6 +5599,7 @@ function decide(obs)
       if half and join_raid(half) then say(obs, "woke in a raid of our half: " .. half) end
     end
   end
+  if memory.rolls and #memory.rolls > 0 then gift.rolls(obs, allies.list(obs, 200)) end
   if combat.rolls then combat.rolls(obs) end
   if not visitor then memory.water_low, memory.water_ahead = DRINKS, obs.class == 8 and 80 or nil end
   hello(obs)

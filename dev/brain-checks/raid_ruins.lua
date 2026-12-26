@@ -102,6 +102,11 @@ do   -- On a long leg nobody passes four fifths of his tank's threat.
   expect(not leg(14, 60, 950, "mage"), "at one who is no tank: that is the other rule's")
   expect(not leg(15, 60, 950, nil, 9) and not leg(16, 60), "an old list, or none: nobody is held")
   expect(not leg(17, 38, 950) and not leg(18, 60, 950), "within forty yards of the next it is over")
+  h.stop, memory = true, {}
+  expect(not leg(19, 100, 10), "the full stop: not on a short leg")
+  expect(leg(20, 180, 10) and leg(21, 60, 10, "mage", nil, 0), "on a long one nobody but the tanks, whoever he looks at")
+  expect(not leg(22, 38, 10), "until he is within forty yards")
+  h.stop = nil
   memory, h.long = {}, false
   expect(not leg(20, 180, 950), "the half that does not try it: nobody is held on a long leg")
   -- From his waking.
@@ -230,20 +235,25 @@ end
 -- His other tanks strike him until the walk is due; then from just ahead of him.
 do
   local keep = auras.boss
-  local function at(tick, left, well, x, used)
+  local function at(tick, left, well, x, used, far)
     went, struck = nil, nil
     auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = left } }
     local w = how("tank", true) w.me = "vendan"
     w.holder = function() return well end
     memory = { used_seen = used }
-    return ruins.run(look(tick, x, { class = 1, objects = { crystal("a", 103, 103 - x) } }), {}, him(3, { target = "other", distance = math.abs(3 - x) }), stop, w)
+    return ruins.run(look(tick, x, { class = 1, objects = { crystal("a", far or 53, (far or 53) - x) } }), {}, him(3, { target = "other", distance = math.abs(3 - x) }), stop, w)
   end
   expect(not at(500, 44, 0.9, 1) and not went, "before the walk is due a tank strikes him", went and went.x)
-  expect(at(501, 30, 0.9, 1) and went and went.x == 7, "then it goes just ahead of him", went and went.x)
-  expect(not at(502, 30, 0.9, 7) and not went, "and strikes from there")
-  expect(not at(503, 30, 0.2, 1) and not went, "from anywhere when the holder is nearly dead")
-  expect(not at(504, 30, nil, 1) and not went, "or when no tank has him")
-  expect(not at(505, 30, 0.9, 1, 500) and not went, "nor while the crystal just used has yet to work")
+  expect(at(501, 15, 0.9, 1) and went and went.x == 7, "then it goes just ahead of him", went and went.x)
+  expect(not at(502, 15, 0.9, 7) and not went, "and strikes from there")
+  expect(not at(503, 15, 0.2, 1) and not went, "from anywhere when the holder is nearly dead")
+  expect(not at(504, 15, nil, 1) and not went, "or when no tank has him")
+  expect(not at(505, 15, 0.9, 1, 500) and not went, "nor while the crystal just used has yet to work")
+  -- On a long leg they leave at once and wait fourteen yards before him, for the one who leads may be stunned.
+  expect(at(506, 30, 0.9, -5, 500, 153) and went and went.x == 19, "a long leg: before him at once, the crystal not yet worked", went and went.x)
+  expect(at(507, 30, 0.9, 17, nil, 153) and not went and not struck, "there it waits for him", went and went.x)
+  expect(at(508, 30, 0.2, -5, nil, 153) and went, "also with the holder nearly dead", went and went.x)
+  expect(not at(509, 30, nil, -5, nil, 153) and not went, "but one who is no tank has him: it strikes", went and went.x)
   auras.boss = keep
 end
 -- A Guardian on a way between two crystals is found; one far off every way, dead or of another kind is not.
@@ -336,6 +346,29 @@ do
   casts = {}
   expect(at(3126, 18, "damage", { class = 4 }) == nil, "but nearer just after one", went and went.x)
   wb.casts, auras.boss = nil, keep
+  -- One who walks away from us takes his stomp with him; one who comes, or stands, does not.
+  do
+    local kept = auras.boss
+    auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = 30 } }
+    local first = 0
+    local function walked(step)
+      memory, casts, first = {}, {}, first + 1000
+      local back
+      local w = how("healer") w.me = "malmir"
+      for i = 0, 55 do
+        went = nil
+        local x = step > 0 and 18 + (i - 44) * step or 15
+        -- He wakes 60 ticks before the rest, and his first stomp comes 120 after he woke.
+        if i == 0 then ruins.run(look(5000 + first, 0, { class = 5, objects = { crystal("a", 160, 0) } }), {}, him(x, { target = "other", health = 1000, distance = math.abs(x) }), stop, w) end
+        ruins.run(look(5060 + first + i, 0, { class = 5, objects = { crystal("a", 160, 0) } }), {}, him(x, { target = "other", distance = math.abs(x) }), stop, w)
+        if i > 35 and went and went.x < 0 then back = i end
+      end
+      return back
+    end
+    expect(not walked(1.5), "he walks away from us: nobody steps back", walked(1.5))
+    expect(walked(0), "he stands: out of his stomp", walked(0))
+    auras.boss, memory = kept, {}
+  end
 end
 -- His winds stun the one he looks at: freed at once by one who can, and not again within two minutes.
 do
@@ -404,6 +437,37 @@ expect(not walks("healer", 32), "a healer stands at thirty-two yards")
 expect(walks("healer", 36), "a healer goes along at thirty-six")
 expect(not walks("healer", 36, 25314), "but finishes the heal in hand first")
 expect(walks("healer", 45, 25314), "and not when he is out of all reach")
+-- On a long leg half the healers go before him, and stand once they are there.
+do
+  local keep = auras.boss
+  auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = 30 } }
+  local function before(van, x, used, far, casting)
+    went = nil
+    local w = how("healer") w.me, w.van = "malmir", van
+    memory.used_seen, memory.used_place = used, used and { x = 3, y = 0, z = 0 } or nil
+    ruins.run(look(1000, x, { class = 5, casting_spell = casting, objects = { crystal("a", far, 0) } }), {}, him(3, { target = "other", distance = math.abs(x - 3) }), stop, w)
+    return went and went.x
+  end
+  memory = {}
+  expect((before(true, -17, 990, 160) or 0) > 30, "one of the van goes before him", went and went.x)
+  memory = {}
+  expect(not before(false, -17, 990, 160), "the other half stays and heals", went and went.x)
+  memory = {}
+  expect(not before(true, -17, 990, 45), "not on a short leg", went and went.x)
+  memory = {}
+  expect(not before(true, -17, 990, 160, 25314), "a heal in hand is finished", went and went.x)
+  memory = {}
+  expect(not before(true, 33, 990, 160) and memory.van_there == 990, "thirty yards before him it stands", went and went.x)
+  expect(not before(true, 20, 990, 160), "and goes on standing as he comes by", went and went.x)
+  -- Coming after him with his tank under half: stopped at twenty-six, else at eighteen.
+  for _, well in ipairs({ 0.3, 0.9 }) do
+    memory, went = { striding = true }, nil
+    local w = how("healer") w.me = "malmir" w.holder = function() return well end
+    ruins.run(look(1000, -21, { class = 5, objects = { crystal("a", 160, 0) } }), {}, him(3, { target = "other", distance = 24 }), stop, w)
+    expect((went == nil) == (well < 0.5), "a healer after him stops for a tank under half", tostring(well) .. " " .. tostring(went and went.x))
+  end
+  auras.boss, memory = keep, {}
+end
 -- A healer is not taken for a caster in a weakness (it was, 25 Dec 11:23, and three tanks died).
 local h = how("healer") h.me = "malmir"
 spells["Mind Blast"], pressed, auras.boss = true, nil, { { spell = 25183, remaining = 30 } }
