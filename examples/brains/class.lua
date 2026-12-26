@@ -1081,6 +1081,68 @@ function c.fills(name, missing)
   return false
 end
 
+-- What a heal gives at its least, and what it costs, by the rank we know.
+local function heal_facts(name)
+  local s = book[name]
+  local f = s and fact(s.id)
+  if not f then return 0, 0 end
+  local gives = 0
+  for i = 1, 3 do if f.effects[i] == 10 then gives = math.max(gives, f.points[i] or 0) end end
+  return gives, cost(f), f
+end
+
+-- The living of our own five that we see, ourselves first: { guid, unit (or
+-- "self"), missing, x, y, z }. A raid's other parties are not of it: a group
+-- heal does not reach them.
+local function our_five()
+  local list = { { guid = obs.guid, unit = "self", missing = obs.max_health - obs.health, x = obs.x, y = obs.y, z = obs.z } }
+  local r = wb.roster and wb.roster()
+  if type(r) ~= "table" or not r.members then return list end
+  local ours = {}
+  for _, m in ipairs(r.members) do if m.guid and m.subgroup == r.subgroup then ours[m.guid] = true end end
+  for _, u in ipairs(obs.units) do
+    if ours[u.guid] and u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.max_health > 0 and u.x then
+      list[#list + 1] = { guid = u.guid, unit = u, missing = u.max_health - u.health, x = u.x, y = u.y, z = u.z or obs.z }
+    end
+  end
+  return list
+end
+
+-- Casts the group heal `name` when it mends more for its mana than the best of
+-- `singles` would on the worst hurt: only health that is missing counts, for
+-- both. No number of hurt is asked for; it follows from the ranks known and
+-- from what each is missing (at rank 5 beside Greater Heal, three who each miss
+-- a whole one; more of them where they miss less).
+-- On whoever has the most missing health within the spell's radius.
+function c.group_heal(name, singles)
+  local gives, price, f = heal_facts(name)
+  if gives <= 0 or price <= 0 or not c.ready(name) then return false end
+  local five = our_five()
+  local worst = 0
+  for _, m in ipairs(five) do worst = math.max(worst, m.missing) end
+  if worst <= 0 then return false end
+  local single = 0
+  for _, one in ipairs(singles) do
+    local g, p = heal_facts(one)
+    if g > 0 and p > 0 then single = math.max(single, math.min(g, worst) / p) end
+  end
+  local reach = (f.radius or 0) ^ 2
+  local best, most, hurt = nil, 0, 0
+  for _, at in ipairs(five) do
+    local sum, n = 0, 0
+    for _, m in ipairs(five) do
+      if m.missing > 0 and (m.x - at.x) ^ 2 + (m.y - at.y) ^ 2 + (m.z - at.z) ^ 2 <= reach then sum, n = sum + math.min(m.missing, gives), n + 1 end
+    end
+    if sum > most and (at.unit == "self" or c.sees(at.unit) ~= false) then best, most, hurt = at.unit, sum, n end
+  end
+  if not best or most / price <= single then return false end
+  if not c.cast(name, best) then return false end
+  if memory.pressed_at == obs.tick then
+    wb.log(string.format("group heal: %s, %d hurt, %d to mend, mana %d%%", name, hurt, most, c.mana * 100))
+  end
+  return true
+end
+
 -- Casts one of these heals on `target`: the ranks we know, most health for
 -- their mana first; in the order given where that is equal or not known. By
 -- rank, not by name: Greater Heal gives more for its mana than Flash Heal at
