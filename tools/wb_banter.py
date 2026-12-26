@@ -62,8 +62,8 @@ EXAMPLES = {
     'roll_won': ('The Iron Band goes to Orla, wear it well', 'Orla wins the Iron Band on a 71, lucky you', 'Good roll, Orla'),
     'need': ('Orla wants the Iron Band, fair enough', 'Need on the Iron Band, Orla? Go on then'),
     'big_pull': ('Five at once in 20 seconds, I like this pace', 'Five of them and nobody died, good work Orla', 'Twenty seconds for five, on to the next'),
-    'dry': ('Orla is out of mana, we wait', 'No pulling, Orla needs to drink', 'Take your time, Orla'),
-    'long_drink': ('Orla is still drinking, no hurry', 'Whenever you are ready, Orla', 'We wait for Orla'),
+    'dry': ('Orla is out of mana, I hope we rest a moment', 'A drink for Orla would be good now', 'Take your time, Orla'),   # never "we wait": the party pulled 52 s after such a word
+    'long_drink': ('Orla is still drinking, no hurry', 'Whenever you are ready, Orla', 'Drink up, Orla'),
     'run_end': ('Run done: 60 minutes, 4 bosses, nobody died. Thank you all', 'Four bosses and no wipes, I am proud of us', 'Good run, everyone'),
     'close': ('That took 70 seconds and it was close', 'Seventy seconds, too close for me', 'Slower on the next one, please'),
 }
@@ -564,7 +564,7 @@ class Party:
             if len(t) < 3:
                 return
             self.drinks[who] = []
-            e.update(kind='long_drink', weight=1, fact='%s has been sitting and drinking for a long while, and the party is waiting.' % who)
+            e.update(kind='long_drink', weight=1, fact='%s has been sitting and drinking for a long while.' % who)
             kind = 'long_drink'
         if not e['weight']:
             return
@@ -695,7 +695,7 @@ class Party:
                  'No quotation marks, no name in front, no stage directions, no hashtags. Stay in the world: never mention programs, models or prompts.\n'
                  'The facts given below are all you know. You were not watching the fight: you know nothing else about it.\n'
                  'A line may hold only: the facts\' own names and numbers; how you feel about them; a tease, thanks or plain praise ("nice work") to one of the party, by name or as you; '
-                 'a plain wish about what comes next.\n'
+                 'a plain wish about what comes next. The party\'s leader decides when to pull or wait, and you do not know what it will be: wish for it, never promise it.\n'
                  'A line may never hold, in any wording: what you or anyone did in the fight (spells, hits, damage, healing, who did most), but the tank may be praised for holding the enemies, which is the tank\'s part; '
                  'anyone\'s health or mana unless a fact gives it; the order things died in; any earlier fight, run or day, or a comparison with one: '
                  'you remember none, so nobody does a thing "again" or "as always", and nothing is "another one", "as usual" or "the fastest", nor the "first" or "last" of the run; a pet or a demon; what kind the enemies were; he or she for one of the party.\n'
