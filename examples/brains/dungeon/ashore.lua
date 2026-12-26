@@ -14,12 +14,13 @@ local APART = 25        -- yards between two shores asked
 local ASKED = 16        -- shores asked at most
 local PATIENCE = 120    -- ticks for all their answers
 local TRIES = 2         -- a leaving; then as before
+local OTHERS = 3        -- other waters walked to, a try
 local AGAIN = 2400      -- ticks after which it is another leaving, or the tries begin anew
 local LOOK, GRID = 90, 10   -- yards about us looked over for water, and between two places
 
 local function num(v) return type(v) == "number" end
 local function sound(m, obs)
-  return type(m) == "table" and num(m.tick) and obs.tick >= m.tick and obs.tick - m.tick < AGAIN and num(m.tries) and num(m.tried) and num(m.still) and
+  return type(m) == "table" and num(m.tick) and obs.tick >= m.tick and obs.tick - m.tick < AGAIN and num(m.tries) and num(m.tried) and num(m.goes) and type(m.been) == "table" and num(m.still) and
          num(m.x) and num(m.y) and m.map == obs.map
 end
 
@@ -81,6 +82,7 @@ local function farther(obs, m, f)
       if num(depth) and depth >= 1.4 then
         local known = false
         for _, c in pairs(f and type(f.cells) == "table" and f.cells or {}) do known = known or not c.dry and num(c.x) and field.gap(c, p) <= 12 end
+        for _, b in ipairs(m.been) do known = known or type(b) == "table" and num(b.x) and num(b.y) and field.gap(b, p) < 8 end
         if not known then s.wet[#s.wet + 1] = { x = p.x, y = p.y, z = obs.z - down } end
         break
       end
@@ -96,7 +98,7 @@ local function farther(obs, m, f)
     local last = type(way) == "table" and type(way.points) == "table" and way.points[#way.points]
     if type(last) == "table" then
       local e = { x = last.x or last[1], y = last.y or last[2], z = last.z or last[3] }
-      if num(e.x) and num(e.y) and num(e.z) and field.gap(e, p) <= GRID and field.gap(e, obs) > 5 then return e end
+      if num(e.x) and num(e.y) and num(e.z) and field.gap(e, p) <= GRID and field.gap(e, obs) > 3 then m.been[#m.been + 1] = { x = p.x, y = p.y } return e end
     end
   end
   return s.wet[s.w] and s.w <= 40 and "wait" or nil
@@ -108,7 +110,7 @@ function M.step(obs, door, t)
   if not rawget(wb, "water") or not rawget(wb, "swim_to") or not rawget(wb, "path_from") or not wb.path or not num(obs.x) or not num(obs.y) then return false end
   if obs.in_combat or obs.dead or obs.ghost or field.gap(obs, door) < 30 then return false end   -- by the door: the door's own rules
   local m = memory.ashore
-  if not sound(m, obs) then m = { tries = 0, tried = obs.tick, still = 0, x = obs.x, y = obs.y, map = obs.map } memory.ashore = m end
+  if not sound(m, obs) then m = { tries = 0, tried = obs.tick, goes = 0, been = {}, still = 0, x = obs.x, y = obs.y, map = obs.map } memory.ashore = m end
   m.tick = obs.tick
 
   -- On the way round.
@@ -132,11 +134,15 @@ function M.step(obs, door, t)
       t.go(obs, m.back, "back to the other water")
       return true
     end
-    m.back, m.still = nil, STILL
+    -- Looked over from here at once: a tick let go, and the walk to the door
+    -- takes us back to where its way ends. (22:17:47: at the lake's edge five
+    -- seconds later, ten seconds' pause, and in the middle of the island again.)
+    m.back, m.still, m.x, m.y, m.asking, m.since = nil, STILL, obs.x, obs.y, true, obs.tick
   end
 
-  if field.gap(obs, m) > 2 then m.still, m.x, m.y = 0, obs.x, obs.y else m.still = m.still + 1 end
-  if m.tries >= TRIES and (obs.tick < m.tried or obs.tick - m.tried > AGAIN) then m.tries, m.other = 0, nil end
+  -- While it is looked over we may still glide a few yards: no new beginning.
+  if field.gap(obs, m) > (m.asking and 12 or 2) then m.still, m.x, m.y, m.asking, m.list, m.look = 0, obs.x, obs.y, nil, nil, nil else m.still = m.still + 1 end
+  if m.tries >= TRIES and (obs.tick < m.tried or obs.tick - m.tried > AGAIN) then m.tries, m.goes, m.been = 0, 0, {} end
   if m.still < STILL or m.tries >= TRIES then return false end
   if not m.asking then
     local way, why = wb.path(door.x, door.y, door.z)
@@ -146,11 +152,11 @@ function M.step(obs, door, t)
   end
   local function over(why)
     t.say(obs, "out by the water: " .. why)
-    m.asking, m.list, m.look, m.still, m.tries, m.tried = nil, nil, nil, 0, m.tries + 1, obs.tick
+    m.asking, m.list, m.look, m.still, m.tries, m.tried, m.goes = nil, nil, nil, 0, m.tries + 1, obs.tick, 0
     return false
   end
   if not num(m.since) or obs.tick < m.since then return over("asked afresh") end
-  local f = t.flood(obs, string.format("out:%d:%.0f:%.0f", m.tries, m.x, m.y))
+  local f = t.flood(obs, string.format("out:%d:%d:%.0f:%.0f", m.tries, m.goes, m.x, m.y))
   if obs.moving then wb.stop() end
   memory.waited = obs.tick
   if f and not f.done then return true end
@@ -179,11 +185,11 @@ function M.step(obs, door, t)
       return true
     end
   end
-  local other = not m.other and shore.other(obs, f)
-  if not other and not m.other then other = farther(obs, m, f) end
+  local other = m.goes == 0 and shore.other(obs, f)
+  if not other and m.goes < OTHERS then other = farther(obs, m, f) end
   if other == "wait" then return true end
   if other then
-    m.other, m.back, m.since, m.asking, m.list, m.look = true, other, obs.tick, nil, nil, nil
+    m.goes, m.back, m.since, m.asking, m.list, m.look = m.goes + 1, other, obs.tick, nil, nil, nil
     t.say(obs, string.format("no water way to the door from here: %.0f yards to other water, by %.0f %.0f", field.gap(obs, other), other.x, other.y))
     return true
   end
