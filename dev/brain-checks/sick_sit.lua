@@ -29,7 +29,12 @@ s.sick_sat = nil
 expect(life.sit_out(obs(16, true), s) == true, "a binary without wb.sit: the wait as before")
 -- In a land far over us: home by the stone, when it is ready.
 local top, cool, used, home = 41, 0, 0, 5000
-wb.ground_levels = function() return 38, top end
+local open = 0                                     -- sides, counted from the east, on which nothing far over us stands
+wb.ground_levels = function(_, x, y)
+  if x * x + y * y < 50 * 50 then return nil end   -- the graveyard: a bare spot
+  if math.floor(math.atan2(y, x) / (math.pi / 4) + 0.5) % 8 < open then return nil end
+  return 38, top
+end
 wb.cooldown = function() return cool end
 wb.items = function() return { { entry = 6948, guid = "STONE" } } end
 wb.use_item = function(g) if g == "STONE" then used = used + 1 end return true end
@@ -50,6 +55,10 @@ expect(used == 1, "ready meanwhile: then", used)
 memory.travel, s.sick_sat, top = nil, nil, 25
 wait(4000, 300)
 expect(used == 0, "creatures five levels over: sat out", used)
+memory.travel, s.sick_sat, top, open = nil, nil, 41, 4
+wait(4500, 300)
+expect(used == 0, "half the sides open: sat out", used)
+open = 0
 memory.travel, s.sick_sat, top, home = nil, nil, 41, 100
 wait(5000, 300)
 expect(used == 0, "home is here: sat out", used)
