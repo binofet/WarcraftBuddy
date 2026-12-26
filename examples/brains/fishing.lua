@@ -35,7 +35,7 @@ local POLE, POLE_COST = 6256, 23
 -- Where fishing folk stand by quiet water, and the skill from which nothing gets away there. Each side finds only its
 -- own: the client leaves out who is our enemy.
 local WATERS = { [5493] = 75, [5494] = 75, [1651] = 25,  -- the canals of Stormwind; the lake by Goldshire
-  [5690] = 25, [4574] = 75,                              -- Brightwater Lake in Tirisfal; the Undercity
+  [5690] = 25,                                           -- Brightwater Lake in Tirisfal; not the Undercity's slime near by
   [3332] = 75, [3333] = 75, [3028] = 75, [3029] = 75,    -- Orgrimmar; Thunder Bluff
   [4156] = 75, [4222] = 75 }                             -- Darnassus
 local FAR = 3500                                         -- yards to a water, a teacher or a seller
@@ -83,9 +83,30 @@ function M.input(text)
   return true
 end
 
--- Two of them seldom fish at the same time, so somebody nearly always does.
+-- Announced, and no camera has had it yet: the trip is not broken off for the clock or for a lesson. A camera has had
+-- it once a catch was landed from a line that was watched from the cast on (wb.watched, for a client that has it).
+-- s.unseen: we waited in vain once; no more of that until a camera has come again.
+local function awaited(s)
+  return s.shown ~= nil and not s.seen and not s.unseen and rawget(wb, "watched") ~= nil
+end
+
+local turn
+-- Two of them seldom fish at the same time, so somebody nearly always does. Waiting for a camera it may take the hour
+-- that follows too, never more: then its own begins again.
 function M.time(obs)
   local s = store()
+  local mine, left = turn(obs, s)
+  if mine and left >= 60 then s.wait = nil return mine, left end
+  if not s.on or not obs.time or not awaited(s) then return mine, left end
+  if not s.wait or obs.time < s.wait then s.wait = obs.time say("the time is over, but no camera has been here yet: on with it") end
+  local waited = obs.time - s.wait
+  if waited < 3600 - 60 then return true, 3600 - waited end
+  s.unseen, s.wait = true, nil
+  say(string.format("no camera came in %.0f s: not waited for again until one does", waited))
+  return mine, left
+end
+
+turn = function(obs, s)
   if not s.on or not obs.time then return false end
   if s.now then s.till, s.now = obs.time + 1800, nil end
   if s.till and (obs.time >= s.till or s.till - obs.time > 1800) then s.till = nil end
@@ -95,9 +116,12 @@ function M.time(obs)
   return (math.floor(obs.time / 3600) + sum) % 2 == 0, 3600 - obs.time % 3600
 end
 
--- The stream's camera is told (wb.show, for a client that has it): from the moment a place is found, and again each
--- minute while the line goes out; taken back when it is over. Never for the way to a teacher or a seller.
+-- The stream's camera is told (wb.show, for a client that has it): on the way to the water, and again each minute while
+-- the line goes out; taken back when it is over. Never for the way to a teacher or a seller. 95 in 100 cameras are
+-- there within 62 s (measured on 26 December): said that long before we are.
+local CAMERA = 62
 local function show(obs, s)
+  if not s.shown then s.seen = nil end
   if s.shown and obs.tick >= s.shown and obs.tick - s.shown < 240 then return end
   s.shown = obs.tick
   local f = rawget(wb, "show")
@@ -222,7 +246,8 @@ local function errand(obs, s, o)
   end
   local list
   if job.kind == "learn" then list = wb.trainer_spells() else list = wb.vendor_items() end
-  if not list or list.npc ~= unit.guid then
+  -- The client still has the list from the last time: what we may learn has changed since, so it is asked for anew.
+  if not list or list.npc ~= unit.guid or not job.asked or obs.tick - job.asked < 6 then
     if not job.asked or obs.tick - job.asked > 24 then
       job.asks, job.asked = (job.asks or 0) + 1, obs.tick
       if job.asks > 3 then return over(60, "nothing shown") end
@@ -368,6 +393,10 @@ local function line(obs, s)
     local skill, most = level()
     say(string.format("caught %s; skill %d of %d, line %d", gained(obs, s), skill or 0, most, s.stat.casts))
     s.pulled, s.line = nil, nil
+    if s.watched then
+      if not s.seen then say(string.format("a camera has had it%s", s.wait and string.format(", %.0f s over the time", (obs.time or s.wait) - s.wait) or "")) end
+      s.seen, s.unseen = true, nil
+    end
     return false
   end
   if s.line then
@@ -416,7 +445,7 @@ local function work_line(obs, s, o)
   local spare = (obs.money or 0) - (o.keep or 0)
   local skill, most = level()
   local lesson = LESSONS[most]
-  if lesson and (skill or 0) >= lesson[1] and (not skill or skill >= most) and not waits(s, obs, "a lesson") then
+  if lesson and (skill or 0) >= lesson[1] and (not skill or skill >= most) and not waits(s, obs, "a lesson") and not awaited(s) then
     -- The first one is next to nothing: savings do not hold it up.
     local p = (skill and spare or obs.money or 0) >= lesson[2] and nearest(obs, s, wb.services(0x40, 0, 60), o)
     if p then return send(obs, s, "learn", p, skill and "the next rank" or "the first lesson") end
@@ -458,6 +487,7 @@ local function work_line(obs, s, o)
         apart(obs, s.water), WATERS[s.water.entry]))
     end
     s.doing = "to the water"
+    if apart(obs, s.water) <= CAMERA * (wb.mounted and wb.mounted() and 11 or 7) then show(obs, s) end
     if apart(obs, s.water) > AROUND then
       if work.go(obs, s, s.water, 8) == "stuck" then later(s, obs, "water " .. s.water.entry, 60, "cannot get there") s.water = nil end
       return true
@@ -494,6 +524,8 @@ local function work_line(obs, s, o)
   s.cast = fishing_spell()
   if not s.cast then return done() end
   show(obs, s)
+  local watched = rawget(wb, "watched")
+  s.watched = watched ~= nil and watched() ~= nil or nil
   s.had, s.cast_at = work.counts(obs), obs.tick
   s.stat.casts, spot.lines = s.stat.casts + 1, spot.lines + 1
   s.doing = "fishing"
