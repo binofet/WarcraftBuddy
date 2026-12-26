@@ -6423,7 +6423,11 @@ function shopping(obs)
   end
   local function add(p, what)
     if not p then return false end
-    if door and field.gap(p, door) > walk then
+    -- Not one in the smith's own town, 300 yards: we are there anyway.
+    -- (dg4a in Kharanos, 2026-12-26 02:22:51: Gnomeregan's door 1,478 yards
+    -- off by the smith, the four trainers 1,525 to 1,539: all left out, a
+    -- few steps away, and the priest without Resurrection.)
+    if door and field.gap(p, door) > walk and field.gap(p, place) > 300 then
       say(obs, string.format("%s is %.0f yards from the door, over %.0f: left for a town", what or "a stop", field.gap(p, door), walk))
       return false
     end

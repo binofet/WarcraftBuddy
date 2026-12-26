@@ -608,6 +608,35 @@ do
   expect(left and type(memory.shop) == "table" and memory.shop.after == nil, "a trainer 1,900 yards from the door: left for a town, said",
          table.concat(said, " | "))
 end
+-- One in the smith's own town is no farther a walk (dg4a, Kharanos, 2026-12-26 02:22:51).
+do
+  said, moves = {}, {}
+  memory = {}
+  for k in pairs(inc) do inc[k] = nil end
+  wb.name = "Ragdan"
+  wb.services = function(kind)
+    if kind == 4096 then return { { entry = 1669, x = -740 + 1460, y = -2214, z = 16.1, distance = 20 } } end
+    if kind == 32 then return { { entry = 3354, x = -740 + 1560, y = -2214, z = 16.1, distance = 120 } } end
+    return {}
+  end
+  wb.sellers = function() return {} end
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance wc")
+  for tick = 1, 30 do
+    local o = at(tick, -740 + 1440, -2214.2)
+    o.party = {}
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = -742 + 1440, y = -2214, z = 16.1,
+                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false }
+    end
+    memory.heard = memory.heard or {}
+    memory.heard.ragmir = { time = o.time, needs = true, short = "b", map = o.map }
+    decide(o)
+  end
+  local stop = memory.shop
+  expect(type(stop) == "table" and type(stop.after) == "table" and stop.after.x == -740 + 1560,
+         "smith 1,460 yards from the door, the trainer 100 yards on from the smith: on the list", table.concat(said, " | "))
+end
 -- A hunter of ours says it has no pet ("h"): the round's last stop is where
 -- beasts it may tame stand (Thrall, 2026-12-25 03:23), from the caster
 -- lead's class.beasts_near; there the leader waits a minute for the tame to
