@@ -11,9 +11,11 @@ local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and 
 local STANCE = 9101
 local AURAS = { [STANCE] = "Defensive Stance" }
 local ALL = { ["Taunt"] = { 30 }, ["Challenging Shout"] = { 0 }, ["Thunder Clap"] = { 0 }, ["Demoralizing Shout"] = { 0 },
-              ["Sunder Armor"] = { 5 }, ["Cleave"] = { 5 }, ["Heroic Strike"] = { 5 }, ["Battle Stance"] = { 0 }, ["Defensive Stance"] = { 0 }, ["Charge"] = { 25, 8 } }
+              ["Sunder Armor"] = { 5 }, ["Cleave"] = { 5 }, ["Heroic Strike"] = { 5 }, ["Battle Stance"] = { 0 }, ["Defensive Stance"] = { 0 }, ["Charge"] = { 25, 8 },
+              ["Retaliation"] = { 0 }, ["Overpower"] = { 5 }, ["Revenge"] = { 5 }, ["Intimidating Shout"] = { 8 } }
 
 -- how: spells (names known), foes ({ distance, target, bearing }), grouped, stance, rest, moving,
+-- unseen (the group is there but out of sight), health, combo (someone dodged),
 -- presses ({ name, stage, age, reason }: the newest first, whoever pressed them), memory
 local function scene(how)
   inc, memory = { bars = false }, how.memory or {}
@@ -32,7 +34,7 @@ local function scene(how)
       local f = names[i] and spells[names[i]]
       return f and { name = names[i], cost = 0, cost_percent = 0, power_type = 1, cooldown = 0, cast_time = 0, range = f[1], range_friend = f[1],
                      range_min = f[2] or 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
-    cooldown = function() return 0 end, mounted = function() return false end, combo_points = function() return 0 end,
+    cooldown = function() return 0 end, mounted = function() return false end, combo_points = function() return how.combo or 0 end,
     auras = function(guid)
       local out = {}
       for _, s in ipairs(on[guid] or {}) do out[#out + 1] = { spell = s, harmful = false } end
@@ -53,8 +55,8 @@ local function scene(how)
     units[i] = { guid = "foe" .. i, hostile = true, dead = false, health = 1000, max_health = 1000, x = f[1], y = 0, z = 0, distance = f[1], bearing = f[3] or 0,
                  moving = false, target = f[2], targeting_me = f[2] == "00000000000003A0", is_player = false, entry = 500 + i, level = 25, unit_flags = 0x80000 }
   end
-  local party = how.grouped == false and {} or { { name = "Degmir", guid = "00000000000003A1", in_view = true, online = true, dead = false, distance = 15 } }
-  local o = { guid = "00000000000003A0", class = 1, tick = 100, time = 25, level = 25, health = 900, max_health = 1000, power = how.power or 300, max_power = 1000, moving = how.moving or false,
+  local party = how.grouped == false and {} or { { name = "Degmir", guid = "00000000000003A1", in_view = not how.unseen, online = true, dead = false, distance = 15 } }
+  local o = { guid = "00000000000003A0", class = 1, tick = 100, time = 25, level = 25, health = how.health or 900, max_health = 1000, power = how.power or 300, max_power = 1000, moving = how.moving or false,
               power_type = 1, base_mana = 0, x = 0, y = 0, z = 0, in_combat = not how.rest, units = units, items = {}, auras = {}, presses = presses, party = party,
               attack_target = units[1] and units[1].guid, attacking = true }
   if how.rest then class.rest(o) else class.fight(o, units[1]) end
@@ -135,5 +137,19 @@ p = scene{ spells = BOTH, foes = TWO, power = 500, laid = "Cleave", presses = { 
 expect(p == "Cleave", "the last one refused: laid again", p)
 p = scene{ spells = BOTH, foes = TWO, power = 500, laid = "Cleave", presses = { { "Cleave", "sent", 5 } } }
 expect(p == "Cleave", "one never answered in 5 s: not waited for any longer", p)
+
+-- The group's tank with nobody in sight (Gnomeregan, 26 Dec: Retaliation three
+-- times and Overpower twice refused for the stance in its last seconds).
+local LAST = { "Retaliation", "Overpower", "Sunder Armor", "Battle Stance", "Taunt" }
+p = scene{ spells = LAST, foes = ONE, unseen = true, health = 350, combo = 1 }
+expect(p == "Sunder Armor", "nobody in sight, dying: no Retaliation or Overpower in Defensive Stance, no stance change", p)
+p = scene{ spells = { "Taunt", "Challenging Shout", "Sunder Armor" }, foes = { { 3, "00000000000003A0" }, { 6, "00000000000003A1" }, { 7, "00000000000003A1" } }, unseen = true }
+expect(p == "Sunder Armor", "nobody in sight: nothing taunted to us", p)
+p = scene{ spells = { "Intimidating Shout", "Sunder Armor" }, foes = ONE, unseen = true, health = 250 }
+expect(p == "Intimidating Shout", "nobody in sight, under a third: Intimidating Shout", p)
+p = scene{ spells = LAST, foes = ONE, grouped = false, health = 350, combo = 1 }
+expect(p == "Battle Stance", "in no group: Battle Stance before anything that needs it", p)
+p = scene{ spells = LAST, foes = ONE, grouped = false, stance = false, health = 350, combo = 1 }
+expect(p == "Retaliation", "in no group, in Battle Stance: Retaliation as before", p)
 
 if bad > 0 then error(bad .. " wrong") end
