@@ -685,7 +685,7 @@ local function trip_for(short, far)
   wb.services = function() return { { entry = 1669, x = -740.1 + far, y = -2214, z = 16.1, distance = far } } end
   wb.sellers = function() return {} end
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
-  for tick = 1, 30 do
+  for tick = 1, TRIP_TICKS or 30 do
     local o = at(tick, -740.1, -2214.2)
     o.party = {}
     for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
@@ -695,6 +695,7 @@ local function trip_for(short, far)
     memory.trained_at = o.level
     memory.heard = memory.heard or {}
     memory.heard.ragmir = { time = o.time, needs = true, short = short, map = o.map }
+    if HEALER_AT then memory.heard.ragmir.role, o.party[1].distance = "healer", HEALER_AT end
     decide(o)
   end
   local trip
@@ -762,6 +763,27 @@ do
   t = trip_for("b", 1445)
   expect(t == nil and asks() == 0 and pressed == 1 and hs >= 4, "half a way and a hearthstone: home by the stone, the party told, nothing asked",
          "pressed " .. pressed .. " hs " .. hs .. " | " .. table.concat(said, " | "))
+  -- The healer 500 yards off (whole.lua; the Horde 62s by the Blood Furnace,
+  -- 2026-12-25 23:15:48: the tank walked to the smith by himself, and died).
+  local function apart_for(yards, stone_cd, ticks)
+    pressed, hs = 0, 0
+    HEALER_AT, TRIP_TICKS = yards, ticks
+    wb.cooldown = function(id) return id == 8690 and stone_cd or 0 end
+    local r = trip_for("b", 400)
+    HEALER_AT, TRIP_TICKS = nil, nil
+    return r
+  end
+  local function line(text) for _, l in ipairs(said) do if string.find(l, text, 1, true) then return true end end return false end
+  t = apart_for(500, 0)
+  expect(t == nil and pressed == 1 and hs >= 4 and line("ragmir is 500 yards off: home by the hearthstone"), "the healer 500 yards off: home by the stone, not walked",
+         "pressed " .. pressed .. " | " .. table.concat(said, " | "))
+  t = apart_for(500, 1200)
+  expect(t == nil and pressed == 0 and #moves == 0 and asks() == 0 and line("no walk to the shops yet: ragmir is 500 yards off"),
+         "no stone to use: the healer waited for, said, nothing asked", "moves " .. #moves .. " | " .. table.concat(said, " | "))
+  t = apart_for(500, 1200, 2500)
+  expect(t ~= nil and line("ten minutes and ragmir is still 500 yards off"), "ten minutes at most, then the walk", table.concat(said, " | "))
+  t = apart_for(4, 1200)
+  expect(t ~= nil and not line("no walk to the shops yet"), "the healer with us: walked as before", table.concat(said, " | "))
   wb.cooldown = function(id) return id == 8690 and 1200 or 0 end
   pressed = 0
   t = trip_for("b", 1445)
