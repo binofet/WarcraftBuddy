@@ -1278,6 +1278,19 @@ do
   live(3)
   expect(mine() and mine().joined and mine().at == 1798310000 and memory.lineage.rec.life.converted == nil and not file.assigned and not file.ordered and file.shooters.a == 1,
          "one of a dungeon five: its orders gone, what it learned stays, and it may be a parent", tostring(memory.lineage.rec.life.converted))
+  local leave, left, name = rawget(wb, "leave_party"), 0, rawget(wb, "name")
+  rawset(wb, "leave_party", function() left = left + 1 end)
+  rawset(wb, "name", "Bertok")
+  memory.shown.party = {}
+  on_input("joined 1798310000")
+  memory.shown.party = { { name = "Husdan" } }
+  on_input("joined 1798310000")
+  expect(left == 1, "it leaves its old party, if it is in one", left)
+  memory.lineage.rec.record.friends = { Husdan = 2000, Other = 3 }
+  on_input("companions 1738 Husdan Berbel Bertok")
+  local f = memory.lineage.rec.record.friends
+  expect(f.Husdan == 2000 and f.Berbel == 1738 and f.Bertok == nil and f.Other == 3, "companions of before are friends in its record, itself not", tostring(f.Berbel))
+  rawset(wb, "leave_party", leave) rawset(wb, "name", name)
   rawset(wb, "kept", kept) rawset(wb, "keep", keep) rawset(wb, "honor", honor) rawset(wb, "log", log)
   memory.shown = shown
 end
