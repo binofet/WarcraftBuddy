@@ -969,7 +969,13 @@ local function hearth_out(obs)
     if item.entry == 6948 and item.guid then stone = item break end
   end
   if not stone then return false end
+  if m.n == 0 then   -- five stones to one place? (homes.lua)
+    local way = include("homes").way(obs, party, me, here.exit, memory.now or 0, say)
+    if way == "walk" then return false end
+    if way == "wait" then if obs.moving then wb.stop() end memory.waited = obs.tick return true end
+  end
   if obs.moving then wb.stop() memory.hearth = m return true end
+  if wb.mounted and wb.mounted() then wb.dismount() memory.hearth = m return true end   -- mounted, the server refuses it: 64
   if m.n == 0 then say(obs, string.format("no way on foot from here (z %.0f, above %.0f) to the exit: out by the hearthstone, then the walk back", obs.z, h.above)) end
   wb.use_item(stone.guid)
   memory.hearth = { at = obs.tick, n = m.n + 1 }
@@ -1025,6 +1031,7 @@ local function stone_home(obs)
     return false
   end
   if obs.moving then wb.stop() return true end
+  if wb.mounted and wb.mounted() then wb.dismount() return true end   -- refused with 64 (Hoxmir and two more, three tries each, 2026-12-26)
   wb.use_item(stone.guid)
   m.at, m.n = obs.tick, m.n + 1
   memory.waited = obs.tick
@@ -8222,6 +8229,7 @@ function on_message(peer, text)
     if type(memory.funded_heard) ~= "table" then memory.funded_heard = {} end
     memory.funded_heard[string.lower(words[2])] = memory.now or 0
   elseif words[1] == "mp" then include("share").heard(peer, words[2], memory.now)   -- a healer's mana potions
+  elseif words[1] == "home" and party then include("homes").heard(peer, words[2], words[3], words[4], memory.now)
   elseif words[1] == "disband" and party and peer == party[1] then
     wb.leave_party()
   end
