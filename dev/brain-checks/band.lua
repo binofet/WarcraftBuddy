@@ -8,7 +8,8 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 memory = {}
 local sent = {}
 local names = {}
-wb = { log = function() end, tell = function() end, invite = function(n) sent[#sent + 1] = n end,
+local declined = 0
+wb = { decline_invite = function() declined = declined + 1 end, log = function() end, tell = function() end, invite = function(n) sent[#sent + 1] = n end,
        player_name = function(guid) return names[guid] end }
 local units = {}
 for i = 1, 40 do
@@ -26,6 +27,15 @@ expect(#sent <= 11 and #sent >= 9, "about two invites a minute while none is tak
 local seen, twice = {}, false
 for _, n in ipairs(sent) do if seen[n] then twice = true end seen[n] = true end
 expect(not twice, "no name asked twice in five minutes")
+
+expect(declined == 1, "in no group at the first look: what the server may hold is declined, once", declined)
+do
+  local other = assert(loadfile(BRAINS .. "/world/band.lua"))()
+  local o = obs(3)
+  o.party, declined = { { level = 5, online = true, in_view = true } }, 0
+  other.step(o)
+  expect(declined == 0, "in a group: nothing declined", declined)
+end
 
 sent = {}
 for t = 4 * 60 * 5 + 8, 4 * 60 * 25, 8 do band.step(obs(t)) end

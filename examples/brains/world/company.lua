@@ -741,6 +741,15 @@ function M.look(obs)
   if store().began == obs.tick then return true end
   return stranded(obs)
 end
+-- Fewer places free than when the run began (or that not known).
+local function fuller(obs, run) return (obs.free_slots or 0) < (tonumber(run.free) or math.huge) end
+-- Our inn lies nearer to where the five met than we stand.
+local function nearer_home(obs, w)
+  local at, map, x, y = meet(w, obs)
+  if wb.home then map, x, y = wb.home() end
+  return at ~= nil and map == at.map and map == obs.map and x ~= nil and flat({ x = x, y = y }, at) < flat(obs, at)
+end
+
 function look(obs)
   if not (wb.post and wb.posters and wb.posted and wb.tell) or type(obs.time) ~= "number" then return end
   local c = store()
@@ -762,6 +771,7 @@ function look(obs)
   if c.began == obs.tick then return end             -- the dungeon party's from the next tick
   local co = mine()
   if co then
+    c.home = nil
     local quest = held(obs, co.quest)
     -- (Not for a dungeon: one of its quests done is not the run done.)
     if quest and quest.complete and not co.have and not M.OPEN[co.quest].dungeon then
@@ -798,6 +808,7 @@ function look(obs)
                            last and tostring(last.why) or "no word of it", last and last.bosses or 0, obs.free_slots or 0, tostring(c.run.free or "?")))
     end
     if w and w.dungeon then include("abroad").back(w.dungeon, last) end
+    if w and w.dungeon and fuller(obs, c.run) and nearer_home(obs, w) then c.home = w.name end
     c.run, c.rest = nil, obs.tick + REST
   end
   if type(c.look_at) == "number" and obs.tick < c.look_at and obs.tick >= c.look_at - LOOK then return end
@@ -921,6 +932,28 @@ local function sold_off(obs, co)
   return false
 end
 
+-- Out of a dungeon with full bags, by the hearthstone to the inn where the five met: its
+-- traders are there. (26 Dec: of the 50 of the first ten Caverns fives 48 came out with 0 to
+-- 2 places free, and 36 of 41 had sold nothing five minutes later; every trader was
+-- "1,400 yards on foot".) Once a run, tried until the stone is in use, cooling or lost.
+local function to_sell_home(obs)
+  local c = store()
+  if not c.home then return false end
+  local travel = include("travel")
+  if c.home == true then                              -- in use: hold still
+    if travel.homing(obs) then return true end
+    c.home = nil
+    return false
+  end
+  if obs.dead or obs.ghost or obs.in_combat then return false end
+  if travel.home(obs, "back from " .. c.home .. " with " .. (obs.free_slots or 0) .. " places free") then
+    c.home = true                                    -- (from a mount: travel.homing sees to it)
+    return true
+  end
+  c.home = nil
+  return false
+end
+
 -- A tank without a shield, on its way to buy one (unfit). True while at it. Died on the way,
 -- no way there, or not to be had: that trader is off for this level.
 local function shopping(obs, walk)
@@ -992,7 +1025,7 @@ end
 
 function M.go(obs, walk)
   local co = mine()
-  if not co then return shopping(obs, walk) end
+  if not co then return to_sell_home(obs) or shopping(obs, walk) end
   if obs.dead or obs.ghost or co.phase == "call" then return false end
   local w = M.OPEN[co.quest]
   local at = meet(w, obs)
