@@ -279,6 +279,22 @@ for _, c in ipairs(l) do
   for _, s in ipairs(c.said) do if s:find("company: calling", 1, true) then called = called + 1 end end
 end
 expect(#runs == 0 and resting == 0 and called > 1, "no sixth: no run, nobody rests for it, and it is tried again", #runs .. " " .. resting .. " " .. called)
+-- Two companies' worth of holders: the second is not called while the first is out, and is after it.
+world()
+local many = {}
+for i, n in ipairs({ "Ann", "Bob", "Cid", "Dot", "Eve", "Fay", "Gus", "Hal" }) do many[i] = add(n, (i == 1 or i == 6) and 5 or 1, 20, -4900 + 10 * i, -3300) end
+local function out() local l = {} for _, c in ipairs(many) do local co = c.memory.company and c.memory.company.co if co then l[co.id] = true end end local n = 0 for _ in pairs(l) do n = n + 1 end return n end
+local most = 0
+run(1500, function() most = math.max(most, out()) return false end)
+expect(most == 1, "eight holders: one company out at a time", most)
+local boss = foe(BOSS, AT.x, AT.y, 100, 22)
+local whose = nil
+for _, c in ipairs(many) do if c.memory.company.co then c.done = true whose = true end end
+run(1500, function() local n = 0 for _, c in ipairs(many) do if not c.done and c.memory.company.co then n = n + 1 end end return n >= 3 end)
+local second = 0
+for _, c in ipairs(many) do if not c.done and c.memory.company.co then second = second + 1 end end
+expect(whose and second >= 3, "the first is home: the others are called", second)
+expect(next(boards.companyout256 or {}) ~= nil, "and it says so on its board")
 -- One free for two boards is on both, and called once.
 world()
 ann = add("Ann", 5, 21, -10600, 1200) ann.memory.company = { posted = 256 }

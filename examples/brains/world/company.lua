@@ -152,6 +152,21 @@ local function free(obs, id)
   return false
 end
 
+-- One company at a time for a target: it is there again only after five or ten minutes, and each
+-- kill is one group's. Five stood by Chok'sul's place on 25 Dec, 17:26; Suxtok's five, there from
+-- 16:59, saw him fall to two that came later and went home with nothing. The caller says on a board
+-- of its own that a company is out; a word a minute and a half old is of one that is gone.
+local OUT_FRESH = 90
+local function out_board(id) return "companyout" .. id end
+local function others_out(obs, id)
+  if M.OPEN[id].dungeon then return false end                       -- each five has its own Deadmines
+  for _, name in ipairs(wb.posters(out_board(id)) or {}) do
+    local e = name ~= me() and wb.posted(out_board(id), name)
+    if type(e) == "table" and type(e.time) == "number" and obs.time - e.time < OUT_FRESH and obs.time - e.time > -5 then return true end
+  end
+  return false
+end
+
 local function take_down(c)
   if type(c.posted) == "number" then c.posted = { [c.posted] = true } end      -- as an older policy kept it
   for id in pairs(type(c.posted) == "table" and wb.post and c.posted or {}) do wb.post(board(id), nil) end
@@ -170,6 +185,7 @@ local function over(obs, why, won)
   local co = c.co
   c.co, c.look_at = nil, obs.tick + LOOK
   if not co then return end
+  if co.caller == me() and wb.post then wb.post(out_board(co.quest), nil) end
   -- Asked in vain, nobody has walked a step for it: free for the next call at once. (Three of the
   -- first five for the Deadmines, 25 Dec, would have rested half an hour for the fourth's "no".)
   if not won and why ~= "too few said yes" and why ~= "no answer" then c.rest = obs.tick + (why == "too late" and REST_LATE or REST) end
@@ -206,6 +222,7 @@ end
 
 local function call(obs, c, id, list)
   local w = M.OPEN[id]
+  if not w.dungeon then wb.post(out_board(id), { time = obs.time }) end
   take_down(c)
   if #(obs.party or {}) > 0 then wb.leave_party() end          -- a chance group: the company is its own
   local co = { id = me() .. obs.tick, quest = id, caller = me(), phase = "call", at = obs.tick, members = {}, deaths = 0, heard = obs.tick }
@@ -262,7 +279,7 @@ local function read(obs, c, id)
       end
     end
   end
-  if w.dungeon and not (has.tank and has.healer) then return false end
+  if w.dungeon and not (has.tank and has.healer) or others_out(obs, id) then return false end
   if first and #all + 1 >= math.max(w.players, sound and 3 or 4) then call(obs, c, id, all) return true end
   return false
 end
@@ -384,6 +401,7 @@ local function tend(obs, co)
       tell_all(co, "off", "lost too few said yes")
       wb.log("company: too few said yes")
       store().co, store().look_at = nil, obs.tick + LOOK
+      wb.post(out_board(co.quest), nil)
       return
     end
     local names = {}
@@ -396,6 +414,7 @@ local function tend(obs, co)
   if obs.tick - (co.said or -99) >= 20 or obs.tick < (co.said or 0) then
     co.said = obs.tick
     tell_all(co, "still", co.phase .. " " .. (co.lead or "-"))
+    if not w.dungeon then wb.post(out_board(co.quest), { time = obs.time }) end
     for name, m in pairs(co.members) do                     -- one invitation at a time
       if not w.dungeon and name ~= me() and going(m) and not in_party(obs, name) and (co.phase == "meet" or m.here) and
          (not m.asked or obs.tick - m.asked >= 80 or obs.tick < m.asked) and #(obs.party or {}) < 4 then
