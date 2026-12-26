@@ -2204,8 +2204,10 @@ local function live(obs, side)
   -- minutes. Out fighting in it, we die and take it again (Dundan, 18, seven
   -- deaths in twenty minutes round the Crossroads at 179 health). Sit it out.
   if sit_out(obs, s) then return "rest" end
+  local first = mount.nearly(obs)
+  if first and mount.step(obs, walk) then return "errand" end      -- before the money goes to a class trainer beside ours
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
-  if mount.step(obs, walk) then return "errand" end      -- riding and a mount of our own
+  if not first and mount.step(obs, walk) then return "errand" end      -- riding and a mount of our own
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
