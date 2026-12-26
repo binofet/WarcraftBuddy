@@ -97,6 +97,7 @@ local function last(obs, place)
   return inn.map == 0 and near(inn, HAMMERFALL, 500) and near(place, REFUGE, REFUGE_NEAR)
 end
 errands.last, quest.last = last, last
+include("water").keep_back = errands.repair_estimate      -- a vendor's drink leaves the smith his money (Jaina, #1342)
 -- Kept out of the auction house and potion orders: the repair, the next lesson, and what is
 -- set aside for riding (errands.put_by, which life.lua fills from mount.lua).
 local function put_by(obs)
