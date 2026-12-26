@@ -999,11 +999,15 @@ local function steps(obs)
   -- An alchemist's spare time (artisan.lua, Malfurion): picks, brews, sells,
   -- out of town too. Only once both trades are learnt (trades.lua) and the
   -- character is switched on ("artisan on"); never in a fight; only when fit
-  -- (errands for torn gear or full bags go to life); and one half hour in three is free,
+  -- (errands for full bags go to life); and one half hour in three is free,
   -- so life still has quests, lessons and repairs. Eating and drinking first:
   -- artisan.step does not rest us.
+  -- Broken gear is no hindrance to picking and brewing, and they are what pays for the smith: without them Gorfay and
+  -- Fenbel, with 1s 86c and 46c, stood idle from the restart on (26 Dec). artisan_work.lua goes to a smith itself
+  -- once there is a silver, and does not fight in such gear.
   local working, left = brewing_time(obs)
-  if not obs.in_combat and fit(obs) and working and both_trades() and not on_trip() then
+  local able = not (obs.dead or obs.ghost or memory.bags_full)
+  if not obs.in_combat and able and working and both_trades() and not on_trip() then
     if combat.upkeep(obs) then return "upkeep" end
     if artisan.step(obs, {}, left) then return "artisan" end
   end
