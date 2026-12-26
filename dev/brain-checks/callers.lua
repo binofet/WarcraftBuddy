@@ -231,6 +231,21 @@ do
   expect(case(3, { caller_wait = { guid = BOT, since = 39800 } }), "held fifty seconds: gone to", table.concat(said, " | "))
   expect(not case(3, { caller_wait = { guid = BOT, since = 30000 } }), "a hold of a fight long before: held anew", table.concat(said, " | "))
   expect(not case(3, { caller_wait = 7 }), "memory of another shape: held, no error", table.concat(said, " | "))
+  -- One of two others marked for sleep: out of it once the spell is on it, not
+  -- while it is cast (dg5h, the Blood Furnace, 2026-12-25 22:22:33: a wipe).
+  expect(not case(2, { sleeper = G2 }) and has("2 others on us"), "the sleep of one only begun: the tank stays", table.concat(said, " | "))
+  local was_include = include
+  include = function(n)
+    local m = was_include(n)
+    if n == "camp" and not m.sleep_stub then
+      m.sleep_stub = true
+      local aura = m.aura
+      m.aura = function(guid, name, ...) if guid == G2 and name == "Polymorph" then return { spell = 118 } end return aura(guid, name, ...) end
+    end
+    return m
+  end
+  expect(case(2, { sleeper = G2 }), "asleep in truth: one other, gone to", table.concat(said, " | "))
+  include = was_include
   expect(case(3, nil, 7849, "Mobile Alert System"), "one that summons while it lives: gone to at once, as before", table.concat(said, " | "))
 end
 -- 3. A late joiner first seen 4 yards from a unit of the fight that no list

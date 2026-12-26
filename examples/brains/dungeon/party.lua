@@ -1939,7 +1939,13 @@ local function staying_caller(obs, foes)
     if not summons and best.distance > 15 then
       local on_us = 0
       for _, u in ipairs(foes) do
-        if u.guid ~= best.guid and u.guid ~= memory.sleeper and not u.dead and u.distance < 40 then on_us = on_us + 1 end
+        -- The one marked for sleep is out of it once the spell is on it, not
+        -- while it is cast. (dg5h, the Blood Furnace, 2026-12-25 22:22:33:
+        -- "2 others on us", a second later the Polymorph begun on one of
+        -- them, "going to Shadowmoon Summoner, 52 yards"; that one on the
+        -- healer, five more on us, all five dead by 22:23:31.)
+        local out = u.guid == memory.sleeper and camp.aura(u.guid, "Polymorph")
+        if u.guid ~= best.guid and not out and not u.dead and u.distance < 40 then on_us = on_us + 1 end
       end
       local w = memory.caller_wait
       if type(w) ~= "table" or w.guid ~= best.guid or type(w.since) ~= "number" or obs.tick < w.since or obs.tick - w.since > 1200 then w = nil end   -- old: of a fight before
@@ -7913,7 +7919,7 @@ function decide(obs)
     end
     if not wb.swimming() and type(left) ~= "number" and not (type(depth) == "number" and depth >= 1.4) then
       memory.ground, memory.wet_since = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }, nil
-    elseif not obs.in_combat and not obs.moving and not dry_leader then
+    elseif not obs.in_combat and not obs.moving and not dry_leader and not include("ashore").busy(obs) then
       if type(memory.wet_since) ~= "number" or obs.tick < memory.wet_since then memory.wet_since = obs.tick end
       local g = memory.ground
       -- Already at it, or two minutes going there and still in the water:
