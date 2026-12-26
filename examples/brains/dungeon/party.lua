@@ -8768,10 +8768,12 @@ function on_message(peer, text)
   end
   if words[1] == "hi" then
     local before = memory.heard[peer]
-    if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map then
+    local seen = type(memory.death_seen) == "table" and memory.death_seen or nil   -- counted already, by the frames (below)
+    if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map and not (seen and seen[peer]) then
       count("deaths")
       if memory.short_fight then count("short_rest_deaths") end
     end
+    if seen and words[4] ~= "1" and seen[peer] ~= "lies" then seen[peer] = nil end
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
                            unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1",
@@ -9179,8 +9181,19 @@ function decide(obs)
       if m.dead and not memory.run.seen_dead[name] then
         memory.run.seen_dead[name] = true
         tank_story(obs, name .. " died")
+        -- Counted when seen, once: one up again at once by a soulstone never
+        -- says "dead". (Oulmir at Quagmirran, the Slave Pens, 2026-12-26
+        -- 10:45:42: "run 4 end … deaths=0".)
+        local h = memory.heard[name]
+        if not party.escort and here and obs.map == here.map and type(h) == "table" and h.map == here.map and not h.dead then
+          if type(memory.death_seen) ~= "table" then memory.death_seen = {} end
+          memory.death_seen[name] = "lies"
+          count("deaths")
+          if memory.short_fight then count("short_rest_deaths") end
+        end
       elseif not m.dead then
         memory.run.seen_dead[name] = nil
+        if type(memory.death_seen) == "table" and memory.death_seen[name] == "lies" then memory.death_seen[name] = "up" end
       end
     end
   end
