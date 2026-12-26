@@ -3557,6 +3557,15 @@ local function lead_fight(obs, foes)
       -- took our tank 18 yards on with four Hatchers behind him (23:31).
       memory.home_to = nil
       memory.anchor, memory.behind = { x = obs.x, y = obs.y, z = obs.z }, field.back(obs, RANGED_BACK) or { x = obs.x, y = obs.y, z = obs.z }
+      -- But he himself is brought to his place: on the way back with a whelp our leader met him,
+      -- and he was fought where he stood, 31 yards short of the raid (25 Dec 19:48).
+      for _, u in ipairs(foes) do
+        local b = is_boss(u.entry)
+        if b == s and b.careful and b.stand and near(obs, b.stand, 50) then
+          memory.anchor, memory.behind = b.stand, b.wait
+          if memory.phase ~= "pull" then set_phase(obs, "pull") end
+        end
+      end
       stand(obs)
     end
   end
@@ -5083,7 +5092,15 @@ end
 local function quieten(obs, foes, entry)
   local l = memory.orders
   if not l or l.map ~= obs.map or l.phase ~= "fight" and l.phase ~= "pull" then return nil end
+  -- By himself being up, not by our leader's place alone: he was met 31 yards short of it, the
+  -- leader gave out where he stood as the place, and all three went off to strike (25 Dec 19:48).
   local s = staged(l)
+  if not (s and s.quiet) then
+    for _, u in ipairs(foes) do local b = is_boss(u.entry) if b and b.quiet and not u.dead then s = b end end
+  end
+  if not (s and s.quiet) and memory.quiet and memory.quiet_seen and obs.tick >= memory.quiet_seen and obs.tick - memory.quiet_seen < 40 then
+    for _, b in ipairs(here.stops) do if b.quiet then s = b end end
+  end
   if not s or not s.quiet or memory.run and memory.run.down and memory.run.down[s.boss] then return nil end
   local mine = 1
   for _, m in ipairs(allies.list(obs, 100)) do
@@ -5101,25 +5118,36 @@ local function quieten(obs, foes, entry)
   if obs.attacking then wb.stop_attack() end
   if memory.quiet ~= mine then
     memory.quiet = mine
-    say(obs, string.format("I keep the device at %.0f %.0f off while he is fought", place.x, place.y))
+    say(obs, string.format("from %.0f %.0f I keep the devices off while he is fought", place.x, place.y))
   end
-  if not near(obs, place, 6) then go(obs, { x = place.x, y = place.y, z = l.z or obs.z }) return true end
-  if obs.moving then stand(obs) return true end
+  memory.quiet_seen = obs.tick
+  memory.devices, memory.quiet_off = memory.devices or {}, type(memory.quiet_off) == "table" and memory.quiet_off or {}
+  local pick
   for _, o in ipairs(obs.objects or {}) do
-    if o.entry == entry and o.x and near(o, place, 5) and not o.ready ~= (memory.quiet_off and true or false) then
-      if o.ready then wb.log(string.format("DEVICE at %.0f %.0f on again after %.0f s", o.x, o.y, (obs.tick - memory.quiet_off) / 4)) memory.quiet_off = nil
-      else memory.quiet_off = obs.tick wb.log(string.format("DEVICE at %.0f %.0f is off", o.x, o.y)) end
+    if o.entry == entry and o.x and (o.x - place.x) ^ 2 + (o.y - place.y) ^ 2 < 18 ^ 2 then
+      local off = memory.quiet_off[o.guid]
+      if o.ready and off then
+        wb.log(string.format("DEVICE at %.0f %.0f on again after %.0f s", o.x, o.y, (obs.tick - off) / 4))
+        memory.quiet_off[o.guid] = nil
+      elseif not o.ready and not off then
+        wb.log(string.format("DEVICE at %.0f %.0f is off", o.x, o.y))
+        memory.quiet_off[o.guid] = obs.tick
+      end
+      local t = memory.devices[o.guid]
+      -- One just pressed is given its two seconds; of two rogues at the same ones each begins at another end.
+      if o.ready and not (t and obs.tick >= t.at and obs.tick - t.at < 7) and
+         (not pick or (mine % 2 == 1) == (o.guid < pick.guid)) then pick = o end
     end
-    if o.entry == entry and o.ready and o.x and near(o, place, 5) then
-      memory.devices = memory.devices or {}
-      local t = memory.devices[o.guid] or { n = 0, at = -99 }
-      if obs.tick >= t.at and obs.tick - t.at < 7 then return true end
-      t.n, t.at = t.n + 1, obs.tick
-      memory.devices[o.guid] = t
-      wb.log(string.format("DEVICE at %.0f %.0f, try %d, in the fight", o.x, o.y, t.n))
-      camp.press(obs, "Disarm Trap", o.guid)
-      return true
-    end
+  end
+  if not near(obs, place, 3) then go(obs, { x = place.x, y = place.y, z = l.z or obs.z }) return true end
+  if obs.moving then stand(obs) return true end
+  if obs.casting_spell and obs.casting_spell ~= 0 then return true end
+  if pick then
+    local t = memory.devices[pick.guid] or { n = 0 }
+    t.n, t.at = t.n + 1, obs.tick
+    memory.devices[pick.guid] = t
+    wb.log(string.format("DEVICE at %.0f %.0f, try %d, in the fight", pick.x, pick.y, t.n))
+    camp.press(obs, "Disarm Trap", pick.guid)
   end
   return true
 end
