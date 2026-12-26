@@ -9168,6 +9168,12 @@ function decide(obs)
     hello(obs)
     return
   end
+  -- Thrown up onto something with no way down: over the edge (down.lua).
+  if party and here and obs.map == here.map and include("down").step(obs, { go = go, say = say, hands = leading or obs.class == 1 or obs.class == 4 }) then
+    memory.waited = obs.tick
+    hello(obs)
+    return
+  end
   if party and party.single and include("chance").step(obs, party, { leading = leading, here = here, tell_all = tell_all,
       foes = function(o) return field.engaged(o, field.ours(o)) end, fight = combat.fight }) then return end
   -- A summons for one of ours far off (summon.lua): the portal opened,
@@ -9374,6 +9380,7 @@ end
 
 function on_input(text)
   if string.match(text, "^flags .+") then memory.flags_ask = string.lower(string.sub(text, 7)) return end
+  if text == "thrown" then include("down").told() return end
   if text == "trace" then memory.trace_till = (memory.last_tick or 0) + 240 return end
   if string.match(text, "^party ") then   -- "party <tank> <healer> <three more> <dungeon>": one run together (chance.lua)
     local five, why = include("chance").order(text, data, me)
