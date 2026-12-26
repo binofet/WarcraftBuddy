@@ -416,14 +416,14 @@ expect(memory.target == KB and has("kill order: Leprous Machinesmith now, not Le
 -- K2a. Another that mends its own (menders.lua; the Cathedral, 2026-12-26 15:26): the head changes, and says why.
 for _, m in ipairs({ { 900, true, "ours at full health" }, { 300, false, "ours at a third: finished first" } }) do
   base()
-  kept = { menders = { ["4303"] = "Scarlet Abbot" } }
+  kept = { menders = { ["4303"] = { name = "Scarlet Abbot", spell = 6064 } } }
   local ours = foe(KA, 6223, "Leprous Defender", 4, 0, { health = m[1] })
   fight({ ours, foe(KB, 4303, "Scarlet Abbot", 6, 0) }, 20, { target = KA })
   expect((memory.target == KB) == m[2] and (has("kill order: Scarlet Abbot now, not Leprous Defender at 100%: it mends the others") ~= nil) == m[2],
          "one that mends the others, " .. m[3], tostring(memory.target) .. " | " .. table.concat(said, " | "))
 end
 base()
-kept = { menders = { ["4303"] = "Scarlet Abbot" } }
+kept = { menders = { ["4303"] = { name = "Scarlet Abbot", spell = 6064 } } }
 fight({ foe(KA, 6223, "Leprous Defender", 3, 0), foe(KB, 4303, "Scarlet Abbot", 8, 0) }, 20)
 expect(memory.target == KB, "no target yet: the one that mends first", tostring(memory.target))
 base()

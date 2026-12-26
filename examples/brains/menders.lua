@@ -46,16 +46,28 @@ function M.see(u)
   local k = wb.kept and wb.kept()
   if type(k) ~= "table" then k = {} end
   if type(k.menders) ~= "table" then k.menders = {} end
-  k.menders[tostring(u.entry)] = u.name or tostring(u.entry)
+  k.menders[tostring(u.entry)] = { name = u.name, spell = u.casting_spell }
   if wb.keep then wb.keep(k) end
   cache = k.menders
   wb.log(string.format("learned: %s (entry %d) mends its own, seen casting %s", u.name or "?", u.entry, (wb.spell(u.casting_spell) or {}).name or "?"))
 end
 
--- A known one in the fight and in the reach of a Counterspell (30 yards).
-function M.about(obs)
+-- Mana for the mend it was seen casting. Its share of base mana is taken of
+-- the creature's whole mana: the client is not told a creature's base.
+local function can_pay(u)
+  local k = kept()[tostring(u.entry)]
+  local spell = type(k) == "table" and k.spell
+  if (u.max_power or 0) <= 0 or (u.power_type or 0) ~= 0 or type(spell) ~= "number" then return true end
+  local ok, f = pcall(wb.spell, spell)
+  if not ok or type(f) ~= "table" then return true end
+  return (u.power or 0) >= (f.cost or 0) + (f.cost_percent or 0) * u.max_power / 100
+end
+
+-- A known one in the fight within `reach` yards that may mend yet: awake
+-- (`held`: class.held) and with the mana for it.
+function M.about(obs, reach, held)
   for _, u in ipairs(obs.units or {}) do
-    if enemy(u) and (u.distance or 99) <= 30 and M.known(u.entry) and math.floor((u.unit_flags or 0) / 0x80000) % 2 == 1 then return u end
+    if enemy(u) and (u.distance or 99) <= reach and M.known(u.entry) and math.floor((u.unit_flags or 0) / 0x80000) % 2 == 1 and not held(u.guid) and can_pay(u) then return u end
   end
 end
 
