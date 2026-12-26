@@ -191,6 +191,28 @@ decide({ tick = 40001, time = 10000.25, guid = ME, map = 90, x = 0, y = 0, z = 0
          objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false,
          units = { foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30) } })
 expect(has("caller staying back: going to Mobile Alert System"), "patrolled before, standing now: gone to", table.concat(said, " | "))
+-- 2b. One that calls but does not summon, standing 50 yards off, and two or
+--     more others on us: the tank stays by the party, forty seconds at most
+--     (dg5a, the Blood Furnace, 2026-12-25 17:03:34: a wipe).
+do
+  local G2, G3 = "f1300007ac000012", "f1300007ac000013"
+  local function case(n, extra, id, name)
+    base()
+    local units = { foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, id or 6226, name or "Leprous Machinesmith", 40, 30) }
+    if n >= 2 then units[3] = foe(G2, 6223, "Leprous Defender", 5, 2) end
+    if n >= 3 then units[4] = foe(G3, 6223, "Leprous Defender", 5, -2) end
+    local mem = { run = { n = 16, at = 1, last_fight = 0, pulls = 29, down = {}, callers = { [6226] = true } } }
+    for k, v in pairs(extra or {}) do mem[k] = v end
+    fight(units, 20, mem)
+    return has("caller staying back: going to")
+  end
+  expect(not case(3) and has("3 others on us: not going to Leprous Machinesmith"), "three others on us: the tank stays", table.concat(said, " | "))
+  expect(case(1), "one other: gone to", table.concat(said, " | "))
+  expect(case(3, { caller_wait = { guid = BOT, since = 39800 } }), "held fifty seconds: gone to", table.concat(said, " | "))
+  expect(not case(3, { caller_wait = { guid = BOT, since = 30000 } }), "a hold of a fight long before: held anew", table.concat(said, " | "))
+  expect(not case(3, { caller_wait = 7 }), "memory of another shape: held, no error", table.concat(said, " | "))
+  expect(case(3, nil, 7849, "Mobile Alert System"), "one that summons while it lives: gone to at once, as before", table.concat(said, " | "))
+end
 -- 3. A late joiner first seen 4 yards from a unit of the fight that no list
 --    knows: that one is learned, for the run and kept across restarts.
 base()

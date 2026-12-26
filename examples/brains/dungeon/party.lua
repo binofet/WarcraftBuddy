@@ -1873,6 +1873,27 @@ local function staying_caller(obs, foes)
       end
       return nil
     end
+    -- Nor while two or more others are on us: they were its neighbours a
+    -- moment ago, and the tank gone to it leaves them to the healer (dg5a,
+    -- the Blood Furnace, 2026-12-25 17:03:34: three guards two seconds on us,
+    -- the tank 40 yards off to a Shadowmoon Summoner; the healer dead twelve
+    -- seconds on, then all). Forty seconds of it at most. One that summons
+    -- while it lives is gone to, as above.
+    if not summons and best.distance > 15 then
+      local on_us = 0
+      for _, u in ipairs(foes) do
+        if u.guid ~= best.guid and u.guid ~= memory.sleeper and not u.dead and u.distance < 40 then on_us = on_us + 1 end
+      end
+      local w = memory.caller_wait
+      if type(w) ~= "table" or w.guid ~= best.guid or type(w.since) ~= "number" or obs.tick < w.since or obs.tick - w.since > 1200 then w = nil end   -- old: of a fight before
+      if on_us >= 2 and memory.caller_went ~= best.guid and not (w and obs.tick - w.since >= 160) then
+        if not w then
+          memory.caller_wait = { guid = best.guid, since = obs.tick }
+          say(obs, string.format("%d others on us: not going to %s, %.0f yards, before they are fewer", on_us, best.name or "?", best.distance))
+        end
+        return nil
+      end
+    end
   end
   return best
 end
