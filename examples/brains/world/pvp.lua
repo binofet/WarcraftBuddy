@@ -58,10 +58,22 @@ function M.step(obs, go)
     s.foe = nil
     return false
   end
+  -- On the way to a dungeon nobody begins it: five of each side met at the Deadmines' mine, and
+  -- a war came of it (26 Dec 09:37). One that strikes a mate is company.fight's.
+  if not attacked and include("company").on() then
+    s.foe = nil
+    return false
+  end
   if ours * (memory.genes and memory.genes.courage or 1.4) >= theirs then      -- an heir's own number (genes.lua)
     -- Protected ground: an enemy we cannot hurt is left alone for a while.
     if s.foe ~= enemy.guid then
       s.foe, s.since, s.health = enemy.guid, obs.tick, enemy.health
+      -- Who began it, to be counted (no log told, 26 Dec). Once for each we take on.
+      if s.told ~= enemy.guid then
+        s.told = enemy.guid
+        wb.log(string.format("a player of level %d, %.0f yd, we are %d: %s", enemy.level, enemy.distance, obs.level,
+                             attacked and "it is on us" or "we begin"))
+      end
     elseif enemy.health < s.health then
       s.since, s.health = obs.tick, enemy.health
       if s.vain then s.vain[enemy.guid] = nil end           -- hurt it: no longer in vain
