@@ -311,8 +311,10 @@ function M.keep(obs)
       if o.kind == "item" then keep[o.id] = true end
     end
   end
+  -- Facts kept by class.lua: asked of the client for all 47 things held, every tick,
+  -- this was nearly every wb.item call of a newcomer (26 Dec: 32 to 48 a tick, 3 us each).
   for _, item in ipairs(holdings(obs)) do
-    local facts = wb.item(item.entry)
+    local facts = class.item(item.entry)
     if facts and facts.class == 12 then keep[item.entry] = true end   -- quest items
   end
   return keep
