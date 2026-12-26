@@ -292,10 +292,11 @@ local function takes_line(p, a)
   for _, d in ipairs({ 10, 15, 20 }) do
     for _, t in ipairs({ -0.3, 0, 0.3 }) do
       local x, y, wet = p.x + math.cos(a + t) * d, p.y + math.sin(a + t) * d, false
-      -- Water is only told for a point in it or just above: we stand up to some yards over it.
-      for _, down in ipairs({ 1, 3, 5 }) do
+      -- Water is only told for a point in it or at most a yard above, so it is felt for downwards, as far as the line
+      -- goes out. The server asks for 0.75 yards of it and does not mind how far below us it lies.
+      for down = 1, 20, 2.5 do
         local depth, top = wb.water(x, y, p.z - down)
-        if type(depth) == "number" and depth >= 1.5 and top <= p.z + 0.5 then wet = true break end
+        if type(depth) == "number" and depth > 0.75 and top <= p.z + 0.5 then wet = true break end
       end
       if not wet then return false end
     end
