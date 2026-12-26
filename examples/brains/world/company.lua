@@ -47,6 +47,11 @@ M.OPEN = {
   -- yet: up in the keep, with some twenty orcs within 25 yd of him.
   [19] = { target = 486, name = "Tharil'zun", side = "alliance", low = 22, high = 28, players = 4,
            at = { map = 0, x = -9442.2, y = -3074.3, z = 136.7 }, meet = { map = 0, x = -9602, y = -2953, z = 66.6 } },
+  -- Kel'gash the Wicked, elite 20, on a platform in Zeb'Nowa in the Ghostlands:
+  -- trolls of 17 and 18 about it, two of them right under him, 13 yd lower. They
+  -- meet north of the camp, 340 yd of way from him. Few of the Horde are there yet.
+  [9215] = { target = 16358, name = "Kel'gash the Wicked", side = "horde", low = 18, high = 23, players = 3,
+             at = { map = 530, x = 6518.6, y = -7437.8, z = 86.2 }, meet = { map = 530, x = 6551.1, y = -7186, z = 75.2 } },
 }
 
 local LOOK, FRESH = 480, 300          -- ticks between looks at a board; seconds a post counts

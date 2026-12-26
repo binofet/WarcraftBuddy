@@ -133,6 +133,15 @@ expect(run(M, 60) > 0 and left == 1 and has("leaving the group for it"), "in a g
 M = world({ party = { {} } })
 left = 0
 wb.leave_party = function() left = left + 1 end
+include("trades").free = function() return false end
+expect(run(M, 300) == 0 and left == 0 and has("first: in a group"), "in a group, and not free for a long way: not left for nothing", left)
+include("trades").free = function() return true end
+M = world({ party = { {} }, map = 571 })
+local allowed = include("ride").allowed
+include("ride").allowed = function() return false end
+expect(run(M, 300) == 0 and left == 0 and has("first: in a group"), "in a group, and no ride from here: not left for nothing", left)
+include("ride").allowed = allowed
+M = world({ party = { {} } })
 local on = true
 local company = include("company")
 company.on = function() return on end
