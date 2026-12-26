@@ -119,7 +119,7 @@ function decide(obs)
   -- call on a wind rider, landed and flew straight back for it.
   local aloft = travel.flying and travel.flying(obs) and true or false
   rally.aloft = aloft
-  if aloft then return end
+  if aloft then company.aloft(obs) return end
   if memory.resting then return end
   if birth.step(obs, lineage.record()) then return end      -- A child's first two minutes (Tirion); nobody else's.
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.

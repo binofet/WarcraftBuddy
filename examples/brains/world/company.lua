@@ -292,7 +292,30 @@ local function sign(obs, w, entry)
   local c = store()
   if not entry and type(c.signed) == "number" and obs.tick >= c.signed and obs.tick - c.signed < SIGN then return end
   c.signed = obs.tick
-  wb.post(march_board(w), entry or { time = obs.time })
+  -- Since when we are at it: of two fives called together or nearly so, the one called first goes.
+  local co = c.co
+  wb.post(march_board(w), entry or { time = obs.time, since = co and obs.time - (obs.tick - co.at) / 4 or nil })
+end
+-- Carried by a flight the caller still signs: Rusgor flew to Orgrimmar for 306 s, its sign was 308 s old
+-- and counts for 300, and a second five was called over it (26 Dec, 15:16).
+function M.aloft(obs)
+  local co = store().co
+  local w = co and co.caller == me() and M.OPEN[co.quest]
+  if w and w.march and wb.post and type(obs.time) == "number" then sign(obs, w) end
+end
+-- Another five for this march that is under way, or was called before ours.
+local function before_us(obs, w, co, but)
+  if w.proven then return nil end
+  local ours, first = obs.time - (obs.tick - co.at) / 4, nil
+  for _, name in ipairs(wb.posters(march_board(w)) or {}) do
+    local e = name ~= me() and not (but and but[name]) and wb.posted(march_board(w), name)
+    if type(e) == "table" then
+      if e.back then return nil end
+      if type(e.time) == "number" and obs.time - e.time < FRESH and obs.time - e.time > -5 and
+         (type(e.since) ~= "number" or e.since < ours - 1 or math.abs(e.since - ours) <= 1 and name < co.caller) then first = first or name end
+    end
+  end
+  return first
 end
 -- How many others are at it now, and has anybody been there and back. `but`: names that do not count.
 local function marching(obs, w, but)
@@ -400,7 +423,7 @@ local function over(obs, why, won)
   if co.caller == me() and wb.post and M.OPEN[co.quest].march then wb.post(march_board(M.OPEN[co.quest]), nil) end
   -- Asked in vain, nobody has walked a step for it: free for the next call at once. (Three of the
   -- first five for the Deadmines, 25 Dec, would have rested half an hour for the fourth's "no".)
-  if not won and why ~= "too few said yes" and why ~= "no answer" and why ~= "the caller knows of none" then c.rest = obs.tick + (why == "too late" and REST_LATE or REST) end
+  if not won and why ~= "too few said yes" and why ~= "no answer" and why ~= "the caller knows of none" and not string.find(why, "called before ours", 1, true) then c.rest = obs.tick + (why == "too late" and REST_LATE or REST) end
   wb.log(string.format("company: over for quest %d after %.0f s, %s", co.quest, (obs.tick - co.at) / 4, why))
   if #(obs.party or {}) > 0 then wb.leave_party() end
 end
@@ -447,7 +470,7 @@ end
 local function call(obs, c, id, list)
   local w = M.OPEN[id]
   if not w.dungeon then wb.post(out_board(id), { time = obs.time }) end
-  if w.march then sign(obs, w, { time = obs.time }) end
+  if w.march then sign(obs, w, { time = obs.time, since = obs.time }) end
   take_down(c)
   if #(obs.party or {}) > 0 then wb.leave_party() end          -- a chance group: the company is its own
   local co = { id = me() .. obs.tick, quest = id, caller = me(), phase = "call", at = obs.tick, members = {}, deaths = 0, heard = obs.tick }
@@ -641,7 +664,7 @@ local function begin(obs, co, names)
   local five = {}
   for _, n in ipairs(names) do five[n] = true end
   local ok, why = false, "another five is on its way"
-  if not (w.march and taken(obs, w, five)) then ok, why = include("dungeon/chance").begin(names, w.dungeon) end
+  if not (w.march and before_us(obs, w, co, five)) then ok, why = include("dungeon/chance").begin(names, w.dungeon) end
   wb.log(string.format("company: %s for %s: %s", table.concat(names, ", "), w.name, ok and "the run begins" or "no run, " .. tostring(why)))
   if ok then c.run = { quest = co.quest, at = obs.time, free = obs.free_slots } else c.rest = obs.tick + REST end
   if not w.march then return end
@@ -1061,7 +1084,12 @@ function look(obs)
       tell(co, co.caller, "out", away)
       return over(obs, away)
     end
-      if co.caller == me() and M.OPEN[co.quest].march then sign(obs, M.OPEN[co.quest]) end
+    if co.caller == me() and M.OPEN[co.quest].march then
+      local w = M.OPEN[co.quest]
+      local first = obs.tick % 20 == 0 and co.phase == "meet" and before_us(obs, w, co, co.members)
+      if first then return off(obs, co, "the five of " .. first .. " was called before ours") end
+      sign(obs, w)
+    end
     if co.caller == me() then return tend(obs, co) end
     -- A minute without a word: it is asked. One that was restarted and forgot us says so, and we are
     -- free at once (Hulsyn's five, 25 Dec, 18:04: four would have stood fifteen minutes at the inn).

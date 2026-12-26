@@ -713,6 +713,36 @@ do
   local still = setmetatable({}, { __index = function(_, k) return k == "time" and clock or nil end })      -- said anew all the time
   l = march(function() boards.marchdm = { zed = still } end)
   expect(#runs == 0, "another five on its way, none ever back: one at a time", #runs)
+  -- Two fives at once: the one called first goes. One under way, or of the older code, says no since when.
+  local function later(since)
+    local put = false
+    return march(function(l)
+      for _, c in ipairs(l) do
+        local log = c.wb.log
+        c.wb.log = function(line)            -- (on the board once ours has met: before that nobody would say yes)
+          log(line)
+          if line:find(" meet for ", 1, true) and not put then put = true boards.marchdm.zed = setmetatable({}, { __index = function(_, k) if k == "time" then return clock elseif k == "since" then return since and clock + since or nil end end }) end
+        end
+      end
+    end)
+  end
+  local function told(l, text) local n = 0 for _, c in ipairs(l) do if say(c):find(text, 1, true) then n = n + 1 end end return n end
+  l = later(-5000)
+  expect(#runs == 0 and told(l, "the five of zed was called before ours") == 5, "another five was called before ours: ours stands down, all five told", #runs .. " " .. told(l, "called before ours"))
+  l = later(nil)
+  expect(#runs == 0 and told(l, "the five of zed was called before ours") == 5, "or is under way", #runs)
+  l = later(5000)
+  expect(#runs == 5, "called after ours: we go", #runs .. " " .. say(l[1]))
+  do                                       -- a flight to the inn: the caller signs aloft
+    world() runs, over = {}, nil
+    local a = marcher("Ann", 5, 40, 0)
+    a.memory.company = { co = { id = "ann1", quest = ROW, caller = "ann", phase = "meet", at = t, till = t + 9000, members = {} } }
+    enter(a).aloft(look(a))
+    local was = boards.marchdm.ann.time
+    t, clock = t + 1200, clock + 300
+    enter(a).aloft(look(a))
+    expect(boards.marchdm.ann.time == was + 300 and boards.marchdm.ann.since == was, "five minutes in the air: signed again, called when it was", tostring(boards.marchdm.ann.time))
+  end
   l = march(function() boards.marchdm = { zed = { time = clock - 400 } } end)
   expect(#runs == 5, "a sign of long ago counts for nothing", #runs)
   l = march(function() boards.marchdm = { zed = still, yul = { back = true } } end)
