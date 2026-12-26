@@ -15,7 +15,8 @@ local none = function() end
 -- the ground has one. A wall between us and the door for every straight swim.
 local FAR = false   -- the island can be walked on
 local WHOLE, SLOW, ASHORE = true, false, false   -- ASHORE: once on the far shore, the walk goes all the way
-local function wet(x, y) return x > -400 and x < -310 and y > 250 and y < 340 end
+local POOL = false   -- a pool of its own on the island
+local function wet(x, y) return POOL and math.abs(x + 282) < 6 and math.abs(y - 299) < 6 or x > -400 and x < -310 and y > 250 and y < 340 end
 local function base()
   said, at, to, ASHORE = {}, { x = -303, y = 299, z = -55 }, nil, false
   local asked = {}
@@ -38,7 +39,7 @@ local function base()
     water = function(x, y, z) if wet(x, y) and z < -55.5 then return 9, -56, -65 end end,
     swimming = function() return wet(at.x, at.y) end,
     swim_to = function(x, y, z) if not wet(x, y) then return false, "not swimming: a wall is in the way" end to = { x = x, y = y } return true end,
-    move_to = function(x, y) if FAR and at.x > -310 and x >= -310 and y > 200 then to = { x = x, y = y } return true end ASHORE = ASHORE or at.x < -385 if ASHORE then to = { x = x, y = y } end return true end,
+    move_to = function(x, y) if FAR and at.x > -310 and x >= -310 then to = y > 200 and { x = x, y = y } or { x = -262, y = 299 } return true end ASHORE = ASHORE or at.x < -385 if ASHORE then to = { x = x, y = y } end return true end,
   }
   wb = setmetatable(t, { __index = function() return none end })
   for k in pairs(inc) do inc[k] = nil end
@@ -96,11 +97,17 @@ base()
 t = play(900, function(k) if k == 60 then memory.ashore = { tick = "x", route = 7 } end end)
 expect(type(t) == "number", "memory of another shape: no error, begun afresh", tostring(t))
 
--- The water fifty yards off, and no crumb of our trail by it.
+-- The water fifty yards off, and no crumb of our trail by it. A walk to the
+-- door goes back to where its way ends, the middle of the island.
 FAR = true base() at = { x = -262, y = 299, z = -55 }
 wb.path = (function(was) return function(x, y, z) if y < 200 and at.x > -385 and not ASHORE then return { length = 0, partial = true, points = { { at.x, at.y, at.z } } } end return was(x, y, z) end end)(wb.path)
 t = play(1400)
 expect(type(t) == "number" and has("yards to other water"), "the lake fifty yards off: walked to, then across", tostring(t) .. ": " .. at.x .. " " .. at.y .. " | " .. table.concat(said, " | "))
+POOL = true base() at = { x = -262, y = 299, z = -55 }
+wb.path = (function(was) return function(x, y, z) if y < 200 and at.x > -385 and not ASHORE then return { length = 0, partial = true, points = { { at.x, at.y, at.z } } } end return was(x, y, z) end end)(wb.path)
+t = play(1600)
+POOL = false
+expect(type(t) == "number", "a pool that leads nowhere first, then the lake", tostring(t) .. ": " .. at.x .. " " .. at.y .. " | " .. table.concat(said, " | "))
 base() at = { x = -100, y = 299, z = -55 }
 wb.path = function() return { length = 0, partial = true, points = { { at.x, at.y, at.z } } } end
 t = play(600)
