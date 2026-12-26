@@ -687,9 +687,31 @@ local function nearby(obs, shut)
   return nil
 end
 
+-- To pass the time while sick in town: a line in the water near by (fishing.lua, Malfurion).
+-- The homebodies only (days.lua, a fifth of us) until it is seen how it goes. How far to the
+-- water and for how long are fishing.lua's own. The errands come first; nothing is spent
+-- that the smith or a lesson will want. True when it used the tick. Counted for the log: the
+-- ticks with nothing else to do, and those fished, so that it shows where no water is near.
+local function pastime(obs, c, away)
+  if away or fishing.on() or days.temperament(obs.guid).name ~= "homebody" then return false end
+  c.idle = (c.idle or 0) + 1
+  local o = { left = sickness_left(obs), keep = put_by(obs), safe = function(p) return not quest.deadly(obs, p) end }
+  c.fishing = fishing.may(obs, o) and fishing.hobby(obs, o) or nil
+  if c.fishing then c.fished = (c.fished or 0) + 1 end
+  return c.fishing or false
+end
+
 local function convalesce(obs, inn, away)
   local s = store()
-  if not sick(obs) then s.sick = nil return false end
+  if not sick(obs) then
+    local c = s.sick
+    s.sick = nil
+    if c and c.fishing then fishing.stop(obs) end
+    if c and c.idle then
+      wb.log(string.format("resident: well again: %.0f s with nothing to do, %.0f of them fishing", c.idle / 4, (c.fished or 0) / 4))
+    end
+    return false
+  end
   if obs.in_combat or obs.dead or obs.ghost then if s.sick then s.sick.sat = nil end return false end
   for _, unit in ipairs(obs.units) do
     if unit.targeting_me and unit.hostile and not unit.dead then if s.sick then s.sick.sat = nil end return false end
@@ -736,7 +758,9 @@ local function convalesce(obs, inn, away)
     end
     c.arrived = obs.tick
   end
-  if errands.step(obs, quest.keep(obs), 900) then c.sat = nil return true end
+  -- Not with the line out: the errands would walk off with every catch to sell it.
+  if not c.fishing and errands.step(obs, quest.keep(obs), 900) then c.sat = nil return true end
+  if pastime(obs, c, away) then c.sat = nil return true end
   if obs.moving then wb.stop() c.sat = nil end
   -- Seated while it waits (Thrall, for the stream: a wait must not read as a
   -- character stuck). The server stands us up on a move or a hit: sit again.

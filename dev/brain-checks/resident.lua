@@ -469,6 +469,61 @@ do
   rawset(wb, "sit", nil)
   expect(once == 1 and sits == 2, "waiting at the inn: sits once, and again after a move", tostring(once) .. " " .. sits)
 end
+-- A homebody passes the wait with a line in the water. fishing.lua's answers are played here (it has a check of its
+-- own): this proves who asks it and when, not that a fish is caught.
+do
+  local fish, days = include("fishing"), include("days")
+  local may, hobby, stop, on, step, log = fish.may, fish.hobby, fish.stop, fish.on, inc.errands.step, rawget(wb, "log")
+  local kind, asked, lines, stops, sold, water, switched, said = {}, 0, 0, 0, 0, true, false, nil
+  for n = 1, 400 do
+    local g = string.format("%016x", n)
+    local t = days.temperament(g).name
+    kind[t] = kind[t] or g
+  end
+  local given
+  fish.may = function(_, o) asked, given = asked + 1, o return water end
+  fish.hobby = function() lines = lines + 1 return true end
+  fish.stop = function() stops = stops + 1 end
+  fish.on = function() return switched end
+  inc.errands.step = function() sold = sold + 1 return sold <= 2 end
+  rawset(wb, "log", function(t) if string.find(t, "well again", 1, true) then said = t end end)
+  local tick = 346
+  local function wait(guid, n, f)
+    asked, lines, stops, sold, said = 0, 0, 0, 0, nil
+    memory.resident.sick = nil
+    for i = 1, n do
+      tick = tick + 1
+      local o = at(tick, INN.x, INN.y, { keeper })
+      o.guid, o.z, o.auras = guid, INN.z, { { spell = 15007, remaining = 300 } }
+      if f then f(o, i) end
+      decide(o)
+    end
+    local l, e = lines, sold       -- before it is well again: then life.lua has its errands
+    tick = tick + 1
+    local o = at(tick, INN.x, INN.y, { keeper })
+    o.guid, o.z = guid, INN.z
+    decide(o)
+    sold = e
+    return l
+  end
+  local l = wait(kind.homebody, 12)
+  expect(l == 10 and sold == 3, "a homebody, sick in town: its errands first, then the line, and no errand while it is out", l .. " " .. sold)
+  expect(given and given.left == 300 and type(given.keep) == "number" and type(given.safe) == "function", "for as long as the sickness lasts, with its savings kept back", given and given.left)
+  expect(stops == 1 and lines == l and said ~= nil and string.find(said, "2 s with nothing to do, 2 of them fishing", 1, true) ~= nil, "well again: the line is left, and the log says how long", stops .. " " .. tostring(said))
+  water = false
+  l = wait(kind.homebody, 12)
+  expect(l == 0 and stops == 0 and sold == 12 and said ~= nil and string.find(said, " 0 of them fishing", 1, true) ~= nil, "no water near: it waits as before, and the log says that too", l .. " " .. sold .. " " .. tostring(said))
+  water = true
+  l = wait(kind.homebody, 12, function(o, i) o.in_combat = i > 6 end)
+  expect(l == 4, "attacked: no line that tick", l)
+  l = wait(kind.quester, 12) + wait(kind.soldier, 12) + wait(kind.duelist, 12)
+  expect(l == 0 and asked == 0, "the others wait as before", l .. " " .. asked)
+  switched = true
+  l = wait(kind.homebody, 12)
+  expect(l == 0 and asked == 0, "nor one who fishes by the clock", l .. " " .. asked)
+  fish.may, fish.hobby, fish.stop, fish.on, inc.errands.step = may, hobby, stop, on, step
+  rawset(wb, "log", log)
+end
 -- Attacked on the way: not ours; life.lua fights.
 memory.resident.sick = nil
 local foe = { guid = "f130000000000bad", hostile = true, targeting_me = true, dead = false, is_player = false, x = INN.x + 295,
