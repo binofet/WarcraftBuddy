@@ -503,7 +503,7 @@ for key, inst in pairs(data.instances) do
   local gap = math.sqrt((o.door.x - o.meet.x) ^ 2 + (o.door.y - o.meet.y) ^ 2)
   expect(gap < 40, key .. ": door and meeting place close together", gap)
   for i, stop in ipairs(inst.stops) do
-    expect((stop.boss or stop.take or stop.use or stop.talk or stop.click and (stop.opens or stop.brings or stop.lit) or type(stop.jump) == "table" and stop.jump.x and stop.jump.z) and stop.x and stop.name, key .. " stop " .. i .. " complete", stop.name)
+    expect((stop.boss or stop.visit or stop.take or stop.use or stop.talk or stop.click and (stop.opens or stop.brings or stop.lit) or type(stop.jump) == "table" and stop.jump.x and stop.jump.z) and stop.x and stop.name, key .. " stop " .. i .. " complete", stop.name)
   end
 end
 
