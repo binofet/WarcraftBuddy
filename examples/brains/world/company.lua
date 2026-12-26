@@ -59,7 +59,7 @@ M.OPEN = {
   -- Underground Assault, in the Deadmines: one item off the second boss, each has
   -- its own. Three levels over the dungeon's lowest. They meet at Sentinel Hill's
   -- inn, 1,000 yd from the mine. `guest`: this role may come without the quest;
-  -- of 22 priests who held it none was 20 (25 Dec).
+  -- of 22 priests who held it none was 20 (25 Dec). One who holds it goes first.
   [2040] = { dungeon = "dm", name = "the Deadmines", side = "alliance", low = 20, high = 26, players = 5, guest = "healer",
              slots = 4, reach = 8000, gather = 9600, silent = 3600,
              at = { map = 0, x = -11208.3, y = 1672.5, z = 24.7 }, meet = { map = 0, x = -10653, y = 1167, z = 35 } },
@@ -208,7 +208,7 @@ local function call(obs, c, id, list)
   if #(obs.party or {}) > 0 then wb.leave_party() end          -- a chance group: the company is its own
   local co = { id = me() .. obs.tick, quest = id, caller = me(), phase = "call", at = obs.tick, members = {}, deaths = 0, heard = obs.tick }
   co.members[me()] = { class = obs.class, level = obs.level, role = part(w, obs.class), yes = true }
-  table.sort(list, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
+  table.sort(list, function(a, b) if a.guest ~= b.guest then return b.guest == true end if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
   local picked, far = {}, flat(obs, w.meet)
   for _, want in ipairs({ "healer", "tank", "any" }) do
     for _, e in ipairs(list) do
@@ -236,10 +236,12 @@ end
 local function read(obs, c, id)
   local w, all = M.OPEN[id], {}
   c.since[id] = c.since[id] or obs.time
-  wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = w.side })
+  wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = w.side,
+                       holds = held(obs, id) ~= nil })
   c.posted = type(c.posted) == "table" and c.posted or {}
   c.posted[id] = true
-  local first, sound, has = true, role(obs.class) ~= "other", { [part(w, obs.class)] = true }
+  -- A guest never calls, and nobody waits for it to: it would take the place of one who holds the quest.
+  local first, sound, has = held(obs, id) ~= nil, role(obs.class) ~= "other", { [part(w, obs.class)] = true }
   for _, name in ipairs(wb.posters(board(id)) or {}) do
     local e = name ~= me() and wb.posted(board(id), name)
     if type(e) == "table" and type(e.time) == "number" and type(e.since) == "number" and type(e.x) == "number" and type(e.y) == "number" and
@@ -248,9 +250,9 @@ local function read(obs, c, id)
       local d = flat(e, w.meet)
       if d <= (w.reach or REACH) then
         has[part(w, e.class)] = true
-        all[#all + 1] = { name = name, d = d, class = e.class, level = e.level }
+        all[#all + 1] = { name = name, d = d, class = e.class, level = e.level, guest = e.holds == false }
         if role(e.class) ~= "other" then sound = true end
-        if e.since < c.since[id] or (e.since == c.since[id] and name < me()) then first = false end
+        if e.holds ~= false and (e.since < c.since[id] or (e.since == c.since[id] and name < me())) then first = false end
       end
     end
   end

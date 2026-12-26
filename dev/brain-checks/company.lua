@@ -250,6 +250,16 @@ for _, case in ipairs({ { "no shield", function(l) l[2].noshield = true end }, {
   deadmines(case[2])
   expect(#runs == 0, case[1] .. ": no run", runs[1])
 end
+-- Two priests: the one who holds the quest goes, though farther off and later on the board.
+for _, near_calls in ipairs({ false, true }) do
+  local late
+  deadmines(function(l)
+    late = five("Fay", 5, -9000, 1000)
+    if near_calls then l[1].memory.company = { since = { [2040] = 1 } } end
+  end)
+  local r = tostring(runs[1])
+  expect(#runs == 5 and r:find("bob fay", 1, true) and not r:find(" ann", 1, true), "two priests, " .. (near_calls and "the guest waiting longest" or "the guest nearer") .. ": the holder goes", r)
+end
 -- One free for two boards is on both, and called once.
 world()
 ann = add("Ann", 5, 21, -10600, 1200) ann.memory.company = { posted = 256 }
