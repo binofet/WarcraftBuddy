@@ -107,6 +107,33 @@ local function under_way(obs, foes)
   return n
 end
 
+-- Seven or more are not pulled while none of it is ready, if it will be within
+-- two minutes. (The same eight before Keli'dan, the Alliance 62s, 2026-12-25:
+-- Shield Wall as the first bolts flew, 22:04:55, and they were beaten; pulled
+-- 23:11:20, four minutes after it was last pressed, and tank and mage were
+-- dead in 31 seconds.) Two minutes in all for one pack. True while we wait.
+local MANY = 7         -- expected in the pull
+local WAIT = 120       -- seconds
+function M.await(obs, expect, guid, known, say)
+  if expect < MANY then return false end
+  local least
+  for _, name in ipairs(KEPT) do
+    local id = known(name)
+    local left = id and wb.cooldown(id)
+    if type(left) == "number" and (not least or left < least.left) then least = { left = left, name = name } end
+  end
+  if not least or least.left <= 0 then return false end
+  local w = memory.wall_wait
+  if type(w) ~= "table" or w.guid ~= guid or type(w.at) ~= "number" or obs.tick < w.at then w = nil end
+  if w and obs.tick - w.at > WAIT * 4 then return false end
+  if not w then
+    if least.left > WAIT then return false end
+    memory.wall_wait = { guid = guid, at = obs.tick }
+    say(obs, string.format("waiting before a pull of %d: %s ready in %.0f s", expect, least.name, least.left))
+  end
+  return true
+end
+
 function M.volley(obs, foes, press, known, say)
   local log = memory.volley
   if type(log) ~= "table" then log = {} memory.volley = log end

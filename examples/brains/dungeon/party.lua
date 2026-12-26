@@ -5655,6 +5655,12 @@ local function clear(obs, foes, goal)
           return combat.upkeep(obs)
         end
       end
+      if include("haul").await(obs, expect, pack[1].guid, camp.known, say) then
+        memory.tick_kind, memory.wait_why, memory.waited = "wait busy", "what the tank keeps for the worst", obs.tick   -- a wait with its own end
+        set_phase(obs, "ready")
+        if camp.consume(obs, true) then return end
+        return combat.upkeep(obs)
+      end
       -- Back on ground already cleared, round a corner where there is one:
       -- what comes must come round it, close, and the mage's sheep goes on
       -- the second that arrives, not after the third and fourth.
