@@ -388,6 +388,7 @@ class Character : public ActionSink {
   uint64_t last_pong_ms_ = 0;
   uint32_t latency_ms_ = 0;
   uint32_t played_total_ = 0, played_level_ = 0;   // Seconds, as the server last said, at played_at_ms_.
+  uint64_t honor_earned_ = 0;   // Credited since this login.
   uint64_t played_at_ms_ = 0, played_asked_ms_ = 0;
   uint64_t bite_guid_ = 0, bite_at_ms_ = 0;         // The bobber a fish last bit at, and when.
   std::string show_;                                // What our policy said is worth seeing here, until when.

@@ -15,9 +15,10 @@
 -- one of ours loses health with no creature on them.
 local M = {}
 local field = include("field")
+local struck = include("struck")          -- who has struck us: shared with the world
 
-local REACH, HOLD = 40, 20      -- yards; seconds one that struck is still a foe with another target or none
-local VAIN, LEFT = 40, 120      -- seconds without harm either way, then so long left alone
+local REACH = 40                -- yards
+local VAIN, LEFT = 40, struck.LEFT      -- seconds without harm either way, then so long left alone
 
 local function store()
   local s = memory.fend
@@ -26,54 +27,8 @@ local function store()
   return s
 end
 
--- Who of ours was wounded by no creature since the last look, and whether creatures are fought here, by us or by others.
-local function wounds(obs, s, ours)
-  local bitten, creatures = {}, false
-  for _, u in ipairs(obs.units or {}) do
-    if not u.is_player and u.hostile and not u.dead and (u.health or 0) > 1 and u.target and u.target ~= "0" and field.in_fight(u) then
-      creatures = true
-      if ours[u.target] then bitten[u.target] = true end
-    end
-  end
-  local now, hurt = { [obs.guid] = obs.health }, {}
-  for _, m in ipairs(obs.party or {}) do now[m.guid] = m.health end
-  for guid, health in pairs(now) do
-    local was = s.hp[guid]
-    if type(was) == "number" and type(health) == "number" and health < was and not bitten[guid] then hurt[guid] = true end
-  end
-  s.hp = now
-  return hurt, creatures
-end
-
--- The server's "bad target" to a press of ours since we took this one: it cannot be fought, nor fight us.
-local BAD_TARGET = 12
-local function refused(obs, since)
-  for _, p in ipairs(obs.presses or {}) do
-    if p.reason == BAD_TARGET and p.stage == "failed" and type(p.age) == "number" and p.age < obs.time - since then return true end
-  end
-  return false
-end
-
 -- Those players, nearest first.
-function M.foes(obs)
-  local s, ours, fighting, list = store(), field.ours(obs), {}, {}
-  for _, u in ipairs(obs.units or {}) do if field.in_fight(u) then fighting[u.guid] = true end end
-  if obs.in_combat then fighting[obs.guid] = true end
-  local hurt, creatures = wounds(obs, s, ours)
-  for guid, t in pairs(s.on) do if obs.time < t or obs.time - t > HOLD then s.on[guid] = nil end end
-  for guid, t in pairs(s.left) do if obs.time >= t or t - obs.time > LEFT then s.left[guid] = nil end end
-  for _, u in ipairs(obs.units or {}) do
-    if u.is_player and u.hostile and not u.dead and (u.health or 0) > 1 and not ours[u.guid] and (u.distance or 99) <= REACH then
-      if u.target and ours[u.target] and field.in_fight(u) and fighting[u.target] and (hurt[u.target] or not creatures) then
-        s.on[u.guid] = obs.time
-        if hurt[u.target] then s.left[u.guid] = nil end
-      end
-      if s.on[u.guid] and not s.left[u.guid] then list[#list + 1] = u end
-    end
-  end
-  table.sort(list, function(a, b) return a.distance < b.distance end)
-  return list
-end
+function M.foes(obs) return (struck.list(obs, store(), field.ours(obs), REACH)) end
 
 -- True when it used the tick. `fight(obs, unit)`: the class's own.
 function M.step(obs, fight, say)
@@ -89,7 +44,7 @@ function M.step(obs, fight, say)
   if s.at ~= best.guid then
     s.at, s.since, s.health, s.mine = best.guid, obs.time, best.health, obs.health
     say(obs, string.format("struck by players, %d of them: at %s (level %s, %.0f yards)", #list, tostring(best.name or best.guid), tostring(best.level or "?"), best.distance))
-  elseif type(s.since) == "number" and refused(obs, s.since) then
+  elseif type(s.since) == "number" and struck.refused(obs, s.since) then
     say(obs, string.format("%s is no target for us, the server says, nor we for it: left alone for %d s", tostring(best.name or best.guid), LEFT))
     s.left[best.guid], s.on[best.guid], s.at = obs.time + LEFT, nil, nil
     wb.stop_attack()

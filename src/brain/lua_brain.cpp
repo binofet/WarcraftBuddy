@@ -2834,13 +2834,16 @@ class LuaBrain final : public Brain {
     lua_setfield(L, -2, "items");
     return 1;
   }
-  // wb.honor() -> { honor = points to spend, arena = arena points, kills = honorable kills in all }, or nil
+  // wb.honor() -> { honor = points to spend, arena = arena points, kills = honorable kills in all,
+  // earned = honor credited since this login, whether or not the purse was full }, or nil
   // before we are in the world. A vendor list's items (wb.vendor_items) say what they cost in these.
   static int l_honor(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     uint32_t honor = 0, arena = 0, kills = 0;
-    if (!book || !book->honor || !book->honor(&honor, &arena, &kills)) return 0;
-    lua_createtable(L, 0, 3);
+    uint64_t earned = 0;
+    if (!book || !book->honor || !book->honor(&honor, &arena, &kills, &earned)) return 0;
+    lua_createtable(L, 0, 4);
+    set(L, "earned", static_cast<double>(earned));
     set(L, "honor", static_cast<double>(honor));
     set(L, "arena", static_cast<double>(arena));
     set(L, "kills", static_cast<double>(kills));

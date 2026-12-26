@@ -1530,6 +1530,7 @@ local function recover(obs)
   -- minutes" and set off for the spirit healer).
   if type(died.seen) ~= "number" or obs.tick - died.seen > 8 or obs.tick < died.seen then
     died.best, died.best_at, died.healer, died.asked = nil, nil, nil, nil
+    died.still = nil   -- the standing clock too: left running, it called four ghosts stuck two seconds after "go" (Husdan's five, 2026-12-26 09:52:51)
   end
   died.seen = obs.tick
   if died.by == true then died.healer = true end   -- the body lies by one far above us: not walked back to
@@ -1651,7 +1652,11 @@ local function recover(obs)
   if obs.moving or not ours then died.still = nil
   elseif field.gap(obs, here.outside.door) > 30 then
     if type(died.still) ~= "number" or obs.tick < died.still then died.still = obs.tick end
-    if obs.tick - died.still >= 80 and obs.tick - died.best_at <= 720 then died.best_at = obs.tick - 721 end
+    if obs.tick - died.still >= 80 and obs.tick - died.best_at <= 720 then
+      -- It was the spot to rise at that we could not get to: the body itself first.
+      if died.spot and (died.walk or 0) < 1000 then died.walk, died.still = 1000, nil
+      else died.best_at = obs.tick - 721 end
+    end
   end
   if obs.tick - died.best_at > 720 then
     -- A body in the instance, or at its door: the way there ends short (the
@@ -1709,7 +1714,7 @@ local function recover(obs)
       local p = { x = corpse.x + 24 * math.cos(a), y = corpse.y + 24 * math.sin(a), z = corpse.z }
       local nearest = 99
       for _, u in ipairs(obs.units) do
-        if field.real(u) then nearest = math.min(nearest, field.gap(u, p)) end
+        if field.real(u) or u.is_player and u.hostile and not u.dead then nearest = math.min(nearest, field.gap(u, p)) end
       end
       local way, why = nil, nil
       if wb.path then way, why = wb.path(p.x, p.y, p.z) end
@@ -1719,10 +1724,33 @@ local function recover(obs)
     memory.died.spot = best or { x = corpse.x, y = corpse.y, z = corpse.z }
   end
   local spot = memory.died.spot
+  -- Out in the open we rise together (rise.lua).
+  local rise = party and not party.raid and not party.escort and #obs.party > 0 and obs.map ~= here.map and include("rise")
   if corpse.distance > 30 or (spot and not near(obs, spot, 3) and (memory.died.walk or 0) < 80) then
     if spot and corpse.distance <= 34 then memory.died.walk = (memory.died.walk or 0) + 1 end
-    go(obs, spot and corpse.distance <= 34 and spot or corpse)
-  elseif corpse.wait <= 0 then
+    if rise then rise.tell(obs, "coming", party, me) end
+    -- The spot tried for as long as that and the body still out of reach: to
+    -- the body. (Berbel at the Deadmines' mine, 2026-12-26 09:44 to 09:58: the
+    -- way to the spot ended 31.0 yards from the body, one more than the server
+    -- allows, and the ghost stood there fourteen minutes.)
+    go(obs, spot and corpse.distance <= 34 and (memory.died.walk or 0) < 80 and spot or corpse)
+  elseif corpse.wait > 0 then   -- the server's own wait, up to two minutes: no failing either
+    memory.died.best_at, memory.died.still = obs.tick, nil
+    if rise then rise.tell(obs, "coming", party, me) end
+  else
+    if rise then
+      rise.tell(obs, "ready", party, me)
+      local who = rise.coming(memory.now or 0)
+      if who then
+        if memory.died.with ~= who then
+          memory.died.with = who
+          say(obs, "at the body: rising together, waiting for " .. who)
+        end
+        memory.died.best_at, memory.died.still = obs.tick, nil   -- waiting is not failing to get there
+        if obs.moving then wb.stop() end
+        return
+      end
+    end
     memory.died.tries = tries + 1
     wb.stop()
     wb.reclaim()
@@ -8693,6 +8721,7 @@ function on_message(peer, text)
     wb.log(string.format("DG %.1f told to release by %s", memory.now or 0, peer))
     return
   end
+  if party and include("rise").heard(peer, text) then return end
   if party and include("crossing").heard(peer, text, party[1], data.instances) then return end
   if party and (include("fetch").heard(peer, text, party[1]) or include("sneaks").heard(text) or include("wakeful").heard(text)) then return end
   if party and include("soulstone").heard(peer, text) then return end

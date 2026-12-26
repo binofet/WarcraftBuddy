@@ -27,6 +27,7 @@ assert "Rare moments" not in names(plain)
 assert names(first)["Rare moments"] == ["Ann"] and names(first)["Dungeons"] == ["Dan"] and names(first)["Out in the world"] == []
 ready = c.show(lists, [], ["Ann", "Dan"], by)                       # it has a camera, not yet the air: the others are offered again
 assert names(ready)["Rare moments"] == ["Ann"] and names(ready)["Dungeons"] == ["Dan", "Dot"] and names(ready)["Out in the world"] == ["Cid"]
+assert plain["soon"] == [] and c.show(lists, soon=["Eve"])["soon"] == ["Eve"]
 assert all(0 < r["weight"] <= 100 for r in first["shares"])         # the stream refuses the whole list otherwise
 print("all checks pass")
 
@@ -66,3 +67,15 @@ with tempfile.TemporaryDirectory() as d:
     assert c.tune(t, at) == at and c.tune(os.path.join(d, "none"), None) is None
     c.SHARES, c.HALF, c.SHOWN = before
 print("maps and tuning ok")
+
+# Who comes next: the best that are not on offer, never one who is, and no more than SOON.
+r = c.Rank()
+r.worth = lambda row, now: (row["score"], "Raids")
+rows = [dict(character="N%02d" % i, scene="s%d" % i, map=1, guid=i, score=40 + 3 * i) for i in range(60)]
+lists, _ = r.choose(rows, 1000)
+offered = {n for names in lists.values() for n in names}
+assert len(offered) == c.SHARES["Raids"][1] and len(r.soon) == c.SOON and not offered & set(r.soon)
+c.SOON = 0
+r.choose(rows, 1000)
+assert r.soon == []
+print("next ones pass")

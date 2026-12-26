@@ -680,6 +680,12 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       if (const Entity* line = bobber(); line && line->guid == guid) bite_guid_ = guid, bite_at_ms_ = Loop::clock_ms();
       return;
     }
+    case op::SMSG_PVP_CREDIT: {   // Honor credited, at the ceiling of the purse too, where the total no longer moves.
+      if (body.size() < 4) return;
+      Reader r(body);
+      honor_earned_ += r.u32();
+      return;
+    }
     case op::SMSG_PLAYED_TIME: {
       if (body.size() < 8) return;
       Reader r(body);
@@ -2152,9 +2158,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
   };
   book_view_.walking = [this] { return mover_.walking(); };
-  book_view_.honor = [this](uint32_t* honor, uint32_t* arena, uint32_t* kills) {
+  book_view_.honor = [this](uint32_t* honor, uint32_t* arena, uint32_t* kills, uint64_t* earned) {
     const Entity* me = world_.find(self_.guid);
     if (!me) return false;
+    *earned = honor_earned_;
     *honor = me->u32(field::PLAYER_HONOR), *arena = me->u32(field::PLAYER_ARENA_POINTS), *kills = me->u32(field::PLAYER_LIFETIME_KILLS);
     return true;
   };
