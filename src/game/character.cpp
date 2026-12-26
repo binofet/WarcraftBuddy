@@ -143,13 +143,8 @@ Character::Character(Loop& loop, Config config)
                  [this](Vec3* p) {
                    NavMap* nav = nav_map(config_.nav_dir, self_.map);
                    if (!nav || !nav->ground(p, 3.0f)) return false;
-                   // The mesh only approximates the ground. Where it agrees with the real
-                   // terrain to within a yard we are on that terrain: report its exact
-                   // height. Further apart means a floor, a bridge or a cave: keep the mesh.
-                   float exact;
-                   if (terrain_height(config_.nav_dir + "/../maps", self_.map, p->x, p->y, &exact) &&
-                       std::fabs(exact - p->z) < 1.0f)
-                     p->z = exact;
+                   // The mesh only approximates the ground: stand on what is really there.
+                   p->z = standing_height(config_.nav_dir + "/..", self_.map, p->x, p->y, p->z, 3.0f);
                    // Open water: the mesh is its surface. A body wades on the bottom while it
                    // can stand, and swims just under the surface where it cannot.
                    float level, floor;

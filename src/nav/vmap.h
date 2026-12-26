@@ -61,6 +61,19 @@ std::string outdoors_text(const OutdoorsInfo& info);
 // False where the room found under the point is dry or no building is there. Loop thread only.
 bool building_liquid(const std::string& data_dir, uint32_t map, float x, float y, float z, float* level, float* floor);
 
+// What one could stand on at (x, y): the surface of a building, and with `doodads` of a small
+// bridge, a stone or a root too, nearest to z, within `reach` yards up or down. False where there
+// is none; the terrain is not in it (terrain_height). Under a microsecond. Loop thread only.
+bool surface(const std::string& data_dir, uint32_t map, float x, float y, float z, float reach, bool doodads, float* height);
+
+// The height a body stands at, where the walkable mesh says `mesh`: the mesh is only near the
+// ground, so the nearest of the terrain and a building's floor, within `reach`; a doodad where
+// neither is as near as kMeshStray; the mesh where nothing is. (Until 26 Dec 2026 the terrain counted
+// up to one yard from the mesh and the mesh beyond that: where the two were a yard apart a runner
+// went up and down by it from step to step, one step in a hundred for one who quested in hills.)
+constexpr float kMeshStray = 1.5f;   // 99% of 116,000 recorded steps had their floor nearer to the mesh than this.
+float standing_height(const std::string& data_dir, uint32_t map, float x, float y, float mesh, float reach);
+
 // "Can I see it?", as the server asks before it lets a spell go.
 //
 // AzerothCore refuses a spell with SPELL_FAILED_LINE_OF_SIGHT (reason 47) when

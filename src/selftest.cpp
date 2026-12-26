@@ -3050,6 +3050,28 @@ static void test_all_items() {
   rmdir(dir.c_str());
 }
 
+// The height a body stands at: no up and down from one step to the next where the mesh and the
+// terrain are a yard apart (three steps of Duntok's, 26 Dec 2026: 185.6, 186.9, 185.7).
+static void test_standing_height() {
+  const char* nav = getenv("WB_NAV_DIR");
+  struct stat st;
+  if (!nav || !*nav || stat((std::string(nav) + "/../vmaps/001.vmtree").c_str(), &st) != 0) return;
+  std::string data = std::string(nav) + "/..";
+  NavMap mesh(nav, 1);
+  Vec3 steps[3] = {{1280.89f, 748.21f, 185.63f}, {1280.57f, 748.58f, 186.88f}, {1279.87f, 748.63f, 185.72f}};
+  float at[3];
+  for (int i = 0; i < 3; ++i) {
+    mesh.load(steps[i]);
+    CHECK(mesh.ground(&steps[i], 3.0f));
+    at[i] = standing_height(data, 1, steps[i].x, steps[i].y, steps[i].z, 3.0f);
+  }
+  CHECK(std::fabs(at[1] - at[0]) < 0.6f && std::fabs(at[2] - at[1]) < 0.6f);
+  // Where nothing is near, the mesh's word stands.
+  CHECK(standing_height(data, 1, 1280.89f, 748.21f, 500.0f, 3.0f) == 500.0f);
+  float none;
+  CHECK(!surface(data, 1, 1280.89f, 748.21f, 500.0f, 3.0f, true, &none));
+}
+
 // The server's line of sight over its own vmaps, between the heights it uses. Needs the
 // realm's data: vmaps/ beside the mmaps WB_NAV_DIR names, and WB_DBC_DIR.
 static void test_sight() {
@@ -3626,6 +3648,7 @@ int main() {
   test_outdoors();
   test_all_items();
   test_sight();
+  test_standing_height();
   test_example_policies_compile();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
   unlink(clock_file.c_str());
