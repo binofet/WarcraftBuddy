@@ -3,9 +3,11 @@
 --
 -- One who only has one of us selected has done nothing. (Questers of the Alliance and Husdan's five of the Horde at the
 -- Deadmines' mine, 2026-12-26 09:37: each took the other's selection for an attack, selected in its turn, and a real
--- war came of it.) It has begun it when it is in combat, with one of ours for its target who is in combat too; and
--- where creatures are fought, that flag being theirs or ours for the creatures' sake, when that one of ours was wounded
--- with no creature on them.
+-- war came of it.) It has begun it when it is in combat, with one of ours for its target who is in combat too, and that
+-- one of ours was wounded with no creature on them. The wound is asked for everywhere, not only where a creature is seen
+-- in a fight: the combat flag outlasts the creature. (The same mine, 10:01:30, both sides with the rule that asked for it
+-- only beside creatures: in the three seconds between two Defias both cried "struck" at once, with nobody wounded, and
+-- five of ours were dead 26 to 41 seconds later.)
 --
 --   struck.list(obs, s, ours, reach)   -- those players, nearest first, and the guids of ours wounded so. Every tick.
 --                                         s: the caller's store, { on = {}, left = {}, hp = {} }
@@ -21,12 +23,12 @@ local BAD_TARGET = 12
 
 local function in_fight(u) return type(u.unit_flags) == "number" and math.floor(u.unit_flags / 0x80000) % 2 == 1 end
 
--- Who of ours was wounded by no creature since the last look, and whether creatures are fought here, by us or by others.
+-- Who of ours was wounded by no creature since the last look. One on them at the last look counts too: its blow and its
+-- death can come to us together.
 local function wounds(obs, s, ours)
-  local bitten, creatures = {}, false
+  local bitten, before = {}, type(s.bitten) == "table" and s.bitten or {}
   for _, u in ipairs(obs.units or {}) do
     if not u.is_player and u.hostile and not u.dead and (u.health or 0) > 1 and u.target and u.target ~= "0" and in_fight(u) then
-      creatures = true
       if ours[u.target] then bitten[u.target] = true end
     end
   end
@@ -34,10 +36,10 @@ local function wounds(obs, s, ours)
   for _, m in ipairs(obs.party or {}) do if m.guid then now[m.guid] = m.health end end
   for guid, health in pairs(now) do
     local was = s.hp[guid]
-    if type(was) == "number" and type(health) == "number" and health < was and not bitten[guid] then hurt[guid] = true end
+    if type(was) == "number" and type(health) == "number" and health < was and not bitten[guid] and not before[guid] then hurt[guid] = true end
   end
-  s.hp = now
-  return hurt, creatures
+  s.hp, s.bitten = now, bitten
+  return hurt
 end
 
 -- The server's "bad target" to a press of ours since we took this one: it cannot be fought, nor fight us.
@@ -55,18 +57,22 @@ function M.list(obs, s, ours, reach)
   if type(s.whom) ~= "table" then s.whom = {} end
   for _, u in ipairs(obs.units or {}) do if in_fight(u) then fighting[u.guid] = true end end
   if obs.in_combat then fighting[obs.guid] = true end
-  local hurt, creatures = wounds(obs, s, ours)
+  local hurt = wounds(obs, s, ours)
+  local was, seen = type(s.seen) == "table" and s.seen or {}, {}
   for guid, t in pairs(s.on) do if obs.time < t or obs.time - t > M.HOLD then s.on[guid], s.whom[guid] = nil, nil end end
   for guid, t in pairs(s.left) do if obs.time >= t or t - obs.time > M.LEFT then s.left[guid] = nil end end
   for _, u in ipairs(obs.units or {}) do
     if foe(u) and not ours[u.guid] and (u.distance or 99) <= reach then
-      if u.target and ours[u.target] and in_fight(u) and fighting[u.target] and (hurt[u.target] or not creatures) then
-        s.on[u.guid], s.whom[u.guid] = obs.time, u.target
-        if hurt[u.target] then s.left[u.guid] = nil end
+      if u.target and ours[u.target] and in_fight(u) and fighting[u.target] and hurt[u.target] then
+        s.on[u.guid], s.whom[u.guid], s.left[u.guid] = obs.time, u.target, nil
+      elseif s.on[u.guid] and type(was[u.guid]) == "number" and u.health < was[u.guid] then
+        s.on[u.guid] = obs.time                          -- it struck us, and is being hurt: the fight goes on
       end
+      seen[u.guid] = u.health
       if s.on[u.guid] and not s.left[u.guid] then list[#list + 1] = u end
     end
   end
+  s.seen = seen
   table.sort(list, function(a, b) return a.distance < b.distance end)
   return list, hurt
 end

@@ -70,7 +70,10 @@ local got
 band = setup() got = meet(500, 400, { wolf("zz"), player("a", FIGHTS) })
 expect(got == "p", "a player of 38 has wounded our friend, no creature on it: helped against", got)
 band = setup() got = meet(500, 500, { player("a", FIGHTS) })
-expect(got == "p", "both in combat and no creature about: it is that fight", got)
+-- The flag outlasts the creature: so a war began at the Deadmines' mine between two Defias (2026-12-26 10:01:30).
+expect(got == nil, "both in combat and no creature about, nobody wounded: left alone", got)
+band = setup() got = meet(500, 400, { player("a", FIGHTS) })
+expect(got == "p", "the same, and our friend is wounded: helped against", got)
 band = setup() got = meet(500, 500, { player("a", 0) })
 expect(got == nil, "it only has our friend selected: left alone", got)
 band = setup() got = meet(500, 500, { wolf("zz"), player("a", FIGHTS) })
