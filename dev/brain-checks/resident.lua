@@ -1207,7 +1207,7 @@ end
 -- Converted (the owner, 26 Dec): what was brought along is written once, and not for those who always were residents.
 do
   local kept, keep, honor, log, shown = rawget(wb, "kept"), rawget(wb, "keep"), rawget(wb, "honor"), rawget(wb, "log"), memory.shown
-  local file, writes, said, h = { lineage = { x = 1 }, resident = { other = 5 } }, 0, {}, nil
+  local file, writes, said, h = { mount = { x = 1 }, resident = { other = 5 } }, 0, {}, nil
   rawset(wb, "kept", function() return file end)
   rawset(wb, "keep", function(k) file = k writes = writes + 1 return true end)
   rawset(wb, "log", function(t) if string.find(t, "converted", 1, true) then said[#said + 1] = t end end)
@@ -1220,7 +1220,8 @@ do
   expect(mine() == nil and #said == 0, "one who always was a resident: nothing written", #said)
   on_input("converted")
   local c = mine()
-  expect(c and c.level == 50 and c.money == 0 and c.at and c.kills == nil and file.lineage.x == 1 and file.resident.other == 5, "converted on a client without wb.honor: the moment is written, the rest of the file stands", c and tostring(c.kills))
+  expect(c and c.level == 50 and c.money == 0 and c.at and c.kills == nil and file.mount.x == 1 and file.resident.other == 5, "converted on a client without wb.honor: the moment is written, the rest of the file stands", c and tostring(c.kills))
+  expect(type(file.lineage) == "table" and file.lineage.life and file.lineage.life.converted == c.at or memory.lineage.rec.life.converted == c.at, "and its life's record says so: no parent yet", "no")
   local at_first = c.at
   live(3)
   -- A new client: not in the world yet (nil), then it can say.
