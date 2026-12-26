@@ -1805,13 +1805,43 @@ local function way_passes(obs, goal)
 end
 M.way_passes = way_passes   -- for dev/brain-checks/trip.lua
 
+-- Where a hand-in trip came to its end with no way on, short of the taker (Dunhil, 33:
+-- three times in ninety minutes up the same spur by Thunder Bluff, 1,027 yd short, for
+-- three takers near each other, and home by the hearthstone each time, 26 Dec). At the
+-- same level no trip is begun again to that taker, or to one nearer to it than the
+-- spur was, while we stand nearer to the spur or to where that trip began than to the
+-- taker: from its far side the way is another. A new level opens other ways too.
+local function off_xy(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
+local function ended_short(obs, q, map, x, y)
+  local list = type(q.short_ends) == "table" and q.short_ends or {}
+  for _, e in ipairs(list) do
+    if e.map == map and map == obs.map and e.level == obs.level and off_xy(x, y, e.gx, e.gy) < off_xy(e.x, e.y, e.gx, e.gy) and
+       off_xy(x, y, e.gx, e.gy) < off_xy(x, y, e.x, e.y) and
+       math.min(off_xy(obs.x, obs.y, e.x, e.y), off_xy(obs.x, obs.y, e.fx, e.fy)) < off_xy(obs.x, obs.y, e.gx, e.gy) then return true end
+  end
+  return false
+end
+M.ended_short = ended_short
+local function mark_short(obs, q, trip)
+  local from = trip.from
+  if type(from) ~= "table" or off_xy(obs.x, obs.y, trip.x, trip.y) >= off_xy(from.x, from.y, trip.x, trip.y) then return end      -- it led nowhere yet
+  local list = {}
+  for _, e in ipairs(type(q.short_ends) == "table" and q.short_ends or {}) do
+    if e.level == obs.level and not (e.map == trip.map and e.gx == trip.x and e.gy == trip.y) then list[#list + 1] = e end
+  end
+  list[#list + 1] = { map = trip.map, x = obs.x, y = obs.y, gx = trip.x, gy = trip.y, fx = from.x, fy = from.y, level = obs.level }
+  q.short_ends = list
+  wb.log(string.format("the way to %.0f %.0f ended at %.0f %.0f %.0f, %.0f yd short: not again at this level from this side", trip.x, trip.y, obs.x, obs.y, obs.z or 0,
+                       off_xy(obs.x, obs.y, trip.x, trip.y)))
+end
+
 local function begin_trip(obs, q, goal, d)
   local ids = trip_quests(obs, goal.map, goal.x, goal.y)
   if #ids == 0 then ids = { goal.quest } end
   local spot = ender_spot(obs, ids, goal.x, goal.y)
   if spot then goal.x, goal.y, goal.z = spot.x, spot.y, spot.z or goal.z end
   local key = trip_key(goal.map, goal.x, goal.y)
-  q.trip = { map = goal.map, x = goal.x, y = goal.y, z = goal.z, key = key, quests = ids, at = obs.tick, deaths = {} }
+  q.trip = { map = goal.map, x = goal.x, y = goal.y, z = goal.z, key = key, quests = ids, at = obs.tick, deaths = {}, from = { x = obs.x, y = obs.y } }
   wb.log(string.format("hand-in trip begun to %.0f %.0f for quests %s: %.0f yd", goal.x, goal.y, table.concat(ids, ", "), d))
   local peers = 0
   for peer in pairs(memory.band and memory.band.ours or {}) do
@@ -1831,11 +1861,11 @@ local function answer_calls(obs, q)
     if obs.tick - c.seen > 240 or obs.tick < c.seen then q.calls[peer] = nil
     elseif c.map == obs.map and not q.trip and math.sqrt((c.cx - obs.x) ^ 2 + (c.cy - obs.y) ^ 2) < TRIP_CALL then
       local mine = trip_quests(obs, c.map, c.x, c.y)
-      if #mine > 0 then
+      if #mine > 0 and not (q.short_ends and M.ended_short(obs, q, c.map, c.x, c.y)) then
         -- The call names no height; the taker's own is known here as well. Without
         -- it one far below the place finds no way there at once (25 Dec).
         local spot = ender_spot(obs, mine, c.x, c.y)
-        q.trip = { map = c.map, x = c.x, y = c.y, z = spot and spot.z, key = trip_key(c.map, c.x, c.y), quests = mine, at = obs.tick, deaths = {},
+        q.trip = { map = c.map, x = c.x, y = c.y, z = spot and spot.z, key = trip_key(c.map, c.x, c.y), quests = mine, at = obs.tick, deaths = {}, from = { x = obs.x, y = obs.y },
                    meet = { x = c.cx, y = c.cy }, leader = peer }
         q.goal = nil
         wb.tell(peer, JOIN .. " " .. table.concat(mine, ","))
@@ -1999,7 +2029,7 @@ local function round(obs, go)
           -- nearer to do it is taken, not waited on (Duntok, 28, 23 Dec: two
           -- finished quests held a whole hour while it fought for xp).
           local off = q.trip_off and q.trip_off[trip_key(map, x, y)]
-          if quest.complete and d > TRIP_FROM and off and obs.tick < off then return end
+          if quest.complete and d > TRIP_FROM and (off and obs.tick < off or q.short_ends and M.ended_short(obs, q, map, x, y)) then return end
           if quest.complete and d > 2000 then
             -- Up to 8,000 when it is flown: Westfall to Ironforge is 5,700, and
             -- 279 newcomers held a hand-in there (Muradin, 25 Dec).
@@ -2193,6 +2223,7 @@ local function round(obs, go)
     q.trip_off[trip.key] = obs.tick + 14400
     wb.log(string.format("hand-in trip to %.0f %.0f given up for an hour: %s", trip.x, trip.y,
                          hot and "travel's judge refused the way" or state == "stuck" and "no way on" or tostring(state)))
+    if state == "stuck" and not hot then mark_short(obs, q, trip) end
     q.trip = nil
   end
   if goal.distant and state ~= "there" then far_off(obs, q, goal, "no way on") end
