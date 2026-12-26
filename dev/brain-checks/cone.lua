@@ -1,6 +1,7 @@
 -- One that sprays a cone (Quagmirran's Acid Spray 38153, which triggers 38163,
--- target 24: the enemies in 24 degrees before him): who stands in it steps aside
--- (dg5h, 2026-12-26 07:06:19; all five dead in one lot before him).
+-- by the server's table 82 degrees wide): who stands in it goes out of it by
+-- the shortest way; the one he sprays at stands still, for he turns to that one
+-- (dg5h, 2026-12-26 07:06:19, and dg5a, 11:40:07; both times all five dead).
 local inc, bad = {}, 0
 function include(n)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
@@ -16,6 +17,7 @@ local function base(name)
   moved, said, channel, walls = {}, {}, 38153, nil
   for k in pairs(inc) do inc[k] = nil end
   wb = setmetatable({ name = name, log = function(s) said[#said + 1] = s end, spellbook = function() return {} end, spell_count = function() return 0 end,
+    combo_points = function() return 0 end, cooldown = function() return 0 end,
     services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end, sight = function() return true end,
     creature = function() return { type = 4, rank = 1 } end, channeling = function(g) return g == BOSS and channel or nil end,
     spell = function(id) local s = SPELLS[id] return s and { name = s.name, targets = s.targets, triggers = s.triggers, effects = { 6, 6, 0 }, auras = { 0, 0, 0 }, points = { 0, 0, 0 },
@@ -47,24 +49,51 @@ local function aside() local m = moved[1] return m and math.abs(m.y) or 0 end
 for _, c in ipairs({ { "Ourmir", 5 }, { "Oursyn", 3 } }) do
   base(c[1]) for t = 1, 4 do tick(t, 14, 1, OTHER, c[2]) end
   local m = moved[1]
-  expect(string.find(table.concat(said, "|"), "out of Quagmirran's Acid Spray", 1, true) and m and m.y > 14 * math.tan(math.rad(12)) + 1 and m.y < 9 and math.abs(m.x - 14) < 0.1,
+  expect(string.find(table.concat(said, "|"), "out of Quagmirran's Acid Spray", 1, true) and m and math.deg(math.atan2(m.y, m.x)) > 41 and math.sqrt((m.x - 14) ^ 2 + (m.y - 1) ^ 2) < 13,
          c[1] .. ", 14 yards off beside whom he sprays: aside, to the nearer side", (m and m.x .. " " .. m.y or "nil") .. " " .. table.concat(said, " | "))
 end
 base("Ourmir") for t = 1, 4 do tick(t, 14, 1, ME) end
-expect(aside() > 3, "sprayed at oneself: aside too", aside())
+expect(aside() == 0 and string.find(table.concat(said, "|"), "at us: standing still", 1, true), "sprayed at oneself: stands still, for he turns along", aside() .. table.concat(said, "|"))
 base("Ourmir") walls = function(_, y) return y > 0 end for t = 1, 4 do tick(t, 14, 1, OTHER) end
 expect(moved[1] and moved[1].y < -3, "a wall on that side: to the other", moved[1] and moved[1].y)
 local function quiet() return not string.find(table.concat(said, "|"), "out of Quagmirran", 1, true) end
-base("Ourmir") for t = 1, 4 do tick(t, 14, 8, OTHER) end
-expect(quiet(), "eight yards beside the line: stays", table.concat(said, "|"))
+base("Ourmir") for t = 1, 4 do tick(t, 9, 12, OTHER) end
+expect(quiet(), "fifty-three degrees beside the line: stays", table.concat(said, "|"))
 base("Ourmir") for t = 1, 4 do tick(t, 14, 1, TANK) end
 expect(quiet(), "he sprays the other way, at the tank: stays", table.concat(said, "|"))
 base("Ourmir") channel = 900 for t = 1, 4 do tick(t, 14, 1, OTHER) end
 expect(quiet(), "a channel that is no cone: stays", table.concat(said, "|"))
 base("Ourmir") channel = nil for t = 1, 4 do tick(t, 14, 1, OTHER) end
 expect(quiet() and memory.cone == nil, "none cast: stays", table.concat(said, "|"))
-base("Ourmir") tick(1, 14, 1, OTHER) tick(2, 14, 7, ME)
-expect(memory.cone and math.abs(memory.cone.way) < 0.01, "he does not turn after one who walks out", memory.cone and memory.cone.way)
+-- The spray of 11:40:32, the four at one spot 21 yards off: walked at the game's
+-- seven yards a second, struck each 0.8 s, ten times, while in the 82 degrees.
+local function spray(name, class, x, y, target)
+  base(name)
+  local hits, due, m = 0, 3.2, nil
+  wb.stop = function() m = nil return true end
+  for t = 1, 32 do
+    moved = {}
+    tick(t, x, y, target, class)
+    m = moved[1] or m
+    if m then local d = math.sqrt((m.x - x) ^ 2 + (m.y - y) ^ 2) local k = math.min(1, 1.75 / math.max(d, 0.01)) x, y = x + (m.x - x) * k, y + (m.y - y) * k end
+    if t >= due then due = due + 3.2 if math.abs(math.deg(math.atan2(y, x))) <= 41 then hits = hits + 1 end end
+  end
+  return hits, x, y
+end
+local hits, x, y = spray("Ourmir", 5, 21, 0.4, OTHER)
+expect(hits <= 2, "21 yards off in one lot with the one he sprays at: out of it in time", hits .. " of 10 strikes, at " .. x .. " " .. y)
+hits, x, y = spray("Ourmir", 5, 21, 0.4, ME)
+expect(x == 21 and y == 0.4, "and the one he sprays at has not moved", x .. " " .. y)
+hits = spray("Ourdan", 1, 5, -0.5, OTHER)
+expect(hits <= 1, "the tank five yards before him, another sprayed at: beside him", hits .. " of 10 strikes")
+-- He sprays at another than before: judged anew.
+base("Ourmir") tick(1, 14, 1, OTHER) tick(2, 9, 12, TANK)
+expect(moved[1] and not (memory.cone or {}).to, "he turns to another: no longer on the way out", memory.cone and memory.cone.to and "still going")
+base("Ourmir")
+local gone
+include("cone").step({ tick = 1, guid = ME, x = -14, y = 1, z = 0, party = {}, units = {}, moving = false },
+  { { guid = BOSS, name = "Quagmirran", x = 0, y = 0, z = 0, facing = math.pi, target = "f1400000000000aa" } }, function(_, p) gone = p end, function() end)
+expect(gone and gone.y > 5, "at one we do not see: by the way he faces", gone and gone.y)
 base("Ourmir") memory.cone = "x"
 expect(pcall(tick, 1, 14, 1, OTHER), "memory.cone of another shape: no error", "")
 if bad > 0 then error("failed: " .. bad) end
