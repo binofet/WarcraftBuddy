@@ -261,7 +261,7 @@ void Mover::schedule() {
   if (!rooted() && speed > 0) {
     // Wake exactly at the next waypoint when it comes before the heartbeat.
     auto to_waypoint = static_cast<uint64_t>(
-        flat_distance(position_, path_[next_]) / speed * 1000.0f) + 1;
+        (free_ ? distance(position_, path_[next_]) : flat_distance(position_, path_[next_])) / speed * 1000.0f) + 1;
     if (to_waypoint < delay) delay = to_waypoint;
   }
   timer_ = loop_.after(delay, [this] { on_timer(); });

@@ -1119,6 +1119,22 @@ static void test_party() {
   set_fields(wolf, 0, 0);
   build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
   CHECK(!shown(last) && shown(wolf));
+  // The dead give their places up to the living.
+  auto set_health = [&](uint64_t guid, uint32_t health) {
+    static_assert(field::UNIT_HEALTH < 32);
+    Writer w;
+    w.u32(1).u8(0);
+    packed(w, guid);
+    w.u8(1).u32(1u << field::UNIT_HEALTH).u32(health);
+    std::string why;
+    CHECK(world.apply_update(w, false, 2000, &why));
+  };
+  for (uint32_t i = 0; i < 10; ++i) set_health(wolf + i, 0);
+  build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
+  CHECK(shown(last) && !shown(wolf + 9));
+  for (uint32_t i = 0; i < 10; ++i) set_health(wolf + i, 42);
+  build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
+  CHECK(!shown(last) && shown(wolf));
 
   // Lua sees the party, answers an invitation, and tells its members.
   std::string dir = strf("/tmp/wb-selftest-party-%d", getpid()), error;

@@ -347,7 +347,8 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     // two thirds of them), then to our own group (a battleground team is one
     // raid of up to forty, and must not crowd the enemy out), then to creatures
     // that can be dealt with (vendors, spirit guides, quest givers), then to
-    // any enemies left over, then to bystanders; each group nearest first.
+    // any enemies left over, then to the dead with something to take, to
+    // bystanders and to the other dead; each group nearest first.
     // Creatures in a fight with one of us come before nearer ones that are not.
     // Players and their pets keep the old order: a battleground looks as it did.
     auto on_us = [&](const Entity* e) {
@@ -362,12 +363,20 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     // tank in Shadowfang Keep, and the worg on the hunter was not shown) comes
     // with the bystanders.
     auto rank = [&](const Entity* e) {
-      if (e->type == ObjectType::unit && (e->u32(field::UNIT_FLAGS) & 0x02000000)) return 3;
+      if (e->type == ObjectType::unit && e->health() == 0) {
+        // The dead come behind the living: fourteen dead orcs about a tank hid
+        // the poison cloud it stood in. Those with something to take come first.
+        constexpr uint32_t kLootable = 0x1, kSkinnable = 0x04000000;
+        return (e->u32(field::UNIT_DYNAMIC_FLAGS) & kLootable) || (e->u32(field::UNIT_FLAGS) & kSkinnable) ? 4 : 6;
+      }
+      // One nobody can select but with an aura on it is what a boss lays on the
+      // ground; one without is a marker.
+      if (e->type == ObjectType::unit && (e->u32(field::UNIT_FLAGS) & 0x02000000)) return e->auras.empty() ? 5 : 3;
       if (on_us(e) || e->u64(field::UNIT_TARGET) == self.guid ||
           (spells && spells->hostile(my_faction, e->u32(field::UNIT_FACTION_TEMPLATE))))
         return 0;
       if (party.find(e->guid)) return 1;
-      return e->type == ObjectType::unit && e->u32(field::UNIT_NPC_FLAGS) != 0 ? 2 : 3;
+      return e->type == ObjectType::unit && e->u32(field::UNIT_NPC_FLAGS) != 0 ? 2 : 5;
     };
     std::vector<const Entity*> kept, later;
     const size_t slots = static_cast<size_t>(kUnitSlots), enemy_share = slots * 2 / 3;
@@ -390,12 +399,14 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
       if (rank(e) != 0 || on_us(e)) continue;
       (kept.size() < enemy_share + held ? kept : later).push_back(e);
     }
-    for (int wanted = 1; wanted <= 3; ++wanted) {
+    constexpr int kGroundSlots = 4;   // The nearest four of what lies on the ground.
+    for (int wanted = 1; wanted <= 6; ++wanted) {
+      int taken = 0;
       for (const Entity* e : near)
-        if (rank(e) == wanted && kept.size() < slots &&
+        if (rank(e) == wanted && kept.size() < slots && (wanted != 3 || taken < kGroundSlots) &&
             std::find(kept.begin(), kept.end(), e) == kept.end())
-          kept.push_back(e);
-      if (wanted == 2)
+          kept.push_back(e), ++taken;
+      if (wanted == 3)
         for (const Entity* e : later)
           if (kept.size() < slots) kept.push_back(e);
     }
