@@ -62,7 +62,7 @@ function M.watch(obs, foes, sleeper, say)
   local at, next_at = places(obs), {}
   for _, u in ipairs(foes or {}) do
     local on = type(u.target) == "string" and at[string.lower(u.target)]
-    if on and not u.dead and not u.moving and u.guid ~= sleeper and type(u.x) == "number" and field.gap(u, on) > OFF then
+    if on and not u.dead and not u.moving and u.guid ~= sleeper and not field.held(obs, { u }) and type(u.x) == "number" and field.gap(u, on) > OFF then
       local since = type(still.at[u.guid]) == "number" and still.at[u.guid] or obs.time
       next_at[u.guid] = since
       if obs.time - since >= SURE and u.entry and not kinds()[u.entry] then
