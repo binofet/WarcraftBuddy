@@ -274,9 +274,9 @@ end
 do
   local ar = inc.artisan or include("artisan")
   local real_step, real_input, real_skills = ar.step, ar.input, wb.skills
-  wb.name = "Gilfay"       -- The letters of its name sum even: its half hours are the clock's even ones.
-  local steps, words = 0, {}
-  ar.step = function() steps = steps + 1 return true end
+  wb.name = "Gilfay"       -- By the letters of its name its free half hour is the clock's every third: 0, 5400, 10800.
+  local steps, words, given = 0, {}, nil
+  ar.step = function(_, _, left) steps, given = steps + 1, left return true end
   ar.input = function(t) words[#words + 1] = t return true end
   memory.resident.post.due, memory.resident.home_done = false, true
   local real_days, real_watch = inc.days.step, inc.watch.step
@@ -303,6 +303,18 @@ do
   ups = false
   expect(one == 0 and steps == 1 and before_life == 2, "artisan.step: not with Herbalism alone, yes with both in our half hour; a fight and the off half hour go to life", one .. " " .. steps .. " " .. before_life)
   expect(steps == 1, "upkeep (eating, drinking) before artisan.step", steps)
+  -- Two half hours of three, and how long is left of both.
+  do
+    local worked, lefts, n0 = {}, {}, steps
+    for i = 0, 5 do
+      local was = steps
+      tick(6120 + i, i * 1800 + 600)
+      worked[#worked + 1], lefts[#lefts + 1] = steps > was and "x" or "-", steps > was and given or 0
+    end
+    expect(table.concat(worked) == "-xx-xx", "an alchemist works two half hours of every three", table.concat(worked))
+    expect(lefts[2] == 3000 and lefts[3] == 1200, "and is told how long it has until the free one", tostring(lefts[2]) .. " " .. tostring(lefts[3]))
+    steps, lifes = n0, before_life
+  end
   memory.bags_full = true
   tick(6106, 3600)                                         -- full bags: life (errands), not artisan
   memory.bags_full = nil
@@ -315,15 +327,15 @@ do
   ar.keeps = nil
   local function bg(n, time) fits = nil tick(n, time) return fits end
   local during, before, off = bg(6107, 3600), bg(6108, 7000), bg(6109, 5400)
-  -- A name that sums odd has the other half hours, and its five minutes before them (Malfurion, 24 Dec).
+  -- Another name has another half hour free, and its five minutes before the work (Malfurion, 24 Dec).
   wb.name = "Sordan"
-  local o_during, o_before, o_off = bg(6111, 5400), bg(6112, 5200), bg(6113, 3600)
+  local o_during, o_before, o_off = bg(6111, 5400), bg(6112, 3500), bg(6113, 1900)
   local artisan_steps = steps
   tick(6114, 5400)
   local brewed_odd = steps == artisan_steps + 1
-  tick(6115, 3600)
+  tick(6115, 1900)
   expect(o_during == false and o_before == false and o_off == true and brewed_odd and steps == artisan_steps + 1,
-         "a name that sums odd: the other half hour is its own, for brewing and for the battleground hold",
+         "another name: another half hour is free, for brewing and for the battleground hold",
          tostring(o_during) .. " " .. tostring(o_before) .. " " .. tostring(o_off) .. " " .. tostring(brewed_odd) .. " " .. steps - artisan_steps)
   -- The watch: stands down in its half hour, so a stand-in takes the post; in the other half hour, and for one
   -- not switched on, as ever.

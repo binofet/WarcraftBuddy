@@ -855,16 +855,20 @@ local function both_trades()
   return h and a
 end
 
--- An alchemist's half hour (see below), or `ahead` seconds before it. Which of the
--- two half hours is ours goes by the name (the sum of its letters, odd or even), so
--- that half of the alchemists brew while the other half live, and the battlegrounds
+-- An alchemist's working time (see below), or `ahead` seconds before it: two half hours
+-- of every three. Which one is free goes by the name (the sum of its letters), so
+-- that a third or so of the alchemists live while the others brew, and the battlegrounds
 -- never lose all of them at once (thirteen of them, nine healers, 24 Dec; Malfurion).
--- No list: it holds for whoever is switched on later.
+-- No list: it holds for whoever is switched on later. It was one half hour of two until
+-- healing potions sold out: the residents who looked were 376 short of them, and ordered
+-- 102 in the hour (25 Dec, 19:00).
 local function brewing_time(obs, ahead)
   if not obs.time then return false end
   local sum = 0
   for _, byte in ipairs({ string.byte(string.lower(wb.name or ""), 1, -1) }) do sum = sum + byte end
-  return (math.floor((obs.time + (ahead or 0)) / 1800) + sum) % 2 == 0
+  local slot = math.floor((obs.time + (ahead or 0)) / 1800) + sum
+  -- And the seconds until the free half hour begins.
+  return slot % 3 ~= 0, 1800 - obs.time % 1800 + ((slot + 1) % 3 ~= 0 and 1800 or 0)
 end
 
 local function steps(obs)
@@ -995,12 +999,13 @@ local function steps(obs)
   -- An alchemist's spare time (artisan.lua, Malfurion): picks, brews, sells,
   -- out of town too. Only once both trades are learnt (trades.lua) and the
   -- character is switched on ("artisan on"); never in a fight; only when fit
-  -- (errands for torn gear or full bags go to life); and every other half hour,
+  -- (errands for torn gear or full bags go to life); and one half hour in three is free,
   -- so life still has quests, lessons and repairs. Eating and drinking first:
   -- artisan.step does not rest us.
-  if not obs.in_combat and fit(obs) and brewing_time(obs) and both_trades() and not on_trip() then
+  local working, left = brewing_time(obs)
+  if not obs.in_combat and fit(obs) and working and both_trades() and not on_trip() then
     if combat.upkeep(obs) then return "upkeep" end
-    if artisan.step(obs, {}, 1800 - obs.time % 1800) then return "artisan" end
+    if artisan.step(obs, {}, left) then return "artisan" end
   end
   life.decide(obs, inn and side(inn, obs) or { hubs = {}, home = {} })
   return "life"
