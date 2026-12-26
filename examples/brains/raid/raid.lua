@@ -1531,6 +1531,16 @@ local function burning(obs, foes)
   memory.hp_was = obs.health
   local boss
   local rain = role ~= "tank" and in_rain(obs)
+  -- How long somebody stood in it, written when it is left (Thrall, 25 Dec: read, not guessed).
+  if rain then
+    local f = memory.in_fire
+    if not f or obs.tick < f.last or obs.tick - f.last > 8 then f = { from = obs.tick, hp = obs.health } memory.in_fire = f end
+    f.last = obs.tick
+  elseif memory.in_fire then
+    local f = memory.in_fire
+    memory.in_fire = nil
+    if obs.tick >= f.last and obs.tick - f.last <= 8 then wb.log(string.format("FIRE left after %.1f s, health %.0f to %.0f", (obs.tick - f.from) / 4, f.hp, obs.health)) end
+  end
   for _, u in ipairs(foes) do
     if u.target == obs.guid and not rain and not memory.off_fire then memory.off_fire = nil return false end
     local s = is_boss(u.entry)
@@ -3450,6 +3460,7 @@ local function lead_fight(obs, foes)
     memory.fight_deaths = r.deaths or 0
     memory.fight_kills, memory.fight_first = r.kills or 0, foes[1].entry
     say(obs, string.format("fight %d size=%d first=%s here=%d", r.pulls, #foes, foes[1].name or tostring(foes[1].entry), #present(obs, obs.map) + 1))
+    if obs.class == 1 and is_boss(foes[1].entry) then wb.log(string.format("RAGE as the fight begins: %.0f", (obs.power or 0) / 10)) end
     if is_boss(foes[1].entry) or data.dying[foes[1].entry] then wb.log(string.format("FIGHT BEGINS on %s at %.0f yards: healers %s", foes[1].name or "it", foes[1].distance or 0, healers_at(obs))) end
   end
   memory.fight_most = math.max(memory.fight_most or 0, #foes)
