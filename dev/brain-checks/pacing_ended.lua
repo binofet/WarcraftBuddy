@@ -80,6 +80,34 @@ flip(1000, 160, 18)
 calls = told
 travel.beware(obs(1700), { { me.x + 60, me.y + 60, 18 } })
 expect(told > calls, "after the minute the list is told as before", told - calls)
+-- The hold did not help, or cannot: the goal itself is refused.
+setup()
+flip(1000, 160, 18)
+expect(not has("not there for five minutes"), "held first, not refused")
+flip(1161, 700, 18)
+expect(has("still a new way to -3828 -832"), "pacing on after the minute: said", said[#said])
+setup()
+flip(1000, 125, 25)
+expect(has("not there for five minutes") and not has("held for a minute"), "one three levels over us on the list: refused at once", said[#said])
+expect(travel.to(obs(1130), FAR, 5) == "stuck", "and its caller is told")
+expect(travel.to(obs(1130), NEAR, 5) == "going", "another goal is not")
+expect(travel.to(obs(2400), FAR, 5) == "going", "after five minutes it may be gone to again")
+setup()
+FAR = { map = 0, x = -4865, y = -1073, z = 502 }
+flip(1000, 900, 25)
+expect(#routes > 60 and not has("not there for five minutes"), "a goal 40 yd off, maybe the step away from it: never refused", #routes .. " " .. tostring(said[#said]))
+-- A ghost keeps off nothing: Urksyn, sent round the place it had died at.
+setup()
+local list
+wb.avoid = function(l) list = l end
+memory.quest = { falls = { { map = 0, x = -4840, y = -1113, level = 23, times = 1 }, { map = 0, x = -4800, y = -1113, level = 23, times = 2 } } }
+travel.beware(obs(1000), { { -4845, -1100, 25 } })
+expect(list and #list == 4, "alive: round two places of death, an enemy, and the slope under Stormwind", list and #list)
+local o = obs(1008) o.ghost = true
+travel.beware(o, nil)
+expect(list and #list == 1 and list[1][1] == -7168, "a ghost: round that slope only", list and #list)
+travel.beware(obs(1016), nil)
+expect(list and #list >= 3, "up again: as before", list and #list)
 -- Of another shape.
 setup({ yield = 5, same_list = "x", pace = { map = 0, x = -4865, y = -1113, at = 990, xp = 0, n = 3, goals = {} } })
 expect(pcall(pace, 1000, 300), "memory of another shape: no fault")
