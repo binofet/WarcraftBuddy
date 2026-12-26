@@ -2728,6 +2728,30 @@ static void test_nav() {
              wide.points.size(), most, wide.length, tight.length);
     }
   }
+  // Two maps of one world: where the first has no whole way the second is asked, a goal neither reaches stays
+  // unreached, and `second` false leaves the first map's answer. The first here is an empty world.
+  {
+    std::string both = "/tmp/wb-selftest-maps-" + std::to_string(getpid());
+    mkdir(both.c_str(), 0700); mkdir((both + "/mmaps").c_str(), 0700);
+    std::error_code ignored;
+    std::filesystem::copy_file(std::string(dir) + "/000.mmap", both + "/mmaps/000.mmap", std::filesystem::copy_options::overwrite_existing, ignored);
+    std::filesystem::remove(both + "/mmaps-second", ignored);
+    std::filesystem::create_directory_symlink(std::filesystem::absolute(dir), both + "/mmaps-second", ignored);
+    NavMap two(both + "/mmaps", 0);
+    Vec3 a{-1545.0f, -1837.0f, 68.0f}, b{-1500.0f, -1750.0f, 68.0f};
+    NavMap::Path way;
+    CHECK(two.find_path(a, b, &way, &error) && !way.partial && way.second);
+    CHECK(!two.find_path(a, b, &way, &error, 0, nullptr, false));
+    CHECK(!two.find_path(a, {-1500.0f, -1750.0f, 900.0f}, &way, &error));
+    // In Dun Morogh the second map climbs 56 degrees, which no player can: refused, and again from memory.
+    NavMap steep(dir, 0);
+    Vec3 low{-5642.0f, -87.9f, 439.8f}, high{-5675.2f, -74.4f, 446.8f};
+    CHECK(steep.find_path(high, low, &way, &error) && !way.partial);
+    for (int again = 0; again < 2; ++again) CHECK(!two.find_path(high, low, &way, &error));
+    Vec3 on = a;
+    CHECK(two.ground(&on) && std::fabs(on.z - 68.4f) < 1.0f);
+    std::filesystem::remove_all(both, ignored);
+  }
   {  // A spot in the sealed gap beside the ramp to General Rajaxx (24 Dec 2026): no route may lead in through the wall.
     NavMap ruins(dir, 509);
     if (ruins.ok()) {

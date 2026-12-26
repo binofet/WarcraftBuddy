@@ -39,6 +39,8 @@ constexpr unsigned short kNavMagma = 0x02;   // Lava and slime polygons: never w
 constexpr unsigned short kNavSlime = 0x04;   // Molten Core's lava carries this one (read off its tiles: flag 4, area 4).
 constexpr unsigned short kNavWater = 0x08;   // Liquid polygons in these mmaps (read off a ford: flag 8, area 8).
 constexpr int kNavAreaWater = 8;
+constexpr float kPlayerSlope = 1.1918f;      // tan 50 degrees: what a player can climb.
+constexpr uint64_t kRefusedMs = 300000;
 
 // Detour is y-up: (x, y, z) there is (y, z, x) here.
 void to_detour(const Vec3& p, float* out) {
@@ -87,6 +89,11 @@ NavMap::NavMap(std::string mmaps_dir, uint32_t map_id) : dir_(std::move(mmaps_di
   filter_->setIncludeFlags(kNavGround | kNavWater);
   filter_->setExcludeFlags(static_cast<unsigned short>(~(kNavGround | kNavWater)));
   filter_->setAreaCost(kNavAreaWater, 4.0f);
+  std::string beside = dir_ + "/../mmaps-second";
+  if (access((beside + name).c_str(), R_OK) == 0) {
+    second_ = std::make_unique<NavMap>(beside, map_id_);
+    if (!second_->ok()) second_.reset();
+  }
 }
 
 NavMap::~NavMap() {
@@ -175,7 +182,7 @@ bool NavMap::ground(Vec3* p, float reach) {
     float cost = side + 2.0f * up;
     if (cost < best) best = cost, poly = around[i], dtVcopy(nearest, at);
   }
-  if (!poly) return false;
+  if (!poly) return second_ && second_->ground(p, reach);   // On a stone only the second map knows.
   float height = 0;
   if (dtStatusSucceed(ground_query_->getPolyHeight(poly, center, &height))) {
     p->z = height;
@@ -243,13 +250,76 @@ class AvoidFilter : public dtQueryFilter {
 };
 }  // namespace
 
-bool NavMap::find_path(const Vec3& from, const Vec3& goal, Path* path, std::string* error, float lane,
+bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string* error, float lane,
+                       const std::vector<Avoid>* avoid, bool second) {
+  bool found = find_here(from, to, path, error, lane, avoid);
+  if ((found && !path->partial) || path->leg || !second || !second_) return found;
+  // A goal nobody can walk to is asked for again and again, and is the dearest route there is.
+  uint64_t key = 1469598103934665603ull;
+  for (float v : {from.x, from.y, from.z, to.x, to.y, to.z})
+    key = (key ^ static_cast<uint64_t>(static_cast<uint32_t>(static_cast<int32_t>(std::floor(v / 8.0f))))) * 1099511628211ull;
+  uint64_t now = Loop::clock_ms();
+  {
+    std::lock_guard<std::mutex> hold(refused_lock_);
+    auto it = refused_.find(key);
+    if (it != refused_.end() && now < it->second) return found;
+  }
+  Path other;
+  std::string why;
+  if (second_->find_here(from, to, &other, &why, lane, avoid) && !other.partial && !second_->too_steep(other)) {
+    other.second = true;
+    *path = std::move(other);
+    error->clear();
+    return true;
+  }
+  std::lock_guard<std::mutex> hold(refused_lock_);
+  if (refused_.size() > 4096) refused_.clear();
+  refused_[key] = now + kRefusedMs;
+  return found;
+}
+
+bool NavMap::too_steep(const Path& path) {
+  std::lock_guard<std::mutex> turn(plan_lock_);
+  std::shared_lock<std::shared_mutex> reading(mesh_lock_);
+  constexpr float kStep = 0.75f, kOver = 3.0f;
+  constexpr float kSlack = 0.4f;   // The mesh knows its ground to about this.
+  struct Spot { float along, z; };
+  std::deque<Spot> behind;         // The ground of the last three yards.
+  float along = 0;
+  for (size_t i = 1; i < path.points.size(); ++i) {
+    const Vec3 &a = path.points[i - 1], &b = path.points[i];
+    float flat = std::hypot(b.x - a.x, b.y - a.y);
+    int steps = std::max(1, static_cast<int>(std::ceil(flat / kStep)));
+    for (int k = i == 1 ? 0 : 1; k <= steps; ++k) {
+      float t = static_cast<float>(k) / static_cast<float>(steps);
+      Vec3 p{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, behind.empty() ? a.z : behind.back().z};
+      float at = along + flat * t;
+      // The surface goes on from the last height we stood at, not from the straight line between two corners.
+      float center[3], on[3], height;
+      to_detour(p, center);
+      const float reach[3] = {0.4f, 3.0f, 0.4f};
+      dtPolyRef poly = 0;
+      query_->findNearestPoly(center, reach, filter_, &poly, on);
+      if (!poly) continue;
+      if (dtStatusFailed(query_->getPolyHeight(poly, center, &height))) height = on[1];
+      while (behind.size() > 1 && at - behind[1].along >= kOver) behind.pop_front();
+      if (!behind.empty() && at - behind.front().along >= kOver &&
+          std::fabs(height - behind.front().z) > (at - behind.front().along) * kPlayerSlope + kSlack)
+        return true;
+      behind.push_back({at, height});
+    }
+    along += flat;
+  }
+  return false;
+}
+
+bool NavMap::find_here(const Vec3& from, const Vec3& goal, Path* path, std::string* error, float lane,
                        const std::vector<Avoid>* avoid) {
   Vec3 to = goal;
   bool leg = false;   // The goal is further than one search spans: this call plans the first leg toward it.
   path->points.clear();
   path->length = 0;
-  path->partial = false;
+  path->partial = path->leg = path->second = false;
   if (!ok()) {
     *error = error_;
     return false;
@@ -265,7 +335,7 @@ bool NavMap::find_path(const Vec3& from, const Vec3& goal, Path* path, std::stri
     float far = std::max(std::fabs(goal.x - from.x), std::fabs(goal.y - from.y));
     float f = reach / far;
     to = {from.x + (goal.x - from.x) * f, from.y + (goal.y - from.y) * f, from.z + (goal.z - from.z) * f};
-    leg = true;
+    leg = path->leg = true;
     x0 = std::min(grid(from.x), grid(to.x)), x1 = std::max(grid(from.x), grid(to.x));
     y0 = std::min(grid(from.y), grid(to.y)), y1 = std::max(grid(from.y), grid(to.y));
   }

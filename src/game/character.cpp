@@ -1725,7 +1725,7 @@ bool Character::route_way_off(NavMap::Path* path) {
         if (!blind && (!sight(config_.nav_dir + "/..", self_.map, from, to, &known) || !known)) continue;
         NavMap::Path on;
         std::string why;
-        if (!nav->find_path(q, route_goal_, &on, &why) || on.partial || on.points.empty()) continue;
+        if (!nav->find_path(q, route_goal_, &on, &why, 0, nullptr, false) || on.partial || on.points.empty()) continue;
         WB_INFO(name(), "shut in at (%.1f %.1f %.1f): a way off%s, %.1f yd to (%.1f %.1f %.1f), %.1f down, and on from there",
                 at.x, at.y, at.z, blind ? ", back through what we were thrown through" : "", out, q.x, q.y, q.z, at.z - q.z);
         trail(at, "way off");

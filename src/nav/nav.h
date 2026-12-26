@@ -46,6 +46,8 @@ class NavMap {
     std::vector<Vec3> points;  // Game coordinates, start to end.
     float length = 0;
     bool partial = false;      // Ends at the closest reachable point.
+    bool leg = false;          // Only the first leg of a journey too long for one search.
+    bool second = false;       // Found on the second map (see find_path).
   };
   // Walkable route over ground. False with *error when either end is off
   // the mesh or the tiles are missing. Any thread; planners take turns.
@@ -55,8 +57,13 @@ class NavMap {
   // lanes do not all run the same line. 0 is the tight route.
   // `avoid`: ground inside these circles costs eight times as much, so a route
   // goes round them when a way round exists and through them when none does.
+  //
+  // Beside a map directory may lie a second one, `<mmaps_dir>/../mmaps-second`: the same world built with steeper
+  // ground allowed. A mesh built at a player's 50 degrees drops small steep stones too and shuts some paths anyone
+  // can walk (Trollbane's Tomb, 26 Dec 2026). So where this map has no whole way, the second is asked, and its way
+  // is taken when the ground along it is nowhere steeper than a player can climb. `second` false: do not ask it.
   bool find_path(const Vec3& from, const Vec3& to, Path* path, std::string* error, float lane = 0,
-                 const std::vector<Avoid>* avoid = nullptr);
+                 const std::vector<Avoid>* avoid = nullptr, bool second = true);
 
   // Sets p->z to the mesh height at (x, y), searching `reach` yards up and
   // down from the given z. False when no ground is there, when the tile
@@ -70,6 +77,10 @@ class NavMap {
   void load(const Vec3& p);
 
  private:
+  bool find_here(const Vec3& from, const Vec3& to, Path* path, std::string* error, float lane,
+                 const std::vector<Avoid>* avoid);
+  // Does the ground along a route found here rise or fall at more than a player's slope over three yards?
+  bool too_steep(const Path& path);
   bool load_tile(int gx, int gy);
   void load_around(const Vec3& p, int radius);
 
@@ -90,6 +101,9 @@ class NavMap {
     bool present;
   };
   std::unordered_map<uint32_t, Mapping> tiles_;  // Keyed by gx << 8 | gy.
+  std::unique_ptr<NavMap> second_;
+  std::mutex refused_lock_;
+  std::unordered_map<uint64_t, uint64_t> refused_;   // From here to there the second map had no way either: until when.
 };
 
 // Process-wide registry. Returns nullptr when `mmaps_dir` is empty. Any thread.

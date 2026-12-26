@@ -345,7 +345,7 @@ int main(int argc, char** argv) {
     std::string error;
     if (!nav.find_path(from, to, &path, &error)) { printf("no route: %s\n", error.c_str()); return 2; }
     const wb::Vec3& end = path.points.back();
-    printf("%s: %.1f yd, %zu points, ends at %.1f %.1f %.1f (%.1f yd from the goal)\n", path.partial ? "partial" : "ok",
+    printf("%s: %.1f yd, %zu points, ends at %.1f %.1f %.1f (%.1f yd from the goal)\n", path.partial ? "partial" : path.second ? "ok by the second map" : "ok",
            path.length, path.points.size(), end.x, end.y, end.z,
            std::sqrt((end.x - to.x) * (end.x - to.x) + (end.y - to.y) * (end.y - to.y) + (end.z - to.z) * (end.z - to.z)));
     for (const wb::Vec3& q : path.points) printf("  %.1f %.1f %.1f\n", q.x, q.y, q.z);
