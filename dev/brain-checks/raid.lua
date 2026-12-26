@@ -2655,6 +2655,16 @@ do
   expect(n == 1 and at == 12, "one opened on another day does not count for this one", n .. " " .. at)
 end
 
+-- "would sell" is answered in a town as well, and at rest.
+for _, rest in ipairs({ false, true }) do
+  follower("Malsyn", 9, {})
+  if rest then on_input("rest") end
+  wb.items = function() return {} end
+  on_input("would sell")
+  for tick = 1, 60 do memory.now = tick / 4 decide(look(tick, 9, { map = 1, x = -6818, y = 734, z = 41 })) end
+  expect(string.find(table.concat(said, "|"), "WOULD done: 0", 1, true), "asked in a town, at rest " .. tostring(rest) .. ": it answers", string.sub(table.concat(said, "|"), -200))
+end
+
 -- A shield in the bags goes on a tank, and not on a warrior who is here to strike.
 do
   local function put_on(name)

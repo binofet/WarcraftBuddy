@@ -5983,6 +5983,8 @@ function decide(obs)
   if b and obs.map == b.map and not (obs.dead or obs.ghost) and (obs.x - b.door.x) ^ 2 + (obs.y - b.door.y) ^ 2 < 120 ^ 2 then
     return through(obs, b.door, b.back)
   end
+  -- Before rest and town: the vendor stands in a town, and there the tick ends below (25 Dec 23:19).
+  if memory.spare and #foes == 0 and spare.run(obs) then return end
   if memory.resting then
     if #foes > 0 and not obs.dead then return combat.fight(obs, foes[1]) end
     return
@@ -6152,7 +6154,6 @@ function decide(obs)
     if memory.drops and gift.drop(camp.holdings(obs)) then return end
     if memory.junk and gift.junk(camp.holdings(obs)) then return end
   end
-  if memory.spare and #foes == 0 and spare.run(obs) then return gate("spare") end
   if memory.gift and #foes == 0 and gift.run(obs, grouped()) then return gate("gift") end
   if watched(obs) then return gate("watched") end
   if leading then
