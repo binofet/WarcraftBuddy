@@ -28,7 +28,7 @@ expect(C.tidy('.quit now', 'x', 120) == 'Quit now' and C.tidy('SILENT', 'x', 120
 expect(C.tidy('One two. ' + 'word ' * 40, 'x', 60) == 'One two.', 'too long: the sentences that fit')
 
 # --- the voice and the record ---
-expect(C.voice(5, 'Orc', 'Warrior') == C.voice(5, 'Orc', 'Warrior') and len({C.voice(g, 'Orc', 'Warrior') for g in range(40)}) > 30, 'a voice is the same each time, and hardly two alike')
+expect(C.voice(5, 'Orc', 'Warrior') == C.voice(5, 'Orc', 'Warrior') and len({C.voice(g, 'Orc', 'Warrior', 'dream') for g in range(40)}) > 30 and 'Dreams' not in C.voice(5, 'Orc', 'Warrior', 'quest'), 'a voice is the same each time, and hardly two alike')
 for race in ('Human', 'Dwarf', 'Gnome', 'Night Elf', 'Draenei', 'Orc', 'Troll', 'Tauren', 'Undead', 'Blood Elf'):
     expect(race.lower() in C.RACE, 'every race has a voice: ' + race)
 v, end = C.lua_value('{["a"]={[1]=2,[2]=-3.5,},["b c"]="x\\"y",["t"]=true,}', 0)

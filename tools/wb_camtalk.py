@@ -164,10 +164,12 @@ def dbc(d):
         yield struct.unpack_from('<%dI' % cols, d, 20 + r * size), lambda at: d[strings + at:d.index(b'\0', strings + at)].decode('utf-8', 'replace')
 
 
-def voice(guid, race, cls):
+def voice(guid, race, cls, spark=None):
+    """Its voice; what it loves, dreams of or dreads only with a spark that calls for it: told each time, one spoke of bridges in three lines of five."""
     r = random.Random('voice %x' % guid)
+    loves, dreams, dreads = r.choice(LOVES), r.choice(DREAMS), r.choice(DREADS)
     return ' '.join((RACE.get(race.lower(), ''), CLASS.get(cls.lower(), ''), r.choice(MANNER),
-                     'Loves %s. Dreams %s. Dreads %s. (These colour the talk; do not name them every time.)' % (r.choice(LOVES), r.choice(DREAMS), r.choice(DREADS)))).strip()
+                     {'opinion': 'Loves %s.', 'dream': 'Dreams %s.', 'body': 'Dreads %s.'}.get(spark, '%.0s') % {'opinion': loves, 'dream': dreams}.get(spark, dreads))).strip()
 
 
 def tidy(raw, name, limit):
@@ -411,7 +413,7 @@ class Mind:
                  'No numbers in figures unless a fact gives them, and rarely then.\n'
                  'Ordinary spelling, no written accent. Anybody may overhear: nothing crude, cruel or about anybody\'s body, sex, faith or the politics of the real world. Never leave the world: no players, games, cameras or machines. '
                  'Just the spoken words: no quotation marks, no stage directions, no name in front.'
-                 % (self.name, level, c['race'], c['class'], voice(self.guid, c['race'], c['class']), ' Wears %s.' % worn[level >= 40] if worn else '', how, limit))
+                 % (self.name, level, c['race'], c['class'], voice(self.guid, c['race'], c['class'], spark), ' Wears %s.' % worn[level >= 40] if worn else '', how, limit))
         facts = [w for w in self.facts] + (life if spark == 'life' else [])
         user = 'How things are:\n%s\n' % '\n'.join('- ' + f for f in facts)
         if news:
