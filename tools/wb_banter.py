@@ -259,12 +259,13 @@ def invented(text, facts, spells, loot, names=(), sexes=None):
         return 'a deed not given (%s)' % m[1].lower()
     flat = ' '.join(spells).lower().replace(' ', '').replace("'", '')
     for m in re.finditer(r"\b([a-z]{3,})([ -]?)(%s)s?\b" % SPELLISH, text.lower()):
-        if m[2] and m[1] in PLAIN:                   # "good shot", "that storm": plain speech, not a name
+        if m[2] and (m[1] in PLAIN or m[1] in ('you', 'they', 'who', 'can', 'will', 'not', 'let', 'might', 'should', 'could', 'would', 'did', 'does', 'then')):   # "before you strike a pose"; "good shot", "that storm": plain speech, not a name
             continue
         if m[1] + m[3] not in flat:
             return 'a spell not in the speaker\'s book (%s)' % m[0]
     # A name in the middle of a sentence that the facts, the party and the speaker's spells do not hold: a pet, a place, a foe.
     held = set(re.findall(r"[a-z']+", (facts + ' ' + ' '.join(spells) + ' ' + ' '.join(names)).lower()))
+    held |= {w + 's' for w in held} | {w + 'es' for w in held} | {w[:-1] + 'ies' for w in held if w.endswith('y')}   # "Sea Witches", of a Sea Witch
     for m in re.finditer(r"(?<![.!?] )(?<!^)\b([A-Z][a-z]{3,})(?:'s)?\b", text):
         if m[1].lower() not in held and m[1].lower() not in PLAIN and m[1] not in ('Light', 'Horde', 'Alliance', 'Azeroth', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'):
             return 'a name not given (%s)' % m[1]
