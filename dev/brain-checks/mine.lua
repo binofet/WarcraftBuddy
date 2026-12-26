@@ -79,6 +79,16 @@ w.cat = 3
 run(300)
 expect(#w.used == 1 and not w.cat and said("mined, 1 so far"), "a druid or a shaman leaves its shape first", table.concat(w.said, "; "))
 expect(not said("to where it grows"), "where the vein stood is not looked at once more", table.concat(w.said, "; "))
+fresh({ veins = { { guid = "a", x = 80, y = 0 } } })
+run(8)
+w.x = -30                                                  -- the way led back a little: 110 yd, out of its sight
+run(300)
+expect(w.used[1] == "a", "out of sight on the way: gone on to all the same", table.concat(w.said, "; "))
+fresh({ veins = { { guid = "a", x = 80, y = 0 } } })
+run(8)
+w.veins = {}
+run(200)
+expect(said("gone") and #w.used == 0, "taken by another: seen from nearer by, and given up", table.concat(w.said, "; "))
 fresh({ spawns = { { x = 60, y = 0, z = 0 } } })
 expect(run(300) == 0, "no vein in sight: no round is begun", w.said[1])
 fresh({ veins = { { guid = "a", x = 60, y = 0, name = "Tin Vein", entry = 1732 } } })
