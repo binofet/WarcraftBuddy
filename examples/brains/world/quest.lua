@@ -1646,6 +1646,30 @@ local function ender_spot(obs, ids, x, y)
   return best
 end
 
+-- Whether somebody takes a finished quest at a point: nobody when its takers are
+-- listed and none stands within 600 yd of it (they are on another map; the
+-- quest's own point is then often where it was given), unless we have seen one
+-- there. Asked before a trip of over TRIP_FROM already; nearer than that Dunzin
+-- walked from Ratchet to Sen'jin and back, a quarter of an hour, for a quest
+-- taken in the Undercity (25 Dec). The answer does not change: kept.
+local taken_at, taken_n = {}, 0
+local function takers_at(obs, id, x, y)
+  for _, g in pairs(store().givers) do
+    if g.mark == "reward" and g.map == obs.map and (g.x - x) ^ 2 + (g.y - y) ^ 2 < 100 ^ 2 then return true end
+  end
+  local key = id .. ":" .. obs.map .. ":" .. math.floor(x / 20) .. ":" .. math.floor(y / 20)
+  local known = taken_at[key]
+  if known == nil then
+    local listed = false
+    for _, who in ipairs(wb.quest_givers and wb.quest_givers(id) or {}) do if who.ender then listed = true end end
+    known = not listed or ender_spot(obs, { id }, x, y) ~= nil
+    if taken_n >= 256 then taken_at, taken_n = {}, 0 end
+    taken_at[key], taken_n = known, taken_n + 1
+  end
+  return known
+end
+local BY = 300             -- yards: so near it is looked at all the same
+
 -- A finished quest whose way ends right under or over its taker, on another
 -- level: "no", else "yes", or nil while the way is planned. Quest 343: from
 -- Stormwind's trade district the way runs 2,284 yards through a level under the
@@ -1872,6 +1896,10 @@ local function round(obs, go)
       if shut(x, y, quest.complete) then return nil end
       local key = (quest.complete and "e" or "d") .. quest.id .. ":" .. math.floor(x / 15) .. ":" .. math.floor(y / 15)
       if q.been[key] and obs.tick < q.been[key] then return nil end
+      if quest.complete then
+        local d2 = (x - obs.x) ^ 2 + (y - obs.y) ^ 2
+        if d2 > BY ^ 2 and d2 <= TRIP_FROM ^ 2 and not takers_at(obs, quest.id, x, y) then return nil end      -- (farther: judged, and said, below)
+      end
       return key
     end
     for _, quest in ipairs(obs.quests) do
