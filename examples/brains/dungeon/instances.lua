@@ -555,12 +555,15 @@ M.instances.scholo = {
 -- it lands at 3593 -3646 before the locked Service Entrance Gate.) No way out
 -- is known on this side; the one listed, 2221, is behind the service gate. Left out: Hearthsinger
 -- Forresten, Skul and Stonespine (rare), Balzaphon (event).
--- No way out of the living side is known: `exit` below is the service gate's
--- (trigger 2221), so a finished run may stall on its way there.
+-- The way out is by the hearthstone, from anywhere: the only door out is the
+-- service gate's (trigger 2221, `exit` below), through the undead streets
+-- nobody has cleared. (Hoxdan's five, 2026-12-26 00:53: six bosses down and
+-- nobody dead, then eight on the tank on the 590 yards to it.)
 M.instances.strat = {
   levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Stratholme", map = 329,
   outside = { map = 0, door = { x = 3392.5, y = -3396.8, z = 143.1 }, meet = { x = 3370.0, y = -3387.0, z = 144.2 }, unchecked = true },
+  hearth_out = { above = -1000 },
   exit = { x = 3584.8, y = -3632.1, z = 142.1 },
   stops = {
     { boss = 10516, name = "The Unforgiven", x = 3706.8, y = -3413.0, z = 132.1 },

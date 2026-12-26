@@ -23,8 +23,8 @@ local function scene(z, ticks, opt)
     spawns = function() return {} end }, { __index = function() return none end })
   memory = { shop = false }
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
-  on_input("instance wc")
-  local wc = include("instances").instances.wc
+  on_input("instance " .. (opt.key or "wc"))
+  local wc = include("instances").instances[opt.key or "wc"]
   local down = {}
   for _, s in ipairs(wc.stops) do if s.boss then down[s.boss] = true end end
   memory.shop, memory.woke, memory.inside = false, "used", true
@@ -66,6 +66,10 @@ expect(#used == 0 and moves > 0, "no hearthstone: the walk as before", #used .. 
 -- 6. A value of another shape in memory: no error, the stone.
 scene(-47.4, 40, { memory = { hearth = { at = "x" } } })
 expect(#used == 1, "memory of another shape: as fresh", #used)
+-- 6b. Stratholme's main gate: the only door out is through the undead side
+-- (Hoxdan's five, 2026-12-26 00:53): the stone, from street level too.
+scene(136.8, 40, { key = "strat", map = 329 })
+expect(#used == 1 and moves == 0 and has("out by the hearthstone"), "Stratholme, the main gate done: out by the hearthstone", #used .. " used, " .. moves .. " moves")
 -- 7. A member the stone took to another continent, the leader there too and still saying
 -- leave: no walk to the exit's numbers there, said once.
 scene(57, 120, { member = true, map = 0, refuse = true })
