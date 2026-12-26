@@ -87,6 +87,36 @@ memory.chore = { name = "the lever of Broggok's cells", begun = "x", tries = {},
 local ok, err = pcall(lever, 40, true, false)
 expect(ok and #used >= 1, "memory of another shape: no error, pressed", err)
 
+-- Three guards who walk by the lever every 62 seconds, fourteen yards off
+-- (2026-12-25 17:45:40: pressed between two of their rounds, all five dead).
+local function walked_by(from, way, shape)
+  memory.rounds = {}
+  for i = 1, 3 do
+    local g = "f1300044da00008" .. i
+    memory.rounds[g] = { x = 480, y = 91, tick = from, name = "Laughing Skull Legionnaire", way = { { x = 480, y = 91, tick = from }, { x = way, y = 69, tick = from - 40 } } }
+  end
+  if shape then memory.rounds = shape end
+end
+leader_at_lever()
+walked_by(t, 453)
+lever(200, true, false)
+expect(#used == 0 and memory.stop == 2 and has("walks past the lever of Broggok's cells"), "a patrol passes the lever: not pressed, said", #used .. " " .. table.concat(said, " | "))
+memory.rounds = {}   -- they came and fell
+lever(60, true, false)
+expect(#used >= 1, "the patrol down: pressed", #used)
+leader_at_lever()
+walked_by(t, 453)
+for _ = 1, 5 do lever(120, true, false) for _, r in pairs(memory.rounds) do r.tick = t r.way[2].tick = t end end
+expect(#used >= 1, "two minutes and they do not come: pressed all the same", #used)
+leader_at_lever()
+walked_by(t, 420)
+lever(60, true, false)
+expect(#used >= 1, "a patrol that keeps farther off: pressed", #used)
+leader_at_lever()
+walked_by(t, 453, { a = 5, b = { x = 1 }, c = { x = 456, y = 56, tick = t, way = { 7, { x = "n" } } } })
+ok, err = pcall(lever, 60, true, false)
+expect(ok and #used >= 1, "rounds of another shape: no error, pressed", err)
+
 -- Keli'dan at 0 0, we `gap` yards off, the aura on him or not.
 local function burst(me, gap, on)
   start(NAMES[me])

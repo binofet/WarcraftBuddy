@@ -82,4 +82,16 @@ function M.wait(obs, pack, say)
   return true
 end
 
+-- One that walks a beat, alive, seen within `yards` of `place` in the last two
+-- minutes: its record, or nil.
+function M.passes(obs, place, yards)
+  for _, r in pairs(log_of()) do
+    if whole(r) and obs.tick >= r.tick and obs.tick - r.tick <= KEEP then
+      for _, p in ipairs(r.way) do
+        if type(p) == "table" and type(p.x) == "number" and type(p.y) == "number" and gap(p, place) <= yards then return r end
+      end
+    end
+  end
+end
+
 return M
