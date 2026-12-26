@@ -84,13 +84,16 @@ local side = {
 include("ride").stones = side.hubs     -- way points to a tower beyond one route
 include("errands").family = { "Dundan", "Dunmir", "Duntok", "Dunsyn", "Dunbel", "Dungor", "Dunzin", "Dunfay", "Dunnus", "Dunhil" }
 
-function on_invite(name) include("band").invited(name) end
+-- A dungeon with four more of ours, called together by company.lua: while a run is on
+-- the character is the party's (dungeon/chance.lua), as in alliance.lua.
+local chance = include("dungeon/chance")
+function on_invite(name) if chance.invite(name) then return end include("band").invited(name) end
 -- A call for help when players attack one of us, and an answer to another's
 -- (rally.lua, as the residents have it: 44 calls in the hour they killed
 -- ours thirteen times, two or three coming to each).
 local rally = include("rally")
 -- A mage's "water yes" too: unheard, each asker waited twenty seconds and went to a vendor (25 Dec).
-function on_message(peer, text) if rally.heard(peer, text) or include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
+function on_message(peer, text) if chance.message(peer, text) then return end if rally.heard(peer, text) or include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
 
 local lineage, birth = include("lineage"), include("birth")
 lineage.every = 10                      -- minutes between writes of a life's record: there are 1,500 of us
@@ -98,6 +101,7 @@ lineage.every = 10                      -- minutes between writes of a life's re
 function decide(obs)
   lineage.step(obs)                     -- The life's record (Tirion): counts only, changes nothing.
   memory.shown = obs                      -- for the "errands" input
+  if not memory.resting and chance.on() then chance.tick(obs) return end      -- the whole tick is the dungeon party's
   -- Emotes (Jaina's emotes.lua, #669; the owner asked for them): once a tick, before
   -- any return. It never takes the tick and does nothing without wb.emote.
   include("emotes").tick(obs)
