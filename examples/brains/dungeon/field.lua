@@ -387,6 +387,9 @@ function M.walled(obs, unit, ours)
   return out
 end
 
+-- Ask again at once: the answer was given from another place.
+function M.reask(unit) walled[unit.guid] = nil end
+
 -- The length of the full way to a unit, as walled() last had it; nil with
 -- no full way, or none asked yet.
 function M.way(unit)
