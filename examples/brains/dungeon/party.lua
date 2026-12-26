@@ -1276,7 +1276,10 @@ local function release_word(obs)
   end
   for peer, h in pairs(memory.heard or {}) do
     local other = type(h) == "table" and h.dead and h.map and h.map ~= obs.map
-    local far_off = type(h) == "table" and h.dead and not other and not party.escort and (off[peer] or 0) > 500
+    -- Inside, at any distance, by the shorter rule below (dg3h, Blackfathom,
+    -- 2026-12-26 03:39:25 to 03:43:29: the mage dead 646 yards in, four well
+    -- at the door, four minutes waited where 457 yards had been one).
+    local far_off = type(h) == "table" and h.dead and not other and not party.escort and (off[peer] or 0) > 500 and not (here and h.map == here.map)
     -- Inside, a hundred yards and one minute out of a fight: the raise is
     -- begun only on a body in sight, and the leader waits for the dead one.
     -- (dg5h, the Blood Furnace, 2026-12-25 18:52:44: four well at the door,
@@ -7563,6 +7566,13 @@ function follow(obs, foes, role)
     local mine = orders
     if st and type(st.map) == "number" and st.map ~= obs.map then mine = { unit = leader } end
     if not member_fight(obs, foes, role, mine) then return end
+  end
+  -- Tank and healer gone, some of us left: not where the fight ended (refuge.lua).
+  -- Not one of us who can raise: that comes first.
+  if not party.escort and not party.raid and role ~= "healer" and not raise.can(obs.class) then
+    local healer
+    for name, h in pairs(memory.heard or {}) do if type(h) == "table" and h.role == "healer" then healer = name end end
+    if include("refuge").step(obs, here, party[1], healer, foes, function(q) go(obs, q, "to dry, clear ground") end, say) then return end
   end
   if role == "healer" and (orders.phase == "pull" or orders.phase == "shoot") and
      (mend.shape(obs) or mend.run(obs, leader and leader.guid, true) or obs.class ~= 11 and

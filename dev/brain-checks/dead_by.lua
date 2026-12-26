@@ -117,6 +117,9 @@ expect(n == 1 and has("degdan dead 457 yards off for a minute, too far to come t
        n .. " | " .. table.concat(said, " | "))
 scene({ healer = true, who = "Degmir", map = IN, off = 457, ticks = 200 })
 expect(not told_has("degdan: release"), "inside, under a minute of it: no word", table.concat(told, " | "))
+-- And at 646 yards the same minute, not four (dg3h, Blackfathom, 2026-12-26 03:39:25).
+scene({ healer = true, who = "Degmir", map = IN, off = 646, ticks = 300 })
+expect(told_has("degdan: release") and has("degdan dead 646 yards off for a minute"), "inside, dead 646 yards off: a minute as well", table.concat(said, " | "))
 scene({ healer = true, who = "Degmir", map = IN, off = 60, ticks = 600 })
 expect(not told_has("degdan: release"), "inside, sixty yards off: the raiser goes", table.concat(told, " | "))
 scene({ healer = true, who = "Degmir", map = IN, off = 457, ticks = 600, fight = true })
