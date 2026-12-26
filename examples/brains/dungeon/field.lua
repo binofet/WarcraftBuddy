@@ -169,12 +169,12 @@ function M.spinning(obs, foes)
 end
 
 -- One that such an aura of its own holds in its place (aura 26, a root) for the
--- aura's own time.
+-- aura's own time; and the fact.
 function M.held(obs, foes)
   for _, u in ipairs(foes or {}) do
     for _, a in ipairs(auras_of(u)) do
       local s = type(a) == "table" and type(a.spell) == "number" and spin_of(a.spell)
-      if s and s.lasts and s.holds then return u end
+      if s and s.lasts and s.holds then return u, s end
     end
   end
 end
