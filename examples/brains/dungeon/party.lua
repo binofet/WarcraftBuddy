@@ -5827,9 +5827,14 @@ local function clear(obs, foes, goal)
   -- Stepping back after being stuck: ten seconds to a place behind us, then the way is planned afresh.
   local u = memory.unstick
   if type(u) == "table" then
-    if type(u.to) == "table" and type(u.tick) == "number" and obs.tick >= u.tick and obs.tick - u.tick < 40 and not near(obs, u.to, 3) then
+    if type(u.to) == "table" and type(u.tick) == "number" and obs.tick >= u.tick and obs.tick - u.tick < (u.shore and 240 or 40) and not near(obs, u.to, u.shore and 2 or 3) then
       set_phase(obs, "walk")
-      return go(obs, u.to, "unstick")
+      return go(obs, u.to, u.shore and "to the other water" or "unstick")
+    end
+    -- At the other water: a way by it is looked for at once.
+    if u.shore and type(u.to) == "table" and near(obs, u.to, 4) then
+      if obs.moving then wb.stop() end
+      memory.nearing = { stop = memory.stop, still = 0, shore = true }
     end
     memory.unstick = nil
   end
@@ -5845,6 +5850,7 @@ local function clear(obs, foes, goal)
   end
   w.last = obs.tick
   if nearer(w, obs, stop) then w.still = 0 else w.still = w.still + 1 end
+  if w.shore then w.still, w.shore = 121, nil end
   -- A stop across water, on ground the way on foot does not reach (Lady
   -- Sarevess on her shore across the lake: dgh BFD 2026-12-24 04:01, 07:14 and
   -- 08:09, "no nearer ... 147 yards", the leader standing at the edge and sent
@@ -5918,7 +5924,19 @@ local function clear(obs, foes, goal)
                              run = memory.run and memory.run.n, route = route, at = 1 }
           set_phase(obs, "walk")
           return go(obs, route[1], "across the water")
-        elseif f and f.flood_said ~= true then
+        end
+        -- Not this water: once a stop and run, the other we came past (shore.lua).
+        local once = string.format("%s:%d", tostring(memory.run and memory.run.n), memory.stop)
+        local other = f and memory.other_shore ~= once and include("shore").other(obs, f)
+        if other then
+          memory.other_shore = once
+          memory.unstick = { tick = obs.tick, to = other, shore = true }
+          say(obs, string.format("no water way to %s from here, %d cells flooded: back %.0f yards to the other water, by %.0f %.0f", stop.name or "stop",
+                                 f.n or 0, field.gap(obs, other), other.x, other.y))
+          set_phase(obs, "walk")
+          return go(obs, other, "to the other water")
+        end
+        if f and f.flood_said ~= true then
           f.flood_said = true
           say(obs, string.format("no water way nearer to %s: %d cells flooded (%d asked)", stop.name or "stop", f.n or 0, f.asked or 0))
         end
