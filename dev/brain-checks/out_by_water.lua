@@ -13,6 +13,7 @@ local none = function() end
 -- The door of Blackfathom, -149 121. The lake: x -400 to -310, y 250 to 340.
 -- East of it the island we stand on; its shores have no way. West of x -385
 -- the ground has one. A wall between us and the door for every straight swim.
+local FAR = false   -- the island can be walked on
 local WHOLE, SLOW, ASHORE = true, false, false   -- ASHORE: once on the far shore, the walk goes all the way
 local function wet(x, y) return x > -400 and x < -310 and y > 250 and y < 340 end
 local function base()
@@ -23,7 +24,11 @@ local function base()
     spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
     spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end, cooldown = function() return 0 end,
     mounted = function() return false end, approach = function() return true end, sight = function() return true end,
-    path = function(x, y) if at.x < -385 or ASHORE then return { length = 400, partial = false, points = { { x, y, -40 } } } end
+    path = function(x, y) if FAR and at.x > -310 then
+        local e = math.max(x, -309)
+        return { length = 60, partial = e ~= x, points = { { at.x, at.y, at.z }, { e, y, -55 } } }   -- the island is walked on
+      end
+      if at.x < -385 or ASHORE then return { length = 400, partial = false, points = { { x, y, -40 } } } end
       return { length = 0, partial = true, points = { { at.x, at.y, at.z } } } end,
     path_from = function(x, y)
       local k = x .. ":" .. y
@@ -33,7 +38,7 @@ local function base()
     water = function(x, y, z) if wet(x, y) and z < -55.5 then return 9, -56, -65 end end,
     swimming = function() return wet(at.x, at.y) end,
     swim_to = function(x, y, z) if not wet(x, y) then return false, "not swimming: a wall is in the way" end to = { x = x, y = y } return true end,
-    move_to = function(x, y) ASHORE = ASHORE or at.x < -385 if ASHORE then to = { x = x, y = y } end return true end,
+    move_to = function(x, y) if FAR and at.x > -310 and x >= -310 and y > 200 then to = { x = x, y = y } return true end ASHORE = ASHORE or at.x < -385 if ASHORE then to = { x = x, y = y } end return true end,
   }
   wb = setmetatable(t, { __index = function() return none end })
   for k in pairs(inc) do inc[k] = nil end
@@ -90,6 +95,17 @@ WHOLE = true
 base()
 t = play(900, function(k) if k == 60 then memory.ashore = { tick = "x", route = 7 } end end)
 expect(type(t) == "number", "memory of another shape: no error, begun afresh", tostring(t))
+
+-- The water fifty yards off, and no crumb of our trail by it.
+FAR = true base() at = { x = -262, y = 299, z = -55 }
+wb.path = (function(was) return function(x, y, z) if y < 200 and at.x > -385 and not ASHORE then return { length = 0, partial = true, points = { { at.x, at.y, at.z } } } end return was(x, y, z) end end)(wb.path)
+t = play(1400)
+expect(type(t) == "number" and has("yards to other water"), "the lake fifty yards off: walked to, then across", tostring(t) .. ": " .. at.x .. " " .. at.y .. " | " .. table.concat(said, " | "))
+base() at = { x = -100, y = 299, z = -55 }
+wb.path = function() return { length = 0, partial = true, points = { { at.x, at.y, at.z } } } end
+t = play(600)
+expect(t == nil and has("no deep water by us"), "none within ninety yards: said", said[#said])
+FAR = false
 
 base() at = { x = -390, y = 230, z = -55 }
 t = play(120)
