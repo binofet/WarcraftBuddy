@@ -41,10 +41,20 @@ local function walk(obs, place, within)
   return state
 end
 
--- To a seller for honor (honor.lua): as any long walk of our own, and not into ground that kills us.
-local HONOR = { walk = walk, free = errands.free, shut = function(obs, place)
-  return quest.deadly(obs, place) or travel.hot(obs, place.map, place.x, place.y)
-end }
+-- To a seller for honor (honor.lua): as any long walk of our own, not on a trip of another kind,
+-- and not into ground that kills us. A leave from our town on (resident.lua): not begun, and
+-- one begun is dropped, lest it draw us back.
+local function on_leave(obs)
+  local L = store().leave
+  return type(L) == "table" and type(L.till) == "number" and obs.tick < L.till
+end
+M.honor = { walk = walk,
+  free = function(obs)
+    return errands.free(obs) and not (memory.mount and memory.mount.trip) and not (memory.quest and memory.quest.trip)
+  end,
+  shut = function(obs, place)
+    return on_leave(obs) or quest.deadly(obs, place) or travel.hot(obs, place.map, place.x, place.y)
+  end }
 
 -- ---------------------------------------------------------------- death
 
@@ -2248,7 +2258,7 @@ local function live(obs, side)
   local first = mount.nearly(obs)
   if first and mount.step(obs, walk) then return "errand" end      -- before the money goes to a class trainer beside ours
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
-  if honor.step(obs, HONOR) then return "errand" end      -- what battlegrounds earned, spent on gear
+  if honor.step(obs, M.honor) then return "errand" end      -- what battlegrounds earned, spent on gear
   if not first and mount.step(obs, walk) then return "errand" end      -- riding and a mount of our own
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
