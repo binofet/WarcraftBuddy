@@ -48,7 +48,7 @@ local function scene(name, class, foe_x, foe_hp, lead_x, foe_on)
                 items = worn_bow and { { guid = "w", entry = 19561, worn = true, slot = 17, inventory_type = 15, count = 1 } } or {}, units = {}, party = {}, errands = {}, presses = {}, auras = {},
                 objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
     o.units[1] = { guid = FOE, entry = 7849, name = "Mobile Alert System", hostile = true, dead = false, is_player = false,
-                   health = foe_hp, max_health = 1000, x = foe_x, y = 0, z = 0, distance = foe_x - 2, unit_flags = 0, target = foe_on,
+                   health = foe_hp, max_health = whole or 1000, x = foe_x, y = 0, z = 0, distance = foe_x - 2, unit_flags = 0, target = foe_on,
                    targeting_me = false, moving = false }
     o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = lead_x, y = 0, z = 0, distance = math.abs(lead_x - 2),
                    health = 900, max_health = 900 }
@@ -131,4 +131,14 @@ expect(not has("not after"), "the tank dead: the rogue goes after what is left",
 scene("Degzan", 8, 35, 100, 20, OTHER)
 expect(not has("not after"), "the tank dead: the mage too", table.concat(said, " | "))
 tank_dead = nil
+-- One that summons and has next to no health, twenty yards from the tank: ours
+-- who shoot take it though the tank has another (frail.lua; dg4a, 04:09:39).
+beside = "F130000600000042"
+whole = 98
+scene("Degzan", 8, 20, 98)
+expect(has("we who shoot take it"), "98 health, 19 yards from the tank: the mage takes it", table.concat(said, " | "))
+whole = nil
+scene("Degzan", 8, 20, 1000)
+expect(not has("we who shoot take it"), "one of common health as near: the tank's, as before", table.concat(said, " | "))
+beside = nil
 if bad > 0 then error(bad .. " wrong") end
