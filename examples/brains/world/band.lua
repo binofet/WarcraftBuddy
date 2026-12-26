@@ -59,7 +59,15 @@ local function useful(obs, level)
   return math.abs(level - obs.level) <= 3
 end
 
+-- An invitation from before this policy was loaded was answered by nobody, and while the
+-- server holds it every later one is refused as "in a group already" (Laxbel, 26 Dec, 07:52
+-- to 08:05: 262 refusals). In no group at our first look: whatever it holds is declined.
+local looked = false
 function M.step(obs)
+  if not looked then
+    looked = true
+    if #(obs.party or {}) == 0 then wb.decline_invite() end
+  end
   if obs.tick % 8 ~= 0 or obs.dead or obs.ghost or company.on() then return end
   local b = store()
   if #obs.party > 0 then

@@ -297,6 +297,23 @@ local places = false
 for _, t in ipairs(l[1].said) do places = places or t:find("8 free places, 8 before", 1, true) ~= nil or t:find("%d+ free places, %d+ before") ~= nil end
 expect(places, "and with how many free places, now and before")
 expect(#runs == 5, "and no second run at once", #runs)
+-- Out with fuller bags than before: by the hearthstone to the inn where they met, once.
+local function comes_out(free, bound, x, y)
+  local l = deadmines()
+  local c = l[2]
+  local used, casting = {}, false
+  c.inc.travel = setmetatable({ home = function(_, why) used[#used + 1] = why casting = true return true end,
+                                homing = function() local was = casting casting = false return was end }, { __index = include("travel") })
+  c.wb.home = function() return bound and 0 or 1, -10653, 1167 end
+  c.x, c.y, c.free = x or -11208, y or 1672, free
+  run(100)
+  return used, c
+end
+local used, c = comes_out(2, true)
+expect(#used == 1 and used[1]:find("2 places free", 1, true), "back with full bags: the hearthstone, once", #used .. " " .. say(c))
+expect(#comes_out(9, true) == 0, "no fuller than before: on foot")
+expect(#comes_out(2, false) == 0, "bound somewhere else: no")
+expect(#comes_out(2, true, -10653, 1167) == 0, "out where they met, as at Ragefire: no")
 for _, case in ipairs({ { "no shield", function(l) l[2].noshield = true end }, { "no Taunt", function(l) l[2].notaunt = true end },
                         { "a mage without water", function(l) l[3].dry = true end }, { "a paladin is no tank", function(l) l[2].class = 2 end },
                         { "no priest", function(l) l[1].class = 7 l[1].holds = true end }, { "four only", function(l) l[5].gone = true end },
