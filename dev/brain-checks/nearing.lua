@@ -105,6 +105,22 @@ gave = walk(700, function(tick)
 end)
 expect(not gave, "a new leg, the route left long again, ground covered: walked on", has("no nearer") or "")
 
+-- 2a2. Out and back beside itself (the way from Lord Cobrahn to Lord Pythas,
+--      2026-12-26 07:05:59): 280 yards out, 280 back thirty yards aside, each
+--      leg's route left the same: walked on.
+gave = walk(330, function(tick)
+  if tick <= 160 then return -181 + 1.75 * tick, 2233, 300, true end
+  return 99 - 1.75 * (tick - 160), 2263, 300, true
+end)
+expect(not gave, "out and back beside itself: new ground, walked on", has("no nearer") or "")
+-- ... and the same loop walked for ever is pacing too: given up.
+gave = walk(1400, function(tick)
+  local t = tick % 320
+  if t <= 160 then return -181 + 1.75 * t, 2233, 300, true end
+  return 99 - 1.75 * (t - 160), 2263, 300, true
+end)
+expect(gave and gave > 330 and gave < 520, "the same loop a second time: given up", gave)
+
 -- 2b. A fight between (dga Gnomeregan 02:22:22, Thermaplugg given up one
 --     second after a long rest): close in to 36 yards of route, then 300
 --     ticks of something else, then on from 90 yards of route the fight left

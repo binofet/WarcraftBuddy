@@ -54,6 +54,28 @@ expect(not pcall(on_input, "party Tanko Healo Mago Lokko Roga bfd"), "a door nob
 start("Ragdan", "dungeon") party()
 expect(not pcall(on_input, FIVE), "our own seven keep their list")
 
+-- an invitation the server holds from before the policy ran (Laxbel, 2026-12-26 07:52:51)
+do
+  local function declines(name, mates)
+    store = nil
+    start(name, "dungeon") party()
+    local n = 0
+    wb.decline_invite = function() n = n + 1 end
+    on_input(FIVE)
+    for t = 400, 480 do local o = obs_at(100, 1, mates) o.tick, o.time = t, t / 4 decide(o) end
+    return n
+  end
+  local n = declines("Healo")
+  expect(n >= 1 and n <= 3, "in no group: what the server may hold is declined, not every tick", n)
+  n = declines("Healo", { "Tanko" })
+  expect(n == 0, "in the group: nothing declined", n)
+  n = declines("Tanko")
+  expect(n == 0, "the leader: nothing declined", n)
+end
+store = { bars = 1 }
+start("Tanko", "dungeon") party()
+on_input(FIVE)
+
 -- a restart: memory gone, the store there
 start("Tanko", "dungeon") party()
 expect(memory.instance == "wc" and memory.chance and memory.chance.names[1] == "tanko", "taken up from what is kept")
