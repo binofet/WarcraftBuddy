@@ -470,6 +470,14 @@ function M.taken(obs, mail)
     keep(s)
     return
   end
+  local lot = auction_of(s.lots, mail, SOLD, EXPIRED, CANCELLED)
+  if lot then
+    local l = table.remove(s.lots, lot)
+    if l.price and not l.told then M.own.fared(s, l, (mail.money or 0) == 0) end
+    wb.log(string.format("market: %d %s: %s", l.count or 1, name_of(l.entry), (mail.money or 0) > 0 and mail.money .. "c came for it" or "back in the bags"))
+    keep(s)
+    return
+  end
   local o, n = M.ours(mail)
   if not o then return end
   wb.log(string.format("supply: got %d %s from %s for %dc, %.0f minutes after the order", n, name_of(o.entry), o.seller, mail.cod, (obs.time - o.at) / 60))
@@ -492,10 +500,13 @@ function M.collect(obs, within, go)
     local due = false
     for _, o in ipairs(s.orders) do if o.stage == "sent" then due = true end end
     if #s.bought > 0 then due = true end
+    -- A lot of our own that sold or came back (the artisans fetch theirs on their own round: deliver).
+    local told = false
+    for _, l in ipairs(not s.selling and s.lots or {}) do if l.told then due, told = true, true end end
     if not due or (s.look_again and obs.time < s.look_again and s.look_again - obs.time < HOUR) then return false end
     -- No walk for a parcel the purse cannot pay: a healer went 640 yd to a box with 196c for one she could
     -- not take, and again a quarter of an hour later (Bolvar, 25 Dec). What was won at auction is paid already.
-    local payable = #s.bought > 0
+    local payable = #s.bought > 0 or told
     for _, o in ipairs(s.orders) do
       if o.stage == "sent" and (o.count or 0) * (o.price or 0) <= (obs.money or 0) then payable = true end
     end
@@ -535,7 +546,7 @@ function M.collect(obs, within, go)
   end
   if stage == "done" then
     for _, m in ipairs(wb.mail() or {}) do
-      if (M.ours(m) or auction_of(s.bought, m, WON)) and #(m.items or {}) <= obs.free_slots and m.cod <= (obs.money or 0) then
+      if (M.ours(m) or auction_of(s.bought, m, WON) or not s.selling and auction_of(s.lots, m, SOLD, EXPIRED, CANCELLED)) and #(m.items or {}) <= obs.free_slots and m.cod <= (obs.money or 0) then
         local ok, id = wb.mail_take(box, m.id)
         return ask(obs, s, "take", ok, id, { mail = m, purse = obs.money or 0 })
       end

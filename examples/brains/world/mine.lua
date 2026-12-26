@@ -1,0 +1,237 @@
+-- Mining for whoever learnt it (trades.lua: the lesson and the pick). A vein in sight is gone to, and from there the
+-- next places where ore grows, as long as each is near the last; what was mined is put up at an auction house we come by.
+--
+--   mine.step(obs)   -- true when it used the tick (gather.lua, out of a fight)
+--
+-- memory.mine = { tried = { [guid or place] = tick }, vein, round, held, mined }
+
+local travel = include("travel")
+local M = {}
+
+local MINING, SICK = 186, 15007
+-- The skill each asks, and the entries it stands in the world by. The name is the server's word for it, so it decides.
+local VEINS = {
+  ["Copper Vein"] = { 1, 1731, 3763, 2055 }, ["Tin Vein"] = { 65, 1732, 3764, 2054 }, ["Silver Vein"] = { 75, 1733 },
+  ["Iron Deposit"] = { 125, 1735 }, ["Gold Vein"] = { 155, 1734 }, ["Mithril Deposit"] = { 175, 2040 },
+  ["Truesilver Deposit"] = { 230, 2047 }, ["Small Thorium Vein"] = { 245, 324 }, ["Rich Thorium Vein"] = { 275, 175404 },
+}
+M.VEINS = VEINS
+local REACH = 4                     -- yards to stand from a vein
+local GUARDED = 20                  -- yards: what is hostile this near a vein comes for whoever mines it
+local AGAIN = 2400                  -- ticks: what gave nothing is left alone, as artisan.lua leaves a bare place
+local NEXT = 230                    -- yards on foot in the 33 s a camera needs to come (the median of 34, 26 Dec)
+local SHOW = 90
+local ORE, GEM, METAL = 7, 3, 7     -- item classes and the subclass "metal and stone"
+
+local function store()
+  local s = memory.mine or {}
+  memory.mine = s
+  s.tried, s.mined, s.held, s.spent = s.tried or {}, s.mined or 0, s.held or {}, s.spent or 0      -- spent: ticks at it
+  return s
+end
+
+local function show(on)
+  local s, f = store(), rawget(wb, "show")
+  if not on and not s.shown then return end
+  s.shown = on or nil
+  if f then if on then f("mining", SHOW) else f() end end
+end
+
+local function skill()
+  for _, x in ipairs(wb.skills and wb.skills() or {}) do if x.id == MINING then return x.value or 0 end end
+  return 0
+end
+
+local function waits(s, obs, key)
+  local at = s.tried[key]
+  if at and (obs.tick >= at or at - obs.tick > AGAIN) then s.tried[key] = nil return false end
+  return at ~= nil
+end
+
+-- Ground our own level can stand on, and no enemy at the vein.
+local function safe(obs, p)
+  if travel.hot(obs, obs.map, p.x, p.y) or include("quest").deadly(obs, p) then return false end
+  local _, highest = nil, nil
+  if wb.ground_levels then _, highest = wb.ground_levels(obs.map, p.x, p.y, travel.side(obs)) end
+  if highest and highest > obs.level then return false end
+  for _, u in ipairs(obs.units or {}) do
+    if u.hostile and not u.dead and (u.x - p.x) ^ 2 + (u.y - p.y) ^ 2 < GUARDED ^ 2 then return false end
+  end
+  return true
+end
+
+local function seen(obs, s, value)
+  local best
+  for _, o in ipairs(obs.objects or {}) do
+    local kind = o.name and VEINS[o.name]
+    if kind and o.ready and value >= kind[1] and not waits(s, obs, o.guid) and (not best or o.distance < best.distance) and safe(obs, o) then best = o end
+  end
+  return best and { guid = best.guid, name = best.name, map = obs.map, x = best.x, y = best.y, z = best.z, key = best.guid }
+end
+
+-- Where ore grows next, near enough to the last vein that a camera sees the way and the work.
+local function grows(obs, s, value)
+  local best, least = nil, NEXT
+  for name, kind in pairs(VEINS) do
+    for i = 2, #kind do
+      local known = value >= kind[1] and wb.object and wb.object(kind[i])
+      if known and known.name == name then
+        for _, p in ipairs(wb.object_spawns and wb.object_spawns(kind[i], 16) or {}) do
+          local d = travel.distance(obs, { map = obs.map, x = p.x, y = p.y })
+          local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
+          if d < least and not waits(s, obs, key) and safe(obs, p) then
+            best, least = { name = name, map = obs.map, x = p.x, y = p.y, z = p.z, key = key, place = true }, d
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
+-- One line for each walk: how far aside it was and what came of it, so that a limit can be set from these.
+local function over(obs, s, what)
+  local v = s.vein
+  s.vein = nil
+  s.tried[v.key] = obs.tick + AGAIN
+  wb.log(string.format("mine: %s%s, %.0f yd off, %.0f s: %s", v.place and "to where it grows: " or "", v.name, v.far, (obs.tick - v.at) / 4, what))
+end
+
+local function set_out(obs, s, v)
+  v.far, v.at = travel.distance(obs, v), obs.tick
+  s.vein = v
+end
+
+-- What we mined is not sold to a vendor on the way (errands.junk asks trades.keep), until the bags need the room.
+local ores = {}                     -- [entry] = is it: asked of the client once, the noes too
+local function ore(entry)
+  if ores[entry] == nil then
+    local f = wb.item(entry)
+    if not (f and f.class) then return false end           -- the server has not told yet
+    ores[entry] = f.class == ORE and f.subclass == METAL or f.class == GEM
+  end
+  return ores[entry]
+end
+local function hold(obs, s)
+  local t = memory.trades
+  if type(t) ~= "table" then return end
+  t.keep = t.keep or {}
+  for _, i in ipairs(obs.items or {}) do
+    if not i.worn and not s.held[i.entry] and not t.keep[i.entry] and ore(i.entry) then s.held[i.entry] = true end
+  end
+  for entry in pairs(s.held) do t.keep[entry] = (obs.free_slots or 0) > 2 or nil end
+end
+
+-- At an auctioneer near by (market.stand); what it fetched, and what nobody bought, comes by post.
+local function sell(obs, s)
+  if not obs.time or not next(s.held) then return false end
+  local market, supply = include("market"), include("supply")
+  local function go(o, place, within)
+    local how = travel.to(o, place, within)
+    return how == "planning" and "going" or how
+  end
+  market.news(obs)
+  if supply.collect(obs, nil, go) then return true end
+  return market.stand(obs, { keep = include("errands").repair_estimate(obs), food = function() return true end,
+                             junk = function() return false end, better = function() return true end }, go)
+end
+
+local function work(obs, s)
+  local v = s.vein
+  if v.used then
+    local l = obs.loot
+    if l and (l.stage == "opening" or l.stage == "taking") or obs.casting_spell then return true end
+    local mine = l and l.id ~= v.loot and l.stage == "done"
+    if not mine and obs.tick - v.used < 40 then return true end
+    local took = mine and (l.taken or 0) > 0
+    if took then s.mined = s.mined + 1 end
+    over(obs, s, took and "mined, " .. s.mined .. string.format(" so far, skill %d, %.0f min at it in all", skill(), s.spent / 240) or "nothing came of it")
+    s.round = took and obs.tick or s.round
+    return true
+  end
+  if obs.tick % 4 == 0 and not safe(obs, v) then over(obs, s, "an enemy there") return false end
+  if v.place then                                          -- a vein in sight of a growing place goes first
+    local o = obs.tick % 4 == 0 and seen(obs, s, skill())
+    if o then over(obs, s, "one in sight") set_out(obs, s, o) return true end
+  else
+    local up = false
+    for _, o in ipairs(obs.objects or {}) do if o.guid == v.guid and o.ready then up = true end end
+    if not up then over(obs, s, "gone") return true end
+  end
+  local how = travel.to(obs, v, REACH)
+  if how == "stuck" then over(obs, s, "no way there") return false end
+  if how ~= "there" then return true end
+  if v.place then over(obs, s, "none up") return true end
+  if obs.moving then wb.stop() return true end
+  if wb.mounted and wb.mounted() then wb.dismount() return true end
+  v.used, v.loot = obs.tick, obs.loot and obs.loot.id
+  wb.use_object(v.guid)
+  return true
+end
+
+-- A trip of its own under way, as company.lua's free(): off a ride, off ground that keeps killing it, gear to mend first.
+local function bound()
+  local life, quests, errands, mount = memory.life or {}, memory.quest or {}, memory.errands or {}, memory.mount
+  return life.ride or life.landed or life.leave or life.leaving or quests.trip or errands.broken or errands.ragged or
+         memory.travel and memory.travel.sail or type(mount) == "table" and mount.trip
+end
+
+local function fit(obs)
+  if obs.dead or obs.ghost or obs.in_combat or #(obs.party or {}) > 0 or include("company").on() or bound() then return false end
+  if (obs.health or 0) < 0.5 * (obs.max_health or 1) then return false end
+  for _, a in ipairs(obs.auras or {}) do if a.spell == SICK then return false end end
+  return true
+end
+
+-- The walk to an auctioneer or a mailbox, one line each.
+local function errand(obs, s)
+  local on = sell(obs, s)
+  local e = s.errand
+  if on then
+    e = e or { at = obs.tick, x = obs.x, y = obs.y, far = 0 }
+    e.far = math.max(e.far, travel.distance(obs, e))
+    s.errand = e
+  elseif e then
+    s.errand = nil
+    wb.log(string.format("mine: to the auction house or the post: %.0f yd off, %.0f s", e.far, (obs.tick - e.at) / 4))
+  end
+  return on
+end
+
+local step
+function M.step(obs)
+  local used = step(obs)
+  if used then store().spent = store().spent + 1 end
+  return used
+end
+function step(obs)
+  local s = store()
+  if s.at and (obs.tick < s.at or obs.tick - s.at > 240) then s.vein, s.round, s.errand = nil, nil, nil end     -- a death or a match in between
+  if not fit(obs) then
+    show(false)
+    if not obs.in_combat then s.vein, s.round = nil, nil end
+    return false
+  end
+  s.at = obs.tick
+  if s.vein then
+    if work(obs, s) then return true end
+    s.vein = nil
+  end
+  if s.selling or obs.tick % 4 == 0 then
+    hold(obs, s)
+    s.selling = errand(obs, s) or nil
+    if s.selling then show(false) return true end
+  end
+  if obs.tick % 4 ~= 0 then return s.round ~= nil and s.shown ~= nil end
+  if (obs.free_slots or 0) < 1 or memory.bags_full then s.round = nil show(false) return false end
+  local value = skill()
+  local v = seen(obs, s, value)
+  if v and not s.round then s.round = obs.tick end
+  v = v or s.round and grows(obs, s, value)
+  if not v then s.round = nil show(false) return false end
+  set_out(obs, s, v)
+  show(true)
+  return true
+end
+
+return M
