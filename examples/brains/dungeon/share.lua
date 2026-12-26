@@ -16,19 +16,61 @@ local OPENS = 24       -- ticks for the window to open
 local AGAIN = 160      -- ticks between two offers of ours
 local TRIES, REST = 4, 2400   -- offers that came to nothing, then ten minutes without
 
--- The healer's: "mp <how many>" to the others.
+-- What we can hand back in a trade to make room for what we are given: things
+-- for the vendor and nothing else, the grey first. What lies in the window
+-- takes no room by the server's own count, so full bags can still be given to.
+-- (dg4h, Gnomeregan, 2026-12-26 00:08-01:03: seven gifts of mana potions to
+-- the priest, each "trade ended: status 12, inventory result 4", bags full;
+-- she was dry with none left when all five died at 01:02.)
+local function vendor_things(obs)
+  local list = {}
+  for _, i in ipairs(obs.items or {}) do
+    if i.guid and not i.worn and not i.key_ring and not (i.bag == 255 and (i.slot or 0) < 23) and (i.quality or 9) <= 1 and (i.sell_price or 0) > 0 and
+       (i.inventory_type or 1) == 0 and not i.use_spell then
+      local d = wb.item and wb.item(i.entry)
+      if i.quality == 0 or type(d) == "table" and (d.class == 12 or d.class == 15) then list[#list + 1] = i end
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.quality ~= b.quality then return a.quality < b.quality end
+    local x, y = a.sell_price * (a.count or 1), b.sell_price * (b.count or 1)
+    if x ~= y then return x < y end
+    return a.guid < b.guid
+  end)
+  return list
+end
+
+-- How many stacks we can take: free slots and what can be handed back, six at most.
+local function room(obs) return math.min(6, (obs.free_slots or 0) + #vendor_things(obs)) end
+
+-- Given to, and fewer free slots than stacks in the window: one of ours in for
+-- each that lacks a place, one a tick. True when it used the tick.
+function M.make_room(obs, t, h)
+  local lack = #(type(t.their_items) == "table" and t.their_items or {}) - (obs.free_slots or 0)
+  local n = h.handed_back or 0
+  if n >= lack then return false end
+  if not h.back then h.back = {} for k, i in ipairs(vendor_things(obs)) do h.back[k] = { guid = i.guid, name = i.name or tostring(i.entry) } end end
+  local i = h.back[n + 1]
+  if not i then return false end
+  h.handed_back = n + 1
+  wb.trade_put(i.guid)
+  wb.log(string.format("DG no room for what we are given: %s handed back for it", i.name))
+  return true
+end
+
+-- The healer's: "mp <how many> <stacks she has room for>" to the others.
 function M.tell(obs, have, tell_all)
   if obs.in_combat or obs.dead or obs.ghost or obs.power_type ~= 0 or have >= ENOUGH then return end
   local at = memory.potion_told
   if type(at) == "number" and obs.tick >= at and obs.tick - at < SAY then return end
   memory.potion_told = obs.tick
-  tell_all(string.format("mp %d", have))
+  tell_all(string.format("mp %d %d", have, room(obs)))
 end
 
 -- Heard by the others.
-function M.heard(name, count, now)
+function M.heard(name, count, now, stacks)
   count = tonumber(count)
-  if count then memory.potion_ask = { name = string.lower(name), have = count, time = now or 0 } end
+  if count then memory.potion_ask = { name = string.lower(name), have = count, time = now or 0, room = tonumber(stacks) } end
 end
 
 -- One who carries some: true while the tick is the offer's. `list`: our mana
@@ -47,8 +89,17 @@ function M.offer(obs, list, now, say)
   for _, m in ipairs(obs.party or {}) do
     if string.lower(m.name or "") == a.name and m.in_view and not m.dead and m.online ~= false and (m.distance or 99) <= BESIDE then
       local give, n = {}, 0
+      local most = type(a.room) == "number" and math.min(a.room, 6) or 6
+      if most < 1 then
+        if memory.potion_no_room ~= a.name then
+          memory.potion_no_room = a.name
+          say(obs, string.format("no mana potions to %s: no room in those bags and nothing to hand back", a.name))
+        end
+        return false
+      end
+      memory.potion_no_room = nil
       for _, p in ipairs(list) do
-        if a.have + n < ENOUGH and #give < 6 and p.level <= (m.level or 0) then give[#give + 1], n = p.guid, n + p.count end
+        if a.have + n < ENOUGH and #give < most and p.level <= (m.level or 0) then give[#give + 1], n = p.guid, n + p.count end
       end
       if n == 0 then return false end
       memory.potion_gift = { at = obs.tick, tries = g and g.tries < TRIES and g.tries + 1 or 1, open = true, guid = m.guid, name = a.name, give = give, count = n }

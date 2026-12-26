@@ -8276,7 +8276,7 @@ function on_message(peer, text)
   elseif words[1] == "fd" and type(words[2]) == "string" then   -- another of us funds them: not twice
     if type(memory.funded_heard) ~= "table" then memory.funded_heard = {} end
     memory.funded_heard[string.lower(words[2])] = memory.now or 0
-  elseif words[1] == "mp" then include("share").heard(peer, words[2], memory.now)   -- a healer's mana potions
+  elseif words[1] == "mp" then include("share").heard(peer, words[2], memory.now, words[3])   -- a healer's mana potions
   elseif words[1] == "disband" and party and peer == party[1] then
     wb.leave_party()
   end

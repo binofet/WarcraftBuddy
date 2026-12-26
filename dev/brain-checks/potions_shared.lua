@@ -6,6 +6,7 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local none = function() end
 local TANK, PRIEST = "0000000000000300", "0000000000000301"
 local MAJOR, WATER = 13444, 8079
+local PAW, CLOTH = 5134, 2592
 local world, sides   -- the open trade; what each holds
 
 local function side(name, guid, class)
@@ -21,7 +22,7 @@ local function side(name, guid, class)
     combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end, sight = function() return true end,
     move_to = function() return true end, approach = function() return true end, path = function() return { length = 10, points = 2 } end,
     items = function() return s.bags end, item_name = function(e) return e == MAJOR and "Major Mana Potion" or "Conjured Crystal Water" end,
-    item = function(e) return e == MAJOR and { class = 0, subclass = 1, use_spell = 17531, required_level = 49 } or
+    item = function(e) return e == PAW and { class = 12, subclass = 0 } or e == CLOTH and { class = 7, subclass = 5 } or e == MAJOR and { class = 0, subclass = 1, use_spell = 17531, required_level = 49 } or
                               e == WATER and { class = 0, subclass = 5, use_spell = 22734, required_level = 55 } or nil end,
     spell = function(id)
       return id == 17531 and { name = "Restore Mana", effects = { 30, 0, 0 }, points = { 1800, 0, 0 }, auras = { 0, 0, 0 } } or
@@ -29,7 +30,7 @@ local function side(name, guid, class)
     tell = function(to, text) s.told[#s.told + 1] = text end,
     trade_ask = function(g) s.asks = s.asks + 1 if REFUSE then return true end world.trade = { by = s.guid, to = g, stage = "asked", items = {}, yes = {} } return true end,
     trade_agree = function() world.trade.stage = "open" return true end,
-    trade_put = function(g) table.insert(world.trade.items, { guid = g, from = s.guid }) return true end,
+    trade_put = function(g) table.insert(world.trade.items, { guid = g, from = s.guid }) world.trade.yes = {} return true end,   -- a change takes both words back
     trade_accept = function() world.trade.yes[s.guid] = true return true end,
     trade_cancel = drop, trade_last = function() return world.last end,
     trade = function()
@@ -64,7 +65,7 @@ local function load_side(s)
 end
 local function obs_for(s, tick, opt)
   local o = { tick = tick, time = tick / 4, guid = s.guid, map = 542, x = 0, y = 0, z = 0, facing = 0, health = 5000, max_health = 5000, power = s.class == 1 and 0 or 6000,
-              max_power = s.class == 1 and 1000 or 6000, power_type = s.class == 1 and 1 or 0, base_mana = 1300, level = 62, class = s.class, money = 900000, free_slots = 20,
+              max_power = s.class == 1 and 1000 or 6000, power_type = s.class == 1 and 1 or 0, base_mana = 1300, level = 62, class = s.class, money = 900000, free_slots = s.free or 20,
               items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {}, in_combat = opt.combat == true, moving = false, move_remaining = 0,
               dead = false, ghost = false }
   for _, i in ipairs(s.bags) do o.items[#o.items + 1] = i end
@@ -85,6 +86,10 @@ local function scene(opt)
   sides = { [TANK] = tank, [PRIEST] = priest }
   for i, n in ipairs(opt.tank or {}) do tank.bags[i] = { guid = "40000000000000a" .. i, entry = MAJOR, count = n, required_level = 49, use_spell = 17531 } end
   for i, n in ipairs(opt.priest or {}) do priest.bags[i] = { guid = "40000000000000b" .. i, entry = MAJOR, count = n, required_level = 49, use_spell = 17531 } end
+  priest.free = opt.free
+  for i, e in ipairs(opt.carries or {}) do
+    priest.bags[#priest.bags + 1] = { guid = "40000000000000c" .. i, entry = e, count = 5, quality = 1, sell_price = 92, inventory_type = 0, bag = 19, slot = i, name = e == PAW and "Small Furry Paw" or "Wool Cloth" }
+  end
   load_side(tank) load_side(priest)
   if opt.memory then for k, v in pairs(opt.memory) do tank.memory[k] = v end end
   for tick = 5000, 5000 + (opt.ticks or 200) do
@@ -96,7 +101,11 @@ local function scene(opt)
       as(to, function() for _, text in ipairs(told) do if string.find(text, "^mp ") or string.find(text, "^hi ") then on_message(s.name, text) end end end)
     end
     local t = world.trade
-    if t and t.yes[TANK] and t.yes[PRIEST] then
+    local come, go = 0, 0
+    for _, i in ipairs(t and t.items or {}) do if i.from == TANK then come = come + 1 else go = go + 1 end end
+    if t and t.yes[TANK] and t.yes[PRIEST] and come > (priest.free or 20) + go then   -- as the server: no room, the window shut
+      world.trade, world.last, world.full = nil, "cancelled", (world.full or 0) + 1
+    elseif t and t.yes[TANK] and t.yes[PRIEST] then
       for _, i in ipairs(t.items) do
         for n, h in ipairs(sides[i.from].bags) do
           if h.guid == i.guid then table.remove(sides[i.from].bags, n) table.insert(sides[i.from == TANK and PRIEST or TANK].bags, h) break end
@@ -123,6 +132,16 @@ t, p = scene({})
 expect(t.asks == 0, "none to give: nothing", t.asks)
 t, p = scene({ tank = { 6 }, memory = { potion_gift = "x", potion_ask = 7 } })
 expect(count(p, MAJOR) == 6, "memory of another shape: as fresh", count(p, MAJOR))
+-- Full bags (dg4h's priest, 2026-12-26 01:03:33): a thing for the vendor goes back for each stack.
+t, p = scene({ tank = { 2, 2 }, free = 1, carries = { CLOTH, PAW } })
+expect(count(p, MAJOR) == 4 and count(t, PAW) == 5 and count(p, CLOTH) == 5 and not world.full, "one slot free, two stacks: the paws handed back, both given",
+       count(p, MAJOR) .. " " .. count(t, PAW) .. " full " .. tostring(world.full) .. " " .. table.concat(p.said, " | "))
+t, p = scene({ tank = { 2, 2 }, free = 1, carries = { CLOTH } })
+expect(count(p, MAJOR) == 2 and count(p, CLOTH) == 5 and not world.full, "nothing to hand back: as many stacks as there is room for", count(p, MAJOR) .. " full " .. tostring(world.full))
+t, p = scene({ tank = { 6 }, free = 0, carries = { CLOTH } })
+expect(t.asks == 0 and has(t, "no mana potions to oulmir: no room"), "no room at all: no trade begun, and said", t.asks .. " " .. table.concat(t.said, " | "))
+t, p = scene({ tank = { 6 }, free = 5, carries = { PAW } })
+expect(count(p, MAJOR) == 6 and count(p, PAW) == 5, "room enough: nothing handed back", count(p, PAW))
 REFUSE = true
 t, p = scene({ tank = { 6 }, ticks = 1500 })
 expect(t.asks == 4, "no window opens: four offers, then ten minutes without", t.asks)
