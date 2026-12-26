@@ -6049,6 +6049,7 @@ local function clear(obs, foes, goal)
     if near(obs, to, 4) then
       if type(j.landed) ~= "number" or obs.tick < j.landed then
         j.landed = obs.tick
+        memory.jump_again = nil
         say(obs, string.format("jumped at %s: landed at %.0f %.0f %.0f; waiting for the others", stop.name or "the jump", obs.x, obs.y, obs.z))
       end
       local behind
@@ -6079,6 +6080,15 @@ local function clear(obs, foes, goal)
       memory.waited = obs.tick
       if obs.moving then wb.stop() return end
       if type(j.tick) == "number" and obs.tick >= j.tick and obs.tick - j.tick < 16 then return end
+      if not include("over_jump").safe(obs, to) then
+        if not j.weak then
+          j.weak = true
+          say(obs, string.format("the fall at %s costs %.0f%% of full health, we have %.0f%%: healed first", stop.name or "the jump",
+                                 100 * include("over_jump").fall(obs, to), 100 * obs.health / math.max(1, obs.max_health)))
+        end
+        set_phase(obs, "ready")
+        return combat.upkeep(obs)
+      end
       j.tick = obs.tick
       local ok, why = wb.jump(to.x, to.y, to.z)
       if not ok then j.no, j.why = j.no + 1, tostring(why) end
@@ -6151,6 +6161,22 @@ local function clear(obs, foes, goal)
   -- takes us back to the ground and the count begins anew, for ever (dg4h,
   -- Blackfathom, 2026-12-25 17:06:32-17:10: "out of the water", "walk to
   -- stop 2", eight times and no way by water looked for).
+  if w.still > (type(memory.wet_since) == "number" and 40 or 120) and not goal and wb.jump then
+    -- A jump on the way that we are on the wrong side of again, after a
+    -- death: that jump once more. Once until we have landed.
+    local again, wait
+    if type(memory.jump_again) ~= "number" then again, wait = include("over_jump").behind(here, stop, memory.stop - 1) end
+    if wait then
+      if obs.moving then wb.stop() end
+      return
+    end
+    if again then
+      say(obs, string.format("no way on foot to %s from this side of %s: that jump once more", stop.name or "stop", here.stops[again].name or "the jump"))
+      memory.jump_again, memory.stop, memory.jumping, memory.nearing = again, again, nil, nil
+      set_phase(obs, "walk")
+      return
+    end
+  end
   if w.still > (type(memory.wet_since) == "number" and 40 or 120) and not goal then
     local water = rawget(wb, "water")
     local was = memory.landing
@@ -7875,18 +7901,38 @@ function follow(obs, foes, role)
   -- The leader over a jump (a stop with jump in instances.lua) and we not:
   -- to its take-off, and after him.
   if obs.map == here.map and wb.jump then
-    for _, stop in ipairs(here.stops) do
+    for at, stop in ipairs(here.stops) do
       local to = stop.jump
       -- Over: within six yards of the landing and nearer its height than
       -- the take-off's (the two are six yards apart; he stands at the
       -- take-off a moment before he jumps).
       local over = type(to) == "table" and type(to.x) == "number" and type(to.z) == "number" and type(st.z) == "number" and field.gap(st, to) <= 6 and
                    math.abs(st.z - to.z) < math.abs(st.z - stop.z)
-      if over and not near(obs, to, 5) and field.gap(obs, stop) <= 150 then
+      -- Or he is out of view and behind that jump for us: back to life at the
+      -- door while he waits below. Asked once for each place we both stand at.
+      local late = false
+      if type(to) == "table" and not over and type(st.z) == "number" and not (leader and leader.in_view) then
+        local key = string.format("%d:%.0f:%.0f:%.0f:%.0f", at, st.x, st.y, obs.x, obs.y)
+        local b = memory.behind_jump
+        if type(b) == "table" and b.at == at and (b.on or b.key == key) then
+          late = b.on == true
+        elseif not obs.moving then
+          local which, wait = include("over_jump").behind(here, st)
+          if not wait then
+            memory.behind_jump = { at = at, key = key, on = which == at }
+            late = which == at
+            if late then say(obs, "the leader is over " .. (stop.name or "the jump") .. ", we are not: after him") end
+          end
+        end
+      end
+      if late and near(obs, to, 5) then memory.behind_jump, late = nil, false end
+      if late or over and not near(obs, to, 5) and field.gap(obs, stop) <= 150 then
         if not near(obs, stop, 2) then
           go(obs, stop, "to the jump")
         elseif obs.moving then
           wb.stop()
+        elseif not include("over_jump").safe(obs, to) then
+          return combat.upkeep(obs)
         elseif type(memory.jump_tick) ~= "number" or obs.tick < memory.jump_tick or obs.tick - memory.jump_tick >= 16 then
           memory.jump_tick = obs.tick
           local ok, why = wb.jump(to.x, to.y, to.z)

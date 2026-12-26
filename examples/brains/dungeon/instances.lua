@@ -702,8 +702,15 @@ M.instances.slave = {
   hearth_out = { above = -1000 },
   stops = {
     { boss = 17941, name = "Mennu the Betrayer", x = 49.5, y = -380.2, z = 3.0 },
+    -- Over the high bridge and down its left side, 48 yards: it costs about two
+    -- thirds of full health. No other way: the lake between is closed and its
+    -- far bank eight yards above the water (dg5h, 2026-12-26 05:15-05:27, both
+    -- bosses behind it given up from the water). Measured on our map.
+    { name = "the leap from the bridge", x = -182.7, y = -405.3, z = 56.9, jump = { x = -191.0, y = -404.0, z = 8.4 } },
     { boss = 17991, name = "Rokmar the Crackler", x = 18.3, y = -448.4, z = 3.1 },
-    { boss = 17942, name = "Quagmirran", x = -281.1, y = -667.1, z = 9.4 },
+    -- Area trigger 4295 (12.75 yards about here) calls him up out of his pit; he stops at -199 -706.
+    { name = "Quagmirran's lair", x = -139.9, y = -753.1, z = 37.9, visit = true },
+    { boss = 17942, name = "Quagmirran", x = -199.5, y = -705.6, z = 37.8 },
   },
 }
 
