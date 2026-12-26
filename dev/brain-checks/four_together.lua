@@ -18,7 +18,7 @@ local function run(opt)
     combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end, uses = function() return {} end,
     move_to = function(x, y, z) to = { x = x, y = y, z = z } return true end, stop = function() to = nil end,
     approach = function(g) if g == "0000000000000401" then to = { x = 0, y = 0, z = 10 } end return true end,
-    path = function() return { length = 400, partial = false, points = {} } end }, { __index = function() return none end })
+    path = function() return { length = 400, partial = opt.cut or false, points = {} } end }, { __index = function() return none end })
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
   on_input("instance bf")
@@ -49,7 +49,7 @@ local function run(opt)
         on_message(n, string.format("hi 542 %s %d 0 0 1 0 0 - 0", n == "Ourmir" and "healer" or n == "Ourdan" and "tank" or "dps", fallen and 1 or 0))
       end
     end
-    memory.orders = { time = memory.now, phase = "ready", map = 542, x = 0, y = 0, z = 10 }
+    memory.orders = { time = memory.now, phase = opt.phase or "ready", map = 542, x = 0, y = 0, z = 10 }
     decide(o)
   end
   return me
@@ -71,4 +71,9 @@ p = run({ name = "Oursyn", at = beside })
 expect(p.x < 320 and not has("gather by"), "the others up again beside the tank: nobody to gather by, on to them", p.x .. " " .. table.concat(said, " | "))
 p = run({ name = "Oursyn", at = { Oursyn = { x = 330, y = 0 } }, memory = { lead_fell = "x", go_together = 5 }, ticks = 90 })
 expect(p.x > 385, "memory of another shape: no error", p.x)
+-- No whole way back (past the leap in the Slave Pens, 2026-12-26 14:16:57): they stay.
+for _, n in ipairs({ "Ourtok", "Ourmir" }) do
+  p = run({ name = n, cut = true, ticks = 200 })
+  expect(p.x > 395 and has("no whole way back to the tank"), n .. ", no whole way back: stays", p.x .. " " .. table.concat(said, " | "))
+end
 if bad > 0 then error("failed: " .. bad) end

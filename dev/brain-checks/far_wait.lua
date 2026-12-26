@@ -22,6 +22,7 @@ wb = setmetatable({
   path = function(x, y, z) return { length = 10, partial = false, points = {} } end,
 }, { __index = function() return none end })
 local first
+local ALL, WAY, FOE = nil, nil, nil   -- all four far; the way is partial; where one stands
 local function run(far_of, ticks, shape, dist)
   said, moves, first = {}, {}, nil
   for k in pairs(inc) do inc[k] = nil end
@@ -39,13 +40,16 @@ local function run(far_of, ticks, shape, dist)
                 money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {},
                 in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false }
     for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
-      local far = n == far_of(tick)
+      local far = ALL or n == far_of(tick)
       o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = not far, online = true, distance = far and 45 or 3,
                      x = far and (dist and dist(tick) or 30) or -3, y = far and (dist and 0 or 33) or 0, z = 0, health = 900, max_health = 900, power = 900, max_power = 900,
                      power_type = 0, level = 25, dead = false }
       memory.now = o.time
       on_message(n, string.format("hi 34 %s 0 0 0 1 0 0 - 0", n == "Degmir" and "healer" or "dps"))
     end
+    if FOE then o.units[1] = { guid = "f130001000000001", entry = 1707, name = "Defias Captive", hostile = true, dead = false, is_player = false, health = 900, max_health = 900,
+      level = 25, distance = FOE, x = FOE, y = 0, z = 0, unit_flags = 0, facing = 0, reach = 1.5 } end
+    wb.path = function(x, y, z) return { length = 10, partial = WAY or false, points = { { x, y, z } } } end
     local before = #moves
     decide(o)
     if not first and #moves > before and (dist or moves[#moves].x == 30) then first = tick end
@@ -75,4 +79,22 @@ run(function() return "Degmir" end, 560, nil, function(tick) return 605 - tick e
 expect(first == nil, "on the way to us: not gone to", tostring(first))
 run(function() return "Degmir" end, 900, nil, function(tick) return 605 - math.min(tick, 300) end)
 expect(first and first > 700 and first < 860, "they stop on the way: two minutes from then", tostring(first))
+-- Alone, the four 311 yards off and not coming (Ouldan, the Slave Pens, 2026-12-26 14:06:41):
+-- by a whole way nobody watches, or not at all, and then all of us out.
+local function far_off() return 311 end
+local function out() return memory.stop end
+ALL = true
+run(function() return "Degmir" end, 560, nil, far_off)
+expect(first and first > 400 and moves[#moves].x == 311, "alone, the way whole and free: to them after two minutes", tostring(first))
+local function stayed() for _, t in ipairs(said) do if string.find(t, "not going there alone, all of us out", 1, true) then return t end end return nil end
+local function toward() for _, m in ipairs(moves) do if m.x == 311 then return true end end return false end
+FOE = 80
+run(function() return "Degmir" end, 560, nil, far_off)
+expect(stayed() and string.find(stayed(), "Defias Captive stands by the way", 1, true) and not toward() and out() > 5, "one stands on the way: not alone past it, all out", tostring(stayed()) .. " " .. tostring(out()))
+FOE, WAY = nil, true
+run(function() return "Degmir" end, 560, nil, far_off)
+expect(stayed() and string.find(stayed(), "no way there on foot", 1, true) and not toward(), "no whole way to them: all out", tostring(stayed()))
+ALL, FOE = nil, 20
+run(function() return "Degmir" end, 560)
+expect(not stayed(), "with three of ours by us: as before", tostring(stayed()))
 if bad > 0 then error("failed: " .. bad) end
