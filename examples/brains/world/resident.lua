@@ -151,7 +151,7 @@ end
 -- A home chosen by an older rule is looked at once more: the enemy's, or another
 -- inn while a residents' town of ours is on the map, is given up, and with it
 -- the bind and homecoming, so the resident goes to the right one.
-local CHECK = 4
+local CHECK = 5
 
 local function residents_town(obs)
   local best
