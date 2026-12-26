@@ -3,14 +3,16 @@
 -- coming. (Husdan's five at the Deadmines' mine, 2026-12-26 09:40: up one by
 -- one, half dead, among the same ten players who had killed them, and down
 -- again one by one.)
--- No time is set for it. One who gives the way up (to the spirit healer, or
--- waiting to be placed) or is raised says no more, and is not waited for.
+-- No time is set for it. One who goes to the spirit healer or is raised says
+-- no more, and is not waited for. One who cannot get to the body says "stuck":
+-- the healer is waited for then too, the others can be raised by the healer.
+-- (The same mine, 09:56: four up without Berbel, the only one who can raise.)
 local M = {}
 local HEARD = 15   -- seconds a word holds: as long as a member's own "hi" does in party.lua
 
 function M.heard(peer, text)
   local s = string.match(text, "^rise (%l+)$")
-  if s ~= "coming" and s ~= "ready" then return false end
+  if s ~= "coming" and s ~= "ready" and s ~= "stuck" then return false end
   if type(memory.rising) ~= "table" then memory.rising = {} end
   memory.rising[peer] = { s = s, time = memory.now or 0 }
   return true
@@ -24,11 +26,16 @@ function M.tell(obs, s, party, me)
   end
 end
 
--- Who is still on the way: their names, or nil.
+local function healer(name)
+  local h = type(memory.heard) == "table" and memory.heard[name]
+  return type(h) == "table" and h.role == "healer"
+end
+
+-- Who is still to be waited for: their names, or nil.
 function M.coming(now)
   local list = {}
   for name, h in pairs(type(memory.rising) == "table" and memory.rising or {}) do
-    if type(h) == "table" and h.s == "coming" and type(h.time) == "number" and now >= h.time and now - h.time < HEARD then list[#list + 1] = name end
+    if type(h) == "table" and (h.s == "coming" or h.s == "stuck" and healer(name)) and type(h.time) == "number" and now >= h.time and now - h.time < HEARD then list[#list + 1] = name end
   end
   if #list == 0 then return nil end
   table.sort(list)

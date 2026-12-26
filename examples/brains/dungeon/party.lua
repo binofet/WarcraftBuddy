@@ -1658,7 +1658,13 @@ local function recover(obs)
       else died.best_at = obs.tick - 721 end
     end
   end
-  if obs.tick - died.best_at > 720 then
+  -- No nearer, and the body near enough for the server all the same: 39 yards
+  -- (AzerothCore, CORPSE_RECLAIM_RADIUS). We rise from where we stand.
+  -- (Berbel at the Deadmines' mine, 2026-12-26 09:58:45: "no nearer in three
+  -- minutes (25 yards)", asking to be placed, the four others up beside her.)
+  died.reach = obs.tick - died.best_at > 720 and obs.corpse and obs.corpse.same_map and died.map == obs.map and obs.map ~= here.map and not died.inside and
+               type(obs.corpse.distance) == "number" and obs.corpse.distance <= 39 or nil
+  if obs.tick - died.best_at > 720 and not died.reach then
     -- A body in the instance, or at its door: the way there ends short (the
     -- ground maps miss a stair or a portal), and the spirit healer costs ten
     -- minutes of sickness and a walk from the graveyard that fails the same
@@ -1678,6 +1684,7 @@ local function recover(obs)
                                  and ": the door has not taken us, the body is inside, place us inside" or ""))
       end
       if obs.moving then wb.stop() end
+      if obs.map ~= here.map and not party.raid and not party.escort then include("rise").tell(obs, "stuck", party, me) end
       return
     end
     died.healer = obs.tick
@@ -1726,14 +1733,17 @@ local function recover(obs)
   local spot = memory.died.spot
   -- Out in the open we rise together (rise.lua).
   local rise = party and not party.raid and not party.escort and #obs.party > 0 and obs.map ~= here.map and include("rise")
-  if corpse.distance > 30 or (spot and not near(obs, spot, 3) and (memory.died.walk or 0) < 80) then
-    if spot and corpse.distance <= 34 then memory.died.walk = (memory.died.walk or 0) + 1 end
+  if not memory.died.reach and (corpse.distance > 30 or (spot and not near(obs, spot, 3) and (memory.died.walk or 0) < 80)) then
+    if spot then memory.died.walk = (memory.died.walk or 0) + 1 end
     if rise then rise.tell(obs, "coming", party, me) end
     -- The spot tried for as long as that and the body still out of reach: to
     -- the body. (Berbel at the Deadmines' mine, 2026-12-26 09:44 to 09:58: the
     -- way to the spot ended 31.0 yards from the body, one more than the server
-    -- allows, and the ghost stood there fourteen minutes.)
-    go(obs, spot and corpse.distance <= 34 and (memory.died.walk or 0) < 80 and spot or corpse)
+    -- allows, and the ghost stood there fourteen minutes.) And to the spot all
+    -- the way, though it leads off from the body for a while: turning back at
+    -- 34 yards, Berbel and Bertok went to and fro a minute and more before one
+    -- bend (the same mine, 10:15).
+    go(obs, spot and (memory.died.walk or 0) < 80 and spot or corpse)
   elseif corpse.wait > 0 then   -- the server's own wait, up to two minutes: no failing either
     memory.died.best_at, memory.died.still = obs.tick, nil
     if rise then rise.tell(obs, "coming", party, me) end
