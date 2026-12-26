@@ -1589,6 +1589,15 @@ do
     for tick = 435, 438 do off = off + 6 memory.now = tick / 4 end
     expect(waits ~= "pull", "not while another boss comes by", waits)
     off, memory.no_take, memory.at_him = 86, nil, 200
+    -- Nor with the healers at half their mana, three minutes at most.
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 50 0 0 g%d 90", b.wait.x, b.wait.y, i)) end
+    decide(look(439, 1, at))
+    expect(memory.phase ~= "pull", "not at half the healers' mana", memory.phase)
+    memory.no_take, memory.at_him = nil, 439 - 721
+    decide(look(439, 1, at))
+    expect(memory.phase == "pull", "three minutes waited, he is taken all the same", memory.phase)
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", b.wait.x, b.wait.y, i)) end
+    memory.phase, memory.pulling, memory.pulled_boss, memory.no_take, memory.at_him = "ready", nil, nil, nil, 200
     did = {}
     decide(look(439, 1, at))
     local begun = memory.phase
@@ -1965,7 +1974,8 @@ do
   auras["0000000000000001"] = { { spell = 1784, name = "Stealth", stacks = 1 } }
   local function by(tick, x, y, ready)
     memory.now = tick / 4
-    on_message("maldan", "rs fight 469 -7606 -1062 449 lord -7606 -1062 449 -7614 -1097 449 m1 none")
+    -- Our leader met him 31 yards short of the place, and gives out where he stands.
+    on_message("maldan", "rs fight 469 -7583 -1044 449 lord -7583 -1044 449 -7583 -1044 449 m1 none")
     local u = foe(9, "m1", 900000, 12017)
     u.guid, u.x, u.y, u.z, u.distance = "lord", -7610, -1066, 449, 15
     decide(look(tick, 4, { map = 469, in_combat = true, x = x, y = y, z = 449, units = { u },
@@ -1975,14 +1985,17 @@ do
   did = {}
   for tick = 1, 24 do by(tick, -7614, -1097, true) end
   local m = done("move")
-  expect(m and math.abs(m[1] + 7620) < 1 and math.abs(m[2] + 1076) < 1, "a rogue goes to the device by the raid", m and m[1])
+  expect(m and math.abs(m[1] + 7624) < 1 and math.abs(m[2] + 1087) < 1, "a rogue goes to his place by the raid", m and m[1])
   expect(not done("attack") and not done("cast", "Sinister Strike"), "and strikes nobody")
   did = {}
-  for tick = 25, 34 do by(tick, -7620, -1078, true) end
+  for tick = 25, 34 do by(tick, -7624, -1087, true) end
   expect(done("cast", "Disarm Trap") and done("cast", "Disarm Trap")[2] == "dev", "and switches it off in the fight")
   did = {}
-  for tick = 35, 44 do by(tick, -7620, -1078, false) end
+  for tick = 35, 44 do by(tick, -7624, -1087, false) end
   expect(not done("cast", "Disarm Trap") and not done("attack"), "off, he waits by it hidden")
+  did = {}
+  for tick = 45, 54 do by(tick, -7624, -1087, true) end
+  expect(done("cast", "Disarm Trap"), "and when it comes back it is switched off again")
   auras["0000000000000001"], wb.spell = nil, spell
 end
 
@@ -2004,12 +2017,20 @@ do
   local gone = 0
   local approach = wb.approach
   rawset(wb, "approach", function(guid) if guid == "dev" then gone = gone + 1 end return true end)
-  for tick = 1, 8 do by(tick, 15) end
-  rawset(wb, "approach", approach)
+  for tick = 1, 8 do by(tick, 25) end
   expect(gone > 0, "a rogue goes to the device", gone)
-  did = {}
-  for tick = 9, 16 do by(tick, 3) end
-  expect(done("cast", "Disarm Trap") and done("cast", "Disarm Trap")[2] == "dev", "and switches it off")
+  did, gone = {}, 0
+  for tick = 9, 16 do by(tick, 15) end
+  expect(done("cast", "Disarm Trap") and done("cast", "Disarm Trap")[2] == "dev", "and switches it off from fifteen yards")
+  expect(gone == 0, "without walking up to it", gone)
+  -- Not seen from there: beside it.
+  local look_was = look
+  look = function(t, c, more) more.presses = { { spell = 1, stage = "failed", reason = 47, age = 0.2 } } return look_was(t, c, more) end
+  gone = 0
+  for tick = 17, 20 do by(tick, 15) end
+  look = look_was
+  expect(gone > 0, "not seen from there, he walks up to it", gone)
+  rawset(wb, "approach", approach)
   auras["0000000000000001"], wb.spell = nil, spell
   -- And is hidden before the hall begins.
   did = {}
@@ -3414,6 +3435,31 @@ do
   expect(wall and wall <= 10, "a careful boss met: the wall within two seconds", wall)
   expect(stand and stand >= 52 and stand <= 64, "and the last stand before his great blow", stand)
   st.before, st.stand, st.careful, st.wait = was[1], was[2], was[3], was[4]
+end
+
+-- Small ones ended the pull and our leader walks into him: he is brought to his place all the same.
+do
+  start("Maldan", 1, { "Defensive Stance", "Shield Wall" })
+  local h = include("data")
+  local st = h.instances.mc.stops[1]
+  local was, march = { st.before, st.stand, st.careful, st.wait }, st.march
+  st.march = { x = 0, y = 0, z = -180, near = 1 }
+  st.before, st.stand, st.careful, st.wait = { x = 1000, y = -900, z = -180 }, { x = 1000, y = -900, z = -180 }, true, { x = 990, y = -930, z = -180 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run, memory.phase, memory.since = true, { n = 1, at = 0 }, "walk", 1
+  memory.stop, memory.home_to, memory.at_him = 1, true, 1
+  for tick = 2, 6 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local he = foe(1, "0000000000000001", 333000, st.boss)
+    he.x, he.y, he.z, he.distance, he.in_combat, he.on_group = 1034, -900, -180, 4, true, true
+    decide(look(tick, 1, { x = 1031, y = -900, units = { he }, in_combat = true }))
+  end
+  expect(memory.anchor and memory.anchor.x == 1000 and memory.behind and memory.behind.y == -930, "met short of his place, the place is still his", memory.anchor and memory.anchor.x)
+  st.before, st.stand, st.careful, st.wait = was[1], was[2], was[3], was[4]
+  st.march = march
 end
 
 -- A careful one is fetched: the first healer waits thirty-five yards from him, in reach of the meeting.
