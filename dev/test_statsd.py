@@ -162,6 +162,15 @@ def main():
     assert got([run('dga', 'Delta', 1000, 900, ['Five']), run('dg4h', 'Delta', 3000, 900, ['Five'])]) == [('in progress', "all but Last (Alliance); all but Last and Baelog's three (Horde)", None, None, 0)]
     assert got([run('dg4h', 'Epsilon', 1000, 900, ['Seven'])]) == [('in progress', 'all but Six', None, None, 0)]
     assert got([run('dg4h', 'Epsilon', 1000, 900, ['Seven']), run('dga', 'Epsilon', 3000, 800, ['Seven'])]) == [('mastered', None, 3800, 800, 1)]
+    # a boss added to the row later: the older clean run is no full clear, and the note names him, unless the hand-kept file has the kill
+    part['ee'] = {'name': 'Zeta', 'levels': None, 'bosses': ['A', 'B', 'C', 'D', 'E'], 'rare': []}
+    old = [run('dga', 'Zeta', 1000, 900, ['A', 'B', 'D', 'E']), run('dga', 'Zeta', 3000, 900, ['A', 'B', 'D'])]
+    assert got(old) == [('in progress', 'all but C', None, None, 0)] and got(old[1:]) == [('in progress', 'all but C and E', None, None, 0)], (got(old), got(old[1:]))
+    assert got([run('dga', 'Zeta', 1000, 900, ['A'])]) == [('in progress', None, None, None, 0)]
+    kill = {'seen': [{'dungeon': 'Zeta', 'group': 'dga', 'ended': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(1900)), 'boss': 'C'}]}
+    assert got(old, kill) == [('mastered', None, 1900, 900, 1)], got(old, kill)
+    part['ee']['without'] = {'alliance': 'F and G'}
+    assert got(old) == [('in progress', 'all but C, F and G', None, None, 0)] and got(old, kill) == [('in progress', 'all but F and G', None, None, 0)], got(old)
     real = statsd.load_instances([statsd.HERE + '../examples/brains/dungeon/instances.lua'])
     assert real['ulda']['without']['alliance'] == 'Ironaya', real['ulda']
     assert real['smgy']['bosses'] == ['Interrogator Vishas', 'Bloodmage Thalnos'] and len(real['smgy']['rare']) == 3 and len(real['sfk']['bosses']) == 8 and real['rfc']['name'] == 'Ragefire Chasm', real['smgy']
