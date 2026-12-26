@@ -4493,4 +4493,53 @@ do
   ruins.woke({ tick = 9001 }, up)
   expect(ruins.woke({ tick = 9009 }, up) == 8, "and since when he is awake", ruins.woke({ tick = 9009 }, up))
 end
+-- Rebirth in a boss fight (raid/rebirth.lua): the leader names a druid for a dead tank, from its own body
+-- too; the druid does nothing else then; its hello says whether it could.
+do
+  follower("Maldan", 1, { "Defensive Stance" })
+  local h = include("data")
+  h.instances.mc.arrive = { x = 1000, y = -900, z = -180 }
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.stop, memory.run, memory.phase, memory.since = true, 1, { n = 1, at = 0, down = {} }, "fight", 1
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  local rz = {}
+  wb.tell = function(n, t) if string.find(t, "^rz ") then rz[n] = t end return true end
+  local function scene(from, to, dead, units, more)
+    rz = {}
+    for tick = from, to do
+      memory.now, memory.now_tick = tick / 4, tick
+      for i = 2, 40 do
+        local name = h.members[i]
+        on_message(name, string.format("rh 409 1000 -900 -180 %s 0 g%d 100 999%s", name == dead and "0 0 1" or "100 100 0", i, name == "garmir" and " yes" or ""))
+      end
+      local o = look(tick, 1, more)
+      o.in_combat, o.units = true, units
+      decide(o)
+    end
+  end
+  local him = foe(1, ME, 800000, 12118)
+  scene(2, 12, "vendan", { foe(2, ME, 90000) })
+  expect(next(rz) == nil, "a pack is no reason for a Rebirth")
+  scene(13, 24, "vendan", { him })
+  expect(rz.garmir and string.find(rz.garmir, " vendan ", 1, true), "against a boss the druid is told whom to raise", rz.garmir)
+  memory.rebirth = nil
+  scene(25, 40, nil, { him }, { dead = true, health = 0 })
+  expect(rz.garmir and string.find(rz.garmir, "^rz " .. ME .. " maldan "), "the leader dead: it names its druid for itself", rz.garmir)
+
+  follower("Garmir", 11, { "Healing Touch" })
+  local class, pressed = include("class"), nil
+  class.raise_in_fight = function(_, guid) if guid then pressed = guid end return true end
+  local hello
+  wb.tell = function(n, t) if string.find(t, "^rh ") then hello = t end return true end
+  did = {}
+  for tick = 1, 8 do
+    memory.now, memory.now_tick = tick / 4, tick
+    order("fight", him.guid)
+    on_message("maldan", "rz m6 vendan 1010.0 -900.0 -180.0")
+    decide(look(tick, 11, { in_combat = true, units = { foe(1, "m1", 800000, 12118) } }))
+  end
+  expect(pressed == "m6" and not done("cast"), "the druid named raises, and heals nobody meanwhile", tostring(pressed))
+  expect(hello and string.find(hello, " yes$"), "and says in its hello that it could", hello)
+end
 if bad > 0 then error("failed: " .. bad) end
