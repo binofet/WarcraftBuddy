@@ -704,9 +704,12 @@ function M.shooter(obs, foes, ours)
   end
 end
 
--- How many yards `at` lies outside the notice of the nearest of `others`: 20
--- yards at our level, one more or less a level, by the lowest of us, who
--- stands there too.
+-- How far a creature notices one of level `low`: 20 yards at its own level, one
+-- more or less a level.
+local function notice(u, low) return math.max(5, math.min(45, 20 + (u.level or low) - low)) end
+M.notice = notice
+-- How many yards `at` lies outside the notice of the nearest of `others`, by
+-- the lowest of us, who stands there too.
 -- Nor beside those who sit quiet (bystander.lua).
 local function to_spare(obs, others, at)
   local low, least = obs.level or 60, include("bystander").room(obs, at)
@@ -715,7 +718,7 @@ local function to_spare(obs, others, at)
   end
   for _, u in ipairs(others) do
     if living(u) and u.x and math.abs((u.z or at.z or 0) - (at.z or u.z or 0)) < 10 then
-      least = math.min(least, M.gap(u, at) - math.max(5, math.min(45, 20 + (u.level or low) - low)))
+      least = math.min(least, M.gap(u, at) - notice(u, low))
     end
   end
   return least
