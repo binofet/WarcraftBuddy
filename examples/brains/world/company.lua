@@ -891,11 +891,8 @@ end
 function M.fight(obs, engage)
   local co = mine()
   if not co or co.phase ~= "hunt" or obs.dead or obs.ghost then return false end
-  local set, foe = ours(obs), nil
-  for _, u in ipairs(obs.units or {}) do                      -- an enemy player on one of us
-    if u.is_player and u.hostile and not u.dead and u.target and set[u.target] and (u.distance or 99) < 60 and u.level <= obs.level + 5 and
-       (not foe or u.health < foe.health) then foe = u end
-  end
+  local set = ours(obs)
+  local foe = include("struck").pick(obs, function(u) return u.level <= obs.level + 5 end)      -- an enemy player who has struck one of us
   if foe then return engage(obs, foe) and true or false end
   if co.lead == me() then
     local u = pick(obs, co)
