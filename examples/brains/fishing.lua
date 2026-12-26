@@ -19,7 +19,8 @@
 --
 -- The fishermen, who are switched on, and that is kept over a restart:
 --
---   fishing.input(text)       -- "fish on", "fish off", "fish now" (half an hour from this moment, whatever the clock says)
+--   fishing.input(text)       -- "fish on", "fish off", "fish now" (half an hour from this moment, whatever the clock says),
+--                             -- and for anybody "fish look": looks round where it stands and logs the place or the water found
 --   fishing.time(obs)         -- its hour? then the seconds left of it as well: every other hour, which one goes by the name
 --   fishing.step(obs, o)      -- true when it used the tick. o.left: seconds left; o.keep: copper not to be spent; o.safe(p)
 --   fishing.busy(obs)         -- the line is out, or the catch is being taken: nothing else may take the tick
@@ -38,8 +39,9 @@ local POLE, POLE_COST = 6256, 23
 -- own: the client leaves out who is our enemy.
 local WATERS = { [5493] = 75, [5494] = 75, [1651] = 25,  -- the canals of Stormwind; the lake by Goldshire
   [5690] = 25,                                           -- Brightwater Lake in Tirisfal; not the Undercity's slime near by
-  [3332] = 75, [3333] = 75, [3028] = 75, [3029] = 75,    -- Orgrimmar; Thunder Bluff
   [4156] = 75, [4222] = 75 }                             -- Darnassus
+-- Not the ponds of Orgrimmar (3332, 3333) and Thunder Bluff (3028, 3029): no place was found at either (26 Dec), and one
+-- walked 3,259 yards for it. "fish look" said to somebody there tells what the client knows of the water.
 local FAR = 3500                                         -- yards to a water, a teacher or a seller
 local AROUND = 48                                        -- yards about such a one in which a place is looked for
 local LESSONS = { [0] = { 0, 100 }, [75] = { 50, 500 }, [150] = { 125, 10000 } }     -- by the cap: from which skill, and the price
@@ -76,8 +78,9 @@ function M.on() return store().on == true end
 
 function M.input(text)
   local to = type(text) == "string" and string.match(text, "^fish (%a+)$")
-  if to ~= "on" and to ~= "off" and to ~= "now" then return false end
+  if to ~= "on" and to ~= "off" and to ~= "now" and to ~= "look" then return false end
   local s = store()
+  if to == "look" then s.survey = {} return true end
   s.on, s.now = to ~= "off" or nil, to == "now" or nil
   if to ~= "off" then s.bought, s.lost = nil, nil end
   if to == "off" then s.job, s.spot, s.till = nil, nil, nil end
@@ -172,9 +175,11 @@ end
 
 -- ---------------------------------------------------------- pole and weapon
 
+local survey
 -- s.held: the pole took the weapon's place, and which that was is kept over a restart.
 function M.guard(obs)
   local s = store()
+  if s.survey then survey(obs, s) end
   local idle = not s.asked or obs.tick < s.asked or obs.tick - s.asked > 12
   if idle or obs.dead or obs.in_combat then hide(s) end
   if not s.held or obs.dead or obs.ghost then return end
@@ -328,6 +333,40 @@ local function look(obs, s, water)
     end
   end
   return nil
+end
+
+-- "fish look": the search as it is made at a water, from where we stand, and what water the client knows round about.
+-- A few points a tick; walking on does not disturb it. The answer goes to the log.
+survey = function(obs, s)
+  local v = s.survey
+  if not (wb.water and wb.walkable) or v.at and v.at.map ~= obs.map then s.survey = nil say("looked round: broken off") return end
+  v.at = v.at or { entry = "look", x = obs.x, y = obs.y, z = obs.z, map = obs.map }
+  v.eye = v.eye or { later = {} }
+  v.ring, v.n, v.wet = v.ring or 1, v.n or 0, v.wet or 0
+  if v.place == nil then v.place = look(obs, v.eye, v.at) end
+  if v.ring * 4 <= AROUND + 20 then                      -- as far as a line from the last place would fall
+    for turn = 0, 15 do
+      v.n = v.n + 1
+      local x, y = v.at.x + math.cos(turn * math.pi / 8) * v.ring * 4, v.at.y + math.sin(turn * math.pi / 8) * v.ring * 4
+      for down = -5, 20, 2.5 do
+        local depth, top = wb.water(x, y, v.at.z - down)
+        if type(depth) == "number" then
+          v.wet = v.wet + 1
+          v.near = v.near or { far = v.ring * 4, x = x, y = y, depth = depth, down = v.at.z - top }
+          break
+        end
+      end
+    end
+    v.ring = v.ring + 1
+    return
+  end
+  if v.place == nil then return end
+  s.survey = nil
+  local p, w = v.place, v.near
+  say(string.format("looked round from %.0f %.0f %.0f: %s; %s", v.at.x, v.at.y, v.at.z,
+    p and string.format("a place %.0f yd off at %.0f %.0f %.0f", apart(v.at, p), p.x, p.y, p.z) or "no place to fish from",
+    w and string.format("the nearest water %d yd off at %.0f %.0f, %.1f yd deep, %.1f yd below; water at %d of %d points", w.far, w.x, w.y, w.depth, w.down, v.wet, v.n)
+      or string.format("no water the client knows within %d yd", AROUND + 20)))
 end
 
 local function water_near(obs, s, o)
@@ -603,7 +642,7 @@ function M.may(obs, o)
     if obs.moving then return false end                  -- about where one stands idle, not on the way through
     h.at = h.at or { entry = "here", x = obs.x, y = obs.y, z = obs.z, map = obs.map, around = near }
     local p = look(obs, s, h.at)
-    if p == false then h.none = true return false end
+    if p == false then h.none = true say(string.format("no place to fish from within %d yd of here", near)) return false end
     if not p or o.safe and not o.safe(p) then return false end
     h.spot = p
   end
