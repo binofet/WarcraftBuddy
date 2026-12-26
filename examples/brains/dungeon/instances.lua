@@ -421,7 +421,6 @@ M.instances.stocks = {
 -- from it. Bosses from their spawns, in the order of the way through.
 -- Grubbis comes only with Emi Shortfuse's bomb event, and is left out.
 M.instances.gnomer = {
-  without = { alliance = "Grubbis", horde = "Grubbis" },   -- Emi Shortfuse's event is not written: not a full clear yet (next.lua)
   levels = { 24, 34 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Gnomeregan", map = 90,
   -- Callers that bring many: not pulled while others stand within these
@@ -438,6 +437,13 @@ M.instances.gnomer = {
     { boss = 6235, name = "Electrocutioner 6000", x = -552.0, y = 502.9, z = -216.7 },
     { boss = 6229, name = "Crowd Pummeler 9-60", x = -889.1, y = 360.7, z = -272.5 },
     { boss = 7800, name = "Mekgineer Thermaplugg", x = -531.3, y = 670.2, z = -325.2 },
+    -- Last, on the way out: she stands 377 yards from the way we came in by.
+    -- She walks to two tunnels and lays charges; ten ambushers come at her
+    -- first, then four, then five, then Grubbis with Chomper. The blasts kill
+    -- whoever is within thirty yards of them (blast.lua).
+    { talk = 7998, follow = true, till = 7361, says = "ready", name = "Emi Shortfuse's charges", x = -514.9, y = -138.5, z = -152.4,
+      blasts = { { x = -563.9, y = -118.2, r = 32 }, { x = -479.8, y = -86.9, r = 32 } } },
+    { boss = 7361, name = "Grubbis", x = -520.9, y = -117.7, z = -156.1 },
   },
 }
 

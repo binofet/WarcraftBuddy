@@ -8385,6 +8385,12 @@ function decide(obs)
     hello(obs)
     return
   end
+  -- Charges about to blow where we stand: out, fight or not (blast.lua).
+  if party and here and include("blast").step(obs, here, go, say) then
+    memory.waited = obs.tick
+    hello(obs)
+    return
+  end
   if party and party.single and include("chance").step(obs, party, { leading = leading, here = here, tell_all = tell_all,
       foes = function(o) return field.engaged(o, field.ours(o)) end, fight = combat.fight }) then return end
   -- A summons for one of ours far off (summon.lua): the portal opened,

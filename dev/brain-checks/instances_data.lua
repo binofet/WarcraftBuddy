@@ -30,6 +30,14 @@ do
   expect(at[11032] and at[11032] == at[10808] + 1 and at[11032] < at[10997] and not data.instances.strat.without, "Stratholme, the main gate: Malor after Timmy, nobody left out", at[11032])
 end
 
+-- Gnomeregan had no Grubbis until 2026-12-26.
+do
+  local g = data.instances.gnomer
+  local n = #g.stops
+  expect(g.stops[n].boss == 7361 and g.stops[n - 1].talk == 7998 and g.stops[n - 1].till == 7361 and #(g.stops[n - 1].blasts or {}) == 2 and not g.without,
+         "Gnomeregan: Emi's charges, then Grubbis, last; nobody left out", n)
+end
+
 local rfk, stocks = data.instances.rfk, data.instances.stocks
 expect(rfk and rfk.map == 47 and rfk.outside.map == 1 and #rfk.stops == 6 and rfk.stops[6].boss == 4421,
        "Razorfen Kraul: map 47, door in Kalimdor, six bosses ending with Charlga Razorflank", rfk and #rfk.stops)
