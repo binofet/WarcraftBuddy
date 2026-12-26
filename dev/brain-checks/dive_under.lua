@@ -63,6 +63,9 @@ n = swim(400)
 expect(not has("dive: under it") and has("no way under it") and memory.dive == nil and n < 60, "closed to the bed: given up", n .. table.concat(said, " | "))
 o.tick = o.tick + 40
 expect(M.start(o, far, nil, say) == false, "and not looked for again at once")
+expect(M.start(o, { x = 17, y = 3, z = -0.5 }, nil, say) == false, "nor a place eight yards from it")
+o.tick = o.tick + 240
+expect(M.start(o, far, nil, say) == true, "a minute on: again")
 arch = -8
 
 expect(start(far, nil, function(x) x.in_combat = true end) == false, "not in a fight")

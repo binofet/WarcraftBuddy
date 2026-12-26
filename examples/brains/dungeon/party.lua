@@ -5752,7 +5752,11 @@ local function clear(obs, foes, goal)
   -- 08:09, "no nearer ... 147 yards", the leader standing at the edge and sent
   -- back to the ground by the water rule): the deep water nearest the stop
   -- on the straight line to it, swum to, then the rest on foot. Twice a stop.
-  if w.still > 120 and not goal then
+  -- Standing in deep water: after ten seconds, for at fifteen the water rule
+  -- takes us back to the ground and the count begins anew, for ever (dg4h,
+  -- Blackfathom, 2026-12-25 17:06:32-17:10: "out of the water", "walk to
+  -- stop 2", eight times and no way by water looked for).
+  if w.still > (type(memory.wet_since) == "number" and 40 or 120) and not goal then
     local water = rawget(wb, "water")
     local was = memory.landing
     local tried = type(was) == "table" and was.stop == memory.stop and was.run == (memory.run and memory.run.n) and type(was.tries) == "number" and

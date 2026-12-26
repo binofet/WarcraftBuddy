@@ -502,6 +502,22 @@ do
          and first and wet(first.x, first.y) and first.y < 2230 and has("round by the water"),
          "a lake shaped as a U, the line dry: flooded, and swum round by it to the cell by the stop",
          (route and #route or "-") .. " cells; first " .. (first and string.format("%.0f %.0f", first.x, first.y) or "-") .. " | " .. table.concat(said, " | "))
+  -- In deep water ourselves: the way by water is looked for before the water
+  -- rule takes us back to the ground (dg4h, 2026-12-25 17:06:32-17:10).
+  do
+    local wet_base = base
+    base = function(name, extra)
+      extra = extra or {}
+      extra.swimming = function() return true end
+      wet_base(name, extra)
+    end
+    walk(100, function(t)
+      if t == 1 then memory.ground = { x = -202.6, y = 2253, z = 77, map = 33 } end
+      return -202.6, 2233, 0, false
+    end)
+    expect(has("no way on foot to Razorclaw"), "standing in the water: the way by water is looked for within fifteen seconds", table.concat(said, " | "))
+    base = wet_base
+  end
   -- Both crossings spent: not a third at once, but two more when we are sent
   -- back to it later (dg4h, Lady Sarevess, 2026-12-25 16:55).
   local function spent(ago)
