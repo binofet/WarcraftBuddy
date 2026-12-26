@@ -28,6 +28,19 @@ local function store()
   return g
 end
 
+-- The stream's camera is told (wb.show, for a client that has it) once a pile of beasts is being skinned: it needs up to
+-- a minute to come, and most hides are the only one. Of 8,626 in three hours (26 Dec, 918 of us) another followed within
+-- 30 to 150 s after 43 in 100; after the fourth in three minutes, after 62.
+local PILE, PILE_TICKS, SHOW = 4, 720, 120
+local function show(obs, g)
+  local lately = {}
+  for _, at in ipairs(g.lately or {}) do if obs.tick >= at and obs.tick - at < PILE_TICKS then lately[#lately + 1] = at end end
+  lately[#lately + 1] = obs.tick
+  g.lately = lately
+  local f = rawget(wb, "show")
+  if f and #lately >= PILE and obs.free_slots > 1 then f("skinning", SHOW) end
+end
+
 local function skin(obs)
   local g = store()
   local last = obs.presses[1]
@@ -36,6 +49,7 @@ local function skin(obs)
     if g.press ~= last.id and last.stage ~= "failed" and last.stage ~= "unknown" then
       g.press, g.skinned = last.id, g.skinned + 1
       wb.log("skinned one, " .. g.skinned .. " so far")
+      show(obs, g)
       if g.hide then                    -- The hide is a second loot on the same corpse.
         g.why = "hide"
         wb.loot(g.hide)
