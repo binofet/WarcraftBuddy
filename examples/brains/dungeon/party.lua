@@ -1848,7 +1848,17 @@ local function staying_caller(obs, foes)
     -- What it called is dead and at most one other is in the fight: all go
     -- for it at once; while it lives it calls again (Thrall, 13:25).
     if memory.caller_corner == best.guid then memory.caller_peak = math.max(memory.caller_peak or 0, #foes) end
-    if others > 0 and #foes <= 2 and memory.caller_corner == best.guid and (memory.caller_peak or 0) > #foes then
+    -- One asleep is not down: it is out of `foes`, and in combat still.
+    -- (dg5a, the Blood Furnace, 2026-12-25 18:51:25: nothing dead, two of
+    -- four asleep, "what it called is down"; the tank 49 yards off to a
+    -- Shadowmoon Summoner, the healer 35 yards behind with two on it, five
+    -- more awake there; a wipe.)
+    local held = #foes
+    for _, u in ipairs(obs.units or {}) do
+      if u.hostile and u.in_combat and not u.dead and not u.is_player and not fighting[u.guid] and u.guid ~= best.guid and
+         type(u.distance) == "number" and u.distance < 60 then held = held + 1 end
+    end
+    if others > 0 and held <= 2 and memory.caller_corner == best.guid and (memory.caller_peak or 0) > held then
       if memory.caller_summoner ~= best.guid then
         memory.caller_summoner = best.guid
         say(obs, string.format("%s: what it called is down, %d other in the fight: going to it, %.0f yards", best.name or "?", #foes - 1, best.distance))
