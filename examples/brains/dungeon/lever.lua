@@ -10,6 +10,7 @@ local REST = 480      -- ticks at the lever before the press, at most
 local WALK = 120      -- ticks to reach it from the stop
 local TRIES = 5
 local BY = 30         -- yards from the lever: a patrol that passes there joins what it lets loose
+local AWAY = 480      -- ticks not at it: we fell and came back, a new try
 local PATROL = 480    -- ticks at the lever for that patrol to come, at most
 
 -- True while at it; false when the door is open, or it came to nothing.
@@ -24,6 +25,16 @@ function M.pull(obs, stop, use)
     t = { name = stop.name, begun = obs.tick, tries = 0, walk = 0 }
     memory.chore = t
   end
+  -- Back at a lever that can be pressed, after two minutes elsewhere: a new
+  -- try with a clock of its own. (The Alliance 61s, 2026-12-25 18:10:18: all
+  -- dead at 17:46, the cells shut again, and "ten minutes since" the press
+  -- before that; Broggok left behind his bars.)
+  local last = type(t.last) == "number" and t.last or t.at
+  if t.first and lever and lever.ready and not open and type(last) == "number" and (obs.tick - last > AWAY or obs.tick < last) then
+    t = { name = stop.name, begun = obs.tick, tries = 0, walk = 0 }
+    memory.chore = t
+  end
+  t.last = obs.tick
   if open then use.say(obs, "done: " .. stop.name) return false end
   if type(t.first) == "number" and obs.tick - t.first > WAIT then
     use.say(obs, string.format("ten minutes since %s and the way is not open: on without it", stop.name))
