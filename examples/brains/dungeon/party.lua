@@ -1530,6 +1530,7 @@ local function recover(obs)
   -- minutes" and set off for the spirit healer).
   if type(died.seen) ~= "number" or obs.tick - died.seen > 8 or obs.tick < died.seen then
     died.best, died.best_at, died.healer, died.asked = nil, nil, nil, nil
+    died.still = nil   -- the standing clock too: left running, it called four ghosts stuck two seconds after "go" (Husdan's five, 2026-12-26 09:52:51)
   end
   died.seen = obs.tick
   if died.by == true then died.healer = true end   -- the body lies by one far above us: not walked back to
