@@ -40,6 +40,7 @@ local function scene(name, class, foe_x, foe_hp, lead_x, foe_on)
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
   for _, row in pairs(include("instances").instances) do row.keep_off = reach and { [7849] = reach } or nil end
   memory.woke, memory.inside = "used", true
+  if together then memory.lead_fell, memory.go_together = 1500, { fell = 1500, first = "degbel" } end
   for tick = 1, 30 do
     local t = tick + 6000
     local o = { tick = t, time = t / 4, guid = "0000000000000162", map = 90, x = 2, y = 0, z = 0, facing = 0,
@@ -52,7 +53,7 @@ local function scene(name, class, foe_x, foe_hp, lead_x, foe_on)
                    targeting_me = false, moving = false }
     o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = lead_x, y = 0, z = 0, distance = math.abs(lead_x - 2),
                    health = 900, max_health = 900 }
-    o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = math.abs(lead_x - 2), x = lead_x, y = 0, z = 0,
+    o.party[1] = { name = "Degdan", guid = LEAD, unit = not gone and 2 or nil, in_view = not gone, online = true, distance = math.abs(lead_x - 2), x = lead_x, y = 0, z = 0,
                    health = tank_dead and 0 or 900, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 28, dead = tank_dead or false }
     o.party[2] = { name = "Degmir", guid = "0000000000000401", unit = 3, in_view = true, online = true, distance = 4, x = -2, y = 0, z = 0,
                    health = 900, max_health = 900, power = 900, max_power = 1000, power_type = 0, level = 28, dead = false }
@@ -131,6 +132,24 @@ expect(not has("not after"), "the tank dead: the rogue goes after what is left",
 scene("Degzan", 8, 35, 100, 20, OTHER)
 expect(not has("not after"), "the tank dead: the mage too", table.concat(said, " | "))
 tank_dead = nil
+-- 7. The tank out of view, on the way back in from its death; what is on one of
+--    us is fought, however far the old place is (the Alliance 36s, the
+--    Cathedral, 2026-12-26 06:51:41 to 06:53:10: "170 yards from where we fight;
+--    keeping to our place", four dead).
+gone = true
+for _, w in ipairs({ { "Degbel", 4 }, { "Degzan", 8 } }) do
+  scene(w[1], w[2], 26, 900, 200, OTHER)
+  local at_it = false
+  for _, g in ipairs(moved) do if g == FOE or g == 26 then at_it = true end end
+  expect(not has("not after") and not has("from our ground") and (#cast > 0 or at_it), w[1] .. ": the tank out of view: fights what is on one of us",
+         #cast .. " " .. tostring(moved[1]) .. " | " .. table.concat(said, " | "))
+end
+gone = nil
+-- 7b. In sight again, a hundred yards off, we still gathered to go to him: the same.
+together = true
+scene("Degbel", 4, 26, 900, 140, OTHER)
+expect(not has("not after") and not has("not following"), "a rogue on the way to him with the others: fights what is on one of us", table.concat(said, " | "))
+together = nil
 -- One that summons and has next to no health, twenty yards from the tank: ours
 -- who shoot take it though the tank has another (frail.lua; dg4a, 04:09:39).
 beside = "F130000600000042"

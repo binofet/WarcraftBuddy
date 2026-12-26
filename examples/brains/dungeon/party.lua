@@ -2948,7 +2948,11 @@ function member_fight(obs, foes, role, orders)
   local on_me
   for _, unit in ipairs(foes) do if unit.targeting_me then on_me = on_me or unit end end
   local lead = orders.unit
-  if lead and lead.dead then lead = nil end
+  -- On our way to a tank who comes back by the entrance (fetch.lua, together) we
+  -- fight as with none: he is far, though he may be in sight. (The Alliance 36s,
+  -- the Cathedral, 2026-12-26 06:52:17: "not following Scarlet Sorcerer: 112
+  -- yards from the tank; back to him", the healer dead sixteen seconds later.)
+  if lead and (lead.dead or type(memory.go_together) == "table") then lead = nil end
   -- Nobody calls the targets: everyone takes the nearest until that changes.
   local phase = orders.phase
   if phase == "down" or not lead then phase = nil end
@@ -3110,7 +3114,11 @@ function member_fight(obs, foes, role, orders)
   -- dead 24 yards from the anchor, Herod at 10%; the rogue, whole but for
   -- some twenty health, "keeping to our place" for most of half a minute, and
   -- hunter and priest died with 154 of his 10,688 left.)
-  local anchor = not (orders.unit and orders.unit.dead) and orders.anchor or nil
+  -- Nor with the tank out of view, on the way back in: "where we fight" is where
+  -- it fell. (The Alliance 36s, the Cathedral, 2026-12-26 06:51:41 to 06:53:10:
+  -- four on their way to meet it struck by a lot of four, "not after Scarlet
+  -- Wizard: 170 yards from where we fight; keeping to our place", all dead.)
+  local anchor = lead and orders.anchor or nil
   -- What the tank is in melee with is always ours to fight: the leash there
   -- is his (#510) (Thrall: a boss, or one that will not come, 21 yards out).
   local tank_on = lead and type(lead.x) == "number" and type(target.x) == "number" and
