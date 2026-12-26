@@ -6656,6 +6656,7 @@ function lead(obs, foes)
   -- there ("fresh" in a town), nobody was invited again, and with no party
   -- there is no shop round either (dg4a in Ironforge 2026-12-25 01:03-01:06,
   -- placed there to shop: "PLACE US guxdan wc", the five each alone).
+  if memory.ordered == party.instance and not party.escort and include("other").out(obs, data.instances, here, through) then return end
   if stranded(obs) then form(obs) return end
   -- Asked twice a minute, once there is a place in the party.
   if memory.guest and not memory.reset and #obs.party < 4 and #obs.party > 0 and obs.tick % 120 == 0 and not member(obs, memory.guest) then
@@ -7371,6 +7372,7 @@ function follow(obs, foes, role)
       return through(obs, here.outside.door, here.outside.meet, "in: the leader is inside")
     end
     if obs.map == here.map then return through(obs, here.exit, here.stops[1], "out: the leader is outside") end
+    if not party.escort then include("other").out(obs, data.instances, here, through) end
     return
   end
   if orders.phase == "enter" then return through(obs, here.outside.door, here.outside.meet, "in: the leader says enter") end
