@@ -171,6 +171,17 @@ def main():
     assert got(old, kill) == [('mastered', None, 1900, 900, 1)], got(old, kill)
     part['ee']['without'] = {'alliance': 'F and G'}
     assert got(old) == [('in progress', 'all but C, F and G', None, None, 0)] and got(old, kill) == [('in progress', 'all but F and G', None, None, 0)], got(old)
+    # five of the raid count as a party does, a larger band does not; several run at once, so `seen` names the leader
+    five = lambda who, size, bosses: dict(run('raid', 'Zeta', 1000, 900, bosses), leader=who, size=size)
+    del part['ee']['without']; kill['seen'][0].update(group='raid', leader='Aa')
+    assert got([five('Aa', '5', ['A', 'B', 'D', 'E'])], kill) == [('mastered', None, 1900, 900, 1)] and got([five('Aa', '10', ['A', 'B', 'C', 'D', 'E'])]) == []
+    assert got([five('Bb', '5', ['A', 'B', 'D', 'E'])], kill) == [('in progress', 'all but C', None, None, 0)]
+    # the live feed: only a run that missed nobody is a clear
+    said = lambda r, row, hand={}: statsd.finished(r, row, hand)
+    assert said(five('Aa', '5', ['A', 'B', 'D', 'E']), part['ee']) == ('ended', 'finished Zeta: 4 of 5 bosses, 0 deaths')
+    assert said(five('Aa', '5', ['A', 'B', 'D', 'E']), part['ee'], kill) == ('clear', 'finished Zeta: all 5 bosses, 0 deaths')
+    assert said(run('dga', 'Zeta', 1, 9, list('ABCDE')), dict(part['ee'], without={'alliance': 'F'})) == ('ended', 'finished Zeta: 5 bosses, without F, 0 deaths')
+    assert said(run('dga', 'New', 1, 9, ['A'], deaths=2), None) == ('ended', 'finished New: 1 boss, 2 deaths')
     real = statsd.load_instances([statsd.HERE + '../examples/brains/dungeon/instances.lua'])
     assert real['ulda']['without']['alliance'] == 'Ironaya', real['ulda']
     assert real['smgy']['bosses'] == ['Interrogator Vishas', 'Bloodmage Thalnos'] and len(real['smgy']['rare']) == 3 and len(real['sfk']['bosses']) == 8 and real['rfc']['name'] == 'Ragefire Chasm', real['smgy']
