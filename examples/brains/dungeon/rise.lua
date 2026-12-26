@@ -42,4 +42,41 @@ function M.coming(now)
   return table.concat(list, ", ")
 end
 
+-- Killed by players: not up while one of theirs is in sight, nor for a minute
+-- after. (Husdan's five, 2026-12-26: up at 09:40 among those who had killed
+-- them, down again by 09:42.) The minute is world/life.lua's, for one alone.
+-- What came of it in our own logs of 24 to 26 December: 3,542 such waits, 2,210
+-- of them with a minute's quiet in the end, after 123 s in the middle, 350 s
+-- for 99 of 100 and 372 s at the longest. So a wait longer than that one has
+-- not been seen to end well. A five that met by itself is given up then
+-- (chance.lua); any other rises all the same, as before.
+local QUIET, LONGEST = 240, 372 * 4   -- ticks
+
+function M.players(obs, died, say)
+  if type(died) ~= "table" or died.by_players ~= true or died.waited_out then return false end
+  if type(died.at_body) ~= "number" or obs.tick < died.at_body then died.at_body = obs.tick end
+  local n = 0
+  for _, u in ipairs(obs.units or {}) do if u.is_player and u.hostile and not u.dead then n = n + 1 end end
+  if n > 0 then died.foe_seen = obs.tick end
+  if type(died.foe_seen) ~= "number" or obs.tick - died.foe_seen >= QUIET or obs.tick < died.foe_seen then
+    if died.foes_said then
+      died.waited_out = true
+      say(string.format("a minute with none of theirs in sight: up after %.0f s by the body", (obs.tick - died.at_body) / 4))
+    end
+    return false
+  end
+  if not died.foes_said then
+    died.foes_said = true
+    say(string.format("%d players of the other side in sight of the body: not up until a minute passes without one", n))
+  end
+  if obs.tick - died.at_body <= LONGEST then return true end
+  if type(memory.chance) == "table" and not memory.chance.over then
+    memory.chance.crowded = "players of the other side by our bodies"
+    return true
+  end
+  died.waited_out = true
+  say(string.format("players of the other side by the body for %.0f s: up all the same", (obs.tick - died.at_body) / 4))
+  return false
+end
+
 return M
