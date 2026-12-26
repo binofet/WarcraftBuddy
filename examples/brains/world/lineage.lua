@@ -56,6 +56,7 @@ local function trim(t, n)
 end
 
 local function born(obs, seed)
+  if seed and seed.guid and seed.guid ~= obs.guid then seed = nil end      -- another's birth, under a name used again
   local p = played()
   return {
     v = 1,
@@ -65,9 +66,12 @@ local function born(obs, seed)
       race = obs.race, class = obs.class, faction = ALLIANCE[obs.race] and "alliance" or "horde",
       lineage = seed and seed.lineage or obs.guid,
       after = seed and seed.after or nil,
-      generation = 0,
+      generation = seed and tonumber(seed.generation) or 0,
+      parents = seed and type(seed.parents) == "table" and seed.parents or nil,
+      born_at = seed and tonumber(seed.at) or nil,
       born_played = p,
     },
+    genes = seed and type(seed.genes) == "table" and seed.genes or nil,
     record = {
       level_from = level_now(obs), level = obs.level, xp_levels = 0,
       money_from = obs.money, money = 0,
@@ -94,6 +98,10 @@ local function store(obs)
   if not rec then
     rec = born(obs, type(k.born) == "table" and k.born or nil)
     wb.log(string.format("lineage: a record begins, level %.2f, money %d", rec.record.level_from, obs.money))
+    local two = rec.life.parents
+    if two and two[1] and two[2] then
+      wb.log(string.format("lineage: born to %s and %s, generation %d", tostring(two[1].name or two[1].guid), tostring(two[2].name or two[2].guid), rec.life.generation))
+    end
   end
   -- Generation 0 writes today's numbers down for its heirs (genes.lua) and plays
   -- without any; only an heir plays by its own.
