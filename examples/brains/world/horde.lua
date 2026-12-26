@@ -136,6 +136,9 @@ function on_input(text)
     memory.resting = nil
   elseif text == "ride" or text:match("^ride %d+$") then
     wb.log(life.ride_now(memory.shown, tonumber(text:match("%d+"))))
+  elseif text:match("^ride %d+ %-?%d+ %-?%d+$") then     -- To the dock nearest a place: "ride 0 -12441 215" is Grom'gol, also from the Undercity.
+    local map, x, y = text:match("^ride (%d+) (%S+) (%S+)$")
+    wb.log(life.ride_now(memory.shown, { map = tonumber(map), x = tonumber(x), y = tonumber(y) }))
   elseif text == "town" then                -- To the nearest town of our level, as just off a ride.
     if memory.life and memory.shown then memory.life.landed, memory.life.landed_said = memory.shown.tick, nil end
   elseif text == "why" then
