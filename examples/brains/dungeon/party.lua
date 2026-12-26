@@ -6134,7 +6134,7 @@ local function clear(obs, foes, goal)
         return combat.upkeep(obs)
       end
       j.tick = obs.tick
-      local ok, why = wb.jump(to.x, to.y, to.z)
+      local ok, why = include("over_jump").leap(obs, to)
       if not ok then
         j.no, j.why = j.no + 1, tostring(why)
         if field.gap(obs, stop) > 0 then wb.move_to(stop.x, stop.y, stop.z) end   -- onto it, then again
@@ -7980,7 +7980,7 @@ function follow(obs, foes, role)
           return combat.upkeep(obs)
         elseif type(memory.jump_tick) ~= "number" or obs.tick < memory.jump_tick or obs.tick - memory.jump_tick >= 16 then
           memory.jump_tick = obs.tick
-          local ok, why = wb.jump(to.x, to.y, to.z)
+          local ok, why = include("over_jump").leap(obs, to)
           if not ok and memory.jump_moan ~= tostring(why) then
             memory.jump_moan = tostring(why)
             say(obs, string.format("no jump at %s: %s", stop.name or "the jump", tostring(why)))
@@ -8357,7 +8357,7 @@ function decide(obs)
     if memory.dry_ticks >= 8 then memory.breath_said, memory.breath_out, memory.dive_at = nil, nil, nil end
   end
   if include("dive").step(obs, say) then return end
-  if wb.swimming and not obs.dead and not obs.ghost then
+  if wb.swimming and not obs.dead and not obs.ghost and not include("over_jump").falling(obs) then
     -- Ground only where no deep water lies over us (client 441b460:
     -- wb.water; dgh BFD 04:27: "ground" kept at the surface of the lake, and
     -- every fifteen seconds "out of the water ... to the ground" swam on the spot).
