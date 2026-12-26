@@ -49,6 +49,15 @@ expect(up > 0, "one who says no more of it: not waited for", up)
 said, up = {}, 0
 for _ = 1, 240 do look({ corpse = { map = 0, x = -11195, y = 1573, z = 28, same_map = true, distance = 20, wait = 30 } }) end
 expect(up == 0 and not has(said, "no nearer"), "the server's wait: a minute stood out at the body", table.concat(said, " | "))
+-- Stuck at the graveyard, held by "rest", let go: the way afresh, not stuck again at once.
+said, memory.rising, memory.died = {}, nil, nil
+at = { x = -10547, y = 1197, z = 31 }
+for _ = 1, 200 do look() end
+expect(has(said, "no nearer"), "standing at the graveyard: asks to be placed", table.concat(said, " | "))
+said, tick, moved = {}, tick + 20, nil
+for _ = 1, 8 do look() end
+expect(moved and not has(said, "no nearer"), "after a rest: walks again", table.concat(said, " | "))
+at = { x = -11195, y = 1573, z = 28 }
 memory.rising, up = "x", 0
 expect(pcall(look), "memory.rising of another shape: no error", "")
 if bad > 0 then error("failed: " .. bad) end
