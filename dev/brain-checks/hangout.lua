@@ -27,7 +27,7 @@ wb = setmetatable({
     for _, g in ipairs(OBJECTS) do
       if g.guid == guid then
         for _, o in ipairs(crowd) do if o ~= me and dist(o, g) < 0.5 then return end end
-        me.x, me.y = g.x, g.y
+        me.x, me.y, me.slow = g.x, g.y, nil          -- the server moved us: at a run again
       end
     end
   end,
@@ -141,6 +141,7 @@ expect(#fought == 0, "both sides together half an hour: nobody is attacked", #fo
 expect(#log > 0 and not string.find(table.concat(log), "a walk through"), "without wb.walk nobody promenades at a run")
 local board = {}
 wb.walk = function(on) me.slow = on end
+wb.walking = function() return me.slow == true end
 wb.name = "somebody"
 wb.is_ours = function() return true end
 wb.player_name = function(guid) return "P" .. guid end

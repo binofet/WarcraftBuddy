@@ -86,14 +86,11 @@ local function people(obs, x, y, within)
   return n
 end
 
--- A walking pace, or back to a run.
-local function pace(obs, s, slow)
-  local walk = rawget(wb, "walk")
-  if not walk then return end
-  local now = obs.walking
-  if now == nil then now = s.slow or false end
-  if now ~= slow then walk(slow) end
-  s.slow = slow
+-- A walking pace, or back to a run. Asked each time, not remembered: the client goes back to a run by itself
+-- on another map, and when the server moves us (onto a chair).
+local function pace(slow)
+  local walk, walking = rawget(wb, "walk"), rawget(wb, "walking")
+  if walk and walking and walking() ~= slow then walk(slow) end
 end
 
 -- ---------------------------------------------------------- the places
@@ -260,7 +257,7 @@ local function walk_out(obs, s)
     end
     wb.log(string.format("hangout: out of the starting place, %d yd to an inn", flat(obs, s.road)))
   end
-  pace(obs, s, false)
+  pace(false)
   local travel, class = include("world/travel"), include("class")
   local left = flat(obs, s.road)
   if left > 40 and class.travel and class.travel(obs, { remaining = left }) then return true end
@@ -394,10 +391,10 @@ local function go(obs, s, job)
     if way.partial or way.length > far * 3 + 60 then return drop(obs, s, job, "a long way round") end
     job.off = 0
   end
+  pace(true)
   if not obs.moving then
     if job.off >= 4 then return drop(obs, s, job, "stopped short") end
     job.off = job.off + 1
-    pace(obs, s, true)
     wb.move_to(job.x, job.y, job.z)
   end
 end
@@ -514,7 +511,7 @@ local function beside(obs, s, job)
     job.faced = nil
     if obs.tick >= (job.again or 0) and off > 1 then
       job.again = obs.tick + 4
-      pace(obs, s, not job.late)
+      pace(not job.late)
       local px, py, pz = wb.walkable(x, y, lead.z, 1.5)
       if not px then px, py, pz = lead.x - 2 * math.cos(f), lead.y - 2 * math.sin(f), lead.z end      -- a narrow place: behind it
       wb.move_to(px, py, pz)
@@ -524,7 +521,7 @@ local function beside(obs, s, job)
       job.again = obs.tick + 8
       job.tries = (job.tries or 0) + 1
       if job.tries > 3 then job.faced = true return end
-      pace(obs, s, true)
+      pace(true)
       wb.move_to(x, y, lead.z)
     end
   elseif not obs.moving and not job.faced then
@@ -555,7 +552,7 @@ function M.leave()
   if type(s) ~= "table" then return end
   walk_ends(s)
   s.job, s.till = nil, nil
-  if s.slow then pace({}, s, false) end
+  pace(false)
 end
 
 function M.step(obs)
@@ -573,7 +570,7 @@ function M.step(obs)
   end
   if obs.in_combat then
     walk_ends(s)
-    pace(obs, s, false)
+    pace(false)
     return defend(obs, s)
   end
   if s.fought then                                                   -- the swing does not outlast the fight
