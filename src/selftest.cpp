@@ -242,6 +242,16 @@ static void test_world() {
   CHECK(world.apply_monster_move(stop, 3000));
   CHECK(world.find(wolf)->position_at(9000).x == 15);
 
+  // It walks on, and jumps to another place in the middle of it (Archmage Arugal): it stands there, whatever
+  // flags of the walk the message still carries.
+  CHECK(world.apply_monster_move(m, 3010) && world.find(wolf)->spline.active(3020));
+  Writer jump;
+  packed(jump, wolf);
+  jump.u32(0x08000001).u16(0).u32(3050).f32(15).f32(21).f32(30).f32(1.5f).u32(0);
+  CHECK(world.apply_player_move(jump, 3050, true));
+  e = world.find(wolf);
+  CHECK(!e->spline.active(3060) && e->position_at(9000).x == 15 && e->position_at(9000).y == 21 && e->move_flags == 0);
+
   // Truncated input is refused without disturbing what is known.
   Bytes cut(w.data().begin(), w.data().begin() + 40);
   CHECK(!world.apply_update(cut, false, 3100, &error));

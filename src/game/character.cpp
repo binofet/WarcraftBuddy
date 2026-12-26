@@ -73,6 +73,13 @@ bool is_relayed_move(uint16_t opcode) {
     case op::MSG_MOVE_FALL_LAND: case op::MSG_MOVE_START_SWIM: case op::MSG_MOVE_STOP_SWIM:
     case op::MSG_MOVE_SET_FACING: case op::MSG_MOVE_SET_PITCH: case op::MSG_MOVE_HEARTBEAT:
     case op::MSG_MOVE_START_ASCEND: case op::MSG_MOVE_START_DESCEND: case op::MSG_MOVE_STOP_ASCEND:
+    // These begin with the same guid and movement; what follows it (a speed, a push) is not read.
+    case op::MSG_MOVE_TELEPORT: case op::MSG_MOVE_ROOT: case op::MSG_MOVE_UNROOT: case op::MSG_MOVE_KNOCK_BACK:
+    case op::MSG_MOVE_HOVER: case op::MSG_MOVE_FEATHER_FALL: case op::MSG_MOVE_WATER_WALK:
+    case op::MSG_MOVE_UPDATE_CAN_FLY: case op::MSG_MOVE_GRAVITY_CHNG: case op::MSG_MOVE_SET_COLLISION_HGT:
+    case op::MSG_MOVE_SET_RUN_SPEED: case op::MSG_MOVE_SET_RUN_BACK_SPEED: case op::MSG_MOVE_SET_WALK_SPEED:
+    case op::MSG_MOVE_SET_SWIM_SPEED: case op::MSG_MOVE_SET_SWIM_BACK_SPEED: case op::MSG_MOVE_SET_TURN_RATE:
+    case op::MSG_MOVE_SET_FLIGHT_SPEED: case op::MSG_MOVE_SET_FLIGHT_BACK_SPEED: case op::MSG_MOVE_SET_PITCH_RATE:
       return true;
     default:
       return false;
@@ -841,7 +848,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       if (opcode == op::SMSG_CREATURE_QUERY_RESPONSE) return void(Names::get().apply_creature(body));
       if (opcode == op::SMSG_ITEM_QUERY_SINGLE_RESPONSE) return void(Names::get().apply_item(body));
       if (is_relayed_move(opcode)) {
-        world_.apply_player_move(body, Loop::clock_ms());
+        world_.apply_player_move(body, Loop::clock_ms(), opcode == op::MSG_MOVE_TELEPORT);
         return;
       }
       ++unhandled_packets_;
