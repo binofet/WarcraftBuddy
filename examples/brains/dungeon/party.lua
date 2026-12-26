@@ -2130,7 +2130,7 @@ function mark_sleeper(obs, pack, others)
   if not someone then return nil end
   local best
   local function consider(unit)
-    if unit.guid == pack[1].guid or unit.dead or unit.guid == memory.sapped or (memory.sleepless and memory.sleepless[unit.guid]) then return end
+    if unit.guid == pack[1].guid or unit.dead or unit.guid == memory.sapped or (memory.sleepless and memory.sleepless[unit.guid]) or include("wakeful").known(unit.entry) then return end
     local kind = wb.creature(unit.entry)
     if not kind or not SLEEP_KINDS[kind.type] or (kind.rank or 0) >= 3 or unit.max_health >= obs.max_health * 4 then return end
     for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then return end end
@@ -2180,6 +2180,7 @@ function choose_sleeper(obs, foes)
     local u = find(obs.units, memory.sleeper)
     if u and not u.dead and u.health > 1 then now = u end
   end
+  if now and include("wakeful").known(now.entry) then now = nil end
   if now then
     -- Not asleep after eight seconds: it cannot be done to this one.
     local spelled = false
@@ -2205,7 +2206,7 @@ function choose_sleeper(obs, foes)
                  unit.max_health < obs.max_health * 4 and kind ~= nil and SLEEPS[kind.type] == true and
                  (kind.rank or 0) < 3 and not (memory.sleepless and memory.sleepless[unit.guid]) and unit.guid ~= sapped_now()
     for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then fine = false end end
-    if caller_kind(unit) == "calls" then fine = false end
+    if caller_kind(unit) == "calls" or include("wakeful").known(unit.entry) then fine = false end
     if fine and include("swarm").weak(obs, unit) then fine = false end   -- a blow or two kills it, and a sleeper holds back every wide one
     if fine and (not best or (unit.power_type == 0 and unit.max_power > 0 and best.power_type ~= 0)) then best = unit end
   end
@@ -2247,7 +2248,11 @@ local function put_to_sleep(obs, foes, guid, anchor)
     go(obs, to, "nearer to put it to sleep")
     return true
   end
-  return camp.press(obs, spell, unit.guid)
+  local wakeful = include("wakeful")   -- its kind immune: we fight instead
+  if wakeful.watch(obs, camp.known(spell), unit, party and party[1] ~= me and party[1] or nil, say) then return false end
+  if not camp.press(obs, spell, unit.guid) then return false end
+  wakeful.pressed(unit)
+  return true
 end
 
 -- Where a ranged member or the healer waits for a pull: on the near side of
@@ -8462,7 +8467,7 @@ function on_message(peer, text)
     wb.log(string.format("DG %.1f told to release by %s", memory.now or 0, peer))
     return
   end
-  if party and (include("fetch").heard(peer, text, party[1]) or include("sneaks").heard(text)) then return end
+  if party and (include("fetch").heard(peer, text, party[1]) or include("sneaks").heard(text) or include("wakeful").heard(text)) then return end
   if words[1] == "by" and party and tonumber(words[2]) then
     if type(memory.lies_by) ~= "table" then memory.lies_by = {} end
     local was = memory.lies_by[peer]
