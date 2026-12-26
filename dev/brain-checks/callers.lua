@@ -572,7 +572,7 @@ local function lord(health, x) return foe(LORD, 2748, "Archaedas", x or 4, 0, { 
 local function warder(g, y, health) return foe(g, 10120, "Vault Warder", 3, y, { health = health or 5836, max_health = 5836 }) end
 there()
 fight({ lord(8000), warder(W1, 1), warder(W2, -1) }, 20, { target = W1 })
-expect(memory.target == LORD and has("kill order: Archaedas now, not Vault Warder at 100%: at its death the others are gone"), "he at 8,000, two Warders at 5,836: him",
+expect(memory.target == LORD and has("kill order: Archaedas now, not Vault Warder at 100%: at its death no more are woken"), "he at 8,000, two Warders at 5,836: him",
        tostring(memory.target) .. " | " .. table.concat(said, " | "))
 there()
 fight({ lord(8000), warder(W1, 1), warder(W2, -1) }, 20, {})

@@ -1,9 +1,10 @@
 -- Charges that blow at a known place (`blasts` of a talk stop in
 -- instances.lua): the one who lays them steps back, and so do we.
 --
--- Blastmaster Emi Shortfuse closes two tunnels in Gnomeregan. By the
--- published data each blast (12158, 12159) kills whoever stands within thirty
--- yards of its place, us as well as troggs. She leaves a tunnel forty seconds
+-- Blastmaster Emi Shortfuse closes two tunnels in Gnomeregan. When she says
+-- she will blow one up, players are to leave it (Warcraft Wiki, Gnomeregan).
+-- How far it reaches is the spells' own data (12158, 12159: thirty yards);
+-- no recording of ours has one going off yet. She leaves a tunnel forty seconds
 -- and more before it blows, and then stands 48 and 51 yards from the place.
 -- So: once she is well clear of it, nobody of ours stays there, fight or not;
 -- what fights us comes along.

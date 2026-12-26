@@ -3,9 +3,11 @@
 -- instances.lua does: bursts = { [aura] = the spell that strikes }. All of
 -- us, the tank too, step out of that spell's reach, by the shortest way, and
 -- stay out until a second after the aura is gone.
--- (Keli'dan the Breaker, the Blood Furnace, by the published script: Burning
--- Nova, five seconds, then Fire Nova, 2313 to 2687 within 15 yards, when our
--- casters have 4,000 to 4,500 health. First fought 2026-12-25 19:05: the
+-- (Keli'dan the Breaker, the Blood Furnace, from our recordings dg5a-bf-run1,
+-- dg5a-bf-pk1 and dg5h-bf-pk1, five of his Fire Novas (33132): each time an
+-- aura more on him 5.0 seconds before; those of us at 2 to 9 yards were struck
+-- for 1,466 to 2,631, a pet at 14 too, one at 18 and all at 21 to 23 were not.
+-- Our casters have 4,000 to 4,500 health. First fought 2026-12-25 19:05: the
 -- aura takes his target from him, and he was no foe of ours while it ran.)
 local M = {}
 
