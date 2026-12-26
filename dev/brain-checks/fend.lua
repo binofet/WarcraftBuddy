@@ -78,4 +78,37 @@ for i = 1, 200 do got = run({ foe({ health = 900 - i }) }) end
 expect(got == A, "fifty seconds, and it is being hurt: on with it", got)
 anew() got = run({ foe() }, { dead = true, health = 0 })
 expect(got == nil, "dead: nothing", got)
+-- Husdan's five and five of the Alliance, both at the Defias (2026-12-26 09:37:02): selected and in combat is not struck.
+local function defias(at) return foe({ guid = "f130000338093127", entry = 1732, is_player = false, name = "Defias Digger", target = at, targeting_me = at == ME, health = 300, level = 15, distance = 6, x = 6 }) end
+local function party(health) return { { guid = HIM, name = "Degmir", health = health, max_health = 737, dead = false, map = 0, x = 8, y = 0, z = 0 } } end
+anew()
+run({ foe(), defias("0000000000000502") }) got = run({ foe(), defias("0000000000000502") })
+expect(got ~= A, "it has us selected while its own fight Defias, nobody wounded: left be", got)
+anew()
+run({ foe(), defias(ME) }, { health = 900 }) got = run({ foe(), defias(ME) }, { health = 850 })
+expect(got ~= A, "a Defias on us, and we are wounded: the Defias's work", got)
+anew()
+run({ foe(), defias("0000000000000502") }, { health = 900 }) got = run({ foe(), defias("0000000000000502") }, { health = 850 })
+expect(got == A, "wounded with no creature on us: struck, and struck back", got)
+anew()
+run({ foe({ target = HIM, targeting_me = false }), friend(0x80008), defias(ME) }, { party = party(700) })
+got = run({ foe({ target = HIM, targeting_me = false }), friend(0x80008), defias(ME) }, { party = party(640) })
+expect(got == A, "one of ours wounded so while a Defias is on us: we help", got)
+-- The server refuses our press as "bad target" (reason 12): no player's fight yet.
+anew() run({ foe() }) run({ foe() })
+got = run({ foe() }, { presses = { { id = 1, spell = 355, stage = "failed", reason = 12, age = 0.2 } } })
+expect(got == nil, "refused as no target: left alone", got)
+got = run({ foe() })
+expect(got == nil, "and not taken up again at once", got)
+got = run({ foe() }, { health = 700 })
+expect(got == A, "till it wounds us", got)
+anew() run({ foe() }) for _ = 1, 8 do run({ foe() }) end
+got = run({ foe() }, { presses = { { id = 1, spell = 355, stage = "failed", reason = 12, age = 30 } } })
+expect(got == A, "a refusal from before it: nothing to do with it", got)
+memory.fend = { on = {}, left = {} } got = run({ foe() })
+expect(got == A, "memory.fend from before this rule: no error", got)
+-- Risen into a fight with players and fallen again: a death of its own (09:40:59: "no nearer in three minutes", from the first one's clock).
+anew() memory.died = { tick = tick - 700, map = 0, best = 20, best_at = tick - 700 }
+for _ = 1, 20 do run({ foe() }) end
+expect(memory.died == nil, "five seconds on our feet, fighting a player: the old death is over", type(memory.died))
 if bad > 0 then error("failed: " .. bad) end
