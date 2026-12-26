@@ -199,7 +199,10 @@ local function throwing(obs, g)
   return false
 end
 
--- The pieces off, one after another. True while at it.
+-- The pieces off, one after another, the dearest first: with too few slots
+-- the cheap ones are left on. (Peshil and Sirgor, 2026-12-26 15:26:41, seven
+-- slots free and nine pieces: weapon and shield stayed on, the last by their
+-- slots, and lost 9% a death, 37% in four.) True while at it.
 local function undress(obs, g)
   if g.bared then return false end
   local take_off = rawget(wb, "unequip")
@@ -214,7 +217,8 @@ local function undress(obs, g)
   for _, i in ipairs(items(obs)) do
     if i.worn and (i.max_durability or 0) > 0 then
       if obs.in_combat and not in_hand(i.slot) then later = true
-      elseif may_ask(obs, g, "unequip", i) then more = more or i
+      elseif may_ask(obs, g, "unequip", i) then
+        if not more or (i.sell_price or 0) > (more.sell_price or 0) then more = i end
       elseif not g.no[i.guid] then later = true end
     end
   end
