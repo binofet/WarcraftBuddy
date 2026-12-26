@@ -222,6 +222,11 @@ wb.trainer = function() w.reply = w.tick + 3 end
 wb.learn = function(id) if id == 7734 then w.max = 150 end end
 run(400, function() if w.reply and w.tick >= w.reply then w.shown = { npc = "t", spells = { { spell = 7734, name = "Journeyman Fishing", state = "available", cost = 500 } } } end end)
 expect(w.max == 150 and said("learning Journeyman Fishing"), "the next rank: the old list is not believed", log())
+-- A water kept from before that is none of ours any more, or far from where the lesson took us.
+angler({ x = 0 })
+memory.fishing = { on = true, water = { entry = 4574, x = -600, y = 0, z = 3, map = 0 } }
+run(200)
+expect(w.x >= 0 and w.casts > 0, "a water no longer in the list is forgotten: the near one", w.x)
 
 world({ x = -100, skill = 5, items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } } })
 pass(400)

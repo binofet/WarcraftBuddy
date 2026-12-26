@@ -279,7 +279,7 @@ end
 
 local function send(obs, s, kind, p, why)
   s.job = { kind = kind, entry = p.entry, at = { x = p.x, y = p.y, z = p.z, map = obs.map }, since = obs.tick }
-  s.spot = nil
+  s.spot, s.water = nil, nil                             -- afterwards the water nearest to there
   say(string.format("%s: off to %s, %.0f yd", why, wb.creature_name and wb.creature_name(p.entry) or p.entry, p.distance or apart(obs, p)))
   return true
 end
@@ -472,7 +472,7 @@ local function work_line(obs, s, o)
     s.spot, spot = nil, nil
   end
   if not spot then
-    if s.water and (s.water.map ~= obs.map or waits(s, obs, "water " .. s.water.entry)) then s.water = nil end
+    if s.water and (s.water.map ~= obs.map or not o.water and not WATERS[s.water.entry] or waits(s, obs, "water " .. s.water.entry)) then s.water = nil end
     if not s.water and o.water then
       if waits(s, obs, "water " .. o.water.entry) then return done() end      -- looked all round already
       s.water = o.water
