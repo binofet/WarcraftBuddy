@@ -1081,6 +1081,30 @@ function c.fills(name, missing)
   return false
 end
 
+-- Casts one of these heals on `target`: the ranks we know, most health for
+-- their mana first; in the order given where that is equal or not known. By
+-- rank, not by name: Greater Heal gives more for its mana than Flash Heal at
+-- the same level, but the level 80 Alterac priests know its rank 5 beside
+-- Flash Heal's rank 11: 65 health against 113 for each 1% of base mana, in
+-- twice the time (Vanndar, 26 Dec; the client's spell data).
+function c.thrifty(names, target)
+  local order = {}
+  for _, name in ipairs(names) do
+    local s = book[name]
+    local f = s and fact(s.id)
+    if f then
+      local gives, price = 0, cost(f)
+      for i = 1, 3 do if f.effects[i] == 10 then gives = math.max(gives, f.points[i] or 0) end end
+      local worth = price > 0 and gives / price or 0
+      local at = #order + 1
+      while at > 1 and order[at - 1].worth < worth do at = at - 1 end
+      table.insert(order, at, { name = name, worth = worth })
+    end
+  end
+  for _, h in ipairs(order) do if c.cast(h.name, target) then return true end end
+  return false
+end
+
 -- Combo points held on a unit.
 function c.combo(unit)
   return wb.combo_points(guid_of(unit or enemy))
