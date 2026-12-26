@@ -4309,7 +4309,16 @@ function lead_fight(obs, foes)
   gently(obs, foes, sleeper)
   if stop_caller(obs, foes) then return end
   if memory.retreat and retreat_tank(obs, foes, sleeper) then return end
-  tank_fight(obs, awake(foes, sleeper))
+  -- Not off to one that stands by others not yet in the fight (wake.lua).
+  local at_hand, left = include("wake").leave(obs, awake(foes, sleeper))
+  if left then
+    if memory.wake_said ~= left.guid then
+      memory.wake_said = left.guid
+      say(obs, string.format("%s stands by others not in the fight, %.0f yards off: what is at hand first", left.name or "?", left.distance or 0))
+    end
+    taunt_back(obs, foes, sleeper)
+  end
+  tank_fight(obs, at_hand)
 end
 end
 
