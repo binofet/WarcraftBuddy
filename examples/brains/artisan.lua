@@ -101,7 +101,7 @@ local function store()
     k = type(k) == "table" and type(k.artisan) == "table" and k.artisan or {}
     s.made, s.failed, s.later = type(k.made) == "table" and k.made or {}, {}, {}
     if s.on == nil then s.on = k.on and true or nil end
-    if s.market == nil then s.market = k.market and true or nil end
+    if s.market == nil then s.market = k.market end       -- false: switched off by hand (resident.lua turns it on otherwise)
     if s.dives == nil then s.dives = k.dives and true or nil end
     s.purse, s.allowance = s.purse or tonumber(k.purse), s.allowance or tonumber(k.xp)
   end
@@ -555,7 +555,7 @@ function M.input(text)
   local market_to = string.match(text, "^artisan market (%a+)$")    -- "artisan market on": lots at the auction house
   if market_to then
     local s = store()
-    s.market = market_to == "on" or nil
+    s.market = market_to == "on"
     keep(s)
     wb.log("artisan: auction house " .. (s.market and "on" or "off"))
     return true

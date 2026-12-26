@@ -1000,6 +1000,23 @@ local function steps(obs)
     end) or nil
     if r.buying then return "market" end
   end
+  -- And what we have no use for, put up there (the owner, 26 Dec: "There is nothing on AH"): in whatever city we are, by
+  -- an auctioneer within 400 yd, once in half an hour.
+  -- An artisan does it in its own hours (market.stall), unless "artisan market off" was said.
+  local trades_on = memory.artisan and memory.artisan.on
+  if trades_on and memory.artisan.market == nil then memory.artisan.market = true end
+  if obs.time and obs.tick % 40 == 0 then market.news(obs) end
+  if not trades_on and not away and not on_trip() and not obs.in_combat and obs.time and (r.selling or obs.tick % 40 == 0) then
+    local wares
+    r.selling = market.stand(obs, { keep = put_by(obs), food = errands.provision,
+      junk = function(item) wares = wares or quest.keep(obs) return errands.junk(obs, item, wares) end,
+      better = function(entry) return errands.betters(obs, entry) ~= nil end }, function(o, place, within)
+      local st = travel.to(o, place, within)
+      if st == "planning" then return "going" end
+      return (st == "there" or st == "going") and st or "stuck"
+    end) or nil
+    if r.selling then return "market" end
+  end
   if inn and obs.tick % 40 == 0 and apart(obs, inn) < 300 and obs.time and
      not (r.ordered and obs.time >= r.ordered and obs.time - r.ordered < 3600) then
     local keep = put_by(obs)

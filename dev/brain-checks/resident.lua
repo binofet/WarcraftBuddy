@@ -243,6 +243,29 @@ do
   memory.resident.buying = nil
 end
 
+-- What it has no use for (market.stand): asked every ten seconds, every tick while at it, wherever it is; by the rules of
+-- its errands. An artisan sells in its own hours instead, unless switched off.
+do
+  local mk, real_artisan = inc.market, memory.artisan
+  local real, calls, got = mk.stand, 0, nil
+  mk.stand = function(_, o) calls, got = calls + 1, o return calls <= 2 end
+  memory.resident.post.due = false
+  decide(at(6041, INN.x + 900, INN.y, { keeper }))
+  expect(calls == 0, "market.stand: not on every tick", calls)
+  decide(at(6080, INN.x + 900, INN.y, { keeper }))
+  decide(at(6081, INN.x + 900, INN.y, { keeper }))
+  decide(at(6082, INN.x + 900, INN.y, { keeper }))
+  decide(at(6083, INN.x + 900, INN.y, { keeper }))
+  expect(calls == 3 and got and got.junk and got.better and got.food and type(got.keep) == "number", "market.stand: every tick while at it, far from the inn too, by its own rules", calls)
+  memory.artisan = { on = true }
+  decide(at(6120, INN.x + 900, INN.y, { keeper }))
+  local on = memory.artisan and memory.artisan.market
+  memory.artisan = { on = true, market = false }
+  decide(at(6160, INN.x + 900, INN.y, { keeper }))
+  expect(calls == 3 and on == true and memory.artisan.market == false, "an artisan: its own lots switched on, but not against a person's word", calls .. " " .. tostring(on))
+  mk.stand, memory.artisan, memory.resident.selling = real, real_artisan, nil
+end
+
 -- Gear by order: supply.want gets gear(entry), a number for a piece we would
 -- put on (combat.fits and combat.upgrade), nil otherwise.
 do

@@ -5,6 +5,9 @@
 --   market.buy(obs, { mana = 10, heal = 5, keep = 3000, share = 0.25 }, go)   -- the customer, in a city: true while it
 --                             -- walks to the auctioneer and buys; what it bought comes by post (supply.collect)
 --   market.stall(obs, s, go)  -- the artisan (artisan.lua): true while it puts up what it has beyond its reserve
+--   market.stand(obs, o, go)  -- anybody: true while it puts up what it has no use for, at an auctioneer near by. o: junk(item)
+--                             -- (what it would sell to a vendor), better(entry) (it would wear it), food(entry), keep (copper)
+--   market.news(obs)          -- now and then: tells in the log what became of our lots
 --
 -- A customer pays the buyout of one lot, never bids, and never more than DEAR
 -- times what a vendor would give for the potion, whoever the seller is.
@@ -69,11 +72,23 @@ local PIECE = { [1] = true, [2] = true, [3] = true, [5] = true, [6] = true, [7] 
   [12] = true, [13] = true, [14] = true, [15] = true, [16] = true, [17] = true, [20] = true, [21] = true, [22] = true, [23] = true, [26] = true }
 local TIMES = { [2] = 4, [3] = 6 }   -- a piece's price by quality: so many times what a vendor gives
 
+-- What the server keeps for a lot of HOURS until it is sold, for good if it is not: 15 in 100 of a vendor's price for
+-- each twelve hours, a silver at least. Of what a lot brings it takes 5 in 100.
+local function fee(f, count) return math.max(100, math.floor(0.15 * HOURS / 12 * (f.sell_price or 0) * count)) end
+-- Worth it even when it has to be put up twice: more than the vendor gives, after both.
+local function pays(f, count, price) return price * 0.95 - fee(f, count) > (f.sell_price or 0) * count end
+
+-- What our own artisans ask for one, or what a vendor would ask: the measure for what no recipe of ours tells.
+local function asking(obs, entry, f)
+  local ours = supply.GOODS[entry] and supply.going(obs, entry)
+  return ours or (f.buy_price or 0) > 0 and f.buy_price or nil
+end
+
 -- What to put up now, one entry a lot: potions beyond the reserve, bags and the
 -- like of our own make, and good pieces of gear in the bags. A piece bound to us the
 -- house refuses, and it is not offered again (s.unsold); it is never sold to a vendor.
 local function lots(obs, s, a, up)
-  local list = {}
+  local list, n_of = {}, {}
   local function add(entry, count, price, more)
     more = more or {}
     more.entry, more.count, more.price = entry, count, math.floor(price)
@@ -98,11 +113,96 @@ local function lots(obs, s, a, up)
       add(i.entry, 1, i.sell_price * times, { guid = i.guid })
     end
   end
+  -- What it picked and no recipe asks for that it has or is to learn (26 Dec: 13 of them held 3,158 herbs).
+  local uses = {}
+  for _, w in ipairs(include("artisan_work").WANTED or {}) do
+    local r = wb.recipe and wb.recipe(w.spell)
+    for _, g in ipairs(type(r) == "table" and r.reagents or {}) do uses[g.item] = true end
+  end
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do for _, g in ipairs(r.reagents or {}) do uses[g.item] = true end end
+  for _, i in ipairs(next(uses) and own.holdings(obs) or {}) do
+    local f = not i.worn and not uses[i.entry] and not (a.made[i.entry] and a.made[i.entry] > 0) and not (s.unsold and s.unsold[i.guid]) and
+              not protect.keep(obs, i) and wb.item(i.entry)
+    local price = f and f.class == 7 and (f.sell_price or 0) > 0 and asking(obs, i.entry, f)
+    if price and pays(f, i.count, price * i.count) and (up[i.entry] or 0) + (n_of[i.entry] or 0) < UP then
+      n_of[i.entry] = (n_of[i.entry] or 0) + 1
+      add(i.entry, i.count, price * i.count, { guid = i.guid })
+    end
+  end
   return list
 end
 
-function M.stall(obs, a, go)
+local AMMO, QUIVER, QUEST, KEY = 6, 11, 12, 13
+-- Of one who makes no trade of it: materials, recipes, stones, potions and scrolls beyond its own need, and pieces it
+-- does not wear. By its own rules (o); whole stacks as they lie, the dearest first.
+local function spare(obs, s, o, up)
+  local list, left = {}, (obs.money or 0) - (o.keep or 0)
+  local potions = { heal = {}, mana = {} }
+  local function add(i, f, price)
+    local count = i.count or 1
+    price = price and math.floor(price * count)
+    if not price or not pays(f, count, price) then return end
+    list[#list + 1] = { entry = i.entry, count = count, price = price, guid = i.guid, fee = fee(f, count) }
+  end
+  for _, i in ipairs(own.holdings(obs)) do
+    local f = not i.worn and not (i.bag == 255 and (i.slot or 0) < 23) and not (s.unsold and s.unsold[i.guid]) and not protect.keep(obs, i) and wb.item(i.entry)
+    if f and (f.sell_price or 0) > 0 and (i.quality or 0) >= 1 and f.class ~= AMMO and f.class ~= QUIVER and f.class ~= QUEST and f.class ~= KEY then
+      local good = supply.GOODS[i.entry]
+      if good then local l = potions[good[1]] l[#l + 1] = { i = i, f = f, level = good[2] }
+      elseif f.class == 2 or f.class == 4 then
+        local times = PIECE[i.inventory_type or 0] and TIMES[i.quality or 0]
+        -- A blue piece no vendor gets (errands.lua): ours to judge. One we grow into within two levels stays.
+        local level = f.required_level or 0
+        local ripens = level > (obs.level or 1) and level <= (obs.level or 1) + 2
+        if times and (i.quality == 3 and not ripens and not o.better(i.entry) or i.quality ~= 3 and o.junk(i)) then add(i, f, f.sell_price * times) end
+      elseif f.class == 0 then
+        if not o.food(i.entry) then add(i, f, asking(obs, i.entry, f)) end
+      elseif o.junk(i) then add(i, f, asking(obs, i.entry, f)) end
+    end
+  end
+  -- Five of a kind stay, the strongest we can drink; mana for who has any.
+  for kind, l in pairs(potions) do
+    table.sort(l, function(x, y) if x.level ~= y.level then return x.level > y.level end return (x.i.count or 1) > (y.i.count or 1) end)
+    local kept = (kind ~= "mana" or obs.power_type == 0) and 0 or RESERVE
+    for _, p in ipairs(l) do
+      if kept < RESERVE and p.level <= (obs.level or 1) then kept = kept + (p.i.count or 1) else add(p.i, p.f, asking(obs, p.i.entry, p.f)) end
+    end
+  end
+  table.sort(list, function(x, y) if x.price ~= y.price then return x.price > y.price end return x.guid < y.guid end)
+  local out, n = {}, {}
+  for _, l in ipairs(list) do
+    n[l.entry] = n[l.entry] or up[l.entry] or 0
+    if n[l.entry] < UP and l.fee <= left then
+      n[l.entry], left = n[l.entry] + 1, left - l.fee
+      out[#out + 1] = l
+    end
+  end
+  return out
+end
+
+-- What the server said of our lots since: sold, or come back. What came back is not put up again.
+function M.news(obs)
   local s = own.store()
+  if #s.lots == 0 or not wb.auction_notices then return end
+  for _, note in ipairs(wb.auction_notices() or {}) do
+    for _, l in ipairs(note.ours and s.lots or {}) do
+      if l.id == note.auction and l.id ~= 0 and not l.told then
+        l.told = true
+        if note.bid > 0 then wb.log(string.format("market: sold %d %s for %dc after %.0f minutes", l.count, own.name_of(l.entry), note.bid, (obs.time - l.at) / 60))
+        else
+          if l.guid then s.unsold = s.unsold or {} s.unsold[l.guid] = true end
+          wb.log(string.format("market: nobody bought %d %s for %dc", l.count, own.name_of(l.entry), l.price))
+        end
+        own.keep(s)
+      end
+    end
+  end
+end
+
+-- a: the artisan (stall); o: anybody else (stand).
+local function trade(obs, a, o, go)
+  local s = own.store()
+  local lots = o and function(ob, st, _, up) return spare(ob, st, o, up) end or lots
   if obs.in_combat or obs.dead or obs.ghost or not OLD_WORLD[obs.map] or not wb.auction_sell or not s.stall and (#s.jobs > 0 or s.pending) or
      resting(obs, s, "stall") then return false end
   if not s.stall then
@@ -115,7 +215,7 @@ function M.stall(obs, a, go)
   local v, over, late = visit(obs, s, "stall", 1200)
   if late then return over(EVERY) end
   a.doing = "the auction house"
-  local npc = to_keeper(obs, v, 5000, go)
+  local npc = to_keeper(obs, v, o and REACH or 5000, go)
   if npc == true then return true end
   if not npc then return over(EVERY) end
   if wb.mounted and wb.mounted() then wb.dismount() return true end
@@ -124,13 +224,13 @@ function M.stall(obs, a, go)
   if p and p.what == "lot" then
     local l = p.lot
     if stage == "done" or stage == "unknown" and p.had - own.count_of(obs, l.entry) >= l.count then
-      s.lots[#s.lots + 1] = { id = stage == "done" and e and e.arg or 0, entry = l.entry, count = l.count, price = l.price, at = obs.time, made = l.made }
+      s.lots[#s.lots + 1] = { id = stage == "done" and e and e.arg or 0, entry = l.entry, count = l.count, price = l.price, at = obs.time, made = l.made, guid = l.guid }
       if #s.lots > 60 then table.remove(s.lots, 1) end
       v.up[l.entry] = (v.up[l.entry] or 0) + 1
       if l.made then a.made[l.entry], a.dirty = math.max((a.made[l.entry] or 0) - l.count, 0), true end
       s.listed = nil
       own.keep(s)
-      wb.log(string.format("market: put up %d %s for %dc", l.count, own.name_of(l.entry), l.price))
+      wb.log(string.format("market: put up %d %s for %dc%s", l.count, own.name_of(l.entry), l.price, l.fee and string.format(", %dc kept until it is sold", l.fee) or ""))
       return true
     end
     if l.guid then s.unsold = s.unsold or {} s.unsold[l.guid] = true else v.tried[l.entry] = true end
@@ -139,13 +239,22 @@ function M.stall(obs, a, go)
     if stage ~= "done" then return over(600) end
     v.up = {}
     for _, l in ipairs(wb.auctions("mine") or {}) do v.up[l.entry] = (v.up[l.entry] or 0) + 1 end
+    v.mine = #(wb.auctions("mine") or {})
+  elseif p and p.what == "all" and stage == "done" then      -- how much stands at the house: for the hourly table
+    local page = wb.auctions() or {}
+    wb.log(string.format("market: %d lots at the %s house, %d of them ours", page[1] and page[1].total or #page, supply.side(obs), v.mine or 0))
   end
   if not v.up then
     local ok, id = wb.auction_mine(npc)
     if not own.ask(obs, s, "mine", ok, id) then return over(600) end
     return true
   end
-  supply.shop(obs, a)                                      -- what is ours to sell, as of now
+  if not v.all and wb.auction_search then
+    v.all = true
+    local ok, id = wb.auction_search(npc, {})
+    if ok and own.ask(obs, s, "all", ok, id) then return true end
+  end
+  if not o then supply.shop(obs, a) end                    -- what is ours to sell, as of now
   for _, l in ipairs(lots(obs, s, a, v.up)) do
     if not v.tried[l.entry] then
       local guid = l.guid
@@ -163,6 +272,18 @@ function M.stall(obs, a, go)
     end
   end
   return over(EVERY)
+end
+function M.stall(obs, a, go) return trade(obs, a, nil, go) end
+function M.stand(obs, o, go)
+  local s = own.store()
+  s.now = obs.time
+  if not s.stall then                                      -- only where an auctioneer is near: nobody travels for it
+    if s.near and obs.time >= s.near and obs.time - s.near < 60 then return false end
+    s.near = obs.time
+    local p = (wb.services and wb.services(AUCTIONEER, 0, 1) or {})[1]
+    if not p or (p.distance or 0) > REACH then return false end
+  end
+  return trade(obs, { made = {} }, o, go)
 end
 
 -- ---------------------------------------------------------------- the customer

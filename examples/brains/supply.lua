@@ -235,6 +235,16 @@ local function look_round(obs, s)
 end
 
 -- The best thing of a kind we may drink that somebody has for sale.
+-- The least any of our artisans asks for one now, or nil.
+function M.going(obs, entry)
+  local least
+  for _, one in ipairs(look_round(obs, store())) do
+    if math.abs(obs.time - (one.shop.at or 0)) < FRESH then
+      for _, g in ipairs(one.shop.goods or {}) do if g.entry == entry and (not least or g.price < least) then least = g.price end end
+    end
+  end
+  return least
+end
 local function offer(obs, s, kind, most, least)
   local best
   for _, one in ipairs(s.sellers and s.sellers.list or {}) do
@@ -1029,7 +1039,7 @@ function M.deliver(obs, a, go)
   return over()
 end
 
-M.piece = piece
+M.piece, M.side = piece, side
 -- For market.lua, which shares the store, the bags and the one request at a time.
 M.promised = function(entry) return promised(store(), entry) end      -- ordered of us and not yet handed over
 M.own = { store = store, keep = keep, exact = exact, count_of = count_of, holdings = holdings, answered = answered, ask = ask, name_of = name_of }

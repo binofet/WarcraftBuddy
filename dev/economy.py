@@ -17,6 +17,10 @@ RULES = {
     "ordered": re.compile(r"supply: ordered (?:(\d+) )?(.+?) of (\w+) at (\d+)c"),
     "got": re.compile(r"supply: got (\d+) (.+?) from (\w+) (?:by hand )?for (\d+)c, (-?\d+) minutes"),
     "won": re.compile(r"market: bought (\d+) (.+?) for (\d+)c"),
+    "up": re.compile(r"market: put up (\d+) (.+?) for (\d+)c"),
+    "gone": re.compile(r"market: sold (\d+) (.+?) for (\d+)c"),
+    "back": re.compile(r"market: nobody bought (\d+) (.+?) for"),
+    "house": re.compile(r"market: (\d+) lots at the (\w+) house"),
     "no": re.compile(r"supply: \w+ asked for (\d+) (.+?): no, (.+)"),
     "lost": re.compile(r"supply: order of (\d+) (.+?) from (\w+) never came"),
     "posted": re.compile(r"supply: posted (\d+) (.+?) to (\w+) for (\d+)c, (-?\d+) minutes"),
@@ -67,6 +71,11 @@ def count(lines, start):
                 h["sold"][m[2]] += int(m[1])
                 h["n"]["copper"] += int(m[3])
                 buyers.add(who)
+            elif kind in ("up", "gone"):
+                h[kind][m[2]] += 1
+                h["n"][kind + " copper"] += int(m[3])
+            elif kind == "house":
+                h["house"][m[2]] = int(m[1])                 # the last word of the hour
             elif kind == "ordered":
                 h["asked"][m[2]] += int(m[1] or 1)
                 h["n"]["asked"] += 1
@@ -111,6 +120,8 @@ def main():
             ("Wait, median (longest)", f"{statistics.median(waits):.0f} min ({max(waits)})" if waits else "-"),
             ("Buyers", str(len(buyers))), ("Sellers", few(sellers)), ("Looked, found no seller", f"{n['no seller']} of {n['looks']}"),
             ("Artisans' purses, median", f"{statistics.median(purse.values()):.0f}c of {len(purse)}" if purse else "-"),
+            ("Lots put up at auction", few(h["up"])), ("Lots sold", f"{few(h['gone'])}, {n['gone copper']}c"), ("Lots come back", str(n["back"])),
+            ("Lots standing at the house", ", ".join(f"{k} {v}" for k, v in sorted(h["house"].items())) or "not seen"),
             ("Plants and veins", few(h["gathered"])),
         ):
             rows.setdefault(name, []).append(value)
