@@ -46,6 +46,18 @@ function M.away(obs, from, yards, angle)
   return nil
 end
 
+-- The nearest dry ground about us, sixteen ways and up to thirty yards; nil when there is none.
+function M.nearest(obs)
+  for far = 3, 30, 3 do
+    for i = 0, 15 do
+      local x, y = obs.x + far * math.cos(i * math.pi / 8), obs.y + far * math.sin(i * math.pi / 8)
+      local ok, z = M.dry(x, y, obs.z)
+      if ok and z then return { x = x, y = y, z = z } end
+    end
+  end
+  return nil
+end
+
 function M.out(obs, on, go)
   if not on or obs.dead or obs.ghost or not rawget(wb, "water") then memory.in_lava = nil return false end
   if not (rawget(wb, "swimming") and wb.swimming()) and not wet(obs.x, obs.y, obs.z) then
@@ -54,10 +66,18 @@ function M.out(obs, on, go)
     return false
   end
   local l = memory.in_lava
+  -- There and it burns still, or five seconds on the way: the nearest dry ground instead. A place
+  -- an older version had called dry outlived the load, and three rogues burned on it (25 Dec 22:14).
+  if l and l.to and obs.tick >= l.at and not l.again and ((l.to.x - obs.x) ^ 2 + (l.to.y - obs.y) ^ 2 < 1.5 ^ 2 or obs.tick - l.at > 20) then
+    l.again, l.to = true, M.nearest(obs) or l.to
+    wb.log(string.format("LAVA still, at %.0f %.0f %.0f, health %d: to %.0f %.0f", obs.x, obs.y, obs.z, obs.health or 0, l.to.x, l.to.y))
+  end
   if not l or obs.tick < l.at then
     local to, o = memory.dry_at, memory.orders
+    if to and not M.dry(to.x, to.y, to.z) then to = nil end
     if to and (to.map ~= obs.map or obs.tick < to.tick or (to.x - obs.x) ^ 2 + (to.y - obs.y) ^ 2 > 60 ^ 2) then to = nil end
     if not to and o and o.x and o.map == obs.map and M.dry(o.x, o.y, o.z or obs.z) then to = { x = o.x, y = o.y, z = o.z or obs.z } end
+    to = to or M.nearest(obs)
     -- A way of the client's own may lead through it: turned back three times in half a minute, we
     -- cross, or one would go in and out until dead or left behind.
     local t = memory.lava_turns

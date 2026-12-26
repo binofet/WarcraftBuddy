@@ -40,6 +40,11 @@ memory, logs, swims, went = {}, {}, false, nil
 lava.out(me(60, -1), true, go)
 expect(lava.out(me(61, 1, -211.5), true, go) and went and went.x == -1, "standing in the shallows: out of them too", went and went.x)
 expect(memory.dry_at.x == -1 and not lava.dry(1, 0, -211.5), "and they are no dry place", memory.dry_at.x)
+-- What memory calls dry is looked at first, and where it burns still the nearest dry ground is found.
+memory, went, swims = { dry_at = { x = 1, y = 0, z = -211.5, map = 409, tick = 1 } }, nil, true
+expect(lava.out(me(70, 3, -212), true, go) and went and went.x < 0, "a remembered place in the lava is not gone to", went and went.x)
+memory, went, swims = { in_lava = { at = 70, to = { x = 1, y = 0, z = -211.5 } } }, nil, false
+expect(lava.out(me(80, 1, -211.5), true, go) and went and went.x < 0, "there and burning still: to the nearest dry ground", went and went.x)
 memory, logs = {}, {}
 local back = 0
 for i = 1, 5 do
