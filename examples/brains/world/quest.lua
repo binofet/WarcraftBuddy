@@ -3204,7 +3204,13 @@ function M.step(obs, go)
   if use_rod(obs, go) then q.busy = "rod" return true end
   if use_tricks(obs) then q.busy = "tricks" return true end
   if pet_lesson(obs, go) then q.busy = "lesson" return true end
-  if has_room(obs) and offered(obs, go) then q.busy = "offered" return true end
+  -- With no room it is what is left when no work can be reached and there is nowhere to search (the end
+  -- of this function). Once set out it is seen through all the same: else each tick with somewhere to go
+  -- took us back. Hisbel and Nusdan, six and more quests to do, turned so between Councilman Millstipe and
+  -- a place 340 yd the other way, up to 23 about-turns in ten seconds (26 Dec, 16:47).
+  local out = q.offer_out
+  local on_way = type(out) == "table" and type(out.tick) == "number" and obs.tick >= out.tick and obs.tick - out.tick <= 240
+  if (on_way or has_room(obs)) and offered(obs, go) then q.busy = "offered" return true end
   if round(obs, go) then q.busy = "round" return true end
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
     if not quest.failed and not (q.placed and q.placed[quest.id]) and not elsewhere(obs, quest) and not shelved(obs, quest) and
