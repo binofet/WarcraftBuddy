@@ -205,13 +205,15 @@ def rare(by, shown):
     return []
 
 
-def show(lists, first=(), held=()):
+def show(lists, first=(), held=(), by=None):
+    """The list the stream reads. What is rare has a share of its own, which the stream lets in level with the one
+    that has waited longest; who has a camera for it keeps that place until the camera moves on."""
     rows = [dict(name=s, weight=SHARES[s][0], names=lists.get(s, [])) for s in SHARES]
-    if first:
+    special = list(first) + [n for n in held if n not in first and by and n in by and by[n][0].get("show") in RARE]
+    if special:
         for r in rows:
-            r["names"] = [n for n in r["names"] if n in held and n not in first]
-            if r["name"] == "Out in the world":
-                r["names"] = list(first) + r["names"]
+            r["names"] = [n for n in r["names"] if n not in special and (n in held or not first)]
+        rows.insert(0, dict(name="Rare moments", weight=SHARES["Out in the world"][0], names=special))
     return dict(shares=rows + [dict(name=PAGE[0], weight=PAGE[1], names=[])])
 
 
@@ -295,7 +297,7 @@ def main():
                     if first and first != jumped:
                         print(time.strftime("%H:%M:%S"), "before all others:", by[first[0]][0]["show"], *first, flush=True)
                     jumped = first
-                    write(a.show, show(lists, first, held))
+                    write(a.show, show(lists, first, held, by))
                 if began - told > 60:
                     told = began
                     print(time.strftime("%H:%M:%S"), len(rows), "asked in %.1f s;" % (time.time() - began),

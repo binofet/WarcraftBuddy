@@ -1226,7 +1226,11 @@ end
 -- AzerothCore's files, 2026-12-24: dga run 1 stood at its door 08:21:38,
 -- "what a script does (lock 86)", and left Thermaplugg). Until the objects
 -- we see carry their flags, those known to be unflagged by name.
-local QUICK_OPEN = { [142207] = true }   -- The Final Chamber
+-- "Open Tinkering" (type 12) is the same: every character knows the Opening
+-- for it (6477), and a wall's torch or lever has it. The Torch by the Secret
+-- Door in the Cathedral (97701, lock 93, not flagged) was refused as a
+-- script's, and Fairbanks behind it left (dga, 2026-12-26 05:12:38).
+local QUICK_OPEN = { [142207] = true, [97701] = true }   -- The Final Chamber; the Cathedral's Torch
 local function quick_open(object)
   if type(object.flags) == "number" then return object.flags % 4 < 2 end
   return QUICK_OPEN[object.entry] == true
@@ -1263,7 +1267,7 @@ function M.may_use(obs, object)
       elseif w.lock_type == 1 then
         if M.lockpicking() >= (w.skill or 0) then return true end
         wants[#wants + 1] = "Lockpicking " .. (w.skill or 0)
-      elseif w.lock_type == 10 and quick_open(object) then
+      elseif (w.lock_type == 10 or w.lock_type == 12) and quick_open(object) then
         return true
       elseif (w.lock_type == 5 or w.lock_type == 13) and plain_open(object) then
         return true

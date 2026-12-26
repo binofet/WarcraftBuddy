@@ -283,15 +283,27 @@ M.instances.smarm = {
 --     out of her door, and at half her health sleeps the party and raises
 --     him: both are fought again and both must die.
 -- The map has a whole way from the set-down to Mograine, 372 yards, and to
--- Fairbanks's room, 403. Not yet run by one of ours.
+-- Fairbanks's room, 403.
+-- On 2026-12-26 05:12:48 the tank walked straight to Mograine with both side
+-- aisles standing (sixteen of the forty-two): opened on, eight came at once,
+-- all five dead. So the aisles are stops of their own, and he is not pulled
+-- while any of the six kinds he calls stands (clear_first; not Whitemane nor
+-- Fairbanks, who do not come and are within the 80 yards too). From aisle to
+-- aisle by the nave: the straight way passes 9 to 14 yards from him.
 M.instances.smcath = {
   levels = { 36, 44 },
   name = "Scarlet Monastery: Cathedral", map = 189,
   outside = { map = 0, door = { x = 2925.2, y = -820.5, z = 160.3 }, meet = { x = 2906.1, y = -813.8, z = 160.3 } },
   exit = { x = 853.7, y = 1308.1, z = 18.7 },
   hearth_out = { inn = { alliance = SOUTHSHORE } },
+  clear_first = { [3976] = { yards = 80, calls = { [4540] = true, [4303] = true, [4302] = true, [4301] = true, [4300] = true, [4299] = true } } },
   stops = {
+    { name = "the north aisle", x = 1140.0, y = 1446.0, z = 30.6, visit = true },
+    { name = "the north aisle's end", x = 1160.0, y = 1446.0, z = 30.6, visit = true },
+    { name = "the nave", x = 1110.0, y = 1399.0, z = 30.6, visit = true },
+    { name = "the south aisle", x = 1140.0, y = 1352.0, z = 30.6, visit = true },
     { boss = 4542, name = "High Inquisitor Fairbanks", x = 1158.9, y = 1354.3, z = 30.4 },
+    { name = "the nave again", x = 1110.0, y = 1399.0, z = 30.6, visit = true },
     { boss = 3976, name = "Scarlet Commander Mograine", x = 1153.9, y = 1398.4, z = 32.6 },
     { boss = 3977, name = "High Inquisitor Whitemane", x = 1202.1, y = 1399.1, z = 29.1 },
   },
@@ -392,10 +404,12 @@ M.instances.bfd = {
     -- a yard above its surface (-31.8); the place at the surface beside it;
     -- the way in through the opening under the hall, its end sixteen yards
     -- from the nearest point of his round (waypoints of spawn 27402). Every
-    -- line of it checked for walls against the building's own model.
+    -- line of it checked for walls against the building's own model. Out into
+    -- the pool first: from the shelf's east end its corner is before the
+    -- opening (Baxhil, 2026-12-26 04:51 to 05:03, five swims of no yard).
     { boss = 4830, name = "Old Serra'kis", x = -812.0, y = -102.0, z = -31.4,
       lure = { shore = { x = -812.0, y = -102.0, z = -31.4 }, fight = { x = -810.0, y = -106.0, z = -33.4 },
-               way = { { x = -798.0, y = -134.0, z = -35.5 }, { x = -802.0, y = -158.0, z = -39.5 } } } },
+               way = { { x = -812.0, y = -111.0, z = -35.0 }, { x = -798.0, y = -134.0, z = -35.5 }, { x = -802.0, y = -158.0, z = -39.5 } } } },
     { boss = 4832, name = "Twilight Lord Kelris", x = -818.8, y = -155.6, z = -25.8 },
     -- The four fires about him, by any hand and in any order: each calls its
     -- wave from both ends of the hall, and all are fought before the next

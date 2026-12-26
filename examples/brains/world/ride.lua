@@ -50,6 +50,17 @@ M.ROUTES = {
   { name = "Auberdine-Stormwind boat", proven = true, side = "alliance",
     a = { map = 1, x = 6420.4, y = 822.8, z = 6.2, at = "the Auberdine south pier" },
     b = { map = 0, x = -8650.2, y = 1331.0, z = 5.6, at = "the Stormwind Harbor pier" } },
+  -- To the south of the Eastern Kingdoms, which nobody reaches on foot from the
+  -- Undercity: by Grom'gol to Stranglethorn, Westfall and the Deadmines. The spots
+  -- are the zeppelin masters', the stops 13 to 28 yd from them by the client's path
+  -- data; each tower has two zeppelins, told apart by where they stop. NOT RIDDEN
+  -- YET: by order only ("ride"), until one was watched each way.
+  { name = "Orgrimmar-Grom'gol zeppelin", side = "horde",
+    a = { map = 1, x = 1354.0, y = -4642.6, z = 53.6, at = "Snurk's side of the tower in Orgrimmar" },
+    b = { map = 0, x = -12441.3, y = 215.0, z = 31.3, at = "Nez'raz's side of the tower at Grom'gol" } },
+  { name = "Undercity-Grom'gol zeppelin", side = "horde",
+    a = { map = 0, x = 2054.6, y = 241.7, z = 99.9, at = "Hin Denburg's side of the tower in Tirisfal" },
+    b = { map = 0, x = -12417.8, y = 208.3, z = 31.3, at = "Squibby's side of the tower at Grom'gol" } },
 }
 
 M.allow = M.allow or {}

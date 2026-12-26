@@ -3796,13 +3796,15 @@ local skipped   -- with `clear_around_first`, which only it uses, in a block of 
 do
 local function clear_around_first(obs, unit)
   local r = here and type(here.clear_first) == "table" and here.clear_first[unit.entry]
+  local calls   -- one whose script names the kinds that come (the Cathedral's Mograine): only those count
+  if type(r) == "table" then r, calls = r.yards, r.calls end
   if type(r) ~= "number" or type(unit.x) ~= "number" then return false end
   local n, out, short = 0, 0, nil
   for _, u in ipairs(obs.units) do
     -- Its own pack (within assist reach of it) is not "others": that comes
     -- with it whatever we do.
     if u.guid ~= unit.guid and u.hostile and not u.dead and (u.health or 0) > 0 and not u.is_player and u.entry ~= unit.entry and
-       type(u.x) == "number" and field.gap(u, unit) < r and field.gap(u, unit) >= field.ASSIST then
+       (not calls or calls[u.entry]) and type(u.x) == "number" and field.gap(u, unit) < r and field.gap(u, unit) >= field.ASSIST then
       local far = field.walled(obs, u)
       local len = far and field.way(u) or nil
       if not far or (len and len <= 3 * r) then n = n + 1
@@ -5909,7 +5911,7 @@ local function clear(obs, foes, goal)
       -- 10:00:48: he walks his round among standing packs; the plan's own
       -- clear ground was put aside here for a fixed 25 yards back, -1183
       -- 1465, and seven more joined from 23 to 53 yards east of it; a wipe.)
-      local far = corner or (obs.map == here.map and (field.clear_back(obs, others, field.REACH, 25, 60) or field.back(obs, 25)))
+      local far = corner or (obs.map == here.map and (field.clear_back(obs, others, field.REACH, 25, 60) or field.back_quiet(obs, others, 25)))
       if far then plan, anchor = "far", far end
       memory.big = true
       -- The sheep is chosen before the pull and cast as it comes into reach:
