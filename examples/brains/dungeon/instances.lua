@@ -678,6 +678,7 @@ M.instances.bf = {
 M.instances.slave = {
   levels = { 62, 65 },
   name = "The Slave Pens", map = 547,
+  mends = { [20208] = true },   -- Mennu's Healing Ward: 2,000 to 2,700 health for him every two seconds
   outside = { map = 530, door = { x = 744.0, y = 7012.0, z = -72.5 }, meet = { x = 719.5, y = 6999.3, z = -73.1 }, unchecked = true,
               cut_off = "the door is in a cave under the lake, reached only by diving" },
   exit = { x = 120.4, y = -142.0, z = -0.5 },
