@@ -497,9 +497,9 @@ class Show:
             raise ValueError('wb_camtalk does not send "%s"' % verb)
         return self.run(['ctl', name.lower(), verb, *args])
 
-    def who_plays(self, now):
-        """guid -> name of everyone of ours in the world (`wb discover`), read again after ten minutes."""
-        if now - self.names_at > 600:
+    def who_plays(self, now, guid=None):
+        """guid -> name of everyone of ours in the world (`wb discover`), read again after ten minutes, and for one not in it: it may be newly born."""
+        if now - self.names_at > 600 or guid is not None and guid not in self.names:
             found = {}
             for r in rows(self.run(['discover'], 20)):
                 try:
@@ -613,7 +613,7 @@ class Slot:
             return
         if self.on != s[:3]:
             self.on, self.mind, self.next, self.looked, self.skip = s[:3], None, 0, 0, None
-            self.show.who_plays(now)
+            self.show.who_plays(now, s[1])
             if s[0].lower() in self.show.out:
                 self.skip = 'left out'
             elif self.show.names.get(s[1]) != s[0]:

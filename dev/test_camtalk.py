@@ -135,6 +135,13 @@ for what, name, guid, mates in (('one left out', 'Ownera', 3, ''), ('one we do n
     s.go(40)
     expect(not s.show.sent and not s.show.asked, what + ': not a word, not a request', s.show.sent)
 s = Stage()
+s.camera('Hunta', 1)
+s.go(8)
+s.show.people[9] = 'Babya'
+s.camera('Babya', 9)
+s.go(8)
+expect([x[0] for x in s.show.sent] == ['hunta', 'babya'], 'one who came into the world since the list was read is known at once', s.show.sent)
+s = Stage()
 open(os.path.join(s.show.cfg['home'], 'off'), 'w').close()
 s.camera('Hunta', 1)
 s.go(40)
