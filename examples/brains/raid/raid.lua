@@ -289,9 +289,10 @@ end
 -- Everyone to the leader, once a second.
 local function hello(obs)
   if leading or obs.tick % 4 ~= 0 then return end
-  wb.tell(data.leader, string.format("rh %d %.0f %.0f %.0f %d %d %d %d %s %.0f %d", obs.map, obs.x, obs.y, obs.z,
+  wb.tell(data.leader, string.format("rh %d %.0f %.0f %.0f %d %d %d %d %s %.0f %d%s", obs.map, obs.x, obs.y, obs.z,
     100 * obs.health / math.max(obs.max_health, 1), obs.power_type == 0 and 100 * obs.power / math.max(obs.max_power, 1) or 100,
-    obs.dead and 1 or 0, obs.ghost and 1 or 0, obs.guid, 100 * camp.wear(obs), water.need(obs) > 0 and water.stock(obs) or 999))
+    obs.dead and 1 or 0, obs.ghost and 1 or 0, obs.guid, 100 * camp.wear(obs), water.need(obs) > 0 and water.stock(obs) or 999,
+    obs.class == 11 and role == "healer" and " " .. include("raid/rebirth").word(obs) or ""))
 end
 
 -- Gear at nothing is no gear: from the third try to the fifth the raid grew
@@ -2767,6 +2768,10 @@ local function fight(obs, foes, orders)
     local why = out_of_blast(obs, foes) and "out of a fire that bursts" or strip(obs, foes) and "taking magic off a foe" or uncurse(obs, foes) and "lifting a curse" or step_out(obs, foes, orders) and "stepping out of a burst"
     if why then if hung then air_note(obs, hung, "not on her because " .. why) end return true end
   elseif hung then air_note(obs, hung, "not on her because the leader's phase is " .. tostring(orders.phase)) end
+  -- One of the dead raised in the fight, by the druid the leader named: after what keeps the druid itself alive.
+  if obs.class == 11 and role == "healer" and orders.phase == "fight" and include("raid/rebirth").run(obs, {
+       go = function(p) go(obs, p) end, stand = function() stand(obs) end, log = function(t) say(obs, t) end,
+       bars = raise.bars and function(b) return raise.bars(obs, b, 24) end }) then return true end
   if orders.phase == "fight" and role == "damage" and aloft(obs, foes, orders) then return true end
   -- In the seconds she comes down nobody but a tank touches her: her landing wipes her list (the
   -- guides), so whoever strikes first has her. Five seconds from when she was last seen aloft, or
@@ -5817,6 +5822,25 @@ local function beside_death(obs)
   end
 end
 
+-- Whom a druid raises in the fight with a boss (raid/rebirth.lua). The leader's own client goes on when it lies
+-- dead itself, and names its druid from there.
+raise.in_fight = function(obs, boss_on)
+  local s = boss_on and is_boss(boss_on.entry) and not boss_on.dead and boss_on.in_combat ~= false
+  if s then memory.boss_fought = obs.tick end
+  local at = memory.boss_fought
+  local on = memory.phase == "fight" and (s or (obs.dead or obs.ghost) and at and obs.tick >= at and at >= ((memory.died or {}).tick or obs.tick) - 4)
+  local people = {}
+  for _, name in ipairs(on and data.members or {}) do
+    local h = memory.heard[name]
+    if name == me then
+      people[#people + 1] = { name = me, role = role, guid = obs.guid, x = obs.x, y = obs.y, z = obs.z, dead = obs.dead or obs.ghost, ghost = obs.ghost }
+    elseif h and obs.time >= h.time and obs.time - h.time < FRESH and h.map == obs.map then
+      people[#people + 1] = { name = name, role = data.role[name], guid = h.guid, x = h.x, y = h.y, z = h.z, dead = h.dead or h.ghost, ghost = h.ghost, word = h.rebirth }
+    end
+  end
+  include("raid/rebirth").lead(obs, { boss = on, people = people, tell = wb.tell, log = function(t) say(obs, t) end })
+end
+
 function decide(obs)
   if not role then return end
   beside_death(obs)
@@ -6085,6 +6109,7 @@ function decide(obs)
       memory.burn_until = obs.tick + s.race * 4
     end
   end
+  if leading then raise.in_fight(obs, boss_on) end
   do
     local till = memory.burn_until
     if till and obs.tick < till and till - obs.tick < 2400 and not (obs.dead or obs.ghost) then
@@ -6220,9 +6245,10 @@ function on_message(peer, text)
   if w[1] == "rh" and leading and data.role[peer] then
     local was = memory.heard[peer]
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(w[2]), x = tonumber(w[3]), y = tonumber(w[4]), z = tonumber(w[5]), hp = tonumber(w[6]),
-                           mana = tonumber(w[7]), dead = w[8] == "1", ghost = w[9] == "1", guid = w[10], gear = tonumber(w[11] or ""), water = tonumber(w[12] or ""), counted = was and was.counted }
+                           mana = tonumber(w[7]), dead = w[8] == "1", ghost = w[9] == "1", guid = w[10], gear = tonumber(w[11] or ""), water = tonumber(w[12] or ""), rebirth = w[13], counted = was and was.counted }
   elseif w[1] == "ri" and peer == data.leader and w[2] then wb.invite(proper(w[2]))
   elseif w[1] == "ro" and peer == data.leader then orb.heard(w, memory.now_tick or 0)
+  elseif w[1] == "rz" and peer == data.leader then include("raid/rebirth").heard(w, memory.now_tick or 0)
   elseif w[1] == "rx" and peer == data.leader then memory.release_told = memory.now_tick or 0
   elseif w[1] == "rk" and data.role[peer] and tonumber(w[3]) and tonumber(w[4]) then      -- the runner sees a crystal
     if not (type(memory.called_c) == "table" and memory.called_c.guid == w[2]) then
