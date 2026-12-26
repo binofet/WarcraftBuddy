@@ -159,9 +159,12 @@ expect(run(300, DOOR) == 0 and w.far == 0, "a box 100 yd off is left alone there
 world({ shops = { { entry = 1, item = 3827, x = 80 } } })
 local short = { mana = 5, keep = 3000, share = 0.25, near = 150, limit = 20 }
 run(25, short)
-expect(run(200, short) == 0 and held(3827) == 0 and said("the time at this stop is over"), "the time over: false from then on", "busy")
+expect(run(200, short) == 0 and held(3827) == 0 and said("the time at this stop is over; busy with a vendor 5 s"), "the time over: false from then on", "busy")
 w.tick = w.tick + 400
 expect(run(10, short) == 10, "at the next stop it begins anew", "idle")
+world()
+run(200, short)
+expect(not said("the time"), "a long stop with nothing to do: nothing said of it", table.concat(w.said, "; "))
 -- A fight, a warrior, an old store.
 world({ shops = { { entry = 1, item = 3827, x = 80 } }, fight = true })
 expect(run(20) == 0, "in a fight: nothing", "busy")
