@@ -80,6 +80,26 @@ expect(memory.stop > 5 and memory.phase == "leave", "the route is at its end", t
 decide(obs_at(2322, 43, { "Healo" }))
 expect(word("healo part three_wipes") and left == 1, "five minutes on they part where they stand")
 
+-- walking out from far: as long as they come nearer the door, a quarter of an hour at most
+do
+  local function out(step, secs)
+    start("Tanko", "dungeon") party() on_input(FIVE)
+    decide(walked(2000, 43, { "Healo" }, 3000))
+    memory.run.wipes = 3
+    for t = 1, secs, 10 do decide(walked(2000 + t, 43, { "Healo" }, 3000 - t * step)) if left > 0 then return t end end
+  end
+  expect(out(1, 800) == nil, "nearer all the time: still walking after thirteen minutes", "parted")
+  local t = out(0, 800)
+  expect(t and t > 300 and t < 330, "no nearer: five minutes", tostring(t))
+  t = out(1, 1200)
+  expect(t and t > 900 and t < 930, "a quarter of an hour at most", tostring(t))
+  start("Tanko", "dungeon") party() on_input(FIVE)
+  decide(walked(2000, 43, { "Healo" }, 3000)) memory.run.wipes = 3
+  decide(walked(2001, 43, { "Healo" }, 3000)) memory.chance.off, memory.chance.nearer = "x", {}
+  local ok, err = pcall(decide, walked(2002, 43, { "Healo" }, 3000))
+  expect(ok and left == 0, "memory of another shape: no error", tostring(err))
+end
+
 -- standing still for six minutes: no ask to be placed, given up
 start("Tanko", "dungeon") party() on_input(FIVE)
 for t = 0, 380 do decide(obs_at(2500 + t, 1)) end
