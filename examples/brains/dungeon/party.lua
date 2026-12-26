@@ -1213,6 +1213,17 @@ end
 -- does not.
 local function release_word(obs)
   if not party then return end
+  -- One of a class that raises who never learned the spell says so to each of
+  -- the dead, every ten seconds: it is not waited for. (Jeldan's five, the
+  -- Deadmines, 2026-12-26 04:47:01 to 05:02:12: the priest dead, the druid of
+  -- 21 alive with no Revive, "dead: waiting to be raised, a raiser lives" for
+  -- fifteen minutes, and the run given up. Muradin's finding.)
+  local spells = { [2] = "Redemption", [5] = "Resurrection", [7] = "Ancestral Spirit", [11] = "Revive" }
+  if spells[obs.class] and obs.tick % 40 == 0 and (wb.spell_count() or 0) > 0 and not camp.known(spells[obs.class]) then
+    for _, m in ipairs(obs.party or {}) do
+      if m.dead and m.online ~= false and type(m.name) == "string" then wb.tell(string.lower(m.name), "cannot raise") end
+    end
+  end
   local speaker = role_of(obs) == "healer" and raise.can(obs.class)
   if not speaker and leading then
     speaker = true
@@ -1412,7 +1423,8 @@ local function recover(obs)
     for _, m in ipairs(obs.party) do
       local unit = m.unit and obs.units[m.unit]
       local h = memory.heard[string.lower(m.name or "")]
-      if m.online ~= false and not m.dead and not (h and h.dead) and (unit and raise.can(unit.class) or h and h.role == "healer") then raiser = true end
+      local cannot = type(memory.died.cannot) == "table" and memory.died.cannot[string.lower(m.name or "")]
+      if m.online ~= false and not m.dead and not (h and h.dead) and not cannot and (unit and raise.can(unit.class) or h and h.role == "healer") then raiser = true end
     end
     if fighting then memory.died.quiet = nil else memory.died.quiet = memory.died.quiet or obs.tick end
     -- Owner's rule: no release while a living raiser can bring us back,
@@ -8585,6 +8597,13 @@ function on_message(peer, text)
     if tonumber(words[12]) then
       if type(memory.purses) ~= "table" then memory.purses = {} end
       memory.purses[peer] = { money = tonumber(words[12]), time = memory.now or 0, role = words[3], short = words[10], lacks = words[15] }
+    end
+  elseif words[1] == "cannot" and type(memory.died) == "table" then
+    local died = memory.died
+    if type(died.cannot) ~= "table" then died.cannot = {} end
+    if not died.cannot[peer] then
+      died.cannot[peer] = true
+      wb.log(string.format("DG %.1f %s knows no spell to raise us: not waited for", memory.now or 0, peer))
     end
   elseif words[1] == "st" and party and peer == party[1] then
     memory.orders = { time = memory.now or 0, phase = words[2], map = tonumber(words[3]), x = tonumber(words[4]), y = tonumber(words[5]),

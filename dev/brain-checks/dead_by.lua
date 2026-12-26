@@ -22,7 +22,7 @@ local function scene(opt)
     release = function() released = released + 1 end, spirit_healer = function() asked = asked + 1 end,
     tell = function(peer, text) told[#told + 1] = peer .. ": " .. text end,
     move_to = function() moved = moved + 1 return true end, approach = function() moved = moved + 1 return true end,
-    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+    spellbook = function() return {} end, spell_count = function() return opt.book or 0 end, services = function() return {} end, sellers = function() return {} end,
     spawns = function() return { { x = 1900, y = -700, z = 50 } } end }, { __index = function() return none end })
   memory = { shop = false }
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
@@ -45,6 +45,7 @@ local function scene(opt)
     if not opt.healer then
       memory.heard["degmir"] = { time = tick / 4, map = 0, role = "healer", close = false, dead = opt.healer_dead or nil }
       if opt.word_at and tick == opt.word_at then on_message("degmir", "release") end
+      if opt.cannot_at and tick == opt.cannot_at then on_message("degmir", "cannot raise") end
     else
       memory.heard["degdan"] = { time = tick / 4, map = opt.map or 0, role = "tank", close = false, dead = true }
       if opt.by_at and tick >= opt.by_at and tick % 40 == 0 then on_message("degdan", "by 61 High Executor Derrington") end
@@ -87,6 +88,20 @@ expect(released == 0 and not told_has(": by "), "it stands 90 yards from the bod
 -- The healer's word comes: released, and the ghost takes the spirit healer, not the walk to the body.
 scene({ level = 61, word_at = 100, ghost_from = 110, ticks = 140 })
 expect(released > 0 and moved > 0, "the healer's word: released, then to the spirit healer", released .. " moved " .. moved)
+-- One counted as a raiser by its class who never learned the spell says so,
+-- and is not waited for (Jeldan's five, the Deadmines, 2026-12-26 04:47:01 to
+-- 05:02:12: the priest dead, a druid of 21 with no Revive alive, fifteen
+-- minutes of "a raiser lives").
+scene({ cannot_at = 100, ticks = 98 })
+expect(released == 0 and has("a raiser lives"), "nothing said by it yet: waited for as ever", released)
+scene({ cannot_at = 100, ticks = 140 })
+expect(released > 0 and has("degmir knows no spell to raise us: not waited for"), "it says it cannot: released, said", released .. " | " .. table.concat(said, " | "))
+scene({ healer = true, who = "Degmir", no_spell = true, book = 5, ticks = 60 })
+expect(told_has("degdan: cannot raise"), "of a class that raises, with no such spell: the dead one is told", table.concat(told, " | "))
+scene({ healer = true, who = "Degmir", book = 5, ticks = 60 })
+expect(not told_has("cannot raise"), "with the spell: nothing of the kind", table.concat(told, " | "))
+scene({ healer = true, who = "Degmir", no_spell = true, ticks = 60 })
+expect(not told_has("cannot raise"), "its spellbook not read yet: nothing said", table.concat(told, " | "))
 -- The healer dead too, the leader the one lying there: the leader's own word, as the rule has it.
 scene({ level = 61, healer_dead = true })
 expect(released > 0, "no healer alive and the leader the dead one: released on its own word", released)
