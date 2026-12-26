@@ -2344,8 +2344,12 @@ local function planted_near(obs)
          not include("mines").leave(obs, here, u, f.near or f.fresh) then found[#found + 1] = u end
     end
   end
-  for _, u in ipairs(field.clouds(obs)) do
+  local clouds = field.clouds(obs)
+  for _, u in ipairs(clouds) do
     if type(u.distance) == "number" and u.distance < PLANTED_REACH then found[#found + 1] = u end
+  end
+  for _, u in ipairs(include("mines").laid(obs, clouds)) do
+    if u.distance < PLANTED_REACH then found[#found + 1] = u end
   end
   table.sort(found, function(a, b) return a.distance < b.distance end)
   -- Forget what is long gone: a hundred at most.
