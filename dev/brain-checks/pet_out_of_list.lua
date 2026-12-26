@@ -19,4 +19,13 @@ expect(on(50, { pet(), orc(PET) }) == 1 and on(51, { pet(true), orc("00000000000
 memory.our_beasts = 7
 expect(on(60, { pet(), orc(PET) }) == 1, "memory of another shape: no fault", "not")
 expect(field.in_fight(orc(PET)) and not field.in_fight({ unit_flags = 0 }) and not field.in_fight({ in_combat = true }), "combat is told by the flag", "not")
+-- What a spell calls to our side has a creature's guid (dg5a, 2026-12-26 03:32:46).
+memory = {}
+local WATER = "f1300001fe0000c4"
+local function water(entry, hostile) return { guid = WATER, entry = entry, name = "Water Elemental", hostile = hostile or false, dead = false, health = 500, max_health = 900, unit_flags = 0, x = 5, y = 0, z = 0 } end
+expect(on(100, { water(510), orc(WATER) }) == 1, "what fights the mage's Water Elemental is on us", "not")
+expect(on(110, { orc(WATER) }) == 1 and on(141, { orc(WATER) }) == 0, "out of the list: half a minute more", "not")
+memory = {}
+expect(on(200, { water(17395), orc(WATER) }) == 0, "any other creature is not ours", "it is")
+expect(on(210, { water(510, true), orc(WATER) }) == 0, "nor one that is hostile", "it is")
 if bad > 0 then error("failed: " .. bad) end
