@@ -169,4 +169,15 @@ run(lineage, 1)
 r = lineage.record()
 expect(r.life.lineage == "brawl-37" and r.life.after == "Oldname", "a born file names the lineage it continues", r.life.lineage)
 
+-- Genes: generation 0 writes today's numbers down and plays without any; an heir plays by its own.
+local keep_kept = kept
+kept = {}
+lineage = fresh()
+run(lineage, 1)
+expect(kept.lineage and kept.lineage.genes and kept.lineage.genes.reach == 3 and memory.genes == nil, "generation 0: genes written down, played without", kept.lineage and kept.lineage.genes)
+kept.lineage.life.generation, kept.lineage.genes.reach = 1, 2
+lineage = fresh()
+run(lineage, 1)
+expect(memory.genes and memory.genes.reach == 2, "an heir: its own genes are in play", memory.genes and memory.genes.reach)
+kept = keep_kept
 if bad > 0 then error(bad .. " wrong") end
