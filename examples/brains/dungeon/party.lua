@@ -5188,7 +5188,13 @@ local function start_seek(obs, stop)
     for _, p in ipairs(s.points) do p.last = true end
     for _, kind in ipairs(stop.hidden_by) do
       for _, p in ipairs(wb.spawns and wb.spawns(kind, 32) or {}) do
-        local new = field.gap(p, stop) <= (stop.hidden_by.within or 70)
+        -- His are those that stand nearer to his place than to any other
+        -- boss's: no distance to be guessed. (Timmy: 14 of the 52 in
+        -- Stratholme, by the published spawn places, 20 to 60 yards off.)
+        local new = true
+        for _, other in ipairs(here.stops) do
+          if other ~= stop and other.boss and other.x and field.gap(p, other) < field.gap(p, stop) then new = false end
+        end
         for _, q in ipairs(guards) do if field.gap(p, q) < 12 then new = false end end
         if new then guards[#guards + 1] = { x = p.x, y = p.y, z = p.z } end
       end

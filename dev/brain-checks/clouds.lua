@@ -14,6 +14,9 @@ local SPELLS = {
   [5728] = { name = "Stoneskin", cast_time = 0, radius = 30, effects = { 6, 0, 0 }, auras = { 23, 0, 0 }, triggers = { 5729, 0, 0 }, points = { 0, 0, 0 } },
   [5729] = { name = "Stoneskin", cast_time = 0, radius = 30, effects = { 6, 0, 0 }, auras = { 14, 0, 0 }, triggers = { 0, 0, 0 }, points = { 4, 0, 0 } },
 }
+local LYING = { targets = {}, effects = {}, auras = {}, triggers = {}, duration = 60 }   -- as the client has it
+SPELLS[30916] = LYING
+
 local moves = {}
 local BOSS = "f1300043e400000e"
 -- One of ours beside Broggok, `t` changes the cloud; where it was sent.
@@ -80,12 +83,17 @@ expect(type(memory.laid) == "table" and #memory.laid == 1, "one cast, one cloud"
 fight("Ourdan", 1)
 local _, n = string.gsub(said, "off Broggok Poison Cloud and", "")
 expect(string.find(said, "off Broggok Poison Cloud", 1, true) and n == 0, "in the list as well: one, not two", said)
+SPELLS[30916] = { targets = {}, effects = {}, auras = {}, triggers = {}, duration = 0 }
+memory.laid = nil
+fight("Ourdan", 1, { unit_flags = 0 })
+expect(memory.laid == nil, "a spell whose data name no time: nothing kept, no time guessed", "kept")
+SPELLS[30916] = LYING
 CASTS = function() return { { spell = 30913, name = "Slime Spray", went = true, cast_time = 0, ago = 0.2 } } end
 fight("Ourdan", 1, { unit_flags = 0 })
 expect(not string.find(said, "off Broggok", 1, true), "another spell of his lays nothing", said)
 CASTS = nil
 do
-  local W, here = include("mines"), { map = 542, clouds = { [30916] = { name = "Broggok Poison Cloud", secs = 60 } } }
+  local W, here = include("mines"), { map = 542, clouds = { [30916] = { name = "Broggok Poison Cloud" } } }
   memory = { laid = { { guid = "a", x = 0, y = 0, at = 100, till = 160 }, 7, { x = 1 } } }
   local o = { map = 542, time = 159, x = 3, y = 4, z = 0, units = {}, objects = {} }
   W.note(o, here)
