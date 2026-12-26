@@ -575,7 +575,11 @@ M.instances.strat = {
   exit = { x = 3584.8, y = -3632.1, z = 142.1 },
   stops = {
     { boss = 10516, name = "The Unforgiven", x = 3706.8, y = -3413.0, z = 132.1 },
-    { boss = 10808, name = "Timmy the Cruel", x = 3651.6, y = -3190.1, z = 127.0 },
+    { boss = 10808, name = "Timmy the Cruel", x = 3624.6, y = -3188.0, z = 130.6, round = true,
+      -- Unseen until none of these lives within 70 yards of his place, then he
+      -- comes and walks a round (published script): Crimson Guardsman,
+      -- Conjuror, Initiate, Gallant.
+      hidden_by = { 10418, 10419, 10420, 10424, within = 70 } },
     { boss = 11032, name = "Malor the Zealous", x = 3621.1, y = -3126.8, z = 135.7 },   -- alone in a side hall; heals himself under half
     { boss = 10997, name = "Cannon Master Willey", x = 3573.6, y = -2937.3, z = 125.1 },
     { boss = 10811, name = "Archivist Galford", x = 3456.0, y = -3103.4, z = 136.5 },

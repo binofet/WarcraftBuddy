@@ -4883,9 +4883,26 @@ local function start_seek(obs, stop)
   -- rested, and "seeking: 4 places" ended in seven seconds, all four within
   -- nine yards of where we stood; the boss missed for the run): then a
   -- ring around the first at 35 yards and one at 70.
+  -- One that shows itself only when its guards are dead (`hidden_by`): first
+  -- to where each of those stands, then to its own place, last. (Tibdan's
+  -- five, Stratholme, 2026-12-26 01:51: "no Timmy at any of its places", some
+  -- of the guards still alive.)
+  local guards = {}
+  if type(stop.hidden_by) == "table" then
+    for _, p in ipairs(s.points) do p.last = true end
+    for _, kind in ipairs(stop.hidden_by) do
+      for _, p in ipairs(wb.spawns and wb.spawns(kind, 32) or {}) do
+        local new = field.gap(p, stop) <= (stop.hidden_by.within or 70)
+        for _, q in ipairs(guards) do if field.gap(p, q) < 12 then new = false end end
+        if new then guards[#guards + 1] = { x = p.x, y = p.y, z = p.z } end
+      end
+    end
+  end
   local bunched = #s.points > 2
   for i = 2, #s.points do if field.gap(s.points[1], s.points[i]) > 20 then bunched = false end end
-  if #s.points <= 2 or bunched then
+  if #guards > 0 then
+    for _, p in ipairs(guards) do s.points[#s.points + 1] = p end
+  elseif #s.points <= 2 or bunched then
     for i = 1, bunched and 1 or #s.points do
       local c = s.points[i]
       for _, out in ipairs(bunched and { 35, 70 } or { 35 }) do
@@ -4904,7 +4921,7 @@ local function start_seek(obs, stop)
     end
   end
   memory.seek = s
-  say(obs, string.format("seeking %s: %d places", stop.name, #s.points))
+  say(obs, string.format("seeking %s: %d places%s", stop.name, #s.points, #guards > 0 and ", its guards' first: it shows itself when they are dead" or ""))
 end
 
 -- nil: not seeking. Otherwise what clear() returns.
@@ -4951,12 +4968,14 @@ local function seek(obs, stop)
       return false
     end
   end
-  if obs.tick - s.since > 960 or obs.tick < s.since then return over(string.format("no %s found in four minutes, going on", stop.name)) end
+  if obs.tick - s.since > (stop.hidden_by and not s.waits and 2400 or 960) or obs.tick < s.since then return over(string.format("no %s found in %d minutes, going on", stop.name, stop.hidden_by and not s.waits and 10 or 4)) end
   local best
+  local guarded = false
+  for _, p in ipairs(s.points) do if not p.done and not p.last then guarded = true end end
   for _, p in ipairs(s.points) do
     if not p.done then
-      if near(obs, p, 9) then p.done = true
-      elseif not best or field.gap(obs, p) < field.gap(obs, best) then best = p end
+      if near(obs, p, 9) and not (p.last and guarded) then p.done = true
+      elseif not best or best.last and not p.last or best.last == p.last and field.gap(obs, p) < field.gap(obs, best) then best = p end
     end
   end
   -- Seen and gone on: it walks a round and comes by again. We wait where we
