@@ -2902,10 +2902,18 @@ function M.graze(obs, go, easy)
   -- Refused too: given up where it was chosen, however long the asking took.
   -- With three ways round tried first it takes two seconds, and Barmir, in
   -- Stormwind with every way north closed, chose 450 grounds an hour (25 Dec).
-  local here = (state == "stuck" or state == "far") and goal.fx and (obs.x - goal.fx) ^ 2 + (obs.y - goal.fy) ^ 2 < 100
+  -- A crowd ahead before ten yards are walked is a refusal like these: between two camps each choice
+  -- turned us round to the other (Zantok, 26 Dec, 16:40: four grounds in seven seconds).
+  local here = state ~= "there" and state ~= "going" and goal.fx and (obs.x - goal.fx) ^ 2 + (obs.y - goal.fy) ^ 2 < 100
   q.graze_refused = (obs.tick - goal.since < 3 or here) and (q.graze_refused or 0) + 1 or 0
+  q.graze_camps = q.graze_refused > 0 and (state == "crowd" or q.graze_camps) or nil
   if q.graze_refused >= 4 then
     q.graze_off, q.graze_refused = obs.tick + 480, 0
+    if q.graze_camps then                   -- no wall: life.lua is not told of one
+      q.graze_camps = nil
+      wb.log("camps on the way to every ground near here: other work for two minutes")
+      return false
+    end
     wb.log("no way to creatures of our level from here")
     q.no_way = { prev = q.no_way and q.no_way.last, last = obs.tick }
     return false

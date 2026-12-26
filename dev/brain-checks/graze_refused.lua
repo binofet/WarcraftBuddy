@@ -38,4 +38,16 @@ n = run(200, true, function(o, g) x = x + 2 return t % 10 == 0 and "stuck" or "g
 expect(n > 4, "given up on the way, twenty yards on: another at once, as before", n)
 n = run(60, false, late(4, "there"))
 expect(n > 4, "come there and gone on to the next: no refusal", n)
+-- A camp ahead whichever way it turns: four, then other work; no wall for life.lua.
+local plain = obs
+local camp = {}
+for i = 1, 4 do camp[i] = { guid = "c" .. i, entry = 9, level = 40, hostile = true, dead = false, distance = 35, bearing = 0, x = 35, y = i, z = 0, health = 100 } end
+obs = function(moving) local o = plain(moving) o.units = camp return o end
+n = run(400, true, late(1e9))
+expect(n == 4 and not memory.quest.no_way, "a camp ahead at each choice: four, then a rest", n)
+-- The same seen only after a few steps, one way and then the other.
+local dir = 1
+obs = function(moving) local o = plain(moving) o.units = t % 5 == 0 and camp or {} return o end
+n = run(400, true, function() x = x + dir * 1.75 if t % 5 == 4 then dir = -dir end return "going" end)
+expect(n == 4 and not memory.quest.no_way, "seen after a few steps, to and fro between two: four, then a rest", n)
 if bad > 0 then error(bad .. " wrong") end
