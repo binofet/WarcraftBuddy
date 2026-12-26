@@ -478,10 +478,21 @@ local function work_line(obs, s, o)
     later(s, obs, "a pole", 20, "no seller near, no money or no room")
     return done()
   end
-  if obs.free_slots < 1 then
-    if not waits(s, obs, "the catch") then later(s, obs, "the catch", 20, "the bags are full") end
+  -- A walk to a trader is finished first (errands.lua gives one up by itself). With the bags full it is waited for:
+  -- the trader took one thing, a slot was free, and we were back at the lake for one more fish (Voktok, 26 Dec, six
+  -- times in twenty minutes).
+  local errand_on = type(memory.errands) == "table" and memory.errands.job ~= nil
+  if errand_on then
+    if s.full then s.full = "selling" end
     return done()
   end
+  if obs.free_slots < 1 and not waits(s, obs, "the catch") then
+    later(s, obs, "the catch", 20, "the bags are full")
+    s.full = "full"
+  end
+  if s.full == "full" and waits(s, obs, "the catch") then return done() end
+  s.full = nil
+  if obs.free_slots < 1 then return done() end
 
   -- The water, then a place at it.
   local spot = s.spot

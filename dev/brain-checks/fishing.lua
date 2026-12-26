@@ -145,6 +145,19 @@ world({ skill = 5, free = 0, items = { { guid = "staff", entry = STAFF, count = 
 fishing.input("fish on")
 run(100)
 expect(w.casts == 0 and not w.took and find("staff").worn, "full bags: the tick goes to others, who sell", log())
+-- The trader takes one thing after the other: nobody goes back to the lake before the last (Voktok, 26 Dec).
+world({ skill = 5, free = 0, items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } } })
+fishing.input("fish on")
+run(10)
+w.free = 1
+run(40)
+expect(w.casts == 0 and not w.took, "bags that were full: one free slot is no reason to go back", log())
+memory.errands = { job = { entry = 1 } }
+for _ = 1, 6 do w.free = w.free + 1 run(20) end
+expect(w.casts == 0 and not w.took, "the walk to the trader is finished first", log())
+memory.errands.job = nil
+run(400)
+expect(w.casts > 0, "and then it fishes on", log())
 world({ money = 10 })
 fishing.input("fish on")
 run(100)
