@@ -228,6 +228,7 @@ do
   mk.buy = function(obs, wants, go)
     calls = calls + 1
     states[#states + 1] = go(obs, { x = 0, y = 0, z = 0 }, 5)
+    GEAR_RULE = wants.gear
     return calls <= 2
   end
   local plan = { "planning", "there", "hot" }
@@ -239,6 +240,8 @@ do
   decide(at(6004, INN.x + 900, INN.y, { keeper }))
   expect(calls == 3 and states[1] == "going" and states[2] == "there" and states[3] == "stuck",
     "market.buy: called on while under way, then only near the inn; planning is going, hot is stuck", calls .. " " .. table.concat(states, ","))
+  expect(type(GEAR_RULE) == "function" and GEAR_RULE(999999) == nil, "market.buy: gear by its own rule", type(GEAR_RULE))
+  GEAR_RULE = nil
   mk.buy, inc.travel.to = real, real_to
   memory.resident.buying = nil
 end

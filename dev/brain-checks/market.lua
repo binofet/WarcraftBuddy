@@ -271,6 +271,53 @@ do
   house, clock = hers, clock
 end
 
+-- A piece to wear (market.buy, gear): the best it can pay for, over several pages, one an hour.
+do
+  local hers = house
+  clock = clock + 300000
+  local rows, asked, bids, told = {}, {}, {}, 0
+  local function lot(id, entry, buyout, class, owner) rows[#rows + 1] = { id = id, entry = entry, count = 1, owner = owner or "x", buyout = buyout, bid = 0, class = class } end
+  local GOOD = { [700] = 20, [701] = 30, [702] = 40, [703] = 30, [705] = 50, [706] = 60 }
+  lot(1, 700, 1000, 4) lot(2, 703, 1500, 4) lot(3, 701, 1800, 4) lot(4, 704, 1900, 4) lot(5, 706, 1950, 4, "Wearer-guid") lot(6, 702, 9000, 4) lot(7, 705, 1999, 2)
+  local m = person("Wearer", {}, 10000)
+  m.wb.item = function(e) told = told + 1 if told < 4 then return nil end return { sell_price = e == 705 and 100 or 500, class = 4 } end
+  m.wb.auction_search = function(_, q) asked[#asked + 1] = q return true, (function() m.errands[#m.errands + 1] = { id = 5000 + #asked, stage = "done", code = 0 } return 5000 + #asked end)() end
+  m.wb.auctions = function()
+    local q, l, n = asked[#asked], {}, 0
+    for _, r in ipairs(rows) do if r.class == q.class then n = n + 1 if n > q.start and #l < 2 then l[#l + 1] = r end end end
+    for _, r in ipairs(l) do r.total = n end
+    return l
+  end
+  m.wb.auction_bid = function(_, id, c) bids[#bids + 1] = id .. ":" .. c m.errands[#m.errands + 1] = { id = 6000 + #bids, stage = "done", code = 0 } return true, 6000 + #bids end
+  local w3 = { mana = 0, heal = 0, share = 0.2, gear = function(e) return GOOD[e] end }
+  m.memory.supply = { orders = {}, jobs = {}, purchase_rest = clock + 1700 }      -- a store from before, just back from an empty shelf of potions
+  local function shop2(n, w) for _ = 1, n do clock = clock + 1 as(m, function(k) return k.buy(obs(m), w or w3, go) end) end end
+  shop2(60)
+  expect(#bids == 1 and bids[1] == "2:1500", "gear: the best it can pay for, of two as good the cheaper; never its own, nor one far above its worth", table.concat(bids, " "))
+  expect(asked[1] and asked[1].usable == true and asked[1].quality == 2 and asked[1].class == 4, "only what we can use is asked for", "")
+  local most, weapons = 0, false
+  for _, q in ipairs(asked) do most = math.max(most, q.start) weapons = weapons or q.class == 2 end
+  expect(most == 4 and weapons, "page after page until they cost too much, then the weapons", most)
+  expect(m.memory.supply.bought[1] and m.memory.supply.bought[1].kind == "gear", "and it is waited for at the post", "")
+  shop2(3000)
+  expect(#bids == 1, "no second one within the hour", #bids)
+  clock = clock + 3600
+  shop2(60)
+  expect(#bids == 1, "nor while the first is on its way", #bids)
+  m.memory.supply.bought = {}
+  GOOD = {}
+  shop2(60)
+  expect(#bids == 1 and string.find(table.concat(m.said, "\n"), "nothing to wear for up to 2000c", 1, true), "nothing it would wear: nothing bought, and said", m.said[#m.said])
+  local n = #asked
+  shop2(1000)
+  expect(#asked == n, "and not asked again for half an hour", #asked - n)
+  clock = clock + 4000
+  GOOD = { [700] = 20 }
+  shop2(60, { mana = 0, heal = 0, share = 0.2, keep = 9500, gear = w3.gear })
+  expect(#bids == 1, "what the purse must keep is not spent on a coat", #bids)
+  house = hers
+end
+
 -- What its lots brought; the letter says which, and nothing else is opened.
 local purse = brewer.money
 brewer.inbox[#brewer.inbox + 1] = { id = 1, type = 0, money = 1212778, cod = 0, subject = "Sold bag clutter", items = {} }

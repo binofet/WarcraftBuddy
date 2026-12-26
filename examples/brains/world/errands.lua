@@ -262,13 +262,14 @@ end
 -- same place that is as good. (Four with a Deviate Scale Belt in the bag
 -- ordered a plainer one, 24 Dec.)
 local BODY = { [20] = 5 }              -- a robe goes where a chest piece does
-function M.betters(obs, entry)
+-- held: the piece is one of ours, waiting in the bags to be put on; it does not stand in its own way.
+function M.betters(obs, entry, held)
   local slot, gain = improves(obs, entry)
   if not slot then return nil end
   local facts = item_facts(entry)
   local kind = BODY[facts.inventory_type] or facts.inventory_type
   for _, item in ipairs(all_items(obs)) do
-    local f = carried(item) and not class.broken(item) and item_facts(item.entry)
+    local f = carried(item) and not (held and item.entry == entry) and not class.broken(item) and item_facts(item.entry)
     -- One in the bags as good stops the order; one made for others or broken does not.
     if f and f.class == facts.class and (BODY[f.inventory_type] or f.inventory_type) == kind and usable(obs, f) and
        (class.gain(obs, entry, item.entry) or 1) <= 0 then return nil end
