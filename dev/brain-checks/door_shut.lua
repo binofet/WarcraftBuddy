@@ -18,11 +18,13 @@ local function base(fight)
     approach = function(g) walked[#walked + 1] = g return true end, move_to = function() return true end,
     sight = function() return clear end, spellbook = function() return {} end, spell_count = function() return 0 end,
     services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+    spell = function(id) return id == 2053 and { name = "Lesser Heal", range = 40 } or nil end,
     creature = function() return { type = 7, rank = 1 } end }, { __index = function() return none end })
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
   on_input("instance smcath")
   memory.woke, memory.inside, memory.on_map, memory.arrived = "used", true, 189, 0
+  memory.stood_open = { [DOORG] = true }   -- we came through it
 end
 local function tick(t, opt)
   local here = include("instances").instances[opt.key or "smcath"]
@@ -53,4 +55,13 @@ base() for t = 1, 80 do tick(t, { reason = 47 }) end
 expect(#used >= 3 and #used <= 6, "it stays shut: again every four seconds, not every tick", #used)
 base() memory.leaf = "x"
 expect(pcall(tick, 1, { reason = 47 }), "memory.leaf of another shape: no error", "")
+-- The Deadmines' Heavy Doors: seventy times that morning, nineteen dead on the way.
+base() for t = 1, 6 do tick(t, { reason = 47, off = 79 }) end
+expect(#used == 0 and #walked == 0, "79 yards off, farther than the spell reaches: not that one", #walked)
+base() memory.stood_open = nil for t = 1, 6 do tick(t, { reason = 47, off = 20 }) end
+expect(#used == 0 and #walked == 0, "never seen open: it did not fall shut", #walked)
+base() memory.stood_open = nil for t = 1, 3 do tick(t, { open = true }) end for t = 4, 9 do tick(t, { reason = 47 }) end
+expect(#used == 1, "seen open, now shut: opened", #used)
+base() memory.stood_open = 7
+expect(pcall(tick, 1, { reason = 47 }), "memory.stood_open of another shape: no error", "")
 if bad > 0 then error("failed: " .. bad) end
