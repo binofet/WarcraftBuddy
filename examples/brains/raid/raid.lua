@@ -4167,6 +4167,7 @@ local function lead_inside(obs, foes)
       end
       if not w.told then w.told = true say(obs, "not woken by a shot: I walk up to him") end
     end
+    if s and s.careful and tank.rage(obs, u) then return end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
     -- One who hangs in the air is walked to by nobody (High Priestess Jeklik, eleven
     -- yards up, 24 Dec 08:52): taunted from below, eighteen yards to one side of
