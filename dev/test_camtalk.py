@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""tools/wb_camtalk.py with made-up cameras, clients and a made-up model: who talks, where, when, and what may never be sent."""
+import json, os, random, sys, tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
+import wb_camtalk as C
+
+bad = 0
+
+
+def expect(ok, what, got=''):
+    global bad
+    print('ok   ' if ok else 'WRONG', what, '' if ok else got)
+    bad += not ok
+
+
+# --- a line that may be said ---
+V = {'ashenvale', 'barrens'}
+for text, why in (('I miss soup, honestly.', None), ('This is a sh1t road.', 'not for a public chat'), ('Hello viewers, watch this.', 'out of the world'), ('Is the camera on me?', 'out of the world'),
+                  ('My boots hate me and I\'ve earned it, I\'ll say.', None), ('Off to Ashenvale, and Elune help my knees.', None), ('My friend Bertram would hate it here.', 'a name not given (Bertram)'),
+                  ('I owe 40 gold to a goose.', 'a number not given'), ('Only 7 boars to go.', None), ('Pause for a moment, would you.', 'opens like an order to the policies'), ('Smith was here first.', None),
+                  ('I passed the class with an assassin, in Assam.', 'a name not given (Assam)'), ('Bless the Barrens, my old friend.', None)):
+    got = C.unfit(text, 'Among your errands: kill 7 of 9 boars. Near you: Crag Boar.', V, ('Smithson',))
+    expect(got == why, 'fit or not: ' + text, got)
+expect(C.unfit('I saw Smithson there', 'Smithson', V, ('Smithson',)) == 'a word never said', 'a word on the list is never said, even if a fact holds it')
+expect(C.tidy('<think>hm</think>\nHunta: "*sighs* I\u2019m tired \u2014 so tired."', 'Hunta', 120) == "I'm tired, so tired.", 'thinking, name, quotes and gestures are taken off', C.tidy('<think>hm</think>\nHunta: "*sighs* I\u2019m tired \u2014 so tired."', 'Hunta', 120))
+expect(C.tidy('.quit now', 'x', 120) == 'Quit now' and C.tidy('SILENT', 'x', 120) is None and C.tidy('/dance', 'x', 120) == 'Dance' and '|' not in (C.tidy('A |cff link|r here', 'x', 120) or ''), 'nothing that opens like a command, no link codes')
+expect(C.tidy('One two. ' + 'word ' * 40, 'x', 60) == 'One two.', 'too long: the sentences that fit')
+
+# --- the voice and the record ---
+expect(C.voice(5, 'Orc', 'Warrior') == C.voice(5, 'Orc', 'Warrior') and len({C.voice(g, 'Orc', 'Warrior', 'dream') for g in range(40)}) > 30 and 'Dreams' not in C.voice(5, 'Orc', 'Warrior', 'quest'), 'a voice is the same each time, and hardly two alike')
+for race in ('Human', 'Dwarf', 'Gnome', 'Night Elf', 'Draenei', 'Orc', 'Troll', 'Tauren', 'Undead', 'Blood Elf'):
+    expect(race.lower() in C.RACE, 'every race has a voice: ' + race)
+v, end = C.lua_value('{["a"]={[1]=2,[2]=-3.5,},["b c"]="x\\"y",["t"]=true,}', 0)
+expect(v == {'a': {1: 2, 2: -3.5}, 'b c': 'x"y', 't': True}, 'a kept table is read', v)
+expect([C.roughly(n) for n in (1, 12, 57, 100, 310, 1500)] == ['one', 'twelve', 'more than fifty', 'more than a hundred', 'more than three hundred', 'more than a thousand'], 'counts as remembered', [C.roughly(n) for n in (1, 12, 57, 100, 310, 1500)])
+
+# --- a made-up camera ---
+OBS = ('tick=1 map={map} at=0 0 0 facing=0\nhealth={hp}/100 power=1/1 (type 1)\nmoving=0 (0.0 yd left) attacking=0 target=f1 in_combat={fight} rooted=0 dead=0 casting=0\n'
+       'money=12345 base_mana=0 level={level} items=1 free_slots=3 quests=1\nquest 7  [1] 5 2/9\nparty leader=1\n{mates}unit f1 entry 5 lvl 3 hp 1/1 3 yd bearing 0 faction 1\n')
+
+
+class Fake(C.Show):
+    def __init__(self, **cfg):
+        home = tempfile.mkdtemp()
+        base = {'wb': 'none', 'home': home, 'model': 'm', 'endpoint': 'none', 'kept': home, 'leave_out': ['Ownera'], 'never_say': [], 'answered': 1.0, 'seconds_between_lines': 0}
+        base.update(cfg)
+        super().__init__(base, {14: ('Durotar', 0), 362: ('Razor Hill', 14)})
+        self.sent, self.asked, self.kit, self.reads, self.n = [], [], dict(map=1, hp=90, fight=0, level=5, mates=''), [], 0
+        self.people = {1: 'Hunta', 2: 'Heala', 3: 'Ownera'}
+
+    def run(self, args, timeout=8):
+        if args[0] == 'discover':
+            return '\n'.join(json.dumps({'guid': g, 'character': n}) for g, n in self.people.items())
+        name, verb = args[1], args[2]
+        self.reads.append(verb)
+        if verb in ('say', 'party', 'bgsay', 'raid'):
+            self.sent.append((name, verb, args[3]))
+            return 'sent'
+        return {'obs': OBS.format(**self.kit), 'status': 'race=NightElf\nclass=Hunter\n', 'outdoors': 'map 1: outdoors; area 362 flags',
+                'near': 'self:\n  3.0 yd  f1  Crag Boar                level 5 hp 9/9 moving\n  9.0 yd  0000000000000099  player                   level 5 hp 9/9\n  5.0 yd  f2  Searing Totem II         level 5 hp 9/9\n',
+                'quests': 'quest 7 Boar War\n  kill Crag Boar: 2/9\n', 'loots': 'loot 1 of f: done, 4 copper\n'}.get(verb, '')
+
+    def ask(self, messages):
+        self.asked.append(messages)
+        self.n += 1
+        return self.answer() if getattr(self, 'answer', None) else 'So ' + ' '.join(random.Random(self.n * 10 + k).choice('bdfgklmnprst') + 'a' + random.Random(self.n * 77 + k).choice('bdglmnprst') + 'ow' for k in range(6))
+
+
+class Stage:
+    def __init__(self, **cfg):
+        self.now, self.show = 1000.0, Fake(**cfg)
+        self.path = os.path.join(self.show.cfg['home'], 'cam.json')
+        self.slot = C.Slot(self.show, 'A', self.path, sleep=lambda s: None, clock=lambda: self.now)
+
+    def camera(self, name, guid, filming=True):
+        self.on = (name, guid, filming)
+
+    def go(self, seconds):
+        for _ in range(seconds):
+            n, g, f = self.on
+            json.dump({'at': self.now, 'current': n and {'camera': 'wow/%d' % g, 'label': n, 'session': 's', 'generation': 'x' if f else None}}, open(self.path, 'w'))
+            self.slot.step()
+            self.now += 1
+
+
+s = Stage()
+s.camera('Hunta', 1, False)
+s.go(20)
+expect(not s.show.sent, 'the picture has not begun: nothing said', s.show.sent)
+s.camera('Hunta', 1)
+s.go(6)
+expect(len(s.show.sent) == 1 and s.show.sent[0][:2] == ('hunta', 'say'), 'then a line within six seconds, aloud, alone', s.show.sent)
+s.go(60)
+expect(3 <= len(s.show.sent) <= 5, 'and one every twenty seconds or so', len(s.show.sent))
+user, rules = s.show.asked[0][1]['content'], s.show.asked[0][0]['content']
+expect('Razor Hill, in Durotar' in user and 'Crag Boar' in user and '2 of 9' in user and 'Totem' not in user, 'the place, who is near and the errand are told', user)
+expect('Night Elf Hunter' in rules and 'other folk' not in user.replace('There are other folk about', ''), 'who it is', rules[:200])
+n = len(s.show.sent)
+s.show.kit['level'] = 6
+s.go(12)
+expect(len(s.show.sent) > n and any('just reached level 6' in a[1]['content'] for a in s.show.asked), 'a level gained is spoken of soon')
+s.show.kit.update(fight=1, hp=20)
+s.go(5)
+s.show.kit.update(fight=0, hp=40)
+s.go(15)
+expect(any('barely alive' in a[1]['content'] for a in s.show.asked), 'and a near death')
+n = len(s.show.sent)
+s.camera(None, 0)
+s.go(60)
+expect(len(s.show.sent) == n, 'the camera gone: silence')
+
+s = Stage()
+s.show.kit['mates'] = 'member Heala 2 hp 9/9 6.0 yd\n'
+s.camera('Hunta', 1)
+s.go(8)
+expect([x[:2] for x in s.show.sent] == [('hunta', 'party'), ('heala', 'party')], 'with a friend about: party chat, and an answer', s.show.sent)
+s = Stage()
+s.show.kit['mates'] = 'member Heala 2 hp 0/0 160.0 yd out-of-view\n'
+s.camera('Hunta', 1)
+s.go(8)
+expect([x[:2] for x in s.show.sent] == [('hunta', 'say')], 'the friend far away: aloud, alone', s.show.sent)
+s = Stage()
+s.show.kit['map'] = 489
+s.camera('Hunta', 1)
+s.go(8)
+expect([x[:2] for x in s.show.sent] == [('hunta', 'bgsay')] and 'Warsong Gulch' in s.show.asked[0][1]['content'], 'in a battleground: its chat', s.show.sent)
+
+for what, name, guid, mates in (('one left out', 'Ownera', 3, ''), ('one we do not play', 'Stranger', 77, ''), ('in the company of one left out', 'Hunta', 1, 'member Ownera 3 hp 9/9 6.0 yd\n')):
+    s = Stage()
+    s.show.kit['mates'] = mates
+    s.camera(name, guid)
+    s.go(40)
+    expect(not s.show.sent and not s.show.asked, what + ': not a word, not a request', s.show.sent)
+s = Stage()
+open(os.path.join(s.show.cfg['home'], 'off'), 'w').close()
+s.camera('Hunta', 1)
+s.go(40)
+expect(not s.show.sent and not s.show.asked, 'the switch: silent')
+os.remove(os.path.join(s.show.cfg['home'], 'off'))
+s.go(10)
+expect(len(s.show.sent) == 1, 'and on again')
+s = Stage(dry=True)
+s.camera('Hunta', 1)
+s.go(40)
+expect(s.show.asked and not s.show.sent and not set(s.show.reads) - set(C.READS), 'a dry run says nothing in the game', s.show.sent)
+s = Stage()
+
+
+def broken():
+    raise OSError('down')
+
+
+s.show.answer = broken
+s.camera('Hunta', 1)
+s.go(40)
+expect(not s.show.sent and len(s.show.asked) == 1, 'a model that is down: silence, and not asked again at once', len(s.show.asked))
+s = Stage()
+s.show.answer = lambda: 'Hello viewers'
+s.camera('Hunta', 1)
+s.go(5)
+expect(not s.show.sent and len(s.show.asked) == 2, 'an unfit line is not said; one more try', (s.show.sent, len(s.show.asked)))
+s = Stage()
+
+
+def moved():
+    json.dump({'at': s.now, 'current': None}, open(s.path, 'w'))
+    return 'A fine day for it'
+
+
+s.show.answer = moved
+s.camera('Hunta', 1)
+s.go(5)
+expect(not s.show.sent, 'the camera left while the model thought: not said')
+for verb in ('raid', 'cast', 'goto', 'whisper', 'yell', 'quit', 'brain'):
+    try:
+        s.show.ctl('Hunta', verb, 'x')
+        expect(False, 'never sent: ' + verb)
+    except ValueError:
+        expect(True, 'never sent: ' + verb)
+print('%d wrong' % bad if bad else 'all good')
+sys.exit(1 if bad else 0)
