@@ -29,4 +29,23 @@ expect(may({ life = { leave = { from = "Hammerfall", map = 0, till = 900, to = {
 expect(may({ life = { leave = { from = "Hammerfall", map = 0, till = 90, to = { name = "x", x = 1, y = 1 } } } }), true, "the leave is over: may go")
 expect(may(nil, { party = { {} } }), false, "in a group: not")
 expect(may(nil, { auras = { { spell = 15007 } } }), false, "sick from rising: not")
+-- Near: the inn nearest to the seller is the one nearest to us, or a flight goes there.
+local travel, flies = include("travel"), false
+travel.flies = function() return flies end
+local HAMMERFALL, TARREN, UNDERCITY = { entry = 1, x = -916, y = -3524 }, { entry = 2, x = -5, y = -942 }, { entry = 3, x = 1639, y = 223 }
+local inns = { HAMMERFALL, TARREN, UNDERCITY }
+wb.services = function() return inns end
+expect(life.honor.near({}, seller), true, "at Hammerfall: its seller is near")
+inns = { UNDERCITY, TARREN, HAMMERFALL }
+expect(life.honor.near({}, seller), false, "at the Undercity: not")
+flies = true
+expect(life.honor.near({}, seller), true, "a flight we can pay leads there: near")
+flies, inns = false, {}
+expect(life.honor.near({}, seller), false, "no inn known: not")
+-- A mender in sight, and something worn to nothing.
+local MENDER, whole, broken = { npc_flags = 0x1000 + 0x80 }, { worn = true, durability = 5, max_durability = 50 }, { worn = true, durability = 0, max_durability = 50 }
+expect(life.mender_here({ items = { whole, broken }, units = { MENDER } }), true, "worn to nothing by a mender: stops there")
+expect(life.mender_here({ items = { whole }, units = { MENDER } }), false, "whole gear: goes on")
+expect(life.mender_here({ items = { broken }, units = { { npc_flags = 0x80 } } }), false, "no mender in sight: goes on")
+expect(life.mender_here({ items = { { durability = 0, max_durability = 50 } }, units = { MENDER } }), false, "a broken piece in the bags: goes on")
 if bad > 0 then error(bad .. " wrong") end

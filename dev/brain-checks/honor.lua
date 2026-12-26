@@ -29,7 +29,8 @@ local class = { item = function(e) return ITEMS[e] end, gain = function(_, e) re
 local opts
 local function options()
   return { walk = function() calls[#calls + 1] = "walk" if mode == "stuck" then return "stuck" end if mode ~= "far" then at = true end return "going" end,
-    free = function() return mode ~= "busy" end, shut = function() return mode == "shut" end }
+    free = function() return mode ~= "busy" end, shut = function() return mode == "shut" end,
+    near = function() return mode ~= "abroad" end }
 end
 function include(n)
   if n == "combat" then return combat elseif n == "honor_sellers" then return TABLE elseif n == "class" then return class end
@@ -71,13 +72,13 @@ local function answer()
   end
 end
 function tock(more)
-  answer() tick = tick + 12
+  answer() tick = tick + 8
   local o = { tick = tick, time = tick / 4, guid = "me", level = 55, class = 1, race = 2, map = 1, x = 0, y = 0, z = 0, items = bag, free_slots = 9, money = 0,
     battlefields = {}, errands = errands, units = at and { { entry = 12781, guid = "npc", distance = 3, x = 3, y = 0, z = 0 } } or {} }
   for k, v in pairs(more or {}) do o[k] = v end
   return honor.step(o, opts)
 end
-local function run(n, more) for _ = 1, n do over = tock(more) end return table.concat(calls, ",") end
+local function run(n, more) for _ = 1, n * 2 do over = tock(more) end return table.concat(calls, ",") end
 local function said() return table.concat(logs, " | ") end
 
 fresh(750)
@@ -118,6 +119,8 @@ run(200)
 expect(described == 0, "no honor: no look at what the sellers have", described)
 class.item, purse = item, 750 got = run(200)
 expect(got:find("buy 2", 1, true), "as soon as there is honor: looks, and goes", got)
+fresh(750) mode = "abroad" got = run(200)
+expect(got == "" and over == false, "too far from where we live: not gone to", got)
 fresh(750) mode = "shut" got = run(200)
 expect(got == "" and over == false, "the seller stands in ground that is shut: not gone to", got)
 mode = nil got = run(200)

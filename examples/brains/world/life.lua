@@ -48,13 +48,37 @@ local function on_leave(obs)
   local L = store().leave
   return type(L) == "table" and type(L.till) == "number" and obs.tick < L.till
 end
+local INNKEEPER, REPAIRS = 0x10000, 0x1000
 M.honor = { walk = walk,
+  -- Whether the seller is in the part we live in anyway: of all inns that would have us the one
+  -- nearest to it is the one nearest to us. Or a flight we can pay leads there. No walk over a
+  -- continent for a pair of boots (Thrall and Rexxar, 26 Dec).
+  near = function(obs, place)
+    local inns = wb.services and wb.services(INNKEEPER, 0, 64) or {}      -- the nearest to us first
+    local best, bd
+    for _, inn in ipairs(inns) do
+      local at = (inn.x - place.x) ^ 2 + (inn.y - place.y) ^ 2
+      if not bd or at < bd then best, bd = inn, at end
+    end
+    return best ~= nil and best.entry == inns[1].entry or travel.flies(obs, place)
+  end,
   free = function(obs)
     return include("trades").free(obs) and not (memory.mount and memory.mount.trip) and not (memory.quest and memory.quest.trip)
   end,
   shut = function(obs, place)
     return on_leave(obs) or quest.deadly(obs, place) or travel.hot(obs, place.map, place.x, place.y)
   end }
+
+-- Something we wear is worn to nothing, and one who mends is in sight.
+local function mender_here(obs)
+  local broken = false
+  for _, item in ipairs(obs.items or {}) do broken = broken or item.worn and class.broken(item) end
+  for _, u in ipairs(broken and obs.units or {}) do
+    if not u.dead and not u.hostile and not u.is_player and math.floor((u.npc_flags or 0) / REPAIRS) % 2 == 1 then return true end
+  end
+  return false
+end
+M.mender_here = mender_here
 
 -- ---------------------------------------------------------------- death
 
@@ -2356,7 +2380,8 @@ local function live(obs, side)
   if first and mount.step(obs, walk) then return "errand" end      -- before the money goes to a class trainer beside ours
   -- A walk to an honor seller, once begun, is seen through before the errands: Urkbel, 49, in broken gear with two
   -- silver, was called back to a mender three times in 24 minutes, once from over a thousand yards out (26 Dec).
-  if honor.away() and honor.step(obs, M.honor) then return "errand" end
+  -- But by a mender on the way it stops, where something is worn to nothing.
+  if honor.away() and not mender_here(obs) and honor.step(obs, M.honor) then return "errand" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
   if honor.step(obs, M.honor) then return "errand" end      -- what battlegrounds earned, spent on gear
   if not first and mount.step(obs, walk) then return "errand" end      -- riding and a mount of our own

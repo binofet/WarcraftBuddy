@@ -3,9 +3,10 @@
 -- something it can pay, and worn.
 --
 --   local honor = include("honor")
---   honor.step(obs, { walk =, free =, shut = })   -- where the day's errands are; true while on one
+--   honor.step(obs, { walk =, free =, shut =, near = })   -- where the day's errands are; true while on one
 --     walk(obs, place, within) -> "there" | "going" | "planning" | "stuck", as life.lua's
 --     free(obs) -> whether to begin one now; shut(obs, place) -> ground not to go to now
+--     near(obs, place) -> whether the seller is worth the way from here
 --   honor.away()                 -- whether it is on such an errand
 --
 -- Which piece: for each place on the body the best a seller has, and of those first
@@ -24,7 +25,7 @@
 -- price it shows, or does not, is kept over a restart, and so is a seller we meet who
 -- is not in the table.
 --
--- No limit is written here. A seller we cannot reach is left out until the policy is
+-- No limit is written here; how far is for `near` to say. A seller we cannot reach is left out until the policy is
 -- loaded again, one we died on the way to until our next level, and the log says so.
 --
 -- Needs wb.honor (client of 26 Dec 2026, 09:43); else it does nothing.
@@ -348,11 +349,13 @@ function M.step(obs, o)
     look(obs, s)
     return false
   end
-  if obs.free_slots == 0 or o.free and not o.free(obs) then return false end
+  -- Every ten seconds, as resident.lua looks round its town.
+  if obs.tick % 40 ~= 0 or obs.free_slots == 0 or o.free and not o.free(obs) then return false end
   local to, near
   for _, v in ipairs(w) do
     local d = v.honor <= purse and (v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2
-    if d and (not near or d < near) and not (o.shut and o.shut(obs, { map = w.map, x = v.x, y = v.y, z = v.z })) then to, near = v, d end
+    local place = { map = w.map, x = v.x, y = v.y, z = v.z }
+    if d and (not near or d < near) and not (o.shut and o.shut(obs, place)) and (not o.near or o.near(obs, place)) then to, near = v, d end
   end
   if not to then return false end
   -- Since the look we may have found something better: the same seller once more before the walk.
