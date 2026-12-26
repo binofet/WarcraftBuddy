@@ -389,7 +389,7 @@ local function act(obs, s, job)
     if not near then what = "drink" end                               -- alone at the inn: a sip
   end
   local ok
-  if near and what ~= "dance" and what ~= "drink" and what ~= "eat" and what ~= "yawn" and what ~= "joke" then ok = wb.emote(what, near) else ok = wb.emote(what) end
+  if near and what ~= "dance" and what ~= "drink" and what ~= "eat" and what ~= "yawn" and not (what == "joke" and s.base and s.base.inn) then ok = wb.emote(what, near) else ok = wb.emote(what) end
   if not ok then return end
   s.did = what
   if type(seen) == "table" then seen.last, seen.did = obs.tick, what end
@@ -651,7 +651,7 @@ local function step(obs, o)
   end
   if inn and not s.base then
     s.base = { map = obs.map, x = inn.x, y = inn.y, z = inn.z, fit = true, inn = true }
-    s.job, s.at, s.bad, s.rest = nil, nil, nil, nil
+    s.job, s.at, s.bad, s.rest, s.road = nil, nil, nil, nil, nil
   end
   local tick = obs.tick
   if tick - s.tick > GONE then

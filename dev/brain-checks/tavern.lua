@@ -102,6 +102,11 @@ for _, e in ipairs(crowd[1].emotes) do if e.what == "joke" then jokes = jokes + 
 expect(jokes == 0 and #crowd[1].emotes > 0, "and no joke to an empty room, though it does this and that", jokes)
 
 guests(1, 500)
+crowd[1].memory.hangout = { tick = 999, n = 0, phase = 0, road = { map = 0, x = 900, y = 0, z = 0 } }
+run(1000, 200)
+expect(crowd[1].far < 25 and crowd[1].memory.hangout.road == nil, "a walk out of a starting place begun before is dropped, not gone on with", crowd[1].far)
+
+guests(1, 500)
 run(1000, 200, 480)
 expect(crowd[1].money == 500 and crowd[1].memory.hangout.job ~= nil, "what the smith and the teacher will want stays in the purse; it goes to its place without", crowd[1].money)
 wares = { WARES[1], WARES[2] }
