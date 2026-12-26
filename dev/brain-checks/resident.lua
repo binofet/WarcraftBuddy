@@ -1287,7 +1287,7 @@ do
     decide(at(950000, -8890, 616, {}))
     return memory.resident and memory.resident.inn and memory.resident.inn.entry
   end
-  local got, other = first(2352), first(1464)
+  local got, other = first(2352), first(999999)
   expect(got == 2352 and other == 6740, "no name known yet: the residents' town by its number; without one, the inn near by", tostring(got) .. " " .. tostring(other))
   memory = mem
   for k, f in pairs(old) do rawset(wb, k, f or nil) end
@@ -1480,13 +1480,30 @@ do
     local function tree(n) live(n, 9800, 977, function(o) o.map, o.level, o.race = 1, 49, 4 end) return memory.resident.inn and memory.resident.inn.entry end
     memory = { resident = { set_out = true } }
     a = tree(4)
-    expect(a == 7736 and ships >= 3, "on Teldrassil, the town on the mainland: the ship", tostring(a) .. " " .. ships)
+    expect(a == 7733 and ships >= 3, "on Teldrassil, the town on the mainland: the ship", tostring(a) .. " " .. ships)
     afloat = false
     local how = tr.to
     tr.to = function() return "stuck" end
     tree(1) a = tree(2)
-    expect(a == 7733 and memory.resident.wait, "no way to it: the next best town; no way there either: ten minutes, not a round each tick", tostring(a))
+    expect(a == 7736 and memory.resident.wait, "no way to it: the next best town; no way there either: ten minutes, not a round each tick", tostring(a))
     tr.to, tr.sail = how, sail
+    -- By quests, from the published data itself (town_quests.lua): Southshore has none at 49, Aerie Peak eleven.
+    local SOUTH, PEAK = { entry = 2352, x = -857, y = -570, z = 11, distance = 300 }, { entry = 7744, x = 399, y = -2119, z = 131, distance = 2000 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { SOUTH, PEAK } or {} end)
+    ground = {}
+    local function lives(level, came, new)
+      put("kept", function() return { resident = { converted = came and { at = 1 } or nil } } end)
+      memory = { resident = { set_out = true, inn_checked = 4, home_done = true, bound = true,
+                              inn = not new and { entry = 2352, map = 0, x = SOUTH.x, y = SOUTH.y, z = SOUTH.z, name = "Innkeeper Anderson" } or nil } }
+      live(3, -1081, -398, function(o) o.map, o.level, o.race = 0, level, 1 end)
+      return memory.resident.inn and memory.resident.inn.entry
+    end
+    got = { lives(49, true), lives(49, false), lives(35, true), lives(49, true, true), lives(35, true, true) }
+    expect(got[1] == 7744, "came later, 49, in Southshore: not a quest there, so Aerie Peak", tostring(got[1]))
+    expect(got[2] == 2352, "one of the first residents stays, whatever its level", tostring(got[2]))
+    expect(got[3] == 2352, "came later, 35: Southshore has quests: it stays", tostring(got[3]))
+    expect(got[4] == 7744 and got[5] == 2352, "a first town: the one with the most quests for the level", tostring(got[4]) .. " " .. tostring(got[5]))
+    put("kept", function() return {} end)
   end
   memory = mem
   er.step, tr.to, inc.life.decide, inc.watch.step = was.step, was.to, was.decide, was.watch
