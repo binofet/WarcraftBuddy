@@ -5064,11 +5064,54 @@ end
 -- off, the first the nearest, the second the next. Three tries at each. Only
 -- from Stealth (refused with 94, 18:30), which these things do not slow: so
 -- they do not fight in there, and hide again when they can.
+--
+-- While a boss is fought among them (data.lua, `quiet`): the first rogues living each keep one off
+-- for the whole fight, hidden, and strike nobody; the rest fight.
+local function quieten(obs, foes, entry)
+  local l = memory.orders
+  if not l or l.map ~= obs.map or l.phase ~= "fight" and l.phase ~= "pull" then return nil end
+  local s = staged(l)
+  if not s or not s.quiet or memory.run and memory.run.down and memory.run.down[s.boss] then return nil end
+  local mine = 1
+  for _, m in ipairs(allies.list(obs, 100)) do
+    if m.class == 4 and not m.dead and m.guid < obs.guid then mine = mine + 1 end
+  end
+  local place = s.quiet[mine]
+  if not place then return nil end
+  for _, u in ipairs(foes) do if u.target == obs.guid and u.distance < 6 then return nil end end
+  if not camp.aura(obs.guid, "Stealth") then
+    if not obs.in_combat then return camp.press(obs, "Stealth") or nil end
+    if not camp.known("Vanish") or memory.vanished and obs.tick >= memory.vanished and obs.tick - memory.vanished < 480 then return nil end
+    if camp.press(obs, "Vanish") then memory.vanished = obs.tick return true end
+    return nil
+  end
+  if obs.attacking then wb.stop_attack() end
+  if memory.quiet ~= mine then
+    memory.quiet = mine
+    say(obs, string.format("I keep the device at %.0f %.0f off while he is fought", place.x, place.y))
+  end
+  if not near(obs, place, 6) then go(obs, { x = place.x, y = place.y, z = l.z or obs.z }) return true end
+  if obs.moving then stand(obs) return true end
+  for _, o in ipairs(obs.objects or {}) do
+    if o.entry == entry and o.ready and o.x and near(o, place, 5) then
+      memory.devices = memory.devices or {}
+      local t = memory.devices[o.guid] or { n = 0, at = -99 }
+      if obs.tick >= t.at and obs.tick - t.at < 7 then return true end
+      t.n, t.at = t.n + 1, obs.tick
+      memory.devices[o.guid] = t
+      wb.log(string.format("DEVICE at %.0f %.0f, try %d, in the fight", o.x, o.y, t.n))
+      camp.press(obs, "Disarm Trap", o.guid)
+      return true
+    end
+  end
+  return true
+end
 local function disarm(obs, foes)
   if obs.class ~= 4 or obs.map ~= here.map then return false end
   local entry
   for _, s in ipairs(here.stops) do entry = entry or s.device end
   if not entry or not camp.known("Disarm Trap") then return false end
+  if quieten(obs, foes, entry) then return true end
   local hidden = camp.aura(obs.guid, "Stealth")
   for _, u in ipairs(foes) do if is_boss(u.entry) and not hidden or u.target == obs.guid and u.distance < 6 then return false end end
   -- What it does (22247): four fifths off all walking and casting, and a blow

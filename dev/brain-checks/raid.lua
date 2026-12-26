@@ -1956,6 +1956,36 @@ do
   expect(went == "hatcher", "a tank stays with the Hatcher", went)
 end
 
+-- He is fought among the devices: a hidden rogue keeps one off by the raid and strikes nobody.
+do
+  follower("Hoxsyn", 4, { "Sinister Strike", "Disarm Trap", "Stealth" })
+  memory.instance = "bwl"
+  local spell = wb.spell
+  wb.spell = function(id) return id == 1784 and { id = id, name = "Stealth" } or spell(id) end
+  auras["0000000000000001"] = { { spell = 1784, name = "Stealth", stacks = 1 } }
+  local function by(tick, x, y, ready)
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 469 -7606 -1062 449 lord -7606 -1062 449 -7614 -1097 449 m1 none")
+    local u = foe(9, "m1", 900000, 12017)
+    u.guid, u.x, u.y, u.z, u.distance = "lord", -7610, -1066, 449, 15
+    decide(look(tick, 4, { map = 469, in_combat = true, x = x, y = y, z = 449, units = { u },
+      objects = { { guid = "dev", entry = 179784, ready = ready, distance = 3, x = -7620, y = -1076, z = 449 },
+                  { guid = "feet", entry = 179784, ready = true, distance = 9, x = -7610, y = -1061, z = 449 } } }))
+  end
+  did = {}
+  for tick = 1, 24 do by(tick, -7614, -1097, true) end
+  local m = done("move")
+  expect(m and math.abs(m[1] + 7620) < 1 and math.abs(m[2] + 1076) < 1, "a rogue goes to the device by the raid", m and m[1])
+  expect(not done("attack") and not done("cast", "Sinister Strike"), "and strikes nobody")
+  did = {}
+  for tick = 25, 34 do by(tick, -7620, -1078, true) end
+  expect(done("cast", "Disarm Trap") and done("cast", "Disarm Trap")[2] == "dev", "and switches it off in the fight")
+  did = {}
+  for tick = 35, 44 do by(tick, -7620, -1078, false) end
+  expect(not done("cast", "Disarm Trap") and not done("attack"), "off, he waits by it hidden")
+  auras["0000000000000001"], wb.spell = nil, spell
+end
+
 -- A device in the hall: the rogue goes to it and switches it off, though whelps are about.
 do
   follower("Hoxsyn", 4, { "Sinister Strike", "Disarm Trap", "Stealth" })
@@ -2003,7 +2033,12 @@ do
     end
     expect((gone > 0) == (phase == "walk"), "to the first device when the raid sets out, not before", phase .. " " .. gone)
   end
-  -- The one beside Broodlord is let be while he sleeps, and switched off once he fights.
+  -- The one beside Broodlord is let be while he sleeps, and switched off once he fights
+  -- (by those who keep none of the three by the raid).
+  local lord
+  for _, st in ipairs(include("data").instances.bwl.stops) do if st.boss == 12017 then lord = st end end
+  local quiet = lord.quiet
+  lord.quiet = nil
   for _, awake in ipairs({ false, true }) do
     gone = 0
     for tick = 33, 40 do
@@ -2015,6 +2050,7 @@ do
     end
     expect((gone > 0) == awake, "the device beside him only once he fights", tostring(awake) .. " " .. gone)
   end
+  lord.quiet = quiet
   auras["0000000000000001"], wb.spell = nil, spell
   rawset(wb, "approach", approach)
 end
