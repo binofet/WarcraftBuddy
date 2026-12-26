@@ -23,9 +23,24 @@ for key, i in pairs(data.instances) do
 end
 expect(#wrong == 0, "every instance has a map, door, meet, exit and placed stops; no boss twice", table.concat(wrong, "; "))
 
+-- The main gate of Stratholme had no Malor until 2026-12-26: no full clear.
+do
+  local at = {}
+  for i, st in ipairs(data.instances.strat.stops) do at[st.boss or 0] = i end
+  expect(at[11032] and at[11032] == at[10808] + 1 and at[11032] < at[10997] and not data.instances.strat.without, "Stratholme, the main gate: Malor after Timmy, nobody left out", at[11032])
+end
+
+-- Gnomeregan had no Grubbis until 2026-12-26.
+do
+  local g = data.instances.gnomer
+  local n = #g.stops
+  expect(g.stops[n].boss == 7361 and g.stops[n - 1].talk == 7998 and g.stops[n - 1].till == 7361 and #(g.stops[n - 1].blasts or {}) == 2 and not g.without,
+         "Gnomeregan: Emi's charges, then Grubbis, last; nobody left out", n)
+end
+
 local rfk, stocks = data.instances.rfk, data.instances.stocks
-expect(rfk and rfk.map == 47 and rfk.outside.map == 1 and #rfk.stops == 5 and rfk.stops[5].boss == 4421,
-       "Razorfen Kraul: map 47, door in Kalimdor, five bosses ending with Charlga Razorflank", rfk and #rfk.stops)
+expect(rfk and rfk.map == 47 and rfk.outside.map == 1 and #rfk.stops == 6 and rfk.stops[6].boss == 4421,
+       "Razorfen Kraul: map 47, door in Kalimdor, six bosses ending with Charlga Razorflank", rfk and #rfk.stops)
 expect(stocks and stocks.map == 34 and stocks.outside.map == 0 and #stocks.stops == 5 and stocks.stops[1].boss == 1696,
        "the Stockade: map 34, door in Stormwind, five bosses from Targorr the Dread", stocks and #stocks.stops)
 local lib = data.instances.smlib
@@ -52,6 +67,19 @@ expect(gy and gy.map == 189 and gy.outside.map == 0 and not gy.outside.unchecked
 local sfk = data.instances.sfk
 expect(sfk and sfk.map == 33 and sfk.outside.map == 0 and #sfk.stops == 9 and sfk.stops[2].talk == 3849 and sfk.stops[2].opens == 18895,
        "Shadowfang Keep: map 33, Rethilgore, then Adamant opens the courtyard, eight bosses", sfk and #sfk.stops)
+-- Razorfen Downs: the gong before the boss it brings. Maraudon: eight bosses.
+local rfd, mara = data.instances.rfd, data.instances.mara
+expect(rfd and rfd.map == 129 and rfd.outside.map == 1 and not rfd.side and rfd.levels[1] == 35 and #rfd.stops == 5 and rfd.stops[1].click == 148917 and
+       rfd.stops[1].brings == rfd.stops[2].boss and rfd.stops[2].boss == 7355 and rfd.stops[5].boss == 7358, "Razorfen Downs: map 129, the gong, Tuten'kash, to Amnennar", rfd and #rfd.stops)
+expect(mara and mara.map == 349 and mara.outside.map == 1 and not mara.side and mara.levels[1] == 45 and #mara.stops == 8 and mara.stops[8].boss == 12201,
+       "Maraudon: map 349, by the orange side, Noxxion to Princess Theradras", mara and #mara.stops)
+-- Uldaman: each altar is a lever with its own door, before what it wakes, and
+-- a door that opens on a death names one that dies on the way there.
+local ul = data.instances.ulda
+expect(ul and ul.map == 70 and ul.outside.map == 0 and not ul.side and ul.levels[1] == 36 and #ul.stops == 7 and ul.stops[1].boss == 6910 and
+       ul.stops[5].click == 130511 and ul.stops[5].opens == 124367 and ul.opened_by[124367] == 4857 and
+       ul.stops[6].click == 133234 and ul.stops[6].opens == 124369 and ul.stops[7].boss == 2748 and ul.opened_by[124369] == 2748,
+       "Uldaman: map 70, both sides, Revelosh to Grimlok, the keepers' altar, then Archaedas's and himself", ul and #ul.stops)
 -- The parties keep their instance until told: a reload mid-run must not
 -- send a group in Wailing Caverns or the Deadmines somewhere else.
 local by = {}

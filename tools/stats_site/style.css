@@ -93,6 +93,7 @@ canvas.map { width: 100%; display: block; border-radius: 6px; }
 canvas.map.big { touch-action: pan-y; }
 .tile[hidden], .card[hidden] { display: none; }
 @media (max-width: 900px) { .hero { grid-template-columns: 1fr; gap: 14px; } }
+.card td .note { white-space: normal; max-width: 250px; margin: 3px 0 0; line-height: 1.35; }
 td.w { white-space: normal; min-width: 240px; max-width: 420px; line-height: 1.35; }
 .chip.more { margin-top: 10px; }
 svg.chart text.mark { font: 600 10px var(--mono); fill: var(--ink); }

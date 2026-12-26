@@ -141,6 +141,39 @@ expect(back and has("after a fight with more about: back"), "a fight over with m
 expect(has("settling: Defias Prisoner came into sight"), "one new in sight is said", table.concat(said, " | "))
 expect(settled_at and settled_at >= newcomer_at + 80, "settled only twenty seconds after the last new one", tostring(settled_at))
 
+-- 2a. What this run saw at a rest before is not new again (dg3h, Shadowfang
+-- Keep, 2026-12-25: the same two on their rounds, twenty seconds each time),
+-- unless it comes close; and the twenty seconds run while we rest.
+local function rest(known, walker_x, ready_at)
+  base("Degdan")
+  memory.phase, memory.run = "ready", { n = 1, at = 0, last_fight = 0, pulls = 5, down = {}, rest_seen = known }
+  memory.stop, memory.since = 2, 1000
+  memory.settle = { at = { x = 0, y = 0, z = 0 }, since = 12000 }
+  for tick = 1, 400 do
+    local o = obs_of(12000 + tick, "0000000000000300", 1, { in_combat = false })
+    if tick >= 40 then
+      local wx = walker_x(tick)
+      o.units[1] = { guid = "F130000600000050", entry = 1702, name = "Defias Prisoner", hostile = true, dead = false, is_player = false, health = 1500,
+                     max_health = 1500, x = wx, y = 0, z = 0, distance = wx, moving = true, power_type = 1, max_power = 0, power = 0, unit_flags = 0 }
+    end
+    party_of(o, tick < ready_at and 0.3 or 0.95)
+    decide(o)
+    if has("settled after") or not memory.settle then return tick end
+  end
+  return 999
+end
+local function far() return 35 end
+local t = rest(nil, far, 1)
+expect(t >= 118 and t <= 124, "one never seen: twenty seconds more", t)
+t = rest({ F130000600000050 = true }, far, 1)
+expect(t >= 90 and t <= 96, "one this run saw at a rest before: no more waiting for it", t)
+t = rest({ F130000600000050 = true }, function(k) return k < 60 and 35 or 20 end, 1)
+expect(t >= 138 and t <= 144, "but come within 25 yards: twenty seconds more", t)
+t = rest({ F130000600000050 = true }, far, 200)
+expect(t >= 198 and t <= 206, "fifty seconds of rest with nothing new: on at once", t)
+t = rest("x", far, 1)
+expect(t >= 118 and t <= 124, "another shape in memory: no error", t)
+
 -- 2b. Settling three minutes in place (the healer slow to fill): waiting,
 -- not a stall; the stop is kept (dga, run 7, 13:53: Targorr given up).
 base("Degdan")

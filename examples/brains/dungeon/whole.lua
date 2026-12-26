@@ -99,6 +99,62 @@ function M.outside(obs, party, me, here, say)
   return nil
 end
 
+-- A shopping walk begun outside with our healer far off: not walked. (The Horde
+-- 62s, 2026-12-25 23:15:48: all back at the Blood Furnace's door, healer and
+-- hunter in a town 500 yards off with the sickness; the tank set out for the
+-- smith, 604 yards among the Shattered Hand, and was dead at 23:17:52.) The
+-- healer's name and yards, or nil; ten minutes at most, then as before.
+-- `ready`: a hearthstone of ours can be used, so there is no waiting to be said.
+local BACK = 200    -- yards: nearer is on its way with us
+
+-- We were set down somewhere: over sixty yards in a second at most, on one
+-- map. The others may come a moment later, one by one, and for twenty seconds
+-- nobody's distance is taken for the truth in what sends the party away.
+-- (dg4a at Gnomeregan's door, 2026-12-26 00:10:10: the leader set down, the
+-- healer half a second behind, "nusbel is 748 yards off: home by the
+-- hearthstone to shop, all five"; four in Ratchet, and the leader alone at
+-- the door and dead.)
+function M.watch(obs)
+  local w = memory.spot_was
+  if type(w) == "table" and type(w.x) == "number" and type(w.time) == "number" and w.map == obs.map and obs.time >= w.time and obs.time - w.time <= 1 and
+     (w.x - obs.x) ^ 2 + (w.y - obs.y) ^ 2 > 3600 then memory.set_down = obs.time end
+  memory.spot_was = { map = obs.map, x = obs.x, y = obs.y, time = obs.time }
+end
+function M.just_placed(now)
+  local t = memory.set_down
+  return type(t) == "number" and type(now) == "number" and now >= t and now - t < 20
+end
+
+function M.healer_far(obs, party, me, ready, say)
+  local who, yards
+  for _, name in ipairs(party) do
+    local h = name ~= me and type(memory.heard) == "table" and memory.heard[name]
+    if type(h) == "table" and h.role == "healer" and type(h.time) == "number" and obs.time - h.time < 15 and h.map == obs.map then
+      for _, m in ipairs(obs.party or {}) do
+        if string.lower(m.name or "") == name and m.online ~= false and type(m.distance) == "number" then
+          if m.distance <= BACK then memory.healer_wait = nil return nil end
+          who, yards = name, m.distance
+        end
+      end
+    end
+  end
+  if not who then return nil end
+  local w = memory.healer_wait
+  if type(w) ~= "table" or type(w.since) ~= "number" or obs.time < w.since or obs.time - w.since > 2 * MOST then
+    w = { since = obs.time }
+    memory.healer_wait = w
+  end
+  if obs.time - w.since >= MOST then
+    if not w.over then w.over = true say(obs, string.format("ten minutes and %s is still %.0f yards off: to the shops as we are", who, yards)) end
+    return nil
+  end
+  if not ready and not w.said then
+    w.said = true
+    say(obs, string.format("no walk to the shops yet: %s is %.0f yards off; ten minutes at most", who, yards))
+  end
+  return who, yards
+end
+
 -- What still eats at the tank from the last fight, before the next: waited
 -- out. (The Alliance 61s, the Blood Furnace, 2026-12-25 18:43:02, by the film:
 -- two rogues' Poison, six and sixteen doses, 750 every three seconds for

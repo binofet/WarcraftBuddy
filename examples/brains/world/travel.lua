@@ -335,7 +335,10 @@ end
 -- Ground with no way off it: stuck three times within a few steps and half
 -- an hour (a goal given up is tired for ten minutes, so the tries come that
 -- far apart: Elnfay walked in place in southern Westfall for forty minutes).
--- The hearthstone is the way out. True while it is being cast.
+-- The hearthstone is the way out. True while it is being cast. The last four
+-- such places are counted each by itself: Caldan, on a shelf in the Badlands,
+-- was stuck in turn at two ends of it 65 yd apart, and with one place kept each
+-- threw the other's count away, for an hour and a half (Tirion, 25 Dec).
 local HEARTHSTONE, HOME_SPELL = 6948, 8690
 local UNSEAT = 20             -- ticks: getting off a mount before the stone
 -- Everything held: wb.items() has no limit; obs.items stops at 64 (Thrall,
@@ -355,15 +358,26 @@ local function holdings(obs)
   return holdings_list
 end
 
+local TRAPS = 4               -- places with no way off kept at once
 local function trapped(obs, s)
-  local t = s.trap
-  if t and flat(t.x, t.y, obs.x, obs.y) < 40 and obs.tick >= t.at and obs.tick - t.at < 7200 then t.n = t.n + 1
-  else t = { x = obs.x, y = obs.y, n = 1 } s.trap = t end
-  t.at = obs.tick
+  local list, t = {}, nil
+  for _, o in ipairs(type(s.traps) == "table" and s.traps or {}) do
+    if type(o) == "table" and type(o.x) == "number" and type(o.y) == "number" and type(o.n) == "number" and type(o.at) == "number" and
+       o.map == obs.map and obs.tick >= o.at and obs.tick - o.at < 7200 then
+      if not t and flat(o.x, o.y, obs.x, obs.y) < 40 then t = o else list[#list + 1] = o end
+    end
+  end
+  t = t or { map = obs.map, x = obs.x, y = obs.y, n = 0 }
+  t.n, t.at = t.n + 1, obs.tick
+  list[#list + 1] = t                                  -- the latest last; the oldest goes
+  while #list > TRAPS do table.remove(list, 1) end
+  s.traps = list
   if t.n < 3 then return false end
-  if M.home(obs, string.format("no way off %.0f %.0f %.0f", obs.x, obs.y, obs.z)) then s.trap = nil return true end
+  if M.home(obs, string.format("no way off %.0f %.0f %.0f", obs.x, obs.y, obs.z)) then s.traps = nil return true end
   return false
 end
+
+M.trapped = trapped              -- for dev/brain-checks/trapped_places.lua
 
 -- The hearthstone, when it is ready: true when the cast has begun.
 function M.home(obs, why)
@@ -492,6 +506,44 @@ end
 
 local TUNNEL = 369            -- the Deeprun tunnel's map (M.tunnel, below)
 
+-- Where a way comes near a lift that makes it much shorter: that far it is
+-- walked, and there lifts.lua weighs the two (within 600 yd of a landing). The
+-- way on foot from the Barrens to Freewind Post goes on through a camp of 33 to
+-- 35 by Razorfen Downs; Dunmir (29) and Dungor (30) were refused the town for it
+-- time and again, and never came near the Great Lift, 1,600 yd shorter (Rexxar,
+-- 25 Dec). Returns the points as far as that; nil for one near a landing
+-- already: lifts.lua has had its say.
+local lifts
+local LIFT_NEAR, LIFT_GAIN, LIFT_LEVEL = 550, 250, 60
+local function as_far_as_lift(obs, points, place)
+  local rule = lifts()
+  if not (place.z and rule.LIFTS and rule.ride_them and rule.ride_them()) then return end
+  local resting = type(memory.travel.lifts) == "table" and type(memory.travel.lifts.rest) == "table" and memory.travel.lifts.rest or {}
+  local rest, px, py = {}, nil, nil                   -- yards of way left from each point
+  local left = 0
+  for i = #points, 1, -1 do
+    local p = points[i]
+    if px then left = left + flat(p[1], p[2], px, py) end
+    rest[i], px, py = left, p[1], p[2]
+  end
+  for i, p in ipairs(points) do
+    for n, row in ipairs(rule.LIFTS) do
+      if row.map == obs.map and not (type(resting[n]) == "number" and obs.tick < resting[n]) then
+        for from, to in pairs({ foot = "top", top = "foot" }) do
+          local a, b = row[from], row[to]
+          local d = flat(p[1], p[2], a[1], a[2])
+          if d < LIFT_NEAR and math.abs((p[3] or a[3]) - a[3]) < LIFT_LEVEL and flat(obs.x, obs.y, a[1], a[2]) > LIFT_NEAR + 50 and
+             d + flat(b[1], b[2], place.x, place.y) + LIFT_GAIN < rest[i] then
+            local part = {}
+            for k = 1, i do part[k] = points[k] end
+            return part
+          end
+        end
+      end
+    end
+  end
+end
+
 -- Before a long walk: "fair" to go on, "bend" while a hot stretch is being
 -- planned round, "planning", or "hot" when three bends did not help.
 local function judge(obs, s, place, z)
@@ -537,6 +589,12 @@ local function judge(obs, s, place, z)
   -- One that runs under Stormwind is refused where it is taken (walk).
   if sunk(obs, route.points) then return "fair" end
   local x, y, high = hottest(obs, route.points, place)
+  local part = x and as_far_as_lift(obs, route.points, place)
+  if part and not hottest(obs, part, place) then
+    local last = part[#part]
+    s.judged = { map = obs.map, x = last[1], y = last[2] }
+    return "fair"
+  end
   if not x then
     local last = route.points[#route.points]
     if route.partial and last and flat(last[1], last[2], place.x, place.y) > JUDGE_FROM then
@@ -1114,7 +1172,7 @@ end
 -- Artisans and dungeon parties include this file as "world/travel", from a
 -- folder where "lifts" alone is not found.
 local lift_rule
-local function lifts()
+function lifts()
   if not lift_rule then
     local ok, found = pcall(include, "lifts")
     if not ok or type(found) ~= "table" then found = include("world/lifts") end

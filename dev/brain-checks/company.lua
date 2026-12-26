@@ -35,6 +35,8 @@ local function add(name, class, level, x, y, more)
     leave_party = function() leave(c) end,
     kept = function() return copy(c.file or {}) end, keep = function(k) c.file, c.writes = copy(k), (c.writes or 0) + 1 end }
   c.mail = {}
+  c.inc.errands = { sell = function(o, _, reach) return c.sell ~= nil and c.sell(o, reach) or false end }
+  c.inc.quest = { keep = function() return {} end }
   for k, v in pairs(more or {}) do c[k] = v end
   all[string.lower(name)] = c
   order[#order + 1] = c
@@ -44,7 +46,7 @@ local function world() all, order, boards, foes, t, clock = {}, {}, {}, {}, 1000
 local function foe(entry, x, y, health, level) foes[#foes + 1] = { guid = "f" .. #foes + 1, entry = entry, x = x, y = y, z = 303, health = health, max_health = health, level = level, hostile = true, unit_flags = 0 } return foes[#foes] end
 local function look(c)
   local o = { tick = t - (c.t0 or 0), time = clock, map = c.map or 0, x = c.x, y = c.y, z = c.z, level = c.level, class = c.class, race = c.race or 1, guid = c.guid, health = c.health, max_health = 100, power_type = 1,
-              dead = c.dead or false, ghost = false, in_combat = false, free_slots = 5, auras = {}, moving = c.to ~= nil, party = {}, units = {}, quests = {} }
+              dead = c.dead or false, ghost = false, in_combat = false, free_slots = c.free or 5, auras = {}, moving = c.to ~= nil, party = {}, units = {}, quests = {} }
   if c.holds and o.tick > (c.log_at or -1) then o.quests[1] = { id = c.quest or 256, complete = c.done or false } end
   for _, m in ipairs(c.group or {}) do
     if m ~= c then
@@ -118,7 +120,7 @@ local function log_in(c)
   c.gone, c.memory, c.mail, c.t0, c.log_at = nil, {}, {}, t, 8
   local chance = c.inc["dungeon/chance"]
   local water, travel = c.inc.water, c.inc.travel
-  c.inc = { ["dungeon/chance"] = chance, water = water, travel = travel }
+  c.inc = { ["dungeon/chance"] = chance, water = water, travel = travel, errands = c.inc.errands, quest = c.inc.quest }
 end
 local function run(ticks, stop) first_blow, order_dead = {}, {} for i = 1, ticks do tick() if stop and stop() then return i end end return ticks end
 local function say(c) return table.concat(c.said, " | ") end
@@ -422,6 +424,40 @@ do
   expect(M.keeps({ level = 21 }, 4021) and not M.keeps({ level = 25 }, 4021) and not M.keeps({ level = 21 }, 4022), "Counterattack! is kept to 24, though no company is called for it yet")
   expect(M.OPEN[4021] == nil, "and none is")
 end
+-- At the meeting place for a dungeon: sold off first, then "here".
+do
+  world()
+  local c = add("Bix", 1, 21, -10653, 1167)
+  local M = enter(c)
+  local sold, walks, told = 0, 0, 0
+  c.free = 3
+  c.wb.tell = function(_, text) if string.find(text, "here", 1, true) then told = told + 1 end end
+  c.memory.company = { recalled = true, co = { id = "a1", quest = 2040, caller = "ann", phase = "meet", at = 900, till = 90000, heard = 1000, members = { bix = { role = "tank" }, ann = { role = "healer" } } } }
+  local function go(n) t = 1000 + n return M.go(look(c), function() walks = walks + 1 return "going" end) end
+  c.sell = function(o, reach) sold = sold + 1 c.x = -10610 if sold >= 50 then c.free = 12 return false end return reach == 150 end
+  for n = 1, 49 do go(n) end
+  expect(sold == 49 and told == 0 and walks == 0, "selling, 43 yd off: not here yet, and not walked back", sold .. " " .. told .. " " .. walks)
+  for n = 50, 60 do go(n) end
+  expect(walks > 0 and told == 0 and string.find(say(c), "12 free places, were 3", 1, true), "sold: back to the others", say(c))
+  c.x = -10653
+  local before = sold
+  for n = 61, 70 do go(n) end
+  expect(told == 1 and sold == before, "there: here, and not sold twice", told .. " " .. sold)
+  local co = c.memory.company.co
+  co.sold, co.here, told = nil, nil, 0
+  c.free, c.sell = 3, function() return true end
+  for n = 71, 550 do go(n) end
+  expect(told == 0, "still at it: not here", told)
+  for n = 551, 560 do go(n) end
+  expect(told > 0, "two minutes at most", told)
+  co.sold, co.here, c.free, sold = nil, nil, 20, 0
+  c.sell = function() sold = sold + 1 return true end
+  go(600)
+  expect(sold == 0, "room enough: no selling", sold)
+  co.sold, c.free, c.sell = { at = "x" }, 3, nil
+  expect(pcall(go, 610), "a memory of another shape: no error")
+end
+
 -- A run over and still in the dungeon: into no group, out of the one we are in, and still until the server puts us out.
 do
   world()

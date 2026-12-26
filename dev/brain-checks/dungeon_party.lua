@@ -126,6 +126,25 @@ do
   expect(resets == 0, "on the way back into a run under way: no reset", resets .. " | " .. tostring(t2))
   went, t2 = fresh(function() on_input("instance wcd") end)
   expect(resets == 0, "a row that keeps its copy (the Disciple's walk): no reset", resets .. " | " .. tostring(t2))
+  -- Out to mend with bosses down, and a restart in town: the run is only in
+  -- the kept file then, and its copy is not reset (Jaldan's five, 23:07:54).
+  do
+    local keep_was, kept_was, store = wb.keep, wb.kept, nil
+    wb.keep, wb.kept = function(t) store = t return true end, function() return store end
+    local function trip(t)
+      local d = { instance = "wc", map = 43, stop = 3, n = 1, down = { 3671 }, out = true }
+      for k, v in pairs(t or {}) do d[k] = v end
+      store = { dungeon = d, own_bars = 7 }
+      return fresh()
+    end
+    went, t2 = trip()
+    expect(resets == 0 and went and store.dungeon, "a run kept as out on a trip, after a restart: no reset, then in", resets .. " | " .. tostring(t2))
+    went, t2 = trip({ instance = "sfk" })
+    expect(resets == 1 and store.dungeon == nil and store.own_bars == 7, "one kept for another dungeon: reset, and the kept run dropped with it", resets .. " | " .. tostring(t2))
+    went, t2 = trip({ stop = 1 })
+    expect(resets == 1 and store.dungeon == nil, "kept at its first stop: nothing to lose, reset", resets .. " | " .. tostring(t2))
+    wb.keep, wb.kept = keep_was, kept_was
+  end
   -- A run begun without that reset does not count (dg3h, 2026-12-25 12:05:
   -- "run 1" in the copy where Lady Anacondra had died an hour before): said
   -- at its start, kept over a restart; after the reset, nothing of it.
@@ -484,7 +503,7 @@ for key, inst in pairs(data.instances) do
   local gap = math.sqrt((o.door.x - o.meet.x) ^ 2 + (o.door.y - o.meet.y) ^ 2)
   expect(gap < 40, key .. ": door and meeting place close together", gap)
   for i, stop in ipairs(inst.stops) do
-    expect((stop.boss or stop.take or stop.use or stop.talk or stop.click and stop.opens or type(stop.jump) == "table" and stop.jump.x and stop.jump.z) and stop.x and stop.name, key .. " stop " .. i .. " complete", stop.name)
+    expect((stop.boss or stop.take or stop.use or stop.talk or stop.click and (stop.opens or stop.brings or stop.lit) or type(stop.jump) == "table" and stop.jump.x and stop.jump.z) and stop.x and stop.name, key .. " stop " .. i .. " complete", stop.name)
   end
 end
 
@@ -685,7 +704,7 @@ local function trip_for(short, far)
   wb.services = function() return { { entry = 1669, x = -740.1 + far, y = -2214, z = 16.1, distance = far } } end
   wb.sellers = function() return {} end
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
-  for tick = 1, 30 do
+  for tick = 1, TRIP_TICKS or 30 do
     local o = at(tick, -740.1, -2214.2)
     o.party = {}
     for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
@@ -695,6 +714,8 @@ local function trip_for(short, far)
     memory.trained_at = o.level
     memory.heard = memory.heard or {}
     memory.heard.ragmir = { time = o.time, needs = true, short = short, map = o.map }
+    if SET_DOWN then memory.set_down = SET_DOWN end
+    if HEALER_AT then memory.heard.ragmir.role, o.party[1].distance = "healer", HEALER_AT end
     decide(o)
   end
   local trip
@@ -762,6 +783,35 @@ do
   t = trip_for("b", 1445)
   expect(t == nil and asks() == 0 and pressed == 1 and hs >= 4, "half a way and a hearthstone: home by the stone, the party told, nothing asked",
          "pressed " .. pressed .. " hs " .. hs .. " | " .. table.concat(said, " | "))
+  -- The healer 500 yards off (whole.lua; the Horde 62s by the Blood Furnace,
+  -- 2026-12-25 23:15:48: the tank walked to the smith by himself, and died).
+  local function apart_for(yards, stone_cd, ticks)
+    pressed, hs = 0, 0
+    HEALER_AT, TRIP_TICKS = yards, ticks
+    wb.cooldown = function(id) return id == 8690 and stone_cd or 0 end
+    local r = trip_for("b", 400)
+    HEALER_AT, TRIP_TICKS = nil, nil
+    return r
+  end
+  local function line(text) for _, l in ipairs(said) do if string.find(l, text, 1, true) then return true end end return false end
+  t = apart_for(500, 0)
+  expect(t == nil and pressed == 1 and hs >= 4 and line("ragmir is 500 yards off: home by the hearthstone"), "the healer 500 yards off: home by the stone, not walked",
+         "pressed " .. pressed .. " | " .. table.concat(said, " | "))
+  -- Set down a moment before the healer is (dg4a, 2026-12-26 00:10:10): no
+  -- stone and no word to the party for twenty seconds, then as ever.
+  SET_DOWN = 0
+  t = apart_for(500, 0, 60)
+  expect(t == nil and pressed == 0 and hs == 0 and #moves == 0, "just set down, the healer 500 yards off: nobody is sent home", "pressed " .. pressed .. " hs " .. hs)
+  t = apart_for(500, 0, 120)
+  expect(pressed == 1 and hs >= 1, "still 500 yards off after twenty seconds: home by the stone", "pressed " .. pressed .. " hs " .. hs)
+  SET_DOWN = nil
+  t = apart_for(500, 1200)
+  expect(t == nil and pressed == 0 and #moves == 0 and asks() == 0 and line("no walk to the shops yet: ragmir is 500 yards off"),
+         "no stone to use: the healer waited for, said, nothing asked", "moves " .. #moves .. " | " .. table.concat(said, " | "))
+  t = apart_for(500, 1200, 2500)
+  expect(t ~= nil and line("ten minutes and ragmir is still 500 yards off"), "ten minutes at most, then the walk", table.concat(said, " | "))
+  t = apart_for(4, 1200)
+  expect(t ~= nil and not line("no walk to the shops yet"), "the healer with us: walked as before", table.concat(said, " | "))
   wb.cooldown = function(id) return id == 8690 and 1200 or 0 end
   pressed = 0
   t = trip_for("b", 1445)
@@ -773,11 +823,12 @@ do
     memory = {}
     if rose ~= nil then memory.rose_alone = rose end
     if gap and not asking then memory.sum_stray = { since = 0, over = true } end   -- a summons asked for and none to come
-    if gap and mem then memory.stone = mem end
+    if gap and mem then memory.home_by = mem end
     for k in pairs(inc) do inc[k] = nil end
     wb.name = "Ragmir"
     assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
     pressed = 0
+    if JUST_SET then memory.set_down = 0 end
     if LEAP == "shape" then memory.lead_gap = { tick = 1, gap = "x", leapt = {} } end
     local far = gap
     for tick = 1, type(LEAP) == "number" and LEAP or 12 do
@@ -790,7 +841,7 @@ do
         memory.heard = memory.heard or {}
         memory.heard.ragdan = { time = o.time, map = LEADER_IN, role = "tank" }
       end
-      if tick == 4 and not gap then if mem then memory.stone = mem else on_message(string.lower(from), "hs") end end
+      if tick == 4 and not gap then if mem then memory.home_by = mem else on_message(string.lower(from), "hs") end end
       decide(o)
     end
     wb.name = "Ragdan"
@@ -798,10 +849,14 @@ do
   end
   local okm, n = pcall(member_hears, "Ragdan")
   expect(okm and n == 1, "a member hears the leader's hs: its own stone, once", tostring(n))
+  JUST_SET = true
+  okm, n = pcall(member_hears, "Ragdan")
+  expect(okm and n == 0, "a member just set down hears it: no stone", tostring(n))
+  JUST_SET = nil
   okm, n = pcall(member_hears, "Ragtok")
   expect(okm and n == 0, "hs from one who does not lead: nothing", tostring(n))
   okm, n = pcall(member_hears, nil, { since = "x", n = {} })
-  expect(okm and n == 0 and memory.stone == nil, "a stone call of another shape in memory: dropped, no error", tostring(n))
+  expect(okm and n == 0 and memory.home_by == nil, "a stone call of another shape in memory: dropped, no error", tostring(n))
   -- Risen alone with the sickness, the leader 900 yards off: home by the
   -- stone, once (the Horde 61s' hunter, 2026-12-25 10:02:18 to 10:03:37).
   do
@@ -867,7 +922,7 @@ do
       wb.home = function() return 0, 5000, 5000, 0 end
       sick = false
       said, moves = {}, {}
-      memory = { stone = { since = 1, map = 1, x = 900, y = -1500, n = 1, at = 1 } }
+      memory = { home_by = { since = 1, map = 1, x = 900, y = -1500, n = 1, at = 1 } }
       for k in pairs(inc) do inc[k] = nil end
       wb.name = "Ragmir"
       assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
@@ -879,8 +934,13 @@ do
       wb.name = "Ragdan"
       local off
       for _, l in ipairs(said) do if string.find(l, "placed elsewhere with the hearthstone under way", 1, true) then off = true end end
-      expect(okp and cancelled == 1 and off and memory.stone == nil, "placed elsewhere with the stone under way: the cast cancelled, said",
+      expect(okp and cancelled == 1 and off and memory.home_by == nil, "placed elsewhere with the stone under way: the cast cancelled, said",
              tostring(errp) .. " cancelled " .. cancelled .. " | " .. table.concat(said, " | "))
+      -- The refused stone a client kept from before, where the warlock's file
+      -- wants a tick (Degvar, 2026-12-26 00:23:56): moved, and none left there.
+      memory = { stone = { since = 1, map = 1, x = 900, y = -1500, n = 1, failed = true } }
+      okp, errp = pcall(decide, old_at(2, -740.1, -2214.2))
+      expect(okp and memory.stone == nil and type(memory.home_by) == "table" and memory.home_by.failed, "a refused hearthstone kept under the old name: moved off the Healthstone's", tostring(errp))
       wb.cancel = old_cancel
       wb.home = function() return 1, -700, -2200, 16 end
       sick = true

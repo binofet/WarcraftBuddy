@@ -2,6 +2,13 @@
 -- pressed once with everybody rested, and held at until the door is open.
 -- What it lets loose comes to us and is fought like any others. (Broggok's
 -- cells, the Blood Furnace: four waves, then his door.)
+-- Or it brings a boss (`brings`, his entry; the gong of Razorfen Downs): rung
+-- again and again, rested each time, until he stands there or is down. While
+-- what it called still lives the server marks it not to be clicked.
+-- Or it is a fire that stays lit (`lit`; Aku'mai's four, Blackfathom): each a
+-- stop of its own, done once it burns and what it called is dead. The last
+-- has `opens` too: Aku'mai's door opens when all four burn and every wave is
+-- dead, whichever was lit last.
 local M = {}
 
 local WAIT = 2400     -- ticks from the press: ten minutes, and on without it
@@ -12,6 +19,17 @@ local TRIES = 5
 local BY = 30         -- yards from the lever: a patrol that passes there joins what it lets loose
 local AWAY = 480      -- ticks not at it: we fell and came back, a new try
 local PATROL = 480    -- ticks at the lever for that patrol to come, at most
+
+local QUIET = 60      -- ticks a fire burns with no fight, and its wave is taken for dead: they run fifty yards to us
+
+local NO_CLICK = 16   -- the flag of an object that cannot be selected now
+local function shown(obs, entry)
+  if memory.run and memory.run.down and memory.run.down[entry] then return true end
+  for _, u in ipairs(obs.units or {}) do
+    if u.entry == entry and not u.dead then return true end
+  end
+  return false
+end
 
 -- True while at it; false when the door is open, or it came to nothing.
 function M.pull(obs, stop, use)
@@ -35,12 +53,31 @@ function M.pull(obs, stop, use)
     memory.chore = t
   end
   t.last = obs.tick
+  local ready = lever and lever.ready
+  if stop.brings then
+    open = shown(obs, stop.brings)
+    ready = ready and math.floor((lever.flags or 0) / NO_CLICK) % 2 == 0
+  end
   if open then use.say(obs, "done: " .. stop.name) return false end
-  if type(t.first) == "number" and obs.tick - t.first > WAIT then
-    use.say(obs, string.format("ten minutes since %s and the way is not open: on without it", stop.name))
+  if stop.lit and lever and not ready then
+    if type(t.burns) ~= "number" or obs.tick < t.burns or obs.in_combat then t.burns = obs.tick end
+    if not stop.opens and obs.tick - t.burns >= QUIET then use.say(obs, "done: " .. stop.name) return false end
+    t.first = t.first or obs.tick   -- lit before we came: the same wait for its wave, and for the door
+  end
+  -- One that brings a boss is pressed more than once: ten minutes from each.
+  -- Not to be clicked before our own first press: somebody's wave, the same.
+  local since = t.first
+  if stop.brings then since = t.at or lever and not ready and t.begun or nil end
+  if type(since) == "number" and obs.tick - since > WAIT then
+    use.say(obs, string.format("ten minutes since %s and %s: on without it", stop.name, stop.brings and "he has not come" or "the way is not open"))
     return false
   end
-  if t.first and (not lever or not lever.ready or obs.in_combat or obs.tick - (t.at or 0) < AGAIN) then   -- what it let loose is still to come
+  if stop.brings and lever and not ready and not t.first then
+    memory.waited = obs.tick
+    if obs.moving then wb.stop() end
+    return true
+  end
+  if t.first and (not lever or not ready or obs.in_combat or obs.tick - (t.at or 0) < AGAIN) then   -- what it let loose is still to come
     memory.waited = obs.tick
     if obs.moving then wb.stop() end
     return true
@@ -83,6 +120,7 @@ function M.pull(obs, stop, use)
     return false
   end
   t.tries, t.at, t.first = t.tries + 1, obs.tick, t.first or obs.tick
+  if stop.brings then t.rested, t.begun = nil, obs.tick end   -- rested again before the next
   use.say(obs, "pressing " .. stop.name)
   wb.use_object(lever.guid)
   return true

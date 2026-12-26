@@ -87,6 +87,81 @@ memory.chore = { name = "the lever of Broggok's cells", begun = "x", tries = {},
 local ok, err = pcall(lever, 40, true, false)
 expect(ok and #used >= 1, "memory of another shape: no error, pressed", err)
 
+-- A lever that brings a boss (`brings`: the gong of Razorfen Downs, three
+-- rings): not clicked while its flag says no, rung again when it may be.
+do
+  local L = assert(loadfile(BRAINS .. "/dungeon/lever.lua"))()
+  local stop = { name = "the gong", click = 148917, brings = 7355, x = 0, y = 0, z = 0 }
+  local rest, words, now
+  local function gong(n, o)
+    local r
+    for _ = 1, n do
+      now = now + 1
+      local obs = { tick = now, x = 0, y = 0, z = 0, in_combat = o.combat or false, moving = false, units = o.units or {},
+                    objects = { { guid = "g", entry = 148917, type = 10, ready = true, flags = o.busy and 16 or 0, distance = 3, x = 1, y = 1, z = 0 } } }
+      r = L.pull(obs, stop, { say = function(_, t) words[#words + 1] = t end, unready = function() if rest > 0 then rest = rest - 1 return true end return false end,
+                              consume = function() return false end, may_use = function() return true end })
+      if not r then return r end
+    end
+    return r
+  end
+  local function fresh() used, words, now, rest, memory = {}, {}, 100, 0, { run = { down = {} } } end
+  fresh()
+  expect(gong(5, {}) == true and #used == 1, "the gong: rung once, and held at", #used)
+  gong(300, { busy = true })
+  expect(#used == 1, "its wave alive, it cannot be clicked: not rung again", #used)
+  rest = 20
+  gong(15, {})
+  expect(#used == 1, "the wave dead, one of us not rested: not yet", #used)
+  gong(40, {})
+  expect(#used == 2, "rested: the second ring", #used)
+  gong(300, { busy = true }) gong(5, {})
+  expect(#used == 3, "and the third", #used)
+  expect(gong(1, { units = { { entry = 7355, dead = false } } }) == false and words[#words] == "done: the gong", "he stands there: on to him", words[#words])
+  fresh() memory.run.down[7355] = true
+  expect(gong(1, {}) == false and #used == 0, "he is down already: not rung", #used)
+  fresh() gong(5, {})
+  expect(gong(2500, { busy = true }) == false and string.find(words[#words], "he has not come", 1, true), "ten minutes and nobody comes: said, and on", words[#words])
+  fresh()
+  expect(gong(100, { busy = true }) == true and #used == 0, "a wave of before is about: waits, not rung", #used)
+  expect(gong(2500, { busy = true }) == false, "and ten minutes at most", "")
+end
+
+-- A fire that stays lit (`lit`; Aku'mai's four): lit once, held at through
+-- its wave, done when that is dead; the last waits for the door too.
+do
+  local L = assert(loadfile(BRAINS .. "/dungeon/lever.lua"))()
+  local fire, last = { name = "a fire", click = 21119, lit = true }, { name = "the last", click = 21118, lit = true, opens = 21117 }
+  local rest, words, now, burning
+  local function at(stop, n, o)
+    local r
+    for _ = 1, n do
+      now = now + 1
+      local obs = { tick = now, x = 0, y = 0, z = 0, in_combat = o.combat or false, moving = false, units = {},
+                    objects = { { guid = "f", entry = stop.click, type = 1, ready = not burning, flags = 0, distance = 3, x = 1, y = 1, z = 0 },
+                                { guid = "d", entry = 21117, type = 0, ready = not o.open, flags = 0, distance = 40, x = 0, y = 40, z = 0 } } }
+      r = L.pull(obs, stop, { say = function(_, t) words[#words + 1] = t end, unready = function() if rest > 0 then rest = rest - 1 return true end return false end,
+                              consume = function() return false end, may_use = function() return true end })
+      if not r then return r end
+    end
+    return r
+  end
+  local function fresh(lit) used, words, now, rest, burning, memory = {}, {}, 100, 0, lit or false, { run = { down = {} } } end
+  fresh() rest = 20
+  expect(at(fire, 15, {}) == true and #used == 0, "a fire, one of us not rested: not lit yet", #used)
+  expect(at(fire, 10, {}) == true and #used == 1, "rested: lit", #used)
+  burning = true
+  expect(at(fire, 30, {}) == true and at(fire, 400, { combat = true }) == true and at(fire, 30, {}) == true and #used == 1, "its wave comes and is fought: held at, not touched again", #used)
+  expect(at(fire, 60, {}) == false and words[#words] == "done: a fire", "fifteen quiet seconds: on to the next", words[#words])
+  fresh(true)
+  expect(at(fire, 100, {}) == false and #used == 0 and words[#words] == "done: a fire", "lit already (come back after a wipe): on, not touched", #used)
+  fresh() at(last, 5, {}) burning = true
+  expect(#used == 1 and at(last, 400, { combat = true }) == true and at(last, 200, {}) == true, "the last: held at while the door is shut", #used)
+  expect(at(last, 5, { open = true }) == false and words[#words] == "done: the last", "the door open: on to him", words[#words])
+  fresh(true)
+  expect(at(last, 200, {}) == true and #used == 0 and at(last, 2400, {}) == false and string.find(words[#words], "the way is not open", 1, true), "the last lit already and the door shut: ten minutes, said, and on", words[#words])
+end
+
 -- Three guards who walk by the lever every 62 seconds, fourteen yards off
 -- (2026-12-25 17:45:40: pressed between two of their rounds, all five dead).
 local function walked_by(from, way, shape)

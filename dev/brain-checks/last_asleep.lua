@@ -9,6 +9,7 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local none = function() end
 local ME, SHEEP = "0000000000000300", "F130000600000002"
 local said, attacked, asleep
+local LEFT   -- seconds of sleep left, as the client tells them
 local function has(t) local n = 0 for _, s in ipairs(said) do if string.find(s, t, 1, true) then n = n + 1 end end return n end
 -- opt: mana (the healer's share), away (yards), wakes (after so many ticks), sheep = false (not asleep), memory
 local function scene(opt)
@@ -18,13 +19,14 @@ local function scene(opt)
     spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
     spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end, combo_points = function() return 0 end,
     cooldown = function() return 0 end, mounted = function() return false end, attack = function(g) attacked[g] = (attacked[g] or 0) + 1 return true end,
-    auras = function(guid) return guid == SHEEP and asleep and { { spell = 118 } } or {} end,
+    auras = function(guid) return guid == SHEEP and asleep and { { spell = 118, remaining = LEFT } } or {} end,
     spell = function(id) return id == 118 and { name = "Polymorph", cost = 25, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 1500, range = 30, range_min = 0,
       range_friend = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } or nil end,
     move_to = function() return true end, approach = function() return true end }, { __index = function() return none end })
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
   on_input("instance sfk")
+  include("instances").instances.sfk.stops[1].waves = opt.waves
   memory.woke, memory.inside, memory.phase = "used", true, "fight"
   memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, kills = 0, down = {} }
   memory.stop, memory.since, memory.on_map, memory.arrived = 1, 1000, 33, 0
@@ -64,4 +66,21 @@ scene({ wakes = false, ticks = 120 })
 expect(has("the last one is asleep") == 1 and has("fight 5 over") == 1, "it cannot be woken in ten seconds: over, no loop", table.concat(said, " | "))
 scene({ memory = { waking = "x" }, dies = true })
 expect(has("the last one is asleep") == 1, "memory of another shape: as fresh", table.concat(said, " | "))
+-- A fight in waves: more come when it dies, so the healer gets her breath.
+local function woken() for i, s in ipairs(said) do if string.find(s, "fought now that it is alone", 1, true) then return tonumber(string.match(s, "DG ([%d.]+)")) - 250 end end end
+LEFT = 45
+scene({ waves = true, ticks = 120 })
+expect(has("a breather for the healer, at 42%") == 1 and not woken() and not attacked[SHEEP] and has("fight 5 over") == 0, "in waves, the healer at 42%: left asleep, the fight not over, said once", table.concat(said, " | "))
+scene({ waves = true, ticks = 240, dies = true })
+expect(woken() and woken() > 39 and woken() < 42, "forty seconds of it at most, then fought", woken())
+scene({ waves = true, mana = 0.8, dies = true })
+expect(has("a breather") == 0 and woken() and woken() < 1, "the healer at 80%: at once", woken())
+LEFT = 4
+scene({ waves = true, dies = true })
+expect(has("a breather") == 0 and woken() and woken() < 1, "four seconds of sleep left: at once", woken())
+LEFT = 45
+scene({ dies = true })
+expect(has("a breather") == 0 and woken() and woken() < 1, "no waves: at once, as before", woken())
+scene({ waves = true, memory = { breather = "x" }, ticks = 40 })
+expect(has("a breather") == 1, "memory of another shape: as fresh", table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end

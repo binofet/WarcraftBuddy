@@ -56,6 +56,8 @@ if party and memory.instance and data.instances[memory.instance] then party.inst
 local here = party and data.instances[party.instance]
 -- A run's worth of drink for a mana user: more stops, more rests.
 if here then camp.run_drinks = 20 + 10 * #here.stops end
+camp.keep_all = party ~= nil and party.raid == true   -- the raid's fives: their gear and goods stay as the raid left them
+if camp.keep_all then memory.gear_kept = true end   -- and combat.lua's own dressing (raid/raid.lua sets the same)
 
 -- The fixed head of every ask to be placed, for whoever watches the logs
 -- (Thrall, 2026-12-24 09:50: "a party must not stand unseen").
@@ -199,6 +201,7 @@ end
 -- leader 90 yards off by path, and nothing said why).
 if not rawget(wb, "raw_move_to") then wb.raw_move_to, wb.raw_approach = wb.move_to, wb.approach end
 wb.move_to = function(x, y, z)
+  if include("mines").hold(x, y, wb.raw_move_to, leading and memory.fighting) then return true end
   memory.asked = string.format("go to %.0f %.0f, by %s", x or 0, y or 0, memory.branch or "?")
   return wb.raw_move_to(x, y, z)
 end
@@ -265,6 +268,7 @@ wb.approach = function(guid, yards)
   local seen
   for _, u in ipairs(memory.seen_units or {}) do if u.guid == guid then seen = u end end
   if not seen then for _, o in ipairs(memory.seen_objects or {}) do if o.guid == guid then seen = o end end end
+  if seen and include("mines").hold(seen.x, seen.y, wb.raw_move_to, leading and memory.fighting) then return true end
   local who = memory.leader_guid == guid and "the leader" or tostring(guid)
   memory.asked = seen and string.format("approach %s, in view at %.0f %.0f, by %s", who, seen.x or 0, seen.y or 0, memory.branch or "?")
                  or string.format("approach %s, not in view, by %s", who, memory.branch or "?")
@@ -978,14 +982,14 @@ end
 -- the leader's "hs". Out of a fight, standing: the stone is used, fifteen
 -- seconds for its cast, three tries. Over when we stand somewhere else
 -- (another map, or 300 yards off), when there is no stone or its hour is
--- not over, or after the tries: `memory.stone.failed` then says so to the
+-- not over, or after the tries: `memory.home_by.failed` then says so to the
 -- leader's round. True while it holds this tick.
 local function stone_home(obs)
-  local m = memory.stone
+  local m = memory.home_by
   if type(m) == "table" and m.heard == true and m.x == nil then m.heard, m.map, m.x, m.y = nil, obs.map, obs.x, obs.y end
   if type(m) ~= "table" or type(m.since) ~= "number" or type(m.x) ~= "number" or type(m.y) ~= "number" or type(m.n) ~= "number" or
      obs.tick < m.since or obs.tick - m.since > 360 then
-    if m ~= nil and not (type(m) == "table" and m.failed) then memory.stone = nil end
+    if m ~= nil and not (type(m) == "table" and m.failed) then memory.home_by = nil end
     return false
   end
   if m.failed then return false end
@@ -1004,7 +1008,7 @@ local function stone_home(obs)
     else
       say(obs, "home by the hearthstone: the shopping from here")
     end
-    memory.stone = nil
+    memory.home_by = nil
     return false
   end
   if obs.in_combat or obs.dead or obs.ghost then return false end
@@ -1677,9 +1681,9 @@ end
 -- Learned in earlier runs: kept across restarts, by entry as a string.
 local caller_kind   -- with `kept_callers`, which only it uses, in a block of their own: Lua allows this file 200 local names
 do
-local function kept_callers(key)
+local function kept_callers()
   local k = wb.kept and wb.kept()
-  local c = type(k) == "table" and k[key or "callers"]
+  local c = type(k) == "table" and k.callers
   return type(c) == "table" and c or nil
 end
 
@@ -1689,14 +1693,10 @@ function caller_kind(unit)
   if not unit or not unit.entry or unit.entry == 0 or unit.is_player then return nil end
   local r = type(memory.run) == "table" and type(memory.run.callers) == "table" and memory.run.callers
   if r and r[unit.entry] then return "calls" end
-  local f = type(memory.run) == "table" and type(memory.run.fleers) == "table" and memory.run.fleers
-  if f and f[unit.entry] then return "flees" end
   if memory.kept_callers == nil or (memory.kept_callers_at or 0) + 240 < (memory.last_tick or 0) then
     memory.kept_callers, memory.kept_callers_at = kept_callers() or false, memory.last_tick or 0
-    memory.kept_fleers = kept_callers("fleers") or false
   end
   if type(memory.kept_callers) == "table" and memory.kept_callers[tostring(unit.entry)] then return "calls" end
-  if type(memory.kept_fleers) == "table" and memory.kept_fleers[tostring(unit.entry)] then return "flees" end
   local d = callers_data()
   local c = d and d[unit.entry]
   if type(c) ~= "table" then return nil end
@@ -1705,13 +1705,11 @@ function caller_kind(unit)
 end
 end
 
--- Who might be calling, seen in the fight: a summoning cast, or a run off at
--- low health. Kept per fight.
+-- Who might be calling, seen in the fight: a summoning cast. Kept per fight.
 local function mark_callers(obs, foes)
   if type(memory.call_marks) ~= "table" then memory.call_marks = {} end
-  if type(memory.call_dist) ~= "table" then memory.call_dist = {} end
   if type(memory.call_still) ~= "table" then memory.call_still = {} end
-  local marks, dist, still = memory.call_marks, memory.call_dist, memory.call_still
+  local marks, still = memory.call_marks, memory.call_still
   for _, u in ipairs(foes) do
     if (u.casting_spell or 0) > 0 then
       local f = wb.spell(u.casting_spell)
@@ -1719,68 +1717,40 @@ local function mark_callers(obs, foes)
         if e == 28 or e == 56 then marks[u.guid] = { tick = obs.tick, how = "cast " .. tostring(f.name or u.casting_spell) } end
       end
     end
-    local was = dist[u.guid]
-    if type(was) == "number" and u.moving and u.max_health > 0 and u.health < u.max_health * 0.3 and u.distance > was + 1 then
-      marks[u.guid] = { tick = obs.tick, how = "ran off at low health" }
-    end
-    dist[u.guid] = u.distance
     still[u.guid] = not u.moving and (type(still[u.guid]) == "number" and still[u.guid] or 0) + 1 or 0
   end
 end
 
--- A late joiner: which unit of the fight brought it. The latest summoning
--- or flight in the twenty seconds before, else the one it appeared beside
--- (first seen within 8 yards of it, not another joiner), if only one stood
--- there: in a melee pile every unit stands beside it, and an ambiguous match
--- stays unresolved (dgh SFK 2026-12-24 02:01: the Lupine Horror's Delusions
--- appeared in the pile, and Shadowfang Ragetooth was learned).
+-- A late joiner: which unit of the fight brought it: the one that cast a
+-- summoning in the twenty seconds before. Nothing else is taken for a call.
+-- (Until 2026-12-26 the one it appeared beside was, and one that had run off
+-- at low health. Held against the published scripts, what the leaders had
+-- learned so was wrong in all but the few that callers.lua lists anyway:
+-- cadavers, skeletons, a mech and a boss as creatures that flee for help.)
 local function learn_caller(obs, joiner)
-  if type(memory.joiners) ~= "table" then memory.joiners = {} end
-  memory.joiners[joiner.guid] = true
+  -- A mine laid is nobody called. (dg4a, Gnomeregan, 2026-12-25 21:23: "learned
+  -- caller: Dark Iron Agent: Dark Iron Land Mine cast Dark Iron Land Mine";
+  -- from then on the tank left his place for each Agent that hung back, 20
+  -- and 30 yards into the room, and the room came: wiped 21:47 and 00:04.)
+  if here and type(here.not_foes) == "table" and here.not_foes[joiner.entry] then return end
   local by, how
   if type(memory.call_marks) == "table" then
     local best
     for guid, m in pairs(memory.call_marks) do
-      if guid ~= joiner.guid and type(m) == "table" and type(m.tick) == "number" and obs.tick - m.tick <= 80 and (not best or m.tick > best.tick) then
+      if guid ~= joiner.guid and type(m) == "table" and type(m.tick) == "number" and obs.tick - m.tick <= 80 and
+         string.sub(tostring(m.how), 1, 5) == "cast " and (not best or m.tick > best.tick) then
         local u
         for _, x in ipairs(obs.units) do if x.guid == guid then u = x end end
         if u then best, by, how = m, u, m.how end
       end
     end
   end
-  local first = type(memory.seen) == "table" and memory.seen[joiner.guid]
-  if not by and type(first) == "table" and type(first.x) == "number" then
-    -- One of its own kind beside it is a packmate or a wanderer come to the
-    -- noise, not one it called: a call for help shows as a flight or a cast,
-    -- above (dgh SFK 02:29, a Lupine Horror learned for another; dga
-    -- Gnomeregan 02:45, an Irradiated Pillager for another).
-    local near_it, same = {}, false
-    for _, u in ipairs(obs.units) do
-      if u.guid ~= joiner.guid and not u.is_player and not u.dead and u.health > 0 and memory.fought and memory.fought[u.guid] and
-         not memory.joiners[u.guid] and field.gap(u, first) < 8 then
-        near_it[#near_it + 1] = u
-        if u.entry == joiner.entry then same = true end
-      end
-    end
-    if same then return end
-    if #near_it == 1 then by, how = near_it[1], "came beside it"
-    elseif #near_it > 1 then
-      say(obs, string.format("caller not learned: %s came beside %d of the fight", joiner.name or tostring(joiner.entry), #near_it))
-      return
-    end
-  end
   if not by or caller_kind(by) == "calls" then return end
-  -- One that ran off at low health and came back with help flees for help:
-  -- finished first once low, not gone to where it stands (dga Gnomeregan
-  -- 2026-12-24 02:57: an Irradiated Pillager learned so, as one that calls,
-  -- and the tank walked 23 yards off to it).
-  local key = how == "ran off at low health" and "fleers" or "callers"
-  if key == "fleers" and caller_kind(by) == "flees" then return end
   -- Learned on a second sighting, in another fight (Thrall, 2026-12-24:
   -- after a third false one, dga Gnomeregan 04:58, an Arcane Nullifier X-21
   -- learned when a Dark Iron Land Mine "ran off at low health").
   if type(memory.caller_seen) ~= "table" then memory.caller_seen = {} end
-  local sk = key .. ":" .. tostring(by.entry)
+  local sk = "callers:" .. tostring(by.entry)
   local sight = memory.caller_seen[sk]
   if type(sight) ~= "table" or type(sight.n) ~= "number" then sight = { n = 0 } end
   if sight.fight ~= memory.fighting then sight.n, sight.fight = sight.n + 1, memory.fighting end
@@ -1793,12 +1763,12 @@ local function learn_caller(obs, joiner)
     end
     return
   end
-  if type(memory.run[key]) ~= "table" then memory.run[key] = {} end
-  memory.run[key][by.entry] = by.name or tostring(by.entry)
+  if type(memory.run.callers) ~= "table" then memory.run.callers = {} end
+  memory.run.callers[by.entry] = by.name or tostring(by.entry)
   local k = wb.kept and wb.kept()
   if type(k) ~= "table" then k = {} end
-  if type(k[key]) ~= "table" then k[key] = {} end
-  k[key][tostring(by.entry)] = by.name or tostring(by.entry)
+  if type(k.callers) ~= "table" then k.callers = {} end
+  k.callers[tostring(by.entry)] = by.name or tostring(by.entry)
   if wb.keep then wb.keep(k) end
   memory.kept_callers = nil
   count("callers_learned")
@@ -2301,6 +2271,7 @@ local function planted_near(obs)
   if type(w.last) ~= "number" or obs.tick < w.last or obs.tick - w.last > 8 then w.since = obs.tick end
   w.last = obs.tick
   local watched = type(w.since) == "number" and obs.tick - w.since >= 8
+  local nf = here and type(here.not_foes) == "table" and here.not_foes or {}   -- a mine is one wherever it was laid
   local found, list = {}, {}
   for _, u in ipairs(obs.units or {}) do if u.hostile and not u.dead and not u.is_player then list[#list + 1] = u end end
   -- A trap among the objects (type 6) is one too, a hunter's own not. (The
@@ -2323,7 +2294,7 @@ local function planted_near(obs)
         seen[u.guid] = f
       end
       if f.moved == nil and u.moving then f.moved = true end
-      if f.near and not f.moved and not u.moving and u.distance < PLANTED_REACH + (u.type == 6 and 2 or 0) then found[#found + 1] = u end
+      if (f.near or nf[u.entry]) and not f.moved and not u.moving and u.distance < PLANTED_REACH + (u.type == 6 and 2 or 0) then found[#found + 1] = u end
     end
   end
   table.sort(found, function(a, b) return a.distance < b.distance end)
@@ -2477,7 +2448,9 @@ local function off_planted(obs)
       if ok and (not best_dot or dot > best_dot) then best, best_dot = spot, dot end
     end
   end
+  include("mines").free = true
   go(obs, best or { x = obs.x + ux * step, y = obs.y + uy * step, z = obs.z }, "off the planted")
+  include("mines").free = false
   return true
 end
 
@@ -4360,6 +4333,13 @@ function lead_fight(obs, foes)
   gently(obs, foes, sleeper)
   if stop_caller(obs, foes) then return end
   if memory.retreat and retreat_tank(obs, foes, sleeper) then return end
+  -- One of ours struck far behind us while we are far forward (home.lua).
+  local behind = not him and not party.raid and include("home").back(obs, all_foes, memory.anchor, say)
+  if behind then
+    if memory.target ~= behind.guid then memory.target, memory.changed = behind.guid, true end
+    taunt_back(obs, all_foes, sleeper)
+    return go(obs, { x = behind.x, y = behind.y, z = behind.z }, "one of ours struck behind us")
+  end
   -- Not off to one that stands by others not yet in the fight (wake.lua).
   local at_hand, left = include("wake").leave(obs, awake(foes, sleeper))
   if left then
@@ -5045,6 +5025,11 @@ end
 -- After a fight with more about: back to the ground last cleared, rest to
 -- full (the healer to 80% at least), and twenty seconds with nothing new in
 -- sight before the next pull; six minutes at most. True while at it.
+-- New is what this run has not seen at a rest before, or what has come within
+-- 25 yards since we sat down. The twenty seconds run while we rest, too. (dg3h,
+-- Shadowfang Keep, 2026-12-25 22:21 to 00:02: "still ready" 1,873 of 6,061
+-- seconds, more than the fights; the same Guardsman and Officer on their
+-- rounds "came into sight" at every rest, twenty seconds each time.)
 local function settle(obs)
   local st = memory.settle
   if not st then return false end
@@ -5091,17 +5076,20 @@ local function settle(obs)
     return true
   end
   if obs.moving then wb.stop() end
-  st.seen = st.seen or {}
-  local new
+  st.close = st.close or {}
+  if type(memory.run.rest_seen) ~= "table" then memory.run.rest_seen = {} end
+  local known, new = memory.run.rest_seen, nil
   for _, u in ipairs(obs.units) do
-    if field.real(u) and u.distance < 45 and not st.seen[u.guid] then
-      st.seen[u.guid] = true
-      if st.looked then new = u end
+    if field.real(u) and u.distance < 45 then
+      local near_now = u.distance < 25
+      if st.looked and (not known[u.guid] or near_now and not st.close[u.guid]) then new = u end
+      known[u.guid] = true
+      if near_now then st.close[u.guid] = true end
     end
   end
   st.looked = true
   local why = unready(obs, 30, false, true)
-  if why or new or not st.quiet then st.quiet = obs.tick end
+  if new or not st.quiet then st.quiet = obs.tick end
   if new then say(obs, string.format("settling: %s came into sight, twenty seconds more", new.name or new.entry)) end
   if why then
     -- A wait like any other, for the standstill alarm and the time budget
@@ -5324,6 +5312,12 @@ local function clear(obs, foes, goal)
   if #foes > 0 then return lead_fight(obs, foes) end
   -- Only the one we put to sleep is left: fought now (asleep.lua).
   if memory.fighting and obs.map == here.map then
+    if include("asleep").breather(obs, here.stops[memory.stop], memory.sleeper and camp.aura(memory.sleeper, "Polymorph"), healer_mana(obs), say) then
+      memory.quiet, memory.waited = nil, obs.tick
+      if obs.moving then wb.stop() end
+      wb.stop_attack()
+      return
+    end
     local last = include("asleep").last(obs, function(guid)
       for _, spell in pairs(CONTROL) do if camp.aura(guid, spell) then return true end end
       return false
@@ -5361,7 +5355,7 @@ local function clear(obs, foes, goal)
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
     memory.hung_back, memory.waking = nil, nil
-    memory.call_marks, memory.call_dist, memory.call_still, memory.joiners, memory.first_join, memory.caller_went, memory.caller_anchor = nil, nil, nil, nil, nil, nil, nil
+    memory.call_marks, memory.call_still, memory.first_join, memory.caller_went, memory.caller_anchor = nil, nil, nil, nil, nil
     memory.sapped = nil
     memory.retreat = nil
     memory.run.last_fight = obs.time
@@ -5647,6 +5641,12 @@ local function clear(obs, foes, goal)
           if camp.consume(obs, true) then return end
           return combat.upkeep(obs)
         end
+      end
+      if include("haul").await(obs, expect, pack[1].guid, camp.known, say) then
+        memory.tick_kind, memory.wait_why, memory.waited = "wait busy", "what the tank keeps for the worst", obs.tick   -- a wait with its own end
+        set_phase(obs, "ready")
+        if camp.consume(obs, true) then return end
+        return combat.upkeep(obs)
       end
       -- Back on ground already cleared, round a corner where there is one:
       -- what comes must come round it, close, and the mage's sheep goes on
@@ -6230,13 +6230,31 @@ function shopping(obs)
   -- No smith known, or no whole way: home by the hearthstone, all five, to
   -- shop there. No stone to use: asked for a town, and after one minute on
   -- as we are. Nobody waits on an answer longer than that.
-  if not place or field.gap(obs, place) > 600 then
+  -- Nor is it walked with our healer far off (whole.lua): home by the stone
+  -- where one can be used, else we wait here for them.
+  local gone, gone_yards
+  if (not place or field.gap(obs, place) > 60) and include("whole").just_placed(obs.time) then
+    memory.shop_far, memory.healer_out = nil, obs.tick   -- a wait, as for a healer far off
+    return nil
+  end
+  if place and field.gap(obs, place) > 60 and not party.raid and not party.escort and not party.once then
+    local stone = false
+    for _, item in ipairs(obs.items or {}) do if item.entry == 6948 then stone = true end end
+    local ok, cd = pcall(wb.cooldown, 8690)
+    local st, hm, hx, hy = memory.home_by, wb.home()
+    if ok and type(cd) == "number" and cd > 0 and not (type(st) == "table" and not st.failed) or type(st) == "table" and st.failed or
+       type(hx) == "number" and type(hy) == "number" and hm == obs.map and (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 < 200 * 200 then stone = false end
+    gone, gone_yards = include("whole").healer_far(obs, party, me, stone, say)
+    if gone and not stone then memory.shop_far, memory.healer_out = nil, obs.tick return nil end
+  end
+  if not place or gone or field.gap(obs, place) > 600 then
     local f = memory.shop_far
     if type(f) ~= "table" or f.map ~= obs.map or type(f.x) ~= "number" or type(f.since) ~= "number" or obs.tick < f.since or
        (f.x - obs.x) ^ 2 + (f.y - obs.y) ^ 2 > 2500 then
       f = { map = obs.map, x = obs.x, y = obs.y, since = obs.tick }
       memory.shop_far = f
     end
+    if gone then f.way = "none" end
     if f.way == nil then
       if not place then
         f.way = "none"
@@ -6270,13 +6288,13 @@ function shopping(obs)
     if f.way ~= "whole" then
       table.sort(who)
       local lack = #who > 0 and table.concat(who, " ") or "?"
-      local what = place and string.format("no whole way to the nearest smith, %.0f yards off", field.gap(obs, place)) or "no smith known from here"
+      local what = gone and string.format("%s is %.0f yards off", gone, gone_yards) or place and string.format("no whole way to the nearest smith, %.0f yards off", field.gap(obs, place)) or "no smith known from here"
       if f.stone == nil then
         f.stone = obs.tick
-        memory.stone = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
+        memory.home_by = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
         say(obs, string.format("%s: home by the hearthstone to shop, all five; lacking %s", what, lack))
       end
-      local st = memory.stone
+      local st = memory.home_by
       if type(st) == "table" and not st.failed and type(f.stone) == "number" and obs.tick >= f.stone and obs.tick - f.stone <= 360 then
         if obs.tick % 8 == 0 then tell_all("hs") end
         return nil
@@ -6288,7 +6306,7 @@ function shopping(obs)
       end
       if obs.tick - f.asked >= 240 then
         say(obs, "not placed in a town in a minute: on as we are, the shopping given up")
-        memory.shop, memory.shop_far, memory.start_shop, memory.stone = false, nil, nth, nil
+        memory.shop, memory.shop_far, memory.start_shop, memory.home_by = false, nil, nth, nil
         keep_shopped(obs.time)
         memory.shop_quit = { map = obs.map, x = obs.x, y = obs.y }
       end
@@ -6849,6 +6867,12 @@ function lead(obs, foes)
     end
   end
   local shop = shopping(obs)
+  if not shop and memory.healer_out == obs.tick and #foes == 0 and not obs.in_combat then
+    memory.tick_kind, memory.wait_why, memory.waited = "wait busy", "the healer to come before the shops", obs.tick   -- a wait with its own end
+    if obs.moving then wb.stop() end
+    if camp.consume(obs) then return end
+    return combat.upkeep(obs)
+  end
   -- Asked to be placed in a town to shop (the smith over 600 yards off): we
   -- stand where we asked, and fight what comes.
   -- An ask left behind (placed somewhere else, the shopping switched off,
@@ -7026,6 +7050,10 @@ function lead(obs, foes)
     end
     local nxt = not party.single and second_visit(memory.run.down)
     finish_run(obs)
+    -- A clean one is written down, and the party goes on (next.lua).
+    local clean = not party.single and not party.raid and not party.escort and not party.once and include("next").clean(memory.run, here)
+    local but = clean and include("next").without(obs, here) or nil
+    if clean then include("next").record(party.instance, but) end
     memory.run.done, memory.run.at = true, nil
     memory.phase = "travel"
     if nxt then
@@ -7036,6 +7064,13 @@ function lead(obs, foes)
       memory.reset = obs.tick + 40
       tell_all("disband")
       first_visit(obs)
+      if clean and include("next").cleared(data.instances, party, party.instance) then
+        local on = include("next").pick(obs, data.instances, party)
+        if on then
+          say(obs, string.format("%s is cleared%s, nobody dead: next %s, the one not yet cleared for our levels", here.name or party.instance, but and " but for " .. but or "", data.instances[on].name or on))
+          set_instance(on, true)
+        else say(obs, string.format("%s is cleared%s, nobody dead; none left for our levels: again here", here.name or party.instance, but and " but for " .. but or "")) end
+      end
     end
   end
   if memory.reset then   -- a new party gets a new copy of the instance
@@ -7116,7 +7151,9 @@ function lead(obs, foes)
     -- 2026-12-25 16:43:20: Degbel had stepped in and out, was heard inside
     -- half a second before; no reset, and a clean filmed run of 46 minutes
     -- did not count.)
-    if inside and rawget(wb, "reset_instances") and not here.keep_copy and not (memory.run.at and not memory.run.done) then
+    -- Under way too: a run kept as out on a trip when the process went.
+    local under_way = memory.run.at and not memory.run.done or include("next").on_trip(party, here)
+    if inside and rawget(wb, "reset_instances") and not here.keep_copy and not under_way then
       local w = memory.reset_wait
       if type(w) ~= "table" or w.key ~= party.instance or type(w.since) ~= "number" or obs.tick < w.since or obs.tick - w.since > 1200 then
         w = { key = party.instance, since = obs.tick }
@@ -7128,12 +7165,13 @@ function lead(obs, foes)
         return
       end
     end
-    if rawget(wb, "reset_instances") and not here.keep_copy and not inside and not (memory.run.at and not memory.run.done) then
+    if rawget(wb, "reset_instances") and not here.keep_copy and not inside and not under_way then
       local r = memory.reset_run
       if type(r) ~= "table" or r.key ~= party.instance or type(r.at) ~= "number" or obs.tick < r.at then
         memory.reset_run = { key = party.instance, at = obs.tick }
         say(obs, "all at the door: the instance reset before the run")
         wb.reset_instances()
+        drop_kept()   -- of the copy that is gone
         memory.waited = obs.tick
         return
       end
@@ -7814,6 +7852,12 @@ function decide(obs)
   if camp.pick(obs) then return end   -- a lock the leader asked us to pick
   if camp.carry(obs) then return end   -- a torch for a brazier, and the like
   if fund(obs) then return end   -- gold to a healer short of it
+  if not party.raid then   -- mana potions to a healer short of them
+    if role_of(obs) == "healer" then include("share").tell(obs, camp.potion_count(obs), tell_all)
+    elseif obs.tick % 8 == 0 or type(memory.potion_gift) == "table" and memory.potion_gift.open then
+      if include("share").offer(obs, camp.potion_list(obs), memory.now or 0, say) then return end
+    end
+  end
   if buy(obs) then return end   -- potions from our artisans
   -- Just through a door: stand for three seconds. A step taken at once, on
   -- what was planned on the other side, has carried members straight back in.
@@ -8142,12 +8186,12 @@ function on_message(peer, text)
                       z = tonumber(words[6]), target = words[7],
                       anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) }, sleeper = words[11], shop = words[12] == "1",
                       full = words[13] == "1", retreat = words[14] == "1" }
-  elseif words[1] == "hs" and party and peer == party[1] and not leading then
+  elseif words[1] == "hs" and party and peer == party[1] and not leading and not include("whole").just_placed(memory.now) then
     -- The leader goes home by the stone to shop: so do we, from where we stand.
     local t = memory.last_tick
-    local m = memory.stone
+    local m = memory.home_by
     if type(t) == "number" and not (type(m) == "table" and type(m.since) == "number" and t >= m.since and t - m.since <= 360) then
-      memory.stone = { since = t, n = 0, heard = true }   -- where we stand is filled in at the next tick
+      memory.home_by = { since = t, n = 0, heard = true }   -- where we stand is filled in at the next tick
     end
   elseif words[1] == "in" and party and peer == party[1] and not leading then
     local key = words[2]
@@ -8174,6 +8218,7 @@ function on_message(peer, text)
   elseif words[1] == "fd" and type(words[2]) == "string" then   -- another of us funds them: not twice
     if type(memory.funded_heard) ~= "table" then memory.funded_heard = {} end
     memory.funded_heard[string.lower(words[2])] = memory.now or 0
+  elseif words[1] == "mp" then include("share").heard(peer, words[2], memory.now)   -- a healer's mana potions
   elseif words[1] == "disband" and party and peer == party[1] then
     wb.leave_party()
   end
@@ -8321,6 +8366,19 @@ local think = decide
 function decide(obs)
   memory.now = obs.time
   memory.last_tick = obs.tick
+  -- A boss that turns into another in the fight (`turns_into` in its row) is
+  -- its stop's boss still, alive and dead. (Stratholme, 2026-12-26 00:38:17:
+  -- Dathrohan died as Balnazzar, no "boss down", and he was sought for two
+  -- minutes.)
+  for _, st in ipairs(here and here.stops or {}) do
+    if st.turns_into then
+      for _, u in ipairs(obs.units or {}) do if u.entry == st.turns_into then u.entry = st.boss end end
+    end
+  end
+  -- Our hearthstone under way was `memory.stone` until 2026-12-26, where the
+  -- warlock's file keeps the tick of its Healthstone: with a stone refused left
+  -- there, every tick under 40% health failed until death (Degvar, 00:23:56).
+  if type(memory.stone) == "table" then memory.home_by, memory.stone = memory.home_by or memory.stone, nil end
   -- A bit of character (emotes.lua, the caster lead's): once a tick, before
   -- any early return. It takes no tick and presses no spell; guarded, so a
   -- fault in it costs a run nothing.
@@ -8328,6 +8386,20 @@ function decide(obs)
   if party and here then field.crowded(obs, say) end   -- the list of units full: whoever fights ours farther off is put in
   -- What the approach wrapper looks the target up in (the leader too).
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
+  include("mines").note(obs, here)
+  include("whole").watch(obs)
+  -- Struck by players of the other side: before all else, whatever we were told.
+  if party and here and include("fend").step(obs, combat.fight, say) then
+    memory.waited, memory.fought_at = obs.tick, obs.time
+    hello(obs)
+    return
+  end
+  -- Charges about to blow where we stand: out, fight or not (blast.lua).
+  if party and here and include("blast").step(obs, here, go, say) then
+    memory.waited = obs.tick
+    hello(obs)
+    return
+  end
   if party and party.single and include("chance").step(obs, party, { leading = leading, here = here, tell_all = tell_all,
       foes = function(o) return field.engaged(o, field.ours(o)) end, fight = combat.fight }) then return end
   -- A summons for one of ours far off (summon.lua): the portal opened,
@@ -8348,7 +8420,7 @@ function decide(obs)
      -- failed: that is no stone under way, and the stay at home holds all
      -- the same (the same hunter, 10:12:57 "its hour is not over", then
      -- risen again at home and off alone at 10:19, dead 10:21:04).
-     (memory.stone == nil or type(memory.stone) == "table" and memory.stone.failed) and memory.died == nil and
+     (memory.home_by == nil or type(memory.home_by) == "table" and memory.home_by.failed) and memory.died == nil and
      camp.aura(obs.guid, "Resurrection Sickness") then
     local lead_m = member(obs, string.lower(party[1] or ""))
     local hm, hx, hy = wb.home()
@@ -8392,7 +8464,7 @@ function decide(obs)
         return
       end
     end
-    if not at_home and lead_far and memory.stone == nil and
+    if not at_home and lead_far and memory.home_by == nil and
        (type(memory.rose_alone) ~= "number" or obs.tick < memory.rose_alone or obs.tick - memory.rose_alone > 7200) then
       -- First a summons, by a warlock of ours: the stone took the Alliance
       -- 33s' mage 10,800 yards from its four (2026-12-25 12:55:20).
@@ -8403,13 +8475,13 @@ function decide(obs)
         return
       end
       memory.rose_alone = obs.tick
-      memory.stone = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
+      memory.home_by = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
       say(obs, string.format("risen alone with the sickness, %s: home by the hearthstone, then to ours by the road",
                              lead_gap and string.format("the leader %.0f yards off", lead_gap) or "the leader not in sight"))
     end
   end
   -- The leader's "hs" heard (home by the stone to shop): before all else, out of a fight.
-  if memory.stone ~= nil and not leading and stone_home(obs) then return end
+  if memory.home_by ~= nil and not leading and stone_home(obs) then return end
   -- Input "flags <part of a name>": the unit_flags of each unit so named in
   -- sight, said once (Thrall, 2026-12-23: is the caged Sorcerer Ashcrombe
   -- attackable? No ctl command prints flags).

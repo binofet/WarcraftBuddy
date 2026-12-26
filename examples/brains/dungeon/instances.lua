@@ -84,6 +84,7 @@ M.instances.wc = {
 }
 
 M.instances.dm = {
+  side = "alliance",   -- Westfall: no town for the Horde to shop in
   levels = { 17, 26 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Deadmines", map = 36,
   outside = { map = 0, door = { x = -11208.5, y = 1685.3, z = 25.8 }, meet = { x = -11208.3, y = 1672.5, z = 24.7 } },
@@ -95,6 +96,7 @@ M.instances.dm = {
     { name = "the gunpowder", take = 5397, from = 17155, x = -106.4, y = -617.3, z = 13.8 },
     { name = "the cannon", use = 5397, on = 16398, opens = 16397, x = -107.6, y = -659.7, z = 7.2 },
     { boss = 646, name = "Mr. Smite", x = -22.8, y = -797.3, z = 20.4 },
+    { boss = 645, name = "Cookie", x = -67.6, y = -853.7, z = 17.1 },   -- the ship's cook
     { boss = 647, name = "Captain Greenskin", x = -59.6, y = -820.1, z = 41.6 },
     { boss = 639, name = "Edwin VanCleef", x = -87.4, y = -819.9, z = 39.3 },
   },
@@ -108,8 +110,9 @@ M.instances.dm = {
 -- was below it (level 26, 2026-12-23). Door, exit and the arrival points from
 -- areatrigger_teleport 244/242 and AreaTrigger.dbc; bosses from their spawns.
 -- Plain kills, no scripts. The order follows the usual way round and is
--- unchecked until a run has walked it. Rares left out: Earthcaller Halmgar,
--- Blind Hunter, Roogug.
+-- unchecked until a run has walked it. Rares left out: Earthcaller Halmgar and
+-- Blind Hunter. (Roogug is none: he stands there every day, and was missing
+-- here until 2026-12-26.)
 M.instances.rfk = {
   levels = { 29, 38 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Razorfen Kraul", map = 47,
@@ -121,9 +124,55 @@ M.instances.rfk = {
   stops = {
     { boss = 4424, name = "Aggem Thorncurse", x = 2082.3, y = 1463.5, z = 73.2 },
     { boss = 4428, name = "Death Speaker Jargba", x = 2146.4, y = 1411.2, z = 74.0 },
+    { boss = 6168, name = "Roogug", x = 2143.0, y = 1581.6, z = 80.4 },
     { boss = 4420, name = "Overlord Ramtusk", x = 2203.1, y = 1640.1, z = 85.9 },
     { boss = 4422, name = "Agathelos the Raging", x = 1994.4, y = 1976.4, z = 63.3 },
     { boss = 4421, name = "Charlga Razorflank", x = 2190.4, y = 1864.3, z = 79.1 },
+  },
+}
+
+-- Razorfen Downs, both sides (Thrall, 2026-12-25: the next rows before the
+-- parties reach them). Door and way out are area triggers 442 and 444, each
+-- place inside its sphere; bosses and gong from the published world data, every
+-- leg asked of the walking map beforehand. The gong is rung three times: ten
+-- Tomb Fiends, four Tomb Reavers, then Tuten'kash, who walks to below it; it
+-- cannot be clicked again until each wave is dead (lever.lua, `brings`).
+-- What stands inside is 34 to 37, every boss 37. From 35, so that at 36 the
+-- Cathedral and Uldaman come before it (next.lua). Left out: Ragglesnout, who
+-- is rare, and Belnistrasz's quest. Not walked by a party yet.
+M.instances.rfd = {
+  levels = { 35, 44 },
+  name = "Razorfen Downs", map = 129,
+  outside = { map = 1, door = { x = -4661.6, y = -2531.3, z = 83.1 }, meet = { x = -4650.0, y = -2515.0, z = 82.1 }, unchecked = true },
+  exit = { x = 2593.5, y = 1117.0, z = 52.5 },
+  stops = {
+    { name = "the gong of Tuten'kash", click = 148917, brings = 7355, x = 2550.0, y = 860.0, z = 51.4 },
+    { boss = 7355, name = "Tuten'kash", x = 2515.7, y = 854.8, z = 47.7 },
+    { boss = 7357, name = "Mordresh Fire Eye", x = 2466.6, y = 671.4, z = 63.5 },
+    { boss = 8567, name = "Glutton", x = 2468.7, y = 1006.8, z = 23.8 },
+    { boss = 7358, name = "Amnennar the Coldbringer", x = 2403.4, y = 960.9, z = 55.1 },
+  },
+}
+
+-- Maraudon, both sides, by the orange side (area trigger 3133; out by 3131):
+-- one round of eight bosses, about 8,100 yards by the walking map, which goes
+-- down into Zaetar's Grave from here without the Scepter of Celebras. Rotgrip
+-- lives in the water there. What stands inside is 42 to 46, the bosses 44 to
+-- 48. Left out: Meshlok, who is rare. Not walked by a party yet.
+M.instances.mara = {
+  levels = { 45, 52 },
+  name = "Maraudon", map = 349,
+  outside = { map = 1, door = { x = -1482.0, y = 2617.6, z = 75.7 }, meet = { x = -1461.0, y = 2614.0, z = 76.5 }, unchecked = true },
+  exit = { x = 1007.0, y = -460.0, z = -43.3 },
+  stops = {
+    { boss = 13282, name = "Noxxion", x = 1130.4, y = -191.3, z = -80.0 },
+    { boss = 12258, name = "Razorlash", x = 978.9, y = -10.2, z = -62.5 },
+    { boss = 12236, name = "Lord Vyletongue", x = 748.9, y = -219.6, z = -47.7 },
+    { boss = 12225, name = "Celebras the Cursed", x = 726.1, y = 78.0, z = -86.6 },
+    { boss = 12203, name = "Landslide", x = 356.7, y = -185.5, z = -59.8 },
+    { boss = 13601, name = "Tinkerer Gizlock", x = 134.9, y = -313.7, z = -173.6 },
+    { boss = 13596, name = "Rotgrip", x = 42.1, y = -66.0, z = -196.4 },
+    { boss = 12201, name = "Princess Theradras", x = 27.9, y = 83.2, z = -124.5 },
   },
 }
 
@@ -245,6 +294,40 @@ M.instances.smcath = {
   },
 }
 
+-- Uldaman, for both sides after the Cathedral (Thrall, 2026-12-25: the next
+-- rows before the parties reach them). By the front door in the Badlands, the
+-- side toward Loch Modan: door and way out are area triggers 286 and 288, each
+-- place inside its ten yards and on ground our walking map reaches; bosses and
+-- altars from their spawns, every leg of the way asked of the map beforehand.
+-- The Altar of the Keepers wakes four Stone Keepers, each the next one's
+-- death; the first death opens the Temple Door (124367) down to Archaedas. His
+-- altar wakes him; his death opens the Ancient Vault (124369). One user is
+-- enough for either altar on this server. The doors 124368 and 141869 on that
+-- way have no lock: opened by hand. The stone figures about him stand still
+-- until he calls them, one every ten seconds, more at 70% and 40%.
+-- Left out: Ironaya, behind the Seal of Khaz'Mul (the Staff of Prehistoria,
+-- made of Revelosh's Shaft of Tsol and the medallion in Baelog's Chest), and
+-- Baelog with his two, who fight only the Horde. Nothing else lies behind them.
+-- From 36, as the Cathedral, which comes first (next.lua): what stands inside
+-- is 35 to 40, the bosses 39 and 40. Not walked by a party yet.
+M.instances.ulda = {
+  levels = { 36, 45 },
+  name = "Uldaman", map = 70,
+  without = { alliance = "Ironaya", horde = "Ironaya and Baelog's three" },   -- not a full clear yet (next.lua)
+  outside = { map = 0, door = { x = -6060.0, y = -2954.8, z = 210.0 }, meet = { x = -6073.0, y = -2957.0, z = 210.0 }, unchecked = true },
+  exit = { x = -228.2, y = 40.0, z = -45.9 },
+  opened_by = { [124367] = 4857, [124369] = 2748 },
+  stops = {
+    { boss = 6910, name = "Revelosh", x = -225.6, y = 161.2, z = -44.5 },
+    { boss = 7206, name = "Ancient Stone Keeper", x = -38.4, y = 221.3, z = -48.4 },
+    { boss = 7291, name = "Galgann Firehammer", x = -10.4, y = 414.7, z = -46.9 },
+    { boss = 4854, name = "Grimlok", x = 56.7, y = 455.3, z = -41.0 },
+    { name = "the Altar of the Keepers", click = 130511, opens = 124367, x = 104.8, y = 272.5, z = -26.5 },
+    { name = "the Altar of Archaedas", click = 133234, opens = 124369, x = 96.5, y = 269.1, z = -52.1 },
+    { boss = 2748, name = "Archaedas", x = 104.3, y = 272.3, z = -51.7 },
+  },
+}
+
 -- The Stockade (about 22-30), for the Alliance party once the Deadmines was
 -- below it (level 25, 2026-12-23). Door, exit and arrival points from
 -- areatrigger_teleport 101/503 and AreaTrigger.dbc; bosses from their spawns.
@@ -288,9 +371,9 @@ M.instances.sfk = {
 -- (radius 12), with arrival 257 fourteen yards from it. Bosses from their
 -- spawns, in the way through. Left out: Old Serra'kis (under water, as
 -- Kresh in the Wailing Caverns, never reached), Baron Aquanis (comes from
--- the Fathom Stone) and Aku'mai (behind the Moonshrine's four braziers, a
--- scripted event).
+-- the Fathom Stone).
 M.instances.bfd = {
+  without = { alliance = "Old Serra'kis", horde = "Old Serra'kis" },   -- under water, no swim to him written: not a full clear yet (next.lua)
   levels = { 20, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackfathom Deeps", map = 48,
   outside = { map = 1, door = { x = 4252.4, y = 757.0, z = -23.1 }, meet = { x = 4246.2, y = 742.2, z = -24.8 }, unchecked = true,
@@ -304,10 +387,20 @@ M.instances.bfd = {
     { boss = 6243, name = "Gelihast", x = -412.7, y = 40.9, z = -48.1 },
     { boss = 12902, name = "Lorgus Jett", x = -622.4, y = -10.4, z = -22.8 },
     { boss = 4832, name = "Twilight Lord Kelris", x = -818.8, y = -155.6, z = -25.8 },
+    -- The four fires about him, by any hand and in any order: each calls its
+    -- wave from both ends of the hall, and all are fought before the next
+    -- (lever.lua). Four softshells, two servants with a Frostbolt Volley, four
+    -- crustaceans, four snapjaws; the published world data.
+    { name = "the first fire of Aku'mai", click = 21119, lit = true, x = -814.5, y = -168.0, z = -25.8 },
+    { name = "the second fire of Aku'mai", click = 21121, lit = true, x = -822.5, y = -160.5, z = -25.8 },
+    { name = "the third fire of Aku'mai", click = 21120, lit = true, x = -822.5, y = -168.0, z = -25.8 },
+    { name = "the last fire of Aku'mai", click = 21118, lit = true, opens = 21117, x = -814.5, y = -160.5, z = -25.8 },
+    { boss = 4829, name = "Aku'mai", x = -848.4, y = -453.9, z = -33.9 },
   },
 }
 
 M.instances.stocks = {
+  side = "alliance",   -- its door is in Stormwind
   levels = { 22, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Stockade", map = 34,
   outside = { map = 0, door = { x = -8761.8, y = 848.6, z = 87.8 }, meet = { x = -8764.8, y = 846.1, z = 87.5 }, unchecked = true },
@@ -344,10 +437,18 @@ M.instances.gnomer = {
     { boss = 6235, name = "Electrocutioner 6000", x = -552.0, y = 502.9, z = -216.7 },
     { boss = 6229, name = "Crowd Pummeler 9-60", x = -889.1, y = 360.7, z = -272.5 },
     { boss = 7800, name = "Mekgineer Thermaplugg", x = -531.3, y = 670.2, z = -325.2 },
+    -- Last, on the way out: she stands 377 yards from the way we came in by.
+    -- She walks to two tunnels and lays charges; ten ambushers come at her
+    -- first, then four, then five, then Grubbis with Chomper. The blasts kill
+    -- whoever is within thirty yards of them (blast.lua).
+    { talk = 7998, follow = true, till = 7361, says = "ready", name = "Emi Shortfuse's charges", x = -514.9, y = -138.5, z = -152.4,
+      blasts = { { x = -563.9, y = -118.2, r = 32 }, { x = -479.8, y = -86.9, r = 32 } } },
+    { boss = 7361, name = "Grubbis", x = -520.9, y = -117.7, z = -156.1 },
   },
 }
 
 M.instances.brd = {
+  without = { alliance = "the Ring of Law, the Seven, Phalanx, Hurley, Ribbly and Plugger", horde = "the Ring of Law, the Seven, Phalanx, Hurley, Ribbly and Plugger" },   -- not written (next.lua)
   levels = { 52, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackrock Depths", map = 230,
     -- The Giant Doors (157923) on the way to Incendius open from the Shadowforge
@@ -425,11 +526,12 @@ M.instances.ubrs = {
   },
 }
 
--- Scholomance. The door is trigger 2567; the way out 2568. The first door
--- inside takes the Skeleton Key. Darkmaster Gandling comes when the six
+-- Scholomance. The door is trigger 2567; the way out 2568. The door on the
+-- porch outside (174626) takes the Skeleton Key or Lockpicking 280. Darkmaster Gandling comes when the six
 -- teachers are dead. Left out: Kirtonos (needs the Blood of Innocents), Lord
--- Blackwood (event).
+-- Blackwood (event), Marduk Blackpool and Vectus (not written).
 M.instances.scholo = {
+  without = { alliance = "Marduk Blackpool and Vectus", horde = "Marduk Blackpool and Vectus" },   -- not written (next.lua)
   levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Scholomance", map = 289,
   outside = { map = 0, door = { x = 1282.1, y = -2548.7, z = 85.4 }, meet = { x = 1275.1, y = -2552.0, z = 90.4 }, unchecked = true },
@@ -442,6 +544,8 @@ M.instances.scholo = {
     { boss = 10901, name = "Lorekeeper Polkelt", x = 274.9, y = 1.3, z = 85.3 },
     { boss = 10502, name = "Lady Illucia Barov", x = 266.0, y = 0.9, z = 75.3 },
     { boss = 10504, name = "Lord Alexei Barov", x = 178.7, y = -91.0, z = 70.9 },
+    { boss = 11261, name = "Doctor Theolen Krastinov", x = 182.2, y = -95.4, z = 85.3 },
+    { boss = 10505, name = "Instructor Malicia", x = 86.7, y = -2.0, z = 85.3 },   -- the sixth of the teachers Gandling waits for
     { boss = 1853, name = "Darkmaster Gandling", x = 180.8, y = -5.4, z = 75.6 },
   },
 }
@@ -449,7 +553,7 @@ M.instances.scholo = {
 -- Stratholme, the main gate (the living side): triggers 2216 and 2217, which
 -- land at 3395 -3380. (Trigger 2214 is the service gate: walked 2026-12-23,
 -- it lands at 3593 -3646 before the locked Service Entrance Gate.) No way out
--- is known on this side; the one listed, 2221, is behind the service gate. Left out: Malor the Zealous (quest event), Hearthsinger
+-- is known on this side; the one listed, 2221, is behind the service gate. Left out: Hearthsinger
 -- Forresten, Skul and Stonespine (rare), Balzaphon (event).
 -- No way out of the living side is known: `exit` below is the service gate's
 -- (trigger 2221), so a finished run may stall on its way there.
@@ -461,9 +565,10 @@ M.instances.strat = {
   stops = {
     { boss = 10516, name = "The Unforgiven", x = 3706.8, y = -3413.0, z = 132.1 },
     { boss = 10808, name = "Timmy the Cruel", x = 3651.6, y = -3190.1, z = 127.0 },
+    { boss = 11032, name = "Malor the Zealous", x = 3621.1, y = -3126.8, z = 135.7 },   -- alone in a side hall; heals himself under half
     { boss = 10997, name = "Cannon Master Willey", x = 3573.6, y = -2937.3, z = 125.1 },
     { boss = 10811, name = "Archivist Galford", x = 3456.0, y = -3103.4, z = 136.5 },
-    { boss = 10812, name = "Grand Crusader Dathrohan", x = 3415.8, y = -3044.5, z = 136.8 },
+    { boss = 10812, name = "Grand Crusader Dathrohan", turns_into = 10813, x = 3415.8, y = -3044.5, z = 136.8 },   -- Balnazzar, under 40% health
   },
 }
 
@@ -532,8 +637,8 @@ M.instances.bf = {
   bursts = { [30940] = 33132 },   -- Burning Nova, then Fire Nova
   stops = {
     { boss = 17381, name = "The Maker", x = 327.0, y = 138.0, z = 9.6 },
-    { name = "the lever of Broggok's cells", click = 181982, opens = 181819, x = 456.5, y = 56.0, z = 9.6 },
-    { boss = 17380, name = "Broggok", x = 455.0, y = -2.0, z = 9.6 },
+    { name = "the lever of Broggok's cells", click = 181982, opens = 181819, waves = true, x = 456.5, y = 56.0, z = 9.6 },
+    { boss = 17380, name = "Broggok", waves = true, x = 455.0, y = -2.0, z = 9.6 },
     { boss = 17377, name = "Keli'dan the Breaker", x = 327.0, y = -86.0, z = -24.6 },
   },
 }
@@ -542,18 +647,22 @@ M.instances.bf = {
 -- and say nothing over the bus; their party frames stand in for it. `once`:
 -- one run and stop at the end, no reset (a player's own saved instance).
 M.parties = {
-  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc" },
-  { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm" },
+  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc",
+    cleared = { "sfk", "smgy", "smlib", "smarm" },   -- before next.lua kept such a list
+    but = { bfd = "Aku'mai and Old Serra'kis", gnomer = "Grubbis" } },   -- cleared, all but these; Razorfen Kraul was without Roogug
+  { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm",
+    cleared = { "dm", "stocks", "smgy", "smlib", "smarm" }, but = { gnomer = "Grubbis" } },
   -- Three temporary fives borrowed from the born groups (the owner, 2026-12-24:
   -- Ragefire Chasm and the Wailing Caverns had no clean run). Each goes back
   -- to its born group after one clean full clear.
-  { "husdan", "berbel", "berzin", "desfay", "bertok", instance = "rfc" },
-  { "baxhil", "baxbel", "bonzin", "dorfay", "durtok", instance = "wc" },
-  { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", instance = "wc" },
+  { "husdan", "berbel", "berzin", "desfay", "bertok", instance = "rfc", cleared = { "rfc", "wc", "wcd" } },
+  { "baxhil", "baxbel", "bonzin", "dorfay", "durtok", instance = "wc", cleared = { "wc", "wcd", "sfk" },
+    but = { bfd = "Aku'mai and Old Serra'kis" } },
+  { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", instance = "wc", cleared = { "wc", "wcd", "dm", "stocks" } },
   -- Two Outland fives, level 61 (the owner, 2026-12-25: Outland dungeons
   -- too): Alliance and Horde, warrior, priest, mage, hunter, warlock.
-  { "ouldan", "oulmir", "oultok", "oulsyn", "oulbel", instance = "ramps" },
-  { "ourdan", "ourmir", "ourtok", "oursyn", "ourbel", instance = "ramps" },
+  { "ouldan", "oulmir", "oultok", "oulsyn", "oulbel", instance = "ramps", cleared = { "ramps" } },
+  { "ourdan", "ourmir", "ourtok", "oursyn", "ourbel", instance = "ramps", cleared = { "ramps" } },
   { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
   -- The raid team's eight fives, level 60 (raid lead). `healer`: who heals, by
   -- name, where the class table says damage.

@@ -461,10 +461,15 @@ end
 -- and a character merely short of room keeps the dearest of them.
 M.junk = junk                    -- for dev/brain-checks/drink_not_sold.lua
 
+-- Room is being made just now, for a dungeon (M.sell).
+local function making_room(obs, m)
+  return type(m.room) == "number" and obs.tick >= m.room and obs.tick - m.room < 8
+end
+
 local function junk_item(obs, keep)
   local m = state()
   local free = obs.free_slots or 0
-  if free <= 2 then m.clearing = true elseif free >= 6 then m.clearing = nil end
+  if free <= 2 or free < 6 and making_room(obs, m) then m.clearing = true elseif free >= 6 then m.clearing = nil end
   local first, n, spare, worth = nil, 0, nil, math.huge
   for _, item in ipairs(obs.items) do
     if junk(obs, item, keep) then
@@ -1004,6 +1009,8 @@ local function needs(obs, keep)
       if npc.map == obs.map and better_arm(obs, m, npc) then n.arms = "strong" break end
     end
   end
+  -- Before a dungeon: what sells, and a mender while we are there. No lesson, no trip.
+  if making_room(obs, m) then n = { sell = spoils > 0 and "strong" or nil, repair = n.repair and "strong" } end
   for key in pairs(n) do if cooling(obs, key) then n[key] = nil end end
   return n
 end
@@ -1809,6 +1816,19 @@ function M.way_past_death(obs, points)
   end
 end
 
+-- Sells what can go at a trader near by, and mends there: nothing else is
+-- begun, and an errand under way is dropped for it (company.lua, before a
+-- dungeon). True while at it.
+function M.sell(obs, keep, reach)
+  local m = state()
+  if not making_room(obs, m) and m.job then
+    wb.log("errand to " .. tostring(m.job.name or m.job.entry) .. " left for later: room for a dungeon first")
+    m.job = nil
+  end
+  m.room = obs.tick
+  return M.step(obs, keep, reach)
+end
+
 function M.step(obs, keep, reach)
   local m = state()
   restore_training(obs, m)
@@ -1816,10 +1836,10 @@ function M.step(obs, keep, reach)
   if travel.homing(obs) then return true end
   if waiting(obs) then return m.job ~= nil end
   if wear(obs) then return true end
-  local job = m.job
-  if not job and post(obs, m) then return true end
+  local job, room = m.job, making_room(obs, m)
+  if not job and not room and post(obs, m) then return true end
   if not job then
-    if memory.trades and memory.trades.job then return trades.step(obs, reach) end
+    if memory.trades and memory.trades.job and not room then return trades.step(obs, reach) end
     if obs.tick % 4 ~= 0 then return false end
     local wanted = needs(obs, keep)
     local npc = next(wanted) and choose(obs, wanted, reach)
@@ -1829,7 +1849,7 @@ function M.step(obs, keep, reach)
       local far, d = trip_trainer(obs, m)
       if far then npc, wanted, trip = far, { train = "trip" }, d end
     end
-    if not npc then return trades.step(obs, reach) end
+    if not npc then return not room and trades.step(obs, reach) end
     local why = {}
     for need, how in pairs(wanted) do
       if serves(obs, npc, need) then why[#why + 1] = need else wanted[need] = nil end

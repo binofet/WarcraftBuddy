@@ -7,6 +7,7 @@
 -- Not seen: memory[key], and a write through another name for memory.
 local SHARED = {
   changed = { "true, a tick, or a guid to mark; nil", "dungeon/asleep", "dungeon/party" },
+  channel = { "tick, one class each", "classes/mage", "classes/warlock" },
   chore = { "table: name, tries, walk", "dungeon/lever", "dungeon/party" },
   conjures = { "count", "dungeon/camp", "water" },
   cool = { "table by spell", "class", "combat" },
@@ -17,7 +18,7 @@ local SHARED = {
   hand = { "table: a trade under way", "dungeon/camp", "water" },
   instance = { "key of instances.lua", "dungeon/chance", "dungeon/party" },
   ordered = { "key of instances.lua", "dungeon/chance", "dungeon/party" },
-  pet_on = { "guid", "class", "dungeon/party" },
+  pet_on = { "guid", "class", "classes/hunter", "dungeon/party" },
   petless = { "tick", "class", "dungeon/party" },
   pressed = { "tick", "class", "combat" },
   pressed_spell = { "spell id", "class", "combat" },
@@ -30,11 +31,14 @@ local SHARED = {
   shy = { "table", "class", "dungeon/party" },
   sight_until = { "tick", "dungeon/haul", "dungeon/party" },
   sleeper = { "guid", "dungeon/asleep", "dungeon/party" },
+  stone = { "tick of the Healthstone; the party clears what it once kept there", "classes/warlock", "dungeon/party" },
   stop = { "number of a stop", "dungeon/chance", "dungeon/party" },
+  swung = { "tick, one class each", "classes/hunter", "classes/warrior" },
   target = { "guid", "dungeon/asleep", "dungeon/party" },
-  traded = { "tick", "dungeon/camp", "dungeon/party" },
+  taunt_at = { "tick: the warrior's, or a pet's", "classes/warrior", "dungeon/party" },
+  traded = { "tick", "classes/warlock", "dungeon/camp", "dungeon/party" },
   trail = { "list of places", "dungeon/field", "dungeon/party" },
-  waited = { "tick", "dungeon/ashore", "dungeon/burst", "dungeon/lever", "dungeon/other", "dungeon/party" },
+  waited = { "tick", "dungeon/ashore", "dungeon/burst", "dungeon/lever", "dungeon/mines", "dungeon/other", "dungeon/party" },
   waking = { "table: guid, at", "dungeon/asleep", "dungeon/party" },
   water_full = { "table: free, at", "dungeon/camp", "water" },
   water_got = { "tick", "dungeon/camp", "water" },
@@ -85,7 +89,11 @@ expect(names("if memory.a == 2 then f(memory.b) end -- memory.c = 1") == "", "no
 expect(names("memory.a.x = 1") == "", "nor a field of what is kept")
 
 -- Every file party.lua includes, and those they include.
+-- And the class files, loaded by a name put together (combat.lua): each runs
+-- beside all the rest. (memory.stone, 2026-12-26: a hearthstone here, the
+-- Healthstone's tick in the warlock's.)
 local texts, order, queue = {}, {}, { "dungeon/party" }
+for _, c in ipairs({ "druid", "hunter", "mage", "paladin", "priest", "rogue", "shaman", "warlock", "warrior" }) do queue[#queue + 1] = "classes/" .. c end
 while #queue > 0 do
   local f = table.remove(queue)
   if not texts[f] then

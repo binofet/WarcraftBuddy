@@ -190,7 +190,13 @@ function M.hand(obs)
   if not wb.trade then return false end
   local t = wb.trade()
   if not t then
-    if memory.hand and wb.trade_last and wb.trade_last() == "complete" then
+    local whole = memory.hand and wb.trade_last and wb.trade_last() == "complete"
+    if memory.hand and memory.hand.potions then   -- mana potions to the healer (share.lua): no water in it
+      include("share").over(whole)
+      memory.hand = nil
+      return false
+    end
+    if whole then
       local f = memory.funding
       if type(f) == "table" and f.gold and memory.hand.with == f.guid then
         wb.log(string.format("gold: %d c to %s", f.amount or 0, f.name or "?"))
@@ -241,6 +247,7 @@ function M.hand(obs)
     if not t.we_accepted and obs.tick - h.since > 4 and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
     return true
   end
+  if include("share").put(obs, t, h) then return true end
   if h.asked and obs.class == MAGE then
     -- Two stacks of the best water they can drink, by item id.
     local id = water_for(m.level and m.level > 0 and m.level or obs.level)
@@ -258,6 +265,10 @@ function M.hand(obs)
     if not t.we_accepted and obs.tick - h.since > 4 and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
     if h.put > 0 and not h.said then h.said = true wb.log(string.format("water: %d stacks to %s", h.put, m.name or "?")) end
     return true
+  end
+  -- Mana potions handed to us are no water (share.lua): we may ask for that all the same.
+  for _, i in ipairs(type(t.their_items) == "table" and t.their_items or {}) do
+    for _, d in ipairs(M.MANA_POTIONS) do if d[2] == i.entry then h.potions = true end end
   end
   -- Ours to take: we put nothing, and accept once they have.
   if t.they_accepted then h.they = true end
@@ -371,6 +382,7 @@ end
 
 -- A tank wears a shield when it has one, with a one-hander beside it.
 function M.shield(obs)
+  if M.keep_all then return false end
   if obs.in_combat then return false end
   local sword, shield
   for _, item in ipairs(holdings(obs)) do
@@ -394,6 +406,7 @@ local WORN = { [1] = { 0 }, [2] = { 1 }, [3] = { 2 }, [5] = { 4 }, [20] = { 4 },
   [9] = { 8 }, [10] = { 9 }, [16] = { 14 }, [11] = { 10, 11 }, [12] = { 12, 13 }, [13] = { 15 }, [21] = { 15 },
   [17] = { 15 }, [14] = { 16 }, [23] = { 16 }, [15] = { 17 }, [26] = { 17 } }
 function M.dress(obs)
+  if M.keep_all then return false end
   if obs.in_combat or obs.tick % 8 ~= 0 then return false end
   local on = {}
   for _, item in ipairs(holdings(obs)) do if item.worn then on[item.slot] = item end end
@@ -427,6 +440,7 @@ end
 -- the clothes and weapon a character starts life with once something better is
 -- worn. Nothing else is ever thrown away; the rest is for a vendor.
 function M.room(obs)
+  if M.keep_all then return false end
   if obs.in_combat or obs.tick % 8 ~= 3 then return false end
   -- The room in a quiver is no room: with one on, only the backpack counts.
   local free, packed, quiver = obs.free_slots, 0, false
@@ -485,7 +499,12 @@ end
 -- is better was put on already), grey things, cloth and stones, recipes.
 -- Never food, water, a bag we could use, ammunition, quest things or what we cannot wear yet.
 local SELLS = { [2] = true, [4] = true, [7] = true, [9] = true, [15] = true }
+-- M.keep_all (party.lua sets it for the raid's fives): nothing carried is
+-- sold, thrown away or put on by item level alone. A raider's bags hold what
+-- is worn against one boss, books and tokens (Uther's forty, 2026-12-25: a
+-- tank's spare shield and fire set would have gone to the first smith).
 local function goods(obs)
+  if M.keep_all then return nil end
   for _, item in ipairs(holdings(obs)) do
     if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
       local info = wb.item(item.entry)
@@ -517,6 +536,7 @@ function M.needs(obs)
   -- three free with 96 conjured waters, mended forty minutes before, and a
   -- town was asked for at the dungeon's door).
   if type(obs.free_slots) ~= "number" or obs.free_slots >= 8 then return false end
+  if M.keep_all then return false end   -- nothing to sell: no errand for room
   local sell = 0
   for _, item in ipairs(holdings(obs)) do
     if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
@@ -717,19 +737,25 @@ end
 -- party's healer (M.potions: how many to carry, set by the party). dga's
 -- Degmir ran dry three times on 2026-12-23 with "no mana potion to drink";
 -- the party earns its own, so it buys them on the way like water.
-local MANA_POTIONS = { { 49, 13444 }, { 41, 13443 }, { 31, 6149 }, { 22, 3827 }, { 14, 3385 }, { 5, 2455 } }
-local function potions(obs)
+local MANA_POTIONS = { { 55, 22832 }, { 49, 13444 }, { 41, 13443 }, { 31, 6149 }, { 22, 3827 }, { 14, 3385 }, { 5, 2455 } }
+M.MANA_POTIONS = MANA_POTIONS
+local function potions(obs, list)
   local n = 0
   for _, item in ipairs(holdings(obs)) do
     local info = item.use_spell and (item.required_level or 0) <= obs.level and wb.item(item.entry)
     if info and info.class == 0 and info.subclass == 1 then
       local f = wb.spell(item.use_spell)
-      for i = 1, 3 do if f and f.effects and f.effects[i] == 30 then n = n + (item.count or 1) break end end
+      for i = 1, 3 do if f and f.effects and f.effects[i] == 30 then
+        n = n + (item.count or 1)
+        if list then list[#list + 1] = { guid = item.guid, count = item.count or 1, level = item.required_level or 0 } end
+        break
+      end end
     end
   end
   return n
 end
 M.potion_count = potions
+function M.potion_list(obs) local list = {} potions(obs, list) return list end
 
 -- Copper water leaves in the purse: 5000 while we want mana potions and have
 -- none, or have a level to train; else nil.
@@ -738,6 +764,15 @@ function M.purse_keep(obs)
   if want > 0 and obs.power_type == 0 and potions(obs) < want then return 5000 end
   if M.untrained and M.untrained(obs) then return 5000 end
   return nil
+end
+
+-- Drink bought leaves five slots for loot, once we hold enough: a run's worth;
+-- for a raider two stacks, since nobody makes room in those bags (keep_all).
+-- (Hoxtok, 2026-12-25 23:40:47: 241 bought for Stratholme, ten free slots
+-- before and none after.)
+local ROOM = 5
+local function no_room(obs, held)
+  return type(obs.free_slots) == "number" and obs.free_slots <= ROOM and held >= (M.keep_all and 40 or M.run_drinks or 40)
 end
 
 -- What we are short of: { kind, list, have, want }, those below their low mark.
@@ -756,7 +791,7 @@ function M.short(obs, any_purse)
     -- 2026-12-23: Degmir bought 90 Sweet Nectar, 11962c down to 562c, at the
     -- water seller before the potion seller; then dry with no potion twice).
     local keep = M.purse_keep(obs)
-    if n < run then list[#list + 1] = { kind = "d", list = DRINKS, have = function(o) return (stock(o, 85)) end, want = run * 2,
+    if n < run and not no_room(obs, n) then list[#list + 1] = { kind = "d", list = DRINKS, have = function(o) return (stock(o, 85)) end, want = run * 2,
                                         keep = keep, enough = run } end
   end
   local sub, kinds = nil, nil
@@ -1002,6 +1037,7 @@ function M.draw(obs)
   end
   t.n = t.n + 1
   if t.n > 24 + (M.run_drinks or 40) or obs.free_slots == 0 or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
+  if t.need.kind == "d" and no_room(obs, t.need.have(obs)) then return done() end
   if t.need.keep and (obs.money or 0) < t.need.keep and t.need.have(obs) >= (t.need.enough or 0) then return done() end
   -- Six buys that add nothing: the seller refuses us (Paxdan's five, 09:26 to
   -- 09:43: a drink dearer than their purse, asked for again without end).

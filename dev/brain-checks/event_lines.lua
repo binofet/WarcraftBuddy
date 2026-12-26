@@ -73,6 +73,17 @@ ev = events("fight_over")
 expect(#ev == 1 and string.find(ev[1], '"leader_died":true', 1, true), "the leader dead in it: the fight is over, once", all())
 ev = events("died")
 expect(#ev == 1 and string.find(ev[1], '"by":"Defias Prisoner","who":"Degdan"}', 1, true), "his death, by what, once", all())
+-- A boss that turned into another in the fight counts for its stop, alive or
+-- dead (Stratholme's Dathrohan dies as Balnazzar, 2026-12-26 00:38:17).
+leader()
+on_input("instance strat")
+memory.woke, memory.inside, memory.on_map, memory.arrived = "used", true, 329, 0
+memory.run = { n = 2, at = 0, last_fight = 0, pulls = 5, kills = 0, down = {} }
+memory.stop, memory.since, memory.phase = 6, 1000, "walk"
+for t = 1001, 1010 do decide(obs_of(t, 1, { foe(BOSS, 10813, "Balnazzar") }, { map = 329 })) end
+expect(#events("boss") == 0, "Balnazzar alive: not down", all())
+for t = 1011, 1030 do decide(obs_of(t, 1, nil, { map = 329, units = { foe(BOSS, 10813, "Balnazzar", true) } })) end
+expect(#events("boss") == 1 and readable("boss down Grand Crusader Dathrohan") and memory.run.down[10812], "dead as Balnazzar: Dathrohan is down, once", all())
 leader()
 memory.now = 250
 on_message("Degmir", "down " .. tostring(boss_entry))

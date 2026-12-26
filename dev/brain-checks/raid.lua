@@ -2629,8 +2629,9 @@ end
 
 -- The chest: walked up to, opened once when it gives, twice when it does not.
 do
-  local function opened(gives)
+  local function opened(gives, old)
     follower("Maldan", 1, {})
+    memory.chest = old
     local h = include("data")
     local g = h.instances.mc.stops[11]
     memory.begun, memory.stop, memory.run = true, 11, { n = 1, at = 0, down = {} }
@@ -2650,6 +2651,78 @@ do
   expect(n == 1 and at == 12, "a chest that gives is opened once, and on", n .. " " .. at)
   n, at = opened(false)
   expect(n == 2 and at == 12, "one that does not, twice and no more", n .. " " .. at)
+  n, at = opened(true, { at = 0, tries = 1, over = true })
+  expect(n == 1 and at == 12, "one opened on another day does not count for this one", n .. " " .. at)
+end
+
+-- "would sell" is answered in a town as well, and at rest.
+for _, rest in ipairs({ false, true }) do
+  follower("Malsyn", 9, {})
+  if rest then on_input("rest") end
+  wb.items = function() return {} end
+  on_input("would sell")
+  for tick = 1, 60 do memory.now = tick / 4 decide(look(tick, 9, { map = 1, x = -6818, y = 734, z = 41 })) end
+  expect(string.find(table.concat(said, "|"), "WOULD done: 0", 1, true), "asked in a town, at rest " .. tostring(rest) .. ": it answers", string.sub(table.concat(said, "|"), -200))
+end
+
+-- Beside those whose fire bursts on all about them: low, out of the reach of all, back when whole.
+do
+  local function scene(name, class, target, steps)
+    follower(name, class, {})
+    wb.walkable = function(x, y, z) return x, y, z end
+    local struck, seen = 0, {}
+    include("combat").fight = function() struck = struck + 1 end
+    local tick = 0
+    for _, step in ipairs(steps) do
+      did, struck = {}, 0
+      for _ = 1, 8 do
+        tick = tick + 1
+        memory.now = tick / 4
+        order("fight", "e1")
+        local o = look(tick, class, { in_combat = true, health = step[1] * 40, x = step[2] or 1000 })
+        o.units = {}
+        for i, y in ipairs({ -900, -906 }) do
+          local e = foe(i, target or "m1", 60000, 11664)
+          e.guid, e.y = "e" .. i, y
+          e.distance = math.sqrt((o.x - e.x) ^ 2 + (o.y - e.y) ^ 2)
+          o.units[i] = e
+        end
+        decide(o)
+      end
+      local m = done("move")
+      seen[#seen + 1] = { to = m, struck = struck,
+        clear = m and (m[1] - 1003) ^ 2 + (m[2] + 900) ^ 2 > 169 and (m[1] - 1003) ^ 2 + (m[2] + 906) ^ 2 > 169 }
+    end
+    return seen
+  end
+  local r = scene("Ventok", 4, nil, { { 70 }, { 40 }, { 60, 980 }, { 90, 980 } })
+  expect(not r[1].clear and r[1].struck > 0, "at 70% a rogue strikes on", r[1].struck)
+  expect(r[2].clear and r[2].struck == 0, "at 40% out of the reach of both", tostring(r[2].to and r[2].to[1]) .. " " .. r[2].struck)
+  expect(r[3].struck == 0, "out there it waits until whole", r[3].struck)
+  expect(r[4].struck > 0, "whole again it strikes", r[4].struck)
+  r = scene("Vendan", 1, nil, { { 40 } })
+  expect(not r[1].clear, "a tank stays")
+  r = scene("Ventok", 4, "0000000000000001", { { 40 } })
+  expect(not r[1].clear, "who has one at him stays: it would come along")
+end
+
+-- A shield in the bags goes on a tank, and not on a warrior who is here to strike.
+do
+  local function put_on(name, class)
+    follower(name, class or 1, {})
+    local on = {}
+    wb.equip = function(guid) on[#on + 1] = guid return true end
+    local things = { { guid = "axe", entry = 1, slot = 15, bag = 255, worn = true, inventory_type = 17, quality = 3, required_level = 50, count = 1 },
+      { guid = "sword", entry = 2, slot = 3, bag = 19, inventory_type = 13, quality = 1, required_level = 50, count = 1 },
+      { guid = "shield", entry = 3, slot = 4, bag = 19, inventory_type = 14, quality = 1, required_level = 30, count = 1 } }
+    wb.items = function() return things end
+    for tick = 1, 60 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 1, { items = things })) end
+    return table.concat(on, " ")
+  end
+  local t, d = put_on("Vendan"), put_on("Hoxbel")
+  expect(put_on("Norsyn", 7) == "", "nor is a shaman made to")
+  expect(string.find(t, "sword", 1, true), "a tank takes sword and shield", t)
+  expect(d == "", "a warrior who strikes keeps the two-hander", d)
 end
 
 -- Every one who stands off from Ragnaros has a clump, and one only.
@@ -4115,6 +4188,74 @@ do
   scene(521, 600, 40)
   expect(string.find(table.concat(said, "|"), "pulling foe9", 1, true), "then he is pulled", table.concat(said, "|"))
 end
+-- Everyone who can raise is dead beside us. Each of the dead is told by name to release; where the
+-- way in is closed to a ghost that is said too, and we stay, also when their ghosts are out of
+-- sight; up again, we go on. With so many alive nobody asks to be fetched.
+for _, closed in ipairs({ false, true }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  on_input("raid first")
+  local D = include("data")
+  local zg = D.instances.zg
+  zg.bridge = closed and { map = 230, door = { x = 0, y = 0, z = 0 }, back = { x = 9, y = 0, z = 0 } } or nil
+  local buffs = include("raid/buffs")
+  buffs.lacking, buffs.missing = function() return 0 end, function() return "" end
+  members = {}
+  for i, n in ipairs(D.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n, online = true, class = D.role[n] == "healer" and 5 or 1, dead = D.role[n] == "healer" } end end
+  wb.roster = function() return { raid = true, members = members } end
+  local rx = {}
+  wb.tell = function(n, t) if t == "rx" then rx[#rx + 1] = n end return true end
+  local stop = zg.stops[1]
+  on_input("stop 1") on_input("unbuffed") on_input("pull")
+  local moved, after = 0, 0
+  for tick = 1, 1600 do
+    memory.now = tick / 4
+    for _, m in ipairs(members) do
+      if tick == 1500 then m.dead = false end
+      local gone = closed and m.dead and tick > 300
+      on_message(m.name, string.format("rh %d %.0f %.0f %.0f 100 100 %d %d g%s 90", gone and 0 or 309, stop.x + 200, stop.y, stop.z, m.dead and not gone and 1 or 0, gone and 1 or 0, m.name))
+    end
+    did = {}
+    decide(look(tick, 1, { map = 309, x = stop.x + 200, y = stop.y, z = stop.z }))
+    if tick > 100 and tick < 1500 and done("move") then moved = moved + 1 end
+    if tick > 1500 and done("move") then after = after + 1 end
+  end
+  local all = table.concat(said, "|")
+  local asked = string.find(all, "regroup needed: %d+ dead, no try begun") ~= nil
+  expect(#rx >= 2 and not asked, "all who raise are dead: each is told to release, and no fetching asked for", #rx .. " " .. tostring(asked))
+  if closed then
+    expect(moved == 0 and after > 0, "no way in for a ghost: nobody goes on until they are up", moved .. " " .. after)
+    expect(string.find(all, "to be set down at the door", 1, true), "and that is said")
+  end
+  zg.bridge = nil
+end
+-- He who is to be spoken to is not among the nearest seen: up to his place first, then spoken of.
+do
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  on_input("raid forty")
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  buffs.lacking, buffs.missing = function() return 0 end, function() return "" end
+  members = {}
+  for i, n in ipairs(D.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n } end end
+  local at, stop
+  for i, s in ipairs(D.instances.mc.stops) do if s.name == "Ragnaros" then at, stop = i, s end end
+  on_input("place mc") on_input("stop " .. at) on_input("unbuffed") on_input("pull")
+  local went
+  local function scene(from, to, dx)
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do on_message(m.name, string.format("rh 409 %.0f %.0f %.0f 100 100 0 0 g%s 90", stop.x + dx, stop.y, stop.z, m.name)) end
+      did = {}
+      decide(look(tick, 1, { map = 409, x = stop.x + dx, y = stop.y, z = stop.z }))
+      local m = done("move") if m then went = m end
+    end
+  end
+  scene(1, 60, 58)
+  local all = table.concat(said, "|")
+  expect(went and math.abs(went[1] - stop.x) < 1 and math.abs(went[2] - stop.y) < 1 and not string.find(all, "cannot call", 1, true), "not seen from afar: up to his place", tostring(went and went[1]) .. " " .. string.sub(all, -200))
+  scene(61, 100, 1)
+  expect(string.find(table.concat(said, "|"), "cannot call Ragnaros: nobody there to talk to", 1, true), "there and nobody: that is said")
+end
 -- He takes the leader's mind: for some seconds no foe is seen, and the fight goes on. Whole again: over.
 do
   start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
@@ -4340,4 +4481,16 @@ do
   expect(not gathered and at.ayamiss > 0, "a mage stays on her through a swarm come down together", gathered)
 end
 
+-- Units in sight carry the bit alone, as the client gives them: who is in a fight is read from it,
+-- and when a boss woke is known from it.
+do
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  local up, still = foe(8, nil, 5000), foe(9, nil, 5000)
+  still.unit_flags = 0
+  pcall(decide, look(9001, 1, { map = 0, units = { up, still } }))
+  expect(up.in_combat == true and still.in_combat == false, "in a fight or not, by the bit", tostring(up.in_combat) .. " " .. tostring(still.in_combat))
+  local ruins = include("ruins")
+  ruins.woke({ tick = 9001 }, up)
+  expect(ruins.woke({ tick = 9009 }, up) == 8, "and since when he is awake", ruins.woke({ tick = 9009 }, up))
+end
 if bad > 0 then error("failed: " .. bad) end

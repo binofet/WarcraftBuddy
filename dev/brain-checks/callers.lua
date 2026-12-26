@@ -248,13 +248,13 @@ do
   include = was_include
   expect(case(3, nil, 7849, "Mobile Alert System"), "one that summons while it lives: gone to at once, as before", table.concat(said, " | "))
 end
--- 3. A late joiner first seen 4 yards from a unit of the fight that no list
---    knows: that one is learned, for the run and kept across restarts.
+-- 3. A late joiner after a summoning cast of one that no list knows: that one
+--    is learned, for the run and kept across restarts.
 base()
 kept = { assigned = "gnomer" }
 local X, J = "f1300007ac000010", "f1300007ac000011"
-fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 15, { late = J, caller_seen = { ["callers:5555"] = { n = 1, fight = -1 } } })
-expect(has("learned caller: Gnome Shouter (entry 5555): Gnome Helper came beside it"), "learned from a joiner beside it", table.concat(said, " | "))
+fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 15, { late = J, call_marks = { [X] = { tick = 40000 - 40, how = "cast Summon Helper" } }, caller_seen = { ["callers:5555"] = { n = 1, fight = -1 } } })
+expect(has("learned caller: Gnome Shouter (entry 5555): Gnome Helper cast Summon Helper"), "learned from its cast", table.concat(said, " | "))
 expect(memory.run.callers and memory.run.callers[5555] and kept.callers and kept.callers["5555"] == "Gnome Shouter" and kept.assigned == "gnomer",
        "kept for the run and across restarts, the rest of the kept file left", kept.callers and kept.callers["5555"])
 expect(has("first joiner after 15 s; callers in the fight: Gnome Shouter at 100% health, 30 yards"), "the first joiner tells the callers' health", table.concat(said, " | "))
@@ -262,33 +262,29 @@ expect(has("first joiner after 15 s; callers in the fight: Gnome Shouter at 100%
 --     (Thrall, 2026-12-24, after a third false caller).
 base()
 kept = { assigned = "gnomer" }
-fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 15, { late = J })
+fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 15, { late = J, call_marks = { [X] = { tick = 40000 - 40, how = "cast Summon Helper" } } })
 expect(not has("learned caller") and has("caller seen once: Gnome Shouter (entry 5555)") and not (kept.callers and kept.callers["5555"]),
        "seen once: not learned, said", table.concat(said, " | "))
 local once = memory.caller_seen
-fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 15, { late = J, caller_seen = once })
+fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 15, { late = J, call_marks = { [X] = { tick = 40000 - 40, how = "cast Summon Helper" } }, caller_seen = once })
 expect(not has("learned caller"), "the same fight again: still once", table.concat(said, " | "))
-fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 25, { late = J, caller_seen = once })
+fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 25, { late = J, call_marks = { [X] = { tick = 40000 - 40, how = "cast Summon Helper" } }, caller_seen = once })
 expect(has("learned caller: Gnome Shouter (entry 5555)") and kept.callers and kept.callers["5555"], "seen in another fight: learned", table.concat(said, " | "))
-fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 15, { late = J, caller_seen = { ["callers:5555"] = "x" } })
+fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 15, { late = J, call_marks = { [X] = { tick = 40000 - 40, how = "cast Summon Helper" } }, caller_seen = { ["callers:5555"] = "x" } })
 expect(true, "a sighting of another shape: no error")
--- 3b. Two of the fight within 8 yards of where it appeared (a melee pile):
---     ambiguous, nothing learned, said (dgh SFK 02:01: Ragetooth learned for
---     the Lupine Horror's Delusions).
+-- 3b. Nothing but a cast teaches: not standing beside it, not a run off at low
+--     health, and what was kept of those is not read (the leaders' lists held
+--     against the published scripts, 2026-12-26).
 base()
 local K = kept
-kept = { assigned = "sfk" }
-local Y = "f1300007ac000012"
-fight({ foe(X, 5559, "Shadowfang Ragetooth", 2, 0), foe(Y, 5560, "Lupine Horror", 3, 1), foe(J, 5097, "Lupine Delusion", 2, 2) }, 15, { late = J })
-expect(not has("learned caller") and has("caller not learned: Lupine Delusion came beside 2 of the fight") and not (kept.callers and kept.callers["5559"]),
-       "beside two of the fight: not learned, said", table.concat(said, " | "))
--- 3d. One of its own kind beside it: a packmate, not called (dga
---     Gnomeregan 02:45: an Irradiated Pillager learned for another).
-base()
-kept = { assigned = "gnomer" }
-fight({ foe(X, 6329, "Irradiated Pillager", 20, 0), foe(J, 6329, "Irradiated Pillager", 22, 3) }, 15, { late = J })
-expect(not has("learned caller") and not (kept.callers and kept.callers["6329"]), "one of its own kind beside it: not learned",
-       table.concat(said, " | "))
+kept = { assigned = "gnomer", fleers = { ["10391"] = "Skeletal Berserker" } }
+fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 15, { late = J, caller_seen = { ["callers:5555"] = { n = 1, fight = -1 } } })
+expect(not has("learned caller") and not has("caller seen once") and not kept.callers, "one it came beside: not learned", table.concat(said, " | "))
+fight({ foe(X, 10391, "Skeletal Berserker", 6, 0), foe(J, 10383, "Broken Cadaver", 40, 30) }, 15,
+      { late = J, call_marks = { [X] = { tick = 40000 - 40, how = "ran off at low health" } }, caller_seen = { ["fleers:10391"] = { n = 1, fight = -1 } } })
+expect(not has("learned caller") and not has("caller seen once") and not kept.callers, "one that ran off: not learned", table.concat(said, " | "))
+fight({ foe(X, 10391, "Skeletal Berserker", 6, 0, { health = 90, moving = true }), foe(NEAR, 5558, "Gnome Mage", 4, 2) }, 5)
+expect(not has("it runs for help"), "kept as one that flees by an older policy: not taken for one", table.concat(said, " | "))
 kept = K
 -- 3c. "forget caller <entry>": out of the run and the kept file.
 base()
@@ -313,21 +309,14 @@ kept = nil
 fight({ foe(X, 5557, "Gnome Caster", 6, 0), foe(J, 5556, "Gnome Helper", 40, 30) }, 15,
       { late = J, call_marks = { [X] = { tick = 40000 - 120, how = "cast Summon Helper" } } })
 expect(not has("learned caller"), "30 s before: nothing learned", table.concat(said, " | "))
--- 5b. Learned from a run off at low health: one that flees for help, kept
---     apart; not gone to where it stands after (dga Gnomeregan 02:57, the
---     tank 23 yards off to an Irradiated Pillager).
+-- A mine its layer has just laid (Gnomeregan's 8035, `not_foes`): nobody
+-- called it, and nothing is learned (dg4a, 2026-12-25 21:23:29: the Agent
+-- dead, and only its mines left to fight).
 base()
-kept = { assigned = "gnomer" }
-fight({ foe(X, 6329, "Irradiated Pillager", 6, 0), foe(J, 6211, "Caverndeep Reaver", 40, 30) }, 15,
-      { late = J, call_marks = { [X] = { tick = 40000 - 40, how = "ran off at low health" } }, caller_seen = { ["fleers:6329"] = { n = 1, fight = -1 } } })
-expect(has("learned caller: Irradiated Pillager (entry 6329): Caverndeep Reaver ran off at low health") and kept.fleers and kept.fleers["6329"] and
-       not (kept.callers and kept.callers["6329"]), "learned from a flight: kept as one that flees", table.concat(said, " | "))
-base()
-kept = { assigned = "gnomer", fleers = { ["6329"] = "Irradiated Pillager" } }
-fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(X, 6329, "Irradiated Pillager", 20, 15) }, 5)
-expect(not has("caller staying back"), "one that flees, standing 25 yards off: not gone to", table.concat(said, " | "))
-on_input("forget caller 6329")
-expect(not kept.fleers["6329"], "forget caller takes it out of the fleers too", tostring(kept.fleers["6329"]))
+kept = nil
+fight({ foe(X, 6212, "Dark Iron Agent", 6, 0, { dead = true, health = 0 }), foe(J, 8035, "Dark Iron Land Mine", 6, 1) }, 15,
+      { late = J, call_marks = { [X] = { tick = 40000 - 40, how = "cast Dark Iron Land Mine" } }, caller_seen = { ["callers:6212"] = { n = 1, fight = -1 } } })
+expect(not has("learned caller") and not (kept and kept.callers), "a mine laid: its layer is no caller", table.concat(said, " | "))
 -- 6. A summoning cast is marked when seen; a Fireball is not.
 base()
 kept = nil
@@ -412,9 +401,8 @@ expect(has("kill order: Leprous Machinesmith hangs back, 30 yards from where we 
 -- K7. A fleer at 8% and 28 yards off does not take the head from ours at 3 (dgh
 --     Gnomeregan 2026-12-24 19:13:26: four swaps in one second); at 15 yards it does.
 base()
-local o7 = fight({ foe(KA, 6223, "Leprous Defender", 3, 0), foe(KB, 6226, "Leprous Machinesmith", 28, 0, { health = 70, moving = true }) }, 20,
+local o7 = fight({ foe(KA, 6223, "Leprous Defender", 3, 0), foe(KB, 4807, "Blackfathom Myrmidon", 28, 0, { health = 70, moving = true }) }, 20,
                  { target = KA, leash = { ticks = 800 } })
-memory.run.fleers = { [6226] = true }
 said = {}
 decide(o7)
 expect(memory.target == KA and not has("kill order:"), "a fleer at 8%, 28 yards off: not the head", tostring(memory.target) .. " | " .. table.concat(said, " | "))

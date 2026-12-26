@@ -54,7 +54,7 @@ local function obs_of(tick)
            max_power = 100, power_type = 1, base_mana = 0, level = 26, class = 1, money = 10000, free_slots = 20, items = {}, units = {}, party = {},
            errands = {}, presses = {}, auras = {}, objects = {}, in_combat = false, moving = to ~= nil, move_remaining = 0, dead = false, ghost = false }
 end
-local DOWN = { [4887] = true, [4831] = true, [6243] = true, [12902] = true, [4832] = true }
+local DOWN = { [4887] = true, [4831] = true, [6243] = true, [12902] = true, [4832] = true, [4829] = true }
 local function play(ticks, each)
   for t = 1, ticks do
     if to then
@@ -65,7 +65,7 @@ local function play(ticks, each)
       if d <= 1.2 then to = nil end
     end
     if each then each(t) end
-    memory.stop = 6
+    memory.stop = #include("instances").instances.bfd.stops + 1   -- the last is done: out
     memory.run = type(memory.run) == "table" and memory.run or { n = 2, at = 1, pulls = 9 }
     memory.run.down, memory.run.back = DOWN, { true, true, true, true, true }
     local ok, err = pcall(decide, obs_of(40000 + t))

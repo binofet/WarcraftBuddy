@@ -75,6 +75,7 @@ local OUTLAND = {
 -- What we deal in: what it gives, and from what level it is drunk.
 M.GOODS = {
   [118] = { "heal", 1 }, [858] = { "heal", 3 }, [929] = { "heal", 12 }, [1710] = { "heal", 21 }, [3928] = { "heal", 35 }, [13446] = { "heal", 45 },
+  [22829] = { "heal", 55 }, [22832] = { "mana", 55 },                         -- Super: none of ours brews them yet, a vendor or the auction house may have them
   [2455] = { "mana", 5 }, [3385] = { "mana", 14 }, [3827] = { "mana", 22 }, [6149] = { "mana", 31 }, [13443] = { "mana", 41 }, [13444] = { "mana", 49 },
 }
 
