@@ -2067,6 +2067,17 @@ function M.off_camp(obs, s)
   return true
 end
 
+-- What off_camp starts from, on the tick we are up again; nil for no such walk. On a company's hunt
+-- one up by the body stays: its companions stand there, and rest there with it (Tirion, 26 Dec). By
+-- the spirit healer it is alone, on a hunt too.
+function M.camp_rise(obs, s)
+  local k = not s.by_players and type(s.killers) == "table" and s.killers[1]
+  if type(k) ~= "table" or not k.x or not k.y then return nil end
+  local healer = type(s.healer_up) == "table" and s.healer_up.at == obs.tick
+  if company.hunting() and not healer then return nil end
+  return { at = obs.tick, map = obs.map, x = k.x, y = k.y }
+end
+
 -- Risen after a death to players: ground first, not food (Thrall, 24 Dec).
 -- Dunnus (30) rose at half health, sat down to eat where it had died and was
 -- killed "while rest" by the same player within two minutes, twice in an
@@ -2319,10 +2330,7 @@ local function live(obs, side)
     s.healer_up = { map = obs.map, x = obs.x, y = obs.y, at = obs.tick }
   end
   -- Killed by creatures: up from here and off their ground before we rest (M.off_camp).
-  if s.died then
-    local k = not s.by_players and type(s.killers) == "table" and s.killers[1]
-    s.camp_rose = type(k) == "table" and k.x and k.y and { at = obs.tick, map = obs.map, x = k.x, y = k.y } or nil
-  end
+  if s.died then s.camp_rose = M.camp_rise(obs, s) end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil s.fallen_asked = nil end
   s.crowded, s.ground_said, s.body_said, s.unseen_said = nil, nil, nil, nil
   if s.by_players then

@@ -70,6 +70,21 @@ n = 0
 while not went and n < 9 do n = n + 1 life.off_camp(o, s) end
 expect(went and went.x == -150, "at the healer: away from the Footman in sight", went and went.x)
 
+-- Who takes that walk at all.
+life = setup()
+local hunts = false
+include("company").hunting = function() return hunts end
+local killed = { killers = { { x = -20, y = 0 } } }
+expect((life.camp_rise(me(0, 0), killed) or {}).x == -20, "alone, up by the body: off their ground")
+hunts = true
+expect(life.camp_rise(me(0, 0), killed) == nil, "on a hunt, up by the body: with the companions")
+killed.healer_up = { at = 1000, map = 1, x = 0, y = 0 }
+expect(life.camp_rise(me(0, 0), killed) ~= nil, "on a hunt, by the spirit healer: off their ground")
+killed.healer_up.at = 400
+expect(life.camp_rise(me(0, 0), killed) == nil, "the healer was an earlier death's: with the companions")
+hunts, killed.by_players = false, true
+expect(life.camp_rise(me(0, 0), killed) == nil, "to players: not this walk")
+
 -- One creature at full health: closed at once.
 local quest
 life, quest = setup()
