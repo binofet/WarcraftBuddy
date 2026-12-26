@@ -5908,8 +5908,14 @@ local function clear(obs, foes, goal)
   -- Round by the water: cell after cell, forty seconds more for each.
   local route = type(ld) == "table" and type(ld.route) == "table" and #ld.route > 0 and type(ld.at) == "number" and ld.route or nil
   local allowed = 240 + (route and 40 * #route or 0)
+  -- Once there, it is done with: the walk from it is not called back to it
+  -- three yards on. (dg4h, Blackfathom, 2026-12-25 19:40:39: at -444 102, 620
+  -- yards' whole walk to Gelihast before them, "walk to stop 3, then across
+  -- the water" by turns for thirty seconds, then another way tried that ends
+  -- under a ledge; Lorgus Jett the same, 19:44:56. Three bosses given up.)
+  if type(ld) == "table" and ld.stop == memory.stop and type(ld.x) == "number" and near(obs, ld, 3) then ld.landed = true end
   if type(ld) == "table" and ld.stop == memory.stop and type(ld.tick) == "number" and obs.tick >= ld.tick and obs.tick - ld.tick < allowed and
-     type(ld.x) == "number" and not near(obs, ld, 3) and not goal then
+     type(ld.x) == "number" and not ld.landed and not goal then
     set_phase(obs, "walk")
     if route then
       for k = #route - 1, ld.at, -1 do   -- the farthest we are at: a dive may pass some by
