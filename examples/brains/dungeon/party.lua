@@ -3376,6 +3376,19 @@ local function sap(obs, pack, others)
 end
 
 local function broadcast(obs)
+  -- Which instance we are on, at an order and every ten seconds: a member that kept another
+  -- over a restart takes ours (dgh 2026-12-25 04:40: sent to the Library
+  -- by an order to the leader alone, the four stood at the Graveyard's door
+  -- three minutes with the leader inside the Library). Its own clock: below,
+  -- only each third tick is spoken on, and "every fortieth" came twice a
+  -- minute (Maldan's five, 2026-12-26 02:37:20: 25 seconds on the way to
+  -- Blackrock, 10,821 yards, the leader inside Stratholme).
+  local told = memory.in_told
+  if party.instance and not (type(told) == "table" and told.key == party.instance and type(told.tick) == "number" and
+                             obs.tick >= told.tick and obs.tick - told.tick < 40) then
+    memory.in_told = { key = party.instance, tick = obs.tick }
+    tell_all("in " .. tostring(party.instance))
+  end
   if not memory.changed and obs.tick % 3 ~= 0 then return end
   memory.changed = nil
   -- Where we fight: never a place left over from a fight elsewhere. The others
@@ -3388,11 +3401,6 @@ local function broadcast(obs)
   tell_all(string.format("st %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %s %d %d %d", memory.phase or "travel", obs.map,
                          obs.x, obs.y, obs.z, memory.target or "none", a.x, a.y, a.z, memory.sleeper or "none", memory.shop and 1 or 0,
                          memory.big_wait and 1 or 0, memory.retreat and 1 or 0))
-  -- Which instance we are on, every ten seconds: a member that kept another
-  -- over a restart takes ours (dgh 2026-12-25 04:40: sent to the Library
-  -- by an order to the leader alone, the four stood at the Graveyard's door
-  -- three minutes with the leader inside the Library).
-  if party.instance and obs.tick % 40 == 0 then tell_all("in " .. tostring(party.instance)) end
 end
 
 -- Members who can be here: heard from lately, on one of our two maps. Once
