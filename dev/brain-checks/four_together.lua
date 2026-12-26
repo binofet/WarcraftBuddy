@@ -66,6 +66,9 @@ p = run({ name = "Ourtok", at = { Ourmir = { x = 440, y = 0 } }, ticks = 260 })
 expect(p.x < 380, "forty-five seconds of waiting at most", p.x)
 p = run({ name = "Oursyn", at = { Oursyn = { x = 330, y = 0 } }, fell = false })
 expect(p.x < 320, "the tank did not fall: after him as ever", p.x)
+local beside = { Ourmir = { x = 2, y = 0 }, Ourtok = { x = 0, y = 2 }, Oursyn = { x = 330, y = 0 }, Ourbel = { x = 1, y = 1 } }
+p = run({ name = "Oursyn", at = beside })
+expect(p.x < 320 and not has("gather by"), "the others up again beside the tank: nobody to gather by, on to them", p.x .. " " .. table.concat(said, " | "))
 p = run({ name = "Oursyn", at = { Oursyn = { x = 330, y = 0 } }, memory = { lead_fell = "x", go_together = 5 }, ticks = 90 })
 expect(p.x > 385, "memory of another shape: no error", p.x)
 if bad > 0 then error("failed: " .. bad) end
