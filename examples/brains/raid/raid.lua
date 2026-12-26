@@ -5276,12 +5276,27 @@ local function saddle(obs, foes)
   return true
 end
 
+-- Mana that comes back in a fight counts as threat with everyone in it. A mage's Evocation and
+-- gem ran while a boss no taunt holds was met with one blow of 145: he went past his tank for the
+-- mage, then through five healers, and the try was over in a minute (25 Dec 18:09:55). So neither those nor
+-- a potion while he is fetched, nor until his tanks have had him down to 97%.
+local function spare_mana(obs, o)
+  for _, u in ipairs(obs.units) do
+    local s = not u.dead and is_boss(u.entry)
+    if s and s.careful and (o and o.phase == "pull" or u.target and string.find(u.target, "[1-9a-f]")) and u.health >= (u.max_health or 0) * 0.97 then
+      memory.no_mana = obs.tick
+      return
+    end
+  end
+end
+
 local function follow(obs, foes)
   hours(obs, foes)
   if unstick(obs, foes, memory.orders) then return end
   if embers(obs, foes) then return end
   local o = memory.orders
   if o and (obs.time - o.time > FRESH or obs.time < o.time) then o = nil end
+  spare_mana(obs, o)
   -- In a group without our leader (a five from before): leave it, so the invitation can land.
   if #group() > 0 and not grouped()[data.leader] and obs.tick % 20 == 0 then wb.leave_party() end
   if obs.dead or obs.ghost then return dead(obs, o) end

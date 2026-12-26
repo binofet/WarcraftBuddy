@@ -127,5 +127,10 @@ do
   expect(#used == 0, "not used with the mana there", #used)
   buffs.fight(mage(301, 650, true))
   expect(used[1] == "gem", "used below seven tenths", used[1])
+  used, memory.drunk = {}, nil
+  local now = { tick = 9000, class = 8, in_combat = true, health = 10, max_health = 10, power = 5, max_power = 10, power_type = 0, items = bags }
+  memory.no_mana = 9000
+  include("raid/buffs").fight(now)
+  expect(used[1] == nil, "not while a careful boss is being fetched", used[1])
 end
 assert(not bad, "raid_buffs failed")

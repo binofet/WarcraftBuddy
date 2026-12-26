@@ -4105,6 +4105,17 @@ do
   end
   expect(#at > 0 and at[#at] == 12017, "a careful boss's small one at a healer: the hunter stays on him", at[#at])
   wb.group, wb.threat = group, nil
+  -- He is whole and awake: no mana is won back, which draws him; at nine tenths it is again.
+  local function awake(tick, health)
+    him.health = health
+    memory.now, memory.no_mana = tick / 4, nil
+    on_message("maldan", string.format("rs fight 469 1000 -900 -180 %s 1000 -900 -180 1000 -900 -180 m1 maldan=%s", him.guid, him.guid))
+    decide(look(tick, 3, { map = 469, in_combat = true, attacking = true, units = { him } }))
+    return memory.no_mana
+  end
+  him.max_health = 300000
+  expect(awake(131, 300000) == 131, "a careful boss whole and awake: no mana won back", memory.no_mana)
+  expect(awake(132, 270000) == nil, "at nine tenths: it is again", memory.no_mana)
 end
 
 -- Ayamiss hanging four yards over us at 90%, eight of her swarm about the tank: a mage with
