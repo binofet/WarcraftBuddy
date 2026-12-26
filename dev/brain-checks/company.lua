@@ -1,6 +1,7 @@
 -- company.lua: holders of one group quest call each other together, meet, hunt
 -- as one and part. Several characters in one small world, each with its own
 -- memory and modules; they talk by wb.tell and the board, as in the game.
+local client = assert(loadfile(BRAINS .. "/../../dev/brain-checks/client/strict.lua"))()
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local MEET, AT, BOSS = { x = -4804, y = -3711 }, { x = -4758, y = -4189.1 }, 1210
@@ -26,14 +27,14 @@ local function copy(v) if type(v) ~= "table" then return v end local n = {} for 
 local function add(name, class, level, x, y, more)
   local c = { name = name, class = class, level = level, x = x, y = y, z = 303, health = 100, memory = {}, inc = {}, said = {}, hits = {}, holds = true, guid = "g-" .. name }
   c.wb = { name = name, log = function(l) c.said[#c.said + 1] = l end, stop = function() c.to = nil end,
-    post = function(b, e) assert(#b <= 24 and not b:find("%W"), "wb.post: a board's name is letters and digits, at most 24: " .. b) boards[b] = boards[b] or {} boards[b][string.lower(name)] = e end,
+    post = function(b, e) boards[b] = boards[b] or {} boards[b][string.lower(name)] = client.board(b, e) end,
     posters = function(b) local l = {} for n in pairs(boards[b] or {}) do l[#l + 1] = n end return l end,
     posted = function(b, n) return boards[b] and boards[b][n] or {} end,
-    tell = function(n, text) if all[n] and not all[n].gone then all[n].mail[#all[n].mail + 1] = { string.lower(name), text } end end,
+    tell = function(n, text) client.tell(n, text) if all[n] and not all[n].gone then all[n].mail[#all[n].mail + 1] = { string.lower(name), text } end end,
     invite = function(n) local o = all[n] if o and not o.group and not o.gone then o.asked_by = c end end,
     accept_invite = function() c.accepts = true end, decline_invite = function() c.accepts = false end,
     leave_party = function() leave(c) end,
-    kept = function() return copy(c.file or {}) end, keep = function(k) c.file, c.writes = copy(k), (c.writes or 0) + 1 end }
+    kept = function() return copy(c.file or {}) end, keep = function(k) c.file, c.writes = client.kept(k), (c.writes or 0) + 1 end }
   c.mail = {}
   c.inc.errands = { sell = function(o, _, reach) return c.sell ~= nil and c.sell(o, reach) or false end, junk = function(_, i) return i.junk == true end }
   c.inc.quest = { keep = function() return {} end }
