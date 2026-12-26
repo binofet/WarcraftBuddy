@@ -29,6 +29,56 @@ local function store()
   return memory.mines
 end
 
+-- What a boss lays on the ground, from his own cast (the row's `clouds`: by the
+-- spell, { name, secs }): it lies where he stood. The list of units holds the
+-- nearest 24, and with more about us the dead of the fight come before what
+-- nobody can select: a cloud is then in no list. (dg5h, the Blood Furnace,
+-- 2026-12-26 03:48:47 to 03:49:16: fourteen orcs dead about the tank, thirty
+-- units near, and he stood in two of Broggok's clouds to his death, 1,100 a
+-- second at the end; the four farther off saw them.)
+local function lay(obs, here)
+  local rows = here and type(here.clouds) == "table" and obs.map == here.map and here.clouds
+  local list = type(memory.laid) == "table" and memory.laid or {}
+  for i = #list, 1, -1 do
+    local c = list[i]
+    if type(c) ~= "table" or type(c.x) ~= "number" or type(c.y) ~= "number" or type(c.at) ~= "number" or type(c.till) ~= "number" or
+       not rows or obs.time < c.at or obs.time >= c.till then table.remove(list, i) end
+  end
+  if rows and rawget(wb, "casts") then
+    for _, u in ipairs(obs.units or {}) do
+      if u.hostile and not u.dead and not u.is_player and type(u.x) == "number" and type(u.y) == "number" then
+        for _, c in ipairs(wb.casts(u.guid, 2) or {}) do
+          local row = c.went and rows[c.spell]
+          if type(row) == "table" then
+            local at, known = obs.time - (c.ago or 0), false
+            for _, k in ipairs(list) do if k.by == u.guid and k.spell == c.spell and math.abs(k.at - at) < 3 then known = true end end
+            if not known then
+              list[#list + 1] = { guid = string.format("laid:%s:%.0f", u.guid, at), by = u.guid, spell = c.spell, name = row.name, x = u.x, y = u.y, z = u.z,
+                                  at = at, till = at + row.secs }
+            end
+          end
+        end
+      end
+    end
+  end
+  memory.laid = #list > 0 and list or nil
+end
+
+-- Those laid that no cloud in the list of units stands for, with how far off.
+function M.laid(obs, clouds)
+  local out = {}
+  for _, c in ipairs(type(memory.laid) == "table" and memory.laid or {}) do
+    if type(c) == "table" and type(c.x) == "number" and type(c.y) == "number" then
+      local seen = false
+      for _, u in ipairs(clouds or {}) do if (u.x - c.x) ^ 2 + (u.y - c.y) ^ 2 < 25 then seen = true end end
+      if not seen then
+        out[#out + 1] = { guid = c.guid, name = c.name, x = c.x, y = c.y, z = c.z, distance = math.sqrt((obs.x - c.x) ^ 2 + (obs.y - c.y) ^ 2) }
+      end
+    end
+  end
+  return out
+end
+
 function M.note(obs, here)
   local s, nf = store(), here and type(here.not_foes) == "table" and here.not_foes or {}
   local function mark(u, bomb, cloud)
@@ -40,7 +90,10 @@ function M.note(obs, here)
   for _, u in ipairs(obs.units or {}) do
     if nf[u.entry] and u.hostile and not u.dead and type(u.x) == "number" then mark(u) end
   end
-  for _, u in ipairs(include("field").clouds(obs)) do mark(u, nil, true) end
+  lay(obs, here)
+  local clouds = include("field").clouds(obs)
+  for _, u in ipairs(clouds) do mark(u, nil, true) end
+  for _, u in ipairs(M.laid(obs, clouds)) do mark(u, nil, true) end
   for _, g in ipairs(obs.objects or {}) do
     if g.type == 6 and type(g.x) == "number" and not string.find(g.name or "", "Trap", 1, true) then mark(g, true) end
   end
@@ -82,12 +135,17 @@ function M.leave(obs, here, u, planted)
   return false
 end
 
+-- One of us who shoots, and it within reach.
+function M.shoots(obs, u)
+  return SHOOTS[obs.class] == true and type(u.distance) == "number" and u.distance <= 28
+end
+
 -- Which one a shooter shoots now: the nearest it may reach from where it stands.
 function M.shoot(obs, here)
   if not SHOOTS[obs.class] then return nil end
   local best
   for _, u in ipairs(obs.units or {}) do
-    if row_mine(here, u) and u.distance <= 28 and (obs.class ~= 3 or u.distance >= 6) and (not best or u.distance < best.distance) and
+    if row_mine(here, u) and M.shoots(obs, u) and (obs.class ~= 3 or u.distance >= 6) and (not best or u.distance < best.distance) and
        not (rawget(wb, "sight") and wb.sight(u.guid) == false) then best = u end
   end
   if best and memory.mine_shot ~= best.guid then

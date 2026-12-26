@@ -774,6 +774,7 @@ function go(obs, place, why)
     end
   end
   if no_way_on_foot(obs, place, why) then return end
+  if here and obs.map == here.map and include("afloat").step(obs, place, say) then return end
   local ok, why = wb.move_to(place.x, place.y, place.z)
   if not ok and why and string.find(why, "no path", 1, true) then
     local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
@@ -1275,7 +1276,10 @@ local function release_word(obs)
   end
   for peer, h in pairs(memory.heard or {}) do
     local other = type(h) == "table" and h.dead and h.map and h.map ~= obs.map
-    local far_off = type(h) == "table" and h.dead and not other and not party.escort and (off[peer] or 0) > 500
+    -- Inside, at any distance, by the shorter rule below (dg3h, Blackfathom,
+    -- 2026-12-26 03:39:25 to 03:43:29: the mage dead 646 yards in, four well
+    -- at the door, four minutes waited where 457 yards had been one).
+    local far_off = type(h) == "table" and h.dead and not other and not party.escort and (off[peer] or 0) > 500 and not (here and h.map == here.map)
     -- Inside, a hundred yards and one minute out of a fight: the raise is
     -- begun only on a body in sight, and the leader waits for the dead one.
     -- (dg5h, the Blood Furnace, 2026-12-25 18:52:44: four well at the door,
@@ -1475,7 +1479,11 @@ local function recover(obs)
      type(obs.corpse.distance) == "number" and obs.corpse.distance > 500 then
     local with_us, living = 0, 0
     for _, m in ipairs(obs.party) do
-      if m.online ~= false and not m.dead then
+      -- A ghost is not marked dead: it has one health. (dg4a, Gnomeregan,
+      -- 2026-12-26 04:11:32: all five down, three ghosts side by side each
+      -- took the two others for living; up at the spirit healer, home over
+      -- the sea to Ratchet, and the last two went in by the portal alone.)
+      if m.online ~= false and not m.dead and (m.health or 2) > 1 then
         living = living + 1
         if type(m.distance) == "number" and m.distance < 150 then with_us = with_us + 1 end
       end
@@ -1709,6 +1717,11 @@ end
 -- "flees" (flees for help: finished first once low), or nil.
 function caller_kind(unit)
   if not unit or not unit.entry or unit.entry == 0 or unit.is_player then return nil end
+  -- One that calls once and is done (the row's `calls_once`), whatever was
+  -- learned of it: a shooter like any other. (dg5a, the Blood Furnace,
+  -- 2026-12-26 03:45:11: "caller staying back: going to Shadowmoon Summoner,
+  -- 51 yards", into the room; two dead, and a wipe there at 03:33.)
+  if here and type(here.calls_once) == "table" and here.calls_once[unit.entry] then return nil end
   local r = type(memory.run) == "table" and type(memory.run.callers) == "table" and memory.run.callers
   if r and r[unit.entry] then return "calls" end
   if memory.kept_callers == nil or (memory.kept_callers_at or 0) + 240 < (memory.last_tick or 0) then
@@ -1763,7 +1776,7 @@ local function learn_caller(obs, joiner)
       end
     end
   end
-  if not by or caller_kind(by) == "calls" then return end
+  if not by or caller_kind(by) == "calls" or here and type(here.calls_once) == "table" and here.calls_once[by.entry] then return end
   -- Learned on a second sighting, in another fight (Thrall, 2026-12-24:
   -- after a third false one, dga Gnomeregan 04:58, an Arcane Nullifier X-21
   -- learned when a Dark Iron Land Mine "ran off at low health").
@@ -1890,6 +1903,7 @@ local function staying_caller(obs, foes)
     -- Not held at all (Thrall, 2026-12-24 18:40, after dgh Gnomeregan
     -- 18:28:42-18:28:56: held 13 s at one 34-46 yards off, three Mechanized
     -- Sentries and a Leprous pair on us by then; ten joined in all, a wipe).
+    if others > 0 and summons and include("frail").leave(obs, best, others, say) then return nil end
     if others > 0 and summons then
       if memory.caller_summoner ~= best.guid then
         memory.caller_summoner = best.guid
@@ -1964,6 +1978,10 @@ function stop_caller(obs, foes)
   for _, u in ipairs(foes) do
     local kind = caller_kind(u)
     local calling = kind == "calls" and (u.casting_spell or 0) > 0 and (u.cast_remaining or 0) > 0.3
+    if here and type(here.calls_once) == "table" and here.calls_once[u.entry] and (u.casting_spell or 0) > 0 and (u.cast_remaining or 0) > 0.3 then
+      local c = wb.spell(u.casting_spell)   -- its call only, not each Fireball
+      for _, e in ipairs(c and c.effects or {}) do if e == 28 or e == 56 then calling = true end end
+    end
     local fleeing = kind and u.moving and u.max_health > 0 and u.health < u.max_health * 0.3 and u.target ~= obs.guid
     if calling or fleeing then
       for _, name in ipairs(calling and STOPS or SLOWS) do
@@ -2036,7 +2054,12 @@ local function kill_order(obs, foes)
         -- Gnomeregan 2026-12-24 19:13:25.9-19:13:26.9: a Holdout Technician
         -- at 8%, 27-31 yards off, and a Holdout Medic took the head from each
         -- other four times in one second).
-        elseif kind == "flees" and now_kind ~= "calls" and unit.health < unit.max_health * 0.35 and unit.distance <= 20 then
+        -- Nor off another such, as near its end and as near us: the one we are
+        -- on dies first (dg3h, Blackfathom 2026-12-26 03:35:15-03:35:24: a
+        -- Reaver at 36% and an Aquamancer at 19% took the head from each
+        -- other every quarter of a second; neither fell, the tank did).
+        elseif kind == "flees" and now_kind ~= "calls" and unit.health < unit.max_health * 0.35 and unit.distance <= 20 and
+               not (now_kind == "flees" and now.health < now.max_health * 0.35 and now.distance <= 20) then
           r = "it runs for help at low health"
         elseif now.distance > 25 and unit.distance < 10 then r = string.format("ours is %.0f yards off", now.distance) end
         if r and (not other or unit.distance < other.distance) then other, why = unit, r end
@@ -2326,8 +2349,12 @@ local function planted_near(obs)
          not include("mines").leave(obs, here, u, f.near or f.fresh) then found[#found + 1] = u end
     end
   end
-  for _, u in ipairs(field.clouds(obs)) do
+  local clouds = field.clouds(obs)
+  for _, u in ipairs(clouds) do
     if type(u.distance) == "number" and u.distance < PLANTED_REACH then found[#found + 1] = u end
+  end
+  for _, u in ipairs(include("mines").laid(obs, clouds)) do
+    if u.distance < PLANTED_REACH then found[#found + 1] = u end
   end
   table.sort(found, function(a, b) return a.distance < b.distance end)
   -- Forget what is long gone: a hundred at most.
@@ -2368,7 +2395,14 @@ local function unplanted(obs, foes)
   if type(nf) ~= "table" or #foes == 0 then return foes end
   local list = {}
   for _, u in ipairs(foes) do if not nf[u.entry] then list[#list + 1] = u end end
-  if #list == 0 then return foes end
+  -- Nothing but mines left: for those of us who shoot one within their reach
+  -- it is still a target; for nobody else, and none farther off, is it a
+  -- fight. (dg4a, Gnomeregan, 2026-12-26 03:59:16: the Agent dead, a mine 31
+  -- yards off "in the fight"; "shoots at us: killed first", the pets sent,
+  -- the tank seventeen yards out to it, 375 on him when it burst.)
+  if #list == 0 then
+    for _, u in ipairs(foes) do if include("mines").shoots(obs, u) then list[#list + 1] = u end end
+  end
   return list
 end
 
@@ -2849,6 +2883,12 @@ function member_fight(obs, foes, role, orders)
   -- Nobody calls the targets: everyone takes the nearest until that changes.
   local phase = orders.phase
   if phase == "down" or not lead then phase = nil end
+  -- Beyond the reach of one that strikes all round him (aloof.lua): healer
+  -- and shooters, unless something is on them.
+  local aloof = lead and not on_me and not party.raid and phase ~= "pull" and (role == "healer" or shooter(obs)) and
+                include("aloof").step(obs, here, foes, lead, go, say) or nil
+  if aloof == "go" then return end
+  if aloof == "wait" and role ~= "healer" then return end
   if memory.going and phase ~= "pull" then
     memory.going = nil
     if obs.moving then wb.stop() end
@@ -2914,11 +2954,11 @@ function member_fight(obs, foes, role, orders)
       end
       coming = true
     end
-    if lead and not coming and (lead.distance > 28 or (on_me and lead.distance > 6)) then
+    if lead and not coming and (lead.distance > (aloof and 39 or 28) or (on_me and lead.distance > 6)) then
       if not obs.moving then wb.approach(lead.guid, on_me and 3 or 20) end   -- never lose the tank; bring him what bites us
       return
     end
-    if lead and (hid or on_me or obs.class == 11 or obs.power < obs.max_power * 0.7) then return end   -- a druid at the heals stays at them
+    if lead and (aloof or hid or on_me or obs.class == 11 or obs.power < obs.max_power * 0.7) then return end   -- a druid at the heals stays at them
   end
   local target = find(foes, orders.target)
   if phase == "shoot" then
@@ -2951,7 +2991,7 @@ function member_fight(obs, foes, role, orders)
     for _, u in ipairs(foes) do
       local kind = caller_kind(u)
       if (kind == "calls" or here and type(here.lays) == "table" and here.lays[u.entry]) and u.guid ~= orders.target and not class.avoided(obs, u.guid) and type(u.x) == "number" and
-         field.gap(u, lead) > 25 and u.distance <= 30 and (not far or u.distance < far.distance) and
+         (field.gap(u, lead) > 25 or kind == "calls" and field.gap(u, lead) > 8 and include("frail").is(obs, u)) and u.distance <= 30 and (not far or u.distance < far.distance) and
          include("los").from_here(obs, u, orders.anchor or lead) then far = u end
     end
     if far then
@@ -7551,6 +7591,13 @@ function follow(obs, foes, role)
     local mine = orders
     if st and type(st.map) == "number" and st.map ~= obs.map then mine = { unit = leader } end
     if not member_fight(obs, foes, role, mine) then return end
+  end
+  -- Tank and healer gone, some of us left: not where the fight ended (refuge.lua).
+  -- Not one of us who can raise: that comes first.
+  if not party.escort and not party.raid and role ~= "healer" and not raise.can(obs.class) then
+    local healer
+    for name, h in pairs(memory.heard or {}) do if type(h) == "table" and h.role == "healer" then healer = name end end
+    if include("refuge").step(obs, here, party[1], healer, foes, function(q) go(obs, q, "to dry, clear ground") end, say) then return end
   end
   if role == "healer" and (orders.phase == "pull" or orders.phase == "shoot") and
      (mend.shape(obs) or mend.run(obs, leader and leader.guid, true) or obs.class ~= 11 and

@@ -207,7 +207,7 @@ function M.beware(obs, foes)
   -- the ground about, and ran to and fro there for six minutes (25 Dec).
   local ghost = obs.ghost and true or false
   if ghost then foes = nil end
-  for _, f in ipairs(ghost and {} or closed(obs)) do add(f.x, f.y, KEEP_OFF) end
+  for _, f in ipairs(ghost and {} or closed(obs)) do add(f.x, f.y, memory.genes and memory.genes.keep_off or KEEP_OFF) end      -- an heir's own number (genes.lua)
   if obs.map == 0 and flat(obs.x, obs.y, SLOPE.x, SLOPE.y) < 5000 then add(SLOPE.x, SLOPE.y, SLOPE.r) end
   s.foes = foes
   for _, c in ipairs(foes or {}) do add(c[1], c[2], c[3]) end
@@ -226,7 +226,7 @@ function M.beware(obs, foes)
   local falls = memory.quest and memory.quest.falls or {}
   for i = ghost and 0 or #falls, 1, -1 do
     local f = falls[i]
-    if (f.times or 0) == 1 and obs.level <= f.level and f.map == obs.map then add(f.x, f.y, KEEP_OFF_ONCE) end
+    if (f.times or 0) == 1 and obs.level <= f.level and f.map == obs.map then add(f.x, f.y, memory.genes and memory.genes.keep_off and memory.genes.keep_off * 2 / 3 or KEEP_OFF_ONCE) end
   end
   for _, c in ipairs(ghost and {} or lately(obs, s, foes)) do add(c[1], c[2], c[3]) end
   table.sort(sign, function(p, q) return tostring(p) < tostring(q) end)

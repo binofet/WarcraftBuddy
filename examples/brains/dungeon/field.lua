@@ -23,16 +23,32 @@ function M.gap(a, b)
   return math.sqrt(dx * dx + dy * dy + dz * dz)
 end
 
--- The guids of our party, ourselves included.
-local function find_in(units, guid)
-  for _, u in ipairs(units or {}) do if u.guid == guid then return u end end
+-- What our spells call to fight for us carries a creature's guid, not a pet's:
+-- known by its kind. (dg5a, the Blood Furnace, 2026-12-26 03:32:46: a summoner
+-- at a sixth of its health turned from the tank to the mage's Water Elemental
+-- and was in no fight of ours any more: "fight over", two seconds later the
+-- next pack, that summoner still calling, and all five dead.)
+local CALLED = {
+  [510] = true,                     -- Water Elemental
+  [19668] = true,                   -- Shadowfiend
+  [19833] = true, [19921] = true,   -- the snakes of a Snake Trap
+  [1964] = true,                    -- Treant
+  [15352] = true, [15438] = true,   -- a shaman's Earth and Fire Elemental
+  [31216] = true,                   -- Mirror Image
+  [24207] = true, [27829] = true,   -- a death knight's ghouls and gargoyle
+}
+local function beast(unit)
+  return not unit.hostile and not unit.is_player and (string.sub(unit.guid, 1, 3) == "f14" or CALLED[unit.entry] == true)
 end
+
+-- The guids of our party, ourselves included.
 function M.ours(obs)
   local set = { [obs.guid] = true }
   for _, m in ipairs(obs.party) do set[m.guid] = true end
   -- And our beasts and demons: what bites them fights us.
+  local beasts = {}
   for _, unit in ipairs(obs.units) do
-    if not unit.hostile and string.sub(unit.guid, 1, 3) == "f14" then set[unit.guid] = unit.dead and "dead" or true end
+    if beast(unit) then beasts[unit.guid] = unit.dead and "dead" or true set[unit.guid] = beasts[unit.guid] end
   end
   -- obs.units holds the nearest 24 only, the dead among them: one of our
   -- beasts seen within the last thirty seconds is ours still. (dg5a, the
@@ -47,10 +63,8 @@ function M.ours(obs)
       if type(t) ~= "number" or now < t or now - t > 30 then kept[guid] = nil
       elseif set[guid] == nil then set[guid] = true end
     end
-    for guid, how in pairs(set) do
-      if string.sub(guid, 1, 3) == "f14" and guid ~= obs.guid then
-        if how == "dead" then kept[guid] = nil elseif kept[guid] == nil or find_in(obs.units, guid) then kept[guid] = now end
-      end
+    for guid, how in pairs(beasts) do
+      if how == "dead" then kept[guid] = nil else kept[guid] = now end
     end
   end
   return set

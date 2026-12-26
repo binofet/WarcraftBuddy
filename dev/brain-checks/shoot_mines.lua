@@ -50,7 +50,7 @@ local function run(opt)
       end
     end
     if opt.lead then foe(GUARD, 6233, "Mechanized Guardian", 4) end
-    foe(AGENT, 6212, "Dark Iron Agent", 9)
+    if not opt.alone or tick <= 12 then foe(AGENT, 6212, "Dark Iron Agent", 9) end
     if tick > 12 and (not opt.lives or tick - 12 <= opt.lives * 4) then foe(MINE, 8035, "Dark Iron Land Mine", opt.d or 5) end
     if opt.lead and tick == 1 then memory.target = GUARD end
     if opt.name ~= "Guxdan" then memory.orders = { time = memory.now, phase = "fight", map = 90, x = -702, y = 551, z = -280, target = AGENT } end
@@ -76,4 +76,11 @@ first = run({ name = "Joxfay", seconds = 4, shooters = false })
 expect(first and first < 1, "nobody to shoot it: off at once, as before", tostring(first) .. all())
 first = run({ name = "Guxdan", seconds = 4, lead = true })
 expect(not first and memory.target == AGENT and has("kill order: Dark Iron Agent now"), "the tank stands, and the Agent dies first", tostring(first) .. " " .. tostring(memory.target) .. all())
+-- The Agent dead, only a mine left "in the fight" (dg4a, 03:59:16).
+run({ name = "Guxdan", seconds = 4, d = 26, alone = true })
+expect(not shot() and memory.target ~= MINE and not has("joined: Dark Iron Land Mine"), "only a mine left: no fight for the tank", tostring(memory.target) .. all())
+run({ name = "Bexhil", seconds = 4, d = 33, alone = true })
+expect(not shot() and not has("shoots at us"), "nor for a shooter 33 yards from it", all())
+run({ name = "Bexhil", seconds = 4, d = 15, alone = true })
+expect(shot(), "fifteen yards off it is shot", all())
 if bad > 0 then error("failed: " .. bad) end

@@ -662,6 +662,13 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       }
       return;
     }
+    case op::SMSG_GAMEOBJECT_CUSTOM_ANIM: {   // The splash: the fish is on the hook for a moment.
+      if (body.size() < 8) return;
+      Reader r(body);
+      const uint64_t guid = r.u64();
+      if (const Entity* line = bobber(); line && line->guid == guid) bite_guid_ = guid, bite_at_ms_ = Loop::clock_ms();
+      return;
+    }
     case op::SMSG_PLAYED_TIME: {
       if (body.size() < 8) return;
       Reader r(body);
@@ -1388,7 +1395,19 @@ std::string Character::discover_text() {
   bool flag = me && (me->aura(23333) || me->aura(23335) || me->aura(34976));
   out += strf("still_ms=%lld\nbg_queue=%s\nghost=%s\nboss=%u\nflag=%s\n", ago(still_since_ms_), queue,
               errands_.ghost() ? "yes" : "no", boss, flag ? "yes" : "no");
+  out += strf("fishing=%s\n", bobber() ? "yes" : "no");
+  const bool showing = !show_.empty() && now < show_until_ms_;
+  out += strf("show=%s\nshow_left_ms=%llu\n", showing ? show_.c_str() : "", showing ? static_cast<unsigned long long>(show_until_ms_ - now) : 0ull);
   return out;
+}
+
+const Entity* Character::bobber() const {
+  constexpr uint32_t kFishingNode = 17;
+  for (const Entity& e : world_.entities())
+    if (e.type == ObjectType::gameobject && ((e.u32(field::GAMEOBJECT_BYTES_1) >> 8) & 0xff) == kFishingNode &&
+        e.u64(field::GAMEOBJECT_CREATED_BY) == self_.guid)
+      return &e;
+  return nullptr;
 }
 
 std::string Character::status_text() {
@@ -1725,7 +1744,7 @@ bool Character::route_way_off(NavMap::Path* path) {
         if (!blind && (!sight(config_.nav_dir + "/..", self_.map, from, to, &known) || !known)) continue;
         NavMap::Path on;
         std::string why;
-        if (!nav->find_path(q, route_goal_, &on, &why) || on.partial || on.points.empty()) continue;
+        if (!nav->find_path(q, route_goal_, &on, &why, 0, nullptr, false) || on.partial || on.points.empty()) continue;
         WB_INFO(name(), "shut in at (%.1f %.1f %.1f): a way off%s, %.1f yd to (%.1f %.1f %.1f), %.1f down, and on from there",
                 at.x, at.y, at.z, blind ? ", back through what we were thrown through" : "", out, q.x, q.y, q.z, at.z - q.z);
         trail(at, "way off");
@@ -2070,6 +2089,17 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
       from = 0;
     }
     return sent;
+  };
+  book_view_.show = [this](const std::string& what, double seconds) {
+    show_ = what, show_until_ms_ = Loop::clock_ms() + static_cast<uint64_t>(seconds * 1000);
+  };
+  book_view_.watchers = [this]() -> size_t { return spectator_.subscriber_count(); };
+  book_view_.bobber = [this](Vec3* at, int64_t* bite_ago_ms) -> uint64_t {
+    const Entity* line = bobber();
+    if (!line) return 0;
+    *at = line->position_at(Loop::clock_ms());
+    *bite_ago_ms = bite_guid_ == line->guid ? static_cast<int64_t>(Loop::clock_ms() - bite_at_ms_) : -1;
+    return line->guid;
   };
   book_view_.played = [this](uint32_t* total, uint32_t* level) {
     if (!played_at_ms_) return false;
@@ -3002,7 +3032,7 @@ uint64_t Character::use_object(uint64_t guid, std::string* how) {
     return 0;
   }
   conn_->send(op::CMSG_GAMEOBJ_REPORT_USE, w);
-  if (info && info->type == 3) looter_.expect(guid, now, 5000);
+  if (info && (info->type == 3 || info->type == 17)) looter_.expect(guid, now, 5000);   // A chest, or our bobber with the fish on it.
   if (how) *how = !info ? "clicked (the server has not described it yet)" : lock ? "clicked (no known spell opens its lock)" : "clicked";
   return 1;
 }

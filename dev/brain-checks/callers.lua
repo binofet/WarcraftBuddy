@@ -133,6 +133,32 @@ fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert 
         foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 13, { late = IDLE })
 expect(has("Mobile Alert System summons while it lives: going to it") and memory.target == BOT,
        "a summoner among others, the fight 12 s on: gone to", table.concat(said, " | "))
+-- 1d2. One with next to no health among others, one of ours who shoots within
+--      thirty yards of it: left to them for six seconds, then gone to. (dg4a,
+--      Gnomeregan, 2026-12-26 04:09:39: the tank among six for a machine that
+--      fell to 98 damage; a wipe.)
+local function frail(hp, class, mem, x)
+  base()
+  local list = { foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", x or 20, 0, { health = hp, max_health = hp }),
+                 foe(IDLE, 6223, "Leprous Defender", 24, 4, { target = "0000000000000000", in_combat = false }) }
+  list[102] = { guid = "0000000000000402", class = class, is_player = true, hostile = false, dead = false, x = -6, y = 0, z = 0, distance = 6, health = 900, max_health = 900 }
+  mem = mem or {}
+  mem.late = IDLE
+  fight(list, 13, mem)
+end
+frail(98, 8)
+expect(has("ours who shoot take it, degzan") and memory.target ~= BOT and not has("going to"), "98 health among others, our mage 26 yards from it: the tank stays",
+       tostring(memory.target) .. " " .. table.concat(said, " | "))
+frail(98, 8, { frail = { guid = BOT, at = 9993 } })
+expect(has("going to it") and memory.target == BOT, "alive after six seconds: gone to", table.concat(said, " | "))
+frail(98, 4)
+expect(has("going to it") and memory.target == BOT, "nobody who shoots: gone to at once", table.concat(said, " | "))
+frail(98, 8, nil, 40)
+expect(has("going to it") and memory.target == BOT, "too far for the mage: gone to at once", table.concat(said, " | "))
+frail(900, 8)
+expect(has("going to it") and memory.target == BOT, "one of common health: gone to at once, as before", table.concat(said, " | "))
+frail(98, 8, { frail = 7 })
+expect(has("ours who shoot take it"), "memory of another shape: no error", table.concat(said, " | "))
 -- 1e. Held among others (one that calls for help, not a summoner): round a corner on our way in, out of its sight
 --     (dga Gnomeregan 13:16:51-13:17:59: Leprous Defenders shot from 25-32
 --     yards for 77 s while we held in their sight; Thrall).
@@ -396,7 +422,8 @@ expect(memory.target == KA and not on_mine, "a mine nearer than the other, on ou
 -- M2. Only the mine left: the list stays (the fight is not lost sight of).
 base()
 fight({ foe(MINE, 8035, "Dark Iron Land Mine", 9, 9, { health = 5, max_health = 5 }) }, 20)
-expect(memory.target == MINE, "only the mine in the fight: it is the target", tostring(memory.target))
+-- Until 2026-12-26 it was his target then: he walked onto one (dg4a, 03:59:16).
+expect(memory.target ~= MINE and #cast == 0, "only the mine in the fight: no target for the tank, nothing pressed on it", tostring(memory.target))
 -- K4. Ours under half its health: a caller does not take the head (dga
 --     Gnomeregan 2026-12-24 18:53:37: off a Guardian at 32%).
 base()
@@ -432,6 +459,17 @@ expect(memory.target == KA and not has("kill order:"), "a fleer at 8%, 28 yards 
 o7.units[2].x, o7.units[2].distance = 15, 15
 decide(o7)
 expect(memory.target == KB and has("it runs for help at low health"), "the same at 15 yards: the head, said", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+-- K7a. Two such at once, both beside us: the one we are on until it is dead
+--      (dg3h, Blackfathom 2026-12-26 03:35:15: the head changed every tick).
+base()
+local o7a = fight({ foe(KA, 4807, "Blackfathom Myrmidon", 3, 0, { health = 90 }), foe(KB, 4807, "Blackfathom Myrmidon", 5, 0, { health = 60 }) }, 20,
+                  { target = KA, leash = { ticks = 800 } })
+said = {}
+decide(o7a) decide(o7a) decide(o7a)
+expect(memory.target == KA and not has("kill order:"), "two fleers near their end: on to the end of the first", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+o7a.units[1].health = 500
+decide(o7a)
+expect(memory.target == KB, "ours not near its end: the fleer that is", tostring(memory.target))
 -- K8. A summoner in the fight is the head over a caller we are on, at any health of ours and though it hung
 --     back (dga Gnomeregan 2026-12-24 19:52-19:54: a Mobile Alert System never the head in 90 s).
 base()
@@ -488,4 +526,23 @@ expect(not has("taunt on the way: Mobile Alert System"), "no Taunt on a summoner
 base()
 local okT, errT = pcall(fight, { foe(BOT, 7849, "Mobile Alert System", 28, 0), foe(KA, 6212, "Dark Iron Agent", 18, 0, { target = CASTER }) }, 5, { opened_on = 7 })
 expect(okT, "opened_on of another shape: no error", tostring(errT))
+-- O. One that calls once and is done (the row's calls_once; dg5a, the Blood
+--    Furnace, 2026-12-26 03:45:11): not gone to, though learned; its call is
+--    stopped, its Fireball not.
+local function once(extra, x)
+  base()
+  include("instances").instances.gnomer.calls_once = { [17395] = true }
+  kept.callers = { ["17395"] = "Shadowmoon Summoner" }
+  fight({ foe(KA, 17395, "Shadowmoon Summoner", x or 40, 0, extra), foe(KB, 6223, "Leprous Defender", 3, 0) }, 20, { target = KB, leash = { ticks = 800 } })
+  include("instances").instances.gnomer.calls_once = nil
+  kept.callers = nil
+end
+once()
+expect(memory.target == KB and not has("going to Shadowmoon Summoner") and not has("it calls for help"), "one that called once, 40 yards off: not gone to",
+       tostring(memory.target) .. " | " .. table.concat(said, " | "))
+once({ casting_spell = 9999, cast_remaining = 1.2 }, 4)
+expect(has("on caller Shadowmoon Summoner, calling"), "its call: stopped", table.concat(said, " | "))
+once({ casting_spell = 133, cast_remaining = 1.2 }, 4)
+expect(not has("on caller Shadowmoon Summoner"), "its Fireball: no stop kept for a call is spent", table.concat(said, " | "))
+expect(include("instances").instances.bf.calls_once[17395], "the Blood Furnace's row says so")
 if bad > 0 then error("failed: " .. bad) end

@@ -45,7 +45,7 @@ local function scene(opt)
              power = 0, max_power = 100, power_type = 1, level = 61, class = 1, money = 1000, free_slots = 20, items = {}, units = {}, objects = {},
              errands = {}, presses = {}, auras = {}, in_combat = false, moving = moving, move_remaining = 0, dead = true, ghost = true,
              corpse = { x = MARK.x, y = MARK.y, z = MARK.z, distance = math.sqrt(dx * dx + dy * dy), same_map = true, wait = 0 },
-             party = { { name = "Ourmir", guid = "000000000000025C", online = true, in_view = false, health = 3857, max_health = 3857, power = 900, max_power = 900,
+             party = opt.party or { { name = "Ourmir", guid = "000000000000025C", online = true, in_view = false, health = 3857, max_health = 3857, power = 900, max_power = 900,
                          power_type = 0, dead = false, distance = 999, level = 61 } } })
   end
 end
@@ -222,5 +222,26 @@ do
   end
   expect(ok, "an in-door count of another shape: no error", tostring(err))
   expect(type(memory.step_back) == "number", "standing 5.8 yards from an exit that does not take us: a step back is made", tostring(memory.step_back) .. " in_door " .. tostring(memory.in_door))
+end
+-- The body far from here: with the living of ours about us it is up at the
+-- spirit healer; with ghosts about us, all down together, the walk back in.
+-- (dg4a, Gnomeregan, 2026-12-26 04:11:32.)
+do
+  local mark_x = MARK.x
+  MARK.x = MEET.x + 1540
+  local function ours(health)
+    local list = {}
+    for i, name in ipairs({ "Ourmir", "Ourtok" }) do
+      list[i] = { name = name, guid = string.format("%016x", 0x400 + i), online = true, in_view = true, health = health, max_health = 3857, power = 0, max_power = 900,
+                  power_type = 0, dead = false, distance = 1, level = 61 }
+    end
+    return list
+  end
+  local function healer() for _, l in ipairs(said) do if string.find(l, "of ours stand here: up at the spirit healer", 1, true) then return true end end end
+  scene({ died_map = 543, ticks = 20, party = ours(1) })
+  expect(not healer() and not memory.died.healer, "two ghosts beside us are not the living of ours: back in with them", table.concat(said, " | "))
+  scene({ died_map = 543, ticks = 20, party = ours(3000) })
+  expect(healer() and memory.died.healer, "two of ours alive beside us: up at the spirit healer, as before", table.concat(said, " | "))
+  MARK.x = mark_x
 end
 if bad > 0 then error("failed: " .. bad) end

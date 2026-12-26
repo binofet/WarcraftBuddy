@@ -27,6 +27,7 @@ local function fight(name, class, t, ticks)
     spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
     spawns = function() return {} end, combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end,
     spell = function(id) return SPELLS[id] end, auras = function(g) return g == cloud.guid and { { spell = cloud.aura, harmful = false, mine = cloud.own or false } } or {} end,
+    casts = function(g) return CASTS and g == BOSS and CASTS() or {} end,
     move_to = function(x, y) moves[#moves + 1] = { x = x, y = y } return true end, approach = function() return true end,
     path = function(x, y) return { length = math.sqrt(x * x + y * y), partial = false, points = {} } end }, { __index = function() return none end })
   memory = {}
@@ -69,6 +70,32 @@ fight("Ourdan", 1, { own = true })
 expect(not string.find(said, "off Broggok", 1, true), "our own: left alone", said)
 fight("Ourdan", 1, { unit_flags = 0 })
 expect(not string.find(said, "off Broggok", 1, true), "one that can be selected: no cloud", said)
+
+-- In no list, the dead of the fight being before it: known from his cast.
+-- (dg5h, 2026-12-26 03:48:47: the tank stood in two to his death.)
+CASTS = function() return memory.now < 2001.5 and { { spell = 30916, name = "Poison Cloud", went = true, cast_time = 0, ago = memory.now - 2000.25 } } or {} end
+fight("Ourdan", 1, { unit_flags = 0 })
+expect(string.find(said, "off Broggok Poison Cloud", 1, true), "the cloud in no list: stepped off, from his cast", said)
+expect(type(memory.laid) == "table" and #memory.laid == 1, "one cast, one cloud", type(memory.laid) == "table" and #memory.laid)
+fight("Ourdan", 1)
+local _, n = string.gsub(said, "off Broggok Poison Cloud and", "")
+expect(string.find(said, "off Broggok Poison Cloud", 1, true) and n == 0, "in the list as well: one, not two", said)
+CASTS = function() return { { spell = 30913, name = "Slime Spray", went = true, cast_time = 0, ago = 0.2 } } end
+fight("Ourdan", 1, { unit_flags = 0 })
+expect(not string.find(said, "off Broggok", 1, true), "another spell of his lays nothing", said)
+CASTS = nil
+do
+  local W, here = include("mines"), { map = 542, clouds = { [30916] = { name = "Broggok Poison Cloud", secs = 60 } } }
+  memory = { laid = { { guid = "a", x = 0, y = 0, at = 100, till = 160 }, 7, { x = 1 } } }
+  local o = { map = 542, time = 159, x = 3, y = 4, z = 0, units = {}, objects = {} }
+  W.note(o, here)
+  expect(memory.laid and #memory.laid == 1 and #W.laid(o) == 1 and W.laid(o)[1].distance == 5, "kept its minute; other shapes dropped")
+  o.time = 160
+  W.note(o, here)
+  expect(memory.laid == nil and #W.laid(o) == 0, "gone after it")
+  memory.laid = "x"
+  expect(pcall(W.note, o, here), "memory of another shape: no error")
+end
 
 -- Not back into it.
 local M = include("mines")
