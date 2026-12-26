@@ -1169,20 +1169,27 @@ local TRIP_FAR, TRIP_LONG, TRIP_AGAIN = 6000, 9600, 14400
 local ROLE = {
   [1] = { ["Defensive Stance"] = 3, ["Berserker Stance"] = 3, ["Taunt"] = 3 },
   [8] = { ["Conjure Water"] = 1, ["Conjure Food"] = 2 },
-  [11] = { ["Dire Bear Form"] = 3 },
+  -- To raise the dead, worth a trip of its own: 55 of 139 druids from level 18 on, 21 of 143
+  -- priests and 12 of 142 shamans were without, most with money for it, and waited for a visit
+  -- that is due after four levels (26 Dec). A paladin's comes of a quest, not of a trainer.
+  [5] = { ["Resurrection"] = 2 },
+  [7] = { ["Ancestral Spirit"] = 2 },
+  [11] = { ["Dire Bear Form"] = 3, ["Revive"] = 2 },
   -- A mount of their own, and Riding with it (1 g; 35 s): after every other lesson.
   [9] = { ["Summon Felsteed"] = 1e6 },
   [2] = { ["Summon Warhorse"] = 1e6 },
 }
 -- What the lesson is called in the book once learned, when not by its own name.
 local TEACHES = { ["Summon Felsteed"] = "Felsteed", ["Summon Warhorse"] = "Warhorse" }
-local FIRST_PRICE = { ["Summon Felsteed"] = 10000, ["Summon Warhorse"] = 3500 }
-local SHARED = { ["Conjure Water"] = true, ["Conjure Food"] = true }
+local FIRST_PRICE = { ["Summon Felsteed"] = 10000, ["Summon Warhorse"] = 3500,
+                      ["Resurrection"] = 300, ["Ancestral Spirit"] = 800, ["Revive"] = 800 }      -- (published trainer lists)
+local SHARED = { ["Conjure Water"] = true, ["Conjure Food"] = true, ["Resurrection"] = true, ["Ancestral Spirit"] = true, ["Revive"] = true }
 -- The level each is first taught at, and its price where no trainer has said
 -- it yet: level^2 x 10, about what trainers ask (Tardan, 37: 16,000 c a lesson).
 local ROLE_LEVEL = { ["Defensive Stance"] = 10, ["Taunt"] = 10, ["Berserker Stance"] = 30,
                      ["Dire Bear Form"] = 40, ["Conjure Water"] = 4, ["Conjure Food"] = 6,
-                     ["Summon Felsteed"] = 20, ["Summon Warhorse"] = 20 }
+                     ["Summon Felsteed"] = 20, ["Summon Warhorse"] = 20,
+                     ["Resurrection"] = 10, ["Ancestral Spirit"] = 12, ["Revive"] = 12 }
 -- The cheapest role lesson we lack and may learn at our level: its name and
 -- what the purse must hold for it (its price, and the floor kept back).
 lacking = function(obs, m)
@@ -1416,9 +1423,11 @@ local function take_lesson(obs, job, unit)
     return true
   end
   -- A pet trainer wears the class trainer's flag and answers with one lesson
-  -- for level 20. Ours has something we know or could learn by now.
+  -- for level 20. Ours has something we know or could learn by now, and more than one:
+  -- at 20 and over the pet trainer's "Charm" looked like ours, and we were noted as
+  -- trained (Dulmir, druid 21, at Karrina Mekenda, 25 Dec 19:08).
   local ours = false
-  for _, s in ipairs(list.spells) do
+  for _, s in ipairs(#list.spells > 1 and list.spells or {}) do
     if s.state ~= "unavailable" or s.level <= obs.level then ours = true break end
   end
   if not ours then

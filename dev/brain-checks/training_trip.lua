@@ -221,7 +221,7 @@ expect(m.prices and m.prices["Conjure Water"] == 600, "the trainer's price kept"
 -- A role lesson no trainer lists (a quest's reward) is not looked for again.
 m = fresh({ class = 1, level = 35 })
 said, learned = {}, {}
-list = { { spell = 78, cost = 100, level = 8, state = "available" } }
+list = { { spell = 78, cost = 100, level = 8, state = "available" }, { spell = 116, cost = 10, level = 1, state = "known" } }
 m.job = { entry = 1, since = 8, wanted = { train = "strong" }, name = "Brill trainer" }
 for t = 28, 200 do
   errands.step(obs(t, { units = here8, level = 35 }), {}, 900)
