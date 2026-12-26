@@ -127,7 +127,21 @@ end
 -- For a member who fights from range: the shooter to kill first, and the
 -- next one. Every member picks alike: the lowest health, then the lowest guid.
 -- Only what stands off from our ground and can be reached from within
--- twenty yards of it.
+-- twenty yards of it; and what our ground does not see (we are round a corner
+-- from it) only from where we stand, in sight and in reach: nobody goes out to
+-- it, it comes. (Both Alliance and Horde 61s in the Blood Furnace, 2026-12-25
+-- 19:38:51 and 19:40:29: seven imps and a warlock, the tank at the corner and
+-- hardly hurt for twelve seconds; the Horde's mage and hunter went thirty
+-- yards out after an imp that had stepped out of sight, and all seven had us
+-- all in view. A wipe.)
+local FROM_HERE = 30
+function M.from_here(obs, u, anchor)
+  if not wb.sight then return true end
+  local z = u.z or obs.z
+  if wb.sight(anchor.x, anchor.y, anchor.z or obs.z, u.x, u.y, z) ~= false then return true end
+  return u.distance <= FROM_HERE and wb.sight(obs.x, obs.y, obs.z, u.x, u.y, z) ~= false
+end
+
 function M.first(obs, foes, anchor, sleeper)
   if type(anchor) ~= "table" or type(anchor.x) ~= "number" then return nil end
   local still = type(memory.los_still) == "table" and type(memory.los_still.at) == "table" and memory.los_still.at or {}
@@ -135,7 +149,7 @@ function M.first(obs, foes, anchor, sleeper)
   for _, u in ipairs(foes or {}) do
     local since = still[u.guid]
     if type(since) == "number" and (M.known(u) or obs.time - since >= SURE) and not u.dead and u.guid ~= sleeper and type(u.x) == "number" and
-       u.distance <= 38 and field.gap(u, anchor) > NEAR then list[#list + 1] = u end
+       u.distance <= 38 and field.gap(u, anchor) > NEAR and M.from_here(obs, u, anchor) then list[#list + 1] = u end
   end
   if #list == 0 or field.gap(obs, anchor) > 20 then return nil end
   table.sort(list, function(a, b)
