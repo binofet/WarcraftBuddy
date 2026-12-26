@@ -10,6 +10,7 @@ memory = memory or {}
 
 local combat = include("combat")
 local eots = include("eots_play")
+local honor = include("honor")
 
 -- Benched, to free a place for somebody else: out of the battle and the queue.
 local function sit_out(obs)
@@ -26,6 +27,7 @@ end
 function decide(obs)
   if memory.benched then return sit_out(obs) end
   if memory.resting then return end
+  if honor.step(obs) then return end   -- between matches: what was earned is spent on gear
   -- A hunter with no pet gets one before the next match.
   local hold = obs.map ~= 566 and combat.pet_errand(obs)
   eots.queue(obs, hold)

@@ -9,6 +9,7 @@
 memory = memory or {}
 
 local combat = include("combat")
+local honor = include("honor")
 local GAMES = { { type = 3, map = 529, play = include("arathi_play") },
                 { type = 2, map = 489, play = include("warsong_play") } }
 
@@ -62,6 +63,7 @@ function decide(obs)
     game.play.play(obs)
     return
   end
+  if honor.step(obs, leftover) then return end   -- what was earned is spent on gear
   local hold = combat.pet_errand(obs)
   game = field_of(obs, "invited")
   if game then return game.play.queue(only(obs, game.type), hold) end
