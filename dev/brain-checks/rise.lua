@@ -58,6 +58,27 @@ said, tick, moved = {}, tick + 20, nil
 for _ = 1, 8 do look() end
 expect(moved and not has(said, "no nearer"), "after a rest: walks again", table.concat(said, " | "))
 at = { x = -11195, y = 1573, z = 28 }
+-- Stuck: waited for when it is the healer.
+local function stuck(role)
+  memory.rising, memory.died, up = nil, nil, 0
+  for i = 1, 160 do
+    if i % 12 == 1 then on_message("Berbel", "hi 0 " .. role .. " 1 0 0 0 1 0 d 1 10000 - 0 d 30.0 - 0") on_message("Berbel", "rise stuck") end
+    look()
+  end
+  return up
+end
+expect(stuck("healer") == 0, "the healer stuck: waited for", up)
+expect(stuck("damage") > 0, "another stuck: not waited for, the healer raises it", up)
+-- 35 yards from the body and no way nearer: near enough for the server.
+memory.rising, memory.died, up, said, told = nil, nil, 0, {}, {}
+at = { x = -11195 - 35, y = 1573, z = 28 }
+for _ = 1, 200 do look() end
+expect(up > 0 and not has(said, "PLACE US"), "35 yards off and no nearer: up from there", up .. " " .. table.concat(said, " | "))
+memory.rising, memory.died, up = nil, nil, 0
+at = { x = -11195 - 45, y = 1573, z = 28 }
+for _ = 1, 200 do look() end
+expect(up == 0 and has(said, "PLACE US") and has(told, "rise stuck"), "45 yards off: asks to be placed, and tells the others", up)
+at = { x = -11195, y = 1573, z = 28 }
 memory.rising, up = "x", 0
 expect(pcall(look), "memory.rising of another shape: no error", "")
 if bad > 0 then error("failed: " .. bad) end

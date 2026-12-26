@@ -60,11 +60,18 @@ function M.aura(guid, name)
   end
 end
 
--- Whether a body lies where fetching it would wake somebody.
+-- Whether a body lies where fetching it would wake somebody. A creature sets on
+-- one who comes near only where it can see them (AzerothCore,
+-- Creature::CanStartAttack ends in IsWithinLOSInMap): who has a floor or a wall
+-- between counts for nothing. (Shadowfang Keep, dg4h, 2026-12-26 08:58 to
+-- 09:01: Odo the Blindwatcher on the floor above, six yards across and nine
+-- higher, kept Rethilgore's body closed till the party was gone. Nozdormu's
+-- finding, from the film.)
 local function guarded(obs, body)
   for _, unit in ipairs(obs.units) do
     if field.real(unit) and
-       (unit.x - body.x) ^ 2 + (unit.y - body.y) ^ 2 < 20 ^ 2 and math.abs(unit.z - body.z) < 10 then return true end
+       (unit.x - body.x) ^ 2 + (unit.y - body.y) ^ 2 < 20 ^ 2 and math.abs(unit.z - body.z) < 10 and
+       not (rawget(wb, "sight") and wb.sight(body.x, body.y, body.z, unit.x, unit.y, unit.z) == false) then return true end
   end
   return false
 end

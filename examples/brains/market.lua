@@ -1,9 +1,11 @@
--- The auction house: an artisan's lots (potions, bags, spare gear), and a customer's purchase of potions.
+-- The auction house: an artisan's lots (potions, bags, spare gear), and a customer's purchase of potions and gear.
 -- Orders, stock and mail are supply.lua's; nothing here runs unless called.
 --
 --   local market = include("market")
 --   market.buy(obs, { mana = 10, heal = 5, keep = 3000, share = 0.25 }, go)   -- the customer, in a city: true while it
---                             -- walks to the auctioneer and buys; what it bought comes by post (supply.collect)
+--                             -- walks to the auctioneer and buys; what it bought comes by post (supply.collect).
+--                             -- gear = function(entry): how good a piece is that we would wear, or nil: the best one it can
+--                             -- pay for, one an hour, none while another is ordered or on its way
 --   market.stall(obs, s, go)  -- the artisan (artisan.lua): true while it puts up what it has beyond its reserve
 --   market.stand(obs, o, go)  -- anybody: true while it puts up what it has no use for, at an auctioneer near by. o: junk(item)
 --                             -- (what it would sell to a vendor), better(entry) (it would wear it), food(entry), keep (copper)
@@ -296,14 +298,52 @@ local function drinkable(obs, kind)
   return list
 end
 
+-- A piece to wear, from the pages of what we can use at all (the server's own rule), the cheapest first: armour, then
+-- weapons. The best we can pay for, of two as good the cheaper.
+local WEAR = { 4, 2 }
+local function outfit(obs, s, v, wants, npc, most, over, stage, p)
+  if p and p.what == "search" then
+    if stage ~= "done" then return over(600) end
+    v.page = obs.time
+  end
+  if v.page then
+    local rows, untold = wb.auctions() or {}, false
+    for _, l in ipairs(rows) do if not wb.item(l.entry) then untold = true end end
+    if untold and obs.time >= v.page and obs.time - v.page < 5 then return true end      -- the server is still telling what they are
+    for _, l in ipairs(rows) do
+      local f = l.buyout > 0 and l.buyout <= most and l.count == 1 and l.owner ~= obs.guid and wb.item(l.entry)
+      local good = f and (f.sell_price or 0) > 0 and l.buyout <= f.sell_price * DEAR and wants.gear(l.entry)
+      if good and (not v.best or good > v.best.good or good == v.best.good and l.buyout < v.best.buyout) then
+        v.best = { id = l.id, entry = l.entry, count = 1, buyout = l.buyout, good = good }
+      end
+    end
+    v.page, v.seen = nil, (v.seen or 0) + #rows
+    local last = rows[#rows]
+    if last and v.start + #rows < (last.total or 0) and last.buyout <= most then v.start = v.start + #rows
+    else v.i, v.start = v.i + 1, 0 end
+  end
+  if WEAR[v.i] and most >= 1 then
+    local ok, id = wb.auction_search(npc, { class = WEAR[v.i], quality = 2, usable = true, sort = 2, start = v.start })
+    if not own.ask(obs, s, "search", ok, id) then return over(600) end
+    return true
+  end
+  if not v.best then
+    wb.log(string.format("market: nothing to wear for up to %dc, %d pieces looked at", math.max(most, 0), v.seen or 0))
+    return over(EVERY)
+  end
+  local ok, id = wb.auction_bid(npc, v.best.id, v.best.buyout)
+  if not own.ask(obs, s, "bid", ok, id, { lot = v.best }) then return over(600) end
+  return true
+end
+
 function M.buy(obs, wants, go)
   local s = own.store()
   s.now = obs.time
-  if obs.in_combat or obs.dead or obs.ghost or not OLD_WORLD[obs.map] or not wb.auction_search or s.pending and not s.purchase or
-     resting(obs, s, "purchase") then return false end
+  if obs.in_combat or obs.dead or obs.ghost or not OLD_WORLD[obs.map] or not wb.auction_search or s.pending and not s.purchase then return false end
   if not s.purchase then
     local kind
-    for _, k in ipairs({ "mana", "heal" }) do
+    -- Potions and gear rest apart: who is short of potions that nobody sells would never look at a coat.
+    for _, k in ipairs(resting(obs, s, "purchase") and {} or { "mana", "heal" }) do
       local want = wants[k] or 0
       if k == "mana" and obs.power_type ~= 0 then want = 0 end
       if not kind and want > 0 then
@@ -312,11 +352,17 @@ function M.buy(obs, wants, go)
         elseif supply.stock(obs, k) < want / 2 and not supply.open(k) then kind = k end
       end
     end
+    if not kind and wants.gear and not resting(obs, s, "gear") and not supply.open("gear") then kind = "gear" end
     if not kind then return false end
     visit(obs, s, "purchase", 300)
-    s.purchase.kind, s.purchase.list, s.purchase.i = kind, wants.fit and supply.ranks(obs, kind) or drinkable(obs, kind), 1
+    s.purchase.kind, s.purchase.i, s.purchase.start = kind, 1, 0
+    s.purchase.list = kind ~= "gear" and (wants.fit and supply.ranks(obs, kind) or drinkable(obs, kind)) or {}
   end
   local v, over, late = visit(obs, s, "purchase", 300)
+  if v.kind == "gear" then
+    if not wants.gear then s.purchase = nil return false end
+    over = function(rest) s.purchase, s.gear_rest = nil, obs.time + rest return false end
+  end
   if late then return over(600) end
   local npc = to_keeper(obs, v, wants.reach or REACH, go)
   if npc == true then return true end
@@ -330,10 +376,11 @@ function M.buy(obs, wants, go)
       s.look_again, s.checked = nil, nil                                   -- to the mailbox at once: how long it takes is worth knowing
       own.keep(s)
       wb.log(string.format("market: bought %d %s for %dc", p.lot.count, own.name_of(p.lot.entry), p.lot.buyout))
-      return over(60)
+      return over(v.kind == "gear" and 3600 or 60)
     end
     wb.log(string.format("market: lot %d: %s%s", p.lot.id, stage, e and e.code and e.code ~= 0 and " code " .. e.code or ""))
     return over(600)                                       -- not known to be ours: never paid for twice
+  elseif v.kind == "gear" then return outfit(obs, s, v, wants, npc, most, over, stage, p)
   elseif p and p.what == "search" and stage == "done" then
     local best
     for _, l in ipairs(wb.auctions() or {}) do

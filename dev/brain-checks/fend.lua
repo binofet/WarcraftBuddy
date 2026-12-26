@@ -128,4 +128,34 @@ memory.shy = {} wounded() run({ foe() })
 expect(not memory.shy[1449], "struck by one: every spell", "barred")
 memory.shy = {} anew() run({ digger() })
 expect(not memory.shy[1449], "creatures only: every spell", "barred")
+-- The client says who struck whom (wb.blows): asked first, and no wound weighed.
+local C = "f140000338000001"
+local blows
+local function told(...) local l = { ... } blows = l wb.blows = function() return l end end
+local function blow(by, to, kind, landed) return { by = by, to = to, kind = kind or "melee", amount = landed == false and 0 or 40, landed = landed ~= false, age = 0.1 } end
+local function wolf(target, flags) return foe({ guid = C, entry = 1, is_player = false, class = 0, target = target, targeting_me = target == ME, unit_flags = 0x80000 + (flags or 0), distance = 5, x = 5 }) end
+told() wounded() got = run({ foe() })
+expect(got == nil, "wounded, and the server names no blow of theirs: left be", got)
+anew() told(blow(A, ME)) got = run({ foe() })
+expect(got == A, "its blow, no wound seen yet: struck back", got)
+anew() told(blow(A, ME, "melee", false)) got = run({ foe() })
+expect(got == A, "a miss: struck at all the same", got)
+anew() told(blow(A, HIM, "spell")) got = run({ foe({ target = HIM, targeting_me = false }), friend(0x8) }, { in_combat = false })
+expect(got == A, "one of ours struck: we help", got)
+anew() told(blow(A, ME, "heal")) got = run({ foe() })
+expect(got == nil, "a heal is no blow", got)
+anew() told(blow(ME, A)) got = run({ foe() })
+expect(got == nil, "our blow, not theirs: no attack of theirs", got)
+anew() told(blow(A, ME, "spell")) got = run({ foe({ target = C, targeting_me = false }), wolf("0000000000000502") })
+expect(got ~= A, "its spell at the creatures around touches us: no attack", got)
+anew() told(blow(A, ME, "spell")) got = run({ foe({ target = "0", targeting_me = false }) })
+expect(got == A, "the same with no creature about: meant for us", got)
+anew() told(blow(C, ME)) got = run({ foe({ class = 3 }), wolf(ME, 0x8) })
+expect(got == A, "a hunter's beast bites, its master has us selected: the hunter", got)
+anew() told(blow(C, ME)) got = run({ foe({ class = 1 }), wolf(ME, 0x8) })
+expect(got ~= A, "a warrior beside it: not the warrior's beast", got)
+wb.blows = function() return nil end
+wounded() got = run({ foe() })
+expect(got == A, "a client that cannot say: by the wound, as before", got)
+wb.blows = nil
 if bad > 0 then error("failed: " .. bad) end
