@@ -287,6 +287,7 @@ enum ActionKind : uint8_t {
   kTaxiAsk = 98,     // guid: a flight master; shows the nodes we know (and learns his)
   kUnequip = 100,    // guid: a piece we wear: into any free bag place
   kRaiseSelf = 101,  // dead, not released: up by the soulstone or ankh the server holds for us
+  kWalkMode = 102,   // spell: 1 walking pace, 0 running; holds for later moves
   kTaxiGo = 99,      // guid: the flight master last asked; spell: the node to fly to
   kEmote = 97,       // spell: a text emote id (EmotesText.dbc: cheer 21, dance 34, wave 101); guid: at whom, or 0
   kDestroyItem = 40, // guid: an item we hold; param: how many of the stack (0: all). Gone for good.

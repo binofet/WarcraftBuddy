@@ -415,6 +415,29 @@ static void test_mover() {
   CHECK(read_movement_info(r, &info) && r.done());
   CHECK(info.flags == 0 && info.time == 1234 && info.position.x == 20 && info.position.y == 10);
 
+  // Walking pace, taken up on the way: the ground covered so far was run, the rest is walked.
+  sent.clear(), bodies.clear();
+  mover.place(7, {0, 0, 0}, 0);
+  mover.set_speed(kRun, 100), mover.set_speed(kWalk, 10);
+  CHECK(!mover.walking() && mover.follow({{0, 0, 0}, {40, 0, 0}}));
+  float turned = 0, later = 0;
+  loop.after(100, [&] { CHECK(mover.walk(true) && mover.walk(true)); turned = mover.position().x; });
+  loop.after(300, [&] { later = mover.position().x; loop.stop(); });
+  loop.run();
+  CHECK(turned > 7 && later - turned > 1 && later - turned < 5);
+  CHECK(std::count(sent.begin(), sent.end(), op::MSG_MOVE_SET_WALK_MODE) == 1);
+  mover.stop();
+  CHECK(mover.walking());   // Standing still, too.
+  Reader pace(bodies.back());
+  pace.packed_guid();
+  MovementInfo slow;
+  CHECK(read_movement_info(pace, &slow) && slow.flags == moveflag::kWalking);
+  CHECK(mover.walk(false) && !mover.walking() && sent.back() == op::MSG_MOVE_SET_RUN_MODE);
+  mover.walk(true);
+  mover.place(7, {0, 0, 0}, 0, true);
+  CHECK(!mover.walking());  // Another map: nobody walks into a match.
+  mover.place(7, {20, 10, 5}, 0);
+
   // A stop mid-run reports where we actually got to.
   sent.clear();
   mover.set_speed(kRun, 10);

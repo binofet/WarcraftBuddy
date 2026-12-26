@@ -135,6 +135,7 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // -1 when the realm's vmaps are not at hand. Mounts and travel forms are refused indoors.
   std::function<int(const Vec3*)> outdoors;
   std::function<bool(Vec3*, float)> walkable;   // Moves the point to the nearest mesh point within the radius.
+  std::function<bool()> walking;    // At walking pace (wb.walk), standing or moving.
   std::function<bool()> swimming;   // In water too deep to stand in: no mount stays on here.
   // A mirror timer while the server runs one (0 fatigue, 1 breath, 2 fire): seconds left and its full length.
   std::function<bool(int, float*, float*)> mirror;

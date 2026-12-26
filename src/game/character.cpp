@@ -2151,6 +2151,7 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
   };
+  book_view_.walking = [this] { return mover_.walking(); };
   book_view_.swimming = [this] { return mover_.placed() && in_water(mover_.position()); };
   book_view_.water = [this](const Vec3& p, float* level, float* floor) { return liquid_at(p, level, floor); };
   book_view_.mirror = [this](int type, float* left, float* full) { return mirror_now(type, left, full); };
@@ -2758,6 +2759,7 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       conn_->send(op::CMSG_PET_ACTION, w);
       return 1;
     }
+    case brain::kWalkMode: return mover_.walk(a.spell != 0) ? 1 : refused("the server is moving us");
     case brain::kStandState: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       Writer w(4);
@@ -4553,6 +4555,7 @@ std::string Character::ctl(std::string_view command) {
     if (what == "use") {
       std::string error;
       if (!set_brain(std::string(spec), &error)) return error + "\n";
+      mover_.walk(false);   // The last policy's pace is not the next one's.
       return "brain: " + brain_spec_ + "\n";
     }
     if (what == "reload" || what == "input") {
