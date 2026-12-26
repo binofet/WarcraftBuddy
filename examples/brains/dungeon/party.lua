@@ -4360,6 +4360,13 @@ function lead_fight(obs, foes)
   gently(obs, foes, sleeper)
   if stop_caller(obs, foes) then return end
   if memory.retreat and retreat_tank(obs, foes, sleeper) then return end
+  -- One of ours struck far behind us while we are far forward (home.lua).
+  local behind = not him and not party.raid and include("home").back(obs, all_foes, memory.anchor, say)
+  if behind then
+    if memory.target ~= behind.guid then memory.target, memory.changed = behind.guid, true end
+    taunt_back(obs, all_foes, sleeper)
+    return go(obs, { x = behind.x, y = behind.y, z = behind.z }, "one of ours struck behind us")
+  end
   -- Not off to one that stands by others not yet in the fight (wake.lua).
   local at_hand, left = include("wake").leave(obs, awake(foes, sleeper))
   if left then
