@@ -78,7 +78,7 @@ local function go() walked = walked + 1 return "going" end
 local function obs(p)
   return { guid = p.guid, tick = clock * 4, time = clock, race = 1, level = 28, map = 0, x = 0, y = 0, z = 0, money = p.money, power_type = 0, free_slots = p.free,
            errands = p.errands, objects = { { guid = "box", type = 19, distance = 3 } },
-           units = p.away and {} or { { guid = "keeper", npc_flags = 0x200000, distance = 3, hostile = false } } }
+           units = p.away and {} or { { guid = "keeper", npc_flags = 0x200000, distance = p.far or 3, hostile = false } } }
 end
 
 local brewer = person("Brewer", { stack("a", 20) }, 250000)
@@ -360,5 +360,27 @@ brewer.wb.mail_send = function() out = out + 1 return true, 0 end
 brewer.memory.supply.jobs = { { to = "somebody", entry = LMP, count = 5, price = 150, at = clock } }
 for _ = 1, 1300 do clock = clock + 1 as(brewer, function(m, s) return s.deliver(obs(brewer), work, go) end) end
 expect(out > 0, "a visit broken off does not hold up the parcels", out)
+
+-- Behind a counter: no nearer than four and a half yards (seven stood there for ten minutes, 26 Dec).
+do
+  local c = person("Counter", {}, 5000)
+  c.far = 4.5
+  local asked = 0
+  c.wb.approach = function() asked = asked + 1 if asked < 3 then return nil, "planning: the approach is being worked out" end return nil, "cannot get closer: the closest reachable point is 4.5 yd from it" end
+  house = { { id = 11, entry = LMP, count = 5, owner = "x", start_bid = 1, bid = 0, buyout = 500 } }
+  local function round(n) for _ = 1, n do clock = clock + 1 as(c, function(m, s) local o = obs(c) return m.buy(o, wants, go) or s.collect(o) end) end end
+  round(30)
+  expect(c.count() == 5 and asked == 3, "no nearer to be had: asked from there, and bought", c.count() .. " " .. asked)
+  -- And one the server does not hear from there: left alone, by the other kinds of visit as well.
+  local q = person("Unheard", {}, 5000)
+  q.far, asked = 4.5, 5
+  q.wb.approach = c.wb.approach
+  local searches, busy = 0, 0
+  q.wb.auction_search = function() searches = searches + 1 return true, 9000 + searches end
+  local both = { mana = 10, heal = 0, share = 0.25, gear = function() end }
+  for _ = 1, 600 do clock = clock + 1 if as(q, function(m) return m.buy(obs(q), both, go) end) then busy = busy + 1 end end
+  expect(searches == 1 and busy < 30, "no answer from there: over in seconds, for potions and gear alike", searches .. " " .. busy)
+  expect(string.find(table.concat(q.said, "\n"), "no answer from the auctioneer 4.5 yd off", 1, true), "and told", q.said[#q.said])
+end
 
 if bad > 0 then error(bad .. " wrong") end
