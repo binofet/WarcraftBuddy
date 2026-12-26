@@ -2655,6 +2655,24 @@ do
   expect(n == 1 and at == 12, "one opened on another day does not count for this one", n .. " " .. at)
 end
 
+-- A shield in the bags goes on a tank, and not on a warrior who is here to strike.
+do
+  local function put_on(name)
+    follower(name, 1, {})
+    local on = {}
+    wb.equip = function(guid) on[#on + 1] = guid return true end
+    local things = { { guid = "axe", entry = 1, slot = 15, bag = 255, worn = true, inventory_type = 17, quality = 3, required_level = 50, count = 1 },
+      { guid = "sword", entry = 2, slot = 3, bag = 19, inventory_type = 13, quality = 1, required_level = 50, count = 1 },
+      { guid = "shield", entry = 3, slot = 4, bag = 19, inventory_type = 14, quality = 1, required_level = 30, count = 1 } }
+    wb.items = function() return things end
+    for tick = 1, 60 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 1, { items = things })) end
+    return table.concat(on, " ")
+  end
+  local t, d = put_on("Vendan"), put_on("Hoxbel")
+  expect(string.find(t, "sword", 1, true), "a tank takes sword and shield", t)
+  expect(d == "", "a warrior who strikes keeps the two-hander", d)
+end
+
 -- Every one who stands off from Ragnaros has a clump, and one only.
 do
   local h = include("data")

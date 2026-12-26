@@ -1330,6 +1330,13 @@ local function crowd(obs, foes, tanks)
   return true
 end
 
+-- A shield for every one but a warrior who is here to strike: one of those fought all of Molten Core
+-- with an axe of level 51 and a shield, two better weapons in his bags (25 Dec).
+local function shielded(obs)
+  if obs.class == 1 and data.role[me] and data.role[me] ~= "tank" then return false end
+  return camp.shield(obs)
+end
+
 -- A hunter's bow or gun: the better one in the bags goes on, and what fits it
 -- is loaded at once. (Until 13:00, 23 Dec 2026, four of five shot with a
 -- weapon of the first level.) One it cannot use is tried six times.
@@ -4159,7 +4166,7 @@ local function lead_inside(obs, foes)
     if not near(obs, stop, 8) then set_phase(obs, "walk") return go(obs, stop) end
     set_phase(obs, "ready")
     if obs.moving then stand(obs) end
-    return camp.shield(obs) or camp.consume(obs, true) or combat.upkeep(obs)
+    return shielded(obs) or camp.consume(obs, true) or combat.upkeep(obs)
   end
   -- Begun anew in the hall: the place before it lies behind us (19:13).
   local on = here.stops[memory.stop + 1]
@@ -4319,7 +4326,7 @@ local function lead_inside(obs, foes)
   end
   if march and not memory.marching then say(obs, "marching to " .. stop.name) end
   memory.marching = march or nil
-  if tank.rest(obs) or not march and (camp.shield(obs) or camp.loot(obs) or buffs.run(obs)) then return end
+  if tank.rest(obs) or not march and (shielded(obs) or camp.loot(obs) or buffs.run(obs)) then return end
   local boss
   for _, u in ipairs(obs.units) do if is_boss(u.entry) and u.hostile and not u.dead and u.distance < 60 then boss = u end end
   local small = m and m.small or {}                    -- back as fast as they fall: never fetched
@@ -5703,7 +5710,7 @@ local function follow(obs, foes)
     return
   end
   if o.phase == "ready" then
-    if camp.shield(obs) or camp.loot(obs) then return end
+    if shielded(obs) or camp.loot(obs) then return end
     if camp.consume(obs, true) or camp.care(obs, role) or combat.upkeep(obs) then return end
   end
   if field.gap(obs, o) > 16 then return go(obs, combat.spot(obs, o, 10)) end
