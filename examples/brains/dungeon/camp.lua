@@ -864,9 +864,29 @@ local function trained_level()
   local k = wb.kept and wb.kept()
   if type(k) == "table" and type(k.trained) == "number" then memory.trained_at = k.trained return k.trained end
 end
+-- Trainers who teach six spells at most: the beginners' in the starting
+-- places, and the mages' who teach only a portal and a teleport (published
+-- data: creature_default_trainer, trainer_spell; the others teach over eighty).
+-- (dg4h, 2026-12-26 02:14:40 and 02:33:23: Baxbel, a priest of 26, twice at
+-- Ken'jai in the Valley of Trials, "nothing new", and still no Resurrection.)
+local FEW = {}
+for _, e in ipairs({ 911, 912, 2119, 3059, 3153, 3593, 16503,   -- warrior
+                     925, 926, 15280, 16501,                    -- paladin
+                     895, 3061, 3154, 3596, 15513, 16499,       -- hunter
+                     915, 916, 2122, 3155, 3594, 15285,         -- rogue
+                     375, 837, 2123, 3595, 3707, 15284,         -- priest
+                     3062, 3157, 17089,                         -- shaman
+                     198, 944, 2124, 5884, 15279, 16500,        -- mage
+                     2485, 2489, 2492, 4165, 5957, 5958, 16755, 16654, 20791, 19340, 27705, 27703, 29156,   -- mage, portals
+                     459, 460, 2126, 3156, 15283,               -- warlock
+                     3060, 3597 }) do FEW[e] = true end         -- druid
 -- Our class's trainers on this map (entries), nearest first.
 local function class_trainers(obs, cls)
-  return wb.services and wb.services(TRAINER, cls or obs.class, 6) or {}
+  local list = {}
+  for _, p in ipairs(wb.services and wb.services(TRAINER, cls or obs.class, 20) or {}) do
+    if not FEW[p.entry] and #list < 6 then list[#list + 1] = p end
+  end
+  return list
 end
 -- Of a class that raises the dead, old enough, and without the spell: to be
 -- learnt first, whatever level we last trained at. (Druids have only Rebirth,

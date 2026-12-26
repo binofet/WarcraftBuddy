@@ -72,6 +72,10 @@ round()
 local sh = memory.shop
 expect(type(sh) == "table" and sh.x == 200 and type(sh.after) == "table" and sh.after.x == 40 and type(sh.after.smith) == "table",
        "a round for it alone, the trainer before the smith", tostring(type(sh) == "table" and sh.x) .. " " .. tostring(memory.phase) .. all())
+local near = { x = 20, y = 0, z = 0, entry = 3707, name = "Ken'jai" }
+trainer = near
+round()
+expect(type(memory.shop) ~= "table" or memory.shop.x ~= 20, "a beginners' trainer teaches no such thing: not gone to", all())
 trainer = { x = -900, y = 0, z = 0, entry = 376, name = "Trainer" }
 round() round(-430)
 expect(not string.find(all(), "made elsewhere", 1, true) and type(memory.shop) == "table" and memory.shop.x == -900, "half way to a trainer 900 yards off, the smith behind us: the list is kept", all())
