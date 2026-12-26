@@ -205,15 +205,30 @@ expect(crowd[1].released, "dead: the spirit is released")
 
 -- ---------------------------------------------------------- the newborn's place
 SERVICES = { { flags = 0x10000, map = 0, entry = 10, x = -9460, y = 60, z = 0 }, { flags = 0x10000, map = 0, entry = 11, x = -8860, y = 670, z = 0 },
-             { flags = 0x20000, map = 0, entry = 12, x = -8930, y = 620, z = 0 } }
+             { flags = 0x200000, map = 0, entry = 12, x = -8930, y = 620, z = 0 } }
 OBJECTS = {}
 people(1, 0, -8930, -120)
 at = run(at, 400)
 local c = crowd[1]
-expect(travels > 0 and dist(c, SERVICES[2]) < 100, "in a starting place: off to the town with the bank, past the nearer village", string.format("%d %d", c.x, c.y))
+expect(travels > 0 and dist(c, SERVICES[2]) < 100, "in a starting place: off to the town with the auction house, past the nearer village", string.format("%d %d", c.x, c.y))
 local gone = travels
 at = run(at, 4000)
 expect(travels == gone and dist(c, SERVICES[2]) < 180, "and there we stay", travels - gone)
+people(1, 0, -9250, -40)
+gone = travels
+at = run(at, 40)
+expect(travels > gone, "restarted on the road from there: on to a town, not the bare hillside", travels - gone)
+people(1, 0, -8870, 660)
+c = crowd[1]
+at = run(at, 400)
+gone = travels
+local ours = SERVICES
+SERVICES = { { flags = 0x10000, map = 1, entry = 20, x = -1050, y = -3664, z = 0 }, { flags = 0x20000, map = 1, entry = 21, x = -1000, y = -3700, z = 0 },
+             { flags = 0x10000, map = 1, entry = 22, x = 1633, y = -4439, z = 0 }, { flags = 0x200000, map = 1, entry = 23, x = 1680, y = -4460, z = 0 } }
+people(1, 1, -618, -4251)
+at = run(at, 400)
+expect(crowd[1].x > 1500, "a port with a bank and no auction house is not the town", crowd[1].x)
+SERVICES, crowd, gone = ours, { c }, travels
 -- A match, and back where we entered it.
 local x, y = c.x, c.y
 c.map, c.x, c.y, c.goal = 489, 900, 1400, nil

@@ -13,7 +13,8 @@ return {
     { map = 530, x = -3962, y = -13931, r = 450 },    -- Ammen Vale
     { map = 530, x = 10350, y = -6357, r = 450 },     -- Sunstrider Isle
   },
-  city = 4000,           -- yards: from a starting place, a town with a bank this near is taken before a nearer village
+  city = 4000,           -- yards: from a starting place, a town with an auction house this near is taken before a nearer village
+  wild = 750,            -- yards: with no inn nearer than this it is the wilds, no place to hang out in
   village = 6000,        -- yards: no inn farther than this
 
   -- Spots worth a visit that nothing the client sees would tell of (a fine

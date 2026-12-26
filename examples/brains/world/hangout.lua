@@ -21,7 +21,7 @@
 -- Circles: everybody works out the same middle and the same six places about
 -- it, takes one that is free, and faces the middle. Nothing is said for it.
 --
--- In a starting place: off to a town of our side (the nearest with a bank, else the
+-- In a starting place: off to a town of our side (the nearest with an auction house, else the
 -- nearest inn), and that is where we hang out from then on.
 --
 -- It never starts a fight and touches nothing that is anybody's: no creature, chest or
@@ -228,9 +228,23 @@ function M.starting_place(map, x, y)
   return nil
 end
 
--- The town to leave for: the nearest inn with a bank by it, else the nearest inn.
+-- Neither a starting place, nor the road from one to the first inn, nor the wilds: Varbel, restarted half way from
+-- Deathknell to Brill, took the bare hillside there for its place (26 Dec).
+local function no_place(obs)
+  if M.starting_place(obs.map, obs.x, obs.y) then return true end
+  local inn = (wb.services and wb.services(0x10000, 0, 1) or {})[1]
+  local d = inn and flat(obs, inn) or 1e9
+  if d > P.wild then return true end
+  for _, p in ipairs(P.starts) do
+    if p.map == obs.map and flat(obs, p) < 2 * p.r then return d > 120 end
+  end
+  return false
+end
+
+-- The town to leave for: the nearest inn with an auction house by it, else the nearest inn. (A bank will not do:
+-- Ratchet has one, and from the Valley of Trials it is nearer than Orgrimmar, over the bay.)
 local function town(obs, s)
-  local banks = wb.services and wb.services(0x20000, 0, 64) or {}
+  local houses = wb.services and wb.services(0x200000, 0, 64) or {}
   local best, least
   local travel = include("world/travel")
   for _, inn in ipairs(wb.services and wb.services(0x10000, 0, 64) or {}) do
@@ -239,12 +253,12 @@ local function town(obs, s)
     if d <= P.village and not (shut and obs.tick >= shut and obs.tick - shut < 4800) and
        not M.starting_place(obs.map, inn.x, inn.y) and not travel.lifted(obs.map, inn.x, inn.y) then
       if d <= P.city then
-        for _, b in ipairs(banks) do if flat(b, inn) < 300 then d = d - 100000 break end end
+        for _, b in ipairs(houses) do if flat(b, inn) < 300 then d = d - 100000 break end end
       end
       if not least or d < least then best, least = inn, d end
     end
   end
-  return best and { map = obs.map, x = best.x, y = best.y, z = best.z, entry = best.entry } or nil
+  return best and { map = obs.map, x = best.x, y = best.y, z = best.z, entry = best.entry, city = least < 0 } or nil
 end
 
 local function walk_out(obs, s)
@@ -255,7 +269,13 @@ local function walk_out(obs, s)
       s.waits = obs.tick
       return false
     end
-    wb.log(string.format("hangout: out of the starting place, %d yd to an inn", flat(obs, s.road)))
+    wb.log(string.format("hangout: no place for us, off to an inn, %d yd", flat(obs, s.road)))
+  end
+  if not s.road.city and obs.tick % 40 == 0 then                     -- a village we come by is as good as the one ahead
+    local inn = wb.services(0x10000, 0, 1)[1]
+    if inn and inn.entry ~= s.road.entry and flat(obs, inn) < 100 and not M.starting_place(obs.map, inn.x, inn.y) then
+      s.road = { map = obs.map, x = inn.x, y = inn.y, z = inn.z, entry = inn.entry }
+    end
   end
   pace(false)
   local travel, class = include("world/travel"), include("class")
@@ -263,7 +283,7 @@ local function walk_out(obs, s)
   if left > 40 and class.travel and class.travel(obs, { remaining = left }) then return true end
   local how = travel.to(obs, s.road, 5)
   if how == "there" or left <= TOWN and math.abs(obs.z - s.road.z) < 8 then
-    s.base = { map = obs.map, x = s.road.x, y = s.road.y, z = s.road.z }
+    s.base = { map = obs.map, x = s.road.x, y = s.road.y, z = s.road.z, fit = true }
     s.road, s.job = nil, nil
     wb.log("hangout: in town; this is our place from now on")
   elseif how == "stuck" then
@@ -373,7 +393,7 @@ local function go(obs, s, job)
   if far <= (job.kind == "chair" and 2.5 or 0.8) and math.abs(obs.z - job.z) < 4 then
     if obs.moving then return end                                    -- the last step, or the turn is undone by it
     if job.stroll then
-      s.base = { map = obs.map, x = job.x, y = job.y, z = job.z, home = job.home }
+      s.base = { map = obs.map, x = job.x, y = job.y, z = job.z, home = job.home, fit = true }
       s.job = nil
       return
     end
@@ -586,9 +606,12 @@ function M.step(obs)
 
   -- Where we hang out: here, unless here is the newborn's.
   local base = s.base
-  if not base or base.map ~= obs.map or flat(base, obs) > P.walk.range + 100 and not (job and job.stroll) then
-    if M.starting_place(obs.map, obs.x, obs.y) then return walk_out(obs, s) end
-    base = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
+  if not base or not base.fit or base.map ~= obs.map or flat(base, obs) > P.walk.range + 100 and not (job and job.stroll) then
+    if no_place(obs) then
+      if walk_out(obs, s) then return true end
+      if M.starting_place(obs.map, obs.x, obs.y) then return false end
+    end
+    base = { map = obs.map, x = obs.x, y = obs.y, z = obs.z, fit = true }
     walk_ends(s)
     s.base, s.job, s.at, s.bad, job = base, nil, nil, nil, nil
     s.rest = tick + math.floor(chance(tostring(obs.guid) .. "first") * P.first * 4)
