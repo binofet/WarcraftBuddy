@@ -65,7 +65,9 @@ expect(scene(3, 400, { last = true }) == nil, "three outside, the healer in: he 
 expect(scene(1, 400, { last = true }) ~= nil, "one damage dealer outside: on, as before", table.concat(said, " | "))
 expect(scene(0, 400) ~= nil, "all inside: on", table.concat(said, " | "))
 local first = scene(4, 4200)
-expect(first and first >= 3600 and has("is still outside: on as we are"), "fifteen minutes: on, said", tostring(first))
+expect(first and first >= 3600 and has("we come out"), "fifteen minutes, the healer among them: out to it, said", tostring(first) .. " " .. table.concat(said, " | "))
+-- (No boss tried or gone back for without it, by party.lua.)
+expect(memory.phase == "leave" and not has("back for "), "on the way out, no boss gone back for", tostring(memory.phase) .. " " .. table.concat(said, " | "))
 local ok, err = pcall(scene, 4, 40, { shape = { since = "x" } })
 expect(ok, "memory of another shape: no error", err)
 -- The wait is no lack of progress: two alarms in it gave up the stop.

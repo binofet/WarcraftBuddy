@@ -5791,6 +5791,14 @@ local function clear(obs, foes, goal)
     local resume = type(memory.run.resume) == "number" and memory.run.resume >= 1 and memory.run.resume <= #here.stops + 1 and memory.run.resume
     memory.run.backing, memory.run.resume, memory.stop = nil, nil, resume or #here.stops + 1
   end
+  -- Our healer shut out for good (whole.lua): out to it, no boss tried or gone back for.
+  if type(memory.run) == "table" and memory.run.unhealed == true then
+    memory.run.unhealed = "out"
+    local back = type(memory.run.back) == "table" and memory.run.back or {}
+    for i in ipairs(here.stops) do back[i] = true end
+    memory.run.back, memory.run.backing, memory.run.resume = back, nil, nil
+    memory.stop, memory.nearing, memory.seek, memory.await, memory.gave_up_at, memory.chore = #here.stops + 1, nil, nil, nil, nil, nil
+  end
   local stop = goal or here.stops[memory.stop]
   -- Only what would notice us walking by. Outside, where the dead come back
   -- and we outlevel most of it, that is a little less.
@@ -5841,7 +5849,7 @@ local function clear(obs, foes, goal)
   -- 2026-12-25 13:33:39: "standing still 3 minutes" while the tank was sick).
   local whole
   if not why and pack and memory.phase ~= "sap" and obs.map == here.map and not party.raid and not party.once then
-    why = include("whole").poisoned(obs, say) or include("whole").lacks(obs, party, me, say)
+    why = include("whole").poisoned(obs, say) or include("whole").lacks(obs, party, me, say, here)
     whole = why
   end
   -- The route done, everyone makes for the same exit: one far off is on the

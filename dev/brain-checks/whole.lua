@@ -40,6 +40,35 @@ for _, shape in ipairs({ 4, "x", {}, { since = "a" }, { since = 9999 } }) do
   expect(ok and why == "healer elsewhere", "memory of another shape: no error", why)
 end
 
+-- The healer still out there when the wait ends: we come out to it (Guxdan's
+-- four in Blackfathom, 2026-12-26).
+local HERE = { map = 543, outside = { map = 530 }, stops = { { boss = 1 }, { boss = 2 }, { boss = 3 } } }
+local function out(sec, how, o)
+  o = o or {}
+  if how == "lacks" then
+    memory.heard = { healer = { time = sec, map = o.map or 530, role = "healer" }, rogue = { time = sec, map = 543, role = "damage" }, druid = o.druid and { time = sec, map = 543, role = "healer" } or nil }
+    return M.lacks({ guid = "01", time = sec, tick = sec * 4, map = 543, party = {} }, PARTY, "tank", say, HERE)
+  end
+  memory.heard = { healer = { time = sec, map = o.map or 530, role = "healer" }, rogue = { time = sec, map = o.rogue or 543, role = "damage" }, druid = { time = sec, map = 543, role = "damage" } }
+  return M.outside({ guid = "01", time = sec, tick = sec * 4, map = 543 }, PARTY, "tank", HERE, say)
+end
+local function run() fresh() memory.stop, memory.run = 2, { n = 1, at = 5, pulls = 3 } end
+run() for t = 10, 605 do out(t, "lacks") end
+expect(memory.run.unhealed == nil, "under ten minutes: we wait where we are", memory.stop)
+for t = 606, 615 do out(t, "lacks") end
+expect(memory.run.unhealed == true and string.find(said[#said], "we come out", 1, true), "ten minutes: out", said[#said])
+run() for t = 10, 905 do out(t, "outside") end
+expect(memory.run.unhealed == nil, "at the door, under fifteen minutes: we wait", memory.stop)
+for t = 906, 915 do out(t, "outside") end
+expect(memory.run.unhealed == true, "fifteen minutes: out", memory.stop)
+run() for t = 10, 915 do out(t, "outside", { map = 543 }) end
+expect(memory.run.unhealed == nil, "the healer in here: nothing of the kind", memory.stop)
+run() sick["01"] = true for t = 10, 700 do out(t, "lacks", { map = 543 }) end
+expect(memory.run.unhealed == nil, "only the sickness: on, as before", memory.stop)
+fresh() memory.stop, memory.run = 2, "x"
+local fine = true for t = 10, 615 do fine = fine and pcall(out, t, "lacks") end
+expect(fine and memory.run == "x", "no run under way: no error, as before", memory.stop)
+
 -- The yards to the leader: of a real row, the Ramparts' door.
 local row = include("instances").instances
 row = row and row.ramps or nil
