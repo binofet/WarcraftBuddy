@@ -453,17 +453,27 @@ local function gather(obs, node, away, mine)
   return true
 end
 
--- Nothing to fight and nothing to take: walk a beat around the banner, over
--- the healing buff when hurt.
-local function patrol(obs, node)
+-- Hurt, with nothing to fight and nothing to take: over the healing buff. It
+-- can lie farther from the banner than the beat goes, so this comes before the
+-- call back to the banner: the two took turns there, 77 times in 19.5 seconds
+-- (ab, 26 Dec 08:43, the blacksmith). Never from beyond `ROAD`, where the road
+-- to the base has the word.
+local ROAD = 50
+local function mend(obs, node)
   if obs.health < obs.max_health * 0.6 then
     for _, object in ipairs(obs.objects) do
-      if object.name == "Food Buff" and object.ready and object.distance < 45 and object.distance > 1 then
-        if not obs.moving or not memory.goal or memory.goal.x ~= object.x then go(obs, object, 1) end
-        return
+      if object.name == "Food Buff" and object.ready and object.distance < 45 and object.distance > 1 and
+         apart(object, node) < ROAD then
+        go(obs, object, 1)
+        return true
       end
     end
   end
+  return false
+end
+
+-- Nothing to fight and nothing to take: walk a beat around the banner.
+local function patrol(obs, node)
   local beat = A.beat
   if not beat or beat.node ~= node.name or (not obs.moving and obs.time >= beat.till) or obs.time < beat.at then
     local n = (beat and beat.n or tonumber(string.sub(obs.guid, -2), 16) or 0) + 1
@@ -527,7 +537,7 @@ function M.play(obs)
 
   local node = NODES[my_node(obs, mine)]
   local away = apart(obs, node)
-  if away > 50 then
+  if away > ROAD then
     -- On the road: only somebody who is on us, or in our face, is worth it.
     local riding = mounted()
     local enemy = combat.pick(obs, function(unit)
@@ -551,6 +561,7 @@ function M.play(obs)
   local enemy = combat.pick(obs, function(unit) return foe(unit) and apart(unit, node) < 45 end, 45)
   if enemy then combat.fight(obs, enemy) return true end
   if obs.in_combat and combat.support(obs) then return true end
+  if mend(obs, node) then return true end
   if away > 18 then go(obs, combat.spot(obs, node, 8), 4) return true end
   patrol(obs, node)
   return true
