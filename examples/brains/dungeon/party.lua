@@ -1798,9 +1798,9 @@ end
 -- yards from the tank and summoned a Leprous Assistant and Defender beside
 -- itself every ten seconds for two minutes; nobody went to it (dga fight 29,
 -- 2026-12-24 00:32-00:34: fifteen joiners, the healer dry, a wipe). Known from
--- the server's scripts (callers.lua, dev/tools/gen_callers.py), and learned:
--- the unit a late joiner appeared beside, or one that cast a summoning or ran
--- off at low health in the twenty seconds before a joiner came. A caller is
+-- what our parties have seen (callers.lua, dev/tools/gen_callers.py, made of
+-- our recordings and logs), and learned in play: one that cast a summoning
+-- before a joiner came, one that ran off at low health. A caller is
 -- killed first, never put to sleep, gone to when it stays back, and stopped
 -- when it starts its call if we have the button.
 local callers_data   -- with `CALLERS`, which only it uses, in a block of their own: Lua allows this file 200 local names
@@ -1825,7 +1825,7 @@ local function kept_callers()
 end
 
 -- "calls" (summons or calls for help: killed first, never slept, gone to),
--- "flees" (flees for help: finished first once low), or nil.
+-- "flees" (was seen to run off when low: finished first once low), or nil.
 function caller_kind(unit)
   if not unit or not unit.entry or unit.entry == 0 or unit.is_player then return nil end
   -- One that calls once and is done (the row's `calls_once`), whatever was
@@ -1841,9 +1841,9 @@ function caller_kind(unit)
   if type(memory.kept_callers) == "table" and memory.kept_callers[tostring(unit.entry)] then return "calls" end
   local d = callers_data()
   local c = d and d[unit.entry]
-  if type(c) ~= "table" then return nil end
-  if c.how == "flees for help" then return "flees" end
-  return "calls"
+  if type(c) == "table" and c.how ~= "ran off" then return "calls" end
+  if c or include("ran_off").known(unit.entry) then return "flees" end
+  return nil
 end
 end
 
@@ -1866,7 +1866,7 @@ end
 -- A late joiner: which unit of the fight brought it: the one that cast a
 -- summoning in the twenty seconds before. Nothing else is taken for a call.
 -- (Until 2026-12-26 the one it appeared beside was, and one that had run off
--- at low health. Held against the published scripts, what the leaders had
+-- at low health. Held against the published scripts then, what the leaders had
 -- learned so was wrong in all but the few that callers.lua lists anyway:
 -- cadavers, skeletons, a mech and a boss as creatures that flee for help.)
 local function learn_caller(obs, joiner)
@@ -4345,6 +4345,7 @@ function lead_fight(obs, foes)
     for _, m in ipairs(obs.party) do
       if m.x and not m.dead then nearest = math.min(nearest, field.gap(m, unit)) end
     end
+    include("ran_off").see(obs, unit, nearest, here, say)
     memory.ran_from = memory.ran_from or {}
     local was = memory.ran_from[unit.guid]
     if not was or obs.tick - was.tick > 8 then memory.ran_from[unit.guid] = { d = nearest, tick = obs.tick } was = nil end
@@ -9325,7 +9326,7 @@ function on_input(text)
     memory.order_check = true   -- what we lack for it, said at our next tick
   elseif string.match(text, "^forget caller %d+$") then   -- a caller learned wrongly: out of the run and the kept file
     local entry = tonumber(string.match(text, "%d+$"))
-    for _, key in ipairs({ "callers", "fleers" }) do
+    for _, key in ipairs({ "callers", "fleers", "ran_off" }) do
       if type(memory.run) == "table" and type(memory.run[key]) == "table" then memory.run[key][entry] = nil end
       local k = wb.kept and wb.kept()
       if type(k) == "table" and type(k[key]) == "table" and k[key][tostring(entry)] then
@@ -9334,6 +9335,7 @@ function on_input(text)
       end
     end
     memory.kept_callers = nil
+    include("ran_off").again()
     if type(memory.caller_seen) == "table" then memory.caller_seen["callers:" .. entry], memory.caller_seen["fleers:" .. entry] = nil, nil end
     wb.log(string.format("dungeon: caller %d forgotten", entry))
   elseif string.match(text, "^stop %d+$") then   -- the leader takes up the route there

@@ -39,6 +39,7 @@ local function base(extra)
   for k in pairs(inc) do inc[k] = nil end
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  include("callers")[9045] = { name = "Scarshield Acolyte", how = "summoned" }   -- a caller for the scenes: none of ours has met one
   on_input("instance gnomer")
   memory.woke, memory.inside = "used", true
 end
@@ -595,4 +596,43 @@ base()
 include("instances").instances.gnomer.last_blow = "x"
 fight({ lord(8000), warder(W1, 1) }, 20, { target = W1 })
 expect(memory.target == W1, "a row of another shape: no error", tostring(memory.target))
+-- R. Who runs off when low, by what is seen (ran_off.lua): near one of us
+--    under 30%, then 15 yards from all of us: known at once, and kept.
+local RUNNER = "f1300007ac0000c1"
+local function step(list, tick)
+  for _, u in ipairs(list) do include("ran_off").see({ tick = tick }, u, u.distance, include("instances").instances.gnomer, function(_, t) said[#said + 1] = t end) end
+end
+local function runner(x, health, entry) return foe(RUNNER, entry or 6223, "Leprous Defender", x, 0, { health = health }) end
+base()
+kept = nil
+step({ runner(3, 200) }, 100) step({ runner(12, 180) }, 104)
+expect(not include("ran_off").known(6223), "12 yards off: not yet", "known")
+step({ runner(16, 180) }, 108)
+expect(include("ran_off").known(6223) and kept and kept.ran_off and kept.ran_off["6223"] and has("learned: Leprous Defender (entry 6223) runs off when low"),
+       "16 yards off at 20%: learned, kept, said", table.concat(said, " | "))
+local before = kept
+base()
+kept = before
+fight({ foe(KA, 5558, "Gnome Mage", 6, 0), foe(KB, 6223, "Leprous Defender", 8, 0, { health = 200 }) }, 20, { target = KA })
+expect(memory.target == KB and has("it runs for help at low health"), "after a restart it is known still: the one at 22% is finished first", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+base()
+kept = nil
+step({ runner(20, 200) }, 100) step({ runner(25, 100) }, 104)
+expect(not include("ran_off").known(6223), "never near one of us when low (one that shoots): not learned", "known")
+step({ runner(3, 200) }, 200) step({ runner(5, 700) }, 204) step({ runner(18, 700) }, 208)
+expect(not include("ran_off").known(6223), "healed again before it went: not learned", "known")
+step({ runner(3, 200, 7800) }, 300) step({ runner(18, 200, 7800) }, 304)
+expect(not include("ran_off").known(7800), "a boss of the row: not learned", "known")
+kept = { ran_off = "x" }
+base()
+local fine, err = pcall(step, { runner(3, 200) }, 400)
+expect(fine and not include("ran_off").known(6223), "kept of another shape: no error", err)
+kept = nil
+-- What the table says is what ours have seen: nothing that only a script names.
+base()
+local t = include("callers")
+local odd = {}
+for e, c in pairs(t) do if type(c) ~= "table" or not c.name or not (c.how == "ran off" or c.how == "summoned" or c.how == "summons") then odd[#odd + 1] = e end end
+expect(#odd == 0 and t[7849].how == "summons" and t[622].how == "summoned" and t[4291].how == "ran off" and not t[4279] and not t[1706],
+       "the table: the Alert System, an Engineer, a Diviner; not Odo, not a Prisoner who never ran", table.concat(odd, ","))
 if bad > 0 then error("failed: " .. bad) end
