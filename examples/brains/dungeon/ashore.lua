@@ -10,6 +10,7 @@ local shore = include("shore")
 local M = {}
 
 local STILL = 40        -- ticks at one place before we look: ten seconds
+local VERSION = 4      -- of what is kept: another one's is dropped, and we begin anew
 local APART = 25        -- yards between two shores asked
 local ASKED = 16        -- shores asked at most
 local PATIENCE = 120    -- ticks for all their answers
@@ -20,8 +21,19 @@ local LOOK, GRID = 90, 10   -- yards about us looked over for water, and between
 
 local function num(v) return type(v) == "number" end
 local function sound(m, obs)
-  return type(m) == "table" and num(m.tick) and obs.tick >= m.tick and obs.tick - m.tick < AGAIN and num(m.tries) and num(m.tried) and num(m.goes) and type(m.been) == "table" and num(m.still) and
+  return type(m) == "table" and m.v == VERSION and num(m.tick) and obs.tick >= m.tick and obs.tick - m.tick < AGAIN and num(m.tries) and num(m.tried) and num(m.goes) and type(m.been) == "table" and num(m.still) and
          num(m.x) and num(m.y) and m.map == obs.map
+end
+
+-- The cells of our way behind `place`, as good for a dive as itself: that one
+-- may lie in the rock. (dg4h, 2026-12-25 22:23:17: -363 296, in the wall over
+-- the arch they had come in by, the only place the dive looked for a way to.)
+function M.later(place)
+  local m, out = memory.ashore, {}
+  if type(m) == "table" and type(m.route) == "table" and num(m.at) and m.route[m.at] == place then
+    for k = m.at + 1, #m.route do out[#out + 1] = m.route[k] end
+  end
+  return out
 end
 
 -- The wet cells with a dry one beside them, nearest the door first, spread.
@@ -110,7 +122,7 @@ function M.step(obs, door, t)
   if not rawget(wb, "water") or not rawget(wb, "swim_to") or not rawget(wb, "path_from") or not wb.path or not num(obs.x) or not num(obs.y) then return false end
   if obs.in_combat or obs.dead or obs.ghost or field.gap(obs, door) < 30 then return false end   -- by the door: the door's own rules
   local m = memory.ashore
-  if not sound(m, obs) then m = { tries = 0, tried = obs.tick, goes = 0, been = {}, still = 0, x = obs.x, y = obs.y, map = obs.map } memory.ashore = m end
+  if not sound(m, obs) then m = { v = VERSION, tries = 0, tried = obs.tick, goes = 0, been = {}, still = 0, x = obs.x, y = obs.y, map = obs.map } memory.ashore = m end
   m.tick = obs.tick
 
   -- On the way round.

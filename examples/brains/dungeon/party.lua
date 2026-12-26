@@ -483,6 +483,7 @@ local function swim_leg(obs, place)
     local ld, later = memory.landing, {}
     local route = type(ld) == "table" and type(ld.route) == "table" and type(ld.at) == "number" and ld.route or {}
     if route[ld and ld.at] == place then for k = ld.at + 1, #route do later[#later + 1] = route[k] end end
+    if #later == 0 then later = include("ashore").later(place) end   -- on our way out by the water
     if include("dive").start(obs, place, later, say) then return true end
   end
   return false

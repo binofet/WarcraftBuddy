@@ -59,9 +59,9 @@ local function play(ticks, each)
   for t = 1, ticks do
     if to then
       local dx, dy = to.x - at.x, to.y - at.y
-      local d = math.sqrt(dx * dx + dy * dy)
+      local d = math.sqrt(dx * dx + dy * dy + (to.z and (to.z - at.z) ^ 2 or 0))
       local k = d > 1.2 and 1.2 / d or 1
-      at = { x = at.x + dx * k, y = at.y + dy * k, z = wet(at.x, at.y) and -57 or -55 }
+      at = { x = at.x + dx * k, y = at.y + dy * k, z = to.z and at.z + (to.z - at.z) * k or wet(at.x, at.y) and -57 or -55 }
       if d <= 1.2 then to = nil end
     end
     if each then each(t) end
@@ -113,6 +113,28 @@ wb.path = function() return { length = 0, partial = true, points = { { at.x, at.
 t = play(600)
 expect(t == nil and has("no deep water by us"), "none within ninety yards: said", said[#said])
 FAR = false
+
+-- A wall of rock across the lake, ten yards thick, an arch under it ten yards
+-- down: the next cell of the way lies in the rock.
+do
+  base() at = { x = -303, y = 299, z = -55 }
+  local function rock(x, z) return x > -352 and x < -338 and z > -65 end
+  local function blocked(ax, ay, az, bx, by, bz)
+    if az < -84 or bz < -84 then return true end
+    for k = 0, 20 do local f = k / 20 if rock(ax + (bx - ax) * f, az + (bz - az) * f) then return true end end
+    return false
+  end
+  wb.water = function(x, y, z) if wet(x, y) and z < -55.5 then return 25, -56, -81 end return nil end
+  wb.sight = function(a, b, c, d, e, f) if not e then return true end return not blocked(a, b, c, d, e, f) end
+  wb.breath = function() return nil end
+  wb.swim_to = function(x, y, z)
+    if not wet(x, y) then return false, "not swimming: the line leaves the water" end
+    if blocked(at.x, at.y, at.z, x, y, z) then return false, "not swimming: a wall is in the way" end
+    to = { x = x, y = y, z = z } return true
+  end
+  t = play(1400)
+  expect(type(t) == "number" and has("dive: under it"), "a wall in the lake: under it, and out", tostring(t) .. ": " .. at.x .. " " .. at.y .. " " .. at.z .. " | " .. table.concat(said, " | "))
+end
 
 base() at = { x = -390, y = 230, z = -55 }
 t = play(120)
