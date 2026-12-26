@@ -4942,6 +4942,15 @@ local function settle(obs)
       st.said = true
       say(obs, string.format("after a fight with more about: back %.0f yards to %.0f %.0f to rest", field.gap(obs, st.at), st.at.x, st.at.y))
     end
+    -- Not got to: ten seconds standing short of it, and we rest where we are
+    -- (dg4h, Blackfathom's lake, 2026-12-25 17:00:10: a rock in the water
+    -- before a place 4.6 yards off, and the leader stood six minutes).
+    if obs.moving or type(st.short) ~= "number" or obs.tick < st.short then st.short = obs.tick end
+    if obs.tick - st.short >= 40 then
+      say(obs, string.format("settling: %.0f yards short of %.0f %.0f and no nearer: resting here", field.gap(obs, st.at), st.at.x, st.at.y))
+      st.at, st.short = { x = obs.x, y = obs.y, z = obs.z }, nil
+      return true
+    end
     go(obs, st.at, "settle")
     return true
   end
