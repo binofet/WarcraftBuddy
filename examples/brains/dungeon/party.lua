@@ -5571,6 +5571,22 @@ local function clear(obs, foes, goal)
       skip(obs, unit, behind_door(obs, unit) and "behind a door" or "the long way round")
       return set_phase(obs, "ready")
     end
+    -- One beside the way there, no part of its pack: that one first
+    -- (on_way.lua). Twice for one target; then it is pulled all the same.
+    local was = memory.skip and memory.skip[unit.guid]
+    local times = type(was) == "table" and tonumber(was.n) or 0
+    if not party.raid and times < 2 and obs.map == here.map then
+      local first, along = include("on_way").first(obs, unit, field.ASSIST, function(u)
+        local s = memory.skip and memory.skip[u.guid]
+        return type(s) == "table" and type(s.tick) == "number" and obs.tick >= s.tick and obs.tick - s.tick < (s.long and 2400 or 120) or behind_door(obs, u)
+      end)
+      if first then
+        wb.stop()
+        field.reask(first)
+        skip(obs, unit, string.format("%s stands beside the way to it, %.0f yards on: that first", first.name or tostring(first.entry), along))
+        return set_phase(obs, "ready")
+      end
+    end
     if unit.distance < 6 then return tank.fight(obs, unit) or combat.fight(obs, unit) end
     if not obs.moving then
       local ok, why = wb.approach(unit.guid, 3)
