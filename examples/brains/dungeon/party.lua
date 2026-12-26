@@ -5051,13 +5051,17 @@ local function nearer(w, obs, place)
   -- starts long again, above the best of the leg before (dg4h Wailing
   -- Caverns 2026-12-24 22:58:35: Lord Pythas given up thirty seconds after
   -- Lord Cobrahn fell, the leader 150 yards on by then and still walking).
-  -- So ground covered counts too: three yards farther from where the count
-  -- began than ever before. Pacing covers its fourteen yards once.
-  if type(w.best_gap) ~= "number" or type(w.from) ~= "table" or type(w.from.x) ~= "number" or type(w.best_far) ~= "number" then
-    w.from, w.best_far = { x = obs.x, y = obs.y }, 0
+  -- So new ground counts too: a place more than the fourteen yards of that
+  -- pacing from every place passed since the count began. (Until 2026-12-26
+  -- it was the distance from where the count began. The way from Lord Cobrahn
+  -- to Lord Pythas runs out 160 yards and back underneath itself: no farther,
+  -- no nearer, and nine fives of that day gave him up on it, walking.)
+  if type(w.best_gap) ~= "number" or type(w.trail) ~= "table" then w.trail = { { x = obs.x, y = obs.y, z = obs.z } } end
+  if obs.moving then
+    local new = true
+    for i = #w.trail, 1, -1 do if field.gap(obs, w.trail[i]) <= 14 then new = false break end end
+    if new then w.trail[#w.trail + 1], better = { x = obs.x, y = obs.y, z = obs.z }, true end
   end
-  local far = math.sqrt((obs.x - w.from.x) ^ 2 + (obs.y - w.from.y) ^ 2)
-  if obs.moving and far > w.best_far + 3 then w.best_far, better = far, true end
   if type(w.best_gap) ~= "number" or gap < w.best_gap - 3 then w.best_gap, better = gap, true end
   if left and (type(w.best_left) ~= "number" or left < w.best_left - 3) then w.best_left, better = left, true end
   return better
@@ -7566,7 +7570,11 @@ function lead(obs, foes)
     if why or #obs.party == 0 then
       memory.waited = obs.tick 
       if why and to_far(obs, why) then return end
-      if obs.tick % 240 == 0 then say(obs, "at the door, waiting: " .. (why or "alone")) end
+      if obs.tick % 240 == 0 then
+        local out = false
+        for _, name in ipairs(party) do out = out or name == why and not member(obs, name) end
+        say(obs, "at the door, waiting: " .. (why or "alone") .. (out and " (not in the group)" or ""))
+      end
       set_phase(obs, "travel")
       return combat.upkeep(obs)
     end
@@ -8915,6 +8923,14 @@ function decide(obs)
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
   include("mines").note(obs, here)
   include("whole").watch(obs)
+  -- In no group: an invitation that came while no policy ran (a restart, a
+  -- load) was never answered, the server holds it still and refuses every
+  -- later one as "in a group already" (result 5), and it is not told to us.
+  -- Declined; with none held it does nothing. Every other of the leader's
+  -- invitations (form: each twenty ticks), so that one always gets through.
+  -- (Laxbel, 2026-12-26: invited 07:52:51, the policy loaded 07:53:27, 266
+  -- invitations refused, the run given up at the door 08:05:20.)
+  if party and not leading and #obs.party == 0 and obs.tick % 40 == 0 then wb.decline_invite() end
   -- Struck by players of the other side: before all else, whatever we were told.
   if party and here and include("fend").step(obs, combat.fight, say) then
     memory.waited, memory.fought_at = obs.tick, obs.time
