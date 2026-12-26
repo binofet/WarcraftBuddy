@@ -1453,6 +1453,17 @@ function on_input(text)
   elseif string.match(text, "^joined %d+$") then         -- the same for one of a dungeon five
     if not memory.shown then error("joined: nothing seen yet, once more in a moment") end
     converted(memory.shown, tonumber(string.match(text, "%d+")), true)
+    -- Out of the old party: in one, no training trip begins (errands.lua, trades.free). Desfay (25) left Orgrimmar
+    -- with 3 gold and none of the lessons it came for (26 Dec).
+    if #(memory.shown.party or {}) > 0 and wb.leave_party then wb.leave_party() end
+  elseif string.match(text, "^companions %d+ %a") then   -- "companions <minutes together> <name> ...": from the party's own log
+    local own, minutes = lineage.record(), tonumber(string.match(text, "%d+"))
+    if not own then error("companions: no record yet, once more in a moment") end
+    own.record.friends = type(own.record.friends) == "table" and own.record.friends or {}
+    for name in string.gmatch(string.match(text, "^companions %d+ (.*)$"), "%a+") do
+      if name ~= wb.name then own.record.friends[name] = math.max(own.record.friends[name] or 0, minutes) end
+    end
+    wb.log("resident: companions of before, " .. minutes .. " minutes together: " .. string.match(text, "^companions %d+ (.*)$"))
   elseif text == "days" then
     days.say(memory.shown)
   elseif text == "where" then
