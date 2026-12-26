@@ -8383,6 +8383,17 @@ function on_input(text)
     if type(memory.caller_seen) == "table" then memory.caller_seen["callers:" .. entry], memory.caller_seen["fleers:" .. entry] = nil, nil end
     wb.log(string.format("dungeon: caller %d forgotten", entry))
   elseif string.match(text, "^stop %d+$") then   -- the leader takes up the route there
-    memory.stop, memory.door = tonumber(string.match(text, "%d+")), nil
+    -- Sent back in a run for a boss still up: on from where we were once it is
+    -- over, as when we go back by ourselves. (dg4h in Blackfathom, 2026-12-25
+    -- 17:21: "stop 2" by hand for Lady Sarevess; she fell, and they went to
+    -- Gelihast's place, dead forty minutes, into a pool with no way out of it.)
+    local n, was, r = tonumber(string.match(text, "%d+")), memory.stop, memory.run
+    local s = here and here.stops[n]
+    if type(r) == "table" and r.at and not r.done and type(was) == "number" and n < was and s and s.boss and
+       not (type(r.down) == "table" and r.down[s.boss]) then
+      r.resume = type(r.backing) == "number" and type(r.resume) == "number" and r.resume or was
+      r.backing = n
+    end
+    memory.stop, memory.door = n, nil
   else error("unknown input: " .. text) end
 end
