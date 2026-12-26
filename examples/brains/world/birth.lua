@@ -58,6 +58,7 @@ function M.step(obs, rec)
     s.waved = true
     if rawget(wb, "emote") then wb.emote("wave") end
   end
+  if obs.moving then wb.stop() end            -- A walk still under way after a fight.
   return true
 end
 

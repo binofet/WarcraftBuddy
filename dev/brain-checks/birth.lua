@@ -39,6 +39,13 @@ expect(#told == 0, "after a restart: not born again", #told)
 -- Attacked: it is free to fight at once, and the clock goes on.
 rec, memory = child(), {}
 expect(birth.step(obs(1), rec) and not birth.step(obs(2, { in_combat = true }), rec) and birth.step(obs(40), rec) and not birth.step(obs(481), rec), "attacked: free to fight; the two minutes run on")
+rec, memory = child(), {}
+local stops = 0
+wb.stop = function() stops = stops + 1 end
+birth.step(obs(1), rec) birth.step(obs(2, { moving = true, in_combat = true }), rec)
+expect(stops == 0, "walking in a fight: not stopped", stops)
+birth.step(obs(3, { moving = true }), rec)
+expect(stops == 1, "still walking after it: stopped", stops)
 -- The file cannot be written: it lives on, and the birth is told later.
 rec, memory, told, writes, stood = child(), {}, {}, false, 0
 for t = 1, 2000 do if birth.step(obs(t), rec) then stood = stood + 1 end end
