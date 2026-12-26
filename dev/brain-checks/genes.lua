@@ -31,7 +31,7 @@ local lives = {}
 for n = 1, 40 do lives[n] = life(n) end
 for n = 41, 80 do lives[n] = life(n, { faction = "alliance" }) end
 for n = 81, 90 do lives[n] = life(n, { played = 3600 }) end
-for n = 91, 95 do lives[n] = life(n, { operator = true }) end
+for n = 91, 95 do lives[n] = life(n, { operator = n < 94 or nil, converted = n >= 94 and 1798300000 or nil }) end
 lives[96], lives[97] = { population = "stream" }, "nonsense"
 
 local drawn, side, twins, stopped = {}, true, false, false

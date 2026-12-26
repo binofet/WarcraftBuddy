@@ -905,6 +905,33 @@ local function brewing_time(obs, ahead)
   return slot % 3 ~= 0, 1800 - obs.time % 1800 + ((slot + 1) % 3 ~= 0 and 1800 or 0)
 end
 
+-- One who lived for battlegrounds alone and is an ordinary resident from today (the owner, 26 Dec:
+-- "Convert them"): what it brought along, written once and never again (k.resident.converted), so
+-- that only what is earned as a resident is counted for it, and the honor of before is left alone.
+-- Kills and honor where the client can say (wb.honor); else at the first login with one that can,
+-- and then `counted` is that later moment.
+local function converted(obs, now)
+  local s = store()
+  if not now and s.converted_done or not (wb.keep and wb.kept) or type(obs) ~= "table" or not obs.time then return end
+  local k = wb.kept() or {}
+  local r = type(k.resident) == "table" and k.resident or {}
+  local c = type(r.converted) == "table" and r.converted or nil
+  if not c and not now then s.converted_done = true return end
+  -- No parent yet (genes.lua): said in the life's own record, which lineage.lua writes.
+  local own = lineage.record()
+  if type(own) == "table" and type(own.life) == "table" and not own.life.converted then own.life.converted = c and c.at or math.floor(obs.time) end
+  local had = c ~= nil
+  c = c or { at = math.floor(obs.time), level = obs.level, money = obs.money }
+  local h = not c.kills and rawget(wb, "honor") and wb.honor()
+  if type(h) == "table" and h.kills then c.kills, c.honor, c.counted = h.kills, h.honor, math.floor(obs.time) end
+  if had and not c.counted then s.converted_done = not rawget(wb, "honor") return end      -- nil before we are in the world: asked again
+  s.converted_done = c.kills ~= nil or not rawget(wb, "honor")
+  if had and not h then return end
+  r.converted, k.resident = c, r
+  wb.keep(k)
+  wb.log(string.format("resident: converted at level %d with %d copper, %s kills and %s honor before", c.level or 0, c.money or 0, tostring(c.kills or "unknown"), tostring(c.honor or "unknown")))
+end
+
 local function steps(obs)
   (artisan.guard or fishing.guard)(obs)   -- the fishing pole is no weapon: away with it in a fight, or when the hour is over
   if memory.resting then return "resting" end
@@ -928,6 +955,7 @@ local function steps(obs)
     s.flagged_at = obs.tick
   end
   memory.shown = obs
+  if not s.converted_done then converted(obs) end
   guard_hearth()
   closed.step(obs)                           -- Ground closed to us, over a restart (closed_kept.lua).
   lineage.step(obs)                          -- The life's record: counts only, changes nothing.
@@ -1144,6 +1172,9 @@ function on_input(text)
     life.why()
   elseif text == "forget" then
     memory.quest, memory.life = nil, nil
+  elseif text == "converted" then             -- From today a resident: what it brought along is written down, once.
+    if not memory.shown then error("converted: nothing seen yet, once more in a moment") end
+    converted(memory.shown, true)
   elseif text == "days" then
     days.say(memory.shown)
   elseif text == "where" then
