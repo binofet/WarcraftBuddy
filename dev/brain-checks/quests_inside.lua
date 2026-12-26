@@ -12,7 +12,8 @@ local function start(w)
   W = { x = 0, objects = {}, units = {}, used = 0, said = {}, turned = {}, quests = { { id = 962, objectives = {} } }, path = { length = 20 } }
   for k, v in pairs(w or {}) do W[k] = v end
   inc, memory, t = {}, {}, 1000
-  wb = setmetatable({ name = "Ann", log = function(l) W.said[#W.said + 1] = l end, path = function() if W.path then return W.path end return nil, W.no end,
+  wb = setmetatable({ name = "Ann", log = function(l) W.said[#W.said + 1] = l end, stop = function() W.to = nil W.stopped = true end,
+    path = function(x, y, z) if W.path then W.path.points = W.points or { { x, y, z } } return W.path end return nil, W.no end,
     move_to = function(x) W.to = x return true end, approach = function(g) for _, l in ipairs({ W.objects, W.units }) do for _, u in ipairs(l) do if u.guid == g then W.to = u.x end end end return true end,
     use_object = function(g) W.used = W.used + 1 if not W.stays then W.objects = {} end end,
     quest_hello = function(g) W.dialog = { npc = g, quests = { { id = 5722 } } } end, dialog = function() return W.dialog end,
@@ -55,6 +56,21 @@ expect(run(10) == 0, "the way not planned yet: not held up")
 W.path = { length = 20 }
 run(80)
 expect(W.used == 1, "and gone to once it is", W.used)
+-- Beside the way (Bolvar: a plant 28 yd off, a bend, a foe two yards from the bend and 23 from the plant).
+local BEND = { { 12, 18, 0 }, { 28, 0, 0 } }
+start({ objects = { plant({ x = 28 }) }, points = BEND, path = { length = 43 }, units = { foe(12, { y = 20 }) } })
+expect(run(40) == 0 and W.to == nil, "a foe beside the bend of the way: left", W.to)
+start({ objects = { plant({ x = 28 }) }, points = { { 0, 25, 0 }, { 28, 0, 0 } }, path = { length = 44 }, units = { foe(-5, { y = 13 }) } })
+expect(run(40) == 0, "one beside a piece between two points: left")
+start({ objects = { plant({ x = 28 }) }, points = BEND, path = { length = 43 }, units = { foe(12, { y = 20, z = 15 }) } })
+expect(run(5) == 5, "one on the floor above: gone to all the same")
+start({ objects = { plant({ x = 28 }) } })
+run(4)
+local before = W.x
+W.units = { foe(before + 8, { y = -5 }) }
+expect(before > 0 and not step() and W.stopped, "one that comes by while we walk: we stop and leave it", before)
+start({ objects = { plant({ x = 29 }) }, units = { foe(-14) } })
+expect(run(80) > 5 and W.used == 1, "one 14 yd behind us: none of the way's", W.used)
 start({ quests = { { id = 5722, complete = true, objectives = {} } }, units = { { guid = "M", entry = 11834, name = "Maur Grimtotem", quest = "reward", npc_flags = 2, x = 18, y = 0, z = 0 } } })
 run(120)
 expect(W.turned[1] == 5722 and #W.turned == 1, "who takes the lost satchel, 18 yd off: handed in there", #W.turned)
