@@ -174,7 +174,7 @@ tick(5000)
 local home = 0
 for _, c in ipairs(five) do if phase(c) == "done" and c.map == 0 then home = home + 1 end end
 expect(home == 5, "all five are home", home .. " " .. phase(tank) .. phase(priest) .. phase(a) .. phase(b) .. phase(druid))
-expect(tank.rode[#tank.rode] == "Auberdine-Stormwind boat" and tank.file.abroad.done == true, "by the same boat, and it is kept that they have been", tank.rode[#tank.rode])
+expect(tank.rode[#tank.rode] == "Auberdine-Stormwind boat" and tank.file.abroad.done == "home", "by the same boat, and it is kept that they have been", tank.rode[#tank.rode])
 tick(3000)
 n = 0
 for _, c in ipairs(second) do if phase(c) ~= "none" then n = n + 1 end end
@@ -218,12 +218,39 @@ for _ = 1, 40 do tick(100) if came(f) == 5 then break end end
 for _, c in ipairs(f) do c.quests, c.began = {}, nil end
 f[5].map, f[5].x, f[5].y = 0, -9000, 900
 tick(2)
-expect(phase(f[5]) == "done" and count(f, function(c) return phase(c) == "there" end) == 4, "one carried home: its journey is over, the four stay", phase(f[5]))
+expect(phase(f[5]) == "none" and f[5].file.abroad == nil and count(f, function(c) return phase(c) == "there" end) == 4, "one carried home: its journey is over, the four stay", phase(f[5]))
 fresh(f[1])
 g = { add("Tanktwo", 1, 21), add("Priesttwo", 5, 21), add("Roguetwo", 4, 21), add("Magetwo", 8, 21), add("Druidtwo", 11, 21) }
-for _ = 1, 60 do tick(100) if came(g) == 5 then break end end
-expect(came(g) == 5, "the next five sets out and arrives", came(g))
+local six = { g[1], g[2], g[3], g[4], g[5], f[5] }
+for _ = 1, 60 do tick(100) if came(six) == 5 then break end end
+expect(came(six) == 5, "the next five sets out and arrives, the one carried home may be of it", came(six))
 came(f)
 for _ = 1, 60 do tick(100) if count(f, began) == 4 then break end end
 expect(count(f, began) + count(g, began) >= 5 and count(f, began) > 0, "and the run begins, with those who waited", count(f, began) .. " " .. count(g, began))
+
+-- Driven off by players on the road: the leave that would end in the stone is taken back, and the walk goes on.
+all, order, boards = {}, {}, {}
+f = { add("Tank", 1, 21), add("Priest", 5, 21), add("Rogue", 4, 21), add("Mage", 8, 21), add("Druid", 11, 21) }
+for _ = 1, 4000 do tick(1) local j = f[1].memory.abroad if j and f[1].map == 1 and j.leg == 7 then break end end
+f[1].memory.life.leave = { driven = true, map = 1, to = false }
+tick(1)
+expect(f[1].memory.life.leave == nil and said(f[1], "driven off by players"), "driven off on the road: no leaving, and it is said", f[1].said[#f[1].said])
+for _ = 1, 40 do tick(100) if phase(f[1]) == "there" then break end end
+expect(phase(f[1]) == "there", "and it arrives", phase(f[1]))
+f[1].memory.life.leave = { driven = true, map = 1, to = false }
+tick(1)
+expect(f[1].memory.life.leave ~= nil, "in Ratchet life.lua's own rule stands", f[1].memory.life.leave)
+
+-- Before this was known: a five without its names on the board, and its tank marked as having been.
+all, order, boards = {}, {}, {}
+f = { add("Tank", 1, 22, { file = { abroad = { done = true } } }), add("Priesttwo", 5, 21), add("Roguetwo", 4, 21), add("Magetwo", 8, 21), add("Druidtwo", 11, 21) }
+f[1].memory.abroad = { done = true }                  -- memory lives on over a reload
+local old = add("Druid", 11, 21, { file = { abroad = { to = "wc", phase = "there", leg = 1, over = true } }, map = 1, x = -935, y = -3722 })
+for _ = 1, 60 do tick(100) if came(f) == 5 then break end end
+expect(phase(old) == "there" and came(f) == 5, "the first five's lost tank goes again, with four others", phase(old) .. " " .. came(f))
+f[1].memory.abroad.phase, f[1].map, f[1].x, f[1].y = "home", 0, PIER.x, PIER.y
+tick(2)
+fresh(f[1])
+tick(2)
+expect(phase(f[1]) == "done" and f[1].file.abroad.done == "home", "home again after the run: not once more, over a restart too", phase(f[1]))
 if bad > 0 then error(bad .. " wrong") end

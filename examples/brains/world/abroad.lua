@@ -15,7 +15,8 @@
 --    company.lua's row for the dungeon calls the five. Home is moved there by
 --    the rules there are: life.moved after a ride, or the five's own binding.
 --    One of the five back on our side before the run (a stone, a death) is lost to
---    it: the others wait there for one of the next five, which may then set out.
+--    it: the others wait there for one of the next five, which may then set out,
+--    and it may go again with them. On the road nobody is sent home for being driven off.
 -- 3. Home, the same way back, once the run is done, or once we are over the
 --    dungeon's levels. life.moved makes the first inn there home again. One for
 --    whom a town over there fits stays.
@@ -32,7 +33,8 @@ M.TO = {
     town = { x = -935, y = -3722, z = 10 },
     -- From the Auberdine pier through the south of Darkshore and Ashenvale into Stonetalon, and
     -- down to the Barrens: 13,855 yd by the client's map, nothing above level 23 within 75 yd
-    -- (levels.bin, the Alliance's enemies; both ways, 26 Dec). NOT WALKED YET. The short way,
+    -- (levels.bin, the Alliance's enemies; both ways, 26 Dec). Walked out on 26 Dec by the first five, 06:46
+    -- to 07:24: three arrived, one was driven off by players near the seventh point. The short way,
     -- 10,257 yd, goes through the gate of the Mor'shan Rampart, eight guards of 40, one of them
     -- 36 yd from it. The point at -200 -1250 leads round Honor's Stand (seven guards of 40 on top
     -- of the pass; 14 yd off the straight way, 212 off this one), the last two round the Crossroads.
@@ -52,7 +54,7 @@ local function me() return string.lower(wb.name or "") end
 local function kept() local k = wb.kept and wb.kept() return type(k) == "table" and k or {} end
 local function box(a, b) return math.max(math.abs(a.x - b.x), math.abs(a.y - b.y)) end
 
--- { to, phase = "out" | "there" | "home", leg, over (we have been across) } or { done = true }; false: none.
+-- { to, phase = "out" | "there" | "home", leg, over (we have been across) } or { done = "home" }; false: none.
 local function journey()
   local j = memory.abroad
   if j == nil then
@@ -61,19 +63,27 @@ local function journey()
     memory.abroad = j
     if j and not j.done then wb.log("abroad: " .. j.phase .. " after a restart, " .. M.TO[j.to].name) end
   end
+  -- `done = true` is from when one carried back before the run (Bixdan, the first
+  -- five's tank, 26 Dec 07:25) was held to have been there: nobody had, so it may go.
+  if j and j.done == true then j = false memory.abroad = j end
   return j
 end
 local function keep(j)
   memory.abroad = j
   if not (wb.keep and wb.kept) then return end
   local k = kept()
-  k.abroad = j.done and { done = true } or { to = j.to, phase = j.phase, leg = j.leg, over = j.over, five = j.five }
+  k.abroad = j.done and { done = j.done } or { to = j.to, phase = j.phase, leg = j.leg, over = j.over, five = j.five }
   wb.keep(k)
 end
 local function finish(j, why, lost)
   wb.log("abroad: over, " .. why)
   if wb.post then wb.post("abroad" .. j.to, lost and { lost = true } or nil) end
-  keep({ done = true })
+  if lost then                                           -- it may go again
+    memory.abroad = false
+    if wb.keep and wb.kept then local k = kept() k.abroad = nil wb.keep(k) end
+    return
+  end
+  keep({ done = "home" })
 end
 
 local function on(j) return j and not j.done and M.TO[j.to] or nil end
@@ -96,16 +106,23 @@ end
 -- needs the next. `but`: names that do not count.
 function M.taken(obs, key, but)
   if M.TO[key].proven or not (wb.posters and wb.posted) then return false end
-  local function whole(five)
-    for _, n in ipairs(type(five) == "table" and five or {}) do
+  local function whole(name, five)
+    if type(five) ~= "table" then return false end       -- the first five's, which has lost its tank
+    for _, n in ipairs(five) do
       local e = wb.posted("abroad" .. key, n)
       if type(e) == "table" and e.lost then return false end
+      -- Lost, and out again with another five: still not with this one.
+      if type(e) == "table" and type(e.five) == "table" then
+        local ours = false
+        for _, o in ipairs(e.five) do ours = ours or o == name end
+        if not ours then return false end
+      end
     end
     return true
   end
   for _, name in ipairs(wb.posters("abroad" .. key) or {}) do
     local e = name ~= me() and not (but and but[name]) and wb.posted("abroad" .. key, name)
-    if type(e) == "table" and type(e.time) == "number" and obs.time - e.time < FRESH and obs.time - e.time > -5 and whole(e.five) then return true end
+    if type(e) == "table" and type(e.time) == "number" and obs.time - e.time < FRESH and obs.time - e.time > -5 and whole(name, e.five) then return true end
   end
   return false
 end
@@ -200,6 +217,15 @@ function M.step(obs, hubs)
     for _, hub in ipairs(hubs or {}) do
       if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to then finish(j, "we stay on this side, for " .. hub.name) return nil end
     end
+  end
+
+  -- Driven off a dozen times by players, life.lua leaves a place for the hour, and
+  -- with no other town of ours by, takes the stone: Bixdan's went off 770 yards short
+  -- of a point the other four passed. The road is no place to leave: on it goes.
+  if type(life.leave) == "table" and life.leave.driven then
+    life.leave = nil
+    j.driven = (j.driven or 0) + 1
+    wb.log(string.format("abroad: driven off by players at %.0f %.0f, %d times so far: on to the next point all the same", obs.x, obs.y, j.driven))
   end
 
   -- On foot, point by point. life.lua walks to the nearest town of ours before
