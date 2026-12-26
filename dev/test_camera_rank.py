@@ -79,3 +79,10 @@ c.SOON = 0
 r.choose(rows, 1000)
 assert r.soon == []
 print("next ones pass")
+
+# A shot that somebody asked for has a length of its own; other rare ones get the stream's.
+by = {n: (dict(character=n, show=kind), c.SHOWN[kind], "Dungeons") for n, kind in (("Ann", "feature"), ("Bob", "fishing"))}
+top = lambda **k: c.show({}, by=by, **k)["shares"][0]
+assert top(first=["Ann"])["hold"] == {"Ann": 45} and top(held=["Ann", "Bob"])["hold"] == {"Ann": 45}
+assert "hold" not in top(first=["Bob"])
+print("lengths pass")
