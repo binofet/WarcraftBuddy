@@ -1582,10 +1582,14 @@ end
 -- on map 369 to M.tunnel, for no other file knows that map.
 local ENDS = {
   south = { name = "Stormwind", door = { map = 0, x = -8346, y = 516, z = 91.8 }, stop = { map = TUNNEL, x = 78, y = 2490.9, z = -4.2 } },
-  north = { name = "Ironforge", door = { map = 0, x = -4840.3, y = -1330.5, z = 501.9 }, stop = { map = TUNNEL, x = 76, y = 10.5, z = -4.2 } },
+  north = { name = "Ironforge", door = { map = 0, x = -4840.3, y = -1330.5, z = 501.9 }, gate = { map = 0, x = -5030, y = -830, z = 495 }, stop = { map = TUNNEL, x = 76, y = 10.5, z = -4.2 } },
 }
 M.tunnel_ends = ENDS          -- for dev/brain-checks/tunnel.lua
 local OTHER = { south = "north", north = "south" }
+-- From further off than this the city's gate is walked to first: from Thelsamar
+-- (1,700 yd) and the Badlands the planner ends its way to the door 200 yd short,
+-- on the mountain over it; to the gate it is whole, and from 1,500 yd so is the door's.
+local GATE_FROM = 1400
 -- Where the tunnel's floor bends, y and z, along x 0 (from the navigation
 -- data, every ten yards). Walked from bend to bend: over the deep slopes lies a
 -- second walkable layer, 35 yd up, and the straight way from end to end runs
@@ -1602,11 +1606,13 @@ local function next_bend(obs, out)
   end
 end
 
--- Which side of the mountains: Dun Morogh, Loch Modan and all north of them,
--- or Stormwind, Elwynn, Redridge and all south. nil between (the Searing
--- Gorge, the Badlands, the Burning Steppes): those are walked to.
+-- Which side of the mountains: Dun Morogh, Loch Modan, the Badlands and all
+-- north of them, or Stormwind, Elwynn, Redridge and all south. nil between (the
+-- Searing Gorge, the Burning Steppes): those are walked to. The Badlands open on
+-- Loch Modan: from five points there a whole way to Thelsamar (Fendan's riding
+-- trip was given up at -6877 -2938, 25 Dec).
 local function side_of(x, y)
-  if x > -6600 then return "north" end
+  if x > -6600 or (x > -7300 and y < -2200) then return "north" end
   if x < -8500 or (x < -7900 and y > -600) or (x < -7200 and y > 300) then return "south" end
 end
 
@@ -1633,7 +1639,8 @@ local function to_tunnel(obs, place)
   local rest = s.tunnel_rest
   if type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400 then return "stuck" end
   local door = ENDS[into].door
-  local how = flight(obs, door) or across(obs, door, 1.5) or walk(obs, door, 1.5)
+  local gate = flat(obs.x, obs.y, door.x, door.y) > GATE_FROM and ENDS[into].gate
+  local how = flight(obs, door) or across(obs, door, 1.5) or walk(obs, gate or door, gate and 5 or 1.5)
   if how ~= "there" then t.stood = nil return how end
   if type(t.stood) ~= "number" or obs.tick < t.stood then t.stood = obs.tick end
   if obs.tick - t.stood < PORTAL_FOR then return "going" end
