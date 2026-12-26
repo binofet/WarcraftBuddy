@@ -99,6 +99,11 @@ function M.support(c)
   -- Before our own shield and heals, which only hold what is on us; not
   -- before the heal of another who is nearly dead.
   if (who == "self" or danger >= 0.35) and fade(c) then return true end
+  -- One of ours held by magic, with nobody nearly dead: off with it before the
+  -- next shield or heal. (Recordings: in Warsong, 21 Dec, four priests stood in
+  -- reach of 348 such holds of more than 1.5 s in 680 minutes; in dungeons, 24
+  -- Dec, 526 in 6,105. Dispel Magic was never pressed.)
+  if danger >= 0.35 and c.free_friend("Dispel Magic") then return true end
   -- Shield what is being hit before it is hurt: it costs a heal and saves two.
   -- Not a warrior or a bear under creatures: a shield takes the rage the hits
   -- would give, the rage that holds them, for less healing per mana than Renew
@@ -227,6 +232,7 @@ function M.fight(c)
   -- tank dead).
   if party and not burning and not e.is_player and (hurt_friend(c, 0.8) or in_fight(c) >= 3) then return c.wand(e) or false end
   return c.cast("Power Infusion", "self")
+      or c.strip("Dispel Magic", e)
       or spread(c, "Shadow Word: Pain")
       or c.dot("Devouring Plague", e)
       or c.cast("Mind Blast", e)

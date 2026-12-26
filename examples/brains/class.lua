@@ -655,6 +655,67 @@ function c.has(name)
   return c.aura(nil, name) ~= nil
 end
 
+-- Magic (the client's dispel type 1) on one of ours that keeps them from
+-- acting: confused (5), feared (7), stunned (12), rooted (26), silenced
+-- (aura 27, mechanic 9). Not a slow: it is laid again with every bolt.
+local MAGIC = 1
+local HOLDS_US = { [5] = true, [7] = true, [12] = true, [26] = true, [27] = true }
+local GLOBAL = 1.5      -- seconds: the global cooldown (Spell.dbc). What ends sooner is not worth the press.
+local function magic_hold(guid)
+  local found
+  for _, a in ipairs(auras_of(guid)) do
+    local f = a.harmful and fact(a.spell)
+    if f then
+      -- Taking this off silences whoever does it, and which magic goes is chance.
+      if f.name == "Unstable Affliction" then return nil end
+      local left = a.remaining or 0
+      if f.dispel == MAGIC and not (left > 0 and left <= GLOBAL) then
+        local holds = f.mechanic == 9
+        for i = 1, 3 do if HOLDS_US[f.auras[i]] then holds = true end end
+        if holds then found = f.name end
+      end
+    end
+  end
+  return found
+end
+-- Takes such magic off one of ours with `name`: who matters most to the match
+-- first (c.favour), then the nearest; ourselves when nobody else is held.
+function c.free_friend(name)
+  if not c.ready(name) then return false end
+  local best, why, most
+  for _, u in ipairs(obs.units) do
+    if u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.distance <= c.range(name, true) and c.sees(u) ~= false then
+      local held_by = magic_hold(u.guid)
+      local worth = held_by and c.favour(u)
+      if held_by and (not best or worth > most or (worth == most and u.distance < best.distance)) then best, why, most = u, held_by, worth end
+    end
+  end
+  if not best then why = magic_hold(obs.guid) end
+  if not why or not c.cast(name, best or "self") then return false end
+  if memory.pressed_at == obs.tick then wb.log(string.format("dispel: %s off one of ours, mana %d%%", why, c.mana * 100)) end
+  return true
+end
+
+-- Magic on an enemy worth taking off: what swallows damage (69), makes immune
+-- (39, 40), or heals over time (8). Not Divine Shield: under it nothing of ours
+-- lands. Which magic goes is chance (the server picks), so among many buffs a
+-- press may take another.
+local SHELTERS = { [8] = true, [39] = true, [40] = true, [69] = true }
+function c.strip(name, unit)
+  if not unit or not unit.hostile or not c.ready(name) then return false end
+  local why
+  for _, a in ipairs(auras_of(unit.guid)) do
+    local f = not a.harmful and fact(a.spell)
+    if f and f.name == "Divine Shield" then return false end
+    if f and f.dispel == MAGIC and not ((a.remaining or 0) > 0 and a.remaining <= GLOBAL) then
+      for i = 1, 3 do if SHELTERS[f.auras[i]] then why = f.name end end
+    end
+  end
+  if not why or not c.cast(name, unit) then return false end
+  if memory.pressed_at == obs.tick then wb.log(string.format("strip: %s off the enemy, mana %d%%", why, c.mana * 100)) end
+  return true
+end
+
 -- Known, off cooldown, affordable and not just refused.
 function c.ready(name)
   local s = book[name]
