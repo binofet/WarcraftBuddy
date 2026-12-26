@@ -2908,6 +2908,49 @@ static void test_outdoors() {
   rmdir(dir.c_str());
 }
 
+// A policy sees everything held, also past the record's 64 places.
+static void test_all_items() {
+  using namespace brain;
+  std::string dir = "/tmp/wb-selftest-items-" + std::to_string(getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua",
+             "function decide(obs) wb.cast(#obs.items, 'f130000123000001', 1) if #obs.items > 0 then wb.cast(obs.items[#obs.items].entry, 'f130000123000001', 1) end end");
+  int asked = 0;
+  size_t holding = 93;
+  BookView book;
+  book.all_items = [&]() {
+    ++asked;
+    std::vector<ObsItem> all(holding);
+    for (size_t i = 0; i < all.size(); ++i) all[i].guid = 1000 + i, all[i].entry = static_cast<uint32_t>(5000 + i);
+    return all;
+  };
+  struct Sink : ActionSink {
+    std::vector<uint32_t> said;
+    uint64_t act(const Action& a, std::string*) override { return said.push_back(a.spell), said.size(); }
+  } sink;
+  BrainContext context{nullptr, dir, "Tester", 7};
+  context.book = &book;
+  std::string error;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  auto o = std::make_unique<Observation>();
+  auto fill = [&](size_t n) {
+    for (size_t i = 0; i < static_cast<size_t>(kItemSlots); ++i)
+      o->items[i].guid = i < n ? 1000 + i : 0, o->items[i].entry = static_cast<uint32_t>(5000 + i);
+  };
+  fill(64);
+  if (lua) lua->decide(*o, sink);
+  CHECK(asked == 1 && sink.said == (std::vector<uint32_t>{93, 5092}));
+  sink.said.clear(), fill(63);   // Not full: the record is all there is, and nobody is asked.
+  if (lua) lua->decide(*o, sink);
+  CHECK(asked == 1 && sink.said == (std::vector<uint32_t>{63, 5062}));
+  sink.said.clear(), fill(64), holding = 64;
+  if (lua) lua->decide(*o, sink);
+  CHECK(sink.said == (std::vector<uint32_t>{64, 5063}));
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
 // The server's line of sight over its own vmaps, between the heights it uses. Needs the
 // realm's data: vmaps/ beside the mmaps WB_NAV_DIR names, and WB_DBC_DIR.
 static void test_sight() {
@@ -3482,6 +3525,7 @@ int main() {
   test_advice();
   test_nav();
   test_outdoors();
+  test_all_items();
   test_sight();
   test_example_policies_compile();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
