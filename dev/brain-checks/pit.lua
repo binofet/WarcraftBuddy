@@ -18,7 +18,7 @@ wb = setmetatable({
   player_name = function(g) local c = by_guid(g) return c and c.name end,
   move_to = function(x, y) me.goal = { x = x, y = y } end, stop = function() me.goal = nil end,
   stop_attack = function() me.stopped = true end, leave_party = function() me.party = {} end,
-  emote = function(e) me.emote = e return true end, face = function() end, log = function() end,
+  emote = function(e) me.emote = e return true end, face = function() end, log = function() end, blows = function() return me.hits or {} end,
   spellbook = function() return { { id = 1, name = "Flash Heal" }, { id = 2, name = "Renew" }, { id = 3, name = "Smite" }, { id = 4, name = "Penance" } } end,
   spell = function(id) return ({ { effects = { 10, 0, 0 }, auras = { 0, 0, 0 } }, { effects = { 6, 0, 0 }, auras = { 8, 0, 0 } }, { effects = { 2, 0, 0 }, auras = { 0, 0, 0 } }, { effects = { 3, 0, 0 }, auras = { 0, 0, 0 } } })[id] end,
 }, { __index = function() return nil end })
@@ -35,11 +35,13 @@ local combat = {
     me.goal = nil
     foe.health = foe.health - me.arm
     if foe.health <= 0 then foe.dead, foe.fell, foe.goal = true, now, nil end
+    foe.hits = { { by = me.guid, to = foe.guid, kind = "melee", landed = true, amount = me.arm, age = 0 } }
   end,
 }
 local inc = { combat = combat }
 function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/" .. n .. ".lua"))() end return inc[n] end
 local pit = include("world/pit")
+local referee = include("world/referee")
 
 local function crowd(n, arms)
   all, boards.pit, boards.pitmen = {}, {}, {}
@@ -60,12 +62,13 @@ local function run(ticks)
     now = now + 0.25
     for i, c in ipairs(all) do
       me, memory = c, c.memory
+      if c.whistle then referee.step({ tick = math.floor(now * 4), time = now }) end
       if c.goal and not c.dead then
         local d = dist(c, c.goal)
         if d <= 1.75 then c.x, c.y, c.goal = c.goal.x, c.goal.y, nil
         else c.x, c.y = c.x + (c.goal.x - c.x) / d * 1.75, c.y + (c.goal.y - c.y) / d * 1.75 end
       end
-      if c.listed then
+      if c.listed and not c.silent then
         local units = {}
         for _, o in ipairs(all) do
           if o ~= c then units[#units + 1] = { guid = o.guid, is_player = true, hostile = marked or o.side ~= c.side, ffa = marked, dead = o.dead, x = o.x, y = o.y, distance = dist(o, c) } end
@@ -133,8 +136,36 @@ expect(cool[1] and cool[2] and cool[4] and cool[1] > tick and not cool[3], "two 
 expect(cool[1] and cool[1] - tick <= 4, "and held for a second only", cool[1])
 expect(dist(all[1], MID) <= pit.radius(2) + 2 and dist(all[2], MID) <= pit.radius(2) + 2, "both inside the small ring", dist(all[1], MID))
 
+-- The referee: the last but one of the crowd, off the list.
+crowd(6)
+local ref = all[7]
+ref.whistle = true
+me, memory = ref, ref.memory
+local list = {}
+for i = 1, 6 do list[i] = all[i].name all[i].bell = now + 40 end
+all[6].silent = true                                       -- never comes
+referee.call({ time = now, tick = 0 }, { id = "ref", names = list, wait = 40 })
+run(4 * 41)
+expect(boards.pit.f7.gone[1] == "F6" and #boards.pit.f7.gone == 1, "who is not at the bell is out by the referee's word", #boards.pit.f7.gone)
+all[5].silent = true                                       -- a client lost in the middle of it
+run(4 * 240)
+me, memory = ref, ref.memory
+local res = referee.result()
+expect(res and res.winner and #res.falls == 5 and res.of == 6, "the referee has a winner and five falls of six", res and #res.falls)
+local named, alive = 0, 0
+for _, f in ipairs(res and res.falls or {}) do if f.by and string.match(f.by, "^f%d$") then named = named + 1 end end
+for i = 1, 4 do if not all[i].dead then alive = alive + 1 end end
+expect(named >= 3 and alive == 1, "each who was felled says by whom", named .. " " .. alive)
+expect(res and state(tonumber(string.sub(res.winner, 2))) == "won", "the winner is the one who says so too", res and res.winner)
+referee.stop()
+run(8)
+expect(all[1].busy == false and referee.result() == nil, "stopped: all free", "")
+
+crowd(3, { 0, 0, 0 })
+call("five", 3, 30)
+run(4 * 40)
 all[1].memory.pit = { old = true }
 run(4)
-expect(type(all[1].memory.pit) == "table" and all[1].memory.pit.id == "four" and state(1) == "in", "memory of another shape: begun afresh, still in", state(1))
+expect(type(all[1].memory.pit) == "table" and all[1].memory.pit.id == "five" and state(1) == "in", "memory of another shape: begun afresh, still in", state(1))
 
 if bad > 0 then error(bad .. " wrong") end

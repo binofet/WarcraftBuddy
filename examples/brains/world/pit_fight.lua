@@ -5,12 +5,14 @@
 --   wb ctl <name> brain input stop                                          -- to the same one: over for all
 memory = memory or {}
 local pit = include("world/pit")
+local referee = include("world/referee")
 local hangout = include("world/hangout")
 local emotes = include("emotes")
-local clock
+local now
 
 function decide(obs)
-  clock = obs.time
+  now = obs
+  referee.step(obs)
   if pit.step(obs) then hangout.leave() return end
   emotes.tick(obs)
   hangout.step(obs)
@@ -20,10 +22,9 @@ function on_message() end
 
 function on_input(text)
   local id, wait, list = string.match(text, "^round (%S+) (%d+) (.+)$")
-  if id and clock then
+  if id and now then
     local names = {}
     for name in string.gmatch(list, "%S+") do names[#names + 1] = name end
-    wb.post("pit", { id = id, names = names, bell = clock + tonumber(wait) })
-    wb.log("pit: called " .. id .. " for " .. #names)
-  elseif text == "stop" then wb.post("pit", nil) end
+    referee.call(now, { id = id, names = names, wait = tonumber(wait) })
+  elseif text == "stop" then referee.stop() end
 end

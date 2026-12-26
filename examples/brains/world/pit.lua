@@ -8,7 +8,8 @@
 -- A round is a note on the board "pit", put up by whoever calls it (a referee, or `on_input` of world/pit_fight.lua):
 --   { id = "steel", names = { "Saldor", ... }, bell = obs.time when it starts, gone = { names that are out by the caller's word } }
 -- Taken down, the round is over for all at once: that is the word to stop. Everybody on the list keeps a note of its own on
--- the board "pitmen": { round = id, state = "ready" | "in" | "out" | "won", at = time }.
+-- the board "pitmen": { round = id, state = "ready" | "in" | "out" | "won", at = time, seen = time, by = name of who felled it },
+-- written anew every second while it is in, so that a client that is gone can be told from one that fights (referee.lua).
 --
 -- The server makes two of one side enemies only where the ground is free for all and both of us carry its mark, and not in one
 -- party (Player::UpdateArea, Unit::_IsValidAttackTarget). obs.ffa says we carry it; without it no blow is struck.
@@ -37,11 +38,28 @@ local function call()
   return nil
 end
 
+local names = {}          -- guid -> name: the server tells it once
+local function name_of(u)
+  if not names[u.guid] then names[u.guid] = u.name or wb.player_name(u.guid) end
+  return names[u.guid] and low(names[u.guid])
+end
+
+-- Whose blow was the last to land on us, by name; nil when the server told us of none.
+local function felled_by(obs)
+  local last
+  for _, b in ipairs(wb.blows and wb.blows(10) or {}) do
+    if b.to == obs.guid and b.landed and b.kind ~= "heal" and b.by and b.by ~= obs.guid then last = b.by end      -- oldest first
+  end
+  return last and name_of({ guid = last })
+end
+
 local function note(p, obs, state)
-  if p.state == state then return end
-  p.state = state
-  wb.post("pitmen", { round = p.id, state = state, at = obs.time })
-  wb.log("pit: " .. p.id .. ": " .. state)
+  if p.state ~= state then
+    p.state, p.at = state, obs.time
+    if state == "out" and (obs.dead or obs.ghost) then p.by = felled_by(obs) end
+    wb.log("pit: " .. p.id .. ": " .. state .. (p.by and " by " .. p.by or ""))
+  elseif state == "out" or state == "won" or obs.tick % 4 ~= 0 then return end
+  wb.post("pitmen", { round = p.id, state = state, at = p.at or obs.time, seen = obs.time, by = p.by })
 end
 
 function M.standing(r)
@@ -56,12 +74,6 @@ function M.standing(r)
 end
 
 function M.radius(left) return FLOOR * math.min(1, math.sqrt(left / FULL)) end
-
-local names = {}          -- guid -> name: the server tells it once
-local function name_of(u)
-  if not names[u.guid] then names[u.guid] = u.name or wb.player_name(u.guid) end
-  return names[u.guid] and low(names[u.guid])
-end
 
 -- The end, for whatever reason: nothing of ours strikes on.
 local function over(p)
@@ -164,7 +176,7 @@ function M.step(obs)
       if not p then return false end
       -- A load in the middle of a round: what we had written of ourselves stands.
       local was = wb.posted("pitmen", me)
-      if type(was) == "table" and was.round == r.id then p.state = was.state end
+      if type(was) == "table" and was.round == r.id then p.state, p.at, p.by = was.state, was.at, was.by end
       memory.pit = p
     end
     p.bell, p.left = r.bell, M.standing(r)
