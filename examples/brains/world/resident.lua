@@ -224,12 +224,17 @@ local function land(map, y)
   if map ~= 530 then return 0 end
   return y < -9289 and 1 or y < -2771 and 2 or 3
 end
+-- A town that takes us in: our side's, or a neutral one such as Gadgetzan. ours() asks the client, which calls neither a
+-- neutral innkeeper nor an enemy's hostile; the table has each side's towns by the game's own factions, no enemy's.
+local function takes_us(obs, entry)
+  return (town_quests[ALLIANCE_RACE[obs.race] and "alliance" or "horde"] or {})[entry] ~= nil
+end
 local function town_by_quests(obs)
   local best, most
   local unreached = store().unreached or {}
   for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do      -- the nearest first
     local n = quests_at(obs, c.entry)
-    if n > (most or 0) and c.entry ~= TRAP and land(obs.map, c.y) == land(obs.map, obs.y) and not unreached[c.entry] and ours(obs, c.faction, inn_name(c.entry)) then best, most = c, n end
+    if n > (most or 0) and c.entry ~= TRAP and land(obs.map, c.y) == land(obs.map, obs.y) and not unreached[c.entry] then best, most = c, n end
   end
   return best, most
 end
@@ -318,7 +323,7 @@ local function town(obs)
   if s.inn and s.inn_checked ~= CHECK and obs.race and not obs.dead and not obs.ghost and obs.map == s.inn.map then
     s.inn_checked = CHECK
     local why
-    if not ours(obs, s.inn.faction, s.inn.name) then
+    if not ours(obs, s.inn.faction, s.inn.name) and not (came_later() and takes_us(obs, s.inn.entry)) then
       why = "is the other side's inn"
     elseif came_later() and type(s.inn.moved) ~= "number" and quests_at(obs, s.inn.entry) == 0 and town_by_quests(obs) then
       why = string.format("has no quest for one of %d", obs.level)

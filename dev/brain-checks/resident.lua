@@ -1513,6 +1513,19 @@ do
     expect(got[2] == 2352, "one of the first residents stays, whatever its level", tostring(got[2]))
     expect(got[3] == 2352, "came later, 35: Southshore has quests: it stays", tostring(got[3]))
     expect(got[4] == 7744 and got[5] == 2352, "a first town: the one with the most quests for the level", tostring(got[4]) .. " " .. tostring(got[5]))
+    -- Gadgetzan is nobody's side: the client does not call its innkeeper a friend, and the enemy's neither (26 Dec).
+    put("friendly", function(f) return f == 80 end)
+    put("kept", function() return { resident = { converted = { at = 1 } } } end)
+    local GOBLIN, ISLE = { entry = 7733, x = -7158, y = -3841, z = 9, distance = 9000, faction = 474 }, { entry = 7736, x = -4382, y = 3289, z = 14, distance = 6000, faction = 80 }
+    local ENEMY = { entry = 7737, x = -4460, y = 243, z = 39, distance = 5000, faction = 85 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { ENEMY, ISLE, GOBLIN } or {} end)
+    memory = { resident = { set_out = true } }
+    local function south(n) live(n, 929, 804, function(o) o.map, o.level, o.race = 1, 49, 11 end) return memory.resident.inn and memory.resident.inn.entry end
+    a = south(2)
+    memory.resident.inn_checked, memory.resident.home_done = nil, true
+    local b = south(2)
+    expect(a == 7733 and b == 7733, "a neutral town takes us in, and is kept; the enemy's with more quests is not asked", tostring(a) .. " " .. tostring(b))
+    put("friendly", nil)
     put("kept", function() return {} end)
   end
   memory = mem
