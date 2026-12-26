@@ -22,7 +22,7 @@ expect(g0.bg == t.bg and g0.stretch == t.quest[2] and g0.matches == t.matches[2]
 
 local function life(n, over)
   local l = { population = "lifecycle", life = { guid = guid(n), faction = "horde" },
-              record = { played = 36000, level_from = 10, level = 20, xp_levels = n % 10, quests = n % 10, money = 100 * (n % 10), idle = 0,
+              record = { played = 360000, level_from = 10, level = 20, xp_levels = n % 10, quests = n % 10, money = 100 * (n % 10), idle = 0,
                          deaths = { creature = 10 - n % 10, player = 0 }, matches = { played = 0, won = 0 } } }
   for k, v in pairs(over or {}) do if k == "played" then l.record.played = v else l.life[k] = v end end
   return l
@@ -46,7 +46,7 @@ for h = 1000, 1999 do
   if p[1] == p[2] then twins = true end
 end
 expect(side, "both parents of the heir's own side")
-expect(not young, "none that lived under five hours, none stopped by hand")
+expect(not young, "none that lived under a day, none stopped by hand")
 expect(not twins, "two different parents")
 expect((fits[9] or 0) > 2 * all / 10 and (fits[0] or 0) < all / 40, "the best tenth is chosen more than twice as often, the worst hardly", (fits[9] or 0) .. " " .. (fits[0] or 0) .. " of " .. all)
 expect((fits[9] or 0) < 4 * all / 10, "and nobody takes over", fits[9])
@@ -64,6 +64,12 @@ two[1].record.quests, two[2].record.quests, two[1].record.money, two[2].record.m
 two[1].record.deaths, two[2].record.deaths = { creature = 3 }, { creature = 3 }
 local f = genes.fitness(two)
 expect(math.abs(f[1] - f[2]) < 1e-9, "each is measured among its own levels", f[1] .. " " .. f[2])
+
+-- Twenty deaths in Arathi Basin are no worse than none.
+two[1].record.level_from, two[1].record.level, two[1].record.xp_levels = 34, 36, 2
+two[1].record.deaths, two[1].record.died_at = { creature = 3, player = 20 }, { ["529:9:10"] = 20, ["1:5:5"] = 3 }
+f = genes.fitness(two)
+expect(math.abs(f[1] - f[2]) < 1e-9, "deaths in a battleground do not count against a life", f[1] .. " " .. f[2])
 
 local low, high = {}, {}
 for _, g in ipairs(genes.GENES) do low[g[1]], high[g[1]] = g[3], g[4] end
@@ -91,4 +97,18 @@ expect(m.danger >= 60 and m.danger <= 140 and m.reach >= 1 and m.reach <= 4 and 
 local sum = 0
 for h = 1, 1000 do local u = genes.place(guid(h)) sum = sum + u if u < 0 or u >= 1 then inside = false end end
 expect(inside and sum > 450 and sum < 550, "its place in the range of ages: even from 0 to 1", sum)
+-- A child: its first file, made from two parents.
+lives[9].life.name, lives[9].life.generation = "Goodone", 2
+for n = 1, 40 do lives[n].genes = genes.first(guid(n)) end
+local seen, file, line = 0
+for h = 3000, 3099 do
+  local f, l = genes.child(lives, { guid = guid(h), name = "Newborn", faction = "horde", at = 1000 })
+  local b = f.born
+  if b.guid == guid(h) and b.at == 1000 and #b.parents == 2 and b.parents[1].guid ~= b.parents[2].guid and b.genes.reach and b.lineage == b.parents[1].guid then seen = seen + 1 end
+  if b.parents[1].name == "Goodone" then file, line = b, l end
+end
+expect(seen == 100, "a hundred children: two parents, genes, a line of descent, an hour of birth", seen)
+expect(file and file.generation == 3 and line:find("Newborn, generation 3, born to Goodone and ", 1, true), "one generation after the older of its parents, and a line to read", line)
+none, why = genes.child({}, { guid = guid(1), faction = "horde" })
+expect(none == nil and why, "nobody to be born to: no child", why)
 if bad > 0 then error(bad .. " wrong") end
