@@ -48,7 +48,7 @@ local function run(opt)
     end
     if dist(me, { x = -812, y = -102, z = -31.4 }) > dist(far, { x = -812, y = -102, z = -31.4 }) then far = { x = me.x, y = me.y, z = me.z } end
     local t = 8000 + tick
-    local o = { tick = t, time = t / 4, guid = "0000000000000300", map = 48, x = me.x, y = me.y, z = me.z, facing = 0, health = 900, max_health = 900,
+    local o = { tick = t, time = t / 4, guid = "0000000000000300", map = 48, x = me.x, y = me.y, z = me.z, facing = 0, health = opt.hurt and tick > 30 and me.z < -33.9 and 400 or 900, max_health = 900,
                 power = 900, max_power = 900, power_type = lead and 1 or 0, level = 26, class = lead and 1 or 5, money = 100000, free_slots = 20, items = {}, units = {},
                 party = {}, errands = {}, presses = {}, auras = {}, objects = {}, in_combat = false, moving = to ~= nil, move_remaining = to and 9 or 0, dead = false, ghost = false }
     for _, f in ipairs({ { SERRA, 4830, "Old Serra'kis", opt.boss }, { FISH, 4827, "Deep Pool Threshfin", opt.fish } }) do
@@ -90,6 +90,8 @@ me = run({ name = "Ragdan", ticks = 420 })
 expect(has("nothing came by") and dist(me, { x = -810, y = -106, z = me.z }) < 60, "nobody there: up again after a minute", table.concat(said, " | "))
 run({ name = "Ragdan", ticks = 200, air = 60 })
 expect(has("60 s of breath left"), "short of breath: up", table.concat(said, " | "))
+me, far = run({ name = "Ragdan", ticks = 75, hurt = true })
+expect(has("44% health: back up") and far.y > -160, "under half its health, nothing seen: up", far.y .. " " .. table.concat(said, " | "))
 run({ name = "Ragdan", ticks = 40, mem = { lure = 5 } })
 expect(has("swims in alone (1)"), "memory of another shape: no error", table.concat(said, " | "))
 run({ name = "Ragdan", ticks = 40, mem = { lure = { stop = 5, run = 1, tries = 8, since = 8000 } } })
