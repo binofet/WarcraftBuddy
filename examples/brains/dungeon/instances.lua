@@ -643,6 +643,31 @@ M.instances.bf = {
   },
 }
 
+-- The Slave Pens (map 547), in the Coilfang Reservoir under Zangarmarsh: in
+-- by area trigger 4365, out by 4379. The door is in a cave reached only
+-- through the lake, so a party is placed before it; it leaves by the
+-- hearthstone (from Quagmirran no way on foot leads back) and stays bound
+-- where it was, by its own shops.
+-- By the walking map: 729 yards to Mennu. From him down to the water at
+-- -66 -325, then a swim of 110 yards to the shore at -87 -438, the surface
+-- clear all the way; from there 106 yards to Rokmar, and 560 on to the
+-- walkway above Quagmirran. He lies in a pit 27 yards under it, and how one
+-- gets down to him the maps do not say: the first run will show it.
+-- From the published spawns; not yet run by one of ours.
+M.instances.slave = {
+  levels = { 62, 65 },
+  name = "The Slave Pens", map = 547,
+  outside = { map = 530, door = { x = 744.0, y = 7012.0, z = -72.5 }, meet = { x = 719.5, y = 6999.3, z = -73.1 }, unchecked = true,
+              cut_off = "the door is in a cave under the lake, reached only by diving" },
+  exit = { x = 120.4, y = -142.0, z = -0.5 },
+  hearth_out = { above = -1000 },
+  stops = {
+    { boss = 17941, name = "Mennu the Betrayer", x = 49.5, y = -380.2, z = 3.0 },
+    { boss = 17991, name = "Rokmar the Crackler", x = 18.3, y = -448.4, z = 3.1 },
+    { boss = 17942, name = "Quagmirran", x = -281.1, y = -667.1, z = 9.4 },
+  },
+}
+
 -- The first member leads and tanks. `escort`: the others run dungeon/escort.lua
 -- and say nothing over the bus; their party frames stand in for it. `once`:
 -- one run and stop at the end, no reset (a player's own saved instance).
