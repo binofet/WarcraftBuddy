@@ -68,6 +68,23 @@ for t = 1402, 1001 + 4 * 190 do tick(t) end
 expect(has("standing still 3 minutes: what was kept for the way") , "3 minutes: what was kept dropped, said", table.concat(said, " | "))
 for t = 1762, 1001 + 4 * 370 do tick(t) end
 expect(has("standing still 6 minutes at -4900 -950 501 map 0") and has("PLACE US"), "6 minutes: PLACE US", table.concat(said, " | "))
+-- The order to the leader alone: the others hear the dungeon at its next
+-- tick, and every ten seconds after (Maldan's five, 2026-12-26 02:37:20).
+do
+  local function heard(key) local n = 0 for _, w in ipairs(told) do if w == "degmir:in " .. key then n = n + 1 end end return n end
+  memory.in_told, told = "x", {}   -- of another shape: no error
+  tick(2501)
+  expect(heard("stocks") == 1, "the dungeon said to the others", table.concat(told, " | "))
+  told = {}
+  for t = 2502, 2540 do tick(t) end
+  expect(heard("stocks") == 0, "not again within ten seconds", table.concat(told, " | "))
+  tick(2541) tick(2542)
+  expect(heard("stocks") == 1, "ten seconds later: again", table.concat(told, " | "))
+  told = {}
+  on_input("instance gnomer") tick(2543)
+  expect(heard("gnomer") == 1, "another ordered: said at the next tick", table.concat(told, " | "))
+  on_input("instance stocks")
+end
 -- Told to rest: no alarm.
 said = {}
 memory.still = nil
