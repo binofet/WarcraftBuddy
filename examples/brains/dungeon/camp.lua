@@ -697,7 +697,7 @@ end
 
 -- What we lack to begin a run (Thrall, 2026-12-25 01:02, after two fives
 -- went in unshopped behind a restart and one came out again for arrows):
--- "a" a ranged weapon worn and under two stacks of ammunition for it; "b" a
+-- "a" a ranged weapon worn and under 1,000 rounds of ammunition for it (400 until 2026-12-26: Durtok, 495 before Gnomeregan); "b" a
 -- worn piece under a fifth of its durability; "r" fewer than four free slots;
 -- "t" a level past our last training; "v" no spell to raise the dead, of a class that has one; "h" a hunter with no pet (not shopped
 -- for, see below). "-" with none. Said in "hi"; the
@@ -705,7 +705,7 @@ end
 function M.start_lacks(obs)
   local s = ""
   local sub = ammo_kind(obs)
-  if sub and ammo_left(obs, sub) < 400 then s = s .. "a" end
+  if sub and ammo_left(obs, sub) < 1000 then s = s .. "a" end   -- a run takes 1,700
   for _, item in ipairs(holdings(obs)) do
     if item.worn and (item.max_durability or 0) > 0 and (item.durability or item.max_durability) < item.max_durability * 0.2 then s = s .. "b" break end
   end
@@ -1074,6 +1074,9 @@ function M.draw(obs)
     return true
   end
   t.n = t.n + 1
+  -- Another dungeon named while we buy: water for that one. (Maltok,
+  -- 2026-12-26 02:34: 262 bought for Blackrock Depths, bound for Stratholme.)
+  if t.need.kind == "d" and M.run_drinks then t.need.want = math.min(t.need.want, M.run_drinks * 2) end
   if t.n > 24 + (M.run_drinks or 40) or obs.free_slots == 0 or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
   if t.need.kind == "d" and no_room(obs, t.need.have(obs)) then return done() end
   if t.need.keep and (obs.money or 0) < t.need.keep and t.need.have(obs) >= (t.need.enough or 0) then return done() end

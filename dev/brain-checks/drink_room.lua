@@ -17,12 +17,13 @@ wb = setmetatable({ name = "Hoxtok", log = none, kept = function() return nil en
     if held % 20 == 0 then if free == 0 then return false end free = free - 1 end
     held = held + 5 return true
   end }, { __index = function() return none end })
-local function shop(raider, slots, had)
+local function shop(raider, slots, had, other)
   for k in pairs(inc) do inc[k] = nil end
   memory = {}
   local camp = include("camp")
   camp.keep_all, camp.run_drinks, free, held = raider, 130, slots, had
   for t = 1000, 1200 do
+    if other and held >= 50 then camp.run_drinks = other end
     local items, n = {}, held
     while n > 0 do items[#items + 1] = { guid = "d" .. #items, entry = DEW, slot = #items, bag = 0, worn = false, count = math.min(n, 20), use_spell = 1137, required_level = 45 } n = n - 20 end
     wb.items = function() return items end
@@ -42,4 +43,6 @@ f, h = shop(nil, 10, 0)
 expect(f == 3 and h == 130, "a party of our own: a run's worth first", f .. " free, " .. h)
 f, h = shop(nil, 30, 0)
 expect(h == 260, "with room: twice a run's worth, as before", f .. " free, " .. h)
+f, h = shop(nil, 30, 0, 80)
+expect(h == 160, "a shorter dungeon named while buying: twice a run of that one", f .. " free, " .. h)
 if bad > 0 then error("failed: " .. bad) end

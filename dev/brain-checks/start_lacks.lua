@@ -18,10 +18,10 @@ memory = {}
 local camp = include("camp")
 local function obs(free) return { tick = 100, time = 25, level = 21, class = 3, money = 0, free_slots = free, items = ITEMS, auras = {}, units = {}, party = {} } end
 local function bow() return { entry = 2504, worn = true, slot = 17, count = 1, durability = 40, max_durability = 50 } end
-ITEMS = { bow(), { entry = 2515, count = 200 }, { entry = 2515, count = 199 } }
-expect(camp.start_lacks(obs(10)) == "a", "a bow worn and 399 arrows: a", camp.start_lacks(obs(10)))
-ITEMS = { bow(), { entry = 2515, count = 200 }, { entry = 2515, count = 200 } }
-expect(camp.start_lacks(obs(10)) == "-", "400 arrows, gear sound, ten slots free: nothing", camp.start_lacks(obs(10)))
+ITEMS = { bow(), { entry = 2515, count = 800 }, { entry = 2515, count = 199 } }
+expect(camp.start_lacks(obs(10)) == "a", "a bow worn and 999 arrows: a", camp.start_lacks(obs(10)))
+ITEMS = { bow(), { entry = 2515, count = 800 }, { entry = 2515, count = 200 } }
+expect(camp.start_lacks(obs(10)) == "-", "1,000 arrows, gear sound, ten slots free: nothing", camp.start_lacks(obs(10)))
 ITEMS = { { entry = 100, worn = true, slot = 5, count = 1, durability = 19, max_durability = 100 } }
 expect(camp.start_lacks(obs(10)) == "b", "a worn piece at 19 of 100: b", camp.start_lacks(obs(10)))
 ITEMS = { { entry = 100, worn = true, slot = 5, count = 1, durability = 20, max_durability = 100 } }
