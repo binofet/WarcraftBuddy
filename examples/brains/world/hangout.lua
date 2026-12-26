@@ -662,16 +662,25 @@ function M.step(obs)
     return true
   end
   if job then
-    if job.kind == "beside" then beside(obs, s, job) else go(obs, s, job) end
+    if job.kind == "beside" then beside(obs, s, job) return true end
+    -- Asked while on the way alone: along with them instead.
+    local come = s.walk and not s.walk.posted and (tick + s.phase) % THINK == 0 and asked(obs, s)
+    if come then
+      walk_ends(s)
+      s.job = come
+    else go(obs, s, job) end
     return true
   end
   if s.walk then
     s.job = leg(obs, s)
     if s.job then return true end
     walk_ends(s)
+    s.walked = true                                                  -- a place to rest first, then perhaps another
   end
   if s.rest and tick < s.rest and s.rest - tick <= 400 then return false end
-  if s.at and roll(obs, s) < P.walk.share then s.job = set_out(obs, s, base)
+  local walked = s.walked
+  s.walked = nil
+  if s.at and not walked and roll(obs, s) < P.walk.share then s.job = set_out(obs, s, base)
   elseif s.at and roll(obs, s) < P.strolls then s.job = stroll(obs, s) end
   s.job = s.job or choose(obs, s, base)
   if not s.job then s.rest = tick + 80 end

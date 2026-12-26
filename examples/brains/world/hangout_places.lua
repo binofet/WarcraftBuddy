@@ -26,7 +26,7 @@ return {
   -- stop at each to look about, then on. Sights are the banks, auction houses and inns, objects with one
   -- of these words in their names, and what is listed below.
   walk = {
-    share = 0.5,                   -- how often a change of place is such a walk
+    share = 0.7,                   -- how often a change of place is such a walk; after one, a rest
     alone = 0.35, two = 0.4,       -- how many go alone, and in twos; the rest in threes
     range = 350,                   -- yards about the place we hang out in
     leg = { 30, 350 },             -- yards from one sight to the next
