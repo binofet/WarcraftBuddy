@@ -8,12 +8,13 @@ function include(n)
 end
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local said, used, moves
+local left = function() return 0 end
 local none = function() end
 local NAMES = { "Ouldan", "Oulmir", "Oultok", "Oulsyn", "Oulbel" }
 local function start(i)
   said, used, moves = {}, 0, {}
   for k in pairs(inc) do inc[k] = nil end
-  wb = setmetatable({ name = NAMES[i], log = function(t) said[#said + 1] = t end, use_item = function(g) if g == "stone" then used = used + 1 end return true end,
+  wb = setmetatable({ name = NAMES[i], log = function(t) said[#said + 1] = t end, cooldown = function(id) return id == 8690 and left() or 0 end, use_item = function(g) if g == "stone" then used = used + 1 end return true end,
     move_to = function(x, y) moves[#moves + 1] = { x = x, y = y } return true end, approach = function() return true end, skills = function() return {} end,
     kept = function() return {} end, keep = function() return true end, home = function() return 530, -707, 2736, 95 end,
     path = function() return { partial = false, length = 20, points = {} } end,
@@ -51,6 +52,14 @@ inside("leave", 719.5, 6999.3)
 expect(used > 0, "his word is to leave: out by the stone, as before", used .. " " .. table.concat(said, " | "))
 inside("travel", -707, 2736)
 expect(used > 0, "he is in the town: out by the stone, as before", used .. " " .. table.concat(said, " | "))
+-- The stone's hour not over: walked meanwhile, no press wasted; ready, it is used (dg5h, 2026-12-26 07:34:37).
+left = function() return 1200 end
+inside("leave", 719.5, 6999.3)
+expect(used == 0 and has("ready in 20 minutes") and has("to the door at 120"), "the stone not ready: no press, the walk", used .. " " .. table.concat(said, " | "))
+left = function() return memory.now and memory.now < 300 and 1200 or 0 end
+inside("leave", 719.5, 6999.3)
+expect(used > 0, "ready on the way: used then", used .. " " .. table.concat(said, " | "))
+left = function() return 0 end
 -- The leader at the door, all others inside or all at the door; the hunter without a pet.
 local function door(map)
   start(1)
