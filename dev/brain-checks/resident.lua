@@ -1527,6 +1527,25 @@ do
     expect(got[1] == 7744, "came later, 49, in Southshore: not a quest there, so Aerie Peak", tostring(got[1]))
     expect(got[2] == 2352, "one of the first residents stays, whatever its level", tostring(got[2]))
     expect(got[3] == 2352, "came later, 35: Southshore has quests: it stays", tostring(got[3]))
+    -- Forty-five: Southshore four by the data, Aerie Peak twelve. It goes only after a whole stretch of questing with none done.
+    local function stretches(kind, done_after)
+      lives(45, true)
+      local first, rec, seen = memory.resident.inn.entry, { quests = 3 }, {}
+      memory.lineage = { rec = { record = rec } }
+      for n = 1, 3 do
+        if n == 3 then rec.quests = done_after end
+        memory.resident.days = { n = n, kind = kind, since = 0, till = 1e9, want = 1, matches = 0, asked = 0 }
+        live(1, -1081, -398, function(o) o.map, o.level, o.race = 0, 45, 1 end)      -- one tick: with no battleground days.lua goes over to questing at once
+        seen[n] = memory.resident.inn and memory.resident.inn.entry
+      end
+      return first, seen[2], seen[3]
+    end
+    local a, b, c = stretches("quest", 3)
+    expect(a == 2352 and b == 2352 and c == 7744, "a whole stretch and no quest done, more elsewhere: there", tostring(b) .. " " .. tostring(c))
+    a, b, c = stretches("quest", 4)
+    expect(c == 2352, "one done: it stays", tostring(c))
+    a, b, c = stretches("bg", 3)
+    expect(c == 2352, "a stretch of battlegrounds says nothing of the town", tostring(c))
     expect(got[4] == 7744 and got[5] == 2352, "a first town: the one with the most quests for the level", tostring(got[4]) .. " " .. tostring(got[5]))
     -- Gadgetzan is nobody's side: the client does not call its innkeeper a friend, and the enemy's neither (26 Dec).
     put("friendly", function(f) return f == 80 end)
