@@ -40,6 +40,18 @@ M.OPEN = {
   -- of 18 to 20 stand on the last 500 yd to him, so they meet north of the gate.
   [256] = { target = 1210, name = "Chok'sul", side = "alliance", low = 18, high = 25, players = 3,
             at = { map = 0, x = -4758, y = -4189.1, z = 303.4 }, meet = { map = 0, x = -4804, y = -3711, z = 315 } },
+  -- Tharil'zun, elite 24, on the west side of Stonewatch in Redridge: orcs of 20
+  -- to 22 on the last 200 yd, up out of the empty valley west of it, 300 yd to
+  -- him. Four at least: 11 of ours, of 22 to 30, died 13 times in fights with him,
+  -- nearly always with his orcs in it (logs to 25 Dec). Not Gath'Ilzogg (169)
+  -- yet: up in the keep, with some twenty orcs within 25 yd of him.
+  [19] = { target = 486, name = "Tharil'zun", side = "alliance", low = 22, high = 28, players = 4,
+           at = { map = 0, x = -9442.2, y = -3074.3, z = 136.7 }, meet = { map = 0, x = -9602, y = -2953, z = 66.6 } },
+  -- Kel'gash the Wicked, elite 20, on a platform in Zeb'Nowa in the Ghostlands:
+  -- trolls of 17 and 18 about it, two of them right under him, 13 yd lower. They
+  -- meet north of the camp, 340 yd of way from him. Few of the Horde are there yet.
+  [9215] = { target = 16358, name = "Kel'gash the Wicked", side = "horde", low = 18, high = 23, players = 3,
+             at = { map = 530, x = 6518.6, y = -7437.8, z = 86.2 }, meet = { map = 530, x = 6551.1, y = -7186, z = 75.2 } },
 }
 
 local LOOK, FRESH = 480, 300          -- ticks between looks at a board; seconds a post counts
@@ -185,6 +197,7 @@ end
 local function read(obs, c, id)
   local w, all = M.OPEN[id], {}
   c.since[id] = c.since[id] or obs.time
+  if c.posted and c.posted ~= id then take_down(c) end
   wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = w.side })
   c.posted = id
   local first, sound = true, role(obs.class) ~= "other"

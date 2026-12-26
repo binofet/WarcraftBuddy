@@ -41,9 +41,9 @@ end
 local function world() all, order, boards, foes, t, clock = {}, {}, {}, {}, 1000, 5000 end
 local function foe(entry, x, y, health, level) foes[#foes + 1] = { guid = "f" .. #foes + 1, entry = entry, x = x, y = y, z = 303, health = health, max_health = health, level = level, hostile = true, unit_flags = 0 } return foes[#foes] end
 local function look(c)
-  local o = { tick = t, time = clock, map = 0, x = c.x, y = c.y, z = c.z, level = c.level, class = c.class, race = 1, guid = c.guid, health = c.health, max_health = 100, power_type = 1,
+  local o = { tick = t, time = clock, map = c.map or 0, x = c.x, y = c.y, z = c.z, level = c.level, class = c.class, race = c.race or 1, guid = c.guid, health = c.health, max_health = 100, power_type = 1,
               dead = c.dead or false, ghost = false, in_combat = false, free_slots = 5, auras = {}, moving = c.to ~= nil, party = {}, units = {}, quests = {} }
-  if c.holds then o.quests[1] = { id = 256, complete = c.done or false } end
+  if c.holds then o.quests[1] = { id = c.quest or 256, complete = c.done or false } end
   for _, m in ipairs(c.group or {}) do
     if m ~= c then
       local d = flat(m, c)
@@ -183,6 +183,34 @@ for _, how in ipairs({ "word", "none" }) do
   expect(how ~= "word" or n < 2500, "and at once, when it says so", n)
   expect(not gone.group, "and it is out of the group", say(gone))
 end
+
+-- Tharil'zun: four at least, whoever is among them; and a post for another quest comes down.
+world()
+ann, bob, cid = add("Ann", 5, 24, -9500, -2700), add("Bob", 1, 23, -9600, -2700), add("Cid", 8, 24, -9400, -2600)
+for _, c in ipairs({ ann, bob, cid }) do c.quest = 19 end
+run(1500)
+expect(off() and boards.company19 and boards.company19.ann, "three for Tharil'zun, with healer and tank: a fourth is waited for", say(ann))
+dot = add("Dot", 3, 25, -9500, -2500) dot.quest = 19
+run(1200, function() return ann.memory.company.co ~= nil end)
+expect(ann.memory.company.co and ann.memory.company.co.quest == 19, "with the fourth they go", say(ann))
+world()
+ann = add("Ann", 5, 22, -5000, -3300)
+run(600)
+expect(boards.company256.ann, "one alone: posted")
+ann.quest, ann.x, ann.y = 19, -9500, -2700
+run(600)
+expect(boards.company19.ann and not boards.company256.ann, "its quest another: one post, not two")
+
+-- The Horde's: Kel'gash.
+world()
+ann, bob, cid = add("Ann", 5, 20, 6551, -7000), add("Bob", 1, 20, 6500, -7000), add("Cid", 8, 20, 6600, -7000)
+for _, c in ipairs({ ann, bob, cid }) do c.quest, c.map, c.race = 9215, 530, 10 end
+run(1200, function() return ann.memory.company.co ~= nil end)
+expect(ann.memory.company.co and ann.memory.company.co.quest == 9215, "three blood elves for Kel'gash: called", say(ann))
+world()
+ann = add("Ann", 5, 20, 6551, -7000) ann.quest, ann.map = 9215, 530
+run(600)
+expect(not (boards.company9215 and boards.company9215.ann), "Kel'gash is the Horde's: no post by one of the Alliance")
 
 -- A post of long ago counts for nothing; a memory of another shape is no company.
 world()
