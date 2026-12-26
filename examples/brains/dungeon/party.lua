@@ -774,6 +774,7 @@ function go(obs, place, why)
     end
   end
   if no_way_on_foot(obs, place, why) then return end
+  if here and obs.map == here.map and include("afloat").step(obs, place, say) then return end
   local ok, why = wb.move_to(place.x, place.y, place.z)
   if not ok and why and string.find(why, "no path", 1, true) then
     local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
