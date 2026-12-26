@@ -39,7 +39,7 @@ local function run(class_id, kit, how)
   for t = 1, how.ticks or 8 do
     local d = (how.d or 15) + (how.away or 0) * t
     local foe = { guid = "foe", hostile = true, dead = false, health = 600, max_health = 1000, x = d, y = (how.side or 0) * t, z = 0, distance = d, bearing = 0,
-                  targeting_me = not how.away, target = "me", moving = how.away ~= nil or how.side ~= nil, is_player = not how.creature, level = 60 }
+                  targeting_me = not how.away, target = "me", moving = how.away ~= nil or how.side ~= nil, is_player = not how.creature, level = 60, reach = how.reach }
     class.fight({ guid = "me", class = class_id, tick = t, time = t / 4, level = 60, health = 900, max_health = 1000, dead = how.dead or false,
                   power = 500, max_power = 1000, power_type = how.rage and 1 or 0, base_mana = 1000, x = 0, y = 0, z = 0, in_combat = true, move_remaining = how.route and t <= how.route and 12 or 0,
                   attack_target = "foe", units = how.friends and (type(how.friends) == "function" and how.friends(t, foe) or { foe, how.friends[1], how.friends[2] }) or { foe },
@@ -121,4 +121,17 @@ local function two(t, foe)
 end
 p = run(7, { "Lesser Healing Wave" }, { casts = { ["Lesser Healing Wave"] = 1.5 }, friends = two, show_on = true, ticks = 8 })
 expect(p:find("@near", 1, true) and not p:find("@far", 1, true), "the worse hurt riding off at the edge, one hurt near: heal the near one", p)
+-- One we keep out of the reach of (dungeon/aloof.lua): both bodies count, as
+-- the server counts them. (Broggok, dg5a, 2026-12-26 04:16:54.)
+local OUT = function() return { aloof = { guid = "foe", out = true, back = 0 } } end
+p = run(8, { "Frostbolt" }, { creature = true, d = 32, reach = 2.2, walks = true, memory = OUT() })
+expect(p:find("Frostbolt", 1, true) and not p:find("approach", 1, true), "32 yards from one we keep off, his girth 2.2: cast from there", p)
+p = run(8, { "Frostbolt" }, { creature = true, d = 36, reach = 2.2, walks = true, memory = OUT() })
+expect(p:find("approach", 1, true) and not p:find("Frostbolt", 1, true), "36 yards: nearer first", p)
+p = run(8, { "Frostbolt" }, { creature = true, d = 32, reach = 2.2, walks = true })
+expect(p:find("approach", 1, true) and not p:find("Frostbolt", 1, true), "any other at 32 yards: nearer first, as before", p)
+p = run(8, { "Frostbolt" }, { creature = true, d = 32, reach = 2.2, walks = true, memory = { aloof = "x" } })
+expect(p:find("approach", 1, true), "memory of another shape: as before", p)
+p = run(8, { "Frostbolt" }, { creature = true, d = 32, walks = true, memory = OUT() })
+expect(p:find("approach", 1, true), "its girth not known: as before", p)
 if bad > 0 then error("failed: " .. bad) end
