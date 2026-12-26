@@ -123,8 +123,13 @@ scene({ healer = true, who = "Degmir", off = 1435, ticks = 900 })
 expect(not told_has("degdan: release"), "under four minutes of it: no word", table.concat(told, " | "))
 scene({ healer = true, who = "Degmir", off = 140, ticks = 1100 })
 expect(not told_has("degdan: release"), "dead 140 yards off: no word, the raiser goes", table.concat(told, " | "))
--- The same inside the dungeon (dg5h, the Blood Furnace, 2026-12-25 18:52:44: 457 yards in, four well at the door).
 local IN = include("instances").instances.smarm.map
+-- Inside, just beyond the sixty yards the raise looks (dg4h, Blackfathom, 2026-12-26 07:27:59: 71 yards, more than five minutes).
+scene({ healer = true, who = "Degmir", map = IN, off = 71, ticks = 300 })
+expect(told_has("degdan: release"), "inside, dead 71 yards off, a minute: told to release", table.concat(said, " | "))
+scene({ healer = true, who = "Degmir", map = IN, off = 50, ticks = 300 })
+expect(not told_has("degdan: release"), "inside, dead 50 yards off: the raise's own, no word", table.concat(told, " | "))
+-- The same inside the dungeon (dg5h, the Blood Furnace, 2026-12-25 18:52:44: 457 yards in, four well at the door).
 scene({ healer = true, who = "Degmir", map = IN, off = 457, ticks = 300 })
 n = 0
 for _, t in ipairs(told) do if t == "degdan: release" then n = n + 1 end end
