@@ -1013,11 +1013,20 @@ function c.dot(name, unit)
   return true
 end
 
--- Stops an enemy's cast with the first of the named spells that can.
+-- Stops an enemy's cast with the first of the named spells that can: one that
+-- mends another first, and while such a one is in the fight none but its
+-- (menders.lua).
 function c.interrupt(...)
   local who
+  local menders = include("menders")
   for _, unit in ipairs(obs.units) do
-    if unit.hostile and not unit.dead and unit.casting_spell and (unit.cast_remaining or 0) > 0.3 and
+    menders.see(unit)
+    if menders.casting(unit) and unit.cast_remaining > 0.3 and (not who or unit.distance < who.distance) then who = unit end
+  end
+  if not who and menders.about(obs) then return false end
+  local mending = who ~= nil
+  for _, unit in ipairs(obs.units) do
+    if not mending and unit.hostile and not unit.dead and unit.casting_spell and (unit.cast_remaining or 0) > 0.3 and
        (not who or unit.distance < who.distance) then
       who = unit
     end
