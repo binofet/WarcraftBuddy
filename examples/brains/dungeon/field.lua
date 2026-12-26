@@ -104,7 +104,14 @@ end
 -- trigger, aura 23, and the spell it sets off does damage within 3 to 15
 -- yards). From the spells' own facts, no creature named. The nearest such
 -- within twelve yards of its reach, and { reach, name }; nil with none.
-local SPIN = {}   -- by aura spell: false, or { reach, name }
+local SPIN = {}   -- by aura spell: false, or { reach, name, takes }
+-- Seconds between two strikes, where the client gives no `periods` of a spell:
+-- the game's own data for those our logs have met (Fire Shields, Radiation,
+-- Disease Cloud). Any other is taken to strike each second, as most do.
+local EVERY = { [134] = 3, [184] = 3, [2601] = 3, [2602] = 3, [11350] = 3, [18968] = 3, [32749] = 3, [32751] = 3, [9769] = 3, [9798] = 3, [12627] = 3 }
+-- One without an end lasts as long as the fight: 95 of 100 of our 18,744
+-- fights to 2026-12-26 were over in this many seconds.
+local FIGHT = 60
 local function spin_of(spell)
   if SPIN[spell] ~= nil then return SPIN[spell] end
   local found = false
@@ -117,7 +124,12 @@ local function spin_of(spell)
           for j = 1, 3 do
             local e = t.effects[j]
             if e == 2 or e == 9 or e == 17 or e == 31 or e == 58 or e == 121 then   -- 9: it drinks what it takes (Foul Spores, 31697)
-              found = { reach = t.radius, name = f.name or t.name, lasts = type(f.duration) == "number" and f.duration > 0,
+              -- All it takes from one who stands in it to its end; a weapon's
+              -- strike is not in the spell's data: more than anybody has.
+              local every = type(f.periods) == "table" and type(f.periods[i]) == "number" and f.periods[i] > 0 and f.periods[i] or EVERY[spell] or 1
+              local span = type(f.duration) == "number" and f.duration > 0 and math.min(f.duration, FIGHT) or FIGHT
+              local one = (e == 2 or e == 9) and type(t.points) == "table" and type(t.points[j]) == "number" and t.points[j] > 0 and t.points[j] or math.huge
+              found = { reach = t.radius, name = f.name or t.name, takes = one * span / every, lasts = type(f.duration) == "number" and f.duration > 0,
                         holds = f.auras[1] == 26 or f.auras[2] == 26 or f.auras[3] == 26 } end   -- damage, by spell or by weapon
           end
         end
@@ -137,13 +149,18 @@ local function auras_of(unit)
   if ok and type(list) == "table" then return list end
   return type(unit.auras) == "table" and unit.auras or {}
 end
+-- Only one that would take all the health we have left, if we stood in it to
+-- its end. (The Cathedral, 2026-12-26 15:17: healer and casters out of two
+-- Wizards' Fire Shields again and again, 27 health every three seconds, while
+-- seven were on the tank: a wipe. More than 400 such steps in our logs were
+-- out of Fire Shields and Radiation, which take 5 to 50 a strike.)
 function M.spinning(obs, foes)
   local from, fact
   for _, u in ipairs(foes or {}) do
     if type(u.x) == "number" and type(u.y) == "number" then
       for _, a in ipairs(auras_of(u)) do
         local s = type(a) == "table" and type(a.spell) == "number" and spin_of(a.spell)
-        if s and M.gap(obs, u) < s.reach + 12 and (not from or M.gap(obs, u) < M.gap(obs, from)) then from, fact = u, s end
+        if s and s.takes >= (obs.health or 0) and M.gap(obs, u) < s.reach + 12 and (not from or M.gap(obs, u) < M.gap(obs, from)) then from, fact = u, s end
       end
     end
   end
