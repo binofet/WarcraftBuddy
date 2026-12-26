@@ -31,6 +31,9 @@ PLACE_REST = 1500                                 # a place in the world, shown,
 HALF = 25.0                                       # seconds in which what was done counts half
 OPENS, SHUT = 40, 1800                            # seconds a camera may take to open; how long one that never did is left alone
 KEEP = 100                                        # seconds a name stays offered once chosen, while it is worth it
+# The best who are not on offer yet, told as "soon": the stream keeps their last seconds ready, and a camera on one of
+# them then airs 11 s sooner. Of 24 wishes on 26 Dec, 12 were ready with 0 more names, 16 with 30, 21 with 300.
+SOON = 30
 FLOOR = {"Raids": 30, "Dungeons": 16, "Battlegrounds": 34, "Fights in the world": 40, "Out in the world": 30}
 
 
@@ -53,7 +56,7 @@ def read_maps(path):
         return {}
 
 
-TUNABLE = ("SHARES", "PAGE", "REST", "PLACE_REST", "HALF", "OPENS", "SHUT", "KEEP", "FLOOR", "SHOWN", "SHOWN_OTHER", "RARE")
+TUNABLE = ("SHARES", "PAGE", "REST", "PLACE_REST", "HALF", "OPENS", "SHUT", "KEEP", "SOON", "FLOOR", "SHOWN", "SHOWN_OTHER", "RARE")
 
 
 def tune(path, last):
@@ -234,6 +237,7 @@ class Rank:
                     add(n, (now, share))
             lists[share] = take
         self.chosen = chosen
+        self.soon = [n for _, n in sorted((x for p in pool.values() for x in p if x[1] not in chosen), reverse=True)[:int(SOON)]]
         return lists, by
 
 
@@ -265,7 +269,7 @@ def rare(by, shown, since={}):
     return []
 
 
-def show(lists, first=(), held=(), by=None):
+def show(lists, first=(), held=(), by=None, soon=()):
     """The list the stream reads. What is rare has a share of its own, which the stream lets in level with the one
     that has waited longest; who has a camera for it keeps that place until the camera moves on."""
     rows = [dict(name=s, weight=SHARES[s][0], names=lists.get(s, [])) for s in SHARES]
@@ -274,7 +278,7 @@ def show(lists, first=(), held=(), by=None):
         for r in rows:
             r["names"] = [n for n in r["names"] if n not in special and (n in held or not first)]
         rows.insert(0, dict(name="Rare moments", weight=SHARES["Out in the world"][0], names=special))
-    return dict(shares=rows + [dict(name=PAGE[0], weight=PAGE[1], names=[])])
+    return dict(shares=rows + [dict(name=PAGE[0], weight=PAGE[1], names=[])], soon=list(soon))
 
 
 def write(path, doc):
@@ -379,7 +383,7 @@ def main():
                     if first and first != jumped:
                         print(time.strftime("%H:%M:%S"), "before all others:", by[first[0]][0]["show"], *first, flush=True)
                     jumped = first
-                    write(a.show, show(lists, first, held, by))
+                    write(a.show, show(lists, first, held, by, rank.soon))
                 if began - told > 60:
                     told = began
                     print(time.strftime("%H:%M:%S"), len(rows), "asked in %.1f s;" % (time.time() - began),
