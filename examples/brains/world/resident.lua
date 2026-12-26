@@ -962,7 +962,7 @@ local function steps(obs)
   guard_hearth()
   closed.step(obs)                           -- Ground closed to us, over a restart (closed_kept.lua).
   lineage.step(obs)                          -- The life's record: counts only, changes nothing.
-  honor.note(obs)                            -- In matches too: a converted one's own honor (honor.lua).
+  honor.note(obs)                            -- In matches too: what a converted one earns (honor.lua).
   pcall(rest_note.step, obs)                 -- What a rogue's rest begins and ends with: a line in the log, for a while.
   if artisan.air and artisan.air(obs) then return "air" end      -- in the water after a plant: up for air, and out of it
   -- A trade window for a potion we ordered (supply.lua, Malfurion): his before

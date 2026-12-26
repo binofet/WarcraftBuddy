@@ -1,7 +1,7 @@
 -- honor.lua: a resident goes to the nearest seller with something for it, buys what gains most
 -- for a point of honor, wears it, saves for what it cannot pay, believes the counter over the
 -- table, never asks twice for a purchase whose end it does not know, keeps from ground that is
--- shut, and, converted from a battleground team, spends only what it earned since.
+-- shut, and counts what one converted from a battleground team earns.
 -- The sellers are a table of our own here: wb.vendor_stock, which honor.lua first asked, has none
 -- who sells for honor, and a stand-in that had one hid it. The generated table is looked at last.
 local bad = 0
@@ -85,7 +85,8 @@ fresh(750)
 local got = run(200)
 expect(got == "walk,vendor,buy 2,equip g2 0,buy 3,equip g3 4", "best gain for a point first, each bought once and worn; no level 60, no marks, no tabard", got)
 expect(purse == 50 or purse == 49, "what it cost is gone", purse)
-expect(said():find("honor: bought piece 2 (item 2) for 100, 750 before, 650 left", 1, true), "said as asked", said())
+expect(said():find("honor: bought piece 2 (item 2) for 100, in place of piece 1 (item 1), 750 before, 650 left", 1, true), "said as asked", said())
+expect(said():find("for 600, in place of nothing, 650 before", 1, true), "and an empty place", said())
 expect(over == false, "then back to the queue", over)
 
 expect(kept.honor.told[12781].items[6] == false, "the counter wants marks for one: kept", "not kept")
@@ -133,19 +134,15 @@ ITEMS[10].w = 20
 fresh(750) got = run(200)
 expect(got == "walk,vendor,buy 2,equip g2 0,buy 3,equip g3 4", "what waits is no better: bought now", got)
 ITEMS[10].required_level = 80
--- Converted from a battleground team: only what it earned since.
-fresh(75000) kept = { resident = { converted = { at = 1 } } } earned = 3000 got = run(200)
-expect(got == "", "converted: what it brought along is left alone", got)
-earned = 3700 got = run(200)
-expect(got == "walk,vendor,buy 2,equip g2 0,buy 3,equip g3 4" and kept.honor.own == 0, "700 earned since, at a full purse: spent, and no more", got .. " " .. tostring(kept.honor.own))
-fresh(75000) kept = { resident = { converted = { at = 1 } }, honor = { own = 90, told = { [12781] = { items = { [6] = false } } } } } run(20) earned = 5 run(20) earned = 3 got = run(100)
-expect(got == "" and kept.honor.own == 98, "over a login the count begins anew and the purse goes on", kept.honor.own)
-earned = 5 got = run(200)
-expect(got == "walk,vendor,buy 2,equip g2 0" and kept.honor.own == 0, "at a hundred: bought", got)
-fresh(75000) run(1) kept.resident = { converted = { at = 1 } } got = run(200)
-expect(got == "", "converted while the policy runs: from that moment on", got)
-fresh(75000) kept = { resident = { converted = { at = 1 } }, honor = { own = 150 } } mode = "lost" run(200)
-expect(kept.honor.own == 50, "a purchase of unknown end is counted as spent", kept.honor.own)
+-- Converted from a battleground team: spends like everybody, and what it earns since is counted.
+fresh(750) kept = { resident = { converted = { at = 1 } } } got = run(200)
+expect(got == "walk,vendor,buy 2,equip g2 0,buy 3,equip g3 4", "converted: spends what it has", got)
+earned = 300 run(3) earned = 700 run(3)
+expect(kept.honor.earned == 700 and kept.honor.told ~= nil and kept.resident ~= nil, "what it earns is counted, the rest of the file stays", tostring(kept.honor.earned))
+earned = 5 run(3)
+expect(kept.honor.earned == 705, "over a login the count goes on", kept.honor.earned)
+fresh(50) earned = 40 kept = {} run(3) earned = 90 run(3)
+expect((kept.honor or {}).earned == nil, "one who was always a resident: no count", "counted")
 -- Our own dressing was quicker than we.
 fresh(100) local buy = wb.buy
 wb.buy = function(e) local ok, id = buy(e) errands[1].worn = true return ok, id end

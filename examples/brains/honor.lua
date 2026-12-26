@@ -3,7 +3,7 @@
 -- something it can pay, and worn.
 --
 --   local honor = include("honor")
---   honor.note(obs)              -- every tick, in matches too: keeps the purse of a converted one
+--   honor.note(obs)              -- every tick, in matches too: counts what a converted one earns
 --   honor.step(obs, { walk =, free =, shut = })   -- where the day's errands are; true while on one
 --     walk(obs, place, within) -> "there" | "going" | "planning" | "stuck", as life.lua's
 --     free(obs) -> whether to begin one now; shut(obs, place) -> ground not to go to now
@@ -15,9 +15,9 @@
 -- not there life goes on: that is the saving. What a better piece for the same place
 -- replaces at our next level is not bought (Thrall, 26 Dec 2026).
 --
--- Whose honor: ours, all of it. But one converted from a team that lived for
--- battlegrounds (k.resident.converted, resident.lua) spends only what it earned since:
--- wb.honor().earned added up in k.honor.own, less what it spent (the owner, 26 Dec).
+-- Whose honor: what is in the purse, for everybody, one converted from a battleground
+-- team too (the owner, 26 Dec 2026). What such a one (k.resident.converted) earned since
+-- is only counted, for the rankings, in k.honor.earned: spending does not lower it.
 --
 -- Who sells what, where and for how much is in honor_sellers.lua, generated from
 -- public tables (tools/honor_sellers.py): the client's own list of sellers
@@ -54,33 +54,28 @@ local function keep(s)
   if not (wb.keep and wb.kept) then return end
   local k = wb.kept() or {}
   k.honor = type(k.honor) == "table" and k.honor or {}
-  k.honor.told, k.honor.own = s.told, s.own or k.honor.own
+  k.honor.told, k.honor.earned = s.told, s.earned or k.honor.earned
   wb.keep(k)
 end
 
--- What was credited since the last look goes to a converted one's purse. `seen` is what
--- `earned` stood at: it begins anew at each login. What came before our first look at it
--- (a login, a change of policy) is not counted. `ask`: whether we are a converted one is
--- looked up now, though nothing was credited.
-function M.note(obs, ask)
+-- What was credited since the last look is added to a converted one's count. `seen` is what
+-- wb.honor().earned stood at: it begins anew at each login. What came before our first look
+-- at it (a login, a change of policy) is not counted.
+function M.note(obs)
   local h = rawget(wb, "honor") and wb.honor()
-  if not h then return end
+  if not h or not h.earned then return end
   local s = state()
-  local earned, seen = h.earned or 0, s.seen
-  if earned == seen and not ask then return end
+  local earned, seen = h.earned, s.seen
+  if earned == seen then return end
   s.seen = earned
-  if s.own == nil then
-    local k = wb.kept and wb.kept() or {}
-    if not (type(k.resident) == "table" and type(k.resident.converted) == "table") then return end
-    s.own = type(k.honor) == "table" and tonumber(k.honor.own) or 0
-  end
-  if seen and earned ~= seen then s.own = s.own + (earned > seen and earned - seen or earned) keep(s) end
+  if not seen then return end
+  local k = wb.kept and wb.kept() or {}
+  if not (type(k.resident) == "table" and type(k.resident.converted) == "table") then return end
+  s.earned = (type(k.honor) == "table" and tonumber(k.honor.earned) or 0) + (earned > seen and earned - seen or earned)
+  keep(s)
 end
 
-local function purse_now(s)
-  local h = wb.honor()
-  return h and (s.own and math.min(s.own, h.honor) or h.honor) or 0
-end
+local function purse_now() return (wb.honor() or {}).honor or 0 end
 
 -- What each talent tree is for, in the order the game shows them. The other classes do one thing.
 local PART = { [1] = { "melee", "melee", "tank" }, [2] = { "healer", "tank", "melee" }, [5] = { "healer", "healer", "caster" },
@@ -266,12 +261,11 @@ local function counter(obs, s, unit)
     if not piece then
       -- Never asked again while we do not know: an uncertain purchase is not repeated.
       if e.stage == "done" then return true end
-      if s.own then s.own = math.max(0, s.own - b.honor) keep(s) end      -- it may have been bought
       return give_up(s, "no answer about " .. name_of(b.item))
     end
     t.buying = nil
-    if s.own then s.own = math.max(0, s.own - b.honor) keep(s) end
-    wb.log(string.format("honor: bought %s (item %d) for %d, %d before, %d left", name_of(b.item), b.item, b.honor, b.before, purse_now(s)))
+    wb.log(string.format("honor: bought %s (item %d) for %d, in place of %s, %d before, %d left",
+      name_of(b.item), b.item, b.honor, b.off and string.format("%s (item %d)", name_of(b.off), b.off) or "nothing", b.before, purse_now()))
     if piece.worn then return true end       -- the day's own dressing was quicker
     local ok, id = wb.equip(piece.guid, b.slot)
     if ok then t.wearing = { id = id, item = b.item } end
@@ -293,11 +287,13 @@ local function counter(obs, s, unit)
   end
   local l = { has = {}, next = t.next or {}, held = held_now(obs) }    -- next: what all sellers have for our next level
   weigh(obs, s, l, t.entry)
-  local b, purse = l.has[1] and best_of(l, l.has[1]), purse_now(s)
+  local b, purse = l.has[1] and best_of(l, l.has[1]), purse_now()
   if b and b.honor <= purse and obs.free_slots > 0 then
     local ok, id = wb.buy(b.item, 1)
     if not ok then return give_up(s, "cannot be asked for " .. name_of(b.item) .. ": " .. tostring(id)) end
-    t.buying = { id = id, item = b.item, honor = b.honor, slot = b.slot, before = purse }
+    local off
+    for _, item in ipairs(obs.items) do if item.worn and item.slot == b.slot then off = item.entry end end
+    t.buying = { id = id, item = b.item, honor = b.honor, slot = b.slot, before = purse, off = off }
     return true
   end
   wb.log(string.format("honor: done here, %d left%s", purse, b and string.format("; next %s for %d", name_of(b.item), b.honor) or ""))
@@ -366,14 +362,11 @@ function M.step(obs, o)
   end
   local purse, to, near = nil, nil, nil
   for _, v in ipairs(w) do
-    purse = purse or purse_now(s)
+    purse = purse or purse_now()
     local d = v.honor <= purse and (v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2
     if d and (not near or d < near) and not (o.shut and o.shut(obs, { map = w.map, x = v.x, y = v.y, z = v.z })) then to, near = v, d end
   end
   if not to or obs.free_slots == 0 or o.free and not o.free(obs) then return false end
-  M.note(obs, true)
-  purse = purse_now(s)
-  if to.honor > purse then return false end
   -- Since the look we may have found something better: the same seller once more before the walk.
   local l = { has = {}, next = w.next, held = held_now(obs) }
   weigh(obs, s, l, to.entry)
