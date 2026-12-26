@@ -29,10 +29,22 @@ end
 function M.seen(list, from, way, level)
   local a = from
   for _, b in ipairs(way) do
-    local n = math.max(1, math.ceil(math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2)))   -- looked at every yard
+    -- Only those whose sight reaches this stretch at all are asked at each yard.
+    -- (Ragdan, 2026-12-26 11:50:24, the Library, five to pull and more in view:
+    -- every way asked of all of them, "instruction budget exceeded".)
+    local dx, dy = b.x - a.x, b.y - a.y
+    local long, about = dx * dx + dy * dy, {}
+    for _, u in ipairs(list) do
+      if not u.dead and type(u.x) == "number" then
+        local k = long > 0 and math.max(0, math.min(1, ((u.x - a.x) * dx + (u.y - a.y) * dy) / long)) or 0
+        local r = math.max(CLOSE, M.range(u, level)) + 0.01
+        if (a.x + k * dx - u.x) ^ 2 + (a.y + k * dy - u.y) ^ 2 <= r * r then about[#about + 1] = u end
+      end
+    end
+    local n = #about > 0 and math.max(1, math.ceil(math.sqrt(long))) or -1   -- looked at every yard
     for i = 0, n do
-      local p = { x = a.x + (b.x - a.x) * i / n, y = a.y + (b.y - a.y) * i / n }
-      for _, u in ipairs(list) do if not u.dead and M.sees(u, p, level) then return u, p end end
+      local p = { x = a.x + dx * i / n, y = a.y + dy * i / n }
+      for _, u in ipairs(about) do if M.sees(u, p, level) then return u, p end end
     end
     a = b
   end
