@@ -44,6 +44,7 @@ local SLOTS = {
   [13] = { 15 }, [17] = { 15 }, [21] = { 15 }, [14] = { 16 }, [22] = { 16 }, [23] = { 16 },
   [15] = { 17 }, [25] = { 17 }, [26] = { 17 }, [28] = { 17 },
 }
+M.SLOTS = SLOTS
 
 -- A cast under way, or the class stopped us a moment ago to cast (class.lua
 -- memory.halted): a walk ordered now would cancel it.

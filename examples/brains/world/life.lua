@@ -23,6 +23,7 @@ local company = include("company")
 include("dungeon/chance").inside = function(obs) return include("quest").inside(obs) end
 local errands = include("errands")
 local mount = include("mount")
+local honor = include("honor")
 errands.put_by = mount.put_by      -- riding and a mount before other buying
 errands.closed = function(obs, place) return quest.contested(obs, place) end   -- no trader in ground closed to us
 local travel = include("travel")
@@ -39,6 +40,45 @@ local function walk(obs, place, within)
   if state == "stuck" then memory.stats.stuck = memory.stats.stuck + 1 end
   return state
 end
+
+-- To a seller for honor (honor.lua): as any long walk of our own, not on a trip of another kind,
+-- and not into ground that kills us. A leave from our town on (resident.lua): not begun, and
+-- one begun is dropped, lest it draw us back.
+local function on_leave(obs)
+  local L = store().leave
+  return type(L) == "table" and type(L.till) == "number" and obs.tick < L.till
+end
+local INNKEEPER, REPAIRS = 0x10000, 0x1000
+M.honor = { walk = walk,
+  -- Whether the seller is in the part we live in anyway: of all inns that would have us the one
+  -- nearest to it is the one nearest to us. Or a flight we can pay leads there. No walk over a
+  -- continent for a pair of boots (Thrall and Rexxar, 26 Dec).
+  near = function(obs, place)
+    local inns = wb.services and wb.services(INNKEEPER, 0, 64) or {}      -- the nearest to us first
+    local best, bd
+    for _, inn in ipairs(inns) do
+      local at = (inn.x - place.x) ^ 2 + (inn.y - place.y) ^ 2
+      if not bd or at < bd then best, bd = inn, at end
+    end
+    return best ~= nil and best.entry == inns[1].entry or travel.flies(obs, place)
+  end,
+  free = function(obs)
+    return include("trades").free(obs) and not (memory.mount and memory.mount.trip) and not (memory.quest and memory.quest.trip)
+  end,
+  shut = function(obs, place)
+    return on_leave(obs) or quest.deadly(obs, place) or travel.hot(obs, place.map, place.x, place.y)
+  end }
+
+-- Something we wear is worn to nothing, and one who mends is in sight.
+local function mender_here(obs)
+  local broken = false
+  for _, item in ipairs(obs.items or {}) do broken = broken or item.worn and class.broken(item) end
+  for _, u in ipairs(broken and obs.units or {}) do
+    if not u.dead and not u.hostile and not u.is_player and math.floor((u.npc_flags or 0) / REPAIRS) % 2 == 1 then return true end
+  end
+  return false
+end
+M.mender_here = mender_here
 
 -- ---------------------------------------------------------------- death
 
@@ -2416,7 +2456,12 @@ local function live(obs, side)
   if sit_out(obs, s) then return "rest" end
   local first = mount.nearly(obs)
   if first and mount.step(obs, walk) then return "errand" end      -- before the money goes to a class trainer beside ours
+  -- A walk to an honor seller, once begun, is seen through before the errands: Urkbel, 49, in broken gear with two
+  -- silver, was called back to a mender three times in 24 minutes, once from over a thousand yards out (26 Dec).
+  -- But by a mender on the way it stops, where something is worn to nothing.
+  if honor.away() and not mender_here(obs) and honor.step(obs, M.honor) then return "errand" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
+  if honor.step(obs, M.honor) then return "errand" end      -- what battlegrounds earned, spent on gear
   if not first and mount.step(obs, walk) then return "errand" end      -- riding and a mount of our own
   if learns(obs, s) then return "fish" end
   if earn(obs, side) then return "earn" end
