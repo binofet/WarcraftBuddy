@@ -1642,13 +1642,16 @@ end
 -- The piece asked for last is mended: what it cost, and what we would have guessed.
 local function mending_paid(obs, job)
   local last, asked = obs.errands[1], job.mending
-  if not (asked and asked.purse and last and last.kind == "repair" and last.stage == "done") then return end
+  if not (asked and asked.purse and last and last.kind == "repair" and (last.stage == "done" or last.stage == "unknown")) then return end
   local cost = asked.purse - obs.money
   local rate = mending_rate()
   local b = job.bill or { pieces = 0, paid = 0, guess = 0, unread = 0 }
   job.bill, asked.purse = b, nil
-  -- The purse has not moved, or an item's level was not known: no measure of anything.
-  if cost <= 0 or not asked.known then b.unread = b.unread + 1 return end
+  -- The purse has not moved, no word came, or an item's level was not known: no measure of
+  -- anything. Nor is the next one then, whose purse may pay for both (Muradin).
+  local late, unseen = job.purse_late, last.stage ~= "done" or cost <= 0
+  job.purse_late = unseen or nil
+  if unseen or late or not asked.known then b.unread = b.unread + 1 return end
   b.pieces, b.paid = b.pieces + 1, b.paid + cost
   if rate and b.guess then b.guess = b.guess + asked.price * rate else b.guess = nil end
   local m = state()
