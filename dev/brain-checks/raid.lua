@@ -3,10 +3,10 @@
 -- to kill; the others hold until a tank has it; healers lift curses and mend
 -- their tank; the dead wait to be raised and release only when all is lost.
 local inc, bad = {}, 0
-function include(n)
+function include(n)   -- where the client looks from raid/, and nowhere else: beside, one up, two up
   if inc[n] == nil then
     local f
-    for _, dir in ipairs({ "/raid/", "/", "/dungeon/" }) do f = f or loadfile(BRAINS .. dir .. n .. ".lua") end
+    for _, dir in ipairs({ "/raid/", "/", "/../" }) do f = f or loadfile(BRAINS .. dir .. n .. ".lua") end
     inc[n] = assert(f, n)()
   end
   return inc[n]
