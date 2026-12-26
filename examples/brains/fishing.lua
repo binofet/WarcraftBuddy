@@ -41,7 +41,7 @@ local WATERS = { [5493] = 75, [5494] = 75, [1651] = 25,  -- the canals of Stormw
 local FAR = 3500                                         -- yards to a water, a teacher or a seller
 local AROUND = 48                                        -- yards about such a one in which a place is looked for
 local LESSONS = { [0] = { 0, 100 }, [75] = { 50, 500 }, [150] = { 125, 10000 } }     -- by the cap: from which skill, and the price
-local LINES, FAILS = 40, 3                               -- casts at one place before the next; refusals before it is given up
+local FAILS = 3                                          -- refusals before a place is given up
 local HAND, OFF = 15, 16
 M.SPELL, M.PAUSE = 600, 3000                             -- seconds: a hobby lasts so long, and then not for so long
 local NEAR = 60                                          -- yards one goes for a hobby
@@ -57,7 +57,7 @@ local function store()
     memory.fishing = s
     local k = wb.kept and wb.kept()
     k = type(k) == "table" and type(k.fishing) == "table" and k.fishing or {}
-    s.on, s.hand, s.off, s.held = k.on or nil, k.hand, k.off, k.held
+    s.on, s.hand, s.off, s.held, s.bought = k.on or nil, k.hand, k.off, k.held, k.bought
   end
   s.bad, s.later = s.bad or {}, s.later or {}            -- an older store may lack them
   s.stat = s.stat or { casts = 0, bites = 0, things = 0 }
@@ -66,7 +66,7 @@ end
 local function keep(s)
   local k = wb.kept and wb.kept()
   if type(k) ~= "table" then k = {} end
-  k.fishing = { on = s.on, hand = s.hand, off = s.off, held = s.held }
+  k.fishing = { on = s.on, bought = s.bought, hand = s.hand, off = s.off, held = s.held }
   if wb.keep then wb.keep(k) end
 end
 
@@ -77,6 +77,7 @@ function M.input(text)
   if to ~= "on" and to ~= "off" and to ~= "now" then return false end
   local s = store()
   s.on, s.now = to ~= "off" or nil, to == "now" or nil
+  if to ~= "off" then s.bought, s.lost = nil, nil end
   if to == "off" then s.job, s.spot, s.till = nil, nil, nil end
   keep(s)
   say(to)
@@ -270,7 +271,8 @@ local function errand(obs, s, o)
     if i.entry == POLE and (i.price or 0) <= (obs.money or 0) then
       say(string.format("buying a pole for %dc", i.price or 0))
       wb.buy(POLE, 1)
-      s.bought = obs.tick
+      s.bought = true
+      keep(s)
       job.done = obs.tick
       return true
     end
@@ -320,7 +322,7 @@ local function look(obs, s, water)
         local a = j * math.pi / 4
         if takes_line(p, a) then
           s.look = nil
-          p.face, p.key, p.lines, p.fails = a, key, 0, 0
+          p.face, p.key, p.fails = a, key, 0
           return p
         end
       end
@@ -470,9 +472,9 @@ local function work_line(obs, s, o)
   if not skill then return done() end
   if not pole then
     if waits(s, obs, "a pole") then return done() end
-    -- One a turn: who loses it at once would lose the next as well.
-    if s.bought and obs.tick >= s.bought and obs.tick - s.bought < 60 * 240 then
-      later(s, obs, "a pole", 60, "the one we bought is gone")
+    -- Never sold (keep.lua), so one that is gone is a fault: no other is bought until a person says "fish on" or "fish now".
+    if s.bought then
+      if not s.lost then s.lost = true say("the one pole we bought is gone: no other is bought until 'fish on' or 'fish now' is said") end
       return done()
     end
     local p = (obs.money or 0) >= POLE_COST and obs.free_slots > 0 and nearest(obs, s, wb.sellers(POLE, 30), o, true)
@@ -487,10 +489,7 @@ local function work_line(obs, s, o)
 
   -- The water, then a place at it.
   local spot = s.spot
-  if spot and (spot.map ~= obs.map or spot.lines >= LINES) then
-    if spot.map == obs.map then later(s, obs, "place " .. spot.key, 30) end
-    s.spot, spot = nil, nil
-  end
+  if spot and spot.map ~= obs.map then s.spot, spot = nil, nil end       -- a place that takes the line is kept
   if not spot then
     if s.water and (s.water.map ~= obs.map or not o.water and not WATERS[s.water.entry] or waits(s, obs, "water " .. s.water.entry)) then s.water = nil end
     if not s.water and o.water then
@@ -544,7 +543,7 @@ local function work_line(obs, s, o)
   local watched = rawget(wb, "watched")
   s.watched = watched ~= nil and watched() ~= nil or nil
   s.had, s.cast_at = work.counts(obs), obs.tick
-  s.stat.casts, spot.lines = s.stat.casts + 1, spot.lines + 1
+  s.stat.casts = s.stat.casts + 1
   s.doing = "fishing"
   if s.stat.casts == 1 or s.stat.casts % 20 == 0 then
     say(string.format("cast %d, skill %d: %d bites, %d things so far", s.stat.casts, skill, s.stat.bites, s.stat.things))
