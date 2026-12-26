@@ -2,12 +2,12 @@
 --
 --   spare.order(text)   "spare": each blue or purple piece we carry and do not wear, in the log, with
 --                       what we wear in its place (somebody decides what becomes of those)
---                       "sell": grey, white and green armour and weapons we do not wear, to the vendor
---                       beside us. True when it was one of these
+--                       "sell": armour and weapons we do not wear, to the vendor beside us, by the
+--                       rule at M.sells; "would sell": only says what would go. True when it was one of these
 --   spare.run(obs)      out of a fight, every tick. True while it sells
 --
--- Never sold: what keep.lua keeps, blue and better, tools, shirts and tabards, trinkets, and a piece
--- with resistance to anything: it may be somebody's second set.
+-- Never sold, second copies apart: what keep.lua keeps, purple and better, trinkets, and a piece with
+-- resistance to anything: it may be somebody's second set. Tools, shirts and tabards never.
 local keep = include("keep")
 local M = {}
 local COLOUR = { [3] = "blue", [4] = "purple", [5] = "orange" }
@@ -21,13 +21,61 @@ local function gear(item)
   if f and (f.class == 2 or f.class == 4) and (f.inventory_type or 0) > 0 then return f end
 end
 
+-- One-handers, two-handers and what is swung in the left hand; bows, guns and wands are apart.
+local MELEE = { [13] = true, [21] = true, [22] = true, [17] = true }
+local function resists(f) for _, n in ipairs(f.resist or {}) do if n ~= 0 then return true end end return false end
+local function facts(item) return wb.item(item.entry) or {} end
+-- The best of its sort in the bags stays, where none is worn: which (item) -> true.
+local function best(obs, sort)
+  local most
+  for _, item in ipairs(obs.items) do
+    local f = facts(item)
+    if sort(f) then
+      if item.worn then return nil end
+      local m = most and facts(most)
+      if not m or (f.item_level or 0) > (m.item_level or 0) or (f.item_level or 0) == (m.item_level or 0) and item.guid < most.guid then most = item end
+    end
+  end
+  return most and most.guid
+end
+-- The one weapon beside the worn ones that stays: the best that is no second copy.
+local function second(obs, copy)
+  local most
+  for _, item in ipairs(obs.items) do
+    local f = facts(item)
+    if f.class == 2 and MELEE[f.inventory_type or 0] and not item.worn and not copy[item.entry] and not TOOLS[f.subclass or 0] then
+      local m = most and facts(most)
+      if not m or (f.item_level or 0) > (m.item_level or 0) or (f.item_level or 0) == (m.item_level or 0) and item.guid < most.guid then most = item end
+    end
+  end
+  return most and most.guid
+end
+
+-- Whether it goes, and why. The rule for blue and purple is Thrall's (25 Dec): a second copy of what is
+-- worn goes, purple too; other purple stays. Blue goes five or more levels below what is worn there,
+-- unless it resists something, is a trinket, or is the weapon or shield one should have by him.
 function M.sells(obs, item)
   local f = gear(item)
-  if not f or (f.quality or 9) > 2 or (f.sell_price or 0) == 0 then return false end
+  if not f or (f.sell_price or 0) == 0 then return false end
   if f.class == 2 and TOOLS[f.subclass or 0] then return false end
-  if f.inventory_type == 4 or f.inventory_type == 19 or f.inventory_type == 12 then return false end
-  for _, n in ipairs(f.resist or {}) do if n ~= 0 then return false end end
-  return not keep.keep(obs, item)
+  if f.inventory_type == 4 or f.inventory_type == 19 then return false end
+  local copy = {}
+  for _, w in ipairs(obs.items) do if w.worn then copy[w.entry] = true end end
+  local q = f.quality or 9
+  if copy[item.entry] then return q <= 4 and "second copy" end
+  if q > 3 or f.inventory_type == 12 or resists(f) or keep.keep(obs, item) then return false end
+  if obs.class == 1 or obs.class == 2 then
+    if item.guid == best(obs, function(g) return g.inventory_type == 14 end) then return false end
+    if item.guid == best(obs, function(g) return g.class == 2 and not TOOLS[g.subclass or 0] and (g.inventory_type == 13 or g.inventory_type == 21) end) then return false end
+  elseif item.guid == second(obs, copy) then return false end
+  if q < 3 then return "not blue" end
+  local least
+  for _, w in ipairs(obs.items) do
+    local g = w.worn and facts(w)
+    if g and place(g.inventory_type) == place(f.inventory_type) then least = math.min(least or 999, g.item_level or 0) end
+  end
+  if least and f.item_level and f.item_level <= least - 5 then return "worn is " .. least end
+  return false
 end
 
 function M.list(obs)
@@ -49,6 +97,7 @@ end
 
 function M.order(text)
   if text == "spare" then memory.spare = "list" return true end
+  if text == "would sell" then memory.spare = "would" return true end
   if text == "sell" then memory.spare = { sold = 0, money = 0 } return true end
   return false
 end
@@ -56,6 +105,16 @@ end
 function M.run(obs)
   local s = memory.spare
   if not s or obs.in_combat or obs.dead or obs.ghost then return false end
+  if s == "would" then
+    memory.spare = nil
+    local n = 0
+    for _, item in ipairs(obs.items or {}) do
+      local why = M.sells(obs, item)
+      if why then n = n + 1 local f = facts(item) wb.log(string.format("WOULD %s|%d|quality %d|level %s|%s", f.name or "?", item.entry, f.quality, tostring(f.item_level), why)) end
+    end
+    wb.log(string.format("WOULD done: %d", n))
+    return false
+  end
   if s == "list" then memory.spare = nil M.list(obs) return false end
   local function over(why)
     wb.log(string.format("SOLD %d pieces for %d copper: %s", s.sold, s.money, why))
@@ -75,11 +134,13 @@ function M.run(obs)
     return true
   end
   if s.next and obs.tick < s.next then return true end
+  s.asked_for = s.asked_for or {}
   for _, item in ipairs(obs.items or {}) do
-    if item.guid ~= s.last and M.sells(obs, item) then
+    local why = not s.asked_for[item.guid] and M.sells(obs, item)
+    if why then
       local f = wb.item(item.entry)
-      s.last, s.next, s.sold, s.money = item.guid, obs.tick + 2, s.sold + 1, s.money + (f.sell_price or 0)
-      wb.log(string.format("SELL %s (item %d), quality %d", f.name or "?", item.entry, f.quality))
+      s.asked_for[item.guid], s.next, s.sold, s.money = true, obs.tick + 2, s.sold + 1, s.money + (f.sell_price or 0)
+      wb.log(string.format("SELL %s|%d|quality %d|level %s|%s", f.name or "?", item.entry, f.quality, tostring(f.item_level), why))
       wb.sell(item.guid)
       if s.sold >= 90 then return over("ninety, enough for one stop") end
       return true
