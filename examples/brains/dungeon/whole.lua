@@ -62,4 +62,39 @@ function M.lead_yards(obs, here, name, frame)
   return frame and type(frame.distance) == "number" and frame.distance or nil
 end
 
+-- Inside, most of us outside and alive: waited for. (The Alliance 61s in the
+-- Blood Furnace, 2026-12-25 17:55: the tank stood inside for two ghosts in
+-- Honor Hold, "waiting: oultok elsewhere"; the moment they lived again they
+-- were neither near nor dead, nobody was waited for any more, and he walked
+-- off to the next stop by himself, 238 yards, all four in the town.) So with
+-- the healer out there, or fewer than two of ours in here, it is a wait:
+-- fifteen minutes, the sickness and the way back, then as before, said once.
+local OUTSIDE = 900   -- seconds
+function M.outside(obs, party, me, here, say)
+  if type(obs.map) ~= "number" or not here or obs.map ~= here.map or not here.outside then memory.outside_wait = nil return nil end
+  local inside, who, healer = 0, nil, nil
+  for _, name in ipairs(party) do
+    local h = type(memory.heard) == "table" and memory.heard[name]
+    if name ~= me and type(h) == "table" and type(h.time) == "number" and obs.time - h.time < 15 then
+      if h.map == here.map then inside = inside + 1
+      elseif h.map == here.outside.map then
+        who = who or name
+        if h.role == "healer" then healer = name end
+      end
+    end
+  end
+  who = healer or (inside < 2 and who) or nil
+  if not who then memory.outside_wait = nil return nil end
+  local w = memory.outside_wait
+  if type(w) ~= "table" or type(w.since) ~= "number" or type(w.last) ~= "number" or obs.time < w.last or obs.time - w.last > 60 then
+    w = { since = obs.time }
+    memory.outside_wait = w
+    say(obs, string.format("%s is outside, %d of the others in here with us: we wait for them, fifteen minutes at most", who, inside))
+  end
+  w.last = obs.time
+  if obs.time - w.since < OUTSIDE then return who .. " elsewhere" end
+  if not w.said then w.said = true say(obs, "fifteen minutes and " .. who .. " is still outside: on as we are") end
+  return nil
+end
+
 return M

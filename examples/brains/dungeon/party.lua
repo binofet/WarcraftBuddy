@@ -3443,6 +3443,10 @@ function unready(obs, yards, all, big)
   -- once, when the healer and two more stand here; never the tank alone.
   local r = memory.run
   local gather = obs.map == here.map and type(r) == "table" and (r.pulls or 0) == 0 and r.at ~= nil
+  if type(r) == "table" and r.at ~= nil and (r.pulls or 0) > 0 and not party.escort and not party.raid and not party.once then
+    local out = include("whole").outside(obs, party, me, here, say)
+    if out then return out end
+  end
   for _, name in ipairs(expected(obs, nil, gather)) do
     local m, h = member(obs, name), memory.heard[name]
     -- On the last stretch to the door one who is still far behind is not waited for.
