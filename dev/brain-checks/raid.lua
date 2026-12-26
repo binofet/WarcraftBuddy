@@ -4116,7 +4116,8 @@ do
   expect(string.find(table.concat(said, "|"), "pulling foe9", 1, true), "then he is pulled", table.concat(said, "|"))
 end
 -- Everyone who can raise is dead beside us. Each of the dead is told by name to release; where the
--- way in is closed to a ghost nobody is, it is said that we must be fetched, and we stay.
+-- way in is closed to a ghost that is said too, and we stay, also when their ghosts are out of
+-- sight; up again, we go on. With so many alive nobody asks to be fetched.
 for _, closed in ipairs({ false, true }) do
   start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
   on_input("raid first")
@@ -4132,20 +4133,26 @@ for _, closed in ipairs({ false, true }) do
   wb.tell = function(n, t) if t == "rx" then rx[#rx + 1] = n end return true end
   local stop = zg.stops[1]
   on_input("stop 1") on_input("unbuffed") on_input("pull")
-  local moved = 0
-  for tick = 1, 1400 do
+  local moved, after = 0, 0
+  for tick = 1, 1600 do
     memory.now = tick / 4
     for _, m in ipairs(members) do
-      on_message(m.name, string.format("rh 309 %.0f %.0f %.0f 100 100 %d 0 g%s 90", stop.x + 200, stop.y, stop.z, m.dead and 1 or 0, m.name))
+      if tick == 1500 then m.dead = false end
+      local gone = closed and m.dead and tick > 300
+      on_message(m.name, string.format("rh %d %.0f %.0f %.0f 100 100 %d %d g%s 90", gone and 0 or 309, stop.x + 200, stop.y, stop.z, m.dead and not gone and 1 or 0, gone and 1 or 0, m.name))
     end
     did = {}
     decide(look(tick, 1, { map = 309, x = stop.x + 200, y = stop.y, z = stop.z }))
-    if tick > 100 and done("move") then moved = moved + 1 end
+    if tick > 100 and tick < 1500 and done("move") then moved = moved + 1 end
+    if tick > 1500 and done("move") then after = after + 1 end
   end
   local all = table.concat(said, "|")
   local asked = string.find(all, "regroup needed: %d+ dead, no try begun") ~= nil
-  if closed then expect(#rx == 0 and asked and moved == 0, "no way in for a ghost: none released, fetching asked for, nobody goes on", #rx .. " " .. tostring(asked) .. " " .. moved)
-  else expect(#rx >= 2 and not asked, "all who raise are dead: each is told to release", #rx .. " " .. tostring(asked)) end
+  expect(#rx >= 2 and not asked, "all who raise are dead: each is told to release, and no fetching asked for", #rx .. " " .. tostring(asked))
+  if closed then
+    expect(moved == 0 and after > 0, "no way in for a ghost: nobody goes on until they are up", moved .. " " .. after)
+    expect(string.find(all, "to be set down at the door", 1, true), "and that is said")
+  end
   zg.bridge = nil
 end
 -- He takes the leader's mind: for some seconds no foe is seen, and the fight goes on. Whole again: over.

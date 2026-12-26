@@ -3096,35 +3096,32 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
   -- Nobody alive who can raise, and no fight: the dead are told to release, once, and are waited
   -- for where we stand (they walk up from the way in: seven minutes, not three). A half stood six
   -- minutes beside its four healers, its shaman and its paladin, all dead (25 Dec 05:10).
-  if #down > 0 and not obs.in_combat and waited >= 20 and rawget(wb, "roster") then
+  -- Where the way in is closed to a ghost (here.bridge) they must be set down at the door by hand:
+  -- said, and the living wait for as long as that takes, the ghosts out of our sight too. The
+  -- leader would have led twenty-four without one healer to the next boss when his four minutes
+  -- were over (Molten Core, 25 Dec 21:55).
+  if (#down > 0 or here.bridge and #far > 0) and not obs.in_combat and waited >= 20 and rawget(wb, "roster") then
     local r = wb.roster()
-    local can, known = false, false
+    local can, known, lost = false, false, {}
     for _, m in ipairs(r and r.members or {}) do
       if m.class then
         known = true
-        if (m.class == 2 or m.class == 5 or m.class == 7 or m.class == 11) and m.online ~= false and not m.dead and (m.health == nil or m.health > 0) then can = true end
+        if (m.class == 2 or m.class == 5 or m.class == 7 or m.class == 11) and m.online ~= false then
+          local h = memory.heard[string.lower(m.name or "")]
+          if m.dead or m.health == 0 or h and (h.dead or h.ghost) then lost[#lost + 1] = m.name or "?" else can = true end
+        end
       end
     end
     if obs.class == 2 or obs.class == 5 or obs.class == 7 or obs.class == 11 then can = true end
-    -- Where the way in is closed to a ghost (here.bridge) nobody is told to release: whoever fetches
-    -- us is asked for, and until then nobody goes on. The leader would have led twenty-four without
-    -- one healer to Shazzrah when his four minutes were over (Molten Core, 25 Dec 21:55).
-    if known and not can and here.bridge then
-      local told = memory.down_told
-      if not (told and obs.tick >= told and obs.tick - told < 720) then
-        memory.down_told = obs.tick
-        say(obs, string.format("regroup needed: %d dead, no try begun", #down))
-      end
-      return "dead", down
-    end
     if known and not can and (not memory.released or obs.tick < memory.released or obs.tick - memory.released > 1200) then
       memory.released = obs.tick
-      say(obs, string.format("RELEASE: nobody alive can raise, %d dead: told to release, waited for here", #down))
+      say(obs, string.format("RELEASE: nobody alive can raise, %d dead: told to release, waited for here%s", #down, here.bridge and "; no ghost gets in by itself: to be set down at the door" or ""))
       -- Each by name: the phase alone was set over by "ready" in the same tick, and sixteen lay
       -- there who had never heard it (25 Dec 21:52).
       for _, name in ipairs(down) do wb.tell(name, "rx") end
       return "dead", down
     end
+    if known and not can and here.bridge then return "dead", lost end
   end
   if #down > 0 and waited < ((big and not fetches or memory.dead_behind or #down > 2) and 240 or 90) then return "dead", down end
   if #low > 0 and waited < 60 then return "hurt", low end
@@ -4988,10 +4985,13 @@ local function lead(obs, foes)
     elseif not h.dead and not h.ghost then h.counted = nil end
   end
   -- Down without a try (11:53, between two): no wipe, but a word for whoever
-  -- fetches us: fifteen dead for twenty seconds, told every three minutes.
+  -- fetches us: fifteen dead for twenty seconds and fewer than five alive, told every three
+  -- minutes. With more alive it is no such case: at sixteen dead and twenty-four standing the
+  -- line had all forty raised from outside (25 Dec 21:56).
   local down = (obs.dead or obs.ghost) and 1 or 0
-  for _, h in ipairs(present(obs)) do if h.dead or h.ghost then down = down + 1 end end
-  if memory.begun or memory.fighting or down < 15 then memory.down_since = nil
+  local up = 1 - down
+  for _, h in ipairs(present(obs)) do if h.dead or h.ghost then down = down + 1 else up = up + 1 end end
+  if memory.begun or memory.fighting or down < 15 or up >= 5 then memory.down_since = nil
   else
     memory.down_since = memory.down_since and obs.tick >= memory.down_since and memory.down_since or obs.tick
     local told = memory.down_told
