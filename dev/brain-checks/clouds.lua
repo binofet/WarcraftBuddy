@@ -85,7 +85,7 @@ fight("Ourdan", 1, { unit_flags = 0 })
 expect(not string.find(said, "off Broggok", 1, true), "another spell of his lays nothing", said)
 CASTS = nil
 do
-  local W, here = include("mines"), { map = 542, lays = { [30916] = { name = "Broggok Poison Cloud", secs = 60 } } }
+  local W, here = include("mines"), { map = 542, clouds = { [30916] = { name = "Broggok Poison Cloud", secs = 60 } } }
   memory = { laid = { { guid = "a", x = 0, y = 0, at = 100, till = 160 }, 7, { x = 1 } } }
   local o = { map = 542, time = 159, x = 3, y = 4, z = 0, units = {}, objects = {} }
   W.note(o, here)
