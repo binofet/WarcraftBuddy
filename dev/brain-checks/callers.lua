@@ -313,6 +313,14 @@ kept = nil
 fight({ foe(X, 5557, "Gnome Caster", 6, 0), foe(J, 5556, "Gnome Helper", 40, 30) }, 15,
       { late = J, call_marks = { [X] = { tick = 40000 - 120, how = "cast Summon Helper" } } })
 expect(not has("learned caller"), "30 s before: nothing learned", table.concat(said, " | "))
+-- A mine its layer has just laid (Gnomeregan's 8035, `not_foes`): nobody
+-- called it, and nothing is learned (dg4a, 2026-12-25 21:23:29: the Agent
+-- dead, and only its mines left to fight).
+base()
+kept = nil
+fight({ foe(X, 6212, "Dark Iron Agent", 6, 0, { dead = true, health = 0 }), foe(J, 8035, "Dark Iron Land Mine", 6, 1) }, 15,
+      { late = J, call_marks = { [X] = { tick = 40000 - 40, how = "cast Dark Iron Land Mine" } }, caller_seen = { ["callers:6212"] = { n = 1, fight = -1 } } })
+expect(not has("learned caller") and not (kept and kept.callers), "a mine laid: its layer is no caller", table.concat(said, " | "))
 -- 5b. Learned from a run off at low health: one that flees for help, kept
 --     apart; not gone to where it stands after (dga Gnomeregan 02:57, the
 --     tank 23 yards off to an Irradiated Pillager).
