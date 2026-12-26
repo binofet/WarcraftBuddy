@@ -2767,7 +2767,14 @@ function M.graze(obs, go, easy)
   -- "Going" without a step for two seconds: there is no getting there from here.
   goal.still = state == "going" and not obs.moving and not include("lifts").waits(obs) and (goal.still or 0) + 1 or 0
   if goal.still > 8 then state = "far" end
-  if state == "going" and obs.tick - goal.since < 1200 then return true end
+  -- Five minutes, and more for one far off: 1,200 ticks are 2,000 yd on foot.
+  -- Dunmir (29), none of its level nearer than that, turned from one ground to
+  -- the next every five minutes and reached none: no experience in an hour (26
+  -- Dec). Its straight distance when chosen, at 7 yd a second, and as much again
+  -- for bends, lifts and fights on the way.
+  local time = 1200
+  if goal.fx and goal.fy then time = time + math.sqrt((goal.x - goal.fx) ^ 2 + (goal.y - goal.fy) ^ 2) * 8 / 7 end
+  if state == "going" and obs.tick - goal.since < time then return true end
   if state == "crowd" or state == "far" then wb.stop() end
   q.been[goal.key], q.graze = obs.tick + 960, nil
   -- Refused at once, again and again: no way to any of them from here. Two minutes without.
