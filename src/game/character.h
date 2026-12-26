@@ -386,6 +386,8 @@ class Character : public ActionSink {
   uint32_t latency_ms_ = 0;
   uint32_t played_total_ = 0, played_level_ = 0;   // Seconds, as the server last said, at played_at_ms_.
   uint64_t played_at_ms_ = 0, played_asked_ms_ = 0;
+  uint64_t bite_guid_ = 0, bite_at_ms_ = 0;         // The bobber a fish last bit at, and when.
+  const Entity* bobber() const;                     // Our own, in the water now; null when we do not fish.
   // Offers from other players that wait for our answer; the brain decides.
   uint64_t rez_from_ = 0, summon_from_ = 0, summon_until_ms_ = 0;
   uint64_t trade_with_ = 0;

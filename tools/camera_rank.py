@@ -116,6 +116,8 @@ class Rank:
             score += min(number(r, "players_in_view"), 6) * 3 if s.fight > 0.2 else 0
             if s.fight < 0.35:                             # no fight: one on the way, seeing the land
                 share, score = "Out in the world", 60 * s.move + min(number(r, "units_in_view") + 2 * number(r, "players_in_view"), 25)
+        if r.get("fishing") == "yes" and not fighting and share in ("Fights in the world", "Out in the world"):
+            return 95, "Out in the world"                  # the owner's wish: a line in the water is worth watching, standing still or not
         if r.get("bg_queue") in ("queued", "invited") and not fighting and s.move < 0.3 or now - s.still > 20:
             score = min(score, 5)
         return score, share

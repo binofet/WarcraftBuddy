@@ -662,6 +662,13 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       }
       return;
     }
+    case op::SMSG_GAMEOBJECT_CUSTOM_ANIM: {   // The splash: the fish is on the hook for a moment.
+      if (body.size() < 8) return;
+      Reader r(body);
+      const uint64_t guid = r.u64();
+      if (const Entity* line = bobber(); line && line->guid == guid) bite_guid_ = guid, bite_at_ms_ = Loop::clock_ms();
+      return;
+    }
     case op::SMSG_PLAYED_TIME: {
       if (body.size() < 8) return;
       Reader r(body);
@@ -1388,7 +1395,17 @@ std::string Character::discover_text() {
   bool flag = me && (me->aura(23333) || me->aura(23335) || me->aura(34976));
   out += strf("still_ms=%lld\nbg_queue=%s\nghost=%s\nboss=%u\nflag=%s\n", ago(still_since_ms_), queue,
               errands_.ghost() ? "yes" : "no", boss, flag ? "yes" : "no");
+  out += strf("fishing=%s\n", bobber() ? "yes" : "no");
   return out;
+}
+
+const Entity* Character::bobber() const {
+  constexpr uint32_t kFishingNode = 17;
+  for (const Entity& e : world_.entities())
+    if (e.type == ObjectType::gameobject && ((e.u32(field::GAMEOBJECT_BYTES_1) >> 8) & 0xff) == kFishingNode &&
+        e.u64(field::GAMEOBJECT_CREATED_BY) == self_.guid)
+      return &e;
+  return nullptr;
 }
 
 std::string Character::status_text() {
@@ -2070,6 +2087,13 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
       from = 0;
     }
     return sent;
+  };
+  book_view_.bobber = [this](Vec3* at, int64_t* bite_ago_ms) -> uint64_t {
+    const Entity* line = bobber();
+    if (!line) return 0;
+    *at = line->position_at(Loop::clock_ms());
+    *bite_ago_ms = bite_guid_ == line->guid ? static_cast<int64_t>(Loop::clock_ms() - bite_at_ms_) : -1;
+    return line->guid;
   };
   book_view_.played = [this](uint32_t* total, uint32_t* level) {
     if (!played_at_ms_) return false;
@@ -3002,7 +3026,7 @@ uint64_t Character::use_object(uint64_t guid, std::string* how) {
     return 0;
   }
   conn_->send(op::CMSG_GAMEOBJ_REPORT_USE, w);
-  if (info && info->type == 3) looter_.expect(guid, now, 5000);
+  if (info && (info->type == 3 || info->type == 17)) looter_.expect(guid, now, 5000);   // A chest, or our bobber with the fish on it.
   if (how) *how = !info ? "clicked (the server has not described it yet)" : lock ? "clicked (no known spell opens its lock)" : "clicked";
   return 1;
 }
