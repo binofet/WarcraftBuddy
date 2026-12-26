@@ -643,7 +643,7 @@ p.fighting = 1003
 p.take(p.read_log(), 1003)
 expect([q['kind'] for q in p.queue] == ['wipe'], 'the deaths of a wipe are told as the wipe alone', [q['kind'] for q in p.queue])
 t = ' '.join(p.facts(p.queue[0], 1004)) if p.queue else ''
-expect('Killed by: Iron Agent (Tanka); Null Engine (2 of them: Heala, Roga).' in t and 'first enemy met Guard Dog' in t, 'and with what killed whom', t)
+expect('Iron Agent killed Tanka. Null Engine killed 2 of the party: Heala and Roga.' in t and 'first enemy met Guard Dog' in t, 'and with what killed whom', t)
 
 HURT = 'The fight it happened in: one enemy at a time, the first enemy Hogger; it took 9 seconds and the tank Tanka ended it lightly hurt. Nobody died in it.'
 expect(B.invented('Not a scratch on me, Heala', HURT, [], False, NAMES) and B.invented('Tanka came out untouched', HURT, [], False, NAMES), 'a tank that was hurt is not without a scratch')

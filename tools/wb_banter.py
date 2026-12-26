@@ -554,7 +554,7 @@ class Party:
         by = {}
         for n, foe in f.get('by', {}).items():
             by.setdefault(foe, []).append(n)
-        return ' Killed by: %s.' % '; '.join('%s (%s%s)' % (foe, '%d of them: ' % len(who) if len(who) > 1 else '', ', '.join(who)) for foe, who in by.items()) if by else ''
+        return ''.join(' %s killed %s%s.' % (foe, '%d of the party: ' % len(who) if len(who) > 1 else '', listed(who)) for foe, who in by.items()) + (' How many of a kind there were is not known.' if by else '')
 
     def own(self, name, e):
         """The speaker's own mana when it is low, as a rough word, read once an exchange; None otherwise."""
