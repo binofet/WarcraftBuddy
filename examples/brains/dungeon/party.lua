@@ -7477,6 +7477,11 @@ function follow(obs, foes, role)
     end
     if st.map == here.map and obs.map == here.outside.map then
       outside_self(obs)
+      if include("summon").outside(obs, party, me, say, here.outside.door) then
+        memory.waited = obs.tick
+        if obs.moving then memory.going = nil wb.stop() end
+        return
+      end
       return through(obs, here.outside.door, here.outside.meet, "in: the leader is inside")
     end
     if obs.map == here.map then return through(obs, here.exit, here.stops[1], "out: the leader is outside") end
