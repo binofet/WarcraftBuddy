@@ -1246,6 +1246,108 @@ do
   memory.shown = shown
 end
 
+-- A new resident in Stormwind, before the server has told any innkeeper's name: Southshore all the same (Valdan, 26 Dec).
+do
+  local mem, old = memory, {}
+  local function put(k, f) old[k] = old[k] == nil and (rawget(wb, k) or false) or old[k] rawset(wb, k, f) end
+  local function first(anderson)
+    memory = {}
+    put("kept", function() return {} end)
+    put("creature", function() return nil end)
+    put("creature_name", function() return nil end)
+    put("services", function(flags) return flags == 0x10000 and { { entry = 6740, x = -8867, y = 673, z = 97, distance = 60 }, { entry = anderson, x = INN.x, y = INN.y, z = INN.z, distance = 8100 } } or {} end)
+    decide(at(950000, -8890, 616, {}))
+    return memory.resident and memory.resident.inn and memory.resident.inn.entry
+  end
+  local got, other = first(2352), first(1464)
+  expect(got == 2352 and other == 6740, "no name known yet: the residents' town by its number; without one, the inn near by", tostring(got) .. " " .. tostring(other))
+  memory = mem
+  for k, f in pairs(old) do rawset(wb, k, f or nil) end
+end
+
+-- Before the first long walk: the mail that waits, then lessons and what else errands wants, then home (Valdan, 26 Dec).
+-- The client's answers and errands' are played; what errands does by itself is errands.lua's own check.
+do
+  local mem, er, tr = memory, inc.errands, inc.travel
+  local was = { step = er.step, to = tr.to, decide = inc.life.decide, watch = inc.watch.step }
+  local old = {}
+  local function put(k, f) old[k] = rawget(wb, k) rawset(wb, k, f) end
+  local STORM = { entry = 6740, x = -8867, y = 673, z = 97, distance = 60 }
+  local waits, busy, calls, went, lived = true, 0, 0, {}, 0
+  put("services", function(f) return f == 0x10000 and { STORM, { entry = 2352, x = INN.x, y = INN.y, z = INN.z, distance = 8100 } } or {} end)
+  put("creature", function(e) return { name = e == 2352 and "Innkeeper Anderson" or "Innkeeper Allison" } end)
+  put("friendly", function() return true end)
+  put("kept", function() return {} end)
+  put("mail_check", function() return true end)
+  put("home", function() return 0, STORM.x + 900, STORM.y, STORM.z, 1 end)      -- not bound at home yet: no walk to bind there first
+  put("mail_waiting", function() return waits end)
+  mails = {}
+  tr.to = function(o, to) went[#went + 1] = to return (o.x - to.x) ^ 2 + (o.y - to.y) ^ 2 < 900 and "there" or "going" end
+  er.step = function() calls = calls + 1 busy = busy - 1 return busy >= 0 end
+  inc.life.decide = function() lived = lived + 1 end
+  inc.watch.step = function() return false end
+  local tick = 960000
+  local function live(n, x, y, change)
+    went = {}
+    for _ = 1, n do tick = tick + 1 local o = at(tick, x, y) if change then change(o) end decide(o) end
+  end
+  local function toward(p) local t = went[#went] return t and t.x == p.x and t.y == p.y end
+  memory = {}
+  live(4, -8950, 132)
+  expect(#went == 0 and calls == 0, "far from its new town: asked first whether mail waits", #went .. " " .. calls)
+  live(8, -8950, 132)
+  expect(toward(STORM) and calls == 0, "mail waits: to the nearest inn of ours, not home", went[#went] and went[#went].x)
+  memory.resident.post = { due = false, takes = 0, skip = {}, checked = tick }       -- fetched
+  busy = 6
+  live(5, STORM.x, STORM.y)
+  expect(calls == 5 and not toward(INN), "the mail fetched: errands has its turn, home waits", calls .. " " .. tostring(toward(INN)))
+  memory.errands = { job = { trip = {} } } busy = 0
+  local before = lived
+  live(4, STORM.x, STORM.y)
+  expect(lived == before + 4 and not toward(INN), "hurt on the way to a trainer: life rests it, no walk home begins", lived - before)
+  memory.errands = nil
+  live(5, STORM.x, STORM.y)
+  expect(memory.resident.set_out and toward(INN), "nothing left to do here: home", went[#went] and went[#went].x)
+  calls = 0
+  live(8, STORM.x + 300, STORM.y)
+  expect(toward(INN) and calls == 0, "and not again on the way", calls)
+  memory, waits, calls, busy = {}, false, 0, 0
+  live(16, -8950, 132)
+  expect(memory.resident.set_out and toward(INN) and not toward(STORM), "no mail: no way to a mailbox")
+  memory, calls = {}, 0
+  live(3, INN.x + 1000, INN.y)
+  expect(calls == 0 and toward(INN), "a town near by is walked to at once", calls)
+
+  -- On a map without a residents' town: the nearest inn of ours with creatures of our level round it.
+  local CAVE = { entry = 18542, x = -8159, y = -4859, z = -25, distance = 7500 }      -- an inn, no flight master
+  local RAZOR = { entry = 6928, x = 340, y = -4686, z = 16, distance = 600 }
+  local TANARIS, EVERLOOK = { entry = 7733, x = -7158, y = -3841, z = 9, distance = 6600 }, { entry = 11118, x = 6695, y = -4673, z = 721, distance = 7300 }
+  put("services", function(f) return f == 0x10000 and { RAZOR, TANARIS, EVERLOOK, CAVE } or
+    f == 0x2000 and { { x = 340, y = -4600, z = 16, distance = 500 }, { x = -7044, y = -3779, z = 9, distance = 6600 }, { x = 6815, y = -4610, z = 721, distance = 7300 } } or {} end)
+  put("creature", function() return { name = "Innkeeper" } end)
+  local ground = { [340] = { 5, 10 }, [-7158] = { 40, 45 }, [6695] = { 53, 57 }, [-8159] = { 43, 49 } }
+  put("ground_levels", function(_, x) for at_x, g in pairs(ground) do if math.abs(x - at_x) < 301 then return g[1], g[2] end end end)
+  local function town_of(level, race)
+    memory = {}
+    live(1, -618, -4251, function(o) o.map, o.level, o.race = 1, level, race end)
+    return memory.resident.inn and memory.resident.inn.entry
+  end
+  local got = { town_of(55, 2), town_of(42, 2), town_of(8, 2), town_of(50, 2) }
+  expect(got[1] == 11118 and got[2] == 7733 and got[3] == 6928, "the town follows from level and ground: 55, 42 and 8", table.concat(got, " "))
+  expect(got[4] == 7733, "50: the ground nearest below, not the stronger and not an inn without a town", got[4])
+  local function kept_cave(done)
+    memory = { resident = { inn = { entry = 18542, map = 1, x = CAVE.x, y = CAVE.y, z = CAVE.z, name = "Innkeeper" }, home_done = done, bound = true } }
+    live(1, -618, -4251, function(o) o.map, o.level, o.race = 1, 50, 2 end)
+    return memory.resident.inn and memory.resident.inn.entry
+  end
+  got = { kept_cave(nil), kept_cave(true) }
+  expect(got[1] == 7733 and got[2] == 18542, "a town chosen by the older rule and never reached: chosen afresh; one lived in stays", table.concat(got, " "))
+  memory = mem
+  er.step, tr.to, inc.life.decide, inc.watch.step = was.step, was.to, was.decide, was.watch
+  for _, k in ipairs({ "services", "creature", "friendly", "kept", "mail_check", "mail_waiting", "ground_levels", "home" }) do rawset(wb, k, nil) end
+  for k, f in pairs(old) do rawset(wb, k, f) end
+end
+
 -- Held as a half by another policy: include("resident") hands back the same four.
 expect(type(as_half) == "table" and as_half.decide == decide and as_half.on_input == on_input
        and as_half.on_invite == on_invite and as_half.on_message == on_message,
