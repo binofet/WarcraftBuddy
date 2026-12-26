@@ -14,6 +14,7 @@
 memory = memory or {}
 local life = include("life")
 local quest = include("quest")
+local closed = include("closed_kept")
 local travel = include("travel")
 local class = include("class")
 local days = include("days")
@@ -888,6 +889,7 @@ local function steps(obs)
   end
   memory.shown = obs
   guard_hearth()
+  closed.step(obs)                           -- Ground closed to us, over a restart (closed_kept.lua).
   lineage.step(obs)                          -- The life's record: counts only, changes nothing.
   if artisan.air and artisan.air(obs) then return "air" end      -- in the water after a plant: up for air, and out of it
   -- A trade window for a potion we ordered (supply.lua, Malfurion): his before
