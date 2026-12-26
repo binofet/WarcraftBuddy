@@ -38,7 +38,7 @@ FLOOR = {"Raids": 30, "Dungeons": 16, "Battlegrounds": 34, "Fights in the world"
 
 
 # What a policy can announce with wb.show, and what it is worth: a life's beginning and end before all else.
-SHOWN = {"birth": 125, "farewell": 130, "fishing": 95, "mining": 80, "herbs": 80, "skinning": 70, "crafting": 70, "journey": 100}
+SHOWN = {"birth": 125, "farewell": 130, "fishing": 95, "mining": 80, "herbs": 80, "skinning": 70, "crafting": 70, "journey": 100, "feature": 110}
 SHOWN_OTHER = 70                                  # anything else a policy announces: worth a look
 
 
@@ -160,6 +160,8 @@ class Rank:
         if share is None or r.get("dead") == "yes" or r.get("ghost") == "yes" or r["health"] <= 1:
             return 0, share
         fighting = r.get("in_combat") == "yes"
+        if r.get("show") == "feature":
+            return announced("feature"), share             # a person asked for this one: in a dungeon and in a fight too
         score = 55 * s.fight + 30 * s.blow + 12 * fighting + 14 * s.move
         if now - s.death_at < 45:
             score += 12                                    # somebody fell near by: it is a real one
@@ -243,7 +245,7 @@ class Rank:
 
 # Scenes too rare to wait for their share's turn, the most pressing first: until one who has not been shown
 # yet has a camera, nobody new is offered but these. Each scene jumps the queue once; how often is in the log.
-RARE = ("farewell", "birth", "fishing", "journey")
+RARE = ("farewell", "birth", "feature", "fishing", "journey")
 
 
 def scenes(rows, since, now):

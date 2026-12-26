@@ -96,7 +96,13 @@ expect(len(s.show.sent) == 1 and s.show.sent[0][:2] == ('hunta', 'say'), 'then a
 s.go(60)
 expect(3 <= len(s.show.sent) <= 5, 'and one every twenty seconds or so', len(s.show.sent))
 user, rules = s.show.asked[0][1]['content'], s.show.asked[0][0]['content']
-expect('Razor Hill, in Durotar' in user and 'Crag Boar' in user and '2 done and 7 still to go' in user and 'Totem' not in user, 'the place, who is near and the errand are told', user)
+expect('Razor Hill, in Durotar' in user and 'Crag Boar' in user and 'Totem' not in user, 'the place and who is near are told', user)
+of = lambda spark: s.slot.messages(spark, [], [])[0][1]['content']
+expect('2 done and 7 still to go' in of('quest') and 'Your purse' not in of('quest'), 'the errand is told when it is the subject, the purse is not', of('quest'))
+expect('Your purse' in of('purse') and 'still to go' not in of('purse') and 'Your purse' not in of('joke'), 'the purse likewise', of('purse'))
+kept, s.show.said = s.show.said, ['gold and more gold', 'my gold is gone', 'no gold today', 'a red boar']
+expect('leave these' in of('joke') and 'gold' in of('joke').split('alone: ')[1] and 'boar' not in of('joke').split('alone: ')[1], 'words said too often lately are named', of('joke'))
+s.show.said = kept
 expect('Night Elf Hunter' in rules and 'other folk' not in user.replace('There are other folk about', ''), 'who it is', rules[:200])
 n = len(s.show.sent)
 s.show.kit['level'] = 6
