@@ -162,7 +162,7 @@ local function open(obs, party, me, say)
     return true
   end
   local shard = false
-  for _, item in ipairs(obs.items or {}) do if item.entry == SHARD then shard = true end end
+  for _, item in ipairs(include("camp").holdings(obs)) do if item.entry == SHARD then shard = true end end
   if not shard or by < 2 or fight(obs) then return false end
   if (wb.cooldown(id) or 0) > 0 then return false end
   yes()

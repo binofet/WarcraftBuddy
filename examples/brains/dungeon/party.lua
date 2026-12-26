@@ -943,6 +943,9 @@ end
 -- Out of a fight, standing: the stone is used, fifteen seconds allowed for
 -- its cast, three tries; refused three times (its hour not over), the walk
 -- to the exit is tried as before and the standstill alarm asks for us.
+-- The stone is looked for in everything we hold: obs.items stops at 64.
+-- (Vendan's five, Stratholme, 2026-12-26 02:25:52: 81 to 93 items each, the
+-- stone the 65th to the 77th, "none", and out on foot through the dead side.)
 -- True while it holds this tick.
 local function hearth_out(obs)
   local h = here and here.hearth_out
@@ -965,7 +968,7 @@ local function hearth_out(obs)
     return true
   end
   local stone
-  for _, item in ipairs(obs.items or {}) do
+  for _, item in ipairs(camp.holdings(obs)) do
     if item.entry == 6948 and item.guid then stone = item break end
   end
   if not stone then return false end
@@ -1020,7 +1023,7 @@ local function stone_home(obs)
   if obs.in_combat or obs.dead or obs.ghost then return false end
   if type(m.at) == "number" and obs.tick >= m.at and obs.tick - m.at < 60 then memory.waited = obs.tick return true end
   local stone
-  for _, item in ipairs(obs.items or {}) do
+  for _, item in ipairs(camp.holdings(obs)) do
     if item.entry == 6948 and item.guid then stone = item break end
   end
   local ok, cd = pcall(wb.cooldown, 8690)
@@ -6327,7 +6330,7 @@ function shopping(obs)
   end
   if place and field.gap(obs, place) > 60 and not party.raid and not party.escort and not party.once then
     local stone = false
-    for _, item in ipairs(obs.items or {}) do if item.entry == 6948 then stone = true end end
+    for _, item in ipairs(camp.holdings(obs)) do if item.entry == 6948 then stone = true end end
     local ok, cd = pcall(wb.cooldown, 8690)
     local st, hm, hx, hy = memory.home_by, wb.home()
     if ok and type(cd) == "number" and cd > 0 and not (type(st) == "table" and not st.failed) or type(st) == "table" and st.failed or
