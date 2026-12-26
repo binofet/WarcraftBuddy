@@ -2849,6 +2849,12 @@ function member_fight(obs, foes, role, orders)
   -- Nobody calls the targets: everyone takes the nearest until that changes.
   local phase = orders.phase
   if phase == "down" or not lead then phase = nil end
+  -- Beyond the reach of one that strikes all round him (aloof.lua): healer
+  -- and shooters, unless something is on them.
+  local aloof = lead and not on_me and not party.raid and phase ~= "pull" and (role == "healer" or shooter(obs)) and
+                include("aloof").step(obs, here, foes, lead, go, say) or nil
+  if aloof == "go" then return end
+  if aloof == "wait" and role ~= "healer" then return end
   if memory.going and phase ~= "pull" then
     memory.going = nil
     if obs.moving then wb.stop() end
@@ -2914,11 +2920,11 @@ function member_fight(obs, foes, role, orders)
       end
       coming = true
     end
-    if lead and not coming and (lead.distance > 28 or (on_me and lead.distance > 6)) then
+    if lead and not coming and (lead.distance > (aloof and 39 or 28) or (on_me and lead.distance > 6)) then
       if not obs.moving then wb.approach(lead.guid, on_me and 3 or 20) end   -- never lose the tank; bring him what bites us
       return
     end
-    if lead and (hid or on_me or obs.class == 11 or obs.power < obs.max_power * 0.7) then return end   -- a druid at the heals stays at them
+    if lead and (aloof or hid or on_me or obs.class == 11 or obs.power < obs.max_power * 0.7) then return end   -- a druid at the heals stays at them
   end
   local target = find(foes, orders.target)
   if phase == "shoot" then

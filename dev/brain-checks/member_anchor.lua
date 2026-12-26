@@ -28,6 +28,7 @@ local function scene(name, class, foe_x, foe_hp, lead_x, foe_on)
     services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
     combo_points = function() return 0 end, cooldown = function() return 0 end,
     item = function(e) return worn_bow and e == 19561 and { class = 2, subclass = 2 } or nil end,
+    path = reach and function(x, y) return { partial = false, length = math.sqrt((x - 2) ^ 2 + y ^ 2), points = {} } end or nil,
     approach = function(g) moved[#moved + 1] = g return true end, move_to = function(x) moved[#moved + 1] = x return true end,
     cast = function(id, g) cast[#cast + 1] = g return true end, attack = function(g) cast[#cast + 1] = g return true end,
     spell = function(id)
@@ -37,6 +38,7 @@ local function scene(name, class, foe_x, foe_hp, lead_x, foe_on)
   }, { __index = function() return none end })
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  for _, row in pairs(include("instances").instances) do row.keep_off = reach and { [7849] = reach } or nil end
   memory.woke, memory.inside = "used", true
   for tick = 1, 30 do
     local t = tick + 6000
@@ -109,6 +111,14 @@ expect(not has("we who shoot take it") and cast[#cast] == beside, "a rogue: with
 scene("Degvar", 3, 15, 1000, 1, OTHER)
 expect(not has("we who shoot take it") and cast[#cast] == beside, "a caller 14 yards off: the tank's target", tostring(cast[#cast]) .. " " .. table.concat(said, " | "))
 beside = nil
+-- 4d. One that strikes all within so many yards of him (aloof.lua): the
+--     hunter goes out of it, the rogue stays.
+reach = 30
+scene("Degvar", 3, 12, 900, 11)
+expect(has("Mobile Alert System strikes all within 30 yards of him: out to") and #cast == 0 and #moved > 0, "a hunter ten yards off: out of his reach", table.concat(said, " | "))
+scene("Degbel", 4, 12, 900, 11)
+expect(not has("strikes all within") and #cast + #moved > 0, "a rogue: fights on", table.concat(said, " | "))
+reach = nil
 -- 5. A boss the tank is in melee with, 25 yards from the anchor: all help.
 scene("Degbel", 4, 26, 900, 25)
 expect(not has("not after"), "a rogue, the tank at a boss 25 yards out: helps", table.concat(said, " | "))
