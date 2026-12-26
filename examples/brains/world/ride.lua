@@ -53,12 +53,14 @@ M.ROUTES = {
   -- To the south of the Eastern Kingdoms, which nobody reaches on foot from the
   -- Undercity: by Grom'gol to Stranglethorn, Westfall and the Deadmines. The spots
   -- are the zeppelin masters', the stops 13 to 28 yd from them by the client's path
-  -- data; each tower has two zeppelins, told apart by where they stop. NOT RIDDEN
-  -- YET: by order only ("ride"), until one was watched each way.
-  { name = "Orgrimmar-Grom'gol zeppelin", side = "horde",
+  -- data; each tower has two zeppelins, told apart by where they stop. Proven both
+  -- ways by Dunbel's ordered rides, 26 Dec 06:08-06:21: every one boarded at the
+  -- first try and set down on the spot; the rides took 118 to 138 s, the longest
+  -- wait was 134 s.
+  { name = "Orgrimmar-Grom'gol zeppelin", proven = true, side = "horde",
     a = { map = 1, x = 1354.0, y = -4642.6, z = 53.6, at = "Snurk's side of the tower in Orgrimmar" },
     b = { map = 0, x = -12441.3, y = 215.0, z = 31.3, at = "Nez'raz's side of the tower at Grom'gol" } },
-  { name = "Undercity-Grom'gol zeppelin", side = "horde",
+  { name = "Undercity-Grom'gol zeppelin", proven = true, side = "horde",
     a = { map = 0, x = 2054.6, y = 241.7, z = 99.9, at = "Hin Denburg's side of the tower in Tirisfal" },
     b = { map = 0, x = -12417.8, y = 208.3, z = 31.3, at = "Squibby's side of the tower at Grom'gol" } },
 }
