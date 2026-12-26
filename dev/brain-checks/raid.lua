@@ -2004,12 +2004,20 @@ do
   local gone = 0
   local approach = wb.approach
   rawset(wb, "approach", function(guid) if guid == "dev" then gone = gone + 1 end return true end)
-  for tick = 1, 8 do by(tick, 15) end
-  rawset(wb, "approach", approach)
+  for tick = 1, 8 do by(tick, 25) end
   expect(gone > 0, "a rogue goes to the device", gone)
-  did = {}
-  for tick = 9, 16 do by(tick, 3) end
-  expect(done("cast", "Disarm Trap") and done("cast", "Disarm Trap")[2] == "dev", "and switches it off")
+  did, gone = {}, 0
+  for tick = 9, 16 do by(tick, 15) end
+  expect(done("cast", "Disarm Trap") and done("cast", "Disarm Trap")[2] == "dev", "and switches it off from fifteen yards")
+  expect(gone == 0, "without walking up to it", gone)
+  -- Not seen from there: beside it.
+  local look_was = look
+  look = function(t, c, more) more.presses = { { spell = 1, stage = "failed", reason = 47, age = 0.2 } } return look_was(t, c, more) end
+  gone = 0
+  for tick = 17, 20 do by(tick, 15) end
+  look = look_was
+  expect(gone > 0, "not seen from there, he walks up to it", gone)
+  rawset(wb, "approach", approach)
   auras["0000000000000001"], wb.spell = nil, spell
   -- And is hidden before the hall begins.
   did = {}

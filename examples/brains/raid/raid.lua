@@ -5187,15 +5187,21 @@ local function disarm(obs, foes)
     end
     return false
   end
-  if o.distance > 4 then
-    if not obs.moving then wb.approach(o.guid, 3) end
+  -- It is reached from twenty yards. They walked up to each, in among the pack that is about it,
+  -- lost their hiding there, and switched off three in three minutes: fourteen of us could not
+  -- walk out of the fire (25 Dec 19:17). Only where it is not seen from afar are they beside it.
+  local t = memory.devices[o.guid] or { n = 0, at = -99 }
+  for _, p in ipairs(obs.presses or {}) do
+    if p.stage == "failed" and (p.reason == 47 or p.reason == 97) and (p.age or 9) < 1 and memory.device_try == o.guid and o.distance > 4 then t.close = true memory.devices[o.guid] = t end
+  end
+  if o.distance > (t.close and 4 or 18) then
+    if not obs.moving then wb.approach(o.guid, t.close and 3 or 16) end
     return true
   end
   if obs.moving then wb.stop() return true end
-  local t = memory.devices[o.guid] or { n = 0, at = -99 }
   if obs.tick >= t.at and obs.tick - t.at < 7 then return true end
   t.n, t.at = t.n + 1, obs.tick
-  memory.devices[o.guid] = t
+  memory.devices[o.guid], memory.device_try = t, o.guid
   wb.log(string.format("DEVICE at %.0f %.0f, try %d", o.x or 0, o.y or 0, t.n))
   camp.press(obs, "Disarm Trap", o.guid)
   return true
