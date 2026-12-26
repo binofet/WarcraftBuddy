@@ -739,6 +739,38 @@ M.instances.slave = {
   },
 }
 
+-- The Underbog (map 546), the next cave in the Reservoir: in by area trigger
+-- 4363, out by 4367. As at the Slave Pens a party is placed before the door and
+-- goes home by the hearthstone (from the Black Stalker the walking map leads
+-- to a ledge 21 yards above the entrance and no further).
+-- By the walking map: 527 yards to Hungarfen, 501 on to the upper walkway of
+-- the tank, where area trigger 4302 (ten yards about here) calls Ghaz'an up
+-- out of the water; he stops at 200 -472. From him down and across the tank's
+-- surface (51) to a crack in its rim, and from the crack a fall of 28 yards
+-- into the tunnel, 28% of full health; no other way: under the surface the
+-- tank is closed all round (`wb sights 546`, stepped out from his spawn). The
+-- landing is clear from every place within a yard of the take-off that is not
+-- behind the rim. 390 yards from there to Swamplord Musel'ek, 291 to the last.
+-- That one jumps into the water after Ghaz'an and through a crack in the wall
+-- is also what Almar's Guides say. Places by the published spawns; not yet run
+-- by one of ours, so nothing is said here of what its bosses do.
+M.instances.ubog = {
+  levels = { 64, 65 },
+  name = "The Underbog", map = 546,
+  outside = { map = 530, door = { x = 782.9, y = 6741.9, z = -72.5 }, meet = { x = 777.1, y = 6763.5, z = -72.1 }, unchecked = true,
+              cut_off = "the door is in a cave under the lake, reached only by diving" },
+  exit = { x = 4.0, y = -8.2, z = -2.8 },
+  hearth_out = { above = -1000, walk = true },
+  stops = {
+    { boss = 17770, name = "Hungarfen", x = -121.0, y = -389.0, z = 37.5 },
+    { name = "Ghaz'an's walkway", x = 235.0, y = -379.3, z = 72.6, visit = true },
+    { boss = 18105, name = "Ghaz'an", x = 200.0, y = -472.0, z = 78.0 },
+    { name = "the leap through the crack", x = 335.5, y = -477.3, z = 52.1, jump = { x = 348.0, y = -475.5, z = 24.6 } },
+    { boss = 17826, name = "Swamplord Musel'ek", x = 289.0, y = -122.0, z = 29.8 },
+    { boss = 17882, name = "The Black Stalker", x = 143.0, y = 9.0, z = 27.0 },
+  },
+}
+
 -- The first member leads and tanks. `escort`: the others run dungeon/escort.lua
 -- and say nothing over the bus; their party frames stand in for it. `once`:
 -- one run and stop at the end, no reset (a player's own saved instance).
