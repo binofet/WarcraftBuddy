@@ -7074,7 +7074,8 @@ function lead(obs, foes)
     finish_run(obs)
     -- A clean one is written down, and the party goes on (next.lua).
     local clean = not party.single and not party.raid and not party.escort and not party.once and include("next").clean(memory.run, here)
-    if clean then include("next").record(party.instance) end
+    local but = clean and include("next").without(obs, here) or nil
+    if clean then include("next").record(party.instance, but) end
     memory.run.done, memory.run.at = true, nil
     memory.phase = "travel"
     if nxt then
@@ -7088,9 +7089,9 @@ function lead(obs, foes)
       if clean and include("next").cleared(data.instances, party, party.instance) then
         local on = include("next").pick(obs, data.instances, party)
         if on then
-          say(obs, string.format("%s is cleared, nobody dead: next %s, the one not yet cleared for our levels", here.name or party.instance, data.instances[on].name or on))
+          say(obs, string.format("%s is cleared%s, nobody dead: next %s, the one not yet cleared for our levels", here.name or party.instance, but and " but for " .. but or "", data.instances[on].name or on))
           set_instance(on, true)
-        else say(obs, string.format("%s is cleared, nobody dead; none left for our levels: again here", here.name or party.instance)) end
+        else say(obs, string.format("%s is cleared%s, nobody dead; none left for our levels: again here", here.name or party.instance, but and " but for " .. but or "")) end
       end
     end
   end
@@ -7172,7 +7173,9 @@ function lead(obs, foes)
     -- 2026-12-25 16:43:20: Degbel had stepped in and out, was heard inside
     -- half a second before; no reset, and a clean filmed run of 46 minutes
     -- did not count.)
-    if inside and rawget(wb, "reset_instances") and not here.keep_copy and not (memory.run.at and not memory.run.done) then
+    -- Under way too: a run kept as out on a trip when the process went.
+    local under_way = memory.run.at and not memory.run.done or include("next").on_trip(party, here)
+    if inside and rawget(wb, "reset_instances") and not here.keep_copy and not under_way then
       local w = memory.reset_wait
       if type(w) ~= "table" or w.key ~= party.instance or type(w.since) ~= "number" or obs.tick < w.since or obs.tick - w.since > 1200 then
         w = { key = party.instance, since = obs.tick }
@@ -7184,12 +7187,13 @@ function lead(obs, foes)
         return
       end
     end
-    if rawget(wb, "reset_instances") and not here.keep_copy and not inside and not (memory.run.at and not memory.run.done) then
+    if rawget(wb, "reset_instances") and not here.keep_copy and not inside and not under_way then
       local r = memory.reset_run
       if type(r) ~= "table" or r.key ~= party.instance or type(r.at) ~= "number" or obs.tick < r.at then
         memory.reset_run = { key = party.instance, at = obs.tick }
         say(obs, "all at the door: the instance reset before the run")
         wb.reset_instances()
+        drop_kept()   -- of the copy that is gone
         memory.waited = obs.tick
         return
       end
@@ -8392,6 +8396,12 @@ function decide(obs)
   -- What the approach wrapper looks the target up in (the leader too).
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
   include("mines").note(obs, here)
+  -- Struck by players of the other side: before all else, whatever we were told.
+  if party and here and include("fend").step(obs, combat.fight, say) then
+    memory.waited, memory.fought_at = obs.tick, obs.time
+    hello(obs)
+    return
+  end
   if party and party.single and include("chance").step(obs, party, { leading = leading, here = here, tell_all = tell_all,
       foes = function(o) return field.engaged(o, field.ours(o)) end, fight = combat.fight }) then return end
   -- A summons for one of ours far off (summon.lua): the portal opened,

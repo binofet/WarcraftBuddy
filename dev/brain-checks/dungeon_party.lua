@@ -126,6 +126,25 @@ do
   expect(resets == 0, "on the way back into a run under way: no reset", resets .. " | " .. tostring(t2))
   went, t2 = fresh(function() on_input("instance wcd") end)
   expect(resets == 0, "a row that keeps its copy (the Disciple's walk): no reset", resets .. " | " .. tostring(t2))
+  -- Out to mend with bosses down, and a restart in town: the run is only in
+  -- the kept file then, and its copy is not reset (Jaldan's five, 23:07:54).
+  do
+    local keep_was, kept_was, store = wb.keep, wb.kept, nil
+    wb.keep, wb.kept = function(t) store = t return true end, function() return store end
+    local function trip(t)
+      local d = { instance = "wc", map = 43, stop = 3, n = 1, down = { 3671 }, out = true }
+      for k, v in pairs(t or {}) do d[k] = v end
+      store = { dungeon = d, own_bars = 7 }
+      return fresh()
+    end
+    went, t2 = trip()
+    expect(resets == 0 and went and store.dungeon, "a run kept as out on a trip, after a restart: no reset, then in", resets .. " | " .. tostring(t2))
+    went, t2 = trip({ instance = "sfk" })
+    expect(resets == 1 and store.dungeon == nil and store.own_bars == 7, "one kept for another dungeon: reset, and the kept run dropped with it", resets .. " | " .. tostring(t2))
+    went, t2 = trip({ stop = 1 })
+    expect(resets == 1 and store.dungeon == nil, "kept at its first stop: nothing to lose, reset", resets .. " | " .. tostring(t2))
+    wb.keep, wb.kept = keep_was, kept_was
+  end
   -- A run begun without that reset does not count (dg3h, 2026-12-25 12:05:
   -- "run 1" in the copy where Lady Anacondra had died an hour before): said
   -- at its start, kept over a restart; after the reset, nothing of it.

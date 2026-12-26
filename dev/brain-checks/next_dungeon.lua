@@ -61,6 +61,22 @@ local DGA = { "Degdan", "Degmir", "Degzan", "Degvar", "Degbel" }
 expect(finish(DGA, "smarm", 36, HUMAN) == "smcath", "the Armory clean at 36: the Cathedral, before Uldaman", memory.instance)
 expect(finish(DGA, "smcath", 36, HUMAN, { kept = { cleared = { smarm = true } } }) == "ulda", "the Cathedral clean at 36: Uldaman", memory.instance)
 expect(finish(DGH, "smcath", 37, ORC, { kept = { cleared = { smarm = true } } }) == "ulda", "and the Horde the same", memory.instance)
+-- A row that leaves a boss out is no full clear: written down as such, the
+-- party goes on, and comes back once the row has them all.
+expect(finish(DGA, "ulda", 37, HUMAN, { kept = { cleared = { smarm = true, smcath = true } } }) == "rfd" and has("Uldaman is cleared but for Ironaya, nobody dead: next") and
+       kept.cleared.ulda == "Ironaya", "Uldaman without Ironaya: said and written so, and on", tostring(kept and kept.cleared and kept.cleared.ulda))
+expect(finish(DGH, "ulda", 37, ORC, { kept = { cleared = { smarm = true, smcath = true } } }) == "rfd" and kept.cleared.ulda == "Ironaya and Baelog's three", "the Horde: and Baelog's three", kept and tostring(kept.cleared.ulda))
+do
+  local rows, was = { u = { without = { alliance = "X" } } }, kept
+  kept = { cleared = { u = "X" } }
+  local N = assert(loadfile(BRAINS .. "/dungeon/next.lua"))()
+  expect(N.cleared(rows, {}, "u") == true, "so written, and still left out: not sent there again", "")
+  rows.u.without = nil
+  expect(N.cleared(rows, {}, "u") == false, "the row has them all now: not cleared, back to it", "")
+  N.record("u") expect(kept.cleared.u == true and N.cleared(rows, {}, "u"), "a full clear writes over it", tostring(kept.cleared.u))
+  N.record("u", "X") expect(kept.cleared.u == true, "and is not written down again to less", tostring(kept.cleared.u))
+  kept = was
+end
 expect(finish(DG4H, "gnomer", 24, TAUREN) ~= "stocks", "never the Stockade for the Horde", memory.instance)
 expect(finish(DGH, "smarm", 33, ORC) == "smarm", "all cleared at 33: again there", memory.instance)
 expect(finish(DGH, "smarm", 36, ORC) == "smcath", "at 36: the Cathedral", memory.instance)
