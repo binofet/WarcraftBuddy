@@ -149,4 +149,16 @@ far = burst(3, 25, true)
 expect(far < 15, "the mage at 25: stays", far)
 far, told = burst(1, 3, false)
 expect(not told, "no such aura: fights on", far)
+-- All fell to what the lever let loose, and are back half an hour later: the
+-- cells are shut, the lever can be pressed: a new try, not "ten minutes since".
+local L = "the lever of Broggok's cells"
+leader_at_lever()
+memory.chore = { name = L, begun = 0, tries = 1, walk = 0, first = 10, at = 10 }
+t = t + 7200
+lever(60, true, false)
+expect(#used >= 1 and not has("ten minutes since"), "back after a wipe: pressed again", #used .. " " .. table.concat(said, " | "))
+leader_at_lever()
+memory.chore = { name = L, begun = t - 2500, tries = 1, walk = 0, first = t - 2401, at = t - 2401, last = t }
+lever(8, true, false)
+expect(#used == 0 and has("ten minutes since"), "ten minutes at it without a break: on, as before", #used .. " " .. table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end
