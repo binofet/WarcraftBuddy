@@ -90,6 +90,7 @@ local function store(obs)
     wb.log("lineage: the kept record is another life's (" .. tostring(rec.life.guid) .. "): starting a new one")
     rec = nil
   end
+  if rec and (type(rec.life) ~= "table" or type(rec.record) ~= "table") then rec = nil end      -- half a record is none
   if not rec then
     rec = born(obs, type(k.born) == "table" and k.born or nil)
     wb.log(string.format("lineage: a record begins, level %.2f, money %d", rec.record.level_from, obs.money))
@@ -119,7 +120,8 @@ local function minute(obs, s)
   local p = played()
   if p then
     life.born_played = life.born_played or p
-    r.played = p - life.born_played
+    r.played = p - life.born_played            -- as long as this record has run: what the counts are over
+    r.age = p                                  -- the whole life, before the record began too
   end
   r.level = obs.level
   r.xp_levels = level_now(obs) - r.level_from
@@ -173,11 +175,9 @@ local function died(obs, s)
     #by > 0 and table.concat(by, ", ") or "creatures", cell))
 end
 
--- The age of this life in seconds, or nil while the played time is not known.
-local function age(s)
-  local p, from = played(), s.rec.life.born_played
-  return p and from and p - from or nil
-end
+-- The age of this life in seconds: all it ever played, or nil while that is not
+-- known. Not from where its record begins: today's lives were older by then.
+local function age() return played() end
 
 -- In a raid of the last level: its last boss fought, then dead before our eyes.
 -- Kept with our age at it; with the last of them, the age at which we finished.
@@ -192,12 +192,12 @@ local function endgame(obs, s)
       if not u.dead and (u.health or 0) > 0 then
         if obs.in_combat and (u.health or 0) < (u.max_health or 0) then s.boss = { entry = boss, t = obs.tick } end
       elseif s.boss and s.boss.entry == boss and obs.tick >= s.boss.t and obs.tick - s.boss.t <= FIGHT then
-        r.endgame[boss] = age(s) or 0
+        r.endgame[boss] = age() or 0
         s.boss, s.urgent = nil, true
         local all = true
         for _, entry in pairs(LAST) do all = all and r.endgame[entry] ~= nil end
-        if all and not r.finished then r.finished = age(s) or 0 end
-        wb.log(string.format("lineage: %s seen dead at %.1f hours of this life%s", u.name or "the last boss " .. boss, (age(s) or 0) / 3600,
+        if all and not r.finished then r.finished = age() or 0 end
+        wb.log(string.format("lineage: %s seen dead at %.1f hours of this life%s", u.name or "the last boss " .. boss, (age() or 0) / 3600,
                              r.finished and ": the endgame is finished" or ""))
       end
       return
@@ -205,7 +205,19 @@ local function endgame(obs, s)
   end
 end
 
+-- It only counts, so an error in it must not stop a character: said once, tried again a minute later.
+local broken, told
 function M.step(obs)
+  if broken and obs.tick >= broken and obs.tick - broken < EVERY then return end
+  local ok, err = pcall(M.count, obs)
+  broken = not ok and obs.tick or nil
+  if not ok and not told then
+    told = true
+    wb.log("lineage: cannot count: " .. tostring(err))
+  end
+end
+
+function M.count(obs)
   local s = store(obs)
   if s.recent_v ~= 2 then s.recent, s.recent_v = {}, 2 end    -- Kept over a reload from when it held bare ticks.
   local down = obs.dead or obs.ghost

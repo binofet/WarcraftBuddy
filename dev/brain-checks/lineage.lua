@@ -199,7 +199,7 @@ do
   expect(not got().endgame[15990], "at 79: does not count")
   run(lineage, 1, { level = 80, map = 533, in_combat = true, units = boss(15990, 500) })
   run(lineage, 1, { level = 80, map = 533, units = boss(15990, 0) })
-  expect(got().endgame[15990] == 3600 and not got().finished, "fought and dead: kept with our age, not yet finished", got().endgame[15990])
+  expect(got().endgame[15990] == 10800 and not got().finished, "fought and dead: kept with our whole age, not yet finished", got().endgame[15990])
   clock = 14400
   for map, entry in pairs(LAST) do
     if entry ~= 15990 then
@@ -207,8 +207,27 @@ do
       run(lineage, 1, { level = 80, map = map, units = boss(entry, 0) })
     end
   end
-  expect(got().finished == 7200, "all seven: finished, at the age of the last", got().finished)
+  expect(got().finished == 14400, "all seven: finished, at the age of the last", got().finished)
   run(lineage, 240, { level = 80 })
-  expect(kept.lineage.record.finished == 7200 and kept.lineage.record.endgame[36597] == 7200, "and kept")
+  expect(kept.lineage.record.finished == 14400 and kept.lineage.record.endgame[36597] == 14400, "and kept")
 end
+for _, line in ipairs(said) do expect(not line:find("cannot count", 1, true), "no error hidden by the guard", line) end
+
+-- Half a record, and an error: neither stops the character, and it is said once.
+kept, clock = { lineage = { life = { guid = GUID } } }, 100
+harness(true)
+lineage = fresh()
+run(lineage, 1)
+expect(kept.lineage.record and kept.lineage.record.age == 100, "half a record in the file: a new one begins", kept.lineage.record)
+local count = lineage.count
+lineage.count = function() error("on purpose") end
+said = {}
+expect(pcall(run, lineage, 600), "an error in the counting does not reach the policy")
+local n = 0
+for _, line in ipairs(said) do if line:find("cannot count", 1, true) then n = n + 1 end end
+expect(n == 1, "and is said once", n)
+lineage.count = count
+clock = 400
+run(lineage, 500)
+expect(kept.lineage.record.age == 400, "and counting goes on once it can", kept.lineage.record.age)
 if bad > 0 then error(bad .. " wrong") end
