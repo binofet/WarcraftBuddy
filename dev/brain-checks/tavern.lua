@@ -90,6 +90,7 @@ me, memory = crowd[1], crowd[1].memory
 tavern.leave(observe(crowd[1], at))
 expect(me.sat == nil and board.G1 == nil and memory.tavern == nil, "at the end it gets up and gives its place back", tostring(me.sat))
 expect(string.find(me.log[#me.log], "tavern: left after 599 s", 1, true) ~= nil and string.find(me.log[#me.log], "40 c for drink", 1, true) ~= nil, "and the visit is counted", me.log[#me.log])
+expect(string.find(me.log[#me.log], " 0 with others of ours", 1, true) == nil, "with how long others of ours were there", me.log[#me.log])
 local n = #me.log
 tavern.leave(observe(crowd[1], at + 1))
 expect(#me.log == n, "left once", #me.log - n)
@@ -100,6 +101,27 @@ expect(#crowd[1].shows == 0, "one alone: no camera", #crowd[1].shows)
 local jokes = 0
 for _, e in ipairs(crowd[1].emotes) do if e.what == "joke" then jokes = jokes + 1 end end
 expect(jokes == 0 and #crowd[1].emotes > 0, "and no joke to an empty room, though it does this and that", jokes)
+
+-- An errand in between: the same visit, one drink.
+guests(1, 500)
+at = run(1000, 400)
+me, memory = crowd[1], crowd[1].memory
+tavern.pause(observe(me, at))
+expect(me.sat == nil and board.G1 == nil, "up for an errand: the place is given back", tostring(me.sat))
+run(at + 40, 400)
+expect(crowd[1].money == 460, "back from it: no second drink", crowd[1].money)
+
+-- The second goes to where the first is, whatever kind of place that is.
+local together = 0
+for i = 1, 10 do
+  guests(2, 500)
+  crowd[1].guid, crowd[2].guid = string.format("%016x", 100 + i * 13), string.format("%016x", 900 + i * 17)
+  local both = crowd
+  crowd = { both[1] } local t = run(1000 + i * 5000, 400)
+  crowd = both run(t, 400)
+  if dist(both[1], both[2]) <= 10 then together = together + 1 end
+end
+expect(together == 10, "the second guest joins the first", together)
 
 guests(1, 500)
 crowd[1].memory.hangout = { tick = 999, n = 0, phase = 0, road = { map = 0, x = 900, y = 0, z = 0 } }
