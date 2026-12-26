@@ -6968,6 +6968,23 @@ function lead(obs, foes)
     for _, h in pairs(memory.heard or {}) do
       if type(h) == "table" and type(h.time) == "number" and obs.time - h.time < 15 and h.map == here.map then inside = true end
     end
+    -- One heard inside may be on the way out, its last word some seconds
+    -- old: twenty seconds for it to come out, then in to it as before. (dga
+    -- 2026-12-25 16:43:20: Degbel had stepped in and out, was heard inside
+    -- half a second before; no reset, and a clean filmed run of 46 minutes
+    -- did not count.)
+    if inside and rawget(wb, "reset_instances") and not here.keep_copy and not (memory.run.at and not memory.run.done) then
+      local w = memory.reset_wait
+      if type(w) ~= "table" or w.key ~= party.instance or type(w.since) ~= "number" or obs.tick < w.since or obs.tick - w.since > 1200 then
+        w = { key = party.instance, since = obs.tick }
+        memory.reset_wait = w
+        say(obs, "one of ours is still inside: the reset waits for them, twenty seconds at most")
+      end
+      if obs.tick - w.since < 80 then
+        memory.waited = obs.tick
+        return
+      end
+    end
     if rawget(wb, "reset_instances") and not here.keep_copy and not inside and not (memory.run.at and not memory.run.done) then
       local r = memory.reset_run
       if type(r) ~= "table" or r.key ~= party.instance or type(r.at) ~= "number" or obs.tick < r.at then
