@@ -747,9 +747,16 @@ local function convalesce(obs, inn, away)
   return true
 end
 
+-- Fit for a battleground: nothing worn is broken, looked at on the gear itself. The errands'
+-- own word (errands.broken, .ragged) is only as new as their last turn: Mugfay, woken by a
+-- spirit healer and waiting there sick, joined a queue in that tick with it from before the two
+-- deaths, and came out with six pieces broken and 79 silver (26 Dec). Of 36 found in rags
+-- right after a match in three days, 25 had waited so in the hour before. One that cannot pay
+-- goes on questing, which is what earns it (days.lua ends the stretch).
 local function fit(obs)
-  local e = memory.errands
-  return not (obs.dead or obs.ghost or memory.bags_full or (e and (e.broken or e.ragged)))
+  if obs.dead or obs.ghost or memory.bags_full then return false end
+  for _, item in ipairs(obs.items or {}) do if item.worn and class.broken(item) then return false end end
+  return true
 end
 
 -- The towns a resident may leave for while its own is held (life.lua leave_zone reads

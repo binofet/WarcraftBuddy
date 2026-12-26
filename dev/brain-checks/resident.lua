@@ -347,6 +347,19 @@ do
     tick(6106, 3600)
     expect(n1 == 1 and l1 == lived and q1 == false and n2 == 1 and lines == 1 and queue == true, "one who fishes: its hour goes to the line, no queue; a fight and the other hour as ever",
            n1 .. " " .. l1 - lived .. " " .. tostring(q1) .. " " .. n2 .. " " .. lines .. " " .. tostring(queue))
+    -- Broken gear holds the queue: by the gear itself, whatever the errands last said of it.
+    local errs, gear = memory.errands, { { worn = true, slot = 4, durability = 9, max_durability = 80 }, { slot = 23, durability = 0, max_durability = 80 }, { worn = true, slot = 1, durability = 0, max_durability = 0 } }
+    memory.errands = nil
+    tick(6106, 3600, function(o) o.items = gear end)
+    local whole = queue
+    gear[1].durability = 0
+    tick(6106, 3600, function(o) o.items = gear end)
+    local broke = queue
+    gear[1].durability = 80
+    memory.errands = { broken = true, ragged = true }
+    tick(6106, 3600, function(o) o.items = gear end)
+    expect(whole == true and broke == false and queue == true, "a worn piece broken: no queue; worn thin, broken in the bags or mended since: a queue", tostring(whole) .. " " .. tostring(broke) .. " " .. tostring(queue))
+    memory.errands = errs
     fish.time, fish.step, wb.skills, steps, lifes, inc.days.step = time, step, skills, had, lived, days_step
   end
   -- Battlegrounds: held in the half hour and just before it, for one switched on; not otherwise.
