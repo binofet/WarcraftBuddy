@@ -492,6 +492,44 @@ end
 
 local TUNNEL = 369            -- the Deeprun tunnel's map (M.tunnel, below)
 
+-- Where a way comes near a lift that makes it much shorter: that far it is
+-- walked, and there lifts.lua weighs the two (within 600 yd of a landing). The
+-- way on foot from the Barrens to Freewind Post goes on through a camp of 33 to
+-- 35 by Razorfen Downs; Dunmir (29) and Dungor (30) were refused the town for it
+-- time and again, and never came near the Great Lift, 1,600 yd shorter (Rexxar,
+-- 25 Dec). Returns the points as far as that; nil for one near a landing
+-- already: lifts.lua has had its say.
+local lifts
+local LIFT_NEAR, LIFT_GAIN, LIFT_LEVEL = 550, 250, 60
+local function as_far_as_lift(obs, points, place)
+  local rule = lifts()
+  if not (place.z and rule.LIFTS and rule.ride_them and rule.ride_them()) then return end
+  local resting = type(memory.travel.lifts) == "table" and type(memory.travel.lifts.rest) == "table" and memory.travel.lifts.rest or {}
+  local rest, px, py = {}, nil, nil                   -- yards of way left from each point
+  local left = 0
+  for i = #points, 1, -1 do
+    local p = points[i]
+    if px then left = left + flat(p[1], p[2], px, py) end
+    rest[i], px, py = left, p[1], p[2]
+  end
+  for i, p in ipairs(points) do
+    for n, row in ipairs(rule.LIFTS) do
+      if row.map == obs.map and not (type(resting[n]) == "number" and obs.tick < resting[n]) then
+        for from, to in pairs({ foot = "top", top = "foot" }) do
+          local a, b = row[from], row[to]
+          local d = flat(p[1], p[2], a[1], a[2])
+          if d < LIFT_NEAR and math.abs((p[3] or a[3]) - a[3]) < LIFT_LEVEL and flat(obs.x, obs.y, a[1], a[2]) > LIFT_NEAR + 50 and
+             d + flat(b[1], b[2], place.x, place.y) + LIFT_GAIN < rest[i] then
+            local part = {}
+            for k = 1, i do part[k] = points[k] end
+            return part
+          end
+        end
+      end
+    end
+  end
+end
+
 -- Before a long walk: "fair" to go on, "bend" while a hot stretch is being
 -- planned round, "planning", or "hot" when three bends did not help.
 local function judge(obs, s, place, z)
@@ -537,6 +575,12 @@ local function judge(obs, s, place, z)
   -- One that runs under Stormwind is refused where it is taken (walk).
   if sunk(obs, route.points) then return "fair" end
   local x, y, high = hottest(obs, route.points, place)
+  local part = x and as_far_as_lift(obs, route.points, place)
+  if part and not hottest(obs, part, place) then
+    local last = part[#part]
+    s.judged = { map = obs.map, x = last[1], y = last[2] }
+    return "fair"
+  end
   if not x then
     local last = route.points[#route.points]
     if route.partial and last and flat(last[1], last[2], place.x, place.y) > JUDGE_FROM then
@@ -1114,7 +1158,7 @@ end
 -- Artisans and dungeon parties include this file as "world/travel", from a
 -- folder where "lifts" alone is not found.
 local lift_rule
-local function lifts()
+function lifts()
   if not lift_rule then
     local ok, found = pcall(include, "lifts")
     if not ok or type(found) ~= "table" then found = include("world/lifts") end
