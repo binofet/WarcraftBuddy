@@ -43,6 +43,7 @@ local water = include("water")
 local ruins = include("raid/ruins")
 local orb = include("raid/orb")
 local lava = include("raid/lava")
+local spare = include("raid/spare")
 
 local me = string.lower(wb.name)
 local leading
@@ -6142,6 +6143,7 @@ function decide(obs)
     if memory.drops and gift.drop(camp.holdings(obs)) then return end
     if memory.junk and gift.junk(camp.holdings(obs)) then return end
   end
+  if memory.spare and #foes == 0 and spare.run(obs) then return gate("spare") end
   if memory.gift and #foes == 0 and gift.run(obs, grouped()) then return gate("gift") end
   if watched(obs) then return gate("watched") end
   if leading then
@@ -6261,6 +6263,7 @@ function on_input(text)
     memory.run.down = memory.run.down or {}
     for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
     if here.stops[memory.stop] then memory.run.down[here.stops[memory.stop].boss] = nil end
+  elseif spare.order(text) then return      -- gear nobody wears (raid/spare.lua)
   elseif gift.order(text) then return      -- loot to who can use it (raid/gift.lua)
   else error("unknown input: " .. text) end
 end
