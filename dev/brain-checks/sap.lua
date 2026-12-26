@@ -21,10 +21,10 @@ local function base(name, extra)
     name = name,
     log = function(s) said[#said + 1] = s end,
     keep = function(k) kept = k return true end, kept = function() if KEPT_BEATS then kept = kept or {} kept.beats = KEPT_BEATS end return kept end,
-    spellbook = function() return {} end, spell_count = function() return 0 end,
+    spellbook = function() return {} end, spell_count = function() return 0 end, uses = function() return {} end,
     services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
     creature = function() return { type = 7, rank = 1 } end,
-    combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end,
+    combo_points = function() return 0 end, cooldown = function(id) return COOLS and COOLS(id, (NOW_TICK or 50000) - 50000) or 0 end, mounted = function() return false end,
     move_to = function(x, y, z) moved = { x = x, y = y, z = z } return true end, approach = function(g) moved = { guid = g } return true end,
     tell = function(to, s) told[#told + 1] = to .. ": " .. s end,
     use_item = function(g) used[#used + 1] = g end,
@@ -111,6 +111,8 @@ local function prepull(ticks, sap_lands, spoil, escort)
     local o = obs_of(50000 + tick, ME, 1, { in_combat = false, power = 0 })
     pack_of(o, spoil and tick > 20)
     if SLEEPER then memory.sleeper = SLEEPER end
+    NOW_TICK = o.tick
+    if WALL_WAS and tick == 1 then memory.wall_wait = WALL_WAS end
     for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
       o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 4,
                      x = -4, y = 0, z = 0, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 25, dead = false }
@@ -363,4 +365,35 @@ expect(not has("pulled the moment they are apart") and memory.pulling ~= nil, "a
        tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
 APART, WALKER = nil, nil
 PACK = 4
+-- 19. Seven in the pull and Shield Wall not ready (haul.lua, M.await; the
+--     Alliance 62s before Keli'dan, 2026-12-25 23:11:20): waited for when it
+--     comes within two minutes, two minutes in all at most.
+SPELLS[871] = "Shield Wall"
+local function wall(pack, left, ticks, spell_known)
+  PACK, KIT = pack, spell_known ~= false and { "Shield Wall" } or { "Taunt" }
+  COOLS = function(id, tick) return id == 871 and math.max(0, left - tick / 4) or 0 end
+  prepull(ticks, true)
+  COOLS = nil
+end
+wall(7, 60, 100)
+expect(has("waiting before a pull of 7: Shield Wall ready in 60 s") and memory.pulling == nil and not has("big pull: "), "seven, Shield Wall ready in a minute: waited for, said",
+       table.concat(said, " | "))
+wall(7, 60, 300)
+expect(memory.pulling ~= nil and has("big pull: 7"), "ready: pulled", table.concat(said, " | "))
+wall(7, 200, 60)
+expect(memory.pulling ~= nil and not has("Shield Wall ready"), "over three minutes to go: not waited for", table.concat(said, " | "))
+wall(5, 60, 60)
+expect(memory.pulling ~= nil and not has("Shield Wall ready"), "five in the pull: not waited for", table.concat(said, " | "))
+wall(7, 0, 60)
+expect(memory.pulling ~= nil and not has("Shield Wall ready"), "ready already: pulled at once", table.concat(said, " | "))
+wall(7, 60, 60, false)
+expect(memory.pulling ~= nil and not has("Shield Wall ready"), "never learned: pulled at once", table.concat(said, " | "))
+PACK, KIT = 7, { "Shield Wall" }
+COOLS = function(id) return id == 871 and 90 or 0 end   -- it never comes
+prepull(600, true)
+expect(memory.pulling ~= nil, "it does not come: pulled after two minutes", table.concat(said, " | "))
+WALL_WAS = "x"
+prepull(40, true)
+expect(has("Shield Wall ready in 90 s"), "memory of another shape: as fresh", table.concat(said, " | "))
+WALL_WAS, COOLS, KIT, PACK = nil, nil, nil, 4
 if bad > 0 then error("failed: " .. bad) end
