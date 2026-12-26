@@ -15,6 +15,7 @@ end
 
 -- A channel does not show as a cast: note the press and hold still through it.
 local function evocate(c)
+  if memory.no_mana == c.obs.tick then return false end      -- raid/raid.lua, spare_mana
   if not c.cast("Evocation", nil, { still = true }) then return false end
   if memory.pressed_at == c.obs.tick then memory.channel = c.obs.tick + 32 end
   return true

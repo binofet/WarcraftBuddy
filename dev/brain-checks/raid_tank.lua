@@ -97,6 +97,18 @@ expect(t.raid(obs, foe) and cast == nil, "nothing is pressed into the shared sec
 obs, foe = look(170, 1, ME)
 expect(t.raid(obs, foe) and cast == "Shield Slam", "and it goes on after it", cast)
 
+t = setup({ "Defensive Stance", "Shield Slam", "Bloodrage" })
+auras = { { spell = 1 } }
+obs, foe = look(200, 1, ME)
+obs.power = 0
+expect(t.raid(obs, foe) and cast == "Bloodrage", "with no rage it makes some first", cast)
+obs, foe = look(220, 1, ME)
+expect(t.raid(obs, foe) and cast == "Shield Slam", "with plenty it slams", cast)
+obs, foe = look(240, 1, ME)
+obs.power, obs.health, cast = 0, 50, nil
+t.raid(obs, foe)
+expect(cast ~= "Bloodrage", "hurt, it does not pay for rage in health", cast)
+
 local data = assert(loadfile(BRAINS .. "/dungeon/instances.lua"))()
 local seen, raid, wrong = {}, 0, {}
 local RAID = { maldan = 1, vendan = 1, hoxdan = 1, gardan = 1, tibdan = 1, sevdan = 1, nordan = 1, paxdan = 1 }

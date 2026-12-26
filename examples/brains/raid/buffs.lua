@@ -328,6 +328,7 @@ function M.fight(obs, holder)
   if not obs.in_combat or obs.dead or obs.casting_spell then return false end
   if holder and not has(obs.guid, STONE[2]) and drink(obs, STONE[1], 480) then return true end
   if obs.health < obs.max_health * 0.35 and drink(obs, HEALTH, 240) then return true end
+  if memory.no_mana == obs.tick then return false end      -- raid.lua, spare_mana
   local stone = obs.class == 8 and obs.power < obs.max_power * 0.7 and gem(obs)
   if stone and drink(obs, stone, 480) then return true end
   if obs.power_type == 0 and obs.power < obs.max_power * 0.3 and drink(obs, MANA, 240) then return true end
