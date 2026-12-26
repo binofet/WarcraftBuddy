@@ -858,6 +858,7 @@ local function nerve(obs)
 end
 
 function M.fought(obs, won, foes)
+  if not won and type(memory.enemy_ground) == "table" then return end      -- meant to be killed there: see M.fell
   local now = nerve(obs)
   local q = store()
   if won then
@@ -1409,7 +1410,10 @@ end
 -- The round: of all the places all our quests point at, the nearest not
 -- visited in the last few minutes. Kept until reached.
 -- Where we died: after two deaths around a place it waits until we have grown.
+-- On a way over enemy ground (dungeon/enemy_ground.lua) we go to be killed: such a
+-- death says nothing of the place, the creature or our strength.
 function M.fell(obs, mob, by_players)
+  if type(memory.enemy_ground) == "table" then return end
   local q = store()
   local trip = q.trip
   if trip and trip.map == obs.map then
