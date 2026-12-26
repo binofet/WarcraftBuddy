@@ -49,6 +49,7 @@ local SKILL = { mine = 186, herb = 182 }             -- Mining, Herbalism
 -- A node is opened with wb.use_object, as quest objects are. Whether the server
 -- takes that for a locked node, or wants the gathering spell cast on it, is
 -- for the first live test (Thrall's list, point 2).
+local OUT_OF_SIGHT = 60                              -- yards: nearer than this what is not seen is gone; they show from 80 (26 Dec)
 local NEAR = 4                                       -- yards to stand from a node to open it
 local ROAM = 3000                                    -- yards from where free time began: the farthest it goes (four minutes' ride back)
 local FAR = 5000                                     -- the same for the one plant that holds up a potion, for who has nobody waiting
@@ -425,15 +426,34 @@ function M.step(obs, foes, left)
     return false
   end
   -- 4. A node in sight.
+  local was = s.node
   local node = node_in_sight(obs, s, have)
+  -- The way to it can lead round and out of its sight: gone on to as to a place, or we turn for another and see it again.
+  local w = type(s.way) == "table" and s.way or nil
+  if w and w.guid == was and not node and w.map == obs.map and obs.tick >= w.seen and obs.tick - w.seen < 8 and apart(obs, w) > OUT_OF_SIGHT then
+    s.place = { x = w.x, y = w.y, z = w.z, map = w.map, name = w.name, key = string.format("%d:%d:%d", w.map, math.floor(w.x), math.floor(w.y)) }
+  end
   if node then
     s.doing = "to " .. node.name
     show(obs, s, node.name, node.guid)
     if node.distance > NEAR then
-      -- The way is asked for once, and again when something else had the body (travel.lua's own two ticks).
-      local on = s.sent == node.guid and obs.moving and type(s.sent_at) == "number" and obs.tick >= s.sent_at and obs.tick - s.sent_at <= 2
-      if not on then wb.move_to(node.x, node.y, node.z) end
-      s.sent, s.sent_at = node.guid, obs.tick
+      -- The way is asked for once, and again when something else had the body (travel.lua's own two ticks), or when we
+      -- stand: not in the three ticks after, in which a longer way is still being worked out.
+      if not w or w.guid ~= node.guid or obs.tick < w.seen or obs.tick - w.seen > 2 then w = { guid = node.guid, best = math.huge, best_at = obs.tick } end
+      if not w.sent or not obs.moving and obs.tick - w.sent > 3 then
+        w.sent = obs.tick
+        wb.move_to(node.x, node.y, node.z)
+      end
+      w.seen, w.map, w.name, w.x, w.y, w.z = obs.tick, obs.map, node.name, node.x, node.y, node.z
+      s.way = w
+      -- A minute without coming ten yards nearer, in a line or by the way that is left (as travel.lua): no way there. It
+      -- is kept while it is in sight, so without this we would stand before it for good.
+      local left = obs.moving and obs.tick - w.sent > 12 and (obs.move_remaining or 0) > 0 and obs.move_remaining or math.huge
+      if math.min(node.distance, left) < w.best - 10 then w.best, w.best_at = math.min(node.distance, left), obs.tick end
+      if obs.tick - w.best_at > 240 then
+        wb.log(string.format("artisan: no way to %s, %.0f yd off: left alone", node.name, node.distance))
+        s.tried[node.guid], s.node, s.way = obs.tick + AGAIN, nil, nil
+      end
       return true
     end
     if obs.moving then wb.stop() end

@@ -12,6 +12,7 @@ local M = {}
 local MINING, SICK = 186, 15007
 -- The game's own lock data say what opens a thing: a vein is what Mining opens, at the skill it asks (LockType.dbc).
 local BY_PICK = 3
+local OUT_OF_SIGHT = 60             -- yards: nearer than this, a vein not seen is gone
 local REACH = 4                     -- yards to stand from a vein
 local GUARDED = 20                  -- yards: what is hostile this near a vein comes for whoever mines it
 local AGAIN = 2400                  -- ticks: what gave nothing is left alone, as artisan.lua leaves a bare place
@@ -224,7 +225,8 @@ local function work(obs, s)
   else
     local up = false
     for _, o in ipairs(obs.objects or {}) do if o.guid == v.guid and o.ready then up = true end end
-    if not up then over(obs, s, "gone") return true end
+    -- From 80 yd, where it shows, a step aside is enough to lose sight of it: 45 of 170 were called gone, most within two seconds (26 Dec).
+    if not up and travel.distance(obs, v) < OUT_OF_SIGHT then over(obs, s, "gone") return true end
   end
   local how = travel.to(obs, v, REACH)
   if how == "stuck" then over(obs, s, "no way there") return false end
