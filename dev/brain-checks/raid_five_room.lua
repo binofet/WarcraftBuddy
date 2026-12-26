@@ -53,7 +53,7 @@ local function run(name, free, list, drops, ticks, o2)
     if o2.known_at == t then unknown = nil end
     decide({ tick = t, time = t / 4, guid = "0000000000000300", map = 329, x = 3600, y = -3300, z = 130, facing = 0, health = 4000, max_health = 4000, power = 0, max_power = 1000,
       power_type = 1, base_mana = 0, level = 61, class = 1, money = 10000, free_slots = size - #bags, items = bags, units = {}, party = {}, errands = {}, presses = {}, auras = {},
-      objects = {}, bar = {}, in_combat = o2.fight or false, moving = false, move_remaining = 0, dead = false, ghost = false })
+      objects = {}, bar = {}, quests = o2.quests, in_combat = o2.fight or false, moving = false, move_remaining = 0, dead = false, ghost = false })
   end
 end
 local function v() return table.concat(votes, " ") end
@@ -70,6 +70,8 @@ expect(#votes == 1 and votes[1] ~= "pass" and thrown[1] == AXE, "no slot free, a
 run("Hoxdan", 0, FULL, { ORB }, 200)
 expect(t() == AXE .. " " .. DEW .. " " .. ROCK, "three slots in all: the axe, the odd five drinks, the stones", t())
 expect(none_of(SPARE, COIN, KINGS, RECIPE, BAG, CLOTH), "no spare shield, token, reagent, recipe, bag; nor cloth, not needed", t())
+run("Hoxdan", 0, FULL, { ORB }, 200, { quests = { { id = 1, objectives = { { kind = "item", id = ROCK, have = 2, need = 10 }, { kind = "item", id = AXE, have = 1, need = 1 } } } } })
+expect(none_of(ROCK, AXE) and thrown[1] == DEW, "stones and a grey axe a quest in the log collects: neither thrown away", t())
 run("Hoxdan", 0, { SPARE, COIN, KINGS, RECIPE, BAG, { DEW, 20 }, { DEW, 20 }, { DEW, 20 } }, { ORB }, 200)
 expect(#thrown == 0 and v() == "pass", "nothing to spare: nothing thrown away, passed on after twenty seconds", v() .. " / " .. t())
 run("Hoxdan", 2, FULL, { BLUE, ORB, SPARE }, 3)

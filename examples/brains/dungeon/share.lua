@@ -21,14 +21,15 @@ local TRIES, REST = 4, 2400   -- offers that came to nothing, then ten minutes w
 -- takes no room by the server's own count, so full bags can still be given to.
 -- (dg4h, Gnomeregan, 2026-12-26 00:08-01:03: seven gifts of mana potions to
 -- the priest, each "trade ended: status 12, inventory result 4", bags full;
--- she was dry with none left when all five died at 01:02.)
+-- she was dry with none left when all five died at 01:02.) Never what a quest
+-- in our log collects, nor what keep.lua keeps: all quest things and keys.
 local function vendor_things(obs)
-  local list = {}
+  local list, wanted, keep = {}, include("wanted").by_quests(obs), include("keep")
   for _, i in ipairs(obs.items or {}) do
     if i.guid and not i.worn and not i.key_ring and not (i.bag == 255 and (i.slot or 0) < 23) and (i.quality or 9) <= 1 and (i.sell_price or 0) > 0 and
-       (i.inventory_type or 1) == 0 and not i.use_spell then
+       (i.inventory_type or 1) == 0 and not i.use_spell and not wanted[i.entry] and not keep.keep(obs, i) then
       local d = wb.item and wb.item(i.entry)
-      if i.quality == 0 or type(d) == "table" and (d.class == 12 or d.class == 15) then list[#list + 1] = i end
+      if i.quality == 0 or type(d) == "table" and d.class == 15 then list[#list + 1] = i end
     end
   end
   table.sort(list, function(a, b)
