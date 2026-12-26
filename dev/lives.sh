@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# The kept lives, from outside the game. Reads the kept files, writes none.
+#   dev/lives.sh worst                               who does badly among its own levels, and in what
+#   dev/lives.sh child GUID NAME alliance|horde      a child's first kept file, on standard output
+# KEPT: the folder of the kept files. RUNNER: a built dev/brain-checks/runner.c, if there is one.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+kept=${KEPT:-$HOME/.local/state/wb/kept}
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+runner=${RUNNER:-}
+if [ -z "$runner" ]; then
+  runner=$tmp/runner
+  lua=$here/../third_party/lua/src
+  cc -O1 -I "$lua" "$here/brain-checks/runner.c" $(ls "$lua"/*.c | grep -v -e '/lua\.c$' -e '/luac\.c$') -o "$runner" -lm 2> "$tmp/cc" || { cat "$tmp/cc" >&2; exit 1; }
+fi
+find "$kept" -maxdepth 1 -name '*.lua' | sort > "$tmp/list"
+case ${1:-} in
+  worst) "$runner" "$here/lives.lua" "$here/../examples/brains" worst "$tmp/list" ;;
+  child) [ $# = 4 ] || { sed -n 2,5p "$0" >&2; exit 2; }
+         "$runner" "$here/lives.lua" "$here/../examples/brains" child "$tmp/list" "$2" "$3" "$4" "$(date +%s)" ;;
+  *) sed -n 2,5p "$0" >&2; exit 2 ;;
+esac

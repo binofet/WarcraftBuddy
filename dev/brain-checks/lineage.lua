@@ -162,6 +162,26 @@ lineage = fresh()
 run(lineage, 1)
 expect(memory.genes and memory.genes.reach == 2, "an heir: its own genes are in play", memory.genes and memory.genes.reach)
 
+-- A child's first file (genes.child): its parents and its genes are taken from it.
+kept, clock = { born = { guid = GUID, at = 5000, generation = 3, lineage = "line", parents = { { guid = "a", name = "Ann" }, { guid = "b" } }, genes = { reach = 2 } } }, 0
+harness(true)
+lineage = fresh()
+said = {}
+run(lineage, 1)
+r = kept.lineage
+expect(r.life.generation == 3 and r.life.parents[1].name == "Ann" and r.life.born_at == 5000 and r.life.lineage == "line" and memory.genes and memory.genes.reach == 2, "a child: its generation, parents, birth and genes")
+local told
+for _, l in ipairs(said) do told = told or l:find("born to Ann and b, generation 3", 1, true) end
+expect(told, "said once, for people")
+said = {}
+lineage = fresh()
+run(lineage, 1)
+expect(#said == 0 and memory.genes and memory.genes.reach == 2, "after a restart: the same genes, not said again", said[1])
+kept = { born = { guid = "another", generation = 3, genes = { reach = 2 } } }
+lineage = fresh()
+run(lineage, 1)
+expect(kept.lineage.life.generation == 0 and memory.genes == nil, "another's birth under our name: not ours")
+
 -- Logged in dead (a restart while dead): not a new death.
 kept, clock = {}, 100
 harness(true)
