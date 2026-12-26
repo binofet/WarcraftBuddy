@@ -2885,6 +2885,7 @@ function member_fight(obs, foes, role, orders)
     return
   end
   if include("swarm").fight(obs, foes, party.healer, go, say) then return end
+  if include("asleep").over(obs, foes, orders.sleeper, orders.phase == "down", say) then orders.sleeper = nil end
   gently(obs, foes, orders.sleeper)
   include("los").watch(obs, foes, orders.sleeper, say)
   if put_to_sleep(obs, foes, orders.sleeper, orders.anchor) then return end
