@@ -631,9 +631,10 @@ function M.step(obs)
       if s.sits then s.sits = nil wb.stand() end
       s.rest = tick + 2
     elseif obs.time >= (s.next or 0) then act(obs, s, job)
-    elseif not s.walk and not s.danced then
+    elseif not (s.walk and s.walk.posted) and not s.danced then      -- one out alone who stops where we stop comes along too
       local come = asked(obs, s)
       if come then
+        walk_ends(s)
         s.job, s.sit_at, s.turn = come, nil, nil
         if s.sits then s.sits = nil wb.stand() end
       end
