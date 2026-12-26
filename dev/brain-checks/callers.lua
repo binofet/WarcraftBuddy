@@ -49,6 +49,8 @@ local function foe(guid, entry, name, x, y, extra)
               distance = math.sqrt(x * x + y * y), target = ME, in_combat = true, level = 28, unit_flags = 0, npc_flags = 0, dynamic_flags = 0,
               faction = 16, power = 0, max_power = 0, power_type = 1, moving = false, casting_spell = 0, cast_remaining = 0 }
   for k, v in pairs(extra or {}) do u[k] = v end
+  -- As the client tells it: a flag, and no `in_combat` on a unit.
+  u.unit_flags, u.in_combat = u.in_combat and 0x80000 or 0, nil
   return u
 end
 -- The leader in a fight under way `secs` seconds, at 0 0, the anchor beside him.
@@ -229,6 +231,21 @@ do
   expect(case(3, { caller_wait = { guid = BOT, since = 39800 } }), "held fifty seconds: gone to", table.concat(said, " | "))
   expect(not case(3, { caller_wait = { guid = BOT, since = 30000 } }), "a hold of a fight long before: held anew", table.concat(said, " | "))
   expect(not case(3, { caller_wait = 7 }), "memory of another shape: held, no error", table.concat(said, " | "))
+  -- One of two others marked for sleep: out of it once the spell is on it, not
+  -- while it is cast (dg5h, the Blood Furnace, 2026-12-25 22:22:33: a wipe).
+  expect(not case(2, { sleeper = G2 }) and has("2 others on us"), "the sleep of one only begun: the tank stays", table.concat(said, " | "))
+  local was_include = include
+  include = function(n)
+    local m = was_include(n)
+    if n == "camp" and not m.sleep_stub then
+      m.sleep_stub = true
+      local aura = m.aura
+      m.aura = function(guid, name, ...) if guid == G2 and name == "Polymorph" then return { spell = 118 } end return aura(guid, name, ...) end
+    end
+    return m
+  end
+  expect(case(2, { sleeper = G2 }), "asleep in truth: one other, gone to", table.concat(said, " | "))
+  include = was_include
   expect(case(3, nil, 7849, "Mobile Alert System"), "one that summons while it lives: gone to at once, as before", table.concat(said, " | "))
 end
 -- 3. A late joiner first seen 4 yards from a unit of the fight that no list

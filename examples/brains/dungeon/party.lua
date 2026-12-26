@@ -483,6 +483,7 @@ local function swim_leg(obs, place)
     local ld, later = memory.landing, {}
     local route = type(ld) == "table" and type(ld.route) == "table" and type(ld.at) == "number" and ld.route or {}
     if route[ld and ld.at] == place then for k = ld.at + 1, #route do later[#later + 1] = route[k] end end
+    if #later == 0 then later = include("ashore").later(place) end   -- on our way out by the water
     if include("dive").start(obs, place, later, say) then return true end
   end
   return false
@@ -1122,6 +1123,7 @@ local function through(obs, door, back, why)
   memory.out_said = nil
   if here and door == here.exit and hearth_out(obs) then return end
   if here and door == here.exit then memory.out_at = obs.tick end
+  if here and door == here.exit and include("ashore").step(obs, door, { go = go, say = say, flood = flood_step }) then return end
   local key = why .. string.format(" %.0f %.0f", door.x, door.y)
   -- Said when the caller or door changes, or after twenty seconds with no
   -- walk to a door.
@@ -1883,7 +1885,7 @@ local function staying_caller(obs, foes)
     -- more awake there; a wipe.)
     local held = #foes
     for _, u in ipairs(obs.units or {}) do
-      if u.hostile and u.in_combat and not u.dead and not u.is_player and not fighting[u.guid] and u.guid ~= best.guid and
+      if u.hostile and field.in_fight(u) and not u.dead and not u.is_player and not fighting[u.guid] and u.guid ~= best.guid and
          type(u.distance) == "number" and u.distance < 60 then held = held + 1 end
     end
     if others > 0 and held <= 2 and memory.caller_corner == best.guid and (memory.caller_peak or 0) > held then
@@ -1937,7 +1939,13 @@ local function staying_caller(obs, foes)
     if not summons and best.distance > 15 then
       local on_us = 0
       for _, u in ipairs(foes) do
-        if u.guid ~= best.guid and u.guid ~= memory.sleeper and not u.dead and u.distance < 40 then on_us = on_us + 1 end
+        -- The one marked for sleep is out of it once the spell is on it, not
+        -- while it is cast. (dg5h, the Blood Furnace, 2026-12-25 22:22:33:
+        -- "2 others on us", a second later the Polymorph begun on one of
+        -- them, "going to Shadowmoon Summoner, 52 yards"; that one on the
+        -- healer, five more on us, all five dead by 22:23:31.)
+        local out = u.guid == memory.sleeper and camp.aura(u.guid, "Polymorph")
+        if u.guid ~= best.guid and not out and not u.dead and u.distance < 40 then on_us = on_us + 1 end
       end
       local w = memory.caller_wait
       if type(w) ~= "table" or w.guid ~= best.guid or type(w.since) ~= "number" or obs.tick < w.since or obs.tick - w.since > 1200 then w = nil end   -- old: of a fight before
@@ -2398,7 +2406,7 @@ local function with_summoners(obs, foes)
   for _, u in ipairs(obs.units or {}) do
     local c = u.entry and d[u.entry]
     if type(c) == "table" and c.how == "summons" and not have[u.guid] and u.hostile and not u.dead and (u.health or 0) > 0 and
-       u.in_combat and type(u.distance) == "number" and u.distance <= 60 then
+       field.in_fight(u) and type(u.distance) == "number" and u.distance <= 60 then
       if not added then
         added = {}
         for _, f in ipairs(foes) do added[#added + 1] = f end
@@ -5325,6 +5333,7 @@ local function clear(obs, foes, goal)
   -- A curse on one of ours outlives the one who laid it: apart until it is over.
   if obs.map == here.map and include("bane").apart(obs, go, say) then memory.waited = obs.tick return end
   if memory.fighting then
+    if type(memory.quiet) ~= "number" then memory.quiet = nil end   -- a table lay here for an hour (2026-12-25 21:36, a name used twice)
     if obs.in_combat and obs.time - (memory.quiet or obs.time) < 4 then
       memory.quiet = memory.quiet or obs.time
       return
@@ -7910,7 +7919,7 @@ function decide(obs)
     end
     if not wb.swimming() and type(left) ~= "number" and not (type(depth) == "number" and depth >= 1.4) then
       memory.ground, memory.wet_since = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }, nil
-    elseif not obs.in_combat and not obs.moving and not dry_leader then
+    elseif not obs.in_combat and not obs.moving and not dry_leader and not include("ashore").busy(obs) then
       if type(memory.wet_since) ~= "number" or obs.tick < memory.wet_since then memory.wet_since = obs.tick end
       local g = memory.ground
       -- Already at it, or two minutes going there and still in the water:
@@ -8316,6 +8325,7 @@ function decide(obs)
   -- any early return. It takes no tick and presses no spell; guarded, so a
   -- fault in it costs a run nothing.
   pcall(function() include("emotes").tick(obs) end)
+  if party and here then field.crowded(obs, say) end   -- the list of units full: whoever fights ours farther off is put in
   -- What the approach wrapper looks the target up in (the leader too).
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
   if party and party.single and include("chance").step(obs, party, { leading = leading, here = here, tell_all = tell_all,

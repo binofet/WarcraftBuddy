@@ -348,8 +348,22 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     // raid of up to forty, and must not crowd the enemy out), then to creatures
     // that can be dealt with (vendors, spirit guides, quest givers), then to
     // any enemies left over, then to bystanders; each group nearest first.
+    // Creatures in a fight with one of us come before nearer ones that are not.
+    // Players and their pets keep the old order: a battleground looks as it did.
+    auto on_us = [&](const Entity* e) {
+      constexpr uint32_t kPlayerControlled = 0x8;
+      if (e->type != ObjectType::unit || e->health() == 0 || !e->in_combat() ||
+          (e->u32(field::UNIT_FLAGS) & kPlayerControlled))
+        return false;
+      const uint64_t target = e->u64(field::UNIT_TARGET);
+      return target != 0 && (target == self.guid || party.find(target));
+    };
+    // What nobody can select (a designer's marker: twenty of them stood about a
+    // tank in Shadowfang Keep, and the worg on the hunter was not shown) comes
+    // with the bystanders.
     auto rank = [&](const Entity* e) {
-      if (e->u64(field::UNIT_TARGET) == self.guid ||
+      if (e->type == ObjectType::unit && (e->u32(field::UNIT_FLAGS) & 0x02000000)) return 3;
+      if (on_us(e) || e->u64(field::UNIT_TARGET) == self.guid ||
           (spells && spells->hostile(my_faction, e->u32(field::UNIT_FACTION_TEMPLATE))))
         return 0;
       if (party.find(e->guid)) return 1;
@@ -370,8 +384,10 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
         kept.push_back(e);
       }
     const size_t held = kept.size();
+    for (const Entity* e : near)
+      if (rank(e) == 0 && on_us(e)) (kept.size() < enemy_share + held ? kept : later).push_back(e);
     for (const Entity* e : near) {
-      if (rank(e) != 0) continue;
+      if (rank(e) != 0 || on_us(e)) continue;
       (kept.size() < enemy_share + held ? kept : later).push_back(e);
     }
     for (int wanted = 1; wanted <= 3; ++wanted) {

@@ -422,4 +422,29 @@ do
   expect(M.keeps({ level = 21 }, 4021) and not M.keeps({ level = 25 }, 4021) and not M.keeps({ level = 21 }, 4022), "Counterattack! is kept to 24, though no company is called for it yet")
   expect(M.OPEN[4021] == nil, "and none is")
 end
+-- A run over and still in the dungeon: into no group, out of the one we are in, and still until the server puts us out.
+do
+  world()
+  local c, d = add("Bix", 1, 21, -120, -400), add("Mul", 8, 20, -130, -400)
+  c.group = { c, d } d.group = c.group
+  local M = enter(c)
+  local left, stops, homes = 0, 0, 0
+  c.wb.leave_party = function() left = left + 1 leave(c) end
+  c.wb.stop = function() stops = stops + 1 end
+  c.inc.travel = { home = function() homes = homes + 1 return true end }
+  local function tick(n, more)
+    local o = look(c) o.tick, o.map = n, 36
+    for k, v in pairs(more or {}) do o[k] = v end
+    return M.look(o)
+  end
+  expect(tick(5000, { moving = true }) == true and left == 1 and stops == 1, "the run over, still inside: out of the group and still", left .. " " .. stops)
+  expect(M.invited("Mul") == false and M.on(), "and into no new one")
+  expect(tick(5001, { in_combat = true }) == false, "struck there: the fight is had")
+  for n = 5002, 5300 do tick(n) end
+  expect(homes == 0, "a minute and more: waited", homes)
+  for n = 5301, 5361 do tick(n) end
+  expect(homes == 1, "not put out in a minute and a half: the hearthstone", homes)
+  expect(tick(5362, { map = 0 }) ~= true and M.invited("Mul") == nil and not M.on(), "outside: as ever")
+  expect(tick(5400, { ghost = true }) ~= true, "a ghost in there is left to its own way")
+end
 if bad > 0 then error(bad .. " wrong") end

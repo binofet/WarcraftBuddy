@@ -49,11 +49,11 @@ function M.place(obs, foe, others, clear, used)
 end
 
 local function state(obs)
-  local q = memory.quiet
+  local q = memory.no_blow      -- not memory.quiet: party.lua keeps a time under that name
   if type(q) ~= "table" or type(q.hp) ~= "table" or type(q.since) ~= "number" or type(q.tries) ~= "number" or type(q.seen) ~= "number" or
      q.fight ~= memory.fighting or obs.time < q.seen or obs.time - q.seen > 10 then
     q = { fight = memory.fighting, since = obs.time, hp = {}, tries = 0 }
-    memory.quiet = q
+    memory.no_blow = q
   end
   q.seen = obs.time
   return q

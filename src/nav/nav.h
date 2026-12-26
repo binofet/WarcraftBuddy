@@ -78,6 +78,7 @@ class NavMap {
   std::string error_;
   dtNavMesh* mesh_ = nullptr;
   dtNavMeshQuery* query_ = nullptr;         // Planners', under plan_lock_.
+  dtNavMeshQuery* far_query_ = nullptr;     // The same with more room, made when a search first runs out of it.
   dtNavMeshQuery* ground_query_ = nullptr;  // The loop thread's.
   std::mutex plan_lock_;                    // One planner at a time; guards tiles_.
   std::shared_mutex mesh_lock_;             // Exclusive while a tile is added.

@@ -8,6 +8,15 @@ local function flag(value, bit)
   return value % (bit * 2) >= bit
 end
 
+-- Whether a creature is in combat. A unit of obs.units has no `in_combat` of
+-- its own (only we ourselves have, and those of wb.nearby): the flag tells.
+-- (Three rules asked for the field and were dead on every live unit, their
+-- checks having made it up: the last wipe of it dg5a's, the Blood Furnace,
+-- 2026-12-25 21:36:38, "0 other in the fight" with five on us.)
+function M.in_fight(unit)
+  return type(unit.unit_flags) == "number" and flag(unit.unit_flags, 0x80000)
+end
+
 -- An anchor may carry no height; then the flat distance is the answer.
 function M.gap(a, b)
   local dx, dy, dz = a.x - b.x, a.y - b.y, a.z and b.z and a.z - b.z or 0
@@ -15,12 +24,34 @@ function M.gap(a, b)
 end
 
 -- The guids of our party, ourselves included.
+local function find_in(units, guid)
+  for _, u in ipairs(units or {}) do if u.guid == guid then return u end end
+end
 function M.ours(obs)
   local set = { [obs.guid] = true }
   for _, m in ipairs(obs.party) do set[m.guid] = true end
   -- And our beasts and demons: what bites them fights us.
   for _, unit in ipairs(obs.units) do
-    if not unit.hostile and string.sub(unit.guid, 1, 3) == "f14" then set[unit.guid] = true end
+    if not unit.hostile and string.sub(unit.guid, 1, 3) == "f14" then set[unit.guid] = unit.dead and "dead" or true end
+  end
+  -- obs.units holds the nearest 24 only, the dead among them: one of our
+  -- beasts seen within the last thirty seconds is ours still. (dg5a, the
+  -- Blood Furnace, 2026-12-25 21:36:38: the warlock's demon thirty yards
+  -- behind the tank, five on it, and none of the five in the fight for him:
+  -- off to a summoner, all five of us dead by 21:37:18.)
+  local now = obs.time
+  if type(now) == "number" then
+    local kept = memory.our_beasts
+    if type(kept) ~= "table" then kept = {} memory.our_beasts = kept end
+    for guid, t in pairs(kept) do
+      if type(t) ~= "number" or now < t or now - t > 30 then kept[guid] = nil
+      elseif set[guid] == nil then set[guid] = true end
+    end
+    for guid, how in pairs(set) do
+      if string.sub(guid, 1, 3) == "f14" and guid ~= obs.guid then
+        if how == "dead" then kept[guid] = nil elseif kept[guid] == nil or find_in(obs.units, guid) then kept[guid] = now end
+      end
+    end
   end
   return set
 end
@@ -167,6 +198,53 @@ function M.engaged(obs, ours)
     end
   end
   return list
+end
+
+-- Those shown are twenty-four at most, the nearest: where the dead and a
+-- designer's markers fill the list, one that fights ours farther off is not
+-- in it. (The Horde 22s, Shadowfang Keep, 2026-12-25 22:31:31: some twenty
+-- "[DND] Valentine Boss - Vial Bunny" about the tank; "fight 5 over" with a
+-- worg on the hunter thirty yards off, "foes: none", the hunter dead ten
+-- seconds later, and nobody had turned.) With a full list, whoever fights one
+-- of us or our beasts is put in from wb.foes. Not the others: an idle one put
+-- in would be pulled.
+local FULL = 24
+function M.crowded(obs, say)
+  local foes = rawget(wb, "foes")
+  if not foes or type(obs.units) ~= "table" then return end
+  local kinds = memory.crowd_names
+  if type(kinds) ~= "table" then kinds = {} memory.crowd_names = kinds end
+  for _, u in ipairs(obs.units) do
+    if u.entry and u.entry ~= 0 and type(u.name) == "string" then kinds[u.entry] = u.name end
+  end
+  if #obs.units < FULL then return end
+  local seen, ours = {}, M.ours(obs)
+  for _, u in ipairs(obs.units) do seen[u.guid] = true end
+  local was = type(memory.was_on) == "table" and memory.was_on or {}
+  local ok, list = pcall(foes, 60)
+  if not ok or type(list) ~= "table" then return end
+  for _, f in ipairs(list) do
+    local t = was[f.guid]
+    local lately = type(t) == "number" and obs.time >= t and obs.time - t < 15
+    if not seen[f.guid] and not ours[f.guid] and not f.dead and not f.is_player and f.in_combat and
+       ((f.target and ours[f.target]) or lately) then
+      local b = math.atan2(f.y - obs.y, f.x - obs.x) - (obs.orientation or 0)
+      obs.units[#obs.units + 1] = {
+        guid = f.guid, target = f.target, entry = f.entry, name = kinds[f.entry], level = f.level,
+        health = f.health, max_health = f.max_health, power = 0, max_power = 0, power_type = 0,
+        unit_flags = 0x80000, npc_flags = 0, dynamic_flags = 0, faction = 0, hostile = f.hostile,
+        casting_spell = f.casting_spell ~= 0 and f.casting_spell or nil, cast_remaining = f.cast_remaining,
+        x = f.x, y = f.y, z = f.z, distance = f.distance, bearing = math.atan2(math.sin(b), math.cos(b)),
+        facing = 0, reach = 1.5, is_player = false, moving = false, targeting_me = f.target == obs.guid,
+        in_party = false, dead = false, lootable = false, auras = {},
+      }
+      local at = memory.crowd_said
+      if say and not (type(at) == "number" and obs.time >= at and obs.time - at < 60) then
+        memory.crowd_said = obs.time
+        say(obs, string.format("beyond the %d shown, and on one of us: %s, %.0f yards off", FULL, kinds[f.entry] or tostring(f.entry), f.distance))
+      end
+    end
+  end
 end
 
 -- Kinds that walk a beat, by entry, kept over a restart: a creature of that

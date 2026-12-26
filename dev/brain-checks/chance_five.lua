@@ -80,6 +80,26 @@ expect(memory.stop > 5 and memory.phase == "leave", "the route is at its end", t
 decide(obs_at(2322, 43, { "Healo" }))
 expect(word("healo part three_wipes") and left == 1, "five minutes on they part where they stand")
 
+-- walking out from far: as long as they come nearer the door, a quarter of an hour at most
+do
+  local function out(step, secs)
+    start("Tanko", "dungeon") party() on_input(FIVE)
+    decide(walked(2000, 43, { "Healo" }, 3000))
+    memory.run.wipes = 3
+    for t = 1, secs, 10 do decide(walked(2000 + t, 43, { "Healo" }, 3000 - t * step)) if left > 0 then return t end end
+  end
+  expect(out(1, 800) == nil, "nearer all the time: still walking after thirteen minutes", "parted")
+  local t = out(0, 800)
+  expect(t and t > 300 and t < 330, "no nearer: five minutes", tostring(t))
+  t = out(1, 1200)
+  expect(t and t > 900 and t < 930, "a quarter of an hour at most", tostring(t))
+  start("Tanko", "dungeon") party() on_input(FIVE)
+  decide(walked(2000, 43, { "Healo" }, 3000)) memory.run.wipes = 3
+  decide(walked(2001, 43, { "Healo" }, 3000)) memory.chance.off, memory.chance.nearer = "x", {}
+  local ok, err = pcall(decide, walked(2002, 43, { "Healo" }, 3000))
+  expect(ok and left == 0, "memory of another shape: no error", tostring(err))
+end
+
 -- standing still for six minutes: no ask to be placed, given up
 start("Tanko", "dungeon") party() on_input(FIVE)
 for t = 0, 380 do decide(obs_at(2500 + t, 1)) end
@@ -99,6 +119,36 @@ expect(heard("stuck (a chance five is not placed"), "an ask is said, not sent")
 expect(not heard("over ("), "under 45 minutes: still gathering")
 decide(walked(5701, 1, nil, 9))
 expect(heard("over (wc), not all at the door"), "45 minutes and not in: over", said[#said])
+
+-- past three hours: on, as long as they get on
+do
+  local function last(step, wipes, out)
+    start("Tanko", "dungeon") party() on_input(FIVE)
+    for t = 0, 18000, 60 do
+      local o = walked(20000 + t, 43, { "Healo" }, t % 120 * 3)
+      if out and t >= 11400 and t <= 11520 then o.map, o.ghost, o.dead, o.health = 1, out == "ghost", false, 1 end
+      decide(o)
+      memory.run.wipes = wipes and t > 12000 and 3 or 0
+      memory.still, memory.still_wait, memory.chance.ask = nil, nil, nil
+      if step and t % step == 0 then memory.run.down = memory.run.down or {} memory.run.down[1000 + t] = true end
+      if memory.chance.quit then return t, memory.chance.quit end
+    end
+  end
+  local t, why = last(nil)
+  expect(t and t > 10800 and t <= 10920 and why == "three hours are over", "no boss down: three hours and no more", tostring(t) .. " " .. tostring(why))
+  t = last(1800)
+  expect(t and t > 16200 and t <= 16320 and heard("and we get on"), "a boss every half hour: four hours and a half", tostring(t))
+  for _, how in ipairs({ "ghost", "alive" }) do
+    t = last(1800, nil, how)
+    expect(t and t > 16200, "the leader outside past three hours, " .. how .. ": on all the same", tostring(t))
+  end
+  t, why = last(1800, true)
+  expect(t and t < 12240 and why == "three wipes", "three wipes past it: over at once", tostring(t) .. " " .. tostring(why))
+  start("Tanko", "dungeon") party() on_input(FIVE)
+  decide(walked(20000, 43, { "Healo" }, 0)) memory.chance.onward = { n = "x" }
+  local ok, err = pcall(decide, walked(20001, 43, { "Healo" }, 3))
+  expect(ok and type(memory.chance.onward.n) == "number", "memory of another shape: no error", tostring(err))
+end
 
 -- a member
 start("Healo", "dungeon") party() on_input(FIVE)
@@ -155,8 +205,18 @@ chance.tick(obs_at(1000, 43, { "Healo" }))
 expect(whole() and not heard("chance five: "), "after a tick too", said[#said])
 expect(mine.a == 1 and mine.run == nil and mine.dungeon_memory.run ~= nil, "the dungeon's memory is its own")
 expect(chance.message("healo", "in wc") and whole(), "words go to the party")
+do   -- an offer of loot comes to the holder's on_roll, between two ticks
+  local votes, was = {}, { wb.roll, wb.item, wb.item_name }
+  wb.roll = function(source, slot, vote) votes[#votes + 1] = slot .. ":" .. vote end
+  wb.item_name = function() return "Buzzer Blade" end
+  mine.rolls = { { source = "f1", slot = 3, item = 2169, mask = 7 } }
+  for t = 1, 200 do if #votes == 0 then local o = obs_at(1000, 43, { "Healo" }) o.tick, o.time = 4000 + t, 1000 + t / 4 chance.tick(o) end end
+  expect(#votes == 1 and string.find(votes[1], "^3:") and mine.rolls == nil, "an offer of loot is voted on in the run, once", #votes .. " " .. tostring(votes[1]))
+  expect(whole(), "and the caller's things are back")
+  wb.roll, wb.item, wb.item_name = was[1], was[2], was[3]
+end
 mine.dungeon_memory.run.done = true
-chance.tick(obs_at(1001, 1, { "Healo" }))
+chance.tick(obs_at(1060, 1, { "Healo" }))
 expect(not chance.on() and chance.last().done and chance.last().key == "wc", "over: the caller has the tick again")
 expect(chance.begin({ "healo", "tanko", "mago", "lokko", "roga" }, "dm") and chance.on() and mine.dungeon_memory.instance == "dm", "a second five after it")
 -- a restart in the middle, held

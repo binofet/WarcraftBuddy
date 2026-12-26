@@ -48,6 +48,8 @@ local function foe(guid, entry, name, x, y, extra)
               distance = math.sqrt(x * x + y * y), target = ME, in_combat = true, level = 28, unit_flags = 0, npc_flags = 0, dynamic_flags = 0,
               faction = 16, power = 0, max_power = 0, power_type = 1, moving = false, casting_spell = 0, cast_remaining = 0 }
   for k, v in pairs(extra or {}) do u[k] = v end
+  -- As the client tells it: a flag, and no `in_combat` on a unit.
+  u.unit_flags, u.in_combat = u.in_combat and 0x80000 or 0, nil
   return u
 end
 -- The leader in a fight under way `secs` seconds, at 0 0, the anchor beside him.

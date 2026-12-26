@@ -30,6 +30,7 @@ constexpr size_t kTileHeaderSize = 56;       // MMAP20: 20-byte header + 36-byte
 constexpr int kMaxPathPolys = 8192;
 constexpr int kMaxPathPoints = 1024;
 constexpr int kMaxNodes = 65535;
+constexpr int kFarNodes = 262143;            // For a second look after the first ran out of nodes.
 constexpr int kWiderTiles = 4;               // Ground on every side for a second look, when the first finds no whole route.
 constexpr int kMaxSpanTiles = 14;            // Longest route planned in one call, in tiles.
 // Polygon flags written by the mesh generator.
@@ -90,6 +91,7 @@ NavMap::NavMap(std::string mmaps_dir, uint32_t map_id) : dir_(std::move(mmaps_di
 
 NavMap::~NavMap() {
   dtFreeNavMeshQuery(query_);
+  dtFreeNavMeshQuery(far_query_);
   dtFreeNavMeshQuery(ground_query_);
   dtFreeNavMesh(mesh_);  // Tiles were added without DT_TILE_FREE_DATA.
   delete filter_;
@@ -322,10 +324,20 @@ bool NavMap::find_path(const Vec3& from, const Vec3& goal, Path* path, std::stri
       for (int y = y0 - kWiderTiles; y <= y1 + kWiderTiles; ++y) load_tile(x, y);
     bool more = tiles_loaded_ > before;
     reading.lock();
-    if (more) {
+    // On ground with a player's slopes a road takes more search than there was room for: Loch Modan to Menethil
+    // stopped 441 yards short, though the way is there (25 Dec 2026).
+    if (!far_query_) {
+      far_query_ = dtAllocNavMeshQuery();
+      if (far_query_ && dtStatusFailed(far_query_->init(query_->getAttachedNavMesh(), kFarNodes))) {
+        dtFreeNavMeshQuery(far_query_);
+        far_query_ = nullptr;
+      }
+    }
+    dtNavMeshQuery* second = far_query_ ? far_query_ : query_;
+    if (more || (status & DT_OUT_OF_NODES)) {
       std::vector<dtPolyRef> wider(kMaxPathPolys);
       int n = 0;
-      dtStatus again = query_->findPath(start_poly, end_poly, start_on, end_on, costs, wider.data(), &n, kMaxPathPolys);
+      dtStatus again = second->findPath(start_poly, end_poly, start_on, end_on, costs, wider.data(), &n, kMaxPathPolys);
       if (!dtStatusFailed(again) && n > 0) {
         std::copy(wider.begin(), wider.begin() + n, corridor);
         corridor_len = n;
