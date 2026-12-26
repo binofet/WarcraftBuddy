@@ -55,6 +55,8 @@ local function tank(falls, opt)
   local known = opt.known or { ["Shield Wall"] = 871 }
   camp.known = function(n) return known[n] end
   camp.press = function(_, n) pressed[#pressed + 1] = n return true end
+  wb.spell = function(id) return (id == 15242 or id == 2054) and { name = "x", effects = { id == 15242 and 2 or 10, 0, 0 }, points = { 160, 0, 0 }, auras = { 0, 0, 0 },
+    targets = { 6, 0, 0 }, cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 3, range = 40, range_min = 0, range_friend = 40 } or nil end
   if opt.cooling then wb.cooldown = function() return 90 end end
   memory.phase, memory.stop, memory.since = "fight", 1, 49990
   memory.run = { n = 3, at = 1, last_fight = 0, pulls = 4, down = {} }
@@ -65,6 +67,7 @@ local function tank(falls, opt)
     o.health = hp
     add(o, "Degmir", HEAL, 5, -20, 500)
     for f = 1, opt.foes or 5 do foe(o, f, f == 1 and 3 or 18, opt.on or LEAD) end
+    for f = 1, opt.bolts or 0 do o.units[#o.units - f + 1].casting_spell, o.units[#o.units - f + 1].cast_remaining = opt.spell or 15242, 1.5 end
     memory.now = o.time
     decide(o)
   end
@@ -85,6 +88,13 @@ expect(tank(fall(575, 227, 8, 10)) == 1, "once, not again while it lasts")
 expect(tank(fall(575, 227, 60)) == 0, "the same fall in fifteen seconds: the healer's work")
 expect(tank(fall(600, 370, 6)) == 0, "a fall to 62%: not yet")
 expect(tank(film, { foes = 2 }) == 0, "two on us: kept")
+local whole_life = fall(600, 600, 4)
+n, lines = tank(whole_life, { bolts = 4 })
+expect(n == 1 and string.find(lines, "4 bolts on their way to us at 100%", 1, true), "four bolts under way at us, unhurt: before they land, and said", n .. " " .. lines)
+expect(tank(whole_life, { bolts = 3 }) == 0, "three: the healer's work")
+expect(tank(whole_life, { bolts = 4, on = HEAL }) == 0, "four at somebody else: kept")
+expect(tank(whole_life, { bolts = 4, spell = 2054 }) == 0, "four heals: kept")
+expect(tank(whole_life, { bolts = 4, cooling = true }) == 0, "not ready: not pressed")
 expect(tank(film, { on = HEAL }) == 0, "on somebody else: kept")
 expect(tank(film, { cooling = true }) == 0, "not ready: not pressed")
 expect(tank(film, { known = {} }) == 0, "knows none: goes on")
