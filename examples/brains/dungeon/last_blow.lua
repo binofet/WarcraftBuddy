@@ -1,8 +1,8 @@
--- One whose death takes the others along (ends_with.lua, from the game's
--- data): which of them is struck first. The Alliance 36s, Uldaman,
--- 2026-12-26 11:58:59 to 12:02:03, their second try at Archaedas: he fell to
--- 7,554 of 22,860. When he called his two Vault Warders (5,836 each) at 40% we
--- went to them, 6,524 of our damage; at his death they are gone. All five died.
+-- One whose death takes the others along (`last_blow` in the row of
+-- instances.lua, each with the players' guide that says so): whom to strike
+-- first. The Alliance 36s, Uldaman, 2026-12-26 11:58:59 to 12:02:03, their
+-- second try at Archaedas: he fell to 7,554 of 22,860. When two Vault Warders
+-- (5,836 each) came we went to them, 6,524 of our damage. All five died.
 --
 -- How it is reckoned: we do the same damage whomever we strike. Helper first
 -- costs the time it takes to kill, h, under the blows of all n; it saves its
@@ -12,24 +12,18 @@
 -- great ones.
 local M = {}
 
--- `foes`: those awake and on our ground; `now`: whom we are on. Whom to
--- strike and why, or nil where nothing here ends with another.
-function M.first(foes, now, data)
-  data = data or include("ends_with")
+-- `foes`: those awake and on our ground; `now`: whom we are on; `lords`: the
+-- row's. Whom to strike and why, or nil where nothing here ends with another.
+function M.first(foes, now, lords)
+  if type(lords) ~= "table" then return nil end
   local lord
   for _, u in ipairs(foes) do
-    if not u.dead and type(data[u.entry or 0]) == "table" then lord = u end
+    if not u.dead and lords[u.entry or 0] then lord = u end
   end
   if not lord then return nil end
-  local with, n, all = data[lord.entry], 0, true
-  for _, u in ipairs(foes) do
-    if not u.dead then
-      n = n + 1
-      if u.guid ~= lord.guid and not with[u.entry or 0] then all = false end
-    end
-  end
-  -- Another among them that stays when he is dead: the usual order.
-  if n < 2 or not all then return nil end
+  local n = 0
+  for _, u in ipairs(foes) do if not u.dead then n = n + 1 end end
+  if n < 2 then return nil end
   local best
   for _, u in ipairs(foes) do
     if not u.dead and u.guid ~= lord.guid and type(u.health) == "number" and u.health * n < lord.health then

@@ -2125,7 +2125,7 @@ local function kill_order(obs, foes)
   end
   -- One whose death takes the others along (last_blow.lua). Not where ours is
   -- beside us and that one is beyond the 25 yards of the rule below.
-  local last, reason = include("last_blow").first(foes, now)
+  local last, reason = include("last_blow").first(foes, now, here and here.last_blow)
   if last and not class.avoided(obs, last.guid) and not (now and last.distance > 25 and now.distance < 10) then
     if now and now.guid == last.guid then return now end
     return last, reason, now
