@@ -54,6 +54,49 @@ function M.note(obs, here)
   M.at = { x = obs.x, y = obs.y, z = obs.z, time = obs.time, moving = obs.moving }
 end
 
+-- A mine of the row's has very little health (published data: a fifth of a
+-- common creature's, 160 at level 27; four chance hits took one to 28%) and
+-- arms in ten seconds. So those of us who shoot kill it, from the moment it
+-- lies there, and for the first five seconds nobody steps off it. (dg4a,
+-- Gnomeregan, 2026-12-26 01:47 to 01:48 and 02:06 to 02:07: an Agent lays one
+-- every fifteen seconds, all five stepped away each time, nobody struck the
+-- Agents, and after a minute four mines at 450 each lay about us.)
+local YOUNG = 5
+local SHOOTS = { [3] = true, [8] = true, [9] = true }
+
+local function row_mine(here, u)
+  return here and type(here.not_foes) == "table" and here.not_foes[u.entry] and u.hostile and not u.dead and (u.health or 0) > 0 and type(u.distance) == "number"
+end
+
+-- One just laid that one of us is about to shoot: no step off it yet.
+-- `planted`: seen to come into being beside us, so its age is known.
+function M.leave(obs, here, u, planted)
+  if not planted or not row_mine(here, u) then return false end
+  local m = store()[u.guid]
+  if type(m) ~= "table" or type(m.first) ~= "number" or obs.time - m.first >= YOUNG then return false end
+  if SHOOTS[obs.class] then return true end
+  for _, p in ipairs(obs.party or {}) do
+    local seen = p.unit and obs.units[p.unit]
+    if not p.dead and p.in_view ~= false and seen and SHOOTS[seen.class or 0] then return true end
+  end
+  return false
+end
+
+-- Which one a shooter shoots now: the nearest it may reach from where it stands.
+function M.shoot(obs, here)
+  if not SHOOTS[obs.class] then return nil end
+  local best
+  for _, u in ipairs(obs.units or {}) do
+    if row_mine(here, u) and u.distance <= 28 and (obs.class ~= 3 or u.distance >= 6) and (not best or u.distance < best.distance) and
+       not (rawget(wb, "sight") and wb.sight(u.guid) == false) then best = u end
+  end
+  if best and memory.mine_shot ~= best.guid then
+    memory.mine_shot = best.guid
+    wb.log(string.format("DG %.1f shooting %s, %.0f yards off, before it bursts", obs.time, best.name or "a mine", best.distance))
+  end
+  return best
+end
+
 -- Seconds until one is nothing to mind any more; nil when it is not to be minded now.
 local function minds(m, now)
   local age = now - m.first

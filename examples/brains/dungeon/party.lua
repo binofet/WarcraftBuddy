@@ -1994,7 +1994,7 @@ local function kill_order(obs, foes)
     -- Leprous pair came every ten seconds, eight pairs; three died. Thrall:
     -- it dies first and fast).
     local d = callers_data()
-    local function summons(u) return d and type(d[u.entry]) == "table" and d[u.entry].how == "summons" end
+    local function summons(u) return here and type(here.lays) == "table" and here.lays[u.entry] or d and type(d[u.entry]) == "table" and d[u.entry].how == "summons" end
     if not summons(now) then
       for _, unit in ipairs(foes) do
         if unit.guid ~= now.guid and summons(unit) and not class.avoided(obs, unit.guid) and (not other or unit.distance < other.distance) then
@@ -2301,11 +2301,12 @@ local function planted_near(obs)
           if not close and type(m.x) == "number" and type(m.y) == "number" and m.in_view ~= false and
              (m.x - u.x) ^ 2 + (m.y - u.y) ^ 2 <= 36 then close = true end
         end
-        f = { tick = obs.tick, near = watched and close }
+        f = { tick = obs.tick, near = watched and close, fresh = watched and u.distance <= 25 }
         seen[u.guid] = f
       end
       if f.moved == nil and u.moving then f.moved = true end
-      if (f.near or nf[u.entry]) and not f.moved and not u.moving and u.distance < PLANTED_REACH + (u.type == 6 and 2 or 0) then found[#found + 1] = u end
+      if (f.near or nf[u.entry]) and not f.moved and not u.moving and u.distance < PLANTED_REACH + (u.type == 6 and 2 or 0) and
+         not include("mines").leave(obs, here, u, f.near or f.fresh) then found[#found + 1] = u end
     end
   end
   for _, u in ipairs(field.clouds(obs)) do
@@ -2810,6 +2811,12 @@ function member_fight(obs, foes, role, orders)
       if not obs.moving or obs.tick % 4 == 0 then wb.approach(lead0.guid, 4) end
       return
     end
+  end
+  local shot = role ~= "healer" and orders.phase ~= "down" and not orders.retreat and include("mines").shoot(obs, here)
+  if shot then
+    if obs.moving and shot.distance > 10 then wb.stop() end
+    combat.fight(obs, shot)
+    return
   end
   if include("swarm").fight(obs, foes, party.healer, go, say) then return end
   gently(obs, foes, orders.sleeper)
