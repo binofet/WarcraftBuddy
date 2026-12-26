@@ -593,6 +593,27 @@ do
   expect(tick(5362, { map = 0 }) ~= true and M.invited("Mul") == nil and not M.on(), "outside: as ever")
   expect(tick(5400, { ghost = true }) ~= true, "a ghost in there is left to its own way")
 end
+-- Old companions are asked before those who are nearer: by the friends of the life's record, or a first shared.
+do
+  local function called(rec)
+    world() runs = {}
+    local l = { five("Bob", 1, -10653, 1170), five("Ann", 5, -10600, 1200), five("Pam", 5, -9900, 1200), five("Cid", 8, -10600, 1100), five("Dot", 3, -10650, 1100), five("Eve", 2, -10600, 1160), five("Fay", 9, -9800, 1100) }
+    l[1].memory.lineage = rec and { rec = { life = {}, record = rec } } or nil
+    enter(l[1])
+    for i = 2, #l do l[i].memory.company = { look_at = 1 } end
+    l[1].memory.company = { since = { [2040] = 1 } }
+    run(1500, function() return say(l[1]):find("calling", 1, true) end)
+    return say(l[1]):match("calling (.-) for") or say(l[1])
+  end
+  local plain = called(nil)
+  expect(plain:find("ann", 1, true) and not plain:find("pam", 1, true) and not plain:find("fay", 1, true), "no record: the nearest", plain)
+  expect(say(order[1]):find("0 old companions", 1, true), "and said so", say(order[1]))
+  local with = called({ friends = { Pam = 300 }, deeds = { { kind = "dungeon", what = "x", with = { "Fay" } } } })
+  expect(with:find("^pam") and with:find("fay", 1, true), "a friend who heals and one of a first together, both farther off: she is the healer, and both are asked", with)
+  expect(say(order[1]):find("2 old companions, the farthest 856 yd", 1, true), "how many, and how far the farthest comes, is said", say(order[1]))
+  expect(called({ friends = 5, deeds = { { with = "x" } } }) == plain, "a record of another shape: as if none")
+end
+
 -- The Horde's march to the Deadmines: who dares, together from Orgrimmar's inn, home by the stone, on record.
 do
   local INN, ROW = { 1634, -4439 }, -36

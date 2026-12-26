@@ -406,6 +406,18 @@ local function choose_lead(co, count)
   return best
 end
 
+-- Whom we have been out with, by the life's record (lineage.lua): its friends, who shared a group with
+-- us most (a name and the minutes), and who stood by us at a first: a boss, a dungeon's end, a march.
+local function companions()
+  local life, out = include("lineage").record(), {}
+  local rec = type(life) == "table" and type(life.record) == "table" and life.record or {}
+  for name in pairs(type(rec.friends) == "table" and rec.friends or {}) do out[string.lower(tostring(name))] = true end
+  for _, d in ipairs(type(rec.deeds) == "table" and rec.deeds or {}) do
+    for _, name in ipairs(type(d.with) == "table" and d.with or {}) do out[string.lower(tostring(name))] = true end
+  end
+  return out
+end
+
 local function call(obs, c, id, list)
   local w = M.OPEN[id]
   if not w.dungeon then wb.post(out_board(id), { time = obs.time }) end
@@ -414,7 +426,10 @@ local function call(obs, c, id, list)
   if #(obs.party or {}) > 0 then wb.leave_party() end          -- a chance group: the company is its own
   local co = { id = me() .. obs.tick, quest = id, caller = me(), phase = "call", at = obs.tick, members = {}, deaths = 0, heard = obs.tick }
   co.members[me()] = { class = obs.class, level = obs.level, role = part(w, obs.class), yes = true }
-  table.sort(list, function(a, b) if a.guest ~= b.guest then return b.guest == true end if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
+  -- One who holds the quest before a guest, then an old companion (the owner's team, 26 Dec), then the nearest.
+  local old = companions()
+  for _, e in ipairs(list) do e.old = old[string.lower(e.name)] == true end
+  table.sort(list, function(a, b) if a.guest ~= b.guest then return b.guest == true end if a.old ~= b.old then return a.old end if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
   local picked, far = {}, flat(obs, meet(w, obs))
   for _, want in ipairs({ "healer", "tank", "any" }) do
     for _, e in ipairs(list) do
@@ -439,7 +454,10 @@ local function call(obs, c, id, list)
     co.spare = {}
     for _, e in ipairs(list) do if not e.taken then co.spare[#co.spare + 1] = { name = e.name, class = e.class, level = e.level, d = e.d } end end
   end
-  wb.log(string.format("company: calling %s for %s (quest %d)", table.concat(names, ", "), w.name, id))
+  local with = 0
+  for _, e in ipairs(picked) do if e.old then with = with + 1 end end
+  -- How far they come is said, as an old companion may now come from farther than a stranger would.
+  wb.log(string.format("company: calling %s for %s (quest %d), %d old companions, the farthest %.0f yd from the meeting", table.concat(names, ", "), w.name, id, with, far))
 end
 
 -- The board of a quest: ourselves on it, and the call when we have waited longest. True: called.
