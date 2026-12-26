@@ -11,6 +11,7 @@ travel.faction = "alliance"           -- whose enemies wb.ground_levels counts o
 local quest = include("quest")
 local class = include("class")
 local emotes = include("emotes")
+local chance = include("dungeon/chance")
 
 -- Where each race begins, and towns with quests for the levels they are for.
 -- A town is only tried when it is on this map.
@@ -67,6 +68,9 @@ for _, hub in ipairs(side.all_hubs) do
 end
 
 function decide(obs)
+  -- In a dungeon with four more (company.lua called them): the whole tick is the
+  -- party's, unless an order holds us.
+  if not memory.resting and chance.on() then memory.shown = obs chance.tick(obs) return end
   if class.taming(obs) then return end      -- Any step or press breaks the Tame Beast channel.
   emotes.tick(obs)                           -- A bit of character (#669): never takes the tick, and keeps its own limits.
   if travel.flying(obs) then return end      -- A flight path carries us: nothing to press till it sets us down.
@@ -179,6 +183,6 @@ function on_input(text)
 end
 
 -- Who groups with whom is band.lua's.
-function on_invite(name) include("band").invited(name) end
+function on_invite(name) if chance.invite(name) then return end include("band").invited(name) end
 -- A mage's "water yes" first: unheard, each asker waited twenty seconds and went to a vendor (25 Dec, 45 of 45).
-function on_message(peer, text) if include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) end
+function on_message(peer, text) if chance.message(peer, text) then return end if include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) end
