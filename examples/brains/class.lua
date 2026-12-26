@@ -7,6 +7,7 @@
 --   class.rest(obs)           -- out of a fight: buffs, ammunition; true if it acted
 --   class.support(obs)        -- heal or shield a teammate; true if it acted
 --   class.raise_in_fight(obs, guid)   -- a druid's Rebirth on that body: true while at it, or false and why not
+--   class.lay_stone(obs, guid)        -- a warlock's soulstone made and laid on that one: the same way of answering
 --   class.tend(obs)           -- before eating or drinking: true while a wound is being healed shut
 --   class.control(obs, unit)  -- put that one enemy out of the fight: "busy", "held" or nil
 --   class.can_control(obs, unit)  -- whether this character could do that now
@@ -2745,6 +2746,78 @@ function M.raise_in_fight(o, guid)
   end
   if not c.cast("Rebirth", unit) then return false, "busy" end
   if memory.pressed_at == o.tick then wb.log(string.format("rebirth: pressed on %s, %.0f yards, mana %d%%", tostring(body.name or guid), body.distance, c.mana * 100)) end
+  return true
+end
+
+-- A soulstone, made when none is held and laid on one of ours, who can then
+-- get up by themselves after dying (wb.self_raise). Whom and when is the
+-- caller's (agreed with the dungeons' and the raids' leads, 26 Dec: a healer,
+-- out of a fight). Called every tick: true while at it (making, laying), and
+-- nothing else that tick. Else false and one word:
+--   "done"      that one carries a soulstone, anybody's (third answer: seconds it has left)
+--   "ready"     no guid was given, and a stone is held that can be laid now
+--   "cooldown"  one was laid less than fifteen minutes ago (third answer: seconds left)
+--   "unknown"   no stone held and none can be made    "no shard"  "no mana"  "no room" (in the bags)
+--   "fight"  "held"  "no body" (not in view, or dead)  "far" (third answer: yards)  "unseen"  "busy", as for Rebirth
+-- By item, from the realm's item table (item_template): what each stone casts.
+local STONES = { [5232] = 20707, [16892] = 20762, [16893] = 20763, [16895] = 20764, [16896] = 20765, [22116] = 27239, [36895] = 47883 }
+local STONE_REST = 900      -- seconds, all stones together: item_template, spellcategorycooldown_1 of the same seven
+local SHARD = 6265
+function M.lay_stone(o, guid)
+  begin(o, nil)
+  local lays = {}
+  for _, spell in pairs(STONES) do lays[spell] = true end
+  -- When ours last went on: the client is told nothing of an item's cooldown.
+  for _, p in ipairs(o.presses or {}) do
+    if lays[p.spell] and p.stage == "launched" and p.id ~= memory.stone_seen then
+      memory.stone_seen, memory.stone_laid = p.id, o.tick - math.floor((p.age or 0) * 4)
+      break
+    end
+  end
+  if guid then
+    for _, a in ipairs(auras_of(guid)) do if lays[a.spell] then return false, "done", a.remaining end end
+  end
+  local s = book["Create Soulstone"]
+  if o.casting_spell and (lays[o.casting_spell] or s and o.casting_spell == s.id) then return true end
+  if o.dead or o.ghost or is_mounted() or held() then return false, "held" end
+  if o.in_combat then return false, "fight" end
+  local at = memory.stone_laid
+  local left = at and o.tick >= at and STONE_REST - (o.tick - at) / 4 or 0
+  if left > 0 then return false, "cooldown", left end
+  local stone, shards = nil, 0
+  for _, it in ipairs(holdings(o)) do
+    if STONES[it.entry] then stone = it elseif it.entry == SHARD then shards = shards + (it.count or 1) end
+  end
+  if not stone then
+    local f = s and fact(s.id)
+    if not f then return false, "unknown" end
+    if shards == 0 then return false, "no shard" end
+    if o.free_slots == 0 then return false, "no room" end      -- the server looks for room before it takes the shard (Spell.cpp, CheckItems)
+    if cost(f) > o.power then return false, "no mana" end
+    if c.cast("Create Soulstone") then return true end
+    return false, "busy"
+  end
+  if not guid then return false, "ready" end
+  local body = include("raid/allies").find(o, guid)
+  if not body or body.dead or body.ghost or not body.distance then return false, "no body" end
+  local spell = STONES[stone.entry]
+  local f = fact(spell)
+  local reach = f and (f.range_friend > 0 and f.range_friend or f.range) or 0
+  if body.distance > reach - 0.5 then return false, "far", body.distance end
+  if c.sees({ guid = guid }) == false then return false, "unseen" end
+  local r = memory.shy[spell]
+  if c.waiting or not c.free or (r and o.tick >= r.at and o.tick - r.at < r.wait) then return false, "busy" end
+  if o.moving or (o.move_remaining or 0) > 0.5 then
+    wb.stop()
+    memory.halted = o.tick
+    return true
+  end
+  -- Kept as any press of ours is, so that a refusal is waited out like one.
+  memory.pressed_spell, memory.pressed_at, memory.pressed_on = spell, o.tick, guid
+  memory.pressed_before, memory.pressed = memory.pressed, o.tick
+  c.waiting = true
+  wb.use_item(stone.guid, guid)
+  wb.log(string.format("soulstone: laid on %s, %.0f yards", tostring(body.name or guid), body.distance))
   return true
 end
 
