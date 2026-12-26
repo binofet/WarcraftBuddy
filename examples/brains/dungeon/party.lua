@@ -2346,6 +2346,14 @@ end
 -- came) and the Detonations, 270-480 each, killed four of five. Those within
 -- 10 yards of us, nearest first.
 local PLANTED_REACH = 10
+-- How far one of them reaches, where its row knows it (`planted`; 0: harms
+-- nobody). dg5h, the Slave Pens, 2026-12-26 06:17:12: Mennu's Corrupted Nova
+-- Totem reaches 15 yards; all five had stepped 12 yards off, and all five were
+-- struck, 2,006 to 2,660 each.
+local function planted_reach(u)
+  local p = here and type(here.planted) == "table" and here.planted[u.entry or 0]
+  return p or PLANTED_REACH, p ~= nil and p ~= false
+end
 local function planted_near(obs)
   local seen = type(memory.first_seen) == "table" and memory.first_seen or {}
   memory.first_seen = seen
@@ -2381,7 +2389,8 @@ local function planted_near(obs)
         seen[u.guid] = f
       end
       if f.moved == nil and u.moving then f.moved = true end
-      if (f.near or nf[u.entry]) and not f.moved and not u.moving and u.distance < PLANTED_REACH + (u.type == 6 and 2 or 0) and
+      local reach, known = planted_reach(u)
+      if (f.near or nf[u.entry] or known) and not f.moved and not u.moving and u.distance < reach + (u.type == 6 and 2 or 0) and
          not include("mines").leave(obs, here, u, f.near or f.fresh) then found[#found + 1] = u end
     end
   end
@@ -2499,6 +2508,10 @@ end
 -- Said once for each new nearest.
 local function off_planted(obs)
   local found = planted_near(obs)
+  -- Rooted, no order to walk gets us off: we fight on where we are. (The same
+  -- fight: the tank ten seconds with nothing pressed before his death, the
+  -- Earthgrab Totem nine yards off.)
+  if obs.rooted then return false end
   local first = found[1]
   if not first then return false end
   local ax, ay = 0, 0
@@ -2514,7 +2527,9 @@ local function off_planted(obs)
     say(obs, string.format("off %s%s, planted %.0f yards from us: out of their reach", first.name or tostring(first.entry),
                            #found > 1 and string.format(" and %d more", #found - 1) or "", first.distance))
   end
-  local step = PLANTED_REACH + 2
+  local far = 0
+  for _, u in ipairs(found) do far = math.max(far, (planted_reach(u))) end
+  local step = far + 2
   if first.type == 6 and first.distance < 2 then step = step + 2 end   -- as far out as from any
   -- Not toward those we have not woken: straight away from the mines took
   -- the healer and the tank into the next packs' reach (dga Gnomeregan
@@ -2541,7 +2556,7 @@ local function off_planted(obs)
       local cx, cy = ux * math.cos(t) - uy * math.sin(t), ux * math.sin(t) + uy * math.cos(t)
       local spot = { x = obs.x + cx * step, y = obs.y + cy * step, z = obs.z }
       local ok = true
-      for _, u in ipairs(found) do if field.gap(spot, u) < PLANTED_REACH then ok = false end end
+      for _, u in ipairs(found) do if field.gap(spot, u) < planted_reach(u) then ok = false end end
       for _, u in ipairs(idle) do
         local d = field.gap(spot, u)
         if d < 30 and d < field.gap(obs, u) - 2 then ok = false end
