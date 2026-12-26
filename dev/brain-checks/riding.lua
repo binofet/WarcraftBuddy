@@ -30,7 +30,9 @@ local function world(over)
       if W.backwards then local i = W.vlist.items i[1], i[3] = i[3], i[1] end end) end,
     vendor_items = function() return W.vlist end,
     learn = function(id) W.learns = W.learns + 1 W.money = W.money - (id == 33388 and W.cost or 500000)
-      later(4, function() W.skill = id == 33388 and 75 or 150 W.book[#W.book + 1] = { id = id } end) end,
+      later(4, function() W.skill = id == 33388 and 75 or 150
+        if id == 33391 then for _, b in ipairs(W.book) do if b.id == 33388 then b.id = id return end end end      -- the new rank in the old one's place
+        W.book[#W.book + 1] = { id = id } end) end,
     buy = function(e) W.bought = e W.buys = W.buys + 1 W.money = W.money - (e == 18793 and 100000 or W.price) later(4, function() W.items[#W.items + 1] = { entry = e, guid = "i" .. e } end) end,
     use_item = function(g) W.used = (W.used or 0) + 1 later(5, function() W.items = {} W.book[#W.book + 1] = { id = TEACH[tonumber(g:sub(2))] } end) end,
     item_name = function() return "Gray Kodo" end, mounted = function() return false end }, { __index = function() return function() end end })
@@ -86,6 +88,18 @@ memory.mount.aside = 599000 W.money = 610000 run(M, 200)
 expect(W.skill == 75 and not W.walked, "61 g in the purse, 59 g 90 set aside: not yet", W.skill)
 W.money = 614000 W.y = -1400 run(M, 1200)
 expect(W.skill == 150 and W.money == 14000, "the count full: the lesson and the mount", W.skill .. " " .. W.money)
+-- A fight right after the lesson: ten seconds and more pass before we look again.
+M = forty(614000)
+memory.mount, W.y = { aside = 600000 }, -1400
+wb.learn = (function(learn) return function(id) learn(id) W.fight = W.t + 45 end end)(wb.learn)
+for _ = 1, 1200 do
+  W.t = W.t + 1
+  for i = #W.due, 1, -1 do if W.due[i].at <= W.t then table.remove(W.due, i).f() end end
+  local o = obs()
+  o.in_combat = W.fight ~= nil and W.t < W.fight
+  M.step(o, go)
+end
+expect(W.skill == 150 and W.learns == 1 and W.buys == 1 and not has("given up"), "attacked just after the lesson: the mount all the same", W.learns .. " " .. W.buys .. " " .. tostring(said[#said]))
 M = world({ level = 19 })
 expect(run(M, 300) == 0 and M.put_by(obs()) == 0, "at 19: nothing")
 M = world() run(M, 5)
