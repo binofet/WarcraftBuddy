@@ -30,6 +30,15 @@ local function leave_be(obs, s, guid, ticks)
   s.cold[guid] = not obs.in_combat and obs.health or nil
 end
 
+-- What life.lua runs from once it is on us (flee there, and where its numbers come from): one so
+-- many levels over us, or any while we are low. So neither is begun by us.
+M.OVER = 4
+function M.low(obs)
+  local hp = obs.health and obs.max_health and obs.max_health > 0 and obs.health / obs.max_health or 1
+  local mana = obs.power_type == 0 and obs.max_power and obs.max_power > 0 and obs.power / obs.max_power or 1
+  return mana < 0.3 and string.format("mana %.0f%%", mana * 100) or hp < 0.5 and string.format("health %.0f%%", hp * 100) or nil
+end
+
 -- Whether a player has truly struck us (struck.lua): one who only has us selected while we fight a
 -- creature has not. Asked while an enemy is near; after a gap the health of before tells nothing.
 local function struck_us(obs, s)
@@ -42,7 +51,7 @@ end
 
 function M.step(obs, go)
   local s = store()
-  local enemy, near = nil, 0
+  local enemy, near, top = nil, 0, 0
   local ours, theirs = strength(obs.level, obs.health, obs.max_health), 0
   local attacked = false
   for _, unit in ipairs(obs.units) do
@@ -55,7 +64,7 @@ function M.step(obs, go)
         if cold and obs.health > cold then s.cold[unit.guid] = obs.health end      -- healed meanwhile: hurt is less than that
         if not (skip and obs.tick < skip and (cold or not unit.targeting_me)) and not class.avoided(obs, unit.guid) then
           theirs = theirs + strength(unit.level, unit.health, unit.max_health)
-          near = near + 1
+          near, top = near + 1, math.max(top, unit.level)
           if not enemy or (unit.targeting_me and not enemy.targeting_me) or
              (unit.targeting_me == enemy.targeting_me and unit.distance < enemy.distance) then enemy = unit end
         end
@@ -72,6 +81,12 @@ function M.step(obs, go)
   -- a war came of it (26 Dec 09:37). On the hunt one that strikes a mate is company.fight's.
   local struck = struck_us(obs, s)
   if not struck and include("company").on() then
+    s.foe = nil
+    return false
+  end
+  -- Dunbel (25, mana 22%) took on one of 34 with a friend beside it, and ran from the same one
+  -- half a second later (26 Dec 11:27).
+  if not struck and s.foe ~= enemy.guid and (top >= obs.level + M.OVER or M.low(obs)) then
     s.foe = nil
     return false
   end
