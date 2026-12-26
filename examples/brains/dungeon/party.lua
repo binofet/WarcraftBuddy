@@ -2220,14 +2220,33 @@ end
 -- is not among the foes, so it is looked for among all units. (dga, Stockade
 -- 2026-12-23 10:03: Degzan's Frost Nova a second after its own Polymorph woke
 -- the sheep, which joined again, and the tank died under three.)
-local gently   -- with `WIDE`, which only it uses, in a block of their own: Lua allows this file 200 local names
+-- Named for sleep is not asleep: only while it truly is, or one of ours is
+-- casting it on it this moment. (dg5h, the Slave Pens, 2026-12-26 05:52:46 to
+-- 05:52:55: a Greater Bogstrok named, immune to it twice; Thunder Clap and
+-- Cleave kept back for it with up to ten on us, the tank dead with 61 rage.
+-- Varian's finding.)
+local gently, sleeping   -- with `WIDE`, which only it uses, in a block of their own: Lua allows this file 200 local names
 do
 local WIDE = { "Thunder Clap", "Frost Nova", "Arcane Explosion", "Blast Wave", "Cone of Cold", "Holy Nova",
                "Consecration", "Multi-Shot", "Volley", "Cleave", "Whirlwind", "Blade Flurry", "Swipe",
                "Hellfire", "Rain of Fire", "Demoralizing Roar", "Explosive Trap", "Flamestrike", "Blizzard" }
+function sleeping(obs, guid)
+  if class.held(guid) then return true end
+  local function casts(u)
+    if (u.casting_spell or 0) <= 0 or (u.cast_remaining or 0) <= 0 then return false end
+    local f = wb.spell(u.casting_spell)
+    for _, name in pairs(CONTROL) do if f and f.name == name then return true end end
+    return false
+  end
+  if casts(obs) then return true end   -- our own, on its way: the moment between its end and the sheep is held too
+  for _, u in ipairs(obs.units) do
+    if u.is_player and not u.hostile and u.target == guid and casts(u) then return true end
+  end
+  return false
+end
 function gently(obs, foes, guid)
   local unit = guid and find(obs.units, guid)
-  if not unit or unit.dead or unit.distance >= 15 then return end
+  if not unit or unit.dead or unit.distance >= 15 or not sleeping(obs, guid) then return end
   memory.shy = memory.shy or {}
   for _, name in ipairs(WIDE) do
     local id = camp.known(name)
@@ -2678,7 +2697,7 @@ local function retreat_tank(obs, foes, sleeper)
   if shouted * 2 < close and camp.known("Demoralizing Shout") and camp.press(obs, "Demoralizing Shout") then return true end
   local sheep = sleeper and find(obs.units, sleeper)
   local id = camp.known("Thunder Clap")
-  if id and wb.cooldown(id) == 0 and not (sheep and not sheep.dead and sheep.distance < 15) and camp.press(obs, "Thunder Clap") then return true end
+  if id and wb.cooldown(id) == 0 and not (sheep and not sheep.dead and sheep.distance < 15 and sleeping(obs, sleeper)) and camp.press(obs, "Thunder Clap") then return true end
   return false
 end
 
