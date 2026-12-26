@@ -4231,6 +4231,14 @@ function lead_fight(obs, foes)
   local leash = memory.leash or { ticks = 0 }
   memory.leash = leash
   local come, risky = field.come(obs, foes, memory.anchor, 16)
+  -- The most seen by it in this fight counts, not what is seen from here: at
+  -- the anchor two were in sight by it, "go"; seven yards on five, "wait":
+  -- back, and so once a second for minutes, nobody hurt on either side
+  -- (Bixdan, the Deadmines, 2026-12-25 21:25, a Defias Taskmaster at 100%).
+  if #come == 0 then
+    if risky > 0 then leash.risky = math.max(type(leash.risky) == "number" and leash.risky or 0, risky) end
+    if risky > 0 and leash.risky > risky then risky = leash.risky end
+  end
   if leash.ticks < (risky > 2 and 720 or 200) then
     if #come > 0 then foes = come
     elseif risky > 0 then
