@@ -695,6 +695,11 @@ M.instances.bf = {
 M.instances.slave = {
   levels = { 62, 65 },
   name = "The Slave Pens", map = 547,
+  -- How far what Mennu plants reaches, from Spell.dbc: the Corrupted Nova
+  -- Totem's Fire Nova (33132) 15 yards, 2,313 to 2,687, five seconds after it
+  -- is planted; the Tainted Earthgrab Totem's root (31983) 10; the Tainted
+  -- Stoneskin Totem's (31986) is for him, and harms nobody.
+  planted = { [18179] = 15, [18176] = 10, [18177] = 0 },
   mends = { [20208] = true },   -- Mennu's Healing Ward: 2,000 to 2,700 health for him every two seconds
   outside = { map = 530, door = { x = 744.0, y = 7012.0, z = -72.5 }, meet = { x = 719.5, y = 6999.3, z = -73.1 }, unchecked = true,
               cut_off = "the door is in a cave under the lake, reached only by diving" },
