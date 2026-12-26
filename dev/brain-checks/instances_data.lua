@@ -23,6 +23,13 @@ for key, i in pairs(data.instances) do
 end
 expect(#wrong == 0, "every instance has a map, door, meet, exit and placed stops; no boss twice", table.concat(wrong, "; "))
 
+-- The main gate of Stratholme had no Malor until 2026-12-26: no full clear.
+do
+  local at = {}
+  for i, st in ipairs(data.instances.strat.stops) do at[st.boss or 0] = i end
+  expect(at[11032] and at[11032] == at[10808] + 1 and at[11032] < at[10997] and not data.instances.strat.without, "Stratholme, the main gate: Malor after Timmy, nobody left out", at[11032])
+end
+
 local rfk, stocks = data.instances.rfk, data.instances.stocks
 expect(rfk and rfk.map == 47 and rfk.outside.map == 1 and #rfk.stops == 6 and rfk.stops[6].boss == 4421,
        "Razorfen Kraul: map 47, door in Kalimdor, six bosses ending with Charlga Razorflank", rfk and #rfk.stops)
