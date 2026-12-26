@@ -89,12 +89,26 @@ local function unfinished_items(obs)
   return out
 end
 
+-- An item whose carrier stands nowhere: he is called when others die, about
+-- one time in thirty-three, and stands for five minutes at one place. So those
+-- others are hunted around that place. Verog's Head (quest 851): 308 of ours
+-- took the quest and 6 did it, for all went to his empty tent (25 Dec). By the
+-- published scripts he is the only one of his kind up to level 60.
+local CALLED = {
+  [5023] = { map = 1, x = -1210.6, y = -2725.8, z = 106.8, within = 300, by = { 3274, 3275, 3397 } },
+}
+local function called(quest)
+  for _, o in ipairs(quest.objectives or {}) do if o.kind == "item" and not o.done and CALLED[o.id] then return CALLED[o.id] end end
+end
+
 -- Where an item comes from, by the reference index when the harness has one.
 local sources = {}
 local function sources_of(item)
   if not wb.item_sources then return {} end
   if not sources[item] then
     sources[item] = {}
+    local c = CALLED[item]
+    for _, entry in ipairs(c and c.by or {}) do table.insert(sources[item], { kind = "creature", entry = entry, from = c }) end
     for _, s in ipairs(wb.item_sources(item) or {}) do
       -- Chance 0: one of a set, the odds not given.
       if (s.chance or 0) == 0 or s.chance >= 4 then table.insert(sources[item], s) end
@@ -1142,8 +1156,10 @@ local function places(obs, quest, add)
   for _, need in ipairs(items) do
     for _, s in ipairs(sources_of(need.item)) do
       for _, p in ipairs((s.kind == "object" and wb.object_spawns or wb.spawns)(s.entry, 40) or {}) do
-        add(obs.map, p.x, p.y, p.z)
-        known = true
+        if not s.from or obs.map == s.from.map and apart(p, s.from) <= s.from.within then
+          add(obs.map, p.x, p.y, p.z)
+          known = true
+        end
       end
     end
   end
@@ -1263,7 +1279,7 @@ local function shelved(obs, quest)
   -- learn the Bristleback quest (899) by dying there itself.
   local theirs = kin_fatal(obs)[quest.id]
   if theirs and obs.level <= theirs then return true end
-  if e.spent > 2400 then                        -- Ten minutes on the way to it and nothing gained.
+  if e.spent > (called(quest) and 9600 or 2400) then      -- Ten minutes on the way to it and nothing gained; forty where many must die first.
     e.till, e.spent = obs.tick + 14400, 0
     e.times = (e.times or 0) + 1
     if e.times >= 2 and wb.quest_drop and not class_quest(quest.id) and not include("company").keeps(obs, quest.id) then      -- Twice in vain: make room in the log.
