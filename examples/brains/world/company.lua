@@ -1239,21 +1239,30 @@ end
 -- in it: all five of Pildan's had full bags at the end, two of them no item;
 -- the traders had stood 45 yd from where they met (25 Dec, 22:39). Two minutes
 -- at most; once a company. True while at it.
+-- Before a march a place for each piece we wear that can wear out: they all come off on the way
+-- (dungeon/enemy_ground.lua), and what finds no place loses a tenth a death. (Peshil, 26 Dec: 7
+-- places for 9 pieces; axe and shield stayed on for four deaths, with 40 Small Furry Paws in the bags.)
 local ROOM, SELLING, SELLER = 16, 480, 150
+local function to_take_off(obs)
+  local n = 0
+  for _, i in ipairs(wb.items and wb.items() or obs.items or {}) do if i.worn and (i.max_durability or 0) > 0 then n = n + 1 end end
+  return n
+end
 local function sold_off(obs, co)
   if co.sold == true then return false end
   local s = type(co.sold) == "table" and co.sold or nil
+  local gear = M.OPEN[co.quest].march and to_take_off(obs) or nil
   if not s or type(s.at) ~= "number" or obs.tick < s.at then
     if (obs.free_slots or 0) >= ROOM then co.sold = true return false end
     s = { at = obs.tick, busy = obs.tick, free = obs.free_slots or 0 }
     co.sold = s
   end
   if obs.tick - s.at < SELLING then
-    if include("errands").sell(obs, include("quest").keep(obs), SELLER) then s.busy = obs.tick return true end
+    if include("errands").sell(obs, include("quest").keep(obs), SELLER, gear) then s.busy = obs.tick return true end
     if obs.tick - s.busy < 8 then return true end                  -- the errands look every fourth tick
   end
   co.sold = true
-  wb.log(string.format("company: room for the dungeon: %d free places, were %d", obs.free_slots or 0, s.free))
+  wb.log(string.format("company: room for the dungeon: %d free places, were %d%s", obs.free_slots or 0, s.free, gear and string.format(", %d pieces to take off on the way", gear) or ""))
   return false
 end
 

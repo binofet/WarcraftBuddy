@@ -36,7 +36,7 @@ local function add(name, class, level, x, y, more)
     leave_party = function() leave(c) end,
     kept = function() return copy(c.file or {}) end, keep = function(k) c.file, c.writes = client.kept(k), (c.writes or 0) + 1 end }
   c.mail = {}
-  c.inc.errands = { sell = function(o, _, reach) return c.sell ~= nil and c.sell(o, reach) or false end, junk = function(_, i) return i.junk == true end }
+  c.inc.errands = { sell = function(o, _, reach, places) return c.sell ~= nil and c.sell(o, reach, places) or false end, junk = function(_, i) return i.junk == true end }
   c.inc.quest = { keep = function() return {} end }
   for k, v in pairs(more or {}) do c[k] = v end
   all[string.lower(name)] = c
@@ -606,6 +606,18 @@ do
   c.sell = function() sold = sold + 1 return true end
   go(600)
   expect(sold == 0, "room enough: no selling", sold)
+  -- Before a march: a place for each worn piece that can wear out (not the ring, not what is in the bags).
+  local asked = "none"
+  c.sell = function(_, _, places) asked = places return false end
+  c.wb.items = function() return { { worn = true, max_durability = 50 }, { worn = true, max_durability = 75 }, { worn = true, max_durability = 0 }, { max_durability = 40 } } end
+  co.sold, co.here, c.free = nil, nil, 3
+  for n = 601, 604 do go(n) end
+  expect(asked == nil, "the Alliance's own Deadmines: no number asked for", asked)
+  co.sold, co.here, co.quest, c.race = nil, nil, -36, 2
+  c.x, c.y, c.map = M.OPEN[-36].meet.x, M.OPEN[-36].meet.y, M.OPEN[-36].meet.map
+  for n = 620, 640 do go(n) end
+  expect(asked == 2 and say(c):find("2 pieces to take off on the way", 1, true), "a march: two places for two pieces, and said", tostring(asked) .. " " .. say(c):sub(-200))
+  co.quest, c.race, c.map, c.x, c.y = 2040, nil, nil, -10653, 1167
   co.sold, c.free, c.sell = { at = "x" }, 3, nil
   expect(pcall(go, 610), "a memory of another shape: no error")
 end
