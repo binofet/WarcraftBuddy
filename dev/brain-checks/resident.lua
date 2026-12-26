@@ -547,6 +547,34 @@ do
   switched = true
   l = wait(kind.homebody, 12)
   expect(l == 0 and asked == 0, "nor one who fishes by the clock", l .. " " .. asked)
+  -- Water by the inn and no lesson yet: fetched, then back to the inn, then the line; no errand of the day meanwhile.
+  switched, water = false, false
+  local lesson, to, real_to, kept_fishing = fish.lesson, nil, inc.travel.to, memory.fishing
+  local taught, walked = 0, 0
+  memory.fishing = { hobby = { spot = {}, able = false } }
+  fish.lesson = function(_, o) taught = taught + 1 to = o.near if taught < 5 then return true end water = true return false end
+  inc.travel.to = function(_, p, near) if p.x == INN.x and taught >= 5 and walked < 3 then walked = walked + 1 return "going" end return "there" end
+  l = wait(kind.homebody, 20)
+  expect(taught == 5 and walked == 3 and to == 900, "never learnt: the lesson and the pole are fetched, then the way back", taught .. " " .. walked .. " " .. tostring(to))
+  expect(l > 0 and sold <= 4, "then the line; the day's errands do not walk off between", l .. " " .. sold)
+  -- None to be had, and a dry inn: it waits, and the log says why and where.
+  fish.lesson = function() return false end
+  water, memory.fishing = false, { hobby = { spot = {}, able = false } }
+  wait(kind.homebody, 12)
+  local first = said
+  memory.fishing = { hobby = { none = true } }
+  wait(kind.homebody, 12)
+  expect(first and string.find(first, "no lesson or no pole, Innkeeper", 1, true) and said and string.find(said, "no water by it, Innkeeper", 1, true),
+         "not fished: the log says why and at which inn", tostring(first) .. " / " .. tostring(said))
+  memory.fishing = { hobby = { spot = {}, able = true } }
+  wait(kind.homebody, 12)
+  expect(said and string.find(said, "water by it, but not now, Innkeeper", 1, true), "able, and still not fished (an enemy near, full bags): said as that", said)
+  -- Well again half way to the teacher: the errand is left.
+  memory.fishing, taught = { hobby = { spot = {}, able = false } }, 0
+  fish.lesson = function() return true end
+  wait(kind.homebody, 8)
+  expect(stops == 1, "well again on the way to the teacher: left", stops)
+  fish.lesson, inc.travel.to, memory.fishing = lesson, real_to, kept_fishing
   fish.may, fish.hobby, fish.stop, fish.on, inc.errands.step = may, hobby, stop, on, step
   rawset(wb, "log", log)
 end
