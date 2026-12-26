@@ -1308,12 +1308,15 @@ local function release_word(obs)
     -- 2026-12-26 03:39:25 to 03:43:29: the mage dead 646 yards in, four well
     -- at the door, four minutes waited where 457 yards had been one).
     local far_off = type(h) == "table" and h.dead and not other and not party.escort and (off[peer] or 0) > 500 and not (here and h.map == here.map)
-    -- Inside, a hundred yards and one minute out of a fight: the raise is
-    -- begun only on a body in sight, and the leader waits for the dead one.
+    -- Inside, beyond the raise's own reach (raid/raise.lua looks sixty yards) and
+    -- one minute out of a fight: the leader waits for the dead one.
     -- (dg5h, the Blood Furnace, 2026-12-25 18:52:44: four well at the door,
     -- the mage dead 457 yards in, nobody going and no word for good.)
+    -- It was a hundred yards, and between the two nobody did anything (dg4h,
+    -- Blackfathom, 2026-12-26 07:27:59: the mage dead 71 yards off, the priest
+    -- full of mana, all four standing there more than five minutes).
     local inside = type(h) == "table" and h.dead and not other and not far_off and not party.escort and here and h.map == here.map and
-                   not obs.in_combat and (off[peer] or 0) > 100
+                   not obs.in_combat and (off[peer] or 0) > (raise.reach or 60)
     if other or far_off or inside then
       local a = type(apart[peer]) == "table" and apart[peer] or { since = obs.tick }
       apart[peer] = a
