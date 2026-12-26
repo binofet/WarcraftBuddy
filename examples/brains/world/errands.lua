@@ -2013,6 +2013,11 @@ local function consuming(obs, wanted)
   return false
 end
 
+-- How near a creature notices us, by the server's own rule (AzerothCore,
+-- Creature::GetAggroRange): 20 yards at our level, one less for each level it
+-- is below us, never under 5.
+local function notice(obs, u) return math.max(5, 20 - (obs.level - u.level)) end
+
 function M.rest(obs)
   local m = state()
   if obs.in_combat or obs.dead or obs.ghost then m.resting = nil return false end
@@ -2068,10 +2073,12 @@ function M.rest(obs)
   -- Not within reach of an enemy that could come or cast at us: Westfall's
   -- Defias Pillagers killed Elnbel and Elnfay resting at 71% and 76% health.
   -- Away from the nearest, three times at most; then rest where we stand.
+  -- One further below us only from where it notices us: a level 42 ate two
+  -- yards from a Shadowforge Digger of 35 and was dead in 17 s (26 Dec).
   if r.away and obs.tick < r.away then return true end
   local near
   for _, u in ipairs(obs.units) do
-    if u.hostile and not u.dead and not u.is_player and u.x and u.distance < 35 and u.level >= obs.level - 4 and
+    if u.hostile and not u.dead and not u.is_player and u.x and u.distance < (u.level >= obs.level - 4 and 35 or notice(obs, u)) and
        (not near or u.distance < near.distance) then near = u end
   end
   -- Once eating, only for one that comes close: walking off spoils the meal
