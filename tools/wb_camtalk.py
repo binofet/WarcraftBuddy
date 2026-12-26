@@ -85,7 +85,7 @@ SPARKS = {
     'fight': 'the fight you are in, in a few words, between blows',
     'match': 'the battle going on around you, short, to your side',
 }
-COMPANIONS = r'Totem|^(Water Elemental|Succubus|Imp|Voidwalker|Felhunter|Felguard|Ghoul|Shadowfiend|Mirror Image)$'   # somebody's, not the place's
+COMPANIONS = r'Totem|^(Water Elemental|Succubus|Imp|Voidwalker|Felhunter|Felguard|Ghoul|Shadowfiend|Mirror Image)$|(?i:trigger|bunny|invisible|dummy|credit|\[)'   # somebody's, or the game's own hidden helpers
 # Not for a public chat, and nothing that steps out of the world.
 NASTY = re.compile(r"\b(f+u+c+k\w*|sh[i1]t\w*|bitch\w*|cunt\w*|d[i1]ck(?:s|head)?|cocks?|puss(?:y|ies)|n[i1]gg\w*|fagg?\w*|retard\w*|rap(?:e[ds]?|ist)|nazi\w*|hitler|sex\w*|porn\w*|slut\w*|whore\w*|bastard\w*|arse\w*|ass(?:es|hole\w*)?|"
                    r"piss\w*|tits?|boob\w*|naked|suicid\w*|kill (?:myself|yourself)|genocid\w*|slaves?|slavery|crippl\w*|savages?|vermin race|terroris\w*|drugs?|cocaine|heroin|jesus|christ|allah|muslim\w*|jewish|jews?|trump|biden|putin)\b", re.I)
@@ -93,7 +93,7 @@ OUTSIDE = re.compile(r"\b(cameras?|streams?ing|(?:the|this|on|live) stream|viewe
                      r"screens?|video ?games?|this game|real life|developers?|blizzard|patch notes|players?|levell?ing|hit points?|hp|dps|xp|aggro|mobs?|quest ?log|simulat\w*|artificial|internet|online|offline|log(?:ged|ging)? (?:in|out|off))\b", re.I)
 LORE = set('''light horde alliance azeroth elune earthmother naaru an'she sylvanas thrall warchief king lich scourge forsaken legion burning defias stormwind ironforge darnassus exodar orgrimmar thunder bluff
 undercity silvermoon kalimdor outland northrend eastern kingdoms monday tuesday wednesday thursday friday saturday sunday human dwarf gnome night elf elves draenei orc orcs troll trolls tauren undead blood murloc murlocs
-kobold kobolds gnoll gnolls dwarves gnomes humans loa ancestors goblin goblins winter veil brewfest god gods titans titan maker'''.split())
+kobold kobolds gnoll gnolls dwarves gnomes humans loa ancestors goblin goblins warrior paladin hunter rogue priest shaman mage warlock druid death knight winter veil brewfest god gods titans titan maker'''.split())
 PLAINLY = set('''the and but you not now what why who how when well yes good one two three this that these those there here maybe perhaps every each some any all none nobody somebody everybody nothing something still just even
 only another such day note step rule item dear mister sir madam lord lady master captain old big little great first second third lesson reminder question answer'''.split())
 
@@ -295,7 +295,7 @@ class Mind:
         zone = self.show.areas.get(area[1]) if area and area[1] else None
         here = BATTLEGROUNDS.get(n['map']) or (area and (area[0] + (', in ' + zone[0] if zone and zone[0] != area[0] else ''))) or CONTINENTS.get(n['map']) or self.show.maps.get(n['map'])
         if here:
-            out.append('You are in %s%s.' % (here, '' if n['map'] in CONTINENTS or n['map'] in BATTLEGROUNDS else ', a dungeon'))
+            out.append('You are in %s%s.' % (here, '' if n['map'] in CONTINENTS or n['map'] in BATTLEGROUNDS else ', the train under the mountains' if n['map'] == 369 else ', a dungeon'))
         if n['dead']:
             out.append('You are dead at the moment, a ghost.')
         elif n['fight']:
@@ -342,7 +342,7 @@ class Mind:
                 out.append('Among your errands: %s.' % '; '.join(q[1] for q in open_[:2]))
         got = [m[1] for m in re.finditer(r', (\d+x [^,(\n]+)', self.read('loots'))]
         if self.seen_loot is not None and len(got) > self.seen_loot:
-            self.tell(now, 'You have just picked up %s.' % got[-1].strip())
+            self.tell(now, 'You have just picked up a thing: %s.' % got[-1].strip())
         self.seen_loot = len(got)
         gold = n['money'] / 10000
         out.append('Your purse: %s.%s' % ('%d gold' % gold if gold >= 1 else '%d silver' % (n['money'] // 100), ' Your bags are full.' if n['free'] == 0 else ''))
@@ -409,7 +409,7 @@ class Mind:
                  'Funny, tired, proud, wistful, rude to a boar: all good. Dull is the only failure: do not just report the facts, have a feeling or a thought about one of them. Plain words are often best; a comparison only now and then.\n'
                  'Moods, jokes, opinions, dreams, memories of home and wild comparisons are yours to make up. What HAPPENED is not: do not invent a fight, a death, a find, a deed of somebody else or something here that is not in the facts. '
                  'No numbers in figures unless a fact gives them, and rarely then.\n'
-                 'Anybody may overhear: nothing crude, cruel or about anybody\'s body, sex, faith or the politics of the real world. Never leave the world: no players, games, cameras or machines. '
+                 'Ordinary spelling, no written accent. Anybody may overhear: nothing crude, cruel or about anybody\'s body, sex, faith or the politics of the real world. Never leave the world: no players, games, cameras or machines. '
                  'Just the spoken words: no quotation marks, no stage directions, no name in front.'
                  % (self.name, level, c['race'], c['class'], voice(self.guid, c['race'], c['class']), ' Wears %s.' % worn[level >= 40] if worn else '', how, limit))
         facts = [w for w in self.facts] + (life if spark == 'life' else [])
