@@ -2932,7 +2932,7 @@ function member_fight(obs, foes, role, orders)
     -- A ranged one shoots it from our ground (within 20 yards of the anchor,
     -- 30 yards' reach): what we must not do is walk out, not shoot out.
     local ranged = shooter(obs)
-    if ranged and target.distance <= 30 and field.gap(obs, anchor) <= 20 then
+    if ranged and target.distance <= 30 and field.gap(obs, anchor) <= 20 and include("los").from_here(obs, target, anchor) then
       if memory.finishing ~= target.guid then
         memory.finishing = target.guid
         say(obs, string.format("shooting %s from our ground: %.0f%%, %.0f yards from the anchor", target.name or target.entry,

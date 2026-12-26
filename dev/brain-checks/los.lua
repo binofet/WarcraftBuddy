@@ -81,6 +81,7 @@ expect(M.pull(obs_of(1, {}), { pack[2] }, {}, say) == nil and asked == 0 and #sa
 -- Killed first by those with range.
 local anchor = { x = -4, y = 0, z = 0 }
 local a, b = mob("a", 30, 0), mob("b", 31, 0, { health = 40 })
+sees = function() return true end   -- open ground
 fresh() fight(a, 1, 1) memory.los_still.at.b = 1
 local one, two = M.first(obs_of(1, { a, b }), { a, b }, anchor)
 expect(one == b and two == a, "the lowest first, the other for the pets", one and one.guid)
@@ -91,6 +92,19 @@ expect(M.first(obs_of(1, { a, b }), { a, b }, anchor) == nil, "known, but it is 
 fresh()
 local close = mob("a", 6, 0) memory.los_still = { time = 1, at = { a = 1 } }
 expect(M.first(obs_of(9, { close }), { close }, anchor) == nil, "come to our ground: the tank's target")
+-- Round a corner from them (the Blood Furnace's imps, 2026-12-25 19:38:51).
+fresh() memory.los_still = { time = 1, at = { a = 1 } }
+local imp = mob("a", 25, 0)
+sees = function(x) return x > -2 end   -- our ground sees nothing, we, some steps out, do
+expect(M.first(obs_of(9, { imp }), { imp }, anchor) == imp, "in sight and reach from where we stand: shot at")
+imp = mob("a", 34, 0)
+expect(M.first(obs_of(9, { imp }), { imp }, anchor) == nil, "out of reach, and our ground does not see it: not gone after")
+sees = function() return false end
+imp = mob("a", 25, 0)
+expect(M.first(obs_of(9, { imp }), { imp }, anchor) == nil, "out of sight: not gone after")
+sees = function() return true end
+imp = mob("a", 34, 0)
+expect(M.first(obs_of(9, { imp }), { imp }, anchor) == imp, "open ground: some steps nearer, as before")
 for _, shape in ipairs({ 3, "x", {}, { time = 1 }, { time = "a", at = 4 }, { guid = "a", tick = "b" }, { guid = "a", tick = 4, at = 9 } }) do
   kept = { shooters = shape == 3 and 3 or { x = 1, ["17270"] = 5 } }
   fresh() memory.trail = trail() memory.los_still, memory.los_pull = shape, shape
