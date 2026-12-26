@@ -182,6 +182,7 @@ class Character : public ActionSink {
   std::unique_ptr<Warden> warden_;
   AuthResult session_;
   Realm realm_;
+  bool direct_ = false, direct_failed_ = false;  // Connecting to WB_WORLD_DIRECT; it did not answer last time.
 
   std::vector<CharacterSummary> roster_;
   CharacterSummary self_;
@@ -190,6 +191,8 @@ class Character : public ActionSink {
   Mover mover_;
   uint64_t puppet_guid_ = 0;
   bool mover_placed_ = false;
+  Vec3 still_at_{};           // Where we were when we last moved a step, and when that was.
+  uint64_t still_since_ms_ = 0;
   std::string last_move_;
   // Where we were, once a second for the last minute, and what moved us other than our own legs. Written to the log
   // when a route finds us shut in (route_shut_in), so that a fall through the ground can be traced to its cause.
@@ -206,6 +209,9 @@ class Character : public ActionSink {
   std::string step_to(const Vec3& goal);
   std::string jump_to(const Vec3& goal);
   uint64_t way_off_ms_ = 0;
+  Vec3 way_off_at_, way_off_goal_;    // The search under way there, or the one that found nothing.
+  int way_off_next_ = 0;              // Which of its places is tried next.
+  uint64_t way_off_none_ms_ = 0;      // When it had tried them all in vain.
   Caster caster_;
   Party party_;
   Looter looter_;
@@ -335,6 +341,7 @@ class Character : public ActionSink {
   // answer worked out off the loop comes back with nobody reading it (a vendor on a hill, 25 Dec 2026).
   struct { uint64_t guid = 0, ms = 0; Vec3 from, goal; std::string reply; } no_closer_;
   Spectator spectator_;
+  int packet_log_ = -1;   // `spectate packets <file>`: every server packet, raw.
   ActivityTee activity_{&spectator_};
   // The training recorder, only while one is running; it listens between the activity counters and the
   // spectator. What the last one said of itself is kept after it ends.
@@ -379,6 +386,10 @@ class Character : public ActionSink {
   uint32_t latency_ms_ = 0;
   uint32_t played_total_ = 0, played_level_ = 0;   // Seconds, as the server last said, at played_at_ms_.
   uint64_t played_at_ms_ = 0, played_asked_ms_ = 0;
+  uint64_t bite_guid_ = 0, bite_at_ms_ = 0;         // The bobber a fish last bit at, and when.
+  std::string show_;                                // What our policy said is worth seeing here, until when.
+  uint64_t show_until_ms_ = 0;
+  const Entity* bobber() const;                     // Our own, in the water now; null when we do not fish.
   // Offers from other players that wait for our answer; the brain decides.
   uint64_t rez_from_ = 0, summon_from_ = 0, summon_until_ms_ = 0;
   uint64_t trade_with_ = 0;
@@ -387,7 +398,8 @@ class Character : public ActionSink {
   uint64_t trade_put_[6] = {};
   // What each side has put in the open trade window, as the server last showed it
   // (SMSG_TRADE_STATUS_EXTENDED): [0] ours, [1] theirs.
-  struct TradeSide { uint32_t gold = 0; uint32_t entry[7] = {}; uint32_t count[7] = {}; } trade_side_[2];
+  using TradeSide = BookView::TradeSide;
+  TradeSide trade_side_[2];
   std::string rez_name_;
   uint64_t unhandled_packets_ = 0;
   size_t book_peak_ = 0;          // Most spells known this login; see the empty-book check.

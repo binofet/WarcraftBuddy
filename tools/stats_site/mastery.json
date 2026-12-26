@@ -1,21 +1,9 @@
 {
- "source": "Status, dates and times are counted from the parties' own run logs against the bosses each dungeon's row needs. Kept by hand here: levels where the row has none, the note, and whether a clean full clear is on film.",
+ "source": "Status, dates and times are counted from the parties' own run logs against the bosses each dungeon's row needs. Kept by hand here: levels where the row has none, the note, a kill the log shows only by its loot, a run that was sent home after its last boss and so has no end line (counted, not timed), and whether a clean full clear is on film.",
  "rows": [
   {
    "dungeon": "Ragefire Chasm",
    "levels": "13-18",
-   "film": true
-  },
-  {
-   "dungeon": "Wailing Caverns",
-   "note": "Kresh, the Disciple and Mutanus still to do in one clean run"
-  },
-  {
-   "dungeon": "The Deadmines",
-   "film": true
-  },
-  {
-   "dungeon": "Razorfen Kraul",
    "film": true
   },
   {
@@ -24,8 +12,44 @@
   },
   {
    "dungeon": "Scarlet Monastery: Armory",
-   "levels": "32-42",
-   "note": "next; needs the Scarlet Key from the Library"
+   "levels": "32-42"
+  },
+  {
+   "dungeon": "Stratholme",
+   "note": "the main gate; the service gate counts by itself"
+  }
+ ],
+ "seen": [
+  {
+   "dungeon": "The Deadmines",
+   "group": "dga",
+   "ended": "2026-12-23 04:24:28",
+   "boss": "Cookie",
+   "how": "his Stirring Rod was rolled for at 04:21:22; he had no stop in the row yet, so no line names the kill"
+  },
+  {
+   "dungeon": "Stratholme",
+   "group": "raid",
+   "leader": "Hoxdan",
+   "ended": "2026-12-26 00:57:45",
+   "boss": "Grand Crusader Dathrohan",
+   "how": "he died as Balnazzar at 00:38, a name the party did not know yet; Star of Mystaria and Wyrmtongue Shoulders were rolled for at 00:38:18"
+  }
+ ],
+ "closed": [
+  {
+   "dungeon": "Stratholme",
+   "group": "raid",
+   "leader": "Vendan",
+   "started": "2026-12-26 01:10:35",
+   "how": "sent home by the stone after the last boss, so there is no end line; all six bosses are in the log, no death in it"
+  },
+  {
+   "dungeon": "Stratholme",
+   "group": "raid",
+   "leader": "Tibdan",
+   "started": "2026-12-26 01:10:35",
+   "how": "sent home by the stone after the last boss, so there is no end line; all six bosses are in the log, no death in it"
   }
  ]
 }

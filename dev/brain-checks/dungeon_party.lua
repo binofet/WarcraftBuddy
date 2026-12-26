@@ -89,7 +89,7 @@ do
   expect(resets == 0, "one of ours inside: no reset sent", resets)
   -- All at the door outside: the leader resets the instances once, then in
   -- (dg4h 2026-12-25: a filmed run through a cave cleared the run before).
-  local function fresh(setup)
+  local function fresh(setup, inside_until)
     resets = 0
     said, moves = {}, {}
     memory = { shop = false }
@@ -101,7 +101,7 @@ do
       for i, n in ipairs({ "Ragmir", "Ragtok", "Ragbol", "Ragsyn" }) do
         o.party[i] = { name = n, guid = string.format("%016X", 0x200 + i), unit = i, in_view = true, online = true, distance = 3,
                        x = o.x - 2, y = o.y, z = o.z, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 20, dead = false }
-        memory.heard[string.lower(n)] = { time = tick / 4, map = 1, role = n == "Ragmir" and "healer" or "dps", close = true }
+        memory.heard[string.lower(n)] = { time = tick / 4, map = (n == "Ragsyn" and tick < (inside_until or 0)) and 43 or 1, role = n == "Ragmir" and "healer" or "dps", close = true }
       end
       decide(o)
     end
@@ -110,12 +110,83 @@ do
   end
   local went, t2 = fresh()
   expect(resets == 1 and went and string.find(t2, "the instance reset before the run", 1, true), "all at the door: reset once, said, then in", resets .. " | " .. tostring(t2))
+  -- One of ours heard inside a moment ago, on the way out: waited for, then
+  -- the reset (dga 2026-12-25 16:43:20: gone in without it, the run void).
+  went, t2 = fresh(nil, 50)
+  local function reset_first(t)
+    local r, e = string.find(t, "the instance reset before the run", 1, true), string.find(t, "in: entering", 1, true)
+    return r ~= nil and e ~= nil and r < e
+  end
+  expect(resets == 1 and reset_first(t2), "one just coming out: the reset waits for them, then in", resets .. " | " .. tostring(t2))
+  went, t2 = fresh(function() memory.reset_wait = "x" end, 50)
+  expect(resets == 1 and reset_first(t2), "a wait of another shape in memory: no error", resets .. " | " .. tostring(t2))
   went, t2 = fresh(function() memory.reset_run = "x" end)
   expect(resets == 1 and went, "a reset mark of another shape in memory: reset once, no error", resets .. " | " .. tostring(t2))
   went, t2 = fresh(function() memory.run = { n = 2, at = 1, last_fight = 0, down = {} } end)
   expect(resets == 0, "on the way back into a run under way: no reset", resets .. " | " .. tostring(t2))
   went, t2 = fresh(function() on_input("instance wcd") end)
   expect(resets == 0, "a row that keeps its copy (the Disciple's walk): no reset", resets .. " | " .. tostring(t2))
+  -- Out to mend with bosses down, and a restart in town: the run is only in
+  -- the kept file then, and its copy is not reset (Jaldan's five, 23:07:54).
+  do
+    local keep_was, kept_was, store = wb.keep, wb.kept, nil
+    wb.keep, wb.kept = function(t) store = t return true end, function() return store end
+    local function trip(t)
+      local d = { instance = "wc", map = 43, stop = 3, n = 1, down = { 3671 }, out = true }
+      for k, v in pairs(t or {}) do d[k] = v end
+      store = { dungeon = d, own_bars = 7 }
+      return fresh()
+    end
+    went, t2 = trip()
+    expect(resets == 0 and went and store.dungeon, "a run kept as out on a trip, after a restart: no reset, then in", resets .. " | " .. tostring(t2))
+    went, t2 = trip({ instance = "sfk" })
+    expect(resets == 1 and store.dungeon == nil and store.own_bars == 7, "one kept for another dungeon: reset, and the kept run dropped with it", resets .. " | " .. tostring(t2))
+    went, t2 = trip({ stop = 1 })
+    expect(resets == 1 and store.dungeon == nil, "kept at its first stop: nothing to lose, reset", resets .. " | " .. tostring(t2))
+    wb.keep, wb.kept = keep_was, kept_was
+  end
+  -- A run begun without that reset does not count (dg3h, 2026-12-25 12:05:
+  -- "run 1" in the copy where Lady Anacondra had died an hour before): said
+  -- at its start, kept over a restart; after the reset, nothing of it.
+  local function inside_now(ticks, from)
+    for tick = from, from + ticks do
+      local o = at(tick, -120, 135)
+      o.map = 43
+      for i, n in ipairs({ "Ragmir", "Ragtok", "Ragbol", "Ragsyn" }) do
+        o.party[i] = { name = n, guid = string.format("%016X", 0x200 + i), unit = i, in_view = true, online = true, distance = 3,
+                       x = o.x - 2, y = o.y, z = o.z, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 20, dead = false }
+        memory.heard[string.lower(n)] = { time = tick / 4, map = 43, role = n == "Ragmir" and "healer" or "dps", close = true }
+      end
+      decide(o)
+    end
+    return table.concat(said, " | ")
+  end
+  local function woke(kept_table, key)
+    local store = kept_table
+    wb.keep, wb.kept = function(t) store = t end, function() return store end
+    said, moves = {}, {}
+    memory = { shop = false }
+    for k in pairs(inc) do inc[k] = nil end
+    assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+    if key then on_input("instance " .. key) end
+    return inside_now(45, 1), function() return store end
+  end
+  local keep_was, kept_was = wb.keep, wb.kept
+  local NOT = "does not count"
+  fresh()
+  local t3 = inside_now(45, 201)
+  expect(string.find(t3, "run 1 start wc", 1, true) and not string.find(t3, NOT, 1, true) and not memory.run.used, "reset at the door, then in: the run counts", t3)
+  local t4, store = woke({})
+  expect(string.find(t4, "run 1 start wc", 1, true) and string.find(t4, NOT, 1, true) and memory.run.used == true, "awake inside with nothing kept: the run does not count, said", t4)
+  local d = store().dungeon
+  expect(type(d) == "table" and d.used == true, "and that is kept for a restart", tostring(d and d.used))
+  woke({ dungeon = { instance = "wc", map = 43, stop = 3, n = 1, down = { 3671 }, used = true } })
+  expect(memory.run.resumed and memory.run.used == true, "taken up after a restart: still not counting", tostring(memory.run.used))
+  woke({ dungeon = { instance = "wc", map = 43, stop = 3, n = 1, down = { 3671 } } })
+  expect(memory.run.resumed and memory.run.used == nil, "a run that counted, taken up: counts yet", tostring(memory.run.used))
+  local t5 = woke({}, "wcd")
+  expect(not string.find(t5, NOT, 1, true), "a row that keeps its copy: nothing said", t5)
+  wb.keep, wb.kept = keep_was, kept_was
   wb.reset_instances = nil
 end
 
@@ -432,7 +503,7 @@ for key, inst in pairs(data.instances) do
   local gap = math.sqrt((o.door.x - o.meet.x) ^ 2 + (o.door.y - o.meet.y) ^ 2)
   expect(gap < 40, key .. ": door and meeting place close together", gap)
   for i, stop in ipairs(inst.stops) do
-    expect((stop.boss or stop.take or stop.use or stop.talk or type(stop.jump) == "table" and stop.jump.x and stop.jump.z) and stop.x and stop.name, key .. " stop " .. i .. " complete", stop.name)
+    expect((stop.boss or stop.take or stop.use or stop.talk or stop.click and (stop.opens or stop.brings or stop.lit) or type(stop.jump) == "table" and stop.jump.x and stop.jump.z) and stop.x and stop.name, key .. " stop " .. i .. " complete", stop.name)
   end
 end
 
@@ -537,6 +608,35 @@ do
   expect(left and type(memory.shop) == "table" and memory.shop.after == nil, "a trainer 1,900 yards from the door: left for a town, said",
          table.concat(said, " | "))
 end
+-- One in the smith's own town is no farther a walk (dg4a, Kharanos, 2026-12-26 02:22:51).
+do
+  said, moves = {}, {}
+  memory = {}
+  for k in pairs(inc) do inc[k] = nil end
+  wb.name = "Ragdan"
+  wb.services = function(kind)
+    if kind == 4096 then return { { entry = 1669, x = -740 + 1470, y = -2214, z = 16.1, distance = 20 } } end
+    if kind == 32 then return { { entry = 3354, x = -740 + 1700, y = -2214, z = 16.1, distance = 120 } } end
+    return {}
+  end
+  wb.sellers = function() return {} end
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance wc")
+  for tick = 1, 30 do
+    local o = at(tick, -740 + 1440, -2214.2)
+    o.party = {}
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = -742 + 1440, y = -2214, z = 16.1,
+                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false }
+    end
+    memory.heard = memory.heard or {}
+    memory.heard.ragmir = { time = o.time, needs = true, short = "b", map = o.map }
+    decide(o)
+  end
+  local stop = memory.shop
+  expect(type(stop) == "table" and type(stop.after) == "table" and stop.after.x == -740 + 1700,
+         "smith 1,470 yards from the door, the trainer 230 yards on from the smith: on the list", table.concat(said, " | "))
+end
 -- A hunter of ours says it has no pet ("h"): the round's last stop is where
 -- beasts it may tame stand (Thrall, 2026-12-25 03:23), from the caster
 -- lead's class.beasts_near; there the leader waits a minute for the tame to
@@ -633,7 +733,7 @@ local function trip_for(short, far)
   wb.services = function() return { { entry = 1669, x = -740.1 + far, y = -2214, z = 16.1, distance = far } } end
   wb.sellers = function() return {} end
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
-  for tick = 1, 30 do
+  for tick = 1, TRIP_TICKS or 30 do
     local o = at(tick, -740.1, -2214.2)
     o.party = {}
     for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
@@ -643,6 +743,8 @@ local function trip_for(short, far)
     memory.trained_at = o.level
     memory.heard = memory.heard or {}
     memory.heard.ragmir = { time = o.time, needs = true, short = short, map = o.map }
+    if SET_DOWN then memory.set_down = SET_DOWN end
+    if HEALER_AT then memory.heard.ragmir.role, o.party[1].distance = "healer", HEALER_AT end
     decide(o)
   end
   local trip
@@ -710,27 +812,65 @@ do
   t = trip_for("b", 1445)
   expect(t == nil and asks() == 0 and pressed == 1 and hs >= 4, "half a way and a hearthstone: home by the stone, the party told, nothing asked",
          "pressed " .. pressed .. " hs " .. hs .. " | " .. table.concat(said, " | "))
+  -- The healer 500 yards off (whole.lua; the Horde 62s by the Blood Furnace,
+  -- 2026-12-25 23:15:48: the tank walked to the smith by himself, and died).
+  local function apart_for(yards, stone_cd, ticks)
+    pressed, hs = 0, 0
+    HEALER_AT, TRIP_TICKS = yards, ticks
+    wb.cooldown = function(id) return id == 8690 and stone_cd or 0 end
+    local r = trip_for("b", 400)
+    HEALER_AT, TRIP_TICKS = nil, nil
+    return r
+  end
+  local function line(text) for _, l in ipairs(said) do if string.find(l, text, 1, true) then return true end end return false end
+  t = apart_for(500, 0)
+  expect(t == nil and pressed == 1 and hs >= 4 and line("ragmir is 500 yards off: home by the hearthstone"), "the healer 500 yards off: home by the stone, not walked",
+         "pressed " .. pressed .. " | " .. table.concat(said, " | "))
+  -- Set down a moment before the healer is (dg4a, 2026-12-26 00:10:10): no
+  -- stone and no word to the party for twenty seconds, then as ever.
+  SET_DOWN = 0
+  t = apart_for(500, 0, 60)
+  expect(t == nil and pressed == 0 and hs == 0 and #moves == 0, "just set down, the healer 500 yards off: nobody is sent home", "pressed " .. pressed .. " hs " .. hs)
+  t = apart_for(500, 0, 120)
+  expect(pressed == 1 and hs >= 1, "still 500 yards off after twenty seconds: home by the stone", "pressed " .. pressed .. " hs " .. hs)
+  SET_DOWN = nil
+  t = apart_for(500, 1200)
+  expect(t == nil and pressed == 0 and #moves == 0 and asks() == 0 and line("no walk to the shops yet: ragmir is 500 yards off"),
+         "no stone to use: the healer waited for, said, nothing asked", "moves " .. #moves .. " | " .. table.concat(said, " | "))
+  t = apart_for(500, 1200, 2500)
+  expect(t ~= nil and line("ten minutes and ragmir is still 500 yards off"), "ten minutes at most, then the walk", table.concat(said, " | "))
+  t = apart_for(4, 1200)
+  expect(t ~= nil and not line("no walk to the shops yet"), "the healer with us: walked as before", table.concat(said, " | "))
   wb.cooldown = function(id) return id == 8690 and 1200 or 0 end
   pressed = 0
   t = trip_for("b", 1445)
   expect(t == nil and asks() == 1 and pressed == 0, "its hour not over: not pressed, a town asked for", "pressed " .. pressed .. " | " .. table.concat(said, " | "))
   -- A member that hears the leader's "hs" uses its own stone; from another, or of another shape in memory, nothing.
   wb.cooldown = function() return 0 end
-  local function member_hears(from, mem, gap, rose)
+  local function member_hears(from, mem, gap, rose, asking)
     said, moves = {}, {}
     memory = {}
     if rose ~= nil then memory.rose_alone = rose end
-    if gap and mem then memory.stone = mem end
+    if gap and not asking then memory.sum_stray = { since = 0, over = true } end   -- a summons asked for and none to come
+    if gap and mem then memory.home_by = mem end
     for k in pairs(inc) do inc[k] = nil end
     wb.name = "Ragmir"
     assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
     pressed = 0
-    for tick = 1, 12 do
+    if JUST_SET then memory.set_down = 0 end
+    if LEAP == "shape" then memory.lead_gap = { tick = 1, gap = "x", leapt = {} } end
+    local far = gap
+    for tick = 1, type(LEAP) == "number" and LEAP or 12 do
+      if type(LEAP) == "number" then gap = tick < 6 and 30 or far end
       local o = old_at(tick, -740.1, -2214.2)
       o.items = { { entry = 6948, guid = "4000000000000001", count = 1 } }
       o.party = { { name = "Ragdan", guid = "0000000000000156", in_view = (gap or 4) < 100, online = true, distance = gap or 4, x = -742, y = -2214, z = 16.1,
                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false } }
-      if tick == 4 and not gap then if mem then memory.stone = mem else on_message(string.lower(from), "hs") end end
+      if LEADER_IN then
+        memory.heard = memory.heard or {}
+        memory.heard.ragdan = { time = o.time, map = LEADER_IN, role = "tank" }
+      end
+      if tick == 4 and not gap then if mem then memory.home_by = mem else on_message(string.lower(from), "hs") end end
       decide(o)
     end
     wb.name = "Ragdan"
@@ -738,10 +878,14 @@ do
   end
   local okm, n = pcall(member_hears, "Ragdan")
   expect(okm and n == 1, "a member hears the leader's hs: its own stone, once", tostring(n))
+  JUST_SET = true
+  okm, n = pcall(member_hears, "Ragdan")
+  expect(okm and n == 0, "a member just set down hears it: no stone", tostring(n))
+  JUST_SET = nil
   okm, n = pcall(member_hears, "Ragtok")
   expect(okm and n == 0, "hs from one who does not lead: nothing", tostring(n))
   okm, n = pcall(member_hears, nil, { since = "x", n = {} })
-  expect(okm and n == 0 and memory.stone == nil, "a stone call of another shape in memory: dropped, no error", tostring(n))
+  expect(okm and n == 0 and memory.home_by == nil, "a stone call of another shape in memory: dropped, no error", tostring(n))
   -- Risen alone with the sickness, the leader 900 yards off: home by the
   -- stone, once (the Horde 61s' hunter, 2026-12-25 10:02:18 to 10:03:37).
   do
@@ -755,10 +899,38 @@ do
     local line
     for _, l in ipairs(said) do if string.find(l, "risen alone with the sickness", 1, true) then line = l end end
     expect(okm and n == 1 and line, "risen alone with the sickness, the leader 900 yards off: its own stone, once, said", tostring(n) .. " | " .. table.concat(said, " | "))
+    -- The leader through the dungeon's door, we beside it: the frames measure
+    -- from one map to the other. Not far, no stone, no summons asked for (the
+    -- Horde 61s' healer, 2026-12-25 13:17:01).
+    -- Before its word of the new map is here: 30 yards, then 3,162 (dg5a, 2026-12-25 19:00:01).
+    LEAP = 40
+    okm, n = pcall(member_hears, nil, nil, 3162)
+    expect(okm and n == 0 and not string.find(table.concat(said, " | "), "risen alone", 1, true), "the leader's yards leap from 30 to 3,162: not yet", tostring(n) .. " | " .. table.concat(said, " | "))
+    LEAP = 90
+    okm, n = pcall(member_hears, nil, nil, 3162)
+    expect(okm and n >= 1 and string.find(table.concat(said, " | "), "risen alone", 1, true), "so for fifteen seconds: home by the stone", tostring(n) .. " | " .. table.concat(said, " | "))
+    LEAP = "shape"
+    okm, n = pcall(member_hears, nil, nil, 900)
+    expect(okm and n == 1, "the yards kept in another shape: no error", tostring(n))
+    LEAP = nil
+    LEADER_IN = 43
+    okm, n = pcall(member_hears, nil, nil, 1745)
+    expect(okm and n == 0 and not string.find(table.concat(said, " | "), "risen alone", 1, true), "the leader inside, we by the door: no stone", tostring(n) .. " | " .. table.concat(said, " | "))
+    okm, n = pcall(member_hears, nil, nil, 1745, nil, true)
+    expect(okm and not string.find(table.concat(said, " | "), "asking the party for a summons", 1, true), "nor a summons asked for", table.concat(said, " | "))
+    LEADER_IN = nil
+    okm, n = pcall(member_hears, nil, nil, 900, nil, true)
+    local asked
+    for _, l in ipairs(said) do if string.find(l, "asking the party for a summons", 1, true) then asked = (asked or 0) + 1 end end
+    expect(okm and n == 0 and asked == 1 and #moves == 0, "first a summons is asked for, standing, no stone meanwhile", tostring(n) .. " " .. tostring(asked) .. " moves " .. #moves)
     okm, n = pcall(member_hears, nil, nil, 30)
     expect(okm and n == 0, "the sickness and the leader 30 yards off: no stone", tostring(n))
     okm, n = pcall(member_hears, nil, nil, 900, "x")
     expect(okm and n == 1, "a risen-alone mark of another shape: no error", tostring(n))
+    -- The leader 150 yards off and out of view (behind a rise): not far, no
+    -- stone (the Horde 61s' hunter, 12:12:08, "the leader 69 yards off").
+    okm, n = pcall(member_hears, nil, nil, 150)
+    expect(okm and n == 0, "the sickness and the leader 150 yards off, out of view: no stone", tostring(n))
     wb.home = function() return 1, -700, -2200, 16 end
     okm, n = pcall(member_hears, nil, nil, 900)
     expect(okm and n == 0, "the sickness at home: no stone", tostring(n))
@@ -779,7 +951,7 @@ do
       wb.home = function() return 0, 5000, 5000, 0 end
       sick = false
       said, moves = {}, {}
-      memory = { stone = { since = 1, map = 1, x = 900, y = -1500, n = 1, at = 1 } }
+      memory = { home_by = { since = 1, map = 1, x = 900, y = -1500, n = 1, at = 1 } }
       for k in pairs(inc) do inc[k] = nil end
       wb.name = "Ragmir"
       assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
@@ -791,8 +963,13 @@ do
       wb.name = "Ragdan"
       local off
       for _, l in ipairs(said) do if string.find(l, "placed elsewhere with the hearthstone under way", 1, true) then off = true end end
-      expect(okp and cancelled == 1 and off and memory.stone == nil, "placed elsewhere with the stone under way: the cast cancelled, said",
+      expect(okp and cancelled == 1 and off and memory.home_by == nil, "placed elsewhere with the stone under way: the cast cancelled, said",
              tostring(errp) .. " cancelled " .. cancelled .. " | " .. table.concat(said, " | "))
+      -- The refused stone a client kept from before, where the warlock's file
+      -- wants a tick (Degvar, 2026-12-26 00:23:56): moved, and none left there.
+      memory = { stone = { since = 1, map = 1, x = 900, y = -1500, n = 1, failed = true } }
+      okp, errp = pcall(decide, old_at(2, -740.1, -2214.2))
+      expect(okp and memory.stone == nil and type(memory.home_by) == "table" and memory.home_by.failed, "a refused hearthstone kept under the old name: moved off the Healthstone's", tostring(errp))
       wb.cancel = old_cancel
       wb.home = function() return 1, -700, -2200, 16 end
       sick = true
@@ -960,7 +1137,7 @@ do
     return n
   end
   local n = door_at(2000)
-  expect(n == 1 and #moves == 0, "the dungeon's door 2,000 yards off: asked for once, standing", n .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(1, 400))
+  expect(n == 0 and #moves > 0, "the dungeon's door 2,000 yards off, no whole way known: the walk is tried, nothing asked", n .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(1, 400))
   -- A whole way there: walked at once, nothing asked (Thrall, 2026-12-25 06:42).
   wb.path = function() return { length = 2100, partial = false, points = {} } end
   n = door_at(2000)
@@ -968,11 +1145,9 @@ do
   wb.path = nil
   n = door_at(1000)
   expect(n == 0 and #moves > 0, "the dungeon's door 1,000 yards off: walked", n .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(1, 400))
-  -- A minute unanswered: walked, said once.
+  -- No nearer for a minute: asked for, once, standing. Ten minutes on: tried again.
   door_at(2000)
-  memory.far_ask.since = -240
-  memory.cutoff = nil
-  for tick = 31, 60 do
+  for tick = 31, 400 do
     local o = at(tick, -740.1 + 2000, -2214.2)
     o.party = {}
     for i, nm in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
@@ -983,8 +1158,37 @@ do
     decide(o)
   end
   local w = 0
-  for _, l in ipairs(said) do if string.find(l, "not placed in a minute: walking the", 1, true) then w = w + 1 end end
-  expect(w == 1 and #moves > 0, "not placed in a minute: the walk begins, said once", w .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(-400))
+  for _, l in ipairs(said) do if string.find(l, "got no nearer for a minute", 1, true) and string.find(l, "PLACE US ragdan", 1, true) then w = w + 1 end end
+  local n0 = #moves
+  expect(w == 1 and n0 > 0 and memory.far_ask.stuck, "the walk no nearer for a minute: asked for, once", w .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(-400))
+  -- The door 5,000 yards off and the planner's way partial: not walked after
+  -- a minute, asked for ten (dga, 2026-12-25 12:22:51: 12,001 yards walked
+  -- after one minute, dead in the Burning Steppes); then walked, said once.
+  local function later(since)
+    memory.far_ask.since = since
+    memory.cutoff = nil
+    said, moves = {}, {}
+    for tick = 31, 60 do
+      local o = at(tick, -740.1 + 5000, -2214.2)
+      o.party = {}
+      for i, nm in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+        o.party[i] = { name = nm, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = o.x - 2, y = -2214, z = 16.1,
+                       health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false }
+      end
+      memory.trained_at, memory.shop = o.level, false
+      decide(o)
+    end
+  end
+  wb.path = function() return { length = 900, partial = true, points = {} } end
+  n = door_at(5000)
+  expect(n == 1 and #moves == 0 and memory.far_ask.way == "unknown", "the door 5,000 yards off, no whole way: asked for, standing", n .. " " .. tostring(memory.far_ask.way))
+  later(-300)
+  expect(#moves == 0, "and after a minute still not walked", #moves .. " | " .. table.concat(said, " | "):sub(-300))
+  later(-2500)
+  w = 0
+  for _, l in ipairs(said) do if string.find(l, "not placed in ten minutes: walking the", 1, true) then w = w + 1 end end
+  expect(w == 1 and #moves > 0, "after ten minutes it is walked, said once", w .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(-300))
+  wb.path = nil
 end
 -- Not placed in a minute: said once, on as we are, and no second ask.
 do

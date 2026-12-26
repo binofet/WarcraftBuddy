@@ -20,6 +20,8 @@ local field = include("field")
 local camp = include("camp")
 local combat = include("combat")
 local class = include("class")
+local water = include("water")
+local own_time = false     -- no leader of ours about: set each tick
 -- Free time out of his party: Tirion's artisan (artisan.lua), switched on by
 -- the input "artisan on". Without that file the companions only stand by.
 local has_artisan, artisan = pcall(include, "artisan")
@@ -364,6 +366,7 @@ end
 function decide(obs)
   recall()
   memory.now = obs.time
+  if artisan and artisan.guard then artisan.guard(obs) end      -- the fishing pole is no weapon
   if memory.resting then return end
   -- Held by hand: no move of our own for a while. Rolls are still answered,
   -- what attacks us is still fought, and a healer still heals.
@@ -389,7 +392,10 @@ function decide(obs)
   end
   combat.rolls(obs)
   if artisan and artisan.hand and artisan.hand(obs) then return end   -- potions sold by hand; any other trade is left to camp.hand
-  if camp.hand(obs) then return end   -- a trade of water under way
+  -- A trade of water under way. In our own free time to whoever asks, from what we hold beyond our own need, as a
+  -- resident mage does: Mira turned 174 asks away in a day with 640 water in the bags (25 Dec).
+  own_time = leader_of(obs) == nil
+  if (own_time and water or camp).hand(obs) then return end
   if camp.pick(obs) then return end   -- a lock the leader asked us to pick
   if camp.carry(obs) then return end   -- a torch for a brazier, and the like
   local leader = leader_of(obs)
@@ -414,6 +420,10 @@ function decide(obs)
     end
   end
   if not leader then
+    -- Its own free time has to eat and drink too: artisan.step does not rest us, and Arlen went from node to node
+    -- until 13 of 2,770 mana were left, with 34 waters in the bags (25 Dec).
+    if artisan and memory.artisan and memory.artisan.on and #foes == 0 and not (artisan.busy and artisan.busy(obs)) and
+       (camp.consume(obs) or combat.upkeep(obs)) then return end
     if artisan and artisan.step(obs, foes) then return end
     -- Not in his party: stand where we are; only defend ourselves.
     if memory.with then memory.with = nil say(obs, "not in the leader's party: standing by") end
@@ -451,6 +461,7 @@ end
 -- The leader's requests over the peer bus (a lock to pick).
 function on_message(peer, text)
   if artisan and artisan.heard and artisan.heard(peer, text) then return end   -- an order for potions; nothing else is claimed
+  if own_time and water.heard(peer, text) then return end
   camp.heard(peer, text)
 end
 

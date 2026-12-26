@@ -114,18 +114,17 @@ local function directory(obs, s)
   return s.dir or {}
 end
 
--- One kept name of a directory pass: whether it defends, and its town. A name
--- with nothing of ours in the small file or the big one is not looked up in the big
--- one again by this process: most names are such, at 2 ms each on every pass, 362 us
--- a tick over eleven residents (Rexxar's profile, 25 Dec). It is still looked for in
--- the small file, where whoever begins to publish is found.
+-- One kept name of a directory pass: whether it defends, and its town.
 local nothing = {}
 local function read_one(p, name)
   if name ~= me() then
-    -- The small shared file first (a few hundred bytes); the big one only for a
-    -- character on an older harness that has none.
-    local k = rawget(wb, "kept_shared") and wb.kept_shared(name)
-    if not (type(k) == "table" and type(k.rally) == "table") and not nothing[name] then
+    -- The small shared file (a few hundred bytes); the big one only on a harness
+    -- that has no small ones. Whoever shares nothing is passed over: the big files
+    -- of all of them, up to 65 KB each, read by every resident of a program after a
+    -- restart, kept it at a whole core for minutes (25 Dec, 18:28).
+    local small = rawget(wb, "kept_shared")
+    local k = small and small(name)
+    if not small and not nothing[name] then
       k = wb.kept(name)
       if not (type(k) == "table" and type(k.rally) == "table") then nothing[name] = true end
     end

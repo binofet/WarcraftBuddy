@@ -47,7 +47,7 @@ local function run(class, kit, ticks, rooted, how)
     stop = function() w.goal = nil end,
     -- The turn is at once, the walk shows from the tick after next: the next
     -- observation still has us standing, facing the way we did.
-    move_to = function(x, y) w.goal = { x = x, y = y, from = w.tick } w.seen = w.facing w.facing = toward(x, y) w.log[#w.log + 1] = "step" end,
+    move_to = function(x, y) w.goal = { x = x, y = y, from = w.tick } w.seen = w.facing w.facing = toward(x, y) w.log[#w.log + 1] = "step" w.steps = w.steps or {} w.steps[#w.steps + 1] = { x = x, y = y } end,
     approach = function(_, d)   -- asked again on the way, it keeps walking
       if not (w.goal and w.goal.mob) then w.goal = { mob = true, from = w.tick, d = d or 2.5 } w.log[#w.log + 1] = "walk" end
     end,
@@ -101,8 +101,14 @@ local function run(class, kit, ticks, rooted, how)
     local unit = { guid = MOB, entry = 5, target = not how.still and ME or nil, hostile = true, is_player = false, class = 1, level = 14, dead = false, health = 900, max_health = 900,
       x = w.mob.x, y = w.mob.y, z = 0, distance = gap(), bearing = late and 0 or bearing(), targeting_me = not how.still, moving = coming, unit_flags = 0x80000,
       power_type = 1, max_power = 1 }
+    local units = { unit }
+    for i, o in ipairs(how.others or {}) do
+      units[#units + 1] = { guid = string.format("%016X", 0x10 + i), entry = 6, hostile = true, is_player = false, class = 1, level = 14, dead = false, health = 900, max_health = 900,
+        x = o.x, y = o.y, z = 0, distance = math.sqrt((o.x - w.x) ^ 2 + (o.y - w.y) ^ 2), bearing = 0, targeting_me = false, moving = false,
+        unit_flags = o.fighting and 0x80000 or 0, power_type = 1, max_power = 1 }
+    end
     engine.fight({ guid = ME, class = class, tick = t, time = t / 4, level = 14, health = (how.hp or 0.8) * 1000, max_health = 1000, power = 800, max_power = 1000, power_type = 0,
-      base_mana = 1000, x = w.x, y = w.y, z = 0, facing = late and w.seen or w.facing, moving = w.goal ~= nil and not late, in_combat = true, move_remaining = 0, units = { unit }, auras = {},
+      base_mana = 1000, x = w.x, y = w.y, z = 0, facing = late and w.seen or w.facing, moving = w.goal ~= nil and not late, in_combat = true, move_remaining = 0, units = units, auras = {},
       items = how.items or {}, presses = { w.press }, casting_spell = w.casting, attack_target = MOB, attacking = false }, unit)
   end
   return w
@@ -138,4 +144,39 @@ expect(not log:find("walk", 1, true) and (w.refused_moving or 0) == 0 and log:fi
 w = run(8, { "Frostbolt", "Fire Blast" }, 40, nil, { at = 28, still = true })
 log = table.concat(w.log, ", ")
 expect(log:find("walk", 1, true) and (w.refused_moving or 0) == 0 and log:find("Frostbolt@", 1, true), "mage: walks in to one standing at 28 yd, no cast while walking, then Frostbolt", w)
+-- A step looks where it leads (Oultok in the Ramparts, 25 Dec 14:10:05: off a
+-- frozen caster, to within 23 yards of two packs standing there).
+local MAGE = { "Frostbolt", "Frost Nova", "Fire Blast" }
+local function nearest(w, o)
+  local n
+  for _, s in ipairs(w.steps or {}) do local d = math.sqrt((s.x - o.x) ^ 2 + (s.y - o.y) ^ 2) if not n or d < n then n = d end end
+  return n
+end
+w = run(8, MAGE, 12)
+expect(w.steps and w.steps[1].x < -10 and math.abs(w.steps[1].y) < 0.5, "nobody else about: straight away, as before", w)
+local pack = { x = -34, y = 0 }
+w = run(8, MAGE, 12, nil, { others = { pack } })
+expect(w.steps and nearest(w, pack) >= 25 and math.abs(w.steps[1].y) > 5, "a pack 34 yards behind, not fighting: aside, 25 yards from it at least", w)
+w = run(8, MAGE, 12, nil, { others = { { x = -34, y = 0, fighting = true } } })
+expect(w.steps and math.abs(w.steps[1].y) < 0.5, "one behind that fights already: straight away", w)
+w = run(8, MAGE, 12, nil, { others = { { x = -30, y = 0 }, { x = 0, y = 30 }, { x = 0, y = -30 } } })
+expect(not w.steps and table.concat(w.log, ", "):find("Frost", 1, true), "packs on every side: no step, it casts where it stands", w)
+do   -- the same place, on a getaway (a rogue's): it runs on, straight away
+  local class = include("class")
+  local there
+  local E = { guid = MOB, entry = 5, hostile = true, is_player = false, level = 14, dead = false, health = 900, max_health = 900, x = 5, y = 0, z = 0, distance = 5, bearing = 0,
+              targeting_me = true, target = ME, unit_flags = 0x80000, power_type = 1, max_power = 1 }
+  local units = { E }
+  for i, at in ipairs({ { -30, 0 }, { 0, 30 }, { 0, -30 } }) do
+    units[i + 1] = { guid = "p" .. i, entry = 6, hostile = true, is_player = false, level = 14, dead = false, health = 900, max_health = 900, x = at[1], y = at[2], z = 0, distance = 30,
+                     bearing = 0, targeting_me = false, unit_flags = 0, power_type = 1, max_power = 1 }
+  end
+  memory = { fled = 8 }
+  wb.move_to = function(x, y) there = { x = x, y = y } end
+  class.fight({ guid = ME, class = 4, tick = 9, time = 2.25, level = 14, health = 300, max_health = 1000, power = 100, max_power = 100, power_type = 3, base_mana = 0, x = 0, y = 0, z = 0,
+                facing = 0, moving = false, in_combat = true, move_remaining = 0, units = units, auras = {}, items = {}, presses = {}, attack_target = MOB, attacking = false }, E)
+  expect(there and there.x < -20 and math.abs(there.y) < 0.5, "a rogue getting away, packs on every side: runs on", { log = { there and there.x .. " " .. there.y or "stood" } })
+end
+w = run(8, MAGE, 12, nil, { others = { { x = 20, y = 0 } } })
+expect(w.steps and math.abs(w.steps[1].y) < 0.5, "a pack beyond the target: straight away from both", w)
 if bad > 0 then error("failed: " .. bad) end

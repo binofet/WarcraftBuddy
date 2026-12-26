@@ -185,11 +185,15 @@ function M.buy(obs, wants, go)
     for _, k in ipairs({ "mana", "heal" }) do
       local want = wants[k] or 0
       if k == "mana" and obs.power_type ~= 0 then want = 0 end
-      if not kind and want > 0 and supply.stock(obs, k) < want / 2 and not supply.open(k) then kind = k end
+      if not kind and want > 0 then
+        if wants.fit then                                  -- only the two best ranks count, and are bought (stock_up.lua)
+          if supply.counted(obs, k, math.huge) < want and not supply.awaited(obs, k) then kind = k end
+        elseif supply.stock(obs, k) < want / 2 and not supply.open(k) then kind = k end
+      end
     end
     if not kind then return false end
     visit(obs, s, "purchase", 300)
-    s.purchase.kind, s.purchase.list, s.purchase.i = kind, drinkable(obs, kind), 1
+    s.purchase.kind, s.purchase.list, s.purchase.i = kind, wants.fit and supply.ranks(obs, kind) or drinkable(obs, kind), 1
   end
   local v, over, late = visit(obs, s, "purchase", 300)
   if late then return over(600) end

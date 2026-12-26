@@ -11,6 +11,7 @@ travel.faction = "alliance"           -- whose enemies wb.ground_levels counts o
 local quest = include("quest")
 local class = include("class")
 local emotes = include("emotes")
+local chance = include("dungeon/chance")
 
 -- Where each race begins, and towns with quests for the levels they are for.
 -- A town is only tried when it is on this map.
@@ -56,6 +57,7 @@ local side = {
 -- Our own characters, who share a purse by post (errands.lua).
 -- Boats by ride.lua: for all of ours, once both of the Draenei's boats were
 -- ridden and watched (25 Dec); who may ride is set in decide, by where one stands.
+travel.tunnels = true                        -- Stormwind and Ironforge on foot: decide hands map 369 to travel.tunnel.
 include("ride").side = "alliance"            -- ride.route takes only our side's routes and "both"
 include("errands").family = { "Elnbel", "Elndan", "Elnfay", "Elngor", "Elnhil", "Elnmir", "Elnnus", "Elnsyn", "Elntok", "Elnzin" }
 
@@ -65,7 +67,14 @@ for _, hub in ipairs(side.all_hubs) do
   if not hub.mainland then island_hubs[#island_hubs + 1] = hub end
 end
 
+local lineage, birth = include("lineage"), include("birth")
+lineage.every = 10                            -- minutes between writes of a life's record: there are 1,500 of us
+
 function decide(obs)
+  lineage.step(obs)                           -- The life's record (Tirion): counts only, changes nothing.
+  -- In a dungeon with four more (company.lua called them): the whole tick is the
+  -- party's, unless an order holds us.
+  if not memory.resting and chance.on() then memory.shown = obs chance.tick(obs) return end
   if class.taming(obs) then return end      -- Any step or press breaks the Tame Beast channel.
   emotes.tick(obs)                           -- A bit of character (#669): never takes the tick, and keeps its own limits.
   if travel.flying(obs) then return end      -- A flight path carries us: nothing to press till it sets us down.
@@ -75,6 +84,8 @@ function decide(obs)
   include("ride").allow = not travel.island(obs)
   memory.shown = obs                         -- Before resting: an order given while held sees where we are.
   if memory.resting then return end
+  if birth.step(obs, lineage.record()) then return end      -- A child's first two minutes (Tirion); nobody else's.
+  if travel.tunnel(obs) then return end      -- Between Stormwind and Ironforge, on a map no other file knows.
   -- An ordered walk (input "to x y z"): a watched first flight. Out of a
   -- fight only; it ends there, stuck, or after ten minutes.
   local w = memory.walk
@@ -86,12 +97,14 @@ function decide(obs)
   end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   -- Teldrassil's own quests end about level 11; past that, Darkshore.
-  if (travel.island(obs) and obs.level >= 12) or (memory.travel and memory.travel.sail) or (wb.riding and wb.riding()) then
+  -- One who has come back to buy its mount in Darnassus stays till that is done.
+  if (travel.island(obs) and obs.level >= 12 and not include("mount").bound(obs)) or (memory.travel and memory.travel.sail) or (wb.riding and wb.riding()) then
     local crossing = memory.travel and memory.travel.sail
     if travel.sail(obs) then return end
     -- Set down on the mainland: Teldrassil is a place left (life.moved), and
     -- Auberdine's inn is home. A crossing given up on the island is not one.
-    if crossing and not memory.travel.sail and not travel.island(obs) then
+    -- Nor is that of one of 20 and over, who had been back for its mount.
+    if crossing and not memory.travel.sail and not travel.island(obs) and obs.level < 20 then
       life.side = side           -- life.decide sets it, and has not run since a reload at sea.
       life.moved(obs, "Teldrassil")
     end
@@ -175,5 +188,6 @@ function on_input(text)
 end
 
 -- Who groups with whom is band.lua's.
-function on_invite(name) include("band").invited(name) end
-function on_message(peer, text) include("band").heard(peer, text) include("errands").heard(peer, text) end
+function on_invite(name) if chance.invite(name) then return end include("band").invited(name) end
+-- A mage's "water yes" first: unheard, each asker waited twenty seconds and went to a vendor (25 Dec, 45 of 45).
+function on_message(peer, text) if chance.message(peer, text) then return end if include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) end

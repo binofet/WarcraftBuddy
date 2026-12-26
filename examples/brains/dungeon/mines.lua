@@ -1,0 +1,222 @@
+-- No walk over a mine that lies armed. party.lua's off_planted steps off one
+-- already within ten yards; nothing kept us from walking back onto it. (dg4a,
+-- Gnomeregan, 2026-12-25 23:42:50 to 23:43:34: the Dark Iron Agents' mines
+-- were stepped off, the party fell back round a corner, and twenty seconds
+-- later ran in again after an Agent; four mines, 405 to 497 each on all
+-- within ten yards, and healer, mage and tank were dead.)
+-- A mine is what the row calls no foe (`not_foes`), or a trap among the
+-- objects that is no hunter's. It bursts with one of us within six yards and
+-- lies a minute: a walk whose straight way comes within eight is not begun
+-- until it is gone, and after seventy-five seconds one is taken for a part of
+-- the place. Where it was is kept while it is out of sight.
+local M = { free = false }      -- free: the step off one, never held
+
+-- A cloud on the ground (field.clouds) is minded the same way, from the
+-- moment it is laid. (Broggok's, 2026-12-26 01:35.)
+
+-- A bomb thrown (an object) bursts after five seconds, and its object stays
+-- in the lists after that: eight seconds. A mine laid is not armed for ten:
+-- until six there is time to be over it. The first evening of this rule cost
+-- two parties their tank's place in a fight (2026-12-26 00:04 to 00:05: dg5a's
+-- held from the summoner on its healer by a bomb eighteen seconds old; dg4a's
+-- held while falling back, "stuck 23 yards from the anchor"). So the way
+-- round is tried first, and a tank in a fight is never made to stand.
+local NEAR, LIES, LOST = 8, 75, 3
+local BOMB, ARMS = 8, 6
+
+local function store()
+  if type(memory.mines) ~= "table" then memory.mines = {} end
+  return memory.mines
+end
+
+-- What a boss lays on the ground, from his own cast (the row's `clouds`: by the
+-- spell, { name, secs }): it lies where he stood. The list of units holds the
+-- nearest 24, and with more about us the dead of the fight come before what
+-- nobody can select: a cloud is then in no list. (dg5h, the Blood Furnace,
+-- 2026-12-26 03:48:47 to 03:49:16: fourteen orcs dead about the tank, thirty
+-- units near, and he stood in two of Broggok's clouds to his death, 1,100 a
+-- second at the end; the four farther off saw them.)
+local function lay(obs, here)
+  local rows = here and type(here.clouds) == "table" and obs.map == here.map and here.clouds
+  local list = type(memory.laid) == "table" and memory.laid or {}
+  for i = #list, 1, -1 do
+    local c = list[i]
+    if type(c) ~= "table" or type(c.x) ~= "number" or type(c.y) ~= "number" or type(c.at) ~= "number" or type(c.till) ~= "number" or
+       not rows or obs.time < c.at or obs.time >= c.till then table.remove(list, i) end
+  end
+  if rows and rawget(wb, "casts") then
+    for _, u in ipairs(obs.units or {}) do
+      if u.hostile and not u.dead and not u.is_player and type(u.x) == "number" and type(u.y) == "number" then
+        for _, c in ipairs(wb.casts(u.guid, 2) or {}) do
+          local row = c.went and rows[c.spell]
+          if type(row) == "table" then
+            local at, known = obs.time - (c.ago or 0), false
+            for _, k in ipairs(list) do if k.by == u.guid and k.spell == c.spell and math.abs(k.at - at) < 3 then known = true end end
+            if not known then
+              list[#list + 1] = { guid = string.format("laid:%s:%.0f", u.guid, at), by = u.guid, spell = c.spell, name = row.name, x = u.x, y = u.y, z = u.z,
+                                  at = at, till = at + row.secs }
+            end
+          end
+        end
+      end
+    end
+  end
+  memory.laid = #list > 0 and list or nil
+end
+
+-- Those laid that no cloud in the list of units stands for, with how far off.
+function M.laid(obs, clouds)
+  local out = {}
+  for _, c in ipairs(type(memory.laid) == "table" and memory.laid or {}) do
+    if type(c) == "table" and type(c.x) == "number" and type(c.y) == "number" then
+      local seen = false
+      for _, u in ipairs(clouds or {}) do if (u.x - c.x) ^ 2 + (u.y - c.y) ^ 2 < 25 then seen = true end end
+      if not seen then
+        out[#out + 1] = { guid = c.guid, name = c.name, x = c.x, y = c.y, z = c.z, distance = math.sqrt((obs.x - c.x) ^ 2 + (obs.y - c.y) ^ 2) }
+      end
+    end
+  end
+  return out
+end
+
+function M.note(obs, here)
+  local s, nf = store(), here and type(here.not_foes) == "table" and here.not_foes or {}
+  local function mark(u, bomb, cloud)
+    local m = s[u.guid]
+    if type(m) ~= "table" or type(m.first) ~= "number" or obs.time < m.first then m = { first = obs.time } s[u.guid] = m end
+    m.x, m.y, m.seen, m.map, m.name, m.bomb = u.x, u.y, obs.time, obs.map, u.name, bomb
+    m.cloud = cloud
+  end
+  for _, u in ipairs(obs.units or {}) do
+    if nf[u.entry] and u.hostile and not u.dead and type(u.x) == "number" then mark(u) end
+  end
+  lay(obs, here)
+  local clouds = include("field").clouds(obs)
+  for _, u in ipairs(clouds) do mark(u, nil, true) end
+  for _, u in ipairs(M.laid(obs, clouds)) do mark(u, nil, true) end
+  for _, g in ipairs(obs.objects or {}) do
+    if g.type == 6 and type(g.x) == "number" and not string.find(g.name or "", "Trap", 1, true) then mark(g, true) end
+  end
+  for guid, m in pairs(s) do
+    local gone = type(m) ~= "table" or type(m.x) ~= "number" or type(m.seen) ~= "number" or m.map ~= obs.map or obs.time < m.seen
+    -- One of a place's own is known by its age while it is in sight; one gone
+    -- from close by has burst.
+    if gone or obs.time - m.seen > LIES or
+       (obs.time - m.seen > LOST and (m.x - obs.x) ^ 2 + (m.y - obs.y) ^ 2 < 900) then s[guid] = nil end
+  end
+  M.at = { x = obs.x, y = obs.y, z = obs.z, time = obs.time, moving = obs.moving }
+end
+
+-- A mine of the row's has very little health (published data: a fifth of a
+-- common creature's, 160 at level 27; four chance hits took one to 28%) and
+-- arms in ten seconds. So those of us who shoot kill it, from the moment it
+-- lies there, and for the first five seconds nobody steps off it. (dg4a,
+-- Gnomeregan, 2026-12-26 01:47 to 01:48 and 02:06 to 02:07: an Agent lays one
+-- every fifteen seconds, all five stepped away each time, nobody struck the
+-- Agents, and after a minute four mines at 450 each lay about us.)
+local YOUNG = 5
+local SHOOTS = { [3] = true, [8] = true, [9] = true }
+
+local function row_mine(here, u)
+  return here and type(here.not_foes) == "table" and here.not_foes[u.entry] and u.hostile and not u.dead and (u.health or 0) > 0 and type(u.distance) == "number"
+end
+
+-- One just laid that one of us is about to shoot: no step off it yet.
+-- `planted`: seen to come into being beside us, so its age is known.
+function M.leave(obs, here, u, planted)
+  if not planted or not row_mine(here, u) then return false end
+  local m = store()[u.guid]
+  if type(m) ~= "table" or type(m.first) ~= "number" or obs.time - m.first >= YOUNG then return false end
+  if SHOOTS[obs.class] then return true end
+  for _, p in ipairs(obs.party or {}) do
+    local seen = p.unit and obs.units[p.unit]
+    if not p.dead and p.in_view ~= false and seen and SHOOTS[seen.class or 0] then return true end
+  end
+  return false
+end
+
+-- One of us who shoots, and it within reach.
+function M.shoots(obs, u)
+  return SHOOTS[obs.class] == true and type(u.distance) == "number" and u.distance <= 28
+end
+
+-- Which one a shooter shoots now: the nearest it may reach from where it stands.
+function M.shoot(obs, here)
+  if not SHOOTS[obs.class] then return nil end
+  local best
+  for _, u in ipairs(obs.units or {}) do
+    if row_mine(here, u) and M.shoots(obs, u) and (obs.class ~= 3 or u.distance >= 6) and (not best or u.distance < best.distance) and
+       not (rawget(wb, "sight") and wb.sight(u.guid) == false) then best = u end
+  end
+  if best and memory.mine_shot ~= best.guid then
+    memory.mine_shot = best.guid
+    wb.log(string.format("DG %.1f shooting %s, %.0f yards off, before it bursts", obs.time, best.name or "a mine", best.distance))
+  end
+  return best
+end
+
+-- Seconds until one is nothing to mind any more; nil when it is not to be minded now.
+local function minds(m, now)
+  local age = now - m.first
+  if m.bomb then return age < BOMB and BOMB - age or nil end
+  if m.cloud then return age < LIES and LIES - age or nil end   -- it hurts from the first second
+  return age >= ARMS and age < LIES and LIES - age or nil
+end
+
+-- The mine a straight walk from where we are to x, y would come upon, or nil.
+-- One we stand by already holds no step that takes us no nearer to it.
+function M.over(x, y, from)
+  local a = M.at and { x = (from or M.at).x, y = (from or M.at).y, time = M.at.time }
+  if M.free or not a or type(x) ~= "number" or type(y) ~= "number" or type(memory.mines) ~= "table" then return nil end
+  local dx, dy = x - a.x, y - a.y
+  local len = dx * dx + dy * dy
+  for _, m in pairs(memory.mines) do
+    if minds(m, a.time) then
+      local t = len > 0 and math.max(0, math.min(1, ((m.x - a.x) * dx + (m.y - a.y) * dy) / len)) or 0
+      local d = math.sqrt((a.x + t * dx - m.x) ^ 2 + (a.y + t * dy - m.y) ^ 2)
+      if d < NEAR and d < math.sqrt((a.x - m.x) ^ 2 + (a.y - m.y) ^ 2) - 0.5 then return m end
+    end
+  end
+  return nil
+end
+
+-- A step beside the mine, ten yards from it, from which the rest of the way is
+-- free; the side nearer to where we go first.
+local function round(m, x, y, walk)
+  local a = M.at
+  local dx, dy = x - a.x, y - a.y
+  local len = math.sqrt(dx * dx + dy * dy)
+  if len < 1 or type(a.z) ~= "number" then return false end
+  local best = {}
+  for _, side in ipairs({ 1, -1 }) do
+    local p = { x = m.x - dy / len * 10 * side, y = m.y + dx / len * 10 * side }
+    p.d = math.sqrt((p.x - a.x) ^ 2 + (p.y - a.y) ^ 2) + math.sqrt((p.x - x) ^ 2 + (p.y - y) ^ 2)
+    if p.d < len + 20 and not M.over(p.x, p.y) and not M.over(x, y, p) then best[#best + 1] = p end
+  end
+  table.sort(best, function(p, q) return p.d < q.d end)
+  for _, p in ipairs(best) do if walk(p.x, p.y, a.z) then return true end end
+  return false
+end
+
+-- True when the walk is not to be begun as asked: by the way round, or else we
+-- stand, said once a mine. `walk`: the bare walk. `must`: a tank in a fight.
+function M.hold(x, y, walk, must)
+  local m = M.over(x, y)
+  if not m then return false end
+  if walk then
+    -- One step round at a time: asked again each tick, it would start anew.
+    local r = memory.round_mine
+    if type(r) == "table" and r.x == x and r.y == y and type(r.at) == "number" and M.at.moving and M.at.time >= r.at and M.at.time - r.at < 2 then return true end
+    if round(m, x, y, walk) then memory.round_mine = { x = x, y = y, at = M.at.time } return true end
+  end
+  if must then return false end
+  if not m.said then
+    m.said = true
+    wb.log(string.format("DG %.1f %s lies in the way at %.0f %.0f: not over it, %.0f s at most", M.at.time, m.name or "a mine", m.x, m.y, minds(m, M.at.time) or 0))
+  end
+  if M.at.moving and wb.stop then wb.stop() end
+  memory.waited = memory.last_tick
+  return true
+end
+
+return M

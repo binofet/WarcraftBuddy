@@ -47,6 +47,18 @@
 //                   u64 target        (the three bytes were zero before 24 Dec 2026)
 //                   u32 spell | u32 amount | u32 over                     guid = source
 //   destroy, clear  (empty)
+//   packet          u8 direction (0 from the server, 1 sent by the character)
+//                   u8 flags (1 remembered, 2 more pieces of this packet follow)
+//                   u16 opcode | u32 packet number | body, decrypted, without the wire header
+//                   guid = 0; time_ms = when it arrived or was sent
+//
+// Packets go only to consumers that ask for them ("spectate on <path> packets",
+// "spectate record <file> packets"). Those get a stream of their own, with its
+// own seq: every record above, and before the records made from a packet, the
+// packet itself. Everybody else's stream is as it was. Left out at the source:
+// the session's own packets (auth, warden, addons, character list, account
+// data, pong, time sync, logout) and whispers. Of what the character sends,
+// only its own movement (MSG_MOVE_*), which the server never sends back.
 //
 // A recording is the 8 bytes "WBSPEC1\n", then u32 length + batch, repeated.
 #pragma once
@@ -67,9 +79,12 @@ constexpr uint16_t kFlagSnapshot = 1;
 constexpr size_t kBatchHeader = 40, kRecordHeader = 24;
 enum Type : uint16_t {
   kSnapshotBegin = 1, kSnapshotEnd = 2, kEntity = 3, kMove = 4, kValues = 5, kAuras = 6,
-  kCast = 7, kCombat = 8, kDestroy = 9, kClear = 10,
+  kCast = 7, kCombat = 8, kDestroy = 9, kClear = 10, kPacket = 11,
 };
 constexpr char kFileMagic[] = "WBSPEC1\n";
+constexpr uint8_t kPacketRemembered = 1, kPacketMore = 2;
+// Whether a packet of that direction and opcode goes to packet consumers.
+bool packet_wanted(uint8_t direction, uint16_t opcode, ByteView body);
 }  // namespace spectate
 
 class Spectator final : public WorldListener {
@@ -80,14 +95,18 @@ class Spectator final : public WorldListener {
   void set_identity(uint64_t guid, uint32_t map) { guid_ = guid, map_ = map; }
 
   // Adds a subscriber (or refreshes one) and sends it a snapshot.
-  void subscribe(const std::string& socket_path);
+  void subscribe(const std::string& socket_path, bool packets = false);
   bool unsubscribe(const std::string& socket_path);
   // Records to a file, starting with a snapshot.
-  bool record(const std::string& file, std::string* error);
+  bool record(const std::string& file, std::string* error, bool packets = false);
+  // One packet, for the consumers that asked for them. Call before the world model reads it.
+  void packet(uint8_t direction, uint16_t opcode, ByteView body, uint64_t now_ms);
+  bool wants_packets() const { return watched(1); }
   void stop_recording();
   bool active() const { return !subscribers_.empty() || file_ >= 0; }
   size_t subscriber_count() const { return subscribers_.size(); }
-  std::string status() const;
+  // `full` adds the packet stream's lines; without it the text is as readers have always had it.
+  std::string status(bool full = false) const;
   // Sends what is buffered now instead of at the next flush tick.
   void flush();
 
@@ -103,12 +122,17 @@ class Spectator final : public WorldListener {
  private:
   struct Subscriber {
     std::string path;
+    bool packets = false;
     uint64_t batches = 0, lost = 0;
   };
   void begin_batch(Writer& out, uint16_t flags, uint32_t seq) const;
   void add(uint16_t type, uint64_t time_ms, uint64_t guid, const Writer& payload);
   // The whole world as snapshot batches, each within one datagram.
-  std::vector<Bytes> snapshot() const;
+  std::vector<Bytes> snapshot(uint32_t seq) const;
+  // Stream 0 is everybody's; stream 1 carries the packets too.
+  bool watched(int stream) const;
+  void put(int stream, uint16_t type, uint64_t time_ms, uint64_t guid, ByteView body);
+  void flush_stream(int stream);
   bool deliver(Subscriber& subscriber, ByteView batch);
   void write_file(ByteView batch);
 
@@ -121,8 +145,11 @@ class Spectator final : public WorldListener {
   int file_ = -1;
   std::string file_path_;
   uint64_t file_bytes_ = 0;
-  Writer batch_;           // The live batch being filled; empty when none.
-  uint32_t next_seq_ = 1;
+  bool file_packets_ = false;
+  Writer batch_[2];        // The live batch of each stream being filled; empty when none.
+  uint32_t next_seq_[2] = {1, 1};
+  uint32_t packet_number_ = 0;
+  uint64_t packets_ = 0;
   Loop::TimerId flush_timer_ = 0;
   uint64_t records_ = 0, batches_ = 0;
 };
@@ -147,13 +174,16 @@ class SpectatorMirror {
   // The observer's monotonic clock at the newest batch.
   uint64_t now_ms() const { return now_ms_; }
   const std::vector<CombatEvent>& combat() const { return combat_; }
+  // Packet records seen (pieces of one packet count once) and their bodies' bytes.
+  uint64_t packets() const { return packets_; }
+  uint64_t packet_bytes() const { return packet_bytes_; }
 
  private:
   std::unordered_map<uint64_t, Entity> entities_;
   std::vector<CombatEvent> combat_;
   bool synced_ = false, in_snapshot_ = false;
   uint32_t expect_seq_ = 0;
-  uint64_t gaps_ = 0, records_ = 0, observer_ = 0, now_ms_ = 0;
+  uint64_t gaps_ = 0, records_ = 0, observer_ = 0, now_ms_ = 0, packets_ = 0, packet_bytes_ = 0;
   uint32_t map_ = 0;
 };
 

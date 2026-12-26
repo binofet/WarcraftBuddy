@@ -477,10 +477,36 @@ function M.held(guid)
   return brittle(guid)
 end
 
+-- One of our own group turned against us (charmed, possessed): it reads as a
+-- hostile player, and dies of our damage like any other (Baxbel, a healer,
+-- under Arugal's curse in Shadowfang Keep, 25 Dec 13:27: 517 of its 595
+-- health went to our own dots, demon, Thunder Clap and Multi-Shot). It comes
+-- back by itself, so it is never harmed, only held.
+local function turned(u)
+  return type(u) == "table" and u.in_party and u.is_player and u.hostile and not u.dead or false
+end
+-- What may still be pressed at such a one: it holds, and does no harm to speak of.
+local HOLDS = { ["Polymorph"] = true, ["Fear"] = true, ["Hibernate"] = true, ["Cyclone"] = true, ["Hex"] = true, ["Repentance"] = true,
+                ["Wyvern Sting"] = true, ["Sap"] = true, ["Blind"] = true, ["Hammer of Justice"] = true, ["Seduction"] = true,
+                ["Silence"] = true, ["Counterspell"] = true, ["Spell Lock"] = true }
+
 -- Blows that land on everything around: not pressed next to somebody asleep.
 local AREA = { ["Thunder Clap"] = true, ["Cleave"] = true, ["Whirlwind"] = true, ["Sweeping Strikes"] = true,
                ["Bladestorm"] = true, ["Blade Flurry"] = true, ["Fan of Knives"] = true, ["Consecration"] = true,
                ["Multi-Shot"] = true, ["Explosive Trap"] = true, ["Volley"] = true }
+-- And these too beside one of ours turned against us.
+local WIDE = { ["Arcane Explosion"] = true, ["Cone of Cold"] = true, ["Blizzard"] = true, ["Flamestrike"] = true, ["Dragon's Breath"] = true,
+               ["Blast Wave"] = true, ["Hellfire"] = true, ["Rain of Fire"] = true, ["Seed of Corruption"] = true, ["Shadowflame"] = true,
+               ["Chain Lightning"] = true, ["Thunderstorm"] = true, ["Fire Nova"] = true, ["Magma Totem"] = true, ["Hurricane"] = true,
+               ["Starfall"] = true, ["Typhoon"] = true, ["Swipe (Bear)"] = true, ["Swipe (Cat)"] = true, ["Holy Nova"] = true,
+               ["Mind Sear"] = true, ["Divine Storm"] = true, ["Holy Wrath"] = true, ["Avenger's Shield"] = true, ["Shockwave"] = true,
+               ["Retaliation"] = true, ["Death and Decay"] = true, ["Blood Boil"] = true, ["Pestilence"] = true, ["Howling Blast"] = true }
+local function turned_near(target)
+  for _, u in ipairs(obs.units) do
+    if turned(u) and (u.distance < 12 or target and target.x and (u.x - target.x) ^ 2 + (u.y - target.y) ^ 2 < 144) then return true end
+  end
+  return false
+end
 local function sleeper_near(target)
   for _, u in ipairs(obs.units) do
     if u.hostile and not u.dead and (not target or u.guid ~= target.guid) and
@@ -598,7 +624,9 @@ function M.gain(o, new, old, off)
   return by_value
 end
 
+-- One of ours turned against us is passed over by every policy that asks.
 function M.avoided(o, guid)
+  for _, u in ipairs(o.units or {}) do if u.guid == guid then if turned(u) then return true end break end end
   local till = memory.avoid and memory.avoid[guid]
   return till ~= nil and o.tick < till and till - o.tick < 5000
 end
@@ -639,6 +667,19 @@ function c.ready(name)
 end
 
 -- How far the named spell reaches (on a friend when `friend`), or nil if unknown.
+-- What two bodies add to a spell's reach, for one we keep out of the reach of
+-- (dungeon/aloof.lua, memory.aloof): the server measures from edge to edge,
+-- the boss's strike about him from his middle. Thirty yards of ours are 33.7
+-- to Broggok, his Poison Bolt ends at thirty. (dg5a, 2026-12-26 04:16:54:
+-- three stepped in to 26 for their spells, three bolts each on them, 1,500
+-- every three seconds; the warlock dead of it after him.) Nobody else: there
+-- the four yards kept in hand are for foes on the move.
+local function girth_of(unit)
+  local a = memory.aloof
+  if type(a) ~= "table" or a.out ~= true or a.guid == nil or not unit or a.guid ~= unit.guid or type(unit.reach) ~= "number" then return 0 end
+  return math.max(0, math.min(unit.reach, 8)) + 1.5
+end
+
 function c.range(name, friend)
   local s = book[name]
   local f = s and fact(s.id)
@@ -733,6 +774,8 @@ function c.cast(name, target, opts)
     end
   end
   if AREA[name] and sleeper_near(type(target) == "table" and target or nil) then return false end
+  if not HOLDS[name] and turned(target) then return false end
+  if (AREA[name] or WIDE[name]) and turned_near(type(target) == "table" and target or nil) then return false end
   if c.waiting or not c.ready(name) then return false end
   if not c.free and not (opts and opts.off_gcd) then return false end
   local s = book[name]
@@ -744,7 +787,7 @@ function c.cast(name, target, opts)
   if unit and unit.hostile ~= false and barred(s.id, unit) then return false end
   if kept and shed(name, s, unit) then return false end
   if unit then
-    local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5
+    local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5 + (unit.hostile ~= false and (f.range or 0) > 6 and girth_of(unit) or 0)
     -- The server measures a least range between the two bodies' edges, about
     -- three yards less than between centres: Charge, Multi-Shot and Arcane
     -- Shot were refused as too close (128) on wsg, 22 Dec.
@@ -1007,15 +1050,46 @@ function c.combo(unit)
   return wb.combo_points(guid_of(unit or enemy))
 end
 
+-- Whether a step to x, y brings us nearer than 25 yards to a creature that
+-- is hostile and not yet fighting: it would come too.
+local function wakes_more(x, y)
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and not u.is_player and math.floor((u.unit_flags or 0) / 0x80000) % 2 == 0 and u.guid ~= enemy.guid and u.x and u.y and
+       (not u.z or math.abs(u.z - obs.z) < 15) then
+      local then_ = (u.x - x) ^ 2 + (u.y - y) ^ 2
+      if then_ < 25 * 25 and then_ < (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 then return true end
+    end
+  end
+  return false
+end
+-- The turns tried, in degrees, when straight away leads to others.
+local TURNS = { 0, 45, -45, 90, -90 }
+
 -- Steps `yards` straight away from the target, at most once every three
 -- seconds. For a ranged class with something rooted or slowed at its feet.
-function c.back_off(yards)
+-- Not toward creatures that are not in the fight: aside then, or, with none
+-- of the ways clear, no step at all. (Oultok in the Ramparts, 25 Dec
+-- 14:10:05: off a frozen Darkcaster to within 23 yards of two packs; both
+-- came, and the tank died.)
+-- `flee`: for a getaway, where standing is worse: with no way clear, straight away.
+function c.back_off(yards, flee)
   if not enemy or (memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 12) then return false end
   local dx, dy = obs.x - enemy.x, obs.y - enemy.y
   local d = math.sqrt(dx * dx + dy * dy)
   if d < 0.1 then return false end
+  dx, dy = dx / d, dy / d
+  for _, turn in ipairs(TURNS) do
+    local cos, sin = math.cos(math.rad(turn)), math.sin(math.rad(turn))
+    local x, y = obs.x + (dx * cos - dy * sin) * yards, obs.y + (dx * sin + dy * cos) * yards
+    if not wakes_more(x, y) then
+      memory.backed = obs.tick
+      wb.move_to(x, y, obs.z)
+      return true
+    end
+  end
+  if not flee then return false end
   memory.backed = obs.tick
-  wb.move_to(obs.x + dx / d * yards, obs.y + dy / d * yards, obs.z)
+  wb.move_to(obs.x + dx * yards, obs.y + dy * yards, obs.z)
   return true
 end
 
@@ -1476,6 +1550,7 @@ end
 function M.fight(o, e)
   begin(o, e)
   c.burn = burn_state() ~= nil
+  if turned(e) then return true end   -- begin has stopped our swing and called the pet
   if own(e) then
     memory.avoid = memory.avoid or {}
     if not memory.avoid[e.guid] then wb.log("fight: " .. tostring(e.guid) .. " is ours or a friendly pet, not a foe; avoided") end
@@ -1494,6 +1569,8 @@ function M.fight(o, e)
   c.ranged = ranged and true or false
   local reach = 4
   if ranged then reach = math.max((cls.nuke and c.range(cls.nuke) or 30) - 4, 8) end
+  local girth = ranged and girth_of(e) or 0
+  if girth > 0 then reach = math.max((cls.nuke and c.range(cls.nuke) or 30) + girth - 0.5, 8) end
   local blind = memory.blind
   if blind and blind.guid == e.guid and obs.tick >= blind.tick and obs.tick - blind.tick < 24 or unseen(e) then
     reach = math.min(reach, 8)
@@ -1543,7 +1620,7 @@ function M.fight(o, e)
                  obs.tick >= was.asked and obs.tick - was.asked >= 4
     local asked = was and was.guid == e.guid and was.asked or -100
     if not obs.moving or away then
-      wb.approach(e.guid, ranged and reach - 4 or 2.5)
+      wb.approach(e.guid, ranged and reach - (girth > 0 and 0.5 or 4) or 2.5)
       memory.walked = obs.tick   -- the walk shows from the next tick: no cast before then
       asked = obs.tick
     end
@@ -1903,18 +1980,25 @@ upkeep_due = function()
   if obs.power_type == 0 and (obs.max_power or 0) > 0 and obs.power / obs.max_power < 0.5 then return true end
   -- Two minutes to bring one out; after that a hunter without one may ride.
   local fresh = not memory.petless or obs.tick < memory.petless or obs.tick - memory.petless < 480
-  if (obs.class == 3 or obs.class == 9) and wb.pet and pet_missing() and fresh and not pet_resting() then
+  if (obs.class == 3 or obs.class == 9) and wb.pet and memory.pet_away ~= true and pet_missing() and fresh and not pet_resting() then
     if c.known("Call Pet") or c.known("Revive Pet") then return true end
     for _, name in ipairs(DEMONS) do if c.known(name) then return true end end
   end
   return false
 end
 
--- Out of a fight: bring the class pet out, back to life, or (a hunter with none) go and tame one.
-local function pet_up()
+-- Out of a fight: bring the class pet out or back to life.
+-- `tame`: a hunter with none tames one, in sight or up to TAME_WALK yards off.
+-- Only the pet errand asks for that, which a policy calls when there is time
+-- for it; the upkeep between fights never does (Sevsyn and Paxsyn, home from a
+-- dungeon, 26 Dec 04:00:42 and 04:04:06: off alone to beasts 206 and 208 yards
+-- away within four seconds, before food, vendor or smith; and a tame is a
+-- minute's fight, Paxsyn left at 1,235 of 4,233 health).
+local function pet_up(tame)
   -- A hunter goes on in a fight: the beast it is taming is hitting it.
   if not wb.pet or (obs.in_combat and obs.class ~= 3) then return false end
   local pet = wb.pet()
+  if not pet and memory.pet_away == true then return false end   -- the policy wants none now (M.pet_away)
   if obs.class == 9 then
     if pet then return false end
     -- The better demons cost a Soul Shard; a refused one is left for two minutes and the next is tried.
@@ -1974,6 +2058,7 @@ local function pet_up()
     if not lately("revived", 240) and obs.tick - memory.petless > 12 and press("Revive Pet", nil, "revived") then return true end
   end
   -- Called and revived, and still nothing: there is no pet. Tame the nearest beast.
+  if not tame then return false end
   if (obs.tick - memory.petless < 60 and not memory.no_pet) or not c.known("Tame Beast") then return false end
   -- Not inside a dungeon or a raid: its beasts are in packs, and the walk to
   -- one leaves the party (Oulsyn in Hellfire Ramparts, 25 Dec 09:28 to 09:39:
@@ -2020,8 +2105,12 @@ local function pet_up()
     wb.move_to(near.x, near.y, near.z)
     return true
   end
-  if beast.distance > 24 then
-    if not obs.moving then wb.approach(beast.guid, 18) end
+  -- From outside its notice: one of our level comes at us from some twenty
+  -- yards, and then it is a fight and no tame (Oulsyn's stop at Honor Hold,
+  -- 25 Dec 12:16: sent to eighteen yards of Buzzards, then fighting one).
+  -- Tame Beast reaches thirty.
+  if beast.distance > 28 then
+    if not obs.moving then wb.approach(beast.guid, 25) end
     return true
   end
   if press("Tame Beast", beast, "tamed", { still = true }) and memory.tamed == obs.tick then memory.taming = { guid = beast.guid, tick = obs.tick } end
@@ -2052,6 +2141,48 @@ local function outside()
   return rawget(wb, "map_kind") ~= nil and obs.map ~= nil and wb.map_kind(obs.map) == "world"
 end
 
+-- In a raid the pet is on passive for good: it goes at what we send it at and
+-- at nothing by itself, is sent only at what a tank has, and is called back
+-- once we have not fought for two seconds (a retreat, a walk). A pet left at
+-- its foe holds its hunter in combat, on foot and away from food (Paxsyn, 26
+-- Dec 04:11:33 to about 04:13, the pet and a scorpion 258 yards behind).
+-- Uther asks for it for the raid; dungeons and the open world stay as they are.
+local function in_raid()
+  return rawget(wb, "map_kind") ~= nil and obs.map ~= nil and wb.map_kind(obs.map) == "raid"
+end
+
+local PET_BACK = 8     -- ticks without a fight, and the pet is called
+local LOOKS_OFF = 12   -- ticks a tank's foe may look at another (a cast at somebody) before the pet leaves it
+
+-- Whether a living warrior, paladin, death knight or bear of our group, not us,
+-- is what it looks at. obs.units holds the nearest 24 only: the roster knows the rest.
+local function tanked(e)
+  if not e.target or e.target == obs.guid then return false end
+  local function tank(m)
+    return not m.dead and (m.class == 1 or m.class == 2 or m.class == 6 or m.class == 11 and m.power_type == 1)
+  end
+  for _, u in ipairs(obs.units) do
+    if u.guid == e.target then return u.is_player and u.in_party and u.hostile == false and tank(u) or false end
+  end
+  local all = rawget(wb, "roster") and wb.roster()
+  for _, m in ipairs(type(all) == "table" and type(all.members) == "table" and all.members or {}) do
+    if m.guid == e.target then return tank(m) end
+  end
+  return false
+end
+
+-- For a policy, at a retreat: the pet leaves its foe and comes, now, wherever
+-- we are. The next M.fight sends it again.
+function M.pet_back(o)
+  local pet = rawget(wb, "pet") and rawget(wb, "pet_follow") and wb.pet()
+  if not pet then return false end
+  local b = memory.pet_back
+  if memory.pet_on == nil and type(b) == "table" and b.pet == pet and o.tick >= b.tick and o.tick - b.tick < 20 then return false end
+  wb.pet_follow()
+  memory.pet_on, memory.pet_back = nil, { pet = pet, tick = o.tick }
+  return true
+end
+
 -- Outside an instance, with one far above us within a hundred yards that does
 -- not fight us yet, the pet is on passive and at our side: it cannot be the
 -- one that brings it (Thrall, 25 Dec: High Executor Derrington, level 61, on a
@@ -2060,12 +2191,41 @@ end
 -- after the last such was seen (one at the edge of sight comes and goes).
 -- memory.pet_heel = { pet, at, tick }: the pet on passive, when last needed,
 -- and the last tick looked at (begin and M.taming both ask).
+-- So too, anywhere, while one of our own group is turned against us: a pet on
+-- defensive bites whoever strikes its master. Our own swing at it ends as well.
 function pet_heel()
+  local ours
+  for _, u in ipairs(obs.units) do if turned(u) and (u.distance or 999) < 60 then ours = u break end end
+  if ours and obs.attacking then
+    for _, u in ipairs(obs.units) do if u.guid == obs.attack_target and turned(u) then wb.stop_attack() break end end
+  end
   local pet = rawget(wb, "pet") and rawget(wb, "pet_mode") and wb.pet()
   if not pet then return end
   local h = type(memory.pet_heel) == "table" and memory.pet_heel or nil
   if h and h.tick == obs.tick then return end
   local near, fought
+  if ours then
+    if not h or h.pet ~= pet then
+      wb.pet_mode("passive")
+      memory.pet_mode = pet
+      wb.log("pet: " .. (ours.name or tostring(ours.guid)) .. " of our group is turned against us: the pet on passive")
+    end
+    if not h or h.pet ~= pet or not h.ours then wb.pet_follow() memory.pet_on = nil end   -- whatever it was at; sent again at our target
+    memory.pet_heel = { pet = pet, at = obs.tick, tick = obs.tick, ours = true }
+    return
+  end
+  if in_raid() then
+    if memory.pet_leash ~= pet or h then   -- h: one of ours was turned, and is ours again
+      wb.pet_mode("passive")
+      memory.pet_leash, memory.pet_mode, memory.pet_heel = pet, pet, nil
+    end
+    local last = memory.pet_fought
+    if memory.pet_on and (type(last) ~= "number" or obs.tick < last or obs.tick - last >= PET_BACK) then M.pet_back(obs) end
+    return
+  elseif memory.pet_leash then   -- out of the raid
+    if memory.pet_leash == pet then wb.pet_mode("defensive") end
+    memory.pet_leash = nil
+  end
   if outside() then
     for _, u in ipairs(obs.units) do
       if (u.distance or 999) < 100 and far_above(u) then
@@ -2100,7 +2260,16 @@ function pet_fight(e)
     if memory.pet_on then wb.pet_follow() memory.pet_on = nil end
     return
   end
-  if memory.pet_mode ~= pet then
+  if in_raid() then
+    memory.pet_fought = obs.tick
+    local t = memory.pet_tanked
+    if tanked(e) then
+      memory.pet_tanked = { guid = e.guid, tick = obs.tick }
+    elseif not (type(t) == "table" and t.guid == e.guid and obs.tick >= t.tick and obs.tick - t.tick < LOOKS_OFF) then
+      if memory.pet_on then M.pet_back(obs) end
+      return
+    end
+  elseif memory.pet_mode ~= pet then
     wb.pet_mode("defensive")
     memory.pet_mode = pet
   end
@@ -2157,6 +2326,14 @@ function M.feed(o)
   return false
 end
 
+-- For a policy: no pet now (`on` true), until it says otherwise (`on` false) or
+-- its memory is cleared. None is called, revived, summoned or tamed, and nobody
+-- gets off a mount for one. A pet that is out stays out: dismissing it is the
+-- policy's. (Uther, 26 Dec: a pet dismissed before a raid was called again at once.)
+function M.pet_away(on)
+  memory.pet_away = on and true or nil
+end
+
 -- A hunter with no pet, somewhere quiet (between battles, in town): true while
 -- it is busy getting one, so the policy can hold off joining the next battle.
 -- It gives up after three minutes and tries again twenty minutes later.
@@ -2169,6 +2346,7 @@ function M.pet_errand(o)
     if not is_mounted() then feed_pet(wb.pet()) end   -- the press itself is a moment
     return false
   end
+  if memory.pet_away == true then return false end   -- the policy wants none now
   if not c.known("Tame Beast") then
     -- Taught by the hunter's level 10 quests, not by a trainer.
     if not memory.no_tame_said then
@@ -2195,7 +2373,7 @@ function M.pet_errand(o)
   elseif c.free then
     -- No pet to call, and nothing to tame or walk to: not busy. It said so for
     -- three minutes all the same, and a party waited at a door for it.
-    if not pet_up() and memory.no_pet and not obs.moving and not lately("beast_walk", 80) then return false end
+    if not pet_up(true) and memory.no_pet and not obs.moving and not lately("beast_walk", 80) then return false end
   end
   return true
 end

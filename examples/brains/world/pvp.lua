@@ -58,7 +58,7 @@ function M.step(obs, go)
     s.foe = nil
     return false
   end
-  if ours * 1.4 >= theirs then
+  if ours * (memory.genes and memory.genes.courage or 1.4) >= theirs then      -- an heir's own number (genes.lua)
     -- Protected ground: an enemy we cannot hurt is left alone for a while.
     if s.foe ~= enemy.guid then
       s.foe, s.since, s.health = enemy.guid, obs.tick, enemy.health

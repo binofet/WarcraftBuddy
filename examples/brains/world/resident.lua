@@ -14,15 +14,19 @@
 memory = memory or {}
 local life = include("life")
 local quest = include("quest")
+local closed = include("closed_kept")
 local travel = include("travel")
 local class = include("class")
 local days = include("days")
 local lineage = include("lineage")
+local rest_note = include("rest_note")
 local errands = include("errands")
 local supply = include("supply")
+local enchants = include("enchants")
 local market = include("market")
 local combat = include("combat")
 local artisan = include("artisan")
+local fishing = include("fishing")
 local emotes = include("emotes")
 -- Where we died twice, were mobbed, or players hold the field, an artisan does not gather or go to the post either.
 artisan.deadly = quest.deadly
@@ -64,7 +68,50 @@ local function in_field(obs)
   return false
 end
 
+-- A long walk of our own (errands.lua's training trip, mount.lua's for riding) begins
+-- neither on watch, where the post would stand empty, nor in a battleground's queue.
+errands.trip_gate = function(obs)
+  if rally.watching then return false end
+  for _, f in ipairs(obs.battlefields or {}) do
+    if f.status == "queued" or f.status == "invited" then return false end
+  end
+  return true
+end
+
+-- One who has moved house keeps the ground it left for last: traders and new quests there come
+-- after every other in reach, a hunting ground unless the other is 2,000 yards further. In three hours of 25 Dec those who had moved were
+-- killed by players 43 times in 54 hours round the two inns of Hillsbrad and never in 77 hours
+-- outside Hillsbrad and Arathi. For the Horde at Hammerfall the ground by Refuge Pointe too:
+-- 22 of their 27 deaths in Arathi, none within 700 yd of Hammerfall. Nothing is closed: quests
+-- in hand, posts, rallies and calls for help go there as ever (Thrall, 25 Dec).
+local OLD_GROUND, OLD_NEAR = { { x = -857, y = -571 }, { x = -6, y = -942 } }, 1500      -- Southshore's inn, Tarren Mill's
+local HAMMERFALL, REFUGE, REFUGE_NEAR = { x = -912, y = -3525 }, { x = -1240, y = -2514 }, 700
+local function last(obs, place)
+  local inn = type(memory.resident) == "table" and memory.resident.inn
+  if type(inn) ~= "table" or type(inn.moved) ~= "number" or place.map ~= 0 then return false end
+  local function near(p, q, r) return (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 < r * r end
+  for _, old in ipairs(OLD_GROUND) do
+    if inn.map == 0 and near(inn, old, OLD_NEAR) then return false end      -- moved back: this is home again
+  end
+  for _, old in ipairs(OLD_GROUND) do if near(place, old, OLD_NEAR) then return true end end
+  return inn.map == 0 and near(inn, HAMMERFALL, 500) and near(place, REFUGE, REFUGE_NEAR)
+end
+errands.last, quest.last = last, last
+-- Kept out of the auction house and potion orders: the repair, the next lesson, and what is
+-- set aside for riding (errands.put_by, which life.lua fills from mount.lua).
+local function put_by(obs)
+  return (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0) +
+         (errands.put_by and errands.put_by(obs) or 0)
+end
+-- And once under way to the riding trainer (mount.lua), it is seen through: no watch, queue
+-- or alchemist's half hour takes it over. A watch would have walked us home, or on another
+-- map had us stand still for the shift.
+local function on_trip()
+  return type(memory.mount) == "table" and type(memory.mount.trip) == "table"
+end
+
 local INNKEEPER = 0x10000
+local TUNNEL = 369         -- The Deeprun tunnel's map.
 local TOWN = 1500          -- Yards: the inn a resident first wakes near is its town's.
 local BOUND = 60           -- Yards: a home this near the inn is that inn.
 local RETRY = 2400         -- Ticks (ten minutes) before a refused or unreached bind is tried again.
@@ -718,6 +765,11 @@ end
 -- and stood by the closed ground (24 Dec, 97 deaths in an hour round the two towns).
 local TOWNS_EVERY = 2400
 local FAR_TOWN = 3500           -- yards: Southshore to Refuge Pointe is 2,000, Tarren Mill to Hammerfall 2,750
+-- Never one to leave for: Lard's at Revantusk. The straight way ends on the shelf above the
+-- village, and 25 of 27 sent there on 25 Dec were turned back. There is a way round by the
+-- coast (Vokfay walked it), but it is 5,000 yd from Hammerfall and 6,200 from Tarren Mill,
+-- ten to fifteen minutes of the hour, and the way back out has the same trap.
+local NOT_FOR_LEAVE = { [14731] = true }
 local known = { map = nil, at = nil, list = nil }
 local function towns(obs)
   if not (rawget(wb, "friendly") and wb.services) then return nil end
@@ -726,7 +778,7 @@ local function towns(obs)
   local list = {}
   local whose = ALLIANCE_RACE[obs.race] and "alliance" or "horde"
   for _, c in ipairs(wb.services(INNKEEPER, 0, 16) or {}) do
-    if c.x and c.y and c.faction and (c.distance or 0) <= FAR_TOWN and wb.friendly(c.faction) then
+    if c.x and c.y and c.faction and (c.distance or 0) <= FAR_TOWN and not NOT_FOR_LEAVE[c.entry] and wb.friendly(c.faction) then
       local low, high
       for i = 0, 7 do
         local typical, top
@@ -746,23 +798,15 @@ local function towns(obs)
   return list
 end
 
--- The other side's inns on this map (side.theirs, for life.lua's witness): a death nearer
--- one of them than home is no reason to leave home. Southshore and Tarren Mill are 840 yd
+-- The other side's inn beside ours (side.theirs, for life.lua's witness): a death nearer
+-- to it than home is no reason to leave home. Southshore and Tarren Mill are 840 yd
 -- apart, and a resident killed three times at the enemy's door would leave a town nobody
--- holds (Thrall, 25 Dec). Only on the harness's word of whose an inn is; asked once in ten
--- minutes and on a new map, one call.
-local enemy = { map = nil, at = nil, list = nil }
-local function theirs(obs)
-  if not (rawget(wb, "friendly") and wb.services) then return nil end
-  if enemy.list and enemy.map == obs.map and obs.tick >= enemy.at and obs.tick - enemy.at < TOWNS_EVERY then return enemy.list end
-  local list = {}
-  for _, c in ipairs(wb.services(INNKEEPER, 0, 16) or {}) do
-    if c.x and c.y and c.faction and (c.distance or 0) <= FAR_TOWN and not wb.friendly(c.faction) then
-      list[#list + 1] = { name = inn_name(c.entry), entry = c.entry, map = obs.map, x = c.x, y = c.y, z = c.z }
-    end
-  end
-  enemy.map, enemy.at, enemy.list = obs.map, obs.tick, list
-  return list
+-- holds (Thrall, 25 Dec). From watch.lua's list of such towns, not from wb.services: the
+-- client leaves out of that whoever is hostile to us, so asking it for their inns gave none,
+-- ever (Malfurion, 25 Dec).
+local function theirs(inn)
+  local e = inn and watch.ENEMY[inn.name]
+  return e and { { name = e.name, map = inn.map, x = e.x, y = e.y } } or nil
 end
 
 -- A leave from our town is on: the ground by the other side's town beside it is closed to us
@@ -775,7 +819,7 @@ local function close_theirs(obs, inn)
   local L = memory.life.leave
   local to = L.to
   if L.no_way or type(to) ~= "table" or not (to.x and to.y) or L.theirs == L.till or obs.map ~= inn.map or obs.tick >= L.till then return end
-  for _, foe in ipairs(theirs(obs) or {}) do        -- (within 3,500 yd of us: none yet when further off, asked again)
+  for _, foe in ipairs(theirs(inn) or {}) do
     -- (quest.lua's closed ground is a square: the greater of the two offsets counts.)
     local r = math.min(THEIR_GROUND, math.max(math.abs(to.x - foe.x), math.abs(to.y - foe.y)) - 100)
     if apart(inn, foe) <= BESIDE and r > 0 then
@@ -787,10 +831,10 @@ local function close_theirs(obs, inn)
 end
 
 -- life.lua's map for one resident: its own town, for every level, and home for every race;
--- and, with obs, the towns to leave for and the other side's inns.
+-- and, with obs, the towns to leave for and the other side's inn beside ours.
 local function side(inn, obs)
   local place = { name = inn.name, map = inn.map, x = inn.x, y = inn.y, z = inn.z, from = 1, to = 80 }
-  return { hubs = { place }, towns = obs and towns(obs) or nil, theirs = obs and theirs(obs) or nil,
+  return { hubs = { place }, towns = obs and towns(obs) or nil, theirs = obs and theirs(inn) or nil,
            home = setmetatable({}, { __index = function() return place end }) }
 end
 
@@ -813,19 +857,24 @@ local function both_trades()
   return h and a
 end
 
--- An alchemist's half hour (see below), or `ahead` seconds before it. Which of the
--- two half hours is ours goes by the name (the sum of its letters, odd or even), so
--- that half of the alchemists brew while the other half live, and the battlegrounds
+-- An alchemist's working time (see below), or `ahead` seconds before it: two half hours
+-- of every three. Which one is free goes by the name (the sum of its letters), so
+-- that a third or so of the alchemists live while the others brew, and the battlegrounds
 -- never lose all of them at once (thirteen of them, nine healers, 24 Dec; Malfurion).
--- No list: it holds for whoever is switched on later.
+-- No list: it holds for whoever is switched on later. It was one half hour of two until
+-- healing potions sold out: the residents who looked were 376 short of them, and ordered
+-- 102 in the hour (25 Dec, 19:00).
 local function brewing_time(obs, ahead)
   if not obs.time then return false end
   local sum = 0
   for _, byte in ipairs({ string.byte(string.lower(wb.name or ""), 1, -1) }) do sum = sum + byte end
-  return (math.floor((obs.time + (ahead or 0)) / 1800) + sum) % 2 == 0
+  local slot = math.floor((obs.time + (ahead or 0)) / 1800) + sum
+  -- And the seconds until the free half hour begins.
+  return slot % 3 ~= 0, 1800 - obs.time % 1800 + ((slot + 1) % 3 ~= 0 and 1800 or 0)
 end
 
 local function steps(obs)
+  (artisan.guard or fishing.guard)(obs)   -- the fishing pole is no weapon: away with it in a fight, or when the hour is over
   if memory.resting then return "resting" end
   -- What an alchemist does not sell, in the off half hour too, looked at every five seconds.
   if artisan.keeps and (obs.tick % 20 == 0 or not memory.artisan) then artisan.keeps(obs) end
@@ -848,15 +897,29 @@ local function steps(obs)
   end
   memory.shown = obs
   guard_hearth()
+  closed.step(obs)                           -- Ground closed to us, over a restart (closed_kept.lua).
   lineage.step(obs)                          -- The life's record: counts only, changes nothing.
+  pcall(rest_note.step, obs)                 -- What a rogue's rest begins and ends with: a line in the log, for a while.
+  if artisan.air and artisan.air(obs) then return "air" end      -- in the water after a plant: up for air, and out of it
   -- A trade window for a potion we ordered (supply.lua, Malfurion): his before
   -- water's (combat.upkeep), which would answer any trade. False when the
   -- window is not about an order of ours.
+  if enchants.hand(obs, memory.artisan) then return "enchant_trade" end
   if supply.hand(obs) then return "potion_trade" end
   if in_field(obs) then                         -- In a match: nothing of the town's here.
     days.step(obs, open_fields(obs), fit(obs))
     return "in_field"
   end
+  -- Between Stormwind and Ironforge on foot, by the Deeprun tunnel (travel.lua, Muradin): the road goes through the
+  -- Burning Steppes and is refused, so Barmir never got out of Stormwind and Fendan not to its riding trainer
+  -- (25 Dec). The Alliance's only: its doors are in the two cities. On its map every tick is travel.tunnel's, but
+  -- for a battleground's invitation, which does not wait six minutes.
+  travel.tunnels = ALLIANCE_RACE[obs.race] or false
+  if obs.map == TUNNEL and s.home_done then
+    local brews = memory.artisan and memory.artisan.on and both_trades() and (brewing_time(obs) or brewing_time(obs, 300))
+    days.step(obs, open_fields(obs), fit(obs) and not brews and not on_trip())
+  end
+  if travel.tunnel(obs) then return "tunnel" end
   -- Ganked: a call to our own, and every one of us answers when free (rally.lua
   -- keeps the caps and the level floor). Outmatched even so: home to the inn's guards.
   rally.defends = true
@@ -897,7 +960,7 @@ local function steps(obs)
   -- eight times the vendor's price, from an auctioneer within 400 yd. Every
   -- tick while a purchase is under way, even once it has walked us from the inn.
   if inn and (r.buying or (not away and apart(obs, inn) < 300)) then
-    local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
+    local keep = put_by(obs)
     r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2 }, function(o, place, within)
       local st = travel.to(o, place, within)
       if st == "planning" then return "going" end
@@ -907,10 +970,19 @@ local function steps(obs)
   end
   if inn and obs.tick % 40 == 0 and apart(obs, inn) < 300 and obs.time and
      not (r.ordered and obs.time >= r.ordered and obs.time - r.ordered < 3600) then
-    local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
+    local keep = put_by(obs)
     local before = memory.supply and memory.supply.orders and #memory.supply.orders or 0
     supply.want(obs, { heal = 5, mana = 5, keep = keep, gear = function(entry) return gear_gain(obs, entry) end })
     if (memory.supply and memory.supply.orders and #memory.supply.orders or 0) > before then r.ordered = obs.time end
+  end
+  -- An enchant on what we wear, from an enchanter at work near by (enchants.lua, Malfurion): it comes to us, so we
+  -- stand where we ordered it, six minutes at most. One an hour.
+  if inn and not away and apart(obs, inn) < 300 and obs.time and not obs.in_combat then
+    if obs.tick % 40 == 20 then enchants.want(obs, { keep = put_by(obs), share = 0.2, meet = { map = obs.map, x = obs.x, y = obs.y, z = obs.z } }) end
+    if enchants.waiting(obs) then
+      if obs.moving then wb.stop() end
+      return "enchanter"
+    end
   end
   if inn and (not away or (r.post and r.post.pending)) and post(obs, inn) then return "post" end
   if inn and convalesce(obs, inn, away) then return "convalesce" end
@@ -919,21 +991,36 @@ local function steps(obs)
     if homecoming(obs, inn) then return "homecoming" end
   end
   -- On watch this shift: at the inn door or on the road, answering calls first.
-  -- With no town (a leave on) watch.step only stands down, so another takes the post.
-  if inn and store().home_done and not memory.resting and watch.step(obs, not away and inn or nil, rally) then return "watch" end
+  -- With no town (a leave on, a trip, or an alchemist's half hour) watch.step only stands down, so another takes the
+  -- post: Gorfay stood three shifts running through the whole of its half hour (25 Dec).
+  local alchemist = memory.artisan and memory.artisan.on and both_trades()
+  -- One who fishes (fishing.lua, "fish on") has its own hour, every other one; an alchemist only in its free half hour.
+  local fishes, fishing_left = fishing.time(obs)
+  if alchemist and brewing_time(obs) then fishes = false end
+  local free = not away and not on_trip() and not (alchemist and brewing_time(obs)) and not fishes
+  if inn and store().home_done and not memory.resting and watch.step(obs, free and inn or nil, rally) then return "watch" end
   -- No battleground is joined or entered in an alchemist's half hour, nor in the five minutes before it: both of
   -- them lost most of one to matches (24 Dec). A match under way is played out.
-  local brews = memory.artisan and memory.artisan.on and (brewing_time(obs) or brewing_time(obs, 300)) and both_trades()
-  if store().home_done and days.step(obs, open_fields(obs), fit(obs) and not brews) then return "days" end
+  local brews = alchemist and (brewing_time(obs) or brewing_time(obs, 300))
+  if store().home_done and days.step(obs, open_fields(obs), fit(obs) and not brews and not fishes and not on_trip()) then return "days" end
+  if fishes and store().home_done and not obs.in_combat and not on_trip() then
+    if not fishing.busy(obs) and combat.upkeep(obs) then return "upkeep" end
+    if fishing.step(obs, { left = fishing_left, keep = put_by(obs), safe = function(p) return not quest.deadly(obs, p) end }) then return "fishing" end
+  end
   -- An alchemist's spare time (artisan.lua, Malfurion): picks, brews, sells,
   -- out of town too. Only once both trades are learnt (trades.lua) and the
   -- character is switched on ("artisan on"); never in a fight; only when fit
-  -- (errands for torn gear or full bags go to life); and every other half hour,
+  -- (errands for full bags go to life); and one half hour in three is free,
   -- so life still has quests, lessons and repairs. Eating and drinking first:
   -- artisan.step does not rest us.
-  if not obs.in_combat and fit(obs) and brewing_time(obs) and both_trades() then
+  -- Broken gear is no hindrance to picking and brewing, and they are what pays for the smith: without them Gorfay and
+  -- Fenbel, with 1s 86c and 46c, stood idle from the restart on (26 Dec). artisan_work.lua goes to a smith itself
+  -- once there is a silver, and does not fight in such gear.
+  local working, left = brewing_time(obs)
+  local able = not (obs.dead or obs.ghost or memory.bags_full)
+  if not obs.in_combat and able and working and both_trades() and not on_trip() then
     if combat.upkeep(obs) then return "upkeep" end
-    if artisan.step(obs, {}, 1800 - obs.time % 1800) then return "artisan" end
+    if artisan.step(obs, {}, left) then return "artisan" end
   end
   life.decide(obs, inn and side(inn, obs) or { hubs = {}, home = {} })
   return "life"
@@ -979,6 +1066,7 @@ function on_input(text)
   -- (Muradin, #478) in wb.kept(), so it outlasts a restart.
   local trades = include("trades")
   if trades.input and trades.input(text) then return end
+  if fishing.input(text) then return end                                       -- "fish on", "fish off", "fish now"
   if string.match(text, "^artisan ") and artisan.input(text) then return end   -- "artisan on", "artisan purse 1500", ...
   if text == "rest" then
     memory.resting = true
@@ -1025,7 +1113,7 @@ function on_message(peer, text)
   if rally.heard(peer, text) then return end
   if watch.heard(peer, text) then return end
   if include("water").heard(peer, text) then return end
-  if supply.heard(peer, text) then return end
+  if enchants.heard(peer, text) or supply.heard(peer, text) then return end
   include("band").heard(peer, text)
   for _, f in ipairs(fields) do if f.play.heard then f.play.heard(peer, text) end end
 end

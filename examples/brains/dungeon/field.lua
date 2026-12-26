@@ -8,10 +8,37 @@ local function flag(value, bit)
   return value % (bit * 2) >= bit
 end
 
+-- Whether a creature is in combat. A unit of obs.units has no `in_combat` of
+-- its own (only we ourselves have, and those of wb.nearby): the flag tells.
+-- (Three rules asked for the field and were dead on every live unit, their
+-- checks having made it up: the last wipe of it dg5a's, the Blood Furnace,
+-- 2026-12-25 21:36:38, "0 other in the fight" with five on us.)
+function M.in_fight(unit)
+  return type(unit.unit_flags) == "number" and flag(unit.unit_flags, 0x80000)
+end
+
 -- An anchor may carry no height; then the flat distance is the answer.
 function M.gap(a, b)
   local dx, dy, dz = a.x - b.x, a.y - b.y, a.z and b.z and a.z - b.z or 0
   return math.sqrt(dx * dx + dy * dy + dz * dz)
+end
+
+-- What our spells call to fight for us carries a creature's guid, not a pet's:
+-- known by its kind. (dg5a, the Blood Furnace, 2026-12-26 03:32:46: a summoner
+-- at a sixth of its health turned from the tank to the mage's Water Elemental
+-- and was in no fight of ours any more: "fight over", two seconds later the
+-- next pack, that summoner still calling, and all five dead.)
+local CALLED = {
+  [510] = true,                     -- Water Elemental
+  [19668] = true,                   -- Shadowfiend
+  [19833] = true, [19921] = true,   -- the snakes of a Snake Trap
+  [1964] = true,                    -- Treant
+  [15352] = true, [15438] = true,   -- a shaman's Earth and Fire Elemental
+  [31216] = true,                   -- Mirror Image
+  [24207] = true, [27829] = true,   -- a death knight's ghouls and gargoyle
+}
+local function beast(unit)
+  return not unit.hostile and not unit.is_player and (string.sub(unit.guid, 1, 3) == "f14" or CALLED[unit.entry] == true)
 end
 
 -- The guids of our party, ourselves included.
@@ -19,8 +46,26 @@ function M.ours(obs)
   local set = { [obs.guid] = true }
   for _, m in ipairs(obs.party) do set[m.guid] = true end
   -- And our beasts and demons: what bites them fights us.
+  local beasts = {}
   for _, unit in ipairs(obs.units) do
-    if not unit.hostile and string.sub(unit.guid, 1, 3) == "f14" then set[unit.guid] = true end
+    if beast(unit) then beasts[unit.guid] = unit.dead and "dead" or true set[unit.guid] = beasts[unit.guid] end
+  end
+  -- obs.units holds the nearest 24 only, the dead among them: one of our
+  -- beasts seen within the last thirty seconds is ours still. (dg5a, the
+  -- Blood Furnace, 2026-12-25 21:36:38: the warlock's demon thirty yards
+  -- behind the tank, five on it, and none of the five in the fight for him:
+  -- off to a summoner, all five of us dead by 21:37:18.)
+  local now = obs.time
+  if type(now) == "number" then
+    local kept = memory.our_beasts
+    if type(kept) ~= "table" then kept = {} memory.our_beasts = kept end
+    for guid, t in pairs(kept) do
+      if type(t) ~= "number" or now < t or now - t > 30 then kept[guid] = nil
+      elseif set[guid] == nil then set[guid] = true end
+    end
+    for guid, how in pairs(beasts) do
+      if how == "dead" then kept[guid] = nil else kept[guid] = now end
+    end
   end
   return set
 end
@@ -103,6 +148,31 @@ function M.spinning(obs, foes)
   return from, fact
 end
 
+-- A cloud left on the ground: a creature nobody can select, no player and
+-- none of ours, bearing an aura of that kind. The client calls it hostile to
+-- nobody, so it is in no list of foes. (Broggok's poison cloud, the Blood
+-- Furnace, 2026-12-26 01:35:11 to 01:35:26: laid under him every twenty
+-- seconds, a minute each, 1 yard wide at first and 8 at the end; 350 to 580 a
+-- second on the tank that stood in it, 5,851 of the 13,300 that killed it.)
+local UNSELECTABLE = 0x2000000
+function M.clouds(obs)
+  local list
+  for _, u in ipairs(obs.units or {}) do
+    local flags = u.unit_flags
+    if type(flags) == "number" and flags % (2 * UNSELECTABLE) >= UNSELECTABLE and not u.hostile and not u.is_player and not u.in_party and not u.dead and
+       type(u.x) == "number" and type(u.y) == "number" and type(u.guid) == "string" then
+      for _, a in ipairs(auras_of(u)) do
+        if type(a) == "table" and not a.mine and type(a.spell) == "number" and spin_of(a.spell) then
+          list = list or {}
+          list[#list + 1] = u
+          break
+        end
+      end
+    end
+  end
+  return list or {}
+end
+
 -- One of ours carrying a harmful aura of the same kind (it strikes all
 -- within a few yards of the carrier every second or two): the strike falls
 -- on the carrier's own side. Returns the fact when we carry it ourselves,
@@ -169,6 +239,105 @@ function M.engaged(obs, ours)
   return list
 end
 
+-- Those shown are twenty-four at most, the nearest: where the dead and a
+-- designer's markers fill the list, one that fights ours farther off is not
+-- in it. (The Horde 22s, Shadowfang Keep, 2026-12-25 22:31:31: some twenty
+-- "[DND] Valentine Boss - Vial Bunny" about the tank; "fight 5 over" with a
+-- worg on the hunter thirty yards off, "foes: none", the hunter dead ten
+-- seconds later, and nobody had turned.) With a full list, whoever fights one
+-- of us or our beasts is put in from wb.foes. Not the others: an idle one put
+-- in would be pulled.
+local FULL = 24
+function M.crowded(obs, say)
+  local foes = rawget(wb, "foes")
+  if not foes or type(obs.units) ~= "table" then return end
+  local kinds = memory.crowd_names
+  if type(kinds) ~= "table" then kinds = {} memory.crowd_names = kinds end
+  for _, u in ipairs(obs.units) do
+    if u.entry and u.entry ~= 0 and type(u.name) == "string" then kinds[u.entry] = u.name end
+  end
+  if #obs.units < FULL then return end
+  local seen, ours = {}, M.ours(obs)
+  for _, u in ipairs(obs.units) do seen[u.guid] = true end
+  local was = type(memory.was_on) == "table" and memory.was_on or {}
+  local ok, list = pcall(foes, 60)
+  if not ok or type(list) ~= "table" then return end
+  for _, f in ipairs(list) do
+    local t = was[f.guid]
+    local lately = type(t) == "number" and obs.time >= t and obs.time - t < 15
+    if not seen[f.guid] and not ours[f.guid] and not f.dead and not f.is_player and f.in_combat and
+       ((f.target and ours[f.target]) or lately) then
+      local b = math.atan2(f.y - obs.y, f.x - obs.x) - (obs.orientation or 0)
+      obs.units[#obs.units + 1] = {
+        guid = f.guid, target = f.target, entry = f.entry, name = kinds[f.entry], level = f.level,
+        health = f.health, max_health = f.max_health, power = 0, max_power = 0, power_type = 0,
+        unit_flags = 0x80000, npc_flags = 0, dynamic_flags = 0, faction = 0, hostile = f.hostile,
+        casting_spell = f.casting_spell ~= 0 and f.casting_spell or nil, cast_remaining = f.cast_remaining,
+        x = f.x, y = f.y, z = f.z, distance = f.distance, bearing = math.atan2(math.sin(b), math.cos(b)),
+        facing = 0, reach = 1.5, is_player = false, moving = false, targeting_me = f.target == obs.guid,
+        in_party = false, dead = false, lootable = false, auras = {},
+      }
+      local at = memory.crowd_said
+      if say and not (type(at) == "number" and obs.time >= at and obs.time - at < 60) then
+        memory.crowd_said = obs.time
+        say(obs, string.format("beyond the %d shown, and on one of us: %s, %.0f yards off", FULL, kinds[f.entry] or tostring(f.entry), f.distance))
+      end
+    end
+  end
+end
+
+-- Kinds that walk a beat, by entry, kept over a restart: a creature of that
+-- kind has been seen to walk, and none to stand a minute long. Many a kind has
+-- both (the Ramparts' Bonechewer Ravener): those are told by the creature
+-- alone, as before. (The Horde 61s, 2026-12-25 13:10:40: Watchkeeper Gargolmar
+-- and his two Watchers had just come into sight beside a pack of three, not
+-- yet seen to move twelve yards; pulled with it, all five dead by 13:11:46.)
+local WALKS, STANDS = "walks", "stands"
+local function beats()
+  if type(memory.beats) ~= "table" then
+    local set = {}
+    local k = wb.kept and wb.kept()
+    if type(k) == "table" and type(k.beats) == "table" then
+      for entry, how in pairs(k.beats) do
+        if tonumber(entry) and (how == WALKS or how == STANDS) then set[tonumber(entry)] = how end
+      end
+    end
+    memory.beats = set
+  end
+  return memory.beats
+end
+
+local function learn_beat(entry, how)
+  local set = beats()
+  if set[entry] == how or set[entry] == STANDS then return end   -- one that stands settles it
+  set[entry] = how
+  if not (wb.keep and wb.kept) then return end
+  local k = wb.kept()
+  if type(k) ~= "table" then k = {} end
+  if type(k.beats) ~= "table" then k.beats = {} end
+  k.beats[tostring(entry)] = how
+  wb.keep(k)   -- it replaces the whole table: read first, then written
+end
+
+-- One of them seen at peace (on nobody, no fight of ours): thirteen yards from
+-- where it was first seen so, it walks; a minute within three, it stands.
+local function beat_of(obs, unit, t)
+  if type(unit.entry) ~= "number" then return end
+  local calm = not obs.in_combat and (unit.target == nil or NOBODY[unit.target])
+  local c = t.calm
+  if not calm or type(c) ~= "table" or type(c.x) ~= "number" or type(c.time) ~= "number" or type(c.last) ~= "number" or
+     obs.time < c.last or obs.time - c.last > 3 then
+    t.calm = calm and { x = unit.x, y = unit.y, z = unit.z, time = obs.time, last = obs.time, far = 0 } or nil
+    return
+  end
+  c.last = obs.time
+  c.far = math.max(tonumber(c.far) or 0, M.gap(unit, c))
+  if c.far > 12 then
+    t.walked = true
+    learn_beat(unit.entry, WALKS)
+  elseif c.far < 3 and not t.walked and obs.time - c.time >= 60 then learn_beat(unit.entry, STANDS) end   -- not one that only halts on its beat
+end
+
 -- Remembers where each enemy has been, to know a patrol from a sentry.
 function M.track(obs)
   local seen = memory.seen or {}
@@ -181,6 +350,7 @@ function M.track(obs)
       else
         t.far = math.max(t.far, M.gap(unit, t))
         t.tick = obs.tick
+        beat_of(obs, unit, t)
       end
     end
   end
@@ -190,8 +360,9 @@ function M.track(obs)
 end
 
 -- Walks a beat: it has been seen further from where we first saw it than
--- anything that only shuffles about its spawn.
+-- anything that only shuffles about its spawn, or its kind is known to.
 function M.patrols(unit)
+  if unit.entry and beats()[unit.entry] == WALKS then return true end
   local t = memory.seen and memory.seen[unit.guid]
   return t ~= nil and t.far > 12
 end
@@ -215,6 +386,9 @@ function M.walled(obs, unit, ours)
   walled[unit.guid] = { tick = obs.tick, out = out, len = route ~= nil and route.partial ~= true and tonumber(route.length) or nil }
   return out
 end
+
+-- Ask again at once: the answer was given from another place.
+function M.reask(unit) walled[unit.guid] = nil end
 
 -- The length of the full way to a unit, as walled() last had it; nil with
 -- no full way, or none asked yet.

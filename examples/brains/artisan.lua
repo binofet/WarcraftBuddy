@@ -35,6 +35,10 @@ local work = include("artisan_work")
 local protect = include("keep")
 local hunt = include("artisan_hunt")
 local supply = include("supply")
+local enchants = include("enchants")
+local fishing = include("fishing")
+local dive = include("artisan_dive")
+local water = include("water")
 -- A policy that remembers deadly ground sets this: function(obs, place) -> true where we do not go to work.
 -- The post asks it too (supply.lua).
 M.deadly = nil
@@ -98,6 +102,7 @@ local function store()
     s.made, s.failed, s.later = type(k.made) == "table" and k.made or {}, {}, {}
     if s.on == nil then s.on = k.on and true or nil end
     if s.market == nil then s.market = k.market and true or nil end
+    if s.dives == nil then s.dives = k.dives and true or nil end
     s.purse, s.allowance = s.purse or tonumber(k.purse), s.allowance or tonumber(k.xp)
   end
   -- memory outlives a reload: whatever an earlier version's store lacks is filled in.
@@ -113,7 +118,7 @@ local function keep(s)
   if type(k) ~= "table" then k = {} end
   k.artisan = type(k.artisan) == "table" and k.artisan or {}
   k.artisan.on, k.artisan.made, k.artisan.market = s.on and true or nil, s.made, s.market
-  k.artisan.purse, k.artisan.xp = s.purse, s.allowance
+  k.artisan.purse, k.artisan.xp, k.artisan.dives = s.purse, s.allowance, s.dives and true or nil
   if wb.keep then wb.keep(k) end
 end
 
@@ -179,7 +184,8 @@ local function settle(obs, s)
   s.pending = nil
 end
 
--- Under water: diving for it is not ours yet.
+-- Under water: only for who dives (artisan_dive.lua).
+local DIVED = 600                                    -- yards more that a plant to dive for counts: those we can wade to go first
 local function sunk(p)
   local depth = wb.water and wb.water(p.x, p.y, p.z)
   return type(depth) == "number" and depth > DEEP
@@ -209,12 +215,13 @@ local function nearest(obs, s, have, want, within, roam, fair)
         local known = wb.object and wb.object(kind[i])
         if known and known.name == name then
           for _, p in ipairs(wb.object_spawns and wb.object_spawns(kind[i], 64) or {}) do
-            local d = apart(obs, p)
+            local deep = sunk(p) and dive.able(obs, s, p)
+            local d = apart(obs, p) + (deep and DIVED or 0)
             if d < far and (not s.origin or apart(s.origin, p) <= (roam or ROAM)) then
               local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
               local seen = s.visited[key]
-              if not (seen and obs.tick < seen) and (not fair or fair(p) == "ours") and safe(obs, p) and not sunk(p) then
-                best, far = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key, name = name }, d
+              if not (seen and obs.tick < seen) and (not fair or fair(p)) and safe(obs, p) and (deep or not sunk(p)) then
+                best, far = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key, name = name, deep = deep or nil }, d
               end
             end
           end
@@ -225,21 +232,20 @@ local function nearest(obs, s, have, want, within, roam, fair)
   return best
 end
 
--- Whether ground is the other side's: the inn nearest to it is theirs. For a far way only; about our own town the
--- creatures' levels do (safe). The nearest Silverleaf to a Horde alchemist in Arathi grows in Loch Modan. nil
--- without the harness's word of whose an inn is: then nobody goes far.
-local function whose_ground()
+-- Whether ground is by an inn of ours. For a far way only; about our own town the creatures' levels do (safe).
+-- The nearest Silverleaf to a Horde alchemist in Arathi grows in Loch Modan. wb.services leaves out who is hostile to
+-- us, so the other side's inns are not to be asked for: "the nearest inn is theirs" was never true, and Muggor set
+-- out for Loch Modan in both its half hours after noon (25 Dec). nil without the harness's word of whose an inn is.
+local BY_INN = 1000                                  -- yards
+local function home_ground()
   if not (wb.services and rawget(wb, "friendly")) then return nil end
-  local inns = wb.services(0x10000, 0, 16) or {}
+  local inns = {}
+  for _, c in ipairs(wb.services(0x10000, 0, 16) or {}) do
+    if c.x and c.y and c.faction and wb.friendly(c.faction) then inns[#inns + 1] = c end
+  end
   return function(p)
-    local near, least
-    for _, c in ipairs(inns) do
-      if c.x and c.y and c.faction then
-        local d = apart(c, p)
-        if not least or d < least then near, least = c, d end
-      end
-    end
-    return near and wb.friendly(near.faction) and "ours" or "theirs"
+    for _, c in ipairs(inns) do if apart(c, p) <= BY_INN then return true end end
+    return false
   end
 end
 
@@ -249,7 +255,7 @@ end
 -- Silverleaf and Peacebloom, which make the least potion (Arlen, 24 Dec).
 -- Before both: the one plant that holds up a potion whose other plants we have (work.scarce).
 -- Where none of it grows within ROAM, it is gone for as far as FAR while enough of the free time is left, and
--- the work goes on from there, never on the other side's ground: two whose half hours began in Arathi, with 50 and 41 Briarthorn and no Silverleaf
+-- the work goes on from there, only to ground by an inn of ours: two whose half hours began in Arathi, with 50 and 41 Briarthorn and no Silverleaf
 -- within 3,000 yd, brewed nothing in an hour (25 Dec).
 -- Whatever stands in sight on the way is picked all the same.
 local function next_place(obs, s, have, left)
@@ -259,9 +265,9 @@ local function next_place(obs, s, have, left)
   -- A far way that came to nothing (no way there, a death): the ground is where we stand, not where we meant to be.
   if left and s.origin and apart(obs, s.origin) > ROAM then s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z } end
   local place = next(scarce) and nearest(obs, s, have, held_up)
-  local whose = not place and next(scarce) and left and left >= FAR_TIME and whose_ground()
-  if whose then
-    place = nearest(obs, s, have, held_up, nil, FAR, whose)
+  local home = not place and next(scarce) and left and left >= FAR_TIME and home_ground()
+  if home then
+    place = nearest(obs, s, have, held_up, nil, FAR, home)
     if place then
       wb.log(string.format("artisan: far for %s, %.0f yd, %.0f min left", place.name, apart(obs, place), left / 60))
       s.origin = { map = place.map, x = place.x, y = place.y, z = place.z }
@@ -286,6 +292,36 @@ local function hourly(obs, s)
   local st = s.stat
   wb.log(string.format("artisan: hour picked=%d hunted=%d crafted=%d delivered=%d earned=%d own_stock=%d money=%d", st.picked or 0, st.kills or 0,
     st.crafted or 0, st.delivered or 0, st.earned or 0, stock, obs.money or 0))
+end
+
+-- The stream's camera is told what comes (wb.show, for a client that has it). It needs up to a minute to be there, so
+-- not only of a plant in sight, but of a place a minute off too, if several grow close by it: each is bare more often
+-- than not, and of three one is most likely up. Once for each; taken back when nothing was there, in a fight, or when
+-- the tick goes to something else (M.guard).
+local SHOW, CLOSE_BY = 90, 3
+local function show(obs, s, name, key)
+  local f, kind = rawget(wb, "show"), NODES[name] and NODES[name][1]
+  if not f or not kind or s.shown == key then return end
+  s.shown, s.shown_at = key, obs.tick
+  f(kind == "mine" and "mining" or "herbs", SHOW)
+end
+local function hide(s)
+  if not s.shown_at then return end
+  s.shown_at = nil
+  local f = rawget(wb, "show")
+  if f then f() end
+end
+local function grown_likely(place)
+  if place.close == nil then
+    local n = 0
+    for i = 3, #(NODES[place.name] or {}) do
+      for _, p in ipairs(wb.object_spawns and wb.object_spawns(NODES[place.name][i], 60) or {}) do
+        if apart(place, p) < SEEN then n = n + 1 end
+      end
+    end
+    place.close = n >= CLOSE_BY
+  end
+  return place.close
 end
 
 -- One tick of free time. foes: those engaged with us (from escort.lua's field.engaged). left: seconds of it left,
@@ -316,9 +352,11 @@ function M.step(obs, foes, left)
     wb.log(string.format("artisan: stat nodes=%d xp=%.4f fights=%d today=%.4f allowance=%.2f%% doing=%s",
       s.stat.nodes, s.stat.xp, s.stat.fights, s.today or 0, s.allowance or 2, s.doing or "none"))
   end
+  if dive.air(obs) then s.doing = "up for air" return true end
   -- 1. Whatever is on us: fought, nothing pulled.
   for _, f in ipairs(foes or {}) do
     if f.target == obs.guid then
+      if work.away(obs, s) then s.doing = "away" return true end
       if s.doing ~= "fight" then s.stat.fights = s.stat.fights + 1 end
       s.doing = "fight"
       combat.fight(obs, f)
@@ -329,16 +367,40 @@ function M.step(obs, foes, left)
     s.doing = "gathering"
     return true                                   -- Hold still while the node is worked.
   end
+  -- In the water after a plant: nothing else before we are out again.
+  local function open(node)
+    s.tried[node.guid] = obs.tick + TRIED
+    local sent, id = wb.use_object(node.guid)
+    s.pending = { name = node.name, level = level_now(obs), tick = obs.tick, id = id, sent = sent }
+    s.stat.nodes = s.stat.nodes + 1
+  end
+  if dive.wet(s) then return dive.step(obs, s, function() return "stuck" end, open, function(p) return safe(obs, p) end) end
   -- 2 and 3. Brewing, then errands: these make room, so before the bags are looked at.
   -- An errand begun is ended first: a purchase is told by what the bags gained.
   if s.job and work.town(obs, s) then return true end
+  -- Fishing, in its own hour, for who is switched on ("fish on").
+  if not s.job and not s.brew and fishing.time(obs) and fishing.step(obs, { left = left, keep = work.floor(), safe = function(p) return safe(obs, p) end }) then
+    s.doing = "fishing"
+    return true
+  end
   -- Then parcels ordered of us, and what was paid.
   supply.shop(obs, s)
+  enchants.shop(obs, s)
   local function go(o, place, within) return work.go(o, s, place, within) end
-  if not s.brew and (supply.meet(obs, s, go)
+  -- An enchant for ourselves, of another who sells them (enchants.lua): it comes to where we are, so we wait there.
+  if not s.brew and not s.job and obs.tick % 40 == 0 then
+    enchants.want(obs, { keep = work.floor(), share = 0.2, meet = { map = obs.map, x = obs.x, y = obs.y, z = obs.z } })
+  end
+  if enchants.waiting(obs) then
+    s.doing = "waiting for an enchanter"
+    if obs.moving then wb.stop() end
+    return true
+  end
+  if not s.brew and (enchants.meet(obs, s, go) or supply.meet(obs, s, go)
      or supply.deliver(obs, s, go) or s.market and market.stall(obs, s, go)) then return true end
   if work.craft(obs, s) then return true end
   if work.town(obs, s) then return true end
+  if water.spill(obs) then s.doing = "making room" return true end
   if obs.free_slots <= 2 then
     if s.doing ~= "full" then wb.log("artisan: bags full, gathering ends") end
     s.doing = "full"
@@ -358,23 +420,21 @@ function M.step(obs, foes, left)
   local node = node_in_sight(obs, s, have)
   if node then
     s.doing = "to " .. node.name
+    show(obs, s, node.name, node.guid)
     if node.distance > NEAR then
       wb.move_to(node.x, node.y, node.z)
       return true
     end
     if obs.moving then wb.stop() end
     if wb.mounted and wb.mounted() then wb.dismount() return true end
-    s.tried[node.guid] = obs.tick + TRIED
-    local sent, id = wb.use_object(node.guid)
-    s.pending = { name = node.name, level = level_now(obs), tick = obs.tick, id = id, sent = sent }
-    s.stat.nodes = s.stat.nodes + 1
+    open(node)
     return true
   end
   -- 5. A place where something we want grows. With nothing in sight there, every
   -- growing place about us is as bare: none of them is walked to for ten minutes.
   local place = s.place
   if place and place.map ~= obs.map then place = nil end
-  if place and apart(obs, place) < 30 then
+  if place and not place.deep and apart(obs, place) < 30 then
     s.visited[place.key] = obs.tick + AGAIN
     for name, kind in pairs(NODES) do
       if have[kind[1]] and have[kind[1]] >= kind[2] then
@@ -386,14 +446,23 @@ function M.step(obs, foes, left)
       end
     end
     place = nil
+    hide(s)                                       -- nothing is up there
   end
   if not place and not (s.looked and obs.tick >= s.looked and obs.tick - s.looked < 8) then
     place = next_place(obs, s, have, left)
     s.looked = not place and obs.tick or nil
   end
   s.place = place
+  if place and place.deep then
+    if not (s.dive and s.dive.place.key == place.key) and not dive.begin(obs, s, place, function(p) return safe(obs, p) end) then
+      s.visited[place.key], s.place = obs.tick + 24 * AGAIN, nil               -- no shore near enough
+      return true
+    end
+    return dive.step(obs, s, go, open, function(p) return safe(obs, p) end)
+  end
   if place then
     s.doing = "to where " .. place.name .. " grows"
+    if s.shown ~= place.key and apart(obs, place) <= 60 * (wb.mounted and wb.mounted() and 11 or 7) and grown_likely(place) then show(obs, s, place.name, place.key) end
     if work.go(obs, s, place, 20) == "stuck" then
       s.visited[place.key], s.place = obs.tick + 4 * AGAIN, nil
     end
@@ -427,8 +496,23 @@ function M.back(obs)
 end
 
 -- A sale by hand under way: before any other answer to a trade.
-function M.hand(obs) return supply.hand(obs, memory.artisan) end
-function M.heard(peer, text) return supply.heard(peer, text) end
+-- Whether a drink or a meal would break off what is under way: a plant being picked, a brew.
+function M.busy(obs)
+  local s = memory.artisan
+  return s ~= nil and (s.pending ~= nil or s.brew ~= nil) or fishing.busy(obs) or obs.casting_spell ~= nil or
+         obs.loot ~= nil and (obs.loot.stage == "opening" or obs.loot.stage == "taking")
+end
+M.air = dive.air
+-- Every tick, before anything: the fishing pole away and the weapon in hand; a camera called for a plant sent away.
+function M.guard(obs)
+  fishing.guard(obs)
+  local s = memory.artisan
+  if type(s) ~= "table" or not s.shown_at then return end
+  if obs.tick < s.shown_at or obs.tick - s.shown_at >= SHOW * 4 then s.shown_at = nil return end       -- run out by itself
+  if obs.in_combat or obs.dead or not s.asked or obs.tick - s.asked > 40 then hide(s) end
+end
+function M.hand(obs) return enchants.hand(obs, memory.artisan) or supply.hand(obs, memory.artisan) end
+function M.heard(peer, text) return enchants.heard(peer, text) or supply.heard(peer, text) end
 
 -- A resident has no party whose potions it might carry: those it can brew itself, and that are two ranks or more
 -- below what it drinks at its level, are its own to sell, whenever they were brewed (Gildan held 34, 24 Dec).
@@ -467,6 +551,7 @@ function M.keeps(obs)
 end
 
 function M.input(text)
+  if fishing.input(text) then return true end                         -- "fish on", "fish off", "fish now"
   local market_to = string.match(text, "^artisan market (%a+)$")    -- "artisan market on": lots at the auction house
   if market_to then
     local s = store()
@@ -476,6 +561,13 @@ function M.input(text)
     return true
   end
   local s = store()
+  local dive_to = string.match(text, "^artisan dive (%a+)$")        -- plants under water (artisan_dive.lua); kept over a restart
+  if dive_to then
+    s.dives, s.drowned = dive_to == "on" or nil, nil
+    keep(s)
+    wb.log("artisan: diving " .. (s.dives and "on" or "off"))
+    return true
+  end
   if text == "artisan on" then s.on = true keep(s) wb.log("artisan: on")
   elseif text == "artisan off" then s.on, s.place, s.job = nil, nil, nil keep(s) supply.close() wb.stop() wb.log("artisan: off")
   elseif string.match(text, "^artisan xp ") then

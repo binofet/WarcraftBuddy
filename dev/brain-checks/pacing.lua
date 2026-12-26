@@ -18,14 +18,16 @@ local function setup(old)
 end
 local function lines() local n, last = 0, nil for _, l in ipairs(said) do if l:find("running on the spot", 1, true) then n, last = n + 1, l end end return n, last end
 local EAST, WEST = { map = 0, x = -8327, y = 1273, z = 0 }, { map = 0, x = -9327, y = 1273, z = 0 }
--- To one giver for six ticks, then to another: four yards this way and back.
+-- To one giver for six ticks, then to another: four yards this way and back. A
+-- third in turn with them: two alone are parted before it is told (pacing_ended.lua).
+local NORTH = { map = 0, x = -8827, y = 1973, z = 0 }
 local function pace(from, ticks, each)
   for t = from, from + ticks do
     local east = math.floor(t / 6) % 2 == 0
     me.x = me.x + (east and 0.7 or -0.7)
     if each then each(t) end
     travel.to({ tick = t, map = 0, x = me.x, y = me.y, z = 0, level = 29, race = 7, guid = "0000000000000279", moving = true, move_remaining = 700,
-      units = {}, objects = {}, items = {}, errands = {}, auras = {}, health = 100, max_health = 100, money = 0 }, east and EAST or WEST, 5)
+      units = {}, objects = {}, items = {}, errands = {}, auras = {}, health = 100, max_health = 100, money = 0 }, east and (math.floor(t / 12) % 3 == 0 and NORTH or EAST) or (math.floor(t / 12) % 3 == 1 and NORTH or WEST), 5)
   end
 end
 setup()

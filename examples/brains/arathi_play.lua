@@ -150,6 +150,8 @@ local function dead(obs, mine)
   return true
 end
 
+local LONG_WAIT = 45
+
 function M.queue(obs, hold)
   bind()
   for _, field in ipairs(obs.battlefields) do
@@ -159,9 +161,11 @@ function M.queue(obs, hold)
       return nil
     end
     if field.status == "queued" then
-      -- This realm only fills a running battle when someone joins the queue,
-      -- so a long wait is answered by leaving it and joining again.
-      if field.time > 45 and obs.time - A.queued_at > 45 then
+      -- The realm looks at the queue only when somebody joins it, leaves it or
+      -- drops out of a battle, never by the clock, and with even teams each look
+      -- lets in one more a side. A battle that forms at eight a side is filled
+      -- to fifteen only by those who wait leaving the queue and joining again.
+      if field.time > LONG_WAIT and obs.time - A.queued_at > LONG_WAIT then
         wb.bg_leave(field.type)
         A.queued_at = obs.time - 13
       end

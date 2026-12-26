@@ -28,6 +28,7 @@
 #include "brain/emotes.h"
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <time.h>
 #include <strings.h>
 #include <sys/stat.h>
@@ -90,7 +91,7 @@ void push_auras(lua_State* L, const ObsAura* auras, int slots) {
   }
 }
 
-static void push_item(lua_State* L, const ObsItem& it) {   // One held item as a Lua table, left on the stack.
+static void push_item(lua_State* L, const ObsItem& it, const BookView* book) {   // One held item as a Lua table, left on the stack.
     lua_createtable(L, 0, 12);
     set_guid(L, "guid", it.guid);
     set(L, "entry", static_cast<double>(it.entry));
@@ -103,6 +104,8 @@ static void push_item(lua_State* L, const ObsItem& it) {   // One held item as a
     set(L, "durability", static_cast<double>(it.durability));
     set(L, "max_durability", static_cast<double>(it.max_durability));
     set(L, "quality", static_cast<double>(it.quality));
+    // The permanent enchantment's id, 0 for none (not in the observation's own record, whose layout is fixed).
+    set(L, "enchant", static_cast<double>(book && book->enchant_of ? book->enchant_of(it.guid) : 0));
     if (const ItemName* info = Names::get().item(it.entry)) set(L, "name", info->name.c_str());
     if (it.known) {
       set(L, "sell_price", static_cast<double>(it.sell_price));
@@ -139,7 +142,7 @@ double policy_clock_offset() {
   return offset;
 }
 
-void push_observation(lua_State* L, const Observation& o) {
+void push_observation(lua_State* L, const Observation& o, const BookView* book) {
   lua_createtable(L, 0, 32);
   set(L, "tick", static_cast<double>(o.tick));
   set(L, "time", static_cast<double>(o.time_ms) / 1000.0 + policy_clock_offset());
@@ -235,11 +238,19 @@ void push_observation(lua_State* L, const Observation& o) {
     lua_setfield(L, -2, "corpse");
   }
 
-  lua_createtable(L, kItemSlots, 0);
+  // The record ends at kItemSlots things. A policy gets the rest too: many of
+  // ours hold ninety, and one that looked only at the first 64 missed its
+  // hearthstone, its arrows and its spare gear.
+  std::vector<ObsItem> all;
+  if (o.items[kItemSlots - 1].guid && book && book->all_items) all = book->all_items();
+  const bool whole = all.size() > static_cast<size_t>(kItemSlots);
+  const ObsItem* held = whole ? all.data() : o.items;
+  const size_t count = whole ? all.size() : static_cast<size_t>(kItemSlots);
+  lua_createtable(L, static_cast<int>(count), 0);
   int items = 0;
-  for (const ObsItem& it : o.items) {
-    if (!it.guid) continue;
-    push_item(L, it);
+  for (size_t i = 0; i < count; ++i) {
+    if (!held[i].guid) continue;
+    push_item(L, held[i], book);
     lua_rawseti(L, -2, ++items);
   }
   lua_setfield(L, -2, "items");
@@ -433,7 +444,7 @@ class LuaBrain final : public Brain {
       memcpy(name, observation.party[i].name, 16);
       party_names_.emplace_back(name);
     }
-    push_observation(L_, observation);
+    push_observation(L_, observation, context_.book);
     auto begin = std::chrono::steady_clock::now();
     call(1, sink);
     auto us = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
@@ -977,9 +988,24 @@ class LuaBrain final : public Brain {
       }
     }
     // Text only (never bytecode), run with no globals at all: a table literal needs none.
-    if (text.empty() || text[0] == 27 || text.size() > kKeptBytes + 16 || luaL_loadbuffer(L, text.data(), text.size(), "=kept")) {
-      lua_newtable(L);
-      return 1;
+    // Our own is read far more often than it changes: what it was compiled to is held, and run
+    // again for a table of the caller's own.
+    const char* slot = shared ? "wb.compiled_shared" : "wb.compiled_kept";
+    std::string& compiled = shared ? brain->shared_compiled_ : brain->kept_compiled_;
+    bool ready = false;
+    if (own && !text.empty() && text == compiled) {
+      lua_getfield(L, LUA_REGISTRYINDEX, slot);
+      if (!(ready = lua_isfunction(L, -1))) lua_pop(L, 1);
+    }
+    if (!ready) {
+      if (text.empty() || text[0] == 27 || text.size() > kKeptBytes + 16 || luaL_loadbuffer(L, text.data(), text.size(), "=kept")) {
+        lua_newtable(L);
+        return 1;
+      }
+      if (own) {
+        lua_pushvalue(L, -1), lua_setfield(L, LUA_REGISTRYINDEX, slot);
+        compiled = text;
+      }
     }
     lua_newtable(L);
     lua_setfenv(L, -2);
@@ -1104,7 +1130,7 @@ class LuaBrain final : public Brain {
     return finish(L, a);
   }
   static int l_use_object(lua_State* L) { return errand(L, kUseObject, true, 0, 0); }
-  static int l_equip(lua_State* L) {   // wb.equip(item[, worn slot 0-18])
+  static int l_equip(lua_State* L) {   // wb.equip(item[, worn slot 0-18, bag place 19-22])
     return errand(L, kEquip, true, lua_isnoneornil(L, 2) ? 0 : static_cast<uint32_t>(luaL_checknumber(L, 2)) + 1, 0);
   }
   static int l_vendor(lua_State* L) { return errand(L, kVendorList, true, 0, 0); }
@@ -1461,6 +1487,7 @@ class LuaBrain final : public Brain {
       set(L, "map", static_cast<double>(t.map));
       set(L, "x", static_cast<double>(t.at.x)), set(L, "y", static_cast<double>(t.at.y)), set(L, "z", static_cast<double>(t.at.z));
       lua_pushboolean(L, t.waiting), lua_setfield(L, -2, "waiting");
+      if (t.lift) lua_pushboolean(L, 1), lua_setfield(L, -2, "lift");
       lua_createtable(L, static_cast<int>(t.stops.size()), 0);
       int k = 0;
       for (const auto& s : t.stops) {
@@ -1482,7 +1509,8 @@ class LuaBrain final : public Brain {
     return true;
   }
   // wb.board(guid[, x, y, z]): step aboard a transport within 80 yd, to stand at that offset on it
-  // (default: beside its crew). True, or false and why. The server then carries us.
+  // (default: beside its crew). True, or false and why. The server then carries us. A lift (`lift` in
+  // wb.transports()) is boarded only while it waits level with us and within 20 yd.
   static int l_board(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     Vec3 v;
@@ -1493,7 +1521,8 @@ class LuaBrain final : public Brain {
     lua_pushstring(L, why.c_str());
     return 2;
   }
-  // wb.alight([x, y, z]): step off, to that place within 80 yd or the nearest ground. True, or false and why.
+  // wb.alight([x, y, z]): step off, to that place within 80 yd or the nearest ground;
+  // off a lift, the nearest landing level with it, none while it is between them. True, or false and why.
   static int l_alight(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     Vec3 v;
@@ -1505,6 +1534,135 @@ class LuaBrain final : public Brain {
     return 2;
   }
   // wb.riding(): the transport we are aboard, or nil.
+  // wb.bobber() -> { guid =, x =, y =, z =, bite = true | false, bite_ago = seconds | nil }; nil when no line of
+  // ours is out. Fishing: cast it facing water with a pole in hand, wait for `bite`, then wb.use_object(guid).
+  static int l_bobber(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    Vec3 at{};
+    int64_t ago = -1;
+    const uint64_t guid = book && book->bobber ? book->bobber(&at, &ago) : 0;
+    if (!guid) return 0;
+    lua_newtable(L);
+    char text[24];
+    snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(guid));
+    lua_pushstring(L, text), lua_setfield(L, -2, "guid");
+    lua_pushnumber(L, at.x), lua_setfield(L, -2, "x");
+    lua_pushnumber(L, at.y), lua_setfield(L, -2, "y");
+    lua_pushnumber(L, at.z), lua_setfield(L, -2, "z");
+    lua_pushboolean(L, ago >= 0), lua_setfield(L, -2, "bite");
+    if (ago >= 0) lua_pushnumber(L, static_cast<double>(ago) / 1000.0), lua_setfield(L, -2, "bite_ago");
+    return 1;
+  }
+  // wb.show("fishing", 120): the stream's camera ranking is told that this is worth seeing here, now or within that
+  // time. A new camera takes most of a minute, so say it ahead. wb.show() takes it back. Letters, digits, _ and -.
+  static int l_show(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    std::string what;
+    for (const char* c = luaL_optstring(L, 1, ""); *c && what.size() < 24; ++c)
+      if (isalnum(static_cast<unsigned char>(*c)) || *c == '_' || *c == '-') what += *c;
+    double seconds = luaL_optnumber(L, 2, 60);
+    if (!(seconds > 0)) seconds = 0;
+    if (book && book->show) book->show(what, std::min(seconds, 600.0));
+    return 0;
+  }
+  // A Lua value as JSON: a table with items 1..n is a list, any other an object by its string keys.
+  static bool to_json(lua_State* L, int index, int depth, std::string* out) {
+    if (index < 0) index = lua_gettop(L) + 1 + index;
+    if (depth > 6 || out->size() > 4000 || !lua_checkstack(L, 4)) return false;
+    char number[40];
+    switch (lua_type(L, index)) {
+      case LUA_TBOOLEAN: *out += lua_toboolean(L, index) ? "true" : "false"; return true;
+      case LUA_TNUMBER: {
+        double v = lua_tonumber(L, index);
+        if (!std::isfinite(v)) { *out += "null"; return true; }
+        snprintf(number, sizeof number, "%.15g", v);
+        *out += number;
+        return true;
+      }
+      case LUA_TSTRING: {
+        size_t n = 0;
+        const char* s = lua_tolstring(L, index, &n);
+        *out += '"';
+        for (size_t i = 0; i < n; ++i) {
+          unsigned char c = static_cast<unsigned char>(s[i]);
+          if (c == '"' || c == '\\') *out += '\\', *out += static_cast<char>(c);
+          else if (c < 0x20) snprintf(number, sizeof number, "\\u%04x", c), *out += number;
+          else *out += static_cast<char>(c);
+        }
+        *out += '"';
+        return true;
+      }
+      case LUA_TTABLE: break;
+      default: return false;
+    }
+    if (size_t n = lua_objlen(L, index)) {
+      *out += '[';
+      for (size_t i = 1; i <= n; ++i) {
+        if (i > 1) *out += ',';
+        lua_rawgeti(L, index, static_cast<int>(i));
+        bool ok = to_json(L, -1, depth + 1, out);
+        lua_pop(L, 1);
+        if (!ok) return false;
+      }
+      *out += ']';
+      return true;
+    }
+    *out += '{';
+    bool first = true;
+    lua_pushnil(L);
+    while (lua_next(L, index)) {
+      if (lua_type(L, -2) == LUA_TSTRING) {
+        if (!first) *out += ',';
+        first = false;
+        bool ok = to_json(L, -2, depth + 1, out);
+        *out += ':';
+        if (!ok || !to_json(L, -1, depth + 1, out)) { lua_pop(L, 2); return false; }
+      }
+      lua_pop(L, 1);
+    }
+    *out += '}';
+    return true;
+  }
+  // wb.life_event({ event = "birth" | "death", stage = "notice" | "moment" | "cancel", ... }): one line more in
+  // ~/.local/state/wb/lives.jsonl, for the stream and the statistics. v, at and, from `moment_in` seconds, moment_at
+  // are added here. True when it is written. It says what happened; it makes nothing happen.
+  static int l_life_event(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_newtable(L);                         // A copy: the caller's table stays as it was.
+    lua_pushnil(L);
+    while (lua_next(L, 1)) lua_pushvalue(L, -2), lua_insert(L, -2), lua_rawset(L, 2);
+    lua_getfield(L, 2, "event");
+    lua_getfield(L, 2, "stage");
+    const std::string event = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "", stage = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+    lua_pop(L, 2);
+    if ((event != "birth" && event != "death") || (stage != "notice" && stage != "moment" && stage != "cancel"))
+      return luaL_error(L, "life_event: event is birth or death, stage is notice, moment or cancel");
+    const double at = static_cast<double>(time(nullptr));
+    lua_pushnumber(L, 1), lua_setfield(L, 2, "v");
+    lua_pushnumber(L, at), lua_setfield(L, 2, "at");
+    lua_getfield(L, 2, "moment_in");
+    if (lua_isnumber(L, -1)) lua_pushnumber(L, at + std::floor(lua_tonumber(L, -1))), lua_setfield(L, 2, "moment_at");
+    lua_pop(L, 1);
+    lua_pushnil(L), lua_setfield(L, 2, "moment_in");
+    std::string line, path;
+    if (const char* file = getenv("WB_LIVES_FILE"); file && *file) path = file;
+    else if (const char* home = getenv("HOME")) path = std::string(home) + "/.local/state/wb/lives.jsonl";
+    bool ok = to_json(L, 2, 0, &line) && !path.empty();
+    line += '\n';
+    // One write to a file opened for appending: lines of many programs do not mix.
+    int fd = ok ? ::open(path.c_str(), O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0600) : -1;
+    ok = fd >= 0 && ::write(fd, line.data(), line.size()) == static_cast<ssize_t>(line.size());
+    if (fd >= 0) ::close(fd);
+    lua_pushboolean(L, ok);
+    return 1;
+  }
+  static int l_watched(lua_State* L) {   // wb.watched(): how many have our picture open (a camera, a recorder), or nil for none.
+    const BookView* book = self(L)->context_.book;
+    size_t n = book && book->watchers ? book->watchers() : 0;
+    if (!n) return 0;
+    lua_pushnumber(L, static_cast<double>(n));
+    return 1;
+  }
   static int l_played(lua_State* L) {   // wb.played(): seconds played in all, and at this level; nothing until known.
     const BookView* book = self(L)->context_.book;
     uint32_t total = 0, level = 0;
@@ -1562,18 +1720,33 @@ class LuaBrain final : public Brain {
   // (putting an item afterwards withdraws both acceptances); wb.trade_cancel(). Each returns true
   // when sent. wb.trade_last() -> how the last trade ended: "complete", "cancelled", "too far",
   // "busy", "wrong faction", or the server's status number; nil before any.
-  // wb.items(): everything we hold, worn first, as obs.items describes each, with no limit on
-  // how many (obs.items stops at 64).
+  // wb.items(): everything we hold, worn first, the same as obs.items (which stopped at 64
+  // until 26 December 2026).
+  // The list is new each time, the items in it are the same tables while nothing held has changed:
+  // making eighty of them anew each tick was a tenth of a resident's thinking.
   static int l_items(lua_State* L) {
-    const BookView* book = self(L)->context_.book;
+    LuaBrain* brain = self(L);
+    const BookView* book = brain->context_.book;
     if (!book || !book->all_items) return 0;
     std::vector<ObsItem> all = book->all_items();
-    lua_createtable(L, static_cast<int>(all.size()), 0);
-    int n = 0;
-    for (const ObsItem& it : all) {
-      push_item(L, it);
-      lua_rawseti(L, -2, ++n);
+    std::vector<uint32_t> also;   // What push_item adds from elsewhere: the enchantment, and whether the name is known.
+    also.reserve(all.size() * 2);
+    for (const ObsItem& it : all)
+      also.push_back(book->enchant_of ? book->enchant_of(it.guid) : 0), also.push_back(Names::get().item(it.entry) != nullptr);
+    const size_t bytes = all.size() * sizeof(ObsItem);
+    const bool same = all.size() == brain->items_.size() && also == brain->items_also_ &&
+                      (!bytes || memcmp(all.data(), brain->items_.data(), bytes) == 0);
+    lua_getfield(L, LUA_REGISTRYINDEX, "wb.items");
+    if (!same || !lua_istable(L, -1)) {
+      lua_pop(L, 1);
+      lua_createtable(L, static_cast<int>(all.size()), 0);
+      int n = 0;
+      for (const ObsItem& it : all) push_item(L, it, book), lua_rawseti(L, -2, ++n);
+      lua_pushvalue(L, -1), lua_setfield(L, LUA_REGISTRYINDEX, "wb.items");
+      brain->items_ = all, brain->items_also_ = std::move(also);
     }
+    lua_createtable(L, static_cast<int>(all.size()), 0);
+    for (int i = 1; i <= static_cast<int>(all.size()); ++i) lua_rawgeti(L, -2, i), lua_rawseti(L, -2, i);
     return 1;
   }
   static int l_trade(lua_State* L) {
@@ -1590,18 +1763,22 @@ class LuaBrain final : public Brain {
     lua_pushboolean(L, they), lua_setfield(L, -2, "they_accepted");
     lua_pushboolean(L, we), lua_setfield(L, -2, "we_accepted");
     // While the window is open: what each side shows, as the server last sent it. their_gold and
-    // our_gold are copper; their_items and our_items are { {entry=, count=, slot=}, ... }.
+    // our_gold are copper; their_spell and our_spell what each will cast on the other's not-traded
+    // item (0 for none); their_items and our_items are { {entry=, count=, slot=, enchant=}, ... },
+    // slot 6 the one not traded, enchant the permanent enchantment's id or 0.
     for (int side = 0; stage == 3 && book->trade_side && side < 2; ++side) {
-      uint32_t gold = 0, entry[7] = {}, count[7] = {};
-      if (!book->trade_side(side, &gold, entry, count)) break;
-      lua_pushnumber(L, gold), lua_setfield(L, -2, side ? "their_gold" : "our_gold");
+      BookView::TradeSide t;
+      if (!book->trade_side(side, &t)) break;
+      lua_pushnumber(L, t.gold), lua_setfield(L, -2, side ? "their_gold" : "our_gold");
+      lua_pushnumber(L, t.spell), lua_setfield(L, -2, side ? "their_spell" : "our_spell");
       lua_newtable(L);
       int n = 0;
       for (int i = 0; i < 7; ++i) {
-        if (!entry[i]) continue;
+        if (!t.entry[i]) continue;
         lua_newtable(L);
-        lua_pushnumber(L, entry[i]), lua_setfield(L, -2, "entry");
-        lua_pushnumber(L, count[i]), lua_setfield(L, -2, "count");
+        lua_pushnumber(L, t.entry[i]), lua_setfield(L, -2, "entry");
+        lua_pushnumber(L, t.count[i]), lua_setfield(L, -2, "count");
+        lua_pushnumber(L, t.enchant[i]), lua_setfield(L, -2, "enchant");
         lua_pushnumber(L, i), lua_setfield(L, -2, "slot");
         lua_rawseti(L, -2, ++n);
       }
@@ -1626,6 +1803,22 @@ class LuaBrain final : public Brain {
     const BookView* book = self(L)->context_.book;
     lua_pushboolean(L, book && book->trade_do && book->trade_do(verb, arg));
     return 1;
+  }
+  // wb.trade_show(item guid or id): one item of ours, worn or in a bag, into the slot that is not
+  // traded, for the other side to enchant. It does not count towards the six.
+  static int l_trade_show(lua_State* L) {
+    return trade_do(L, 6, lua_type(L, 1) == LUA_TNUMBER ? static_cast<uint64_t>(lua_tonumber(L, 1)) : check_guid(L, 1));
+  }
+  // wb.cast_trade(spell [, tag]): cast on the item in the other side's not-traded slot; answers as
+  // wb.cast does. The server only notes it (our_spell and their_spell of wb.trade()) and casts once
+  // both have accepted, so the press itself may stay unanswered and end as "unknown".
+  static int l_cast_trade(lua_State* L) {
+    Action a{};
+    a.kind = kCast;
+    a.flags = kActionTradeTarget;
+    a.spell = static_cast<uint32_t>(luaL_checknumber(L, 1));
+    a.tag = static_cast<uint32_t>(luaL_optnumber(L, 2, 0));
+    return finish(L, a);
   }
   static int l_trade_ask(lua_State* L) { return trade_do(L, 0, check_guid(L, 1)); }
   static int l_trade_agree(lua_State* L) { return trade_do(L, 1, 0); }
@@ -2692,6 +2885,13 @@ class LuaBrain final : public Brain {
     // how most class quests teach). All 0 or absent when the quest has none.
     set(L, "min_level", static_cast<double>(info->min_level));
     set(L, "sort", static_cast<double>(info->sort));
+    // type: the number the quest log's word stands for (1 group, 81 dungeon ...), kind: "group",
+    // "dungeon", "raid", "pvp" or "heroic", absent for any other; players: how many it suggests, 0 if it does not say.
+    set(L, "type", static_cast<double>(info->type));
+    set(L, "players", static_cast<double>(info->players));
+    const char* kind = info->type == 1 ? "group" : info->type == 81 ? "dungeon" : info->type == 62 ? "raid"
+                     : info->type == 41 ? "pvp" : info->type == 85 ? "heroic" : nullptr;
+    if (kind) set(L, "kind", kind);
     if (const char* cls = quest_sort_class(info->sort)) set(L, "class", cls);
     set(L, "next", static_cast<double>(info->next_in_chain));
     set(L, "reward_spell", static_cast<double>(info->reward_spell));
@@ -3183,10 +3383,10 @@ class LuaBrain final : public Brain {
         {"auction_sell", l_auction_sell}, {"auction_bid", l_auction_bid}, {"auction_mine", l_auction_mine},
         {"auction_bids", l_auction_bids}, {"auction_cancel", l_auction_cancel}, {"auction_hello", l_auction_hello},
         {"auction_notices", l_auction_notices}, {"home", l_home}, {"transports", l_transports}, {"board", l_board},
-        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"friendly", l_friendly}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"bobber", l_bobber}, {"show", l_show}, {"watched", l_watched}, {"life_event", l_life_event}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"friendly", l_friendly}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"casts", l_casts}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
-        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"trade_gold", l_trade_gold}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"heard", l_heard}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"flying", l_flying}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
+        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"trade_gold", l_trade_gold}, {"trade_show", l_trade_show}, {"cast_trade", l_cast_trade}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"heard", l_heard}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"flying", l_flying}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"ground_levels", l_ground_levels}, {"tameable", l_tameable}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     fns_.clear(), fn_names_.clear();
@@ -3224,6 +3424,9 @@ class LuaBrain final : public Brain {
   size_t used_ = 0;
   uint32_t revision_ = 0, tell_seq_ = 0;
   static constexpr int kKeptBytes = 256 * 1024;
+  std::string kept_compiled_, shared_compiled_;   // The texts the compiled copies in the registry stand for.
+  std::vector<ObsItem> items_;             // What wb.items last showed; its tables are in the registry.
+  std::vector<uint32_t> items_also_;
   std::string kept_text_;
   bool kept_dirty_ = false;
   std::chrono::steady_clock::time_point kept_written_{};

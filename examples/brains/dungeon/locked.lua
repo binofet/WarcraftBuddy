@@ -8,6 +8,8 @@ return {
   [74447] = { map = 47, lock = 23, name = "Large Iron Bound Chest", pick = 25 },
   [75295] = { map = 33, lock = 5, name = "Large Iron Bound Chest", pick = 1 },
   [90858] = { map = 90, lock = 92, name = "Workshop Door", items = { 6893 }, pick = 150 },
+  [124371] = { map = 70, lock = 359, name = "Keystone", items = { 7733 } },
+  [131978] = { map = 70, lock = 61, name = "Large Mithril Bound Chest", pick = 175 },
   [142477] = { map = 90, lock = 479, name = "Thermaplugg's Safe", items = { 9299 } },
   [153469] = { map = 229, lock = 600, name = "Large Mithril Bound Chest", pick = 275 },
   [161460] = { map = 230, lock = 680, name = "The Shadowforge Lock", items = { 11000 }, pick = 250 },

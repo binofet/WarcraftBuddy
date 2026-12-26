@@ -295,7 +295,7 @@ do
   local LONE = { { guid = "crab", entry = 1, level = 24, x = 0, y = 20 } }
   local class, o, pressed, moved = world84(function(t) return t > 2000 and LONE or {} end)
   local before
-  for t = 1, 3000 do class.rest(o(t)) if t == 2000 then before = #pressed end end
+  for t = 1, 3000 do class[t > 2000 and "pet_errand" or "rest"](o(t)) if t == 2000 then before = #pressed end end
   local all = table.concat(pressed, ", ")
   local log = table.concat(moved, " | ")
   local after = table.concat(pressed, ", ", before + 1)
@@ -313,7 +313,7 @@ do
   local class, o, pressed, moved = world84({ { guid = "far", entry = 1, level = 25, x = 120, y = 0 }, { guid = "low", entry = 1, level = 20, x = 0, y = 15 } },
                                           function() return { points = {}, length = 125, partial = false } end)
   memory.no_pet, memory.no_call, memory.petless = true, true, 1
-  for t = 2, 20 do class.rest(o(t)) end
+  for t = 2, 20 do class.pet_errand(o(t)) end
   local mv = table.concat(moved, ",")
   expect(mv:find("approach far", 1, true) ~= nil and not table.concat(pressed, ","):find("on low", 1, true),
          "a lone beast 120 yards off, reachable: gone to; one seven levels below: not taken", mv .. " / " .. table.concat(pressed, ","))
@@ -322,7 +322,7 @@ do
   -- Level 40, only a level 3 boar near: tamed (a poor pet beats none).
   local class, o, pressed, moved = world84({ { guid = "boar", entry = 1, level = 3, x = 15, y = 0 } })
   memory.no_pet, memory.no_call, memory.petless = true, true, 1
-  for t = 2, 20 do local ob = o(t) ob.level = 40 class.rest(ob) end
+  for t = 2, 20 do local ob = o(t) ob.level = 40 class.pet_errand(ob) end
   expect(table.concat(pressed, ","):find("Tame Beast on boar", 1, true) ~= nil and not table.concat(moved, ","):find("move", 1, true),
          "level 40, only a level 3 boar near: tamed, no walk to the starting zones", table.concat(pressed, ",") .. " / " .. table.concat(moved, ","))
 end
@@ -331,7 +331,7 @@ do
   local class, o, pressed, moved = world84({ { guid = "far", entry = 1, level = 25, x = 100, y = 0 } }, function() return nil, "planning" end)
   memory.no_pet, memory.no_call, memory.petless = true, true, 1
   wb.spawns = function() return { { x = 300, y = 0, z = 0, distance = 300 } } end
-  for t = 2, 20 do class.rest(o(t)) end
+  for t = 2, 20 do class.pet_errand(o(t)) end
   expect(#moved == 0 and #pressed == 0, "the way to a beast still planning: waits, no walk elsewhere", table.concat(moved, ",") .. " / " .. table.concat(pressed, ","))
 end
 do
@@ -339,7 +339,7 @@ do
   local class, o, pressed, moved = world84({ { guid = "ledge", entry = 1, level = 25, x = 80, y = 0 } },
                                           function() return { points = {}, length = 60, partial = true } end)
   memory.no_pet, memory.no_call, memory.petless = true, true, 1
-  for t = 2, 20 do class.rest(o(t)) end
+  for t = 2, 20 do class.pet_errand(o(t)) end
   expect(not table.concat(moved, ","):find("approach ledge", 1, true) and memory.tame_skip and memory.tame_skip.ledge,
          "a beast with no whole way to it: left alone", table.concat(moved, ","))
 end
@@ -347,13 +347,13 @@ do
   -- No beast in sight, at a dungeon's door: where tameable beasts stand, from
   -- the spawn data, within 250 yards on foot. The nearest of our level or up
   -- to five below; a place past a wall or too long a way round is set aside.
-  local function far(places, path, level)
+  local function far(places, path, level, ask)
     local class, o, pressed, moved = world84({}, path)
     memory.no_pet, memory.no_call, memory.petless = true, true, 1
     local went, asked = {}, 0
     wb.tameable = function(yards, max) asked = asked + 1 return type(places) == "function" and places() or places end
     wb.move_to = function(x, y) went[#went + 1] = x .. " " .. y end
-    for t = 2, 400 do local ob = o(t) ob.level = level or 30 class.rest(ob) end
+    for t = 2, 400 do local ob = o(t) ob.level = level or 30 class[ask or "pet_errand"](ob) end
     return went, asked, pressed
   end
   local whole = function(x) return { points = {}, length = math.abs(x) + 10, partial = false } end
@@ -362,6 +362,20 @@ do
                             { entry = 1, x = -60, y = 0, z = 0, distance = 60, level = 33, min_level = 32 } }, whole)
   expect(went[1] == "0 180", "no beast in sight: the place of beasts within five levels, past a nearer low one and a higher one", went[1])
   expect(#went >= 2 and #went <= 5 and asked <= 6, "asked and walked once in twenty seconds, not every tick", #went .. " / " .. asked)
+  -- The upkeep between fights never sets off there: only the errand does, which
+  -- a policy asks for (Sevsyn and Paxsyn, home from a dungeon, 26 Dec 04:00:42
+  -- and 04:04:06: off alone to beasts 206 and 208 yards away).
+  local idle, looked = far({ { entry = 1, x = 0, y = 180, z = 0, distance = 180, level = 28, min_level = 27 } }, whole, nil, "rest")
+  expect(#idle == 0 and looked == 0, "the upkeep between fights: no walk to far beasts, nor a look for them", #idle .. " / " .. looked)
+  -- Nor at one in sight (Uther, 26 Dec: four hunters leaving a raid on the road).
+  do
+    local class, o, pressed, moved = world84({ { guid = "crab", entry = 1, level = 26, x = 20, y = 0 } }, whole)
+    memory.no_pet, memory.no_call, memory.petless = true, true, 1
+    for t = 2, 200 do class.rest(o(t)) end
+    expect(#pressed == 0 and #moved == 0, "the upkeep, a beast in sight: neither tamed nor walked to", table.concat(pressed, ",") .. " / " .. table.concat(moved, ","))
+    for t = 201, 210 do class.pet_errand(o(t)) end
+    expect(table.concat(pressed, ","):find("Tame Beast on crab", 1, true) ~= nil, "the errand asked for: tamed", table.concat(pressed, ","))
+  end
   -- Asked whether it is busy getting a pet (a party's door, a quiet moment):
   -- yes while there is a beast to walk to, no with none near.
   local function busy(places)
@@ -396,7 +410,7 @@ do
     wb.tameable = function() return places end
     wb.move_to = function() end
     wb.log = function(t) if t:find("nothing to tame in sight", 1, true) then n = n + 1 end end
-    for t = 2, 400 do class.rest(o(t)) end
+    for t = 2, 400 do class.pet_errand(o(t)) end
     return n
   end
   expect(told({}) == 1, "no beasts near at all: said once", told({}))
@@ -411,7 +425,7 @@ do
   local n = 0
   wb.tameable = function() return { { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 28, min_level = 27 } } end
   wb.move_to = function() n = n + 1 end
-  for t = 2, 40 do local ob = o(t) ob.level = 30 class.rest(ob) end
+  for t = 2, 40 do local ob = o(t) ob.level = 30 class.pet_errand(ob) end
   expect(n == 1, "a memory of another shape for the places set aside: walks, no error", n)
 end
 do
@@ -498,12 +512,31 @@ for _, k in ipairs({ { "dungeon", false }, { "raid", false }, { "world", true },
     for t = 2, 60 do
       local ob = o(t) ob.map = 543
       if not sight then ob.units = {} end
-      class.rest(ob)
+      class.pet_errand(ob)
     end
     local did = #pressed + #moved + walks > 0
     expect(did == k[2], tostring(k[1]) .. (sight and ", a beast in sight: " or ", beasts by the spawn data: ") .. (k[2] and "goes for it" or "left alone"),
            table.concat(pressed, ", ") .. " | " .. table.concat(moved, ", ") .. " | " .. walks)
   end
+end
+-- A beast that attacks on sight is tamed from outside its notice (some twenty
+-- yards at our level): never sent nearer than that, and pressed from there.
+do
+  local class, o, pressed = world(false)
+  memory.no_pet, memory.no_call, memory.petless = true, true, 1
+  local stop
+  wb.approach = function(_, d) stop = d end
+  local ob = o(2)
+  local beast
+  for _, u in ipairs(ob.units) do if u.guid == "lone" then beast = u end end
+  ob.units = { beast }
+  beast.x, beast.y, beast.z, beast.distance = 40, 0, 0, 40
+  class.pet_errand(ob)
+  expect(stop and stop > 20 and stop < 28, "the walk to a beast ends outside its notice, inside Tame Beast's reach", stop)
+  ob = o(40) ob.units = { beast }
+  beast.x, beast.distance = 26, 26
+  class.pet_errand(ob)
+  expect(table.concat(pressed, ","):find("Tame Beast", 1, true), "at 26 yards: Tame Beast is pressed", table.concat(pressed, ","))
 end
 -- A hunter made at its level, the level 10 quests never done: no Tame Beast.
 -- It holds nobody up, and says so once.

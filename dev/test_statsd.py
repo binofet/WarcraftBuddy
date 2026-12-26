@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks of tools/statsd.py on a small made-up log folder: dating across midnight, raid boss fights, the economy lines.
 Run: python3 -B dev/test_statsd.py"""
-import json, os, sys, tempfile, time
+import sqlite3, json, os, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 import statsd
@@ -118,6 +118,8 @@ def main():
             {'instance': 'Cave', 'grp': 'dga', 'start': 5000, 'end': 6000, 'dead': 0, 'stats': {},
              'fights': [[5300, 40.0, '', 0, 0, 0.9]], 'bosses': [[5338, 'Big One']]},
             {'instance': 'Cave', 'grp': 'dga', 'start': 7000, 'dead': 0, 'fights': [[7100, 10.0, '', 0, 0, 1.0]], 'bosses': []}]
+    a, b = statsd.dungeon_summary([dict(runs[0], bosses=[[1, 'X'], [2, 'Y']], end=runs[0]['start'] + 900, stats={'seconds': 900}), dict(runs[0], bosses=[[1, 'X']], end=runs[0]['start'] + 60, stats={'seconds': 60})])
+    assert a[0]['best_s'] == 900 and a[0]['median_s'] == 480, a     # the short one missed a boss
     a, b = statsd.dungeon_summary(runs)
     assert len(a) == 1 and (a[0]['runs'], a[0]['ended'], a[0]['median_s'], a[0]['best_s'], a[0]['wipes'], a[0]['deaths_per_run']) == (3, 2, 1400.0, 1000, 1, 1.0), a
     assert len(b) == 1 and (b[0]['boss'], b[0]['kills'], b[0]['pull_median'], b[0]['pull_best'], b[0]['into_median'], b[0]['deaths']) == ('Big One', 2, 50.0, 40.0, 450.0, 1), b
@@ -151,7 +153,52 @@ def main():
     assert (ga['dungeon'], ga['status'], ga['note'], ga['runs'], ga['mastered_at']) == ('Gamma', 'not tried', 'next', 0, None), ga
     half = statsd.mastery([run('dgh', 'Alpha', 1000, 900, ['One'])], inst, {})
     assert (half[0]['status'], half[0]['most'], half[0]['clean'], half[0]['best_s']) == ('in progress', 1, 0, None), half
+    # a row that leaves somebody out for a side: a clean run of all its stops is no full clear for that side
+    open(lua, 'a').write('M.instances.cc = {\n  name = "Delta", map = 3,\n  without = { alliance = "Last", horde = "Last and Baelog\'s three" },   -- not yet\n  stops = {\n    { boss = 5, name = "Five", x = 0 },\n  },\n}\n'
+                         'M.instances.dd = {\n  name = "Epsilon", map = 4,\n  without = { horde = "Six" },\n  stops = {\n    { boss = 7, name = "Seven", x = 0 },\n  },\n}\n')
+    part = statsd.load_instances([lua])
+    assert 'without' not in part['aa'] and part['cc']['without'] == {'alliance': 'Last', 'horde': "Last and Baelog's three"}, part
+    got = lambda runs, hand={}: [(d['status'], d['note'], d['mastered_at'], d['best_s'], d['clean']) for d in statsd.mastery(runs, part, hand)]
+    assert got([run('dg4h', 'Delta', 1000, 900, ['Five'], deaths=1)]) == [('in progress', None, None, None, 0)]
+    assert got([run('dga', 'Delta', 1000, 900, ['Five'])], {'rows': [{'dungeon': 'Delta', 'note': 'kept'}]}) == [('in progress', 'all but Last; kept', None, None, 0)]
+    assert got([run('dga', 'Delta', 1000, 900, ['Five']), run('dg4h', 'Delta', 3000, 900, ['Five'])]) == [('in progress', "all but Last (Alliance); all but Last and Baelog's three (Horde)", None, None, 0)]
+    assert got([run('dg4h', 'Epsilon', 1000, 900, ['Seven'])]) == [('in progress', 'all but Six', None, None, 0)]
+    assert got([run('dg4h', 'Epsilon', 1000, 900, ['Seven']), run('dga', 'Epsilon', 3000, 800, ['Seven'])]) == [('mastered', None, 3800, 800, 1)]
+    # a boss added to the row later: the older clean run is no full clear, and the note names him, unless the hand-kept file has the kill
+    part['ee'] = {'name': 'Zeta', 'levels': None, 'bosses': ['A', 'B', 'C', 'D', 'E'], 'rare': []}
+    old = [run('dga', 'Zeta', 1000, 900, ['A', 'B', 'D', 'E']), run('dga', 'Zeta', 3000, 900, ['A', 'B', 'D'])]
+    assert got(old) == [('in progress', 'all but C', None, None, 0)] and got(old[1:]) == [('in progress', 'all but C and E', None, None, 0)], (got(old), got(old[1:]))
+    assert got([run('dga', 'Zeta', 1000, 900, ['A'])]) == [('in progress', None, None, None, 0)]
+    kill = {'seen': [{'dungeon': 'Zeta', 'group': 'dga', 'ended': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(1900)), 'boss': 'C'}]}
+    assert got(old, kill) == [('mastered', None, 1900, 900, 1)], got(old, kill)
+    part['ee']['without'] = {'alliance': 'F and G'}
+    assert got(old) == [('in progress', 'all but C, F and G', None, None, 0)] and got(old, kill) == [('in progress', 'all but F and G', None, None, 0)], got(old)
+    # five of the raid count as a party does, a larger band does not; several run at once, so `seen` names the leader
+    five = lambda who, size, bosses: dict(run('raid', 'Zeta', 1000, 900, bosses), leader=who, size=size)
+    del part['ee']['without']; kill['seen'][0].update(group='raid', leader='Aa')
+    assert got([five('Aa', '5', ['A', 'B', 'D', 'E'])], kill) == [('mastered', None, 1900, 900, 1)] and got([five('Aa', '10', ['A', 'B', 'C', 'D', 'E'])]) == []
+    assert got([five('Bb', '5', ['A', 'B', 'D', 'E'])], kill) == [('in progress', 'all but C', None, None, 0)]
+    # the live feed: only a run that missed nobody is a clear
+    said = lambda r, row, hand={}: statsd.finished(r, row, hand)
+    assert said(five('Aa', '5', ['A', 'B', 'D', 'E']), part['ee']) == ('ended', 'finished Zeta: 4 of 5 bosses, 0 deaths')
+    assert said(five('Aa', '5', ['A', 'B', 'D', 'E']), part['ee'], kill) == ('clear', 'finished Zeta: all 5 bosses, 0 deaths')
+    assert said(run('dga', 'Zeta', 1, 9, list('ABCDE')), dict(part['ee'], without={'alliance': 'F'})) == ('ended', 'finished Zeta: 5 bosses, without F, 0 deaths')
+    assert said(run('dga', 'New', 1, 9, ['A'], deaths=2), None) == ('ended', 'finished New: 1 boss, 2 deaths')
+    # a party sent home after its last boss has no end line: closed by hand it counts, untimed, and only if nobody died
+    sent = lambda dead=0: dict(run('raid', 'Zeta', 1000, 900, list('ABCDE'), end=False), leader='Cc', size='5', dead=dead, fights=[[1000, 5, '', 0, dead, 1]])
+    shut = {'closed': [{'dungeon': 'Zeta', 'group': 'raid', 'leader': 'Cc', 'started': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(1000))}]}
+    assert 'end' not in sent() or not sent()['end'], sent()
+    assert got(statsd.close_by_hand([sent()], shut)) == [('mastered', None, 1009, None, 1)], got(statsd.close_by_hand([sent()], shut))
+    assert got(statsd.close_by_hand([sent(1)], shut))[0][0] == 'in progress' and got(statsd.close_by_hand([sent()], {}))[0][0] == 'in progress'
+    assert statsd.dungeon_summary(statsd.close_by_hand([sent()], shut))[0][0]['best_s'] is None
+    # a run whose start line was lost in a client restart: its bosses go with it, not with the unfinished one before
+    lost = statsd.Collector.__new__(statsd.Collector); lost.companions = set(); lost.db = sqlite3.connect(':memory:')
+    lost.db.execute('create table ev(src, grp, leader, ts, clock, kind, n, name, kv)')
+    for ts, kind, name, kv in [(1000, 'run_start', 'dm', {'size': '5'}), (1500, 'boss_down', 'A', {}), (5000, 'boss_down', 'A', {}), (6000, 'boss_down', 'B', {}), (7000, 'run_end', 'dm', {'seconds': '3000', 'bosses': '2'})]:
+        lost.db.execute('insert into ev values(?,?,?,?,?,?,?,?,?)', ('dg', 'dga', 'Aa', ts, ts, kind, 1, name, json.dumps(kv)))
+    assert [(r['start'], r.get('end'), [b for _, b in r['bosses']]) for r in lost.runs('dg')] == [(1000, None, ['A']), (4000, 7000, ['A', 'B'])], lost.runs('dg')
     real = statsd.load_instances([statsd.HERE + '../examples/brains/dungeon/instances.lua'])
+    assert real['ulda']['without']['alliance'] == 'Ironaya', real['ulda']
     assert real['smgy']['bosses'] == ['Interrogator Vishas', 'Bloodmage Thalnos'] and len(real['smgy']['rare']) == 3 and len(real['sfk']['bosses']) == 8 and real['rfc']['name'] == 'Ragefire Chasm', real['smgy']
     # a processor figure below zero or above the machine's threads is no sample: a counter that started again
     statsd.THREADS = 64   # the checks must not depend on the machine they run on (a CI runner has four)
@@ -164,6 +211,9 @@ def main():
     got = [(x[2], x[8]) for x in json.load(open(tmp + '/data/site/data/history.json'))['samples'] if t9 <= x[0] < t9 + 240]
     assert got == [(24.0, 3.5), (None, 3.6), (25.0, None), (None, 3.7)], got
     lv = json.load(open(tmp + '/data/site/data/live.json'))
+    assert not any('seen by' in t[3] for t in lv['ticker']), lv['ticker']
+    ends = [r['end'] for r in c.dungeon_runs() if r.get('end') and r['bosses']]
+    assert ends and lv['last_run'][0] == max(ends) and lv['last_run'][1] in ('clear', 'ended') and 'finished' in lv['last_run'][3], (lv['last_run'], ends)
     assert lv['cpu'] == 25.0 and lv['srv_cpu'] is None, (lv['cpu'], lv['srv_cpu'])
     print('statsd: all checks pass')
 

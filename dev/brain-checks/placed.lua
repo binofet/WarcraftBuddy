@@ -121,7 +121,7 @@ do
     { "a trip to the inn", function() memory.inn_go = { run = 1, since = 1 } end },
     { "a door walk found whole", function() memory.far_ask = { key = "x", since = 1, way = "whole" } end },
     { "a shop round's far way", function() memory.shop_far = { map = 1, x = OLD.x, y = OLD.y, since = 1, way = "whole" } end },
-    { "a hearthstone begun", function() memory.stone = { since = 1, map = 1, x = OLD.x, y = OLD.y, n = 1, at = 1 } end },
+    { "a hearthstone begun", function() memory.home_by = { since = 1, map = 1, x = OLD.x, y = OLD.y, n = 1, at = 1 } end },
     { "a retreat", function() memory.retreat = true memory.anchor = { x = OLD.x, y = OLD.y, z = OLD.z } end },
     { "a going", function() memory.going, memory.gone = OLD.x, 1 end },
   }

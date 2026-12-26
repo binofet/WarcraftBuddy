@@ -17,6 +17,7 @@
 --   supply.hand(obs)              -- every tick, BEFORE any other answer to a trade (camp.hand, water.hand):
 --                                 -- true while a sale by hand of ours is under way, false for any other trade
 --
+--   supply.stock_up(obs, wants, go)   -- before a dungeon run: parcels, an order, a vendor, the auction house (stock_up.lua)
 --   supply.open(kind)             -- true while some of a kind is ordered, or bought at the auction house and on its way
 --
 -- The artisan (artisan.lua calls these):
@@ -47,17 +48,34 @@ local BATCH, RIPE = 5, 900           -- orders, or seconds since the first of th
 local LEAST = 100                   -- copper: a purse under this orders nothing
 local POSTAGE = 30                  -- copper the server takes for each thing sent
 local MAILBOX = 19                  -- a game object's type
-local BY_POST = { [0] = true, [1] = true }
+local BY_POST = { [0] = true, [1] = true, [530] = true }
 
 -- Mailboxes of the old world by entry (reference data): each stands in one place.
 local BOXES = { 32349, 142075, 142089, 142093, 142094, 142095, 142102, 142103, 142109, 142110, 142111, 142117, 142119, 143981, 143982,
   143983, 143984, 143985, 143986, 143987, 143988, 143989, 143990, 144011, 144112, 144125, 144126, 144127, 144128, 144129, 144130, 144131,
   153578, 153716, 157637, 163313, 163645, 164618, 164840, 171556, 171699, 171752, 173047, 173221, 176319, 176324, 176404, 177044, 178864,
-  179895, 179896, 188123, 195218, 195219 }
+  179895, 179896, 188123, 195218, 195219, 180451, 181236, 181639, 186230, 186629, 187260 }
+-- Those inside the capitals, for their own side only: whose ground a city is, wb.ground_levels does not say.
+-- Without them Dragor, flown to Undercity, tried for twenty minutes to walk out to a box elsewhere (25 Dec).
+local CITY = { alliance = { 195467, 195468, 195528, 195529, 195530, 195603, 195604, 195605, 195606, 195607, 195608, 195609, 195610, 195611,
+                            195612, 195613, 195614, 195615, 195616, 195617, 195618, 195619, 195620 },
+               horde = { 195554, 195555, 195556, 195557, 195558, 195559, 195560, 195561, 195562 } }
+-- Undercity's, for who is down there: a lift is the only way in or out, and we do not ride it yet.
+local DEEP_CITY = { 195624, 195625, 195626, 195627, 195628, 195629 }
+local function down_there(obs) return obs.map == 0 and (obs.z or 0) < -30 and (obs.x - 1600) ^ 2 + (obs.y - 240) ^ 2 < 500 ^ 2 end
+
+-- Map 530, Outland and the two isles: whose town each stands in, by its innkeeper and flight master in the reference data.
+-- Left out: the Aldor's and the Scryers' own, who turn on the friends of the other.
+local OUTLAND = {
+  both = { 183039, 183047, 184085, 184135, 184136, 184137, 184138, 184139, 184140, 185477 },
+  alliance = { 181380, 182939, 182948, 182949, 182950, 182955, 183038, 183040, 183042, 183856, 183857, 183858, 184147, 184652, 184944 },
+  horde = { 181381, 181883, 181980, 182356, 182357, 182359, 182360, 182361, 182362, 182363, 182364, 182365, 182391, 182567, 182946, 183037,
+            183167, 184148, 185472, 185473, 188132 } }
 
 -- What we deal in: what it gives, and from what level it is drunk.
 M.GOODS = {
   [118] = { "heal", 1 }, [858] = { "heal", 3 }, [929] = { "heal", 12 }, [1710] = { "heal", 21 }, [3928] = { "heal", 35 }, [13446] = { "heal", 45 },
+  [22829] = { "heal", 55 }, [22832] = { "mana", 55 },                         -- Super: none of ours brews them yet, a vendor or the auction house may have them
   [2455] = { "mana", 5 }, [3385] = { "mana", 14 }, [3827] = { "mana", 22 }, [6149] = { "mana", 31 }, [13443] = { "mana", 41 }, [13444] = { "mana", 49 },
 }
 
@@ -134,12 +152,24 @@ end
 local function nearest_box(obs, s, within)
   local best, least = nil, within
   s.shut = s.shut or {}
-  for _, entry in ipairs(BOXES) do
+  local function look(entry)
     for _, p in ipairs(wb.object_spawns and wb.object_spawns(entry, 1) or {}) do
       local key = obs.map .. ":" .. entry
       if p.distance <= least and not (s.shut[key] and obs.time < s.shut[key]) and fair_ground(obs, p) then best, least = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key }, p.distance end
     end
   end
+  local ours = obs.race and (ALLIANCE[obs.race] and "alliance" or "horde")
+  if ours == "horde" and down_there(obs) then
+    for _, entry in ipairs(DEEP_CITY) do look(entry) end
+    return best
+  end
+  if obs.map == 530 then
+    for _, entry in ipairs(OUTLAND.both) do look(entry) end
+    for _, entry in ipairs(ours and OUTLAND[ours] or {}) do look(entry) end
+    return best
+  end
+  for _, entry in ipairs(BOXES) do look(entry) end
+  for _, entry in ipairs(ours and CITY[ours] or {}) do look(entry) end
   return best
 end
 
@@ -205,14 +235,14 @@ local function look_round(obs, s)
 end
 
 -- The best thing of a kind we may drink that somebody has for sale.
-local function offer(obs, s, kind, most)
+local function offer(obs, s, kind, most, least)
   local best
   for _, one in ipairs(s.sellers and s.sellers.list or {}) do
     local name, shop = one.name, one.shop
     if math.abs(obs.time - (shop.at or 0)) < FRESH and string.lower(name) ~= string.lower(wb.name or "") then
       for _, g in ipairs(shop.goods or {}) do
         local what = M.GOODS[g.entry]
-        if what and what[1] == kind and what[2] <= obs.level and (g.lot or 1) * g.price <= most and
+        if what and what[1] == kind and what[2] <= obs.level and what[2] >= (least or 0) and (g.lot or 1) * g.price <= most and
            not (s.refused[name .. g.entry] and obs.time < s.refused[name .. g.entry]) and
            (not best or what[2] > best.level or what[2] == best.level and g.price < best.price) then
           best = { seller = name, entry = g.entry, price = g.price, stock = g.stock, lot = g.lot or 1, level = what[2] }
@@ -231,6 +261,58 @@ function M.stock(obs, kind)
   end
   return n
 end
+
+-- What counts against an offer: what we hold of its rank or better, or of the two best ranks our level can drink.
+-- Degmir, 34, held 18 Minor Mana (level 5) and so never ordered the Greater Mana on sale; the healer of the Horde's
+-- party ran dry in a boss fight (25 Dec).
+local function counted(obs, kind, rank)
+  local top, second = 0, 0
+  for _, g in pairs(M.GOODS) do
+    if g[1] == kind and g[2] <= obs.level then
+      if g[2] > top then top, second = g[2], top elseif g[2] > second and g[2] < top then second = g[2] end
+    end
+  end
+  local least, n = math.min(rank, second > 0 and second or top), 0
+  for _, i in ipairs(holdings(obs)) do
+    local g = M.GOODS[i.entry]
+    if g and g[1] == kind and g[2] <= obs.level and g[2] >= least then n = n + (i.count or 1) end
+  end
+  return n
+end
+
+-- Whether an order or a purchase of ours stands in the way of one more. One on its way for over an hour only stops
+-- an order for the same potion (`entry`; nil: any): three healers of the parties had each a parcel of Minor Mana nobody fetched,
+-- and ordered nothing for up to 24 hours (25 Dec).
+local function awaited(s, kind, entry)
+  for _, o in ipairs(s.orders) do
+    if o.kind == kind and not (o.stage == "sent" and now(s) - o.at >= HOUR and o.entry ~= entry) then return true end
+  end
+  for _, b in ipairs(s.bought) do
+    if b.kind == kind and now(s) >= b.at and now(s) - b.at < 24 * HOUR and not (now(s) - b.at >= HOUR and b.entry ~= entry) then return true end
+  end
+  return false
+end
+
+-- For stock_up.lua: the best ranks we can drink, best first, two of them or `n`; what we hold against a rank; whether one is on its way.
+function M.ranks(obs, kind, n)
+  local list = {}
+  for entry, g in pairs(M.GOODS) do if g[1] == kind and g[2] <= obs.level then list[#list + 1] = { entry = entry, level = g[2] } end end
+  table.sort(list, function(a, b) return a.level > b.level end)
+  while #list > (n or 2) do table.remove(list) end
+  return list
+end
+M.counted = counted
+-- One of those two on its way: ordered, or posted within the hour. An older parcel lies where we do not get to it.
+function M.awaited(obs, kind, n)
+  local s, ranks = store(), M.ranks(obs, kind, n)
+  local least = #ranks > 0 and ranks[#ranks].level or 0
+  local function fits(x) local g = M.GOODS[x.entry] return x.kind == kind and g ~= nil and g[2] >= least end
+  for _, o in ipairs(s.orders) do if fits(o) and (o.stage ~= "sent" or now(s) - o.at < HOUR) then return true end end
+  for _, b in ipairs(s.bought) do if fits(b) and now(s) >= b.at and now(s) - b.at < HOUR then return true end end
+  return false
+end
+-- A caster's potions before a dungeon run: see stock_up.lua.
+function M.stock_up(obs, wants, go) return include("stock_up").step(obs, wants, go) end
 
 local function place_text(p) return p and string.format(" %d %.1f %.1f %.1f", p.map, p.x, p.y, p.z) or "" end
 function M.waiting(obs)
@@ -306,16 +388,17 @@ function M.want(obs, wants)
   for _, kind in ipairs({ "mana", "heal" }) do
     local want = wants[kind] or 0
     if kind == "mana" and obs.power_type ~= 0 then want = 0 end
-    local open = false
-    if M.open(kind) then open = true end
-    if want > 0 and not open and M.stock(obs, kind) < want / 2 then
-      local money = obs.money or 0
-      if money < LEAST then return end
+    local money = obs.money or 0
+    if want > 0 and money < LEAST then return end
+    local under = wants.full and want or want / 2           -- full: filled up to the number, not only when half is gone
+    if want > 0 and counted(obs, kind, math.huge) < under and not awaited(s, kind) then
       look_round(obs, s)
       local most = math.floor(math.min(money * (wants.share or SHARE), money - (wants.keep or 0)))
-      local g = offer(obs, s, kind, most)
-      if g then
-        local n = math.min(want - M.stock(obs, kind), g.stock, math.floor(most / g.price))
+      local ranks = wants.fit and M.ranks(obs, kind, tonumber(wants.fit))   -- fit: none below our two best, or as many as it says
+      local g = offer(obs, s, kind, most, ranks and #ranks > 0 and ranks[#ranks].level or nil)
+      local have = g and counted(obs, kind, g.level) or 0
+      if g and have < under and not awaited(s, kind, g.entry) then
+        local n = math.min(want - have, g.stock, math.floor(most / g.price))
         n = math.max(n, g.lot)
         s.orders[#s.orders + 1] = { kind = kind, entry = g.entry, count = n, price = g.price, seller = string.lower(g.seller), at = obs.time, stage = "asked", meet = wants.meet and true or nil }
         keep(s)
@@ -391,7 +474,7 @@ local function walk(obs, place, within)
   return travel.to(obs, place, within)
 end
 
-function M.collect(obs, within)
+function M.collect(obs, within, go)
   local s = store()
   s.now = obs.time
   if obs.in_combat or obs.dead or obs.ghost or not BY_POST[obs.map] or visiting(obs, s.purchase, 300) then return false end   -- the answer awaited may be the auction house's
@@ -421,7 +504,7 @@ function M.collect(obs, within)
       return false
     end
   end
-  local box = to_box(obs, s, within or 600, walk)
+  local box = to_box(obs, s, within or 600, go or walk)
   if box == true then return true end
   if not box then s.look_again = obs.time + 120 return false end
   local stage, p, e = answered(obs, s)
@@ -488,11 +571,13 @@ local function stacks(obs, entry, count, most)
   return guids, n
 end
 
--- The same, with a stack cut to make the count exact: nil while the cut is awaited.
+-- The same, with a stack cut to make the count exact: nil while the cut is awaited. Three tries for one order, not
+-- for good: they were counted across orders, cuts that worked too, so after three of one size every later order of
+-- that size was refused with the stock in the bags (Sornus, nine orders in an hour, ten potions held, 25 Dec).
 local function exact(obs, s, entry, count, most)
   local guids, n = stacks(obs, entry, count, most)
   local cut = s.cut
-  if cut and (cut.entry ~= entry or cut.count ~= count) then cut = nil end
+  if cut and (n == count or cut.entry ~= entry or cut.count ~= count or obs.time < cut.at or obs.time - cut.at > 60) then s.cut, cut = nil, nil end
   if n == count or not wb.split or (obs.free_slots or 0) < 1 or #guids >= (most or 12) or cut and cut.tries >= 3 then return guids, n end
   if cut and obs.time >= cut.at and obs.time - cut.at < 2 then return nil end
   local used = {}
@@ -505,6 +590,14 @@ local function exact(obs, s, entry, count, most)
     end
   end
   return guids, n
+end
+
+-- The price list on the board, without what is sold out; nothing left to sell: taken down.
+local function hang(s)
+  if not wb.post or not s.side then return end          -- side: missing in a store from before 25 Dec, until the next list
+  local goods = {}
+  for _, g in ipairs(s.goods or {}) do if g.stock >= (wb.split and 1 or g.lot or 1) then if wb.split then g.lot = math.min(g.lot or 1, g.stock) end goods[#goods + 1] = g end end
+  if #goods > 0 then wb.post(BOARD, { side = s.side, at = s.hung, goods = goods }) else wb.post(BOARD, nil) end
 end
 
 function M.shop(obs, a)
@@ -527,9 +620,9 @@ function M.shop(obs, a)
     end
   end
   s.goods = goods
-  if not wb.post then return end
-  -- The time in steps, so an unchanged list is written once in five minutes; nothing to sell: taken down.
-  if #goods > 0 then wb.post(BOARD, { side = side(obs), at = math.floor(obs.time / 300) * 300, goods = goods }) else wb.post(BOARD, nil) end
+  -- The time in steps, so an unchanged list is written once in five minutes.
+  s.side, s.hung = side(obs), math.floor(obs.time / 300) * 300
+  hang(s)
 end
 
 -- No longer selling: the list is taken down and orders are refused.
@@ -555,6 +648,8 @@ local function take_order(s, peer, entry, count, most, guid, place)
   if good.price > most then return no("the price has risen") end
   s.jobs[#s.jobs + 1] = { to = peer, entry = entry, count = n, price = good.price, at = now(s), guid = guid, place = place }
   good.stock, s.listed = good.stock - n, nil
+  -- At once, not when we next work: Muggor's list kept two potions up after its hour, and nine more ordered them (25 Dec).
+  hang(s)
   keep(s)
   wb.tell(peer, string.format("supply:yes %d %d %s", entry, n, s.me or ""))
   wb.log(string.format("supply: order from %s: %d %s at %dc each", peer, n, name_of(entry), good.price))

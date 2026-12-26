@@ -328,6 +328,9 @@ function M.fight(c)
   if me.stun or me.lost then
     return c.cast("Every Man for Himself", nil, NOW) or c.cast("Will of the Forsaken", nil, NOW)
   end
+  -- Loaded in a fight too: a hunter who never rests carried a thousand arrows and shot none (Alterac,
+  -- 25 Dec 20:33). It costs no turn.
+  ammo(c)
   -- A stronger player on us: Deterrence before half health, not at 30%.
   if stronger(c, e) and c.hp < 0.5 and c.cast("Deterrence", nil, NOW) then return true end
   if c.hp >= 0.3 and c.stepping() then return true end   -- a step away runs to its end (below 30%, Deterrence first)

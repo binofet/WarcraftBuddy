@@ -1,4 +1,5 @@
 // Offline checks for the pieces that must be bit-exact. No server needed.
+#include <fstream>
 #include <ctime>
 #include <filesystem>
 
@@ -283,6 +284,32 @@ static void test_loop_and_resolver() {
   CHECK(!closed_reason.empty() && !stream.is_open());
 }
 
+// Repeating timers keep their own phase, also when one long callback makes
+// several due at once; a turn missed altogether is not made up for.
+static void test_repeating_timers_stay_apart() {
+  Loop loop;
+  std::vector<uint64_t> a, b;
+  bool slept = false;
+  uint64_t start = Loop::clock_ms();
+  loop.after(20, [&] {
+    a.push_back(Loop::clock_ms() - start);
+    if (!slept) slept = true, usleep(130 * 1000);   // Both come due meanwhile, twice over.
+  }, 60);
+  loop.after(50, [&] { b.push_back(Loop::clock_ms() - start); }, 60);
+  loop.after(600, [&] { loop.stop(); });
+  loop.run();
+  CHECK(a.size() >= 7 && a.size() <= 10 && b.size() >= 7 && b.size() <= 10);
+  // 30 ms apart in every later round: at least half of that on a busy machine, most of the time.
+  int apart = 0, rounds = 0;
+  for (uint64_t x : a) {
+    if (x < 200) continue;
+    uint64_t nearest = 1000;
+    for (uint64_t y : b) nearest = std::min(nearest, x > y ? x - y : y - x);
+    ++rounds, apart += nearest >= 15;
+  }
+  CHECK(rounds >= 4 && apart * 2 > rounds);
+}
+
 // A flight that begins while we walk: ending our walk states our position, and
 // that statement empties the world's copy of the path the server gave us (as
 // World::apply_self_move does). The carry must still follow the path.
@@ -427,6 +454,25 @@ static void test_mover() {
   CHECK(mover.handle(op::SMSG_SPLINE_MOVE_ROOT, own) && mover.rooted());
   CHECK(mover.handle(op::SMSG_SPLINE_MOVE_UNROOT, own) && !mover.rooted());
   CHECK(mover.handle(op::SMSG_SPLINE_SET_RUN_SPEED, fast) && sent.empty());
+}
+
+static void test_trade_cast() {
+  // An enchant on the other side's not-traded item: mask 0x1000 and the slot's number, 6, as a packed guid.
+  World world;
+  std::vector<Bytes> sent;
+  Caster caster(world, [&](uint32_t opcode, ByteView body) {
+    CHECK(opcode == op::CMSG_CAST_SPELL);
+    sent.emplace_back(body.begin(), body.end());
+    return true;
+  });
+  SpellTarget slot;
+  slot.trade_slot = true;
+  uint64_t id = caster.press(7788, slot, 1000, 42);
+  CHECK(id && sent.size() == 1 && sent[0].size() == 12);
+  Reader wire(sent[0]);
+  wire.u8();
+  CHECK(wire.u32() == 7788 && wire.u8() == 0 && wire.u32() == 0x1000 && wire.u8() == 1 && wire.u8() == 6 && wire.done());
+  CHECK(caster.find(id)->tag == 42 && caster.find(id)->pending());
 }
 
 static void test_caster() {
@@ -868,6 +914,7 @@ static void test_lua_brain() {
 
   {  // wb.keep / wb.kept: a table that outlives the Lua state, one file per character.
     setenv("WB_KEPT_DIR", (dir + "/kept").c_str(), 1);
+    setenv("WB_LIVES_FILE", (dir + "/lives.jsonl").c_str(), 1);
     std::string keeper = dir + "/keeper.lua";
     FILE* f = fopen(keeper.c_str(), "w");
     fputs(R"(
@@ -880,7 +927,10 @@ static void test_lua_brain() {
           local k = wb.kept()
           assert(k.deaths == 3 and k.danger["12:34"] == 1.5 and k.danger[7] == "a \"quoted\"\n line" and k.alive == true and k.skip == nil)
           assert(next(wb.kept("Nobody")) == nil and next(wb.kept("../x")) == nil)
-          assert(wb.kept("Keeper").deaths == 3 and wb.played() == nil)
+          assert(wb.kept("Keeper").deaths == 3 and wb.played() == nil and wb.bobber() == nil)
+          assert(wb.watched() == nil and select("#", wb.show("a trip\nx=1", 1/0), wb.show(), wb.show("fishing", 0/0)) >= 0)
+          assert(not pcall(wb.life_event, {event = "wedding", stage = "moment"}) and not wb.life_event({event = "birth", stage = "moment", f = print}))
+          assert(wb.life_event({event = "birth", stage = "notice", moment_in = 120, id = "a \"b\"\n", parents = {{name = "X"}, {name = "Y"}}, deeds = {{n = 1.5}}}))
           assert(wb.kept_shared().role == "soldier" and wb.kept_shared("Keeper").at[2] == 2 and wb.kept_shared("Keeper").deaths == nil)
           assert(next(wb.kept_shared("Nobody")) == nil and wb.kept().role == nil)
           local bolt = wb.recipe(3915)   -- Tailoring: Brown Linen Shirt, from linen cloth and thread.
@@ -926,6 +976,15 @@ static void test_lua_brain() {
     other->decide(early, kept_sink);
     CHECK(other->input("clock", kept_sink, &error) && kept_sink.got.size() == 6);
     unsetenv("WB_KEPT_DIR");
+    {   // One line for each good call (the check runs twice), none for the refused ones.
+      std::ifstream lives(dir + "/lives.jsonl");
+      std::string all((std::istreambuf_iterator<char>(lives)), {});
+      CHECK(std::count(all.begin(), all.end(), '\n') == 2 && all.find("wedding") == std::string::npos);
+      CHECK(all.find("\"parents\":[{\"name\":\"X\"},{\"name\":\"Y\"}]") != std::string::npos && all.find("\"id\":\"a \\\"b\\\"\\u000a\"") != std::string::npos);
+      CHECK(all.find("\"moment_at\":") != std::string::npos && all.find("moment_in") == std::string::npos && all.find("[{\"n\":1.5}]") != std::string::npos);
+      unlink((dir + "/lives.jsonl").c_str());
+      unsetenv("WB_LIVES_FILE");
+    }
   }
 
   Observation o{};
@@ -1047,6 +1106,49 @@ static void test_party() {
   far_gone.u64(far_friend).u8(0);
   world.apply_destroy(far_gone, 2000);
   build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
+
+  // A full list: the farthest wolf, in a fight with a member, is shown before
+  // nearer ones that are not, and what nobody can select gives its place up.
+  auto shown = [&](uint64_t guid) {
+    for (int i = 0; i < o.unit_count; ++i)
+      if (o.units[i].guid == guid) return true;
+    return false;
+  };
+  auto set_fields = [&](uint64_t guid, uint64_t target, uint32_t flags) {
+    static_assert(field::UNIT_TARGET < 32 && field::UNIT_FLAGS >= 32 && field::UNIT_FLAGS < 64);
+    Writer w;
+    w.u32(1).u8(0);
+    packed(w, guid);
+    w.u8(2).u32(3u << field::UNIT_TARGET).u32(1u << (field::UNIT_FLAGS - 32)).u64(target).u32(flags);
+    std::string why;
+    CHECK(world.apply_update(w, false, 2000, &why));
+  };
+  const uint64_t last = wolf + 29;
+  CHECK(!shown(last) && shown(wolf));
+  set_fields(last, healer, field::kUnitFlagInCombat);
+  set_fields(wolf, 0, 0x02000000);
+  build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
+  CHECK(shown(last) && o.unit_count == kUnitSlots);
+  set_fields(last, 0, 0);
+  set_fields(wolf, 0, 0);
+  build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
+  CHECK(!shown(last) && shown(wolf));
+  // The dead give their places up to the living.
+  auto set_health = [&](uint64_t guid, uint32_t health) {
+    static_assert(field::UNIT_HEALTH < 32);
+    Writer w;
+    w.u32(1).u8(0);
+    packed(w, guid);
+    w.u8(1).u32(1u << field::UNIT_HEALTH).u32(health);
+    std::string why;
+    CHECK(world.apply_update(w, false, 2000, &why));
+  };
+  for (uint32_t i = 0; i < 10; ++i) set_health(wolf + i, 0);
+  build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
+  CHECK(shown(last) && !shown(wolf + 9));
+  for (uint32_t i = 0; i < 10; ++i) set_health(wolf + i, 42);
+  build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
+  CHECK(!shown(last) && shown(wolf));
 
   // Lua sees the party, answers an invitation, and tells its members.
   std::string dir = strf("/tmp/wb-selftest-party-%d", getpid()), error;
@@ -1362,7 +1464,8 @@ static void test_items_and_quests() {
   // What the server says about a quest.
   Writer quest;
   quest.u32(33).u32(2).u32(2);
-  for (int i = 0; i < 23; ++i) quest.u32(0);
+  quest.u32(1).u32(12).u32(1).u32(2);   // Lowest level, zone; a group quest, for two.
+  for (int i = 0; i < 19; ++i) quest.u32(0);
   for (int i = 0; i < 4 * 2 + 6 * 2 + 15; ++i) quest.u32(0);
   quest.u32(0).f32(0).f32(0).u32(0);
   quest.cstr("Wolves Across the Border").cstr("Bring 8 pieces of meat.").cstr("d").cstr("").cstr("");
@@ -1378,6 +1481,7 @@ static void test_items_and_quests() {
         info->needs[0].kind == QuestObjective::creature && info->needs[0].target == 299 &&
         info->needs[0].count == 6 && info->needs[0].text == "Wolves slain" &&
         info->needs[1].kind == QuestObjective::item && info->needs[1].count == 8);
+  CHECK(info && info->min_level == 1 && info->sort == 12 && info->type == 1 && info->players == 2 && info->next_in_chain == 0);
 
   // A character with a worn sword, a pelt in the pack, a bag with a potion
   // in it, and one quest.
@@ -2269,6 +2373,7 @@ static void test_spectator() {
   auras(wolf, 2222, 1000);
   world.begin_cast(wolf, 5555, 9, 3000, 1500);
   CHECK(spectator.status().find("records=0") != std::string::npos);
+  CHECK(spectator.status().find("packet") == std::string::npos && spectator.status(true).find("packet_next_seq=1") != std::string::npos);
 
   // Subscribe mid-cast, with an aura already up; record to a file as well.
   std::string file = dir + "/run.wbspec";
@@ -2276,6 +2381,24 @@ static void test_spectator() {
   CHECK(!spectator.record(file, &error));  // Never overwrites a recording.
   CHECK(spectator.record(file + "2", &error));
   spectator.subscribe(viewer.path());
+  // A second viewer asks for the packets too: a stream of its own, and the first one's is as it was.
+  Bus packet_viewer(loop);
+  SpectatorMirror with_packets;
+  std::string packet_text;
+  CHECK(packet_viewer.open(dir + "/spectators", "packets", [&](const bus::Message& m, const sockaddr_un&, socklen_t) {
+    CHECK(with_packets.apply(m.body, &packet_text));
+  }, &error));
+  CHECK(!spectator.wants_packets());
+  spectator.packet(0, op::SMSG_ATTACKERSTATEUPDATE, Bytes{1, 2, 3}, 1900);   // Nobody asked yet: nothing.
+  spectator.subscribe(packet_viewer.path(), true);
+  CHECK(spectator.wants_packets());
+  spectator.packet(0, op::SMSG_ATTACKERSTATEUPDATE, Bytes{1, 2, 3}, 1950);
+  spectator.packet(0, op::SMSG_AUTH_RESPONSE, Bytes{9}, 1951);               // The session's own: left out.
+  spectator.packet(0, op::SMSG_MESSAGECHAT, Bytes{7, 0, 0}, 1952);           // A whisper: left out.
+  spectator.packet(0, op::SMSG_MESSAGECHAT, Bytes{1, 0, 0}, 1953);           // Said aloud: kept.
+  spectator.packet(1, op::MSG_MOVE_HEARTBEAT, Bytes{4, 5}, 1954);            // Our own movement: kept.
+  spectator.packet(1, op::CMSG_MESSAGECHAT, Bytes{6}, 1955);                 // Anything else we send: left out.
+  spectator.packet(0, op::SMSG_COMPRESSED_UPDATE_OBJECT, Bytes(90000, 0x5a), 1956);   // Too big for one batch: three pieces.
   create(bear, 3, 30, 300, 2000);
   set_health(wolf, 20, 2100);
   world.apply_self_move(me, {5, 1, 0}, 0.5f, 1, 2200);
@@ -2316,6 +2439,11 @@ static void test_spectator() {
   };
   CHECK(world.entities().size() == 2 && !world.find(wolf) && world.find(bear)->casting_spell == 6666);
   same(live);
+  CHECK(live.packets() == 0 && text.find("packet") == std::string::npos);
+  CHECK(with_packets.synced() && with_packets.gaps() == 0 && with_packets.entities().size() == world.entities().size());
+  CHECK(with_packets.packets() == 4 && with_packets.packet_bytes() == 3 + 3 + 2 + 90000);
+  CHECK(packet_text.find("received 0x14a 3 bytes") != std::string::npos && packet_text.find("sent 0x0ee 2 bytes") != std::string::npos);
+  CHECK(packet_text.find("(more follow)") != std::string::npos && packet_text.find("starts spell 6666") != std::string::npos);
   CHECK(text.find("starts spell 6666") != std::string::npos && text.find("hits") != std::string::npos);
 
   // The recording replays to the same state.
@@ -2335,9 +2463,10 @@ static void test_spectator() {
   // A dead subscriber is dropped.
   CHECK(spectator.status().find("subscriber=") != std::string::npos);
   viewer.close();
+  packet_viewer.close();
   set_health(bear, 250, 5000);
   spectator.flush();
-  CHECK(spectator.status().find("subscriber=") == std::string::npos);
+  CHECK(spectator.status().find("subscriber=") == std::string::npos && !spectator.wants_packets());
 
   character.close();
   unlink(file.c_str());
@@ -2392,6 +2521,18 @@ static void test_transports() {
   if (!dir || !*dir) {
     fprintf(stderr, "transports: skipped (set WB_DBC_DIR to the dbc directory)\n");
     return;
+  }
+  {  // The Mesa Elevator at the foot of Thunder Bluff: up 71.5 yards and down in half a minute, a rest at each end.
+    Transports lifts;
+    CHECK(!lifts.load_lifts("/nonexistent") && lifts.load_lifts(dir));
+    const LiftPath* mesa = lifts.lift(47296);
+    CHECK(mesa && mesa->period_ms == 30000 && mesa->stops.size() == 2 && !lifts.lift(1));
+    if (mesa) {
+      bool moving = true;
+      CHECK(std::fabs(mesa->at(15000, &moving).z - 71.476f) < 0.01f && !moving);
+      CHECK(mesa->at(0).z == 0 && mesa->at(30000).z == 0 && mesa->at(45000).z > 71);
+      for (const TransportStop& s : mesa->stops) CHECK(s.pos.z < 0.1f || s.pos.z > 71.4f);
+    }
   }
   Transports transports;
   CHECK(!transports.load_nodes("/nonexistent") && !transports.load_nodes(""));
@@ -2617,6 +2758,30 @@ static void test_nav() {
              wide.points.size(), most, wide.length, tight.length);
     }
   }
+  // Two maps of one world: where the first has no whole way the second is asked, a goal neither reaches stays
+  // unreached, and `second` false leaves the first map's answer. The first here is an empty world.
+  {
+    std::string both = "/tmp/wb-selftest-maps-" + std::to_string(getpid());
+    mkdir(both.c_str(), 0700); mkdir((both + "/mmaps").c_str(), 0700);
+    std::error_code ignored;
+    std::filesystem::copy_file(std::string(dir) + "/000.mmap", both + "/mmaps/000.mmap", std::filesystem::copy_options::overwrite_existing, ignored);
+    std::filesystem::remove(both + "/mmaps-second", ignored);
+    std::filesystem::create_directory_symlink(std::filesystem::absolute(dir), both + "/mmaps-second", ignored);
+    NavMap two(both + "/mmaps", 0);
+    Vec3 a{-1545.0f, -1837.0f, 68.0f}, b{-1500.0f, -1750.0f, 68.0f};
+    NavMap::Path way;
+    CHECK(two.find_path(a, b, &way, &error) && !way.partial && way.second);
+    CHECK(!two.find_path(a, b, &way, &error, 0, nullptr, false));
+    CHECK(!two.find_path(a, {-1500.0f, -1750.0f, 900.0f}, &way, &error));
+    // In Dun Morogh the second map climbs 56 degrees, which no player can: refused, and again from memory.
+    NavMap steep(dir, 0);
+    Vec3 low{-5642.0f, -87.9f, 439.8f}, high{-5675.2f, -74.4f, 446.8f};
+    CHECK(steep.find_path(high, low, &way, &error) && !way.partial);
+    for (int again = 0; again < 2; ++again) CHECK(!two.find_path(high, low, &way, &error));
+    Vec3 on = a;
+    CHECK(two.ground(&on) && std::fabs(on.z - 68.4f) < 1.0f);
+    std::filesystem::remove_all(both, ignored);
+  }
   {  // A spot in the sealed gap beside the ramp to General Rajaxx (24 Dec 2026): no route may lead in through the wall.
     NavMap ruins(dir, 509);
     if (ruins.ok()) {
@@ -2793,6 +2958,74 @@ static void test_outdoors() {
   Observation o{};   // Zeroed: a policy reads its counts.
   if (lua) lua->decide(o, sink);
   CHECK(sink.said == 1);
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
+// A policy sees everything held, also past the record's 64 places.
+static void test_all_items() {
+  using namespace brain;
+  std::string dir = "/tmp/wb-selftest-items-" + std::to_string(getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua",
+             "function decide(obs) wb.cast(#obs.items, 'f130000123000001', 1) if #obs.items > 0 then wb.cast(obs.items[#obs.items].entry, 'f130000123000001', 1) end end");
+  int asked = 0;
+  size_t holding = 93;
+  BookView book;
+  book.all_items = [&]() {
+    ++asked;
+    std::vector<ObsItem> all(holding);
+    for (size_t i = 0; i < all.size(); ++i) all[i].guid = 1000 + i, all[i].entry = static_cast<uint32_t>(5000 + i);
+    return all;
+  };
+  struct Sink : ActionSink {
+    std::vector<uint32_t> said;
+    uint64_t act(const Action& a, std::string*) override { return said.push_back(a.spell), said.size(); }
+  } sink;
+  BrainContext context{nullptr, dir, "Tester", 7};
+  context.book = &book;
+  std::string error;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  auto o = std::make_unique<Observation>();
+  auto fill = [&](size_t n) {
+    for (size_t i = 0; i < static_cast<size_t>(kItemSlots); ++i)
+      o->items[i].guid = i < n ? 1000 + i : 0, o->items[i].entry = static_cast<uint32_t>(5000 + i);
+  };
+  fill(64);
+  if (lua) lua->decide(*o, sink);
+  CHECK(asked == 1 && sink.said == (std::vector<uint32_t>{93, 5092}));
+  sink.said.clear(), fill(63);   // Not full: the record is all there is, and nobody is asked.
+  if (lua) lua->decide(*o, sink);
+  CHECK(asked == 1 && sink.said == (std::vector<uint32_t>{63, 5062}));
+  sink.said.clear(), fill(64), holding = 64;
+  if (lua) lua->decide(*o, sink);
+  CHECK(sink.said == (std::vector<uint32_t>{64, 5063}));
+  // The list is the caller's own; the items in it are made anew only when something held has changed.
+  write_file(dir + "/policy.lua", R"(
+    function decide(obs)
+      local a = wb.items()
+      local first, n, last = a[1], #a, a[#a].count
+      table.remove(a, 1)
+      local b = wb.items()
+      wb.cast(n, 'f130000123000001', 1)
+      wb.cast(#b, 'f130000123000001', 1)
+      wb.cast(b[1] == first and 1 or 2, 'f130000123000001', 1)
+      wb.cast(last + 1, 'f130000123000001', 1)
+    end
+  )");
+  uint16_t count = 1;
+  book.all_items = [&]() {
+    std::vector<ObsItem> all(holding);
+    for (size_t i = 0; i < all.size(); ++i) all[i].guid = 1000 + i, all[i].entry = static_cast<uint32_t>(5000 + i), all[i].count = count;
+    return all;
+  };
+  lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  for (count = 1; lua && count <= 2; ++count) {
+    sink.said.clear(), lua->decide(*o, sink);
+    CHECK(sink.said == (std::vector<uint32_t>{64, 64, 1, static_cast<uint32_t>(count + 1)}));
+  }
   unlink((dir + "/policy.lua").c_str());
   rmdir(dir.c_str());
 }
@@ -3349,9 +3582,11 @@ int main() {
   test_bus();
   test_world();
   test_loop_and_resolver();
+  test_repeating_timers_stay_apart();
   test_carry_while_walking();
   test_mover();
   test_caster();
+  test_trade_cast();
   test_auras_and_combat();
   test_brain();
   test_lua_brain();
@@ -3369,6 +3604,7 @@ int main() {
   test_advice();
   test_nav();
   test_outdoors();
+  test_all_items();
   test_sight();
   test_example_policies_compile();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);

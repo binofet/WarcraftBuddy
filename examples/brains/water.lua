@@ -462,7 +462,8 @@ local function answer(peer, level, want, room)
   if given_lately(obs, peer) then return say("water no again") end
   level = level or obs.level
   local n, id = spare(obs, level)
-  if not id or n < 1 then
+  -- Under a whole stack is none: the trade gives stacks, and a yes of six ended in "none for" (25 Dec).
+  if not id or n < STACK then
     memory.water_wanted = obs.tick
     if id and id ~= water_for(obs.level) then memory.water_rank = { level = level, at = obs.tick } end
     return say("water no dry")
@@ -703,6 +704,29 @@ local function buy(obs)
 end
 
 -- Out of a fight, with nothing more pressing: keep the water up.
+-- Bags full of our own conjured water: what is over KEPT goes, a stack a second, until there is ROOM again. It costs
+-- nothing to make, cannot be sold or mailed, and 300 is what Joel used to carry to give away. (Mira stood idle in
+-- Westfall with 640 of it and two slots free, 25 Dec.) The lowest rank first. True when it used the tick.
+local KEPT, ROOM = 300, 12
+local spilling = false
+function M.spill(obs)
+  if obs.free_slots >= ROOM then spilling = false end
+  if obs.free_slots <= 3 then spilling = true end
+  if not spilling or obs.class ~= MAGE or not wb.destroy or obs.in_combat or obs.dead or obs.ghost or (wb.trade and wb.trade()) then return false end
+  local keep, all, worst, low = math.max(KEPT, M.need(obs)), conjured(obs), nil, nil
+  for _, item in ipairs(holdings(obs)) do
+    if not item.worn and MADE[item.entry] then
+      local level = drink_level(item.entry) or 99
+      if not low or level < low then worst, low = item, level end
+    end
+  end
+  if not worst or all - worst.count < keep then spilling = false return false end
+  if obs.tick % 4 ~= 0 then return true end
+  wb.log(string.format("water: bags full, %d of %d conjured thrown away", worst.count, all))
+  wb.destroy(worst.guid)
+  return true
+end
+
 function M.keep(obs)
   seen_obs = obs
   if obs.in_combat or obs.dead or obs.ghost or not USES_MANA[obs.class] then return false end

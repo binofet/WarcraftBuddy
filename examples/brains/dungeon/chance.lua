@@ -1,0 +1,425 @@
+-- A chance five: five who met by themselves, given to the dungeon party by a
+-- word instead of a row in instances.lua, for one run with an end (the owner,
+-- 2026-12-25: residents group up by themselves for their dungeon quests).
+--
+-- In party.lua:  "party <tank> <healer> <three more> <dungeon>" to each of
+-- the five. The party is kept over a restart (wb.keep, `chance`). The run
+-- ends after the last boss or when given up; they walk out and part. Nobody
+-- is placed by hand: where one of the standing parties asks for that, this
+-- one gives the run up.
+--
+-- In another policy (a resident), which owns the character between runs:
+--   local chance = include("dungeon/chance")
+--   chance.begin({ tank, healer, a, b, c }, "wc")   -- true, or false and why
+--   if chance.on() then chance.tick(obs) return end  -- the whole tick is ours
+--   chance.message(peer, text), chance.invite(name)  -- true while it is on
+--   chance.last()                                    -- { key, why, done, bosses } of the last run
+--   chance.inside = function(obs) ... end            -- optional: a quest item or a hand-in near by; true while it
+--     wants the tick. Asked between fights inside only, a minute at a time, with the caller's own memory, include and
+--     walking in place; the party waits for that member meanwhile.
+-- party.lua then runs with a memory, an include path and a wb.move_to of its
+-- own; the caller's are back after every call.
+local M = {}
+
+local GATHER, WHOLE, UNHEARD, OUT = 2700, 10800, 600, 300   -- seconds: to be in, in all, without the leader's word, to walk out
+local MOST = 900   -- and to walk out in all; OUT is without coming nearer the door
+local LONGEST, ONWARD = 16200, 2700   -- past the three hours as long as one gets on: in all, and since the last boss down
+local WIPES, STUCK = 3, 360
+
+local function kept()
+  local k = wb.kept and wb.kept()
+  return type(k) == "table" and k or {}
+end
+
+-- A record as we wrote it, or nil: five different names and a dungeon.
+local function sound(c)
+  if type(c) ~= "table" or type(c.key) ~= "string" or type(c.names) ~= "table" or #c.names ~= 5 then return nil end
+  local seen = {}
+  for _, n in ipairs(c.names) do
+    if type(n) ~= "string" or not string.match(n, "^%l+$") or seen[n] then return nil end
+    seen[n] = true
+  end
+  return c
+end
+
+local function list_of(c)
+  local list = { instance = c.key, single = true, healer = c.names[2] }
+  for i, n in ipairs(c.names) do list[i] = n end
+  return list
+end
+
+-- The party kept from before a load or a restart, or nil.
+function M.party(data, me)
+  local c = sound(memory.chance) or sound(kept().chance)
+  if not c or c.over or not data.instances[c.key] then return nil end
+  local ours = false
+  for _, n in ipairs(c.names) do ours = ours or n == me end
+  if not ours then return nil end
+  memory.chance, memory.instance, memory.ordered = c, c.key, c.key
+  return list_of(c)
+end
+
+-- "party a b c d e key": the party, or nil and why not.
+function M.order(text, data, me)
+  local names = {}
+  for w in string.gmatch(string.lower(text), "%S+") do names[#names + 1] = w end
+  table.remove(names, 1)
+  local key = table.remove(names)
+  local c = sound({ names = names, key = key })
+  if not c then return nil, "party: five different names, tank and healer first, then the dungeon" end
+  local row = data.instances[key]
+  if not row then return nil, "party: no dungeon " .. key end
+  if row.outside and row.outside.cut_off then return nil, "party: no way on foot to " .. key end
+  local ours = false
+  for _, n in ipairs(names) do
+    ours = ours or n == me
+    if data.party_of(n) then return nil, "party: " .. n .. " has a party of its own" end
+  end
+  if not ours then return nil, "party: " .. me .. " is not among them" end
+  memory.chance, memory.instance, memory.ordered = c, key, key
+  c.new = true
+  local k = kept()
+  k.chance = { names = c.names, key = key }
+  k.dungeon, k.assigned, k.ordered = nil, nil, nil
+  if wb.keep then wb.keep(k) end
+  return list_of(c)
+end
+
+-- In place of an ask to be placed: a clock. Some asks are over by themselves
+-- ("in one minute we walk it"), so the run is given up only where we are
+-- still within 50 yards of the place six minutes later (step).
+function M.ask()
+  local c = memory.chance
+  if type(c) == "table" and type(c.ask) ~= "table" then c.ask = {} end
+  return "stuck (a chance five is not placed; six minutes of it and the run is given up): "
+end
+
+local function stuck(obs, c)
+  local function spoke(w) return type(w) == "table" and w.placed == true end   -- the standstill alarm's last word (party.lua)
+  if spoke(memory.still) or spoke(memory.still_wait) then return "a standstill" end
+  local a = c.ask
+  if type(a) ~= "table" then return nil end
+  if type(a.time) ~= "number" or obs.time < a.time then a.time, a.x, a.y, a.map = obs.time, obs.x, obs.y, obs.map return nil end
+  if a.map ~= obs.map or (a.x - obs.x) ^ 2 + (a.y - obs.y) ^ 2 > 2500 then c.ask = nil return nil end
+  return obs.time - a.time >= STUCK and "no way on from here" or nil
+end
+
+local function over(obs, c, why, done)
+  if c.over then return end
+  c.over, c.done = why, done or false
+  local down, n = memory.run and memory.run.down, 0
+  for _ in pairs(type(down) == "table" and down or {}) do n = n + 1 end
+  c.bosses = n
+  if type(obs.party) ~= "table" or #obs.party > 0 then wb.leave_party() end
+  local k = kept()
+  k.chance, k.dungeon, k.assigned, k.ordered = nil, nil, nil, nil
+  if wb.keep then wb.keep(k) end
+  wb.log(string.format("DG %.1f chance five: over (%s), %s, %d bosses down", obs.time or 0, c.key, why, n))
+end
+
+-- Before the party's own step. True when it takes the tick.
+-- `p`: leading, here, tell_all, foes(obs), fight(obs, foe).
+function M.step(obs, party, p)
+  local c = memory.chance
+  if type(c) ~= "table" then return false end
+  if c.over then   -- on party.lua alone nobody else has the tick: what strikes us is still fought
+    local foes = not obs.dead and not obs.ghost and p.foes(obs) or {}
+    if #foes > 0 then p.fight(obs, foes[1]) end
+    return true
+  end
+  if type(c.since) ~= "number" or obs.time < c.since then
+    c.since, c.heard, c.leaving = obs.time, obs.time, nil
+    -- Still in a group, seen or not, without one of the five in it: out of
+    -- it, or the tank's invitation cannot land. (Melbel, 2026-12-25 18:36:57:
+    -- "refused by the server: result 5", in a group already, every five
+    -- seconds, and no group in the frames.) Unseen only when the five were just
+    -- named: after a restart in the run the frames fill a moment later.
+    local mate, stranger = false, false
+    for _, m in ipairs(obs.party) do
+      local of_us = false
+      for _, n in ipairs(party) do of_us = of_us or n == string.lower(m.name or "") end
+      if of_us then mate = true else stranger = true end
+    end
+    if stranger or c.new == true and not mate then wb.leave_party() end
+    c.new = nil
+  end
+  local run = type(memory.run) == "table" and memory.run or {}
+  local inside = obs.map == p.here.map
+  if inside then c.began = true end
+  if not p.leading then
+    local why = not c.told and stuck(obs, c)
+    if why then c.told = true wb.tell(party[1], "giveup " .. string.gsub(why, "%s+", "_")) end
+    local h = type(memory.heard) == "table" and memory.heard[party[1]]
+    if type(h) == "table" and type(h.time) == "number" and h.time > (c.heard or 0) then c.heard = h.time end
+    if c.parted then over(obs, c, c.parted, c.parted == "the run is done")
+    elseif obs.time - (c.heard or obs.time) > UNHEARD then over(obs, c, "no word of the leader for ten minutes")
+    elseif obs.time - c.since > LONGEST + MOST + OUT then over(obs, c, "three hours are over") end
+    return c.over ~= nil
+  end
+  if c.began and not c.quit and run.done and not inside then
+    p.tell_all("part done")
+    over(obs, c, "the run is done", true)
+    return true
+  end
+  if not c.quit then
+    -- Three hours; a five that still gets on, a boss down in the last
+    -- three quarters of an hour (a stop passed may be one given up), has an hour and a half more. (The
+    -- Deadmines, 2026-12-25 21:55:20: Mr. Smite four minutes dead, nobody
+    -- else, all well, and VanCleef not tried.)
+    local n = 0
+    for _ in pairs(type(run.down) == "table" and run.down or {}) do n = n + 1 end
+    local on = c.onward
+    if type(on) ~= "table" or type(on.n) ~= "number" or type(on.time) ~= "number" or obs.time < on.time then
+      on = { n = n, time = obs.time } c.onward = on
+    elseif n > on.n then on.n, on.time = n, obs.time end
+    local late = obs.time - c.since > WHOLE
+    local more = late and obs.time - on.time < ONWARD and obs.time - c.since <= LONGEST   -- outside too: a ghost on its way back, a trip for water
+    if more and not on.said then
+      on.said = true
+      wb.log(string.format("DG %.1f chance five: three hours are over, and we get on, the last boss down %.0f minutes ago: an hour and a half more at most", obs.time, (obs.time - on.time) / 60))
+    end
+    if late and not more then c.quit = "three hours are over"
+    elseif not c.began and obs.time - c.since > GATHER then c.quit = "not all at the door in 45 minutes"
+    elseif (run.wipes or 0) >= WIPES then c.quit = "three wipes"
+    else c.quit = stuck(obs, c) end
+  end
+  if not c.quit then return false end
+  if not c.leaving then
+    c.leaving = obs.time
+    wb.log(string.format("DG %.1f chance five: given up (%s)%s", obs.time, c.quit, inside and ", walking out" or ""))
+  end
+  -- Nearer the door by five yards or more: the five minutes begin anew. (The
+  -- Deadmines, 2026-12-25 22:00:21: from Mr. Smite's ship, a fight on the
+  -- way, they were parted walking, most of 389 yards behind them.)
+  local door = inside and p.here.exit
+  if type(door) == "table" and type(door.x) == "number" and type(door.y) == "number" and type(obs.x) == "number" and type(obs.y) == "number" then
+    local off = math.sqrt((obs.x - door.x) ^ 2 + (obs.y - door.y) ^ 2)
+    if type(c.off) ~= "number" or type(c.nearer) ~= "number" or c.nearer < c.leaving or c.nearer > obs.time or off <= c.off - 5 then
+      c.off, c.nearer = off, obs.time
+    end
+  end
+  local nearer = type(c.nearer) == "number" and c.nearer >= c.leaving and c.nearer <= obs.time and c.nearer or c.leaving
+  -- Outside, or five minutes of walking out in vain: parted. The server puts
+  -- one without a party out of the instance after a minute.
+  if not inside and not obs.dead and not obs.ghost or obs.time - nearer > OUT or obs.time - c.leaving > MOST then
+    p.tell_all("part " .. string.gsub(c.quit, "%s+", "_"))
+    over(obs, c, c.quit)
+    return true
+  end
+  -- The route as if at its end: no stop left, no boss gone back for.
+  if inside then
+    memory.stop, memory.seek, memory.resupply = #p.here.stops + 1, nil, nil
+    if type(run.back) ~= "table" then run.back = {} end
+    for i = 1, #p.here.stops do run.back[i] = true end
+  end
+  return false
+end
+
+-- Words between the five. True when it was ours.
+function M.heard(peer, text, party, leading)
+  local c = memory.chance
+  if type(c) ~= "table" or c.over then return false end
+  local word, why = string.match(text, "^(%l+) ?(.*)$")
+  if word == "giveup" and leading then
+    for _, n in ipairs(party) do
+      if n == peer and not c.quit then c.quit = peer .. ": " .. string.gsub(why, "_", " ") end
+    end
+    return true
+  elseif word == "part" and peer == party[1] then
+    c.parted = why == "done" and "the run is done" or string.gsub(why, "_", " ")
+    return true
+  end
+  return false
+end
+
+-- ------------------------------------------------ held by another policy
+
+local NAMES = { "decide", "on_input", "on_message", "on_invite" }
+local plain = include
+local missing = {}
+local function near(name)   -- the dungeon's own file first, as beside party.lua
+  if not missing[name] then
+    local ok, got = pcall(plain, "dungeon/" .. name)
+    if ok then return got end
+    if not string.find(tostring(got), "cannot read", 1, true) then error(got, 0) end
+    missing[name] = true
+  end
+  return plain(name)
+end
+
+local host   -- while party.lua runs for another policy: that policy's memory, include and walking functions
+local own, moves, drinks   -- party.lua's four functions, its two walking functions, its camp settings
+
+-- One call into party.lua with its own things in place; the caller's back after.
+local function within(name, ...)
+  local mem, walk, close = memory, wb.move_to, wb.approach
+  local theirs = {}
+  for _, n in ipairs(NAMES) do theirs[n] = _G[n] end
+  mem.dungeon_memory = type(mem.dungeon_memory) == "table" and mem.dungeon_memory or {}
+  memory, include = mem.dungeon_memory, near
+  host = { memory = mem, walk = walk, close = close, names = theirs }
+  local ok, err = true, nil
+  if not own then
+    local camp = near("camp")
+    local before = { camp.run_drinks, camp.potions }
+    ok, err = pcall(plain, "dungeon/party")
+    if ok then
+      own = {}
+      for _, n in ipairs(NAMES) do own[n] = _G[n] end
+      moves, drinks = { wb.move_to, wb.approach }, { camp.run_drinks, camp.potions }
+    end
+    camp.run_drinks, camp.potions = before[1], before[2]
+  end
+  if ok then
+    local camp = near("camp")
+    local before = { camp.run_drinks, camp.potions }
+    camp.run_drinks, camp.potions = drinks[1], drinks[2]
+    wb.move_to, wb.approach = moves[1], moves[2]
+    ok, err = pcall(own[name], ...)
+    drinks = { camp.run_drinks, camp.potions }
+    camp.run_drinks, camp.potions = before[1], before[2]
+  end
+  mem.dungeon_memory = memory
+  memory, include, wb.move_to, wb.approach, host = mem, plain, walk, close, nil
+  for _, n in ipairs(NAMES) do _G[n] = theirs[n] end
+  return ok, err
+end
+
+-- The holder's quest step, with its own things in place; ours back after,
+-- whatever happens in it.
+local function ask(obs)
+  local mine = { memory, include, wb.move_to, wb.approach }
+  local ours = {}
+  for _, n in ipairs(NAMES) do ours[n] = _G[n] end
+  memory, include, wb.move_to, wb.approach = host.memory, plain, host.walk, host.close
+  for _, n in ipairs(NAMES) do _G[n] = host.names[n] end
+  local ok, got = pcall(M.inside, obs)
+  host.memory = memory
+  memory, include, wb.move_to, wb.approach = mine[1], mine[2], mine[3], mine[4]
+  for _, n in ipairs(NAMES) do _G[n] = ours[n] end
+  return ok, got
+end
+
+local TURN, PAUSE, LOOK = 240, 480, 8   -- ticks: at it at most, then not for, and between two looks
+
+-- Between fights, inside: true while the holder's quest step has the tick.
+-- `calm`: no foe on us, nobody pulling, the phase one of rest or walk. `resting`: do we eat or drink?
+function M.quest(obs, inside_map, calm, resting)
+  if type(M.inside) ~= "function" or not host then return false end
+  local q = memory.quest_turn
+  if type(q) ~= "table" or type(q.look) ~= "number" or obs.tick < q.look - PAUSE then q = { look = 0 } memory.quest_turn = q end
+  local fit = calm and obs.map == inside_map and not obs.in_combat and not obs.dead and not obs.ghost
+  if fit then
+    for _, m in ipairs(obs.party or {}) do fit = fit and not m.dead end
+  end
+  if fit and not q.since then
+    fit = obs.tick >= q.look and not (resting and resting())   -- not up from our drink for it
+    -- One at a time: nobody else drinking or at a quest of his own.
+    for _, h in pairs(type(memory.heard) == "table" and memory.heard or {}) do
+      if type(h) == "table" and h.busy and type(h.time) == "number" and obs.time - h.time < 8 then fit = false end
+    end
+  end
+  if not fit then
+    if q.since then q.since, q.look = nil, obs.tick + LOOK end
+    return false
+  end
+  if type(q.since) == "number" and obs.tick - q.since >= TURN then
+    q.since, q.look = nil, obs.tick + PAUSE
+    wb.log("chance five: a minute at a quest inside is over, on with the party")
+    if obs.moving then wb.stop() end
+    return false
+  end
+  local ok, wants = ask(obs)
+  if not ok then
+    q.since, q.look = nil, obs.tick + PAUSE
+    if q.fault ~= tostring(wants) then q.fault = tostring(wants) wb.log("chance five: the quest step inside: " .. q.fault) end
+    return false
+  end
+  if wants ~= true then q.since, q.look = nil, obs.tick + LOOK return false end
+  if type(q.since) ~= "number" then q.since = obs.tick end
+  q.at = obs.tick
+  return true
+end
+
+-- For "hi": at it now, the party waits.
+function M.busy(obs)
+  local q = memory.quest_turn
+  return type(q) == "table" and type(q.at) == "number" and obs.tick >= q.at and obs.tick - q.at < 6
+end
+
+local read_for, on_file   -- the memory the kept file was read for, and the party in it (false: none)
+local function record()
+  local d = memory.dungeon_memory
+  local c = type(d) == "table" and d.chance
+  if type(c) == "table" then return c end
+  -- After a restart: memory is empty, the party is kept. Read once for a memory, not every tick:
+  -- world/alliance.lua asks M.on() each tick, and reading the whole kept file each time took 2 to
+  -- 2.7 ms, half a core for a program of fifty (25 Dec). Written since only by a party of ours,
+  -- which is in memory then; one that would not begin: M.begin.
+  if read_for ~= memory then read_for, on_file = memory, kept().chance or false end
+  return on_file or nil
+end
+
+function M.on()
+  local c = sound(record())
+  return c ~= nil and not c.over
+end
+
+function M.last()
+  local d = memory.dungeon_memory
+  local c = type(d) == "table" and sound(d.chance)
+  return c and c.over and { key = c.key, why = c.over, done = c.done == true, bosses = c.bosses or 0 } or nil
+end
+
+function M.begin(names, key)
+  if M.on() then return false, "a run is under way" end
+  memory.dungeon_memory = { heard = {}, stop = 1, run = { n = 0 } }
+  local ok, err = within("on_input", "party " .. table.concat(names, " ") .. " " .. key)
+  read_for = nil
+  if not ok then memory.dungeon_memory = nil return false, tostring(err) end
+  return true
+end
+
+-- A fault is said once and costs the tick; twenty in a row end the run.
+function M.tick(obs)
+  -- The offers of loot come to the holder's on_roll, into its memory: handed
+  -- to the party, whose votes they are. (The Deadmines, 2026-12-25 18:55 to
+  -- 22:00: twenty offers to each of five, not one answered in the run.)
+  local d = memory.dungeon_memory
+  if type(d) == "table" and type(memory.rolls) == "table" and #memory.rolls > 0 then
+    if type(d.rolls) ~= "table" then d.rolls = {} end
+    for _, r in ipairs(memory.rolls) do d.rolls[#d.rolls + 1] = r end
+    memory.rolls = nil
+  end
+  local ok, err = within("decide", obs)
+  if ok then M.faults = 0 return end
+  M.faults = (M.faults or 0) + 1
+  if M.fault ~= tostring(err) then
+    M.fault = tostring(err)
+    wb.log("chance five: " .. M.fault)
+  end
+  if M.faults >= 20 then
+    local mem = memory
+    local d = type(mem.dungeon_memory) == "table" and mem.dungeon_memory or {}
+    d.chance = sound(d.chance) or sound(kept().chance)
+    mem.dungeon_memory, M.faults = d, 0
+    memory = d
+    if d.chance then over(obs, d.chance, "a fault in the policy") end
+    memory = mem
+  end
+end
+
+function M.message(peer, text)
+  if not M.on() then return false end
+  local ok, err = within("on_message", peer, text)
+  if not ok then wb.log("chance five: " .. tostring(err)) end
+  return true
+end
+
+function M.invite(name)
+  if not M.on() then return false end
+  within("on_invite", name)
+  return true
+end
+
+return M

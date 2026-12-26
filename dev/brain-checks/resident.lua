@@ -274,9 +274,9 @@ end
 do
   local ar = inc.artisan or include("artisan")
   local real_step, real_input, real_skills = ar.step, ar.input, wb.skills
-  wb.name = "Gilfay"       -- The letters of its name sum even: its half hours are the clock's even ones.
-  local steps, words = 0, {}
-  ar.step = function() steps = steps + 1 return true end
+  wb.name = "Gilfay"       -- By the letters of its name its free half hour is the clock's every third: 0, 5400, 10800.
+  local steps, words, given = 0, {}, nil
+  ar.step = function(_, _, left) steps, given = steps + 1, left return true end
   ar.input = function(t) words[#words + 1] = t return true end
   memory.resident.post.due, memory.resident.home_done = false, true
   local real_days, real_watch = inc.days.step, inc.watch.step
@@ -303,10 +303,52 @@ do
   ups = false
   expect(one == 0 and steps == 1 and before_life == 2, "artisan.step: not with Herbalism alone, yes with both in our half hour; a fight and the off half hour go to life", one .. " " .. steps .. " " .. before_life)
   expect(steps == 1, "upkeep (eating, drinking) before artisan.step", steps)
+  -- Two half hours of three, and how long is left of both.
+  do
+    local worked, lefts, n0 = {}, {}, steps
+    for i = 0, 5 do
+      local was = steps
+      tick(6120 + i, i * 1800 + 600)
+      worked[#worked + 1], lefts[#lefts + 1] = steps > was and "x" or "-", steps > was and given or 0
+    end
+    expect(table.concat(worked) == "-xx-xx", "an alchemist works two half hours of every three", table.concat(worked))
+    expect(lefts[2] == 3000 and lefts[3] == 1200, "and is told how long it has until the free one", tostring(lefts[2]) .. " " .. tostring(lefts[3]))
+    steps, lifes = n0, before_life
+  end
   memory.bags_full = true
   tick(6106, 3600)                                         -- full bags: life (errands), not artisan
   memory.bags_full = nil
   expect(steps == 1 and lifes == before_life + 1, "not fit (full bags): life has the tick, not artisan", steps .. " " .. lifes)
+  -- Broken gear and no money for the smith: picking and brewing is what earns it. A ghost does neither.
+  do
+    local was, bags, had, lived = memory.errands, memory.bags_full, steps, lifes
+    memory.bags_full, memory.errands = nil, { broken = true, ragged = true }
+    tick(6107, 3600)
+    local worked = steps - had
+    memory.bags_full = true
+    tick(6108, 3600)
+    expect(worked == 1 and steps == had + 1, "an alchemist in broken gear works; with full bags as well it does not", worked .. " " .. steps - had)
+    memory.errands, memory.bags_full, steps, lifes = was, bags, had, lived
+  end
+  -- One who fishes: in its hour the line has the tick, before life and with no queue joined; else as ever.
+  do
+    local fish = include("fishing")
+    local time, step, skills, had, lived, days_step = fish.time, fish.step, wb.skills, steps, lifes, inc.days.step
+    local lines, queue = 0, nil
+    wb.skills = function() return {} end
+    fish.step = function() lines = lines + 1 return true end
+    inc.days.step = function(_, _, ok) queue = ok return false end
+    fish.time = function() return true, 900 end
+    tick(6106, 3600)
+    local q1, l1, n1 = queue, lifes, lines
+    tick(6106, 3600, function(o) o.in_combat = true end)
+    local n2 = lines
+    fish.time = function() return false end
+    tick(6106, 3600)
+    expect(n1 == 1 and l1 == lived and q1 == false and n2 == 1 and lines == 1 and queue == true, "one who fishes: its hour goes to the line, no queue; a fight and the other hour as ever",
+           n1 .. " " .. l1 - lived .. " " .. tostring(q1) .. " " .. n2 .. " " .. lines .. " " .. tostring(queue))
+    fish.time, fish.step, wb.skills, steps, lifes, inc.days.step = time, step, skills, had, lived, days_step
+  end
   -- Battlegrounds: held in the half hour and just before it, for one switched on; not otherwise.
   local fits
   inc.days.step = function(_, _, f) fits = f return false end
@@ -315,16 +357,31 @@ do
   ar.keeps = nil
   local function bg(n, time) fits = nil tick(n, time) return fits end
   local during, before, off = bg(6107, 3600), bg(6108, 7000), bg(6109, 5400)
-  -- A name that sums odd has the other half hours, and its five minutes before them (Malfurion, 24 Dec).
+  -- Another name has another half hour free, and its five minutes before the work (Malfurion, 24 Dec).
   wb.name = "Sordan"
-  local o_during, o_before, o_off = bg(6111, 5400), bg(6112, 5200), bg(6113, 3600)
+  local o_during, o_before, o_off = bg(6111, 5400), bg(6112, 3500), bg(6113, 1900)
   local artisan_steps = steps
   tick(6114, 5400)
   local brewed_odd = steps == artisan_steps + 1
-  tick(6115, 3600)
+  tick(6115, 1900)
   expect(o_during == false and o_before == false and o_off == true and brewed_odd and steps == artisan_steps + 1,
-         "a name that sums odd: the other half hour is its own, for brewing and for the battleground hold",
+         "another name: another half hour is free, for brewing and for the battleground hold",
          tostring(o_during) .. " " .. tostring(o_before) .. " " .. tostring(o_off) .. " " .. tostring(brewed_odd) .. " " .. steps - artisan_steps)
+  -- The watch: stands down in its half hour, so a stand-in takes the post; in the other half hour, and for one
+  -- not switched on, as ever.
+  do
+    local seen
+    local function post_at(n, time) seen = nil local o = at(n, INN.x + 20, INN.y) o.time = time decide(o) return seen end
+    inc.watch.step = function(_, inn) seen = inn and "town" or "none" return false end
+    wb.name = "Gilfay"
+    local own, its_off = post_at(6116, 3600), post_at(6117, 5400)
+    memory.artisan.on = nil
+    local plain = post_at(6118, 3600)
+    memory.artisan.on = true
+    inc.watch.step = function() return false end
+    expect(own == "none" and its_off == "town" and plain == "town", "no watch in an alchemist's half hour; else as ever",
+      tostring(own) .. " " .. tostring(its_off) .. " " .. tostring(plain))
+  end
   wb.name = "Gilfay"
   memory.artisan.on = nil
   local other = bg(6110, 3600)
@@ -758,6 +815,72 @@ do
   wb.kept, wb.keep = real_kept, real_keep
 end
 
+-- The Deeprun tunnel: open to the Alliance's residents and not to the Horde's; on its map the tick is
+-- travel.tunnel's, before the town's, the watch and life, and a battleground's invitation is still seen.
+do
+  local tr, lf, wt, dy = inc.travel, inc.life, inc.watch, inc.days
+  local real_tunnel, real_decide, real_step, real_days, real_tunnels = tr.tunnel, lf.decide, wt.step, dy.step, tr.tunnels
+  local real_post, real_home, real_life = memory.resident.post, memory.resident.home_done, memory.life
+  local walked, lived, watched, asked, inside = 0, 0, 0, 0, true
+  memory.resident.post, memory.resident.home_done, memory.life = { due = false, takes = 0, skip = {} }, true, {}
+  tr.tunnel = function(o) if o.map ~= 369 or not inside then return false end walked = walked + 1 return true end
+  lf.decide = function() lived = lived + 1 end
+  wt.step = function() watched = watched + 1 return false end
+  dy.step = function() asked = asked + 1 return false end
+  local function tick(n, map, race) local o = at(n, 0, 1200) o.map, o.race = map, race decide(o) end
+  tick(9400, 369, 1)
+  expect(tr.tunnels == true and walked == 1 and lived == 0 and watched == 0, "in the tunnel: the tick is travel.tunnel's", walked .. " " .. lived .. " " .. watched)
+  expect(asked == 1, "and a battleground is still asked after", asked)
+  inside = false                                           -- a fight or a death there: travel.tunnel leaves the tick
+  tick(9401, 369, 1)
+  expect(lived == 1, "a fight in there is life's", lived)
+  tick(9402, 0, 2)
+  expect(tr.tunnels == false and lived == 2, "the Horde has no tunnel", tostring(tr.tunnels))
+  tick(9403, 0, 3)
+  expect(tr.tunnels == true and lived == 3, "a dwarf on the surface: open, and the tick goes on", tostring(tr.tunnels))
+  tr.tunnel, lf.decide, wt.step, dy.step, tr.tunnels = real_tunnel, real_decide, real_step, real_days, real_tunnels
+  memory.resident.post, memory.resident.home_done, memory.life = real_post, real_home, real_life
+end
+
+-- A long walk of our own: not begun on watch or in a queue, and once begun to the riding
+-- trainer no watch, queue or brewing half hour takes it over.
+do
+  local gate, rl = inc.errands.trip_gate, inc.rally
+  local watching = rl.watching
+  local function field(status) local o = at(9300, INN.x, INN.y) o.battlefields = { { type = 2, status = status } } return o end
+  rl.watching = false
+  expect(gate(at(9300, INN.x, INN.y)) == true and gate(field("none")) == true, "no watch, no queue: a trip may begin")
+  expect(gate(field("queued")) == false and gate(field("invited")) == false, "in a queue or invited: no trip begins")
+  rl.watching = true
+  expect(gate(at(9300, INN.x, INN.y)) == false, "on watch: no trip begins")
+  rl.watching = watching
+  local lf, wt, dy, real_mount, real_life = inc.life, inc.watch, inc.days, memory.mount, memory.life
+  local real_decide, real_step, real_days = lf.decide, wt.step, dy.step
+  local seen, may = nil, nil
+  lf.decide = function() end
+  wt.step = function(_, inn) seen = inn and inn.name or "none" return false end
+  dy.step = function(_, _, f) may = f return false end
+  local real_post, real_items = memory.resident.post, memory.shown.items
+  memory.life, memory.resident.home_done, memory.resident.post, memory.resident.sick = {}, true, { due = false, takes = 0, skip = {} }, nil
+  memory.mount = { trip = { at = 9300 } }
+  decide(at(9301, INN.x + 20, INN.y))
+  expect(seen == "none" and may == false, "on the riding trip: the watch stands down, no queue is joined", tostring(seen) .. " " .. tostring(may))
+  memory.mount = {}
+  local mk, er, keep = inc.market, inc.errands, nil
+  local real_buy, real_by = mk.buy, er.put_by
+  mk.buy = function(_, want) keep = want.keep return false end
+  er.put_by = nil
+  decide(at(9302, INN.x + 20, INN.y))
+  local before = keep
+  er.put_by = function() return 2500 end
+  decide(at(9303, INN.x + 20, INN.y))
+  expect(before and keep == before + 2500, "what is set aside for riding is kept from the auction house", tostring(before) .. " " .. tostring(keep))
+  mk.buy, er.put_by = real_buy, real_by
+  expect(seen == memory.resident.inn.name and may ~= false, "the trip over: both as before", tostring(seen) .. " " .. tostring(may))
+  lf.decide, wt.step, dy.step, memory.mount, memory.life = real_decide, real_step, real_days, real_mount, real_life
+  memory.resident.post, memory.shown.items = real_post, real_items
+end
+
 -- The towns to leave for (life.lua leave_zone, side.towns): our own side's inns on this map,
 -- on wb.friendly's word, with the levels of the ground round them; none without that word.
 do
@@ -767,11 +890,12 @@ do
   wb.keep = function(t) box = t return true end
   local got
   inc.life.decide = function(_, side) got = side end
+  -- As the client answers: who is hostile to us (Innkeeper Shay) is not in the list.
   wb.services = function() return {
     { entry = 2352, faction = 12, x = -857, y = -570, z = 11, distance = 10 },
     { entry = 2700, faction = 12, x = -1250, y = -2530, z = 22, distance = 2000 },
-    { entry = 6740, faction = 12, x = -8867, y = 673, z = 97, distance = 9000 },
-    { entry = 2388, faction = 68, x = -6, y = -942, z = 57, distance = 900 } } end
+    { entry = 14731, faction = 12, x = -622, y = -4583, z = 12, distance = 2100 },   -- (cut off: never offered)
+    { entry = 6740, faction = 12, x = -8867, y = 673, z = 97, distance = 9000 } } end
   local asked = 0
   wb.creature = function(e) return { name = ({ [2352] = "Innkeeper Anderson", [2700] = "Innkeeper Adams", [2388] = "Innkeeper Shay", [6740] = "Innkeeper Allison" })[e] } end
   local function run(tick)
@@ -786,14 +910,13 @@ do
   end
   local side = run(9400)
   expect(side and side.towns == nil and #side.hubs == 1, "no wb.friendly: no towns, the one hub as before", side and tostring(side.towns))
-  expect(side and side.theirs == nil, "no wb.friendly: no word of the other side's inns either", side and tostring(side.theirs))
   rawset(wb, "friendly", function(f) return f == 12 end)
   rawset(wb, "ground_levels", function(map, x, y) asked = asked + 1 if y < -2000 then return 33, 38 end end)
   side = run(12000)
   expect(side and side.towns == nil and asked == 0, "no leave on: no list built, the ground not asked", asked)
   local foes = {}
   for _, t in ipairs(side and side.theirs or {}) do foes[#foes + 1] = string.format("%s %d %d", t.name, t.x, t.y) end
-  expect(table.concat(foes, ", ") == "Innkeeper Shay -6 -942", "the other side's inns within 3,500 yd are given, leave or no leave (side.theirs)", table.concat(foes, ", "))
+  expect(table.concat(foes, ", ") == "Innkeeper Shay -6 -942", "the other side's inn beside ours is given though the client lists no hostile innkeeper (side.theirs)", table.concat(foes, ", "))
   memory.life = type(memory.life) == "table" and memory.life or {}
   local real_leave = memory.life.leave
   -- On leave: the ground by the enemy's town beside ours is closed too, once an hour of it,
@@ -821,16 +944,11 @@ do
     expect(#closed == 1, "the hour renewed: closed again", #closed)
     got1 = away({ name = "Near", map = 0, x = 300, y = -1700, z = 0 })
     expect(got1 == "-6 -942 658 13950", "sent to a town 758 yd from it: closed short of that town", got1)
-    -- Too far off for the other side's inns to be listed: asked again once nearer.
-    local listed = wb.services
-    wb.services = function() return {} end
+    -- However far off we stand when the hour begins.
     closed = {}
     memory.life.leave = { till = 60000, map = 0, from = "Innkeeper Anderson", level = 41, to = far, there = true }
     decide(at(50000, -1250, -6500))
-    local none = #closed
-    wb.services = listed
-    decide(at(52500, -1250, -2500))
-    expect(none == 0 and #closed == 1, "further off than the inns are listed: closed once we are nearer", none .. " " .. #closed)
+    expect(#closed == 1, "5,000 yd off when the hour begins: closed all the same", #closed)
     got1 = away(far, { no_way = true }) .. away(false)
     expect(got1 == "", "a town we cannot reach, or nowhere to go: nothing closed", got1)
     Q.contest = real_contest

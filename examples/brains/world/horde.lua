@@ -89,9 +89,14 @@ function on_invite(name) include("band").invited(name) end
 -- (rally.lua, as the residents have it: 44 calls in the hour they killed
 -- ours thirteen times, two or three coming to each).
 local rally = include("rally")
-function on_message(peer, text) if rally.heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
+-- A mage's "water yes" too: unheard, each asker waited twenty seconds and went to a vendor (25 Dec).
+function on_message(peer, text) if rally.heard(peer, text) or include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
+
+local lineage, birth = include("lineage"), include("birth")
+lineage.every = 10                      -- minutes between writes of a life's record: there are 1,500 of us
 
 function decide(obs)
+  lineage.step(obs)                     -- The life's record (Tirion): counts only, changes nothing.
   memory.shown = obs                      -- for the "errands" input
   -- Emotes (Jaina's emotes.lua, #669; the owner asked for them): once a tick, before
   -- any return. It never takes the tick and does nothing without wb.emote.
@@ -105,6 +110,7 @@ function decide(obs)
   rally.aloft = aloft
   if aloft then return end
   if memory.resting then return end
+  if birth.step(obs, lineage.record()) then return end      -- A child's first two minutes (Tirion); nobody else's.
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   rally.defends = not life.sick(obs)      -- sick, we answer no call: a quarter of our strength

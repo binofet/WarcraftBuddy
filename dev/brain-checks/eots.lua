@@ -115,6 +115,40 @@ expect(memory.eots.order.node == 5, "an order for the flag is taken")
 eots_heard("peer", "flag 2100 1500")
 expect(memory.eots.carrier and memory.eots.carrier.x == 2100, "the carrier's word is kept")
 
+-- Too few for a place: wait at its edge, then another tower; never in alone.
+memory.eots.gather, memory.eots.detour, memory.eots.own_choice = nil, nil, nil
+local function crowd(n, race, x, y, d)
+  local t = {}
+  for i = 1, n do t[i] = { guid = race .. "-" .. i, is_player = true, race = race, health = 100, max_health = 100, distance = d, x = x, y = y } end
+  return t
+end
+local function edge(t, units, more)
+  eots_heard("peer", "go 1 0")
+  memory.eots.order.at = t
+  local o = { x = NODE1.x, y = NODE1.y - 70, z = 1190, time = t, units = units, moving = true, in_combat = true }
+  for k, v in pairs(more or {}) do o[k] = v end
+  return run(obs(o))
+end
+NODE1 = { x = 2044, y = 1730 }
+local three = crowd(3, 1, 2044, 1730, 70)
+expect(edge(700, three) == "stop", "one for three: stops short of the tower, even with combat not over")
+expect(not edge(715, three, { moving = false }):find("move_to"), "still waiting after fifteen seconds")
+got = edge(721, three, { moving = false })
+expect(memory.eots.detour and memory.eots.detour.from == 1 and memory.eots.detour.node ~= 1, "nobody came: another tower", got)
+got, first = edge(722, three, { moving = false })
+expect(got:find("move_to") and not near(first, 2044, 1730), "and walks there", got)
+edge(760, three)
+expect(not memory.eots.detour, "the detour ends")
+memory.eots.gather = nil
+local both = crowd(3, 1, 2044, 1730, 70)
+for _, u in ipairs(crowd(2, 2, 2044, 1662, 10)) do both[#both + 1] = u end
+got, first = edge(800, both, { moving = false })
+expect(got:find("move_to"), "three for three: goes in", got)
+three[1].targeting_me, three[1].distance = true, 20
+edge(810, three)
+expect(fought == "1-1", "an enemy on us is fought, not waited for", fought)
+NODE1 = nil
+
 local stray
 for k in pairs(memory) do if k ~= "eots" and k ~= "goal" and k ~= "focus" and k ~= "resting" and k ~= "benched" and k ~= "left_at" then stray = k end end
 expect(not stray, "state only in memory.eots", stray)

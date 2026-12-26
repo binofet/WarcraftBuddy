@@ -54,11 +54,18 @@ M.WANTED = {
 local PARTS = { [2996] = 2963, [2997] = 2964, [2318] = 2881 }
 -- What a trainer teaches of the above, by skill line.
 local LESSONS = { [171] = { 2330, 2331, 2337, 3173, 3447, 3452, 7181, 11448 }, [197] = { 2963, 3755, 2964, 3757, 2387, 12044, 2401, 3843 },
-  [165] = { 2152, 2881, 9059, 9058, 2149, 3763, 9068 } }
+  [165] = { 2152, 2881, 9059, 9058, 2149, 3763, 9068 },
+  [333] = { 7788, 7745 } }                                        -- Minor Striking, Minor Impact (enchants.lua)
 
 -- The skill at which a trainer teaches each (the realm's public trainer table); none: with the craft itself.
 local TAUGHT_AT = { [2331] = 25, [2337] = 55, [3447] = 110, [3173] = 120, [7181] = 155, [3452] = 160, [11448] = 205,
-  [3755] = 45, [2964] = 75, [3757] = 80, [3843] = 85, [2401] = 95, [3763] = 80, [9068] = 95 }
+  [3755] = 45, [2964] = 75, [3757] = 80, [3843] = 85, [2401] = 95, [3763] = 80, [9068] = 95, [7788] = 90, [7745] = 100 }
+-- What they cost, and the next rank of any craft by the cap it lifts (the same table; the good name of a trainer's
+-- people takes a little off). Looked at before the way there: Gorfay, with 730c, rode to a trainer twelve times
+-- for a rank of 5,000c, some of it 2,000 yards, and picked nothing in one whole half hour (25 Dec).
+local PRICE = { [2331] = 100, [2337] = 1000, [3173] = 1500, [3447] = 4000, [7181] = 5000, [3452] = 5000, [11448] = 9000, [3755] = 100, [2964] = 100,
+  [3757] = 200, [2401] = 300, [3843] = 400, [3763] = 300, [9068] = 400, [7788] = 500, [7745] = 500 }
+local RANK_PRICE = { [75] = 500, [150] = 5000, [225] = 50000 }
 
 -- Everything held: obs.items stops at 64, and an artisan holds well over a
 -- hundred (Nixwick bought three mining picks and saw none of them, 23 Dec).
@@ -106,6 +113,26 @@ end
 -- (four orders for Minor Healing were broken in an hour: brewed into Lesser, 24 Dec).
 local function to_use(have, item) return math.max((have[item] or 0) - supply.promised(item), 0) end
 
+-- Out of an animal's form: in one the server refuses a brew and the saddle alike (reason 68). The three druids among
+-- our alchemists were the only ones whose tries "made nothing", 53 times in the logs: Sornus came to work as a cat
+-- and brewed nothing for whole half hours, all plants in the bag (25 Dec). True while it is being left; two seconds at most.
+local SHAPE, DRUID, SHAMAN = 36, 11, 7
+local function in_form(obs, s)
+  if (obs.class ~= DRUID and obs.class ~= SHAMAN) or not wb.cancel_aura then return false end
+  for _, a in ipairs(obs.auras or {}) do
+    local f = a.spell and wb.spell and wb.spell(a.spell)
+    for _, kind in ipairs(f and f.auras or {}) do
+      if kind == SHAPE then
+        if not s.unshaped or obs.tick < s.unshaped or obs.tick - s.unshaped > 40 then s.unshaped = obs.tick end
+        if obs.tick - s.unshaped >= 8 then return false end
+        wb.cancel_aura(a.spell)
+        return true
+      end
+    end
+  end
+  return false
+end
+
 function M.go(obs, s, place, within)
   local far = travel.distance(obs, place)
   if far > 120 and not obs.in_combat and not (wb.mounted and wb.mounted()) and wb.outdoors and wb.outdoors() and
@@ -113,6 +140,7 @@ function M.go(obs, s, place, within)
     if s.mount == nil then s.mount = our_mount() or false end
     if s.mount then
       if obs.moving then wb.stop() return "going" end
+      if in_form(obs, s) then return "going" end
       s.saddled = obs.tick
       wb.cast(s.mount)
       return "going"
@@ -259,9 +287,17 @@ function M.craft(obs, s)
       s.doing = "crafting"
       if obs.moving then wb.stop() return true end
       if wb.mounted and wb.mounted() then wb.dismount() return true end
+      if in_form(obs, s) then return true end
       s.brew = { spell = p.spell, makes = p.makes, had = have[p.makes] or 0, tick = obs.tick, run = s.made[p.makes] or 0,
                   name = p.recipe.name, from = p.recipe.reagents }
       s.crafted_at = obs.tick
+      -- Ten and more in a row are worth a camera, which needs most of a minute to come; fewer are over before it is there.
+      local show = rawget(wb, "show")
+      if show and not (s.shown_brew and obs.tick >= s.shown_brew and obs.tick - s.shown_brew < 160) then
+        local n = p.missing
+        for _, g in ipairs(p.recipe.reagents) do n = math.min(n, math.floor(to_use(have, g.item) / g.count)) end
+        if n >= 10 then s.shown_brew = obs.tick show("crafting", math.min(n * 4, 120)) end
+      end
       wb.cast(p.spell)
       return true
     end
@@ -326,18 +362,45 @@ local function stray(item, uses, counts)
   for _, line in ipairs(CRAFT_GOODS[info.subclass] or {}) do if skill_of(line) then return false end end
   return true
 end
--- The first thing to sell, and how many there are. all: stray goods too.
+-- A plain bag that is not carried as one, while all four places for bags are taken: sold too once we are full.
+-- (Rook held 24 small pouches from its picking of pockets and ran to a vendor every fifty seconds, 25 Dec.)
+local function equipped(item) return item.bag == 255 and (item.slot or 0) >= 19 and item.slot <= 22 end
+local function spare_bag(item, four)
+  local info = four and not equipped(item) and item.quality == 1 and (item.sell_price or 0) <= CHEAP and wb.item and wb.item(item.entry)
+  return info and info.class == 1 or false
+end
+-- The first thing to sell, and how many there are. all: stray goods and spare bags too.
 local function junk(obs, all)
   local uses, first, n = {}, nil, 0
   local made, counts = memory.artisan and memory.artisan.made or {}, all and M.counts(obs)
   if all then for _, r in ipairs(wb.recipes and wb.recipes() or {}) do for _, g in ipairs(r.reagents or {}) do uses[g.item] = true end end end
+  local bags = 0
+  if all then for _, item in ipairs(M.holdings(obs)) do if equipped(item) then bags = bags + 1 end end end
   for _, item in ipairs(M.holdings(obs)) do
-    if not item.worn and not protect.keep(obs, item) and (item.sell_price or 0) > 0 and (item.quality == 0 or (made[item.entry] or 0) == 0 and (plain(item) or all and stray(item, uses, counts))) then first, n = first or item, n + 1 end
+    if not item.worn and not protect.keep(obs, item) and (item.sell_price or 0) > 0 and (item.quality == 0 or (made[item.entry] or 0) == 0 and (plain(item) or all and (stray(item, uses, counts) or spare_bag(item, bags >= 4)))) then first, n = first or item, n + 1 end
   end
   return first, n
 end
 M.junk = junk          -- for dev/brain-checks/keep.lua
 local FULL, TRIP = 3, 4       -- free slots at which anything goes; else so many grey stacks are worth the way
+
+-- Gear that wants a smith. low: a weapon under a quarter, or a piece at nothing. down: not fit to fight, a weapon at
+-- nothing (a wand is one, for who shoots it) or three pieces. (Arlen fought one troll for an hour with every piece
+-- at nothing: the server broke off each shot of the wand; Nixwick died again and again so, 25 Dec.)
+local REPAIRS = 0x1000
+local function wear(obs)
+  local low, down, gone = false, false, 0
+  for _, i in ipairs(M.holdings(obs)) do
+    if i.worn and (i.max_durability or 0) > 0 then
+      local part = (i.durability or 0) / i.max_durability
+      local arm = i.slot == 15 or i.slot == 17
+      if part <= 0 then gone = gone + 1 end
+      if arm and part < 0.25 or part <= 0 then low = true end
+      if arm and part <= 0 then down = true end
+    end
+  end
+  return low, down or gone >= 3
+end
 
 local function at_npc(p, kind, extra)
   local job = { kind = kind, at = { x = p.x, y = p.y, z = p.z }, entry = p.entry }
@@ -360,7 +423,7 @@ local function unlearned(s, obs)
       for _, id in ipairs(spells) do
         -- Not before the trainer would teach it: the way there is long, and found nothing (eight of ten
         -- alchemists spent a half hour on it after a restart, 25 Dec).
-        local sp = not known[id] and (TAUGHT_AT[id] or 0) <= (skill_of(line) or 0) and wb.spell(id)
+        local sp = not known[id] and (TAUGHT_AT[id] or 0) <= (skill_of(line) or 0) and (PRICE[id] or 0) <= (obs.money or 0) - M.floor() and wb.spell(id)
         if sp and sp.name then names[sp.name] = true end
       end
       if next(names) then return line, names end
@@ -368,8 +431,14 @@ local function unlearned(s, obs)
   end
 end
 
--- The next errand, or nil. Room first, then tools, training and vials.
+local LEAST_MEND = 100         -- copper: with less no smith is gone to
+
+-- The next errand, or nil. Whole gear first, then room, then tools, training and vials.
 local function choose(obs, s)
+  if (obs.money or 0) >= LEAST_MEND and not waits(s, obs, "mending") and wear(obs) then
+    local p = trader(obs, s, wb.services(REPAIRS, 0, 8))
+    if p then return at_npc(p, "mend", { key = "mending", tried = {} }) end
+  end
   if obs.free_slots < 10 and not waits(s, obs, "selling") then
     local full = obs.free_slots <= FULL
     local item, n = junk(obs, full)
@@ -396,7 +465,9 @@ local function choose(obs, s)
     if not unknown then later(s, obs, key, 60, "no trainer of it within reach on this map") end
   end
   local craft, k = capped()
-  if craft and not waits(s, obs, craft) then
+  if craft and not waits(s, obs, craft) and (RANK_PRICE[k.max] or 0) > (obs.money or 0) - M.floor() then
+    later(s, obs, craft, 20, string.format("the next rank is %dc, and we may spend %dc", RANK_PRICE[k.max], math.max((obs.money or 0) - M.floor(), 0)))
+  elseif craft and not waits(s, obs, craft) then
     local p, unknown = trainer_of(craft, s, obs)
     if p then return at_npc(p, "train", { craft = craft, line = k.id, max = k.max, key = craft }) end
     if not unknown then later(s, obs, craft, 60, "no trainer of it within reach on this map") end
@@ -494,6 +565,28 @@ local function serve(obs, s, job, unit)
     job.learned = obs.tick
     return true
   end
+  if job.kind == "mend" then
+    if job.at_it and obs.tick - job.at_it < 4 then return true end
+    -- The weapons first, then what is at nothing, then the rest: a thin purse goes where it counts.
+    local pick, rank, left = nil, nil, 0
+    for _, i in ipairs(M.holdings(obs)) do
+      if i.worn and (i.max_durability or 0) > 0 and (i.durability or 0) < i.max_durability then
+        left = left + 1
+        local n = (i.slot == 15 or i.slot == 17) and 0 or (i.durability or 0) <= 0 and 1 or 2
+        if not job.tried[i.guid] and (not pick or n < rank) then pick, rank = i, n end
+      end
+    end
+    if pick then
+      job.tried[pick.guid], job.at_it = true, obs.tick
+      wb.repair(unit.guid, pick.guid)
+      return true
+    end
+    -- All asked for: what is still worn the purse did not bear, or the smith would not.
+    if left > 0 and obs.tick - job.at_it < 5 * TICKS then return true end
+    wb.log(string.format("artisan: gear mended, %d pieces still worn, money %d", left, obs.money or 0))
+    if left > 0 then later(s, obs, "mending", 30) end
+    return false
+  end
   -- A vendor: its list first.
   local list = wb.vendor_items()
   if not job.asked or not list or list.npc ~= unit.guid then
@@ -543,6 +636,24 @@ local function serve(obs, s, job, unit)
   end
   later(s, obs, job.key, 60, "not sold here")
   return false
+end
+
+-- Something is on us and our gear is not fit to fight it: away, to the nearest smith. False when there is none to
+-- go to, or nothing to run from: then it is fought as before.
+function M.away(obs, s)
+  if (obs.money or 0) < LEAST_MEND then return false end
+  local _, down = wear(obs)
+  if not down then return false end
+  if not (s.job and s.job.kind == "mend") then
+    if waits(s, obs, "mending") then return false end
+    local p = trader(obs, s, wb.services(REPAIRS, 0, 8))
+    if not p then return false end
+    s.job = at_npc(p, "mend", { key = "mending", tried = {}, since = obs.tick })
+    s.job.at.map = obs.map
+    wb.log(string.format("artisan: gear broken, away from the fight to a smith, %.0f yd", travel.distance(obs, s.job.at)))
+  end
+  if s.job.at.map ~= obs.map then return false end
+  return M.go(obs, s, s.job.at, 6) == "going"
 end
 
 function M.town(obs, s)

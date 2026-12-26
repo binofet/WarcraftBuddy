@@ -1,0 +1,87 @@
+-- Room for a blue drop in the bags of a raid's five (camp.keep_all): nothing
+-- of theirs is sold or thrown away on a run, so their bags fill, and full
+-- bags passed on every drop. (Hoxdan's five, Stratholme, 2026-12-26 00:09 to
+-- 00:47: the Righteous Orb and Balnazzar's two blues passed on by those with
+-- one and two slots free, 200 drinks in the hunter's bags.)
+--
+-- Thrown away for a blue or better, one a second, until three slots are free
+-- (Thrall, 2026-12-26): grey things, then drink beyond sixty, then white
+-- things of little worth. Never what is worn, never what keep.lua keeps
+-- (tokens, reagents, raid potions, quest things, keys), nor what a quest in
+-- the log collects, nothing green or better.
+local keep = include("keep")
+local M = {}
+
+local FREE = 3           -- slots a run goes on with
+local DRINK = 60         -- drinks a raider keeps
+local WORTH = 10000      -- a white stack that sells for more stays
+local AFTER = 480        -- two minutes after the last such drop
+local HOLD = 80          -- a roll waits twenty seconds for its facts or for room
+-- White things by item class: weapons, armor, trade goods, odds and ends.
+-- No food, no bag, no recipe, no other class's reagent.
+local WHITE = { [2] = true, [4] = true, [7] = true, [15] = true }
+
+-- The piece to go next and why, or nil. `drink(item)`: it restores mana.
+function M.junk(obs, items, drink)
+  local grey, spare, white, drinks
+  local wanted = include("wanted").by_quests(obs)
+  drinks = 0
+  for _, item in ipairs(items) do
+    if not item.worn and drink(item) then
+      drinks = drinks + (item.count or 1)
+      if not spare or (item.count or 1) < (spare.count or 1) then spare = item end
+    end
+  end
+  local function worth(item) return (item.sell_price or 0) * (item.count or 1) end
+  for _, item in ipairs(items) do
+    if not item.worn and not drink(item) and not wanted[item.entry] and not keep.keep(obs, item) then
+      local f = wb.item and wb.item(item.entry)
+      if f and f.quality == 0 and f.class ~= 1 then
+        if not grey or worth(item) < worth(grey) then grey = item end
+      elseif f and f.quality == 1 and WHITE[f.class] and not item.use_spell and worth(item) > 0 and worth(item) <= WORTH then
+        if not white or worth(item) < worth(white) then white = item end
+      end
+    end
+  end
+  if grey then return grey, "grey" end
+  if spare and drinks - (spare.count or 1) >= DRINK then return spare, "drink beyond sixty" end
+  if white then return white, "white, of little worth" end
+  return nil
+end
+
+-- Each tick with three slots free or fewer: which rolls are passed on. A blue
+-- or better is rolled for while a slot is free and waits for one while there
+-- is none; what waits is out of memory.rolls until the next tick.
+function M.rolls(obs, items, drink, pass)
+  local list = memory.rolls or {}
+  if type(memory.rolls_held) == "table" then
+    for _, r in ipairs(memory.rolls_held) do list[#list + 1] = r end
+  end
+  memory.rolls_held = nil
+  local go, held, free = {}, {}, obs.free_slots or 0
+  for _, r in ipairs(list) do
+    if type(r.at) ~= "number" or obs.tick < r.at then r.at = obs.tick end
+    local f = wb.item and wb.item(r.item)
+    local late = obs.tick - r.at > HOLD
+    if f and (f.quality or 0) >= 3 then
+      memory.loot_room_at = obs.tick
+      if free > 0 then free = free - 1 go[#go + 1] = r
+      elseif late then pass(r)
+      else held[#held + 1] = r end
+    elseif free >= FREE then go[#go + 1] = r
+    elseif not f and not late then held[#held + 1] = r
+    else pass(r) end
+  end
+  memory.rolls = go
+  if #held > 0 then memory.rolls_held = held end
+  local at = memory.loot_room_at
+  if type(at) == "number" and (obs.tick < at or obs.tick - at > AFTER) then memory.loot_room_at = nil at = nil end
+  if not at or (obs.free_slots or 0) >= FREE or not wb.destroy or obs.in_combat or obs.dead or obs.ghost or obs.tick % 4 ~= 0 or
+     (wb.trade and wb.trade()) then return end
+  local item, why = M.junk(obs, items, drink)
+  if not item then return end
+  wb.log(string.format("bags: %d %s thrown away for a better drop (%s)", item.count or 1, item.name or tostring(item.entry), why))
+  wb.destroy(item.guid)
+end
+
+return M

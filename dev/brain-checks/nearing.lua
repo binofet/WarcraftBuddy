@@ -305,6 +305,60 @@ do
   end
   expect(ok and memory.run.resume == nil and type(memory.run.back) == "table", "values of another shape for the way back: no error, the run's end as before", tostring(err) .. " " .. tostring(memory.stop))
 end
+-- 3d2c. Seen, and gone on along its round by the time we are there: waited
+--      for where we saw it, four minutes, then on (Kresh, 2026-12-25 12:19).
+do
+  local function gone_on(seen, ticks, back_at, round)
+    base("Ragdan", { friendly = function() return false end })
+    on_input("instance sfk")
+    memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, kills = 8, down = {}, passed = { true, true } }
+    memory.stop, memory.phase = 1, "walk"
+    memory.on_map, memory.arrived = 33, 0
+    include("instances").instances.sfk.stops[1].round = round
+    memory.seek = { stop = 1, since = 47000, found = seen, points = { { x = -252, y = 2123, z = 81 } } }
+    for tick = 1, ticks do
+      local o = obs_of(47000 + tick, "0000000000000156", 1, { map = 33, x = -252, y = 2123, z = 81, in_combat = false })
+      for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+        o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                       x = -254, y = 2123, z = 81, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+      end
+      if back_at and tick >= back_at then
+        o.units[#o.units + 1] = { guid = "f130000f4a000001", entry = 3914, name = "Rethilgore", hostile = false, faction = 7, unit_flags = 0, dead = false,
+                                  is_player = false, health = 1400, max_health = 1400, level = 20, distance = 45, x = -207, y = 2123, z = 81 }
+      end
+      decide(o)
+    end
+    local waits, left, still = 0, 0, 0
+    for _, l in ipairs(said) do
+      if string.find(l, "has gone on: waiting for it", 1, true) then waits = waits + 1 end
+      if string.find(l, "no Rethilgore", 1, true) and string.find(l, "going on", 1, true) then left = left + 1 end
+      if string.find(l, "standing still", 1, true) then still = still + 1 end
+    end
+    include("instances").instances.sfk.stops[1].round = nil
+    return waits, left, still
+  end
+  local waits, left, still = gone_on(true, 900)
+  expect(waits == 1 and left == 0 and still == 0 and memory.stop == 1, "seen and gone on: waited for, said once", waits .. " " .. left .. " stop " .. tostring(memory.stop))
+  waits, left = gone_on(true, 1000)
+  expect(waits == 1 and left == 1 and memory.stop > 1, "four minutes and not back: on", waits .. " " .. left .. " stop " .. tostring(memory.stop))
+  waits, left = gone_on(nil, 20)
+  expect(waits == 0 and left == 1 and memory.stop > 1, "never seen: on at once, as before", waits .. " " .. left)
+  -- Never seen, but its row says it walks a round (Kresh, 526 yards in three
+  -- and a half minutes; dg3h 13:48:12 went on after one): waited for as well.
+  local function unseen()
+    local n = 0
+    for _, l in ipairs(said) do if string.find(l, "walks a round and is not here now", 1, true) then n = n + 1 end end
+    return n
+  end
+  waits, left, still = gone_on(nil, 900, nil, true)
+  expect(unseen() == 1 and left == 0 and still == 0 and memory.stop == 1, "never seen, a round in its row: waited for, said once", unseen() .. " " .. left .. " " .. still)
+  waits, left = gone_on(nil, 1000, nil, true)
+  expect(unseen() == 1 and left == 1 and memory.stop > 1, "four minutes and it never came: on", unseen() .. " " .. left)
+  waits, left = gone_on(nil, 900, 850, true)
+  expect(unseen() == 1 and left == 0 and memory.seek and memory.seek.found, "it comes by after three and a half minutes: found", unseen() .. " " .. left)
+  waits, left = gone_on(true, 200, 150)
+  expect(waits == 1 and left == 0 and memory.stop == 1 and memory.seek, "it comes by again: gone to, not given up", waits .. " " .. left)
+end
 -- 3d3. The stop's boss in sight but no enemy (Kresh, faction 7, 2026-12-25:
 --      "no Kresh at any of its places" four runs, the turtle forty yards
 --      off): found, and struck by the leader at four yards. One of a
@@ -448,6 +502,35 @@ do
          and first and wet(first.x, first.y) and first.y < 2230 and has("round by the water"),
          "a lake shaped as a U, the line dry: flooded, and swum round by it to the cell by the stop",
          (route and #route or "-") .. " cells; first " .. (first and string.format("%.0f %.0f", first.x, first.y) or "-") .. " | " .. table.concat(said, " | "))
+  -- In deep water ourselves: the way by water is looked for before the water
+  -- rule takes us back to the ground (dg4h, 2026-12-25 17:06:32-17:10).
+  do
+    local wet_base = base
+    base = function(name, extra)
+      extra = extra or {}
+      extra.swimming = function() return true end
+      wet_base(name, extra)
+    end
+    walk(100, function(t)
+      if t == 1 then memory.ground = { x = -202.6, y = 2253, z = 77, map = 33 } end
+      return -202.6, 2233, 0, false
+    end)
+    expect(has("no way on foot to Razorclaw"), "standing in the water: the way by water is looked for within fifteen seconds", table.concat(said, " | "))
+    base = wet_base
+  end
+  -- Both crossings spent: not a third at once, but two more when we are sent
+  -- back to it later (dg4h, Lady Sarevess, 2026-12-25 16:55).
+  local function spent(ago)
+    walk(260, function(t)
+      if t == 1 then memory.landing = { x = 0, y = 0, z = 0, stop = 3, run = 1, tries = 2, tick = 30001 - ago } end
+      return -202.6, 2233, 25, false
+    end)
+    local n = 0
+    for _, t in ipairs(said) do if string.find(t, "no way on foot to Razorclaw", 1, true) then n = n + 1 end end
+    return n
+  end
+  local soon, later = spent(300), spent(3000)
+  expect(soon == 0 and later > 0, "two crossings tried: none more at once, again after ten minutes", soon .. " " .. later)
   base = real_base
 end
 -- 3j. The same lake with wb.path_from, "planning" once for each question:
@@ -515,6 +598,31 @@ do
          "wb.path_from never answering: the nearest after ten seconds", table.concat(said, " | "))
   base = real_base
 end
+-- 3l. Landed, and on the walk from there: not called back to the landing
+--     three yards on (dg4h, Blackfathom, 2026-12-25 19:40:39).
+do
+  local back
+  local real_base = base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = function(x, y, z) if z < 80 then return 6, 77, 60 end end
+    extra.swim_to = function(x, y) if math.abs(x + 202.6) < 1 and math.abs(y - 2233) < 1 then back = (back or 0) + 1 end return true end
+    real_base(name, extra)
+  end
+  local function crossing(reached)
+    back = nil
+    walk(20, function(t)
+      if t == 1 then memory.landing = { x = -202.6, y = 2233, z = 77, stop = 3, run = 1, tries = 1, tick = 30000 } end
+      return -202.6, (reached and t <= 4) and 2233 or 2241, 25, false
+    end)
+    return back or 0
+  end
+  local n = crossing(false)
+  expect(n > 0, "not there yet: to the landing", n)
+  n = crossing(true)
+  expect(n == 0, "landed and eight yards on: not back to it", n)
+  base = real_base
+end
 -- 3g. No water on the way: given up after thirty seconds, as before.
 
 gave = walk(200, function() return -202.6, 2233, 25, false end)
@@ -554,4 +662,43 @@ do
   memory.stop = #stops + 1
   expect(pcall(tick_at, 401, -181), "run.back of another shape: no error", "")
 end
+-- 3m. A nook with a pool of its own, the lake that leads to the stop fifty
+--     yards back on our trail (dg4h, Blackfathom, 2026-12-25 20:41:59): back
+--     to it, and round by it. No such water behind us: given up as before.
+local function nook(lake, shape)
+  local function wet(x, y)
+    if x > -218 and x < -208 and y > 2225 and y < 2240 then return true end      -- the pool
+    return lake and ((y > 2140 and y < 2172 and x > -265 and x < -185) or (x > -265 and x < -242 and y > 2140 and y < 2280)
+                     or (y > 2262 and y < 2280 and x > -265 and x < -195))
+  end
+  local swims, real_base = {}, base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = function(x, y, z) if wet(x, y) and z < 67.5 then return 6, 66, 60 end end
+    extra.swim_to = function(x, y, z) swims[#swims + 1] = { x = x, y = y } return true end
+    real_base(name, extra)
+  end
+  local x, y, started = -202.6, 2233, nil
+  gave = walk(700, function(t)
+    if t == 20 then
+      memory.trail = { map = 33 }
+      for k = 0, 14 do memory.trail[k + 1] = { x = -202.6, y = 2175 + 4 * k, z = 68 } end
+      if shape then memory.other_shore, memory.unstick = { 1 }, { to = 3, shore = true } end
+    end
+    local u = memory.unstick
+    local moving = false
+    if type(u) == "table" and type(u.to) == "table" and u.shore and math.abs(u.to.y - y) > 1 then
+      y, moving = y + (u.to.y > y and 1 or -1), true
+    end
+    return x, y, 25, moving
+  end)
+  base = real_base
+  return swims[1], wet
+end
+local first = nook(true)
+expect(has("back 5") and has("to the other water"), "a pool that leads nowhere: back to the other water, said", table.concat(said, " | "))
+expect(first and first.y < 2175 and has("round by the water"), "and round by it", (first and first.x .. " " .. first.y or "-") .. " " .. table.concat(said, " | "))
+nook(false)
+expect(not has("to the other water") and gave, "no other water behind us: given up as before", table.concat(said, " | "))
+expect(pcall(nook, true, true), "memory of another shape: no error", "")
 if bad > 0 then error("failed: " .. bad) end

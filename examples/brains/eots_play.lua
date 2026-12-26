@@ -165,6 +165,8 @@ local function dead(obs, mine)
   return true
 end
 
+local LONG_WAIT = 45
+
 function M.queue(obs, hold)
   bind()
   for _, field in ipairs(obs.battlefields) do
@@ -174,9 +176,11 @@ function M.queue(obs, hold)
       return nil
     end
     if field.status == "queued" then
-      -- This realm only fills a running battle when someone joins the queue,
-      -- so a long wait is answered by leaving it and joining again.
-      if field.time > 45 and obs.time - E.queued_at > 45 then
+      -- The realm looks at the queue only when somebody joins it, leaves it or
+      -- drops out of a battle, never by the clock, and with even teams each look
+      -- lets in one more a side. A battle that forms at eight a side is filled
+      -- to fifteen only by those who wait leaving the queue and joining again.
+      if field.time > LONG_WAIT and obs.time - E.queued_at > LONG_WAIT then
         wb.bg_leave(field.type)
         E.queued_at = obs.time - 13
       end
@@ -381,10 +385,11 @@ function M.heard(peer, text)
   end
 end
 
+local DETOUR = 30   -- seconds spent at another tower before trying again
+
 -- Where to be. Without a captain: a tower that is not ours, spread by guid
 -- so that a leaderless side does not run in one pack.
-local function my_node(obs, mine)
-  if E.fixed then return E.fixed end
+local function told_node(obs, mine)
   local order = E.order
   if order and obs.time - order.at < 12 and obs.time >= order.at then return order.node end
   local number = tonumber(string.sub(obs.guid, -2), 16) or 0
@@ -396,6 +401,16 @@ local function my_node(obs, mine)
     end
   end
   return E.own_choice
+end
+
+-- The same, but for a while elsewhere when the place had too many enemies for
+-- those of us who came (see gather).
+local function my_node(obs, mine)
+  if E.fixed then return E.fixed end
+  local place, d = told_node(obs, mine), E.detour
+  if d and d.from == place and obs.time < d.till and obs.time >= d.till - DETOUR then return d.node end
+  E.detour = nil
+  return place
 end
 
 -- ----------------------------------------------------------- the way down
@@ -431,24 +446,54 @@ end
 
 -- ------------------------------------------------------------- at a place
 
--- Arriving one by one is how a side loses to fewer enemies. Short of a tower
--- with enemies at it, wait for company: until as many of us are here as there
--- are of them (four at most), or twelve seconds have gone by.
-local function gather(obs, node, away, mine)
-  local need = E.order and math.min(E.order.need or 0, 4) or 0
-  if away > 85 or away < 60 or need < 2 or obs.in_combat then return false end
+-- The tower to go to in place of one we are too few for: near, and rather one
+-- that is not theirs.
+local function another(obs, place, from, mine)
+  local best, cost
+  for i = 1, TOWERS do
+    if i ~= place and i ~= from then
+      local c = apart(obs, NODES[i]) + (holder(NODES[i], mine) == "theirs" and 150 or 0)
+      if not cost or c < cost then best, cost = i, c end
+    end
+  end
+  return best
+end
+
+-- Two in three of our deaths were outnumbered ones (eight matches, 25 Dec).
+-- Short of a place with enemies at it, wait until as many of us are here as
+-- there are of them; when they have not come in twenty seconds, go to another
+-- tower and leave this one for later. Never in alone because time ran out.
+local function gather(obs, place, away, mine)
+  if away > 85 or away < 52 then return false end
+  local node, order = NODES[place], E.order
+  local friends, foes = 1, 0
+  for _, unit in ipairs(obs.units) do
+    if unit.is_player and not unit.dead and unit.health > 1 then
+      if alliance(unit.race) == mine then
+        if unit.distance < 35 or apart(unit, node) < 45 then friends = friends + 1 end
+      else
+        -- Somebody is on us: that fight comes first, wherever it is.
+        if unit.targeting_me and unit.distance < 40 then return false end
+        if apart(unit, node) < 50 then foes = foes + 1 end
+      end
+    end
+  end
+  if order and order.node == place and obs.time - order.at < 12 then foes = math.max(foes, order.need or 0) end
+  if friends >= math.min(foes, 7) then return false end
   local g = E.gather
   if not g or g.node ~= node.name or obs.time - g.at > 45 or obs.time < g.at then
     g = { node = node.name, at = obs.time }
     E.gather = g
   end
-  if obs.time - g.at > 12 then return false end
-  local friends = 1
-  for _, unit in ipairs(obs.units) do
-    if unit.is_player and not unit.dead and unit.health > 1 and alliance(unit.race) == mine and
-       (unit.distance < 35 or apart(unit, node) < 45) then friends = friends + 1 end
+  if obs.time - g.at > 20 then
+    -- Told by hand to be here: then here it is.
+    if E.fixed then return false end
+    local from = E.detour and E.detour.from or place
+    E.detour = { from = from, node = another(obs, place, from, mine), till = obs.time + DETOUR }
+    E.gather = nil
+    E.detours = (E.detours or 0) + 1
+    wb.log(string.format("%d of us for %d at %s: to %s instead", friends, foes, node.name, NODES[E.detour.node].name))
   end
-  if friends >= need then return false end
   if obs.moving then wb.stop() memory.goal = nil end
   return true
 end
@@ -570,7 +615,7 @@ function M.play(obs)
       wb.bg_leave(field.type)
       E.told_end = obs.time
     end
-    E.gather, E.moves, E.carrier, E.thief, E.hop, E.inside, E.out = nil, nil, nil, nil, nil, nil, nil
+    E.gather, E.moves, E.carrier, E.thief, E.hop, E.inside, E.out, E.detour, E.detours = nil, nil, nil, nil, nil, nil, nil, nil, nil
     E.order, E.target, E.team, E.seen, E.beat = nil, nil, {}, {}, nil
     return true
   end
@@ -643,7 +688,7 @@ function M.play(obs)
       return foe(unit) and not riding and (unit.targeting_me or unit.distance < 12)
     end, 25)
     if enemy then combat.fight(obs, enemy) return true end
-    if not gather(obs, node, away, mine) then go(obs, node, 4) end
+    if not gather(obs, place, away, mine) then go(obs, node, 4) end
     return true
   end
 

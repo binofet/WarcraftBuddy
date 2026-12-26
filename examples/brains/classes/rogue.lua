@@ -185,7 +185,7 @@ function M.evade(c)
   if c.enemies(25) == 0 then return true end
   if not hidden then c.cast("Sprint", nil, NOW) end
   if c.stepping{ face = false } then return true end
-  c.back_off(25)
+  c.back_off(25, true)
   return true
 end
 

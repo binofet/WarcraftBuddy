@@ -31,7 +31,7 @@ local function walked(t)
   for _, p in ipairs({ d.door, d.meet }) do
     if string.format("%d:%d", math.floor(p.x), math.floor(p.y)) == (memory.far_ask and memory.far_ask.key) then return end
   end
-  memory.far_ask = { key = string.format("%d:%d", math.floor(d.meet.x), math.floor(d.meet.y)), since = t - 2400, said = true }
+  memory.far_ask = { key = string.format("%d:%d", math.floor(d.meet.x), math.floor(d.meet.y)), since = t - 2400, said = true, way = "whole" }
 end
 memory.woke = "used"
 local function tick(t)
@@ -68,6 +68,23 @@ for t = 1402, 1001 + 4 * 190 do tick(t) end
 expect(has("standing still 3 minutes: what was kept for the way") , "3 minutes: what was kept dropped, said", table.concat(said, " | "))
 for t = 1762, 1001 + 4 * 370 do tick(t) end
 expect(has("standing still 6 minutes at -4900 -950 501 map 0") and has("PLACE US"), "6 minutes: PLACE US", table.concat(said, " | "))
+-- The order to the leader alone: the others hear the dungeon at its next
+-- tick, and every ten seconds after (Maldan's five, 2026-12-26 02:37:20).
+do
+  local function heard(key) local n = 0 for _, w in ipairs(told) do if w == "degmir:in " .. key then n = n + 1 end end return n end
+  memory.in_told, told = "x", {}   -- of another shape: no error
+  tick(2501)
+  expect(heard("stocks") == 1, "the dungeon said to the others", table.concat(told, " | "))
+  told = {}
+  for t = 2502, 2540 do tick(t) end
+  expect(heard("stocks") == 0, "not again within ten seconds", table.concat(told, " | "))
+  tick(2541) tick(2542)
+  expect(heard("stocks") == 1, "ten seconds later: again", table.concat(told, " | "))
+  told = {}
+  on_input("instance gnomer") tick(2543)
+  expect(heard("gnomer") == 1, "another ordered: said at the next tick", table.concat(told, " | "))
+  on_input("instance stocks")
+end
 -- Told to rest: no alarm.
 said = {}
 memory.still = nil
@@ -159,4 +176,34 @@ expect(has("ghost with no way to the door") and has("Degmir"), "a ghost on anoth
        table.concat(said, " | "))
 ghost_scene(90)
 expect(not has("ghost with no way to the door"), "dead on our map: not asked at two minutes", table.concat(said, " | "))
+-- No pull while the tank bears Resurrection Sickness (whole.lua): a wait with
+-- its own end, not a standstill (dg5h, the Ramparts, 2026-12-25 13:33:39).
+do
+  local function held(sick)
+    said, told = {}, {}
+    memory = {}
+    for k in pairs(inc) do inc[k] = nil end
+    assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+    on_input("instance stocks")
+    local aura = include("camp").aura
+    include("camp").aura = function(guid, name) if name == "Resurrection Sickness" then return sick and guid == "0000000000000401" and { spell = 15007 } or nil end return aura(guid, name) end
+    memory.woke, memory.inside, memory.on_map, memory.arrived = "used", true, 34, 0
+    memory.run = { n = 1, at = 1, last_fight = 0, pulls = 3, kills = 0, down = {} }
+    memory.stop, memory.phase, memory.since = 1, "ready", 20001
+    for t = 20001, 20001 + 4 * 200 do
+      memory.heard = { degmir = { time = t / 4, map = 34, role = "healer", close = true } }
+      decide({ tick = t, time = t / 4, guid = "0000000000000401", map = 34, x = 100, y = 0, z = -26, facing = 0,
+               health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 29, class = 1, money = 10000, free_slots = 20,
+               items = {}, objects = {}, errands = {}, presses = {}, auras = {},
+               units = { { guid = "F130000600000001", entry = 1706, name = "Defias Prisoner", hostile = true, dead = false, is_player = false, health = 900, max_health = 900,
+                           x = 130, y = 0, z = -26, distance = 30, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0, level = 24 } },
+               party = { { name = "Degmir", guid = "0000000000000402", unit = 0, in_view = true, online = true, distance = 3, x = 97, y = 0, z = -26,
+                           health = 900, max_health = 900, power = 1000, max_power = 1000, power_type = 0, level = 29, dead = false } },
+               in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false })
+    end
+    return has("no pull yet: tank sick"), has("standing still"), table.concat(said, " | ")
+  end
+  local no_pull, still, text = held(true)
+  expect(no_pull and not still, "the tank sick for 200 s: no pull, and no standstill", text)
+end
 if bad > 0 then error("failed: " .. bad) end

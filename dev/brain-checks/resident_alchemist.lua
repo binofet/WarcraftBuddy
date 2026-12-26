@@ -1,6 +1,6 @@
--- A resident who is an alchemist every other half hour (24 Dec: Gildan and Gorfay). It is not asked while its own
+-- A resident who is an alchemist two half hours of three (24 Dec: Gildan and Gorfay). It is not asked while its own
 -- cast runs, about twelve ticks: the plant and the potion under way are counted all the same. And its herbs and
--- vials do not go to a trader in the other half hour, unless the bags are all but full.
+-- vials do not go to a trader in the free half hour, unless the bags are all but full.
 local inc = {}
 inc.combat = { fight = function() end }
 function include(n)

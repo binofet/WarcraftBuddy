@@ -18,8 +18,52 @@ local NEARER_TICKS = 240      -- a minute moving without coming ten yards nearer
 local HEIGHTS = { 0 }
 for i = 1, 14 do HEIGHTS[2 * i], HEIGHTS[2 * i + 1] = 11 * i, -11 * i end
 
+-- The flight points we know and the fares we were told, over a restart, under
+-- k.travel.air beside the walls. Dunhil, who had flown to Camp Taurajo twice,
+-- walked along the edge of Thunder Bluff after one (Rexxar, 25 Dec).
+local function keep_air(a)
+  if not (wb.keep and wb.kept) then return end
+  local k = wb.kept() or {}
+  k.travel = type(k.travel) == "table" and k.travel or {}
+  local known, fares = {}, {}
+  for id, n in pairs(type(a.known) == "table" and a.known or {}) do
+    if type(id) == "number" and type(n) == "table" then known[id] = { map = n.map, x = n.x, y = n.y, z = n.z, name = n.name } end
+  end
+  for way, fare in pairs(type(a.fares) == "table" and a.fares or {}) do fares[way] = fare end
+  k.travel.air = { known = known, fares = fares }
+  wb.keep(k)
+end
+
+-- Once in a memory: what was kept, beside what we know already.
+local function recall_air(s)
+  s.air_kept = true
+  local k = wb.kept and wb.kept()
+  local kept = type(k) == "table" and type(k.travel) == "table" and k.travel.air
+  kept = type(kept) == "table" and kept or {}
+  local new = false              -- known here, and never written
+  for id in pairs(type(s.air) == "table" and type(s.air.known) == "table" and s.air.known or {}) do
+    if type(kept.known) ~= "table" or not kept.known[id] then new = true end
+  end
+  for id, n in pairs(type(kept.known) == "table" and kept.known or {}) do
+    if type(id) == "number" and type(n) == "table" and type(n.map) == "number" and type(n.x) == "number" and type(n.y) == "number" and type(n.z) == "number" then
+      if type(s.air) ~= "table" then s.air = {} end
+      if type(s.air.known) ~= "table" then s.air.known = {} end
+      s.air.known[id] = s.air.known[id] or n
+    end
+  end
+  if type(s.air) ~= "table" then return end
+  for way, fare in pairs(type(kept.fares) == "table" and kept.fares or {}) do
+    if type(fare) == "number" then
+      if type(s.air.fares) ~= "table" then s.air.fares = {} end
+      s.air.fares[way] = s.air.fares[way] or fare
+    end
+  end
+  if new then keep_air(s.air) end
+end
+
 local function state()
   memory.travel = memory.travel or {}
+  if not memory.travel.air_kept then recall_air(memory.travel) end
   return memory.travel
 end
 
@@ -70,6 +114,46 @@ local HOT_GOAL, HOT_GOALS = 240, 32     -- a goal refused as hot is not judged a
 local JUDGE_FROM = 150        -- walks shorter than this are not judged
 local JUDGE_AGAIN = 200       -- a way cut short is judged again this near its end
 
+-- Ground no way of ours may take: the bare terrain at height 59.5 that runs
+-- on under Stormwind, reached by a slope in the mountains west of the Burning
+-- Steppes (-7100 538 123 down to -7168 576 60). The server lets us walk it,
+-- no player is meant to. Found by Hanzin; fifty-five newcomers were on it
+-- between noon and two (25 Dec). The harbor's ramp has a point at the same
+-- height, at y 1003: hence the bounds. Who stands on it may walk off it.
+local SLOPE = { x = -7168, y = 576, r = 60 }
+local function under_city(x, y, z)
+  return math.abs(z - 59.5) < 0.6 and x > -9100 and x < -7200 and y > 380 and y < 900
+end
+local function sunk(obs, points)
+  if obs.map ~= 0 or under_city(obs.x, obs.y, obs.z) or flat(obs.x, obs.y, SLOPE.x, SLOPE.y) < SLOPE.r then return false end
+  for _, p in ipairs(points) do
+    if under_city(p[1], p[2], p[3]) or (p[3] < 70 and flat(p[1], p[2], SLOPE.x, SLOPE.y) < SLOPE.r) then return true end
+  end
+  return false
+end
+
+-- Every route near the city is looked at as it is taken, at each height tried:
+-- judged once at the start, a goal in the keep whose height was not walkable
+-- was then found on the ground 60 yd under it (Tulbel, 25 Dec, 15:36).
+-- "low": it ends down there, another height may be the true one; "sunk": it
+-- leads through; nil: neither, or not known.
+local CITY = { x = -8200, y = 640, r = 1500 }
+-- `asked`: this tick's wb.path to the place has been read, `route` is what it gave.
+-- An answer is read once; asking again has it planned anew. Asked here a second
+-- time, after the look at closed ground, no answer was ever there for both: who
+-- had such ground stood still near the city until "stuck" (half the residents'
+-- landings at Stormwind, 25 Dec).
+local function under(obs, place, z, asked, route)
+  if obs.map ~= 0 or obs.ghost or not wb.path or
+     (flat(obs.x, obs.y, CITY.x, CITY.y) > CITY.r and flat(place.x, place.y, CITY.x, CITY.y) > CITY.r) then return nil end
+  local no
+  if not asked then route, no = wb.path(place.x, place.y, z) end
+  if not route then return no and string.find(no, "planning", 1, true) and "planning" or nil end
+  local last = route.points and route.points[#route.points]
+  if last and not route.partial and under_city(last[1], last[2], last[3]) then return "low" end
+  return sunk(obs, route.points or {}) and "sunk" or nil
+end
+
 local function closed(obs)
   local list = {}
   for _, f in ipairs(memory.quest and memory.quest.falls or {}) do
@@ -82,6 +166,33 @@ end
 -- the closed places, and `foes`, circles { x, y, radius } round enemies in
 -- sight (quest.shun), which the entry policy hands in every couple of seconds.
 -- Told again now and then: the harness forgets them in a restart.
+--
+-- One seen a moment ago and now too far off to see still counts, for a minute.
+-- Forgotten at once, the way past it was open again, and a few steps on it was
+-- seen and the way closed: Guxgor and Dulmir ran eight yards to and fro between
+-- two ways of 930 and 1,010 yd, each for minutes (by Moonbrook, 25 Dec).
+local SEEN_FOR, NEARER, SAME = 240, 10, 25   -- ticks; yards
+local function lately(obs, s, foes)
+  local old, new = type(s.lately) == "table" and s.lately or {}, {}
+  for _, c in ipairs(foes or {}) do new[#new + 1] = { c[1], c[2], c[3], map = obs.map, at = obs.tick, off = flat(obs.x, obs.y, c[1], c[2]) } end
+  local n = #new
+  for _, c in ipairs(old) do
+    if #new < 48 and type(c) == "table" and type(c[1]) == "number" and type(c[2]) == "number" and type(c[3]) == "number" and
+       type(c.at) == "number" and c.map == obs.map and obs.tick >= c.at and obs.tick - c.at < SEEN_FOR and
+       type(c.off) == "number" and c.off > 40 and
+       flat(obs.x, obs.y, c[1], c[2]) > c.off - NEARER then      -- nearer than when seen, and not seen: it is gone, dead, or the one we are after
+      local seen = false
+      for i = 1, #new do if flat(new[i][1], new[i][2], c[1], c[2]) < (i <= n and SAME or 1) then seen = true break end end
+      if not seen then new[#new + 1] = c end
+    end
+  end
+  s.lately = new
+  local out = {}
+  for i = n + 1, #new do out[#out + 1] = new[i] end
+  return out
+end
+
+local SAME_LIST = 240           -- ticks
 function M.beware(obs, foes)
   local s = state()
   if not wb.avoid then return end
@@ -91,7 +202,13 @@ function M.beware(obs, foes)
     list[#list + 1] = { x, y, r }
     sign[#sign + 1] = string.format("%.0f,%.0f,%.0f", x / 12, y / 12, r / 8)    -- A few steps of theirs are no news.
   end
-  for _, f in ipairs(closed(obs)) do add(f.x, f.y, KEEP_OFF) end
+  -- Nothing harms a ghost: it goes straight. Urksyn (39) had the spirit healer 50
+  -- yd off, was sent 130 to 150 yd round, by the place it had just died at and by
+  -- the ground about, and ran to and fro there for six minutes (25 Dec).
+  local ghost = obs.ghost and true or false
+  if ghost then foes = nil end
+  for _, f in ipairs(ghost and {} or closed(obs)) do add(f.x, f.y, memory.genes and memory.genes.keep_off or KEEP_OFF) end      -- an heir's own number (genes.lua)
+  if obs.map == 0 and flat(obs.x, obs.y, SLOPE.x, SLOPE.y) < 5000 then add(SLOPE.x, SLOPE.y, SLOPE.r) end
   s.foes = foes
   for _, c in ipairs(foes or {}) do add(c[1], c[2], c[3]) end
   -- Ground of creatures well above us that a route crossed (M.to, judged):
@@ -101,18 +218,27 @@ function M.beware(obs, foes)
   -- over the Alterac foothills (61) to a road point the planner reaches
   -- low, and refused it, with most of an hour's 36 refusals (hw, 25 Dec).
   -- Another goal's way is judged afresh either way (hottest).
-  for _, h in ipairs(s.hot or {}) do
+  for _, h in ipairs(ghost and {} or s.hot or {}) do
     if h.map == obs.map and h.level > obs.level + above(obs.level) and h.gx and s.x and
        flat(h.gx, h.gy, s.x, s.y) < 40 then add(h.x, h.y, HOT_RADIUS) end
   end
   -- Where we died once at this level: worth a bend already, though never refused.
   local falls = memory.quest and memory.quest.falls or {}
-  for i = #falls, 1, -1 do
+  for i = ghost and 0 or #falls, 1, -1 do
     local f = falls[i]
-    if (f.times or 0) == 1 and obs.level <= f.level and f.map == obs.map then add(f.x, f.y, KEEP_OFF_ONCE) end
+    if (f.times or 0) == 1 and obs.level <= f.level and f.map == obs.map then add(f.x, f.y, memory.genes and memory.genes.keep_off and memory.genes.keep_off * 2 / 3 or KEEP_OFF_ONCE) end
   end
+  for _, c in ipairs(ghost and {} or lately(obs, s, foes)) do add(c[1], c[2], c[3]) end
   table.sort(sign, function(p, q) return tostring(p) < tostring(q) end)
   local now = table.concat(sign, " ")
+  -- Two ways to one goal took turns (pacing): for a minute the list stays as it
+  -- was told, unless one three levels over us is among them.
+  local till = s.same_list
+  if type(till) == "number" and obs.tick < till and till - obs.tick <= SAME_LIST and s.told and now ~= s.told then
+    local strong = false
+    for _, c in ipairs(foes or {}) do strong = strong or c[3] > 20 end
+    if not strong then return end
+  end
   if now ~= s.told or not s.told_at or obs.tick < s.told_at or obs.tick - s.told_at > 240 then
     if now ~= s.told and #list > 0 then s.sent = nil end      -- A route under way keeps its old line: ask again.
     s.told, s.told_at = now, obs.tick
@@ -209,8 +335,12 @@ end
 -- Ground with no way off it: stuck three times within a few steps and half
 -- an hour (a goal given up is tired for ten minutes, so the tries come that
 -- far apart: Elnfay walked in place in southern Westfall for forty minutes).
--- The hearthstone is the way out. True while it is being cast.
+-- The hearthstone is the way out. True while it is being cast. The last four
+-- such places are counted each by itself: Caldan, on a shelf in the Badlands,
+-- was stuck in turn at two ends of it 65 yd apart, and with one place kept each
+-- threw the other's count away, for an hour and a half (Tirion, 25 Dec).
 local HEARTHSTONE, HOME_SPELL = 6948, 8690
+local UNSEAT = 20             -- ticks: getting off a mount before the stone
 -- Everything held: wb.items() has no limit; obs.items stops at 64 (Thrall,
 -- 24 Dec: Nixwick could not find the pick it carried). Once a tick.
 local holdings_obs, holdings_list
@@ -228,15 +358,26 @@ local function holdings(obs)
   return holdings_list
 end
 
+local TRAPS = 4               -- places with no way off kept at once
 local function trapped(obs, s)
-  local t = s.trap
-  if t and flat(t.x, t.y, obs.x, obs.y) < 40 and obs.tick >= t.at and obs.tick - t.at < 7200 then t.n = t.n + 1
-  else t = { x = obs.x, y = obs.y, n = 1 } s.trap = t end
-  t.at = obs.tick
+  local list, t = {}, nil
+  for _, o in ipairs(type(s.traps) == "table" and s.traps or {}) do
+    if type(o) == "table" and type(o.x) == "number" and type(o.y) == "number" and type(o.n) == "number" and type(o.at) == "number" and
+       o.map == obs.map and obs.tick >= o.at and obs.tick - o.at < 7200 then
+      if not t and flat(o.x, o.y, obs.x, obs.y) < 40 then t = o else list[#list + 1] = o end
+    end
+  end
+  t = t or { map = obs.map, x = obs.x, y = obs.y, n = 0 }
+  t.n, t.at = t.n + 1, obs.tick
+  list[#list + 1] = t                                  -- the latest last; the oldest goes
+  while #list > TRAPS do table.remove(list, 1) end
+  s.traps = list
   if t.n < 3 then return false end
-  if M.home(obs, string.format("no way off %.0f %.0f %.0f", obs.x, obs.y, obs.z)) then s.trap = nil return true end
+  if M.home(obs, string.format("no way off %.0f %.0f %.0f", obs.x, obs.y, obs.z)) then s.traps = nil return true end
   return false
 end
+
+M.trapped = trapped              -- for dev/brain-checks/trapped_places.lua
 
 -- The hearthstone, when it is ready: true when the cast has begun.
 function M.home(obs, why)
@@ -247,12 +388,26 @@ function M.home(obs, why)
     local map, x, y = wb.home()
     if map == obs.map and x and flat(x, y, obs.x, obs.y) < 500 then return false end
   end
+  local s = state()
   for _, item in ipairs(holdings(obs)) do
     if item.entry == HEARTHSTONE then
+      -- The stone is refused on a mount (reason 64: Hosnus, 25 Dec): off it
+      -- first, and M.homing uses the stone once we stand. A mount that would
+      -- not let go is not tried again for ten minutes.
+      if wb.mounted and wb.dismount and wb.mounted() then
+        local u = type(s.unseat) == "table" and s.unseat or nil
+        if u and obs.tick >= u.at and obs.tick - u.at < 2400 then return obs.tick - u.at < UNSEAT end
+        wb.log(why .. ": off the mount for the hearthstone")
+        wb.stop()
+        wb.dismount()
+        s.unseat = { at = obs.tick, why = why }
+        return true
+      end
+      s.unseat = nil
       wb.log(why .. ": the hearthstone")
       wb.stop()
       wb.use_item(item.guid)
-      state().homing = obs.tick
+      s.homing = obs.tick
       return true
     end
   end
@@ -286,6 +441,12 @@ end
 -- True while the hearthstone is being cast: the caller holds still.
 function M.homing(obs)
   local s = state()
+  local u = type(s.unseat) == "table" and s.unseat or nil
+  if u and obs.tick >= u.at and obs.tick - u.at < UNSEAT and not obs.in_combat then
+    if not (wb.mounted and wb.mounted()) then return M.home(obs, u.why) end
+    if (obs.tick - u.at) % 4 == 0 and obs.tick > u.at then wb.dismount() end
+    return true
+  end
   if not s.homing then return false end
   if obs.tick >= s.homing and obs.tick - s.homing < 48 and not obs.in_combat and
      (obs.casting_spell or obs.tick - s.homing < 6) then return true end
@@ -343,10 +504,102 @@ local function hottest(obs, points, place)
   if worst then return wx, wy, worst end
 end
 
+local TUNNEL = 369            -- the Deeprun tunnel's map (M.tunnel, below)
+
+-- Where a way comes near a lift that makes it much shorter: that far it is
+-- walked, and there lifts.lua weighs the two (within 600 yd of a landing). The
+-- way on foot from the Barrens to Freewind Post goes on through a camp of 33 to
+-- 35 by Razorfen Downs; Dunmir (29) and Dungor (30) were refused the town for it
+-- time and again, and never came near the Great Lift, 1,600 yd shorter (Rexxar,
+-- 25 Dec). Returns the points as far as that; nil for one near a landing
+-- already: lifts.lua has had its say.
+-- A long route may be cut short of the goal by the planner's search: Dunmir's
+-- ended 670 yd from Freewind Post, past the camp, and what was left of it was
+-- taken for the whole walk (26 Dec, 01:33). Then the walk from the lift on is
+-- asked for by itself (lift_asked); "planning" while it is worked out.
+local lifts
+local LIFT_NEAR, LIFT_GAIN, LIFT_LEVEL = 550, 250, 60
+local LIFT_ASK, LIFT_SAID = 40, 240    -- ticks: to wait for that answer, and it holds
+local function lift_question(obs, s, place)
+  local q = s.lift_ask
+  if type(q) == "table" and q.map == obs.map and type(q.x) == "number" and type(q.y) == "number" and type(q.z) == "number" and
+     type(q.by) == "number" and type(q.gx) == "number" and type(q.gy) == "number" and type(q.at) == "number" and
+     flat(q.gx, q.gy, place.x, place.y) < 40 and obs.tick >= q.at and obs.tick - q.at < LIFT_SAID then return q end
+  s.lift_ask = nil
+end
+-- The answer: "planning", true (the lift is much shorter: walk as far as q), or false.
+local function lift_asked(obs, q, place)
+  if q.no then return false end
+  local way, why = nil, nil
+  if wb.path_from and place.z then way, why = wb.path_from(q.x, q.y, q.z, place.x, place.y, place.z) end
+  if not way and type(why) == "string" and string.find(why, "planning", 1, true) and obs.tick - q.at < LIFT_ASK then return "planning" end
+  local last = way and way.points and way.points[#way.points]
+  local on_foot = last and way.length + flat(last[1], last[2], place.x, place.y)
+  local better = on_foot ~= nil and q.by + LIFT_GAIN < on_foot
+  wb.log(string.format("the way to %.0f %.0f passes a lift at %.0f %.0f: some %.0f yd by it, %s on foot: %s", place.x, place.y, q.x, q.y, q.by,
+                       on_foot and string.format("%.0f", on_foot) or "none told", better and "as far as that" or "not for the lift"))
+  if not better then q.no = true end
+  return better
+end
+local function as_far_as_lift(obs, s, route, place)
+  local points = route.points
+  local rule = lifts()
+  if not (place.z and rule.LIFTS and rule.ride_them and rule.ride_them()) then return end
+  local resting = type(memory.travel.lifts) == "table" and type(memory.travel.lifts.rest) == "table" and memory.travel.lifts.rest or {}
+  local rest, px, py = {}, nil, nil                   -- yards of way left from each point
+  local left = 0
+  for i = #points, 1, -1 do
+    local p = points[i]
+    if px then left = left + flat(p[1], p[2], px, py) end
+    rest[i], px, py = left, p[1], p[2]
+  end
+  local last = points[#points]
+  local cut = route.partial and last and flat(last[1], last[2], place.x, place.y) > 15
+  local at, by
+  for i, p in ipairs(points) do
+    for n, row in ipairs(rule.LIFTS) do
+      if row.map == obs.map and not (type(resting[n]) == "number" and obs.tick < resting[n]) then
+        for from, to in pairs({ foot = "top", top = "foot" }) do
+          local a, b = row[from], row[to]
+          local d = flat(p[1], p[2], a[1], a[2])
+          if d < LIFT_NEAR and math.abs((p[3] or a[3]) - a[3]) < LIFT_LEVEL and flat(obs.x, obs.y, a[1], a[2]) > LIFT_NEAR + 50 then
+            local long = d + flat(b[1], b[2], place.x, place.y)
+            if long + LIFT_GAIN < rest[i] then
+              local part = {}
+              for k = 1, i do part[k] = points[k] end
+              return part
+            end
+            if cut and p[3] and not at then at, by = i, long end      -- the first point near one
+          end
+        end
+      end
+    end
+  end
+  if not at then return end
+  local part = {}
+  for k = 1, at do part[k] = points[k] end
+  if hottest(obs, part, place) then return end
+  local q = lift_question(obs, s, place)
+  if not q then
+    q = { map = obs.map, x = points[at][1], y = points[at][2], z = points[at][3], by = by, gx = place.x, gy = place.y, at = obs.tick }
+    s.lift_ask = q
+  end
+  if q.no then return end
+  local how = lift_asked(obs, q, place)
+  if how == "planning" then return how end
+  return how and { { q.x, q.y, q.z } } or nil
+end
+
 -- Before a long walk: "fair" to go on, "bend" while a hot stretch is being
 -- planned round, "planning", or "hot" when three bends did not help.
 local function judge(obs, s, place, z)
   if not (wb.ground_levels and wb.path) or obs.ghost then return "fair" end
+  -- The tunnel is not judged. The index has creatures of level 41 near its
+  -- middle (0 1404), and Elngor (24) refused to walk it and left by its
+  -- hearthstone; Elnzin (23) had walked past there twice, unharmed (25 Dec).
+  if obs.map == TUNNEL then return "fair" end
+  local u = s.sunk
+  if type(u) == "table" and u.map == obs.map and flat(u.x, u.y, place.x, place.y) < 40 and obs.tick >= u.at and obs.tick - u.at < 2400 then return "sunk" end
   -- A goal found hot stays so for ten minutes, asked again or not.
   local r = s.too_hot
   if r and r.map == obs.map and flat(r.x, r.y, place.x, place.y) < 40 and obs.tick >= r.at and obs.tick - r.at < 2400 then return "hot" end
@@ -373,13 +626,33 @@ local function judge(obs, s, place, z)
     return "fair"
   end
   if M.distance(obs, place) < JUDGE_FROM then s.judged = true return "fair" end
+  -- Asked for the walk on from a lift: that first, not the whole way again.
+  local q = lift_question(obs, s, place)
+  if q and not q.no then
+    local how = lift_asked(obs, q, place)
+    if how == "planning" then return how end
+    if how then
+      s.judged, s.lift_ask = { map = obs.map, x = q.x, y = q.y }, nil
+      return "fair"
+    end
+  end
   local route, no = wb.path(place.x, place.y, z)
   if not route then
     if no and string.find(no, "planning", 1, true) then return "planning" end
     s.judged = true
     return "fair"                                    -- Unwalkable is M.to's own business.
   end
+  -- One that runs under Stormwind is refused where it is taken (walk).
+  if sunk(obs, route.points) then return "fair" end
   local x, y, high = hottest(obs, route.points, place)
+  local part = x and as_far_as_lift(obs, s, route, place)
+  if part == "planning" then return part end
+  if part and not hottest(obs, part, place) then
+    local last = part[#part]
+    s.lift_ask = nil
+    s.judged = { map = obs.map, x = last[1], y = last[2] }
+    return "fair"
+  end
   if not x then
     local last = route.points[#route.points]
     if route.partial and last and flat(last[1], last[2], place.x, place.y) > JUDGE_FROM then
@@ -462,8 +735,59 @@ end
 -- within 60 yd and no experience gained. Said once in ten minutes, with the
 -- goals asked for, so that such a loop is seen: 126 newcomers paced a giver's
 -- 500-yard line in Stormwind and Auberdine for hours, always "moving", a new
--- route every six ticks, and no line told of it (25 Dec). It only tells.
+-- route every six ticks, and no line told of it (25 Dec).
+-- It is ended sooner, after half a minute. Two goals asked in turn, by two parts
+-- of the policy that do not know of each other: the nearer is kept and the other
+-- refused for five minutes. Soxtok paced Ironforge's hall, 89 routes to the
+-- gryphons and 88 to Menethil in two minutes, Dilmir, Fixmir and Naxsyn the same
+-- (25 Dec). One goal with a new way every two seconds: the list of enemies to
+-- keep off is held for a minute (beware). If that did not help within ten
+-- minutes, or cannot (one three levels over us is on it), the goal is refused
+-- for five minutes, as above; one within 60 yd never, it may be the step away
+-- from that very enemy (life.shun).
 local PACE_ROUTES, PACE_WITHIN, PACE_FOR, PACE_AGAIN = 50, 60, 480, 2400
+local TURNS, TURNS_FOR, YIELD_FOR = 10, 120, 1200
+local function yields(obs, s, place)
+  for _, y in ipairs(type(s.yield) == "table" and s.yield or {}) do
+    if type(y) == "table" and y.map == obs.map and type(y.x) == "number" and type(y.y) == "number" and type(y.till) == "number" and
+       obs.tick < y.till and y.till - obs.tick <= YIELD_FOR and flat(y.x, y.y, place.x, place.y) < 5 then return true end
+  end
+  return false
+end
+local function yield(obs, s, g)
+  local list = {}
+  for _, y in ipairs(type(s.yield) == "table" and s.yield or {}) do
+    if type(y) == "table" and type(y.till) == "number" and obs.tick < y.till and #list < 7 then list[#list + 1] = y end
+  end
+  list[#list + 1] = { map = obs.map, x = g.x, y = g.y, till = obs.tick + YIELD_FOR }
+  s.yield, s.pace = list, nil
+end
+local function end_pacing(obs, s, p, goal)
+  if goal and p.last ~= goal then p.turns, p.last = (p.turns or 0) + 1, goal end
+  local since = obs.tick - (p.ended or p.at)
+  if since < TURNS_FOR or obs.in_combat then return end
+  local a, b
+  for _, g in ipairs(p.goals) do
+    if not a or g.n > a.n then a, b = g, a elseif not b or g.n > b.n then b = g end
+  end
+  if b and (p.turns or 0) >= TURNS and a.n + b.n >= 0.8 * p.n and b.n >= 0.25 * p.n then
+    if flat(obs.x, obs.y, b.x, b.y) < flat(obs.x, obs.y, a.x, a.y) then a, b = b, a end
+    yield(obs, s, b)
+    wb.log(string.format("two goals in turn, %.0f %.0f and %.0f %.0f: the nearer kept, the other in five minutes", a.x, a.y, b.x, b.y))
+  elseif a and a.n >= 0.8 * p.n and a.n >= TURNS and p.n * 12 > obs.tick - p.at then
+    local h, strong = s.held_for, false
+    for _, c in ipairs(s.foes or {}) do strong = strong or c[3] > 20 end
+    if flat(obs.x, obs.y, a.x, a.y) > PACE_WITHIN and (strong or type(h) == "table" and h.map == obs.map and obs.tick >= h.at and obs.tick - h.at < PACE_AGAIN and flat(h.x, h.y, a.x, a.y) < 5) then
+      s.held_for = nil
+      yield(obs, s, a)
+      wb.log(string.format("still a new way to %.0f %.0f %d times in %.0f s: not there for five minutes", a.x, a.y, a.n, (obs.tick - p.at) / 4))
+      return
+    end
+    s.held_for = { map = obs.map, x = a.x, y = a.y, at = obs.tick }
+    s.same_list, p.ended = obs.tick + SAME_LIST, obs.tick + SAME_LIST
+    wb.log(string.format("a new way to %.0f %.0f %d times in %.0f s: the enemies to keep off held for a minute", a.x, a.y, a.n, (obs.tick - p.at) / 4))
+  end
+end
 local function pacing(obs, s, place)
   local have = wb.xp and wb.xp() or 0
   local p = s.pace
@@ -478,6 +802,8 @@ local function pacing(obs, s, place)
   if goal then goal.n = goal.n + 1
   elseif #p.goals < 8 then p.goals[#p.goals + 1] = { x = place.x, y = place.y, n = 1 }
   else p.more = (p.more or 0) + 1 end
+  goal = goal or p.goals[#p.goals]
+  end_pacing(obs, s, p, flat(goal.x, goal.y, place.x, place.y) < 5 and goal or nil)
   if p.n < PACE_ROUTES or obs.tick - p.at < PACE_FOR then return end
   s.pace = nil
   if type(s.paced) == "number" and obs.tick >= s.paced and obs.tick - s.paced < PACE_AGAIN then return end
@@ -506,6 +832,7 @@ local function walk(obs, place, within)
     return "there"
   end
   s.inside = nil
+  if yields(obs, s, place) then return "stuck" end      -- (the way to the goal we keep goes on)
   local fresh = not s.x or flat(s.x, s.y, place.x, place.y) > 3 or obs.tick < s.called or obs.tick - s.called > 40
   if fresh then
     -- The same goal asked for again (a vendor a few yards on, after a fight)
@@ -588,6 +915,11 @@ local function walk(obs, place, within)
     s.sent = obs.tick
     local verdict = judge(obs, s, place, (place.z or obs.z) + HEIGHTS[s.height])
     if verdict == "planning" or verdict == "bend" then s.sent = nil return "going" end
+    if verdict == "sunk" then
+      if obs.moving then wb.stop() end
+      s.x = nil
+      return "stuck"
+    end
     if verdict == "hot" then
       if obs.moving then wb.stop() end
       s.x = nil
@@ -611,8 +943,10 @@ local function walk(obs, place, within)
     end
     for _ = 1, 3 do
       local z = (place.z or obs.z) + HEIGHTS[s.height]
+      local asked, route, no
       if wb.path and not obs.ghost and #closed(obs) > 0 then
-        local route, no = wb.path(place.x, place.y, z)
+        asked = true
+        route, no = wb.path(place.x, place.y, z)
         if not route and no and string.find(no, "planning", 1, true) then s.sent = nil return "going" end
         local f = route and through(obs, route.points, place)
         if f then
@@ -656,8 +990,19 @@ local function walk(obs, place, within)
           return "stuck"
         end
       end
-      local ok, why = wb.move_to(ax or place.x, ay or place.y, z)
-      if not ok and ax and not not_yet(why) then
+      local low = under(obs, place, z, asked, route)
+      if low == "planning" then s.sent = nil return "going" end
+      if low == "sunk" then
+        s.sunk = { map = obs.map, x = place.x, y = place.y, at = obs.tick }
+        wb.log(string.format("the way to %.0f %.0f runs under Stormwind: not taken", place.x, place.y))
+        if obs.moving then wb.stop() end
+        s.x = nil
+        return "stuck"
+      end
+      local ok, why
+      if low then ok, why = false, "only on the ground under Stormwind"
+      else ok, why = wb.move_to(ax or place.x, ay or place.y, z) end
+      if not ok and ax and not low and not not_yet(why) then
         ax, ay = nil, nil                -- no ground beside it: to the unit itself
         ok, why = wb.move_to(place.x, place.y, z)
       end
@@ -704,6 +1049,7 @@ local FLY_SAVES = 2            -- a flight is taken when it at least halves the 
 local FLY_GAIN, FLY_WALK, FLY_AIR, FLY_WAIT = 60, 7, 20, 15
 local FLY_COPPER = 0.5         -- and costs no more than a copper for two yards of walking saved
 local ASK_WITHIN = 30
+local PASS_WITHIN, PASS_FOR = 60, 240   -- a walk to him once begun: held so far out and so long (ticks)
 local GROUNDED = 2400          -- ticks: no flight tried again after a refusal
 local FLY_PURSE = 3            -- a fare is paid only when it is under a third of what we carry
 
@@ -754,6 +1100,12 @@ local function answer(obs, sent, kind)
   end
   if obs.tick < sent.at or obs.tick - sent.at > 40 then return "failed" end
   return nil
+end
+
+-- What was refused as too dangerous is judged anew: we stand somewhere else now.
+function M.afresh()
+  local s = state()
+  s.x, s.too_hot, s.hot_goals, s.refused, s.no_foot = nil, nil, nil, nil, nil
 end
 
 -- True while a flight carries us: nothing is pressed. We have no word of
@@ -811,6 +1163,7 @@ function M.flying(obs)
                        type(flag) ~= "function" and "" or up.flag and " (wb.flying read true aloft)" or " (wb.flying never read true)"))
   a.up = nil
   memory.travel.x = nil          -- the walk is planned anew from here
+  M.afresh()                     -- what was refused on foot was refused from over there
   return false
 end
 
@@ -844,40 +1197,130 @@ end
 -- groups and nobody flew, for few goals lie that near a flight master (25
 -- Dec). A far node the wrong side of the goal fails the same test. Weighed
 -- and found wanting is said once a goal.
+--
+-- Two kinds of node are weighed that no board has shown us yet. Every race
+-- begins with its own city's node, so a dwarf can fly to Ironforge from the
+-- first master it asks. And a master of our side we never spoke to teaches
+-- his node when he is asked: he is walked to when no node we know will do,
+-- within FLY_LEARN. Fifty dwarves and gnomes stood in Elwynn and Westfall
+-- with a quest finished for Ironforge, and never went to Stormwind's master
+-- (25 Dec).
+local FLY_LEARN = 2500
+local BORN_WITH = { [1] = { 2 }, [3] = { 6 }, [7] = { 6 }, [4] = { 26, 27 }, [11] = { 94 },
+                    [2] = { 23 }, [8] = { 23 }, [6] = { 22 }, [5] = { 11 }, [10] = { 82 } }
+local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+-- Points on the client's list where no flight master stands: scenes and quest
+-- flights ("CC Prologue - ...", "Filming"), old doubles, the plague towers. On
+-- 25 Dec 83 of the newcomers' flights ended at one of these, nobody there.
+local NO_MASTER = { [1] = true, [3] = true, [9] = true, [15] = true, [36] = true, [84] = true, [85] = true, [86] = true, [87] = true, [168] = true }
+local charted = {}            -- map -> the client's own list of its nodes
+local function chart(obs)
+  local list = charted[obs.map]
+  if not list then
+    list = wb.taxi_nodes and wb.taxi_nodes(obs.map) or nil
+    if type(list) ~= "table" then return {} end
+    local real = {}
+    for _, n in ipairs(list) do if not NO_MASTER[n.id] and not string.find(tostring(n.name), " - ", 1, true) then real[#real + 1] = n end end
+    list = real
+    charted[obs.map] = list
+  end
+  return list
+end
+
+-- Artisans and dungeon parties include this file as "world/travel", from a
+-- folder where "lifts" alone is not found.
+local lift_rule
+function lifts()
+  if not lift_rule then
+    local ok, found = pcall(include, "lifts")
+    if not ok or type(found) ~= "table" then found = include("world/lifts") end
+    lift_rule = found
+  end
+  return lift_rule
+end
+
+-- On top of Thunder Bluff, for one its lifts do not carry (a client that shows
+-- none): no way down. (Undercity has a way out on foot.)
+local function bluff(map, p)
+  return map == 1 and p.x > -1550 and p.x < -880 and p.y > -420 and p.y < 420 and (p.z or 999) > 100 and not lifts().ride_them()
+end
+
+--
+-- And where the way on foot was refused or given up (M.to), nothing is weighed
+-- against it: a flight that begins and ends with less walking is taken, the far
+-- node well nearer the goal than we are. Caldan and Fendan (42, 43), bound for
+-- Eastvale from the Badlands with the gold for their mounts, were told "not
+-- worth it, 2433 yd of walking left against 4152" when those 4,152 led over
+-- ground of level 56 to 60 and were not taken (25 Dec).
+local NO_FOOT, FLY_ANYHOW = 2400, 0.6
+local function no_foot(obs, place)
+  local list = state().no_foot
+  for _, n in ipairs(type(list) == "table" and list or {}) do
+    if type(n) == "table" and type(n.x) == "number" and type(n.y) == "number" and type(n.at) == "number" and n.map == obs.map and
+       obs.tick >= n.at and obs.tick - n.at < NO_FOOT and flat(n.x, n.y, place.x, place.y) < 40 then return true end
+  end
+  return false
+end
 local function plan(obs, a, place)
   local p = a.plan
   if type(p) == "table" and flat(p.x, p.y, place.x, place.y) < 40 and obs.tick >= p.at and obs.tick - p.at < 240 then return p end
   p = { x = place.x, y = place.y, at = obs.tick }
   local to, to_d, from, from_d
-  for id, n in pairs(a.known) do
-    if type(n) == "table" and n.map == obs.map then
-      local d = flat(n.x, n.y, place.x, place.y)
-      if not to or d < to_d then to, to_d = id, d end
-    end
+  local at = {}                -- id -> node: what we know, and what we were born with
+  for id, n in pairs(a.known) do if type(n) == "table" and n.map == obs.map then at[id] = n end end
+  for _, id in ipairs(BORN_WITH[obs.race] or {}) do
+    if not at[id] then for _, n in ipairs(chart(obs)) do if n.id == id then at[id] = n end end end
   end
-  for id, n in pairs(a.known) do
-    if type(n) == "table" and n.map == obs.map and id ~= to then
+  -- Not up there for a place below, nor from there when we stand below: Dunhil,
+  -- bound for Bloodhoof Village, was flown from Freewind Post to the bluff over
+  -- it, walked along its edge and came away by the hearthstone (25 Dec).
+  local up, up_there = bluff(obs.map, obs), bluff(obs.map, place)
+  for id, n in pairs(at) do
+    local d = flat(n.x, n.y, place.x, place.y)
+    if (not to or d < to_d) and (up_there or not bluff(obs.map, n)) then to, to_d = id, d end
+  end
+  a.plan = p
+  if not to then return p end
+  local nodes = 0
+  for _ in pairs(a.known) do nodes = nodes + 1 end
+  local function shut(id) return type(a.no_way) == "table" and a.no_way[tostring(id) .. ">" .. tostring(to)] == nodes end
+  for id, n in pairs(at) do
+    -- (Beyond the tunnel is no walk to a master: Hangor, in Ironforge, was sent
+    -- on foot to Stormwind's, and refused the ground under the city, 25 Dec.)
+    if id ~= to and (up or not bluff(obs.map, n)) and not M.by_tunnel(obs, n) then
       local d = flat(n.x, n.y, obs.x, obs.y)
       if not from or d < from_d then from, from_d = id, d end
     end
   end
-  a.plan = p
-  if not (to and from) then return p end
-  local nodes = 0
-  for _ in pairs(a.known) do nodes = nodes + 1 end
-  if type(a.no_way) == "table" and a.no_way[tostring(from) .. ">" .. tostring(to)] == nodes then return p end
   local left = flat(obs.x, obs.y, place.x, place.y)
+  local t = at[to]
+  local hard = no_foot(obs, place)
+  local function gains(n, d)
+    if hard and to_d < FLY_ANYHOW * left and d + to_d < left then return true end
+    return (d + to_d) * FLY_SAVES < left or
+           (left - d - to_d) / FLY_WALK - flat(n.x, n.y, t.x, t.y) / FLY_AIR - FLY_WAIT > FLY_GAIN
+  end
+  if not from or shut(from) or not gains(at[from], from_d) then
+    local new, new_d
+    for _, n in ipairs(chart(obs)) do
+      if n[ALLIANCE[obs.race] and "alliance" or "horde"] and not at[n.id] and (up or not bluff(obs.map, n)) and not M.by_tunnel(obs, n) then
+        local d = flat(n.x, n.y, obs.x, obs.y)
+        if d <= FLY_LEARN and (not new or d < new_d) and gains(n, d) then new, new_d = n, d end
+      end
+    end
+    if new then at[new.id], from, from_d = new, new.id, new_d end
+  end
+  if not from or shut(from) then return p end
   local why
-  local f, t = a.known[from], a.known[to]
-  local gain = (left - from_d - to_d) / FLY_WALK - flat(f.x, f.y, t.x, t.y) / FLY_AIR - FLY_WAIT
-  if (from_d + to_d) * FLY_SAVES < left or gain > FLY_GAIN then
+  local f = at[from]
+  if gains(f, from_d) then
     -- And worth its fare, where a board has told us it: Zulmir flew the
     -- Bulwark to Tarren Mill three times in half an hour at 730 copper to
     -- walk 700 yd less each time (the residents, 25 Dec).
     local fare = type(a.fares) == "table" and a.fares[tostring(from) .. ">" .. tostring(to)]
     p.saved = left - from_d - to_d
     if type(fare) ~= "number" or (fare <= p.saved * FLY_COPPER and fare * FLY_PURSE <= (obs.money or 0)) then
-      p.from, p.to = from, to
+      p.from, p.to, p.node = from, to, { map = f.map, x = f.x, y = f.y, z = f.z, name = f.name }
       return p
     end
     -- A fare we know to be over a third of the purse is weighed here too,
@@ -900,8 +1343,25 @@ local function plan(obs, a, place)
   if #said >= 16 then table.remove(said, 1) end
   said[#said + 1] = { map = obs.map, x = place.x, y = place.y }
   a.weighed = said
-  wb.log(string.format("flight: not worth it, %s (%s to %s)", why, tostring(a.known[from].name), tostring(a.known[to].name)))
+  wb.log(string.format("flight: not worth it, %s (%s to %s)", why, tostring(f.name), tostring(t.name)))
   return p
+end
+
+local function by_air(obs, place)
+  if not (wb.taxi_board and wb.taxi_ask) or obs.dead or obs.ghost or (place.map and place.map ~= obs.map) then return false end
+  if M.distance(obs, place) <= FLY_OVER then return false end
+  local a = air(state())
+  if rests(obs, a.grounded) then return false end
+  local p = plan(obs, a, place)
+  return p.from ~= nil and p.to ~= nil and (type(p.node) == "table" or a.known[p.from] ~= nil)
+end
+
+-- Would travel.to bring us there otherwise than over the ground between: by a
+-- flight worth it from where we stand, or by the Deeprun tunnel (below), to a
+-- place that is itself not over us. The way on foot then says nothing of it.
+function M.flies(obs, place)
+  if by_air(obs, place) then return true end
+  return M.by_tunnel(obs, place) ~= nil and not M.hot(obs, obs.map, place.x, place.y)
 end
 
 -- Can a place be flown to: do we know a node on our map within 300 yd of
@@ -916,7 +1376,7 @@ function M.reaches(obs, place)
   if type(a) ~= "table" or type(a.known) ~= "table" or not place or (place.map and place.map ~= obs.map) then return false end
   local by, by_d = nil, math.max(FLY_NEAR, flat(obs.x, obs.y, place.x, place.y) / FLY_SAVES)
   for id, n in pairs(a.known) do
-    if type(n) == "table" and n.map == obs.map then
+    if type(n) == "table" and n.map == obs.map and (bluff(n.map, place) or not bluff(n.map, n)) then
       local d = flat(n.x, n.y, place.x, place.y)
       if d < by_d then by, by_d = id, d end
     end
@@ -933,11 +1393,21 @@ function M.reaches(obs, place)
 end
 
 -- Takes the tick ("going") or leaves it to the walk (nil).
+function M.lifts_carry() return lifts().ride_them() end
+-- A near place the way on foot ends short of: does a lift lead there?
+function M.lift_leads(obs, place) return lifts().leads(obs, place) end
+
+-- By a lift where that is the way or much the shorter one (lifts.lua), else on foot.
+local function walk_on(obs, place, within)
+  return lifts().to(obs, place, within, walk) or walk(obs, place, within)
+end
+
 local function flight(obs, place)
   if not wb.taxi_board or not wb.taxi_ask or obs.in_combat or obs.dead or obs.ghost then return nil end
   if place.map and place.map ~= obs.map then return nil end
   local s = state()
-  if not s.air and not master(obs) then return nil end     -- nothing learned, nobody to ask
+  -- Nothing learned, nobody to ask, and no way so long that we would seek one.
+  if not s.air and not master(obs) and (M.distance(obs, place) <= FLY_OVER or #chart(obs) == 0) then return nil end
   local a = air(s)
 
   if a.ask then
@@ -963,6 +1433,7 @@ local function flight(obs, place)
         a.fares[tostring(board.here) .. ">" .. tostring(n.id)] = n.cost
       end
     end
+    keep_air(a)
     if a.asked[ask.guid] ~= true then
       a.asked[ask.guid], a.plan = true, nil
       local here = a.known[board.here]
@@ -1039,7 +1510,7 @@ local function flight(obs, place)
   local m = master(obs)
   if not rests(obs, a.grounded) and M.distance(obs, place) > FLY_OVER then
     local p = plan(obs, a, place)
-    local from = p.from and p.to and a.known[p.from]
+    local from = p.from and p.to and (type(p.node) == "table" and p.node or a.known[p.from])
     if from then
       m = master(obs, true)
       local his = m and flat(m.x, m.y, from.x, from.y) < 80 and m or nil
@@ -1047,7 +1518,7 @@ local function flight(obs, place)
         grounded(obs, a, "no flight master at " .. tostring(from.name))
         return nil
       end
-      local how = walk(obs, his and { map = obs.map, x = his.x, y = his.y, z = his.z } or
+      local how = walk_on(obs, his and { map = obs.map, x = his.x, y = his.y, z = his.z } or
                             { map = from.map, x = from.x, y = from.y, z = from.z }, his and 4 or 10)
       if how == "going" then return "going" end
       if how ~= "there" then grounded(obs, a, "no way to " .. tostring(from.name) .. ": " .. tostring(how)) return nil end
@@ -1061,8 +1532,21 @@ local function flight(obs, place)
     end
   end
 
-  -- A flight master we pass, not asked yet.
-  if m and (m.distance or 1e9) <= ASK_WITHIN and a.asked[m.guid] ~= true and not rests(obs, a.asked[m.guid]) then
+  -- A flight master we pass, not asked yet. The walk to him is held once
+  -- begun: from 6371 550 in Auberdine he is 30 yd off and the way to him
+  -- starts away from him, so one step took us out of reach, the walk to our
+  -- own goal back into it, 230 routes each in two minutes (eighteen of the
+  -- newcomers, 25 Dec). Not there in a minute, or led farther off than
+  -- PASS_WITHIN: he rests ten minutes.
+  local p = type(a.passing) == "table" and a.passing or nil
+  if p and not (m and p.guid == m.guid and obs.tick >= p.seen and obs.tick - p.seen < 40) then p, a.passing = nil, nil end
+  if p and (m.distance > PASS_WITHIN or obs.tick - p.at >= PASS_FOR) then
+    if a.asked[m.guid] ~= true then a.asked[m.guid] = obs.tick + GROUNDED end
+    p, a.passing = nil, nil
+  end
+  if m and (p or (m.distance or 1e9) <= ASK_WITHIN) and a.asked[m.guid] ~= true and not rests(obs, a.asked[m.guid]) then
+    if not p then p = { guid = m.guid, at = obs.tick } a.passing = p end
+    p.seen = obs.tick
     local how = walk(obs, { map = obs.map, x = m.x, y = m.y, z = m.z }, 4)
     if how == "going" then return "going" end
     if how ~= "there" then a.asked[m.guid] = obs.tick + GROUNDED return nil end
@@ -1075,13 +1559,300 @@ local function flight(obs, place)
   return nil
 end
 
+-- Gaps in the walking map: a place whose floor is there and whose way is cut,
+-- so that no plan leads in or out. `out` and `into` lie a few yards either
+-- side of the cut; between them we go straight (wb.step: 25 yd at most, and
+-- refused through a wall). Nothing enters this table that one of ours has not
+-- walked both ways: `walked` says who and when.
+-- The keep of Stormwind: a seam on the stairs at -8469 416. Milton Sheaf
+-- (quest 343) stands behind it, and from the city the planner led 2,280 yd to
+-- the spot 62 yd under him, again and again (52 newcomers held it, 25 Dec).
+-- A portal is such a gap too: `enter` and `leave` are walked into, and the
+-- server sets us down at `into` and at `out`. The mage tower of Stormwind:
+-- Jennea Cannon (quests 1860 and 1919) stands in the sanctum below it, and
+-- every way by the map ended 30 yd over her.
+local GAPS = {
+  { name = "the stairs of Stormwind Keep", map = 0,
+    out = { x = -8472, y = 416, z = 112.2 }, into = { x = -8465, y = 419.2, z = 113.8 },
+    walked = "Elnzin, 25 Dec 2026, in 12:51:12 and out 12:52:16" },
+  { name = "the portal of Stormwind's mage tower", map = 0,
+    enter = { x = -9017.1, y = 877, z = 148.6 }, into = { x = -9018.6, y = 887.7, z = 29.6 },
+    leave = { x = -9020.4, y = 889.1, z = 29.6 }, out = { x = -9015.8, y = 874.9, z = 148.6 },
+    walked = "Elnzin, 25 Dec 2026, in 12:59:38 and out 13:00:00" },
+}
+M.gaps = GAPS   -- for dev/brain-checks/gaps.lua
+local GAP_REACH = 150         -- yards: what lies behind a gap lies within this of it
+local SIDE_FOR = 240          -- ticks: which side a place is on is believed this long
+local SIDE_WAIT = 40          -- ticks: the planner's answer is waited for so long
+local STEP_FOR = 40           -- ticks: a crossing not done by then has failed
+local PORTAL_FOR = 20         -- ticks: stood in a portal so long and still here: it does not carry us
+
+-- Behind the gap: a whole way from its inner end. true, false, or nil while
+-- the planner works. `from_us`: asked for where we stand, else for `p`.
+local function behind(obs, s, gap, p, from_us)
+  if flat(p.x, p.y, gap.into.x, gap.into.y) > GAP_REACH then return false end
+  if not from_us and not p.z then return false end          -- no height: not to be told apart from the street below
+  local key = from_us and "side_us" or "side_goal"
+  local m = type(s[key]) == "table" and s[key] or nil
+  if m and (m.gap ~= gap.name or obs.tick < m.at or (not from_us and flat(m.x, m.y, p.x, p.y) > 3)) then m = nil end
+  if m and m.inside ~= nil and obs.tick - m.at < SIDE_FOR then return m.inside end
+  if not m or m.inside ~= nil then
+    m = { gap = gap.name, x = p.x, y = p.y, at = obs.tick }
+    s[key] = m
+  end
+  local route, why
+  if from_us then route, why = wb.path(gap.into.x, gap.into.y, gap.into.z)
+  else route, why = wb.path_from(gap.into.x, gap.into.y, gap.into.z, p.x, p.y, p.z) end
+  if not route and why and string.find(why, "planning", 1, true) and obs.tick - m.at < SIDE_WAIT then return nil end
+  m.inside, m.at = (route and not route.partial) and true or false, obs.tick
+  return m.inside
+end
+
+-- The gap between us and `place`, and whether we go in or out; false when
+-- there is none; nil while the planner works.
+function M.gap_to(obs, place)
+  if not (wb.step and wb.path and wb.path_from) or obs.ghost or (place.map and place.map ~= obs.map) then return false end
+  local s = state()
+  for _, gap in ipairs(GAPS) do
+    local rest = type(s.gap_rest) == "table" and s.gap_rest[gap.name]
+    if gap.map == obs.map and not (type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400) then
+      local there = behind(obs, s, gap, place)
+      if there == nil then return nil end
+      local here = behind(obs, s, gap, obs, true)
+      if here == nil then return nil end
+      if there ~= here then return gap, there end
+    end
+  end
+  return false
+end
+
+local function rest_gap(obs, s, gap, why)
+  s.crossing, s.side_us, s.portal = nil, nil, nil
+  s.gap_rest = type(s.gap_rest) == "table" and s.gap_rest or {}
+  s.gap_rest[gap.name] = obs.tick + 2400
+  wb.log(why)
+end
+
+-- Through a portal: the server moves us in the middle of the walk to it, so
+-- where we are set down is what says that we are through.
+local function through_portal(obs, s, gap, inward)
+  local to = inward and gap.into or gap.out
+  if flat(obs.x, obs.y, to.x, to.y) < 8 and math.abs(obs.z - to.z) < 8 then
+    s.side_us = { gap = gap.name, x = obs.x, y = obs.y, at = obs.tick, inside = inward }
+    s.x, s.portal = nil, nil
+    wb.log("through " .. gap.name)
+    return nil
+  end
+  local from = inward and gap.enter or gap.leave
+  local how = walk(obs, { map = gap.map, x = from.x, y = from.y, z = from.z }, 1.5)
+  if how ~= "there" then s.portal = nil return how end
+  if type(s.portal) ~= "number" or obs.tick < s.portal then s.portal = obs.tick end
+  if obs.tick - s.portal < PORTAL_FOR then return "going" end
+  rest_gap(obs, s, gap, gap.name .. " does not carry us: rested ten minutes")
+  return nil
+end
+
+-- Over a gap that lies between us and the place: to its near end by the map,
+-- straight across, and the way is planned anew from there. nil: no such gap.
+local function across(obs, place, within)
+  local s = state()
+  local c = type(s.crossing) == "table" and s.crossing or nil
+  if c and (obs.tick < c.seen or obs.tick - c.seen > 8) then c, s.crossing, s.side_us = nil, nil, nil end
+  if c then
+    c.seen = obs.tick
+    if flat(obs.x, obs.y, c.x, c.y) <= 2 then
+      s.crossing = nil
+      s.side_us = { gap = c.gap, x = obs.x, y = obs.y, at = obs.tick, inside = c.inside }
+      s.x = nil
+      wb.log("over the gap: " .. c.gap)
+      return nil
+    end
+    if obs.tick - c.at < STEP_FOR then return "going" end
+    s.crossing, s.side_us = nil, nil
+    s.gap_rest = type(s.gap_rest) == "table" and s.gap_rest or {}
+    s.gap_rest[c.gap] = obs.tick + 2400
+    wb.log("not over the gap in ten seconds: " .. c.gap .. ", rested ten minutes")
+    return nil
+  end
+  if M.distance(obs, place) <= (within or 5) and (not place.z or math.abs(place.z - obs.z) < 12) then return nil end
+  local gap, inward = M.gap_to(obs, place)
+  if gap == nil then return "going" end
+  if not gap then return nil end
+  if gap.enter then return through_portal(obs, s, gap, inward) end
+  local from, to = inward and gap.out or gap.into, inward and gap.into or gap.out
+  if flat(obs.x, obs.y, from.x, from.y) > 1.5 or math.abs(obs.z - from.z) > 4 then
+    local how = walk(obs, { map = gap.map, x = from.x, y = from.y, z = from.z }, 1.5)
+    if how ~= "there" then return how end
+  end
+  local ok, why = wb.step(to.x, to.y, to.z)
+  if ok then
+    s.crossing = { gap = gap.name, x = to.x, y = to.y, inside = inward, at = obs.tick, seen = obs.tick }
+    return "going"
+  end
+  if not_yet(why) then return "going" end
+  s.gap_rest = type(s.gap_rest) == "table" and s.gap_rest or {}
+  s.gap_rest[gap.name] = obs.tick + 2400
+  wb.log("no step over the gap: " .. gap.name .. ": " .. tostring(why))
+  return nil
+end
+
+-- ---------------------------------------------------------------- the Deeprun tunnel
+
+-- Between Stormwind and Ironforge on foot, by the tunnel of the Deeprun Tram
+-- (map 369): the cars cannot be boarded, the walk beside them is 2,570 yd,
+-- six minutes. The doors are area triggers. `door` is where one goes in, on
+-- map 0; `stop` the way out at that end, on map 369.
+-- Only where the entry policy says so (M.tunnels): it must hand every tick
+-- on map 369 to M.tunnel, for no other file knows that map.
+local ENDS = {
+  south = { name = "Stormwind", door = { map = 0, x = -8346, y = 516, z = 91.8 }, stop = { map = TUNNEL, x = 78, y = 2490.9, z = -4.2 } },
+  north = { name = "Ironforge", door = { map = 0, x = -4840.3, y = -1330.5, z = 501.9 }, gate = { map = 0, x = -5030, y = -830, z = 495 }, stop = { map = TUNNEL, x = 76, y = 10.5, z = -4.2 } },
+}
+M.tunnel_ends = ENDS          -- for dev/brain-checks/tunnel.lua
+local OTHER = { south = "north", north = "south" }
+-- From further off than this the city's gate is walked to first: from Thelsamar
+-- (1,700 yd) and the Badlands the planner ends its way to the door 200 yd short,
+-- on the mountain over it; to the gate it is whole, and from 1,500 yd so is the door's.
+local GATE_FROM = 1400
+-- Where the tunnel's floor bends, y and z, along x 0 (from the navigation
+-- data, every ten yards). Walked from bend to bend: over the deep slopes lies a
+-- second walkable layer, 35 yd up, and the straight way from end to end runs
+-- nearer that than the floor. Six of the first 158 newcomers came to stand on
+-- it (0 1379 -100 and 0 1122 -100), with no way on but the hearthstone (25 Dec).
+local BENDS = { { 60, -13.8 }, { 200, -13.8 }, { 340, -54.2 }, { 580, -54.3 }, { 710, -94.2 }, { 950, -94.7 }, { 1090, -135.4 },
+                { 1410, -135.3 }, { 1550, -94.7 }, { 1790, -94.3 }, { 1920, -54.6 }, { 2160, -54.1 }, { 2300, -13.7 }, { 2440, -13.8 } }
+M.tunnel_bends = BENDS        -- for dev/brain-checks/tunnel.lua
+local function next_bend(obs, out)
+  local from, to, by = 1, #BENDS, 1
+  if out == "north" then from, to, by = #BENDS, 1, -1 end
+  for i = from, to, by do
+    if (BENDS[i][1] - obs.y) * by > 8 then return { map = TUNNEL, x = 0, y = BENDS[i][1], z = BENDS[i][2] } end
+  end
+end
+
+-- Which side of the mountains: Dun Morogh, Loch Modan, the Badlands and all
+-- north of them, or Stormwind, Elwynn, Redridge and all south. nil between (the
+-- Searing Gorge, the Burning Steppes): those are walked to. The Badlands open on
+-- Loch Modan: from five points there a whole way to Thelsamar (Fendan's riding
+-- trip was given up at -6877 -2938, 25 Dec).
+local function side_of(x, y)
+  if x > -6600 or (x > -7300 and y < -2200) then return "north" end
+  if x < -8500 or (x < -7900 and y > -600) or (x < -7200 and y > 300) then return "south" end
+end
+
+-- The end to go in at for that place; nil when the tunnel does not lead there.
+function M.by_tunnel(obs, place)
+  if not M.tunnels or obs.map ~= 0 or obs.dead or obs.ghost or (place.map and place.map ~= 0) then return nil end
+  local here, there = side_of(obs.x, obs.y), side_of(place.x, place.y)
+  if here and there and here ~= there then return here end
+end
+
+-- To the door, when the tunnel leads there and no flight does. nil: not our way.
+local function to_tunnel(obs, place)
+  local into = M.by_tunnel(obs, place)
+  if not into then return nil end
+  local s = state()
+  local t = type(s.tunnel) == "table" and s.tunnel or nil
+  if not t or t.into ~= into or flat(t.x, t.y, place.x, place.y) > 40 or obs.tick < t.at or obs.tick - t.at >= 240 then
+    t = { into = into, x = place.x, y = place.y, at = obs.tick, air = by_air(obs, place), stood = t and t.stood }
+    s.tunnel = t
+  end
+  -- A flight that came to nothing leaves us the tunnel, not the road round.
+  if t.air and rests(obs, air(s).grounded) then t.air = false end
+  if t.air then return nil end
+  local rest = s.tunnel_rest
+  if type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400 then return "stuck" end
+  local door = ENDS[into].door
+  local gate = flat(obs.x, obs.y, door.x, door.y) > GATE_FROM and ENDS[into].gate
+  local how = flight(obs, door) or across(obs, door, 1.5) or walk(obs, gate or door, gate and 5 or 1.5)
+  if how ~= "there" then t.stood = nil return how end
+  if type(t.stood) ~= "number" or obs.tick < t.stood then t.stood = obs.tick end
+  if obs.tick - t.stood < PORTAL_FOR then return "going" end
+  s.tunnel, s.tunnel_rest = nil, obs.tick + 2400
+  wb.log("the tunnel's door at " .. ENDS[into].name .. " does not carry us: rested ten minutes")
+  return "stuck"
+end
+
+-- In the tunnel: on to the other end, whatever we came for. True while the
+-- tick is ours. Where we came in says which end; it is kept, for a fight or a
+-- reload in the middle.
+function M.tunnel(obs)
+  local s = state()
+  local t = type(s.in_tunnel) == "table" and s.in_tunnel or nil
+  if obs.map ~= TUNNEL then
+    if t then
+      local e = ENDS[t.out]
+      if e and obs.map == 0 and flat(obs.x, obs.y, e.door.x, e.door.y) < 100 then
+        wb.log(string.format("through the Deeprun tunnel to %s in %.0f s", e.name, (obs.tick - t.at) / 4))
+      else                                   -- by the hearthstone, or after a death: not tried again at once
+        s.tunnel_rest = obs.tick + 2400
+        wb.log("out of the Deeprun tunnel, but not at " .. (e and e.name or "?") .. ": rested ten minutes")
+      end
+      s.in_tunnel, s.tunnel, s.x = nil, nil, nil
+    end
+    return false
+  end
+  if obs.dead or obs.ghost or obs.in_combat then return false end
+  if not t or not ENDS[t.out] or obs.tick < t.at then
+    local north = flat(obs.x, obs.y, ENDS.north.stop.x, ENDS.north.stop.y) < flat(obs.x, obs.y, ENDS.south.stop.x, ENDS.south.stop.y)
+    t = { out = OTHER[north and "north" or "south"], at = obs.tick }
+    s.in_tunnel, s.x = t, nil
+    wb.log("in the Deeprun tunnel: on foot to " .. ENDS[t.out].name)
+  end
+  if t.wait and obs.tick < t.wait and obs.tick >= t.wait - 240 then return true end
+  t.wait = nil
+  local stop = ENDS[t.out].stop
+  local bend = not t.back and next_bend(obs, t.out)
+  if bend then
+    if walk(obs, bend, 4) ~= "stuck" then t.stood = nil return true end
+    t.stood, t.tries = nil, (t.tries or 0) + 1
+    wb.log(string.format("not on through the tunnel to %s, at %.0f %.0f %.0f, try %d", ENDS[t.out].name, obs.x, obs.y, obs.z, t.tries))
+    if t.tries >= 3 and M.home(obs, "no way on in the Deeprun tunnel") then t.tries = 0 return true end
+    t.wait = obs.tick + 120
+    return true
+  end
+  local how = walk(obs, t.back and { map = TUNNEL, x = stop.x - 25, y = stop.y, z = stop.z } or stop, 1.5)
+  if how == "going" then t.stood = nil return true end
+  if how == "there" and t.back then t.back = nil return true end
+  if how == "there" then
+    t.stood = t.stood or obs.tick
+    if obs.tick - t.stood < PORTAL_FOR then return true end
+    t.back = true              -- out of the trigger and into it again
+  end
+  t.stood, t.tries = nil, (t.tries or 0) + 1
+  wb.log(string.format("not out of the tunnel at %s (%s), try %d", ENDS[t.out].name, how, t.tries))
+  if t.tries >= 3 and M.home(obs, "no way out of the Deeprun tunnel") then t.tries = 0 return true end
+  if how == "stuck" then t.wait = obs.tick + 120 end
+  return true
+end
+
+local function s_lift(place)
+  local l = memory.travel and memory.travel.lifts
+  local r = type(l) == "table" and l.ride
+  return type(r) == "table" and r.x and flat(r.x, r.y, place.x, place.y) <= 40
+end
+
 function M.to(obs, place, within)
   if M.flying(obs) then return "going" end
   if not M.homing(obs) then
-    local how = flight(obs, place)
+    local way = s_lift(place) and lifts().to(obs, place, within, walk)      -- a lift chosen for this goal: held to
+    if way then return way end
+    local how = M.by_portal(obs, place) or to_tunnel(obs, place) or flight(obs, place) or lifts().to(obs, place, within, walk) or across(obs, place, within)
     if how then return how end
   end
-  return walk(obs, place, within)
+  local how = walk(obs, place, within)
+  if how ~= "stuck" or obs.dead or obs.ghost or obs.in_combat or (place.map and place.map ~= obs.map) or
+     M.distance(obs, place) <= FLY_OVER or no_foot(obs, place) then return how end
+  -- No way on foot: then by air, if there is one, though it was not worth it before (plan).
+  local s = state()
+  local list = {}
+  for _, n in ipairs(type(s.no_foot) == "table" and s.no_foot or {}) do
+    if type(n) == "table" and type(n.at) == "number" and obs.tick >= n.at and obs.tick - n.at < NO_FOOT and #list < 7 then list[#list + 1] = n end
+  end
+  list[#list + 1] = { map = obs.map, x = place.x, y = place.y, at = obs.tick }
+  s.no_foot = list
+  if type(s.air) == "table" then s.air.plan = nil end
+  return flight(obs, place) or how
 end
 
 -- Teldrassil to Darkshore. The island has no way off on foot: Darnassus's
@@ -1097,6 +1868,31 @@ local LOOP = 1300                       -- the boat's round, 312 s, in ticks
 
 function M.island(obs) return obs.map == 1 and obs.x > 8000 end
 local function rut_theran(obs) return obs.map == 1 and obs.x > 8300 and obs.x < 9100 and obs.z < 120 end
+
+-- Between Rut'theran at the foot of Teldrassil and the land on top there is no
+-- way but Darnassus's portal. Down was ridden on 22 December; up walked by
+-- Elnmir on 25 December: into trigger 542 at 15:29:35, set down at 9945 2617
+-- 1316. The flight from Auberdine lands at the foot, so with this Darnassus
+-- is reached from the mainland. nil: not our way.
+local PORTAL_UP = { map = 1, x = 8799.4, y = 969.8, z = 30.2 }
+local function at_foot(p)
+  if p.z then return p.x > 8300 and p.x < 9100 and p.z < 120 end
+  return flat(p.x, p.y, DOCK.x, DOCK.y) < 400          -- no height: about the village only
+end
+function M.by_portal(obs, place)
+  if not M.island(obs) or obs.dead or obs.ghost or (place.map and place.map ~= 1) or place.x <= 8000 then return nil end
+  local s, foot = state(), rut_theran(obs)
+  if foot == at_foot(place) then s.gate = nil return nil end
+  local rest = s.gate_rest
+  if type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400 then return "stuck" end
+  local how = walk(obs, foot and PORTAL_UP or PORTAL, 1.5)
+  if how ~= "there" then s.gate = nil return how end
+  if type(s.gate) ~= "number" or obs.tick < s.gate then s.gate = obs.tick end
+  if obs.tick - s.gate < PORTAL_FOR then return "going" end
+  s.gate, s.gate_rest = nil, obs.tick + 2400
+  wb.log("Darnassus's portal does not carry us: rested ten minutes")
+  return "stuck"
+end
 
 local function boat()
   for _, b in ipairs(wb.transports and wb.transports() or {}) do

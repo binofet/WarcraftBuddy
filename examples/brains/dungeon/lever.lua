@@ -1,0 +1,137 @@
+-- A stop that is a lever (instances.lua, `click` the object, `opens` a door):
+-- pressed once with everybody rested, and held at until the door is open.
+-- What it lets loose comes to us and is fought like any others. (Broggok's
+-- cells, the Blood Furnace: four waves, then his door.)
+-- Or it brings a boss (`brings`, his entry; the gong of Razorfen Downs): rung
+-- again and again, rested each time, until he stands there or is down. While
+-- what it called still lives the server marks it not to be clicked.
+-- Or it is a fire that stays lit (`lit`; Aku'mai's four, Blackfathom): each a
+-- stop of its own, done once it burns and what it called is dead. The last
+-- has `opens` too: Aku'mai's door opens when all four burn and every wave is
+-- dead, whichever was lit last.
+local M = {}
+
+local WAIT = 2400     -- ticks from the press: ten minutes, and on without it
+local AGAIN = 40      -- ticks: a lever that can be pressed again was reset
+local REST = 480      -- ticks at the lever before the press, at most
+local WALK = 120      -- ticks to reach it from the stop
+local TRIES = 5
+local BY = 30         -- yards from the lever: a patrol that passes there joins what it lets loose
+local AWAY = 480      -- ticks not at it: we fell and came back, a new try
+local PATROL = 480    -- ticks at the lever for that patrol to come, at most
+
+local QUIET = 60      -- ticks a fire burns with no fight, and its wave is taken for dead: they run fifty yards to us
+
+local NO_CLICK = 16   -- the flag of an object that cannot be selected now
+local function shown(obs, entry)
+  if memory.run and memory.run.down and memory.run.down[entry] then return true end
+  for _, u in ipairs(obs.units or {}) do
+    if u.entry == entry and not u.dead then return true end
+  end
+  return false
+end
+
+-- True while at it; false when the door is open, or it came to nothing.
+function M.pull(obs, stop, use)
+  local lever, open
+  for _, o in ipairs(obs.objects or {}) do
+    if o.entry == stop.click and (not lever or (o.distance or 99) < (lever.distance or 99)) then lever = o end
+    if o.entry == stop.opens and not o.ready then open = true end
+  end
+  local t = memory.chore
+  if type(t) ~= "table" or t.name ~= stop.name or type(t.begun) ~= "number" or type(t.tries) ~= "number" or type(t.walk) ~= "number" or obs.tick < t.begun then
+    t = { name = stop.name, begun = obs.tick, tries = 0, walk = 0 }
+    memory.chore = t
+  end
+  -- Back at a lever that can be pressed, after two minutes elsewhere: a new
+  -- try with a clock of its own. (The Alliance 61s, 2026-12-25 18:10:18: all
+  -- dead at 17:46, the cells shut again, and "ten minutes since" the press
+  -- before that; Broggok left behind his bars.)
+  local last = type(t.last) == "number" and t.last or t.at
+  if t.first and lever and lever.ready and not open and type(last) == "number" and (obs.tick - last > AWAY or obs.tick < last) then
+    t = { name = stop.name, begun = obs.tick, tries = 0, walk = 0 }
+    memory.chore = t
+  end
+  t.last = obs.tick
+  local ready = lever and lever.ready
+  if stop.brings then
+    open = shown(obs, stop.brings)
+    ready = ready and math.floor((lever.flags or 0) / NO_CLICK) % 2 == 0
+  end
+  if open then use.say(obs, "done: " .. stop.name) return false end
+  if stop.lit and lever and not ready then
+    if type(t.burns) ~= "number" or obs.tick < t.burns or obs.in_combat then t.burns = obs.tick end
+    if not stop.opens and obs.tick - t.burns >= QUIET then use.say(obs, "done: " .. stop.name) return false end
+    t.first = t.first or obs.tick   -- lit before we came: the same wait for its wave, and for the door
+  end
+  -- One that brings a boss is pressed more than once: ten minutes from each.
+  -- Not to be clicked before our own first press: somebody's wave, the same.
+  local since = t.first
+  if stop.brings then since = t.at or lever and not ready and t.begun or nil end
+  if type(since) == "number" and obs.tick - since > WAIT then
+    use.say(obs, string.format("ten minutes since %s and %s: on without it", stop.name, stop.brings and "he has not come" or "the way is not open"))
+    return false
+  end
+  if stop.brings and lever and not ready and not t.first then
+    memory.waited = obs.tick
+    if obs.moving then wb.stop() end
+    return true
+  end
+  if t.first and (not lever or not ready or obs.in_combat or obs.tick - (t.at or 0) < AGAIN) then   -- what it let loose is still to come
+    memory.waited = obs.tick
+    if obs.moving then wb.stop() end
+    return true
+  end
+  if not lever or t.tries >= TRIES or t.walk > WALK then
+    use.say(obs, string.format("cannot do %s: %s", stop.name, not lever and "not there" or t.tries >= TRIES and "no effect" or "no way to it"))
+    return false
+  end
+  if not t.rested then
+    memory.waited = obs.tick
+    if obs.tick - t.begun < REST and (use.unready(obs, 30, nil, true) or use.consume(obs, true)) then
+      if obs.moving then wb.stop() end
+      return true
+    end
+    t.rested = true
+  end
+  if (lever.distance or 99) > 4 then
+    t.walk = t.walk + 1
+    if not obs.moving then wb.approach(lever.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  -- The patrol that passes the lever first, by itself: we stand here and it
+  -- comes. (The Alliance 61s, 2026-12-25 17:45:40, by the film: three guards
+  -- walk by fourteen yards from Broggok's lever every 62 seconds. The party
+  -- rested thirty yards off, pressed it 44 seconds after they had passed, and
+  -- had them and four Fel Orcs at once; all five dead.)
+  local walker = use.passes and use.passes(obs, lever, BY)
+  local waited = type(t.patrol) == "number" and t.patrol or 0
+  if walker and not t.first and waited < PATROL then
+    if waited == 0 then use.say(obs, string.format("%s walks past %s: that first, two minutes at most", walker.name or "a patrol", stop.name)) end
+    t.patrol, t.rested = waited + 1, nil   -- rested again after that fight
+    t.begun = obs.tick
+    memory.waited = obs.tick
+    return true
+  end
+  local may, wants = use.may_use(obs, lever)
+  if not may then
+    use.say(obs, string.format("cannot do %s: it is locked, it wants %s", stop.name, tostring(wants)))
+    return false
+  end
+  t.tries, t.at, t.first = t.tries + 1, obs.tick, t.first or obs.tick
+  if stop.brings then t.rested, t.begun = nil, obs.tick end   -- rested again before the next
+  use.say(obs, "pressing " .. stop.name)
+  wb.use_object(lever.guid)
+  return true
+end
+
+-- The stop to begin at for stop `i`: the lever before it, when it has one.
+-- (Gone back to for Broggok, 2026-12-25 18:11 and 18:15, the Alliance 61s
+-- stood at his bars, waited for him, and left; the lever was a stop earlier.)
+function M.first(stops, i)
+  local before = type(stops) == "table" and type(i) == "number" and stops[i - 1]
+  return type(before) == "table" and before.click and i - 1 or i
+end
+
+return M

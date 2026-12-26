@@ -335,6 +335,40 @@ end
 beside(30, true)
 expect(cuts == 1 and potions(buyer) == 10 and potions(seller) == 10 and buyer.money == 10500, "a stack is cut to what was ordered", cuts .. " " .. potions(buyer))
 
+-- Order after order of the same size from one stack: each is cut for. A cut that never comes is given up after three
+-- tries, and tried afresh for an order a minute later.
+do
+  fresh(5)
+  seller.bag = { stack("big", 40) }
+  local s, sold, cut = { }, 0, seller.wb.split
+  local function order()
+    local guids, n
+    for _ = 1, 40 do
+      clock = clock + 0.5
+      guids, n = as(seller, function(m) return m.own.exact(obs(seller), s, 3385, 5) end)
+      if guids then break end
+    end
+    return guids, n
+  end
+  for _ = 1, 6 do
+    local guids, n = order()
+    if n == 5 then
+      sold = sold + 1
+      for i, it in ipairs(seller.bag) do if it.guid == guids[1] then table.remove(seller.bag, i) break end end
+    end
+  end
+  expect(sold == 6, "six orders of five from one stack: six cuts", sold)
+  local tries = 0
+  s = {}
+  seller.wb.split = function() tries = tries + 1 return true end
+  local _, n = order()
+  expect(n == 0 and tries == 3, "a cut that never comes: three tries, then no", tostring(n) .. " " .. tries)
+  clock = clock + 61
+  order()
+  expect(tries == 6, "and tried afresh a minute later", tries)
+  seller.wb.split = cut
+end
+
 -- Three left, a lot of three on the board, two asked for: sold where a stack can be cut, refused where it cannot.
 local function asks_two(cut)
   fresh(5)
@@ -359,6 +393,11 @@ do
   local told = false
   for _, t in ipairs(seller.said) do if string.find(t, "second asked for 5 .*: no, sold out") then told = true end end
   expect(told, "the last of it gone to another a moment ago: refused as sold out", seller.said[#seller.said])
+  local up
+  for name, list in pairs(boards.sellers or {}) do
+    if name == "brewer" then for _, g in ipairs(list.goods or {}) do if g.entry == 3385 then up = g.stock end end end
+  end
+  expect(up == nil, "and it is off the price list at once, without our working on", up)
 end
 seller.wb.split = nil
 
@@ -473,6 +512,38 @@ do
   fresh(5)
 end
 
+-- A capital's own boxes: for its own side. Undercity's for who is down there, and only those; for nobody above.
+do
+  local spawns = seller.wb.object_spawns
+  local WHERE = { [195626] = { 1547, 277, -62 }, [143990] = { 2237, 254, 34 }, [195603] = { -8815, 653, 95 }, [143985] = { -9456, 46, 57 } }
+  local function box_for(race, x, y, z)
+    fresh(5)
+    local went
+    seller.wb.object_spawns = function(entry)
+      local w = WHERE[entry]
+      return w and { { x = w[1], y = w[2], z = w[3], distance = math.sqrt((w[1] - x) ^ 2 + (w[2] - y) ^ 2) } } or {}
+    end
+    kept.Brewer = { supply = { jobs = { { to = "one", entry = 3385, count = 5, price = 150, at = clock - 1000 } } } }
+    clock = clock + 1
+    as(seller, function(m)
+      local o = obs(seller)
+      o.objects, o.race, o.map, o.x, o.y, o.z = {}, race, 0, x, y, z
+      return m.deliver(o, work, function(_, b) went = b.x return "going" end)
+    end)
+    return went
+  end
+  local got = box_for(2, 1567, 266, -43)
+  expect(got == 1547, "in Undercity: the box down there", got)
+  got = box_for(2, 1600, 240, 60)
+  expect(got == 2237, "above it: Brill's, not the one below that only the lift reaches", got)
+  got = box_for(1, -8800, 640, 95)
+  expect(got == -8815, "in Stormwind, one of ours: the city's box", got)
+  got = box_for(2, -8800, 640, 95)
+  expect(got == -9456, "one of the other side: never a box inside our city", got)
+  seller.wb.object_spawns = spawns
+  fresh(5)
+end
+
 -- One ride for several parcels: not for each order, unless it is close by or has waited.
 do
   local away, went, spawns = nil, 0, seller.wb.object_spawns
@@ -562,5 +633,40 @@ do
   buyer.money = 12000
   expect(poor == false and asks() == true, "a parcel the purse cannot pay is not walked for; with the money it is", tostring(poor))
   buyer.inbox = {}
+end
+
+-- What counts as stock, and what an old parcel stands in the way of (three healers of the dungeon parties, 25 Dec).
+do
+  local function asks(level, bag, orders, goods)
+    clock = clock + 4000
+    local p = person("Healer" .. clock, 1, bag, 100000)
+    boards = { sellers = {} }
+    local board
+    p.wb.posters = function() return { "brewer" } end
+    p.wb.posted = function() return { side = "alliance", at = clock, goods = goods } end
+    wires = {}
+    return as(p, function(s)
+      local o = obs(p)
+      o.level, o.time = level, clock
+      s.want(o, { mana = 5 })                          -- a store of its own
+      memory.supply.orders, memory.supply.sellers, memory.supply.refused = {}, nil, {}
+      for _, x in ipairs(orders) do x.kind, x.count, x.price, x.seller, x.at = "mana", 1, 70, "other", clock - x.age memory.supply.orders[#memory.supply.orders + 1] = x end
+      local before = #memory.supply.orders
+      s.want(o, { mana = 5 })
+      local last = #memory.supply.orders > before and memory.supply.orders[#memory.supply.orders]
+      return last and last.entry or nil, last and last.count
+    end)
+  end
+  local MINOR, LESSER, GREATER = { entry = 2455, price = 70, stock = 10, lot = 1 }, { entry = 3385, price = 170, stock = 10, lot = 1 }, { entry = 6149, price = 610, stock = 20, lot = 1 }
+  local function held(entry, n) return { { guid = "m", entry = entry, count = n } } end
+  local e, n = asks(34, held(2455, 18), {}, { MINOR, GREATER })
+  expect(e == 6149 and n == 5, "18 minor potions at 34: five Greater Mana ordered all the same", tostring(e) .. " " .. tostring(n))
+  expect(asks(34, held(2455, 18), {}, { MINOR }) == nil, "but no more minor ones", "ordered")
+  expect(asks(34, held(6149, 4), {}, { MINOR, GREATER }) == nil, "four Greater Mana held: enough", "ordered")
+  expect(asks(34, held(3827, 4), {}, { MINOR, GREATER }) == nil, "four of the rank below: enough", "ordered")
+  expect(asks(24, {}, { { entry = 2455, stage = "sent", age = 20000 } }, { MINOR, LESSER }) == 3385, "an old parcel of minor potions does not hold up a better one", "held up")
+  expect(asks(24, {}, { { entry = 2455, stage = "sent", age = 20000 } }, { MINOR }) == nil, "it does hold up more of the same", "ordered")
+  expect(asks(24, {}, { { entry = 2455, stage = "sent", age = 600 } }, { LESSER }) == nil, "a parcel of ten minutes ago is waited for", "ordered")
+  expect(asks(24, {}, { { entry = 2455, stage = "agreed", age = 5000 } }, { LESSER }) == nil, "so is an order not yet posted", "ordered")
 end
 if bad > 0 then error(bad .. " wrong") end

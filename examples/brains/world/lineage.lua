@@ -2,8 +2,8 @@
 -- across restarts under its own key of the kept table (wb.keep), for the
 -- lifecycle population (aw, hw and the residents) to pick parents from later.
 --
--- A recorder only. It reads, counts and keeps; it ends nothing, changes no
--- behaviour and reads no genes. See tirion-rebirth-design.md.
+-- A recorder only. It reads, counts and keeps; it ends nothing and changes no
+-- behaviour: today's characters write their numbers down and play without genes. See tirion-rebirth-design.md.
 --
 -- One kept table per character is shared by all modules, and wb.keep replaces
 -- all of it: this file writes only k.lineage. What killed it (falls, fatal
@@ -15,7 +15,9 @@
 --   local lineage = include("lineage")
 --   lineage.step(obs)               -- every tick, after life.decide
 --   lineage.match(result)           -- once a match is decided (days.lua calls it)
+--   lineage.every = minutes         -- between writes (1): the newcomers, 1,500 of them, write every ten
 local M = {}
+M.every = 1
 
 local KEY = "lineage"
 local EVERY = 240                 -- a minute of ticks between writes
@@ -23,6 +25,12 @@ local NEAR = 20                   -- five seconds: a player who hit us this rece
 local PEOPLE = 8                  -- rivals and friends kept, the most frequent
 local PLACES = 30                 -- death places kept, the most frequent
 local CELL = 100                  -- yards: deaths are counted in squares this wide
+-- The last boss of each raid of the last level, by map: a life has finished the
+-- endgame at 80 with all of these seen dead by itself. See tirion-rebirth-design.md, 6a.
+local LAST = { [533] = 15990, [615] = 28860, [616] = 28859, [603] = 33288, [649] = 34564, [631] = 36597, [724] = 39863 }
+local TOP = 80
+local FIGHT = 240                 -- a minute: it was fought this recently when it fell
+local FIELDS = { [30] = true, [489] = true, [529] = true, [566] = true, [607] = true, [628] = true }      -- battlegrounds
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 
 local function level_now(obs)
@@ -49,6 +57,7 @@ local function trim(t, n)
 end
 
 local function born(obs, seed)
+  if seed and seed.guid and seed.guid ~= obs.guid then seed = nil end      -- another's birth, under a name used again
   local p = played()
   return {
     v = 1,
@@ -58,9 +67,12 @@ local function born(obs, seed)
       race = obs.race, class = obs.class, faction = ALLIANCE[obs.race] and "alliance" or "horde",
       lineage = seed and seed.lineage or obs.guid,
       after = seed and seed.after or nil,
-      generation = 0,
+      generation = seed and tonumber(seed.generation) or 0,
+      parents = seed and type(seed.parents) == "table" and seed.parents or nil,
+      born_at = seed and tonumber(seed.at) or nil,
       born_played = p,
     },
+    genes = seed and type(seed.genes) == "table" and seed.genes or nil,
     record = {
       level_from = level_now(obs), level = obs.level, xp_levels = 0,
       money_from = obs.money, money = 0,
@@ -83,9 +95,21 @@ local function store(obs)
     wb.log("lineage: the kept record is another life's (" .. tostring(rec.life.guid) .. "): starting a new one")
     rec = nil
   end
+  if rec and (type(rec.life) ~= "table" or type(rec.record) ~= "table") then rec = nil end      -- half a record is none
   if not rec then
     rec = born(obs, type(k.born) == "table" and k.born or nil)
     wb.log(string.format("lineage: a record begins, level %.2f, money %d", rec.record.level_from, obs.money))
+    local two = rec.life.parents
+    if two and two[1] and two[2] then
+      wb.log(string.format("lineage: born to %s and %s, generation %d", tostring(two[1].name or two[1].guid), tostring(two[2].name or two[2].guid), rec.life.generation))
+    end
+  end
+  -- Generation 0 writes today's numbers down for its heirs (genes.lua) and plays
+  -- without any; only an heir plays by its own.
+  if type(rec.life) == "table" and (rec.life.generation or 0) == 0 then
+    if type(rec.genes) ~= "table" then rec.genes = include("genes").first(obs.guid) end
+  elseif type(rec.genes) == "table" then
+    memory.genes = rec.genes
   end
   s.rec = rec
   memory.lineage = s
@@ -109,10 +133,15 @@ local function minute(obs, s)
   r.quests = r.quests + since(s, "quests", done)
   s.last = { idle = stats.idle, quests = done }
   r.minutes = r.minutes + 1
+  -- Time in battlegrounds apart, so that what is done out in the world is measured over
+  -- the hours spent there (genes.lua). Matches from before this was counted: field_before.
+  if type(r.field_minutes) ~= "number" then r.field_minutes, r.field_before = 0, type(r.matches) == "table" and r.matches.played or 0 end
+  if FIELDS[obs.map] then r.field_minutes = r.field_minutes + 1 end
   local p = played()
   if p then
     life.born_played = life.born_played or p
-    r.played = p - life.born_played
+    r.played = p - life.born_played            -- as long as this record has run: what the counts are over
+    r.age = p                                  -- the whole life, before the record began too
   end
   r.level = obs.level
   r.xp_levels = level_now(obs) - r.level_from
@@ -124,6 +153,10 @@ local function minute(obs, s)
   local home = memory.resident and memory.resident.inn
   if home and home.name then r.home = home.name end
   if not (rawget(wb, "keep") and rawget(wb, "kept")) then return end    -- An older binary: counted, not kept.
+  -- The first at once, then each on a minute of its own.
+  local turn = tonumber(string.sub(obs.guid or "0", -4), 16) or 0
+  if s.wrote and not s.urgent and (r.minutes + turn) % M.every ~= 0 then return end
+  s.wrote, s.urgent = true, nil
   local k = wb.kept()
   k[KEY] = s.rec
   wb.keep(k)
@@ -162,7 +195,131 @@ local function died(obs, s)
     #by > 0 and table.concat(by, ", ") or "creatures", cell))
 end
 
+-- The age of this life in seconds: all it ever played, or nil while that is not
+-- known. Not from where its record begins: today's lives were older by then.
+local function age() return played() end
+
+-- What a life did for the first time, for those who tell of it later (the stats page,
+-- a farewell): { kind =, what =, age = seconds of life, id =, n =, with = names }. Only what
+-- it saw or did itself. Forty at most: the least goes first, a raid or the finish never.
+local DEEDS = 40
+local WORTH = { craft = 1, level = 2, match = 3, boss = 4, dungeon = 5, raid = 9, finish = 9 }
+local function deed(s, kind, what, more)
+  local r = s.rec.record
+  r.deeds = type(r.deeds) == "table" and r.deeds or {}
+  for _, d in ipairs(r.deeds) do if d.kind == kind and d.what == what then return end end
+  local d = { kind = kind, what = what, age = age() }
+  for k, v in pairs(more or {}) do d[k] = v end
+  r.deeds[#r.deeds + 1] = d
+  if #r.deeds > DEEDS then
+    local at
+    for n, one in ipairs(r.deeds) do
+      local w = WORTH[one.kind] or 0
+      if w < 9 and (not at or w < (WORTH[r.deeds[at].kind] or 0)) then at = n end
+    end
+    if at then table.remove(r.deeds, at) end
+  end
+  wb.log(string.format("lineage: a first: %s %s%s", kind, tostring(what), d.with and " with " .. table.concat(d.with, ", ") or ""))
+end
+
+-- The bosses of a map, by entry: { name =, last = the one it ends with, dungeon = its name }.
+-- Dungeons from our own list of them; in a raid, whatever the game itself ranks a boss.
+local here, bosses, kind_here
+local function bosses_of(map)
+  if here == map then return bosses, kind_here end
+  here, bosses, kind_here = map, nil, wb.map_kind and wb.map_kind(map)
+  if kind_here == "dungeon" then
+    bosses = {}
+    for _, i in pairs(include("dungeon/instances").instances or {}) do
+      if i.map == map then
+        local last
+        for _, stop in ipairs(i.stops or {}) do
+          if stop.boss then bosses[stop.boss] = bosses[stop.boss] or { name = stop.name } last = stop.boss end
+        end
+        if last then bosses[last].last, bosses[last].dungeon = true, i.name end
+      end
+    end
+  elseif kind_here == "raid" then bosses = {} end
+  return bosses, kind_here
+end
+
+local function names(obs)
+  local out = {}
+  for _, m in ipairs(obs.party or {}) do if m.name and #out < 4 then out[#out + 1] = m.name end end
+  return #out > 0 and out or nil
+end
+
+-- A boss fought, then dead before our eyes. Found dead, or hurt while we stood out of
+-- it, it is not ours. Of the last level's raids the last boss is kept with our age,
+-- and with the last of them the age at which we finished.
+local function witness_boss(obs, s)
+  local known, kind = bosses_of(obs.map)
+  if not known then return end
+  for _, u in ipairs(obs.units or {}) do
+    local b = u.entry and known[u.entry]
+    if b == nil and kind == "raid" and u.entry then
+      local facts = wb.creature and wb.creature(u.entry)
+      if facts then b = (facts.rank == 3 or LAST[obs.map] == u.entry) and { name = facts.name } or false known[u.entry] = b end
+      if not facts and LAST[obs.map] == u.entry then b = { name = u.name } end
+    end
+    if b then
+      s.bosses = type(s.bosses) == "table" and s.bosses or {}
+      if not u.dead and (u.health or 0) > 0 then
+        if obs.in_combat and (u.health or 0) < (u.max_health or 0) then s.bosses[u.entry] = obs.tick end
+      elseif s.bosses[u.entry] and obs.tick >= s.bosses[u.entry] and obs.tick - s.bosses[u.entry] <= FIGHT then
+        s.bosses[u.entry] = nil
+        local r = s.rec.record
+        local name = b.name or u.name or "boss " .. u.entry
+        deed(s, kind == "raid" and "raid" or "boss", name, { id = u.entry, with = names(obs) })
+        if b.last then deed(s, "dungeon", b.dungeon, { id = obs.map, with = names(obs) }) end
+        s.urgent = true
+        if obs.level >= TOP and LAST[obs.map] == u.entry then
+          r.endgame = type(r.endgame) == "table" and r.endgame or {}
+          if not r.endgame[u.entry] then
+            r.endgame[u.entry] = age() or 0
+            local all = true
+            for _, entry in pairs(LAST) do all = all and r.endgame[entry] ~= nil end
+            if all and not r.finished then r.finished = age() or 0 deed(s, "finish", "the endgame") end
+            wb.log(string.format("lineage: %s seen dead at %.1f hours of this life%s", name, (age() or 0) / 3600, r.finished and ": the endgame is finished" or ""))
+          end
+        end
+      end
+    end
+  end
+end
+
+-- Every tenth level reached, and each trade at every rank it completes.
+local CRAFT = { [9] = true, [11] = true }              -- skill categories: secondary trades, professions
+local RIDING = 762                                     -- stands among them, and is no craft
+local function grown(obs, s)
+  local r = s.rec.record
+  local ten = math.floor(obs.level / 10) * 10
+  if ten >= 10 and (s.level or obs.level) < ten then deed(s, "level", "level " .. ten) end
+  s.level = obs.level
+  for _, k in ipairs(rawget(wb, "skills") and wb.skills() or {}) do
+    if CRAFT[k.category] and k.id ~= RIDING and k.name and k.name ~= "" and (k.value or 0) > 0 then
+      r.craft = type(r.craft) == "table" and r.craft or {}
+      local before, now = r.craft[k.name], k.value
+      local rank = math.floor(now / 75) * 75
+      if before and rank >= 75 and before < rank then deed(s, "craft", k.name .. " " .. rank, { id = k.id }) end
+      if not before or now > before then r.craft[k.name] = now end
+    end
+  end
+end
+
+-- It only counts, so an error in it must not stop a character: said once, tried again a minute later.
+local broken, told
 function M.step(obs)
+  if broken and obs.tick >= broken and obs.tick - broken < EVERY then return end
+  local ok, err = pcall(M.count, obs)
+  broken = not ok and obs.tick or nil
+  if not ok and not told then
+    told = true
+    wb.log("lineage: cannot count: " .. tostring(err))
+  end
+end
+
+function M.count(obs)
   local s = store(obs)
   if s.recent_v ~= 2 then s.recent, s.recent_v = {}, 2 end    -- Kept over a reload from when it held bare ticks.
   local down = obs.dead or obs.ghost
@@ -171,12 +328,15 @@ function M.step(obs)
   if down and not s.down then died(obs, s) end
   s.down = down
   if not down then witness(obs, s) end
+  witness_boss(obs, s)
   for guid, seen in pairs(s.recent) do
     if obs.tick - seen.t > NEAR or obs.tick < seen.t then s.recent[guid] = nil end
   end
   if not s.at or obs.tick - s.at >= EVERY or obs.tick < s.at then
     s.at = obs.tick
+    grown(obs, s)
     minute(obs, s)
+    include("ending").step(obs, s.rec)        -- A dry run: says when this life would end, and ends nothing.
   end
 end
 
@@ -187,6 +347,7 @@ function M.match(result)
   local m = s.rec.record.matches
   m.played = m.played + 1
   if result.won then m.won = m.won + 1 end
+  if result.won and result.field then deed(s, "match", result.field) end
   m.killing_blows = m.killing_blows + (tonumber(result.killing_blows) or 0)
 end
 

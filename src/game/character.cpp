@@ -7,6 +7,7 @@
 #include "data/transports.h"
 
 #include <strings.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -132,7 +133,12 @@ Character::Character(Loop& loop, Config config)
                                  [this] { return ticks(); }, nullptr, nullptr, nullptr, nullptr, nullptr}),
       mover_(loop,
              Mover::Hooks{
-                 [this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); },
+                 [this](uint32_t opcode, ByteView body) {
+                   if (!conn_ || !conn_->send(opcode, body)) return false;
+                   // The server never sends our own movement back: a watcher of packets gets it from us.
+                   if (spectator_.wants_packets()) spectator_.packet(1, static_cast<uint16_t>(opcode), body, Loop::clock_ms());
+                   return true;
+                 },
                  [this] { return ticks(); },
                  [this](Vec3* p) {
                    NavMap* nav = nav_map(config_.nav_dir, self_.map);
@@ -219,6 +225,16 @@ void Character::set_state(State state) {
 }
 
 bool Character::start(std::string* error) {
+  // WB_PACKET_LOG_DIR: log every server packet from before the character enters the world, so what the
+  // server sends once at login (the clock, spells, action buttons, talents, factions) is in it. One new
+  // file a character and start; `spectate stop` ends it.
+  if (const char* dir = getenv("WB_PACKET_LOG_DIR"); dir && *dir && !list_only_ && !config_.character.empty()) {
+    std::string name = config_.character;
+    for (char& ch : name) ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
+    std::string file = strf("%s/%s-%llu.pkt", dir, name.c_str(), static_cast<unsigned long long>(time(nullptr)));
+    packet_log_ = open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    if (packet_log_ >= 0 && write(packet_log_, "WBPKT1\n\0", 8) != 8) close(packet_log_), packet_log_ = -1;
+  }
   if (!list_only_ && config_.character.empty()) {
     *error = "config names no character";
     return false;
@@ -300,7 +316,13 @@ void Character::on_auth(const AuthResult& result, const std::string& error) {
   events.packet = [this](uint16_t opcode, ByteView body) { on_packet(opcode, body); };
   events.closed = [this](const std::string& reason) { drop("world: " + reason); };
   std::string connect_error;
-  if (!conn_->connect(realm_.host, realm_.port, std::move(events), &connect_error))
+  // WB_WORLD_DIRECT: another address of the same world server, past a relay the realm list names
+  // (Docker's port proxy spent four cores on 2,100 characters). When it does not answer, the next
+  // try goes to the realm list's own address, and the one after that here again.
+  const char* direct = getenv("WB_WORLD_DIRECT");
+  direct_ = direct && *direct && !direct_failed_;
+  direct_failed_ = false;
+  if (!conn_->connect(direct_ ? std::string(direct) : realm_.host, realm_.port, std::move(events), &connect_error))
     drop(connect_error);
 }
 
@@ -309,6 +331,7 @@ void Character::on_auth(const AuthResult& result, const std::string& error) {
 void Character::drop(const std::string& reason, bool fatal) {
   if (state_ == State::stopped) return;
   last_error_ = reason;
+  if (direct_ && state_ == State::connecting) direct_failed_ = true;
   cancel_route();
   mover_.reset();
   puppet_.reset();
@@ -380,6 +403,27 @@ void Character::finish_stop() {
 // Inbound packets
 
 void Character::on_packet(uint16_t opcode, ByteView body) {
+  if (spectator_.wants_packets()) spectator_.packet(0, opcode, body, Loop::clock_ms());   // Before what our model makes of it.
+  // The packet log: every server packet as it arrived, beside a recording. The spectator stream is our
+  // world model, which holds what a brain needs; a real client draws from far more (missiles, emotes,
+  // chat, loot, sounds). This is the ground truth a renderer or an audit can be held against.
+  if (packet_log_ >= 0) {
+    timespec mono{}, wall{};
+    clock_gettime(CLOCK_MONOTONIC, &mono);
+    clock_gettime(CLOCK_REALTIME, &wall);
+    Writer w;
+    w.u64(static_cast<uint64_t>(mono.tv_sec) * 1000 + mono.tv_nsec / 1000000);
+    w.u64(static_cast<uint64_t>(wall.tv_sec) * 1000 + wall.tv_nsec / 1000000);
+    w.u16(opcode);
+    w.u16(0);
+    w.u32(static_cast<uint32_t>(body.size()));
+    ByteView head = w;
+    if (write(packet_log_, head.data(), head.size()) != static_cast<ssize_t>(head.size()) ||
+        (body.size() && write(packet_log_, body.data(), body.size()) != static_cast<ssize_t>(body.size()))) {
+      close(packet_log_);
+      packet_log_ = -1;
+    }
+  }
   switch (opcode) {
     case op::SMSG_UPDATE_OBJECT:
     case op::SMSG_COMPRESSED_UPDATE_OBJECT: {
@@ -569,21 +613,24 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       return;
     case op::SMSG_TRADE_STATUS_EXTENDED: {
       // u8 whose (1 theirs, 0 ours) | u32 id | u32 slots | u32 slots | u32 gold | u32 spell, then
-      // per slot: u8 index, u32 entry, u32 display, u32 count and 60 bytes we do not use.
+      // per slot: u8 index, u32 entry, u32 display, u32 count, u32 wrapped, u64 gift giver,
+      // u32 permanent enchantment and 44 bytes we do not use.
       if (body.size() < 21) return;
       Reader r(body);
       TradeSide& side = trade_side_[r.u8() ? 1 : 0];
       r.u32(); r.u32(); r.u32();
       side = TradeSide();
       side.gold = r.u32();
-      r.u32();
+      side.spell = r.u32();   // Cast on the other side's not-traded item when both accept.
       for (size_t at = 21; at + 73 <= body.size(); at += 73) {
         Reader slot(body.subspan(at, 73));
         uint8_t index = slot.u8();
         uint32_t entry = slot.u32();
         slot.u32();
         uint32_t count = slot.u32();
-        if (index < 7) side.entry[index] = entry, side.count[index] = entry ? count : 0;
+        slot.skip(12);
+        uint32_t enchant = slot.u32();
+        if (index < 7) side.entry[index] = entry, side.count[index] = entry ? count : 0, side.enchant[index] = entry ? enchant : 0;
       }
       return;
     }
@@ -613,6 +660,13 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         trade_last_ = static_cast<int>(status);
         trade_with_ = 0, trade_stage_ = 0, trade_they_ = trade_we_ = false, trade_slots_ = 0;
       }
+      return;
+    }
+    case op::SMSG_GAMEOBJECT_CUSTOM_ANIM: {   // The splash: the fish is on the hook for a moment.
+      if (body.size() < 8) return;
+      Reader r(body);
+      const uint64_t guid = r.u64();
+      if (const Entity* line = bobber(); line && line->guid == guid) bite_guid_ = guid, bite_at_ms_ = Loop::clock_ms();
       return;
     }
     case op::SMSG_PLAYED_TIME: {
@@ -906,6 +960,10 @@ void Character::on_login_verify(ByteView body) {
   retries_ = 0;
   last_error_.clear();
   set_state(State::in_world);
+  // An invitation from before this login that nobody answered can still be
+  // held by the server, which then refuses every other one, and does not tell
+  // us of it. It ignores this when there is none.
+  if (conn_) conn_->send(op::CMSG_GROUP_DECLINE);
   ++logins_;
   conn_->send(op::CMSG_BATTLEFIELD_STATUS);  // The game client asks at every login: a battle may be waiting.
   conn_->send(op::CMSG_REQUEST_RAID_INFO);   // And which raids we are saved to.
@@ -1320,7 +1378,36 @@ std::string Character::discover_text() {
               ago(a.last_combat_ms), ago(a.last_seen_combat_ms), ago(a.last_death_ms),
               ago(a.last_seen_death_ms), ago(errands_.world_state_changed_ms()),
               world_.count(ObjectType::player), world_.count(ObjectType::unit));
+  // What a director needs to tell a scene from a wait. A reader may leave out
+  // whatever it does not know.
+  const char* queue = "none";
+  for (const BgSlot& slot : errands_.bg_slots()) {
+    if (slot.status == BgSlot::Status::queued && *queue != 'i') queue = "queued";
+    if (slot.status == BgSlot::Status::invited) queue = "invited";
+  }
+  uint32_t boss = 0;  // The entry of a living boss in view; 0: none known.
+  for (const Entity& e : world_.entities()) {
+    if (e.type != ObjectType::unit || e.dead()) continue;
+    const CreatureName* kind = Names::get().creature(e.entry());
+    if (kind && kind->rank == 3) { boss = e.entry(); break; }
+  }
+  // Warsong Flag, Silverwing Flag, Netherstorm Flag: worn by whoever carries it.
+  bool flag = me && (me->aura(23333) || me->aura(23335) || me->aura(34976));
+  out += strf("still_ms=%lld\nbg_queue=%s\nghost=%s\nboss=%u\nflag=%s\n", ago(still_since_ms_), queue,
+              errands_.ghost() ? "yes" : "no", boss, flag ? "yes" : "no");
+  out += strf("fishing=%s\n", bobber() ? "yes" : "no");
+  const bool showing = !show_.empty() && now < show_until_ms_;
+  out += strf("show=%s\nshow_left_ms=%llu\n", showing ? show_.c_str() : "", showing ? static_cast<unsigned long long>(show_until_ms_ - now) : 0ull);
   return out;
+}
+
+const Entity* Character::bobber() const {
+  constexpr uint32_t kFishingNode = 17;
+  for (const Entity& e : world_.entities())
+    if (e.type == ObjectType::gameobject && ((e.u32(field::GAMEOBJECT_BYTES_1) >> 8) & 0xff) == kFishingNode &&
+        e.u64(field::GAMEOBJECT_CREATED_BY) == self_.guid)
+      return &e;
+  return nullptr;
 }
 
 std::string Character::status_text() {
@@ -1373,6 +1460,20 @@ bool Character::transport_now(uint64_t guid, TransportView* out) {
   const Transports* all = Transports::get();
   if (!e || !all || !e->path_progress_ms) return false;
   const TransportPath* path = all->path(e->entry());
+  if (const LiftPath* lift = path ? nullptr : all->lift(e->entry())) {
+    // A lift or tram: its timetable moves it about the place where it stands, on our own map.
+    uint32_t t = static_cast<uint32_t>((static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % lift->period_ms);
+    bool moving = true;
+    out->guid = guid, out->entry = e->entry(), out->period_ms = lift->period_ms, out->path_ms = t, out->map = self_.map, out->lift = true;
+    out->at = to_world(e->position, 0, lift->at(t, &moving));
+    out->waiting = !moving;
+    out->stops.clear();
+    for (const TransportStop& s : lift->stops) {
+      auto until = [&](uint32_t at) { return (at + lift->period_ms - t) % lift->period_ms; };
+      out->stops.push_back({self_.map, to_world(e->position, 0, s.pos), until(s.arrive_ms), until(s.depart_ms)});
+    }
+    return true;
+  }
   if (!path || !path->period_ms) return false;
   uint64_t now = (static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % path->period_ms;
   out->guid = guid, out->entry = e->entry(), out->period_ms = path->period_ms, out->path_ms = static_cast<uint32_t>(now);
@@ -1397,7 +1498,14 @@ std::string Character::board(uint64_t guid, const Vec3* offset) {
   if (t.map != self_.map || distance(here, t.at) > 80) return strf("too far: it is %.0f yd away", distance(here, t.at));
   // Where to stand: as asked, else beside a crew member, else amidships a little above the origin.
   Vec3 stand{0, 0, 6};
-  if (offset) {
+  if (t.lift) {
+    // On foot, as a player does it: from a landing level with the deck, while it waits there.
+    float across = std::hypot(here.x - t.at.x, here.y - t.at.y);
+    if (!t.waiting) return "the lift is moving";
+    if (std::fabs(here.z - t.at.z) > 4) return strf("the lift waits at another level: %.0f yd from ours", std::fabs(here.z - t.at.z));
+    if (across > 20) return strf("too far: the lift is %.0f yd away", across);
+    stand = offset ? *offset : Vec3{0, 0, here.z - t.at.z};
+  } else if (offset) {
     stand = *offset;
   } else {
     for (const Entity& e : world_.entities())
@@ -1407,6 +1515,11 @@ std::string Character::board(uint64_t guid, const Vec3* offset) {
     const Entity* e = world_.find(guid);
     const Transports* all = Transports::get();
     const TransportPath* path = e && all ? all->path(e->entry()) : nullptr;
+    if (const LiftPath* lift = e && all && !path ? all->lift(e->entry()) : nullptr) {
+      *at = to_world(e->position, 0, lift->at(static_cast<uint32_t>((static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % lift->period_ms)));
+      *facing = e->orientation;
+      return true;
+    }
     if (!path || !path->period_ms) return false;
     uint64_t now = (static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % path->period_ms;
     *at = path->at(static_cast<uint32_t>(now), nullptr, facing, nullptr);
@@ -1427,13 +1540,18 @@ std::string Character::alight(const Vec3* at) {
     // The nearest ground about us, at about our own height: rings of points, nearest first.
     NavMap* nav = nav_map(config_.nav_dir, self_.map);
     bool found = false;
-    for (float r = 6; nav && !found && r <= 72; r += 6)
+    // Off a lift only onto a landing level with us, a few steps away.
+    const Entity* ride = world_.find(mover_.riding());
+    const Transports* all = Transports::get();
+    bool lift = ride && all && !all->path(ride->entry()) && all->lift(ride->entry());
+    const float level = lift ? 2.5f : 14.0f, reach = lift ? 24.0f : 72.0f;
+    for (float r = lift ? 3.0f : 6.0f; nav && !found && r <= reach; r += lift ? 3.0f : 6.0f)
       for (int i = 0; i < 16 && !found; ++i) {
         Vec3 p{here.x + r * std::cos(i * 0.3927f), here.y + r * std::sin(i * 0.3927f), here.z};
         nav->load(p);
-        if (nav->ground(&p, 14.0f) && p.z > here.z - 14 && p.z < here.z + 14) to = p, found = true;
+        if (nav->ground(&p, level) && p.z > here.z - level && p.z < here.z + level) to = p, found = true;
       }
-    if (!found) return "no ground within 72 yd";
+    if (!found) return lift ? "no landing level with the lift here" : "no ground within 72 yd";
   }
   mover_.alight(to);
   WB_INFO("char", "%s: off the transport at %.1f %.1f %.1f", name().c_str(), to.x, to.y, to.z);
@@ -1570,10 +1688,11 @@ void Character::route_shut_in(const NavMap::Path& path) {
   if (trail_said_ms_ && now - trail_said_ms_ < 600000) return;
   trail_said_ms_ = now;
   std::string way;
-  for (const Trail& t : trail_)
-    way += strf(" %.0fs(%.1f %.1f %.1f)%s%s", static_cast<double>(now - t.ms) / 1000.0, t.at.x, t.at.y, t.at.z,
-                t.what.empty() ? "" : " ", t.what.c_str());
-  WB_INFO(name(), "shut in on map %u at (%.1f %.1f %.1f): no way to (%.1f %.1f %.1f); trail, seconds ago:%s", self_.map,
+  // Newest first: a log line is cut at its end, and what matters is the last steps before this.
+  for (auto t = trail_.rbegin(); t != trail_.rend(); ++t)
+    way += strf(" %.0fs(%.1f %.1f %.1f)%s%s", static_cast<double>(now - t->ms) / 1000.0, t->at.x, t->at.y, t->at.z,
+                t->what.empty() ? "" : " ", t->what.c_str());
+  WB_INFO(name(), "shut in on map %u at (%.1f %.1f %.1f): no way to (%.1f %.1f %.1f); trail, newest first, seconds ago:%s", self_.map,
           at.x, at.y, at.z, route_goal_.x, route_goal_.y, route_goal_.z, way.c_str());
 }
 
@@ -1592,16 +1711,29 @@ bool Character::route_way_off(NavMap::Path* path) {
       thrown = true;
   // Otherwise only one with no step to take; thrown, also one whose every step ends far from the goal.
   if (path->length > 1.0f && !(thrown && distance(path->points.back(), route_goal_) > 15.0f)) return false;
-  if (way_off_ms_ && now - way_off_ms_ < 4000) return false;   // Not every tick: it costs up to 48 routes.
+  // Up to 48 routes, and one that finds no way is the dearest there is: sought through in one go, for a goal nobody
+  // can walk to (somebody on a platform overhead), it kept a program of fifty characters standing for one to five
+  // seconds, every four seconds (25 Dec 2026). So a little at a time, on from where the last turn ended, and a place
+  // tried through in vain is not tried again for that goal for five minutes.
+  bool same = distance(at, way_off_at_) < 2.0f && distance(route_goal_, way_off_goal_) < 5.0f;
+  if (same && way_off_none_ms_ && now - way_off_none_ms_ < 300000) return false;
+  if (way_off_ms_ && now - way_off_ms_ < (same && way_off_next_ ? 500u : 4000u)) return false;
   way_off_ms_ = now;
+  if (!same || way_off_none_ms_) way_off_at_ = at, way_off_goal_ = route_goal_, way_off_next_ = 0, way_off_none_ms_ = 0;
   NavMap* nav = nav_map(config_.nav_dir, self_.map);
   if (!nav) return false;
   // As a person would: look round for ground close by that can be seen from here, not above us, no deeper than a
   // drop one survives, from which the way goes on; the nearest first, and towards the goal before away from it.
   float towards = std::atan2(route_goal_.y - at.y, route_goal_.x - at.x);
+  int place = -1;
   for (int blind = 0; blind <= (thrown ? 1 : 0); ++blind)
   for (float out : {3.0f, 5.0f, 8.0f, 11.0f, 14.0f, 18.0f}) {
     for (int i = 0; i < 8; ++i) {
+      if (++place < way_off_next_) continue;
+      if (Loop::clock_ms() - now > 40) {
+        way_off_next_ = place;
+        return false;
+      }
       float angle = towards + static_cast<float>((i + 1) / 2) * (i % 2 ? 0.785f : -0.785f);
       for (float down : {0.0f, 6.0f, 12.0f}) {
         Vec3 q{at.x + out * std::cos(angle), at.y + out * std::sin(angle), at.z - down};
@@ -1612,17 +1744,19 @@ bool Character::route_way_off(NavMap::Path* path) {
         if (!blind && (!sight(config_.nav_dir + "/..", self_.map, from, to, &known) || !known)) continue;
         NavMap::Path on;
         std::string why;
-        if (!nav->find_path(q, route_goal_, &on, &why) || on.partial || on.points.empty()) continue;
+        if (!nav->find_path(q, route_goal_, &on, &why, 0, nullptr, false) || on.partial || on.points.empty()) continue;
         WB_INFO(name(), "shut in at (%.1f %.1f %.1f): a way off%s, %.1f yd to (%.1f %.1f %.1f), %.1f down, and on from there",
                 at.x, at.y, at.z, blind ? ", back through what we were thrown through" : "", out, q.x, q.y, q.z, at.z - q.z);
         trail(at, "way off");
         on.points.insert(on.points.begin(), at);
         on.length += distance(at, q);
         *path = std::move(on);
+        way_off_next_ = 0;
         return true;
       }
     }
   }
+  way_off_none_ms_ = now;
   return false;
 }
 
@@ -1854,6 +1988,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     *from = summon_from_, who->clear(), *seconds = static_cast<uint32_t>((summon_until_ms_ - now) / 1000);
     return true;
   };
+  book_view_.enchant_of = [this](uint64_t guid) -> uint32_t {
+    const Entity* e = world_.find(guid);
+    return e ? e->u32(field::ITEM_ENCHANTMENT) : 0;
+  };
   book_view_.all_items = [this]() {
     Holdings held = holdings(world_, self_.guid);
     std::vector<brain::ObsItem> out;
@@ -1870,10 +2008,9 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     *with = trade_with_, *stage = trade_stage_, *they = trade_they_, *we = trade_we_, *last = trade_last_;
     return trade_stage_ != 0;
   };
-  book_view_.trade_side = [this](int side, uint32_t* gold, uint32_t* entry, uint32_t* count) {
+  book_view_.trade_side = [this](int side, TradeSide* out) {
     if (trade_stage_ != 3 || side < 0 || side > 1) return false;
-    *gold = trade_side_[side].gold;
-    for (int i = 0; i < 7; ++i) entry[i] = trade_side_[side].entry[i], count[i] = trade_side_[side].count[i];
+    *out = trade_side_[side];
     return true;
   };
   book_view_.trade_do = [this](int verb, uint64_t arg) {
@@ -1887,6 +2024,19 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
       return true;
     }
     if (verb == 1) return trade_stage_ == 1 && conn_->send(op::CMSG_BEGIN_TRADE, Writer(0));
+    if (verb == 6) {                     // The not-traded slot shows one item of ours, worn or not.
+      if (trade_stage_ != 3) return false;
+      Holdings held = holdings(world_, self_.guid);
+      for (const HeldItem& h : held.items) {
+        if (h.guid != arg && h.entry != arg) continue;
+        Writer w(3);
+        w.u8(6).u8(h.bag).u8(h.slot);
+        if (!conn_->send(op::CMSG_SET_TRADE_ITEM, w)) return false;
+        trade_we_ = false;
+        return true;
+      }
+      return false;
+    }
     if (verb == 2) {                     // The next slot of six takes one stack we hold.
       if (trade_stage_ != 3 || trade_slots_ >= 6) return false;
       Holdings held = holdings(world_, self_.guid);
@@ -1939,6 +2089,17 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
       from = 0;
     }
     return sent;
+  };
+  book_view_.show = [this](const std::string& what, double seconds) {
+    show_ = what, show_until_ms_ = Loop::clock_ms() + static_cast<uint64_t>(seconds * 1000);
+  };
+  book_view_.watchers = [this]() -> size_t { return spectator_.subscriber_count(); };
+  book_view_.bobber = [this](Vec3* at, int64_t* bite_ago_ms) -> uint64_t {
+    const Entity* line = bobber();
+    if (!line) return 0;
+    *at = line->position_at(Loop::clock_ms());
+    *bite_ago_ms = bite_guid_ == line->guid ? static_cast<int64_t>(Loop::clock_ms() - bite_at_ms_) : -1;
+    return line->guid;
   };
   book_view_.played = [this](uint32_t* total, uint32_t* level) {
     if (!played_at_ms_) return false;
@@ -2456,6 +2617,11 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kCast: {
       // A press is a command: it is sent whatever the cooldown, range or power.
       SpellTarget target;
+      if (a.flags & brain::kActionTradeTarget) {   // The server holds it until both accept, and takes our acceptance back.
+        target.trade_slot = true;
+        trade_we_ = false;
+        return caster_.press(a.spell, target, Loop::clock_ms(), a.tag);
+      }
       target.unit = a.guid;
       // Like the game client, target what we cast at: teammates see whom we are on.
       if (a.guid && a.guid != self_.guid && a.guid != selected_ && (a.guid >> 48) != 0x4000 &&
@@ -2481,7 +2647,8 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       return conn_->send(op::CMSG_GROUP_ACCEPT, w) ? 1 : refused("no connection");
     }
     case brain::kDeclineInvite:
-      if (party_.invite_from.empty()) return refused("no pending invitation");
+      // Sent also when we know of none: the server may hold one we do not know.
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
       party_.invite_from.clear();
       return conn_->send(op::CMSG_GROUP_DECLINE) ? 1 : refused("no connection");
     case brain::kLoot: return looter_.open(a.guid, Loop::clock_ms());
@@ -2664,7 +2831,9 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       return conn_->send(op::CMSG_RESET_INSTANCES) ? 1 : refused("no connection");
     case brain::kLeaveParty:
-      if (!party_.in_group) return refused("not in a group");
+      // Sent also when we see no group: the server may hold one we do not see,
+      // with nobody else in it. It ignores this when there is none.
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
       return conn_->send(op::CMSG_GROUP_DISBAND) ? 1 : refused("no connection");
     default: return refused(strf("unknown action kind %u", a.kind));
   }
@@ -2673,6 +2842,8 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
 // Asks the server for names somebody wanted, a few at a time. The cache is
 // shared by every character in the process, so each name is asked for once.
 void Character::names_tick() {
+  if (Vec3 at = self_position(); !still_since_ms_ || distance(at, still_at_) > 0.5f)
+    still_at_ = at, still_since_ms_ = Loop::clock_ms();
   check_recording();   // Also with no brain ticking or no connection.
   if (state_ != State::in_world || !conn_) return;
   auto upkeep_begin = std::chrono::steady_clock::now();
@@ -2824,7 +2995,10 @@ uint64_t Character::use_item(uint64_t item, uint64_t target, std::string* why) {
     return 0;
   }
   SpellTarget on;
-  if (const Entity* e = target ? world_.find(target) : nullptr) (e->is_unit() ? on.unit : on.object) = target;
+  // An item of our own (a weapon to poison or imbue) is aimed at as an item: the caster sends an item-range
+  // guid in the unit place under the item mask, so it must not be taken for a world object here.
+  if ((target >> 48) == 0x4000) on.unit = target;
+  else if (const Entity* e = target ? world_.find(target) : nullptr) (e->is_unit() ? on.unit : on.object) = target;
   else on.unit = target;
   const ItemName* info = Names::get().item(at->entry);
   return caster_.press_item(at->bag, at->slot, item, info ? info->use_spell : 0, Loop::clock_ms(), 0, on);
@@ -2858,7 +3032,7 @@ uint64_t Character::use_object(uint64_t guid, std::string* how) {
     return 0;
   }
   conn_->send(op::CMSG_GAMEOBJ_REPORT_USE, w);
-  if (info && info->type == 3) looter_.expect(guid, now, 5000);
+  if (info && (info->type == 3 || info->type == 17)) looter_.expect(guid, now, 5000);   // A chest, or our bobber with the fish on it.
   if (how) *how = !info ? "clicked (the server has not described it yet)" : lock ? "clicked (no known spell opens its lock)" : "clicked";
   return 1;
 }
@@ -3343,6 +3517,18 @@ bool Character::on_party_packet(uint16_t opcode, ByteView body) {
       if (r.ok() && result != 0)
         WB_INFO(name(), "group command %u on '%s' refused by the server: result %u", operation,
                 member.c_str(), result);
+      // "Not the leader", to one who sees no group: the server holds an
+      // invitation nobody answered, or a group nobody else is in. Every other
+      // invitation from us and to us is refused until it is gone. The decline
+      // clears the first, the leave the second; each is ignored where it does
+      // not apply. (A group we just joined is listed to us before the server
+      // answers a later invitation, so this is not one.)
+      constexpr uint32_t kInvite = 0, kNotLeader = 7;
+      if (r.ok() && operation == kInvite && result == kNotLeader && !party_.in_group && conn_ && state_ == State::in_world) {
+        WB_INFO(name(), "clearing an invitation or group the server holds for us and we do not see");
+        conn_->send(op::CMSG_GROUP_DECLINE);
+        conn_->send(op::CMSG_GROUP_DISBAND);
+      }
       return true;
     }
     case op::SMSG_GROUP_DECLINE: return true;
@@ -3646,7 +3832,7 @@ std::string Character::ctl(std::string_view command) {
 
   if (verb == "status") return status_text();
   if (verb == "discover") return discover_text();
-  if (verb == "trade") {     // trade [ask <player guid> | agree | put <item guid or id> | gold <copper> | accept | cancel]: the trade window.
+  if (verb == "trade") {     // trade [ask <player guid> | agree | put <item guid or id> | show <item guid or id> | gold <copper> | accept | cancel]: the trade window.
     std::string text(rest);
     size_t space = text.find(' ');
     std::string what = text.substr(0, space), arg = space == std::string::npos ? "" : text.substr(space + 1);
@@ -3656,14 +3842,17 @@ std::string Character::ctl(std::string_view command) {
       for (int side = 0; trade_stage_ == 3 && side < 2; ++side) {
         out += strf("%s gold %u items", side ? "theirs" : "ours", trade_side_[side].gold);
         for (int i = 0; i < 7; ++i)
-          if (trade_side_[side].entry[i]) out += strf(" %ux%u", trade_side_[side].entry[i], trade_side_[side].count[i]);
+          if (trade_side_[side].entry[i])
+            out += strf(" %ux%u%s%s", trade_side_[side].entry[i], trade_side_[side].count[i], i == 6 ? " (not traded)" : "",
+                        trade_side_[side].enchant[i] ? strf(" enchant %u", trade_side_[side].enchant[i]).c_str() : "");
+        if (trade_side_[side].spell) out += strf(" spell %u", trade_side_[side].spell);
         out += "\n";
       }
       return out;
     }
     int v = what == "ask" ? 0 : what == "agree" ? 1 : what == "put" ? 2 : what == "accept" ? 3 : what == "cancel" ? 4
-          : what == "gold" ? 5 : -1;
-    if (v < 0) return "usage: trade [ask <player guid> | agree | put <item guid or id> | gold <copper> | accept | cancel]\n";
+          : what == "gold" ? 5 : what == "show" ? 6 : -1;
+    if (v < 0) return "usage: trade [ask <player guid> | agree | put <item guid or id> | show <item guid or id> | gold <copper> | accept | cancel]\n";
     uint64_t n = arg.size() > 10 || v == 0 ? strtoull(arg.c_str(), nullptr, 16) : strtoull(arg.c_str(), nullptr, 10);
     if (!book_view_.trade_do) return "no brain has been attached yet: brain use none first\n";
     return book_view_.trade_do && book_view_.trade_do(v, n) ? "sent\n" : "not sent\n";
@@ -4036,7 +4225,7 @@ std::string Character::ctl(std::string_view command) {
       TransportView t;
       if (!e.path_progress_ms || !transport_now(e.guid, &t)) continue;
       out += strf("%016llx entry %u: %s on map %u at %.1f %.1f %.1f, %u of %u ms\n", static_cast<unsigned long long>(t.guid),
-                  t.entry, t.waiting ? "waiting" : "sailing", t.map, t.at.x, t.at.y, t.at.z, t.path_ms, t.period_ms);
+                  t.entry, t.waiting ? "waiting" : t.lift ? "moving" : "sailing", t.map, t.at.x, t.at.y, t.at.z, t.path_ms, t.period_ms);
       for (const auto& s : t.stops)
         out += strf("  stop map %u at %.1f %.1f %.1f: arrives in %u s, leaves in %u s\n", s.map, s.at.x, s.at.y, s.at.z,
                     s.arrive_in_ms / 1000, s.depart_in_ms / 1000);
@@ -4290,21 +4479,32 @@ std::string Character::ctl(std::string_view command) {
   if (verb == "spectate") {
     auto [what, where] = split(rest);
     if (what.empty()) return spectator_.status();
+    if (what == "full") return spectator_.status(true);
     if (what == "on" && !where.empty()) {
-      spectator_.subscribe(std::string(where));
-      return "subscribed\n";
+      auto [path, option] = split(where);
+      spectator_.subscribe(std::string(path), option == "packets");
+      return option == "packets" ? "subscribed, with packets\n" : "subscribed\n";
     }
     if (what == "off" && !where.empty())
       return spectator_.unsubscribe(std::string(where)) ? "unsubscribed\n" : "not subscribed\n";
     if (what == "record" && !where.empty()) {
       std::string error;
-      return spectator_.record(std::string(where), &error) ? "recording\n" : "failed: " + error + "\n";
+      auto [file, option] = split(where);
+      return spectator_.record(std::string(file), &error, option == "packets") ? "recording\n" : "failed: " + error + "\n";
     }
     if (what == "stop") {
       spectator_.stop_recording();
+      if (packet_log_ >= 0) close(packet_log_), packet_log_ = -1;
       return "recording stopped\n";
     }
-    return "usage: spectate [on <socket path> | off <socket path> | record <file> | stop]\n";
+    if (what == "packets" && !where.empty()) {   // Every server packet, raw, to a new file; ends with `spectate stop`.
+      if (packet_log_ >= 0) close(packet_log_), packet_log_ = -1;
+      packet_log_ = open(std::string(where).c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+      if (packet_log_ < 0) return strf("failed: %s\n", strerror(errno));
+      if (write(packet_log_, "WBPKT1\n\0", 8) != 8) return close(packet_log_), packet_log_ = -1, std::string("failed: write\n");
+      return "logging packets\n";
+    }
+    return "usage: spectate [on <socket path> | off <socket path> | record <file> | packets <file> | stop]\n";
   }
   if (verb == "record") return record(rest);
   if (verb == "brain") {
