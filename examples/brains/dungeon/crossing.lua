@@ -140,6 +140,17 @@ function M.step(obs, t)
       if w.word == "over" then
         if not ground.on() then over(obs, c) return false end
       elseif w.word ~= c.word then set(c, w.word, obs, t.say, "the leader's word: " .. w.word) end
+    elseif not fresh and t.key ~= nil and t.key ~= c.key and c.word ~= "home" and not ground.on() and not (rawget(wb, "riding") and wb.riding()) then
+      -- Another dungeon is the leader's now, and nothing more is said of this
+      -- way: dropped, as the leader did; from the far side home by the stone.
+      -- (Husdan's five, 2026-12-26 08:40:36: dropped by the leader alone, and
+      -- the four took the ship to Grom'gol.)
+      if not (t.rows[c.key] and M.way(obs, t.rows[c.key]) and M.beyond(obs, t.rows[c.key])) then
+        over(obs, c, t.say, "given up, another dungeon is the leader's now")
+        return false
+      end
+      c.route = nil
+      set(c, "home", obs, t.say, "given up, another dungeon is the leader's now: home by the stone")
     elseif not fresh and c.crossed and not ground.on() then   -- the leader says nothing more of it: a party again
       over(obs, c)
       return false
