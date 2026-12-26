@@ -2,7 +2,7 @@
 -- other together, meet short of the target, fight as one, and part again.
 -- (band.lua's groups are of those who happen to meet; each does its own work.)
 --
---   company.look(obs)            -- true: a dungeon run began, nothing else this tick. Every tick, dead or alive (life.decide): the board, the calling, the caller's part
+--   company.look(obs)            -- true: a dungeon run began, or we wait to be put out of one: nothing else this tick. Every tick, dead or alive (life.decide): the board, the calling, the caller's part
 --   company.fight(obs, engage)   -- true: a blow for the company
 --   company.go(obs, walk)        -- true: on the way, waiting at the meeting place, or following the lead
 --   company.on()                 -- are we in one
@@ -106,7 +106,8 @@ local function mine()
   if type(co) == "table" and M.OPEN[co.quest] and type(co.members) == "table" and co.caller and co.phase and co.till then return co end
   store().co = nil
 end
-function M.on() return mine() ~= nil end
+local inside                                         -- since which tick we stand in a dungeon with no run on (M.look)
+function M.on() return mine() ~= nil or inside ~= nil end
 -- On the hunt: the target is not kept off, though alone we would (life.lua). On the way to the meeting it is.
 function M.hunting() local co = mine() return co ~= nil and co.phase == "hunt" end
 
@@ -370,6 +371,7 @@ function M.heard(peer, text)
 end
 function M.invited(name)
   local co = mine()
+  if not co and inside then return false end
   if not co then return nil end                      -- band.lua's to answer
   return string.lower(name) == co.caller
 end
@@ -590,6 +592,33 @@ function WORDS.back(obs, c, peer, id)
   elseif not m or m.out then wb.tell(peer, "company off " .. id .. " lost it went on without us") end
 end
 
+-- In a dungeon with no run on: it is over, or given up too far from the door.
+-- Nothing here knows that map. The server puts one without a group outside after
+-- a minute, so: out of any group, into none, and we wait for that; what strikes
+-- us is fought. The first five to end so were in new groups three seconds on
+-- (band.lua), the minute was called off, and four of them hunted elites alone
+-- in there (25 Dec, 22:00:24). Not put out in a minute and a half: the hearthstone.
+local maps
+local function stranded(obs)
+  if not maps then
+    maps = {}
+    local all = include("dungeon/instances").instances or {}
+    for _, w in pairs(M.OPEN) do if w.dungeon and all[w.dungeon] then maps[all[w.dungeon].map] = w.name end end
+  end
+  local name = maps[obs.map]
+  if not name or obs.dead or obs.ghost then inside = nil return false end
+  if not inside or obs.tick < inside then
+    inside = obs.tick
+    wb.log("company: still in " .. name .. " and no run on: out of the group, to be put outside")
+  end
+  if #(obs.party or {}) > 0 and (obs.tick - inside) % 8 == 0 then wb.leave_party() end
+  if obs.in_combat then return false end
+  local since = obs.tick - inside
+  if since >= 360 and (since - 360) % 120 == 0 and include("travel").home(obs, "not put out of " .. name) then return true end
+  if obs.moving then wb.stop() end
+  return true
+end
+
 local loaded = false
 local look
 function M.look(obs)
@@ -601,7 +630,8 @@ function M.look(obs)
   if mine() and type(memory.life) == "table" then memory.life.stay = nil end
   look(obs)
   keep(obs, store())
-  return store().began == obs.tick
+  if store().began == obs.tick then return true end
+  return stranded(obs)
 end
 function look(obs)
   if not (wb.post and wb.posters and wb.posted and wb.tell) or type(obs.time) ~= "number" then return end
