@@ -353,11 +353,12 @@ local function town(obs)
       why = "is the other side's inn"
     elseif came_later() and type(s.inn.moved) ~= "number" and select(2, fitting_town(obs)) and way_off(obs) then
       why = string.format("gives nothing to one of %d", obs.level)
-    elseif came_later() and type(s.inn.moved) ~= "number" and (quests_at(obs, s.inn.entry) == 0 or s.barren) and
+    elseif came_later() and type(s.inn.moved) ~= "number" and (quests_at(obs, s.inn.entry) == 0 or s.barren and quests_at(obs, s.inn.entry) <= #(obs.quests or {})) and
            (select(2, town_by_quests(obs)) or 0) > quests_at(obs, s.inn.entry) then
       -- None there, or some by the data and none done (Kerbel, Varbel and Varzin at Tarren Mill: one or two by the data,
       -- none done in one to three hours; Varmir did four in under two, from the Undercity, 26 Dec). Each move is to a town
-      -- with more, so it ends.
+      -- with more, so it ends. And only where there is no more to be had than we hold already: with twenty at Camp Mojache
+      -- and none done in a stretch it is not the town (four left it for Gadgetzan's twenty-one, 26 Dec).
       why = string.format("has %d quests for one of %d%s", quests_at(obs, s.inn.entry), obs.level, s.barren and ", and none got done" or "")
     elseif not watch.OWNER[s.inn.name] and type(s.inn.moved) ~= "number" then   -- (a house moved to is meant, below)
       local later = came_later()
