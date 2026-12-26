@@ -173,7 +173,7 @@ function M.step(obs, party, p)
       on = { n = n, time = obs.time } c.onward = on
     elseif n > on.n then on.n, on.time = n, obs.time end
     local late = obs.time - c.since > WHOLE
-    local more = late and obs.time - on.time < ONWARD and obs.time - c.since <= LONGEST and inside
+    local more = late and obs.time - on.time < ONWARD and obs.time - c.since <= LONGEST   -- outside too: a ghost on its way back, a trip for water
     if more and not on.said then
       on.said = true
       wb.log(string.format("DG %.1f chance five: three hours are over, and we get on, the last boss down %.0f minutes ago: an hour and a half more at most", obs.time, (obs.time - on.time) / 60))
