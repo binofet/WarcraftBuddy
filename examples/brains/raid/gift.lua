@@ -48,6 +48,20 @@ function M.rolls(obs, others)
   end
 end
 
+-- The last places in the bags are for what we need: with fewer than six free nothing is rolled
+-- greed on. Six of forty stood with none free; the leader won his bracers by need and they stayed
+-- on the body (25 Dec 21:10). Runs before combat.rolls, which reads the mask: 4 is greed.
+M.SPARE = 6
+function M.spare(obs)
+  if (obs.free_slots or 99) >= M.SPARE then return end
+  for _, roll in ipairs(memory.rolls or {}) do
+    if math.floor((roll.mask or 0) / 4) % 2 == 1 then
+      roll.mask = roll.mask - 4
+      wb.log(string.format("BAGS %d free: no greed on item %s, only need", obs.free_slots, tostring(roll.item)))
+    end
+  end
+end
+
 function M.order(text)
   local entry, name = string.match(text, "^give (%d+) (%a+)$")
   if entry then memory.gift = { entry = tonumber(entry), name = string.lower(name) } return true end

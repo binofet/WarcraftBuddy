@@ -80,4 +80,13 @@ expect(not memory.junk, "not again at once")
 gift.order("drop 3 c3") gift.order("drop 3 a1") gift.order("drop 3 b2") gift.order("drop 1 b2")
 for _ = 1, 4 do gift.drop(held) end
 expect(table.concat(gone, " ") == "a1" and not memory.drops, "one copy goes, the last and the worn stay", table.concat(gone, " "))
+-- Fewer than six places free: need stays possible, greed does not; with six nothing changes.
+memory = { rolls = { { item = 16826, mask = 7 }, { item = 16861, mask = 15 }, { item = 5, mask = 3 } } }
+local function masks() local t = {} for i, r in ipairs(memory.rolls) do t[i] = r.mask end return table.concat(t, " ") end
+gift.spare({ free_slots = 6 })
+expect(masks() == "7 15 3", "six free: as offered", masks())
+gift.spare({})
+expect(masks() == "7 15 3", "places not known: as offered", masks())
+gift.spare({ free_slots = 5 }) gift.spare({ free_slots = 5 })
+expect(masks() == "3 11 3", "five free: greed is off, need stays, once", masks())
 if bad > 0 then error("failed: " .. bad) end

@@ -2,6 +2,7 @@
 --
 --   raise.run(obs, own)     one who can raise does; `own`: a number of its own, so two take different ones
 --   raise.can(class)        whether that class can raise at all
+--   raise.bars              set by the raid where there is lava: (obs, body, yards) -> no going that near
 --   raise.offered(obs)      a spell to raise us is waiting: taken. True when it was
 local camp = include("dungeon/camp")
 local allies = include("raid/allies")
@@ -81,13 +82,15 @@ function M.run(obs, own)
   for i = 0, #dead - 1 do
     local u = dead[((own or 0) + i) % #dead + 1]
     local at = memory.raised[u.guid]
-    if not (at and obs.tick >= at and obs.tick - at < 60) and not M.refused(u.guid) then
+    local step = hidden[u.guid] and obs.tick >= hidden[u.guid] and obs.tick - hidden[u.guid] < 240 and u.distance > 2 and not on(obs, u)
+    local barred = M.bars and (u.distance > 28 or step) and M.bars(obs, u, u.distance > 28 and 24 or 1)      -- the way to it is lava
+    if not (at and obs.tick >= at and obs.tick - at < 60) and not M.refused(u.guid) and not barred then
       if u.distance > 28 then
         if not obs.moving then wb.approach(u.guid, 24) end
         return true
       end
       -- Onto the body itself: five yards off, over an edge, is out of sight still.
-      if hidden[u.guid] and obs.tick >= hidden[u.guid] and obs.tick - hidden[u.guid] < 240 and u.distance > 2 and not on(obs, u) then
+      if step then
         if not obs.moving then wb.approach(u.guid, 1) end
         return true
       end
