@@ -3913,7 +3913,12 @@ local function keep_run(obs)
   table.sort(down)
   local k = wb.kept() or {}
   local old = k.dungeon
-  local out = memory.resupply and obs.map ~= here.map or nil
+  -- Marked as out from the moment the trip is decided, still inside: the file
+  -- is written some seconds after we ask, and a restart just after the step
+  -- out found no mark (the Deadmines, 2026-12-26 05:10:21 to 05:12:25: out at
+  -- 05:10:41, the process gone within 12 to 41 seconds, "the kept run is
+  -- dropped"; Muradin's finding).
+  local out = memory.resupply and true or nil
   if old and old.instance == party.instance and old.stop == memory.stop and old.n == memory.run.n and #(old.down or {}) == #down and
      old.out == out and old.used == (memory.run.used == true or nil) then return end
   k.dungeon = { instance = party.instance, map = here.map, stop = memory.stop, n = memory.run.n, down = down, out = out,
@@ -3932,7 +3937,9 @@ local function resume(obs)
   local trip = memory.woke == "outside" and type(d) == "table" and d.out == true
   if memory.woke ~= "inside" and not trip then return false end
   memory.woke = "used"
-  if type(d) ~= "table" or d.instance ~= party.instance or d.map ~= obs.map or type(d.stop) ~= "number" or d.stop <= 1 then return false end
+  if type(d) ~= "table" or d.instance ~= party.instance or d.map ~= obs.map or type(d.stop) ~= "number" or d.stop < 1 then return false end
+  -- At the first stop too: nineteen minutes and 23 fights of the Deadmines lay
+  -- behind that one (same run), and the copy still stood.
   if d.stop > #here.stops then return false end   -- a run that was finished: nothing to take up
   memory.run.n, memory.stop = d.n or memory.run.n, d.stop
   local names = {}
