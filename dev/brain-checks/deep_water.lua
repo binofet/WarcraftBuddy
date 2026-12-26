@@ -41,7 +41,7 @@ local function member(tick, x, z)
   m.party_leader = "0000000000000156"
   return m
 end
-local function run(swim_from, ticks, combat)
+local function run(swim_from, ticks, combat, dived)
   base("Ragsyn")
   memory.woke, memory.on_map, memory.arrived = "used", 48, 0
   on_input("instance bfd")
@@ -50,6 +50,7 @@ local function run(swim_from, ticks, combat)
     SWIM = t >= swim_from
     local m = member(40000 + t, SWIM and -373 or -340, SWIM and -65 or -60)
     m.in_combat = combat or false
+    if t == swim_from then memory.dived = dived end
     memory.now = m.time
     on_message("Ragdan", string.format("st walk 48 -370.0 220.0 -65.0 none -370.0 220.0 -65.0 none 0 0 0"))
     decide(m)
@@ -59,6 +60,14 @@ end
 run(11, 100)
 expect(has("out of the water: 15 s standing in it, to the ground at -340 220 -60") and MOVED and MOVED.x == -340,
        "fifteen seconds idle in deep water: back to the ground, said", table.concat(said, " | "))
+-- 1b. A wall dived under since: the ground on its other side is not gone back
+-- to (Guxdan's five, 2026-12-26 15:23:30, before Lady Sarevess).
+run(11, 100, false, { map = 48, from = { x = -345, y = 220, z = -60 }, to = { x = -373, y = 220, z = -65 } })
+expect(not has("out of the water"), "the ground lies behind the wall we dived under: not back to it", table.concat(said, " | "))
+run(11, 100, false, { map = 48, from = { x = -400, y = 220, z = -60 }, to = { x = -373, y = 220, z = -65 } })
+expect(has("to the ground at -340 220 -60"), "ground on this side of it: back to it as ever", table.concat(said, " | "))
+run(11, 100, false, 7)
+expect(has("to the ground at -340 220 -60"), "memory of another shape: no error", table.concat(said, " | "))
 -- 1a. The same, the leader dry five yards off and we breathing at the surface:
 --     we stay by him (dg4h, Blackfathom 2026-12-25 20:32-20:36). He in deep
 --     water too, or twenty yards off: back to the ground as before.

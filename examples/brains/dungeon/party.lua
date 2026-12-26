@@ -8684,9 +8684,11 @@ function decide(obs)
     end
     if not wb.swimming() and type(left) ~= "number" and not (type(depth) == "number" and depth >= 1.4) then
       memory.ground, memory.wet_since = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }, nil
+      include("dive").landed()
     elseif not obs.in_combat and not obs.moving and not dry_leader and not include("ashore").busy(obs) and
            (party.raid or #include("to_body").bodies(obs) == 0) then   -- nor away from one we are to raise
       if type(memory.wet_since) ~= "number" or obs.tick < memory.wet_since then memory.wet_since = obs.tick end
+      if include("dive").behind(obs, memory.ground) then memory.ground = nil end   -- the other side of the wall we dived under
       local g = memory.ground
       -- Already at it, or two minutes going there and still in the water:
       -- that ground is not one we get onto from here; dropped, said, and on
