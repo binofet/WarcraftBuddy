@@ -29,7 +29,8 @@ local function start(w)
     unequip = not W.old and function(g) return ask("unequip", g, function()
       if W.refuse == g then return false, 22 end
       if W.combat and by_guid(g).slot < 15 then return false, 60 end
-      by_guid(g).worn, by_guid(g).slot = false, 20 + by_guid(g).slot return true end) end or nil,
+      by_guid(g).worn, by_guid(g).slot = false, 20 + by_guid(g).slot if W.tight then W.room = W.room - 1 end return true end) end or nil,
+    destroy = function(g) W.thrown = (W.thrown or "") .. g .. " " if W.keeps then return true end W.gone = { g = g, at = W.t + 2 } return true end,
   }, { __index = function(_, k) if k == "unequip" then return nil end return none end })
   inc, memory = {}, {}
   ground = include("enemy_ground")
@@ -44,6 +45,10 @@ local function tick()
   if W.wait > 0 then W.wait = W.wait - 0.25 end
   for _, e in ipairs(W.errands) do
     if e.stage == "sent" and W.t >= e.due then local ok, code = e.f() e.stage, e.code = ok and "done" or "failed", code or 0 end
+  end
+  if W.gone and W.t >= W.gone.at then
+    for n, i in ipairs(W.gear) do if i.guid == W.gone.g then table.remove(W.gear, n) W.room = W.room + 1 break end end
+    W.gone = nil
   end
   while #W.errands > 8 do table.remove(W.errands) end
   W.combat = not W.dead and not W.ghost and W.x >= W.from and W.x <= W.to
@@ -121,6 +126,22 @@ expect(run(3000) and ground.last().done and said("cannot take gear off"), "a cli
 start({ from = 500, room = 0 })
 ground.start(WAY)
 expect(run(3000) and off() == 0 and said("the bags are full"), "no room in the bags: kept on, said", off())
+
+-- Husdan's healer, 2026-12-26 09:17: two slots free, the rest of the bags the mage's water.
+local function water()
+  for n, w in ipairs({ { 2136, 15, 20 }, { 2288, 5, 19 }, { 2288, 5, 13 }, { 2136, 15, 4 } }) do
+    W.gear[#W.gear + 1] = { guid = "W" .. n, entry = w[1], name = "Conjured Water", required_level = w[2], count = w[3], worn = false, slot = 30 + n }
+  end
+  W.gear[#W.gear + 1] = { guid = "J", name = "Melon Juice", required_level = 15, count = 20, worn = false, slot = 40 }
+end
+local function bare() local n = 0 for _, i in ipairs(W.gear) do if i.max_durability == 100 and not i.worn then n = n + 1 end end return n end
+start({ from = 500, room = 2, tight = true }) water()
+ground.start(WAY)
+for _ = 1, 100 do tick() end
+expect(bare() == 4 and W.thrown == "W3 W2 ", "two slots, four pieces: the two worst stacks of conjured water go, no more, all four off", bare() .. " " .. tostring(W.thrown))
+start({ from = 500, room = 0, tight = true, keeps = true }) water()
+ground.start(WAY)
+expect(run(3000) and bare() == 0 and W.thrown == "W3 W2 W4 W1 " and said("the bags are full"), "none of it goes: each asked once, then on as we are", tostring(W.thrown))
 
 start({ from = 500 })
 ground.start(WAY)
