@@ -491,6 +491,15 @@ static void test_caster() {
   Writer book;
   book.u8(0).u16(2).u32(635).u16(0).u32(21084).u16(0).u16(0);
   CHECK(caster.handle(op::SMSG_INITIAL_SPELLS, book, 0));
+  {   // A new rank in place of the old: as many spells as before, and yet another book.
+    size_t n = caster.known().size();
+    uint32_t old = *caster.known().begin(), times = caster.replaced();
+    Writer up, down;
+    up.u32(old), up.u32(900001);
+    down.u32(900001), down.u32(old);
+    CHECK(caster.handle(op::SMSG_SUPERCEDED_SPELL, up, 0) && caster.known().size() == n && !caster.knows(old) && caster.replaced() == times + 1);
+    CHECK(caster.handle(op::SMSG_SUPERCEDED_SPELL, down, 0) && caster.knows(old) && !caster.knows(900001));
+  }
   CHECK(caster.knows(635) && caster.knows(21084) && !caster.knows(78));
 
   // Three presses of the same spell in a row: three packets, three identities.

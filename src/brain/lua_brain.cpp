@@ -2046,9 +2046,11 @@ class LuaBrain final : public Brain {
     }
     return 1;
   }
-  static int l_spell_count(lua_State* L) {   // How many spells are known; cheap.
+  // Changes whenever the spellbook does (a new rank in place of an old one too); 0 when none is
+  // known. For "is it still the book I read?"; how many there are is #wb.spellbook(). Cheap.
+  static int l_spell_count(lua_State* L) {
     const BookView* book = self(L)->context_.book;
-    lua_pushnumber(L, book && book->known ? static_cast<double>(book->known().size()) : 0);
+    lua_pushnumber(L, book && book->known_mark ? book->known_mark() : 0);
     return 1;
   }
   static int l_cooldown(lua_State* L) {   // wb.cooldown(spell) -> seconds the server says are left; 0 if none known.

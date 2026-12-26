@@ -1896,6 +1896,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   book_view_.known = [this] {
     return std::vector<uint32_t>(caster_.known().begin(), caster_.known().end());
   };
+  book_view_.known_mark = [this] {
+    size_t n = caster_.known().size();
+    return n ? static_cast<double>(n) + 1e6 * caster_.replaced() : 0.0;
+  };
   book_view_.cooldown_ms = [this](uint32_t spell) { return caster_.cooldown_left(spell, Loop::clock_ms()); };
   book_view_.uses = [this] {
     return std::vector<std::pair<uint32_t, uint32_t>>(caster_.launches().begin(), caster_.launches().end());

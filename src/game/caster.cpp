@@ -234,6 +234,7 @@ bool Caster::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       if (r.ok()) {
         known_.erase(old_spell);
         known_.insert(new_spell);
+        ++replaced_;
       }
       return true;
     }

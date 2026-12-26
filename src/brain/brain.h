@@ -123,6 +123,9 @@ struct SeenCast {     // A cast some unit began or let go, as the server told us
 
 struct BookView {     // The spellbook, cooldowns and any unit's auras; more than the observation's slots hold.
   std::function<std::vector<uint32_t>()> known;
+  // How many spells are known, plus a million for each that took another's place, so that it
+  // changes with the book: a new rank leaves the bare number as it was. 0 only when none is known.
+  std::function<double()> known_mark;
   std::function<std::vector<Heard>(uint64_t)> heard;    // Lines after that sequence number, oldest first.
   std::function<uint64_t(uint32_t)> cooldown_ms;         // Server-stated time left; 0 when none is known.
   std::function<bool()> mounted;                         // Riding a mount now.
