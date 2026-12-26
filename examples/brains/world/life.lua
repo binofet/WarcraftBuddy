@@ -2221,6 +2221,8 @@ local function live(obs, side)
   -- Step away and heal before looting or anything else.
   local fresh = s.revived and obs.tick - s.revived < 480 and obs.health < 0.9 * obs.max_health
   if fresh and away(obs) then return "rest" end
+  -- A rogue that vanished out of a fight a moment ago: away from what it fled, not to a body beside it (class.lua).
+  if class.slip and class.slip(obs) then return "rest" end
   if not fresh and loot(obs) then return "loot" end
   if gather.step(obs) then s.loot_why = "skin-" .. (memory.gather.why or "?") return "loot" end
   if rest_off(obs, s) then return "rest" end
