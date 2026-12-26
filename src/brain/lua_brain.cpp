@@ -1106,7 +1106,7 @@ class LuaBrain final : public Brain {
     return finish(L, a);
   }
   static int l_use_object(lua_State* L) { return errand(L, kUseObject, true, 0, 0); }
-  static int l_equip(lua_State* L) {   // wb.equip(item[, worn slot 0-18])
+  static int l_equip(lua_State* L) {   // wb.equip(item[, worn slot 0-18, bag place 19-22])
     return errand(L, kEquip, true, lua_isnoneornil(L, 2) ? 0 : static_cast<uint32_t>(luaL_checknumber(L, 2)) + 1, 0);
   }
   static int l_vendor(lua_State* L) { return errand(L, kVendorList, true, 0, 0); }

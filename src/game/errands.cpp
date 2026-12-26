@@ -194,7 +194,8 @@ uint64_t Errands::equip(uint64_t item, uint64_t now_ms, int slot) {
     return e.id;
   }
   e.arg = at->entry;
-  if (slot >= 0 && slot < 19) {
+  // Worn slots 0-18, bag places 19-22: there the server swaps a bigger bag in and moves what the old one held.
+  if (slot >= 0 && slot < 23) {
     Writer w(9);
     w.u64(item).u8(static_cast<uint8_t>(slot));
     return post(e, op::CMSG_AUTOEQUIP_ITEM_SLOT, w);
