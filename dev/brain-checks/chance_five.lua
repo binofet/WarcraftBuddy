@@ -122,10 +122,12 @@ expect(heard("over (wc), not all at the door"), "45 minutes and not in: over", s
 
 -- past three hours: on, as long as they get on
 do
-  local function last(step, wipes)
+  local function last(step, wipes, out)
     start("Tanko", "dungeon") party() on_input(FIVE)
     for t = 0, 18000, 60 do
-      decide(walked(20000 + t, 43, { "Healo" }, t % 120 * 3))
+      local o = walked(20000 + t, 43, { "Healo" }, t % 120 * 3)
+      if out and t >= 11400 and t <= 11520 then o.map, o.ghost, o.dead, o.health = 1, out == "ghost", false, 1 end
+      decide(o)
       memory.run.wipes = wipes and t > 12000 and 3 or 0
       memory.still, memory.still_wait, memory.chance.ask = nil, nil, nil
       if step and t % step == 0 then memory.run.down = memory.run.down or {} memory.run.down[1000 + t] = true end
@@ -136,6 +138,10 @@ do
   expect(t and t > 10800 and t <= 10920 and why == "three hours are over", "no boss down: three hours and no more", tostring(t) .. " " .. tostring(why))
   t = last(1800)
   expect(t and t > 16200 and t <= 16320 and heard("and we get on"), "a boss every half hour: four hours and a half", tostring(t))
+  for _, how in ipairs({ "ghost", "alive" }) do
+    t = last(1800, nil, how)
+    expect(t and t > 16200, "the leader outside past three hours, " .. how .. ": on all the same", tostring(t))
+  end
   t, why = last(1800, true)
   expect(t and t < 12240 and why == "three wipes", "three wipes past it: over at once", tostring(t) .. " " .. tostring(why))
   start("Tanko", "dungeon") party() on_input(FIVE)
