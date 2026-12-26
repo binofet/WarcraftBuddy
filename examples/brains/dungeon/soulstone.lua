@@ -4,9 +4,13 @@
 -- the dead one keeps lying and says so to the party ("stone", every ten
 -- seconds, as "by" is said), and the other dead wait for one who can raise them.
 --
--- When: the fight goes on and the tank stands: at once, a dead healer is what
--- that fight lacks. No tank stands, or it is over: once nothing lives that
--- would come at one getting up here.
+-- When: the fight goes on, the tank stands, and they are no more than ours who
+-- stand: at once, a dead healer is what that fight lacks. No tank stands,
+-- they are more, or it is over: once nothing lives that would come at one
+-- getting up here. (More of them: Ourmir, the Slave Pens, 2026-12-26
+-- 08:35:12, up at once among nine, dead again in thirteen seconds, and all
+-- five lost with nobody to raise them. Oulmir, six minutes before, lay
+-- till it was over, and had all four up in half a minute.)
 -- If that never comes: the minute after which one of us releases in any case
 -- (party.lua), counted once nothing near fights or walks any more; then the
 -- party is told "nostone", and all go as before.
@@ -43,6 +47,7 @@ function M.have()
   return ok and type(spell) == "number" and spell > 0 and spell or nil
 end
 
+-- `tank_stands`: it does, against no more than ours standing (party.lua).
 -- Each tick while dead and not released. True: we lie still or are getting up,
 -- nothing else is to be done; false: no stone, or it is no use here.
 function M.step(obs, party, me, fighting, tank_stands, say)
