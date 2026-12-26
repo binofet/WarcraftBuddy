@@ -797,7 +797,7 @@ end
 function M.reach(obs)
   local beaten = math.ceil(store().beaten or 0)
   if beaten <= 0 then return obs.level + (memory.genes and memory.genes.reach or 3) end      -- an heir's own number (genes.lua), else 3
-  return obs.level + 1 - math.min(beaten, 3)
+  return math.max(obs.level + 1 - math.min(beaten, 3), 1)      -- (nothing is under level 1: beaten twice there, it had nothing left to win against)
 end
 
 -- Whether a creature's people are friends of ours: asked once a faction in five
@@ -878,9 +878,12 @@ local function strength(obs)
   end
   local fit = obs.health / math.max(obs.max_health, 1)
   if obs.power_type == 0 then fit = math.min(fit, 0.4 + obs.power / math.max(obs.max_power, 1)) end
+  -- Whole, one lone creature of our own level (a weight of 1) is never too much, however
+  -- timid: at level 1 there is nothing less, and an heir under 0.67 in cloth, or 0.53,
+  -- would never fight at all. Hurt, badly armed or sick, it still waits.
+  can = math.max(can * nerve(obs), 1)
   local gear = memory.errands or {}
   if gear.broken then can = can * 0.6 elseif gear.ragged then can = can * 0.7 end    -- A broken weapon hits like a fist.
-  can = can * nerve(obs)
   -- Resurrection Sickness: three quarters of everything gone for minutes. Only
   -- what is far below us (Elnbel died two minutes after its healer).
   for _, a in ipairs(obs.auras or {}) do
