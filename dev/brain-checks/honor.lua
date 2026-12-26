@@ -142,6 +142,10 @@ expect(got ~= "", "the other side's do not count", got)
 ours = 5 fresh(750) others(9, true, 10) got = run(200)
 expect(got ~= "", "fewer than a match takes: nobody waits", got)
 ours = 15
+fresh(750) others(9, true, 10) memory.honor.ours, memory.honor.type = nil, nil got = run(200)
+expect(got == "", "no match seen yet: we do not know how many we are, no errand", got)
+fresh(750) others(9, true, 10) memory.honor.ours, memory.honor.type = nil, nil got = run(200, { auras = { { spell = 26013 } } })
+expect(got ~= "", "a deserter, whom no queue takes: goes at once", got)
 -- A seller the table does not have, met at its counter.
 local own = TABLE.sellers[12781]
 fresh(750) TABLE.sellers[12781] = nil list = { npc = "npc", items = { { entry = 3, price = 0, special = 1, honor = 40, tokens = {} } } } at = true
@@ -152,6 +156,23 @@ TABLE.sellers[12781] = own
 local real, n = assert(loadfile(BRAINS .. "/honor_sellers.lua"))(), 0
 for e, v in pairs(real.sellers) do n = n + 1 expect(type(v.map) == "number" and next(v.asks) and (v.side == nil or v.side == "horde" or v.side == "alliance"), "seller " .. e, "no place or price") end
 expect(n > 0 and real.takes[3] == 8 and real.takes[7] == 8 and real.sellers[12793].side == "horde" and real.sellers[12781].side == "alliance", "the generated table is whole", n)
+-- A better one for the same place at the same counter: that one, not the cheap step before it.
+ITEMS[10] = { w = 70, inv = 1, inventory_type = 1, quality = 3, required_level = 50 } own.asks[200] = { 10 }
+fresh(750) got = run(200)
+expect(got == "walk,vendor,buy 10,equip g10 0", "the best for the place, not the cheap step before it", got)
+fresh(750) bag[1].quality = 7 got = run(200)
+expect(got == "walk,vendor,buy 3,equip g3 4", "an heirloom keeps its place", got)
+own.asks[200], ITEMS[10].required_level = nil, 80
+-- Not described yet: the queue is joined meanwhile, and it goes once they are.
+fresh(750) local kept3 = ITEMS[3] ITEMS[3] = nil got = run(30)
+expect(got == "" and board.me == nil, "a piece not described yet: no errand, not on the board", got)
+local held_up = 0 for _ = 1, 20 do if tock() then held_up = held_up + 1 end end
+expect(held_up < 20, "and the queue gets its ticks", held_up)
+ITEMS[3] = kept3 got = run(200)
+expect(got:find("buy 3", 1, true), "described: goes", got)
+fresh(750) ITEMS[3] = nil run(30) honor.step({ level = 55, race = 2, battlefields = { { status = "in_progress", type = 3 } } })
+got = run(60) ITEMS[3] = kept3
+expect(got:find("buy 2", 1, true), "still not after a whole match: goes without it", got)
 wb.honor = nil
 fresh(750) got = run(50)
 expect(got == "" and over == false, "an older client: nothing", got)
