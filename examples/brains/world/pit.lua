@@ -1,0 +1,190 @@
+-- The last one standing, in the pit of the Gurubashi Arena: everybody on a list against everybody else on it, whatever
+-- side they are of, until one is left.
+--
+--   local pit = include("world/pit")
+--   pit.step(obs)        -- every tick; true while a round has us (on its list, from its call to its end)
+--   pit.standing(round)  -- the names still in, by everybody's own notes
+--
+-- A round is a note on the board "pit", put up by whoever calls it (a referee, or `on_input` of world/pit_fight.lua):
+--   { id = "steel", names = { "Saldor", ... }, bell = obs.time when it starts, gone = { names that are out by the caller's word } }
+-- Taken down, the round is over for all at once: that is the word to stop. Everybody on the list keeps a note of its own on
+-- the board "pitmen": { round = id, state = "ready" | "in" | "out" | "won", at = time }.
+--
+-- The server makes two of one side enemies only where the ground is free for all and both of us carry its mark, and not in one
+-- party (Player::UpdateArea, Unit::_IsValidAttackTarget). obs.ffa says we carry it; without it no blow is struck.
+-- We strike nobody who is not on the list, and show the class files nobody else: whoever looks on from the rim is neither
+-- counted for a spell around us nor healed.
+--
+-- The ring needs no clock. It is as large as those left need, each as much ground as each of thirty-six has in the whole
+-- pit, so it closes with every one who falls. Between the last two nobody mends: two healers would never end.
+local combat = include("combat")
+local M = {}
+
+local MIDDLE = { map = 0, x = -13210.4, y = 276, z = 21.9 }
+local FLOOR = 36          -- yards level about the middle in every direction (our navigation map, 24 directions, 26 Dec 2026)
+local FULL = 36           -- who fills it: the guests of the first party. No measured best; the first rounds are to show it
+local HEAL, HEAL_MAX, HEAL_OVER_TIME = 10, 67, 8          -- the client's spell effects and aura
+local MENDS = { ["Holy Shock"] = true, ["Penance"] = true, ["Swiftmend"] = true, ["Lifebloom"] = true }      -- their data does not say so
+
+local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+local function low(name) return string.lower(name or "") end
+
+local function call()
+  for _, who in ipairs(wb.posters and wb.posters("pit") or {}) do
+    local r = wb.posted("pit", who)
+    if type(r) == "table" and type(r.id) == "string" and type(r.names) == "table" and type(r.bell) == "number" then return r end
+  end
+  return nil
+end
+
+local function note(p, obs, state)
+  if p.state == state then return end
+  p.state = state
+  wb.post("pitmen", { round = p.id, state = state, at = obs.time })
+  wb.log("pit: " .. p.id .. ": " .. state)
+end
+
+function M.standing(r)
+  local out, left = {}, {}
+  for _, name in ipairs(type(r.gone) == "table" and r.gone or {}) do out[low(name)] = true end
+  for _, name in ipairs(wb.posters("pitmen") or {}) do
+    local n = wb.posted("pitmen", name)
+    if type(n) == "table" and n.round == r.id and n.state == "out" then out[low(name)] = true end
+  end
+  for _, name in ipairs(r.names) do if not out[low(name)] then left[#left + 1] = low(name) end end
+  return left
+end
+
+function M.radius(left) return FLOOR * math.min(1, math.sqrt(left / FULL)) end
+
+local names = {}          -- guid -> name: the server tells it once
+local function name_of(u)
+  if not names[u.guid] then names[u.guid] = u.name or wb.player_name(u.guid) end
+  return names[u.guid] and low(names[u.guid])
+end
+
+-- The end, for whatever reason: nothing of ours strikes on.
+local function over(p)
+  if p.fought then
+    wb.stop_attack()
+    if wb.pet_follow then wb.pet_follow() end
+  end
+  if wb.post then wb.post("pitmen", nil) end
+  memory.pit = nil
+end
+
+-- The spells that mend, held back by the class files' own memory of what is not ready: a second at a time, so it ends by itself.
+local mends
+local function hold_mending(obs)
+  if not mends then
+    mends = {}
+    for _, s in ipairs(wb.spellbook() or {}) do
+      local f, yes = wb.spell(s.id), MENDS[s.name]
+      for i = 1, 3 do
+        local e, a = f and f.effects and f.effects[i], f and f.auras and f.auras[i]
+        if e == HEAL or e == HEAL_MAX or a == HEAL_OVER_TIME then yes = true end
+      end
+      if yes then mends[#mends + 1] = s.id end
+    end
+  end
+  memory.cool = memory.cool or {}
+  for _, id in ipairs(mends) do memory.cool[id] = math.max(memory.cool[id] or 0, obs.tick + 4) end
+end
+
+-- Our own place at the rim, by our place on the list.
+local function place(p)
+  local a = 2 * math.pi * p.mine / p.of
+  return { x = MIDDLE.x + FLOOR * math.cos(a), y = MIDDLE.y + FLOOR * math.sin(a), z = MIDDLE.z }
+end
+
+local function before(obs, p)
+  if obs.party and #obs.party > 0 then                    -- one party is no rival to itself
+    if obs.tick % 20 == 0 then wb.leave_party() end
+    return
+  end
+  local at = place(p)
+  if flat(obs, at) > 3 then
+    if not obs.moving then wb.move_to(at.x, at.y, at.z) end
+    return
+  end
+  note(p, obs, "ready")
+  if obs.moving or obs.casting_spell then return end
+  if combat.upkeep(obs) then p.faced = nil return end
+  if not p.faced then p.faced = true wb.face(math.atan2(MIDDLE.y - obs.y, MIDDLE.x - obs.x)) end
+end
+
+local function fight(obs, p)
+  if obs.ffa ~= true then
+    if not p.unmarked then p.unmarked = true wb.log("pit: " .. p.id .. ": the bell, but no free-for-all mark on us: no blow") end
+    if flat(obs, MIDDLE) > FLOOR and not obs.moving then wb.move_to(MIDDLE.x, MIDDLE.y, MIDDLE.z) end
+    return
+  end
+  note(p, obs, "in")
+  p.fought = true
+  local left, count = {}, #p.left
+  for _, name in ipairs(p.left) do left[name] = true end
+  local ring = M.radius(count)
+  local shown, inside, any = {}, false, false
+  for _, u in ipairs(obs.units or {}) do
+    if u.is_player then
+      if u.hostile and not u.dead and left[name_of(u) or ""] then
+        shown[#shown + 1], any = u, true
+        inside = inside or flat(u, MIDDLE) <= ring
+      end
+    elseif not u.hostile or u.ffa or u.targeting_me then shown[#shown + 1] = u end        -- our own pet, theirs, a beast at us
+  end
+  obs.units = shown
+  if count <= 2 then hold_mending(obs) end
+  -- Outside the ring: in, before anything else. Whoever cannot move just now fights where it stands.
+  if flat(obs, MIDDLE) > ring and not obs.casting_spell then
+    if obs.moving and p.inward then return end
+    if obs.tick % 4 == 0 then p.inward = true wb.move_to(MIDDLE.x, MIDDLE.y, MIDDLE.z) return end
+  elseif p.inward then
+    p.inward = nil
+    wb.stop()
+  end
+  if not any then return end
+  local foe = combat.pick(obs, function(u) return u.is_player and u.hostile and (not inside or flat(u, MIDDLE) <= ring) end, 2 * FLOOR)
+  if foe then combat.fight(obs, foe) end
+end
+
+function M.step(obs)
+  local p = memory.pit
+  if p ~= nil and (type(p) ~= "table" or type(p.id) ~= "string" or type(p.left) ~= "table") then p, memory.pit = nil, nil end
+  if obs.tick % 4 == 0 or not p then
+    if not p and obs.tick % 4 ~= 0 then return false end
+    local r = call()
+    if p and (not r or r.id ~= p.id) then over(p) p = nil end
+    if not r then return false end
+    if not p then
+      local me = low(wb.player_name(obs.guid))
+      for i, name in ipairs(r.names) do
+        if low(name) == me then p = { id = r.id, mine = i, of = #r.names, me = me, left = {} } end
+      end
+      if not p then return false end
+      -- A load in the middle of a round: what we had written of ourselves stands.
+      local was = wb.posted("pitmen", me)
+      if type(was) == "table" and was.round == r.id then p.state = was.state end
+      memory.pit = p
+    end
+    p.bell, p.left = r.bell, M.standing(r)
+  end
+  if p.state == "out" or p.state == "won" then return true end
+  if obs.time < p.bell then
+    if not (obs.dead or obs.ghost) then before(obs, p) end
+    return true
+  end
+  if obs.dead or obs.ghost then note(p, obs, "out") return true end        -- where we lie; the round is not ours any more
+  local still = false
+  for _, name in ipairs(p.left) do still = still or name == p.me end
+  if not still or #p.left == 1 then                       -- out by the caller's word, or the last
+    if p.fought then wb.stop_attack() if wb.pet_follow then wb.pet_follow() end end
+    if still then wb.stop() wb.emote("victory") end
+    note(p, obs, still and "won" or "out")
+    return true
+  end
+  fight(obs, p)
+  return true
+end
+
+return M
