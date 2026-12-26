@@ -11,6 +11,15 @@
 -- resistance to anything: it may be somebody's second set. Tools, shirts and tabards never.
 local keep = include("keep")
 local M = {}
+-- Everything we hold: obs.items ends at 64 things, and 38 of our forty carry more (26 Dec 02:56), so
+-- gear further back was neither named nor sold. The list is left on the observation as elsewhere.
+local function held(obs)
+  if obs.held then return obs.held end
+  local all = wb.items and wb.items()
+  if type(all) ~= "table" then return obs.items or {} end
+  obs.held = all
+  return all
+end
 local COLOUR = { [3] = "blue", [4] = "purple", [5] = "orange" }
 local TOOLS = { [14] = true, [20] = true }      -- weapons that are none: picks and hammers, fishing poles
 -- Kinds that go in one place though they are told apart.
@@ -29,7 +38,7 @@ local function facts(item) return wb.item(item.entry) or {} end
 -- The best of its sort in the bags stays, where none is worn: which (item) -> true.
 local function best(obs, sort)
   local most
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(held(obs)) do
     local f = facts(item)
     if sort(f) then
       if item.worn then return nil end
@@ -42,7 +51,7 @@ end
 -- The one weapon beside the worn ones that stays: the best that is no second copy.
 local function second(obs, copy)
   local most
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(held(obs)) do
     local f = facts(item)
     if f.class == 2 and MELEE[f.inventory_type or 0] and not item.worn and not copy[item.entry] and not TOOLS[f.subclass or 0] then
       local m = most and facts(most)
@@ -61,7 +70,7 @@ function M.sells(obs, item)
   if f.class == 2 and TOOLS[f.subclass or 0] then return false end
   if f.inventory_type == 4 or f.inventory_type == 19 then return false end
   local copy = {}
-  for _, w in ipairs(obs.items) do if w.worn then copy[w.entry] = true end end
+  for _, w in ipairs(held(obs)) do if w.worn then copy[w.entry] = true end end
   local q = f.quality or 9
   if copy[item.entry] then return q <= 4 and "second copy" end
   if q > 3 or f.inventory_type == 12 or resists(f) or keep.keep(obs, item) then return false end
@@ -71,7 +80,7 @@ function M.sells(obs, item)
   elseif item.guid == second(obs, copy) then return false end
   if q < 3 then return "not blue" end
   local least
-  for _, w in ipairs(obs.items) do
+  for _, w in ipairs(held(obs)) do
     local g = w.worn and facts(w)
     if g and place(g.inventory_type) == place(f.inventory_type) then least = math.min(least or 999, g.item_level or 0) end
   end
@@ -81,11 +90,11 @@ end
 
 function M.list(obs)
   local n = 0
-  for _, item in ipairs(obs.items or {}) do
+  for _, item in ipairs(held(obs)) do
     local f = gear(item)
     if f and (f.quality or 0) >= 3 then
       local worn = {}
-      for _, w in ipairs(obs.items) do
+      for _, w in ipairs(held(obs)) do
         local g = w.worn and wb.item(w.entry)
         if g and place(g.inventory_type) == place(f.inventory_type) then worn[#worn + 1] = string.format("%s %s", g.name or "?", tostring(g.item_level)) end
       end
@@ -111,7 +120,7 @@ function M.run(obs)
   if s == "would" then
     memory.spare = nil
     local n = 0
-    for _, item in ipairs(obs.items or {}) do
+    for _, item in ipairs(held(obs)) do
       local why = M.sells(obs, item)
       if why then n = n + 1 local f = facts(item) wb.log(string.format("WOULD %s|%d|quality %d|level %s|%s", f.name or "?", item.entry, f.quality, tostring(f.item_level), why)) end
     end
@@ -149,7 +158,7 @@ function M.run(obs)
   end
   if s.next and obs.tick < s.next then return true end
   s.asked_for = s.asked_for or {}
-  for _, item in ipairs(obs.items or {}) do
+  for _, item in ipairs(held(obs)) do
     local why = not s.asked_for[item.guid] and M.sells(obs, item)
     if why then
       local f = wb.item(item.entry)
