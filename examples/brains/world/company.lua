@@ -113,8 +113,11 @@ function M.hunting() local co = mine() return co ~= nil and co.phase == "hunt" e
 local function held(obs, id)
   for _, quest in ipairs(obs.quests or {}) do if quest.id == id then return quest end end
 end
+-- Held for a company that is not written yet, up to this level: Counterattack! (4021, Horde), whose waves
+-- a holder can start again by a word to Regthar Deathgate. Two of the first six had dropped it (25 Dec).
+local LATER = { [4021] = { high = 24 } }
 function M.keeps(obs, id)
-  local w = M.OPEN[id]
+  local w = M.OPEN[id] or LATER[id]
   return w ~= nil and obs.level <= w.high
 end
 

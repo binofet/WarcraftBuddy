@@ -405,4 +405,9 @@ expect(off() and bob.work and not string.find(say(bob), "calling", 1, true), "po
 bob.memory.company = { co = { quest = 256 }, inbox = 3 }
 run(600)
 expect(off() and bob.work, "a memory of another shape: let go", say(bob))
+do
+  local M = enter(add("Zed", 1, 20, 0, 0))
+  expect(M.keeps({ level = 21 }, 4021) and not M.keeps({ level = 25 }, 4021) and not M.keeps({ level = 21 }, 4022), "Counterattack! is kept to 24, though no company is called for it yet")
+  expect(M.OPEN[4021] == nil, "and none is")
+end
 if bad > 0 then error(bad .. " wrong") end
