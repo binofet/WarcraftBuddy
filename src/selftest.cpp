@@ -2987,6 +2987,31 @@ static void test_all_items() {
   sink.said.clear(), fill(64), holding = 64;
   if (lua) lua->decide(*o, sink);
   CHECK(sink.said == (std::vector<uint32_t>{64, 5063}));
+  // The list is the caller's own; the items in it are made anew only when something held has changed.
+  write_file(dir + "/policy.lua", R"(
+    function decide(obs)
+      local a = wb.items()
+      local first, n, last = a[1], #a, a[#a].count
+      table.remove(a, 1)
+      local b = wb.items()
+      wb.cast(n, 'f130000123000001', 1)
+      wb.cast(#b, 'f130000123000001', 1)
+      wb.cast(b[1] == first and 1 or 2, 'f130000123000001', 1)
+      wb.cast(last + 1, 'f130000123000001', 1)
+    end
+  )");
+  uint16_t count = 1;
+  book.all_items = [&]() {
+    std::vector<ObsItem> all(holding);
+    for (size_t i = 0; i < all.size(); ++i) all[i].guid = 1000 + i, all[i].entry = static_cast<uint32_t>(5000 + i), all[i].count = count;
+    return all;
+  };
+  lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  for (count = 1; lua && count <= 2; ++count) {
+    sink.said.clear(), lua->decide(*o, sink);
+    CHECK(sink.said == (std::vector<uint32_t>{64, 64, 1, static_cast<uint32_t>(count + 1)}));
+  }
   unlink((dir + "/policy.lua").c_str());
   rmdir(dir.c_str());
 }

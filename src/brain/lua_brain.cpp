@@ -987,9 +987,24 @@ class LuaBrain final : public Brain {
       }
     }
     // Text only (never bytecode), run with no globals at all: a table literal needs none.
-    if (text.empty() || text[0] == 27 || text.size() > kKeptBytes + 16 || luaL_loadbuffer(L, text.data(), text.size(), "=kept")) {
-      lua_newtable(L);
-      return 1;
+    // Our own is read far more often than it changes: what it was compiled to is held, and run
+    // again for a table of the caller's own.
+    const char* slot = shared ? "wb.compiled_shared" : "wb.compiled_kept";
+    std::string& compiled = shared ? brain->shared_compiled_ : brain->kept_compiled_;
+    bool ready = false;
+    if (own && !text.empty() && text == compiled) {
+      lua_getfield(L, LUA_REGISTRYINDEX, slot);
+      if (!(ready = lua_isfunction(L, -1))) lua_pop(L, 1);
+    }
+    if (!ready) {
+      if (text.empty() || text[0] == 27 || text.size() > kKeptBytes + 16 || luaL_loadbuffer(L, text.data(), text.size(), "=kept")) {
+        lua_newtable(L);
+        return 1;
+      }
+      if (own) {
+        lua_pushvalue(L, -1), lua_setfield(L, LUA_REGISTRYINDEX, slot);
+        compiled = text;
+      }
     }
     lua_newtable(L);
     lua_setfenv(L, -2);
@@ -1596,16 +1611,31 @@ class LuaBrain final : public Brain {
   // "busy", "wrong faction", or the server's status number; nil before any.
   // wb.items(): everything we hold, worn first, the same as obs.items (which stopped at 64
   // until 26 December 2026).
+  // The list is new each time, the items in it are the same tables while nothing held has changed:
+  // making eighty of them anew each tick was a tenth of a resident's thinking.
   static int l_items(lua_State* L) {
-    const BookView* book = self(L)->context_.book;
+    LuaBrain* brain = self(L);
+    const BookView* book = brain->context_.book;
     if (!book || !book->all_items) return 0;
     std::vector<ObsItem> all = book->all_items();
-    lua_createtable(L, static_cast<int>(all.size()), 0);
-    int n = 0;
-    for (const ObsItem& it : all) {
-      push_item(L, it, book);
-      lua_rawseti(L, -2, ++n);
+    std::vector<uint32_t> also;   // What push_item adds from elsewhere: the enchantment, and whether the name is known.
+    also.reserve(all.size() * 2);
+    for (const ObsItem& it : all)
+      also.push_back(book->enchant_of ? book->enchant_of(it.guid) : 0), also.push_back(Names::get().item(it.entry) != nullptr);
+    const size_t bytes = all.size() * sizeof(ObsItem);
+    const bool same = all.size() == brain->items_.size() && also == brain->items_also_ &&
+                      (!bytes || memcmp(all.data(), brain->items_.data(), bytes) == 0);
+    lua_getfield(L, LUA_REGISTRYINDEX, "wb.items");
+    if (!same || !lua_istable(L, -1)) {
+      lua_pop(L, 1);
+      lua_createtable(L, static_cast<int>(all.size()), 0);
+      int n = 0;
+      for (const ObsItem& it : all) push_item(L, it, book), lua_rawseti(L, -2, ++n);
+      lua_pushvalue(L, -1), lua_setfield(L, LUA_REGISTRYINDEX, "wb.items");
+      brain->items_ = all, brain->items_also_ = std::move(also);
     }
+    lua_createtable(L, static_cast<int>(all.size()), 0);
+    for (int i = 1; i <= static_cast<int>(all.size()); ++i) lua_rawgeti(L, -2, i), lua_rawseti(L, -2, i);
     return 1;
   }
   static int l_trade(lua_State* L) {
@@ -3283,6 +3313,9 @@ class LuaBrain final : public Brain {
   size_t used_ = 0;
   uint32_t revision_ = 0, tell_seq_ = 0;
   static constexpr int kKeptBytes = 256 * 1024;
+  std::string kept_compiled_, shared_compiled_;   // The texts the compiled copies in the registry stand for.
+  std::vector<ObsItem> items_;             // What wb.items last showed; its tables are in the registry.
+  std::vector<uint32_t> items_also_;
   std::string kept_text_;
   bool kept_dirty_ = false;
   std::chrono::steady_clock::time_point kept_written_{};
