@@ -112,11 +112,11 @@ local function store()
     k = type(k) == "table" and type(k.supply) == "table" and k.supply or {}
     s = { orders = type(k.orders) == "table" and k.orders or {}, jobs = type(k.jobs) == "table" and k.jobs or {}, asked = {}, refused = {},
           sent = type(k.sent) == "table" and k.sent or {}, lots = type(k.lots) == "table" and k.lots or {},
-          bought = type(k.bought) == "table" and k.bought or {} }
+          bought = type(k.bought) == "table" and k.bought or {}, asks = type(k.asks) == "table" and k.asks or {} }
     memory.supply = s
   end
   -- memory outlives a reload: a store made by an earlier version lacks what was added since (24 Dec, twice).
-  for _, f in ipairs({ "orders", "jobs", "asked", "refused", "sent", "lots", "bought" }) do s[f] = s[f] or {} end
+  for _, f in ipairs({ "orders", "jobs", "asked", "refused", "sent", "lots", "bought", "asks" }) do s[f] = s[f] or {} end
   -- The clock is the machine's uptime: after it was restarted, every time kept from before lies ahead, and an
   -- order would be given up with its parcel still on the road. Such a one counts from now. Looked at once, when the time is first known.
   if s.now and not s.clocked then
@@ -132,7 +132,7 @@ end
 local function keep(s)
   local k = wb.kept and wb.kept()
   if type(k) ~= "table" then k = {} end
-  k.supply = { orders = s.orders, jobs = s.jobs, sent = s.sent, lots = s.lots, bought = s.bought }
+  k.supply = { orders = s.orders, jobs = s.jobs, sent = s.sent, lots = s.lots, bought = s.bought, asks = s.asks }
   if wb.keep then wb.keep(k) end
 end
 local function now(s) return s.now or 0 end
@@ -730,6 +730,15 @@ function M.heard(peer, text)
   return true
 end
 
+-- What became of a lot at the auction house, for the next price of its kind (market.lua): p, what one was offered for,
+-- and back, whether nobody gave it. Told of a lot as often as one likes.
+local function fared(s, lot, back)
+  local key, p = tostring(lot.entry), lot.price / math.max(lot.count or 1, 1)
+  local was = s.asks[key]
+  if back and was and was.back then p = math.min(p, was.p) end        -- of several come back, the cheapest counts
+  s.asks[key] = { p = p, back = back or nil }
+end
+
 -- The parcel of ours a mail answers: its price come back, or the parcel itself,
 -- untaken. Any other mail is not ours to open: our owner's companions keep gold
 -- and spare supplies in theirs (all four boxes were emptied, 24 Dec).
@@ -988,6 +997,7 @@ function M.deliver(obs, a, go)
       if stage == "done" then
         local which, list = parcel_of(s, p.mail)
         local was = which and table.remove(list, which)
+        if was and list == s.lots and was.price and not was.told then fared(s, was, p.mail.money == 0) end
         if was then keep(s) end
         if p.mail.money > 0 then
           a.stat.earned = (a.stat.earned or 0) + p.mail.money
@@ -1042,6 +1052,6 @@ end
 M.piece, M.side = piece, side
 -- For market.lua, which shares the store, the bags and the one request at a time.
 M.promised = function(entry) return promised(store(), entry) end      -- ordered of us and not yet handed over
-M.own = { store = store, keep = keep, exact = exact, count_of = count_of, holdings = holdings, answered = answered, ask = ask, name_of = name_of }
+M.own = { store = store, keep = keep, exact = exact, count_of = count_of, holdings = holdings, answered = answered, ask = ask, name_of = name_of, fared = fared }
 
 return M

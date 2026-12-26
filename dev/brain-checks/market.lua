@@ -251,7 +251,33 @@ do
   stand(4000)
   local said = table.concat(m.said, "\n")
   expect(string.find(said, "market: sold 5 Other4306 for 3000c", 1, true) and select(2, string.gsub(said, "market: sold", "")) == 1, "what was sold is told, once", said)
-  expect(not up().scroll, "what nobody bought is not put up again", "")
+  expect(up().scroll == 494, "what nobody bought is put up again for less", up().scroll)
+  -- A piece that came back is offered for less, each time half way down to where a vendor pays as much, then no more.
+  local asks = {}
+  m.bag, m.wb.auction_notices = { thing("coat", 600, 1, 3, 5), thing("rag", 2289, 2) }, function() return {} end
+  for round = 1, 9 do
+    house = {}
+    clock = clock + 13 * 3600
+    m.memory.supply.unsold = nil
+    if round == 6 then                                     -- the world was restarted meanwhile: only what is kept remains
+      local k = m.kept.supply
+      m.memory = { supply = nil }
+      m.kept = { supply = k }
+    end
+    stand(200)
+    asks[#asks + 1] = up().coat
+    if up().coat then m.bag[#m.bag + 1] = thing("coat", 600, 1, 3, 5) end
+    for i = 1, 2 do m.bag[#m.bag + 1] = thing("silk" .. round .. i, 4306, 5) end      -- always something else worth the walk
+  end
+  local falls = true
+  for i = 2, #asks do falls = falls and asks[i] < asks[i - 1] end
+  expect(asks[1] == 18000 and asks[2] == 10815 and falls and #asks < 9 and asks[#asks] > 3000 * 1.2, "a coat nobody buys: cheaper each time, never near what a vendor gives", table.concat(asks, " "))
+  print("ok   ", "(its prices: " .. table.concat(asks, " ") .. ")")
+  -- One that sold is asked for at what it brought.
+  m.memory.supply.asks["600"] = { p = 7000 }
+  house, clock, m.bag = {}, clock + 13 * 3600, { thing("coat2", 600, 1, 3, 5), thing("silkz", 4306, 5) }
+  stand(200)
+  expect(up().coat2 == 7000, "what sold is asked for again", up().coat2)
   -- A purse that must keep what it has, and one who has no mana. A store from before: no lots, no visits known.
   m = person("Resident", full(), 20000)
   local w2 = m.wb
