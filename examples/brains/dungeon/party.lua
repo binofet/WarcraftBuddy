@@ -219,6 +219,11 @@ local function set_aside(guid, seen, why)
                        seen.x or 0, seen.y or 0, why))
 end
 function aside(guid, seen)
+  -- Never the spirit healer: a ghost has nobody else. (dg5a, 2026-12-25
+  -- 17:46:51: the third death of the evening, each time a ghost on the same
+  -- spot 26 yards from it; the three first steps counted as approaches that
+  -- brought nothing, and two of the five stood there as ghosts.)
+  if seen and seen.spirit_healer then return false end
   if type(memory.aside) ~= "table" then memory.aside = {} end
   local a = memory.aside[guid]
   if a == true then return true end
@@ -237,9 +242,14 @@ function aside(guid, seen)
       return true
     end
   end
-  if type(a) ~= "table" or type(a.d) ~= "number" then
-    memory.aside[guid] = { d = seen.distance, n = 0 }
-  elseif seen.distance >= a.d - 1 then
+  -- Two in a row: within two minutes of one another, else counted afresh.
+  local now = memory.now or 0
+  if type(a) ~= "table" or type(a.d) ~= "number" or type(a.at) ~= "number" or now < a.at or now - a.at > 120 then
+    memory.aside[guid] = { d = seen.distance, n = 0, at = now }
+    return false
+  end
+  a.at = now
+  if seen.distance >= a.d - 1 then
     a.n = (a.n or 0) + 1
     if a.n >= 2 then
       set_aside(guid, seen, string.format("%.0f yards off, no nearer after two approaches", seen.distance))

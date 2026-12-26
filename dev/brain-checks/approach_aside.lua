@@ -69,4 +69,23 @@ expect(#raw == 0 and memory.looted and memory.looted[E.guid], "the loot: refused
 memory.aside = "x"
 local ok, err = pcall(function() memory.seen_units = { B } return wb.approach(B.guid, 2) end)
 expect(ok, "an old shape of memory.aside: no error", tostring(err))
+-- 6. The spirit healer, 26 yards off at each death: never set aside, and one
+--    set aside before is gone to (dg5a 2026-12-25 17:46:51: two ghosts stood).
+way, raw, memory.aside = 26, {}, {}
+local H = { guid = "F130001975000001", entry = 6491, name = "Spirit Healer", npc_flags = 16385, spirit_healer = true, hostile = false, is_player = false,
+            x = -816, y = 2725, z = 112, distance = 26 }
+memory.seen_units = { H }
+for i = 1, 5 do memory.now = 10000 + 1200 * i wb.approach(H.guid, 3) end
+expect(#raw == 5, "the spirit healer at the fifth death: approached", #raw)
+memory.aside = { [H.guid] = true }
+wb.approach(H.guid, 3)
+expect(#raw == 6, "set aside before this rule: approached", #raw)
+-- 7. Approaches twenty minutes apart are not two in a row.
+raw, memory.aside = {}, {}
+local F = body("F130000F0B000005", 26)
+memory.seen_units = { F }
+for i = 1, 4 do memory.now = 20000 + 1200 * i wb.approach(F.guid, 2) end
+expect(#raw == 4, "four approaches twenty minutes apart: approached each time", #raw)
+memory.aside = { [F.guid] = { d = 26, n = 1 } }
+expect(wb.approach(F.guid, 2) ~= false, "a count of the old shape: counted afresh, no error")
 if bad > 0 then error("failed: " .. bad) end
