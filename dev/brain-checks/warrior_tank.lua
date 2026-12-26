@@ -11,7 +11,7 @@ local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and 
 local STANCE = 9101
 local AURAS = { [STANCE] = "Defensive Stance" }
 local ALL = { ["Taunt"] = { 30 }, ["Challenging Shout"] = { 0 }, ["Thunder Clap"] = { 0 }, ["Demoralizing Shout"] = { 0 },
-              ["Sunder Armor"] = { 5 }, ["Battle Stance"] = { 0 }, ["Defensive Stance"] = { 0 }, ["Charge"] = { 25, 8 } }
+              ["Sunder Armor"] = { 5 }, ["Cleave"] = { 5 }, ["Heroic Strike"] = { 5 }, ["Battle Stance"] = { 0 }, ["Defensive Stance"] = { 0 }, ["Charge"] = { 25, 8 } }
 
 -- how: spells (names known), foes ({ distance, target, bearing }), grouped, stance, rest, moving,
 -- presses ({ name, stage, age, reason }: the newest first, whoever pressed them), memory
@@ -43,6 +43,7 @@ local function scene(how)
   local class = include("class")
   local ids = {}
   for i, n in pairs(names) do ids[n] = i end
+  if how.laid then memory.repeating = ids[how.laid] end   -- as c.cast leaves it
   local presses = {}
   for i, q in ipairs(how.presses or {}) do
     presses[i] = { id = 900 + i, spell = ids[q[1]], stage = q[2], age = q[3], reason = q[4] }
@@ -53,7 +54,7 @@ local function scene(how)
                  moving = false, target = f[2], targeting_me = f[2] == "00000000000003A0", is_player = false, entry = 500 + i, level = 25, unit_flags = 0x80000 }
   end
   local party = how.grouped == false and {} or { { name = "Degmir", guid = "00000000000003A1", in_view = true, online = true, dead = false, distance = 15 } }
-  local o = { guid = "00000000000003A0", class = 1, tick = 100, time = 25, level = 25, health = 900, max_health = 1000, power = 300, max_power = 1000, moving = how.moving or false,
+  local o = { guid = "00000000000003A0", class = 1, tick = 100, time = 25, level = 25, health = 900, max_health = 1000, power = how.power or 300, max_power = 1000, moving = how.moving or false,
               power_type = 1, base_mana = 0, x = 0, y = 0, z = 0, in_combat = not how.rest, units = units, items = {}, auras = {}, presses = presses, party = party,
               attack_target = units[1] and units[1].guid, attacking = true }
   if how.rest then class.rest(o) else class.fight(o, units[1]) end
@@ -113,5 +114,26 @@ expect(p == "Taunt", "an odd taunt_at in memory: ignored", p)
 p = scene{ spells = { "Taunt", "Challenging Shout", "Sunder Armor" }, foes = { { 3, "00000000000003A0" }, { 6, "00000000000003A1" }, { 7, "00000000000003A1" } },
            presses = { { "Taunt", "launched", 2 } } }
 expect(p == "Challenging Shout", "Taunt spent, two on the healer close by: Challenging Shout", p)
+
+-- Cleave and Heroic Strike wait for the next swing; laid again before it, the
+-- first is cut (dg5a, 25 Dec: 26 Cleaves cut, one landed). One a swing.
+local TWO, ONE = { { 3, "00000000000003A0" }, { 4, "00000000000003A0" } }, { { 3, "00000000000003A0" } }
+local BOTH = { "Cleave", "Heroic Strike" }
+p = scene{ spells = BOTH, foes = TWO, power = 500 }
+expect(p == "Cleave", "50 rage, two near: Cleave", p)
+p = scene{ spells = BOTH, foes = ONE, power = 500 }
+expect(p == "Heroic Strike", "50 rage, one near: Heroic Strike", p)
+for _, stage in ipairs({ "sent", "started" }) do
+  p = scene{ spells = BOTH, foes = TWO, power = 500, laid = "Cleave", presses = { { "Cleave", stage, 0.25 } } }
+  expect(p == "", "a Cleave " .. stage .. " and waiting for the swing: neither it nor Heroic Strike", p)
+end
+p = scene{ spells = { "Cleave", "Sunder Armor" }, foes = TWO, power = 500, laid = "Cleave", presses = { { "Cleave", "sent", 0.25 } } }
+expect(p == "Sunder Armor", "a Cleave waiting: the other blows go on", p)
+p = scene{ spells = BOTH, foes = TWO, power = 500, laid = "Cleave", presses = { { "Cleave", "launched", 0.25 } } }
+expect(p == "Cleave", "the last one landed: the next is laid at once", p)
+p = scene{ spells = BOTH, foes = TWO, power = 500, laid = "Cleave", presses = { { "Cleave", "failed", 0.25, 12 } } }
+expect(p == "Cleave", "the last one refused: laid again", p)
+p = scene{ spells = BOTH, foes = TWO, power = 500, laid = "Cleave", presses = { { "Cleave", "sent", 5 } } }
+expect(p == "Cleave", "one never answered in 5 s: not waited for any longer", p)
 
 if bad > 0 then error(bad .. " wrong") end
