@@ -92,7 +92,7 @@ local function tick()
           return true
         end
         if M.fight(o, engage) then c.work = false
-        elseif M.go(o, function(obs, p, within) if c.walled then return "stuck" end if flat(obs, p) <= within then return "there" end c.to = p return "going" end) then c.work = false end
+        elseif M.go(o, function(obs, p, within) if c.walled or c.wall and c.wall(p) then return "stuck" end if flat(obs, p) <= within then return "there" end c.to = p return "going" end) then c.work = false end
         if c.to then
           local d = flat(c, c.to)
           if d <= 3 then c.x, c.y, c.to = c.to.x, c.to.y, nil else c.x, c.y = c.x + (c.to.x - c.x) / d * 3, c.y + (c.to.y - c.y) / d * 3 end
@@ -295,6 +295,26 @@ local second = 0
 for _, c in ipairs(many) do if not c.done and c.memory.company.co then second = second + 1 end end
 expect(whose and second >= 3, "the first is home: the others are called", second)
 expect(next(boards.companyout256 or {}) ~= nil, "and it says so on its board")
+-- The way to Sentinel Hill refused from the east: by Goldshire. Refused from there too: out, and another is asked.
+local afresh = 0
+l = deadmines(function(l)
+  l[4].x, l[4].y = -9400, -900
+  l[4].inc.travel = { afresh = function() afresh = afresh + 1 l[4].clear = true end }
+  l[4].wall = function(p) return p.x == -10653 and not l[4].clear end
+end)
+expect(#runs == 5 and afresh == 1, "no straight way for one: by Goldshire, judged afresh there, and all five begin", #runs .. " " .. afresh .. " " .. say(l[4]))
+l = deadmines(function(l)
+  five("Fay", 9, -9000, 1000)
+  l[4].inc.travel = { afresh = function() end }
+  l[4].wall = function(p) return true end
+end)
+r = tostring(runs[1])
+expect(#runs == 5 and r:find("fay", 1, true) and not r:find("dot", 1, true), "no way at all for one: the sixth comes in its place", #runs .. " " .. r .. " " .. say(l[4]))
+l = deadmines(function(l)
+  l[4].inc.travel = { afresh = function() end }
+  l[4].wall = function(p) return true end
+end)
+expect(#runs == 0 and l[1].memory.company.co == nil, "and with no sixth: over, nobody waits on", #runs)
 -- One free for two boards is on both, and called once.
 world()
 ann = add("Ann", 5, 21, -10600, 1200) ann.memory.company = { posted = 256 }

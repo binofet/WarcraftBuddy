@@ -62,7 +62,10 @@ M.OPEN = {
   -- of 22 priests who held it none was 20 (25 Dec). One who holds it goes first.
   [2040] = { dungeon = "dm", name = "the Deadmines", side = "alliance", low = 20, high = 26, players = 5, guest = "healer",
              slots = 4, reach = 8000, gather = 9600, silent = 3600,
-             at = { map = 0, x = -11208.3, y = 1672.5, z = 24.7 }, meet = { map = 0, x = -10653, y = 1167, z = 35 } },
+             at = { map = 0, x = -11208.3, y = 1672.5, z = 24.7 }, meet = { map = 0, x = -10653, y = 1167, z = 35 },
+             -- From the east of Elwynn the short way cuts through Duskwood, ground of 28 to 32, and is
+             -- refused; by Goldshire it is 340 yd longer and clear.
+             via = { map = 0, x = -9465, y = 65, z = 56 } },
 }
 
 local LOOK, FRESH = 480, 300          -- ticks between looks at a board; seconds a post counts
@@ -250,7 +253,7 @@ local function call(obs, c, id, list)
   end
   if w.dungeon then                                  -- all five or none: who else could be asked
     co.spare = {}
-    for _, e in ipairs(list) do if not e.taken then co.spare[#co.spare + 1] = { name = e.name, class = e.class, level = e.level } end end
+    for _, e in ipairs(list) do if not e.taken then co.spare[#co.spare + 1] = { name = e.name, class = e.class, level = e.level, d = e.d } end end
   end
   wb.log(string.format("company: calling %s for %s (quest %d)", table.concat(names, ", "), w.name, id))
 end
@@ -372,30 +375,47 @@ local function in_party(obs, name)
   for _, m in ipairs(obs.party or {}) do if m.name and string.lower(m.name) == name then return m end end
 end
 
+-- A dungeon's five: in place of one who said no, did not answer or dropped out on the way, the
+-- next of the kind that is wanting, while there is time to come. True while one is asked.
+-- (Peltok, of the first five, 25 Dec, found no way after 22 s, and all five parted.)
+local PACE, SPARE_TIME = 0.8, 480                         -- ticks for a yard in a line, bends in it; and some over
+local function refill(obs, co, w)
+  local n, has = 0, {}
+  for name, m in pairs(co.members) do
+    if m.out then co.members[name] = nil
+    elseif not m.yes and obs.tick - (co.asked_at or co.at) >= ANSWERS then
+      tell(co, name, "off", "lost no answer")
+      co.members[name] = nil
+    else
+      if not m.yes then return true end
+      n = n + 1
+      has[m.role] = true
+    end
+  end
+  if type(co.spare) ~= "table" or n >= MOST then return false end
+  local want = not has.tank and "tank" or not has.healer and "healer" or "any"
+  for i, e in ipairs(co.spare) do
+    if (want == "any" or part(w, e.class) == want) and (e.d or 0) * PACE + SPARE_TIME <= co.till - obs.tick then
+      table.remove(co.spare, i)
+      co.members[e.name], co.asked_at = { class = e.class, level = e.level, role = part(w, e.class) }, obs.tick
+      tell(co, e.name, "call", string.format("%d %d", co.quest, (co.till - obs.tick) / 4))
+      wb.log("company: calling " .. e.name .. " in place of one who did not come")
+      return true
+    end
+  end
+  return false
+end
+
 -- The caller's part, a tick: answers, invitations, the start, the lead, the end.
 local function tend(obs, co)
   local w = M.OPEN[co.quest]
   local function going(m) return m.yes and not m.out end
+  if w.dungeon and refill(obs, co, w) and co.phase == "call" then return end
   if co.phase == "call" then
     local waiting = false
     for _, m in pairs(co.members) do if not m.yes then waiting = true end end
     if waiting and obs.tick - (co.asked_at or co.at) < ANSWERS then return end
     for name, m in pairs(co.members) do if not m.yes then tell(co, name, "off", "lost no answer") co.members[name] = nil end end
-    -- Somebody said no: the next of the kind that is wanting.
-    local n, has = 0, {}
-    for _, m in pairs(co.members) do n = n + 1 has[m.role] = true end
-    if type(co.spare) == "table" and n < MOST then
-      local want = not has.tank and "tank" or not has.healer and "healer" or "any"
-      for i, e in ipairs(co.spare) do
-        if want == "any" or part(w, e.class) == want then
-          table.remove(co.spare, i)
-          co.members[e.name], co.asked_at = { class = e.class, level = e.level, role = part(w, e.class) }, obs.tick
-          tell(co, e.name, "call", string.format("%d %d", co.quest, (co.till - obs.tick) / 4))
-          wb.log("company: calling " .. e.name .. " in place of one who did not come")
-          return
-        end
-      end
-    end
     if not enough(co, going) then
       -- Asked in vain: nobody has walked a step for it, so the next look asks again.
       tell_all(co, "off", "lost too few said yes")
@@ -424,7 +444,13 @@ local function tend(obs, co)
       end
     end
   end
-  if not enough(co, going) then return off(obs, co, "too few left") end
+  if not enough(co, going) then
+    -- (One asked in a dropped one's place has a few seconds to say yes.)
+    local asked = false
+    for _, m in pairs(co.members) do asked = asked or w.dungeon and not m.yes and not m.out end
+    if asked then return end
+    return off(obs, co, "too few left")
+  end
   if co.phase == "meet" then
     local all = true
     for _, m in pairs(co.members) do if going(m) and not m.here then all = false end end
@@ -651,7 +677,22 @@ function M.go(obs, walk)
     return true
   end
   if co.phase == "meet" then
-    if flat(obs, w.meet) > HERE then return to(w.meet, HERE - 5) end
+    if flat(obs, w.meet) > HERE then
+      if w.via and co.by == nil then                   -- the way there refused: by the place between
+        local how = walk(obs, w.meet, HERE - 5)
+        if how ~= "stuck" then co.stuck = 0 return true end
+        co.stuck = (co.stuck or 0) + 1
+        if co.stuck < 12 then return true end
+        co.by, co.stuck = true, 0
+        wb.log("company: no straight way there: by " .. string.format("%.0f %.0f", w.via.x, w.via.y))
+      end
+      if co.by and flat(obs, w.via) > 40 then return to(w.via, 30) end
+      if co.by then                                      -- there: the rest is another way than the one refused
+        co.by = false
+        include("travel").afresh()
+      end
+      return to(w.meet, HERE - 5)
+    end
     if not co.here or obs.tick - co.here >= 40 or obs.tick < co.here then
       if not co.here then wb.log("company: at the meeting place") end
       co.here = obs.tick
