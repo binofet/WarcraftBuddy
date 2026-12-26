@@ -116,7 +116,7 @@ expect(wide < 0.03, "and each spreads as wide as the step says", wide)
 expect(tied < 0.08, "no two genes move together, so their effects can be told apart", tied)
 local small, strong = genes.mix(base, base, guid(77), "small"), genes.mix(base, base, guid(77), "strong")
 expect(math.abs(step_of("danger", strong.danger, 90) / step_of("danger", small.danger, 90) - genes.STEPS.strong / genes.STEPS.small) < 1e-6, "small and strong: the same child, nearer or farther")
-expect(same(genes.mix(base, base, guid(77)), small) and small.step == genes.STEPS.small, "unless told otherwise: small, and it carries its step")
+expect(same(genes.mix(base, base, guid(77)), strong) and strong.step == genes.STEPS.strong, "unless told otherwise: strong, and it carries its step")
 local down, kept_step = 0, true
 for h = 1, 1000 do
   local s = genes.mix(strong, strong, guid(h * 31), "small").step
@@ -132,7 +132,7 @@ for h = 1, 4000 do if genes.mix(base, other, guid(h * 7919), "small").danger > 1
 expect(from > 1840 and from < 2160, "half from each parent, and a large number is not refused", from)
 expect(same(genes.mix(base, other, guid(5)), genes.mix(base, other, guid(5))), "mixed again: the same")
 local m = genes.mix({ danger = "x", reach = 0 / 0, rest_hp = 1, bg = -1, step = -3 }, nil, guid(561))
-expect(m.danger > 60 and m.danger < 140 and m.reach > 2 and m.reach < 4 and m.rest_hp < 1 and m.bg > 0 and m.step == genes.STEPS.small, "parents without genes, or with nonsense: from today's numbers")
+expect(m.danger > 0 and m.reach > 0 and m.rest_hp < 1 and m.bg > 0 and m.step == genes.STEPS.strong, "parents without genes, or with nonsense: from today's numbers")
 -- Far out, many generations of steps upwards: never past what a share can be.
 local far = { rest_hp = 1 - 1e-16, danger = 1e300, step = 1e6 }
 local ok = true

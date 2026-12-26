@@ -43,7 +43,8 @@ M.GENES = GENES
 -- How far a child stands from its parents. The size of its steps is a gene of its own
 -- ("step"), handed down and itself varied, so that it is learned. Only what the first
 -- children begin with is chosen, and that is a guess, not measured: "small" is about what
--- was used on 26 Dec (5% of ranges that were guesses too), "strong" ten times that.
+-- was used on 26 Dec (5% of ranges that were guesses too), "strong" ten times that. Strong
+-- unless told otherwise: the owner wants the first children to play differently (26 Dec).
 local STEPS = { small = 0.05, strong = 0.5 }
 M.STEPS = STEPS
 -- How fast the step itself varies: one over the root of the number of genes, the usual
@@ -207,7 +208,7 @@ function M.mix(a, b, guid, steps)
   end
   local own = { "step", nil, "size" }
   local step = either(own, 900)
-  step = step and moved(own, step, LEARN * normal(901)) or STEPS[steps or "small"]
+  step = step and moved(own, step, LEARN * normal(901)) or STEPS[steps or "strong"]
   local out, first = { step = step }, nil
   for i, g in ipairs(GENES) do
     local n = 1000 + i * 10
@@ -229,7 +230,7 @@ local function who(life) return life.life.name or life.life.guid end
 -- Its genes are in it, so its brain needs no other life's file.
 function M.child(lives, child)
   if type(child.guid) ~= "string" or not child.faction then return nil, "a child needs its guid and its side" end
-  if not STEPS[child.steps or "small"] then return nil, "steps are small or strong, not " .. tostring(child.steps) end
+  if not STEPS[child.steps or "strong"] then return nil, "steps are small or strong, not " .. tostring(child.steps) end
   local two, why = M.parents(lives, child)
   if not two then return nil, why end
   local a, b = two[1], two[2]
