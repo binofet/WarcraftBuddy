@@ -142,6 +142,12 @@ local function grouped(o)
   return false
 end
 
+-- In a group at all, in sight or not.
+local function in_group(o)
+  for _, m in ipairs(o.party or {}) do if m.guid ~= o.guid then return true end end
+  return false
+end
+
 -- Whoever holds these is tanking: an enemy on them is where it should be.
 local TANKING = { "Defensive Stance", "Bear Form", "Dire Bear Form", "Righteous Fury" }
 local function tanking(guid)
@@ -218,11 +224,15 @@ end
 -- enemy near us (dga Stockade, 23 Dec: Degdan pressed Taunt twice and
 -- Demoralizing Shout never in 120 presses, a pull of five went for the healer
 -- and both died).
-local function tank(c, e)
+-- `alone`: none of the group is in sight. Nothing is called off anybody then.
+local function tank(c, e, alone)
   local o = c.obs
-  local away, astray = loose(c, 30)
   local near = c.enemies(8)
-  local _, close_astray = loose(c, 10)
+  local away, close_astray = nil, 0
+  if not alone then
+    away = loose(c, 30)
+    close_astray = select(2, loose(c, 10))
+  end
   local demo = c.aura(e, "Demoralizing Shout") == nil and e.distance <= 10
   return (c.hp < 0.3 and c.cast("Last Stand", nil, NOW))
       or (c.hp < 0.2 and c.cast("Shield Wall", nil, NOW))
@@ -276,9 +286,16 @@ function M.fight(c)
     return c.cast("Berserker Rage") or c.cast("Every Man for Himself", nil, NOW)
         or c.cast("Will of the Forsaken", nil, NOW)
   end
-  if c.has("Defensive Stance") and grouped(o) then return tank(c, e) end
-
   local close = c.dist <= 5
+  local shielded = c.has("Defensive Stance")
+  if shielded and grouped(o) then return tank(c, e) end
+  -- The group's tank with nobody left in sight: the party puts it back in
+  -- Defensive Stance each fight, so it fights on with what works there.
+  -- Retaliation and Overpower do not: refused (94) five times in the last
+  -- seconds of a tank alone in Gnomeregan, 26 Dec, and at two deaths before.
+  if shielded and in_group(o) then
+    return ((c.hp < 0.5 and c.enemies(8) >= 2 or c.hp < 0.3 and close) and c.cast("Intimidating Shout", e)) or tank(c, e, true)
+  end
   local it = afflicted(e.guid)
   local crowd = c.enemies(8) >= 2
   local casting = c.power >= 100 and caster_at_hand(c)
@@ -303,9 +320,9 @@ function M.fight(c)
   -- Back to where everything else works, but not at once: Mortal Strike,
   -- Hamstring and Execute work here too, another Pummel may be wanted, and
   -- the change costs all but ten rage.
-  local battle = not c.has("Berserker Stance")
+  local battle = not shielded and not c.has("Berserker Stance")
   local dodged = c.combo(e) > 0 or c.has("Taste for Blood")
-  if not battle and since(c, "stance_at") >= 16 and (c.power <= 150 or dodged and c.power < 300) and c.cast("Battle Stance", nil, NOW) then
+  if not battle and since(c, "stance_at") >= 16 and (shielded or c.power <= 150 or dodged and c.power < 300) and c.cast("Battle Stance", nil, NOW) then
     memory.stance_at = o.tick
     return true
   end
