@@ -5,10 +5,10 @@ local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 
 local none = function() return false end
-local goal, flags
+local goal, flags, swing
 wb = setmetatable({ world_state = function(id) return flags and flags[id] or 0 end, match_ended = none, mounted = none,
                     auras = function() return {} end, stop = function() goal = nil return true end,
-                    move_to = function(x, y) goal = { x = x, y = y } return true end },
+                    move_to = function(x, y) goal = swing and swing(x, y) or { x = x, y = y } return true end },
   { __index = function() return function() return true end end })
 -- Where combat.spot puts each character: as the real one does it.
 local combat = setmetatable({ pick = function() end, spot = function(o, place, radius)
@@ -93,5 +93,31 @@ worst = 0
 flags = { [2338] = 2, [2339] = 1 }                     -- Ours is carried, and its carrier is not in sight.
 for n = 1, 40 do worst = math.max(worst, (walk(warsong.play, one(n, 2, 489, { x = 960, y = 1440 }), 240))) end
 expect(worst <= 3, "Warsong, hunt in their room: turns in two seconds", worst)
+
+-- Warsong: the way up from the foot of a ramp may first swing back out, as it
+-- did for the old foot (26 Dec: 241 turns in 64 seconds). Both sides, both ways.
+for _, side in ipairs({ { race = 1, x = 1134, y = 1462, flag = { 918.5, 1434.0 }, out = 1 },
+                        { race = 2, x = 1300, y = 1478, flag = { 1539.9, 1481.4 }, out = -1 } }) do
+  for _, minute in ipairs({ 0, 90 }) do
+    worst, far = 0, 0
+    for n = 1, 40 do
+      flags = { [2338] = 1, [2339] = 1 }
+      local o = one(n, 2, 489, { race = side.race, x = side.x, y = side.y })
+      local corner
+      swing = function(x, y)
+        if math.abs(x - side.flag[1]) > 1 or math.abs(y - side.flag[2]) > 1 then return nil end
+        corner = corner or { x = o.x + side.out * 30, y = o.y - 30 }
+        if not corner.done and math.abs(o.x - corner.x) + math.abs(o.y - corner.y) > 3 then return corner end
+        corner.done = true
+      end
+      local most = walk(function(p) p.battlefields[1].time = 360 + minute warsong.play(p) end, o, 480)
+      worst = math.max(worst, most)
+      far = math.max(far, math.sqrt((o.x - side.flag[1]) ^ 2 + (o.y - side.flag[2]) ^ 2))
+    end
+    expect(worst <= 3 and far < 25, "Warsong, race " .. side.race .. ", way " .. minute .. ": in without turning about",
+           worst .. " turns, " .. far .. " yd off")
+  end
+end
+swing = nil
 
 if bad > 0 then error(bad .. " wrong") end
