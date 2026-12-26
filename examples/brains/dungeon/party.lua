@@ -982,6 +982,9 @@ local function hearth_out(obs)
   -- stone as soon as it is ready. (dg5h, the Slave Pens, 2026-12-26 07:34:37:
   -- three tries refused, then given up for good; three of the five stood at
   -- the end of the walk ten minutes and more.)
+  -- Given up before this rule was loaded: asked afresh. (`at` moves with every
+  -- tick then and looked like a press under way: the same three, 07:50.)
+  if type(m) == "table" and m.said and not m.ready then m = nil end
   local ok, left = pcall(wb.cooldown, 8690)
   left = ok and type(left) == "number" and left or 0
   if left > 1.5 and not (type(m) == "table" and type(m.at) == "number" and obs.tick >= m.at and obs.tick - m.at < 60) then   -- a second and a half: every spell's own pause
@@ -992,7 +995,7 @@ local function hearth_out(obs)
   if type(m) ~= "table" or type(m.at) ~= "number" or type(m.n) ~= "number" or obs.tick < m.at or obs.tick - m.at > 2400 then m = { at = -1000, n = 0 } end
   if m.n >= 3 then
     if not m.said then
-      m.said = true
+      m.said, m.ready = true, true
       say(obs, "the hearthstone did not take us out in three tries (its hour not over?): the walk to the exit instead")
     end
     m.at = obs.tick   -- stays given up for this leaving

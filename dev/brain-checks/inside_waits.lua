@@ -36,8 +36,9 @@ local function body(i, tick, map, x, y, z, seen)
   return o
 end
 -- One of us inside, the leader outside at x y.
-local function inside(word, x, y)
+local function inside(word, x, y, hearth)
   start(2)
+  memory.hearth = hearth
   memory.on_map, memory.arrived = 547, 0
   for t = 1, 400 do
     local o = body(2, 1000 + t, 547, 120.1, -132.0, -0.8, false)
@@ -59,6 +60,15 @@ expect(used == 0 and has("ready in 20 minutes") and has("to the door at 120"), "
 left = function() return memory.now and memory.now < 300 and 1200 or 0 end
 inside("leave", 719.5, 6999.3)
 expect(used > 0, "ready on the way: used then", used .. " " .. table.concat(said, " | "))
+-- Given up by the rule before this one, and kept through a reload: asked afresh.
+left = function() return 1200 end
+inside("leave", 719.5, 6999.3, { at = 1000, n = 3, said = true })
+expect(used == 0 and has("ready in 20 minutes"), "given up before, its hour not over: said, the walk", used .. " " .. table.concat(said, " | "))
+left = function() return 0 end
+inside("leave", 719.5, 6999.3, { at = 1000, n = 3, said = true })
+expect(used > 0, "given up before, ready now: used", used .. " " .. table.concat(said, " | "))
+inside("leave", 719.5, 6999.3, { at = 1000, n = 3, said = true, ready = true })
+expect(used == 0, "ready and refused three times: given up for this leaving, as before", used .. " " .. table.concat(said, " | "))
 left = function() return 0 end
 -- The leader at the door, all others inside or all at the door; the hunter without a pet.
 local function door(map)
