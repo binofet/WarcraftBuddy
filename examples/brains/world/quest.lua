@@ -1669,6 +1669,11 @@ local function takers_at(obs, id, x, y)
   return known
 end
 local BY = 300             -- yards: so near it is looked at all the same
+-- Once. Come there in vain, or no way there, it is left for a day, unless
+-- somebody is seen there who takes a quest. Ten residents working in the Badlands
+-- went up the mountain over Uldaman again and again for quest 2398, whose taker
+-- is inside; one stood on a shelf there for a hundred minutes (Tirion, 26 Dec).
+local A_DAY = 345600
 
 -- A finished quest whose way ends right under or over its taker, on another
 -- level: "no", else "yes", or nil while the way is planned. Quest 343: from
@@ -1898,7 +1903,9 @@ local function round(obs, go)
       if q.been[key] and obs.tick < q.been[key] then return nil end
       if quest.complete then
         local d2 = (x - obs.x) ^ 2 + (y - obs.y) ^ 2
-        if d2 > BY ^ 2 and d2 <= TRIP_FROM ^ 2 and not takers_at(obs, quest.id, x, y) then return nil end      -- (farther: judged, and said, below)
+        local till = q.nobody and q.nobody[key]
+        local been = till and obs.tick < till and till - obs.tick <= A_DAY
+        if (d2 > BY ^ 2 or been) and d2 <= TRIP_FROM ^ 2 and not takers_at(obs, quest.id, x, y) then return nil end      -- (farther: judged, and said, below)
       end
       return key
     end
@@ -2162,6 +2169,11 @@ local function round(obs, go)
     q.vain = q.vain or {}
     q.vain[goal.quest] = (q.vain[goal.quest] or 0) + 1
     wait = math.min(720 * 3 ^ (q.vain[goal.quest] - 1), 14400)
+    if goal.key and not takers_at(obs, goal.quest, goal.x, goal.y) then
+      q.nobody = q.nobody or {}
+      q.nobody[goal.key] = obs.tick + A_DAY
+      wb.log(string.format("nobody listed takes quest %d at %.0f %.0f: looked at once (%s), not again for a day", goal.quest, goal.x, goal.y, state))
+    end
   end
   q.been[goal.key] = obs.tick + wait
   -- The pin goes with the goal: kept, the same goal taken again from the same
