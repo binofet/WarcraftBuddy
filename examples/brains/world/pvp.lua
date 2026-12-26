@@ -30,6 +30,16 @@ local function leave_be(obs, s, guid, ticks)
   s.cold[guid] = not obs.in_combat and obs.health or nil
 end
 
+-- Whether a player has truly struck us (struck.lua): one who only has us selected while we fight a
+-- creature has not. Asked while an enemy is near; after a gap the health of before tells nothing.
+local function struck_us(obs, s)
+  local k = type(s.struck) == "table" and s.struck or { on = {}, left = {}, hp = {} }
+  s.struck = k
+  if k.tick ~= obs.tick - 1 then k.hp = {} end
+  k.tick = obs.tick
+  return #include("struck").list(obs, k, { [obs.guid] = true }, REACH) > 0
+end
+
 function M.step(obs, go)
   local s = store()
   local enemy, near = nil, 0
@@ -58,10 +68,23 @@ function M.step(obs, go)
     s.foe = nil
     return false
   end
+  -- On the way to a dungeon nobody begins it: five of each side met at the Deadmines' mine, and
+  -- a war came of it (26 Dec 09:37). On the hunt one that strikes a mate is company.fight's.
+  local struck = struck_us(obs, s)
+  if not struck and include("company").on() then
+    s.foe = nil
+    return false
+  end
   if ours * (memory.genes and memory.genes.courage or 1.4) >= theirs then      -- an heir's own number (genes.lua)
     -- Protected ground: an enemy we cannot hurt is left alone for a while.
     if s.foe ~= enemy.guid then
       s.foe, s.since, s.health = enemy.guid, obs.tick, enemy.health
+      -- Who began it, to be counted (no log told, 26 Dec). Once for each we take on.
+      if s.told ~= enemy.guid then
+        s.told = enemy.guid
+        wb.log(string.format("a player of level %d, %.0f yd, we are %d: %s", enemy.level, enemy.distance, obs.level,
+                             struck and "it is on us" or "we begin"))
+      end
     elseif enemy.health < s.health then
       s.since, s.health = obs.tick, enemy.health
       if s.vain then s.vain[enemy.guid] = nil end           -- hurt it: no longer in vain

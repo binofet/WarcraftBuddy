@@ -1530,6 +1530,7 @@ local function recover(obs)
   -- minutes" and set off for the spirit healer).
   if type(died.seen) ~= "number" or obs.tick - died.seen > 8 or obs.tick < died.seen then
     died.best, died.best_at, died.healer, died.asked = nil, nil, nil, nil
+    died.still = nil   -- the standing clock too: left running, it called four ghosts stuck two seconds after "go" (Husdan's five, 2026-12-26 09:52:51)
   end
   died.seen = obs.tick
   if died.by == true then died.healer = true end   -- the body lies by one far above us: not walked back to
@@ -1651,7 +1652,11 @@ local function recover(obs)
   if obs.moving or not ours then died.still = nil
   elseif field.gap(obs, here.outside.door) > 30 then
     if type(died.still) ~= "number" or obs.tick < died.still then died.still = obs.tick end
-    if obs.tick - died.still >= 80 and obs.tick - died.best_at <= 720 then died.best_at = obs.tick - 721 end
+    if obs.tick - died.still >= 80 and obs.tick - died.best_at <= 720 then
+      -- It was the spot to rise at that we could not get to: the body itself first.
+      if died.spot and (died.walk or 0) < 1000 then died.walk, died.still = 1000, nil
+      else died.best_at = obs.tick - 721 end
+    end
   end
   if obs.tick - died.best_at > 720 then
     -- A body in the instance, or at its door: the way there ends short (the
@@ -1724,7 +1729,11 @@ local function recover(obs)
   if corpse.distance > 30 or (spot and not near(obs, spot, 3) and (memory.died.walk or 0) < 80) then
     if spot and corpse.distance <= 34 then memory.died.walk = (memory.died.walk or 0) + 1 end
     if rise then rise.tell(obs, "coming", party, me) end
-    go(obs, spot and corpse.distance <= 34 and spot or corpse)
+    -- The spot tried for as long as that and the body still out of reach: to
+    -- the body. (Berbel at the Deadmines' mine, 2026-12-26 09:44 to 09:58: the
+    -- way to the spot ended 31.0 yards from the body, one more than the server
+    -- allows, and the ghost stood there fourteen minutes.)
+    go(obs, spot and corpse.distance <= 34 and (memory.died.walk or 0) < 80 and spot or corpse)
   elseif corpse.wait > 0 then   -- the server's own wait, up to two minutes: no failing either
     memory.died.best_at, memory.died.still = obs.tick, nil
     if rise then rise.tell(obs, "coming", party, me) end
