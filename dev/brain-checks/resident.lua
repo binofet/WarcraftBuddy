@@ -1270,6 +1270,14 @@ do
   memory.resident.converted_done = nil
   live(3)
   expect(mine().kills == 1200 and mine().at == at_first, "said twice, or after a restart: the first word stands", mine().kills)
+  -- One of a dungeon five: the same record, a parent like any other, and its party's last orders gone.
+  file = { assigned = "sfk", ordered = "sfk", shooters = { a = 1 } }
+  memory.resident.converted_done = nil
+  memory.lineage.rec.life.converted = nil
+  on_input("joined 1798310000")
+  live(3)
+  expect(mine() and mine().joined and mine().at == 1798310000 and memory.lineage.rec.life.converted == nil and not file.assigned and not file.ordered and file.shooters.a == 1,
+         "one of a dungeon five: its orders gone, what it learned stays, and it may be a parent", tostring(memory.lineage.rec.life.converted))
   rawset(wb, "kept", kept) rawset(wb, "keep", keep) rawset(wb, "honor", honor) rawset(wb, "log", log)
   memory.shown = shown
 end
