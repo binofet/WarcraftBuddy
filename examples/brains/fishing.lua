@@ -270,6 +270,7 @@ local function errand(obs, s, o)
     if i.entry == POLE and (i.price or 0) <= (obs.money or 0) then
       say(string.format("buying a pole for %dc", i.price or 0))
       wb.buy(POLE, 1)
+      s.bought = obs.tick
       job.done = obs.tick
       return true
     end
@@ -337,6 +338,15 @@ local function water_near(obs, s, o)
     end
   end
   return best
+end
+
+local function find_water(obs, s, o)
+  o.friend = {}
+  for _, p in ipairs(wb.services(0x40, 0, 60) or {}) do o.friend[p.entry] = true end
+  for _, p in ipairs(wb.sellers(POLE, 30) or {}) do o.friend[p.entry] = true end
+  local p = water_near(obs, s, o)
+  if not p then later(s, obs, "water", 20, "none we know within " .. FAR .. " yd") end
+  return p
 end
 
 -- ---------------------------------------------------------- the line
@@ -408,7 +418,10 @@ local function line(obs, s)
     if obs.tick - s.cast_at < 8 and obs.tick >= s.cast_at then return true end
     local why = "no line in the water"
     for _, p in ipairs(obs.presses or {}) do
-      if p.spell == s.cast and p.stage == "failed" and (p.age or 0) < 4 then why = p.reason_name or tostring(p.reason) end
+      if p.spell == s.cast and p.stage == "failed" and (p.age or 0) < 4 then
+        why = p.reason_name
+        if not why or why == "" then why = "reason " .. tostring(p.reason) end       -- one the client has no name for
+      end
     end
     s.cast_at = nil
     if s.spot then
@@ -444,6 +457,9 @@ local function work_line(obs, s, o)
   -- The lesson, then the pole.
   local spare = (obs.money or 0) - (o.keep or 0)
   local skill, most = level()
+  local main, off, pole = hands(obs)
+  -- Nothing is paid for where there is no water to fish in: Merbel learnt it in Ironforge, with none in reach.
+  if (not skill or not pole) and not o.water and (waits(s, obs, "water") or not find_water(obs, s, o)) then return done() end
   local lesson = LESSONS[most]
   if lesson and (skill or 0) >= lesson[1] and (not skill or skill >= most) and not waits(s, obs, "a lesson") and not awaited(s) then
     -- The first one is next to nothing: savings do not hold it up.
@@ -452,9 +468,13 @@ local function work_line(obs, s, o)
     later(s, obs, "a lesson", 20)
   end
   if not skill then return done() end
-  local main, off, pole = hands(obs)
   if not pole then
     if waits(s, obs, "a pole") then return done() end
+    -- One a turn: who loses it at once would lose the next as well.
+    if s.bought and obs.tick >= s.bought and obs.tick - s.bought < 60 * 240 then
+      later(s, obs, "a pole", 60, "the one we bought is gone")
+      return done()
+    end
     local p = (obs.money or 0) >= POLE_COST and obs.free_slots > 0 and nearest(obs, s, wb.sellers(POLE, 30), o, true)
     if p then return send(obs, s, "buy", p, "a pole") end
     later(s, obs, "a pole", 20, "no seller near, no money or no room")
@@ -478,11 +498,8 @@ local function work_line(obs, s, o)
       s.water = o.water
     elseif not s.water then
       if waits(s, obs, "water") then return done() end
-      o.friend = {}
-      for _, p in ipairs(wb.services(0x40, 0, 60) or {}) do o.friend[p.entry] = true end
-      for _, p in ipairs(wb.sellers(POLE, 30) or {}) do o.friend[p.entry] = true end
-      s.water = water_near(obs, s, o)
-      if not s.water then later(s, obs, "water", 20, "none we know within " .. FAR .. " yd") return done() end
+      s.water = find_water(obs, s, o)
+      if not s.water then return done() end
       say(string.format("to the water by %s, %.0f yd; none gets away there from a skill of %d", wb.creature_name and wb.creature_name(s.water.entry) or s.water.entry,
         apart(obs, s.water), WATERS[s.water.entry]))
     end
