@@ -3201,15 +3201,6 @@ local function faces(unit, from)
   return math.abs(a) < math.pi / 3
 end
 
--- How near `p` comes to the line from `a` to `b`, and how far along it (0 to 1).
-local function along(p, a, b)
-  local dx, dy = b.x - a.x, b.y - a.y
-  local len2 = dx * dx + dy * dy
-  local t = len2 > 0 and ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2 or 0
-  t = math.max(0, math.min(1, t))
-  return math.sqrt((a.x + t * dx - p.x) ^ 2 + (a.y + t * dy - p.y) ^ 2), t
-end
-
 -- Our rogue, as a unit in sight.
 local function our_rogue(obs)
   for _, m in ipairs(obs.units) do if m.is_player and not m.hostile and m.class == 4 then return m end end
@@ -3352,7 +3343,7 @@ local function sap(obs, pack, others)
     local best, no
     -- From where our rogue stands (Thrall, after dga run 13): not on one
     -- above the rogue's level; not where the way in, to the spot behind it,
-    -- passes another of them within ten yards (22:44, seen by a Prisoner on
+    -- passes another of them that sees it (22:44, seen by a Prisoner on
     -- the way); not on one that faces the rogue with no way round behind it
     -- (22:35, seen by the Insurgent itself, walked into from the front).
     local rogue = our_rogue(obs)
@@ -3366,33 +3357,21 @@ local function sap(obs, pack, others)
       if fine and rogue and rogue.x then
         local back = behind(unit, 3.5)
         if (unit.level or 0) > (rogue.level or 99) then fine, no = false, (unit.name or unit.entry) .. " above the rogue's level" end
-        for _, list in ipairs({ pack, others }) do
-          for _, other in ipairs(list) do
-            if fine and other.guid ~= unit.guid then
-              local gap, t = along(other, rogue, back)
-              if gap < 10 and t < 0.8 then
-                fine, no = false, string.format("%s on the way to %s", other.name or other.entry, unit.name or unit.entry)
-              end
-            end
-          end
-        end
-        -- Another of them by the spot behind it sees the rogue there (dga
-        -- Gnomeregan 2026-12-24 04:05-04:32: six of seven Saps failed
-        -- "rogue seen by" a packmate of the target, the rogue 2-3 yards
-        -- from it): none within 9 yards of that spot facing it. The failure
-        -- line says the nearest other and whether it faced the rogue, to
-        -- settle the distance.
-        for _, list in ipairs({ pack, others }) do
-          for _, other in ipairs(list) do
-            -- The one marked for the sheep sees too: it is not asleep yet
-            -- (dgh Gnomeregan 2026-12-24 21:49:49: "to sleep on the pull:
-            -- Leprous Assistant", then "rogue seen by Leprous Assistant").
-            if fine and other.guid ~= unit.guid and type(other.x) == "number" then
-              local d = field.gap(other, back)
-              if d < 9 and faces(other, back) then
-                fine, no = false, string.format("%s %.0f yards from the spot behind %s, facing it", other.name or other.entry, d, unit.name or unit.entry)
-              end
-            end
+        -- Nobody may see it on the way, the target itself nor any other, by the
+        -- server's own rule for stealth (stealth_sight.lua), the one marked for
+        -- the sheep too: it is not asleep yet (dgh Gnomeregan 2026-12-24
+        -- 21:49:49). Before, sixty degrees to each side and nine yards were
+        -- looked at: Paxbel, Stratholme, 2026-12-26 05:56 to 06:07, three
+        -- Saps, three times seen, the nearest other 1 to 5 yards off.
+        local sight = include("stealth_sight")
+        if fine then
+          local level = rogue.level or obs.level or 1
+          local all = {}
+          for _, list in ipairs({ pack, others }) do for _, u in ipairs(list) do all[#all + 1] = u end end
+          local way, who, at = sight.way(unit, rogue, back, level, 3, all)
+          if not way then
+            fine, no = false, string.format("%s would see the rogue on the way to %s, %.0f yards from it", who.guid == unit.guid and "it" or who.name or who.entry,
+                                            unit.name or unit.entry, field.gap(who, at))
           end
         end
         if fine and faces(unit, rogue) and rawget(wb, "path") then
@@ -3424,8 +3403,12 @@ local function sap(obs, pack, others)
     local rogue, unit = nil, find(obs.units, s.guid)
     for _, m in ipairs(obs.units) do if m.is_player and not m.hostile and m.class == 4 then rogue = m end end
     include("events").out("sap", obs.time, { ok = true })
-    say(obs, string.format("sap holds after %.1f s, rogue %.0f yards from target; %s", waited / 4,
-                           rogue and unit and field.gap(rogue, unit) or -1, sap_tally()))
+    local nd   -- the nearest other of them, as the failure line has it: to compare the two
+    for _, u in ipairs(obs.units) do
+      if rogue and u.hostile and not u.dead and u.guid ~= s.guid and type(u.x) == "number" then nd = math.min(nd or 1e9, field.gap(u, rogue)) end
+    end
+    say(obs, string.format("sap holds after %.1f s, rogue %.0f yards from target%s; %s", waited / 4,
+                           rogue and unit and field.gap(rogue, unit) or -1, nd and string.format(", nearest other at %.0f yards", nd) or "", sap_tally()))
     return false
   end
   local unit = find(obs.units, s.guid)
@@ -7735,35 +7718,33 @@ function follow(obs, foes, role)
     local unit = find(obs.units, orders.sleeper)
     if obs.class == 4 and unit then
       local try = memory.sap_try
-      if type(try) ~= "table" or try.guid ~= unit.guid then try = { guid = unit.guid, round = 0 } end
+      if type(try) ~= "table" or try.guid ~= unit.guid then try = { guid = unit.guid } end
       try.tick, memory.sap_try = obs.tick, try
       if camp.aura(unit.guid, "Sap") then try.held = true end
-      -- Seen mostly from the front: in stealth, round to the spot behind it
-      -- first, by its side when we stand before it (Thrall, after the
-      -- Insurgent at 22:35 saw our rogue walk in from the front). Not once
-      -- within Sap's reach (it has no facing), and five seconds of it at
-      -- most: the leader calls a Sap failed at eight (dga Gnomeregan,
-      -- 2026-12-24 01:38-01:46: three Saps, each "round behind", each failed
-      -- with the rogue 4 to 8 yards from the target, twice seen while circling).
+      -- Seen mostly from the front: in stealth, to the spot behind it by a way
+      -- none of them sees (stealth_sight.lua), made once and walked to its end.
+      -- (Thrall, after the Insurgent at 22:35 saw our rogue walk in from the
+      -- front.) Not once within Sap's reach: it has no facing (dga Gnomeregan,
+      -- 2026-12-24 01:38-01:46: twice seen while circling, 4 to 8 yards off).
+      -- It was five seconds of walking and then straight at it, wherever we
+      -- were: some 25 yards at a stealthed pace (Paxbel, Stratholme, 2026-12-26
+      -- 05:56 to 06:07, three of three seen after 7 to 8 seconds). The end is
+      -- the leader's, who gives a Sap up (sap()).
       local sap_id = camp.known("Sap")
       local sap_spell = sap_id and wb.spell(sap_id)
       local reach = sap_spell and (sap_spell.range or 0) > 0 and sap_spell.range or 10
-      if camp.aura(obs.guid, "Stealth") and unit.distance > math.max(5, reach - 1.5) and not unit.moving and (try.round or 0) < 20 then
-        local back = behind(unit, 3.5)
-        if not near(obs, back, 2) then
-          try.round = (try.round or 0) + 1
-          local way = back
-          if faces(unit, obs) then
-            local f = unit.facing or 0
-            local lx, ly = -math.sin(f), math.cos(f)
-            local side = (obs.x - unit.x) * lx + (obs.y - unit.y) * ly >= 0 and 1 or -1
-            local by = { x = unit.x + side * 9 * lx, y = unit.y + side * 9 * ly, z = unit.z }
-            if not near(obs, by, 3) then way = by end
-          end
-          if try.round == 1 then say(obs, string.format("sap: round behind %s", unit.name or unit.entry)) end
-          go(obs, way, "sap: round behind")
-          return
+      if camp.aura(obs.guid, "Stealth") and unit.distance > math.max(5, reach - 1.5) and not unit.moving then
+        if type(try.way) ~= "table" then
+          local back, foes_here = behind(unit, 3.5), {}
+          for _, u in ipairs(obs.units) do if u.hostile and not u.dead and not u.is_player then foes_here[#foes_here + 1] = u end end
+          local way, who = include("stealth_sight").way(unit, obs, back, obs.level or 1, 3, foes_here)
+          say(obs, string.format("sap: %s %s%s", way and #way > 1 and "round behind" or "straight behind", unit.name or unit.entry,
+                                 way and "" or ", though " .. tostring(who and (who.name or who.entry)) .. " may see us"))
+          try.way, try.leg = way or { back }, 1
         end
+        local leg = try.way[try.leg]
+        if leg and near(obs, leg, try.leg < #try.way and 3 or 2) then try.leg = try.leg + 1 leg = try.way[try.leg] end
+        if leg then return go(obs, leg, "sap: round behind") end
       end
     end
     if obs.class == 4 and unit and class.control and class.control(obs, unit) == "busy" then return end
