@@ -126,6 +126,18 @@ function M.loot(obs)
   return false
 end
 
+-- Why M.loot leaves this body closed just now; nil when it would open it.
+function M.closed(obs, unit)
+  if obs.free_slots == 0 then return "no free place in the bags" end
+  if obs.in_combat then return "in a fight" end
+  local wants = obs.free_slots <= KEPT and quest_wants(obs) or nil
+  if wants and not drops_one(unit.entry, wants) then return string.format("%d places left, kept for a quest", obs.free_slots) end
+  if unit.distance >= 30 then return string.format("%.0f yards off", unit.distance) end
+  if guarded(obs, unit) then return "somebody living within twenty yards of it" end
+  local at = memory.looted and memory.looted[unit.guid]
+  if at and obs.tick >= at and obs.tick - at < 240 then return "tried a moment ago" end
+end
+
 -- What a consumable restores, by the auras of its use: 84 health, 85 mana.
 local function restores(item, aura)
   local info = item.use_spell and wb.item(item.entry)
