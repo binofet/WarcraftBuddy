@@ -547,7 +547,7 @@ function M.clear_back(obs, others, reach, least, most)
     walked = walked + M.gap(from, trail[i])
     from = trail[i]
     if walked > most then return nil end
-    if walked >= least and not reached(from, others, reach) then return from end
+    if walked >= least and not reached(from, others, reach) and include("bystander").room(obs, from) > 0 then return from end
   end
 end
 
@@ -584,8 +584,9 @@ end
 -- How many yards `at` lies outside the notice of the nearest of `others`: 20
 -- yards at our level, one more or less a level, by the lowest of us, who
 -- stands there too.
+-- Nor beside those who sit quiet (bystander.lua).
 local function to_spare(obs, others, at)
-  local low, least = obs.level or 60, 99
+  local low, least = obs.level or 60, include("bystander").room(obs, at)
   for _, m in ipairs(obs.party or {}) do
     if type(m.level) == "number" and m.level > 0 and m.level < low then low = m.level end
   end
