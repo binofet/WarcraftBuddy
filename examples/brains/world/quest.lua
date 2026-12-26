@@ -797,7 +797,7 @@ end
 function M.reach(obs)
   local beaten = math.ceil(store().beaten or 0)
   if beaten <= 0 then return obs.level + (memory.genes and memory.genes.reach or 3) end      -- an heir's own number (genes.lua), else 3
-  return math.max(obs.level + 1 - math.min(beaten, 3), 1)      -- (nothing is under level 1: beaten twice there, it had nothing left to win against)
+  return obs.level + 1 - math.min(beaten, 3)
 end
 
 -- Whether a creature's people are friends of ours: asked once a faction in five

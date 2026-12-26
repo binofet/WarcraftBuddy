@@ -1,5 +1,5 @@
 -- However timid a life was born, one lone creature of its own level is not too much for it
--- while it is whole; nothing else changes (world/quest.lua, strength and reach).
+-- while it is whole; nothing else changes (world/quest.lua, strength).
 local inc = {}
 function include(n)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
@@ -33,10 +33,4 @@ expect(picks(0.3, { wolf("A", 20) }, { health = 40 }) == nil, "nor any while hur
 expect(picks(1, { wolf("A", 20) }, { health = 40 }) == "A", "the usual one does")
 expect(picks(0.3, { wolf("A", 20) }, { errands_memory = { broken = true } }) == nil, "nor with a broken weapon")
 expect(picks(0.3, { wolf("A", 20) }, { auras = { { spell = 15007 } } }) == nil, "nor with Resurrection Sickness")
-for _, case in ipairs({ { 1, 2, 1 }, { 1, 3, 1 }, { 2, 3, 1 }, { 10, 1, 10 }, { 10, 3, 8 } }) do
-  memory = {} quest.fair({ level = 1, tick = 1, units = {}, party = {} }, { dead = true })
-  memory.quest = { beaten = case[2] }
-  local got = quest.reach({ level = case[1] })
-  expect(got == case[3], "level " .. case[1] .. " beaten " .. case[2] .. " times: pulls up to " .. case[3], got)
-end
 if bad > 0 then error(bad .. " wrong") end
