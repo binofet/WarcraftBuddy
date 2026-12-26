@@ -1169,7 +1169,7 @@ local TRIP_FAR, TRIP_LONG, TRIP_AGAIN = 6000, 9600, 14400
 local ROLE = {
   [1] = { ["Defensive Stance"] = 3, ["Berserker Stance"] = 3, ["Taunt"] = 3 },
   [8] = { ["Conjure Water"] = 1, ["Conjure Food"] = 2 },
-  -- To raise the dead, worth a trip of its own: 55 of 139 druids from level 18 on, 21 of 143
+  -- To raise the dead, worth a trip of its own: 55 of 139 druids from level 14 on, 21 of 143
   -- priests and 12 of 142 shamans were without, most with money for it, and waited for a visit
   -- that is due after four levels (26 Dec). A paladin's comes of a quest, not of a trainer.
   [5] = { ["Resurrection"] = 2 },
