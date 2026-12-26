@@ -4588,7 +4588,11 @@ do
   local him = foe(1, ME, 800000, 12118)
   scene(2, 12, "vendan", { foe(2, ME, 90000) })
   expect(next(rz) == nil, "a pack is no reason for a Rebirth")
+  wb.self_raise, wb.raise_self, include("class").lay_stone = function() return nil end, function() end, function() return false, "unknown" end
   scene(13, 24, "vendan", { him })
+  local pull = 0
+  for _, t in ipairs(said) do if string.find(t, "STONE at the pull of .*: none") then pull = pull + 1 end end
+  expect(pull == 1, "and the log says once what soulstone there is", pull)
   expect(rz.garmir and string.find(rz.garmir, " vendan ", 1, true), "against a boss the druid is told whom to raise", rz.garmir)
   memory.rebirth = nil
   scene(25, 40, nil, { him }, { dead = true, health = 0 })

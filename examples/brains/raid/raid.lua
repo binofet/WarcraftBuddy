@@ -114,8 +114,8 @@ raise.told = function(obs, u)
   end
 end
 -- A soulstone on a healer while a boss is still ahead (raid/stone.lua).
-raise.stone_ahead = function(obs)
-  if memory.phase ~= "ready" or not memory.begun or obs.in_combat or obs.dead or obs.ghost or obs.map ~= here.map then return end
+raise.stone_ahead = function(obs, pulled)
+  if not pulled and (memory.phase ~= "ready" or not memory.begun or obs.in_combat or obs.dead or obs.ghost) or obs.map ~= here.map then return end
   local stop, healers, warlocks = here.stops[memory.stop or 0], {}, {}
   local ahead = stop and stop.boss and not (memory.run and memory.run.down and memory.run.down[stop.boss])
   for _, name in ipairs(data.priests) do healers[#healers + 1] = name end
@@ -124,11 +124,13 @@ raise.stone_ahead = function(obs)
   local nine = {}
   for _, m in ipairs(r and r.members or {}) do if m.class == 9 and m.name then nine[string.lower(m.name)] = true end end
   for _, name in ipairs(data.members) do if nine[name] then warlocks[#warlocks + 1] = name end end
-  include("raid/stone").lead(obs, { on = ahead, healers = healers, warlocks = warlocks, tell = wb.tell, log = function(t) say(obs, t) end,
+  local s = { on = ahead, healers = healers, warlocks = warlocks, tell = wb.tell, log = function(t) say(obs, t) end,
     alive = function(name)
       local h = memory.heard[name]
       return h and obs.time >= h.time and obs.time - h.time < FRESH and h.map == obs.map and not h.dead and not h.ghost and h.guid or nil
-    end })
+    end }
+  if pulled then return include("raid/stone").pulled(obs, pulled, s) end
+  include("raid/stone").lead(obs, s)
 end
 raise.reach = 45   -- nobody walks off alone to a body beside the next pack
 
@@ -5845,7 +5847,10 @@ end
 -- dead itself, and names its druid from there.
 raise.in_fight = function(obs, boss_on)
   local s = boss_on and is_boss(boss_on.entry) and not boss_on.dead and boss_on.in_combat ~= false
-  if s then memory.boss_fought = obs.tick end
+  if s then
+    memory.boss_fought = obs.tick
+    if memory.phase == "fight" then raise.stone_ahead(obs, boss_on) end
+  end
   local at = memory.boss_fought
   local on = memory.phase == "fight" and (s or (obs.dead or obs.ghost) and at and obs.tick >= at and at >= ((memory.died or {}).tick or obs.tick) - 4)
   local people = {}

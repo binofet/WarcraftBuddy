@@ -4,11 +4,13 @@
 --
 -- On whom: a priest, in their order, while one lives; else any healer.
 -- By whom: the warlocks in the order of the roster; one who cannot says why
--- and the next is named. Nobody waits for it: it lies thirty minutes.
+-- and the next is named. Nobody waits for it. It lies fifteen minutes (900 s, Spell.dbc;
+-- 894.6 left just after a laying, 26 Dec), and a new one goes on only once it is gone.
 -- Getting up (a shaman's ankh too): only after a lost fight or when told to
 -- release, and with nothing hostile near enough to notice us.
 --
 --   stone.lead(obs, s)          the leader's, between fights
+--   stone.pulled(obs, boss, s)  the leader's, in a boss fight: once each, the seconds the stone has left
 --   stone.heard(words, tick)    the order, at the warlock
 --   stone.no(name, words, tick) a warlock's no, at the leader
 --   stone.run(obs, tell)        the warlock's: true while it is at it
@@ -22,8 +24,8 @@ local REST = 3600         -- ticks: a stone's own fifteen minutes (item_template
 local NOTICED = 45        -- yards: the farthest a creature notices anyone from (GetAttackDistance: twenty, and one a level, 25 at most)
 
 local function able() return type(class) == "table" and class.lay_stone and rawget(wb, "self_raise") and rawget(wb, "raise_self") end
-local function carries(guid)
-  for _, a in ipairs(wb.auras(guid) or {}) do if LAID[a.spell] then return true end end
+local function carries(guid)      -- and for how many seconds more, where the client knows
+  for _, a in ipairs(wb.auras(guid) or {}) do if LAID[a.spell] then return true, a.remaining end end
   return false
 end
 
@@ -52,6 +54,23 @@ function M.lead(obs, s)
     end
   end
   if r.told ~= "none" then r.told = "none" s.log("STONE no warlock can lay one just now") end
+end
+
+-- It may run out in the middle of the fight: how often is what this line is for.
+function M.pulled(obs, boss, s)
+  if memory.stone_pull == boss.guid or not able() then return end
+  memory.stone_pull = boss.guid
+  local list = {}
+  for _, name in ipairs(s.healers) do
+    local guid = s.alive(name)
+    local on, left = false, nil
+    if guid then on, left = carries(guid) end
+    if on and not list[name] then
+      list[name] = true
+      list[#list + 1] = string.format("%s %s", name, left and string.format("%.0f s", left) or "?")
+    end
+  end
+  s.log(string.format("STONE at the pull of %s: %s", boss.name or tostring(boss.entry), #list > 0 and table.concat(list, ", ") or "none"))
 end
 
 function M.no(name, w, tick)

@@ -31,6 +31,16 @@ up.p1 = nil lead() expect(told.w1 == "rq g2 h1", "the priest dead: another heale
 auras.g2 = { { spell = 20765 } } lead()
 expect(next(told) == nil and string.find(said[1] or "", "lies on h1"), "who carries one gets no second", said[1])
 
+said = {}
+local boss = { guid = "b", name = "Venoxis" }
+local s = { healers = { "p1", "h1", "h1" }, alive = function(n) return up[n] end, log = function(t) said[#said + 1] = t end }
+auras.g2[1].remaining = 431.6
+for _ = 1, 3 do R.pulled({ tick = tick }, boss, s) end
+expect(#said == 1 and said[1] == "STONE at the pull of Venoxis: h1 432 s", "at the pull, once: what the stone has left", said[1])
+auras.g2, said = nil, {}
+R.pulled({ tick = tick }, { guid = "c", entry = 5 }, s)
+expect(said[1] == "STONE at the pull of 5: none", "or that there is none", said[1])
+
 memory = {}
 local at, no = { tick = 100, guid = "me" }, nil
 local function run() at.tick = at.tick + 1 return R.run(at, function(t) no = t end) end
