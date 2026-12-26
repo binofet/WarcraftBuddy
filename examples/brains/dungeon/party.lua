@@ -8354,6 +8354,17 @@ function decide(obs)
       end
     end
   end
+  if party and here and not obs.dead and not obs.ghost then
+    include("shut").keep(obs, here, type(memory.run) == "table" and memory.run.down, say)
+    -- One about to burst is stunned by it and has no target: no enemy of the
+    -- fight, and the fight "over" (Keli'dan, 2026-12-25 19:05:50 to
+    -- 19:05:55). So it is looked for here among all in sight, in any phase.
+    if here.map == obs.map and here.bursts and include("burst").off(obs, obs.units, here, obs.class == 1 or obs.class == 4, go, say) then
+      budget(obs)
+      hello(obs)
+      return
+    end
+  end
   local result = think(obs)
   budget(obs)
   if leading then standstill(obs) end

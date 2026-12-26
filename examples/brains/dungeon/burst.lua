@@ -5,7 +5,8 @@
 -- stay out until a second after the aura is gone.
 -- (Keli'dan the Breaker, the Blood Furnace, by the published script: Burning
 -- Nova, five seconds, then Fire Nova, 2313 to 2687 within 15 yards, when our
--- casters have 4,000 to 4,500 health. Not yet fought by one of ours.)
+-- casters have 4,000 to 4,500 health. First fought 2026-12-25 19:05: the
+-- aura takes his target from him, and he was no foe of ours while it ran.)
 local M = {}
 
 local EDGE = 6       -- yards beyond the reach: nearer is struck (both bodies count; bane.lua)
@@ -24,7 +25,7 @@ function M.near(foes, row)
   local bursts = type(row) == "table" and row.bursts
   if type(bursts) ~= "table" then return nil end
   for _, u in ipairs(foes or {}) do
-    if not u.dead and type(u.x) == "number" and type(u.y) == "number" then
+    if not u.dead and u.hostile ~= false and not u.is_player and type(u.x) == "number" and type(u.y) == "number" and (u.distance or 0) < 60 then
       for _, a in ipairs(auras_of(u)) do
         local strike = type(a) == "table" and bursts[a.spell]
         if strike then

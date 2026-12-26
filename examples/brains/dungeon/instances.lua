@@ -528,6 +528,7 @@ M.instances.bf = {
   exit = { x = 0.3, y = 27.5, z = -44.7 },
   hearth_out = { inn = { horde = { map = 530, x = 190.9, y = 2610.9, z = 87.4 }, alliance = { map = 530, x = -708.9, y = 2739.1, z = 94.8 } } },
   opened_by = { [181812] = 17381, [181823] = 17377, [181766] = 17377 },
+  shut = { { entry = 181766, by = 17377, x = -3.0, y = -115.5 }, { entry = 181823, by = 17377, x = 260.4, y = -125.8 } },   -- his two doors to the exit (shut.lua)
   bursts = { [30940] = 33132 },   -- Burning Nova, then Fire Nova
   stops = {
     { boss = 17381, name = "The Maker", x = 327.0, y = 138.0, z = 9.6 },

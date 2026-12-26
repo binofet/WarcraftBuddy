@@ -118,7 +118,7 @@ ok, err = pcall(lever, 60, true, false)
 expect(ok and #used >= 1, "rounds of another shape: no error, pressed", err)
 
 -- Keli'dan at 0 0, we `gap` yards off, the aura on him or not.
-local function burst(me, gap, on)
+local function burst(me, gap, on, stunned)
   start(NAMES[me])
   if me == 1 then
     memory.run = { n = 1, at = 1, last_fight = 0, pulls = 5, kills = 5, down = {} }
@@ -133,7 +133,7 @@ local function burst(me, gap, on)
     tick(2000 + k, me, gap, 0, -24, function(o)
       o.in_combat = true
       o.units[#o.units + 1] = { guid = BOSS, entry = 17377, name = "Keli'dan the Breaker", hostile = true, dead = false, health = 30000, max_health = 40000, x = 0, y = 0, z = -24,
-        distance = gap, target = guid(1), targeting_me = me == 1, in_combat = true, level = 63, unit_flags = 0x80000, npc_flags = 0, dynamic_flags = 0, faction = 16,
+        distance = gap, target = not stunned and guid(1) or nil, targeting_me = me == 1 and not stunned, in_combat = true, level = 63, unit_flags = 0x80000, npc_flags = 0, dynamic_flags = 0, faction = 16,
         power = 0, max_power = 0, moving = false }
     end)
   end
@@ -145,6 +145,11 @@ local far, told = burst(1, 3, true)
 expect(told and math.abs(far - 24) < 0.5, "the tank at three yards, Burning Nova on him: twenty-four yards out", far)
 far, told = burst(2, 10, true)
 expect(told and math.abs(far - 24) < 0.5, "the priest at ten: out too", far)
+-- As it was in the game: the aura stuns him, he has no target (19:05:50, all five struck).
+far, told = burst(1, 3, true, true)
+expect(told and math.abs(far - 24) < 0.5, "he has no target meanwhile: the tank out all the same", far)
+far, told = burst(3, 10, true, true)
+expect(told and math.abs(far - 24) < 0.5, "and the mage", far)
 far = burst(3, 25, true)
 expect(far < 15, "the mage at 25: stays", far)
 far, told = burst(1, 3, false)
@@ -161,4 +166,26 @@ leader_at_lever()
 memory.chore = { name = L, begun = t - 2500, tries = 1, walk = 0, first = t - 2401, at = t - 2401, last = t }
 lever(8, true, false)
 expect(#used == 0 and has("ten minutes since"), "ten minutes at it without a break: on, as before", #used .. " " .. table.concat(said, " | "))
+-- The doors shut till Keli'dan is dead: no way planned through them (2026-12-25 19:04:30, into him from behind).
+do
+  local rings
+  local function doors(n, down, objects, map)
+    for _ = 1, n do
+      t = t + 1
+      tick(t, 1, 0, 15, -44, function(o) o.objects = objects or {} o.map = map or 542 memory.run.down = down or {} end)
+    end
+  end
+  local function begin() leader_at_lever() rings = {} wb.avoid = function(l) rings[#rings + 1] = l end end
+  begin() doors(8)
+  expect(#rings == 1 and #rings[1] == 2 and math.abs(rings[1][2][1] - 260.4) < 1 and rings[1][1][3] == 12, "both doors made dear, once", #rings)
+  doors(4, { [17377] = true })
+  expect(#rings == 2 and #rings[2] == 0, "Keli'dan down: free", #rings)
+  begin() doors(4) doors(4, nil, { { guid = "f1100000000000cc", entry = 181823, type = 0, name = "door", ready = false, distance = 60, x = 260, y = -126, z = -10 } }) doors(4)
+  expect(#rings == 2 and #rings[2] == 0, "one of them seen open: both free, and it stays so", #rings)
+  begin() doors(4) doors(4, nil, nil, 530)
+  expect(#rings == 2 and #rings[2] == 0, "outside: free", #rings)
+  begin() memory.shut_open, memory.shut_key = "x", 7
+  local fine, why = pcall(doors, 4)
+  expect(fine and #rings == 1, "memory of another shape: no error", why)
+end
 if bad > 0 then error("failed: " .. bad) end
