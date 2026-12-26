@@ -201,6 +201,50 @@ do
   expect(not town({ map = 0, x = 2900, y = 1000 }, 3000), "shopping given up 100 yards off: not asked again", table.concat(said, " | "))
   expect(not town(nil, 3000), "given up with no place kept (old shape): not asked again", table.concat(said, " | "))
 end
+-- 3i. Stratholme, out by the hearthstone alone (Vendan's five, 2026-12-26
+--     01:10-01:12): no trip for ammunition; one for a broken piece; and a
+--     trip under way ends inside once all are heard and fit.
+do
+  local function strat(unfit, mem, ticks)
+    base("Ragdan", { items = function() return {} end })
+    on_input("instance strat")
+    memory.woke, memory.inside, memory.order_check = "used", true, nil
+    memory.run = { n = 3, at = 0, last_fight = 0, pulls = 0, kills = 0, down = {} }
+    memory.stop, memory.phase, memory.on_map, memory.arrived = 1, "walk", 329, 0
+    for k, v in pairs(mem or {}) do memory[k] = v end
+    for tick = 1, ticks or 8 do
+      local o = obs_of(30000 + tick, "0000000000000156", 1, { map = 329, x = 3395, y = -3380, z = 142.7, in_combat = false, level = 60 })
+      for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+        o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3, x = 3393, y = -3380, z = 142.7,
+                       health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 60, dead = false }
+        memory.now = o.time
+        if unfit then on_message(n, string.format("hi 329 %s 0 0 0 1 0 0 - 0 5000 %s", n == "Ragmir" and "healer" or "dps", n == "Ragsyn" and unfit or "-")) end
+      end
+      decide(o)
+    end
+  end
+  strat("a")
+  expect(not memory.resupply and has("no trip for that") and has("going on short: ragsyn:a"), "no ammunition and out by the stone alone: no trip, said", table.concat(said, " | "))
+  strat("b")
+  expect(memory.resupply and has("out to mend and buy: ragsyn:b"), "a broken piece there: out, as before", table.concat(said, " | "))
+  local trip = { resupply = true, resupplied_unfit = 3, resupply_why = "out to mend and buy: ragsyn:a (a: no ammunition, b: a worn piece broken)" }
+  strat("-", trip)
+  expect(not memory.resupply and has("all fit again"), "inside on a trip, all fit again: the trip is over", table.concat(said, " | "))
+  strat(nil, trip)
+  expect(memory.resupply == true, "the others not heard yet: nothing decided", tostring(memory.resupply))
+  strat("b", trip)
+  expect(memory.resupply == true, "one still broken: the trip stands", tostring(memory.resupply))
+  strat("-", { resupply = true, resupply_why = 7 })
+  expect(memory.resupply == true, "a reason of another shape: as before, no error", tostring(memory.resupply))
+end
+-- 3j. What we lack is said when a dungeon is ordered.
+do
+  local WORN = { { entry = 2000, count = 1, worn = true, slot = 5, durability = 0, max_durability = 60, guid = "40000000000000A1" } }
+  base("Ragdan", { items = function() return WORN end })
+  on_input("instance strat")
+  decide(obs_of(30001, "0000000000000156", 1, { map = 0, in_combat = false, items = WORN }))
+  expect(has("not fit for") and has("a worn piece is broken"), "ordered with a broken piece worn: said at once", table.concat(said, " | "))
+end
 -- 4. All fit: neither.
 scene(8, "-", 60)
 expect(not has("out to mend") and not has("not pulling"), "all fit: on as before", table.concat(said, " | "))
