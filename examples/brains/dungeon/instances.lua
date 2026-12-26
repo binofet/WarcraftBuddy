@@ -91,6 +91,13 @@ M.instances.dm = {
   levels = { 17, 26 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Deadmines", map = 36,
   outside = { map = 0, door = { x = -11208.5, y = 1685.3, z = 25.8 }, meet = { x = -11208.3, y = 1672.5, z = 24.7 } },
+  -- The Horde's way (crossing.lua; the owner, 2026-12-26: both sides do both).
+  -- From Grom'gol on foot, 3,430 yards by the client's map. Published spawns that
+  -- would notice a level 24 on it: from yard 326 (a raptor, 35-36) to yard
+  -- 1,279 (a basilisk, 31-32), nine; beyond it one of 20 and one of 18, and no
+  -- guard. Undressed at yard 299, dressed at 1,351. NOT WALKED YET.
+  across = { horde = { by = { x = -12441.3, y = 215.0, z = 31.3 }, bare = { x = -12213.8, y = 190.2, z = 6.2 }, dress = { x = -11196.0, y = 258.4, z = 31.4 },
+                       hearth_out = { above = -1000 } } },
   exit = { x = -14.4, y = -393.4, z = 62.5 },
   stops = {
     { boss = 644, name = "Rhahk'Zor", x = -192.9, y = -448.2, z = 54.4 },

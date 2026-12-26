@@ -7246,7 +7246,7 @@ function lead(obs, foes)
       say(obs, string.format("the hunter's lesson is over after %d minutes: on", math.floor((obs.tick - lw.since) / 240)))
     end
   end
-  local shop = shopping(obs)
+  local shop = not include("crossing").beyond(obs, here) and shopping(obs)   -- over there nobody sells to us
   if not shop and memory.healer_out == obs.tick and #foes == 0 and not obs.in_combat then
     memory.tick_kind, memory.wait_why, memory.waited = "wait busy", "the healer to come before the shops", obs.tick   -- a wait with its own end
     if obs.moving then wb.stop() end
@@ -7587,6 +7587,7 @@ function lead(obs, foes)
     if obs.moving then wb.stop() end
     return
   end
+  if not shop and not party.escort and not party.raid and not party.once and include("crossing").begin(obs, party.instance, here, say) then return end
   go(obs, shop or here.outside.meet)
 end
 end
@@ -8280,6 +8281,17 @@ function decide(obs)
   -- A sale by hand of ours first: camp.hand takes any trade the other side
   -- accepts, and this one pays only for what was ordered (supply.hand).
   if supply and supply.hand and supply.hand(obs) then return end
+  -- On our way over the sea to a door on the other side's land (crossing.lua).
+  if not party.escort and not party.raid and not party.once then
+    local crossing = include("crossing")
+    crossing.fit(obs, here)
+    if crossing.step(obs, { rows = data.instances, key = party.instance, leading = leading, leader = party[1], names = party, say = say,
+                            tell = function(to, text) wb.tell(to, text) end,
+                            rest = function(o) return raise.run(o) or camp.loot(o) or camp.consume(o) or camp.care(o, role_of(o)) end }) then
+      memory.branch = "crossing"
+      return
+    end
+  end
   if camp.hand(obs) then return end   -- a trade of water under way
   if camp.pick(obs) then return end   -- a lock the leader asked us to pick
   if camp.carry(obs) then return end   -- a torch for a brazier, and the like
@@ -8604,6 +8616,7 @@ function on_message(peer, text)
     wb.log(string.format("DG %.1f told to release by %s", memory.now or 0, peer))
     return
   end
+  if party and include("crossing").heard(peer, text, party[1], data.instances) then return end
   if party and (include("fetch").heard(peer, text, party[1]) or include("sneaks").heard(text) or include("wakeful").heard(text)) then return end
   if words[1] == "by" and party and tonumber(words[2]) then
     if type(memory.lies_by) ~= "table" then memory.lies_by = {} end

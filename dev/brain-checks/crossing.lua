@@ -1,0 +1,114 @@
+-- A Horde five over the sea to the Deadmines (crossing.lua): each by the ship,
+-- all wait for the last, undressed over the stretch, together again; one whose
+-- way ends early, and all go home by the stone. Five members, each with its
+-- own memory and modules, their words passed on; the ride and the walk on the
+-- ground are stubs that say what the real ones say.
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local NAMES = { "husdan", "berbel", "berzin", "desfay", "bertok" }
+local rows = assert(loadfile(BRAINS .. "/dungeon/instances.lua"))().instances
+local real_ride = assert(loadfile(BRAINS .. "/world/ride.lua"))
+local five, mail, clock
+local function member(name)
+  local m = { name = name, memory = {}, said = {}, kept = {}, stones = 0, got = "waiting", way = nil, combat = false, race = 2,
+              pos = { map = 1, x = 1300, y = -4600, z = 20 } }
+  local inc = {}
+  local function load(m2)
+    inc = {}
+    local function mod(n)
+      if inc[n] then return inc[n] end
+      if n == "enemy_ground" then
+        inc[n] = { on = function() return m2.way ~= nil end, start = function(w) if m2.way then return false, "on" end m2.way = w m2.last = nil return true end,
+                   stop = function(why) if m2.way then m2.ending = why end end, last = function() return m2.last end,
+                   step = function() if m2.ending then m2.last = { done = m2.ending == "done", why = m2.ending } m2.way, m2.ending = nil, nil return false end return true end }
+      elseif n == "world/ride" then
+        inc[n] = real_ride()
+        inc[n].step = function() if m2.got == "there" then m2.pos = { map = 0, x = -12441, y = 215, z = 31 } m2.got = "waiting" return "there" end return m2.got end
+      else error("include " .. n) end
+      return inc[n]
+    end
+    include = mod
+    m2.C = assert(loadfile(BRAINS .. "/dungeon/crossing.lua"))()
+  end
+  m.load = load
+  function m.as(f, ...)
+    local was_memory, was_wb = memory, wb   -- a word passed on inside another's tick
+    memory = m.memory
+    memory.now = clock / 4
+    wb = { name = m.name, log = function() end, transports = function() return {} end, board = 1, alight = 1, riding = function() return nil end,
+           keep = function(k) m.kept = k end, kept = function() return m.kept end, stop = function() end, move_to = function() return true end,
+           use_item = function() m.stones = m.stones + 1 m.pos = { map = 1, x = -409, y = -2645, z = 96 } end, items = function() return { { entry = 6948, guid = "stone" } } end }
+    local r, why = f(...)
+    memory, wb = was_memory or memory, was_wb or wb
+    return r, why
+  end
+  m.as(load, m)
+  return m
+end
+local function obs(m) return { tick = clock, time = clock / 4, map = m.pos.map, x = m.pos.x, y = m.pos.y, z = m.pos.z, race = m.race, moving = false, in_combat = m.combat, dead = m.dead or false, ghost = false } end
+local function round(n)
+  for _ = 1, n do
+    clock = clock + 1
+    for i, m in ipairs(five) do
+      if not m.off then
+      m.held = m.as(m.C.step, obs(m), { rows = rows, key = "dm", leading = i == 1, leader = NAMES[1], names = NAMES, rest = function() return false end,
+        say = function(_, t) m.said[#m.said + 1] = t end,
+        tell = function(to, text) for _, o in ipairs(five) do if o.name == to and not o.off then o.as(o.C.heard, m.name, text, NAMES[1], rows) end end end })
+      end
+    end
+  end
+end
+local function word(i) local c = five[i or 1].memory.crossing return c and c.word end
+local function fresh() clock, five = 1000, {} for i, n in ipairs(NAMES) do five[i] = member(n) end end
+local function begin() local m = five[1] return m.as(m.C.begin, obs(m), "dm", rows.dm, function(_, t) m.said[#m.said + 1] = t end) end
+
+fresh()
+five[1].race = 1
+expect(begin() == false, "an Alliance leader: no ship for this door", "")
+fresh()
+expect(begin() == true and word() == "go", "a Horde leader in Orgrimmar: begun", word())
+round(25)
+expect(word(5) == "go" and five[5].held, "the word reaches all, each to the ship", word(5))
+for i = 1, 4 do five[i].got = "there" end
+round(2000)
+expect(word() == "go" and not five[1].way, "one still on the way: the four wait on the far side, eight minutes and more", word())
+expect(string.find(table.concat(five[1].said, "|"), "waiting for bertok", 1, true), "and the leader says for whom", table.concat(five[1].said, "|"))
+five[5].got = "there"
+round(60)
+local all = true for _, m in ipairs(five) do all = all and m.way ~= nil and m.way.bare ~= nil and m.way.map == 0 end
+expect(word() == "on" and all, "the last one over: all set out undressed", word())
+-- A restart of one in the middle: its way is kept by enemy_ground, the rest here.
+five[3].memory = {} five[3].as(five[3].load, five[3])
+round(30)
+expect(word(3) == "on" and five[3].way ~= nil, "one restarted on the way: still on it", word(3))
+for i = 1, 5 do if i ~= 2 then five[i].ending = "done" five[i].pos = { map = 0, x = -11196, y = 258, z = 31 } end end
+round(100)
+expect(word() == "on" and five[1].held and not five[1].way, "four there, one not: they wait where they dressed", word())
+five[2].ending = "done"
+round(60)
+local out = true for _, m in ipairs(five) do out = out and m.memory.crossing == nil and m.held == false end
+expect(out, "all there: a party on foot again, the tick is its own", tostring(word()) .. " " .. tostring(word(2)))
+expect(begin() == false, "on the far side already: no second ship", "")
+
+fresh() begin() round(25) for _, m in ipairs(five) do m.got = "there" end round(60)
+five[4].ending = "Robe broke"
+round(60)
+for _, m in ipairs(five) do if m.stones == 0 then out = false end end
+local home = true for _, m in ipairs(five) do home = home and m.stones == 1 and m.memory.crossing == nil end
+expect(home, "one whose way ends early: all dress and go home by the stone, once each", five[1].stones .. five[4].stones .. " " .. tostring(word(4)))
+expect(begin() == false, "and the leader does not set out for it again", "")
+
+fresh() begin() round(25)
+five[2].combat = true round(1)
+expect(five[2].held == false, "struck on the way to the ship: the tick is the party's", "")
+five[2].combat, five[2].dead = false, true round(1)
+expect(five[2].held == false, "dead there: the party's too", "")
+
+local row = { across = rows.dm.across, outside = rows.dm.outside }
+five[1].as(five[1].C.fit, { race = 1 }, row)
+expect(row.hearth_out == nil, "the Alliance leaves the Deadmines on foot, as before", "")
+five[1].as(five[1].C.fit, { race = 2 }, row)
+expect(type(row.hearth_out) == "table" and row.hearth_out.above == -1000, "the Horde by the stone", "")
+five[1].memory.crossing = "x"
+expect(pcall(round, 1), "memory.crossing of another shape: no error", "")
+if bad > 0 then error("failed: " .. bad) end
