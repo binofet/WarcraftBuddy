@@ -89,6 +89,23 @@ run(lineage, 2)
 r = lineage.record().record
 expect(r.deaths.player == 1 and r.rivals.Rival == 1, "a player who was hurting us takes the death, and is a rival", r.deaths.player)
 
+-- On a way meant to be died on: apart, and nothing else of the record moves.
+do
+  local cells, dry = 0, r.dry and r.dry.deaths
+  for _, n in pairs(r.died_at) do cells = cells + n end
+  local creature, player, rival = r.deaths.creature, r.deaths.player, r.rivals.Rival
+  memory.enemy_ground = { deaths = 0 }
+  run(lineage, 1, { units = { foe } })
+  run(lineage, 1, { dead = true })
+  run(lineage, 2)
+  memory.enemy_ground = nil
+  r = lineage.record().record
+  local after = 0
+  for _, n in pairs(r.died_at) do after = after + n end
+  expect(r.deaths.meant == 1 and r.deaths.creature == creature and r.deaths.player == player, "a death on a way meant to be died on stands apart", r.deaths.meant)
+  expect(after == cells and r.rivals.Rival == rival and (r.dry and r.dry.deaths) == dry, "it marks no place, no rival and no stretch without gain", after .. " " .. tostring(r.dry and r.dry.deaths))
+end
+
 -- A name the harness learns only after it is first asked (a name query): asked
 -- while the player is hurting us, so it is known by the time we die.
 local asked = {}
