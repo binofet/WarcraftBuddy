@@ -17,6 +17,7 @@ local M = {}
 M.WADE, M.DEEP = 1.5, 30              -- yards of water over a plant: under the first it is waded to, past the second left alone
 local FAR_OUT = 180                   -- yards from the shore (the client swims 200 in one line)
 local CLEAR = 25                      -- yards about the plant without an enemy
+local WEAK = 20                       -- levels under ours at which a creature is none, unless an elite: a Lake Frenzy of 15 kept one of 43 from its plant twice
 local REACH = 4
 local SIGHT, ON = 60, 150             -- yards: a plant that near would show; how far on to the next place
 local HERB = 2045
@@ -99,7 +100,12 @@ end
 
 local function enemy_near(obs, p)
   for _, u in ipairs(obs.units or {}) do
-    if u.hostile == true and not u.dead and u.x and apart(u, p) <= CLEAR then return u end
+    local weak = not u.is_player and type(u.level) == "number" and u.level > 0 and u.level <= (obs.level or 0) - WEAK
+    if weak then
+      local kind = u.entry and wb.creature and wb.creature(u.entry)
+      weak = type(kind) == "table" and kind.rank == 0             -- not known: no
+    end
+    if u.hostile == true and not u.dead and not weak and u.x and apart(u, p) <= CLEAR then return u end
   end
 end
 

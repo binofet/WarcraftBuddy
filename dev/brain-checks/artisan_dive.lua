@@ -33,6 +33,7 @@ local function world(o)
     breath = function() if w.z < -2 then return w.shown or w.breath, w.full end end,
     use_object = function() w.opened = w.tick w.picks = w.picks + 1 return true, 1 end,
     xp = function() return 0, 1000 end,
+    creature = function() return not w.unlisted and { rank = w.elite and 1 or 0 } or nil end,
   }, { __index = function() return none end })
   inc["world/travel"] = { distance = function(ob, p) return math.sqrt((ob.x - p.x) ^ 2 + (ob.y - p.y) ^ 2) end,
     to = function(ob, p, within) if math.abs(ob.x - p.x) <= (within or 4) then return "there" end if w.no_way then return "stuck" end wb.move_to(p.x, p.y, p.z) return "going" end }
@@ -44,7 +45,7 @@ local function obs()
   local objects, units = {}, {}
   local d = math.sqrt((w.x - w.plant.x) ^ 2 + (w.y - w.plant.y) ^ 2 + (w.z - w.plant.z) ^ 2)
   if w.up and d < 90 then objects[1] = { guid = "f1100000000000aa", name = "Stranglekelp", ready = true, x = w.plant.x, y = w.plant.y, z = w.plant.z, distance = d } end
-  if w.enemy then units[1] = { guid = "murloc", hostile = true, x = w.enemy, y = 0, z = -5, distance = 20 } end
+  if w.enemy then units[1] = { guid = "murloc", hostile = true, level = w.enemy_level, entry = 7, is_player = w.player, x = w.enemy, y = 0, z = -5, distance = 20 } end
   local loot
   if w.opened and not w.stubborn then
     loot = w.tick - w.opened < 12 and { stage = "taking" } or w.tick - w.opened < 16 and { stage = "done", taken = 2, left = 0 } or nil
@@ -89,6 +90,16 @@ expect(w.deepest > -1, "forty yards down: left alone", w.deepest)
 world({ enemy = 45 })
 run(500)
 expect(w.deepest > -3 and w.picks == 0 and said("an enemy by it"), "an enemy by the plant: not down", w.deepest .. " " .. log())
+
+world({ enemy = 45, enemy_level = 16 })
+run(500)
+expect(w.picks == 1, "a creature 27 levels under ours is none", log())
+for _, o in ipairs({ { enemy_level = 24 }, { enemy_level = 16, elite = true }, { enemy_level = 16, player = true }, { enemy_level = -1 }, { enemy_level = 16, unlisted = true } }) do
+  o.enemy = 45
+  world(o)
+  run(400)
+  expect(w.deepest > -3 and w.picks == 0, "but one nearer our level, an elite, a player and one not known are", w.deepest)
+end
 
 world()
 run(500, function(o) o.in_combat = w.x > 0 if not artisan.air(o) then artisan.step(o, {}, 1500) end end)
