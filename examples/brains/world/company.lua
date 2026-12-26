@@ -71,7 +71,7 @@ M.OPEN = {
   -- inn, 1,000 yd from the mine. `guest`: this role may come without the quest;
   -- of 22 priests who held it none was 20 (25 Dec). One who holds it goes first.
   [2040] = { dungeon = "dm", name = "the Deadmines", side = "alliance", low = 20, high = 26, players = 5, guest = "healer",
-             slots = 4, reach = 8000, gather = 9600, silent = 3600,
+             reach = 8000, gather = 9600, silent = 3600,
              at = { map = 0, x = -11208.3, y = 1672.5, z = 24.7 }, meet = { map = 0, x = -10653, y = 1167, z = 35 },
              -- From the east of Elwynn the short way cuts through Duskwood, ground of 28 to 32, and is
              -- refused; by Goldshire it is 340 yd longer and clear.
@@ -175,15 +175,60 @@ function M.keeps(obs, id)
   return false
 end
 
--- Fit for a dungeon: room in the bags, water, and a tank with Taunt and a shield. Else why not.
+-- Shields a trader always has, the best first: { item, level it asks, copper }. From the
+-- published vendor and item tables; those in limited stock are left out.
+local SHIELDS = { { 2446, 22, 6182 }, { 17192, 19, 4820 }, { 2445, 17, 3433 }, { 17188, 14, 2447 }, { 1202, 12, 1839 }, { 17187, 9, 1161 },
+                  { 1201, 5, 473 }, { 2376, 5, 448 }, { 17185, 3, 260 }, { 17186, 3, 260 }, { 1200, 1, 82 }, { 2129, 1, 77 },
+                  { 17183, 1, 36 }, { 17184, 1, 36 } }
+
+-- The nearest trader with a shield we can wear and pay, and there the best of those. One who
+-- failed us is not asked again before our next level (c.no_shield).
+local function shield_shop(obs, c)
+  local best
+  local not_there = type(c.no_shield) == "table" and c.no_shield or {}
+  for _, s in ipairs(SHIELDS) do
+    if s[2] <= obs.level and s[3] <= (obs.money or 0) then
+      for _, r in ipairs(wb.sellers and wb.sellers(s[1]) or {}) do
+        local d = r.x and not_there[r.entry] ~= obs.level and flat(obs, r)
+        if d and (not best or d < best.d - 1) then best = { item = s[1], price = s[3], entry = r.entry, map = obs.map, x = r.x, y = r.y, z = r.z, d = d } end
+      end
+    end
+  end
+  return best
+end
+
+-- Anything the trader at the door would take.
+local function to_sell(obs)
+  local junk = include("errands").junk
+  local keep = include("quest").keep(obs)
+  for _, item in ipairs(obs.items or {}) do if junk(obs, item, keep) then return true end end
+  return false
+end
+
+-- Fit for a dungeon: room in the bags or something to sell at the door, water, and a tank with
+-- Taunt and a shield. Else why not. How many places are free is no reason: 54 of the first
+-- 72 refused for the Wailing Caverns had 1 to 5, and 22 to 34 things to sell (26 Dec).
 local function unfit(obs, w)
-  if w.slots and (obs.free_slots or 0) < w.slots then return "bags" end
+  if ((obs.free_slots or 0) < 1 or memory.bags_full) and not to_sell(obs) then return "bags" end
   if DRINKS[obs.class] and include("water").stock(obs) < 5 then return "water" end
   if obs.class ~= 1 then return nil end
-  local taunt, shield = false, false
+  local c = store()
+  local taunt, shield = false, nil
   for _, s in ipairs(wb.spellbook and wb.spellbook() or {}) do taunt = taunt or s.id == 355 end
-  for _, item in ipairs(wb.items and wb.items() or obs.items or {}) do shield = shield or item.inventory_type == 14 end
-  return not taunt and "no Taunt" or not shield and "no shield" or nil
+  for _, item in ipairs(wb.items and wb.items() or obs.items or {}) do
+    if item.inventory_type == 14 and (not shield or item.worn) then shield = item.entry end
+  end
+  c.shield = shield                                  -- not for sale (quest.lua, keep)
+  if not taunt then return "no Taunt" end
+  if shield then return nil end
+  if type(c.shop) ~= "table" then
+    c.shop = shield_shop(obs, c)
+    if c.shop then
+      wb.log(string.format("company: a shield for %s: to %s, %.0f yd, for %d of our %d", w.name,
+                           wb.creature_name and wb.creature_name(c.shop.entry) or c.shop.entry, c.shop.d, c.shop.price, obs.money or 0))
+    end
+  end
+  return "no shield"
 end
 local function guest(w, obs) return w.guest ~= nil and part(w, obs.class) == w.guest end
 
@@ -199,7 +244,7 @@ local function free(obs, id)
   local life, quests, errands = memory.life or {}, memory.quest or {}, memory.errands or {}
   if life.ride or life.landed or life.leave or life.leaving or quests.trip or errands.broken or errands.ragged or (memory.travel and memory.travel.sail) then return false end
   if type(memory.mount) == "table" and memory.mount.trip then return false end
-  if (obs.free_slots or 0) < 1 or memory.bags_full then return false end
+  if not w.dungeon and ((obs.free_slots or 0) < 1 or memory.bags_full) then return false end
   for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end       -- Resurrection Sickness
   if w.journey and include("abroad").taken(obs, w.dungeon) then return false end
   local rest = store().rest
@@ -686,6 +731,7 @@ local look
 function M.look(obs)
   if not (wb.post and wb.posters and wb.posted and wb.tell) or type(obs.time) ~= "number" then return end
   if recall(obs, store()) then return end
+  if type(store().shop) == "table" and (obs.dead or obs.ghost) then store().shop.died = true end
   -- Waiting for the others is not standing about with nowhere to go (life.lua: ten minutes of that and it
   -- takes the hearthstone). Deldan and Melbel, tank and healer, had waited a quarter of an hour at the inn
   -- and were gone the moment their run began (25 Dec, 18:36:50).
@@ -875,9 +921,75 @@ local function sold_off(obs, co)
   return false
 end
 
+-- A tank without a shield, on its way to buy one (unfit). True while at it. Died on the way,
+-- no way there, or not to be had: that trader is off for this level.
+local function shopping(obs, walk)
+  local c = store()
+  local s = c.shop
+  if type(s) ~= "table" then return false end
+  local function ends(why)
+    c.shop, c.look_at = nil, nil
+    if why then
+      if type(c.no_shield) ~= "table" then c.no_shield = {} end
+      c.no_shield[s.entry] = obs.level
+      wb.log("company: no shield from there: " .. why)
+    end
+    return false
+  end
+  if s.map ~= obs.map then return ends() end
+  if s.died then return ends("we died on the way") end
+  if obs.dead or obs.ghost or obs.in_combat then return false end
+  for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end       -- Resurrection Sickness
+  for _, item in ipairs(wb.items and wb.items() or obs.items or {}) do
+    if item.inventory_type == 14 then
+      c.shield = item.entry
+      wb.log("company: we have a shield")
+      return ends()
+    end
+  end
+  local unit
+  for _, u in ipairs(obs.units or {}) do if u.entry == s.entry and not u.dead then unit = u break end end
+  if not unit or unit.distance > 4.5 then
+    local how = walk(obs, unit or s, unit and 4 or 6)
+    if how == "stuck" then return ends("no way there") end
+    if how == "there" and not unit then return ends("nobody there") end
+    if how == "there" then wb.approach(unit.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  if s.bought then                                   -- ten seconds for the bags to show it, as trades.lua waits
+    if obs.tick - s.bought > 40 or obs.tick < s.bought then return ends("it did not come") end
+    return true
+  end
+  if (obs.free_slots or 0) < 1 then
+    if include("errands").sell(obs, include("quest").keep(obs), 20) then return true end
+    return ends("no room for it")
+  end
+  local list = wb.vendor_items()
+  if not list or list.npc ~= unit.guid then
+    -- Asked again after a quarter minute, three times, as trades.lua asks.
+    if not s.asked or obs.tick - s.asked > 60 or obs.tick < s.asked then
+      s.asked, s.asks = obs.tick, (s.asks or 0) + 1
+      if s.asks > 3 then return ends("the trader shows no wares") end
+      wb.vendor(unit.guid)
+    end
+    return true
+  end
+  for _, item in ipairs(list.items) do
+    if item.entry == s.item and (item.price or 0) <= obs.money then
+      wb.log(string.format("company: buying a shield for %d", item.price or 0))
+      s.bought = obs.tick
+      wb.buy(s.item, 1)
+      return true
+    end
+  end
+  return ends("not sold, or too dear")
+end
+
 function M.go(obs, walk)
   local co = mine()
-  if not co or obs.dead or obs.ghost or co.phase == "call" then return false end
+  if not co then return shopping(obs, walk) end
+  if obs.dead or obs.ghost or co.phase == "call" then return false end
   local w = M.OPEN[co.quest]
   local at = meet(w, obs)
   local function to(place, within)

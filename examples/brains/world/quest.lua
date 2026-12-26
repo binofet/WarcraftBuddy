@@ -317,6 +317,9 @@ function M.keep(obs)
     local facts = class.item(item.entry)
     if facts and facts.class == 12 then keep[item.entry] = true end   -- quest items
   end
+  -- A warrior's one shield, for a dungeon (company.lua): with a two-hander in hand it betters nothing.
+  local company = memory.company
+  if type(company) == "table" and company.shield then keep[company.shield] = true end
   return keep
 end
 

@@ -35,7 +35,7 @@ local function add(name, class, level, x, y, more)
     leave_party = function() leave(c) end,
     kept = function() return copy(c.file or {}) end, keep = function(k) c.file, c.writes = copy(k), (c.writes or 0) + 1 end }
   c.mail = {}
-  c.inc.errands = { sell = function(o, _, reach) return c.sell ~= nil and c.sell(o, reach) or false end }
+  c.inc.errands = { sell = function(o, _, reach) return c.sell ~= nil and c.sell(o, reach) or false end, junk = function(_, i) return i.junk == true end }
   c.inc.quest = { keep = function() return {} end }
   for k, v in pairs(more or {}) do c[k] = v end
   all[string.lower(name)] = c
@@ -46,7 +46,7 @@ local function world() all, order, boards, foes, t, clock = {}, {}, {}, {}, 1000
 local function foe(entry, x, y, health, level) foes[#foes + 1] = { guid = "f" .. #foes + 1, entry = entry, x = x, y = y, z = 303, health = health, max_health = health, level = level, hostile = true, unit_flags = 0 } return foes[#foes] end
 local function look(c)
   local o = { tick = t - (c.t0 or 0), time = clock, map = c.map or 0, x = c.x, y = c.y, z = c.z, level = c.level, class = c.class, race = c.race or 1, guid = c.guid, health = c.health, max_health = 100, power_type = 1,
-              dead = c.dead or false, ghost = false, in_combat = false, free_slots = c.free or 5, auras = {}, moving = c.to ~= nil, party = {}, units = {}, quests = {} }
+              dead = c.dead or false, ghost = false, in_combat = false, free_slots = c.free or 5, items = c.bags or {}, money = c.money or 0, auras = {}, moving = c.to ~= nil, party = {}, units = {}, quests = {} }
   if c.holds and o.tick > (c.log_at or -1) then o.quests[1] = { id = c.quest or 256, complete = c.done or false } end
   for _, m in ipairs(c.group or {}) do
     if m ~= c then
@@ -339,6 +339,42 @@ cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[4].d
 expect(#runs == 0, "one whose quest is finished has no need to go in", runs[1])
 cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[3].free = 1 end)
 expect(#runs == 5, "one place free: no reason to stay behind there", #runs)
+cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[3].free, l[3].bags = 0, { { entry = 7, junk = true } } end)
+expect(#runs == 5, "no place free, but something to sell: goes", #runs)
+cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[3].free, l[3].bags = 0, { { entry = 7 } } end)
+expect(#runs == 0, "no place free and nothing to sell: stays", #runs)
+-- The warrior without a shield: bought at the nearest trader, the best it can pay; then they go.
+local function shop(money, change)
+  local w
+  local got = cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l)
+    w = l[2]
+    w.noshield, w.money, w.asked, w.buys = true, money, {}, {}
+    w.wb.sellers = function(item)
+      if item == 2445 then return { { entry = 90, x = CROSS[1] + 200, y = CROSS[2], z = 303 } } end
+      if item == 2446 or item == 1202 then return { { entry = 91, x = CROSS[1] + 900, y = CROSS[2], z = 303 } } end
+      return {}
+    end
+    w.wb.approach = function() end
+    w.wb.vendor = function(g) w.asked[#w.asked + 1] = g end
+    w.wb.vendor_items = function() return #w.asked > 0 and { npc = w.asked[#w.asked], items = { { entry = 2445, price = 3433 }, { entry = 2446, price = 6182 } } } or nil end
+    w.wb.buy = function(item) w.buys[#w.buys + 1] = item w.noshield = false end
+    foes[#foes + 1] = { guid = "smith", entry = 90, x = CROSS[1] + 200, y = CROSS[2], z = 303, health = 100, max_health = 100, level = 30 }
+    if change then change(w) end
+  end)
+  return w, got
+end
+local w = shop(9000)
+expect(#w.buys == 1 and w.buys[1] == 2445, "a shield from the nearest trader, once", table.concat(w.buys, " ") .. " " .. say(w))
+expect(#runs == 5, "and then the five go", #runs .. " " .. say(w))
+expect(w.memory.company.shield == 1, "the shield in the bags is known, so that it is not sold", w.memory.company.shield)
+w = shop(100)
+expect(#w.buys == 0 and #runs == 0, "too poor for one: refused as before", say(w))
+w = shop(9000, function(w) w.wall = function(p) return math.abs(p.x - CROSS[1] - 200) < 1 end end)
+expect(#w.buys == 0 and w.memory.company.no_shield and w.memory.company.no_shield[90] == 21, "no way to that trader: not asked again at this level", say(w))
+w = shop(9000, function(w) w.wb.buy = function(i) w.buys[#w.buys + 1] = i end end)
+expect(#w.buys == 1 and w.memory.company.no_shield[90] == 21, "bought and not come: once, not again and again", #w.buys)
+w = shop(9000, function(w) w.memory.company = { shop = { entry = 90, item = 2445, map = 1, x = CROSS[1] + 200, y = CROSS[2], z = 303, died = true } } end)
+expect(#w.buys == 0 and w.memory.company.no_shield[90] == 21, "died on the way: that trader is off", say(w))
 l = cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[4].y = CROSS[2] + 9000 end)
 do
   local asked = false
