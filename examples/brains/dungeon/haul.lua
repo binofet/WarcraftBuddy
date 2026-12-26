@@ -75,4 +75,48 @@ function M.keep_alive(obs, foes, press, known, say)
   end
 end
 
+-- A volley. (The Alliance 61s in the Blood Furnace, 2026-12-25 17:24:52, by
+-- the film: seven Hellfire Imps and a warlock, their fireballs landing
+-- together; from 96% to 38% in three seconds, 22% three seconds on, dead with
+-- the next one. The tank's own rule presses Shield Wall under 20%, a line he
+-- crossed only by dying; Last Stand he has not learned.) So the fall is
+-- measured and not only what is left: with three or more on him, a third of
+-- his health gone in three seconds and under 60% of it left, one of what he
+-- keeps, wherever he stands.
+local SPAN = 12        -- ticks: three seconds
+local FALL = 0.35      -- of his health, lost in that time
+local UNDER = 0.6      -- of his health: above it he has time
+local FEW = 3          -- on him: fewer are the healer's work
+
+function M.volley(obs, foes, press, known, say)
+  local log = memory.volley
+  if type(log) ~= "table" then log = {} memory.volley = log end
+  local now, most, kept = share(obs), 0, {}
+  for _, h in ipairs(log) do
+    if type(h) == "table" and type(h.tick) == "number" and type(h.hp) == "number" and h.tick < obs.tick and obs.tick - h.tick <= SPAN then
+      kept[#kept + 1] = h
+      most = math.max(most, h.hp)
+    end
+  end
+  kept[#kept + 1] = { tick = obs.tick, hp = now }
+  memory.volley = kept
+  if now >= UNDER or most - now < FALL or type(obs.guid) ~= "string" then return false end
+  local n = 0
+  for _, u in ipairs(foes or {}) do
+    if not u.dead and type(u.target) == "string" and string.lower(u.target) == string.lower(obs.guid) then n = n + 1 end
+  end
+  if n < FEW then return false end
+  local last = memory.haul_kept
+  if type(last) == "number" and obs.tick >= last and obs.tick - last < 20 then return false end
+  for _, name in ipairs(KEPT) do
+    local id = known(name)
+    if id and wb.cooldown(id) == 0 and press(obs, name) then
+      memory.haul_kept = obs.tick
+      say(obs, string.format("falling fast, %.0f%% to %.0f%% in three seconds with %d on us: %s", 100 * most, 100 * now, n, name))
+      return true
+    end
+  end
+  return false
+end
+
 return M

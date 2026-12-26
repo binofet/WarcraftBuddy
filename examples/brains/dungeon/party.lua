@@ -3990,6 +3990,7 @@ function lead_fight(obs, foes)
     end
   end
   local r = memory.run
+  if include("haul").volley(obs, foes, camp.press, camp.known, say) then return end
   -- The healer is dry: what the tank keeps for the worst, one at a time.
   if memory.oom_at and (memory.now or 0) - memory.oom_at < 20 then
     include("events").out("healer_dry", obs.time, { who = include("events").name(memory.oom_who) })
