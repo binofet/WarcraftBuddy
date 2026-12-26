@@ -27,7 +27,7 @@ expect(writes == 0, "nothing closed: nothing written", writes)
 quest.contest(obs(100100), HOME.x, HOME.y, 1500, 14400)
 quest.contest(obs(100100), -6, -942, 1000, 14400)
 memory.life = { leave = { from = "Innkeeper Anderson", map = 0, level = 39, till = 114500, there = true, theirs = 114500, tries = 1,
-                          to = { name = "Innkeeper Thulfram", entry = 7744, faction = 694, map = 0, x = 400, y = -2100, z = 120, from = 38, to = 50 } },
+                          to = { name = "Innkeeper Thulfram", entry = 7744, faction = 694, map = 0, x = 400, y = -2100, z = 120, from = 38, to = 50, via = { x = 410, y = -2000, z = 118 } } },
                 hubs = { ["Innkeeper Anderson"] = 114500 }, left_towns = { ["Innkeeper Anderson"] = 100100 } }
 memory.resident.shut = { [math.floor(obs(100100).time / 600)] = 7, [math.floor(obs(100100).time / 600) - 30] = 9 }
 run(100101, 100160)
@@ -52,7 +52,8 @@ expect(quest.contested(obs(2), HOME) and quest.contested(obs(2), { x = -6, y = -
 local L = memory.life.leave
 expect(L and L.from == "Innkeeper Anderson" and math.abs(L.till - 9600) <= 8, "the leave has its forty minutes left", L and L.till)
 expect(L and L.there == true and L.to.name == "Innkeeper Thulfram" and L.to.x == 400 and L.theirs == L.till, "and where it went")
-expect(math.abs((memory.life.hubs["Innkeeper Anderson"] or 0) - 9600) <= 8 and memory.life.left_towns["Innkeeper Anderson"] == 0, "the town still tired and left")
+expect(L and type(L.to.via) == "table" and L.to.via.y == -2000, "with the point that town is entered by")
+expect(math.abs((memory.life.hubs["Innkeeper Anderson"] or 0) - 9600) <= 8 and math.abs(memory.life.left_towns["Innkeeper Anderson"] + 4800) <= 8, "the town still tired, and left twenty minutes ago")
 local minutes = 0
 for _, n in pairs(memory.resident.shut) do minutes = minutes + n end
 expect(minutes == 7, "the minutes closed of the last three hours, no older ones", minutes)

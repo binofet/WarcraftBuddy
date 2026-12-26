@@ -12,7 +12,7 @@ local M = {}
 local HOUR, EVERY = 3600, 1200        -- seconds a closing lasts at most; ticks between two writes for the counts alone
 local MOST = 8                        -- grounds kept: the newest
 local SHUT_WINDOW = 10800             -- seconds: resident.lua's count of closed minutes
-local TOWN = { "name", "entry", "faction", "map", "x", "y", "z", "from", "to" }
+local TOWN = { "name", "entry", "faction", "map", "x", "y", "z", "from", "to", "via" }      -- via: the point a town is entered by (life.lua, to_town)
 
 local function num(v) return type(v) == "number" end
 
@@ -97,10 +97,10 @@ local function put_back(obs, c)
     end
   end
   for name, at in pairs(type(c.left) == "table" and c.left or {}) do
-    -- (Ticks begin at nought: what was left before counts from the first, so it comes last a little longer.)
+    -- (Ticks begin at nought, so one left before the restart has a tick below it.)
     if num(at) and at <= obs.time and obs.time - at < 14400 then
       life.left_towns = type(life.left_towns) == "table" and life.left_towns or {}
-      life.left_towns[name] = life.left_towns[name] or math.max(0, obs.tick - math.floor((obs.time - at) * 4))
+      life.left_towns[name] = life.left_towns[name] or obs.tick - math.floor((obs.time - at) * 4)
     end
   end
   memory.resident = type(memory.resident) == "table" and memory.resident or {}
