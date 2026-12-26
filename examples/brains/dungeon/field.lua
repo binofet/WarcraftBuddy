@@ -210,13 +210,95 @@ end
 -- health, "waiting: degmir out of mana" beside him, and the five dead in
 -- eight seconds; the tank's last words "foes: none".)
 local NOBODY = { ["0000000000000000"] = true, ["0"] = true, [""] = true }
+-- A creature turned on one of ours that cannot come to them, nor they to it:
+-- the server has us out of combat, nobody loses health and nor does it. That
+-- is no fight, and what is ours to do is walk on. When we do, it either comes
+-- where it can be fought or is left behind. (Blackfathom, Guxdan's five,
+-- 2026-12-26 10:02 to 10:30: a Myrmidon four yards off on a scrap of the
+-- walking map joined to nothing. "stalled: fight" twenty-eight times, ten
+-- stops given up for it without a step taken; all five led a few yards aside,
+-- it was struck within three seconds and dead in thirty.)
+-- How long: longer than any real fight stood still. In 2,044 fights of forty
+-- whole recordings (24 to 26 December) the longest stretch in which neither
+-- side lost health, with blows before and after it, was 21.3 seconds (a
+-- Death's Head Adept, Razorfen Kraul, 25 December 10:37). Four stood longer,
+-- 28 to 172 seconds, each with one that shoots standing off where neither side
+-- reached the other. The moment any of ours is struck or in combat, or it
+-- loses health, it counts again.
+local STOOD = 88     -- ticks: twenty-two seconds
+-- Our own doing is no wound: Bloodrage takes 53 health once a minute, and
+-- Guxdan pressed it all those 28 minutes; Life Tap turns health into mana.
+local RAGE = { [2687] = true, [29131] = true }
+local function own_cost(guid, unit, before, power)
+  if type(power) == "number" and type(before) == "number" and power > before and unit and unit.class == 9 then return true end
+  for _, a in ipairs((rawget(wb, "auras") and wb.auras(guid)) or {}) do if type(a) == "table" and RAGE[a.spell] then return true end end
+  return false
+end
+-- Whether one of ours was struck since the last look. Where the client tells
+-- the blows (wb.blows, from 26 December 10:15 on), they say it; else a loss of
+-- health that is not our own doing.
+local function struck(obs, v)
+  local health, power, unit = {}, {}, {}
+  for _, m in ipairs(obs.party or {}) do if m.guid then health[m.guid], power[m.guid] = m.health, m.power end end
+  if obs.guid then health[obs.guid], power[obs.guid] = obs.health, obs.power unit[obs.guid] = obs end
+  for _, u in ipairs(obs.units or {}) do if u.is_player then unit[u.guid] = u end end
+  local hit = false
+  local blows = rawget(wb, "blows") and wb.blows(1)
+  if type(blows) == "table" then
+    for _, b in ipairs(blows) do if b.kind ~= "heal" and health[b.to] ~= nil and health[b.by] == nil then hit = true end end
+  else
+    for guid, h in pairs(health) do
+      local before = type(v.health) == "table" and v.health[guid]
+      if type(h) == "number" and type(before) == "number" and h < before and
+         not own_cost(guid, unit[guid], type(v.power) == "table" and v.power[guid], power[guid]) then hit = true end
+    end
+  end
+  v.power = power
+  return hit, health
+end
+-- Whether a creature is set aside; asked once a tick.
+local function set_aside(obs)
+  local v = memory.no_fight
+  if type(v) ~= "table" or type(v.foes) ~= "table" or type(v.tick) ~= "number" or obs.tick < v.tick or obs.tick - v.tick > 40 then
+    v = { foes = {} } memory.no_fight = v
+  end
+  if v.tick == obs.tick then return v.foes end
+  v.tick = obs.tick
+  local hit, health = struck(obs, v)
+  local hurt = obs.in_combat or hit
+  v.health = health
+  if hurt then v.foes = {} return v.foes end
+  local seen = {}
+  for _, unit in ipairs(obs.units) do
+    if not unit.is_player and unit.target and health[unit.target] ~= nil then
+      seen[unit.guid] = true
+      local f = v.foes[unit.guid]
+      if type(f) ~= "table" or type(f.since) ~= "number" or type(unit.health) ~= "number" or type(f.health) ~= "number" or unit.health < f.health then
+        v.foes[unit.guid] = { since = obs.tick, health = unit.health }
+      else
+        f.health = unit.health
+        if not f.out and obs.tick - f.since >= STOOD then
+          f.out = true
+          wb.log(string.format("DG %.1f no fight: %s, %.0f yards off, %.0f s with nobody struck and us out of combat: it cannot come to us, we go on",
+                               obs.time, unit.name or tostring(unit.entry), unit.distance or 0, STOOD / 4))
+        end
+      end
+    end
+  end
+  for guid in pairs(v.foes) do if not seen[guid] then v.foes[guid] = nil end end
+  return v.foes
+end
+
 function M.engaged(obs, ours)
   local list = {}
+  local aside = set_aside(obs)
   local was = memory.was_on
   if type(was) ~= "table" then was = {} memory.was_on = was end
   for _, unit in ipairs(obs.units) do
     if living(unit) and not ours[unit.guid] and (unit.hostile or flag(unit.unit_flags, 0x80000)) then
-      if unit.target and ours[unit.target] then
+      if type(aside[unit.guid]) == "table" and aside[unit.guid].out then
+        was[unit.guid] = nil
+      elseif unit.target and ours[unit.target] then
         was[unit.guid] = obs.time
         list[#list + 1] = unit
       elseif (unit.target == nil or NOBODY[unit.target]) and flag(unit.unit_flags, 0x80000) then
