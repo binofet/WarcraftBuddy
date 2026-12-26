@@ -63,7 +63,7 @@ local function setup(x, y, z, over)
     end }, { __index = function() return function() end end })
   travel, lifts = include("travel"), include("lifts")
 end
-local function obs() return { guid = "0x00f1", map = 1, x = W.x, y = W.y, z = W.z, tick = W.t, level = 31, race = 6, money = 0, units = {}, objects = {}, items = {}, auras = {}, errands = {},
+local function obs() return { guid = "0x00f1", map = 1, x = W.x, y = W.y, z = W.z, tick = W.t, level = 31, race = 6, money = 0, units = {}, objects = {}, quests = {}, party = {}, presses = {}, items = {}, auras = {}, errands = {},
   moving = W.goal ~= nil, move_remaining = 100, health = 100, max_health = 100 } end
 local function run(goal, n)
   for i = 1, n do
@@ -103,6 +103,36 @@ W.t = W.t + 7300
 expect(run(TOP, 1500) == "there" and W.boards == 5, "half an hour on: up again", W.boards)
 memory.travel.lifts.ups = "odd"
 expect(pcall(run, FOOT, 1500) and pcall(run, TOP, 1500), "an odd value for it in memory: no fault")
+-- Standing for a lift is not being stuck (quest.lua asks). It begins as one is about to leave.
+setup(-1000, -100, 69.7)
+W.t = 1060
+local stood, waited, walked = 0, 0, 0
+local quest = include("quest")
+memory.quest = nil
+quest.contest(obs(), 0, 0, 0, 0)
+memory.quest.spots = { [77] = { level = 31 } }
+local graze_said = 0
+wb.spawns = function() return { { x = -1197, y = 29, z = 141 }, { x = -1120, y = 60, z = 141 } } end
+for _ = 1, 400 do
+  W.t = W.t + 1
+  if W.on then W.z = car(W.on, W.t) end
+  local o = obs()
+  if not lifts.aboard(o) then
+    if not quest.graze(o, function(ob, p) return travel.to(ob, p, 25) end) then break end
+    if lifts.waits(o) then waited = waited + 1 elseif W.goal then walked = walked + 1 end
+  end
+  if W.goal and not W.on then
+    local dx, dy = W.goal[1] - W.x, W.goal[2] - W.y
+    local d = math.sqrt(dx * dx + dy * dy)
+    if d < 2 then W.x, W.y, W.goal = W.goal[1], W.goal[2], nil else W.x, W.y = W.x + dx / d * 1.8, W.y + dy / d * 1.8 end
+  end
+  if up(W.z) then break end
+end
+for _, l in ipairs(said) do if l:find("creatures of our level", 1, true) then graze_said = graze_said + 1 end end
+expect(up(W.z) and waited > 12 and walked > 0, "a hunting ground above: walked to the lift, waited and rode", waited .. " " .. walked .. " " .. tostring(W.z))
+expect(graze_said == 1, "and the ground kept while waiting", graze_said)
+W.t = W.t + 50
+expect(not lifts.waits(obs()), "no longer said once it is over")
 setup(-1000, -100, 69.7, { slow = true })
 expect(run(TOP, 1800) == "there" and W.boards == 1, "routes that answer a tick later: the same", said[#said])
 setup(-1000, -100, 69.7)
