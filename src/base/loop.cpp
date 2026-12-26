@@ -97,9 +97,14 @@ void Loop::run_timers() {
     auto node = timers_.extract(timers_.begin());
     Timer timer = std::move(node.mapped());
     if (timer.repeat_ms) {
-      // Re-arm before running so the callback can cancel its own timer.
-      timer_index_[timer.id] =
-          timers_.emplace(cutoff + timer.repeat_ms, Timer{timer.id, timer.repeat_ms, timer.fn});
+      // Re-arm before running so the callback can cancel its own timer. The next
+      // deadline counts from this one, not from now: counted from now, all timers
+      // that ever ran in one pass shared every later deadline, and the fifty
+      // characters of a program came to think in one burst of 130 ms that kept
+      // their movement reports waiting (25 Dec 2026). Missed turns are skipped.
+      uint64_t due = node.key() + timer.repeat_ms;
+      if (due <= cutoff) due += (cutoff - due) / timer.repeat_ms * timer.repeat_ms + timer.repeat_ms;
+      timer_index_[timer.id] = timers_.emplace(due, Timer{timer.id, timer.repeat_ms, timer.fn});
     } else {
       timer_index_.erase(timer.id);
     }

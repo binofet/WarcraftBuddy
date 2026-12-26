@@ -283,6 +283,32 @@ static void test_loop_and_resolver() {
   CHECK(!closed_reason.empty() && !stream.is_open());
 }
 
+// Repeating timers keep their own phase, also when one long callback makes
+// several due at once; a turn missed altogether is not made up for.
+static void test_repeating_timers_stay_apart() {
+  Loop loop;
+  std::vector<uint64_t> a, b;
+  bool slept = false;
+  uint64_t start = Loop::clock_ms();
+  loop.after(20, [&] {
+    a.push_back(Loop::clock_ms() - start);
+    if (!slept) slept = true, usleep(130 * 1000);   // Both come due meanwhile, twice over.
+  }, 60);
+  loop.after(50, [&] { b.push_back(Loop::clock_ms() - start); }, 60);
+  loop.after(600, [&] { loop.stop(); });
+  loop.run();
+  CHECK(a.size() >= 7 && a.size() <= 10 && b.size() >= 7 && b.size() <= 10);
+  // 30 ms apart in every later round: at least half of that on a busy machine, most of the time.
+  int apart = 0, rounds = 0;
+  for (uint64_t x : a) {
+    if (x < 200) continue;
+    uint64_t nearest = 1000;
+    for (uint64_t y : b) nearest = std::min(nearest, x > y ? x - y : y - x);
+    ++rounds, apart += nearest >= 15;
+  }
+  CHECK(rounds >= 4 && apart * 2 > rounds);
+}
+
 // A flight that begins while we walk: ending our walk states our position, and
 // that statement empties the world's copy of the path the server gave us (as
 // World::apply_self_move does). The carry must still follow the path.
@@ -3407,6 +3433,7 @@ int main() {
   test_bus();
   test_world();
   test_loop_and_resolver();
+  test_repeating_timers_stay_apart();
   test_carry_while_walking();
   test_mover();
   test_caster();
