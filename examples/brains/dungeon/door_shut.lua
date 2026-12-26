@@ -7,16 +7,37 @@
 -- The server's sight counts doors, our map's does not. So: refused for want of
 -- sight, and by the map nobody we could have meant is hidden: a shut door it
 -- is, the nearest. Opened, by whoever it hinders.
+-- Only a door we have seen open, and one no farther off than the refused spell
+-- reaches: what hides the one it was meant for is nearer than that. (The
+-- Deadmines, 2026-12-26 07:43 to 10:55: other things hide too, and the nearest
+-- shut door was a Heavy Door 51 to 80 yards on. Forty-five times one of ours
+-- set out for one more than thirty yards off, out of the fight and through
+-- the miners; nineteen were dead within a minute, most in ten to twenty
+-- seconds. Desfay, 10:55:21.)
 local camp = include("camp")
 local M = {}
 
 local DOOR, NO_SIGHT = 0, 47
 
+-- How far the spell reaches that was refused for want of sight; nil: none was.
 local function refused(obs)
+  local reach
   for _, p in ipairs(obs.presses or {}) do
-    if p.stage == "failed" and p.reason == NO_SIGHT and p.age and p.age < 1 then return true end
+    if p.stage == "failed" and p.reason == NO_SIGHT and p.age and p.age < 1 then
+      local f = p.spell and wb.spell(p.spell)
+      reach = math.max(reach or 0, type(f) == "table" and type(f.range) == "number" and f.range or 0)
+    end
   end
-  return false
+  return reach
+end
+
+-- The doors we have seen standing open, by guid. Every tick inside.
+local function look(obs)
+  if type(memory.stood_open) ~= "table" then memory.stood_open = {} end
+  for _, o in ipairs(obs.objects or {}) do
+    if o.type == DOOR and not o.ready and o.guid then memory.stood_open[o.guid] = true end
+  end
+  return memory.stood_open
 end
 
 -- By the map, is one hidden whom the press may have been for? A hurt or dead
@@ -34,12 +55,14 @@ end
 -- True while we are at it.
 function M.step(obs, say)
   if not rawget(wb, "sight") or obs.dead or obs.ghost then return false end
+  local stood = look(obs)
   local d = memory.leaf
   if type(d) ~= "table" or type(d.guid) ~= "string" then
-    if not refused(obs) or hidden(obs) then return false end
+    local reach = refused(obs)
+    if not reach or hidden(obs) then return false end
     local best
     for _, o in ipairs(obs.objects or {}) do
-      if o.type == DOOR and o.ready and (not best or o.distance < best.distance) then best = o end
+      if o.type == DOOR and o.ready and stood[o.guid] and o.distance <= reach and (not best or o.distance < best.distance) then best = o end
     end
     if not best or not camp.may_use(obs, best) then return false end
     d = { guid = best.guid, tries = 0 }

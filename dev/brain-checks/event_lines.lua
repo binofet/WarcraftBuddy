@@ -72,7 +72,7 @@ for t = 1011, 1030 do decide(obs_of(t, 1, { foe(FOE, 1706, "Defias Prisoner") },
 ev = events("fight_over")
 expect(#ev == 1 and string.find(ev[1], '"leader_died":true', 1, true), "the leader dead in it: the fight is over, once", all())
 ev = events("died")
-expect(#ev == 1 and string.find(ev[1], '"by":"Defias Prisoner","who":"Degdan"}', 1, true), "his death, by what, once", all())
+expect(#ev == 1 and string.find(ev[1], '"by":"Defias Prisoner","leader":"Degdan","who":"Degdan"}', 1, true), "his death, by what, once", all())
 -- A boss that turned into another in the fight counts for its stop, alive or
 -- dead (Stratholme's Dathrohan dies as Balnazzar, 2026-12-26 00:38:17).
 leader()
@@ -94,5 +94,5 @@ expect(#ev == 1 and string.find(ev[1], '"name":"' .. boss_name .. '"', 1, true) 
 base("Degmir")
 for t = 1001, 1010 do decide(obs_of(t, 5, nil, { dead = true, health = 0, units = {} })) end
 ev = events("died")
-expect(#ev == 1 and string.find(ev[1], '"kind":"died","t":%d+[%d.]*,"who":"Degmir"}'), "a member dead of nothing we see: who, and no `by`", all())
+expect(#ev == 1 and string.find(ev[1], '"kind":"died","t":%d+[%d.]*,"leader":"Degdan","who":"Degmir"}'), "a member dead of nothing we see: who, whose party, and no `by`", all())
 if bad > 0 then error("failed: " .. bad) end

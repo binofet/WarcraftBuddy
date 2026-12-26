@@ -1440,7 +1440,9 @@ local function recover(obs)
     end
     say(obs, "died" .. (#by > 0 and (": by " .. table.concat(by, ", ")) or (obs.ghost and "" or ": nothing hostile seen within sixty yards")) ..
              (lead_gap and string.format("; the leader %.0f yards off", lead_gap) or ""))
-    include("events").out("died", obs.time, { who = wb.name or me, by = killer })
+    -- With whose party it was: a newcomer's is nowhere else in the line (the stats page counts deaths by it).
+    local first = type(party) == "table" and type(party[1]) == "string" and party[1] ~= "" and party[1] or nil
+    include("events").out("died", obs.time, { who = wb.name or me, by = killer, leader = first and string.upper(string.sub(first, 1, 1)) .. string.sub(first, 2) })
   end
   for _, errand in ipairs(obs.errands) do
     if errand.stage == "sent" and errand.age < 5 then return end
@@ -8682,6 +8684,7 @@ function decide(obs)
   end
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs))))))
   if leading and party.escort then hear_frames(obs) end
+  if #foes > 0 and here and obs.map == here.map then include("bystander").calm(obs, foes) end   -- those who sit quiet beside it
   -- A wound that only full health ends (class.lua, tend) comes before
   -- everything else once the fight is over: raising, loot, drink. (Rokmar, both
   -- fives, 2026-12-26 06:48: the tank dead of it 14 and 16 seconds after him.)
@@ -8768,10 +8771,12 @@ function on_message(peer, text)
   end
   if words[1] == "hi" then
     local before = memory.heard[peer]
-    if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map then
+    local seen = type(memory.death_seen) == "table" and memory.death_seen or nil   -- counted already, by the frames (below)
+    if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map and not (seen and seen[peer]) then
       count("deaths")
       if memory.short_fight then count("short_rest_deaths") end
     end
+    if seen and words[4] ~= "1" and seen[peer] ~= "lies" then seen[peer] = nil end
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
                            unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1",
@@ -9179,8 +9184,19 @@ function decide(obs)
       if m.dead and not memory.run.seen_dead[name] then
         memory.run.seen_dead[name] = true
         tank_story(obs, name .. " died")
+        -- Counted when seen, once: one up again at once by a soulstone never
+        -- says "dead". (Oulmir at Quagmirran, the Slave Pens, 2026-12-26
+        -- 10:45:42: "run 4 end … deaths=0".)
+        local h = memory.heard[name]
+        if not party.escort and here and obs.map == here.map and type(h) == "table" and h.map == here.map and not h.dead then
+          if type(memory.death_seen) ~= "table" then memory.death_seen = {} end
+          memory.death_seen[name] = "lies"
+          count("deaths")
+          if memory.short_fight then count("short_rest_deaths") end
+        end
       elseif not m.dead then
         memory.run.seen_dead[name] = nil
+        if type(memory.death_seen) == "table" and memory.death_seen[name] == "lies" then memory.death_seen[name] = "up" end
       end
     end
   end
