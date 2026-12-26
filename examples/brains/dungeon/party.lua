@@ -4239,11 +4239,19 @@ function lead_fight(obs, foes)
     if risky > 0 then leash.risky = math.max(type(leash.risky) == "number" and leash.risky or 0, risky) end
     if risky > 0 and leash.risky > risky then risky = leash.risky end
   end
+  -- Nothing happens: another place, or to them (quiet.lua).
+  if not him and #come == 0 and not party.raid then
+    local place, to_them = include("quiet").step(obs, foes, memory.sleeper, leash, say)
+    if place then
+      memory.anchor, memory.plan, memory.walk_on, memory.changed = place, "far", nil, true
+      leash.placed = true
+    elseif to_them then leash.ticks = math.max(leash.ticks, 200) end   -- three by it after all, seen on the way: back, once
+  end
   if leash.ticks < (risky > 2 and 720 or 200) then
     if #come > 0 then foes = come
     elseif risky > 0 then
       leash.ticks = leash.ticks + 1
-      local shooter = risky > 2 and field.shooter(obs, foes, field.ours(obs))
+      local shooter = risky > 2 and field.shooter(obs, foes, field.ours(obs)) or include("los").standing(obs, foes)
       leash.shot = shooter and (leash.shot or 0) + 1 or 0
       if leash.shot >= 8 then
         if memory.target ~= shooter.guid then memory.target, memory.changed = shooter.guid, true end
@@ -4254,7 +4262,7 @@ function lead_fight(obs, foes)
         if obs.moving then wb.stop() end
         return
       end
-      if (leash.ticks == 20 or leash.ticks % 50 == 0) and leash.ticks <= 100 then
+      if (leash.ticks == 20 or leash.ticks % 50 == 0) and leash.ticks <= 100 and not leash.placed then
         -- Five seconds in, then at 50 and 100. Round a corner where there is one: one that shoots and does not come
         -- comes only once it cannot see us (Thrall, 2026-12-24 13:25).
         -- Never nearer any of them than where we stand: our trail ends with
