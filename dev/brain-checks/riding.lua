@@ -151,9 +151,17 @@ expect(run(M, 30) > 0, "over: off within seconds")
 M = world({ gone = true })
 run(M, 1000)
 expect(has("the trainer is not here"), "no trainer there: given up", said[#said])
-M = world({ stuck = true })
+M = world({ stuck = true, y = -4400 })
 local h = run(M, 1500)
 expect(has("no way on") and h < 10, "no way there: given up, and other work between", h)
+M = world({ stuck = true })
+run(M, 1100)
+expect(not has("no way on") and M.bound(obs()), "a zone's walk from the trainer: not given up at the third time", said[#said])
+run(M, 400)
+expect(has("no way on") and memory.mount.rest - W.t <= 2400, "at the sixth, for ten minutes", memory.mount.rest and memory.mount.rest - W.t)
+W.stuck = nil
+run(M, 3300)
+expect(W.skill == 75, "and there when the way is open again", W.skill)
 -- Each their own colour.
 local seen, same = {}, true
 for i = 1, 6 do

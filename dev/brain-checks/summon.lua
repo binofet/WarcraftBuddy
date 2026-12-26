@@ -135,4 +135,51 @@ for _, shape in ipairs({ 12, "x", {}, { time = "a", since = {}, who = 3 } }) do
   end)
   expect(ok, "memory of another shape: no error", e)
 end
+-- What the ritual leaves is a doorway: the warlock clicks it for the one the
+-- ritual was begun for, one more of ours clicks the portal that comes of it.
+local function thing(entry, guid, gap) return { entry = entry, guid = guid, x = 7, y = 0, z = 0, distance = gap } end
+M = fresh()
+memory.now = 10
+M.heard("mage", "sum", PARTY)
+M.step(obs_of("lock", 10), PARTY, "lock", say)
+cool = 100
+M.heard("mage", "sum", PARTY)
+M.step(obs_of("lock", 17, { objects = { thing(194097, "dd", 9) } }), PARTY, "lock", say)
+expect(moved[1] == 7 and #used == 0, "the doorway nine yards off: the warlock walks to it", #used)
+M.step(obs_of("lock", 18, { objects = { thing(194097, "dd", 3) } }), PARTY, "lock", say)
+expect(used[1] == "dd" and #cast == 1, "by it: clicks, no second ritual", table.concat(used, ","))
+expect(M.step(obs_of("lock", 20, { objects = { thing(194097, "dd", 3) } }), PARTY, "lock", say) and #used == 1, "clicked: it stands, no second click", #used)
+M = fresh()
+memory.now = 10
+M.heard("mage", "sum", PARTY)
+memory.sum_for = { who = "rogue", time = 5 }
+cool = 100
+M.step(obs_of("lock", 11, { objects = { thing(194097, "dd", 3) } }), PARTY, "lock", say)
+expect(#used == 0, "a doorway begun for another: not clicked", #used)
+M = fresh()
+memory.now = 10
+M.heard("lock", "sumhold", PARTY)
+expect(M.step(obs_of("tank", 12, { objects = { thing(194097, "dd", 3) } }), PARTY, "tank", say) and #used == 0, "the doorway alone: stands by, no click", #used)
+M.step(obs_of("tank", 14, { objects = { thing(194097, "dd", 3), thing(179944, "ee", 3) } }), PARTY, "tank", say)
+expect(used[1] == "ee", "the last portal: clicks it", table.concat(used, ","))
+expect(not M.step(obs_of("tank", 21, { objects = { thing(194097, "dd", 3) } }), PARTY, "tank", say), "it has closed: on with its own, the doorway still there", "held")
+
+-- Dead on the way to the door, the party inside: one ask for each death.
+local DOOR = { x = 174, y = 0, z = 0 }
+local function out(sec, extra) return M.outside(obs_of("mage", sec, extra), PARTY, "mage", say, DOOR) end
+M = fresh()
+expect(not out(5) and #told == 0, "never dead out here: walks", #told)
+M.step(obs_of("mage", 10, { dead = true }), PARTY, "mage", say)
+last = nil
+for sec = 11, 200 do if out(sec) then last = sec end end
+expect(last == 71, "died out here: asks, a minute at most", last)
+M.step(obs_of("mage", 210, { dead = true }), PARTY, "mage", say)
+expect(out(211), "dead again: asks again", "walks")
+expect(not out(212, { in_combat = true }), "struck: no standing", "stands")
+expect(not out(213, { x = 150 }), "the door at hand: walks in", "stands")
+M = fresh()
+M.step(obs_of("mage", 10, { dead = true, map = 542 }), PARTY, "mage", say)
+expect(not out(11), "died inside, not out here: walks", "stands")
+memory.sum_fell, memory.sum_for = 7, "x"
+expect(not out(12), "a value of another shape: no fault", "stands")
 if bad > 0 then error("failed: " .. bad) end

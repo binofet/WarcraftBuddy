@@ -14,6 +14,7 @@ local said, cast, moved = {}, {}, {}
 local none = function() end
 local LEAD, FOE = "000000000000015B", "F130000600000041"
 local SPELLS = { [133] = "Fireball", [116] = "Frostbolt" }
+local tank_dead  -- set: the tank lies where he fell
 local worn_bow   -- set: the member wears a bow, with no arrows in the bags
 local function scene(name, class, foe_x, foe_hp, lead_x, foe_on)
   lead_x, foe_on = lead_x or 1, foe_on or LEAD
@@ -50,7 +51,7 @@ local function scene(name, class, foe_x, foe_hp, lead_x, foe_on)
     o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = lead_x, y = 0, z = 0, distance = math.abs(lead_x - 2),
                    health = 900, max_health = 900 }
     o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = math.abs(lead_x - 2), x = lead_x, y = 0, z = 0,
-                   health = 900, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 28, dead = false }
+                   health = tank_dead and 0 or 900, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 28, dead = tank_dead or false }
     o.party[2] = { name = "Degmir", guid = "0000000000000401", unit = 3, in_view = true, online = true, distance = 4, x = -2, y = 0, z = 0,
                    health = 900, max_health = 900, power = 900, max_power = 1000, power_type = 0, level = 28, dead = false }
     o.units[3] = { guid = "0000000000000401", name = "Degmir", class = 5, is_player = true, hostile = false, dead = false, x = -2, y = 0, z = 0, distance = 4,
@@ -96,4 +97,11 @@ scene("Degbel", 4, 26, 900, 25)
 expect(not has("not after"), "a rogue, the tank at a boss 25 yards out: helps", table.concat(said, " | "))
 scene("Degzan", 8, 26, 900, 25)
 expect(not has("not after") and not has("shooting"), "a mage, the same: helps as ever (the tank's fight)", table.concat(said, " | "))
+-- 6. The tank dead, the boss 25 yards from the anchor: no keeping to it.
+tank_dead = true
+scene("Degbel", 4, 25, 100, 20, OTHER)
+expect(not has("not after"), "the tank dead: the rogue goes after what is left", table.concat(said, " | "))
+scene("Degzan", 8, 35, 100, 20, OTHER)
+expect(not has("not after"), "the tank dead: the mage too", table.concat(said, " | "))
+tank_dead = nil
 if bad > 0 then error(bad .. " wrong") end

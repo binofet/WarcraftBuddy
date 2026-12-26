@@ -662,4 +662,43 @@ do
   memory.stop = #stops + 1
   expect(pcall(tick_at, 401, -181), "run.back of another shape: no error", "")
 end
+-- 3m. A nook with a pool of its own, the lake that leads to the stop fifty
+--     yards back on our trail (dg4h, Blackfathom, 2026-12-25 20:41:59): back
+--     to it, and round by it. No such water behind us: given up as before.
+local function nook(lake, shape)
+  local function wet(x, y)
+    if x > -218 and x < -208 and y > 2225 and y < 2240 then return true end      -- the pool
+    return lake and ((y > 2140 and y < 2172 and x > -265 and x < -185) or (x > -265 and x < -242 and y > 2140 and y < 2280)
+                     or (y > 2262 and y < 2280 and x > -265 and x < -195))
+  end
+  local swims, real_base = {}, base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = function(x, y, z) if wet(x, y) and z < 67.5 then return 6, 66, 60 end end
+    extra.swim_to = function(x, y, z) swims[#swims + 1] = { x = x, y = y } return true end
+    real_base(name, extra)
+  end
+  local x, y, started = -202.6, 2233, nil
+  gave = walk(700, function(t)
+    if t == 20 then
+      memory.trail = { map = 33 }
+      for k = 0, 14 do memory.trail[k + 1] = { x = -202.6, y = 2175 + 4 * k, z = 68 } end
+      if shape then memory.other_shore, memory.unstick = { 1 }, { to = 3, shore = true } end
+    end
+    local u = memory.unstick
+    local moving = false
+    if type(u) == "table" and type(u.to) == "table" and u.shore and math.abs(u.to.y - y) > 1 then
+      y, moving = y + (u.to.y > y and 1 or -1), true
+    end
+    return x, y, 25, moving
+  end)
+  base = real_base
+  return swims[1], wet
+end
+local first = nook(true)
+expect(has("back 5") and has("to the other water"), "a pool that leads nowhere: back to the other water, said", table.concat(said, " | "))
+expect(first and first.y < 2175 and has("round by the water"), "and round by it", (first and first.x .. " " .. first.y or "-") .. " " .. table.concat(said, " | "))
+nook(false)
+expect(not has("to the other water") and gave, "no other water behind us: given up as before", table.concat(said, " | "))
+expect(pcall(nook, true, true), "memory of another shape: no error", "")
 if bad > 0 then error("failed: " .. bad) end

@@ -138,10 +138,16 @@ end
 -- "low": it ends down there, another height may be the true one; "sunk": it
 -- leads through; nil: neither, or not known.
 local CITY = { x = -8200, y = 640, r = 1500 }
-local function under(obs, place, z)
+-- `asked`: this tick's wb.path to the place has been read, `route` is what it gave.
+-- An answer is read once; asking again has it planned anew. Asked here a second
+-- time, after the look at closed ground, no answer was ever there for both: who
+-- had such ground stood still near the city until "stuck" (half the residents'
+-- landings at Stormwind, 25 Dec).
+local function under(obs, place, z, asked, route)
   if obs.map ~= 0 or obs.ghost or not wb.path or
      (flat(obs.x, obs.y, CITY.x, CITY.y) > CITY.r and flat(place.x, place.y, CITY.x, CITY.y) > CITY.r) then return nil end
-  local route, no = wb.path(place.x, place.y, z)
+  local no
+  if not asked then route, no = wb.path(place.x, place.y, z) end
   if not route then return no and string.find(no, "planning", 1, true) and "planning" or nil end
   local last = route.points and route.points[#route.points]
   if last and not route.partial and under_city(last[1], last[2], last[3]) then return "low" end
@@ -821,8 +827,10 @@ local function walk(obs, place, within)
     end
     for _ = 1, 3 do
       local z = (place.z or obs.z) + HEIGHTS[s.height]
+      local asked, route, no
       if wb.path and not obs.ghost and #closed(obs) > 0 then
-        local route, no = wb.path(place.x, place.y, z)
+        asked = true
+        route, no = wb.path(place.x, place.y, z)
         if not route and no and string.find(no, "planning", 1, true) then s.sent = nil return "going" end
         local f = route and through(obs, route.points, place)
         if f then
@@ -866,7 +874,7 @@ local function walk(obs, place, within)
           return "stuck"
         end
       end
-      local low = under(obs, place, z)
+      local low = under(obs, place, z, asked, route)
       if low == "planning" then s.sent = nil return "going" end
       if low == "sunk" then
         s.sunk = { map = obs.map, x = place.x, y = place.y, at = obs.tick }
