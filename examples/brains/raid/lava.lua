@@ -12,16 +12,19 @@
 -- ten yards more of the same lava, and each healer waded in after the last one's body.
 local M = {}
 
-local function deep(x, y, z)      -- the liquid's height over that ground, or nil
+-- It burns at any depth. What the client calls swimming begins only where one cannot stand: led
+-- "out" to the shallows five hunters and shamans and a sixth stood in it for 24 seconds and died
+-- (25 Dec 22:05). So: any lava at all over the ground we stand on, or a hand's breadth under it.
+local function wet(x, y, z)
   local depth, level = wb.water(x, y, z)
-  return depth and level and level - z > 0.5 and level - z or nil
+  return depth ~= nil and level ~= nil and level - z > -0.2
 end
 
 function M.dry(x, y, z)
   if not rawget(wb, "water") or not rawget(wb, "walkable") then return true end
   for _, up in ipairs({ 0, 1.5, 3, -1.5, -3, -5, -7 }) do
     local gx, _, gz = wb.walkable(x, y, z + up, 1)
-    if gx and gz then return deep(x, y, gz) == nil, gz end
+    if gx and gz then return not wet(x, y, gz), gz end
   end
   return false
 end
@@ -44,8 +47,8 @@ function M.away(obs, from, yards, angle)
 end
 
 function M.out(obs, on, go)
-  if not on or obs.dead or obs.ghost or not rawget(wb, "swimming") then memory.in_lava = nil return false end
-  if not wb.swimming() then
+  if not on or obs.dead or obs.ghost or not rawget(wb, "water") then memory.in_lava = nil return false end
+  if not (rawget(wb, "swimming") and wb.swimming()) and not wet(obs.x, obs.y, obs.z) then
     memory.dry_at = { x = obs.x, y = obs.y, z = obs.z, map = obs.map, tick = obs.tick }
     memory.in_lava = nil
     return false

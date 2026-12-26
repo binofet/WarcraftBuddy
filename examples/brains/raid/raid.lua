@@ -5338,6 +5338,7 @@ local function embers(obs, foes)
         local seen = #healers == 0 or role == "healer"
         for _, u in ipairs(healers) do if (u.x - p.x) ^ 2 + (u.y - p.y) ^ 2 < 35 ^ 2 then seen = true end end
         if seen then e.cand = top_ground(obs, p) end
+        if e.cand and here.lava and obs.map == here.map and not lava.dry(e.cand.x, e.cand.y, e.cand.z) then e.cand = nil end
       end
     end
     if not e.cand then e.tries = nil return false end
@@ -5409,6 +5410,11 @@ local function unstick(obs, foes, o)
     k.n = k.n + 1
     c = top_ground(obs, { x = obs.x + 10 * math.cos(k.n * 2.4), y = obs.y + 10 * math.sin(k.n * 2.4), z = obs.z })
     k.cand, k.asked = c, (k.asked or 0) + 1
+    if here.lava and obs.map == here.map and not lava.dry(c.x, c.y, c.z) then      -- another next tick
+      k.cand = nil
+      if k.asked >= 6 then k.asked, k.x, k.y, k.since = nil, obs.x, obs.y, obs.tick end
+      return true
+    end
   end
   if rawget(wb, "path_from") then
     local way, why = wb.path_from(c.x, c.y, c.z, obs.x, obs.y, obs.z)

@@ -1,10 +1,11 @@
 -- raid/lava.lua and what asks it: out of the lava to where one last stood dry, away from a boss
 -- only over dry ground, and no step into it for a body. The ground: a ledge at -208 for x < 0,
--- lava three yards under it for x >= 0, its bed at -216.
+-- lava three yards under it for x >= 0,
+-- its bed at -216, and a shallow edge half a yard deep for the first two yards.
 memory = {}
 local bad, logs, went, swims, did = 0, {}, nil, false, {}
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
-local function bed(x) return x < 0 and -208 or -216 end
+local function bed(x) return x < 0 and -208 or x < 2 and -211.5 or -216 end
 wb = setmetatable({ log = function(t) logs[#logs + 1] = t end,
   swimming = function() return swims end,
   walkable = function(x, y, z, r) local g = bed(x) if math.abs(g - z) <= r then return x, y, g end end,
@@ -34,6 +35,11 @@ expect(not lava.out(me(13, 2, -212), false, go) and went == nil, "elsewhere wate
 expect(not lava.out(me(14, 2, -212, { dead = true }), true, go), "nor when dead")
 memory = { orders = { x = -4, y = 0, z = -208, map = 409 } }
 expect(lava.out(me(15, 2, -212), true, go) and went and went.x == -4, "never seen dry: to our leader", went and went.x)
+-- In the shallows one stands, does not swim, and burns all the same: out, and never taken for dry.
+memory, logs, swims, went = {}, {}, false, nil
+lava.out(me(60, -1), true, go)
+expect(lava.out(me(61, 1, -211.5), true, go) and went and went.x == -1, "standing in the shallows: out of them too", went and went.x)
+expect(memory.dry_at.x == -1 and not lava.dry(1, 0, -211.5), "and they are no dry place", memory.dry_at.x)
 memory, logs = {}, {}
 local back = 0
 for i = 1, 5 do
