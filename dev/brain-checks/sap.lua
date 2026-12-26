@@ -178,7 +178,7 @@ APART2 = {}
 for k, v in pairs(APART) do APART2[k] = v end
 APART2.guid, APART2.x, APART2.y = "F130000600000032", -90, 0
 prepull(60, true)
-expect(memory.plan == "far" and memory.anchor and memory.anchor.x < -28 and memory.anchor.x >= -44 and has("fought farther back"), "a crowded court: fought where nobody notices us",
+expect(memory.plan == "far" and memory.anchor and memory.anchor.x < -28 and memory.anchor.x >= -44 and has("fought farther back") and has("others in view as we pull from"), "a crowded court: fought where nobody notices us",
        tostring(memory.plan) .. " " .. tostring(memory.anchor and memory.anchor.x))
 APART.y, APART2.x = 28, -80
 prepull(60, true)
