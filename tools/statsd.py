@@ -763,11 +763,27 @@ class Collector:
                 r['stats'] = {k: (float(v) if re.match(r'^-?[\d.]+$', v) else v) for k, v in f.items()}
                 out.append(r); cur.pop(key)
         out += [r for r in cur.values()]
+        if src == 'dg': self.missed_deaths(out)
         for r in out:
             r.pop('open', None)
             if src == 'raid' and r['instance']:       # the log shortens some names ("Molten")
                 r['instance'] = next((full for full in RAIDS if full.startswith(r['instance'])), r['instance'])
         return sorted(out, key=lambda r: r['start'])
+
+    def missed_deaths(self, runs):
+        """A leader counts the deaths it sees. One who stood up at once by a soulstone was missed, and the run said deaths=0.
+        Everybody logs a line of their own when they die, so a run has at least as many deaths as its party wrote.
+        Only for the groups that are one party each: among the newcomers no line says whose party somebody was in."""
+        died = collections.defaultdict(list)
+        for grp, ts in self.db.execute("select grp, ts from ev where src='dg' and kind='dead' and (name='' or name like ':%')"):
+            if GROUPS.get(grp, ('', ''))[1] == 'dungeon': died[grp].append(ts)
+        later = {}
+        for r in sorted((r for r in runs if r['instance'] and r['grp'] in died), key=lambda r: -r['start']):
+            until = r['end'] + 1 if r.get('end') else later.get(r['grp'], float('inf'))      # the end is kept in whole seconds
+            later[r['grp']] = r['start']
+            n = sum(1 for ts in died[r['grp']] if r['start'] <= ts < until)
+            r['dead'] = max(r['dead'], n)
+            if 'stats' in r: r['stats']['deaths'] = max(float(r['stats'].get('deaths', 0) or 0), float(n))
 
     def boss_fights(self, raids):
         """Per boss and raid leader: tries, kills, first kill and best kill.
