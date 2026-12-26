@@ -18,6 +18,7 @@
 -- (no time is measured yet: AGENTS.md, "Numbers come from data").
 -- Kept over a restart. step() is false when the tick is the party's: a fight, a death.
 local ground = include("enemy_ground")
+local field = include("field")
 local ride = include("world/ride")
 local M = {}
 
@@ -125,9 +126,21 @@ local function over(obs, c, say, text)
   if text then say(obs, "crossing: " .. text) end
 end
 
+-- A creature that fights one of ours, in view. (Husdan's five, 2026-12-26
+-- 09:30:32: one came over with a basilisk behind, two casters fought it, and
+-- the tank and the hunter, over and dressed, stood 27 yards off for a minute.)
+local function on_ours(obs)
+  local ours = field.ours(obs)
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and not u.is_player and u.target and ours[u.target] and field.in_fight(u) then return true end
+  end
+  return false
+end
+
 -- One tick. `t`: rows, key (the leader's, or nil), leading, leader, names (all five), tell, say, rest (drink, heal, raise; true while at it).
 function M.step(obs, t)
   local c = state(t.rows)
+  if c and type(c.since) ~= "number" then c.since = obs.tick end   -- taken up after a restart: ticks are not kept
   if not t.leading then
     local w = memory.cross_word
     local fresh = type(w) == "table" and type(w.time) == "number" and (memory.now or 0) - w.time < FRESH and (memory.now or 0) >= w.time
@@ -223,6 +236,7 @@ function M.step(obs, t)
     return true
   end
   if obs.in_combat or obs.dead or obs.ghost then return false end
+  if on_ours(obs) then return false end   -- dressed, wherever we wait: the fight is ours too
   if t.rest(obs) then return true end
 
   if c.word == "home" then
