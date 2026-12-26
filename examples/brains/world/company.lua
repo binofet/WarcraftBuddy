@@ -42,6 +42,13 @@ local M = {}
 -- The quests open to this: the target, where it stands, where to meet, and the
 -- levels that fit (under them it is too strong, over them it is done alone).
 -- The meeting places are read off the published spawns: nothing hostile within 70 yd.
+--
+-- Numbers of the two rows for the Horde and both sides. `gather`: how long the call waits
+-- for those on their way. Of 173 who came to the Deadmines' meeting, by 26 Dec, half took
+-- 170 s, nine of ten 672 s, the last 1,684 s; so 2,400 s has cut off nobody yet. No limit on how far
+-- (`reach`) and none on free bag places: neither is measured. What does not sell at the
+-- meeting stays, and "back from" says how many places were free before and after.
+local GATHER = 9600                    -- ticks
 M.OPEN = {
   -- Chok'sul, elite 22, at the back of Mo'grosh Stronghold in Loch Modan; ogres
   -- of 18 to 20 stand on the last 500 yd to him, so they meet north of the gate.
@@ -75,14 +82,14 @@ M.OPEN = {
   -- the moment it is taken: who takes it lies inside.
   [5723] = { dungeon = "rfc", name = "Ragefire Chasm", side = "horde", low = 15, high = 22, players = 5, guest = "healer",
              also = { [5722] = true, [5725] = true, [5728] = true, [5761] = true }, inside = { [5722] = true },
-             slots = 6, reach = 8000, gather = 9600, silent = 3600,
+             reach = math.huge, gather = GATHER, silent = 3600,
              at = { map = 1, x = 1818, y = -4427, z = -18 }, meet = { map = 1, x = 1813.5, y = -4418.6, z = -18.6 } },
   -- The Wailing Caverns, in the Barrens: both sides go (the owner, 26 Dec), each five
   -- of one side. The Horde meets at the Crossroads' inn, 560 yd from the door, the
   -- Alliance at Ratchet's. 962 and 914 are the Horde's, the rest anybody's.
   [962] = { dungeon = "wc", name = "the Wailing Caverns", side = "both", low = 20, high = 25, players = 5, guest = "healer",
             also = { [914] = true, [959] = true, [1486] = true, [1487] = true, [1491] = true },
-            slots = 6, reach = 8000, gather = 9600, silent = 3600,
+            reach = math.huge, gather = GATHER, silent = 3600,
             at = { map = 1, x = -740.1, y = -2214.2, z = 16.1 },
             meet = { horde = { map = 1, x = -407.1, y = -2645.2, z = 96.3 }, alliance = { map = 1, x = -1050, y = -3664.8, z = 24 } } },
 }
@@ -159,7 +166,7 @@ end
 
 -- Fit for a dungeon: room in the bags, water, and a tank with Taunt and a shield. Else why not.
 local function unfit(obs, w)
-  if (obs.free_slots or 0) < w.slots then return "bags" end
+  if w.slots and (obs.free_slots or 0) < w.slots then return "bags" end
   if DRINKS[obs.class] and include("water").stock(obs) < 5 then return "water" end
   if obs.class ~= 1 then return nil end
   local taunt, shield = false, false
@@ -388,7 +395,7 @@ local function begin(obs, co, names)
   if #(obs.party or {}) > 0 then wb.leave_party() end
   local ok, why = include("dungeon/chance").begin(names, w.dungeon)
   wb.log(string.format("company: %s for %s: %s", table.concat(names, ", "), w.name, ok and "the run begins" or "no run, " .. tostring(why)))
-  if ok then c.run = { quest = co.quest, at = obs.time } else c.rest = obs.tick + REST end
+  if ok then c.run = { quest = co.quest, at = obs.time, free = obs.free_slots } else c.rest = obs.tick + REST end
 end
 function WORDS.begin(obs, c, peer, id, ...)
   local co = from_caller(peer, id)
@@ -581,7 +588,7 @@ local function keep(obs, c)
   if mark then
     local co = c.co
     local function clock(tick) return type(tick) == "number" and obs.time + (tick - obs.tick) / 4 or nil end
-    k.company = { run = type(c.run) == "table" and { quest = c.run.quest, at = c.run.at } or nil }
+    k.company = { run = type(c.run) == "table" and { quest = c.run.quest, at = c.run.at, free = c.run.free } or nil }
     if type(co) == "table" then
       local all = {}
       for name, m in pairs(co.members) do
@@ -609,7 +616,7 @@ local function recall(obs, c)
   end
   c.recalled, c.asleep = true, nil
   c.kept_mark = any and "of before" or nil                 -- what is there is written over, or taken out
-  if type(k.run) == "table" and type(k.run.at) == "number" and not c.run then c.run = { quest = k.run.quest, at = k.run.at } end
+  if type(k.run) == "table" and type(k.run.at) == "number" and not c.run then c.run = { quest = k.run.quest, at = k.run.at, free = tonumber(k.run.free) } end
   if not good then return false end
   local function tick(at) return type(at) == "number" and obs.tick + math.floor((at - now) * 4 + 0.5) or nil end
   local co = { id = s.id, quest = s.quest, caller = s.caller, phase = s.phase, lead = s.lead, have = s.have, deaths = tonumber(s.deaths) or 0,
@@ -723,8 +730,8 @@ function look(obs)
   if type(c.run) == "table" then                     -- back from a dungeon: how it went
     local w, last = M.OPEN[c.run.quest], include("dungeon/chance").last()
     if w then
-      wb.log(string.format("company: back from %s after %.0f min: %s, %d bosses down", w.name, (obs.time - (tonumber(c.run.at) or obs.time)) / 60,
-                           last and tostring(last.why) or "no word of it", last and last.bosses or 0))
+      wb.log(string.format("company: back from %s after %.0f min: %s, %d bosses down; %d free places, %s before", w.name, (obs.time - (tonumber(c.run.at) or obs.time)) / 60,
+                           last and tostring(last.why) or "no word of it", last and last.bosses or 0, obs.free_slots or 0, tostring(c.run.free or "?")))
     end
     c.run, c.rest = nil, obs.tick + REST
   end
