@@ -134,6 +134,31 @@ function M.spinning(obs, foes)
   return from, fact
 end
 
+-- A cloud left on the ground: a creature nobody can select, no player and
+-- none of ours, bearing an aura of that kind. The client calls it hostile to
+-- nobody, so it is in no list of foes. (Broggok's poison cloud, the Blood
+-- Furnace, 2026-12-26 01:35:11 to 01:35:26: laid under him every twenty
+-- seconds, a minute each, 1 yard wide at first and 8 at the end; 350 to 580 a
+-- second on the tank that stood in it, 5,851 of the 13,300 that killed it.)
+local UNSELECTABLE = 0x2000000
+function M.clouds(obs)
+  local list
+  for _, u in ipairs(obs.units or {}) do
+    local flags = u.unit_flags
+    if type(flags) == "number" and flags % (2 * UNSELECTABLE) >= UNSELECTABLE and not u.hostile and not u.is_player and not u.in_party and not u.dead and
+       type(u.x) == "number" and type(u.y) == "number" and type(u.guid) == "string" then
+      for _, a in ipairs(auras_of(u)) do
+        if type(a) == "table" and not a.mine and type(a.spell) == "number" and spin_of(a.spell) then
+          list = list or {}
+          list[#list + 1] = u
+          break
+        end
+      end
+    end
+  end
+  return list or {}
+end
+
 -- One of ours carrying a harmful aura of the same kind (it strikes all
 -- within a few yards of the carrier every second or two): the strike falls
 -- on the carrier's own side. Returns the fact when we carry it ourselves,
