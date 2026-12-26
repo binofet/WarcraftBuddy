@@ -512,7 +512,9 @@ class Party:
         if e['kind'] == 'boss' and f and f['first'] == e['boss'] and None not in (e.get('t'), f.get('t')) and e['t'] > f['t']:
             out[0] = 'The party just killed the boss %s, %d seconds into the fight.' % (e['boss'], e['t'] - f['t'])
         if f and 'over' in f:
-            row = 'The fight it happened in: %sthe first enemy met %s' % ('' if not f['size'] else 'one enemy at a time, ' if f['size'] == 1 else 'up to %d enemies at once, ' % f['size'], f['first'])
+            row = 'The fight it happened in: %s%s' % ('' if not f['size'] else 'one enemy at a time, ' if f['size'] == 1 else 'up to %d enemies at once, ' % f['size'],
+                                                       # Named beside a wipe it had no part in at the end, the first enemy was blamed for it.
+                                                       'the first enemy met ' + f['first'] if not f.get('by') or f['first'] in f['by'].values() else 'more than one kind of enemy in it')
             if f.get('seconds') is not None:
                 hp = f.get('hp') or 0
                 # A boss's fight may go on without the boss, or have begun with others: its length is not the boss's (46 s, told as 216).
@@ -550,11 +552,12 @@ class Party:
         return out
 
     def killers(self, f):
-        """Who fell to what: untold, the first enemy met was blamed for a wipe by others that joined."""
+        """What stood nearest to each as they fell: untold, the first enemy met was blamed for a wipe by others that
+        joined. The log's "by" is no more than that: the nearest enemy on them, not who struck the last blow."""
         by = {}
         for n, foe in f.get('by', {}).items():
             by.setdefault(foe, []).append(n)
-        return ''.join(' %s killed %s%s.' % (foe, '%d of the party: ' % len(who) if len(who) > 1 else '', listed(who)) for foe, who in by.items()) + (' How many of a kind there were is not known.' if by else '')
+        return ''.join(' %s fell with %s nearest.' % ('%d of the party, %s,' % (len(who), listed(who)) if len(who) > 1 else who[0], foe) for foe, who in by.items()) + (' Who struck the last blows, and how many of a kind there were, is not known.' if by else '')
 
     def own(self, name, e):
         """The speaker's own mana when it is low, as a rough word, read once an exchange; None otherwise."""

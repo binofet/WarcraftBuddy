@@ -634,7 +634,7 @@ for cls, level, has, no in (('Hunter', '25', 'wear leather armour and cannot wea
     p.who_is = lambda n: {'class': cls, 'level': level, 'race': 'Orc'}
     expect(has in p.persona('Roga') and not (no and no in p.persona('Roga')), 'armour of a %s of %s' % (cls, level), p.persona('Roga'))
 
-# 19d. A wipe: what killed whom, and one sad exchange, not one for each of the dead.
+# 19d. A wipe: what stood nearest to whom, and one sad exchange, not one for each of the dead.
 p = party(); p.tick(1000)
 write(p, 'Tanka: lua: EV {"v":1,"kind":"fight_start","t":10,"fight":4,"first":"Guard Dog","size":1}', 'Tanka: lua: EV {"v":1,"kind":"died","t":30,"by":"Iron Agent","who":"Tanka"}', 'Heala: lua: EV {"v":1,"kind":"died","t":31,"by":"Null Engine","who":"Heala"}')
 p.tick(1002)
@@ -643,7 +643,7 @@ p.fighting = 1003
 p.take(p.read_log(), 1003)
 expect([q['kind'] for q in p.queue] == ['wipe'], 'the deaths of a wipe are told as the wipe alone', [q['kind'] for q in p.queue])
 t = ' '.join(p.facts(p.queue[0], 1004)) if p.queue else ''
-expect('Iron Agent killed Tanka. Null Engine killed 2 of the party: Heala and Roga.' in t and 'first enemy met Guard Dog' in t, 'and with what killed whom', t)
+expect('Tanka fell with Iron Agent nearest. 2 of the party, Heala and Roga, fell with Null Engine nearest.' in t and 'killed' not in t and 'Guard Dog' not in t and 'more than one kind' in t, 'and with what was nearest to whom', t)
 
 HURT = 'The fight it happened in: one enemy at a time, the first enemy Hogger; it took 9 seconds and the tank Tanka ended it lightly hurt. Nobody died in it.'
 expect(B.invented('Not a scratch on me, Heala', HURT, [], False, NAMES) and B.invented('Tanka came out untouched', HURT, [], False, NAMES), 'a tank that was hurt is not without a scratch')
