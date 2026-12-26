@@ -591,6 +591,21 @@ local function relieve(obs, foes)
   memory.holds[boss.guid], memory.changed, memory.relieved = best, true, obs.tick
 end
 
+-- A boss no taunt holds who is in the fight, and whether his small ones are mine to keep down:
+-- the first three living mages', by name.
+local function careful_up(foes)
+  for _, u in ipairs(foes) do
+    local b = is_boss(u.entry)
+    if b and b.careful and not u.dead and u.target then return u end
+  end
+end
+local function small_keeper(obs)
+  if obs.class ~= 8 then return false end
+  local rank = 0
+  for _, m in ipairs(allies.list(obs, 80)) do if m.class == 8 and not m.dead and string.lower(m.name or "") < me then rank = rank + 1 end end
+  return rank < 3
+end
+
 -- One at a time: the smallest first, a boss last; the one under way until it is dead.
 local function kill_order(foes)
   local master, let
@@ -2730,11 +2745,14 @@ local function fight(obs, foes, orders)
   -- What is at a healer comes before the one the raid is on, for whoever deals damage: a Guardian
   -- summoned seven Warriors in ninety-four seconds, each went for one of ours who was no tank, the
   -- healers died to them one after another and then all twenty (25 Dec 02:17).
+  -- Not the small ones of a careful boss, who never cease: those are three mages' and the tanks'
+  -- behind the first five. Twenty of us turned from Broodlord forty to sixty times each (25 Dec 17:41).
   if orders.phase == "fight" and role == "damage" then
     local healer, at = {}, nil
     for name, guid in pairs(grouped()) do if data.role[name] == "healer" then healer[guid] = true end end
+    local his = careful_up(foes) and not small_keeper(obs)
     for _, u in ipairs(foes) do
-      if not u.dead and u.target and healer[u.target] and not is_boss(u.entry) and (u.distance or 99) < 45 and (not at or u.distance < at.distance) then at = u end
+      if not u.dead and u.target and healer[u.target] and not (his and small_one(u.entry)) and not is_boss(u.entry) and (u.distance or 99) < 45 and (not at or u.distance < at.distance) then at = u end
     end
     if at then
       if memory.saving ~= at.guid then memory.saving = at.guid say(obs, string.format("%s is at a healer: mine first", at.name or "it")) end
@@ -2853,16 +2871,8 @@ local function fight(obs, foes, orders)
   -- A careful boss in the fight heads the kill order of everyone who deals damage, but for three
   -- mages who keep his small ones down: he lost 24% in 230 seconds to forty of us (24 Dec 19:41).
   if role == "damage" and orders.phase == "fight" then
-    for _, u in ipairs(foes) do
-      local s = is_boss(u.entry)
-      if s and s.careful and not u.dead and u.target then
-        local rank = 0
-        if obs.class == 8 then
-          for _, m in ipairs(allies.list(obs, 80)) do if m.class == 8 and not m.dead and string.lower(m.name or "") < me then rank = rank + 1 end end
-        end
-        if obs.class ~= 8 or rank >= 3 then target = u end
-      end
-    end
+    local u = careful_up(foes)
+    if u and not small_keeper(obs) then target = u end
   end
   -- One that bursts or rages at the end and calls others meanwhile (`dying`: a Guardian) is not
   -- brought under a quarter while any of those he called lives: they first.
@@ -2912,10 +2922,15 @@ local function fight(obs, foes, orders)
     -- highest. That must be a tank, so the measure is the next tank's threat, and half the holder's
     -- where no tank stands that high (55 seconds among the damage dealers, 24 Dec 20:12).
     if held_by then
-      local next_tank = 0
+      local next_tank, third = 0, 0
       local guids = {}
       for name, guid in pairs(grouped()) do if data.role[name] == "tank" then guids[guid] = true end end
-      for _, e in ipairs(list) do if guids[e.guid] and e.guid ~= list.holder and e.threat > next_tank then next_tank = e.threat end end
+      for _, e in ipairs(list) do if guids[e.guid] and e.guid ~= list.holder then
+        if e.threat > next_tank then next_tank, third = e.threat, next_tank elseif e.threat > third then third = e.threat end
+      end end
+      -- The holder dead and the next one thrown off as well: he goes to the third, or to half the
+      -- second. Three warlocks at three quarters of a dead holder's were dead in twenty seconds (25 Dec 17:47).
+      if next_tank > 0 then next_tank = math.max(third, next_tank / 2) end
       limit = 0.9 * math.min(1, math.max(next_tank / math.max(held_by, 1), 0.5))
       -- At one who is no tank (Taunt missed him twice of twice, 24 Dec 20:48): nobody adds to it,
       -- so that a tank passes the one he is at. He went to a mage 23 seconds after the fetch.

@@ -4084,7 +4084,27 @@ do
   local again = hit
   scene(81, 100)
   expect(hit > again, "an old list holds nobody back", hit)
-  wb.threat = nil
+  -- Two more tanks: at 900 and 500. He who has him dead and the second thrown off, 500 is the most: 450.
+  mine, age, memory.over_threat = 600, 0, nil
+  local group = wb.group
+  wb.group = function() return { { name = "Maldan", guid = "m1" }, { name = "Vendan", guid = "v1" }, { name = "Gardan", guid = "g1" }, { name = "Malmir", guid = "h1" } } end
+  wb.threat = function(guid) return { holder = "m1", age = age, { guid = "m1", threat = 1000 }, { guid = "v1", threat = 900 }, { guid = "g1", threat = 500 }, { guid = "0000000000000001", threat = mine } } end
+  local held = hit
+  scene(101, 112)
+  expect(hit == held and memory.over_threat ~= nil, "above nine tenths of the third tank's: it stops", hit - held)
+  mine = 400
+  -- A whelp of his at a healer: not a hunter's, who stays on him.
+  local at = {}
+  include("combat").fight = function(_, u) at[#at + 1] = u.entry end
+  local whelp = foe(2, "h1", 3000, 14022)
+  whelp.distance = 10
+  for tick = 113, 130 do
+    memory.now = tick / 4
+    on_message("maldan", string.format("rs fight 469 1000 -900 -180 %s 1000 -900 -180 1000 -900 -180 m1 maldan=%s", him.guid, him.guid))
+    decide(look(tick, 3, { map = 469, in_combat = true, attacking = true, units = { whelp, him } }))
+  end
+  expect(#at > 0 and at[#at] == 12017, "a careful boss's small one at a healer: the hunter stays on him", at[#at])
+  wb.group, wb.threat = group, nil
 end
 
 -- Ayamiss hanging four yards over us at 90%, eight of her swarm about the tank: a mage with
