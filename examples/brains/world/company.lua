@@ -30,6 +30,9 @@
 -- A dungeon's row (`dungeon`: its key in dungeon/instances.lua) is for five, a
 -- warrior with Taunt and a shield as tank and a priest among them. They meet in
 -- the town before it, and the run is dungeon/chance.lua's from there to its end.
+-- `also`: its other quests; one who holds any of them holds the row, and all are on
+-- one board. `inside`: of these, one is worth going for though it is complete.
+-- `side` "both": either side's fives, never mixed; `meet` is then one place a side.
 --
 -- Messages, all "company <word> <id> ...": call, yes, no, set, off, hunt, still, hit, here, have, out, begin.
 -- Each member's role is known from the start: "tank", "healer" or "other".
@@ -66,6 +69,22 @@ M.OPEN = {
              -- From the east of Elwynn the short way cuts through Duskwood, ground of 28 to 32, and is
              -- refused; by Goldshire it is 340 yd longer and clear.
              via = { map = 0, x = -9465, y = 65, z = 56 } },
+  -- Ragefire Chasm, under Orgrimmar: for 13 to 18, but few newcomers are so low any
+  -- more, and a hundred of 19 to 22 hold its quests (26 Dec). They meet at its door
+  -- in the Cleft of Shadow, a trader 69 yd off. The lost satchel (5722) is complete
+  -- the moment it is taken: who takes it lies inside.
+  [5723] = { dungeon = "rfc", name = "Ragefire Chasm", side = "horde", low = 15, high = 22, players = 5, guest = "healer",
+             also = { [5722] = true, [5725] = true, [5728] = true, [5761] = true }, inside = { [5722] = true },
+             slots = 6, reach = 8000, gather = 9600, silent = 3600,
+             at = { map = 1, x = 1818, y = -4427, z = -18 }, meet = { map = 1, x = 1813.5, y = -4418.6, z = -18.6 } },
+  -- The Wailing Caverns, in the Barrens: both sides go (the owner, 26 Dec), each five
+  -- of one side. The Horde meets at the Crossroads' inn, 560 yd from the door, the
+  -- Alliance at Ratchet's. 962 and 914 are the Horde's, the rest anybody's.
+  [962] = { dungeon = "wc", name = "the Wailing Caverns", side = "both", low = 20, high = 25, players = 5, guest = "healer",
+            also = { [914] = true, [959] = true, [1486] = true, [1487] = true, [1491] = true },
+            slots = 6, reach = 8000, gather = 9600, silent = 3600,
+            at = { map = 1, x = -740.1, y = -2214.2, z = 16.1 },
+            meet = { horde = { map = 1, x = -407.1, y = -2645.2, z = 96.3 }, alliance = { map = 1, x = -1050, y = -3664.8, z = 24 } } },
 }
 
 local LOOK, FRESH = 480, 300          -- ticks between looks at a board; seconds a post counts
@@ -111,15 +130,31 @@ function M.on() return mine() ~= nil or inside ~= nil end
 -- On the hunt: the target is not kept off, though alone we would (life.lua). On the way to the meeting it is.
 function M.hunting() local co = mine() return co ~= nil and co.phase == "hunt" end
 
+local function side_of(obs) return ALLIANCE[obs.race] and "alliance" or "horde" end
+local function meet(w, obs) return w.meet.map and w.meet or w.meet[side_of(obs)] end
+M.meet = meet
+
+-- The quest of a row that we hold; of several, one there is still work for.
 local function held(obs, id)
-  for _, quest in ipairs(obs.quests or {}) do if quest.id == id then return quest end end
+  local w, any = M.OPEN[id], nil
+  for _, quest in ipairs(obs.quests or {}) do
+    if quest.id == id or w and w.also and w.also[quest.id] then
+      if not (w and w.also) or not quest.failed and (not quest.complete or w.inside and w.inside[quest.id]) then return quest end
+      any = any or quest
+    end
+  end
+  return any
 end
 -- Held for a company that is not written yet, up to this level: Counterattack! (4021, Horde), whose waves
 -- a holder can start again by a word to Regthar Deathgate. Two of the first six had dropped it (25 Dec).
 local LATER = { [4021] = { high = 24 } }
 function M.keeps(obs, id)
   local w = M.OPEN[id] or LATER[id]
-  return w ~= nil and obs.level <= w.high
+  if w then return obs.level <= w.high end
+  for _, row in pairs(M.OPEN) do                    -- (several places of the log: only while the level fits)
+    if row.also and row.also[id] then return obs.level >= row.low and obs.level <= row.high end
+  end
+  return false
 end
 
 -- Fit for a dungeon: room in the bags, water, and a tank with Taunt and a shield. Else why not.
@@ -139,8 +174,9 @@ local function free(obs, id)
   local w, quest = M.OPEN[id], held(obs, id)
   if not quest and not guest(w, obs) then return false end
   quest = quest or {}
-  if quest.complete or quest.failed or obs.level < w.low or obs.level > w.high then return false end
-  if (ALLIANCE[obs.race] and "alliance" or "horde") ~= w.side or obs.map ~= w.meet.map or flat(obs, w.meet) > (w.reach or REACH) then return false end
+  if quest.complete and not (w.inside and w.inside[quest.id]) or quest.failed or obs.level < w.low or obs.level > w.high then return false end
+  local at = (w.side == "both" or w.side == side_of(obs)) and meet(w, obs)
+  if not at or obs.map ~= at.map or flat(obs, at) > (w.reach or REACH) then return false end
   if obs.dead or obs.ghost or obs.in_combat or mine() then return false end
   local life, quests, errands = memory.life or {}, memory.quest or {}, memory.errands or {}
   if life.ride or life.landed or life.leave or life.leaving or quests.trip or errands.broken or errands.ragged or (memory.travel and memory.travel.sail) then return false end
@@ -235,7 +271,7 @@ local function call(obs, c, id, list)
   local co = { id = me() .. obs.tick, quest = id, caller = me(), phase = "call", at = obs.tick, members = {}, deaths = 0, heard = obs.tick }
   co.members[me()] = { class = obs.class, level = obs.level, role = part(w, obs.class), yes = true }
   table.sort(list, function(a, b) if a.guest ~= b.guest then return b.guest == true end if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
-  local picked, far = {}, flat(obs, w.meet)
+  local picked, far = {}, flat(obs, meet(w, obs))
   for _, want in ipairs({ "healer", "tank", "any" }) do
     for _, e in ipairs(list) do
       if #picked < MOST - 1 and not e.taken and (want == "any" or part(w, e.class) == want) and
@@ -265,8 +301,9 @@ end
 -- The board of a quest: ourselves on it, and the call when we have waited longest. True: called.
 local function read(obs, c, id)
   local w, all = M.OPEN[id], {}
+  local at, side = meet(w, obs), side_of(obs)
   c.since[id] = c.since[id] or obs.time
-  wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = w.side,
+  wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = side,
                        holds = held(obs, id) ~= nil })
   c.posted = type(c.posted) == "table" and c.posted or {}
   c.posted[id] = true
@@ -275,9 +312,9 @@ local function read(obs, c, id)
   for _, name in ipairs(wb.posters(board(id)) or {}) do
     local e = name ~= me() and wb.posted(board(id), name)
     if type(e) == "table" and type(e.time) == "number" and type(e.since) == "number" and type(e.x) == "number" and type(e.y) == "number" and
-       type(e.level) == "number" and type(e.class) == "number" and e.side == w.side and e.map == w.meet.map and
+       type(e.level) == "number" and type(e.class) == "number" and e.side == side and e.map == at.map and
        obs.time - e.time < FRESH and obs.time - e.time > -5 and e.level >= w.low and e.level <= w.high then
-      local d = flat(e, w.meet)
+      local d = flat(e, at)
       if d <= (w.reach or REACH) then
         has[part(w, e.class)] = true
         all[#all + 1] = { name = name, d = d, class = e.class, level = e.level, guest = e.holds == false }
@@ -655,7 +692,8 @@ function look(obs)
   local co = mine()
   if co then
     local quest = held(obs, co.quest)
-    if quest and quest.complete and not co.have then
+    -- (Not for a dungeon: one of its quests done is not the run done.)
+    if quest and quest.complete and not co.have and not M.OPEN[co.quest].dungeon then
       co.have = true
       if co.members[me()] then co.members[me()].have = true end
       tell(co, co.caller, "have")
@@ -815,6 +853,7 @@ function M.go(obs, walk)
   local co = mine()
   if not co or obs.dead or obs.ghost or co.phase == "call" then return false end
   local w = M.OPEN[co.quest]
+  local at = meet(w, obs)
   local function to(place, within)
     local how = walk(obs, place, within)
     if how == "stuck" then
@@ -828,10 +867,10 @@ function M.go(obs, walk)
     return true
   end
   if co.phase == "meet" then
-    if w.dungeon and (type(co.sold) == "table" or flat(obs, w.meet) <= HERE) and sold_off(obs, co) then return true end
-    if flat(obs, w.meet) > HERE then
+    if w.dungeon and (type(co.sold) == "table" or flat(obs, at) <= HERE) and sold_off(obs, co) then return true end
+    if flat(obs, at) > HERE then
       if w.via and co.by == nil then                   -- the way there refused: by the place between
-        local how = walk(obs, w.meet, HERE - 5)
+        local how = walk(obs, at, HERE - 5)
         if how ~= "stuck" then co.stuck = 0 return true end
         co.stuck = (co.stuck or 0) + 1
         if co.stuck < 12 then return true end
@@ -843,7 +882,7 @@ function M.go(obs, walk)
         co.by = false
         include("travel").afresh()
       end
-      return to(w.meet, HERE - 5)
+      return to(at, HERE - 5)
     end
     if not co.here or obs.tick - co.here >= 40 or obs.tick < co.here then
       if not co.here then wb.log("company: at the meeting place") end

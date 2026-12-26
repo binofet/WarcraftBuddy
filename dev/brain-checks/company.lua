@@ -311,6 +311,46 @@ for _, near_calls in ipairs({ false, true }) do
   local r = tostring(runs[1])
   expect(#runs == 5 and r:find("bob fay", 1, true) and not r:find(" ann", 1, true), "two priests, " .. (near_calls and "the guest waiting longest" or "the guest nearer") .. ": the holder goes", r)
 end
+-- Ragefire and the Wailing Caverns: one board for all a dungeon's quests, each five of one side.
+local function cavern(race, x, y, quests, change)
+  world() runs = {}
+  local l = { five("Ann", 5, x + 40, y), five("Bob", 1, x + 60, y), five("Cid", 8, x, y + 50), five("Dot", 3, x, y + 70), five("Eve", 4, x - 60, y) }
+  for i, c in ipairs(l) do c.map, c.race, c.quest, c.free = 1, race, quests[i], 8 end
+  if change then change(l) end
+  run(3000, function() return #runs == 5 end)
+  return l
+end
+local ORG, CROSS, RATCHET = { 1813, -4418 }, { -407, -2645 }, { -1050, -3664 }
+l = cavern(2, ORG[1], ORG[2], { 5722, 5723, 5728, 5761, 5725 }, function(l) l[1].done = true end)
+expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve rfc", 1, true), "Ragefire: five with five of its quests, the satchel's complete when taken", tostring(runs[1]) .. " " .. say(l[1]))
+l = cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 })
+expect(#runs == 5 and tostring(runs[1]):find(" wc", 1, true), "the Caverns: the Horde's five, at the Crossroads", tostring(runs[1]) .. " " .. say(l[1]))
+for _, c in ipairs(l) do expect(flat(c, { x = CROSS[1], y = CROSS[2] }) < 20, c.name .. " came to the Crossroads", c.x .. " " .. c.y) end
+l = cavern(1, RATCHET[1], RATCHET[2], { 959, 1486, 1486, 1487, 1491 })
+expect(#runs == 5 and flat(l[2], { x = RATCHET[1], y = RATCHET[2] }) < 20, "and the Alliance's, at Ratchet", tostring(runs[1]) .. " " .. l[2].x .. " " .. l[2].y)
+cavern(8, CROSS[1], CROSS[2], { 1486, 1486, 1486, 1487, 1491 }, function(l) l[1].race, l[4].race = 1, 1 end)
+expect(#runs == 0, "three of one side and two of the other: no five", runs[1])
+cavern(1, ORG[1], ORG[2], { 5723, 5723, 5723, 5723, 5723 })
+expect(#runs == 0, "Ragefire is not the Alliance's yet", runs[1])
+cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[4].done = true end)
+expect(#runs == 0, "one whose quest is finished has no need to go in", runs[1])
+cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[3].free = 5 end)
+expect(#runs == 0, "five places free are too few there", runs[1])
+do                                                      -- done on the way there: the company stands
+  local l
+  l = cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(m)
+    m[5].x = CROSS[1] - 900
+    local real = m[5].wb.log
+    m[5].wb.log = function(t) if t:find(": going", 1, true) or t:find(" meet for ", 1, true) then m[5].done = true end return real(t) end
+  end)
+  expect(#runs == 5 and l[5].done, "a quest done on the way to the inn: all five go in", tostring(runs[1]) .. " " .. say(l[5]))
+end
+do
+  local M = enter(l[1])
+  local function o(level) return { level = level, race = 8, map = 1 } end
+  expect(M.keeps(o(21), 1487) and M.keeps(o(20), 962) and not M.keeps(o(26), 1487) and not M.keeps(o(17), 1487), "the Caverns' other quests are kept in the log while the level fits")
+  expect(M.keeps(o(15), 2040) and not M.keeps(o(21), 1), "the Deadmines' as before; another's not")
+end
 -- One says no: the next is asked; with no other left nobody rests for it.
 local function refuses(c)
   enter(c)
