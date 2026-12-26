@@ -2104,14 +2104,62 @@ local function sick_far_over(obs, s)
   return n >= 5 and travel.home(obs, string.format("sick, with creatures of level %d and over on %d of 8 sides", least, n))
 end
 
+-- Fishing (fishing.lua, Malfurion), for one who was told "hobby on" (horde.lua). Told so, it
+-- goes once for the lesson and the pole and fishes out that half hour ("fish now"); after
+-- that it fishes where it has to wait anyway: sick. Kept over a restart.
+function M.hobby(text)
+  local s = store()
+  local to = text == "on" and "learn" or text == "learnt" or nil
+  if to == "learn" then include("fishing").input("fish now") else include("fishing").input("fish off") end
+  s.hobby, s.hobby_left, s.fished = to or false, nil, nil
+  local k = wb.kept and wb.kept()
+  if type(k) ~= "table" then k = {} end
+  k.life = type(k.life) == "table" and k.life or {}
+  k.life.hobby = to ~= nil or nil
+  if wb.keep then wb.keep(k) end
+  return "hobby: " .. text
+end
+
+local function has_hobby(s)
+  if s.hobby == nil then
+    local k = wb.kept and wb.kept()
+    s.hobby = type(k) == "table" and type(k.life) == "table" and k.life.hobby == true
+  end
+  return s.hobby
+end
+
+local function no_grave(obs) return function(p) return not quest.deadly(obs, p) end end
+
+-- The half hour of the lesson; true when it used the tick.
+local function learns(obs, s)
+  if has_hobby(s) ~= "learn" or obs.in_combat then return false end
+  local fishing = include("fishing")
+  local on, left = fishing.time(obs)
+  -- (Its next hour by the clock is not ours: there more is left than a moment ago.)
+  if not on or s.hobby_left and left > s.hobby_left then wb.log(M.hobby("learnt")) return false end
+  s.hobby_left = left
+  return fishing.step(obs, { left = left, safe = no_grave(obs) })
+end
+
+-- While we wait; true when it used the tick.
+local function fishes(obs, s)
+  if has_hobby(s) ~= true then return false end
+  local fishing, o = include("fishing"), { safe = no_grave(obs) }
+  if not (fishing.may(obs, o) and fishing.hobby(obs, o)) then s.fished = nil return false end
+  s.fished = obs.tick
+  return true
+end
+
 local function sit_out(obs, s)
   for _, a in ipairs(obs.auras or {}) do
     if a.spell == 15007 then
       -- Not among those that killed us (Duntok sat down by the raptors and
       -- died in 5 s): away from the nearest hostile first.
       if away(obs) then s.sick_sat = nil return true end
-      if obs.moving then wb.stop() s.sick_sat = nil return true end
-      if sick_far_over(obs, s) then s.sick_sat = nil return true end
+      local at_it = s.fished and obs.tick - s.fished == 1           -- the steps to the water are no stop
+      if obs.moving and not at_it then wb.stop() s.sick_sat = nil return true end
+      if not obs.moving and sick_far_over(obs, s) then s.sick_sat = nil return true end
+      if fishes(obs, s) then s.sick_sat = nil return true end
       if obs.tick - (s.sick_said or -9999) > 2400 then
         s.sick_said = obs.tick
         wb.log("sitting out Resurrection Sickness")
@@ -2127,6 +2175,7 @@ local function sit_out(obs, s)
     end
   end
   s.sick_sat = nil
+  if s.fished then s.fished = nil include("fishing").stop(obs) end
   return false
 end
 M.sit_out = sit_out   -- for dev/brain-checks/sick_sit.lua
@@ -2225,6 +2274,8 @@ local function live(obs, side)
   if fresh and away(obs) then return "rest" end
   -- A rogue that vanished out of a fight a moment ago: away from what it fled, not to a body beside it (class.lua).
   if class.slip and class.slip(obs) then return "rest" end
+  -- A line in the water is seen to first: the bite is gone in seconds.
+  if s.hobby and not obs.in_combat and include("fishing").busy(obs) and (learns(obs, s) or fishes(obs, s)) then return "fish" end
   if not fresh and loot(obs) then return "loot" end
   if gather.step(obs) then s.loot_why = "skin-" .. (memory.gather.why or "?") return "loot" end
   if rest_off(obs, s) then return "rest" end
@@ -2243,6 +2294,7 @@ local function live(obs, side)
   if first and mount.step(obs, walk) then return "errand" end      -- before the money goes to a class trainer beside ours
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
   if not first and mount.step(obs, walk) then return "errand" end      -- riding and a mount of our own
+  if learns(obs, s) then return "fish" end
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
@@ -2537,7 +2589,7 @@ function M.decide(obs, side)
   n[doing] = (n[doing] or 0) + 1
   -- Idle: neither moving, fighting, casting nor resting for over two seconds;
   -- at a merchant or a corpse, where answers take a moment, for over five.
-  if obs.moving or obs.in_combat or obs.casting_spell or doing == "rest" or doing == "dead" then
+  if obs.moving or obs.in_combat or obs.casting_spell or doing == "rest" or doing == "dead" or doing == "fish" then
     s.still = 0
   else
     s.still = (s.still or 0) + 1
