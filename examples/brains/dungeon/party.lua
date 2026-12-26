@@ -8111,7 +8111,12 @@ function follow(obs, foes, role)
     end
     memory.stay_in_said = nil
     if obs.map == here.map then return through(obs, here.exit, here.stops[1], "out: the leader is outside") end
-    if not party.escort then include("other").out(obs, data.instances, here, through) end
+    if not party.escort and not include("other").out(obs, data.instances, here, through) and
+       include("adrift").step(obs, here, function() return not not_fit(obs) end, say, place_us) then
+      memory.waited = obs.tick
+      if obs.moving then wb.stop() end
+      combat.upkeep(obs)
+    end
     return
   end
   if orders.phase == "enter" then return through(obs, here.outside.door, here.outside.meet, "in: the leader says enter") end
