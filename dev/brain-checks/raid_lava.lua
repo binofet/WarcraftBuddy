@@ -59,6 +59,21 @@ for i = 1, 5 do
   swims = true if lava.out(me(104 + 8 * i, 3, -212), true, go) then back = back + 1 end
 end
 expect(back == 3, "a way that leads through it: turned back three times, then across", back)
+-- Only touched in passing: walked on through; burned, standing, too long or in a fight: out as ever.
+local function pass(ticks, more, burn)
+  memory, swims = {}, false
+  lava.out(me(200, -1), true, go)
+  for i = 1, ticks do
+    local o = me(200 + i, 1, -211.5, { moving = true, health = 3000 - (burn or 0) * (i > 2 and 1 or 0) })
+    for k, v in pairs(more or {}) do o[k] = v end
+    if lava.out(o, true, go) then return i end
+  end
+end
+expect(pass(10) == nil, "walking through an edge unhurt: on", pass(10))
+expect(pass(10, nil, 600) == 3, "hurt by it: out at once", pass(10, nil, 600))
+expect(pass(20) == 13, "three seconds and still in it: out", pass(20))
+expect(pass(10, { moving = false }) == 1, "standing in it: out", pass(10, { moving = false }))
+expect(pass(10, { in_combat = true }) == 1, "in a fight: out", pass(10, { in_combat = true }))
 -- The tank's place at the edge, by one who stands in it himself.
 local rag = { { x = 90, y = 0, still = true, stand = { x = 1, y = 0 } }, { rooted = true, stand = { x = 1, y = 0 }, rim = { { { x = 1, y = 0 }, { x = 6, y = 0 } } } } }
 expect(lava.edge({ x = 2, y = 1 }, rag) and lava.edge({ x = 7, y = 1 }, rag), "a tank at his edge is let be")

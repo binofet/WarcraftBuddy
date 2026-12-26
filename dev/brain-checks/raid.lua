@@ -2629,8 +2629,9 @@ end
 
 -- The chest: walked up to, opened once when it gives, twice when it does not.
 do
-  local function opened(gives)
+  local function opened(gives, old)
     follower("Maldan", 1, {})
+    memory.chest = old
     local h = include("data")
     local g = h.instances.mc.stops[11]
     memory.begun, memory.stop, memory.run = true, 11, { n = 1, at = 0, down = {} }
@@ -2650,6 +2651,78 @@ do
   expect(n == 1 and at == 12, "a chest that gives is opened once, and on", n .. " " .. at)
   n, at = opened(false)
   expect(n == 2 and at == 12, "one that does not, twice and no more", n .. " " .. at)
+  n, at = opened(true, { at = 0, tries = 1, over = true })
+  expect(n == 1 and at == 12, "one opened on another day does not count for this one", n .. " " .. at)
+end
+
+-- "would sell" is answered in a town as well, and at rest.
+for _, rest in ipairs({ false, true }) do
+  follower("Malsyn", 9, {})
+  if rest then on_input("rest") end
+  wb.items = function() return {} end
+  on_input("would sell")
+  for tick = 1, 60 do memory.now = tick / 4 decide(look(tick, 9, { map = 1, x = -6818, y = 734, z = 41 })) end
+  expect(string.find(table.concat(said, "|"), "WOULD done: 0", 1, true), "asked in a town, at rest " .. tostring(rest) .. ": it answers", string.sub(table.concat(said, "|"), -200))
+end
+
+-- Beside those whose fire bursts on all about them: low, out of the reach of all, back when whole.
+do
+  local function scene(name, class, target, steps)
+    follower(name, class, {})
+    wb.walkable = function(x, y, z) return x, y, z end
+    local struck, seen = 0, {}
+    include("combat").fight = function() struck = struck + 1 end
+    local tick = 0
+    for _, step in ipairs(steps) do
+      did, struck = {}, 0
+      for _ = 1, 8 do
+        tick = tick + 1
+        memory.now = tick / 4
+        order("fight", "e1")
+        local o = look(tick, class, { in_combat = true, health = step[1] * 40, x = step[2] or 1000 })
+        o.units = {}
+        for i, y in ipairs({ -900, -906 }) do
+          local e = foe(i, target or "m1", 60000, 11664)
+          e.guid, e.y = "e" .. i, y
+          e.distance = math.sqrt((o.x - e.x) ^ 2 + (o.y - e.y) ^ 2)
+          o.units[i] = e
+        end
+        decide(o)
+      end
+      local m = done("move")
+      seen[#seen + 1] = { to = m, struck = struck,
+        clear = m and (m[1] - 1003) ^ 2 + (m[2] + 900) ^ 2 > 169 and (m[1] - 1003) ^ 2 + (m[2] + 906) ^ 2 > 169 }
+    end
+    return seen
+  end
+  local r = scene("Ventok", 4, nil, { { 70 }, { 40 }, { 60, 980 }, { 90, 980 } })
+  expect(not r[1].clear and r[1].struck > 0, "at 70% a rogue strikes on", r[1].struck)
+  expect(r[2].clear and r[2].struck == 0, "at 40% out of the reach of both", tostring(r[2].to and r[2].to[1]) .. " " .. r[2].struck)
+  expect(r[3].struck == 0, "out there it waits until whole", r[3].struck)
+  expect(r[4].struck > 0, "whole again it strikes", r[4].struck)
+  r = scene("Vendan", 1, nil, { { 40 } })
+  expect(not r[1].clear, "a tank stays")
+  r = scene("Ventok", 4, "0000000000000001", { { 40 } })
+  expect(not r[1].clear, "who has one at him stays: it would come along")
+end
+
+-- A shield in the bags goes on a tank, and not on a warrior who is here to strike.
+do
+  local function put_on(name, class)
+    follower(name, class or 1, {})
+    local on = {}
+    wb.equip = function(guid) on[#on + 1] = guid return true end
+    local things = { { guid = "axe", entry = 1, slot = 15, bag = 255, worn = true, inventory_type = 17, quality = 3, required_level = 50, count = 1 },
+      { guid = "sword", entry = 2, slot = 3, bag = 19, inventory_type = 13, quality = 1, required_level = 50, count = 1 },
+      { guid = "shield", entry = 3, slot = 4, bag = 19, inventory_type = 14, quality = 1, required_level = 30, count = 1 } }
+    wb.items = function() return things end
+    for tick = 1, 60 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 1, { items = things })) end
+    return table.concat(on, " ")
+  end
+  local t, d = put_on("Vendan"), put_on("Hoxbel")
+  expect(put_on("Norsyn", 7) == "", "nor is a shaman made to")
+  expect(string.find(t, "sword", 1, true), "a tank takes sword and shield", t)
+  expect(d == "", "a warrior who strikes keeps the two-hander", d)
 end
 
 -- Every one who stands off from Ragnaros has a clump, and one only.

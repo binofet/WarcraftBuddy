@@ -43,6 +43,7 @@ local water = include("water")
 local ruins = include("raid/ruins")
 local orb = include("raid/orb")
 local lava = include("raid/lava")
+local spare = include("raid/spare")
 
 local me = string.lower(wb.name)
 local leading
@@ -1329,6 +1330,14 @@ local function crowd(obs, foes, tanks)
   return true
 end
 
+-- Sword and shield are put into the hands of tanks only. A warrior who is here to strike fought all of
+-- Molten Core with an axe of level 51 and a shield, two better weapons in his bags; a shaman held a
+-- shield of the first level before a purple piece (25 Dec).
+local function shielded(obs)
+  if data.role[me] and data.role[me] ~= "tank" then return false end
+  return camp.shield(obs)
+end
+
 -- A hunter's bow or gun: the better one in the bags goes on, and what fits it
 -- is loaded at once. (Until 13:00, 23 Dec 2026, four of five shot with a
 -- weapon of the first level.) One it cannot use is tried six times.
@@ -2091,6 +2100,51 @@ local function step_out(obs, foes, orders)
   return true
 end
 
+-- Low, and close to those whose fire bursts on all about them (data.blasts): out of its reach of all of
+-- them until whole again. Below 55% out, over 85% back in. Not a tank, and not who has one of them at
+-- him: it would come along. Out there a caster and a hunter fight on; the others wait to be mended.
+local function out_of_blast(obs, foes)
+  local hp = obs.health / math.max(obs.max_health, 1)
+  local all, near_one, mine = {}, false, false
+  for _, u in ipairs(foes) do
+    local reach = data.blasts[u.entry]
+    if reach and not u.dead and u.x then
+      all[#all + 1] = { x = u.x, y = u.y, reach = reach }
+      near_one = near_one or (u.distance or 99) < reach
+      mine = mine or u.target == obs.guid
+    end
+  end
+  local b = memory.blast
+  if #all == 0 or mine or role == "tank" or b and (obs.tick < b.at or hp > 0.85) then memory.blast = nil return false end
+  if not b then
+    if hp >= 0.55 or not near_one then return false end
+    b = { at = obs.tick }
+    memory.blast = b
+    say(obs, string.format("low at %.0f%% beside a fire that bursts: out of it", hp * 100))
+  end
+  if not near_one then
+    if obs.moving and memory.going then stand(obs) end
+    return MELEE[obs.class] == true
+  end
+  if b.to and obs.tick - (b.set or 0) < 12 then go(obs, b.to) return true end
+  -- The nearest place clear of every one of them that can be walked, and is not in lava.
+  for d = 4, 28, 4 do
+    for i = 0, 15 do
+      local x, y, z = obs.x + d * math.cos(i * math.pi / 8), obs.y + d * math.sin(i * math.pi / 8), obs.z
+      local clear = true
+      for _, u in ipairs(all) do clear = clear and (u.x - x) ^ 2 + (u.y - y) ^ 2 > (u.reach + 1) ^ 2 end
+      if clear and wb.walkable then x, y, z = wb.walkable(x, y, obs.z, 4) clear = x ~= nil end
+      if clear and here.lava then clear = lava.dry(x, y, z) end
+      if clear then
+        b.to, b.set = { x = x, y = y, z = z }, obs.tick
+        go(obs, b.to)
+        return true
+      end
+    end
+  end
+  return false
+end
+
 -- How far from him one is when his burst comes: nobody has told us his reach.
 local function caught(obs, foes)
   local boss, s = alone_with(foes)
@@ -2710,7 +2764,7 @@ local function fight(obs, foes, orders)
   if orders.phase == "fight" and role ~= "tank" and MELEE[obs.class] and cloud(obs, foes) then return true end
   local hung = role == "damage" and air_boss(obs, foes)
   if orders.phase == "fight" then
-    local why = strip(obs, foes) and "taking magic off a foe" or uncurse(obs, foes) and "lifting a curse" or step_out(obs, foes, orders) and "stepping out of a burst"
+    local why = out_of_blast(obs, foes) and "out of a fire that bursts" or strip(obs, foes) and "taking magic off a foe" or uncurse(obs, foes) and "lifting a curse" or step_out(obs, foes, orders) and "stepping out of a burst"
     if why then if hung then air_note(obs, hung, "not on her because " .. why) end return true end
   elseif hung then air_note(obs, hung, "not on her because the leader's phase is " .. tostring(orders.phase)) end
   if orders.phase == "fight" and role == "damage" and aloft(obs, foes, orders) then return true end
@@ -3853,7 +3907,9 @@ end
 -- A chest: walked up to and opened, twice at most; what the server says is told.
 local function chest(obs, stop)
   local c = memory.chest
-  if not c or obs.tick < c.at then c = { at = obs.tick, tries = 0 } memory.chest = c end
+  -- Of this chest and this hour: one opened on another day was still "over", and the Cache of the
+  -- Firelord, 14 yards from the leader, was passed by (25 Dec 23:08).
+  if not c or obs.tick < c.at or c.name ~= stop.name or obs.tick - c.at > 14400 then c = { at = obs.tick, tries = 0, name = stop.name } memory.chest = c end
   if c.used then                                   -- opening: what came of it
     local l = obs.loot
     if l and l.stage ~= c.stage and l.stage ~= "opening" and l.stage ~= "taking" then
@@ -4156,7 +4212,7 @@ local function lead_inside(obs, foes)
     if not near(obs, stop, 8) then set_phase(obs, "walk") return go(obs, stop) end
     set_phase(obs, "ready")
     if obs.moving then stand(obs) end
-    return camp.shield(obs) or camp.consume(obs, true) or combat.upkeep(obs)
+    return shielded(obs) or camp.consume(obs, true) or combat.upkeep(obs)
   end
   -- Begun anew in the hall: the place before it lies behind us (19:13).
   local on = here.stops[memory.stop + 1]
@@ -4316,7 +4372,7 @@ local function lead_inside(obs, foes)
   end
   if march and not memory.marching then say(obs, "marching to " .. stop.name) end
   memory.marching = march or nil
-  if tank.rest(obs) or not march and (camp.shield(obs) or camp.loot(obs) or buffs.run(obs)) then return end
+  if tank.rest(obs) or not march and (shielded(obs) or camp.loot(obs) or buffs.run(obs)) then return end
   local boss
   for _, u in ipairs(obs.units) do if is_boss(u.entry) and u.hostile and not u.dead and u.distance < 60 then boss = u end end
   local small = m and m.small or {}                    -- back as fast as they fall: never fetched
@@ -5700,7 +5756,7 @@ local function follow(obs, foes)
     return
   end
   if o.phase == "ready" then
-    if camp.shield(obs) or camp.loot(obs) then return end
+    if shielded(obs) or camp.loot(obs) then return end
     if camp.consume(obs, true) or camp.care(obs, role) or combat.upkeep(obs) then return end
   end
   if field.gap(obs, o) > 16 then return go(obs, combat.spot(obs, o, 10)) end
@@ -5973,6 +6029,8 @@ function decide(obs)
   if b and obs.map == b.map and not (obs.dead or obs.ghost) and (obs.x - b.door.x) ^ 2 + (obs.y - b.door.y) ^ 2 < 120 ^ 2 then
     return through(obs, b.door, b.back)
   end
+  -- Before rest and town: the vendor stands in a town, and there the tick ends below (25 Dec 23:19).
+  if memory.spare and #foes == 0 and spare.run(obs) then return end
   if memory.resting then
     if #foes > 0 and not obs.dead then return combat.fight(obs, foes[1]) end
     return
@@ -6261,6 +6319,7 @@ function on_input(text)
     memory.run.down = memory.run.down or {}
     for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
     if here.stops[memory.stop] then memory.run.down[here.stops[memory.stop].boss] = nil end
+  elseif spare.order(text) then return      -- gear nobody wears (raid/spare.lua)
   elseif gift.order(text) then return      -- loot to who can use it (raid/gift.lua)
   else error("unknown input: " .. text) end
 end
