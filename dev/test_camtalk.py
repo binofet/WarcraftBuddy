@@ -103,6 +103,16 @@ expect('Your purse' in of('purse') and 'still to go' not in of('purse') and 'You
 kept, s.show.said = s.show.said, ['gold and more gold', 'my gold is gone', 'no gold today', 'a red boar']
 expect('leave these' in of('joke') and 'gold' in of('joke').split('alone: ')[1] and 'boar' not in of('joke').split('alone: ')[1], 'words said too often lately are named', of('joke'))
 s.show.said = kept
+expect(s.show.rumours() is None and 'Folk say' not in of('odd'), 'no rumour file, no rumour')
+R = os.path.join(s.show.cfg['home'], 'rumours.json')
+json.dump({'weight': 999, 'heard': ['there will be fireworks one of these nights.']}, open(R, 'w'))
+expect(s.slot.mind.spark(random.Random(1), [], 0) == 'rumour', 'what goes round becomes a subject as soon as the file is there')
+s.show.said = ['fireworks tonight', 'fireworks for me', 'fireworks again']
+expect('Folk say there will be fireworks' in of('rumour') and 'alone: fireworks' not in of('rumour') and 'Folk say' not in of('joke'), 'it is told when it is the subject and only then', of('rumour'))
+open(R, 'w').write('{broken')
+expect(s.show.rumours() is None, 'a broken file is no rumour')
+os.remove(R)
+s.show.said = kept
 expect('Night Elf Hunter' in rules and 'other folk' not in user.replace('There are other folk about', ''), 'who it is', rules[:200])
 n = len(s.show.sent)
 s.show.kit['level'] = 6

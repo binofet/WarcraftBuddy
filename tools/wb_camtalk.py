@@ -87,6 +87,7 @@ SPARKS = {
     'find': 'something you have just picked up',
     'purse': 'your purse, your bags or what things cost',
     'company': 'whoever is with you: a tease, thanks, a question to them',
+    'rumour': 'the talk going round (the fact that begins with "Folk say"): what you make of it, what you would do, whether you believe it',
     'fight': 'the fight you are in, in a few words, between blows',
     'match': 'the battle going on around you, short, to your side',
     'first': 'the world, seen for the very first time: one thing in it that surprises you',
@@ -261,6 +262,7 @@ class Mind:
         self.news, self.was = [], None           # (when, what) seen to happen since the camera came
         self.seen_loot = None
         self.facts, self.who, self.now = [], {}, {}
+        self.heard = None                        # what goes round, for a line about it
         self.turn = None                         # its birth or its farewell, while that lasts
         self.record = record_of(os.path.join(show.cfg.get('kept') or '', name.lower() + '.lua'))
 
@@ -437,6 +439,9 @@ class Mind:
             can = {'quest': 3 if 'errands' in t else 0, 'foe': 2 if 'killed' in t or 'Near you' in t else 0, 'place': 3, 'body': 2, 'life': 3 if life else 0, 'dream': 2, 'opinion': 2, 'odd': 2,
                    'joke': 2, 'wonder': 2, 'memory': 2, 'supper': 1, 'trade': 1,
                    'purse': 1, 'company': 5 if self.mates else 0}
+            rumours = self.show.rumours()
+            if rumours:
+                can['rumour'], self.heard = rumours[0], 'Folk say ' + rng.choice(rumours[1])
         for s in self.used[-4:]:
             can[s] = 0
         left = [s for s in can if can[s]] or ['odd']
@@ -461,6 +466,8 @@ class Mind:
             rules += {'birth': '\nYou are new to everything. No memories, no past, no home before this one; wonder, plans and wrong guesses.',
                       'death': '\nThese are your last words in this world, and you are at peace with it. Warm and plain, a smile is welcome. No fear, no pain, no bitterness, no wish to die, and no reason why.'}[self.turn['event']]
         facts = [w for w in self.facts if not any(w.startswith(start) and spark != of for of, start in ONLY.items())] + (life if spark == 'life' or self.turn and self.turn['event'] == 'death' else [])
+        heard = [self.heard] if spark == 'rumour' and self.heard else []
+        facts += heard
         user = 'How things are:\n%s\n' % '\n'.join('- ' + f for f in facts)
         if news:
             user += 'Just now: %s\n' % ' '.join(news)
@@ -469,7 +476,7 @@ class Mind:
         old = sorted({' '.join(t.split()[:2]) for t in self.show.said[-14:]})   # how they began and no more: another's foes were taken for one's own
         if old:
             user += '\nDo not begin with any of these: %s.\n' % ' / '.join(old)
-        worn = self.show.worn_words()
+        worn = [w for w in self.show.worn_words() if w not in ' '.join(heard).lower()]
         if worn:
             user += '\nTalked to death lately, so leave these and what they stand for alone: %s.\n' % ', '.join(worn)
         if answer:
@@ -486,6 +493,16 @@ class Show:
         """The eight words most lines of the last sixty have in common, if at least three do; small words don't count."""
         lines = collections.Counter(w for t in self.said[-60:] for w in set(re.findall(r"[a-z][a-z']{3,}", t.lower())) if w not in SMALL)
         return [w for w, c in lines.most_common(8) if c >= 3]
+
+    def rumours(self):
+        """(how often, what goes round) from rumours.json, read anew each time: {"weight": 3, "heard": ["there will be ..."]}. None: no talk going round.
+        The weight stands beside those of the other subjects, some 25 in all."""
+        try:
+            v = json.load(open(os.path.join(self.cfg['home'], 'rumours.json')))
+            heard = [str(x) for x in v['heard'] if x]
+            return (float(v['weight']), heard) if heard and float(v['weight']) > 0 else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
 
     def __init__(self, cfg, areas=None):
         self.cfg, self.lock = cfg, threading.Lock()
