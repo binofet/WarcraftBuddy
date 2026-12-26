@@ -2722,7 +2722,7 @@ local function taunt_held(obs)
   local held = at ~= nil and obs.tick - at < 32
   for _, p in ipairs(obs.presses or {}) do
     local f = p.spell and wb.spell(p.spell)
-    if f and f.name == "Taunt" then
+    if f and include("taunts").names[f.name] then
       local age = p.age or 99
       if p.stage == "launched" then
         local went = obs.tick - math.floor(age * 4)
@@ -2740,7 +2740,7 @@ local taunt_back   -- with `best_on`, which only it uses, in a block of their ow
 do
 local best_on
 function taunt_back(obs, foes, sleeper)
-  local id = camp.known("Taunt")
+  local name, id, reach = include("taunts").ours()
   if not id or wb.cooldown(id) > 0 or taunt_held(obs) then return false end
   local ours = {}
   for _, m in ipairs(obs.party or {}) do if m.guid then ours[string.lower(m.guid)] = m.name or "?" end end
@@ -2754,10 +2754,10 @@ function taunt_back(obs, foes, sleeper)
     -- Taunt is wanted for what runs at a caster (dga 22:57:45, the same fight).
     local c = sd and u.entry and sd[u.entry]
     local summons = type(c) == "table" and c.how == "summons"
-    if on and not summons and not u.dead and u.guid ~= sleeper and u.distance <= 30 and (not best or u.distance < best.distance) then best, best_on = u, on end
+    if on and not summons and not u.dead and u.guid ~= sleeper and u.distance <= reach and (not best or u.distance < best.distance) then best, best_on = u, on end
   end
   if not best then return false end
-  if not camp.press(obs, "Taunt", best.guid) then return false end
+  if not camp.press(obs, name, best.guid) then return false end
   count("walk_taunts")
   say(obs, string.format("taunt on the way: %s off %s, %.0f yards", best.name or best.entry, best_on, best.distance))
   return true
@@ -3288,53 +3288,46 @@ local function sap_spoiled(obs, foes)
   include("events").out("sap", obs.time, { ok = false })
   count("sap_failed")
   say(obs, sap_tally())
-  memory.sap_failed = { tick = obs.tick, rogue = rogue and rogue.guid }
+  -- `live`: they are fighting already; a Sap given up with nobody woken needs no rescue.
+  memory.sap_failed = { tick = obs.tick, rogue = rogue and rogue.guid, live = #foes > 0 or why == "target in combat" or nil }
 end
 
--- A Sap that failed puts what was there on the rogue, away from us. The
--- same tick: toward him; Taunt on the first of them within 30 yards;
--- Challenging Shout once two on him are within ten yards of us; Charge only
--- out of combat. Twenty seconds at most, until none is on him or we stand
--- beside him. (Thrall, 2026-12-23, after dga run 13's two failed Saps.)
+-- A Sap that failed puts what was there on the rogue, away from us. The rogue
+-- runs to us at once (member_fight); we stand where we are, the party beside
+-- us, and that is where this fight is: decided once. Until none is on the
+-- rogue we taunt what is within reach of it. (Thrall, 2026-12-23, after dga run
+-- 13's two failed Saps: the tank was to go to meet the rogue. Walking there,
+-- and back to the anchor whenever none was on him that moment, the tank went
+-- to and fro: Paxdan, Stratholme, 2026-12-26 06:02:12 and 06:07:37, "orders
+-- taking turns: anchor …, then to the rogue"; the owner saw it.)
 local function sap_rescue(obs, foes)
   local f = memory.sap_failed
-  if type(f) ~= "table" or type(f.tick) ~= "number" or type(f.rogue) ~= "string" or obs.tick < f.tick or obs.tick - f.tick > 80 then return false end
+  if type(f) ~= "table" or f.live ~= true or type(f.rogue) ~= "string" then return end
   local rogue = find(obs.units, f.rogue)
-  if not rogue or rogue.dead then return false end
   local on, close = {}, 0
-  for _, u in ipairs(foes) do
+  for _, u in ipairs(rogue and not rogue.dead and foes or {}) do
     if u.target and string.lower(u.target) == string.lower(f.rogue) and not u.dead and u.guid ~= memory.sleeper then
       on[#on + 1] = u
-      if u.distance <= 10 then close = close + 1 end
+      if u.distance <= 10 then close = close + 1 end   -- ten yards: the radius of the shout
     end
   end
-  if #on == 0 then return false end
+  if #on == 0 then f.live = nil return end
   table.sort(on, function(a, b) return a.distance < b.distance end)
   if not f.said then
     f.said = true
-    say(obs, string.format("sap failed: to the rogue, %d on him, %.0f yards off", #on, rogue.distance))
+    say(obs, string.format("sap failed: we fight here, the rogue comes to us; %d on him, %.0f yards off", #on, rogue.distance))
+    memory.anchor, memory.plan, memory.walk_on, memory.stuck, memory.going = { x = obs.x, y = obs.y, z = obs.z }, "hold", nil, nil, nil
+    memory.leash, memory.changed = { ticks = 9999 }, true
   end
-  local charge = camp.known("Charge")
-  if not obs.in_combat and charge and wb.cooldown(charge) == 0 and on[1].distance >= 8 and on[1].distance <= 25 and
-     camp.press(obs, "Charge", on[1].guid) then
-    say(obs, "sap failed: Charge on " .. (on[1].name or on[1].entry))
-    return true
-  end
-  local taunt = camp.known("Taunt")
-  if on[1].distance <= 30 and taunt and wb.cooldown(taunt) == 0 and not taunt_held(obs) and camp.press(obs, "Taunt", on[1].guid) then
+  local taunts = include("taunts")
+  local name, id, reach = taunts.ours()
+  if name and on[1].distance <= reach and wb.cooldown(id) == 0 and not taunt_held(obs) and camp.press(obs, name, on[1].guid) then
     count("sap_taunts")
-    say(obs, string.format("sap failed: Taunt on %s, %.0f yards", on[1].name or on[1].entry, on[1].distance))
-  elseif close >= 2 then
-    local shout = camp.known("Challenging Shout")
-    if shout and wb.cooldown(shout) == 0 and camp.press(obs, "Challenging Shout") then
-      say(obs, string.format("sap failed: Challenging Shout, %d on the rogue within ten yards", close))
-    end
+    say(obs, string.format("sap failed: %s on %s, %.0f yards", name, on[1].name or on[1].entry, on[1].distance))
+    return
   end
-  if rogue.distance > 6 then
-    go(obs, { x = rogue.x, y = rogue.y, z = rogue.z }, "to the rogue: sap failed")
-    return true
-  end
-  return false
+  local all = taunts.many(obs, rogue, close, #on)
+  if all then say(obs, string.format("sap failed: %s, %d on the rogue, %d within ten yards", all, #on, close)) end
 end
 
 local function sap(obs, pack, others)
@@ -4321,7 +4314,7 @@ function lead_fight(obs, foes)
       say(obs, string.format("fight %d: no pull of ours under way; %s came at us", r.pulls, foes[1].name or "?"))
     end
   end
-  if sap_rescue(obs, foes) then return end
+  sap_rescue(obs, foes)
   mark_callers(obs, foes)
   -- A caller that stays where it was pulled: the fight goes to it, the party
   -- with us (the anchor moves there), not back to the anchor.
