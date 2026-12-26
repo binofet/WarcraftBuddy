@@ -5909,7 +5909,7 @@ local function clear(obs, foes, goal)
       -- 10:00:48: he walks his round among standing packs; the plan's own
       -- clear ground was put aside here for a fixed 25 yards back, -1183
       -- 1465, and seven more joined from 23 to 53 yards east of it; a wipe.)
-      local far = corner or (obs.map == here.map and (field.clear_back(obs, others, field.REACH, 25, 60) or field.back(obs, 25)))
+      local far = corner or (obs.map == here.map and (field.clear_back(obs, others, field.REACH, 25, 60) or field.back_quiet(obs, others, 25)))
       if far then plan, anchor = "far", far end
       memory.big = true
       -- The sheep is chosen before the pull and cast as it comes into reach:

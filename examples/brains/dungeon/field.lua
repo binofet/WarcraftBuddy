@@ -505,7 +505,7 @@ function M.plan(obs, pack, others)
     end
   end
   -- Beside a crowd each one that runs or shouts brings the next lot: well away from it.
-  local far = crowd >= 3 and obs.map == memory.inside_map and M.back(obs, 25)
+  local far = crowd >= 3 and obs.map == memory.inside_map and M.back_quiet(obs, others, 25)
   if far then return "far", far end
   -- Others not in the pull within reach of where we would fight join it:
   -- back along our trail to ground with none of them in reach (dga
@@ -611,6 +611,47 @@ function M.back(obs, yards)
     from = trail[i]
     if walked >= yards then return from end
   end
+end
+
+-- How many yards `at` lies outside the notice of the nearest of `others`: 20
+-- yards at our level, one more or less a level, by the lowest of us, who
+-- stands there too.
+local function to_spare(obs, others, at)
+  local low, least = obs.level or 60, 99
+  for _, m in ipairs(obs.party or {}) do
+    if type(m.level) == "number" and m.level > 0 and m.level < low then low = m.level end
+  end
+  for _, u in ipairs(others) do
+    if living(u) and u.x and math.abs((u.z or at.z or 0) - (at.z or u.z or 0)) < 10 then
+      least = math.min(least, M.gap(u, at) - math.max(5, math.min(45, 20 + (u.level or low) - low)))
+    end
+  end
+  return least
+end
+
+-- `yards` back as M.back, but not into the notice of others: then the first
+-- place farther back on our trail, to 60 yards, that has SPARE to spare; with
+-- none, whichever from 10 yards on has the most. (The Alliance 36s in the
+-- Cathedral, 2026-12-26 05:03: one pulled, fought 23 yards from where a
+-- Champion of 39 stands; it was on the rogue before the tank was back, six
+-- more joined, all five dead. In that court nothing is 42 yards from all.)
+local SPARE = 6
+function M.back_quiet(obs, others, yards)
+  local at = M.back(obs, yards)
+  if not at or to_spare(obs, others, at) >= SPARE then return at end
+  local best, most = at, to_spare(obs, others, at)
+  local trail, from, walked = memory.trail or {}, obs, 0
+  for i = #trail, 1, -1 do
+    walked = walked + M.gap(from, trail[i])
+    from = trail[i]
+    if walked > 60 then break end
+    if walked >= 10 then
+      local spare = to_spare(obs, others, from)
+      if walked >= yards and spare >= SPARE then return from end
+      if spare > most then best, most = from, spare end
+    end
+  end
+  return best
 end
 
 -- The highest level of what stands on the ground along a planned way (the

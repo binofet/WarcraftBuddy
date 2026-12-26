@@ -73,13 +73,13 @@ local function pack_of(o, spoil)
                               power_type = i == 3 and 0 or 1, max_power = i == 3 and 500 or 0, power = 0, unit_flags = 0,
                               target = (spoil and i ~= 1) and (ON or ME) or nil, level = LEVEL, facing = FACING }
   end
-  if APART then
+  for _, apart in ipairs({ APART or false, APART2 or false }) do if apart then
     local a = {}
-    for k, v in pairs(APART) do a[k] = v end
+    for k, v in pairs(apart) do a[k] = v end
     if WALKER_MOVES and (o.tick or 0) < 50050 then a.x, a.y = 24, 6 end
     a.distance = math.sqrt(a.x * a.x + a.y * a.y)
     o.units[#o.units + 1] = a
-  end
+  end end
   if ROGUE then
     local r = { guid = RG, is_player = true, hostile = false, class = 4, level = 25, z = 0, dead = false, health = 900, max_health = 900 }
     for k, v in pairs(ROGUE) do r[k] = v end
@@ -170,7 +170,21 @@ APART = { guid = "F130000600000031", entry = 1799, name = "Defias Prisoner", hos
 prepull(60, true)
 expect(memory.plan == "far" and memory.anchor and memory.anchor.x == -60, "a big pull, another beside the way back: fought on ground out of its reach",
        tostring(memory.plan) .. " " .. tostring(memory.anchor and memory.anchor.x))
-TRAIL, APART = nil, nil
+-- ... and in a crowded court, where nothing on the trail is out of all reach:
+-- not 25 back beside one that would see us there, but the first ground behind
+-- it where none does (the Alliance 36s, the Cathedral, 2026-12-26 05:03).
+APART.x, APART.y = -28, 20
+APART2 = {}
+for k, v in pairs(APART) do APART2[k] = v end
+APART2.guid, APART2.x, APART2.y = "F130000600000032", -90, 0
+prepull(60, true)
+expect(memory.plan == "far" and memory.anchor and memory.anchor.x == -44, "a crowded court: fought where nobody notices us",
+       tostring(memory.plan) .. " " .. tostring(memory.anchor and memory.anchor.x))
+APART.y, APART2.x = 28, -80
+prepull(60, true)
+expect(memory.plan == "far" and memory.anchor and memory.anchor.x == -28, "one near the place, but out of its notice: 25 back as before",
+       tostring(memory.plan) .. " " .. tostring(memory.anchor and memory.anchor.x))
+TRAIL, APART, APART2 = nil, nil, nil
 -- ... and two ordinary ones are not.
 BOSS = nil
 prepull(30, true)
