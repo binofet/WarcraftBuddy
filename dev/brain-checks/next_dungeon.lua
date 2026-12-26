@@ -54,7 +54,7 @@ expect(finish(DG4H, "bfd", 25, TAUREN, { deaths = 1 }) == "bfd" and not (kept an
 expect(finish(DG4H, "bfd", 25, TAUREN, { wipes = 1 }) == "bfd", "a wipe: again there", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { missing = 4832 }) == "bfd", "a boss not down: again there", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { used = true }) == "bfd", "a copy not reset: again there", memory.instance)
-expect(finish(DG4H, "gnomer", 26, TAUREN, { lowest = 25, kept = { cleared = { bfd = true } } }) == "gnomer" and has("none left for our levels: again here"), "one of us still 25: no Graveyard yet; said", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
+expect(finish(DG4H, "gnomer", 26, TAUREN, { lowest = 25, kept = { cleared = { bfd = true, stocks = true, dm = true } } }) == "gnomer" and has("none left for our levels: again here"), "one of us still 25: no Graveyard yet; said", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
 expect(finish(DG4H, "gnomer", 26, TAUREN) == "smgy", "all 26: the Graveyard", memory.instance)
 expect(finish(DG4A, "gnomer", 25, HUMAN) == "sfk", "the Alliance at 25, the Stockade cleared: Shadowfang Keep", memory.instance)
 local DGA = { "Degdan", "Degmir", "Degzan", "Degvar", "Degbel" }
@@ -85,13 +85,23 @@ do
   N.record("u", "X") expect(kept.cleared.u == true, "and is not written down again to less", tostring(kept.cleared.u))
   kept = was
 end
-expect(finish(DG4H, "gnomer", 24, TAUREN) ~= "stocks", "never the Stockade for the Horde", memory.instance)
+expect(finish(DG4H, "gnomer", 24, TAUREN) == "bfd", "the Horde, Blackfathom open to it: not the Stockade first", memory.instance)
+do
+  local all = { bfd = true, sfk = true, wc = true, wcd = true, gnomer = true, smgy = true }
+  expect(finish(DG4H, "gnomer", 24, TAUREN, { kept = { cleared = all } }) == "stocks", "all others cleared: the Stockade is open to the Horde", memory.instance)
+  all.stocks = true
+  expect(finish(DG4H, "gnomer", 24, TAUREN, { kept = { cleared = all } }) == "dm", "and then the Deadmines", memory.instance)
+  local N = assert(loadfile(BRAINS .. "/dungeon/next.lua"))()
+  local rows = { near = { levels = { 17, 24 }, outside = {}, land = "alliance" }, far = { levels = { 20, 24 }, outside = {}, land = "horde" } }
+  expect(N.pick({ level = 22, race = 1 }, rows, {}) == "near" and N.pick({ level = 22, race = 2 }, rows, {}) == "far", "each side: its own land first", "")
+  expect(N.pick({ level = 22, race = 1 }, rows, { cleared = { "near" } }) == "far" and N.pick({ level = 22, race = 2 }, rows, { cleared = { "far" } }) == "near", "then the other's", "")
+end
 expect(finish(DGH, "smarm", 33, ORC) == "rfk", "at 33: Razorfen Kraul, which has Roogug now", memory.instance)
 expect(finish(DGH, "smarm", 33, ORC, { kept = { cleared = { rfk = true } } }) == "gnomer", "then Gnomeregan, whose row has Grubbis now", memory.instance)
 expect(finish(DGH, "smarm", 33, ORC, { kept = { cleared = { rfk = true, gnomer = true } } }) == "smarm", "all cleared at 33: again there", memory.instance)
 expect(finish({ "Ourdan", "Ourmir", "Ourtok", "Oursyn", "Ourbel" }, "bf", 63, ORC) == "slave", "the Blood Furnace clean at 63: the Slave Pens", memory.instance)
 expect(finish(DGH, "smarm", 36, ORC) == "smcath", "at 36: the Cathedral", memory.instance)
-expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true, bfd = true } } }) == "gnomer", "what was written down counts", memory.instance)
+expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true, bfd = true, stocks = true, dm = true } } }) == "gnomer", "what was written down counts", memory.instance)
 expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true } } }) == "bfd", "cleared before Aku'mai was in the row: back to Blackfathom for him", memory.instance)
 expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true, bfd = "Old Serra'kis" } } }) == "bfd", "cleared but for Old Serra'kis, who is in the row now: back to Blackfathom", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { kept = { cleared = "x" } }) == "gnomer", "a kept list of another shape: no fault", memory.instance)
