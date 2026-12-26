@@ -3,7 +3,11 @@
 -- look (25 Dec 16:54); two more such words were found by looking for them. Read from the text: what
 -- is written to a word, and how it is read (memory.x.y is a table, "tick - memory.x" a number).
 -- What cannot be told from the text is left out, so this finds clashes and proves none absent.
-local FILES = { "raid", "ruins", "mend", "gift", "raise", "data", "buffs", "field" }
+--
+-- run.sh asks it of the raid's files. Of others, those which are loaded into one policy together:
+--   memory_types.sh dungeon/party.lua dungeon/camp.lua classes/priest.lua
+local FILES = { "raid/raid.lua", "raid/ruins.lua", "raid/mend.lua", "raid/gift.lua", "raid/raise.lua", "raid/data.lua", "raid/buffs.lua", "raid/field.lua" }
+if MORE and #MORE > 0 then FILES = MORE end
 
 local function kind(e)
   e = string.gsub(e, "^%s+", "")
@@ -33,7 +37,7 @@ local function scan(text, name, words)
   local function note(word, k)
     if not k then return end
     words[word] = words[word] or {}
-    words[word][k] = words[word][k] or name .. ".lua:" .. n
+    words[word][k] = words[word][k] or name .. ":" .. n
   end
   for line in string.gmatch(text .. "\n", "(.-)\n") do
     n = n + 1
@@ -82,12 +86,13 @@ expect(found("memory.d, memory.e = obs.tick, boss.guid\nmemory.d = 3 memory.e = 
 expect(found("memory.f[boss.guid], memory.g, memory.h = best, true, obs.tick\nif obs.tick - memory.h < 4 then end") == "", "a name with an index counts as one of the list")
 local words, read = {}, 0
 for _, name in ipairs(FILES) do
-  local text = source(BRAINS .. "/raid/" .. name .. ".lua")
+  local text = source(BRAINS .. "/" .. name)
   if text then read = read + 1 scan(text, name, words) end
 end
-expect(read >= 6, "the raid's files are read", read)
+expect(read == #FILES, "every file named is read", read .. " of " .. #FILES)
 local n = 0
 for _ in pairs(words) do n = n + 1 end
-expect(n > 100, "and their words", n)
+expect(n > 0, "and their words", n)
+print(read .. " files, " .. n .. " words of memory whose kind can be told")
 for _, line in ipairs(clashes(words)) do expect(false, "one word of memory, two kinds", line) end
 if bad > 0 then error(bad .. " wrong") end

@@ -4232,7 +4232,15 @@ local function lead_inside(obs, foes)
     pack, others = field.pack(obs, 28, function(u) return is_boss(u.entry) or skip(u) end)
     boss = nil
   end
-  local why, who = unready(obs, boss ~= nil, stop.before)
+  -- On the road to one who is led a long way, Guardians walk about, and each is a boss's work: we
+  -- are ready there as for a boss. Two halves went on, or were come upon, just raised, without buffs
+  -- and with half their mana, and died on that road (25 Dec 15:56, 17:03).
+  local why, who = unready(obs, boss ~= nil or stop.escort, stop.before)
+  if not why and stop.escort and not boss and not pack and type(lying) ~= "table" and not obs.in_combat and unbuffed(obs, "the road to " .. (stop.name or "him")) then
+    if memory.phase ~= "ready" then set_phase(obs, "ready") end
+    if obs.moving then stand(obs) end
+    return tank.rest(obs) or buffs.run(obs) or camp.consume(obs, true) or combat.upkeep(obs)
+  end
   -- A wait is not taken within a boss's reach: twice Moam came at a half that waited on water 43
   -- and 49 yards from him, all on one spot and nobody at a place, and both fights began so (25 Dec
   -- 07:30, 07:42). Within seventy-five yards of where the stop's boss stands, the wait is taken

@@ -3412,6 +3412,31 @@ for _, seen in ipairs({ true, false }) do
   else expect(shots == 0 and early, "not in sight: walked up to", shots .. " " .. tostring(early)) end
 end
 
+-- On the road to one who is led a long way all are as ready as for a boss: buffs, and a healer's mana.
+for _, c in ipairs({ { true, 0.5, 100 }, { true, 0, 80 }, { true, 0, 100 }, { false, 0.5, 100 }, { false, 0, 80 } }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt" })
+  local h = include("data")
+  local st = h.instances.mc.stops[1]
+  local was = st.escort
+  st.escort = c[1] or nil
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return c[2] end
+  memory.begun, memory.run, memory.stop = true, { n = 1, at = 0 }, 1
+  memory.phase, memory.since = "walk", 1
+  local walked = 0
+  for tick = 2, 14 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 " .. c[3] .. " 0 0 g" .. i .. " 90") end
+    did = {}
+    decide(look(tick, 1, { x = 1000, y = -900, units = {} }))
+    if done("move") then walked = walked + 1 end
+  end
+  st.escort = was
+  local go = not c[1] or c[2] == 0 and c[3] == 100
+  expect((walked > 0) == go, "on that road only when all are ready", string.format("escort %s, lacking %.1f, mana %d: walked %d", tostring(c[1]), c[2], c[3], walked))
+end
+
 -- On the road to one who is led a long way, the leader's wall is not spent on a Guardian.
 for _, led in ipairs({ false, true }) do
   start("Maldan", 1, { "Defensive Stance", "Taunt", "Shield Wall" })
