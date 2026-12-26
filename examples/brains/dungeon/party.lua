@@ -8280,6 +8280,7 @@ function decide(obs)
     wb.roll(roll.source, roll.slot, "pass")
     wb.log("roll: pass on " .. (wb.item_name(roll.item) or tostring(roll.item)) .. ", bags full")
   end
+  if not party.raid and here then include("boss_body").look(obs, here) end   -- who opens a boss's body, and why nobody
   if not party.raid then include("ponder").hold(obs) end   -- each after a time of its own, and none in a fight
   if camp.keep_all then   -- a raid's five: a blue or better is rolled for, and room made for it (room.lua)
     include("room").rolls(obs, camp.holdings(obs), camp.drink, pass)
