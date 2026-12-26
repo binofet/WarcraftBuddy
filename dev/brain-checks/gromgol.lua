@@ -27,4 +27,23 @@ expect(r and r.name == "Orgrimmar-Grom'gol zeppelin" and r.to.map == 1, "and hom
 ride.side = "alliance"
 r = ride.route(at(1, 1340, -4640), dm, true)
 expect(not (r and r.name:find("Grom")), "never the Alliance's", r and r.name)
+-- The order names a place (horde.lua's "ride 0 -12441 215"), so that the Undercity's line can be told too.
+do
+  local inc = {}
+  function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end return inc[n] end
+  local said = {}
+  wb = setmetatable({ name = "Ann", log = function(t) said[#said + 1] = t end, spawns = function() return {} end, items = function() return {} end, transports = function() return {} end }, { __index = function() return function() end end })
+  memory = {}
+  assert(loadfile(BRAINS .. "/world/horde.lua"))()
+  memory = { shown = at(0, 2064, 280), life = { landed = 5 } }
+  on_input("ride 0 -12441 215")
+  expect(memory.life.ride and memory.life.ride.name == "Undercity-Grom'gol zeppelin", "the order from the Undercity: Grom'gol", table.concat(said, " | "))
+  expect(memory.life.landed == nil, "and no walk to town before it")
+  memory = { shown = at(1, 1340, -4640), life = {} }
+  on_input("ride 0 -12441 215")
+  expect(memory.life.ride and memory.life.ride.name == "Orgrimmar-Grom'gol zeppelin", "from Orgrimmar: Grom'gol, not the Undercity", table.concat(said, " | "))
+  memory = { shown = at(0, -12400, 200), life = {} }
+  on_input("ride 0 2064 289")
+  expect(memory.life.ride and memory.life.ride.to.at:find("Tirisfal"), "and back to the Undercity", table.concat(said, " | "))
+end
 if bad > 0 then error(bad .. " wrong") end

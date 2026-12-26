@@ -1476,7 +1476,8 @@ local function ride_away(obs, side)
 end
 
 -- The "ride [map]" input: a ride now, to that map (default: the other end of
--- the first route from here), for a watched first ride. Returns what it did.
+-- the first route from here), or to the dock nearest a place { map, x, y }, for a
+-- watched first ride. Returns what it did.
 function M.ride_now(obs, to_map)
   local ride = include("ride")
   if not obs then return "no observation yet" end
@@ -1488,8 +1489,9 @@ function M.ride_now(obs, to_map)
     end
   end
   local route = to_map and ride.route(obs, to_map, true)     -- an order may try an unproven route
-  if not route then return "no route from map " .. tostring(obs.map) .. " to " .. tostring(to_map) end
+  if not route then return "no route from map " .. tostring(obs.map) .. " to " .. (type(to_map) == "table" and string.format("%d %.0f %.0f", to_map.map, to_map.x, to_map.y) or tostring(to_map)) end
   memory.ride, memory.life.ride = nil, route
+  memory.life.landed = nil                   -- just off another ride: this one first, not the walk to town
   wb.log("asked to ride: to the " .. route.name .. ", from " .. route.from.at)
   return "riding the " .. route.name
 end
