@@ -69,6 +69,16 @@ function M.place(guid) return draw(guid, 0) end
 
 local function hours(life) return (tonumber(life.record.played) or 0) / 3600 end
 
+-- Hours out in the world: without those in battlegrounds, where nobody quests and few
+-- gain levels. Matches from before their time was counted: 20.7 minutes each, the
+-- mean of 10,589 of the residents' (26 Dec).
+local MATCH = 20.7
+local function world_hours(life)
+  local r, h = life.record, hours(life)
+  local before = tonumber(r.field_before) or type(r.matches) == "table" and tonumber(r.matches.played) or 0
+  return math.max(h / 10, h - ((tonumber(r.field_minutes) or 0) + before * MATCH) / 60)
+end
+
 local function band(life)
   local r = life.record
   local level = ((tonumber(r.level_from) or 1) + (tonumber(r.level) or 1)) / 2
@@ -86,7 +96,7 @@ local function world_deaths(r)
   return math.max(0, (d.creature or 0) + (d.player or 0) - there)
 end
 
--- What counts, how much, and how it is read from a record: per played hour.
+-- What counts, how much, and how it is read from a record: per hour out in the world.
 local MEASURES = {
   { 1.0, function(r, h) return (r.xp_levels or 0) / h end, "levels" },
   { 0.5, function(r, h) return (r.quests or 0) / h end, "quests" },
@@ -112,7 +122,7 @@ function M.fitness(lives)
     for _, m in ipairs(MEASURES) do
       local got = {}
       for _, i in ipairs(members) do
-        local v = m[2](lives[i].record, hours(lives[i]))
+        local v = m[2](lives[i].record, world_hours(lives[i]))
         if v then got[#got + 1] = { i, v } end
       end
       for _, one in ipairs(got) do
@@ -134,7 +144,7 @@ local function sound(life)
          type(life.life.guid) == "string"
 end
 
-M.sound, M.hours, M.LEAST_HOURS = sound, hours, LEAST_HOURS
+M.sound, M.hours, M.world_hours, M.LEAST_HOURS = sound, hours, world_hours, LEAST_HOURS
 
 -- Two parents of the heir's own side (what killed them are places, and an heir
 -- of the other side would not go there): each the best of three drawn. One

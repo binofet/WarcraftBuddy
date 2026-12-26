@@ -182,6 +182,18 @@ lineage = fresh()
 run(lineage, 1)
 expect(kept.lineage.life.generation == 0 and memory.genes == nil, "another's birth under our name: not ours")
 
+-- Time in battlegrounds is counted apart; a record from before that says how many matches it had.
+kept, clock = {}, 100
+harness(true)
+lineage = fresh()
+run(lineage, 1)
+kept.lineage.record.field_minutes, kept.lineage.record.field_before, kept.lineage.record.matches.played = nil, nil, 7
+lineage = fresh()
+run(lineage, 960, { map = 529 })
+run(lineage, 480)
+r = kept.lineage.record
+expect(r.field_before == 7 and r.field_minutes == 4, "four minutes in Arathi Basin of six, and seven matches before", tostring(r.field_before) .. " " .. tostring(r.field_minutes))
+
 -- Logged in dead (a restart while dead): not a new death.
 kept, clock = {}, 100
 harness(true)
