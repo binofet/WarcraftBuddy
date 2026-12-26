@@ -67,7 +67,7 @@ for _, hub in ipairs(side.all_hubs) do
   if not hub.mainland then island_hubs[#island_hubs + 1] = hub end
 end
 
-local lineage = include("lineage")
+local lineage, birth = include("lineage"), include("birth")
 lineage.every = 10                            -- minutes between writes of a life's record: there are 1,500 of us
 
 function decide(obs)
@@ -84,6 +84,7 @@ function decide(obs)
   include("ride").allow = not travel.island(obs)
   memory.shown = obs                         -- Before resting: an order given while held sees where we are.
   if memory.resting then return end
+  if birth.step(obs, lineage.record()) then return end      -- A child's first two minutes (Tirion); nobody else's.
   if travel.tunnel(obs) then return end      -- Between Stormwind and Ironforge, on a map no other file knows.
   -- An ordered walk (input "to x y z"): a watched first flight. Out of a
   -- fight only; it ends there, stuck, or after ten minutes.
