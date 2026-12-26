@@ -5321,7 +5321,7 @@ local function clear(obs, foes, goal)
      field.crowd(obs, 26) == 0 and camp.consume(obs, boss_near(obs))) then memory.waited = obs.tick return set_phase(obs, "ready") end
   form(obs)
   -- Gone back for one boss: when its stop is over, not the stops after it again.
-  if type(memory.run.backing) == "number" and memory.stop ~= memory.run.backing then
+  if type(memory.run.backing) == "number" and memory.stop ~= memory.run.backing and memory.stop ~= include("lever").first(here.stops, memory.run.backing) then
     -- Gone back in passing (below): on from the stop we were at.
     local resume = type(memory.run.resume) == "number" and memory.run.resume >= 1 and memory.run.resume <= #here.stops + 1 and memory.run.resume
     memory.run.backing, memory.run.resume, memory.stop = nil, nil, resume or #here.stops + 1
@@ -5631,9 +5631,11 @@ local function clear(obs, foes, goal)
         local i = owed[seen.entry]
         passed[i] = true
         memory.run.backing, memory.run.resume = i, memory.stop
-        memory.stop, memory.nearing, memory.await, memory.gave_up_at = i, nil, nil, nil
+        local first = include("lever").first(here.stops, i)
+        memory.stop, memory.nearing, memory.await, memory.gave_up_at = first, nil, nil, nil
+        if first ~= i then memory.chore = nil end
         -- Sought at once, where it was seen: not at its stop's places again.
-        memory.seek = { stop = i, since = obs.tick, found = true, points = { { x = seen.x, y = seen.y, z = seen.z or obs.z } } }
+        memory.seek = first == i and { stop = i, since = obs.tick, found = true, points = { { x = seen.x, y = seen.y, z = seen.z or obs.z } } } or nil
         say(obs, string.format("%s seen in passing, %.0f yards off at %.0f %.0f: back for it now (stop %d), then on",
                                here.stops[i].name or "?", seen.distance, seen.x or 0, seen.y or 0, i))
         return
@@ -5659,7 +5661,8 @@ local function clear(obs, foes, goal)
     for i, s in ipairs(here.stops) do
       if s.boss and not (memory.run.down and memory.run.down[s.boss]) and not back[i] then
         back[i], memory.run.backing = true, i
-        memory.stop, memory.nearing, memory.seek, memory.await, memory.gave_up_at = i, nil, nil, nil, nil
+        memory.stop, memory.nearing, memory.seek, memory.await, memory.gave_up_at = include("lever").first(here.stops, i), nil, nil, nil, nil
+        if memory.stop ~= i then memory.chore = nil end
         say(obs, string.format("back for %s (stop %d of %d): not down, once more before we leave", s.name or "?", i, #here.stops))
         return
       end
@@ -8405,10 +8408,12 @@ function on_input(text)
     -- Gelihast's place, dead forty minutes, into a pool with no way out of it.)
     local n, was, r = tonumber(string.match(text, "%d+")), memory.stop, memory.run
     local s = here and here.stops[n]
+    local boss = n
+    if s and s.click and here.stops[n + 1] then boss, s, memory.chore = n + 1, here.stops[n + 1], nil end   -- a lever: for the boss behind it
     if type(r) == "table" and r.at and not r.done and type(was) == "number" and n < was and s and s.boss and
        not (type(r.down) == "table" and r.down[s.boss]) then
       r.resume = type(r.backing) == "number" and type(r.resume) == "number" and r.resume or was
-      r.backing = n
+      r.backing = boss
     end
     memory.stop, memory.door = n, nil
   else error("unknown input: " .. text) end
