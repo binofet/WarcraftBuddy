@@ -18,6 +18,9 @@ local quest = include("quest")
 local pvp = include("pvp")
 local band = include("band")
 local company = include("company")
+-- In a dungeon with four more: a quest's plant or a hand-in close by (quest.lua).
+-- Set here, at the load, so that a run taken up again after a restart has it too.
+include("dungeon/chance").inside = function(obs) return include("quest").inside(obs) end
 local errands = include("errands")
 local mount = include("mount")
 errands.put_by = mount.put_by      -- riding and a mount before other buying
