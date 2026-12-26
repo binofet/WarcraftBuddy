@@ -2289,6 +2289,25 @@ function casting_still()
   return f ~= nil and f.cast_time > 0
 end
 
+-- Out of combat, before a rest: getting away, when a press to get away (a
+-- Vanish, a Blind) has just ended the fight. The class file's evade runs in a
+-- fight only, and that press ends it: residents sat down to eat two to ten
+-- yards from what they had fled (Tirion, 26 Dec: rogues died within 30 s of
+-- beginning a rest 20 times in 1,000, every other class 0.3 to 3.5).
+-- True while it uses the tick.
+function M.slip(o)
+  local at = memory.fled
+  if not at or o.tick < at or o.tick - at > 60 or o.in_combat then return false end
+  local near
+  for _, u in ipairs(o.units) do
+    if u.hostile and not u.dead and u.x and u.health > 1 and u.distance <= 25 and (not near or u.distance < near.distance) then near = u end
+  end
+  if not near then return false end
+  begin(o, near)
+  local cls = class_of()
+  return cls ~= nil and cls.evade ~= nil and not is_mounted() and cls.evade(c) or false
+end
+
 function M.rest(o)
   begin(o, nil)
   if bars then bars.arrange(o, book, mount) end   -- for whoever watches this character in a game client

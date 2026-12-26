@@ -192,7 +192,10 @@ end
 -- Presses something to get away with, and remembers that we did.
 local function flee(c, name, target, opts)
   if not c.cast(name, target, opts) then return false end
-  if memory.pressed_at == c.obs.tick then memory.fled = c.obs.tick end
+  if memory.pressed_at == c.obs.tick then
+    memory.fled = c.obs.tick
+    wb.stop_attack()                                -- a swing of our own shows us again, or wakes the one we blinded
+  end
   return true
 end
 

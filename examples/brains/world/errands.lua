@@ -2016,6 +2016,7 @@ end
 function M.rest(obs)
   local m = state()
   if obs.in_combat or obs.dead or obs.ghost then m.resting = nil return false end
+  if class.slip and class.slip(obs) then return true end   -- hidden a moment ago: away first, then the meal
   local hp = obs.health / math.max(obs.max_health, 1)
   local mana = USES_MANA[obs.class] and obs.power_type == 0 and obs.power / math.max(obs.max_power, 1) or 1
   local r = m.resting
