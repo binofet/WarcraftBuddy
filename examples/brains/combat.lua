@@ -199,11 +199,26 @@ end
 -- minutes, then sixteen, and so on.
 -- `body`: what lies between `body` and `least` in quality only if it is no weapon
 -- (a staff and a mace each took the other's place, 24 Dec).
+-- Looked through when something held, worn or our level is another than when nothing
+-- was found, and every ten seconds all the same: a refused piece is due again, or
+-- the server has described one since. wb.items gives the same tables while nothing
+-- held changed (64fda520); from an older client each look is a new one, as before.
+local AGAIN = 40
+local seen = {}
+local function nothing_new(obs, list, least, body)
+  if seen.memory ~= memory or seen.level ~= obs.level or seen.least ~= least or seen.body ~= body or seen.job ~= memory.job or
+     obs.tick < seen.tick or obs.tick - seen.tick >= AGAIN or #seen.list ~= #list then return false end
+  for i = 1, #list do if seen.list[i] ~= list[i] then return false end end
+  return true
+end
+
 local function gear_up(obs, least, body)
   if memory.gear_kept and not least then return false end      -- a policy dresses us itself (raid/raid.lua)
   if obs.in_combat or obs.dead or obs.ghost then return false end
+  local list = holdings(obs)
+  if nothing_new(obs, list, least, body) then return false end
   memory.tried, memory.tries = memory.tried or {}, memory.tries or {}
-  for _, item in ipairs(holdings(obs)) do
+  for _, item in ipairs(list) do
     local better, slot = false, nil
     local q, kind = item.quality or 0, item.inventory_type or 0
     local weapon = kind == 13 or kind == 14 or kind == 15 or kind == 17 or kind >= 21 and kind <= 23 or kind == 25 or kind == 26 or kind == 28
@@ -220,6 +235,7 @@ local function gear_up(obs, least, body)
       end
     end
   end
+  seen = { memory = memory, level = obs.level, least = least, body = body, job = memory.job, tick = obs.tick, list = list }
   return false
 end
 M.gear_up = gear_up      -- (obs, least quality, least for what is no weapon): put on what was won
