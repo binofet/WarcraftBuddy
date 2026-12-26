@@ -86,4 +86,11 @@ c = fight({ bolt(5), dry })
 expect(c:find("2139@" .. WIZ, 1, true), "no mana left for its Heal: the bolt is stopped", c)
 start({ menders = { ["4303"] = "Scarlet Abbot" } }) c = fight({ bolt(5), abbot(20) })
 expect(not c:find("2139@", 1, true), "kept as a bare name: no error", c)
+-- A boss kept aloof from (memory.aloof): his body adds to the reach, as in c.cast.
+for _, n in ipairs({ { true, "a boss kept aloof from, 32 yards off: stopped" }, { false, "anybody else 32 yards off: out of reach" } }) do
+  start() local boss = bolt(32) boss.reach = 3.7
+  if n[1] then memory.aloof = { out = true, guid = WIZ } end
+  c = fight({ boss })
+  expect((c:find("2139@" .. WIZ, 1, true) ~= nil) == n[1], n[2], c)
+end
 if bad > 0 then error("failed: " .. bad) end
