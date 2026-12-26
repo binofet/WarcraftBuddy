@@ -612,7 +612,7 @@ M.instances.strat = {
       -- comes and walks a round (Icy Veins, Stratholme: "once all the Scarlet
       -- mobs in the Crusader's Square area are killed"): Crimson Guardsman,
       -- Conjuror, Initiate, Gallant.
-      hidden_by = { 10418, 10419, 10420, 10424, within = 70 } },
+      hidden_by = { 10418, 10419, 10420, 10424 } },   -- those whose place is nearer to his than to any other boss's
     { boss = 11032, name = "Malor the Zealous", x = 3621.1, y = -3126.8, z = 135.7 },   -- alone in a side hall; heals himself under half
     { boss = 10997, name = "Cannon Master Willey", x = 3573.6, y = -2937.3, z = 125.1 },
     { boss = 10811, name = "Archivist Galford", x = 3456.0, y = -3103.4, z = 136.5 },
@@ -685,7 +685,7 @@ M.instances.bf = {
   shut = { { entry = 181766, by = 17377, x = -3.0, y = -115.5 }, { entry = 181823, by = 17377, x = 260.4, y = -125.8 } },   -- his two doors to the exit (shut.lua)
   bursts = { [30940] = 33132 },   -- Burning Nova, then Fire Nova: five of them in our recordings (burst.lua)
   keep_off = { [17380] = 30 },    -- Broggok's Poison Bolt, 30 yards by the spell's own data; 129 hits in our two recordings, all but one within 28 (aloof.lua)
-  clouds = { [30916] = { name = "Broggok Poison Cloud", secs = 60 } },   -- under him, twenty seconds apart in both recordings; one lay 33 seconds and longer, until he was dead (mines.lua)
+  clouds = { [30916] = { name = "Broggok Poison Cloud" } },   -- under him, twenty seconds apart in both our recordings; how long one lies is the spell\'s own data (mines.lua)
   -- The Shadowmoon Summoner calls a felhound and a seductress, once each: none
   -- of those in our three recordings called either a second time. So its call
   -- is stopped if we can, but it is not gone after for it.
