@@ -1710,6 +1710,11 @@ end
 -- "flees" (flees for help: finished first once low), or nil.
 function caller_kind(unit)
   if not unit or not unit.entry or unit.entry == 0 or unit.is_player then return nil end
+  -- One that calls once and is done (the row's `calls_once`), whatever was
+  -- learned of it: a shooter like any other. (dg5a, the Blood Furnace,
+  -- 2026-12-26 03:45:11: "caller staying back: going to Shadowmoon Summoner,
+  -- 51 yards", into the room; two dead, and a wipe there at 03:33.)
+  if here and type(here.calls_once) == "table" and here.calls_once[unit.entry] then return nil end
   local r = type(memory.run) == "table" and type(memory.run.callers) == "table" and memory.run.callers
   if r and r[unit.entry] then return "calls" end
   if memory.kept_callers == nil or (memory.kept_callers_at or 0) + 240 < (memory.last_tick or 0) then
@@ -1764,7 +1769,7 @@ local function learn_caller(obs, joiner)
       end
     end
   end
-  if not by or caller_kind(by) == "calls" then return end
+  if not by or caller_kind(by) == "calls" or here and type(here.calls_once) == "table" and here.calls_once[by.entry] then return end
   -- Learned on a second sighting, in another fight (Thrall, 2026-12-24:
   -- after a third false one, dga Gnomeregan 04:58, an Arcane Nullifier X-21
   -- learned when a Dark Iron Land Mine "ran off at low health").
@@ -1965,6 +1970,10 @@ function stop_caller(obs, foes)
   for _, u in ipairs(foes) do
     local kind = caller_kind(u)
     local calling = kind == "calls" and (u.casting_spell or 0) > 0 and (u.cast_remaining or 0) > 0.3
+    if here and type(here.calls_once) == "table" and here.calls_once[u.entry] and (u.casting_spell or 0) > 0 and (u.cast_remaining or 0) > 0.3 then
+      local c = wb.spell(u.casting_spell)   -- its call only, not each Fireball
+      for _, e in ipairs(c and c.effects or {}) do if e == 28 or e == 56 then calling = true end end
+    end
     local fleeing = kind and u.moving and u.max_health > 0 and u.health < u.max_health * 0.3 and u.target ~= obs.guid
     if calling or fleeing then
       for _, name in ipairs(calling and STOPS or SLOWS) do

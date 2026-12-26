@@ -499,4 +499,23 @@ expect(not has("taunt on the way: Mobile Alert System"), "no Taunt on a summoner
 base()
 local okT, errT = pcall(fight, { foe(BOT, 7849, "Mobile Alert System", 28, 0), foe(KA, 6212, "Dark Iron Agent", 18, 0, { target = CASTER }) }, 5, { opened_on = 7 })
 expect(okT, "opened_on of another shape: no error", tostring(errT))
+-- O. One that calls once and is done (the row's calls_once; dg5a, the Blood
+--    Furnace, 2026-12-26 03:45:11): not gone to, though learned; its call is
+--    stopped, its Fireball not.
+local function once(extra, x)
+  base()
+  include("instances").instances.gnomer.calls_once = { [17395] = true }
+  kept.callers = { ["17395"] = "Shadowmoon Summoner" }
+  fight({ foe(KA, 17395, "Shadowmoon Summoner", x or 40, 0, extra), foe(KB, 6223, "Leprous Defender", 3, 0) }, 20, { target = KB, leash = { ticks = 800 } })
+  include("instances").instances.gnomer.calls_once = nil
+  kept.callers = nil
+end
+once()
+expect(memory.target == KB and not has("going to Shadowmoon Summoner") and not has("it calls for help"), "one that called once, 40 yards off: not gone to",
+       tostring(memory.target) .. " | " .. table.concat(said, " | "))
+once({ casting_spell = 9999, cast_remaining = 1.2 }, 4)
+expect(has("on caller Shadowmoon Summoner, calling"), "its call: stopped", table.concat(said, " | "))
+once({ casting_spell = 133, cast_remaining = 1.2 }, 4)
+expect(not has("on caller Shadowmoon Summoner"), "its Fireball: no stop kept for a call is spent", table.concat(said, " | "))
+expect(include("instances").instances.bf.calls_once[17395], "the Blood Furnace's row says so")
 if bad > 0 then error("failed: " .. bad) end
