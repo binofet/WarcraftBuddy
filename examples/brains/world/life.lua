@@ -664,9 +664,15 @@ local function loot(obs)
     -- its bags full with nine slots free at the first roll, 25 Dec.)
     s.full_id = last.id
     if not memory.bags_full then wb.log("bags full, though free_slots says " .. obs.free_slots) end
-    memory.bags_full = #obs.items
+    memory.bags_full = #holdings(obs)
   end
-  if memory.bags_full and #obs.items < memory.bags_full then memory.bags_full = nil end
+  if memory.bags_full then
+    -- All we hold, not obs.items: that list ends at 64, so for one with 66 things it did not grow shorter when one was
+    -- sold, and the bags stayed "full" with room in them (25 Dec, Malfurion). A mark of 64 may be from before that was changed.
+    local n = #holdings(obs)
+    if memory.bags_full == 64 and n > 64 then memory.bags_full = n end
+    if n < memory.bags_full then memory.bags_full = nil end
+  end
   if last and last.guid and (last.stage == "failed" or last.stage == "done" and (last.left == 0 or (s.looted[last.guid] or 0) >= 2)) then
     s.looted[last.guid] = 9
   end
