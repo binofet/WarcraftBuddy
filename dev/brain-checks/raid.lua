@@ -4493,4 +4493,70 @@ do
   ruins.woke({ tick = 9001 }, up)
   expect(ruins.woke({ tick = 9009 }, up) == 8, "and since when he is awake", ruins.woke({ tick = 9009 }, up))
 end
+-- A soulstone (raid/stone.lua): ordered while a boss is ahead, laid by a warlock, used after a lost fight.
+do
+  follower("Maldan", 1, { "Defensive Stance" })
+  local h = include("data")
+  h.instances.mc.arrive = { x = 1000, y = -900, z = -180 }
+  include("raid/buffs").lacking = function() return 0 end
+  include("class").lay_stone = function() return true end
+  members = {}
+  local list = {}
+  for i = 2, 40 do
+    members[i - 1] = { guid = "g" .. i, name = h.members[i] }
+    list[i - 1] = { guid = "g" .. i, name = h.members[i], class = h.members[i] == "malsyn" and 9 or 1, in_view = true, distance = 5, health = 1, max_health = 1, x = 1000, y = -900, z = -180 }
+  end
+  wb.roster = function() return { raid = true, members = list } end
+  local rq = {}
+  wb.tell = function(n, t) if string.find(t, "^rq ") then rq[n] = t end return true end
+  local function scene(from, to)
+    rq = {}
+    for tick = from, to do
+      memory.now, memory.now_tick = tick / 4, tick
+      memory.phase, memory.since, memory.begun, memory.stop, memory.run = "ready", 1, true, 1, { n = 1, at = 0, down = {} }
+      for i = 2, 40 do on_message(h.members[i], string.format("rh 409 1000 -900 -180 100 100 0 0 g%d 100 999", i)) end
+      decide(look(tick, 1, {}))
+    end
+  end
+  scene(20, 28)
+  expect(next(rq) == nil, "a client that cannot use one: no soulstone is asked for")
+  wb.self_raise, wb.raise_self = function() return nil end, function() did[#did + 1] = { what = "up" } return true end
+  scene(29, 40)
+  expect(rq.malsyn and string.find(rq.malsyn, " malmir$"), "with a boss ahead the warlock is told to lay one on the first priest", rq.malsyn)
+
+  follower("Malsyn", 9, { "Shadow Bolt" })
+  wb.self_raise, wb.raise_self = function() return nil end, function() return true end
+  wb.roster = function() return { raid = true, members = list } end
+  local laid
+  include("class").lay_stone = function(_, g) laid = g return true end
+  for tick = 1, 20 do
+    memory.now, memory.now_tick = tick / 4, tick
+    order("ready", "0")
+    on_message("maldan", "rq g7 malmir")
+    decide(look(tick, 9, {}))
+  end
+  expect(laid == "g7", "the warlock lays it", tostring(laid))
+
+  follower("Malmir", 5, { "Heal" })
+  local stone = 20765
+  wb.self_raise, wb.raise_self = function() return stone end, function() did[#did + 1] = { what = "up" } return true end
+  local function lie(from, to, phase, units)
+    did = {}
+    for tick = from, to do memory.now, memory.now_tick = tick / 4, tick order(phase, "0") decide(look(tick, 5, { dead = true, health = 0, units = units or {} })) end
+  end
+  lie(20, 40, "fight")
+  expect(not done("up") and not done("release"), "dead in the fight: it lies still")
+  local far, close = foe(1, "m1", 800000, 12118), foe(1, "m1", 800000, 12118)
+  far.distance, close.distance = 60, 30
+  lie(41, 60, "lost", { close })
+  expect(not done("up"), "not beside an enemy")
+  lie(61, 62, "lost", { far })
+  expect(done("up") and not done("release"), "the fight lost and nobody near: up by its stone")
+  lie(63, 90, "wipe")
+  expect(done("release"), "tried and still down, it releases when told to")
+  follower("Malmir", 5, { "Heal" })
+  wb.self_raise = function() return nil end
+  lie(20, 40, "wipe")
+  expect(done("release") and not done("up"), "without a stone as before")
+end
 if bad > 0 then error("failed: " .. bad) end
