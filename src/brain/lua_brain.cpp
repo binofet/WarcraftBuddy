@@ -237,11 +237,19 @@ void push_observation(lua_State* L, const Observation& o, const BookView* book) 
     lua_setfield(L, -2, "corpse");
   }
 
-  lua_createtable(L, kItemSlots, 0);
+  // The record ends at kItemSlots things. A policy gets the rest too: many of
+  // ours hold ninety, and one that looked only at the first 64 missed its
+  // hearthstone, its arrows and its spare gear.
+  std::vector<ObsItem> all;
+  if (o.items[kItemSlots - 1].guid && book && book->all_items) all = book->all_items();
+  const bool whole = all.size() > static_cast<size_t>(kItemSlots);
+  const ObsItem* held = whole ? all.data() : o.items;
+  const size_t count = whole ? all.size() : static_cast<size_t>(kItemSlots);
+  lua_createtable(L, static_cast<int>(count), 0);
   int items = 0;
-  for (const ObsItem& it : o.items) {
-    if (!it.guid) continue;
-    push_item(L, it, book);
+  for (size_t i = 0; i < count; ++i) {
+    if (!held[i].guid) continue;
+    push_item(L, held[i], book);
     lua_rawseti(L, -2, ++items);
   }
   lua_setfield(L, -2, "items");
@@ -1567,8 +1575,8 @@ class LuaBrain final : public Brain {
   // (putting an item afterwards withdraws both acceptances); wb.trade_cancel(). Each returns true
   // when sent. wb.trade_last() -> how the last trade ended: "complete", "cancelled", "too far",
   // "busy", "wrong faction", or the server's status number; nil before any.
-  // wb.items(): everything we hold, worn first, as obs.items describes each, with no limit on
-  // how many (obs.items stops at 64).
+  // wb.items(): everything we hold, worn first, the same as obs.items (which stopped at 64
+  // until 26 December 2026).
   static int l_items(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     if (!book || !book->all_items) return 0;

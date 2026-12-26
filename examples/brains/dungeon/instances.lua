@@ -141,7 +141,7 @@ M.instances.rfk = {
 -- Cathedral and Uldaman come before it (next.lua). Left out: Ragglesnout, who
 -- is rare, and Belnistrasz's quest. Not walked by a party yet.
 M.instances.rfd = {
-  levels = { 35, 44 },
+  levels = { 37, 44 },   -- its elites are 34 to 36, its bosses 37
   name = "Razorfen Downs", map = 129,
   outside = { map = 1, door = { x = -4661.6, y = -2531.3, z = 83.1 }, meet = { x = -4650.0, y = -2515.0, z = 82.1 }, unchecked = true },
   exit = { x = 2593.5, y = 1117.0, z = 52.5 },
@@ -432,7 +432,8 @@ M.instances.gnomer = {
   name = "Gnomeregan", map = 90,
   -- Callers that bring many: not pulled while others stand within these
   -- yards of them; those cleared first (Thrall, 2026-12-24 11:45).
-  not_foes = { [8035] = true },    -- Dark Iron Land Mine: stepped off, never a target or taunted
+  not_foes = { [8035] = true },    -- Dark Iron Land Mine: stepped off, never the tank's; shot by those who shoot (mines.lua)
+  lays = { [6212] = true },        -- Dark Iron Agent: a mine every fifteen seconds while it lives, so it dies first
   clear_first = { [7849] = 55 },   -- Mobile Alert System: the first joiners 10-14 s after the pull
   outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true,
               -- Under the hill: reached from the surface only by the lift,
@@ -574,7 +575,11 @@ M.instances.strat = {
   exit = { x = 3584.8, y = -3632.1, z = 142.1 },
   stops = {
     { boss = 10516, name = "The Unforgiven", x = 3706.8, y = -3413.0, z = 132.1 },
-    { boss = 10808, name = "Timmy the Cruel", x = 3651.6, y = -3190.1, z = 127.0 },
+    { boss = 10808, name = "Timmy the Cruel", x = 3624.6, y = -3188.0, z = 130.6, round = true,
+      -- Unseen until none of these lives within 70 yards of his place, then he
+      -- comes and walks a round (published script): Crimson Guardsman,
+      -- Conjuror, Initiate, Gallant.
+      hidden_by = { 10418, 10419, 10420, 10424, within = 70 } },
     { boss = 11032, name = "Malor the Zealous", x = 3621.1, y = -3126.8, z = 135.7 },   -- alone in a side hall; heals himself under half
     { boss = 10997, name = "Cannon Master Willey", x = 3573.6, y = -2937.3, z = 125.1 },
     { boss = 10811, name = "Archivist Galford", x = 3456.0, y = -3103.4, z = 136.5 },
@@ -686,7 +691,8 @@ M.parties = {
     cleared = { "sfk", "smgy", "smlib", "smarm" },   -- before next.lua kept such a list
     but = { bfd = "Aku'mai and Old Serra'kis", gnomer = "Grubbis" } },   -- cleared, all but these; Razorfen Kraul was without Roogug
   { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm",
-    cleared = { "dm", "stocks", "smgy", "smlib", "smarm" }, but = { gnomer = "Grubbis" } },
+    -- Razorfen Kraul: theirs was without Roogug; whole by the Horde's five on 2026-12-26, and once by either side counts.
+    cleared = { "dm", "stocks", "smgy", "smlib", "smarm", "rfk" }, but = { gnomer = "Grubbis" } },
   -- Three temporary fives borrowed from the born groups (the owner, 2026-12-24:
   -- Ragefire Chasm and the Wailing Caverns had no clean run). Each goes back
   -- to its born group after one clean full clear.

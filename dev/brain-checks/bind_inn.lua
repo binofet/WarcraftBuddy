@@ -105,6 +105,6 @@ do
   expect(gap > 1520 and not has("a placement, not a walk") and moves[#moves] ~= nil, string.format("by Ratchet's inn, %.0f yards from the door: walked", gap),
          table.concat(said, " | "))
   e = scene({ home = { map = 1, x = INN.x, y = INN.y }, at = { x = RAT.x - 150, y = RAT.y - 300, z = RAT.z } })
-  expect(has("a placement, not a walk"), "300 yards beyond it: a placement asked", table.concat(said, " | "))
+  expect(has("we try the walk") and not has("PLACE US"), "300 yards beyond it, no whole way known: the walk is tried first", table.concat(said, " | "))
 end
 if bad > 0 then error("failed: " .. bad) end

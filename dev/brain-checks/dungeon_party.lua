@@ -608,6 +608,35 @@ do
   expect(left and type(memory.shop) == "table" and memory.shop.after == nil, "a trainer 1,900 yards from the door: left for a town, said",
          table.concat(said, " | "))
 end
+-- One in the smith's own town is no farther a walk (dg4a, Kharanos, 2026-12-26 02:22:51).
+do
+  said, moves = {}, {}
+  memory = {}
+  for k in pairs(inc) do inc[k] = nil end
+  wb.name = "Ragdan"
+  wb.services = function(kind)
+    if kind == 4096 then return { { entry = 1669, x = -740 + 1470, y = -2214, z = 16.1, distance = 20 } } end
+    if kind == 32 then return { { entry = 3354, x = -740 + 1700, y = -2214, z = 16.1, distance = 120 } } end
+    return {}
+  end
+  wb.sellers = function() return {} end
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance wc")
+  for tick = 1, 30 do
+    local o = at(tick, -740 + 1440, -2214.2)
+    o.party = {}
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = -742 + 1440, y = -2214, z = 16.1,
+                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false }
+    end
+    memory.heard = memory.heard or {}
+    memory.heard.ragmir = { time = o.time, needs = true, short = "b", map = o.map }
+    decide(o)
+  end
+  local stop = memory.shop
+  expect(type(stop) == "table" and type(stop.after) == "table" and stop.after.x == -740 + 1700,
+         "smith 1,470 yards from the door, the trainer 230 yards on from the smith: on the list", table.concat(said, " | "))
+end
 -- A hunter of ours says it has no pet ("h"): the round's last stop is where
 -- beasts it may tame stand (Thrall, 2026-12-25 03:23), from the caster
 -- lead's class.beasts_near; there the leader waits a minute for the tame to
@@ -1108,7 +1137,7 @@ do
     return n
   end
   local n = door_at(2000)
-  expect(n == 1 and #moves == 0, "the dungeon's door 2,000 yards off: asked for once, standing", n .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(1, 400))
+  expect(n == 0 and #moves > 0, "the dungeon's door 2,000 yards off, no whole way known: the walk is tried, nothing asked", n .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(1, 400))
   -- A whole way there: walked at once, nothing asked (Thrall, 2026-12-25 06:42).
   wb.path = function() return { length = 2100, partial = false, points = {} } end
   n = door_at(2000)
@@ -1116,11 +1145,9 @@ do
   wb.path = nil
   n = door_at(1000)
   expect(n == 0 and #moves > 0, "the dungeon's door 1,000 yards off: walked", n .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(1, 400))
-  -- A minute unanswered: walked, said once.
+  -- No nearer for a minute: asked for, once, standing. Ten minutes on: tried again.
   door_at(2000)
-  memory.far_ask.since = -240
-  memory.cutoff = nil
-  for tick = 31, 60 do
+  for tick = 31, 400 do
     local o = at(tick, -740.1 + 2000, -2214.2)
     o.party = {}
     for i, nm in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
@@ -1131,8 +1158,9 @@ do
     decide(o)
   end
   local w = 0
-  for _, l in ipairs(said) do if string.find(l, "not placed in a minute: walking the", 1, true) then w = w + 1 end end
-  expect(w == 1 and #moves > 0, "not placed in a minute: the walk begins, said once", w .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(-400))
+  for _, l in ipairs(said) do if string.find(l, "got no nearer for a minute", 1, true) and string.find(l, "PLACE US ragdan", 1, true) then w = w + 1 end end
+  local n0 = #moves
+  expect(w == 1 and n0 > 0 and memory.far_ask.stuck, "the walk no nearer for a minute: asked for, once", w .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(-400))
   -- The door 5,000 yards off and the planner's way partial: not walked after
   -- a minute, asked for ten (dga, 2026-12-25 12:22:51: 12,001 yards walked
   -- after one minute, dead in the Burning Steppes); then walked, said once.

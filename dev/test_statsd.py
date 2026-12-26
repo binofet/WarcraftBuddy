@@ -184,6 +184,13 @@ def main():
     assert said(five('Aa', '5', ['A', 'B', 'D', 'E']), part['ee'], kill) == ('clear', 'finished Zeta: all 5 bosses, 0 deaths')
     assert said(run('dga', 'Zeta', 1, 9, list('ABCDE')), dict(part['ee'], without={'alliance': 'F'})) == ('ended', 'finished Zeta: 5 bosses, without F, 0 deaths')
     assert said(run('dga', 'New', 1, 9, ['A'], deaths=2), None) == ('ended', 'finished New: 1 boss, 2 deaths')
+    # a party sent home after its last boss has no end line: closed by hand it counts, untimed, and only if nobody died
+    sent = lambda dead=0: dict(run('raid', 'Zeta', 1000, 900, list('ABCDE'), end=False), leader='Cc', size='5', dead=dead, fights=[[1000, 5, '', 0, dead, 1]])
+    shut = {'closed': [{'dungeon': 'Zeta', 'group': 'raid', 'leader': 'Cc', 'started': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(1000))}]}
+    assert 'end' not in sent() or not sent()['end'], sent()
+    assert got(statsd.close_by_hand([sent()], shut)) == [('mastered', None, 1009, None, 1)], got(statsd.close_by_hand([sent()], shut))
+    assert got(statsd.close_by_hand([sent(1)], shut))[0][0] == 'in progress' and got(statsd.close_by_hand([sent()], {}))[0][0] == 'in progress'
+    assert statsd.dungeon_summary(statsd.close_by_hand([sent()], shut))[0][0]['best_s'] is None
     # a run whose start line was lost in a client restart: its bosses go with it, not with the unfinished one before
     lost = statsd.Collector.__new__(statsd.Collector); lost.companions = set(); lost.db = sqlite3.connect(':memory:')
     lost.db.execute('create table ev(src, grp, leader, ts, clock, kind, n, name, kv)')

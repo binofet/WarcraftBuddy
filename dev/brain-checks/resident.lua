@@ -319,6 +319,17 @@ do
   tick(6106, 3600)                                         -- full bags: life (errands), not artisan
   memory.bags_full = nil
   expect(steps == 1 and lifes == before_life + 1, "not fit (full bags): life has the tick, not artisan", steps .. " " .. lifes)
+  -- Broken gear and no money for the smith: picking and brewing is what earns it. A ghost does neither.
+  do
+    local was, bags, had, lived = memory.errands, memory.bags_full, steps, lifes
+    memory.bags_full, memory.errands = nil, { broken = true, ragged = true }
+    tick(6107, 3600)
+    local worked = steps - had
+    memory.bags_full = true
+    tick(6108, 3600)
+    expect(worked == 1 and steps == had + 1, "an alchemist in broken gear works; with full bags as well it does not", worked .. " " .. steps - had)
+    memory.errands, memory.bags_full, steps, lifes = was, bags, had, lived
+  end
   -- Battlegrounds: held in the half hour and just before it, for one switched on; not otherwise.
   local fits
   inc.days.step = function(_, _, f) fits = f return false end

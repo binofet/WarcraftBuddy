@@ -2626,7 +2626,7 @@ local function aloft(obs, foes, orders)
           -- set it: the arrows in the bags, once every five minutes while they are there.
           local set = memory.shot_ammo
           if rawget(wb, "set_ammo") and not (type(set) == "table" and obs.tick >= set.tick and obs.tick - set.tick < 1200) then
-            for _, it in ipairs(obs.items or {}) do
+            for _, it in ipairs(camp.holdings(obs)) do
               if not it.worn and (it.entry == 18042 or it.id == 18042 or it.item == 18042) then
                 memory.shot_ammo = { tick = obs.tick }
                 wb.set_ammo(18042)

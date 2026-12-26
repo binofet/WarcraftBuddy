@@ -695,17 +695,36 @@ function M.unfit(obs)
   return s == "" and "-" or s
 end
 
+-- A hunter begins with 1,000 rounds (a run takes 1,700; Durtok had 495 before
+-- Gnomeregan, 2026-12-26); once seen with them, 900 will do, over a restart
+-- too, so that a few shots on the way do not turn us back. The others, who
+-- only draw with a bow or gun, need 400.
+local function too_few(obs, n)
+  if obs.class ~= 3 then return n < 400 end
+  local k = wb.kept and wb.kept()
+  local full = memory.quiver_full
+  if type(full) ~= "boolean" then full = type(k) == "table" and k.quiver_full == true end
+  local now = n >= 1000 or full and n >= 900
+  if now ~= full and wb.keep then
+    k = type(k) == "table" and k or {}
+    k.quiver_full = now or nil
+    wb.keep(k)
+  end
+  memory.quiver_full = now
+  return not now
+end
+
 -- What we lack to begin a run (Thrall, 2026-12-25 01:02, after two fives
 -- went in unshopped behind a restart and one came out again for arrows):
--- "a" a ranged weapon worn and under two stacks of ammunition for it; "b" a
+-- "a" a ranged weapon worn and too little ammunition for it (`too_few`); "b" a
 -- worn piece under a fifth of its durability; "r" fewer than four free slots;
--- "t" a level past our last training; "h" a hunter with no pet (not shopped
+-- "t" a level past our last training; "v" no spell to raise the dead, of a class that has one; "h" a hunter with no pet (not shopped
 -- for, see below). "-" with none. Said in "hi"; the
 -- leader makes a shop round of it before going in, once a run.
 function M.start_lacks(obs)
   local s = ""
   local sub = ammo_kind(obs)
-  if sub and ammo_left(obs, sub) < 400 then s = s .. "a" end
+  if sub and too_few(obs, ammo_left(obs, sub)) then s = s .. "a" end
   for _, item in ipairs(holdings(obs)) do
     if item.worn and (item.max_durability or 0) > 0 and (item.durability or item.max_durability) < item.max_durability * 0.2 then s = s .. "b" break end
   end
@@ -724,6 +743,7 @@ function M.start_lacks(obs)
     if obs.free_slots + sell >= 4 then s = s .. "r" end
   end
   if M.untrained and M.untrained(obs) then s = s .. "t" end
+  if M.no_raise and M.no_raise(obs) then s = s .. "v" end   -- a round for this alone, and that stop first
   -- "h": a hunter with no pet out. Not shopped for: the leader gives it a
   -- minute by the door to begin taming one (dgh 2026-12-25: Ragsyn petless
   -- through a whole filmed Kraul run, every run begun by a placement at the
@@ -863,12 +883,45 @@ local function trained_level()
   local k = wb.kept and wb.kept()
   if type(k) == "table" and type(k.trained) == "number" then memory.trained_at = k.trained return k.trained end
 end
+-- Trainers who teach six spells at most: the beginners' in the starting
+-- places, and the mages' who teach only a portal and a teleport (published
+-- data: creature_default_trainer, trainer_spell; the others teach over eighty).
+-- (dg4h, 2026-12-26 02:14:40 and 02:33:23: Baxbel, a priest of 26, twice at
+-- Ken'jai in the Valley of Trials, "nothing new", and still no Resurrection.)
+local FEW = {}
+for _, e in ipairs({ 911, 912, 2119, 3059, 3153, 3593, 16503,   -- warrior
+                     925, 926, 15280, 16501,                    -- paladin
+                     895, 3061, 3154, 3596, 15513, 16499,       -- hunter
+                     915, 916, 2122, 3155, 3594, 15285,         -- rogue
+                     375, 837, 2123, 3595, 3707, 15284,         -- priest
+                     3062, 3157, 17089,                         -- shaman
+                     198, 944, 2124, 5884, 15279, 16500,        -- mage
+                     2485, 2489, 2492, 4165, 5957, 5958, 16755, 16654, 20791, 19340, 27705, 27703, 29156,   -- mage, portals
+                     459, 460, 2126, 3156, 15283,               -- warlock
+                     3060, 3597 }) do FEW[e] = true end         -- druid
 -- Our class's trainers on this map (entries), nearest first.
 local function class_trainers(obs, cls)
-  return wb.services and wb.services(TRAINER, cls or obs.class, 6) or {}
+  local list = {}
+  for _, p in ipairs(wb.services and wb.services(TRAINER, cls or obs.class, 20) or {}) do
+    if not FEW[p.entry] and #list < 6 then list[#list + 1] = p end
+  end
+  return list
+end
+-- Of a class that raises the dead, old enough, and without the spell: to be
+-- learnt first, whatever level we last trained at. (Druids have only Rebirth,
+-- for the fight.) Not where no trainer of ours is on this map or the purse
+-- has not the three silver; ten minutes' rest after a trainer that did not teach it.
+local RAISE = { [2] = { "Redemption", 12 }, [5] = { "Resurrection", 10 }, [7] = { "Ancestral Spirit", 12 } }
+function M.no_raise(obs)
+  local r = RAISE[obs.class]
+  if not r or (obs.level or 0) < r[2] or (obs.money or 0) < 300 or (wb.spell_count() or 0) == 0 or M.known(r[1]) then return false end
+  local w = memory.raise_tried
+  if type(w) == "number" and obs.tick >= w and obs.tick - w < 2400 then return false end
+  return #class_trainers(obs) > 0
 end
 -- A level gained since we last trained, a trainer of our class on this map, a purse.
 function M.untrained(obs)
+  if M.no_raise(obs) then return true end
   local t = trained_level()
   -- Some left for want of money: asked again on a later trip, not this one.
   local w = memory.train_wait
@@ -899,6 +952,7 @@ function M.train(obs)
   end
   local function done(what, left)
     memory.training = nil
+    if RAISE[obs.class] and not M.known(RAISE[obs.class][1]) then memory.raise_tried = obs.tick end
     if left then
       memory.train_wait = obs.tick
     else
@@ -1039,7 +1093,16 @@ function M.draw(obs)
     return true
   end
   t.n = t.n + 1
-  if t.n > 24 + (M.run_drinks or 40) or obs.free_slots == 0 or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
+  -- Another dungeon named while we buy: water for that one. (Maltok,
+  -- 2026-12-26 02:34: 262 bought for Blackrock Depths, bound for Stratholme.)
+  if t.need.kind == "d" and M.run_drinks then t.need.want = math.min(t.need.want, M.run_drinks * 2) end
+  -- No free slot: ammunition goes into the quiver or onto a stack begun all
+  -- the same, and what the seller refuses ends below. For the rest it is over,
+  -- and not asked again at once. (Durtok, 2026-12-26 03:01: full bags, 481
+  -- arrows on a stack of a thousand; "bought: 495 of 3000" four times a second.)
+  local full = obs.free_slots == 0 and t.need.kind ~= "a"
+  if full and t.n == 1 then t.failed = true end
+  if t.n > 24 + (M.run_drinks or 40) or full or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
   if t.need.kind == "d" and no_room(obs, t.need.have(obs)) then return done() end
   if t.need.keep and (obs.money or 0) < t.need.keep and t.need.have(obs) >= (t.need.enough or 0) then return done() end
   -- Six buys that add nothing: the seller refuses us (Paxdan's five, 09:26 to

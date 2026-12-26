@@ -72,6 +72,12 @@ function M.merit(id)
   return best
 end
 
+-- The first rank of a spell that raises the dead (three silver a priest's):
+-- before all else and with the last copper. (Nusbel, a priest of 27, without
+-- it: on no list, so kept back below 36 silver, and one death ended the run;
+-- Gnomeregan, 2026-12-26 01:48.) Higher ranks by the common rule.
+M.RAISES = { [2006] = true, [7328] = true, [2008] = true }
+
 local index = {}
 for cls, list in pairs(M.lists) do
   index[cls] = {}
@@ -96,6 +102,7 @@ end
 -- before Heal, a level-22 druid Cat Form and Travel Form before its heals).
 -- A dungeon party leaves it off: its healer buys heal ranks first.
 function M.key(cls, s, escapes_first)
+  if M.RAISES[s.spell or 0] then return 0 end
   local place = M.rank(cls, s.name)
   if escapes_first and M.ESCAPES[s.name or ""] then return (place or 999) / 1000 end
   if place then return place end
@@ -106,6 +113,7 @@ end
 -- What may be spent on it (Muradin's floors): money above level^2 copper for a
 -- name on the list or merit 0-1, above five times that for an unlisted merit 2.
 function M.floor(cls, s, level)
+  if M.RAISES[s.spell or 0] then return 0 end
   local base = level * level
   if M.rank(cls, s.name) then return base end
   return M.merit(s.spell) == 2 and base * 5 or base

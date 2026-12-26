@@ -374,6 +374,14 @@ memory.run.callers = { [6226] = true }
 decide(o)
 expect(memory.target == KB and has("kill order: Leprous Machinesmith now, not Leprous Defender at 100%: it calls for help"),
        "a caller in the fight when ours is none: the head changes, said", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+-- K2b. The same caller 33 yards off, ours beside us: ours stays, and nothing flips.
+base()
+memory.run = nil
+local o = fight({ foe(KA, 6223, "Leprous Defender", 4, 0), foe(KB, 6226, "Leprous Machinesmith", 33, 0), foe(MINE, 6223, "Leprous Defender", 4, 2), foe("f1300007ac0000a4", 6223, "Leprous Defender", 4, -2) }, 20, { target = KA, leash = { ticks = 800 } })
+memory.run.callers = { [6226] = true }
+memory.leash = { ticks = 800 }
+for _ = 1, 8 do o.tick, o.time = o.tick + 1, o.time + 0.25 decide(o) end
+expect(memory.target == KA and not has("kill order: Leprous Machinesmith now"), "a caller 33 yards off, ours beside us: ours stays", tostring(memory.target) .. " | " .. table.concat(said, " | "))
 -- K3. Ours 30 yards off, another at 3: changed, said.
 base()
 fight({ foe(KA, 6223, "Leprous Defender", 30, 0), foe(KB, 6223, "Leprous Technician", 3, 0) }, 20, { target = KA, leash = { ticks = 800 } })
