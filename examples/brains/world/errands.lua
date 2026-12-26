@@ -906,9 +906,10 @@ end
 M.lessons_due = lessons_due          -- for dev/brain-checks/training.lua
 
 -- Money put by for lessons that are due or nearly so; food comes after.
-local function purse(obs, m)
+-- `now`: without the next level's lessons.
+local function purse(obs, m, now)
   local put_by = m.owed or (not m.trained and obs.level >= 4 and 95) or 0
-  if m.next_level and m.next_level <= obs.level + 1 then put_by = put_by + (m.next_cost or 0) end
+  if not now and m.next_level and m.next_level <= obs.level + 1 then put_by = put_by + (m.next_cost or 0) end
   if m.unpaid then put_by = put_by + m.unpaid end      -- broken gear before bread
   if M.put_by then                                      -- riding and a mount (life.lua sets it: mount.lua)
     local rides = M.put_by(obs)
@@ -924,6 +925,14 @@ M.purse = purse                      -- for dev/brain-checks/riding.lua
 -- For those who live by their weapon: the best one a vendor has that hits a
 -- quarter harder than ours and leaves money over, or nil.
 local FIGHTER = { [1] = true, [2] = true, [3] = true, [4] = true }
+-- What the weapon we live by may cost: all but what is kept back for riding, a repair and the one lesson we save for, and
+-- what a lesson itself leaves in the purse (floor_money). Not the next level's lessons: with those, and 60% of the rest,
+-- Dunsyn (rogue 24) had 24 of its 121 silver to spend and passed a Kris of 10.9 damage a second for 68 at every
+-- repair, a dagger of 7.1 in hand (Rexxar, 26 Dec).
+local function arm_purse(obs, m)
+  return math.max(purse(obs, m) * 0.6, purse(obs, m, true) - M.repair_estimate(obs) - floor_money(obs))
+end
+
 local function better_arm(obs, m, npc)
   if not (FIGHTER[obs.class] or CASTER[obs.class]) or not npc.arms then return nil end
   local best, most
@@ -944,11 +953,10 @@ local function better_arm(obs, m, npc)
       local held = worn_in(obs, slot)
       local ours = held and item_facts(held.entry)
       local dps = f.dps or 0
-      -- Within 60% of what is not put by; twice the damage is worth the
-      -- savings and most of the purse (Dunsyn, 6 silver after its lessons,
+      -- Within arm_purse; twice the damage is worth the savings and most of the purse (Dunsyn, 6 silver after its lessons,
       -- fought on with a 1.9 dps dagger and died to single wolves).
       local twice = dps >= (ours and ours.dps or 0) * 2
-      if arm.price > (twice and obs.money * 0.9 or purse(obs, m) * 0.6) then dps = 0 end
+      if arm.price > (twice and obs.money * 0.9 or arm_purse(obs, m)) then dps = 0 end
       -- Our own dps counts as it is; a hunter's new weapon must take the ammunition in the bags.
       local same = obs.class ~= 3 or not ours or ours.subclass == f.subclass
       if same and dps > (ours and ours.dps or 0) * 1.25 and (not best or dps > most) then best, most = arm, dps end
