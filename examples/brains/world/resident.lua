@@ -208,6 +208,38 @@ local function fitting_town(obs)
   return best
 end
 
+-- The town with the most quests for our level on this map, of equals the nearest (town_quests.lua: the game's published
+-- data, counted as quest.lua takes them). Before creatures and before the residents' own town: Valtok (49) and Valmir
+-- (51) were sent to Southshore, which has not one quest past 45, with eleven at Aerie Peak (26 Dec). Nil: none anywhere here.
+-- Lard's at Revantusk is left out, as for a leave (NOT_FOR_LEAVE): 25 of 27 were turned back above it.
+local town_quests = include("town_quests")
+local TRAP = 14731
+local function quests_at(obs, entry)
+  local row = (town_quests[ALLIANCE_RACE[obs.race] and "alliance" or "horde"] or {})[entry]
+  return row and row[2][(obs.level or 0) - row[1] + 1] or 0
+end
+-- Map 530 is three lands to one on foot: the draenei's isles, Quel'Thalas and Outland. In the spawn data nothing stands
+-- between y -10,519 and -8,059, nor between -5,387 and -155; the lines run through the middle of those gaps.
+local function land(map, y)
+  if map ~= 530 then return 0 end
+  return y < -9289 and 1 or y < -2771 and 2 or 3
+end
+local function town_by_quests(obs)
+  local best, most
+  local unreached = store().unreached or {}
+  for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do      -- the nearest first
+    local n = quests_at(obs, c.entry)
+    if n > (most or 0) and c.entry ~= TRAP and land(obs.map, c.y) == land(obs.map, obs.y) and not unreached[c.entry] and ours(obs, c.faction, inn_name(c.entry)) then best, most = c, n end
+  end
+  return best, most
+end
+-- One who became a resident later in life (k.resident.converted): its town is a matter of its level. The first
+-- residents' is Southshore or Tarren Mill, whatever their level: their guard, their fights and their calls are there.
+local function came_later()
+  local k = wb.kept and wb.kept() or {}
+  return type(k.resident) == "table" and k.resident.converted ~= nil
+end
+
 -- Nothing here for our level, and a proven boat or zeppelin leaves for another map: no town is taken on this one, the
 -- ride is, and the town is chosen where it lands. Valgor (49) and Kelgor (58) have their stone in the Exodar, and the
 -- isles end at 20 (26 Dec). True while it uses the tick. A fight or a death on the way is life.lua's.
@@ -278,13 +310,22 @@ local function town(obs)
       if k.resident.home == i.entry then s.home_done = true end
     end
   end
+  -- Once a level, and once more for each new rule.
+  if s.inn and obs.level and s.inn_level ~= obs.level then
+    if came_later() then s.inn_checked = nil end
+    s.inn_level = obs.level
+  end
   if s.inn and s.inn_checked ~= CHECK and obs.race and not obs.dead and not obs.ghost and obs.map == s.inn.map then
     s.inn_checked = CHECK
     local why
     if not ours(obs, s.inn.faction, s.inn.name) then
       why = "is the other side's inn"
+    elseif came_later() and type(s.inn.moved) ~= "number" and quests_at(obs, s.inn.entry) == 0 and town_by_quests(obs) then
+      why = string.format("has no quest for one of %d", obs.level)
     elseif not watch.OWNER[s.inn.name] and type(s.inn.moved) ~= "number" then   -- (a house moved to is meant, below)
-      local r = residents_town(obs) or not s.home_done and fitting_town(obs)      -- one never reached is chosen afresh
+      local later = came_later()
+      local r = later and not s.home_done and town_by_quests(obs) or not (later and s.home_done) and residents_town(obs) or
+                not s.home_done and fitting_town(obs)      -- one never reached is chosen afresh
       if r and r.entry ~= s.inn.entry then why = "is not the residents' town (" .. inn_name(r.entry) .. " is)" end
       if not r then
         local _, nothing = fitting_town(obs)
@@ -308,7 +349,9 @@ local function town(obs)
   if obs.dead or obs.ghost then return nil end
   if s.off or s.off_failed and ride.resting(obs) then return nil end      -- failed: the ride is asked for again after its rest
   s.off_failed = nil
-  local n, nothing = residents_town(obs), nil
+  local n, nothing = town_by_quests(obs), nil
+  if n then wb.log(string.format("resident: %d quests for one of %d start at %s", quests_at(obs, n.entry), obs.level, inn_name(n.entry))) end
+  n = n or residents_town(obs)
   if not n then n, nothing = fitting_town(obs) end
   if nothing then
     s.off = way_off(obs)
@@ -540,10 +583,10 @@ local function settle(obs, inn)
   s.wait = obs.tick + RETRY
   if state ~= "there" and stone_back(obs, inn) then return true end
   -- Chosen by level, never lived in, and no way there from where the stone lets us out: the next best town.
-  if state ~= "there" and type(inn.moved) ~= "number" and not watch.OWNER[inn.name] then
+  if state ~= "there" and type(inn.moved) ~= "number" and (came_later() or not watch.OWNER[inn.name]) then
     s.unreached = s.unreached or {}
     s.unreached[inn.entry] = true
-    local other = fitting_town(obs)
+    local other = town_by_quests(obs) or fitting_town(obs)
     if other then
       wb.log(string.format("resident: no way to %s: %s instead", inn.name, inn_name(other.entry)))
       s.inn, s.home_done, s.arrived, s.wait, s.no_way = nil, nil, nil, nil, nil
