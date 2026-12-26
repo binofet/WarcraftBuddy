@@ -151,7 +151,19 @@ def main():
     assert (ga['dungeon'], ga['status'], ga['note'], ga['runs'], ga['mastered_at']) == ('Gamma', 'not tried', 'next', 0, None), ga
     half = statsd.mastery([run('dgh', 'Alpha', 1000, 900, ['One'])], inst, {})
     assert (half[0]['status'], half[0]['most'], half[0]['clean'], half[0]['best_s']) == ('in progress', 1, 0, None), half
+    # a row that leaves somebody out for a side: a clean run of all its stops is no full clear for that side
+    open(lua, 'a').write('M.instances.cc = {\n  name = "Delta", map = 3,\n  without = { alliance = "Last", horde = "Last and Baelog\'s three" },   -- not yet\n  stops = {\n    { boss = 5, name = "Five", x = 0 },\n  },\n}\n'
+                         'M.instances.dd = {\n  name = "Epsilon", map = 4,\n  without = { horde = "Six" },\n  stops = {\n    { boss = 7, name = "Seven", x = 0 },\n  },\n}\n')
+    part = statsd.load_instances([lua])
+    assert 'without' not in part['aa'] and part['cc']['without'] == {'alliance': 'Last', 'horde': "Last and Baelog's three"}, part
+    got = lambda runs, hand={}: [(d['status'], d['note'], d['mastered_at'], d['best_s'], d['clean']) for d in statsd.mastery(runs, part, hand)]
+    assert got([run('dg4h', 'Delta', 1000, 900, ['Five'], deaths=1)]) == [('in progress', None, None, None, 0)]
+    assert got([run('dga', 'Delta', 1000, 900, ['Five'])], {'rows': [{'dungeon': 'Delta', 'note': 'kept'}]}) == [('in progress', 'all but Last; kept', None, None, 0)]
+    assert got([run('dga', 'Delta', 1000, 900, ['Five']), run('dg4h', 'Delta', 3000, 900, ['Five'])]) == [('in progress', "all but Last (Alliance); all but Last and Baelog's three (Horde)", None, None, 0)]
+    assert got([run('dg4h', 'Epsilon', 1000, 900, ['Seven'])]) == [('in progress', 'all but Six', None, None, 0)]
+    assert got([run('dg4h', 'Epsilon', 1000, 900, ['Seven']), run('dga', 'Epsilon', 3000, 800, ['Seven'])]) == [('mastered', None, 3800, 800, 1)]
     real = statsd.load_instances([statsd.HERE + '../examples/brains/dungeon/instances.lua'])
+    assert real['ulda']['without']['alliance'] == 'Ironaya', real['ulda']
     assert real['smgy']['bosses'] == ['Interrogator Vishas', 'Bloodmage Thalnos'] and len(real['smgy']['rare']) == 3 and len(real['sfk']['bosses']) == 8 and real['rfc']['name'] == 'Ragefire Chasm', real['smgy']
     # a processor figure below zero or above the machine's threads is no sample: a counter that started again
     statsd.THREADS = 64   # the checks must not depend on the machine they run on (a CI runner has four)

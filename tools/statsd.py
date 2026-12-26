@@ -124,7 +124,7 @@ def dungeon_group(grp):
 def load_instances(paths):
     """The dungeons as the parties know them: per key the name, the levels, and the bosses a full clear needs.
     Read from examples/brains/dungeon/instances.lua: a stop with `boss = ` is a boss; one marked `rare = true` stands
-    only on some days and is not needed. Of several copies of the file the first that has a key gives its row."""
+    only on some days and is not needed. `without`, by side, is whom the row leaves out that a full clear has. Of several copies of the file the first that has a key gives its row."""
     out = {}
     for path in paths:
         try: text = open(path).read()
@@ -141,17 +141,21 @@ def load_instances(paths):
             out[key] = {'name': nm.group(1), 'levels': [int(lv.group(1)), int(lv.group(2))] if lv else None,
                         'bosses': [n for n, rest in stops if not re.search(r'\brare = true', rest)],
                         'rare': [n for n, rest in stops if re.search(r'\brare = true', rest)]}
+            but = re.search(r'^\s*without = \{([^}]*)\}', block, re.M)
+            if but: out[key]['without'] = dict(re.findall(r'(alliance|horde) = "([^"]+)"', but.group(1)))
     return out
 
 
 def mastery(runs, inst, hand):
     """The mastery table, from the runs themselves. A dungeon is mastered at a clean full clear: a run with a "run end"
     line that says deaths=0 and wipes=0, in which every boss its row in instances.lua needs fell (rare ones excepted).
+    Where the row says it leaves somebody out for that side (`without`), such a run is no full clear: the dungeon stays
+    in progress and the note says "all but" whom.
     Per dungeon: when it was first mastered and by whom, the shortest clean full clear, how many there were, and,
     until then, the most needed bosses any run killed. `hand` is the hand-kept file: levels where the row has none,
     a note, the "on film" mark, and rows for dungeons not yet tried. Only the dungeon parties' runs count."""
     by_name = {v['name']: v for v in inst.values()}
-    rows = {}
+    rows, left = {}, {}
     def row(name):
         i = by_name.get(name) or {}
         return rows.setdefault(name, {'dungeon': name, 'levels': '%d-%d' % tuple(i['levels']) if i.get('levels') else None, 'needed': len(i.get('bosses') or []) or None,
@@ -164,6 +168,9 @@ def mastery(runs, inst, hand):
         d['most'] = max(d['most'], len(killed & set(need)) if need else len(killed))
         st = r.get('stats') or {}
         if not (r.get('end') and need and set(need) <= killed and 'deaths' in st and not st.get('deaths') and not st.get('wipes')): continue
+        side = 'horde' if r['grp'].endswith('h') else 'alliance'
+        but = ((by_name.get(r['instance']) or {}).get('without') or {}).get(side)
+        if but: left.setdefault(r['instance'], {})[side] = but; continue
         secs = st.get('seconds') or r['end'] - r['start']; who = GROUPS[r['grp']][0]
         d['clean'] += 1; d['status'] = 'mastered'
         if d['mastered_at'] is None or r['end'] < d['mastered_at']: d['mastered_at'], d['by'] = r['end'], who
@@ -171,6 +178,10 @@ def mastery(runs, inst, hand):
     for h in (hand or {}).get('rows', []):
         if not h.get('dungeon'): continue
         d = row(h['dungeon']); d['note'] = h.get('note'); d['film'] = bool(h.get('film')); d['levels'] = d['levels'] or h.get('levels')
+    for name, by in left.items():
+        if rows[name]['status'] == 'mastered': continue
+        said = ['all but ' + by[s] + (' (%s)' % s.capitalize() if len(set(by.values())) > 1 else '') for s in sorted(by)]
+        rows[name]['note'] = '; '.join(dict.fromkeys(said + ([rows[name]['note']] if rows[name]['note'] else [])))
     low = lambda d: (int(re.match(r'\d+', d['levels']).group()) if d['levels'] else 99, d['dungeon'])
     return sorted(rows.values(), key=low)
 
