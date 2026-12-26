@@ -1367,6 +1367,21 @@ std::string Character::discover_text() {
               ago(a.last_combat_ms), ago(a.last_seen_combat_ms), ago(a.last_death_ms),
               ago(a.last_seen_death_ms), ago(errands_.world_state_changed_ms()),
               world_.count(ObjectType::player), world_.count(ObjectType::unit));
+  // What a director needs to tell a scene from a wait. A reader may leave out
+  // whatever it does not know.
+  const char* queue = "none";
+  for (const BgSlot& slot : errands_.bg_slots()) {
+    if (slot.status == BgSlot::Status::queued && *queue != 'i') queue = "queued";
+    if (slot.status == BgSlot::Status::invited) queue = "invited";
+  }
+  uint32_t boss = 0;  // The entry of a living boss in view; 0: none known.
+  for (const Entity& e : world_.entities()) {
+    if (e.type != ObjectType::unit || e.dead()) continue;
+    const CreatureName* kind = Names::get().creature(e.entry());
+    if (kind && kind->rank == 3) { boss = e.entry(); break; }
+  }
+  out += strf("still_ms=%lld\nbg_queue=%s\nghost=%s\nboss=%u\n", ago(still_since_ms_), queue,
+              errands_.ghost() ? "yes" : "no", boss);
   return out;
 }
 
@@ -2788,6 +2803,8 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
 // Asks the server for names somebody wanted, a few at a time. The cache is
 // shared by every character in the process, so each name is asked for once.
 void Character::names_tick() {
+  if (Vec3 at = self_position(); !still_since_ms_ || distance(at, still_at_) > 0.5f)
+    still_at_ = at, still_since_ms_ = Loop::clock_ms();
   check_recording();   // Also with no brain ticking or no connection.
   if (state_ != State::in_world || !conn_) return;
   auto upkeep_begin = std::chrono::steady_clock::now();
