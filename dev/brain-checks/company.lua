@@ -282,10 +282,11 @@ local function deadmines(change)
 end
 -- The caller finds no way: the call is handed on, and one from the board comes in its place.
 do
-  local function stuck_caller(more, spare)
+  local function stuck_caller(more, spare, two)
     local caller
     local l = deadmines(function(l)
       if spare then l[6] = five("Fay", 9, -10250, 1350) end
+      if two then l[7] = five("Gus", 9, -10150, 1450) end
       for _, c in ipairs(l) do
         c.wall = function()
           if c.began or not (c.memory.company and c.memory.company.co) then return false end
@@ -306,6 +307,17 @@ do
   local slow = secs(caller)
   l, caller = stuck_caller(function(c) c.memory.travel = { too_hot = { map = 0, x = c.goal.x, y = c.goal.y, at = 1 } } end, true)
   expect(#runs == 5 and slow >= 15 and secs(caller) < 5, "a way refused for its ground: the same, and at once", #runs .. " " .. tostring(slow) .. " " .. tostring(secs(caller)))
+  l, caller = stuck_caller(function(c) c.memory.travel = { too_hot = { map = 0, x = c.goal.x, y = c.goal.y, at = -5000 } } end, true)
+  expect(#runs == 5 and secs(caller) >= 15, "refused more than ten minutes ago: the wait as for any other", #runs .. " " .. tostring(secs(caller)))
+  -- Two on the board, the farther one an old companion: asked first by the one who has the call now.
+  -- (Known as one only once the call is out, or it would be among the first five.)
+  local function known(friends)
+    stuck_caller(function() for _, o in ipairs(order) do o.memory.lineage = { rec = { life = {}, record = { friends = friends } } } end end, true, true)
+    return tostring(runs[1])
+  end
+  local near, with = known(nil), known({ Fay = 300 })      -- (Gus calls; Eve and Fay are left on the board)
+  expect(near:find("eve", 1, true) and not near:find("fay", 1, true), "two on the board, neither known: the nearer comes", near)
+  expect(with:find("fay", 1, true) and not with:find("eve", 1, true), "the farther an old companion: that one comes", with)
   l, caller = stuck_caller(function() end, false)
   expect(#runs == 0 and lines(l, "too few left") >= 4, "nobody to fill the place: over for all, and said", #runs .. " " .. lines(l, "too few left"))
 end
