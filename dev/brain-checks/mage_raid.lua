@@ -14,7 +14,7 @@ local function first(unpressed, near, o)
   local cast
   local e = { guid = "e", hostile = true, health = o.health or 1000, max_health = 1000, distance = 6, targeting_me = o.on_us }
   local units = { e }
-  for i = 2, near do units[i] = { guid = "e" .. i, hostile = true, health = 1000, max_health = 1000, distance = 6 } end
+  for i = 2, near do units[i] = { guid = "e" .. i, hostile = true, health = 1000, max_health = 1000, distance = 6, unit_flags = o.idle and 0 or 0x80000 } end
   if unpressed then memory.unpressed = 5 end
   wb = {}
   local no = function() return false end
@@ -42,6 +42,7 @@ case(cone, "raid, three near: all of them", true, 3)
 case(bolt, "party or alone, one foe near: Frostbolt", false, 1)
 case(bolt, "party or alone, two near: Frostbolt", false, 2)
 case(cone, "party or alone, three near: Cone of Cold", false, 3)
+case(bolt, "three near, two of them not in the fight: Frostbolt", false, 3, { idle = true })
 case(burst, "three near, Cone of Cold cooling: Arcane Explosion", false, 3, { spent = { [cone] = true } })
 -- One blast at 38 is about 147: two are 294.
 case(burst, "one foe at 250 health, Fire Blast cooling: Arcane Explosion to finish", false, 1, { health = 250, spent = { ["Fire Blast"] = true } })
