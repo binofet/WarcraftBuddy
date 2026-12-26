@@ -788,6 +788,29 @@ end
 
 local function stand(obs) if obs.moving then wb.stop() end return true end
 
+-- At the meeting place for a dungeon: what sells is sold before we say we are
+-- here. With no place free the party opens no body, and the quest's item stays
+-- in it: all five of Pildan's had full bags at the end, two of them no item;
+-- the traders had stood 45 yd from where they met (25 Dec, 22:39). Two minutes
+-- at most; once a company. True while at it.
+local ROOM, SELLING, SELLER = 16, 480, 150
+local function sold_off(obs, co)
+  if co.sold == true then return false end
+  local s = type(co.sold) == "table" and co.sold or nil
+  if not s or type(s.at) ~= "number" or obs.tick < s.at then
+    if (obs.free_slots or 0) >= ROOM then co.sold = true return false end
+    s = { at = obs.tick, busy = obs.tick, free = obs.free_slots or 0 }
+    co.sold = s
+  end
+  if obs.tick - s.at < SELLING then
+    if include("errands").sell(obs, include("quest").keep(obs), SELLER) then s.busy = obs.tick return true end
+    if obs.tick - s.busy < 8 then return true end                  -- the errands look every fourth tick
+  end
+  co.sold = true
+  wb.log(string.format("company: room for the dungeon: %d free places, were %d", obs.free_slots or 0, s.free))
+  return false
+end
+
 function M.go(obs, walk)
   local co = mine()
   if not co or obs.dead or obs.ghost or co.phase == "call" then return false end
@@ -805,6 +828,7 @@ function M.go(obs, walk)
     return true
   end
   if co.phase == "meet" then
+    if w.dungeon and (type(co.sold) == "table" or flat(obs, w.meet) <= HERE) and sold_off(obs, co) then return true end
     if flat(obs, w.meet) > HERE then
       if w.via and co.by == nil then                   -- the way there refused: by the place between
         local how = walk(obs, w.meet, HERE - 5)
