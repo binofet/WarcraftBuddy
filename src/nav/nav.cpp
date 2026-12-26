@@ -30,6 +30,7 @@ constexpr size_t kTileHeaderSize = 56;       // MMAP20: 20-byte header + 36-byte
 constexpr int kMaxPathPolys = 8192;
 constexpr int kMaxPathPoints = 1024;
 constexpr int kMaxNodes = 65535;
+constexpr int kWiderTiles = 4;               // Ground on every side for a second look, when the first finds no whole route.
 constexpr int kMaxSpanTiles = 14;            // Longest route planned in one call, in tiles.
 // Polygon flags written by the mesh generator.
 constexpr unsigned short kNavGround = 0x01;
@@ -311,6 +312,25 @@ bool NavMap::find_path(const Vec3& from, const Vec3& goal, Path* path, std::stri
   if (dtStatusFailed(status) || corridor_len == 0) {
     *error = "no route";
     return false;
+  }
+  if (!leg && corridor[corridor_len - 1] != end_poly) {
+    // The road can swing wider than the ground looked at: Menethil to Dun Algaz leaves the box round its two ends
+    // by three tiles (25 Dec 2026). Look once more with more ground on every side, if there is any not yet loaded.
+    reading.unlock();
+    size_t before = tiles_loaded_;
+    for (int x = x0 - kWiderTiles; x <= x1 + kWiderTiles; ++x)
+      for (int y = y0 - kWiderTiles; y <= y1 + kWiderTiles; ++y) load_tile(x, y);
+    bool more = tiles_loaded_ > before;
+    reading.lock();
+    if (more) {
+      std::vector<dtPolyRef> wider(kMaxPathPolys);
+      int n = 0;
+      dtStatus again = query_->findPath(start_poly, end_poly, start_on, end_on, costs, wider.data(), &n, kMaxPathPolys);
+      if (!dtStatusFailed(again) && n > 0) {
+        std::copy(wider.begin(), wider.begin() + n, corridor);
+        corridor_len = n;
+      }
+    }
   }
   path->partial = leg || corridor[corridor_len - 1] != end_poly;
   // Knocked into lava or slime (Ragnaros, 23 Dec 2026): the lake bed is walkable ground in the mesh but joins no
