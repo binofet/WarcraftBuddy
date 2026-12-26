@@ -711,7 +711,7 @@ M.instances.slave = {
   outside = { map = 530, door = { x = 744.0, y = 7012.0, z = -72.5 }, meet = { x = 719.5, y = 6999.3, z = -73.1 }, unchecked = true,
               cut_off = "the door is in a cave under the lake, reached only by diving" },
   exit = { x = 120.4, y = -142.0, z = -0.5 },
-  hearth_out = { above = -1000 },
+  hearth_out = { above = -1000, walk = true },
   stops = {
     { boss = 17941, name = "Mennu the Betrayer", x = 49.5, y = -380.2, z = 3.0 },
     -- Over the high bridge and down its left side, 48 yards: it costs about two
