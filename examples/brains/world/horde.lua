@@ -102,6 +102,7 @@ local lineage, birth = include("lineage"), include("birth")
 lineage.every = 10                      -- minutes between writes of a life's record: there are 1,500 of us
 
 function decide(obs)
+  include("fishing").guard(obs)         -- a pole in hand is no weapon: away with it in a fight or when the fishing is over
   lineage.step(obs)                     -- The life's record (Tirion): counts only, changes nothing.
   memory.shown = obs                      -- for the "errands" input
   if not memory.resting and chance.on() then chance.tick(obs) return end      -- the whole tick is the dungeon party's
@@ -146,6 +147,8 @@ function on_input(text)
   elseif text:match("^ride %d+ %-?%d+ %-?%d+$") then     -- To the dock nearest a place: "ride 0 -12441 215" is Grom'gol, also from the Undercity.
     local map, x, y = text:match("^ride (%d+) (%S+) (%S+)$")
     wb.log(life.ride_now(memory.shown, { map = tonumber(map), x = tonumber(x), y = tonumber(y) }))
+  elseif text == "hobby on" or text == "hobby off" then      -- fishing: the lesson and the pole now, then wherever it waits sick
+    wb.log(life.hobby(text:match("%a+$")))
   elseif text == "town" then                -- To the nearest town of our level, as just off a ride.
     if memory.life and memory.shown then memory.life.landed, memory.life.landed_said = memory.shown.tick, nil end
   elseif text == "why" then
