@@ -1426,8 +1426,10 @@ do
     for _, k in ipairs({ "transports", "board", "alight" }) do put(k, function() return {} end) end
     put("riding", function() return state == "riding" and "1f" or nil end)
     local isle = { entry = 17553, x = -2059, y = -11897, z = 46, distance = 2600 }
-    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { isle } or {} end)
-    ground = { [-2059] = { 9, 20 } }
+    -- The isles share their map with Outland: a town there, far above us, as the client answers (Valgor, 26 Dec).
+    local hold = { entry = 16826, x = -708, y = 2740, z = 94, distance = 17000 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { isle, hold } or {} end)
+    ground = { [-2059] = { 9, 20 }, [-708] = { 58, 62 } }
     local function on(n, level, map, f)
       rides = 0
       live(n, -3961, -13931, function(o) o.map, o.level, o.race = map, level, 11 if f then f(o) end end)
@@ -1450,8 +1452,15 @@ do
     a = on(2, 49, 1)
     expect(a == 7733 and rides == 1, "landed: the town by level there", tostring(a) .. " " .. rides)
     -- No way to the pier: no town for beginners after all, and the boat again after its rest.
-    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { isle } or {} end)
-    ground, state, memory = { [-2059] = { 9, 20 } }, "failed", {}
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { isle, hold } or {} end)
+    ground, state, memory = { [-2059] = { 9, 20 }, [-708] = { 58, 62 } }, "going", {}
+    memory = { resident = { inn = { entry = 17553, map = 530, x = isle.x, y = isle.y, z = isle.z, name = "Innkeeper" }, home_done = true, bound = true, inn_checked = 3 } }
+    a = on(3, 49, 530)
+    expect(a == nil and rides >= 1, "settled there by the older rule: it goes too", tostring(a) .. " " .. rides)
+    memory = { resident = { inn = { entry = 17553, map = 530, x = isle.x, y = isle.y, z = isle.z, name = "Innkeeper" }, home_done = true, bound = true, inn_checked = 3 } }
+    a = on(3, 18, 530)
+    expect(a == 17553 and rides == 0, "one of 18 stays", tostring(a) .. " " .. rides)
+    state, memory = "failed", {}
     local tired = false
     ride.resting = function() return tired end
     on(1, 49, 530) tired = true
@@ -1461,6 +1470,23 @@ do
     local b = on(3, 49, 530)
     expect(a == nil and b == nil and during <= 1 and rides >= 2, "refused: waits its rest out, then the boat again", during .. " " .. rides)
     ride.step, ride.resting = step, resting
+    -- A town by level that nobody walks to: the ship off the tree, then the next best town.
+    local FEATHER = { entry = 7736, x = -4382, y = 3289, z = 14, distance = 14000 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { TANARIS, FEATHER } or {} end)
+    ground = { [-7158] = { 40, 43 }, [-4382] = { 42, 49 } }
+    put("riding", function() return nil end)
+    local sail, ships, afloat = tr.sail, 0, true
+    tr.sail = function() if afloat then ships = ships + 1 end return afloat end
+    local function tree(n) live(n, 9800, 977, function(o) o.map, o.level, o.race = 1, 49, 4 end) return memory.resident.inn and memory.resident.inn.entry end
+    memory = { resident = { set_out = true } }
+    a = tree(4)
+    expect(a == 7736 and ships >= 3, "on Teldrassil, the town on the mainland: the ship", tostring(a) .. " " .. ships)
+    afloat = false
+    local how = tr.to
+    tr.to = function() return "stuck" end
+    tree(1) a = tree(2)
+    expect(a == 7733 and memory.resident.wait, "no way to it: the next best town; no way there either: ten minutes, not a round each tick", tostring(a))
+    tr.to, tr.sail = how, sail
   end
   memory = mem
   er.step, tr.to, inc.life.decide, inc.watch.step = was.step, was.to, was.decide, was.watch

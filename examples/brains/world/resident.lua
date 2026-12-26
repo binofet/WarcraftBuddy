@@ -151,7 +151,7 @@ end
 -- A home chosen by an older rule is looked at once more: the enemy's, or another
 -- inn while a residents' town of ours is on the map, is given up, and with it
 -- the bind and homecoming, so the resident goes to the right one.
-local CHECK = 3
+local CHECK = 4
 
 local function residents_town(obs)
   local best
@@ -186,23 +186,25 @@ local function grey(level)
   if level <= 5 then return 0 elseif level < 40 then return level - 5 - math.floor(level / 10) elseif level < 60 then return level - 1 - math.floor(level / 5) end
   return level - 9
 end
--- Second result: every town of ours here with known ground lies in ground grey to us (the draenei's isles to one of 49).
+-- Second result: the best of them still lies in ground grey to us (the draenei's isles to one of 49; the isles share
+-- their map with Outland, whose towns are above us and count for nothing here).
+-- A town tried and not reached (s.unreached, by entry) is passed over: Feathermoon stands on an isle, and nobody walks there.
 local FLIGHTS = 0x2000
 local function fitting_town(obs)
   if not obs.level then return nil end
-  local best, gap, all_grey
+  local best, gap
+  local unreached = store().unreached or {}
   local flights = wb.services(FLIGHTS, 0, 64) or {}
   for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do      -- the nearest first
     local town
     for _, f in ipairs(flights) do town = town or apart(f, c) < 300 and ours(obs, f.faction, nil) end
-    if town and ours(obs, c.faction, inn_name(c.entry)) then
+    if town and not unreached[c.entry] and ours(obs, c.faction, inn_name(c.entry)) then
       local low, high = ground_round(obs, c)
-      if low then all_grey = all_grey ~= false and high <= grey(obs.level) end
       local g = low and low <= obs.level and math.max(0, obs.level - high)
       if g and (not gap or g < gap) then best, gap = c, g end
     end
   end
-  if all_grey then return nil, true end
+  if best and obs.level - gap <= grey(obs.level) then return best, true end
   return best
 end
 
@@ -284,6 +286,10 @@ local function town(obs)
     elseif not watch.OWNER[s.inn.name] and type(s.inn.moved) ~= "number" then   -- (a house moved to is meant, below)
       local r = residents_town(obs) or not s.home_done and fitting_town(obs)      -- one never reached is chosen afresh
       if r and r.entry ~= s.inn.entry then why = "is not the residents' town (" .. inn_name(r.entry) .. " is)" end
+      if not r then
+        local _, nothing = fitting_town(obs)
+        if nothing and way_off(obs) then why = string.format("gives nothing to one of %d", obs.level) end
+      end
     end
     if why then
       wb.log(string.format("resident: %s %s: a home there instead", s.inn.name, why))
@@ -310,6 +316,7 @@ local function town(obs)
       wb.log(string.format("resident: no ground for level %d here: to the %s, %.0f yd", obs.level, s.off.name, apart(obs, s.off.from)))
       return nil
     end
+    if ride.resting(obs) then s.off_failed = true return nil end
   end
   if not n then
     for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
@@ -525,11 +532,26 @@ local function settle(obs, inn)
       return true
     end
   end
+  -- Off Teldrassil there is only the ship (travel.sail); Valnus walked to the edge of the tree and gave up (26 Dec).
+  if not (inn.map == 1 and inn.x > 8000) and travel.sail and travel.sail(obs) then return true end
   local state = travel.to(obs, inn, 10)
   if state == "going" then return true end
   wb.log("resident: no way to the inn (" .. tostring(state) .. ")")
   s.wait = obs.tick + RETRY
   if state ~= "there" and stone_back(obs, inn) then return true end
+  -- Chosen by level, never lived in, and no way there from where the stone lets us out: the next best town.
+  if state ~= "there" and type(inn.moved) ~= "number" and not watch.OWNER[inn.name] then
+    s.unreached = s.unreached or {}
+    s.unreached[inn.entry] = true
+    local other = fitting_town(obs)
+    if other then
+      wb.log(string.format("resident: no way to %s: %s instead", inn.name, inn_name(other.entry)))
+      s.inn, s.home_done, s.arrived, s.wait, s.no_way = nil, nil, nil, nil, nil
+      keep_inn(nil)
+      return true
+    end
+    s.unreached = nil                          -- all tried: from the first again
+  end
   if state == "there" then s.no_way = nil else no_way_home(obs, inn) end     -- "there": its keeper is out of sight.
   return false
 end
