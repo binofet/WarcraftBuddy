@@ -9,6 +9,12 @@
 -- only beside creatures: in the three seconds between two Defias both cried "struck" at once, with nobody wounded, and
 -- five of ours were dead 26 to 41 seconds later.)
 --
+-- Where the client can say who struck whom (wb.blows, clients started since 26 December 10:15), that is asked, and
+-- no wound is weighed: it has begun it when it struck one of ours, missed or not. A blow that comes our way from a spell
+-- meant for the creatures around it is no attack: beside a creature in a fight it must have one of ours for its target as
+-- well. A beast's bite is its master's doing, and whose beast it is we are not told: it counts for those of their hunters,
+-- warlocks, mages and death knights who have one of ours for their target.
+--
 --   struck.list(obs, s, ours, reach)   -- those players, nearest first, and the guids of ours wounded so. Every tick.
 --                                         s: the caller's store, { on = {}, left = {}, hp = {} }
 --   struck.refused(obs, since)         -- the server said "bad target" to a press of ours since then
@@ -20,6 +26,7 @@ M.HOLD = 20            -- seconds one that struck is still a foe with another ta
 M.LEFT = 120           -- seconds one is left alone that cannot be fought
 local WORLD = 60       -- yards: as far as band.lua and company.lua went to help before
 local BAD_TARGET = 12
+local MASTERS = { [3] = true, [6] = true, [8] = true, [9] = true }      -- classes with a beast, a demon, a ghoul, an elemental
 
 local function in_fight(u) return type(u.unit_flags) == "number" and math.floor(u.unit_flags / 0x80000) % 2 == 1 end
 
@@ -42,6 +49,34 @@ local function wounds(obs, s, ours)
   return hurt
 end
 
+-- Whom of ours each player of the other side has struck since the last look, by the server's own word: { [striker] =
+-- struck }, and all of ours so struck. nil on a client that cannot say.
+local function struck_by(obs, ours)
+  if type(rawget(wb, "blows")) ~= "function" then return nil end
+  local list = wb.blows(1)                                 -- four looks a second: none is missed, one seen twice is no harm
+  if type(list) ~= "table" then return nil end
+  local by, hurt, creatures, beasts, target = {}, {}, false, {}, {}
+  for _, u in ipairs(obs.units or {}) do
+    if u.is_player then
+      if u.hostile then target[u.guid] = u.target or "0" end
+    elseif u.hostile and not ours[u.guid] then
+      if type(u.unit_flags) == "number" and math.floor(u.unit_flags / 0x8) % 2 == 1 then beasts[u.guid] = true      -- a player's
+      elseif not u.dead and (u.health or 0) > 1 and in_fight(u) then creatures = true end
+    end
+  end
+  for _, b in ipairs(list) do
+    if b.kind ~= "heal" and ours[b.to] then
+      if target[b.by] and (ours[target[b.by]] or not creatures) then by[b.by], hurt[b.to] = b.to, true end
+      if beasts[b.by] then
+        for _, u in ipairs(obs.units) do
+          if MASTERS[u.class] and target[u.guid] and ours[target[u.guid]] then by[u.guid], hurt[b.to] = by[u.guid] or b.to, true end
+        end
+      end
+    end
+  end
+  return by, hurt
+end
+
 -- The server's "bad target" to a press of ours since we took this one: it cannot be fought, nor fight us.
 function M.refused(obs, since)
   for _, p in ipairs(obs.presses or {}) do
@@ -57,14 +92,20 @@ function M.list(obs, s, ours, reach)
   if type(s.whom) ~= "table" then s.whom = {} end
   for _, u in ipairs(obs.units or {}) do if in_fight(u) then fighting[u.guid] = true end end
   if obs.in_combat then fighting[obs.guid] = true end
-  local hurt = wounds(obs, s, ours)
+  local any = false
+  for _, u in ipairs(obs.units or {}) do if foe(u) and not ours[u.guid] then any = true break end end
+  local blows, hurt
+  if any then blows, hurt = struck_by(obs, ours) end
+  if not blows then hurt = wounds(obs, s, ours) end
   local was, seen = type(s.seen) == "table" and s.seen or {}, {}
   for guid, t in pairs(s.on) do if obs.time < t or obs.time - t > M.HOLD then s.on[guid], s.whom[guid] = nil, nil end end
   for guid, t in pairs(s.left) do if obs.time >= t or t - obs.time > M.LEFT then s.left[guid] = nil end end
   for _, u in ipairs(obs.units or {}) do
     if foe(u) and not ours[u.guid] and (u.distance or 99) <= reach then
-      if u.target and ours[u.target] and in_fight(u) and fighting[u.target] and hurt[u.target] then
-        s.on[u.guid], s.whom[u.guid], s.left[u.guid] = obs.time, u.target, nil
+      local whom = blows and blows[u.guid] or
+                   not blows and u.target and ours[u.target] and in_fight(u) and fighting[u.target] and hurt[u.target] and u.target
+      if whom then
+        s.on[u.guid], s.whom[u.guid], s.left[u.guid] = obs.time, whom, nil
       elseif s.on[u.guid] and type(was[u.guid]) == "number" and u.health < was[u.guid] then
         s.on[u.guid] = obs.time                          -- it struck us, and is being hurt: the fight goes on
       end
