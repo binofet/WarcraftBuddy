@@ -2075,10 +2075,12 @@ function M.rest(obs)
   -- Away from the nearest, three times at most; then rest where we stand.
   -- One further below us only from where it notices us: a level 42 ate two
   -- yards from a Shadowforge Digger of 35 and was dead in 17 s (26 Dec).
+  -- Before the meal only: once eating, a low one close by would hide a strong
+  -- one coming from further off (Muradin).
   if r.away and obs.tick < r.away then return true end
   local near
   for _, u in ipairs(obs.units) do
-    if u.hostile and not u.dead and not u.is_player and u.x and u.distance < (u.level >= obs.level - 4 and 35 or notice(obs, u)) and
+    if u.hostile and not u.dead and not u.is_player and u.x and u.distance < (u.level >= obs.level - 4 and 35 or r.ate and 0 or notice(obs, u)) and
        (not near or u.distance < near.distance) then near = u end
   end
   -- Once eating, only for one that comes close: walking off spoils the meal

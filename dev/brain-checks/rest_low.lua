@@ -30,4 +30,23 @@ expect(rest(35, 13.1) == nil, "and not at 13.1", rest(35, 13.1))
 expect((rest(5, 4.9) or 0) < 0 and rest(5, 5.1) == nil, "far below us: five yards", rest(5, 5.1))
 expect((rest(38, 34) or 0) < 0 and rest(38, 36) == nil, "four levels below or nearer: 35 yards, as before", rest(38, 36))
 expect(rest(35, 2, true) == nil, "a dead one: no", rest(35, 2, true))
+
+-- In mid-meal a low one close by must not hide one of our level walking up.
+local function meal(...)
+  memory, moved = {}, nil
+  local units = {}
+  for i, u in ipairs({ ... }) do
+    units[i] = { guid = "foe" .. i, hostile = true, dead = false, is_player = false, entry = i, name = "Foe", level = u[1], health = 100, x = u[2], y = 0, z = 50, distance = u[2] }
+  end
+  local o = { map = 0, x = 0, y = 0, z = 50, tick = 10, guid = "0000000000001234", level = 42, class = 4, health = 60, max_health = 100, power = 100, max_power = 100, power_type = 3,
+    units = {}, objects = {}, auras = {}, quests = {}, errands = {}, presses = {}, money = 500, free_slots = 5, items = {} }
+  errands.rest(o)
+  memory.errands.resting.ate = true
+  o.units, o.tick = units, 11
+  errands.rest(o)
+  return moved
+end
+expect((meal({ 42, 20 }) or 0) < 0, "eating, one of our level at 20 yards: up and away", meal({ 42, 20 }))
+expect((meal({ 35, 8 }, { 42, 20 }) or 0) < 0, "the same with a low one nearer: up and away all the same", meal({ 35, 8 }, { 42, 20 }))
+expect(meal({ 35, 8 }) == nil, "eating, only the low one: the meal goes on", meal({ 35, 8 }))
 if bad > 0 then error(bad .. " wrong") end
