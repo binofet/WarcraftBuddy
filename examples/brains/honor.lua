@@ -286,7 +286,7 @@ local function on_the_way(obs, s, o)
   local t = s.trip
   if t.buying or t.wearing then return counter(obs, s, { entry = t.entry }) end    -- wherever we are by now
   if obs.map ~= t.map then s.trip, s.wish = nil, nil return false end
-  if ((memory.stats or {}).deaths or 0) > t.deaths and not t.asked then return give_up(s, "died on the way", obs.level) end
+  if ((memory.stats or {}).deaths or 0) > t.deaths and not t.asked then give_up(s, "died on the way", obs.level) return false end
   if obs.casting_spell then return true end
   for _, unit in ipairs(obs.units) do
     if unit.entry == t.entry and not unit.dead and not unit.is_player then
@@ -300,8 +300,10 @@ local function on_the_way(obs, s, o)
   end
   if o.shut and o.shut(obs, t) then s.trip = nil return false end
   local how = o.walk(obs, t, 5)
-  if how == "stuck" then return give_up(s, "no way there") end
-  if how == "there" then return give_up(s, "nobody there") end
+  if how == "stuck" or how == "there" then      -- the errands' turn, in this same tick
+    give_up(s, how == "stuck" and "no way there" or "nobody there")
+    return false
+  end
   return true
 end
 
