@@ -21,7 +21,7 @@ function M.leave(obs, foes)
   for _, u in ipairs(foes) do fighting[u.guid] = true end
   local sap = type(memory.sap) == "table" and memory.sap.held and memory.sap.guid or nil
   for _, u in ipairs(obs.units or {}) do
-    if field.real(u) and placed(u) and not u.in_combat and not fighting[u.guid] and u.guid ~= sap then idle[#idle + 1] = u end
+    if field.real(u) and placed(u) and not field.in_fight(u) and not fighting[u.guid] and u.guid ~= sap then idle[#idle + 1] = u end
   end
   if #idle == 0 then return foes end
   local function strikes(u)
