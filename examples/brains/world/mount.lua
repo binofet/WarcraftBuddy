@@ -391,7 +391,11 @@ function M.step(obs, go)
   end
   if where ~= "stuck" then return true end
   t.stuck = (t.stuck or 0) + 1
-  if t.stuck >= 3 then return give_up(obs, s, "no way on") end
+  -- Within a zone's walk of the trainer it is worth more tries and a shorter
+  -- rest: Fendan, flown to Stormwind with 60 g, stuck fast three times inside
+  -- the city, gave up 2,400 yd short and flew off again (25 Dec).
+  local near = d < 3000
+  if t.stuck >= (near and 6 or 3) then return give_up(obs, s, "no way on", near and ANEW or nil) end
   t.again = obs.tick + LOOK
   return false
 end
