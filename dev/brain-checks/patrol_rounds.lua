@@ -129,4 +129,23 @@ end
 local n, lines = alone(3)
 expect(n > 200 and n <= 360 and lines <= 2, "waited for, ninety seconds at most, said twice at most", n .. " " .. lines)
 expect(alone(1) == 0, "one guard and a pack of two: not waited for")
+-- Three that circle the pack itself, once a minute at 23 to 29 yards (the
+-- Blood Furnace, 2026-12-25 20:25:30): waited for at every place of their
+-- round, the ninety seconds at most as ever.
+local function circling(radius, watched, at)
+  memory = {}
+  for t = 1, watched do
+    local o = { tick = t, units = {} }
+    for i = 1, 3 do
+      local a = 2 * math.pi * (at + t - watched) / 240 + i * 0.05
+      o.units[i] = { guid = "g" .. i, x = 3 + radius * math.cos(a), y = radius * math.sin(a), hostile = true, name = "Warden" }
+    end
+    M.track(o, function() return true end)
+  end
+  return M.wait({ tick = watched + 1 }, pack, function() end)
+end
+local pulled = {}
+for at = 0, 230, 10 do if not circling(26, 104, at) then pulled[#pulled + 1] = at end end
+expect(#pulled == 0, "circling the pack: not pulled at any place of their round", table.concat(pulled, " "))
+expect(not circling(60, 104, 0), "a round far about it, never near: pulled")
 if bad > 0 then error("failed: " .. bad) end
