@@ -1854,6 +1854,15 @@ static void test_items_and_quests() {
   CHECK(cast_sent.back().opcode == op::CMSG_USE_ITEM && cast_sent.back().body[20] == 0x02);
   CHECK(caster.fail_item(potion, 38, 21050) && caster.presses().back().stage == Press::Stage::failed &&
         caster.presses().back().item_error == 38 && !caster.fail_item(potion, 38, 21060));
+  SpellTarget on_ground;   // A feast put down on a spot: the ground's mask and three coordinates after "not on a transport".
+  on_ground.has_destination = true;
+  on_ground.destination = {1.5f, 2.5f, 3.5f};
+  caster.press_item(255, 4, potion, 439, 20700, 0, on_ground);
+  {
+    Reader r(cast_sent.back().body);
+    r.skip(20);
+    CHECK(r.u32() == 0x40 && r.u8() == 0 && r.f32() == 1.5f && r.f32() == 2.5f && r.f32() == 3.5f && r.ok() && r.remaining() == 0);
+  }
 
   // All of it reaches the brain.
   Loop loop;
