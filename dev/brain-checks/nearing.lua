@@ -598,6 +598,31 @@ do
          "wb.path_from never answering: the nearest after ten seconds", table.concat(said, " | "))
   base = real_base
 end
+-- 3l. Landed, and on the walk from there: not called back to the landing
+--     three yards on (dg4h, Blackfathom, 2026-12-25 19:40:39).
+do
+  local back
+  local real_base = base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = function(x, y, z) if z < 80 then return 6, 77, 60 end end
+    extra.swim_to = function(x, y) if math.abs(x + 202.6) < 1 and math.abs(y - 2233) < 1 then back = (back or 0) + 1 end return true end
+    real_base(name, extra)
+  end
+  local function crossing(reached)
+    back = nil
+    walk(20, function(t)
+      if t == 1 then memory.landing = { x = -202.6, y = 2233, z = 77, stop = 3, run = 1, tries = 1, tick = 30000 } end
+      return -202.6, (reached and t <= 4) and 2233 or 2241, 25, false
+    end)
+    return back or 0
+  end
+  local n = crossing(false)
+  expect(n > 0, "not there yet: to the landing", n)
+  n = crossing(true)
+  expect(n == 0, "landed and eight yards on: not back to it", n)
+  base = real_base
+end
 -- 3g. No water on the way: given up after thirty seconds, as before.
 
 gave = walk(200, function() return -202.6, 2233, 25, false end)
