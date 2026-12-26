@@ -85,7 +85,8 @@ local function grows(obs, s, value)
     for _, p in ipairs(need and value >= need and wb.object_spawns and wb.object_spawns(entry, 16) or {}) do
       local d = travel.distance(obs, { map = obs.map, x = p.x, y = p.y })
       local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
-      if d < least and not waits(s, obs, key) and safe(obs, p) then
+      local bare = s.bare and obs.tick - s.bare.at < AGAIN and obs.tick >= s.bare.at and (s.bare.x - p.x) ^ 2 + (s.bare.y - p.y) ^ 2 < REACH ^ 2
+      if d < least and not bare and not waits(s, obs, key) and safe(obs, p) then
         best, least = { name = name, map = obs.map, x = p.x, y = p.y, z = p.z, key = key, place = true }, d
       end
     end
@@ -98,6 +99,7 @@ local function over(obs, s, what)
   local v = s.vein
   s.vein = nil
   s.tried[v.key] = obs.tick + AGAIN
+  if v.used then s.bare = { x = v.x, y = v.y, at = obs.tick } end       -- where it stood is where one grows: not looked at again now
   wb.log(string.format("mine: %s%s, %.0f yd off, %.0f s: %s", v.place and "to where it grows: " or "", v.name, v.far, (obs.tick - v.at) / 4, what))
 end
 
@@ -168,6 +170,7 @@ local function work(obs, s)
   if v.place then over(obs, s, "none up") return true end
   if obs.moving then wb.stop() return true end
   if wb.mounted and wb.mounted() then wb.dismount() return true end
+  if include("artisan_work").in_form(obs, s) then return true end      -- no cat and no ghost wolf swings a pick
   v.used, v.loot = obs.tick, obs.loot and obs.loot.id
   wb.use_object(v.guid)
   return true

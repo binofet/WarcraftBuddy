@@ -17,6 +17,7 @@ local function begin(o)
       end },
     quest = { deadly = function() return false end }, company = { on = function() return o.company or false end },
     errands = { repair_estimate = function() return 500 end },
+    artisan_work = { in_form = function() if w.cat then w.cat = w.cat > 1 and w.cat - 1 or nil return true end return false end },
     supply = { collect = function() w.collects = (w.collects or 0) + 1 return false end },
     market = { news = function() end, stand = function(_, s) w.stand = s return false end },
   }
@@ -73,6 +74,11 @@ fresh({ veins = { { guid = "a", x = 60, y = 0 }, { guid = "b", x = 220, y = 0 },
         spawns = { { x = 60, y = 0, z = 0 }, { x = 220, y = 0, z = 0 }, { x = 900, y = 0, z = 0 } } })
 run(900)
 expect(#w.used == 2 and w.used[2] == "b", "from a vein on to where the next grows, not to one far off", #w.used .. " " .. table.concat(w.said, "; "))
+fresh({ veins = { { guid = "a", x = 60, y = 0 } }, spawns = { { x = 61, y = 0, z = 0 } } })
+w.cat = 3
+run(300)
+expect(#w.used == 1 and not w.cat and said("mined, 1 so far"), "a druid or a shaman leaves its shape first", table.concat(w.said, "; "))
+expect(not said("to where it grows"), "where the vein stood is not looked at once more", table.concat(w.said, "; "))
 fresh({ spawns = { { x = 60, y = 0, z = 0 } } })
 expect(run(300) == 0, "no vein in sight: no round is begun", w.said[1])
 fresh({ veins = { { guid = "a", x = 60, y = 0, name = "Tin Vein", entry = 1732 } } })
