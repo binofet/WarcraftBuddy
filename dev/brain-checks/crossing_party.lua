@@ -1,0 +1,54 @@
+-- The party's side of crossing.lua: a Horde leader in Orgrimmar whose dungeon is
+-- the Deadmines sets out for the ship instead of asking to be placed; a member
+-- told so goes too; an Alliance leader walks as before.
+local inc, bad = {}, 0
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, told, walked = {}, {}, {}
+local none = function() end
+local function base(name)
+  said, told, walked = {}, {}, {}
+  for k in pairs(inc) do inc[k] = nil end
+  wb = setmetatable({ name = name, log = function(s) said[#said + 1] = s end, tell = function(to, t) told[#told + 1] = to .. ": " .. t end,
+    move_to = function(x, y) walked[#walked + 1] = string.format("%.0f %.0f", x, y) return true end, approach = function() return true end,
+    transports = function() return {} end, riding = none, board = none, alight = none, items = function() return {} end,
+    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+    spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end, sight = function() return true end },
+    { __index = function() return none end })
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance dm")
+  memory.woke, memory.on_map, memory.arrived, memory.shop = "used", 1, 0, false
+end
+local function tick(t, race, me, other)
+  local o = { tick = 1000 + t, time = 250 + t / 4, guid = "000000000000015c", map = 1, x = 1600, y = -4400, z = 10, facing = 0, race = race,
+              health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, base_mana = 900, level = 24, class = 5, money = 0, free_slots = 9,
+              items = {}, units = {}, errands = {}, auras = {}, objects = {}, presses = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false,
+              party = {} }
+  for i, n in ipairs({ other, "Berzin", "Desfay", "Bertok" }) do
+    o.party[i] = { name = n, guid = "000000000000015" .. i, online = true, in_view = true, x = 1601, y = -4400, z = 10, distance = 1,
+                   health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 24, dead = false }
+    if memory.heard == nil then memory.heard = {} end
+  end
+  memory.now = o.time
+  decide(o)
+end
+local function has(list, text) for _, s in ipairs(list) do if string.find(s, text, 1, true) then return s end end end
+base("Husdan")
+for t = 1, 200 do tick(t, 2, "Husdan", "Berbel") if memory.crossing then break end end
+for t = 201, 230 do tick(t, 2, "Husdan", "Berbel") end
+expect(has(said, "crossing: to The Deadmines by the Orgrimmar-Grom'gol zeppelin"), "a Horde leader: to the ship", table.concat(said, " | "))
+expect(has(told, "berbel: cross dm go") and has(walked, "1354 -4643"), "says so, and walks to the tower", table.concat(told, " | ") .. " " .. table.concat(walked, ","))
+base("Berbel")
+for t = 1, 40 do
+  if t % 10 == 5 then on_message("Husdan", "cross dm go") end
+  tick(t, 2, "Berbel", "Husdan")
+end
+expect(has(walked, "1354 -4643") and has(told, "husdan: crossat dm coming"), "a member told so: the same, and tells the leader where it is", table.concat(walked, ",") .. table.concat(told, "|"))
+base("Husdan")
+for t = 1, 200 do tick(t, 1, "Husdan", "Berbel") end
+expect(not has(said, "crossing:"), "an Alliance leader: no ship", "")
+if bad > 0 then error("failed: " .. bad) end

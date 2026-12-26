@@ -91,6 +91,13 @@ M.instances.dm = {
   levels = { 17, 26 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Deadmines", map = 36,
   outside = { map = 0, door = { x = -11208.5, y = 1685.3, z = 25.8 }, meet = { x = -11208.3, y = 1672.5, z = 24.7 } },
+  -- The Horde's way (crossing.lua; the owner, 2026-12-26: both sides do both).
+  -- From Grom'gol on foot, 3,430 yards by the client's map. Published spawns that
+  -- would notice a level 24 on it: from yard 326 (a raptor, 35-36) to yard
+  -- 1,279 (a basilisk, 31-32), nine; beyond it one of 20 and one of 18, and no
+  -- guard. Undressed at yard 299, dressed at 1,351. NOT WALKED YET.
+  across = { horde = { by = { x = -12441.3, y = 215.0, z = 31.3 }, bare = { x = -12213.8, y = 190.2, z = 6.2 }, dress = { x = -11196.0, y = 258.4, z = 31.4 },
+                       hearth_out = { above = -1000 } } },
   exit = { x = -14.4, y = -393.4, z = 62.5 },
   stops = {
     { boss = 644, name = "Rhahk'Zor", x = -192.9, y = -448.2, z = 54.4 },
@@ -695,18 +702,26 @@ M.instances.bf = {
 M.instances.slave = {
   levels = { 62, 65 },
   name = "The Slave Pens", map = 547,
+  -- How far what Mennu plants reaches, from Spell.dbc: the Corrupted Nova
+  -- Totem's Fire Nova (33132) 15 yards, 2,313 to 2,687, five seconds after it
+  -- is planted; the Tainted Earthgrab Totem's root (31983) 10; the Tainted
+  -- Stoneskin Totem's (31986) is for him, and harms nobody.
+  planted = { [18179] = 15, [18176] = 10, [18177] = 0 },
   mends = { [20208] = true },   -- Mennu's Healing Ward: 2,000 to 2,700 health for him every two seconds
   outside = { map = 530, door = { x = 744.0, y = 7012.0, z = -72.5 }, meet = { x = 719.5, y = 6999.3, z = -73.1 }, unchecked = true,
               cut_off = "the door is in a cave under the lake, reached only by diving" },
   exit = { x = 120.4, y = -142.0, z = -0.5 },
-  hearth_out = { above = -1000 },
+  hearth_out = { above = -1000, walk = true },
   stops = {
     { boss = 17941, name = "Mennu the Betrayer", x = 49.5, y = -380.2, z = 3.0 },
     -- Over the high bridge and down its left side, 48 yards: it costs about two
     -- thirds of full health. No other way: the lake between is closed and its
     -- far bank eight yards above the water (dg5h, 2026-12-26 05:15-05:27, both
     -- bosses behind it given up from the water). Measured on our map.
-    { name = "the leap from the bridge", x = -182.7, y = -405.3, z = 56.9, jump = { x = -191.0, y = -404.0, z = 8.4 } },
+    -- The landing 15.7 yards out: nearer ones have the bridge's own deck in the
+    -- way (`wb sights 547`, 92 places within 0.3 yards of the take-off: -191
+    -- -404 is open from 85 of them, -198 -402 from all). 5.8 yards a second.
+    { name = "the leap from the bridge", x = -182.7, y = -405.3, z = 56.9, jump = { x = -198.0, y = -402.0, z = 8.4 } },
     { boss = 17991, name = "Rokmar the Crackler", x = 18.3, y = -448.4, z = 3.1 },
     -- Area trigger 4295 (12.75 yards about here) calls him up out of his pit; he stops at -199 -706.
     { name = "Quagmirran's lair", x = -139.9, y = -753.1, z = 37.9, visit = true },

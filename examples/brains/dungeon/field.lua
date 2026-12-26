@@ -505,7 +505,14 @@ function M.plan(obs, pack, others)
     end
   end
   -- Beside a crowd each one that runs or shouts brings the next lot: well away from it.
-  local far = crowd >= 3 and obs.map == memory.inside_map and M.back_quiet(obs, others, 25)
+  -- First where none of them is within reach at all, as for a pull of four or
+  -- more (party.lua), then only outside their notice. (The Slave Pens,
+  -- 2026-12-26, 08:16:21 and 08:27:45: ground 23 yards from a Slavehandler
+  -- and his three, four beyond their notice; the tank strayed seven yards in
+  -- the fight with six, and the four came too, three of ours dead. In 7,724
+  -- fights of our logs the tank ended 10 yards from the ground at the median,
+  -- 28 or more in every tenth.)
+  local far = crowd >= 3 and obs.map == memory.inside_map and (M.clear_back(obs, others, M.REACH, 25, 60) or M.back_quiet(obs, others, 25))
   if far then return "far", far end
   -- Others not in the pull within reach of where we would fight join it:
   -- back along our trail to ground with none of them in reach (dga
@@ -574,45 +581,6 @@ function M.shooter(obs, foes, ours)
   end
 end
 
--- A corner on the way we came: the first crumb between `from` and `to` yards
--- back that we cannot see from here by the server's own geometry (wb.sight
--- on a spot). What we pull must come round it to reach us, and close: the
--- casters among them cannot cast from where they stand. Nil when there is
--- none, or no geometry to ask.
--- With `seen_by` (a unit): out of its sight, not ours. The crumb is asked
--- first, then the unit's place: a build that knows only one place answers
--- from where we stand to the crumb, as without it (Thrall, 2026-12-24 13:35:
--- wb.sight(x, y, z, x2, y2, z2) between two places).
-function M.corner(obs, from, to, seen_by)
-  if not wb.sight then return nil end
-  local trail, at, walked, asked = memory.trail or {}, obs, 0, 0
-  for i = #trail, 1, -1 do
-    walked = walked + M.gap(at, trail[i])
-    at = trail[i]
-    if walked > to or asked >= 10 then return nil end
-    if walked >= from then
-      asked = asked + 1
-      local sees
-      if type(seen_by) == "table" and type(seen_by.x) == "number" then
-        sees = wb.sight(at.x, at.y, at.z, seen_by.x, seen_by.y, seen_by.z or at.z)
-      else
-        sees = wb.sight(at.x, at.y, at.z)
-      end
-      if sees == false then return at end
-    end
-  end
-end
-
--- A place about `yards` back along our trail, or nil.
-function M.back(obs, yards)
-  local trail, from, walked = memory.trail or {}, obs, 0
-  for i = #trail, 1, -1 do
-    walked = walked + M.gap(from, trail[i])
-    from = trail[i]
-    if walked >= yards then return from end
-  end
-end
-
 -- How many yards `at` lies outside the notice of the nearest of `others`: 20
 -- yards at our level, one more or less a level, by the lowest of us, who
 -- stands there too.
@@ -627,6 +595,62 @@ local function to_spare(obs, others, at)
     end
   end
   return least
+end
+
+-- Those in view who are not in the fight: `foes` are.
+function M.others(obs, foes)
+  local ours, out = {}, {}
+  for _, f in ipairs(foes) do ours[f.guid] = true end
+  for _, u in ipairs(obs.units or {}) do if u.hostile and not u.is_player and living(u) and not ours[u.guid] then out[#out + 1] = u end end
+  return out
+end
+-- `at` is outside the notice of all of them, and no nearer to it than `from`.
+function M.aside(obs, others, from, at)
+  local spare = to_spare(obs, others, at)
+  return spare > 0 and spare >= to_spare(obs, others, from)
+end
+
+-- A corner on the way we came: the first crumb between `from` and `to` yards
+-- back that we cannot see from here by the server's own geometry (wb.sight
+-- on a spot). What we pull must come round it to reach us, and close: the
+-- casters among them cannot cast from where they stand. Nil when there is
+-- none, or no geometry to ask.
+-- With `seen_by` (a unit): out of its sight, not ours. The crumb is asked
+-- first, then the unit's place: a build that knows only one place answers
+-- from where we stand to the crumb, as without it (Thrall, 2026-12-24 13:35:
+-- wb.sight(x, y, z, x2, y2, z2) between two places).
+-- With `others`: no corner within the notice of one of them. (The Alliance 36s
+-- in the Cathedral, 2026-12-26 06:17:55: "big pull: 4 … round a corner", from
+-- 874 1387 to 888 1404, eighteen yards from a Centurion of the next lot; two
+-- pulled, five more joined within ten seconds, all five dead.)
+function M.corner(obs, from, to, seen_by, others)
+  if not wb.sight then return nil end
+  local trail, at, walked, asked = memory.trail or {}, obs, 0, 0
+  for i = #trail, 1, -1 do
+    walked = walked + M.gap(at, trail[i])
+    at = trail[i]
+    if walked > to or asked >= 10 then return nil end
+    if walked >= from then
+      asked = asked + 1
+      local sees
+      if type(seen_by) == "table" and type(seen_by.x) == "number" then
+        sees = wb.sight(at.x, at.y, at.z, seen_by.x, seen_by.y, seen_by.z or at.z)
+      else
+        sees = wb.sight(at.x, at.y, at.z)
+      end
+      if sees == false and (not others or to_spare(obs, others, at) > 0) then return at end
+    end
+  end
+end
+
+-- A place about `yards` back along our trail, or nil.
+function M.back(obs, yards)
+  local trail, from, walked = memory.trail or {}, obs, 0
+  for i = #trail, 1, -1 do
+    walked = walked + M.gap(from, trail[i])
+    from = trail[i]
+    if walked >= yards then return from end
+  end
 end
 
 -- `yards` back as M.back, but not into the notice of others: then the first

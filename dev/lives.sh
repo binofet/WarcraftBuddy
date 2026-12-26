@@ -21,6 +21,10 @@ case ${1:-} in
   worst) "$runner" "$here/lives.lua" "$here/../examples/brains" worst "$tmp/list" "${2:-0}" ;;
   stuck) "$runner" "$here/lives.lua" "$here/../examples/brains" stuck "$tmp/list" ;;
   child) [ $# = 4 ] || [ $# = 5 ] || { sed -n 2,8p "$0" >&2; exit 2; }
-         "$runner" "$here/lives.lua" "$here/../examples/brains" child "$tmp/list" "$2" "$3" "$4" "$(date +%s)" "${5:-strong}" ;;
+         # As the client writes it: 16 hex digits in small letters.
+         guid=${2,,}; guid=${guid#0x}
+         [[ $guid =~ ^[0-9a-f]{1,16}$ ]] || { echo "no guid: $2 (hex digits, 16 at most)" >&2; exit 2; }
+         guid=$(printf '%16s' "$guid" | tr ' ' 0)
+         "$runner" "$here/lives.lua" "$here/../examples/brains" child "$tmp/list" "$guid" "$3" "$4" "$(date +%s)" "${5:-strong}" ;;
   *) sed -n 2,8p "$0" >&2; exit 2 ;;
 esac

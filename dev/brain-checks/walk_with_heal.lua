@@ -80,4 +80,23 @@ expect(not priest({ at = 45 }), "he out of reach: not", all())
 expect(not priest({ hostile = true }), "one who is no friend: not", all())
 expect(not priest({ phase = "pull" }), "the tank bringing a pack: heals wait, his too", all())
 expect(not priest({ where = "wc" }), "a dungeon with nobody to walk with: not", all())
+-- Greater Heal before Heal, for him and for the tank mended early: thrice the health for the same mana (Quagmirran, 2026-12-26 07:32:43).
+local function first(knows, opt)
+  local asked = {}
+  local was = load_as
+  load_as = function(name)
+    was(name)
+    include("camp").press = function(_, spell, guid)
+      if spell == "Greater Heal" and not knows or not string.find(spell, "Heal", 1, true) then return false end
+      asked[#asked + 1] = spell .. " " .. tostring(guid) return true
+    end
+  end
+  priest(opt)
+  load_as = was
+  return tostring(asked[1])
+end
+expect(first(true, {}) ~= "nil" and string.find(first(true, {}), "^Greater Heal"), "the one we walk with: Greater Heal by one who knows it", first(true, {}))
+expect(string.find(first(false, {}), "^Heal "), "by one who does not: Heal", first(false, {}))
+expect(first(true, { tank = 400 }) == "Greater Heal " .. LEAD, "the tank at 67%: Greater Heal by one who knows it", first(true, { tank = 400 }))
+expect(first(false, { tank = 400 }) == "Heal " .. LEAD, "by one who does not: Heal, as before", first(false, { tank = 400 }))
 if bad > 0 then error("failed: " .. bad) end

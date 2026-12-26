@@ -97,6 +97,7 @@ local function last(obs, place)
   return inn.map == 0 and near(inn, HAMMERFALL, 500) and near(place, REFUGE, REFUGE_NEAR)
 end
 errands.last, quest.last = last, last
+include("water").keep_back = errands.repair_estimate      -- a vendor's drink leaves the smith his money (Jaina, #1342)
 -- Kept out of the auction house and potion orders: the repair, the next lesson, and what is
 -- set aside for riding (errands.put_by, which life.lua fills from mount.lua).
 local function put_by(obs)
@@ -747,9 +748,16 @@ local function convalesce(obs, inn, away)
   return true
 end
 
+-- Fit for a battleground: nothing worn is broken, looked at on the gear itself. The errands'
+-- own word (errands.broken, .ragged) is only as new as their last turn: Mugfay, woken by a
+-- spirit healer and waiting there sick, joined a queue in that tick with it from before the two
+-- deaths, and came out with six pieces broken and 79 silver (26 Dec). Of 36 found in rags
+-- right after a match in three days, 25 had waited so in the hour before. One that cannot pay
+-- goes on questing, which is what earns it (days.lua ends the stretch).
 local function fit(obs)
-  local e = memory.errands
-  return not (obs.dead or obs.ghost or memory.bags_full or (e and (e.broken or e.ragged)))
+  if obs.dead or obs.ghost or memory.bags_full then return false end
+  for _, item in ipairs(obs.items or {}) do if item.worn and class.broken(item) then return false end end
+  return true
 end
 
 -- The towns a resident may leave for while its own is held (life.lua leave_zone reads

@@ -28,6 +28,8 @@ jobs:
         run: python3 -B dev/test_statsd.py
       - name: Check party banter on a made-up party, log and model
         run: python3 -B dev/test_banter.py
+      - name: Check talk that follows the camera on made-up cameras, clients and a model
+        run: python3 -B dev/test_camtalk.py
       - name: Run the class files through offline fights
         run: dev/brain-checks/run.sh
       - name: Configure and build the client and offline checks

@@ -143,13 +143,8 @@ Character::Character(Loop& loop, Config config)
                  [this](Vec3* p) {
                    NavMap* nav = nav_map(config_.nav_dir, self_.map);
                    if (!nav || !nav->ground(p, 3.0f)) return false;
-                   // The mesh only approximates the ground. Where it agrees with the real
-                   // terrain to within a yard we are on that terrain: report its exact
-                   // height. Further apart means a floor, a bridge or a cave: keep the mesh.
-                   float exact;
-                   if (terrain_height(config_.nav_dir + "/../maps", self_.map, p->x, p->y, &exact) &&
-                       std::fabs(exact - p->z) < 1.0f)
-                     p->z = exact;
+                   // The mesh only approximates the ground: stand on what is really there.
+                   p->z = standing_height(config_.nav_dir + "/..", self_.map, p->x, p->y, p->z, 3.0f);
                    // Open water: the mesh is its surface. A body wades on the bottom while it
                    // can stand, and swims just under the surface where it cannot.
                    float level, floor;
@@ -402,8 +397,24 @@ void Character::finish_stop() {
 // ---------------------------------------------------------------------------
 // Inbound packets
 
+// We may have known an item's name for days, from our store on disk; whoever draws this feed has not,
+// and leaves out the line about it (loot, 26 Dec 2026: "nothing pops up"). So we ask as a client that
+// meets the item for the first time does, once for each viewer that joined; the answer goes by the feed.
+void Character::name_items_for_viewers(uint16_t opcode, ByteView body) {
+  if (viewers_named_ != spectator_.packet_joins()) viewers_named_ = spectator_.packet_joins(), items_named_.clear();
+  for (uint32_t item : spectate::items_named(opcode, body)) {
+    if (!conn_ || !items_named_.insert(item).second) continue;
+    Writer w(4);
+    w.u32(item);
+    conn_->send(op::CMSG_ITEM_QUERY_SINGLE, w);
+  }
+}
+
 void Character::on_packet(uint16_t opcode, ByteView body) {
-  if (spectator_.wants_packets()) spectator_.packet(0, opcode, body, Loop::clock_ms());   // Before what our model makes of it.
+  if (spectator_.wants_packets()) {
+    spectator_.packet(0, opcode, body, Loop::clock_ms());   // Before what our model makes of it.
+    name_items_for_viewers(opcode, body);
+  }
   // The packet log: every server packet as it arrived, beside a recording. The spectator stream is our
   // world model, which holds what a brain needs; a real client draws from far more (missiles, emotes,
   // chat, loot, sounds). This is the ground truth a renderer or an audit can be held against.
@@ -1896,6 +1907,11 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   book_view_.known = [this] {
     return std::vector<uint32_t>(caster_.known().begin(), caster_.known().end());
   };
+  book_view_.known_mark = [this] {
+    size_t n = caster_.known().size();
+    return n ? static_cast<double>(n) + 1e6 * caster_.replaced() : 0.0;
+  };
+  book_view_.self_raise = [this] { return errands_.self_raise(); };
   book_view_.cooldown_ms = [this](uint32_t spell) { return caster_.cooldown_left(spell, Loop::clock_ms()); };
   book_view_.uses = [this] {
     return std::vector<std::pair<uint32_t, uint32_t>>(caster_.launches().begin(), caster_.launches().end());
@@ -2135,6 +2151,7 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
   };
+  book_view_.walking = [this] { return mover_.walking(); };
   book_view_.swimming = [this] { return mover_.placed() && in_water(mover_.position()); };
   book_view_.water = [this](const Vec3& p, float* level, float* floor) { return liquid_at(p, level, floor); };
   book_view_.mirror = [this](int type, float* left, float* full) { return mirror_now(type, left, full); };
@@ -2680,6 +2697,7 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kBuy: return errands_.buy(a.spell, static_cast<uint32_t>(a.param > 1 ? a.param : 1), Loop::clock_ms());
     case brain::kRepair: return errands_.repair(a.guid, Loop::clock_ms(), a.target);
     case brain::kRelease: return errands_.release(Loop::clock_ms());
+    case brain::kRaiseSelf: return errands_.raise_self(Loop::clock_ms());
     case brain::kReclaim: return errands_.reclaim(Loop::clock_ms());
     case brain::kSpiritHealer: return errands_.spirit_healer(a.guid, Loop::clock_ms());
     case brain::kSpiritQueue: return errands_.spirit_queue(a.guid, Loop::clock_ms());
@@ -2741,6 +2759,7 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       conn_->send(op::CMSG_PET_ACTION, w);
       return 1;
     }
+    case brain::kWalkMode: return mover_.walk(a.spell != 0) ? 1 : refused("the server is moving us");
     case brain::kStandState: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       Writer w(4);
@@ -4536,6 +4555,7 @@ std::string Character::ctl(std::string_view command) {
     if (what == "use") {
       std::string error;
       if (!set_brain(std::string(spec), &error)) return error + "\n";
+      mover_.walk(false);   // The last policy's pace is not the next one's.
       return "brain: " + brain_spec_ + "\n";
     }
     if (what == "reload" || what == "input") {

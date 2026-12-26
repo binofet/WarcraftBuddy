@@ -30,6 +30,9 @@
 -- A dungeon's row (`dungeon`: its key in dungeon/instances.lua) is for five, a
 -- warrior with Taunt and a shield as tank and a priest among them. They meet in
 -- the town before it, and the run is dungeon/chance.lua's from there to its end.
+-- `also`: its other quests; one who holds any of them holds the row, and all are on
+-- one board. `inside`: of these, one is worth going for though it is complete.
+-- `side` "both": either side's fives, never mixed; `meet` is then one place a side.
 --
 -- Messages, all "company <word> <id> ...": call, yes, no, set, off, hunt, still, hit, here, have, out, begin.
 -- Each member's role is known from the start: "tank", "healer" or "other".
@@ -39,6 +42,13 @@ local M = {}
 -- The quests open to this: the target, where it stands, where to meet, and the
 -- levels that fit (under them it is too strong, over them it is done alone).
 -- The meeting places are read off the published spawns: nothing hostile within 70 yd.
+--
+-- Numbers of the two rows for the Horde and both sides. `gather`: how long the call waits
+-- for those on their way. Of 173 who came to the Deadmines' meeting, by 26 Dec, half took
+-- 170 s, nine of ten 672 s, the last 1,684 s; so 2,400 s has cut off nobody yet. No limit on how far
+-- (`reach`) and none on free bag places: neither is measured. What does not sell at the
+-- meeting stays, and "back from" says how many places were free before and after.
+local GATHER = 9600                    -- ticks
 M.OPEN = {
   -- Chok'sul, elite 22, at the back of Mo'grosh Stronghold in Loch Modan; ogres
   -- of 18 to 20 stand on the last 500 yd to him, so they meet north of the gate.
@@ -61,11 +71,34 @@ M.OPEN = {
   -- inn, 1,000 yd from the mine. `guest`: this role may come without the quest;
   -- of 22 priests who held it none was 20 (25 Dec). One who holds it goes first.
   [2040] = { dungeon = "dm", name = "the Deadmines", side = "alliance", low = 20, high = 26, players = 5, guest = "healer",
-             slots = 4, reach = 8000, gather = 9600, silent = 3600,
+             reach = 8000, gather = 9600, silent = 3600,
              at = { map = 0, x = -11208.3, y = 1672.5, z = 24.7 }, meet = { map = 0, x = -10653, y = 1167, z = 35 },
              -- From the east of Elwynn the short way cuts through Duskwood, ground of 28 to 32, and is
              -- refused; by Goldshire it is 340 yd longer and clear.
              via = { map = 0, x = -9465, y = 65, z = 56 } },
+  -- Ragefire Chasm, under Orgrimmar: for 13 to 18, but few newcomers are so low any
+  -- more, and a hundred of 19 to 22 hold its quests (26 Dec). They meet at its door
+  -- in the Cleft of Shadow, a trader 69 yd off. The lost satchel (5722) is complete
+  -- the moment it is taken: who takes it lies inside.
+  [5723] = { dungeon = "rfc", name = "Ragefire Chasm", side = "horde", low = 15, high = 22, players = 5, guest = "healer",
+             also = { [5722] = true, [5725] = true, [5728] = true, [5761] = true }, inside = { [5722] = true },
+             reach = math.huge, gather = GATHER, silent = 3600,
+             at = { map = 1, x = 1818, y = -4427, z = -18 }, meet = { map = 1, x = 1813.5, y = -4418.6, z = -18.6 } },
+  -- The Wailing Caverns, in the Barrens: both sides go (the owner, 26 Dec), each five
+  -- of one side. The Horde meets at the Crossroads' inn, 560 yd from the door, the
+  -- Alliance at Ratchet's. 962 and 914 are the Horde's, the rest anybody's.
+  [962] = { dungeon = "wc", name = "the Wailing Caverns", side = "both", low = 20, high = 25, players = 5, guest = "healer",
+            also = { [914] = true, [959] = true, [1486] = true, [1487] = true, [1491] = true },
+            reach = math.huge, gather = GATHER, silent = 3600,
+            at = { map = 1, x = -740.1, y = -2214.2, z = 16.1 },
+            meet = { horde = { map = 1, x = -407.1, y = -2645.2, z = 96.3 }, alliance = { map = 1, x = -1050, y = -3664.8, z = 24 } } },
+  -- And how the Alliance's five get there: `journey` (abroad.lua) is no run but the way to
+  -- Ratchet, together from the Stormwind pier. For whoever fits and has none of our own side's
+  -- dungeon quests to do; 959 is the one all can take there at once. A level under the Caverns'
+  -- highest, as some is gained on the way.
+  [959] = { dungeon = "wc", journey = true, name = "the journey to Ratchet", side = "alliance", low = 20, high = 24, players = 5,
+            reach = math.huge, gather = GATHER, silent = 3600,
+            at = { map = 0, x = -8650.2, y = 1331, z = 5.6 }, meet = { map = 0, x = -8650.2, y = 1331, z = 5.6 } },
 }
 
 local LOOK, FRESH = 480, 300          -- ticks between looks at a board; seconds a post counts
@@ -111,26 +144,91 @@ function M.on() return mine() ~= nil or inside ~= nil end
 -- On the hunt: the target is not kept off, though alone we would (life.lua). On the way to the meeting it is.
 function M.hunting() local co = mine() return co ~= nil and co.phase == "hunt" end
 
+local function side_of(obs) return ALLIANCE[obs.race] and "alliance" or "horde" end
+local function meet(w, obs) return w.meet.map and w.meet or w.meet[side_of(obs)] end
+M.meet = meet
+
+-- The quest of a row that we hold; of several, one there is still work for.
 local function held(obs, id)
-  for _, quest in ipairs(obs.quests or {}) do if quest.id == id then return quest end end
+  local w, any = M.OPEN[id], nil
+  if w and w.journey then                            -- no quest: whoever would go
+    local co = store().co
+    return (type(co) == "table" and co.quest == id or w.side == side_of(obs) and include("abroad").wanted(obs)) and { id = id } or nil
+  end
+  for _, quest in ipairs(obs.quests or {}) do
+    if quest.id == id or w and w.also and w.also[quest.id] then
+      if not (w and w.also) or not quest.failed and (not quest.complete or w.inside and w.inside[quest.id]) then return quest end
+      any = any or quest
+    end
+  end
+  return any
 end
 -- Held for a company that is not written yet, up to this level: Counterattack! (4021, Horde), whose waves
 -- a holder can start again by a word to Regthar Deathgate. Two of the first six had dropped it (25 Dec).
 local LATER = { [4021] = { high = 24 } }
 function M.keeps(obs, id)
   local w = M.OPEN[id] or LATER[id]
-  return w ~= nil and obs.level <= w.high
+  if w and not w.journey then return obs.level <= w.high end
+  for _, row in pairs(M.OPEN) do                    -- (several places of the log: only while the level fits)
+    if not row.journey and row.also and row.also[id] then return obs.level >= row.low and obs.level <= row.high end
+  end
+  return false
 end
 
--- Fit for a dungeon: room in the bags, water, and a tank with Taunt and a shield. Else why not.
+-- Shields a trader always has, the best first: { item, level it asks, copper }. From the
+-- published vendor and item tables; those in limited stock are left out.
+local SHIELDS = { { 2446, 22, 6182 }, { 17192, 19, 4820 }, { 2445, 17, 3433 }, { 17188, 14, 2447 }, { 1202, 12, 1839 }, { 17187, 9, 1161 },
+                  { 1201, 5, 473 }, { 2376, 5, 448 }, { 17185, 3, 260 }, { 17186, 3, 260 }, { 1200, 1, 82 }, { 2129, 1, 77 },
+                  { 17183, 1, 36 }, { 17184, 1, 36 } }
+
+-- The nearest trader with a shield we can wear and pay, and there the best of those. One who
+-- failed us is not asked again before our next level (c.shieldless).
+local function shield_shop(obs, c)
+  local best
+  local not_there = type(c.shieldless) == "table" and c.shieldless or {}
+  for _, s in ipairs(SHIELDS) do
+    if s[2] <= obs.level and s[3] <= (obs.money or 0) then
+      for _, r in ipairs(wb.sellers and wb.sellers(s[1]) or {}) do
+        local d = r.x and not_there[r.entry] ~= obs.level and flat(obs, r)
+        if d and (not best or d < best.d - 1) then best = { item = s[1], price = s[3], entry = r.entry, map = obs.map, x = r.x, y = r.y, z = r.z, d = d } end
+      end
+    end
+  end
+  return best
+end
+
+-- Anything the trader at the door would take.
+local function to_sell(obs)
+  local junk = include("errands").junk
+  local keep = include("quest").keep(obs)
+  for _, item in ipairs(obs.items or {}) do if junk(obs, item, keep) then return true end end
+  return false
+end
+
+-- Fit for a dungeon: room in the bags or something to sell at the door, water, and a tank with
+-- Taunt and a shield. Else why not. How many places are free is no reason: 54 of the first
+-- 72 refused for the Wailing Caverns had 1 to 5, and 22 to 34 things to sell (26 Dec).
 local function unfit(obs, w)
-  if (obs.free_slots or 0) < w.slots then return "bags" end
+  if ((obs.free_slots or 0) < 1 or memory.bags_full) and not to_sell(obs) then return "bags" end
   if DRINKS[obs.class] and include("water").stock(obs) < 5 then return "water" end
   if obs.class ~= 1 then return nil end
-  local taunt, shield = false, false
+  local c = store()
+  local taunt, shield = false, nil
   for _, s in ipairs(wb.spellbook and wb.spellbook() or {}) do taunt = taunt or s.id == 355 end
-  for _, item in ipairs(wb.items and wb.items() or obs.items or {}) do shield = shield or item.inventory_type == 14 end
-  return not taunt and "no Taunt" or not shield and "no shield" or nil
+  for _, item in ipairs(wb.items and wb.items() or obs.items or {}) do
+    if item.inventory_type == 14 and (not shield or item.worn) then shield = item.entry end
+  end
+  c.shield = shield                                  -- not for sale (quest.lua, keep)
+  if not taunt then return "no Taunt" end
+  if shield then return nil end
+  if type(c.shop) ~= "table" then
+    c.shop = shield_shop(obs, c)
+    if c.shop then
+      wb.log(string.format("company: a shield for %s: to %s, %.0f yd, for %d of our %d", w.name,
+                           wb.creature_name and wb.creature_name(c.shop.entry) or c.shop.entry, c.shop.d, c.shop.price, obs.money or 0))
+    end
+  end
+  return "no shield"
 end
 local function guest(w, obs) return w.guest ~= nil and part(w, obs.class) == w.guest end
 
@@ -139,14 +237,16 @@ local function free(obs, id)
   local w, quest = M.OPEN[id], held(obs, id)
   if not quest and not guest(w, obs) then return false end
   quest = quest or {}
-  if quest.complete or quest.failed or obs.level < w.low or obs.level > w.high then return false end
-  if (ALLIANCE[obs.race] and "alliance" or "horde") ~= w.side or obs.map ~= w.meet.map or flat(obs, w.meet) > (w.reach or REACH) then return false end
+  if quest.complete and not (w.inside and w.inside[quest.id]) or quest.failed or obs.level < w.low or obs.level > w.high then return false end
+  local at = (w.side == "both" or w.side == side_of(obs)) and meet(w, obs)
+  if not at or obs.map ~= at.map or flat(obs, at) > (w.reach or REACH) then return false end
   if obs.dead or obs.ghost or obs.in_combat or mine() then return false end
   local life, quests, errands = memory.life or {}, memory.quest or {}, memory.errands or {}
   if life.ride or life.landed or life.leave or life.leaving or quests.trip or errands.broken or errands.ragged or (memory.travel and memory.travel.sail) then return false end
   if type(memory.mount) == "table" and memory.mount.trip then return false end
-  if (obs.free_slots or 0) < 1 or memory.bags_full then return false end
+  if not w.dungeon and ((obs.free_slots or 0) < 1 or memory.bags_full) then return false end
   for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end       -- Resurrection Sickness
+  if w.journey and include("abroad").taken(obs, w.dungeon) then return false end
   local rest = store().rest
   if type(rest) == "number" and obs.tick < rest and obs.tick >= rest - REST then return false end
   local why = w.dungeon and unfit(obs, w)
@@ -235,7 +335,7 @@ local function call(obs, c, id, list)
   local co = { id = me() .. obs.tick, quest = id, caller = me(), phase = "call", at = obs.tick, members = {}, deaths = 0, heard = obs.tick }
   co.members[me()] = { class = obs.class, level = obs.level, role = part(w, obs.class), yes = true }
   table.sort(list, function(a, b) if a.guest ~= b.guest then return b.guest == true end if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
-  local picked, far = {}, flat(obs, w.meet)
+  local picked, far = {}, flat(obs, meet(w, obs))
   for _, want in ipairs({ "healer", "tank", "any" }) do
     for _, e in ipairs(list) do
       if #picked < MOST - 1 and not e.taken and (want == "any" or part(w, e.class) == want) and
@@ -265,8 +365,9 @@ end
 -- The board of a quest: ourselves on it, and the call when we have waited longest. True: called.
 local function read(obs, c, id)
   local w, all = M.OPEN[id], {}
+  local at, side = meet(w, obs), side_of(obs)
   c.since[id] = c.since[id] or obs.time
-  wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = w.side,
+  wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = side,
                        holds = held(obs, id) ~= nil })
   c.posted = type(c.posted) == "table" and c.posted or {}
   c.posted[id] = true
@@ -275,9 +376,9 @@ local function read(obs, c, id)
   for _, name in ipairs(wb.posters(board(id)) or {}) do
     local e = name ~= me() and wb.posted(board(id), name)
     if type(e) == "table" and type(e.time) == "number" and type(e.since) == "number" and type(e.x) == "number" and type(e.y) == "number" and
-       type(e.level) == "number" and type(e.class) == "number" and e.side == w.side and e.map == w.meet.map and
+       type(e.level) == "number" and type(e.class) == "number" and e.side == side and e.map == at.map and
        obs.time - e.time < FRESH and obs.time - e.time > -5 and e.level >= w.low and e.level <= w.high then
-      local d = flat(e, w.meet)
+      local d = flat(e, at)
       if d <= (w.reach or REACH) then
         has[part(w, e.class)] = true
         all[#all + 1] = { name = name, d = d, class = e.class, level = e.level, guest = e.holds == false }
@@ -349,9 +450,15 @@ local function begin(obs, co, names)
   local c, w = store(), M.OPEN[co.quest]
   c.co, c.look_at, c.began = nil, obs.tick + LOOK, obs.tick
   if #(obs.party or {}) > 0 then wb.leave_party() end
+  if w.journey then
+    local ok, why = include("abroad").begin(obs, w.dungeon, names)
+    wb.log(string.format("company: %s, %s: %s", table.concat(names, ", "), w.name, ok and "we set out" or "not now, " .. tostring(why)))
+    if not ok then c.rest = obs.tick + REST end
+    return
+  end
   local ok, why = include("dungeon/chance").begin(names, w.dungeon)
   wb.log(string.format("company: %s for %s: %s", table.concat(names, ", "), w.name, ok and "the run begins" or "no run, " .. tostring(why)))
-  if ok then c.run = { quest = co.quest, at = obs.time } else c.rest = obs.tick + REST end
+  if ok then c.run = { quest = co.quest, at = obs.time, free = obs.free_slots } else c.rest = obs.tick + REST end
 end
 function WORDS.begin(obs, c, peer, id, ...)
   local co = from_caller(peer, id)
@@ -544,7 +651,7 @@ local function keep(obs, c)
   if mark then
     local co = c.co
     local function clock(tick) return type(tick) == "number" and obs.time + (tick - obs.tick) / 4 or nil end
-    k.company = { run = type(c.run) == "table" and { quest = c.run.quest, at = c.run.at } or nil }
+    k.company = { run = type(c.run) == "table" and { quest = c.run.quest, at = c.run.at, free = c.run.free } or nil }
     if type(co) == "table" then
       local all = {}
       for name, m in pairs(co.members) do
@@ -572,7 +679,7 @@ local function recall(obs, c)
   end
   c.recalled, c.asleep = true, nil
   c.kept_mark = any and "of before" or nil                 -- what is there is written over, or taken out
-  if type(k.run) == "table" and type(k.run.at) == "number" and not c.run then c.run = { quest = k.run.quest, at = k.run.at } end
+  if type(k.run) == "table" and type(k.run.at) == "number" and not c.run then c.run = { quest = k.run.quest, at = k.run.at, free = tonumber(k.run.free) } end
   if not good then return false end
   local function tick(at) return type(at) == "number" and obs.tick + math.floor((at - now) * 4 + 0.5) or nil end
   local co = { id = s.id, quest = s.quest, caller = s.caller, phase = s.phase, lead = s.lead, have = s.have, deaths = tonumber(s.deaths) or 0,
@@ -603,7 +710,7 @@ local function stranded(obs)
   if not maps then
     maps = {}
     local all = include("dungeon/instances").instances or {}
-    for _, w in pairs(M.OPEN) do if w.dungeon and all[w.dungeon] then maps[all[w.dungeon].map] = w.name end end
+    for _, w in pairs(M.OPEN) do if w.dungeon and not w.journey and all[w.dungeon] then maps[all[w.dungeon].map] = w.name end end
   end
   local name = maps[obs.map]
   if not name or obs.dead or obs.ghost then inside = nil return false end
@@ -624,6 +731,7 @@ local look
 function M.look(obs)
   if not (wb.post and wb.posters and wb.posted and wb.tell) or type(obs.time) ~= "number" then return end
   if recall(obs, store()) then return end
+  if type(store().shop) == "table" and (obs.dead or obs.ghost) then store().shop.died = true end
   -- Waiting for the others is not standing about with nowhere to go (life.lua: ten minutes of that and it
   -- takes the hearthstone). Deldan and Melbel, tank and healer, had waited a quarter of an hour at the inn
   -- and were gone the moment their run began (25 Dec, 18:36:50).
@@ -633,6 +741,15 @@ function M.look(obs)
   if store().began == obs.tick then return true end
   return stranded(obs)
 end
+-- Fewer places free than when the run began (or that not known).
+local function fuller(obs, run) return (obs.free_slots or 0) < (tonumber(run.free) or math.huge) end
+-- Our inn lies nearer to where the five met than we stand.
+local function nearer_home(obs, w)
+  local at, map, x, y = meet(w, obs)
+  if wb.home then map, x, y = wb.home() end
+  return at ~= nil and map == at.map and map == obs.map and x ~= nil and flat({ x = x, y = y }, at) < flat(obs, at)
+end
+
 function look(obs)
   if not (wb.post and wb.posters and wb.posted and wb.tell) or type(obs.time) ~= "number" then return end
   local c = store()
@@ -654,8 +771,10 @@ function look(obs)
   if c.began == obs.tick then return end             -- the dungeon party's from the next tick
   local co = mine()
   if co then
+    c.home = nil
     local quest = held(obs, co.quest)
-    if quest and quest.complete and not co.have then
+    -- (Not for a dungeon: one of its quests done is not the run done.)
+    if quest and quest.complete and not co.have and not M.OPEN[co.quest].dungeon then
       co.have = true
       if co.members[me()] then co.members[me()].have = true end
       tell(co, co.caller, "have")
@@ -685,9 +804,11 @@ function look(obs)
   if type(c.run) == "table" then                     -- back from a dungeon: how it went
     local w, last = M.OPEN[c.run.quest], include("dungeon/chance").last()
     if w then
-      wb.log(string.format("company: back from %s after %.0f min: %s, %d bosses down", w.name, (obs.time - (tonumber(c.run.at) or obs.time)) / 60,
-                           last and tostring(last.why) or "no word of it", last and last.bosses or 0))
+      wb.log(string.format("company: back from %s after %.0f min: %s, %d bosses down; %d free places, %s before", w.name, (obs.time - (tonumber(c.run.at) or obs.time)) / 60,
+                           last and tostring(last.why) or "no word of it", last and last.bosses or 0, obs.free_slots or 0, tostring(c.run.free or "?")))
     end
+    if w and w.dungeon then include("abroad").back(w.dungeon, last) end
+    if w and w.dungeon and fuller(obs, c.run) and nearer_home(obs, w) then c.home = w.name end
     c.run, c.rest = nil, obs.tick + REST
   end
   if type(c.look_at) == "number" and obs.tick < c.look_at and obs.tick >= c.look_at - LOOK then return end
@@ -811,10 +932,103 @@ local function sold_off(obs, co)
   return false
 end
 
+-- Out of a dungeon with full bags, by the hearthstone to the inn where the five met: its
+-- traders are there. (26 Dec: of the 50 of the first ten Caverns fives 48 came out with 0 to
+-- 2 places free, and 36 of 41 had sold nothing five minutes later; every trader was
+-- "1,400 yards on foot".) Once a run, tried until the stone is in use, cooling or lost.
+local function to_sell_home(obs)
+  local c = store()
+  if not c.home then return false end
+  local travel = include("travel")
+  if c.home == true then                              -- in use: hold still
+    if travel.homing(obs) then return true end
+    c.home = nil
+    return false
+  end
+  if obs.dead or obs.ghost or obs.in_combat then return false end
+  if travel.home(obs, "back from " .. c.home .. " with " .. (obs.free_slots or 0) .. " places free") then
+    c.home = true                                    -- (from a mount: travel.homing sees to it)
+    return true
+  end
+  c.home = nil
+  return false
+end
+
+-- A tank without a shield, on its way to buy one (unfit). True while at it. Died on the way,
+-- no way there, or not to be had: that trader is off for this level.
+local function shopping(obs, walk)
+  local c = store()
+  local s = c.shop
+  if type(s) ~= "table" then return false end
+  local function ends(why)
+    c.shop, c.look_at = nil, nil
+    if why then
+      if type(c.shieldless) ~= "table" then c.shieldless = {} end
+      c.shieldless[s.entry] = obs.level
+      wb.log("company: no shield from there: " .. why)
+    end
+    return false
+  end
+  if s.map ~= obs.map then return ends() end
+  if s.died then return ends("we died on the way") end
+  if obs.dead or obs.ghost or obs.in_combat then return false end
+  for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end       -- Resurrection Sickness
+  for _, item in ipairs(wb.items and wb.items() or obs.items or {}) do
+    if item.inventory_type == 14 then
+      c.shield = item.entry
+      wb.log("company: we have a shield")
+      return ends()
+    end
+  end
+  local unit
+  for _, u in ipairs(obs.units or {}) do if u.entry == s.entry and not u.dead then unit = u break end end
+  if not unit or unit.distance > 4.5 then
+    local how = walk(obs, unit or s, unit and 4 or 6)
+    if how == "stuck" then return ends("no way there") end
+    if how == "there" and not unit then return ends("nobody there") end
+    if how == "there" then wb.approach(unit.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  if s.bought then                                   -- ten seconds for the bags to show it, as trades.lua waits
+    if obs.tick - s.bought > 40 or obs.tick < s.bought then return ends("it did not come") end
+    return true
+  end
+  if (obs.free_slots or 0) < 1 then
+    -- The errands look every fourth tick: a no before that is none (16 of 74 went away with full
+    -- bags the moment they stood there, 26 Dec, 07:01 to 07:55).
+    if include("errands").sell(obs, include("quest").keep(obs), 20) then s.selling = obs.tick return true end
+    s.selling = s.selling or obs.tick
+    if obs.tick - s.selling < 8 and obs.tick >= s.selling then return true end
+    return ends("no room for it")
+  end
+  local list = wb.vendor_items()
+  if not list or list.npc ~= unit.guid then
+    -- Asked again after a quarter minute, three times, as trades.lua asks.
+    if not s.asked or obs.tick - s.asked > 60 or obs.tick < s.asked then
+      s.asked, s.asks = obs.tick, (s.asks or 0) + 1
+      if s.asks > 3 then return ends("the trader shows no wares") end
+      wb.vendor(unit.guid)
+    end
+    return true
+  end
+  for _, item in ipairs(list.items) do
+    if item.entry == s.item and (item.price or 0) <= obs.money then
+      wb.log(string.format("company: buying a shield for %d", item.price or 0))
+      s.bought = obs.tick
+      wb.buy(s.item, 1)
+      return true
+    end
+  end
+  return ends("not sold, or too dear")
+end
+
 function M.go(obs, walk)
   local co = mine()
-  if not co or obs.dead or obs.ghost or co.phase == "call" then return false end
+  if not co then return to_sell_home(obs) or shopping(obs, walk) end
+  if obs.dead or obs.ghost or co.phase == "call" then return false end
   local w = M.OPEN[co.quest]
+  local at = meet(w, obs)
   local function to(place, within)
     local how = walk(obs, place, within)
     if how == "stuck" then
@@ -828,10 +1042,10 @@ function M.go(obs, walk)
     return true
   end
   if co.phase == "meet" then
-    if w.dungeon and (type(co.sold) == "table" or flat(obs, w.meet) <= HERE) and sold_off(obs, co) then return true end
-    if flat(obs, w.meet) > HERE then
+    if w.dungeon and (type(co.sold) == "table" or flat(obs, at) <= HERE) and sold_off(obs, co) then return true end
+    if flat(obs, at) > HERE then
       if w.via and co.by == nil then                   -- the way there refused: by the place between
-        local how = walk(obs, w.meet, HERE - 5)
+        local how = walk(obs, at, HERE - 5)
         if how ~= "stuck" then co.stuck = 0 return true end
         co.stuck = (co.stuck or 0) + 1
         if co.stuck < 12 then return true end
@@ -843,7 +1057,7 @@ function M.go(obs, walk)
         co.by = false
         include("travel").afresh()
       end
-      return to(w.meet, HERE - 5)
+      return to(at, HERE - 5)
     end
     if not co.here or obs.tick - co.here >= 40 or obs.tick < co.here then
       if not co.here then wb.log("company: at the meeting place") end

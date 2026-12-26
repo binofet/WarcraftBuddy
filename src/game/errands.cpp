@@ -53,7 +53,7 @@ const char* errand_kind_name(Errand::Kind kind) {
                                       "bg_join", "bg_enter", "bg_leave", "spirit_queue", "bind",
                                       "mail_list", "mail_send", "mail_take", "mail_delete", "mail_return",
                                       "auction_hello", "auction_list", "auction_mine", "auction_bids",
-                                      "auction_sell", "auction_bid", "auction_cancel", "gossip_select", "taxi_ask", "taxi_go", "unequip"};
+                                      "auction_sell", "auction_bid", "auction_cancel", "gossip_select", "taxi_ask", "taxi_go", "unequip", "self_raise"};
   static_assert(sizeof(names) / sizeof(names[0]) == kErrandKinds);
   return names[kind < Errand::Kind::count_ ? static_cast<int>(kind) : 0];
 }
@@ -160,6 +160,16 @@ uint64_t Errands::release(uint64_t now_ms) {
   Writer w(1);
   w.u8(0);
   return post(e, op::CMSG_REPOP_REQUEST, w);
+}
+
+uint32_t Errands::self_raise() const {
+  const Entity* me = world_.find(*self_);
+  return me ? me->u32(field::PLAYER_SELF_RES_SPELL) : 0;
+}
+
+uint64_t Errands::raise_self(uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::self_raise, 0, self_raise(), 0, now_ms);
+  return post(e, op::CMSG_SELF_RES, Writer(1));
 }
 
 uint64_t Errands::reclaim(uint64_t now_ms) {
@@ -379,6 +389,7 @@ void Errands::poll(uint64_t now_ms) {
         }
         break;
       case Errand::Kind::reclaim:
+      case Errand::Kind::self_raise:
       case Errand::Kind::spirit_healer:
         if (const Entity* me = world_.find(*self_); me && me->health() > 0 && !ghost()) {
           settle(e, Errand::Stage::done, now_ms);

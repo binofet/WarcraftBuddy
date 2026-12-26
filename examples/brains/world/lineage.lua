@@ -57,7 +57,12 @@ local function trim(t, n)
 end
 
 local function born(obs, seed)
-  if seed and seed.guid and seed.guid ~= obs.guid then seed = nil end      -- another's birth, under a name used again
+  -- Another's birth, under a name used again, is set aside, and said: the second child
+  -- lived its first minutes as nobody's, since its guid had been written in capitals (26 Dec).
+  if seed and seed.guid and string.lower(tostring(seed.guid)) ~= string.lower(obs.guid) then
+    wb.log(string.format("lineage: the birth in our kept file is another's (%s, we are %s): set aside, a life without parents", tostring(seed.guid), obs.guid))
+    seed = nil
+  end
   local p = played()
   return {
     v = 1,
@@ -131,7 +136,25 @@ local function minute(obs, s)
   local done = memory.quest and memory.quest.done
   r.idle = r.idle + since(s, "idle", stats.idle) / 4
   r.quests = r.quests + since(s, "quests", done)
-  s.last = { idle = stats.idle, quests = done }
+  -- Fights won and lost, whoever began them, and creatures an heir passed over by its nerve:
+  -- as it was born, or after lost fights (quest.lua). Quests without a fight show here too.
+  local q = memory.quest or {}
+  local no = q.no or {}
+  local counts = { won = q.won or 0, lost = q.lost or 0, gene = no.gene or 0, losses = no.losses or 0 }
+  r.fights = type(r.fights) == "table" and r.fights or { won = 0, lost = 0 }
+  for _, k in ipairs({ "won", "lost" }) do r.fights[k] = r.fights[k] + since(s, k, counts[k]) end
+  if memory.genes then
+    r.passed_over = type(r.passed_over) == "table" and r.passed_over or { gene = 0, losses = 0 }
+    for _, k in ipairs({ "gene", "losses" }) do r.passed_over[k] = r.passed_over[k] + since(s, k, counts[k]) end
+    r.passed_over.nerve, r.passed_over.born = q.nerve, memory.genes.nerve
+  end
+  -- Seconds lost to ways planned again and again, and how often (travel.lua): our fault,
+  -- to be taken off before a life is laid beside others.
+  local way = memory.travel or {}
+  counts.lost_s, counts.lost_n = way.lost or 0, way.losses or 0
+  r.held_up = type(r.held_up) == "table" and r.held_up or { seconds = 0, times = 0 }
+  r.held_up.seconds, r.held_up.times = r.held_up.seconds + since(s, "lost_s", counts.lost_s), r.held_up.times + since(s, "lost_n", counts.lost_n)
+  s.last = { lost_s = counts.lost_s, lost_n = counts.lost_n, idle = stats.idle, quests = done, won = counts.won, lost = counts.lost, gene = counts.gene, losses = counts.losses }
   r.minutes = r.minutes + 1
   -- Time in battlegrounds apart, so that what is done out in the world is measured over
   -- the hours spent there (genes.lua). Matches from before this was counted: field_before.

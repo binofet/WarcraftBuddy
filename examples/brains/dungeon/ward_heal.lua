@@ -11,7 +11,7 @@ local OURS = 0.6     -- of another of ours: under it that one comes first
 local MANA = 0.25    -- of ours: under it what is left is the party's
 local REACH = 36     -- yards
 -- Slow and cheap before quick and dear; the first one known is used.
-local HEALS = { "Heal", "Lesser Heal", "Healing Wave", "Healing Touch", "Holy Light" }
+local HEALS = { "Greater Heal", "Heal", "Lesser Heal", "Healing Wave", "Healing Touch", "Holy Light" }
 
 local function part(u) return (u.max_health or 0) > 0 and (u.health or 0) / u.max_health or 1 end
 

@@ -80,6 +80,22 @@ channel = 698
 expect(M.step(obs_of("lock", 13), PARTY, "lock", say) and #cast == 1, "the portal open: it stands, no second cast", #cast)
 channel, cool = nil, 100
 expect(not M.step(obs_of("lock", 16), PARTY, "lock", say), "closed again, the cooldown on: its own work", "held")
+-- The one who asked is on another map (Oulbel for Oulsyn, 2026-12-26 08:20:37): the press on it is broken off, the next names nobody.
+M = fresh()
+memory.now = 10
+M.heard("mage", "sum", PARTY)
+M.step(obs_of("lock", 10), PARTY, "lock", say)
+local broken = { id = 7, age = 3, spell = 698, stage = "failed", reason = 40 }
+M.step(obs_of("lock", 13, { presses = { broken } }), PARTY, "lock", say)
+expect(cast[1] == "698:03" and cast[2] == "698:nil", "broken off as it began: pressed again without the name", table.concat(cast, ","))
+memory.sum_for = { who = "mage", time = 13 }   -- as the rule before this one left it
+M.step(obs_of("lock", 16, { presses = { broken } }), PARTY, "lock", say)
+expect(cast[3] == "698:03", "what an older rule left: named first", table.concat(cast, ","))
+M.heard("mage", "sum", PARTY)
+M.step(obs_of("lock", 19, { presses = { broken, { id = 8, age = 1, spell = 20707, stage = "launched" } } }), PARTY, "lock", say)
+expect(cast[4] == "698:03", "another one selected since: named again first", table.concat(cast, ","))
+M.step(obs_of("lock", 22, { presses = { { id = 9, age = 3, spell = 698, stage = "failed", reason = 97 } } }), PARTY, "lock", say)
+expect(cast[5] == "698:03", "refused for another reason: named as before", table.concat(cast, ","))
 local function no(what, extra, me, alter)
   M = fresh()
   memory.now = 10

@@ -6,6 +6,9 @@
 --   class.fight(obs, enemy)   -- position and press; false if this class has no file
 --   class.rest(obs)           -- out of a fight: buffs, ammunition; true if it acted
 --   class.support(obs)        -- heal or shield a teammate; true if it acted
+--   class.raise_in_fight(obs, guid)   -- a druid's Rebirth on that body: true while at it, or false and why not
+--   class.lay_stone(obs, guid)        -- a warlock's soulstone made and laid on that one: the same way of answering
+--   class.tend(obs)           -- before eating or drinking: true while a wound is being healed shut
 --   class.control(obs, unit)  -- put that one enemy out of the fight: "busy", "held" or nil
 --   class.can_control(obs, unit)  -- whether this character could do that now
 --   class.held(guid)          -- asleep, sapped or frozen: any damage would wake it
@@ -18,6 +21,8 @@
 --   fight    function(c) -> true when it pressed something
 --   rest     function(c), optional
 --   support  function(c), optional
+--   close    function(c, who, missing), optional: heals `who` to full, `missing`
+--            health short of it (see M.tend)
 --   control  function(c, unit), optional: see M.control; can_control goes with it
 --   evade    function(c), optional: called first in a fight; true when it is
 --            getting away, and then nothing else is ordered
@@ -652,6 +657,83 @@ function c.has(name)
   return c.aura(nil, name) ~= nil
 end
 
+-- Magic (the client's dispel type 1) on one of ours that keeps them from
+-- acting: confused (5), feared (7), stunned (12), rooted (26), silenced
+-- (aura 27, mechanic 9). Not a slow: it is laid again with every bolt.
+local MAGIC = 1
+local HOLDS_US = { [5] = true, [7] = true, [12] = true, [26] = true, [27] = true }
+local GLOBAL = 1.5      -- seconds: the global cooldown (Spell.dbc). What ends sooner is not worth the press.
+local function magic_hold(guid)
+  local found
+  for _, a in ipairs(auras_of(guid)) do
+    local f = a.harmful and fact(a.spell)
+    if f then
+      -- Taking this off silences whoever does it, and which magic goes is chance.
+      if f.name == "Unstable Affliction" then return nil end
+      local left = a.remaining or 0
+      if f.dispel == MAGIC and not (left > 0 and left <= GLOBAL) then
+        local holds = f.mechanic == 9
+        for i = 1, 3 do if HOLDS_US[f.auras[i]] then holds = true end end
+        if holds then found = f.name end
+      end
+    end
+  end
+  return found
+end
+-- Takes such magic off one of ours with `name`: who matters most to the match
+-- first (c.favour), then the nearest; ourselves when nobody else is held.
+function c.free_friend(name)
+  if not c.ready(name) then return false end
+  local best, why, most
+  for _, u in ipairs(obs.units) do
+    if u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.distance <= c.range(name, true) and c.sees(u) ~= false then
+      local held_by = magic_hold(u.guid)
+      local worth = held_by and c.favour(u)
+      if held_by and (not best or worth > most or (worth == most and u.distance < best.distance)) then best, why, most = u, held_by, worth end
+    end
+  end
+  if not best then why = magic_hold(obs.guid) end
+  if not why or not c.cast(name, best or "self") then return false end
+  if memory.pressed_at == obs.tick then wb.log(string.format("dispel: %s off one of ours, mana %d%%", why, c.mana * 100)) end
+  return true
+end
+
+-- Magic on an enemy worth taking off: what swallows damage (69), makes immune
+-- (39, 40), or heals over time (8). Not Divine Shield: under it nothing of ours
+-- lands. Which magic goes is chance (the server picks), so among many buffs a
+-- press may take another.
+-- Once for each time it is put up: a press resisted is not made again until the
+-- enemy lays it anew. (26 Dec, 07:53 to 08:58: 180 of 518 presses were at what
+-- had just been pressed at; a shaman of 21 pressed Purge eleven times in fifteen
+-- seconds, 77% to 45% mana, at a Wild Regeneration that heals 380 in all.)
+local SHELTERS = { [8] = true, [39] = true, [40] = true, [69] = true }
+function c.strip(name, unit)
+  if not unit or not unit.hostile or not c.ready(name) then return false end
+  if not obs.in_combat or type(memory.stripped) ~= "table" then memory.stripped = {} end
+  local tried = memory.stripped
+  local why, key, ends
+  for _, a in ipairs(auras_of(unit.guid)) do
+    local f = not a.harmful and fact(a.spell)
+    if f and f.name == "Divine Shield" then return false end
+    if f and f.dispel == MAGIC and not ((a.remaining or 0) > 0 and a.remaining <= GLOBAL) then
+      -- When this laying of it runs out (untimed: 0). A later end than the one
+      -- we pressed at is a new laying; the global cooldown lies between any two
+      -- presses of ours, so less than that is only the clock's grain.
+      local k = unit.guid .. ":" .. a.spell
+      local stops = (a.remaining or 0) > 0 and obs.tick / 4 + a.remaining or 0
+      if not (tried[k] and stops <= tried[k] + GLOBAL) then
+        for i = 1, 3 do if SHELTERS[f.auras[i]] then why, key, ends = f.name, k, stops end end
+      end
+    end
+  end
+  if not why or not c.cast(name, unit) then return false end
+  if memory.pressed_at == obs.tick then
+    tried[key] = ends
+    wb.log(string.format("strip: %s off the enemy, mana %d%%", why, c.mana * 100))
+  end
+  return true
+end
+
 -- Known, off cooldown, affordable and not just refused.
 function c.ready(name)
   local s = book[name]
@@ -1043,6 +1125,125 @@ function c.hurt(below, yards)
     end
   end
   return worst or hidden
+end
+
+-- Wounds with no end by time: the server takes them off only when a tick finds
+-- their bearer at full health (SpellAuraEffects.cpp, the periodic damage tick,
+-- lists these ids; 38772 ends at a share of health, so full ends it too).
+-- (Slave Pens, 26 Dec: 31956 does 685 to 815 every two seconds; two tanks at 17
+-- and 22% when Rokmar fell died of it 14 and 16 s later, the healer drinking.)
+local TO_FULL = { [31956] = true, [38801] = true, [43093] = true, [35321] = true, [38363] = true, [39215] = true, [38772] = true }
+-- The worst-hurt of our party (ourselves: "self") with such a wound, in reach
+-- and in sight, and the health it is short of full; or nil.
+function c.wounded()
+  local worst, least, missing
+  local function look(who, u, part)
+    if part >= 1 or least and part >= least then return end
+    for _, a in ipairs(auras_of(u.guid)) do
+      if TO_FULL[a.spell] then worst, least, missing = who, part, u.max_health - u.health return end
+    end
+  end
+  look("self", obs, c.hp)
+  for _, u in ipairs(obs.units) do
+    if u.in_party and u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.max_health > 0 and
+       u.distance <= 38 and c.sees(u) ~= false then look(u, u, u.health / u.max_health) end
+  end
+  return worst, missing
+end
+
+-- Whether the named heal, at its least, gives `missing` health.
+function c.fills(name, missing)
+  local s = book[name]
+  local f = s and fact(s.id)
+  if not f then return false end
+  for i = 1, 3 do if f.effects[i] == 10 and (f.points[i] or 0) >= missing then return true end end
+  return false
+end
+
+-- What a heal gives at its least, and what it costs, by the rank we know.
+local function heal_facts(name)
+  local s = book[name]
+  local f = s and fact(s.id)
+  if not f then return 0, 0 end
+  local gives = 0
+  for i = 1, 3 do if f.effects[i] == 10 then gives = math.max(gives, f.points[i] or 0) end end
+  return gives, cost(f), f
+end
+
+-- The living of our own five that we see, ourselves first: { guid, unit (or
+-- "self"), missing, x, y, z }. A raid's other parties are not of it: a group
+-- heal does not reach them.
+local function our_five()
+  local list = { { guid = obs.guid, unit = "self", missing = obs.max_health - obs.health, x = obs.x, y = obs.y, z = obs.z } }
+  local r = wb.roster and wb.roster()
+  if type(r) ~= "table" or not r.members then return list end
+  local ours = {}
+  for _, m in ipairs(r.members) do if m.guid and m.subgroup == r.subgroup then ours[m.guid] = true end end
+  for _, u in ipairs(obs.units) do
+    if ours[u.guid] and u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.max_health > 0 and u.x then
+      list[#list + 1] = { guid = u.guid, unit = u, missing = u.max_health - u.health, x = u.x, y = u.y, z = u.z or obs.z }
+    end
+  end
+  return list
+end
+
+-- Casts the group heal `name` when it mends more for its mana than the best of
+-- `singles` would on the worst hurt: only health that is missing counts, for
+-- both. No number of hurt is asked for; it follows from the ranks known and
+-- from what each is missing (at rank 5 beside Greater Heal, three who each miss
+-- a whole one; more of them where they miss less).
+-- On whoever has the most missing health within the spell's radius.
+function c.group_heal(name, singles)
+  local gives, price, f = heal_facts(name)
+  if gives <= 0 or price <= 0 or not c.ready(name) then return false end
+  local five = our_five()
+  local worst = 0
+  for _, m in ipairs(five) do worst = math.max(worst, m.missing) end
+  if worst <= 0 then return false end
+  local single = 0
+  for _, one in ipairs(singles) do
+    local g, p = heal_facts(one)
+    if g > 0 and p > 0 then single = math.max(single, math.min(g, worst) / p) end
+  end
+  local reach = (f.radius or 0) ^ 2
+  local best, most, hurt = nil, 0, 0
+  for _, at in ipairs(five) do
+    local sum, n = 0, 0
+    for _, m in ipairs(five) do
+      if m.missing > 0 and (m.x - at.x) ^ 2 + (m.y - at.y) ^ 2 + (m.z - at.z) ^ 2 <= reach then sum, n = sum + math.min(m.missing, gives), n + 1 end
+    end
+    if sum > most and (at.unit == "self" or c.sees(at.unit) ~= false) then best, most, hurt = at.unit, sum, n end
+  end
+  if not best or most / price <= single then return false end
+  if not c.cast(name, best) then return false end
+  if memory.pressed_at == obs.tick then
+    wb.log(string.format("group heal: %s, %d hurt, %d to mend, mana %d%%", name, hurt, most, c.mana * 100))
+  end
+  return true
+end
+
+-- Casts one of these heals on `target`: the ranks we know, most health for
+-- their mana first; in the order given where that is equal or not known. By
+-- rank, not by name: Greater Heal gives more for its mana than Flash Heal at
+-- the same level, but the level 80 Alterac priests know its rank 5 beside
+-- Flash Heal's rank 11: 65 health against 113 for each 1% of base mana, in
+-- twice the time (Vanndar, 26 Dec; the client's spell data).
+function c.thrifty(names, target)
+  local order = {}
+  for _, name in ipairs(names) do
+    local s = book[name]
+    local f = s and fact(s.id)
+    if f then
+      local gives, price = 0, cost(f)
+      for i = 1, 3 do if f.effects[i] == 10 then gives = math.max(gives, f.points[i] or 0) end end
+      local worth = price > 0 and gives / price or 0
+      local at = #order + 1
+      while at > 1 and order[at - 1].worth < worth do at = at - 1 end
+      table.insert(order, at, { name = name, worth = worth })
+    end
+  end
+  for _, h in ipairs(order) do if c.cast(h.name, target) then return true end end
+  return false
 end
 
 -- Combo points held on a unit.
@@ -2308,6 +2509,40 @@ function M.slip(o)
   return cls ~= nil and cls.evade ~= nil and not is_mounted() and cls.evade(c) or false
 end
 
+-- Heals a wound shut (c.wounded). Another of ours nearly dead goes first, by
+-- the class's own support (0.35: what the class files call low already). Not
+-- the bearer by support: a paladin's small heals there give less than the
+-- wound takes. In a fight only one who is there to heal; out of it whoever
+-- can. True when it used the tick.
+local function shut(cls)
+  if not cls.close or obs.in_combat and obs.class ~= 5 and include("talents").role ~= "healer" then return false end
+  local who, missing = c.wounded()
+  if not who then memory.wound_on = nil return false end
+  local low = c.hurt(0.35)
+  if low and low ~= who and cls.support and cls.support(c) then return true end
+  if not cls.close(c, who, missing) then return false end
+  local guid = guid_of(who)
+  if memory.wound_on ~= guid then
+    memory.wound_on = guid
+    wb.log(string.format("wound: healing %s to full, %d short, mana %d%%", who == "self" and "ourselves" or who.name or guid, missing, c.mana * 100))
+  end
+  return true
+end
+
+-- For a policy, before it eats or drinks: true while somebody of ours in reach
+-- has a wound only full health ends and we are healing it, the moments between
+-- two heals included: do not sit down. False when there is none, or nothing
+-- we can press for it (no mana, no heal): drink then.
+function M.tend(o)
+  begin(o, nil)
+  local cls = class_of()
+  if not cls or not cls.close or o.dead or o.ghost or is_mounted() then return false end
+  if not c.wounded() then memory.wound_on = nil return false end
+  if c.waiting or not c.free or (wb.channeling and wb.channeling()) then return true end
+  c.closing, c.ranged = false, false
+  return shut(cls)
+end
+
 function M.rest(o)
   begin(o, nil)
   if bars then bars.arrange(o, book, mount) end   -- for whoever watches this character in a game client
@@ -2328,7 +2563,7 @@ function M.rest(o)
     end
     return false
   end
-  return (cls.support and cls.support(c)) or pet_up() or (cls.rest and cls.rest(c)) or companion_up() or mount_up() or false
+  return shut(cls) or (cls.support and cls.support(c)) or pet_up() or (cls.rest and cls.rest(c)) or companion_up() or mount_up() or false
 end
 
 -- For any policy (a battleground's, a raid's, a lab's), out of combat: one
@@ -2475,6 +2710,139 @@ function M.can_control(o, unit)
   return cls ~= nil and cls.can_control ~= nil and cls.can_control(c, unit) or false
 end
 
+-- Rebirth: one of the dead raised in the middle of a fight (agreed with the
+-- dungeons' and the raids' leads, 26 Dec). Whom and when is the caller's; this
+-- is the press, the seed and the form. True while at it (leaving a form,
+-- pressed, casting): nothing else that tick. Else false and one word why:
+--   "unknown"   no Rebirth in the book       "cooldown"  its ten minutes are running
+--   "no seed"   none for the rank we know    "no mana"
+--   "no body"   not in view, or not dead     "far"       beyond the spell's reach (the body's distance is the third answer)
+--   "unseen"    no line of sight to it       "held"      stunned, silenced, in the air or in the saddle
+--   "busy"      another cast or the global cooldown: ask again next tick
+-- Without a guid: whether it could be pressed at all (true, or false and why).
+-- The seed by rank, from the client's Spell.dbc.
+local SEED = { [20484] = 17034, [20739] = 17035, [20742] = 17036, [20747] = 17037, [20748] = 17038, [26994] = 22147, [48477] = 44614 }
+local SHAPED = 36      -- the aura of a changed shape
+function M.raise_in_fight(o, guid)
+  begin(o, nil)
+  local s = book["Rebirth"]
+  local f = s and fact(s.id)
+  if not f then return false, "unknown" end
+  if o.dead or o.ghost or is_mounted() then return false, "held" end
+  local h = held()
+  if h == "stun" or h == "fear" or h == "silence" then return false, "held" end
+  if guid and o.casting_spell == s.id then return true end
+  -- The global cooldown shows on every spell; what is longer is its own.
+  local left = wb.cooldown(s.id)
+  if left > GLOBAL then return false, "cooldown" end
+  local seed, have = SEED[s.id], false
+  for _, it in ipairs(seed and holdings(o) or {}) do if it.entry == seed and (it.count or 1) > 0 then have = true end end
+  if seed and not have then return false, "no seed" end
+  local shape
+  for _, a in ipairs(auras_of(o.guid)) do
+    local g = fact(a.spell)
+    for i = 1, 3 do if g and g.auras[i] == SHAPED and g.name ~= "Tree of Life" then shape = a.spell end end
+  end
+  -- In a bear's or a cat's shape the mana is not to be read.
+  if o.power_type == 0 and cost(f) > o.power then return false, "no mana" end
+  if not guid then return true end
+  local body = include("raid/allies").find(o, guid)
+  if not body or not body.dead or body.ghost or not body.distance then return false, "no body" end
+  local reach = f.range_friend > 0 and f.range_friend or f.range
+  if body.distance > reach - 0.5 then return false, "far", body.distance end
+  local unit = { guid = guid, hostile = false, is_player = true, distance = body.distance, x = body.x, y = body.y, z = body.z }
+  if c.sees(unit) == false then return false, "unseen" end
+  if c.waiting or left > 0 or not c.free then return false, "busy" end
+  -- The server refuses it in a shape (but Tree of Life): out of it first.
+  if shape then
+    if not wb.cancel_aura then return false, "held" end
+    wb.cancel_aura(shape)
+    memory.unshaped = o.tick
+    return true
+  end
+  if not c.cast("Rebirth", unit) then return false, "busy" end
+  if memory.pressed_at == o.tick then wb.log(string.format("rebirth: pressed on %s, %.0f yards, mana %d%%", tostring(body.name or guid), body.distance, c.mana * 100)) end
+  return true
+end
+
+-- A soulstone, made when none is held and laid on one of ours, who can then
+-- get up by themselves after dying (wb.self_raise). Whom and when is the
+-- caller's (agreed with the dungeons' and the raids' leads, 26 Dec: a healer,
+-- out of a fight). Called every tick: true while at it (making, laying), and
+-- nothing else that tick. Else false and one word:
+--   "done"      that one carries a soulstone, anybody's (third answer: seconds it has left)
+--   "ready"     no guid was given, and a stone is held that can be laid now
+--   "cooldown"  one was laid less than fifteen minutes ago (third answer: seconds left)
+--   "unknown"   no stone held and none can be made    "no shard"  "no mana"  "no room" (in the bags)
+--   "fight"  "held"  "no body" (not in view, or dead)  "far" (third answer: yards)  "unseen"  "busy", as for Rebirth
+-- By item, from the realm's item table (item_template): what each stone casts.
+local STONES = { [5232] = 20707, [16892] = 20762, [16893] = 20763, [16895] = 20764, [16896] = 20765, [22116] = 27239, [36895] = 47883 }
+local STONE_REST = 900      -- seconds, all stones together: item_template, spellcategorycooldown_1 of the same seven
+local SHARD = 6265
+function M.lay_stone(o, guid)
+  begin(o, nil)
+  local lays = {}
+  for _, spell in pairs(STONES) do lays[spell] = true end
+  -- When ours last went on: the client is told nothing of an item's cooldown.
+  for _, p in ipairs(o.presses or {}) do
+    if lays[p.spell] and p.stage == "launched" and p.id ~= memory.stone_seen then
+      memory.stone_seen, memory.stone_laid = p.id, o.tick - math.floor((p.age or 0) * 4)
+      wb.log("soulstone: laid, it holds fifteen minutes")      -- 900 s: SpellDuration.dbc 347; Ourmir's showed 894.6 s, 26 Dec
+      break
+    end
+  end
+  if guid then
+    for _, a in ipairs(auras_of(guid)) do if lays[a.spell] then return false, "done", a.remaining end end
+  end
+  local s = book["Create Soulstone"]
+  if o.casting_spell and (lays[o.casting_spell] or s and o.casting_spell == s.id) then return true end
+  if o.dead or o.ghost or is_mounted() or held() then return false, "held" end
+  if o.in_combat then return false, "fight" end
+  local at = memory.stone_laid
+  local left = at and o.tick >= at and STONE_REST - (o.tick - at) / 4 or 0
+  if left > 0 then return false, "cooldown", left end
+  local stone, shards = nil, 0
+  for _, it in ipairs(holdings(o)) do
+    if STONES[it.entry] then stone = it elseif it.entry == SHARD then shards = shards + (it.count or 1) end
+  end
+  if not stone then
+    local f = s and fact(s.id)
+    if not f then return false, "unknown" end
+    if shards == 0 then return false, "no shard" end
+    if o.free_slots == 0 then return false, "no room" end      -- the server looks for room before it takes the shard (Spell.cpp, CheckItems)
+    if cost(f) > o.power then return false, "no mana" end
+    if c.cast("Create Soulstone") then return true end
+    return false, "busy"
+  end
+  if not guid then return false, "ready" end
+  local body = include("raid/allies").find(o, guid)
+  if not body or body.dead or body.ghost or not body.distance then return false, "no body" end
+  local spell = STONES[stone.entry]
+  local f = fact(spell)
+  local reach = f and (f.range_friend > 0 and f.range_friend or f.range) or 0
+  if body.distance > reach - 0.5 then return false, "far", body.distance end
+  if c.sees({ guid = guid }) == false then return false, "unseen" end
+  local r = memory.shy[spell]
+  -- One just made: until the server has described it, the client sends the
+  -- press without its spell. (Degvar, 26 Dec 08:11:39: pressed as the making
+  -- ended, no cast came of it; pressed again two seconds later, it did.)
+  local kind = M.item(stone.entry)
+  if not (kind and (kind.use_spell or 0) ~= 0) then return false, "busy" end
+  if c.waiting or not c.free or (r and o.tick >= r.at and o.tick - r.at < r.wait) then return false, "busy" end
+  if o.moving or (o.move_remaining or 0) > 0.5 then
+    wb.stop()
+    memory.halted = o.tick
+    return true
+  end
+  -- Kept as any press of ours is, so that a refusal is waited out like one.
+  memory.pressed_spell, memory.pressed_at, memory.pressed_on = spell, o.tick, guid
+  memory.pressed_before, memory.pressed = memory.pressed, o.tick
+  c.waiting = true
+  wb.use_item(stone.guid, guid)
+  wb.log(string.format("soulstone: pressed on %s, %.0f yards", tostring(body.name or guid), body.distance))
+  return true
+end
+
 function M.support(o)
   begin(o, nil)
   local cls = class_of()
@@ -2486,7 +2854,7 @@ function M.support(o)
   if burn_press(nil) then return true end
   if not c.free then return false end
   c.closing = false
-  return cls.support(c) or false
+  return shut(cls) or cls.support(c) or false
 end
 
 return M

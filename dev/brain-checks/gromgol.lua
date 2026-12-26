@@ -1,4 +1,4 @@
--- The zeppelins to Grom'gol: by order only until ridden once, and never the wrong one of a tower's two.
+-- The zeppelins to Grom'gol: taken where they shorten the way, and never the wrong one of a tower's two.
 function include() return {} end
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
@@ -13,7 +13,7 @@ ride.side = "horde"
 local function at(map, x, y) return { tick = 10, map = map, x = x, y = y, z = 54, moving = false } end
 local dm = { map = 0, x = -11208, y = 1673, z = 24 }
 local r = ride.route(at(1, 1340, -4640), dm)
-expect(not (r and r.name:find("Grom")), "not ridden yet: not of our own accord", r and r.name)
+expect(r and r.name == "Orgrimmar-Grom'gol zeppelin", "ridden each way: of our own accord too", r and r.name)
 r = ride.route(at(1, 1340, -4640), dm, true)
 expect(r and r.name == "Orgrimmar-Grom'gol zeppelin", "by order from Orgrimmar toward the Deadmines", r and r.name)
 expect(r and ride.step(at(1, r.from.x, r.from.y), r, function() return "there" end) == "waiting" and boarded == "O", "of the tower's two, the one that stops at Grom'gol", boarded)
@@ -45,5 +45,10 @@ do
   memory = { shown = at(0, -12400, 200), life = {} }
   on_input("ride 0 2064 289")
   expect(memory.life.ride and memory.life.ride.to.at:find("Tirisfal"), "and back to the Undercity", table.concat(said, " | "))
+end
+do      -- a home among creatures we would not pull: Kargath not before 37, Stonard not before 38
+  local from = {}
+  for _, h in ipairs(include("ride").stones) do from[h.name] = h.from end
+  expect(from["Kargath"] == 37 and from["Stonard"] == 38 and from["Grom'gol Base Camp"] == 30, "towns by the levels round them", tostring(from["Kargath"]))
 end
 if bad > 0 then error(bad .. " wrong") end

@@ -12,6 +12,8 @@ local quest = include("quest")
 local class = include("class")
 local emotes = include("emotes")
 local chance = include("dungeon/chance")
+local abroad = include("abroad")              -- the fives' journey to Ratchet, for the Wailing Caverns
+abroad.allow = true
 
 -- Where each race begins, and towns with quests for the levels they are for.
 -- A town is only tried when it is on this map.
@@ -74,7 +76,7 @@ function decide(obs)
   lineage.step(obs)                           -- The life's record (Tirion): counts only, changes nothing.
   -- In a dungeon with four more (company.lua called them): the whole tick is the
   -- party's, unless an order holds us.
-  if not memory.resting and chance.on() then memory.shown = obs chance.tick(obs) return end
+  if not memory.resting and chance.on() then memory.shown = obs abroad.sign(obs) chance.tick(obs) return end
   if class.taming(obs) then return end      -- Any step or press breaks the Tame Beast channel.
   emotes.tick(obs)                           -- A bit of character (#669): never takes the tick, and keeps its own limits.
   if travel.flying(obs) then return end      -- A flight path carries us: nothing to press till it sets us down.
@@ -109,6 +111,7 @@ function decide(obs)
       life.moved(obs, "Teldrassil")
     end
   end
+  side.hubs = abroad.step(obs, side.hubs) or side.hubs
   life.decide(obs, side)
   if obs.tick % 240 == 0 and wb.xp then
     local have, need = wb.xp()

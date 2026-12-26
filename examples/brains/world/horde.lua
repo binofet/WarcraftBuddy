@@ -8,9 +8,8 @@ memory = memory or {}
 local life = include("life")
 -- Every one of us may ride, under the stall rule (life.lua), now that Dunbel
 -- has ridden the Undercity-Orgrimmar zeppelin both ways and earned 3,818 xp/h
--- at the Crossroads against 1,300 in Silverpine (Thrall, 23 Dec). That is the
--- only route in ride.ROUTES: Grom'gol and the boats get one watched ride each
--- before they go in.
+-- at the Crossroads against 1,300 in Silverpine (Thrall, 23 Dec). The
+-- lines to Grom'gol have had their watched rides too (26 Dec, ride.lua).
 include("ride").allow = true
 include("ride").side = "horde"
 local quest = include("quest")
@@ -74,8 +73,12 @@ local side = {
     { name = "Freewind Post", map = 1, x = -5478, y = -2460, z = 89, from = 25, to = 35, far = true },
     { name = "Shadowprey Village", map = 1, x = -1593, y = 3150, z = 47, from = 30, to = 40, far = true },
     { name = "Grom'gol Base Camp", map = 0, x = -12434, y = 212, z = 2, from = 30, to = 40, far = true },
-    { name = "Kargath", map = 0, x = -6650, y = -2149, z = 245, from = 35, to = 45, far = true },
-    { name = "Stonard", map = 0, x = -10487, y = -3259, z = 21, from = 35, to = 45, far = true },
+    -- Kargath and Stonard from the level at which the middle one of the creatures within
+    -- 1,000 yd (40 and 41, published spawns) is one we would still pull (quest.lua, reach:
+    -- three over us). From 35 on Dundan had Kargath for a home and was killed there four times
+    -- in seventy minutes, by creatures of 43 to 47 and a player (26 Dec). The other towns fit.
+    { name = "Kargath", map = 0, x = -6650, y = -2149, z = 245, from = 37, to = 45, far = true },
+    { name = "Stonard", map = 0, x = -10487, y = -3259, z = 21, from = 38, to = 45, far = true },
   },
 }
 
@@ -84,13 +87,16 @@ local side = {
 include("ride").stones = side.hubs     -- way points to a tower beyond one route
 include("errands").family = { "Dundan", "Dunmir", "Duntok", "Dunsyn", "Dunbel", "Dungor", "Dunzin", "Dunfay", "Dunnus", "Dunhil" }
 
-function on_invite(name) include("band").invited(name) end
+-- A dungeon with four more of ours, called together by company.lua: while a run is on
+-- the character is the party's (dungeon/chance.lua), as in alliance.lua.
+local chance = include("dungeon/chance")
+function on_invite(name) if chance.invite(name) then return end include("band").invited(name) end
 -- A call for help when players attack one of us, and an answer to another's
 -- (rally.lua, as the residents have it: 44 calls in the hour they killed
 -- ours thirteen times, two or three coming to each).
 local rally = include("rally")
 -- A mage's "water yes" too: unheard, each asker waited twenty seconds and went to a vendor (25 Dec).
-function on_message(peer, text) if rally.heard(peer, text) or include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
+function on_message(peer, text) if chance.message(peer, text) then return end if rally.heard(peer, text) or include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
 
 local lineage, birth = include("lineage"), include("birth")
 lineage.every = 10                      -- minutes between writes of a life's record: there are 1,500 of us
@@ -98,6 +104,7 @@ lineage.every = 10                      -- minutes between writes of a life's re
 function decide(obs)
   lineage.step(obs)                     -- The life's record (Tirion): counts only, changes nothing.
   memory.shown = obs                      -- for the "errands" input
+  if not memory.resting and chance.on() then chance.tick(obs) return end      -- the whole tick is the dungeon party's
   -- Emotes (Jaina's emotes.lua, #669; the owner asked for them): once a tick, before
   -- any return. It never takes the tick and does nothing without wb.emote.
   include("emotes").tick(obs)

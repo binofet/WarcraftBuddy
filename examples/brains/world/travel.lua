@@ -762,6 +762,9 @@ local function yield(obs, s, g)
   list[#list + 1] = { map = obs.map, x = g.x, y = g.y, till = obs.tick + YIELD_FOR }
   s.yield, s.pace = list, nil
 end
+-- Time lost to ways planned again and again, for the life's record (lineage.lua): the fault
+-- is ours, and must not count against anybody's genes. The minute's hold is not in it.
+local function lost(s, since) s.lost, s.losses = (s.lost or 0) + since / 4, (s.losses or 0) + 1 end
 local function end_pacing(obs, s, p, goal)
   if goal and p.last ~= goal then p.turns, p.last = (p.turns or 0) + 1, goal end
   local since = obs.tick - (p.ended or p.at)
@@ -773,6 +776,7 @@ local function end_pacing(obs, s, p, goal)
   if b and (p.turns or 0) >= TURNS and a.n + b.n >= 0.8 * p.n and b.n >= 0.25 * p.n then
     if flat(obs.x, obs.y, b.x, b.y) < flat(obs.x, obs.y, a.x, a.y) then a, b = b, a end
     yield(obs, s, b)
+    lost(s, since)
     wb.log(string.format("two goals in turn, %.0f %.0f and %.0f %.0f: the nearer kept, the other in five minutes", a.x, a.y, b.x, b.y))
   elseif a and a.n >= 0.8 * p.n and a.n >= TURNS and p.n * 12 > obs.tick - p.at then
     local h, strong = s.held_for, false
@@ -780,10 +784,12 @@ local function end_pacing(obs, s, p, goal)
     if flat(obs.x, obs.y, a.x, a.y) > PACE_WITHIN and (strong or type(h) == "table" and h.map == obs.map and obs.tick >= h.at and obs.tick - h.at < PACE_AGAIN and flat(h.x, h.y, a.x, a.y) < 5) then
       s.held_for = nil
       yield(obs, s, a)
+      lost(s, since)
       wb.log(string.format("still a new way to %.0f %.0f %d times in %.0f s: not there for five minutes", a.x, a.y, a.n, (obs.tick - p.at) / 4))
       return
     end
     s.held_for = { map = obs.map, x = a.x, y = a.y, at = obs.tick }
+    lost(s, since)
     s.same_list, p.ended = obs.tick + SAME_LIST, obs.tick + SAME_LIST
     wb.log(string.format("a new way to %.0f %.0f %d times in %.0f s: the enemies to keep off held for a minute", a.x, a.y, a.n, (obs.tick - p.at) / 4))
   end

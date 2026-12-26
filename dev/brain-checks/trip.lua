@@ -270,4 +270,45 @@ do
   expect(quest.way_passes(me, { x = 3000, y = 0 }) == true, "no height known: not refused for ours")
   expect(quest.way_passes(me, { x = 3000, y = 0, z = 20 }) == false, "its own height, and not walkable: refused")
 end
+
+-- The way led up a spur and ended there, 1,000 yd short: not again from as far at this level (Dunhil, 26 Dec).
+do
+  local function spur()
+    local quest = setup()
+    where[5361] = { x = 3000, y = 0, done = true }
+    quest.round(obs(100, 0, 0, { done(5361) }), go)
+    state = "stuck"
+    quest.round(obs(900, 2000, 0, { done(5361) }), go)
+    state = "going"
+    return quest
+  end
+  local quest = spur()
+  expect(has("the way to 3000 0 ended at 2000 0 0, 1000 yd short: not again at this level"), "ended short: said", table.concat(said, " | "))
+  -- where we stand, where the taker is, level: does the trip begin (long after the hour's rest)?
+  local function begins(x, y, tx, ty, level, id)
+    memory.quest.goal, memory.quest.trip, went = nil, nil, nil
+    where = { [id or 5361] = { x = tx, y = ty, done = true } }
+    local o = obs(40000, x, y, { done(id or 5361) })
+    o.level = level or 19
+    quest.round(o, go)
+    return memory.quest.trip ~= nil
+  end
+  expect(not begins(0, 0, 3000, 0), "the same taker, hours later at the same level: not begun")
+  expect(not begins(0, 0, 3100, 200, 19, 1362), "one near that taker: not begun either")
+  expect(begins(0, 0, 0, 3000, 19, 77), "one elsewhere: begun")
+  expect(begins(5000, 0, 3000, 0), "from its far side: begun")
+  expect(begins(0, 0, 3000, 0, 20), "a level later: begun again")
+  quest = spur()
+  memory.quest.calls = { peer = { map = 1, x = 3000, y = 0, cx = 50, cy = 0 } }
+  memory.quest.trip, memory.quest.goal = nil, nil
+  quest.round(obs(40000, 0, 0, { done(5361) }), go)
+  expect(not has("joining peer"), "nor joined when another calls for it")
+  quest = setup()
+  where[5361] = { x = 3000, y = 0, done = true }
+  quest.round(obs(100, 0, 0, { done(5361) }), go)
+  state = "stuck"
+  quest.round(obs(900, 0, 5, { done(5361) }), go)
+  state = "going"
+  expect(not has("not again at this level") and begins(0, 0, 3000, 0), "stuck where it began: an hour's rest, as before")
+end
 if bad > 0 then error(bad .. " wrong") end

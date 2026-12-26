@@ -84,4 +84,81 @@ function M.rolls(obs, items, drink, pass)
   wb.destroy(item.guid)
 end
 
+-- A dungeon's five, whose bags fill as well: with fewer than three slots free
+-- they passed on every roll (Degzan 319 times, Ragtok 287, counted in both logs
+-- on 2026-12-26 at 07:48), with a hundred of old conjured water in the bags.
+-- Now a roll is passed on only when no slot is free for it, and while one
+-- waits for its answer (ponder.lua), room is made, one stack a second:
+-- conjured drink of a lower rank than a run's worth (`run`) of better we hold,
+-- then a grey or white stack of what goes to the vendor anyway (WHITE), that
+-- sells for less than what is offered.
+function M.old(obs, items, drink, run, offered)
+  local drinks, low, grey = {}, nil, nil
+  local wanted = include("wanted").by_quests(obs)
+  local function rank(item) return tonumber(item.required_level) or 0 end
+  local function worth(item) return (item.sell_price or 0) * (item.count or 1) end
+  for _, item in ipairs(items) do
+    if not item.worn and drink(item) then drinks[#drinks + 1] = item end
+  end
+  for _, item in ipairs(drinks) do
+    if item.sell_price == 0 and not wanted[item.entry] and not keep.keep(obs, item) then   -- conjured: known to sell for nothing
+      local better = 0
+      for _, d in ipairs(drinks) do
+        if rank(d) > rank(item) and rank(d) <= (obs.level or 0) then better = better + (d.count or 1) end
+      end
+      if better >= run and (not low or rank(item) < rank(low) or (rank(item) == rank(low) and (item.count or 1) < (low.count or 1))) then low = item end
+    end
+  end
+  if low then return low, "old water" end
+  for _, item in ipairs(items) do
+    if not item.worn and (item.quality or 9) <= 1 and not drink(item) and not wanted[item.entry] and not keep.keep(obs, item) and
+       worth(item) < offered and (not grey or worth(item) < worth(grey)) then
+      local f = item.quality == 1 and wb.item and wb.item(item.entry)
+      if item.quality == 0 or f and WHITE[f.class] and not item.use_spell and item.inventory_type ~= 18 and worth(item) > 0 then grey = item end
+    end
+  end
+  return grey, grey and "for the vendor, worth less" or nil
+end
+
+function M.five(obs, items, drink, run, pass)
+  local due, later = memory.rolls or {}, type(memory.rolls_later) == "table" and memory.rolls_later or {}
+  local waiting = #due + #later
+  if waiting == 0 then return end
+  local free, go = obs.free_slots or 0, {}
+  for _, r in ipairs(due) do
+    if free > 0 then free = free - 1 go[#go + 1] = r else pass(r) end
+  end
+  memory.rolls = go
+  if (obs.free_slots or 0) >= waiting or not wb.destroy or obs.in_combat or obs.dead or obs.ghost or obs.tick % 4 ~= 0 or
+     (wb.trade and wb.trade()) then return end
+  local offered = 0
+  for _, list in ipairs({ go, later }) do
+    for _, r in ipairs(list) do
+      local f = wb.item and wb.item(r.item)
+      if f then offered = math.max(offered, f.sell_price or 0) end
+    end
+  end
+  local item, why = M.old(obs, items, drink, run, offered)
+  if not item then return end
+  wb.log(string.format("bags: %d %s thrown away for what is rolled for (%s)", item.count or 1, item.name or tostring(item.entry), why))
+  wb.destroy(item.guid)
+end
+
+-- A boss's body is ours to open and no slot is free: it stays closed, for good
+-- (Azshir, dg4a, 2026-12-26 07:55:14, by two of the five). One slot is made;
+-- what lies on him is not known yet, so the cheapest goes, whatever it sells for.
+function M.body(obs, items, drink, run, boss)
+  if obs.free_slots ~= 0 or not wb.destroy or obs.in_combat or obs.dead or obs.ghost or obs.tick % 4 ~= 0 or (wb.trade and wb.trade()) then return end
+  for _, u in ipairs(obs.units or {}) do
+    if u.dead and u.lootable and boss(u) then
+      local item, why = M.old(obs, items, drink, run, math.huge)
+      if item then
+        wb.log(string.format("bags: %d %s thrown away to open %s (%s)", item.count or 1, item.name or tostring(item.entry), u.name or "a boss", why))
+        wb.destroy(item.guid)
+      end
+      return
+    end
+  end
+end
+
 return M

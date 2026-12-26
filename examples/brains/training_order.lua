@@ -76,7 +76,9 @@ end
 -- before all else and with the last copper. (Nusbel, a priest of 27, without
 -- it: on no list, so kept back below 36 silver, and one death ended the run;
 -- Gnomeregan, 2026-12-26 01:48.) Higher ranks by the common rule.
-M.RAISES = { [2006] = true, [7328] = true, [2008] = true }
+-- The druid's too: Dulmir (21) had 760 for Revive or Regrowth, bought the second, and its
+-- healer lay dead for 15 minutes (the Deadmines, 26 Dec 04:47).
+M.RAISES = { [2006] = true, [7328] = true, [2008] = true, [50769] = true }
 
 local index = {}
 for cls, list in pairs(M.lists) do
