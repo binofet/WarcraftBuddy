@@ -630,26 +630,32 @@ local function to_spare(obs, others, at)
 end
 
 -- `yards` back as M.back, but not into the notice of others: then the first
--- place farther back on our trail, to 60 yards, that has SPARE to spare; with
--- none, whichever from 10 yards on has the most. (The Alliance 36s in the
--- Cathedral, 2026-12-26 05:03: one pulled, fought 23 yards from where a
--- Champion of 39 stands; it was on the rogue before the tank was back, six
--- more joined, all five dead. In that court nothing is 42 yards from all.)
-local SPARE = 6
+-- place farther back on our trail outside all of it; with none, whichever of
+-- them has the most room. How far that was is logged once a place: no limit
+-- is measured. (The Alliance 36s in the Cathedral, 2026-12-26 05:03: one
+-- pulled, fought 23 yards from where a Champion of 39 stands, whose notice
+-- is 23; it was on the rogue before the tank was back, six more joined, all
+-- five dead. In that court nothing is 42 yards from all.)
+local logged
 function M.back_quiet(obs, others, yards)
   local at = M.back(obs, yards)
-  if not at or to_spare(obs, others, at) >= SPARE then return at end
-  local best, most = at, to_spare(obs, others, at)
+  if not at then return nil end
+  local best, most, far = at, to_spare(obs, others, at), nil
+  if most > 0 then return at end
   local trail, from, walked = memory.trail or {}, obs, 0
   for i = #trail, 1, -1 do
     walked = walked + M.gap(from, trail[i])
     from = trail[i]
-    if walked > 60 then break end
-    if walked >= 10 then
+    if walked >= yards then
       local spare = to_spare(obs, others, from)
-      if walked >= yards and spare >= SPARE then return from end
-      if spare > most then best, most = from, spare end
+      if spare > most then best, most, far = from, spare, walked end
+      if spare > 0 then break end
     end
+  end
+  local key = string.format("%.0f:%.0f", best.x, best.y)
+  if far and logged ~= key then
+    logged = key
+    wb.log(string.format("fought farther back: %.0f yards on our trail in place of %.0f, %.0f outside the notice of the nearest other", far, yards, most))
   end
   return best
 end

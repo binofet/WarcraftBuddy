@@ -100,7 +100,7 @@ expect(has("going on without it") and memory.stop == 6, "eight swims for nothing
 me, far = run({ name = "Ragdan", x = -810.45, y = -103.3, z = -33.1, boss = ROUND, ticks = 300, wall = function(m, _, y) return m.y > -106 and y < -130 end })
 expect(far.y < -150 and has("Old Serra'kis is on us: back up"), "round the shelf's corner, and he is brought up", far.x .. " " .. far.y .. " " .. table.concat(said, " | "))
 run({ name = "Ragdan", x = -812, y = -102, z = -33.1, ticks = 160, wall = function() return true end })
-expect(has("no swim from here") and has("swims in alone (2)"), "every way refused: ten seconds and tried anew, not two minutes afloat", table.concat(said, " | "))
+expect(has("no swim from here") and has("swims in alone (2)"), "every way refused: asked twice from one place and tried anew, not two minutes afloat", table.concat(said, " | "))
 -- A member on the shelf, the leader in the water.
 local deep = { x = -802, y = -158, z = -39.5 }
 local function order(p) return function() on_message("Ragdan", p) end end
