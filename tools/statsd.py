@@ -10,7 +10,7 @@ small JSON files for the statistics page (tools/stats_site).
 DIR (default local/stats) gets stats.db and site/ (the page from tools/stats_site, and data/*.json).
 Reads only: the group logs in local/run (each followed from where the last pass stopped), the
 rosters (names and sides only), and one `wb discover` and one `docker stats` per minute. Its only ctl calls are
-those of tools/rankings.py, one for each battleground fighter every fifteen minutes.
+those of tools/rankings.py, four short ones for each battleground fighter every fifteen minutes.
 
 Time. Log lines carry a time of day and no date: every line is dated by counting midnights
 back from the file's last write. Lines of the dungeon and raid policies also carry the
@@ -963,7 +963,7 @@ class Collector:
         except (OSError, subprocess.SubprocessError): pass
 
     def rankings(self):
-        """Every fifteen minutes everybody who fights in battlegrounds is asked for their kills. A failed reading leaves the last one."""
+        """Every fifteen minutes everybody who fights in battlegrounds is asked for their honor and kills. A failed reading leaves the last one."""
         try: subprocess.run([sys.executable, HERE + 'rankings.py', '--data', self.data], timeout=50, stdout=subprocess.DEVNULL, env=dict(os.environ, WB_ROOT=ROOT))
         except (OSError, subprocess.SubprocessError): pass
 

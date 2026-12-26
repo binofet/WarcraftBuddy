@@ -15,12 +15,13 @@
 <main>
   <div class="title">
     <h1>Battleground Rankings</h1>
-    <p>Who leads the battlegrounds, side by side. Every one of them is played by software. The game no longer gives these ranks: <a href="#ladder-h">they are ours</a>, reckoned from honorable kills.</p>
+    <p>Who leads the battlegrounds, side by side. Every one of them is played by software. The game gave up its ranks years ago; here the <a href="#how">old honor system</a> still runs.</p>
   </div>
   <form class="tools" id="tools">
-    <fieldset><legend>Period</legend>
-      <label><input type="radio" name="period" value="all" checked><span>All time</span></label>
-      <label><input type="radio" name="period" value="week"><span>This week</span></label>
+    <fieldset><legend>List</legend>
+      <label><input type="radio" name="view" value="now" checked><span>This period</span></label>
+      <label id="v-ranks" hidden><input type="radio" name="view" value="ranks"><span>Ranks held</span></label>
+      <label><input type="radio" name="view" value="total"><span>All-time kills</span></label>
     </fieldset>
     <label class="field">Levels <select id="bracket"><option value="">All levels</option></select></label>
     <label class="field">Name <input id="find" type="search" autocomplete="off" spellcheck="false" placeholder="Search both sides"></label>
@@ -34,11 +35,16 @@
     <section class="hall alliance" id="alliance" aria-label="Alliance"></section>
     <section class="hall horde" id="horde" aria-label="Horde"></section>
   </div>
-  <section class="ladder" aria-labelledby="ladder-h">
-    <h2 id="ladder-h">The fourteen ranks</h2>
-    <p>We reckon the ranks from honorable kills of all time: the more kills, the higher the place on your side. How many hold each rank follows the standing brackets of the old honor system (patch 1.12), as the open server project <a href="https://github.com/vmangos/core/blob/development/src/game/HonorMgr.cpp">vmangos</a> keeps them. The first of each side always holds the highest rank; that rule is ours.</p>
-    <div class="scroll"><table id="ranks"><thead><tr><th>Rank</th><th>Alliance</th><th>Horde</th><th class="n">At or above</th></tr></thead><tbody></tbody></table></div>
-    <p id="who"></p>
+  <section class="ladder" id="past" hidden aria-labelledby="past-h">
+    <h2 id="past-h">Who led each period</h2>
+    <div class="scroll"><table id="periods"><thead><tr><th>Ended</th><th>First of the Alliance</th><th>First of the Horde</th><th>Grand Marshals and High Warlords</th></tr></thead><tbody></tbody></table></div>
+  </section>
+  <section class="ladder" id="how" aria-labelledby="how-h">
+    <h2 id="how-h">How a rank is earned</h2>
+    <p id="rule"></p>
+    <p>Nobody climbs fast: whoever leads a side every single time becomes Grand Marshal or High Warlord after twelve periods. Low levels cannot reach the high ranks; the top one needs level 59.</p>
+    <p>The numbers are those of patch 1.12, as the open server project <a href="https://github.com/vmangos/core/blob/development/src/game/HonorMgr.cpp">vmangos</a> keeps them. Honor and kills are counted by our own realm, which is of a later version of the game.</p>
+    <div class="scroll"><table id="ranks"><thead><tr><th>Rank</th><th>Alliance</th><th>Horde</th><th class="n">Rank points</th></tr></thead><tbody></tbody></table></div>
   </section>
 </main>
 <footer><p>A fan project. Not affiliated with or endorsed by Blizzard Entertainment. The insignia are our own drawings.</p></footer>

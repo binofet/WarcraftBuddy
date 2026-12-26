@@ -18,23 +18,31 @@ fieldset span { display: block; padding: 7px 14px; border: 1px solid var(--edge)
 fieldset input:checked + span { background: var(--gold); color: #1d160b; font-weight: 600; }
 .field { color: var(--dim); display: flex; align-items: center; gap: 8px; } .field select, .field input { font: inherit; font-size: 16px; color: var(--ink); background: var(--stone); border: 1px solid var(--edge); border-radius: 3px; padding: 6px 10px; } #find { width: 190px; }
 .sides { display: none; }
+.hint b { color: var(--gold); }
+[hidden] { display: none !important; }
+.champs .rise { flex-basis: 100%; justify-content: center; text-align: left; margin-top: 10px; }
+.champs button.nm { margin: 0 auto; text-align: inherit; } .champs > li:first-child button.nm { margin: 0; }
+button.nm { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; } button.nm:hover { color: var(--gold); text-decoration: underline; }
+tr.out td { color: var(--dim); } tr.out .nm, tr.out td.k { font-weight: 400; } tr.out .title-of { color: var(--dim); }
+ol.rise { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; padding: 0; } .rise li { width: 118px; padding: 8px; background: var(--stone); border: 1px solid var(--edge); border-radius: 3px; font-size: .76rem; color: var(--dim); } .rise svg { display: block; width: 26px; height: 30px; margin-bottom: 4px; } .rise b { display: block; color: var(--ink); }
+#periods svg { float: left; width: 26px; height: 30px; margin: 2px 8px 0 0; } #periods td { vertical-align: top; } #periods .is { display: block; padding-left: 34px; font-size: .78rem; color: var(--dim); }
 .hint { min-height: 1.5em; margin: 10px 0; text-align: center; color: var(--dim); font-size: .88rem; }
 .halls { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
 .hall { min-width: 0; background: var(--slab); border: 1px solid var(--edge); border-radius: 4px; box-shadow: 0 10px 34px rgba(0,0,0,.45); }
 .banner { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 18px; background: linear-gradient(var(--hue), var(--deep)); border-bottom: 2px solid var(--gold); }
 .banner h2 { font: 700 1.7rem/1 var(--serif); margin: 0; text-shadow: 0 1px 2px #000; } .banner p { margin: 0; font-size: .84rem; text-align: right; }
 .champs { list-style: none; margin: 0; padding: 16px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: linear-gradient(var(--deep), transparent); }
-.champs li { text-align: center; padding: 14px 8px 12px; background: var(--slab2); border: 1px solid var(--edge); border-radius: 3px; min-width: 0; }
-.champs li:first-child { grid-column: 1 / -1; border-color: var(--gold); display: flex; align-items: center; justify-content: center; gap: 22px; text-align: left; }
-.champs svg { width: 58px; height: 66px; } .champs li:first-child svg { width: 104px; height: 118px; flex: none; }
-.champs .title-of { color: var(--pale); font-size: .86rem; } .champs .nm { font: 700 1.2rem/1.2 var(--serif); overflow-wrap: anywhere; } .champs li:first-child .nm { font-size: 2rem; }
-.champs .is { color: var(--dim); font-size: .82rem; } .champs .k { font-size: .86rem; margin-top: 3px; } .champs .k b { font: 700 1.15rem var(--serif); color: var(--gold); } .champs li:first-child .k b { font-size: 1.6rem; }
+.champs > li { text-align: center; padding: 14px 8px 12px; background: var(--slab2); border: 1px solid var(--edge); border-radius: 3px; min-width: 0; }
+.champs > li:first-child { flex-wrap: wrap; grid-column: 1 / -1; border-color: var(--gold); display: flex; align-items: center; justify-content: center; gap: 22px; text-align: left; }
+.champs > li > svg { width: 58px; height: 66px; } .champs > li:first-child > svg { width: 104px; height: 118px; flex: none; }
+.champs .title-of { color: var(--pale); font-size: .86rem; } .champs .nm { display: block; font: 700 1.2rem/1.2 var(--serif); overflow-wrap: anywhere; } .champs > li:first-child .nm { font-size: 2rem; }
+.champs .is { color: var(--dim); font-size: .82rem; } .champs .k { font-size: .86rem; margin-top: 3px; } .champs .k b { font: 700 1.15rem var(--serif); color: var(--gold); } .champs > li:first-child .k b { font-size: 1.6rem; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th { text-align: left; font-weight: 500; font-size: .78rem; color: var(--dim); padding: 8px 8px; border-bottom: 1px solid var(--edge); }
 td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; } th:first-child, td:first-child { padding-left: 16px; } th:last-child, td:last-child { padding-right: 16px; }
 .n { text-align: right; } td.k { font-weight: 650; color: var(--gold); } tbody tr:hover { background: var(--slab2); }
 td.place { color: var(--dim); width: 1%; } td.in { width: 1%; padding-right: 2px; } td.in svg { display: block; width: 26px; height: 30px; }
-td .nm { font: 700 1.02rem/1.2 var(--serif); } td .title-of { display: block; font-size: .78rem; color: var(--pale); line-height: 1.25; } td .is { display: none; }
+td .nm { font: 700 1.02rem/1.2 var(--serif); } td .title-of { display: block; font-size: .78rem; color: var(--pale); line-height: 1.25; } .hall td .is { display: none; }
 .more { display: block; width: 100%; padding: 12px; border: 0; background: none; color: var(--gold); font: inherit; cursor: pointer; } .more:hover { background: var(--slab2); }
 .none { padding: 26px 18px; text-align: center; color: var(--dim); }
 .ladder { margin: 44px auto 0; max-width: 860px; } .ladder h2 { font: 700 1.6rem var(--serif); color: var(--gold); margin: 0 0 6px; } .ladder p { color: var(--dim); max-width: 75ch; }
@@ -48,5 +56,6 @@ footer { width: min(1240px, 100% - 32px); margin: 40px auto 28px; padding-top: 1
   main, footer { width: calc(100% - 20px); } .top { padding: 6px 12px; } .title { padding: 22px 0 16px; } .tools { gap: 10px; padding: 12px 10px; } .field { width: 100%; justify-content: space-between; } #find, #bracket { width: 70%; }
   fieldset { width: 100%; } fieldset label { flex: 1; text-align: center; }
   #ranks td { white-space: normal; padding-left: 6px; padding-right: 6px; line-height: 1.25; font-size: .86rem; } #ranks svg { display: block; margin-bottom: 3px; }
-  .c-race, .c-class, .c-level { display: none; } td .is { display: block; font-size: .78rem; color: var(--dim); } .champs li:first-child { gap: 14px; } .champs li:first-child svg { width: 84px; height: 96px; } .champs li:first-child .nm { font-size: 1.6rem; }
+  .c-race, .c-class, .c-level, .c-kills { display: none; } .hall td .is { display: block; font-size: .78rem; color: var(--dim); } .champs > li:first-child { flex-wrap: wrap; gap: 14px; } .champs > li:first-child > svg { width: 84px; height: 96px; } .champs > li:first-child .nm { font-size: 1.6rem; }
 }
+#periods { min-width: 640px; }
