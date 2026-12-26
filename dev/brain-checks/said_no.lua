@@ -49,6 +49,11 @@ fresh(0.7)
 expect(quest.target(obs({ wolf("A", 20) })) ~= nil, "nerve 0.7: takes a lone one")
 quest.fought(obs(), false, 2)
 expect(quest.target(obs({ wolf("A", 20) })) == nil and memory.quest.no.losses == 1 and memory.quest.no.gene == 0, "after a lost fight: refused, by its losses", select(2, lines()))
+expect(memory.quest.no.gene == 0, "it would have dared this one as it was born")
+quest.target(obs({ wolf("H", 20, 2) }))
+expect(memory.quest.no.gene == 1 and memory.quest.no.losses == 1, "one a level higher it would have refused as born too: its gene, lost fight or not", memory.quest.no.gene)
+fresh(0.7)
+expect(quest.target(obs({ wolf("A", 20), wolf("H", -40, 2) })) ~= nil and memory.quest.no == nil, "passed over for another: no refusal")
 
 -- And in its record.
 kept = { born = { guid = "00000000000008ff", generation = 1, parents = { { guid = "a" }, { guid = "b" } }, genes = { nerve = 0.4 } } }

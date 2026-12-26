@@ -893,10 +893,10 @@ end
 
 -- An heir passes over a creature it would have taken on with a nerve of 1: kept apart, so
 -- that a life that refuses its fights shows whether it was born so or a rule of ours holds
--- it (the owner, 26 Dec: let genes decide). Losses only ever lower a nerve above 0.65
--- (M.fought), so whoever stands no lower than it was born refuses by its gene. Each
--- creature is counted once; one line for each kind of it at each level.
-local function said_no(obs, unit, load, can)
+-- it (the owner, 26 Dec: let genes decide). By its gene, when it would have refused with
+-- the nerve it was born with too; else by its lost fights. Each creature is counted once;
+-- one line for each kind of it at each level.
+local function said_no(obs, unit, load, can, usual)
   local own = memory.genes and memory.genes.nerve
   if not own then return end
   local q = store()
@@ -904,13 +904,13 @@ local function said_no(obs, unit, load, can)
   q.no = no
   if no.seen[unit.guid] then return end
   no.seen[unit.guid] = true
-  local why = nerve(obs) >= own and "gene" or "losses"
+  local why = load > usual * own and "gene" or "losses"
   no[why] = no[why] + 1
   local key = obs.level .. ":" .. unit.entry .. ":" .. why
   if no.told[key] then return end
   no.told[key] = true
   wb.log(string.format("passes over %s (%d): %.2f is more than the %.2f it dares, by %s (nerve %.2f, born with %.2f; with 1 it would dare %.2f)", unit.name or unit.entry, unit.level, load, can,
-    why == "gene" and "its gene" or "its lost fights", nerve(obs), own, can / nerve(obs)))
+    why == "gene" and "its gene" or "its lost fights", nerve(obs), own, usual))
 end
 
 -- A place where we died twice at this level (see M.fell).
@@ -964,7 +964,7 @@ M.deadly = deadly
 -- The creature to pull: near, and with as few others beside it as possible.
 -- Company we could not survive rules it out: there are others elsewhere.
 local function choose(obs, kinds, room)
-  local best, least
+  local best, least, no
   local can, usual = strength(obs)
   for _, unit in ipairs(obs.units) do
     if unit.distance < 45 and kinds[unit.entry] and M.fair(obs, unit) and not deadly(obs, unit) then
@@ -986,9 +986,11 @@ local function choose(obs, kinds, room)
         end
       end
       if load <= can and (not best or score < least) then best, least = unit, score end
-      if load > can and load <= usual then said_no(obs, unit, load, can) end
+      if load > can and load <= usual then no = no or {} no[#no + 1] = { unit, load } end
     end
   end
+  -- Passed over for another is no refusal: only when it takes none of them.
+  for _, one in ipairs(not best and no or {}) do said_no(obs, one[1], one[2], can, usual) end
   return best
 end
 
