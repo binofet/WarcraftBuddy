@@ -116,7 +116,9 @@ local function spin_of(spell)
         if ok2 and type(t) == "table" and type(t.radius) == "number" and t.radius >= 3 and t.radius <= 15 and type(t.effects) == "table" then
           for j = 1, 3 do
             local e = t.effects[j]
-            if e == 2 or e == 17 or e == 31 or e == 58 or e == 121 then found = { reach = t.radius, name = f.name or t.name } end   -- damage, by spell or by weapon
+            if e == 2 or e == 9 or e == 17 or e == 31 or e == 58 or e == 121 then   -- 9: it drinks what it takes (Foul Spores, 31697)
+              found = { reach = t.radius, name = f.name or t.name, lasts = type(f.duration) == "number" and f.duration > 0,
+                        holds = f.auras[1] == 26 or f.auras[2] == 26 or f.auras[3] == 26 } end   -- damage, by spell or by weapon
           end
         end
       end
@@ -146,6 +148,17 @@ function M.spinning(obs, foes)
     end
   end
   return from, fact
+end
+
+-- One that such an aura of its own holds in its place (aura 26, a root) for the
+-- aura's own time.
+function M.held(obs, foes)
+  for _, u in ipairs(foes or {}) do
+    for _, a in ipairs(auras_of(u)) do
+      local s = type(a) == "table" and type(a.spell) == "number" and spin_of(a.spell)
+      if s and s.lasts and s.holds then return u end
+    end
+  end
 end
 
 -- A cloud left on the ground: a creature nobody can select, no player and
