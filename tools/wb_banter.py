@@ -188,6 +188,7 @@ def named(text, name):
     return any(re.search(r'\b%s' % re.escape(w), text.lower()) for w in parts or [name.lower()])
 
 
+COUNTED = re.compile(r'(fight|pull|enem|mob|foe|boss|death|kill|wipe|second|minute|hour|level|time|down|dead|left|more|still|standing|bodi|corpse|people|member|drop|roll|adds?$|murloc|crab|gnome|trogg|miner|pack|dungeon|run|with|from|until|between|ahead)')
 ORDINAL = {w: i + 3 for i, w in enumerate('third fourth fifth sixth seventh eighth ninth tenth'.split())}
 
 
@@ -240,9 +241,16 @@ def invented(text, facts, spells, loot, names=(), sexes=None):
         if v is not None and toks[i] != 'one':       # "that one", "no one": not a count
             if 20 <= v < 100 and i + 1 < len(toks) and NUMBER.get(toks[i + 1], 99) < 10:
                 v, i = v + NUMBER[toks[i + 1]], i + 1
-            if str(v) not in given:
+            # "Two accomplishments, Bonzin": a small number in words, of nothing the game counts, is talk.
+            if str(v) not in given and not (v <= 3 and i + 1 < len(toks) and len(toks[i + 1]) > 3 and not COUNTED.match(toks[i + 1])):
                 return 'a number not given (%d)' % v
         i += 1
+    m = re.search(r'Of the \d+ bosses .*?, (none|\d+)\b.*?(?:Still alive, (\d+)|None is left)', facts)
+    if m:                                            # "three down and three to go", with two down: each number was given, and the claim is false
+        for n, what in re.findall(r"\b(\d+|[a-z]+) (?:bosses )?(?:are )?(?:still )?(down|left|to go)\b", text.lower()):
+            v = int(n) if n.isdigit() else NUMBER.get(n)
+            if v is not None and v != int((0 if m[1] == 'none' else m[1]) if what == 'down' else m[2] or 0):
+                return 'not so many %s (%d)' % (what, v)
     for m in re.finditer(r"\b(?:my|your|his|her|their|our|[a-z]+'s) (?:[a-z]+ )?(%s)s?\b" % KINDS, text.lower()):   # "my raptor": the tool does not know what the pet is
         if m[1] not in facts.lower():
             return 'a pet\'s kind not given (%s)' % m[1]
@@ -610,8 +618,6 @@ class Party:
             self.count_dead(e, None)
         if kind in ('fight_over', 'close', 'wipe') and self.fight:
             self.fight.update(over=now, tank=who, size=max(self.fight['size'], e.get('most') or 0), seconds=None if e.get('seconds') is None else e['seconds'] + self.fight.get('before', 0), hp=e.get('hp'))   # in place: events of this fight hold it
-            if self.fights and 'before' in self.fight:   # the one before went on: one fight
-                self.fights.pop()
             self.fights = [f for f in self.fights if now - f['over'] < 900] + [self.fight]
             self.fought, self.fight = self.fight, None
             if kind != 'wipe' and self.pulling and now - self.pulling['at'] < 300:
@@ -731,8 +737,9 @@ class Party:
                 foes += [f['first']] if f['first'] not in foes and not f['first'].isdigit() else []
                 died += [n for n in f['deaths'] if n not in died]
             drank = sorted({w for t, w in self.dries if t >= since[0]['over']})
-            made['stretch'] = 'In the last %d minutes the party fought %d fights, %s. %s%s%s.%s' % (
-                max(1, round((now - since[0]['over'] + (since[0].get('seconds') or 0)) / 60)), len(since),
+            ago = round((now - since[0]['over'] + (since[0].get('seconds') or 0)) / 60)
+            made['stretch'] = '%s the party fought %d fights, %s. %s%s%s.%s' % (
+                'In the last %d minutes' % ago if ago >= 3 else 'Just now', len(since),   # "one minute" was 79 seconds
                 'against one enemy at a time' if most == 1 else 'none against more than %d enemies at once' % most,
                 'Met in them: %s. ' % listed(foes[:5]) if foes else '',
                 'The tank %s ended every one of them %s. ' % (since[-1].get('tank') or '', 'at nearly full health' if worst >= 0.97 else 'lightly hurt or better' if worst >= 0.8 else
@@ -743,7 +750,7 @@ class Party:
         if m and int(m[1]) == here[0]:               # inside it, and its beginning seen
             down, left = [b for b in here[1] if b in self.run['down']], [b for b in here[1] if b not in self.run['down']]
             made['road'] = 'Of the %d bosses the party goes for in this dungeon, %s. %s.' % (
-                len(here[1]), 'down so far: %s' % listed(down) if down else 'none is down yet',
+                len(here[1]), '%d down so far: %s' % (len(down), listed(down)) if down else 'none is down yet',
                 'Still alive, %d, in the order of the way: %s' % (len(left), listed(left)) if left else 'None is left')
         kind = min(made, key=lambda k: (self.talked.get(k, 0), TALK.index(k)))
         self.talked[kind] = now
@@ -868,6 +875,8 @@ class Party:
         facts = ' '.join(self.told(name, e)) + ' ' + self.persona(name)   # what it has lived is given too: "six deaths" from the ledger
         text, emote = clean(raw, name, self.cfg.get('max_line_chars', 110), facts)
         why = text and invented(text, facts, self.book_of(name), 'Loot rolled on' in facts or e['kind'] in ('need', 'roll_won'), self.names, self.sexes())
+        if not text:
+            log(self.tag, '%s [%s]: silent%s' % (name, e['kind'], '' if re.match(r'\W*SILENT\W*$', raw or '', re.I) else ', the answer was not sayable: ' + re.sub(r'\s+', ' ', raw or '(empty)')[:160]))
         if not why and text and (themes(text) - {OWN_THEME.get(e['kind'])}) & self.prev:
             why = 'the last exchange\'s subject again'
         if not why and text and LOW_MANA.search(text) and OWN_THEME.get(e['kind']) != 'mana' \

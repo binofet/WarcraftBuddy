@@ -629,6 +629,11 @@ expect(B.invented('Not a scratch on me, Heala', HURT, [], False, NAMES) and B.in
 expect(B.invented('Barely scratched, Tanka', HURT, [], False, NAMES) is None and B.invented('Not a scratch on me', HURT.replace('lightly hurt', 'at nearly full health'), [], False, NAMES) is None, 'barely scratched may stand')
 expect(all(B.LOW_MANA.search(x) for x in ('I am out of mana', 'My mana is low again', 'Need mana', 'oom')) and not any(B.LOW_MANA.search(x) for x in ('Plenty of mana for all of them', 'My mana thanks you')), 'only a claim of low mana is one')
 
+ROAD = 'Of the 5 bosses the party goes for in this dungeon, 2 down so far: Ghamoo-ra and Lady Sarevess. Still alive, 3, in the order of the way: Gelihast, Lorgus Jett and Twilight Lord Kelris.'
+expect(B.invented('Two bosses down and three to go', ROAD, [], False, NAMES) is None and B.invented('Two down, three left. Good', ROAD, [], False, NAMES) is None, 'bosses down and to go, counted right')
+expect(B.invented('Three down and three to go', ROAD, [], False, NAMES) and B.invented('Two bosses left', ROAD, [], False, NAMES), 'and counted wrong')
+expect(B.invented('Pretty and still here, two accomplishments, Heala', 'Nothing.', [], False, NAMES) is None and B.invented('Two fights, Heala', 'Nothing.', [], False, NAMES), 'two of nothing the game counts is talk')
+
 # 20. When nothing has happened for a while: the last fights together, the bosses still to come, or nothing much.
 LIST = B.bosses_of(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'examples', 'brains', 'dungeon', 'instances.lua'))
 expect(LIST['bfd'][0] == 48 and LIST['bfd'][1][0] == 'Ghamoo-ra' and len(LIST['bfd'][1]) == 5 and LIST['rfc'][1][0] == 'Oggleflint', 'the policies\' own list of bosses is read', LIST.get('bfd'))
@@ -656,7 +661,7 @@ p.tick(1100); p.tick(1200)
 expect(not p.asked, 'four small fights and three minutes: nothing said', [a[1] for a in p.asked])
 p.tick(1310)
 t = p.asked[0][3][1]['content'] if p.asked else ''
-expect(p.asked and p.asked[0][1] == 'stretch' and '4 fights' in t and 'no more than' not in t and 'none against more than 2 enemies at once' in t and 'Lady Sarevess' in t and 'Murk Crab' in t and 'Nobody died in them' in t
+expect(p.asked and p.asked[0][1] == 'stretch' and '4 fights' in t and 'In the last' in t and 'no more than' not in t and 'none against more than 2 enemies at once' in t and 'Lady Sarevess' in t and 'Murk Crab' in t and 'Nobody died in them' in t
        and 'lightly hurt or better' in t, 'five quiet minutes: the stretch of fights, with what the log holds of it', t)
 expect('but those the facts tell of' in p.asked[0][3][0]['content'], 'and those fights may be spoken of')
 n = len(p.asked)
@@ -673,7 +678,7 @@ write(p, ev('Tanka: lua: DG 5.0 run 1 start bfd'), 'Tanka: lua: DG 9.0 boss down
 p.tick(1010); n = len(p.asked)
 p.tick(1400)
 t = ' '.join(a[3][1]['content'] for a in p.asked[n:])
-expect('down so far: Ghamoo-ra' in t and 'order of the way: Lady Sarevess' in t, 'a boss that fell is told as down', t)
+expect('1 down so far: Ghamoo-ra' in t and 'order of the way: Lady Sarevess' in t, 'a boss that fell is told as down', t)
 p = quiet_party(place='0'); p.tick(1000)
 write(p, ev('Tanka: lua: DG 5.0 run 1 start bfd')); p.tick(1010); p.tick(1400)
 expect([a[1] for a in p.asked][:1] == ['idle'], 'outside the dungeon nothing is said of its bosses', [a[1] for a in p.asked])
