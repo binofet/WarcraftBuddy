@@ -185,6 +185,16 @@ function M.aboard(obs)
   return true
 end
 
+-- Standing still for a lift: at its landing till it comes, or while the ways are
+-- worked out. No sign of being stuck: hunting grounds were given up every two
+-- seconds at the landing, and givers up there said to be out of reach (25 Dec).
+function M.waits(obs)
+  local s = store()
+  local r = type(s.ride) == "table" and s.ride or nil
+  local function now(t) return type(t) == "number" and obs.tick >= t and obs.tick - t <= 4 end
+  return now(s.thinking) or (r ~= nil and r.stood ~= nil and now(r.seen))
+end
+
 -- For travel.to: "going" while a lift is our way, else nil. `walk` is its own.
 function M.to(obs, place, within, walk)
   if not (wb.transports and wb.board and wb.alight and wb.riding and wb.path and wb.path_from) or not place.z or obs.dead or obs.ghost or
@@ -251,7 +261,7 @@ function M.to(obs, place, within, walk)
   end
   if obs.in_combat then return nil end
   local e, length = weigh(obs, s, place)
-  if e == "planning" then return "going" end
+  if e == "planning" then s.thinking = obs.tick return "going" end
   if e == "stuck" then return "stuck" end
   if not e then return nil end
   local row, foot = M.LIFTS[e.i], s.look.foot                -- (foot: the way on foot)

@@ -557,7 +557,7 @@ local function talk_to(obs, unit)
     -- (Dunfay stood 40% of a window under Ebru and Nalpak at the Wailing Caverns).
     local pin = q.talk_pin
     -- Only while we ask for it: after a fight or a meal between, it begins anew.
-    if walked ~= "going" or obs.moving or not pin or pin.guid ~= unit.guid or obs.tick - (pin.seen or 0) > 4 then
+    if walked ~= "going" or obs.moving or include("lifts").waits(obs) or not pin or pin.guid ~= unit.guid or obs.tick - (pin.seen or 0) > 4 then
       q.talk_pin = { guid = unit.guid, tick = obs.tick, seen = obs.tick }
     elseif obs.tick - pin.tick > 60 then
       wb.log("cannot reach " .. (unit.name or "a quest giver") .. " to talk: later")
@@ -971,7 +971,7 @@ function M.explore(obs, go, anchor, limit, once)
     end
     -- "Going" without a step for two seconds: no way there from here (Duntok,
     -- 27, stood two minutes on a ledge by Sun Rock searching for quest 1221).
-    goal.still = state == "going" and not obs.moving and (goal.still or 0) + 1 or 0
+    goal.still = state == "going" and not obs.moving and not include("lifts").waits(obs) and (goal.still or 0) + 1 or 0
     if goal.still > 8 then state = "stuck" end
     if state == "going" then return true end
     if state == "stuck" then q.cells[key] = obs.tick end
@@ -1943,7 +1943,7 @@ local function round(obs, go)
   -- A minute without moving two yards while the way says "going": pressed
   -- against something (Elnzin, six minutes at Sentinel Hill's tower). Give it up.
   local pin = q.pin
-  if state ~= "going" or not pin or pin.key ~= goal.key or math.abs(obs.x - pin.x) + math.abs(obs.y - pin.y) > 2 then
+  if state ~= "going" or not pin or pin.key ~= goal.key or include("lifts").waits(obs) or math.abs(obs.x - pin.x) + math.abs(obs.y - pin.y) > 2 then
     q.pin = { key = goal.key, x = obs.x, y = obs.y, tick = obs.tick }
   elseif obs.tick - pin.tick > 240 then
     wb.log(string.format("no step towards quest %d for a minute at %.0f %.0f", goal.quest, obs.x, obs.y))
@@ -2474,7 +2474,7 @@ local function offered(obs, go)
   local state = go(obs, q.givers[best], 6)
   -- "Going" without a step for fifteen seconds: out of reach (Dunfay, Ebru's ledge).
   local pin = q.offer_pin
-  if state ~= "going" or obs.moving or not pin or pin.entry ~= best or obs.tick - (pin.seen or 0) > 4 then
+  if state ~= "going" or obs.moving or include("lifts").waits(obs) or not pin or pin.entry ~= best or obs.tick - (pin.seen or 0) > 4 then
     q.offer_pin = { entry = best, tick = obs.tick, seen = obs.tick }
   elseif obs.tick - pin.tick > 60 then
     wb.log("cannot reach " .. (q.givers[best].name or "a quest giver") .. " for its quests: later")
@@ -2597,7 +2597,7 @@ function M.graze(obs, go, easy)
     state = "far"
   end
   -- "Going" without a step for two seconds: there is no getting there from here.
-  goal.still = state == "going" and not obs.moving and (goal.still or 0) + 1 or 0
+  goal.still = state == "going" and not obs.moving and not include("lifts").waits(obs) and (goal.still or 0) + 1 or 0
   if goal.still > 8 then state = "far" end
   if state == "going" and obs.tick - goal.since < 1200 then return true end
   if state == "crowd" or state == "far" then wb.stop() end
