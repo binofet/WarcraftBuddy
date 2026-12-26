@@ -22,7 +22,8 @@ local bad = 0
 local function A(id, left, harmful) return { spell = id, remaining = left or 8, harmful = harmful ~= false, stacks = 1 } end
 local function B(id, left) return A(id, left, false) end
 local function T(title, s, want)
-  inc, memory, log, said = {}, {}, {}, {}
+  inc, log, said = {}, {}, {}
+  if not s.keep then memory = {} end
   names, unknown, on = SPELLS[s.class or 5], s.unknown, s.on or {}
   on.me = on.me or {}
   for i, n in ipairs(names) do      -- our own buffs are up
@@ -34,7 +35,7 @@ local function T(title, s, want)
   end
   local foe = { guid = "foe", hostile = true, is_player = true, health = 4000, max_health = 5000, distance = 15, x = 15, y = 0, z = 0, bearing = 0, target = "p1", entry = 0, level = 60, power_type = 0, class = 8 }
   units[#units + 1] = foe
-  local o = { guid = "me", class = s.class or 5, tick = 1000, time = 250, level = 60, map = 489, health = 5000, max_health = 5000, power = 5000, max_power = 5000, power_type = 0,
+  local o = { guid = "me", class = s.class or 5, tick = s.tick or 1000, time = 250, level = 60, map = 489, health = 5000, max_health = 5000, power = 5000, max_power = 5000, power_type = 0,
     base_mana = 1000, x = 0, y = 0, z = 0, facing = 0, moving = false, in_combat = true, move_remaining = 0, units = units, auras = {}, items = {}, presses = {}, free_slots = 5 }
   local cls = include("class")
   if s.fight then cls.fight(o, foe) else cls.support(o) end
@@ -64,5 +65,10 @@ T("shaman: a heal over time", { class = 7, fight = true, on = { foe = { B(204) }
 T("shaman: Hand of Protection", { class = 7, fight = true, on = { foe = { B(205) } } }, has("Purge foe"))
 T("shaman: only Arcane Intellect", { class = 7, fight = true, on = { foe = { B(202) } } }, no("Purge"))
 T("shaman: Divine Shield", { class = 7, fight = true, on = { foe = { B(203), B(201) } } }, no("Purge"))
+T("shaman: a heal over time, twelve seconds left", { class = 7, fight = true, on = { foe = { B(204, 12) } } }, has("Purge foe"))
+T("the same one two seconds later: not again", { class = 7, fight = true, keep = true, tick = 1008, on = { foe = { B(204, 10) } } }, no("Purge"))
+T("put up anew: again", { class = 7, fight = true, keep = true, tick = 1016, on = { foe = { B(204, 15) } } }, has("Purge foe"))
+T("another shelter beside it: that one", { class = 7, fight = true, keep = true, tick = 1024, on = { foe = { B(204, 13), B(201, 20) } } }, has("Purge foe"))
+T("both pressed at: neither again", { class = 7, fight = true, keep = true, tick = 1032, on = { foe = { B(204, 11), B(201, 18) } } }, no("Purge"))
 T("shaman: nothing on the enemy", { class = 7, fight = true }, no("Purge"))
 if bad > 0 then error("failed: " .. bad .. " wrong") end
