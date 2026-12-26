@@ -110,4 +110,19 @@ for _, phase in ipairs({ "pull", "ready" }) do
     anchor = { x = -812, y = -102, z = -31.4 } } end })
   if phase == "pull" then expect(#swims == 0, "the others stay dry", #swims) else expect(#swims > 0, "another time they swim after him, as before", #swims) end
 end
+-- And the leader tells them while it swims (silent, they kept "ready" and followed it in).
+local heard, quiet, worst = {}, 0, 0
+run({ name = "Ragdan", ticks = 200, each = function(_, at)
+  local word
+  for _, m in ipairs(told) do word = string.match(m, "^ragmir (st .*)") or word end
+  told = {}
+  if at.y > -112 then return end
+  quiet = word and 0 or quiet + 1
+  worst = math.max(worst, quiet)
+  if word then heard[#heard + 1] = word end
+end })
+local right = #heard > 0
+for _, w in ipairs(heard) do if not string.find(w, "^st pull 48 .* %-812.0 %-102.0 %-31.4 none") then right = w end end
+expect(right == true, "the tank in the water: the others hear pull, and the shelf to stand on", tostring(right))
+expect(worst < 24, "and never six seconds without a word", worst)
 if bad > 0 then error("failed: " .. bad) end

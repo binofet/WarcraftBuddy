@@ -9097,6 +9097,10 @@ function decide(obs)
   -- breath, the way and the fight, till it is up again (lure.lua).
   if leading and party and here and type(memory.lure) == "table" and
      include("lure").swim(obs, here, field.engaged(obs, field.ours(obs)), lure_use) then
+    -- The others hear it: silent here, "ready" was the last they had, and all
+    -- four swam in after the tank (dg4a, Blackfathom, 2026-12-26 14:02:01; two
+    -- had drowned in there at 14:00).
+    broadcast(obs)
     hello(obs)
     return
   end
