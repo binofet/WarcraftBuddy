@@ -74,6 +74,16 @@ function M.watch(obs, foes, sleeper, say)
   memory.los_still = { time = obs.time, at = next_at }
 end
 
+-- One that stands off and shoots, for some seconds now, and that those of us
+-- with range can reach from here.
+function M.standing(obs, foes)
+  local still = type(memory.los_still) == "table" and type(memory.los_still.at) == "table" and memory.los_still.at or {}
+  for _, u in ipairs(foes or {}) do
+    if M.known(u) and type(still[u.guid]) == "number" and obs.time - still[u.guid] >= 2 and not u.dead and (u.distance or 99) <= 30 and
+       (not wb.sight or type(u.x) ~= "number" or wb.sight(obs.x, obs.y, obs.z, u.x, u.y, u.z or obs.z) ~= false) then return u end
+  end
+end
+
 -- Along the way we came, 12 to 60 yards back: a place none of the pack sees,
 -- and seen from no further than sixteen yards on the way to it. Of twelve
 -- places asked, the first such.
