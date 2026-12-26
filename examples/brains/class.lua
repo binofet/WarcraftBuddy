@@ -2771,6 +2771,7 @@ function M.lay_stone(o, guid)
   for _, p in ipairs(o.presses or {}) do
     if lays[p.spell] and p.stage == "launched" and p.id ~= memory.stone_seen then
       memory.stone_seen, memory.stone_laid = p.id, o.tick - math.floor((p.age or 0) * 4)
+      wb.log("soulstone: laid, it holds fifteen minutes")      -- 900 s: SpellDuration.dbc 347; Ourmir's showed 894.6 s, 26 Dec
       break
     end
   end
@@ -2806,6 +2807,11 @@ function M.lay_stone(o, guid)
   if body.distance > reach - 0.5 then return false, "far", body.distance end
   if c.sees({ guid = guid }) == false then return false, "unseen" end
   local r = memory.shy[spell]
+  -- One just made: until the server has described it, the client sends the
+  -- press without its spell. (Degvar, 26 Dec 08:11:39: pressed as the making
+  -- ended, no cast came of it; pressed again two seconds later, it did.)
+  local kind = M.item(stone.entry)
+  if not (kind and (kind.use_spell or 0) ~= 0) then return false, "busy" end
   if c.waiting or not c.free or (r and o.tick >= r.at and o.tick - r.at < r.wait) then return false, "busy" end
   if o.moving or (o.move_remaining or 0) > 0.5 then
     wb.stop()
@@ -2817,7 +2823,7 @@ function M.lay_stone(o, guid)
   memory.pressed_before, memory.pressed = memory.pressed, o.tick
   c.waiting = true
   wb.use_item(stone.guid, guid)
-  wb.log(string.format("soulstone: laid on %s, %.0f yards", tostring(body.name or guid), body.distance))
+  wb.log(string.format("soulstone: pressed on %s, %.0f yards", tostring(body.name or guid), body.distance))
   return true
 end
 

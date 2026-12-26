@@ -10,7 +10,7 @@ wb = setmetatable({ spell_count = function() return 1 end,
   spellbook = function() return s.unknown and {} or { { id = MAKE, name = "Create Soulstone", level = 60 } } end,
   spell = function(i) return FACT[i] end, cooldown = function() return 0 end, mounted = function() return s.mounted or false end, channeling = function() return nil end,
   sight = function() return s.sight ~= false end, auras = function(g) return g == "heal" and s.has and { { spell = LAY, remaining = 1200, harmful = false } } or {} end,
-  items = function() return s.bag end,
+  items = function() return s.bag end, item = function() return not s.new and { name = "Major Soulstone", use_spell = LAY, sell_price = 0 } or { name = "Major Soulstone" } end,
   roster = function() return { in_group = true, raid = true, subgroup = 1, members = { { guid = "heal", name = "Healer", in_view = true, online = true, distance = s.far or 10, dead = s.dead or false, x = 10, y = 0, z = 0 } } } end,
   cast = function(i) log[#log + 1] = "cast " .. i end, use_item = function(g, t) log[#log + 1] = "use " .. g .. " on " .. tostring(t) end, stop = function() log[#log + 1] = "stop" end,
   log = function() end, uses = function() return {} end, group = function() return {} end }, { __index = function() return function() end end })
@@ -32,6 +32,7 @@ local function T(title, case, want_ok, want_why, want_did, keep)
   print((good and "ok   " or "WRONG") .. " " .. title .. " -> " .. tostring(ok) .. " " .. tostring(why) .. " [" .. did .. "]")
 end
 T("a stone held, the healer near", {}, true, nil, "use stone on heal")
+T("just made, not described yet: not pressed", { new = true }, false, "busy", "")
 T("none held: made first", { bag = SHARDS }, true, nil, "cast " .. MAKE)
 T("no stone and no shard", { bag = {} }, false, "no shard", "")
 T("no stone, not learned", { bag = SHARDS, unknown = true }, false, "unknown", "")
