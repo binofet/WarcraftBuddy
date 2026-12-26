@@ -149,14 +149,10 @@ local function level()
   return nil, 0
 end
 
--- The spell of the highest rank: a later one takes the place of the one before.
-local spell, spells = nil, -1
+-- The spell of the rank we have. Read at every cast: a new rank takes the place of the old one, so the number of
+-- spells known stays the same, and the server does not answer a cast of the old one.
 local function fishing_spell()
-  if wb.spell_count() ~= spells then
-    spells, spell = wb.spell_count(), nil
-    for _, sp in ipairs(wb.spellbook() or {}) do if sp.name == "Fishing" and not sp.passive then spell = sp.id end end
-  end
-  return spell
+  for _, sp in ipairs(wb.spellbook() or {}) do if sp.name == "Fishing" and not sp.passive then return sp.id end end
 end
 
 local function is_pole(item)

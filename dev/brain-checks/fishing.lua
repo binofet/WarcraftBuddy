@@ -32,7 +32,7 @@ local function world(o)
     item = function(e) return e == POLE and { class = 2, subclass = 20 } or e == 6291 and { class = 7, subclass = 8 } or { class = 2, subclass = 10 } end,
     skills = function() return w.skill and { { id = 356, value = w.skill, max = w.max } } or {} end,
     spell_count = function() return w.skill and 2 or 1 end,
-    spellbook = function() return w.skill and { { id = 7620, name = "Fishing" }, { id = 7738, name = "Fishing Poles" } } or {} end,
+    spellbook = function() return w.skill and { { id = w.rank or 7620, name = "Fishing" }, { id = 7738, name = "Fishing Poles" } } or {} end,
     creature = function(e) return { subname = e == TEACHER and "Fishing Trainer" or e == SELLER and "Fishing Supplies" or "Tailoring Trainer" } end,
     services = function() return { { entry = 77, x = -90, y = 0, z = 3, distance = 10 }, { entry = TEACHER, x = 0, y = 0, z = 3, distance = 100 } } end,
     sellers = function() return { { entry = SELLER, x = 2, y = 0, z = 3, distance = 102 } } end,
@@ -56,7 +56,7 @@ local function world(o)
     cast = function(id)
       w.casts = w.casts + 1
       local ahead = w.x + math.cos(w.facing) * 15
-      if id == 7620 and find("pole") and find("pole").worn and ahead > 20 and not w.refuse then w.line = { guid = "f" .. w.casts, at = w.tick } end
+      if id == (w.rank or 7620) and find("pole") and find("pole").worn and ahead > 20 and not w.refuse then w.line = { guid = "f" .. w.casts, at = w.tick } end
     end,
     bobber = function() if w.line then return { guid = w.line.guid, x = w.x + 15, y = 0, z = 1.5, bite = w.tick - w.line.at >= w.bite_at, bite_ago = 0.1 } end end,
     use_object = function(g)
@@ -216,12 +216,14 @@ wb.watched = nil
 run(1500)
 expect(not w.took and find("staff").worn, "a client that cannot tell: over with the hour", log())
 -- The next rank, from the teacher of whom the client still has the list of the first lesson.
-angler({ x = 5, skill = 75, camera = 1 })
+angler({ x = 5, skill = 73, camera = 1 })                              -- two fish with the old rank first
 w.shown = { npc = "t", spells = { { spell = 7734, name = "Journeyman Fishing", state = "unavailable", cost = 500 } } }
 wb.trainer = function() w.reply = w.tick + 3 end
-wb.learn = function(id) if id == 7734 then w.max = 150 end end
-run(400, function() if w.reply and w.tick >= w.reply then w.shown = { npc = "t", spells = { { spell = 7734, name = "Journeyman Fishing", state = "available", cost = 500 } } } end end)
+wb.learn = function(id) if id == 7734 then w.max, w.rank, w.before = 150, 7731, w.pulls end end          -- in the place of 7620: as many spells as before
+run(800, function() if w.reply and w.tick >= w.reply then w.shown = { npc = "t", spells = { { spell = 7734, name = "Journeyman Fishing", state = "available", cost = 500 } } } end end)
 expect(w.max == 150 and said("learning Journeyman Fishing"), "the next rank: the old list is not believed", log())
+run(400)
+expect(w.before and w.pulls > w.before + 3 and not said("no line in the water"), "and it fishes on with the new rank (Voktok, Drahil, 26 Dec)", log())
 -- The pole goes at once, whoever took it: not bought again and again (Merbel 60 times, Barmir 68, 26 Dec).
 world({ x = 5 })
 fishing.input("fish on")
