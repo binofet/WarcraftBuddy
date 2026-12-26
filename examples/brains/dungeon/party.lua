@@ -1739,6 +1739,11 @@ end
 -- stays unresolved (dgh SFK 2026-12-24 02:01: the Lupine Horror's Delusions
 -- appeared in the pile, and Shadowfang Ragetooth was learned).
 local function learn_caller(obs, joiner)
+  -- A mine laid is nobody called. (dg4a, Gnomeregan, 2026-12-25 21:23: "learned
+  -- caller: Dark Iron Agent: Dark Iron Land Mine cast Dark Iron Land Mine";
+  -- from then on the tank left his place for each Agent that hung back, 20
+  -- and 30 yards into the room, and the room came: wiped 21:47 and 00:04.)
+  if here and type(here.not_foes) == "table" and here.not_foes[joiner.entry] then return end
   if type(memory.joiners) ~= "table" then memory.joiners = {} end
   memory.joiners[joiner.guid] = true
   local by, how
