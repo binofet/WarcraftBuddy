@@ -1956,6 +1956,36 @@ do
   expect(went == "hatcher", "a tank stays with the Hatcher", went)
 end
 
+-- He is fought among the devices: a hidden rogue keeps one off by the raid and strikes nobody.
+do
+  follower("Hoxsyn", 4, { "Sinister Strike", "Disarm Trap", "Stealth" })
+  memory.instance = "bwl"
+  local spell = wb.spell
+  wb.spell = function(id) return id == 1784 and { id = id, name = "Stealth" } or spell(id) end
+  auras["0000000000000001"] = { { spell = 1784, name = "Stealth", stacks = 1 } }
+  local function by(tick, x, y, ready)
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 469 -7606 -1062 449 lord -7606 -1062 449 -7614 -1097 449 m1 none")
+    local u = foe(9, "m1", 900000, 12017)
+    u.guid, u.x, u.y, u.z, u.distance = "lord", -7610, -1066, 449, 15
+    decide(look(tick, 4, { map = 469, in_combat = true, x = x, y = y, z = 449, units = { u },
+      objects = { { guid = "dev", entry = 179784, ready = ready, distance = 3, x = -7620, y = -1076, z = 449 },
+                  { guid = "feet", entry = 179784, ready = true, distance = 9, x = -7610, y = -1061, z = 449 } } }))
+  end
+  did = {}
+  for tick = 1, 24 do by(tick, -7614, -1097, true) end
+  local m = done("move")
+  expect(m and math.abs(m[1] + 7620) < 1 and math.abs(m[2] + 1076) < 1, "a rogue goes to the device by the raid", m and m[1])
+  expect(not done("attack") and not done("cast", "Sinister Strike"), "and strikes nobody")
+  did = {}
+  for tick = 25, 34 do by(tick, -7620, -1078, true) end
+  expect(done("cast", "Disarm Trap") and done("cast", "Disarm Trap")[2] == "dev", "and switches it off in the fight")
+  did = {}
+  for tick = 35, 44 do by(tick, -7620, -1078, false) end
+  expect(not done("cast", "Disarm Trap") and not done("attack"), "off, he waits by it hidden")
+  auras["0000000000000001"], wb.spell = nil, spell
+end
+
 -- A device in the hall: the rogue goes to it and switches it off, though whelps are about.
 do
   follower("Hoxsyn", 4, { "Sinister Strike", "Disarm Trap", "Stealth" })
@@ -2003,7 +2033,12 @@ do
     end
     expect((gone > 0) == (phase == "walk"), "to the first device when the raid sets out, not before", phase .. " " .. gone)
   end
-  -- The one beside Broodlord is let be while he sleeps, and switched off once he fights.
+  -- The one beside Broodlord is let be while he sleeps, and switched off once he fights
+  -- (by those who keep none of the three by the raid).
+  local lord
+  for _, st in ipairs(include("data").instances.bwl.stops) do if st.boss == 12017 then lord = st end end
+  local quiet = lord.quiet
+  lord.quiet = nil
   for _, awake in ipairs({ false, true }) do
     gone = 0
     for tick = 33, 40 do
@@ -2015,6 +2050,7 @@ do
     end
     expect((gone > 0) == awake, "the device beside him only once he fights", tostring(awake) .. " " .. gone)
   end
+  lord.quiet = quiet
   auras["0000000000000001"], wb.spell = nil, spell
   rawset(wb, "approach", approach)
 end
@@ -3349,6 +3385,56 @@ for _, awake in ipairs({ false, true, "close", "foe" }) do
   if awake == "foe" then   -- where he is led to is the crystals' part, not asked here
   elseif awake then expect(ran == 900 and taunts == 0, "awake, he is run from to our place", tostring(ran) .. " " .. taunts)
   else expect(not ran and taunts > 0, "asleep, he is woken first", tostring(ran) .. " " .. taunts) end
+end
+
+-- One no taunt holds, met before our place: the wall is up in the first two seconds, not after thirteen.
+do
+  start("Maldan", 1, { "Defensive Stance", "Shield Wall", "Last Stand" })
+  local h = include("data")
+  local st = h.instances.mc.stops[1]
+  local was = { st.before, st.stand, st.careful, st.wait }
+  st.before, st.stand, st.careful, st.wait = { x = 1000, y = -900, z = -180 }, { x = 1000, y = -900, z = -180 }, true, { x = 990, y = -930, z = -180 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run, memory.phase, memory.since = true, { n = 1, at = 0 }, "pull", 1
+  local wall, stand
+  for tick = 2, 80 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local he = foe(1, "0000000000000001", 333000, st.boss)
+    he.x, he.y, he.z, he.distance, he.in_combat, he.on_group = 1024, -900, -180, 4, true, true
+    memory.pulling = he.guid
+    memory.anchor, memory.behind = memory.anchor or { x = 1000, y = -900, z = -180 }, memory.behind or { x = 990, y = -900, z = -180 }
+    did = {}
+    decide(look(tick, 1, { x = 1020, y = -900, units = { he }, in_combat = true }))
+    if done("cast", "Shield Wall") then wall = wall or tick end
+    if done("cast", "Last Stand") then stand = stand or tick end
+  end
+  expect(wall and wall <= 10, "a careful boss met: the wall within two seconds", wall)
+  expect(stand and stand >= 52 and stand <= 64, "and the last stand before his great blow", stand)
+  st.before, st.stand, st.careful, st.wait = was[1], was[2], was[3], was[4]
+end
+
+-- A careful one is fetched: the first healer waits thirty-five yards from him, in reach of the meeting.
+do
+  follower("Malmir", 5, { "Greater Heal", "Renew" })
+  local st = include("data").instances.mc.stops[1]
+  local was = { st.before, st.careful, st.wait }
+  st.before, st.careful, st.wait = { x = st.x, y = st.y - 50, z = st.z }, true, { x = st.x, y = st.y - 75, z = st.z }
+  did = {}
+  local he = foe(1, nil, 333000, st.boss)
+  he.x, he.y, he.z, he.distance = st.x, st.y, st.z, 75
+  local whelp = foe(2, "m1", 3000, 14022)
+  whelp.distance = 40
+  for tick = 1, 30 do
+    memory.now = tick / 4
+    on_message("maldan", string.format("rs pull 409 %.0f %.0f %.0f %s %.0f %.0f %.0f %.0f %.0f %.0f m1 none", st.x, st.y - 50, st.z, he.guid, st.x, st.y - 50, st.z, st.x, st.y - 75, st.z))
+    decide(look(tick, 5, { map = 409, x = st.x, y = st.y - 75, z = st.z, units = { he, whelp } }))
+  end
+  local m = done("move")
+  expect(m and math.abs(m[1] - st.x) < 1 and math.abs(m[2] - (st.y - 35)) < 1, "the first healer waits in reach of where he is met", m and m[1] .. " " .. m[2])
+  st.before, st.careful, st.wait = was[1], was[2], was[3]
 end
 
 -- Set upon by one we never pulled, tanks holding him out of the leader's sight: the fight is not over.

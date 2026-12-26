@@ -97,6 +97,14 @@ expect(t.raid(obs, foe) and cast == nil, "nothing is pressed into the shared sec
 obs, foe = look(170, 1, ME)
 expect(t.raid(obs, foe) and cast == "Shield Slam", "and it goes on after it", cast)
 
+t = setup({ "Defensive Stance", "Shield Slam", "Shield Wall" })
+auras = { { spell = 1 } }
+obs, foe = look(180, 1, ME)
+obs.health, t.keep_wall = 20, true
+expect(t.raid(obs, foe) and cast == "Shield Slam", "the wall is kept for the boss ahead", cast)
+obs, foe = look(200, 1, ME)
+obs.health, t.keep_wall = 20, nil
+expect(t.raid(obs, foe) and cast == "Shield Wall", "and used when none is kept", cast)
 t = setup({ "Defensive Stance", "Shield Slam", "Bloodrage" })
 auras = { { spell = 1 } }
 obs, foe = look(200, 1, ME)
