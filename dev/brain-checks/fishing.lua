@@ -227,8 +227,12 @@ world({ x = 5 })
 fishing.input("fish on")
 local buys, buy = 0, wb.buy
 wb.buy = function(...) buys = buys + 1 buy(...) table.remove(w.items) end
-run(3000)
-expect(buys == 1 and said("the one we bought is gone"), "a pole that is gone at once is bought once, not again and again", buys)
+run(16000)
+expect(buys == 1 and said("the one pole we bought is gone") and store.fishing.bought, "a pole that is gone at once is bought once, not again and again", buys)
+wb.buy = buy
+fishing.input("fish now")                                 -- its own hour is over by now
+run(600)
+expect(w.casts > 0, "until a person says so again", log())
 -- No water of ours in reach: neither the lesson nor the pole.
 world({ x = 5 })
 fishing.input("fish on")
