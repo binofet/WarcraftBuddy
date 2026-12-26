@@ -1311,6 +1311,13 @@ do
   calls = 0
   live(8, STORM.x + 300, STORM.y)
   expect(toward(INN) and calls == 0, "and not again on the way", calls)
+  -- The town's own inn is the nearest: its mail waits for the homecoming (Varbel, 26 Dec: "to Innkeeper Shay first").
+  local both = wb.services
+  rawset(wb, "services", function(f) return f == 0x10000 and { { entry = 2352, x = INN.x, y = INN.y, z = INN.z, distance = 1999 } } or {} end)
+  memory, waits, calls, busy = {}, true, 0, 0
+  live(16, INN.x + 2000, INN.y)
+  expect(not memory.resident.mail_at and memory.resident.set_out, "the nearest inn is the town's own: straight home", tostring(memory.resident.mail_at))
+  rawset(wb, "services", both)
   memory, waits, calls, busy = {}, false, 0, 0
   live(16, -8950, 132)
   expect(memory.resident.set_out and toward(INN) and not toward(STORM), "no mail: no way to a mailbox")

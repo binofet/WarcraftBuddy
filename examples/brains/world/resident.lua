@@ -986,7 +986,7 @@ local function before_leaving(obs, inn)
       s.mail_at = false
       if wb.mail_waiting() then
         for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do      -- the nearest first
-          if ours(obs, c.faction, inn_name(c.entry)) and c.distance < apart(obs, inn) then
+          if ours(obs, c.faction, inn_name(c.entry)) and c.entry ~= inn.entry and c.distance < apart(obs, inn) then
             s.mail_at = { entry = c.entry, map = obs.map, x = c.x, y = c.y, z = c.z, name = inn_name(c.entry) }
             wb.log(string.format("resident: mail waits: to %s first, %.0f yd", s.mail_at.name, c.distance))
             break
