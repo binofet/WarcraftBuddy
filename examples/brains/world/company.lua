@@ -32,6 +32,7 @@
 -- the town before it, and the run is dungeon/chance.lua's from there to its end.
 -- `also`: its other quests; one who holds any of them holds the row, and all are on
 -- one board. `inside`: of these, one is worth going for though it is complete.
+-- `march`: over the sea to the other side's dungeon, for whoever dares (M.dares), then home by the stone.
 -- `side` "both": either side's fives, never mixed; `meet` is then one place a side.
 --
 -- Messages, all "company <word> <id> ...": call, yes, no, set, off, hunt, still, hit, here, have, out, begin.
@@ -104,7 +105,22 @@ M.OPEN = {
             -- at Sentinel Hill have no water or no teacher near (wb.water, spawns, 26 Dec).
             fish = 650,
             at = { map = 0, x = -8650.2, y = 1331, z = 5.6 }, meet = { map = 0, x = -8650.2, y = 1331, z = 5.6 } },
+  -- The Horde's march to the Deadmines (the owner, 26 Dec: any of them may decide to go, as a rite of
+  -- passage). `march`: no quest, so the key is minus the mine's map; who goes is M.dares. From the inn
+  -- in Orgrimmar, a trader 11 yd off, dungeon/crossing.lua takes the five over the sea. Husdan's five
+  -- did it at 24 (26 Dec, 09:15 to 12:35), but not unaided: after lost fights with players at the mine
+  -- their ghosts were freed by hand, twice. The ground nobody of 24 can fight on is crossed undressed,
+  -- those who fought them at the mine were 20 to 25, and of the Alliance's that went in at 20
+  -- 80 of 103 finished: so the levels are the other side's. `proven`: more than one five at a time.
+  [-36] = { dungeon = "dm", march = true, proven = false, name = "the march to the Deadmines", side = "horde", low = 20, high = 26, players = 5,
+            reach = math.huge, gather = GATHER, silent = 3600,
+            at = { map = 0, x = -11208.3, y = 1672.5, z = 24.7 }, meet = { map = 1, x = 1633.9, y = -4439.4, z = 15.8 } },
 }
+-- Only under a policy that calls M.sign in a run (horde.lua): the residents have this file too.
+M.marches = false
+-- How soon they dare: with 1, one of ordinary courage goes once it has seen as many bosses fall as the
+-- mine has. Twice this, half as many. To be tuned; nothing is measured by it.
+M.DARING = 1
 
 local LOOK, FRESH = 480, 300          -- ticks between looks at a board; seconds a post counts
 local REACH, FAR_OFF = 2500, 1200     -- yards to the meeting place; from here on it is "far"
@@ -153,12 +169,41 @@ local function side_of(obs) return ALLIANCE[obs.race] and "alliance" or "horde" 
 local function meet(w, obs) return w.meet.map and w.meet or w.meet[side_of(obs)] end
 M.meet = meet
 
+-- Does it want to go on a march? By its own record (lineage.lua): the bosses it has seen fall, counted
+-- by its courage, against those the dungeon has. Won once, never again; lost, not before the next level.
+-- Without genes of its own (all but heirs) its courage is the ordinary one.
+local function courage()
+  local g = include("genes")
+  for _, gene in ipairs(g.GENES or {}) do
+    if gene[1] == "courage" then return (memory.genes and tonumber(memory.genes.courage) or gene[2]) / gene[2] end
+  end
+  return 1
+end
+function M.dares(obs, w)
+  if not M.marches or w.side ~= side_of(obs) then return false end
+  local life = include("lineage").record()
+  local deeds = type(life) == "table" and type(life.record) == "table" and life.record.deeds
+  if type(deeds) ~= "table" then return false end
+  local seen, there = 0, 0
+  for _, d in ipairs(deeds) do
+    if d.kind == "boss" then seen = seen + 1
+    elseif d.kind == "march" and d.what == w.name and (d.won or (tonumber(d.level) or 0) >= obs.level) then return false end
+  end
+  local row = (include("dungeon/instances").instances or {})[w.dungeon]
+  for _, stop in ipairs(row and row.stops or {}) do if stop.boss then there = there + 1 end end
+  return there > 0 and seen * courage() * M.DARING >= there
+end
+
 -- The quest of a row that we hold; of several, one there is still work for.
 local function held(obs, id)
   local w, any = M.OPEN[id], nil
   if w and w.journey then                            -- no quest: whoever would go
     local co = store().co
     return (type(co) == "table" and co.quest == id or w.side == side_of(obs) and include("abroad").wanted(obs)) and { id = id } or nil
+  end
+  if w and w.march then
+    local co = store().co
+    return (type(co) == "table" and co.quest == id or M.dares(obs, w)) and { id = id } or nil
   end
   for _, quest in ipairs(obs.quests or {}) do
     if quest.id == id or w and w.also and w.also[quest.id] then
@@ -173,7 +218,7 @@ end
 local LATER = { [4021] = { high = 24 } }
 function M.keeps(obs, id)
   local w = M.OPEN[id] or LATER[id]
-  if w and not w.journey then return obs.level <= w.high end
+  if w and not w.journey and not w.march then return obs.level <= w.high end
   for _, row in pairs(M.OPEN) do                    -- (several places of the log: only while the level fits)
     if not row.journey and row.also and row.also[id] then return obs.level >= row.low and obs.level <= row.high end
   end
@@ -237,8 +282,35 @@ local function unfit(obs, w)
 end
 local function guest(w, obs) return w.guest ~= nil and part(w, obs.class) == w.guest end
 
--- Free to be called: well, and with no trip of its own under way.
-local function free(obs, id)
+-- On a march: said on a board of its own, once a minute, by the caller while the five gather and by
+-- each of them from the start until home. Until a five has been there and back won, one at a time.
+local SIGN = 240
+local function march_board(w) return "march" .. w.dungeon end
+local function sign(obs, w, entry)
+  local c = store()
+  if not entry and type(c.signed) == "number" and obs.tick >= c.signed and obs.tick - c.signed < SIGN then return end
+  c.signed = obs.tick
+  wb.post(march_board(w), entry or { time = obs.time })
+end
+-- How many others are at it now, and has anybody been there and back. `but`: names that do not count.
+local function marching(obs, w, but)
+  local n, back = 0, false
+  for _, name in ipairs(wb.posters(march_board(w)) or {}) do
+    local e = name ~= me() and not (but and but[name]) and wb.posted(march_board(w), name)
+    if type(e) == "table" then
+      if e.back then back = true
+      elseif type(e.time) == "number" and obs.time - e.time < FRESH and obs.time - e.time > -5 then n = n + 1 end
+    end
+  end
+  return n, back
+end
+local function taken(obs, w, but)
+  local n, back = marching(obs, w, but)
+  return n > 0 and not back and not w.proven
+end
+
+-- Free to be called: well, and with no trip of its own under way. `peer`: who calls us.
+local function free(obs, id, peer)
   local w, quest = M.OPEN[id], held(obs, id)
   if not quest and not guest(w, obs) then return false end
   quest = quest or {}
@@ -252,6 +324,7 @@ local function free(obs, id)
   if not w.dungeon and ((obs.free_slots or 0) < 1 or memory.bags_full) then return false end
   for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end       -- Resurrection Sickness
   if w.journey and include("abroad").taken(obs, w.dungeon) then return false end
+  if w.march and taken(obs, w, peer and { [peer] = true }) then return false end
   local rest = store().rest
   if type(rest) == "number" and obs.tick < rest and obs.tick >= rest - REST then return false end
   local why = w.dungeon and unfit(obs, w)
@@ -298,6 +371,7 @@ local function over(obs, why, won)
   c.co, c.look_at = nil, obs.tick + LOOK
   if not co then return end
   if co.caller == me() and wb.post then wb.post(out_board(co.quest), nil) end
+  if co.caller == me() and wb.post and M.OPEN[co.quest].march then wb.post(march_board(M.OPEN[co.quest]), nil) end
   -- Asked in vain, nobody has walked a step for it: free for the next call at once. (Three of the
   -- first five for the Deadmines, 25 Dec, would have rested half an hour for the fourth's "no".)
   if not won and why ~= "too few said yes" and why ~= "no answer" and why ~= "the caller knows of none" then c.rest = obs.tick + (why == "too late" and REST_LATE or REST) end
@@ -335,6 +409,7 @@ end
 local function call(obs, c, id, list)
   local w = M.OPEN[id]
   if not w.dungeon then wb.post(out_board(id), { time = obs.time }) end
+  if w.march then sign(obs, w, { time = obs.time }) end
   take_down(c)
   if #(obs.party or {}) > 0 then wb.leave_party() end          -- a chance group: the company is its own
   local co = { id = me() .. obs.tick, quest = id, caller = me(), phase = "call", at = obs.tick, members = {}, deaths = 0, heard = obs.tick }
@@ -402,7 +477,7 @@ function WORDS.call(obs, c, peer, id, quest, seconds)
   quest, seconds = tonumber(quest), tonumber(seconds)
   local function answer(word, more) wb.tell(peer, "company " .. word .. " " .. id .. " " .. more) end
   if not quest or not seconds or not M.OPEN[quest] then return answer("no", "unknown") end
-  if not free(obs, quest) then return answer("no", "busy") end
+  if not free(obs, quest, peer) then return answer("no", "busy") end
   take_down(c)
   if #(obs.party or {}) > 0 then wb.leave_party() end
   c.co = { id = id, quest = quest, caller = peer, phase = "meet", at = obs.tick, till = obs.tick + seconds * 4, members = {}, heard = obs.tick }
@@ -461,9 +536,18 @@ local function begin(obs, co, names)
     if not ok then c.rest = obs.tick + REST end
     return
   end
-  local ok, why = include("dungeon/chance").begin(names, w.dungeon)
+  local five = {}
+  for _, n in ipairs(names) do five[n] = true end
+  local ok, why = false, "another five is on its way"
+  if not (w.march and taken(obs, w, five)) then ok, why = include("dungeon/chance").begin(names, w.dungeon) end
   wb.log(string.format("company: %s for %s: %s", table.concat(names, ", "), w.name, ok and "the run begins" or "no run, " .. tostring(why)))
   if ok then c.run = { quest = co.quest, at = obs.time, free = obs.free_slots } else c.rest = obs.tick + REST end
+  if not w.march then return end
+  wb.post(march_board(w), ok and { time = obs.time } or nil)
+  if ok then
+    c.run.five = names
+    wb.log(string.format("company: on the march, %d others at it now", (marching(obs, w, five))))
+  end
 end
 function WORDS.begin(obs, c, peer, id, ...)
   local co = from_caller(peer, id)
@@ -636,7 +720,7 @@ local FLAGS = { "yes", "here", "have", "out" }
 local function mark_of(c)
   local co = type(c.co) == "table" and c.co.phase ~= "call" and type(c.co.members) == "table" and c.co or nil
   if not co and type(c.run) ~= "table" then return nil end
-  if not co then return "run " .. tostring(c.run.at) end
+  if not co then return "run " .. tostring(c.run.at) .. " " .. tostring(c.run.across) .. " " .. tostring(c.run.ended ~= nil) end
   local l = {}
   for name, m in pairs(co.members) do
     local s = name .. ":" .. tostring(m.role)
@@ -656,7 +740,7 @@ local function keep(obs, c)
   if mark then
     local co = c.co
     local function clock(tick) return type(tick) == "number" and obs.time + (tick - obs.tick) / 4 or nil end
-    k.company = { run = type(c.run) == "table" and { quest = c.run.quest, at = c.run.at, free = c.run.free } or nil }
+    k.company = { run = type(c.run) == "table" and { quest = c.run.quest, at = c.run.at, free = c.run.free, five = c.run.five, across = c.run.across, ended = c.run.ended } or nil }
     if type(co) == "table" then
       local all = {}
       for name, m in pairs(co.members) do
@@ -684,7 +768,8 @@ local function recall(obs, c)
   end
   c.recalled, c.asleep = true, nil
   c.kept_mark = any and "of before" or nil                 -- what is there is written over, or taken out
-  if type(k.run) == "table" and type(k.run.at) == "number" and not c.run then c.run = { quest = k.run.quest, at = k.run.at, free = tonumber(k.run.free) } end
+  if type(k.run) == "table" and type(k.run.at) == "number" and not c.run then c.run = { quest = k.run.quest, at = k.run.at, free = tonumber(k.run.free),
+    five = type(k.run.five) == "table" and k.run.five or nil, across = k.run.across == true or nil, ended = type(k.run.ended) == "table" and k.run.ended or nil } end
   if not good then return false end
   local function tick(at) return type(at) == "number" and obs.tick + math.floor((at - now) * 4 + 0.5) or nil end
   local co = { id = s.id, quest = s.quest, caller = s.caller, phase = s.phase, lead = s.lead, have = s.have, deaths = tonumber(s.deaths) or 0,
@@ -731,6 +816,70 @@ local function stranded(obs)
   return true
 end
 
+-- In a run (the policy calls this each tick of one): the march's sign, and that we have been over the sea.
+function M.sign(obs)
+  local c = store()
+  local w = type(c.run) == "table" and M.OPEN[c.run.quest]
+  if not w or not w.march or not wb.post or type(obs.time) ~= "number" then return end
+  sign(obs, w)
+  if not c.run.across and obs.map == w.at.map then c.run.across = true keep(obs, c) end
+end
+
+-- A march is over. Out there no town takes us in: what is off is put on again (a five given up while
+-- it walked undressed: enemy_ground.lua keeps the pieces on file), then home by the stone, tried until
+-- we are there; while it cools the tick is life's. At home the march goes into the record, won or lost.
+-- True while it has the tick.
+local HOME = 500                                       -- yards: travel.home's, within which the stone would bring us nowhere
+local function homeward(obs, c, w)
+  local run, chance = c.run, include("dungeon/chance")
+  if chance.on() then return true end                  -- not over: the tick is the party's
+  if not run.ended then
+    local last = chance.last() or {}
+    run.ended = { why = tostring(last.why or "no word of it"), won = last.done == true, bosses = last.bosses or 0 }
+    wb.log(string.format("company: %s is over after %.0f min: %s, %d bosses down", w.name, (obs.time - (tonumber(run.at) or obs.time)) / 60, run.ended.why, run.ended.bosses))
+    if wb.keep and wb.kept then
+      local k = wb.kept() or {}
+      if type(k.enemy_ground) == "table" then memory.enemy_ground = k.enemy_ground end
+      k.crossing = nil                                 -- of a run that is no more: the next would take it up
+      wb.keep(k)
+    end
+    keep(obs, c)
+  end
+  sign(obs, w)
+  local ground = include("dungeon/enemy_ground")
+  if ground.on() then
+    ground.stop("the march is over")
+    if ground.step(obs) then return true end
+    if ground.on() then return false end
+  end
+  local map, x, y
+  if wb.home then map, x, y = wb.home() end
+  if obs.map ~= w.meet.map and not (map == obs.map and x and flat({ x = x, y = y }, obs) < HOME) then
+    local travel = include("travel")
+    -- Enough of it: up at the spirit healer (life.recover), by Sentinel Hill, and home from there, not by
+    -- the body among those who killed us. (Husdan's five fell to the same players at the mine three
+    -- times, 26 Dec, 09:38 to 10:02.)
+    if obs.dead or obs.ghost then
+      if type(memory.life) == "table" then memory.life.crowded = true end
+      return false
+    end
+    if obs.in_combat then return false end
+    if travel.homing(obs) then return true end
+    -- In the dungeon itself: put out first (stranded).
+    if obs.map ~= w.at.map or obs.tick % 4 ~= 0 then return false end
+    return travel.home(obs, "home from " .. w.name) and true or false
+  end
+  if run.across then
+    local with = {}
+    for _, n in ipairs(run.five or {}) do if n ~= me() then with[#with + 1] = (string.gsub(n, "^%l", string.upper)) end end
+    include("lineage").deed("march", w.name, { won = run.ended.won, bosses = run.ended.bosses, level = obs.level, with = with })
+  end
+  wb.log(string.format("company: home from %s, %s, after %.0f min", w.name, run.ended.won and "won" or "lost", (obs.time - (tonumber(run.at) or obs.time)) / 60))
+  wb.post(march_board(w), run.ended.won and { back = true } or nil)
+  c.run, c.rest, c.signed = nil, obs.tick + REST, nil
+  return false
+end
+
 local loaded = false
 local look, pass_time
 function M.look(obs)
@@ -741,6 +890,8 @@ function M.look(obs)
   -- takes the hearthstone). Deldan and Melbel, tank and healer, had waited a quarter of an hour at the inn
   -- and were gone the moment their run began (25 Dec, 18:36:50).
   if mine() and type(memory.life) == "table" then memory.life.stay = nil end
+  local back = type(store().run) == "table" and M.OPEN[store().run.quest]
+  if back and back.march and homeward(obs, store(), back) then return true end
   look(obs)
   keep(obs, store())
   local c, co = store(), mine()
@@ -765,6 +916,11 @@ function look(obs)
   if not loaded then                                 -- at a load: no post of ours stands, and we do not all read at once
     loaded = true
     for id, w in pairs(M.OPEN) do if held(obs, id) or guest(w, obs) then wb.post(board(id), nil) end end
+    -- The board is empty after a restart: one who has won a march says again that it can be done.
+    local life = M.marches and include("lineage").record()
+    for _, d in ipairs(type(life) == "table" and type(life.record) == "table" and type(life.record.deeds) == "table" and life.record.deeds or {}) do
+      for _, w in pairs(M.OPEN) do if w.march and d.kind == "march" and d.what == w.name and d.won then wb.post(march_board(w), { back = true }) end end
+    end
     local sum = 0
     for i = 1, #me() do sum = (sum * 31 + string.byte(me(), i)) % LOOK end
     c.posted, c.look_at = nil, obs.tick + sum
@@ -800,6 +956,7 @@ function look(obs)
       tell(co, co.caller, "out", away)
       return over(obs, away)
     end
+      if co.caller == me() and M.OPEN[co.quest].march then sign(obs, M.OPEN[co.quest]) end
     if co.caller == me() then return tend(obs, co) end
     -- A minute without a word: it is asked. One that was restarted and forgot us says so, and we are
     -- free at once (Hulsyn's five, 25 Dec, 18:04: four would have stood fifteen minutes at the inn).
@@ -810,7 +967,7 @@ function look(obs)
     if obs.tick - co.heard > (M.OPEN[co.quest].silent or SILENT) or obs.tick < co.heard or obs.tick > co.till + SILENT then return over(obs, "nothing from " .. co.caller) end
     return
   end
-  if type(c.run) == "table" then                     -- back from a dungeon: how it went
+  if type(c.run) == "table" and not (M.OPEN[c.run.quest] and M.OPEN[c.run.quest].march) then      -- back from a dungeon: how it went
     local w, last = M.OPEN[c.run.quest], include("dungeon/chance").last()
     if w then
       wb.log(string.format("company: back from %s after %.0f min: %s, %d bosses down; %d free places, %s before", w.name, (obs.time - (tonumber(c.run.at) or obs.time)) / 60,

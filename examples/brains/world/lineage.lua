@@ -15,6 +15,7 @@
 --   local lineage = include("lineage")
 --   lineage.step(obs)               -- every tick, after life.decide
 --   lineage.match(result)           -- once a match is decided (days.lua calls it)
+--   lineage.deed(kind, what, more)  -- a first another module saw it do (company.lua: a march)
 --   lineage.every = minutes         -- between writes (1): the newcomers, 1,500 of them, write every ten
 local M = {}
 M.every = 1
@@ -250,11 +251,18 @@ local function age() return played() end
 -- a farewell): { kind =, what =, age = seconds of life, id =, n =, with = names }. Only what
 -- it saw or did itself. Forty at most: the least goes first, a raid or the finish never.
 local DEEDS = 40
-local WORTH = { craft = 1, level = 2, match = 3, boss = 4, dungeon = 5, raid = 9, finish = 9 }
+local WORTH = { craft = 1, level = 2, match = 3, boss = 4, dungeon = 5, march = 5, raid = 9, finish = 9 }
 local function deed(s, kind, what, more)
   local r = s.rec.record
   r.deeds = type(r.deeds) == "table" and r.deeds or {}
-  for _, d in ipairs(r.deeds) do if d.kind == kind and d.what == what then return end end
+  for n, d in ipairs(r.deeds) do
+    if d.kind == kind and d.what == what then
+      -- A march lost is told until it is won; then that is the one.
+      if kind ~= "march" or d.won or not (more and (more.won or (more.level or 0) > (d.level or 0))) then return end
+      table.remove(r.deeds, n)
+      break
+    end
+  end
   local d = { kind = kind, what = what, age = age() }
   for k, v in pairs(more or {}) do d[k] = v end
   r.deeds[#r.deeds + 1] = d
@@ -396,6 +404,15 @@ function M.match(result)
   if result.won then m.won = m.won + 1 end
   if result.won and result.field then deed(s, "match", result.field) end
   m.killing_blows = m.killing_blows + (tonumber(result.killing_blows) or 0)
+end
+
+-- What another module saw it do (company.lua: the march to the Deadmines, `won` or lost, and at
+-- what level). Only what it did itself. Nothing while there is no record.
+function M.deed(kind, what, more)
+  local s = memory.lineage
+  if type(s) ~= "table" or type(s.rec) ~= "table" or type(s.rec.record) ~= "table" then return end
+  deed(s, kind, what, more)
+  s.urgent = true
 end
 
 function M.record()
