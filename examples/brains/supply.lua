@@ -234,7 +234,16 @@ local function look_round(obs, s)
   return d.list
 end
 
--- The best thing of a kind we may drink that somebody has for sale.
+-- Whether anybody on our side, we too, has a kind ("heal", "mana") for sale now.
+function M.offers(obs, kind)
+  for _, one in ipairs(look_round(obs, store())) do
+    if math.abs(obs.time - (one.shop.at or 0)) < FRESH then
+      for _, g in ipairs(one.shop.goods or {}) do if M.GOODS[g.entry] and M.GOODS[g.entry][1] == kind and (g.stock or 0) > 0 then return true end end
+    end
+  end
+  return false
+end
+
 -- The least any of our artisans asks for one now, or nil.
 function M.going(obs, entry)
   local least
@@ -245,6 +254,7 @@ function M.going(obs, entry)
   end
   return least
 end
+-- The best thing of a kind we may drink that somebody has for sale.
 local function offer(obs, s, kind, most, least)
   local best
   for _, one in ipairs(s.sellers and s.sellers.list or {}) do

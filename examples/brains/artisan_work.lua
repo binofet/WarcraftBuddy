@@ -271,6 +271,8 @@ end
 -- "we should see people ... crafting too"): of 416 rows in three hours 360 were of one to three pieces, 3 s each, over
 -- before a camera could come. It is called first (CAMERA: 95 in 100 are there within 62 s), and we pick on until it
 -- looks. Fewer are made when they have waited for HOLD, when the bags fill, or when the time for it ends (left).
+-- And at once when nobody on our side has that kind for sale: 39 of 55 of the Horde who looked for a potion in an hour
+-- found no seller while the herbs for some lay waiting for a row of ten; 17 of 45 before (26 Dec).
 local ROW, HOLD, CAMERA = 10, 1800, 62
 local function begin(obs, s, list, have, left)
   local show, watched = rawget(wb, "show"), rawget(wb, "watched")
@@ -279,7 +281,14 @@ local function begin(obs, s, list, have, left)
   if n < 1 then s.hold, s.called = nil, nil return false end
   if not s.hold or obs.tick < s.hold then s.hold = obs.tick end
   local pressed = obs.tick - s.hold >= HOLD * TICKS or obs.free_slots <= 4 or left ~= nil and left < 120
-  if n < ROW and not pressed then return false end
+  if n < ROW and not pressed then
+    local bare = false
+    for _, p in ipairs(list) do
+      local good = p.missing > 0 and supply.GOODS[p.makes]
+      if good and not bare and makeable(p, have) then bare = not supply.offers(obs, good[1]) end
+    end
+    if not bare then return false end
+  end
   if n >= ROW and not pressed then
     if not s.called or obs.tick < s.called then
       s.called = obs.tick
