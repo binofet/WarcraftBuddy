@@ -45,6 +45,13 @@ memory, went, swims = { dry_at = { x = 1, y = 0, z = -211.5, map = 409, tick = 1
 expect(lava.out(me(70, 3, -212), true, go) and went and went.x < 0, "a remembered place in the lava is not gone to", went and went.x)
 memory, went, swims = { in_lava = { at = 70, to = { x = 1, y = 0, z = -211.5 } } }, nil, false
 expect(lava.out(me(80, 1, -211.5), true, go) and went and went.x < 0, "there and burning still: to the nearest dry ground", went and went.x)
+-- And there too: asked again and again, each time further off, never left standing.
+
+for i = 1, 4 do lava.out(me(80 + 5 * i, 1, -211.5), true, go) end
+expect(memory.in_lava.n == 1, "on the way it is not asked anew at once", memory.in_lava.n)
+memory.in_lava.to = { x = 1, y = 0, z = -211.5 }
+lava.out(me(121, 1, -211.5), true, go)
+expect(memory.in_lava.n >= 2 and (went.x - 1) ^ 2 + went.y ^ 2 >= 5.9 ^ 2, "the second place burns too: a third, further off", memory.in_lava.n .. " " .. went.x)
 memory, logs = {}, {}
 local back = 0
 for i = 1, 5 do
