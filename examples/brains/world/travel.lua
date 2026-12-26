@@ -335,7 +335,10 @@ end
 -- Ground with no way off it: stuck three times within a few steps and half
 -- an hour (a goal given up is tired for ten minutes, so the tries come that
 -- far apart: Elnfay walked in place in southern Westfall for forty minutes).
--- The hearthstone is the way out. True while it is being cast.
+-- The hearthstone is the way out. True while it is being cast. The last four
+-- such places are counted each by itself: Caldan, on a shelf in the Badlands,
+-- was stuck in turn at two ends of it 65 yd apart, and with one place kept each
+-- threw the other's count away, for an hour and a half (Tirion, 25 Dec).
 local HEARTHSTONE, HOME_SPELL = 6948, 8690
 local UNSEAT = 20             -- ticks: getting off a mount before the stone
 -- Everything held: wb.items() has no limit; obs.items stops at 64 (Thrall,
@@ -355,15 +358,26 @@ local function holdings(obs)
   return holdings_list
 end
 
+local TRAPS = 4               -- places with no way off kept at once
 local function trapped(obs, s)
-  local t = s.trap
-  if t and flat(t.x, t.y, obs.x, obs.y) < 40 and obs.tick >= t.at and obs.tick - t.at < 7200 then t.n = t.n + 1
-  else t = { x = obs.x, y = obs.y, n = 1 } s.trap = t end
-  t.at = obs.tick
+  local list, t = {}, nil
+  for _, o in ipairs(type(s.traps) == "table" and s.traps or {}) do
+    if type(o) == "table" and type(o.x) == "number" and type(o.y) == "number" and type(o.n) == "number" and type(o.at) == "number" and
+       o.map == obs.map and obs.tick >= o.at and obs.tick - o.at < 7200 then
+      if not t and flat(o.x, o.y, obs.x, obs.y) < 40 then t = o else list[#list + 1] = o end
+    end
+  end
+  t = t or { map = obs.map, x = obs.x, y = obs.y, n = 0 }
+  t.n, t.at = t.n + 1, obs.tick
+  list[#list + 1] = t                                  -- the latest last; the oldest goes
+  while #list > TRAPS do table.remove(list, 1) end
+  s.traps = list
   if t.n < 3 then return false end
-  if M.home(obs, string.format("no way off %.0f %.0f %.0f", obs.x, obs.y, obs.z)) then s.trap = nil return true end
+  if M.home(obs, string.format("no way off %.0f %.0f %.0f", obs.x, obs.y, obs.z)) then s.traps = nil return true end
   return false
 end
+
+M.trapped = trapped              -- for dev/brain-checks/trapped_places.lua
 
 -- The hearthstone, when it is ready: true when the cast has begun.
 function M.home(obs, why)
