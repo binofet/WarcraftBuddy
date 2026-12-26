@@ -74,6 +74,26 @@ errands.trip_gate = function(obs)
   end
   return true
 end
+
+-- One who has moved house keeps the ground it left for last: traders and new quests there come
+-- after every other in reach, a hunting ground unless the other is 2,000 yards further. In three hours of 25 Dec those who had moved were
+-- killed by players 43 times in 54 hours round the two inns of Hillsbrad and never in 77 hours
+-- outside Hillsbrad and Arathi. For the Horde at Hammerfall the ground by Refuge Pointe too:
+-- 22 of their 27 deaths in Arathi, none within 700 yd of Hammerfall. Nothing is closed: quests
+-- in hand, posts, rallies and calls for help go there as ever (Thrall, 25 Dec).
+local OLD_GROUND, OLD_NEAR = { { x = -857, y = -571 }, { x = -6, y = -942 } }, 1500      -- Southshore's inn, Tarren Mill's
+local HAMMERFALL, REFUGE, REFUGE_NEAR = { x = -912, y = -3525 }, { x = -1240, y = -2514 }, 700
+local function last(obs, place)
+  local inn = type(memory.resident) == "table" and memory.resident.inn
+  if type(inn) ~= "table" or type(inn.moved) ~= "number" or place.map ~= 0 then return false end
+  local function near(p, q, r) return (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 < r * r end
+  for _, old in ipairs(OLD_GROUND) do
+    if inn.map == 0 and near(inn, old, OLD_NEAR) then return false end      -- moved back: this is home again
+  end
+  for _, old in ipairs(OLD_GROUND) do if near(place, old, OLD_NEAR) then return true end end
+  return inn.map == 0 and near(inn, HAMMERFALL, 500) and near(place, REFUGE, REFUGE_NEAR)
+end
+errands.last, quest.last = last, last
 -- Kept out of the auction house and potion orders: the repair, the next lesson, and what is
 -- set aside for riding (errands.put_by, which life.lua fills from mount.lua).
 local function put_by(obs)

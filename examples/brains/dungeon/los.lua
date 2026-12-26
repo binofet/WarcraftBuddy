@@ -146,4 +146,24 @@ function M.first(obs, foes, anchor, sleeper)
   return list[1], list[2]
 end
 
+-- At the corner with none of them come yet: we stay, and they come round it,
+-- for they have lost sight of us. (The Alliance 61s in the Blood Furnace,
+-- 2026-12-25 17:24:48, by the film: seven imps and a warlock, all of them
+-- awake, so that nobody stood by to be woken and field.come saw no risk. The
+-- tank reached the corner, turned about and ran 37 yards back up to them, out
+-- of the healer's sight, while their spells broke off and they set out for
+-- us; dead ten seconds after he had stood there.) Twelve seconds in a fight.
+local STAY = 48        -- ticks
+function M.stay(obs, foes, anchor, leash, say)
+  local p = memory.los_pull
+  if type(p) ~= "table" or type(p.at) ~= "table" or type(p.at.x) ~= "number" or type(p.at.y) ~= "number" or type(anchor) ~= "table" or
+     (p.at.x - anchor.x) ^ 2 + (p.at.y - anchor.y) ^ 2 > 4 then return false end
+  local n = type(leash.stay) == "number" and leash.stay or 0
+  if n >= STAY then return false end
+  leash.stay = n + 1
+  if n == 0 then say(obs, string.format("at the corner, %d of them not come yet: we stay, twelve seconds at most", #foes)) end
+  if n + 1 == STAY then say(obs, "twelve seconds at the corner and they do not come: to them") end
+  return true
+end
+
 return M

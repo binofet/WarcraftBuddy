@@ -1,5 +1,5 @@
--- What rally.lua's directory costs: the big kept file of a name with nothing of ours is
--- read once by a process, the small one on every pass; and the roster is one table until
+-- What rally.lua's directory costs: the small file of each name on every pass, and nobody's
+-- big one (up to 65 KB, 1,760 of them); and the roster is one table until
 -- something in it changes, so that watch.lua can keep its order by it.
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
@@ -29,6 +29,7 @@ local ORC = { faction = "horde", defends = true, town = "Innkeeper Shay" }
 local MAN = { faction = "alliance", defends = true, town = "Innkeeper Shay" }
 big.old = { rally = obs(1).race and (({ [1] = true, [3] = true, [4] = true, [7] = true, [11] = true })[obs(1).race] and MAN or ORC) }
 mine = big.old.rally
+big.none, small.old = { rally = mine }, big.old
 local tick = 10000
 local function pass()
   tick = tick + 3000
@@ -38,11 +39,11 @@ local function listed() local t = {} for _, r in ipairs(memory.rally.roster or {
 memory.rally = nil
 rally.step(obs(tick))
 pass()
-expect(bigs.none == 1 and bigs.late == 1 and listed().old and not listed().none, "first pass: each looked up in the big file too", tostring(bigs.none))
+expect(next(bigs) == nil and listed().old and not listed().none, "first pass: who shares is found, no big file is read", tostring(next(bigs)))
 pass() pass()
-expect(bigs.none == 1 and bigs.late == 1, "later passes: a name with nothing not looked up there again", tostring(bigs.none))
+expect(next(bigs) == nil, "nor on later passes", tostring(next(bigs)))
 expect((smalls.none or 0) >= 3, "but still in the small file", tostring(smalls.none))
-expect(bigs.old >= 3 and listed().old, "one that publishes in the big file only is still read there", tostring(bigs.old))
+expect(listed().old, "one that shares is still listed")
 small.late = { rally = mine }
 pass()
 expect(listed().late, "one that begins to publish is found")

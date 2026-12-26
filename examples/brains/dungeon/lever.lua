@@ -9,6 +9,9 @@ local AGAIN = 40      -- ticks: a lever that can be pressed again was reset
 local REST = 480      -- ticks at the lever before the press, at most
 local WALK = 120      -- ticks to reach it from the stop
 local TRIES = 5
+local BY = 30         -- yards from the lever: a patrol that passes there joins what it lets loose
+local AWAY = 480      -- ticks not at it: we fell and came back, a new try
+local PATROL = 480    -- ticks at the lever for that patrol to come, at most
 
 -- True while at it; false when the door is open, or it came to nothing.
 function M.pull(obs, stop, use)
@@ -22,6 +25,16 @@ function M.pull(obs, stop, use)
     t = { name = stop.name, begun = obs.tick, tries = 0, walk = 0 }
     memory.chore = t
   end
+  -- Back at a lever that can be pressed, after two minutes elsewhere: a new
+  -- try with a clock of its own. (The Alliance 61s, 2026-12-25 18:10:18: all
+  -- dead at 17:46, the cells shut again, and "ten minutes since" the press
+  -- before that; Broggok left behind his bars.)
+  local last = type(t.last) == "number" and t.last or t.at
+  if t.first and lever and lever.ready and not open and type(last) == "number" and (obs.tick - last > AWAY or obs.tick < last) then
+    t = { name = stop.name, begun = obs.tick, tries = 0, walk = 0 }
+    memory.chore = t
+  end
+  t.last = obs.tick
   if open then use.say(obs, "done: " .. stop.name) return false end
   if type(t.first) == "number" and obs.tick - t.first > WAIT then
     use.say(obs, string.format("ten minutes since %s and the way is not open: on without it", stop.name))
@@ -50,6 +63,20 @@ function M.pull(obs, stop, use)
     return true
   end
   if obs.moving then wb.stop() return true end
+  -- The patrol that passes the lever first, by itself: we stand here and it
+  -- comes. (The Alliance 61s, 2026-12-25 17:45:40, by the film: three guards
+  -- walk by fourteen yards from Broggok's lever every 62 seconds. The party
+  -- rested thirty yards off, pressed it 44 seconds after they had passed, and
+  -- had them and four Fel Orcs at once; all five dead.)
+  local walker = use.passes and use.passes(obs, lever, BY)
+  local waited = type(t.patrol) == "number" and t.patrol or 0
+  if walker and not t.first and waited < PATROL then
+    if waited == 0 then use.say(obs, string.format("%s walks past %s: that first, two minutes at most", walker.name or "a patrol", stop.name)) end
+    t.patrol, t.rested = waited + 1, nil   -- rested again after that fight
+    t.begun = obs.tick
+    memory.waited = obs.tick
+    return true
+  end
   local may, wants = use.may_use(obs, lever)
   if not may then
     use.say(obs, string.format("cannot do %s: it is locked, it wants %s", stop.name, tostring(wants)))
@@ -59,6 +86,14 @@ function M.pull(obs, stop, use)
   use.say(obs, "pressing " .. stop.name)
   wb.use_object(lever.guid)
   return true
+end
+
+-- The stop to begin at for stop `i`: the lever before it, when it has one.
+-- (Gone back to for Broggok, 2026-12-25 18:11 and 18:15, the Alliance 61s
+-- stood at his bars, waited for him, and left; the lever was a stop earlier.)
+function M.first(stops, i)
+  local before = type(stops) == "table" and type(i) == "number" and stops[i - 1]
+  return type(before) == "table" and before.click and i - 1 or i
 end
 
 return M

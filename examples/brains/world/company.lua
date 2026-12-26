@@ -59,10 +59,13 @@ M.OPEN = {
   -- Underground Assault, in the Deadmines: one item off the second boss, each has
   -- its own. Three levels over the dungeon's lowest. They meet at Sentinel Hill's
   -- inn, 1,000 yd from the mine. `guest`: this role may come without the quest;
-  -- of 22 priests who held it none was 20 (25 Dec).
+  -- of 22 priests who held it none was 20 (25 Dec). One who holds it goes first.
   [2040] = { dungeon = "dm", name = "the Deadmines", side = "alliance", low = 20, high = 26, players = 5, guest = "healer",
              slots = 4, reach = 8000, gather = 9600, silent = 3600,
-             at = { map = 0, x = -11208.3, y = 1672.5, z = 24.7 }, meet = { map = 0, x = -10653, y = 1167, z = 35 } },
+             at = { map = 0, x = -11208.3, y = 1672.5, z = 24.7 }, meet = { map = 0, x = -10653, y = 1167, z = 35 },
+             -- From the east of Elwynn the short way cuts through Duskwood, ground of 28 to 32, and is
+             -- refused; by Goldshire it is 340 yd longer and clear.
+             via = { map = 0, x = -9465, y = 65, z = 56 } },
 }
 
 local LOOK, FRESH = 480, 300          -- ticks between looks at a board; seconds a post counts
@@ -74,7 +77,7 @@ local REST = 7200                     -- after a failure, half an hour
 local REST_LATE = 2400                -- for one who was only late, ten minutes
 local ASTRAY, AWAY = 720, 80          -- alive but over 80 yd from the lead for three minutes: let go
 local ANSWERS = 16                    -- ticks the caller waits for yes and no
-local SILENT = 240                    -- nothing from the caller for a minute: it is gone
+local SILENT = 720                    -- nothing from the caller for three minutes: it is gone (a restart takes half a minute)
 local DEATHS = 2
 local HERE, WITH = 15, 12             -- yards: at the meeting place; beside the lead
 local TOGETHER = 30                   -- all this near before a new fight
@@ -110,8 +113,11 @@ function M.hunting() local co = mine() return co ~= nil and co.phase == "hunt" e
 local function held(obs, id)
   for _, quest in ipairs(obs.quests or {}) do if quest.id == id then return quest end end
 end
+-- Held for a company that is not written yet, up to this level: Counterattack! (4021, Horde), whose waves
+-- a holder can start again by a word to Regthar Deathgate. Two of the first six had dropped it (25 Dec).
+local LATER = { [4021] = { high = 24 } }
 function M.keeps(obs, id)
-  local w = M.OPEN[id]
+  local w = M.OPEN[id] or LATER[id]
   return w ~= nil and obs.level <= w.high
 end
 
@@ -152,6 +158,21 @@ local function free(obs, id)
   return false
 end
 
+-- One company at a time for a target: it is there again only after five or ten minutes, and each
+-- kill is one group's. Five stood by Chok'sul's place on 25 Dec, 17:26; Suxtok's five, there from
+-- 16:59, saw him fall to two that came later and went home with nothing. The caller says on a board
+-- of its own that a company is out; a word a minute and a half old is of one that is gone.
+local OUT_FRESH = 90
+local function out_board(id) return "companyout" .. id end
+local function others_out(obs, id)
+  if M.OPEN[id].dungeon then return false end                       -- each five has its own Deadmines
+  for _, name in ipairs(wb.posters(out_board(id)) or {}) do
+    local e = name ~= me() and wb.posted(out_board(id), name)
+    if type(e) == "table" and type(e.time) == "number" and obs.time - e.time < OUT_FRESH and obs.time - e.time > -5 then return true end
+  end
+  return false
+end
+
 local function take_down(c)
   if type(c.posted) == "number" then c.posted = { [c.posted] = true } end      -- as an older policy kept it
   for id in pairs(type(c.posted) == "table" and wb.post and c.posted or {}) do wb.post(board(id), nil) end
@@ -170,7 +191,10 @@ local function over(obs, why, won)
   local co = c.co
   c.co, c.look_at = nil, obs.tick + LOOK
   if not co then return end
-  if not won then c.rest = obs.tick + (why == "too late" and REST_LATE or REST) end
+  if co.caller == me() and wb.post then wb.post(out_board(co.quest), nil) end
+  -- Asked in vain, nobody has walked a step for it: free for the next call at once. (Three of the
+  -- first five for the Deadmines, 25 Dec, would have rested half an hour for the fourth's "no".)
+  if not won and why ~= "too few said yes" and why ~= "no answer" and why ~= "the caller knows of none" then c.rest = obs.tick + (why == "too late" and REST_LATE or REST) end
   wb.log(string.format("company: over for quest %d after %.0f s, %s", co.quest, (obs.tick - co.at) / 4, why))
   if #(obs.party or {}) > 0 then wb.leave_party() end
 end
@@ -204,11 +228,12 @@ end
 
 local function call(obs, c, id, list)
   local w = M.OPEN[id]
+  if not w.dungeon then wb.post(out_board(id), { time = obs.time }) end
   take_down(c)
   if #(obs.party or {}) > 0 then wb.leave_party() end          -- a chance group: the company is its own
   local co = { id = me() .. obs.tick, quest = id, caller = me(), phase = "call", at = obs.tick, members = {}, deaths = 0, heard = obs.tick }
   co.members[me()] = { class = obs.class, level = obs.level, role = part(w, obs.class), yes = true }
-  table.sort(list, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
+  table.sort(list, function(a, b) if a.guest ~= b.guest then return b.guest == true end if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
   local picked, far = {}, flat(obs, w.meet)
   for _, want in ipairs({ "healer", "tank", "any" }) do
     for _, e in ipairs(list) do
@@ -229,6 +254,10 @@ local function call(obs, c, id, list)
     names[#names + 1] = e.name
     tell(co, e.name, "call", string.format("%d %d", id, (co.till - obs.tick) / 4))
   end
+  if w.dungeon then                                  -- all five or none: who else could be asked
+    co.spare = {}
+    for _, e in ipairs(list) do if not e.taken then co.spare[#co.spare + 1] = { name = e.name, class = e.class, level = e.level, d = e.d } end end
+  end
   wb.log(string.format("company: calling %s for %s (quest %d)", table.concat(names, ", "), w.name, id))
 end
 
@@ -236,10 +265,12 @@ end
 local function read(obs, c, id)
   local w, all = M.OPEN[id], {}
   c.since[id] = c.since[id] or obs.time
-  wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = w.side })
+  wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = w.side,
+                       holds = held(obs, id) ~= nil })
   c.posted = type(c.posted) == "table" and c.posted or {}
   c.posted[id] = true
-  local first, sound, has = true, role(obs.class) ~= "other", { [part(w, obs.class)] = true }
+  -- A guest never calls, and nobody waits for it to: it would take the place of one who holds the quest.
+  local first, sound, has = held(obs, id) ~= nil, role(obs.class) ~= "other", { [part(w, obs.class)] = true }
   for _, name in ipairs(wb.posters(board(id)) or {}) do
     local e = name ~= me() and wb.posted(board(id), name)
     if type(e) == "table" and type(e.time) == "number" and type(e.since) == "number" and type(e.x) == "number" and type(e.y) == "number" and
@@ -248,13 +279,13 @@ local function read(obs, c, id)
       local d = flat(e, w.meet)
       if d <= (w.reach or REACH) then
         has[part(w, e.class)] = true
-        all[#all + 1] = { name = name, d = d, class = e.class, level = e.level }
+        all[#all + 1] = { name = name, d = d, class = e.class, level = e.level, guest = e.holds == false }
         if role(e.class) ~= "other" then sound = true end
-        if e.since < c.since[id] or (e.since == c.since[id] and name < me()) then first = false end
+        if e.holds ~= false and (e.since < c.since[id] or (e.since == c.since[id] and name < me())) then first = false end
       end
     end
   end
-  if w.dungeon and not (has.tank and has.healer) then return false end
+  if w.dungeon and not (has.tank and has.healer) or others_out(obs, id) then return false end
   if first and #all + 1 >= math.max(w.players, sound and 3 or 4) then call(obs, c, id, all) return true end
   return false
 end
@@ -347,20 +378,53 @@ local function in_party(obs, name)
   for _, m in ipairs(obs.party or {}) do if m.name and string.lower(m.name) == name then return m end end
 end
 
+-- A dungeon's five: in place of one who said no, did not answer or dropped out on the way, the
+-- next of the kind that is wanting, while there is time to come. True while one is asked.
+-- (Peltok, of the first five, 25 Dec, found no way after 22 s, and all five parted.)
+local PACE, SPARE_TIME = 0.8, 480                         -- ticks for a yard in a line, bends in it; and some over
+local function refill(obs, co, w)
+  local n, has = 0, {}
+  for name, m in pairs(co.members) do
+    if m.out then co.members[name] = nil
+    elseif not m.yes and obs.tick - (co.asked_at or co.at) >= ANSWERS then
+      tell(co, name, "off", "lost no answer")
+      co.members[name] = nil
+    else
+      if not m.yes then return true end
+      n = n + 1
+      has[m.role] = true
+    end
+  end
+  if type(co.spare) ~= "table" or n >= MOST then return false end
+  local want = not has.tank and "tank" or not has.healer and "healer" or "any"
+  for i, e in ipairs(co.spare) do
+    if (want == "any" or part(w, e.class) == want) and (e.d or 0) * PACE + SPARE_TIME <= co.till - obs.tick then
+      table.remove(co.spare, i)
+      co.members[e.name], co.asked_at = { class = e.class, level = e.level, role = part(w, e.class) }, obs.tick
+      tell(co, e.name, "call", string.format("%d %d", co.quest, (co.till - obs.tick) / 4))
+      wb.log("company: calling " .. e.name .. " in place of one who did not come")
+      return true
+    end
+  end
+  return false
+end
+
 -- The caller's part, a tick: answers, invitations, the start, the lead, the end.
 local function tend(obs, co)
   local w = M.OPEN[co.quest]
   local function going(m) return m.yes and not m.out end
+  if w.dungeon and refill(obs, co, w) and co.phase == "call" then return end
   if co.phase == "call" then
     local waiting = false
     for _, m in pairs(co.members) do if not m.yes then waiting = true end end
-    if waiting and obs.tick - co.at < ANSWERS then return end
+    if waiting and obs.tick - (co.asked_at or co.at) < ANSWERS then return end
     for name, m in pairs(co.members) do if not m.yes then tell(co, name, "off", "lost no answer") co.members[name] = nil end end
     if not enough(co, going) then
       -- Asked in vain: nobody has walked a step for it, so the next look asks again.
       tell_all(co, "off", "lost too few said yes")
       wb.log("company: too few said yes")
       store().co, store().look_at = nil, obs.tick + LOOK
+      wb.post(out_board(co.quest), nil)
       return
     end
     local names = {}
@@ -373,6 +437,7 @@ local function tend(obs, co)
   if obs.tick - (co.said or -99) >= 20 or obs.tick < (co.said or 0) then
     co.said = obs.tick
     tell_all(co, "still", co.phase .. " " .. (co.lead or "-"))
+    if not w.dungeon then wb.post(out_board(co.quest), { time = obs.time }) end
     for name, m in pairs(co.members) do                     -- one invitation at a time
       if not w.dungeon and name ~= me() and going(m) and not in_party(obs, name) and (co.phase == "meet" or m.here) and
          (not m.asked or obs.tick - m.asked >= 80 or obs.tick < m.asked) and #(obs.party or {}) < 4 then
@@ -382,7 +447,13 @@ local function tend(obs, co)
       end
     end
   end
-  if not enough(co, going) then return off(obs, co, "too few left") end
+  if not enough(co, going) then
+    -- (One asked in a dropped one's place has a few seconds to say yes.)
+    local asked = false
+    for _, m in pairs(co.members) do asked = asked or w.dungeon and not m.yes and not m.out end
+    if asked then return end
+    return off(obs, co, "too few left")
+  end
   if co.phase == "meet" then
     local all = true
     for _, m in pairs(co.members) do if going(m) and not m.here then all = false end end
@@ -443,8 +514,91 @@ local function tend(obs, co)
   end
 end
 
+-- Over a restart: memory is lost, the kept file is not. Goldan, at the meeting place with two more of
+-- a Deadmines five, was logged out for half a minute (25 Dec, 17:48), knew of no company when it came
+-- back and went off to hand in a quest. Kept by the clock, as ticks begin anew: who is in it, how far
+-- it is, and the run a five has begun.
+local FLAGS = { "yes", "here", "have", "out" }
+local function mark_of(c)
+  local co = type(c.co) == "table" and c.co.phase ~= "call" and type(c.co.members) == "table" and c.co or nil
+  if not co and type(c.run) ~= "table" then return nil end
+  if not co then return "run " .. tostring(c.run.at) end
+  local l = {}
+  for name, m in pairs(co.members) do
+    local s = name .. ":" .. tostring(m.role)
+    for _, f in ipairs(FLAGS) do s = s .. (m[f] and "1" or "0") end
+    l[#l + 1] = s
+  end
+  table.sort(l)
+  return table.concat({ tostring(co.id), co.phase, tostring(co.lead), tostring(co.by), tostring(co.have), tostring(co.deaths), tostring(co.first), tostring(co.till), table.concat(l, " ") }, "|")
+end
+local function keep(obs, c)
+  if not (wb.keep and wb.kept) then return end
+  local mark = mark_of(c)
+  if mark == c.kept_mark then return end
+  c.kept_mark = mark
+  local k = wb.kept() or {}
+  k.company = nil
+  if mark then
+    local co = c.co
+    local function clock(tick) return type(tick) == "number" and obs.time + (tick - obs.tick) / 4 or nil end
+    k.company = { run = type(c.run) == "table" and { quest = c.run.quest, at = c.run.at } or nil }
+    if type(co) == "table" then
+      local all = {}
+      for name, m in pairs(co.members) do
+        all[name] = { class = m.class, level = m.level, role = m.role }
+        for _, f in ipairs(FLAGS) do all[name][f] = m[f] and true or nil end
+      end
+      k.company.co = { id = co.id, quest = co.quest, caller = co.caller, phase = co.phase, lead = co.lead, by = co.by, have = co.have, deaths = co.deaths,
+                       at = clock(co.at), till = clock(co.till), first = clock(co.first), members = all, spare = co.spare }
+    end
+  end
+  wb.keep(k)
+end
+-- Once in a memory, at the first look. True while it waits for our quest log, which comes a moment after us.
+local function recall(obs, c)
+  if c.recalled then return false end
+  local k = wb.keep and wb.kept and wb.kept()
+  local any = type(k) == "table" and k.company ~= nil
+  k = any and type(k.company) == "table" and k.company or {}
+  local s, now = k.co, obs.time
+  local good = not c.co and type(s) == "table" and M.OPEN[s.quest] and type(s.id) == "string" and type(s.caller) == "string" and type(s.members) == "table" and
+               (s.phase == "meet" or s.phase == "hunt") and type(s.at) == "number" and type(s.till) == "number" and s.at <= now + 5 and now < s.till + SILENT / 4
+  if good and #(obs.quests or {}) == 0 then
+    c.asleep = c.asleep or obs.tick
+    if obs.tick >= c.asleep and obs.tick - c.asleep < 80 then return true end
+  end
+  c.recalled, c.asleep = true, nil
+  c.kept_mark = any and "of before" or nil                 -- what is there is written over, or taken out
+  if type(k.run) == "table" and type(k.run.at) == "number" and not c.run then c.run = { quest = k.run.quest, at = k.run.at } end
+  if not good then return false end
+  local function tick(at) return type(at) == "number" and obs.tick + math.floor((at - now) * 4 + 0.5) or nil end
+  local co = { id = s.id, quest = s.quest, caller = s.caller, phase = s.phase, lead = s.lead, have = s.have, deaths = tonumber(s.deaths) or 0,
+               at = tick(s.at), till = tick(s.till), first = tick(s.first), heard = obs.tick, members = {}, spare = type(s.spare) == "table" and s.spare or nil }
+  if s.by ~= nil then co.by = s.by end
+  for name, m in pairs(s.members) do if type(name) == "string" and type(m) == "table" then co.members[name] = m end end
+  c.co = co
+  wb.log(string.format("company: back in the company of %s for %s after a restart", co.caller, M.OPEN[co.quest].name))
+  if co.caller ~= me() then tell(co, co.caller, "back") end
+  return false
+end
+-- To the caller, from one who was away: is there still a company, and are we of it?
+function WORDS.back(obs, c, peer, id)
+  local co = mine()
+  local m = co and co.id == id and co.caller == me() and co.members[peer]
+  if not co or co.id ~= id then wb.tell(peer, "company off " .. id .. " lost the caller knows of none")
+  elseif not m or m.out then wb.tell(peer, "company off " .. id .. " lost it went on without us") end
+end
+
 local loaded = false
+local look
 function M.look(obs)
+  if not (wb.post and wb.posters and wb.posted and wb.tell) or type(obs.time) ~= "number" then return end
+  if recall(obs, store()) then return end
+  look(obs)
+  keep(obs, store())
+end
+function look(obs)
   if not (wb.post and wb.posters and wb.posted and wb.tell) or type(obs.time) ~= "number" then return end
   local c = store()
   if not loaded then                                 -- at a load: no post of ours stands, and we do not all read at once
@@ -483,6 +637,12 @@ function M.look(obs)
       return over(obs, away)
     end
     if co.caller == me() then return tend(obs, co) end
+    -- A minute without a word: it is asked. One that was restarted and forgot us says so, and we are
+    -- free at once (Hulsyn's five, 25 Dec, 18:04: four would have stood fifteen minutes at the inn).
+    if obs.tick - co.heard > 240 and (not co.asked_caller or obs.tick - co.asked_caller >= 240 or obs.tick < co.asked_caller) then
+      co.asked_caller = obs.tick
+      tell(co, co.caller, "back")
+    end
     if obs.tick - co.heard > (M.OPEN[co.quest].silent or SILENT) or obs.tick < co.heard or obs.tick > co.till + SILENT then return over(obs, "nothing from " .. co.caller) end
     return
   end
@@ -609,7 +769,22 @@ function M.go(obs, walk)
     return true
   end
   if co.phase == "meet" then
-    if flat(obs, w.meet) > HERE then return to(w.meet, HERE - 5) end
+    if flat(obs, w.meet) > HERE then
+      if w.via and co.by == nil then                   -- the way there refused: by the place between
+        local how = walk(obs, w.meet, HERE - 5)
+        if how ~= "stuck" then co.stuck = 0 return true end
+        co.stuck = (co.stuck or 0) + 1
+        if co.stuck < 12 then return true end
+        co.by, co.stuck = true, 0
+        wb.log("company: no straight way there: by " .. string.format("%.0f %.0f", w.via.x, w.via.y))
+      end
+      if co.by and flat(obs, w.via) > 40 then return to(w.via, 30) end
+      if co.by then                                      -- there: the rest is another way than the one refused
+        co.by = false
+        include("travel").afresh()
+      end
+      return to(w.meet, HERE - 5)
+    end
     if not co.here or obs.tick - co.here >= 40 or obs.tick < co.here then
       if not co.here then wb.log("company: at the meeting place") end
       co.here = obs.tick

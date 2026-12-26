@@ -422,6 +422,41 @@ run({ map = 0, x = 3000, y = 0, z = 0 }, 60)
 expect(#flights == 0 and has("flight: not worth it, 1568 yd of walking left"), "1,350 yd saved, but no minute gained: walked", said[#said])
 NODES[4].x = 3000
 
+-- Not worth it against the way on foot, but that way is refused, high ground
+-- all across it: flown (Caldan, the Badlands to Eastvale, 25 Dec).
+local function high_ground(fare, money)
+  setup({ [4] = true, [2] = true })
+  fares[4] = fare
+  t = 1000
+  me.x, me.y = 90, 0
+  run({ map = 0, x = 130, y = 0, z = 0 }, 60)           -- learns what we know
+  said = {}
+  wb.ground_levels = function(_, x, y) if y > 150 and x < 2500 then return 57, 57 end return 5, 5 end
+  wb.path = function(x, y, z)
+    local p = {}
+    for i = 1, 40 do p[i] = { me.x + (x - me.x) * i / 40, me.y + (y - me.y) * i / 40, 0 } end
+    return { points = p, length = 1000 }
+  end
+  me.x, me.y = -1200, 0
+  local stuck = 0
+  for _ = 1, 1500 do
+    local how = travel.to(o(t, money), { map = 0, x = 3000, y = 1900, z = 0 }, 5)
+    if how == "stuck" then stuck = stuck + 1 end
+    if how == "there" then return "there", stuck end
+    world_tick() t = t + 1
+  end
+  return "no", stuck
+end
+local how, stuck = high_ground(110)
+expect(has("flight: not worth it, 3100 yd of walking left"), "weighed against the way on foot: not worth it", said[1])
+expect(has("crosses ground of level 57") and #flights == 1 and flights[1] == 4, "that way refused: flown after all", #flights .. " " .. tostring(said[#said]))
+expect(stuck == 0, "the caller is not told stuck between", stuck)
+expect(how == "there" and #flights == 1, "and walked on from there, no second flight", how .. " " .. #flights)
+how, stuck = high_ground(2000)
+expect(#flights == 0 and stuck > 0, "the fare over a third of the purse: not flown, and the caller is told", #flights .. " " .. stuck)
+memory.travel.no_foot = { 3, { x = "a" }, { map = 0, x = 3000, y = 1900 } }
+expect(pcall(travel.to, o(t), { map = 0, x = 3000, y = 1900, z = 0 }, 5), "memory of another shape: no fault")
+
 -- In a fight nothing of this: the walk as before.
 setup({ [4] = true })
 t = 1000

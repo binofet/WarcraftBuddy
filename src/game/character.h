@@ -207,6 +207,9 @@ class Character : public ActionSink {
   std::string step_to(const Vec3& goal);
   std::string jump_to(const Vec3& goal);
   uint64_t way_off_ms_ = 0;
+  Vec3 way_off_at_, way_off_goal_;    // The search under way there, or the one that found nothing.
+  int way_off_next_ = 0;              // Which of its places is tried next.
+  uint64_t way_off_none_ms_ = 0;      // When it had tried them all in vain.
   Caster caster_;
   Party party_;
   Looter looter_;

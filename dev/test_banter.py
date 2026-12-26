@@ -246,6 +246,8 @@ expect(not p.queue and not p.asked, 'two drinking lines are nothing')
 write(p, row)
 p.tick(1010)
 expect(len(p.asked) == 2 and p.asked[0][1] == 'long_drink' and p.asked[1][0] == 'Maga', 'three within a minute and a half: a long drink, and the drinker answers', p.asked)
+text = p.asked[0][3][0]['content'] + p.asked[0][3][1]['content']
+expect('never promise it' in text and 'is waiting' not in text and 'we wait' not in text.lower(), 'what the party does next is not promised, and no example or fact promises it', text)
 
 # The tank's health at a fight's end, in words that fit what a viewer sees on the bar; and which of them the tank is.
 for hp, want in ((0.99, 'the tank Tanka ended it all but unhurt'), (0.89, 'the tank Tanka ended it lightly hurt'), (0.6, 'the tank Tanka ended it bruised')):

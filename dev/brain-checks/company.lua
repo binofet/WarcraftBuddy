@@ -22,6 +22,7 @@ local function leave(c)
   c.group = nil
   if #g == 1 then g[1].group = nil end
 end
+local function copy(v) if type(v) ~= "table" then return v end local n = {} for k, x in pairs(v) do n[k] = copy(x) end return n end
 local function add(name, class, level, x, y, more)
   local c = { name = name, class = class, level = level, x = x, y = y, z = 303, health = 100, memory = {}, inc = {}, said = {}, hits = {}, holds = true, guid = "g-" .. name }
   c.wb = { name = name, log = function(l) c.said[#c.said + 1] = l end, stop = function() c.to = nil end,
@@ -31,7 +32,8 @@ local function add(name, class, level, x, y, more)
     tell = function(n, text) if all[n] and not all[n].gone then all[n].mail[#all[n].mail + 1] = { string.lower(name), text } end end,
     invite = function(n) local o = all[n] if o and not o.group and not o.gone then o.asked_by = c end end,
     accept_invite = function() c.accepts = true end, decline_invite = function() c.accepts = false end,
-    leave_party = function() leave(c) end }
+    leave_party = function() leave(c) end,
+    kept = function() return copy(c.file or {}) end, keep = function(k) c.file, c.writes = copy(k), (c.writes or 0) + 1 end }
   c.mail = {}
   for k, v in pairs(more or {}) do c[k] = v end
   all[string.lower(name)] = c
@@ -41,9 +43,9 @@ end
 local function world() all, order, boards, foes, t, clock = {}, {}, {}, {}, 1000, 5000 end
 local function foe(entry, x, y, health, level) foes[#foes + 1] = { guid = "f" .. #foes + 1, entry = entry, x = x, y = y, z = 303, health = health, max_health = health, level = level, hostile = true, unit_flags = 0 } return foes[#foes] end
 local function look(c)
-  local o = { tick = t, time = clock, map = c.map or 0, x = c.x, y = c.y, z = c.z, level = c.level, class = c.class, race = c.race or 1, guid = c.guid, health = c.health, max_health = 100, power_type = 1,
+  local o = { tick = t - (c.t0 or 0), time = clock, map = c.map or 0, x = c.x, y = c.y, z = c.z, level = c.level, class = c.class, race = c.race or 1, guid = c.guid, health = c.health, max_health = 100, power_type = 1,
               dead = c.dead or false, ghost = false, in_combat = false, free_slots = 5, auras = {}, moving = c.to ~= nil, party = {}, units = {}, quests = {} }
-  if c.holds then o.quests[1] = { id = c.quest or 256, complete = c.done or false } end
+  if c.holds and o.tick > (c.log_at or -1) then o.quests[1] = { id = c.quest or 256, complete = c.done or false } end
   for _, m in ipairs(c.group or {}) do
     if m ~= c then
       local d = flat(m, c)
@@ -92,7 +94,7 @@ local function tick()
           return true
         end
         if M.fight(o, engage) then c.work = false
-        elseif M.go(o, function(obs, p, within) if c.walled then return "stuck" end if flat(obs, p) <= within then return "there" end c.to = p return "going" end) then c.work = false end
+        elseif M.go(o, function(obs, p, within) if c.walled or c.wall and c.wall(p) then return "stuck" end if flat(obs, p) <= within then return "there" end c.to = p return "going" end) then c.work = false end
         if c.to then
           local d = flat(c, c.to)
           if d <= 3 then c.x, c.y, c.to = c.to.x, c.to.y, nil else c.x, c.y = c.x + (c.to.x - c.x) / d * 3, c.y + (c.to.y - c.y) / d * 3 end
@@ -100,6 +102,14 @@ local function tick()
       end
     end
   end
+end
+-- Logged out, and in again in a fresh process: no memory, ticks from 1, the quest log two seconds late.
+local function log_out(c) c.gone, c.to = true, nil end
+local function log_in(c)
+  c.gone, c.memory, c.mail, c.t0, c.log_at = nil, {}, {}, t, 8
+  local chance = c.inc["dungeon/chance"]
+  local water, travel = c.inc.water, c.inc.travel
+  c.inc = { ["dungeon/chance"] = chance, water = water, travel = travel }
 end
 local function run(ticks, stop) first_blow, order_dead = {}, {} for i = 1, ticks do tick() if stop and stop() then return i end end return ticks end
 local function say(c) return table.concat(c.said, " | ") end
@@ -165,8 +175,35 @@ world() camp()
 ann, bob, cid, dot = add("Ann", 4, 20, -5300, -3000), add("Bob", 1, 19, -4900, -3300), add("Cid", 5, 20, -5000, -3000), add("Dot", 8, 21, -4700, -3000)
 run(6000, hunting)
 for _, c in ipairs(order) do if c.memory.company.co.caller == string.lower(c.name) then c.gone = true end end
-run(400)
-expect(off(), "the caller gone without a word: the others part after a minute")
+run(600)
+expect(not off(), "the caller gone without a word: waited for, two and a half minutes")
+run(300)
+expect(off(), "and after three the others part")
+
+-- A restart of half a minute, in the hunt: the caller, then another. All go on, and all four have it.
+for _, who in ipairs({ "the caller", "one of them" }) do
+  world() camp()
+  ann, bob, cid, dot = add("Ann", 4, 20, -5300, -3000), add("Bob", 1, 19, -4900, -3300), add("Cid", 5, 20, -5000, -3000), add("Dot", 8, 21, -4700, -3000)
+  run(6000, hunting)
+  run(40)
+  local gone
+  for _, c in ipairs(order) do
+    local calls = c.memory.company.co.caller == string.lower(c.name)
+    if calls == (who == "the caller") and c ~= bob then gone = c end
+  end
+  gone = gone or bob
+  log_out(gone) run(120) log_in(gone)
+  run(9000, function() return ann.done and off() end)
+  expect(ann.done and bob.done and cid.done and dot.done and off(), who .. " restarts in the hunt: taken up again, all four have it", say(gone))
+  expect(gone.file.company == nil and gone.writes < 40, "kept no longer than it lasts, and not written all the time", gone.writes)
+end
+-- Away too long: the others went on, and it is told so.
+world() camp()
+ann, bob, cid, dot = add("Ann", 4, 20, -5300, -3000), add("Bob", 1, 19, -4900, -3300), add("Cid", 5, 20, -5000, -3000), add("Dot", 8, 21, -4700, -3000)
+run(6000, hunting)
+local gone = dot.memory.company.co.caller == "dot" and cid or dot
+log_out(gone) run(9000, off) run(20) log_in(gone) run(60)
+expect(not (gone.memory.company.co) and gone.file.company == nil, "back when it is all over: let go", say(gone))
 
 -- One is taken away in the hunt: by its own word, or carried off without one. The others finish.
 for _, how in ipairs({ "word", "none" }) do
@@ -250,6 +287,106 @@ for _, case in ipairs({ { "no shield", function(l) l[2].noshield = true end }, {
   deadmines(case[2])
   expect(#runs == 0, case[1] .. ": no run", runs[1])
 end
+-- Two priests: the one who holds the quest goes, though farther off and later on the board.
+for _, near_calls in ipairs({ false, true }) do
+  local late
+  deadmines(function(l)
+    late = five("Fay", 5, -9000, 1000)
+    if near_calls then l[1].memory.company = { since = { [2040] = 1 } } end
+  end)
+  local r = tostring(runs[1])
+  expect(#runs == 5 and r:find("bob fay", 1, true) and not r:find(" ann", 1, true), "two priests, " .. (near_calls and "the guest waiting longest" or "the guest nearer") .. ": the holder goes", r)
+end
+-- One says no: the next is asked; with no other left nobody rests for it.
+local function refuses(c)
+  enter(c)
+  local real = c.inc.company.heard
+  c.inc.company.heard = function(p, text)
+    if text:find("^company call") then c.wb.tell(p, "company no " .. text:match("^company call (%S+)") .. " busy") return true end
+    return real(p, text)
+  end
+end
+deadmines(function(l) five("Fay", 9, -9000, 1000) refuses(l[4]) end)
+local r = tostring(runs[1])
+expect(#runs == 5 and r:find("fay", 1, true) and not r:find("dot", 1, true), "one says no: the sixth is asked in its place", r)
+l = deadmines(function(l) refuses(l[4]) end)
+local resting, called = 0, 0
+for _, c in ipairs(l) do
+  if c.memory.company.rest then resting = resting + 1 end
+  for _, s in ipairs(c.said) do if s:find("company: calling", 1, true) then called = called + 1 end end
+end
+expect(#runs == 0 and resting == 0 and called > 1, "no sixth: no run, nobody rests for it, and it is tried again", #runs .. " " .. resting .. " " .. called)
+-- Two companies' worth of holders: the second is not called while the first is out, and is after it.
+world()
+local many = {}
+for i, n in ipairs({ "Ann", "Bob", "Cid", "Dot", "Eve", "Fay", "Gus", "Hal" }) do many[i] = add(n, (i == 1 or i == 6) and 5 or 1, 20, -4900 + 10 * i, -3300) end
+local function out() local l = {} for _, c in ipairs(many) do local co = c.memory.company and c.memory.company.co if co then l[co.id] = true end end local n = 0 for _ in pairs(l) do n = n + 1 end return n end
+local most = 0
+run(1500, function() most = math.max(most, out()) return false end)
+expect(most == 1, "eight holders: one company out at a time", most)
+local boss = foe(BOSS, AT.x, AT.y, 100, 22)
+local whose = nil
+for _, c in ipairs(many) do if c.memory.company.co then c.done = true whose = true end end
+run(1500, function() local n = 0 for _, c in ipairs(many) do if not c.done and c.memory.company.co then n = n + 1 end end return n >= 3 end)
+local second = 0
+for _, c in ipairs(many) do if not c.done and c.memory.company.co then second = second + 1 end end
+expect(whose and second >= 3, "the first is home: the others are called", second)
+expect(next(boards.companyout256 or {}) ~= nil, "and it says so on its board")
+-- The way to Sentinel Hill refused from the east: by Goldshire. Refused from there too: out, and another is asked.
+local afresh = 0
+l = deadmines(function(l)
+  l[4].x, l[4].y = -9400, -900
+  l[4].inc.travel = { afresh = function() afresh = afresh + 1 l[4].clear = true end }
+  l[4].wall = function(p) return p.x == -10653 and not l[4].clear end
+end)
+expect(#runs == 5 and afresh == 1, "no straight way for one: by Goldshire, judged afresh there, and all five begin", #runs .. " " .. afresh .. " " .. say(l[4]))
+l = deadmines(function(l)
+  five("Fay", 9, -9000, 1000)
+  l[4].inc.travel = { afresh = function() end }
+  l[4].wall = function(p) return true end
+end)
+r = tostring(runs[1])
+expect(#runs == 5 and r:find("fay", 1, true) and not r:find("dot", 1, true), "no way at all for one: the sixth comes in its place", #runs .. " " .. r .. " " .. say(l[4]))
+l = deadmines(function(l)
+  l[4].inc.travel = { afresh = function() end }
+  l[4].wall = function(p) return true end
+end)
+expect(#runs == 0 and l[1].memory.company.co == nil, "and with no sixth: over, nobody waits on", #runs)
+-- Restarts on the way to the Deadmines and at the meeting place: one, the caller, all at once.
+for _, case in ipairs({ { "one", function(l, c) return c == l[2] end }, { "the caller", function(l, c) return c.memory.company.co and c.memory.company.co.caller == string.lower(c.name) end },
+                        { "all five", function() return true end } }) do
+  world() runs = {}
+  l = { five("Ann", 5, -10600, 1200, { holds = false }), five("Bob", 1, -10620, 1150), five("Cid", 8, -10400, 1100), five("Dot", 3, -10700, 1000), five("Eve", 2, -10000, 1300) }
+  run(3000, function() return l[2].memory.company.co and l[2].memory.company.co.here end)
+  local out = {}
+  for _, c in ipairs(l) do if case[2](l, c) then out[#out + 1] = c end end
+  for _, c in ipairs(out) do log_out(c) end
+  run(120)
+  for _, c in ipairs(out) do log_in(c) end
+  expect(#runs == 0, case[1] .. " logged out: the others wait", #runs)
+  run(3000, function() return #runs == 5 end)
+  expect(#out > 0 and #runs == 5, case[1] .. " back after half a minute: all five begin", #out .. " " .. #runs .. " " .. say(out[1] or l[1]))
+end
+-- A caller restarted that kept nothing: asked after a minute, it says so, and the others are free at once.
+world() runs = {}
+l = { five("Ann", 5, -10600, 1200, { holds = false }), five("Bob", 1, -10620, 1150), five("Cid", 8, -10400, 1100), five("Dot", 3, -10700, 1000), five("Eve", 2, -10000, 1300) }
+run(3000, function() return l[2].memory.company.co and l[2].memory.company.co.here end)
+local first
+for _, c in ipairs(l) do if c.memory.company.co.caller == string.lower(c.name) then first = c end end
+local id = first.memory.company.co.id
+log_out(first) run(120) log_in(first) first.file = nil
+run(200)
+local still, rest = 0, 0
+for _, c in ipairs(l) do local k = c.memory.company if k.co and k.co.id == id then still = still + 1 end if k.rest then rest = rest + 1 end end
+expect(still == 0 and rest == 0, "the caller forgot the company: the others free within a minute and a half, with no rest", still .. " " .. rest)
+run(4000, function() return #runs == 5 end)
+expect(#runs == 5, "and a new five is called and begins", #runs)
+-- What is kept is of another shape: no fault, no company.
+for _, k in ipairs({ { company = 5 }, { company = { co = 7, run = "x" } }, { company = { co = { id = "a1", quest = 2040, caller = "bob", phase = "meet", members = { 3 }, at = 5000, till = "soon" } } } }) do
+  world() runs = {}
+  local c = five("Ann", 5, -10600, 1200, { file = k })
+  expect(pcall(run, 100) and not c.memory.company.co and c.file.company == nil, "a spoilt kept file: as if none", say(c))
+end
 -- One free for two boards is on both, and called once.
 world()
 ann = add("Ann", 5, 21, -10600, 1200) ann.memory.company = { posted = 256 }
@@ -268,4 +405,9 @@ expect(off() and bob.work and not string.find(say(bob), "calling", 1, true), "po
 bob.memory.company = { co = { quest = 256 }, inbox = 3 }
 run(600)
 expect(off() and bob.work, "a memory of another shape: let go", say(bob))
+do
+  local M = enter(add("Zed", 1, 20, 0, 0))
+  expect(M.keeps({ level = 21 }, 4021) and not M.keeps({ level = 25 }, 4021) and not M.keeps({ level = 21 }, 4022), "Counterattack! is kept to 24, though no company is called for it yet")
+  expect(M.OPEN[4021] == nil, "and none is")
+end
 if bad > 0 then error(bad .. " wrong") end

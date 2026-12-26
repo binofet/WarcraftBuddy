@@ -1671,16 +1671,29 @@ bool Character::route_way_off(NavMap::Path* path) {
       thrown = true;
   // Otherwise only one with no step to take; thrown, also one whose every step ends far from the goal.
   if (path->length > 1.0f && !(thrown && distance(path->points.back(), route_goal_) > 15.0f)) return false;
-  if (way_off_ms_ && now - way_off_ms_ < 4000) return false;   // Not every tick: it costs up to 48 routes.
+  // Up to 48 routes, and one that finds no way is the dearest there is: sought through in one go, for a goal nobody
+  // can walk to (somebody on a platform overhead), it kept a program of fifty characters standing for one to five
+  // seconds, every four seconds (25 Dec 2026). So a little at a time, on from where the last turn ended, and a place
+  // tried through in vain is not tried again for that goal for five minutes.
+  bool same = distance(at, way_off_at_) < 2.0f && distance(route_goal_, way_off_goal_) < 5.0f;
+  if (same && way_off_none_ms_ && now - way_off_none_ms_ < 300000) return false;
+  if (way_off_ms_ && now - way_off_ms_ < (same && way_off_next_ ? 500u : 4000u)) return false;
   way_off_ms_ = now;
+  if (!same || way_off_none_ms_) way_off_at_ = at, way_off_goal_ = route_goal_, way_off_next_ = 0, way_off_none_ms_ = 0;
   NavMap* nav = nav_map(config_.nav_dir, self_.map);
   if (!nav) return false;
   // As a person would: look round for ground close by that can be seen from here, not above us, no deeper than a
   // drop one survives, from which the way goes on; the nearest first, and towards the goal before away from it.
   float towards = std::atan2(route_goal_.y - at.y, route_goal_.x - at.x);
+  int place = -1;
   for (int blind = 0; blind <= (thrown ? 1 : 0); ++blind)
   for (float out : {3.0f, 5.0f, 8.0f, 11.0f, 14.0f, 18.0f}) {
     for (int i = 0; i < 8; ++i) {
+      if (++place < way_off_next_) continue;
+      if (Loop::clock_ms() - now > 40) {
+        way_off_next_ = place;
+        return false;
+      }
       float angle = towards + static_cast<float>((i + 1) / 2) * (i % 2 ? 0.785f : -0.785f);
       for (float down : {0.0f, 6.0f, 12.0f}) {
         Vec3 q{at.x + out * std::cos(angle), at.y + out * std::sin(angle), at.z - down};
@@ -1698,10 +1711,12 @@ bool Character::route_way_off(NavMap::Path* path) {
         on.points.insert(on.points.begin(), at);
         on.length += distance(at, q);
         *path = std::move(on);
+        way_off_next_ = 0;
         return true;
       }
     }
   }
+  way_off_none_ms_ = now;
   return false;
 }
 

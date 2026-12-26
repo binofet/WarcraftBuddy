@@ -112,7 +112,13 @@ function M.step(obs, wants, go)
   if obs.tick - t.at >= (wants.limit or LIMIT) then
     t.over, t.vendor = true, nil
     supply.own.store().purchase = nil                      -- a visit to the auctioneer half done is left
-    wb.log("stock up: the time at this stop is over")
+    -- Only when it held somebody up, and by what: said at every long stop, it read as if it had (dgh in Brill, 25 Dec).
+    if t.busy then
+      local parts = {}
+      for what, n in pairs(t.busy) do parts[#parts + 1] = string.format("%s %.0f s", what, n / 4) end
+      table.sort(parts)
+      wb.log("stock up: the time at this stop is over; busy with " .. table.concat(parts, ", "))
+    end
     return false
   end
   if t.idle and obs.tick < t.idle then return false end
@@ -121,10 +127,15 @@ function M.step(obs, wants, go)
     local how = include("world/travel").to(o, place, within)
     return how == "planning" and "going" or how
   end
+  local function busy(what)
+    if type(t.busy) ~= "table" then t.busy = {} end
+    t.busy[what] = (t.busy[what] or 0) + 1
+    return true
+  end
   local near = wants.near or NEAR
   -- What is left of the leash from where we are: a mailbox and an auctioneer are searched for from us, not from the leader.
   local leash = near - apart(obs, t)
-  if leash > 0 and supply.collect(obs, leash, go) then return true end
+  if leash > 0 and supply.collect(obs, leash, go) then return busy("the post") end
   if wants.parcels then return nothing() end
   local short
   for _, kind in ipairs({ "mana", "heal" }) do
@@ -139,15 +150,15 @@ function M.step(obs, wants, go)
   order(2)
   if supply.awaited(obs, short) then return nothing() end
   local most = math.floor(math.min((obs.money or 0) * (wants.share or 0.25), (obs.money or 0) - (wants.keep or 0)))
-  if vendor(obs, t, short, wants[short], most, near, go, supply.ranks(obs, short)) then return true end
+  if vendor(obs, t, short, wants[short], most, near, go, supply.ranks(obs, short)) then return busy("a vendor") end
   if supply.counted(obs, short, math.huge) >= wants[short] then return nothing() end
-  if leash > 0 and market.buy(obs, { [short] = wants[short], keep = wants.keep or 0, share = wants.share or 0.25, reach = leash, fit = true }, go) then return true end
+  if leash > 0 and market.buy(obs, { [short] = wants[short], keep = wants.keep or 0, share = wants.share or 0.25, reach = leash, fit = true }, go) then return busy("the auction house") end
   -- Nothing better to be had: the third kind, ours first again. At 61 that is Greater Mana, the best any of ours brews.
   local three = supply.ranks(obs, short, 3)
   if three[3] and supply.counted(obs, short, three[3].level) < wants[short] then order(3) end
   if supply.awaited(obs, short, 3) then return nothing() end
   if three[3] and supply.counted(obs, short, three[3].level) < wants[short] and
-     vendor(obs, t, short, wants[short], most, near, go, three) then return true end
+     vendor(obs, t, short, wants[short], most, near, go, three) then return busy("a vendor") end
   return nothing()
 end
 
