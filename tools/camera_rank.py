@@ -13,11 +13,15 @@ character and starts no camera.
   camera_rank.py <show.json> [--wb build/wb] [--every 4] [--hours 24]
                  [--program <folder with wanted.json>] [--while-unit <systemd unit>] [--dry <seconds>]
 """
-import argparse, collections, glob, json, math, os, subprocess, tempfile, time, zlib
+import argparse, collections, glob, json, math, os, struct, subprocess, tempfile, time, zlib
 
-BATTLEGROUNDS = {489, 529, 30}                    # those the cameras can draw
-CONTINENTS = {0, 1, 530, 571}
-RAIDS = {249, 309, 409, 469, 509, 531, 532, 533}
+# What each map is comes from the game's own table, Map.dbc (--maps), never from a list here: a list of three
+# battlegrounds kept every match of a fourth off the air for days (26 Dec 2026). A map it does not know goes by
+# what the character itself says of the scene. Whether a camera can draw a map is found out by trying (no_map).
+MAPS = {}                                         # map -> 0 the world, 1 dungeon, 2 raid, 3 battleground, 4 arena
+KINDS = {0: "Fights in the world", 1: "Dungeons", 2: "Raids", 3: "Battlegrounds", 4: "Battlegrounds"}
+# All below are first values: --tuning names a file of {"SHARES": {...}, "FLOOR": {...}, ...} that is read again
+# whenever it changes, while this runs.
 # Share: airtime weight, names on offer, at most so many of one party or match.
 SHARES = {"Raids": (22, 8, 3), "Dungeons": (24, 9, 2), "Battlegrounds": (14, 6, 3),
           "Fights in the world": (20, 9, 2), "Out in the world": (14, 7, 1)}
@@ -32,6 +36,54 @@ FLOOR = {"Raids": 30, "Dungeons": 16, "Battlegrounds": 34, "Fights in the world"
 
 # What a policy can announce with wb.show, and what it is worth: a life's beginning and end before all else.
 SHOWN = {"birth": 125, "farewell": 130, "fishing": 95, "mining": 80, "herbs": 80, "skinning": 70, "crafting": 70, "journey": 100}
+SHOWN_OTHER = 70                                  # anything else a policy announces: worth a look
+
+
+def announced(kind):
+    return SHOWN.get(kind, SHOWN_OTHER) if kind and isinstance(kind, str) and kind not in ("none", "no") else 0
+
+
+def read_maps(path):
+    """Map.dbc: number and kind of every map. Unreadable: nothing is known, and the characters' own word goes."""
+    try:
+        b = open(path, "rb").read()
+        n, fields, size, _ = struct.unpack_from("<4I", b, 4)
+        return {m: kind for m, _, kind in (struct.unpack_from("<3I", b, 20 + i * size) for i in range(n))} if b[:4] == b"WDBC" else {}
+    except (OSError, struct.error):
+        return {}
+
+
+TUNABLE = ("SHARES", "PAGE", "REST", "PLACE_REST", "HALF", "OPENS", "SHUT", "KEEP", "FLOOR", "SHOWN", "SHOWN_OTHER", "RARE")
+
+
+def tune(path, last):
+    """Takes over what the file says, if it changed since `last`. A value of another shape is told and left out."""
+    try:
+        at = os.stat(path).st_mtime_ns if path else None
+        if at is None or at == last:
+            return last
+        doc, here = json.load(open(path)), globals()
+        good = lambda new, old: (isinstance(new, (int, float)) and not isinstance(new, bool) and new >= 0) if isinstance(old, (int, float)) else \
+            isinstance(new, str) if isinstance(old, str) else \
+            isinstance(new, list) and len(new) == len(old) and all(good(x, y) for x, y in zip(new, old)) if isinstance(old, tuple) else False
+        for key, new in doc.items():
+            old = here.get(key) if key in TUNABLE else None
+            if isinstance(old, dict) and isinstance(new, dict):
+                like = next(iter(old.values()))
+                fits = {k: tuple(v) if isinstance(v, list) else v for k, v in new.items() if good(v, like) and (k in old or key == "SHOWN")}
+                here[key] = {**old, **fits}
+                ok = len(fits) == len(new)
+            elif key == "RARE" and isinstance(new, list) and all(isinstance(x, str) for x in new):
+                here[key], ok = tuple(new), True
+            elif old is not None and good(new, old):
+                here[key], ok = tuple(new) if isinstance(new, list) else new, True
+            else:
+                ok = False
+            print(time.strftime("%H:%M:%S"), "tuned" if ok else "NOT all of it fits:", key, json.dumps(new)[:200], flush=True)
+        return at
+    except (OSError, ValueError, AttributeError) as e:
+        print(time.strftime("%H:%M:%S"), "tuning not read:", e, flush=True)
+        return at if "at" in dir() else last
 
 
 class Seen:
@@ -57,14 +109,8 @@ def usable(r):
 
 
 def share_of(r):
-    m, kind = r["map"], r.get("scene_kind")
-    if kind == "battleground":
-        return "Battlegrounds" if m in BATTLEGROUNDS else None
-    if m in RAIDS:
-        return "Raids"
-    if m not in CONTINENTS:
-        return "Dungeons"
-    return "Fights in the world"
+    kind = MAPS.get(r["map"], {"battleground": 3, "instance": 1, "dungeon": 1, "raid": 2}.get(r.get("scene_kind"), 0))
+    return KINDS.get(kind, KINDS[0])
 
 
 def place(r):
@@ -120,8 +166,8 @@ class Rank:
             score += min(number(r, "players_in_view"), 6) * 3 if s.fight > 0.2 else 0
             if s.fight < 0.35:                             # no fight: one on the way, seeing the land
                 share, score = "Out in the world", 60 * s.move + min(number(r, "units_in_view") + 2 * number(r, "players_in_view"), 25)
-        if r.get("show") in SHOWN and not fighting and share in ("Fights in the world", "Out in the world"):
-            return SHOWN[r["show"]], "Out in the world"    # its policy says ahead of time what is about to happen (wb.show)
+        if announced(r.get("show")) and not fighting and share in ("Fights in the world", "Out in the world"):
+            return announced(r["show"]), "Out in the world"    # its policy says ahead of time what is about to happen (wb.show)
         if r.get("fishing") == "yes" and not fighting and share in ("Fights in the world", "Out in the world"):
             return 95, "Out in the world"                  # the owner's wish: a line in the water is worth watching, standing still or not
         if r.get("bg_queue") in ("queued", "invited") and not fighting and s.move < 0.3 or now - s.still > 20:
@@ -212,7 +258,7 @@ def scenes(rows, since, now):
 def rare(by, shown, since={}):
     """The names of what is rare, on now, and not shown since it began; the most pressing kind only."""
     for kind in RARE:
-        fresh = [n for n, (r, score, share) in by.items() if r.get("show") == kind and score >= SHOWN[kind] and
+        fresh = [n for n, (r, score, share) in by.items() if r.get("show") == kind and score >= announced(kind) and
                  (n not in shown or shown[n] < since.get(n, (kind, 0))[1])]
         if fresh:
             return fresh
@@ -265,7 +311,7 @@ def announce(rows, path, now):
         notes = json.load(open(path)) if path else {}
         for r in rows:
             note = notes.get(r["character"])
-            if isinstance(note, dict) and not r.get("show") and note.get("show") in SHOWN and \
+            if isinstance(note, dict) and not r.get("show") and announced(note.get("show")) and \
                     float(note.get("from", 0)) <= now < float(note.get("until", 0)):
                 r["show"] = note["show"]
     except (OSError, ValueError, TypeError, AttributeError):
@@ -299,7 +345,10 @@ def main():
     a.add_argument("--filmed", default="", help="recordings (a glob, name.spc): those being written are left alone")
     a.add_argument("--events", default="", help="what a person announces (see announce)")
     a.add_argument("--dry", type=float, default=0); a.add_argument("--memory", default="")
+    a.add_argument("--maps", default="", help="the client's Map.dbc"); a.add_argument("--tuning", default="", help="a file of priorities, read again when it changes")
     a = a.parse_args()
+    MAPS.update(read_maps(a.maps))
+    tuned = tune(a.tuning, None)
     rank, start, told, away = Rank(), time.time(), 0, 0
     jumped, since = [], None
     if a.memory:                                           # who was shown outlives a restart of this program
@@ -310,6 +359,7 @@ def main():
             pass
     while time.time() - start < (a.dry or a.hours * 3600):
         began = time.time()
+        tuned = tune(a.tuning, tuned)
         try:
             rows = discover(a.wb)
         except (OSError, subprocess.SubprocessError):

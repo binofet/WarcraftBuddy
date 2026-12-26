@@ -39,6 +39,30 @@ with tempfile.TemporaryDirectory() as d:
         rows = [dict(character="Ann"), dict(character="Bob", show="fishing"), dict(character="Cid"), dict(character="Dan")]
         c.announce(rows, path, at)
         return [r.get("show") for r in rows]
-    assert told(15) == ["journey", "fishing", None, None]
-    assert told(5) == told(20) == told(15, "") == told(15, f + "x") == [None, "fishing", None, None]
+    assert told(15) == ["journey", "fishing", "nonsense", None]      # a kind nobody named before is worth a look too (SHOWN_OTHER)
+    assert told(5) == told(20) == [None, "fishing", "nonsense", None]
+    assert told(15, "") == told(15, f + "x") == [None, "fishing", None, None]
 assert c.rare({"Ann": row("journey"), "Bob": row("fishing")}, {}) == ["Bob"] and c.rare({"Ann": row("journey")}, {}) == ["Ann"]
+
+# Kinds of maps from the game's own table, and what it does not know from the character's word.
+import struct
+with tempfile.TemporaryDirectory() as d:
+    f = os.path.join(d, "Map.dbc")
+    rows = [(566, 0, 3), (409, 0, 2), (189, 0, 1), (571, 0, 0)]
+    open(f, "wb").write(b"WDBC" + struct.pack("<4I", len(rows), 3, 12, 1) + b"".join(struct.pack("<3I", *r) for r in rows) + b"\0")
+    maps, c.MAPS = c.MAPS, c.read_maps(f)
+    share = lambda m, kind="": c.share_of({"map": m, "scene_kind": kind})
+    assert [share(566), share(409), share(189), share(571)] == ["Battlegrounds", "Raids", "Dungeons", "Fights in the world"]
+    assert share(9999, "battleground") == "Battlegrounds" and share(9999) == "Fights in the world"
+    assert c.read_maps(os.path.join(d, "none")) == {}
+    c.MAPS = maps
+    # Priorities change while it runs; what does not fit is left as it was.
+    t = os.path.join(d, "tuning.json")
+    before = c.SHARES, c.HALF, c.SHOWN
+    json.dump({"SHARES": {"Battlegrounds": [30, 6, 3], "Nowhere": [1, 1, 1]}, "HALF": "long", "SHOWN": {"wedding": 110}}, open(t, "w"))
+    at = c.tune(t, None)
+    assert c.SHARES["Battlegrounds"] == (30, 6, 3) and "Nowhere" not in c.SHARES and c.HALF == before[1]
+    assert c.announced("wedding") == 110 and c.announced("something new") == c.SHOWN_OTHER and c.announced(None) == 0
+    assert c.tune(t, at) == at and c.tune(os.path.join(d, "none"), None) is None
+    c.SHARES, c.HALF, c.SHOWN = before
+print("maps and tuning ok")
