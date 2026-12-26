@@ -6,6 +6,7 @@
 --   class.fight(obs, enemy)   -- position and press; false if this class has no file
 --   class.rest(obs)           -- out of a fight: buffs, ammunition; true if it acted
 --   class.support(obs)        -- heal or shield a teammate; true if it acted
+--   class.raise_in_fight(obs, guid)   -- a druid's Rebirth on that body: true while at it, or false and why not
 --   class.tend(obs)           -- before eating or drinking: true while a wound is being healed shut
 --   class.control(obs, unit)  -- put that one enemy out of the fight: "busy", "held" or nil
 --   class.can_control(obs, unit)  -- whether this character could do that now
@@ -2690,6 +2691,61 @@ function M.can_control(o, unit)
   begin(o, unit)
   local cls = class_of()
   return cls ~= nil and cls.can_control ~= nil and cls.can_control(c, unit) or false
+end
+
+-- Rebirth: one of the dead raised in the middle of a fight (agreed with the
+-- dungeons' and the raids' leads, 26 Dec). Whom and when is the caller's; this
+-- is the press, the seed and the form. True while at it (leaving a form,
+-- pressed, casting): nothing else that tick. Else false and one word why:
+--   "unknown"   no Rebirth in the book       "cooldown"  its ten minutes are running
+--   "no seed"   none for the rank we know    "no mana"
+--   "no body"   not in view, or not dead     "far"       beyond the spell's reach (the body's distance is the third answer)
+--   "unseen"    no line of sight to it       "held"      stunned, silenced, in the air or in the saddle
+--   "busy"      another cast or the global cooldown: ask again next tick
+-- Without a guid: whether it could be pressed at all (true, or false and why).
+-- The seed by rank, from the client's Spell.dbc.
+local SEED = { [20484] = 17034, [20739] = 17035, [20742] = 17036, [20747] = 17037, [20748] = 17038, [26994] = 22147, [48477] = 44614 }
+local SHAPED = 36      -- the aura of a changed shape
+function M.raise_in_fight(o, guid)
+  begin(o, nil)
+  local s = book["Rebirth"]
+  local f = s and fact(s.id)
+  if not f then return false, "unknown" end
+  if o.dead or o.ghost or is_mounted() then return false, "held" end
+  local h = held()
+  if h == "stun" or h == "fear" or h == "silence" then return false, "held" end
+  if guid and o.casting_spell == s.id then return true end
+  -- The global cooldown shows on every spell; what is longer is its own.
+  local left = wb.cooldown(s.id)
+  if left > GLOBAL then return false, "cooldown" end
+  local seed, have = SEED[s.id], false
+  for _, it in ipairs(seed and holdings(o) or {}) do if it.entry == seed and (it.count or 1) > 0 then have = true end end
+  if seed and not have then return false, "no seed" end
+  local shape
+  for _, a in ipairs(auras_of(o.guid)) do
+    local g = fact(a.spell)
+    for i = 1, 3 do if g and g.auras[i] == SHAPED and g.name ~= "Tree of Life" then shape = a.spell end end
+  end
+  -- In a bear's or a cat's shape the mana is not to be read.
+  if o.power_type == 0 and cost(f) > o.power then return false, "no mana" end
+  if not guid then return true end
+  local body = include("raid/allies").find(o, guid)
+  if not body or not body.dead or body.ghost or not body.distance then return false, "no body" end
+  local reach = f.range_friend > 0 and f.range_friend or f.range
+  if body.distance > reach - 0.5 then return false, "far", body.distance end
+  local unit = { guid = guid, hostile = false, is_player = true, distance = body.distance, x = body.x, y = body.y, z = body.z }
+  if c.sees(unit) == false then return false, "unseen" end
+  if c.waiting or left > 0 or not c.free then return false, "busy" end
+  -- The server refuses it in a shape (but Tree of Life): out of it first.
+  if shape then
+    if not wb.cancel_aura then return false, "held" end
+    wb.cancel_aura(shape)
+    memory.unshaped = o.tick
+    return true
+  end
+  if not c.cast("Rebirth", unit) then return false, "busy" end
+  if memory.pressed_at == o.tick then wb.log(string.format("rebirth: pressed on %s, %.0f yards, mana %d%%", tostring(body.name or guid), body.distance, c.mana * 100)) end
+  return true
 end
 
 function M.support(o)

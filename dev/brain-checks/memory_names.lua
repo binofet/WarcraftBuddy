@@ -39,6 +39,7 @@ local SHARED = {
   taunt_at = { "tick: the warrior's, or a pet's", "classes/warrior", "dungeon/party" },
   traded = { "tick", "classes/warlock", "dungeon/camp", "dungeon/party" },
   trail = { "list of places", "dungeon/field", "dungeon/party" },
+  unshaped = { "tick we left a form", "class", "classes/druid" },
   waited = { "tick", "dungeon/ashore", "dungeon/burst", "dungeon/crossing", "dungeon/lever", "dungeon/mines", "dungeon/other", "dungeon/party" },
   waking = { "table: guid, at", "dungeon/asleep", "dungeon/party" },
   water_full = { "table: free, at", "dungeon/camp", "water" },
