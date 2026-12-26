@@ -206,6 +206,12 @@ p = world({ class = 3, units = MAGE_NEAR(5), memory = full, ticks = 300 })
 expect(p == "", "water offered and no room for it: not asked again with the same free slots", p:sub(1, 60))
 p = world({ class = 3, units = MAGE_NEAR(5), memory = full, free = 11 })
 expect(p == "ask mage", "a slot freed since: asked again", p)
+-- The party's asks (dungeon/camp.lua, below forty) are counted in the same place.
+local counted = { water_tries = { n = 2, at = 0 } }
+world({ units = MAGE_NEAR(5), items = drinks(20, 1179), memory = counted, ticks = 40 })
+expect(counted.water_tries ~= nil and counted.water_tries.n == 2, "20 drinks: the count of the party's asks is left alone", tostring(counted.water_tries))
+world({ units = MAGE_NEAR(5), items = drinks(20, 1179), memory = counted, ticks = 1300 })
+expect(counted.water_tries == nil, "20 drinks, five minutes on: the old count goes", tostring(counted.water_tries))
 p = world({ units = MAGE_NEAR(20), map = 489 })
 expect(p == "", "in Warsong, our mage at 20 yd: no walk off for water", p)
 p = world({ units = MAGE_NEAR(5), map = 489 })

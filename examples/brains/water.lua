@@ -558,7 +558,17 @@ end
 
 -- Dry, with a mage near: walk up to it and ask for a trade.
 local function ask(obs)
-  if not wb.trade_ask or M.stock(obs) >= 5 then memory.water_tries = nil return false end
+  if not wb.trade_ask then return false end
+  if M.stock(obs) >= 5 then
+    -- Enough for us, but dungeon/camp.lua asks below forty and counts its asks
+    -- in the same place: cleared here each tick, its fifteen seconds between
+    -- asks never held, and a healer with 5 to 39 asked every two seconds, the
+    -- mage hardly conjuring in between (dg5h, 26 Dec 07:08). So a count goes
+    -- only once its five minutes off are over.
+    local t = memory.water_tries
+    if t and (obs.tick < t.at or obs.tick - t.at >= 1200) then memory.water_tries = nil end
+    return false
+  end
   if M.asking(obs) then return false end              -- our ask by word is out: its answer first
   -- Water came by trade lately: not again for ten minutes.
   if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < 2400 then return false end
