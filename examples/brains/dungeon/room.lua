@@ -7,8 +7,8 @@
 -- Thrown away for a blue or better, one a second, until three slots are free
 -- (Thrall, 2026-12-26): grey things, then drink beyond sixty, then white
 -- things of little worth. Never what is worn, never what keep.lua keeps
--- (tokens, reagents, raid potions, quest things, keys), nothing green or
--- better.
+-- (tokens, reagents, raid potions, quest things, keys), nor what a quest in
+-- the log collects, nothing green or better.
 local keep = include("keep")
 local M = {}
 
@@ -24,6 +24,7 @@ local WHITE = { [2] = true, [4] = true, [7] = true, [15] = true }
 -- The piece to go next and why, or nil. `drink(item)`: it restores mana.
 function M.junk(obs, items, drink)
   local grey, spare, white, drinks
+  local wanted = include("wanted").by_quests(obs)
   drinks = 0
   for _, item in ipairs(items) do
     if not item.worn and drink(item) then
@@ -33,7 +34,7 @@ function M.junk(obs, items, drink)
   end
   local function worth(item) return (item.sell_price or 0) * (item.count or 1) end
   for _, item in ipairs(items) do
-    if not item.worn and not drink(item) and not keep.keep(obs, item) then
+    if not item.worn and not drink(item) and not wanted[item.entry] and not keep.keep(obs, item) then
       local f = wb.item and wb.item(item.entry)
       if f and f.quality == 0 and f.class ~= 1 then
         if not grey or worth(item) < worth(grey) then grey = item end
