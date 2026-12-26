@@ -2948,10 +2948,23 @@ local function fight(obs, foes, orders)
       if not c or c.guid ~= target.guid or obs.tick < c.tick then c = { guid = target.guid, tick = obs.tick } memory.careful_at = c end
       if obs.tick - c.tick < 60 and target.health >= (target.max_health or 0) * 0.97 and list.holder ~= obs.guid then limit = 0 mine = mine or 1 end
     end
-    if held_by and mine and list.holder ~= obs.guid and held_by > 0 and mine > held_by * limit then
+    -- Room for what is in the air and for a list a second old: five hunters put 4,000 to 5,300 each
+    -- into him in eight seconds, his tank had 4,400, and with the first Knock Away one of them
+    -- stood at 124% (25 Dec 18:32:35).
+    local air = held_by and math.min(1500, held_by * 0.15) or 0
+    if held_by and mine and list.holder ~= obs.guid and held_by > 0 and mine > math.max(held_by * limit - air, 0) then
       if not memory.over_threat then
         memory.over_threat = obs.tick
         say(obs, string.format("my threat on %s is %.0f%% of his holder's, over %.0f%%: I stop", target.name or "him", mine / held_by * 100, limit * 100))
+      end
+      -- Meanwhile his small ones, within reach from here.
+      local one
+      for _, u in ipairs(foes) do if not u.dead and small_one(u.entry) and (u.distance or 99) < (MELEE[obs.class] and 8 or 30) and (not one or u.distance < one.distance) then one = u end end
+      if one then
+        if (obs.casting_spell or 0) ~= 0 and obs.attack_target == target.guid then wb.cancel(obs.casting_spell) end
+        if memory.going then stand(obs) end
+        combat.fight(obs, one)
+        return true
       end
       if (obs.casting_spell or 0) ~= 0 then wb.cancel(obs.casting_spell) end
       if obs.attacking then wb.stop_attack() end

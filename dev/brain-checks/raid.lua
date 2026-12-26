@@ -4058,7 +4058,7 @@ do
   include("combat").fight = function() hit = hit + 1 end
   wb.stop_attack = function() blows = blows + 1 return true end
   local him = foe(1, "m1", 300000, 12017)
-  local mine, age = 400, 0      -- no other tank on the list: the measure is half the holder's
+  local mine, age = 250, 0      -- no other tank on the list: the measure is half the holder's
   wb.threat = function(guid) return { holder = "m1", age = age, { guid = "m1", threat = 1000 }, { guid = "0000000000000001", threat = mine } } end
   local function scene(from, to)
     for tick = from, to do
@@ -4073,12 +4073,15 @@ do
   memory.careful_at = { guid = him.guid, tick = -100 }
   scene(41, 50)
   local before = hit
-  expect(before > 0 and blows == 0, "threat at two fifths of the holder's: it strikes", before .. " " .. blows)
+  expect(before > 0 and blows == 0, "threat at a quarter of the holder's: it strikes", before .. " " .. blows)
   mine = 950
   scene(51, 60)
   expect(hit == before and blows > 0 and memory.over_threat ~= nil, "above nine tenths in blade's reach: it stops", hit .. " " .. blows)
   mine = 400
-  scene(61, 80)
+  scene(61, 64)
+  expect(hit == before, "at two fifths it stops too: room for the shots in the air", hit)
+  mine = 250
+  scene(65, 80)
   expect(hit > before and memory.over_threat == nil, "under it again: it goes on", hit)
   mine, age = 950, 10
   local again = hit
@@ -4092,12 +4095,16 @@ do
   local held = hit
   scene(101, 112)
   expect(hit == held and memory.over_threat ~= nil, "above nine tenths of the third tank's: it stops", hit - held)
-  mine = 400
-  -- A whelp of his at a healer: not a hunter's, who stays on him.
+  -- A whelp of his at a healer: not a hunter's, who stays on him; but his while he must stop.
   local at = {}
   include("combat").fight = function(_, u) at[#at + 1] = u.entry end
   local whelp = foe(2, "h1", 3000, 14022)
   whelp.distance = 10
+  memory.now = 28
+  on_message("maldan", string.format("rs fight 469 1000 -900 -180 %s 1000 -900 -180 1000 -900 -180 m1 maldan=%s", him.guid, him.guid))
+  decide(look(112, 3, { map = 469, in_combat = true, attacking = true, units = { whelp, him } }))
+  expect(at[1] == 14022, "over it: his small ones meanwhile", at[1])
+  mine = 250
   for tick = 113, 130 do
     memory.now = tick / 4
     on_message("maldan", string.format("rs fight 469 1000 -900 -180 %s 1000 -900 -180 1000 -900 -180 m1 maldan=%s", him.guid, him.guid))
