@@ -1352,13 +1352,23 @@ local function release_word(obs)
       local a = type(apart[peer]) == "table" and apart[peer] or { since = obs.tick }
       apart[peer] = a
       if type(a.since) ~= "number" or obs.tick < a.since then a.since = obs.tick end
+      -- On our way there (far_body.lua): the minute is one of coming no nearer.
+      if inside and (type(a.least) ~= "number" or off[peer] < a.least - 1) then
+        if a.least then a.since = obs.tick end
+        a.least = off[peer]
+      end
       if obs.tick - a.since > (inside and 240 or 960) and not a.told then
         a.told = true
         wb.tell(peer, "release")
         if other then
           say(obs, string.format("%s dead on map %d, we on map %d for four minutes: told to release", peer, h.map, obs.map))
         else
-          say(obs, string.format("%s dead %.0f yards off for %s, too far to come to: told to release", peer, off[peer], inside and "a minute" or "four minutes"))
+          local why
+          for _, m in ipairs(inside and obs.party or {}) do
+            if type(m.name) == "string" and string.lower(m.name) == peer then why = include("far_body").no_way(obs, m) or "we came no nearer" end
+          end
+          say(obs, string.format("%s dead %.0f yards off for %s, %s: told to release", peer, off[peer], inside and "a minute" or "four minutes",
+                                 why or "too far to come to"))
         end
       end
     else
@@ -8746,6 +8756,15 @@ function decide(obs)
   end
   if obs.dead or obs.ghost then return recover(obs) end
   release_word(obs)
+  if party and here and obs.map == here.map and not party.raid and not party.escort and not memory.resting_order and
+     include("far_body").step(obs, role_of(obs) == "healer" and raise.can(obs.class) and camp.known(({ [2] = "Redemption", [5] = "Resurrection", [7] = "Ancestral Spirit" })[obs.class] or "Revive") and true or false, {
+       reach = raise.reach or 60, say = say, tell = tell_all, go = function(p, why) go(obs, p, why) end,
+       stop = function(o) memory.going = nil if o.moving then wb.stop() end end,
+       dry = function(o) return o.power < o.max_power * 0.3 end, drink = function(o) return camp.consume(o, true) end,
+       busy = function(o) return camp.aura(o.guid, "Drink") or camp.aura(o.guid, "Food") end }) then
+    memory.waited, memory.branch = obs.tick, "to a far body"
+    return
+  end
   if here and obs.map == here.map and include("door_shut").step(obs, say) then return end
   calm(obs)
   memory.inside_map = here.map
@@ -8841,7 +8860,7 @@ function on_message(peer, text)
   end
   if party and include("rise").heard(peer, text) then return end
   if party and include("crossing").heard(peer, text, party[1], data.instances) then return end
-  if party and (include("fetch").heard(peer, text, party[1]) or include("sneaks").heard(text) or include("wakeful").heard(text)) then return end
+  if party and (include("far_body").heard(peer, text) or include("fetch").heard(peer, text, party[1]) or include("sneaks").heard(text) or include("wakeful").heard(text)) then return end
   if party and include("soulstone").heard(peer, text) then return end
   if words[1] == "by" and party and tonumber(words[2]) then
     if type(memory.lies_by) ~= "table" then memory.lies_by = {} end
