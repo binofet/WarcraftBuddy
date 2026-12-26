@@ -2854,6 +2854,7 @@ function member_fight(obs, foes, role, orders)
       -- the bank above (dgh BFD 2026-12-24 05:45: Ragdan 8 yards under at
       -- -824 -86 -39 against a Threshfin, Ragmir "stepping up" a minute on
       -- the ledge at -31, and he died). Refused, we walk as before.
+      if include("lure").dry(here, orders) then return end   -- he comes up to us
       if type(lead.z) == "number" and type(obs.z) == "number" and math.abs(lead.z - obs.z) > 3 and
          (type(memory.swim_at) ~= "number" or obs.tick - memory.swim_at >= 8 or obs.tick < memory.swim_at) then
         memory.swim_at = obs.tick
@@ -5351,6 +5352,14 @@ local function to_far(obs, why)
   return false
 end
 
+-- What lure.lua asks of us (a global: this file is near Lua's 200 local names).
+lure_use = {
+  say = say, phase = set_phase, go = go, consume = camp.consume, upkeep = combat.upkeep,
+  unready = unready,
+  hold = function(p) memory.anchor, memory.plan, memory.going = { x = p.x, y = p.y, z = p.z }, "hold", nil end,
+  wait = function(obs, why) memory.waited, memory.wet_since = obs.tick, nil if why then memory.wait_why = why end end,
+}
+
 local function clear(obs, foes, goal)
   field.track(obs)
   include("rounds").track(obs, field.patrols)
@@ -5468,6 +5477,7 @@ local function clear(obs, foes, goal)
   -- Only what would notice us walking by. Outside, where the dead come back
   -- and we outlevel most of it, that is a little less.
   local pack, others = field.pack(obs, goal and 23 or 30, skipped(obs))
+  if pack and stop and include("lure").below(stop, pack[1], obs) then pack = nil end   -- those the tank swims to
   -- One standing where we killed in two fights before: the place fills again
   -- (Blackrock Depths, 22:50-22:55: Anvilrage Reservists stood again and again
   -- where the last ones fell, three lots fifteen yards apart; a pull grew to 12
@@ -5823,6 +5833,11 @@ local function clear(obs, foes, goal)
   if not goal and stop.talk and (near(obs, stop, 20) or stop.follow and type(memory.chore) == "table" and memory.chore.name == stop.name and
                                  memory.chore.chosen) then
     if talk(obs, stop) then return end
+    memory.stop, memory.chore = memory.stop + 1, nil
+    return
+  end
+  if not goal and stop.lure and near(obs, stop, 20) then
+    if include("lure").step(obs, here, memory.stop, lure_use) then return end
     memory.stop, memory.chore = memory.stop + 1, nil
     return
   end
@@ -7424,6 +7439,7 @@ function follow(obs, foes, role)
   -- The leader in water our way on foot falls short of: swim to him, out
   -- of a fight, every two seconds at most (approach stops at the edge).
   if leader and not obs.in_combat and orders.phase ~= "down" and (leader.distance or 0) > 8 and type(leader.x) == "number" and
+     not include("lure").dry(here, orders) and
      not (type(memory.swim_at) == "number" and obs.tick >= memory.swim_at and obs.tick - memory.swim_at < 8) then
     if swim_leg(obs, { x = leader.x, y = leader.y, z = leader.z }) then memory.swim_at = obs.tick return end
   end
@@ -8472,6 +8488,13 @@ function decide(obs)
   -- Struck by players of the other side: before all else, whatever we were told.
   if party and here and include("fend").step(obs, combat.fight, say) then
     memory.waited, memory.fought_at = obs.tick, obs.time
+    hello(obs)
+    return
+  end
+  -- The tank alone in the water after what lives there: this before the
+  -- breath, the way and the fight, till it is up again (lure.lua).
+  if leading and party and here and type(memory.lure) == "table" and
+     include("lure").swim(obs, here, field.engaged(obs, field.ours(obs)), lure_use) then
     hello(obs)
     return
   end
