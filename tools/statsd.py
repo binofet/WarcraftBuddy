@@ -9,7 +9,8 @@ small JSON files for the statistics page (tools/stats_site).
 
 DIR (default local/stats) gets stats.db and site/ (the page from tools/stats_site, and data/*.json).
 Reads only: the group logs in local/run (each followed from where the last pass stopped), the
-rosters (names and sides only), and one `wb discover` and one `docker stats` per minute. No ctl calls.
+rosters (names and sides only), and one `wb discover` and one `docker stats` per minute. Its only ctl calls are
+those of tools/rankings.py, one for each battleground fighter every fifteen minutes.
 
 Time. Log lines carry a time of day and no date: every line is dated by counting midnights
 back from the file's last write. Lines of the dungeon and raid policies also carry the
@@ -940,8 +941,11 @@ class Collector:
 
     # ---- main -------------------------------------------------------------------------------------------------
     def page(self):
-        """Copies the page's own files beside the data, when they are newer."""
-        src = HERE + 'stats_site/'; dst = self.data + 'site/'
+        """Copies the page's own files beside the data, when they are newer: the statistics page, and the rankings below it."""
+        for sub in ('', 'rankings/'): self.copy_page(HERE + 'stats_site/' + sub, self.data + 'site/' + sub)
+
+    def copy_page(self, src, dst):
+        os.makedirs(dst, exist_ok=True)
         for f in os.listdir(src):
             a, b = src + f, dst + f
             if os.path.isfile(a) and f != 'index.html' and (not os.path.exists(b) or os.path.getmtime(a) > os.path.getmtime(b)): shutil.copy2(a, b)
@@ -958,6 +962,11 @@ class Collector:
         try: subprocess.run([self.publish, self.data + 'site', what], timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError): pass
 
+    def rankings(self):
+        """Every fifteen minutes everybody who fights in battlegrounds is asked for their kills. A failed reading leaves the last one."""
+        try: subprocess.run([sys.executable, HERE + 'rankings.py', '--data', self.data], timeout=50, stdout=subprocess.DEVNULL, env=dict(os.environ, WB_ROOT=ROOT))
+        except (OSError, subprocess.SubprocessError): pass
+
     def loop(self, once):
         self.find_epoch0()
         n = 0
@@ -966,6 +975,7 @@ class Collector:
             self.follow()
             extra = self.sample(with_latency=False)   # the client's figure is not network latency: see latency()
             self.write_live(extra)
+            if n % 15 == 0: self.rankings()
             if n % 5 == 0: self.page(); self.write_history()
             self.send('all' if n % 5 == 0 else 'live')
             if n % 30 == 0: self.find_epoch0()

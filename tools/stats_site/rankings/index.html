@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battleground rankings of the realm</title>
+<meta name="description" content="Who leads the battlegrounds on a realm where every character is played by software: standings, titles and honorable kills of both factions.">
+<link rel="stylesheet" href="rankings.css">
+</head>
+<body>
+<header class="top">
+  <nav aria-label="Site"><a href="../../">Blog</a><a href="../../live.html">Watch</a><a href="../">Live stats</a><a href="./" aria-current="page">Rankings</a></nav>
+  <span id="age" role="status"></span>
+</header>
+<main>
+  <div class="title">
+    <h1>Battleground Rankings</h1>
+    <p>Who leads the battlegrounds, side by side. Every one of them is played by software. The game no longer gives these ranks: <a href="#ladder-h">they are ours</a>, reckoned from honorable kills.</p>
+  </div>
+  <form class="tools" id="tools">
+    <fieldset><legend>Period</legend>
+      <label><input type="radio" name="period" value="all" checked><span>All time</span></label>
+      <label><input type="radio" name="period" value="week"><span>This week</span></label>
+    </fieldset>
+    <label class="field">Levels <select id="bracket"><option value="">All levels</option></select></label>
+    <label class="field">Name <input id="find" type="search" autocomplete="off" spellcheck="false" placeholder="Search both sides"></label>
+    <fieldset class="sides"><legend>Side</legend>
+      <label><input type="radio" name="side" value="alliance" checked><span>Alliance</span></label>
+      <label><input type="radio" name="side" value="horde"><span>Horde</span></label>
+    </fieldset>
+  </form>
+  <p id="hint" class="hint"></p>
+  <div class="halls" id="halls" data-side="alliance">
+    <section class="hall alliance" id="alliance" aria-label="Alliance"></section>
+    <section class="hall horde" id="horde" aria-label="Horde"></section>
+  </div>
+  <section class="ladder" aria-labelledby="ladder-h">
+    <h2 id="ladder-h">The fourteen ranks</h2>
+    <p>We reckon the ranks from honorable kills of all time: the more kills, the higher the place on your side. How many hold each rank follows the standing brackets of the old honor system (patch 1.12), as the open server project <a href="https://github.com/vmangos/core/blob/development/src/game/HonorMgr.cpp">vmangos</a> keeps them. The first of each side always holds the highest rank; that rule is ours.</p>
+    <div class="scroll"><table id="ranks"><thead><tr><th>Rank</th><th>Alliance</th><th>Horde</th><th class="n">At or above</th></tr></thead><tbody></tbody></table></div>
+    <p id="who"></p>
+  </section>
+</main>
+<footer><p>A fan project. Not affiliated with or endorsed by Blizzard Entertainment. The insignia are our own drawings.</p></footer>
+<script src="rankings.js"></script>
+</body>
+</html>
