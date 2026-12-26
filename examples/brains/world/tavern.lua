@@ -3,7 +3,8 @@
 -- (Saurfang); who hears a joke laughs by emotes.lua. Here: the drink, the count, and word to the camera.
 --
 --   tavern.step(obs, at, keep)   -- each tick with nothing better to do; at = the inn, keep = copper not for drink
---   tavern.leave(obs)            -- the time is over, or something else has us
+--   tavern.pause(obs)            -- something else has us for a moment (an errand, a fight): it is still the same visit
+--   tavern.leave(obs)            -- the time is over
 --
 -- For now the sick wait after a spirit healer (resident.lua): about nine and a half minutes, 17 of them between 12:14
 -- and 14:00 on 26 Dec, spent alone on the floor.
@@ -96,16 +97,18 @@ function M.step(obs, at, keep)
   local t = store()
   if t.till_now and (obs.tick < t.till_now or t.x ~= at.x or t.y ~= at.y) then M.leave(obs) t = store() end
   if not t.at then
-    t.at, t.x, t.y, t.sat, t.with, t.most = obs.tick, at.x, at.y, 0, 0, 0
+    t.at, t.x, t.y, t.sat, t.with, t.most, t.here, t.house = obs.tick, at.x, at.y, 0, 0, 0, 0, 0
     t.keepers = {}
     for _, n in ipairs(wb.services and wb.services(INNKEEPER, 0, 8) or {}) do t.keepers[n.entry] = true end
   end
-  t.till_now = obs.tick
+  t.till_now, t.paused = obs.tick, nil
   if order(obs, t, at, keep) then return true end
   local busy = hangout.step(obs, { inn = at })
   if obs.tick % 8 == 0 then
     if memory.hangout and memory.hangout.sits then t.sat = t.sat + 8 end
-    local n, till = hangout.company(obs)
+    local n, till, house = hangout.company(obs)
+    t.here = (t.here or 0) + 8
+    if (house or 0) > 0 then t.house = (t.house or 0) + 8 end
     if n > 0 then
       t.with, t.most = t.with + 8, math.max(t.most, n)
       if not (t.shown and obs.time < t.shown) and till > obs.time and rawget(wb, "show") then
@@ -122,16 +125,26 @@ function M.step(obs, at, keep)
   return busy
 end
 
-function M.leave(obs)
+-- Up from the table, but the drink is had and the count goes on. (Gilnus, 26 Dec: a loaf bought in between, and the same
+-- drink paid for twice.)
+function M.pause(obs)
   local t = memory.tavern
-  if type(t) ~= "table" or not t.at then return end
-  memory.tavern = nil
+  if type(t) ~= "table" or not t.at or not t.till_now or t.paused then return end
+  t.paused, t.listed, t.since = true, nil, nil
   if t.shown and obs.time < t.shown and rawget(wb, "show") then wb.show() end
   if memory.hangout and memory.hangout.sits and wb.stand then wb.stand() end
   hangout.leave()
   if type(memory.hangout) == "table" then memory.hangout.sits = nil end
-  wb.log(string.format("tavern: left after %d s, %d seated, %d of them with others (%d at most), %d c for drink",
-                       (t.till_now - t.at) / 4, t.sat / 4, t.with / 4, t.most, t.paid or 0))
+  t.shown = nil
+end
+
+function M.leave(obs)
+  local t = memory.tavern
+  if type(t) ~= "table" or not t.at then return end
+  M.pause(obs)
+  memory.tavern = nil
+  wb.log(string.format("tavern: left after %d s, %d of them there, %d seated, %d with others of ours at the inn, %d at one table with them (%d at most), %d c for drink",
+                       ((t.till_now or t.at) - t.at) / 4, (t.here or 0) / 4, t.sat / 4, (t.house or 0) / 4, t.with / 4, t.most, t.paid or 0))
 end
 
 return M

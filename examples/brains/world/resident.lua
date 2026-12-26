@@ -955,9 +955,9 @@ local function convalesce(obs, inn, away)
     end
     return false
   end
-  if obs.in_combat or obs.dead or obs.ghost then tavern.leave(obs) if s.sick then s.sick.sat = nil end return false end
+  if obs.in_combat or obs.dead or obs.ghost then tavern.pause(obs) if s.sick then s.sick.sat = nil end return false end
   for _, unit in ipairs(obs.units) do
-    if unit.targeting_me and unit.hostile and not unit.dead then tavern.leave(obs) if s.sick then s.sick.sat = nil end return false end
+    if unit.targeting_me and unit.hostile and not unit.dead then tavern.pause(obs) if s.sick then s.sick.sat = nil end return false end
   end
   if not s.sick then
     s.sick = { at = obs.tick }
@@ -1002,8 +1002,8 @@ local function convalesce(obs, inn, away)
     c.arrived = obs.tick
   end
   -- Not with the line out: the errands would walk off with every catch to sell it.
-  if not (c.fishing or c.lesson or c.back) and errands.step(obs, quest.keep(obs), ERRANDS_REACH) then tavern.leave(obs) c.sat = nil return true end
-  if pastime(obs, c, away, c.near or inn) then tavern.leave(obs) c.sat = nil return true end
+  if not (c.fishing or c.lesson or c.back) and errands.step(obs, quest.keep(obs), ERRANDS_REACH) then tavern.pause(obs) c.sat = nil return true end
+  if pastime(obs, c, away, c.near or inn) then tavern.pause(obs) c.sat = nil return true end
   -- An inn, not "a guard": a drink of its own coppers, a chair by the others. No chair free for two seconds: the floor.
   local at = c.near or inn
   if at.x and at.name ~= "a guard" then
