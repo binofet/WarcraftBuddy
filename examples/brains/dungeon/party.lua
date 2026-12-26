@@ -1215,6 +1215,28 @@ local function release_word(obs)
     end
     if not other then return end
   end
+  -- One whose body refused our raise three times from on top of it: we try it
+  -- no more (raise.lua), so the word goes now, and every ten seconds until it
+  -- is heard. (A chance five's tank in the Deadmines, 2026-12-25 19:57:19:
+  -- dead in a doorway, the Heavy Door in the line, "line of sight" from one
+  -- yard; "it must release" went to our own log only, and four well ones
+  -- stood by the body for ten minutes.)
+  if not obs.in_combat and type(memory.raise_refused) == "table" then
+    local word = type(memory.refused_word) == "table" and memory.refused_word or {}
+    memory.refused_word = word
+    for _, m in ipairs(obs.party or {}) do
+      if m.dead and type(m.name) == "string" and m.guid and raise.refused(m.guid) then
+        local at = word[m.guid]
+        if type(at) ~= "number" or obs.tick < at or obs.tick - at >= 40 then
+          if type(at) ~= "number" then say(obs, string.format("%s's body refused our raise three times: told to release", m.name)) end
+          word[m.guid] = obs.tick
+          wb.tell(string.lower(m.name), "release")
+        end
+      elseif not m.dead then
+        word[m.guid or 0] = nil
+      end
+    end
+  end
   local apart = type(memory.apart) == "table" and memory.apart or {}
   memory.apart = apart
   -- The same for one dead more than 500 yards from us on our own map: too
