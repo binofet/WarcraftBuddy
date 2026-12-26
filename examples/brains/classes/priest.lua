@@ -65,6 +65,15 @@ local function creatures_only(c, who)
   return any
 end
 
+-- Whether this friend's wounds may be the work of players: one is on it, or
+-- nobody is and an enemy player is in view (a bolt, what still burns). Nobody
+-- on it and no such player: a creature's breath or volley, no hurry.
+local function by_players(c, who, foes)
+  if foes > 0 then return not creatures_only(c, who) end
+  for _, e in ipairs(c.obs.units) do if e.hostile and e.is_player and not e.dead then return true end end
+  return false
+end
+
 -- Creatures on us with one of our party in reach to take them back (a
 -- warrior, a paladin, a death knight, a bear): Fade, and they turn to
 -- whoever is next on their list. Not from a player, whom it does not move,
@@ -101,7 +110,10 @@ function M.support(c)
   local extra = c.favour(who)
   if part < 0.65 + extra then
     -- Under creatures, Flash Heal for the dying only: it heals least for its
-    -- mana. Under players, quick heals first, as before.
+    -- mana. Under players, quick heals first, as before. (Until 26 Dec whoever
+    -- no creature was on counted as under players: under Quagmirran's volleys
+    -- seven of a priest's last twelve presses were Flash Heals, 07:33:28 to
+    -- 07:33:52, ending at 4% mana.)
     -- Five hurt together: one heal for all where that mends more for the mana.
     -- Not with one nearly dead (three seconds are too long), nor with a player
     -- on whoever is worst (quick heals then, as below). (29 dungeon
@@ -110,7 +122,7 @@ function M.support(c)
     -- of 61, at 46 of 219 for those in their 30s; it was pressed at none.)
     return c.cast("Penance", who, { still = true })
         or (danger >= 0.35 and (pve or foes == 0) and c.group_heal("Prayer of Healing", MENDS))
-        or ((not pve or part < 0.4) and c.cast("Flash Heal", who))
+        or ((part < 0.4 or by_players(c, who, foes)) and c.cast("Flash Heal", who))
         or renew(c, who)
         or c.thrifty(MENDS, who)
         or c.cast("Lesser Heal", who)

@@ -48,5 +48,8 @@ T("all hurt, one nearly dead: that one", { hp = { 0.3, 0.6, 0.6, 0.6 }, me = 0.6
 T("all hurt, a player on the worst: quick heals", { hp = { 0.5, 0.6, 0.6, 0.6 }, me = 0.6, player = true }, one)
 T("four hurt, three of them of another party of the raid", { hp = { 0.6, 0.6, 0.6, 0.6 }, sub = 1 }, one)
 T("four hurt, spread beyond the spell's radius", { hp = { 0.6, 0.6, 0.6, 0.6 }, x = { 0, 35, -35, 70 } }, one)
+T("splashed, no creature on them: the heal for the mana", { hp = { 1, 0.5, 1, 1 } }, function(g) return g == "Greater Heal p2" end)
+T("splashed and nearly dead: the quick one", { hp = { 1, 0.37, 1, 1 } }, function(g) return g == "Flash Heal p2" end)
+T("nobody on them, but an enemy player in view: the quick one", { hp = { 1, 0.5, 1, 1 }, player = true }, function(g) return g == "Flash Heal p2" end)
 T("not learned", { hp = { 0.6, 0.6, 0.6, 0.6 }, me = 0.6, known = { false } }, one)
 if bad > 0 then error("failed: " .. bad .. " wrong") end
