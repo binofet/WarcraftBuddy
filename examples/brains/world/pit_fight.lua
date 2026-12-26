@@ -13,7 +13,7 @@ local now
 function decide(obs)
   now = obs
   referee.step(obs)
-  if not pit.step(obs) then emotes.tick(obs) end
+  if not (pit.step(obs) or pit.rise(obs)) then emotes.tick(obs) end
 end
 
 function on_message() end

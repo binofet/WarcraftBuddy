@@ -4,6 +4,7 @@
 --   local pit = include("world/pit")
 --   pit.step(obs)        -- every tick; true while a round has us (on its list, from its call to its end)
 --   pit.standing(round)  -- the names still in, by everybody's own notes
+--   pit.rise(obs)        -- dead with no round on: back into the body; true while at it
 --
 -- A round is a note on the board "pit", put up by whoever calls it (a referee, or `on_input` of world/pit_fight.lua):
 --   { id = "steel", names = { "Saldor", ... }, bell = obs.time when it starts, gone = { names that are out by the caller's word } }
@@ -24,6 +25,8 @@ local M = {}
 local MIDDLE = { map = 0, x = -13210.4, y = 276, z = 21.9 }
 local FLOOR = 36          -- yards level about the middle in every direction (our navigation map, 24 directions, 26 Dec 2026)
 local FULL = 36           -- who fills it: the guests of the first party. No measured best; the first rounds are to show it
+local RECLAIM = 39        -- yards from the body where the server lets us back into it (Corpse.h, CORPSE_RECLAIM_RADIUS)
+local STAND = { { x = -13230, y = 345, z = 43 }, { x = -13184, y = 345, z = 43 } }        -- along the north stand, outside the free-for-all ground
 local HEAL, HEAL_MAX, HEAL_OVER_TIME = 10, 67, 8          -- the client's spell effects and aura
 local MENDS = { ["Holy Shock"] = true, ["Penance"] = true, ["Swiftmend"] = true, ["Lifebloom"] = true }      -- their data does not say so
 
@@ -109,6 +112,33 @@ local function place(p)
   return { x = MIDDLE.x + FLOOR * math.cos(a), y = MIDDLE.y + FLOOR * math.sin(a), z = MIDDLE.z }
 end
 
+-- The fallen gets up and goes to the north stand: into the body as soon as the server allows, but outside the ring of those
+-- who still fight. True while at it.
+function M.rise(obs, p)
+  if obs.dead and not obs.ghost then
+    if obs.tick % 12 == 0 then wb.release() end
+    return true
+  end
+  if obs.ghost then
+    local body = obs.corpse
+    if obs.tick % 4 ~= 0 or not body or not body.same_map then return true end
+    if body.distance < RECLAIM and (not p or flat(obs, MIDDLE) > M.radius(#p.left)) then
+      if obs.moving then wb.stop() end
+      if (body.wait or 0) <= 0 then wb.reclaim() end
+    elseif not obs.moving then wb.move_to(body.x, body.y, body.z) end
+    return true
+  end
+  if not p then return false end
+  local k = p.mine / p.of
+  local at = { x = STAND[1].x + k * (STAND[2].x - STAND[1].x), y = STAND[1].y, z = STAND[1].z }
+  if flat(obs, at) <= 3 then
+    if not p.up then p.up = true wb.log("pit: " .. p.id .. ": at the stand " .. math.floor(obs.time - (p.at or obs.time)) .. " s after the fall") end
+    return false
+  end
+  if not obs.moving then wb.move_to(at.x, at.y, at.z) end
+  return true
+end
+
 local function before(obs, p)
   if obs.party and #obs.party > 0 then                    -- one party is no rival to itself
     if obs.tick % 20 == 0 then wb.leave_party() end
@@ -133,6 +163,7 @@ local function fight(obs, p)
     if flat(obs, MIDDLE) > FLOOR and (not p.sent or not obs.moving) then p.sent = true wb.move_to(MIDDLE.x, MIDDLE.y, MIDDLE.z) end
     return
   end
+  if p.state ~= "in" then wb.log(string.format("pit: %s: in with %d%% health", p.id, 100 * (obs.health or 0) / math.max(obs.max_health or 1, 1))) end
   note(p, obs, "in")
   p.fought = true
   local left, count = {}, #p.left
@@ -183,12 +214,13 @@ function M.step(obs)
     end
     p.bell, p.left = r.bell, M.standing(r)
   end
-  if p.state == "out" or p.state == "won" then return true end
+  if p.state == "out" then M.rise(obs, p) return true end
+  if p.state == "won" then return true end
   if obs.time < p.bell then
-    if not (obs.dead or obs.ghost) then before(obs, p) end
+    if obs.dead or obs.ghost then M.rise(obs) else before(obs, p) end
     return true
   end
-  if obs.dead or obs.ghost then note(p, obs, "out") return true end        -- where we lie; the round is not ours any more
+  if obs.dead or obs.ghost then note(p, obs, "out") return true end
   local still = false
   for _, name in ipairs(p.left) do still = still or name == p.me end
   if not still or #p.left == 1 then                       -- out by the caller's word, or the last

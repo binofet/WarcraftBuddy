@@ -17,6 +17,8 @@ wb = setmetatable({
   posters = function(b) local l = {} for k in pairs(boards[b]) do l[#l + 1] = k end return l end,
   player_name = function(g) local c = by_guid(g) return c and c.name end,
   move_to = function(x, y) me.goal = { x = x, y = y } end, stop = function() me.goal = nil end,
+  release = function() me.ghost, me.body = true, { x = me.x, y = me.y } me.x, me.y = MID.x - 200, MID.y end,
+  reclaim = function() me.dead, me.ghost, me.rose, me.health = nil, nil, { x = me.x, y = me.y }, 50 end,
   stop_attack = function() me.stopped = true end, leave_party = function() me.party = {} end,
   emote = function(e) me.emote = e return true end, face = function() end, log = function() end, blows = function() return me.hits or {} end,
   spellbook = function() return { { id = 1, name = "Flash Heal" }, { id = 2, name = "Renew" }, { id = 3, name = "Smite" }, { id = 4, name = "Penance" } } end,
@@ -63,7 +65,7 @@ local function run(ticks)
     for i, c in ipairs(all) do
       me, memory = c, c.memory
       if c.whistle then referee.step({ tick = math.floor(now * 4), time = now }) end
-      if c.goal and not c.dead then
+      if c.goal and (c.ghost or not c.dead) then
         local d = dist(c, c.goal)
         if d <= 1.75 then c.x, c.y, c.goal = c.goal.x, c.goal.y, nil
         else c.x, c.y = c.x + (c.goal.x - c.x) / d * 1.75, c.y + (c.goal.y - c.y) / d * 1.75 end
@@ -73,7 +75,7 @@ local function run(ticks)
         for _, o in ipairs(all) do
           if o ~= c then units[#units + 1] = { guid = o.guid, is_player = true, hostile = marked or o.side ~= c.side, ffa = marked, dead = o.dead, x = o.x, y = o.y, distance = dist(o, c) } end
         end
-        c.busy = pit.step({ guid = c.guid, tick = math.floor(now * 4) + i, time = now, map = 0, x = c.x, y = c.y, z = 21.9, units = units, party = c.party, dead = c.dead,
+        c.busy = pit.step({ guid = c.guid, tick = math.floor(now * 4) + i, time = now, map = 0, x = c.x, y = c.y, z = 21.9, units = units, party = c.party, dead = c.dead, ghost = c.ghost, corpse = c.body and { x = c.body.x, y = c.body.y, z = 21.9, same_map = true, distance = dist(c, c.body), wait = 0 },
                             ffa = marked, moving = c.goal ~= nil })
       end
     end
@@ -97,6 +99,14 @@ for i = 1, 8 do for j = i + 1, 8 do least = math.min(least, dist(all[i], all[j])
 expect(least > 20, "spread about the rim", least)
 run(4 * 240)
 expect(count("won", 8) == 1 and count("out", 8) == 7, "one is left, seven are out", count("won", 8) .. " " .. count("out", 8))
+local up, struck = 0, 0
+for i = 1, 8 do
+  if state(i) == "out" then
+    if all[i].rose and not all[i].dead and math.abs(all[i].y - 345) < 3 then up = up + 1 end
+    if all[i].health < 50 then struck = struck + 1 end
+  end
+end
+expect(up == 7 and struck == 0, "the fallen are up again and at the north stand, and nobody strikes them any more", up .. " " .. struck)
 expect(early == 0 and strangers == 0, "nobody struck before the bell or off the list", early .. " " .. strangers)
 expect(not seen[all[9].guid] and not seen[all[10].guid], "the onlookers are not even shown to the class files", "")
 local won
@@ -155,7 +165,7 @@ local res = referee.result()
 expect(res and res.winner and #res.falls == 5 and res.of == 6, "the referee has a winner and five falls of six", res and #res.falls)
 local named, alive = 0, 0
 for _, f in ipairs(res and res.falls or {}) do if f.by and string.match(f.by, "^f%d$") then named = named + 1 end end
-for i = 1, 4 do if not all[i].dead then alive = alive + 1 end end
+for i = 1, 4 do if not all[i].dead and not all[i].rose then alive = alive + 1 end end
 expect(named >= 3 and alive == 1, "each who was felled says by whom", named .. " " .. alive)
 expect(res and state(tonumber(string.sub(res.winner, 2))) == "won", "the winner is the one who says so too", res and res.winner)
 referee.stop()
