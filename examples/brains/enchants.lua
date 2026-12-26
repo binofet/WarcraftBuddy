@@ -350,8 +350,12 @@ function M.hand(obs, a)
       wb.cast_trade(j.spell)
       return true
     end
-    for _, p in ipairs(obs.presses or {}) do
-      if p.spell == j.spell and (p.stage == "failed" or p.stage == "not_sent") and (p.age or 0) <= obs.time - h.cast then
+    -- The server only notes the spell, casts it once both have accepted, and answers the press "failed" with reason 27
+    -- (do not report). Taken for a failure, that cancelled each of the first trades at the moment it had
+    -- worked, the second press having been refused as "already enchanted" (Mira, 15 windows, 25 Dec).
+    local noted = t.our_spell == j.spell
+    for _, p in ipairs(not noted and obs.presses or {}) do
+      if p.spell == j.spell and p.reason ~= 27 and (p.stage == "failed" or p.stage == "not_sent") and (p.age or 0) <= obs.time - h.cast then
         if h.casts >= 2 then return no("the enchant failed") end
         h.cast = nil
         return true
