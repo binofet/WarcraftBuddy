@@ -71,6 +71,7 @@ end
 -- by the leader's word only, ninety seconds after the last: a long fight on
 -- its way. What bites is fought before this is asked. True: stand.
 function M.heard(peer, text, leader)
+  if peer == leader and string.find(text, "^hi %S+ %S+ 1") then memory.lead_fell = memory.now or 0 end
   if text ~= "atdoor" then return false end
   if peer == leader then memory.door_wait = memory.now or 0 end
   return true
@@ -87,6 +88,63 @@ function M.hold(obs, here, leader, go, say)
   end
   memory.door_said = at
   if gap(obs, e) > 8 then go(e) elseif obs.moving then wb.stop() end
+  return true
+end
+
+-- The tank fell, was told to release and stands at the entrance: the others
+-- come to him, but gathered first and in one body. (dg4a, Gnomeregan,
+-- 2026-12-26 01:54 to 01:56: the four each by themselves through what was
+-- still standing, up to 330 yards apart, the mage at 46%.) One goes first, of
+-- those who do not heal the first by the party's own order, the same for all
+-- of us; the others keep by them. They set out, and go on, only with all by
+-- them and nobody hurt: 45 seconds at most for each such wait. True: seen to.
+local FELL, BY, HURT, PAUSE = 900, 20, 0.7, 45
+function M.together(obs, party, me, here, role, go, say)
+  local fell = memory.lead_fell
+  if type(fell) ~= "number" then return false end
+  local run = here and obs.map == here.map
+  if not run or obs.time < fell or obs.time - fell > FELL then memory.lead_fell, memory.go_together = nil, nil return false end
+  local h = type(memory.heard) == "table" and memory.heard[party[1]]
+  if type(h) ~= "table" or type(h.time) ~= "number" or obs.time - h.time > 15 or h.dead or h.map ~= obs.map then return false end
+  local leader   -- by the frames: he may be far out of sight
+  for _, m in ipairs(obs.party or {}) do if string.lower(m.name or "") == party[1] then leader = m end end
+  if not leader or leader.dead then return false end
+  local far = type(leader.distance) == "number" and leader.distance or 999
+  if far < SEEN then memory.lead_fell, memory.go_together = nil, nil return false end
+  -- Who goes first, and the others of us in here.
+  local first, others = nil, {}
+  for i = 2, #party do
+    local name = party[i]
+    local o, frame = name ~= me and memory.heard[name], nil
+    for _, m in ipairs(obs.party or {}) do if string.lower(m.name or "") == name then frame = m end end
+    local here_too = name == me or type(o) == "table" and type(o.time) == "number" and obs.time - o.time < 15 and not o.dead and o.map == obs.map and frame and not frame.dead
+    if here_too then
+      if not first and (name == me and role or name ~= me and o.role) ~= "healer" then first = { name = name, frame = frame } end
+      if name ~= me then others[#others + 1] = frame end
+    end
+  end
+  if not first or #others == 0 then return false end
+  local t = memory.go_together
+  if type(t) ~= "table" or t.first ~= first.name then
+    t = { fell = fell, first = first.name }
+    memory.go_together = t
+    say(obs, string.format("the tank comes back by the entrance, %.0f yards off: the %d of us gather by %s and go to him together", far, #others + 1, first.name))
+  end
+  if first.name ~= me then
+    local f = first.frame
+    if (f.distance or 999) > 8 and type(f.x) == "number" and type(f.y) == "number" then go({ x = f.x, y = f.y, z = f.z or obs.z })
+    elseif obs.moving and (f.distance or 999) < 4 then wb.stop() end
+    return true
+  end
+  local why
+  for _, m in ipairs(others) do
+    if (m.distance or 999) > BY then why = "far" elseif (m.max_health or 0) > 0 and (m.health or 0) < m.max_health * HURT then why = "hurt" end
+  end
+  if (obs.max_health or 0) > 0 and (obs.health or 0) < obs.max_health * HURT then why = why or "hurt" end
+  if not why then t.wait = nil return false end   -- on to him, as ever
+  if type(t.wait) ~= "number" or obs.time < t.wait then t.wait = obs.time end
+  if obs.time - t.wait > PAUSE then return false end
+  if obs.moving then wb.stop() end
   return true
 end
 

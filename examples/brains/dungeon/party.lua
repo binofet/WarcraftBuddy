@@ -7636,6 +7636,8 @@ function follow(obs, foes, role)
   if camp.busy(obs) then return end
   memory.branch = "meet, doors or follow"
   if #foes == 0 and not obs.in_combat and not party.raid and include("fetch").hold(obs, here, leader, function(p) go(obs, p, "back to the entrance") end, say) then return end
+  if #foes == 0 and not obs.in_combat and not party.raid and not party.escort and
+     include("fetch").together(obs, party, me, here, role, function(p) go(obs, p, "together, to the tank") end, say) then return end
   if not st then   -- no word from the leader: make for the meeting place
     if obs.map == here.outside.map and not near(obs, here.outside.meet, 6) then go(obs, combat.spot(obs, here.outside.meet, 5)) end
     return
