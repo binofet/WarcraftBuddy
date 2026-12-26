@@ -167,7 +167,7 @@ for _ = 1, 30 * 60 do
         local b = o.memory.hangout.job
         if b and b.kind == "beside" and b.lead == c.guid then
           pairs_on = pairs_on + 1
-          if dist(o, c) < 5 then abreast = abreast + 1 end
+          if dist(o, c) < 3.5 then abreast = abreast + 1 end
         end
       end
     end
@@ -179,7 +179,7 @@ for _ in pairs(stops) do n = n + 1 end
 expect(walks >= 10, "with it they walk through the town", walks)
 expect(slowly > 0 and fast == 0, "at a walking pace", fast .. " of " .. (fast + slowly))
 expect(n >= walks, "with stops at the sights", n .. " in " .. walks)
-expect(pairs_on > 0 and abreast / pairs_on > 0.7, "those who come along keep beside", abreast .. " of " .. pairs_on)
+expect(pairs_on > 0 and abreast / pairs_on > 0.75, "those who come along keep beside", abreast .. " of " .. pairs_on)
 local left = 0
 for _, c in ipairs(crowd) do if c.memory.hangout.walk then left = left + 1 end end
 local notes = 0

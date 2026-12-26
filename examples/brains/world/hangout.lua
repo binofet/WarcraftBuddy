@@ -526,8 +526,9 @@ local function beside(obs, s, job)
   local y = lead.y + on * math.sin(f) + job.side * P.walk.apart * math.cos(f)
   local off = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2)
   if lead.moving then
-    -- Fallen behind: at a run until level again (at the same pace the gap would stay).
-    if lead.distance > 4.5 then job.late = true elseif lead.distance < 3 then job.late = nil end
+    -- Behind it on its own line: a few steps at a run until level (at the same pace the gap would stay).
+    local behind = (lead.x - obs.x) * math.cos(f) + (lead.y - obs.y) * math.sin(f)
+    if behind > 1.5 or lead.distance > 6 then job.late = true elseif behind < 0.5 then job.late = nil end
     job.faced = nil
     if obs.tick >= (job.again or 0) and off > 1 then
       job.again = obs.tick + 4
