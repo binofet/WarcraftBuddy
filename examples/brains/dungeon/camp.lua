@@ -332,6 +332,7 @@ end
 -- `full`: a hard fight is next, so top up what is only a little down.
 function M.consume(obs, full)
   if obs.in_combat then return false end
+  if rawget(class, "tend") and class.tend(obs) then return true end   -- a wound that only full health ends: closed before we drink
   local mana = obs.power_type == 0 and obs.power / math.max(obs.max_power, 1) or 1
   local hp = obs.health / math.max(obs.max_health, 1)
   if M.aura(obs.guid, "Drink") and mana < 0.98 then return true end
@@ -361,7 +362,8 @@ function M.care(obs, role)
       end
     end
     if worst then
-      for _, name in ipairs({ "Heal", "Lesser Heal", "Holy Light", "Healing Touch" }) do
+      -- Greater Heal costs what Heal does (32% of base mana, the same cast time) for 1,966 against 712 (spell data, last ranks).
+      for _, name in ipairs({ "Greater Heal", "Heal", "Lesser Heal", "Holy Light", "Healing Touch" }) do
         if M.press(obs, name, worst.guid) then return true end
       end
     end
