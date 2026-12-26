@@ -363,8 +363,30 @@ bool Mover::follow(std::vector<Vec3> path) {
   }
   last_ms_ = Loop::clock_ms();
   path_ = std::move(path);
-  // We start from where we actually are, whatever the planner assumed.
+  // We start from where we actually are, whatever the planner assumed: a route worked out off the loop begins where
+  // we stood when it was asked for, and we have walked on since. Going back to its first point turned a druid about
+  // eight times a second for as long as its policy asked for the route anew each tick (Gilnus, 26 Dec 2026: 1.7 yd
+  // back, 0.95 on, and no nearer). So the stretch of it we stand on already is where we go on from; no further along
+  // it is looked than we are from its beginning.
   next_ = flat_distance(position_, path_[0]) < 0.5f ? 1 : 0;
+  {
+    float from_start = flat_distance(position_, path_[0]), along = 0;
+    for (size_t i = 0; i + 1 < path_.size() && along <= from_start + 0.5f; ++i) {
+      const Vec3 &a = path_[i], &b = path_[i + 1];
+      float dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+      if (len2 > 0) {
+        float t = ((position_.x - a.x) * dx + (position_.y - a.y) * dy) / len2;
+        if (t >= 0 && t <= 1) {
+          float z = a.z + (b.z - a.z) * t;
+          if (std::hypot(position_.x - (a.x + dx * t), position_.y - (a.y + dy * t)) < 0.5f && std::fabs(position_.z - z) < 1.5f) {   // a step, as in the planner: not the floor above or below
+            next_ = i + 1;
+            break;
+          }
+        }
+      }
+      along += std::sqrt(len2);
+    }
+  }
   turned_ = false;
   if (flat_distance(position_, path_[next_]) > kArriveEpsilon) {
     float wanted = heading(position_, path_[next_]);
