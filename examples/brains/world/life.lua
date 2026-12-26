@@ -2329,6 +2329,15 @@ function M.why()
 end
 
 -- How the fight we are in began and who is in it, for the log when it kills us.
+-- In a fight with us. "hostile" is only what attacks at sight: the wolves, boars, kobolds
+-- and undead of the starting valleys are neutral to us, and no fight with them was ever
+-- counted (Narmik, Northshire, 26 Dec: 5,500 ticks of fighting and a death, 0 won, 0 lost).
+-- Those count once they fight (unit flag "in combat"). A player only as an enemy.
+local function on_us(u)
+  if not u.targeting_me or u.dead then return false end
+  return u.hostile or not u.is_player and math.floor((u.unit_flags or 0) / 0x80000) % 2 == 1
+end
+
 local function witness(obs)
   local s = store()
   if obs.dead or obs.ghost then
@@ -2471,12 +2480,12 @@ local function witness(obs)
   end
   local by = {}
   for _, u in ipairs(obs.units) do
-    if u.targeting_me and not u.dead and u.hostile then
+    if on_us(u) then
       by[#by + 1] = (u.name or u.entry) .. " " .. u.level .. (u.is_player and " (player)" or "")
       if u.is_player then f.players, f.plevel = true, math.max(f.plevel or 0, u.level or 0) end
     end
     -- One far above us on us: if we die, it is dreaded (Son of Arugal, 20, on Dunsyn at 15).
-    if u.targeting_me and not u.dead and u.hostile and not u.is_player and might(u) >= obs.level + 4 then
+    if on_us(u) and not u.is_player and might(u) >= obs.level + 4 then
       f.big = f.big or {}
       f.big[u.entry] = { name = u.name, level = u.level }
     end
