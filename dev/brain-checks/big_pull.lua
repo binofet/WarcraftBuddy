@@ -341,13 +341,14 @@ expect(#releases() == 1 and releases()[1] == "degdan: release" and said_why, "th
 -- 7e. Something planted at our feet mid-fight, two seconds watched (dga Gnomeregan 06:03:31: three
 --     Dark Iron Land Mines 2-3 yards off Degmir): off it, nine yards; one that
 --     walked in from far off is fought where it is.
-local function planted(first_at, by_tank)
+local function planted(first_at, by_tank, reach, rooted)   -- reach: the row knows it, and it stays where it came
   local went
   base("Degmir", { move_to = function(x, y, z) went = { x = x, y = y } return true end })
   local LEAD = "000000000000015B"
+  include("instances").instances.stocks.planted = reach and { [7527] = reach } or nil
   for tick = 1, 16 do
-    local o = obs_of(9500 + tick, "000000000000015C", 5, { power = 1400, max_power = 1500 })
-    local d = tick <= 10 and first_at or 2
+    local o = obs_of(9500 + tick, "000000000000015C", 5, { power = 1400, max_power = 1500, rooted = rooted })
+    local d = (tick <= 10 or reach) and first_at or 2
     local mx = by_tank and (tick <= 12 and 13 or 6) or -d     -- beside the tank (14 0): we 13 yards off, then come up to 6
     o.units[1] = { guid = "F130000600000031", entry = 1707, name = "Defias Inmate", hostile = true, dead = false, is_player = false,
                    health = 1400, max_health = 1400, x = 16, y = 0, z = 0, distance = 16, unit_flags = 0, target = LEAD }
@@ -355,7 +356,7 @@ local function planted(first_at, by_tank)
                    health = 800, max_health = 900 }
     if tick >= 10 then
       o.units[3] = { guid = "F130000600000099", entry = 7527, name = "Goblin Land Mine", hostile = true, dead = false, is_player = false,
-                     health = 500, max_health = 500, x = by_tank and 13 or -d, y = 0, z = 0, distance = by_tank and mx or d, moving = tick == 10 and first_at > 6, unit_flags = 0 }
+                     health = 500, max_health = 500, x = by_tank and 13 or -d, y = 0, z = 0, distance = by_tank and mx or d, moving = tick == 10 and first_at > 6 and not reach, unit_flags = 0 }
       if by_tank then o.x = 13 - mx end
     end
     o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 14, x = 14, y = 0, z = 0,
@@ -372,6 +373,18 @@ expect(went7e and went7e.x > 6 and has("off Goblin Land Mine, planted 2 yards fr
 went7e = planted(20)
 expect(not has("off Goblin Land Mine"), "one that walked in from twenty yards: not taken for planted", table.concat(said, " | "))
 expect(not has("off Defias Inmate"), "one beside us from the first look (a load, a door): not taken for planted", table.concat(said, " | "))
+-- 7e2. How far it reaches is in the row (Mennu's totems, the Slave Pens,
+--      2026-12-26 06:17:12: Fire Nova to 15 yards, all five 12 yards off and
+--      struck for 2,006 to 2,660 each).
+went7e = planted(13, false, 15)
+expect(went7e and went7e.x + 13 >= 15 and has("off Goblin Land Mine, planted 13 yards"), "one that reaches 15 yards, we at 13: off it, beyond the fifteen",
+       tostring(went7e and went7e.x) .. " | " .. table.concat(said, " | "))
+went7e = planted(2, false, 0)
+expect(not has("off Goblin Land Mine"), "one that harms nobody: we stay", table.concat(said, " | "))
+went7e = planted(2, false, 15, true)
+expect(not has("off Goblin Land Mine") and not (went7e and went7e.x > 10), "rooted: no walk off it is ordered, the tick is for the fight",
+       tostring(went7e and went7e.x) .. " | " .. table.concat(said, " | "))
+include("instances").instances.stocks.planted = nil
 -- 7f. Planted at the tank's feet while we stood 13 yards back (dga 07:46: the
 --     healer came up to the tank and died on the mines): off it when we come near.
 went7e = planted(2, true)
