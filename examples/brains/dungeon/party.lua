@@ -1447,18 +1447,18 @@ local function recover(obs)
   end
   if not obs.ghost then
     -- Lie still while the others fight on; go when it is over either way.
-    local standing, fighting = false, false
+    local standing, fighting, stand, foes = false, false, 0, 0
     for _, m in ipairs(obs.party) do
-      if m.in_view and not m.dead then standing = true end
+      if m.in_view and not m.dead then standing, stand = true, stand + 1 end
     end
-    if standing then fighting = #field.engaged(obs, field.ours(obs)) > 0 end
+    if standing then foes = #field.engaged(obs, field.ours(obs)) fighting = foes > 0 end
     if raise.offered(obs) then return end
     if not party.raid then   -- up by ourselves (soulstone.lua)
       local tank = leading and obs.guid or nil
       for _, m in ipairs(obs.party) do
         if party and type(m.name) == "string" and string.lower(m.name) == party[1] and not m.dead and m.in_view ~= false then tank = m.guid end
       end
-      if include("soulstone").step(obs, party, me, fighting, tank ~= nil and tank ~= obs.guid, say) then return end
+      if include("soulstone").step(obs, party, me, fighting, tank ~= nil and tank ~= obs.guid and foes <= stand, say) then return end
     end
     local waited = obs.tick - memory.died.tick
     -- One of ours who can raise stands: we wait for that, two minutes once it

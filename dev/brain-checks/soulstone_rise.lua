@@ -75,6 +75,13 @@ scene(2, { stone = true, foes = { { 30, 50 } }, ticks = 60 })
 expect(not up and not released, "one 30 yards off, 14 levels over us: it would; we lie still", all())
 scene(2, { stone = true, alive = { [1] = true }, foes = { { 8, 37, true } } })
 expect(up and up <= 1003 and has("the tank still stands"), "the healer dead in a fight, the tank standing: up at once", all())
+-- More of them than of ours standing: a lost fight, the stone kept for after it (Ourmir, 2026-12-26 08:35:12).
+local four = { [1] = true, [3] = true, [4] = true, [5] = true }
+local five_on = { { 6, 37, true }, { 7, 37, true }, { 8, 37, true }, { 9, 37, true }, { 10, 37, true } }
+scene(2, { stone = true, alive = four, foes = five_on, ticks = 100, gone_at = 60 })
+expect(up and up >= 1060 and not released, "five on four of ours, the tank standing: up when it is over, not before", all())
+scene(2, { stone = true, alive = four, foes = { five_on[1], five_on[2], five_on[3], five_on[4] } })
+expect(up and up <= 1003, "four on four of ours: up at once", all())
 scene(2, { stone = true, alive = { [5] = true }, foes = { { 8, 37, true } } })
 expect(not up and not released, "the fight goes on without the tank: not into it", all())
 scene(2, { stone = true, foes = { { 12, 37 } }, ticks = 400 })
