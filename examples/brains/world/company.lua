@@ -909,6 +909,11 @@ function look(obs)
   if not loaded then                                 -- at a load: no post of ours stands, and we do not all read at once
     loaded = true
     for id, w in pairs(M.OPEN) do if held(obs, id) or guest(w, obs) then wb.post(board(id), nil) end end
+    -- The board is empty after a restart: one who has won a march says again that it can be done.
+    local life = M.marches and include("lineage").record()
+    for _, d in ipairs(type(life) == "table" and type(life.record) == "table" and type(life.record.deeds) == "table" and life.record.deeds or {}) do
+      for _, w in pairs(M.OPEN) do if w.march and d.kind == "march" and d.what == w.name and d.won then wb.post(march_board(w), { back = true }) end end
+    end
     local sum = 0
     for i = 1, #me() do sum = (sum * 31 + string.byte(me(), i)) % LOOK end
     c.posted, c.look_at = nil, obs.tick + sum

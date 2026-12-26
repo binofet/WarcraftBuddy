@@ -683,16 +683,49 @@ do
   run(3000, function() return #runs == 5 end)
   expect(#runs == 5, "but at the next", #runs)
 
-  -- Given up while undressed on the way: the gear first, then the stone.
-  l = march()
-  abroad(l)
-  local e, order_of = l[5], {}
-  local k = e.wb.kept() k.enemy_ground, k.crossing = { stage = "bare", off = { { g = "sword", s = 15 } } }, { key = "dm", word = "on" } e.wb.keep(k)
-  e.inc["dungeon/enemy_ground"] = { on = function() return e.memory.enemy_ground ~= nil end, stop = function() end,
-    step = function() order_of[#order_of + 1] = "dress " .. e.memory.enemy_ground.off[1].g .. " " .. e.used e.memory.enemy_ground = nil return true end }
-  over = { key = "dm", why = "no word of the leader for ten minutes", done = false, bosses = 0 }
-  run(12)
-  expect(order_of[1] == "dress sword 0" and #order_of == 1 and e.used == 1 and e.file.crossing == nil, "undressed on the way: dressed, then home; nothing of the crossing left on file", table.concat(order_of, ",") .. " " .. e.used)
+  -- Given up while undressed on the way, with the real enemy_ground.lua: the gear first, then the stone.
+  local function bared(case, also)
+    l = march()
+    abroad(l)
+    local e, events = l[5], {}
+    local gear = { { guid = "sword", name = "sword", slot = 15 }, { guid = "vest", name = "vest", slot = 4 } }
+    for _, i in ipairs(gear) do i.worn, i.durability, i.max_durability = false, 50, 50 end
+    e.wb.items = function() return gear end
+    e.wb.equip = function(g) for _, i in ipairs(gear) do if i.guid == g then i.worn = true events[#events + 1] = g end end end
+    e.wb.release = function() end
+    local home = e.inc.travel.home
+    e.inc.travel.home = function(o) events[#events + 1] = "stone" return home(o) end
+    local k = e.wb.kept()
+    k.enemy_ground = { to = { x = -11196, y = 258, z = 31 }, map = 0, stage = "bare", off = { { g = "sword", s = 15 }, { g = "vest", s = 4 } }, deaths = 0, won = {}, was = {}, spent = 0 }
+    k.crossing = { key = "dm", word = "on" }
+    e.wb.keep(k)
+    over = { key = "dm", why = "a fault in the policy", done = false, bosses = 0 }
+    if also then also(e, events) end
+    run(20)
+    expect(table.concat(events, " ") == "sword vest stone" and e.used == 1, case .. ": both pieces on, then one stone", table.concat(events, " "))
+    expect(e.file.enemy_ground == nil and e.file.crossing == nil and e.memory.company.run == nil, "and nothing left on file")
+  end
+  bared("given up undressed on the way")
+  bared("dead there", function(e, events)
+    e.dead = true run(20)
+    expect(#events == 0 and e.map == 0, "dead: nothing until raised", table.concat(events, " "))
+    e.dead = nil
+  end)
+  bared("restarted while dressing", function(e, events)
+    run(100, function() return #events == 1 end)
+    local rec = e.memory.lineage
+    log_out(e) run(20) log_in(e)
+    e.memory.lineage = rec enter(e).marches = true
+  end)
+
+  -- A restart empties the board: who has won says so again.
+  world() runs, over = {}, nil
+  local w = marcher("Wim", 8, 0, 50)
+  w.memory.lineage.rec.record.deeds = { { kind = "march", what = MINE, won = true } }
+  local x = marcher("Xan", 8, 0, 60)
+  x.memory.lineage.rec.record.deeds = { { kind = "march", what = MINE, won = false, level = 21 } }
+  run(3)
+  expect(boards.marchdm.wim.back and not boards.marchdm.xan, "a winner loaded anew: it says again that it can be done; a loser does not")
 
   -- Over before the ship was taken: nothing to tell.
   l = march()
