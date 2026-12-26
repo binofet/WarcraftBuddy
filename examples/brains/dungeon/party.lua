@@ -3025,9 +3025,11 @@ function member_fight(obs, foes, role, orders)
     -- it to him, so out of its sight (hide.lua).
     if hid then on_me = nil end
     -- With mana to spare, the tank is mended early: that is less rest afterwards.
+    -- Greater Heal first: at 64, rank 5 gives 1,966 and Heal rank 4 gives 712, for the
+    -- same mana and time (Spell.dbc; Jaina, from Quagmirran's fight, 2026-12-26 07:32:43).
     if lead and lead.distance < 36 and not on_me and (party.raid or not include("bring").heals_wait(obs, foes, phase, lead)) and
        lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.5 and
-       (camp.press(obs, "Heal", lead.guid) or camp.press(obs, "Lesser Heal", lead.guid)) then return end
+       (camp.press(obs, "Greater Heal", lead.guid) or camp.press(obs, "Heal", lead.guid) or camp.press(obs, "Lesser Heal", lead.guid)) then return end
     -- The one we walk with, once the party is safe (ward_heal.lua).
     if not party.raid and not on_me and here and not include("bring").heals_wait(obs, foes, phase, lead) and
        include("ward_heal").mend(obs, here.stops, lead, camp.press, say) then return end
