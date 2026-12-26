@@ -136,7 +136,19 @@ local function minute(obs, s)
   local done = memory.quest and memory.quest.done
   r.idle = r.idle + since(s, "idle", stats.idle) / 4
   r.quests = r.quests + since(s, "quests", done)
-  s.last = { idle = stats.idle, quests = done }
+  -- Fights won and lost, whoever began them, and creatures an heir passed over by its nerve:
+  -- as it was born, or after lost fights (quest.lua). Quests without a fight show here too.
+  local q = memory.quest or {}
+  local no = q.no or {}
+  local counts = { won = q.won or 0, lost = q.lost or 0, gene = no.gene or 0, losses = no.losses or 0 }
+  r.fights = type(r.fights) == "table" and r.fights or { won = 0, lost = 0 }
+  for _, k in ipairs({ "won", "lost" }) do r.fights[k] = r.fights[k] + since(s, k, counts[k]) end
+  if memory.genes then
+    r.passed_over = type(r.passed_over) == "table" and r.passed_over or { gene = 0, losses = 0 }
+    for _, k in ipairs({ "gene", "losses" }) do r.passed_over[k] = r.passed_over[k] + since(s, k, counts[k]) end
+    r.passed_over.nerve, r.passed_over.born = q.nerve, memory.genes.nerve
+  end
+  s.last = { idle = stats.idle, quests = done, won = counts.won, lost = counts.lost, gene = counts.gene, losses = counts.losses }
   r.minutes = r.minutes + 1
   -- Time in battlegrounds apart, so that what is done out in the world is measured over
   -- the hours spent there (genes.lua). Matches from before this was counted: field_before.

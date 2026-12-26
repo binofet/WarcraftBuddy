@@ -861,6 +861,7 @@ function M.fought(obs, won, foes)
   if not won and type(memory.enemy_ground) == "table" then return end      -- meant to be killed there: see M.fell
   local now = nerve(obs)
   local q = store()
+  q.won, q.lost = (q.won or 0) + (won and 1 or 0), (q.lost or 0) + (won and 0 or 1)      -- (for its record: lineage.lua)
   if won then
     q.beaten = math.max((q.beaten or 0) - 0.34, 0)
   elseif foes == 1 then
@@ -887,7 +888,30 @@ local function strength(obs)
   for _, a in ipairs(obs.auras or {}) do
     if a.spell == 15007 then can = can * 0.3 break end
   end
-  return can * (0.4 + 0.6 * fit)
+  can = can * (0.4 + 0.6 * fit)
+  return can, can / nerve(obs)               -- second: with a nerve of 1, which everybody but an heir begins with
+end
+
+-- An heir passes over a creature it would have taken on with a nerve of 1: kept apart, so
+-- that a life that refuses its fights shows whether it was born so or a rule of ours holds
+-- it (the owner, 26 Dec: let genes decide). Losses only ever lower a nerve above 0.65
+-- (M.fought), so whoever stands no lower than it was born refuses by its gene. Each
+-- creature is counted once; one line for each kind of it at each level.
+local function said_no(obs, unit, load, can)
+  local own = memory.genes and memory.genes.nerve
+  if not own then return end
+  local q = store()
+  local no = q.no or { gene = 0, losses = 0, seen = {}, told = {} }
+  q.no = no
+  if no.seen[unit.guid] then return end
+  no.seen[unit.guid] = true
+  local why = nerve(obs) >= own and "gene" or "losses"
+  no[why] = no[why] + 1
+  local key = obs.level .. ":" .. unit.entry .. ":" .. why
+  if no.told[key] then return end
+  no.told[key] = true
+  wb.log(string.format("passes over %s (%d): %.2f is more than the %.2f it dares, by %s (nerve %.2f, born with %.2f; with 1 it would dare %.2f)", unit.name or unit.entry, unit.level, load, can,
+    why == "gene" and "its gene" or "its lost fights", nerve(obs), own, can / nerve(obs)))
 end
 
 -- A place where we died twice at this level (see M.fell).
@@ -942,7 +966,7 @@ M.deadly = deadly
 -- Company we could not survive rules it out: there are others elsewhere.
 local function choose(obs, kinds, room)
   local best, least
-  local can = strength(obs)
+  local can, usual = strength(obs)
   for _, unit in ipairs(obs.units) do
     if unit.distance < 45 and kinds[unit.entry] and M.fair(obs, unit) and not deadly(obs, unit) then
       local score = unit.distance + math.max(unit.level - obs.level, 0) * 12
@@ -963,6 +987,7 @@ local function choose(obs, kinds, room)
         end
       end
       if load <= can and (not best or score < least) then best, least = unit, score end
+      if load > can and load <= usual then said_no(obs, unit, load, can) end
     end
   end
   return best
