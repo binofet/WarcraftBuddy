@@ -1440,7 +1440,9 @@ local function recover(obs)
     end
     say(obs, "died" .. (#by > 0 and (": by " .. table.concat(by, ", ")) or (obs.ghost and "" or ": nothing hostile seen within sixty yards")) ..
              (lead_gap and string.format("; the leader %.0f yards off", lead_gap) or ""))
-    include("events").out("died", obs.time, { who = wb.name or me, by = killer })
+    -- With whose party it was: a newcomer's is nowhere else in the line (the stats page counts deaths by it).
+    local first = type(party) == "table" and type(party[1]) == "string" and party[1] ~= "" and party[1] or nil
+    include("events").out("died", obs.time, { who = wb.name or me, by = killer, leader = first and string.upper(string.sub(first, 1, 1)) .. string.sub(first, 2) })
   end
   for _, errand in ipairs(obs.errands) do
     if errand.stage == "sent" and errand.age < 5 then return end
