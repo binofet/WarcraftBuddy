@@ -539,12 +539,11 @@ M.instances.scholo = {
 -- Stratholme, the main gate (the living side): triggers 2216 and 2217, which
 -- land at 3395 -3380. (Trigger 2214 is the service gate: walked 2026-12-23,
 -- it lands at 3593 -3646 before the locked Service Entrance Gate.) No way out
--- is known on this side; the one listed, 2221, is behind the service gate. Left out: Malor the Zealous (not written yet), Hearthsinger
+-- is known on this side; the one listed, 2221, is behind the service gate. Left out: Hearthsinger
 -- Forresten, Skul and Stonespine (rare), Balzaphon (event).
 -- No way out of the living side is known: `exit` below is the service gate's
 -- (trigger 2221), so a finished run may stall on its way there.
 M.instances.strat = {
-  without = { alliance = "Malor the Zealous", horde = "Malor the Zealous" },   -- he stands in the way to Willey, no event: not written (next.lua)
   levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Stratholme", map = 329,
   outside = { map = 0, door = { x = 3392.5, y = -3396.8, z = 143.1 }, meet = { x = 3370.0, y = -3387.0, z = 144.2 }, unchecked = true },
@@ -552,6 +551,7 @@ M.instances.strat = {
   stops = {
     { boss = 10516, name = "The Unforgiven", x = 3706.8, y = -3413.0, z = 132.1 },
     { boss = 10808, name = "Timmy the Cruel", x = 3651.6, y = -3190.1, z = 127.0 },
+    { boss = 11032, name = "Malor the Zealous", x = 3621.1, y = -3126.8, z = 135.7 },   -- alone in a side hall; heals himself under half
     { boss = 10997, name = "Cannon Master Willey", x = 3573.6, y = -2937.3, z = 125.1 },
     { boss = 10811, name = "Archivist Galford", x = 3456.0, y = -3103.4, z = 136.5 },
     { boss = 10812, name = "Grand Crusader Dathrohan", x = 3415.8, y = -3044.5, z = 136.8 },
