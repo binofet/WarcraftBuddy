@@ -15,7 +15,9 @@
 --   local lineage = include("lineage")
 --   lineage.step(obs)               -- every tick, after life.decide
 --   lineage.match(result)           -- once a match is decided (days.lua calls it)
+--   lineage.every = minutes         -- between writes (1): the newcomers, 1,500 of them, write every ten
 local M = {}
+M.every = 1
 
 local KEY = "lineage"
 local EVERY = 240                 -- a minute of ticks between writes
@@ -23,6 +25,11 @@ local NEAR = 20                   -- five seconds: a player who hit us this rece
 local PEOPLE = 8                  -- rivals and friends kept, the most frequent
 local PLACES = 30                 -- death places kept, the most frequent
 local CELL = 100                  -- yards: deaths are counted in squares this wide
+-- The last boss of each raid of the last level, by map: a life has finished the
+-- endgame at 80 with all of these seen dead by itself. See tirion-rebirth-design.md, 6a.
+local LAST = { [533] = 15990, [615] = 28860, [616] = 28859, [603] = 33288, [649] = 34564, [631] = 36597, [724] = 39863 }
+local TOP = 80
+local FIGHT = 240                 -- a minute: it was fought this recently when it fell
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 
 local function level_now(obs)
@@ -124,6 +131,10 @@ local function minute(obs, s)
   local home = memory.resident and memory.resident.inn
   if home and home.name then r.home = home.name end
   if not (rawget(wb, "keep") and rawget(wb, "kept")) then return end    -- An older binary: counted, not kept.
+  -- The first at once, then each on a minute of its own.
+  local turn = tonumber(string.sub(obs.guid or "0", -4), 16) or 0
+  if s.wrote and not s.urgent and (r.minutes + turn) % M.every ~= 0 then return end
+  s.wrote, s.urgent = true, nil
   local k = wb.kept()
   k[KEY] = s.rec
   wb.keep(k)
@@ -162,6 +173,38 @@ local function died(obs, s)
     #by > 0 and table.concat(by, ", ") or "creatures", cell))
 end
 
+-- The age of this life in seconds, or nil while the played time is not known.
+local function age(s)
+  local p, from = played(), s.rec.life.born_played
+  return p and from and p - from or nil
+end
+
+-- In a raid of the last level: its last boss fought, then dead before our eyes.
+-- Kept with our age at it; with the last of them, the age at which we finished.
+local function endgame(obs, s)
+  local boss = obs.level >= TOP and LAST[obs.map]
+  if not boss then return end
+  local r = s.rec.record
+  r.endgame = type(r.endgame) == "table" and r.endgame or {}
+  if r.endgame[boss] then return end
+  for _, u in ipairs(obs.units or {}) do
+    if u.entry == boss then
+      if not u.dead and (u.health or 0) > 0 then
+        if obs.in_combat and (u.health or 0) < (u.max_health or 0) then s.boss = { entry = boss, t = obs.tick } end
+      elseif s.boss and s.boss.entry == boss and obs.tick >= s.boss.t and obs.tick - s.boss.t <= FIGHT then
+        r.endgame[boss] = age(s) or 0
+        s.boss, s.urgent = nil, true
+        local all = true
+        for _, entry in pairs(LAST) do all = all and r.endgame[entry] ~= nil end
+        if all and not r.finished then r.finished = age(s) or 0 end
+        wb.log(string.format("lineage: %s seen dead at %.1f hours of this life%s", u.name or "the last boss " .. boss, (age(s) or 0) / 3600,
+                             r.finished and ": the endgame is finished" or ""))
+      end
+      return
+    end
+  end
+end
+
 function M.step(obs)
   local s = store(obs)
   if s.recent_v ~= 2 then s.recent, s.recent_v = {}, 2 end    -- Kept over a reload from when it held bare ticks.
@@ -171,6 +214,7 @@ function M.step(obs)
   if down and not s.down then died(obs, s) end
   s.down = down
   if not down then witness(obs, s) end
+  endgame(obs, s)
   for guid, seen in pairs(s.recent) do
     if obs.tick - seen.t > NEAR or obs.tick < seen.t then s.recent[guid] = nil end
   end
