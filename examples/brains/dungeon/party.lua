@@ -4196,6 +4196,12 @@ function lead_fight(obs, foes)
       if not near(obs, memory.anchor, 4) then return go(obs, memory.anchor, "anchor") end
       if obs.moving then wb.stop() end
       return
+    elseif near(obs, memory.anchor, 4) and include("los").stay(obs, foes, memory.anchor, leash, say) then
+      memory.changed = memory.changed or memory.phase ~= "pull"
+      set_phase(obs, "pull")
+      taunt_back(obs, foes, memory.sleeper)
+      if obs.moving then wb.stop() end
+      return
     end
   end
   -- Never the sheep: a caster beside the tank scored highest, and a kill
