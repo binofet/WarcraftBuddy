@@ -624,6 +624,16 @@ p = party(); old = p.ctl
 p.ctl = lambda n, *a, **k: 'group=2\nmember guid=1 name=Heala online=1 race=1 gender=1\nmember guid=2 name=Roga online=1 race=0 gender=0\n' if a[0] == 'frames' else old(n, *a, **k)
 expect(p.sexes() == {'Heala': 'f'}, 'one whose race is not known yet is not known', p.sexes())
 
+# 19c. What each may wear, and who leads.
+p = party(); old = p.ctl
+p.ctl = lambda n, *a, **k: 'group=2 leader=1\nmember guid=1 name=Tanka online=1 leader=1 race=1 gender=1\nmember guid=2 name=Roga online=1 leader=0 race=1 gender=0\n' if a[0] == 'frames' else old(n, *a, **k)
+expect('leader' not in p.persona('Tanka'), 'who leads is not told before it is known', p.persona('Tanka'))
+p.sexes()
+expect('You are the leader' in p.persona('Tanka') and 'The leader of the party is Tanka' in p.persona('Roga'), 'the leader knows it, and so do the others', (p.persona('Tanka'), p.persona('Roga')))
+for cls, level, has, no in (('Hunter', '25', 'wear leather armour and cannot wear mail', None), ('Hunter', '40', 'wear mail armour', 'cannot'), ('Warrior', '25', 'wear mail armour and cannot wear plate', None), ('Mage', '25', 'wear cloth armour', 'cannot'), ('Hunter', '?', 'Easygoing', 'armour')):
+    p.who_is = lambda n: {'class': cls, 'level': level, 'race': 'Orc'}
+    expect(has in p.persona('Roga') and not (no and no in p.persona('Roga')), 'armour of a %s of %s' % (cls, level), p.persona('Roga'))
+
 HURT = 'The fight it happened in: one enemy at a time, the first enemy Hogger; it took 9 seconds and the tank Tanka ended it lightly hurt. Nobody died in it.'
 expect(B.invented('Not a scratch on me, Heala', HURT, [], False, NAMES) and B.invented('Tanka came out untouched', HURT, [], False, NAMES), 'a tank that was hurt is not without a scratch')
 expect(B.invented('Barely scratched, Tanka', HURT, [], False, NAMES) is None and B.invented('Not a scratch on me', HURT.replace('lightly hurt', 'at nearly full health'), [], False, NAMES) is None, 'barely scratched may stand')
@@ -632,6 +642,8 @@ expect(all(B.LOW_MANA.search(x) for x in ('I am out of mana', 'My mana is low ag
 ROAD = 'Of the 5 bosses the party goes for in this dungeon, 2 down so far: Ghamoo-ra and Lady Sarevess. Still alive, 3, in the order of the way: Gelihast, Lorgus Jett and Twilight Lord Kelris.'
 expect(B.invented('Two bosses down and three to go', ROAD, [], False, NAMES) is None and B.invented('Two down, three left. Good', ROAD, [], False, NAMES) is None, 'bosses down and to go, counted right')
 expect(B.invented('Three down and three to go', ROAD, [], False, NAMES) and B.invented('Two bosses left', ROAD, [], False, NAMES), 'and counted wrong')
+NONE = 'Of the 5 bosses the party goes for in this dungeon, none is down yet. Still alive, 5, in the order of the way: Ghamoo-ra, Lady Sarevess, Gelihast, Lorgus Jett and Twilight Lord Kelris.'
+expect(B.invented('Five bosses still ahead and not a single one down', NONE, [], False, NAMES) is None and B.invented('Five bosses and not one down yet', NONE, [], False, NAMES) is None and B.invented('Three bosses to go and not one down', ROAD, [], False, NAMES), 'not one down, when none is')
 expect(B.invented('Pretty and still here, two accomplishments, Heala', 'Nothing.', [], False, NAMES) is None and B.invented('Two fights, Heala', 'Nothing.', [], False, NAMES), 'two of nothing the game counts is talk')
 
 expect(B.invented('Those Sea Witches in a sunken temple', 'Met in them: Blackfathom Sea Witch.', [], False, NAMES) is None, 'more than one of a kind the facts name')
