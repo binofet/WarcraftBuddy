@@ -325,6 +325,21 @@ do
   expect(o_during == false and o_before == false and o_off == true and brewed_odd and steps == artisan_steps + 1,
          "a name that sums odd: the other half hour is its own, for brewing and for the battleground hold",
          tostring(o_during) .. " " .. tostring(o_before) .. " " .. tostring(o_off) .. " " .. tostring(brewed_odd) .. " " .. steps - artisan_steps)
+  -- The watch: stands down in its half hour, so a stand-in takes the post; in the other half hour, and for one
+  -- not switched on, as ever.
+  do
+    local seen
+    local function post_at(n, time) seen = nil local o = at(n, INN.x + 20, INN.y) o.time = time decide(o) return seen end
+    inc.watch.step = function(_, inn) seen = inn and "town" or "none" return false end
+    wb.name = "Gilfay"
+    local own, its_off = post_at(6116, 3600), post_at(6117, 5400)
+    memory.artisan.on = nil
+    local plain = post_at(6118, 3600)
+    memory.artisan.on = true
+    inc.watch.step = function() return false end
+    expect(own == "none" and its_off == "town" and plain == "town", "no watch in an alchemist's half hour; else as ever",
+      tostring(own) .. " " .. tostring(its_off) .. " " .. tostring(plain))
+  end
   wb.name = "Gilfay"
   memory.artisan.on = nil
   local other = bg(6110, 3600)
