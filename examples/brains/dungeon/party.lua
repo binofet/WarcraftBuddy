@@ -5059,6 +5059,11 @@ end
 -- After a fight with more about: back to the ground last cleared, rest to
 -- full (the healer to 80% at least), and twenty seconds with nothing new in
 -- sight before the next pull; six minutes at most. True while at it.
+-- New is what this run has not seen at a rest before, or what has come within
+-- 25 yards since we sat down. The twenty seconds run while we rest, too. (dg3h,
+-- Shadowfang Keep, 2026-12-25 22:21 to 00:02: "still ready" 1,873 of 6,061
+-- seconds, more than the fights; the same Guardsman and Officer on their
+-- rounds "came into sight" at every rest, twenty seconds each time.)
 local function settle(obs)
   local st = memory.settle
   if not st then return false end
@@ -5105,17 +5110,20 @@ local function settle(obs)
     return true
   end
   if obs.moving then wb.stop() end
-  st.seen = st.seen or {}
-  local new
+  st.close = st.close or {}
+  if type(memory.run.rest_seen) ~= "table" then memory.run.rest_seen = {} end
+  local known, new = memory.run.rest_seen, nil
   for _, u in ipairs(obs.units) do
-    if field.real(u) and u.distance < 45 and not st.seen[u.guid] then
-      st.seen[u.guid] = true
-      if st.looked then new = u end
+    if field.real(u) and u.distance < 45 then
+      local near_now = u.distance < 25
+      if st.looked and (not known[u.guid] or near_now and not st.close[u.guid]) then new = u end
+      known[u.guid] = true
+      if near_now then st.close[u.guid] = true end
     end
   end
   st.looked = true
   local why = unready(obs, 30, false, true)
-  if why or new or not st.quiet then st.quiet = obs.tick end
+  if new or not st.quiet then st.quiet = obs.tick end
   if new then say(obs, string.format("settling: %s came into sight, twenty seconds more", new.name or new.entry)) end
   if why then
     -- A wait like any other, for the standstill alarm and the time budget
