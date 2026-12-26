@@ -54,6 +54,21 @@ m.npcs[5] = { entry = 5, map = 0, x = -10700, y = 1300, z = 35, teaches = true, 
 for t = 4, 200 do errands.sell(obs(t), {}, 150) end
 expect(#sold == 2 and not memory.errands.job and not string.find(table.concat(said, "|"), "training trip set out", 1, true), "a trip under way is left, none is begun", table.concat(said, " | "))
 
+-- Spare quest items (two of 14 places free, 14 stacks): six places as before, or as many as are asked for.
+do
+  local plain = wb.item
+  wb.item = function(e) return { class = 12, subclass = 0, sell_price = 92, buy_price = 370, quality = 1, inventory_type = 0, required_level = 0, name = "Paw" } end
+  local function left(places)
+    fresh(14)
+    for t = 4, 400 do errands.sell(obs(t), {}, 150, places) end
+    return 16 - #bags
+  end
+  expect(left(nil) == 6, "spare quest items: until six are free", left(nil))
+  expect(left(9) == 9, "nine asked for: until nine are", left(9))
+  expect(left(3) == 6, "fewer asked for: six all the same", left(3))
+  wb.item = plain
+end
+
 -- And a while later all is as before.
 m = fresh(1)
 errands.sell(obs(4), {}, 150)

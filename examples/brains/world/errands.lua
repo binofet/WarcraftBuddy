@@ -503,7 +503,9 @@ end
 local function junk_item(obs, keep)
   local m = state()
   local free = obs.free_slots or 0
-  if free <= 2 or free < 6 and making_room(obs, m) then m.clearing = true elseif free >= 6 then m.clearing = nil end
+  local making = making_room(obs, m)
+  local want = making and type(m.places) == "number" and math.max(m.places, 6) or 6     -- (M.sell)
+  if free <= 2 or free < want and making then m.clearing = true elseif free >= want then m.clearing = nil end
   local first, n, spare, worth = nil, 0, nil, math.huge
   for _, item in ipairs(obs.items) do
     if junk(obs, item, keep) then
@@ -1945,14 +1947,15 @@ end
 
 -- Sells what can go at a trader near by, and mends there: nothing else is
 -- begun, and an errand under way is dropped for it (company.lua, before a
--- dungeon). True while at it.
-function M.sell(obs, keep, reach)
+-- dungeon). True while at it. `places`: so many are to be free, where six are
+-- too few for what is to go into the bags; spare quest items go until then.
+function M.sell(obs, keep, reach, places)
   local m = state()
   if not making_room(obs, m) and m.job then
     wb.log("errand to " .. tostring(m.job.name or m.job.entry) .. " left for later: room for a dungeon first")
     m.job = nil
   end
-  m.room = obs.tick
+  m.room, m.places = obs.tick, places
   return M.step(obs, keep, reach)
 end
 
