@@ -1734,13 +1734,16 @@ local function recover(obs)
   -- Out in the open we rise together (rise.lua).
   local rise = party and not party.raid and not party.escort and #obs.party > 0 and obs.map ~= here.map and include("rise")
   if not memory.died.reach and (corpse.distance > 30 or (spot and not near(obs, spot, 3) and (memory.died.walk or 0) < 80)) then
-    if spot and corpse.distance <= 34 then memory.died.walk = (memory.died.walk or 0) + 1 end
+    if spot then memory.died.walk = (memory.died.walk or 0) + 1 end
     if rise then rise.tell(obs, "coming", party, me) end
     -- The spot tried for as long as that and the body still out of reach: to
     -- the body. (Berbel at the Deadmines' mine, 2026-12-26 09:44 to 09:58: the
     -- way to the spot ended 31.0 yards from the body, one more than the server
-    -- allows, and the ghost stood there fourteen minutes.)
-    go(obs, spot and corpse.distance <= 34 and (memory.died.walk or 0) < 80 and spot or corpse)
+    -- allows, and the ghost stood there fourteen minutes.) And to the spot all
+    -- the way, though it leads off from the body for a while: turning back at
+    -- 34 yards, Berbel and Bertok went to and fro a minute and more before one
+    -- bend (the same mine, 10:15).
+    go(obs, spot and (memory.died.walk or 0) < 80 and spot or corpse)
   elseif corpse.wait > 0 then   -- the server's own wait, up to two minutes: no failing either
     memory.died.best_at, memory.died.still = obs.tick, nil
     if rise then rise.tell(obs, "coming", party, me) end
