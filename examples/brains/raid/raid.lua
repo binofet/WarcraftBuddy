@@ -1097,6 +1097,28 @@ local function mend(obs, orders)
       end
     end
   end
+  -- While a careful one is fetched the first three wait where both hold: farther from him than
+  -- what wakes him (keep_off), and in reach of where he is met. They walked after our first tank and
+  -- were 38 to 45 yards off as he was met; he died in six seconds with no heal on the way (25 Dec 18:48:43).
+  if HEALER <= 3 and orders and orders.phase == "pull" then
+    for _, u in ipairs(obs.units or {}) do
+      local s = is_boss(u.entry)
+      if s and s.careful and s.wait and s.x and not u.dead then
+        local dx, dy = s.wait.x - s.x, s.wait.y - s.y
+        local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
+        local p = { x = s.x + dx / d * 35, y = s.y + dy / d * 35, z = s.wait.z }
+        local lead = have[data.leader] and allies.find(obs, have[data.leader])
+        if lead and not lead.dead and (lead.distance or 99) < 40 and lead.health < lead.max_health * 0.95 then
+          if obs.casting_spell and obs.casting_spell ~= 0 then return true end
+          if memory.going then stand(obs) end
+          if press_one(obs, lead.health < lead.max_health * 0.85 and BIG[obs.class] or SMALL[obs.class], lead.guid) then return true end
+        end
+        if not near(obs, p, 3) then go(obs, p) return true end
+        if memory.going then stand(obs) end
+        break
+      end
+    end
+  end
   -- One with no taunt goes from tank to tank: the first five mend whoever has him.
   if HEALER <= 5 then
     for guid, name in pairs(orders and orders.holds or {}) do

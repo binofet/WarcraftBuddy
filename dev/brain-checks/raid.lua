@@ -3380,6 +3380,27 @@ do
   st.before, st.stand, st.careful, st.wait = was[1], was[2], was[3], was[4]
 end
 
+-- A careful one is fetched: the first healer waits thirty-five yards from him, in reach of the meeting.
+do
+  follower("Malmir", 5, { "Greater Heal", "Renew" })
+  local st = include("data").instances.mc.stops[1]
+  local was = { st.before, st.careful, st.wait }
+  st.before, st.careful, st.wait = { x = st.x, y = st.y - 50, z = st.z }, true, { x = st.x, y = st.y - 75, z = st.z }
+  did = {}
+  local he = foe(1, nil, 333000, st.boss)
+  he.x, he.y, he.z, he.distance = st.x, st.y, st.z, 75
+  local whelp = foe(2, "m1", 3000, 14022)
+  whelp.distance = 40
+  for tick = 1, 30 do
+    memory.now = tick / 4
+    on_message("maldan", string.format("rs pull 409 %.0f %.0f %.0f %s %.0f %.0f %.0f %.0f %.0f %.0f m1 none", st.x, st.y - 50, st.z, he.guid, st.x, st.y - 50, st.z, st.x, st.y - 75, st.z))
+    decide(look(tick, 5, { map = 409, x = st.x, y = st.y - 75, z = st.z, units = { he, whelp } }))
+  end
+  local m = done("move")
+  expect(m and math.abs(m[1] - st.x) < 1 and math.abs(m[2] - (st.y - 35)) < 1, "the first healer waits in reach of where he is met", m and m[1] .. " " .. m[2])
+  st.before, st.careful, st.wait = was[1], was[2], was[3]
+end
+
 -- Set upon by one we never pulled, tanks holding him out of the leader's sight: the fight is not over.
 for _, way in ipairs({ "none", "fight", "ready", "walk" }) do
   local held = way ~= "none"
