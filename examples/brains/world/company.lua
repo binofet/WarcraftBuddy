@@ -182,10 +182,10 @@ local SHIELDS = { { 2446, 22, 6182 }, { 17192, 19, 4820 }, { 2445, 17, 3433 }, {
                   { 17183, 1, 36 }, { 17184, 1, 36 } }
 
 -- The nearest trader with a shield we can wear and pay, and there the best of those. One who
--- failed us is not asked again before our next level (c.no_shield).
+-- failed us is not asked again before our next level (c.shieldless).
 local function shield_shop(obs, c)
   local best
-  local not_there = type(c.no_shield) == "table" and c.no_shield or {}
+  local not_there = type(c.shieldless) == "table" and c.shieldless or {}
   for _, s in ipairs(SHIELDS) do
     if s[2] <= obs.level and s[3] <= (obs.money or 0) then
       for _, r in ipairs(wb.sellers and wb.sellers(s[1]) or {}) do
@@ -930,8 +930,8 @@ local function shopping(obs, walk)
   local function ends(why)
     c.shop, c.look_at = nil, nil
     if why then
-      if type(c.no_shield) ~= "table" then c.no_shield = {} end
-      c.no_shield[s.entry] = obs.level
+      if type(c.shieldless) ~= "table" then c.shieldless = {} end
+      c.shieldless[s.entry] = obs.level
       wb.log("company: no shield from there: " .. why)
     end
     return false
@@ -962,7 +962,11 @@ local function shopping(obs, walk)
     return true
   end
   if (obs.free_slots or 0) < 1 then
-    if include("errands").sell(obs, include("quest").keep(obs), 20) then return true end
+    -- The errands look every fourth tick: a no before that is none (16 of 74 went away with full
+    -- bags the moment they stood there, 26 Dec, 07:01 to 07:55).
+    if include("errands").sell(obs, include("quest").keep(obs), 20) then s.selling = obs.tick return true end
+    s.selling = s.selling or obs.tick
+    if obs.tick - s.selling < 8 and obs.tick >= s.selling then return true end
     return ends("no room for it")
   end
   local list = wb.vendor_items()
