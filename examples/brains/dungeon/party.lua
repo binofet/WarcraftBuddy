@@ -8347,7 +8347,7 @@ function on_input(text)
     return
   elseif text == "meet off" then memory.meet, memory.meet_given = nil, true return end
   if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
-  elseif text == "go" then memory.resting_order, memory.halt = nil, nil
+  elseif text == "go" then memory.resting_order, memory.halt, memory.progress = nil, nil, nil   -- the rest was no lack of progress
   elseif text == "fresh" then   -- to the leader, outside: the run under way ends, the party disbands and forms again (a new copy)
     memory.fresh = true
   elseif text == "noshop" then   -- to the leader: no trip to the smith this time
