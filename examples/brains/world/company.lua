@@ -97,7 +97,7 @@ M.OPEN = {
   -- dungeon quests to do; 959 is the one all can take there at once. A level under the Caverns'
   -- highest, as some is gained on the way.
   [959] = { dungeon = "wc", journey = true, name = "the journey to Ratchet", side = "alliance", low = 20, high = 24, players = 5,
-            slots = 6, reach = 8000, gather = 9600, silent = 3600,
+            reach = math.huge, gather = GATHER, silent = 3600,
             at = { map = 0, x = -8650.2, y = 1331, z = 5.6 }, meet = { map = 0, x = -8650.2, y = 1331, z = 5.6 } },
 }
 
