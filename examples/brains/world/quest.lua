@@ -1652,6 +1652,36 @@ end
 -- there. Asked before a trip of over TRIP_FROM already; nearer than that Dunzin
 -- walked from Ratchet to Sen'jin and back, a quarter of an hour, for a quest
 -- taken in the Undercity (25 Dec). The answer does not change: kept.
+-- Inside a dungeon, and we outside: never gone to, from no distance (Thrall, 26
+-- Dec). The marker of such a quest lies on the mountain over it: ten residents
+-- in the Badlands climbed to that of 2398, whose taker is inside Uldaman.
+-- wb.spawns tells only of the map we are on, so who stands there is a list
+-- (dungeon_takers.lua, from the published world data).
+local dungeon_list
+local function dungeon_takers()
+  if not dungeon_list then                          -- Artisans and dungeon parties include us as "world/quest".
+    local ok, found = pcall(include, "dungeon_takers")
+    if not ok or type(found) ~= "table" then found = include("world/dungeon_takers") end
+    dungeon_list = found
+  end
+  return dungeon_list
+end
+local inside_of = {}
+local function taken_inside(obs, id)
+  local map = inside_of[id]
+  if map == nil then
+    map = false
+    for _, who in ipairs(wb.quest_givers and wb.quest_givers(id) or {}) do
+      if who.ender then
+        map = (dungeon_takers()[who.kind] or {})[who.entry] or false
+        if not map then break end                    -- one of them stands elsewhere, or nobody knows where
+      end
+    end
+    inside_of[id] = map
+  end
+  return map and map ~= obs.map
+end
+
 local taken_at, taken_n = {}, 0
 local function takers_at(obs, id, x, y)
   for _, g in pairs(store().givers) do
@@ -1893,6 +1923,7 @@ local function round(obs, go)
     -- of a place that would be the best so far: no other can be chosen, whatever
     -- the answer (Nensyn, 25 Dec: half its Lua went on this, forty places a quest).
     local function open(quest, map, x, y, z)
+      if quest.complete and taken_inside(obs, quest.id) then return nil end
       if out_of_reach(map, { x = x, y = y, z = z }) then return nil end     -- Up on Thunder Bluff: no lifts yet.
       -- On the bed of a sea we have found we only swim on top of.
       local sea = q.sea
