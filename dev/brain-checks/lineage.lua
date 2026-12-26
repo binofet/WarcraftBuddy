@@ -166,6 +166,19 @@ lineage = fresh()
 run(lineage, 1)
 expect(memory.genes and memory.genes.reach == 2, "an heir: its own genes are in play", memory.genes and memory.genes.reach)
 
+-- When each level was reached: hours in battlegrounds left out, kept over a restart, never moved.
+kept, clock = {}, 7200
+harness(true)
+lineage = fresh()
+run(lineage, 1)
+clock = 10800
+run(lineage, 260, { level = 13 })
+expect(kept.lineage.record.reached and kept.lineage.record.reached[13] == 10800 and kept.lineage.record.reached[12] == nil, "level 13 reached at three hours; when 12 was, nobody saw", kept.lineage.record.reached and kept.lineage.record.reached[13])
+kept.lineage.record.field_minutes = 30
+clock = 18000
+lineage = fresh()
+run(lineage, 260, { level = 14 })
+expect(kept.lineage.record.reached[13] == 10800 and kept.lineage.record.reached[14] == 18000 - 30 * 60, "level 14 after a restart: half an hour of battlegrounds left out", kept.lineage.record.reached[14])
 -- A child's first file (genes.child): its parents and its genes are taken from it.
 kept, clock = { born = { guid = GUID, at = 5000, generation = 3, lineage = "line", parents = { { guid = "a", name = "Ann" }, { guid = "b" } }, genes = { reach = 2 } } }, 0
 harness(true)

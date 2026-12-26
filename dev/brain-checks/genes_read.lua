@@ -63,4 +63,15 @@ expect(h.rest_hp == 0.65 and h.rest_mana == 0.45, "its own rests", tostring(h.re
 expect(r.courage and h.courage and h.courage > r.courage, "its own courage: worse odds taken", tostring(r.courage) .. " " .. tostring(h.courage))
 expect(h.days.bg == 0.62 and h.days.quest[1] == 12 and h.days.quest[2] == 24 and h.days.matches[1] == 1 and h.days.matches[2] == 3 and h.days.name == "duelist",
        "its own days, named after the nearest temperament", h.days.name)
+-- Beyond any number we play by today: it rests late, and the rest goes on until there.
+h = read({ rest_hp = 0.97, rest_mana = 0.93, nerve = 1.4, wary = 0.5 })
+expect(h.rest_hp == 0.97 and h.rest_mana == 0.93, "an heir that rests at 97%: begun there, and not over at once", tostring(h.rest_hp) .. " " .. tostring(h.rest_mana))
+expect(near(h.nerve, 1.38), "nerve above our highest: a win does not lower it", h.nerve + 0.02)
+memory.quest.nerve, memory.quest.nerve_level = 0.4, 30
+include("quest").fought(obs(), false, 2)
+expect(memory.quest.nerve <= 0.4, "nerve below our least: a loss does not raise it", memory.quest.nerve)
+memory.genes = nil
+memory.quest.nerve = 0.7
+include("quest").fought(obs(), false, 2)
+expect(near(memory.quest.nerve, 0.65), "without genes: as before", memory.quest.nerve)
 if bad > 0 then error(bad .. " wrong") end

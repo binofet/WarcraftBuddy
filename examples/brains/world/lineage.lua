@@ -109,7 +109,7 @@ local function store(obs)
   if type(rec.life) == "table" and (rec.life.generation or 0) == 0 then
     if type(rec.genes) ~= "table" then rec.genes = include("genes").first(obs.guid) end
   elseif type(rec.genes) == "table" then
-    memory.genes = rec.genes
+    memory.genes = include("genes").play(rec.genes)
   end
   s.rec = rec
   memory.lineage = s
@@ -142,6 +142,12 @@ local function minute(obs, s)
     life.born_played = life.born_played or p
     r.played = p - life.born_played            -- as long as this record has run: what the counts are over
     r.age = p                                  -- the whole life, before the record began too
+  end
+  -- When it reached each level: seconds of life out in the world. So that lives of one race
+  -- and class can be set side by side at the same level, whenever each began (genes.lua).
+  if p and r.level and obs.level > r.level then
+    r.reached = type(r.reached) == "table" and r.reached or {}
+    r.reached[obs.level] = r.reached[obs.level] or p - r.field_minutes * 60
   end
   r.level = obs.level
   r.xp_levels = level_now(obs) - r.level_from

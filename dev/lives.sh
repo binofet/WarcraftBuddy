@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The kept lives, from outside the game. Reads the kept files, writes none.
-#   dev/lives.sh worst                               who does badly among its own levels, and in what
-#   dev/lives.sh child GUID NAME alliance|horde      a child's first kept file, on standard output
+#   dev/lives.sh worst [HOURS]                       lives with so many hours on record, the worst among its own level first
+#   dev/lives.sh child GUID NAME alliance|horde [small|strong]
+#                                                    a child's first kept file, on standard output;
+#                                                    how far it stands from its parents (small)
 # KEPT: the folder of the kept files. RUNNER: a built dev/brain-checks/runner.c, if there is one.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,8 +17,8 @@ if [ -z "$runner" ]; then
 fi
 find "$kept" -maxdepth 1 -name '*.lua' | sort > "$tmp/list"
 case ${1:-} in
-  worst) "$runner" "$here/lives.lua" "$here/../examples/brains" worst "$tmp/list" ;;
-  child) [ $# = 4 ] || { sed -n 2,5p "$0" >&2; exit 2; }
-         "$runner" "$here/lives.lua" "$here/../examples/brains" child "$tmp/list" "$2" "$3" "$4" "$(date +%s)" ;;
-  *) sed -n 2,5p "$0" >&2; exit 2 ;;
+  worst) "$runner" "$here/lives.lua" "$here/../examples/brains" worst "$tmp/list" "${2:-0}" ;;
+  child) [ $# = 4 ] || [ $# = 5 ] || { sed -n 2,7p "$0" >&2; exit 2; }
+         "$runner" "$here/lives.lua" "$here/../examples/brains" child "$tmp/list" "$2" "$3" "$4" "$(date +%s)" "${5:-small}" ;;
+  *) sed -n 2,7p "$0" >&2; exit 2 ;;
 esac
