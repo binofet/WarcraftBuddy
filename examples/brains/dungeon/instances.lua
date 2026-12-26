@@ -651,6 +651,7 @@ M.instances.bf = {
   shut = { { entry = 181766, by = 17377, x = -3.0, y = -115.5 }, { entry = 181823, by = 17377, x = 260.4, y = -125.8 } },   -- his two doors to the exit (shut.lua)
   bursts = { [30940] = 33132 },   -- Burning Nova, then Fire Nova
   keep_off = { [17380] = 30 },    -- Broggok's Poison Bolt: all within 30 yards of him (aloof.lua)
+  lays = { [30916] = { name = "Broggok Poison Cloud", secs = 60 } },   -- under him, every twenty seconds (mines.lua)
   -- The Shadowmoon Summoner calls a felhound and a seductress in the fight's
   -- first nine seconds, once each, and only shoots from then on (published
   -- scripts): its call is stopped if we can, but it is not gone after for it.
