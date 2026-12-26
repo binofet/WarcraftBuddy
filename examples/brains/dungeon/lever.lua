@@ -5,6 +5,10 @@
 -- Or it brings a boss (`brings`, his entry; the gong of Razorfen Downs): rung
 -- again and again, rested each time, until he stands there or is down. While
 -- what it called still lives the server marks it not to be clicked.
+-- Or it is a fire that stays lit (`lit`; Aku'mai's four, Blackfathom): each a
+-- stop of its own, done once it burns and what it called is dead. The last
+-- has `opens` too: Aku'mai's door opens when all four burn and every wave is
+-- dead, whichever was lit last.
 local M = {}
 
 local WAIT = 2400     -- ticks from the press: ten minutes, and on without it
@@ -15,6 +19,8 @@ local TRIES = 5
 local BY = 30         -- yards from the lever: a patrol that passes there joins what it lets loose
 local AWAY = 480      -- ticks not at it: we fell and came back, a new try
 local PATROL = 480    -- ticks at the lever for that patrol to come, at most
+
+local QUIET = 60      -- ticks a fire burns with no fight, and its wave is taken for dead: they run fifty yards to us
 
 local NO_CLICK = 16   -- the flag of an object that cannot be selected now
 local function shown(obs, entry)
@@ -53,6 +59,11 @@ function M.pull(obs, stop, use)
     ready = ready and math.floor((lever.flags or 0) / NO_CLICK) % 2 == 0
   end
   if open then use.say(obs, "done: " .. stop.name) return false end
+  if stop.lit and lever and not ready then
+    if type(t.burns) ~= "number" or obs.tick < t.burns or obs.in_combat then t.burns = obs.tick end
+    if not stop.opens and obs.tick - t.burns >= QUIET then use.say(obs, "done: " .. stop.name) return false end
+    t.first = t.first or obs.tick   -- lit before we came: the same wait for its wave, and for the door
+  end
   -- One that brings a boss is pressed more than once: ten minutes from each.
   -- Not to be clicked before our own first press: somebody's wave, the same.
   local since = t.first

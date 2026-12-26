@@ -48,13 +48,13 @@ local DG4H, DG4A = { "Baxhil", "Baxbel", "Bonzin", "Dorfay", "Durtok" }, { "Guxd
 local DGH = { "Ragdan", "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }
 local TAUREN, HUMAN, ORC = 6, 1, 2
 
-expect(finish(DG4H, "bfd", 25, TAUREN) == "gnomer" and has("is cleared but for Aku'mai and Old Serra'kis, nobody dead: next Gnomeregan"), "Blackfathom clean at 25: Gnomeregan", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
-expect(kept and kept.cleared and kept.cleared.bfd == "Aku'mai and Old Serra'kis" and kept.assigned == "gnomer", "written down, and the new one kept", kept and tostring(kept.assigned))
+expect(finish(DG4H, "bfd", 25, TAUREN) == "gnomer" and has("is cleared but for Old Serra'kis, nobody dead: next Gnomeregan"), "Blackfathom clean at 25: Gnomeregan", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
+expect(kept and kept.cleared and kept.cleared.bfd == "Old Serra'kis" and kept.assigned == "gnomer", "written down, and the new one kept", kept and tostring(kept.assigned))
 expect(finish(DG4H, "bfd", 25, TAUREN, { deaths = 1 }) == "bfd" and not (kept and kept.cleared), "one death: again there, not written down", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { wipes = 1 }) == "bfd", "a wipe: again there", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { missing = 4832 }) == "bfd", "a boss not down: again there", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { used = true }) == "bfd", "a copy not reset: again there", memory.instance)
-expect(finish(DG4H, "gnomer", 26, TAUREN, { lowest = 25 }) == "gnomer" and has("none left for our levels: again here"), "one of us still 25: no Graveyard yet; said", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
+expect(finish(DG4H, "gnomer", 26, TAUREN, { lowest = 25, kept = { cleared = { bfd = "Old Serra'kis" } } }) == "gnomer" and has("none left for our levels: again here"), "one of us still 25: no Graveyard yet; said", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
 expect(finish(DG4H, "gnomer", 26, TAUREN) == "smgy", "all 26: the Graveyard", memory.instance)
 expect(finish(DG4A, "gnomer", 25, HUMAN) == "sfk", "the Alliance at 25, the Stockade cleared: Shadowfang Keep", memory.instance)
 local DGA = { "Degdan", "Degmir", "Degzan", "Degvar", "Degbel" }
@@ -87,6 +87,7 @@ expect(finish(DG4H, "gnomer", 24, TAUREN) ~= "stocks", "never the Stockade for t
 expect(finish(DGH, "smarm", 33, ORC) == "rfk", "at 33: Razorfen Kraul, which has Roogug now", memory.instance)
 expect(finish(DGH, "smarm", 33, ORC, { kept = { cleared = { rfk = true } } }) == "smarm", "all cleared at 33: again there", memory.instance)
 expect(finish(DGH, "smarm", 36, ORC) == "smcath", "at 36: the Cathedral", memory.instance)
-expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true } } }) == "gnomer", "what was written down counts", memory.instance)
+expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true, bfd = "Old Serra'kis" } } }) == "gnomer", "what was written down counts", memory.instance)
+expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true } } }) == "bfd", "cleared before Aku'mai was in the row: back to Blackfathom for him", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { kept = { cleared = "x" } }) == "gnomer", "a kept list of another shape: no fault", memory.instance)
 if bad > 0 then error("failed: " .. bad) end
