@@ -394,6 +394,20 @@ local function run_to(obs, side, out, into, place, near)
   return go(obs, place or to.flag, near or 3)
 end
 
+-- Into the enemy's flag room, then to our own spot in it. True once we are
+-- there: whoever has been at the flag goes back to it only after leaving the
+-- room. Asked anew each tick, the flag and the spot took turns (a check that
+-- walks it, 26 Dec: a turn every tick, dev/brain-checks/battleground_turns.lua).
+local ROOM = 45     -- attack's own "in their room"
+local function lurk(obs, field, mine, near)
+  local flag = BASE[not mine].flag
+  if apart(obs.x, obs.y, flag.x, flag.y) > ROOM then W.lurking = nil end
+  if not W.lurking then
+    W.lurking = run_to(obs, not mine, route(obs, field, 0), route(obs, field, 1), nil, near) or nil
+  end
+  return W.lurking == true
+end
+
 -- Crossing one at a time only feeds the other side. Those bound for the enemy
 -- base meet on our side of the middle and go on once enough of them are
 -- there, everyone who can come has, or the wait has been long enough. True
@@ -630,7 +644,7 @@ local function hunt(obs, field, mine, thief_unit, foes, team)
   end
   if team and rally(obs, team, mine, true) then return end
   if seen and apart(obs.x, obs.y, seen.x, seen.y) < 100 then go(obs, seen, 3) return end
-  if run_to(obs, not mine, route(obs, field, 0), route(obs, field, 1), nil, 8) then
+  if lurk(obs, field, mine, 8) then
     enemy = foes(40)
     if enemy then fight(obs, enemy) else go(obs, combat.spot(obs, inside(not mine, 0.8), 7), 3) end
   end
@@ -652,12 +666,12 @@ local function attack(obs, field, mine, foes, team)
   local there = apart(obs.x, obs.y, flag.x, flag.y)
   -- On the way, only fights worth having; in their room, anyone.
   local fair = worth(obs, mine)
-  local enemy = foes(30, function(foe) return there < 45 or fair(foe) end)
+  local enemy = foes(30, function(foe) return there < ROOM or fair(foe) end)
   if enemy then fight(obs, enemy) return end
   if not obs.in_combat and combat.upkeep(obs) then return end
   if there > 60 and not obs.in_combat and rune(obs, obs.health < obs.max_health * 0.5) then return end
   if rally(obs, team, mine) then return end
-  if run_to(obs, not mine, route(obs, field, 0), route(obs, field, 1), nil, 6) then
+  if lurk(obs, field, mine, 6) then
     go(obs, combat.spot(obs, inside(not mine, 0.8), 7), 3)
   end
 end
