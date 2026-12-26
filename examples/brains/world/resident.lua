@@ -907,7 +907,9 @@ end
 
 -- One who lived for battlegrounds alone and is an ordinary resident from today (the owner, 26 Dec:
 -- "Convert them"): what it brought along, written once and never again (k.resident.converted), so
--- that only what is earned as a resident is counted for it, and the honor of before is left alone.
+-- that the rankings count only what is earned as a resident. The honor of before it may spend on gear
+-- (the owner, later that day), so what it earned since is told by wb.honor().earned and the kills,
+-- never by the purse less `honor`.
 -- Kills and honor where the client can say (wb.honor); else at the first login with one that can,
 -- and then `counted` is that later moment. The date comes with the word ("converted 1798304625",
 -- unix seconds): a policy has no calendar, obs.time counts from the machine's start. `clock` is
