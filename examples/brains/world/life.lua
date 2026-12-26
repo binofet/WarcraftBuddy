@@ -757,6 +757,8 @@ local function leave_by_orb(obs, side, walk)
   return false
 end
 
+-- The end of the Deeprun tunnel to go in at for a town; nil when it is not on the way there.
+local function beyond(obs, hub) return travel.by_tunnel and travel.by_tunnel(obs, hub) or nil end
 -- To a town by its way point, when it has one and we are not yet near it:
 -- passed once, straight on from there.
 local function to_town(obs, hub)
@@ -764,6 +766,7 @@ local function to_town(obs, hub)
   s.via = s.via or {}
   local v = hub.via
   local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
+  if beyond(obs, hub) then s.through = hub.name elseif s.through ~= hub.name then s.through = nil end
   if v and v.map == obs.map and d > 1000 and s.via[hub.name] ~= obs.map then
     if walk(obs, v, 25) == "going" then return "going" end
     s.via[hub.name] = obs.map      -- There, or no way to it: straight on.
@@ -1059,7 +1062,7 @@ local function flee(obs, side)
   -- One player four or more levels over us is reason enough, from the first
   -- hit: the sum above lets a single 70 on a 36 through, and residents so
   -- caught fought and were dead in a median 17 s (Jaina, Thrall, 23 Dec).
-  local outclassed = top >= obs.level + 4 or (ill and foes > 0)
+  local outclassed = top >= obs.level + pvp.OVER or (ill and foes > 0)
   -- Caught short by a player: struck while low on mana (a mana user under
   -- 30%), under half health, or sitting to eat or drink. Judged in the first
   -- two seconds of their being on us, then held twenty seconds. Jaina, via
@@ -1072,11 +1075,8 @@ local function flee(obs, side)
   else
     s.player_on = s.player_on or obs.tick
     if obs.tick - s.player_on <= 8 and not (s.short_until and obs.tick < s.short_until) then
-      local hp = obs.health and obs.max_health and obs.max_health > 0 and obs.health / obs.max_health or 1
-      local mana = obs.power_type == 0 and obs.max_power and obs.max_power > 0 and obs.power / obs.max_power or 1
       local resting = memory.errands and type(memory.errands.resting) == "table"
-      local why = resting and "caught resting" or mana < 0.3 and string.format("mana %.0f%%", mana * 100)
-                  or hp < 0.5 and string.format("health %.0f%%", hp * 100)
+      local why = resting and "caught resting" or pvp.low(obs)
       if why then
         s.short_until = obs.tick + 80
         wb.log(string.format("caught short by a player (level %d): %s", top, why))
@@ -1693,6 +1693,46 @@ M.leave_by_orb = leave_by_orb   -- for dev/brain-checks/orb.lua
 -- through ground of 35 before it, went thousands of yards off to hunt between,
 -- and gained nothing in an hour (25 Dec).
 local HOT_HUB = 57600
+-- A town beyond the Deeprun tunnel whose way from the far door is over ground too high for us:
+-- not gone through for again at this level. Rezshan and Narmik (5) went twice for Kharanos and
+-- were refused at Ironforge both times, some 24 minutes of their first hour (26 Dec).
+-- hot_across: town -> the level we had. It closes the crossing only: on that side already, the
+-- town is judged as any other.
+local function shut_beyond(obs, hub)
+  local h = type(memory.life.hot_across) == "table" and memory.life.hot_across[hub.name]
+  return type(h) == "number" and obs.level <= h and beyond(obs, hub) ~= nil
+end
+local function shut(obs, hub, why)
+  local L = memory.life
+  L.hot_across = type(L.hot_across) == "table" and L.hot_across or {}
+  L.hot_across[hub.name] = obs.level
+  wb.log(string.format("%s: %s; not through the tunnel for it at level %d", hub.name, why, obs.level))
+end
+-- Judged before the crossing, once for a town and level, and only where a town as good lies on
+-- this side: the first way may be hot and one round it fair (47 of 83 for Lakeshire, to 26 Dec).
+-- True when the crossing is off. The answer takes a moment; we walk on to the door meanwhile.
+local function hot_beyond(obs, side, hub)
+  local into = beyond(obs, hub)
+  local L, t = memory.life, type(memory.travel) == "table" and memory.travel.tunnel
+  -- By the tunnel now, not by a flight (travel.lua has weighed the two).
+  if not into or type(t) ~= "table" or t.air or t.x ~= hub.x or t.y ~= hub.y or not (hub.z and wb.path_from and wb.ground_levels and travel.hottest and travel.tunnel_ends) then return false end
+  local key = hub.name .. " " .. obs.level
+  if L.judged_across == key then return false end
+  local as_good = false
+  for _, h in ipairs(side.hubs or {}) do
+    if h.map == obs.map and obs.level >= h.from and obs.level <= h.to and h.to >= hub.to and not beyond(obs, h) then as_good = true break end
+  end
+  if not as_good then return false end
+  local door = travel.tunnel_ends[into == "south" and "north" or "south"].door
+  local way, why = wb.path_from(door.x, door.y, door.z, hub.x, hub.y, hub.z)
+  if not way and type(why) == "string" and string.find(why, "planning", 1, true) then return false end
+  L.judged_across = key
+  if not way then return false end
+  local x, y, high = travel.hottest({ map = door.map, x = door.x, y = door.y, level = obs.level, race = obs.race }, way.points, hub)
+  if not x then return false end
+  shut(obs, hub, string.format("ground of level %d at %.0f %.0f beyond the tunnel", high, x, y))
+  return true
+end
 local function not_reached(obs, hub)
   local L = memory.life
   L.hubs = L.hubs or {}
@@ -1702,11 +1742,13 @@ local function not_reached(obs, hub)
   local r = type(tv) == "table" and tv.too_hot
   if type(r) == "table" and r.map == obs.map and math.abs(r.x - hub.x) < 40 and math.abs(r.y - hub.y) < 40 and obs.tick >= r.at and obs.tick - r.at < 2400 then
     L.hot_hubs = type(L.hot_hubs) == "table" and L.hot_hubs or {}
+    if L.through == hub.name and not beyond(obs, hub) then shut(obs, hub, "refused after the crossing") end
     local h = L.hot_hubs[hub.name]
     local again = type(h) == "table" and h.level == obs.level and obs.tick >= h.at and obs.tick - h.at < HOT_HUB
     L.hot_hubs[hub.name] = { at = obs.tick, level = obs.level, twice = again }
     if again then wb.log(string.format("no way to %s for level %d, twice refused: not before the next", hub.name, obs.level)) end
   end
+  L.through = nil
 end
 local function too_hot(obs, hub)
   local h = type(memory.life.hot_hubs) == "table" and memory.life.hot_hubs[hub.name]
@@ -1732,7 +1774,7 @@ local function next_hub(obs, side, new, calm)
       local tired = memory.life.hubs and memory.life.hubs[hub.name]
       local seen = new and (memory.life.surveyed or {})[hub.name]
       -- A far place only within 8,000 yd or by a flight (too_far).
-      if not (tired and obs.tick < tired) and not too_hot(obs, hub) and not (seen and obs.level < seen + 3) and not (new and d > NEW_TOWN + (bound_for(obs, hub) and PAST_IT or 0)) and not too_far(obs, hub, d) then
+      if not (tired and obs.tick < tired) and not too_hot(obs, hub) and not shut_beyond(obs, hub) and not (seen and obs.level < seen + 3) and not (new and d > NEW_TOWN + (bound_for(obs, hub) and PAST_IT or 0)) and not too_far(obs, hub, d) then
         local cost = d + (calm and sighted(obs, hub) and 1000000 or 0) - (new and bound_for(obs, hub) and PAST_IT or 0)
         if not best or cost < least then best, least = hub, cost end
       end
@@ -1770,6 +1812,7 @@ local function rounds(obs, side, hub)
 end
 M.rounds = rounds       -- for dev/brain-checks/ride_not_to_held.lua
 M.not_reached = not_reached   -- for dev/brain-checks/hot_hub.lua
+M.hot_beyond, M.to_town = hot_beyond, to_town   -- for dev/brain-checks/beyond_tunnel.lua
 M.next_hub = next_hub   -- for dev/brain-checks/ride_not_to_held.lua
 
 -- A move of house (the lead, 25 Dec; the owner: players change their inn as
@@ -2190,7 +2233,7 @@ local function slip_out(obs, side)
   if type(L) ~= "table" or not L.driven or obs.in_combat or sick(obs) or obs.health < 0.9 * math.max(obs.max_health or 1, 1) or
      (memory.rally and (memory.rally.run or memory.rally.defending)) then return false end
   for _, u in ipairs(obs.units) do
-    if u.is_player and u.hostile and not u.dead and u.targeting_me and u.level >= obs.level + 4 then return false end     -- outclassed: flee
+    if u.is_player and u.hostile and not u.dead and u.targeting_me and u.level >= obs.level + pvp.OVER then return false end     -- outclassed: flee
   end
   if s.leaving then return escape(obs) end                 -- the stone's cast under way
   if s.ride and ride_away(obs, side) then return true end
@@ -2307,7 +2350,7 @@ local function live(obs, side)
   if ride_away(obs, side) then return "travel" end
   local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
   if town then
-    local state = to_town(obs, town)
+    local state = not hot_beyond(obs, side, town) and to_town(obs, town)
     if state == "going" then s.bound = { name = town.name, map = obs.map, at = obs.tick } return "travel" end
     s.bound = nil
     not_reached(obs, town)
@@ -2319,7 +2362,7 @@ local function live(obs, side)
   if quest.step(obs, walk) then return "quest" end
   local hub = next_hub(obs, side)
   if hub and not rounds(obs, side, hub) then
-    local state = to_town(obs, hub)
+    local state = not hot_beyond(obs, side, hub) and to_town(obs, hub)
     if state == "going" then return "travel" end
     not_reached(obs, hub)
   end

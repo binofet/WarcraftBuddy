@@ -267,6 +267,24 @@ for _, pond in ipairs({ { 9, 2, true, "nine yards below us" }, { 1.5, 0.9, true,
   run(400)
   expect((w.casts > 0) == pond[3], "water " .. pond[4] .. (pond[3] and ": fished" or ": not tried"), w.casts)
 end
+-- "fish look": what is found from where one stands, for one who does not fish; on the way as well as standing.
+do
+  local function look_round(x, water)
+    angler({ x = x })
+    fishing.input("fish off")
+    w.said = {}
+    if water then wb.water = water end
+    expect(fishing.input("fish look") and not fishing.on(), "fish look: nobody becomes a fisherman by it", "on")
+    run(200)
+    return log()
+  end
+  local t = look_round(5)
+  expect(string.find(t, "a place %d+ yd off") and string.find(t, "the nearest water %d+ yd off") and w.casts == 0, "it tells the place and the water", t)
+  t = look_round(5, function(x, _, z) if x > 20 and z < -10 and z > -14 then return 0.5, -11, -11.5 end end)
+  expect(string.find(t, "no place to fish from; the nearest water", 1, true) and string.find(t, "0.5 yd deep, 14.0 yd below", 1, true), "no place: how deep the water is and how far below", t)
+  t = look_round(5, function() end)
+  expect(string.find(t, "no water the client knows within 68 yd", 1, true) and select(2, string.gsub(t, "looked round", "")) == 1, "none at all: said, once", t)
+end
 -- The next rank, from the teacher of whom the client still has the list of the first lesson.
 angler({ x = 5, skill = 73, camera = 1 })                              -- two fish with the old rank first
 w.shown = { npc = "t", spells = { { spell = 7734, name = "Journeyman Fishing", state = "unavailable", cost = 500 } } }

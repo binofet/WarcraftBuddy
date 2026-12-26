@@ -136,8 +136,11 @@ local function ours(obs, faction, name)
   return true
 end
 
+-- The residents' own two are known by number as well: on a new resident's first ticks the server has
+-- not told any name yet, and Valdan took Stormwind for its town, Varbel (50) Hammerfall (26 Dec).
+local KNOWN = { [2352] = "Innkeeper Anderson", [2388] = "Innkeeper Shay" }
 local function inn_name(entry)
-  return (wb.creature and wb.creature(entry) or {}).name or wb.creature_name(entry) or tostring(entry)
+  return (wb.creature and wb.creature(entry) or {}).name or wb.creature_name(entry) or KNOWN[entry] or tostring(entry)
 end
 
 -- The town: chosen once in a life, kept across restarts (wb.keep, k.resident.inn),
@@ -147,13 +150,49 @@ end
 -- A home chosen by an older rule is looked at once more: the enemy's, or another
 -- inn while a residents' town of ours is on the map, is given up, and with it
 -- the bind and homecoming, so the resident goes to the right one.
-local CHECK = 2
+local CHECK = 3
 
 local function residents_town(obs)
   local best
   for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do
     local name = inn_name(c.entry)
     if watch.OWNER[name] and ours(obs, c.faction, name) and (not best or c.distance < best.distance) then best = c end
+  end
+  return best
+end
+
+-- The levels of the ground round an inn: wb.ground_levels at eight points 300 yd out.
+local function ground_round(obs, c)
+  if not rawget(wb, "ground_levels") then return nil end
+  local low, high
+  for i = 0, 7 do
+    local typical, top = wb.ground_levels(obs.map, c.x + 300 * math.cos(i * math.pi / 4), c.y + 300 * math.sin(i * math.pi / 4),
+                                          ALLIANCE_RACE[obs.race] and "alliance" or "horde")
+    if type(typical) == "number" then
+      low = math.min(low or typical, typical)
+      high = math.max(high or typical, type(top) == "number" and top or typical)
+    end
+  end
+  return low, high
+end
+
+-- No town of the residents' on this map (one of 55 wakes in the Valley of Trials, where creatures are of 1 to 5):
+-- of our inns whose ground does not begin above us, the one whose creatures come nearest to our level, by the game's
+-- own data, however far; of equals the nearest. An inn counts where a flight master of ours stands in town (300 yd, as
+-- everywhere here): Vargor (50) took the Caverns of Time, with neither quests nor a mailbox (26 Dec).
+local FLIGHTS = 0x2000
+local function fitting_town(obs)
+  if not obs.level then return nil end
+  local best, gap
+  local flights = wb.services(FLIGHTS, 0, 64) or {}
+  for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do      -- the nearest first
+    local town
+    for _, f in ipairs(flights) do town = town or apart(f, c) < 300 and ours(obs, f.faction, nil) end
+    if town and ours(obs, c.faction, inn_name(c.entry)) then
+      local low, high = ground_round(obs, c)
+      local g = low and low <= obs.level and math.max(0, obs.level - high)
+      if g and (not gap or g < gap) then best, gap = c, g end
+    end
   end
   return best
 end
@@ -199,8 +238,8 @@ local function town(obs)
     if not ours(obs, s.inn.faction, s.inn.name) then
       why = "is the other side's inn"
     elseif not watch.OWNER[s.inn.name] and type(s.inn.moved) ~= "number" then   -- (a house moved to is meant, below)
-      local r = residents_town(obs)
-      if r then why = "is not the residents' town (" .. inn_name(r.entry) .. " is)" end
+      local r = residents_town(obs) or not s.home_done and fitting_town(obs)      -- one never reached is chosen afresh
+      if r and r.entry ~= s.inn.entry then why = "is not the residents' town (" .. inn_name(r.entry) .. " is)" end
     end
     if why then
       wb.log(string.format("resident: %s %s: a home there instead", s.inn.name, why))
@@ -217,7 +256,7 @@ local function town(obs)
   end
   if s.inn then return s.inn end
   if obs.dead or obs.ghost then return nil end
-  local n = residents_town(obs)
+  local n = residents_town(obs) or fitting_town(obs)
   if not n then
     for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
       if c.distance <= TOWN and ours(obs, c.faction, inn_name(c.entry)) then n = c break end
@@ -692,11 +731,28 @@ end
 -- water and for how long are fishing.lua's own. The errands come first; nothing is spent
 -- that the smith or a lesson will want. True when it used the tick. Counted for the log: the
 -- ticks with nothing else to do, and those fished, so that it shows where no water is near.
-local function pastime(obs, c, away)
+-- Of the first 16 waits (26 Dec) none was fished: they had never learnt it. Where there is water by the inn, the
+-- first lesson and a pole are fetched (fishing.lesson), no further than the errands go from here, then back.
+local ERRANDS_REACH = 900
+local function pastime(obs, c, away, home)
   if away or fishing.on() or days.temperament(obs.guid).name ~= "homebody" then return false end
   c.idle = (c.idle or 0) + 1
   local o = { left = sickness_left(obs), keep = put_by(obs), safe = function(p) return not quest.deadly(obs, p) end }
+  local lesson = { near = ERRANDS_REACH, keep = o.keep, safe = o.safe }
+  if c.lesson then
+    if fishing.lesson(obs, lesson) then return true end
+    c.lesson, c.back = nil, true
+  end
+  if c.back then
+    if travel.to(obs, home, 25) == "going" then return true end
+    c.back = nil
+  end
   c.fishing = fishing.may(obs, o) and fishing.hobby(obs, o) or nil
+  local water = type(memory.fishing) == "table" and memory.fishing.hobby
+  if type(water) == "table" and not c.fishing then
+    c.dry = water.none and "no water by it" or water.spot and (water.able == false and "no lesson or no pole" or c.dry or "water by it, but not now") or c.dry
+    if water.spot and not water.able and fishing.lesson(obs, lesson) then c.lesson = true return true end
+  end
   if c.fishing then c.fished = (c.fished or 0) + 1 end
   return c.fishing or false
 end
@@ -706,9 +762,10 @@ local function convalesce(obs, inn, away)
   if not sick(obs) then
     local c = s.sick
     s.sick = nil
-    if c and c.fishing then fishing.stop(obs) end
+    if c and (c.fishing or c.lesson) then fishing.stop(obs) end
     if c and c.idle then
-      wb.log(string.format("resident: well again: %.0f s with nothing to do, %.0f of them fishing", c.idle / 4, (c.fished or 0) / 4))
+      wb.log(string.format("resident: well again: %.0f s with nothing to do, %.0f of them fishing%s", c.idle / 4, (c.fished or 0) / 4,
+                           not c.fished and c.dry and ": " .. c.dry .. ", " .. (c.near and c.near.name or inn.name or "the inn") or ""))
     end
     return false
   end
@@ -759,8 +816,8 @@ local function convalesce(obs, inn, away)
     c.arrived = obs.tick
   end
   -- Not with the line out: the errands would walk off with every catch to sell it.
-  if not c.fishing and errands.step(obs, quest.keep(obs), 900) then c.sat = nil return true end
-  if pastime(obs, c, away) then c.sat = nil return true end
+  if not (c.fishing or c.lesson or c.back) and errands.step(obs, quest.keep(obs), ERRANDS_REACH) then c.sat = nil return true end
+  if pastime(obs, c, away, c.near or inn) then c.sat = nil return true end
   if obs.moving then wb.stop() c.sat = nil end
   -- Seated while it waits (Thrall, for the stream: a wait must not read as a
   -- character stuck). The server stands us up on a move or a hit: sit again.
@@ -808,20 +865,9 @@ local function towns(obs)
   if type(memory.life) ~= "table" or type(memory.life.leave) ~= "table" then return nil end
   if known.list and known.map == obs.map and obs.tick >= known.at and obs.tick - known.at < TOWNS_EVERY then return known.list end
   local list = {}
-  local whose = ALLIANCE_RACE[obs.race] and "alliance" or "horde"
   for _, c in ipairs(wb.services(INNKEEPER, 0, 16) or {}) do
     if c.x and c.y and c.faction and (c.distance or 0) <= FAR_TOWN and not NOT_FOR_LEAVE[c.entry] and wb.friendly(c.faction) then
-      local low, high
-      for i = 0, 7 do
-        local typical, top
-        if rawget(wb, "ground_levels") then
-          typical, top = wb.ground_levels(obs.map, c.x + 300 * math.cos(i * math.pi / 4), c.y + 300 * math.sin(i * math.pi / 4), whose)
-        end
-        if type(typical) == "number" then
-          low = math.min(low or typical, typical)
-          high = math.max(high or typical, type(top) == "number" and top or typical)
-        end
-      end
+      local low, high = ground_round(obs, c)
       list[#list + 1] = { name = inn_name(c.entry), entry = c.entry, faction = c.faction, map = obs.map, x = c.x, y = c.y, z = c.z,
                           from = low and math.max(1, low - 2) or 81, to = high and high + 3 or 80 }
     end
@@ -907,7 +953,9 @@ end
 
 -- One who lived for battlegrounds alone and is an ordinary resident from today (the owner, 26 Dec:
 -- "Convert them"): what it brought along, written once and never again (k.resident.converted), so
--- that only what is earned as a resident is counted for it, and the honor of before is left alone.
+-- that the rankings count only what is earned as a resident. The honor of before it may spend on gear
+-- (the owner, later that day), so what it earned since is told by wb.honor().earned and the kills,
+-- never by the purse less `honor`.
 -- Kills and honor where the client can say (wb.honor); else at the first login with one that can,
 -- and then `counted` is that later moment. The date comes with the word ("converted 1798304625",
 -- unix seconds): a policy has no calendar, obs.time counts from the machine's start. `clock` is
@@ -932,6 +980,55 @@ local function converted(obs, now)
   r.converted, k.resident = c, r
   wb.keep(k)
   wb.log(string.format("resident: converted at level %d with %d copper, %s kills and %s honor before", c.level or 0, c.money or 0, tostring(c.kills or "unknown"), tostring(c.honor or "unknown")))
+end
+
+-- Before the first walk to a town further off than TOWN: the mail that waits is fetched at the nearest inn of ours
+-- nearer than that town, then errands has its turn, with lessons however far. Valdan (50) walked half an hour from
+-- Stormwind to Southshore with nothing, found 2 gold in the mail there and turned back at once for a trainer in
+-- Ironforge (26 Dec). True while it uses the tick; "wait" while the walk home may not begin and life has the tick.
+local function before_leaving(obs, inn)
+  local s = store()
+  if s.home_done or s.set_out or s.arrived then return false end
+  if obs.map ~= inn.map then return false end
+  if obs.in_combat or obs.dead or obs.ghost then return "wait" end
+  for _, unit in ipairs(obs.units) do
+    if unit.targeting_me and unit.hostile and not unit.dead then return "wait" end
+  end
+  local working = type(memory.errands) == "table" and memory.errands.job
+  if not working and s.mail_at == nil and apart(obs, inn) <= TOWN then s.set_out = true return false end
+  if s.mail_at == nil then
+    if not (wb.mail_check and wb.mail_waiting) then s.mail_at = false
+    else
+      if not s.asked_mail then s.asked_mail = obs.tick wb.mail_check() end
+      if obs.tick - s.asked_mail < 8 then return true end      -- as long as post() waits for an answer
+      s.mail_at = false
+      if wb.mail_waiting() then
+        for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do      -- the nearest first
+          if ours(obs, c.faction, inn_name(c.entry)) and c.entry ~= inn.entry and c.distance < apart(obs, inn) then
+            s.mail_at = { entry = c.entry, map = obs.map, x = c.x, y = c.y, z = c.z, name = inn_name(c.entry) }
+            wb.log(string.format("resident: mail waits: to %s first, %.0f yd", s.mail_at.name, c.distance))
+            break
+          end
+        end
+      end
+    end
+  end
+  if s.mail_at then
+    if not s.mail_there then
+      local state = travel.to(obs, s.mail_at, 25)
+      if state == "going" then return true end
+      s.mail_there = state == "there"
+      if not s.mail_there then s.mail_at = false return true end
+    end
+    if post(obs, s.mail_at) then return true end
+    s.mail_at, s.post = false, nil           -- the next post is the home town's
+  end
+  if errands.step(obs, quest.keep(obs), 900) then return true end
+  if type(memory.errands) == "table" and memory.errands.job then return "wait" end      -- hurt on a trip: life rests us
+  if obs.tick % 4 ~= 0 then return true end                 -- errands looks for work on every fourth tick only
+  s.set_out = true
+  wb.log(string.format("resident: ready: to %s, %.0f yd, with %d copper", inn.name, apart(obs, inn), obs.money or 0))
+  return false
 end
 
 local function steps(obs)
@@ -1010,7 +1107,9 @@ local function steps(obs)
   -- (Thrall, 25 Dec). What is half done at the mailbox or the auctioneer is finished first.
   local away = inn and leaving(obs, inn) or false
   if away then off_again(obs, inn) close_theirs(obs, inn) end
-  if inn and not away and settle(obs, inn) then return "settle" end
+  local first = inn and not away and before_leaving(obs, inn)
+  if first == true then return "before leaving" end
+  if inn and not away and not first and settle(obs, inn) then return "settle" end
   -- Potions by order from our artisans (supply.lua, Malfurion): looked at in
   -- town every ten seconds; it never takes the tick. Kept back: the repair and
   -- the next lesson, where errands can say.
@@ -1023,7 +1122,7 @@ local function steps(obs)
   -- tick while a purchase is under way, even once it has walked us from the inn.
   if inn and (r.buying or (not away and apart(obs, inn) < 300)) then
     local keep = put_by(obs)
-    r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2 }, function(o, place, within)
+    r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2, gear = function(entry) return gear_gain(obs, entry) end }, function(o, place, within)
       local st = travel.to(o, place, within)
       if st == "planning" then return "going" end
       return (st == "there" or st == "going") and st or "stuck"
@@ -1040,7 +1139,7 @@ local function steps(obs)
     local wares
     r.selling = market.stand(obs, { keep = put_by(obs), food = errands.provision,
       junk = function(item) wares = wares or quest.keep(obs) return errands.junk(obs, item, wares) end,
-      better = function(entry) return errands.betters(obs, entry) ~= nil end }, function(o, place, within)
+      better = function(entry) return errands.betters(obs, entry, true) ~= nil end }, function(o, place, within)
       local st = travel.to(o, place, within)
       if st == "planning" then return "going" end
       return (st == "there" or st == "going") and st or "stuck"
@@ -1065,7 +1164,7 @@ local function steps(obs)
   end
   if inn and (not away or (r.post and r.post.pending)) and post(obs, inn) then return "post" end
   if inn and convalesce(obs, inn, away) then return "convalesce" end
-  if inn and not away and not store().home_done then
+  if inn and not away and not store().home_done and not first then
     quest.see(obs)                         -- What the town holds is remembered on the way (life.lua does it after).
     if homecoming(obs, inn) then return "homecoming" end
   end

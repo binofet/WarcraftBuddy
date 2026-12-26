@@ -60,11 +60,18 @@ function M.aura(guid, name)
   end
 end
 
--- Whether a body lies where fetching it would wake somebody.
+-- Whether a body lies where fetching it would wake somebody. A creature sets on
+-- one who comes near only where it can see them (AzerothCore,
+-- Creature::CanStartAttack ends in IsWithinLOSInMap): who has a floor or a wall
+-- between counts for nothing. (Shadowfang Keep, dg4h, 2026-12-26 08:58 to
+-- 09:01: Odo the Blindwatcher on the floor above, six yards across and nine
+-- higher, kept Rethilgore's body closed till the party was gone. Nozdormu's
+-- finding, from the film.)
 local function guarded(obs, body)
   for _, unit in ipairs(obs.units) do
     if field.real(unit) and
-       (unit.x - body.x) ^ 2 + (unit.y - body.y) ^ 2 < 20 ^ 2 and math.abs(unit.z - body.z) < 10 then return true end
+       (unit.x - body.x) ^ 2 + (unit.y - body.y) ^ 2 < 20 ^ 2 and math.abs(unit.z - body.z) < 10 and
+       not (rawget(wb, "sight") and wb.sight(body.x, body.y, body.z, unit.x, unit.y, unit.z) == false) then return true end
   end
   return false
 end
@@ -530,14 +537,23 @@ local SELLS = { [2] = true, [4] = true, [7] = true, [9] = true, [15] = true }
 -- sold, thrown away or put on by item level alone. A raider's bags hold what
 -- is worn against one boss, books and tokens (Uther's forty, 2026-12-25: a
 -- tank's spare shield and fire set would have gone to the first smith).
-local function goods(obs)
-  if M.keep_all then return nil end
+-- M.tank (party.lua sets it for the leader): its best arms stay (arms.lua).
+local function for_sale(obs)
+  local out = {}
+  local stays = M.tank and include("arms").kept(holdings(obs), obs.level) or {}
   for _, item in ipairs(holdings(obs)) do
-    if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
+    if not item.worn and not stays[item.guid] and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
       local info = wb.item(item.entry)
-      if info and SELLS[info.class] then return item end
+      if info and SELLS[info.class] then out[#out + 1] = item end
     end
   end
+  return out
+end
+
+local function goods(obs)
+  if M.keep_all then return nil end
+  local first = for_sale(obs)[1]
+  if first then return first end
   return include("bags").spare(holdings(obs))   -- a bag we have no place for
 end
 
@@ -564,13 +580,7 @@ function M.needs(obs)
   -- town was asked for at the dungeon's door).
   if type(obs.free_slots) ~= "number" or obs.free_slots >= 8 then return false end
   if M.keep_all then return false end   -- nothing to sell: no errand for room
-  local sell = 0
-  for _, item in ipairs(holdings(obs)) do
-    if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
-      local info = wb.item(item.entry)
-      if info and SELLS[info.class] then sell = sell + 1 end
-    end
-  end
+  local sell = #for_sale(obs)
   -- With one slot or none any stack sold is room for loot.
   return sell >= (obs.free_slots < 2 and 1 or math.min(3, 8 - obs.free_slots))
 end

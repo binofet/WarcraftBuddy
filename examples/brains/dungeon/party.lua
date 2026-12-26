@@ -57,6 +57,7 @@ local here = party and data.instances[party.instance]
 -- A run's worth of drink for a mana user: more stops, more rests.
 if here then camp.run_drinks = 20 + 10 * #here.stops end
 camp.keep_all = party ~= nil and party.raid == true   -- the raid's fives: their gear and goods stay as the raid left them
+camp.tank = leading   -- the leader is the tank: its best arms are not sold (arms.lua)
 if camp.keep_all then memory.gear_kept = true end   -- and combat.lua's own dressing (raid/raid.lua sets the same)
 
 -- The fixed head of every ask to be placed, for whoever watches the logs
@@ -1440,7 +1441,9 @@ local function recover(obs)
     end
     say(obs, "died" .. (#by > 0 and (": by " .. table.concat(by, ", ")) or (obs.ghost and "" or ": nothing hostile seen within sixty yards")) ..
              (lead_gap and string.format("; the leader %.0f yards off", lead_gap) or ""))
-    include("events").out("died", obs.time, { who = wb.name or me, by = killer })
+    -- With whose party it was: a newcomer's is nowhere else in the line (the stats page counts deaths by it).
+    local first = type(party) == "table" and type(party[1]) == "string" and party[1] ~= "" and party[1] or nil
+    include("events").out("died", obs.time, { who = wb.name or me, by = killer, leader = first and string.upper(string.sub(first, 1, 1)) .. string.sub(first, 2) })
   end
   for _, errand in ipairs(obs.errands) do
     if errand.stage == "sent" and errand.age < 5 then return end
@@ -1658,7 +1661,13 @@ local function recover(obs)
       else died.best_at = obs.tick - 721 end
     end
   end
-  if obs.tick - died.best_at > 720 then
+  -- No nearer, and the body near enough for the server all the same: 39 yards
+  -- (AzerothCore, CORPSE_RECLAIM_RADIUS). We rise from where we stand.
+  -- (Berbel at the Deadmines' mine, 2026-12-26 09:58:45: "no nearer in three
+  -- minutes (25 yards)", asking to be placed, the four others up beside her.)
+  died.reach = obs.tick - died.best_at > 720 and obs.corpse and obs.corpse.same_map and died.map == obs.map and obs.map ~= here.map and not died.inside and
+               type(obs.corpse.distance) == "number" and obs.corpse.distance <= 39 or nil
+  if obs.tick - died.best_at > 720 and not died.reach then
     -- A body in the instance, or at its door: the way there ends short (the
     -- ground maps miss a stair or a portal), and the spirit healer costs ten
     -- minutes of sickness and a walk from the graveyard that fails the same
@@ -1678,6 +1687,7 @@ local function recover(obs)
                                  and ": the door has not taken us, the body is inside, place us inside" or ""))
       end
       if obs.moving then wb.stop() end
+      if obs.map ~= here.map and not party.raid and not party.escort then include("rise").tell(obs, "stuck", party, me) end
       return
     end
     died.healer = obs.tick
@@ -1726,14 +1736,17 @@ local function recover(obs)
   local spot = memory.died.spot
   -- Out in the open we rise together (rise.lua).
   local rise = party and not party.raid and not party.escort and #obs.party > 0 and obs.map ~= here.map and include("rise")
-  if corpse.distance > 30 or (spot and not near(obs, spot, 3) and (memory.died.walk or 0) < 80) then
-    if spot and corpse.distance <= 34 then memory.died.walk = (memory.died.walk or 0) + 1 end
+  if not memory.died.reach and (corpse.distance > 30 or (spot and not near(obs, spot, 3) and (memory.died.walk or 0) < 80)) then
+    if spot then memory.died.walk = (memory.died.walk or 0) + 1 end
     if rise then rise.tell(obs, "coming", party, me) end
     -- The spot tried for as long as that and the body still out of reach: to
     -- the body. (Berbel at the Deadmines' mine, 2026-12-26 09:44 to 09:58: the
     -- way to the spot ended 31.0 yards from the body, one more than the server
-    -- allows, and the ghost stood there fourteen minutes.)
-    go(obs, spot and corpse.distance <= 34 and (memory.died.walk or 0) < 80 and spot or corpse)
+    -- allows, and the ghost stood there fourteen minutes.) And to the spot all
+    -- the way, though it leads off from the body for a while: turning back at
+    -- 34 yards, Berbel and Bertok went to and fro a minute and more before one
+    -- bend (the same mine, 10:15).
+    go(obs, spot and (memory.died.walk or 0) < 80 and spot or corpse)
   elseif corpse.wait > 0 then   -- the server's own wait, up to two minutes: no failing either
     memory.died.best_at, memory.died.still = obs.tick, nil
     if rise then rise.tell(obs, "coming", party, me) end
@@ -2454,8 +2467,22 @@ local function planted_near(obs)
   local watched = type(w.since) == "number" and obs.tick - w.since >= 8
   local nf = here and type(here.not_foes) == "table" and here.not_foes or {}   -- a mine is one wherever it was laid
   local found, list = {}, {}
+  -- One that has one of us as its target, can walk and strike by its flags (a
+  -- land mine's say neither: 0x4, 0x20000), and is no totem, bomb or trap
+  -- (types 11 and 10 in the game's data) fights: it was called, or stepped out
+  -- of something, and has not walked yet. (All our logs to 2026-12-26 11:10: of 3,055 steps off what
+  -- was "planted" 953 were off Sneed, VanCleef's Blackguards, the Golem and
+  -- the like; the tank let go of them for it.)
+  local ours = field.ours(obs)
+  local function fights(u)
+    if not u.target or not ours[u.target] or nf[u.entry] or select(2, planted_reach(u)) then return false end
+    local flags = u.unit_flags or 0
+    if math.floor(flags / 0x4) % 2 == 1 or math.floor(flags / 0x20000) % 2 == 1 then return false end
+    local fact = u.entry and rawget(wb, "creature") and wb.creature(u.entry)
+    return type(fact) == "table" and type(fact.type) == "number" and fact.type ~= 11 and fact.type ~= 10
+  end
   for _, u in ipairs(obs.units or {}) do
-    if u.hostile and not u.dead and not u.is_player and not include("mends").is(here, u) then list[#list + 1] = u end   -- one that mends them harms nobody
+    if u.hostile and not u.dead and not u.is_player and not include("mends").is(here, u) and not fights(u) then list[#list + 1] = u end   -- one that mends them harms nobody
   end
   -- A trap among the objects (type 6) is one too, a hunter's own not. (The
   -- Blood Furnace, the Horde 61s, 2026-12-25 18:49:09 to 18:49:15, by the
@@ -4011,9 +4038,18 @@ local function keep_run(obs)
   -- dropped"; Muradin's finding).
   local out = (memory.resupply or obs.map ~= here.map) and true or nil
   if old and old.instance == party.instance and old.stop == memory.stop and old.n == memory.run.n and #(old.down or {}) == #down and
-     old.out == out and old.used == (memory.run.used == true or nil) then return end
+     old.out == out and old.used == (memory.run.used == true or nil) and type(old.tally) == "table" and
+     old.tally.pulls == memory.run.pulls and old.tally.deaths == memory.run.deaths and old.tally.wipes == memory.run.wipes then return end
+  -- What the run has counted so far too. (Newcomers' Caverns and Deadmines,
+  -- 2026-12-26: 57 runs taken up after a restart began their count anew, and
+  -- full clears stood in the run's line, and on the stats page, with three or
+  -- four bosses, and with no death from before the restart.)
+  local tally = {}
+  for what, v in pairs(memory.run) do
+    if type(v) == "number" and what ~= "n" and what ~= "last_fight" and what ~= "boss_at" then tally[what] = v end
+  end
   k.dungeon = { instance = party.instance, map = here.map, stop = memory.stop, n = memory.run.n, down = down, out = out,
-                used = memory.run.used == true or nil }
+                used = memory.run.used == true or nil, tally = tally }
   wb.keep(k)
 end
 
@@ -4038,6 +4074,12 @@ local function resume(obs)
     memory.run.down[entry] = true
     for _, stop in ipairs(here.stops) do if stop.boss == entry then names[#names + 1] = stop.name end end
   end
+  for what, v in pairs(type(d.tally) == "table" and d.tally or {}) do
+    if type(v) == "number" and what ~= "at" then memory.run[what] = v end
+  end
+  -- Our clock goes on over a restart of ours, not over one of the machine.
+  local at = type(d.tally) == "table" and d.tally.at
+  if type(at) == "number" and at <= obs.time then memory.run.at = at end
   memory.run.resumed = true
   memory.run.used = d.used == true or nil
   say(obs, string.format("run %d taken up after a restart at stop %d of %d; down before it: %s", memory.run.n, d.stop, #here.stops,
@@ -4094,7 +4136,8 @@ local function new_instance(obs)
     if memory.run.down[u.entry] and not u.dead and u.hostile then
       say(obs, string.format("%s stands alive: a new instance, not the run kept; starting it afresh", u.name or tostring(u.entry)))
       drop_kept()
-      memory.run.down, memory.run.resumed, memory.stop, memory.skip, memory.seen, memory.shut = {}, nil, 1, {}, {}, nil
+      memory.run = { n = memory.run.n, at = obs.time, last_fight = obs.time, used = memory.run.used, down = {} }   -- and nothing counted yet
+      memory.stop, memory.skip, memory.seen, memory.shut = 1, {}, {}, nil
       return true
     end
   end
@@ -5791,6 +5834,14 @@ local function clear(obs, foes, goal)
     local resume = type(memory.run.resume) == "number" and memory.run.resume >= 1 and memory.run.resume <= #here.stops + 1 and memory.run.resume
     memory.run.backing, memory.run.resume, memory.stop = nil, nil, resume or #here.stops + 1
   end
+  -- Our healer shut out for good (whole.lua): out to it, no boss tried or gone back for.
+  if type(memory.run) == "table" and memory.run.unhealed == true then
+    memory.run.unhealed = "out"
+    local back = type(memory.run.back) == "table" and memory.run.back or {}
+    for i in ipairs(here.stops) do back[i] = true end
+    memory.run.back, memory.run.backing, memory.run.resume = back, nil, nil
+    memory.stop, memory.nearing, memory.seek, memory.await, memory.gave_up_at, memory.chore = #here.stops + 1, nil, nil, nil, nil, nil
+  end
   local stop = goal or here.stops[memory.stop]
   -- Only what would notice us walking by. Outside, where the dead come back
   -- and we outlevel most of it, that is a little less.
@@ -5841,7 +5892,7 @@ local function clear(obs, foes, goal)
   -- 2026-12-25 13:33:39: "standing still 3 minutes" while the tank was sick).
   local whole
   if not why and pack and memory.phase ~= "sap" and obs.map == here.map and not party.raid and not party.once then
-    why = include("whole").poisoned(obs, say) or include("whole").lacks(obs, party, me, say)
+    why = include("whole").poisoned(obs, say) or include("whole").lacks(obs, party, me, say, here)
     whole = why
   end
   -- The route done, everyone makes for the same exit: one far off is on the
@@ -8061,7 +8112,12 @@ function follow(obs, foes, role)
     end
     memory.stay_in_said = nil
     if obs.map == here.map then return through(obs, here.exit, here.stops[1], "out: the leader is outside") end
-    if not party.escort then include("other").out(obs, data.instances, here, through) end
+    if not party.escort and not include("other").out(obs, data.instances, here, through) and
+       include("adrift").step(obs, here, function() return not not_fit(obs) end, say, place_us) then
+      memory.waited = obs.tick
+      if obs.moving then wb.stop() end
+      combat.upkeep(obs)
+    end
     return
   end
   if orders.phase == "enter" then return through(obs, here.outside.door, here.outside.meet, "in: the leader says enter") end
@@ -8648,6 +8704,7 @@ function decide(obs)
   end
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs))))))
   if leading and party.escort then hear_frames(obs) end
+  if #foes > 0 and here and obs.map == here.map then include("bystander").calm(obs, foes) end   -- those who sit quiet beside it
   -- A wound that only full health ends (class.lua, tend) comes before
   -- everything else once the fight is over: raising, loot, drink. (Rokmar, both
   -- fives, 2026-12-26 06:48: the tank dead of it 14 and 16 seconds after him.)
@@ -8734,10 +8791,12 @@ function on_message(peer, text)
   end
   if words[1] == "hi" then
     local before = memory.heard[peer]
-    if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map then
+    local seen = type(memory.death_seen) == "table" and memory.death_seen or nil   -- counted already, by the frames (below)
+    if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map and not (seen and seen[peer]) then
       count("deaths")
       if memory.short_fight then count("short_rest_deaths") end
     end
+    if seen and words[4] ~= "1" and seen[peer] ~= "lies" then seen[peer] = nil end
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
                            unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1",
@@ -9145,8 +9204,19 @@ function decide(obs)
       if m.dead and not memory.run.seen_dead[name] then
         memory.run.seen_dead[name] = true
         tank_story(obs, name .. " died")
+        -- Counted when seen, once: one up again at once by a soulstone never
+        -- says "dead". (Oulmir at Quagmirran, the Slave Pens, 2026-12-26
+        -- 10:45:42: "run 4 end … deaths=0".)
+        local h = memory.heard[name]
+        if not party.escort and here and obs.map == here.map and type(h) == "table" and h.map == here.map and not h.dead then
+          if type(memory.death_seen) ~= "table" then memory.death_seen = {} end
+          memory.death_seen[name] = "lies"
+          count("deaths")
+          if memory.short_fight then count("short_rest_deaths") end
+        end
       elseif not m.dead then
         memory.run.seen_dead[name] = nil
+        if type(memory.death_seen) == "table" and memory.death_seen[name] == "lies" then memory.death_seen[name] = "up" end
       end
     end
   end

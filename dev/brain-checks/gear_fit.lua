@@ -33,6 +33,9 @@ expect(errands.betters(obs(TORN, DEVIATE), FINE) == nil, "nor than the one in th
 expect(errands.betters(obs(nil, DEVIATE), FINE) == nil, "nor with none worn and a better one carried", "ordered")
 expect(errands.betters(obs(TORN), FINE) == 5, "a better one is wanted", "refused")
 expect(errands.betters(obs(TORN, TORN), FINE) == 5, "a poorer one in the bag does not matter", "refused")
+-- What lies in the bags and is about to be put on is not for sale (resident.lua's lots, 26 Dec).
+expect(errands.betters(obs(TORN, FINE), FINE, true) == 5, "a better one in our own bags is ours to wear", "for sale")
+expect(errands.betters(obs(FINE, FINE), FINE, true) == nil, "but not a second of the one we wear", "kept")
 
 local supply = include("supply")
 local function left(stage, age)

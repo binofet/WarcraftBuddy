@@ -173,6 +173,12 @@ local function usable(obs, facts)
 end
 
 -- The slot a piece would improve and by how much, or nil.
+-- Weapons of the kind "miscellaneous" (subclass 14): skinning knives, picks, hammers of the trades.
+function M.tool(entry)
+  local f = item_facts(entry)
+  return f ~= nil and f.class == 2 and f.subclass == 14
+end
+
 local function improves(obs, entry)
   local facts = item_facts(entry)
   local slots = facts and SLOTS[facts.inventory_type or 0]
@@ -183,14 +189,18 @@ local function improves(obs, entry)
   local main_gain
   local main = worn_in(obs, 15)
   local two_handed = main and main.inventory_type == 17
+  -- A tool in the main hand is no weapon, and the shield beside it no reason against a two-hander: tanks of 21 to 24
+  -- came out of the Wailing Caverns with a Skinning Knife (1.2 damage a second) and a shield, which outweighed any
+  -- axe by its armour; they sold the axe and went on with the knife (26 Dec).
+  local tool = main and facts.class == 2 and M.tool(main.entry)
   for _, slot in ipairs(slots) do
     local allowed = true
     if slot == 16 then
       allowed = not two_handed and (facts.class == 4 or skilled("Dual Wield"))
     end
     if allowed then
-      local other = worn_in(obs, slot)
-      local off = facts.inventory_type == 17 and worn_in(obs, 16)
+      local other = not (tool and slot == 15) and worn_in(obs, slot)
+      local off = not tool and facts.inventory_type == 17 and worn_in(obs, 16)
       local g = class.gain(obs, entry, other and other.entry, off and off.entry) or -1
       if slot == 15 then main_gain = g end
       if g > gain then best, gain = slot, g end
@@ -262,13 +272,14 @@ end
 -- same place that is as good. (Four with a Deviate Scale Belt in the bag
 -- ordered a plainer one, 24 Dec.)
 local BODY = { [20] = 5 }              -- a robe goes where a chest piece does
-function M.betters(obs, entry)
+-- held: the piece is one of ours, waiting in the bags to be put on; it does not stand in its own way.
+function M.betters(obs, entry, held)
   local slot, gain = improves(obs, entry)
   if not slot then return nil end
   local facts = item_facts(entry)
   local kind = BODY[facts.inventory_type] or facts.inventory_type
   for _, item in ipairs(all_items(obs)) do
-    local f = carried(item) and not class.broken(item) and item_facts(item.entry)
+    local f = carried(item) and not (held and item.entry == entry) and not class.broken(item) and item_facts(item.entry)
     -- One in the bags as good stops the order; one made for others or broken does not.
     if f and f.class == facts.class and (BODY[f.inventory_type] or f.inventory_type) == kind and usable(obs, f) and
        (class.gain(obs, entry, item.entry) or 1) <= 0 then return nil end
@@ -422,8 +433,28 @@ local function spare_quest_item(obs, item, f)
   return true
 end
 
+-- The one-hander a tank carries for its shield (company.lua keeps the shield), and its damage: nil and 0 without
+-- one, a tool counting for none; false when we are no such tank.
+local spare_obs, spare_was, spare_dps
+local function spare_arm(obs)
+  if spare_obs == obs then return spare_was, spare_dps end
+  local best, most, shield = nil, 0, false
+  local wanted = obs.class == 1 and type(memory.company) == "table" and memory.company.shield
+  for _, item in ipairs(wanted and all_items(obs) or {}) do
+    local f = item_facts(item.entry)
+    if item.entry == wanted then shield = true
+    elseif f and f.class == 2 and (f.inventory_type == 13 or f.inventory_type == 21) and not M.tool(item.entry) and usable(obs, f) and
+           (f.dps or 0) > most then best, most = item, f.dps end
+  end
+  if not shield then best, most = false, 0 end
+  spare_obs, spare_was, spare_dps = obs, best, most
+  return best, most
+end
+
 local function junk(obs, item, keep)
   if not carried(item) or (item.sell_price or 0) == 0 then return false end
+  local spare = spare_arm(obs)
+  if spare and spare.entry == item.entry then return false end
   if memory.trades and memory.trades.keep and memory.trades.keep[item.entry] then return false end
   -- An artisan's herbs and vials (artisan.keeps), unless the bags are all but full.
   local ours = memory.artisan and memory.artisan.on and memory.artisan.keep
@@ -887,12 +918,19 @@ local FIGHTER = { [1] = true, [2] = true, [3] = true, [4] = true }
 local function better_arm(obs, m, npc)
   if not (FIGHTER[obs.class] or CASTER[obs.class]) or not npc.arms then return nil end
   local best, most
+  local spare, spare_dps = spare_arm(obs)
+  local spares, spares_dps
   -- A hunter lives by the bow, a priest, mage or warlock out of mana by the
   -- wand, the others by what is in the main hand.
   local lives_by = (obs.class == 3 or CASTER[obs.class]) and 17 or 15
   for _, arm in ipairs(npc.arms) do
     local f = item_facts(arm.entry)
     local slot = f and arm.price > 0 and arm.price <= obs.money * 0.9 and improves(obs, arm.entry)
+    -- A tank's one-hander to go with its shield, worse though it is than the two-hander in hand: bought when it does
+    -- twice the damage of the one it has, as for the weapon we live by (below). Ten tanks held a knife (Bolvar, 26 Dec).
+    if spare ~= false and f and arm.price > 0 and arm.price <= obs.money * 0.9 and slot ~= lives_by and
+       (f.inventory_type == 13 or f.inventory_type == 21) and (f.dps or 0) > 0 and f.dps >= spare_dps * 2 and
+       (not spares or f.dps > spares_dps) then spares, spares_dps = arm, f.dps end
     if slot == lives_by and (not CASTER[obs.class] or f.subclass == 19) then
       local held = worn_in(obs, slot)
       local ours = held and item_facts(held.entry)
@@ -907,8 +945,9 @@ local function better_arm(obs, m, npc)
       if same and dps > (ours and ours.dps or 0) * 1.25 and (not best or dps > most) then best, most = arm, dps end
     end
   end
-  return best
+  return best or spares
 end
+M.better_arm = better_arm            -- for dev/brain-checks/tank_arm.lua
 
 -- How whole our gear is, from 0 to 1: the weapon we live by, and the worst piece.
 local function condition(obs)

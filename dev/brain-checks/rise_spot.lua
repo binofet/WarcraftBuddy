@@ -33,3 +33,33 @@ for t = 1, 400 do
 end
 print(up > 0 and "ok   " or "WRONG", "a spot out of the body's reach: given up, to the body, and up", up > 0 and "" or string.format("%.1f yards from it, asked to be placed: %s", gap(at, BODY), tostring(asked)))
 if up == 0 then error("failed: 1") end
+
+-- The way to the spot leads off from the body first, round a bend: walked to its end, not turned back on at 34 yards.
+local turns, last = 0, nil
+do
+  local spot, leg = nil, 0
+  up, memory.died, memory.rising, memory.phase = 0, nil, nil, nil
+  at = { x = BODY.x + 33, y = BODY.y, z = 35 }
+  for t = 1, 60 do
+    local tick = 20000 + t
+    to = nil
+    wb.move_to = function(x, y, z) to = { x = x, y = y } return true end
+    local d = gap(at, BODY)
+    local o = { tick = tick, time = tick / 4, guid = "me", map = 0, x = at.x, y = at.y, z = at.z, facing = 0, health = 1, max_health = 442, power = 0, max_power = 100, power_type = 0,
+      base_mana = 0, level = 25, class = 5, race = 5, money = 10000, free_slots = 9, items = {}, units = {}, errands = {}, presses = {}, auras = {}, objects = {}, bar = {}, cooldowns = {},
+      loot = {}, quests = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = true,
+      corpse = { map = 0, x = BODY.x, y = BODY.y, z = BODY.z, same_map = true, distance = d, wait = 0 },
+      party = { { guid = "g1", name = "Husdan", health = 1, max_health = 700, dead = false, map = 0, x = -11203, y = 1572, z = 29 } } }
+    memory.now = o.time
+    decide(o)
+    if to then
+      local where = gap(to, BODY) < 3 and "body" or "spot"
+      if last and where ~= last then turns = turns + 1 end
+      last = where
+      -- To the spot: two yards further off a step for the first four; to the body: nearer.
+      if where == "spot" then leg = leg + 1 at.x = at.x + (leg <= 4 and 2 or 0) else at.x = at.x - 2 end
+    end
+  end
+end
+print(turns <= 1 and "ok   " or "WRONG", "round a bend: no going to and fro", turns <= 1 and "" or turns .. " turns")
+if turns > 1 then error("failed: turns") end
