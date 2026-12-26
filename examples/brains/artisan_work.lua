@@ -291,6 +291,13 @@ function M.craft(obs, s)
       s.brew = { spell = p.spell, makes = p.makes, had = have[p.makes] or 0, tick = obs.tick, run = s.made[p.makes] or 0,
                   name = p.recipe.name, from = p.recipe.reagents }
       s.crafted_at = obs.tick
+      -- Ten and more in a row are worth a camera, which needs most of a minute to come; fewer are over before it is there.
+      local show = rawget(wb, "show")
+      if show and not (s.shown_brew and obs.tick >= s.shown_brew and obs.tick - s.shown_brew < 160) then
+        local n = p.missing
+        for _, g in ipairs(p.recipe.reagents) do n = math.min(n, math.floor(to_use(have, g.item) / g.count)) end
+        if n >= 10 then s.shown_brew = obs.tick show("crafting", math.min(n * 4, 120)) end
+      end
       wb.cast(p.spell)
       return true
     end

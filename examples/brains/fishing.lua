@@ -95,6 +95,21 @@ function M.time(obs)
   return (math.floor(obs.time / 3600) + sum) % 2 == 0, 3600 - obs.time % 3600
 end
 
+-- The stream's camera is told (wb.show, for a client that has it): from the moment a place is found, and again each
+-- minute while the line goes out; taken back when it is over. Never for the way to a teacher or a seller.
+local function show(obs, s)
+  if s.shown and obs.tick >= s.shown and obs.tick - s.shown < 240 then return end
+  s.shown = obs.tick
+  local f = rawget(wb, "show")
+  if f then f("fishing", 120) end
+end
+local function hide(s)
+  if not s.shown then return end
+  s.shown = nil
+  local f = rawget(wb, "show")
+  if f then f() end
+end
+
 local function later(s, obs, key, minutes, why)
   s.later[key] = obs.tick + minutes * 240
   if why then say(key .. " put off for " .. minutes .. " minutes: " .. why) end
@@ -137,8 +152,9 @@ end
 -- s.held: the pole took the weapon's place, and which that was is kept over a restart.
 function M.guard(obs)
   local s = store()
-  if not s.held or obs.dead or obs.ghost then return end
   local idle = not s.asked or obs.tick < s.asked or obs.tick - s.asked > 12
+  if idle or obs.dead or obs.in_combat then hide(s) end
+  if not s.held or obs.dead or obs.ghost then return end
   if not idle and not obs.in_combat then return end
   if s.back and obs.tick >= s.back and obs.tick - s.back < 8 then return end
   s.back = obs.tick
@@ -453,6 +469,7 @@ local function work_line(obs, s, o)
     if p == false then later(s, obs, "water " .. s.water.entry, 60, "no place to fish from") s.water = nil return true end
     if not p then return true end
     s.spot = p
+    show(obs, s)
     say(string.format("a place %.0f yd off at %.0f %.0f %.0f", apart(obs, p), p.x, p.y, p.z))
     return true
   end
@@ -476,6 +493,7 @@ local function work_line(obs, s, o)
   end
   s.cast = fishing_spell()
   if not s.cast then return done() end
+  show(obs, s)
   s.had, s.cast_at = work.counts(obs), obs.tick
   s.stat.casts, spot.lines = s.stat.casts + 1, spot.lines + 1
   s.doing = "fishing"

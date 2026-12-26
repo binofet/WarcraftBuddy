@@ -390,6 +390,12 @@ function M.step(obs, foes, left)
   local node = node_in_sight(obs, s, have)
   if node then
     s.doing = "to " .. node.name
+    -- The stream's camera is told once a plant: this one is there and is picked next (wb.show, for a client that has it).
+    if s.shown ~= node.guid then
+      s.shown = node.guid
+      local show, kind = rawget(wb, "show"), NODES[node.name] and NODES[node.name][1]
+      if show and kind then show(kind == "mine" and "mining" or "herbs", 60) end
+    end
     if node.distance > NEAR then
       wb.move_to(node.x, node.y, node.z)
       return true

@@ -24,6 +24,7 @@ local function world(o)
   inc["world/travel"] = { distance = function(ob, p) return math.sqrt((ob.x - p.x) ^ 2 + (ob.y - p.y) ^ 2) end,
     to = function(ob, p, within) if math.sqrt((ob.x - p.x) ^ 2 + (ob.y - p.y) ^ 2) <= within then w.goal = nil return "there" end w.goal = p return "going" end }
   wb = setmetatable({ name = "B",                                  -- "b" is 98: its hours are the even ones
+    show = function(what, n) w.shows = (w.shows or 0) + 1 w.showing = what if what and not n then w.bad_show = true end end,
     log = function(t) w.said[#w.said + 1] = t end,
     kept = function() return store end, keep = function(k) store = k return true end,
     items = bags, item_name = function(e) return e == 6291 and "Raw Brilliant Smallfish" or "thing " .. e end,
@@ -105,10 +106,12 @@ expect(said("caught 1 Raw Brilliant Smallfish"), "and what was caught is told", 
 expect(not w.broken, "nobody walks while the line is out", "broken")
 expect(w.x <= 20 and store.fishing.held and store.fishing.hand == "staff" and store.fishing.off == "dagger", "the pole in hand; what it took the place of is kept", "")
 
+expect(w.showing == "fishing" and w.shows >= 2 and w.shows <= 6, "the camera is told, once a minute", (w.shows or 0) .. " " .. tostring(w.showing))
 -- A fight: pole away, both weapons back; after it the pole again.
 w.fight, w.line = true, nil
 run(20)
 expect(find("staff").worn and find("staff").slot == 15 and find("dagger").worn and not find("pole").worn, "a fight: both weapons are back in hand", log())
+expect(w.showing == nil, "and it is taken back", tostring(w.showing))
 local before = w.pulls
 w.fight = false
 run(300)
@@ -144,6 +147,7 @@ expect(w.casts == 0 and not w.took and find("staff").worn, "full bags: the tick 
 world({ money = 10 })
 fishing.input("fish on")
 run(100)
+expect(not w.shows, "and no camera is called for nothing", w.shows)
 expect(not w.took and w.x == -100, "no money for the lesson: nobody sets out", log())
 
 -- The line comes in without a bite: cast again.
