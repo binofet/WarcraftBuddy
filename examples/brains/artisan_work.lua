@@ -132,6 +132,7 @@ local function in_form(obs, s)
   end
   return false
 end
+M.in_form = in_form
 
 function M.go(obs, s, place, within)
   local far = travel.distance(obs, place)

@@ -95,6 +95,16 @@ function M.ask()
 end
 
 local function stuck(obs, c)
+  -- On the way over the sea we wait for whoever is missing (crossing.lua):
+  -- that is no standstill, and nothing of it is one afterwards. (Husdan's
+  -- five, 2026-12-26 09:25:20 to 09:31:45: four stood six minutes, dressed,
+  -- for the fifth.)
+  if type(memory.crossing) == "table" then
+    c.ask = nil
+    if type(memory.still) == "table" and memory.still.placed then memory.still = nil end
+    if type(memory.still_wait) == "table" and memory.still_wait.placed then memory.still_wait = nil end
+    return nil
+  end
   local function spoke(w) return type(w) == "table" and w.placed == true end   -- the standstill alarm's last word (party.lua)
   if spoke(memory.still) or spoke(memory.still_wait) then return "a standstill" end
   local a = c.ask
@@ -102,6 +112,47 @@ local function stuck(obs, c)
   if type(a.time) ~= "number" or obs.time < a.time then a.time, a.x, a.y, a.map = obs.time, obs.x, obs.y, obs.map return nil end
   if a.map ~= obs.map or (a.x - obs.x) ^ 2 + (a.y - obs.y) ^ 2 > 2500 then c.ask = nil return nil end
   return obs.time - a.time >= STUCK and "no way on from here" or nil
+end
+
+-- A way over the sea begun, or its far side: the minutes to the door have no
+-- limit there, and the hours count from the door. The one way walked so far
+-- took 66 minutes to the door, 50 of them in fights with players at the mine,
+-- and the run inside another 134 (Husdan's five, 2026-12-26 09:15 to 12:35).
+-- How long each takes is said at the door.
+local function at_sea(obs, c, here)
+  if c.began then return end
+  if not c.sea then
+    local crossing = include("crossing")
+    c.sea = (type(memory.crossing) == "table" or crossing.beyond(obs, here)) and crossing.way(obs, here) ~= nil or nil
+  end
+  if c.sea and obs.map == here.map then
+    wb.log(string.format("DG %.1f chance five: at the door over the sea after %.0f minutes; the hours count from here", obs.time, (obs.time - c.since) / 60))
+    c.since, c.onward = obs.time, nil
+  end
+end
+
+-- One of us who was in the party on that way and is not any more: nobody
+-- waits for that one at the ship. (A party of nobody at all is one the
+-- client has not been told of yet.)
+local function gone(obs, c, party)
+  if not c.sea or c.began or type(obs.party) ~= "table" or #obs.party == 0 then return nil end
+  if type(c.with) ~= "table" then c.with = {} end
+  local here = {}
+  for _, m in ipairs(obs.party) do here[string.lower(m.name or "")] = true end
+  for i = 2, #party do
+    if here[party[i]] then c.with[party[i]] = true
+    elseif c.with[party[i]] then return party[i] .. " left the party on the way" end
+  end
+end
+
+-- Undressed on the other side's land (enemy_ground.lua): the gear is on again
+-- before we part, or whoever has the character next finds it in the bags.
+-- True while at it; a fight and a death on the way are the party's.
+local function dressing(why)
+  local ground = include("enemy_ground")
+  if not ground.on() then return false end
+  ground.stop("the five part: " .. why)
+  return true
 end
 
 local function over(obs, c, why, done)
@@ -114,6 +165,7 @@ local function over(obs, c, why, done)
   local k = kept()
   k.chance, k.dungeon, k.assigned, k.ordered = nil, nil, nil, nil
   if wb.keep then wb.keep(k) end
+  include("crossing").drop()
   wb.log(string.format("DG %.1f chance five: over (%s), %s, %d bosses down", obs.time or 0, c.key, why, n))
 end
 
@@ -145,15 +197,19 @@ function M.step(obs, party, p)
   end
   local run = type(memory.run) == "table" and memory.run or {}
   local inside = obs.map == p.here.map
+  at_sea(obs, c, p.here)
   if inside then c.began = true end
   if not p.leading then
     local why = not c.told and stuck(obs, c)
     if why then c.told = true wb.tell(party[1], "giveup " .. string.gsub(why, "%s+", "_")) end
     local h = type(memory.heard) == "table" and memory.heard[party[1]]
     if type(h) == "table" and type(h.time) == "number" and h.time > (c.heard or 0) then c.heard = h.time end
+    if c.parted and dressing(c.parted) then return false end
     if c.parted then over(obs, c, c.parted, c.parted == "the run is done")
-    elseif obs.time - (c.heard or obs.time) > UNHEARD then over(obs, c, "no word of the leader for ten minutes")
-    elseif obs.time - c.since > LONGEST + MOST + OUT then over(obs, c, "three hours are over") end
+    elseif obs.time - (c.heard or obs.time) > UNHEARD then
+      if dressing("no word of the leader") then return false end
+      over(obs, c, "no word of the leader for ten minutes")
+    elseif (c.began or not c.sea) and obs.time - c.since > LONGEST + MOST + OUT then over(obs, c, "three hours are over") end
     return c.over ~= nil
   end
   if c.began and not c.quit and run.done and not inside then
@@ -172,16 +228,17 @@ function M.step(obs, party, p)
     if type(on) ~= "table" or type(on.n) ~= "number" or type(on.time) ~= "number" or obs.time < on.time then
       on = { n = n, time = obs.time } c.onward = on
     elseif n > on.n then on.n, on.time = n, obs.time end
-    local late = obs.time - c.since > WHOLE
+    local sea = c.sea and not c.began
+    local late = not sea and obs.time - c.since > WHOLE
     local more = late and obs.time - on.time < ONWARD and obs.time - c.since <= LONGEST   -- outside too: a ghost on its way back, a trip for water
     if more and not on.said then
       on.said = true
       wb.log(string.format("DG %.1f chance five: three hours are over, and we get on, the last boss down %.0f minutes ago: an hour and a half more at most", obs.time, (obs.time - on.time) / 60))
     end
     if late and not more then c.quit = "three hours are over"
-    elseif not c.began and obs.time - c.since > GATHER then c.quit = "not all at the door in 45 minutes"
+    elseif not c.began and not sea and obs.time - c.since > GATHER then c.quit = "not all at the door in 45 minutes"
     elseif (run.wipes or 0) >= WIPES then c.quit = "three wipes"
-    else c.quit = stuck(obs, c) end
+    else c.quit = gone(obs, c, party) or stuck(obs, c) end
   end
   if not c.quit then return false end
   if not c.leaving then
@@ -199,6 +256,7 @@ function M.step(obs, party, p)
     end
   end
   local nearer = type(c.nearer) == "number" and c.nearer >= c.leaving and c.nearer <= obs.time and c.nearer or c.leaving
+  if not inside and dressing(c.quit) then return false end
   -- Outside, or five minutes of walking out in vain: parted. The server puts
   -- one without a party out of the instance after a minute.
   if not inside and not obs.dead and not obs.ghost or obs.time - nearer > OUT or obs.time - c.leaving > MOST then
@@ -403,9 +461,11 @@ function M.tick(obs)
     local d = type(mem.dungeon_memory) == "table" and mem.dungeon_memory or {}
     d.chance = sound(d.chance) or sound(kept().chance)
     mem.dungeon_memory, M.faults = d, 0
-    memory = d
-    if d.chance then over(obs, d.chance, "a fault in the policy") end
-    memory = mem
+    memory, include = d, near
+    local fine, no = true, nil
+    if d.chance then fine, no = pcall(over, obs, d.chance, "a fault in the policy") end
+    memory, include = mem, plain
+    if not fine then wb.log("chance five: " .. tostring(no)) end
   end
 end
 

@@ -135,6 +135,8 @@ function M.loot(obs)
         wb.stop()
       else
         memory.looted[unit.guid] = obs.tick
+        if type(memory.loot_opened) ~= "table" then memory.loot_opened = {} end
+        memory.loot_opened[unit.guid] = obs.tick
         wb.loot(unit.guid)
       end
       return true

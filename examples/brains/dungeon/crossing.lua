@@ -126,6 +126,13 @@ local function over(obs, c, say, text)
   if text then say(obs, "crossing: " .. text) end
 end
 
+-- The five part (chance.lua): nothing of the way is left, or the next five of
+-- ours takes it up again.
+function M.drop()
+  memory.crossing, memory.cross_word = nil, nil
+  if kept().crossing ~= nil then keep(nil) end
+end
+
 -- A creature that fights one of ours, in view. (Husdan's five, 2026-12-26
 -- 09:30:32: one came over with a basilisk behind, two casters fought it, and
 -- the tank and the hunter, over and dressed, stood 27 yards off for a minute.)

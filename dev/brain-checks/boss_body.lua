@@ -33,8 +33,8 @@ expect(pcall(look, 1, { ours = true }), "kept things of another shape: no error"
 -- Out of sight and back: said once (Azshir, 2026-12-26 07:55:14 to 07:55:23, eleven lines).
 said, memory = {}, {} for t = 1, 6 do look(t * 2, { ours = true, free = 0 }) look(t * 2 + 1, { gone = true }) end
 expect(#said == 2, "seen, lost, seen again: each word once", all())
-said, memory = {}, {} look(1, { ours = true }) memory.looted = { f1 = 1 } look(2, { ours = true }) look(3, { gone = true })
-expect(has("something is still on it"), "opened and not emptied: said so", all())
+said, memory = {}, {} look(1, { ours = true }) memory.looted, memory.loot_opened = { f1 = 1 }, { f1 = 1 } look(2, { ours = true }) look(3, { gone = true })
+expect(has("opened once, and not again"), "opened and still marked: said so", all())
 -- The places kept for a quest are not kept from a boss of the run (Gelihast, dg4h, 2026-12-26 06:54:04).
 local camp, opened = include("camp"), {}
 wb.loot = function(g) opened[#opened + 1] = g end
@@ -83,4 +83,24 @@ n, why = beside(function() return nil end)
 expect(n == 0 and why, "no telling whether it sees us: left, as before", n)
 n, why = beside(nil)
 expect(n == 0 and why, "a client that cannot tell: left, as before", n)
+-- What is said of him once we are gone: opened once, or never got to.
+local BB = include("boss_body")
+local function gone(how)
+  memory, opened = {}, {}
+  camp.stops, wb.sight = HERE.stops, nil
+  wb.approach = function() return how ~= "no way" end
+  local lines, log = {}, wb.log
+  wb.log = function(t) lines[#lines + 1] = t end
+  local o = { tick = 10, guid = "me", in_combat = false, free_slots = 2, quests = {}, x = 0, y = 0, z = 0,
+    units = { { guid = "f1", entry = 6243, dead = true, lootable = true, distance = how == "opened" and 3 or 12, x = 3, y = 0, z = 0 } } }
+  camp.loot(o) BB.look(o, HERE)
+  o.tick, o.units = 20, {}
+  BB.look(o, HERE)
+  wb.log = log
+  return lines[#lines] or ""
+end
+local said = gone("opened")
+expect(#opened == 1 and string.find(said, "opened once", 1, true) and not string.find(said, "left closed", 1, true), "opened, a roll still on: not called closed", said)
+said = gone("no way")
+expect(#opened == 0 and string.find(said, "left closed: no way to it, tried once", 1, true), "no way to him: closed, and why", said)
 if bad > 0 then error("failed: " .. bad) end

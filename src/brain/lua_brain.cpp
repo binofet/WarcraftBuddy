@@ -1129,6 +1129,16 @@ class LuaBrain final : public Brain {
     if (!lua_isnoneornil(L, 2)) a.target = check_guid(L, 2);
     return finish(L, a);
   }
+  static int l_use_item_at(lua_State* L) {  // wb.use_item_at(item, x, y, z): put down on the ground there
+    Action a{};
+    a.kind = kUseItem;
+    a.flags = kActionGroundTarget;
+    a.guid = check_guid(L, 1);
+    a.x = static_cast<float>(luaL_checknumber(L, 2));
+    a.y = static_cast<float>(luaL_checknumber(L, 3));
+    a.z = static_cast<float>(luaL_checknumber(L, 4));
+    return finish(L, a);
+  }
   static int l_use_object(lua_State* L) { return errand(L, kUseObject, true, 0, 0); }
   static int l_equip(lua_State* L) {   // wb.equip(item[, worn slot 0-18, bag place 19-22])
     return errand(L, kEquip, true, lua_isnoneornil(L, 2) ? 0 : static_cast<uint32_t>(luaL_checknumber(L, 2)) + 1, 0);
@@ -3452,7 +3462,7 @@ class LuaBrain final : public Brain {
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
         {"spell", l_spell}, {"map_kind", l_map_kind}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
-        {"use_item", l_use_item}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"vendor", l_vendor}, {"sell", l_sell},
+        {"use_item", l_use_item}, {"use_item_at", l_use_item_at}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"vendor", l_vendor}, {"sell", l_sell},
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select}, {"reset_instances", l_reset_instances},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
         {"vendor_items", l_vendor_items}, {"honor", l_honor}, {"blows", l_blows}, {"release", l_release}, {"self_raise", l_self_raise}, {"raise_self", l_raise_self}, {"reclaim", l_reclaim},
