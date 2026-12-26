@@ -10,7 +10,7 @@
 --
 -- In turn: parcels that wait, an order to our alchemists (comes by post later), and only
 -- when none of ours sells a fitting one, a vendor, then the auction house. Only the two best ranks we can drink; where
--- neither is to be had, the third, of ours or a vendor (the healer of the Horde's 61s died at Omor with 1% mana, 25 Dec).
+-- neither is to be had, the third (from 55 the fourth), of ours or a vendor (the healer of the Horde's 61s died at Omor with 1% mana, 25 Dec).
 local M = {}
 local supply = include("supply")
 local market = include("market")
@@ -153,12 +153,15 @@ function M.step(obs, wants, go)
   if vendor(obs, t, short, wants[short], most, near, go, supply.ranks(obs, short)) then return busy("a vendor") end
   if supply.counted(obs, short, math.huge) >= wants[short] then return nothing() end
   if leash > 0 and market.buy(obs, { [short] = wants[short], keep = wants.keep or 0, share = wants.share or 0.25, reach = leash, fit = true }, go) then return busy("the auction house") end
-  -- Nothing better to be had: the third kind, ours first again. At 61 that is Greater Mana, the best any of ours brews.
-  local three = supply.ranks(obs, short, 3)
-  if three[3] and supply.counted(obs, short, three[3].level) < wants[short] then order(3) end
-  if supply.awaited(obs, short, 3) then return nothing() end
-  if three[3] and supply.counted(obs, short, three[3].level) < wants[short] and
-     vendor(obs, t, short, wants[short], most, near, go, three) then return busy("a vendor") end
+  -- Nothing better to be had: the third kind, ours first again. From 55 the fourth too: the best is Super Mana then,
+  -- which few sell, and Greater Mana is the best any of ours brews.
+  for n = 3, (obs.level or 0) >= 55 and 4 or 3 do
+    local ranks = supply.ranks(obs, short, n)
+    if ranks[n] and supply.counted(obs, short, ranks[n].level) < wants[short] then order(n) end
+    if supply.awaited(obs, short, n) then return nothing() end
+    if ranks[n] and supply.counted(obs, short, ranks[n].level) < wants[short] and
+       vendor(obs, t, short, wants[short], most, near, go, ranks) then return busy("a vendor") end
+  end
   return nothing()
 end
 
