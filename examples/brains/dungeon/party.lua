@@ -5878,6 +5878,7 @@ local function clear(obs, foes, goal)
       end
     end
     if unit.distance < 6 then return tank.fight(obs, unit) or combat.fight(obs, unit) end
+    if not party.raid and obs.map == here.map and include("throw").at(obs, unit, field.ASSIST, say) then return end
     if not obs.moving then
       local ok, why = wb.approach(unit.guid, 3)
       if not ok and why and not string.find(why, "planning") then skip(obs, unit, why) return set_phase(obs, "ready") end
@@ -6720,7 +6721,7 @@ function shopping(obs)
   -- trip for Ragmir's "pt", with 270 conjured water, 1296 arrows and every
   -- piece near full).
   local function urgent(letters) return type(letters) == "string" and string.find(letters, "[abd]") ~= nil end
-  local function minor(letters) return type(letters) == "string" and string.find(letters, "[pt]") ~= nil end
+  local function minor(letters) return type(letters) == "string" and string.find(letters, "[ptw]") ~= nil end
   local kinds = camp.short_kinds(obs)
   local need, small = urgent(kinds), minor(kinds)
   local who = {}
@@ -6936,6 +6937,7 @@ function shopping(obs)
     add(camp.shop_for(obs, place, 300, "a") or camp.shop_for(obs, obs, 1500, "a"))
     add(camp.shop_for_shot(obs, place, 300) or camp.shop_for_shot(obs, obs, 1500))
   end
+  if string.find(kinds, "w", 1, true) then add(camp.shop_for(obs, place, 600, "w")) end   -- something for a warrior to throw
   -- Mana potions for the healer, from whoever sells them within 600 yards of the smith.
   if string.find(kinds, "p", 1, true) then add(camp.shop_for_potions(obs, place, 600)) end
   -- A trainer for each of us a level past the last training, the way to it
