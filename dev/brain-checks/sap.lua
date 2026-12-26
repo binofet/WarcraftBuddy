@@ -203,6 +203,18 @@ expect(has("sap: ") and (memory.run.sap_held or 0) == 1, "the rogue in sight, no
        (memory.run.sap_held or 0) .. " | " .. table.concat(said, " | "))
 prepull(60, false, true)
 expect((memory.run.sap_failed or 0) == 1 and type(memory.sap_failed) == "table", "a failed Sap: counted, and kept for the rescue", tostring(memory.run.sap_failed))
+-- A death in that fight, told by the dead one's own word, is put down to it
+-- (Paxbel, Stratholme, 2026-12-26 06:28:33: sap_fail_deaths=0); one in a
+-- later fight is not.
+do
+  local dead = "hi 34 damage 1 0 0 1 0 0 - 0"
+  on_message("Degvar", dead)
+  expect(memory.run.sap_fail_deaths == 1, "a death in the fight a failed Sap began: counted to it",
+         tostring(memory.run.sap_fail_deaths) .. " deaths " .. tostring(memory.run.deaths) .. " fight " .. tostring(memory.run.pulls))
+  memory.run.pulls = memory.run.pulls + 1
+  on_message("Degbel", dead)
+  expect(memory.run.deaths == 2 and memory.run.sap_fail_deaths == 1, "one in the next fight: not", tostring(memory.run.sap_fail_deaths) .. " of " .. tostring(memory.run.deaths))
+end
 expect(has("; nearest other Defias Inmate "), "a failed Sap says the nearest other of them", table.concat(said, " | "))
 -- 8. Another of them within ten yards of the way in: no Sap (22:44).
 ROGUE, APART = { x = 22, y = 32 }, { guid = "F130000600000031", entry = 1790, name = "Defias Prisoner", hostile = true, dead = false, is_player = false,

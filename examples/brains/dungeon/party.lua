@@ -109,6 +109,13 @@ end
 
 local function count(what, n)
   memory.run[what] = (memory.run[what] or 0) + (n or 1)
+  -- A death in the fight a failed Sap began, whoever told us of it. (Paxbel,
+  -- Stratholme, 2026-12-26 06:28:33, twelve seconds after one: told by the
+  -- dead one's own word, and the run's line said sap_fail_deaths=0.)
+  local sf = memory.sap_failed
+  if what == "deaths" and type(sf) == "table" and sf.fight ~= nil and sf.fight == memory.run.pulls then
+    memory.run.sap_fail_deaths = (memory.run.sap_fail_deaths or 0) + 1
+  end
 end
 
 -- ------------------------------------------------------------ tank story
@@ -1369,8 +1376,6 @@ local function recover(obs)
     end
     count("deaths")
     if memory.short_fight then count("short_rest_deaths") end
-    local sf = memory.sap_failed
-    if type(sf) == "table" and type(sf.tick) == "number" and obs.tick >= sf.tick and obs.tick - sf.tick <= 80 then count("sap_fail_deaths") end
     if leading then tank_story(obs, "the tank died") end
     -- By what, and how far the leader: what was on us or within fifteen
     -- yards, three at most. (The Horde 61s' hunter died eight times on
@@ -3307,7 +3312,10 @@ local function sap_spoiled(obs, foes)
   count("sap_failed")
   say(obs, sap_tally())
   -- `live`: they are fighting already; a Sap given up with nobody woken needs no rescue.
-  memory.sap_failed = { tick = obs.tick, rogue = rogue and rogue.guid, live = #foes > 0 or why == "target in combat" or nil }
+  -- `fight`: the number of the fight it began, which is counted after this.
+  local live = #foes > 0 or why == "target in combat" or nil
+  memory.sap_failed = { tick = obs.tick, rogue = rogue and rogue.guid, live = live,
+                        fight = live and (memory.run.pulls or 0) + (memory.fighting and 0 or 1) or nil }
 end
 
 -- A Sap that failed puts what was there on the rogue, away from us. The rogue
@@ -3523,8 +3531,6 @@ local function hear_frames(obs)
       if leading and not h.dead and m.dead and h.map == here.map then
         count("deaths")
         if memory.short_fight then count("short_rest_deaths") end
-        local sf = memory.sap_failed
-        if type(sf) == "table" and type(sf.tick) == "number" and obs.tick >= sf.tick and obs.tick - sf.tick <= 80 then count("sap_fail_deaths") end
       end
       -- Their bags are not ours to see: one short of mana who has not drunk
       -- for a minute counts as having no water (Arlen in Blackrock Depths).
