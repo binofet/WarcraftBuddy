@@ -293,6 +293,9 @@ run(500)
 local back = 0
 for _, c in ipairs(l) do for _, s in ipairs(c.said) do if s:find("back from the Deadmines", 1, true) then back = back + 1 end end end
 expect(back == 5, "back: said once by each how it went", back)
+local places = false
+for _, t in ipairs(l[1].said) do places = places or t:find("8 free places, 8 before", 1, true) ~= nil or t:find("%d+ free places, %d+ before") ~= nil end
+expect(places, "and with how many free places, now and before")
 expect(#runs == 5, "and no second run at once", #runs)
 for _, case in ipairs({ { "no shield", function(l) l[2].noshield = true end }, { "no Taunt", function(l) l[2].notaunt = true end },
                         { "a mage without water", function(l) l[3].dry = true end }, { "a paladin is no tank", function(l) l[2].class = 2 end },
@@ -334,8 +337,14 @@ cavern(1, ORG[1], ORG[2], { 5723, 5723, 5723, 5723, 5723 })
 expect(#runs == 0, "Ragefire is not the Alliance's yet", runs[1])
 cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[4].done = true end)
 expect(#runs == 0, "one whose quest is finished has no need to go in", runs[1])
-cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[3].free = 5 end)
-expect(#runs == 0, "five places free are too few there", runs[1])
+cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[3].free = 1 end)
+expect(#runs == 5, "one place free: no reason to stay behind there", #runs)
+l = cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[4].y = CROSS[2] + 9000 end)
+do
+  local asked = false
+  for _, c in ipairs(l) do for _, t in ipairs(c.said) do asked = asked or t:find("calling", 1, true) ~= nil and (t:find("dot", 1, true) ~= nil or c.name == "Dot") end end
+  expect(asked, "one 9,000 yd off is asked too", say(l[1]))
+end
 do                                                      -- done on the way there: the company stands
   local l
   l = cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(m)
