@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks of tools/statsd.py on a small made-up log folder: dating across midnight, raid boss fights, the economy lines.
 Run: python3 -B dev/test_statsd.py"""
-import json, os, sys, tempfile, time
+import sqlite3, json, os, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 import statsd
@@ -182,6 +182,12 @@ def main():
     assert said(five('Aa', '5', ['A', 'B', 'D', 'E']), part['ee'], kill) == ('clear', 'finished Zeta: all 5 bosses, 0 deaths')
     assert said(run('dga', 'Zeta', 1, 9, list('ABCDE')), dict(part['ee'], without={'alliance': 'F'})) == ('ended', 'finished Zeta: 5 bosses, without F, 0 deaths')
     assert said(run('dga', 'New', 1, 9, ['A'], deaths=2), None) == ('ended', 'finished New: 1 boss, 2 deaths')
+    # a run whose start line was lost in a client restart: its bosses go with it, not with the unfinished one before
+    lost = statsd.Collector.__new__(statsd.Collector); lost.companions = set(); lost.db = sqlite3.connect(':memory:')
+    lost.db.execute('create table ev(src, grp, leader, ts, clock, kind, n, name, kv)')
+    for ts, kind, name, kv in [(1000, 'run_start', 'dm', {'size': '5'}), (1500, 'boss_down', 'A', {}), (5000, 'boss_down', 'A', {}), (6000, 'boss_down', 'B', {}), (7000, 'run_end', 'dm', {'seconds': '3000', 'bosses': '2'})]:
+        lost.db.execute('insert into ev values(?,?,?,?,?,?,?,?,?)', ('dg', 'dga', 'Aa', ts, ts, kind, 1, name, json.dumps(kv)))
+    assert [(r['start'], r.get('end'), [b for _, b in r['bosses']]) for r in lost.runs('dg')] == [(1000, None, ['A']), (4000, 7000, ['A', 'B'])], lost.runs('dg')
     real = statsd.load_instances([statsd.HERE + '../examples/brains/dungeon/instances.lua'])
     assert real['ulda']['without']['alliance'] == 'Ironaya', real['ulda']
     assert real['smgy']['bosses'] == ['Interrogator Vishas', 'Bloodmage Thalnos'] and len(real['smgy']['rare']) == 3 and len(real['sfk']['bosses']) == 8 and real['rfc']['name'] == 'Ragefire Chasm', real['smgy']

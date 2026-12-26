@@ -730,9 +730,11 @@ class Collector:
             elif kind == 'run_end':
                 secs = float(f.get('seconds', 0) or 0)
                 if secs and ts - r['start'] - secs > 600:     # the end line of a shorter run than the one open: that one's start line was lost
-                    r.pop('end', None); out.append(r)         # in a client restart; the open run stays without an end
-                    r = cur[key] = {'grp': grp, 'leader': self.nm(leader), 'n': n, 'instance': None, 'size': r.get('size'), 'start': int(ts - secs),
-                                    'fights': [], 'bosses': [], 'dead': 0, 'open': None}
+                    r.pop('end', None); out.append(r)         # in a client restart; the open run stays without an end, and
+                    t0 = int(ts - secs); was = r              # what fell since the shorter one began goes with that one
+                    r = cur[key] = {'grp': grp, 'leader': self.nm(leader), 'n': n, 'instance': None, 'size': was.get('size'), 'start': t0,
+                                    'fights': [x for x in was['fights'] if x[0] >= t0], 'bosses': [x for x in was['bosses'] if x[0] >= t0], 'dead': 0, 'open': None}
+                    was['fights'] = [x for x in was['fights'] if x[0] < t0]; was['bosses'] = [x for x in was['bosses'] if x[0] < t0]
                 r['end'] = int(ts); r['instance'] = r['instance'] or INSTANCES.get(name, name); r['n'] = r['n'] or n
                 r['stats'] = {k: (float(v) if re.match(r'^-?[\d.]+$', v) else v) for k, v in f.items()}
                 out.append(r); cur.pop(key)
