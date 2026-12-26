@@ -310,6 +310,7 @@ M.instances.smcath = {
 M.instances.ulda = {
   levels = { 36, 45 },
   name = "Uldaman", map = 70,
+  without = { alliance = "Ironaya", horde = "Ironaya and Baelog's three" },   -- not a full clear yet (next.lua)
   outside = { map = 0, door = { x = -6060.0, y = -2954.8, z = 210.0 }, meet = { x = -6073.0, y = -2957.0, z = 210.0 }, unchecked = true },
   exit = { x = -228.2, y = 40.0, z = -45.9 },
   opened_by = { [124367] = 4857, [124369] = 2748 },
