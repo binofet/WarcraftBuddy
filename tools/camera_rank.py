@@ -36,6 +36,11 @@ KEEP = 100                                        # seconds a name stays offered
 # The best who are not on offer yet, told as "soon": the stream keeps their last seconds ready, and a camera on one of
 # them then airs 11 s sooner. Of 24 wishes on 26 Dec, 12 were ready with 0 more names, 16 with 30, 21 with 300.
 SOON = 30
+# About-turns in ten seconds, by a character's own count (about_turns_10s), from which nobody is shown: no viewer is
+# to be made seasick. 26 Dec 2026: two gatherers turning to and fro did about 40; of 140 in play for a minute, a
+# battleground among them, the highest was 8 and nine in ten stayed at 3 or less. One that does not count says nothing
+# and is shown.
+SPIN = 20
 FLOOR = {"Raids": 30, "Dungeons": 16, "Battlegrounds": 34, "Fights in the world": 40, "Out in the world": 30, "At work": 30}
 
 
@@ -60,7 +65,7 @@ def read_maps(path):
         return {}
 
 
-TUNABLE = ("SHARES", "PAGE", "REST", "PLACE_REST", "HALF", "OPENS", "SHUT", "KEEP", "SOON", "FLOOR", "SHOWN", "SHOWN_OTHER", "RARE", "HOLD")
+TUNABLE = ("SHARES", "PAGE", "REST", "PLACE_REST", "HALF", "OPENS", "SHUT", "KEEP", "SOON", "FLOOR", "SHOWN", "SHOWN_OTHER", "RARE", "HOLD", "SPIN")
 
 
 def tune(path, last):
@@ -113,6 +118,18 @@ def usable(r):
     p = r.get("position")
     return (r.get("state") == "in_world" and r.get("spectate_available") == "yes" and r.get("scene") and r.get("guid")
             and type(r.get("map")) is int and isinstance(p, list) and len(p) == 3 and "health" in r and str(r.get("character", "")).isalpha())
+
+
+def steady(rows, told=print):
+    """The rows without those turning to and fro, each of whom is named."""
+    out = []
+    for r in rows:
+        n = r.get("about_turns_10s")
+        if isinstance(n, (int, float)) and not isinstance(n, bool) and n >= SPIN:
+            told(time.strftime("%H:%M:%S"), "not shown, turning about:", r.get("character"), int(n), "in 10 s", flush=True)
+        else:
+            out.append(r)
+    return out
 
 
 def share_of(r):
@@ -373,7 +390,7 @@ def main():
         began = time.time()
         tuned = tune(a.tuning, tuned)
         try:
-            rows = discover(a.wb)
+            rows = steady(discover(a.wb))
         except (OSError, subprocess.SubprocessError):
             rows = []
         if len(rows) >= 20:                                # a failed scan changes nothing

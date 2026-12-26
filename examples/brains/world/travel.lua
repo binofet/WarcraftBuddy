@@ -793,6 +793,10 @@ end
 -- from that very enemy (life.shun).
 local PACE_ROUTES, PACE_WITHIN, PACE_FOR, PACE_AGAIN = 50, 60, 480, 2400
 local TURNS, TURNS_FOR, YIELD_FOR = 10, 120, 1200
+-- Ten changes from the one to the other in five seconds end it at once: a character turning about on the spot. It is
+-- the rate from which the cameras show nobody, 20 in ten seconds; normal play has 8 at most (the coordinator's count
+-- over all characters, 26 Dec: wb discover, about_turns_10s).
+local TURNS_FAST = 20
 local function yields(obs, s, place)
   for _, y in ipairs(type(s.yield) == "table" and s.yield or {}) do
     if type(y) == "table" and y.map == obs.map and type(y.x) == "number" and type(y.y) == "number" and type(y.till) == "number" and
@@ -812,9 +816,17 @@ end
 -- is ours, and must not count against anybody's genes. The minute's hold is not in it.
 local function lost(s, since) s.lost, s.losses = (s.lost or 0) + since / 4, (s.losses or 0) + 1 end
 local function end_pacing(obs, s, p, goal)
-  if goal and p.last ~= goal then p.turns, p.last = (p.turns or 0) + 1, goal end
+  local fast = false
+  if goal and p.last ~= goal then
+    p.turns, p.last = (p.turns or 0) + 1, goal
+    local at = type(p.turned) == "table" and p.turned or {}
+    at[#at + 1] = obs.tick
+    if #at > TURNS then table.remove(at, 1) end
+    p.turned = at
+    fast = #at == TURNS and type(at[1]) == "number" and obs.tick - at[1] < TURNS_FAST
+  end
   local since = obs.tick - (p.ended or p.at)
-  if since < TURNS_FOR or obs.in_combat then return end
+  if since < TURNS_FOR and not fast or obs.in_combat then return end
   local a, b
   for _, g in ipairs(p.goals) do
     if not a or g.n > a.n then a, b = g, a elseif not b or g.n > b.n then b = g end
@@ -824,7 +836,7 @@ local function end_pacing(obs, s, p, goal)
     yield(obs, s, b)
     lost(s, since)
     wb.log(string.format("two goals in turn, %.0f %.0f and %.0f %.0f: the nearer kept, the other in five minutes", a.x, a.y, b.x, b.y))
-  elseif a and a.n >= 0.8 * p.n and a.n >= TURNS and p.n * 12 > obs.tick - p.at then
+  elseif since >= TURNS_FOR and a and a.n >= 0.8 * p.n and a.n >= TURNS and p.n * 12 > obs.tick - p.at then
     local h, strong = s.held_for, false
     for _, c in ipairs(s.foes or {}) do strong = strong or c[3] > 20 end
     if flat(obs.x, obs.y, a.x, a.y) > PACE_WITHIN and (strong or type(h) == "table" and h.map == obs.map and obs.tick >= h.at and obs.tick - h.at < PACE_AGAIN and flat(h.x, h.y, a.x, a.y) < 5) then

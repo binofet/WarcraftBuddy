@@ -4548,6 +4548,13 @@ function lead_fight(obs, foes)
   memory.leash = leash
   local clear = not him and not party.raid and include("anchor_off").place(obs, say)
   if clear then memory.anchor, memory.changed = clear, true end
+  -- Out of one that its own strike holds in its place, until it ends (held_off.lua).
+  if not him and not party.raid then
+    local off, left, place = include("held_off").step(obs, foes, go, say, off_planted)
+    if place then memory.anchor, memory.changed = place, true end
+    if off then return end
+    foes = left
+  end
   local come, risky = field.come(obs, foes, memory.anchor, 16)
   -- What is planted is stepped off on the way to the anchor and at it too, not
   -- only once they have come (anchor_off.lua).
@@ -9337,7 +9344,8 @@ function decide(obs)
     end
   end
   if party and here and not obs.dead and not obs.ghost then
-    include("shut").keep(obs, here, type(memory.run) == "table" and memory.run.down, say)
+    include("shut").keep(obs, here, type(memory.run) == "table" and memory.run.down, say,
+                         obs.in_combat and obs.map == here.map and field.engaged(obs, field.ours(obs)) or nil)
     -- One about to burst is stunned by it and has no target: no enemy of the
     -- fight, and the fight "over" (Keli'dan, 2026-12-25 19:05:50 to
     -- 19:05:55). So it is looked for here among all in sight, in any phase.

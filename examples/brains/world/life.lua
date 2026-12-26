@@ -23,6 +23,7 @@ local company = include("company")
 include("dungeon/chance").inside = function(obs) return include("quest").inside(obs) end
 local errands = include("errands")
 local mount = include("mount")
+local honor = include("honor")
 errands.put_by = mount.put_by      -- riding and a mount before other buying
 errands.closed = function(obs, place) return quest.contested(obs, place) end   -- no trader in ground closed to us
 local travel = include("travel")
@@ -39,6 +40,45 @@ local function walk(obs, place, within)
   if state == "stuck" then memory.stats.stuck = memory.stats.stuck + 1 end
   return state
 end
+
+-- To a seller for honor (honor.lua): as any long walk of our own, not on a trip of another kind,
+-- and not into ground that kills us. A leave from our town on (resident.lua): not begun, and
+-- one begun is dropped, lest it draw us back.
+local function on_leave(obs)
+  local L = store().leave
+  return type(L) == "table" and type(L.till) == "number" and obs.tick < L.till
+end
+local INNKEEPER, REPAIRS = 0x10000, 0x1000
+M.honor = { walk = walk,
+  -- Whether the seller is in the part we live in anyway: of all inns that would have us the one
+  -- nearest to it is the one nearest to us. Or a flight we can pay leads there. No walk over a
+  -- continent for a pair of boots (Thrall and Rexxar, 26 Dec).
+  near = function(obs, place)
+    local inns = wb.services and wb.services(INNKEEPER, 0, 64) or {}      -- the nearest to us first
+    local best, bd
+    for _, inn in ipairs(inns) do
+      local at = (inn.x - place.x) ^ 2 + (inn.y - place.y) ^ 2
+      if not bd or at < bd then best, bd = inn, at end
+    end
+    return best ~= nil and best.entry == inns[1].entry or travel.flies(obs, place)
+  end,
+  free = function(obs)
+    return include("trades").free(obs) and not (memory.mount and memory.mount.trip) and not (memory.quest and memory.quest.trip)
+  end,
+  shut = function(obs, place)
+    return on_leave(obs) or quest.deadly(obs, place) or travel.hot(obs, place.map, place.x, place.y)
+  end }
+
+-- Something we wear is worn to nothing, and one who mends is in sight.
+local function mender_here(obs)
+  local broken = false
+  for _, item in ipairs(obs.items or {}) do broken = broken or item.worn and class.broken(item) end
+  for _, u in ipairs(broken and obs.units or {}) do
+    if not u.dead and not u.hostile and not u.is_player and math.floor((u.npc_flags or 0) / REPAIRS) % 2 == 1 then return true end
+  end
+  return false
+end
+M.mender_here = mender_here
 
 -- ---------------------------------------------------------------- death
 
@@ -1987,19 +2027,67 @@ local function earn(obs, side)
   return quest.explore(obs, walk, home, 300)
 end
 
--- A step away from the nearest hostile within 40 yd that could hurt us.
-local function away(obs, from)
-  local near = from
-  for _, unit in ipairs(from and {} or obs.units) do
-    if unit.hostile and not unit.dead and not unit.is_player and unit.level >= obs.level - 8 and unit.distance < 40
-       and (not near or unit.distance < near.distance) then near = unit end
+-- A step away from the nearest hostile within 40 yd that could hurt us, or from `from`: to a place 50 yd off, chosen
+-- once and walked to. It was "50 yd from the nearest", asked anew each tick: between two of them every step made the
+-- other the nearest. Five sick ones stood in Redridge with a Blackrock Sentry at 36.6 yd and one at 36.9 and turned
+-- about up to 40 times in ten seconds, on the owner's stream (26 Dec, 16:28).
+-- The place is the one of eight that lies clearest of all in sight; none clearer than here: we stay.
+local STEP, TOLD = 50, 8          -- yards; ticks without a call after which the walk is no longer ours (as shun's)
+local function dangers(obs, from)
+  local list, near = { from }, from
+  for _, unit in ipairs(obs.units) do
+    if unit ~= from and unit.x and unit.hostile and not unit.dead and not unit.is_player and unit.level >= obs.level - 8 then
+      list[#list + 1] = unit
+      if not from and unit.distance < 40 and (not near or unit.distance < near.distance) then near = unit end
+    end
   end
+  return list, near
+end
+local function clear_of(list, x, y)
+  local least = math.huge
+  for _, u in ipairs(list) do least = math.min(least, math.sqrt((u.x - x) ^ 2 + (u.y - y) ^ 2)) end
+  return least
+end
+-- On to the place chosen: true while under way.
+local function on_off(obs, s, who)
+  local h = s.off_to
+  if type(h) ~= "table" or h.who ~= who or h.map ~= obs.map or type(h.x) ~= "number" or type(h.y) ~= "number" or type(h.last) ~= "number" or
+     obs.tick < h.last or obs.tick - h.last > TOLD then return false end
+  h.last = obs.tick
+  local how = walk(obs, { map = h.map, x = h.x, y = h.y, z = h.z or obs.z }, 5)
+  if how == "going" then return true end
+  s.off_to = nil
+  s.off_try = how == "stuck" and (type(s.off_try) == "number" and s.off_try or 0) + 1 or nil      -- the next best place then
+  return false
+end
+local function away(obs, from)
+  local s = store()
+  local who = from and from.guid or "all"
+  local list, near = dangers(obs, from)
+  local h = s.off_to
+  -- (One that has since come nearer to the place than we are to any: another place.)
+  if type(h) == "table" and type(h.x) == "number" and type(h.y) == "number" and clear_of(list, h.x, h.y) < clear_of(list, obs.x, obs.y) then s.off_to = nil end
+  if on_off(obs, s, who) then return true end
   if not near then return false end
   local dx, dy = obs.x - near.x, obs.y - near.y
-  local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
-  local to = { map = obs.map, x = obs.x + dx / d * 50, y = obs.y + dy / d * 50, z = obs.z }
-  return walk(obs, to, 5) == "going"
+  local d = math.sqrt(dx * dx + dy * dy)
+  if d < 1 then dx, dy, d = 1, 0, 1 end
+  local here, places = clear_of(list, obs.x, obs.y), {}
+  for i, turn in ipairs({ 0, 45, -45, 90, -90, 135, -135, 180 }) do
+    local a = math.rad(turn)
+    local x = obs.x + (dx * math.cos(a) - dy * math.sin(a)) / d * STEP
+    local y = obs.y + (dx * math.sin(a) + dy * math.cos(a)) / d * STEP
+    local clear = clear_of(list, x, y)
+    if clear > here and (not from or clear_of({ from }, x, y) > d) then places[#places + 1] = { x = x, y = y, clear = clear, i = i } end
+  end
+  if #places == 0 then return false end
+  table.sort(places, function(a, b) if a.clear ~= b.clear then return a.clear > b.clear end return a.i < b.i end)
+  -- One is asked for a tick; no way there: the next best the next time.
+  local p = places[(type(s.off_try) == "number" and s.off_try or 0) % #places + 1]
+  s.off_to = { who = who, map = obs.map, x = p.x, y = p.y, z = obs.z, last = obs.tick }
+  return on_off(obs, s, who)
 end
+M.away = away       -- for dev/brain-checks/about_turns.lua
 
 -- Risen after a death to creatures, by the body or by the spirit healer: to ground where none of them
 -- live, and only then rest, loot or summon. Desfay (25) was killed by a Felmusk Rogue, got up, rested
@@ -2147,56 +2235,33 @@ local function rest_off(obs, s)
 end
 M.rest_off = rest_off   -- for dev/brain-checks/caught_short.lua
 
--- A dreaded one in sight and still above us: out of its way. True while walking off.
--- Turned back by it for two minutes on one ground (80 yd; no half minute without
--- it between), and its kind is let be there for ten: the 45 yards were a line to pace on, one step off
--- and one back to the work, and each step out of sight began the minute anew.
--- Luxhil gained nothing from 12:00 to 12:28 by a Thistlefur Shaman at 44 yd;
--- 100 of the newcomers wrote ten and more such lines in forty minutes (25 Dec).
-local SHUN_ALL, SHUN_GROUND, SHUN_GAP = 480, 80, 120
+-- A dreaded one in sight and still above us: out of its way, once: to the place chosen (away), the whole
+-- way there though it is over 45 yards by then, and then on with our work, its kind let be on this ground
+-- for ten minutes. True while walking off. It was let be only after a minute or two of going off and
+-- coming back: Luxhil gained nothing from 12:00 to 12:28 by a Thistlefur Shaman at 44 yd (25 Dec), and
+-- let go at 45, the work took one step back in and we turned about up to 38 times in ten seconds (26 Dec).
+-- Only what attacks at sight (unit.hostile): a turtle that killed one who struck it, or a friend's imp of
+-- the same entry as an enemy's, does nothing to one who walks by.
+local SHUN_GROUND = 80
 local function shun(obs)
   local s = store()
+  if s.shun_on then
+    if on_off(obs, s, s.shun_on) then return true end
+    s.shun_on = nil
+  end
   local dread = quest.dread(obs)
+  s.shun_kind = type(s.shun_kind) == "table" and s.shun_kind or {}
   for _, unit in ipairs(obs.units) do
-    local d = dread[unit.entry]
-    s.shun_skip = s.shun_skip or {}
-    local rest = s.shun_kind and s.shun_kind[unit.entry]
+    local rest = dread[unit.entry] and s.shun_kind[unit.entry]
     local let = rest and obs.tick >= rest.at and obs.tick - rest.at < 2400 and rest.map == obs.map and
                 (rest.x - obs.x) ^ 2 + (rest.y - obs.y) ^ 2 < (2 * SHUN_GROUND) ^ 2
-    if d and not let and not unit.dead and unit.distance < 45 and might(unit) >= obs.level + 3 and
-       not (s.shun_skip[unit.guid] and obs.tick < s.shun_skip[unit.guid] and obs.tick > s.shun_skip[unit.guid] - 2400) then
-      -- A minute keeping off one and no further from it: let it be for ten
-      -- (Jeldan, 2, kept off a Mangy Wolf at 44 yd for eight minutes, 23 Dec).
-      if s.shun_on ~= unit.guid or obs.tick < s.shun_from or obs.tick - s.shun_seen > 8 or unit.distance > s.shun_dist + 10 then
-        -- Ten yards gained in one go: not pacing, the two minutes begin anew too.
-        if s.shun_on == unit.guid and obs.tick - s.shun_seen <= 8 then s.shun_sum = nil end
-        s.shun_on, s.shun_from, s.shun_dist = unit.guid, obs.tick, unit.distance
-      end
-      s.shun_seen = obs.tick
-      if obs.tick - s.shun_from > 240 then
-        s.shun_skip[unit.guid], s.shun_on = obs.tick + 2400, nil
-        wb.log(string.format("keeping off %s got nowhere in a minute: on with our work", unit.name or "?"))
-      elseif away(obs, unit) then
-        local g = s.shun_sum
-        if not g or g.map ~= obs.map or obs.tick < g.last or obs.tick - g.last > SHUN_GAP or
-           (g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2 > SHUN_GROUND ^ 2 then
-          g = { map = obs.map, x = obs.x, y = obs.y, at = obs.tick }
-          s.shun_sum = g
-        end
-        g.last = obs.tick
-        if obs.tick - g.at > SHUN_ALL then
-          s.shun_kind = s.shun_kind or {}
-          s.shun_kind[unit.entry] = { at = obs.tick, map = obs.map, x = obs.x, y = obs.y }
-          s.shun_sum, s.shun_on = nil, nil
-          wb.log(string.format("turned back by %s for two minutes here: on with our work", unit.name or "?"))
-          return false
-        end
-        if obs.tick - (s.shunned or -999) > 120 then
-          s.shunned = obs.tick
-          wb.log(string.format("keeping off %s (%d), %.0f yd", unit.name or "?", unit.level, unit.distance))
-        end
-        return true
-      end
+    if dread[unit.entry] and not let and unit.hostile and not unit.dead and unit.distance < 45 and might(unit) >= obs.level + 3 then
+      if s.shun_try ~= unit.entry then s.shun_try, s.off_try = unit.entry, nil end
+      local off = away(obs, unit)
+      if not off and type(s.off_try) == "number" and s.off_try < 8 then return false end      -- another of the eight places the next tick
+      s.shun_kind[unit.entry], s.shun_try = { at = obs.tick, map = obs.map, x = obs.x, y = obs.y }, nil
+      wb.log(string.format("keeping off %s (%d), %.0f yd%s", unit.name or "?", unit.level, unit.distance, off and "" or ": no way off, on with our work"))
+      if off then s.shun_on = unit.guid return true end
     end
   end
   return false
@@ -2416,7 +2481,12 @@ local function live(obs, side)
   if sit_out(obs, s) then return "rest" end
   local first = mount.nearly(obs)
   if first and mount.step(obs, walk) then return "errand" end      -- before the money goes to a class trainer beside ours
+  -- A walk to an honor seller, once begun, is seen through before the errands: Urkbel, 49, in broken gear with two
+  -- silver, was called back to a mender three times in 24 minutes, once from over a thousand yards out (26 Dec).
+  -- But by a mender on the way it stops, where something is worn to nothing.
+  if honor.away() and not mender_here(obs) and honor.step(obs, M.honor) then return "errand" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
+  if honor.step(obs, M.honor) then return "errand" end      -- what battlegrounds earned, spent on gear
   if not first and mount.step(obs, walk) then return "errand" end      -- riding and a mount of our own
   if learns(obs, s) then return "fish" end
   if earn(obs, side) then return "earn" end

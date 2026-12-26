@@ -33,19 +33,34 @@ local OLD_WORLD = { [0] = true, [1] = true }
 local function is_keeper(u) return math.floor((u.npc_flags or 0) / AUCTIONEER) % 2 == 1 end
 
 -- The auctioneer's guid once beside one, true on the way, nil when there is none.
-local function to_keeper(obs, v, within, go)
-  local near
+-- A counter may keep us further off than we would stand (26 Dec: seven stood for ten minutes 4.5 yd from one, asking to
+-- come nearer on every tick). Where the client can bring us no nearer we ask from there (v.here) and the server decides;
+-- one that gives no answer is left alone by every kind of visit (s.deaf).
+local function to_keeper(obs, s, v, within, go)
+  local near, deaf
+  local d = type(s.deaf) == "table" and obs.time >= s.deaf.at and obs.time - s.deaf.at < EVERY and s.deaf.guid
   for _, u in ipairs(obs.units or {}) do
-    if is_keeper(u) and not u.dead and u.hostile ~= true and u.distance < 25 and (not near or u.distance < near.distance) then near = u end
+    if is_keeper(u) and not u.dead and u.hostile ~= true and u.distance < 25 then
+      if u.guid == d then deaf = true
+      elseif not near or u.distance < near.distance then near = u end
+    end
   end
   if near then
-    if near.distance > 4 then
-      if not obs.moving then wb.approach(near.guid, 3) end
+    local here = v.here and v.here.guid == near.guid and near.distance < v.here.d + 0.5
+    if near.distance > 4 and not here then
+      v.here = nil
+      if obs.moving then return true end
+      local ok, why = wb.approach(near.guid, 3)
+      why = not ok and tostring(why) or ""
+      if string.find(why, "cannot get closer", 1, true) or string.find(why, "no path", 1, true) then
+        v.here = { guid = near.guid, d = near.distance }
+      end
       return true
     end
     if obs.moving then wb.stop() return true end
     return near.guid
   end
+  if deaf then return nil end
   if not v.place then
     local p = (wb.services and wb.services(AUCTIONEER, 0, 1) or {})[1]
     if not p or (p.distance or 0) > within then return nil end
@@ -53,6 +68,16 @@ local function to_keeper(obs, v, within, go)
   end
   if go(obs, v.place, 5) == "going" then return true end
   return nil
+end
+
+-- True when the first answer of a visit never came, to one who asked from further off than it would stand.
+local function unheard(obs, s, v, p, stage)
+  if p and (stage == "done" or stage == "failed") then v.heard = true end
+  if p and v.here and not v.heard then
+    s.deaf = { guid = v.here.guid, at = obs.time }
+    wb.log(string.format("market: no answer from the auctioneer %.1f yd off", v.here.d))
+    return true
+  end
 end
 
 -- One visit, ended by `over`: no other for `rest` seconds.
@@ -242,12 +267,13 @@ local function trade(obs, a, o, go)
   local v, over, late = visit(obs, s, "stall", 1200)
   if late then return over(EVERY) end
   a.doing = "the auction house"
-  local npc = to_keeper(obs, v, o and REACH or 5000, go)
+  local npc = to_keeper(obs, s, v, o and REACH or 5000, go)
   if npc == true then return true end
   if not npc then return over(EVERY) end
   if wb.mounted and wb.mounted() then wb.dismount() return true end
   local stage, p, e = own.answered(obs, s)
   if not stage then return true end
+  if unheard(obs, s, v, p, stage) then return over(600) end
   if p and p.what == "lot" then
     local l = p.lot
     if stage == "done" or stage == "unknown" and p.had - own.count_of(obs, l.entry) >= l.count then
@@ -389,11 +415,12 @@ function M.buy(obs, wants, go)
     over = function(rest) s.purchase, s.gear_rest = nil, obs.time + rest return false end
   end
   if late then return over(600) end
-  local npc = to_keeper(obs, v, wants.reach or REACH, go)
+  local npc = to_keeper(obs, s, v, wants.reach or REACH, go)
   if npc == true then return true end
   if not npc then return over(600) end
   local stage, p, e = own.answered(obs, s)
   if not stage then return true end
+  if unheard(obs, s, v, p, stage) then return over(600) end
   local most = math.floor(math.min((obs.money or 0) * (wants.share or 0.2), (obs.money or 0) - (wants.keep or 0)))
   if p and p.what == "bid" then
     if stage == "done" then

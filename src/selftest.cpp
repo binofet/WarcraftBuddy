@@ -480,6 +480,21 @@ static void test_mover() {
   mover.stop();
   at = mover.position();
 
+  // About-turns are counted from what is sent: to and fro three times is three, a quarter turn none.
+  {
+    unsigned before = mover.about_turns(10000);
+    for (int i = 0; i < 3; ++i) {
+      CHECK(mover.follow({at, {at.x + (i % 2 ? 30.0f : -30.0f), at.y, at.z}}));
+      mover.stop();
+    }
+    CHECK(mover.about_turns(10000) >= before + 2 && mover.about_turns(10000) <= before + 3);
+    unsigned now_turns = mover.about_turns(10000);
+    CHECK(mover.follow({at, {at.x, at.y + 30, at.z}}));
+    mover.stop();
+    CHECK(mover.about_turns(10000) == now_turns);
+    at = mover.position();
+  }
+
   // Rooted: the path is kept, no ground is covered, and it resumes on release.
   CHECK(mover.follow({at, {at.x + 3, at.y, at.z}}));
   Writer root;
