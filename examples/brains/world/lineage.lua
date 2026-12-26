@@ -149,8 +149,19 @@ local function minute(obs, s)
     r.reached = type(r.reached) == "table" and r.reached or {}
     r.reached[obs.level] = r.reached[obs.level] or p - r.field_minutes * 60
   end
+  -- How long, out in the world, since it last gained any experience, and how often it died
+  -- meanwhile. No limit is set: dev/lives.sh stuck lists the longest first. A newcomer was
+  -- killed over a hundred times in 43 hours of this and nobody saw it (24 to 26 Dec).
+  local now = level_now(obs)
+  if p then
+    local out = p - r.field_minutes * 60
+    if type(r.dry) ~= "table" or not r.dry.level or now > r.dry.level or out < r.dry.from then
+      r.dry = { level = now, from = out, deaths = 0, most = type(r.dry) == "table" and math.max(r.dry.most or 0, r.dry.deaths or 0) or 0 }
+    end
+    r.dry.now = out
+  end
   r.level = obs.level
-  r.xp_levels = level_now(obs) - r.level_from
+  r.xp_levels = now - r.level_from
   r.money = obs.money - (r.money_from or obs.money)
   for _, m in ipairs(obs.party or {}) do
     if m.name then r.friends[m.name] = (r.friends[m.name] or 0) + 1 end
@@ -199,6 +210,13 @@ local function died(obs, s)
   r.died_at = trim(r.died_at, PLACES)
   wb.log(string.format("lineage: death %d by %s at %s", r.deaths.player + r.deaths.creature,
     #by > 0 and table.concat(by, ", ") or "creatures", cell))
+  -- More deaths without any gain between them than ever in this life: said each time.
+  if type(r.dry) == "table" and obs.level < TOP and not FIELDS[obs.map] then
+    r.dry.deaths = r.dry.deaths + 1
+    if r.dry.deaths > math.max(r.dry.most, 1) then
+      wb.log(string.format("lineage: %d deaths and nothing gained since, %.1f h at level %d", r.dry.deaths, (r.dry.now - r.dry.from) / 3600, obs.level))
+    end
+  end
 end
 
 -- The age of this life in seconds: all it ever played, or nil while that is not

@@ -57,4 +57,21 @@ elseif what == "worst" then
     print(string.format("  %-14s level %d, %.0f h (%.0f in the world), race %s class %s: better than %s%s", l.life.name or l.life.guid, l.record.level or 0, genes.hours(l), genes.world_hours(l),
       tostring(l.life.race), tostring(l.life.class), table.concat(by, ", "), most and string.format("; died most at %s (%d)", most, l.record.died_at[most]) or ""))
   end
-else error("child or worst", 0) end
+elseif what == "stuck" then
+  -- Who has gone longest, out in the world, without any experience, below the last level. The
+  -- middle one and the longest nine in ten keep under are there to compare with; no line is drawn.
+  local of = {}
+  for _, l in ipairs(all) do
+    local d = l.record.dry
+    if type(d) == "table" and d.now and (l.record.level or 0) < 80 then of[#of + 1] = { l = l, h = (d.now - d.from) / 3600, d = d.deaths or 0 } end
+  end
+  table.sort(of, function(a, b) if a.h ~= b.h then return a.h > b.h end return a.l.life.guid < b.l.life.guid end)
+  print(string.format("%d lives with a record, %d counted. Hours since the last experience: middle %.1f, nine in ten under %.1f. The longest first:", #all, #of,
+    #of > 0 and of[math.ceil(#of / 2)].h or 0, #of > 0 and of[math.ceil(#of / 10)].h or 0))
+  for _, o in ipairs(of) do
+    local l, most = o.l, nil
+    for cell, times in pairs(l.record.died_at or {}) do if not most or times > l.record.died_at[most] or times == l.record.died_at[most] and cell < most then most = cell end end
+    print(string.format("  %-14s level %d, generation %d, race %s class %s: %.1f h, %d deaths meanwhile%s", l.life.name or l.life.guid, l.record.level or 0, tonumber(l.life.generation) or 0,
+      tostring(l.life.race), tostring(l.life.class), o.h, o.d, most and string.format("; died most at %s (%d)", most, l.record.died_at[most]) or ""))
+  end
+else error("child, worst or stuck", 0) end
