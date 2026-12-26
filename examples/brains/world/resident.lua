@@ -336,6 +336,17 @@ local function town(obs)
     if came_later() then s.inn_checked = nil end
     s.inn_level = obs.level
   end
+  -- A whole stretch of questing from this home (days.lua) and no quest done: the town is looked at once more.
+  local own, days_n = came_later() and s.home_done and lineage.record(), type(s.days) == "table" and s.days.n
+  local done = own and type(own.record) == "table" and own.record.quests
+  if done and days_n and not (s.stretch and s.stretch.n == days_n) then
+    local last = s.stretch
+    if last and last.whole and last.quest and last.n + 1 == days_n then
+      s.barren = done == last.done or nil
+      if s.barren then s.inn_checked = nil end
+    end
+    s.stretch = { n = days_n, done = done, quest = s.days.kind == "quest", whole = last ~= nil }
+  end
   if s.inn and s.inn_checked ~= CHECK and obs.race and not obs.dead and not obs.ghost and obs.map == s.inn.map then
     s.inn_checked = CHECK
     local why
@@ -343,8 +354,13 @@ local function town(obs)
       why = "is the other side's inn"
     elseif came_later() and type(s.inn.moved) ~= "number" and select(2, fitting_town(obs)) and way_off(obs) then
       why = string.format("gives nothing to one of %d", obs.level)
-    elseif came_later() and type(s.inn.moved) ~= "number" and quests_at(obs, s.inn.entry) == 0 and town_by_quests(obs) then
-      why = string.format("has no quest for one of %d", obs.level)
+    elseif came_later() and type(s.inn.moved) ~= "number" and (quests_at(obs, s.inn.entry) == 0 or s.barren and quests_at(obs, s.inn.entry) <= #(obs.quests or {})) and
+           (select(2, town_by_quests(obs)) or 0) > quests_at(obs, s.inn.entry) then
+      -- None there, or some by the data and none done (Kerbel, Varbel and Varzin at Tarren Mill: one or two by the data,
+      -- none done in one to three hours; Varmir did four in under two, from the Undercity, 26 Dec). Each move is to a town
+      -- with more, so it ends. And only where there is no more to be had than we hold already: with twenty at Camp Mojache
+      -- and none done in a stretch it is not the town (four left it for Gadgetzan's twenty-one, 26 Dec).
+      why = string.format("has %d quests for one of %d%s", quests_at(obs, s.inn.entry), obs.level, s.barren and ", and none got done" or "")
     elseif not watch.OWNER[s.inn.name] and type(s.inn.moved) ~= "number" then   -- (a house moved to is meant, below)
       local later = came_later()
       local r = later and not s.home_done and town_by_quests(obs) or not (later and s.home_done) and residents_town(obs) or
@@ -353,7 +369,7 @@ local function town(obs)
     end
     if why then
       wb.log(string.format("resident: %s %s: a home there instead", s.inn.name, why))
-      s.inn, s.home_done, s.bound, s.arrived = nil, nil, nil, nil      -- arrived: else no look round for quests there
+      s.inn, s.home_done, s.bound, s.arrived, s.barren, s.stretch = nil, nil, nil, nil, nil, nil      -- arrived: else no look round for quests there
       keep_inn(nil)
       if rally then rally.about = nil end
     end
@@ -939,9 +955,9 @@ local function convalesce(obs, inn, away)
     end
     return false
   end
-  if obs.in_combat or obs.dead or obs.ghost then tavern.leave(obs) if s.sick then s.sick.sat = nil end return false end
+  if obs.in_combat or obs.dead or obs.ghost then tavern.pause(obs) if s.sick then s.sick.sat = nil end return false end
   for _, unit in ipairs(obs.units) do
-    if unit.targeting_me and unit.hostile and not unit.dead then tavern.leave(obs) if s.sick then s.sick.sat = nil end return false end
+    if unit.targeting_me and unit.hostile and not unit.dead then tavern.pause(obs) if s.sick then s.sick.sat = nil end return false end
   end
   if not s.sick then
     s.sick = { at = obs.tick }
@@ -986,8 +1002,8 @@ local function convalesce(obs, inn, away)
     c.arrived = obs.tick
   end
   -- Not with the line out: the errands would walk off with every catch to sell it.
-  if not (c.fishing or c.lesson or c.back) and errands.step(obs, quest.keep(obs), ERRANDS_REACH) then tavern.leave(obs) c.sat = nil return true end
-  if pastime(obs, c, away, c.near or inn) then tavern.leave(obs) c.sat = nil return true end
+  if not (c.fishing or c.lesson or c.back) and errands.step(obs, quest.keep(obs), ERRANDS_REACH) then tavern.pause(obs) c.sat = nil return true end
+  if pastime(obs, c, away, c.near or inn) then tavern.pause(obs) c.sat = nil return true end
   -- An inn, not "a guard": a drink of its own coppers, a chair by the others. No chair free for two seconds: the floor.
   local at = c.near or inn
   if at.x and at.name ~= "a guard" then

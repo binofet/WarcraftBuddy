@@ -1,6 +1,7 @@
 -- company.lua: holders of one group quest call each other together, meet, hunt
 -- as one and part. Several characters in one small world, each with its own
 -- memory and modules; they talk by wb.tell and the board, as in the game.
+local client = assert(loadfile(BRAINS .. "/../../dev/brain-checks/client/strict.lua"))()
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local MEET, AT, BOSS = { x = -4804, y = -3711 }, { x = -4758, y = -4189.1 }, 1210
@@ -26,14 +27,14 @@ local function copy(v) if type(v) ~= "table" then return v end local n = {} for 
 local function add(name, class, level, x, y, more)
   local c = { name = name, class = class, level = level, x = x, y = y, z = 303, health = 100, memory = {}, inc = {}, said = {}, hits = {}, holds = true, guid = "g-" .. name }
   c.wb = { name = name, log = function(l) c.said[#c.said + 1] = l end, stop = function() c.to = nil end,
-    post = function(b, e) boards[b] = boards[b] or {} boards[b][string.lower(name)] = e end,
+    post = function(b, e) boards[b] = boards[b] or {} boards[b][string.lower(name)] = client.board(b, e) end,
     posters = function(b) local l = {} for n in pairs(boards[b] or {}) do l[#l + 1] = n end return l end,
     posted = function(b, n) return boards[b] and boards[b][n] or {} end,
-    tell = function(n, text) if all[n] and not all[n].gone then all[n].mail[#all[n].mail + 1] = { string.lower(name), text } end end,
+    tell = function(n, text) client.tell(n, text) if all[n] and not all[n].gone then all[n].mail[#all[n].mail + 1] = { string.lower(name), text } end end,
     invite = function(n) local o = all[n] if o and not o.group and not o.gone then o.asked_by = c end end,
     accept_invite = function() c.accepts = true end, decline_invite = function() c.accepts = false end,
     leave_party = function() leave(c) end,
-    kept = function() return copy(c.file or {}) end, keep = function(k) c.file, c.writes = copy(k), (c.writes or 0) + 1 end }
+    kept = function() return copy(c.file or {}) end, keep = function(k) c.file, c.writes = client.kept(k), (c.writes or 0) + 1 end }
   c.mail = {}
   c.inc.errands = { sell = function(o, _, reach) return c.sell ~= nil and c.sell(o, reach) or false end, junk = function(_, i) return i.junk == true end }
   c.inc.quest = { keep = function() return {} end }
@@ -105,7 +106,7 @@ local function tick()
           return true
         end
         if M.fight(o, engage) then c.work = false
-        elseif M.go(o, function(obs, p, within) if c.walled or c.wall and c.wall(p) then return "stuck" end if flat(obs, p) <= within then return "there" end c.to = p return "going" end) then c.work = false end
+        elseif M.go(o, function(obs, p, within) c.goal = p if c.walled or c.wall and c.wall(p) then return "stuck" end if flat(obs, p) <= within then return "there" end c.to = p return "going" end) then c.work = false end
         if c.to then
           local d = flat(c, c.to)
           if d <= 3 then c.x, c.y, c.to = c.to.x, c.to.y, nil else c.x, c.y = c.x + (c.to.x - c.x) / d * 3, c.y + (c.to.y - c.y) / d * 3 end
@@ -278,6 +279,35 @@ local function deadmines(change)
   if change then change(l) end
   run(3000, function() return #runs == 5 end)
   return l
+end
+-- The caller finds no way: the call is handed on, and one from the board comes in its place.
+do
+  local function stuck_caller(more, spare)
+    local caller
+    local l = deadmines(function(l)
+      if spare then l[6] = five("Fay", 9, -10250, 1350) end
+      for _, c in ipairs(l) do
+        c.wall = function()
+          if c.began or not (c.memory.company and c.memory.company.co) then return false end
+          if not caller and c.memory.company.co.caller == string.lower(c.name) then caller = c end
+          if caller == c then more(c) return true end
+          return false
+        end
+      end
+    end)
+    return l, caller
+  end
+  local function lines(l, text) local n = 0 for _, c in ipairs(l) do for _, s in ipairs(c.said) do if s:find(text, 1, true) then n = n + 1 end end end return n end
+  local l, caller = stuck_caller(function() end, true)
+  expect(caller and #runs == 5 and not runs[1]:find(string.lower(caller.name), 1, true) and runs[1]:find("fay", 1, true), "the caller finds no way: four go on, a sixth comes in its place", #runs .. " " .. tostring(runs[1]))
+  expect(lines(l, "the call for the Deadmines is ours, from " .. string.lower(caller.name)) == 1 and lines(l, " calls in place of ") == 3, "one takes the call, three are told", lines(l, "is ours") .. " " .. lines(l, " calls in place of "))
+  expect(caller.memory.company.co == nil and say(caller):find("no way for me", 1, true), "and it is out of it itself", say(caller))
+  local function secs(c) return tonumber(say(c):match("after (%d+) s, no way for me")) end
+  local slow = secs(caller)
+  l, caller = stuck_caller(function(c) c.memory.travel = { too_hot = { map = 0, x = c.goal.x, y = c.goal.y, at = 1 } } end, true)
+  expect(#runs == 5 and slow >= 15 and secs(caller) < 5, "a way refused for its ground: the same, and at once", #runs .. " " .. tostring(slow) .. " " .. tostring(secs(caller)))
+  l, caller = stuck_caller(function() end, false)
+  expect(#runs == 0 and lines(l, "too few left") >= 4, "nobody to fill the place: over for all, and said", #runs .. " " .. lines(l, "too few left"))
 end
 local l = deadmines()
 expect(#runs == 5, "five for the Deadmines, the priest without the quest: all begin", #runs .. " " .. say(l[1]))
@@ -656,11 +686,63 @@ do
   expect(#runs == 0, "under a policy that knows nothing of it (the residents'): none", #runs)
   l = march(function(l) for _, c in ipairs(l) do c.race = 1 end end)
   expect(#runs == 0, "and none of the Alliance", #runs)
+  local asks, hot, plans = 0, {}, {}
+  local function ways(l)
+    for _, c in ipairs(l) do
+      local me = c
+      c.inc.travel.hottest = function(o, points) assert(points[1][1], "the points of a way") if hot[me.name] then return 1951, -2553, 32 end end
+      c.inc.travel.reaches = function() return me.flies == true end
+      c.wb.path = function(x, y, z)
+        assert(x == INN[1] - 0.1 and z, "the way to the inn") asks = asks + 1
+        if plans[me.name] then plans[me.name] = nil return nil, "planning" end
+        return { points = { { x, y, z } } }
+      end
+    end
+  end
+  hot.Bob = true
+  l = march(ways)
+  expect(#runs == 0 and say(l[2]):find("not for " .. MINE .. " yet: the way to the meeting crosses ground of level 32 at 1951 -2553", 1, true), "the tank's way to the inn leads over ground too high for it: it is not called, and says why", #runs .. " " .. say(l[2]))
+  expect(not say(l[1]):find("calling", 1, true), "and no four are called together for nothing")
+  l = march(function(l) ways(l) l[2].flies = true end)
+  expect(#runs == 5, "it knows a flight there: they march", #runs)
+  hot, plans, asks = {}, { Ann = true, Bob = true }, 0
+  l = march(ways)
+  expect(#runs == 5 and asks <= 7, "a way still being planned is known at the next look, and is not asked every tick", #runs .. " " .. asks)
   l = march(function(l) l[2].memory.lineage = nil end)
   expect(#runs == 0, "no record yet: not", #runs)
   local still = setmetatable({}, { __index = function(_, k) return k == "time" and clock or nil end })      -- said anew all the time
   l = march(function() boards.marchdm = { zed = still } end)
   expect(#runs == 0, "another five on its way, none ever back: one at a time", #runs)
+  -- Two fives at once: the one called first goes. One under way, or of the older code, says no since when.
+  local function later(since)
+    local put = false
+    return march(function(l)
+      for _, c in ipairs(l) do
+        local log = c.wb.log
+        c.wb.log = function(line)            -- (on the board once ours has met: before that nobody would say yes)
+          log(line)
+          if line:find(" meet for ", 1, true) and not put then put = true boards.marchdm.zed = setmetatable({}, { __index = function(_, k) if k == "time" then return clock elseif k == "since" then return since and clock + since or nil end end }) end
+        end
+      end
+    end)
+  end
+  local function told(l, text) local n = 0 for _, c in ipairs(l) do if say(c):find(text, 1, true) then n = n + 1 end end return n end
+  l = later(-5000)
+  expect(#runs == 0 and told(l, "the five of zed was called before ours") == 5, "another five was called before ours: ours stands down, all five told", #runs .. " " .. told(l, "called before ours"))
+  l = later(nil)
+  expect(#runs == 0 and told(l, "the five of zed was called before ours") == 5, "or is under way", #runs)
+  l = later(5000)
+  expect(#runs == 5, "called after ours: we go", #runs .. " " .. say(l[1]))
+  do                                       -- a flight to the inn: the caller signs aloft
+    world() runs, over = {}, nil
+    local a = marcher("Ann", 5, 40, 0)
+    a.memory.company = { co = { id = "ann1", quest = ROW, caller = "ann", phase = "meet", at = t, till = t + 9000, members = {} } }
+    enter(a).aloft(look(a))
+    local was = boards.marchdm.ann.time
+    t, clock = t + 1200, clock + 300
+    enter(a).aloft(look(a))
+    expect(boards.marchdm.ann.time == was + 300 and boards.marchdm.ann.since == was, "five minutes in the air: signed again, called when it was", tostring(boards.marchdm.ann.time))
+  end
   l = march(function() boards.marchdm = { zed = { time = clock - 400 } } end)
   expect(#runs == 5, "a sign of long ago counts for nothing", #runs)
   l = march(function() boards.marchdm = { zed = still, yul = { back = true } } end)

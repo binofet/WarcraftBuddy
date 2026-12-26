@@ -236,6 +236,20 @@ end
 local function choose(obs, s, base)
   claims(obs, s)
   local by, sum = places(obs, s, base), 0
+  -- At an inn, first to where ours are already, whatever kind of place it is. (26 Dec, the first 24 visits: one table
+  -- shared, for 106 seconds.)
+  if base.inn and #s.others > 0 then
+    local best, most
+    for _, kind in ipairs({ "chair", "fire", "keeper" }) do
+      for _, p in ipairs(by[kind] or {}) do
+        local n = 0
+        for _, o in ipairs(s.others) do if math.abs(o.z - p.z) < 3 and flat(o, p) <= 7 then n = n + 1 end end
+        local mine = n > 0 and (not most or n > most) and claim(obs, s, p)
+        if mine then best, most = mine, n end
+      end
+    end
+    if best then return best end
+  end
   for kind in pairs(by) do sum = sum + (P.weights[kind] or 0) end
   for _ = 1, 6 do
     local left, kind = roll(obs, s) * sum, nil
@@ -753,17 +767,19 @@ local function step(obs, o)
 end
 
 -- Who of ours sits by us while we sit: how many, and the time the first of us gets up. By their notes, as a crowd hides
--- our own side from obs.units; seven yards, as when a place with company is chosen.
+-- our own side from obs.units; seven yards, as when a place with company is chosen. Third: how many of ours are at this inn,
+-- at whatever place.
 function M.company(obs)
   local s = state(obs)
   local job = s.job
-  if not (job and job.here and s.sits) then return 0 end
+  if not (job and job.here) then return 0, nil, 0 end
   claims(obs, s)
-  local n, till = 0, s.till
+  local n, till, house = 0, s.till, 0
   for _, o in ipairs(s.others) do
-    if o.seated and math.abs(o.z - job.z) < 3 and flat(o, job) <= 7 then n, till = n + 1, math.min(till, o.till) end
+    if s.base and flat(o, s.base) <= TOWN then house = house + 1 end
+    if s.sits and o.seated and math.abs(o.z - job.z) < 3 and flat(o, job) <= 7 then n, till = n + 1, math.min(till, o.till) end
   end
-  return n, till
+  return n, till, house
 end
 
 function M.step(obs, o)

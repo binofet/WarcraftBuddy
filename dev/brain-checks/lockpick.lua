@@ -5,7 +5,7 @@ ate = 0
 local fought, used, moved, said, value, max = 0, {}, 0, {}, 1, 300
 function include(n)
   if n == "combat" then return { fight = function() fought = fought + 1 end } end
-  if n == "dungeon/camp" then return { consume = function() ate = ate + 1 return false end } end
+  if n == "camp" then return { consume = function() ate = ate + 1 return false end } end
   error("unexpected include " .. n)
 end
 local none = function() end
@@ -18,7 +18,7 @@ wb = setmetatable({
   approach = function() moved = moved + 1 return true, 1 end,
   move_to = function(x, y, z) moved = moved + 1 goal = { x, y, z } if noway then return nil, noway end return true, 1 end,
 }, { __index = function() return none end })
-assert(loadfile(BRAINS .. "/lockpick.lua"))()
+assert(loadfile(BRAINS .. "/dungeon/lockpick.lua"))()
 local bad, tick = 0, 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local function box(d, e, ready) return { guid = "f11000000000000" .. d, entry = e or 178244, name = "Practice Lockbox", ready = ready ~= false, distance = d, x = -9225.42, y = -2694.12, z = 89.09 } end

@@ -7,6 +7,7 @@ function include(n)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
   return inc[n]
 end
+local client = assert(loadfile(BRAINS .. "/../../dev/brain-checks/client/strict.lua"))()
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local said, went
@@ -155,9 +156,9 @@ do
   local function world(name)
     local band = setup()
     wb.name = name
-    wb.post = function(bd, e) board[bd] = board[bd] or {} board[bd][string.lower(name)] = e end
+    wb.post = function(bd, e) board[bd] = board[bd] or {} board[bd][string.lower(name)] = client.board(bd, e) end
     wb.posters = function(bd) local out = {} for n in pairs(board[bd] or {}) do out[#out + 1] = n end table.sort(out) return out end
-    wb.posted = function(bd, n) return board[bd] and board[bd][n] end
+    wb.posted = function(bd, n) return board[bd] and board[bd][n] or {} end
     return band
   end
   local function alone(t, x) local ob = o(t, "g", {}, {}) ob.x, ob.time = x, 5000 + t / 4 return ob end

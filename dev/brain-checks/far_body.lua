@@ -16,20 +16,21 @@ local function scene(opt)
   said, told, went = {}, {}, {}
   for k in pairs(inc) do inc[k] = nil end
   local x, healer = 0, opt.who ~= "Degbel"
-  local to
+  local to, members
   wb = setmetatable({ name = opt.who or "Degmir", log = function(s) said[#said + 1] = s end,
     tell = function(peer, text) told[#told + 1] = peer .. ": " .. text end,
-    move_to = function(tx) went[#went + 1] = tx to = tx return true end, approach = function(g) went[#went + 1] = g return true end, stop = function() to = nil end,
-    path = function(tx, ty, tz) return { length = math.abs(tx - x), partial = opt.partial or false, points = { { tx, ty, tz } } } end,
+    move_to = function(tx) went[#went + 1] = tx to = tx return true end, approach = function(g, near) went[#went + 1] = g if g == TANK then to = opt.off - (near or 0) end return true end, stop = function() to = nil end,
+    path = function(tx, ty, tz) return { length = (opt.round or 1) * math.abs(tx - x), partial = opt.partial or false, points = { { tx, ty, tz } } } end,
     spellbook = function() return {} end, spell_count = function() return 5 end, services = function() return {} end, sellers = function() return {} end,
     spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end, cooldown = function() return 0 end, combo_points = function() return 0 end,
-    mounted = function() return false end, sight = function() return true end }, { __index = function() return none end })
+    roster = function() return { members = members } end, mounted = function() return false end, sight = function() return true end }, { __index = function() return none end })
   memory = { shop = false }
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
   local camp = include("camp")
   local known = camp.known
   camp.known = function(name) if name == "Resurrection" then return healer and 2006 or nil end return known(name) end
   camp.press = function(_, name) told[#told + 1] = "pressed " .. tostring(name) return true end
+  include("dungeon/camp").known, include("dungeon/camp").press = camp.known, camp.press   -- the raise's own copy here
   on_input("instance smarm")
   memory.woke, memory.on_map, memory.arrived = "used", MAP, 0
   memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
@@ -53,6 +54,14 @@ local function scene(opt)
       o.units[1] = { guid = "f130001000000001", entry = 4286, name = "Scarlet Soldier", hostile = true, dead = false, is_player = false, health = 3000, max_health = 3000, level = 32,
                      distance = math.abs(opt.foe - x), x = opt.foe, y = opt.side or 0, z = 0, unit_flags = 0, facing = 0, reach = 1.5 }
     end
+    if opt.rogue then   -- the rogue lies there, the tank stands beside us
+      o.party[1].name = "Degbel"
+      memory.heard["degbel"], memory.heard["degdan"] = { time = tick / 4, map = MAP, role = "dps", dead = true, z = 0 }, { time = tick / 4, map = MAP, role = "tank", z = 0 }
+      o.party[2] = { name = "Degdan", guid = "0000000000000159", online = true, in_view = true, health = 1249, max_health = 1249, power = 0, max_power = 100, power_type = 1,
+                     dead = false, distance = 2, x = x - 2, y = 0, z = 0, level = 32 }
+      if tick % 4 == 1 then on_message("Degdan", string.format("st ready %d %.1f 0.0 0.0 none %.1f 0.0 0.0 none 0 0", MAP, x - 2, x - 2)) end
+    end
+    members = o.party
     decide(o)
   end
   return x
@@ -80,4 +89,20 @@ scene({ who = "Degbel", off = 121, word = true, ticks = 60 })
 expect(has(HEAL, went), "the healer goes: we with it", table.concat(went, " "))
 scene({ off = 121, speed = 1.75, mem = { far_body = 3, to_far_body = "x", apart = { degdan = { since = 1, least = "x" } } } })
 expect(has("the way is safe"), "memory of another shape: no error", table.concat(said, " | "))
+-- Fifty yards off and 125 on foot, round a wall (Ragdan, the Cathedral, 15:00).
+-- The leader beside us: the walk is not called back.
+x = scene({ rogue = true, off = 50, round = 2.5, speed = 1.75 })
+expect(x > 20 and has("pressed Resurrection", told) and not has("degbel: release", told), "near and round a wall, the way safe: gone to and raised", x .. " " .. table.concat(said, " | "))
+x = scene({ rogue = true, off = 50, round = 2.5, speed = 1.75, foe = 12, side = 8 })
+expect(x < 3 and has("degbel: release", told) and has("stands by the way"), "the same, one stands by the way: not begun, told to release", x .. " " .. table.concat(said, " | "))
+x = scene({ rogue = true, off = 50, round = 2.5, speed = 1.75, foe = 57 })
+expect(x > 20 and not has("degbel: release", told) and has("pressed Resurrection", told), "one stands by the body, beyond the place we raise from: gone to", x .. " " .. table.concat(said, " | "))
+x = scene({ rogue = true, off = 50, speed = 1.75, foe = 57 })
+expect(x > 20 and has("pressed Resurrection", told), "a straight way of fifty yards: gone as before", x .. " " .. table.concat(said, " | "))
+-- What the long-way rule asks: on our way to raise him, and safely.
+local far, seen = include("far_body"), { tick = 900, time = 225, x = 0, y = 0, z = 0, level = 32, units = {}, party = { { name = "Degdan", guid = TANK, dead = true, distance = 50, x = 50, y = 0, z = 0 } } }
+memory.asked, memory.far_body = "approach " .. TANK .. ", in view at 50 0, by raising the dead", nil
+expect(far.bound and far.bound(seen) == true, "on the way to raise: the long way is ours")
+memory.asked = "approach " .. TANK .. ", by following"
+expect(far.bound and far.bound(seen) == false, "for another reason: called back as before")
 if bad > 0 then error("failed: " .. bad) end

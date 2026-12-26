@@ -26,7 +26,7 @@ end
 local function add(name, class, level, more)
   local c = { name = name, class = class, level = level, map = 0, x = -9000, y = 900, z = 60, said = {}, mail = {}, quests = {}, held = {} }
   c.wb = { name = name, log = function(l) c.said[#c.said + 1] = l end, stop = function() end,
-    post = function(b, e) boards[b] = boards[b] or {} boards[b][string.lower(name)] = copy(e) end,
+    post = function(b, e) assert(#b <= 24 and not b:find("%W"), "wb.post: a board's name is letters and digits, at most 24: " .. b) boards[b] = boards[b] or {} boards[b][string.lower(name)] = copy(e) end,
     posters = function(b) local l = {} for n in pairs(boards[b] or {}) do l[#l + 1] = n end table.sort(l) return l end,
     posted = function(b, n) return boards[b] and boards[b][n] or nil end,
     tell = function(n, text) if all[n] then all[n].mail[#all[n].mail + 1] = { string.lower(name), text } end end,

@@ -3,10 +3,10 @@
 -- to kill; the others hold until a tank has it; healers lift curses and mend
 -- their tank; the dead wait to be raised and release only when all is lost.
 local inc, bad = {}, 0
-function include(n)
+function include(n)   -- where the client looks from raid/, and nowhere else: beside, one up, two up
   if inc[n] == nil then
     local f
-    for _, dir in ipairs({ "/raid/", "/", "/dungeon/" }) do f = f or loadfile(BRAINS .. dir .. n .. ".lua") end
+    for _, dir in ipairs({ "/raid/", "/", "/../" }) do f = f or loadfile(BRAINS .. dir .. n .. ".lua") end
     inc[n] = assert(f, n)()
   end
   return inc[n]
@@ -4612,5 +4612,48 @@ do
   end
   expect(pressed == "m6" and not done("cast"), "the druid named raises, and heals nobody meanwhile", tostring(pressed))
   expect(hello and string.find(hello, " yes$"), "and says in its hello that it could", hello)
+end
+-- Saved to the old copy: at the door, all there, and nobody goes in before the server makes it anew.
+start("Maldan", 1)
+do
+  on_input("raid first") on_input("place zg") on_input("opens zg 30")
+  data = include("data")
+  members = {}
+  for i = 2, 20 do members[#members + 1] = { guid = "m" .. i, name = data.members[i] } end
+  local z = data.instances.zg.outside.meet
+  local early
+  for tick = 1, 140 do
+    memory.now = tick / 4
+    for _, m in ipairs(members) do on_message(m.name, string.format("rh 0 %.0f %.0f %.0f 100 100 0 0 g%s 90", z.x, z.y, z.z, m.name)) end
+    decide(look(tick, 1, { map = 0, x = z.x, y = z.y, z = z.z }))
+    if tick <= 120 and memory.phase == "enter" then early = early or tick end
+  end
+  expect(not early, "the leader waits while the door is shut to us", early)
+  expect(memory.phase == "enter" and memory.opens.zg == nil, "and goes in when it opens", memory.phase)
+end
+-- One of the others, told to go in: it stays by the meeting place, and goes when it opens.
+follower("Maltok", 8, { "Frostbolt" })
+do
+  on_input("raid first") on_input("place zg") on_input("opens zg 30") on_input("opens aq 9000")
+  data = include("data")
+  local z, d = data.instances.zg.outside.meet, data.instances.zg.outside.door
+  local function run(from, to)
+    did = {}
+    for tick = from, to do
+      memory.now = tick / 4
+      on_message("Maldan", string.format("rs enter 0 %.1f %.1f %.1f none 0 0 0 0 0 0 m1 none", z.x, z.y, z.z))
+      decide(look(tick, 1, { map = 0, x = z.x, y = z.y, z = z.z }))
+    end
+  end
+  memory.orders = nil
+  run(1, 100)
+  local heard = memory.orders and memory.orders.phase
+  expect(heard == "enter" and not done("move"), "told to enter, it takes no step to a shut door", heard)
+  memory.opens.zg.at = 0
+  run(101, 110)
+  expect(done("move"), "and goes in when it opens", heard)
+  expect(type(memory.opens.aq) == "table", "the other place's door is counted by itself")
+  memory.opens = 5
+  run(111, 112)
 end
 if bad > 0 then error("failed: " .. bad) end

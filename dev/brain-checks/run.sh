@@ -33,9 +33,11 @@ open(sys.argv[1],'w').write(s[:i]+'\n'+''.join('local room_%d = 0\n'%k for k in 
 P
 if "$t/runner" "$here/locals_room.lua" "$t/room" > "$t/room.out" 2>&1; then echo "ok    party.lua has room for ten more local names"
 else echo "FAIL  party.lua has room for ten more local names"; head -3 "$t/room.out"; bad=1; fi
-# Every file raid.lua can ask for is where the client looks for it.
-if python3 "$here/includes.py" "$B" raid/raid > "$t/includes.out" 2>&1; then echo "ok    raid.lua finds every file it asks for"
-else echo "FAIL  raid.lua finds every file it asks for"; head -12 "$t/includes.out"; bad=1; fi
+# Every file these policies can ask for is where the client looks for it.
+for policy in raid/raid dungeon/party dungeon/lockpick; do
+  if python3 "$here/includes.py" "$B" $policy > "$t/includes.out" 2>&1; then echo "ok    $policy.lua finds every file it asks for"
+  else echo "FAIL  $policy.lua finds every file it asks for"; head -12 "$t/includes.out"; bad=1; fi
+done
 # Eight at a time, reported in the order written; a check's own output and exit code are kept apart.
 n=0
 check() {   # check <name> <script>
