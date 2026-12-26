@@ -2,8 +2,8 @@
 -- across restarts under its own key of the kept table (wb.keep), for the
 -- lifecycle population (aw, hw and the residents) to pick parents from later.
 --
--- A recorder only. It reads, counts and keeps; it ends nothing, changes no
--- behaviour and reads no genes. See tirion-rebirth-design.md.
+-- A recorder only. It reads, counts and keeps; it ends nothing and changes no
+-- behaviour: today's characters write their numbers down and play without genes. See tirion-rebirth-design.md.
 --
 -- One kept table per character is shared by all modules, and wb.keep replaces
 -- all of it: this file writes only k.lineage. What killed it (falls, fatal
@@ -86,6 +86,13 @@ local function store(obs)
   if not rec then
     rec = born(obs, type(k.born) == "table" and k.born or nil)
     wb.log(string.format("lineage: a record begins, level %.2f, money %d", rec.record.level_from, obs.money))
+  end
+  -- Generation 0 writes today's numbers down for its heirs (genes.lua) and plays
+  -- without any; only an heir plays by its own.
+  if type(rec.life) == "table" and (rec.life.generation or 0) == 0 then
+    if type(rec.genes) ~= "table" then rec.genes = include("genes").first(obs.guid) end
+  elseif type(rec.genes) == "table" then
+    memory.genes = rec.genes
   end
   s.rec = rec
   memory.lineage = s
