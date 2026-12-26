@@ -805,10 +805,15 @@ local function brace(obs)
   local first = leading and memory.met and b.at - memory.met < 80
   local since = obs.tick - (first and memory.met or b.at)
   local names = BRACE[obs.class] or {}
-  local due = first and { 52, 160 } or { 4, 60 }
+  -- A careful one's first: he is met twenty-five yards before our place, with no healer near enough.
+  -- Four blows, 7,200, killed our first tank there in six seconds with nothing raised (25 Dec 18:48:43).
+  -- So the wall for the way back, and the second before his Mortal Strike.
+  local met = here.stops[memory.stop or 0]
+  local early = first and met and met.careful
+  local due = early and { 1, 52 } or first and { 52, 160 } or { 4, 60 }
   local name = names[b.n + 1]
   if not name or since < due[b.n + 1] then return false end
-  if since > due[b.n + 1] + 40 or not camp.known(name) then b.n = b.n + 1 return false end
+  if since > due[b.n + 1] + (early and 90 or 40) or not camp.known(name) then b.n = b.n + 1 return false end
   if name == "Lay on Hands" then b.n = b.n + 1 return false end
   -- Kept for the run from one who is led a long way: spent on a Guardian on the road, it was not
   -- back three minutes later, and our leader died two strides from the crystal (25 Dec 14:31:33).
@@ -5634,6 +5639,9 @@ function decide(obs)
     local s = not u.dead and not u.is_player and is_boss(u.entry)
     up = up or s and (s.before or s.blood) and u.target and string.find(u.target, "[^0]") and u.in_combat ~= false
   end
+  -- The wall is back after five minutes: on the way to a careful one it is kept for him.
+  local ahead = leading and here.stops[memory.stop or 0]
+  tank.keep_wall = ahead and ahead.careful and not up or nil
   if up then
     if not memory.met or obs.tick < memory.met_seen or obs.tick - memory.met_seen > 80 then memory.met = obs.tick end
     memory.met_seen = obs.tick

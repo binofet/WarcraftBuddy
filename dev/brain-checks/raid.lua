@@ -3351,6 +3351,35 @@ for _, awake in ipairs({ false, true, "close", "foe" }) do
   else expect(not ran and taunts > 0, "asleep, he is woken first", tostring(ran) .. " " .. taunts) end
 end
 
+-- One no taunt holds, met before our place: the wall is up in the first two seconds, not after thirteen.
+do
+  start("Maldan", 1, { "Defensive Stance", "Shield Wall", "Last Stand" })
+  local h = include("data")
+  local st = h.instances.mc.stops[1]
+  local was = { st.before, st.stand, st.careful, st.wait }
+  st.before, st.stand, st.careful, st.wait = { x = 1000, y = -900, z = -180 }, { x = 1000, y = -900, z = -180 }, true, { x = 990, y = -930, z = -180 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run, memory.phase, memory.since = true, { n = 1, at = 0 }, "pull", 1
+  local wall, stand
+  for tick = 2, 80 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local he = foe(1, "0000000000000001", 333000, st.boss)
+    he.x, he.y, he.z, he.distance, he.in_combat, he.on_group = 1024, -900, -180, 4, true, true
+    memory.pulling = he.guid
+    memory.anchor, memory.behind = memory.anchor or { x = 1000, y = -900, z = -180 }, memory.behind or { x = 990, y = -900, z = -180 }
+    did = {}
+    decide(look(tick, 1, { x = 1020, y = -900, units = { he }, in_combat = true }))
+    if done("cast", "Shield Wall") then wall = wall or tick end
+    if done("cast", "Last Stand") then stand = stand or tick end
+  end
+  expect(wall and wall <= 10, "a careful boss met: the wall within two seconds", wall)
+  expect(stand and stand >= 52 and stand <= 64, "and the last stand before his great blow", stand)
+  st.before, st.stand, st.careful, st.wait = was[1], was[2], was[3], was[4]
+end
+
 -- Set upon by one we never pulled, tanks holding him out of the leader's sight: the fight is not over.
 for _, way in ipairs({ "none", "fight", "ready", "walk" }) do
   local held = way ~= "none"
