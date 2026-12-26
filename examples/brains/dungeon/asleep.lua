@@ -109,4 +109,34 @@ function M.nearer(obs, unit, anchor)
   return to
 end
 
+-- The leader dead, and the last one of theirs is the one we keep asleep: his
+-- word to sleep it stands for ever, and in a fight nobody drinks or raises.
+-- (The Slave Pens, dg5h, 2026-12-26 04:56-05:00: mage and healer alone with
+-- one Collaborator, put to sleep again each fifty seconds, the mage at full
+-- mana.) Asleep until those of us alive have their mana back, three minutes at
+-- most; then it is fought. True: no more sleep for it.
+local RESTED = 0.8   -- mana, each of ours who uses it
+local HOLD = 720     -- ticks
+function M.over(obs, foes, guid, down, say)
+  local w = memory.sleeper_over
+  if not down or type(guid) ~= "string" or #foes ~= 1 or foes[1].guid ~= guid then
+    if #foes > 0 then memory.sleeper_over = nil end
+    return false
+  end
+  if type(w) ~= "table" or w.guid ~= guid or type(w.at) ~= "number" or obs.tick < w.at then
+    w = { guid = guid, at = obs.tick }
+    memory.sleeper_over = w
+  end
+  if w.over then return true end
+  local low = obs.power_type == 0 and (obs.max_power or 0) > 0 and obs.power / obs.max_power or 1
+  for _, m in ipairs(obs.party or {}) do
+    if not m.dead and (m.health or 2) > 1 and m.in_view and m.power_type == 0 and (m.max_power or 0) > 0 then low = math.min(low, (m.power or 0) / m.max_power) end
+  end
+  if low < RESTED and obs.tick - w.at < HOLD then return false end
+  w.over = true
+  say(obs, string.format("the leader dead and %s the last of them: fought now, not put to sleep again (our lowest mana %.0f%%, after %.0f s)",
+                         foes[1].name or tostring(foes[1].entry), low * 100, (obs.tick - w.at) / 4))
+  return true
+end
+
 return M
