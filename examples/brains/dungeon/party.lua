@@ -2945,7 +2945,12 @@ function member_fight(obs, foes, role, orders)
   -- System among the Leprous ones; Thrall). Another within it is taken, or
   -- we keep to our place. A ranged one, standing within it, shoots one in
   -- the fight it can reach from there.
-  local anchor = orders.anchor
+  -- With the tank dead there is no such place: what is on us is finished
+  -- where it stands. (The Horde 33s at Herod, 2026-12-25 21:11:14: the tank
+  -- dead 24 yards from the anchor, Herod at 10%; the rogue, whole but for
+  -- some twenty health, "keeping to our place" for most of half a minute, and
+  -- hunter and priest died with 154 of his 10,688 left.)
+  local anchor = not (orders.unit and orders.unit.dead) and orders.anchor or nil
   -- What the tank is in melee with is always ours to fight: the leash there
   -- is his (#510) (Thrall: a boss, or one that will not come, 21 yards out).
   local tank_on = lead and type(lead.x) == "number" and type(target.x) == "number" and
