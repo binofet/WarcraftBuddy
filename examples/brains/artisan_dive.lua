@@ -4,19 +4,22 @@
 --   local dive = include("artisan_dive")
 --   dive.able(obs, s, p)                 -- a growing place deeper than we wade, that we would dive for
 --   dive.begin(obs, s, place, safe)      -- true when a shore to start from was found; then s.dive is set
---   dive.step(obs, s, go, open)          -- true while on it. go: as in artisan.lua; open(node): picks it
+--   dive.step(obs, s, go, open, safe)    -- true while on it. go: as in artisan.lua; open(node): picks it; safe(p): no danger there
 --   dive.wet(s)                          -- true once in the water: nothing else may take the tick
 --   dive.air(obs)                        -- every tick, by the policy, before all but the dead: up for air at half the
 --                                        -- breath, and out of the water when the work ended under it. True when it used the tick.
 --
 -- To the nearest shore; along the surface to above the plant; down when nothing hostile is near and nobody fights us;
--- pick; up; back to the shore.
+-- pick; up; back to the shore. Only a third to a quarter of the places hold a plant at a time (the public data's
+-- pools), so a place in sight and empty is not swum to, and from an empty one it goes on along the surface to the next.
 local M = {}
 
 M.WADE, M.DEEP = 1.5, 30              -- yards of water over a plant: under the first it is waded to, past the second left alone
 local FAR_OUT = 180                   -- yards from the shore (the client swims 200 in one line)
 local CLEAR = 25                      -- yards about the plant without an enemy
 local REACH = 4
+local SIGHT, ON = 60, 150             -- yards: a plant that near would show; how far on to the next place
+local HERB = 2045
 local MOST = 720                      -- ticks in the water, all in all
 local AGAIN, LONG = 2400, 57600       -- ticks before a place is tried again: nothing there, and a death or no way
 local TIRED = 2                       -- deaths at it after which it is switched off
@@ -67,7 +70,7 @@ local function done(obs, s, rest, why)
   local d = s.dive
   s.visited[d.place.key] = obs.tick + rest
   wb.log(string.format("artisan: dive for %s, %.0f yd deep, %.0f yd out: %s, %.0f s in the water, %.0f under", d.place.name, d.over, d.shores[1] and d.shores[1].r or 0,
-    why or d.why or "nothing", d.entered and (obs.tick - d.entered) / 4 or 0, (d.under or 0) / 4))
+    (why or d.why or "nothing") .. (d.on and string.format(" (%d places looked at)", d.on + 1) or ""), d.entered and (obs.tick - d.entered) / 4 or 0, (d.under or 0) / 4))
   s.dive, s.place = nil, nil
 end
 
@@ -77,9 +80,9 @@ local function home(d, why) d.why, d.phase, d.refused = d.why or why, "home", 0 
 local function swim(obs, d, p, within)
   if math.sqrt((obs.x - p.x) ^ 2 + (obs.y - p.y) ^ 2 + (obs.z - p.z) ^ 2) <= within then return "there" end
   if obs.moving and d.to == p.key then return "going" end
-  local ok = wb.swim_to(p.x, p.y, p.z)
+  local ok, no = wb.swim_to(p.x, p.y, p.z)
   if ok == false or ok == nil then
-    d.refused = (d.refused or 0) + 1
+    d.refused, d.no = (d.refused or 0) + 1, no
     if d.refused >= 12 then return nil end                      -- three seconds of no
   else d.refused, d.to = 0, p.key end
   return "going"
@@ -100,7 +103,52 @@ local function enemy_near(obs, p)
   end
 end
 
-function M.step(obs, s, go, open)
+local function away(obs, p) return math.sqrt((obs.x - p.x) ^ 2 + (obs.y - p.y) ^ 2 + (obs.z - p.z) ^ 2) end
+local function growing(obs, place)
+  local node
+  for _, o in ipairs(obs.objects or {}) do
+    if o.name == place.name and o.ready and apart(o, place) <= 8 and (not node or o.distance < node.distance) then node = o end
+  end
+  return node
+end
+-- In sight, and for two seconds nothing there.
+local function empty(obs, d)
+  if growing(obs, d.place) or away(obs, d.place) > SIGHT then d.looked = nil return false end
+  d.looked = d.looked or obs.tick
+  return obs.tick - d.looked >= 8
+end
+-- Water all the way in a straight line: the swim there, and the one home from there, are then not refused.
+local function open_water(a, b, z)
+  local n = math.max(1, math.floor(apart(a, b) / 5))
+  for i = 1, n do
+    if type((wb.water(a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n, z))) ~= "number" then return false end
+  end
+  return true
+end
+-- From an empty place on to the next: a plant that shows, else a place out of sight. False when there is none.
+local function onward(obs, s, d, safe)
+  local best, least, list
+  local function look(p)
+    local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
+    local seen, far = s.visited[key], apart(obs, p)
+    if key ~= d.place.key and not (seen and obs.tick < seen) and far <= ON and far < (least or math.huge) and M.able(obs, s, p) and safe(p) and open_water(obs, p, d.top) then
+      local own = shores({ x = p.x, y = p.y, map = obs.map }, d.top, safe)
+      if #own > 0 then best, least, list = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key, name = d.place.name, deep = true }, far, own end
+    end
+  end
+  for _, o in ipairs(obs.objects or {}) do if o.name == d.place.name and o.ready and o.x then look(o) end end
+  if not best then
+    for _, p in ipairs(wb.object_spawns and wb.object_spawns(HERB, 32) or {}) do if away(obs, p) > SIGHT then look(p) end end
+  end
+  s.visited[d.place.key] = obs.tick + AGAIN
+  if not best then return false end
+  d.over, d.top = cover(best)
+  d.shores = list
+  d.place, s.place, d.looked, d.refused, d.to, d.on = best, best, nil, 0, nil, (d.on or 0) + 1
+  return true
+end
+
+function M.step(obs, s, go, open, safe)
   local d = s.dive
   if not d then return false end
   local place = d.place
@@ -110,8 +158,10 @@ function M.step(obs, s, go, open)
     local shore = d.shores[1]
     if not shore then done(obs, s, LONG, "no way to a shore") return true end
     if obs.tick - d.at > 2400 then done(obs, s, AGAIN, "ten minutes on the way") return true end
-    if apart(obs, shore) > 8 then
-      local how = go(obs, shore, 6)
+    if empty(obs, d) then done(obs, s, AGAIN, "not grown back, seen from the shore") return true end
+    -- Close to it: the client swims over ten dry yards at the most, and this point lies up to five from the water.
+    if apart(obs, shore) > 4 then
+      local how = go(obs, shore, 2)
       if how == "stuck" then table.remove(d.shores, 1) end
       if how ~= "there" then return true end
     end
@@ -129,18 +179,15 @@ function M.step(obs, s, go, open)
   if obs.tick - d.entered > MOST and d.phase ~= "home" then home(d, "too long") end
   local above = { x = place.x, y = place.y, z = d.top - 1.2, key = "above" }
   if d.phase == "out" then
-    local how = swim(obs, d, above, 4)
-    if not how then home(d, "the way out refused") return true end
-    if how == "going" then return true end
-    local node
-    for _, o in ipairs(obs.objects or {}) do
-      if o.name == place.name and o.ready and apart(o, place) <= 8 and (not node or o.distance < node.distance) then node = o end
-    end
-    if not node then
-      d.looked = d.looked or obs.tick
-      if obs.tick - d.looked >= 8 then home(d, "not grown back") end
+    if empty(obs, d) then
+      if not onward(obs, s, d, safe or function() return true end) then home(d, "not grown back") end
       return true
     end
+    local how = swim(obs, d, above, 4)
+    if not how then home(d, "the way out refused: " .. string.gsub(tostring(d.no), "%s+$", "")) return true end
+    if how == "going" then return true end
+    local node = growing(obs, place)
+    if not node then return true end
     if obs.in_combat or enemy_near(obs, place) then home(d, obs.in_combat and "in a fight" or "an enemy by it") return true end
     d.node, d.phase = node.guid, "down"
   end
@@ -214,8 +261,9 @@ function M.air(obs)
   if not idle and not obs.in_combat then return false end
   local left, full = breath(obs, d)
   local low = left and left < full / 2
+  if obs.in_combat then d.fought = obs.tick end
   if obs.in_combat and not low then return false end             -- fought where we are, while there is air
-  d.why = d.why or "broken off"
+  d.why = d.why or (d.fought and "broken off after a fight" or "broken off")
   if left then
     swim(obs, d, { x = obs.x, y = obs.y, z = d.top - 1.2, key = "up" }, 0.5)
     return true
