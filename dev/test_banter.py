@@ -634,6 +634,9 @@ expect(B.invented('Two bosses down and three to go', ROAD, [], False, NAMES) is 
 expect(B.invented('Three down and three to go', ROAD, [], False, NAMES) and B.invented('Two bosses left', ROAD, [], False, NAMES), 'and counted wrong')
 expect(B.invented('Pretty and still here, two accomplishments, Heala', 'Nothing.', [], False, NAMES) is None and B.invented('Two fights, Heala', 'Nothing.', [], False, NAMES), 'two of nothing the game counts is talk')
 
+expect(B.invented('Those Sea Witches in a sunken temple', 'Met in them: Blackfathom Sea Witch.', [], False, NAMES) is None, 'more than one of a kind the facts name')
+expect(B.invented('Make sure of it before you strike a pose', 'Nothing.', [], False, NAMES) is None and B.invented('A fine lava strike, Maga', 'Nothing.', [], False, NAMES), 'to strike a pose is no spell')
+
 # 20. When nothing has happened for a while: the last fights together, the bosses still to come, or nothing much.
 LIST = B.bosses_of(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'examples', 'brains', 'dungeon', 'instances.lua'))
 expect(LIST['bfd'][0] == 48 and LIST['bfd'][1][0] == 'Ghamoo-ra' and len(LIST['bfd'][1]) == 5 and LIST['rfc'][1][0] == 'Oggleflint', 'the policies\' own list of bosses is read', LIST.get('bfd'))
