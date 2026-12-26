@@ -695,9 +695,28 @@ function M.unfit(obs)
   return s == "" and "-" or s
 end
 
+-- A hunter begins with 1,000 rounds (a run takes 1,700; Durtok had 495 before
+-- Gnomeregan, 2026-12-26); once seen with them, 900 will do, over a restart
+-- too, so that a few shots on the way do not turn us back. The others, who
+-- only draw with a bow or gun, need 400.
+local function too_few(obs, n)
+  if obs.class ~= 3 then return n < 400 end
+  local k = wb.kept and wb.kept()
+  local full = memory.quiver_full
+  if type(full) ~= "boolean" then full = type(k) == "table" and k.quiver_full == true end
+  local now = n >= 1000 or full and n >= 900
+  if now ~= full and wb.keep then
+    k = type(k) == "table" and k or {}
+    k.quiver_full = now or nil
+    wb.keep(k)
+  end
+  memory.quiver_full = now
+  return not now
+end
+
 -- What we lack to begin a run (Thrall, 2026-12-25 01:02, after two fives
 -- went in unshopped behind a restart and one came out again for arrows):
--- "a" a ranged weapon worn and under 1,000 rounds of ammunition for it (400 until 2026-12-26: Durtok, 495 before Gnomeregan); "b" a
+-- "a" a ranged weapon worn and too little ammunition for it (`too_few`); "b" a
 -- worn piece under a fifth of its durability; "r" fewer than four free slots;
 -- "t" a level past our last training; "v" no spell to raise the dead, of a class that has one; "h" a hunter with no pet (not shopped
 -- for, see below). "-" with none. Said in "hi"; the
@@ -705,7 +724,7 @@ end
 function M.start_lacks(obs)
   local s = ""
   local sub = ammo_kind(obs)
-  if sub and ammo_left(obs, sub) < 1000 then s = s .. "a" end   -- a run takes 1,700
+  if sub and too_few(obs, ammo_left(obs, sub)) then s = s .. "a" end
   for _, item in ipairs(holdings(obs)) do
     if item.worn and (item.max_durability or 0) > 0 and (item.durability or item.max_durability) < item.max_durability * 0.2 then s = s .. "b" break end
   end
