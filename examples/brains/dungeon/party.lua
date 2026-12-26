@@ -5437,7 +5437,17 @@ local function to_far(obs, why)
     -- Wailing Caverns 2026-12-25 00:21-00:34: the priest died three times
     -- 47 to 60 yards from a leader who stood "waiting: baxbel far").
     local patience = here and obs.map ~= here.map and 80 or 480
-    if obs.tick - memory.far_wait.tick > patience and m and m.x and not near(obs, m, 6) then
+    -- Set down at the door before the others, we stay there: they are set
+    -- down too, or come (dg5h before the Slave Pens, 2026-12-26 04:27:16:
+    -- "ourmir has stayed 4186 yards off for twenty seconds: going to them",
+    -- and forty seconds on the leader was through the Underbog's portal).
+    local out = here and here.outside
+    local far_off = out and out.map == obs.map and out.meet and near(obs, out.meet, 60) and m and m.x and field.gap(obs, m) > 600
+    if far_off and not memory.far_wait.stay then
+      memory.far_wait.stay = true
+      say(obs, string.format("%s is %.0f yards off and we are at the door: we stay here", far, field.gap(obs, m)))
+    end
+    if not far_off and obs.tick - memory.far_wait.tick > patience and m and m.x and not near(obs, m, 6) then
       local fw = memory.far_wait
       if not fw.said then
         fw.said = true
