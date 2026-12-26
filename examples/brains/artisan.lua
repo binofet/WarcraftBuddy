@@ -192,16 +192,24 @@ local function sunk(p)
 end
 
 -- The node in sight to open: ready, within our skill, allowed, safe, not just tried.
+-- The one we set out for is kept while it is there and still ours to open. The
+-- nearest in a line is not the nearest by the way: with two about, the way to
+-- one led off towards the other, which was then the nearer, and its way led
+-- back. (Muggor, 26 Dec 2026 16:10: a route of 212 yd and one of 408 by turns,
+-- an about-turn every other tick, 115 in 30 s, and on camera.)
 local function node_in_sight(obs, s, have)
-  local best
+  local best, kept
   for _, o in ipairs(obs.objects or {}) do
     local kind = o.name and NODES[o.name]
     local tried = s.tried[o.guid]
     if kind and o.ready and have[kind[1]] and have[kind[1]] >= kind[2] and not (tried and obs.tick < tried)
-       and allowed(obs, s, o.name) and safe(obs, o) and not sunk(o) and (not best or o.distance < best.distance) then
-      best = o
+       and allowed(obs, s, o.name) and safe(obs, o) and not sunk(o) then
+      if o.guid == s.node then kept = o end
+      if not best or o.distance < best.distance then best = o end
     end
   end
+  best = kept or best
+  s.node = best and best.guid or nil
   return best
 end
 
@@ -422,7 +430,10 @@ function M.step(obs, foes, left)
     s.doing = "to " .. node.name
     show(obs, s, node.name, node.guid)
     if node.distance > NEAR then
-      wb.move_to(node.x, node.y, node.z)
+      -- The way is asked for once, and again when something else had the body (travel.lua's own two ticks).
+      local on = s.sent == node.guid and obs.moving and type(s.sent_at) == "number" and obs.tick >= s.sent_at and obs.tick - s.sent_at <= 2
+      if not on then wb.move_to(node.x, node.y, node.z) end
+      s.sent, s.sent_at = node.guid, obs.tick
       return true
     end
     if obs.moving then wb.stop() end
