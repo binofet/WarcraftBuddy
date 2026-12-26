@@ -3,8 +3,8 @@
 -- something it can pay, and worn.
 --
 --   local honor = include("honor")
---   honor.note(obs)              -- every tick, in matches too: counts what a converted one earns
 --   honor.step(obs, { walk =, free =, shut = })   -- where the day's errands are; true while on one
+--   honor.away()                 -- whether it is on such an errand
 --     walk(obs, place, within) -> "there" | "going" | "planning" | "stuck", as life.lua's
 --     free(obs) -> whether to begin one now; shut(obs, place) -> ground not to go to now
 --
@@ -16,8 +16,7 @@
 -- replaces at our next level is not bought (Thrall, 26 Dec 2026).
 --
 -- Whose honor: what is in the purse, for everybody, one converted from a battleground
--- team too (the owner, 26 Dec 2026). What such a one (k.resident.converted) earned since
--- is only counted, for the rankings, in k.honor.earned: spending does not lower it.
+-- team too (the owner, 26 Dec 2026).
 --
 -- Who sells what, where and for how much is in honor_sellers.lua, generated from
 -- public tables (tools/honor_sellers.py): the client's own list of sellers
@@ -28,7 +27,7 @@
 -- No limit is written here. A seller we cannot reach is left out until the policy is
 -- loaded again, one we died on the way to until our next level, and the log says so.
 --
--- Needs wb.honor (client of 26 Dec 2026, 09:43; `earned` 09:58); else it does nothing.
+-- Needs wb.honor (client of 26 Dec 2026, 09:43); else it does nothing.
 local M = {}
 
 local class = include("class")
@@ -53,26 +52,8 @@ end
 local function keep(s)
   if not (wb.keep and wb.kept) then return end
   local k = wb.kept() or {}
-  k.honor = type(k.honor) == "table" and k.honor or {}
-  k.honor.told, k.honor.earned = s.told, s.earned or k.honor.earned
+  k.honor = { told = s.told }
   wb.keep(k)
-end
-
--- What was credited since the last look is added to a converted one's count. `seen` is what
--- wb.honor().earned stood at: it begins anew at each login. What came before our first look
--- at it (a login, a change of policy) is not counted.
-function M.note(obs)
-  local h = rawget(wb, "honor") and wb.honor()
-  if not h or not h.earned then return end
-  local s = state()
-  local earned, seen = h.earned, s.seen
-  if earned == seen then return end
-  s.seen = earned
-  if not seen then return end
-  local k = wb.kept and wb.kept() or {}
-  if not (type(k.resident) == "table" and type(k.resident.converted) == "table") then return end
-  s.earned = (type(k.honor) == "table" and tonumber(k.honor.earned) or 0) + (earned > seen and earned - seen or earned)
-  keep(s)
 end
 
 local function purse_now() return (wb.honor() or {}).honor or 0 end
@@ -349,6 +330,9 @@ local function look(obs, s)
     if b then s.wish[#s.wish + 1] = { entry = has.entry, honor = b.honor, x = has.place.x, y = has.place.y, z = has.place.z } end
   end
 end
+
+-- Whether a walk to a seller has begun.
+function M.away() return type(memory.honor) == "table" and memory.honor.trip ~= nil end
 
 function M.step(obs, o)
   if not rawget(wb, "honor") or obs.dead or obs.ghost or obs.in_combat then return false end

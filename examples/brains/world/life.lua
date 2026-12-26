@@ -2354,6 +2354,9 @@ local function live(obs, side)
   if sit_out(obs, s) then return "rest" end
   local first = mount.nearly(obs)
   if first and mount.step(obs, walk) then return "errand" end      -- before the money goes to a class trainer beside ours
+  -- A walk to an honor seller, once begun, is seen through before the errands: Urkbel, 49, in broken gear with two
+  -- silver, was called back to a mender three times in 24 minutes, twice from over a thousand yards out (26 Dec).
+  if honor.away() and honor.step(obs, M.honor) then return "errand" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
   if honor.step(obs, M.honor) then return "errand" end      -- what battlegrounds earned, spent on gear
   if not first and mount.step(obs, walk) then return "errand" end      -- riding and a mount of our own

@@ -1,7 +1,7 @@
 -- honor.lua: a resident goes to the nearest seller with something for it, buys what gains most
 -- for a point of honor, wears it, saves for what it cannot pay, believes the counter over the
--- table, never asks twice for a purchase whose end it does not know, keeps from ground that is
--- shut, and counts what one converted from a battleground team earns.
+-- table, never asks twice for a purchase whose end it does not know, and keeps from
+-- ground that is shut.
 -- The sellers are a table of our own here: wb.vendor_stock, which honor.lua first asked, has none
 -- who sells for honor, and a stand-in that had one hid it. The generated table is looked at last.
 local bad = 0
@@ -18,7 +18,7 @@ local TABLE = { sellers = { [12781] = { map = 1, x = 100, y = 0, z = 0, asks = {
 local STOCK = { [12781] = { 2, 3, 4, 5, 6, 7, 8 } }
 local SLOTS = { [1] = { 0 }, [5] = { 4 }, [7] = { 6 }, [8] = { 7 }, [10] = { 9 }, [6] = { 5 }, [19] = { 18 } }
 
-local calls, logs, purse, bag, errands, next_id, list, tick, mode, kept, inc, at, earned
+local calls, logs, purse, bag, errands, next_id, list, tick, mode, kept, inc, at
 local combat = { SLOTS = SLOTS, pet_errand = function() return false end, upkeep = function() return false end, fight = function() calls[#calls + 1] = "fight" end,
   fits = function(o, f) return f.required_level <= o.level end, worth = function(_, e) return ITEMS[e].w end,
   upgrade = function(o, i)
@@ -37,7 +37,7 @@ function include(n)
   return inc[n]
 end
 local function send(kind) next_id = next_id + 1 errands[1] = { id = next_id, stage = "sent", kind = kind } return true, next_id end
-wb = { honor = function() return { honor = purse, arena = 0, kills = 0, earned = earned } end, log = function(s) logs[#logs + 1] = s end,
+wb = { honor = function() return { honor = purse, arena = 0, kills = 0 } end, log = function(s) logs[#logs + 1] = s end,
   name = "Me",
   items = function() return bag end, item_name = function(e) return "piece " .. e end, stop = function() end, approach = function() end,
   release = function() calls[#calls + 1] = "release" end, reclaim = function() calls[#calls + 1] = "reclaim" end, move_to = function() end,
@@ -48,7 +48,7 @@ wb = { honor = function() return { honor = purse, arena = 0, kills = 0, earned =
 
 local honor
 local function fresh(points, keep)
-  calls, logs, purse, bag, errands, next_id, list, tick, mode, at, earned, inc = {}, {}, points, { { entry = 1, guid = "g1", worn = true, slot = 0 } }, {}, 0, nil, 0, nil, nil, 0, {}
+  calls, logs, purse, bag, errands, next_id, list, tick, mode, at, inc = {}, {}, points, { { entry = 1, guid = "g1", worn = true, slot = 0 } }, {}, 0, nil, 0, nil, nil, {}
   if not keep then kept = {} end
   memory = { stats = { deaths = 0 } } honor = include("honor") opts = options()
 end
@@ -75,7 +75,6 @@ function tock(more)
   local o = { tick = tick, time = tick / 4, guid = "me", level = 55, class = 1, race = 2, map = 1, x = 0, y = 0, z = 0, items = bag, free_slots = 9, money = 0,
     battlefields = {}, errands = errands, units = at and { { entry = 12781, guid = "npc", distance = 3, x = 3, y = 0, z = 0 } } or {} }
   for k, v in pairs(more or {}) do o[k] = v end
-  honor.note(o)
   return honor.step(o, opts)
 end
 local function run(n, more) for _ = 1, n do over = tock(more) end return table.concat(calls, ",") end
@@ -87,7 +86,7 @@ expect(got == "walk,vendor,buy 2,equip g2 0,buy 3,equip g3 4", "best gain for a 
 expect(purse == 50 or purse == 49, "what it cost is gone", purse)
 expect(said():find("honor: bought piece 2 (item 2) for 100, in place of piece 1 (item 1), 750 before, 650 left", 1, true), "said as asked", said())
 expect(said():find("for 600, in place of nothing, 650 before", 1, true), "and an empty place", said())
-expect(over == false, "then back to the queue", over)
+expect(over == false and honor.away() == false, "then back to the day", over)
 
 expect(kept.honor.told[12781].items[6] == false, "the counter wants marks for one: kept", "not kept")
 fresh(750, true)
@@ -127,6 +126,7 @@ fresh(750) got = run(200, { free_slots = 0 })
 expect(got == "" and over == false, "no room in the bags: no errand", got)
 fresh(750) mode = "far" got = run(20, { x = 60 })
 expect(got:find("walk", 1, true) and over == true, "on the way", got)
+expect(honor.away() == true, "and says so", honor.away())
 expect(tock({ x = 60, in_combat = true }) == false and tock({ x = 60, dead = true }) == false, "a fight or a death on the way is the day's own", "took the tick")
 memory.stats.deaths = 1 calls = {} got = run(100, { x = 60 })
 expect(got == "" and said():find("died on the way", 1, true), "died on the way: not again at this level", got)
@@ -144,15 +144,6 @@ ITEMS[10].w = 20
 fresh(750) got = run(200)
 expect(got == "walk,vendor,buy 2,equip g2 0,buy 3,equip g3 4", "what waits is no better: bought now", got)
 ITEMS[10].required_level = 80
--- Converted from a battleground team: spends like everybody, and what it earns since is counted.
-fresh(750) kept = { resident = { converted = { at = 1 } } } got = run(200)
-expect(got == "walk,vendor,buy 2,equip g2 0,buy 3,equip g3 4", "converted: spends what it has", got)
-earned = 300 run(3) earned = 700 run(3)
-expect(kept.honor.earned == 700 and kept.honor.told ~= nil and kept.resident ~= nil, "what it earns is counted, the rest of the file stays", tostring(kept.honor.earned))
-earned = 5 run(3)
-expect(kept.honor.earned == 705, "over a login the count goes on", kept.honor.earned)
-fresh(50) earned = 40 kept = {} run(3) earned = 90 run(3)
-expect((kept.honor or {}).earned == nil, "one who was always a resident: no count", "counted")
 -- Our own dressing was quicker than we.
 fresh(100) local buy = wb.buy
 wb.buy = function(e) local ok, id = buy(e) errands[1].worn = true return ok, id end
