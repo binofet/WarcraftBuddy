@@ -124,7 +124,7 @@ local arrived = 0
 for _, c in ipairs(five) do if phase(c) == "there" then arrived = arrived + 1 end end
 expect(arrived == 5, "all five come to Ratchet", arrived)
 expect(tank.rode and #tank.rode == 1 and tank.rode[1] == "Auberdine-Stormwind boat", "by the boat to Auberdine, once", tank.rode and #tank.rode)
-expect(tank.goals and #tank.goals == 9, "point by point, eight and the town", tank.goals and #tank.goals)
+expect(tank.goals and #tank.goals == 11, "point by point, ten and the town", tank.goals and #tank.goals)
 expect((tank.longest or 9999) < 3000, "no walk longer than the harness plans", tank.longest)
 expect(tank.hubs and #tank.hubs == 1 and tank.hubs[1].name == "Ratchet" and not tank.memory.life.landed, "Ratchet is the town then, and the day is its own", tank.hubs and tank.hubs[1].name)
 enter(tank)
@@ -239,7 +239,7 @@ for _ = 1, 40 do tick(100) if phase(f[1]) == "there" then break end end
 expect(phase(f[1]) == "there", "and it arrives", phase(f[1]))
 f[1].memory.life.leave = { driven = true, map = 1, to = false }
 tick(1)
-expect(f[1].memory.life.leave ~= nil, "in Ratchet life.lua's own rule stands", f[1].memory.life.leave)
+expect(f[1].memory.life.leave == nil and phase(f[1]) == "there", "nor from Ratchet: it waits for the others", phase(f[1]))
 
 -- Before this was known: a five without its names on the board, and its tank marked as having been.
 all, order, boards = {}, {}, {}

@@ -16,7 +16,7 @@
 --    the rules there are: life.moved after a ride, or the five's own binding.
 --    One of the five back on our side before the run (a stone, a death) is lost to
 --    it: the others wait there for one of the next five, which may then set out,
---    and it may go again with them. On the road nobody is sent home for being driven off.
+--    and it may go again with them. Nobody abroad is sent home for being driven off.
 -- 3. Home, the same way back, once the run is done, or once we are over the
 --    dungeon's levels. life.moved makes the first inn there home again. One for
 --    whom a town over there fits stays.
@@ -31,16 +31,21 @@ M.TO = {
     -- Between the two traders with quests for the Caverns, 67 yd from each (Mebok Mizzyrix,
     -- Bigglefuzz: published spawns), as a town is looked round from within 60 yd of its place.
     town = { x = -935, y = -3722, z = 10 },
-    -- From the Auberdine pier through the south of Darkshore and Ashenvale into Stonetalon, and
-    -- down to the Barrens: 13,855 yd by the client's map, nothing above level 23 within 75 yd
-    -- (levels.bin, the Alliance's enemies; both ways, 26 Dec). Walked out on 26 Dec by the first five, 06:46
-    -- to 07:24: three arrived, one was driven off by players near the seventh point. The short way,
-    -- 10,257 yd, goes through the gate of the Mor'shan Rampart, eight guards of 40, one of them
-    -- 36 yd from it. The point at -200 -1250 leads round Honor's Stand (seven guards of 40 on top
-    -- of the pass; 14 yd off the straight way, 212 off this one), the last two round the Crossroads.
+    -- From the Auberdine pier through the south of Darkshore and Ashenvale into Stonetalon, down
+    -- to the Barrens and round them by the west: 13,480 yd by the client's map, nothing above
+    -- level 23 within 75 yd (levels.bin, the Alliance's enemies; both ways, 26 Dec). The first
+    -- six points and the town were walked by the first five, 26 Dec 06:46 to 07:24; the four
+    -- between are NOT WALKED YET. The five went by the door of the Caverns (-740 -2214), where the
+    -- Horde's fives stand before a run: five began there within five minutes, and players there drove
+    -- two of ours off till they went home. This way keeps 320 yd from that door and 570 from the
+    -- Crossroads' inn, and is 380 yd shorter. The shortest, 10,257 yd, goes through the gate of the
+    -- Mor'shan Rampart, eight guards of 40, one of them 36 yd from it. The point at -200 -1250 leads
+    -- round Honor's Stand (seven guards of 40 on top of the pass; 14 yd off the straight way, 212
+    -- off this one), the one at -1455 -2404 round two guards of 40 at -1137 -2507.
     way = {
       { x = 4033, y = -2, z = 17 }, { x = 2720, y = -400, z = 108 }, { x = 1250, y = -100, z = -7.3 }, { x = -109, y = -550, z = -20 },
-      { x = -200, y = -1250, z = 83.5 }, { x = -296, y = -2086, z = 96.7 }, { x = -740.1, y = -2214.2, z = 16.1 }, { x = -1000, y = -2900, z = 92 },
+      { x = -200, y = -1250, z = 83.5 }, { x = -296, y = -2086, z = 96.7 }, { x = -700, y = -1800, z = 93.2 }, { x = -1200, y = -2001, z = 91.8 },
+      { x = -1455, y = -2404, z = 108.7 }, { x = -1400, y = -2850, z = 94.3 },
     },
   },
 }
@@ -207,6 +212,14 @@ function M.step(obs, hubs)
   end
   if obs.map ~= t.map then return nil end                -- a battleground, a dungeon, aboard
   if not j.over then j.over = true keep(j) end
+  -- Driven off a dozen times by players, life.lua leaves a place for the hour, and with no
+  -- other town of ours by, takes the stone. The first five lost three so: Bixdan and Fonbel on
+  -- the road, Nexnus out of Ratchet (26 Dec, 07:25 to 07:30). Four others wait for each: stay.
+  if type(life.leave) == "table" and life.leave.driven then
+    life.leave = nil
+    j.driven = (j.driven or 0) + 1
+    wb.log(string.format("abroad: driven off by players at %.0f %.0f, %d times so far: we stay on the journey", obs.x, obs.y, j.driven))
+  end
   if j.phase == "there" and obs.level > include("company").OPEN[t.row].high then
     wb.log("abroad: level " .. obs.level .. ", over the dungeon's: home")
     j.phase, j.leg = "home", 1
@@ -217,15 +230,6 @@ function M.step(obs, hubs)
     for _, hub in ipairs(hubs or {}) do
       if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to then finish(j, "we stay on this side, for " .. hub.name) return nil end
     end
-  end
-
-  -- Driven off a dozen times by players, life.lua leaves a place for the hour, and
-  -- with no other town of ours by, takes the stone: Bixdan's went off 770 yards short
-  -- of a point the other four passed. The road is no place to leave: on it goes.
-  if type(life.leave) == "table" and life.leave.driven then
-    life.leave = nil
-    j.driven = (j.driven or 0) + 1
-    wb.log(string.format("abroad: driven off by players at %.0f %.0f, %d times so far: on to the next point all the same", obs.x, obs.y, j.driven))
   end
 
   -- On foot, point by point. life.lua walks to the nearest town of ours before
