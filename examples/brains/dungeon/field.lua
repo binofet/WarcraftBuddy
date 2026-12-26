@@ -590,6 +590,19 @@ local function to_spare(obs, others, at)
   return least
 end
 
+-- Those in view who are not in the fight: `foes` are.
+function M.others(obs, foes)
+  local ours, out = {}, {}
+  for _, f in ipairs(foes) do ours[f.guid] = true end
+  for _, u in ipairs(obs.units or {}) do if u.hostile and not u.is_player and living(u) and not ours[u.guid] then out[#out + 1] = u end end
+  return out
+end
+-- `at` is outside the notice of all of them, and no nearer to it than `from`.
+function M.aside(obs, others, from, at)
+  local spare = to_spare(obs, others, at)
+  return spare > 0 and spare >= to_spare(obs, others, from)
+end
+
 -- A corner on the way we came: the first crumb between `from` and `to` yards
 -- back that we cannot see from here by the server's own geometry (wb.sight
 -- on a spot). What we pull must come round it to reach us, and close: the

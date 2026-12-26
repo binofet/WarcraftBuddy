@@ -226,6 +226,18 @@ fight({ foe(SHOOTER, 6223, "Leprous Defender", 28, 0), foe(IDLE, 6223, "Leprous 
       { late = IDLE, leash = { ticks = 19 }, anchor = { x = 0, y = 0, z = 0 }, plan = "hold" })
 expect(not has("falling back") and memory.anchor and memory.anchor.x == 0, "the trail back leads toward them: not fallen back along it",
        table.concat(said, " | ") .. " anchor " .. tostring(memory.anchor and memory.anchor.x))
+-- 1h2. The way we came leads toward others who are not in the fight: not
+--       fallen back there (the Alliance 36s, the Cathedral, 2026-12-26 07:09:27).
+--       With them beyond the shooter, back as before.
+for _, w in ipairs({ { -50, false }, { 62, true } }) do
+  base({ sight = function() return true end })
+  memory.trail = { { x = -40, y = 0, z = 0 }, { x = -30, y = 0, z = 0 }, { x = -20, y = 0, z = 0 }, { x = -10, y = 0, z = 0 } }
+  fight({ foe(SHOOTER, 6223, "Leprous Defender", 28, 0), foe(IDLE, 6223, "Leprous Defender", 34, 6, { target = "0000000000000000", in_combat = false }),
+          foe("f1300007ac000099", 6223, "Leprous Defender", w[1], 0, { target = "0000000000000000", in_combat = false }) }, 20,
+        { late = IDLE, leash = { ticks = 19 }, anchor = { x = 0, y = 0, z = 0 }, plan = "hold" })
+  expect((has("falling back") ~= nil) == w[2], w[2] and "others beyond the shooter only: fallen back" or "others where we came from: not fallen back toward them",
+         table.concat(said, " | ") .. " anchor " .. tostring(memory.anchor and memory.anchor.x))
+end
 -- 1i. Five were seen by it from nearer; from the anchor only two are. The five
 --     count, so we wait on and do not step to and fro (Bixdan, 2026-12-25 21:25).
 for _, seen in ipairs({ false, 5 }) do
