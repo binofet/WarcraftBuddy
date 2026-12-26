@@ -5331,6 +5331,12 @@ local function clear(obs, foes, goal)
   if #foes > 0 then return lead_fight(obs, foes) end
   -- Only the one we put to sleep is left: fought now (asleep.lua).
   if memory.fighting and obs.map == here.map then
+    if include("asleep").breather(obs, here.stops[memory.stop], memory.sleeper and camp.aura(memory.sleeper, "Polymorph"), healer_mana(obs), say) then
+      memory.quiet, memory.waited = nil, obs.tick
+      if obs.moving then wb.stop() end
+      wb.stop_attack()
+      return
+    end
     local last = include("asleep").last(obs, function(guid)
       for _, spell in pairs(CONTROL) do if camp.aura(guid, spell) then return true end end
       return false
@@ -5654,6 +5660,12 @@ local function clear(obs, foes, goal)
           if camp.consume(obs, true) then return end
           return combat.upkeep(obs)
         end
+      end
+      if include("haul").await(obs, expect, pack[1].guid, camp.known, say) then
+        memory.tick_kind, memory.wait_why, memory.waited = "wait busy", "what the tank keeps for the worst", obs.tick   -- a wait with its own end
+        set_phase(obs, "ready")
+        if camp.consume(obs, true) then return end
+        return combat.upkeep(obs)
       end
       -- Back on ground already cleared, round a corner where there is one:
       -- what comes must come round it, close, and the mage's sheep goes on
@@ -6237,13 +6249,27 @@ function shopping(obs)
   -- No smith known, or no whole way: home by the hearthstone, all five, to
   -- shop there. No stone to use: asked for a town, and after one minute on
   -- as we are. Nobody waits on an answer longer than that.
-  if not place or field.gap(obs, place) > 600 then
+  -- Nor is it walked with our healer far off (whole.lua): home by the stone
+  -- where one can be used, else we wait here for them.
+  local gone, gone_yards
+  if place and field.gap(obs, place) > 60 and not party.raid and not party.escort and not party.once then
+    local stone = false
+    for _, item in ipairs(obs.items or {}) do if item.entry == 6948 then stone = true end end
+    local ok, cd = pcall(wb.cooldown, 8690)
+    local st, hm, hx, hy = memory.stone, wb.home()
+    if ok and type(cd) == "number" and cd > 0 and not (type(st) == "table" and not st.failed) or type(st) == "table" and st.failed or
+       type(hx) == "number" and type(hy) == "number" and hm == obs.map and (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 < 200 * 200 then stone = false end
+    gone, gone_yards = include("whole").healer_far(obs, party, me, stone, say)
+    if gone and not stone then memory.shop_far, memory.healer_out = nil, obs.tick return nil end
+  end
+  if not place or gone or field.gap(obs, place) > 600 then
     local f = memory.shop_far
     if type(f) ~= "table" or f.map ~= obs.map or type(f.x) ~= "number" or type(f.since) ~= "number" or obs.tick < f.since or
        (f.x - obs.x) ^ 2 + (f.y - obs.y) ^ 2 > 2500 then
       f = { map = obs.map, x = obs.x, y = obs.y, since = obs.tick }
       memory.shop_far = f
     end
+    if gone then f.way = "none" end
     if f.way == nil then
       if not place then
         f.way = "none"
@@ -6277,7 +6303,7 @@ function shopping(obs)
     if f.way ~= "whole" then
       table.sort(who)
       local lack = #who > 0 and table.concat(who, " ") or "?"
-      local what = place and string.format("no whole way to the nearest smith, %.0f yards off", field.gap(obs, place)) or "no smith known from here"
+      local what = gone and string.format("%s is %.0f yards off", gone, gone_yards) or place and string.format("no whole way to the nearest smith, %.0f yards off", field.gap(obs, place)) or "no smith known from here"
       if f.stone == nil then
         f.stone = obs.tick
         memory.stone = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
@@ -6856,6 +6882,12 @@ function lead(obs, foes)
     end
   end
   local shop = shopping(obs)
+  if not shop and memory.healer_out == obs.tick and #foes == 0 and not obs.in_combat then
+    memory.tick_kind, memory.wait_why, memory.waited = "wait busy", "the healer to come before the shops", obs.tick   -- a wait with its own end
+    if obs.moving then wb.stop() end
+    if camp.consume(obs) then return end
+    return combat.upkeep(obs)
+  end
   -- Asked to be placed in a town to shop (the smith over 600 yards off): we
   -- stand where we asked, and fight what comes.
   -- An ask left behind (placed somewhere else, the shopping switched off,
@@ -7831,6 +7863,12 @@ function decide(obs)
   if camp.pick(obs) then return end   -- a lock the leader asked us to pick
   if camp.carry(obs) then return end   -- a torch for a brazier, and the like
   if fund(obs) then return end   -- gold to a healer short of it
+  if not party.raid then   -- mana potions to a healer short of them
+    if role_of(obs) == "healer" then include("share").tell(obs, camp.potion_count(obs), tell_all)
+    elseif obs.tick % 8 == 0 or type(memory.potion_gift) == "table" and memory.potion_gift.open then
+      if include("share").offer(obs, camp.potion_list(obs), memory.now or 0, say) then return end
+    end
+  end
   if buy(obs) then return end   -- potions from our artisans
   -- Just through a door: stand for three seconds. A step taken at once, on
   -- what was planned on the other side, has carried members straight back in.
@@ -8191,6 +8229,7 @@ function on_message(peer, text)
   elseif words[1] == "fd" and type(words[2]) == "string" then   -- another of us funds them: not twice
     if type(memory.funded_heard) ~= "table" then memory.funded_heard = {} end
     memory.funded_heard[string.lower(words[2])] = memory.now or 0
+  elseif words[1] == "mp" then include("share").heard(peer, words[2], memory.now)   -- a healer's mana potions
   elseif words[1] == "disband" and party and peer == party[1] then
     wb.leave_party()
   end
