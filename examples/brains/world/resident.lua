@@ -27,6 +27,7 @@ local market = include("market")
 local combat = include("combat")
 local artisan = include("artisan")
 local fishing = include("fishing")
+local ride = include("ride")
 local emotes = include("emotes")
 -- Where we died twice, were mobbed, or players hold the field, an artisan does not gather or go to the post either.
 artisan.deadly = quest.deadly
@@ -150,7 +151,7 @@ end
 -- A home chosen by an older rule is looked at once more: the enemy's, or another
 -- inn while a residents' town of ours is on the map, is given up, and with it
 -- the bind and homecoming, so the resident goes to the right one.
-local CHECK = 3
+local CHECK = 4
 
 local function residents_town(obs)
   local best
@@ -180,21 +181,66 @@ end
 -- of our inns whose ground does not begin above us, the one whose creatures come nearest to our level, by the game's
 -- own data, however far; of equals the nearest. An inn counts where a flight master of ours stands in town (300 yd, as
 -- everywhere here): Vargor (50) took the Caverns of Time, with neither quests nor a mailbox (26 Dec).
+-- The game's own line: a creature of this level or under gives us no experience.
+local function grey(level)
+  if level <= 5 then return 0 elseif level < 40 then return level - 5 - math.floor(level / 10) elseif level < 60 then return level - 1 - math.floor(level / 5) end
+  return level - 9
+end
+-- Second result: the best of them still lies in ground grey to us (the draenei's isles to one of 49; the isles share
+-- their map with Outland, whose towns are above us and count for nothing here).
+-- A town tried and not reached (s.unreached, by entry) is passed over: Feathermoon stands on an isle, and nobody walks there.
 local FLIGHTS = 0x2000
 local function fitting_town(obs)
   if not obs.level then return nil end
   local best, gap
+  local unreached = store().unreached or {}
   local flights = wb.services(FLIGHTS, 0, 64) or {}
   for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do      -- the nearest first
     local town
     for _, f in ipairs(flights) do town = town or apart(f, c) < 300 and ours(obs, f.faction, nil) end
-    if town and ours(obs, c.faction, inn_name(c.entry)) then
+    if town and not unreached[c.entry] and ours(obs, c.faction, inn_name(c.entry)) then
       local low, high = ground_round(obs, c)
       local g = low and low <= obs.level and math.max(0, obs.level - high)
       if g and (not gap or g < gap) then best, gap = c, g end
     end
   end
+  if best and obs.level - gap <= grey(obs.level) then return best, true end
   return best
+end
+
+-- Nothing here for our level, and a proven boat or zeppelin leaves for another map: no town is taken on this one, the
+-- ride is, and the town is chosen where it lands. Valgor (49) and Kelgor (58) have their stone in the Exodar, and the
+-- isles end at 20 (26 Dec). True while it uses the tick. A fight or a death on the way is life.lua's.
+local function way_off(obs)
+  ride.side = ALLIANCE_RACE[obs.race] and "alliance" or "horde"
+  if ride.resting(obs) then return nil end
+  local best
+  for _, r in ipairs(ride.ROUTES) do
+    for _, far in ipairs({ r.a, r.b }) do
+      if far.map ~= obs.map then
+        local w = ride.route(obs, far.map)
+        if w and (not best or apart(obs, w.from) < apart(obs, best.from)) then best = w end
+      end
+    end
+  end
+  return best
+end
+local function off_the_map(obs)
+  local s = store()
+  local route = s.off
+  if type(route) ~= "table" or type(route.to) ~= "table" then return false end
+  if obs.dead or obs.ghost then return false end
+  if not (wb.riding and wb.riding()) then
+    if obs.in_combat then return false end
+    for _, unit in ipairs(obs.units) do
+      if unit.targeting_me and unit.hostile and not unit.dead then return false end
+    end
+  end
+  local state = ride.step(obs, route, travel.to)
+  if state ~= "there" and state ~= "failed" then return true end
+  wb.log(state == "there" and "resident: across by the " .. route.name .. ": a town here" or "resident: the " .. route.name .. " came to nothing: again in half an hour")
+  s.off, s.off_failed = nil, state == "failed" or nil
+  return false
 end
 
 local function keep_inn(inn)
@@ -240,6 +286,10 @@ local function town(obs)
     elseif not watch.OWNER[s.inn.name] and type(s.inn.moved) ~= "number" then   -- (a house moved to is meant, below)
       local r = residents_town(obs) or not s.home_done and fitting_town(obs)      -- one never reached is chosen afresh
       if r and r.entry ~= s.inn.entry then why = "is not the residents' town (" .. inn_name(r.entry) .. " is)" end
+      if not r then
+        local _, nothing = fitting_town(obs)
+        if nothing and way_off(obs) then why = string.format("gives nothing to one of %d", obs.level) end
+      end
     end
     if why then
       wb.log(string.format("resident: %s %s: a home there instead", s.inn.name, why))
@@ -256,7 +306,18 @@ local function town(obs)
   end
   if s.inn then return s.inn end
   if obs.dead or obs.ghost then return nil end
-  local n = residents_town(obs) or fitting_town(obs)
+  if s.off or s.off_failed and ride.resting(obs) then return nil end      -- failed: the ride is asked for again after its rest
+  s.off_failed = nil
+  local n, nothing = residents_town(obs), nil
+  if not n then n, nothing = fitting_town(obs) end
+  if nothing then
+    s.off = way_off(obs)
+    if s.off then
+      wb.log(string.format("resident: no ground for level %d here: to the %s, %.0f yd", obs.level, s.off.name, apart(obs, s.off.from)))
+      return nil
+    end
+    if ride.resting(obs) then s.off_failed = true return nil end
+  end
   if not n then
     for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
       if c.distance <= TOWN and ours(obs, c.faction, inn_name(c.entry)) then n = c break end
@@ -471,11 +532,26 @@ local function settle(obs, inn)
       return true
     end
   end
+  -- Off Teldrassil there is only the ship (travel.sail); Valnus walked to the edge of the tree and gave up (26 Dec).
+  if not (inn.map == 1 and inn.x > 8000) and travel.sail and travel.sail(obs) then return true end
   local state = travel.to(obs, inn, 10)
   if state == "going" then return true end
   wb.log("resident: no way to the inn (" .. tostring(state) .. ")")
   s.wait = obs.tick + RETRY
   if state ~= "there" and stone_back(obs, inn) then return true end
+  -- Chosen by level, never lived in, and no way there from where the stone lets us out: the next best town.
+  if state ~= "there" and type(inn.moved) ~= "number" and not watch.OWNER[inn.name] then
+    s.unreached = s.unreached or {}
+    s.unreached[inn.entry] = true
+    local other = fitting_town(obs)
+    if other then
+      wb.log(string.format("resident: no way to %s: %s instead", inn.name, inn_name(other.entry)))
+      s.inn, s.home_done, s.arrived, s.wait, s.no_way = nil, nil, nil, nil, nil
+      keep_inn(nil)
+      return true
+    end
+    s.unreached = nil                          -- all tried: from the first again
+  end
   if state == "there" then s.no_way = nil else no_way_home(obs, inn) end     -- "there": its keeper is out of sight.
   return false
 end
@@ -1099,6 +1175,7 @@ local function steps(obs)
     days.step(obs, open_fields(obs), fit(obs))
     return "in_field"
   end
+  if off_the_map(obs) then return "ride" end      -- before a town is asked for: on the water there is none
   -- Between Stormwind and Ironforge on foot, by the Deeprun tunnel (travel.lua, Muradin): the road goes through the
   -- Burning Steppes and is refused, so Barmir never got out of Stormwind and Fendan not to its riding trainer
   -- (25 Dec). The Alliance's only: its doors are in the two cities. On its map every tick is travel.tunnel's, but
