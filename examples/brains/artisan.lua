@@ -422,7 +422,17 @@ function M.step(obs, foes, left)
     s.doing = "to " .. node.name
     show(obs, s, node.name, node.guid)
     if node.distance > NEAR then
-      wb.move_to(node.x, node.y, node.z)
+      -- Asked for once, and again as travel.lua does: after fifteen seconds, when we stand, or when something else had
+      -- the body in between. Asked every tick, each route took the place of the one before, and Gilnus turned about
+      -- eight times a second 65 yd from a Liferoot (26 Dec, the owner saw it).
+      local w = s.way
+      if not w or w.guid ~= node.guid or obs.tick < w.sent or obs.tick - w.sent > 60 or obs.tick - w.seen > 2 or
+         not obs.moving and obs.tick - w.sent > 3 then
+        w = { guid = node.guid, sent = obs.tick }
+        s.way = w
+        wb.move_to(node.x, node.y, node.z)
+      end
+      w.seen = obs.tick
       return true
     end
     if obs.moving then wb.stop() end

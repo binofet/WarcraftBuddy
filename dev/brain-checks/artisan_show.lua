@@ -67,6 +67,25 @@ memory.artisan.shown_at = tick + 5000                    -- the count of ticks b
 step(1, plant)
 expect(memory.artisan.shown_at == nil, "a mark from before a restart is dropped", memory.artisan.shown_at)
 
+-- The way to a plant in sight is asked for once, not every tick: each new route took the place of the last (Gilnus, 26 Dec).
+do
+  world({ places = { 300 } })
+  local asked = 0
+  wb.move_to = function() asked = asked + 1 return true, 1 end
+  local way = { moving = true, objects = plant.objects }
+  step(40, way)
+  expect(asked == 1, "a route under way is not asked for again", asked)
+  step(30, way)
+  expect(asked == 2, "after fifteen seconds it is", asked)
+  step(3, { moving = true, objects = { { guid = "m", name = "Peacebloom", ready = true, distance = 30, x = 30, y = 0, z = 0 } } })
+  expect(asked == 3, "another plant: at once", asked)
+  tick = tick + 20
+  step(1, { moving = true, objects = { { guid = "m", name = "Peacebloom", ready = true, distance = 30, x = 30, y = 0, z = 0 } } })
+  expect(asked == 4, "something else had the body in between: at once", asked)
+  step(9, { moving = false, objects = { { guid = "m", name = "Peacebloom", ready = true, distance = 30, x = 30, y = 0, z = 0 } } })
+  expect(asked >= 5 and asked <= 7, "standing still: again each second", asked)
+end
+
 -- Crafting: ten in a row, a camera called first, and picking goes on until it is there.
 do
   world({ places = { 5000 } })
