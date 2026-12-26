@@ -699,7 +699,7 @@ end
 -- went in unshopped behind a restart and one came out again for arrows):
 -- "a" a ranged weapon worn and under two stacks of ammunition for it; "b" a
 -- worn piece under a fifth of its durability; "r" fewer than four free slots;
--- "t" a level past our last training; "h" a hunter with no pet (not shopped
+-- "t" a level past our last training; "v" no spell to raise the dead, of a class that has one; "h" a hunter with no pet (not shopped
 -- for, see below). "-" with none. Said in "hi"; the
 -- leader makes a shop round of it before going in, once a run.
 function M.start_lacks(obs)
@@ -724,6 +724,7 @@ function M.start_lacks(obs)
     if obs.free_slots + sell >= 4 then s = s .. "r" end
   end
   if M.untrained and M.untrained(obs) then s = s .. "t" end
+  if M.no_raise and M.no_raise(obs) then s = s .. "v" end   -- a round for this alone, and that stop first
   -- "h": a hunter with no pet out. Not shopped for: the leader gives it a
   -- minute by the door to begin taming one (dgh 2026-12-25: Ragsyn petless
   -- through a whole filmed Kraul run, every run begun by a placement at the
@@ -867,8 +868,21 @@ end
 local function class_trainers(obs, cls)
   return wb.services and wb.services(TRAINER, cls or obs.class, 6) or {}
 end
+-- Of a class that raises the dead, old enough, and without the spell: to be
+-- learnt first, whatever level we last trained at. (Druids have only Rebirth,
+-- for the fight.) Not where no trainer of ours is on this map or the purse
+-- has not the three silver; ten minutes' rest after a trainer that did not teach it.
+local RAISE = { [2] = { "Redemption", 12 }, [5] = { "Resurrection", 10 }, [7] = { "Ancestral Spirit", 12 } }
+function M.no_raise(obs)
+  local r = RAISE[obs.class]
+  if not r or (obs.level or 0) < r[2] or (obs.money or 0) < 300 or (wb.spell_count() or 0) == 0 or M.known(r[1]) then return false end
+  local w = memory.raise_tried
+  if type(w) == "number" and obs.tick >= w and obs.tick - w < 2400 then return false end
+  return #class_trainers(obs) > 0
+end
 -- A level gained since we last trained, a trainer of our class on this map, a purse.
 function M.untrained(obs)
+  if M.no_raise(obs) then return true end
   local t = trained_level()
   -- Some left for want of money: asked again on a later trip, not this one.
   local w = memory.train_wait
@@ -899,6 +913,7 @@ function M.train(obs)
   end
   local function done(what, left)
     memory.training = nil
+    if RAISE[obs.class] and not M.known(RAISE[obs.class][1]) then memory.raise_tried = obs.tick end
     if left then
       memory.train_wait = obs.tick
     else

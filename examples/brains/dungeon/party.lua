@@ -5352,6 +5352,17 @@ local function to_far(obs, why)
   return false
 end
 
+-- The class of one of us that has no spell to raise the dead and could buy it
+-- ("v" in what it lacks to begin), or nil. A global, for shopping() below it.
+function raiseless(obs)
+  if string.find(camp.start_lacks(obs), "v", 1, true) then return obs.class end
+  for _, m in ipairs(obs.party or {}) do
+    local h, unit = memory.heard[string.lower(m.name or "")], m.unit and obs.units[m.unit]
+    if type(h) == "table" and type(h.start) == "string" and string.find(h.start, "v", 1, true) and type(h.time) == "number" and obs.time - h.time < 15 and
+       unit and unit.class then return unit.class end
+  end
+end
+
 -- What lure.lua asks of us (a global: this file is near Lua's 200 local names).
 lure_use = {
   say = say, phase = set_phase, go = go, consume = camp.consume, upkeep = combat.upkeep,
@@ -6251,7 +6262,7 @@ function shopping(obs)
     local mine = camp.start_lacks(obs)
     local function take(name, letters)
       if type(letters) ~= "string" or letters == "-" then return end
-      if string.find(letters, "[abr]") then need, lacking = true, true elseif string.find(letters, "t", 1, true) then small = true end
+      if string.find(letters, "[abrv]") then need, lacking = true, true elseif string.find(letters, "t", 1, true) then small = true end
       kinds = kinds .. (string.find(letters, "a", 1, true) and "a" or "") .. (string.find(letters, "t", 1, true) and "t" or "")
       who[#who + 1] = name .. ":" .. letters .. " (to begin)"
     end
@@ -6317,6 +6328,7 @@ function shopping(obs)
     gone, gone_yards = include("whole").healer_far(obs, party, me, stone, say)
     if gone and not stone then memory.shop_far, memory.healer_out = nil, obs.tick return nil end
   end
+  local unraised = raiseless(obs)
   if not place or gone or field.gap(obs, place) > 600 then
     local f = memory.shop_far
     if type(f) ~= "table" or f.map ~= obs.map or type(f.x) ~= "number" or type(f.since) ~= "number" or obs.tick < f.since or
@@ -6426,7 +6438,7 @@ function shopping(obs)
   if string.find(kinds, "p", 1, true) then add(camp.shop_for_potions(obs, place, 600)) end
   -- A trainer for each of us a level past the last training, the way to it
   -- as long as the way to the smith may be.
-  local classes = {}
+  local classes, raise_at = {}, nil
   if camp.untrained(obs) then classes[obs.class] = "us" end
   for _, m in ipairs(obs.party or {}) do
     local h, unit = memory.heard[string.lower(m.name or "")], m.unit and obs.units[m.unit]
@@ -6437,7 +6449,10 @@ function shopping(obs)
   for cls, who in pairs(classes) do
     local p = camp.trainer_for(obs, cls, place, 2500)
     if p then
-      if add(p, "the trainer for " .. who) then need = true end
+      if add(p, "the trainer for " .. who) then
+        need = true
+        if cls == unraised then raise_at = p end
+      end
     else
       say(obs, "no trainer for " .. who .. " within 2500 yards of the smith")
     end
@@ -6480,9 +6495,14 @@ function shopping(obs)
       end
     end
   end
+  -- Who cannot raise the dead goes to the trainer before the smith and the
+  -- sellers: the money for it is still there (Thrall, 2026-12-26).
+  local first = unraised and raise_at
+  if first then for i, p in ipairs(stops) do if p.x == first.x and p.y == first.y then table.remove(stops, i) break end end end
   for i = #stops - 1, 1, -1 do stops[i].after = stops[i + 1] end
   memory.shop = { x = place.x, y = place.y, z = place.z, after = stops[1], smith = { x = place.x, y = place.y, map = obs.map, entry = place.entry },
                   map = obs.map }
+  if first then memory.shop = { x = first.x, y = first.y, z = first.z, map = obs.map, after = memory.shop } end
   -- Each stop carries how far the rest of the list was when it was made:
   -- the nearest of the stops from it onward, seen from where we stood or
   -- from the stop before it, whichever is farther. One figure for the whole
