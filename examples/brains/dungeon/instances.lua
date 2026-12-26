@@ -11,7 +11,7 @@ local M = {}
 
 M.instances = {
   rfc = {
-    name = "Ragefire Chasm", map = 389,
+    name = "Ragefire Chasm", map = 389, land = "horde",   -- its door is in Orgrimmar
     outside = { map = 1, door = { x = 1818, y = -4427, z = -18 }, meet = { x = 1813.5, y = -4418.6, z = -18.6 } },
     exit = { x = 2.6, y = 0, z = -16 },
     stops = {
@@ -83,8 +83,11 @@ M.instances.wc = {
   },
 }
 
+-- `land`: the side whose ground the door stands on. The other side gets in
+-- too (the owner, 2026-12-26: both do both); it only has no town there, so it
+-- shops before the way, goes home by the hearthstone, and shops there.
 M.instances.dm = {
-  side = "alliance",   -- Westfall: no town for the Horde to shop in
+  land = "alliance",   -- Westfall
   levels = { 17, 26 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Deadmines", map = 36,
   outside = { map = 0, door = { x = -11208.5, y = 1685.3, z = 25.8 }, meet = { x = -11208.3, y = 1672.5, z = 24.7 } },
@@ -407,7 +410,7 @@ M.instances.bfd = {
 }
 
 M.instances.stocks = {
-  side = "alliance",   -- its door is in Stormwind
+  land = "alliance",   -- its door is in Stormwind
   levels = { 22, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Stockade", map = 34,
   outside = { map = 0, door = { x = -8761.8, y = 848.6, z = 87.8 }, meet = { x = -8764.8, y = 846.1, z = 87.5 }, unchecked = true },
