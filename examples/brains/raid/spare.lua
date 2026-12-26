@@ -3,7 +3,8 @@
 --   spare.order(text)   "spare": each blue or purple piece we carry and do not wear, in the log, with
 --                       what we wear in its place (somebody decides what becomes of those)
 --                       "sell": armour and weapons we do not wear, to the vendor beside us, by the
---                       rule at M.sells; "would sell": only says what would go. True when it was one of these
+--                       rule at M.sells; "sell to <guid> <x> <y> <z>": walked to first, and mended
+--                       there too; "would sell": only says what would go. True when it was one of these
 --   spare.run(obs)      out of a fight, every tick. True while it sells
 --
 -- Never sold, second copies apart: what keep.lua keeps, purple and better, trinkets, and a piece with
@@ -99,6 +100,8 @@ function M.order(text)
   if text == "spare" then memory.spare = "list" return true end
   if text == "would sell" then memory.spare = "would" return true end
   if text == "sell" then memory.spare = { sold = 0, money = 0 } return true end
+  local guid, x, y, z = string.match(text, "^sell to (%x+) (%-?[%d.]+) (%-?[%d.]+) (%-?[%d.]+)$")
+  if guid then memory.spare = { sold = 0, money = 0, to = { guid = guid, x = tonumber(x), y = tonumber(y), z = tonumber(z) } } return true end
   return false
 end
 
@@ -125,6 +128,17 @@ function M.run(obs)
   for _, u in ipairs(obs.units or {}) do
     if not u.is_player and not u.dead and u.hostile ~= true and math.floor((u.npc_flags or 0) / 0x80) % 2 == 1 and u.distance < 8 and (not npc or u.distance < npc.distance) then npc = u end
   end
+  -- Named with his place: with forty of us about him he is not among the 24 nearest that are listed.
+  if s.to then
+    npc = s.to
+    if (obs.x - npc.x) ^ 2 + (obs.y - npc.y) ^ 2 > 4.5 ^ 2 then
+      s.walk = (s.walk or 0) + 1
+      if s.walk > 240 then return over("a minute, and not at him") end
+      if s.walk % 8 == 1 or not obs.moving then wb.move_to(npc.x, npc.y, npc.z) end
+      return true
+    end
+    if obs.moving then wb.stop() return true end
+  end
   if not npc then return over("no vendor beside me") end
   if s.asked and obs.tick < s.asked then return over("begun in another life") end
   local list = wb.vendor_items()
@@ -146,6 +160,7 @@ function M.run(obs)
       return true
     end
   end
+  if s.to then wb.repair(npc.guid) end
   return over("all of it")
 end
 

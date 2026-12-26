@@ -47,6 +47,19 @@ expect(listed == nil, "not in a fight")
 for tick = 5, 40 do spare.run(obs(tick, { vendor })) end
 expect(table.concat(sold, " ") == "g1 g3", "second copies, green and purple; the one-hander a warrior should have stays", table.concat(sold, " "))
 expect(memory.spare == nil and string.find(logs[#logs], "SOLD 2 pieces for 18 copper", 1, true), "then over, with the sum", logs[#logs])
+-- Named with his place he is walked to, and needs not be in the list.
+local walked, mended
+wb.move_to = function(x) walked = x return true end
+wb.repair = function(g) mended = g return true end
+fill() sold = {}
+expect(spare.order("sell to f130 100 -50.5 42"), "a vendor named with his place")
+spare.run(obs(100, {}, { x = 60, y = -50, z = 42 }))
+expect(walked == 100 and #sold == 0, "walked to first", walked)
+for tick = 101, 140 do spare.run(obs(tick, {}, { x = 98, y = -50, z = 42 })) end
+expect(table.concat(sold, " ") == "g1 g3" and mended == "f130" and memory.spare == nil, "there: sold and mended", table.concat(sold, " ") .. " " .. tostring(mended))
+spare.order("sell to f130 100 -50.5 42")
+for tick = 150, 400 do spare.run(obs(tick, {}, { x = 60, y = -50, z = 42, moving = true })) end
+expect(memory.spare == nil, "never there: given up after a minute")
 -- Each piece against the rule. what is worn: great axe (80) and blue boots (60).
 local function goes(class, list)
   held = { { entry = 14, guid = "w14", worn = true }, { entry = 2, guid = "w2", worn = true } }
