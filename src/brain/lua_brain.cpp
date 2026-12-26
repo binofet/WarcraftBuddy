@@ -2810,9 +2810,40 @@ class LuaBrain final : public Brain {
       set(L, "stack", static_cast<double>(item.buy_count));
       set(L, "available", static_cast<double>(item.available));
       if (const ItemName* info = Names::get().item(item.entry)) set(L, "name", info->name.c_str());
+      if (item.extended_cost) {   // Besides copper: honor, arena points, a rating, items. `special` alone: we cannot tell what.
+        set(L, "special", static_cast<double>(item.extended_cost));
+        SpellData::SpecialCost c;
+        if (self(L)->context_.spells && self(L)->context_.spells->special_cost(item.extended_cost, &c)) {
+          set(L, "honor", static_cast<double>(c.honor));
+          set(L, "arena", static_cast<double>(c.arena));
+          set(L, "rating", static_cast<double>(c.rating));
+          lua_createtable(L, 0, 0);
+          int k = 0;
+          for (int i = 0; i < 5; ++i) {
+            if (!c.item[i]) continue;
+            lua_createtable(L, 0, 2);
+            set(L, "item", static_cast<double>(c.item[i]));
+            set(L, "count", static_cast<double>(c.count[i]));
+            lua_rawseti(L, -2, ++k);
+          }
+          lua_setfield(L, -2, "tokens");
+        }
+      }
       lua_rawseti(L, -2, ++n);
     }
     lua_setfield(L, -2, "items");
+    return 1;
+  }
+  // wb.honor() -> { honor = points to spend, arena = arena points, kills = honorable kills in all }, or nil
+  // before we are in the world. A vendor list's items (wb.vendor_items) say what they cost in these.
+  static int l_honor(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    uint32_t honor = 0, arena = 0, kills = 0;
+    if (!book || !book->honor || !book->honor(&honor, &arena, &kills)) return 0;
+    lua_createtable(L, 0, 3);
+    set(L, "honor", static_cast<double>(honor));
+    set(L, "arena", static_cast<double>(arena));
+    set(L, "kills", static_cast<double>(kills));
     return 1;
   }
   static int l_dialog(lua_State* L) {  // What the last quest giver showed, or nil.
@@ -3398,7 +3429,7 @@ class LuaBrain final : public Brain {
         {"use_item", l_use_item}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"vendor", l_vendor}, {"sell", l_sell},
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select}, {"reset_instances", l_reset_instances},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
-        {"vendor_items", l_vendor_items}, {"release", l_release}, {"self_raise", l_self_raise}, {"raise_self", l_raise_self}, {"reclaim", l_reclaim},
+        {"vendor_items", l_vendor_items}, {"honor", l_honor}, {"release", l_release}, {"self_raise", l_self_raise}, {"raise_self", l_raise_self}, {"reclaim", l_reclaim},
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
         {"trainer_spells", l_trainer_spells}, {"bind", l_bind}, {"taxi_ask", l_taxi_ask}, {"taxi", l_taxi},
