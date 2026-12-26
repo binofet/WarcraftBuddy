@@ -25,6 +25,7 @@ local function world(o)
     to = function(ob, p, within) if math.sqrt((ob.x - p.x) ^ 2 + (ob.y - p.y) ^ 2) <= within then w.goal = nil return "there" end w.goal = p return "going" end }
   wb = setmetatable({ name = "B",                                  -- "b" is 98: its hours are the even ones
     show = function(what, n) w.shows = (w.shows or 0) + 1 w.showing = what if what and not n then w.bad_show = true end end,
+    watched = function() return w.camera end,
     log = function(t) w.said[#w.said + 1] = t end,
     kept = function() return store end, keep = function(k) store = k return true end,
     items = bags, item_name = function(e) return e == 6291 and "Raw Brilliant Smallfish" or "thing " .. e end,
@@ -182,6 +183,51 @@ fishing.stop(w.ob)
 w.line = nil
 run(30)
 expect(casting > 0 and find("staff").worn, "stop: the weapon back at once", log())
+local function angler(o)
+  o.items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } }
+  o.skill = o.skill or 5
+  world(o)
+  fishing.input("fish on")
+end
+-- The camera: told on the way, some way before the water; the trip is not over before one has had it.
+angler({ x = -900 })
+local told
+run(700, function() if w.showing and not told then told = w.x end end)
+expect(told and told < -300 and told > -500, "the camera is told on the way, a minute before the water", told)
+angler({ x = 0, time = 3600 * 3 - 300 })
+run(1400)
+local lines = w.casts
+run(400)
+expect(w.casts > lines and said("no camera has been here yet"), "its time is over, no camera came: it goes on", log())
+w.camera = 1
+run(200)
+expect(said("a camera has had it") and not w.took and find("staff").worn and not w.showing, "one has had a catch from the cast on: then it is over", log())
+angler({ x = 0, time = 3600 * 3 - 300, camera = 1 })
+run(1500)
+expect(not w.took and not said("no camera has been here"), "had it in time: over with the hour", log())
+angler({ x = 0, time = 3600 * 3 - 300 })
+run(1200 + 14160)
+expect(said("no camera came in 3540 s"), "none in the whole hour after: no longer", log())
+w.time = 3600 * 5 - 300
+run(1500)
+expect(not w.took and find("staff").worn, "and the next time it does not wait at all", log())
+angler({ x = 0, time = 3600 * 3 - 300 })
+wb.watched = nil
+run(1500)
+expect(not w.took and find("staff").worn, "a client that cannot tell: over with the hour", log())
+-- The next rank, from the teacher of whom the client still has the list of the first lesson.
+angler({ x = 5, skill = 75, camera = 1 })
+w.shown = { npc = "t", spells = { { spell = 7734, name = "Journeyman Fishing", state = "unavailable", cost = 500 } } }
+wb.trainer = function() w.reply = w.tick + 3 end
+wb.learn = function(id) if id == 7734 then w.max = 150 end end
+run(400, function() if w.reply and w.tick >= w.reply then w.shown = { npc = "t", spells = { { spell = 7734, name = "Journeyman Fishing", state = "available", cost = 500 } } } end end)
+expect(w.max == 150 and said("learning Journeyman Fishing"), "the next rank: the old list is not believed", log())
+-- A water kept from before that is none of ours any more, or far from where the lesson took us.
+angler({ x = 0 })
+memory.fishing = { on = true, water = { entry = 4574, x = -600, y = 0, z = 3, map = 0 } }
+run(200)
+expect(w.x >= 0 and w.casts > 0, "a water no longer in the list is forgotten: the near one", w.x)
+
 world({ x = -100, skill = 5, items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } } })
 pass(400)
 expect(not w.may and w.x == -100 and w.casts == 0, "no water near: no, and nobody walks", w.x)
