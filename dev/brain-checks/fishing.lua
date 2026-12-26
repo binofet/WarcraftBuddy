@@ -222,6 +222,19 @@ wb.trainer = function() w.reply = w.tick + 3 end
 wb.learn = function(id) if id == 7734 then w.max = 150 end end
 run(400, function() if w.reply and w.tick >= w.reply then w.shown = { npc = "t", spells = { { spell = 7734, name = "Journeyman Fishing", state = "available", cost = 500 } } } end end)
 expect(w.max == 150 and said("learning Journeyman Fishing"), "the next rank: the old list is not believed", log())
+-- The pole goes at once, whoever took it: not bought again and again (Merbel 60 times, Barmir 68, 26 Dec).
+world({ x = 5 })
+fishing.input("fish on")
+local buys, buy = 0, wb.buy
+wb.buy = function(...) buys = buys + 1 buy(...) table.remove(w.items) end
+run(3000)
+expect(buys == 1 and said("the one we bought is gone"), "a pole that is gone at once is bought once, not again and again", buys)
+-- No water of ours in reach: neither the lesson nor the pole.
+world({ x = 5 })
+fishing.input("fish on")
+wb.spawns = function() return {} end
+run(1500)
+expect(w.money == 5000 and not w.skill, "no water in reach: nothing is paid for", w.money)
 -- A water kept from before that is none of ours any more, or far from where the lesson took us.
 angler({ x = 0 })
 memory.fishing = { on = true, water = { entry = 4574, x = -600, y = 0, z = 3, map = 0 } }

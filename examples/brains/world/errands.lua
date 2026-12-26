@@ -17,6 +17,7 @@ local class = include("class")
 local water = include("water")         -- how much drink is enough, conjuring, buying within 40 yd
 local petfood = include("petfood")     -- what each kind of pet eats (Thrall, 24 Dec)
 local trades = include("trades")
+local protect = include("keep")        -- what is never sold (Malfurion)
 local trip_trainer                      -- a training trip's trainer (below)
 local lacking                           -- the cheapest role lesson we lack (below)
 local drink_marks                       -- how many drinks are low and how many enough (below)
@@ -428,6 +429,7 @@ local function junk(obs, item, keep)
   local ours = memory.artisan and memory.artisan.on and memory.artisan.keep
   if ours and ours[item.entry] and (obs.free_slots or 0) > 2 then return false end
   local f = item_facts(item.entry)
+  if protect.fishing(item, f) then return false end
   if not f or not f.sell_price or f.class == 13 or item.quality >= 3 then return false end
   if f.class == 12 then return spare_quest_item(obs, item, f) end
   if keep and keep[item.entry] then return false end
