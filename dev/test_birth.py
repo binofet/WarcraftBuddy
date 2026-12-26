@@ -17,9 +17,9 @@ def life(name, guid, side="horde"):
         f.write('return {["lineage"]={["population"]="lifecycle",["life"]={["guid"]="%s",["name"]="%s",["faction"]="%s",["generation"]=0},["record"]={["minutes"]=600}}}' % (guid, name, side))
 life("Ann", "00000000000000a1"); life("Bob", "00000000000000b2")
 wb = tmp + "/wb"
-def online(*names, rc=0):
+def online(*names, rc=0, presses="no presses yet"):
     with open(wb, "w") as f:
-        f.write("#!/bin/sh\necho 'CHARACTER STATE'\n" + "".join("echo '%s in_world'\n" % n for n in names) + "exit %d\n" % rc)
+        f.write("#!/bin/sh\nif [ \"$1\" = ctl ]; then cat <<'E'\n" + presses + "\nE\nexit 0; fi\necho 'CHARACTER STATE'\n" + "".join("echo '%s in_world'\n" % n for n in names) + "exit %d\n" % rc)
     os.chmod(wb, 0o755)
 online("Ann")
 env = dict(os.environ, KEPT=kept, BIRTHS=births, CONFIGS=configs, WB=wb)
@@ -82,6 +82,15 @@ def log(*first):
 log(); stops("no spells", "watch", "Cid", tmp + "/log")                # the four of 26 Dec
 log("07:05:17.1 INF data: 0 spells from /x/dbc\n"); stops("no spells", "watch", "Cid", tmp + "/log")
 log("07:05:17.1 INF data: 49839 spells from /x/dbc\n")
+bolt = "press 7 686 Shadow Bolt (Rank 1) on f13000004508f06a: %s"
+online("Ann", presses="press 6 430 Drink on 0: launched (hit 1, missed 0) after 5 ms\n" + bolt % "launched (hit 1, missed 0) after 2218 ms")
 rc, out = run("watch", "Cid", tmp + "/log")
-assert rc == 0 and out.startswith("born: "), out
+assert rc == 0 and out.startswith("born: ") and "casts: Shadow Bolt (Rank 1), seen 0 s" in out, out
+birth.WB = wb
+for said in ("no presses yet", "press 1 8690 on 0: launched (hit 1, missed 0) after 9975 ms", "press 6 430 Drink on 0: launched (hit 1, missed 0) after 5 ms",
+             "press 3 8690 Hearthstone on 0: launched (hit 1, missed 0) after 9978 ms", bolt % "failed (server reason 12 bad target) after 5 ms", bolt % "started (1700 ms cast)"):
+    online("Ann", presses=said)                                       # the four of 26 Dec had pressed only their hearthstones
+    try: birth.casts("Cid", 0)
+    except SystemExit as e: assert e.code == 1
+    else: raise AssertionError(said)
 print("birth.py: all right")
