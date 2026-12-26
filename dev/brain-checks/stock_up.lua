@@ -32,7 +32,8 @@ local function world(o)
     approach = function(g) w.x = w.x + ((w.at[g] or w.x) > w.x and 2 or -2) end,
   }, { __index = function() return none end })
 end
-local function obs()
+local obs
+function obs()
   local units, objects = {}, {}
   w.at = {}
   local function put(g, x, extra) w.at[g] = x local u = { guid = g, x = x, y = 0, z = 0, distance = math.abs(x - w.x), hostile = false } for k, v in pairs(extra) do u[k] = v end return u end
@@ -93,10 +94,34 @@ expect(#w.told == 0 and held(3827) == 5, "ours sell only Minor Mana: none ordere
 world({ shops = { { entry = 1, item = 3827, x = 20 } }, memory = { supply = { orders = { { kind = "mana", entry = 2455, count = 3, price = 70, seller = "brewer", from = "b", at = 200, stage = "sent" } } } } })
 run(200)
 expect(held(3827) == 5, "a parcel of Minor Mana on its way holds nothing up", held(3827))
--- Outland: no order that could never come.
+-- Outland: by post there too.
 world({ map = 530, level = 61, sellers = { brewer = shop(2000, 13444) }, shops = { { entry = 1, item = 13444, x = 30 } }, money = 700000 })
 run(300)
-expect(#w.told == 0 and held(13444) == 5, "in Outland: no order, a vendor on the spot", #w.told .. " " .. held(13444))
+expect(#w.told == 1 and string.find(w.told[1], "supply:order 13444 5", 1, true) and w.bought == nil, "in Outland: ordered of ours, as anywhere", #w.told .. " " .. held(13444))
+world({ map = 530, level = 61, sellers = { brewer = shop(610, 6149) }, shops = { { entry = 1, item = 6149, x = 30 } }, money = 700000 })
+run(300)
+expect(#w.told == 1 and string.find(w.told[1], "supply:order 6149 5", 1, true) and w.bought == nil, "ours sell only Greater Mana: ordered at 61, once, and none bought besides", #w.told .. " " .. held(6149))
+world({ map = 530, level = 61, sellers = { brewer = shop(610, 6149) }, shops = { { entry = 1, item = 13443, x = 30 } }, money = 700000 })
+run(300)
+expect(#w.told == 0 and held(13443) == 5, "a better one at a vendor goes before ours of the third kind", #w.told .. " " .. held(13443))
+world({ map = 530, level = 61, sellers = { brewer = shop(300, 3827) }, money = 700000 })
+expect(run(200) == 0 and #w.told == 0, "the fourth kind is not ordered at 61", #w.told)
+
+-- The parcel is fetched there, from a box of our own side or nobody's.
+local function outland(race, entry)
+  world({ map = 530, level = 61, money = 700000, box = 50, memory = { supply = { orders = { { kind = "mana", entry = 6149, count = 5, price = 610, seller = "brewer", from = "00000000000000bb", at = 200, stage = "sent" } } } },
+          inbox = { { id = 3, type = 0, sender = "00000000000000bb", cod = 3050, money = 0, subject = "x", items = { { guid = "p", entry = 6149, count = 5 } } } } })
+  wb.object_spawns = function(e) return e == entry and { { x = 50, y = 0, z = 0, distance = math.abs(50 - w.x) } } or {} end
+  local real = obs
+  obs = function() local o = real() o.race, o.objects = race, math.abs(50 - w.x) < 20 and o.objects or {} return o end
+  run(300)
+  obs = real
+  return held(6149)
+end
+expect(outland(2, 181381) == 5, "Thrallmar's box: a parcel for the Horde", "")
+expect(outland(2, 181380) == 0 and w.far == 0, "Honor Hold's is no box of the Horde's", w.far)
+expect(outland(1, 181380) == 5, "but it is the Alliance's", "")
+expect(outland(1, 185477) == 5, "Evergrove's is everybody's", "")
 
 world({ map = 530, level = 61, shops = { { entry = 1, item = 6149, x = 30 } }, money = 700000 })
 run(300)

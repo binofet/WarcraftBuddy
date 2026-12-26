@@ -173,6 +173,25 @@ for tick = 1, 20 do
 end
 expect(has("settling: the ground last cleared is 700 yards off; resting here") and memory.settle and memory.settle.at.x == 0,
        "the ground last cleared far off: rest here", table.concat(said, " | ") .. " settle=" .. tostring(memory.settle and memory.settle.at and memory.settle.at.x))
+-- 2d. A place six yards off that is not got to: ten seconds, then rest here
+--     (dg4h, Blackfathom's lake, 2026-12-25 17:00:10, six minutes). A walk
+--     under way is not cut short. Memory of another shape is no error.
+local function short_of(moving, short)
+  base("Degdan")
+  memory.phase, memory.run = "ready", { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+  memory.stop, memory.since = 2, 1000
+  memory.settle = { at = { x = 6, y = 0, z = 0 }, since = 12000, short = short }
+  for tick = 1, 60 do
+    local o2 = obs_of(12000 + tick, "0000000000000300", 1, { in_combat = false })
+    o2.moving = moving
+    party_of(o2, 0.9)
+    decide(o2)
+  end
+  return has("6 yards short of 6 0 and no nearer: resting here")
+end
+expect(short_of(false) and memory.settle and memory.settle.at.x == 0, "six yards short and no way: rest here", table.concat(said, " | "))
+expect(not short_of(true), "on the way there: walks on", table.concat(said, " | "))
+expect(short_of(false, "x"), "memory of another shape: counted afresh", table.concat(said, " | "))
 -- 3. The mage in a retreat fight with two on it: Frost Nova.
 base("Degzan", { spellbook = function() return { { id = 122, name = "Frost Nova", level = 10 } } end, spell_count = function() return 1 end })
 for tick = 1, 4 do

@@ -467,6 +467,14 @@ local function swim_leg(obs, place)
     memory.swim_no = { key = key }
     say(obs, string.format("swim: not to %.0f %.0f %.0f: %s", place.x, place.y, place.z, tostring(why)))
   end
+  -- A wall, and we in the same water: under it, if the water goes there. The
+  -- cells farther along our way round by the water will do as well.
+  if string.find(tostring(why), "a wall is in the way", 1, true) then
+    local ld, later = memory.landing, {}
+    local route = type(ld) == "table" and type(ld.route) == "table" and type(ld.at) == "number" and ld.route or {}
+    if route[ld and ld.at] == place then for k = ld.at + 1, #route do later[#later + 1] = route[k] end end
+    if include("dive").start(obs, place, later, say) then return true end
+  end
   return false
 end
 
@@ -1865,6 +1873,27 @@ local function staying_caller(obs, foes)
       end
       return nil
     end
+    -- Nor while two or more others are on us: they were its neighbours a
+    -- moment ago, and the tank gone to it leaves them to the healer (dg5a,
+    -- the Blood Furnace, 2026-12-25 17:03:34: three guards two seconds on us,
+    -- the tank 40 yards off to a Shadowmoon Summoner; the healer dead twelve
+    -- seconds on, then all). Forty seconds of it at most. One that summons
+    -- while it lives is gone to, as above.
+    if not summons and best.distance > 15 then
+      local on_us = 0
+      for _, u in ipairs(foes) do
+        if u.guid ~= best.guid and u.guid ~= memory.sleeper and not u.dead and u.distance < 40 then on_us = on_us + 1 end
+      end
+      local w = memory.caller_wait
+      if type(w) ~= "table" or w.guid ~= best.guid or type(w.since) ~= "number" or obs.tick < w.since or obs.tick - w.since > 1200 then w = nil end   -- old: of a fight before
+      if on_us >= 2 and memory.caller_went ~= best.guid and not (w and obs.tick - w.since >= 160) then
+        if not w then
+          memory.caller_wait = { guid = best.guid, since = obs.tick }
+          say(obs, string.format("%d others on us: not going to %s, %.0f yards, before they are fewer", on_us, best.name or "?", best.distance))
+        end
+        return nil
+      end
+    end
   end
   return best
 end
@@ -2413,10 +2442,7 @@ local function off_blast(obs, foes, member)
         say(obs, string.format("out of %s's %s: it strikes all within %.0f yards, we are %.0f off", spinner.name or "?", tostring(spin.name or "spin"), spin.reach, gap))
       end
       memory.spin_said, memory.spin_at = spinner.guid, obs.tick
-      local dx, dy = obs.x - spinner.x, obs.y - spinner.y
-      local d = math.sqrt(dx * dx + dy * dy)
-      if d < 0.5 then dx, dy, d = 1, 0, 1 end
-      go(obs, { x = spinner.x + dx / d * (spin.reach + 6), y = spinner.y + dy / d * (spin.reach + 6), z = obs.z }, "out of a spin")
+      go(obs, include("circle").place(obs, spinner, spin.reach + 6, party and party[1]), "out of a spin")   -- round it, not off with it
       return true
     end
     if MELEE[obs.class] then memory.waited = obs.tick return true end   -- out of it: the melee wait for its end
@@ -2760,6 +2786,8 @@ function member_fight(obs, foes, role, orders)
       say(obs, string.format("no sight of the tank, %.0f yards: stepping up", lead.distance))
       memory.sight_until = obs.tick + 16
     end
+    -- And on his way back with a pack that strikes him (haul.lua).
+    include("haul").step_up(obs, foes, phase, lead, say)
     if memory.sight_until and obs.tick < memory.sight_until and lead and lead.distance > 5 then
       -- The tank down in deep water below us: swim to him, not a walk along
       -- the bank above (dgh BFD 2026-12-24 05:45: Ragdan 8 yards under at
@@ -2793,6 +2821,7 @@ function member_fight(obs, foes, role, orders)
     local coming = party.raid and phase == "pull" and not on_me
     if not party.raid and phase == "pull" and lead and (on_me or lead.distance > 28) and type(orders.anchor) == "table" then
       local place = include("bring").to_place(obs, phase, orders.anchor)
+      if place and not on_me and include("haul").stay(obs, phase) then place = nil end   -- not back out of his sight
       if place then
         if not obs.moving or obs.tick % 4 == 0 then go(obs, place, "to where we fight") end
         return
@@ -4209,6 +4238,7 @@ function lead_fight(obs, foes)
      not near(obs, memory.anchor, 4) and (memory.walk_on or obs.tick - memory.since < (memory.plan == "far" and 140 or 80)) then
     if memory.walk_on and memory.phase ~= "pull" then memory.changed = true set_phase(obs, "pull") end
     taunt_back(obs, foes, memory.sleeper)
+    include("haul").keep_alive(obs, foes, camp.press, camp.known, say)
     return go(obs, memory.anchor, "anchor")
   end
   set_phase(obs, "fight")
@@ -4933,6 +4963,15 @@ local function settle(obs)
       st.said = true
       say(obs, string.format("after a fight with more about: back %.0f yards to %.0f %.0f to rest", field.gap(obs, st.at), st.at.x, st.at.y))
     end
+    -- Not got to: ten seconds standing short of it, and we rest where we are
+    -- (dg4h, Blackfathom's lake, 2026-12-25 17:00:10: a rock in the water
+    -- before a place 4.6 yards off, and the leader stood six minutes).
+    if obs.moving or type(st.short) ~= "number" or obs.tick < st.short then st.short = obs.tick end
+    if obs.tick - st.short >= 40 then
+      say(obs, string.format("settling: %.0f yards short of %.0f %.0f and no nearer: resting here", field.gap(obs, st.at), st.at.x, st.at.y))
+      st.at, st.short = { x = obs.x, y = obs.y, z = obs.z }, nil
+      return true
+    end
     go(obs, st.at, "settle")
     return true
   end
@@ -5162,6 +5201,7 @@ end
 
 local function clear(obs, foes, goal)
   field.track(obs)
+  include("rounds").track(obs, field.patrols)
   tally(obs)
   outside_note(obs)
   if new_instance(obs) then return end
@@ -5377,7 +5417,10 @@ local function clear(obs, foes, goal)
     -- us, they are the pack and the rest waits its turn. Until then one of
     -- them within 45 yards of the pack is waited on like one beside it.
     local lurks = false
-    if patrol or (memory.patrol_wait or 0) > 0 then
+    -- One whose round brings it back here, out of sight of the rule above:
+    -- waited for, and by the rule below taken by itself when it comes near.
+    local round = not patrol and include("rounds").wait(obs, pack, say)
+    if patrol or round or (memory.patrol_wait or 0) > 0 then
       local first, standers = nil, {}
       for _, list in ipairs({ pack, others }) do
         for _, u in ipairs(list) do
@@ -5408,7 +5451,7 @@ local function clear(obs, foes, goal)
           end
           pack, others = group, rest
           plan, anchor = field.plan(obs, pack, others)
-          patrol, through = nil, nil
+          patrol, through, round = nil, nil, false
         elseif field.gap(first, pack[1]) < 45 and #pack + #group >= 4 then
           patrol, lurks = patrol or first, true
         end
@@ -5418,6 +5461,11 @@ local function clear(obs, foes, goal)
         -- minutes in all at most", for a pull of two).
         if #pack + #group < 4 and (memory.patrol_wait or 0) >= 160 then patrol, through, lurks = nil, nil, false end
       end
+    end
+    if round and not patrol then
+      memory.waited = obs.tick
+      set_phase(obs, "ready")
+      return
     end
     if patrol and (memory.patrol_wait or 0) < 160 then
       memory.patrol_wait = (memory.patrol_wait or 0) + 1
@@ -5713,10 +5761,15 @@ local function clear(obs, foes, goal)
   -- 08:09, "no nearer ... 147 yards", the leader standing at the edge and sent
   -- back to the ground by the water rule): the deep water nearest the stop
   -- on the straight line to it, swum to, then the rest on foot. Twice a stop.
-  if w.still > 120 and not goal then
+  -- Standing in deep water: after ten seconds, for at fifteen the water rule
+  -- takes us back to the ground and the count begins anew, for ever (dg4h,
+  -- Blackfathom, 2026-12-25 17:06:32-17:10: "out of the water", "walk to
+  -- stop 2", eight times and no way by water looked for).
+  if w.still > (type(memory.wet_since) == "number" and 40 or 120) and not goal then
     local water = rawget(wb, "water")
     local was = memory.landing
-    local tried = type(was) == "table" and was.stop == memory.stop and was.run == (memory.run and memory.run.n) and type(was.tries) == "number" and was.tries or 0
+    local tried = type(was) == "table" and was.stop == memory.stop and was.run == (memory.run and memory.run.n) and type(was.tries) == "number" and
+                  type(was.tick) == "number" and obs.tick >= was.tick and obs.tick - was.tick < 2400 and was.tries or 0   -- sent back later: two more
     if water and rawget(wb, "swim_to") and tried < 2 and type(stop.z) == "number" then
       local dx, dy = obs.x - stop.x, obs.y - stop.y
       local d = math.sqrt(dx * dx + dy * dy)
@@ -5801,7 +5854,9 @@ local function clear(obs, foes, goal)
      type(ld.x) == "number" and not near(obs, ld, 3) and not goal then
     set_phase(obs, "walk")
     if route then
-      while ld.at < #route and type(route[ld.at]) == "table" and near(obs, route[ld.at], 4) do ld.at = ld.at + 1 end
+      for k = #route - 1, ld.at, -1 do   -- the farthest we are at: a dive may pass some by
+        if type(route[k]) == "table" and type(route[k].x) == "number" and near(obs, route[k], 4) then ld.at = k + 1 break end
+      end
       local p = route[ld.at]
       if type(p) == "table" and type(p.x) == "number" then return go(obs, p, "across the water") end
     end
@@ -6697,8 +6752,9 @@ function lead(obs, foes)
     if camp.trade(obs) or camp.draw(obs) or camp.train(obs) then return end
     local waited = memory.shop.wait or 0
     memory.shop.wait = waited + 1
-    local someone, gear = false, false
+    local someone, gear, stocking = false, false, false
     for _, h in pairs(memory.heard) do
+      if h.stocking and obs.time - h.time < 15 then stocking = true end
       if h.needs and obs.time - h.time < 15 then
         someone = true
         if type(h.short) == "string" and string.find(h.short, "b", 1, true) then gear = true end
@@ -6709,7 +6765,7 @@ function lead(obs, foes)
     -- 2026-12-24 12:09:36: "done trading" after 15 s with Degzan worn and
     -- Degmir's bags full, both 40-56 yards back; then on to the innkeeper).
     local at_smith = type(memory.shop.smith) == "table" and memory.shop.smith.x == memory.shop.x
-    local hold = (waited < 60 or someone and not memory.shop.after or gear and at_smith) and waited < 720
+    local hold = (waited < 60 or someone and not memory.shop.after or gear and at_smith or stocking) and waited < 720
     -- Where a hunter tames: a minute for it to begin, then while it says it
     -- is at it, five minutes at most.
     local tamer = memory.shop.tame
@@ -7249,6 +7305,8 @@ function follow(obs, foes, role)
   -- "instance gnomer" set, map 0's door, the party in Orgrimmar on map 1;
   -- no member traded, four with full bags).
   if obs.map ~= here.map and #foes == 0 and (camp.trade(obs) or camp.draw(obs) or camp.train(obs)) then return end
+  memory.branch = "stock up"
+  if #foes == 0 and not party.raid and include("stock").step(obs, role, st, here.map, go) then return end
   memory.branch = "orders " .. tostring(orders.phase)
   if orders.phase == "shop" and together then
     if field.gap(obs, st) > 12 and not obs.moving then go(obs, combat.spot(obs, st, 4)) end
@@ -7420,8 +7478,9 @@ function fund(obs)
 end
 end
 
--- The healer's potions from our artisans: twenty mana and ten healing
--- potions wanted, 3000 copper kept for repairs, a quarter of the purse at
+-- The healer's potions from our artisans: ten healing potions wanted, and
+-- twenty mana potions at a meeting place given by hand (else mana potions are
+-- for every caster at the stops of the shopping round: stock.lua), 3000 copper kept for repairs, a quarter of the purse at
 -- most (Degmir's 1 g 23 s: the default fifth does not buy Arlen's stack).
 -- Out of a fight and of the water only; the order is a word every ten
 -- seconds at most. At a meeting place given by hand ("meet <map> x y z") we
@@ -7441,7 +7500,7 @@ local function buy(obs)
   local meet = type(memory.meet) == "table" and type(memory.meet.x) == "number" and memory.meet.map == obs.map and memory.meet or nil
   if type(memory.want_at) ~= "number" or obs.tick - memory.want_at >= 40 or obs.tick < memory.want_at then
     memory.want_at = obs.tick
-    local ok, err = pcall(supply.want, obs, { mana = 20, heal = 10, keep = 3000, share = 0.25, meet = meet })
+    local ok, err = pcall(supply.want, obs, { mana = meet and 20 or nil, heal = 10, keep = 3000, share = 0.25, meet = meet })
     if not ok and not memory.want_err then memory.want_err = true say(obs, "supply: want failed: " .. tostring(err)) end
   end
   if meet and supply.waiting and supply.waiting(obs) then
@@ -7477,7 +7536,7 @@ local function hello(obs)
   if obs.tick % 12 == 0 or memory.hello ~= obs.map then
     memory.hello = obs.map
     tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
-                           (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0,
+                           (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening") or party.single and include("chance").busy(obs)) and 1 or 0,
                            CONTROL[obs.class] and camp.known(CONTROL[obs.class]) and 1 or 0,
                            (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
                            (memory.trading or memory.drawing or memory.training or camp.needs(obs) or camp.thirsty(obs) or
@@ -7498,7 +7557,9 @@ local function hello(obs)
                -- Not while dead: the leader's wait would hold the party from one who needs raising.
                if type(lo) == "number" and obs.tick >= lo and obs.tick - lo < 20 and not obs.dead and not obs.ghost then sl = (sl == "-" and "" or sl) .. "q" end
                return sl
-             end)())
+             end)() ..
+             -- And whether we are buying potions at this stop (stock.lua): the leader holds it.
+             (include("stock").at_it(obs) and " 1" or " 0"))
   end
 end
 
@@ -7662,6 +7723,7 @@ function decide(obs)
     memory.dry_ticks = (type(memory.dry_ticks) == "number" and memory.dry_ticks or 0) + 1
     if memory.dry_ticks >= 8 then memory.breath_said, memory.breath_out, memory.dive_at = nil, nil, nil end
   end
+  if include("dive").step(obs, say) then return end
   if wb.swimming and not obs.dead and not obs.ghost then
     -- Ground only where no deep water lies over us (client 441b460:
     -- wb.water; dgh BFD 04:27: "ground" kept at the surface of the lake, and
@@ -7836,6 +7898,13 @@ function decide(obs)
     if obs.tick % 1200 == 0 then say(obs, "holding after two wipes at one place") end
     return combat.upkeep(obs)
   end
+  -- A quest item near by, for one of five who met by themselves (chance.lua).
+  if party.single and here then
+    local p = memory.phase
+    if not leading then p = type(memory.orders) == "table" and memory.orders.phase end
+    if include("chance").quest(obs, here.map, #foes == 0 and (p == "ready" or p == "walk"),
+        function() return camp.aura(obs.guid, "Drink") or camp.aura(obs.guid, "Food") end) then memory.waited = obs.tick return end
+  end
   if leading then lead(obs, foes) else follow(obs, foes, role) end
 end
 
@@ -7875,7 +7944,7 @@ function on_message(peer, text)
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
                            unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1",
-                           z = tonumber(words[16]), start = words[17] }
+                           z = tonumber(words[16]), start = words[17], stocking = words[18] == "1" }
     -- Purses kept apart: the frames rebuild what is heard every tick.
     if tonumber(words[12]) then
       if type(memory.purses) ~= "table" then memory.purses = {} end

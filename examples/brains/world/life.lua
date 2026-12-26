@@ -659,7 +659,9 @@ local function loot(obs)
     if item.bag == 255 and item.slot >= 23 and item.slot <= 38 then packed = packed + 1 end
   end
   if last and last.stage == "done" and (last.left or 0) > 0 and (last.taken or 0) == 0 and last.id ~= s.full_id and
-     packed >= 16 then
+     packed >= 16 and (#(obs.party or {}) == 0 or obs.free_slots <= 2) then
+    -- (In a group what is left may be under a roll, or another's: Fexnus called
+    -- its bags full with nine slots free at the first roll, 25 Dec.)
     s.full_id = last.id
     if not memory.bags_full then wb.log("bags full, though free_slots says " .. obs.free_slots) end
     memory.bags_full = #obs.items
@@ -2539,4 +2541,5 @@ M.settle = settle
 M.shun = shun      -- for dev/brain-checks/flee.lua
 M.walker_near = walker_near   -- for dev/brain-checks/elites.lua
 M.engage = engage
+M.loot = loot      -- for dev/brain-checks/loot_rolled.lua
 return M

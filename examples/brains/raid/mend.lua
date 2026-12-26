@@ -43,7 +43,7 @@ function M.run(obs, guid, early)
     memory.unseen, memory.mended = { guid = memory.mended, tick = obs.tick }, nil
   end
   local seek = memory.unseen
-  if seek and obs.tick >= seek.tick and obs.tick - seek.tick < 16 then
+  if type(seek) == "table" and obs.tick >= seek.tick and obs.tick - seek.tick < 16 then
     for _, u in ipairs(obs.units) do
       if u.guid == seek.guid and not u.dead and u.distance > 6 then
         if not obs.moving then wb.approach(u.guid, math.max(5, u.distance - 8)) end

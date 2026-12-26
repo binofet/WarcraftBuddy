@@ -106,7 +106,7 @@ expect(B.parse(ev('01:02:03.004 INF Other: lua: DG 55.0 died'), M) is None, 'ano
 expect(B.parse(ev('01:02:03.004 INF Tanka: lua: DG 55.0 big pull: 1 (pack 1, 0 near it), plan=far'), M) is None and B.parse(ev('01:02:03.004 INF Tanka: lua: DG 55.0 big pull: 4 (pack 3, 1 near it), plan=far'), M), 'a pull of one or two is not a big one, whatever the log calls it')
 expect(B.parse('01:02:03.004 INF Maga: level 20 -> 21', M)['level'] == 21, 'a level')
 expect(B.parse('01:02:03.004 INF Heala: lua: roll: need on Staff of Tests', M)['item'] == 'Staff of Tests', 'a need roll')
-expect(B.parse('01:02:03.004 INF Heala: lua: roll: greed on Moss Agate', M) is None, 'a greed roll is nothing')
+expect(B.parse('01:02:03.004 INF Heala: lua: roll: greed on Moss Agate', M)['weight'] == 0, 'a greed roll is no event to speak of')
 e = B.parse('01:02:03.004 INF Tanka: roll won: Heala need 87 on Staff of Tests', M)
 expect(e and e['kind'] == 'roll_won' and e['who'] == 'Heala' and '87' in e['fact'] and 'Staff of Tests' in e['fact'], 'a need roll won is about the winner, whoever logged it', e)
 expect(B.parse('01:02:03.004 INF Tanka: roll won: Heala greed 50 on Moss Agate', M) is None, 'a greed roll won is nothing')
@@ -253,6 +253,17 @@ write(p, *['%s: roll won: Heala need 87 on Staff of Tests' % n for n in NAMES])
 p.tick(1010)
 expect(len(p.asked) == 2 and p.asked[0][0] != 'Heala' and p.asked[1][0] == 'Heala' and not p.queue, 'five lines of one roll: one exchange, the winner answers', [a[0] for a in p.asked])
 expect(p.led['chars']['Heala'].get('won') == ['Staff of Tests'] and 'Staff' not in p.persona('Heala'), 'and it is kept in the ledger, not told as lived', p.led['chars']['Heala'])
+# Who else rolled is told: untold, the winner teased one who had passed for a roll never made.
+WON = ['%s: roll won: Heala need 87 on Staff of Tests' % n for n in NAMES]
+for votes, want, no, what in (
+        (['Roga: lua: roll: pass on 1234, bags full', 'Heala: lua: roll: need on Staff of Tests'], 'Nobody else rolled on it: the others passed.', 'Also rolled', 'the others passed: told so'),
+        (['Heala: lua: roll: need on Staff of Tests', 'Roga: lua: roll: greed on Staff of Tests', 'Tanka: lua: roll: greed on Moss Agate'], 'Also rolled on it: Roga.', 'Tanka.', 'one more rolled, and a roll on another item is not one on this'),
+        ([], 'with a need roll of 87.', 'else rolled', 'no roll of the winner seen: nothing is said of the others')):
+    p = party(); p.tick(1000)
+    write(p, *votes, *WON)
+    p.tick(1010)
+    told = [x for x in p.asked[0][3][1]['content'].split('\n') if 'need roll of' in x]
+    expect(told and want in told[0] and no not in told[0], what, told)
 
 # 12. What a viewer could check comes from the facts; feeling and opinion are free.
 p = party(answers=['Roga dead, and still a thing of beauty, that pull.', 'My pet is jealous of all of you.']); p.tick(1000)

@@ -10,7 +10,7 @@ local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) en
 local function enter(c)               -- the globals are this character's from here on
   memory, wb = c.memory, c.wb
   include = function(n)
-    if c.inc[n] == nil then c.inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua"))() end
+    if c.inc[n] == nil then c.inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
     return c.inc[n]
   end
   return include("company")
@@ -41,9 +41,9 @@ end
 local function world() all, order, boards, foes, t, clock = {}, {}, {}, {}, 1000, 5000 end
 local function foe(entry, x, y, health, level) foes[#foes + 1] = { guid = "f" .. #foes + 1, entry = entry, x = x, y = y, z = 303, health = health, max_health = health, level = level, hostile = true, unit_flags = 0 } return foes[#foes] end
 local function look(c)
-  local o = { tick = t, time = clock, map = 0, x = c.x, y = c.y, z = c.z, level = c.level, class = c.class, race = 1, guid = c.guid, health = c.health, max_health = 100, power_type = 1,
+  local o = { tick = t, time = clock, map = c.map or 0, x = c.x, y = c.y, z = c.z, level = c.level, class = c.class, race = c.race or 1, guid = c.guid, health = c.health, max_health = 100, power_type = 1,
               dead = c.dead or false, ghost = false, in_combat = false, free_slots = 5, auras = {}, moving = c.to ~= nil, party = {}, units = {}, quests = {} }
-  if c.holds then o.quests[1] = { id = 256, complete = c.done or false } end
+  if c.holds then o.quests[1] = { id = c.quest or 256, complete = c.done or false } end
   for _, m in ipairs(c.group or {}) do
     if m ~= c then
       local d = flat(m, c)
@@ -183,6 +183,80 @@ for _, how in ipairs({ "word", "none" }) do
   expect(how ~= "word" or n < 2500, "and at once, when it says so", n)
   expect(not gone.group, "and it is out of the group", say(gone))
 end
+
+-- Tharil'zun: four at least, whoever is among them; and a post for another quest comes down.
+world()
+ann, bob, cid = add("Ann", 5, 24, -9500, -2700), add("Bob", 1, 23, -9600, -2700), add("Cid", 8, 24, -9400, -2600)
+for _, c in ipairs({ ann, bob, cid }) do c.quest = 19 end
+run(1500)
+expect(off() and boards.company19 and boards.company19.ann, "three for Tharil'zun, with healer and tank: a fourth is waited for", say(ann))
+dot = add("Dot", 3, 25, -9500, -2500) dot.quest = 19
+run(1200, function() return ann.memory.company.co ~= nil end)
+expect(ann.memory.company.co and ann.memory.company.co.quest == 19, "with the fourth they go", say(ann))
+world()
+ann = add("Ann", 5, 22, -5000, -3300)
+run(600)
+expect(boards.company256.ann, "one alone: posted")
+ann.quest, ann.x, ann.y = 19, -9500, -2700
+run(600)
+expect(boards.company19.ann and not boards.company256.ann, "its quest another: one post, not two")
+
+-- The Horde's: Kel'gash.
+world()
+ann, bob, cid = add("Ann", 5, 20, 6551, -7000), add("Bob", 1, 20, 6500, -7000), add("Cid", 8, 20, 6600, -7000)
+for _, c in ipairs({ ann, bob, cid }) do c.quest, c.map, c.race = 9215, 530, 10 end
+run(1200, function() return ann.memory.company.co ~= nil end)
+expect(ann.memory.company.co and ann.memory.company.co.quest == 9215, "three blood elves for Kel'gash: called", say(ann))
+world()
+ann = add("Ann", 5, 20, 6551, -7000) ann.quest, ann.map = 9215, 530
+run(600)
+expect(not (boards.company9215 and boards.company9215.ann), "Kel'gash is the Horde's: no post by one of the Alliance")
+
+-- The Deadmines: five, a warrior with Taunt and a shield and a priest among them, who may lack the quest.
+local runs
+local function five(name, class, x, y, more)
+  local c = add(name, class, 21, x, y, more)
+  c.quest = 2040
+  c.wb.spellbook = function() return c.notaunt and {} or { { id = 355, name = "Taunt" } } end
+  c.wb.items = function() return c.noshield and {} or { { inventory_type = 14, entry = 1 } } end
+  c.inc.water = { stock = function() return c.dry and 0 or 20 end }
+  c.inc["dungeon/chance"] = { begin = function(names, key) runs[#runs + 1] = name .. ": " .. table.concat(names, " ") .. " " .. key return true end,
+                              last = function() return { key = "dm", why = "the run is done", done = true, bosses = 6 } end }
+  return c
+end
+local function deadmines(change)
+  world() runs = {}
+  local l = { five("Ann", 5, -10600, 1200, { holds = false }), five("Bob", 1, -10500, 1200), five("Cid", 8, -10400, 1100), five("Dot", 3, -10700, 1000),
+              five("Eve", 2, -10300, 1300) }
+  if change then change(l) end
+  run(3000, function() return #runs == 5 end)
+  return l
+end
+local l = deadmines()
+expect(#runs == 5, "five for the Deadmines, the priest without the quest: all begin", #runs .. " " .. say(l[1]))
+local same = true
+for _, r in ipairs(runs) do same = same and r:match(": (.*)$") == "bob ann cid dot eve dm" end
+expect(same, "the same order for all: the warrior, the priest, the rest", runs[1])
+expect(l[1].memory.company.co == nil and not l[1].group, "the company is over, no group in the way of the dungeon's")
+run(500)
+local back = 0
+for _, c in ipairs(l) do for _, s in ipairs(c.said) do if s:find("back from the Deadmines", 1, true) then back = back + 1 end end end
+expect(back == 5, "back: said once by each how it went", back)
+expect(#runs == 5, "and no second run at once", #runs)
+for _, case in ipairs({ { "no shield", function(l) l[2].noshield = true end }, { "no Taunt", function(l) l[2].notaunt = true end },
+                        { "a mage without water", function(l) l[3].dry = true end }, { "a paladin is no tank", function(l) l[2].class = 2 end },
+                        { "no priest", function(l) l[1].class = 7 l[1].holds = true end }, { "four only", function(l) l[5].gone = true end },
+                        { "another than the priest without the quest", function(l) l[4].holds = false end } }) do
+  deadmines(case[2])
+  expect(#runs == 0, case[1] .. ": no run", runs[1])
+end
+-- One free for two boards is on both, and called once.
+world()
+ann = add("Ann", 5, 21, -10600, 1200) ann.memory.company = { posted = 256 }
+ann.inc.water = { stock = function() return 20 end }
+ann.quest = 19 ann.level = 22 ann.x, ann.y = -9700, -1200
+run(600)
+expect(boards.company19 and boards.company19.ann and boards.company2040 and boards.company2040.ann, "a priest of 22 with Tharil'zun: on his board and the Deadmines'")
 
 -- A post of long ago counts for nothing; a memory of another shape is no company.
 world()

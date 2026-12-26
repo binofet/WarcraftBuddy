@@ -27,7 +27,11 @@
 -- 5. The end: all have what they came for; or two deaths, or the time is up.
 --    Then the group is left, and after a failure the next try is half an hour off.
 --
--- Messages, all "company <word> <id> ...": call, yes, no, set, off, hunt, still, hit, here, have, out.
+-- A dungeon's row (`dungeon`: its key in dungeon/instances.lua) is for five, a
+-- warrior with Taunt and a shield as tank and a priest among them. They meet in
+-- the town before it, and the run is dungeon/chance.lua's from there to its end.
+--
+-- Messages, all "company <word> <id> ...": call, yes, no, set, off, hunt, still, hit, here, have, out, begin.
 -- Each member's role is known from the start: "tank", "healer" or "other".
 -- State is in memory.company.
 local M = {}
@@ -40,6 +44,25 @@ M.OPEN = {
   -- of 18 to 20 stand on the last 500 yd to him, so they meet north of the gate.
   [256] = { target = 1210, name = "Chok'sul", side = "alliance", low = 18, high = 25, players = 3,
             at = { map = 0, x = -4758, y = -4189.1, z = 303.4 }, meet = { map = 0, x = -4804, y = -3711, z = 315 } },
+  -- Tharil'zun, elite 24, on the west side of Stonewatch in Redridge: orcs of 20
+  -- to 22 on the last 200 yd, up out of the empty valley west of it, 300 yd to
+  -- him. Four at least: 11 of ours, of 22 to 30, died 13 times in fights with him,
+  -- nearly always with his orcs in it (logs to 25 Dec). Not Gath'Ilzogg (169)
+  -- yet: up in the keep, with some twenty orcs within 25 yd of him.
+  [19] = { target = 486, name = "Tharil'zun", side = "alliance", low = 22, high = 28, players = 4,
+           at = { map = 0, x = -9442.2, y = -3074.3, z = 136.7 }, meet = { map = 0, x = -9602, y = -2953, z = 66.6 } },
+  -- Kel'gash the Wicked, elite 20, on a platform in Zeb'Nowa in the Ghostlands:
+  -- trolls of 17 and 18 about it, two of them right under him, 13 yd lower. They
+  -- meet north of the camp, 340 yd of way from him. Few of the Horde are there yet.
+  [9215] = { target = 16358, name = "Kel'gash the Wicked", side = "horde", low = 18, high = 23, players = 3,
+             at = { map = 530, x = 6518.6, y = -7437.8, z = 86.2 }, meet = { map = 530, x = 6551.1, y = -7186, z = 75.2 } },
+  -- Underground Assault, in the Deadmines: one item off the second boss, each has
+  -- its own. Three levels over the dungeon's lowest. They meet at Sentinel Hill's
+  -- inn, 1,000 yd from the mine. `guest`: this role may come without the quest;
+  -- of 22 priests who held it none was 20 (25 Dec).
+  [2040] = { dungeon = "dm", name = "the Deadmines", side = "alliance", low = 20, high = 26, players = 5, guest = "healer",
+             slots = 4, reach = 8000, gather = 9600, silent = 3600,
+             at = { map = 0, x = -11208.3, y = 1672.5, z = 24.7 }, meet = { map = 0, x = -10653, y = 1167, z = 35 } },
 }
 
 local LOOK, FRESH = 480, 300          -- ticks between looks at a board; seconds a post counts
@@ -56,6 +79,7 @@ local DEATHS = 2
 local HERE, WITH = 15, 12             -- yards: at the meeting place; beside the lead
 local TOGETHER = 30                   -- all this near before a new fight
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+local DRINKS = { [5] = true, [7] = true, [8] = true, [9] = true, [11] = true }     -- who goes into a dungeon with water only
 local CLOTH = { [5] = true, [8] = true, [9] = true }
 
 local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
@@ -70,6 +94,8 @@ end
 local function board(id) return "company" .. id end
 local function role(class) return class == 5 and "healer" or (class == 1 or class == 2) and "tank" or "other" end
 M.role = role
+-- In a dungeon only a warrior is the tank.
+local function part(w, class) return w.dungeon and class == 2 and "other" or role(class) end
 
 -- A company with its shape whole; one from an older policy is let go.
 local function mine()
@@ -89,11 +115,25 @@ function M.keeps(obs, id)
   return w ~= nil and obs.level <= w.high
 end
 
+-- Fit for a dungeon: room in the bags, water, and a tank with Taunt and a shield. Else why not.
+local function unfit(obs, w)
+  if (obs.free_slots or 0) < w.slots then return "bags" end
+  if DRINKS[obs.class] and include("water").stock(obs) < 5 then return "water" end
+  if obs.class ~= 1 then return nil end
+  local taunt, shield = false, false
+  for _, s in ipairs(wb.spellbook and wb.spellbook() or {}) do taunt = taunt or s.id == 355 end
+  for _, item in ipairs(wb.items and wb.items() or obs.items or {}) do shield = shield or item.inventory_type == 14 end
+  return not taunt and "no Taunt" or not shield and "no shield" or nil
+end
+local function guest(w, obs) return w.guest ~= nil and part(w, obs.class) == w.guest end
+
 -- Free to be called: well, and with no trip of its own under way.
 local function free(obs, id)
   local w, quest = M.OPEN[id], held(obs, id)
-  if not quest or quest.complete or quest.failed or obs.level < w.low or obs.level > w.high then return false end
-  if (ALLIANCE[obs.race] and "alliance" or "horde") ~= w.side or obs.map ~= w.meet.map or flat(obs, w.meet) > REACH then return false end
+  if not quest and not guest(w, obs) then return false end
+  quest = quest or {}
+  if quest.complete or quest.failed or obs.level < w.low or obs.level > w.high then return false end
+  if (ALLIANCE[obs.race] and "alliance" or "horde") ~= w.side or obs.map ~= w.meet.map or flat(obs, w.meet) > (w.reach or REACH) then return false end
   if obs.dead or obs.ghost or obs.in_combat or mine() then return false end
   local life, quests, errands = memory.life or {}, memory.quest or {}, memory.errands or {}
   if life.ride or life.landed or life.leave or life.leaving or quests.trip or errands.broken or errands.ragged or (memory.travel and memory.travel.sail) then return false end
@@ -101,11 +141,20 @@ local function free(obs, id)
   if (obs.free_slots or 0) < 1 or memory.bags_full then return false end
   for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end       -- Resurrection Sickness
   local rest = store().rest
-  return not (type(rest) == "number" and obs.tick < rest and obs.tick >= rest - REST)
+  if type(rest) == "number" and obs.tick < rest and obs.tick >= rest - REST then return false end
+  local why = w.dungeon and unfit(obs, w)
+  if not why then return true end
+  local c = store()                                  -- said once an hour: who could go but for this
+  if not (type(c.unfit) == "number" and obs.tick >= c.unfit and obs.tick - c.unfit < 14400) then
+    c.unfit = obs.tick
+    wb.log("company: not for " .. w.name .. " yet: " .. why)
+  end
+  return false
 end
 
 local function take_down(c)
-  if c.posted and wb.post then wb.post(board(c.posted), nil) end
+  if type(c.posted) == "number" then c.posted = { [c.posted] = true } end      -- as an older policy kept it
+  for id in pairs(type(c.posted) == "table" and wb.post and c.posted or {}) do wb.post(board(id), nil) end
   c.posted = nil
 end
 
@@ -133,10 +182,11 @@ end
 
 -- Enough to begin: three with a healer or a tank among them, else four; the quest's own number if that is more.
 local function enough(co, count)
-  local n, sound = 0, false
+  local n, sound, has = 0, false, {}
   for _, m in pairs(co.members) do
-    if count(m) then n = n + 1 if m.role ~= "other" then sound = true end end
+    if count(m) then n = n + 1 has[m.role] = true if m.role ~= "other" then sound = true end end
   end
+  if M.OPEN[co.quest].dungeon then return n == 5 and has.tank and has.healer and true or false, n end
   return n >= math.max(M.OPEN[co.quest].players, sound and 3 or 4), n
 end
 
@@ -157,12 +207,13 @@ local function call(obs, c, id, list)
   take_down(c)
   if #(obs.party or {}) > 0 then wb.leave_party() end          -- a chance group: the company is its own
   local co = { id = me() .. obs.tick, quest = id, caller = me(), phase = "call", at = obs.tick, members = {}, deaths = 0, heard = obs.tick }
-  co.members[me()] = { class = obs.class, level = obs.level, role = role(obs.class), yes = true }
+  co.members[me()] = { class = obs.class, level = obs.level, role = part(w, obs.class), yes = true }
   table.sort(list, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
   local picked, far = {}, flat(obs, w.meet)
   for _, want in ipairs({ "healer", "tank", "any" }) do
     for _, e in ipairs(list) do
-      if #picked < MOST - 1 and not e.taken and (want == "any" or role(e.class) == want) then
+      if #picked < MOST - 1 and not e.taken and (want == "any" or part(w, e.class) == want) and
+         not (w.dungeon and want == part(w, obs.class)) then                  -- (one of each will do there)
         e.taken = true
         picked[#picked + 1] = e
         far = math.max(far, e.d)
@@ -170,38 +221,42 @@ local function call(obs, c, id, list)
       end
     end
   end
-  co.till = obs.tick + (far > FAR_OFF and LATE or SOON)
+  co.till = obs.tick + (w.gather or far > FAR_OFF and LATE or SOON)
   c.co = co
   local names = {}
   for _, e in ipairs(picked) do
-    co.members[e.name] = { class = e.class, level = e.level, role = role(e.class) }
+    co.members[e.name] = { class = e.class, level = e.level, role = part(w, e.class) }
     names[#names + 1] = e.name
     tell(co, e.name, "call", string.format("%d %d", id, (co.till - obs.tick) / 4))
   end
   wb.log(string.format("company: calling %s for %s (quest %d)", table.concat(names, ", "), w.name, id))
 end
 
--- The board of a quest: ourselves on it, and the call when we have waited longest.
+-- The board of a quest: ourselves on it, and the call when we have waited longest. True: called.
 local function read(obs, c, id)
   local w, all = M.OPEN[id], {}
   c.since[id] = c.since[id] or obs.time
   wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = w.side })
-  c.posted = id
-  local first, sound = true, role(obs.class) ~= "other"
+  c.posted = type(c.posted) == "table" and c.posted or {}
+  c.posted[id] = true
+  local first, sound, has = true, role(obs.class) ~= "other", { [part(w, obs.class)] = true }
   for _, name in ipairs(wb.posters(board(id)) or {}) do
     local e = name ~= me() and wb.posted(board(id), name)
     if type(e) == "table" and type(e.time) == "number" and type(e.since) == "number" and type(e.x) == "number" and type(e.y) == "number" and
        type(e.level) == "number" and type(e.class) == "number" and e.side == w.side and e.map == w.meet.map and
        obs.time - e.time < FRESH and obs.time - e.time > -5 and e.level >= w.low and e.level <= w.high then
       local d = flat(e, w.meet)
-      if d <= REACH then
+      if d <= (w.reach or REACH) then
+        has[part(w, e.class)] = true
         all[#all + 1] = { name = name, d = d, class = e.class, level = e.level }
         if role(e.class) ~= "other" then sound = true end
         if e.since < c.since[id] or (e.since == c.since[id] and name < me()) then first = false end
       end
     end
   end
-  if first and #all + 1 >= math.max(w.players, sound and 3 or 4) then call(obs, c, id, all) end
+  if w.dungeon and not (has.tank and has.healer) then return false end
+  if first and #all + 1 >= math.max(w.players, sound and 3 or 4) then call(obs, c, id, all) return true end
+  return false
 end
 
 local WORDS = {}
@@ -221,7 +276,8 @@ function WORDS.yes(obs, c, peer, id, class, level)
   local co = mine()
   local m = co and co.id == id and co.caller == me() and co.members[peer]
   if not m or m.out then wb.tell(peer, "company off " .. id .. " lost it is over") return end
-  m.yes, m.class, m.level, m.role = true, tonumber(class) or m.class, tonumber(level) or m.level, role(tonumber(class) or m.class)
+  m.yes, m.class, m.level = true, tonumber(class) or m.class, tonumber(level) or m.level
+  m.role = part(M.OPEN[co.quest], m.class)
 end
 function WORDS.no(obs, c, peer, id) local co = mine() if co and co.id == id and co.caller == me() then co.members[peer] = nil end end
 function WORDS.here(obs, c, peer, id) local co = mine() local m = co and co.id == id and co.members[peer] if m then m.here = true end end
@@ -255,6 +311,19 @@ function WORDS.still(obs, c, peer, id, phase, lead)
     co.phase, co.till = "hunt", obs.tick + HUNT + SILENT
     wb.log("company: the hunt begins, " .. tostring(co.lead) .. " leads")
   end
+end
+-- All five are there: the run is the dungeon party's from here (dungeon/chance.lua).
+local function begin(obs, co, names)
+  local c, w = store(), M.OPEN[co.quest]
+  c.co, c.look_at = nil, obs.tick + LOOK
+  if #(obs.party or {}) > 0 then wb.leave_party() end
+  local ok, why = include("dungeon/chance").begin(names, w.dungeon)
+  wb.log(string.format("company: %s for %s: %s", table.concat(names, ", "), w.name, ok and "the run begins" or "no run, " .. tostring(why)))
+  if ok then c.run = { quest = co.quest, at = obs.time } else c.rest = obs.tick + REST end
+end
+function WORDS.begin(obs, c, peer, id, ...)
+  local co = from_caller(peer, id)
+  if co and M.OPEN[co.quest].dungeon then begin(obs, co, { ... }) end
 end
 -- From the lead.
 function WORDS.hit(obs, c, peer, id, guid)
@@ -305,7 +374,7 @@ local function tend(obs, co)
     co.said = obs.tick
     tell_all(co, "still", co.phase .. " " .. (co.lead or "-"))
     for name, m in pairs(co.members) do                     -- one invitation at a time
-      if name ~= me() and going(m) and not in_party(obs, name) and (co.phase == "meet" or m.here) and
+      if not w.dungeon and name ~= me() and going(m) and not in_party(obs, name) and (co.phase == "meet" or m.here) and
          (not m.asked or obs.tick - m.asked >= 80 or obs.tick < m.asked) and #(obs.party or {}) < 4 then
         m.asked = obs.tick
         wb.invite(name)
@@ -323,6 +392,17 @@ local function tend(obs, co)
     local will, n = enough(co, here)
     if not will then return off(obs, co, string.format("%d came in time", n)) end
     for name, m in pairs(co.members) do if not here(m) then tell(co, name, "off", "lost too late") co.members[name] = nil end end
+    if w.dungeon then                                      -- the tank first, then the healer (chance.begin)
+      local names = {}
+      for _, want in ipairs({ "tank", "healer", "any" }) do
+        local list = {}
+        for name, m in pairs(co.members) do if not m.named and (want == "any" or m.role == want) then list[#list + 1] = name end end
+        table.sort(list)
+        for i = 1, want == "any" and #list or 1 do names[#names + 1] = list[i] co.members[list[i]].named = true end
+      end
+      tell_all(co, "begin", table.concat(names, " "))
+      return begin(obs, co, names)
+    end
     co.phase, co.till, co.said, co.lead = "hunt", obs.tick + HUNT, nil, choose_lead(co, here)
     wb.log(string.format("company: %d set out for %s, %s leads", n, w.name, tostring(co.lead)))
     return
@@ -369,7 +449,7 @@ function M.look(obs)
   local c = store()
   if not loaded then                                 -- at a load: no post of ours stands, and we do not all read at once
     loaded = true
-    for id in pairs(M.OPEN) do if held(obs, id) then wb.post(board(id), nil) end end
+    for id, w in pairs(M.OPEN) do if held(obs, id) or guest(w, obs) then wb.post(board(id), nil) end end
     local sum = 0
     for i = 1, #me() do sum = (sum * 31 + string.byte(me(), i)) % LOOK end
     c.posted, c.look_at = nil, obs.tick + sum
@@ -389,7 +469,7 @@ function M.look(obs)
       co.have = true
       if co.members[me()] then co.members[me()].have = true end
       tell(co, co.caller, "have")
-    elseif not quest and not co.have then                     -- not in our log any more
+    elseif not quest and not co.have and not guest(M.OPEN[co.quest], obs) then                     -- not in our log any more
       if co.caller == me() then return off(obs, co, "the quest is gone") end
       tell(co, co.caller, "out", "no such quest")
       return over(obs, "the quest is gone")
@@ -403,16 +483,31 @@ function M.look(obs)
       return over(obs, away)
     end
     if co.caller == me() then return tend(obs, co) end
-    if obs.tick - co.heard > SILENT or obs.tick < co.heard or obs.tick > co.till + SILENT then return over(obs, "nothing from " .. co.caller) end
+    if obs.tick - co.heard > (M.OPEN[co.quest].silent or SILENT) or obs.tick < co.heard or obs.tick > co.till + SILENT then return over(obs, "nothing from " .. co.caller) end
     return
+  end
+  if type(c.run) == "table" then                     -- back from a dungeon: how it went
+    local w, last = M.OPEN[c.run.quest], include("dungeon/chance").last()
+    if w then
+      wb.log(string.format("company: back from %s after %.0f min: %s, %d bosses down", w.name, (obs.time - (tonumber(c.run.at) or obs.time)) / 60,
+                           last and tostring(last.why) or "no word of it", last and last.bosses or 0))
+    end
+    c.run, c.rest = nil, obs.tick + REST
   end
   if type(c.look_at) == "number" and obs.tick < c.look_at and obs.tick >= c.look_at - LOOK then return end
   if obs.in_combat then return end                   -- looked at after the fight; our post, if any, stands
   c.look_at = obs.tick + LOOK
-  for id in pairs(M.OPEN) do
-    if not held(obs, id) then c.since[id] = nil elseif free(obs, id) then return read(obs, c, id) end
+  -- On every board one is free for; off those it no longer is.
+  if type(c.posted) == "number" then c.posted = { [c.posted] = true } end
+  for id, w in pairs(M.OPEN) do
+    if not held(obs, id) and not guest(w, obs) then c.since[id] = nil end
+    if free(obs, id) then
+      if read(obs, c, id) then return end
+    elseif type(c.posted) == "table" and c.posted[id] then
+      wb.post(board(id), nil)
+      c.posted[id] = nil
+    end
   end
-  take_down(c)
 end
 
 -- ---------------------------------------------------------------- the hunt

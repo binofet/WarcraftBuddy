@@ -299,9 +299,17 @@ function M.step(obs, go)
     end
     if short > 0 or cut or (s.rest and obs.tick < s.rest) then return false end
     local life = memory.life or {}
+    local no_ride = place.map ~= obs.map and not (ride.allowed() and not ride.resting(obs) and ride.route(obs, place.by or place))
     local wait = (life.ride and "a ride under way") or (life.leave and "away from players for the hour") or (life.retreat and "walled in") or
                  (memory.quest and memory.quest.trip and "a hand-in trip under way") or (obs.health < 0.8 * math.max(obs.max_health or 1, 1) and "hurt") or
-                 (#(obs.party or {}) > 0 and "in a group") or (not include("trades").free(obs) and "not free for a long way")
+                 (#(obs.party or {}) > 0 and (include("company").on() and "in a company" or "in a group")) or (not include("trades").free(obs) and "not free for a long way")
+    -- A group of those who happened to meet is left for it: twenty had the money
+    -- and waited, nearly all for this (25 Dec). A company is seen through.
+    -- Only if nothing else is in the way, or it would be left for nothing, and again.
+    if wait == "in a group" and not obs.in_combat and include("trades").free(obs) and not no_ride then
+      wb.log("riding: the money is there: leaving the group for it")
+      wb.leave_party()
+    end
     if wait then
       s.looked = obs.tick - LOOK + 20                     -- for the moment only: again in five seconds
       if not (s.wait_said and obs.tick >= s.wait_said and obs.tick - s.wait_said < SAY) then
@@ -310,7 +318,7 @@ function M.step(obs, go)
       end
       return false
     end
-    if place.map ~= obs.map and not (ride.allowed() and not ride.resting(obs) and ride.route(obs, place.by or place)) then
+    if no_ride then
       if not (s.no_ride and obs.tick >= s.no_ride and obs.tick - s.no_ride < SAY) then
         s.no_ride = obs.tick
         wb.log("riding: the money is there, but no ride to " .. place.at .. " from here")

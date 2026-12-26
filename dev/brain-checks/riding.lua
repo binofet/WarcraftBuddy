@@ -127,9 +127,27 @@ run(M, 900)
 expect(has("trip given up: no flight down"), "no flight from him: given up", said[#said])
 go = walk
 M = world({ party = { {} } })
-expect(run(M, 300) == 0 and has("first: in a group"), "in a group: said, and not yet", said[#said])
-W.party = {}
-expect(run(M, 30) > 0, "alone: off within seconds")
+local left = 0
+wb.leave_party = function() left = left + 1 W.party = {} end
+expect(run(M, 60) > 0 and left == 1 and has("leaving the group for it"), "in a group of those we met: left, and off within seconds", left .. " " .. tostring(said[#said]))
+M = world({ party = { {} } })
+left = 0
+wb.leave_party = function() left = left + 1 end
+include("trades").free = function() return false end
+expect(run(M, 300) == 0 and left == 0 and has("first: in a group"), "in a group, and not free for a long way: not left for nothing", left)
+include("trades").free = function() return true end
+M = world({ party = { {} }, map = 571 })
+local allowed = include("ride").allowed
+include("ride").allowed = function() return false end
+expect(run(M, 300) == 0 and left == 0 and has("first: in a group"), "in a group, and no ride from here: not left for nothing", left)
+include("ride").allowed = allowed
+M = world({ party = { {} } })
+local on = true
+local company = include("company")
+company.on = function() return on end
+expect(run(M, 300) == 0 and left == 0 and has("first: in a company"), "in a company: seen through first", said[#said])
+W.party, on = {}, false
+expect(run(M, 30) > 0, "over: off within seconds")
 M = world({ gone = true })
 run(M, 1000)
 expect(has("the trainer is not here"), "no trainer there: given up", said[#said])

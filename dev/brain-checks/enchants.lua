@@ -32,7 +32,10 @@ local function person(name, guid, x)
     trade_agree = function() window.stage = "open" return true end,
     trade_cancel = function() window, last = nil, "cancelled" return true end,
     trade_show = function(g) local m, o = mine(), other() for _, i in ipairs(p.bag) do if i.guid == g then m.show = i end end m.ok, o.ok = false, false return m.show ~= nil end,
-    cast_trade = function(id) if not p.dud then mine().spell = id end p.presses = { { spell = id, stage = p.dud and "failed" or "sent", age = 0 } } p.casts = (p.casts or 0) + 1 return true end,
+    cast_trade = function(id)                             -- as the server answers: noted is "failed" with reason 27, a second press reason 42
+      local reason = p.dud and 12 or (mine().spell or 0) ~= 0 and 42 or 27
+      if reason == 27 then mine().spell = id end
+      p.presses = { { spell = id, stage = "failed", reason = reason, age = 0 } } p.casts = (p.casts or 0) + 1 return true end,
     trade_gold = function(n) mine().gold = n mine().ok, other().ok = false, false return true end,
     trade_accept = function()
       local m, o, og = mine(), other()
@@ -54,7 +57,7 @@ local function person(name, guid, x)
       local o, og = other()
       local t = { with = og, stage = window.stage == "open" and "open" or window.by == p.guid and "asking" or "asked", we_accepted = m.ok or false, they_accepted = o.ok or false }
       if window.stage == "open" then
-        t.their_gold, t.our_gold, t.their_spell, t.our_spell, t.our_items = o.gold, 0, o.spell, 0, {}
+        t.their_gold, t.our_gold, t.their_spell, t.our_spell, t.our_items = o.gold, 0, o.spell, m.spell, {}
         t.their_items = o.show and { { entry = o.show.entry, count = 1, slot = 6, enchant = o.show.enchant } } or {}
       end
       return t
@@ -199,7 +202,7 @@ expect(assert(loadfile(BRAINS .. "/keep.lua"))().keep({ class = 1 }, b.bag[3]) =
 -- 8. A press that never left counts as a failure. A mounted enchanter goes farther than one on foot.
 m, b = fresh()
 local cast = m.wb.cast_trade
-m.wb.cast_trade = function(id) cast(id) window.sides[MIRA].spell = 0 m.presses[1].stage = "not_sent" return true end
+m.wb.cast_trade = function(id) cast(id) window.sides[MIRA].spell = 0 m.presses[1].stage, m.presses[1].reason = "not_sent", nil return true end
 run(150, m, b)
 expect(b.money == 100000 and has(m, "the enchant failed"), "a press not sent: called off, nothing paid", m.said[#m.said])
 m, b = fresh()

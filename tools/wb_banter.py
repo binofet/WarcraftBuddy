@@ -89,6 +89,7 @@ PATTERNS = [   # the client's own lines, and one of combat.lua, which has no eve
     ('level', re.compile(r'^level (\d+) -> (\d+)'), 3, 0),
     ('roll_won', re.compile(r'^roll won: (\w+) need (\d+) on (?!item \d+$)(.+?)\s*$'), 3, 60),
     ('need', re.compile(r'^roll: need on (.+?)\s*$'), 2, 0),
+    ('greed', re.compile(r'^roll: greed on (.+?)\s*$'), 0, 0),
 ]
 KEEP = {'wipe': 600, 'boss': 600, 'run_end': 600}          # seconds an event stays worth a word (a party that chain-pulls is rarely quiet); the rest, 150
 # First words the policies' own messages open with (party.lua on_message and the like). Those travel by wb.tell,
@@ -288,6 +289,8 @@ def parse(row, members):
         elif kind == 'need':
             e['item'] = g[1]
             e['fact'] = '%s rolled need on %s.' % (who, g[1])
+        elif kind == 'greed':
+            e['item'] = g[1]
         return e
     return None
 
@@ -363,6 +366,7 @@ class Party:
         self.fought = None         # the last fight that ended, with its length and the tank's health at the end
         self.dead = None           # the run that is on: [(who died, in which fight)]; None outside a run
         self.rolls = []            # (when, winner, item) of need rolls won
+        self.votes = []            # (when, who, item) of every need or greed, whoever won
         self.spells = {}           # name -> spell names from its own book
         self.prev = set()          # themes of the last exchange
         self.fighting = None       # when the fight we believe is on began
@@ -539,7 +543,13 @@ class Party:
                 else:                                # four were expected and two came: no big pull, and the next one may be told
                     self.seen.pop(('big_pull', ''), None)
             self.pulling = None
+        if kind in ('need', 'greed'):
+            self.votes = [v for v in self.votes if now - v[0] < 90] + [(now, who, e['item'])]
         if kind == 'roll_won':                       # every client that hears the result logs it: one roll, told once
+            # Who else rolled: untold, the winner teased one who had passed for a roll never made. Not known when the winner's own is not.
+            by = {v[1] for v in self.votes if v[2] == e['item'] and now - v[0] < 90}
+            if who in by:
+                e['fact'] += ' Also rolled on it: %s.' % ', '.join(sorted(by - {who})) if by - {who} else ' Nobody else rolled on it: the others passed.'
             # Two real drops of one item to one winner within five minutes (bags, cloth) are told as one too: accepted.
             self.rolls = [r for r in self.rolls if now - r[0] < 300 and r[1:] != (who, e['item'])] + [(now, who, e['item'])]
         if kind in ('fight_over', 'close'):
