@@ -2123,6 +2123,13 @@ local function kill_order(obs, foes)
   for _, unit in ipairs(foes) do
     if unit.guid == memory.target and not unit.dead and not class.avoided(obs, unit.guid) then now = unit end
   end
+  -- One whose death takes the others along (last_blow.lua). Not where ours is
+  -- beside us and that one is beyond the 25 yards of the rule below.
+  local last, reason = include("last_blow").first(foes, now)
+  if last and not class.avoided(obs, last.guid) and not (now and last.distance > 25 and now.distance < 10) then
+    if now and now.guid == last.guid then return now end
+    return last, reason, now
+  end
   if now then
     local now_kind = caller_kind(now)
     local other, why
