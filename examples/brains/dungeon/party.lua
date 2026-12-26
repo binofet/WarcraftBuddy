@@ -7067,7 +7067,8 @@ function lead(obs, foes)
     finish_run(obs)
     -- A clean one is written down, and the party goes on (next.lua).
     local clean = not party.single and not party.raid and not party.escort and not party.once and include("next").clean(memory.run, here)
-    if clean then include("next").record(party.instance) end
+    local but = clean and include("next").without(obs, here) or nil
+    if clean then include("next").record(party.instance, but) end
     memory.run.done, memory.run.at = true, nil
     memory.phase = "travel"
     if nxt then
@@ -7081,9 +7082,9 @@ function lead(obs, foes)
       if clean and include("next").cleared(data.instances, party, party.instance) then
         local on = include("next").pick(obs, data.instances, party)
         if on then
-          say(obs, string.format("%s is cleared, nobody dead: next %s, the one not yet cleared for our levels", here.name or party.instance, data.instances[on].name or on))
+          say(obs, string.format("%s is cleared%s, nobody dead: next %s, the one not yet cleared for our levels", here.name or party.instance, but and " but for " .. but or "", data.instances[on].name or on))
           set_instance(on, true)
-        else say(obs, string.format("%s is cleared, nobody dead; none left for our levels: again here", here.name or party.instance)) end
+        else say(obs, string.format("%s is cleared%s, nobody dead; none left for our levels: again here", here.name or party.instance, but and " but for " .. but or "")) end
       end
     end
   end

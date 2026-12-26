@@ -28,10 +28,19 @@ local function kept_list()
   return type(k) == "table" and type(k.cleared) == "table" and k.cleared or {}, type(k) == "table" and k or {}
 end
 
-function M.record(key)
+-- Whom a row leaves out that a full clear has (`without`, by side): "all but
+-- Ironaya" is no full clear (Thrall, 2026-12-25). Nil when it has them all.
+function M.without(obs, inst)
+  local w = type(inst) == "table" and inst.without
+  return type(w) == "table" and w[HORDE[obs.race] and "horde" or "alliance"] or nil
+end
+
+-- `but`: whom the row left out. Written beside it: the party goes on, and once
+-- the row has them such a clear counts no more and the party comes back.
+function M.record(key, but)
   local list, k = kept_list()
-  if list[key] or not wb.keep then return end
-  list[key] = true
+  if list[key] == true or list[key] ~= nil and list[key] == but or not wb.keep then return end
+  list[key] = but or true
   k.cleared = list
   wb.keep(k)
 end
@@ -40,7 +49,8 @@ end
 local function cleared(instances, party, key)
   local list = kept_list()
   local function has(name)
-    if list[name] then return true end
+    local row = instances[name]
+    if list[name] == true or list[name] and type(row) == "table" and row.without then return true end
     for _, c in ipairs(party.cleared or {}) do if c == name then return true end end
     return false
   end
