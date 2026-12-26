@@ -9337,7 +9337,8 @@ function decide(obs)
     end
   end
   if party and here and not obs.dead and not obs.ghost then
-    include("shut").keep(obs, here, type(memory.run) == "table" and memory.run.down, say)
+    include("shut").keep(obs, here, type(memory.run) == "table" and memory.run.down, say,
+                         obs.in_combat and obs.map == here.map and field.engaged(obs, field.ours(obs)) or nil)
     -- One about to burst is stunned by it and has no target: no enemy of the
     -- fight, and the fight "over" (Keli'dan, 2026-12-25 19:05:50 to
     -- 19:05:55). So it is looked for here among all in sight, in any phase.
