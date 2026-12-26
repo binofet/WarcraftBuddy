@@ -2158,6 +2158,13 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
   };
   book_view_.walking = [this] { return mover_.walking(); };
+  book_view_.blows = [this](double seconds) {
+    const auto& log = world_.combat_log();
+    const uint64_t now = Loop::clock_ms(), back = seconds > 0 ? static_cast<uint64_t>(seconds * 1000) : 0;
+    size_t from = log.size();
+    while (from > 0 && log[from - 1].at_ms + back >= now) --from;
+    return std::vector<CombatEvent>(log.begin() + static_cast<std::ptrdiff_t>(from), log.end());
+  };
   book_view_.honor = [this](uint32_t* honor, uint32_t* arena, uint32_t* kills, uint64_t* earned) {
     const Entity* me = world_.find(self_.guid);
     if (!me) return false;
