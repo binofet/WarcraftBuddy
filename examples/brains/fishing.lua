@@ -408,7 +408,10 @@ local function line(obs, s)
     if obs.tick - s.cast_at < 8 and obs.tick >= s.cast_at then return true end
     local why = "no line in the water"
     for _, p in ipairs(obs.presses or {}) do
-      if p.spell == s.cast and p.stage == "failed" and (p.age or 0) < 4 then why = p.reason_name or tostring(p.reason) end
+      if p.spell == s.cast and p.stage == "failed" and (p.age or 0) < 4 then
+        why = p.reason_name
+        if not why or why == "" then why = "reason " .. tostring(p.reason) end       -- one the client has no name for
+      end
     end
     s.cast_at = nil
     if s.spot then
