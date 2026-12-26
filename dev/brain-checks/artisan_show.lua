@@ -78,6 +78,9 @@ do
   wb.mounted = function() return false end
   wb.cast = function() casts, herbs, made = casts + 1, herbs - 1, made + 1 end
   local s
+  local shelf = { entry = LMP, stock = 2 }                 -- what another of our side has on the board
+  wb.posters = function() return { "other" } end
+  wb.posted = function() return { side = "horde", at = tick / 4, goods = { shelf } } end
   local function craft(n, left, free)
     local busy = 0
     for _ = 1, n do
@@ -108,6 +111,13 @@ do
   local early = casts
   craft(40)
   expect(early == 0 and casts == 12, "none comes: made all the same after a minute", early .. " " .. casts)
+  shelf.stock = 0
+  fresh(3) craft(20)
+  expect(casts == 3 and #calls == 0, "nobody of our side has one for sale: the three are made at once", casts .. " " .. list())
+  shelf.stock, shelf.entry = 2, 929                        -- only healing potions on the board
+  fresh(3) craft(20)
+  expect(casts == 3, "another kind on the board does not count", casts)
+  shelf.entry = LMP
   fresh(12) s = { made = {}, failed = {}, stat = {}, later = {}, hold = tick + 9999, called = tick + 9999 } craft(60)
   expect(casts == 12, "marks from before a restart do not hold it up", casts)
 end
