@@ -151,6 +151,37 @@ local ok, err = pcall(run, lineage, 500)
 expect(ok and writes == 0, "an older binary: no error and nothing written", err)
 expect(lineage.record().life.born_played == nil and lineage.record().record.played == 0, "no played time without wb.played", lineage.record().record.played)
 
+-- Genes: generation 0 writes today's numbers down and plays without any; an heir plays by its own.
+kept, clock = {}, 100
+harness(true)
+lineage = fresh()
+run(lineage, 1)
+expect(kept.lineage and kept.lineage.genes and kept.lineage.genes.reach == 3 and memory.genes == nil, "generation 0: genes written down, played without", kept.lineage and kept.lineage.genes)
+kept.lineage.life.generation, kept.lineage.genes.reach = 1, 2
+lineage = fresh()
+run(lineage, 1)
+expect(memory.genes and memory.genes.reach == 2, "an heir: its own genes are in play", memory.genes and memory.genes.reach)
+
+-- A child's first file (genes.child): its parents and its genes are taken from it.
+kept, clock = { born = { guid = GUID, at = 5000, generation = 3, lineage = "line", parents = { { guid = "a", name = "Ann" }, { guid = "b" } }, genes = { reach = 2 } } }, 0
+harness(true)
+lineage = fresh()
+said = {}
+run(lineage, 1)
+r = kept.lineage
+expect(r.life.generation == 3 and r.life.parents[1].name == "Ann" and r.life.born_at == 5000 and r.life.lineage == "line" and memory.genes and memory.genes.reach == 2, "a child: its generation, parents, birth and genes")
+local told
+for _, l in ipairs(said) do told = told or l:find("born to Ann and b, generation 3", 1, true) end
+expect(told, "said once, for people")
+said = {}
+lineage = fresh()
+run(lineage, 1)
+expect(#said == 0 and memory.genes and memory.genes.reach == 2, "after a restart: the same genes, not said again", said[1])
+kept = { born = { guid = "another", generation = 3, genes = { reach = 2 } } }
+lineage = fresh()
+run(lineage, 1)
+expect(kept.lineage.life.generation == 0 and memory.genes == nil, "another's birth under our name: not ours")
+
 -- Logged in dead (a restart while dead): not a new death.
 kept, clock = {}, 100
 harness(true)
@@ -169,4 +200,65 @@ run(lineage, 1)
 r = lineage.record()
 expect(r.life.lineage == "brawl-37" and r.life.after == "Oldname", "a born file names the lineage it continues", r.life.lineage)
 
+-- Written every ten minutes where there are many: the first at once.
+do
+  kept, writes, clock = {}, 0, 7200
+  lineage = fresh()
+  lineage.every = 10
+  run(lineage, 1)
+  expect(writes == 1, "every ten: the first at once", writes)
+  run(lineage, 240 * 30)
+  expect(writes == 4, "then three in half an hour", writes)
+  expect(lineage.record().record.minutes >= 30, "counted every minute all the same", lineage.record().record.minutes)
+end
+-- The last bosses of the last level: fought and then dead before our eyes, at 80.
+do
+  kept, clock = {}, 7200
+  lineage = fresh()
+  run(lineage, 1, { level = 80 })
+  local function boss(entry, health) return { { entry = entry, name = "Boss", health = health, max_health = 1000, dead = health == 0, guid = "b" } } end
+  local LAST = { [533] = 15990, [615] = 28860, [616] = 28859, [603] = 33288, [649] = 34564, [631] = 36597, [724] = 39863 }
+  local function got() return lineage.record().record end
+  clock = 10800
+  run(lineage, 1, { level = 80, map = 533, units = boss(15990, 0) })
+  expect(not (got().endgame or {})[15990], "found dead: not ours")
+  run(lineage, 1, { level = 80, map = 533, units = boss(15990, 500) })
+  run(lineage, 1, { level = 80, map = 533, units = boss(15990, 0) })
+  expect(not got().endgame[15990], "hurt while we stood out of the fight: not ours")
+  run(lineage, 1, { level = 79, map = 533, in_combat = true, units = boss(15990, 500) })
+  run(lineage, 1, { level = 79, map = 533, in_combat = true, units = boss(15990, 0) })
+  expect(not got().endgame[15990], "at 79: does not count")
+  run(lineage, 1, { level = 80, map = 533, in_combat = true, units = boss(15990, 500) })
+  run(lineage, 1, { level = 80, map = 533, units = boss(15990, 0) })
+  expect(got().endgame[15990] == 10800 and not got().finished, "fought and dead: kept with our whole age, not yet finished", got().endgame[15990])
+  clock = 14400
+  for map, entry in pairs(LAST) do
+    if entry ~= 15990 then
+      run(lineage, 1, { level = 80, map = map, in_combat = true, units = boss(entry, 500) })
+      run(lineage, 1, { level = 80, map = map, units = boss(entry, 0) })
+    end
+  end
+  expect(got().finished == 14400, "all seven: finished, at the age of the last", got().finished)
+  run(lineage, 240, { level = 80 })
+  expect(kept.lineage.record.finished == 14400 and kept.lineage.record.endgame[36597] == 14400, "and kept")
+end
+for _, line in ipairs(said) do expect(not line:find("cannot count", 1, true), "no error hidden by the guard", line) end
+
+-- Half a record, and an error: neither stops the character, and it is said once.
+kept, clock = { lineage = { life = { guid = GUID } } }, 100
+harness(true)
+lineage = fresh()
+run(lineage, 1)
+expect(kept.lineage.record and kept.lineage.record.age == 100, "half a record in the file: a new one begins", kept.lineage.record)
+local count = lineage.count
+lineage.count = function() error("on purpose") end
+said = {}
+expect(pcall(run, lineage, 600), "an error in the counting does not reach the policy")
+local n = 0
+for _, line in ipairs(said) do if line:find("cannot count", 1, true) then n = n + 1 end end
+expect(n == 1, "and is said once", n)
+lineage.count = count
+clock = 400
+run(lineage, 500)
+expect(kept.lineage.record.age == 400, "and counting goes on once it can", kept.lineage.record.age)
 if bad > 0 then error(bad .. " wrong") end

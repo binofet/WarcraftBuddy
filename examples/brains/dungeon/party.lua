@@ -2390,7 +2390,14 @@ local function unplanted(obs, foes)
   if type(nf) ~= "table" or #foes == 0 then return foes end
   local list = {}
   for _, u in ipairs(foes) do if not nf[u.entry] then list[#list + 1] = u end end
-  if #list == 0 then return foes end
+  -- Nothing but mines left: for those of us who shoot one within their reach
+  -- it is still a target; for nobody else, and none farther off, is it a
+  -- fight. (dg4a, Gnomeregan, 2026-12-26 03:59:16: the Agent dead, a mine 31
+  -- yards off "in the fight"; "shoots at us: killed first", the pets sent,
+  -- the tank seventeen yards out to it, 375 on him when it burst.)
+  if #list == 0 then
+    for _, u in ipairs(foes) do if include("mines").shoots(obs, u) then list[#list + 1] = u end end
+  end
   return list
 end
 

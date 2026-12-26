@@ -252,21 +252,27 @@ class AvoidFilter : public dtQueryFilter {
 
 bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string* error, float lane,
                        const std::vector<Avoid>* avoid, bool second) {
-  bool found = find_here(from, to, path, error, lane, avoid);
-  if ((found && !path->partial) || path->leg || !second || !second_) return found;
-  // A goal nobody can walk to is asked for again and again, and is the dearest route there is.
+  // A goal nobody can walk to is asked for again and again, by a walker every few steps, and is the dearest route
+  // there is: the wider look and the second map took a third of a thread for fifty characters (26 Dec 2026). So a
+  // refusal holds for the neighbourhood it was asked from: 64 yards, or 8 when the goal is itself that near.
+  const float cell = std::hypot(to.x - from.x, to.y - from.y) < 96.0f ? 8.0f : 64.0f;
   uint64_t key = 1469598103934665603ull;
-  for (float v : {from.x, from.y, from.z, to.x, to.y, to.z})
-    key = (key ^ static_cast<uint64_t>(static_cast<uint32_t>(static_cast<int32_t>(std::floor(v / 8.0f))))) * 1099511628211ull;
+  auto mix = [&key](float v, float size) {
+    key = (key ^ static_cast<uint64_t>(static_cast<uint32_t>(static_cast<int32_t>(std::floor(v / size))))) * 1099511628211ull;
+  };
+  mix(from.x, cell), mix(from.y, cell), mix(from.z, cell), mix(to.x, 8.0f), mix(to.y, 8.0f), mix(to.z, 8.0f);
   uint64_t now = Loop::clock_ms();
+  bool refused = false;
   {
     std::lock_guard<std::mutex> hold(refused_lock_);
     auto it = refused_.find(key);
-    if (it != refused_.end() && now < it->second) return found;
+    refused = it != refused_.end() && now < it->second;
   }
+  bool found = find_here(from, to, path, error, lane, avoid, !refused);
+  if ((found && !path->partial) || path->leg || refused || !second) return found;
   Path other;
   std::string why;
-  if (second_->find_here(from, to, &other, &why, lane, avoid) && !other.partial && !second_->too_steep(other)) {
+  if (second_ && second_->find_here(from, to, &other, &why, lane, avoid, true) && !other.partial && !second_->too_steep(other)) {
     other.second = true;
     *path = std::move(other);
     error->clear();
@@ -314,7 +320,7 @@ bool NavMap::too_steep(const Path& path) {
 }
 
 bool NavMap::find_here(const Vec3& from, const Vec3& goal, Path* path, std::string* error, float lane,
-                       const std::vector<Avoid>* avoid) {
+                       const std::vector<Avoid>* avoid, bool wide) {
   Vec3 to = goal;
   bool leg = false;   // The goal is further than one search spans: this call plans the first leg toward it.
   path->points.clear();
@@ -385,7 +391,7 @@ bool NavMap::find_here(const Vec3& from, const Vec3& goal, Path* path, std::stri
     *error = "no route";
     return false;
   }
-  if (!leg && corridor[corridor_len - 1] != end_poly) {
+  if (wide && !leg && corridor[corridor_len - 1] != end_poly) {
     // The road can swing wider than the ground looked at: Menethil to Dun Algaz leaves the box round its two ends
     // by three tiles (25 Dec 2026). Look once more with more ground on every side, if there is any not yet loaded.
     reading.unlock();

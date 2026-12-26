@@ -152,6 +152,10 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<uint64_t()> riding;
   // Our own bobber in the water: its guid (0: none), where it is, and how long ago the fish bit (-1: not yet).
   std::function<uint64_t(Vec3*, int64_t*)> bobber;
+  // Something worth seeing is about to happen here, or happens now: what (a short word), and for how many seconds.
+  std::function<void(const std::string&, double)> show;
+  // How many have our picture open now: a stream camera, a recorder.
+  std::function<size_t()> watchers;
   std::function<bool(uint32_t*, uint32_t*)> played;        // Seconds played, in all and at this level; false until the server has said.
   // An offer standing before us: kind 0 a resurrection, 1 a summons. Who offers (guid, and the name
   // when the server gave one) and, for a summons, the seconds left to answer. False when none stands.

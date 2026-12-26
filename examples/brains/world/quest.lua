@@ -794,7 +794,7 @@ end
 -- less each time (at most to two below its own), and three wins give one back.
 function M.reach(obs)
   local beaten = math.ceil(store().beaten or 0)
-  if beaten <= 0 then return obs.level + 3 end
+  if beaten <= 0 then return obs.level + (memory.genes and memory.genes.reach or 3) end      -- an heir's own number (genes.lua), else 3
   return obs.level + 1 - math.min(beaten, 3)
 end
 
@@ -847,7 +847,7 @@ end
 -- one or two, higher for each one won. See M.fought.
 local function nerve(obs)
   local q = store()
-  if q.nerve_level ~= obs.level then q.nerve, q.nerve_level = math.max(q.nerve or 1, 0.9), obs.level end
+  if q.nerve_level ~= obs.level then q.nerve, q.nerve_level = math.max(q.nerve or 1, memory.genes and memory.genes.nerve or 0.9), obs.level end
   return q.nerve
 end
 
@@ -861,7 +861,7 @@ function M.fought(obs, won, foes)
     wb.log("beaten by a single one: pulling up to level " .. M.reach(obs))
   end
   if won then store().nerve = math.min(now + 0.02, 1.15)
-  elseif foes <= 2 then store().nerve = math.max(now * 0.88, 0.65) end
+  elseif foes <= 2 then store().nerve = math.max(now * (memory.genes and memory.genes.wary or 0.88), 0.65) end
 end
 
 local function strength(obs)
@@ -884,6 +884,7 @@ end
 
 -- A place where we died twice at this level (see M.fell).
 local DANGER = 90
+local function danger() return memory.genes and memory.genes.danger or DANGER end      -- an heir's own number (genes.lua)
 -- Ground where players killed us twice: nothing there for a while, not a
 -- fight, a quest goal or a place to work (life.lua: Duntok died to players
 -- nine times in an hour round Tarren Mill, the town closed but its quests
@@ -912,13 +913,13 @@ end
 -- part of `deadly` that is about creatures, not players' closed ground.
 local function fallen(obs, place, within)
   for _, f in ipairs(store().falls or {}) do
-    if f.times >= 2 and obs.level <= f.level and f.map == obs.map and apart(f, place) < (within or DANGER) then return true end
+    if f.times >= 2 and obs.level <= f.level and f.map == obs.map and apart(f, place) < (within or danger()) then return true end
   end
   -- Killed among three or more: fifteen minutes away, unless a partner is with us.
   local m = store().mobbed
   -- A camp reaches further than one spot: 150 yd (Dundan, 26, died again at
   -- Bael'dun 33 yd from a spot closed 14 minutes before, its goal 111 yd off).
-  if m and obs.tick < m.till and obs.tick >= m.tick and m.map == obs.map and apart(m, place) < math.max(within or DANGER, 150) and
+  if m and obs.tick < m.till and obs.tick >= m.tick and m.map == obs.map and apart(m, place) < math.max(within or danger(), 150) and
      not company(obs) then return true end
   return false
 end
@@ -1451,7 +1452,7 @@ function M.fell(obs, mob, by_players)
   if by_players and not (mob and mob >= 3) then q.goal = nil return end
   q.falls = q.falls or {}
   for _, f in ipairs(q.falls) do
-    if f.map == obs.map and apart(f, obs) < DANGER / 2 then
+    if f.map == obs.map and apart(f, obs) < danger() / 2 then
       -- Once closed, a single death after the next level closes it again.
       f.times, f.level = ((f.level == obs.level or f.times >= 2) and f.times or 0) + 1, obs.level
       if f.times >= 2 then wb.log("too dangerous for now: around " .. math.floor(f.x) .. " " .. math.floor(f.y)) end
@@ -1524,7 +1525,7 @@ end
 local function shut_ground(obs)
   local q, circles, them = store(), {}, {}
   for _, f in ipairs(q.falls or {}) do
-    if f.times >= 2 and obs.level <= f.level and f.map == obs.map then circles[#circles + 1] = { x = f.x, y = f.y, r = DANGER, half = DANGER / 2 } end
+    if f.times >= 2 and obs.level <= f.level and f.map == obs.map then circles[#circles + 1] = { x = f.x, y = f.y, r = danger(), half = danger() / 2 } end
   end
   local m = q.mobbed
   if m and obs.tick < m.till and obs.tick >= m.tick and m.map == obs.map and not company(obs) then circles[#circles + 1] = { x = m.x, y = m.y, r = 150, half = 150 } end
@@ -1907,7 +1908,7 @@ local function round(obs, go)
     -- A goal picked before a death closed its ground is not kept (Dundan,
     -- 26, died at Bael'dun again 14 minutes after the first, 23 Dec).
     if goal.map ~= obs.map or not quest or quest.complete ~= goal.complete or shelved(obs, quest) or
-       deadly(obs, goal, goal.complete and DANGER / 2) then
+       deadly(obs, goal, goal.complete and danger() / 2) then
       goal, q.goal = nil, nil
     end
   end
@@ -2743,7 +2744,7 @@ function M.deliver(obs, go)
           local d = apart({ x = x, y = y }, obs)
           local key = "e" .. quest.id .. ":" .. math.floor(x / 15) .. ":" .. math.floor(y / 15)
           if d < least and not (q.been and q.been[key] and obs.tick < q.been[key]) and
-             not deadly(obs, { x = x, y = y }, DANGER / 2) and not crowded(obs, { x = x, y = y }) then
+             not deadly(obs, { x = x, y = y }, danger() / 2) and not crowded(obs, { x = x, y = y }) then
             goal, least = { map = map, x = x, y = y, z = z, key = key, quest = quest.id, complete = true, near = true }, d
           end
         end)

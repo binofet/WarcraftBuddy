@@ -78,7 +78,7 @@ class NavMap {
 
  private:
   bool find_here(const Vec3& from, const Vec3& to, Path* path, std::string* error, float lane,
-                 const std::vector<Avoid>* avoid);
+                 const std::vector<Avoid>* avoid, bool wide);
   // Does the ground along a route found here rise or fall at more than a player's slope over three yards?
   bool too_steep(const Path& path);
   bool load_tile(int gx, int gy);
@@ -103,7 +103,7 @@ class NavMap {
   std::unordered_map<uint32_t, Mapping> tiles_;  // Keyed by gx << 8 | gy.
   std::unique_ptr<NavMap> second_;
   std::mutex refused_lock_;
-  std::unordered_map<uint64_t, uint64_t> refused_;   // From here to there the second map had no way either: until when.
+  std::unordered_map<uint64_t, uint64_t> refused_;   // From round here to there no wider look and no second map had a way: until when.
 };
 
 // Process-wide registry. Returns nullptr when `mmaps_dir` is empty. Any thread.

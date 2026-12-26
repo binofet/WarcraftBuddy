@@ -29,7 +29,7 @@ local function store()
   return memory.mines
 end
 
--- What a boss lays on the ground, from his own cast (the row's `lays`: by the
+-- What a boss lays on the ground, from his own cast (the row's `clouds`: by the
 -- spell, { name, secs }): it lies where he stood. The list of units holds the
 -- nearest 24, and with more about us the dead of the fight come before what
 -- nobody can select: a cloud is then in no list. (dg5h, the Blood Furnace,
@@ -37,7 +37,7 @@ end
 -- units near, and he stood in two of Broggok's clouds to his death, 1,100 a
 -- second at the end; the four farther off saw them.)
 local function lay(obs, here)
-  local rows = here and type(here.lays) == "table" and obs.map == here.map and here.lays
+  local rows = here and type(here.clouds) == "table" and obs.map == here.map and here.clouds
   local list = type(memory.laid) == "table" and memory.laid or {}
   for i = #list, 1, -1 do
     local c = list[i]
@@ -135,12 +135,17 @@ function M.leave(obs, here, u, planted)
   return false
 end
 
+-- One of us who shoots, and it within reach.
+function M.shoots(obs, u)
+  return SHOOTS[obs.class] == true and type(u.distance) == "number" and u.distance <= 28
+end
+
 -- Which one a shooter shoots now: the nearest it may reach from where it stands.
 function M.shoot(obs, here)
   if not SHOOTS[obs.class] then return nil end
   local best
   for _, u in ipairs(obs.units or {}) do
-    if row_mine(here, u) and u.distance <= 28 and (obs.class ~= 3 or u.distance >= 6) and (not best or u.distance < best.distance) and
+    if row_mine(here, u) and M.shoots(obs, u) and (obs.class ~= 3 or u.distance >= 6) and (not best or u.distance < best.distance) and
        not (rawget(wb, "sight") and wb.sight(u.guid) == false) then best = u end
   end
   if best and memory.mine_shot ~= best.guid then

@@ -1396,6 +1396,8 @@ std::string Character::discover_text() {
   out += strf("still_ms=%lld\nbg_queue=%s\nghost=%s\nboss=%u\nflag=%s\n", ago(still_since_ms_), queue,
               errands_.ghost() ? "yes" : "no", boss, flag ? "yes" : "no");
   out += strf("fishing=%s\n", bobber() ? "yes" : "no");
+  const bool showing = !show_.empty() && now < show_until_ms_;
+  out += strf("show=%s\nshow_left_ms=%llu\n", showing ? show_.c_str() : "", showing ? static_cast<unsigned long long>(show_until_ms_ - now) : 0ull);
   return out;
 }
 
@@ -2088,6 +2090,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     }
     return sent;
   };
+  book_view_.show = [this](const std::string& what, double seconds) {
+    show_ = what, show_until_ms_ = Loop::clock_ms() + static_cast<uint64_t>(seconds * 1000);
+  };
+  book_view_.watchers = [this]() -> size_t { return spectator_.subscriber_count(); };
   book_view_.bobber = [this](Vec3* at, int64_t* bite_ago_ms) -> uint64_t {
     const Entity* line = bobber();
     if (!line) return 0;

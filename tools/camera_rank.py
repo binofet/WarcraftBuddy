@@ -30,6 +30,10 @@ KEEP = 100                                        # seconds a name stays offered
 FLOOR = {"Raids": 30, "Dungeons": 16, "Battlegrounds": 34, "Fights in the world": 40, "Out in the world": 30}
 
 
+# What a policy can announce with wb.show, and what it is worth: a life's beginning and end before all else.
+SHOWN = {"birth": 125, "farewell": 130, "fishing": 95, "mining": 80, "herbs": 80, "skinning": 70, "crafting": 70}
+
+
 class Seen:
     __slots__ = ("at", "pos", "map", "session", "dealt", "events", "fight", "blow", "move", "deaths", "death_at", "still")
 
@@ -116,6 +120,8 @@ class Rank:
             score += min(number(r, "players_in_view"), 6) * 3 if s.fight > 0.2 else 0
             if s.fight < 0.35:                             # no fight: one on the way, seeing the land
                 share, score = "Out in the world", 60 * s.move + min(number(r, "units_in_view") + 2 * number(r, "players_in_view"), 25)
+        if r.get("show") in SHOWN and not fighting and share in ("Fights in the world", "Out in the world"):
+            return SHOWN[r["show"]], "Out in the world"    # its policy says ahead of time what is about to happen (wb.show)
         if r.get("fishing") == "yes" and not fighting and share in ("Fights in the world", "Out in the world"):
             return 95, "Out in the world"                  # the owner's wish: a line in the water is worth watching, standing still or not
         if r.get("bg_queue") in ("queued", "invited") and not fighting and s.move < 0.3 or now - s.still > 20:
