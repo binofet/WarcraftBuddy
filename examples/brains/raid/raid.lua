@@ -113,6 +113,23 @@ raise.told = function(obs, u)
     wb.tell(data.leader, string.format("ru %s %.1f %.1f %.1f %s %.1f", string.lower(u.name or "one"), u.x or 0, u.y or 0, u.z or 0, tostring(obs.map), obs.z or 0))
   end
 end
+-- A soulstone on a healer while a boss is still ahead (raid/stone.lua).
+raise.stone_ahead = function(obs)
+  if memory.phase ~= "ready" or not memory.begun or obs.in_combat or obs.dead or obs.ghost or obs.map ~= here.map then return end
+  local stop, healers, warlocks = here.stops[memory.stop or 0], {}, {}
+  local ahead = stop and stop.boss and not (memory.run and memory.run.down and memory.run.down[stop.boss])
+  for _, name in ipairs(data.priests) do healers[#healers + 1] = name end
+  for _, name in ipairs(data.healers) do healers[#healers + 1] = name end
+  local r = ahead and rawget(wb, "roster") and wb.roster()
+  local nine = {}
+  for _, m in ipairs(r and r.members or {}) do if m.class == 9 and m.name then nine[string.lower(m.name)] = true end end
+  for _, name in ipairs(data.members) do if nine[name] then warlocks[#warlocks + 1] = name end end
+  include("raid/stone").lead(obs, { on = ahead, healers = healers, warlocks = warlocks, tell = wb.tell, log = function(t) say(obs, t) end,
+    alive = function(name)
+      local h = memory.heard[name]
+      return h and obs.time >= h.time and obs.time - h.time < FRESH and h.map == obs.map and not h.dead and not h.ghost and h.guid or nil
+    end })
+end
 raise.reach = 45   -- nobody walks off alone to a body beside the next pack
 
 local function near(obs, p, yards)
@@ -483,6 +500,7 @@ local function dead(obs, orders)
   if not obs.ghost then
     local told = orders and orders.phase == "wipe" or leading and memory.phase == "wipe"
     if memory.release_told and obs.tick >= memory.release_told and obs.tick - memory.release_told < 240 then told = true end
+    if include("raid/stone").up(obs, leading and memory.phase or orders and orders.phase, told) then return end
     if (told or (not orders and not leading and obs.tick - d.tick > 7200)) and obs.tick % 8 == 0 then wb.release() end
     return
   end
@@ -5749,6 +5767,7 @@ local function follow(obs, foes)
     end
     return go(obs, combat.spot(obs, o, 10))
   end
+  if o.phase == "ready" and obs.class == 9 and include("raid/stone").run(obs, function(t) wb.tell(data.leader, t) end) then return end
   if o.phase == "ready" or o.phase == "door" then
     obs.in_combat = false
     local done = buffs.run(obs, o.phase == "door")
@@ -5913,7 +5932,10 @@ function decide(obs)
     memory.avoiding = obs.map
     wb.avoid(obs.map == here.map and here.avoid or {})
   end
-  if leading then broadcast(obs) end
+  if leading then
+    broadcast(obs)
+    raise.stone_ahead(obs)
+  end
   if memory.on_map ~= obs.map then
     memory.on_map, memory.arrived = obs.map, obs.tick
     stand(obs)
@@ -6269,6 +6291,8 @@ function on_message(peer, text)
   elseif w[1] == "rt" and peer == data.leader then
     if wb.gossip_select then memory.speaking = { npc = tonumber(w[2]), at = memory.now_tick or 0, tries = 0 }
     else wb.tell(data.leader, "rn") end
+  elseif w[1] == "rq" and leading then include("raid/stone").no(peer, w, memory.now_tick or 0)      -- a soulstone: the warlock's no, or the order
+  elseif w[1] == "rq" and peer == data.leader then include("raid/stone").heard(w, memory.now_tick or 0)
   elseif w[1] == "rb" and peer == data.leader then
     memory.burn_until = (memory.now_tick or 0) + (tonumber(w[2]) or 0) * 4
   elseif w[1] == "rr" and leading then
