@@ -8,6 +8,7 @@ function include(n)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
   return inc[n]
 end
+local client = assert(loadfile(BRAINS .. "/../../dev/brain-checks/client/strict.lua"))()
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 memory = {}
@@ -52,9 +53,9 @@ foe = nil
 local board = { dorgor = { map = 1, x = 0, y = 0, z = 0, level = 29, time = 5000, side = "horde" } }
 local went
 wb.name = "Lontok"
-wb.post = function(_, e) board.lontok = e end
+wb.post = function(b, e) board.lontok = client.board(b, e) end
 wb.posters = function() local out = {} for k in pairs(board) do out[#out + 1] = k end table.sort(out) return out end
-wb.posted = function(_, k) return board[k] end
+wb.posted = function(_, k) return board[k] or {} end
 local band = include("band")
 local function meet(t, race, name)
   memory = { life = { sight_at = t } }

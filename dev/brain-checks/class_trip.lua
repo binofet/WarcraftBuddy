@@ -5,6 +5,7 @@ function include(n)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
   return inc[n]
 end
+local client = assert(loadfile(BRAINS .. "/../../dev/brain-checks/client/strict.lua"))()
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local said, book, spawns, ground, talked
@@ -186,7 +187,7 @@ expect(has("gave up: nothing offered at the giver"), "talking busy for a minute 
 -- one of another race does not.
 local board = {}
 local function boards()
-  wb.post = function(b, e) board[b] = board[b] or {} board[b][string.lower(wb.name)] = e return true end
+  wb.post = function(b, e) board[b] = board[b] or {} board[b][string.lower(wb.name)] = client.board(b, e) return true end
   wb.posters = function(b) local n = {} for k in pairs(board[b] or {}) do n[#n + 1] = k end return n end
   wb.posted = function(b, name) return (board[b] or {})[name] or {} end
 end
@@ -262,7 +263,7 @@ do
   wb.quest = function(id) return ({ [1505] = { next = 1506 }, [1506] = { next = 1498 } })[id] end
   local posted
   wb.posted = function() return { closed = { ["1505:2"] = true, ["9:2"] = true } } end
-  wb.post = function(b, v) posted = v end
+  wb.post = function(b, v) posted = client.board(b, v) end
   wb.posters = function() return {} end
   state = "going"
   local mid = { { id = 1506, complete = false, objectives = {} } }
