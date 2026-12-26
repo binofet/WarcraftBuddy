@@ -2651,6 +2651,7 @@ local function off_planted(obs)
   if obs.rooted then return false end
   local first = found[1]
   if not first then return false end
+  include("anchor_off").saw(found, planted_reach)
   local ax, ay = 0, 0
   for _, u in ipairs(found) do
     local dx, dy = obs.x - u.x, obs.y - u.y
@@ -4540,7 +4541,18 @@ function lead_fight(obs, foes)
   -- where one or two more would wake, but into a full room only after three minutes.
   local leash = memory.leash or { ticks = 0 }
   memory.leash = leash
+  local clear = not him and not party.raid and include("anchor_off").place(obs, say)
+  if clear then memory.anchor, memory.changed = clear, true end
   local come, risky = field.come(obs, foes, memory.anchor, 16)
+  -- What is planted is stepped off on the way to the anchor and at it too, not
+  -- only once they have come (anchor_off.lua).
+  if #come == 0 and off_planted(obs) then return end
+  -- One held where it stands by its own strike on all about it does not hang
+  -- back: it comes when that ends (its aura's own time). Until then no
+  -- falling back from it. (Hungarfen's Foul Spores, eleven seconds, the
+  -- Underbog, 2026-12-26 14:48:24: the tank fell back from him and stood 36
+  -- yards from the healer when he died.)
+  local held = #come == 0 and field.held(obs, foes)
   -- The most seen by it in this fight counts, not what is seen from here: at
   -- the anchor two were in sight by it, "go"; seven yards on five, "wait":
   -- back, and so once a second for minutes, nobody hurt on either side
@@ -4560,8 +4572,8 @@ function lead_fight(obs, foes)
   if leash.ticks < (risky > 2 and 720 or 200) then
     if #come > 0 then foes = come
     elseif risky > 0 then
-      leash.ticks = leash.ticks + 1
-      local shooter = risky > 2 and field.shooter(obs, foes, field.ours(obs)) or include("los").standing(obs, foes)
+      leash.ticks = leash.ticks + (held and 0 or 1)
+      local shooter = not held and (risky > 2 and field.shooter(obs, foes, field.ours(obs)) or include("los").standing(obs, foes)) or nil
       leash.shot = shooter and (leash.shot or 0) + 1 or 0
       if leash.shot >= 8 then
         if memory.target ~= shooter.guid then memory.target, memory.changed = shooter.guid, true end
@@ -4572,7 +4584,7 @@ function lead_fight(obs, foes)
         if obs.moving then wb.stop() end
         return
       end
-      if (leash.ticks == 20 or leash.ticks % 50 == 0) and leash.ticks <= 100 and not leash.placed then
+      if (leash.ticks == 20 or leash.ticks % 50 == 0) and leash.ticks <= 100 and not leash.placed and not held then
         -- Five seconds in, then at 50 and 100. Round a corner where there is one: one that shoots and does not come
         -- comes only once it cannot see us (Thrall, 2026-12-24 13:25).
         -- Never nearer any of them than where we stand: our trail ends with
