@@ -3612,6 +3612,7 @@ local function sap(obs, pack, others)
 end
 
 local function broadcast(obs)
+  memory.spoke = obs.tick
   -- Which instance we are on, at an order and every ten seconds: a member that kept another
   -- over a restart takes ours (dgh 2026-12-25 04:40: sent to the Library
   -- by an order to the leader alone, the four stood at the Graveyard's door
@@ -9129,10 +9130,6 @@ function decide(obs)
   -- breath, the way and the fight, till it is up again (lure.lua).
   if leading and party and here and type(memory.lure) == "table" and
      include("lure").swim(obs, here, field.engaged(obs, field.ours(obs)), lure_use) then
-    -- The others hear it: silent here, "ready" was the last they had, and all
-    -- four swam in after the tank (dg4a, Blackfathom, 2026-12-26 14:02:01; two
-    -- had drowned in there at 14:00).
-    broadcast(obs)
     hello(obs)
     return
   end
@@ -9325,6 +9322,21 @@ function decide(obs)
   budget(obs)
   if leading then standstill(obs) end
   return result
+end
+
+-- The leader's word in every tick that ended before its place in the order of
+-- things (a swim, players on us, air, water, a trade, a summons: some twenty
+-- ways out). Silent, the last word stands, and after six seconds none:
+-- "ready" was the last they had, and all four swam in after the tank (dg4a,
+-- Blackfathom, 2026-12-26 14:02:01; two had drowned in there at 14:00). Not
+-- while told to rest: that holds the leader alone.
+do
+  local inner = decide
+  function decide(obs)
+    local result = inner(obs)
+    if leading and party and here and type(memory.phase) == "string" and not memory.resting_order and memory.spoke ~= obs.tick then broadcast(obs) end
+    return result
+  end
 end
 
 function on_invite(name)
