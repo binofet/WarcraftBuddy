@@ -34,6 +34,7 @@ local function bind()
 end
 
 local combat = include("combat")
+local quiver = include("quiver")
 local busy = combat.busy
 local mounted = wb.mounted or function() return false end
 
@@ -483,12 +484,13 @@ function M.play(obs)
   for _, f in ipairs(obs.battlefields) do
     if f.status == "in_progress" and f.map == obs.map and obs.map == MAP then field = f end
   end
-  if not field then return false end
+  if not field then quiver.away(A) return false end
 
   local winner = wb.match_ended()
   if winner then
     if not A.told_end then
       wb.log("match over: " .. winner .. " won")
+      quiver.over(obs, A)
       A.told_end = obs.time
     elseif obs.time - A.told_end > 20 then
       wb.bg_leave(field.type)
@@ -499,6 +501,7 @@ function M.play(obs)
     return true
   end
   A.told_end = false
+  quiver.tick(obs, A)
   local mine = alliance(obs.race)
   report(obs, mine)
   if dead(obs, mine) then return true end
