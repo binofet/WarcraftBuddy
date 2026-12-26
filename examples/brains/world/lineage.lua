@@ -148,7 +148,13 @@ local function minute(obs, s)
     for _, k in ipairs({ "gene", "losses" }) do r.passed_over[k] = r.passed_over[k] + since(s, k, counts[k]) end
     r.passed_over.nerve, r.passed_over.born = q.nerve, memory.genes.nerve
   end
-  s.last = { idle = stats.idle, quests = done, won = counts.won, lost = counts.lost, gene = counts.gene, losses = counts.losses }
+  -- Seconds lost to ways planned again and again, and how often (travel.lua): our fault,
+  -- to be taken off before a life is laid beside others.
+  local way = memory.travel or {}
+  counts.lost_s, counts.lost_n = way.lost or 0, way.losses or 0
+  r.held_up = type(r.held_up) == "table" and r.held_up or { seconds = 0, times = 0 }
+  r.held_up.seconds, r.held_up.times = r.held_up.seconds + since(s, "lost_s", counts.lost_s), r.held_up.times + since(s, "lost_n", counts.lost_n)
+  s.last = { lost_s = counts.lost_s, lost_n = counts.lost_n, idle = stats.idle, quests = done, won = counts.won, lost = counts.lost, gene = counts.gene, losses = counts.losses }
   r.minutes = r.minutes + 1
   -- Time in battlegrounds apart, so that what is done out in the world is measured over
   -- the hours spent there (genes.lua). Matches from before this was counted: field_before.
