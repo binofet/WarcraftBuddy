@@ -982,14 +982,14 @@ end
 -- the leader's "hs". Out of a fight, standing: the stone is used, fifteen
 -- seconds for its cast, three tries. Over when we stand somewhere else
 -- (another map, or 300 yards off), when there is no stone or its hour is
--- not over, or after the tries: `memory.stone.failed` then says so to the
+-- not over, or after the tries: `memory.home_by.failed` then says so to the
 -- leader's round. True while it holds this tick.
 local function stone_home(obs)
-  local m = memory.stone
+  local m = memory.home_by
   if type(m) == "table" and m.heard == true and m.x == nil then m.heard, m.map, m.x, m.y = nil, obs.map, obs.x, obs.y end
   if type(m) ~= "table" or type(m.since) ~= "number" or type(m.x) ~= "number" or type(m.y) ~= "number" or type(m.n) ~= "number" or
      obs.tick < m.since or obs.tick - m.since > 360 then
-    if m ~= nil and not (type(m) == "table" and m.failed) then memory.stone = nil end
+    if m ~= nil and not (type(m) == "table" and m.failed) then memory.home_by = nil end
     return false
   end
   if m.failed then return false end
@@ -1008,7 +1008,7 @@ local function stone_home(obs)
     else
       say(obs, "home by the hearthstone: the shopping from here")
     end
-    memory.stone = nil
+    memory.home_by = nil
     return false
   end
   if obs.in_combat or obs.dead or obs.ghost then return false end
@@ -6280,7 +6280,7 @@ function shopping(obs)
     local stone = false
     for _, item in ipairs(obs.items or {}) do if item.entry == 6948 then stone = true end end
     local ok, cd = pcall(wb.cooldown, 8690)
-    local st, hm, hx, hy = memory.stone, wb.home()
+    local st, hm, hx, hy = memory.home_by, wb.home()
     if ok and type(cd) == "number" and cd > 0 and not (type(st) == "table" and not st.failed) or type(st) == "table" and st.failed or
        type(hx) == "number" and type(hy) == "number" and hm == obs.map and (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 < 200 * 200 then stone = false end
     gone, gone_yards = include("whole").healer_far(obs, party, me, stone, say)
@@ -6330,10 +6330,10 @@ function shopping(obs)
       local what = gone and string.format("%s is %.0f yards off", gone, gone_yards) or place and string.format("no whole way to the nearest smith, %.0f yards off", field.gap(obs, place)) or "no smith known from here"
       if f.stone == nil then
         f.stone = obs.tick
-        memory.stone = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
+        memory.home_by = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
         say(obs, string.format("%s: home by the hearthstone to shop, all five; lacking %s", what, lack))
       end
-      local st = memory.stone
+      local st = memory.home_by
       if type(st) == "table" and not st.failed and type(f.stone) == "number" and obs.tick >= f.stone and obs.tick - f.stone <= 360 then
         if obs.tick % 8 == 0 then tell_all("hs") end
         return nil
@@ -6345,7 +6345,7 @@ function shopping(obs)
       end
       if obs.tick - f.asked >= 240 then
         say(obs, "not placed in a town in a minute: on as we are, the shopping given up")
-        memory.shop, memory.shop_far, memory.start_shop, memory.stone = false, nil, nth, nil
+        memory.shop, memory.shop_far, memory.start_shop, memory.home_by = false, nil, nth, nil
         keep_shopped(obs.time)
         memory.shop_quit = { map = obs.map, x = obs.x, y = obs.y }
       end
@@ -8228,9 +8228,9 @@ function on_message(peer, text)
   elseif words[1] == "hs" and party and peer == party[1] and not leading and not include("whole").just_placed(memory.now) then
     -- The leader goes home by the stone to shop: so do we, from where we stand.
     local t = memory.last_tick
-    local m = memory.stone
+    local m = memory.home_by
     if type(t) == "number" and not (type(m) == "table" and type(m.since) == "number" and t >= m.since and t - m.since <= 360) then
-      memory.stone = { since = t, n = 0, heard = true }   -- where we stand is filled in at the next tick
+      memory.home_by = { since = t, n = 0, heard = true }   -- where we stand is filled in at the next tick
     end
   elseif words[1] == "in" and party and peer == party[1] and not leading then
     local key = words[2]
@@ -8405,6 +8405,10 @@ local think = decide
 function decide(obs)
   memory.now = obs.time
   memory.last_tick = obs.tick
+  -- Our hearthstone under way was `memory.stone` until 2026-12-26, where the
+  -- warlock's file keeps the tick of its Healthstone: with a stone refused left
+  -- there, every tick under 40% health failed until death (Degvar, 00:23:56).
+  if type(memory.stone) == "table" then memory.home_by, memory.stone = memory.home_by or memory.stone, nil end
   -- A bit of character (emotes.lua, the caster lead's): once a tick, before
   -- any early return. It takes no tick and presses no spell; guarded, so a
   -- fault in it costs a run nothing.
@@ -8440,7 +8444,7 @@ function decide(obs)
      -- failed: that is no stone under way, and the stay at home holds all
      -- the same (the same hunter, 10:12:57 "its hour is not over", then
      -- risen again at home and off alone at 10:19, dead 10:21:04).
-     (memory.stone == nil or type(memory.stone) == "table" and memory.stone.failed) and memory.died == nil and
+     (memory.home_by == nil or type(memory.home_by) == "table" and memory.home_by.failed) and memory.died == nil and
      camp.aura(obs.guid, "Resurrection Sickness") then
     local lead_m = member(obs, string.lower(party[1] or ""))
     local hm, hx, hy = wb.home()
@@ -8484,7 +8488,7 @@ function decide(obs)
         return
       end
     end
-    if not at_home and lead_far and memory.stone == nil and
+    if not at_home and lead_far and memory.home_by == nil and
        (type(memory.rose_alone) ~= "number" or obs.tick < memory.rose_alone or obs.tick - memory.rose_alone > 7200) then
       -- First a summons, by a warlock of ours: the stone took the Alliance
       -- 33s' mage 10,800 yards from its four (2026-12-25 12:55:20).
@@ -8495,13 +8499,13 @@ function decide(obs)
         return
       end
       memory.rose_alone = obs.tick
-      memory.stone = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
+      memory.home_by = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
       say(obs, string.format("risen alone with the sickness, %s: home by the hearthstone, then to ours by the road",
                              lead_gap and string.format("the leader %.0f yards off", lead_gap) or "the leader not in sight"))
     end
   end
   -- The leader's "hs" heard (home by the stone to shop): before all else, out of a fight.
-  if memory.stone ~= nil and not leading and stone_home(obs) then return end
+  if memory.home_by ~= nil and not leading and stone_home(obs) then return end
   -- Input "flags <part of a name>": the unit_flags of each unit so named in
   -- sight, said once (Thrall, 2026-12-23: is the caged Sorcerer Ashcrombe
   -- attackable? No ctl command prints flags).
