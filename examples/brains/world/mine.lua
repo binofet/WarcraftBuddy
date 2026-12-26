@@ -1,5 +1,6 @@
 -- Mining for whoever learnt it (trades.lua: the lesson and the pick). A vein in sight is gone to, and from there the
--- next places where ore grows, as long as each is near the last; what was mined is put up at an auction house we come by.
+-- next places where ore grows, as long as each is near the last. What was mined is smelted at a forge we come by, for
+-- nobody can use ore but a miner, and put up at an auction house we come by.
 --
 --   mine.step(obs)   -- true when it used the tick (gather.lua, out of a fight)
 --
@@ -109,6 +110,13 @@ local function set_out(obs, s, v)
 end
 
 -- What we mined is not sold to a vendor on the way (errands.junk asks trades.keep), until the bags need the room.
+-- All we hold: obs.items ends at 64 things.
+local function bags(obs)
+  local all = obs.held or wb.items and wb.items()
+  if type(all) ~= "table" then return obs.items or {} end
+  obs.held = all
+  return all
+end
 local ores = {}                     -- [entry] = is it: asked of the client once, the noes too
 local function ore(entry)
   if ores[entry] == nil then
@@ -122,10 +130,64 @@ local function hold(obs, s)
   local t = memory.trades
   if type(t) ~= "table" then return end
   t.keep = t.keep or {}
-  for _, i in ipairs(obs.items or {}) do
+  for _, i in ipairs(bags(obs)) do
     if not i.worn and not s.held[i.entry] and not t.keep[i.entry] and ore(i.entry) then s.held[i.entry] = true end
   end
   for entry in pairs(s.held) do t.keep[entry] = (obs.free_slots or 0) > 2 or nil end
+end
+
+-- What Mining makes of what we hold, one at a time: { spell, makes }, or nil. Its own recipes say what goes into what.
+local FOCUS, WAIT = 8, 24           -- a game object's type (forge, anvil, fire); ticks for one smelting to show in the bags
+local function counts(obs)
+  local n = {}
+  for _, i in ipairs(bags(obs)) do if not i.worn then n[i.entry] = (n[i.entry] or 0) + (i.count or 1) end end
+  return n
+end
+local function to_smelt(have)
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
+    local enough = r.skill == MINING and r.makes and #(r.reagents or {}) > 0
+    for _, g in ipairs(enough and r.reagents or {}) do if (have[g.item] or 0) < g.count then enough = false end end
+    if enough then return r end
+  end
+end
+
+-- At a forge in sight. Which things are forges only their name tells; the server refuses the rest, and those are left.
+local function smelt(obs, s)
+  local m = s.smelting
+  if not m then
+    if obs.tick % 4 ~= 0 then return false end
+    local forge
+    for _, o in ipairs(obs.objects or {}) do
+      if o.type == FOCUS and string.find(string.lower(o.name or ""), "forge", 1, true) and not waits(s, obs, o.guid) and
+         (not forge or o.distance < forge.distance) and safe(obs, o) then forge = o end
+    end
+    if not forge or not to_smelt(counts(obs)) then return false end
+    m = { key = forge.guid, map = obs.map, x = forge.x, y = forge.y, z = forge.z, n = 0, fails = 0, far = forge.distance }
+    s.smelting = m
+  end
+  local function over(why)
+    s.tried[m.key], s.smelting = obs.tick + AGAIN, nil
+    wb.log(string.format("mine: smelted %d at a forge %.0f yd off%s", m.n, m.far, why))
+    return false
+  end
+  local how = travel.to(obs, m, REACH)
+  if how == "stuck" then return over(": no way there") end
+  if how ~= "there" then return true end
+  if obs.moving then wb.stop() return true end
+  if wb.mounted and wb.mounted() then wb.dismount() return true end
+  if include("artisan_work").in_form(obs, s) then return true end
+  local have = counts(obs)
+  if m.at then
+    if (have[m.makes] or 0) > m.had then m.n, m.fails, m.at = m.n + 1, 0, nil
+    elseif obs.casting_spell or obs.tick - m.at < WAIT then return true
+    else m.fails, m.at = m.fails + 1, nil end
+    if m.fails >= 3 then return over(": it would not take it") end
+  end
+  local r = to_smelt(have)
+  if not r then return over("") end
+  m.at, m.makes, m.had = obs.tick, r.makes, have[r.makes] or 0
+  wb.cast(r.spell)
+  return true
 end
 
 -- At an auctioneer near by (market.stand); what it fetched, and what nobody bought, comes by post.
@@ -213,10 +275,10 @@ function M.step(obs)
 end
 function step(obs)
   local s = store()
-  if s.at and (obs.tick < s.at or obs.tick - s.at > 240) then s.vein, s.round, s.errand = nil, nil, nil end     -- a death or a match in between
+  if s.at and (obs.tick < s.at or obs.tick - s.at > 240) then s.vein, s.round, s.errand, s.smelting = nil, nil, nil, nil end     -- a death or a match in between
   if not fit(obs) then
     show(false)
-    if not obs.in_combat then s.vein, s.round = nil, nil end
+    if not obs.in_combat then s.vein, s.round, s.smelting = nil, nil, nil end
     return false
   end
   s.at = obs.tick
@@ -224,6 +286,7 @@ function step(obs)
     if work(obs, s) then return true end
     s.vein = nil
   end
+  if not s.selling and smelt(obs, s) then show(false) return true end
   if s.selling or obs.tick % 4 == 0 then
     hold(obs, s)
     s.selling = errand(obs, s) or nil
