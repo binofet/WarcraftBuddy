@@ -128,6 +128,51 @@ M.instances.rfk = {
   },
 }
 
+-- Razorfen Downs, both sides (Thrall, 2026-12-25: the next rows before the
+-- parties reach them). Door and way out are area triggers 442 and 444, each
+-- place inside its sphere; bosses and gong from the published world data, every
+-- leg asked of the walking map beforehand. The gong is rung three times: ten
+-- Tomb Fiends, four Tomb Reavers, then Tuten'kash, who walks to below it; it
+-- cannot be clicked again until each wave is dead (lever.lua, `brings`).
+-- What stands inside is 34 to 37, every boss 37. From 35, so that at 36 the
+-- Cathedral and Uldaman come before it (next.lua). Left out: Ragglesnout, who
+-- is rare, and Belnistrasz's quest. Not walked by a party yet.
+M.instances.rfd = {
+  levels = { 35, 44 },
+  name = "Razorfen Downs", map = 129,
+  outside = { map = 1, door = { x = -4661.6, y = -2531.3, z = 83.1 }, meet = { x = -4650.0, y = -2515.0, z = 82.1 }, unchecked = true },
+  exit = { x = 2593.5, y = 1117.0, z = 52.5 },
+  stops = {
+    { name = "the gong of Tuten'kash", click = 148917, brings = 7355, x = 2550.0, y = 860.0, z = 51.4 },
+    { boss = 7355, name = "Tuten'kash", x = 2515.7, y = 854.8, z = 47.7 },
+    { boss = 7357, name = "Mordresh Fire Eye", x = 2466.6, y = 671.4, z = 63.5 },
+    { boss = 8567, name = "Glutton", x = 2468.7, y = 1006.8, z = 23.8 },
+    { boss = 7358, name = "Amnennar the Coldbringer", x = 2403.4, y = 960.9, z = 55.1 },
+  },
+}
+
+-- Maraudon, both sides, by the orange side (area trigger 3133; out by 3131):
+-- one round of eight bosses, about 8,100 yards by the walking map, which goes
+-- down into Zaetar's Grave from here without the Scepter of Celebras. Rotgrip
+-- lives in the water there. What stands inside is 42 to 46, the bosses 44 to
+-- 48. Left out: Meshlok, who is rare. Not walked by a party yet.
+M.instances.mara = {
+  levels = { 45, 52 },
+  name = "Maraudon", map = 349,
+  outside = { map = 1, door = { x = -1482.0, y = 2617.6, z = 75.7 }, meet = { x = -1461.0, y = 2614.0, z = 76.5 }, unchecked = true },
+  exit = { x = 1007.0, y = -460.0, z = -43.3 },
+  stops = {
+    { boss = 13282, name = "Noxxion", x = 1130.4, y = -191.3, z = -80.0 },
+    { boss = 12258, name = "Razorlash", x = 978.9, y = -10.2, z = -62.5 },
+    { boss = 12236, name = "Lord Vyletongue", x = 748.9, y = -219.6, z = -47.7 },
+    { boss = 12225, name = "Celebras the Cursed", x = 726.1, y = 78.0, z = -86.6 },
+    { boss = 12203, name = "Landslide", x = 356.7, y = -185.5, z = -59.8 },
+    { boss = 13601, name = "Tinkerer Gizlock", x = 134.9, y = -313.7, z = -173.6 },
+    { boss = 13596, name = "Rotgrip", x = 42.1, y = -66.0, z = -196.4 },
+    { boss = 12201, name = "Princess Theradras", x = 27.9, y = 83.2, z = -124.5 },
+  },
+}
+
 -- Where the Alliance binds for the Monastery's four wings: Southshore, by
 -- Innkeeper Anderson (creature 2352), the smith 40 yards off. No smith within
 -- walking distance of the Monastery serves them, so they shop by the stone; from

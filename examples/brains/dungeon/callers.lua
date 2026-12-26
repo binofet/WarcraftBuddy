@@ -85,6 +85,9 @@ return {
   [7012] = { map = 70, name = "Earthen Sculptor", how = "flees for help" },
   [7290] = { map = 70, name = "Shadowforge Sharpshooter", how = "flees for help" },
   [7321] = { map = 70, name = "Stonevault Flameweaver", how = "flees for help" },
+  [7335] = { map = 129, name = "Death's Head Geomancer", how = "flees for help" },
+  [7337] = { map = 129, name = "Death's Head Necromancer", how = "flees for help" },
+  [7357] = { map = 129, name = "Mordresh Fire Eye", how = "calls for help" },
   [7849] = { map = 90, name = "Mobile Alert System", how = "summons" },
   [8896] = { map = 230, name = "Shadowforge Peasant", how = "flees for help" },
   [8897] = { map = 230, name = "Doomforge Craftsman", how = "flees for help" },
@@ -124,6 +127,8 @@ return {
   [11043] = { map = 329, name = "Crimson Monk", how = "flees for help" },
   [11319] = { map = 389, name = "Ragefire Shaman", how = "flees for help" },
   [11324] = { map = 389, name = "Searing Blade Warlock", how = "flees for help" },
+  [12201] = { map = 349, name = "Princess Theradras", how = "summons" },
+  [12225] = { map = 349, name = "Celebras the Cursed", how = "summons" },
   [17397] = { map = 542, name = "Shadowmoon Adept", how = "flees for help" },
   [17455] = { map = 543, name = "Bonechewer Beastmaster", how = "summons" },
 }
