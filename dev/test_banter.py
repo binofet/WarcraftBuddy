@@ -634,6 +634,17 @@ for cls, level, has, no in (('Hunter', '25', 'wear leather armour and cannot wea
     p.who_is = lambda n: {'class': cls, 'level': level, 'race': 'Orc'}
     expect(has in p.persona('Roga') and not (no and no in p.persona('Roga')), 'armour of a %s of %s' % (cls, level), p.persona('Roga'))
 
+# 19d. A wipe: what stood nearest to whom, and one sad exchange, not one for each of the dead.
+p = party(); p.tick(1000)
+write(p, 'Tanka: lua: EV {"v":1,"kind":"fight_start","t":10,"fight":4,"first":"Guard Dog","size":1}', 'Tanka: lua: EV {"v":1,"kind":"died","t":30,"by":"Iron Agent","who":"Tanka"}', 'Heala: lua: EV {"v":1,"kind":"died","t":31,"by":"Null Engine","who":"Heala"}')
+p.tick(1002)
+write(p, 'Tanka: lua: EV {"v":1,"kind":"wipe","t":40,"fight":4}', 'Roga: lua: EV {"v":1,"kind":"died","t":40,"by":"Null Engine","who":"Roga"}')
+p.fighting = 1003
+p.take(p.read_log(), 1003)
+expect([q['kind'] for q in p.queue] == ['wipe'], 'the deaths of a wipe are told as the wipe alone', [q['kind'] for q in p.queue])
+t = ' '.join(p.facts(p.queue[0], 1004)) if p.queue else ''
+expect('Tanka fell with Iron Agent nearest. 2 of the party, Heala and Roga, fell with Null Engine nearest.' in t and 'killed' not in t and 'Guard Dog' not in t and 'more than one kind' in t, 'and with what was nearest to whom', t)
+
 HURT = 'The fight it happened in: one enemy at a time, the first enemy Hogger; it took 9 seconds and the tank Tanka ended it lightly hurt. Nobody died in it.'
 expect(B.invented('Not a scratch on me, Heala', HURT, [], False, NAMES) and B.invented('Tanka came out untouched', HURT, [], False, NAMES), 'a tank that was hurt is not without a scratch')
 expect(B.invented('Barely scratched, Tanka', HURT, [], False, NAMES) is None and B.invented('Not a scratch on me', HURT.replace('lightly hurt', 'at nearly full health'), [], False, NAMES) is None, 'barely scratched may stand')
@@ -644,6 +655,9 @@ expect(B.invented('Two bosses down and three to go', ROAD, [], False, NAMES) is 
 expect(B.invented('Three down and three to go', ROAD, [], False, NAMES) and B.invented('Two bosses left', ROAD, [], False, NAMES), 'and counted wrong')
 NONE = 'Of the 5 bosses the party goes for in this dungeon, none is down yet. Still alive, 5, in the order of the way: Ghamoo-ra, Lady Sarevess, Gelihast, Lorgus Jett and Twilight Lord Kelris.'
 expect(B.invented('Five bosses still ahead and not a single one down', NONE, [], False, NAMES) is None and B.invented('Five bosses and not one down yet', NONE, [], False, NAMES) is None and B.invented('Three bosses to go and not one down', ROAD, [], False, NAMES), 'not one down, when none is')
+expect(B.invented('Four of five bosses down and Lady Sarevess is left', 'Of the 5 bosses the party goes for in this dungeon, 4 down so far: A. Still alive, 1, in the order of the way: Lady Sarevess.', [], False, NAMES) is None, 'four of five down is four')
+expect(B.invented('Heala, that is rough. Nobody died in that fight', 'Died in it: Heala.', [], False, NAMES) and B.invented('Nobody died in that fight', 'Died in this run, but not in this fight: Heala. Nobody died in it.', [], False, NAMES) is None, 'nobody died is not said of a fight that killed')
+expect(B.invented('Not a single mirror. Unacceptable, truly.', 'Nothing.', [], False, NAMES) is None and B.invented('Look. Sineed, the warlock', 'Nothing.', [], False, NAMES), 'a word is not taken for a name')
 expect(B.invented('Pretty and still here, two accomplishments, Heala', 'Nothing.', [], False, NAMES) is None and B.invented('Two fights, Heala', 'Nothing.', [], False, NAMES), 'two of nothing the game counts is talk')
 
 expect(B.invented('Those Sea Witches in a sunken temple', 'Met in them: Blackfathom Sea Witch.', [], False, NAMES) is None, 'more than one of a kind the facts name')
@@ -677,7 +691,7 @@ expect(not p.asked, 'four small fights and three minutes: nothing said', [a[1] f
 p.tick(1310)
 t = p.asked[0][3][1]['content'] if p.asked else ''
 expect(p.asked and p.asked[0][1] == 'stretch' and '4 fights' in t and 'In the last' in t and 'no more than' not in t and 'none against more than 2 enemies at once' in t and 'Lady Sarevess' in t and 'Murk Crab' in t and 'Nobody died in them' in t
-       and 'lightly hurt or better' in t, 'five quiet minutes: the stretch of fights, with what the log holds of it', t)
+       and 'worst of them lightly hurt, and better' in t, 'five quiet minutes: the stretch of fights, with what the log holds of it', t)
 expect('but those the facts tell of' in p.asked[0][3][0]['content'], 'and those fights may be spoken of')
 n = len(p.asked)
 p.tick(1400)

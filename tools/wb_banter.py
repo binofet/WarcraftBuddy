@@ -168,7 +168,7 @@ NUMBER.update({'fourty': 40, 'hundred': 100, 'thousand': 1000})
 SPELLISH = r'bolt|ball|shot|strike|nova|shock|blast|storm'    # how a spell's name tends to end
 PLAIN = ('a the my your his her our that this one big good nice last first every each any some another lucky cheap clean long '
          'and with for took best worst final fair great').split()
-THEMES = {'mana': r'\b(mana|drink\w*|water|thirst\w*|dry|regen\w*|oom)\b', 'death': r'\b(die[ds]?|dying|dead|death\w*|corpse\w*|grave\w*|rez\w*|wipe\w*)\b',
+THEMES = {'mana': r'\b(mana|drink\w*|water|thirst\w*|dry|regen\w*|oom)\b', 'death': r'\b(die[ds]?|dying|dead|death\w*|corpse\w*|grave\w*|rez\w*|wipe\w*|(?:all (?:five )?of us|all five|everyone|everybody|whole party|\w+ (?:is|was|went)) down|fell)\b',
           'loot': r'\b(loot\w*|roll\w*|drop\w*)\b'}
 OWN_THEME = {'dry': 'mana', 'long_drink': 'mana', 'died': 'death', 'wipe': 'death', 'need': 'loot', 'roll_won': 'loot'}
 
@@ -231,7 +231,7 @@ def themes(text):
 def invented(text, facts, spells, loot, names=(), sexes=None):
     """Why a line says something a viewer could check and the facts do not hold, or None. Feeling and opinion pass."""
     given = set(re.findall(r'\d+', facts))
-    if re.search(r"\b(party of|the) five\b|\bfive (of us|health|bars|members|people|man)\b", text.lower()):
+    if re.search(r"\b(party of|the) five\b|\bfive (of us|health|bars|members|people|man)\b", text.lower()) or 'all five' in facts:
         given.add('5')                               # the party is five; five of anything else is a count like any other
     if re.search(r'\b(no (deaths|wipes)|nobody died)\b', facts, re.I):
         given.add('0')                               # "zero deaths" of a run without any
@@ -250,9 +250,11 @@ def invented(text, facts, spells, loot, names=(), sexes=None):
             if str(v) not in given and not (v <= 3 and i + 1 < len(toks) and len(toks[i + 1]) > 3 and not COUNTED.match(toks[i + 1])):
                 return 'a number not given (%d)' % v
         i += 1
+    if 'Died in' in facts and 'Nobody died' not in facts and re.search(r"\b(nobody|no one|none of us) (?:has |have )?(died|fell|dead)\b|\bno deaths\b", text, re.I):
+        return 'nobody died, and somebody did'
     m = re.search(r'Of the \d+ bosses .*?, (none|\d+)\b.*?(?:Still alive, (\d+)|None is left)', facts)
     if m:                                            # "three down and three to go", with two down: each number was given, and the claim is false
-        for n, what in re.findall(r"\b(\d+|[a-z]+) (?:bosses )?(?:are )?(?:still )?(down|left|to go)\b", re.sub(r"\bnot (?:even )?(?:a single one|one|a single)\b", "none", text.lower())):
+        for n, what in re.findall(r"\b(\d+|[a-z]+) (?:bosses )?(?:are )?(?:still )?(down|left|to go)\b", re.sub(r"\bof (?:the )?(?:\d+|[a-z]+) bosses\b", "", re.sub(r"\bnot (?:even )?(?:a single one|one|a single)\b", "none", text.lower()))):
             v = int(n) if n.isdigit() else 0 if n == 'none' else NUMBER.get(n)
             if v is not None and v != int((0 if m[1] == 'none' else m[1]) if what == 'down' else m[2] or 0):
                 return 'not so many %s (%d)' % (what, v)
@@ -276,7 +278,7 @@ def invented(text, facts, spells, loot, names=(), sexes=None):
             return 'a name not given (%s)' % m[1]
     # Somebody addressed at the start of a sentence ("Sineed, the warlock ..."): a member, or a plain word of address.
     for m in re.finditer(r"(?:^|[.!?] )([A-Z][a-z]{2,}),", text):
-        if m[1].lower() not in held and m[1].lower() not in PLAIN and m[1].lower() not in OPENING:
+        if m[1].lower() not in held and m[1].lower() not in PLAIN and m[1].lower() not in OPENING and not re.search(r'(able|ible|ly|ing)$', m[1]):   # "Unacceptable, truly"
             return 'a name not given (%s)' % m[1]
     # He or she: the tool does not know what anybody is. Only a foe whose title says it (Lord, Lady) may be so called.
     said = {'m' if w in HE else 'f' for w in re.findall(r"[a-z]+", text.lower()) if w in HE or w in SHE}
@@ -390,7 +392,7 @@ def from_event(v, who, members):
     elif kind in ('died', 'drinking'):
         e['who'] = members[v['who'].lower()]
         if kind == 'died':
-            e['fact'] = '%s just died.' % e['who']
+            e['fact'], e['by'] = '%s just died.' % e['who'], v.get('by')
         else:
             e['kind'] = 'drink'
     elif kind == 'big_pull':
@@ -510,7 +512,9 @@ class Party:
         if e['kind'] == 'boss' and f and f['first'] == e['boss'] and None not in (e.get('t'), f.get('t')) and e['t'] > f['t']:
             out[0] = 'The party just killed the boss %s, %d seconds into the fight.' % (e['boss'], e['t'] - f['t'])
         if f and 'over' in f:
-            row = 'The fight it happened in: %sthe first enemy %s' % ('' if not f['size'] else 'one enemy at a time, ' if f['size'] == 1 else 'up to %d enemies at once, ' % f['size'], f['first'])
+            row = 'The fight it happened in: %s%s' % ('' if not f['size'] else 'one enemy at a time, ' if f['size'] == 1 else 'up to %d enemies at once, ' % f['size'],
+                                                       # Named beside a wipe it had no part in at the end, the first enemy was blamed for it.
+                                                       'the first enemy met ' + f['first'] if not f.get('by') or f['first'] in f['by'].values() else 'more than one kind of enemy in it')
             if f.get('seconds') is not None:
                 hp = f.get('hp') or 0
                 # A boss's fight may go on without the boss, or have begun with others: its length is not the boss's (46 s, told as 216).
@@ -520,7 +524,7 @@ class Party:
                 now_hp = hp < 0.8 and f.get('tank') and re.search(r'health=(\d+)/(\d+)', self.ctl(f['tank'], 'obs'))
                 if now_hp and int(now_hp[2]) and int(now_hp[1]) / int(now_hp[2]) >= 0.8:   # healed by the time it is spoken of: not hurt any more
                     row += ', and is in good health now'
-            out.append(row + '. ' + ('Died in it: %s.' % ', '.join(f['deaths']) if f['deaths'] else 'Nobody died in it.'))
+            out.append(row + '. ' + ('Died in it: %s.' % ', '.join(f['deaths']) if f['deaths'] else 'Nobody died in it.') + self.killers(f))
         elif f and f['deaths'] and e['kind'] != 'died':   # over for the leader only, who fell in it: untold, a healer who had died said nobody needed it
             out.append('Died in the fight it happened in: %s.' % ', '.join(f['deaths']))
         dead = sorted({n for n, where in e.get('dead') or [] if where is None or where is not f} - set(f['deaths'] if f else []) - ({e['who']} if e['kind'] == 'died' else set()))
@@ -546,6 +550,14 @@ class Party:
             if at:
                 out.append('Levels now: %s.' % '; '.join('%s at %d' % (' and '.join(at[v]), v) for v in sorted(at, reverse=True)))
         return out
+
+    def killers(self, f):
+        """What stood nearest to each as they fell: untold, the first enemy met was blamed for a wipe by others that
+        joined. The log's "by" is no more than that: the nearest enemy on them, not who struck the last blow."""
+        by = {}
+        for n, foe in f.get('by', {}).items():
+            by.setdefault(foe, []).append(n)
+        return ''.join(' %s fell with %s nearest.' % ('%d of the party, %s,' % (len(who), listed(who)) if len(who) > 1 else who[0], foe) for foe, who in by.items()) + (' Who struck the last blows, and how many of a kind there were, is not known.' if by else '')
 
     def own(self, name, e):
         """The speaker's own mana when it is low, as a rough word, read once an exchange; None otherwise."""
@@ -623,6 +635,8 @@ class Party:
             f = self.fight or (self.fought if self.fought and now - self.fought['over'] < 15 else None)
             if f is not None and who not in f['deaths']:
                 f['deaths'].append(who)
+                if e.get('by'):
+                    f.setdefault('by', {})[who] = e['by']
             self.count_dead(e, f)
         if kind in ('run_start', 'run_end', 'boss'):
             self.count_dead(e, None)
@@ -650,6 +664,9 @@ class Party:
             self.fighting, self.quiet_at = None, now
         if kind == 'wipe':
             self.fighting, self.quiet_at = None, now
+            if self.fought:                          # told once, as a wipe: five deaths more were five sad exchanges
+                self.fought['wiped'] = True
+                self.queue = [q for q in self.queue if q['kind'] != 'died' or q.get('fight') is not self.fought]
         if kind == 'drink':
             self.dries = [d for d in self.dries if now - d[0] < 900] + [(now, who)]
         if kind == 'drink':                          # three lines of it within a minute and a half is a long drink
@@ -695,6 +712,8 @@ class Party:
         e['fight'] = self.fight or (self.fought if self.fought and now - self.fought['over'] < 60 else None)   # the fight it belongs to
         if e['fight'] and None not in (e.get('n'), e['fight'].get('n')) and e['n'] != e['fight']['n']:
             e['fight'] = None                        # the line names another fight than the one we know: none of it is told
+        if kind == 'died' and e['fight'] and e['fight'].get('wiped'):
+            return self.save()
         self.queue.append(e)
         self.save()
 
@@ -752,8 +771,8 @@ class Party:
                 'In the last %d minutes' % ago if ago >= 3 else 'Just now', len(since),   # "one minute" was 79 seconds
                 'against one enemy at a time' if most == 1 else 'none against more than %d enemies at once' % most,
                 'Met in them: %s. ' % listed(foes[:5]) if foes else '',
-                'The tank %s ended every one of them %s. ' % (since[-1].get('tank') or '', 'at nearly full health' if worst >= 0.97 else 'lightly hurt or better' if worst >= 0.8 else
-                                                             'bruised or better' if worst >= 0.5 else 'alive, but badly hurt in the worst') if worst > 0 else '',
+                'The tank %s came out of the worst of them %s. ' % (since[-1].get('tank') or '', 'at nearly full health' if worst >= 0.97 else 'lightly hurt, and better out of the others' if worst >= 0.8 else
+                                                             'bruised, and better out of the others' if worst >= 0.5 else 'alive, but badly hurt') if worst > 0 else '',
                 'Died in them: %s' % listed(died) if died else 'Nobody died in them', ' Sat down to drink meanwhile: %s.' % listed(drank) if drank else '')
         here = self.bosses.get((self.run or {}).get('instance'))
         m = here and here[1] and re.search(r'^map=(\d+)', self.ctl(self.names[0], 'status'), re.M)
@@ -961,8 +980,8 @@ class Party:
     def lines(self, first, order, e, now, wait):
         said = self.line(first, e, None, now)
         if not said:
-            if e['kind'] in ('boss', 'run_end') + TALK and not e.get('again') and not self.off():
-                e['again'] = True                    # a boss, or a whole run, is worth one more try, by another, at the next exchange
+            if e['kind'] in ('boss', 'run_end', 'wipe') + TALK and not e.get('again') and not self.off():
+                e['again'] = True                    # a boss, a wipe or a whole run is worth one more try, by another, at the next exchange
                 self.queue.append(e)
             return True
         before = (first, said)
