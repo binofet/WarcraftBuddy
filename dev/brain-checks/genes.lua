@@ -71,6 +71,18 @@ two[1].record.deaths, two[1].record.died_at = { creature = 3, player = 20 }, { [
 f = genes.fitness(two)
 expect(math.abs(f[1] - f[2]) < 1e-9, "deaths in a battleground do not count against a life", f[1] .. " " .. f[2])
 
+-- Half its time in battlegrounds, and as good in the world the other half.
+two = { life(1), life(2) }
+for _, l in ipairs(two) do l.record.level_from, l.record.level, l.record.xp_levels, l.record.quests, l.record.money, l.record.deaths = 34, 36, 2, 10, 500, { creature = 4 } end
+two[1].record.xp_levels, two[1].record.quests, two[1].record.money, two[1].record.deaths = 1, 5, 250, { creature = 2 }
+two[1].record.field_minutes, two[1].record.field_before = two[1].record.played / 120, 0
+f = genes.fitness(two)
+expect(math.abs(f[1] - f[2]) < 1e-9, "hours in battlegrounds do not thin out what is done in the world", f[1] .. " " .. f[2])
+two[1].record.field_minutes, two[1].record.field_before, two[1].record.matches.played = nil, nil, 60
+expect(math.abs(genes.world_hours(two[1]) - (100 - 20.7)) < 1e-9, "matches from before their time was counted: by the mean length", genes.world_hours(two[1]))
+two[1].record.matches.played = 100000
+expect(genes.world_hours(two[1]) == 10, "and never less than a tenth", genes.world_hours(two[1]))
+
 local low, high = {}, {}
 for _, g in ipairs(genes.GENES) do low[g[1]], high[g[1]] = g[3], g[4] end
 local inside, whole, from_low, moved, leaps = true, true, 0, 0, 0

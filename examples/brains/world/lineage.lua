@@ -30,6 +30,7 @@ local CELL = 100                  -- yards: deaths are counted in squares this w
 local LAST = { [533] = 15990, [615] = 28860, [616] = 28859, [603] = 33288, [649] = 34564, [631] = 36597, [724] = 39863 }
 local TOP = 80
 local FIGHT = 240                 -- a minute: it was fought this recently when it fell
+local FIELDS = { [30] = true, [489] = true, [529] = true, [566] = true, [607] = true, [628] = true }      -- battlegrounds
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 
 local function level_now(obs)
@@ -132,6 +133,10 @@ local function minute(obs, s)
   r.quests = r.quests + since(s, "quests", done)
   s.last = { idle = stats.idle, quests = done }
   r.minutes = r.minutes + 1
+  -- Time in battlegrounds apart, so that what is done out in the world is measured over
+  -- the hours spent there (genes.lua). Matches from before this was counted: field_before.
+  if type(r.field_minutes) ~= "number" then r.field_minutes, r.field_before = 0, type(r.matches) == "table" and r.matches.played or 0 end
+  if FIELDS[obs.map] then r.field_minutes = r.field_minutes + 1 end
   local p = played()
   if p then
     life.born_played = life.born_played or p

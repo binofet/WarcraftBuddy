@@ -54,8 +54,8 @@ elseif what == "worst" then
       for m, at in pairs(parts[of[n]]) do if at <= 0.25 then low[#low + 1] = string.format("%s %d%%", m, at * 100) end end
       table.sort(low)
       for cell, times in pairs(l.record.died_at or {}) do if not most or times > l.record.died_at[most] or times == l.record.died_at[most] and cell < most then most = cell end end
-      print(string.format("  %-14s level %d, %.0f h, race %s class %s: %s; idle %.0f%%%s", l.life.name or l.life.guid, l.record.level or 0, genes.hours(l), tostring(l.life.race), tostring(l.life.class),
-        #low > 0 and "among the lowest in " .. table.concat(low, ", ") or "low in nothing by itself", 100 * (l.record.idle or 0) / (genes.hours(l) * 3600),
+      print(string.format("  %-14s level %d, %.0f h (%.0f in the world), race %s class %s: %s; idle %.0f%%%s", l.life.name or l.life.guid, l.record.level or 0, genes.hours(l), genes.world_hours(l), tostring(l.life.race), tostring(l.life.class),
+        #low > 0 and "among the lowest in " .. table.concat(low, ", ") or "low in nothing by itself", 100 * (l.record.idle or 0) / (genes.world_hours(l) * 3600),
         most and string.format("; died most at %s (%d)", most, l.record.died_at[most]) or ""))
     end
   end
