@@ -139,6 +139,35 @@ function M.rise(obs, p)
   return true
 end
 
+-- What we hold to eat and to drink, by what it does: aura 84 gives health back, 85 mana (the client's spell data); the one
+-- for the highest level first. True while something is missing and being had. (26 Dec 2026: of four who had just risen, two
+-- were at 72 and 79% health at the next bell, 75 seconds on.)
+local FOOD, DRINK = 84, 85
+local function meal(obs)
+  local hungry = obs.health < obs.max_health
+  local thirsty = obs.power_type == 0 and obs.power < obs.max_power
+  if obs.in_combat or not (hungry or thirsty) then return false end
+  local on = {}
+  for _, a in ipairs(wb.auras(obs.guid) or {}) do
+    local f = wb.spell(a.spell)
+    for i = 1, 3 do if f and f.auras and f.auras[i] then on[f.auras[i]] = true end end
+  end
+  local at_it = hungry and on[FOOD] or thirsty and on[DRINK] or false
+  if obs.tick % 8 ~= 0 then return at_it end
+  local best = {}
+  for _, item in ipairs(wb.items and wb.items() or obs.items or {}) do
+    local facts = not item.worn and wb.item(item.entry)
+    local f = facts and facts.class == 0 and facts.use_spell and (facts.required_level or 0) <= obs.level and wb.spell(facts.use_spell)
+    for i = 1, 3 do
+      local a = f and f.auras and f.auras[i]
+      if (a == FOOD or a == DRINK) and (not best[a] or (facts.required_level or 0) > best[a].level) then best[a] = { guid = item.guid, level = facts.required_level or 0 } end
+    end
+  end
+  local want = hungry and not on[FOOD] and best[FOOD] or thirsty and not on[DRINK] and best[DRINK]
+  if want then wb.use_item(want.guid) return true end
+  return at_it
+end
+
 local function before(obs, p)
   if obs.party and #obs.party > 0 then                    -- one party is no rival to itself
     if obs.tick % 20 == 0 then wb.leave_party() end
@@ -153,7 +182,7 @@ local function before(obs, p)
   end
   note(p, obs, "ready")
   if obs.moving or obs.casting_spell then return end
-  if combat.upkeep(obs) then p.faced = nil return end
+  if meal(obs) or combat.upkeep(obs) then p.faced = nil return end
   if not p.faced then p.faced = true wb.face(math.atan2(MIDDLE.y - obs.y, MIDDLE.x - obs.x)) end
 end
 

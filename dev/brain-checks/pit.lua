@@ -22,7 +22,11 @@ wb = setmetatable({
   stop_attack = function() me.stopped = true end, leave_party = function() me.party = {} end,
   emote = function(e) me.emote = e return true end, face = function() end, log = function() end, blows = function() return me.hits or {} end,
   spellbook = function() return { { id = 1, name = "Flash Heal" }, { id = 2, name = "Renew" }, { id = 3, name = "Smite" }, { id = 4, name = "Penance" } } end,
-  spell = function(id) return ({ { effects = { 10, 0, 0 }, auras = { 0, 0, 0 } }, { effects = { 6, 0, 0 }, auras = { 8, 0, 0 } }, { effects = { 2, 0, 0 }, auras = { 0, 0, 0 } }, { effects = { 3, 0, 0 }, auras = { 0, 0, 0 } } })[id] end,
+  auras = function() return me.eating and { { spell = 9 } } or {} end,
+  items = function() return { { guid = "old", entry = 7 }, { guid = "bread", entry = 8 }, { guid = "too good", entry = 9 } } end,
+  item = function(e) return ({ [7] = { class = 0, use_spell = 9, required_level = 5 }, [8] = { class = 0, use_spell = 9, required_level = 75 }, [9] = { class = 0, use_spell = 9, required_level = 85 } })[e] end,
+  use_item = function(g) me.ate = (me.ate or 0) + 1 me.eating = g end,
+  spell = function(id) if id == 9 then return { effects = { 6, 0, 0 }, auras = { 84, 0, 0 } } end return ({ { effects = { 10, 0, 0 }, auras = { 0, 0, 0 } }, { effects = { 6, 0, 0 }, auras = { 8, 0, 0 } }, { effects = { 2, 0, 0 }, auras = { 0, 0, 0 } }, { effects = { 3, 0, 0 }, auras = { 0, 0, 0 } } })[id] end,
 }, { __index = function() return nil end })
 local combat = {
   upkeep = function() upkept = upkept + 1 return false end,
@@ -70,12 +74,13 @@ local function run(ticks)
         if d <= 1.75 then c.x, c.y, c.goal = c.goal.x, c.goal.y, nil
         else c.x, c.y = c.x + (c.goal.x - c.x) / d * 1.75, c.y + (c.goal.y - c.y) / d * 1.75 end
       end
+      if c.eating then c.health = math.min(100, c.health + 1) if c.health == 100 then c.eating = nil end end
       if c.listed and not c.silent then
         local units = {}
         for _, o in ipairs(all) do
           if o ~= c then units[#units + 1] = { guid = o.guid, is_player = true, hostile = marked or o.side ~= c.side, ffa = marked, dead = o.dead, x = o.x, y = o.y, distance = dist(o, c) } end
         end
-        c.busy = pit.step({ guid = c.guid, tick = math.floor(now * 4) + i, time = now, map = 0, x = c.x, y = c.y, z = 21.9, units = units, party = c.party, dead = c.dead, ghost = c.ghost, corpse = c.body and { x = c.body.x, y = c.body.y, z = 21.9, same_map = true, distance = dist(c, c.body), wait = 0 },
+        c.busy = pit.step({ guid = c.guid, tick = math.floor(now * 4) + i, time = now, map = 0, x = c.x, y = c.y, z = 21.9, units = units, party = c.party, health = c.health, max_health = 100, power = 0, max_power = 0, power_type = 1, level = 80, dead = c.dead, ghost = c.ghost, corpse = c.body and { x = c.body.x, y = c.body.y, z = 21.9, same_map = true, distance = dist(c, c.body), wait = 0 },
                             ffa = marked, moving = c.goal ~= nil })
       end
     end
@@ -90,9 +95,11 @@ crowd(8)
 run(8)
 expect(all[1].busy == false, "no round: not used", all[1].busy)
 for i = 1, 8 do all[i].goal = { x = MID.x - 900, y = MID.y } end          -- each on a walk of its own when it is called
+all[3].health = 40
 call("one", 8, 40)
 run(4 * 39)
 expect(count("ready", 8) == 8 and blows == 0, "eight at their places before the bell, no blow", count("ready", 8) .. " " .. blows)
+expect(all[3].health == 100 and all[3].ate == 1 and not all[4].ate, "the one who was hurt has eaten, once, and is whole", all[3].health .. " " .. tostring(all[3].ate))
 expect(#all[1].party == 0 and upkept > 0, "out of their parties, buffs seen to", #all[1].party)
 local least = 1e9
 for i = 1, 8 do for j = i + 1, 8 do least = math.min(least, dist(all[i], all[j])) end end
