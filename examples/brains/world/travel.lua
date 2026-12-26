@@ -1033,6 +1033,8 @@ function M.flying(obs)
                        type(flag) ~= "function" and "" or up.flag and " (wb.flying read true aloft)" or " (wb.flying never read true)"))
   a.up = nil
   memory.travel.x = nil          -- the walk is planned anew from here
+  -- What was refused on foot was refused from over there.
+  memory.travel.too_hot, memory.travel.hot_goals, memory.travel.refused, memory.travel.no_foot = nil, nil, nil, nil
   return false
 end
 
@@ -1114,6 +1116,22 @@ local function bluff(map, p)
   return map == 1 and p.x > -1550 and p.x < -880 and p.y > -420 and p.y < 420 and (p.z or 999) > 100 and not lifts().ride_them()
 end
 
+--
+-- And where the way on foot was refused or given up (M.to), nothing is weighed
+-- against it: a flight that begins and ends with less walking is taken, the far
+-- node well nearer the goal than we are. Caldan and Fendan (42, 43), bound for
+-- Eastvale from the Badlands with the gold for their mounts, were told "not
+-- worth it, 2433 yd of walking left against 4152" when those 4,152 led over
+-- ground of level 56 to 60 and were not taken (25 Dec).
+local NO_FOOT, FLY_ANYHOW = 2400, 0.6
+local function no_foot(obs, place)
+  local list = state().no_foot
+  for _, n in ipairs(type(list) == "table" and list or {}) do
+    if type(n) == "table" and type(n.x) == "number" and type(n.y) == "number" and type(n.at) == "number" and n.map == obs.map and
+       obs.tick >= n.at and obs.tick - n.at < NO_FOOT and flat(n.x, n.y, place.x, place.y) < 40 then return true end
+  end
+  return false
+end
 local function plan(obs, a, place)
   local p = a.plan
   if type(p) == "table" and flat(p.x, p.y, place.x, place.y) < 40 and obs.tick >= p.at and obs.tick - p.at < 240 then return p end
@@ -1147,7 +1165,9 @@ local function plan(obs, a, place)
   end
   local left = flat(obs.x, obs.y, place.x, place.y)
   local t = at[to]
+  local hard = no_foot(obs, place)
   local function gains(n, d)
+    if hard and to_d < FLY_ANYHOW * left and d + to_d < left then return true end
     return (d + to_d) * FLY_SAVES < left or
            (left - d - to_d) / FLY_WALK - flat(n.x, n.y, t.x, t.y) / FLY_AIR - FLY_WAIT > FLY_GAIN
   end
@@ -1682,7 +1702,19 @@ function M.to(obs, place, within)
     local how = M.by_portal(obs, place) or to_tunnel(obs, place) or flight(obs, place) or lifts().to(obs, place, within, walk) or across(obs, place, within)
     if how then return how end
   end
-  return walk(obs, place, within)
+  local how = walk(obs, place, within)
+  if how ~= "stuck" or obs.dead or obs.ghost or obs.in_combat or (place.map and place.map ~= obs.map) or
+     M.distance(obs, place) <= FLY_OVER or no_foot(obs, place) then return how end
+  -- No way on foot: then by air, if there is one, though it was not worth it before (plan).
+  local s = state()
+  local list = {}
+  for _, n in ipairs(type(s.no_foot) == "table" and s.no_foot or {}) do
+    if type(n) == "table" and type(n.at) == "number" and obs.tick >= n.at and obs.tick - n.at < NO_FOOT and #list < 7 then list[#list + 1] = n end
+  end
+  list[#list + 1] = { map = obs.map, x = place.x, y = place.y, at = obs.tick }
+  s.no_foot = list
+  if type(s.air) == "table" then s.air.plan = nil end
+  return flight(obs, place) or how
 end
 
 -- Teldrassil to Darkshore. The island has no way off on foot: Darnassus's
