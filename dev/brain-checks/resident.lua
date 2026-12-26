@@ -1319,6 +1319,8 @@ do
   expect(#used == 1 and walks > 1, "set down at the old home: the way is asked again, no second stone there", #used .. " " .. walks)
   live(5, function(o) o.in_combat = true end)
   expect(#used == 0, "not in a fight", #used)
+  live(5, function() memory.resident.home_done = true end)
+  expect(#used == 1, "one who gave the first walk up (home_done), and was never bound there: the stone too", #used)
   cool = 900 live(5) cool = 0
   expect(#used == 0, "not while the stone is cold", #used)
   live(5, nil, 5)

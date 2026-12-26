@@ -410,7 +410,8 @@ end
 local STONE, STONE_SPELL = 6948, 8690
 local function stone_back(obs, inn)
   local s = store()
-  if s.home_done or type(inn.moved) == "number" or not (wb.home and wb.use_item) or obs.in_combat then return false end
+  -- (home_done is no sign of having lived there: homecoming sets it when it gives the walk up, too.)
+  if type(inn.moved) == "number" or not (wb.home and wb.use_item) or obs.in_combat then return false end
   local map, x, y = wb.home()
   if not (map and x and y) or map == obs.map and apart(obs, { x = x, y = y }) <= TOWN then return false end
   if wb.cooldown and (wb.cooldown(STONE_SPELL) or 0) > 0 then return false end
