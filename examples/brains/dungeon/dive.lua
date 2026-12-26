@@ -35,7 +35,7 @@ function M.start(obs, place, later, say)
   local water = rawget(wb, "water")
   if obs.in_combat or obs.dead or obs.ghost or not water or not wb.sight or not placed(place) or not placed(obs) then return false end
   local depth, surface = water(obs.x, obs.y, obs.z)
-  if type(depth) ~= "number" or depth < 1.4 or type(surface) ~= "number" or obs.z > surface then return false end
+  if type(depth) ~= "number" or depth < 1.4 or type(surface) ~= "number" or obs.z > surface + 1 then return false end   -- one who floats bobs over it
   local no = memory.dive_no
   if type(no) == "table" and no.key == key_of(place) and type(no.tick) == "number" and obs.tick >= no.tick and obs.tick - no.tick < AGAIN then return false end
   local goals = {}

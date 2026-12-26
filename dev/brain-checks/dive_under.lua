@@ -67,6 +67,7 @@ arch = -8
 
 expect(start(far, nil, function(x) x.in_combat = true end) == false, "not in a fight")
 expect(start(far, nil, function(x) x.z = 5 end) == false, "not from the land above")
+expect(start(far, nil, function(x) x.z = 0.2 end) and swim(200) and o.x > 8, "from the very surface, a hand over it: yes")
 expect(start({ x = 200, y = 0, z = 0 }) == false, "not for a place 200 yards off")
 start(far) swim(3) o.in_combat = true
 expect(M.step(o, say) == false and memory.dive == nil, "a fight on the way: dropped")
