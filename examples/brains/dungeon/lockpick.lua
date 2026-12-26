@@ -1,6 +1,6 @@
 -- A rogue practises Lockpicking on locked boxes that stand in the world.
 --
---   brain = lua:examples/brains/lockpick.lua
+--   brain = lua:examples/brains/dungeon/lockpick.lua
 --   wb ctl <name> brain input "boxes 20"   pick twenty times, then stop
 --   wb ctl <name> brain input "boxes on"   until the boxes of this place give no more points
 --   wb ctl <name> brain input hold         stand; so it begins, too
@@ -25,7 +25,7 @@
 -- decides (wb ctl <name> release).
 memory = memory or {}      -- the client starts a policy without it; it survives a reload
 local combat = include("combat")
-local camp = include("dungeon/camp")   -- food between fights
+local camp = include("camp")   -- food between fights; this file lies beside it because camp.lua asks for its neighbours
 
 local PICK_LOCK, LOCKPICKING, LOCK_TYPE = 1804, 633, 1   -- the spell, the skill line, LockType.dbc
 local GREY = 100                                         -- from this far above the need a lock gives nothing (UpdateGatherSkill)
