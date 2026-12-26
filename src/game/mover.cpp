@@ -192,7 +192,20 @@ void Mover::send_move(uint16_t opcode) {
   write_packed(w, guid_);
   write_info(w);
   if (hooks_.send(opcode, w)) ++packets_sent_;
+  if (sent_any_ && !ride_guid_) {
+    float d = std::fabs(std::remainder(orientation_ - sent_facing_, 2.0f * 3.14159265f));
+    if (d > 2.0f) turned_ms_[turned_at_++ % turned_ms_.size()] = Loop::clock_ms();
+  }
+  sent_facing_ = orientation_;
+  sent_any_ = true;
   if (hooks_.moved) hooks_.moved(position_, orientation_, flags_);
+}
+
+unsigned Mover::about_turns(uint64_t ms) const {
+  uint64_t now = Loop::clock_ms();
+  unsigned n = 0;
+  for (uint64_t at : turned_ms_) n += at && now - at <= ms;
+  return n;
 }
 
 float Mover::remaining_yards() const {
