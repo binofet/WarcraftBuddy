@@ -2037,7 +2037,12 @@ local function kill_order(obs, foes)
         -- Gnomeregan 2026-12-24 19:13:25.9-19:13:26.9: a Holdout Technician
         -- at 8%, 27-31 yards off, and a Holdout Medic took the head from each
         -- other four times in one second).
-        elseif kind == "flees" and now_kind ~= "calls" and unit.health < unit.max_health * 0.35 and unit.distance <= 20 then
+        -- Nor off another such, as near its end and as near us: the one we are
+        -- on dies first (dg3h, Blackfathom 2026-12-26 03:35:15-03:35:24: a
+        -- Reaver at 36% and an Aquamancer at 19% took the head from each
+        -- other every quarter of a second; neither fell, the tank did).
+        elseif kind == "flees" and now_kind ~= "calls" and unit.health < unit.max_health * 0.35 and unit.distance <= 20 and
+               not (now_kind == "flees" and now.health < now.max_health * 0.35 and now.distance <= 20) then
           r = "it runs for help at low health"
         elseif now.distance > 25 and unit.distance < 10 then r = string.format("ours is %.0f yards off", now.distance) end
         if r and (not other or unit.distance < other.distance) then other, why = unit, r end
