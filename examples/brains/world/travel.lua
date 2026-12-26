@@ -513,9 +513,36 @@ local TUNNEL = 369            -- the Deeprun tunnel's map (M.tunnel, below)
 -- time and again, and never came near the Great Lift, 1,600 yd shorter (Rexxar,
 -- 25 Dec). Returns the points as far as that; nil for one near a landing
 -- already: lifts.lua has had its say.
+-- A long route may be cut short of the goal by the planner's search: Dunmir's
+-- ended 670 yd from Freewind Post, past the camp, and what was left of it was
+-- taken for the whole walk (26 Dec, 01:33). Then the walk from the lift on is
+-- asked for by itself (lift_asked); "planning" while it is worked out.
 local lifts
 local LIFT_NEAR, LIFT_GAIN, LIFT_LEVEL = 550, 250, 60
-local function as_far_as_lift(obs, points, place)
+local LIFT_ASK, LIFT_SAID = 40, 240    -- ticks: to wait for that answer, and it holds
+local function lift_question(obs, s, place)
+  local q = s.lift_ask
+  if type(q) == "table" and q.map == obs.map and type(q.x) == "number" and type(q.y) == "number" and type(q.z) == "number" and
+     type(q.by) == "number" and type(q.gx) == "number" and type(q.gy) == "number" and type(q.at) == "number" and
+     flat(q.gx, q.gy, place.x, place.y) < 40 and obs.tick >= q.at and obs.tick - q.at < LIFT_SAID then return q end
+  s.lift_ask = nil
+end
+-- The answer: "planning", true (the lift is much shorter: walk as far as q), or false.
+local function lift_asked(obs, q, place)
+  if q.no then return false end
+  local way, why = nil, nil
+  if wb.path_from and place.z then way, why = wb.path_from(q.x, q.y, q.z, place.x, place.y, place.z) end
+  if not way and type(why) == "string" and string.find(why, "planning", 1, true) and obs.tick - q.at < LIFT_ASK then return "planning" end
+  local last = way and way.points and way.points[#way.points]
+  local on_foot = last and way.length + flat(last[1], last[2], place.x, place.y)
+  local better = on_foot ~= nil and q.by + LIFT_GAIN < on_foot
+  wb.log(string.format("the way to %.0f %.0f passes a lift at %.0f %.0f: some %.0f yd by it, %s on foot: %s", place.x, place.y, q.x, q.y, q.by,
+                       on_foot and string.format("%.0f", on_foot) or "none told", better and "as far as that" or "not for the lift"))
+  if not better then q.no = true end
+  return better
+end
+local function as_far_as_lift(obs, s, route, place)
+  local points = route.points
   local rule = lifts()
   if not (place.z and rule.LIFTS and rule.ride_them and rule.ride_them()) then return end
   local resting = type(memory.travel.lifts) == "table" and type(memory.travel.lifts.rest) == "table" and memory.travel.lifts.rest or {}
@@ -526,22 +553,41 @@ local function as_far_as_lift(obs, points, place)
     if px then left = left + flat(p[1], p[2], px, py) end
     rest[i], px, py = left, p[1], p[2]
   end
+  local last = points[#points]
+  local cut = route.partial and last and flat(last[1], last[2], place.x, place.y) > 15
+  local at, by
   for i, p in ipairs(points) do
     for n, row in ipairs(rule.LIFTS) do
       if row.map == obs.map and not (type(resting[n]) == "number" and obs.tick < resting[n]) then
         for from, to in pairs({ foot = "top", top = "foot" }) do
           local a, b = row[from], row[to]
           local d = flat(p[1], p[2], a[1], a[2])
-          if d < LIFT_NEAR and math.abs((p[3] or a[3]) - a[3]) < LIFT_LEVEL and flat(obs.x, obs.y, a[1], a[2]) > LIFT_NEAR + 50 and
-             d + flat(b[1], b[2], place.x, place.y) + LIFT_GAIN < rest[i] then
-            local part = {}
-            for k = 1, i do part[k] = points[k] end
-            return part
+          if d < LIFT_NEAR and math.abs((p[3] or a[3]) - a[3]) < LIFT_LEVEL and flat(obs.x, obs.y, a[1], a[2]) > LIFT_NEAR + 50 then
+            local long = d + flat(b[1], b[2], place.x, place.y)
+            if long + LIFT_GAIN < rest[i] then
+              local part = {}
+              for k = 1, i do part[k] = points[k] end
+              return part
+            end
+            if cut and p[3] and not at then at, by = i, long end      -- the first point near one
           end
         end
       end
     end
   end
+  if not at then return end
+  local part = {}
+  for k = 1, at do part[k] = points[k] end
+  if hottest(obs, part, place) then return end
+  local q = lift_question(obs, s, place)
+  if not q then
+    q = { map = obs.map, x = points[at][1], y = points[at][2], z = points[at][3], by = by, gx = place.x, gy = place.y, at = obs.tick }
+    s.lift_ask = q
+  end
+  if q.no then return end
+  local how = lift_asked(obs, q, place)
+  if how == "planning" then return how end
+  return how and { { q.x, q.y, q.z } } or nil
 end
 
 -- Before a long walk: "fair" to go on, "bend" while a hot stretch is being
@@ -580,6 +626,16 @@ local function judge(obs, s, place, z)
     return "fair"
   end
   if M.distance(obs, place) < JUDGE_FROM then s.judged = true return "fair" end
+  -- Asked for the walk on from a lift: that first, not the whole way again.
+  local q = lift_question(obs, s, place)
+  if q and not q.no then
+    local how = lift_asked(obs, q, place)
+    if how == "planning" then return how end
+    if how then
+      s.judged, s.lift_ask = { map = obs.map, x = q.x, y = q.y }, nil
+      return "fair"
+    end
+  end
   local route, no = wb.path(place.x, place.y, z)
   if not route then
     if no and string.find(no, "planning", 1, true) then return "planning" end
@@ -589,9 +645,11 @@ local function judge(obs, s, place, z)
   -- One that runs under Stormwind is refused where it is taken (walk).
   if sunk(obs, route.points) then return "fair" end
   local x, y, high = hottest(obs, route.points, place)
-  local part = x and as_far_as_lift(obs, route.points, place)
+  local part = x and as_far_as_lift(obs, s, route, place)
+  if part == "planning" then return part end
   if part and not hottest(obs, part, place) then
     local last = part[#part]
+    s.lift_ask = nil
     s.judged = { map = obs.map, x = last[1], y = last[2] }
     return "fair"
   end
