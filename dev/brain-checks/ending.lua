@@ -27,7 +27,7 @@ expect(ending.start({ { age = 9, finished = 5 }, { age = 9 } }, 0.25, 30) == nil
 expect(ending.start({}, 0.25, 30) == nil, "nobody: nothing")
 expect(ending.age_at(0, { start = 1000, width = 0.25 }) == 1000 and ending.age_at(0.5, { start = 1000, width = 0.25 }) == 1125, "each its own place in the range")
 
-local function rec(played) return { life = { guid = "00000000000001ff", generation = 0 }, record = { played = played, endgame = { [15990] = 1 } } } end
+local function rec(played) return { life = { guid = "00000000000001ff", generation = 0 }, record = { age = played, played = 60, endgame = { [15990] = 1 } } } end
 local function obs(over)
   local o = { tick = 1, level = 80, map = 0, x = 100, y = 100, dead = false, ghost = false, in_combat = false, party = {}, battlefields = {}, units = {} }
   for k, v in pairs(over or {}) do o[k] = v end
@@ -40,6 +40,14 @@ ending.step(obs(), rec(359000))
 expect(#said == 0, "younger than the range: nothing", said[1])
 ending.step(obs(), rec(nil))
 expect(#said == 0, "played time not known: nothing", said[1])
+local late = rec(460000)
+late.record.played = 1000
+ending.step(obs(), late)
+expect(#said == 1, "its record began late: the whole life counts", #said)
+said, memory = {}, {}
+late.record.age, late.record.played = nil, 460000
+ending.step(obs(), late)
+expect(#said == 0, "only the time since its record began is known: nothing", said[1])
 for what, over in pairs({ ["in a fight"] = { in_combat = true }, ["in a group"] = { party = { {} } }, ["in a battleground"] = { map = 489 }, ["away from the inn"] = { x = 900 }, dead = { dead = true },
                           ["waiting for a battleground"] = { battlefields = { { status = "queued" } } } }) do
   said, memory = {}, {}

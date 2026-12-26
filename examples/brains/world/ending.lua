@@ -63,7 +63,7 @@ end
 
 function M.step(obs, rec)
   if type(rec) ~= "table" or type(rec.life) ~= "table" or type(rec.record) ~= "table" then return end
-  local age = tonumber(rec.record.age or rec.record.played)      -- the whole life, where it is known
+  local age = tonumber(rec.record.age)       -- the whole life; `played` is only since its record began
   local range = M.ranges[rec.life.generation or 0]
   if not age or type(range) ~= "table" or type(range.start) ~= "number" then return end
   local mine = M.age_at(place(rec.life.guid), range)
