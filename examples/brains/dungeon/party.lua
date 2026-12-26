@@ -1709,7 +1709,7 @@ local function recover(obs)
       local p = { x = corpse.x + 24 * math.cos(a), y = corpse.y + 24 * math.sin(a), z = corpse.z }
       local nearest = 99
       for _, u in ipairs(obs.units) do
-        if field.real(u) then nearest = math.min(nearest, field.gap(u, p)) end
+        if field.real(u) or u.is_player and u.hostile and not u.dead then nearest = math.min(nearest, field.gap(u, p)) end
       end
       local way, why = nil, nil
       if wb.path then way, why = wb.path(p.x, p.y, p.z) end
@@ -1719,10 +1719,29 @@ local function recover(obs)
     memory.died.spot = best or { x = corpse.x, y = corpse.y, z = corpse.z }
   end
   local spot = memory.died.spot
+  -- Out in the open we rise together (rise.lua).
+  local rise = party and not party.raid and not party.escort and #obs.party > 0 and obs.map ~= here.map and include("rise")
   if corpse.distance > 30 or (spot and not near(obs, spot, 3) and (memory.died.walk or 0) < 80) then
     if spot and corpse.distance <= 34 then memory.died.walk = (memory.died.walk or 0) + 1 end
+    if rise then rise.tell(obs, "coming", party, me) end
     go(obs, spot and corpse.distance <= 34 and spot or corpse)
-  elseif corpse.wait <= 0 then
+  elseif corpse.wait > 0 then   -- the server's own wait, up to two minutes: no failing either
+    memory.died.best_at, memory.died.still = obs.tick, nil
+    if rise then rise.tell(obs, "coming", party, me) end
+  else
+    if rise then
+      rise.tell(obs, "ready", party, me)
+      local who = rise.coming(memory.now or 0)
+      if who then
+        if memory.died.with ~= who then
+          memory.died.with = who
+          say(obs, "at the body: rising together, waiting for " .. who)
+        end
+        memory.died.best_at, memory.died.still = obs.tick, nil   -- waiting is not failing to get there
+        if obs.moving then wb.stop() end
+        return
+      end
+    end
     memory.died.tries = tries + 1
     wb.stop()
     wb.reclaim()
@@ -8693,6 +8712,7 @@ function on_message(peer, text)
     wb.log(string.format("DG %.1f told to release by %s", memory.now or 0, peer))
     return
   end
+  if party and include("rise").heard(peer, text) then return end
   if party and include("crossing").heard(peer, text, party[1], data.instances) then return end
   if party and (include("fetch").heard(peer, text, party[1]) or include("sneaks").heard(text) or include("wakeful").heard(text)) then return end
   if party and include("soulstone").heard(peer, text) then return end
