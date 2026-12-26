@@ -1980,7 +1980,7 @@ upkeep_due = function()
   if obs.power_type == 0 and (obs.max_power or 0) > 0 and obs.power / obs.max_power < 0.5 then return true end
   -- Two minutes to bring one out; after that a hunter without one may ride.
   local fresh = not memory.petless or obs.tick < memory.petless or obs.tick - memory.petless < 480
-  if (obs.class == 3 or obs.class == 9) and wb.pet and pet_missing() and fresh and not pet_resting() then
+  if (obs.class == 3 or obs.class == 9) and wb.pet and memory.pet_away ~= true and pet_missing() and fresh and not pet_resting() then
     if c.known("Call Pet") or c.known("Revive Pet") then return true end
     for _, name in ipairs(DEMONS) do if c.known(name) then return true end end
   end
@@ -1992,6 +1992,7 @@ local function pet_up()
   -- A hunter goes on in a fight: the beast it is taming is hitting it.
   if not wb.pet or (obs.in_combat and obs.class ~= 3) then return false end
   local pet = wb.pet()
+  if not pet and memory.pet_away == true then return false end   -- the policy wants none now (M.pet_away)
   if obs.class == 9 then
     if pet then return false end
     -- The better demons cost a Soul Shard; a refused one is left for two minutes and the next is tried.
@@ -2255,6 +2256,14 @@ function M.feed(o)
   return false
 end
 
+-- For a policy: no pet now (`on` true), until it says otherwise (`on` false) or
+-- its memory is cleared. None is called, revived, summoned or tamed, and nobody
+-- gets off a mount for one. A pet that is out stays out: dismissing it is the
+-- policy's. (Uther, 26 Dec: a pet dismissed before a raid was called again at once.)
+function M.pet_away(on)
+  memory.pet_away = on and true or nil
+end
+
 -- A hunter with no pet, somewhere quiet (between battles, in town): true while
 -- it is busy getting one, so the policy can hold off joining the next battle.
 -- It gives up after three minutes and tries again twenty minutes later.
@@ -2267,6 +2276,7 @@ function M.pet_errand(o)
     if not is_mounted() then feed_pet(wb.pet()) end   -- the press itself is a moment
     return false
   end
+  if memory.pet_away == true then return false end   -- the policy wants none now
   if not c.known("Tame Beast") then
     -- Taught by the hunter's level 10 quests, not by a trainer.
     if not memory.no_tame_said then
