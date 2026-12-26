@@ -89,8 +89,7 @@ local function payable(obs, c)
   return type(c) == "table" and (c.honor or 0) > 0 and not c.more and (c.price or 0) <= (obs.money or 0)
 end
 
--- One seller against what is best so far. l.unseen: the nearest who has something
--- for us at a cost we do not know; l.best: the most gain for a point of honor.
+-- What one seller has for us, now and at the next level, added to l.pieces and l.next.
 local function weigh(obs, s, l, entry)
   if s.closed[entry] then return end
   local stock = wb.vendor_stock and wb.vendor_stock(entry)
@@ -98,21 +97,43 @@ local function weigh(obs, s, l, entry)
   local place
   for _, p in ipairs(wb.sellers(stock[1], 64) or {}) do if p.entry == entry then place = p break end end
   if not place then return end
+  l.pieces, l.next = l.pieces or {}, l.next or {}
+  l.grown = l.grown or setmetatable({ level = obs.level + 1 }, { __index = obs })
   for _, item in ipairs(stock) do
-    local c = s.cost[item]
-    if c == nil or payable(obs, c) then
-      local g, scored = gain(obs, item, l.held)
-      if g and c == nil then
-        if not l.unseen or place.distance < l.unseen.distance then l.unseen = place end
+    local c, f = s.cost[item], class.item(item)
+    if f and (c == nil or payable(obs, c)) then
+      local soon = (f.required_level or 0) == obs.level + 1
+      local g, scored, slot = gain(soon and l.grown or obs, item, l.held)
+      if g and soon then
+        local list = l.next[slot] or {}
+        l.next[slot] = list
+        list[scored] = math.max(list[scored] or 0, g)
       elseif g then
-        local b, rate = l.best, g / c.honor
-        if not b or scored and not b.scored or scored == b.scored and
-           (rate > b.rate or item == b.item and place.distance < b.place.distance) then
-          l.best = { item = item, rate = rate, scored = scored, honor = c.honor, place = place }
-        end
+        l.pieces[#l.pieces + 1] = { item = item, gain = g, scored = scored, slot = slot, cost = c, place = place }
       end
     end
   end
+end
+
+-- All sellers weighed: the nearest who has something for us at a cost we do not know
+-- (unseen), and the piece that gains most for a point of honor (best). A piece is no
+-- purchase when a better one for its place waits at our next level (Thrall, 26 Dec).
+local function choose(l)
+  local unseen, best
+  for _, p in ipairs(l.pieces or {}) do
+    local later = l.next[p.slot] and l.next[p.slot][p.scored]
+    if later and later > p.gain then      -- outgrown at the next level
+    elseif not p.cost then
+      if not unseen or p.place.distance < unseen.distance then unseen = p.place end
+    else
+      local rate = p.gain / p.cost.honor
+      if not best or p.scored and not best.scored or p.scored == best.scored and
+         (rate > best.rate or p.item == best.item and p.place.distance < best.place.distance) then
+        best = { item = p.item, rate = rate, scored = p.scored, slot = p.slot, honor = p.cost.honor, place = p.place }
+      end
+    end
+  end
+  return unseen, best
 end
 
 -- The errand's own record of what we asked: nil while the answer is out.
@@ -179,7 +200,7 @@ local function counter(obs, s, unit)
       if e.stage == "done" then return true end
       return give_up(s, "no answer about " .. name_of(b.item))
     end
-    wb.log(string.format("honor: bought %s for %d, %d left", name_of(b.item), b.honor, purse.honor or 0))
+    wb.log(string.format("honor: bought %s (item %d) for %d, %d before, %d left", name_of(b.item), b.item, b.honor, b.before, purse.honor or 0))
     t.buying = nil
     local ok, id = wb.equip(piece.guid, b.slot)
     if ok then t.wearing = { id = id, item = b.item } end
@@ -201,14 +222,14 @@ local function counter(obs, s, unit)
   -- The best of all we know, if it is sold here and we have what it asks.
   local l = { held = held_now(obs) }
   for _, entry in ipairs(M.SELLERS) do weigh(obs, s, l, entry) end
-  local b, purse = l.best, wb.honor() or {}
+  local _, b = choose(l)
+  local purse = wb.honor() or {}
   if b and b.honor <= (purse.honor or 0) and obs.free_slots > 0 then
     for _, item in ipairs(wb.vendor_stock(t.entry) or {}) do
       if item == b.item then
-        local _, _, slot = gain(obs, b.item, l.held)
         local ok, id = wb.buy(b.item, 1)
         if not ok then return give_up(s, "cannot be asked for " .. name_of(b.item) .. ": " .. tostring(id)) end
-        t.buying = { id = id, item = b.item, honor = b.honor, slot = slot }
+        t.buying = { id = id, item = b.item, honor = b.honor, slot = b.slot, before = purse.honor }
         return true
       end
     end
@@ -264,11 +285,12 @@ function M.step(obs, leftover)
   l.i = l.i + 1
   if M.SELLERS[l.i] then weigh(obs, s, l, M.SELLERS[l.i]) return true end
   s.look, s.looked = nil, true
-  local to = l.unseen or l.best and l.best.honor <= purse.honor and l.best.place
+  local unseen, best = choose(l)
+  local to = unseen or best and best.honor <= purse.honor and best.place
   if not to then return false end
   s.trip = { entry = to.entry, map = obs.map, x = to.x, y = to.y, z = to.z }
   wb.log(string.format("honor: %d to spend, to seller %d, %.0f yards, %s", purse.honor, to.entry, to.distance,
-                       l.unseen and "to see what it asks" or "for " .. name_of(l.best.item)))
+                       unseen and "to see what it asks" or "for " .. name_of(best.item)))
   return true
 end
 
