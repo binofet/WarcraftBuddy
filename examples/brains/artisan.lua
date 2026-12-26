@@ -343,7 +343,7 @@ function M.step(obs, foes, left)
     s.pending = { name = node.name, level = level_now(obs), tick = obs.tick, id = id, sent = sent }
     s.stat.nodes = s.stat.nodes + 1
   end
-  if dive.wet(s) then return dive.step(obs, s, function() return "stuck" end, open) end
+  if dive.wet(s) then return dive.step(obs, s, function() return "stuck" end, open, function(p) return safe(obs, p) end) end
   -- 2 and 3. Brewing, then errands: these make room, so before the bags are looked at.
   -- An errand begun is ended first: a purchase is told by what the bags gained.
   if s.job and work.town(obs, s) then return true end
@@ -420,7 +420,7 @@ function M.step(obs, foes, left)
       s.visited[place.key], s.place = obs.tick + 24 * AGAIN, nil               -- no shore near enough
       return true
     end
-    return dive.step(obs, s, go, open)
+    return dive.step(obs, s, go, open, function(p) return safe(obs, p) end)
   end
   if place then
     s.doing = "to where " .. place.name .. " grows"

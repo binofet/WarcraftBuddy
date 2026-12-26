@@ -20,9 +20,14 @@ local function world(o)
     log = function(t) w.said[#w.said + 1] = t end,
     skills = function() return { { id = 182, name = "Herbalism", category = 11, value = 150, max = 225 } } end,
     object = function(e) return e == 2045 and { name = "Stranglekelp" } or nil end,
-    object_spawns = function(e) return e == 2045 and { { x = w.plant.x, y = w.plant.y, z = w.plant.z, distance = 100 } } or {} end,
-    water = function(x) local d = w.sea(x) if d then return d, 0, -d end end,
-    swim_to = function(x, y, z) if w.refuse then return false, "a wall" end w.goal, w.way = { x = x, y = y, z = z }, "swim" return true end,
+    object_spawns = function(e) 
+      if e ~= 2045 then return {} end
+      local l = { { x = w.plant.x, y = w.plant.y, z = w.plant.z, distance = 100 } }
+      for _, p in ipairs(w.empty or {}) do l[#l + 1] = { x = p.x, y = p.y, z = p.z, distance = 100 } end
+      return l
+    end,
+    water = function(x, y) local d = w.sea(x, y) if d then return d, 0, -d end end,
+    swim_to = function(x, y, z) w.swims = (w.swims or 0) + 1 if w.refuse then return false, "a wall" end if w.x < -9 then return false, "the line leaves the water" end w.goal, w.way = { x = x, y = y, z = z }, "swim" return true end,
     move_to = function(x, y, z) w.goal, w.way = { x = x, y = y, z = 1 }, "walk" return true end,
     stop = function() w.goal = nil end,
     breath = function() if w.z < -2 then return w.shown or w.breath, w.full end end,
@@ -105,6 +110,22 @@ expect(w.least > 0 and said("half the breath gone"), "a reading that stays at fu
 world()
 run(500, function(o) if not w.cut then if w.z < -10 then w.cut = true end end if not artisan.air(o) and not w.cut then artisan.step(o, {}, 1500) end end)
 expect(w.cut and w.z > -2 and w.x < 12 and said("broken off"), "the work ends under water: up, and to the shore", w.x .. " " .. w.z .. " " .. log())
+
+-- Up to five yards inland the shore's point: close to it before the swim, for the client swims over ten dry yards at most.
+world({ plant = { x = 41, y = 0, z = -18 } })
+run(500)
+expect(w.picks == 1, "from a shore point inland: gone close to the water first", log())
+
+-- An empty place in sight of the shore is not swum to; from one farther out it goes on to the next.
+world({ up = false, plant = { x = 40, y = 0, z = -18 } })
+run(400)
+expect((w.swims or 0) == 0 and said("seen from the shore"), "in sight and empty: nobody goes in", log())
+world({ plant = { x = 90, y = 110, z = -20 }, empty = { { x = 90, y = 0, z = -20 } } })
+run(900)
+expect(w.picks == 1 and said("2 places looked at") and w.x < 12 and w.z > -2, "from an empty place on to the next, and home from there", log())
+world({ plant = { x = 90, y = 110, z = -20 }, empty = { { x = 90, y = 0, z = -20 } }, sea = function(x, y) if (y or 0) > 40 and (y or 0) < 60 then return nil end return depth_at(x) end })
+run(300)
+expect(not said("2 places looked at") and said("not grown back"), "land between: not on from there", log())
 
 -- Summoned away while under water: nothing of the old map is steered for.
 world()
