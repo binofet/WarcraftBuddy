@@ -24,15 +24,19 @@ expect(meet(false) and fights == 1 and #said == 1 and said[1]:find("we begin", 1
 meet(false)
 expect(#said == 1, "said once", #said)
 meet(true, 21)
-expect(said[2] and said[2]:find("it is on us", 1, true), "one that has struck us: said so", said[2])
+expect(#said == 1 or not said[2]:find("it is on us", 1, true), "only selected, both in combat, nobody wounded: not said to be on us", said[2])
+meet(true, 23, 450)
+expect(said[#said]:find("it is on us", 1, true), "one that has struck us: said so", said[#said])
 company, fights = true, 0
 expect(meet(false, 19) == false and fights == 0, "in a company: not begun", fights)
-expect(meet(true, 19) and fights == 1, "in a company, struck: fought", fights)
+expect(meet(true, 19) == false and fights == 0, "in a company, only selected: not fought", fights)
+expect(meet(true, 19, 450) and fights == 1, "in a company, struck: fought", fights)
 -- Fighting a creature, with a player who has us selected: struck only when health goes that no creature took.
 local function wolf(target) return { guid = "w", is_player = false, hostile = true, dead = false, level = 20, health = 90, distance = 5, target = target, unit_flags = FIGHTS } end
 fights = 0
 meet(true, 18, 500, wolf("me"))
 expect(meet(true, 18, 450, wolf("me")) == false and fights == 0, "in a company, the wolf's bite with a player looking on: no blow of theirs", fights)
+meet(true, 18, 450, wolf("zz"))                       -- the wolf turned away: its last bite may still have come with this look
 expect(meet(true, 18, 400, wolf("zz")) and fights == 1, "hurt with the wolf on another: the player's blow", fights)
 company = false
 meet(true, 22, 400, wolf("me"))
