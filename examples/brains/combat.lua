@@ -211,6 +211,7 @@ local function gear_up(obs, least, body)
     elseif not item.worn and not least and q == 1 and M.fits(obs, class.item(item.entry)) then
       better, slot = M.upgrade(obs, item, true)
     end
+    if weapon and type(memory.fishing) == "table" and memory.fishing.held then better = false end      -- the pole is in hand (fishing.lua)
     if better then
       local at, tries = memory.tried[item.guid], memory.tries[item.guid] or 0
       if not at or obs.tick - at > 60 * 4 ^ math.min(tries, 6) or obs.tick < at then

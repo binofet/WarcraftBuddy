@@ -36,6 +36,7 @@ local protect = include("keep")
 local hunt = include("artisan_hunt")
 local supply = include("supply")
 local enchants = include("enchants")
+local fishing = include("fishing")
 local dive = include("artisan_dive")
 local water = include("water")
 -- A policy that remembers deadly ground sets this: function(obs, place) -> true where we do not go to work.
@@ -347,6 +348,11 @@ function M.step(obs, foes, left)
   -- 2 and 3. Brewing, then errands: these make room, so before the bags are looked at.
   -- An errand begun is ended first: a purchase is told by what the bags gained.
   if s.job and work.town(obs, s) then return true end
+  -- Fishing, in its own hour, for who is switched on ("fish on").
+  if not s.job and not s.brew and fishing.time(obs) and fishing.step(obs, { left = left, keep = work.floor(), safe = function(p) return safe(obs, p) end }) then
+    s.doing = "fishing"
+    return true
+  end
   -- Then parcels ordered of us, and what was paid.
   supply.shop(obs, s)
   enchants.shop(obs, s)
@@ -460,10 +466,11 @@ end
 -- Whether a drink or a meal would break off what is under way: a plant being picked, a brew.
 function M.busy(obs)
   local s = memory.artisan
-  return s ~= nil and (s.pending ~= nil or s.brew ~= nil) or obs.casting_spell ~= nil or
+  return s ~= nil and (s.pending ~= nil or s.brew ~= nil) or fishing.busy(obs) or obs.casting_spell ~= nil or
          obs.loot ~= nil and (obs.loot.stage == "opening" or obs.loot.stage == "taking")
 end
 M.air = dive.air
+M.guard = fishing.guard          -- every tick, before anything: the fishing pole away and the weapon in hand
 function M.hand(obs) return enchants.hand(obs, memory.artisan) or supply.hand(obs, memory.artisan) end
 function M.heard(peer, text) return enchants.heard(peer, text) or supply.heard(peer, text) end
 
@@ -504,6 +511,7 @@ function M.keeps(obs)
 end
 
 function M.input(text)
+  if fishing.input(text) then return true end                         -- "fish on", "fish off", "fish now"
   local market_to = string.match(text, "^artisan market (%a+)$")    -- "artisan market on": lots at the auction house
   if market_to then
     local s = store()
