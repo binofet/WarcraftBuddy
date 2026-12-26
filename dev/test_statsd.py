@@ -118,6 +118,8 @@ def main():
             {'instance': 'Cave', 'grp': 'dga', 'start': 5000, 'end': 6000, 'dead': 0, 'stats': {},
              'fights': [[5300, 40.0, '', 0, 0, 0.9]], 'bosses': [[5338, 'Big One']]},
             {'instance': 'Cave', 'grp': 'dga', 'start': 7000, 'dead': 0, 'fights': [[7100, 10.0, '', 0, 0, 1.0]], 'bosses': []}]
+    a, b = statsd.dungeon_summary([dict(runs[0], bosses=[[1, 'X'], [2, 'Y']], end=runs[0]['start'] + 900, stats={'seconds': 900}), dict(runs[0], bosses=[[1, 'X']], end=runs[0]['start'] + 60, stats={'seconds': 60})])
+    assert a[0]['best_s'] == 900 and a[0]['median_s'] == 480, a     # the short one missed a boss
     a, b = statsd.dungeon_summary(runs)
     assert len(a) == 1 and (a[0]['runs'], a[0]['ended'], a[0]['median_s'], a[0]['best_s'], a[0]['wipes'], a[0]['deaths_per_run']) == (3, 2, 1400.0, 1000, 1, 1.0), a
     assert len(b) == 1 and (b[0]['boss'], b[0]['kills'], b[0]['pull_median'], b[0]['pull_best'], b[0]['into_median'], b[0]['deaths']) == ('Big One', 2, 50.0, 40.0, 450.0, 1), b

@@ -248,15 +248,18 @@ def median(v):
 def dungeon_summary(runs):
     """Two tables from the dungeon runs. Per dungeon and party: runs begun and ended, run time, bosses, deaths, wipes.
     Per dungeon and boss: kills, the length of the pull that killed it, and how far into the run it fell.
+    The shortest run is one of those that killed the most bosses that party has killed in an ended run of that dungeon:
+    a run broken off early, or picked up again after a client restart, is short without being fast.
     A boss belongs to the pull during which, or within six seconds after which, its "boss down" line came."""
     by = {}; boss = {}
     for r in runs:
         if not r['instance'] or not (r['fights'] or r.get('end')): continue
         st = r.get('stats') or {}
-        d = by.setdefault((r['instance'], r['grp']), {'dungeon': r['instance'], 'grp': r['grp'], 'runs': 0, 'ended': 0, 'times': [], 'bosses': [], 'deaths': [], 'wipes': 0, 'last': 0})
+        d = by.setdefault((r['instance'], r['grp']), {'dungeon': r['instance'], 'grp': r['grp'], 'runs': 0, 'ended': 0, 'times': [], 'full': [], 'bosses': [], 'deaths': [], 'wipes': 0, 'last': 0})
         d['runs'] += 1; d['last'] = max(d['last'], r['start']); d['bosses'].append(len(r['bosses']))
         if r.get('end'):
             d['ended'] += 1; d['times'].append(st.get('seconds') or r['end'] - r['start'])
+            d['full'].append((-len({n.split(' (seen by')[0] for _, n in r['bosses']}), d['times'][-1]))
             d['deaths'].append(st.get('deaths', r['dead'])); d['wipes'] += int(st.get('wipes', 0) or 0)
         for ts, name in r['bosses']:
             name = name.split(' (seen by')[0]
@@ -264,7 +267,7 @@ def dungeon_summary(runs):
             b['kills'] += 1; b['grps'].add(r['grp']); b['into'].append(ts - r['start']); b['first'] = min(b['first'], ts); b['last'] = max(b['last'], ts)
             f = next((f for f in r['fights'] if f[0] <= ts <= f[0] + f[1] + 6), None)
             if f: b['pull'].append(f[1]); b['dead'] += f[4]
-    a = [{'dungeon': d['dungeon'], 'grp': d['grp'], 'runs': d['runs'], 'ended': d['ended'], 'median_s': median(d['times']), 'best_s': min(d['times']) if d['times'] else None,
+    a = [{'dungeon': d['dungeon'], 'grp': d['grp'], 'runs': d['runs'], 'ended': d['ended'], 'median_s': median(d['times']), 'best_s': min(d['full'])[1] if d['full'] else None,
           'most_bosses': max(d['bosses']), 'deaths_per_run': round(sum(d['deaths']) / len(d['deaths']), 1) if d['deaths'] else None, 'wipes': d['wipes'], 'last': d['last']}
          for d in by.values()]
     b = [{'dungeon': x['dungeon'], 'boss': x['boss'], 'kills': x['kills'], 'grps': sorted(x['grps']), 'pull_median': median(x['pull']), 'pull_best': min(x['pull']) if x['pull'] else None,
