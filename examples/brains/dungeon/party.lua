@@ -57,6 +57,7 @@ local here = party and data.instances[party.instance]
 -- A run's worth of drink for a mana user: more stops, more rests.
 if here then camp.run_drinks = 20 + 10 * #here.stops end
 camp.keep_all = party ~= nil and party.raid == true   -- the raid's fives: their gear and goods stay as the raid left them
+camp.tank = leading   -- the leader is the tank: its best arms are not sold (arms.lua)
 if camp.keep_all then memory.gear_kept = true end   -- and combat.lua's own dressing (raid/raid.lua sets the same)
 
 -- The fixed head of every ask to be placed, for whoever watches the logs
