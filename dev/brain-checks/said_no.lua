@@ -67,13 +67,18 @@ minute({ wolf("B", 20) })
 minute()
 local r = kept.lineage.record
 expect(r.passed_over and r.passed_over.gene == 2 and r.passed_over.losses == 0 and r.passed_over.born == 0.4 and math.abs(r.passed_over.nerve - 0.42) < 1e-9, "the record: two passed over by its gene, with the number", r.passed_over and r.passed_over.gene)
+expect(r.held_up and r.held_up.seconds == 0 and r.held_up.times == 0, "no time lost to planning ways", r.held_up and r.held_up.seconds)
 expect(r.fights.won == 1 and r.fights.lost == 0, "and one fight won", r.fights.won)
 memory = { stats = { idle = 0 } }
 inc.lineage, inc.quest = nil, nil
 quest, lineage = include("quest"), include("lineage")
 minute()
 minute({ wolf("C", 20) })
+memory.travel = memory.travel or {}
+memory.travel.lost, memory.travel.losses = 95, 2
 minute()
+minute()
+expect(kept.lineage.record.held_up.seconds == 95 and kept.lineage.record.held_up.times == 2, "time lost to planning ways: in the record, once", kept.lineage.record.held_up.seconds)
 expect(kept.lineage.record.passed_over.gene == 3 and kept.lineage.record.fights.won == 1, "over a restart: it goes on", kept.lineage.record.passed_over.gene)
 kept, memory = {}, { stats = { idle = 0 } }
 minute() minute({ wolf("D", 20) }) minute()
