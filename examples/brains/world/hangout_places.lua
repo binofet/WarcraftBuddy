@@ -29,7 +29,7 @@ return {
     share = 0.5,                   -- how often a change of place is such a walk
     alone = 0.35, two = 0.4,       -- how many go alone, and in twos; the rest in threes
     range = 350,                   -- yards about the place we hang out in
-    leg = { 30, 220 },             -- yards from one sight to the next
+    leg = { 30, 350 },             -- yards from one sight to the next
     legs = { 3, 6 },               -- sights on one walk
     pause = { 8, 30 },             -- seconds at each
     fewest = 3,                    -- sights a place must have to be walked about in
