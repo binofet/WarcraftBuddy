@@ -926,6 +926,7 @@ static void test_lua_brain() {
           assert(k.deaths == 3 and k.danger["12:34"] == 1.5 and k.danger[7] == "a \"quoted\"\n line" and k.alive == true and k.skip == nil)
           assert(next(wb.kept("Nobody")) == nil and next(wb.kept("../x")) == nil)
           assert(wb.kept("Keeper").deaths == 3 and wb.played() == nil and wb.bobber() == nil)
+          assert(wb.watched() == nil and select("#", wb.show("a trip\nx=1", 1/0), wb.show(), wb.show("fishing", 0/0)) >= 0)
           assert(wb.kept_shared().role == "soldier" and wb.kept_shared("Keeper").at[2] == 2 and wb.kept_shared("Keeper").deaths == nil)
           assert(next(wb.kept_shared("Nobody")) == nil and wb.kept().role == nil)
           local bolt = wb.recipe(3915)   -- Tailoring: Brown Linen Shirt, from linen cloth and thread.
