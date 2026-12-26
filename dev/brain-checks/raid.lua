@@ -4115,6 +4115,39 @@ do
   scene(521, 600, 40)
   expect(string.find(table.concat(said, "|"), "pulling foe9", 1, true), "then he is pulled", table.concat(said, "|"))
 end
+-- Everyone who can raise is dead beside us. Each of the dead is told by name to release; where the
+-- way in is closed to a ghost nobody is, it is said that we must be fetched, and we stay.
+for _, closed in ipairs({ false, true }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  on_input("raid first")
+  local D = include("data")
+  local zg = D.instances.zg
+  zg.bridge = closed and { map = 230, door = { x = 0, y = 0, z = 0 }, back = { x = 9, y = 0, z = 0 } } or nil
+  local buffs = include("raid/buffs")
+  buffs.lacking, buffs.missing = function() return 0 end, function() return "" end
+  members = {}
+  for i, n in ipairs(D.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n, online = true, class = D.role[n] == "healer" and 5 or 1, dead = D.role[n] == "healer" } end end
+  wb.roster = function() return { raid = true, members = members } end
+  local rx = {}
+  wb.tell = function(n, t) if t == "rx" then rx[#rx + 1] = n end return true end
+  local stop = zg.stops[1]
+  on_input("stop 1") on_input("unbuffed") on_input("pull")
+  local moved = 0
+  for tick = 1, 1400 do
+    memory.now = tick / 4
+    for _, m in ipairs(members) do
+      on_message(m.name, string.format("rh 309 %.0f %.0f %.0f 100 100 %d 0 g%s 90", stop.x + 200, stop.y, stop.z, m.dead and 1 or 0, m.name))
+    end
+    did = {}
+    decide(look(tick, 1, { map = 309, x = stop.x + 200, y = stop.y, z = stop.z }))
+    if tick > 100 and done("move") then moved = moved + 1 end
+  end
+  local all = table.concat(said, "|")
+  local asked = string.find(all, "regroup needed: %d+ dead, no try begun") ~= nil
+  if closed then expect(#rx == 0 and asked and moved == 0, "no way in for a ghost: none released, fetching asked for, nobody goes on", #rx .. " " .. tostring(asked) .. " " .. moved)
+  else expect(#rx >= 2 and not asked, "all who raise are dead: each is told to release", #rx .. " " .. tostring(asked)) end
+  zg.bridge = nil
+end
 -- He takes the leader's mind: for some seconds no foe is seen, and the fight goes on. Whole again: over.
 do
   start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })

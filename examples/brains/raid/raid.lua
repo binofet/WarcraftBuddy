@@ -3106,10 +3106,23 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
       end
     end
     if obs.class == 2 or obs.class == 5 or obs.class == 7 or obs.class == 11 then can = true end
+    -- Where the way in is closed to a ghost (here.bridge) nobody is told to release: whoever fetches
+    -- us is asked for, and until then nobody goes on. The leader would have led twenty-four without
+    -- one healer to Shazzrah when his four minutes were over (Molten Core, 25 Dec 21:55).
+    if known and not can and here.bridge then
+      local told = memory.down_told
+      if not (told and obs.tick >= told and obs.tick - told < 720) then
+        memory.down_told = obs.tick
+        say(obs, string.format("regroup needed: %d dead, no try begun", #down))
+      end
+      return "dead", down
+    end
     if known and not can and (not memory.released or obs.tick < memory.released or obs.tick - memory.released > 1200) then
       memory.released = obs.tick
       say(obs, string.format("RELEASE: nobody alive can raise, %d dead: told to release, waited for here", #down))
-      memory.phase, memory.since, memory.changed = "wipe", memory.now_tick or 0, true
+      -- Each by name: the phase alone was set over by "ready" in the same tick, and sixteen lay
+      -- there who had never heard it (25 Dec 21:52).
+      for _, name in ipairs(down) do wb.tell(name, "rx") end
       return "dead", down
     end
   end
