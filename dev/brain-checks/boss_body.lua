@@ -65,4 +65,22 @@ expect(make(0, HERE.stops) == "grime", "a boss's body, bags full: the cheapest f
 expect(make(1, HERE.stops) == "", "one place free: nothing", table.concat(thrown, " "))
 expect(make(0, {}) == "", "no boss of ours: nothing", table.concat(thrown, " "))
 expect(make(0, HERE.stops, "fight") == "", "in a fight: nothing", table.concat(thrown, " "))
+-- One on the floor above cannot see us there (Odo over Rethilgore, Shadowfang Keep, 2026-12-26).
+local function beside(sight, z)
+  wb.sight, memory, opened = sight, {}, {}
+  local body = { guid = "f1", entry = 3914, dead = true, lootable = true, distance = 3, x = 3, y = 0, z = 0 }
+  local o = { tick = 50, guid = "me", in_combat = false, free_slots = 9, quests = {}, x = 0, y = 0, z = 0, units = { body,
+    { guid = "f2", entry = 4279, name = "Odo", hostile = true, dead = false, health = 500, max_health = 500, level = 25, unit_flags = 0, faction = 24, distance = 9, x = 6, y = 0, z = z or 9 } } }
+  local why = camp.closed(o, body)
+  camp.loot(o)
+  return #opened, why
+end
+local n, why = beside(function(...) if select("#", ...) == 6 then return false end end)
+expect(n == 1 and not why, "living six yards off, a floor between: opened", why)
+n, why = beside(function() return true end)
+expect(n == 0 and why, "living and in sight: left", n)
+n, why = beside(function() return nil end)
+expect(n == 0 and why, "no telling whether it sees us: left, as before", n)
+n, why = beside(nil)
+expect(n == 0 and why, "a client that cannot tell: left, as before", n)
 if bad > 0 then error("failed: " .. bad) end
