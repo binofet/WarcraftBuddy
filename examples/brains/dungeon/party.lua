@@ -1995,9 +1995,15 @@ local function kill_order(obs, foes)
     -- it dies first and fast).
     local d = callers_data()
     local function summons(u) return d and type(d[u.entry]) == "table" and d[u.entry].how == "summons" end
+    -- What is beside us keeps the head from one beyond 25 yards: the rule
+    -- below hands it straight back (dg5a, the Blood Furnace, 2026-12-26
+    -- 02:13:58 to 02:14:02: a Shadowmoon Summoner 26-38 yards off and the
+    -- Enforcer beside the tank took the head from each other ten times in
+    -- four seconds, six on us, no blow struck, dead with no rage).
+    local function back_again(u) return u.distance > 25 and now.distance < 10 end
     if not summons(now) then
       for _, unit in ipairs(foes) do
-        if unit.guid ~= now.guid and summons(unit) and not class.avoided(obs, unit.guid) and (not other or unit.distance < other.distance) then
+        if unit.guid ~= now.guid and summons(unit) and not back_again(unit) and not class.avoided(obs, unit.guid) and (not other or unit.distance < other.distance) then
           other, why = unit, "it summons while it lives"
         end
       end
@@ -2013,7 +2019,7 @@ local function kill_order(obs, foes)
         -- Guardian we were on at 91%, 72% and 32%; the Agent stepped out of
         -- our ground each time and the head fell back).
         local hung = type(memory.hung_back) == "table" and memory.hung_back[unit.guid]
-        if kind == "calls" and now_kind ~= "calls" and not hung and now.health >= now.max_health * 0.5 then r = "it calls for help"
+        if kind == "calls" and now_kind ~= "calls" and not hung and not back_again(unit) and now.health >= now.max_health * 0.5 then r = "it calls for help"
         -- Only one within 20 yards: further off it is the ranged members',
         -- and the rule below would hand the head straight back (dgh
         -- Gnomeregan 2026-12-24 19:13:25.9-19:13:26.9: a Holdout Technician
