@@ -7825,7 +7825,7 @@ end
 -- the richest, a third of that purse at most. The lines, in copper: water
 -- 50 silver, ammunition 45 silver (3000 arrows), the healer's mana potions
 -- 2 gold, repairs 1 gold.
-local FUND_LINE, FUND_GIFT, FUND_KEEP, POTION_PURSE = 6000, 10000, 30000, 20000
+local FUND_LINE, FUND_GIFT, FUND_KEEP, POTION_PURSE, FUND_POOR = 6000, 10000, 30000, 20000, 4000
 local LACK_LINE = { d = 5000, a = 4500, p = POTION_PURSE, b = 10000 }
 local fund   -- with `LACK_WORD`, which only it uses, in a block of their own: Lua allows this file 200 local names
 do
@@ -7860,7 +7860,10 @@ function fund(obs)
     return true
   end
   memory.funding = nil
-  if mine < FUND_KEEP then return false end
+  -- From forty silver a third goes for ammunition alone: a hunter without it
+  -- is no use to anyone. (dg4h, 2026-12-26 02:50: Durtok, 65 copper and 495
+  -- arrows before Gnomeregan, and 77 silver in the tank's purse.)
+  if mine < FUND_POOR then return false end
   local purses = type(memory.purses) == "table" and memory.purses or {}
   local now = memory.now or 0
   for _, p in pairs(purses) do
@@ -7872,10 +7875,10 @@ function fund(obs)
     if type(heard) == "number" and now >= heard and now - heard < 600 then p = nil end
     local need, line = 0, "potion"
     if type(p) == "table" and type(p.money) == "number" then
-      if p.role == "healer" and p.money < FUND_LINE then need = FUND_GIFT end
+      if mine >= FUND_KEEP and p.role == "healer" and p.money < FUND_LINE then need = FUND_GIFT end
       local lacks = type(p.lacks) == "string" and p.lacks or type(p.short) == "string" and p.short or ""
       for k, l in pairs(LACK_LINE) do
-        if string.find(lacks, k, 1, true) and (k ~= "p" or p.role == "healer") and p.money < l and l - p.money > need then
+        if (k == "a" or mine >= FUND_KEEP) and string.find(lacks, k, 1, true) and (k ~= "p" or p.role == "healer") and p.money < l and l - p.money > need then
           need, line = l - p.money, LACK_WORD[k]
         end
       end

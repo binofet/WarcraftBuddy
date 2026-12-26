@@ -18,10 +18,24 @@ memory = {}
 local camp = include("camp")
 local function obs(free) return { tick = 100, time = 25, level = 21, class = 3, money = 0, free_slots = free, items = ITEMS, auras = {}, units = {}, party = {} } end
 local function bow() return { entry = 2504, worn = true, slot = 17, count = 1, durability = 40, max_durability = 50 } end
-ITEMS = { bow(), { entry = 2515, count = 200 }, { entry = 2515, count = 199 } }
-expect(camp.start_lacks(obs(10)) == "a", "a bow worn and 399 arrows: a", camp.start_lacks(obs(10)))
-ITEMS = { bow(), { entry = 2515, count = 200 }, { entry = 2515, count = 200 } }
-expect(camp.start_lacks(obs(10)) == "-", "400 arrows, gear sound, ten slots free: nothing", camp.start_lacks(obs(10)))
+ITEMS = { bow(), { entry = 2515, count = 800 }, { entry = 2515, count = 199 } }
+expect(camp.start_lacks(obs(10)) == "a", "a bow worn and 999 arrows: a", camp.start_lacks(obs(10)))
+ITEMS = { bow(), { entry = 2515, count = 800 }, { entry = 2515, count = 200 } }
+expect(camp.start_lacks(obs(10)) == "-", "1,000 arrows, gear sound, ten slots free: nothing", camp.start_lacks(obs(10)))
+do   -- shots on the way, a restart, and those who only draw with a bow
+  local function lacks(n, class) ITEMS = { bow(), { entry = 2515, count = n } } local o = obs(10) o.class = class or 3 return camp.start_lacks(o) end
+  local kept, was_keep, was_kept = { other = 7 }, rawget(wb, "keep"), rawget(wb, "kept")
+  rawset(wb, "keep", function(k) kept = k return true end) rawset(wb, "kept", function() return kept end)
+  memory.quiver_full = "x"
+  expect(lacks(950) == "a", "a hunter never seen with 1,000: 950 are too few", lacks(950))
+  expect(lacks(1000) == "-" and lacks(990) == "-", "begun with 1,000, ten shot: enough", lacks(990))
+  memory.quiver_full = nil
+  expect(lacks(990) == "-" and kept.other == 7, "the same after a restart", lacks(990))
+  expect(lacks(899) == "a" and lacks(950) == "a", "under 900: too few, until 1,000 again", lacks(950))
+  expect(lacks(999, 4) == "-" and lacks(401, 4) == "-" and lacks(399, 4) == "a", "a rogue with 999 or 401: enough; 399: a", lacks(401, 4))
+  expect(lacks(999, 1) == "-", "a warrior with 999: enough", lacks(999, 1))
+  rawset(wb, "keep", was_keep) rawset(wb, "kept", was_kept)
+end
 ITEMS = { { entry = 100, worn = true, slot = 5, count = 1, durability = 19, max_durability = 100 } }
 expect(camp.start_lacks(obs(10)) == "b", "a worn piece at 19 of 100: b", camp.start_lacks(obs(10)))
 ITEMS = { { entry = 100, worn = true, slot = 5, count = 1, durability = 20, max_durability = 100 } }

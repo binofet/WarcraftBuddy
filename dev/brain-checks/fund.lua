@@ -109,6 +109,19 @@ o = hunter_in(rogue(40000, mine))
 memory.now = o.time decide(o)
 expect(has("funding ragsyn: 200 c in the purse, under the water line; 4800 c"), "lacking water and arrows, 2 silver: the larger need, water",
        table.concat(said, " | "))
+-- 3g. The richest of a poor five: a third for ammunition, for nothing else.
+mine = setup(7728, 1000)
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 p 0 1147 - 0 pd")
+on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 - 0 65 - 0 a")
+o = hunter_in(rogue(40000, mine))
+memory.now = o.time decide(o)
+expect(has("funding ragsyn: 65 c in the purse, under the ammunition line; 2576 c from our 7728 c") and not has("funding degmir"), "77 silver: a third for arrows, no potions or water",
+       table.concat(said, " | "))
+mine = setup(3900, 1000)
+on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 - 0 65 - 0 a")
+o = hunter_in(rogue(40000, mine))
+memory.now = o.time decide(o)
+expect(not has("funding"), "39 silver: nothing", table.concat(said, " | "))
 -- 3e. Lacking nothing, poor, not the healer: nothing.
 mine = setup(124000, 1000)
 on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 - 0 50000")
