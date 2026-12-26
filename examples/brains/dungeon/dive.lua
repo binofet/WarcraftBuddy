@@ -51,6 +51,13 @@ function M.start(obs, place, later, say)
   return true
 end
 
+-- Whether the last search, from hereabouts, found no way to that place.
+function M.vain(obs, place)
+  local no = memory.dive_no
+  return type(no) == "table" and placed(no.to) and placed(place) and gap(no.to, place) < 4 and placed(no.at) and gap(no.at, obs) < 15 and
+         type(no.tick) == "number" and obs.tick >= no.tick and obs.tick - no.tick < AGAIN
+end
+
 local function give_up(obs, d, why, say)
   memory.dive, memory.dive_no = nil, { to = d.to, at = { x = obs.x, y = obs.y, z = obs.z }, tick = obs.tick }
   say(obs, "dive: " .. why)
@@ -118,8 +125,8 @@ local function search(obs, d, say)
   return true
 end
 
--- Every tick, before anything else moves us (air first: party.lua's breath
--- rule stands before it). True while the tick is ours.
+-- Every tick, before anything else moves us; one short of air asks first
+-- (party.lua's breath rule). True while the tick is ours.
 function M.step(obs, say)
   local d = memory.dive
   if d == nil then return false end

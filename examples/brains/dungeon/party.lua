@@ -8571,7 +8571,8 @@ function decide(obs)
     if type(memory.airs) == "table" then
       for i = #memory.airs, 1, -1 do
         local a = memory.airs[i]
-        if type(a) == "table" and type(a.x) == "number" and a.map == obs.map and field.gap(obs, a) > 4 and field.gap(obs, a) < 80 then g = a break end
+        if type(a) == "table" and type(a.x) == "number" and a.map == obs.map and field.gap(obs, a) > 4 and field.gap(obs, a) < 80 and
+           not include("dive").vain(obs, a) then g = a break end
       end
     end
     -- None known: straight up, toward the surface.
@@ -8582,6 +8583,11 @@ function decide(obs)
         if type(memory.run) == "table" then count("breath_outs") end
         say(obs, string.format("out of the water for air: %.0f of %.0f s left, to %.0f %.0f %.0f", left, full, g.x, g.y, g.z))
       end
+      -- A wall before it, and a way under being looked for: the search, and the
+      -- dive it finds, have this tick. (dg4a, Blackfathom, 2026-12-26 13:58:28
+      -- to 14:00:06: this rule began the search and came before it each tick, so
+      -- not one question was put; Joxfay and Delzin drowned where they stood.)
+      if include("dive").step(obs, say) then return end
       return go(obs, g, "out of the water for air")
     end
   elseif breath then
