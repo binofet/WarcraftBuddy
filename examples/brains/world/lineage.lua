@@ -177,6 +177,7 @@ function M.step(obs)
   if not s.at or obs.tick - s.at >= EVERY or obs.tick < s.at then
     s.at = obs.tick
     minute(obs, s)
+    include("ending").step(obs, s.rec)        -- A dry run: says when this life would end, and ends nothing.
   end
 end
 
