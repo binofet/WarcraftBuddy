@@ -42,6 +42,7 @@ local talents = include("talents")
 local water = include("water")
 local ruins = include("raid/ruins")
 local orb = include("raid/orb")
+local lava = include("raid/lava")
 
 local me = string.lower(wb.name)
 local leading
@@ -1847,6 +1848,7 @@ local function clear_off(obs, foes)
         if clear then c.to = p break end
       end
     end
+    if here.lava and obs.map == here.map and not lava.dry(c.to.x, c.to.y, c.to.z) then c.to = lava.away(obs, from, yards, angle) or c.to end
   end
   go(obs, c.to)
   return true
@@ -5947,6 +5949,8 @@ function decide(obs)
     if #foes > 0 and not obs.dead then return combat.fight(obs, foes[1]) end
     return
   end
+  raise.bars = here.lava and obs.map == here.map and lava.bars or nil
+  if lava.out(obs, here.lava and obs.map == here.map, go) then return end
   calm(obs)
   memory.gear_kept = visitor or obs.map == here.map
   -- What we are here for: rolls and upgrades are judged by it (combat.worth).

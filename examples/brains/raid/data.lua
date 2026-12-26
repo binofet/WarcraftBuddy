@@ -203,7 +203,7 @@ M.cool_gear = { { 19871, 1 }, { 13397, 14 }, { 13373, 10 }, { 18522, 11 } }
 M.never = { [15514] = true, [15505] = true, [14459] = true, [14826] = true }
 M.instances = {
   mc = {
-    name = "Molten Core", map = 409,
+    name = "Molten Core", map = 409, lava = true,
     -- Nearly all that hurts here is fire (Fire Nova, 500 to everyone near an
     -- imp): this one keeps the raid's fire resistance up.
     aura = { hoxmir = "Fire Resistance Aura" },
