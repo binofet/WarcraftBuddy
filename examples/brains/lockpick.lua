@@ -24,6 +24,7 @@ local combat = include("combat")
 
 local PICK_LOCK, LOCKPICKING, LOCK_TYPE = 1804, 633, 1   -- the spell, the skill line, LockType.dbc
 local GREY = 100                                         -- from this far above the need a lock gives nothing (UpdateGatherSkill)
+local TRY_AGAIN = 132                                    -- the server's "try again": a hand not yet sure slips, less often with each point (Spell::CheckCast)
 local REACH = 4                                          -- yards, as dungeon/camp.lua picks its locks
 -- Where boxes stand (AzerothCore, gameobject.sql). Redridge: three that come
 -- back after 5 s; two more beside them after two hours.
@@ -76,7 +77,8 @@ local function working(obs, s)
   if not p then return false end
   local press
   for _, q in ipairs(obs.presses or {}) do if q.id == p.id then press = q end end
-  local loot = obs.loot and obs.loot.guid == p.guid and obs.loot.id ~= p.loot and obs.loot or nil
+  -- A press that failed opens nothing, though the client goes on waiting for loot (10 s a slip, 26 Dec 2026).
+  local loot = not (press and press.stage == "failed") and obs.loot and obs.loot.guid == p.guid and obs.loot.id ~= p.loot and obs.loot or nil
   if obs.casting_spell or press and (press.stage == "sent" or press.stage == "started") or loot and (loot.stage == "opening" or loot.stage == "taking") then
     p.over = nil
     return true
@@ -87,7 +89,7 @@ local function working(obs, s)
   local v = skill()
   s.n, s.points = s.n + 1, s.points + math.max(0, v - p.skill)
   wb.log(string.format("PICK %d %s need=%d skill=%d->%d press=%s reason=%s loot=%s took=%.1f wait=%s", s.n, p.name, p.need, p.skill, v,
-    press and press.stage or "gone", press and press.stage == "failed" and tostring(press.reason_name or press.reason) or "-",
+    press and press.stage or "gone", press and press.stage == "failed" and (press.reason == TRY_AGAIN and "slipped" or string.format("%s %s", tostring(press.reason), press.reason_name or "")) or "-",
     loot and loot.stage or "none", obs.time - p.time, p.wait and string.format("%.1f", p.wait) or "-"))
   s.pending, s.ended = nil, obs.time
   if s.want ~= "on" and s.want then
