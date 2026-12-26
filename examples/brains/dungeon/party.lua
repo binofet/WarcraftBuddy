@@ -2246,7 +2246,7 @@ function mark_sleeper(obs, pack, others)
   local function consider(unit)
     if unit.guid == pack[1].guid or unit.dead or unit.guid == memory.sapped or (memory.sleepless and memory.sleepless[unit.guid]) or include("wakeful").known(unit.entry) then return end
     local kind = wb.creature(unit.entry)
-    if not kind or not kinds[kind.type] or (kind.rank or 0) >= 3 or unit.max_health >= obs.max_health * 4 then return end
+    if not kind or not kinds[kind.type] or not include("hold").worth(obs, unit, kind) or (kind.rank or 0) >= 3 or unit.max_health >= obs.max_health * 4 then return end
     for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then return end end
     local caster = unit.power_type == 0 and (unit.max_power or 0) > 0
     local was = best and best.power_type == 0 and (best.max_power or 0) > 0
@@ -2313,7 +2313,7 @@ function choose_sleeper(obs, foes)
   for _, unit in ipairs(foes) do
     local kind = wb.creature(unit.entry)
     local fine = unit.guid ~= memory.target and unit.health > unit.max_health * 0.8 and
-                 unit.max_health < obs.max_health * 4 and kind ~= nil and kinds[kind.type] == true and
+                 unit.max_health < obs.max_health * 4 and kind ~= nil and kinds[kind.type] == true and include("hold").worth(obs, unit, kind) and
                  (kind.rank or 0) < 3 and not (memory.sleepless and memory.sleepless[unit.guid]) and unit.guid ~= sapped_now()
     for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then fine = false end end
     if caller_kind(unit) == "calls" or include("wakeful").known(unit.entry) then fine = false end
@@ -3122,7 +3122,7 @@ function member_fight(obs, foes, role, orders)
     elseif not (not party.raid and include("bring").heals_wait(obs, foes, phase, lead)) and combat.support(obs) then return end
     -- Nobody needs a heal this moment: the undead one named for it is shackled
     -- (hold.lua). A thirty seconds' blow at the tank saved for one cast.
-    if put_to_sleep(obs, all, orders.sleeper, orders.anchor) then return end
+    if include("hold").others(all, orders.sleeper) and put_to_sleep(obs, all, orders.sleeper, orders.anchor) then return end
     -- Shot at from afar by what stands: the tank cannot be brought to it nor
     -- it to him, so out of its sight (hide.lua).
     if hid then on_me = nil end

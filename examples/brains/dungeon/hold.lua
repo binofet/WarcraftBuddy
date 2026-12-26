@@ -31,6 +31,21 @@ function M.kinds(obs)
   return list
 end
 
+-- An undead with less health than our tank falls sooner than holding it is
+-- worth: the first three shackles went on Splinterbone Skeletons of 305 health
+-- (dga, Razorfen Downs, 2026-12-26 13:58:16 to 13:58:57), struck dead within
+-- seconds by the next blow; a Tomb Reaver has 3,831, our tank 1,845. The
+-- other kinds are judged as before (swarm.lua).
+function M.worth(obs, unit, kind)
+  return kind.type ~= SHACKLE or (unit.max_health or 0) >= (obs.max_health or 0)
+end
+
+-- Somebody else of theirs is in the fight: the last one is fought, not held.
+function M.others(foes, guid)
+  for _, u in ipairs(foes) do if u.guid ~= guid and not u.dead then return true end end
+  return false
+end
+
 function M.aura(guid)
   for _, spell in pairs(M.SPELLS) do
     local a = camp.aura(guid, spell)
