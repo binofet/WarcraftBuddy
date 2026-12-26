@@ -5830,6 +5830,7 @@ function decide(obs)
   end
   whole_sight(obs)
   watch_passer(obs)
+  if not obs.dead and not obs.ghost and include("raid/pets").run(obs) then return end      -- a hunter taming holds still
   -- The leader's own watch on itself, begun with the brain and needing nobody's job: not fifteen
   -- yards in ten minutes outside a fight, and it says so each minute, with its phase. Twice in one
   -- night a half stood, twenty minutes the second time, while a watch from outside had lapsed.
