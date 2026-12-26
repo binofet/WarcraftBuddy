@@ -4548,6 +4548,13 @@ function lead_fight(obs, foes)
   memory.leash = leash
   local clear = not him and not party.raid and include("anchor_off").place(obs, say)
   if clear then memory.anchor, memory.changed = clear, true end
+  -- Out of one that its own strike holds in its place, until it ends (held_off.lua).
+  if not him and not party.raid then
+    local off, left, place = include("held_off").step(obs, foes, go, say, off_planted)
+    if place then memory.anchor, memory.changed = place, true end
+    if off then return end
+    foes = left
+  end
   local come, risky = field.come(obs, foes, memory.anchor, 16)
   -- What is planted is stepped off on the way to the anchor and at it too, not
   -- only once they have come (anchor_off.lua).
