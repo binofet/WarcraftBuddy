@@ -31,7 +31,7 @@ FLOOR = {"Raids": 30, "Dungeons": 16, "Battlegrounds": 34, "Fights in the world"
 
 
 # What a policy can announce with wb.show, and what it is worth: a life's beginning and end before all else.
-SHOWN = {"birth": 125, "farewell": 130, "fishing": 95, "mining": 80, "herbs": 80, "skinning": 70, "crafting": 70}
+SHOWN = {"birth": 125, "farewell": 130, "fishing": 95, "mining": 80, "herbs": 80, "skinning": 70, "crafting": 70, "journey": 100}
 
 
 class Seen:
@@ -193,7 +193,7 @@ class Rank:
 
 # Scenes too rare to wait for their share's turn, the most pressing first: until one who has not been shown
 # yet has a camera, nobody new is offered but these. Each scene jumps the queue once; how often is in the log.
-RARE = ("farewell", "birth", "fishing")
+RARE = ("farewell", "birth", "fishing", "journey")
 
 
 def scenes(rows, since, now):
@@ -257,6 +257,21 @@ def discover(wb):
     return rows
 
 
+def announce(rows, path, now):
+    """What a person announces, as a policy does with wb.show: a file of {name: {"show": kind, "from": s, "until": s}}
+    (unix seconds). For what no policy can know of itself: a road nobody of ours has walked before. What the
+    character's own policy says goes first; a file that is missing or odd changes nothing."""
+    try:
+        notes = json.load(open(path)) if path else {}
+        for r in rows:
+            note = notes.get(r["character"])
+            if isinstance(note, dict) and not r.get("show") and note.get("show") in SHOWN and \
+                    float(note.get("from", 0)) <= now < float(note.get("until", 0)):
+                r["show"] = note["show"]
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+
+
 def filmed(pattern, now):
     """Names whose own recording is being written: a camera of an older build does not open on them."""
     out = set()
@@ -282,6 +297,7 @@ def main():
     a.add_argument("show"); a.add_argument("--wb", default="build/wb"); a.add_argument("--every", type=float, default=4)
     a.add_argument("--hours", type=float, default=24); a.add_argument("--program", default=""); a.add_argument("--while-unit", default="")
     a.add_argument("--filmed", default="", help="recordings (a glob, name.spc): those being written are left alone")
+    a.add_argument("--events", default="", help="what a person announces (see announce)")
     a.add_argument("--dry", type=float, default=0); a.add_argument("--memory", default="")
     a = a.parse_args()
     rank, start, told, away = Rank(), time.time(), 0, 0
@@ -299,6 +315,7 @@ def main():
         except (OSError, subprocess.SubprocessError):
             rows = []
         if len(rows) >= 20:                                # a failed scan changes nothing
+            announce(rows, a.events, began)
             rank.filmed = filmed(a.filmed, began)
             rank.learn(rows, began)
             since = scenes(rows, since, began)

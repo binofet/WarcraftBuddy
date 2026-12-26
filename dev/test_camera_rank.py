@@ -29,3 +29,16 @@ ready = c.show(lists, [], ["Ann", "Dan"], by)                       # it has a c
 assert names(ready)["Rare moments"] == ["Ann"] and names(ready)["Dungeons"] == ["Dan", "Dot"] and names(ready)["Out in the world"] == ["Cid"]
 assert all(0 < r["weight"] <= 100 for r in first["shares"])         # the stream refuses the whole list otherwise
 print("all checks pass")
+
+# What a person announces: in its time only, the policy's own word first, an odd file changes nothing.
+import json, tempfile
+with tempfile.TemporaryDirectory() as d:
+    f = os.path.join(d, "events.json")
+    json.dump({"Ann": {"show": "journey", "from": 10, "until": 20}, "Bob": {"show": "journey", "until": 20}, "Cid": {"show": "nonsense", "until": 99}, "Dan": 3}, open(f, "w"))
+    def told(at, path=f):
+        rows = [dict(character="Ann"), dict(character="Bob", show="fishing"), dict(character="Cid"), dict(character="Dan")]
+        c.announce(rows, path, at)
+        return [r.get("show") for r in rows]
+    assert told(15) == ["journey", "fishing", None, None]
+    assert told(5) == told(20) == told(15, "") == told(15, f + "x") == [None, "fishing", None, None]
+assert c.rare({"Ann": row("journey"), "Bob": row("fishing")}, {}) == ["Bob"] and c.rare({"Ann": row("journey")}, {}) == ["Ann"]
