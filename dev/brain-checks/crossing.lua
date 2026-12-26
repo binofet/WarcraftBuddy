@@ -51,7 +51,7 @@ local function round(n)
     clock = clock + 1
     for i, m in ipairs(five) do
       if not m.off then
-      m.held = m.as(m.C.step, obs(m), { rows = rows, key = "dm", leading = i == 1, leader = NAMES[1], names = NAMES, rest = function() return false end,
+      m.held = m.as(m.C.step, obs(m), { rows = rows, key = KEY or "dm", leading = i == 1, leader = NAMES[1], names = NAMES, rest = function() return false end,
         say = function(_, t) m.said[#m.said + 1] = t end,
         tell = function(to, text) for _, o in ipairs(five) do if o.name == to and not o.off then o.as(o.C.heard, m.name, text, NAMES[1], rows) end end end })
       end
@@ -109,6 +109,16 @@ five[1].as(five[1].C.fit, { race = 1 }, row)
 expect(row.hearth_out == nil, "the Alliance leaves the Deadmines on foot, as before", "")
 five[1].as(five[1].C.fit, { race = 2 }, row)
 expect(type(row.hearth_out) == "table" and row.hearth_out.above == -1000, "the Horde by the stone", "")
+-- The leader is given another dungeon (Husdan's five, 2026-12-26 08:40:36): dropped by all, not by the leader alone.
+fresh() begin() round(25) KEY = "gnomer" round(400)
+local none = true for _, m in ipairs(five) do none = none and m.memory.crossing == nil and m.held == false and m.stones == 0 end
+expect(none, "another dungeon before the ship: all five drop the way", tostring(word(1)) .. " " .. tostring(word(2)))
+KEY = nil
+fresh() begin() round(25) five[2].got = "there" round(60) KEY = "gnomer" round(400)
+expect(five[2].stones == 1 and five[2].memory.crossing == nil and five[3].stones == 0 and five[3].memory.crossing == nil,
+       "one over already: home by the stone, the others where they are", tostring(five[2].stones) .. " " .. tostring(word(2)) .. " " .. tostring(word(3)))
+KEY = nil
+fresh() begin() round(25)
 five[1].memory.crossing = "x"
 expect(pcall(round, 1), "memory.crossing of another shape: no error", "")
 if bad > 0 then error("failed: " .. bad) end
