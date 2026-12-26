@@ -2796,7 +2796,9 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       return conn_->send(op::CMSG_RESET_INSTANCES) ? 1 : refused("no connection");
     case brain::kLeaveParty:
-      if (!party_.in_group) return refused("not in a group");
+      // Sent also when we see no group: the server may hold one we do not see,
+      // with nobody else in it. It ignores this when there is none.
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
       return conn_->send(op::CMSG_GROUP_DISBAND) ? 1 : refused("no connection");
     default: return refused(strf("unknown action kind %u", a.kind));
   }
@@ -3480,6 +3482,15 @@ bool Character::on_party_packet(uint16_t opcode, ByteView body) {
       if (r.ok() && result != 0)
         WB_INFO(name(), "group command %u on '%s' refused by the server: result %u", operation,
                 member.c_str(), result);
+      // "Not the leader", to one who sees no group: a group nobody else is in
+      // was left over on the server. Every invitation from us and to us is
+      // refused until we leave it. (A group we just joined is listed to us
+      // before the server answers a later invitation, so this is not one.)
+      constexpr uint32_t kInvite = 0, kNotLeader = 7;
+      if (r.ok() && operation == kInvite && result == kNotLeader && !party_.in_group && conn_ && state_ == State::in_world) {
+        WB_INFO(name(), "leaving a group the server holds for us and we do not see");
+        conn_->send(op::CMSG_GROUP_DISBAND);
+      }
       return true;
     }
     case op::SMSG_GROUP_DECLINE: return true;
