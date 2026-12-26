@@ -6106,7 +6106,11 @@ local function clear(obs, foes, goal)
       j.no, j.why = 5, "this build has no wb.jump"
     elseif j.no < 5 then
       memory.waited = obs.tick
-      if obs.moving then wb.stop() return end
+      -- The walk ends on the take-off itself, not two yards short: there the
+      -- ledge is in the way (the Slave Pens' bridge, 2026-12-26 06:27:37 and
+      -- 06:27:59: both parties refused, "Coilfang_Draenei.wmo is in the way",
+      -- the leader seven tenths of a yard from it).
+      if obs.moving then return end
       if type(j.tick) == "number" and obs.tick >= j.tick and obs.tick - j.tick < 16 then return end
       if not include("over_jump").safe(obs, to) then
         if not j.weak then
@@ -6119,7 +6123,10 @@ local function clear(obs, foes, goal)
       end
       j.tick = obs.tick
       local ok, why = wb.jump(to.x, to.y, to.z)
-      if not ok then j.no, j.why = j.no + 1, tostring(why) end
+      if not ok then
+        j.no, j.why = j.no + 1, tostring(why)
+        if field.gap(obs, stop) > 0 then wb.move_to(stop.x, stop.y, stop.z) end   -- onto it, then again
+      end
       return
     end
     say(obs, string.format("no jump at %s (%s): going on without it", stop.name or "the jump", tostring(j.why)))
@@ -7956,7 +7963,7 @@ function follow(obs, foes, role)
         if not near(obs, stop, 2) then
           go(obs, stop, "to the jump")
         elseif obs.moving then
-          wb.stop()
+          return   -- the walk ends on the take-off itself (see the leader's)
         elseif not include("over_jump").safe(obs, to) then
           return combat.upkeep(obs)
         elseif type(memory.jump_tick) ~= "number" or obs.tick < memory.jump_tick or obs.tick - memory.jump_tick >= 16 then
@@ -7966,6 +7973,7 @@ function follow(obs, foes, role)
             memory.jump_moan = tostring(why)
             say(obs, string.format("no jump at %s: %s", stop.name or "the jump", tostring(why)))
           end
+          if not ok and field.gap(obs, stop) > 0 then wb.move_to(stop.x, stop.y, stop.z) end
         end
         return
       end

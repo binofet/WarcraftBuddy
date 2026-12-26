@@ -99,6 +99,22 @@ local walked
 wb.move_to = function(x, y, z) walked = { x = x, y = y } return true end
 for t = 1, 6 do leader(t, { x = -300, y = -40, z = -58 }) end
 expect(#jumps == 0 and walked and math.abs(walked.x - FROM.x) < 0.5, "40 yards short: walked to the take-off, no jump", #jumps .. " " .. tostring(walked and walked.x))
+-- 4b. A yard short and still walking: the walk ends on the take-off itself,
+--     nothing stops it (the Slave Pens' bridge, 2026-12-26 06:27: the leader
+--     stopped seven tenths of a yard short, the deck in the way of the jump).
+local SHORT = { x = FROM.x - 1, y = FROM.y, z = FROM.z }
+local halts = 0
+start("Ragdan") memory.stop = JUMP
+wb.stop = function() halts = halts + 1 end
+for t = 1, 6 do leader(t, SHORT, true) end
+expect(halts == 0 and #jumps == 0, "a yard short, walking: neither stopped nor jumped", halts .. " stops, " .. #jumps .. " jumps")
+-- 4c. Refused a yard short: onto the take-off before the next try.
+start("Ragdan") memory.stop = JUMP refuse = "Coilfang_Draenei.wmo is in the way, 2.2 yd along"
+walked = nil
+wb.move_to = function(x, y, z) walked = { x = x, y = y } return true end
+for t = 1, 6 do leader(t, SHORT) end
+expect(#jumps == 1 and walked and walked.x == FROM.x and walked.y == FROM.y, "refused a yard short: onto the take-off itself", #jumps .. " " .. tostring(walked and walked.x))
+refuse = nil
 -- 5. A kept record of another shape: no error.
 start("Ragdan") memory.stop = JUMP memory.jumping = "x"
 expect(pcall(leader, 1, FROM), "memory.jumping of another shape: no error", "")
@@ -119,6 +135,13 @@ for t = 1, 4 do member(t, { x = -300, y = -30, z = -60 }, TO) end
 expect(#jumps == 0 and walked and math.abs(walked.x - FROM.x) < 0.5, "a member, the leader over: walks to the take-off", #jumps .. " " .. tostring(walked and walked.x) .. " | " .. table.concat(said, " | "))
 for t = 5, 8 do member(t, FROM, TO) end
 expect(#jumps == 1 and jumps[1].x == TO.x, "a member at the take-off: jumps after him", #jumps .. " | " .. table.concat(said, " | "))
+-- 6b. A member refused a yard short: onto the take-off itself too.
+start("Ragmir") refuse = "Coilfang_Draenei.wmo is in the way, 2.2 yd along"
+walked = nil
+wb.move_to = function(x, y, z) walked = { x = x, y = y } return true end
+for t = 1, 4 do member(t, SHORT, TO) end
+expect(#jumps == 1 and walked and walked.x == FROM.x, "a member refused a yard short: onto the take-off itself", #jumps .. " " .. tostring(walked and walked.x))
+refuse = nil
 -- 7. A member, the leader not at a landing: no jump.
 start("Ragmir")
 for t = 1, 6 do member(t, FROM, { x = -300, y = -12, z = -58 }) end

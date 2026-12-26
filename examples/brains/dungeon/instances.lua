@@ -711,7 +711,10 @@ M.instances.slave = {
     -- thirds of full health. No other way: the lake between is closed and its
     -- far bank eight yards above the water (dg5h, 2026-12-26 05:15-05:27, both
     -- bosses behind it given up from the water). Measured on our map.
-    { name = "the leap from the bridge", x = -182.7, y = -405.3, z = 56.9, jump = { x = -191.0, y = -404.0, z = 8.4 } },
+    -- The landing 15.7 yards out: nearer ones have the bridge's own deck in the
+    -- way (`wb sights 547`, 92 places within 0.3 yards of the take-off: -191
+    -- -404 is open from 85 of them, -198 -402 from all). 5.8 yards a second.
+    { name = "the leap from the bridge", x = -182.7, y = -405.3, z = 56.9, jump = { x = -198.0, y = -402.0, z = 8.4 } },
     { boss = 17991, name = "Rokmar the Crackler", x = 18.3, y = -448.4, z = 3.1 },
     -- Area trigger 4295 (12.75 yards about here) calls him up out of his pit; he stops at -199 -706.
     { name = "Quagmirran's lair", x = -139.9, y = -753.1, z = 37.9, visit = true },
