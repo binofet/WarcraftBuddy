@@ -2048,11 +2048,14 @@ local function clear_of(list, x, y)
   for _, u in ipairs(list) do least = math.min(least, math.sqrt((u.x - x) ^ 2 + (u.y - y) ^ 2)) end
   return least
 end
--- On to the place chosen: true while under way.
+-- On to the place chosen: true while under way. Looked at again on the way: one that has come in sight nearer to
+-- the place than we are to any, and it is let go (a camp 52 yd ahead, first seen at 45, was walked up to).
 local function on_off(obs, s, who)
   local h = s.off_to
   if type(h) ~= "table" or h.who ~= who or h.map ~= obs.map or type(h.x) ~= "number" or type(h.y) ~= "number" or type(h.last) ~= "number" or
      obs.tick < h.last or obs.tick - h.last > TOLD then return false end
+  local list = dangers(obs)
+  if clear_of(list, h.x, h.y) < clear_of(list, obs.x, obs.y) then s.off_to = nil return false end
   h.last = obs.tick
   local how = walk(obs, { map = h.map, x = h.x, y = h.y, z = h.z or obs.z }, 5)
   if how == "going" then return true end
@@ -2205,6 +2208,8 @@ local function rest_off(obs, s)
                (obs.power_type == 0 and (obs.max_power or 0) > 0 and obs.power < 0.6 * obs.max_power) or
                (memory.errands and type(memory.errands.resting) == "table")
   if need and not obs.in_combat then
+    -- Once off, the whole way: let go at 40 yards, a rest away from a creature stepped back toward the player.
+    if s.rest_off and on_off(obs, s, s.rest_off) then s.rest_off_at = obs.tick return true end
     local near
     -- For ten minutes after players killed us, one in sight at any distance.
     local wary = type(s.pvp_rose) == "table" and obs.tick >= s.pvp_rose.at and obs.tick - s.pvp_rose.at < 2400
