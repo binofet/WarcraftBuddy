@@ -267,6 +267,26 @@ for _, pond in ipairs({ { 9, 2, true, "nine yards below us" }, { 1.5, 0.9, true,
   run(400)
   expect((w.casts > 0) == pond[3], "water " .. pond[4] .. (pond[3] and ": fished" or ": not tried"), w.casts)
 end
+-- Where the line falls: a canal's own wall hides the water at its foot from some places, and a narrow one takes some lines only.
+do
+  angler({ x = 5 })
+  wb.sight = function(x, y) return y > 6 end               -- only from further along the quay is the water seen
+  run(600)
+  expect(w.casts > 0 and w.y > 6, "water hidden by the wall: a place from which it is seen", w.casts .. " " .. string.format("%.0f", w.y))
+  angler({ x = 5 })
+  wb.water = function(x, y, z) if x > 20 and x < 28 and z < 2.5 then return 5, 1.5, -3.5 end end
+  run(600)
+  expect(w.casts > 0 and said("of 9 lines would lie in water") and not said("9 of 9"), "a narrow canal: the best place there is", log())
+  angler({ x = 5 })
+  local shape = true
+  wb.spell = function(id) return id == 768 and { auras = { 36 } } or nil end
+  wb.cancel_aura = function() shape = false end
+  local while_cat = 0
+  local cast = wb.cast
+  wb.cast = function(id) if shape then while_cat = while_cat + 1 end cast(id) end
+  run(600, function(ob) ob.class, ob.auras = 11, shape and { { spell = 768 } } or {} end)
+  expect(w.casts > 0 and while_cat == 0, "a cat takes its own shape first", w.casts .. " " .. while_cat)
+end
 -- "fish look": what is found from where one stands, for one who does not fish; on the way as well as standing.
 do
   local function look_round(x, water)

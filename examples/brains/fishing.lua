@@ -292,30 +292,40 @@ end
 
 -- ---------------------------------------------------------- the place
 
--- Water that takes a line from p looking towards `a`: the line falls ten to twenty yards ahead, up to 17 degrees aside.
-local function takes_line(p, a)
-  for _, d in ipairs({ 10, 15, 20 }) do
-    for _, t in ipairs({ -0.3, 0, 0.3 }) do
-      local x, y, wet = p.x + math.cos(a + t) * d, p.y + math.sin(a + t) * d, false
-      -- Water is only told for a point in it or at most a yard above, so it is felt for downwards, as far as the line
-      -- goes out. The server asks for 0.75 yards of it and does not mind how far below us it lies.
-      for down = 1, 20, 2.5 do
-        local depth, top = wb.water(x, y, p.z - down)
-        if type(depth) == "number" and depth > 0.75 and top <= p.z + 0.5 then wet = true break end
+-- How many of nine lines from p looking towards `a` would lie in water. They fall twelve to twenty-two yards ahead (what
+-- the log said of 416 of them, 26 Dec; the server adds our own reach to its ten to twenty), up to 17 degrees aside. A
+-- spot we do not see (the wall of a canal hides the water at its foot) the server swaps for one that we do, and that is
+-- on the quay: "not here", 25 times of 32 in the Undercity.
+local LINES = 9
+local function lines(p, a)
+  local n = 0
+  local function lands(d, t)
+    local x, y = p.x + math.cos(a + t) * d, p.y + math.sin(a + t) * d
+    -- Water is only told for a point in it or at most a yard above, so it is felt for downwards, as far as the line
+    -- goes out. The server asks for 0.75 yards of it and does not mind how far below us it lies.
+    for down = 1, 20, 2.5 do
+      local depth, top = wb.water(x, y, p.z - down)
+      if type(depth) == "number" and depth > 0.75 and top <= p.z + 0.5 then
+        return not wb.sight or wb.sight(p.x, p.y, p.z, x, y, top - 1) ~= false
       end
-      if not wet then return false end
     end
+    return false
   end
-  return true
+  if not lands(17, 0) then return 0 end                  -- most places are nowhere near water: one look is enough
+  for _, d in ipairs({ 12, 17, 22 }) do
+    for _, t in ipairs({ -0.3, 0, 0.3 }) do if lands(d, t) then n = n + 1 end end
+  end
+  return n
 end
 
--- A few points a tick, from the middle outward. The place; nil while looking; false when there is none.
+-- A few points a tick, from the middle outward: the first place from where every line would lie in water, else the best
+-- of all. The place; nil while looking; false when there is none.
 local function look(obs, s, water)
   local l = s.look
   if not l or l.entry ~= water.entry then l = { entry = water.entry, i = 0 } s.look = l end
   for _ = 1, 3 do
     local ring, turn = math.floor(l.i / 16) + 1, l.i % 16
-    if ring * 4 > (water.around or AROUND) then s.look = nil return false end
+    if ring * 4 > (water.around or AROUND) then s.look = nil return l.best or false end
     l.i = l.i + 1
     local x, y = water.x + math.cos(turn * math.pi / 8) * ring * 4, water.y + math.sin(turn * math.pi / 8) * ring * 4
     local px, py, pz = wb.walkable(x, y, water.z, 4)
@@ -324,10 +334,10 @@ local function look(obs, s, water)
     if p and not waits(s, obs, "place " .. key) and not wb.water(px, py, pz) then
       for j = 0, 7 do
         local a = j * math.pi / 4
-        if takes_line(p, a) then
-          s.look = nil
-          p.face, p.key, p.fails = a, key, 0
-          return p
+        local n = lines(p, a)
+        if n > 0 and (not l.best or n > l.best.lines) then
+          l.best = { x = px, y = py, z = pz, map = obs.map, face = a, key = key, fails = 0, lines = n }
+          if n == LINES then s.look = nil return l.best end
         end
       end
     end
@@ -565,7 +575,7 @@ local function work_line(obs, s, o)
     if not p then return true end
     s.spot = p
     show(obs, s)
-    say(string.format("a place %.0f yd off at %.0f %.0f %.0f", apart(obs, p), p.x, p.y, p.z))
+    say(string.format("a place %.0f yd off at %.0f %.0f %.0f, %d of %d lines would lie in water", apart(obs, p), p.x, p.y, p.z, p.lines or LINES, LINES))
     return true
   end
   s.doing = "to the place"
@@ -576,6 +586,7 @@ local function work_line(obs, s, o)
   end
   if obs.moving then wb.stop() return true end
   if wb.mounted and wb.mounted() then wb.dismount() return true end
+  if work.in_form(obs, s) then return true end           -- no cat holds a pole (Fonmir, 26 Dec: 21 casts, all refused)
   local up = take_up(obs, s, main, off, pole)
   if up == false then later(s, obs, "a pole", 20, "it cannot be taken up") return done() end
   if not up then return true end
