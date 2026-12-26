@@ -2122,6 +2122,7 @@ function choose_sleeper(obs, foes)
                  (kind.rank or 0) < 3 and not (memory.sleepless and memory.sleepless[unit.guid]) and unit.guid ~= sapped_now()
     for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then fine = false end end
     if caller_kind(unit) == "calls" then fine = false end
+    if fine and include("swarm").weak(obs, unit) then fine = false end   -- a blow or two kills it, and a sleeper holds back every wide one
     if fine and (not best or (unit.power_type == 0 and unit.max_power > 0 and best.power_type ~= 0)) then best = unit end
   end
   if best then memory.slept_at = obs.tick end
@@ -2761,6 +2762,7 @@ function member_fight(obs, foes, role, orders)
       return
     end
   end
+  if include("swarm").fight(obs, foes, party.healer, go, say) then return end
   gently(obs, foes, orders.sleeper)
   include("los").watch(obs, foes, orders.sleeper, say)
   if put_to_sleep(obs, foes, orders.sleeper, orders.anchor) then return end
