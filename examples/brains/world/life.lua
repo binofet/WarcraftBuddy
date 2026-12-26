@@ -2078,6 +2078,27 @@ end
 
 -- Resurrection Sickness: away from the nearest hostile, then sat down and
 -- waited out (see the call in live). True while it lasts.
+-- Set down by the healer in a land far over us: home by the stone rather than
+-- wait there and walk out through it. Dunhil, 32, among the bears of 41 at the
+-- edge of Feralas: three times killed within minutes of getting up, ten minutes'
+-- sickness each, 381 xp in the hour, and the stone ready (25 Dec).
+-- Looked at when the wait begins and once a minute after (the stone may be cooling).
+-- A graveyard is a bare spot: nothing at all stands within 50 yd of that one,
+-- and all about it are 41. So the ground 130 yd off is asked, on eight sides.
+local function sick_far_over(obs, s)
+  if travel.homing(obs) then return true end
+  if s.sick_look and obs.tick >= s.sick_look and obs.tick - s.sick_look < 240 then return false end
+  s.sick_look = obs.tick
+  local faction = wb.ground_levels and travel.side(obs)
+  local n, least = 0, nil
+  for i = 0, faction and 7 or -1 do
+    local a = i * math.pi / 4
+    local _, top = wb.ground_levels(obs.map, obs.x + 130 * math.cos(a), obs.y + 130 * math.sin(a), faction)
+    if type(top) == "number" and top - obs.level > 5 then n, least = n + 1, math.min(least or top, top) end
+  end
+  return n >= 5 and travel.home(obs, string.format("sick, with creatures of level %d and over on %d of 8 sides", least, n))
+end
+
 local function sit_out(obs, s)
   for _, a in ipairs(obs.auras or {}) do
     if a.spell == 15007 then
@@ -2085,6 +2106,7 @@ local function sit_out(obs, s)
       -- died in 5 s): away from the nearest hostile first.
       if away(obs) then s.sick_sat = nil return true end
       if obs.moving then wb.stop() s.sick_sat = nil return true end
+      if sick_far_over(obs, s) then s.sick_sat = nil return true end
       if obs.tick - (s.sick_said or -9999) > 2400 then
         s.sick_said = obs.tick
         wb.log("sitting out Resurrection Sickness")
