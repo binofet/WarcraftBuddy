@@ -82,6 +82,6 @@ run("Hoxdan", 1, FULL, { BLUE }, 20, { unknown = BLUE, known_at = 1010 })
 expect(#votes == 1 and votes[1] ~= "pass", "its facts come after two seconds: waited for", v())
 run("Hoxdan", 0, FULL, {}, 60)
 expect(#thrown == 0, "no drop: nothing thrown away", t())
-run("Degdan", 1, FULL, { BLUE }, 3)
+run("Degdan", 1, FULL, { BLUE }, 70)   -- after a time of its own (ponder.lua)
 expect(v() == "pass", "a party of our own: as before", v())
 if bad > 0 then error("failed: " .. bad) end

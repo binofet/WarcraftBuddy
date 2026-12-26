@@ -6079,6 +6079,15 @@ local function clear(obs, foes, goal)
         return
       end
     end
+    if include("ponder").open(obs) then   -- what the last one left is still rolled for
+      if not memory.run.rolling then
+        memory.run.rolling = true
+        say(obs, "the last loot is still rolled for: out once it is won")
+      end
+      memory.waited = obs.tick
+      set_phase(obs, "ready")
+      return combat.upkeep(obs)
+    end
     set_phase(obs, "leave")
     return through(obs, here.exit, here.stops[1], "out: no stops left")
   end
@@ -8271,6 +8280,7 @@ function decide(obs)
     wb.roll(roll.source, roll.slot, "pass")
     wb.log("roll: pass on " .. (wb.item_name(roll.item) or tostring(roll.item)) .. ", bags full")
   end
+  if not party.raid then include("ponder").hold(obs) end   -- each after a time of its own, and none in a fight
   if camp.keep_all then   -- a raid's five: a blue or better is rolled for, and room made for it (room.lua)
     include("room").rolls(obs, camp.holdings(obs), camp.drink, pass)
   elseif obs.free_slots < 3 and memory.rolls then
