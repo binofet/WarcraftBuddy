@@ -5384,7 +5384,7 @@ local function clear(obs, foes, goal)
   -- 2026-12-25 13:33:39: "standing still 3 minutes" while the tank was sick).
   local whole
   if not why and pack and memory.phase ~= "sap" and obs.map == here.map and not party.raid and not party.once then
-    why = include("whole").lacks(obs, party, me, say)
+    why = include("whole").poisoned(obs, say) or include("whole").lacks(obs, party, me, say)
     whole = why
   end
   -- The route done, everyone makes for the same exit: one far off is on the

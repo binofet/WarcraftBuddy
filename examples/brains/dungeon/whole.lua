@@ -99,4 +99,35 @@ function M.outside(obs, party, me, here, say)
   return nil
 end
 
+-- What still eats at the tank from the last fight, before the next: waited
+-- out. (The Alliance 61s, the Blood Furnace, 2026-12-25 18:43:02, by the film:
+-- two rogues' Poison, six and sixteen doses, 750 every three seconds for
+-- half a minute; he pulled two enforcers seven seconds after their fight and
+-- was dead fourteen seconds later, healed for 6,000 meanwhile.) Forty seconds
+-- at most, said once.
+local PERIODIC = 3        -- the aura that does damage by the tick
+local EATS = 0.08         -- of our health, still to come: worth the wait
+local POISON = 40         -- seconds
+function M.poisoned(obs, say)
+  if obs.in_combat or type(obs.guid) ~= "string" then memory.poison_wait = nil return nil end
+  local due, name = 0, nil
+  for _, a in ipairs(wb.auras(obs.guid) or {}) do
+    if a.harmful and type(a.remaining) == "number" and a.remaining > 1 then
+      local f = wb.spell(a.spell)
+      for i, kind in ipairs(type(f) == "table" and type(f.auras) == "table" and f.auras or {}) do
+        local hit = kind == PERIODIC and type(f.points) == "table" and tonumber(f.points[i]) or 0
+        if hit > 0 then due, name = due + hit * math.max(1, a.stacks or 1) * a.remaining / 3, name or f.name end
+      end
+    end
+  end
+  if due < obs.max_health * EATS then memory.poison_wait = nil return nil end
+  local w = memory.poison_wait
+  if type(w) ~= "table" or type(w.since) ~= "number" or obs.time < w.since then
+    w = { since = obs.time }
+    memory.poison_wait = w
+    say(obs, string.format("no pull yet: %s on us, about %.0f damage still to come; forty seconds at most", name or "a poison", due))
+  end
+  return obs.time - w.since < POISON and "tank poisoned" or nil
+end
+
 return M
