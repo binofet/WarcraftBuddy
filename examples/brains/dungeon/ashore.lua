@@ -14,11 +14,12 @@ local APART = 25        -- yards between two shores asked
 local ASKED = 16        -- shores asked at most
 local PATIENCE = 120    -- ticks for all their answers
 local TRIES = 2         -- a leaving; then as before
-local AGAIN = 2400      -- ticks after which it is another leaving
+local AGAIN = 2400      -- ticks after which it is another leaving, or the tries begin anew
+local LOOK, GRID = 90, 10   -- yards about us looked over for water, and between two places
 
 local function num(v) return type(v) == "number" end
 local function sound(m, obs)
-  return type(m) == "table" and num(m.tick) and obs.tick >= m.tick and obs.tick - m.tick < AGAIN and num(m.tries) and num(m.still) and
+  return type(m) == "table" and num(m.tick) and obs.tick >= m.tick and obs.tick - m.tick < AGAIN and num(m.tries) and num(m.tried) and num(m.still) and
          num(m.x) and num(m.y) and m.map == obs.map
 end
 
@@ -55,13 +56,59 @@ local function route_to(f, c)
   return route
 end
 
+-- Deep water farther off that we can walk to: the nearest place whose way on
+-- foot ends within ten yards of it; "wait" while it is looked for, nil with
+-- none. (The same evening, 22:12:44, "no deep water by us": the lake was fifty
+-- yards off, and our trail of 240 yards no longer held where we had landed.)
+local function farther(obs, m, f)
+  local s = m.look
+  if type(s) ~= "table" or not num(s.k) or type(s.at) ~= "table" or type(s.wet) ~= "table" then
+    s = { k = 1, at = {}, wet = {}, w = 1 } m.look = s
+    for i = -LOOK / GRID, LOOK / GRID do
+      for j = -LOOK / GRID, LOOK / GRID do
+        local d = GRID * math.sqrt(i * i + j * j)
+        if d > 14 and d <= LOOK then s.at[#s.at + 1] = { x = obs.x + i * GRID, y = obs.y + j * GRID, d = d } end
+      end
+    end
+    table.sort(s.at, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.x < b.x or a.x == b.x and a.y < b.y end)
+  end
+  for _ = 1, 16 do
+    local p = s.at[s.k]
+    if not p then break end
+    s.k = s.k + 1
+    for down = 0, 15, 1.5 do
+      local depth = wb.water(p.x, p.y, obs.z - down)
+      if num(depth) and depth >= 1.4 then
+        local known = false
+        for _, c in pairs(f and type(f.cells) == "table" and f.cells or {}) do known = known or not c.dry and num(c.x) and field.gap(c, p) <= 12 end
+        if not known then s.wet[#s.wet + 1] = { x = p.x, y = p.y, z = obs.z - down } end
+        break
+      end
+    end
+  end
+  if s.at[s.k] then return "wait" end
+  for _ = 1, 4 do
+    local p = s.wet[s.w]
+    if not p or s.w > 40 then break end
+    local way, why = wb.path(p.x, p.y, p.z)
+    if way == nil and why == "planning" and obs.tick - m.since < 400 then return "wait" end
+    s.w = s.w + 1
+    local last = type(way) == "table" and type(way.points) == "table" and way.points[#way.points]
+    if type(last) == "table" then
+      local e = { x = last.x or last[1], y = last.y or last[2], z = last.z or last[3] }
+      if num(e.x) and num(e.y) and num(e.z) and field.gap(e, p) <= GRID and field.gap(e, obs) > 5 then return e end
+    end
+  end
+  return s.wet[s.w] and s.w <= 40 and "wait" or nil
+end
+
 -- On the way to `door`, inside. True while it holds the tick. `t`: go, say and
 -- flood (party.lua's own, the water about us a few cells a tick).
 function M.step(obs, door, t)
   if not rawget(wb, "water") or not rawget(wb, "swim_to") or not rawget(wb, "path_from") or not wb.path or not num(obs.x) or not num(obs.y) then return false end
   if obs.in_combat or obs.dead or obs.ghost or field.gap(obs, door) < 30 then return false end   -- by the door: the door's own rules
   local m = memory.ashore
-  if not sound(m, obs) then m = { tries = 0, still = 0, x = obs.x, y = obs.y, map = obs.map } memory.ashore = m end
+  if not sound(m, obs) then m = { tries = 0, tried = obs.tick, still = 0, x = obs.x, y = obs.y, map = obs.map } memory.ashore = m end
   m.tick = obs.tick
 
   -- On the way round.
@@ -89,6 +136,7 @@ function M.step(obs, door, t)
   end
 
   if field.gap(obs, m) > 2 then m.still, m.x, m.y = 0, obs.x, obs.y else m.still = m.still + 1 end
+  if m.tries >= TRIES and (obs.tick < m.tried or obs.tick - m.tried > AGAIN) then m.tries, m.other = 0, nil end
   if m.still < STILL or m.tries >= TRIES then return false end
   if not m.asking then
     local way, why = wb.path(door.x, door.y, door.z)
@@ -98,7 +146,7 @@ function M.step(obs, door, t)
   end
   local function over(why)
     t.say(obs, "out by the water: " .. why)
-    m.asking, m.list, m.still, m.tries = nil, nil, 0, m.tries + 1
+    m.asking, m.list, m.look, m.still, m.tries, m.tried = nil, nil, nil, 0, m.tries + 1, obs.tick
     return false
   end
   if not num(m.since) or obs.tick < m.since then return over("asked afresh") end
@@ -127,14 +175,16 @@ function M.step(obs, door, t)
       m.route, m.at, m.since = route_to(f, best), 1, obs.tick
       t.say(obs, string.format("no way on foot to the door: out by the water, %d cells of %d flooded, to %.0f %.0f, then on foot (%.0f yards swim and walk; %d of %d shores with a whole way)",
                                #m.route, f.n or 0, best.x, best.y, l.cost, l.whole, #l.shores))
-      m.asking, m.list, m.tries = nil, nil, m.tries + 1
+      m.asking, m.list, m.look, m.tries, m.tried = nil, nil, nil, m.tries + 1, obs.tick
       return true
     end
   end
   local other = not m.other and shore.other(obs, f)
+  if not other and not m.other then other = farther(obs, m, f) end
+  if other == "wait" then return true end
   if other then
-    m.other, m.back, m.since, m.asking, m.list = true, other, obs.tick, nil, nil
-    t.say(obs, string.format("no water way to the door from here: back %.0f yards to other water, by %.0f %.0f", field.gap(obs, other), other.x, other.y))
+    m.other, m.back, m.since, m.asking, m.list, m.look = true, other, obs.tick, nil, nil, nil
+    t.say(obs, string.format("no water way to the door from here: %.0f yards to other water, by %.0f %.0f", field.gap(obs, other), other.x, other.y))
     return true
   end
   return over(f and f.z and "no shore with a whole way to the door" or "no deep water by us")
