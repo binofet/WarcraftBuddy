@@ -5591,6 +5591,7 @@ function decide(obs)
       if half and join_raid(half) then say(obs, "woke in a raid of our half: " .. half) end
     end
   end
+  if memory.rolls and #memory.rolls > 0 then gift.rolls(obs, allies.list(obs, 200)) end
   if combat.rolls then combat.rolls(obs) end
   if not visitor then memory.water_low, memory.water_ahead = DRINKS, obs.class == 8 and 80 or nil end
   hello(obs)

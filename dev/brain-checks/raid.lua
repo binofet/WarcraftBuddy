@@ -2494,6 +2494,20 @@ do
   expect(vote(5, "healer", 19138) == "need", "a healer does")
   expect(vote(4, "melee", 17063, { [10] = 2246, [11] = 2246 }) == "greed", "a ring no better than the two worn: no")
   expect(vote(11, nil, 19138) == "need", "no job known: an empty place, as before")
+  -- A token or a book for some classes: need by those, a pass by the rest while one of those is there.
+  do
+    ITEM[3], ITEM[4] = { class = 12, inventory_type = 0, quality = 3, classes = 1219 }, { class = 12, inventory_type = 0, quality = 4, classes = 32767 }
+    local function token(class, entry, other)
+      memory, votes = {}, {}
+      combat.offered("x", 0, entry, 7)
+      include("raid/gift").rolls({ tick = 1, class = class, level = 60, items = {} }, { { class = other } })
+      return votes[1]
+    end
+    expect(token(1, 3, 5) == "need", "a warrior needs the ring for five classes", votes[1])
+    expect(token(5, 3, 1) == "pass", "a priest passes with a warrior there", votes[1])
+    expect(token(5, 3, 9) == nil and #memory.rolls == 1, "with nobody there who can, it is left to greed", votes[1])
+    expect(token(9, 4, 1) == nil and #memory.rolls == 1, "what every class may use is left to the other rule", votes[1])
+  end
   -- Won and in the bags: on at once, a ring in the place of the worse one.
   memory = { job = "healer", gear_kept = true }
   ITEM[1] = { class = 4, subclass = 0, inventory_type = 11, quality = 3, item_level = 60, classes = ALL, stats = { [5] = 20 } }
