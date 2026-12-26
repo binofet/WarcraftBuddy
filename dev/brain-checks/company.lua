@@ -607,8 +607,10 @@ do
   end
   local plain = called(nil)
   expect(plain:find("ann", 1, true) and not plain:find("pam", 1, true) and not plain:find("fay", 1, true), "no record: the nearest", plain)
+  expect(say(order[1]):find("0 old companions", 1, true), "and said so", say(order[1]))
   local with = called({ friends = { Pam = 300 }, deeds = { { kind = "dungeon", what = "x", with = { "Fay" } } } })
   expect(with:find("^pam") and with:find("fay", 1, true), "a friend who heals and one of a first together, both farther off: she is the healer, and both are asked", with)
+  expect(say(order[1]):find("2 old companions, the farthest 856 yd", 1, true), "how many, and how far the farthest comes, is said", say(order[1]))
   expect(called({ friends = 5, deeds = { { with = "x" } } }) == plain, "a record of another shape: as if none")
 end
 

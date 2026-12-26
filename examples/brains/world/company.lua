@@ -407,7 +407,7 @@ local function choose_lead(co, count)
 end
 
 -- Whom we have been out with, by the life's record (lineage.lua): its friends, who shared a group with
--- us most (a name and the minutes), and who stood by us at a first in a dungeon or on a march.
+-- us most (a name and the minutes), and who stood by us at a first: a boss, a dungeon's end, a march.
 local function companions()
   local life, out = include("lineage").record(), {}
   local rec = type(life) == "table" and type(life.record) == "table" and life.record or {}
@@ -454,7 +454,10 @@ local function call(obs, c, id, list)
     co.spare = {}
     for _, e in ipairs(list) do if not e.taken then co.spare[#co.spare + 1] = { name = e.name, class = e.class, level = e.level, d = e.d } end end
   end
-  wb.log(string.format("company: calling %s for %s (quest %d)", table.concat(names, ", "), w.name, id))
+  local with = 0
+  for _, e in ipairs(picked) do if e.old then with = with + 1 end end
+  -- How far they come is said, as an old companion may now come from farther than a stranger would.
+  wb.log(string.format("company: calling %s for %s (quest %d), %d old companions, the farthest %.0f yd from the meeting", table.concat(names, ", "), w.name, id, with, far))
 end
 
 -- The board of a quest: ourselves on it, and the call when we have waited longest. True: called.
