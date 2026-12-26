@@ -1093,6 +1093,33 @@ static void test_party() {
   world.apply_destroy(far_gone, 2000);
   build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
 
+  // A full list: the farthest wolf, in a fight with a member, is shown before
+  // nearer ones that are not, and what nobody can select gives its place up.
+  auto shown = [&](uint64_t guid) {
+    for (int i = 0; i < o.unit_count; ++i)
+      if (o.units[i].guid == guid) return true;
+    return false;
+  };
+  auto set_fields = [&](uint64_t guid, uint64_t target, uint32_t flags) {
+    static_assert(field::UNIT_TARGET < 32 && field::UNIT_FLAGS >= 32 && field::UNIT_FLAGS < 64);
+    Writer w;
+    w.u32(1).u8(0);
+    packed(w, guid);
+    w.u8(2).u32(3u << field::UNIT_TARGET).u32(1u << (field::UNIT_FLAGS - 32)).u64(target).u32(flags);
+    std::string why;
+    CHECK(world.apply_update(w, false, 2000, &why));
+  };
+  const uint64_t last = wolf + 29;
+  CHECK(!shown(last) && shown(wolf));
+  set_fields(last, healer, field::kUnitFlagInCombat);
+  set_fields(wolf, 0, 0x02000000);
+  build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
+  CHECK(shown(last) && o.unit_count == kUnitSlots);
+  set_fields(last, 0, 0);
+  set_fields(wolf, 0, 0);
+  build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
+  CHECK(!shown(last) && shown(wolf));
+
   // Lua sees the party, answers an invitation, and tells its members.
   std::string dir = strf("/tmp/wb-selftest-party-%d", getpid()), error;
   mkdir(dir.c_str(), 0700);
