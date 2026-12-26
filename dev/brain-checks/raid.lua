@@ -2629,8 +2629,9 @@ end
 
 -- The chest: walked up to, opened once when it gives, twice when it does not.
 do
-  local function opened(gives)
+  local function opened(gives, old)
     follower("Maldan", 1, {})
+    memory.chest = old
     local h = include("data")
     local g = h.instances.mc.stops[11]
     memory.begun, memory.stop, memory.run = true, 11, { n = 1, at = 0, down = {} }
@@ -2650,6 +2651,8 @@ do
   expect(n == 1 and at == 12, "a chest that gives is opened once, and on", n .. " " .. at)
   n, at = opened(false)
   expect(n == 2 and at == 12, "one that does not, twice and no more", n .. " " .. at)
+  n, at = opened(true, { at = 0, tries = 1, over = true })
+  expect(n == 1 and at == 12, "one opened on another day does not count for this one", n .. " " .. at)
 end
 
 -- Every one who stands off from Ragnaros has a clump, and one only.

@@ -3854,7 +3854,9 @@ end
 -- A chest: walked up to and opened, twice at most; what the server says is told.
 local function chest(obs, stop)
   local c = memory.chest
-  if not c or obs.tick < c.at then c = { at = obs.tick, tries = 0 } memory.chest = c end
+  -- Of this chest and this hour: one opened on another day was still "over", and the Cache of the
+  -- Firelord, 14 yards from the leader, was passed by (25 Dec 23:08).
+  if not c or obs.tick < c.at or c.name ~= stop.name or obs.tick - c.at > 14400 then c = { at = obs.tick, tries = 0, name = stop.name } memory.chest = c end
   if c.used then                                   -- opening: what came of it
     local l = obs.loot
     if l and l.stage ~= c.stage and l.stage ~= "opening" and l.stage ~= "taking" then
