@@ -120,15 +120,14 @@ const Sections = [
     build(sec) { const g = h('div', { class: 'grid' }); sec.append(g);
       this.c = { mast: card('Mastery', '', 'w12'), cmp: card('Dungeon by dungeon', 'One row per dungeon and party. Run time counts ended runs only.', 'w12'), over: card('Run time, run by run', 'Minutes from "run start" to "run end"; one dot per ended run, one small chart per dungeon, each with its own scale, over all days whatever the time range above. A falling row of dots is a party getting faster.', 'w12'), boss: card('Boss by boss', 'The pull that killed the boss, in seconds, and how far into the run the boss fell. In the order a run meets them.', 'w12'), runs: card('Every run', 'Click a run for its pulls and bosses. "left" means the party began another run with no end line for this one.', 'w12'), detail: card('The selected run', 'Each bar is one pull: its length in seconds.', 'w12'), rate: card('Damage and healing per second', 'Per party, from the players\' own counters, averaged over each minute.', 'w12') };
       for (const k in this.c) g.append(this.c[k]); },
-    draw(D) { const d = D.dungeons, G = { dga: 'Alliance party', dgh: 'Horde party', owner: "Owner's party", raid: 'Raiders' }, short = v => (v || '').replace(' dungeon party', ' party');
+    draw(D) { const d = D.dungeons, G = { dga: 'Alliance party', dgh: 'Horde party', owner: "Owner's party", raid: 'Raiders', born: 'Newcomers' }, short = v => (v || '').replace(' dungeon party', ' party');
       for (const g in d.groups || {}) if (!G[g]) G[g] = short(d.groups[g]);
       const mr = d.mastery.rows || [];
       dataTable(this.c.mast.body, [{ k: 'dungeon', t: 'Dungeon' }, { k: 'levels', t: 'Levels', f: v => v || '–' },
-        { k: 'status', t: 'Status', f: (v, r) => h('span', {}, h('span', { class: 'badge' + (v === 'mastered' ? ' good' : v === 'in progress' ? ' live' : '') }, v), r.film ? h('span', { class: 'badge' }, 'on film') : '') },
+        { k: 'status', t: 'Status', f: (v, r) => h('span', {}, h('span', { class: 'badge' + (v === 'mastered' ? ' good' : v === 'in progress' ? ' live' : '') }, v), r.film ? h('span', { class: 'badge' }, 'on film') : '', r.note ? h('div', { class: 'note' }, r.note) : '') },
         { k: 'mastered_at', t: 'Mastered', f: v => v ? Fmt.dt(v) : '–' }, { k: 'by', t: 'By', f: v => v ? short(v) : '–' },
         { k: 'best_s', t: 'Best time', n: 1, f: (v, r) => v ? Fmt.dur(v) + (r.best_at !== r.mastered_at ? ' (' + Fmt.dt(r.best_at) + ')' : '') : '–' },
-        { k: 'clean', t: 'Clean clears', n: 1 }, { k: 'most', t: 'Most bosses', f: (v, r) => r.runs ? v + (r.needed ? ' of ' + r.needed : '') : '–' },
-        { k: 'note', t: 'Note', f: v => v || '', w: 1 }], mr);
+        { k: 'clean', t: 'Clean clears', n: 1 }, { k: 'most', t: 'Most bosses', f: (v, r) => r.runs ? v + (r.needed ? ' of ' + r.needed : '') : '–' }], mr);
       this.c.mast.src(srcLine((d.mastery.source || '') + ' A clean full clear is a run whose "run end" line says deaths=0 and wipes=0 and in which every needed boss fell', d.generated));
       const PC = { dga: 'var(--s1)', dgh: 'var(--s8)', raid: 'var(--s3)', owner: 'var(--s4)' }, spare = ['var(--s2)', 'var(--s5)', 'var(--s6)', 'var(--s7)'];
       Object.keys(G).filter(g => !PC[g]).sort().forEach((g, i) => { PC[g] = spare[i % spare.length]; });
