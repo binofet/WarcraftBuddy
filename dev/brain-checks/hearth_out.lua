@@ -41,7 +41,7 @@ local function scene(z, ticks, opt)
     memory.now = tick / 4
     if opt.member then on_message("baxhil", "st leave 0 509 1634 125 - 509 1634 125 - 0 0 0") end
     decide({ tick = tick, time = tick / 4, guid = "0000000000000156", map = opt.map or 43, x = -192, y = 76.5, z = z, facing = 0, health = 900,
-             max_health = 900, power = 100, max_power = 100, power_type = 1, level = 21, class = 1, money = 1000, free_slots = 20,
+             max_health = 900, power = 100, max_power = 100, power_type = 1, level = 21, race = 6, class = 1, money = 1000, free_slots = 20,
              items = opt.no_stone and {} or { STONE }, units = {}, objects = {}, party = four, errands = {}, presses = {}, auras = {},
              in_combat = opt.combat or false, moving = false, move_remaining = 0, dead = false, ghost = false })
   end
@@ -105,7 +105,7 @@ do
     end
     memory.now = 4.25
     decide({ tick = 17, time = 4.25, guid = "0000000000000156", map = 1, x = -192, y = 76.5, z = 96, facing = 0, health = 900,
-             max_health = 900, power = 100, max_power = 100, power_type = 1, level = 21, class = 1, money = 1000, free_slots = 20,
+             max_health = 900, power = 100, max_power = 100, power_type = 1, level = 21, race = 6, class = 1, money = 1000, free_slots = 20,
              items = { STONE }, units = {}, objects = {}, party = four, errands = {}, presses = {}, auras = {},
              in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false })
   end
