@@ -443,6 +443,7 @@ class Party:
         self.votes = []            # (when, who, item) of every need or greed, whoever won
         self.sex, self.sex_at = {}, 0.0   # name -> 'm' or 'f'
         self.leader = None         # who leads, by the party frames
+        self.met = set()           # whose status was read since we started
         self.spells = {}           # name -> spell names from its own book
         self.prev = set()          # themes of the last exchange
         self.fighting = None       # when the fight we believe is on began
@@ -466,10 +467,11 @@ class Party:
 
     def who_is(self, name):
         c = self.led['chars'].setdefault(name, {})
-        if not c.get('class'):
+        if not c.get('class') or name not in self.met:   # once a start: a level gained while we were not running was told as the old one
+            self.met.add(name)
             st = dict(x.split('=', 1) for x in self.ctl(name, 'status').replace('\t', '\n').split('\n') if '=' in x)
             for k in ('level', 'race', 'class'):
-                if st.get(k):
+                if st.get(k) and not (k == 'level' and str(c.get(k)).isdigit() and st[k].isdigit() and int(c[k]) > int(st[k])):   # a level is never lost
                     c[k] = st[k]
         return c
 
@@ -543,6 +545,8 @@ class Party:
         if m and int(m[1]) in PLACES:                # untold, a line called the Caverns a swamp
             out.append('The place: %s.' % PLACES[int(m[1])])
         if e['kind'] == 'level':                     # "still catching up", said by one of the same level: the levels are told
+            for n in self.names:
+                self.who_is(n)
             at = {}                                  # grouped: from a flat list one of two at 23 was called the lonely one there
             for n in self.names:
                 if self.led['chars'].get(n, {}).get('level'):

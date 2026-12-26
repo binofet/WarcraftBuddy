@@ -645,6 +645,15 @@ expect([q['kind'] for q in p.queue] == ['wipe'], 'the deaths of a wipe are told 
 t = ' '.join(p.facts(p.queue[0], 1004)) if p.queue else ''
 expect('Tanka fell with Iron Agent nearest. 2 of the party, Heala and Roga, fell with Null Engine nearest.' in t and 'killed' not in t and 'Guard Dog' not in t and 'more than one kind' in t, 'and with what was nearest to whom', t)
 
+# 19e. A level gained while the banter was not running.
+p = party(); p.tick(1000)
+p.led['chars'].update({n: {'class': CLASS[n], 'race': 'Human', 'level': '20'} for n in NAMES})
+p.levels = {'Maga': '21', 'Tanka': '21'}
+write(p, 'Tanka: level 20 -> 21')
+p.tick(1010)
+t = p.asked and p.asked[0][3][1]['content']
+expect(t and 'Tanka and Maga at 21' in t, 'a level gained while we were away is read from the client', t)
+
 HURT = 'The fight it happened in: one enemy at a time, the first enemy Hogger; it took 9 seconds and the tank Tanka ended it lightly hurt. Nobody died in it.'
 expect(B.invented('Not a scratch on me, Heala', HURT, [], False, NAMES) and B.invented('Tanka came out untouched', HURT, [], False, NAMES), 'a tank that was hurt is not without a scratch')
 expect(B.invented('Barely scratched, Tanka', HURT, [], False, NAMES) is None and B.invented('Not a scratch on me', HURT.replace('lightly hurt', 'at nearly full health'), [], False, NAMES) is None, 'barely scratched may stand')
