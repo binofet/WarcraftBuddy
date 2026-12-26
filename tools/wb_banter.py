@@ -45,6 +45,11 @@ import json, os, re, subprocess, sys, time, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 CTL = ('chat', 'status', 'obs', 'spells', 'frames', 'party', 'emote')   # all this program may send a character: five reads, two ways to speak
 EMOTES = ('cheer', 'dance', 'bow', 'laugh', 'cry', 'salute', 'wave', 'applaud', 'sigh', 'shrug', 'facepalm', 'flex')
+ARMOUR = {   # the heaviest a class can wear before level 40, and from then on
+    'warrior': ('mail', 'plate'), 'paladin': ('mail', 'plate'), 'hunter': ('leather', 'mail'), 'shaman': ('leather', 'mail'),
+    'rogue': ('leather', 'leather'), 'druid': ('leather', 'leather'), 'death knight': ('plate', 'plate'),
+    'priest': ('cloth', 'cloth'), 'mage': ('cloth', 'cloth'), 'warlock': ('cloth', 'cloth'),
+}
 TEMPER = {   # a voice only: nothing here that a line could repeat as something done or owned
     'warrior': 'Blunt and proud, short on patience.',
     'paladin': 'Earnest and a little preachy.',
@@ -247,8 +252,8 @@ def invented(text, facts, spells, loot, names=(), sexes=None):
         i += 1
     m = re.search(r'Of the \d+ bosses .*?, (none|\d+)\b.*?(?:Still alive, (\d+)|None is left)', facts)
     if m:                                            # "three down and three to go", with two down: each number was given, and the claim is false
-        for n, what in re.findall(r"\b(\d+|[a-z]+) (?:bosses )?(?:are )?(?:still )?(down|left|to go)\b", text.lower()):
-            v = int(n) if n.isdigit() else NUMBER.get(n)
+        for n, what in re.findall(r"\b(\d+|[a-z]+) (?:bosses )?(?:are )?(?:still )?(down|left|to go)\b", re.sub(r"\bnot (?:even )?(?:a single one|one|a single)\b", "none", text.lower())):
+            v = int(n) if n.isdigit() else 0 if n == 'none' else NUMBER.get(n)
             if v is not None and v != int((0 if m[1] == 'none' else m[1]) if what == 'down' else m[2] or 0):
                 return 'not so many %s (%d)' % (what, v)
     for m in re.finditer(r"\b(?:my|your|his|her|their|our|[a-z]+'s) (?:[a-z]+ )?(%s)s?\b" % KINDS, text.lower()):   # "my raptor": the tool does not know what the pet is
@@ -435,6 +440,7 @@ class Party:
         self.rolls = []            # (when, winner, item) of need rolls won
         self.votes = []            # (when, who, item) of every need or greed, whoever won
         self.sex, self.sex_at = {}, 0.0   # name -> 'm' or 'f'
+        self.leader = None         # who leads, by the party frames
         self.spells = {}           # name -> spell names from its own book
         self.prev = set()          # themes of the last exchange
         self.fighting = None       # when the fight we believe is on began
@@ -466,11 +472,14 @@ class Party:
         return c
 
     def sexes(self):
-        """name -> 'm' or 'f', from the party frames; asked again until all are known, at most once in ten minutes."""
-        if len(self.sex) < len(self.names) and time.time() - self.sex_at > 600:
-            self.sex_at = time.time()
+        """name -> 'm' or 'f', from the party frames; and who leads; asked at most once in ten minutes."""
+        if time.time() - self.sex_at > 600:
+            self.sex_at, self.leader = time.time(), None
             for n in self.names[:2]:                 # one's own frames may leave oneself out
-                for m in re.finditer(r'^member .*?\bname=(\w+) .*\brace=([1-9]\d*) gender=([01])\b', self.ctl(n, 'frames'), re.M):   # race 0: not known yet, and the gender neither
+                rows = self.ctl(n, 'frames')
+                m = re.search(r'^member .*?\bname=(\w+) .*\bleader=1\b', rows, re.M)
+                self.leader = m[1] if m and m[1] in self.names else self.leader
+                for m in re.finditer(r'^member .*?\bname=(\w+) .*\brace=([1-9]\d*) gender=([01])\b', rows, re.M):   # race 0: not known yet, and the gender neither
                     if m[1] in self.names:
                         self.sex[m[1]] = 'mf'[int(m[3])]
         return self.sex
@@ -804,6 +813,11 @@ class Party:
         c = self.who_is(name)
         cls = (c.get('class') or 'adventurer').lower()
         text = 'You are %s, a level %s %s %s in a party of five. %s' % (name, c.get('level', '?'), c.get('race', ''), cls, TEMPER.get(cls, ''))
+        worn = ARMOUR.get(cls)
+        if worn and str(c.get('level', '')).isdigit():   # "when I can wear mail", said by a hunter of 25
+            text += ' You wear %s armour%s.' % (worn[int(c['level']) >= 40], '' if worn[0] == worn[1] or int(c['level']) >= 40 else ' and cannot wear %s before level 40' % worn[1])
+        if self.leader:                              # "I wish the leader would pull again", said by the leader
+            text += ' You are the leader of the party yourself.' if self.leader == name else ' The leader of the party is %s.' % self.leader
         if self.spec.get('personas', {}).get(name):
             text += ' ' + self.spec['personas'][name]
         return re.sub(r'\s+', ' ', text)
@@ -817,7 +831,7 @@ class Party:
                  'No quotation marks, no name in front, no stage directions, no hashtags. Stay in the world: never mention programs, models or prompts.\n'
                  'The facts given below are all you know. You were not watching the fight: you know nothing else about it.\n'
                  'A line may hold only: the facts\' own names and numbers; how you feel about them; a tease, thanks or plain praise ("nice work") to one of the party, by name or as you; '
-                 'a plain wish about what comes next. The party\'s leader decides when to pull or wait, and you do not know what it will be: wish for it, never promise it.\n'
+                 'a plain wish about what comes next. %s, and you do not know what it will be: wish for it, never promise it.\n'
                  'A line may never hold, in any wording: what you or anyone did in the fight (spells, hits, damage, healing, who did most), but the tank may be praised for holding the enemies, which is the tank\'s part; '
                  'anyone\'s health or mana unless a fact gives it; the order things died in; any earlier fight, run or day%s, or a comparison with one: '
                  'you remember no other, so nobody does a thing "again" or "as always", and nothing is "another one", "as usual" or "the fastest", nor the "first" or "last" of the run; a pet or a demon; what kind the enemies were; he or she for one of the party unless it is told above.\n'
@@ -826,7 +840,8 @@ class Party:
                  'You are %s: speak to the others, never to yourself by name.\n'
                  'Lines of the right shape, about another party (do not reuse their words or names): %s.\n'
                  'Never repeat or rephrase a line already said. If you have nothing worth saying, or nothing new, answer with the single word SILENT and nothing else: never explain why.'
-                 % (self.persona(name), party, self.cfg.get('max_line_chars', 110), ' but those the facts tell of' if e['kind'] in ('stretch', 'road') else '', name, ' / '.join(shown)))
+                 % (self.persona(name), party, self.cfg.get('max_line_chars', 110),
+                    'When to pull or wait is not settled' if self.leader == name else 'The party\'s leader decides when to pull or wait', ' but those the facts tell of' if e['kind'] in ('stretch', 'road') else '', name, ' / '.join(shown)))
         if self.cfg.get('emotes'):
             rules += ' You may add a second line "EMOTE <one of: %s>" when a gesture fits.' % ', '.join(EMOTES)
         said = '\n'.join('- ' + s for s in self.led['said'][-8:]) or '(nothing yet)'
