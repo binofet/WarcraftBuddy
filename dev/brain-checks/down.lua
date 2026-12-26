@@ -28,7 +28,10 @@ local function fresh(w)
     end,
     path = function(x, y, z) W.asked = (W.asked or 0) + 1 if W.asked % 2 == 1 then return nil, "planning" end return { partial = level(z) ~= level(W.z), points = {} } end,
     path_from = function(fx, fy, fz, x, y, z) return { partial = W.cut or level(fz) ~= level(z), points = {} } end,
-    jump = function(x, y, z) W.jumps = W.jumps + 1 W.air = { x = x, y = y, z = z, from = W.z } return true end,
+    jump = function(x, y, z)
+      if W.rim and math.sqrt(W.x * W.x + W.y * W.y) < 11.2 then W.refused = (W.refused or 0) + 1 return nil, "in the way" end
+      if W.rim and x < 0 then W.refused = (W.refused or 0) + 1 return nil, "in the way" end
+      W.jumps = W.jumps + 1 W.air = { x = x, y = y, z = z, from = W.z } return true end,
   }, { __index = function() return function() end end })
 end
 local function tick(n)
@@ -70,6 +73,10 @@ fresh({ hp = 20 }) tick(8) W.z = 30 tick(400)
 expect(W.jumps == 0 and lines():find("healed first", 1, true), "too weak for the fall: not yet, said", lines())
 W.hp = 90 tick(100)
 expect(W.jumps == 1, "healed: down", W.jumps)
+
+-- The client refuses a jump my own look found clear: the next one, till one is taken.
+fresh({ rim = true }) tick(8) W.z = 30 tick(1500)
+expect(W.jumps == 1 and W.z == 0, "refused at one place or one way: another is tried", W.jumps .. " refused " .. tostring(W.refused) .. " " .. lines())
 
 fresh({ cut = true }) tick(8) W.z = 30 tick(600)
 expect(W.jumps == 0, "no landing that leads to the fight: no jump", W.jumps)
