@@ -7909,6 +7909,7 @@ function follow(obs, foes, role)
       if not obs.moving then wb.approach(leader.guid, 5) end
       return
     end
+    if #foes == 0 and include("lay_stone").step(obs, here, party, say) then memory.branch = "a soulstone for the healer" return end
     -- Before a big pull the leader asks for everything full.
     memory.branch = "drink, care or upkeep"
     if camp.consume(obs, boss_near(obs) or orders.full) or camp.care(obs, role) then return end
