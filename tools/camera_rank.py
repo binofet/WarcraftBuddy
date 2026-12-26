@@ -39,6 +39,8 @@ FLOOR = {"Raids": 30, "Dungeons": 16, "Battlegrounds": 34, "Fights in the world"
 
 # What a policy can announce with wb.show, and what it is worth: a life's beginning and end before all else.
 SHOWN = {"birth": 125, "farewell": 130, "fishing": 95, "mining": 80, "herbs": 80, "skinning": 70, "crafting": 70, "journey": 100, "feature": 110}
+# Seconds one shot of these lasts, whatever else begins meanwhile. A kind that is not here gets the stream's own length.
+HOLD = {"feature": 45}
 SHOWN_OTHER = 70                                  # anything else a policy announces: worth a look
 
 
@@ -56,7 +58,7 @@ def read_maps(path):
         return {}
 
 
-TUNABLE = ("SHARES", "PAGE", "REST", "PLACE_REST", "HALF", "OPENS", "SHUT", "KEEP", "SOON", "FLOOR", "SHOWN", "SHOWN_OTHER", "RARE")
+TUNABLE = ("SHARES", "PAGE", "REST", "PLACE_REST", "HALF", "OPENS", "SHUT", "KEEP", "SOON", "FLOOR", "SHOWN", "SHOWN_OTHER", "RARE", "HOLD")
 
 
 def tune(path, last):
@@ -73,7 +75,7 @@ def tune(path, last):
             old = here.get(key) if key in TUNABLE else None
             if isinstance(old, dict) and isinstance(new, dict):
                 like = next(iter(old.values()))
-                fits = {k: tuple(v) if isinstance(v, list) else v for k, v in new.items() if good(v, like) and (k in old or key == "SHOWN")}
+                fits = {k: tuple(v) if isinstance(v, list) else v for k, v in new.items() if good(v, like) and (k in old or key in ("SHOWN", "HOLD"))}
                 here[key] = {**old, **fits}
                 ok = len(fits) == len(new)
             elif key == "RARE" and isinstance(new, list) and all(isinstance(x, str) for x in new):
@@ -279,7 +281,8 @@ def show(lists, first=(), held=(), by=None, soon=()):
     if special:
         for r in rows:
             r["names"] = [n for n in r["names"] if n not in special and (n in held or not first)]
-        rows.insert(0, dict(name="Rare moments", weight=SHARES["Out in the world"][0], names=special))
+        hold = {n: HOLD[by[n][0]["show"]] for n in special if by and n in by and HOLD.get(by[n][0].get("show"))}
+        rows.insert(0, dict(name="Rare moments", weight=SHARES["Out in the world"][0], names=special, **({"hold": hold} if hold else {})))
     return dict(shares=rows + [dict(name=PAGE[0], weight=PAGE[1], names=[])], soon=list(soon))
 
 
