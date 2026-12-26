@@ -62,7 +62,11 @@ local function cleared(instances, party, key)
   local list = kept_list()
   local function has(name)
     local row = instances[name]
-    if list[name] == true or list[name] and type(row) == "table" and row.without then return true end
+    local but = list[name] or type(party.but) == "table" and party.but[name]
+    if but == true then return true end
+    -- All but some: enough while the row still leaves out those same ones.
+    local w = type(row) == "table" and row.without
+    if but and type(w) == "table" and (w.alliance == but or w.horde == but) then return true end
     for _, c in ipairs(party.cleared or {}) do if c == name then return true end end
     return false
   end
