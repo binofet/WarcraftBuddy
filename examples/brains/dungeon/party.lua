@@ -4707,6 +4707,10 @@ function lead_fight(obs, foes)
       say(obs, string.format("%s stands by others not in the fight, %.0f yards off: what is at hand first", left.name or "?", left.distance or 0))
     end
     taunt_back(obs, foes, sleeper)
+  elseif not him and not party.raid and include("wake").await(obs, at_hand, say) then
+    taunt_back(obs, foes, sleeper)
+    if obs.moving then wb.stop() end
+    return
   end
   tank_fight(obs, at_hand)
 end

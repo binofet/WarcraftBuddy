@@ -571,12 +571,22 @@ function M.patrol_near(pack, others, anchor)
   end
 end
 
--- The way we came, a crumb every four yards: ground known to be clear.
+-- The way we came, a crumb every four yards: ground known to be clear. Without
+-- its loops: back beside an older crumb, what was walked since is dropped, so
+-- that so many yards back is that far from here. (The Horde 36s in the
+-- Cathedral, 2026-12-26 15:25:22: rested and to and fro on one spot, "25
+-- yards back" was one yard from the tank, beside the next lot; eleven came.)
 function M.crumb(obs)
   local trail = memory.trail
   if not trail or trail.map ~= obs.map then
     trail = { map = obs.map }
     memory.trail = trail
+  end
+  for i = 1, #trail - 1 do
+    if M.gap(trail[i], obs) <= 4 and math.abs((trail[i].z or 0) - (obs.z or 0)) <= 4 then
+      for k = #trail, i + 1, -1 do trail[k] = nil end
+      break
+    end
   end
   local last = trail[#trail]
   -- A hundred yards from the last crumb in one step: we were placed, and
