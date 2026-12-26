@@ -90,7 +90,8 @@ end
 -- Now a roll is passed on only when no slot is free for it, and while one
 -- waits for its answer (ponder.lua), room is made, one stack a second:
 -- conjured drink of a lower rank than a run's worth (`run`) of better we hold,
--- then a grey stack that sells for less than what is offered.
+-- then a grey or white stack of what goes to the vendor anyway (WHITE), that
+-- sells for less than what is offered.
 function M.old(obs, items, drink, run, offered)
   local drinks, low, grey = {}, nil, nil
   local wanted = include("wanted").by_quests(obs)
@@ -110,10 +111,13 @@ function M.old(obs, items, drink, run, offered)
   end
   if low then return low, "old water" end
   for _, item in ipairs(items) do
-    if not item.worn and item.quality == 0 and not drink(item) and not wanted[item.entry] and not keep.keep(obs, item) and
-       worth(item) < offered and (not grey or worth(item) < worth(grey)) then grey = item end
+    if not item.worn and (item.quality or 9) <= 1 and not drink(item) and not wanted[item.entry] and not keep.keep(obs, item) and
+       worth(item) < offered and (not grey or worth(item) < worth(grey)) then
+      local f = item.quality == 1 and wb.item and wb.item(item.entry)
+      if item.quality == 0 or f and WHITE[f.class] and not item.use_spell and item.inventory_type ~= 18 and worth(item) > 0 then grey = item end
+    end
   end
-  return grey, grey and "grey, worth less" or nil
+  return grey, grey and "for the vendor, worth less" or nil
 end
 
 function M.five(obs, items, drink, run, pass)
@@ -138,6 +142,23 @@ function M.five(obs, items, drink, run, pass)
   if not item then return end
   wb.log(string.format("bags: %d %s thrown away for what is rolled for (%s)", item.count or 1, item.name or tostring(item.entry), why))
   wb.destroy(item.guid)
+end
+
+-- A boss's body is ours to open and no slot is free: it stays closed, for good
+-- (Azshir, dg4a, 2026-12-26 07:55:14, by two of the five). One slot is made;
+-- what lies on him is not known yet, so the cheapest goes, whatever it sells for.
+function M.body(obs, items, drink, run, boss)
+  if obs.free_slots ~= 0 or not wb.destroy or obs.in_combat or obs.dead or obs.ghost or obs.tick % 4 ~= 0 or (wb.trade and wb.trade()) then return end
+  for _, u in ipairs(obs.units or {}) do
+    if u.dead and u.lootable and boss(u) then
+      local item, why = M.old(obs, items, drink, run, math.huge)
+      if item then
+        wb.log(string.format("bags: %d %s thrown away to open %s (%s)", item.count or 1, item.name or tostring(item.entry), u.name or "a boss", why))
+        wb.destroy(item.guid)
+      end
+      return
+    end
+  end
 end
 
 return M

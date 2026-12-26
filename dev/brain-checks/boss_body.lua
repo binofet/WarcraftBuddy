@@ -30,4 +30,39 @@ said, memory = {}, {} look(1, {}) look(2, { gone = true })
 expect(#said == 1 and has("never ours to open"), "another's turn: said", all())
 said, memory = {}, { boss_body = { f1 = "x", f3 = 7 }, looted = nil }
 expect(pcall(look, 1, { ours = true }), "kept things of another shape: no error", "")
+-- Out of sight and back: said once (Azshir, 2026-12-26 07:55:14 to 07:55:23, eleven lines).
+said, memory = {}, {} for t = 1, 6 do look(t * 2, { ours = true, free = 0 }) look(t * 2 + 1, { gone = true }) end
+expect(#said == 2, "seen, lost, seen again: each word once", all())
+said, memory = {}, {} look(1, { ours = true }) memory.looted = { f1 = 1 } look(2, { ours = true }) look(3, { gone = true })
+expect(has("something is still on it"), "opened and not emptied: said so", all())
+-- The places kept for a quest are not kept from a boss of the run (Gelihast, dg4h, 2026-12-26 06:54:04).
+local camp, opened = include("camp"), {}
+wb.loot = function(g) opened[#opened + 1] = g end
+local function open_it(stops, free)
+  opened, memory = {}, {} camp.stops = stops
+  local o = { tick = 10, guid = "me", units = { { guid = "f1", entry = 6243, dead = true, lootable = true, distance = 3, x = 3, y = 0, z = 0 } }, free_slots = free, in_combat = false,
+    x = 0, y = 0, z = 0, items = {}, presses = {}, quests = { { id = 1, objectives = { { kind = "item", id = 777 } } } } }
+  camp.loot(o)
+  return #opened, camp.closed(o, o.units[1])
+end
+local n, why = open_it(HERE.stops, 2)
+expect(n == 1 and (why == nil or why == "tried a moment ago"), "a boss, two places left: opened", tostring(n) .. " " .. tostring(why))
+expect(open_it(HERE.stops, 0) == 0, "no place at all: not")
+expect(open_it({}, 2) == 0, "no boss of ours, two places left for the quest: not, as before")
+-- And a place is made for it (room.lua).
+local thrown = {}
+wb.destroy = function(g) thrown[#thrown + 1] = g end
+wb.item = function(e) return { class = e == 40 and 15 or 0, quality = 1 } end
+wb.trade = nil
+local function make(free, stops, o2)
+  thrown, memory = {}, {} camp.stops = stops
+  local items = { { guid = "bread", entry = 41, quality = 1, sell_price = 1, count = 1, use_spell = 5 }, { guid = "grime", entry = 40, quality = 1, sell_price = 38, count = 7 }, { guid = "green", entry = 40, quality = 2, sell_price = 1, count = 1 } }
+  local o = { tick = 12, level = 28, guid = "me", units = { { guid = "f1", name = "Gelihast", entry = 6243, dead = true, lootable = true, distance = 9 } }, free_slots = free, in_combat = o2 == "fight" }
+  include("room").body(o, items, function() return false end, 30, camp.boss)
+  return table.concat(thrown, " ")
+end
+expect(make(0, HERE.stops) == "grime", "a boss's body, bags full: the cheapest for the vendor goes, no food, nothing green", table.concat(thrown, " "))
+expect(make(1, HERE.stops) == "", "one place free: nothing", table.concat(thrown, " "))
+expect(make(0, {}) == "", "no boss of ours: nothing", table.concat(thrown, " "))
+expect(make(0, HERE.stops, "fight") == "", "in a fight: nothing", table.concat(thrown, " "))
 if bad > 0 then error("failed: " .. bad) end

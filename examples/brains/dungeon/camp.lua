@@ -93,6 +93,16 @@ end
 -- Shredder lack his Sprecklesprocket; one got it at the second try, "refused
 -- by the bags" at the first. With no place left at all we open nothing.)
 local KEPT = 2
+-- A boss of the run (M.stops, set by party.lua): the places kept for a quest
+-- are not kept from it. (Gelihast, dg4h, 2026-12-26 06:54:04: one and two
+-- places left, a quest open, and nobody opened him.)
+function M.boss(unit)
+  for _, stop in ipairs(M.stops or {}) do
+    if stop.boss and stop.boss == unit.entry then return true end
+  end
+  return false
+end
+
 function M.loot(obs)
   if obs.in_combat or obs.free_slots == 0 then return false end
   if obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") then return true end
@@ -101,7 +111,7 @@ function M.loot(obs)
   for _, unit in ipairs(obs.units) do
     local at = memory.looted[unit.guid]
     if unit.lootable and unit.dead and unit.distance < 30 and not (at and obs.tick >= at and obs.tick - at < 240) and
-       (not wants or drops_one(unit.entry, wants)) and not guarded(obs, unit) then
+       (not wants or M.boss(unit) or drops_one(unit.entry, wants)) and not guarded(obs, unit) then
       if unit.distance > 4 then
         -- Six seconds without a step towards it: no way there, left (a healer
         -- stood a minute over one, the way being worked out again each tick).
@@ -131,7 +141,7 @@ function M.closed(obs, unit)
   if obs.free_slots == 0 then return "no free place in the bags" end
   if obs.in_combat then return "in a fight" end
   local wants = obs.free_slots <= KEPT and quest_wants(obs) or nil
-  if wants and not drops_one(unit.entry, wants) then return string.format("%d places left, kept for a quest", obs.free_slots) end
+  if wants and not M.boss(unit) and not drops_one(unit.entry, wants) then return string.format("%d places left, kept for a quest", obs.free_slots) end
   if unit.distance >= 30 then return string.format("%.0f yards off", unit.distance) end
   if guarded(obs, unit) then return "somebody living within twenty yards of it" end
   local at = memory.looted and memory.looted[unit.guid]
