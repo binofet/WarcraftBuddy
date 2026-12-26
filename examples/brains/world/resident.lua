@@ -687,9 +687,31 @@ local function nearby(obs, shut)
   return nil
 end
 
+-- To pass the time while sick in town: a line in the water near by (fishing.lua, Malfurion).
+-- The homebodies only (days.lua, a fifth of us) until it is seen how it goes. How far to the
+-- water and for how long are fishing.lua's own. The errands come first; nothing is spent
+-- that the smith or a lesson will want. True when it used the tick. Counted for the log: the
+-- ticks with nothing else to do, and those fished, so that it shows where no water is near.
+local function pastime(obs, c, away)
+  if away or fishing.on() or days.temperament(obs.guid).name ~= "homebody" then return false end
+  c.idle = (c.idle or 0) + 1
+  local o = { left = sickness_left(obs), keep = put_by(obs), safe = function(p) return not quest.deadly(obs, p) end }
+  c.fishing = fishing.may(obs, o) and fishing.hobby(obs, o) or nil
+  if c.fishing then c.fished = (c.fished or 0) + 1 end
+  return c.fishing or false
+end
+
 local function convalesce(obs, inn, away)
   local s = store()
-  if not sick(obs) then s.sick = nil return false end
+  if not sick(obs) then
+    local c = s.sick
+    s.sick = nil
+    if c and c.fishing then fishing.stop(obs) end
+    if c and c.idle then
+      wb.log(string.format("resident: well again: %.0f s with nothing to do, %.0f of them fishing", c.idle / 4, (c.fished or 0) / 4))
+    end
+    return false
+  end
   if obs.in_combat or obs.dead or obs.ghost then if s.sick then s.sick.sat = nil end return false end
   for _, unit in ipairs(obs.units) do
     if unit.targeting_me and unit.hostile and not unit.dead then if s.sick then s.sick.sat = nil end return false end
@@ -736,7 +758,9 @@ local function convalesce(obs, inn, away)
     end
     c.arrived = obs.tick
   end
-  if errands.step(obs, quest.keep(obs), 900) then c.sat = nil return true end
+  -- Not with the line out: the errands would walk off with every catch to sell it.
+  if not c.fishing and errands.step(obs, quest.keep(obs), 900) then c.sat = nil return true end
+  if pastime(obs, c, away) then c.sat = nil return true end
   if obs.moving then wb.stop() c.sat = nil end
   -- Seated while it waits (Thrall, for the stream: a wait must not read as a
   -- character stuck). The server stands us up on a move or a hit: sit again.
@@ -881,6 +905,35 @@ local function brewing_time(obs, ahead)
   return slot % 3 ~= 0, 1800 - obs.time % 1800 + ((slot + 1) % 3 ~= 0 and 1800 or 0)
 end
 
+-- One who lived for battlegrounds alone and is an ordinary resident from today (the owner, 26 Dec:
+-- "Convert them"): what it brought along, written once and never again (k.resident.converted), so
+-- that only what is earned as a resident is counted for it, and the honor of before is left alone.
+-- Kills and honor where the client can say (wb.honor); else at the first login with one that can,
+-- and then `counted` is that later moment. The date comes with the word ("converted 1798304625",
+-- unix seconds): a policy has no calendar, obs.time counts from the machine's start. `clock` is
+-- that count at the same moment, played the seconds of life so far.
+local function converted(obs, now)
+  local s = store()
+  if not now and s.converted_done or not (wb.keep and wb.kept) or type(obs) ~= "table" or not obs.time then return end
+  local k = wb.kept() or {}
+  local r = type(k.resident) == "table" and k.resident or {}
+  local c = type(r.converted) == "table" and r.converted or nil
+  if not c and not now then s.converted_done = true return end
+  -- No parent yet (genes.lua): said in the life's own record, which lineage.lua writes.
+  local own = lineage.record()
+  if type(own) == "table" and type(own.life) == "table" and not own.life.converted then own.life.converted = c and c.at or now end
+  local had = c ~= nil
+  c = c or { at = now, clock = math.floor(obs.time), played = rawget(wb, "played") and wb.played() or nil, level = obs.level, money = obs.money }
+  local h = not c.kills and rawget(wb, "honor") and wb.honor()
+  if type(h) == "table" and h.kills then c.kills, c.honor, c.counted = h.kills, h.honor, c.at + math.max(0, math.floor(obs.time) - (c.clock or obs.time)) end
+  if had and not c.counted then s.converted_done = not rawget(wb, "honor") return end      -- nil before we are in the world: asked again
+  s.converted_done = c.kills ~= nil or not rawget(wb, "honor")
+  if had and not h then return end
+  r.converted, k.resident = c, r
+  wb.keep(k)
+  wb.log(string.format("resident: converted at level %d with %d copper, %s kills and %s honor before", c.level or 0, c.money or 0, tostring(c.kills or "unknown"), tostring(c.honor or "unknown")))
+end
+
 local function steps(obs)
   (artisan.guard or fishing.guard)(obs)   -- the fishing pole is no weapon: away with it in a fight, or when the hour is over
   if memory.resting then return "resting" end
@@ -904,6 +957,7 @@ local function steps(obs)
     s.flagged_at = obs.tick
   end
   memory.shown = obs
+  if not s.converted_done then converted(obs) end
   guard_hearth()
   closed.step(obs)                           -- Ground closed to us, over a restart (closed_kept.lua).
   lineage.step(obs)                          -- The life's record: counts only, changes nothing.
@@ -975,6 +1029,23 @@ local function steps(obs)
       return (st == "there" or st == "going") and st or "stuck"
     end) or nil
     if r.buying then return "market" end
+  end
+  -- And what we have no use for, put up there (the owner, 26 Dec: "There is nothing on AH"): in whatever city we are, by
+  -- an auctioneer within 400 yd, once in half an hour.
+  -- An artisan does it in its own hours (market.stall), unless "artisan market off" was said.
+  local trades_on = memory.artisan and memory.artisan.on
+  if trades_on and memory.artisan.market == nil then memory.artisan.market = true end
+  if obs.time and obs.tick % 40 == 0 then market.news(obs) end
+  if not trades_on and not away and not on_trip() and not obs.in_combat and obs.time and (r.selling or obs.tick % 40 == 0) then
+    local wares
+    r.selling = market.stand(obs, { keep = put_by(obs), food = errands.provision,
+      junk = function(item) wares = wares or quest.keep(obs) return errands.junk(obs, item, wares) end,
+      better = function(entry) return errands.betters(obs, entry) ~= nil end }, function(o, place, within)
+      local st = travel.to(o, place, within)
+      if st == "planning" then return "going" end
+      return (st == "there" or st == "going") and st or "stuck"
+    end) or nil
+    if r.selling then return "market" end
   end
   if inn and obs.tick % 40 == 0 and apart(obs, inn) < 300 and obs.time and
      not (r.ordered and obs.time >= r.ordered and obs.time - r.ordered < 3600) then
@@ -1103,6 +1174,9 @@ function on_input(text)
     life.why()
   elseif text == "forget" then
     memory.quest, memory.life = nil, nil
+  elseif string.match(text, "^converted %d+$") then      -- "converted $(date +%s)". From today a resident: what it brought along is written down, once.
+    if not memory.shown then error("converted: nothing seen yet, once more in a moment") end
+    converted(memory.shown, tonumber(string.match(text, "%d+")))
   elseif text == "days" then
     days.say(memory.shown)
   elseif text == "where" then

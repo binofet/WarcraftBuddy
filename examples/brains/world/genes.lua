@@ -176,11 +176,12 @@ M.sound, M.hours, M.world_hours = sound, hours, world_hours
 
 -- Two parents of the heir's own side (what killed them are places, and an heir
 -- of the other side would not go there), drawn by chance alone: nothing we count
--- foretells yet who does well (MEASURES). One stopped by hand (life.operator) is no parent.
+-- foretells yet who does well (MEASURES). One stopped by hand (life.operator) is no parent, nor
+-- one converted (resident.lua) that has yet to live as a resident for a while: who, and when, is for people to say.
 function M.parents(lives, heir)
   local pool = {}
   for _, life in ipairs(lives) do
-    if sound(life) and life.life.faction == heir.faction and life.life.guid ~= heir.guid and not life.life.operator then pool[#pool + 1] = life end
+    if sound(life) and life.life.faction == heir.faction and life.life.guid ~= heir.guid and not life.life.operator and not life.life.converted then pool[#pool + 1] = life end
   end
   if #pool < 2 then return nil, "only " .. #pool .. " to be born to" end
   table.sort(pool, function(a, b) return a.life.guid > b.life.guid end)      -- the same order for all

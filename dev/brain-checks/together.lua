@@ -48,13 +48,99 @@ local f = o(8, "b", { mate("a", 120) }, { foe() }) f.in_combat = true
 expect(band.close(f, walk) == false, "in a fight: no walking off")
 expect(band.close(o(9, "b", { mate("a", 300) }, { foe() }), walk) == false, "300 yd off: too far to count")
 expect(band.close(o(10, "b", { mate("a", 120, 20) }, { foe() }), walk) == false, "ten levels under us: not our company")
--- An enemy player on one of us is helped against, before a creature and whatever its level.
-band = setup()
-local wolf = { guid = "w", is_player = false, dead = false, level = 28, health = 10, target = "a", distance = 10 }
-local got = band.assist(o(8, "b", { mate("a", 20) }, { wolf, foe("a") }))
-expect(got and got.guid == "p", "a player of 38 on our friend: that one first, not the wolf", got and got.guid)
-got = band.assist(o(8, "b", { mate("a", 20) }, { wolf, foe("zz") }))
-expect(got and got.guid == "w", "the player on a stranger: the wolf on our friend, as before", got and got.guid)
+-- An enemy player who has struck one of us is helped against, before a creature and whatever its level; one who only
+-- has one of us selected is left alone (the Deadmines' mine, 26 Dec 09:37). As life.lua does it: step, then assist.
+local FIGHTS = 0x80000
+local function meet(before, now, more)                 -- the friend's health, two ticks one after the other
+  band = band or setup()
+  local got
+  for i, health in ipairs({ before, now }) do
+    local a = mate("a", 20) a.health = health
+    local units = { { guid = "a", is_player = true, hostile = false, dead = false, level = 30, health = health, target = "0", unit_flags = FIGHTS, distance = 20, x = 20, y = 0 } }
+    for _, u in ipairs(more) do units[#units + 1] = u end
+    local ob = o(100 + i, "b", { a }, units) ob.time, ob.health = 1000 + i / 4, 900
+    band.step(ob)
+    got = band.assist(ob)
+  end
+  return got and got.guid
+end
+local function player(target, flags) local u = foe(target) u.unit_flags = flags return u end
+local function wolf(target) return { guid = "w", is_player = false, hostile = true, dead = false, level = 28, health = 10, target = target, distance = 10, unit_flags = FIGHTS } end
+local got
+band = setup() got = meet(500, 400, { wolf("zz"), player("a", FIGHTS) })
+expect(got == "p", "a player of 38 has wounded our friend, no creature on it: helped against", got)
+band = setup() got = meet(500, 500, { player("a", FIGHTS) })
+-- The flag outlasts the creature: so a war began at the Deadmines' mine between two Defias (2026-12-26 10:01:30).
+expect(got == nil, "both in combat and no creature about, nobody wounded: left alone", got)
+band = setup() got = meet(500, 400, { player("a", FIGHTS) })
+expect(got == "p", "the same, and our friend is wounded: helped against", got)
+band = setup() got = meet(500, 500, { player("a", 0) })
+expect(got == nil, "it only has our friend selected: left alone", got)
+band = setup() got = meet(500, 500, { wolf("zz"), player("a", FIGHTS) })
+expect(got == nil, "both in combat, with creatures, nobody wounded: left alone", got)
+band = setup() got = meet(500, 400, { wolf("a"), player("a", FIGHTS) })
+expect(got == "w", "a wolf on our friend, and the friend wounded: the wolf", got)
+band = setup() got = meet(500, 400, { wolf("a"), player("zz", FIGHTS) })
+expect(got == "w", "the player on a stranger: the wolf on our friend, as before", got)
+-- A company on its hunt (company.lua) by the same rule; one of six levels over us is not gone for, as before.
+local function hunt(before, now, player_level, more)
+  band = setup()
+  wb.name = "Me"
+  memory.company = { co = { id = "x", quest = 256, caller = "x", lead = "x", phase = "hunt", at = 1, till = 9000, members = {} } }
+  local got
+  for i, health in ipairs({ before, now }) do
+    local a = mate("a", 20) a.health = health
+    local p = player("a", FIGHTS) p.level = player_level
+    local ob = o(100 + i, "b", { a }, { { guid = "a", is_player = true, dead = false, level = 30, health = health, unit_flags = FIGHTS, distance = 20 }, p, more }) ob.time, ob.health = 1000 + i / 4, 900
+    band.step(ob)
+    got = nil
+    include("company").fight(ob, function(_, u) got = u.guid return true end)
+  end
+  return got
+end
+expect(hunt(500, 400, 33, wolf("zz")) == "p", "on the hunt: a player has wounded one of the company: fought by all")
+expect(hunt(500, 500, 33, wolf("zz")) == nil, "on the hunt: it only has one of the company selected: left alone")
+expect(hunt(500, 400, 36, wolf("zz")) == nil, "on the hunt: six levels over us: not gone for")
+-- Two of them: the weaker, and kept to while it lives.
+do
+  band = setup()
+  local got = {}
+  for i, h in ipairs({ { 500, 800, 700 }, { 400, 800, 700 }, { 300, 600, 700 } }) do
+    local a = mate("a", 20) a.health = h[1]
+    local p, q = player("a", FIGHTS), player("a", FIGHTS) p.health, q.health, q.guid = h[2], h[3], "q"
+    local ob = o(100 + i, "b", { a }, { { guid = "a", is_player = true, unit_flags = FIGHTS, distance = 20, health = h[1], level = 30 }, p, q, wolf("zz") }) ob.time = 1000 + i / 4
+    band.step(ob)
+    local u = band.assist(ob)
+    got[i] = u and u.guid or "-"
+  end
+  expect(table.concat(got, " ") == "- q q", "two of them: the weaker, and that one while it lives", table.concat(got, " "))
+end
+-- What was lost while nobody looked tells nothing.
+do
+  band = setup()
+  meet(500, 500, { wolf("zz"), player("a", FIGHTS) })
+  local a = mate("a", 20) a.health = 300
+  local ob = o(400, "b", { a }, { { guid = "a", is_player = true, unit_flags = FIGHTS, distance = 20, health = 300, level = 30 }, wolf("zz"), player("a", FIGHTS) }) ob.time = 1075
+  band.step(ob)
+  expect(band.assist(ob) == nil, "less health than over a minute ago: no wound of now")
+end
+-- Refused as "bad target": left alone, till it wounds one of us.
+do
+  band = setup()
+  meet(500, 400, { wolf("zz"), player("a", FIGHTS) })
+  local function next_tick(i, health, presses)
+    local a = mate("a", 20) a.health = health
+    local ob = o(102 + i, "b", { a }, { { guid = "a", is_player = true, unit_flags = FIGHTS, distance = 20, health = health, level = 30 }, wolf("zz"), player("a", FIGHTS) })
+    ob.time, ob.presses = 1000.5 + i / 4, presses
+    band.step(ob)
+    local u = band.assist(ob)
+    return u and u.guid
+  end
+  expect(next_tick(1, 400) == "p", "it wounded one of us a moment ago: still fought")
+  expect(next_tick(2, 400, { { id = 1, spell = 355, stage = "failed", reason = 12, age = 0.1 } }) == nil, "the server refuses it as a target: left alone")
+  expect(next_tick(3, 400) == nil, "and not taken up again at once")
+  expect(next_tick(4, 300) == "p", "till it wounds one of us")
+end
 -- The look for enemy players is once in two seconds: one seen on an odd tick is seen on the next eighth.
 band = setup()
 expect(band.close(o(9, "b", { mate("a", 120) }, { foe() }), walk) == false, "tick 9: not looked")

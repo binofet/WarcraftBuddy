@@ -130,6 +130,8 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<std::vector<Heard>(uint64_t)> heard;    // Lines after that sequence number, oldest first.
   std::function<uint64_t(uint32_t)> cooldown_ms;         // Server-stated time left; 0 when none is known.
   std::function<bool()> mounted;                         // Riding a mount now.
+  std::function<std::vector<CombatEvent>(double)> blows;   // Who struck or healed whom in the last so many seconds, oldest first, as the server told it.
+  std::function<bool(uint32_t*, uint32_t*, uint32_t*, uint64_t*)> honor;   // Honor points, arena points, honorable kills in all, honor credited since login.
   std::function<bool()> flying;                          // On a flight path now: the server carries us.
   // Would the server call that spot on our map (null: where we stand) outdoors: 1 yes, 0 no,
   // -1 when the realm's vmaps are not at hand. Mounts and travel forms are refused indoors.

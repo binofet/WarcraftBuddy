@@ -8,13 +8,18 @@
         At the birth, right before the login: sets the time, puts the draft where the client
         looks for it (KEPT) and reads it back. Never over a file that is there.
   dev/birth.py watch NAME LOG
-        Follows the client's log until the child has said whose it is, or that something is wrong.
+        Follows the client's log until the child has said whose it is, or that something is wrong;
+        then asks the client for its presses until the first spell of its class has gone off.
+        None in the first five minutes: STOP, and `wb ctl NAME presses` says what it did instead.
 
 It starts and stops no client and touches no other file. Anything odd ends it with a line
 that begins with "STOP" and exit code 1: then do not log in (prepare, place), or take the
 child out again (watch). The guid is never typed: it comes from the realm's answer alone
 (the second child lived four minutes without its genes for a guid in capitals, 26 Dec).
-Environment: KEPT, BIRTHS (folders), WB (the client, for `wb ps`), RUNNER (see dev/lives.sh).
+A child whose client has no game data is not born either: `place` wants nav_dir in its config,
+`watch` the client's word that the spells are loaded. Four children had neither spells nor
+paths for up to three and a half hours, and nothing said so (26 Dec).
+Environment: KEPT, BIRTHS, CONFIGS (folders), WB (the client, for `wb ps` and `wb ctl`), RUNNER (see dev/lives.sh).
 """
 import os, re, subprocess, sys, time
 
@@ -22,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.expanduser("~/.local/state/wb")
 KEPT = os.environ.get("KEPT", STATE + "/kept")
 BIRTHS = os.environ.get("BIRTHS", STATE + "/births")
+CONFIGS = os.environ.get("CONFIGS", os.path.join(HERE, "..", "local", "accounts"))
 WB = os.environ.get("WB", os.path.join(HERE, "..", "build", "wb"))
 
 
@@ -96,6 +102,19 @@ def prepare(answer, side, steps="strong"):
     print("drawn, not born: %s" % draft)
 
 
+def equipped(name):
+    """The client finds its maps by nav_dir, and the spells beside them (src/game/character.cpp)."""
+    path = os.path.join(CONFIGS, name.lower() + ".conf")
+    if not os.path.exists(path):
+        stop("no config %s" % path)
+    # Only this one line is looked at: the file holds a password.
+    line = re.search(r"^[ \t]*nav_dir[ \t]*=[ \t]*(.*?)[ \t]*$", open(path).read(), re.M)
+    if not line or not line[1]:
+        stop("%s has no nav_dir: the child would know no spell and no way" % path)
+    if not os.path.isdir(line[1]) or not os.path.isdir(os.path.join(line[1], "..", "dbc")):
+        stop("nav_dir in %s: no maps there, or no dbc folder beside them" % path)
+
+
 def place(name):
     draft, copy, kept = files(name)
     if not os.path.exists(draft) or not os.path.exists(copy):
@@ -105,6 +124,7 @@ def place(name):
         stop("the realm called it %s, not %s" % (said, name))
     text = open(draft).read()
     checked(name, guid, text)
+    equipped(name)
     here = subprocess.run([WB, "ps"], capture_output=True, text=True)
     if here.returncode or not here.stdout.startswith("CHARACTER"):
         stop("cannot tell who is logged in: " + (here.stderr or here.stdout).strip())
@@ -126,6 +146,7 @@ def place(name):
     print("placed: %s. Log %s in now, then: dev/birth.py watch %s LOG" % (kept, name, name))
 
 
+SPELLS = re.compile(r" data: [1-9]\d* spells from ")
 TROUBLE = re.compile(r"set aside|could not be written|cannot count|lua error| ERR ")
 
 
@@ -147,17 +168,40 @@ def verdict(lines, name, parents):
     return None
 
 
+# Class spells have ranks from the first level on; food, drink, opening and the hearthstone have none.
+CAST = re.compile(r"^press \d+ \d+ (.* \(Rank \d+\)) on [0-9a-f]+: launched", re.M)
+FIRST_SPELL = 300      # seconds from the birth's first line, its two quiet minutes among them: the lead's order of 26 Dec, not measured
+
+
+def casts(name, wait=FIRST_SPELL):
+    """The first spell of its class, or STOP. Says the seconds it took, so that the five minutes can be measured."""
+    begun = time.time()
+    while True:
+        said = subprocess.run([WB, "ctl", name, "presses", "200"], capture_output=True, text=True).stdout
+        found = CAST.search(said)
+        if found:
+            print("casts: %s, seen %d s after the birth" % (found[1], time.time() - begun))
+            return
+        if time.time() - begun >= wait:
+            stop("born, but no spell of its class in %d s; its last presses: %s" % (wait, " | ".join(said.split("\n")[-4:]).strip(" |") or "none"))
+        time.sleep(1)
+
+
 def watch(name, log):
     draft = files(name)[0]
     if not os.path.exists(draft):
         stop("no draft of %s in %s" % (name, BIRTHS))
     parents = re.findall(r'\["guid"\]="([^"]*)",\["name"\]="([^"]*)"', open(draft).read())
     while True:
-        found = verdict(open(log, errors="replace"), name, parents) if os.path.exists(log) else None
+        lines = open(log, errors="replace").readlines() if os.path.exists(log) else []
+        found = verdict(lines, name, parents)
         if found:
             if not found[0]:
                 stop(found[1])
-            print("born: " + found[1])
+            if not any(SPELLS.search(l) for l in lines):      # said at the login, before the policy starts
+                stop("born, but its client has loaded no spells: it cannot cast")
+            print("born: " + found[1], flush=True)
+            casts(name)
             return
         time.sleep(1)
 

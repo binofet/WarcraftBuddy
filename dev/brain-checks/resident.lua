@@ -243,6 +243,29 @@ do
   memory.resident.buying = nil
 end
 
+-- What it has no use for (market.stand): asked every ten seconds, every tick while at it, wherever it is; by the rules of
+-- its errands. An artisan sells in its own hours instead, unless switched off.
+do
+  local mk, real_artisan = inc.market, memory.artisan
+  local real, calls, got = mk.stand, 0, nil
+  mk.stand = function(_, o) calls, got = calls + 1, o return calls <= 2 end
+  memory.resident.post.due = false
+  decide(at(6041, INN.x + 900, INN.y, { keeper }))
+  expect(calls == 0, "market.stand: not on every tick", calls)
+  decide(at(6080, INN.x + 900, INN.y, { keeper }))
+  decide(at(6081, INN.x + 900, INN.y, { keeper }))
+  decide(at(6082, INN.x + 900, INN.y, { keeper }))
+  decide(at(6083, INN.x + 900, INN.y, { keeper }))
+  expect(calls == 3 and got and got.junk and got.better and got.food and type(got.keep) == "number", "market.stand: every tick while at it, far from the inn too, by its own rules", calls)
+  memory.artisan = { on = true }
+  decide(at(6120, INN.x + 900, INN.y, { keeper }))
+  local on = memory.artisan and memory.artisan.market
+  memory.artisan = { on = true, market = false }
+  decide(at(6160, INN.x + 900, INN.y, { keeper }))
+  expect(calls == 3 and on == true and memory.artisan.market == false, "an artisan: its own lots switched on, but not against a person's word", calls .. " " .. tostring(on))
+  mk.stand, memory.artisan, memory.resident.selling = real, real_artisan, nil
+end
+
 -- Gear by order: supply.want gets gear(entry), a number for a piece we would
 -- put on (combat.fits and combat.upgrade), nil otherwise.
 do
@@ -468,6 +491,61 @@ do
   decide(o)
   rawset(wb, "sit", nil)
   expect(once == 1 and sits == 2, "waiting at the inn: sits once, and again after a move", tostring(once) .. " " .. sits)
+end
+-- A homebody passes the wait with a line in the water. fishing.lua's answers are played here (it has a check of its
+-- own): this proves who asks it and when, not that a fish is caught.
+do
+  local fish, days = include("fishing"), include("days")
+  local may, hobby, stop, on, step, log = fish.may, fish.hobby, fish.stop, fish.on, inc.errands.step, rawget(wb, "log")
+  local kind, asked, lines, stops, sold, water, switched, said = {}, 0, 0, 0, 0, true, false, nil
+  for n = 1, 400 do
+    local g = string.format("%016x", n)
+    local t = days.temperament(g).name
+    kind[t] = kind[t] or g
+  end
+  local given
+  fish.may = function(_, o) asked, given = asked + 1, o return water end
+  fish.hobby = function() lines = lines + 1 return true end
+  fish.stop = function() stops = stops + 1 end
+  fish.on = function() return switched end
+  inc.errands.step = function() sold = sold + 1 return sold <= 2 end
+  rawset(wb, "log", function(t) if string.find(t, "well again", 1, true) then said = t end end)
+  local tick = 346
+  local function wait(guid, n, f)
+    asked, lines, stops, sold, said = 0, 0, 0, 0, nil
+    memory.resident.sick = nil
+    for i = 1, n do
+      tick = tick + 1
+      local o = at(tick, INN.x, INN.y, { keeper })
+      o.guid, o.z, o.auras = guid, INN.z, { { spell = 15007, remaining = 300 } }
+      if f then f(o, i) end
+      decide(o)
+    end
+    local l, e = lines, sold       -- before it is well again: then life.lua has its errands
+    tick = tick + 1
+    local o = at(tick, INN.x, INN.y, { keeper })
+    o.guid, o.z = guid, INN.z
+    decide(o)
+    sold = e
+    return l
+  end
+  local l = wait(kind.homebody, 12)
+  expect(l == 10 and sold == 3, "a homebody, sick in town: its errands first, then the line, and no errand while it is out", l .. " " .. sold)
+  expect(given and given.left == 300 and type(given.keep) == "number" and type(given.safe) == "function", "for as long as the sickness lasts, with its savings kept back", given and given.left)
+  expect(stops == 1 and lines == l and said ~= nil and string.find(said, "2 s with nothing to do, 2 of them fishing", 1, true) ~= nil, "well again: the line is left, and the log says how long", stops .. " " .. tostring(said))
+  water = false
+  l = wait(kind.homebody, 12)
+  expect(l == 0 and stops == 0 and sold == 12 and said ~= nil and string.find(said, " 0 of them fishing", 1, true) ~= nil, "no water near: it waits as before, and the log says that too", l .. " " .. sold .. " " .. tostring(said))
+  water = true
+  l = wait(kind.homebody, 12, function(o, i) o.in_combat = i > 6 end)
+  expect(l == 4, "attacked: no line that tick", l)
+  l = wait(kind.quester, 12) + wait(kind.soldier, 12) + wait(kind.duelist, 12)
+  expect(l == 0 and asked == 0, "the others wait as before", l .. " " .. asked)
+  switched = true
+  l = wait(kind.homebody, 12)
+  expect(l == 0 and asked == 0, "nor one who fishes by the clock", l .. " " .. asked)
+  fish.may, fish.hobby, fish.stop, fish.on, inc.errands.step = may, hobby, stop, on, step
+  rawset(wb, "log", log)
 end
 -- Attacked on the way: not ours; life.lua fights.
 memory.resident.sick = nil
@@ -1124,6 +1202,45 @@ do
   inc.travel.to, wb.home = real_to, real_home
   memory.life, memory.resident = nil, nil
   inc.life.decide, wb.services, wb.creature, wb.kept, wb.keep = real_life, real_services, real_creature, real_kept, real_keep
+end
+
+-- Converted (the owner, 26 Dec): what was brought along is written once, and not for those who always were residents.
+do
+  local kept, keep, honor, log, shown = rawget(wb, "kept"), rawget(wb, "keep"), rawget(wb, "honor"), rawget(wb, "log"), memory.shown
+  local file, writes, said, h = { mount = { x = 1 }, resident = { other = 5 } }, 0, {}, nil
+  rawset(wb, "kept", function() return file end)
+  rawset(wb, "keep", function(k) file = k writes = writes + 1 return true end)
+  rawset(wb, "log", function(t) if string.find(t, "converted", 1, true) then said[#said + 1] = t end end)
+  local n = 900000
+  memory.resident = memory.resident or {}
+  local function live(times) for _ = 1, times do n = n + 1 local o = at(n, INN.x, INN.y, { keeper }) o.level, o.money, o.z = 50, 0, INN.z decide(o) end end
+  local function mine() return type(file.resident) == "table" and file.resident.converted or nil end
+  memory.resident.converted_done = nil
+  live(3)
+  expect(mine() == nil and #said == 0, "one who always was a resident: nothing written", #said)
+  expect(not pcall(on_input, "converted") and mine() == nil, "without a date: refused", "taken")
+  on_input("converted 1798304625")
+  local c = mine()
+  expect(c and c.level == 50 and c.money == 0 and c.at == 1798304625 and c.clock == math.floor(n / 4) and c.kills == nil and file.mount.x == 1 and file.resident.other == 5, "converted on a client without wb.honor: the moment is written, the rest of the file stands", c and tostring(c.kills))
+  expect(type(file.lineage) == "table" and file.lineage.life and file.lineage.life.converted == c.at or memory.lineage.rec.life.converted == c.at, "and its life's record says so: no parent yet", "no")
+  local at_first = c.at
+  live(3)
+  -- A new client: not in the world yet (nil), then it can say.
+  rawset(wb, "honor", function() return h end)
+  memory.resident.converted_done = nil
+  live(2)
+  expect(mine().kills == nil, "asked before it can say: nothing yet", tostring(mine().kills))
+  h = { honor = 75000, kills = 1200, arena = 0, earned = 0 }
+  live(2)
+  expect(mine().kills == 1200 and mine().honor == 75000 and mine().at == at_first and mine().counted > at_first, "and then its kills and honor, with their own moment", tostring(mine().kills))
+  h = { honor = 75000, kills = 1300, arena = 0, earned = 0 }
+
+  on_input("converted 1798399999")
+  memory.resident.converted_done = nil
+  live(3)
+  expect(mine().kills == 1200 and mine().at == at_first, "said twice, or after a restart: the first word stands", mine().kills)
+  rawset(wb, "kept", kept) rawset(wb, "keep", keep) rawset(wb, "honor", honor) rawset(wb, "log", log)
+  memory.shown = shown
 end
 
 -- Held as a half by another policy: include("resident") hands back the same four.

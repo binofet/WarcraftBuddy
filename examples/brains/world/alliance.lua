@@ -72,7 +72,19 @@ end
 local lineage, birth = include("lineage"), include("birth")
 lineage.every = 10                            -- minutes between writes of a life's record: there are 1,500 of us
 
+-- The fishing pole is no weapon: away with it in a fight, in a dungeon, or when the fishing is over
+-- (company.lua's callers fish). Only for one who has fished: the file is not loaded for the rest.
+local fished
+local function weapon_back(obs)
+  if fished == nil then
+    local k = wb.kept and wb.kept()
+    fished = type(k) == "table" and k.fishing ~= nil
+  end
+  if fished or type(memory.fishing) == "table" then include("fishing").guard(obs) end
+end
+
 function decide(obs)
+  weapon_back(obs)
   lineage.step(obs)                           -- The life's record (Tirion): counts only, changes nothing.
   -- In a dungeon with four more (company.lua called them): the whole tick is the
   -- party's, unless an order holds us.

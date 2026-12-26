@@ -680,6 +680,12 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       if (const Entity* line = bobber(); line && line->guid == guid) bite_guid_ = guid, bite_at_ms_ = Loop::clock_ms();
       return;
     }
+    case op::SMSG_PVP_CREDIT: {   // Honor credited, at the ceiling of the purse too, where the total no longer moves.
+      if (body.size() < 4) return;
+      Reader r(body);
+      honor_earned_ += r.u32();
+      return;
+    }
     case op::SMSG_PLAYED_TIME: {
       if (body.size() < 8) return;
       Reader r(body);
@@ -2152,6 +2158,20 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
   };
   book_view_.walking = [this] { return mover_.walking(); };
+  book_view_.blows = [this](double seconds) {
+    const auto& log = world_.combat_log();
+    const uint64_t now = Loop::clock_ms(), back = seconds > 0 ? static_cast<uint64_t>(seconds * 1000) : 0;
+    size_t from = log.size();
+    while (from > 0 && log[from - 1].at_ms + back >= now) --from;
+    return std::vector<CombatEvent>(log.begin() + static_cast<std::ptrdiff_t>(from), log.end());
+  };
+  book_view_.honor = [this](uint32_t* honor, uint32_t* arena, uint32_t* kills, uint64_t* earned) {
+    const Entity* me = world_.find(self_.guid);
+    if (!me) return false;
+    *earned = honor_earned_;
+    *honor = me->u32(field::PLAYER_HONOR), *arena = me->u32(field::PLAYER_ARENA_POINTS), *kills = me->u32(field::PLAYER_LIFETIME_KILLS);
+    return true;
+  };
   book_view_.swimming = [this] { return mover_.placed() && in_water(mover_.position()); };
   book_view_.water = [this](const Vec3& p, float* level, float* floor) { return liquid_at(p, level, floor); };
   book_view_.mirror = [this](int type, float* left, float* full) { return mirror_now(type, left, full); };
@@ -2998,6 +3018,8 @@ std::string Character::inventory_text() {
   if (const Entity* me = world_.find(self_.guid)) {
     uint32_t copper = me->u32(field::PLAYER_COINAGE);
     out += strf("money: %ug %us %uc\n", copper / 10000, copper / 100 % 100, copper % 100);
+    out += strf("honor: %u points, %u arena points, %u kills\n", me->u32(field::PLAYER_HONOR),
+                me->u32(field::PLAYER_ARENA_POINTS), me->u32(field::PLAYER_LIFETIME_KILLS));
   }
   Holdings held = holdings(world_, self_.guid);
   out += strf("%zu items, %u free slots\n", held.items.size(), held.free_slots);

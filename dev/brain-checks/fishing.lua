@@ -196,6 +196,37 @@ fishing.stop(w.ob)
 w.line = nil
 run(30)
 expect(casting > 0 and find("staff").worn, "stop: the weapon back at once", log())
+-- The lesson and the pole beforehand (Muradin, 26 Dec): those who wait at a pier have neither, and no teacher near it.
+local function fetch(n, o)
+  local used = 0
+  for _ = 1, n do run(1, nil, true) w.took = fishing.lesson(w.ob, o) if w.took then used = used + 1 end end
+  return used
+end
+world()
+expect(fetch(200, { near = 60 }) == 0 and w.x == -100, "lesson: nobody goes farther than told", w.x)
+fetch(600, { near = 150 })
+expect(w.skill and find("pole") and not w.took, "lesson: learnt and the pole bought", log())
+expect(w.casts == 0 and w.equips == 0 and not (memory.fishing.hobby and (memory.fishing.hobby.till or memory.fishing.hobby.rest)), "and no fishing, no ten minutes begun", w.casts)
+expect(fetch(200, { near = 150 }) == 0, "both had: the tick is not used", "")
+world({ money = 150 })
+expect(fetch(300, { near = 150, keep = 145 }) == 0 and w.money == 150, "lesson: savings are not touched", w.money)
+world()
+wb.services = function() return {} end
+fetch(600, { near = 150 })
+expect(not w.skill and find("pole") and not w.took, "no teacher in reach: the pole alone", log())
+world()
+wb.sellers = function() return {} end
+fetch(600, { near = 150 })
+expect(w.skill and not find("pole") and not w.took, "no seller in reach: the lesson alone", log())
+world()
+fetch(10, { near = 150 })
+local going = w.took
+fishing.stop(w.ob)
+expect(going and not memory.fishing.job, "stop: the errand is dropped", "")
+world()
+memory.fishing = { on = nil, stat = nil }                                       -- a store from before
+fetch(600, { near = 150 })
+expect(w.skill and find("pole"), "an older store serves as well", log())
 local function angler(o)
   o.items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } }
   o.skill = o.skill or 5
@@ -228,6 +259,14 @@ angler({ x = 0, time = 3600 * 3 - 300 })
 wb.watched = nil
 run(1500)
 expect(not w.took and find("staff").worn, "a client that cannot tell: over with the hour", log())
+-- Water well below, and no deeper than the server asks for (Dunzin by the pond in Orgrimmar, 26 Dec: "no place").
+for _, pond in ipairs({ { 9, 2, true, "nine yards below us" }, { 1.5, 0.9, true, "not a yard deep" }, { 1.5, 0.6, false, "too shallow for the server" } }) do
+  angler({ x = 5 })
+  local top, depth = 3 - pond[1], pond[2]
+  wb.water = function(x, y, z) if x > 20 and z < top + 1 and z > top - depth - 1 then return depth, top, top - depth end end
+  run(400)
+  expect((w.casts > 0) == pond[3], "water " .. pond[4] .. (pond[3] and ": fished" or ": not tried"), w.casts)
+end
 -- The next rank, from the teacher of whom the client still has the list of the first lesson.
 angler({ x = 5, skill = 73, camera = 1 })                              -- two fish with the old rank first
 w.shown = { npc = "t", spells = { { spell = 7734, name = "Journeyman Fishing", state = "unavailable", cost = 500 } } }

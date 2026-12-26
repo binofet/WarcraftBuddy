@@ -15,7 +15,7 @@ wb = setmetatable({ name = "Dungor", log = function() end }, { __index = functio
 local pvp = include("pvp")
 local at, foe
 local function obs(t, over)
-  local o = { tick = t, map = 1, x = 0, y = 0, z = 0, level = 29, race = 6, health = 1000, max_health = 1000, in_combat = false, moving = false, party = {},
+  local o = { tick = t, guid = "me", time = t / 4, map = 1, x = 0, y = 0, z = 0, level = 29, race = 6, health = 1000, max_health = 1000, in_combat = false, moving = false, party = {},
               units = { { guid = "L", is_player = true, hostile = true, dead = false, level = 29, health = foe or 900, max_health = 900, distance = at or 22, x = 22, y = 0,
                           targeting_me = true } } }
   for k, v in pairs(over or {}) do o[k] = v end

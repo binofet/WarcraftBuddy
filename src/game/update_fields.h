@@ -59,6 +59,9 @@ enum : uint16_t {
   PLAYER_CHARACTER_POINTS1 = 0x3fc,  // Talent points not yet spent.
   PLAYER_COINAGE = 0x492,
   PLAYER_SELF_RES_SPELL = 0x4af,     // What would raise us from the dead by ourselves (a soulstone, an ankh); 0: nothing.
+  PLAYER_LIFETIME_KILLS = 0x4cc,     // Honorable kills in all.
+  PLAYER_HONOR = 0x4fd,              // Honor points to spend.
+  PLAYER_ARENA_POINTS = 0x4fe,
   PLAYER_END = 0x52e,
 
   GAMEOBJECT_CREATED_BY = 0x06, // 2

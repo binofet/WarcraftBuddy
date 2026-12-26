@@ -98,6 +98,11 @@ M.OPEN = {
   -- highest, as some is gained on the way.
   [959] = { dungeon = "wc", journey = true, name = "the journey to Ratchet", side = "alliance", low = 20, high = 24, players = 5,
             reach = math.huge, gather = GATHER, silent = 3600,
+            -- `fish`: yards to a fishing teacher and a seller of poles; the caller passes the wait with
+            -- a line (pass_time). From this pier Arnold Leland 584, Catherine Leland 586 (published
+            -- spawns). The pier takes a line wherever one can stand on it; the meetings in Ratchet and
+            -- at Sentinel Hill have no water or no teacher near (wb.water, spawns, 26 Dec).
+            fish = 650,
             at = { map = 0, x = -8650.2, y = 1331, z = 5.6 }, meet = { map = 0, x = -8650.2, y = 1331, z = 5.6 } },
 }
 
@@ -727,7 +732,7 @@ local function stranded(obs)
 end
 
 local loaded = false
-local look
+local look, pass_time
 function M.look(obs)
   if not (wb.post and wb.posters and wb.posted and wb.tell) or type(obs.time) ~= "number" then return end
   if recall(obs, store()) then return end
@@ -738,7 +743,11 @@ function M.look(obs)
   if mine() and type(memory.life) == "table" then memory.life.stay = nil end
   look(obs)
   keep(obs, store())
-  if store().began == obs.tick then return true end
+  local c, co = store(), mine()
+  if c.fishing and not (co and co.phase == "meet") then c.fishing = nil include("fishing").stop(obs) end
+  if c.began == obs.tick then return true end
+  -- With the line out nothing else has the tick: a buff would take it in again.
+  if c.fishing and include("fishing").busy(obs) and pass_time(obs, co) then return true end
   return stranded(obs)
 end
 -- Fewer places free than when the run began (or that not known).
@@ -882,11 +891,8 @@ end
 function M.fight(obs, engage)
   local co = mine()
   if not co or co.phase ~= "hunt" or obs.dead or obs.ghost then return false end
-  local set, foe = ours(obs), nil
-  for _, u in ipairs(obs.units or {}) do                      -- an enemy player on one of us
-    if u.is_player and u.hostile and not u.dead and u.target and set[u.target] and (u.distance or 99) < 60 and u.level <= obs.level + 5 and
-       (not foe or u.health < foe.health) then foe = u end
-  end
+  local set = ours(obs)
+  local foe = include("struck").pick(obs, function(u) return u.level <= obs.level + 5 end)      -- an enemy player who has struck one of us
   if foe then return engage(obs, foe) and true or false end
   if co.lead == me() then
     local u = pick(obs, co)
@@ -908,6 +914,30 @@ function M.fight(obs, engage)
 end
 
 local function stand(obs) if obs.moving then wb.stop() end return true end
+
+-- The wait at a pier is passed with fishing (fishing.lua): of 529 waits at the meeting places half
+-- were over 158 s, 64 over ten minutes (newcomers' logs, 26 Dec). So far only the caller, one of
+-- each five, to see how it goes. The lesson and the pole first, on the way there, but only while
+-- another is still on the way too: nobody waits for it.
+local function fetch_pole(obs, co)
+  local w, c = M.OPEN[co.quest], store()
+  if not w.fish or co.caller ~= me() or co.here then return false end
+  local fishing, others = include("fishing"), false
+  for name, m in pairs(co.members) do if name ~= me() and m.yes and not m.out and not m.here then others = true end end
+  if others and fishing.lesson(obs, { near = w.fish, keep = include("errands").drink_floor }) then c.fishing = true return true end
+  if c.fishing then c.fishing = nil fishing.stop(obs) end
+  return false
+end
+-- One walks up to HERE - 5 yd of the meeting place, so a line 5 yd from there is still at it.
+function pass_time(obs, co)
+  local w = M.OPEN[co.quest]
+  if not w.fish or co.caller ~= me() or not co.here then return false end
+  local fishing = include("fishing")
+  local o = { near = 5, left = (co.till - obs.tick) / 4, keep = include("errands").drink_floor }
+  if not fishing.may(obs, o) or not fishing.hobby(obs, o) then return false end
+  store().fishing = true
+  return true
+end
 
 -- At the meeting place for a dungeon: what sells is sold before we say we are
 -- here. With no place free the party opens no body, and the quest's item stays
@@ -1042,6 +1072,7 @@ function M.go(obs, walk)
     return true
   end
   if co.phase == "meet" then
+    if fetch_pole(obs, co) then return true end
     if w.dungeon and (type(co.sold) == "table" or flat(obs, at) <= HERE) and sold_off(obs, co) then return true end
     if flat(obs, at) > HERE then
       if w.via and co.by == nil then                   -- the way there refused: by the place between
@@ -1065,6 +1096,7 @@ function M.go(obs, walk)
       if co.members[me()] then co.members[me()].here = true end
       tell(co, co.caller, "here")
     end
+    if pass_time(obs, co) then return true end
     return stand(obs)
   end
   if co.lead == me() then

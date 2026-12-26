@@ -8,6 +8,8 @@
 --
 --   if fishing.may(obs, o) and fishing.hobby(obs, o) then return end
 --   fishing.stop(obs)         -- something better to do: the line is left, the weapon comes back
+--   fishing.lesson(obs, o)    -- beforehand, on the way through a town: true while it fetches the first lesson and the pole,
+--                                whichever is lacking and to be had within o.near; no fishing, and no ten minutes begun
 --
 -- o, all of it optional: near (yards, 60: how far to walk for the water, and for a teacher or a seller of poles),
 -- left (seconds until we must be off), keep (copper not to be spent), safe(place) (false: not there). may is true once
@@ -290,10 +292,11 @@ local function takes_line(p, a)
   for _, d in ipairs({ 10, 15, 20 }) do
     for _, t in ipairs({ -0.3, 0, 0.3 }) do
       local x, y, wet = p.x + math.cos(a + t) * d, p.y + math.sin(a + t) * d, false
-      -- Water is only told for a point in it or just above: we stand up to some yards over it.
-      for _, down in ipairs({ 1, 3, 5 }) do
+      -- Water is only told for a point in it or at most a yard above, so it is felt for downwards, as far as the line
+      -- goes out. The server asks for 0.75 yards of it and does not mind how far below us it lies.
+      for down = 1, 20, 2.5 do
         local depth, top = wb.water(x, y, p.z - down)
-        if type(depth) == "number" and depth >= 1.5 and top <= p.z + 0.5 then wet = true break end
+        if type(depth) == "number" and depth > 0.75 and top <= p.z + 0.5 then wet = true break end
       end
       if not wet then return false end
     end
@@ -639,6 +642,34 @@ function M.stop(obs)
   if s.hobbies then s.job, s.spot, s.water, s.hobbies = nil, nil, nil, nil end
   s.asked, s.cast_at, s.pulled, s.line = nil, nil, nil, nil
   if type(s.hobby) == "table" then s.hobby.till, s.hobby.spot, s.hobby.at = nil, nil, nil end
+end
+
+-- The first lesson and the pole for one who will have time to fish where neither is to be had (a meeting place on a
+-- pier). Each by itself: a teacher may stand here and the seller where the waiting is done. Of a purse with `keep` taken off.
+function M.lesson(obs, o)
+  if obs.dead or obs.ghost or obs.in_combat then return false end
+  if not (wb.bobber and wb.sellers and wb.services) or wb.bobber() then return false end
+  local s = store()
+  if s.on then return false end                          -- a fisherman sees to its own
+  o = o or {}
+  local reach = { near = o.near or NEAR, safe = o.safe or function() return true end }
+  if s.job and s.hobbies then return errand(obs, s, reach) end
+  local _, _, pole = hands(obs)
+  local skill = level()
+  if skill and pole then return false end
+  -- The search once in ten seconds: it goes through lists.
+  if s.fetch and obs.tick >= s.fetch and obs.tick - s.fetch < 40 then return false end
+  local spare = (obs.money or 0) - (o.keep or 0)
+  local kind, p, why
+  if not skill and spare >= LESSONS[0][2] then
+    kind, why, p = "learn", "the first lesson", nearest(obs, s, wb.services(0x40, 0, 60), reach)
+  end
+  if not p and not pole and not s.bought and spare >= POLE_COST and obs.free_slots > 0 then
+    kind, why, p = "buy", "a pole", nearest(obs, s, wb.sellers(POLE, 30), reach, true)
+  end
+  if not p then s.fetch = obs.tick return false end
+  s.fetch, s.hobbies = nil, true
+  return send(obs, s, kind, p, why)
 end
 
 return M

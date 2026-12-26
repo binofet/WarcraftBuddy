@@ -24,6 +24,7 @@ local function member(name)
       elseif n == "world/ride" then
         inc[n] = real_ride()
         inc[n].step = function() if m2.got == "there" then m2.pos = { map = 0, x = -12441, y = 215, z = 31 } m2.got = "waiting" return "there" end return m2.got end
+      elseif n == "field" then inc[n] = assert(loadfile(BRAINS .. "/dungeon/field.lua"))()
       else error("include " .. n) end
       return inc[n]
     end
@@ -45,7 +46,8 @@ local function member(name)
   m.as(load, m)
   return m
 end
-local function obs(m) return { tick = clock, time = clock / 4, map = m.pos.map, x = m.pos.x, y = m.pos.y, z = m.pos.z, race = m.race, moving = false, in_combat = m.combat, dead = m.dead or false, ghost = false } end
+local function ours() local l = {} for i, n in ipairs(NAMES) do l[i] = { guid = "G" .. i, name = n } end return l end
+local function obs(m) return { guid = "me", party = ours(), units = m.units or {}, tick = clock, time = clock / 4, map = m.pos.map, x = m.pos.x, y = m.pos.y, z = m.pos.z, race = m.race, moving = false, in_combat = m.combat, dead = m.dead or false, ghost = false } end
 local function round(n)
   for _ = 1, n do
     clock = clock + 1
@@ -119,6 +121,22 @@ expect(five[2].stones == 1 and five[2].memory.crossing == nil and five[3].stones
        "one over already: home by the stone, the others where they are", tostring(five[2].stones) .. " " .. tostring(word(2)) .. " " .. tostring(word(3)))
 KEY = nil
 fresh() begin() round(25)
+-- One over with a creature behind (Husdan's five, 2026-12-26 09:30:32): those who are over and dressed fight it too.
+fresh() begin() round(25) for _, m in ipairs(five) do m.got = "there" end round(60)
+for i = 1, 4 do five[i].ending = "done" end
+round(100)
+expect(five[1].held and five[4].held and five[5].way ~= nil, "four over, one still on the way: they wait", tostring(five[1].held))
+five[1].units = { { guid = "B", hostile = true, unit_flags = 0x80000, target = "G5", health = 100, distance = 27, x = 0, y = 0, z = 0 } }
+round(1)
+expect(five[1].held == false and five[2].held, "it bites the last of us within the leader's view: the leader's tick is a fighter's; who sees nothing waits", tostring(five[1].held) .. " " .. tostring(five[2].held))
+five[1].units[1].target = "SOMEBODY" round(1)
+expect(five[1].held, "on somebody else: none of ours", tostring(five[1].held))
+five[1].units[1].target, five[1].units[1].unit_flags = "G5", 0 round(1)
+expect(five[1].held, "only looking: none of ours", tostring(five[1].held))
+five[1].units = nil
+five[1].memory = {} five[1].as(five[1].load, five[1])
+local went, err = pcall(round, 300)
+expect(went and word() == "on" and five[1].held, "the leader restarted while waiting on the far side: it waits on, no error", tostring(err))
 five[1].memory.crossing = "x"
 expect(pcall(round, 1), "memory.crossing of another shape: no error", "")
 if bad > 0 then error("failed: " .. bad) end
