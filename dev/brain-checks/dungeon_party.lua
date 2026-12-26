@@ -89,7 +89,7 @@ do
   expect(resets == 0, "one of ours inside: no reset sent", resets)
   -- All at the door outside: the leader resets the instances once, then in
   -- (dg4h 2026-12-25: a filmed run through a cave cleared the run before).
-  local function fresh(setup)
+  local function fresh(setup, inside_until)
     resets = 0
     said, moves = {}, {}
     memory = { shop = false }
@@ -101,7 +101,7 @@ do
       for i, n in ipairs({ "Ragmir", "Ragtok", "Ragbol", "Ragsyn" }) do
         o.party[i] = { name = n, guid = string.format("%016X", 0x200 + i), unit = i, in_view = true, online = true, distance = 3,
                        x = o.x - 2, y = o.y, z = o.z, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 20, dead = false }
-        memory.heard[string.lower(n)] = { time = tick / 4, map = 1, role = n == "Ragmir" and "healer" or "dps", close = true }
+        memory.heard[string.lower(n)] = { time = tick / 4, map = (n == "Ragsyn" and tick < (inside_until or 0)) and 43 or 1, role = n == "Ragmir" and "healer" or "dps", close = true }
       end
       decide(o)
     end
@@ -110,6 +110,16 @@ do
   end
   local went, t2 = fresh()
   expect(resets == 1 and went and string.find(t2, "the instance reset before the run", 1, true), "all at the door: reset once, said, then in", resets .. " | " .. tostring(t2))
+  -- One of ours heard inside a moment ago, on the way out: waited for, then
+  -- the reset (dga 2026-12-25 16:43:20: gone in without it, the run void).
+  went, t2 = fresh(nil, 50)
+  local function reset_first(t)
+    local r, e = string.find(t, "the instance reset before the run", 1, true), string.find(t, "in: entering", 1, true)
+    return r ~= nil and e ~= nil and r < e
+  end
+  expect(resets == 1 and reset_first(t2), "one just coming out: the reset waits for them, then in", resets .. " | " .. tostring(t2))
+  went, t2 = fresh(function() memory.reset_wait = "x" end, 50)
+  expect(resets == 1 and reset_first(t2), "a wait of another shape in memory: no error", resets .. " | " .. tostring(t2))
   went, t2 = fresh(function() memory.reset_run = "x" end)
   expect(resets == 1 and went, "a reset mark of another shape in memory: reset once, no error", resets .. " | " .. tostring(t2))
   went, t2 = fresh(function() memory.run = { n = 2, at = 1, last_fight = 0, down = {} } end)
