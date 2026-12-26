@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstring>
 
+#include "net/opcodes.h"
 #include "base/log.h"
 #include "game/update_fields.h"
 
@@ -255,9 +256,43 @@ std::vector<Bytes> Spectator::snapshot(uint32_t seq) const {
   return out;
 }
 
+std::vector<uint32_t> spectate::items_named(uint16_t opcode, ByteView body) {
+  std::vector<uint32_t> out;
+  auto at = [&](size_t offset) {
+    Reader r(body);
+    r.skip(offset);
+    uint32_t item = r.u32();
+    if (r.ok() && item) out.push_back(item);
+  };
+  switch (opcode) {
+    case op::SMSG_LOOT_RESPONSE:   // Guid, kind u8, money u32, count u8; then 22 bytes each: slot u8, item u32, ...
+      if (body.size() > 13)
+        for (size_t i = 0; i < body[13]; ++i) at(14 + 22 * i + 1);
+      break;
+    case op::SMSG_LOOT_START_ROLL: at(16); break;
+    case op::SMSG_LOOT_ROLL: at(20); break;
+    case op::SMSG_LOOT_ROLL_WON:
+    case op::SMSG_LOOT_ALL_PASSED: at(12); break;
+    case op::SMSG_ITEM_PUSH_RESULT: at(25); break;
+    case op::SMSG_MESSAGECHAT: {   // "|Hitem:2318:0:..."
+      std::string_view text(reinterpret_cast<const char*>(body.data()), body.size());
+      constexpr std::string_view link = "|Hitem:";
+      for (size_t p = text.find(link); p != text.npos; p = text.find(link, p + 1)) {
+        uint64_t item = 0;
+        for (size_t i = p + link.size(); i < text.size() && text[i] >= '0' && text[i] <= '9' && item < 0xffffffffull; ++i)
+          item = item * 10 + static_cast<uint64_t>(text[i] - '0');
+        if (item && item <= 0xffffffffull) out.push_back(static_cast<uint32_t>(item));
+      }
+      break;
+    }
+  }
+  return out;
+}
+
 void Spectator::subscribe(const std::string& socket_path, bool packets) {
   flush();  // What is buffered describes changes the snapshot will already contain.
   unsubscribe(socket_path);
+  packet_joins_ += packets;
   Subscriber subscriber{socket_path, packets};
   for (const Bytes& batch : snapshot(next_seq_[packets ? 1 : 0]))
     if (!deliver(subscriber, batch)) return;
@@ -280,6 +315,7 @@ bool Spectator::record(const std::string& file, std::string* error, bool packets
   if (file_ < 0) return *error = strf("%s: %s", file.c_str(), strerror(errno)), false;
   file_path_ = file;
   file_packets_ = packets;
+  packet_joins_ += packets;
   file_bytes_ = 8;
   if (write(file_, kFileMagic, 8) != 8) return *error = strerror(errno), stop_recording(), false;
   for (const Bytes& batch : snapshot(next_seq_[packets ? 1 : 0])) write_file(batch);

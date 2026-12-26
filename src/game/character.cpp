@@ -397,8 +397,24 @@ void Character::finish_stop() {
 // ---------------------------------------------------------------------------
 // Inbound packets
 
+// We may have known an item's name for days, from our store on disk; whoever draws this feed has not,
+// and leaves out the line about it (loot, 26 Dec 2026: "nothing pops up"). So we ask as a client that
+// meets the item for the first time does, once for each viewer that joined; the answer goes by the feed.
+void Character::name_items_for_viewers(uint16_t opcode, ByteView body) {
+  if (viewers_named_ != spectator_.packet_joins()) viewers_named_ = spectator_.packet_joins(), items_named_.clear();
+  for (uint32_t item : spectate::items_named(opcode, body)) {
+    if (!conn_ || !items_named_.insert(item).second) continue;
+    Writer w(4);
+    w.u32(item);
+    conn_->send(op::CMSG_ITEM_QUERY_SINGLE, w);
+  }
+}
+
 void Character::on_packet(uint16_t opcode, ByteView body) {
-  if (spectator_.wants_packets()) spectator_.packet(0, opcode, body, Loop::clock_ms());   // Before what our model makes of it.
+  if (spectator_.wants_packets()) {
+    spectator_.packet(0, opcode, body, Loop::clock_ms());   // Before what our model makes of it.
+    name_items_for_viewers(opcode, body);
+  }
   // The packet log: every server packet as it arrived, beside a recording. The spectator stream is our
   // world model, which holds what a brain needs; a real client draws from far more (missiles, emotes,
   // chat, loot, sounds). This is the ground truth a renderer or an audit can be held against.

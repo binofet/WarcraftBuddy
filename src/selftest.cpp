@@ -2360,6 +2360,22 @@ static void test_spell_data() {
 // A consumer that takes a snapshot and then follows the stream ends up with
 // the same entities as the world model it is watching.
 static void test_spectator() {
+  {   // The items packets name, each in its own place.
+    Writer window, start, won, push, chat;
+    window.u64(1).u8(1).u32(50).u8(2);
+    for (uint32_t item : {2318u, 7718u}) window.u8(0).u32(item).u32(1).u32(0).u32(0).u32(0).u8(0);
+    CHECK((spectate::items_named(op::SMSG_LOOT_RESPONSE, window) == std::vector<uint32_t>{2318, 7718}));
+    start.u64(1).u32(189).u32(0).u32(7717).u32(0);
+    CHECK((spectate::items_named(op::SMSG_LOOT_START_ROLL, start) == std::vector<uint32_t>{7717}));
+    won.u64(1).u32(0).u32(7717).u32(0);
+    CHECK((spectate::items_named(op::SMSG_LOOT_ROLL_WON, won) == std::vector<uint32_t>{7717}));
+    push.u64(1).u32(0).u32(0).u32(1).u8(255).u32(23).u32(7717).u32(0);
+    CHECK((spectate::items_named(op::SMSG_ITEM_PUSH_RESULT, push) == std::vector<uint32_t>{7717}));
+    std::string line = "|cff0070dd|Hitem:7717:0:0|h[Ravager]|h|r and |Hitem:2318:0|h[Light Leather]|h";
+    chat.bytes(ByteView(reinterpret_cast<const uint8_t*>(line.data()), line.size()));
+    CHECK((spectate::items_named(op::SMSG_MESSAGECHAT, chat) == std::vector<uint32_t>{7717, 2318}));
+    CHECK(spectate::items_named(op::SMSG_LOOT_ROLL, Bytes{1, 2, 3}).empty());   // Cut short: nothing.
+  }
   const uint64_t me = 7, wolf = 0xF130000123000001ull, bear = 0xF130000123000002ull;
   std::string dir = strf("/tmp/wb-selftest-spec-%d", getpid());
   Loop loop;

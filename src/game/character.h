@@ -341,6 +341,9 @@ class Character : public ActionSink {
   // answer worked out off the loop comes back with nobody reading it (a vendor on a hill, 25 Dec 2026).
   struct { uint64_t guid = 0, ms = 0; Vec3 from, goal; std::string reply; } no_closer_;
   Spectator spectator_;
+  void name_items_for_viewers(uint16_t opcode, ByteView body);
+  uint32_t viewers_named_ = 0;                 // Spectator::packet_joins() when items_named_ was begun.
+  std::unordered_set<uint32_t> items_named_;   // Asked for since: the viewers have these names.
   int packet_log_ = -1;   // `spectate packets <file>`: every server packet, raw.
   ActivityTee activity_{&spectator_};
   // The training recorder, only while one is running; it listens between the activity counters and the

@@ -85,6 +85,10 @@ constexpr char kFileMagic[] = "WBSPEC1\n";
 constexpr uint8_t kPacketRemembered = 1, kPacketMore = 2;
 // Whether a packet of that direction and opcode goes to packet consumers.
 bool packet_wanted(uint8_t direction, uint16_t opcode, ByteView body);
+// The items a server packet names by number (a loot window, a roll, "you receive", a link in chat). The
+// client that draws it shows no line about an item it has no name for, and the server names an item
+// only to whoever asks: see Character::name_items_for_viewers.
+std::vector<uint32_t> items_named(uint16_t opcode, ByteView body);
 }  // namespace spectate
 
 class Spectator final : public WorldListener {
@@ -102,6 +106,7 @@ class Spectator final : public WorldListener {
   // One packet, for the consumers that asked for them. Call before the world model reads it.
   void packet(uint8_t direction, uint16_t opcode, ByteView body, uint64_t now_ms);
   bool wants_packets() const { return watched(1); }
+  uint32_t packet_joins() const { return packet_joins_; }   // Grows with every consumer of packets: it knows no names yet.
   void stop_recording();
   bool active() const { return !subscribers_.empty() || file_ >= 0; }
   size_t subscriber_count() const { return subscribers_.size(); }
@@ -120,6 +125,7 @@ class Spectator final : public WorldListener {
   void on_clear(uint64_t now_ms) override;
 
  private:
+  uint32_t packet_joins_ = 0;
   struct Subscriber {
     std::string path;
     bool packets = false;
