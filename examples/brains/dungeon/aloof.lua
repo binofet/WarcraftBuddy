@@ -6,8 +6,8 @@
 -- 02:54:27: the tank at 30% when he fell.)
 local M = {}
 
-local MORE = 2        -- yards: our own girth, and some
-local GO = 3.5        -- where we go: this much beyond
+local MORE = 1        -- yards: his strike is measured to our middle (published source)
+local GO = 2          -- where we go: this much beyond; our spells reach 3.7 beyond theirs (class.lua, girth_of)
 local KEEP = 40       -- ticks a spot stands
 local MOST = 38       -- yards from the tank: a heal reaches 40
 local TRIES = 3       -- called back in so often by a short range: as before

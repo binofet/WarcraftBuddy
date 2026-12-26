@@ -667,6 +667,19 @@ function c.ready(name)
 end
 
 -- How far the named spell reaches (on a friend when `friend`), or nil if unknown.
+-- What two bodies add to a spell's reach, for one we keep out of the reach of
+-- (dungeon/aloof.lua, memory.aloof): the server measures from edge to edge,
+-- the boss's strike about him from his middle. Thirty yards of ours are 33.7
+-- to Broggok, his Poison Bolt ends at thirty. (dg5a, 2026-12-26 04:16:54:
+-- three stepped in to 26 for their spells, three bolts each on them, 1,500
+-- every three seconds; the warlock dead of it after him.) Nobody else: there
+-- the four yards kept in hand are for foes on the move.
+local function girth_of(unit)
+  local a = memory.aloof
+  if type(a) ~= "table" or a.out ~= true or a.guid == nil or not unit or a.guid ~= unit.guid or type(unit.reach) ~= "number" then return 0 end
+  return math.max(0, math.min(unit.reach, 8)) + 1.5
+end
+
 function c.range(name, friend)
   local s = book[name]
   local f = s and fact(s.id)
@@ -774,7 +787,7 @@ function c.cast(name, target, opts)
   if unit and unit.hostile ~= false and barred(s.id, unit) then return false end
   if kept and shed(name, s, unit) then return false end
   if unit then
-    local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5
+    local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5 + (unit.hostile ~= false and (f.range or 0) > 6 and girth_of(unit) or 0)
     -- The server measures a least range between the two bodies' edges, about
     -- three yards less than between centres: Charge, Multi-Shot and Arcane
     -- Shot were refused as too close (128) on wsg, 22 Dec.
@@ -1556,6 +1569,8 @@ function M.fight(o, e)
   c.ranged = ranged and true or false
   local reach = 4
   if ranged then reach = math.max((cls.nuke and c.range(cls.nuke) or 30) - 4, 8) end
+  local girth = ranged and girth_of(e) or 0
+  if girth > 0 then reach = math.max((cls.nuke and c.range(cls.nuke) or 30) + girth - 0.5, 8) end
   local blind = memory.blind
   if blind and blind.guid == e.guid and obs.tick >= blind.tick and obs.tick - blind.tick < 24 or unseen(e) then
     reach = math.min(reach, 8)
@@ -1605,7 +1620,7 @@ function M.fight(o, e)
                  obs.tick >= was.asked and obs.tick - was.asked >= 4
     local asked = was and was.guid == e.guid and was.asked or -100
     if not obs.moving or away then
-      wb.approach(e.guid, ranged and reach - 4 or 2.5)
+      wb.approach(e.guid, ranged and reach - (girth > 0 and 0.5 or 4) or 2.5)
       memory.walked = obs.tick   -- the walk shows from the next tick: no cast before then
       asked = obs.tick
     end

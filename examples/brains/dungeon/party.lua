@@ -1479,7 +1479,11 @@ local function recover(obs)
      type(obs.corpse.distance) == "number" and obs.corpse.distance > 500 then
     local with_us, living = 0, 0
     for _, m in ipairs(obs.party) do
-      if m.online ~= false and not m.dead then
+      -- A ghost is not marked dead: it has one health. (dg4a, Gnomeregan,
+      -- 2026-12-26 04:11:32: all five down, three ghosts side by side each
+      -- took the two others for living; up at the spirit healer, home over
+      -- the sea to Ratchet, and the last two went in by the portal alone.)
+      if m.online ~= false and not m.dead and (m.health or 2) > 1 then
         living = living + 1
         if type(m.distance) == "number" and m.distance < 150 then with_us = with_us + 1 end
       end
@@ -1899,6 +1903,7 @@ local function staying_caller(obs, foes)
     -- Not held at all (Thrall, 2026-12-24 18:40, after dgh Gnomeregan
     -- 18:28:42-18:28:56: held 13 s at one 34-46 yards off, three Mechanized
     -- Sentries and a Leprous pair on us by then; ten joined in all, a wipe).
+    if others > 0 and summons and include("frail").leave(obs, best, others, say) then return nil end
     if others > 0 and summons then
       if memory.caller_summoner ~= best.guid then
         memory.caller_summoner = best.guid
@@ -2986,7 +2991,7 @@ function member_fight(obs, foes, role, orders)
     for _, u in ipairs(foes) do
       local kind = caller_kind(u)
       if (kind == "calls" or here and type(here.lays) == "table" and here.lays[u.entry]) and u.guid ~= orders.target and not class.avoided(obs, u.guid) and type(u.x) == "number" and
-         field.gap(u, lead) > 25 and u.distance <= 30 and (not far or u.distance < far.distance) and
+         (field.gap(u, lead) > 25 or kind == "calls" and field.gap(u, lead) > 8 and include("frail").is(obs, u)) and u.distance <= 30 and (not far or u.distance < far.distance) and
          include("los").from_here(obs, u, orders.anchor or lead) then far = u end
     end
     if far then

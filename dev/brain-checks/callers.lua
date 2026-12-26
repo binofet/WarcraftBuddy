@@ -133,6 +133,32 @@ fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert 
         foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 13, { late = IDLE })
 expect(has("Mobile Alert System summons while it lives: going to it") and memory.target == BOT,
        "a summoner among others, the fight 12 s on: gone to", table.concat(said, " | "))
+-- 1d2. One with next to no health among others, one of ours who shoots within
+--      thirty yards of it: left to them for six seconds, then gone to. (dg4a,
+--      Gnomeregan, 2026-12-26 04:09:39: the tank among six for a machine that
+--      fell to 98 damage; a wipe.)
+local function frail(hp, class, mem, x)
+  base()
+  local list = { foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", x or 20, 0, { health = hp, max_health = hp }),
+                 foe(IDLE, 6223, "Leprous Defender", 24, 4, { target = "0000000000000000", in_combat = false }) }
+  list[102] = { guid = "0000000000000402", class = class, is_player = true, hostile = false, dead = false, x = -6, y = 0, z = 0, distance = 6, health = 900, max_health = 900 }
+  mem = mem or {}
+  mem.late = IDLE
+  fight(list, 13, mem)
+end
+frail(98, 8)
+expect(has("ours who shoot take it, degzan") and memory.target ~= BOT and not has("going to"), "98 health among others, our mage 26 yards from it: the tank stays",
+       tostring(memory.target) .. " " .. table.concat(said, " | "))
+frail(98, 8, { frail = { guid = BOT, at = 9993 } })
+expect(has("going to it") and memory.target == BOT, "alive after six seconds: gone to", table.concat(said, " | "))
+frail(98, 4)
+expect(has("going to it") and memory.target == BOT, "nobody who shoots: gone to at once", table.concat(said, " | "))
+frail(98, 8, nil, 40)
+expect(has("going to it") and memory.target == BOT, "too far for the mage: gone to at once", table.concat(said, " | "))
+frail(900, 8)
+expect(has("going to it") and memory.target == BOT, "one of common health: gone to at once, as before", table.concat(said, " | "))
+frail(98, 8, { frail = 7 })
+expect(has("ours who shoot take it"), "memory of another shape: no error", table.concat(said, " | "))
 -- 1e. Held among others (one that calls for help, not a summoner): round a corner on our way in, out of its sight
 --     (dga Gnomeregan 13:16:51-13:17:59: Leprous Defenders shot from 25-32
 --     yards for 77 s while we held in their sight; Thrall).
