@@ -6426,7 +6426,11 @@ function shopping(obs)
   end
   local function add(p, what)
     if not p then return false end
-    if door and field.gap(p, door) > walk then
+    -- Not one in the smith's own town, 300 yards: we are there anyway.
+    -- (dg4a in Kharanos, 2026-12-26 02:22:51: Gnomeregan's door 1,478 yards
+    -- off by the smith, the four trainers 1,525 to 1,539: all left out, a
+    -- few steps away, and the priest without Resurrection.)
+    if door and field.gap(p, door) > walk and field.gap(p, place) > 300 then
       say(obs, string.format("%s is %.0f yards from the door, over %.0f: left for a town", what or "a stop", field.gap(p, door), walk))
       return false
     end
@@ -6532,7 +6536,11 @@ function shopping(obs)
         if not from_prev or e < from_prev then from_prev = e end
       end
     end
-    st.map, st.made_gap = obs.map, math.max(from_us or 0, from_prev or 0)
+    -- And never less than the way to the stop itself: the trainer first, a
+    -- smith left behind us (dg4h, the Barrens, 2026-12-26 02:25:39: "made
+    -- elsewhere", 420 yards on the way to the trainer, twice).
+    local own = field.gap(i > 1 and { x = chain[i - 1].x, y = chain[i - 1].y } or obs, { x = st.x, y = st.y })
+    st.map, st.made_gap = obs.map, math.max(from_us or 0, from_prev or 0, own)
   end
   table.sort(who)
   say(obs, string.format("off to the smith, %.0f yards, then %d more stops; asked by %s", field.gap(obs, place), #stops,
