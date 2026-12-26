@@ -5786,6 +5786,9 @@ local function clear(obs, foes, goal)
       end
     end
   end
+  -- One that sneaks close by our way: there first (sneaks.lua).
+  if not goal and stop and not party.once and not party.raid and not party.escort and
+     include("sneaks").step(obs, here, function(p) set_phase(obs, "walk") go(obs, p, "to where one may sneak") end, say) then return end
   if not stop and party.once then   -- a player's own copy: the run ends here
     if not memory.run.done then
       finish_run(obs)
@@ -7586,6 +7589,7 @@ function follow(obs, foes, role)
   memory.branch = "errand"
   if camp.busy(obs) then return end
   memory.branch = "meet, doors or follow"
+  if #foes == 0 and not obs.in_combat and not party.raid and include("fetch").hold(obs, here, leader, function(p) go(obs, p, "back to the entrance") end, say) then return end
   if not st then   -- no word from the leader: make for the meeting place
     if obs.map == here.outside.map and not near(obs, here.outside.meet, 6) then go(obs, combat.spot(obs, here.outside.meet, 5)) end
     return
@@ -7932,10 +7936,13 @@ function decide(obs)
   if memory.on_map ~= obs.map then
     if memory.on_map ~= nil then memory.anchor = nil end   -- a place on the other map
     memory.on_map, memory.arrived, memory.arrived_time = obs.map, obs.tick, obs.time
-    if leading then include("fetch").arrived(obs, here) end
+    include("fetch").arrived(obs, here)
     if obs.moving then wb.stop() end
   end
   if obs.tick >= (memory.arrived or 0) and obs.tick - (memory.arrived or 0) < 12 and not obs.in_combat then return end
+  if party and not party.raid and not obs.dead and not obs.ghost then
+    include("sneaks").watch(obs, here, camp.aura, not leading and party[1] or nil, say)
+  end
   -- Come in by the door: the first steps go twelve yards in, clear of the
   -- way out, unless we are on our way out (dgh SFK 2026-12-23 22:34:55 and
   -- 22:02:14: the landing lies half a yard outside the exit's trigger, and
@@ -8228,6 +8235,7 @@ function on_message(peer, text)
     wb.log(string.format("DG %.1f told to release by %s", memory.now or 0, peer))
     return
   end
+  if party and (include("fetch").heard(peer, text, party[1]) or include("sneaks").heard(text)) then return end
   if words[1] == "by" and party and tonumber(words[2]) then
     if type(memory.lies_by) ~= "table" then memory.lies_by = {} end
     local was = memory.lies_by[peer]

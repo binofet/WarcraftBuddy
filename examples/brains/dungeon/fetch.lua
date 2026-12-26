@@ -11,6 +11,7 @@ local SHORT = 60      -- yards of way: from here one is waited for
 local LONG = 1500     -- yards of way: no farther
 local SEEN = 35       -- yards: with us again
 local MOST = 2400     -- ticks for one fetching: ten minutes, then the wait as before
+local HELD = 90       -- seconds the leader's "stay at the door" holds
 local LIVE = 3        -- of us, to go
 
 local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
@@ -48,13 +49,44 @@ function M.step(obs, here, why, go, say)
     memory.meet_back = f
     say(obs, string.format("%s comes back in alone: the %d of us to the entrance to meet them, %.0f yards", name, with, route.length))
   end
-  if obs.tick - f.since > MOST or f.there then return false end
+  if obs.tick - f.since > MOST then return false end
+  -- "Stay at the door": every ten seconds, for as long as we are coming.
+  if type(f.told) ~= "number" or obs.tick < f.told or obs.tick - f.told >= 40 then
+    f.told = obs.tick
+    wb.tell(name, "atdoor")
+  end
+  if f.there then return false end
   if gap(obs, f) < NEAR and math.abs((obs.z or f.z) - f.z) < 12 then
     f.there = true
     say(obs, "at the entrance: waiting here for " .. name)
     return false
   end
   go(f)
+  return true
+end
+
+-- The one coming back: in by the door alone it stands there till the leader is
+-- in sight, and does not walk toward us. (01:33: the priest in at the door
+-- again, on its way to the same rogue, the four still 600 yards off.) Held
+-- by the leader's word only, ninety seconds after the last: a long fight on
+-- its way. What bites is fought before this is asked. True: stand.
+function M.heard(peer, text, leader)
+  if text ~= "atdoor" then return false end
+  if peer == leader then memory.door_wait = memory.now or 0 end
+  return true
+end
+
+function M.hold(obs, here, leader, go, say)
+  local at, e = memory.door_wait, memory.came_in
+  if type(at) ~= "number" or obs.time < at or obs.time - at > HELD then memory.door_wait = nil return false end
+  if not here or obs.map ~= here.map or type(e) ~= "table" or e.map ~= obs.map or type(e.x) ~= "number" or type(e.y) ~= "number" or type(e.z) ~= "number" then return false end
+  if leader and (leader.distance or 999) < SEEN then memory.door_wait = nil return false end
+  if gap(obs, e) > SHORT then return false end   -- well on its way: by the leader's own coming
+  if memory.door_said ~= at and (type(memory.door_said) ~= "number" or at - memory.door_said > HELD) then
+    say(obs, "alone at the entrance: waiting here, the others are coming")
+  end
+  memory.door_said = at
+  if gap(obs, e) > 8 then go(e) elseif obs.moving then wb.stop() end
   return true
 end
 
