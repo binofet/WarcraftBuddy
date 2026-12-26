@@ -208,7 +208,7 @@ expect(has("; nearest other Defias Inmate "), "a failed Sap says the nearest oth
 ROGUE, APART = { x = 22, y = 32 }, { guid = "F130000600000031", entry = 1790, name = "Defias Prisoner", hostile = true, dead = false, is_player = false,
                                     health = 1500, max_health = 1500, x = 20, y = 18, z = 0, level = 24, unit_flags = 0, moving = false, power_type = 1, max_power = 0, power = 0 }
 prepull(30, true)
-expect(not sap_said() and has("no sap: ") and has("on the way to"), "another of them on the rogue's way in: no Sap", table.concat(said, " | "))
+expect(not sap_said() and has("no sap: ") and has("would see the rogue on the way to"), "another of them on the rogue's way in: no Sap", table.concat(said, " | "))
 APART = nil
 -- 9. One above the rogue's level: no Sap.
 ROGUE, LEVEL = { x = -4, y = 0, level = 23 }, 24
@@ -288,8 +288,8 @@ local function rogue_tick(tick, facing, phase, mob_on, try)
   return o
 end
 rogue_tick(60000, math.pi, "sap")
-expect(has("sap: round behind") and moved and moved.x and math.abs(moved.x - 20) < 1 and math.abs(math.abs(moved.y) - 9) < 1,
-       "before its face: round by its side", table.concat(said, " | ") .. " | moved " .. tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
+expect(has("sap: round behind") and moved and moved.x and math.abs(moved.x - 20) < 1 and math.abs(moved.y) >= 9,
+       "before its face: round by its side, beyond its sight", table.concat(said, " | ") .. " | moved " .. tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
 rogue_tick(60000, 0, "sap")
 expect(moved and moved.x and math.abs(moved.x - 16.5) < 1 and math.abs(moved.y) < 1, "behind one that faces away: to the spot behind it",
        tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
@@ -301,19 +301,23 @@ rogue_tick(60000, math.pi, "sap")
 expect(not has("sap: round behind") and not (moved and moved.x and math.abs(math.abs(moved.y or 0) - 9) < 1), "8 yards off, facing us: no walk round",
        table.concat(said, " | ") .. " | moved " .. tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
 MOB_AT = 20
-rogue_tick(60020, math.pi, "sap", nil, { guid = MOBG, tick = 60000, round = 20 })
-expect(not (moved and moved.x and math.abs(math.abs(moved.y or 0) - 9) < 1), "after five seconds of walking round: no more of it",
-       tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
+-- 14b. The way once made is walked to its end, however long it takes: five
+--      seconds of it, then straight at its face, was how Paxbel was seen
+--      three times of three (Stratholme, 2026-12-26 05:56 to 06:07).
+rogue_tick(60040, math.pi, "sap", nil, { guid = MOBG, tick = 60039, round = 20, way = { { x = 20, y = -10.5, z = 0 }, { x = 23.5, y = 0, z = 0 } }, leg = 1 })
+expect(moved and moved.x == 20 and moved.y == -10.5, "ten seconds on the way round: on along it", tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
+rogue_tick(60040, math.pi, "sap", nil, { guid = MOBG, tick = 60039, round = 20 })
+expect(moved and moved.x and math.abs(moved.y) >= 9, "what an older script left there: the way is made", tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
 rogue_tick(60008, 0, "fight", RG, { guid = MOBG, tick = 60000, round = 3 })
 expect(has("sap failed: back to the tank") and moved and moved.guid == ME, "a failed Sap: the rogue back to the tank at once",
        table.concat(said, " | ") .. " | " .. tostring(moved and moved.guid))
 -- 15. Another of them by the spot behind the target, facing it: no Sap (dga
 --     Gnomeregan 04:05-04:32: six of seven failed "rogue seen by" a packmate).
 ROGUE, APART = { x = 19, y = 40 }, { guid = "F130000600000032", entry = 1791, name = "Defias Watcher", hostile = true, dead = false, is_player = false,
-                                    health = 1500, max_health = 1500, x = 13, y = 2.5, z = 0, level = 24, unit_flags = 0, moving = false, power_type = 1,
+                                    health = 1500, max_health = 1500, x = 13, y = 2.5, z = 0, level = 25, unit_flags = 0, moving = false, power_type = 1,
                                     max_power = 0, power = 0, facing = 0 }
 prepull(30, true)
-expect(not sap_said() and has("facing it"), "one of them by the spot behind it, facing it: no Sap, said", table.concat(said, " | "))
+expect(not sap_said() and has("would see the rogue"), "one of them by the spot behind it, facing it: no Sap, said", table.concat(said, " | "))
 -- Facing away from it: the Sap.
 APART.facing = math.pi
 prepull(30, true)
@@ -323,7 +327,7 @@ expect(sap_said(), "the same one facing away: the Sap", table.concat(said, " | "
 APART.facing = 0
 SLEEPER = APART.guid
 prepull(30, true)
-expect(not sap_said() and has("facing it"), "the facing one is the sheep's mark: still no Sap", tostring(memory.sleeper) .. " | " .. table.concat(said, " | "))
+expect(not sap_said() and has("would see the rogue"), "the facing one is the sheep's mark: still no Sap", tostring(memory.sleeper) .. " | " .. table.concat(said, " | "))
 SLEEPER = nil
 ROGUE, APART = nil, nil
 -- 16. A pack of six or more: no Sap (dgh Gnomeregan 21:49: a pack of eleven,
