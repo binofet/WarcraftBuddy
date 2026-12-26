@@ -132,6 +132,8 @@ check "the camera is told of a plant ahead of time, and it is taken back" "$here
 check "fishing: lesson, pole, a place at the water, the bite; the weapon back for a fight" "$here/fishing.lua"
 check "artisan: its own purse floor and experience allowance, kept over a restart" "$here/artisan_purse.lua"
 check "skinning: the rank we know is the one pressed, no answer is no hide" "$here/skinning.lua"
+check "mining: a vein in sight, then where the next grows; what is left alone; the camera; the ore for the auction house" "$here/mine.lua"
+check "the auction house: who sells there now and then fetches the money and what came back" "$here/market_post.lua"
 check "trades: \"trade alchemist\" learns Herbalism and Alchemy, no skinning; kept over a restart" "$here/trades_alchemist.lua"
 check "trades: a path set by hand goes far for its first lesson; what holds it back is said once" "$here/trades_far.lua"
 check "supply: price list, order, parcel with a charge, payment, and what is refused" "$here/supply.lua"
