@@ -3332,6 +3332,19 @@ local function take_him(obs, s)
     end
     return false
   end
+  -- But a careful one is a long fight: begun at 61% of the healers' mana the tanks fell from its fourth
+  -- minute on (25 Dec 19:05). Three minutes at most from our coming to his door, and they drink.
+  if s.careful and mana < 85 and obs.tick - memory.at_him < 720 then
+    if not memory.mana_said or obs.tick < memory.mana_said or obs.tick - memory.mana_said > 120 then
+      memory.mana_said = obs.tick
+      say(obs, string.format("at %s's door: healers' mana %.0f%%, they drink first", s.name, mana))
+    end
+    if obs.in_combat then return false end      -- a whelp at us: it is seen to as ever, and he waits
+    if memory.phase ~= "ready" then set_phase(obs, "ready") end
+    stand(obs)
+    if not camp.consume(obs, true) then combat.upkeep(obs) end
+    return true
+  end
   if passing(obs, s) then return false end
   -- Every tank's line, and no pull while one lacks Fortitude, Kings or the Mark (five minutes at
   -- most): the first pull with that rule went by this way and logged none (24 Dec 18:41).
@@ -5093,6 +5106,10 @@ local function quieten(obs, foes, entry)
   if not near(obs, place, 6) then go(obs, { x = place.x, y = place.y, z = l.z or obs.z }) return true end
   if obs.moving then stand(obs) return true end
   for _, o in ipairs(obs.objects or {}) do
+    if o.entry == entry and o.x and near(o, place, 5) and not o.ready ~= (memory.quiet_off and true or false) then
+      if o.ready then wb.log(string.format("DEVICE at %.0f %.0f on again after %.0f s", o.x, o.y, (obs.tick - memory.quiet_off) / 4)) memory.quiet_off = nil
+      else memory.quiet_off = obs.tick wb.log(string.format("DEVICE at %.0f %.0f is off", o.x, o.y)) end
+    end
     if o.entry == entry and o.ready and o.x and near(o, place, 5) then
       memory.devices = memory.devices or {}
       local t = memory.devices[o.guid] or { n = 0, at = -99 }
@@ -5121,7 +5138,7 @@ local function disarm(obs, foes)
   local on = marching(obs, {}) ~= nil
   -- At him too: three of them reach where he is fought.
   for _, s in ipairs(here.stops) do
-    on = on or s.device and s.march and (obs.z or 0) > s.march.z + 5 and near(obs, s, s.march.near) and not (memory.run and memory.run.down and memory.run.down[s.boss])
+    on = on or s.device and s.march and (obs.z or 0) > s.march.z + 5 and (near(obs, s, s.march.near) or s.stand and near(obs, s.stand, 45)) and not (memory.run and memory.run.down and memory.run.down[s.boss])
   end
   local before = false
   if not on and l and l.phase ~= "fight" and l.phase ~= "pull" then

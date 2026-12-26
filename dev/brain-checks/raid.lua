@@ -1589,6 +1589,15 @@ do
     for tick = 435, 438 do off = off + 6 memory.now = tick / 4 end
     expect(waits ~= "pull", "not while another boss comes by", waits)
     off, memory.no_take, memory.at_him = 86, nil, 200
+    -- Nor with the healers at half their mana, three minutes at most.
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 50 0 0 g%d 90", b.wait.x, b.wait.y, i)) end
+    decide(look(439, 1, at))
+    expect(memory.phase ~= "pull", "not at half the healers' mana", memory.phase)
+    memory.no_take, memory.at_him = nil, 439 - 721
+    decide(look(439, 1, at))
+    expect(memory.phase == "pull", "three minutes waited, he is taken all the same", memory.phase)
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", b.wait.x, b.wait.y, i)) end
+    memory.phase, memory.pulling, memory.pulled_boss, memory.no_take, memory.at_him = "ready", nil, nil, nil, 200
     did = {}
     decide(look(439, 1, at))
     local begun = memory.phase
