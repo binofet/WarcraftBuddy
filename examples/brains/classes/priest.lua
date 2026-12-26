@@ -102,7 +102,14 @@ function M.support(c)
   if part < 0.65 + extra then
     -- Under creatures, Flash Heal for the dying only: it heals least for its
     -- mana. Under players, quick heals first, as before.
+    -- Five hurt together: one heal for all where that mends more for the mana.
+    -- Not with one nearly dead (three seconds are too long), nor with a player
+    -- on whoever is worst (quick heals then, as below). (29 dungeon
+    -- recordings, 24 and 25 Dec, heals begun with the worst hurt between 35% and
+    -- 65%: it would have mended more for its mana at 234 of 464 for our priests
+    -- of 61, at 46 of 219 for those in their 30s; it was pressed at none.)
     return c.cast("Penance", who, { still = true })
+        or (danger >= 0.35 and (pve or foes == 0) and c.group_heal("Prayer of Healing", MENDS))
         or ((not pve or part < 0.4) and c.cast("Flash Heal", who))
         or renew(c, who)
         or c.thrifty(MENDS, who)
