@@ -112,8 +112,8 @@ end
 
 -- Near enough to go and open it: thirty yards; a boss of the run as far as we
 -- see it, until we have tried once. (Archmage Arugal, dg4h, 2026-12-26
--- 13:13:27: he jumps about his room and fell 42 yards from the tank, and all
--- five walked out past him; a filmed run without his body opened.)
+-- 13:13:27: he teleports between places up to 34 yards apart in his room, and
+-- his body lay at another than the one we fought at.)
 local function in_reach(unit)
   return unit.distance < 30 or M.boss(unit) and not (memory.looted and memory.looted[unit.guid])
 end
