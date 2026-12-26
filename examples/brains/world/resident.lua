@@ -334,7 +334,7 @@ local function town(obs)
     end
     if why then
       wb.log(string.format("resident: %s %s: a home there instead", s.inn.name, why))
-      s.inn, s.home_done, s.bound = nil, nil, nil
+      s.inn, s.home_done, s.bound, s.arrived = nil, nil, nil, nil      -- arrived: else no look round for quests there
       keep_inn(nil)
       if rally then rally.about = nil end
     end

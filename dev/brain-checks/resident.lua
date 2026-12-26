@@ -1501,11 +1501,13 @@ do
     ground = {}
     local function lives(level, came, new)
       put("kept", function() return { resident = { converted = came and { at = 1 } or nil } } end)
-      memory = { resident = { set_out = true, inn_checked = 4, home_done = true, bound = true,
+      memory = { resident = { set_out = true, inn_checked = 4, home_done = true, bound = true, arrived = 5,
                               inn = not new and { entry = 2352, map = 0, x = SOUTH.x, y = SOUTH.y, z = SOUTH.z, name = "Innkeeper Anderson" } or nil } }
       live(3, -1081, -398, function(o) o.map, o.level, o.race = 0, level, 1 end)
       return memory.resident.inn and memory.resident.inn.entry
     end
+    lives(49, true)
+    expect(memory.resident.arrived == nil and not memory.resident.home_done, "and the new town is looked round on arrival", tostring(memory.resident.arrived))
     got = { lives(49, true), lives(49, false), lives(35, true), lives(49, true, true), lives(35, true, true) }
     expect(got[1] == 7744, "came later, 49, in Southshore: not a quest there, so Aerie Peak", tostring(got[1]))
     expect(got[2] == 2352, "one of the first residents stays, whatever its level", tostring(got[2]))
