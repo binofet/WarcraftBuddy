@@ -57,7 +57,7 @@ local function tick()
   end
   local o = { tick = W.t, time = W.t / 4, guid = "ME", map = 0, x = W.x, y = 0, z = 0, health = math.max(W.hp, 0), max_health = 100, dead = W.dead or false, ghost = W.ghost or false,
               in_combat = W.combat or false, moving = W.go ~= nil, free_slots = W.room or 9, units = W.units, party = {}, items = W.gear, errands = W.errands }
-  if W.body then o.corpse = { x = W.body, y = 0, z = 0, distance = math.abs(W.x - W.body), wait = W.wait, same_map = true } end
+  if W.body and not W.unknown then o.corpse = { x = W.body, y = 0, z = 0, distance = math.abs(W.x - W.body), wait = W.wait, same_map = not W.elsewhere } end
   local ours = ground.on() and ground.step(o)
   if not ours and W.combat then W.fights = W.fights + 1 end
   return ours, o
@@ -147,4 +147,18 @@ expect(W.kept.other == 1, "what others keep is left alone")
 expect(not ground.start(WAY), "one way at a time")
 ground.stop("called back")
 expect(run(50) and ground.last().why == "called back" and not ground.last().done, "stopped by the caller")
+-- A ghost and no body known: said once, the tick the caller's, on again once it is shown.
+start({ unknown = true })
+ground.start(WAY)
+run(3000)
+local n = 0
+for _, l in ipairs(W.said) do if string.find(l, "no body known", 1, true) then n = n + 1 end end
+expect(W.ghost and ground.on() and n == 1 and ground.step({ tick = 1e6, time = 2.5e5, map = 0, x = W.x, y = 0, z = 0, health = 1, ghost = true, dead = true, items = W.gear }) == false,
+       "a ghost and no body known: said once, the tick is the caller's", n .. " " .. table.concat(W.said, " | "))
+W.unknown = nil
+expect(run(12000) and ground.last().done and off() == 0, "the body shown: on again, to the end", table.concat(W.said, " | "))
+start({ elsewhere = true })
+ground.start(WAY)
+expect(run(3000) and ground.last().why == "our body is on another map" and ground.last().dead, "the body on another map: ended, dead, and said", table.concat(W.said, " | "))
+
 if bad > 0 then error("failed: " .. bad) end
