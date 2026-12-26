@@ -133,7 +133,7 @@ expect(not told_has("degdan: release"), "inside, dead 50 yards off: the raise's 
 scene({ healer = true, who = "Degmir", map = IN, off = 457, ticks = 300 })
 n = 0
 for _, t in ipairs(told) do if t == "degdan: release" then n = n + 1 end end
-expect(n == 1 and has("degdan dead 457 yards off for a minute, too far to come to: told to release"), "inside, dead 457 yards off for a minute: told to release, once",
+expect(n == 1 and has("degdan dead 457 yards off for a minute, where it lies is not known: told to release"), "inside, dead 457 yards off for a minute: told to release, once",
        n .. " | " .. table.concat(said, " | "))
 scene({ healer = true, who = "Degmir", map = IN, off = 457, ticks = 200 })
 expect(not told_has("degdan: release"), "inside, under a minute of it: no word", table.concat(told, " | "))

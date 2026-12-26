@@ -1,0 +1,83 @@
+-- One of ours dead farther off than the raise looks (dungeon/far_body.lua;
+-- Ouldan, the Slave Pens, 2026-12-26 14:01:07 and 14:08:22).
+local inc, bad = {}, 0
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, told, went = {}, {}, {}
+local none = function() end
+local function has(t, list) for _, s in ipairs(list or said) do if string.find(s, t, 1, true) then return s end end end
+local MAP = include("instances").instances.smarm.map
+local TANK, HEAL = "000000000000015B", "000000000000015C"
+-- The tank dead at x = opt.off, we at 0. who: Degmir (the healer) or Degbel; foe: where one stands; speed: yards a tick.
+local function scene(opt)
+  said, told, went = {}, {}, {}
+  for k in pairs(inc) do inc[k] = nil end
+  local x, healer = 0, opt.who ~= "Degbel"
+  local to
+  wb = setmetatable({ name = opt.who or "Degmir", log = function(s) said[#said + 1] = s end,
+    tell = function(peer, text) told[#told + 1] = peer .. ": " .. text end,
+    move_to = function(tx) went[#went + 1] = tx to = tx return true end, approach = function(g) went[#went + 1] = g return true end, stop = function() to = nil end,
+    path = function(tx, ty, tz) return { length = math.abs(tx - x), partial = opt.partial or false, points = { { tx, ty, tz } } } end,
+    spellbook = function() return {} end, spell_count = function() return 5 end, services = function() return {} end, sellers = function() return {} end,
+    spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end, cooldown = function() return 0 end, combo_points = function() return 0 end,
+    mounted = function() return false end, sight = function() return true end }, { __index = function() return none end })
+  memory = { shop = false }
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  local camp = include("camp")
+  local known = camp.known
+  camp.known = function(name) if name == "Resurrection" then return healer and 2006 or nil end return known(name) end
+  camp.press = function(_, name) told[#told + 1] = "pressed " .. tostring(name) return true end
+  on_input("instance smarm")
+  memory.woke, memory.on_map, memory.arrived = "used", MAP, 0
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+  for k, v in pairs(opt.mem or {}) do memory[k] = v end
+  for tick = 1, opt.ticks or 300 do
+    if to and opt.speed then x = to > x and math.min(to, x + opt.speed) or math.max(to, x - opt.speed) end
+    memory.now = tick / 4
+    memory.heard = memory.heard or {}
+    memory.heard["degdan"] = { time = tick / 4, map = MAP, role = "tank", dead = true, z = 0 }
+    if not healer then memory.heard["degmir"] = { time = tick / 4, map = MAP, role = "healer", z = 0 } if opt.word and tick % 40 == 1 then on_message("degmir", "tobody") end end
+    local d = math.abs(opt.off - x)
+    local o = { tick = tick, time = tick / 4, guid = healer and HEAL or "000000000000015D", map = MAP, x = x, y = 0, z = 0, facing = 0, health = 883, max_health = 883,
+                power = opt.power or 900, max_power = 900, power_type = healer and 0 or 3, level = 32, class = healer and 5 or 4, money = 1000, free_slots = 20, items = {}, units = {},
+                objects = {}, errands = {}, presses = {}, auras = {}, in_combat = opt.fight or false, moving = opt.speed ~= nil and to ~= nil and to ~= x, move_remaining = 0,
+                dead = false, ghost = false,
+                party = { { name = "Degdan", guid = TANK, online = true, in_view = d < 60, health = 0, max_health = 1249, power = 0, max_power = 100, power_type = 1,
+                            dead = true, distance = d, x = opt.off, y = 0, z = d < 60 and 0 or nil, level = 32 } } }
+    if not healer then o.party[2] = { name = "Degmir", guid = HEAL, online = true, in_view = true, health = 883, max_health = 883, power = 900, max_power = 900, power_type = 0,
+                                      dead = false, distance = 30, x = 30, y = 0, z = 0, level = 32 } end
+    if opt.foe and math.abs(opt.foe - x) < 100 then
+      o.units[1] = { guid = "f130001000000001", entry = 4286, name = "Scarlet Soldier", hostile = true, dead = false, is_player = false, health = 3000, max_health = 3000, level = 32,
+                     distance = math.abs(opt.foe - x), x = opt.foe, y = opt.side or 0, z = 0, unit_flags = 0, facing = 0, reach = 1.5 }
+    end
+    decide(o)
+  end
+  return x
+end
+for _, off in ipairs({ 69, 121, 457 }) do
+  local x = scene({ off = off, speed = 1.75, ticks = 400 })
+  expect(has("to Degdan's body, " .. off .. " yards off: the way is safe") and off - x <= 60 and not has("degdan: release", told),
+         off .. " yards off, nobody by the way: the healer goes, no word to release", x .. " " .. table.concat(said, " | "))
+end
+expect(has("tobody", told), "and the others are told", table.concat(told, " | "))
+local x = scene({ off = 121, speed = 1.75, foe = 80 })
+expect(x < 1 and has("degdan dead 121 yards off for a minute, Scarlet Soldier stands by the way, 80 yards from us: told to release") and has("degdan: release", told),
+       "one stands on the way: not gone, told to release after a minute, and why", x .. " " .. table.concat(said, " | "))
+x = scene({ off = 121, speed = 1.75, foe = 80, side = 40 })
+expect(x > 50 and not has("degdan: release", told), "one stands forty yards beside it: gone", x .. " " .. table.concat(said, " | "))
+x = scene({ off = 300, speed = 1.75, foe = 200, ticks = 500 })
+expect(x > 90 and x < 180 and has("Scarlet Soldier stands by the way"), "one comes into view on the way: no farther, told to release", x .. " " .. table.concat(said, " | "))
+x = scene({ off = 121, speed = 1.75, partial = true })
+expect(x < 1 and has("no way there on foot: told to release"), "no way there: told so", x .. " " .. table.concat(said, " | "))
+scene({ off = 121 })
+expect(has("we came no nearer: told to release"), "going and not getting there, a minute: told to release", table.concat(said, " | "))
+x = scene({ off = 121, speed = 1.75, fight = true, ticks = 100 })
+expect(not has("safe as far"), "in a fight: not now", table.concat(said, " | "))
+scene({ who = "Degbel", off = 121, word = true, ticks = 60 })
+expect(has(HEAL, went), "the healer goes: we with it", table.concat(went, " "))
+scene({ off = 121, speed = 1.75, mem = { far_body = 3, to_far_body = "x", apart = { degdan = { since = 1, least = "x" } } } })
+expect(has("the way is safe"), "memory of another shape: no error", table.concat(said, " | "))
+if bad > 0 then error("failed: " .. bad) end

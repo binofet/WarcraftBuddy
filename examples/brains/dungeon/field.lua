@@ -687,6 +687,7 @@ function M.others(obs, foes)
   for _, u in ipairs(obs.units or {}) do if u.hostile and not u.is_player and living(u) and not ours[u.guid] then out[#out + 1] = u end end
   return out
 end
+M.to_spare = to_spare
 -- `at` is outside the notice of all of them, and no nearer to it than `from`.
 function M.aside(obs, others, from, at)
   local spare = to_spare(obs, others, at)
