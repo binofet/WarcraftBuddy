@@ -89,6 +89,20 @@ expect(how == "there" and W.boards == 1 and up(W.z) and not W.wrong, "up: to the
 expect(has("lift: up by Thunder Bluff, east") and has("no way on foot") and has("up at the top of Thunder Bluff"), "said", table.concat(said, " / "))
 how = run(FOOT, 1500)
 expect(how == "there" and W.boards == 2 and not up(W.z) and not W.wrong, "and down again", how .. " " .. tostring(W.wrong))
+-- Two goals taking turns, one above and one below (Dungor, 25 Dec).
+setup(-1000, -100, 69.7)
+local TOP2 = { map = 1, x = -1120, y = 60, z = 141 }
+run(TOP, 1500) run(FOOT, 1500) run(TOP2, 1500)
+expect(W.boards == 3 and up(W.z), "up, down, up for another goal: ridden", W.boards)
+expect(run(FOOT, 1500) == "there" and W.boards == 4 and not up(W.z), "down once more: never refused", W.boards)
+how, n = run(TOP, 1500)
+expect(how == "stuck" and n < 40 and W.boards == 4 and has("not again for now"), "a third time up within half an hour: no, and said at once", how .. " " .. tostring(n))
+how = run({ map = 1, x = -1100, y = -150, z = 69.7 }, 900)
+expect(how == "there", "what is below is still gone to", how)
+W.t = W.t + 7300
+expect(run(TOP, 1500) == "there" and W.boards == 5, "half an hour on: up again", W.boards)
+memory.travel.lifts.ups = "odd"
+expect(pcall(run, FOOT, 1500) and pcall(run, TOP, 1500), "an odd value for it in memory: no fault")
 setup(-1000, -100, 69.7, { slow = true })
 expect(run(TOP, 1800) == "there" and W.boards == 1, "routes that answer a tick later: the same", said[#said])
 setup(-1000, -100, 69.7)

@@ -247,6 +247,14 @@ write(p, row)
 p.tick(1010)
 expect(len(p.asked) == 2 and p.asked[0][1] == 'long_drink' and p.asked[1][0] == 'Maga', 'three within a minute and a half: a long drink, and the drinker answers', p.asked)
 
+# The tank's health at a fight's end, in words that fit what a viewer sees on the bar; and which of them the tank is.
+for hp, want in ((0.99, 'the tank Tanka ended it all but unhurt'), (0.89, 'the tank Tanka ended it lightly hurt'), (0.6, 'the tank Tanka ended it bruised')):
+    p = party(); p.tick(1000)
+    write(p, 'Tanka: lua: DG 50.0 big pull: 5', 'Tanka: lua: DG 60.0 fight 7 size=1 of 5 plan=hold first=Deviate Viper healer=100%',
+          'Tanka: lua: DG 80.0 fight 7 over seconds=20.0 hp=%.2f most=5' % hp)
+    p.tick(1010); p.tick(1020)
+    expect(p.asked and want in p.asked[0][3][1]['content'], 'at %.2f: %s' % (hp, want), p.asked and p.asked[0][3][1]['content'])
+
 # 10b. A roll won, logged by all five, is one event; another opens and the winner answers.
 p = party(); p.tick(1000)
 write(p, *['%s: roll won: Heala need 87 on Staff of Tests' % n for n in NAMES])

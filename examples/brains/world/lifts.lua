@@ -25,6 +25,7 @@ local WAIT = 150            -- yards of walking a wait and a ride are worth
 local GAIN = 100            -- and so much shorter the way must be
 local STAND = 480           -- ticks at a landing with no lift to board: given up (its round is 120)
 local REST = 2400           -- that lift, or a goal it was ridden for three times, for ten minutes
+local OFTEN, SPAN = 2, 7200 -- rides up to one place that has no way on foot, and in how many ticks: no more than so many
 local LONG = 9600           -- ticks from the choice to the far landing
 
 local function flat(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
@@ -71,6 +72,24 @@ local function stands(t, z)
   return 0
 end
 
+-- Up twice in half an hour to a place only lifts reach: not a third time, for
+-- whatever goal. Dungor (29) rode up Thunder Bluff and down again nine times in
+-- 35 minutes for no experience: up there a quest with its work far off, looked
+-- for in vain; from the foot, bound for another town, it was near again (25
+-- Dec). Down is never refused.
+local function place_of(row) return string.match(row.at, "^[^,]+") end
+local function ups(obs, s, row, more)
+  local key = place_of(row)
+  if type(s.ups) ~= "table" then s.ups = {} end
+  local kept = {}
+  for _, t in ipairs(type(s.ups[key]) == "table" and s.ups[key] or {}) do
+    if type(t) == "number" and t <= obs.tick and obs.tick - t < SPAN then kept[#kept + 1] = t end
+  end
+  if more then kept[#kept + 1] = obs.tick end
+  s.ups[key] = kept[1] and kept or nil
+  return #kept
+end
+
 -- The way by a lift for this goal: the row and which end is ours; "planning"
 -- while the routes are worked out; nil for none.
 local function weigh(obs, s, place)
@@ -90,7 +109,7 @@ local function weigh(obs, s, place)
     table.sort(w.ends, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.i * 2 + (a.from == "top" and 1 or 0) < b.i * 2 + (b.from == "top" and 1 or 0) end)
     if #w.ends == 0 then w.done = true end
   end
-  if w.done then return nil end
+  if w.done then return w.often and "stuck" or nil end
   -- One question at a time; each is answered now or in a tick or two.
   w.asked = (w.asked or 0) + 1
   if w.asked > 40 then w.done = true return nil end
@@ -182,6 +201,7 @@ function M.to(obs, place, within, walk)
       wb.log(string.format("lift: %s of %s in %.0f s%s", r.to == "top" and "up at the top" or "down at the foot", row.at, (obs.tick - r.at) / 4,
         there and "" or string.format(", but at %.0f %.0f %.0f", obs.x, obs.y, obs.z)))
       s.ride, s.look = nil, nil
+      if r.to == "top" and r.only and there then ups(obs, s, row, true) end
       -- Three rides for one goal in ten minutes: up and down for nothing.
       local g = s.rides
       if type(g) ~= "table" or obs.tick < g.at or obs.tick - g.at > REST or flat(g.x, g.y, r.x, r.y) > 40 then g = { at = obs.tick, x = r.x, y = r.y, n = 0 } end
@@ -232,9 +252,18 @@ function M.to(obs, place, within, walk)
   if obs.in_combat then return nil end
   local e, length = weigh(obs, s, place)
   if e == "planning" then return "going" end
+  if e == "stuck" then return "stuck" end
   if not e then return nil end
   local row, foot = M.LIFTS[e.i], s.look.foot                -- (foot: the way on foot)
-  s.ride = { i = e.i, from = e.from, to = e.to, at = obs.tick, seen = obs.tick, x = place.x, y = place.y, z = place.z }
+  if e.to == "top" and foot.short and ups(obs, s, row) >= OFTEN then
+    if not (type(s.ups_said) == "number" and obs.tick >= s.ups_said and obs.tick - s.ups_said < SPAN) then
+      s.ups_said = obs.tick
+      wb.log(string.format("lift: up at %s twice in half an hour: not again for now", place_of(row)))
+    end
+    s.look.often = true
+    return "stuck"
+  end
+  s.ride = { only = foot.short and true or nil, i = e.i, from = e.from, to = e.to, at = obs.tick, seen = obs.tick, x = place.x, y = place.y, z = place.z }
   wb.log(string.format("lift: %s by %s to %.0f %.0f, %.0f yd to walk (%s)", e.to == "top" and "up" or "down", row.at, place.x, place.y, length,
     foot.short and "no way on foot" or string.format("%.0f on foot", foot.length)))
   return "going"
