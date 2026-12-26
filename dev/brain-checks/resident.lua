@@ -1243,6 +1243,24 @@ do
   memory.shown = shown
 end
 
+-- A new resident in Stormwind, before the server has told any innkeeper's name: Southshore all the same (Valdan, 26 Dec).
+do
+  local mem, kept, services, creature, named = memory, rawget(wb, "kept"), rawget(wb, "services"), rawget(wb, "creature"), rawget(wb, "creature_name")
+  local function first(anderson)
+    memory = {}
+    rawset(wb, "kept", function() return {} end)
+    rawset(wb, "creature", function() return nil end)
+    rawset(wb, "creature_name", function() return nil end)
+    rawset(wb, "services", function(flags) return flags == 0x10000 and { { entry = 6740, x = -8867, y = 673, z = 97, distance = 60 }, { entry = anderson, x = INN.x, y = INN.y, z = INN.z, distance = 8100 } } or {} end)
+    decide(at(950000, -8890, 616, {}))
+    return memory.resident and memory.resident.inn and memory.resident.inn.entry
+  end
+  local got, other = first(2352), first(1464)
+  expect(got == 2352 and other == 6740, "no name known yet: the residents' town by its number; without one, the inn near by", tostring(got) .. " " .. tostring(other))
+  memory = mem
+  rawset(wb, "kept", kept) rawset(wb, "services", services) rawset(wb, "creature", creature) rawset(wb, "creature_name", named)
+end
+
 -- Held as a half by another policy: include("resident") hands back the same four.
 expect(type(as_half) == "table" and as_half.decide == decide and as_half.on_input == on_input
        and as_half.on_invite == on_invite and as_half.on_message == on_message,

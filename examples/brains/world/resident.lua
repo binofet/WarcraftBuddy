@@ -136,8 +136,11 @@ local function ours(obs, faction, name)
   return true
 end
 
+-- The residents' own two are known by number as well: on a new resident's first ticks the server has
+-- not told any name yet, and Valdan took Stormwind for its town, where nothing is of its level (26 Dec).
+local KNOWN = { [2352] = "Innkeeper Anderson", [2388] = "Innkeeper Shay" }
 local function inn_name(entry)
-  return (wb.creature and wb.creature(entry) or {}).name or wb.creature_name(entry) or tostring(entry)
+  return (wb.creature and wb.creature(entry) or {}).name or wb.creature_name(entry) or KNOWN[entry] or tostring(entry)
 end
 
 -- The town: chosen once in a life, kept across restarts (wb.keep, k.resident.inn),
@@ -147,7 +150,7 @@ end
 -- A home chosen by an older rule is looked at once more: the enemy's, or another
 -- inn while a residents' town of ours is on the map, is given up, and with it
 -- the bind and homecoming, so the resident goes to the right one.
-local CHECK = 2
+local CHECK = 3
 
 local function residents_town(obs)
   local best
