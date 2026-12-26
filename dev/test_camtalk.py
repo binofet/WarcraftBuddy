@@ -97,7 +97,7 @@ s.go(60)
 expect(3 <= len(s.show.sent) <= 5, 'and one every twenty seconds or so', len(s.show.sent))
 user, rules = s.show.asked[0][1]['content'], s.show.asked[0][0]['content']
 expect('Razor Hill, in Durotar' in user and 'Crag Boar' in user and 'Totem' not in user, 'the place and who is near are told', user)
-of = lambda spark: s.slot.messages(spark, [], [])[0][1]['content']
+of = lambda spark: s.slot.mind.messages(spark, [], [])[0][1]['content']
 expect('2 done and 7 still to go' in of('quest') and 'Your purse' not in of('quest'), 'the errand is told when it is the subject, the purse is not', of('quest'))
 expect('Your purse' in of('purse') and 'still to go' not in of('purse') and 'Your purse' not in of('joke'), 'the purse likewise', of('purse'))
 kept, s.show.said = s.show.said, ['gold and more gold', 'my gold is gone', 'no gold today', 'a red boar']
