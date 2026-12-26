@@ -6,6 +6,7 @@
 --   local mount = include("mount")
 --   mount.put_by(obs)          -- copper kept back from other buying (errands.lua, purse)
 --   mount.step(obs, walk)      -- true while on the errand
+--   mount.nearly(obs)          -- on it and nearly there: asked before errands
 --
 -- The ride itself is class.lua's (mount_up): on any long run out of doors.
 -- Prices are the published ones (trainer_spell, item_template) until the
@@ -153,6 +154,16 @@ end
 function M.bound(obs)
   local s = memory.mount
   return type(s) == "table" and type(s.trip) == "table" and M.PLACES[obs.race or 0] or nil
+end
+
+-- On a trip and within a walk of its end: this before errands (life.lua). Class
+-- lessons do not ask what is put by, and a class trainer may stand beside ours:
+-- Dunzin, with 6 g and 40 yards to go, spent 3 g 51 s on six lessons in Sen'jin
+-- Village, and went without (25 Dec).
+local LAST = 1500
+function M.nearly(obs)
+  local place = M.bound(obs)
+  return place ~= nil and place.map == obs.map and (place.x - obs.x) ^ 2 + (place.y - obs.y) ^ 2 < LAST ^ 2
 end
 
 local function give_up(obs, s, why, rest)
