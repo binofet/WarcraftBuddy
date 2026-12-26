@@ -177,9 +177,9 @@ went = has("instead")
 expect(went and string.find(went, "Shadowfang", 1, true) and memory.instance == "sfk" and not has("waiting at the inn"),
        "inside Shadowfang Keep: that one, not the inn", went or table.concat(said, " | "))
 
--- 3. Level 45: nothing here suits; to the inn, said once.
+-- 3. Level 9: nothing here suits; to the inn, said once.
 moved_to = {}
-outside("Ragdan", 45, { move_to = function(x, y) moved_to[#moved_to + 1] = { x = x, y = y } return false, "no path: destination is too far for one route" end,
+outside("Ragdan", 9, { move_to = function(x, y) moved_to[#moved_to + 1] = { x = x, y = y } return false, "no path: destination is too far for one route" end,
                         services = function(flags) return flags == 0x10000 and { { entry = 6739, x = 500, y = 1600, z = 50, distance = 1260 } } or {} end }, 120)
 expect(count_said("waiting at the inn") == 1, "no instance for the level: the inn, said once", table.concat(said, " | "))
 expect(moved_to[#moved_to] and moved_to[#moved_to].x == 500, "walking to the inn", moved_to[#moved_to] and moved_to[#moved_to].x)

@@ -52,6 +52,12 @@ expect(gy and gy.map == 189 and gy.outside.map == 0 and not gy.outside.unchecked
 local sfk = data.instances.sfk
 expect(sfk and sfk.map == 33 and sfk.outside.map == 0 and #sfk.stops == 9 and sfk.stops[2].talk == 3849 and sfk.stops[2].opens == 18895,
        "Shadowfang Keep: map 33, Rethilgore, then Adamant opens the courtyard, eight bosses", sfk and #sfk.stops)
+-- Razorfen Downs: the gong before the boss it brings. Maraudon: eight bosses.
+local rfd, mara = data.instances.rfd, data.instances.mara
+expect(rfd and rfd.map == 129 and rfd.outside.map == 1 and not rfd.side and rfd.levels[1] == 35 and #rfd.stops == 5 and rfd.stops[1].click == 148917 and
+       rfd.stops[1].brings == rfd.stops[2].boss and rfd.stops[2].boss == 7355 and rfd.stops[5].boss == 7358, "Razorfen Downs: map 129, the gong, Tuten'kash, to Amnennar", rfd and #rfd.stops)
+expect(mara and mara.map == 349 and mara.outside.map == 1 and not mara.side and mara.levels[1] == 45 and #mara.stops == 8 and mara.stops[8].boss == 12201,
+       "Maraudon: map 349, by the orange side, Noxxion to Princess Theradras", mara and #mara.stops)
 -- The parties keep their instance until told: a reload mid-run must not
 -- send a group in Wailing Caverns or the Deadmines somewhere else.
 local by = {}
