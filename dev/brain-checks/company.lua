@@ -669,6 +669,7 @@ do
   over = { key = "dm", why = "three wipes", done = false, bosses = 2 }
   run(40)
   for i = 3, 5 do d = deeds(l[i]) d = d[#d] expect(l[i].used == 1 and l[i].map == 1 and d.kind == "march" and d.won == false and d.bosses == 2, l[i].name .. ": home by the stone, and lost is on record", l[i].used .. " " .. say(l[i])) end
+  expect(l[2].memory.life.crowded == true and not l[1].memory.life.crowded, "the dead one is sent to the spirit healer, not back to its body")
   expect(l[1].map == 0 and l[1].work and l[1].memory.company.run and l[2].map == 0, "the stone cooling, or dead: not home, not idle, not forgotten")
   local read = l[1].file.company.run
   expect(read.across and read.ended.why == "three wipes", "how it ended is kept over a restart")

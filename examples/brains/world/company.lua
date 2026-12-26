@@ -856,7 +856,14 @@ local function homeward(obs, c, w)
   if wb.home then map, x, y = wb.home() end
   if obs.map ~= w.meet.map and not (map == obs.map and x and flat({ x = x, y = y }, obs) < HOME) then
     local travel = include("travel")
-    if obs.dead or obs.ghost or obs.in_combat then return false end
+    -- Enough of it: up at the spirit healer (life.recover), by Sentinel Hill, and home from there, not by
+    -- the body among those who killed us. (Husdan's five fell to the same players at the mine three
+    -- times, 26 Dec, 09:38 to 10:02.)
+    if obs.dead or obs.ghost then
+      if type(memory.life) == "table" then memory.life.crowded = true end
+      return false
+    end
+    if obs.in_combat then return false end
     if travel.homing(obs) then return true end
     -- In the dungeon itself: put out first (stranded).
     if obs.map ~= w.at.map or obs.tick % 4 ~= 0 then return false end
