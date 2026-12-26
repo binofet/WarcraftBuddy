@@ -2142,6 +2142,8 @@ local function kill_order(obs, foes)
   for _, unit in ipairs(foes) do
     if unit.guid == memory.target and not unit.dead and not class.avoided(obs, unit.guid) then now = unit end
   end
+  local menders = include("menders")
+  for _, unit in ipairs(foes) do menders.see(unit) end
   -- One whose death takes the others along (last_blow.lua). Not where ours is
   -- beside us and that one is beyond the 25 yards of the rule below.
   local last, reason = include("last_blow").first(foes, now, here and here.last_blow)
@@ -2186,6 +2188,8 @@ local function kill_order(obs, foes)
         -- our ground each time and the head fell back).
         local hung = type(memory.hung_back) == "table" and memory.hung_back[unit.guid]
         if kind == "calls" and now_kind ~= "calls" and not hung and not back_again(unit) and now.health >= now.max_health * 0.5 then r = "it calls for help"
+        elseif menders.known(unit.entry) and not menders.known(now.entry) and now_kind ~= "calls" and not hung and not back_again(unit) and
+               now.health >= now.max_health * 0.5 then r = "it mends the others"
         -- Only one within 20 yards: further off it is the ranged members',
         -- and the rule below would hand the head straight back (dgh
         -- Gnomeregan 2026-12-24 19:13:25.9-19:13:26.9: a Holdout Technician
@@ -2211,6 +2215,7 @@ local function kill_order(obs, foes)
       local score = (1 - unit.health / math.max(unit.max_health, 1)) * 30 - unit.distance
       local kind = caller_kind(unit)
       if kind == "calls" then score = score + 80
+      elseif menders.known(unit.entry) then score = score + 60
       elseif kind == "flees" and unit.health < unit.max_health * 0.35 then score = score + 25 end
       if unit.power_type == 0 and unit.max_power > 0 then score = score + 12 end
       if unit.guid == memory.target then score = score + 15 end

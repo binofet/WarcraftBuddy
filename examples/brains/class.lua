@@ -1013,18 +1013,28 @@ function c.dot(name, unit)
   return true
 end
 
--- Stops an enemy's cast with the first of the named spells that can.
+-- Stops an enemy's cast with the first of the named spells that can. Each
+-- within its own reach: a cast that mends first; with one in the fight there
+-- that mends its fellows, no other creature's (menders.lua: the button is
+-- kept for its mends, not spent on its bolts); else the nearest.
 function c.interrupt(...)
-  local who
-  for _, unit in ipairs(obs.units) do
-    if unit.hostile and not unit.dead and unit.casting_spell and (unit.cast_remaining or 0) > 0.3 and
-       (not who or unit.distance < who.distance) then
-      who = unit
-    end
-  end
-  if not who then return false end
+  local menders = include("menders")
+  for _, unit in ipairs(obs.units) do menders.see(unit) end
   for _, name in ipairs({ ... }) do
-    if c.cast(name, who, { off_gcd = true }) then return true end
+    if c.ready(name) then
+      local reach = math.max(c.range(name) or 0, 5)
+      local mending, player, nearest
+      for _, unit in ipairs(obs.units) do
+        if unit.hostile and not unit.dead and unit.casting_spell and (unit.cast_remaining or 0) > 0.3 and unit.distance <= reach then
+          if menders.casting(unit) and (not mending or unit.distance < mending.distance) then mending = unit end
+          if unit.is_player and (not player or unit.distance < player.distance) then player = unit end
+          if not nearest or unit.distance < nearest.distance then nearest = unit end
+        end
+      end
+      local who = mending or nearest
+      if who and not mending and not who.is_player and menders.about(obs, reach, M.held) then who = player end
+      if who and c.cast(name, who, { off_gcd = true }) then return true end
+    end
   end
   return false
 end
