@@ -92,7 +92,11 @@ local rally = include("rally")
 -- A mage's "water yes" too: unheard, each asker waited twenty seconds and went to a vendor (25 Dec).
 function on_message(peer, text) if rally.heard(peer, text) or include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
 
+local lineage = include("lineage")
+lineage.every = 10                      -- minutes between writes of a life's record: there are 1,500 of us
+
 function decide(obs)
+  lineage.step(obs)                     -- The life's record (Tirion): counts only, changes nothing.
   memory.shown = obs                      -- for the "errands" input
   -- Emotes (Jaina's emotes.lua, #669; the owner asked for them): once a tick, before
   -- any return. It never takes the tick and does nothing without wb.emote.

@@ -67,7 +67,11 @@ for _, hub in ipairs(side.all_hubs) do
   if not hub.mainland then island_hubs[#island_hubs + 1] = hub end
 end
 
+local lineage = include("lineage")
+lineage.every = 10                            -- minutes between writes of a life's record: there are 1,500 of us
+
 function decide(obs)
+  lineage.step(obs)                           -- The life's record (Tirion): counts only, changes nothing.
   -- In a dungeon with four more (company.lua called them): the whole tick is the
   -- party's, unless an order holds us.
   if not memory.resting and chance.on() then memory.shown = obs chance.tick(obs) return end
