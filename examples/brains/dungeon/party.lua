@@ -5325,6 +5325,7 @@ local function clear(obs, foes, goal)
   -- A curse on one of ours outlives the one who laid it: apart until it is over.
   if obs.map == here.map and include("bane").apart(obs, go, say) then memory.waited = obs.tick return end
   if memory.fighting then
+    if type(memory.quiet) ~= "number" then memory.quiet = nil end   -- a table lay here for an hour (2026-12-25 21:36, a name used twice)
     if obs.in_combat and obs.time - (memory.quiet or obs.time) < 4 then
       memory.quiet = memory.quiet or obs.time
       return
