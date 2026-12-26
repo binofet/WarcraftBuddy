@@ -5201,6 +5201,7 @@ end
 
 local function clear(obs, foes, goal)
   field.track(obs)
+  include("rounds").track(obs, field.patrols)
   tally(obs)
   outside_note(obs)
   if new_instance(obs) then return end
@@ -5416,7 +5417,10 @@ local function clear(obs, foes, goal)
     -- us, they are the pack and the rest waits its turn. Until then one of
     -- them within 45 yards of the pack is waited on like one beside it.
     local lurks = false
-    if patrol or (memory.patrol_wait or 0) > 0 then
+    -- One whose round brings it back here, out of sight of the rule above:
+    -- waited for, and by the rule below taken by itself when it comes near.
+    local round = not patrol and include("rounds").wait(obs, pack, say)
+    if patrol or round or (memory.patrol_wait or 0) > 0 then
       local first, standers = nil, {}
       for _, list in ipairs({ pack, others }) do
         for _, u in ipairs(list) do
@@ -5447,7 +5451,7 @@ local function clear(obs, foes, goal)
           end
           pack, others = group, rest
           plan, anchor = field.plan(obs, pack, others)
-          patrol, through = nil, nil
+          patrol, through, round = nil, nil, false
         elseif field.gap(first, pack[1]) < 45 and #pack + #group >= 4 then
           patrol, lurks = patrol or first, true
         end
@@ -5457,6 +5461,11 @@ local function clear(obs, foes, goal)
         -- minutes in all at most", for a pull of two).
         if #pack + #group < 4 and (memory.patrol_wait or 0) >= 160 then patrol, through, lurks = nil, nil, false end
       end
+    end
+    if round and not patrol then
+      memory.waited = obs.tick
+      set_phase(obs, "ready")
+      return
     end
     if patrol and (memory.patrol_wait or 0) < 160 then
       memory.patrol_wait = (memory.patrol_wait or 0) + 1
