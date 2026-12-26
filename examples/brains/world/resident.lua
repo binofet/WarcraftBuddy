@@ -1023,7 +1023,7 @@ local function steps(obs)
   -- tick while a purchase is under way, even once it has walked us from the inn.
   if inn and (r.buying or (not away and apart(obs, inn) < 300)) then
     local keep = put_by(obs)
-    r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2 }, function(o, place, within)
+    r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2, gear = function(entry) return gear_gain(obs, entry) end }, function(o, place, within)
       local st = travel.to(o, place, within)
       if st == "planning" then return "going" end
       return (st == "there" or st == "going") and st or "stuck"
@@ -1040,7 +1040,7 @@ local function steps(obs)
     local wares
     r.selling = market.stand(obs, { keep = put_by(obs), food = errands.provision,
       junk = function(item) wares = wares or quest.keep(obs) return errands.junk(obs, item, wares) end,
-      better = function(entry) return errands.betters(obs, entry) ~= nil end }, function(o, place, within)
+      better = function(entry) return errands.betters(obs, entry, true) ~= nil end }, function(o, place, within)
       local st = travel.to(o, place, within)
       if st == "planning" then return "going" end
       return (st == "there" or st == "going") and st or "stuck"
