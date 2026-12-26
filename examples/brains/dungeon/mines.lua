@@ -11,6 +11,9 @@
 -- the place. Where it was is kept while it is out of sight.
 local M = { free = false }      -- free: the step off one, never held
 
+-- A cloud on the ground (field.clouds) is minded the same way, from the
+-- moment it is laid. (Broggok's, 2026-12-26 01:35.)
+
 -- A bomb thrown (an object) bursts after five seconds, and its object stays
 -- in the lists after that: eight seconds. A mine laid is not armed for ten:
 -- until six there is time to be over it. The first evening of this rule cost
@@ -28,14 +31,16 @@ end
 
 function M.note(obs, here)
   local s, nf = store(), here and type(here.not_foes) == "table" and here.not_foes or {}
-  local function mark(u, bomb)
+  local function mark(u, bomb, cloud)
     local m = s[u.guid]
     if type(m) ~= "table" or type(m.first) ~= "number" or obs.time < m.first then m = { first = obs.time } s[u.guid] = m end
     m.x, m.y, m.seen, m.map, m.name, m.bomb = u.x, u.y, obs.time, obs.map, u.name, bomb
+    m.cloud = cloud
   end
   for _, u in ipairs(obs.units or {}) do
     if nf[u.entry] and u.hostile and not u.dead and type(u.x) == "number" then mark(u) end
   end
+  for _, u in ipairs(include("field").clouds(obs)) do mark(u, nil, true) end
   for _, g in ipairs(obs.objects or {}) do
     if g.type == 6 and type(g.x) == "number" and not string.find(g.name or "", "Trap", 1, true) then mark(g, true) end
   end
@@ -53,6 +58,7 @@ end
 local function minds(m, now)
   local age = now - m.first
   if m.bomb then return age < BOMB and BOMB - age or nil end
+  if m.cloud then return age < LIES and LIES - age or nil end   -- it hurts from the first second
   return age >= ARMS and age < LIES and LIES - age or nil
 end
 

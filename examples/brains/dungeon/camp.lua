@@ -142,6 +142,8 @@ local function stock(obs, aura)
   return n, one
 end
 
+function M.drink(item) return restores(item, 85) end   -- it restores mana, sitting
+
 -- Water from the party's mage, by trade (Joel: "Mages should make water for
 -- themselves and other casters in their party"). A mage cannot see the
 -- others' bags, so the one without water asks; the mage agrees to a party
@@ -271,6 +273,7 @@ function M.hand(obs)
     for _, d in ipairs(M.MANA_POTIONS) do if d[2] == i.entry then h.potions = true end end
   end
   -- Ours to take: we put nothing, and accept once they have.
+  if include("share").make_room(obs, t, h) then return true end
   if t.they_accepted then h.they = true end
   if t.they_accepted and not t.we_accepted and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
   return true

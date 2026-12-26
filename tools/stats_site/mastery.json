@@ -13,6 +13,10 @@
   {
    "dungeon": "Scarlet Monastery: Armory",
    "levels": "32-42"
+  },
+  {
+   "dungeon": "Stratholme",
+   "note": "the main gate; the service gate counts by itself"
   }
  ],
  "seen": [
@@ -22,6 +26,14 @@
    "ended": "2026-12-23 04:24:28",
    "boss": "Cookie",
    "how": "his Stirring Rod was rolled for at 04:21:22; he had no stop in the row yet, so no line names the kill"
+  },
+  {
+   "dungeon": "Stratholme",
+   "group": "raid",
+   "leader": "Hoxdan",
+   "ended": "2026-12-26 00:57:45",
+   "boss": "Grand Crusader Dathrohan",
+   "how": "he died as Balnazzar at 00:38, a name the party did not know yet; Star of Mystaria and Wyrmtongue Shoulders were rolled for at 00:38:18"
   }
  ]
 }

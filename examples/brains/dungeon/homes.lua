@@ -1,0 +1,58 @@
+-- Before a party leaves by the hearthstone: whether all five stones lead to
+-- one place. (Hoxdan's five after Stratholme, 2026-12-26 00:58: one landed in
+-- Northshire, one in Shadowglen; never bound anywhere since they were born.)
+-- Each says its home to the others while about to leave. Homes apart and the
+-- way to the exit whole: on foot. Else the stone, as before.
+local M = {}
+
+local WAIT = 40       -- ticks for the others to say theirs
+local SAY = 12        -- ticks between two sayings
+local FRESH = 120     -- seconds a saying is good for
+local ONE = 300       -- yards: one place
+local LONG = 2400     -- ticks an answer stands
+
+local function place(h) return type(h) == "table" and type(h.map) == "number" and type(h.x) == "number" and type(h.y) == "number" end
+
+-- "home <map> <x> <y>" from one of the five.
+function M.heard(name, map, x, y, now)
+  local h = { map = tonumber(map), x = tonumber(x), y = tonumber(y), time = now or 0 }
+  if not place(h) then return end
+  if type(memory.homes_heard) ~= "table" then memory.homes_heard = {} end
+  memory.homes_heard[string.lower(name)] = h
+end
+
+-- "wait", "walk" or "stone". `party`: the five names; `exit`: the door out.
+function M.way(obs, party, me, exit, now, say)
+  if not rawget(wb, "home") then return "stone" end
+  local map, x, y = wb.home()
+  local mine = { map = map, x = x, y = y }
+  if not place(mine) then return "stone" end
+  local s = memory.homes
+  if type(s) ~= "table" or type(s.at) ~= "number" or obs.tick < s.at or obs.tick - s.at > LONG then s = { at = obs.tick } memory.homes = s end
+  if s.way then return s.way end
+  if type(s.told) ~= "number" or obs.tick - s.told >= SAY then
+    s.told = obs.tick
+    for _, n in ipairs(party) do if n ~= me then wb.tell(n, string.format("home %d %.0f %.0f", map, x, y)) end end
+  end
+  local all, apart = true, nil
+  local heard = type(memory.homes_heard) == "table" and memory.homes_heard or {}
+  for _, n in ipairs(party) do
+    if n ~= me then
+      local h = heard[n]
+      if not place(h) or type(h.time) ~= "number" or now - h.time > FRESH or now < h.time then all = false
+      elseif h.map ~= map or (h.x - x) ^ 2 + (h.y - y) ^ 2 > ONE * ONE then apart = apart or { n = n, h = h } end
+    end
+  end
+  if not apart then
+    if not all and obs.tick - s.at < WAIT then return "wait" end
+    s.way = "stone"
+    return s.way
+  end
+  local route = rawget(wb, "path") and exit and wb.path(exit.x, exit.y, exit.z)
+  s.way = type(route) == "table" and not route.partial and "walk" or "stone"
+  say(obs, string.format("the hearthstones lead apart: ours to %.0f %.0f on map %d, %s's to %.0f %.0f on map %d; %s", x, y, map, apart.n, apart.h.x, apart.h.y, apart.h.map,
+                         s.way == "walk" and "to the exit on foot" or "and no whole way to the exit: by the stone all the same"))
+  return s.way
+end
+
+return M

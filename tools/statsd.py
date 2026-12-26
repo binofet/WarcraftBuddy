@@ -147,6 +147,29 @@ def load_instances(paths):
     return out
 
 
+def felled(r, hand):
+    """The names of the bosses a run killed: those its log names, and those the hand-kept file has under `seen` for the
+    run of that dungeon, group and (where several of a group run at once) leader that ended at that second."""
+    out = {n.split(' (seen by')[0] for _, n in r['bosses']}
+    for s in (hand or {}).get('seen', []):
+        if (s['dungeon'], s['group']) == (r['instance'], r['grp']) and s.get('leader', r.get('leader')) == r.get('leader') \
+                and abs((r.get('end') or 0) - time.mktime(time.strptime(s['ended'], '%Y-%m-%d %H:%M:%S'))) < 2: out.add(s['boss'])
+    return out
+
+
+def side_of(grp):
+    return 'horde' if grp.endswith('h') else 'alliance'
+
+
+def finished(r, row, hand):
+    """An ended run in the live feed: ('clear' or 'ended', the text). It says "6 of 7 bosses" when a boss the dungeon's
+    row needs did not fall, and names whom the row itself leaves out; only a run that missed nobody is a clear."""
+    killed = felled(r, hand); need = (row or {}).get('bosses') or []; but = ((row or {}).get('without') or {}).get(side_of(r['grp']))
+    n = len(killed & set(need)); whole = bool(need) and n == len(need) and not but
+    count = ('all %d bosses' % n if n > 1 else 'its one boss') if whole else '%d of %d bosses' % (n, len(need)) if n < len(need) else '%d boss%s' % (len(killed), '' if len(killed) == 1 else 'es')
+    return 'clear' if whole else 'ended', 'finished %s: %s%s, %d deaths' % (r['instance'], count, ', without ' + but if but else '', (r.get('stats') or {}).get('deaths') or 0)
+
+
 def mastery(runs, inst, hand):
     """The mastery table, from the runs themselves. A dungeon is mastered at a clean full clear: a run with a "run end"
     line that says deaths=0 and wipes=0, in which every boss its row in instances.lua needs fell (rare ones excepted).
@@ -156,30 +179,29 @@ def mastery(runs, inst, hand):
     is told in the hand-kept file under `seen`, with what shows it.
     Per dungeon: when it was first mastered and by whom, the shortest clean full clear, how many there were, and,
     until then, the most needed bosses any run killed. `hand` is the hand-kept file: levels where the row has none,
-    a note, the "on film" mark, and rows for dungeons not yet tried. Only the dungeon parties' runs count."""
+    a note, the "on film" mark, and rows for dungeons not yet tried. Only the dungeon parties' runs count,
+    and those of a raid's members who went as five."""
     by_name = {v['name']: v for v in inst.values()}
     rows, left = {}, {}
-    seen = [(s['dungeon'], s['group'], time.mktime(time.strptime(s['ended'], '%Y-%m-%d %H:%M:%S')), s['boss']) for s in (hand or {}).get('seen', [])]
     def row(name):
         i = by_name.get(name) or {}
         return rows.setdefault(name, {'dungeon': name, 'levels': '%d-%d' % tuple(i['levels']) if i.get('levels') else None, 'needed': len(i.get('bosses') or []) or None,
                                       'status': 'not tried', 'mastered_at': None, 'by': None, 'best_s': None, 'best_at': None, 'best_by': None, 'clean': 0, 'runs': 0, 'most': 0, 'note': None, 'film': False})
     for r in runs:
-        if not r.get('instance') or not dungeon_group(r['grp']) or not (r['fights'] or r.get('end')): continue
+        if not r.get('instance') or not (dungeon_group(r['grp']) or r['grp'] == 'raid' and str(r.get('size')) == '5') or not (r['fights'] or r.get('end')): continue
         d = row(r['instance']); d['runs'] += 1; d['status'] = 'in progress' if d['status'] == 'not tried' else d['status']
         need = (by_name.get(r['instance']) or {}).get('bosses') or []
-        killed = {n.split(' (seen by')[0] for _, n in r['bosses']}
-        killed |= {boss for name, grp, at, boss in seen if (name, grp) == (r['instance'], r['grp']) and abs((r.get('end') or 0) - at) < 2}
+        killed = felled(r, hand)
         d['most'] = max(d['most'], len(killed & set(need)) if need else len(killed))
         st = r.get('stats') or {}
         if not (r.get('end') and need and 'deaths' in st and not st.get('deaths') and not st.get('wipes')): continue
-        side = 'horde' if r['grp'].endswith('h') else 'alliance'
+        side = side_of(r['grp'])
         but = ((by_name.get(r['instance']) or {}).get('without') or {}).get(side)
         missing = [n for n in need if n not in killed]
         if missing or but:
             if len(missing) * 2 < len(need): left.setdefault(r['instance'], {}).setdefault(side, []).append((len(missing), ', '.join(missing + [but]) if but else ' and '.join(filter(None, [', '.join(missing[:-1]), missing[-1]]))))
             continue
-        secs = st.get('seconds') or r['end'] - r['start']; who = GROUPS[r['grp']][0]
+        secs = st.get('seconds') or r['end'] - r['start']; who = 'Five of the raid' if r['grp'] == 'raid' else GROUPS[r['grp']][0]
         d['clean'] += 1; d['status'] = 'mastered'
         if d['mastered_at'] is None or r['end'] < d['mastered_at']: d['mastered_at'], d['by'] = r['end'], who
         if d['best_s'] is None or secs < d['best_s']: d['best_s'], d['best_at'], d['best_by'] = secs, r['end'], who
@@ -226,15 +248,18 @@ def median(v):
 def dungeon_summary(runs):
     """Two tables from the dungeon runs. Per dungeon and party: runs begun and ended, run time, bosses, deaths, wipes.
     Per dungeon and boss: kills, the length of the pull that killed it, and how far into the run it fell.
+    The shortest run is one of those that killed the most bosses that party has killed in an ended run of that dungeon:
+    a run broken off early, or picked up again after a client restart, is short without being fast.
     A boss belongs to the pull during which, or within six seconds after which, its "boss down" line came."""
     by = {}; boss = {}
     for r in runs:
         if not r['instance'] or not (r['fights'] or r.get('end')): continue
         st = r.get('stats') or {}
-        d = by.setdefault((r['instance'], r['grp']), {'dungeon': r['instance'], 'grp': r['grp'], 'runs': 0, 'ended': 0, 'times': [], 'bosses': [], 'deaths': [], 'wipes': 0, 'last': 0})
+        d = by.setdefault((r['instance'], r['grp']), {'dungeon': r['instance'], 'grp': r['grp'], 'runs': 0, 'ended': 0, 'times': [], 'full': [], 'bosses': [], 'deaths': [], 'wipes': 0, 'last': 0})
         d['runs'] += 1; d['last'] = max(d['last'], r['start']); d['bosses'].append(len(r['bosses']))
         if r.get('end'):
             d['ended'] += 1; d['times'].append(st.get('seconds') or r['end'] - r['start'])
+            d['full'].append((-len({n.split(' (seen by')[0] for _, n in r['bosses']}), d['times'][-1]))
             d['deaths'].append(st.get('deaths', r['dead'])); d['wipes'] += int(st.get('wipes', 0) or 0)
         for ts, name in r['bosses']:
             name = name.split(' (seen by')[0]
@@ -242,7 +267,7 @@ def dungeon_summary(runs):
             b['kills'] += 1; b['grps'].add(r['grp']); b['into'].append(ts - r['start']); b['first'] = min(b['first'], ts); b['last'] = max(b['last'], ts)
             f = next((f for f in r['fights'] if f[0] <= ts <= f[0] + f[1] + 6), None)
             if f: b['pull'].append(f[1]); b['dead'] += f[4]
-    a = [{'dungeon': d['dungeon'], 'grp': d['grp'], 'runs': d['runs'], 'ended': d['ended'], 'median_s': median(d['times']), 'best_s': min(d['times']) if d['times'] else None,
+    a = [{'dungeon': d['dungeon'], 'grp': d['grp'], 'runs': d['runs'], 'ended': d['ended'], 'median_s': median(d['times']), 'best_s': min(d['full'])[1] if d['full'] else None,
           'most_bosses': max(d['bosses']), 'deaths_per_run': round(sum(d['deaths']) / len(d['deaths']), 1) if d['deaths'] else None, 'wipes': d['wipes'], 'last': d['last']}
          for d in by.values()]
     b = [{'dungeon': x['dungeon'], 'boss': x['boss'], 'kills': x['kills'], 'grps': sorted(x['grps']), 'pull_median': median(x['pull']), 'pull_best': min(x['pull']) if x['pull'] else None,
@@ -638,6 +663,16 @@ class Collector:
         INSTANCES.update({k: v['name'] for k, v in inst.items()})
         return inst
 
+    def hand(self):
+        """The hand-kept file beside the page: levels, notes, films, and kills the log shows only by their loot."""
+        try: return json.load(open(HERE + 'stats_site/mastery.json'))
+        except (OSError, ValueError): return {}
+
+    def dungeon_runs(self):
+        out = [r for r in self.runs('dg') if not restart(r)]
+        for r in out: r['instance'] = INSTANCES.get(r['instance'], r['instance'])      # a key first seen before its row was known
+        return out
+
     def nm(self, s):
         if not s: return s
         low = str(s).lower()
@@ -655,19 +690,21 @@ class Collector:
         ticker = []
         for ts, who, kind, text in q("select ts, who, kind, text from notable where kind='level' order by ts desc limit 12"):
             ticker.append([int(ts), 'level', self.nm(who), 'reached level ' + text])
-        for grp, leader, ts, name, kv in q("select grp, leader, ts, name, kv from ev where src='dg' and kind='run_end' order by ts desc limit 6"):
-            f = json.loads(kv) if kv else {}
-            if int(float(f.get('bosses', 0))): ticker.append([int(ts), 'clear', GROUPS.get(grp, (grp,))[0], 'finished %s: %s bosses, %s deaths' % (INSTANCES.get(name, name), f.get('bosses'), f.get('deaths', '0'))])
+        rows = {v['name']: v for v in self.instances().values()}; hand = self.hand()
+        for r in sorted((r for r in self.dungeon_runs() if r.get('end') and r['bosses']), key=lambda r: -r['end'])[:6]:
+            kind, text = finished(r, rows.get(r['instance']), hand); dungeon_group(r['grp'])
+            ticker.append([r['end'], kind, GROUPS.get(r['grp'], (r['grp'],))[0], text])
         for src, grp, leader, ts, name in q("select src, grp, leader, ts, name from ev where kind='boss_down' order by ts desc limit 12"):
-            ticker.append([int(ts), 'boss', self.nm(leader) + "'s " + ('raid' if src == 'raid' else 'party'), name])
+            ticker.append([int(ts), 'boss', self.nm(leader) + "'s " + ('raid' if src == 'raid' else 'party'), (name or '').split(' (seen by')[0]])
         for ts, grp, w in q('select ts, grp, winner from bg order by ts desc limit 8'):
             ticker.append([int(ts), 'match', GROUPS[grp][0], w + ' won'])
         ticker.sort(reverse=True)
+        last_run = next((t for t in ticker if t[1] in ('clear', 'ended')), None)     # stays in view until the next run ends
         hour = q('select coalesce(sum(quests),0), coalesce(sum(levelups),0), coalesce(sum(deaths),0), coalesce(sum(xp),0) from world where bucket>=?', (int((now - 3600) // BUCKET),)).fetchone()
         self.put('live.json', {
             'at': row[0], 'online': row[1], 'cpu': cpu[0], 'srv_cpu': cores(srv.get('srv_cpu')), 'srv_mem_mb': srv.get('srv_mem_mb'), 'mem_mb': row[3], 'procs': row[4], 
             'in_combat': row[7], 'dead': row[8], 'levels': j['levels'], 'classes': j['classes'], 'races': j['races'], 'kinds': j['kinds'],
-            'sides': j['sides'], 'maps': j['maps'], 'pts': (extra or {}).get('pts', []), 'ticker': ticker[:24],
+            'sides': j['sides'], 'maps': j['maps'], 'pts': (extra or {}).get('pts', []), 'ticker': ticker[:24], 'last_run': last_run,
             'hour': {'quests': hour[0], 'levelups': hour[1], 'deaths': hour[2], 'xp': hour[3]},
             'totals': {'bg_matches': q('select count(*) from bg').fetchone()[0],
                        'dungeon_runs': q("select count(*) from ev where src='dg' and kind='run_end'").fetchone()[0],
@@ -696,9 +733,11 @@ class Collector:
             elif kind == 'run_end':
                 secs = float(f.get('seconds', 0) or 0)
                 if secs and ts - r['start'] - secs > 600:     # the end line of a shorter run than the one open: that one's start line was lost
-                    r.pop('end', None); out.append(r)         # in a client restart; the open run stays without an end
-                    r = cur[key] = {'grp': grp, 'leader': self.nm(leader), 'n': n, 'instance': None, 'size': r.get('size'), 'start': int(ts - secs),
-                                    'fights': [], 'bosses': [], 'dead': 0, 'open': None}
+                    r.pop('end', None); out.append(r)         # in a client restart; the open run stays without an end, and
+                    t0 = int(ts - secs); was = r              # what fell since the shorter one began goes with that one
+                    r = cur[key] = {'grp': grp, 'leader': self.nm(leader), 'n': n, 'instance': None, 'size': was.get('size'), 'start': t0,
+                                    'fights': [x for x in was['fights'] if x[0] >= t0], 'bosses': [x for x in was['bosses'] if x[0] >= t0], 'dead': 0, 'open': None}
+                    was['fights'] = [x for x in was['fights'] if x[0] < t0]; was['bosses'] = [x for x in was['bosses'] if x[0] < t0]
                 r['end'] = int(ts); r['instance'] = r['instance'] or INSTANCES.get(name, name); r['n'] = r['n'] or n
                 r['stats'] = {k: (float(v) if re.match(r'^-?[\d.]+$', v) else v) for k, v in f.items()}
                 out.append(r); cur.pop(key)
@@ -785,12 +824,7 @@ class Collector:
         # dungeons and raids
         rate = collections.defaultdict(list)
         for ts, grp, dmg, heal, n in q('select ts, grp, damage, healing, n from rate order by ts'): rate[grp].append([ts, dmg, heal, n])
-        hand = {}
-        try: hand = json.load(open(HERE + 'stats_site/mastery.json'))
-        except (OSError, ValueError): pass
-        inst = self.instances()
-        dgr = [r for r in self.runs('dg') if not restart(r)]
-        for r in dgr: r['instance'] = INSTANCES.get(r['instance'], r['instance'])      # a key first seen before its row was known
+        hand = self.hand(); inst = self.instances(); dgr = self.dungeon_runs()
         by_dungeon, dg_bosses = dungeon_summary(dgr)
         self.put('dungeons.json', {'runs': dgr, 'by_dungeon': by_dungeon, 'bosses': dg_bosses, 'rate': {g: v for g, v in rate.items() if g != 'raid'},
                                    'mastery': {'rows': mastery(dgr, inst, hand), 'source': hand.get('source')},

@@ -369,11 +369,9 @@ M.instances.sfk = {
 -- 745.9) lies 11.9 yards from it, inside its radius, so the meeting place is
 -- sixteen yards out along the same line. The exit inside, trigger 259
 -- (radius 12), with arrival 257 fourteen yards from it. Bosses from their
--- spawns, in the way through. Left out: Old Serra'kis (under water, as
--- Kresh in the Wailing Caverns, never reached), Baron Aquanis (comes from
--- the Fathom Stone).
+-- spawns, in the way through. Left out: Baron Aquanis (comes from the Fathom
+-- Stone, by a quest).
 M.instances.bfd = {
-  without = { alliance = "Old Serra'kis", horde = "Old Serra'kis" },   -- under water, no swim to him written: not a full clear yet (next.lua)
   levels = { 20, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackfathom Deeps", map = 48,
   outside = { map = 1, door = { x = 4252.4, y = 757.0, z = -23.1 }, meet = { x = 4246.2, y = 742.2, z = -24.8 }, unchecked = true,
@@ -386,6 +384,15 @@ M.instances.bfd = {
     { boss = 4831, name = "Lady Sarevess", x = -299.9, y = 413.8, z = -57.1 },
     { boss = 6243, name = "Gelihast", x = -412.7, y = 40.9, z = -48.1 },
     { boss = 12902, name = "Lorgus Jett", x = -622.4, y = -10.4, z = -22.8 },
+    -- Under the hall, in water he cannot leave (published movement data: he
+    -- swims and does not walk). `lure`, lure.lua: the shelf by the pool, half
+    -- a yard above its surface (-31.8); the place at the surface beside it;
+    -- the way in through the opening under the hall, its end sixteen yards
+    -- from the nearest point of his round (waypoints of spawn 27402). Every
+    -- line of it checked for walls against the building's own model.
+    { boss = 4830, name = "Old Serra'kis", x = -812.0, y = -102.0, z = -31.4,
+      lure = { shore = { x = -812.0, y = -102.0, z = -31.4 }, fight = { x = -810.0, y = -106.0, z = -33.4 },
+               way = { { x = -798.0, y = -134.0, z = -35.5 }, { x = -802.0, y = -158.0, z = -39.5 } } } },
     { boss = 4832, name = "Twilight Lord Kelris", x = -818.8, y = -155.6, z = -25.8 },
     -- The four fires about him, by any hand and in any order: each calls its
     -- wave from both ends of the hall, and all are fought before the next
@@ -555,12 +562,15 @@ M.instances.scholo = {
 -- it lands at 3593 -3646 before the locked Service Entrance Gate.) No way out
 -- is known on this side; the one listed, 2221, is behind the service gate. Left out: Hearthsinger
 -- Forresten, Skul and Stonespine (rare), Balzaphon (event).
--- No way out of the living side is known: `exit` below is the service gate's
--- (trigger 2221), so a finished run may stall on its way there.
+-- The way out is by the hearthstone, from anywhere: the only door out is the
+-- service gate's (trigger 2221, `exit` below), through the undead streets
+-- nobody has cleared. (Hoxdan's five, 2026-12-26 00:53: six bosses down and
+-- nobody dead, then eight on the tank on the 590 yards to it.)
 M.instances.strat = {
   levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Stratholme", map = 329,
   outside = { map = 0, door = { x = 3392.5, y = -3396.8, z = 143.1 }, meet = { x = 3370.0, y = -3387.0, z = 144.2 }, unchecked = true },
+  hearth_out = { above = -1000 },
   exit = { x = 3584.8, y = -3632.1, z = 142.1 },
   stops = {
     { boss = 10516, name = "The Unforgiven", x = 3706.8, y = -3413.0, z = 132.1 },
@@ -640,6 +650,31 @@ M.instances.bf = {
     { name = "the lever of Broggok's cells", click = 181982, opens = 181819, waves = true, x = 456.5, y = 56.0, z = 9.6 },
     { boss = 17380, name = "Broggok", waves = true, x = 455.0, y = -2.0, z = 9.6 },
     { boss = 17377, name = "Keli'dan the Breaker", x = 327.0, y = -86.0, z = -24.6 },
+  },
+}
+
+-- The Slave Pens (map 547), in the Coilfang Reservoir under Zangarmarsh: in
+-- by area trigger 4365, out by 4379. The door is in a cave reached only
+-- through the lake, so a party is placed before it; it leaves by the
+-- hearthstone (from Quagmirran no way on foot leads back) and stays bound
+-- where it was, by its own shops.
+-- By the walking map: 729 yards to Mennu. From him down to the water at
+-- -66 -325, then a swim of 110 yards to the shore at -87 -438, the surface
+-- clear all the way; from there 106 yards to Rokmar, and 560 on to the
+-- walkway above Quagmirran. He lies in a pit 27 yards under it, and how one
+-- gets down to him the maps do not say: the first run will show it.
+-- From the published spawns; not yet run by one of ours.
+M.instances.slave = {
+  levels = { 62, 65 },
+  name = "The Slave Pens", map = 547,
+  outside = { map = 530, door = { x = 744.0, y = 7012.0, z = -72.5 }, meet = { x = 719.5, y = 6999.3, z = -73.1 }, unchecked = true,
+              cut_off = "the door is in a cave under the lake, reached only by diving" },
+  exit = { x = 120.4, y = -142.0, z = -0.5 },
+  hearth_out = { above = -1000 },
+  stops = {
+    { boss = 17941, name = "Mennu the Betrayer", x = 49.5, y = -380.2, z = 3.0 },
+    { boss = 17991, name = "Rokmar the Crackler", x = 18.3, y = -448.4, z = 3.1 },
+    { boss = 17942, name = "Quagmirran", x = -281.1, y = -667.1, z = 9.4 },
   },
 }
 
