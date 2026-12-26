@@ -6,10 +6,9 @@
 --
 -- The Deadmines, five residents, 2026-12-25 21:21:09, by the film: a Defias
 -- Taskmaster shot twice from thirty yards, we fell back to fifty, and for
--- 124 seconds there was neither shot nor step. Its script on the server
--- (published smart_scripts) shoots from 5 to 30 yards and stops its walking
--- with each shot; out of range nothing starts it again, only being in range
--- without sight of us does. So the other plan is a place on our own way,
+-- 124 seconds there was neither shot nor step. It had shot from
+-- thirty yards, the reach of a shot by the spell's own data, and stood still
+-- once we were out of that. So the other plan is a place on our own way,
 -- within thirty yards of it: out of its sight if there is one (it walks to
 -- us), else in sight (we shoot it from there); far from those not yet in the
 -- fight. With no such place, we go to it if few stand by it.

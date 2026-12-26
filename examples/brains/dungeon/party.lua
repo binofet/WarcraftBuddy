@@ -2482,9 +2482,9 @@ local function planted_near(obs)
   -- such; the tank let go of them for it. Asked only of those with one of us as
   -- target, 120 were left in half an hour, all wrong: one that casts looks at
   -- whom it casts on. Archaedas, 11:46 to 11:47, nine times.)
-  -- Two are what they do not look: a Broken Cadaver blows up (16141: 765 to
-  -- 1,035 within ten yards), and a Sand Storm is one.
-  local BLOWS = { [10383] = true, [7226] = true }
+  -- One is what it does not look: a Broken Cadaver explodes after a few
+  -- seconds, 600 to 700 to all near (Allakhazam's Stratholme page).
+  local BLOWS = { [10383] = true }
   local function ordinary(u)
     if nf[u.entry] or BLOWS[u.entry or 0] or select(2, planted_reach(u)) then return false end
     local flags = u.unit_flags or 0
