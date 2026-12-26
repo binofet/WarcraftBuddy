@@ -158,8 +158,8 @@ do
     memory.quest = { falls = falls }
     client(route)
     local moved
-    for _ = 1, 40 do travel.to(o(), GOLDSHIRE, 5) moved = moved or target t = t + 1 end
-    return moved ~= nil
+    for _ = 1, 40 do travel.to(o(), GOLDSHIRE, 5) moved = moved or target and target.x == GOLDSHIRE.x and target t = t + 1 end     -- (not a step aside)
+    return moved and true or false
   end
   local FALLS = { { map = 0, x = -9900, y = -2500, level = 17, times = 2, tick = 900 } }
   expect(walks({ { -8919, 518, 94 }, { -9465, 65, 56 } }, nil), "by Stormwind's gryphons, nothing closed: walks off")
