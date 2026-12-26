@@ -250,7 +250,7 @@ text = p.asked[0][3][0]['content'] + p.asked[0][3][1]['content']
 expect('never promise it' in text and 'is waiting' not in text and 'we wait' not in text.lower(), 'what the party does next is not promised, and no example or fact promises it', text)
 
 # The tank's health at a fight's end, in words that fit what a viewer sees on the bar; and which of them the tank is.
-for hp, want in ((0.99, 'the tank Tanka ended it all but unhurt'), (0.89, 'the tank Tanka ended it lightly hurt'), (0.6, 'the tank Tanka ended it bruised')):
+for hp, want in ((0.99, 'the tank Tanka ended it at nearly full health (how much it was hurt'), (0.89, 'the tank Tanka ended it lightly hurt'), (0.6, 'the tank Tanka ended it bruised')):
     p = party(); p.tick(1000)
     write(p, 'Tanka: lua: DG 50.0 big pull: 5', 'Tanka: lua: DG 60.0 fight 7 size=1 of 5 plan=hold first=Deviate Viper healer=100%',
           'Tanka: lua: DG 80.0 fight 7 over seconds=20.0 hp=%.2f most=5' % hp)
@@ -412,6 +412,10 @@ expect(B.invented('Sineed, the warlock is basically a tailor now', F, [], False,
 expect(B.invented('Maga, sit down and drink', F, [], False, NAMES) is None and B.invented('Honestly, that went fine. Well, mostly', F, [], False, NAMES) is None, 'a member or a plain word of address passes')
 expect(B.invented('Nobody dropped, that is still the fastest I have seen her go down', F, [], False, NAMES) and B.invented('Best clean run we have done yet', F, [], False, NAMES), 'a record is not said: an earlier run can prove it wrong')
 expect(B.invented('That was fast, keep that pace', F, [], False, NAMES) is None, 'fast is an opinion')
+KEL = 'The party just killed the boss Twilight Lord Kelris, 31 seconds into the fight. Nobody died in it.'
+expect(B.invented('Held him well, Tanka', KEL, [], False, NAMES) is None, 'a boss with Lord anywhere in the name is a he')
+expect(B.invented('Kelris down and zero deaths', KEL, [], False, NAMES) is None, 'zero deaths, when nobody died')
+expect(B.invented('Kelris down and zero deaths', 'The boss Kelris is dead. Died in it: Roga.', [], False, NAMES), 'and not when somebody did')
 expect(B.invented('Save the stories till she is back to full', F, [], False, NAMES) and B.invented('Heala just needs to pace himself', F, [], False, NAMES), 'he or she of one of the party is not said: the tool does not know')
 expect(B.invented('Nobody dropped and she went down quick', 'The party just killed the boss Lady Anacondra. ' + F, [], False, NAMES) is None, 'a foe whose title says it may be called she')
 expect(B.invented('He never stood a chance', 'The party just killed the boss Lady Anacondra. ' + F, [], False, NAMES), 'but not he')
