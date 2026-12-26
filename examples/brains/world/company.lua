@@ -108,7 +108,8 @@ M.OPEN = {
   -- The Horde's march to the Deadmines (the owner, 26 Dec: any of them may decide to go, as a rite of
   -- passage). `march`: no quest, so the key is minus the mine's map; who goes is M.dares. From the inn
   -- in Orgrimmar, a trader 11 yd off, dungeon/crossing.lua takes the five over the sea. Husdan's five
-  -- did it at 24 (26 Dec, 09:15 to 12:35): the ground nobody of 24 can fight on is crossed undressed,
+  -- did it at 24 (26 Dec, 09:15 to 12:35), but not unaided: after lost fights with players at the mine
+  -- their ghosts were freed by hand, twice. The ground nobody of 24 can fight on is crossed undressed,
   -- those who fought them at the mine were 20 to 25, and of the Alliance's that went in at 20
   -- 80 of 103 finished: so the levels are the other side's. `proven`: more than one five at a time.
   [-36] = { dungeon = "dm", march = true, proven = false, name = "the march to the Deadmines", side = "horde", low = 20, high = 26, players = 5,
