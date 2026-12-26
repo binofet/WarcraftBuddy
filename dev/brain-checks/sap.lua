@@ -13,7 +13,7 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local said, kept, told, used, cast = {}, nil, {}, {}, {}
 local none = function() end
 local SPELLS = { [118] = "Polymorph", [12975] = "Last Stand", [2054] = "Heal", [6770] = "Sap", [355] = "Taunt", [1161] = "Challenging Shout",
-                 [100] = "Charge", [1784] = "Stealth" }
+                 [100] = "Charge", [1784] = "Stealth", [62124] = "Hand of Reckoning", [31789] = "Righteous Defense" }
 local moved   -- the last place walked to
 local function base(name, extra)
   said, kept, told, used, cast, moved = {}, nil, {}, {}, {}, nil
@@ -108,7 +108,7 @@ local function prepull(ticks, sap_lands, spoil, escort)
   end
   memory.run = { n = 3, at = 1, last_fight = 0, pulls = 5, down = {} }
   for tick = 1, ticks do
-    local o = obs_of(50000 + tick, ME, 1, { in_combat = false, power = 0 })
+    local o = obs_of(50000 + tick, ME, TANK or 1, { in_combat = false, power = 0 })
     pack_of(o, spoil and tick > 20)
     if SLEEPER then memory.sleeper = SLEEPER end
     NOW_TICK = o.tick
@@ -243,12 +243,12 @@ end
 expect(ok11, "the tank waits within 22 yards of the Sap point, beyond their reach", tostring(spot) .. " | moved " .. tostring(moved and moved.x) .. " | " .. table.concat(said, " | "))
 OFF = 0
 -- 12. The Sap fails and they turn on the rogue 23 yards off: the same tick
---     the tank Taunts the first and walks to him; two on the rogue beside
---     the tank, Taunt cooling: Challenging Shout.
+--     the tank Taunts the first and stands, for the rogue comes to him; two on
+--     the rogue beside the tank, Taunt cooling: Challenging Shout.
 ROGUE, ON, KIT = { x = 20, y = 12 }, RG, { "Taunt", "Challenging Shout", "Charge" }
 prepull(24, false, true)
-expect(has("sap failed: to the rogue") and has("sap failed: Taunt on") and moved and moved.x and math.abs(moved.x - 20) < 1 and math.abs(moved.y - 12) < 1,
-       "a failed Sap: Taunt on the first on the rogue, and to him", table.concat(said, " | ") .. " | moved " .. tostring(moved and moved.x))
+expect(has("sap failed: we fight here") and has("sap failed: Taunt on") and not (moved and moved.x and math.abs(moved.x - 20) < 1) and
+       memory.anchor and memory.anchor.x == 0, "a failed Sap: Taunt on the first on the rogue, and the fight is where we stand", table.concat(said, " | ") .. " | moved " .. tostring(moved and moved.x))
 wb.cooldown = function(id) return id == 355 and 6 or 0 end
 local o = obs_of(50025, ME, 1, { in_combat = true, power = 0 })
 pack_of(o, true)
@@ -264,6 +264,45 @@ local shouted = false
 for _, c in ipairs(cast) do if c == "Challenging Shout" then shouted = true end end
 expect(shouted and has("sap failed: Challenging Shout, "), "two and more on the rogue beside the tank, Taunt cooling: Challenging Shout",
        table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+
+-- 12b. A paladin tank, and they turn from the rogue to another of ours and
+--      back: one place for the whole of it, neither to the rogue nor back to
+--      the anchor, and his own taunts. (Paxdan, Stratholme, 2026-12-26
+--      06:02:12: "orders taking turns: anchor to 3648 -3145, then to the rogue:
+--      sap failed to 3653 -3103, 1 s apart"; "pressed in the fight's 2 s:
+--      nothing".)
+TANK, ROGUE, ON, KIT, TRAIL = 2, { x = 20, y = 12 }, RG, { "Hand of Reckoning", "Righteous Defense" }, true
+prepull(24, false, true)
+expect(has("sap failed: Hand of Reckoning on"), "a paladin tank: Hand of Reckoning on the first on the rogue", table.concat(said, " | "))
+wb.cooldown = function(id) return id == 62124 and 6 or 0 end
+local places, went, seen = 0, {}, nil
+for tick = 25, 64 do
+  local o = obs_of(50000 + tick, ME, 2, { in_combat = true, power = 300, power_type = 0 })
+  ON = tick % 8 < 4 and RG or string.format("%016X", 0x401)
+  pack_of(o, true)
+  for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 4,
+                   x = -4, y = 0, z = 0, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 25, dead = false }
+  end
+  moved = nil
+  decide(o)
+  if moved and moved.x then
+    local at = string.format("%.0f %.0f", moved.x, moved.y)
+    if at ~= seen then places, seen, went[#went + 1] = places + 1, at, at end
+  end
+end
+expect(places == 0, "they turn from the rogue and back to it: the tank sent nowhere", table.concat(went, ", then "))
+expect(has("sap failed: Righteous Defense"), "his taunt cooling, two and more on the rogue: Righteous Defense", table.concat(cast, ","))
+TANK, ROGUE, ON, TRAIL = nil, nil, nil, nil
+
+-- 12c. What an older script left, and a Sap given up with nobody woken: no rescue in a later fight.
+memory.sap_failed = { tick = 1, rogue = RG }
+local late = obs_of(50100, ME, 1, { in_combat = true, power = 0 })
+ROGUE, ON = { x = 20, y = 12 }, RG
+pack_of(late, true)
+said = {}
+local ok12, err12 = pcall(decide, late)
+expect(ok12 and not has("sap failed: we fight here"), "a failure of the old shape: no rescue, no error", tostring(err12) .. " | " .. table.concat(said, " | "))
 ROGUE, ON, KIT = nil, nil, nil
 
 -- 13. The rogue: in stealth before one that faces it, round by its side;
