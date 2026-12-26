@@ -396,7 +396,8 @@ expect(memory.target == KA and not on_mine, "a mine nearer than the other, on ou
 -- M2. Only the mine left: the list stays (the fight is not lost sight of).
 base()
 fight({ foe(MINE, 8035, "Dark Iron Land Mine", 9, 9, { health = 5, max_health = 5 }) }, 20)
-expect(memory.target == MINE, "only the mine in the fight: it is the target", tostring(memory.target))
+-- Until 2026-12-26 it was his target then: he walked onto one (dg4a, 03:59:16).
+expect(memory.target ~= MINE and #cast == 0, "only the mine in the fight: no target for the tank, nothing pressed on it", tostring(memory.target))
 -- K4. Ours under half its health: a caller does not take the head (dga
 --     Gnomeregan 2026-12-24 18:53:37: off a Guardian at 32%).
 base()
