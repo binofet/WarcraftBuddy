@@ -7495,6 +7495,7 @@ function lead(obs, foes)
           end
         end
       end
+      if tamer and memory.heard[tamer].map == here.map then tamer = nil end   -- inside already: it tames nothing there, in to it
       if tamer then
         if type(tw) ~= "table" or tw.run ~= (memory.run.n or 0) or type(tw.since) ~= "number" or obs.tick < tw.since then
           tw = { run = memory.run.n or 0, since = obs.tick }
@@ -7953,6 +7954,21 @@ function follow(obs, foes, role)
       end
       return through(obs, here.outside.door, here.outside.meet, "in: the leader is inside")
     end
+    -- Out is by the hearthstone here (hearth_out), and the leader stands at the
+    -- door: he comes in to us. (dg5a, the Slave Pens, 2026-12-26 07:24:24 to
+    -- 07:26:03: four got their bodies back inside while he waited at the door for
+    -- a pet; all four home by the stone, 5,300 yards from a door under a lake.)
+    if obs.map == here.map and type(here.hearth_out) == "table" and type(here.hearth_out.above) == "number" and (obs.z or 0) > here.hearth_out.above and
+       not st.shop and st.phase ~= "leave" and st.map == here.outside.map and near(st, here.outside.door, 60) then
+      if not memory.stay_in_said then
+        memory.stay_in_said = true
+        wb.log(string.format("DG %.1f the leader is at the door outside, and out is by the stone: waiting for him in here", memory.now or 0))
+      end
+      if obs.moving and memory.going then memory.going = nil wb.stop() end
+      memory.waited = obs.tick
+      return combat.upkeep(obs)
+    end
+    memory.stay_in_said = nil
     if obs.map == here.map then return through(obs, here.exit, here.stops[1], "out: the leader is outside") end
     if not party.escort then include("other").out(obs, data.instances, here, through) end
     return
