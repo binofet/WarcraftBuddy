@@ -3822,6 +3822,15 @@ local function call_out(obs, stop)
     if obs.moving then stand(obs) end
     return true
   end
+  -- Nobody in sight is no proof: only the 24 nearest are listed, and with forty and their beasts
+  -- about the leader Majordomo, 58 yards off, was not among them (25 Dec 22:50). Up to his place
+  -- first, eighty seconds at most.
+  if not npc and not t.said and t.tries < 12 and not near(obs, stop, 4) and (t.up or 0) < 320 then
+    t.up = (t.up or 0) + 1
+    set_phase(obs, "walk")
+    go(obs, { x = stop.x, y = stop.y, z = stop.z })
+    return true
+  end
   if not npc or t.tries >= 12 then
     if not t.told then t.told = true say(obs, string.format("cannot call %s: %s", stop.name, npc and "no answer" or "nobody there to talk to")) end
     return false

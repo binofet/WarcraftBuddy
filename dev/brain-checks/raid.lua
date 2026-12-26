@@ -4155,6 +4155,34 @@ for _, closed in ipairs({ false, true }) do
   end
   zg.bridge = nil
 end
+-- He who is to be spoken to is not among the nearest seen: up to his place first, then spoken of.
+do
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  on_input("raid forty")
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  buffs.lacking, buffs.missing = function() return 0 end, function() return "" end
+  members = {}
+  for i, n in ipairs(D.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n } end end
+  local at, stop
+  for i, s in ipairs(D.instances.mc.stops) do if s.name == "Ragnaros" then at, stop = i, s end end
+  on_input("place mc") on_input("stop " .. at) on_input("unbuffed") on_input("pull")
+  local went
+  local function scene(from, to, dx)
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do on_message(m.name, string.format("rh 409 %.0f %.0f %.0f 100 100 0 0 g%s 90", stop.x + dx, stop.y, stop.z, m.name)) end
+      did = {}
+      decide(look(tick, 1, { map = 409, x = stop.x + dx, y = stop.y, z = stop.z }))
+      local m = done("move") if m then went = m end
+    end
+  end
+  scene(1, 60, 58)
+  local all = table.concat(said, "|")
+  expect(went and math.abs(went[1] - stop.x) < 1 and math.abs(went[2] - stop.y) < 1 and not string.find(all, "cannot call", 1, true), "not seen from afar: up to his place", tostring(went and went[1]) .. " " .. string.sub(all, -200))
+  scene(61, 100, 1)
+  expect(string.find(table.concat(said, "|"), "cannot call Ragnaros: nobody there to talk to", 1, true), "there and nobody: that is said")
+end
 -- He takes the leader's mind: for some seconds no foe is seen, and the fight goes on. Whole again: over.
 do
   start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
