@@ -679,6 +679,15 @@ function M.step(obs)
     s.walked = true                                                  -- a place to rest first, then perhaps another
   end
   if s.rest and tick < s.rest and s.rest - tick <= 400 then return false end
+  -- wb.walkable knows only ground some route has been over, and one who logged in here and never moved finds no place at
+  -- all: ask for a route once, a few steps off. (ioc, 26 Dec: ten minutes after the load 55 of 80 had taken no place yet;
+  -- three whole groups, and Shattrath's, had asked for no route and stood on their first point.)
+  if s.mapped ~= base and wb.walkable and not wb.walkable(obs.x, obs.y, obs.z) then
+    s.mapped = base
+    wb.path(obs.x + 5, obs.y, obs.z)
+    s.rest = tick + 8
+    return false
+  end
   local walked = s.walked
   s.walked = nil
   if s.at and not walked and roll(obs, s) < P.walk.share then s.job = set_out(obs, s, base)

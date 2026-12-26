@@ -14,11 +14,11 @@ wb = setmetatable({
   objects = function(range) local l = {} for _, g in ipairs(OBJECTS) do if dist(g, me) <= range then l[#l + 1] = g end end return l end,
   services = function(flags) local l = {} for _, n in ipairs(SERVICES) do if n.flags == flags and n.map == me.map then l[#l + 1] = n end end
     table.sort(l, function(a, b) return dist(a, me) < dist(b, me) end) return l end,
-  walkable = function(x, y, z) if x > 60 and me.map == 571 then return nil end return x, y, z end,
+  walkable = function(x, y, z) if me.unmapped then return nil end if x > 60 and me.map == 571 then return nil end return x, y, z end,
   water = function() return nil end,
   sight = function() return true end,
   outdoors = function() return true end,
-  path = function(x, y, z) if not me.planned then me.planned = true return nil, "planning" end me.planned = nil return { points = {}, length = dist(me, { x = x, y = y }), partial = false } end,
+  path = function(x, y, z) me.unmapped = nil if not me.planned then me.planned = true return nil, "planning" end me.planned = nil return { points = {}, length = dist(me, { x = x, y = y }), partial = false } end,
   move_to = function(x, y, z) me.goal = { x = x, y = y } walked = walked + 1 return true end,
   step = function(x, y, z) return true end,
   face = function(a) me.facing = a end,
@@ -255,5 +255,16 @@ at = at + 4000
 c.map, c.x, c.y = 0, x, y
 at = run(at, 400)
 expect(travels == gone, "after a match too", travels - gone)
+
+-- ---------------------------------------------------------- logged in here, and no route has mapped the ground
+local kept = OBJECTS
+OBJECTS = {}
+people(6, 571, 0, 0)
+for _, c in ipairs(crowd) do c.unmapped = true end
+run(1000, 3 * 60 * 4)
+local settled_there = 0
+for _, c in ipairs(crowd) do if c.memory.hangout.job and dist(c, { x = 0, y = 0 }) > 1 then settled_there = settled_there + 1 end end
+expect(settled_there >= 4, "on ground no route has been over, and with no chair, they find places too", settled_there)
+OBJECTS = kept
 
 if bad > 0 then error(bad .. " wrong") end
