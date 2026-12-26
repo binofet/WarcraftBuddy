@@ -233,11 +233,20 @@ local function angler(o)
   world(o)
   fishing.input("fish on")
 end
--- The camera: told on the way, some way before the water; the trip is not over before one has had it.
+-- The camera: told when a line lies in the water, not before; the trip is not over before one has had it.
 angler({ x = -900 })
-local told
-run(700, function() if w.showing and not told then told = w.x end end)
-expect(told and told < -300 and told > -500, "the camera is told on the way, a minute before the water", told)
+local early, held
+run(900, function() if w.line then held = true elseif w.showing and not held then early = w.x end end)
+expect(held and not early and w.showing == "fishing", "the camera is told once a line holds, not on the way", early)
+angler({ x = 5, refuse = true })
+run(400)
+expect(w.casts > 3 and not w.shows, "casts that are refused: no camera", w.shows)
+w.refuse = false
+run(400)
+expect(w.showing == "fishing", "then one holds: told", w.showing)
+w.refuse = true
+run(100)
+expect(w.showing == nil, "the place is given up: taken back", w.showing)
 angler({ x = 0, time = 3600 * 3 - 300 })
 run(1400)
 local lines = w.casts
