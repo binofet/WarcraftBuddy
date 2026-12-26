@@ -50,7 +50,7 @@ local function on_leave(obs)
 end
 M.honor = { walk = walk,
   free = function(obs)
-    return errands.free(obs) and not (memory.mount and memory.mount.trip) and not (memory.quest and memory.quest.trip)
+    return include("trades").free(obs) and not (memory.mount and memory.mount.trip) and not (memory.quest and memory.quest.trip)
   end,
   shut = function(obs, place)
     return on_leave(obs) or quest.deadly(obs, place) or travel.hot(obs, place.map, place.x, place.y)

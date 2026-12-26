@@ -1230,7 +1230,6 @@ function trades.free(obs)
   if M.trip_gate and not M.trip_gate(obs) then return false end
   return true
 end
-M.free = trades.free       -- honor.lua's walk to a seller, by life.lua
 -- A teacher's place we may walk far to: not up a lift, too strong for us, the
 -- enemy's, or closed to us for its players.
 function trades.open(obs, npc)
