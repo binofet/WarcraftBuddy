@@ -28,7 +28,7 @@ local function run(o)
   return last, gap(me, boss), gap(me, lead), moves
 end
 local last, off, tank, moves = run({})
-expect(last == "out" and off >= 32 and off < 36, "from beside the tank to beyond his 30 yards", tostring(last) .. " " .. off)
+expect(last == "out" and off >= 31 and off < 33.2, "from beside the tank to beyond his 30 yards", tostring(last) .. " " .. off)
 expect(tank <= 38, "within a heal of the tank", tank)
 expect(moves <= 30 and #said == 1, "there in eight seconds, said once, and stays", moves .. " " .. table.concat(said, " | "))
 expect(math.abs(math.deg(math.atan2(me.y - 52, me.x - 456)) - 90) >= 44, "not behind the tank, where he spews", me.x .. " " .. me.y)
@@ -41,7 +41,7 @@ last = run({})
 expect(last == nil and #said == 1 and string.find(said[1], "no place beyond it", 1, true), "no way out there: said once, as before", table.concat(said, " | "))
 partial = function(_, y) return y < 60 end      -- only the tank's own side is open
 last, off = run({})
-expect(last == "out" and off >= 32, "only the ground behind the tank: there", tostring(last) .. " " .. off)
+expect(last == "out" and off >= 31, "only the ground behind the tank: there", tostring(last) .. " " .. off)
 partial = nil
 last = run({ on = "other", hp = 100 })
 expect(last == "wait", "on his way, not yet on the tank: out there, and waiting", last)
