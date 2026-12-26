@@ -333,4 +333,16 @@ lineage.count = count
 clock = 400
 run(lineage, 500)
 expect(kept.lineage.record.age == 400, "and counting goes on once it can", kept.lineage.record.age)
+-- The march to the Deadmines (company.lua tells of it): lost until won, and the winning one stays.
+memory.lineage = nil
+expect(pcall(lineage.deed, "march", "M", { won = true }), "a deed before there is a record: nothing, no error")
+memory.lineage = { rec = { life = {}, record = {} } }
+local r = memory.lineage.rec.record
+clock = 1000 lineage.deed("march", "M", { won = false, level = 21 })
+clock = 2000 lineage.deed("march", "M", { won = false, level = 22 })
+expect(#r.deeds == 1 and r.deeds[1].level == 22 and memory.lineage.urgent, "lost twice: the later one, and kept at once", #r.deeds)
+clock = 3000 lineage.deed("march", "M", { won = true, level = 23 })
+expect(#r.deeds == 1 and r.deeds[1].won and r.deeds[1].age == 3000, "then won: that one, at its age", r.deeds[1].age)
+clock = 4000 lineage.deed("march", "M", { won = false, level = 24 }) lineage.deed("march", "M", { won = true, level = 25 })
+expect(#r.deeds == 1 and r.deeds[1].won and r.deeds[1].age == 3000, "lost or won after that: the first win stays", r.deeds[1].age)
 if bad > 0 then error(bad .. " wrong") end

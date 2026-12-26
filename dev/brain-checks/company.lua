@@ -593,4 +593,113 @@ do
   expect(tick(5362, { map = 0 }) ~= true and M.invited("Mul") == nil and not M.on(), "outside: as ever")
   expect(tick(5400, { ghost = true }) ~= true, "a ghost in there is left to its own way")
 end
+-- The Horde's march to the Deadmines: who dares, together from Orgrimmar's inn, home by the stone, on record.
+do
+  local INN, ROW = { 1634, -4439 }, -36
+  local MINE = "the march to the Deadmines"
+  local function seen(n) local d = {} for i = 1, n do d[i] = { kind = "boss", what = "boss " .. i } end return d end
+  local function deeds(c) return c.memory.lineage.rec.record.deeds end
+  local over                             -- what chance.last() says; nil: a run is on
+  local function marcher(name, class, x, y, bosses)
+    local c = five(name, class, INN[1] + x, INN[2] + y)
+    c.map, c.race, c.holds, c.free = 1, 2, false, 12
+    c.memory.lineage = { rec = { life = {}, record = { deeds = seen(bosses or 7) } } }
+    c.inc["dungeon/chance"].last = function() return over end
+    c.inc["dungeon/chance"].on = function() return over == nil and c.memory.company ~= nil and type(c.memory.company.run) == "table" end
+    c.wb.home = function() return 1, 340, -4686 end
+    c.stone, c.used = 0, 0
+    c.inc.travel = { homing = function() return false end, home = function(o) if c.stone > 0 then return false end c.used = c.used + 1 c.map, c.x, c.y = 1, 340, -4686 return true end }
+    enter(c).marches = true
+    return c
+  end
+  local function march(change)
+    world() runs, over = {}, nil
+    local l = { marcher("Ann", 5, 40, 0), marcher("Bob", 1, 60, 0), marcher("Cid", 8, 0, 50), marcher("Dot", 3, 0, 70), marcher("Eve", 7, -60, 0) }
+    if change then change(l) end
+    run(3000, function() return #runs == 5 end)
+    return l
+  end
+  local function abroad(l, map) for _, c in ipairs(l) do c.map, c.x, c.y = map or 0, -11208, 1672 enter(c).sign(look(c)) end end
+  local l = march()
+  expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve dm", 1, true), "five who have seen seven bosses fall, no quest held: they march", #runs .. " " .. say(l[1]))
+  for _, c in ipairs(l) do expect(flat(c, { x = INN[1], y = INN[2] }) < 20 and c.file.company.run.five[5] == "eve", c.name .. " met the others at the inn, and the five are kept") end
+  l = march(function(l) l[3].memory.lineage.rec.record.deeds = seen(6) end)
+  expect(#runs == 0, "one of them has seen six: no five", #runs)
+  l = march(function(l) l[3].memory.lineage.rec.record.deeds, l[3].memory.genes = seen(6), { courage = 1.7 } end)
+  expect(#runs == 5, "but a bold one goes with six", #runs)
+  l = march(function(l) l[3].memory.genes = { courage = 1.2 } end)
+  expect(#runs == 0, "and a timid one not with seven", #runs)
+  l = march(function(l) for _, c in ipairs(l) do enter(c).DARING = 0.5 end end)
+  expect(#runs == 0, "the weight halved: fourteen are asked", #runs)
+  l = march(function(l) for _, c in ipairs(l) do enter(c).marches = false end end)
+  expect(#runs == 0, "under a policy that knows nothing of it (the residents'): none", #runs)
+  l = march(function(l) for _, c in ipairs(l) do c.race = 1 end end)
+  expect(#runs == 0, "and none of the Alliance", #runs)
+  l = march(function(l) l[2].memory.lineage = nil end)
+  expect(#runs == 0, "no record yet: not", #runs)
+  local still = setmetatable({}, { __index = function(_, k) return k == "time" and clock or nil end })      -- said anew all the time
+  l = march(function() boards.marchdm = { zed = still } end)
+  expect(#runs == 0, "another five on its way, none ever back: one at a time", #runs)
+  l = march(function() boards.marchdm = { zed = { time = clock - 400 } } end)
+  expect(#runs == 5, "a sign of long ago counts for nothing", #runs)
+  l = march(function() boards.marchdm = { zed = still, yul = { back = true } } end)
+  expect(#runs == 5, "one five has been there and back: as many as like", #runs)
+
+  -- Won: home from inside by its own stone (the party's), on record for all five.
+  l = march()
+  abroad(l) abroad(l, 36)
+  for _, c in ipairs(l) do c.map, c.x, c.y = 1, 340, -4686 end
+  over = { key = "dm", why = "the run is done", done = true, bosses = 7 }
+  run(5)
+  local d = deeds(l[1])
+  d = d[#d]
+  expect(d.kind == "march" and d.what == MINE and d.won == true and d.bosses == 7 and d.level == 21 and table.concat(d.with, " ") == "Bob Cid Dot Eve", "won and home: on record, with whom", d.kind .. " " .. tostring(d.with and table.concat(d.with, " ")))
+  expect(l[1].used == 0 and l[1].memory.company.run == nil and boards.marchdm.ann.back, "no second stone, and the others may read of it")
+  runs = {} for _, c in ipairs(l) do c.x, c.y = INN[1], INN[2] end
+  run(9000)
+  expect(#runs == 0, "won once: not again", #runs)
+
+  -- Lost in Westfall: the stone is cooling, one is dead, one was restarted there.
+  l = march()
+  abroad(l)
+  l[1].stone, l[2].dead = 1, true
+  log_out(l[3]) run(20)
+  local rec, chance = l[3].memory.lineage, l[3].inc["dungeon/chance"]
+  log_in(l[3]) l[3].memory.lineage = rec enter(l[3]).marches = true
+  over = { key = "dm", why = "three wipes", done = false, bosses = 2 }
+  run(40)
+  for i = 3, 5 do d = deeds(l[i]) d = d[#d] expect(l[i].used == 1 and l[i].map == 1 and d.kind == "march" and d.won == false and d.bosses == 2, l[i].name .. ": home by the stone, and lost is on record", l[i].used .. " " .. say(l[i])) end
+  expect(l[1].map == 0 and l[1].work and l[1].memory.company.run and l[2].map == 0, "the stone cooling, or dead: not home, not idle, not forgotten")
+  local read = l[1].file.company.run
+  expect(read.across and read.ended.why == "three wipes", "how it ended is kept over a restart")
+  l[1].stone, l[2].dead = 0, nil
+  run(10)
+  expect(l[1].used == 1 and l[1].map == 1 and l[2].used == 1 and deeds(l[2])[8].kind == "march", "ready again, and raised: home too", l[1].used .. " " .. l[2].used)
+  runs, over = {}, nil
+  for _, c in ipairs(l) do c.x, c.y = INN[1], INN[2] end
+  run(9000)
+  expect(#runs == 0, "lost: not again at this level", #runs)
+  for _, c in ipairs(l) do c.level = 22 end
+  run(3000, function() return #runs == 5 end)
+  expect(#runs == 5, "but at the next", #runs)
+
+  -- Given up while undressed on the way: the gear first, then the stone.
+  l = march()
+  abroad(l)
+  local e, order_of = l[5], {}
+  local k = e.wb.kept() k.enemy_ground, k.crossing = { stage = "bare", off = { { g = "sword", s = 15 } } }, { key = "dm", word = "on" } e.wb.keep(k)
+  e.inc["dungeon/enemy_ground"] = { on = function() return e.memory.enemy_ground ~= nil end, stop = function() end,
+    step = function() order_of[#order_of + 1] = "dress " .. e.memory.enemy_ground.off[1].g .. " " .. e.used e.memory.enemy_ground = nil return true end }
+  over = { key = "dm", why = "no word of the leader for ten minutes", done = false, bosses = 0 }
+  run(12)
+  expect(order_of[1] == "dress sword 0" and #order_of == 1 and e.used == 1 and e.file.crossing == nil, "undressed on the way: dressed, then home; nothing of the crossing left on file", table.concat(order_of, ",") .. " " .. e.used)
+
+  -- Over before the ship was taken: nothing to tell.
+  l = march()
+  run(5)
+  over = { key = "dm", why = "a standstill", done = false, bosses = 0 }
+  run(10)
+  expect(#deeds(l[1]) == 7 and l[1].memory.company.run == nil and l[1].used == 0, "given up on our own side: no march on record, no stone")
+  expect(not enter(l[1]).keeps({ level = 21, quests = {} }, 36), "and the key keeps no quest")
+end
 if bad > 0 then error(bad .. " wrong") end
