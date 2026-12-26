@@ -1883,7 +1883,7 @@ local function staying_caller(obs, foes)
     -- more awake there; a wipe.)
     local held = #foes
     for _, u in ipairs(obs.units or {}) do
-      if u.hostile and u.in_combat and not u.dead and not u.is_player and not fighting[u.guid] and u.guid ~= best.guid and
+      if u.hostile and field.in_fight(u) and not u.dead and not u.is_player and not fighting[u.guid] and u.guid ~= best.guid and
          type(u.distance) == "number" and u.distance < 60 then held = held + 1 end
     end
     if others > 0 and held <= 2 and memory.caller_corner == best.guid and (memory.caller_peak or 0) > held then
@@ -2398,7 +2398,7 @@ local function with_summoners(obs, foes)
   for _, u in ipairs(obs.units or {}) do
     local c = u.entry and d[u.entry]
     if type(c) == "table" and c.how == "summons" and not have[u.guid] and u.hostile and not u.dead and (u.health or 0) > 0 and
-       u.in_combat and type(u.distance) == "number" and u.distance <= 60 then
+       field.in_fight(u) and type(u.distance) == "number" and u.distance <= 60 then
       if not added then
         added = {}
         for _, f in ipairs(foes) do added[#added + 1] = f end
