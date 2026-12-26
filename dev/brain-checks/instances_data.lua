@@ -58,6 +58,13 @@ expect(rfd and rfd.map == 129 and rfd.outside.map == 1 and not rfd.side and rfd.
        rfd.stops[1].brings == rfd.stops[2].boss and rfd.stops[2].boss == 7355 and rfd.stops[5].boss == 7358, "Razorfen Downs: map 129, the gong, Tuten'kash, to Amnennar", rfd and #rfd.stops)
 expect(mara and mara.map == 349 and mara.outside.map == 1 and not mara.side and mara.levels[1] == 45 and #mara.stops == 8 and mara.stops[8].boss == 12201,
        "Maraudon: map 349, by the orange side, Noxxion to Princess Theradras", mara and #mara.stops)
+-- Uldaman: each altar is a lever with its own door, before what it wakes, and
+-- a door that opens on a death names one that dies on the way there.
+local ul = data.instances.ulda
+expect(ul and ul.map == 70 and ul.outside.map == 0 and not ul.side and ul.levels[1] == 36 and #ul.stops == 7 and ul.stops[1].boss == 6910 and
+       ul.stops[5].click == 130511 and ul.stops[5].opens == 124367 and ul.opened_by[124367] == 4857 and
+       ul.stops[6].click == 133234 and ul.stops[6].opens == 124369 and ul.stops[7].boss == 2748 and ul.opened_by[124369] == 2748,
+       "Uldaman: map 70, both sides, Revelosh to Grimlok, the keepers' altar, then Archaedas's and himself", ul and #ul.stops)
 -- The parties keep their instance until told: a reload mid-run must not
 -- send a group in Wailing Caverns or the Deadmines somewhere else.
 local by = {}

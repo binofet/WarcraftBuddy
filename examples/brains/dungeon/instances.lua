@@ -291,6 +291,39 @@ M.instances.smcath = {
   },
 }
 
+-- Uldaman, for both sides after the Cathedral (Thrall, 2026-12-25: the next
+-- rows before the parties reach them). By the front door in the Badlands, the
+-- side toward Loch Modan: door and way out are area triggers 286 and 288, each
+-- place inside its ten yards and on ground our walking map reaches; bosses and
+-- altars from their spawns, every leg of the way asked of the map beforehand.
+-- The Altar of the Keepers wakes four Stone Keepers, each the next one's
+-- death; the first death opens the Temple Door (124367) down to Archaedas. His
+-- altar wakes him; his death opens the Ancient Vault (124369). One user is
+-- enough for either altar on this server. The doors 124368 and 141869 on that
+-- way have no lock: opened by hand. The stone figures about him stand still
+-- until he calls them, one every ten seconds, more at 70% and 40%.
+-- Left out: Ironaya, behind the Seal of Khaz'Mul (the Staff of Prehistoria,
+-- made of Revelosh's Shaft of Tsol and the medallion in Baelog's Chest), and
+-- Baelog with his two, who fight only the Horde. Nothing else lies behind them.
+-- From 36, as the Cathedral, which comes first (next.lua): what stands inside
+-- is 35 to 40, the bosses 39 and 40. Not walked by a party yet.
+M.instances.ulda = {
+  levels = { 36, 45 },
+  name = "Uldaman", map = 70,
+  outside = { map = 0, door = { x = -6060.0, y = -2954.8, z = 210.0 }, meet = { x = -6073.0, y = -2957.0, z = 210.0 }, unchecked = true },
+  exit = { x = -228.2, y = 40.0, z = -45.9 },
+  opened_by = { [124367] = 4857, [124369] = 2748 },
+  stops = {
+    { boss = 6910, name = "Revelosh", x = -225.6, y = 161.2, z = -44.5 },
+    { boss = 7206, name = "Ancient Stone Keeper", x = -38.4, y = 221.3, z = -48.4 },
+    { boss = 7291, name = "Galgann Firehammer", x = -10.4, y = 414.7, z = -46.9 },
+    { boss = 4854, name = "Grimlok", x = 56.7, y = 455.3, z = -41.0 },
+    { name = "the Altar of the Keepers", click = 130511, opens = 124367, x = 104.8, y = 272.5, z = -26.5 },
+    { name = "the Altar of Archaedas", click = 133234, opens = 124369, x = 96.5, y = 269.1, z = -52.1 },
+    { boss = 2748, name = "Archaedas", x = 104.3, y = 272.3, z = -51.7 },
+  },
+}
+
 -- The Stockade (about 22-30), for the Alliance party once the Deadmines was
 -- below it (level 25, 2026-12-23). Door, exit and arrival points from
 -- areatrigger_teleport 101/503 and AreaTrigger.dbc; bosses from their spawns.

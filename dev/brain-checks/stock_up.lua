@@ -5,7 +5,7 @@ function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/"
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local none = function() end
-local SELLS = { [2455] = 10, [3385] = 30, [3827] = 120, [6149] = 300, [13443] = 400, [13444] = 1500 }
+local SELLS = { [2455] = 10, [3385] = 30, [3827] = 120, [6149] = 300, [13443] = 400, [13444] = 1500, [22832] = 5000 }
 local w                                                     -- the world of one case
 local function world(o)
   w = { tick = 1000, x = 0, y = 0, map = 1, level = 32, money = 50000, bag = {}, said = {}, told = {}, sellers = {}, shops = {}, lots = {}, inbox = {}, errands = {}, steps = 0, far = 0 }
@@ -105,7 +105,7 @@ world({ map = 530, level = 61, sellers = { brewer = shop(610, 6149) }, shops = {
 run(300)
 expect(#w.told == 0 and held(13443) == 5, "a better one at a vendor goes before ours of the third kind", #w.told .. " " .. held(13443))
 world({ map = 530, level = 61, sellers = { brewer = shop(300, 3827) }, money = 700000 })
-expect(run(200) == 0 and #w.told == 0, "the fourth kind is not ordered at 61", #w.told)
+expect(run(200) == 0 and #w.told == 0, "Mana Potions, too weak at 61, are not ordered", #w.told)
 
 -- The parcel is fetched there, from a box of our own side or nobody's.
 local function outland(race, entry)
@@ -131,6 +131,17 @@ expect(run(100) == 0 and held(6149) == 5, "and no more of them at the next stop"
 world({ map = 530, level = 61, shops = { { entry = 1, item = 6149, x = 20 }, { entry = 2, item = 13443, x = 60 } }, money = 700000 })
 run(300)
 expect(held(13443) == 5 and held(6149) == 0, "a better one farther off goes first", held(13443) .. " " .. held(6149))
+
+-- Super Mana, from 55.
+world({ map = 530, level = 63, shops = { { entry = 1, item = 6149, x = 20 }, { entry = 2, item = 22832, x = 60 } }, money = 1330000 })
+run(300)
+expect(held(22832) == 5 and held(6149) == 0, "at 63: Super Mana before Greater", held(22832) .. " " .. held(6149))
+world({ map = 530, level = 54, shops = { { entry = 1, item = 22832, x = 20 } }, money = 1330000 })
+run(300)
+expect(held(22832) == 0, "at 54 it cannot be drunk, and is not bought", held(22832))
+world({ house = 60, level = 63, money = 1330000, lots = { { id = 7, entry = 22832, count = 5, buyout = 100000, owner = "x" } } })
+run(300)
+expect(w.bid == 7, "and from the auction house at a fair price", table.concat(w.said, "; "))
 
 -- The auction house: a fair price only, and the parcel fetched.
 world({ house = 60, lots = { { id = 7, entry = 6149, count = 5, buyout = 9000, owner = "x" } } })
