@@ -312,6 +312,29 @@ local function taken(obs, w, but)
 end
 
 -- Free to be called: well, and with no trip of its own under way. `peer`: who calls us.
+-- For a march: the way to the meeting, asked before we stand on the board or say yes. Lixmir (22), in
+-- Ashenvale, called the first five for the Deadmines, was refused the way to Orgrimmar over ground of 32
+-- by travel.lua, and all five parted after 17 s (26 Dec, 15:08); so was Birhil a minute later. nil: it is
+-- fair, or a flight leads there; else why not, or "planning". Only the first way is judged: one round the
+-- bad ground may be fair, and is not looked for. The answer holds as long as a rest does.
+local function no_way(obs, w, at)
+  local travel, c = include("travel"), store()
+  if not (wb.path and travel.hottest) or flat(obs, at) <= HERE or travel.reaches and travel.reaches(obs, at) then return nil end
+  local a = c.way
+  if type(a) == "table" and a.name == w.name and a.level == obs.level and obs.tick >= a.at and obs.tick - a.at < REST then return a.why end
+  local way, no = wb.path(at.x, at.y, at.z)
+  if not way and type(no) == "string" and string.find(no, "planning", 1, true) then return "planning" end
+  local why
+  if way then
+    local x, y, high = travel.hottest(obs, way.points, at)
+    if x then why = string.format("the way to the meeting crosses ground of level %d at %.0f %.0f", high, x, y) end
+  else
+    why = "no way to the meeting: " .. tostring(no)
+  end
+  c.way = { name = w.name, level = obs.level, at = obs.tick, why = why }
+  return why
+end
+
 local function free(obs, id, peer)
   local w, quest = M.OPEN[id], held(obs, id)
   if not quest and not guest(w, obs) then return false end
@@ -329,8 +352,9 @@ local function free(obs, id, peer)
   if w.march and taken(obs, w, peer and { [peer] = true }) then return false end
   local rest = store().rest
   if type(rest) == "number" and obs.tick < rest and obs.tick >= rest - REST then return false end
-  local why = w.dungeon and unfit(obs, w)
+  local why = w.dungeon and unfit(obs, w) or w.march and no_way(obs, w, at)
   if not why then return true end
+  if why == "planning" then return false end         -- known at the next look
   local c = store()                                  -- said once an hour: who could go but for this
   if not (type(c.unfit) == "number" and obs.tick >= c.unfit and obs.tick - c.unfit < 14400) then
     c.unfit = obs.tick

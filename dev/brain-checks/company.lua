@@ -656,6 +656,28 @@ do
   expect(#runs == 0, "under a policy that knows nothing of it (the residents'): none", #runs)
   l = march(function(l) for _, c in ipairs(l) do c.race = 1 end end)
   expect(#runs == 0, "and none of the Alliance", #runs)
+  local asks, hot, plans = 0, {}, {}
+  local function ways(l)
+    for _, c in ipairs(l) do
+      local me = c
+      c.inc.travel.hottest = function(o, points) assert(points[1][1], "the points of a way") if hot[me.name] then return 1951, -2553, 32 end end
+      c.inc.travel.reaches = function() return me.flies == true end
+      c.wb.path = function(x, y, z)
+        assert(x == INN[1] - 0.1 and z, "the way to the inn") asks = asks + 1
+        if plans[me.name] then plans[me.name] = nil return nil, "planning" end
+        return { points = { { x, y, z } } }
+      end
+    end
+  end
+  hot.Bob = true
+  l = march(ways)
+  expect(#runs == 0 and say(l[2]):find("not for " .. MINE .. " yet: the way to the meeting crosses ground of level 32 at 1951 -2553", 1, true), "the tank's way to the inn leads over ground too high for it: it is not called, and says why", #runs .. " " .. say(l[2]))
+  expect(not say(l[1]):find("calling", 1, true), "and no four are called together for nothing")
+  l = march(function(l) ways(l) l[2].flies = true end)
+  expect(#runs == 5, "it knows a flight there: they march", #runs)
+  hot, plans, asks = {}, { Ann = true, Bob = true }, 0
+  l = march(ways)
+  expect(#runs == 5 and asks <= 7, "a way still being planned is known at the next look, and is not asked every tick", #runs .. " " .. asks)
   l = march(function(l) l[2].memory.lineage = nil end)
   expect(#runs == 0, "no record yet: not", #runs)
   local still = setmetatable({}, { __index = function(_, k) return k == "time" and clock or nil end })      -- said anew all the time
