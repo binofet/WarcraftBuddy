@@ -53,6 +53,19 @@ function M.tell(x, y, z)
   wb.log(string.format("GROUND at %.1f %.1f %.1f: %s, mesh %s, lava %s, bed %s", x, y, z, ok and "dry" or "NOT dry", tostring(ground), tostring(depth and level), tostring(depth and bed)))
 end
 
+-- A tank's place at one who stands in the lava himself (Ragnaros) is its last hand's breadth of
+-- ground, and with no tank there he kills everybody: within three yards of it he is let be.
+function M.edge(obs, stops)
+  for _, s in ipairs(stops or {}) do
+    if s.rooted then
+      local list = { s.stand }
+      for _, side in ipairs(s.rim or {}) do for _, p in ipairs(side) do list[#list + 1] = p end end
+      for _, p in ipairs(list) do if (p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2 < 3 ^ 2 then return true end end
+    end
+  end
+  return false
+end
+
 -- The nearest dry ground about us, from `from` yards on, sixteen ways and up to thirty yards; nil when there is none.
 function M.nearest(obs, from)
   for far = from or 3, 30, 3 do

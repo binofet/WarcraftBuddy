@@ -59,6 +59,10 @@ for i = 1, 5 do
   swims = true if lava.out(me(104 + 8 * i, 3, -212), true, go) then back = back + 1 end
 end
 expect(back == 3, "a way that leads through it: turned back three times, then across", back)
+-- The tank's place at the edge, by one who stands in it himself.
+local rag = { { x = 90, y = 0, still = true, stand = { x = 1, y = 0 } }, { rooted = true, stand = { x = 1, y = 0 }, rim = { { { x = 1, y = 0 }, { x = 6, y = 0 } } } } }
+expect(lava.edge({ x = 2, y = 1 }, rag) and lava.edge({ x = 7, y = 1 }, rag), "a tank at his edge is let be")
+expect(not lava.edge({ x = 12, y = 0 }, rag) and not lava.edge({ x = 2, y = 1 }, { rag[1] }), "not further in, nor at any other boss")
 -- A healer and a body in it: raised from the ledge within reach, not waded after beyond.
 package = nil
 local camp = { known = function() return 1 end, press = function(_, s, g) did[#did + 1] = "raise " .. g return true end, consume = function() return false end }

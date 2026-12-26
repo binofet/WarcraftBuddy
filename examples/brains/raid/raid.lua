@@ -5969,7 +5969,7 @@ function decide(obs)
     return
   end
   raise.bars = here.lava and obs.map == here.map and lava.bars or nil
-  if lava.out(obs, here.lava and obs.map == here.map, go) then return end
+  if lava.out(obs, here.lava and obs.map == here.map and not (role == "tank" and lava.edge(obs, here.stops)), go) then return end
   calm(obs)
   memory.gear_kept = visitor or obs.map == here.map
   -- What we are here for: rolls and upgrades are judged by it (combat.worth).
