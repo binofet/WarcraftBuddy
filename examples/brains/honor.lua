@@ -1,16 +1,26 @@
 -- Honor earned in battlegrounds, spent on gear: for every policy whose characters
 -- fight there. Between two matches a character looks at what the honor sellers of
--- the land it stands in have for it, goes to the best, buys it and puts it on.
+-- the land it stands in have for it, goes to the nearest who has something, buys it
+-- and puts it on.
 --
 --   local honor = include("honor")
 --   honor.step(obs[, leftover])   -- one call a tick, in and out of matches; true while on the errand:
 --                                 -- then join no queue. leftover(obs, field): a queue entry that says nothing
 --
--- Which piece: the one that gains most for each point of honor, among all whose
--- cost we have been told, by the measure everything else is worn by (class.gain).
--- While the honor for it is not there we play on: that is the saving. A seller's
--- costs are only told at the counter, so one with something for us is seen once;
--- what it asks is kept over a restart.
+-- Which piece: at each seller the one that gains most for each point of honor, by
+-- the measure everything else is worn by (class.gain). While the honor for it is
+-- not there we play on: that is the saving. What a better piece for the same place
+-- replaces at our next level is not bought (Thrall, 26 Dec 2026).
+--
+-- Who sells what, where and for how much is in honor_sellers.lua, generated from
+-- public tables (tools/honor_sellers.py). The counter has the last word: a price it
+-- shows, or does not, is kept over a restart, and so is a seller we meet who is not
+-- in the table.
+--
+-- Turns: only so many are away at once that the others can still begin a match. How
+-- many we are is counted when a match is decided (our side of it, residents too);
+-- how many it takes is the battleground's own minimum. Where we were fewer than
+-- that, our staying makes no match and nobody waits. The richest go first.
 --
 -- No limit is written here. A seller we cannot reach is left out until the policy
 -- is loaded again, and the log says so.
@@ -22,27 +32,20 @@ local class = include("class")
 local combat = include("combat")
 local travel
 
--- Who sells for honor what one can wear: from the public tables npc_vendor and
--- ItemExtendedCost (every seller with a cost in honor, 26 Dec 2026), both sides
--- and all levels. Where they stand and what they carry comes from the client;
--- one that is an enemy's or not in this land is not found there and drops out.
-M.SELLERS = {
-  12778, 12781, 12784, 12785, 12788, 12793, 12794, 12795, 12799, 12805, 13216, 13217, 13218, 13219,
-  14753, 14754, 15126, 15127, 23447, 31864, 31865, 32380, 32381, 32383, 32385, 32832, 32834, 33915,
-  33916, 33917, 33918, 33920, 33921, 33922, 33923, 33924, 33925, 33926, 33927, 33928, 33931, 33933,
-  33934, 33935, 33936, 33937, 33938, 33939, 33940, 33941, 34036, 34037, 34038, 34058, 34059, 34060,
-  34061, 34062, 34063, 34073, 34074, 34075, 34076, 34077, 34078, 34082, 34083, 34084, 40607 }
-
+local DATA = include("honor_sellers")
+local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 local TABARD, SHIRT = 19, 4      -- worn, and worth nothing in a fight
+local BOARD = "honor"            -- who is away, or asks to be (wb.post)
 
 local function state()
   if type(memory.honor) ~= "table" then memory.honor = {} end
   local s = memory.honor
   if type(s.closed) ~= "table" then s.closed = {} end
-  if type(s.cost) ~= "table" then
+  if type(s.told) ~= "table" then              -- npc -> { map, x, y, z, items = { item -> honor, or false: not to be had } }
     local k = wb.kept and wb.kept()
-    k = type(k) == "table" and type(k.honor) == "table" and k.honor.cost
-    s.cost = type(k) == "table" and k or {}
+    k = type(k) == "table" and type(k.honor) == "table" and k.honor.told
+    s.told = type(k) == "table" and k or {}
+    if wb.post then wb.post(BOARD, nil) end    -- an entry left from before a restart
   end
   return s
 end
@@ -50,8 +53,19 @@ end
 local function keep(s)
   if not (wb.keep and wb.kept) then return end
   local k = wb.kept() or {}
-  k.honor = { cost = s.cost }
+  k.honor = { told = s.told }
   wb.keep(k)
+end
+
+local function side(obs) return ALLIANCE[obs.race] and "alliance" or "horde" end
+
+-- A seller as we know it: the table's place and prices, and over them what the counter told.
+local function seller(s, entry)
+  local own, told = DATA.sellers[entry], type(s.told[entry]) == "table" and s.told[entry] or nil
+  local prices = {}
+  for honor, items in pairs(own and own.asks or {}) do for _, item in ipairs(items) do prices[item] = honor end end
+  for item, honor in pairs(told and told.items or {}) do prices[item] = honor or nil end
+  return own or told, prices
 end
 
 local function holdings(obs) return wb.items and wb.items() or obs.items or {} end
@@ -84,24 +98,28 @@ local function held_now(obs)
   return held
 end
 
--- Honor alone buys it: no arena points, rating or marks, and copper we have.
-local function payable(obs, c)
-  return type(c) == "table" and (c.honor or 0) > 0 and not c.more and (c.price or 0) <= (obs.money or 0)
+-- Every seller of this land who deals with our side.
+local function sellers(obs, s)
+  local list = {}
+  local function add(entry, p)
+    if p.map == obs.map and (not p.side or p.side == side(obs)) and not s.closed[entry] then list[#list + 1] = entry end
+  end
+  for entry, p in pairs(DATA.sellers) do add(entry, p) end
+  for entry, p in pairs(s.told) do if not DATA.sellers[entry] and type(p) == "table" and p.map then add(entry, p) end end
+  table.sort(list)
+  return list
 end
 
--- What one seller has for us, now and at the next level, added to l.pieces and l.next.
+-- What one seller has for us now goes to l.has, what will be better at our next level
+-- to l.next. l.missing counts the pieces the server has not described yet.
 local function weigh(obs, s, l, entry)
-  if s.closed[entry] then return end
-  local stock = wb.vendor_stock and wb.vendor_stock(entry)
-  if not stock or not stock[1] then return end
-  local place
-  for _, p in ipairs(wb.sellers(stock[1], 64) or {}) do if p.entry == entry then place = p break end end
-  if not place then return end
-  l.pieces, l.next = l.pieces or {}, l.next or {}
+  local place, prices = seller(s, entry)
   l.grown = l.grown or setmetatable({ level = obs.level + 1 }, { __index = obs })
-  for _, item in ipairs(stock) do
-    local c, f = s.cost[item], class.item(item)
-    if f and (c == nil or payable(obs, c)) then
+  local has = { entry = entry, place = place, distance = math.sqrt((place.x - obs.x) ^ 2 + (place.y - obs.y) ^ 2), pieces = {} }
+  for item, honor in pairs(prices) do
+    local f = class.item(item)
+    if not f or not f.inventory_type then l.missing = l.missing + 1
+    else
       local soon = (f.required_level or 0) == obs.level + 1
       local g, scored, slot = gain(soon and l.grown or obs, item, l.held)
       if g and soon then
@@ -109,32 +127,73 @@ local function weigh(obs, s, l, entry)
         l.next[slot] = list
         list[scored] = math.max(list[scored] or 0, g)
       elseif g then
-        l.pieces[#l.pieces + 1] = { item = item, gain = g, scored = scored, slot = slot, cost = c, place = place }
+        has.pieces[#has.pieces + 1] = { item = item, honor = honor, gain = g, scored = scored, slot = slot }
       end
     end
   end
+  if #has.pieces > 0 then l.has[#l.has + 1] = has end
 end
 
--- All sellers weighed: the nearest who has something for us at a cost we do not know
--- (unseen), and the piece that gains most for a point of honor (best). A piece is no
--- purchase when a better one for its place waits at our next level (Thrall, 26 Dec).
-local function choose(l)
-  local unseen, best
-  for _, p in ipairs(l.pieces or {}) do
+local function new_look(obs, s) return { i = 0, missing = 0, has = {}, next = {}, held = held_now(obs), sellers = sellers(obs, s) } end
+
+-- The most gain for a point of honor among one seller's pieces that last past our next level.
+local function best_of(l, has)
+  local best
+  for _, p in ipairs(has.pieces) do
     local later = l.next[p.slot] and l.next[p.slot][p.scored]
-    if later and later > p.gain then      -- outgrown at the next level
-    elseif not p.cost then
-      if not unseen or p.place.distance < unseen.distance then unseen = p.place end
-    else
-      local rate = p.gain / p.cost.honor
-      if not best or p.scored and not best.scored or p.scored == best.scored and
-         (rate > best.rate or p.item == best.item and p.place.distance < best.place.distance) then
-        best = { item = p.item, rate = rate, scored = p.scored, slot = p.slot, honor = p.cost.honor, place = p.place }
-      end
+    if not (later and later > p.gain) and
+       (not best or p.scored and not best.scored or p.scored == best.scored and
+        (p.gain / p.honor > best.gain / best.honor or p.gain / p.honor == best.gain / best.honor and p.item < best.item)) then best = p end
+  end
+  return best
+end
+
+-- The nearest seller whose best piece we can pay.
+local function choose(l, purse)
+  local to, piece
+  for _, has in ipairs(l.has) do
+    local b = best_of(l, has)
+    if b and b.honor <= purse and (not to or has.distance < to.distance) then to, piece = has, b end
+  end
+  return to, piece
+end
+
+-- ------------------------------------------------------------------- turns
+
+local function put_up(obs, s, away)
+  if wb.post then wb.post(BOARD, { away = away, honor = wb.honor().honor, type = s.type, side = side(obs), tens = math.floor(obs.level / 10) }) end
+end
+local function take_down() if wb.post then wb.post(BOARD, nil) end end
+
+-- Whether we may go: those away come first, then those who ask, the richest before the others.
+local function my_turn(obs, s)
+  local takes = DATA.takes[s.type]
+  if not takes or s.ours < takes or not wb.post then return true end
+  local list, me = {}, string.lower(wb.name)
+  for _, name in ipairs(wb.posters(BOARD) or {}) do
+    local e = wb.posted(BOARD, name)
+    if type(e) == "table" and e.type == s.type and e.side == side(obs) and e.tens == math.floor(obs.level / 10) and type(e.honor) == "number" then
+      list[#list + 1] = { name = name, away = e.away == true, honor = e.honor }
     end
   end
-  return unseen, best
+  table.sort(list, function(a, b)
+    if a.away ~= b.away then return a.away end
+    if a.honor ~= b.honor then return a.honor > b.honor end
+    return a.name < b.name
+  end)
+  for i, e in ipairs(list) do if e.name == me then return i <= s.ours - takes end end
+  return false
 end
+
+-- When a match is decided: which it was and how many we were.
+local function count_us(s, field)
+  if s.counted or not wb.match_ended or not wb.match_ended() then return end
+  local group = rawget(wb, "roster") and wb.roster()
+  if not group or not group.members then return end
+  s.counted, s.type, s.ours = true, field.type, #group.members + 1
+end
+
+-- ------------------------------------------------------------- at the counter
 
 -- The errand's own record of what we asked: nil while the answer is out.
 local function answer(obs, id)
@@ -166,17 +225,28 @@ local function recover(obs)
   end
 end
 
--- What the counter says each thing costs; what it does not show is not to be had.
-local function read_costs(s, list)
-  for _, item in ipairs(wb.vendor_stock(s.trip.entry) or {}) do if s.cost[item] == nil then s.cost[item] = false end end
-  for _, row in ipairs(list.items) do
+-- What a counter asks for each thing, where that is not what we know. For honor alone:
+-- what also asks arena points, a rating, marks or copper we have not is not to be had.
+local function read_counter(obs, s, unit, list)
+  local entry = unit.entry
+  local place, prices = seller(s, entry)
+  local shown, any = {}, false
+  for _, row in ipairs(list.items or {}) do
     if row.special and (row.honor or 0) > 0 then
-      local more = (row.arena or 0) > 0 or (row.rating or 0) > 0 or row.tokens ~= nil and next(row.tokens) ~= nil
-      s.cost[row.entry] = { honor = row.honor, price = row.price, more = more or nil }
-    else
-      s.cost[row.entry] = false
+      local more = (row.arena or 0) > 0 or (row.rating or 0) > 0 or row.tokens ~= nil and next(row.tokens) ~= nil or
+                   (row.price or 0) > (obs.money or 0) or row.available == 0
+      if not more then shown[row.entry], any = row.honor, true end
     end
   end
+  if not place and not any then return end
+  local told = type(s.told[entry]) == "table" and s.told[entry] or nil
+  local new = not told and { map = obs.map, x = unit.x, y = unit.y, z = unit.z, items = {} } or told
+  local changed = false
+  for item, honor in pairs(shown) do if prices[item] ~= honor then new.items[item], changed = honor, true end end
+  for item in pairs(prices) do if not shown[item] then new.items[item], changed = false, true end end
+  if not changed then return end
+  if not place then wb.log(string.format("honor: a seller not in the table: %d", entry)) end
+  s.told[entry] = new
   keep(s)
 end
 
@@ -216,26 +286,19 @@ local function counter(obs, s, unit)
     if not answer(obs, t.asked) then return true end
     local list = wb.vendor_items()
     if not list or list.npc ~= unit.guid then return give_up(s, "shows nothing") end
-    read_costs(s, list)
+    read_counter(obs, s, unit, list)
     t.read = true
   end
-  -- The best of all we know, if it is sold here and we have what it asks.
-  local l = { held = held_now(obs) }
-  for _, entry in ipairs(M.SELLERS) do weigh(obs, s, l, entry) end
-  local _, b = choose(l)
-  local purse = wb.honor() or {}
-  if b and b.honor <= (purse.honor or 0) and obs.free_slots > 0 then
-    for _, item in ipairs(wb.vendor_stock(t.entry) or {}) do
-      if item == b.item then
-        local ok, id = wb.buy(b.item, 1)
-        if not ok then return give_up(s, "cannot be asked for " .. name_of(b.item) .. ": " .. tostring(id)) end
-        t.buying = { id = id, item = b.item, honor = b.honor, slot = b.slot, before = purse.honor }
-        return true
-      end
-    end
+  local l = { missing = 0, has = {}, next = t.next or {}, held = held_now(obs) }    -- next: what all sellers have for our next level
+  weigh(obs, s, l, t.entry)
+  local b, purse = l.has[1] and best_of(l, l.has[1]), (wb.honor() or {}).honor or 0
+  if b and b.honor <= purse and obs.free_slots > 0 then
+    local ok, id = wb.buy(b.item, 1)
+    if not ok then return give_up(s, "cannot be asked for " .. name_of(b.item) .. ": " .. tostring(id)) end
+    t.buying = { id = id, item = b.item, honor = b.honor, slot = b.slot, before = purse }
+    return true
   end
-  wb.log(string.format("honor: done here, %d left%s", purse.honor or 0,
-                       b and string.format("; next %s for %d", name_of(b.item), b.honor) or ""))
+  wb.log(string.format("honor: done here, %d left%s", purse, b and string.format("; next %s for %d", name_of(b.item), b.honor) or ""))
   s.trip, s.look, s.looked = nil, nil, nil        -- another seller may have more
   return true
 end
@@ -243,7 +306,7 @@ end
 local function on_the_way(obs, s)
   local t = s.trip
   if obs.dead or obs.ghost then recover(obs) return true end
-  if obs.map ~= t.map then s.trip, s.looked = nil, nil return false end
+  if obs.map ~= t.map then s.trip, s.looked = nil, nil take_down() return false end
   for _, unit in ipairs(obs.units) do
     if unit.targeting_me and unit.hostile and not unit.dead then combat.fight(obs, unit) return true end
   end
@@ -270,27 +333,49 @@ function M.step(obs, leftover)
   if not rawget(wb, "honor") then return false end
   local s = state()
   for _, field in ipairs(obs.battlefields) do
-    if field.status == "in_progress" then s.look, s.looked, s.trip = nil, nil, nil return false end
+    if field.status == "in_progress" then
+      if s.look or s.trip then take_down() end
+      s.look, s.looked, s.trip = nil, nil, nil
+      count_us(s, field)
+      return false
+    end
   end
+  s.counted = nil
   if s.trip then return on_the_way(obs, s) end
-  if s.looked or obs.dead or obs.ghost or obs.in_combat or obs.free_slots == 0 then return false end
+  if s.looked or not s.ours or obs.dead or obs.ghost or obs.in_combat or obs.free_slots == 0 then return false end
   for _, field in ipairs(obs.battlefields) do
     if field.status ~= "none" and not (leftover and leftover(obs, field)) then return false end
   end
   local purse = wb.honor()
   if not purse or purse.honor <= 0 then return false end
-  -- One seller a tick, once after each match.
+  -- One seller a tick, once after each match, and once more as long as the server has
+  -- described more pieces since the last time.
   local l = s.look
-  if type(l) ~= "table" then l = { i = 0, held = held_now(obs) } s.look = l end
+  if type(l) ~= "table" then
+    local list = wb.vendor_items and wb.vendor_items()      -- a counter somebody else of ours stood at
+    for _, unit in ipairs(list and obs.units or {}) do if unit.guid == list.npc then read_counter(obs, s, unit, list) end end
+    l = new_look(obs, s)
+    s.look = l
+    put_up(obs, s, false)
+  end
   l.i = l.i + 1
-  if M.SELLERS[l.i] then weigh(obs, s, l, M.SELLERS[l.i]) return true end
+  if l.sellers[l.i] then weigh(obs, s, l, l.sellers[l.i]) return true end
+  if l.missing > 0 and (not l.before or l.missing < l.before) then
+    local again = new_look(obs, s)
+    again.before = l.missing
+    s.look = again
+    return true
+  end
   s.look, s.looked = nil, true
-  local unseen, best = choose(l)
-  local to = unseen or best and best.honor <= purse.honor and best.place
-  if not to then return false end
-  s.trip = { entry = to.entry, map = obs.map, x = to.x, y = to.y, z = to.z }
-  wb.log(string.format("honor: %d to spend, to seller %d, %.0f yards, %s", purse.honor, to.entry, to.distance,
-                       unseen and "to see what it asks" or "for " .. name_of(best.item)))
+  local to, piece = choose(l, purse.honor)
+  if not to or not my_turn(obs, s) then
+    if to then wb.log("honor: something to buy, but enough of us are away: later") end
+    take_down()
+    return false
+  end
+  put_up(obs, s, true)
+  s.trip = { entry = to.entry, map = obs.map, x = to.place.x, y = to.place.y, z = to.place.z, next = l.next }
+  wb.log(string.format("honor: %d to spend, to seller %d, %.0f yards, for %s", purse.honor, to.entry, to.distance, name_of(piece.item)))
   return true
 end
 
