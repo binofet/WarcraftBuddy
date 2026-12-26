@@ -250,6 +250,51 @@ for _, case in ipairs({ { "no shield", function(l) l[2].noshield = true end }, {
   deadmines(case[2])
   expect(#runs == 0, case[1] .. ": no run", runs[1])
 end
+-- Two priests: the one who holds the quest goes, though farther off and later on the board.
+for _, near_calls in ipairs({ false, true }) do
+  local late
+  deadmines(function(l)
+    late = five("Fay", 5, -9000, 1000)
+    if near_calls then l[1].memory.company = { since = { [2040] = 1 } } end
+  end)
+  local r = tostring(runs[1])
+  expect(#runs == 5 and r:find("bob fay", 1, true) and not r:find(" ann", 1, true), "two priests, " .. (near_calls and "the guest waiting longest" or "the guest nearer") .. ": the holder goes", r)
+end
+-- One says no: the next is asked; with no other left nobody rests for it.
+local function refuses(c)
+  enter(c)
+  local real = c.inc.company.heard
+  c.inc.company.heard = function(p, text)
+    if text:find("^company call") then c.wb.tell(p, "company no " .. text:match("^company call (%S+)") .. " busy") return true end
+    return real(p, text)
+  end
+end
+deadmines(function(l) five("Fay", 9, -9000, 1000) refuses(l[4]) end)
+local r = tostring(runs[1])
+expect(#runs == 5 and r:find("fay", 1, true) and not r:find("dot", 1, true), "one says no: the sixth is asked in its place", r)
+l = deadmines(function(l) refuses(l[4]) end)
+local resting, called = 0, 0
+for _, c in ipairs(l) do
+  if c.memory.company.rest then resting = resting + 1 end
+  for _, s in ipairs(c.said) do if s:find("company: calling", 1, true) then called = called + 1 end end
+end
+expect(#runs == 0 and resting == 0 and called > 1, "no sixth: no run, nobody rests for it, and it is tried again", #runs .. " " .. resting .. " " .. called)
+-- Two companies' worth of holders: the second is not called while the first is out, and is after it.
+world()
+local many = {}
+for i, n in ipairs({ "Ann", "Bob", "Cid", "Dot", "Eve", "Fay", "Gus", "Hal" }) do many[i] = add(n, (i == 1 or i == 6) and 5 or 1, 20, -4900 + 10 * i, -3300) end
+local function out() local l = {} for _, c in ipairs(many) do local co = c.memory.company and c.memory.company.co if co then l[co.id] = true end end local n = 0 for _ in pairs(l) do n = n + 1 end return n end
+local most = 0
+run(1500, function() most = math.max(most, out()) return false end)
+expect(most == 1, "eight holders: one company out at a time", most)
+local boss = foe(BOSS, AT.x, AT.y, 100, 22)
+local whose = nil
+for _, c in ipairs(many) do if c.memory.company.co then c.done = true whose = true end end
+run(1500, function() local n = 0 for _, c in ipairs(many) do if not c.done and c.memory.company.co then n = n + 1 end end return n >= 3 end)
+local second = 0
+for _, c in ipairs(many) do if not c.done and c.memory.company.co then second = second + 1 end end
+expect(whose and second >= 3, "the first is home: the others are called", second)
+expect(next(boards.companyout256 or {}) ~= nil, "and it says so on its board")
 -- One free for two boards is on both, and called once.
 world()
 ann = add("Ann", 5, 21, -10600, 1200) ann.memory.company = { posted = 256 }
