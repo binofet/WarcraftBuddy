@@ -314,13 +314,14 @@ def discover(wb):
 
 def announce(rows, path, now):
     """What a person announces, as a policy does with wb.show: a file of {name: {"show": kind, "from": s, "until": s}}
-    (unix seconds). For what no policy can know of itself: a road nobody of ours has walked before. What the
-    character's own policy says goes first; a file that is missing or odd changes nothing."""
+    (unix seconds). For what no policy can know of itself: a road nobody of ours has walked before. Of this
+    and what the character's own policy says the stronger counts: a wish to see somebody who had an unlucky turn
+    already is a new scene. A file that is missing or odd changes nothing."""
     try:
         notes = json.load(open(path)) if path else {}
         for r in rows:
             note = notes.get(r["character"])
-            if isinstance(note, dict) and not r.get("show") and announced(note.get("show")) and \
+            if isinstance(note, dict) and announced(note.get("show")) > announced(r.get("show")) and \
                     float(note.get("from", 0)) <= now < float(note.get("until", 0)):
                 r["show"] = note["show"]
     except (OSError, ValueError, TypeError, AttributeError):

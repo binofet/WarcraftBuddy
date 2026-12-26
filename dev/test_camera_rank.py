@@ -31,7 +31,7 @@ assert plain["soon"] == [] and c.show(lists, soon=["Eve"])["soon"] == ["Eve"]
 assert all(0 < r["weight"] <= 100 for r in first["shares"])         # the stream refuses the whole list otherwise
 print("all checks pass")
 
-# What a person announces: in its time only, the policy's own word first, an odd file changes nothing.
+# What a person announces: in its time only, the stronger of it and the policy's own word, an odd file changes nothing.
 import json, tempfile
 with tempfile.TemporaryDirectory() as d:
     f = os.path.join(d, "events.json")
@@ -40,8 +40,11 @@ with tempfile.TemporaryDirectory() as d:
         rows = [dict(character="Ann"), dict(character="Bob", show="fishing"), dict(character="Cid"), dict(character="Dan")]
         c.announce(rows, path, at)
         return [r.get("show") for r in rows]
-    assert told(15) == ["journey", "fishing", "nonsense", None]      # a kind nobody named before is worth a look too (SHOWN_OTHER)
-    assert told(5) == told(20) == [None, "fishing", "nonsense", None]
+    assert told(15) == ["journey", "journey", "nonsense", None]      # a kind nobody named before is worth a look too (SHOWN_OTHER)
+    assert told(5) == [None, "journey", "nonsense", None] and told(20) == [None, "fishing", "nonsense", None]
+    farewell = [dict(character="Bob", show="farewell")]
+    c.announce(farewell, f, 15)
+    assert farewell[0]["show"] == "farewell"                          # nothing a person announces hides a farewell
     assert told(15, "") == told(15, f + "x") == [None, "fishing", None, None]
 assert c.rare({"Ann": row("journey"), "Bob": row("fishing")}, {}) == ["Bob"] and c.rare({"Ann": row("journey")}, {}) == ["Ann"]
 
