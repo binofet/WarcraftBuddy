@@ -2339,7 +2339,9 @@ local function planted_near(obs)
   local watched = type(w.since) == "number" and obs.tick - w.since >= 8
   local nf = here and type(here.not_foes) == "table" and here.not_foes or {}   -- a mine is one wherever it was laid
   local found, list = {}, {}
-  for _, u in ipairs(obs.units or {}) do if u.hostile and not u.dead and not u.is_player then list[#list + 1] = u end end
+  for _, u in ipairs(obs.units or {}) do
+    if u.hostile and not u.dead and not u.is_player and not include("mends").is(here, u) then list[#list + 1] = u end   -- one that mends them harms nobody
+  end
   -- A trap among the objects (type 6) is one too, a hunter's own not. (The
   -- Blood Furnace, the Horde 61s, 2026-12-25 18:49:09 to 18:49:15, by the
   -- film: two Proximity Bombs thrown among us, five seconds each, then 1,800
@@ -2980,6 +2982,17 @@ function member_fight(obs, foes, role, orders)
   if phase == "shoot" then
     if target and not on_me and shooter(obs) then return engage(obs, target) end
     phase = "pull"   -- the others hold, and defend themselves
+  end
+  -- What mends them, planted among us, before all else (mends.lua).
+  if phase == "fight" and role ~= "healer" and shooter(obs) and not (on_me and on_me.distance <= 10) then
+    local ward = include("mends").first(obs, here)
+    if ward then
+      if memory.mends_said ~= ward.guid then
+        memory.mends_said = ward.guid
+        say(obs, string.format("%s mends them, %.0f yards off: killed first", ward.name or tostring(ward.entry), ward.distance))
+      end
+      return engage(obs, ward)
+    end
   end
   -- One that stands off and shoots us is killed first by those of us with
   -- range (los.lua), unless something is at our throat; a pet on the second.
