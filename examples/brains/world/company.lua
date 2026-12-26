@@ -2,7 +2,7 @@
 -- other together, meet short of the target, fight as one, and part again.
 -- (band.lua's groups are of those who happen to meet; each does its own work.)
 --
---   company.look(obs)            -- every tick, dead or alive (life.decide): the board, the calling, the caller's part
+--   company.look(obs)            -- true: a dungeon run began, nothing else this tick. Every tick, dead or alive (life.decide): the board, the calling, the caller's part
 --   company.fight(obs, engage)   -- true: a blow for the company
 --   company.go(obs, walk)        -- true: on the way, waiting at the meeting place, or following the lead
 --   company.on()                 -- are we in one
@@ -346,7 +346,7 @@ end
 -- All five are there: the run is the dungeon party's from here (dungeon/chance.lua).
 local function begin(obs, co, names)
   local c, w = store(), M.OPEN[co.quest]
-  c.co, c.look_at = nil, obs.tick + LOOK
+  c.co, c.look_at, c.began = nil, obs.tick + LOOK, obs.tick
   if #(obs.party or {}) > 0 then wb.leave_party() end
   local ok, why = include("dungeon/chance").begin(names, w.dungeon)
   wb.log(string.format("company: %s for %s: %s", table.concat(names, ", "), w.name, ok and "the run begins" or "no run, " .. tostring(why)))
@@ -595,8 +595,13 @@ local look
 function M.look(obs)
   if not (wb.post and wb.posters and wb.posted and wb.tell) or type(obs.time) ~= "number" then return end
   if recall(obs, store()) then return end
+  -- Waiting for the others is not standing about with nowhere to go (life.lua: ten minutes of that and it
+  -- takes the hearthstone). Deldan and Melbel, tank and healer, had waited a quarter of an hour at the inn
+  -- and were gone the moment their run began (25 Dec, 18:36:50).
+  if mine() and type(memory.life) == "table" then memory.life.stay = nil end
   look(obs)
   keep(obs, store())
+  return store().began == obs.tick
 end
 function look(obs)
   if not (wb.post and wb.posters and wb.posted and wb.tell) or type(obs.time) ~= "number" then return end
@@ -616,6 +621,7 @@ function look(obs)
     local said = WORDS[words[2]]
     if said and words[3] then said(obs, c, l.peer, unpack(words, 3)) end
   end
+  if c.began == obs.tick then return end             -- the dungeon party's from the next tick
   local co = mine()
   if co then
     local quest = held(obs, co.quest)

@@ -58,6 +58,7 @@ local function look(c)
   end
   return o
 end
+local runs
 local first_blow, order_dead                -- who struck each first; in what order they fell
 local function tick()
   t, clock = t + 1, clock + 0.25
@@ -74,8 +75,16 @@ local function tick()
         if yes then by.group = by.group or { by } c.group = by.group by.group[#by.group + 1] = c end
       end
       local o = look(c)
-      M.look(o)
-      if not c.dead then
+      c.memory.life = c.memory.life or {}
+      c.memory.life.stay = c.memory.life.stay or { tick = o.tick }              -- as life.lua does it
+      local co = c.memory.company and c.memory.company.co
+      if type(co) == "table" and co.at and o.tick > co.at + 2 then c.waited = math.max(c.waited or 0, o.tick - c.memory.life.stay.tick) end
+      local n = runs and #runs or 0
+      local began = M.look(o)
+      if runs and #runs > n then
+        c.began = began == true and o.tick - (c.memory.life.stay or o).tick < 5 and not (c.said[#c.said] or ""):find("back from", 1, true)
+      end
+      if not c.dead and not began then
         c.work = true
         local function engage(_, u)
           for _, f in ipairs(foes) do
@@ -250,7 +259,6 @@ run(600)
 expect(not (boards.company9215 and boards.company9215.ann), "Kel'gash is the Horde's: no post by one of the Alliance")
 
 -- The Deadmines: five, a warrior with Taunt and a shield and a priest among them, who may lack the quest.
-local runs
 local function five(name, class, x, y, more)
   local c = add(name, class, 21, x, y, more)
   c.quest = 2040
@@ -274,6 +282,10 @@ expect(#runs == 5, "five for the Deadmines, the priest without the quest: all be
 local same = true
 for _, r in ipairs(runs) do same = same and r:match(": (.*)$") == "bob ann cid dot eve dm" end
 expect(same, "the same order for all: the warrior, the priest, the rest", runs[1])
+local clean, longest = true, 0
+for _, c in ipairs(l) do clean = clean and c.began == true longest = math.max(longest, c.waited or 0) end
+expect(clean, "the tick it begins is given up, with no word of coming back, by all five")
+expect(longest < 5, "and the wait at the inn is not counted as standing about", longest)
 expect(l[1].memory.company.co == nil and not l[1].group, "the company is over, no group in the way of the dungeon's")
 run(500)
 local back = 0
