@@ -461,7 +461,8 @@ end
 -- are free, the cheapest stack first: Okra and Rethban Ore drop before their
 -- quests are taken (Elndan sold nine ore and Okra for Westfall Stew, 23 Dec),
 -- and a character merely short of room keeps the dearest of them.
-M.junk = junk                    -- for dev/brain-checks/drink_not_sold.lua
+M.junk = junk                    -- for market.lua's lots (resident.lua), and dev/brain-checks/drink_not_sold.lua
+M.provision = provision          -- food or drink
 
 -- Room is being made just now, for a dungeon (M.sell).
 local function making_room(obs, m)
