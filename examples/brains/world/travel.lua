@@ -978,6 +978,12 @@ local function answer(obs, sent, kind)
   return nil
 end
 
+-- What was refused as too dangerous is judged anew: we stand somewhere else now.
+function M.afresh()
+  local s = state()
+  s.x, s.too_hot, s.hot_goals, s.refused, s.no_foot = nil, nil, nil, nil, nil
+end
+
 -- True while a flight carries us: nothing is pressed. We have no word of
 -- our own flags yet, so: in the air while our place keeps changing (it
 -- follows a flight, about 300 yd every ten seconds: Thrall's trial, 25 Dec);
@@ -1033,8 +1039,7 @@ function M.flying(obs)
                        type(flag) ~= "function" and "" or up.flag and " (wb.flying read true aloft)" or " (wb.flying never read true)"))
   a.up = nil
   memory.travel.x = nil          -- the walk is planned anew from here
-  -- What was refused on foot was refused from over there.
-  memory.travel.too_hot, memory.travel.hot_goals, memory.travel.refused, memory.travel.no_foot = nil, nil, nil, nil
+  M.afresh()                     -- what was refused on foot was refused from over there
   return false
 end
 
