@@ -766,6 +766,15 @@ function M.purse_keep(obs)
   return nil
 end
 
+-- Drink bought leaves five slots for loot, once we hold enough: a run's worth;
+-- for a raider two stacks, since nobody makes room in those bags (keep_all).
+-- (Hoxtok, 2026-12-25 23:40:47: 241 bought for Stratholme, ten free slots
+-- before and none after.)
+local ROOM = 5
+local function no_room(obs, held)
+  return type(obs.free_slots) == "number" and obs.free_slots <= ROOM and held >= (M.keep_all and 40 or M.run_drinks or 40)
+end
+
 -- What we are short of: { kind, list, have, want }, those below their low mark.
 -- any_purse: as if the purse bore it (what we lack, for the party's
 -- funding: a member who cannot pay says so all the same).
@@ -782,7 +791,7 @@ function M.short(obs, any_purse)
     -- 2026-12-23: Degmir bought 90 Sweet Nectar, 11962c down to 562c, at the
     -- water seller before the potion seller; then dry with no potion twice).
     local keep = M.purse_keep(obs)
-    if n < run then list[#list + 1] = { kind = "d", list = DRINKS, have = function(o) return (stock(o, 85)) end, want = run * 2,
+    if n < run and not no_room(obs, n) then list[#list + 1] = { kind = "d", list = DRINKS, have = function(o) return (stock(o, 85)) end, want = run * 2,
                                         keep = keep, enough = run } end
   end
   local sub, kinds = nil, nil
@@ -1028,6 +1037,7 @@ function M.draw(obs)
   end
   t.n = t.n + 1
   if t.n > 24 + (M.run_drinks or 40) or obs.free_slots == 0 or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
+  if t.need.kind == "d" and no_room(obs, t.need.have(obs)) then return done() end
   if t.need.keep and (obs.money or 0) < t.need.keep and t.need.have(obs) >= (t.need.enough or 0) then return done() end
   -- Six buys that add nothing: the seller refuses us (Paxdan's five, 09:26 to
   -- 09:43: a drink dearer than their purse, asked for again without end).
