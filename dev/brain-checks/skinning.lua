@@ -21,4 +21,27 @@ expect(looted == 1 and said == 1, "then takes the hide", looted)
 begin(8617) step(1)
 step(12, { { id = 8, spell = 8617, stage = "unknown" } })
 expect(looted == 0 and said == 0, "no answer: no hide is counted", looted)
+-- The camera is told once it is a pile: the fourth hide in three minutes, not the fourth of the day.
+do
+  local shown = {}
+  wb.show = function(what, n) shown[#shown + 1] = what .. n end
+  local function hides(n, apart, free)
+    for i = 1, n do
+      local t = 1000 + i * apart
+      gather.step({ tick = t, presses = {}, free_slots = free or 9, moving = false, units = { { guid = "w" .. i, dead = true, distance = 2, unit_flags = 0x04000000 } } })
+      gather.step({ tick = t + 10, presses = { { id = t, spell = 8613, stage = "launched" } }, free_slots = free or 9, moving = false, units = {} })
+    end
+  end
+  begin(8613) hides(3, 100)
+  expect(#shown == 0, "three hides: nobody is called", table.concat(shown, " "))
+  begin(8613) hides(5, 100)
+  expect(#shown == 2 and shown[1] == "skinning120", "from the fourth on, each time", table.concat(shown, " "))
+  shown = {} begin(8613) hides(8, 400)
+  expect(#shown == 0, "one now and then: nobody", table.concat(shown, " "))
+  begin(8613) memory.gather = { tried = {}, skinned = 50 } hides(4, 100)
+  expect(#shown == 1, "a store from before: the same", table.concat(shown, " "))
+  shown, wb.show = {}, nil
+  begin(8613) hides(5, 100)
+  expect(said == 5, "a client without the call: no error", said)
+end
 if bad > 0 then error(bad .. " wrong") end

@@ -4,7 +4,7 @@
 --   local work = include("artisan_work")
 --   work.lacking(obs, s)   -- { [herb name] = how many the wanted potions still need }
 --   work.scarce(obs, s)    -- { [herb name] = true }: it alone holds up a potion
---   work.craft(obs, s)     -- true while a potion is brewed
+--   work.craft(obs, s, left)   -- true while a potion is brewed: ten in a row, a camera called first (left: seconds of working time)
 --   work.town(obs, s)      -- true while on an errand in town
 --   work.go(obs, s, place, within)   -- a walk, mounted when it is long: "there" | "going" | "stuck"
 --
@@ -251,7 +251,48 @@ local function makeable(p, have)
   return true
 end
 
-function M.craft(obs, s)
+-- How many could be made now, one after the other, each reagent used once.
+local function in_a_row(list, have)
+  local left, n = {}, 0
+  for item in pairs(have) do left[item] = to_use(have, item) end
+  for _, p in ipairs(list) do
+    local most = p.missing
+    for _, g in ipairs(p.recipe.reagents) do most = math.min(most, math.floor((left[g.item] or 0) / g.count)) end
+    if most > 0 then
+      n = n + most
+      for _, g in ipairs(p.recipe.reagents) do left[g.item] = left[g.item] - most * g.count end
+    end
+  end
+  return n
+end
+
+-- Not each potion as soon as its herbs are in the bag, but ROW of them in a row, for whoever watches (the owner, 26 Dec:
+-- "we should see people ... crafting too"): of 416 rows in three hours 360 were of one to three pieces, 3 s each, over
+-- before a camera could come. It is called first (CAMERA: 95 in 100 are there within 62 s), and we pick on until it
+-- looks. Fewer are made when they have waited for HOLD, when the bags fill, or when the time for it ends (left).
+local ROW, HOLD, CAMERA = 10, 1800, 62
+local function begin(obs, s, list, have, left)
+  local show, watched = rawget(wb, "show"), rawget(wb, "watched")
+  if not (show and watched) then return true end          -- a client that cannot call one: each as it comes
+  local n = in_a_row(list, have)
+  if n < 1 then s.hold, s.called = nil, nil return false end
+  if not s.hold or obs.tick < s.hold then s.hold = obs.tick end
+  local pressed = obs.tick - s.hold >= HOLD * TICKS or obs.free_slots <= 4 or left ~= nil and left < 120
+  if n < ROW and not pressed then return false end
+  if n >= ROW and not pressed then
+    if not s.called or obs.tick < s.called then
+      s.called = obs.tick
+      show("crafting", CAMERA + math.min(n * 4, 120))
+    end
+    if watched() == nil and obs.tick - s.called < CAMERA * TICKS then return false end
+  end
+  s.hold, s.called, s.row = nil, nil, true
+  wb.log(string.format("artisan: %d to make in a row%s", n, watched() ~= nil and ", a camera is here" or ""))
+  return true
+end
+
+-- left: seconds of working time left, where that is known.
+function M.craft(obs, s, left)
   if obs.in_combat or not wb.recipes then return false end
   local b = s.brew
   if b then
@@ -280,6 +321,7 @@ function M.craft(obs, s)
   if s.crafted_at and obs.tick >= s.crafted_at and obs.tick < s.crafted_at + 2 then return true end
   if obs.free_slots < 1 then return false end
   local list, have = M.plan(obs, s)
+  if not s.row and not begin(obs, s, list, have, left) then return false end
   for _, p in ipairs(list) do
     local f = s.failed[p.spell]
     if f and f.n >= 3 and (obs.tick < f.at or obs.tick - f.at > 600 * TICKS) then s.failed[p.spell], f = nil, nil end
@@ -296,12 +338,13 @@ function M.craft(obs, s)
       if show and not (s.shown_brew and obs.tick >= s.shown_brew and obs.tick - s.shown_brew < 160) then
         local n = p.missing
         for _, g in ipairs(p.recipe.reagents) do n = math.min(n, math.floor(to_use(have, g.item) / g.count)) end
-        if n >= 10 then s.shown_brew = obs.tick show("crafting", math.min(n * 4, 120)) end
+        if n >= 10 then s.shown_brew, s.shown_at = obs.tick, nil show("crafting", math.min(n * 4, 120)) end   -- in the place of a plant's call
       end
       wb.cast(p.spell)
       return true
     end
   end
+  s.row = nil
   return false
 end
 
