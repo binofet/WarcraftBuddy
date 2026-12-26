@@ -2747,10 +2747,15 @@ local function fight(obs, foes, orders)
   -- healers died to them one after another and then all twenty (25 Dec 02:17).
   -- Not the small ones of a careful boss, who never cease: those are three mages' and the tanks'
   -- behind the first five. Twenty of us turned from Broodlord forty to sixty times each (25 Dec 17:41).
-  if orders.phase == "fight" and role == "damage" then
+  -- Nor while a big one is up on the march: with this above the step out of the fire and above the
+  -- kill order, nobody left three Hatchers' Flamestrike and nobody turned to them; 78,000 of fire,
+  -- and forty dead in the hall (25 Dec 18:18:15 to 18:18:58). Who stands in fire leaves it first.
+  if orders.phase == "fight" and role == "damage" and not memory.off_fire and not in_rain(obs) then
     local healer, at = {}, nil
     for name, guid in pairs(grouped()) do if data.role[name] == "healer" then healer[guid] = true end end
-    local his = careful_up(foes) and not small_keeper(obs)
+    local his = false
+    for _, u in ipairs(foes) do his = his or not u.dead and not small_one(u.entry) end
+    his = his and not small_keeper(obs)
     for _, u in ipairs(foes) do
       if not u.dead and u.target and healer[u.target] and not (his and small_one(u.entry)) and not is_boss(u.entry) and (u.distance or 99) < 45 and (not at or u.distance < at.distance) then at = u end
     end

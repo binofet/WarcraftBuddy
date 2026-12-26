@@ -4113,9 +4113,32 @@ do
     decide(look(tick, 3, { map = 469, in_combat = true, attacking = true, units = { him } }))
     return memory.no_mana
   end
+  -- On the march a Hatcher burns the ground and a whelp is at a healer: the Hatcher, and out of the fire first.
+  wb.group = function() return { { name = "Maldan", guid = "m1" }, { name = "Malmir", guid = "h1" } } end
+  local hatcher = foe(4, "m1", 60000, 12468)
+  hatcher.x, hatcher.y = 1015, -900
+  at = {}
+  local function march(from, to)
+    for tick = from, to do
+      memory.now = tick / 4
+      on_message("maldan", string.format("rs fight 469 1000 -900 -180 %s 1000 -900 -180 1000 -900 -180 m1 maldan=%s", hatcher.guid, hatcher.guid))
+      decide(look(tick, 3, { map = 469, in_combat = true, attacking = true, units = { whelp, hatcher } }))
+    end
+  end
+  march(131, 140)
+  expect(at[#at] == 12468, "a Hatcher before a whelp at a healer", at[#at])
+  local spell = wb.spell
+  wb.spell = function(id) return id == 22275 and { id = id, name = "Flamestrike", cost = 0, cost_percent = 0, power_type = 0, cast_time = 0, range = 0 } or spell(id) end
+  auras["0000000000000001"] = { { spell = 22275, name = "Flamestrike", harmful = true, stacks = 1 } }
+  memory.off_fire = nil
+  hatcher.dead = true      -- none but the whelp: it is not gone to from within the fire
+  march(141, 142)
+  expect(memory.off_fire ~= nil, "in a Flamestrike with a whelp at a healer: out of it first", memory.off_fire)
+  auras["0000000000000001"], wb.spell, memory.off_fire = nil, spell, nil
+  wb.group = group
   him.max_health = 300000
-  expect(awake(131, 300000) == 131, "a careful boss whole and awake: no mana won back", memory.no_mana)
-  expect(awake(132, 270000) == nil, "at nine tenths: it is again", memory.no_mana)
+  expect(awake(151, 300000) == 151, "a careful boss whole and awake: no mana won back", memory.no_mana)
+  expect(awake(152, 270000) == nil, "at nine tenths: it is again", memory.no_mana)
 end
 
 -- Ayamiss hanging four yards over us at 90%, eight of her swarm about the tank: a mage with
