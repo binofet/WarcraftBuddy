@@ -82,10 +82,16 @@ function M.out(obs, on, go)
   if not on or obs.dead or obs.ghost or not rawget(wb, "water") then memory.in_lava = nil return false end
   if not (rawget(wb, "swimming") and wb.swimming()) and not wet(obs.x, obs.y, obs.z) then
     memory.dry_at = { x = obs.x, y = obs.y, z = obs.z, map = obs.map, tick = obs.tick }
-    memory.in_lava = nil
+    memory.in_lava, memory.lava_edge = nil, nil
     return false
   end
   local l = memory.in_lava
+  -- Only touched in passing: out of a fight, walking and not a point of health lost, one walks on,
+  -- three seconds at most. On the way out of Ragnaros' chamber 155 were turned back in seven
+  -- minutes, nearly all in full health, and the way took those minutes (25 Dec 22:58 to 23:05).
+  local e = memory.lava_edge
+  if not e or obs.tick < e.at then e = { at = obs.tick, health = obs.health or 0 } memory.lava_edge = e end
+  if not l and obs.moving and not obs.in_combat and (obs.health or 0) >= e.health and obs.tick - e.at < 12 then return false end
   -- There and it burns still, or five seconds on the way: the nearest dry ground instead. A place
   -- an older version had called dry outlived the load, and three rogues burned on it (25 Dec 22:14).
   -- Asked anew every two seconds there, every five on the way, each time from three yards further:
