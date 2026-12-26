@@ -52,7 +52,7 @@ local hangout = include("world/hangout")
 local function observe(c, tick)
   local units = {}
   for _, o in ipairs(crowd) do
-    if o ~= c and o.map == c.map then
+    if o ~= c and o.map == c.map and c.blind ~= o.guid then
       units[#units + 1] = { guid = o.guid, is_player = true, hostile = o.side ~= c.side, dead = false, x = o.x, y = o.y, z = 0, distance = dist(o, c), unit_flags = 0, moving = o.goal ~= nil, facing = o.facing or 0 }
     end
   end
@@ -180,6 +180,25 @@ expect(walks >= 10, "with it they walk through the town", walks)
 expect(slowly > 0 and fast == 0, "at a walking pace", fast .. " of " .. (fast + slowly))
 expect(n >= walks, "with stops at the sights", n .. " in " .. walks)
 expect(pairs_on > 0 and abreast / pairs_on > 0.75, "those who come along keep beside", abreast .. " of " .. pairs_on)
+-- In a crowd the one who leads is not among the units shown: they come after it by its note.
+local lead, mate
+for _ = 1, 3000 do
+  at = run(at, 4)
+  for _, c in ipairs(crowd) do
+    local b = c.memory.hangout.job
+    if b and b.kind == "beside" then for _, o in ipairs(crowd) do if o.guid == b.lead and o.goal and dist(o, o.goal) > 40 then lead, mate = o, c end end end
+  end
+  if mate then break end
+end
+if mate then
+  mate.blind = lead.guid
+  at = run(at, 60)
+  expect(dist(mate, lead.memory.hangout.job) < dist(lead, lead.memory.hangout.job) + 5, "out of sight, one goes where the leg goes", dist(mate, lead))
+  mate.blind = nil
+  at = run(at, 40)
+  local job = mate.memory.hangout.job
+  expect(job and job.kind == "beside" or not lead.memory.hangout.walk, "and is with it again after", job and job.kind)
+else expect(false, "nobody came along in fifty minutes") end
 local left = 0
 for _, c in ipairs(crowd) do if c.memory.hangout.walk then left = left + 1 end end
 local notes = 0

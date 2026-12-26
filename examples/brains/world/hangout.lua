@@ -442,6 +442,12 @@ local function walk_ends(s)
   s.walk = nil
 end
 
+-- For those who come along: who is asked, and where this leg goes, for whoever loses sight of us (below).
+local function note(obs, s, to)
+  local w = s.walk
+  wb.post("strolls", { at = w.at, guid = obs.guid, with = w.with, to = { x = to.x, y = to.y, z = to.z } })
+end
+
 -- The way to the next sight, or nil when there is none: the walk is over.
 local function leg(obs, s)
   local w, W = s.walk, P.walk
@@ -458,7 +464,9 @@ local function leg(obs, s)
     local x, y, z = wb.walkable(p.x + 6 * math.cos(a), p.y + 6 * math.sin(a), p.z, 4)
     if not x then x, y, z = p.x + 3 * math.cos(a), p.y + 3 * math.sin(a), p.z end      -- ground not looked at yet: the route says
     p.seen = true
-    return { kind = "sight", x = x, y = y, z = z, face = math.atan2(p.y - y, p.x - x) }
+    local job = { kind = "sight", x = x, y = y, z = z, face = math.atan2(p.y - y, p.x - x) }
+    if w.posted then note(obs, s, job) end
+    return job
   end
   return nil
 end
@@ -483,8 +491,8 @@ local function set_out(obs, s, base)
       end
     end
     if #with > 0 then
-      s.walk.posted = true
-      wb.post("strolls", { at = obs.time, guid = obs.guid, with = with })
+      s.walk.posted, s.walk.at, s.walk.with = true, obs.time, with
+      note(obs, s, first)
       first.wait = obs.tick + 24                                     -- six seconds for them to get up
     end
   end
@@ -514,11 +522,23 @@ end
 local function beside(obs, s, job)
   local lead
   for _, u in ipairs(obs.units or {}) do if u.guid == job.lead then lead = u break end end
-  if lead then job.met = obs.tick elseif obs.tick - job.met > 32 then s.job = nil return end
-  if not lead then return end
   if obs.tick >= (job.ask or 0) then
     job.ask = obs.tick + 16
-    if wb.posted("strolls", job.name).at ~= job.note then s.job = nil return end          -- the walk is over
+    local note = wb.posted("strolls", job.name)
+    if note.at ~= job.note then s.job = nil return end               -- the walk is over
+    job.to = type(note.to) == "table" and note.to or nil
+  end
+  -- Out of sight: a body is shown the twenty-four units nearest it, and in a full inn the one who leads is soon not among
+  -- them (Valfay and Valsyn, Stormwind, 26 Dec). Then to where the leg goes, at a run, until it is seen again.
+  if lead then job.met = obs.tick
+  elseif obs.tick - job.met > 240 then s.job = nil return
+  else
+    if job.to and obs.tick - job.met >= 4 and obs.tick >= (job.again or 0) and flat(job.to, obs) > 3 then
+      job.again, job.faced = obs.tick + 12, nil
+      pace(false)
+      wb.move_to(job.to.x, job.to.y, job.to.z)
+    end
+    return
   end
   local f = lead.facing or 0
   local on = lead.moving and 4 or 0                                  -- where it will be when we get there
