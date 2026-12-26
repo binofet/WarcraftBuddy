@@ -1463,11 +1463,13 @@ do
     put("services", function(f) return (f == 0x10000 or f == 0x2000) and { isle, hold } or {} end)
     ground, state, memory = { [-2059] = { 9, 20 }, [-708] = { 58, 62 } }, "going", {}
     memory = { resident = { inn = { entry = 17553, map = 530, x = isle.x, y = isle.y, z = isle.z, name = "Innkeeper" }, home_done = true, bound = true, inn_checked = 3 } }
+    put("kept", function() return { resident = { converted = { at = 1 } } } end)
     a = on(3, 49, 530)
     expect(a == nil and rides >= 1, "settled there by the older rule: it goes too", tostring(a) .. " " .. rides)
     memory = { resident = { inn = { entry = 17553, map = 530, x = isle.x, y = isle.y, z = isle.z, name = "Innkeeper" }, home_done = true, bound = true, inn_checked = 3 } }
     a = on(3, 18, 530)
     expect(a == 17553 and rides == 0, "one of 18 stays", tostring(a) .. " " .. rides)
+    put("kept", function() return {} end)
     state, memory = "failed", {}
     local tired = false
     ride.resting = function() return tired end
@@ -1501,7 +1503,7 @@ do
     ground = {}
     local function lives(level, came, new)
       put("kept", function() return { resident = { converted = came and { at = 1 } or nil } } end)
-      memory = { resident = { set_out = true, inn_checked = 5, home_done = true, bound = true, arrived = 5,
+      memory = { resident = { set_out = true, inn_checked = 6, home_done = true, bound = true, arrived = 5,
                               inn = not new and { entry = 2352, map = 0, x = SOUTH.x, y = SOUTH.y, z = SOUTH.z, name = "Innkeeper Anderson" } or nil } }
       live(3, -1081, -398, function(o) o.map, o.level, o.race = 0, level, 1 end)
       return memory.resident.inn and memory.resident.inn.entry
@@ -1525,6 +1527,25 @@ do
     memory.resident.inn_checked, memory.resident.home_done = nil, true
     local b = south(2)
     expect(a == 7733 and b == 7733, "a neutral town takes us in, and is kept; the enemy's with more quests is not asked", tostring(a) .. " " .. tostring(b))
+    -- A blood elf of 50 in Quel'Thalas: one quest, grey ground: by the orb. life.lua's step is played (dev/brain-checks/orb.lua has it).
+    put("friendly", function() return true end)
+    local JOVIA = { entry = 17630, x = 9566, y = -7223, z = 16, distance = 500, faction = 1604 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { JOVIA, hold } or {} end)
+    ground = { [9566] = { 5, 7 }, [-708] = { 58, 62 } }
+    local orb, steps, works = inc.life.leave_by_orb, 0, true
+    inc.life.leave_by_orb = function() steps = steps + 1 return works end
+    local function silver(n, map, y) live(n, 9411, y or -6822, function(o) o.map, o.level, o.race = map, 50, 10 end) return memory.resident.inn and memory.resident.inn.entry end
+    memory = { resident = { set_out = true, inn = { entry = 17630, map = 530, x = 9566, y = -7223, z = 16, name = "Innkeeper Jovia", faction = 1604 }, home_done = true, bound = true, inn_checked = 5 } }
+    a = silver(4, 530)
+    expect(a == nil and steps >= 2 and memory.resident.off and memory.resident.off.orb, "50 in Quel'Thalas: by the orb, one quest or none", tostring(a) .. " " .. steps)
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { { entry = 2388, x = -5, y = -942, z = 57, distance = 3000, faction = 68 } } or {} end)
+    a = silver(2, 0, 346)
+    expect(a == 2388 and not memory.resident.off, "in the Undercity's ruins: a town there", tostring(a))
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { JOVIA } or {} end)
+    works, memory = false, { resident = { set_out = true } }
+    a = silver(60, 530)
+    expect(a == nil and memory.resident.off_failed and ride.resting({ tick = memory.ride.failed_till - 10 }), "the orb out of reach: half an hour's rest, then again", tostring(a))
+    inc.life.leave_by_orb = orb
     put("friendly", nil)
     put("kept", function() return {} end)
   end

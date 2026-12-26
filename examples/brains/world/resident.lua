@@ -151,7 +151,7 @@ end
 -- A home chosen by an older rule is looked at once more: the enemy's, or another
 -- inn while a residents' town of ours is on the map, is given up, and with it
 -- the bind and homecoming, so the resident goes to the right one.
-local CHECK = 5
+local CHECK = 6
 
 local function residents_town(obs)
   local best
@@ -186,6 +186,12 @@ local function grey(level)
   if level <= 5 then return 0 elseif level < 40 then return level - 5 - math.floor(level / 10) elseif level < 60 then return level - 1 - math.floor(level / 5) end
   return level - 9
 end
+-- Map 530 is three lands to one on foot: the draenei's isles, Quel'Thalas and Outland. In the spawn data nothing stands
+-- between y -10,519 and -8,059, nor between -5,387 and -155; the lines run through the middle of those gaps.
+local function land(map, y)
+  if map ~= 530 then return 0 end
+  return y < -9289 and 1 or y < -2771 and 2 or 3
+end
 -- Second result: the best of them still lies in ground grey to us (the draenei's isles to one of 49; the isles share
 -- their map with Outland, whose towns are above us and count for nothing here).
 -- A town tried and not reached (s.unreached, by entry) is passed over: Feathermoon stands on an isle, and nobody walks there.
@@ -198,7 +204,7 @@ local function fitting_town(obs)
   for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do      -- the nearest first
     local town
     for _, f in ipairs(flights) do town = town or apart(f, c) < 300 and ours(obs, f.faction, nil) end
-    if town and not unreached[c.entry] and ours(obs, c.faction, inn_name(c.entry)) then
+    if town and not unreached[c.entry] and land(obs.map, c.y) == land(obs.map, obs.y) and ours(obs, c.faction, inn_name(c.entry)) then
       local low, high = ground_round(obs, c)
       local g = low and low <= obs.level and math.max(0, obs.level - high)
       if g and (not gap or g < gap) then best, gap = c, g end
@@ -217,12 +223,6 @@ local TRAP = 14731
 local function quests_at(obs, entry)
   local row = (town_quests[ALLIANCE_RACE[obs.race] and "alliance" or "horde"] or {})[entry]
   return row and row[2][(obs.level or 0) - row[1] + 1] or 0
-end
--- Map 530 is three lands to one on foot: the draenei's isles, Quel'Thalas and Outland. In the spawn data nothing stands
--- between y -10,519 and -8,059, nor between -5,387 and -155; the lines run through the middle of those gaps.
-local function land(map, y)
-  if map ~= 530 then return 0 end
-  return y < -9289 and 1 or y < -2771 and 2 or 3
 end
 -- A town that takes us in: our side's, or a neutral one such as Gadgetzan. ours() asks the client, which calls neither a
 -- neutral innkeeper nor an enemy's hostile; the table has each side's towns by the game's own factions, no enemy's.
@@ -260,7 +260,22 @@ local function way_off(obs)
       end
     end
   end
+  -- Quel'Thalas: the orb in Silvermoon to the Undercity's ruins (life.lua, leave_by_orb: used by ours since 24 Dec).
+  if not best and obs.map == 530 and land(530, obs.y) == 2 and not ALLIANCE_RACE[obs.race] and life.leave_by_orb then
+    best = { name = "orb to the Undercity", orb = true, from = { map = 530, x = 10032, y = -7000 }, to = { map = 0 } }
+  end
   return best
+end
+-- One step by the orb, in ride.step's words. None to be seen there for ten seconds (40, as mount.lua waits), no way
+-- to it, or it does nothing: failed, and rests as a failed ride does.
+local function by_orb(obs, off)
+  if obs.map ~= 530 then return "there" end
+  if life.leave_by_orb(obs, { hubs = {}, faction = "horde" }, travel.to) then off.vain = nil return "going" end
+  off.vain = (off.vain or 0) + 1
+  if off.vain <= 40 and not (memory.life and memory.life.orb_failed) then return "going" end
+  if memory.life then memory.life.orb_failed, memory.life.orb_at = nil, nil end
+  memory.ride = { failed_till = obs.tick + 7200 }
+  return "failed"
 end
 local function off_the_map(obs)
   local s = store()
@@ -273,7 +288,7 @@ local function off_the_map(obs)
       if unit.targeting_me and unit.hostile and not unit.dead then return false end
     end
   end
-  local state = ride.step(obs, route, travel.to)
+  local state = route.orb and by_orb(obs, route) or not route.orb and ride.step(obs, route, travel.to)
   if state ~= "there" and state ~= "failed" then return true end
   wb.log(state == "there" and "resident: across by the " .. route.name .. ": a town here" or "resident: the " .. route.name .. " came to nothing: again in half an hour")
   s.off, s.off_failed = nil, state == "failed" or nil
@@ -325,6 +340,8 @@ local function town(obs)
     local why
     if not ours(obs, s.inn.faction, s.inn.name) and not (came_later() and takes_us(obs, s.inn.entry)) then
       why = "is the other side's inn"
+    elseif came_later() and type(s.inn.moved) ~= "number" and select(2, fitting_town(obs)) and way_off(obs) then
+      why = string.format("gives nothing to one of %d", obs.level)
     elseif came_later() and type(s.inn.moved) ~= "number" and quests_at(obs, s.inn.entry) == 0 and town_by_quests(obs) then
       why = string.format("has no quest for one of %d", obs.level)
     elseif not watch.OWNER[s.inn.name] and type(s.inn.moved) ~= "number" then   -- (a house moved to is meant, below)
@@ -332,10 +349,6 @@ local function town(obs)
       local r = later and not s.home_done and town_by_quests(obs) or not (later and s.home_done) and residents_town(obs) or
                 not s.home_done and fitting_town(obs)      -- one never reached is chosen afresh
       if r and r.entry ~= s.inn.entry then why = "is not the residents' town (" .. inn_name(r.entry) .. " is)" end
-      if not r then
-        local _, nothing = fitting_town(obs)
-        if nothing and way_off(obs) then why = string.format("gives nothing to one of %d", obs.level) end
-      end
     end
     if why then
       wb.log(string.format("resident: %s %s: a home there instead", s.inn.name, why))
@@ -354,10 +367,8 @@ local function town(obs)
   if obs.dead or obs.ghost then return nil end
   if s.off or s.off_failed and ride.resting(obs) then return nil end      -- failed: the ride is asked for again after its rest
   s.off_failed = nil
-  local n, nothing = town_by_quests(obs), nil
-  if n then wb.log(string.format("resident: %d quests for one of %d start at %s", quests_at(obs, n.entry), obs.level, inn_name(n.entry))) end
-  n = n or residents_town(obs)
-  if not n then n, nothing = fitting_town(obs) end
+  -- Ground of our level first: at 50 one quest is left in Quel'Thalas, among creatures of 5 to 20 (Varmir).
+  local fits, nothing = fitting_town(obs)
   if nothing then
     s.off = way_off(obs)
     if s.off then
@@ -366,6 +377,9 @@ local function town(obs)
     end
     if ride.resting(obs) then s.off_failed = true return nil end
   end
+  local n = town_by_quests(obs)
+  if n then wb.log(string.format("resident: %d quests for one of %d start at %s", quests_at(obs, n.entry), obs.level, inn_name(n.entry))) end
+  n = n or residents_town(obs) or fits
   if not n then
     for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
       if c.distance <= TOWN and ours(obs, c.faction, inn_name(c.entry)) then n = c break end
