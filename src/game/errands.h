@@ -24,7 +24,7 @@ struct Errand {
                              spirit_queue, bind,
                              mail_list, mail_send, mail_take, mail_delete, mail_return,
                              auction_hello, auction_list, auction_mine, auction_bids,
-                             auction_sell, auction_bid, auction_cancel, gossip_select, taxi_ask, taxi_go, unequip, count_ };
+                             auction_sell, auction_bid, auction_cancel, gossip_select, taxi_ask, taxi_go, unequip, self_raise, count_ };
   enum class Stage : uint8_t { not_sent, sent, done, failed, unknown };
   uint64_t id = 0;
   Kind kind = Kind::none;
@@ -156,6 +156,8 @@ class Errands {
   // Death: leave the body for the graveyard, take the body back when near
   // it, or have a spirit healer raise the character where it stands.
   uint64_t release(uint64_t now_ms);
+  uint64_t raise_self(uint64_t now_ms);   // By the soulstone or ankh the server holds for us; only before the release.
+  uint32_t self_raise() const;            // The spell that would do it; 0 when there is none.
   uint64_t reclaim(uint64_t now_ms);
   uint64_t spirit_healer(uint64_t npc, uint64_t now_ms);
   // Battlegrounds. Queueing names a battleground type; entering and leaving

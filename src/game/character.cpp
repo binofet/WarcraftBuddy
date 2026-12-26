@@ -1895,6 +1895,7 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     size_t n = caster_.known().size();
     return n ? static_cast<double>(n) + 1e6 * caster_.replaced() : 0.0;
   };
+  book_view_.self_raise = [this] { return errands_.self_raise(); };
   book_view_.cooldown_ms = [this](uint32_t spell) { return caster_.cooldown_left(spell, Loop::clock_ms()); };
   book_view_.uses = [this] {
     return std::vector<std::pair<uint32_t, uint32_t>>(caster_.launches().begin(), caster_.launches().end());
@@ -2679,6 +2680,7 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kBuy: return errands_.buy(a.spell, static_cast<uint32_t>(a.param > 1 ? a.param : 1), Loop::clock_ms());
     case brain::kRepair: return errands_.repair(a.guid, Loop::clock_ms(), a.target);
     case brain::kRelease: return errands_.release(Loop::clock_ms());
+    case brain::kRaiseSelf: return errands_.raise_self(Loop::clock_ms());
     case brain::kReclaim: return errands_.reclaim(Loop::clock_ms());
     case brain::kSpiritHealer: return errands_.spirit_healer(a.guid, Loop::clock_ms());
     case brain::kSpiritQueue: return errands_.spirit_queue(a.guid, Loop::clock_ms());

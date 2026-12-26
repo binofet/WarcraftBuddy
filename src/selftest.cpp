@@ -1720,6 +1720,16 @@ static void test_items_and_quests() {
   // body is back when it is seen alive and no longer one.
   CHECK(change_object(world, me, {{field::UNIT_HEALTH, 0}}));
   CHECK(!errands.ghost());
+  // A soulstone: the server names its spell on our body, and it brings us back without a release.
+  CHECK(errands.self_raise() == 0);
+  CHECK(change_object(world, me, {{field::PLAYER_SELF_RES_SPELL, 3026}}));
+  CHECK(errands.self_raise() == 3026);
+  errands.raise_self(15900);
+  CHECK(sent.back().opcode == op::CMSG_SELF_RES && last().pending() && last().arg == 3026);
+  CHECK(change_object(world, me, {{field::UNIT_HEALTH, 400}, {field::PLAYER_SELF_RES_SPELL, 0}}));
+  errands.poll(15950);
+  CHECK(last().stage == Stage::done && errands.self_raise() == 0);
+  CHECK(change_object(world, me, {{field::UNIT_HEALTH, 0}}));
   errands.release(16000);
   CHECK(sent.back().opcode == op::CMSG_REPOP_REQUEST && last().pending());
   CHECK(change_object(world, me, {{field::UNIT_HEALTH, 1}, {field::PLAYER_FLAGS, 0x10}}));
@@ -1905,7 +1915,8 @@ static void test_post() {
   const uint64_t box = 0xF110000000000123ull, npc = 0xF130000000002211ull;
   const uint64_t ore = 0x4000000000000a01ull, bar = 0x4000000000000a02ull, friend_guid = 0x99;
   CHECK(std::string(errand_kind_name(Errand::Kind::mail_list)) == "mail_list" &&
-        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" && kErrandKinds == 35 &&
+        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" &&
+        std::string(errand_kind_name(static_cast<Errand::Kind>(kErrandKinds - 1))) == "self_raise" &&
         std::string(errand_kind_name(static_cast<Errand::Kind>(200))) == "none");
 
   // --- Mail. Nothing can be taken before a list has arrived.

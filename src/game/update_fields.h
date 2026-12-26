@@ -58,6 +58,7 @@ enum : uint16_t {
   PLAYER_SKILL_INFO = 0x27c,   // 128 x 3: id | step << 16, value | max << 16, bonuses
   PLAYER_CHARACTER_POINTS1 = 0x3fc,  // Talent points not yet spent.
   PLAYER_COINAGE = 0x492,
+  PLAYER_SELF_RES_SPELL = 0x4af,     // What would raise us from the dead by ourselves (a soulstone, an ankh); 0: nothing.
   PLAYER_END = 0x52e,
 
   GAMEOBJECT_CREATED_BY = 0x06, // 2

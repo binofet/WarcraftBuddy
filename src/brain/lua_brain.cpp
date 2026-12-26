@@ -1163,6 +1163,7 @@ class LuaBrain final : public Brain {
     return errand(L, kQuestTurnIn, true, static_cast<uint32_t>(luaL_checknumber(L, 2)),
                   static_cast<float>(luaL_optnumber(L, 3, 0)));
   }
+  static int l_raise_self(lua_State* L) { return errand(L, kRaiseSelf, false, 0, 0); }   // wb.raise_self(): see wb.self_raise
   static int l_release(lua_State* L) { return errand(L, kRelease, false, 0, 0); }
   static int l_reclaim(lua_State* L) { return errand(L, kReclaim, false, 0, 0); }
   static int l_spirit_healer(lua_State* L) { return errand(L, kSpiritHealer, true, 0, 0); }
@@ -2051,6 +2052,15 @@ class LuaBrain final : public Brain {
   static int l_spell_count(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     lua_pushnumber(L, book && book->known_mark ? book->known_mark() : 0);
+    return 1;
+  }
+  // The spell that would raise us by ourselves (a soulstone laid on us, a shaman's ankh), nil when
+  // there is none. The server fills it in as we die; wb.raise_self() uses it, and only before wb.release().
+  static int l_self_raise(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    uint32_t spell = book && book->self_raise ? book->self_raise() : 0;
+    if (spell) lua_pushnumber(L, spell);
+    else lua_pushnil(L);
     return 1;
   }
   static int l_cooldown(lua_State* L) {   // wb.cooldown(spell) -> seconds the server says are left; 0 if none known.
@@ -3375,7 +3385,7 @@ class LuaBrain final : public Brain {
         {"use_item", l_use_item}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"vendor", l_vendor}, {"sell", l_sell},
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select}, {"reset_instances", l_reset_instances},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
-        {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},
+        {"vendor_items", l_vendor_items}, {"release", l_release}, {"self_raise", l_self_raise}, {"raise_self", l_raise_self}, {"reclaim", l_reclaim},
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
         {"trainer_spells", l_trainer_spells}, {"bind", l_bind}, {"taxi_ask", l_taxi_ask}, {"taxi", l_taxi},

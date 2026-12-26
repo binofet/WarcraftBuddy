@@ -126,6 +126,7 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // How many spells are known, plus a million for each that took another's place, so that it
   // changes with the book: a new rank leaves the bare number as it was. 0 only when none is known.
   std::function<double()> known_mark;
+  std::function<uint32_t()> self_raise;   // What would raise us by ourselves (a soulstone, an ankh); 0: nothing.
   std::function<std::vector<Heard>(uint64_t)> heard;    // Lines after that sequence number, oldest first.
   std::function<uint64_t(uint32_t)> cooldown_ms;         // Server-stated time left; 0 when none is known.
   std::function<bool()> mounted;                         // Riding a mount now.
