@@ -1215,6 +1215,28 @@ local function release_word(obs)
     end
     if not other then return end
   end
+  -- One whose body refused our raise three times from on top of it: we try it
+  -- no more (raise.lua), so the word goes now, and every ten seconds until it
+  -- is heard. (A chance five's tank in the Deadmines, 2026-12-25 19:57:19:
+  -- dead in a doorway, the Heavy Door in the line, "line of sight" from one
+  -- yard; "it must release" went to our own log only, and four well ones
+  -- stood by the body for ten minutes.)
+  if not obs.in_combat and type(memory.raise_refused) == "table" then
+    local word = type(memory.refused_word) == "table" and memory.refused_word or {}
+    memory.refused_word = word
+    for _, m in ipairs(obs.party or {}) do
+      if m.dead and type(m.name) == "string" and m.guid and raise.refused(m.guid) then
+        local at = word[m.guid]
+        if type(at) ~= "number" or obs.tick < at or obs.tick - at >= 40 then
+          if type(at) ~= "number" then say(obs, string.format("%s's body refused our raise three times: told to release", m.name)) end
+          word[m.guid] = obs.tick
+          wb.tell(string.lower(m.name), "release")
+        end
+      elseif not m.dead then
+        word[m.guid or 0] = nil
+      end
+    end
+  end
   local apart = type(memory.apart) == "table" and memory.apart or {}
   memory.apart = apart
   -- The same for one dead more than 500 yards from us on our own map: too
@@ -2932,7 +2954,7 @@ function member_fight(obs, foes, role, orders)
     -- A ranged one shoots it from our ground (within 20 yards of the anchor,
     -- 30 yards' reach): what we must not do is walk out, not shoot out.
     local ranged = shooter(obs)
-    if ranged and target.distance <= 30 and field.gap(obs, anchor) <= 20 then
+    if ranged and target.distance <= 30 and field.gap(obs, anchor) <= 20 and include("los").from_here(obs, target, anchor) then
       if memory.finishing ~= target.guid then
         memory.finishing = target.guid
         say(obs, string.format("shooting %s from our ground: %.0f%%, %.0f yards from the anchor", target.name or target.entry,
@@ -4309,7 +4331,16 @@ function lead_fight(obs, foes)
   gently(obs, foes, sleeper)
   if stop_caller(obs, foes) then return end
   if memory.retreat and retreat_tank(obs, foes, sleeper) then return end
-  tank_fight(obs, awake(foes, sleeper))
+  -- Not off to one that stands by others not yet in the fight (wake.lua).
+  local at_hand, left = include("wake").leave(obs, awake(foes, sleeper))
+  if left then
+    if memory.wake_said ~= left.guid then
+      memory.wake_said = left.guid
+      say(obs, string.format("%s stands by others not in the fight, %.0f yards off: what is at hand first", left.name or "?", left.distance or 0))
+    end
+    taunt_back(obs, foes, sleeper)
+  end
+  tank_fight(obs, at_hand)
 end
 end
 
@@ -5908,8 +5939,14 @@ local function clear(obs, foes, goal)
   -- Round by the water: cell after cell, forty seconds more for each.
   local route = type(ld) == "table" and type(ld.route) == "table" and #ld.route > 0 and type(ld.at) == "number" and ld.route or nil
   local allowed = 240 + (route and 40 * #route or 0)
+  -- Once there, it is done with: the walk from it is not called back to it
+  -- three yards on. (dg4h, Blackfathom, 2026-12-25 19:40:39: at -444 102, 620
+  -- yards' whole walk to Gelihast before them, "walk to stop 3, then across
+  -- the water" by turns for thirty seconds, then another way tried that ends
+  -- under a ledge; Lorgus Jett the same, 19:44:56. Three bosses given up.)
+  if type(ld) == "table" and ld.stop == memory.stop and type(ld.x) == "number" and near(obs, ld, 3) then ld.landed = true end
   if type(ld) == "table" and ld.stop == memory.stop and type(ld.tick) == "number" and obs.tick >= ld.tick and obs.tick - ld.tick < allowed and
-     type(ld.x) == "number" and not near(obs, ld, 3) and not goal then
+     type(ld.x) == "number" and not ld.landed and not goal then
     set_phase(obs, "walk")
     if route then
       for k = #route - 1, ld.at, -1 do   -- the farthest we are at: a dive may pass some by
@@ -7807,9 +7844,22 @@ function decide(obs)
     -- every fifteen seconds "out of the water ... to the ground" swam on the spot).
     local water = rawget(wb, "water")
     local depth = water and water(obs.x, obs.y, obs.z)
+    -- One who breathes stays by a leader who stands dry: he waits for us
+    -- there. (dg4h, Blackfathom, 2026-12-25 20:32-20:36: he on a dry patch in
+    -- the shallows, the others at five yards sent back every fifteen seconds
+    -- to the shore 38 yards off; each time "far", he paused, and the thirty
+    -- seconds after which he looks for a way by water began anew.)
+    local dry_leader = false
+    if not leading and party[1] and type(left) ~= "number" and type(depth) == "number" then
+      local m = member(obs, party[1])
+      if m and m.in_view and not m.dead and type(m.z) == "number" and type(m.distance) == "number" and m.distance <= 15 then
+        local his = water(m.x, m.y, m.z)
+        dry_leader = not (type(his) == "number" and his >= 1.4)
+      end
+    end
     if not wb.swimming() and type(left) ~= "number" and not (type(depth) == "number" and depth >= 1.4) then
       memory.ground, memory.wet_since = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }, nil
-    elseif not obs.in_combat and not obs.moving then
+    elseif not obs.in_combat and not obs.moving and not dry_leader then
       if type(memory.wet_since) ~= "number" or obs.tick < memory.wet_since then memory.wet_since = obs.tick end
       local g = memory.ground
       -- Already at it, or two minutes going there and still in the water:
@@ -8252,6 +8302,16 @@ function decide(obs)
     local lead_gap = include("whole").lead_yards(obs, here, string.lower(party[1] or ""), lead_m)
     local lead_far = lead_gap == nil or lead_gap > 300
     if lead_m and lead_gap == nil and lead_m.in_view then lead_far = false end
+    -- Yards that leap by hundreds between two looks: gone through a door,
+    -- the word of the new map not here yet. Fifteen seconds for it. (dg5a,
+    -- the Blood Furnace, 2026-12-25 18:59:58 to 19:00:01: the leader in,
+    -- three of us 30 yards from the door, "the leader 3162 yards off", home
+    -- by the stone and four minutes' walk back.)
+    local lg = memory.lead_gap
+    if type(lg) ~= "table" or type(lg.tick) ~= "number" or type(lg.gap) ~= "number" or obs.tick < lg.tick or obs.tick - lg.tick > 60 then lg = nil end
+    local leapt = lg and (lead_gap and lead_gap - lg.gap > 300 and obs.tick or type(lg.leapt) == "number" and lg.leapt <= obs.tick and lg.leapt) or nil
+    if lead_gap then memory.lead_gap = { tick = obs.tick, gap = lead_gap, leapt = leapt } end
+    if leapt and obs.tick - leapt < 60 then lead_far = false end
     -- At home with the sickness and the leader far: we stay in the town
     -- until it is off us (ten minutes at most, its own length) and do not
     -- set out alone; struck, we fight as ever. (The same hunter, 10:12:52

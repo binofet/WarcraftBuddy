@@ -10,7 +10,7 @@ for one line from one of the five, then one or two answers from others.
 
 Talk only. The model is given no tools: one small request makes one line of
 party chat, or an emote from a fixed list. This program sends a character
-nothing but `chat`, `status`, `obs` and `spells` (reads), `party` and `emote`. It never
+nothing but `chat`, `status`, `obs`, `spells` and `frames` (reads), `party` and `emote`. It never
 touches a policy, and a model that is slow or down means silence: play does not
 wait on it. Whispers never reach a prompt. Events come from the log only; the
 prompt carries what the log said and nothing else is offered as fact.
@@ -29,6 +29,10 @@ banter.json (keep it under local/: it names endpoints and paths):
                              "members": ["Guxdan", "Nusbel", "Delzin", "Joxfay", "Bexhil"],
                              "personas": { "Guxdan": "Counts every repair bill aloud." } } } }
 
+"quiet_seconds": 300 lets them talk when nothing has happened for so long: about
+the last fights together, the dungeon and the bosses still to come, or nothing
+much. Left out or 0, they speak of events only.
+
 The switch: while the file <home>/<party>.off exists, that party is silent (no
 request, no line). `touch` it to stop a party, remove it to let it talk again.
 What a party has lived (deaths, bosses, levels, rolls, lines said) is kept in
@@ -39,7 +43,7 @@ Any OpenAI-compatible chat endpoint works. Standard library only.
 import json, os, re, subprocess, sys, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CTL = ('chat', 'status', 'obs', 'spells', 'party', 'emote')   # all this program may send a character: four reads, two ways to speak
+CTL = ('chat', 'status', 'obs', 'spells', 'frames', 'party', 'emote')   # all this program may send a character: five reads, two ways to speak
 EMOTES = ('cheer', 'dance', 'bow', 'laugh', 'cry', 'salute', 'wave', 'applaud', 'sigh', 'shrug', 'facepalm', 'flex')
 TEMPER = {   # a voice only: nothing here that a line could repeat as something done or owned
     'warrior': 'Blunt and proud, short on patience.',
@@ -65,6 +69,9 @@ EXAMPLES = {
     'dry': ('Orla is out of mana, I hope we rest a moment', 'A drink for Orla would be good now', 'Take your time, Orla'),   # never "we wait": the party pulled 52 s after such a word
     'long_drink': ('Orla is still drinking, no hurry', 'Whenever you are ready, Orla', 'Drink up, Orla'),
     'run_end': ('Run done: 60 minutes, 4 bosses, nobody died. Thank you all', 'Four bosses and no wipes, I am proud of us', 'Good run, everyone'),
+    'stretch': ('Nine fights and Orla still on both feet, I will take that', 'All those rats and not one of us down. Thank you, Orla', 'Quiet stretch, that. I do not mind it'),
+    'road': ('Grimtooth down, and Old Marrow still ahead of us', 'Three more of them in this place? My feet hurt already', 'Old Marrow is still down here somewhere. Lovely'),
+    'idle': ('Whoever built this place never heard of a window', 'Has anybody else been hungry since breakfast', 'Glad it is you lot I am down here with'),
     'close': ('That took 70 seconds and it was close', 'Seventy seconds, too close for me', 'Slower on the next one, please'),
 }
 LINE = re.compile(r'^(\d\d:\d\d:\d\d)\.\d+ \w+ (\w+): (.*)$')
@@ -77,6 +84,9 @@ SOBER = {
     'boss': ('Grimtooth is down. Slower on the next one, please', 'That is Grimtooth done. Sorry about before, Orla', 'Grimtooth is dead. Let us take care from here'),
     'big_pull': ('Five at once is too many for my liking', 'That was five. Slower on the next one, please'),
     'run_end': ('Run done, 60 minutes and two deaths. Thank you for staying with it', 'Four bosses, two deaths. We can do that better', 'That is the run. Rest well, everyone'),
+    'stretch': ('Nine fights since. Let us go on with care', 'Quiet since then. I am glad of it', 'Thank you all for staying with it'),
+    'road': ('Old Marrow is still ahead. With care, please', 'Two more of them. I hope we all see the end of it'),
+    'idle': ('Glad you are all here', 'I could do with an early night'),
     'level': ('Orla is 24, well earned', 'Congratulations on 24, Orla'),
     'roll_won': ('The Iron Band goes to Orla, wear it well', 'Yours, Orla. Wear it well'),
 }
@@ -97,6 +107,36 @@ KEEP = {'wipe': 600, 'boss': 600, 'run_end': 600}          # seconds an event st
 RESERVED = ('release', 'shop', 'st', 'lock', 'supply', 'rally', 'pause', 'logout', 'quit')
 BANNED = re.compile(r"\b(a\.?i\.?|language model|llm|prompt|chatbot|openai|as an assistant|system message|"
                     r"(can(no|')?t|won't|unable to|not able to) (reply|respond|answer|say|repeat|comply)|already (been )?said|in this chat|the facts|was instructed|my instructions)\b", re.I)
+
+
+TALK = ('stretch', 'road', 'idle')     # made by us when nothing happens, not read from the log
+# An answer about the conversation and not the game. A quiet line names nothing of the game either, so there only these words tell.
+REFUSAL = re.compile(r'\b(request\w*|provide\w*|assist\w*|respon[ds]\w*|information|content|context|instruction\w*|generate\w*|one line)\b', re.I)
+
+
+def bosses_of(path):
+    """The policies' own list (examples/brains/dungeon/instances.lua): key -> (map, [boss names in the order of the way])."""
+    out, key = {}, None
+    try:
+        rows = open(path, encoding='utf-8').read().split('\n')
+    except OSError:
+        return out
+    for row in rows:
+        row = row.split('--')[0]
+        m = re.match(r'M\.instances\.(\w+) = \{', row) or not out and re.match(r'  (\w+) = \{\s*$', row)   # the first row stands inside the table itself
+        if m:
+            key = m[1]
+        m = key and re.search(r'^\s+name = "[^"]*", map = (\d+)', row)
+        if m:
+            out[key] = (int(m[1]), [])
+        m = key in out and re.search(r'\{ boss = \d+, name = "([^"]+)"', row)
+        if m:
+            out[key][1].append(m[1])
+    return out
+
+
+def listed(names):
+    return names[0] if len(names) == 1 else '%s and %s' % (', '.join(names[:-1]), names[-1])
 
 
 def log(name, text):
@@ -148,6 +188,7 @@ def named(text, name):
     return any(re.search(r'\b%s' % re.escape(w), text.lower()) for w in parts or [name.lower()])
 
 
+COUNTED = re.compile(r'(fight|pull|enem|mob|foe|boss|death|kill|wipe|second|minute|hour|level|time|down|dead|left|more|still|standing|bodi|corpse|people|member|drop|roll|adds?$|murloc|crab|gnome|trogg|miner|pack|dungeon|run|with|from|until|between|ahead)')
 ORDINAL = {w: i + 3 for i, w in enumerate('third fourth fifth sixth seventh eighth ninth tenth'.split())}
 
 
@@ -172,11 +213,17 @@ HE, SHE = set('he him his himself'.split()), set('she her hers herself'.split())
 HEALTHY = re.compile(r"\b(full health|topped (?:off|up)|at full|(?:nobody|no one|none of us) (?:was |got |is |even )?(?:scratched|hurt|touched|bled)|every(?:one|body)(?:'s| is| was)? (?:fine|healthy|untouched|unhurt|unscathed))\b", re.I)
 
 
+# Said of a tank the facts call hurt: false, and a viewer sees the bar. "Barely scratched" is talk.
+UNHURT = re.compile(r"\b((?:not|without) (?:even )?(?:a|one|a single) (?:scratch|mark|bruise)|(?:un|never |not )(?:touched|hurt|harmed|scathed))\b", re.I)
+# A claim that somebody's mana is low; a word about mana that is not one may stand.
+LOW_MANA = re.compile(r"\boom\b|\b(?:low|out|dry|empty|short|bottom|drained|spent|no|need\w*)\b.{0,20}\bmana\b|\bmana\b.{0,25}\b(?:low|out|dry|empty|gone|drained|spent|short|back|thin|full)\b|\bfull\b.{0,12}\bmana\b", re.I)
+
+
 def themes(text):
     return {t for t, pat in THEMES.items() if re.search(pat, text, re.I)}
 
 
-def invented(text, facts, spells, loot, names=()):
+def invented(text, facts, spells, loot, names=(), sexes=None):
     """Why a line says something a viewer could check and the facts do not hold, or None. Feeling and opinion pass."""
     given = set(re.findall(r'\d+', facts))
     if re.search(r"\b(party of|the) five\b|\bfive (of us|health|bars|members|people|man)\b", text.lower()):
@@ -194,9 +241,16 @@ def invented(text, facts, spells, loot, names=()):
         if v is not None and toks[i] != 'one':       # "that one", "no one": not a count
             if 20 <= v < 100 and i + 1 < len(toks) and NUMBER.get(toks[i + 1], 99) < 10:
                 v, i = v + NUMBER[toks[i + 1]], i + 1
-            if str(v) not in given:
+            # "Two accomplishments, Bonzin": a small number in words, of nothing the game counts, is talk.
+            if str(v) not in given and not (v <= 3 and i + 1 < len(toks) and len(toks[i + 1]) > 3 and not COUNTED.match(toks[i + 1])):
                 return 'a number not given (%d)' % v
         i += 1
+    m = re.search(r'Of the \d+ bosses .*?, (none|\d+)\b.*?(?:Still alive, (\d+)|None is left)', facts)
+    if m:                                            # "three down and three to go", with two down: each number was given, and the claim is false
+        for n, what in re.findall(r"\b(\d+|[a-z]+) (?:bosses )?(?:are )?(?:still )?(down|left|to go)\b", text.lower()):
+            v = int(n) if n.isdigit() else NUMBER.get(n)
+            if v is not None and v != int((0 if m[1] == 'none' else m[1]) if what == 'down' else m[2] or 0):
+                return 'not so many %s (%d)' % (what, v)
     for m in re.finditer(r"\b(?:my|your|his|her|their|our|[a-z]+'s) (?:[a-z]+ )?(%s)s?\b" % KINDS, text.lower()):   # "my raptor": the tool does not know what the pet is
         if m[1] not in facts.lower():
             return 'a pet\'s kind not given (%s)' % m[1]
@@ -205,12 +259,13 @@ def invented(text, facts, spells, loot, names=()):
         return 'a deed not given (%s)' % m[1].lower()
     flat = ' '.join(spells).lower().replace(' ', '').replace("'", '')
     for m in re.finditer(r"\b([a-z]{3,})([ -]?)(%s)s?\b" % SPELLISH, text.lower()):
-        if m[2] and m[1] in PLAIN:                   # "good shot", "that storm": plain speech, not a name
+        if m[2] and (m[1] in PLAIN or m[1] in ('you', 'they', 'who', 'can', 'will', 'not', 'let', 'might', 'should', 'could', 'would', 'did', 'does', 'then')):   # "before you strike a pose"; "good shot", "that storm": plain speech, not a name
             continue
         if m[1] + m[3] not in flat:
             return 'a spell not in the speaker\'s book (%s)' % m[0]
     # A name in the middle of a sentence that the facts, the party and the speaker's spells do not hold: a pet, a place, a foe.
     held = set(re.findall(r"[a-z']+", (facts + ' ' + ' '.join(spells) + ' ' + ' '.join(names)).lower()))
+    held |= {w + 's' for w in held} | {w + 'es' for w in held} | {w[:-1] + 'ies' for w in held if w.endswith('y')}   # "Sea Witches", of a Sea Witch
     for m in re.finditer(r"(?<![.!?] )(?<!^)\b([A-Z][a-z]{3,})(?:'s)?\b", text):
         if m[1].lower() not in held and m[1].lower() not in PLAIN and m[1] not in ('Light', 'Horde', 'Alliance', 'Azeroth', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'):
             return 'a name not given (%s)' % m[1]
@@ -220,12 +275,16 @@ def invented(text, facts, spells, loot, names=()):
             return 'a name not given (%s)' % m[1]
     # He or she: the tool does not know what anybody is. Only a foe whose title says it (Lord, Lady) may be so called.
     said = {'m' if w in HE else 'f' for w in re.findall(r"[a-z]+", text.lower()) if w in HE or w in SHE}
-    known = ({'m'} if re.search(r'the boss (?:[A-Z]\w+ )*(Lord|King|Prince|Baron)\b', facts) else set()) | ({'f'} if re.search(r'the boss (?:[A-Z]\w+ )*(Lady|Queen|Princess|Baroness)\b', facts) else set())   # this event's boss, not one the persona remembers
+    known = ({'m'} if re.search(r'(?:the boss |down so far: |of the way: )(?:[A-Z][^.]*?)?\b(Lord|King|Prince|Baron)\b', facts) else set()) | ({'f'} if re.search(r'(?:the boss |down so far: |of the way: )(?:[A-Z][^.]*?)?\b(Lady|Queen|Princess|Baroness)\b', facts) else set())   # this event's boss, not one the persona remembers
+    known |= {v for n, v in (sexes or {}).items() if re.search(r'\b%s\b' % n, text + ' ' + facts)}   # one of the party, as its own client shows it
     if said - known:
         return 'a he or she not given'
     m = HEALTHY.search(text)                         # "everyone at full health": the facts hold the tank's state and who died, no more
     if m and m[0].lower() not in facts.lower():
         return 'health not given (%s)' % m[0].lower()
+    m = UNHURT.search(text)
+    if m and re.search(r'\bended (?:it|every one of them) (?:lightly hurt|bruised|badly hurt|nearly dead|alive, but)', facts):
+        return 'hurt, by the facts (%s)' % m[0].lower()
     m = RECORDS.search(text)                         # "the fastest I've seen her go down": an earlier run can prove it wrong
     if m and m[0].lower() not in facts.lower():
         return 'a record not given (%s)' % m[0].lower()
@@ -304,7 +363,7 @@ def from_event(v, who, members):
         return None
     e = {'kind': kind, 'who': who, 'weight': EVENTS[kind][0], 'fold': EVENTS[kind][1], 'fact': '', 't': float(v['t']), 'n': v.get('fight')}
     if kind == 'run_start':
-        e['fresh'] = v['fresh']
+        e['fresh'], e['instance'] = v['fresh'], v.get('instance')
     elif kind == 'fight_start':
         e['first'] = v['first']
     elif kind == 'fight_over':
@@ -367,8 +426,15 @@ class Party:
         self.fight = None          # the fight that is on: size, first enemy, who died in it
         self.fought = None         # the last fight that ended, with its length and the tank's health at the end
         self.dead = None           # the run that is on: [(who died, in which fight)]; None outside a run
+        self.run = None            # the run that is on: its instance and the bosses down in it; None when we did not see it begin
+        self.fights = []           # the fights that ended in the last quarter of an hour
+        self.dries = []            # (when, who) sat down to drink
+        self.begun = None          # our own first look
+        self.talked = {}           # kind of quiet talk -> when it was last begun
+        self.bosses = bosses_of(cfg.get('instances') or os.path.join(HERE, '..', 'examples', 'brains', 'dungeon', 'instances.lua'))
         self.rolls = []            # (when, winner, item) of need rolls won
         self.votes = []            # (when, who, item) of every need or greed, whoever won
+        self.sex, self.sex_at = {}, 0.0   # name -> 'm' or 'f'
         self.spells = {}           # name -> spell names from its own book
         self.prev = set()          # themes of the last exchange
         self.fighting = None       # when the fight we believe is on began
@@ -398,6 +464,16 @@ class Party:
                 if st.get(k):
                     c[k] = st[k]
         return c
+
+    def sexes(self):
+        """name -> 'm' or 'f', from the party frames; asked again until all are known, at most once in ten minutes."""
+        if len(self.sex) < len(self.names) and time.time() - self.sex_at > 600:
+            self.sex_at = time.time()
+            for n in self.names[:2]:                 # one's own frames may leave oneself out
+                for m in re.finditer(r'^member .*?\bname=(\w+) .*\brace=([1-9]\d*) gender=([01])\b', self.ctl(n, 'frames'), re.M):   # race 0: not known yet, and the gender neither
+                    if m[1] in self.names:
+                        self.sex[m[1]] = 'mf'[int(m[3])]
+        return self.sex
 
     def book_of(self, name):
         """The names of a character's own spells, from its spellbook: what it may name in a line."""
@@ -489,12 +565,12 @@ class Party:
         except OSError:
             return []
         if self.pos is None or size < self.pos:      # first pass, or the log began again: from its end, never its history
-            self.pos, self.dead = size, None
-            with open(path, 'rb') as f:              # but for one thing: who has died in the run we came into
+            self.pos, self.dead, self.run = size, None, None
+            with open(path, 'rb') as f:              # but for one thing: the run we came into, its dead and its bosses
                 f.seek(max(0, size - (4 << 20)))
                 for row in f.read(size - f.tell()).decode('utf-8', 'replace').split('\n'):
                     e = parse(row, self.members)
-                    if e and e['kind'] in ('run_start', 'run_end', 'died'):
+                    if e and e['kind'] in ('run_start', 'run_end', 'died', 'boss'):
                         self.count_dead(e, None)
             return []
         with open(path, 'rb') as f:
@@ -513,10 +589,14 @@ class Party:
                 self.event(e, now)
 
     def count_dead(self, e, fight):
-        if e['kind'] == 'run_start':
+        if e['kind'] == 'boss' and self.run and e['boss'] not in self.run['down']:
+            self.run['down'].append(e['boss'])
+        elif e['kind'] == 'run_start':
+            if e['fresh'] or not self.run or self.run['instance'] != e.get('instance'):   # taken up, and its beginning unseen: what fell before is not known
+                self.run = {'instance': e.get('instance'), 'down': []} if e['fresh'] else None
             self.dead = [] if e['fresh'] or self.dead is None else self.dead
         elif e['kind'] == 'run_end':
-            self.dead = None
+            self.dead = self.run = None
         elif e['kind'] == 'died' and self.dead is not None:
             self.dead.append((e['who'], fight))
 
@@ -535,10 +615,11 @@ class Party:
             if f is not None and who not in f['deaths']:
                 f['deaths'].append(who)
             self.count_dead(e, f)
-        if kind in ('run_start', 'run_end'):
+        if kind in ('run_start', 'run_end', 'boss'):
             self.count_dead(e, None)
         if kind in ('fight_over', 'close', 'wipe') and self.fight:
             self.fight.update(over=now, tank=who, size=max(self.fight['size'], e.get('most') or 0), seconds=None if e.get('seconds') is None else e['seconds'] + self.fight.get('before', 0), hp=e.get('hp'))   # in place: events of this fight hold it
+            self.fights = [f for f in self.fights if now - f['over'] < 900] + [self.fight]
             self.fought, self.fight = self.fight, None
             if kind != 'wipe' and self.pulling and now - self.pulling['at'] < 300:
                 if self.fought['size'] >= 3:         # a big pull is spoken of once it is fought, with its own fight's facts
@@ -560,6 +641,8 @@ class Party:
             self.fighting, self.quiet_at = None, now
         if kind == 'wipe':
             self.fighting, self.quiet_at = None, now
+        if kind == 'drink':
+            self.dries = [d for d in self.dries if now - d[0] < 900] + [(now, who)]
         if kind == 'drink':                          # three lines of it within a minute and a half is a long drink
             t = [x for x in self.drinks.get(who, []) if now - x < 90] + [now]
             self.drinks[who] = t
@@ -640,6 +723,42 @@ class Party:
             self.was_off = off
         return off
 
+    def quiet(self, now):
+        """Something to say when nothing has happened for a while: of what we have not spoken of longest."""
+        after = self.cfg.get('quiet_seconds', 0)
+        self.begun = self.begun or now
+        if not after or self.queue or now - max(self.last, self.begun) < after or not self.may_start(now):
+            return
+        made = {'idle': 'Nothing in particular has happened. It is a quiet moment.'}
+        since = [f for f in self.fights if f['over'] > max(self.last, now - 900)]
+        if len(since) >= 3:
+            most, worst = max(f['size'] for f in since), min(f.get('hp') or 0 for f in since)
+            foes, died = [], []
+            for f in since:
+                foes += [f['first']] if f['first'] not in foes and not f['first'].isdigit() else []
+                died += [n for n in f['deaths'] if n not in died]
+            drank = sorted({w for t, w in self.dries if t >= since[0]['over']})
+            ago = round((now - since[0]['over'] + (since[0].get('seconds') or 0)) / 60)
+            made['stretch'] = '%s the party fought %d fights, %s. %s%s%s.%s' % (
+                'In the last %d minutes' % ago if ago >= 3 else 'Just now', len(since),   # "one minute" was 79 seconds
+                'against one enemy at a time' if most == 1 else 'none against more than %d enemies at once' % most,
+                'Met in them: %s. ' % listed(foes[:5]) if foes else '',
+                'The tank %s ended every one of them %s. ' % (since[-1].get('tank') or '', 'at nearly full health' if worst >= 0.97 else 'lightly hurt or better' if worst >= 0.8 else
+                                                             'bruised or better' if worst >= 0.5 else 'alive, but badly hurt in the worst') if worst > 0 else '',
+                'Died in them: %s' % listed(died) if died else 'Nobody died in them', ' Sat down to drink meanwhile: %s.' % listed(drank) if drank else '')
+        here = self.bosses.get((self.run or {}).get('instance'))
+        m = here and here[1] and re.search(r'^map=(\d+)', self.ctl(self.names[0], 'status'), re.M)
+        if m and int(m[1]) == here[0]:               # inside it, and its beginning seen
+            down, left = [b for b in here[1] if b in self.run['down']], [b for b in here[1] if b not in self.run['down']]
+            made['road'] = 'Of the %d bosses the party goes for in this dungeon, %s. %s.' % (
+                len(here[1]), '%d down so far: %s' % (len(down), listed(down)) if down else 'none is down yet',
+                'Still alive, %d, in the order of the way: %s' % (len(left), listed(left)) if left else 'None is left')
+        kind = min(made, key=lambda k: (self.talked.get(k, 0), TALK.index(k)))
+        self.talked[kind] = now
+        self.prev = set()                            # so long after, no subject is worn
+        self.queue.append({'kind': kind, 'who': self.names[0], 'weight': 1, 'fold': 0, 'fact': made[kind] + (' ' + made['road'] if kind != 'road' and 'road' in made else ''), 't': None, 'at': now, 'dead': self.dead,
+                           'deaths': sum(len(f['deaths']) for f in since) if kind == 'stretch' else 0})
+
     def may_start(self, now):
         if self.off() or now < self.down_until:
             return False
@@ -690,7 +809,8 @@ class Party:
         return re.sub(r'\s+', ' ', text)
 
     def messages(self, name, e, before):
-        party = ', '.join('%s (%s)' % (n, (self.led['chars'].get(n, {}).get('class') or '?').lower()) for n in self.names if n != name)
+        sex = self.sexes()
+        party = ', '.join('%s (%s%s)' % (n, (self.led['chars'].get(n, {}).get('class') or '?').lower(), {'m': ', he', 'f': ', she'}.get(sex.get(n), '')) for n in self.names if n != name)
         shown = self.sober(e) and SOBER.get(e['kind']) or EXAMPLES.get(e['kind']) or ('Good work, everyone', 'On to the next one')
         rules = ('%s\nThe others: %s.\n'
                  'You type in party chat like a player between pulls: one short line, a dozen words or so and never over %d characters, in your own voice. '
@@ -699,14 +819,14 @@ class Party:
                  'A line may hold only: the facts\' own names and numbers; how you feel about them; a tease, thanks or plain praise ("nice work") to one of the party, by name or as you; '
                  'a plain wish about what comes next. The party\'s leader decides when to pull or wait, and you do not know what it will be: wish for it, never promise it.\n'
                  'A line may never hold, in any wording: what you or anyone did in the fight (spells, hits, damage, healing, who did most), but the tank may be praised for holding the enemies, which is the tank\'s part; '
-                 'anyone\'s health or mana unless a fact gives it; the order things died in; any earlier fight, run or day, or a comparison with one: '
-                 'you remember none, so nobody does a thing "again" or "as always", and nothing is "another one", "as usual" or "the fastest", nor the "first" or "last" of the run; a pet or a demon; what kind the enemies were; he or she for one of the party.\n'
+                 'anyone\'s health or mana unless a fact gives it; the order things died in; any earlier fight, run or day%s, or a comparison with one: '
+                 'you remember no other, so nobody does a thing "again" or "as always", and nothing is "another one", "as usual" or "the fastest", nor the "first" or "last" of the run; a pet or a demon; what kind the enemies were; he or she for one of the party unless it is told above.\n'
                  'Keep each fact exactly as given, no better and no worse: a tank that ended the fight bruised is bruised, not "barely scratched"; '
                  'a thing that was won belongs to the one who won it and to nobody else. '
                  'You are %s: speak to the others, never to yourself by name.\n'
                  'Lines of the right shape, about another party (do not reuse their words or names): %s.\n'
                  'Never repeat or rephrase a line already said. If you have nothing worth saying, or nothing new, answer with the single word SILENT and nothing else: never explain why.'
-                 % (self.persona(name), party, self.cfg.get('max_line_chars', 110), name, ' / '.join(shown)))
+                 % (self.persona(name), party, self.cfg.get('max_line_chars', 110), ' but those the facts tell of' if e['kind'] in ('stretch', 'road') else '', name, ' / '.join(shown)))
         if self.cfg.get('emotes'):
             rules += ' You may add a second line "EMOTE <one of: %s>" when a gesture fits.' % ', '.join(EMOTES)
         said = '\n'.join('- ' + s for s in self.led['said'][-8:]) or '(nothing yet)'
@@ -721,7 +841,10 @@ class Party:
             user += '%s just said (talk, not fact: nothing in it happened unless it is in the facts): %s\nAnswer %s in one line.' % (before[0], before[1], before[0])
         else:
             user += ('Say one line to the party about the death itself.' if e['kind'] in ('died', 'wipe') else
-                     'Say one line to the party about the kill, and name %s in it.' % e['boss'] if e['kind'] == 'boss' else 'Say one line about it to the party.')
+                     'Say one line to the party about the kill, and name %s in it.' % e['boss'] if e['kind'] == 'boss' else
+                     'Say one line to the party about that stretch of fights, or about one thing in it.' if e['kind'] == 'stretch' else
+                     'Say one line to the party about the place, or about a boss still to come or one that is down.' if e['kind'] == 'road' else
+                     'Say one line of plain talk to pass the time: a joke, a wish, a complaint, thanks, something about yourself or the place. Tell of nothing that happened.' if e['kind'] == 'idle' else 'Say one line about it to the party.')
         return [{'role': 'system', 'content': rules}, {'role': 'user', 'content': user}]
 
     def ask(self, name, e, before):
@@ -752,17 +875,19 @@ class Party:
             return None
         facts = ' '.join(self.told(name, e)) + ' ' + self.persona(name)   # what it has lived is given too: "six deaths" from the ledger
         text, emote = clean(raw, name, self.cfg.get('max_line_chars', 110), facts)
-        why = text and invented(text, facts, self.book_of(name), 'Loot rolled on' in facts or e['kind'] in ('need', 'roll_won'), self.names)
+        why = text and invented(text, facts, self.book_of(name), 'Loot rolled on' in facts or e['kind'] in ('need', 'roll_won'), self.names, self.sexes())
+        if not text:
+            log(self.tag, '%s [%s]: silent%s' % (name, e['kind'], '' if re.match(r'\W*SILENT\W*$', raw or '', re.I) else ', the answer was not sayable: ' + re.sub(r'\s+', ' ', raw or '(empty)')[:160]))
         if not why and text and (themes(text) - {OWN_THEME.get(e['kind'])}) & self.prev:
             why = 'the last exchange\'s subject again'
-        if not why and text and re.search(r'\b(mana|oom)\b', text, re.I) and OWN_THEME.get(e['kind']) != 'mana' \
+        if not why and text and LOW_MANA.search(text) and OWN_THEME.get(e['kind']) != 'mana' \
                 and not re.search(r'mana right now: (low|nearly empty)', facts):
             why = 'mana while nobody\'s is low'
         if not why and text and not before and e['kind'] in ('died', 'wipe') and 'death' not in themes(text) and e['who'].lower() not in text.lower():
             why = 'off the event: after a death the first line is about it'
         if not why and text and not before and e['kind'] == 'boss' and not named(text, e['boss']):
             why = 'off the event: the first line after a boss names it'
-        if not why and text and about_task(text, ' '.join(e.get('facts') or [e['fact']]), self.names, self.book_of(name)):
+        if not why and text and (REFUSAL.search(text) if e['kind'] in TALK else about_task(text, ' '.join(e.get('facts') or [e['fact']]), self.names, self.book_of(name))):
             why = 'opens like a refusal and names nothing of the game'
         if why:
             log(self.tag, '%s: dropped, %s: %s' % (name, why, text))
@@ -821,7 +946,7 @@ class Party:
     def lines(self, first, order, e, now, wait):
         said = self.line(first, e, None, now)
         if not said:
-            if e['kind'] in ('boss', 'run_end') and not e.get('again') and not self.off():
+            if e['kind'] in ('boss', 'run_end') + TALK and not e.get('again') and not self.off():
                 e['again'] = True                    # a boss, or a whole run, is worth one more try, by another, at the next exchange
                 self.queue.append(e)
             return True
@@ -842,6 +967,7 @@ class Party:
         if self.off():
             self.queue = []                          # nothing is saved up for when the switch comes back on
             return
+        self.quiet(now)
         if self.queue and self.may_start(now):
             self.read_chat()
             self.exchange(now)

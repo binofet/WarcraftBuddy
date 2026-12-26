@@ -60,6 +60,12 @@ local LESSONS = { [171] = { 2330, 2331, 2337, 3173, 3447, 3452, 7181, 11448 }, [
 -- The skill at which a trainer teaches each (the realm's public trainer table); none: with the craft itself.
 local TAUGHT_AT = { [2331] = 25, [2337] = 55, [3447] = 110, [3173] = 120, [7181] = 155, [3452] = 160, [11448] = 205,
   [3755] = 45, [2964] = 75, [3757] = 80, [3843] = 85, [2401] = 95, [3763] = 80, [9068] = 95, [7788] = 90, [7745] = 100 }
+-- What they cost, and the next rank of any craft by the cap it lifts (the same table; the good name of a trainer's
+-- people takes a little off). Looked at before the way there: Gorfay, with 730c, rode to a trainer twelve times
+-- for a rank of 5,000c, some of it 2,000 yards, and picked nothing in one whole half hour (25 Dec).
+local PRICE = { [2331] = 100, [2337] = 1000, [3173] = 1500, [3447] = 4000, [7181] = 5000, [3452] = 5000, [11448] = 9000, [3755] = 100, [2964] = 100,
+  [3757] = 200, [2401] = 300, [3843] = 400, [3763] = 300, [9068] = 400, [7788] = 500, [7745] = 500 }
+local RANK_PRICE = { [75] = 500, [150] = 5000, [225] = 50000 }
 
 -- Everything held: obs.items stops at 64, and an artisan holds well over a
 -- hundred (Nixwick bought three mining picks and saw none of them, 23 Dec).
@@ -410,7 +416,7 @@ local function unlearned(s, obs)
       for _, id in ipairs(spells) do
         -- Not before the trainer would teach it: the way there is long, and found nothing (eight of ten
         -- alchemists spent a half hour on it after a restart, 25 Dec).
-        local sp = not known[id] and (TAUGHT_AT[id] or 0) <= (skill_of(line) or 0) and wb.spell(id)
+        local sp = not known[id] and (TAUGHT_AT[id] or 0) <= (skill_of(line) or 0) and (PRICE[id] or 0) <= (obs.money or 0) - M.floor() and wb.spell(id)
         if sp and sp.name then names[sp.name] = true end
       end
       if next(names) then return line, names end
@@ -452,7 +458,9 @@ local function choose(obs, s)
     if not unknown then later(s, obs, key, 60, "no trainer of it within reach on this map") end
   end
   local craft, k = capped()
-  if craft and not waits(s, obs, craft) then
+  if craft and not waits(s, obs, craft) and (RANK_PRICE[k.max] or 0) > (obs.money or 0) - M.floor() then
+    later(s, obs, craft, 20, string.format("the next rank is %dc, and we may spend %dc", RANK_PRICE[k.max], math.max((obs.money or 0) - M.floor(), 0)))
+  elseif craft and not waits(s, obs, craft) then
     local p, unknown = trainer_of(craft, s, obs)
     if p then return at_npc(p, "train", { craft = craft, line = k.id, max = k.max, key = craft }) end
     if not unknown then later(s, obs, craft, 60, "no trainer of it within reach on this map") end

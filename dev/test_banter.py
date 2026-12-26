@@ -616,5 +616,84 @@ for deaths, words_ in ((1, '1 death, no wipes'), (0, 'no deaths, no wipes')):
     text = p.asked and p.asked[0][3][1]['content']
     expect(text and words_ in text and ('Be sober' in text) == (deaths > 0), 'a run\'s end with %d dead' % deaths, text)
 
+# 19b. He or she of one of the party, once the party's frames have told it.
+expect(B.invented('Heala needs to pace herself', F, [], False, NAMES, {'Heala': 'f'}) is None, 'she, of one whose frame says so')
+expect(B.invented('Heala needs to pace himself', F, [], False, NAMES, {'Heala': 'f'}), 'and not he')
+expect(B.invented('Somebody should tell him', 'Nothing.', [], False, NAMES, {'Tanka': 'm'}), 'nor a he of nobody named')
+p = party(); old = p.ctl
+p.ctl = lambda n, *a, **k: 'group=2\nmember guid=1 name=Heala online=1 race=1 gender=1\nmember guid=2 name=Roga online=1 race=0 gender=0\n' if a[0] == 'frames' else old(n, *a, **k)
+expect(p.sexes() == {'Heala': 'f'}, 'one whose race is not known yet is not known', p.sexes())
+
+HURT = 'The fight it happened in: one enemy at a time, the first enemy Hogger; it took 9 seconds and the tank Tanka ended it lightly hurt. Nobody died in it.'
+expect(B.invented('Not a scratch on me, Heala', HURT, [], False, NAMES) and B.invented('Tanka came out untouched', HURT, [], False, NAMES), 'a tank that was hurt is not without a scratch')
+expect(B.invented('Barely scratched, Tanka', HURT, [], False, NAMES) is None and B.invented('Not a scratch on me', HURT.replace('lightly hurt', 'at nearly full health'), [], False, NAMES) is None, 'barely scratched may stand')
+expect(all(B.LOW_MANA.search(x) for x in ('I am out of mana', 'My mana is low again', 'Need mana', 'oom')) and not any(B.LOW_MANA.search(x) for x in ('Plenty of mana for all of them', 'My mana thanks you')), 'only a claim of low mana is one')
+
+ROAD = 'Of the 5 bosses the party goes for in this dungeon, 2 down so far: Ghamoo-ra and Lady Sarevess. Still alive, 3, in the order of the way: Gelihast, Lorgus Jett and Twilight Lord Kelris.'
+expect(B.invented('Two bosses down and three to go', ROAD, [], False, NAMES) is None and B.invented('Two down, three left. Good', ROAD, [], False, NAMES) is None, 'bosses down and to go, counted right')
+expect(B.invented('Three down and three to go', ROAD, [], False, NAMES) and B.invented('Two bosses left', ROAD, [], False, NAMES), 'and counted wrong')
+expect(B.invented('Pretty and still here, two accomplishments, Heala', 'Nothing.', [], False, NAMES) is None and B.invented('Two fights, Heala', 'Nothing.', [], False, NAMES), 'two of nothing the game counts is talk')
+
+expect(B.invented('Those Sea Witches in a sunken temple', 'Met in them: Blackfathom Sea Witch.', [], False, NAMES) is None, 'more than one of a kind the facts name')
+expect(B.invented('Make sure of it before you strike a pose', 'Nothing.', [], False, NAMES) is None and B.invented('A fine lava strike, Maga', 'Nothing.', [], False, NAMES), 'to strike a pose is no spell')
+
+# 20. When nothing has happened for a while: the last fights together, the bosses still to come, or nothing much.
+LIST = B.bosses_of(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'examples', 'brains', 'dungeon', 'instances.lua'))
+expect(LIST['bfd'][0] == 48 and LIST['bfd'][1][0] == 'Ghamoo-ra' and len(LIST['bfd'][1]) == 5 and LIST['rfc'][1][0] == 'Oggleflint', 'the policies\' own list of bosses is read', LIST.get('bfd'))
+
+
+def quiet_party(place='48', **cfg):
+    q = party(**cfg)
+    q.cfg['quiet_seconds'] = 300
+    old = q.ctl
+    q.ctl = lambda n, *a, **k: re.sub(r'^map=\d+', '', old(n, *a, **k), flags=re.M) + '\nmap=%s\n' % place if a[0] == 'status' else old(n, *a, **k)
+    return q
+
+
+def fights(q, n, at, hp=0.9):
+    for i in range(1, n + 1):
+        write(q, 'Tanka: lua: DG %d.0 fight %d size=1 of 1 plan=far first=Murk Crab healer=100%%' % (i * 20, i), 'Tanka: lua: DG %d.0 fight %d over seconds=10.0 hp=%.2f most=%d' % (i * 20 + 10, i, hp, 1 + (i == 2)))
+        q.tick(at + 10 * i)                          # apart: the same enemy again within six seconds is one fight gone on
+
+
+p = quiet_party(); p.tick(1000)
+write(p, ev('Tanka: lua: DG 5.0 run 1 start bfd'))
+p.tick(1010)
+fights(p, 4, 1010)
+p.tick(1100); p.tick(1200)
+expect(not p.asked, 'four small fights and three minutes: nothing said', [a[1] for a in p.asked])
+p.tick(1310)
+t = p.asked[0][3][1]['content'] if p.asked else ''
+expect(p.asked and p.asked[0][1] == 'stretch' and '4 fights' in t and 'In the last' in t and 'no more than' not in t and 'none against more than 2 enemies at once' in t and 'Lady Sarevess' in t and 'Murk Crab' in t and 'Nobody died in them' in t
+       and 'lightly hurt or better' in t, 'five quiet minutes: the stretch of fights, with what the log holds of it', t)
+expect('but those the facts tell of' in p.asked[0][3][0]['content'], 'and those fights may be spoken of')
+n = len(p.asked)
+p.tick(1400)
+expect(len(p.asked) == n, 'not again before five more', len(p.asked))
+p.tick(1640)
+t = p.asked[n][3][1]['content'] if len(p.asked) > n else ''
+expect(len(p.asked) > n and p.asked[n][1] == 'road' and 'none is down yet' in t and '5, in the order of the way: Ghamoo-ra, Lady Sarevess, Gelihast, Lorgus Jett and Twilight Lord Kelris' in t, 'then the bosses still to come', t)
+n = len(p.asked)
+p.tick(1960)
+expect(len(p.asked) > n and p.asked[n][1] == 'idle', 'then nothing much', [a[1] for a in p.asked[n:]])
+p = quiet_party(); p.tick(1000)
+write(p, ev('Tanka: lua: DG 5.0 run 1 start bfd'), 'Tanka: lua: DG 9.0 boss down Ghamoo-ra')
+p.tick(1010); n = len(p.asked)
+p.tick(1400)
+t = ' '.join(a[3][1]['content'] for a in p.asked[n:])
+expect('1 down so far: Ghamoo-ra' in t and 'order of the way: Lady Sarevess' in t, 'a boss that fell is told as down', t)
+p = quiet_party(place='0'); p.tick(1000)
+write(p, ev('Tanka: lua: DG 5.0 run 1 start bfd')); p.tick(1010); p.tick(1400)
+expect([a[1] for a in p.asked][:1] == ['idle'], 'outside the dungeon nothing is said of its bosses', [a[1] for a in p.asked])
+p = quiet_party(); p.tick(1000)
+write(p, ev('Tanka: lua: DG 5.0 run 1 taken up bfd')); p.tick(1010); p.tick(1400)
+expect([a[1] for a in p.asked][:1] == ['idle'], 'nor in a run whose beginning we did not see', [a[1] for a in p.asked])
+p = quiet_party(); p.tick(1000)
+write(p, 'Heala: lua: DG 4.0 died'); p.tick(1010); p.queue = []; n = len(p.asked)
+p.queue = []; fights(p, 3, 1300); n = len(p.asked); p.dead = [('Heala', None)]; p.tick(1700)
+expect(len(p.asked) > n and p.asked[n][1] == 'stretch' and 'Be sober' in p.asked[n][3][1]['content'], 'after a death the quiet talk is sober too')
+p = party(); p.tick(1000); fights(p, 4, 1010); p.tick(1100); p.tick(1600)
+expect(not p.asked, 'without quiet_seconds: events only')
+
 if bad:
     raise SystemExit('%d wrong' % bad)

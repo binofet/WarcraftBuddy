@@ -40,19 +40,36 @@ function M.track(obs, patrols)
   end
 end
 
+-- Its whole way lies about the pack: it is never gone by, for a fight there is
+-- as long as its round. Waited for wherever it is, and taken by itself when
+-- it is apart from what stands (party.lua, "the patrol first"). (The Alliance
+-- 61s in the Blood Furnace, 2026-12-25 20:25:30: the same three guards, once
+-- a minute round a Summoner and two more at 23 to 29 yards; 24 to 26 off at
+-- that moment, so neither near nor away by the two rules, and pulled. Back
+-- nineteen seconds later; all five dead.)
+local ABOUT, SEEN = 36, 8   -- yards from the pack, all of it; places kept of it at least (sixteen seconds)
+local function circles(r, p)
+  if #r.way < SEEN then return false end
+  for _, w in ipairs(r.way) do
+    if type(w) ~= "table" or type(w.x) ~= "number" or type(w.y) ~= "number" or gap(w, p) > ABOUT then return false end
+  end
+  return true
+end
+
 -- Before a pull: the patrol that has passed `pack` and is on its way round
 -- again, not just gone by. Its record, or nil; how many walk together.
 local function due(obs, pack)
   local log, mine = log_of(), {}
   for _, u in ipairs(pack) do mine[u.guid] = true end
   for guid, r in pairs(log) do
-    if not mine[guid] and whole(r) and obs.tick >= r.tick and gap(r, pack[1]) > NEAR then
-      local last
-      for i = #r.way, 1, -1 do
+    local about = not mine[guid] and whole(r) and circles(r, pack[1])
+    if not mine[guid] and whole(r) and obs.tick >= r.tick and (about or gap(r, pack[1]) > NEAR) then
+      local last = about and r.tick or nil
+      for i = about and 0 or #r.way, 1, -1 do
         local p = r.way[i]
         if type(p) == "table" and type(p.x) == "number" and type(p.tick) == "number" and obs.tick - p.tick <= KEEP and gap(p, pack[1]) <= NEAR then last = p.tick break end
       end
-      if last and obs.tick - last > GONE_BY then
+      if last and (about or obs.tick - last > GONE_BY) then
         local n = 0
         for g2, o in pairs(log) do if not mine[g2] and whole(o) and gap(o, r) <= WITH then n = n + 1 end end
         if #pack + n >= MANY then return r, n end

@@ -191,6 +191,8 @@ class Character : public ActionSink {
   Mover mover_;
   uint64_t puppet_guid_ = 0;
   bool mover_placed_ = false;
+  Vec3 still_at_{};           // Where we were when we last moved a step, and when that was.
+  uint64_t still_since_ms_ = 0;
   std::string last_move_;
   // Where we were, once a second for the last minute, and what moved us other than our own legs. Written to the log
   // when a route finds us shut in (route_shut_in), so that a fall through the ground can be traced to its cause.

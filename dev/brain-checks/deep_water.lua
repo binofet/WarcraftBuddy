@@ -59,6 +59,30 @@ end
 run(11, 100)
 expect(has("out of the water: 15 s standing in it, to the ground at -340 220 -60") and MOVED and MOVED.x == -340,
        "fifteen seconds idle in deep water: back to the ground, said", table.concat(said, " | "))
+-- 1a. The same, the leader dry five yards off and we breathing at the surface:
+--     we stay by him (dg4h, Blackfathom 2026-12-25 20:32-20:36). He in deep
+--     water too, or twenty yards off: back to the ground as before.
+local function shallows(leader_x, gap)
+  base("Ragsyn")
+  wb.water = function(x) if x < -360 then return 3, -56, -59 end end
+  memory.woke, memory.on_map, memory.arrived = "used", 48, 0
+  on_input("instance bfd")
+  MOVED = nil
+  for t = 1, 100 do
+    SWIM = t >= 11
+    local m = member(40000 + t, SWIM and -363 or -340, -57)
+    if SWIM then m.party[1].x, m.party[1].distance = leader_x, gap end
+    memory.now = m.time
+    on_message("Ragdan", string.format("st walk 48 %.1f 220.0 -57.0 none %.1f 220.0 -57.0 none 0 0 0", leader_x, leader_x))
+    decide(m)
+  end
+end
+shallows(-358, 5)
+expect(not has("out of the water"), "the leader dry at five yards: we stay by him", table.concat(said, " | "))
+shallows(-368, 5)
+expect(has("out of the water: 15 s standing in it"), "he in deep water too: back to the ground", table.concat(said, " | "))
+shallows(-343, 20)
+expect(has("out of the water: 15 s standing in it"), "he dry, twenty yards off: back to the ground", table.concat(said, " | "))
 -- 1b. The ground 3 yards straight above us: not gone to every tick, dropped
 --     and said (dgh Blackfathom 13:19-14:16: an hour on "out of the water
 --     to -783 -69 -30, 3 yards").

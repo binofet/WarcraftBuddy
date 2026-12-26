@@ -9,7 +9,7 @@ local ITEMS = { [19561] = { class = 2, subclass = 2 }, [2508] = { class = 2, sub
                 [3033] = { class = 6, subclass = 3, required_level = 25, dps = 2.5 },             -- Solid Shot
                 [3030] = { class = 6, subclass = 2, required_level = 25, dps = 2.5 },             -- Razor Arrow
                 [2515] = { class = 6, subclass = 2, required_level = 10, dps = 1.5 }, [11285] = { class = 6, subclass = 2, required_level = 40, dps = 4.3 } }
-local function run(worn, bags, later, ticks)
+local function run(worn, bags, later, ticks, fighting)
   inc, memory = { bars = false }, {}
   local logs, set = {}, {}
   local none = function() return nil end
@@ -25,8 +25,13 @@ local function run(worn, bags, later, ticks)
   for i, e in ipairs(bags) do items[#items + 1] = { guid = "b" .. i, entry = e } end
   for t = 1, ticks or 8 do
     if later and t == 100 then items[#items + 1] = { guid = "new", entry = later } end
-    class.rest({ guid = "me", class = 3, tick = t, time = t / 4, level = 30, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0,
-                 base_mana = 400, x = 0, y = 0, z = 0, in_combat = false, moving = false, units = {}, items = items, auras = {}, presses = {} })
+    local o = { guid = "me", class = 3, tick = t, time = t / 4, level = 30, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0,
+                 base_mana = 400, x = 0, y = 0, z = 0, in_combat = fighting or false, moving = false, units = {}, items = items, auras = {}, presses = {} }
+    if fighting then
+      local foe = { guid = "foe", kind = "creature", level = 30, health = 900, max_health = 900, x = 20, y = 0, z = 0, distance = 20, hostile = true, attackable = true, in_combat = true, auras = {} }
+      o.units[1] = foe
+      class.fight(o, foe)
+    else class.rest(o) end
   end
   return table.concat(logs, " | "), table.concat(set, ",")
 end
@@ -44,6 +49,11 @@ logs, set = run(19561, { 2515 }, 11285, 160)
 expect(set == "2515", "arrows above our level are left", set)
 logs, set = run(19561, { 2515 }, 3030, 160)
 expect(set == "2515,3030", "better ones brought later replace the old", set)
+-- Never out of the fight (Alterac, 25 Dec 20:33): what was brought is loaded all the same.
+logs, set = run(19561, { 3030 }, nil, 8, true)
+expect(set == "3030", "arrows are loaded in a fight", set)
+logs, set = run(19561, {}, 3030, 160, true)
+expect(set == "3030", "arrows brought during a fight are loaded, once", set)
 -- A bow with nothing to shoot is no ranged weapon: the hunter fights in
 -- melee (dgh Gnomeregan 2026-12-24 17:14: Ragsyn out of arrows stood at range).
 do

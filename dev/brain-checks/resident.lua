@@ -274,9 +274,9 @@ end
 do
   local ar = inc.artisan or include("artisan")
   local real_step, real_input, real_skills = ar.step, ar.input, wb.skills
-  wb.name = "Gilfay"       -- The letters of its name sum even: its half hours are the clock's even ones.
-  local steps, words = 0, {}
-  ar.step = function() steps = steps + 1 return true end
+  wb.name = "Gilfay"       -- By the letters of its name its free half hour is the clock's every third: 0, 5400, 10800.
+  local steps, words, given = 0, {}, nil
+  ar.step = function(_, _, left) steps, given = steps + 1, left return true end
   ar.input = function(t) words[#words + 1] = t return true end
   memory.resident.post.due, memory.resident.home_done = false, true
   local real_days, real_watch = inc.days.step, inc.watch.step
@@ -303,6 +303,18 @@ do
   ups = false
   expect(one == 0 and steps == 1 and before_life == 2, "artisan.step: not with Herbalism alone, yes with both in our half hour; a fight and the off half hour go to life", one .. " " .. steps .. " " .. before_life)
   expect(steps == 1, "upkeep (eating, drinking) before artisan.step", steps)
+  -- Two half hours of three, and how long is left of both.
+  do
+    local worked, lefts, n0 = {}, {}, steps
+    for i = 0, 5 do
+      local was = steps
+      tick(6120 + i, i * 1800 + 600)
+      worked[#worked + 1], lefts[#lefts + 1] = steps > was and "x" or "-", steps > was and given or 0
+    end
+    expect(table.concat(worked) == "-xx-xx", "an alchemist works two half hours of every three", table.concat(worked))
+    expect(lefts[2] == 3000 and lefts[3] == 1200, "and is told how long it has until the free one", tostring(lefts[2]) .. " " .. tostring(lefts[3]))
+    steps, lifes = n0, before_life
+  end
   memory.bags_full = true
   tick(6106, 3600)                                         -- full bags: life (errands), not artisan
   memory.bags_full = nil
@@ -315,16 +327,31 @@ do
   ar.keeps = nil
   local function bg(n, time) fits = nil tick(n, time) return fits end
   local during, before, off = bg(6107, 3600), bg(6108, 7000), bg(6109, 5400)
-  -- A name that sums odd has the other half hours, and its five minutes before them (Malfurion, 24 Dec).
+  -- Another name has another half hour free, and its five minutes before the work (Malfurion, 24 Dec).
   wb.name = "Sordan"
-  local o_during, o_before, o_off = bg(6111, 5400), bg(6112, 5200), bg(6113, 3600)
+  local o_during, o_before, o_off = bg(6111, 5400), bg(6112, 3500), bg(6113, 1900)
   local artisan_steps = steps
   tick(6114, 5400)
   local brewed_odd = steps == artisan_steps + 1
-  tick(6115, 3600)
+  tick(6115, 1900)
   expect(o_during == false and o_before == false and o_off == true and brewed_odd and steps == artisan_steps + 1,
-         "a name that sums odd: the other half hour is its own, for brewing and for the battleground hold",
+         "another name: another half hour is free, for brewing and for the battleground hold",
          tostring(o_during) .. " " .. tostring(o_before) .. " " .. tostring(o_off) .. " " .. tostring(brewed_odd) .. " " .. steps - artisan_steps)
+  -- The watch: stands down in its half hour, so a stand-in takes the post; in the other half hour, and for one
+  -- not switched on, as ever.
+  do
+    local seen
+    local function post_at(n, time) seen = nil local o = at(n, INN.x + 20, INN.y) o.time = time decide(o) return seen end
+    inc.watch.step = function(_, inn) seen = inn and "town" or "none" return false end
+    wb.name = "Gilfay"
+    local own, its_off = post_at(6116, 3600), post_at(6117, 5400)
+    memory.artisan.on = nil
+    local plain = post_at(6118, 3600)
+    memory.artisan.on = true
+    inc.watch.step = function() return false end
+    expect(own == "none" and its_off == "town" and plain == "town", "no watch in an alchemist's half hour; else as ever",
+      tostring(own) .. " " .. tostring(its_off) .. " " .. tostring(plain))
+  end
   wb.name = "Gilfay"
   memory.artisan.on = nil
   local other = bg(6110, 3600)
@@ -756,6 +783,33 @@ do
   expect(pcall(decide, fight(9315)) and reached == on_ground + 3, "a travel.lua without flying: the tick goes on", reached)
   tr.flying, lf.decide, memory.flying_fault = real_flying, real_decide, nil
   wb.kept, wb.keep = real_kept, real_keep
+end
+
+-- The Deeprun tunnel: open to the Alliance's residents and not to the Horde's; on its map the tick is
+-- travel.tunnel's, before the town's, the watch and life, and a battleground's invitation is still seen.
+do
+  local tr, lf, wt, dy = inc.travel, inc.life, inc.watch, inc.days
+  local real_tunnel, real_decide, real_step, real_days, real_tunnels = tr.tunnel, lf.decide, wt.step, dy.step, tr.tunnels
+  local real_post, real_home, real_life = memory.resident.post, memory.resident.home_done, memory.life
+  local walked, lived, watched, asked, inside = 0, 0, 0, 0, true
+  memory.resident.post, memory.resident.home_done, memory.life = { due = false, takes = 0, skip = {} }, true, {}
+  tr.tunnel = function(o) if o.map ~= 369 or not inside then return false end walked = walked + 1 return true end
+  lf.decide = function() lived = lived + 1 end
+  wt.step = function() watched = watched + 1 return false end
+  dy.step = function() asked = asked + 1 return false end
+  local function tick(n, map, race) local o = at(n, 0, 1200) o.map, o.race = map, race decide(o) end
+  tick(9400, 369, 1)
+  expect(tr.tunnels == true and walked == 1 and lived == 0 and watched == 0, "in the tunnel: the tick is travel.tunnel's", walked .. " " .. lived .. " " .. watched)
+  expect(asked == 1, "and a battleground is still asked after", asked)
+  inside = false                                           -- a fight or a death there: travel.tunnel leaves the tick
+  tick(9401, 369, 1)
+  expect(lived == 1, "a fight in there is life's", lived)
+  tick(9402, 0, 2)
+  expect(tr.tunnels == false and lived == 2, "the Horde has no tunnel", tostring(tr.tunnels))
+  tick(9403, 0, 3)
+  expect(tr.tunnels == true and lived == 3, "a dwarf on the surface: open, and the tick goes on", tostring(tr.tunnels))
+  tr.tunnel, lf.decide, wt.step, dy.step, tr.tunnels = real_tunnel, real_decide, real_step, real_days, real_tunnels
+  memory.resident.post, memory.resident.home_done, memory.life = real_post, real_home, real_life
 end
 
 -- A long walk of our own: not begun on watch or in a queue, and once begun to the riding

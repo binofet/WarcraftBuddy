@@ -34,6 +34,8 @@ local function scene(opt)
   end
   on_input("instance smarm")
   memory.woke = "used"
+  if opt.refused then memory.raise_refused = { ["000000000000015B"] = opt.refused } end
+  if opt.shape then memory.refused_word = "x" end
   if opt.shape then memory.no_raise = "x" end
   if opt.shape then memory.died, memory.lies_by, memory.apart = { tick = 1, by = "x" }, "x", { degdan = { since = "x" } } end
   for tick = 1, opt.ticks or 120 do
@@ -119,6 +121,24 @@ scene({ healer = true, who = "Degmir", map = IN, off = 60, ticks = 600 })
 expect(not told_has("degdan: release"), "inside, sixty yards off: the raiser goes", table.concat(told, " | "))
 scene({ healer = true, who = "Degmir", map = IN, off = 457, ticks = 600, fight = true })
 expect(not told_has("degdan: release"), "inside, we in a fight: not yet", table.concat(told, " | "))
+-- The body refused the raise three times from on top of it (a chance five's tank in a doorway, 2026-12-25 19:57:19).
+do
+  local function words(opt)
+    opt.healer, opt.who, opt.off, opt.ticks = true, "Degmir", 1, 60
+    scene(opt)
+    local k = 0
+    for _, t in ipairs(told) do if t == "degdan: release" then k = k + 1 end end
+    return k
+  end
+  local k = words({ refused = 3 })
+  expect(k == 2 and has("refused our raise three times: told to release"), "refused three times: the word at once, again after ten seconds", k)
+  k = words({ refused = 2 })
+  expect(k == 0, "refused twice: not yet", k)
+  k = words({ refused = 3, fight = true })
+  expect(k == 0, "in a fight: not yet", k)
+  k = words({ refused = 3, shape = true })
+  expect(k == 2, "a mark of another shape: no error, the word", k)
+end
 -- A priest who knows no Resurrection: the dead one beside it is told to release at once, once, and why.
 scene({ healer = true, who = "Degmir", no_spell = true, ticks = 60 })
 n = 0

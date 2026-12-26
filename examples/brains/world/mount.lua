@@ -31,7 +31,10 @@ M.PLACES = {
           master = { map = 1, x = -1197, y = 29, z = 177, at = "the flight master of Thunder Bluff" }, [1] = { 15277, 15290, 46100 }, [2] = { 18793, 18794, 18795 } },
   [7] = { trainer = 7954, seller = 7955, map = 0, x = -5457, y = -618, z = 394, at = "Kharanos", [1] = { 8563, 8595, 13321, 13322 }, [2] = { 18772, 18773, 18774 } },
   [8] = { trainer = 7953, seller = 7952, map = 1, x = -853, y = -4885, z = 22, at = "Sen'jin Village", [1] = { 8588, 8591, 8592 }, [2] = { 18788, 18789, 18790 } },
-  [10] = { trainer = 16280, seller = 16264, map = 530, x = 9269, y = -7510, z = 38, at = "Thuron's Livery", [1] = { 28927, 29220, 29221, 29222 }, [2] = { 28936, 29223, 29224 } },
+  [10] = { trainer = 16280, seller = 16264, map = 530, x = 9269, y = -7510, z = 38, at = "Thuron's Livery",
+           -- Its land is reached by the orb in the ruins above the Undercity, which leads to Silvermoon (published
+           -- gameobject and spell_target_position tables): walked to on that map, by the zeppelin from the other.
+           by = { map = 0, x = 1805.9, y = 346, z = 70.9 }, orb = 184503, [1] = { 28927, 29220, 29221, 29222 }, [2] = { 28936, 29223, 29224 } },
   [11] = { trainer = 20914, seller = 17584, map = 530, x = -3980, y = -11926, z = 0, at = "the Exodar", [1] = { 28481, 29743, 29744 }, [2] = { 29745, 29746, 29747 } },
 }
 -- The two steps: from what level, the lesson, the skill it gives, prices.
@@ -56,11 +59,10 @@ local function state()
 end
 local function coins(c) return string.format("%d g %d s", math.floor(c / 10000), math.floor(c / 100) % 100) end
 
--- No way there yet: a blood elf who has left Eversong (the orb leads out only).
--- They save nothing for it.
+-- No way there: a blood elf in Outland, which shares its map's number with
+-- Eversong. They save nothing for it.
 local function cut_off(obs)
-  if obs.race == 10 then return obs.map ~= 530 or obs.y > -4000 end
-  return false
+  return obs.race == 10 and obs.map == 530 and obs.y > -4000
 end
 
 -- On top of Thunder Bluff (its lifts' feet lie at 60, its lowest edge at 125).
@@ -252,6 +254,35 @@ local function deal(obs, s, t, w, place, go)
   return true
 end
 
+-- To the orb and through it. Used once a trip: nothing within twenty seconds, and the trip is given up.
+local function by_orb(obs, s, t, place, go)
+  local d = math.sqrt((place.by.x - obs.x) ^ 2 + (place.by.y - obs.y) ^ 2)
+  if d > 6 then
+    t.walked = t.walked + 1
+    if go(obs, place.by, 3) ~= "stuck" then return true end
+    t.stuck = (t.stuck or 0) + 1
+    if t.stuck >= 3 then return give_up(obs, s, "no way to the orb") end
+    t.again = obs.tick + LOOK
+    return false
+  end
+  if obs.moving then wb.stop() return true end
+  if t.orb_at then
+    if obs.tick - t.orb_at > 80 then return give_up(obs, s, "the orb did nothing") end
+    return true
+  end
+  for _, o in ipairs(obs.objects or {}) do
+    if o.entry == place.orb then
+      t.orb_at = obs.tick
+      wb.log("riding: by the orb to Silvermoon")
+      wb.use_object(o.guid)
+      return true
+    end
+  end
+  t.no_orb = (t.no_orb or 0) + 1
+  if t.no_orb > 40 then return give_up(obs, s, "no orb here") end
+  return true
+end
+
 function M.step(obs, go)
   local place = M.PLACES[obs.race or 0]
   if obs.level < M.STEPS[1].level or not place or not (wb.skills and wb.spellbook and wb.spell_count) then return false end
@@ -299,7 +330,7 @@ function M.step(obs, go)
     end
     if short > 0 or cut or (s.rest and obs.tick < s.rest) then return false end
     local life = memory.life or {}
-    local no_ride = place.map ~= obs.map and not (ride.allowed() and not ride.resting(obs) and ride.route(obs, place.by or place))
+    local no_ride = place.map ~= obs.map and not (place.orb and place.by.map == obs.map) and not (ride.allowed() and not ride.resting(obs) and ride.route(obs, place.by or place))
     local wait = (life.ride and "a ride under way") or (life.leave and "away from players for the hour") or (life.retreat and "walled in") or
                  (memory.quest and memory.quest.trip and "a hand-in trip under way") or (obs.health < 0.8 * math.max(obs.max_health or 1, 1) and "hurt") or
                  (#(obs.party or {}) > 0 and (include("company").on() and "in a company" or "in a group")) or (not include("trades").free(obs) and "not free for a long way")
@@ -336,6 +367,10 @@ function M.step(obs, go)
   local life = memory.life or {}
   if place.map ~= obs.map then
     if life.ride then return false end                    -- under way: life.lua, ride_away
+    if place.orb and place.by.map == obs.map then
+      life.landed, life.landed_said, life.landed_stuck = nil, nil, nil
+      return by_orb(obs, s, t, place, go)
+    end
     t.rides = (t.rides or 0) + 1
     local route = t.rides <= 2 and ride.allowed() and not ride.resting(obs) and ride.route(obs, place.by or place)
     if not route then return give_up(obs, s, "no ride") end
