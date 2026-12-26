@@ -382,6 +382,7 @@ end
 
 -- A tank wears a shield when it has one, with a one-hander beside it.
 function M.shield(obs)
+  if M.keep_all then return false end
   if obs.in_combat then return false end
   local sword, shield
   for _, item in ipairs(holdings(obs)) do
@@ -405,6 +406,7 @@ local WORN = { [1] = { 0 }, [2] = { 1 }, [3] = { 2 }, [5] = { 4 }, [20] = { 4 },
   [9] = { 8 }, [10] = { 9 }, [16] = { 14 }, [11] = { 10, 11 }, [12] = { 12, 13 }, [13] = { 15 }, [21] = { 15 },
   [17] = { 15 }, [14] = { 16 }, [23] = { 16 }, [15] = { 17 }, [26] = { 17 } }
 function M.dress(obs)
+  if M.keep_all then return false end
   if obs.in_combat or obs.tick % 8 ~= 0 then return false end
   local on = {}
   for _, item in ipairs(holdings(obs)) do if item.worn then on[item.slot] = item end end
@@ -438,6 +440,7 @@ end
 -- the clothes and weapon a character starts life with once something better is
 -- worn. Nothing else is ever thrown away; the rest is for a vendor.
 function M.room(obs)
+  if M.keep_all then return false end
   if obs.in_combat or obs.tick % 8 ~= 3 then return false end
   -- The room in a quiver is no room: with one on, only the backpack counts.
   local free, packed, quiver = obs.free_slots, 0, false
@@ -496,7 +499,12 @@ end
 -- is better was put on already), grey things, cloth and stones, recipes.
 -- Never food, water, a bag we could use, ammunition, quest things or what we cannot wear yet.
 local SELLS = { [2] = true, [4] = true, [7] = true, [9] = true, [15] = true }
+-- M.keep_all (party.lua sets it for the raid's fives): nothing carried is
+-- sold, thrown away or put on by item level alone. A raider's bags hold what
+-- is worn against one boss, books and tokens (Uther's forty, 2026-12-25: a
+-- tank's spare shield and fire set would have gone to the first smith).
 local function goods(obs)
+  if M.keep_all then return nil end
   for _, item in ipairs(holdings(obs)) do
     if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
       local info = wb.item(item.entry)
@@ -528,6 +536,7 @@ function M.needs(obs)
   -- three free with 96 conjured waters, mended forty minutes before, and a
   -- town was asked for at the dungeon's door).
   if type(obs.free_slots) ~= "number" or obs.free_slots >= 8 then return false end
+  if M.keep_all then return false end   -- nothing to sell: no errand for room
   local sell = 0
   for _, item in ipairs(holdings(obs)) do
     if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
