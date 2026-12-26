@@ -529,13 +529,14 @@ local function beside(obs, s, job)
     job.to = type(note.to) == "table" and note.to or nil
   end
   -- Out of sight: a body is shown the twenty-four units nearest it, and in a full inn the one who leads is soon not among
-  -- them (Valfay and Valsyn, Stormwind, 26 Dec). Then to where the leg goes, at a run, until it is seen again.
+  -- them (Valfay and Valsyn, Stormwind, 26 Dec). Then to where the leg goes, until it is seen again:
+  -- at the same pace, for it is mostly a few steps off (at a run they were soon far ahead of it), and at a run after ten seconds.
   if lead then job.met = obs.tick
   elseif obs.tick - job.met > 240 then s.job = nil return
   else
     if job.to and obs.tick - job.met >= 4 and obs.tick >= (job.again or 0) and flat(job.to, obs) > 3 then
       job.again, job.faced = obs.tick + 12, nil
-      pace(false)
+      pace(obs.tick - job.met < 40)
       wb.move_to(job.to.x, job.to.y, job.to.z)
     end
     return
