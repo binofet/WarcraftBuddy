@@ -63,7 +63,22 @@ expect(last() == "mended 0 pieces for 0 copper, guessed nothing yet; 1 more whos
 start()
 wearing(10000, piece("a", 901, 4, 40)) answer = "no word"
 visit()
-expect(#said == 0 and errands.repair_estimate(obs) == 0, "no word from the server: nothing learned", last())
+expect(last() == "mended 0 pieces for 0 copper, guessed nothing yet; 1 more whose cost was not seen" and errands.repair_estimate(obs) == 0, "no word from the server: nothing learned", last())
+-- The purse moves a piece late: the next piece seems to cost both, and is left out as well.
+start()
+wearing(10000, piece("a", 901, 4, 40), piece("b", 902, 6, 40), piece("c", 903, 8, 40))
+local plain, owed = wb.repair, 0
+wb.repair = function(npc, guid)
+  local had, n = obs.money, id
+  local r = plain(npc, guid)
+  if n == 0 or owed == 0 and guid == "b" then owed, obs.money = had - obs.money, had else obs.money, owed = obs.money - owed, 0 end
+  return r
+end
+id = 0
+visit()
+wb.repair = plain
+obs.items[1].durability = 40
+expect(obs.money == 8000 and last():find("mended 1 pieces", 1, true) and last():find("2 more", 1, true) and errands.repair_estimate(obs) == 1000, "a purse that moves a piece late: both left out, the rate stays right", last() .. " " .. errands.repair_estimate(obs))
 
 -- What else is in the kept file stays, and other shapes do no harm.
 start({ errands = { mailboxes = { x = 1 } }, quest = { spots = 1 } })
