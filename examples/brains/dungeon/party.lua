@@ -5515,9 +5515,12 @@ local function clear(obs, foes, goal)
   -- the Stockade cleared, "waiting: delzin elsewhere" two yards from the
   -- exit with three outside, 2026-12-25 13:35:55.
   if why and not stop and not party.once and (string.find(why, " far$") or string.find(why, " elsewhere$")) then why = nil end
+  include("fetch").met(obs)
   if why then
     memory.tick_kind, memory.wait_why = whole and "wait busy" or wait_kind(why), why
     memory.waited = obs.tick 
+    -- Dead, released and on the way back in: met at the entrance (fetch.lua).
+    if stop and not party.once and not party.escort and include("fetch").step(obs, here, why, function(p) set_phase(obs, "walk") go(obs, p, "to the entrance, to meet ours") end, say) then return end
     set_phase(obs, "ready")
     -- Not beside the next lot: once a fight we go back the way we came first.
     -- Inside only: outside, on the way in, stepping back undoes the way we came.
@@ -7922,6 +7925,7 @@ function decide(obs)
   if memory.on_map ~= obs.map then
     if memory.on_map ~= nil then memory.anchor = nil end   -- a place on the other map
     memory.on_map, memory.arrived, memory.arrived_time = obs.map, obs.tick, obs.time
+    if leading then include("fetch").arrived(obs, here) end
     if obs.moving then wb.stop() end
   end
   if obs.tick >= (memory.arrived or 0) and obs.tick - (memory.arrived or 0) < 12 and not obs.in_combat then return end
