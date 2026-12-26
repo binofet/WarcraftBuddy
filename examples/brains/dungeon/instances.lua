@@ -96,6 +96,7 @@ M.instances.dm = {
     { name = "the gunpowder", take = 5397, from = 17155, x = -106.4, y = -617.3, z = 13.8 },
     { name = "the cannon", use = 5397, on = 16398, opens = 16397, x = -107.6, y = -659.7, z = 7.2 },
     { boss = 646, name = "Mr. Smite", x = -22.8, y = -797.3, z = 20.4 },
+    { boss = 645, name = "Cookie", x = -67.6, y = -853.7, z = 17.1 },   -- the ship's cook
     { boss = 647, name = "Captain Greenskin", x = -59.6, y = -820.1, z = 41.6 },
     { boss = 639, name = "Edwin VanCleef", x = -87.4, y = -819.9, z = 39.3 },
   },
@@ -109,8 +110,9 @@ M.instances.dm = {
 -- was below it (level 26, 2026-12-23). Door, exit and the arrival points from
 -- areatrigger_teleport 244/242 and AreaTrigger.dbc; bosses from their spawns.
 -- Plain kills, no scripts. The order follows the usual way round and is
--- unchecked until a run has walked it. Rares left out: Earthcaller Halmgar,
--- Blind Hunter, Roogug.
+-- unchecked until a run has walked it. Rares left out: Earthcaller Halmgar and
+-- Blind Hunter. (Roogug is none: he stands there every day, and was missing
+-- here until 2026-12-26.)
 M.instances.rfk = {
   levels = { 29, 38 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Razorfen Kraul", map = 47,
@@ -122,6 +124,7 @@ M.instances.rfk = {
   stops = {
     { boss = 4424, name = "Aggem Thorncurse", x = 2082.3, y = 1463.5, z = 73.2 },
     { boss = 4428, name = "Death Speaker Jargba", x = 2146.4, y = 1411.2, z = 74.0 },
+    { boss = 6168, name = "Roogug", x = 2143.0, y = 1581.6, z = 80.4 },
     { boss = 4420, name = "Overlord Ramtusk", x = 2203.1, y = 1640.1, z = 85.9 },
     { boss = 4422, name = "Agathelos the Raging", x = 1994.4, y = 1976.4, z = 63.3 },
     { boss = 4421, name = "Charlga Razorflank", x = 2190.4, y = 1864.3, z = 79.1 },
@@ -371,6 +374,7 @@ M.instances.sfk = {
 -- the Fathom Stone) and Aku'mai (behind the Moonshrine's four braziers, a
 -- scripted event).
 M.instances.bfd = {
+  without = { alliance = "Aku'mai and Old Serra'kis", horde = "Aku'mai and Old Serra'kis" },   -- behind the four fires, and under water: not a full clear yet (next.lua)
   levels = { 20, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackfathom Deeps", map = 48,
   outside = { map = 1, door = { x = 4252.4, y = 757.0, z = -23.1 }, meet = { x = 4246.2, y = 742.2, z = -24.8 }, unchecked = true,
@@ -409,6 +413,7 @@ M.instances.stocks = {
 -- from it. Bosses from their spawns, in the order of the way through.
 -- Grubbis comes only with Emi Shortfuse's bomb event, and is left out.
 M.instances.gnomer = {
+  without = { alliance = "Grubbis", horde = "Grubbis" },   -- Emi Shortfuse's event is not written: not a full clear yet (next.lua)
   levels = { 24, 34 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Gnomeregan", map = 90,
   -- Callers that bring many: not pulled while others stand within these
@@ -429,6 +434,7 @@ M.instances.gnomer = {
 }
 
 M.instances.brd = {
+  without = { alliance = "the Ring of Law, the Seven, Phalanx, Hurley, Ribbly and Plugger", horde = "the Ring of Law, the Seven, Phalanx, Hurley, Ribbly and Plugger" },   -- not written (next.lua)
   levels = { 52, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackrock Depths", map = 230,
     -- The Giant Doors (157923) on the way to Incendius open from the Shadowforge
@@ -506,11 +512,12 @@ M.instances.ubrs = {
   },
 }
 
--- Scholomance. The door is trigger 2567; the way out 2568. The first door
--- inside takes the Skeleton Key. Darkmaster Gandling comes when the six
+-- Scholomance. The door is trigger 2567; the way out 2568. The door on the
+-- porch outside (174626) takes the Skeleton Key or Lockpicking 280. Darkmaster Gandling comes when the six
 -- teachers are dead. Left out: Kirtonos (needs the Blood of Innocents), Lord
--- Blackwood (event).
+-- Blackwood (event), Marduk Blackpool and Vectus (not written).
 M.instances.scholo = {
+  without = { alliance = "Marduk Blackpool and Vectus", horde = "Marduk Blackpool and Vectus" },   -- not written (next.lua)
   levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Scholomance", map = 289,
   outside = { map = 0, door = { x = 1282.1, y = -2548.7, z = 85.4 }, meet = { x = 1275.1, y = -2552.0, z = 90.4 }, unchecked = true },
@@ -523,6 +530,8 @@ M.instances.scholo = {
     { boss = 10901, name = "Lorekeeper Polkelt", x = 274.9, y = 1.3, z = 85.3 },
     { boss = 10502, name = "Lady Illucia Barov", x = 266.0, y = 0.9, z = 75.3 },
     { boss = 10504, name = "Lord Alexei Barov", x = 178.7, y = -91.0, z = 70.9 },
+    { boss = 11261, name = "Doctor Theolen Krastinov", x = 182.2, y = -95.4, z = 85.3 },
+    { boss = 10505, name = "Instructor Malicia", x = 86.7, y = -2.0, z = 85.3 },   -- the sixth of the teachers Gandling waits for
     { boss = 1853, name = "Darkmaster Gandling", x = 180.8, y = -5.4, z = 75.6 },
   },
 }
@@ -530,11 +539,12 @@ M.instances.scholo = {
 -- Stratholme, the main gate (the living side): triggers 2216 and 2217, which
 -- land at 3395 -3380. (Trigger 2214 is the service gate: walked 2026-12-23,
 -- it lands at 3593 -3646 before the locked Service Entrance Gate.) No way out
--- is known on this side; the one listed, 2221, is behind the service gate. Left out: Malor the Zealous (quest event), Hearthsinger
+-- is known on this side; the one listed, 2221, is behind the service gate. Left out: Malor the Zealous (not written yet), Hearthsinger
 -- Forresten, Skul and Stonespine (rare), Balzaphon (event).
 -- No way out of the living side is known: `exit` below is the service gate's
 -- (trigger 2221), so a finished run may stall on its way there.
 M.instances.strat = {
+  without = { alliance = "Malor the Zealous", horde = "Malor the Zealous" },   -- he stands in the way to Willey, no event: not written (next.lua)
   levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Stratholme", map = 329,
   outside = { map = 0, door = { x = 3392.5, y = -3396.8, z = 143.1 }, meet = { x = 3370.0, y = -3387.0, z = 144.2 }, unchecked = true },
@@ -624,14 +634,16 @@ M.instances.bf = {
 -- one run and stop at the end, no reset (a player's own saved instance).
 M.parties = {
   { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc",
-    cleared = { "sfk", "bfd", "gnomer", "rfk", "smgy", "smlib", "smarm" } },   -- before next.lua kept such a list
+    cleared = { "sfk", "smgy", "smlib", "smarm" },   -- before next.lua kept such a list
+    but = { bfd = "Aku'mai and Old Serra'kis", gnomer = "Grubbis" } },   -- cleared, all but these; Razorfen Kraul was without Roogug
   { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm",
-    cleared = { "dm", "stocks", "gnomer", "rfk", "smgy", "smlib", "smarm" } },
+    cleared = { "dm", "stocks", "smgy", "smlib", "smarm" }, but = { gnomer = "Grubbis" } },
   -- Three temporary fives borrowed from the born groups (the owner, 2026-12-24:
   -- Ragefire Chasm and the Wailing Caverns had no clean run). Each goes back
   -- to its born group after one clean full clear.
   { "husdan", "berbel", "berzin", "desfay", "bertok", instance = "rfc", cleared = { "rfc", "wc", "wcd" } },
-  { "baxhil", "baxbel", "bonzin", "dorfay", "durtok", instance = "wc", cleared = { "wc", "wcd", "sfk", "bfd" } },
+  { "baxhil", "baxbel", "bonzin", "dorfay", "durtok", instance = "wc", cleared = { "wc", "wcd", "sfk" },
+    but = { bfd = "Aku'mai and Old Serra'kis" } },
   { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", instance = "wc", cleared = { "wc", "wcd", "dm", "stocks" } },
   -- Two Outland fives, level 61 (the owner, 2026-12-25: Outland dungeons
   -- too): Alliance and Horde, warrior, priest, mage, hunter, warlock.
