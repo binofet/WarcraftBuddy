@@ -300,4 +300,16 @@ do
   expect(ct.step(at(1000), go) == true and has("set out for quest 6064 (spell 1579)"), "nothing known: the chain from its head", said[#said])
   cur_map = 1
 end
+-- The table itself: a chain begins at the quest its giver offers to one who has done nothing of it.
+do
+  local C = assert(loadfile(BRAINS .. "/world/class_chains.lua"))()
+  local function head(cls, ends, race)
+    local out = {}
+    for _, c in ipairs(C[cls]) do if c.ends == ends and ct.race_ok(c, race) then out[#out + 1] = c.head end end
+    return table.concat(out, " ")
+  end
+  expect(head("warlock", 1504, 2) == "1501", "an orc's Voidwalker: Gan'rul's own quest, not the one that shows the way", head("warlock", 1504, 2))
+  expect(head("warlock", 1513, 2) == "1507", "the Succubus: the quest the next one asks for", head("warlock", 1513, 2))
+  expect(head("hunter", 6085, 3) == "6064", "a hunter's: as it was", head("hunter", 6085, 3))
+end
 if bad > 0 then error(bad .. " wrong") end
