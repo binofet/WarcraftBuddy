@@ -525,6 +525,7 @@ local function give_up_raise(obs)
 end
 
 function swim_to_hidden(obs)
+  if not party.raid and include("to_body").step(obs, say) then return true end
   if type(memory.hidden) ~= "table" or type(obs.z) ~= "number" then return false end
   give_up_raise(obs)
   if type(memory.swim_at) == "number" and obs.tick >= memory.swim_at and obs.tick - memory.swim_at < 8 then return obs.moving end
@@ -775,6 +776,15 @@ function go(obs, place, why)
   end
   if no_way_on_foot(obs, place, why) then return end
   if here and obs.map == here.map and include("afloat").step(obs, place, say) then return end
+  local wall = why == "anchor" and leading and include("behind_wall").stop(obs, place, say)
+  if wall then
+    memory.going = nil
+    if wall == "here" then
+      if obs.moving then wb.stop() end
+      memory.anchor, memory.changed = { x = obs.x, y = obs.y, z = obs.z }, true
+    end
+    return
+  end
   local ok, why = wb.move_to(place.x, place.y, place.z)
   if not ok and why and string.find(why, "no path", 1, true) then
     local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
@@ -8255,7 +8265,8 @@ function decide(obs)
     end
     if not wb.swimming() and type(left) ~= "number" and not (type(depth) == "number" and depth >= 1.4) then
       memory.ground, memory.wet_since = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }, nil
-    elseif not obs.in_combat and not obs.moving and not dry_leader and not include("ashore").busy(obs) then
+    elseif not obs.in_combat and not obs.moving and not dry_leader and not include("ashore").busy(obs) and
+           (party.raid or #include("to_body").bodies(obs) == 0) then   -- nor away from one we are to raise
       if type(memory.wet_since) ~= "number" or obs.tick < memory.wet_since then memory.wet_since = obs.tick end
       local g = memory.ground
       -- Already at it, or two minutes going there and still in the water:
