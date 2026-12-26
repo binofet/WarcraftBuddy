@@ -150,7 +150,7 @@ local function dead(obs, mine)
   return true
 end
 
-local LONG_WAIT = 1800   -- longer than a whole match
+local LONG_WAIT = 45
 
 function M.queue(obs, hold)
   bind()
@@ -161,9 +161,10 @@ function M.queue(obs, hold)
       return nil
     end
     if field.status == "queued" then
-      -- First come, first served: leaving to join again gives up our place, and
-      -- the realm looks at the queue anyway whenever somebody joins it, leaves
-      -- it or leaves a battle. Only a very long wait is answered that way.
+      -- The realm looks at the queue only when somebody joins it, leaves it or
+      -- drops out of a battle, never by the clock, and with even teams each look
+      -- lets in one more a side. A battle that forms at eight a side is filled
+      -- to fifteen only by those who wait leaving the queue and joining again.
       if field.time > LONG_WAIT and obs.time - A.queued_at > LONG_WAIT then
         wb.bg_leave(field.type)
         A.queued_at = obs.time - 13
