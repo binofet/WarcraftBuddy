@@ -57,6 +57,17 @@ function M.temperament(guid)
   return TEMPERAMENTS[#TEMPERAMENTS]
 end
 
+-- What this one likes: its temperament, or, for an heir (genes.lua), its own
+-- numbers under the name of the temperament nearest to them.
+local function likes(guid)
+  local g = memory.genes
+  if type(g) ~= "table" or not (g.bg and g.stretch and g.matches) then return M.temperament(guid) end
+  local near = TEMPERAMENTS[1]
+  for _, t in ipairs(TEMPERAMENTS) do if math.abs(t.bg - g.bg) < math.abs(near.bg - g.bg) then near = t end end
+  return { name = near.name, bg = g.bg, quest = { math.ceil(g.stretch / 2), math.floor(g.stretch) }, matches = { math.max(1, g.matches - 2), g.matches } }
+end
+M.likes = likes
+
 local function store()
   memory.resident = memory.resident or {}
   memory.resident.days = memory.resident.days or { n = 0 }
@@ -67,7 +78,7 @@ local function between(range, r) return range[1] + math.floor((range[2] - range[
 
 -- The next stretch: by the temperament's liking, or questing when there is no battleground to go to.
 local function next_stretch(obs, d, fields, why)
-  local t = M.temperament(obs.guid)
+  local t = likes(obs.guid)
   d.n = d.n + 1
   local s = seed(obs.guid)
   local kind = (#fields > 0 and not d.quiet and draw(s, d.n * 3) < t.bg) and "bg" or "quest"
@@ -165,7 +176,7 @@ function M.wind_down(on)
 end
 
 function M.say(obs)
-  local d, t = store(), M.temperament(obs.guid)
+  local d, t = store(), likes(obs.guid)
   wb.log(string.format("resident: %s, stretch %d %s %s, %d minutes left, matches %d of %s", t.name, d.n, tostring(d.kind), d.field or "",
                        math.floor(((d.till or obs.tick) - obs.tick) / MINUTE), d.matches or 0, tostring(d.want)))
 end

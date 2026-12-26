@@ -2021,7 +2021,8 @@ function M.rest(obs)
   local r = m.resting
   if not r then
     -- One creature of our own level takes most of a bar: begin nothing on less.
-    if hp >= 0.8 and mana >= 0.6 then return false end
+    local own = memory.genes or {}                   -- an heir's own numbers (genes.lua)
+    if hp >= (own.rest_hp or 0.8) and mana >= (own.rest_mana or 0.6) then return false end
     r = { since = obs.tick }
     m.resting = r
   end
