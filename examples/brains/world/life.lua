@@ -2235,71 +2235,33 @@ local function rest_off(obs, s)
 end
 M.rest_off = rest_off   -- for dev/brain-checks/caught_short.lua
 
--- A dreaded one in sight and still above us: out of its way. True while walking off.
--- Turned back by it for two minutes on one ground (80 yd; no half minute without
--- it between), and its kind is let be there for ten: the 45 yards were a line to pace on, one step off
--- and one back to the work, and each step out of sight began the minute anew.
--- Luxhil gained nothing from 12:00 to 12:28 by a Thistlefur Shaman at 44 yd;
--- 100 of the newcomers wrote ten and more such lines in forty minutes (25 Dec).
--- Once off, the whole way to the place chosen (away), though it is over 45 yards by then: let go at 45, the work took
--- one step back in and we turned about again, up to 38 times in ten seconds (ten of the eleven who did so on
--- 26 Dec, 16:29).
-local SHUN_ALL, SHUN_GROUND, SHUN_GAP = 480, 80, 120
+-- A dreaded one in sight and still above us: out of its way, once: to the place chosen (away), the whole
+-- way there though it is over 45 yards by then, and then on with our work, its kind let be on this ground
+-- for ten minutes. True while walking off. It was let be only after a minute or two of going off and
+-- coming back: Luxhil gained nothing from 12:00 to 12:28 by a Thistlefur Shaman at 44 yd (25 Dec), and
+-- let go at 45, the work took one step back in and we turned about up to 38 times in ten seconds (26 Dec).
+-- Only what attacks at sight (unit.hostile): a turtle that killed one who struck it, or a friend's imp of
+-- the same entry as an enemy's, does nothing to one who walks by.
+local SHUN_GROUND = 80
 local function shun(obs)
   local s = store()
-  if s.shun_on and type(s.off_to) == "table" and s.off_to.who == s.shun_on then
-    local seen
-    for _, unit in ipairs(obs.units) do if unit.guid == s.shun_on then seen = unit break end end
-    -- (In sight within 45 yards the rest below has its say: the minute, the two minutes.)
-    if not (seen and not seen.dead and seen.distance < 45) then
-      if not (seen and seen.dead) and on_off(obs, s, s.shun_on) then
-        if type(s.shun_sum) == "table" then s.shun_sum.last = obs.tick end
-        return true
-      end
-      s.off_to = nil
-    end
+  if s.shun_on then
+    if on_off(obs, s, s.shun_on) then return true end
+    s.shun_on = nil
   end
   local dread = quest.dread(obs)
+  s.shun_kind = type(s.shun_kind) == "table" and s.shun_kind or {}
   for _, unit in ipairs(obs.units) do
-    local d = dread[unit.entry]
-    s.shun_skip = s.shun_skip or {}
-    local rest = s.shun_kind and s.shun_kind[unit.entry]
+    local rest = dread[unit.entry] and s.shun_kind[unit.entry]
     local let = rest and obs.tick >= rest.at and obs.tick - rest.at < 2400 and rest.map == obs.map and
                 (rest.x - obs.x) ^ 2 + (rest.y - obs.y) ^ 2 < (2 * SHUN_GROUND) ^ 2
-    if d and not let and not unit.dead and unit.distance < 45 and might(unit) >= obs.level + 3 and
-       not (s.shun_skip[unit.guid] and obs.tick < s.shun_skip[unit.guid] and obs.tick > s.shun_skip[unit.guid] - 2400) then
-      -- A minute keeping off one and no further from it: let it be for ten
-      -- (Jeldan, 2, kept off a Mangy Wolf at 44 yd for eight minutes, 23 Dec).
-      if s.shun_on ~= unit.guid or obs.tick < s.shun_from or obs.tick - s.shun_seen > 8 or unit.distance > s.shun_dist + 10 then
-        -- Ten yards gained in one go: not pacing, the two minutes begin anew too.
-        if s.shun_on == unit.guid and obs.tick - s.shun_seen <= 8 then s.shun_sum = nil end
-        s.shun_on, s.shun_from, s.shun_dist = unit.guid, obs.tick, unit.distance
-      end
-      s.shun_seen = obs.tick
-      if obs.tick - s.shun_from > 240 then
-        s.shun_skip[unit.guid], s.shun_on = obs.tick + 2400, nil
-        wb.log(string.format("keeping off %s got nowhere in a minute: on with our work", unit.name or "?"))
-      elseif away(obs, unit) then
-        local g = s.shun_sum
-        if not g or g.map ~= obs.map or obs.tick < g.last or obs.tick - g.last > SHUN_GAP or
-           (g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2 > SHUN_GROUND ^ 2 then
-          g = { map = obs.map, x = obs.x, y = obs.y, at = obs.tick }
-          s.shun_sum = g
-        end
-        g.last = obs.tick
-        if obs.tick - g.at > SHUN_ALL then
-          s.shun_kind = s.shun_kind or {}
-          s.shun_kind[unit.entry] = { at = obs.tick, map = obs.map, x = obs.x, y = obs.y }
-          s.shun_sum, s.shun_on = nil, nil
-          wb.log(string.format("turned back by %s for two minutes here: on with our work", unit.name or "?"))
-          return false
-        end
-        if obs.tick - (s.shunned or -999) > 120 then
-          s.shunned = obs.tick
-          wb.log(string.format("keeping off %s (%d), %.0f yd", unit.name or "?", unit.level, unit.distance))
-        end
-        return true
-      end
+    if dread[unit.entry] and not let and unit.hostile and not unit.dead and unit.distance < 45 and might(unit) >= obs.level + 3 then
+      if s.shun_try ~= unit.entry then s.shun_try, s.off_try = unit.entry, nil end
+      local off = away(obs, unit)
+      if not off and type(s.off_try) == "number" and s.off_try < 8 then return false end      -- another of the eight places the next tick
+      s.shun_kind[unit.entry], s.shun_try = { at = obs.tick, map = obs.map, x = obs.x, y = obs.y }, nil
+      wb.log(string.format("keeping off %s (%d), %.0f yd%s", unit.name or "?", unit.level, unit.distance, off and "" or ": no way off, on with our work"))
+      if off then s.shun_on = unit.guid return true end
     end
   end
   return false

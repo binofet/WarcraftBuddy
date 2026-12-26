@@ -72,7 +72,7 @@ wall = nil
 local near, held
 most, near, held = play({ { 60, 0, 40, 99 } }, 1200, { 300, 0 })
 expect(most <= 4, "a dreaded one on the way to work: no turning about at 45 yards", most)
-expect(held > 100, "it does keep off", held)
+expect(held > 20, "it does keep off, the fifty yards", held)
 most = play({ { 60, 5, 40, 99 }, { 62, -6, 40, 99 }, { -45, 0, 24 } }, 1200, { 300, 0 })
 expect(most <= 4, "two dreaded ones ahead, a hostile behind: no turning about either", most)
 expect(pcall(play, { { 30, 0, 40, 99 } }, 40, { 300, 0 }, false, { off_to = "x", off_try = {}, shun_on = "u1", shun_from = 1, shun_seen = 1, shun_dist = 1 }), "a memory of another shape: no error")
