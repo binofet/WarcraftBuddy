@@ -463,9 +463,22 @@ local function call(obs, c, id, list)
 end
 
 -- The board of a quest: ourselves on it, and the call when we have waited longest. True: called.
-local function read(obs, c, id)
+local function others(obs, id)
   local w, all = M.OPEN[id], {}
   local at, side = meet(w, obs), side_of(obs)
+  for _, name in ipairs(at and wb.posters(board(id)) or {}) do
+    local e = name ~= me() and wb.posted(board(id), name)
+    if type(e) == "table" and type(e.time) == "number" and type(e.since) == "number" and type(e.x) == "number" and type(e.y) == "number" and
+       type(e.level) == "number" and type(e.class) == "number" and e.side == side and e.map == at.map and
+       obs.time - e.time < FRESH and obs.time - e.time > -5 and e.level >= w.low and e.level <= w.high then
+      local d = flat(e, at)
+      if d <= (w.reach or REACH) then all[#all + 1] = { name = name, d = d, class = e.class, level = e.level, guest = e.holds == false, since = e.since } end
+    end
+  end
+  return all
+end
+local function read(obs, c, id)
+  local w, side = M.OPEN[id], side_of(obs)
   c.since[id] = c.since[id] or obs.time
   wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = side,
                        holds = held(obs, id) ~= nil })
@@ -473,23 +486,43 @@ local function read(obs, c, id)
   c.posted[id] = true
   -- A guest never calls, and nobody waits for it to: it would take the place of one who holds the quest.
   local first, sound, has = held(obs, id) ~= nil, role(obs.class) ~= "other", { [part(w, obs.class)] = true }
-  for _, name in ipairs(wb.posters(board(id)) or {}) do
-    local e = name ~= me() and wb.posted(board(id), name)
-    if type(e) == "table" and type(e.time) == "number" and type(e.since) == "number" and type(e.x) == "number" and type(e.y) == "number" and
-       type(e.level) == "number" and type(e.class) == "number" and e.side == side and e.map == at.map and
-       obs.time - e.time < FRESH and obs.time - e.time > -5 and e.level >= w.low and e.level <= w.high then
-      local d = flat(e, at)
-      if d <= (w.reach or REACH) then
-        has[part(w, e.class)] = true
-        all[#all + 1] = { name = name, d = d, class = e.class, level = e.level, guest = e.holds == false }
-        if role(e.class) ~= "other" then sound = true end
-        if e.holds ~= false and (e.since < c.since[id] or (e.since == c.since[id] and name < me())) then first = false end
-      end
-    end
+  local all = others(obs, id)
+  for _, e in ipairs(all) do
+    has[part(w, e.class)] = true
+    if role(e.class) ~= "other" then sound = true end
+    if not e.guest and (e.since < c.since[id] or (e.since == c.since[id] and e.name < me())) then first = false end
   end
   if w.dungeon and not (has.tank and has.healer) or others_out(obs, id) then return false end
   if first and #all + 1 >= math.max(w.players, sound and 3 or 4) then call(obs, c, id, all) return true end
   return false
+end
+
+-- A dungeon's caller who cannot come hands the call on: to one who is there already, else to the
+-- first by name. Lixmir, who called the first five of the Horde for the Deadmines, found no way to the
+-- inn, and that ended it for all five (26 Dec, 15:08). False: nobody to take it.
+local function hand_on(obs, co, why)
+  if not M.OPEN[co.quest].dungeon or co.phase ~= "meet" or co.caller ~= me() then return false end
+  local heir, there
+  for name, m in pairs(co.members) do
+    if name ~= me() and m.yes and not m.out then
+      local here = m.here == true
+      if not heir or here and not there or here == there and name < heir then heir, there = name, here end
+    end
+  end
+  if not heir then return false end
+  local list = {}
+  for name, m in pairs(co.members) do
+    if name ~= me() then
+      if m.yes and not m.out then list[#list + 1] = string.format("%s:%d:%d:%d", name, m.class, m.level, m.here and 1 or 0)
+      else tell(co, name, "off", "lost no answer") end
+    end
+  end
+  table.sort(list)
+  tell(co, heir, "take", string.format("%d %s", math.max(0, (co.till - obs.tick) / 4), table.concat(list, " ")))
+  for name, m in pairs(co.members) do if name ~= me() and name ~= heir and m.yes and not m.out then tell(co, name, "under", heir) end end
+  wb.log("company: " .. heir .. " has the call from here")
+  over(obs, why)
+  return true
 end
 
 local WORDS = {}
@@ -544,6 +577,31 @@ function WORDS.still(obs, c, peer, id, phase, lead)
     co.phase, co.till = "hunt", obs.tick + HUNT + SILENT
     wb.log("company: the hunt begins, " .. tostring(co.lead) .. " leads")
   end
+end
+-- The caller cannot come: the call is ours now, with those who said yes, and whoever stands on the board to fill it up.
+function WORDS.take(obs, c, peer, id, seconds, ...)
+  local co = from_caller(peer, id)
+  seconds = tonumber(seconds)
+  if not co or not seconds or co.phase ~= "meet" then return end
+  local w = M.OPEN[co.quest]
+  co.caller, co.heard, co.said, co.till, co.members = me(), obs.tick, nil, obs.tick + seconds * 4, {}
+  for _, one in ipairs({ ... }) do
+    local name, class, level, here = string.match(one, "^(%w+):(%d+):(%d+):(%d)$")
+    if name then
+      class, level = tonumber(class), tonumber(level)
+      co.members[name] = { class = class, level = level, role = part(w, class), yes = true, here = here == "1" or nil }
+    end
+  end
+  co.members[me()] = { class = obs.class, level = obs.level, role = part(w, obs.class), yes = true, here = co.here and true or nil }
+  co.spare = others(obs, co.quest)
+  table.sort(co.spare, function(a, b) if a.guest ~= b.guest then return b.guest == true end if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
+  wb.log(string.format("company: the call for %s is ours, from %s, %d others on the board", w.name, peer, #co.spare))
+end
+function WORDS.under(obs, c, peer, id, heir)
+  local co = from_caller(peer, id)
+  if not co or not heir then return end
+  co.caller, co.heard = heir, obs.tick
+  wb.log("company: " .. heir .. " calls in place of " .. peer)
 end
 -- All five are there: the run is the dungeon party's from here (dungeon/chance.lua).
 local function begin(obs, co, names)
@@ -748,7 +806,7 @@ local function mark_of(c)
     l[#l + 1] = s
   end
   table.sort(l)
-  return table.concat({ tostring(co.id), co.phase, tostring(co.lead), tostring(co.by), tostring(co.have), tostring(co.deaths), tostring(co.first), tostring(co.till), table.concat(l, " ") }, "|")
+  return table.concat({ tostring(co.id), tostring(co.caller), co.phase, tostring(co.lead), tostring(co.by), tostring(co.have), tostring(co.deaths), tostring(co.first), tostring(co.till), table.concat(l, " ") }, "|")
 end
 local function keep(obs, c)
   if not (wb.keep and wb.kept) then return end
@@ -972,7 +1030,10 @@ function look(obs)
     local life = memory.life or {}
     local away = life.leave and "leaving this ground" or life.ride and "bound for a ride" or life.leaving and "taking the hearthstone" or nil
     if away and not co.have then
-      if co.caller == me() then return off(obs, co, "the caller is " .. away) end
+      if co.caller == me() then
+        if hand_on(obs, co, away) then return end
+        return off(obs, co, "the caller is " .. away)
+      end
       tell(co, co.caller, "out", away)
       return over(obs, away)
     end
@@ -1239,13 +1300,21 @@ function M.go(obs, walk)
   local function to(place, within)
     local how = walk(obs, place, within)
     if how == "stuck" then
+      -- (Not while a way is planned or bent round something: that is no "stuck".) A way travel.lua
+      -- refused for its ground stays refused for ten minutes: nothing to wait for. Else sixty ticks,
+      -- a number nobody measured: how long one was without a way that came back is logged, to judge it by.
       co.stuck = (co.stuck or 0) + 1
-      if co.stuck >= 60 then
-        if co.caller == me() then off(obs, co, "no way for me")
+      local hot = type(memory.travel) == "table" and memory.travel.too_hot
+      hot = type(hot) == "table" and hot.map == obs.map and type(hot.x) == "number" and type(hot.y) == "number" and flat(hot, place) < 40
+      if hot or co.stuck >= 60 then
+        if co.caller == me() then if not hand_on(obs, co, "no way for me") then off(obs, co, "no way for me") end
         else tell(co, co.caller, "out", "no way") over(obs, "no way there") end
         return false
       end
-    elseif how == "going" then co.stuck = 0 end
+    elseif how == "going" then
+      if (co.stuck or 0) > 4 then wb.log(string.format("company: a way again after %.0f s without", co.stuck / 4)) end
+      co.stuck = 0
+    end
     return true
   end
   if co.phase == "meet" then

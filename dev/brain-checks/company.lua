@@ -105,7 +105,7 @@ local function tick()
           return true
         end
         if M.fight(o, engage) then c.work = false
-        elseif M.go(o, function(obs, p, within) if c.walled or c.wall and c.wall(p) then return "stuck" end if flat(obs, p) <= within then return "there" end c.to = p return "going" end) then c.work = false end
+        elseif M.go(o, function(obs, p, within) c.goal = p if c.walled or c.wall and c.wall(p) then return "stuck" end if flat(obs, p) <= within then return "there" end c.to = p return "going" end) then c.work = false end
         if c.to then
           local d = flat(c, c.to)
           if d <= 3 then c.x, c.y, c.to = c.to.x, c.to.y, nil else c.x, c.y = c.x + (c.to.x - c.x) / d * 3, c.y + (c.to.y - c.y) / d * 3 end
@@ -278,6 +278,35 @@ local function deadmines(change)
   if change then change(l) end
   run(3000, function() return #runs == 5 end)
   return l
+end
+-- The caller finds no way: the call is handed on, and one from the board comes in its place.
+do
+  local function stuck_caller(more, spare)
+    local caller
+    local l = deadmines(function(l)
+      if spare then l[6] = five("Fay", 9, -10250, 1350) end
+      for _, c in ipairs(l) do
+        c.wall = function()
+          if c.began or not (c.memory.company and c.memory.company.co) then return false end
+          if not caller and c.memory.company.co.caller == string.lower(c.name) then caller = c end
+          if caller == c then more(c) return true end
+          return false
+        end
+      end
+    end)
+    return l, caller
+  end
+  local function lines(l, text) local n = 0 for _, c in ipairs(l) do for _, s in ipairs(c.said) do if s:find(text, 1, true) then n = n + 1 end end end return n end
+  local l, caller = stuck_caller(function() end, true)
+  expect(caller and #runs == 5 and not runs[1]:find(string.lower(caller.name), 1, true) and runs[1]:find("fay", 1, true), "the caller finds no way: four go on, a sixth comes in its place", #runs .. " " .. tostring(runs[1]))
+  expect(lines(l, "the call for the Deadmines is ours, from " .. string.lower(caller.name)) == 1 and lines(l, " calls in place of ") == 3, "one takes the call, three are told", lines(l, "is ours") .. " " .. lines(l, " calls in place of "))
+  expect(caller.memory.company.co == nil and say(caller):find("no way for me", 1, true), "and it is out of it itself", say(caller))
+  local function secs(c) return tonumber(say(c):match("after (%d+) s, no way for me")) end
+  local slow = secs(caller)
+  l, caller = stuck_caller(function(c) c.memory.travel = { too_hot = { map = 0, x = c.goal.x, y = c.goal.y, at = 1 } } end, true)
+  expect(#runs == 5 and slow >= 15 and secs(caller) < 5, "a way refused for its ground: the same, and at once", #runs .. " " .. tostring(slow) .. " " .. tostring(secs(caller)))
+  l, caller = stuck_caller(function() end, false)
+  expect(#runs == 0 and lines(l, "too few left") >= 4, "nobody to fill the place: over for all, and said", #runs .. " " .. lines(l, "too few left"))
 end
 local l = deadmines()
 expect(#runs == 5, "five for the Deadmines, the priest without the quest: all begin", #runs .. " " .. say(l[1]))
