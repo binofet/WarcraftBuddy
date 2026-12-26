@@ -159,6 +159,9 @@ M.idle = { [14987] = true, [15112] = true, [15555] = true }      -- the larva go
 -- costs 3,500 instead of 1,500, and a wasp has half a stinger's health.
 M.first = { [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
 M.guarded = { [11663] = true, [11664] = true }
+-- Whose fire bursts on everybody close to them, and how far off is safe: Majordomo's Elites, Blast Wave,
+-- ten yards. Six of those who fight at arm's length fell within four seconds (25 Dec 22:40:36).
+M.blasts = { [11664] = 13 }
 M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
 
 -- Casts that are always broken, whoever is fought: the priests about Sulfuron
