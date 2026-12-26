@@ -1813,9 +1813,9 @@ end
 
 -- While Broodlord sleeps a tank after a whelp goes no nearer than 33 yards; once he fights it may.
 do
-  local function by(asleep, x)
+  local function by(asleep, x, was)
     follower("Sevdan", 1, { "Devastate" })
-    memory.instance = "bwl"
+    memory.instance, memory.kept_off = "bwl", was
     members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Sevdan" } }
     did = {}
     for tick = 1, 12 do
@@ -1829,6 +1829,11 @@ do
     return memory.kept_off
   end
   expect(by(true, -7600), "a tank near him while he sleeps goes back")
+  -- What Ossirian's rule left there, a name, stops nothing.
+  local ran, got = pcall(by, true, -7600, "f130003beb000317")
+  expect(ran and type(got) == "number", "nor does a name kept there from another boss stop it", got)
+  ran, got = pcall(by, true, -7615, "f130003beb000317")
+  expect(ran, "farther off neither", got)
   expect(not by(true, -7615), "farther off it fights where it is")
   expect(not by(false, -7600), "and once he fights nobody is kept off")
 end
@@ -2489,6 +2494,20 @@ do
   expect(vote(5, "healer", 19138) == "need", "a healer does")
   expect(vote(4, "melee", 17063, { [10] = 2246, [11] = 2246 }) == "greed", "a ring no better than the two worn: no")
   expect(vote(11, nil, 19138) == "need", "no job known: an empty place, as before")
+  -- A token or a book for some classes: need by those, a pass by the rest while one of those is there.
+  do
+    ITEM[3], ITEM[4] = { class = 12, inventory_type = 0, quality = 3, classes = 1219 }, { class = 12, inventory_type = 0, quality = 4, classes = 32767 }
+    local function token(class, entry, other)
+      memory, votes = {}, {}
+      combat.offered("x", 0, entry, 7)
+      include("raid/gift").rolls({ tick = 1, class = class, level = 60, items = {} }, { { class = other } })
+      return votes[1]
+    end
+    expect(token(1, 3, 5) == "need", "a warrior needs the ring for five classes", votes[1])
+    expect(token(5, 3, 1) == "pass", "a priest passes with a warrior there", votes[1])
+    expect(token(5, 3, 9) == nil and #memory.rolls == 1, "with nobody there who can, it is left to greed", votes[1])
+    expect(token(9, 4, 1) == nil and #memory.rolls == 1, "what every class may use is left to the other rule", votes[1])
+  end
   -- Won and in the bags: on at once, a ring in the place of the worse one.
   memory = { job = "healer", gear_kept = true }
   ITEM[1] = { class = 4, subclass = 0, inventory_type = 11, quality = 3, item_level = 60, classes = ALL, stats = { [5] = 20 } }
@@ -3333,14 +3352,15 @@ for _, awake in ipairs({ false, true, "close", "foe" }) do
 end
 
 -- Set upon by one we never pulled, tanks holding him out of the leader's sight: the fight is not over.
-for _, held in ipairs({ false, true }) do
+for _, way in ipairs({ "none", "fight", "ready", "walk" }) do
+  local held = way ~= "none"
   start("Maldan", 1, { "Defensive Stance", "Taunt" })
   local h = include("data")
   members = {}
   for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
   include("raid/buffs").lacking = function() return 0 end
   memory.begun, memory.run, memory.stop = true, { n = 1, at = 0 }, 1
-  memory.phase, memory.since, memory.fighting = "fight", 1, 0
+  memory.phase, memory.since, memory.fighting = held and way or "fight", 1, (not held or way == "fight") and 0 or nil
   local was = rawget(wb, "foes")
   local u = foe(1, "g5", 61503, 15355)
   u.x, u.y, u.z, u.distance, u.in_combat = 1070, -900, -180, 70, true
@@ -3390,6 +3410,31 @@ for _, seen in ipairs({ true, false }) do
   st.escort, st.stand = was[1], was[2]
   if seen then expect(shots >= 2 and not early and late, "in sight at 26 yards: shot at first, then walked up to", shots .. " " .. tostring(early) .. " " .. tostring(late))
   else expect(shots == 0 and early, "not in sight: walked up to", shots .. " " .. tostring(early)) end
+end
+
+-- On the road to one who is led a long way all are as ready as for a boss: buffs, and a healer's mana.
+for _, c in ipairs({ { true, 0.5, 100 }, { true, 0, 80 }, { true, 0, 100 }, { false, 0.5, 100 }, { false, 0, 80 } }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt" })
+  local h = include("data")
+  local st = h.instances.mc.stops[1]
+  local was = st.escort
+  st.escort = c[1] or nil
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return c[2] end
+  memory.begun, memory.run, memory.stop = true, { n = 1, at = 0 }, 1
+  memory.phase, memory.since = "walk", 1
+  local walked = 0
+  for tick = 2, 14 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 " .. c[3] .. " 0 0 g" .. i .. " 90") end
+    did = {}
+    decide(look(tick, 1, { x = 1000, y = -900, units = {} }))
+    if done("move") then walked = walked + 1 end
+  end
+  st.escort = was
+  local go = not c[1] or c[2] == 0 and c[3] == 100
+  expect((walked > 0) == go, "on that road only when all are ready", string.format("escort %s, lacking %.1f, mana %d: walked %d", tostring(c[1]), c[2], c[3], walked))
 end
 
 -- On the road to one who is led a long way, the leader's wall is not spent on a Guardian.
