@@ -158,6 +158,34 @@ local function residents_town(obs)
   return best
 end
 
+-- The levels of the ground round an inn: wb.ground_levels at eight points 300 yd out.
+local function ground_round(obs, c)
+  if not rawget(wb, "ground_levels") then return nil end
+  local low, high
+  for i = 0, 7 do
+    local typical, top = wb.ground_levels(obs.map, c.x + 300 * math.cos(i * math.pi / 4), c.y + 300 * math.sin(i * math.pi / 4),
+                                          ALLIANCE_RACE[obs.race] and "alliance" or "horde")
+    if type(typical) == "number" then
+      low = math.min(low or typical, typical)
+      high = math.max(high or typical, type(top) == "number" and top or typical)
+    end
+  end
+  return low, high
+end
+
+-- No town of the residents' on this map (one of 55 wakes in the Valley of Trials, where creatures are of 1 to 5):
+-- the nearest inn of ours with creatures of our level round it, by the game's own data, however far.
+-- None fits, or nothing is known of the ground: the nearest within TOWN, as before.
+local function fitting_town(obs)
+  if not obs.level then return nil end
+  for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do      -- the nearest first
+    if ours(obs, c.faction, inn_name(c.entry)) then
+      local low, high = ground_round(obs, c)
+      if low and low <= obs.level and obs.level <= high then return c end
+    end
+  end
+end
+
 local function keep_inn(inn)
   if not (wb.keep and wb.kept) then return end
   local k = wb.kept() or {}
@@ -217,7 +245,7 @@ local function town(obs)
   end
   if s.inn then return s.inn end
   if obs.dead or obs.ghost then return nil end
-  local n = residents_town(obs)
+  local n = residents_town(obs) or fitting_town(obs)
   if not n then
     for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
       if c.distance <= TOWN and ours(obs, c.faction, inn_name(c.entry)) then n = c break end
@@ -808,20 +836,9 @@ local function towns(obs)
   if type(memory.life) ~= "table" or type(memory.life.leave) ~= "table" then return nil end
   if known.list and known.map == obs.map and obs.tick >= known.at and obs.tick - known.at < TOWNS_EVERY then return known.list end
   local list = {}
-  local whose = ALLIANCE_RACE[obs.race] and "alliance" or "horde"
   for _, c in ipairs(wb.services(INNKEEPER, 0, 16) or {}) do
     if c.x and c.y and c.faction and (c.distance or 0) <= FAR_TOWN and not NOT_FOR_LEAVE[c.entry] and wb.friendly(c.faction) then
-      local low, high
-      for i = 0, 7 do
-        local typical, top
-        if rawget(wb, "ground_levels") then
-          typical, top = wb.ground_levels(obs.map, c.x + 300 * math.cos(i * math.pi / 4), c.y + 300 * math.sin(i * math.pi / 4), whose)
-        end
-        if type(typical) == "number" then
-          low = math.min(low or typical, typical)
-          high = math.max(high or typical, type(top) == "number" and top or typical)
-        end
-      end
+      local low, high = ground_round(obs, c)
       list[#list + 1] = { name = inn_name(c.entry), entry = c.entry, faction = c.faction, map = obs.map, x = c.x, y = c.y, z = c.z,
                           from = low and math.max(1, low - 2) or 81, to = high and high + 3 or 80 }
     end
@@ -934,6 +951,55 @@ local function converted(obs, now)
   r.converted, k.resident = c, r
   wb.keep(k)
   wb.log(string.format("resident: converted at level %d with %d copper, %s kills and %s honor before", c.level or 0, c.money or 0, tostring(c.kills or "unknown"), tostring(c.honor or "unknown")))
+end
+
+-- Before the first walk to a town further off than TOWN: the mail that waits is fetched at the nearest inn of ours
+-- nearer than that town, then errands has its turn, with lessons however far. Valdan (50) walked half an hour from
+-- Stormwind to Southshore with nothing, found 2 gold in the mail there and turned back at once for a trainer in
+-- Ironforge (26 Dec). True while it uses the tick; "wait" while the walk home may not begin and life has the tick.
+local function before_leaving(obs, inn)
+  local s = store()
+  if s.home_done or s.set_out or s.arrived then return false end
+  if obs.map ~= inn.map then return false end
+  if obs.in_combat or obs.dead or obs.ghost then return "wait" end
+  for _, unit in ipairs(obs.units) do
+    if unit.targeting_me and unit.hostile and not unit.dead then return "wait" end
+  end
+  local working = type(memory.errands) == "table" and memory.errands.job
+  if not working and s.mail_at == nil and apart(obs, inn) <= TOWN then s.set_out = true return false end
+  if s.mail_at == nil then
+    if not (wb.mail_check and wb.mail_waiting) then s.mail_at = false
+    else
+      if not s.asked_mail then s.asked_mail = obs.tick wb.mail_check() end
+      if obs.tick - s.asked_mail < 8 then return true end      -- as long as post() waits for an answer
+      s.mail_at = false
+      if wb.mail_waiting() then
+        for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do      -- the nearest first
+          if ours(obs, c.faction, inn_name(c.entry)) and c.distance < apart(obs, inn) then
+            s.mail_at = { entry = c.entry, map = obs.map, x = c.x, y = c.y, z = c.z, name = inn_name(c.entry) }
+            wb.log(string.format("resident: mail waits: to %s first, %.0f yd", s.mail_at.name, c.distance))
+            break
+          end
+        end
+      end
+    end
+  end
+  if s.mail_at then
+    if not s.mail_there then
+      local state = travel.to(obs, s.mail_at, 25)
+      if state == "going" then return true end
+      s.mail_there = state == "there"
+      if not s.mail_there then s.mail_at = false return true end
+    end
+    if post(obs, s.mail_at) then return true end
+    s.mail_at, s.post = false, nil           -- the next post is the home town's
+  end
+  if errands.step(obs, quest.keep(obs), 900) then return true end
+  if type(memory.errands) == "table" and memory.errands.job then return "wait" end      -- hurt on a trip: life rests us
+  if obs.tick % 4 ~= 0 then return true end                 -- errands looks for work on every fourth tick only
+  s.set_out = true
+  wb.log(string.format("resident: ready: to %s, %.0f yd, with %d copper", inn.name, apart(obs, inn), obs.money or 0))
+  return false
 end
 
 local function steps(obs)
@@ -1067,7 +1133,9 @@ local function steps(obs)
   end
   if inn and (not away or (r.post and r.post.pending)) and post(obs, inn) then return "post" end
   if inn and convalesce(obs, inn, away) then return "convalesce" end
-  if inn and not away and not store().home_done then
+  local first = inn and not away and before_leaving(obs, inn)
+  if first == true then return "before leaving" end
+  if inn and not away and not store().home_done and not first then
     quest.see(obs)                         -- What the town holds is remembered on the way (life.lua does it after).
     if homecoming(obs, inn) then return "homecoming" end
   end
