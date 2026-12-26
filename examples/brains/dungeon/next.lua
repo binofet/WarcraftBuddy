@@ -17,7 +17,7 @@ function M.on_trip(party, here)
   local k = wb.kept and wb.kept()
   local d = type(k) == "table" and k.dungeon
   return memory.woke == "outside" and type(d) == "table" and d.out == true and d.instance == party.instance and d.map == here.map and
-         type(d.stop) == "number" and d.stop > 1 and d.stop <= #here.stops
+         type(d.stop) == "number" and d.stop >= 1 and d.stop <= #here.stops
 end
 
 -- Every boss down that must be there (a rare one may not be), nobody dead,

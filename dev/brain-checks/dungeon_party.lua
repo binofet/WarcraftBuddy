@@ -142,7 +142,9 @@ do
     went, t2 = trip({ instance = "sfk" })
     expect(resets == 1 and store.dungeon == nil and store.own_bars == 7, "one kept for another dungeon: reset, and the kept run dropped with it", resets .. " | " .. tostring(t2))
     went, t2 = trip({ stop = 1 })
-    expect(resets == 1 and store.dungeon == nil, "kept at its first stop: nothing to lose, reset", resets .. " | " .. tostring(t2))
+    -- At the first stop too: 23 fights in 19 minutes lay before it when the
+    -- Deadmines were reset (Suxdan's five, 2026-12-26 05:12:25 and 05:49:25).
+    expect(resets == 0 and went and store.dungeon, "kept at its first stop: no reset either", resets .. " | " .. tostring(t2))
     wb.keep, wb.kept = keep_was, kept_was
   end
   -- A run begun without that reset does not count (dg3h, 2026-12-25 12:05:
@@ -184,6 +186,8 @@ do
   expect(memory.run.resumed and memory.run.used == true, "taken up after a restart: still not counting", tostring(memory.run.used))
   woke({ dungeon = { instance = "wc", map = 43, stop = 3, n = 1, down = { 3671 } } })
   expect(memory.run.resumed and memory.run.used == nil, "a run that counted, taken up: counts yet", tostring(memory.run.used))
+  local t6 = woke({ dungeon = { instance = "wc", map = 43, stop = 1, n = 4, down = {}, out = true } })
+  expect(memory.run.resumed and memory.run.n == 4 and memory.stop == 1 and not string.find(t6, NOT, 1, true), "at the first stop: taken up, and counts yet", t6)
   local t5 = woke({}, "wcd")
   expect(not string.find(t5, NOT, 1, true), "a row that keeps its copy: nothing said", t5)
   wb.keep, wb.kept = keep_was, kept_was
@@ -439,7 +443,14 @@ local function dry_inside(mage)
   for _, m in ipairs(moves) do if math.abs(m.x + 172.2) < 1 and math.abs(m.y - 139) < 1 then exit = true end end
   return out and exit, memory.run.dry_ticks or 0
 end
+local keep0, kept0, store0 = wb.keep, wb.kept, nil
+wb.keep, wb.kept = function(t) store0 = t return true end, function() return store0 end
 local went, dry = dry_inside(false)
+-- The file is written seconds after we ask: marked at the start of the walk
+-- out, not first when we stand outside (the Deadmines, 2026-12-26 05:10:41).
+expect(type(store0) == "table" and type(store0.dungeon) == "table" and store0.dungeon.out == true, "the trip decided, still inside: the kept run is marked as out",
+       store0 and store0.dungeon and tostring(store0.dungeon.out))
+wb.keep, wb.kept = keep0, kept0
 expect(went, "a dry healer and no mage: out through the door to buy", table.concat(said, " | "))
 expect(dry > 200, "the time with a caster dry is counted", dry)
 expect(not dry_inside(true), "with a mage along: no trip out", table.concat(said, " | "))
