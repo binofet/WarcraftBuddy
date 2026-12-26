@@ -1972,8 +1972,13 @@ upkeep_due = function()
   return false
 end
 
--- Out of a fight: bring the class pet out, back to life, or (a hunter with none) go and tame one.
-local function pet_up()
+-- Out of a fight: bring the class pet out, back to life, or (a hunter with none) tame one.
+-- `far`: also walk to where beasts stand, up to TAME_WALK yards off. Only the
+-- pet errand asks for that, which a policy calls when there is time for it; the
+-- upkeep between fights does not (Sevsyn and Paxsyn, home from a dungeon,
+-- 26 Dec 04:00:42 and 04:04:06: off alone to beasts 206 and 208 yards away
+-- within four seconds, before food, vendor or smith).
+local function pet_up(far)
   -- A hunter goes on in a fight: the beast it is taming is hitting it.
   if not wb.pet or (obs.in_combat and obs.class ~= 3) then return false end
   local pet = wb.pet()
@@ -2051,6 +2056,7 @@ local function pet_up()
   local beast = wild_beast()
   if beast == "wait" then return true end
   if not beast then
+    if not far then return false end
     -- Nothing tameable in sight (a hunter waiting in a town): walk to where the
     -- nearest starting-zone beasts stand, from the reference spawn data.
     if obs.moving or lately("beast_walk", 80) then return obs.moving end
@@ -2278,7 +2284,7 @@ function M.pet_errand(o)
   elseif c.free then
     -- No pet to call, and nothing to tame or walk to: not busy. It said so for
     -- three minutes all the same, and a party waited at a door for it.
-    if not pet_up() and memory.no_pet and not obs.moving and not lately("beast_walk", 80) then return false end
+    if not pet_up(true) and memory.no_pet and not obs.moving and not lately("beast_walk", 80) then return false end
   end
   return true
 end

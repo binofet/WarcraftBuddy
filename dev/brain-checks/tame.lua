@@ -347,13 +347,13 @@ do
   -- No beast in sight, at a dungeon's door: where tameable beasts stand, from
   -- the spawn data, within 250 yards on foot. The nearest of our level or up
   -- to five below; a place past a wall or too long a way round is set aside.
-  local function far(places, path, level)
+  local function far(places, path, level, ask)
     local class, o, pressed, moved = world84({}, path)
     memory.no_pet, memory.no_call, memory.petless = true, true, 1
     local went, asked = {}, 0
     wb.tameable = function(yards, max) asked = asked + 1 return type(places) == "function" and places() or places end
     wb.move_to = function(x, y) went[#went + 1] = x .. " " .. y end
-    for t = 2, 400 do local ob = o(t) ob.level = level or 30 class.rest(ob) end
+    for t = 2, 400 do local ob = o(t) ob.level = level or 30 class[ask or "pet_errand"](ob) end
     return went, asked, pressed
   end
   local whole = function(x) return { points = {}, length = math.abs(x) + 10, partial = false } end
@@ -362,6 +362,11 @@ do
                             { entry = 1, x = -60, y = 0, z = 0, distance = 60, level = 33, min_level = 32 } }, whole)
   expect(went[1] == "0 180", "no beast in sight: the place of beasts within five levels, past a nearer low one and a higher one", went[1])
   expect(#went >= 2 and #went <= 5 and asked <= 6, "asked and walked once in twenty seconds, not every tick", #went .. " / " .. asked)
+  -- The upkeep between fights never sets off there: only the errand does, which
+  -- a policy asks for (Sevsyn and Paxsyn, home from a dungeon, 26 Dec 04:00:42
+  -- and 04:04:06: off alone to beasts 206 and 208 yards away).
+  local idle, looked = far({ { entry = 1, x = 0, y = 180, z = 0, distance = 180, level = 28, min_level = 27 } }, whole, nil, "rest")
+  expect(#idle == 0 and looked == 0, "the upkeep between fights: no walk to far beasts, nor a look for them", #idle .. " / " .. looked)
   -- Asked whether it is busy getting a pet (a party's door, a quiet moment):
   -- yes while there is a beast to walk to, no with none near.
   local function busy(places)
@@ -396,7 +401,7 @@ do
     wb.tameable = function() return places end
     wb.move_to = function() end
     wb.log = function(t) if t:find("nothing to tame in sight", 1, true) then n = n + 1 end end
-    for t = 2, 400 do class.rest(o(t)) end
+    for t = 2, 400 do class.pet_errand(o(t)) end
     return n
   end
   expect(told({}) == 1, "no beasts near at all: said once", told({}))
@@ -411,7 +416,7 @@ do
   local n = 0
   wb.tameable = function() return { { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 28, min_level = 27 } } end
   wb.move_to = function() n = n + 1 end
-  for t = 2, 40 do local ob = o(t) ob.level = 30 class.rest(ob) end
+  for t = 2, 40 do local ob = o(t) ob.level = 30 class.pet_errand(ob) end
   expect(n == 1, "a memory of another shape for the places set aside: walks, no error", n)
 end
 do
@@ -498,7 +503,7 @@ for _, k in ipairs({ { "dungeon", false }, { "raid", false }, { "world", true },
     for t = 2, 60 do
       local ob = o(t) ob.map = 543
       if not sight then ob.units = {} end
-      class.rest(ob)
+      if sight then class.rest(ob) else class.pet_errand(ob) end   -- the walk to far beasts is the errand's
     end
     local did = #pressed + #moved + walks > 0
     expect(did == k[2], tostring(k[1]) .. (sight and ", a beast in sight: " or ", beasts by the spawn data: ") .. (k[2] and "goes for it" or "left alone"),
