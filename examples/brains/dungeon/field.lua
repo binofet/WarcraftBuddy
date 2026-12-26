@@ -505,7 +505,14 @@ function M.plan(obs, pack, others)
     end
   end
   -- Beside a crowd each one that runs or shouts brings the next lot: well away from it.
-  local far = crowd >= 3 and obs.map == memory.inside_map and M.back_quiet(obs, others, 25)
+  -- First where none of them is within reach at all, as for a pull of four or
+  -- more (party.lua), then only outside their notice. (The Slave Pens,
+  -- 2026-12-26, 08:16:21 and 08:27:45: ground 23 yards from a Slavehandler
+  -- and his three, four beyond their notice; the tank strayed seven yards in
+  -- the fight with six, and the four came too, three of ours dead. In 7,724
+  -- fights of our logs the tank ended 10 yards from the ground at the median,
+  -- 28 or more in every tenth.)
+  local far = crowd >= 3 and obs.map == memory.inside_map and (M.clear_back(obs, others, M.REACH, 25, 60) or M.back_quiet(obs, others, 25))
   if far then return "far", far end
   -- Others not in the pull within reach of where we would fight join it:
   -- back along our trail to ground with none of them in reach (dga
