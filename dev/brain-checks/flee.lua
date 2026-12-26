@@ -480,8 +480,8 @@ bound, memory.life.settling = nil, nil
 wb.home = function() return 1, -1050, -3665 end
 life.settle(at, hubs)
 expect(bound == nil, "bound on this map, a town of our level: kept")
--- Keeping off a dreaded one: a minute with no ground gained, then on with our
--- work for ten minutes (Jeldan, 2, kept off a Mangy Wolf at 44 yd for eight).
+-- Keeping off a dreaded one: one retreat, given up where it gets nowhere, then on with our
+-- work for ten minutes (Jeldan, 2, kept off a Mangy Wolf at 44 yd for eight). keep_off_line.lua has the rest.
 life = setup()
 include("quest").dread = function() return { [299] = { name = "Mangy Wolf", level = 6 } } end
 local wolf = { guid = "w", entry = 299, name = "Mangy Wolf", level = 6, distance = 44, x = 44, y = 0, z = 0, hostile = true }
@@ -491,17 +491,11 @@ wb.move_to = function() walks = walks + 1 return true end
 wb.cooldown = function() return 1 end
 local t, kept = 1000, 0
 while t < 1000 + 400 do if life.shun(at(t)) then kept = kept + 1 end t = t + 1 end
-expect(kept > 200 and kept < 260, "a minute keeping off, no further", kept)
-expect(has("got nowhere in a minute"), "then said and let be")
+local offs = 0
+for _, l in ipairs(said) do if l:find("keeping off", 1, true) then offs = offs + 1 end end
+expect(kept > 0 and kept < 240 and offs == 1, "one retreat that gets nowhere: given up, not begun again", kept .. " " .. offs)
 expect(life.shun(at(t + 100)) == false, "let be a while after")
 expect(life.shun(at(t + 2500)) == true, "kept off again after ten minutes")
-life = setup()
-include("quest").dread = function() return { [299] = { name = "Mangy Wolf", level = 6 } } end
-wb.move_to = function() return true end
-wb.cooldown = function() return 1 end
-kept = 0
-for i = 0, 400 do wolf.distance = 20 + i * 0.05 if life.shun(at(5000 + i)) then kept = kept + 1 end end
-expect(kept > 380 and not has("got nowhere"), "ground gained: kept off as long as needed", kept)
 -- life.nearest_guard: in sight, or seen before on this map; nil with none.
 do
   life = setup()
