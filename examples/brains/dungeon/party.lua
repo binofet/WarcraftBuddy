@@ -8252,6 +8252,16 @@ function decide(obs)
     local lead_gap = include("whole").lead_yards(obs, here, string.lower(party[1] or ""), lead_m)
     local lead_far = lead_gap == nil or lead_gap > 300
     if lead_m and lead_gap == nil and lead_m.in_view then lead_far = false end
+    -- Yards that leap by hundreds between two looks: gone through a door,
+    -- the word of the new map not here yet. Fifteen seconds for it. (dg5a,
+    -- the Blood Furnace, 2026-12-25 18:59:58 to 19:00:01: the leader in,
+    -- three of us 30 yards from the door, "the leader 3162 yards off", home
+    -- by the stone and four minutes' walk back.)
+    local lg = memory.lead_gap
+    if type(lg) ~= "table" or type(lg.tick) ~= "number" or type(lg.gap) ~= "number" or obs.tick < lg.tick or obs.tick - lg.tick > 60 then lg = nil end
+    local leapt = lg and (lead_gap and lead_gap - lg.gap > 300 and obs.tick or type(lg.leapt) == "number" and lg.leapt <= obs.tick and lg.leapt) or nil
+    if lead_gap then memory.lead_gap = { tick = obs.tick, gap = lead_gap, leapt = leapt } end
+    if leapt and obs.tick - leapt < 60 then lead_far = false end
     -- At home with the sickness and the leader far: we stay in the town
     -- until it is off us (ten minutes at most, its own length) and do not
     -- set out alone; struck, we fight as ever. (The same hunter, 10:12:52

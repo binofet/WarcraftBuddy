@@ -778,7 +778,10 @@ do
     wb.name = "Ragmir"
     assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
     pressed = 0
-    for tick = 1, 12 do
+    if LEAP == "shape" then memory.lead_gap = { tick = 1, gap = "x", leapt = {} } end
+    local far = gap
+    for tick = 1, type(LEAP) == "number" and LEAP or 12 do
+      if type(LEAP) == "number" then gap = tick < 6 and 30 or far end
       local o = old_at(tick, -740.1, -2214.2)
       o.items = { { entry = 6948, guid = "4000000000000001", count = 1 } }
       o.party = { { name = "Ragdan", guid = "0000000000000156", in_view = (gap or 4) < 100, online = true, distance = gap or 4, x = -742, y = -2214, z = 16.1,
@@ -815,6 +818,17 @@ do
     -- The leader through the dungeon's door, we beside it: the frames measure
     -- from one map to the other. Not far, no stone, no summons asked for (the
     -- Horde 61s' healer, 2026-12-25 13:17:01).
+    -- Before its word of the new map is here: 30 yards, then 3,162 (dg5a, 2026-12-25 19:00:01).
+    LEAP = 40
+    okm, n = pcall(member_hears, nil, nil, 3162)
+    expect(okm and n == 0 and not string.find(table.concat(said, " | "), "risen alone", 1, true), "the leader's yards leap from 30 to 3,162: not yet", tostring(n) .. " | " .. table.concat(said, " | "))
+    LEAP = 90
+    okm, n = pcall(member_hears, nil, nil, 3162)
+    expect(okm and n >= 1 and string.find(table.concat(said, " | "), "risen alone", 1, true), "so for fifteen seconds: home by the stone", tostring(n) .. " | " .. table.concat(said, " | "))
+    LEAP = "shape"
+    okm, n = pcall(member_hears, nil, nil, 900)
+    expect(okm and n == 1, "the yards kept in another shape: no error", tostring(n))
+    LEAP = nil
     LEADER_IN = 43
     okm, n = pcall(member_hears, nil, nil, 1745)
     expect(okm and n == 0 and not string.find(table.concat(said, " | "), "risen alone", 1, true), "the leader inside, we by the door: no stone", tostring(n) .. " | " .. table.concat(said, " | "))
