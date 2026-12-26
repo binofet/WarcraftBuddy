@@ -1122,6 +1122,7 @@ local function through(obs, door, back, why)
   memory.out_said = nil
   if here and door == here.exit and hearth_out(obs) then return end
   if here and door == here.exit then memory.out_at = obs.tick end
+  if here and door == here.exit and include("ashore").step(obs, door, { go = go, say = say, flood = flood_step }) then return end
   local key = why .. string.format(" %.0f %.0f", door.x, door.y)
   -- Said when the caller or door changes, or after twenty seconds with no
   -- walk to a door.
