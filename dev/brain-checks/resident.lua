@@ -1218,9 +1218,10 @@ do
   memory.resident.converted_done = nil
   live(3)
   expect(mine() == nil and #said == 0, "one who always was a resident: nothing written", #said)
-  on_input("converted")
+  expect(not pcall(on_input, "converted") and mine() == nil, "without a date: refused", "taken")
+  on_input("converted 1798304625")
   local c = mine()
-  expect(c and c.level == 50 and c.money == 0 and c.at and c.kills == nil and file.mount.x == 1 and file.resident.other == 5, "converted on a client without wb.honor: the moment is written, the rest of the file stands", c and tostring(c.kills))
+  expect(c and c.level == 50 and c.money == 0 and c.at == 1798304625 and c.clock == math.floor(n / 4) and c.kills == nil and file.mount.x == 1 and file.resident.other == 5, "converted on a client without wb.honor: the moment is written, the rest of the file stands", c and tostring(c.kills))
   expect(type(file.lineage) == "table" and file.lineage.life and file.lineage.life.converted == c.at or memory.lineage.rec.life.converted == c.at, "and its life's record says so: no parent yet", "no")
   local at_first = c.at
   live(3)
@@ -1234,7 +1235,7 @@ do
   expect(mine().kills == 1200 and mine().honor == 75000 and mine().at == at_first and mine().counted > at_first, "and then its kills and honor, with their own moment", tostring(mine().kills))
   h = { honor = 75000, kills = 1300, arena = 0, earned = 0 }
 
-  on_input("converted")
+  on_input("converted 1798399999")
   memory.resident.converted_done = nil
   live(3)
   expect(mine().kills == 1200 and mine().at == at_first, "said twice, or after a restart: the first word stands", mine().kills)

@@ -909,7 +909,9 @@ end
 -- "Convert them"): what it brought along, written once and never again (k.resident.converted), so
 -- that only what is earned as a resident is counted for it, and the honor of before is left alone.
 -- Kills and honor where the client can say (wb.honor); else at the first login with one that can,
--- and then `counted` is that later moment.
+-- and then `counted` is that later moment. The date comes with the word ("converted 1798304625",
+-- unix seconds): a policy has no calendar, obs.time counts from the machine's start. `clock` is
+-- that count at the same moment, played the seconds of life so far.
 local function converted(obs, now)
   local s = store()
   if not now and s.converted_done or not (wb.keep and wb.kept) or type(obs) ~= "table" or not obs.time then return end
@@ -919,11 +921,11 @@ local function converted(obs, now)
   if not c and not now then s.converted_done = true return end
   -- No parent yet (genes.lua): said in the life's own record, which lineage.lua writes.
   local own = lineage.record()
-  if type(own) == "table" and type(own.life) == "table" and not own.life.converted then own.life.converted = c and c.at or math.floor(obs.time) end
+  if type(own) == "table" and type(own.life) == "table" and not own.life.converted then own.life.converted = c and c.at or now end
   local had = c ~= nil
-  c = c or { at = math.floor(obs.time), level = obs.level, money = obs.money }
+  c = c or { at = now, clock = math.floor(obs.time), played = rawget(wb, "played") and wb.played() or nil, level = obs.level, money = obs.money }
   local h = not c.kills and rawget(wb, "honor") and wb.honor()
-  if type(h) == "table" and h.kills then c.kills, c.honor, c.counted = h.kills, h.honor, math.floor(obs.time) end
+  if type(h) == "table" and h.kills then c.kills, c.honor, c.counted = h.kills, h.honor, c.at + math.max(0, math.floor(obs.time) - (c.clock or obs.time)) end
   if had and not c.counted then s.converted_done = not rawget(wb, "honor") return end      -- nil before we are in the world: asked again
   s.converted_done = c.kills ~= nil or not rawget(wb, "honor")
   if had and not h then return end
@@ -1172,9 +1174,9 @@ function on_input(text)
     life.why()
   elseif text == "forget" then
     memory.quest, memory.life = nil, nil
-  elseif text == "converted" then             -- From today a resident: what it brought along is written down, once.
+  elseif string.match(text, "^converted %d+$") then      -- "converted $(date +%s)". From today a resident: what it brought along is written down, once.
     if not memory.shown then error("converted: nothing seen yet, once more in a moment") end
-    converted(memory.shown, true)
+    converted(memory.shown, tonumber(string.match(text, "%d+")))
   elseif text == "days" then
     days.say(memory.shown)
   elseif text == "where" then
