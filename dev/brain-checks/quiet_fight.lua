@@ -117,7 +117,25 @@ r = run(100, { -140, -138, -130 }, 90, function(_, f) f.moving = true end)
 expect(string.find(r.log, "no blow", 1, true), "but after fifteen", r.log)
 -- 7. Memory of another shape.
 start()
-memory.quiet = { hp = 7, since = "x" }
+memory.no_blow = { hp = 7, since = "x" }
 r = run(20, { -140 }, 90)
-expect(type(memory.quiet) == "table" and type(memory.quiet.hp) == "table", "memory of another shape: begun anew", type(memory.quiet))
+expect(type(memory.no_blow) == "table" and type(memory.no_blow.hp) == "table", "memory of another shape: begun anew", type(memory.no_blow))
+-- 8. The last of them gone and we still in combat: the fight is closed after
+-- four seconds, no fault (2026-12-25 21:36 to 21:38: a table under a name
+-- party.lua keeps a time in, an error each tick).
+for _, old in ipairs({ false, true }) do
+  start()
+  run(20, { -140 }, 90)
+  if old then memory.quiet = { hp = {} } end
+  local ok, why = pcall(function()
+    for t = 50021, 50060 do
+      local o = { tick = t, time = t / 4, guid = LEAD, map = 34, x = x, y = 0, z = 0, facing = 0, health = 600, max_health = 600, power = 0, max_power = 1000,
+        power_type = 1, base_mana = 300, level = 20, class = 1, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {},
+        auras = {}, objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+      memory.now = o.time
+      decide(o)
+    end
+  end)
+  expect(ok and memory.fighting == nil, old and "a table left there by the version before: no fault" or "nobody left and still in combat: the fight is closed", tostring(why))
+end
 if bad > 0 then error("failed: " .. bad) end
