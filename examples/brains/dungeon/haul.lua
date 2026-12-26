@@ -88,6 +88,25 @@ local FALL = 0.35      -- of his health, lost in that time
 local UNDER = 0.6      -- of his health: above it he has time
 local FEW = 3          -- on him: fewer are the healer's work
 
+-- And one still being cast is seen coming. (The Alliance 62s at the same
+-- imps, 2026-12-25 20:54:44, by the combat record: all eight round the corner
+-- together, six bolts of some 1,000 in two seconds on 4,509 health; Shield
+-- Wall pressed at 20%, dead the same second.) Four or more bolts under way at
+-- him at once: he presses it before they land. The spell's own numbers say a
+-- fifth of what such a creature's bolt does, so they are counted, not summed.
+local BOLTS = 4
+local function under_way(obs, foes)
+  local n = 0
+  for _, u in ipairs(foes or {}) do
+    if not u.dead and type(u.casting_spell) == "number" and u.casting_spell > 0 and type(u.cast_remaining) == "number" and u.cast_remaining > 0 and
+       type(u.target) == "string" and string.lower(u.target) == string.lower(obs.guid) then
+      local f = wb.spell(u.casting_spell)
+      for i = 1, 3 do if type(f) == "table" and type(f.effects) == "table" and f.effects[i] == 2 then n = n + 1 break end end
+    end
+  end
+  return n
+end
+
 function M.volley(obs, foes, press, known, say)
   local log = memory.volley
   if type(log) ~= "table" then log = {} memory.volley = log end
@@ -100,7 +119,9 @@ function M.volley(obs, foes, press, known, say)
   end
   kept[#kept + 1] = { tick = obs.tick, hp = now }
   memory.volley = kept
-  if now >= UNDER or most - now < FALL or type(obs.guid) ~= "string" then return false end
+  if type(obs.guid) ~= "string" then return false end
+  local bolts = under_way(obs, foes)
+  if bolts < BOLTS and (now >= UNDER or most - now < FALL) then return false end
   local n = 0
   for _, u in ipairs(foes or {}) do
     if not u.dead and type(u.target) == "string" and string.lower(u.target) == string.lower(obs.guid) then n = n + 1 end
@@ -112,6 +133,7 @@ function M.volley(obs, foes, press, known, say)
     local id = known(name)
     if id and wb.cooldown(id) == 0 and press(obs, name) then
       memory.haul_kept = obs.tick
+      if bolts >= BOLTS then say(obs, string.format("%d bolts on their way to us at %.0f%%: %s", bolts, 100 * now, name)) return true end
       say(obs, string.format("falling fast, %.0f%% to %.0f%% in three seconds with %d on us: %s", 100 * most, 100 * now, n, name))
       return true
     end
