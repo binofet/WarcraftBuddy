@@ -60,7 +60,9 @@ expect(finish(DG4A, "gnomer", 25, HUMAN) == "sfk", "the Alliance at 25, the Stoc
 local DGA = { "Degdan", "Degmir", "Degzan", "Degvar", "Degbel" }
 expect(finish(DGA, "smarm", 36, HUMAN) == "smcath", "the Armory clean at 36: the Cathedral, before Uldaman", memory.instance)
 expect(finish(DGA, "smcath", 36, HUMAN, { kept = { cleared = { smarm = true } } }) == "ulda", "the Cathedral clean at 36: Uldaman", memory.instance)
-expect(finish(DGH, "smcath", 37, ORC, { kept = { cleared = { smarm = true } } }) == "ulda", "and the Horde the same", memory.instance)
+expect(finish(DGH, "smcath", 36, ORC, { kept = { cleared = { smarm = true } } }) == "ulda", "and the Horde the same", memory.instance)
+expect(finish(DGH, "smcath", 37, ORC, { kept = { cleared = { smarm = true } } }) == "rfd", "at 37: Razorfen Downs before it", memory.instance)
+expect(finish(DGA, "smarm", 35, HUMAN) == "smarm", "the Armory clean at 35: again there, not Razorfen Downs (dga, 2026-12-26 02:56:22)", memory.instance)
 -- A row that leaves a boss out is no full clear: written down as such, the
 -- party goes on, and comes back once the row has them all.
 expect(finish(DGA, "ulda", 37, HUMAN, { kept = { cleared = { smarm = true, smcath = true } } }) == "rfd" and has("Uldaman is cleared but for Ironaya, nobody dead: next") and

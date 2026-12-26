@@ -1096,7 +1096,13 @@ function M.draw(obs)
   -- Another dungeon named while we buy: water for that one. (Maltok,
   -- 2026-12-26 02:34: 262 bought for Blackrock Depths, bound for Stratholme.)
   if t.need.kind == "d" and M.run_drinks then t.need.want = math.min(t.need.want, M.run_drinks * 2) end
-  if t.n > 24 + (M.run_drinks or 40) or obs.free_slots == 0 or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
+  -- No free slot: ammunition goes into the quiver or onto a stack begun all
+  -- the same, and what the seller refuses ends below. For the rest it is over,
+  -- and not asked again at once. (Durtok, 2026-12-26 03:01: full bags, 481
+  -- arrows on a stack of a thousand; "bought: 495 of 3000" four times a second.)
+  local full = obs.free_slots == 0 and t.need.kind ~= "a"
+  if full and t.n == 1 then t.failed = true end
+  if t.n > 24 + (M.run_drinks or 40) or full or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
   if t.need.kind == "d" and no_room(obs, t.need.have(obs)) then return done() end
   if t.need.keep and (obs.money or 0) < t.need.keep and t.need.have(obs) >= (t.need.enough or 0) then return done() end
   -- Six buys that add nothing: the seller refuses us (Paxdan's five, 09:26 to
