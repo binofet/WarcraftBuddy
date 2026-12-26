@@ -773,6 +773,33 @@ do
   wb.kept, wb.keep = real_kept, real_keep
 end
 
+-- The Deeprun tunnel: open to the Alliance's residents and not to the Horde's; on its map the tick is
+-- travel.tunnel's, before the town's, the watch and life, and a battleground's invitation is still seen.
+do
+  local tr, lf, wt, dy = inc.travel, inc.life, inc.watch, inc.days
+  local real_tunnel, real_decide, real_step, real_days, real_tunnels = tr.tunnel, lf.decide, wt.step, dy.step, tr.tunnels
+  local real_post, real_home, real_life = memory.resident.post, memory.resident.home_done, memory.life
+  local walked, lived, watched, asked, inside = 0, 0, 0, 0, true
+  memory.resident.post, memory.resident.home_done, memory.life = { due = false, takes = 0, skip = {} }, true, {}
+  tr.tunnel = function(o) if o.map ~= 369 or not inside then return false end walked = walked + 1 return true end
+  lf.decide = function() lived = lived + 1 end
+  wt.step = function() watched = watched + 1 return false end
+  dy.step = function() asked = asked + 1 return false end
+  local function tick(n, map, race) local o = at(n, 0, 1200) o.map, o.race = map, race decide(o) end
+  tick(9400, 369, 1)
+  expect(tr.tunnels == true and walked == 1 and lived == 0 and watched == 0, "in the tunnel: the tick is travel.tunnel's", walked .. " " .. lived .. " " .. watched)
+  expect(asked == 1, "and a battleground is still asked after", asked)
+  inside = false                                           -- a fight or a death there: travel.tunnel leaves the tick
+  tick(9401, 369, 1)
+  expect(lived == 1, "a fight in there is life's", lived)
+  tick(9402, 0, 2)
+  expect(tr.tunnels == false and lived == 2, "the Horde has no tunnel", tostring(tr.tunnels))
+  tick(9403, 0, 3)
+  expect(tr.tunnels == true and lived == 3, "a dwarf on the surface: open, and the tick goes on", tostring(tr.tunnels))
+  tr.tunnel, lf.decide, wt.step, dy.step, tr.tunnels = real_tunnel, real_decide, real_step, real_days, real_tunnels
+  memory.resident.post, memory.resident.home_done, memory.life = real_post, real_home, real_life
+end
+
 -- A long walk of our own: not begun on watch or in a queue, and once begun to the riding
 -- trainer no watch, queue or brewing half hour takes it over.
 do

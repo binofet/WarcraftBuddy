@@ -109,6 +109,7 @@ local function on_trip()
 end
 
 local INNKEEPER = 0x10000
+local TUNNEL = 369         -- The Deeprun tunnel's map.
 local TOWN = 1500          -- Yards: the inn a resident first wakes near is its town's.
 local BOUND = 60           -- Yards: a home this near the inn is that inn.
 local RETRY = 2400         -- Ticks (ten minutes) before a refused or unreached bind is tried again.
@@ -901,6 +902,16 @@ local function steps(obs)
     days.step(obs, open_fields(obs), fit(obs))
     return "in_field"
   end
+  -- Between Stormwind and Ironforge on foot, by the Deeprun tunnel (travel.lua, Muradin): the road goes through the
+  -- Burning Steppes and is refused, so Barmir never got out of Stormwind and Fendan not to its riding trainer
+  -- (25 Dec). The Alliance's only: its doors are in the two cities. On its map every tick is travel.tunnel's, but
+  -- for a battleground's invitation, which does not wait six minutes.
+  travel.tunnels = ALLIANCE_RACE[obs.race] or false
+  if obs.map == TUNNEL and s.home_done then
+    local brews = memory.artisan and memory.artisan.on and both_trades() and (brewing_time(obs) or brewing_time(obs, 300))
+    days.step(obs, open_fields(obs), fit(obs) and not brews and not on_trip())
+  end
+  if travel.tunnel(obs) then return "tunnel" end
   -- Ganked: a call to our own, and every one of us answers when free (rally.lua
   -- keeps the caps and the level floor). Outmatched even so: home to the inn's guards.
   rally.defends = true
