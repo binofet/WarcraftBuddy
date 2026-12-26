@@ -13,7 +13,7 @@ character and starts no camera.
   camera_rank.py <show.json> [--wb build/wb] [--every 4] [--hours 24]
                  [--program <folder with wanted.json>] [--while-unit <systemd unit>] [--dry <seconds>]
 """
-import argparse, collections, json, math, os, subprocess, tempfile, time, zlib
+import argparse, collections, glob, json, math, os, subprocess, tempfile, time, zlib
 
 BATTLEGROUNDS = {489, 529, 30}                    # those the cameras can draw
 CONTINENTS = {0, 1, 530, 571}
@@ -25,6 +25,7 @@ PAGE = ("Realm statistics", 6)                    # the statistics page's own sh
 REST = {"Raids": 600, "Dungeons": 900, "Battlegrounds": 1500, "Fights in the world": 7200, "Out in the world": 7200}
 PLACE_REST = 1500                                 # a place in the world, shown, is not looked for again so soon
 HALF = 25.0                                       # seconds in which what was done counts half
+OPENS, SHUT = 40, 1800                            # seconds a camera may take to open; how long one that never did is left alone
 KEEP = 100                                        # seconds a name stays offered once chosen, while it is worth it
 FLOOR = {"Raids": 30, "Dungeons": 16, "Battlegrounds": 34, "Fights in the world": 40, "Out in the world": 30}
 
@@ -69,6 +70,8 @@ def place(r):
 class Rank:
     def __init__(self):
         self.seen, self.chosen, self.shown, self.places = {}, {}, {}, {}
+        self.asked, self.no_name, self.no_map = {}, {}, {}   # asked for and never opened: left alone for a while
+        self.filmed = set()
 
     def learn(self, rows, now):
         for r in rows:
@@ -98,6 +101,9 @@ class Rank:
     def worth(self, r, now):
         """0 to about 130, and the share it is for. What goes on leads; one who stands about is worth nothing."""
         s, share = self.seen[r["character"]], share_of(r)
+        if self.no_name.get(r["character"], 0) > now or self.no_map.get(r["map"], (0, 0))[1] > now \
+                or r["character"].lower() in self.filmed:
+            return 0, share
         if share is None or r.get("dead") == "yes" or r.get("ghost") == "yes" or r["health"] <= 1:
             return 0, share
         fighting = r.get("in_combat") == "yes"
@@ -116,9 +122,19 @@ class Rank:
 
     def on_program(self, names, rows, now):
         """Who is on air or being prepared: a turn taken."""
+        self.asked = {n: t for n, t in self.asked.items() if n in names}
         for r in rows:
             if str(r["guid"]) in names:
                 self.shown[r["character"]] = now
+                if number(r, "spectate_subscribers") > 0:
+                    self.asked[str(r["guid"])] = now           # it opens
+                    self.no_map.pop(r["map"], None)
+                elif now - self.asked.setdefault(str(r["guid"]), now) > OPENS and self.no_name.get(r["character"], 0) < now:
+                    m, others = r["map"], self.no_map.get(r["map"], (set(), 0))[0] | {r["character"]}
+                    self.no_name[r["character"]] = now + SHUT
+                    self.no_map[m] = others, now + SHUT if len(others) > 1 else 0
+                    print(time.strftime("%H:%M:%S"), "no camera opens on", r["character"], "map", m,
+                          "- the map is left alone" if len(others) > 1 else "", flush=True)
                 if share_of(r) == "Fights in the world":
                     self.places[place(r)] = now
 
@@ -198,6 +214,18 @@ def discover(wb):
     return rows
 
 
+def filmed(pattern, now):
+    """Names whose own recording is being written: a camera of an older build does not open on them."""
+    out = set()
+    for f in glob.glob(pattern) if pattern else ():
+        try:
+            if now - os.stat(f).st_mtime < 40:
+                out.add(os.path.basename(f).split(".")[0].lower())
+        except OSError:
+            pass
+    return out
+
+
 def requested(folder):
     try:
         doc = json.load(open(os.path.join(folder, "wanted.json")))
@@ -210,6 +238,7 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument("show"); a.add_argument("--wb", default="build/wb"); a.add_argument("--every", type=float, default=4)
     a.add_argument("--hours", type=float, default=24); a.add_argument("--program", default=""); a.add_argument("--while-unit", default="")
+    a.add_argument("--filmed", default="", help="recordings (a glob, name.spc): those being written are left alone")
     a.add_argument("--dry", type=float, default=0); a.add_argument("--memory", default="")
     a = a.parse_args()
     rank, start, told, away = Rank(), time.time(), 0, 0
@@ -226,6 +255,7 @@ def main():
         except (OSError, subprocess.SubprocessError):
             rows = []
         if len(rows) >= 20:                                # a failed scan changes nothing
+            rank.filmed = filmed(a.filmed, began)
             rank.learn(rows, began)
             air = requested(a.program) if a.program else []
             rank.on_program(air, rows, began)
