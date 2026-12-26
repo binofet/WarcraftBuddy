@@ -4959,7 +4959,7 @@ end
 -- `on` an object until what it `opens` is open. Returns false when it is done,
 -- or has failed five times.
 local function chore(obs, stop)
-  if stop.click then return include("lever").pull(obs, stop, { say = say, unready = unready, consume = camp.consume, may_use = camp.may_use, passes = include("rounds").passes }) end
+  if stop.click then return include("lever").pull(obs, stop, { say = say, unready = unready, consume = camp.consume, may_use = camp.may_use, passes = include("rounds").passes, fires = include("lever").fires(here.stops) }) end
   local held, object, opened
   for _, item in ipairs(camp.holdings(obs)) do if item.entry == (stop.take or stop.use) then held = item end end
   for _, o in ipairs(obs.objects) do
@@ -7031,7 +7031,12 @@ function stalled(obs)
   if obs.moving then wb.stop() end
   memory.going, memory.gone, memory.pulling, memory.seek, memory.await, memory.camp = nil, nil, nil, nil, nil, nil
   if st.times[key] >= 2 then
-    if obs.map == here.map and here.stops[memory.stop] then
+    -- Held in a combat that is none of ours says nothing of the stop. (Guxdan,
+    -- Blackfathom, 2026-12-26 10:03:53 to 10:19:53: nine stops struck off, one
+    -- every two minutes, three of Aku'mai's four fires among them.)
+    if obs.map == here.map and here.stops[memory.stop] and obs.in_combat then
+      say(obs, "in combat with nothing to fight: the stop is kept")
+    elseif obs.map == here.map and here.stops[memory.stop] then
       say(obs, "giving up " .. (here.stops[memory.stop].name or "the stop"))
       memory.stop = memory.stop + 1
     elseif obs.map ~= here.map and memory.shop then
