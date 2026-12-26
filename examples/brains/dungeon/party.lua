@@ -5929,6 +5929,17 @@ local function clear(obs, foes, goal)
         include("events").out("big_pull", obs.time, { expected = expect })
         say(obs, string.format("big pull: %d (pack %d, %d near it, %d seen here before%s), plan=%s%s", expect, own, near_by, seen,
                                joined and ", late joiners here before" or "", plan, corner and " round a corner" or ""))
+        -- Who else stands in view, and where: what joins such a pull is told
+        -- by the "joined" lines only once it runs. (dg5h, the Slave Pens,
+        -- 2026-12-26 05:52:35: a Slavehandler and his three, a lot of their
+        -- own, in the fight from its first half second; all five dead, and
+        -- the log cannot say where they had stood.)
+        if #others > 0 then
+          local list = {}
+          for _, u in ipairs(others) do list[#list + 1] = string.format("%s %.0f %.0f (%.0f)", u.name or tostring(u.entry), u.x, u.y, u.distance) end
+          say(obs, string.format("others in view as we pull from %.0f %.0f to %.0f %.0f: %s", obs.x, obs.y, anchor and anchor.x or obs.x, anchor and anchor.y or obs.y,
+                                 table.concat(list, ", ")))
+        end
       end
     end
     memory.big_wait = nil
