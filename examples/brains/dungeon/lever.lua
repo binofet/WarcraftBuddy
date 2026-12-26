@@ -88,4 +88,12 @@ function M.pull(obs, stop, use)
   return true
 end
 
+-- The stop to begin at for stop `i`: the lever before it, when it has one.
+-- (Gone back to for Broggok, 2026-12-25 18:11 and 18:15, the Alliance 61s
+-- stood at his bars, waited for him, and left; the lever was a stop earlier.)
+function M.first(stops, i)
+  local before = type(stops) == "table" and type(i) == "number" and stops[i - 1]
+  return type(before) == "table" and before.click and i - 1 or i
+end
+
 return M
