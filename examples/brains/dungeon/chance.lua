@@ -318,11 +318,17 @@ function M.busy(obs)
   return type(q) == "table" and type(q.at) == "number" and obs.tick >= q.at and obs.tick - q.at < 6
 end
 
+local read_for, on_file   -- the memory the kept file was read for, and the party in it (false: none)
 local function record()
   local d = memory.dungeon_memory
   local c = type(d) == "table" and d.chance
   if type(c) == "table" then return c end
-  return kept().chance   -- after a restart: memory is empty, the party is kept
+  -- After a restart: memory is empty, the party is kept. Read once for a memory, not every tick:
+  -- world/alliance.lua asks M.on() each tick, and reading the whole kept file each time took 2 to
+  -- 2.7 ms, half a core for a program of fifty (25 Dec). Written since only by a party of ours,
+  -- which is in memory then; one that would not begin: M.begin.
+  if read_for ~= memory then read_for, on_file = memory, kept().chance or false end
+  return on_file or nil
 end
 
 function M.on()
@@ -340,6 +346,7 @@ function M.begin(names, key)
   if M.on() then return false, "a run is under way" end
   memory.dungeon_memory = { heard = {}, stop = 1, run = { n = 0 } }
   local ok, err = within("on_input", "party " .. table.concat(names, " ") .. " " .. key)
+  read_for = nil
   if not ok then memory.dungeon_memory = nil return false, tostring(err) end
   return true
 end

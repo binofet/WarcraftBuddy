@@ -20,6 +20,8 @@ wb = setmetatable({ name = "Bob", log = function(t) said[#said + 1] = t end, tel
   services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end,
   combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end, sight = function() return true end,
   move_to = function() return true end, approach = function() return true end }, { __index = function() return none end })
+local reads, count_kept = 0, wb.kept
+wb.kept = function(...) reads = reads + 1 return count_kept(...) end
 memory = {}
 assert(loadfile(BRAINS .. "/world/alliance.lua"))()
 local d, m, i = decide, on_message, on_invite
@@ -32,6 +34,11 @@ local function obs(t) return { tick = t, time = t / 4, guid = "0000000000000300"
 decide(obs(1001))
 expect(lived == 1, "alone: its own life", lived)
 local chance = load("dungeon/chance")
+decide(obs(1001))
+reads = 0
+for _ = 1, 200 do decide(obs(1001)) end
+expect(reads <= 1, "with no run under way the kept file is not read every tick", reads .. " in 200 ticks")
+lived = 1
 local ok, why = chance.begin({ "bob", "ann", "cid", "dot", "eve" }, "dm")
 expect(ok and chance.on(), "given to the Deadmines' five", why)
 memory.mark = 7
@@ -54,4 +61,10 @@ expect(ticked == 0 and lived == 1, "an order to rest holds", ticked .. " " .. li
 memory.resting = nil
 decide(obs(1042))
 expect(ticked == 1, "and is over with 'go'", ticked)
+-- A restart in the run: memory is empty, the party is on file and is found at the first asking. And with it gone from there, none.
+memory = {}
+expect(chance.on(), "after a restart the party is found in the kept file")
+store.chance = nil
+memory = {}
+expect(not chance.on(), "and none when none is kept")
 if bad > 0 then error(bad .. " wrong") end
