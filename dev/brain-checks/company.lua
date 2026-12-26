@@ -26,7 +26,7 @@ local function copy(v) if type(v) ~= "table" then return v end local n = {} for 
 local function add(name, class, level, x, y, more)
   local c = { name = name, class = class, level = level, x = x, y = y, z = 303, health = 100, memory = {}, inc = {}, said = {}, hits = {}, holds = true, guid = "g-" .. name }
   c.wb = { name = name, log = function(l) c.said[#c.said + 1] = l end, stop = function() c.to = nil end,
-    post = function(b, e) boards[b] = boards[b] or {} boards[b][string.lower(name)] = e end,
+    post = function(b, e) assert(#b <= 24 and not b:find("%W"), "wb.post: a board's name is letters and digits, at most 24: " .. b) boards[b] = boards[b] or {} boards[b][string.lower(name)] = e end,
     posters = function(b) local l = {} for n in pairs(boards[b] or {}) do l[#l + 1] = n end return l end,
     posted = function(b, n) return boards[b] and boards[b][n] or {} end,
     tell = function(n, text) if all[n] and not all[n].gone then all[n].mail[#all[n].mail + 1] = { string.lower(name), text } end end,

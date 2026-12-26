@@ -148,7 +148,9 @@ local function store()
   if type(c.since) ~= "table" then c.since = {} end
   return c
 end
-local function board(id) return "company" .. id end
+-- A board's name is letters and digits only: the march's own number is below nought (-36: "companyn36").
+local function board_id(id) return id < 0 and "n" .. -id or id end
+local function board(id) return "company" .. board_id(id) end
 local function role(class) return class == 5 and "healer" or (class == 1 or class == 2) and "tank" or "other" end
 M.role = role
 -- In a dungeon only a warrior is the tank.
@@ -342,7 +344,7 @@ end
 -- 16:59, saw him fall to two that came later and went home with nothing. The caller says on a board
 -- of its own that a company is out; a word a minute and a half old is of one that is gone.
 local OUT_FRESH = 90
-local function out_board(id) return "companyout" .. id end
+local function out_board(id) return "companyout" .. board_id(id) end
 local function others_out(obs, id)
   if M.OPEN[id].dungeon then return false end                       -- each five has its own Deadmines
   for _, name in ipairs(wb.posters(out_board(id)) or {}) do
