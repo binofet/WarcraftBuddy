@@ -52,3 +52,15 @@ LIFE-44 handoff.
   and the native spectator handoff (GOO-283).
   Coda alone publishes. Keep game-only filtering, withdrawal on loss and
   unisolated audio muted. Respect later stops.
+
+## Numbers come from data
+
+The owner's rule (26 December 2026). No limit, cap, timeout or threshold is made up.
+
+- Measured: take it from our own logs or the game's own data, and write beside it where it came from.
+- Not measured yet: put no limit. Let it grow, record its size, and look. If it breaks, that is the
+  measured limit; then keep that number with its source, or fix the cause so that none is needed.
+- A rule without a number ("each once", "the nearest", "until it ends") is better than one with a number.
+- A reader never refuses a value for being larger than somebody expected.
+- Existing made-up numbers are replaced as we come to them, the ones that hurt first. When reviewing,
+  ask of every new constant: measured where?

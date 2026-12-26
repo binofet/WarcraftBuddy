@@ -6,11 +6,11 @@ import camera_rank as c
 
 def row(show=None): return ({"show": show} if show else {}, c.SHOWN.get(show, 50), "Out in the world")
 by = {"Ann": row("fishing"), "Bob": row("fishing"), "Cid": row()}
-assert c.rare(by, {}, 5000) == ["Ann", "Bob"]                       # on, and never shown
-assert c.rare(by, {"Ann": 4900}, 5000) == []                        # one angler had a camera just now: no other jumps
-assert c.rare(by, {"Ann": 4300}, 5000) == ["Bob"]                   # after ten minutes the next one may
-assert c.rare(dict(by, Eve=row("birth")), {"Ann": 4900}, 5000) == ["Eve"]
-assert c.rare({"Ann": ({"show": "fishing"}, 0, "Dungeons")}, {}, 5000) == []     # worth nothing now: dead, or no camera opens
+assert c.rare(by, {}) == ["Ann", "Bob"]                             # on, and never shown
+assert c.rare(by, {"Ann": 1}) == ["Bob"]                            # each jumps the queue once
+assert c.rare(by, {"Ann": 1, "Bob": 1}) == []
+assert c.rare(dict(by, Eve=row("birth")), {}) == ["Eve"]            # the more pressing kind alone
+assert c.rare({"Ann": ({"show": "fishing"}, 0, "Dungeons")}, {}) == []           # worth nothing now: dead, or no camera opens
 lists = {"Dungeons": ["Dan", "Dot"], "Out in the world": ["Cid", "Ann"]}
 plain, first = c.show(lists), c.show(lists, ["Ann"], ["Dan"])
 names = lambda d: {r["name"]: r["names"] for r in d["shares"]}

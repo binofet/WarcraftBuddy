@@ -191,18 +191,15 @@ class Rank:
         return lists, by
 
 
-# Scenes too rare to wait for their share's turn: until one has a camera, nobody new is offered but these.
-# The number: seconds before the next of its kind may jump the queue (a crowd of anglers would fill the day).
-RARE = {"farewell": 0, "birth": 0, "fishing": 600}
+# Scenes too rare to wait for their share's turn, the most pressing first: until one who has not been shown
+# yet has a camera, nobody new is offered but these. Each jumps the queue once; how often is in the log.
+RARE = ("farewell", "birth", "fishing")
 
 
-def rare(by, shown, now):
+def rare(by, shown):
     """The names of what is rare, on now, and not shown yet; the most pressing kind only."""
-    for kind, pause in RARE.items():
-        alike = [n for n, (r, score, share) in by.items() if r.get("show") == kind and score >= SHOWN[kind]]
-        if pause and any(now - shown.get(n, -1e9) < pause for n in alike):
-            continue
-        fresh = [n for n in alike if now - shown.get(n, -1e9) > 1200]
+    for kind in RARE:
+        fresh = [n for n, (r, score, share) in by.items() if r.get("show") == kind and score >= SHOWN[kind] and n not in shown]
         if fresh:
             return fresh
     return []
@@ -214,7 +211,7 @@ def show(lists, first=(), held=()):
         for r in rows:
             r["names"] = [n for n in r["names"] if n in held and n not in first]
             if r["name"] == "Out in the world":
-                r["names"] = list(first)[:4] + r["names"]
+                r["names"] = list(first) + r["names"]
     return dict(shares=rows + [dict(name=PAGE[0], weight=PAGE[1], names=[])])
 
 
@@ -272,6 +269,7 @@ def main():
     a.add_argument("--dry", type=float, default=0); a.add_argument("--memory", default="")
     a = a.parse_args()
     rank, start, told, away = Rank(), time.time(), 0, 0
+    jumped = []
     if a.memory:                                           # who was shown outlives a restart of this program
         try:
             kept = json.load(open(a.memory))
@@ -293,7 +291,11 @@ def main():
             lists, by = rank.choose(rows, began, held)
             if began - start > 12 and any(lists.values()):
                 if not a.dry:
-                    write(a.show, show(lists, rare(by, rank.shown, began), held))
+                    first = rare(by, rank.shown)
+                    if first and first != jumped:
+                        print(time.strftime("%H:%M:%S"), "before all others:", by[first[0]][0]["show"], *first, flush=True)
+                    jumped = first
+                    write(a.show, show(lists, first, held))
                 if began - told > 60:
                     told = began
                     print(time.strftime("%H:%M:%S"), len(rows), "asked in %.1f s;" % (time.time() - began),
