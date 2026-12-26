@@ -3921,7 +3921,7 @@ local function keep_run(obs)
   -- out found no mark (the Deadmines, 2026-12-26 05:10:21 to 05:12:25: out at
   -- 05:10:41, the process gone within 12 to 41 seconds, "the kept run is
   -- dropped"; Muradin's finding).
-  local out = memory.resupply and true or nil
+  local out = (memory.resupply or obs.map ~= here.map) and true or nil
   if old and old.instance == party.instance and old.stop == memory.stop and old.n == memory.run.n and #(old.down or {}) == #down and
      old.out == out and old.used == (memory.run.used == true or nil) then return end
   k.dungeon = { instance = party.instance, map = here.map, stop = memory.stop, n = memory.run.n, down = down, out = out,
@@ -8948,7 +8948,11 @@ function decide(obs)
   -- and the kept run dropped a minute later; memory.died went with the restart).
   -- Nor on a supply trip: the leader keeps the run, marked as out (dga
   -- 09:00-09:01: out to mend at stop 4, the kept run dropped a minute later).
-  if leading and memory.resupply and here and obs.map ~= here.map and memory.run and memory.run.at and not memory.run.done then
+  -- Nor with the run still open for the leader, whatever he is out for: he goes
+  -- back in to it. (Nexdan's five, the Deadmines, 2026-12-26: wiped 06:12:46,
+  -- shopped, which was no "supply trip"; still waiting outside for the others
+  -- at 06:23:51, the kept run dropped. Muradin's finding.)
+  if leading and here and obs.map ~= here.map and memory.run and memory.run.at and not memory.run.done then
     memory.outside_since = nil
     if obs.tick % 20 == 0 then keep_run(obs) end
   elseif here and obs.map ~= here.map and not (obs.dead or obs.ghost or memory.died or camp.aura(obs.guid, "Resurrection Sickness")) then
