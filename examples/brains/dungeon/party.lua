@@ -978,6 +978,17 @@ local function hearth_out(obs)
   if type(h) ~= "table" or type(h.above) ~= "number" or obs.map ~= here.map or type(obs.z) ~= "number" or obs.z <= h.above then return false end
   if obs.in_combat or obs.dead or obs.ghost then return false end
   local m = memory.hearth
+  -- Its hour not over, by the server's own word: the walk meanwhile, and the
+  -- stone as soon as it is ready. (dg5h, the Slave Pens, 2026-12-26 07:34:37:
+  -- three tries refused, then given up for good; three of the five stood at
+  -- the end of the walk ten minutes and more.)
+  local ok, left = pcall(wb.cooldown, 8690)
+  left = ok and type(left) == "number" and left or 0
+  if left > 1.5 and not (type(m) == "table" and type(m.at) == "number" and obs.tick >= m.at and obs.tick - m.at < 60) then   -- a second and a half: every spell's own pause
+    if type(m) ~= "table" or not m.later then say(obs, string.format("the hearthstone is ready in %.0f minutes: the walk to the exit meanwhile", left / 60)) end
+    memory.hearth = { at = -1000, n = 0, later = true }
+    return false
+  end
   if type(m) ~= "table" or type(m.at) ~= "number" or type(m.n) ~= "number" or obs.tick < m.at or obs.tick - m.at > 2400 then m = { at = -1000, n = 0 } end
   if m.n >= 3 then
     if not m.said then
