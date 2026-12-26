@@ -5930,7 +5930,7 @@ local function clear(obs, foes, goal)
       -- Back on ground already cleared, round a corner where there is one:
       -- what comes must come round it, close, and the mage's sheep goes on
       -- the second that arrives, not after the third and fourth.
-      local corner = obs.map == here.map and field.corner(obs, 12, 35)
+      local corner = obs.map == here.map and field.corner(obs, 12, 35, nil, others)
       -- With no corner: ground 25 to 60 yards back with none of the others
       -- in reach of it, where the trail has such; else 25 back as before.
       -- (The Alliance 61s at Watchkeeper Gargolmar, 2026-12-25 09:59:28 to
