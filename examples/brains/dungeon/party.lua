@@ -5711,6 +5711,12 @@ local function to_far(obs, why)
     end
     if not far_off and obs.tick - memory.far_wait.tick > patience and m and m.x and not near(obs, m, 6) then
       local fw = memory.far_wait
+      if not party.once and not party.raid and not party.escort and include("lone").stays(obs, here, m, say, function()
+        local back = {}
+        for i in ipairs(here.stops) do back[i] = true end   -- nobody is gone back for
+        memory.run.back, memory.stop, memory.going = back, #here.stops + 1, nil
+        if obs.moving then wb.stop() end
+      end) then return true end
       if not fw.said then
         fw.said, fw.went = true, true
         count("went_to_far")
