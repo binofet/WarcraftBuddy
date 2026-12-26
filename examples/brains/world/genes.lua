@@ -56,8 +56,9 @@ end
 
 -- Generation 0. Its days are its temperament's (days.lua), the rest is the same for all.
 function M.first(guid)
-  local t = include("days").temperament(guid)
-  local own = { bg = t.bg, stretch = t.quest[2], matches = t.matches[2] }
+  local days = include("days")
+  local t = days.temperament and days.temperament(guid) or {}
+  local own = { bg = t.bg, stretch = t.quest and t.quest[2], matches = t.matches and t.matches[2] }
   local out = {}
   for _, g in ipairs(GENES) do out[g[1]] = held(g, own[g[1]] or g[2]) end
   return out
