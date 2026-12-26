@@ -563,4 +563,36 @@ expect(has("on caller Shadowmoon Summoner, calling"), "its call: stopped", table
 once({ casting_spell = 133, cast_remaining = 1.2 }, 4)
 expect(not has("on caller Shadowmoon Summoner"), "its Fireball: no stop kept for a call is spent", table.concat(said, " | "))
 expect(include("instances").instances.bf.calls_once[17395], "the Blood Furnace's row says so")
+-- L. One whose death takes the others along (Archaedas and his Vault Warders,
+--    Uldaman, dga, 2026-12-26 12:00:51: 6,524 damage on the Warders, he left at 7,554).
+local LORD, W1, W2, SMALL = "f130000abc0000b1", "f1300027880000b2", "f1300027880000b3", "f130001c8d0000b4"
+local function there() base() include("instances").instances.gnomer.last_blow = include("instances").instances.ulda.last_blow end   -- the scenes play in Gnomeregan
+local function lord(health, x) return foe(LORD, 2748, "Archaedas", x or 4, 0, { health = health, max_health = 22860 }) end
+local function warder(g, y, health) return foe(g, 10120, "Vault Warder", 3, y, { health = health or 5836, max_health = 5836 }) end
+there()
+fight({ lord(8000), warder(W1, 1), warder(W2, -1) }, 20, { target = W1 })
+expect(memory.target == LORD and has("kill order: Archaedas now, not Vault Warder at 100%: at its death the others are gone"), "he at 8,000, two Warders at 5,836: him",
+       tostring(memory.target) .. " | " .. table.concat(said, " | "))
+there()
+fight({ lord(8000), warder(W1, 1), warder(W2, -1) }, 20, {})
+expect(memory.target == LORD, "nobody chosen yet: him too", tostring(memory.target))
+there()
+fight({ lord(8000), warder(W1, 1), warder(W2, -1), foe(SMALL, 7309, "Earthen Custodian", 3, 3, { health = 349, max_health = 349 }) }, 20, { target = LORD })
+expect(memory.target == SMALL, "a Custodian of 349 comes: it first", tostring(memory.target))
+there()
+fight({ lord(8000), warder(W1, 1, 1500), warder(W2, -1) }, 20, { target = W1 })
+expect(memory.target == W1 and not has("kill order:"), "the Warder we are on nearly down: to its end", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+there()
+fight({ lord(900), warder(W1, 1, 1500), foe(SMALL, 7309, "Earthen Custodian", 3, 3, { health = 349, max_health = 349 }) }, 20, { target = LORD })
+expect(memory.target == LORD, "he at 900 of 22,860: him, even before a Custodian", tostring(memory.target))
+there()
+fight({ lord(8000, 32), warder(W1, 1) }, 20, { target = W1 })
+expect(memory.target == W1, "he 32 yards off, the Warder beside us: the Warder", tostring(memory.target))
+base()
+fight({ lord(8000), warder(W1, 1), warder(W2, -1) }, 20, { target = W1 })
+expect(memory.target == W1, "a dungeon whose row does not say it: the usual order", tostring(memory.target))
+base()
+include("instances").instances.gnomer.last_blow = "x"
+fight({ lord(8000), warder(W1, 1) }, 20, { target = W1 })
+expect(memory.target == W1, "a row of another shape: no error", tostring(memory.target))
 if bad > 0 then error("failed: " .. bad) end

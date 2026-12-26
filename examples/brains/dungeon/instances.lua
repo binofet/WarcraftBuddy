@@ -339,6 +339,10 @@ M.instances.ulda = {
   outside = { map = 0, door = { x = -6060.0, y = -2954.8, z = 210.0 }, meet = { x = -6073.0, y = -2957.0, z = 210.0 }, unchecked = true },
   exit = { x = -228.2, y = 40.0, z = -45.9 },
   opened_by = { [124367] = 4857, [124369] = 2748 },
+  -- What he calls is gone when he dies. Icy Veins, Uldaman guide: "These adds
+  -- die when Archaedas dies" (icy-veins.com/wow-forever/uldaman-guide); the
+  -- Warcraft Tavern's and the Warcraft Wiki's say the same (26 December 2026).
+  last_blow = { [2748] = true },
   stops = {
     { boss = 6910, name = "Revelosh", x = -225.6, y = 161.2, z = -44.5 },
     { boss = 7206, name = "Ancient Stone Keeper", x = -38.4, y = 221.3, z = -48.4 },
