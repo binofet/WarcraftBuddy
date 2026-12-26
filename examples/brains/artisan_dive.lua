@@ -189,6 +189,14 @@ function M.step(obs, s, go, open, safe)
       if not onward(obs, s, d, safe or function() return true end) then home(d, "not grown back") end
       return true
     end
+    -- Into the water first: from a beach higher than a yard the straight line to the plant runs through the air, and the
+    -- client refuses it past ten yards.
+    local e = shore and shore.edge
+    if e and not d.wet then
+      local how = apart(obs, e) > 3 and swim(obs, d, { x = e.x, y = e.y, z = d.top - 1.2, key = "in" }, 1)
+      if how == "going" then return true end
+      d.wet, d.refused, d.to = true, 0, nil                      -- in, or refused: then the long line is tried as it is
+    end
     local how = swim(obs, d, above, 4)
     if not how then home(d, "the way out refused: " .. string.gsub(tostring(d.no), "%s+$", "")) return true end
     if how == "going" then return true end
@@ -201,7 +209,9 @@ function M.step(obs, s, go, open, safe)
     local node
     for _, o in ipairs(obs.objects or {}) do if o.guid == d.node and o.ready then node = o end end
     if not node then d.why, d.phase = "gone", "up" return true end
-    if node.distance > REACH then
+    -- An object's own distance is over the ground: from the surface, right above it, that says "here" (Gilnus, 26 Dec:
+    -- four plants found, each "opened" twice from thirteen yards up, and never once under water).
+    if away(obs, node) > REACH then
       local how = swim(obs, d, { x = node.x, y = node.y, z = node.z + 0.5, key = "plant" }, 2.5)
       if not how then d.why, d.phase = "the way down refused", "up" end
       return true

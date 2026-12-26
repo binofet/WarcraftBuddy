@@ -27,11 +27,22 @@ local function world(o)
       return l
     end,
     water = function(x, y) local d = w.sea(x, y) if d then return d, 0, -d end end,
-    swim_to = function(x, y, z) w.swims = (w.swims or 0) + 1 if w.refuse then return false, "a wall" end if w.x < -9 then return false, "the line leaves the water" end w.goal, w.way = { x = x, y = y, z = z }, "swim" return true end,
-    move_to = function(x, y, z) w.goal, w.way = { x = x, y = y, z = 1 }, "walk" return true end,
+    swim_to = function(x, y, z) w.swims = (w.swims or 0) + 1 if w.refuse then return false, "a wall" end if w.x < -9 then return false, "the line leaves the water" end
+      -- Over a yard above the water is dry too, and ten dry yards are the most (character.cpp, swim_to).
+      local far = math.sqrt((x - w.x) ^ 2 + (y - w.y) ^ 2 + (z - w.z) ^ 2)
+      for i = 1, math.max(1, math.floor(far / 3)) do
+        local t = i / math.max(1, math.floor(far / 3))
+        local h, deep = w.z + (z - w.z) * t, w.sea(w.x + (x - w.x) * t, w.y + (y - w.y) * t)
+        if not (deep and h < 1) and far * t > 10 then return false, "the line leaves the water" end
+      end w.goal, w.way = { x = x, y = y, z = z }, "swim" return true end,
+    move_to = function(x, y, z) w.goal, w.way = { x = x, y = y, z = w.beach or 1 }, "walk" return true end,
     stop = function() w.goal = nil end,
     breath = function() if w.z < -2 then return w.shown or w.breath, w.full end end,
-    use_object = function() w.opened = w.tick w.picks = w.picks + 1 return true, 1 end,
+    use_object = function()                                      -- the server opens nothing from over five yards
+      w.tries = (w.tries or 0) + 1
+      if math.sqrt((w.x - w.plant.x) ^ 2 + (w.y - w.plant.y) ^ 2 + (w.z - w.plant.z) ^ 2) <= 5 then w.opened = w.tick w.picks = w.picks + 1 end
+      return true, 1
+    end,
     xp = function() return 0, 1000 end,
     creature = function() return not w.unlisted and { rank = w.elite and 1 or 0 } or nil end,
   }, { __index = function() return none end })
@@ -44,7 +55,7 @@ end
 local function obs()
   local objects, units = {}, {}
   local d = math.sqrt((w.x - w.plant.x) ^ 2 + (w.y - w.plant.y) ^ 2 + (w.z - w.plant.z) ^ 2)
-  if w.up and d < 90 then objects[1] = { guid = "f1100000000000aa", name = "Stranglekelp", ready = true, x = w.plant.x, y = w.plant.y, z = w.plant.z, distance = d } end
+  if w.up and d < 90 then objects[1] = { guid = "f1100000000000aa", name = "Stranglekelp", ready = true, x = w.plant.x, y = w.plant.y, z = w.plant.z, distance = math.sqrt((w.x - w.plant.x) ^ 2 + (w.y - w.plant.y) ^ 2) } end   -- over the ground, as the client gives it
   if w.enemy then units[1] = { guid = "murloc", hostile = true, level = w.enemy_level, entry = 7, is_player = w.player, x = w.enemy, y = 0, z = -5, distance = 20 } end
   local loot
   if w.opened and not w.stubborn then
@@ -78,6 +89,12 @@ run(500)
 expect(w.picks == 1 and said("taken=2") and said(": picked"), "the plant is dived for and picked", log())
 expect(w.z > -2 and w.x < 12, "and it is back at the shore", w.x .. " " .. w.z)
 expect(w.least > 90, "with more than half the breath left all along", w.least)
+
+expect(w.tries == 1 and w.deepest < -12, "it is opened from beside it, not from the surface above it", (w.tries or 0) .. " " .. w.deepest)
+
+world({ beach = 5, z = 5 })
+run(500)
+expect(w.picks == 1 and not said("refused"), "from a beach five yards above the water: in at the shore first, then out", log())
 
 world({ on = false })
 run(500)
