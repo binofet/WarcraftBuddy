@@ -96,13 +96,13 @@ end
 local AMMO, GUN, BULLET = 400, 3, 3
 local function shots(obs)
   local gun
-  for _, item in ipairs(obs.items or {}) do
+  for _, item in ipairs(camp.holdings(obs)) do
     local f = item.worn and item.slot == 17 and wb.item(item.entry)
     if f then gun = f.subclass == GUN end
   end
   if gun == nil then return nil end
   local n = 0
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(camp.holdings(obs)) do
     local f = not item.worn and wb.item(item.entry)
     if f and f.class == 6 and (f.subclass == BULLET) == gun and (f.required_level or 0) <= obs.level then n = n + (item.count or 1) end
   end

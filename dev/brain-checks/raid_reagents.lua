@@ -54,7 +54,8 @@ do
   local function low(weapon, bullets, arrows)
     local o = look(1, 3)
     o.level = 60
-    o.items = { { entry = weapon, worn = true, slot = 17 }, { entry = 11, count = bullets }, { entry = 12, count = arrows } }
+    bags = { { entry = weapon, worn = true, slot = 17 }, { entry = 11, count = bullets }, { entry = 12, count = arrows } }
+    o.items = bags
     local name, n = buffs.low(o)
     return name and name .. " " .. n or "enough"
   end
