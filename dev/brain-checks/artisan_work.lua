@@ -127,6 +127,18 @@ skills[1].max = 150
 step({ units = { TRAINER } })
 expect(memory.artisan.job == nil, "and is done once the cap has risen", "")
 
+-- The next rank is dearer than what may be spent: no way there, until the purse has it.
+local later0, tick0 = memory.artisan.later, tick
+skills = { { id = 182, name = "Herbalism", category = 11, value = 150, max = 150 } }
+memory.artisan.later, memory.artisan.job, money = {}, nil, 54000
+for _ = 1, 41 do step() end
+expect(memory.artisan.job == nil and string.find(table.concat(said, ";"), "the next rank is 5000c, and we may spend 4000c", 1, true), "a rank of 5000c with 4000c to spend: no way there", memory.artisan.job and memory.artisan.job.kind)
+money, memory.artisan.later = 55000, {}
+for _ = 1, 21 do step() end
+expect(memory.artisan.job and memory.artisan.job.craft == "Herbalism", "with 5000c: off to the trainer", "")
+memory.artisan.job, memory.artisan.later, money, tick = nil, later0, 250000, tick0
+skills = { { id = 182, name = "Herbalism", category = 11, value = 75, max = 150 } }
+
 -- Bags near full: greys sold and nothing else.
 bag = {}
 for i = 1, 70 do bag[i] = { guid = "w" .. i, entry = 100000 + i, count = 1, quality = 1, sell_price = 50 } end
