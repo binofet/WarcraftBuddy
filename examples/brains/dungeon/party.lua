@@ -7167,7 +7167,9 @@ function lead(obs, foes)
     -- 2026-12-25 16:43:20: Degbel had stepped in and out, was heard inside
     -- half a second before; no reset, and a clean filmed run of 46 minutes
     -- did not count.)
-    if inside and rawget(wb, "reset_instances") and not here.keep_copy and not (memory.run.at and not memory.run.done) then
+    -- Under way too: a run kept as out on a trip when the process went.
+    local under_way = memory.run.at and not memory.run.done or include("next").on_trip(party, here)
+    if inside and rawget(wb, "reset_instances") and not here.keep_copy and not under_way then
       local w = memory.reset_wait
       if type(w) ~= "table" or w.key ~= party.instance or type(w.since) ~= "number" or obs.tick < w.since or obs.tick - w.since > 1200 then
         w = { key = party.instance, since = obs.tick }
@@ -7179,12 +7181,13 @@ function lead(obs, foes)
         return
       end
     end
-    if rawget(wb, "reset_instances") and not here.keep_copy and not inside and not (memory.run.at and not memory.run.done) then
+    if rawget(wb, "reset_instances") and not here.keep_copy and not inside and not under_way then
       local r = memory.reset_run
       if type(r) ~= "table" or r.key ~= party.instance or type(r.at) ~= "number" or obs.tick < r.at then
         memory.reset_run = { key = party.instance, at = obs.tick }
         say(obs, "all at the door: the instance reset before the run")
         wb.reset_instances()
+        drop_kept()   -- of the copy that is gone
         memory.waited = obs.tick
         return
       end
