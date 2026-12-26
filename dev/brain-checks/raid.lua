@@ -4340,4 +4340,16 @@ do
   expect(not gathered and at.ayamiss > 0, "a mage stays on her through a swarm come down together", gathered)
 end
 
+-- Units in sight carry the bit alone, as the client gives them: who is in a fight is read from it,
+-- and when a boss woke is known from it.
+do
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  local up, still = foe(8, nil, 5000), foe(9, nil, 5000)
+  still.unit_flags = 0
+  pcall(decide, look(9001, 1, { map = 0, units = { up, still } }))
+  expect(up.in_combat == true and still.in_combat == false, "in a fight or not, by the bit", tostring(up.in_combat) .. " " .. tostring(still.in_combat))
+  local ruins = include("ruins")
+  ruins.woke({ tick = 9001 }, up)
+  expect(ruins.woke({ tick = 9009 }, up) == 8, "and since when he is awake", ruins.woke({ tick = 9009 }, up))
+end
 if bad > 0 then error("failed: " .. bad) end

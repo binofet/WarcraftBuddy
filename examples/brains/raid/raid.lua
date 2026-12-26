@@ -5736,6 +5736,12 @@ function decide(obs)
   beside_death(obs)
   if not obs.dead and not obs.ghost and (obs.max_health or 0) > 0 then memory.whole = obs.max_health end      -- what we had alive: death takes the buffs off before it is read
   memory.now, memory.now_tick = obs.time, obs.tick
+  -- Who is in a fight, said of those in sight too: the client says it by a bit of unit_flags and
+  -- only wb.foes gives it a name, so what asked u.in_combat of obs.units never heard yes: a second
+  -- one was fetched with the first still up, and when a boss woke was never known (25 Dec).
+  for _, u in ipairs(obs.units or {}) do
+    if u.in_combat == nil and u.unit_flags then u.in_combat = math.floor(u.unit_flags / 0x80000) % 2 == 1 end
+  end
   whole_sight(obs)
   watch_passer(obs)
   -- The leader's own watch on itself, begun with the brain and needing nobody's job: not fifteen
@@ -5783,7 +5789,7 @@ function decide(obs)
       if half and join_raid(half) then say(obs, "woke in a raid of our half: " .. half) end
     end
   end
-  if memory.rolls and #memory.rolls > 0 then gift.rolls(obs, allies.list(obs, 200)) end
+  if memory.rolls and #memory.rolls > 0 then gift.rolls(obs, allies.list(obs, 200)) gift.spare(obs) end
   if combat.rolls then combat.rolls(obs) end
   if not visitor then memory.water_low, memory.water_ahead = DRINKS, obs.class == 8 and 80 or nil end
   hello(obs)
