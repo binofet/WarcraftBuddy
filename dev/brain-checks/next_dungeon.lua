@@ -85,7 +85,8 @@ do
 end
 expect(finish(DG4H, "gnomer", 24, TAUREN) ~= "stocks", "never the Stockade for the Horde", memory.instance)
 expect(finish(DGH, "smarm", 33, ORC) == "rfk", "at 33: Razorfen Kraul, which has Roogug now", memory.instance)
-expect(finish(DGH, "smarm", 33, ORC, { kept = { cleared = { rfk = true } } }) == "smarm", "all cleared at 33: again there", memory.instance)
+expect(finish(DGH, "smarm", 33, ORC, { kept = { cleared = { rfk = true } } }) == "gnomer", "then Gnomeregan, whose row has Grubbis now", memory.instance)
+expect(finish(DGH, "smarm", 33, ORC, { kept = { cleared = { rfk = true, gnomer = true } } }) == "smarm", "all cleared at 33: again there", memory.instance)
 expect(finish(DGH, "smarm", 36, ORC) == "smcath", "at 36: the Cathedral", memory.instance)
 expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true, bfd = "Old Serra'kis" } } }) == "gnomer", "what was written down counts", memory.instance)
 expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true } } }) == "bfd", "cleared before Aku'mai was in the row: back to Blackfathom for him", memory.instance)
