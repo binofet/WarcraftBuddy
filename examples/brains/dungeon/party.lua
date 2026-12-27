@@ -3264,7 +3264,11 @@ function member_fight(obs, foes, role, orders)
     memory.going = nil
     if obs.moving then wb.stop() end
   end
+  include("breakers").learn(obs, foes, say)   -- the fives from the raid too: it was their tanks who died
   if role == "healer" then
+    -- Our heal just kicked: its school is shut, and we walk out of reach (breakers.lua).
+    local kicked = lead and not on_me and not aloof and phase ~= "pull"
+    if kicked and include("breakers").shut(obs) and include("breakers").out(obs, foes, lead, go, say) then return end
     -- The tank is out of sight: step up to him, four seconds of it before the
     -- next heal. A window of one and a half seconds let the next heal stop the
     -- walk and fail again: Degmir in the Stockade (2026-12-23 10:43), four
@@ -3315,6 +3319,8 @@ function member_fight(obs, foes, role, orders)
     if obs.class == 11 then
       if mend.shape(obs) or mend.run(obs, lead and lead.guid, phase == "pull" or phase == "shoot") then return end
     elseif not (not party.raid and include("bring").heals_wait(obs, foes, phase, lead)) and combat.support(obs) then return end
+    -- Nobody needs a heal this moment: out of reach of those who kick casts, before the next.
+    if kicked and include("breakers").out(obs, foes, lead, go, say) then return end
     -- Nobody needs a heal this moment: the undead one named for it is shackled
     -- (hold.lua). A thirty seconds' blow at the tank saved for one cast.
     if include("hold").others(all, orders.sleeper) and include("hold").free(obs) and put_to_sleep(obs, all, orders.sleeper, orders.anchor) then return end
