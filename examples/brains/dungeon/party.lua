@@ -3357,7 +3357,10 @@ function member_fight(obs, foes, role, orders)
   -- Let the tank have it first.
   local fresh = target.target ~= obs.guid and lead and target.target ~= lead.guid and target.health > target.max_health * 0.95
   if (phase == "pull" and not on_me) or (fresh and phase) then
-    if orders.anchor then
+    -- A cast on its way at the one before goes first: our place waits, and is no way out of anything. (Oultok, the Blood
+    -- Furnace, 27 Dec 2026, 05:34:13: the leader named another, and half a second into a Frostbolt the mage
+    -- walked back twelve yards.) In a pull we go as before: the enemy is on its way there.
+    if orders.anchor and not (phase ~= "pull" and obs.casting_spell) then
       local spot = stand_spot(obs, orders.anchor, role)
       if not near(obs, spot, 3) then go(obs, spot) end
     end
@@ -3412,7 +3415,7 @@ function member_fight(obs, foes, role, orders)
     memory.held_off = obs.tick
     if not other then
       local spot = stand_spot(obs, anchor, role)
-      if not near(obs, spot, 3) then go(obs, spot) end
+      if not obs.casting_spell and not near(obs, spot, 3) then go(obs, spot) end
       return
     end
     target = other
