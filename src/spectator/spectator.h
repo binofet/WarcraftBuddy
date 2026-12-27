@@ -24,6 +24,11 @@
 // live batches from that seq on. A gap in seq means a batch was lost (the
 // consumer's queue was full): subscribe again for a fresh snapshot.
 //
+// The server tells a flight's path once, at take-off. Who joins in the air finds it in the snapshot, with the time
+// that has passed on it. It is never said again in the live batches: those go to everybody, and the game client sets
+// out slowly on each path it is told. With one consumer taking a fresh snapshot every two seconds a flyer fell 35 s
+// behind on a flight of 230 s (27 Dec 2026).
+//
 // Payloads:
 //   snapshot_begin  u32 entity_count
 //   snapshot_end    u32 entity_count
@@ -90,8 +95,6 @@ bool packet_wanted(uint8_t direction, uint16_t opcode, ByteView body);
 // client that draws it shows no line about an item it has no name for, and the server names an item
 // only to whoever asks: see Character::name_items_for_viewers.
 std::vector<uint32_t> items_named(uint16_t opcode, ByteView body);
-// What is left of a flight, as the server's own move message from where the flyer is now. Empty: not flying.
-Bytes rest_of_flight(const Entity& e, uint64_t now_ms);
 }  // namespace spectate
 
 class Spectator final : public WorldListener {
@@ -142,7 +145,6 @@ class Spectator final : public WorldListener {
   bool watched(int stream) const;
   void put(int stream, uint16_t type, uint64_t time_ms, uint64_t guid, ByteView body);
   void flush_stream(int stream);
-  void tell_flight();
   bool deliver(Subscriber& subscriber, ByteView batch);
   void write_file(ByteView batch);
   bool file_failed();      // Lets go of a recording that could not be written, and says so.

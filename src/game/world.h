@@ -39,6 +39,8 @@ struct Spline {
   uint32_t duration_ms = 0;
   std::vector<Vec3> path;  // Start, waypoints, destination. Empty: not moving.
   bool active(uint64_t now_ms) const { return !path.empty() && now_ms < start_ms + duration_ms; }
+  // The points are joined by a curve (a flight), not by straight lines.
+  bool curved() const { return flags & 0x42000; }   // Flying or Catmull-Rom.
 };
 
 struct Aura {
