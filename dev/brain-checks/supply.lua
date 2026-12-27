@@ -679,15 +679,15 @@ do
   local function look(want)
     clock = clock + 61
     as(p, function(s) local o = obs(p) o.level = 65 s.want(o, want or { mana = 9, keep = 3000, share = 0.25, full = true, fit = 4 }) end)
+    -- as the party's healer does it after each look
+    as(p, function(s) local o = obs(p) o.level = 65 assert(loadfile(BRAINS .. "/dungeon/potion_wish.lua"))().step(o, s, 9, 200000) end)
     return p.memory.supply.orders
   end
   local function says(text) as(p, function(s) s.heard("brewer", text) end) end
   local function wished() return (boards.wishes or {}).healer end
-  look()
-  expect(wished() and wished().n == 9, "nobody has any, inside a dungeon too: nine wished for", wished() and wished().n)
   goods = { { entry = 6149, price = 610, stock = 1, lot = 1 } }
   local o = look()
-  expect(#o == 1 and o[1].count == 1, "one on the board: ordered", #o)
+  expect(#o == 1 and o[1].count == 1 and wished() and wished().n == 8, "one on the board: ordered, and eight wished for", wished() and wished().n)
   goods = { { entry = 6149, price = 610, stock = 2, lot = 1 } }
   expect(#look() == 1, "not posted yet: no second order", #o)
   says("supply:yes 6149 1 ab") says("supply:sent 6149 1")

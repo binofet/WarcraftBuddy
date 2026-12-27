@@ -495,8 +495,6 @@ function M.want(obs, wants)
         wb.log(string.format("supply: ordered %d %s of %s at %dc each", n, name_of(g.entry), g.seller, g.price))
         return
       end
-      -- Inside a dungeon too our alchemists are told what nobody has (stock_up.lua says it at a stop: quiet).
-      if wants.full and not wants.quiet and most >= 100 then M.wish_rest(obs, kind, want) end
     end
   end
   if wants.gear and not M.open("gear") and (obs.money or 0) >= LEAST then

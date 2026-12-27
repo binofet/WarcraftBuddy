@@ -145,7 +145,7 @@ function M.step(obs, wants, go)
   -- Ours first.
   local function order(fit)
     if not BY_POST[obs.map] or t.vendor or supply.own.store().purchase then return end
-    supply.want(obs, { mana = wants.mana, heal = wants.heal, keep = wants.keep, share = wants.share or 0.25, full = true, quiet = true, fit = fit })
+    supply.want(obs, { mana = wants.mana, heal = wants.heal, keep = wants.keep, share = wants.share or 0.25, full = true, fit = fit })
   end
   order(2)
   local most = math.floor(math.min((obs.money or 0) * (wants.share or 0.25), (obs.money or 0) - (wants.keep or 0)))
