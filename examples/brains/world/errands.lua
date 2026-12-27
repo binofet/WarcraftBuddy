@@ -1852,6 +1852,7 @@ local function take_lesson(obs, job, unit)
   return true
 end
 
+local house                              -- below
 local function buy(obs, job, npc)
   local m = state()
   local arm = not job.armed and obs.free_slots > 0 and better_arm(obs, m, npc)
@@ -2225,6 +2226,32 @@ function M.sell(obs, keep, reach, places)
   return M.step(obs, keep, reach)
 end
 
+-- What a craft's lessons and goods may cost: the purse, less the repair.
+function trades.spare(obs) return purse(obs, state()) - M.repair_estimate(obs) end
+
+-- The auction house for who has no policy of its own for it (trades.markets): what our recipes, quests and errands ask for
+-- is bought, what we have no use for put up. Of 1,483 newcomers none had ever put up a thing; they held 2,225 copper bars,
+-- which no vendor sells and no smith could buy (27 Dec).
+function house(obs, m, keep)
+  if not trades.markets or not obs.time or #(obs.party or {}) > 0 or obs.dead or obs.ghost then return false end
+  if not m.housing and obs.tick % 40 ~= 0 then return false end
+  local market, supply = include("market"), include("supply")
+  local function go(o, place, within) local how = travel.to(o, place, within) return how == "planning" and "going" or how end
+  local kept = obs.money - trades.spare(obs)
+  local mats = type(memory.trades) == "table" and type(memory.trades.mats) == "table" and memory.trades.mats or {}
+  market.news(obs)
+  m.housing = supply.collect(obs, nil, go) or
+    market.buy(obs, { mana = 0, heal = 0, keep = kept, share = 0.2, uses = function() return include("uses").list(obs, M.uses(obs)) end }, go) or
+    market.stand(obs, { keep = kept, food = provision, better = function(entry) return M.betters(obs, entry, true) ~= nil end,
+      junk = function(item)
+        local f = item_facts(item.entry)
+        -- Materials: ours only while a recipe of ours goes through them; ore is kept from vendors, not from here (mine.lua).
+        if f and f.class == 7 and not trades.tool(item.entry) and not mats[item.entry] and not (keep and keep[item.entry]) then return true end
+        return junk(obs, item, keep)
+      end }, go) or nil
+  return m.housing == true
+end
+
 function M.step(obs, keep, reach)
   local m = state()
   restore_training(obs, m)
@@ -2235,8 +2262,9 @@ function M.step(obs, keep, reach)
   local job, room = m.job, making_room(obs, m)
   if job then away.waits(m, away_with) elseif away.step(obs, m, away_with, not room) then return true end
   if not job and not room and post(obs, m) then return true end
+  if not job and not room and house(obs, m, keep) then return true end
   if not job then
-    if memory.trades and memory.trades.job and not room then return trades.step(obs, reach) end
+    if memory.trades and (memory.trades.job or memory.trades.making) and not room then return trades.step(obs, reach) end
     if obs.tick % 4 ~= 0 then return false end
     local wanted = needs(obs, keep)
     local npc = next(wanted) and choose(obs, wanted, reach)

@@ -97,6 +97,7 @@ local chance = include("dungeon/chance")
 local company = include("company")
 company.marches = true                  -- to the Deadmines, for whoever dares
 include("trades").mines = true          -- some of ours take up Mining (trades.lua)
+include("trades").picks, include("trades").markets = true, true      -- a craft for whoever has a place free, and the auction house (workshop.lua)
 function on_invite(name) if chance.invite(name) then return end include("band").invited(name) end
 -- A call for help when players attack one of us, and an answer to another's
 -- (rally.lua, as the residents have it: 44 calls in the hour they killed

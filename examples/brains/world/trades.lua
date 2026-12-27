@@ -14,6 +14,10 @@
 -- and nobody whose two professions are taken or set. Whoever knows Mining and has lost the pick buys another.
 -- The ore itself is Malfurion's: `want` tells it.
 --
+-- Beside it a craft (workshop.lua), any the game has, for whoever has a place free (M.picks, set by the policies of those who
+-- live in the world): the one that fits it and that few have. And First Aid, which takes no place. Teachers are known by
+-- the title under their name, and what they teach by their own list.
+--
 -- A character set to another path learns that instead, and no skinning, so
 -- both profession slots stay free for it:
 --   trades.input("trade alchemist")   -- Herbalism and Alchemy, first rank each
@@ -22,18 +26,25 @@
 -- first rank: artisan.lua (Malfurion) trains the rest, brews and sells.
 
 local travel = include("travel")
+local workshop = include("workshop")
 local M = {}
 
--- The reference table knows who teaches a craft but not which one, so by name;
--- the trainer's own list has the last word.
-local CRAFTS = {
-  { line = 393, spell = "Skinning", lesson = "Apprentice Skinner", tool = 7005, level = 5,
-    teachers = { ["Helene Peltskinner"] = true, ["Maris Granger"] = true, ["Balthus Stoneflayer"] = true, ["Radnaal Maneweaver"] = true,
-                 ["Eladriel"] = true, ["Gurf"] = true, ["Thuwd"] = true, ["Rand Rhobart"] = true, ["Yonn Deepcut"] = true,
-                 ["Dranh"] = true, ["Mooranta"] = true, ["Killian Hagey"] = true, ["Mathreyn"] = true } },
-}
+-- The reference table knows who teaches a craft but not which one: the title under his name tells.
+local CRAFTS = { { line = 393, spell = "Skinning", lesson = "Apprentice Skinner", tool = 7005, level = 5, title = "Skinning Trainer" } }
 local MINING = { line = 186, spell = "Mining", lesson = "Apprentice Miner", tool = 2901, level = 5, title = "Mining Trainer" }
 M.mines = false               -- may one of ours take it up
+M.picks = false               -- may one of ours take up a craft
+M.markets = false             -- may one of ours go to the auction house (errands.lua; residents do it by resident.lua)
+-- A craft by its skill line. Its lessons are whatever its teacher has for us (lesson "*").
+local FIRST_AID, STEP = 129, 44         -- a skill line; the effect of a spell that teaches a rank of a skill
+local made_of = {}
+local function craft_of(line)
+  if not made_of[line] then
+    local name = workshop.CRAFTS[line]
+    made_of[line] = { line = line, spell = name, lesson = "*", tool = workshop.TOOLS[line], level = 5, title = name .. " Trainer", exact = true }
+  end
+  return made_of[line]
+end
 -- Copper Vein, both kinds; "where they are": within 300 yd. Of 243 newcomers within 700 yd of a teacher
 -- (26 Dec) 193 had one so near; those who had not stood in the cities.
 local COPPER, AROUND = { 1731, 3763 }, 300
@@ -68,6 +79,9 @@ function M.path()
   return path_now
 end
 
+local SHARE = 0.2             -- of what may be spent, for goods at a time
+local unarmoured, keep_materials, take_craft, buy_goods      -- below
+
 -- "trade alchemist" or "trade none": true when the text was ours.
 function M.input(text)
   local p = type(text) == "string" and text:match("^trade (%a+)$")
@@ -81,6 +95,12 @@ function M.input(text)
   if memory.trades then memory.trades.job = nil end
   wb.log("trade: path " .. p)
   return true
+end
+
+-- A tool of any craft, the runed rods of an enchanter too: never for sale.
+function M.tool(entry)
+  for _, tool in pairs(workshop.TOOLS) do if tool == entry then return true end end
+  return workshop.ONCE[entry] or false
 end
 
 local function has_line(line)
@@ -148,14 +168,45 @@ local function would_mine(obs)
   return false
 end
 
+-- The craft we took up: one we know, else what we chose, kept over a restart.
+local chosen, chosen_read
+local function my_craft()
+  for line in pairs(workshop.skills()) do if PRIMARY[line] then return line end end
+  if not chosen_read and wb.kept then
+    local k = wb.kept()
+    local line = type(k) == "table" and type(k.trades) == "table" and tonumber(k.trades.craft)
+    chosen_read, chosen = true, line and workshop.CRAFTS[line] and line or nil
+  end
+  return chosen
+end
+local function take_up(line)
+  chosen_read, chosen = true, line
+  if not (wb.keep and wb.kept) then return end
+  local k = wb.kept()
+  if type(k) ~= "table" then k = {} end
+  k.trades = type(k.trades) == "table" and k.trades or {}
+  k.trades.craft = line
+  wb.keep(k)
+end
+
 -- The crafts to see to this tick. An artisan's Mining is artisan.lua's.
-local function crafts(obs, t)
-  local path = M.path()
-  if path then return PATHS[path] end
+local function own_crafts(obs, t)
   local on = type(memory.artisan) == "table" and memory.artisan.on
   if not on and (mines() or t.job and t.job.craft == MINING.spell or not t.job and obs.tick % 40 == 0 and would_mine(obs)) then return { CRAFTS[1], MINING } end
   t.want[MINING.line] = nil
   return CRAFTS
+end
+local function crafts(obs, t)
+  local path = M.path()
+  if path then return PATHS[path] end
+  local own = own_crafts(obs, t)
+  if not M.picks or type(memory.artisan) == "table" and memory.artisan.on then return own end
+  local list = {}
+  for i, c in ipairs(own) do list[i] = c end
+  local line = my_craft()
+  if line and not no_room({ craft_of(line) }) then list[#list + 1] = craft_of(line) end
+  list[#list + 1] = craft_of(FIRST_AID)
+  return list
 end
 
 -- All we hold: obs.items stops at 64 things, and a skinner with more never
@@ -204,15 +255,15 @@ end
 -- The nearest teacher of a craft, or seller of its tool, worth the walk: within
 -- reach, or with `far` as far as that where the way is open to us. Else nil, the
 -- nearest passed over { entry, distance }, and whether some titles are still to come.
-local function find(obs, craft, need, reach, far)
+local function find(obs, craft, need, reach, far, item)
   local best, least, passed, unknown
   local later = state().later
-  local rows = need == "learn" and wb.services(PROFESSION_TRAINER, 0, 60) or need == "tool" and wb.sellers(craft.tool, 6) or {}
+  local rows = need == "learn" and wb.services(PROFESSION_TRAINER, 0, 60) or need == "tool" and wb.sellers(item or craft.tool, 6) or {}
   for _, r in ipairs(rows) do
-    local c = craft.title and wb.creature and wb.creature(r.entry)
-    if craft.title and not c then unknown = true end
-    local right = need == "tool" or (craft.teachers and craft.teachers[wb.creature_name(r.entry) or ""]) or
-                  (c and string.find(c.subname or "", craft.title, 1, true))
+    local c = need == "learn" and wb.creature and wb.creature(r.entry)
+    if need == "learn" and not c then unknown = true end
+    -- A craft's own teacher, not a master of one branch of it ("Gnomish Engineering Trainer"), who takes no beginners.
+    local right = need == "tool" or c and (craft.exact and c.subname == craft.title or not craft.exact and string.find(c.subname or "", craft.title, 1, true))
     if right and r.x then
       local d = travel.distance(obs, { x = r.x, y = r.y })
       local place = { entry = r.entry, map = obs.map, x = r.x, y = r.y, z = r.z }
@@ -229,7 +280,48 @@ local function find(obs, craft, need, reach, far)
   return best, passed, unknown
 end
 
+-- What may be spent on lessons and goods of a craft: errands.lua's purse, less the repair.
+M.spare = nil                 -- function(obs) -> copper
+local function budget(obs) return (M.spare and M.spare(obs) or obs.money) - SPARE end
+
+-- All that a craft's teacher has for us now: the rank first, then the cheapest.
+local function lessons(obs, t, job, unit)
+  if not job.asked or obs.tick - job.asked > 60 then
+    job.asked, job.asks = obs.tick, (job.asks or 0) + 1
+    if job.asks > 3 then return put_off(obs, t, job.entry, 14400, "no lesson to be had") end
+    wb.trainer(unit.guid)
+    return true
+  end
+  local list = wb.trainer_spells()
+  if not list or list.npc ~= unit.guid or obs.tick - job.asked < 8 then return true end
+  job.took = job.took or {}
+  local best, rank
+  for _, s in ipairs(list.spells) do
+    local key = tostring(s.spell)
+    if s.state == "available" and not job.took[key] and s.cost <= budget(obs) then
+      local f = wb.spell(s.spell)
+      local step = false
+      for _, e in ipairs(f and f.effects or {}) do if e == STEP then step = true end end
+      if not best or step and not rank or step == rank and s.cost < best.cost then best, rank = s, step end
+    end
+  end
+  if best then
+    job.took[tostring(best.spell)], job.n, job.paid = true, (job.n or 0) + 1, (job.paid or 0) + best.cost
+    wb.log(string.format("learning %s for %d", best.name or best.spell, best.cost))
+    wb.learn(best.spell)
+    job.asked, job.asks = obs.tick - 56, 0                  -- one lesson may open the next: the list anew
+    return true
+  end
+  wb.log(string.format("trade: %d lessons of %s for %dc", job.n or 0, job.craft, job.paid or 0))
+  if has_line(job.line) then workshop.signed(obs, job.line) end
+  t.taught = type(t.taught) == "table" and t.taught or {}
+  t.taught[tostring(job.line)] = (workshop.skills()[job.line] or {}).value or 0
+  t.later[job.craft], t.job, t.quick = obs.tick + (job.n and 480 or 14400), nil, nil
+  return true
+end
+
 local function learn(obs, t, job, unit)
+  if job.lesson == "*" then return lessons(obs, t, job, unit) end
   local list = wb.trainer_spells()
   if not job.asked or obs.tick - job.asked > 60 then
     job.asked, job.asks = obs.tick, (job.asks or 0) + 1
@@ -247,6 +339,58 @@ local function learn(obs, t, job, unit)
     end
   end
   return true
+end
+
+-- Not before the armour our class wears from 40 on: 13 of the 75 residents who could had not learnt it, nine for want of
+-- money (Tirion, 27 Dec).
+local ARMOUR = { [1] = "Plate Mail", [2] = "Plate Mail", [3] = "Mail", [7] = "Mail" }
+function unarmoured(obs)
+  local name = obs.level >= 40 and ARMOUR[obs.class or 0]
+  return name and (wb.spell_count and wb.spell_count() or 0) > 0 and not known(name) or false
+end
+
+-- What our recipes go through is not sold on the way, while there is room.
+function keep_materials(obs, t)
+  local now = (obs.free_slots or 0) > 4 and workshop.materials(obs) or {}
+  for item in pairs(type(t.mats) == "table" and t.mats or {}) do if not now[item] then t.keep[item] = nil end end
+  for item in pairs(now) do t.keep[item] = true end
+  t.mats = now
+  for _, i in ipairs(obs.held or {}) do if M.tool(i.entry) and next(workshop.skills()) then t.keep[i.entry] = true end end
+end
+
+-- A craft for who has none and a place free.
+function take_craft(obs, t, reach)
+  if my_craft() or obs.level < 5 or type(memory.artisan) == "table" and memory.artisan.on then return end
+  if t.chose and obs.tick >= t.chose and obs.tick - t.chose < 4800 then return end
+  local list = {}
+  for line in pairs(workshop.CRAFTS) do if PRIMARY[line] and not no_room({ CRAFTS[1], craft_of(line) }) then list[#list + 1] = craft_of(line) end end
+  if #list == 0 then t.chose = obs.tick return end
+  local e = memory.errands or {}
+  if e.broken or e.ragged or unarmoured(obs) or budget(obs) < CHEAP then return end
+  local free, unsure = M.free and M.open and M.free(obs), false
+  table.sort(list, function(a, b) return a.line < b.line end)
+  local craft = workshop.choose(obs, list, function(c, far)
+    local f = c.tool and wb.item(c.tool)
+    if f and (f.buy_price or 0) > budget(obs) then return nil end
+    local place, _, unknown = find(obs, c, "learn", math.max(reach or 0, NEAR), free and far)
+    if unknown then unsure = true end
+    return place and travel.distance(obs, place)
+  end, known, FAR)
+  if unsure then return end                                 -- titles still to come: the choice waits for all of them
+  t.chose = obs.tick
+  if craft then take_up(craft.line) workshop.signed(obs, craft.line) end
+end
+
+-- What a vendor near by has and the next piece wants.
+function buy_goods(obs, t, reach)
+  if t.goods and obs.tick >= t.goods and obs.tick - t.goods < 240 or (obs.free_slots or 0) < 2 then return end
+  t.goods = obs.tick
+  local g = workshop.lacks(obs)
+  if not g or t.later["goods " .. g.item] and obs.tick < t.later["goods " .. g.item] then return end
+  local npc = find(obs, { spell = "goods" }, "tool", math.max(reach or 0, NEAR), nil, g.item)
+  if not npc then t.later["goods " .. g.item] = obs.tick + 2400 return end
+  t.job = { craft = "goods", need = "tool", item = g.item, count = g.count, entry = npc.entry, at = npc, since = obs.tick }
+  wb.log(string.format("trade: for %d %s to %s", g.count, wb.item_name and wb.item_name(g.item) or g.item, wb.creature_name(npc.entry) or npc.entry))
 end
 
 function M.step(obs, reach)
@@ -267,31 +411,45 @@ function M.step(obs, reach)
     end
     t.full = nil
   end
-  for _, craft in ipairs(crafts(obs, t)) do
-    local able = known(craft.spell) or has_line(craft.line)
+  if M.picks and not path then
+    workshop.sign(obs)
+    if t.making or not t.job then
+      t.making = workshop.step(obs) or nil
+      if t.making then return true end
+      if obs.tick % 40 == 0 then keep_materials(obs, t) end
+      if not t.job and obs.tick % 40 == 0 then take_craft(obs, t, reach) buy_goods(obs, t, reach) end
+    end
+  end
+  local list = crafts(obs, t)
+  if t.job and t.job.item then list = { { spell = t.job.craft, line = 0, level = 1, goods = true } } end
+  for _, craft in ipairs(list) do
+    local able = craft.goods or known(craft.spell) or has_line(craft.line)
     local tooled = not craft.tool or carries(obs, craft.tool)
+    -- A craft that teaches us nothing more: back to a teacher, once we have learnt something since he had no more for us.
+    local more = able and tooled and craft.lesson == "*" and workshop.idle(craft.line) and
+                 ((workshop.skills()[craft.line] or {}).value or 0) > ((type(t.taught) == "table" and t.taught[tostring(craft.line)]) or -1)
     if craft.tool then
       t.want[craft.line] = able and tooled or nil
       if able or craft ~= MINING then t.keep[craft.tool] = true end
     end
-    if t.job and t.job.craft == craft.spell and (not t.job.lesson or t.job.need == "learn" and able or t.job.need == "tool" and tooled) then t.job, t.quick = nil, nil end
+    if t.job and t.job.craft == craft.spell and (not t.job.lesson and not t.job.item or t.job.need == "learn" and able and t.job.lesson ~= "*" or t.job.need == "tool" and tooled and not t.job.item) then t.job, t.quick = nil, nil end
     local job = t.job
-    if not job and obs.tick % 40 == 0 and not (able and tooled) and obs.level >= craft.level then
+    if not job and obs.tick % 40 == 0 and (more or not (able and tooled)) and obs.level >= craft.level then
       local e = memory.errands or {}
-      local need = able and "tool" or "learn"
+      local need = able and not more and "tool" or "learn"
       local f = craft.tool and wb.item(craft.tool)
       local price = f and f.buy_price or (craft.tool and 100 or 0)
       local cost = (tooled and 0 or price) + (able and 0 or 10)
       -- Repairs and the lessons of our class come first.
-      local held = (e.broken or e.ragged) and "gear to mend" or obs.free_slots <= 0 and "no free bag slot" or
+      local held = craft.exact and unarmoured(obs) and "the armour of our class to learn" or (e.broken or e.ragged) and "gear to mend" or obs.free_slots <= 0 and "no free bag slot" or
                    obs.money < cost + SPARE + (cost > CHEAP and e.owed or 0) and "too little money"
       if held then
         if path then say_once(t, held, craft.spell .. " waits: " .. held) end
       elseif not (t.later[craft.spell] and obs.tick < t.later[craft.spell]) then
-        local far = path and need == "learn" and M.free and M.open and not (t.far_later and obs.tick < t.far_later) and M.free(obs) and FAR or nil
+        local far = (path or craft.exact and craft.line ~= FIRST_AID) and need == "learn" and M.free and M.open and not (t.far_later and obs.tick < t.far_later) and M.free(obs) and FAR or nil
         local npc, passed, unknown = find(obs, craft, need, math.max(reach or 0, NEAR), far)
         if npc then
-          job = { craft = craft.spell, lesson = craft.lesson, need = need, entry = npc.entry, at = npc, since = obs.tick, far = npc.far or nil }
+          job = { craft = craft.spell, lesson = craft.lesson, need = need, line = craft.line, entry = npc.entry, at = npc, since = obs.tick, far = npc.far or nil }
           t.job = job
           wb.log(string.format("trade: %s for %s at %s%s", need, craft.spell, wb.creature_name(npc.entry) or npc.entry,
                                npc.far and string.format(", %.0f yd", travel.distance(obs, npc)) or ""))
@@ -331,7 +489,17 @@ function M.step(obs, reach)
       local list = wb.vendor_items()
       if list and list.npc == unit.guid and not job.bought then
         for _, item in ipairs(list.items) do
-          if item.entry == craft.tool and (item.price or 0) <= obs.money then
+          if job.item == item.entry then
+            local stack = math.max(item.stack or 1, 1)
+            local lots = math.ceil(job.count / stack)
+            if (item.available or 0) > 0 and item.available < 1000 then lots = math.min(lots, item.available) end
+            if (item.price or 0) > 0 then lots = math.min(lots, math.floor(budget(obs) * SHARE / item.price)) end
+            if lots < 1 then return put_off(obs, t, "goods " .. job.item, 4800, "more than the purse bears") end
+            wb.log(string.format("trade: buying %d %s for %d", lots * stack, item.name or item.entry, lots * (item.price or 0)))
+            job.bought, t.later["goods " .. job.item] = obs.tick, obs.tick + 480
+            wb.buy(item.entry, lots)
+            return true
+          elseif not job.item and item.entry == craft.tool and (item.price or 0) <= obs.money then
             wb.log("buying the tool for " .. craft.spell .. " for " .. (item.price or 0))
             job.bought = obs.tick
             wb.buy(craft.tool, 1)
@@ -339,6 +507,7 @@ function M.step(obs, reach)
           end
         end
       end
+      if job.item and job.bought and obs.tick - job.bought > 12 then t.job = nil return false end
       if job.bought and obs.tick - job.bought > 40 then return put_off(obs, t, job.entry, 4800, "the tool did not come") end
       return true
     end

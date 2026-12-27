@@ -62,6 +62,7 @@ local side = {
 travel.tunnels = true                        -- Stormwind and Ironforge on foot: decide hands map 369 to travel.tunnel.
 include("ride").side = "alliance"            -- ride.route takes only our side's routes and "both"
 include("trades").mines = true             -- some of ours take up Mining (trades.lua)
+include("trades").picks, include("trades").markets = true, true      -- a craft for whoever has a place free, and the auction house (workshop.lua)
 include("errands").family = { "Elnbel", "Elndan", "Elnfay", "Elngor", "Elnhil", "Elnmir", "Elnnus", "Elnsyn", "Elntok", "Elnzin" }
 
 -- Teldrassil has no way off on foot: from there, no mainland town.
