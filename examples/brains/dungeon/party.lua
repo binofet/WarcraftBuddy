@@ -7828,10 +7828,12 @@ function lead(obs, foes)
     local waited = memory.shop.wait or 0
     memory.shop.wait = waited + 1
     local someone, gear, stocking = false, false, false
-    for _, h in pairs(memory.heard) do
-      if h.stocking and obs.time - h.time < 15 then stocking = true end
+    local whom = {}
+    for peer, h in pairs(memory.heard) do
+      if h.stocking and obs.time - h.time < 15 then stocking = true whom[#whom + 1] = peer .. " stocking up" end
       if h.needs and obs.time - h.time < 15 then
         someone = true
+        whom[#whom + 1] = peer .. ":" .. tostring(h.short or "?")
         if type(h.short) == "string" and string.find(h.short, "b", 1, true) then gear = true end
       end
     end
@@ -7853,6 +7855,14 @@ function lead(obs, foes)
         memory.tame_last = { x = memory.shop.x, y = memory.shop.y, map = obs.map, tick = obs.tick }   -- for keep_off, once the stop is off the list
         say(obs, "at the beasts: waiting for " .. tamer .. " to tame one, five minutes at most")
       end
+    end
+    -- Whom the stop waits for beyond its first fifteen seconds, said once: the two fives of level 66 stood
+    -- about three minutes at some 27 of their 190 stops, and the log did not say for what
+    -- (dg5a and dg5h, to 27 Dec 2026; Ourdan's five in Thrallmar, 05:50:28 to 05:53:29).
+    if hold and waited >= 60 and not tamer and #whom > 0 and not memory.shop.wait_said then
+      memory.shop.wait_said = true
+      table.sort(whom)
+      say(obs, "at the shop stop, still waiting for " .. table.concat(whom, " "))
     end
     if hold then return combat.upkeep(obs) end
     say(obs, type(tamer) == "string" and ("done waiting for " .. tamer .. "'s tame") or "done trading")
