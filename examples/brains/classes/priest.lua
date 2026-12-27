@@ -6,6 +6,7 @@ local M = {}
 
 M.ranged = true
 M.nuke = "Smite"
+M.HEALS = 0.65   -- the share of health under which a friend gets a heal (dungeon/hold.lua reads it too)
 
 local FLAGS = { "Warsong Flag", "Silverwing Flag", "Netherstorm Flag" }
 
@@ -117,7 +118,7 @@ function M.support(c)
   local rage = who ~= "self" and who.power_type == 1
   if foes > 0 and part < 0.95 and c.mana > 0.15 and not (pve and rage) and shield(c, who) then return true end
   local extra = c.favour(who)
-  if part < 0.65 + extra then
+  if part < M.HEALS + extra then
     -- Under creatures, Flash Heal for the dying only: it heals least for its
     -- mana. Under players, quick heals first, as before. (Until 26 Dec whoever
     -- no creature was on counted as under players: under Quagmirran's volleys

@@ -48,12 +48,14 @@ function M.others(foes, guid)
 end
 
 -- Whether a healer may hold one now: nobody it can reach is under the health at which
--- it heals (classes/priest.lua, 0.65). That the heals had nothing to do this moment does
+-- it heals, by its class file (`HEALS`; one that names none: nobody is hurt at all). That the heals had nothing to do this moment does
 -- not say so: between two presses they wait too. (Ragmir, the second gong of Razorfen
 -- Downs, 2026-12-26 23:13:26, recording dgh-rfd-pk1: the tank at 493 of 2,135, Inner Focus,
 -- and a fifth of a second later the Shackle spent it; the heal came a second too late.)
-local HEALS = 0.65
+local HEALER = { [2] = "paladin", [5] = "priest", [7] = "shaman", [11] = "druid" }
 function M.free(obs)
+  local ok, own = pcall(include, "classes/" .. (HEALER[obs.class] or "priest"))
+  local HEALS = ok and type(own) == "table" and own.HEALS or 1
   if (obs.health or 0) < HEALS * (obs.max_health or 0) then return false end
   for _, m in ipairs(obs.party or {}) do
     if m.in_view and not m.dead and (m.max_health or 0) > 0 and (m.health or 0) > 0 and m.health < HEALS * m.max_health and (m.distance or 99) <= 40 and
