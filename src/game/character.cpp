@@ -552,6 +552,14 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     case op::SMSG_LOGIN_VERIFY_WORLD: return on_login_verify(body);
     case op::SMSG_WARDEN_DATA: return on_warden(body);
     case op::SMSG_MESSAGECHAT: return on_chat(body);
+    case op::MSG_TALENT_WIPE_CONFIRM: {   // The trainer, asked to unlearn our talents: who u64, price u32. Yes is ours to say.
+      Reader r(body);
+      uint64_t who = r.u64();
+      uint32_t cost = r.u32();
+      if (!r.ok()) return;
+      wipe_guid_ = who; wipe_cost_ = cost; wipe_at_ = std::chrono::steady_clock::now();
+      return;
+    }
     case op::SMSG_AI_REACTION: {
       // Who u64, how u32: 0 alert (half noticed: it turns to us and looks), 2 hostile (it comes).
       Reader r(body);
@@ -1978,6 +1986,10 @@ bool parse_guid(std::string_view text, uint64_t* guid) {
 
 bool Character::set_brain(const std::string& spec, std::string* error) {
   talent_view_.free_points = [this] { return free_talent_points(); };
+  talent_view_.wipe_cost = [this]() -> int64_t {
+    if (!wipe_guid_ || std::chrono::steady_clock::now() - wipe_at_ > std::chrono::seconds(60)) return -1;
+    return wipe_cost_;
+  };
   talent_view_.rank = [this](const TalentInfo& t) { return talent_rank(t); };
   talent_view_.all = [this] { return spells_ ? spells_->talents(self_.cls) : std::vector<TalentInfo>{}; };
   book_view_.heard = [this](uint64_t since) {
@@ -2931,6 +2943,15 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       Writer w;
       w.u64(a.guid).u32(a.spell).u8(static_cast<uint8_t>(a.param));
       conn_->send(op::CMSG_LOOT_ROLL, w);
+      return 1;
+    }
+    case brain::kTalentWipe: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      if (!wipe_guid_ || std::chrono::steady_clock::now() - wipe_at_ > std::chrono::seconds(60)) return refused("no trainer has named a price");
+      Writer w;
+      w.u64(wipe_guid_);
+      conn_->send(op::MSG_TALENT_WIPE_CONFIRM, w);
+      wipe_guid_ = 0;
       return 1;
     }
     case brain::kSetPvp: {

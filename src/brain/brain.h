@@ -94,6 +94,9 @@ class Brain {
 // What a brain may reach besides the body it drives.
 struct TalentView {   // What the character holds of its class's talents; not in the observation.
   std::function<uint32_t()> free_points;
+  // The price in copper a trainer has just named for unlearning all talents (its gossip line, then
+  // MSG_TALENT_WIPE_CONFIRM), -1 when none was named in the last minute.
+  std::function<int64_t()> wipe_cost;
   std::function<uint8_t(const TalentInfo&)> rank;
   std::function<std::vector<TalentInfo>()> all;
 };

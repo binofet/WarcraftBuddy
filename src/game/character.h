@@ -241,6 +241,9 @@ class Character : public ActionSink {
   std::string trainer_text();
   std::string talents_text();
   uint32_t free_talent_points() const;
+  uint64_t wipe_guid_ = 0;      // The trainer that offered to unlearn our talents, its price, and when.
+  uint32_t wipe_cost_ = 0;
+  std::chrono::steady_clock::time_point wipe_at_{};
   uint8_t talent_rank(const TalentInfo& t) const;
   // Asks the server for the next rank of a talent. The server says nothing when it
   // refuses; the rank and the free points are where the outcome shows.
