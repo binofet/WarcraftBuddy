@@ -7,7 +7,8 @@
 -- the four, which creatures immune to it cast: learned from our own. One landed, by the server's
 -- word, and the same cast ran on: no interrupt at that spell again. Once is enough: of the
 -- 1,901 landed on casts of type 1 only those creatures' went on. One that missed says nothing (Arcanist
--- Doan, dg4a-smlib-pk1: both Counterspells missed). Kept over a restart, by the cast's spell id.
+-- Doan, dg4a-smlib-pk1: both Counterspells missed); one it was immune to does (Pandemonius's Void
+-- Blast and Dark Shell, 12 Counterspells), unless it wears an immunity just then. Kept over a restart, by the cast's spell id.
 -- A stun stops any of them; this is not for stuns.
 local M = {}
 
@@ -42,11 +43,20 @@ function M.watch(obs)
   if type(s) ~= "table" or type(s.at) ~= "number" or type(s.left) ~= "number" or type(s.spell) ~= "number" or obs.tick < s.at then memory.stopping = nil return end
   if obs.tick - s.at < 2 then return end   -- the stop, where it comes, comes with the launch: 95 of 100 in the same packet
   memory.stopping = nil
-  local landed = false
+  local landed, immune = false, false
   for _, p in ipairs(obs.presses or {}) do
-    if p.spell == s.by then landed = p.stage == "launched" and not p.miss break end
+    if p.spell == s.by then
+      landed, immune = p.stage == "launched" and not p.miss, p.stage == "launched" and p.miss == "immune"
+      break
+    end
   end
-  if not landed then return end
+  if immune then
+    for _, a in ipairs(wb.auras(s.guid) or {}) do
+      local f = wb.spell(a.spell)
+      for i = 1, 3 do if type(f) == "table" and type(f.auras) == "table" and (f.auras[i] == 39 or f.auras[i] == 40) then return end end
+    end
+  end
+  if not landed and not immune then return end
   for _, u in ipairs(obs.units) do
     -- The same cast, further on; one begun anew would have more left.
     if u.guid == s.guid and not u.dead and u.casting_spell == s.spell and (u.cast_remaining or 0) > 0 and u.cast_remaining < s.left then

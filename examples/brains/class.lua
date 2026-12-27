@@ -1111,6 +1111,21 @@ function c.dot(name, unit)
   return true
 end
 
+-- A creature immune to a school or to all (aura 39) for longer than its cast has left: an
+-- interrupt is lost on it. (Arcanist Doan casts Detonation, five seconds, inside Arcane Bubble,
+-- eight; Bolvar's and Varian's find.) Creatures only: wb.spell does not say which schools an aura is
+-- against, and a player under a Hand of Protection, blows only, can be stopped by a spell.
+local function safe(unit)
+  if unit.is_player then return false end
+  for _, a in ipairs(auras_of(unit.guid)) do
+    local f = fact(a.spell)
+    for i = 1, 3 do
+      if f and f.auras and f.auras[i] == 39 and (type(a.remaining) ~= "number" or a.remaining < 0 or a.remaining >= (unit.cast_remaining or 0)) then return true end
+    end
+  end
+  return false
+end
+
 -- Stops an enemy's cast with the first of the named spells that can. Each
 -- within its own reach: a cast that mends first, then one that burns our mana; with one in the fight there
 -- that mends its fellows, no other creature's (menders.lua: the button is
@@ -1126,7 +1141,7 @@ function c.interrupt(...)
       local most = 0
       for _, unit in ipairs(obs.units) do
         if unit.hostile and not unit.dead and unit.casting_spell and (unit.cast_remaining or 0) > 0.3 and unit.distance <= reach + (reach > 6 and girth_of(unit) or 0) and
-           stoppable.can(unit.casting_spell) then
+           stoppable.can(unit.casting_spell) and not safe(unit) then
           local what = menders.casting(unit)
           if what and (what > most or what == most and unit.distance < mending.distance) then mending, most = unit, what end
           if unit.is_player and (not player or unit.distance < player.distance) then player = unit end
