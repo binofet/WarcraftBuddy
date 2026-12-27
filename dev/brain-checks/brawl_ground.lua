@@ -62,17 +62,19 @@ memory = { genes = { courage = 0.7 } } local shy = M.place(obs(), { till = 2000 
 expect(bold < shy, "a bold heir before a shy one", bold .. " " .. shy)
 
 -- On the way, there, and whom it fights.
+local hits = {}
+wb.blows = function() return hits end
+local function hit(by) hits = by and { { by = by, to = "0000000000000abc", kind = "melee", landed = true, amount = 5, age = 0 } } or {} end
 local function foe(g, t) local u = { guid = g, is_player = true, hostile = true, health = 90, level = 31, x = 10, y = 0, distance = 10 } for k, v in pairs(t or {}) do u[k] = v end return u end
 M = fresh() M.input(CALL) M.step(obs())
 expect(moved and math.sqrt(moved.x ^ 2 + moved.y ^ 2) <= 25, "it walks to its own spot on the ground")
 M.step(obs({ units = { foe("a") } }))
 expect(not fought, "on the way it begins nothing")
 M.step(obs({ in_combat = true, units = { foe("a", { targeting_me = true, x = 890, level = 60 }) } }))
-expect(fought == "a", "on the way it answers whoever is on it")
+expect(not fought, "on the way one that only has it selected is no attacker")
+hit("a") M.step(obs({ in_combat = true, units = { foe("a", { targeting_me = true, target = "0000000000000abc", x = 890, level = 60 }) } })) hit()
+expect(fought == "a", "on the way it answers whoever strikes it")
 fought = nil
-local hits = {}
-wb.blows = function() return hits end
-local function hit(by) hits = by and { { by = by, to = "0000000000000abc", kind = "melee", landed = true, amount = 5, age = 0 } } or {} end
 local at = { x = 5, y = 0 }
 local function there(t) t.x, t.y = 5, 0 return M.step(obs(t)) end
 there({}) expect(memory.brawl_ground.arrived, "it is there")
@@ -81,7 +83,8 @@ expect(not fought, "not outside the ground, not four levels off either way, not 
 there({ units = { foe("b", { distance = 20 }), foe("a") } })
 expect(fought == "a" and shows[1] == "brawl", "the nearest is fought, and the camera is told", fought)
 fought = nil there({ health = 30, units = { foe("a") } }) expect(not fought, "low: none begun")
-there({ in_combat = true, health = 30, units = { foe("a", { targeting_me = true }) } }) expect(fought == "a", "low and struck: answered")
+hit("a") there({ in_combat = true, health = 30, units = { foe("a", { targeting_me = true, target = "0000000000000abc" }) } }) hit() expect(fought == "a", "low and struck: answered")
+memory.brawl_ground.struck = nil           -- its blow is long past
 there({ in_combat = true, units = { foe("a", { distance = 1 }), foe("bear", { is_player = false, targeting_me = true }) } }) expect(fought == "bear", "a beast on us is answered")
 fought = nil there({ in_combat = true, units = { foe("small", { level = 24, distance = 3, targeting_me = true, target = "0000000000000abc" }), foe("a", { distance = 20 }) } })
 expect(fought == "a", "one far below that only has us selected is left alone", fought)
@@ -103,8 +106,8 @@ fought = nil there({ units = { foe("a") } }) expect(fought == "a", "and on with 
 
 -- The end.
 expect(M.step(obs({ time = 2001, ghost = true, corpse = { same_map = true, distance = 300, x = 5, y = 0, z = 0 } })) == true, "over, a ghost: not given back yet")
-fought = nil
-expect(there({ time = 2002, in_combat = true, units = { foe("a", { targeting_me = true }) } }) == true and fought == "a", "over, in a fight: fought out")
+fought = nil hit("a")
+expect(there({ time = 2002, in_combat = true, units = { foe("a", { targeting_me = true, target = "0000000000000abc" }) } }) == true and fought == "a", "over, in a fight: fought out")
 fought = nil
 expect(there({ time = 2003, units = { foe("a") } }) == false and not fought and memory.brawl_ground == nil, "over: home, none begun")
 expect(shows[#shows] == "none" and string.find(lines[#lines], "home, it is over, 1 deaths", 1, true), "the camera is let go and one line says it", lines[#lines])
@@ -164,6 +167,8 @@ local up_, con = said("steps up to confess"), said("service: confesses")
 expect(#up_ == 4 and #con == 4, "four confess, one at a time", #up_ .. " " .. #con)
 local once_, two = {}, 0 for i, x in ipairs(con) do if once_[x.who] then two = two + 1 end once_[x.who] = true if x.t - up_[i].t < 20 then two = two + 1 end end
 expect(two == 0, "nobody twice, and there is time to write the words")
+local wrote = 0 for _, n in pairs(board) do if type(n.says) == "table" and type(n.says.what) == "string" and n.says.at >= 1300 and n.says.at < 2081 then wrote = wrote + 1 end end
+expect(wrote == 6, "the board says it too: two priests and four who confessed", wrote)
 expect(#said("service: amen") == 2, "both priests say amen")
 expect(strikes == 0, "not one blow before the last amen", strikes)
 expect(begun and begun >= 2080 and begun < 2083, "the brawl begins with it", begun)

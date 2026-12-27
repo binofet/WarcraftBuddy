@@ -20,6 +20,8 @@
 --   "service: steps up to confess <k>, <side>"          walks to the front; the words can be written meanwhile
 --   "service: confesses <k>, <side>"                    stands there: now they are said
 --   "service: amen, <side>"                             both priests, the last words before the truce ends
+-- The same stands on the board "service", one small file for each who comes (wb.post): side, here, priest, and
+-- says = { what = "sermon" | "steps up" | "confesses" | "amen", n, at = unix seconds }.
 -- The other side does not understand what is said (each speaks its own tongue, as the game has it), so there are two priests,
 -- who take turns, and each side has its own words. Emotes are read by both.
 --
@@ -143,8 +145,8 @@ local function flock(obs, m)
 end
 local function note(obs, m, gone)
   if not m.amen then return end
-  wb.post(BOARD, { till = m.till, side = side(obs), place = m.place or 1, class = obs.class, guid = obs.guid, here = m.arrived or false, seat = m.seat,
-                   priest = m.priest or false, confessed = m.confessed or false, gone = gone or false })
+  wb.post(BOARD, { till = m.till, from = m.from, amen = m.amen, name = wb.name, side = side(obs), place = m.place or 1, class = obs.class, guid = obs.guid, here = m.arrived or false, seat = m.seat,
+                   priest = m.priest or false, confessed = m.confessed or false, says = m.says, gone = gone or false })
 end
 
 -- Which way the church lies does not matter to the policy: the priests stand at the middle's far side from where we sit,
@@ -167,6 +169,12 @@ local function first(list, who, fit)
     if n.side == who and n.here and fit(n) and (not best or n.place < best.place or n.place == best.place and n.who < best.who) then best = n end
   end
   return best
+end
+-- Who speaks now, and what about: in the log, and on the board for a program that would rather read there.
+local function speaks(obs, m, what, n, text)
+  m.says = { what = what, n = n, at = obs.time }
+  wb.log("service: " .. text)
+  note(obs, m)
 end
 local function me(n) return n ~= nil and n.who == string.lower(wb.name or "") end
 
@@ -231,8 +239,8 @@ local function worship(obs, m)
     if not go(obs, m, front(m, mine == "alliance" and -2 or 2, 8), 1.5) then return true end
     if once(m, "p" .. part) then
       look(obs, front(m, 0, 0))
-      if kind == "sermon" and turn == mine then wb.log(string.format("service: sermon %d of %d, %s", nth, SERMONS, mine))
-      elseif kind == "amen" then wb.log("service: amen, " .. mine) wb.emote("pray")
+      if kind == "sermon" and turn == mine then speaks(obs, m, "sermon", nth, string.format("sermon %d of %d, %s", nth, SERMONS, mine))
+      elseif kind == "amen" then speaks(obs, m, "amen", nth, "amen, " .. mine) wb.emote("pray")
       elseif kind == "prayer" then wb.emote("pray") end
     end
     return true
@@ -245,13 +253,12 @@ local function worship(obs, m)
       local called = first(list, mine, function(n) return not n.confessed and not n.priest and not (priest and n.who == priest.who) end)
       if me(called) and not m.confessed and into < 0.5 then
         m.stepped, m.confessed = part, part
-        wb.log(string.format("service: steps up to confess %d, %s", nth, mine))
-        note(obs, m)
+        speaks(obs, m, "steps up", nth, string.format("steps up to confess %d, %s", nth, mine))
       end
     end
     if m.stepped == part then
       if go(obs, m, front(m, 0, 5), 1.5) and once(m, "kneels" .. part) then look(obs, front(m, 0, 8)) wb.emote("kneel") end
-      if into >= 0.4 and m.said ~= part then m.said = part wb.log(string.format("service: confesses %d, %s", nth, mine)) end
+      if into >= 0.4 and m.said ~= part then m.said = part speaks(obs, m, "confesses", nth, string.format("confesses %d, %s", nth, mine)) end
       return true
     end
   end
@@ -308,8 +315,8 @@ end
 -- 30s alone, not only they it), the nearest first. Not begun while we are low. One that is on us is always answered,
 -- wherever it stands and whatever its level, and so is a beast.
 -- While the truce lasts nobody is begun, and one of the congregation is not struck back at either; a stranger or a beast is.
--- To have us selected is no attack by one far below us, nor by anybody while the truce lasts: those must truly have struck
--- us (struck.lua, as pvp.lua asks it). A newcomer of 24 may only have looked at us while we fought another (Rexxar, 27 Dec).
+-- To have us selected is no attack, whoever it is: it must truly have struck us (struck.lua, as pvp.lua asks it). A
+-- newcomer of 24 may only have looked at us while we fought another (Rexxar and Thrall, 27 Dec).
 local function strikers(obs, m)
   local k = type(m.struck) == "table" and m.struck or { on = {}, left = {}, hp = {} }
   m.struck = k
@@ -328,8 +335,7 @@ local function foe(obs, m)
   local low = pvp.low(obs)
   for _, u in ipairs(obs.units or {}) do
     if u.hostile and not u.dead and (u.health or 0) > (u.is_player and 1 or 0) and u.x and not flock_of[u.guid] and not class.avoided(obs, u.guid) then
-      local ours = not u.is_player or struck[u.guid] or not truce and u.level > obs.level - pvp.OVER
-      if ours and u.targeting_me and obs.in_combat then
+      if obs.in_combat and (u.is_player and struck[u.guid] or not u.is_player and u.targeting_me) then
         if m.vain == u.guid then vain = u
         elseif not on or (u.is_player and not on.is_player) or (u.is_player == on.is_player and u.distance < on.distance) then on = u end
       elseif u.is_player and not truce and not low and m.arrived and flat(u, m) <= m.r and math.abs(u.level - obs.level) < pvp.OVER then
