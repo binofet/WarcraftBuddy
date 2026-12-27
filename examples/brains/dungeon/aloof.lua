@@ -78,13 +78,16 @@ function M.learn(obs, foes, say)
   end
 end
 
--- How far we keep off this kind: its row's yards, else what we learned; or nil.
+-- How far we keep off this kind: its row's yards, or nil. What is learned is noted and
+-- told, and moves nobody: walking out has its price. (Nexus-Prince Shaffar, the Mana-Tombs,
+-- 2026-12-27 04:52:14, dg5a-tombs-pk4: Frost Nova learned, 720 a hit every 22 seconds; he
+-- moves about, and in the first 24 seconds the warlock walked 6.0 of them, against 0.2 and
+-- 0.8 in the two tries before, the healer 6.2 against 0 and 1.5. The five did 12,138
+-- damage in the first 15 seconds against 20,812 and 23,054.) Whom it pays to stand off from
+-- is seen in a recording, and he gets a row.
 local function yards(here, entry)
   local rows = type(here) == "table" and here.keep_off
-  if type(rows) == "table" and type(rows[entry]) == "number" then return rows[entry] end
-  local k = memory.all_round
-  local n = type(k) == "table" and type(k.of) == "table" and entry and k.of[entry]
-  return type(n) == "number" and n or nil
+  return type(rows) == "table" and type(rows[entry]) == "number" and rows[entry] or nil
 end
 
 -- The one to keep off, and how far, among those in the fight; or nil. Of
