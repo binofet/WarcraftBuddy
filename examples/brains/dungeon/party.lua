@@ -1069,6 +1069,11 @@ local function stone_home(obs)
     local hm, hx, hy = wb.home()
     if type(hm) == "number" and type(hx) == "number" and type(hy) == "number" and
        not (hm == obs.map and (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 < 200 * 200) then
+      if include("homes").by_door(obs, m, data.instances) then   -- our own feet, not a placement: the stone from here
+        m.map, m.x, m.y = obs.map, obs.x, obs.y
+        memory.waited = obs.tick
+        return true
+      end
       if obs.casting_spell == 8690 and rawget(wb, "cancel") then wb.cancel(8690) end
       say(obs, "placed elsewhere with the hearthstone under way: the stone is off")
     else
