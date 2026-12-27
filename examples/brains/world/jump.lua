@@ -3,7 +3,7 @@
 -- stands there, 13,000 yd off on foot; nothing of ours ever cast it (26 Dec).
 --   serves(obs, place)    -> the spell, when one we can cast now brings us nearer; nil
 --   to(obs, place)        -> "going" while it is cast, nil when it is not the way (travel.to asks first)
---   back(obs, place)      -> true when no way leads on from where it set us down, and the hearthstone has begun
+--   back(obs, place)      -> true when no way leads on from where it set us down: a druid out of Moonglade by the ride (below), else the hearthstone has begun
 -- Only for one who travels alone: a mage does not leave its four on the road to a dungeon. M.alone(obs) says who that
 -- is, and only life.lua sets it; dungeon parties and artisans come by travel.lua too, and for them there is no spell.
 -- Within one map: whoever goes to another continent asks ride.lua.
@@ -20,6 +20,88 @@ local function store()
   return memory.jump
 end
 local function flat(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
+
+-- Out of Moonglade: one of each side in Nighthaven flies its druids home for a word ("I'd like to fly to ..."), no
+-- fare and no quest asked (published script, menus and spawns). It keeps the hearthstone. `lands`: the flight master at
+-- the far end. By the spell that set us down.
+local RIDES = { [18960] = {
+  alliance = { entry = 11800, name = "Silva Fil'naveth", x = 7795.4, y = -2400.3, z = 489.5, to = "Rut'theran Village", lands = { x = 8640.6, y = 841.1 } },
+  horde = { entry = 11798, name = "Bunthen Plainswind", x = 7785.5, y = -2403.5, z = 489.6, to = "Thunder Bluff", lands = { x = -1196.8, y = 26.1 } } } }
+local ANSWER, TRIES = 12, 3  -- ticks for an answer, and how often we ask: as dungeon/party.lua's talk
+local NEVER_UP = 80          -- ticks to be off the ground: as travel.lua's flights
+local asking = false         -- our own walk to them goes by travel.to, which asks us first
+
+local function side_ride(obs, spell)
+  local r = obs.class == 11 and RIDES[spell]
+  return r and r[M.travel.side(obs)] or nil
+end
+local function anew()
+  memory.travel = type(memory.travel) == "table" and memory.travel or {}
+  memory.travel.x = nil                      -- the walk is planned anew from here, as after a flight
+  M.travel.afresh()
+end
+
+-- One tick of it: true while it lasts.
+local function ride_step(obs, s, r, b)
+  local function fail(why)
+    s.ride, s.no_ride = nil, obs.tick + REST
+    wb.log("the ride to " .. b.to .. ": " .. why .. ", ten minutes without")
+    if not M.travel.home(obs, "no ride out of Moonglade") then return false end      -- cooling: the landing is kept, and back() asks again
+    s.landed = nil
+    return true
+  end
+  if type(r.said) == "number" then
+    if flat(obs.x, obs.y, b.lands.x, b.lands.y) < flat(obs.x, obs.y, b.x, b.y) then
+      s.ride, s.landed = nil, nil
+      wb.log(string.format("the ride to %s: there, at %.0f %.0f", b.to, obs.x, obs.y))
+      anew()
+      return false
+    end
+    if obs.tick - r.said < NEVER_UP then return true end
+    return fail("we never left the ground")
+  end
+  local npc
+  for _, u in ipairs(obs.units or {}) do if u.entry == b.entry and not u.dead then npc = u end end
+  if not npc or (npc.distance or 99) > 5 then
+    asking = true
+    local ok, how = pcall(M.travel.to, obs, npc and { map = 1, x = npc.x, y = npc.y, z = npc.z } or { map = 1, x = b.x, y = b.y, z = b.z }, 4)
+    asking = false
+    if not ok then error(how, 0) end
+    if how == "going" then return true end
+    if not npc or how ~= "there" then return fail(how == "there" and "nobody there" or "no way to " .. b.name) end
+  end
+  if obs.moving then wb.stop() return true end
+  if type(r.at) == "number" and obs.tick - r.at < ANSWER then
+    local d = wb.dialog and wb.dialog()
+    for _, o in ipairs(d and d.npc == npc.guid and not d.closed and d.options or {}) do
+      if not o.coded and string.find(string.lower(o.text or ""), "fly to", 1, true) then
+        wb.gossip_select(npc.guid, o.index)
+        r.said = obs.tick
+        wb.log(string.format("said to %s: %s", b.name, o.text))
+        return true
+      end
+    end
+    return true
+  end
+  r.n = (tonumber(r.n) or 0) + 1
+  if r.n > TRIES then return fail("no such word from " .. b.name) end
+  r.at = obs.tick
+  if not M.travel.afoot(obs) then wb.quest_hello(npc.guid) end
+  return true
+end
+local function riding(obs)
+  local s = store()
+  local r = type(s.ride) == "table" and s.ride or nil
+  if not r or asking then return false end
+  local b = side_ride(obs, r.spell)
+  if not b or obs.map ~= 1 or obs.dead or obs.ghost or M.alone and not M.alone(obs) then s.ride = nil return false end
+  if obs.in_combat then return false end
+  if r.tick ~= obs.tick then
+    r.tick = obs.tick
+    r.held = ride_step(obs, s, r, b) and true or false
+  end
+  return r.held
+end
 
 -- What we know of them: read again when the spellbook has changed. Most know none, and that is the end of it.
 local mine, book
@@ -64,7 +146,7 @@ end
 
 function M.serves(obs, place)
   local list = known()
-  if #list == 0 or not (M.alone and M.alone(obs)) or obs.in_combat or obs.dead or obs.ghost or place.map and place.map ~= obs.map then return nil end
+  if asking or #list == 0 or not (M.alone and M.alone(obs)) or obs.in_combat or obs.dead or obs.ghost or place.map and place.map ~= obs.map then return nil end
   local s, best, least = store(), nil, flat(obs.x, obs.y, place.x, place.y)
   for _, id in ipairs(list) do
     local t = TELEPORTS[id]
@@ -84,25 +166,25 @@ function M.serves(obs, place)
 end
 
 -- Cast and not yet done with (travel.homing holds everybody still for it, as for the hearthstone).
-function M.busy() return type(store().cast) == "table" end
+function M.busy() return not asking and (type(store().cast) == "table" or type(store().ride) == "table") end
 function M.casting(obs)
+  if riding(obs) then return true end
   local c = store().cast
   if type(c) == "table" and c.map == obs.map and obs.casting_spell == c.spell then c.at = obs.tick end      -- (life.lua ends its tick on this: M.to is not asked meanwhile)
   return type(c) == "table" and c.map == obs.map and obs.tick >= c.at and not obs.in_combat and (obs.casting_spell == c.spell or obs.tick - c.at < 8)
 end
 
 function M.to(obs, place)
+  if riding(obs) then return "going" end
   local s = store()
   local c = type(s.cast) == "table" and s.cast or nil
   if c then
     if c.map ~= obs.map or obs.tick < c.at or obs.dead or obs.ghost then s.cast = nil return nil end
     local t = TELEPORTS[c.spell]
     if t and flat(obs.x, obs.y, t.x, t.y) < flat(obs.x, obs.y, c.x, c.y) then
-      s.cast, s.landed = nil, { map = t.map, x = t.x, y = t.y, to = c.to }
+      s.cast, s.landed = nil, { map = t.map, x = t.x, y = t.y, to = c.to, spell = c.spell }
       wb.log(t.name .. ": there")
-      memory.travel = type(memory.travel) == "table" and memory.travel or {}
-      memory.travel.x = nil                    -- the walk is planned anew from here, as after a flight
-      M.travel.afresh()
+      anew()
       return nil
     end
     if obs.casting_spell == c.spell then c.at = obs.tick return "going" end
@@ -128,12 +210,16 @@ end
 function M.back(obs, place)
   local s = store()
   local l = type(s.landed) == "table" and s.landed or nil
-  if not l then return false end
+  if not l or asking then return false end
   if l.to ~= key_of(place) and flat(obs.x, obs.y, place.x, place.y) <= M.travel.FLY_OVER then return false end      -- a trader round the corner is no reason to leave
   local map, x, y = wb.home and wb.home()
   if l.map ~= obs.map or map == obs.map and x and flat(x, y, obs.x, obs.y) <= flat(l.x, l.y, obs.x, obs.y) then s.landed = nil return false end
-  if not M.travel.home(obs, "no way on from where the teleport set us down") then return false end
-  s.landed = nil
+  local b = side_ride(obs, l.spell)
+  if b and not obs.in_combat and not (type(s.no_ride) == "number" and obs.tick < s.no_ride and s.no_ride - obs.tick <= REST) then
+    s.ride = { spell = l.spell }
+    wb.log(string.format("no way on from where the teleport set us down: to %s, who flies us to %s", b.name, b.to))
+  elseif M.travel.home(obs, "no way on from where the teleport set us down") then s.landed = nil
+  else return false end
   judged(obs)[key_of(place)] = false
   return true
 end
