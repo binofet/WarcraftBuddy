@@ -2910,7 +2910,7 @@ function M.decide(obs, side)
   if company.look(obs) then return end           -- a dungeon run began: nothing of ours any more (chance.lua)
   band.step(obs)
   witness(obs)
-  local doing = live(obs, side)
+  local doing = quest.surface(obs) and "quest" or live(obs, side)      -- (up for air: before a fight, too)
   local n = memory.stats
   n.ticks = n.ticks + 1
   if wb.xp then                                  -- Experience gained so far, over the levels.

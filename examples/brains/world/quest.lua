@@ -733,6 +733,27 @@ M.board_has = board_has   -- for dev/brain-checks/board.lua
 
 M.talk_to = function(obs, unit) return talk_to(obs, unit) end   -- for class_trip.lua
 
+local sunk
+local function sunken()
+  if not sunk then
+    local ok, found = pcall(include, "sunken")
+    sunk = ok and type(found) == "table" and found or include("world/sunken")
+  end
+  return sunk
+end
+-- From life.lua, before all else of the living: true while on the way up from such a dive.
+function M.surface(obs)
+  local d = store().sunk
+  if d == nil then return false end
+  local wanted, refused = false, type(d) == "table" and (store().no_take or {})[d.guid]
+  if type(d) == "table" and not (refused and obs.tick < refused) then
+    for _, object in ipairs(obs.objects) do
+      if object.guid == d.guid and board_has(obs, object.entry) == "reward" then wanted = true end
+    end
+  end
+  return sunken().up(obs, wanted)
+end
+
 local function talk(obs)
   local q = store()
   local best
@@ -746,7 +767,17 @@ local function talk(obs)
         -- The client's distance to a thing leaves its height out: 248 was pressed 3,709 times, most of them 20 yd under
         -- it, and the server, which measures in space, never answered (26 Dec).
         local up = object.z and obs.z and object.z - obs.z or 0
-        best = { guid = object.guid, distance = math.sqrt(object.distance ^ 2 + up ^ 2), quest = what, takes = takes, object = true, name = object.name } break
+        -- Under water: down to it once we are over it (sunken.lua); till then the walk goes on.
+        local deep = what == "reward" and up < 0 and sunken().depth(object)
+        local how = deep and sunken().down(obs, object)
+        if how == "going" then return true end
+        if how == "no" then
+          q.no_take = q.no_take or {}
+          q.no_take[object.guid] = obs.tick + 4800
+        end
+        if not deep or how == "there" then
+          best = { guid = object.guid, distance = math.sqrt(object.distance ^ 2 + up ^ 2), quest = what, takes = takes, object = true, name = object.name } break
+        end
       end
     end
   end
@@ -2006,7 +2037,10 @@ local function round(obs, go)
   -- taken after the arrival, 26 Dec, three in four were within 25 s): given up
   -- for an hour, and from the second time on for good: only in passing then
   -- (talk). 310's barrel in Kharanos stands there only while its guard is away:
-  -- walked to in vain 2,262 times and never once taken.
+  -- walked to in vain 2,262 times and never once taken. Of 4,797 trips after two
+  -- in vain 135 were paid (one in ten of the second trips), so a hand-in costs 35
+  -- trips of ten minutes: more than any quest pays. Without the 65 quests nobody
+  -- was ever paid for on a trip, one in 14.
   if trip and trip.at_hub and obs.tick - trip.at_hub > 120 then
     q.trip_off = q.trip_off or {}
     q.trip_none = type(q.trip_none) == "table" and q.trip_none or {}
