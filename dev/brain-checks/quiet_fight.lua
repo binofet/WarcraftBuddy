@@ -101,6 +101,15 @@ start()
 memory.trail = {}
 r = run(160, { -140, -138 }, 90)
 expect(r.near > -160, "two by it and no place: to it", r.near .. " " .. r.log)
+-- 4b. The same, "moving" and never nearer: on one spot, or to and fro on it. The
+-- wait for one that comes to us (wake.lua) does not hold us then. (The
+-- Deadmines, 2026-12-26 20:06 to 20:36, "to it" said 113 times.)
+for what, by in pairs({ ["on one spot"] = 0, ["to and fro on it"] = 0.4 }) do
+  start()
+  memory.trail = {}
+  r = run(200, { -140, -138 }, 90, function(t, f) f.moving = true f.x = f.x + (t % 2) * by end)
+  expect(r.near > -160, "two by it, moving " .. what .. ": to it", r.near .. " " .. r.log)
+end
 -- 5. While blows fall, or they come, the plan stands.
 start()
 r = run(100, { -140, -138, -130 }, 90, function(t, f) f.health = 900 - t end)

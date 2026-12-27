@@ -4589,7 +4589,7 @@ function lead_fight(obs, foes)
     if place then
       memory.anchor, memory.plan, memory.walk_on, memory.changed = place, "far", nil, true
       leash.placed = true
-    elseif to_them then leash.ticks = math.max(leash.ticks, 200) end   -- three by it after all, seen on the way: back, once
+    elseif to_them then leash.ticks, leash.to_them = math.max(leash.ticks, 200), true end   -- three by it after all, seen on the way: back, once
   end
   if leash.ticks < (risky > 2 and 720 or 200) then
     if #come > 0 then foes = come
@@ -4729,7 +4729,7 @@ function lead_fight(obs, foes)
       say(obs, string.format("%s stands by others not in the fight, %.0f yards off: what is at hand first", left.name or "?", left.distance or 0))
     end
     taunt_back(obs, foes, sleeper)
-  elseif not him and not party.raid and include("wake").await(obs, at_hand, say) then
+  elseif not him and not party.raid and not leash.to_them and include("wake").await(obs, at_hand, say) then   -- nor once quiet.lua sends us to it
     taunt_back(obs, foes, sleeper)
     if obs.moving then wb.stop() end
     return

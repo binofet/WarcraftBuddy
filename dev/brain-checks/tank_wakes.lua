@@ -118,6 +118,13 @@ scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 18, 0) })
 expect(on == LOCK, "coming, and we stand in their notice already: met as before", on)
 scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { awaited = "x" })
 expect(on == nil, "what is waited for, of another shape: no error", on)
+-- "Moving", and on the same spot at every look (the Deadmines, 2026-12-26 20:06 to 20:36).
+scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { awaited = { fight = 9980, at = { [LOCK] = 9998 }, was = { [LOCK] = { 14, 0 } } } })
+expect(on == LOCK, "moving by the client's word, on one spot for two seconds: gone to", on)
+scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { awaited = { fight = 9980, at = { [LOCK] = 9998 }, was = { [LOCK] = { 16, 0 } } } })
+expect(on == nil, "two yards nearer than at the last look: waited for", on)
+scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { awaited = { fight = 9980, at = {}, was = { [LOCK] = "x" } } })
+expect(on == nil, "where it was, of another shape: no error", on)
 -- The way back has no loops: rested and to and fro on one spot, 25 yards back is 25 yards off.
 do
   local field = include("field")
