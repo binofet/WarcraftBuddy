@@ -916,7 +916,10 @@ local function purse(obs, m)
     local rides = M.put_by(obs)
     -- A warlock's or paladin's mount is a class lesson: once a trainer has named
     -- it, it is in m.owed already, and counts once (Muradin).
-    if m.owed and (obs.class == 2 or obs.class == 9) and lacking(obs, m) then rides = math.max(rides - m.owed, 0) end
+    -- (What is owed may be another lesson, plate for one: that is no part of the ride's money.)
+    local ride = obs.class == 2 and "Summon Warhorse" or obs.class == 9 and "Summon Felsteed"
+    local named = ride and type(m.prices) == "table" and m.prices[ride]
+    if m.owed and ride and (not named or named == m.owed) and lacking(obs, m) then rides = math.max(rides - m.owed, 0) end
     put_by = put_by + rides
   end
   return math.max(obs.money - put_by, 0)
@@ -1218,29 +1221,34 @@ local TRIP_FAR, TRIP_LONG, TRIP_AGAIN = 6000, 9600, 14400
 -- their purses about 9 s). The value is the order bought in; "shared" ones
 -- keep no floor back.
 local ROLE = {
-  [1] = { ["Defensive Stance"] = 3, ["Berserker Stance"] = 3, ["Taunt"] = 3 },
+  -- The armor of level 40, plate and mail: 62 of the 74 residents of 40 and over who may wear it were
+  -- without, 34 of them with the money (Tirion, 26 Dec). On no list and neither heal nor guard, it came
+  -- after every other lesson, kept back five times as much, and was no reason to set out.
+  [1] = { ["Defensive Stance"] = 3, ["Berserker Stance"] = 3, ["Taunt"] = 3, ["Plate Mail"] = 3 },
+  [3] = { ["Mail"] = 3 },
   [8] = { ["Conjure Water"] = 1, ["Conjure Food"] = 2 },
   -- To raise the dead, worth a trip of its own: 55 of 139 druids from level 14 on, 21 of 143
   -- priests and 12 of 142 shamans were without, most with money for it, and waited for a visit
   -- that is due after four levels (26 Dec). A paladin's comes of a quest, not of a trainer.
   [5] = { ["Resurrection"] = 2 },
-  [7] = { ["Ancestral Spirit"] = 2 },
+  [7] = { ["Ancestral Spirit"] = 2, ["Mail"] = 3 },
   [11] = { ["Dire Bear Form"] = 3, ["Revive"] = 2 },
   -- A mount of their own, and Riding with it (1 g; 35 s): after every other lesson.
   [9] = { ["Summon Felsteed"] = 1e6 },
-  [2] = { ["Summon Warhorse"] = 1e6 },
+  [2] = { ["Summon Warhorse"] = 1e6, ["Plate Mail"] = 3 },
 }
 -- What the lesson is called in the book once learned, when not by its own name.
 local TEACHES = { ["Summon Felsteed"] = "Felsteed", ["Summon Warhorse"] = "Warhorse" }
 local FIRST_PRICE = { ["Summon Felsteed"] = 10000, ["Summon Warhorse"] = 3500,
                       ["Resurrection"] = 300, ["Ancestral Spirit"] = 800, ["Revive"] = 800 }      -- (published trainer lists)
+local ARMOR_PRICE = { [1] = 22000, [2] = 20000, [3] = 18000, [7] = 12000 }      -- Plate Mail and Mail, by class (the same lists)
 local SHARED = { ["Conjure Water"] = true, ["Conjure Food"] = true, ["Resurrection"] = true, ["Ancestral Spirit"] = true, ["Revive"] = true }
 -- The level each is first taught at, and its price where no trainer has said
 -- it yet: level^2 x 10, about what trainers ask (Tardan, 37: 16,000 c a lesson).
 local ROLE_LEVEL = { ["Defensive Stance"] = 10, ["Taunt"] = 10, ["Berserker Stance"] = 30,
                      ["Dire Bear Form"] = 40, ["Conjure Water"] = 4, ["Conjure Food"] = 6,
                      ["Summon Felsteed"] = 20, ["Summon Warhorse"] = 20,
-                     ["Resurrection"] = 10, ["Ancestral Spirit"] = 12, ["Revive"] = 12 }
+                     ["Resurrection"] = 10, ["Ancestral Spirit"] = 12, ["Revive"] = 12, ["Plate Mail"] = 40, ["Mail"] = 40 }
 -- The cheapest role lesson we lack and may learn at our level: its name and
 -- what the purse must hold for it (its price, and the floor kept back).
 lacking = function(obs, m)
@@ -1248,8 +1256,10 @@ lacking = function(obs, m)
   for name in pairs(ROLE[obs.class] or {}) do
     local at = ROLE_LEVEL[name] or 1
     local untaught = type(m.untaught) == "table" and m.untaught[name]
-    if obs.level >= at and not untaught and not (water.known and (water.known(name) or TEACHES[name] and water.known(TEACHES[name]))) then
-      local paid = type(m.prices) == "table" and type(m.prices[name]) == "number" and m.prices[name] or FIRST_PRICE[name] or at * at * 10
+    if obs.level >= at and not untaught and not (water.known and (water.known(name) or TEACHES[name] and water.known(TEACHES[name]))) and
+       not skilled(name) then                      -- (an armor is passive in the book: water.known passes it over)
+      local paid = type(m.prices) == "table" and type(m.prices[name]) == "number" and m.prices[name] or FIRST_PRICE[name] or
+                   (name == "Mail" or name == "Plate Mail") and ARMOR_PRICE[obs.class] or at * at * 10
       local n = paid + (SHARED[name] and 0 or obs.level * obs.level)
       if not need or n < need then best, need = name, n end
     end
@@ -1497,8 +1507,10 @@ local function take_lesson(obs, job, unit)
   end
   -- What a role lesson costs, kept for the next trip; one the trainer does not
   -- teach at all (a quest's reward) is not looked for at trainers again.
-  local listed = {}
+  -- (Asked only of one who teaches up to that level: a starting zone's teacher ends at 6.)
+  local listed, top = {}, 0
   for _, s in ipairs(list.spells) do
+    top = math.max(top, s.level or 0)
     local name = s.name or (wb.spell(s.spell) or {}).name
     if name then listed[name] = true end
     if name and ROLE_LEVEL[name] and type(s.cost) == "number" and s.state ~= "known" then
@@ -1507,7 +1519,7 @@ local function take_lesson(obs, job, unit)
     end
   end
   for name in pairs(ROLE[obs.class] or {}) do
-    if not listed[name] and obs.level >= (ROLE_LEVEL[name] or 1) then
+    if not listed[name] and obs.level >= (ROLE_LEVEL[name] or 1) and top >= (ROLE_LEVEL[name] or 1) then
       if type(m.untaught) ~= "table" then m.untaught = {} end
       m.untaught[name] = true
     end
