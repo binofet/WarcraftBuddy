@@ -280,6 +280,7 @@ local function heaviest(obs)
   end
   return best
 end
+M.heaviest = heaviest
 
 -- Whether the class wears a piece of this kind, by its facts (wb.item): our
 -- level, the class's heaviest armour, and only a weapon of a kind we already
