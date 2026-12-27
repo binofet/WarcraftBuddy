@@ -259,6 +259,12 @@ bool Names::apply_item(ByteView body) {
       if (spell && trigger == 1) item.worn_spells.push_back(spell);                    // 1: while worn.
     }
     item.complete = r.ok();
+    r.u32();           // Binding.
+    r.cstr();          // Description.
+    r.skip(15 * 4);    // Page, language, material, quest, lock, material, sheath, two random properties, block, set,
+                       // durability, area, map and the kind of bag it goes into.
+    uint32_t tool = r.u32();
+    if (r.ok()) item.tool = tool;
   }
   if (!item.complete) {
     ItemName plain;

@@ -1869,6 +1869,17 @@ static void test_items_and_quests() {
         info->needs[1].kind == QuestObjective::item && info->needs[1].count == 8);
   CHECK(info && info->min_level == 1 && info->sort == 12 && info->type == 1 && info->players == 2 && info->next_in_chain == 0);
 
+  // Far down in an item's answer: the kind of tool it is. And a workplace, with how near one has to stand.
+  Writer hammer = item_packet(5956, "Blacksmith Hammer", 3, 0, 0, 0, 0, 0);
+  for (int i = 0; i < 15; ++i) hammer.u32(i == 14 ? 512 : 0);
+  hammer.u32(162);
+  CHECK(names.apply_item(hammer) && names.item(5956)->complete && names.item(5956)->tool == 162 && !names.item(118)->tool);
+  Writer anvil;
+  anvil.u32(1744).u32(8).u32(273).cstr("Anvil").cstr("").cstr("").cstr("").cstr("").cstr("").cstr("").u32(1).u32(10);
+  for (int i = 2; i < 24; ++i) anvil.u32(0);
+  anvil.f32(1);
+  CHECK(names.apply_object(anvil));
+
   // A character with a worn sword, a pelt in the pack, a bag with a potion
   // in it, and one quest.
   const uint64_t me = 7, sword_guid = 0x4000000000000a01ull, pelt = 0x4000000000000a02ull,
@@ -2304,6 +2315,9 @@ static void test_items_and_quests() {
       end
       wb.buy(159, 5)
       wb.quest_turn_in(wb.dialog().npc, 33, 1)
+      assert(wb.object(1744).place == 1 and wb.object(1744).reach == 10 and not wb.object(161557).place)
+      assert(wb.item(5956).name == "Blacksmith Hammer" and not wb.item(118).tool_for)
+      wb.unlearn(164)
     end
   )");
   struct Sink : ActionSink {
@@ -2318,12 +2332,13 @@ static void test_items_and_quests() {
   if (lua) {
     lua->decide(o, sink);
     if (lua->status().find("lua_errors=0") == std::string::npos) fprintf(stderr, "%s\n", lua->status().c_str());
-    CHECK(lua->status().find("lua_errors=0") != std::string::npos && sink.got.size() == 4);
-    if (sink.got.size() == 4)
+    CHECK(lua->status().find("lua_errors=0") != std::string::npos && sink.got.size() == 5);
+    if (sink.got.size() == 5)
       CHECK(sink.got[0].kind == kUseItem && sink.got[0].guid == potion && sink.got[1].kind == kSell &&
             sink.got[1].guid == sword_guid && sink.got[2].kind == kBuy && sink.got[2].spell == 159 &&
             sink.got[2].param == 5 && sink.got[3].kind == kQuestTurnIn && sink.got[3].guid == npc &&
-            sink.got[3].spell == 33 && sink.got[3].param == 1);
+            sink.got[3].spell == 33 && sink.got[3].param == 1 &&
+            sink.got[4].kind == kUnlearnSkill && sink.got[4].spell == 164);
   }
   unlink((dir + "/policy.lua").c_str());
   rmdir(dir.c_str());
@@ -2886,6 +2901,14 @@ static void test_spell_data() {
     SpellInfo veins; CHECK(bolt.gcd_ms == 1500 && spells->find(12472, &veins) && veins.gcd_ms == 0); }
     CHECK(spells->find(25699, &burst) && burst.radius[0] == 20 && burst.points[0] == 4688 && burst.spread[0] > 0);
     CHECK(spells->find(172, &rot) && rot.name == "Corruption" && rot.period_ms[0] == 3000);
+  }
+  {  // What a recipe needs beside its reagents: a copper bar the forge, a copper rod's enchantment that rod or a better.
+    SpellData::Recipe smelt, health, shirt;
+    CHECK(spells->recipe(2657, &smelt) && smelt.place == 3 && spells->place_name(3) == "Forge" && !smelt.tool[0]);
+    CHECK(spells->recipe(7418, &health) && !health.place && health.tool[0] == 6 && spells->tool_name(6) == "Runed Copper Rod");
+    CHECK(spells->recipe(3915, &shirt) && !shirt.place && !shirt.tool[0] && !shirt.tool_item[0]);
+    CHECK(spells->serves_as(7) == std::vector<uint32_t>({6, 7}) && spells->serves_as(6) == std::vector<uint32_t>{6} &&
+          spells->serves_as(0).empty());
   }
   // Factions, locks and trigger volumes from the same files.
   CHECK(spells->hostile(1, 2) && spells->hostile(2, 1) && !spells->hostile(1, 1) && !spells->hostile(1, 12) &&

@@ -31,6 +31,7 @@ struct ItemName {
   uint32_t resist[6] = {};                 // Holy, fire, nature, frost, shadow, arcane.
   std::vector<std::pair<uint32_t, int32_t>> stats;  // Stat type (ITEM_MOD) and how much.
   std::vector<uint32_t> worn_spells;       // On us while it is worn: spell power, mana regeneration...
+  uint32_t tool = 0;                       // The kind of tool it is (TotemCategory.dbc: hammer, rod...); 0 for none.
   // The rest of the packet was read as expected. When false only the name,
   // class and quality above are certain.
   bool complete = false;
