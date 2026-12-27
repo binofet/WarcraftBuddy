@@ -4709,7 +4709,11 @@ function lead_fight(obs, foes)
       leash.placed = true
     elseif to_them then leash.ticks, leash.to_them = math.max(leash.ticks, 200), true end   -- three by it after all, seen on the way: back, once
   end
-  if leash.ticks < (risky > 2 and 720 or 200) then
+  -- Rooted he walks to no place: no waiting for them at the anchor. (Mennu, the Slave Pens,
+  -- 2026-12-26 12:43:15 to 12:45:00, recording dg5a-slave-pk4: one Earthgrab Totem after
+  -- another, 104 seconds, Mennu two yards from the tank and 17 or more from the anchor, so
+  -- "not come"; the tank pressed nothing, the others, told "pull", shot nothing.)
+  if leash.ticks < (risky > 2 and 720 or 200) and not (obs.rooted and #come == 0) then
     if #come > 0 then foes = come
     elseif risky > 0 then
       leash.ticks = leash.ticks + (held and 0 or 1)
