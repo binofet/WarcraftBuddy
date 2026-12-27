@@ -70,6 +70,7 @@ local function scene(opt)
     o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = math.abs(me_x + 2), x = -2, y = 0, z = 0,
                    health = 900, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 32, dead = false }
     memory.now = o.time
+    if opt.was then memory.was_on = { [FOE] = opt.was == "now" and o.time or o.time - 60 } end
     on_message("Degdan", string.format("st fight 189 -2.0 0.0 0.0 %s -2.0 0.0 0.0 none 0 0", FOE))
     decide(o)
   end
@@ -130,6 +131,12 @@ do
   ok, err = pcall(scene, { bane_on = LEAD, class = 8, who = "Degzan", me_x = 2, shape = true })
   expect(ok, "the cursed scene with marks of another shape: no error", tostring(err))
 end
+-- 6b. One who woke another a moment ago looks at nobody for two seconds, neither
+--     spinning nor casting: we go on striking him. Not one a minute gone from us.
+scene({ target = "0000000000000000", was = "now", me_x = 2 })
+expect(fought, "looking at nobody after a waking: we go on striking him", table.concat(said, " | "))
+scene({ target = "0000000000000000", was = "long ago", me_x = 2 })
+expect(not fought, "a minute gone from us and looking at nobody: let be", table.concat(said, " | "))
 -- 7. field.engaged: looking at nobody while in combat, having been on us a moment ago, he fights us yet; never on us, or out of combat, he does not.
 do
   for k in pairs(inc) do inc[k] = nil end
@@ -147,6 +154,12 @@ do
   expect(seen(2, LEAD, 0x80000) == 1, "on the tank: fighting us", "")
   expect(seen(20, nil, 0x80000) == 1 and seen(21, "0000000000000000", 0x80000) == 1, "spinning, looking at nobody, in combat: fighting us yet", "")
   expect(seen(22, nil, 0x80000, false) == 0, "looking at nobody, in combat, neither spinning nor casting: not counted", "")
+  local function yet(tick, target, flags) return #field.engaged({ tick = tick, time = tick / 4, units = { unit(target, flags, false) } }, ours, true) end
+  expect(yet(22, "0000000000000000", 0x80000) == 1, "the same, asked for by a dungeon party: fighting us yet", "")
+  for _, bit in ipairs({ 0x40000, 0x400000, 0x800000 }) do
+    expect(yet(22, nil, 0x80000 + bit) == 0, string.format("asked for, but stunned, confused or fleeing (0x%x): let be", bit), "")
+  end
+  expect(yet(22, nil, 0) == 0, "asked for, out of combat: over", "")
   expect(seen(23, nil, 0x80000, false, 9435) == 1, "looking at nobody, casting: fighting us yet", "")
   expect(seen(40, nil, 0) == 0, "out of combat and looking at nobody: over", "")
   expect(seen(2 + 61, nil, 0x80000) == 0, "sixteen seconds on, never on us again: over", "")

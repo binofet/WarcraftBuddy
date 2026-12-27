@@ -1472,7 +1472,7 @@ local function recover(obs)
     for _, m in ipairs(obs.party) do
       if m.in_view and not m.dead then standing, stand = true, stand + 1 end
     end
-    if standing then foes = #field.engaged(obs, field.ours(obs)) fighting = foes > 0 end
+    if standing then foes = #field.engaged(obs, field.ours(obs), true) fighting = foes > 0 end
     if raise.offered(obs) then return end
     if not party.raid then   -- up by ourselves (soulstone.lua)
       local tank = leading and obs.guid or nil
@@ -8837,7 +8837,7 @@ function decide(obs)
       return
     end
   end
-  local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs))))))
+  local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs), true)))))
   if leading and party.escort then hear_frames(obs) end
   if #foes > 0 and here and obs.map == here.map then include("bystander").calm(obs, foes) end   -- those who sit quiet beside it
   if not party.raid and here and obs.map == here.map and
@@ -9217,7 +9217,7 @@ function decide(obs)
     return
   end
   if party and party.single and include("chance").step(obs, party, { leading = leading, here = here, tell_all = tell_all,
-      foes = function(o) return field.engaged(o, field.ours(o)) end, fight = combat.fight }) then return end
+      foes = function(o) return field.engaged(o, field.ours(o), true) end, fight = combat.fight }) then return end
   -- A summons for one of ours far off (summon.lua): the portal opened,
   -- clicked, or taken; nothing of it in a fight.
   if party and here and not memory.resting_order and include("summon").step(obs, party, me, say) then
