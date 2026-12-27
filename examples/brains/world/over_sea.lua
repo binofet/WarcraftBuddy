@@ -166,14 +166,16 @@ function M.choose(obs, side)
       local by = {}
       for _, t in ipairs(finished(obs, us, map)) do
         -- One we found no way to over there (the ground is judged once we stand on it): not before the next level.
-        local no = type(s.no_way) == "table" and s.no_way[t.id]
-        local route = not (no and obs.level <= no) and not takers(us, obs.map)[t.id] and ride.route(obs, t)
+        -- Kept by quest and ride: Auberdine's takers are far from Theramore's pier, and stand beside the boat from Stormwind (Muradin).
+        local route = not takers(us, obs.map)[t.id] and ride.route(obs, t)
+        local no = route and type(s.no_way) == "table" and s.no_way[t.id .. " " .. route.name]
+        if type(no) == "number" and obs.level <= no then route = nil end
         -- The ground between the pier and the taker, by the straight line: refused only over there, 38 quests were carried
         -- across for nothing (1065, the Undercity's tower to Tarren Mill, 23 times).
         local high = route and between(obs, route.to, t)
         if high then
           s.no_way = type(s.no_way) == "table" and s.no_way or {}
-          s.no_way[t.id] = obs.level
+          s.no_way[t.id .. " " .. route.name] = obs.level
           wb.log(string.format("quest %d not taken over the sea: ground of level %d between %s and its taker", t.id, high, route.name))
         elseif route then
           by[route.name] = by[route.name] or { route = route, list = {} }
@@ -198,6 +200,7 @@ end
 function M.landed(obs, route, town)
   local s, us = store(), travel.side(obs)
   s.list, s.back = nil, nil
+  s.by = type(route.name) == "string" and route.name or nil          -- the ride we came by
   -- (One who set out before the switch went off still hands in and comes home by the stone.)
   if not goes(us) and type(route.hand_in) ~= "table" then return end
   local list, has, rate = {}, {}, own(obs)
@@ -262,7 +265,7 @@ function M.step(obs, walk)
   if how == "going" then return true end
   if how ~= "there" then
     s.no_way = type(s.no_way) == "table" and s.no_way or {}
-    s.no_way[t.id] = obs.level
+    if s.by then s.no_way[t.id .. " " .. s.by] = obs.level end
     return without("no way there")
   end
   -- Beside the taker: spoken to as soon as the server marks it, which it is asked for only once it is in view. Given up two
