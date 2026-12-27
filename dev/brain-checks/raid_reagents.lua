@@ -82,4 +82,25 @@ do
   count(3000) count(390) expect(#few == 2, "after a new supply, once more", #few)
   buffs.few = was
 end
+-- Everybody else asks aloud too: at half of the last filling, once, and once more after the next.
+do
+  local few, was, tick = {}, buffs.few, 200000
+  buffs.few = function(name, n) few[#few + 1] = name .. " " .. n end
+  local function count(n)
+    tick = tick + 300
+    bags = { { entry = 21177, count = n } }
+    buffs.run(look(tick, 2))
+  end
+  memory = {}
+  count(200) count(101) expect(#few == 0, "above half nobody asks", few[1])
+  count(98) expect(#few == 1 and few[1] == "Symbol of Kings 98", "at half of the filling it is said aloud", few[1])
+  count(60) count(9) expect(#few == 1, "and not again and again", #few)
+  count(200) expect(#few == 1, "filled up, nobody asks", #few)
+  count(90) expect(#few == 2, "half gone once more, said once more", #few)
+  memory = {}
+  count(9) expect(#few == 3, "nine from the start are few", #few)
+  memory = {}
+  count(0) expect(#few == 3, "of nothing it is the other call that speaks", #few)
+  buffs.few = was
+end
 assert(not bad, "raid_reagents failed")
