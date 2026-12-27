@@ -2942,37 +2942,95 @@ static void test_spell_data() {
   fprintf(stderr, "spell data: %zu spells\n", spells->count());
 }
 
-// A consumer that takes a snapshot and then follows the stream ends up with
-// the same entities as the world model it is watching.
-// A camera that joins in mid-air gets the rest of the path, not the whole and not a hop.
-static void test_rest_of_flight() {
-  Entity e;
-  e.guid = 0x0600000000000223ull;
-  e.has_position = true;
-  CHECK(spectate::rest_of_flight(e, 1000).empty());   // On the ground.
-  e.spline.id = 7;
-  e.spline.flags = 0x42000;
-  e.spline.start_ms = 1000;
-  e.spline.duration_ms = 3000;
-  e.spline.path = {{0, 0, 50}, {100, 0, 50}, {100, 100, 50}, {100, 200, 50}};
-  Bytes rest = spectate::rest_of_flight(e, 2500);   // Halfway: 50 yards into the second leg.
-  Reader r(rest);
-  CHECK(r.packed_guid() == e.guid && r.u8() == 0);
-  float x = r.f32(), y = r.f32(), z = r.f32();
-  CHECK(std::fabs(x - 100) < 0.1f && std::fabs(y - 50) < 0.1f && z == 50);
-  CHECK(r.u32() == 7 && r.u8() == 0 && r.u32() == 0x42000 && r.u32() == 1500 && r.u32() == 2);
-  CHECK(r.f32() == 100 && r.f32() == 100 && r.f32() == 50 && r.f32() == 100 && r.f32() == 200 && r.f32() == 50);
-  CHECK(r.ok() && r.remaining() == 0);
-  Bytes last = spectate::rest_of_flight(e, 3900);   // One point ahead: straight there, still flying.
-  Reader q(last);
-  q.packed_guid();
-  q.skip(1 + 12 + 4 + 1);
-  CHECK(q.u32() == 0x2000 && q.u32() == 100 && q.u32() == 1);
-  CHECK(spectate::rest_of_flight(e, 4000).empty());   // Landed.
-  e.spline.flags = 0;
-  CHECK(spectate::rest_of_flight(e, 2500).empty());   // A walk or a fear on the ground is none.
+// Who joins in mid-air finds the flight in the snapshot. Nobody else hears of it again.
+static void test_joining_a_flight() {
+  const uint64_t me = 0x0600000000000223ull;
+  std::string dir = strf("/tmp/wb-selftest-fly-%d", getpid()), error;
+  Loop loop;
+  World world;
+  Bus character(loop), first(loop), second(loop);
+  Spectator spectator(loop, character, world);
+  world.set_listener(&spectator);
+  spectator.set_identity(me, 0);
+  SpectatorMirror seen[2];
+  size_t batches[2] = {};
+  CHECK(character.open(dir, "body", [](const bus::Message&, const sockaddr_un&, socklen_t) {}, &error));
+  CHECK(first.open(dir + "/spectators", "first", [&](const bus::Message& m, const sockaddr_un&, socklen_t) {
+    ++batches[0];
+    CHECK(seen[0].apply(m.body));
+  }, &error));
+  CHECK(second.open(dir + "/spectators", "second", [&](const bus::Message& m, const sockaddr_un&, socklen_t) {
+    ++batches[1];
+    CHECK(seen[1].apply(m.body));
+  }, &error));
+  Writer w;
+  w.u32(1).u8(2);
+  packed(w, me);
+  w.u8(4).u16(0x40).f32(0).f32(0).f32(50).f32(0);
+  w.u8(1).u32(1u << 24).u32(60);
+  CHECK(world.apply_update(w, false, Loop::clock_ms(), &error));
+  Writer m;
+  packed(m, me);
+  m.u8(0).f32(0).f32(0).f32(50).u32(7).u8(0).u32(0x2000).u32(60000).u32(3);
+  m.f32(100).f32(0).f32(50).f32(100).f32(100).f32(50).f32(100).f32(200).f32(50);
+  uint64_t began = Loop::clock_ms() - 20000;
+  CHECK(world.apply_monster_move(m, began));
+  spectator.subscribe(first.path(), true);
+  spectator.subscribe(second.path(), true);
+  for (int i = 0; i < 3; ++i) spectator.subscribe(second.path(), true);   // It takes a fresh picture again and again.
+  spectator.flush();
+  loop.after(100, [&] { loop.stop(); });
+  loop.run();
+  CHECK(batches[0] == 1 && batches[1] == 4 && seen[0].packets() == 0 && seen[1].packets() == 0);
+  for (SpectatorMirror& mirror : seen) {
+    const Entity* e = mirror.find(me);
+    CHECK(e && e->spline.flags == 0x2000 && e->spline.path.size() == 4 && e->spline.duration_ms == 60000 && e->spline.start_ms == began);
+  }
+  first.close();
+  second.close();
+  character.close();
+  rmdir((dir + "/spectators").c_str());
+  rmdir(dir.c_str());
 }
 
+// A flight goes along a curve through its points, each piece in the time its length takes.
+static void test_flight_curve() {
+  Entity e;
+  e.guid = 7;
+  e.has_position = true;
+  e.spline.flags = 0x2000;
+  e.spline.start_ms = 1000;
+  e.spline.duration_ms = 4000;
+  e.spline.path = {{0, 0, 50}, {100, 0, 50}, {200, 0, 50}, {200, 100, 50}, {200, 200, 50}};   // One corner, the same both ways.
+  Vec3 corner = e.position_at(3000), before = e.position_at(2500), after = e.position_at(3500);
+  CHECK(std::fabs(corner.x - 200) < 1 && std::fabs(corner.y) < 1 && corner.z == 50);
+  CHECK(before.y < -5 && after.x > 205);   // It swings out before the corner and after it.
+  CHECK(e.position_at(1000).x == 0 && e.position_at(5000).y == 200);
+  e.spline.flags = 0x1000;   // A walk along the same points turns sharply.
+  CHECK(std::fabs(e.position_at(2500).y) < 0.01f && std::fabs(e.position_at(2500).x - 150) < 0.01f);
+
+  // Somebody comes into view in the air: the server tells all its points, with one more at either end.
+  World world;
+  std::string error;
+  Writer w;
+  w.u32(1).u8(2);
+  packed(w, 9);
+  w.u8(4).u16(0x20).u32(0x08000000).u16(0).u32(0).f32(150).f32(-6).f32(50).f32(0).u32(0);
+  for (int i = 0; i < 9; ++i) w.f32(7);
+  w.u32(0x2000).u32(1500).u32(4000).u32(5).f32(1).f32(1).f32(0).u32(0).u32(7);
+  w.f32(-1).f32(0).f32(50);
+  for (const Vec3& p : e.spline.path) w.f32(p.x).f32(p.y).f32(p.z);
+  w.f32(200).f32(200).f32(50).u8(1).f32(200).f32(200).f32(50);
+  w.u8(1).u32(1u << 24).u32(60);
+  CHECK(world.apply_update(w, false, 9000, &error));
+  const Entity* other = world.find(9);
+  CHECK(other && other->spline.path.size() == 5 && other->spline.path[0].x == 0 && other->spline.path[4].y == 200);
+  CHECK(other && std::fabs(other->position_at(9000).x - before.x) < 0.01f && std::fabs(other->position_at(9000).y - before.y) < 0.01f);
+  CHECK(other && std::fabs(other->position_at(9500).x - corner.x) < 0.01f && !other->spline.active(11500));
+}
+
+// A consumer that takes a snapshot and then follows the stream ends up with
+// the same entities as the world model it is watching.
 static void test_spectator() {
   {   // The items packets name, each in its own place.
     Writer window, start, won, push, chat;
@@ -4312,7 +4370,8 @@ int main() {
   test_spell_data();
   test_taxi();
   test_transports();
-  test_rest_of_flight();
+  test_joining_a_flight();
+  test_flight_curve();
   test_spectator();
   test_path_from();
   test_recorder();

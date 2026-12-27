@@ -25,9 +25,9 @@ constexpr uint16_t kHasTransportTime = 0x02, kHasTarget = 0x04, kHasUnknown = 0x
                    kHasLowGuid = 0x10, kLiving = 0x20, kStationary = 0x40, kVehicle = 0x80,
                    kPositioned = 0x100, kRotation = 0x200;
 // Spline flags.
-constexpr uint32_t kSplineParabolic = 0x800, kSplineFlying = 0x2000, kSplineFinalPoint = 0x8000,
+constexpr uint32_t kSplineParabolic = 0x800, kSplineFinalPoint = 0x8000,
                    kSplineFinalTarget = 0x10000, kSplineFinalAngle = 0x20000,
-                   kSplineCatmullRom = 0x40000, kSplineAnimation = 0x200000;
+                   kSplineAnimation = 0x200000;
 // SMSG_MONSTER_MOVE kinds.
 constexpr uint8_t kMoveStop = 1, kMoveFacingSpot = 2, kMoveFacingTarget = 3, kMoveFacingAngle = 4;
 
@@ -63,19 +63,55 @@ float Entity::f32(uint16_t index) const {
   return v;
 }
 
+namespace {
+
+// A flight's points are joined by a Catmull-Rom curve, on the server and in the game client alike, and each piece of
+// it takes as long as it measures. On straight lines the place is wrong by 7 yards half the time, and by up to 25
+// (a flight of 166 points, 27 Dec 2026). The server's first point is followed by itself a yard behind, its last by
+// itself, and it measures a piece as three straight ones: with that the speed comes out as a taxi's 32.00 yards a second.
+Vec3 on_curve(const std::vector<Vec3>& path, size_t piece, float t) {
+  const Vec3 &b = path[piece], &c = path[piece + 1];
+  Vec3 a = b;
+  if (piece) {
+    a = path[piece - 1];
+  } else if (float d = std::hypot(c.x - b.x, c.y - b.y); d > 0) {
+    a.x -= (c.x - b.x) / d, a.y -= (c.y - b.y) / d;
+  }
+  const Vec3& d = piece + 2 < path.size() ? path[piece + 2] : c;
+  auto mix = [t](float p, float q, float r, float s) {
+    return 0.5f * (2 * q + t * (r - p + t * (2 * p - 5 * q + 4 * r - s + t * (3 * q - p - 3 * r + s))));
+  };
+  return {mix(a.x, b.x, c.x, d.x), mix(a.y, b.y, c.y, d.y), mix(a.z, b.z, c.z, d.z)};
+}
+
+float piece_length(const Spline& s, size_t piece) {
+  if (!s.curved()) return distance(s.path[piece], s.path[piece + 1]);
+  float length = 0;
+  Vec3 from = s.path[piece];
+  for (int i = 1; i <= 3; ++i) {
+    Vec3 to = on_curve(s.path, piece, static_cast<float>(i) / 3);
+    length += distance(from, to);
+    from = to;
+  }
+  return length;
+}
+
+}  // namespace
+
 Vec3 Entity::position_at(uint64_t now_ms) const {
   if (spline.path.empty()) return position;
   if (now_ms >= spline.start_ms + spline.duration_ms) return spline.path.back();
   float total = 0;
-  for (size_t i = 1; i < spline.path.size(); ++i) total += distance(spline.path[i - 1], spline.path[i]);
+  for (size_t i = 0; i + 1 < spline.path.size(); ++i) total += piece_length(spline, i);
   if (total <= 0) return spline.path.back();
   float want = total * static_cast<float>(now_ms - spline.start_ms) /
                static_cast<float>(spline.duration_ms);
-  for (size_t i = 1; i < spline.path.size(); ++i) {
-    const Vec3 &a = spline.path[i - 1], &b = spline.path[i];
-    float length = distance(a, b);
+  for (size_t i = 0; i + 1 < spline.path.size(); ++i) {
+    float length = piece_length(spline, i);
     if (want <= length && length > 0) {
       float t = want / length;
+      if (spline.curved()) return on_curve(spline.path, i, t);
+      const Vec3 &a = spline.path[i], &b = spline.path[i + 1];
       return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
     }
     want -= length;
@@ -193,20 +229,29 @@ bool World::read_movement(Reader& r, Entity* e, uint64_t now_ms) {
       r.u32();     // Effect start time.
       uint32_t nodes = r.u32();
       if (nodes > kMaxSplinePoints || static_cast<size_t>(nodes) * 12 > r.remaining()) return false;
-      r.skip(static_cast<size_t>(nodes) * 12);
+      std::vector<Vec3> points(nodes);
+      for (Vec3& p : points) p = read_vec3(r);
       r.u8();  // Evaluation mode.
       Vec3 destination = read_vec3(r);
       if (!r.ok() || !sane(destination)) return false;
-      // The raw control points are skipped: what is kept is a straight run
-      // from where the unit is now to where it is going. The next
-      // SMSG_MONSTER_MOVE replaces it with the exact path.
-      if (duration > elapsed) {
-        e->spline.id = id;
-        e->spline.flags = spline_flags;
+      // A flight is kept whole: who comes into view in the air is on its curve, and a straight run to the
+      // landing would lead through the hills. The first and the last point only bend the curve's ends.
+      // Of a walk what is kept is a straight run from where the unit is now to where it is going. The
+      // next SMSG_MONSTER_MOVE replaces it with the exact path.
+      bool whole = nodes >= 4 && now_ms >= elapsed;
+      for (const Vec3& p : points) whole = whole && sane(p);
+      e->spline.id = id;
+      e->spline.flags = spline_flags;
+      if (duration > elapsed && e->spline.curved() && whole) {
+        e->spline.start_ms = now_ms - elapsed;
+        e->spline.duration_ms = duration;
+        e->spline.path.assign(points.begin() + 1, points.end() - 1);
+      } else if (duration > elapsed) {
         e->spline.start_ms = now_ms;
         e->spline.duration_ms = duration - elapsed;
         e->spline.path = {info.position, destination};
       } else {
+        e->spline = {};
         e->position = destination;
       }
     }
@@ -417,7 +462,7 @@ bool World::apply_monster_move(ByteView body, uint64_t now_ms) {
     if (!r.ok() || points == 0 || points > kMaxSplinePoints) return false;
     spline.path.reserve(static_cast<size_t>(points) + 1);
     spline.path.push_back(current);
-    if (spline.flags & (kSplineFlying | kSplineCatmullRom)) {
+    if (spline.curved()) {
       for (uint32_t i = 0; i < points; ++i) spline.path.push_back(read_vec3(r));
     } else {
       // The destination comes first; waypoints follow as 11/11/10-bit
