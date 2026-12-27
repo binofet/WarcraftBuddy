@@ -1449,6 +1449,7 @@ end
 local function dress(obs)
   -- Room for what is handed out: the starting clothes and weapons go (camp.room); never a guest's.
   if arm(obs) or shed(obs) or data.role[me] and camp.room(obs) then return true end
+  if data.role[me] and include("raid/cloak").dress(obs, obs.map == here.map and here.cloak or nil) then return true end
   -- What a boss dropped and we won goes on at once, in here as well (combat.upgrade
   -- judges; for a tank only epics, whose other sets are chosen below).
   if data.role[me] and obs.map == here.map and obs.tick % 8 == 7 and combat.gear_up and
@@ -1482,7 +1483,7 @@ local function dress(obs)
   for _, want in ipairs(data.fire_gear) do
     for _, item in ipairs(camp.holdings(obs)) do
       local n = memory.fire_tried[item.guid] or 0
-      if item.entry == want[1] and not item.worn and n < 3 and not epic[want[2]] then
+      if item.entry == want[1] and not item.worn and n < 3 and not epic[want[2]] and not (want[2] == 14 and memory.cloak_kept) then
         memory.fire_tried[item.guid] = n + 1
         wb.equip(item.guid, want[2])
         return true
@@ -6246,6 +6247,7 @@ function decide(obs)
   memory.blessed = obs.map == here.map
   local boss_on = alone_with(foes) or nil
   for _, u in ipairs(foes) do if is_boss(u.entry) then boss_on = u end end
+  if here.cloak or memory.flame then include("raid/cloak").watch(obs, boss_on, boss_on and is_boss(boss_on.entry)) end
   if not boss_on and here.thrifty then boss_on = select(2, ruins.lot(foes)) end      -- his officers are his fight already
   -- Come down from the air she is taken by her tank at once, from as far as a taunt carries: she
   -- landed on the hunter she had been shooting and killed him with nine blows of 500 to 620 in
