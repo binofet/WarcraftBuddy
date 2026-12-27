@@ -133,6 +133,15 @@ include("lessons_away").step(obs(), { looked = true }, lent, true)
 expect(count("not yet: a trainer on this map, trainer " .. STONARD) == 1, "a trainer in reach: who", all())
 world({ money = 900 }) memory.far_lessons = true run(200)
 expect(count("not yet: Mail wants ") == 1, "too poor: for what, and how much", all())
+
+-- The raise is pressed only in a five or a raid: no trip of its own over the sea, and paid with what one does go for.
+local function shaman(money, level) world({ money = money }) memory.far_lessons = true return run(200, far, { class = 7, level = level }) end
+expect(not shaman(4709, 51) and has("not yet: Mail wants 15401 copper"), "a shaman with money for the raise alone: waits for Mail, the raise and what is kept back", all())
+expect(not shaman(14900, 51), "with money for Mail but not for both: waits", all())
+expect(shaman(15401, 51), "with money for both: goes", all())
+expect(not shaman(5000, 30) and has("too little money for the lessons"), "at 30 the raise alone: waits for a purse for lessons", all())
+expect(shaman(9000, 30), "with that purse: goes", all())
+world() expect(errands.trip_due(obs({ class = 7, level = 51, money = 4709 }), { trained = 50, trip_reset = 1 }) == true, "to a trainer on this map the raise is still reason enough")
 world() memory.far_lessons = true
 run(1) memory.errands.job = { entry = 77, name = "a grocer", since = W.t, wanted = { food = true } } run(5)
 expect(count("not yet: an errand first") == 1, "an errand on: said, once", all())
