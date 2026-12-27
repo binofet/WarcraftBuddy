@@ -28,6 +28,7 @@ namespace wb {
 namespace {
 
 constexpr uint32_t kBuild = 12340;
+constexpr uint64_t kPetGuid = 0xf14;  // The top 12 bits of a pet's guid.
 constexpr uint8_t kAuthOk = 0x0c, kAuthWaitQueue = 0x1b, kCharCreateSuccess = 0x2f;
 constexpr uint64_t kPingIntervalMs = 30000;
 constexpr uint64_t kPongTimeoutMs = 90000;
@@ -275,6 +276,7 @@ void Character::begin_login() {
   mover_placed_ = false;
   // Queries sent on the old connection will never be answered.
   name_waiters_.clear();
+  pet_asked_.clear();
   set_state(State::authenticating);
   auth_ = std::make_unique<AuthClient>(loop_);
   auth_->start(config_.auth_host, config_.auth_port, config_.account, config_.password,
@@ -572,6 +574,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       return;
     }
     case op::SMSG_NAME_QUERY_RESPONSE: return on_name_query(body);
+    case op::SMSG_PET_NAME_QUERY_RESPONSE: return on_pet_name(body);
     case op::SMSG_WHO: return on_who(body);
     case op::MSG_MOVE_TELEPORT_ACK: return on_teleport_ack(body);
     case op::SMSG_NEW_WORLD: return on_new_world(body);
@@ -1179,6 +1182,16 @@ void Character::on_name_query(ByteView body) {
   if (r.ok()) name_facts_[guid] = facts;
   if (!node.empty())
     for (auto& fn : node.mapped()) fn(player_name);
+}
+
+// The number of the pet, its name (empty: it had gone before the server read our question) and the name's date.
+void Character::on_pet_name(ByteView body) {
+  Reader r(body);
+  uint32_t number = r.u32();
+  std::string pet_name(r.cstr());
+  if (!r.ok() || pet_name.empty()) return;
+  for (const Entity& e : world_.entities())
+    if (e.guid >> 52 == kPetGuid && e.u32(field::UNIT_PETNUMBER) == number) pet_names_[e.guid] = pet_name;
 }
 
 // The pet bar, sent when a pet appears (and empty when it goes). A pet's attacks that can fire by themselves
@@ -2962,11 +2975,22 @@ void Character::names_tick() {
   int asked = 0;
   for (const Entity& e : world_.entities()) {
     if (e.type == ObjectType::unit) Names::get().creature(e.entry());
-    else if (e.type == ObjectType::item || e.type == ObjectType::container) Names::get().item(e.entry());
+    if (e.type == ObjectType::item || e.type == ObjectType::container) Names::get().item(e.entry());
     else if (e.type == ObjectType::player && e.guid != self_.guid && asked < 8 && !names_.count(e.guid) &&
              !name_waiters_.count(e.guid)) {
       with_name(e.guid, [](const std::string&) {});
       ++asked;
+    }
+    // A pet's own name as well, once for each date its name has: called again or renamed, it has a new one.
+    // Without a number it has no name of its own (a water elemental), and a game client does not ask either.
+    else if (e.type == ObjectType::unit && e.guid >> 52 == kPetGuid && e.u32(field::UNIT_PETNUMBER)) {
+      auto [it, first] = pet_asked_.emplace(e.guid, 0);
+      uint32_t named = e.u32(field::UNIT_PET_NAME_TIMESTAMP);
+      if (!first && it->second == named) continue;
+      it->second = named;
+      Writer w(12);
+      w.u32(e.u32(field::UNIT_PETNUMBER)).u64(e.guid);
+      conn_->send(op::CMSG_PET_NAME_QUERY, w);
     }
   }
   for (const LootAttempt& a : looter_.attempts())
@@ -4158,13 +4182,16 @@ std::string Character::ctl(std::string_view command) {
     return out + "\n";
   }
   if (verb == "world") return world_text();
-  if (verb == "names") {   // names: "<guid> <name>" for ourselves and every player in view the server has named.
+  if (verb == "names") {   // names: "<guid> <name>" for ourselves and every player and pet in view the server has named.
     std::string out = strf("%llu %s\n", static_cast<unsigned long long>(self_.guid), self_.name.c_str());
     for (const Entity& e : world_.entities()) {
       if (e.type != ObjectType::player || e.guid == self_.guid) continue;
       auto it = names_.find(e.guid);
       out += strf("%llu %s\n", static_cast<unsigned long long>(e.guid), it == names_.end() ? "?" : it->second.c_str());
     }
+    for (const Entity& e : world_.entities())   // And every pet whose own name we were told.
+      if (auto it = pet_names_.find(e.guid); it != pet_names_.end())
+        out += strf("%llu %s\n", static_cast<unsigned long long>(e.guid), it->second.c_str());
     return out;
   }
   if (verb == "near") return near_text(rest.empty() ? 40.0f : static_cast<float>(atof(std::string(rest).c_str())));
@@ -4609,6 +4636,7 @@ std::string Character::ctl(std::string_view command) {
     if (what == "record" && !where.empty()) {
       std::string error;
       auto [file, option] = split(where);
+      if (option == "packets") pet_asked_.clear();   // Asked again, so that the answers are in the recording.
       return spectator_.record(std::string(file), &error, option == "packets") ? "recording\n" : "failed: " + error + "\n";
     }
     if (what == "stop") {

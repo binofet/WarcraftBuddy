@@ -110,6 +110,7 @@ class Character : public ActionSink {
   void on_warden(ByteView body);
   void on_chat(ByteView body);
   void on_name_query(ByteView body);
+  void on_pet_name(ByteView body);
   void on_who(ByteView body);
   int online(const std::string& name, float max_age_s);
   void on_teleport_ack(ByteView body);
@@ -422,6 +423,9 @@ class Character : public ActionSink {
   struct NameFacts { uint8_t race = 0, gender = 0, cls = 0; };
   std::unordered_map<uint64_t, NameFacts> name_facts_;
   std::unordered_map<uint64_t, std::vector<std::function<void(const std::string&)>>> name_waiters_;
+  // The own name of each pet seen, by guid, and the date of its name it was asked for at.
+  std::unordered_map<uint64_t, std::string> pet_names_;
+  std::unordered_map<uint64_t, uint32_t> pet_asked_;
 
   Bus bus_;
   uint64_t bus_messages_ = 0;
