@@ -154,18 +154,25 @@ function M.instead(obs, instances, key)
   local a = memory.potion_ask
   if type(here) ~= "table" or not here.mana_potions or type(a) ~= "table" or a.have ~= 0 or type(a.time) ~= "number" or
      (memory.now or 0) - a.time > LATELY or (memory.now or 0) < a.time then return nil end
+  return M.other(obs, instances, key), a.name
+end
+
+-- Another than `key`, on the same side of the sea and with no such want, that all
+-- of us are high enough for: the one begun at the highest level, cleared or not.
+function M.other(obs, instances, key)
+  local here = instances[key]
   local low = obs.level
   for _, m in ipairs(obs.party or {}) do if type(m.level) == "number" and m.level > 0 then low = math.min(low, m.level) end end
   local side, best = HORDE[obs.race] and "horde" or "alliance", nil
   for other, inst in pairs(instances) do
     local lv = type(inst) == "table" and inst.levels
-    if type(lv) == "table" and inst.outside and not inst.raid and not inst.mana_potions and low >= M.from(other, inst) and inst.outside.map == here.outside.map and
-       (inst.land == nil or inst.land == side) then
+    if other ~= key and type(lv) == "table" and inst.outside and not inst.raid and not inst.mana_potions and low >= M.from(other, inst) and
+       inst.outside.map == here.outside.map and (inst.land == nil or inst.land == side) then
       local b, from = best and M.from(best, instances[best]), M.from(other, inst)
       if not b or from > b or from == b and other < best then best = other end
     end
   end
-  return best, a.name
+  return best
 end
 
 return M

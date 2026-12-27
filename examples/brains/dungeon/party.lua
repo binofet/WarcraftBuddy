@@ -8260,6 +8260,21 @@ function lead(obs, foes)
       return
     end
   end
+  -- A locked door on the way to where we are going out here (outer_door.lua).
+  -- Nobody has what it wants: to where the row says the key lies, else elsewhere.
+  if #foes == 0 and memory.phase ~= "leave" and not memory.reset then
+    local enter = memory.phase == "enter"
+    local at = include("outer_door").step(obs, enter and here.outside.door or shop or here.outside.meet, enter and here.map or nil, { go = go, say = say, halt = function() memory.going = nil wb.stop() end })
+    if at == "locked" then
+      local key = data.instances[here.outside.key_from] and here.outside.key_from or include("next").other(obs, data.instances, party.instance)
+      if key then
+        say(obs, string.format("no way into %s without its key: to %s%s", here.name or party.instance, data.instances[key].name or key, here.outside.key_from and ", where it lies" or ""))
+        set_instance(key, true)
+      end
+      return
+    end
+    if at then memory.waited = obs.tick combat.upkeep(obs) return end
+  end
   local clearing = to_meet < (memory.clearing_to == here.outside.meet.x and 450 or 350)
   memory.clearing_to = clearing and here.outside.meet.x or nil
   if memory.phase ~= "leave" and not memory.reset and not going_in and (shop or not near(obs, here.outside.meet, 6)) and clearing then
@@ -8789,6 +8804,17 @@ function follow(obs, foes, role)
   if not st then   -- no word from the leader: make for the meeting place
     if obs.map == here.outside.map and not near(obs, here.outside.meet, 6) then go(obs, combat.spot(obs, here.outside.meet, 5)) end
     return
+  end
+  -- A locked door out here is passed all together (outer_door.lua).
+  if obs.map == here.outside.map and #foes == 0 and orders.phase ~= "leave" then
+    local enter = orders.phase == "enter" or st.map == here.map
+    local at = include("outer_door").step(obs, (enter or st.shop) and here.outside.door or here.outside.meet, enter and here.map or nil,
+                                          { go = go, say = say, halt = function() memory.going = nil wb.stop() end }, not enter and st.shop and true or nil)
+    if at == "busy" or at and together then
+      memory.waited = obs.tick
+      combat.upkeep(obs)
+      return
+    end
   end
   if not together then
     -- Out ahead of a leader who is on the way out too: wait outside. Going
