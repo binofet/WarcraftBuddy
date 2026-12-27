@@ -49,6 +49,8 @@ local function leader(n, mage, warlock, at, ticks)
   memory.phase, memory.stop, memory.since = "fight", 2, 1000
   memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
   local ME, seen, last = "0000000000000300", {}, nil
+  FOUGHT = {}
+  wb.attack = function(g) FOUGHT[g] = true return true end
   wb.tell = function(_, t) if string.sub(t, 1, 3) == "st " then last = string.match(t, "(%S+)$") end end
   for tick = 1, ticks or 24 do
     local t = tick + 1000
@@ -109,6 +111,34 @@ r, seen = leader(4, 0, 3, { before = function(o, tick)
 end }, 40)
 expect(seen[15].charmed and memory.target == seen[15].charmed and not memory.charmed, "alone at the end, held: fought", tostring(memory.target))
 
+-- The same, the healer dry: she holds it on; mana back, or no more of hers: fought.
+local function dry(back, gone, gap)
+  return leader(4, 0, 3, { word = function(tick) return gone and tick >= gone and 0 or 3 end, before = function(o, tick)
+    local c = memory.charmed or KEPT
+    KEPT = c
+    if tick >= 20 then
+      o.party[1].power = tick >= back and 900 or 90
+      for i = #o.units, 1, -1 do if o.units[i].guid ~= c then table.remove(o.units, i) end end
+    end
+    if c then held[c] = not (gone and tick >= gone) and not (gap and tick >= gap[1] and tick < gap[2]) and 6358 or nil end
+    for _, u in ipairs(o.units) do if u.guid == c and not held[c] then u.target, u.unit_flags = "0000000000000300", 0x80000 elseif u.guid == c then u.target, u.unit_flags = nil, 0xC0000 end end
+  end }, 70)
+end
+r, seen = dry(999)
+expect(seen[70].charmed and seen[70].charmed == seen[15].charmed and memory.fighting and not FOUGHT[KEPT], "the healer dry: held on, the fight not over", tostring(seen[70].charmed))
+KEPT = nil
+r, seen = dry(999, nil, { 40, 50 })
+expect(seen[70].charmed and not FOUGHT[KEPT], "between two holds, awake for a moment: still hers", tostring(seen[70].charmed))
+KEPT = nil
+r, seen = dry(45)
+expect(seen[40].charmed and not seen[60].charmed and memory.target == KEPT, "the healer has mana again: fought", tostring(memory.target))
+KEPT = nil
+r, seen = dry(999, 45)
+expect(seen[40].charmed and not seen[60].charmed and FOUGHT[KEPT], "the Succubus can no more: fought, the healer dry or not", tostring(memory.target))
+KEPT = nil
+r, seen = dry(999, nil, { 25, 99 })
+expect(seen[30].charmed and not seen[70].charmed and FOUGHT[KEPT], "eight seconds without the hold: fought", tostring(memory.target))
+
 -- The warlock: the first is struck, the second for his Succubus.
 local MANA
 local function warlock(demon, name, charmed, ticks, on)
@@ -127,6 +157,7 @@ local function warlock(demon, name, charmed, ticks, on)
     o.units[3] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 13, y = 1, z = 0, distance = 13, health = 1845, max_health = 1845 }
     o.party[1] = { name = "Degdan", guid = LEAD, unit = 3, in_view = true, online = true, distance = 13, x = 13, y = 1, z = 0, health = 1845, max_health = 1845,
       power = 300, max_power = 1000, power_type = 1, level = 37, dead = false }
+    if ONLY then table.remove(o.units, 1) o.party[1].unit = 2 end
     if MANA then o.units[4] = { guid = PET, entry = 1863, name = "Succubus", hostile = false, dead = false, health = 900, max_health = 900, power = tick == 1 and 2700 or MANA, max_power = 2738,
       power_type = 0, x = 2, y = 0, z = 0, distance = 2, unit_flags = 0x8, is_player = false } end
     memory.now = o.time
@@ -150,6 +181,12 @@ s = warlock(SUCCUBUS, nil, nil)
 expect(string.find(s, "attack " .. id(1), 1, true) ~= nil, "a leader who says no such word: the same", s)
 s, word = warlock({ { id = 3110, name = "Firebolt", autocast = true } }, nil, id(2))
 expect(string.find(s, "attack " .. id(1), 1, true) and word == 0, "an imp: he says 0, and it strikes", s .. " / " .. tostring(word))
+ONLY = true
+s, word, struck = warlock(SUCCUBUS, nil, id(2))
+expect(s == "6358 " .. id(2) and not struck, "only the charmed one left, awake: told again, and not struck by us", s)
+s, word, struck = warlock(SUCCUBUS, nil, "none")
+expect(struck and string.find(s, "attack " .. id(2), 1, true), "only that one, and let go: struck", s)
+ONLY = false
 MANA = 300
 s, word = warlock(SUCCUBUS, nil, id(2), 20)
 expect(word == 0 and string.find(s, "attack " .. id(1), 1, true) and select(2, string.gsub(s, "6358", "")) == 1, "her mana gone: he says 0, and she strikes what we strike", s .. " / " .. tostring(word))

@@ -66,21 +66,51 @@ function M.without(foes, guid)
   return #list > 0 and list or foes
 end
 
+-- The one named, while it is still to be held: the warlock can, it lives and is in
+-- view, and no more than the eight seconds are gone without the hold.
+local function still(obs)
+  if type(memory.charmed) ~= "string" or not M.charmer(obs) then return nil end
+  local now
+  for _, u in ipairs(obs.units) do if u.guid == memory.charmed and not u.dead and (u.health or 0) > 1 then now = u end end
+  if not now then return nil end
+  local since = memory.charmed_at
+  if type(since) ~= "number" or obs.tick < since or camp.aura(now.guid, "Seduction") then since = obs.tick end
+  memory.charmed_at = since
+  if obs.tick - since <= 32 then return now end
+  memory.sleepless = memory.sleepless or {}
+  memory.sleepless[now.guid] = true
+  return nil
+end
+
+-- Nobody but the charmed one among the foes (held, it is not even that).
+function M.alone(foes, guid)
+  if type(guid) ~= "string" then return false end
+  for _, u in ipairs(foes) do if u.guid ~= guid then return false end end
+  return true
+end
+
+-- The leader's: the charmed one is the last awake and the healer dry (`dry`). A sheep
+-- would be left asleep then; a Seduction ends after 15 seconds by the spell's data and
+-- it would come at us resting. So she holds it on, the fight not over, until the healer
+-- has mana again or she cannot: fought then. True while we wait. (Bolvar, reading PR 1645.)
+function M.keep(obs, foes, dry, say)
+  if not dry or not M.alone(foes, memory.charmed) then return false end
+  local u = still(obs)
+  if not u then return false end
+  if memory.charm_kept ~= u.guid then
+    memory.charm_kept = u.guid
+    say(obs, string.format("the last one is charmed: %s; held on until the healer has mana", tostring(u.name or u.entry)))
+  end
+  return true
+end
+
 -- `may(unit)`: party.lua's word that this one may be held at all, as for the sleeper.
 -- The one named is kept while it lives and is in view: held, it has no target and is
 -- in no list of foes. Eight seconds without the hold: given up, as a sleeper is.
 function M.charm(obs, foes, may)
-  local now
-  if type(memory.charmed) == "string" and M.charmer(obs) then
-    for _, u in ipairs(obs.units) do if u.guid == memory.charmed and not u.dead and (u.health or 0) > 1 then now = u end end
-  end
-  if now and now.guid ~= memory.target and now.guid ~= memory.sleeper then
-    local since = memory.charmed_at
-    if type(since) ~= "number" or obs.tick < since or camp.aura(now.guid, "Seduction") then since = obs.tick end
-    memory.charmed_at = since
-    if obs.tick - since <= 32 then return now.guid end
-    memory.sleepless = memory.sleepless or {}
-    memory.sleepless[now.guid] = true
+  if memory.charmed ~= memory.target and memory.charmed ~= memory.sleeper then
+    local now = still(obs)
+    if now then return now.guid end
   end
   if not M.charmer(obs) then return nil end
   local n, best = 0, nil
