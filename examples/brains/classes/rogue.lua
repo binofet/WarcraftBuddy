@@ -159,9 +159,16 @@ function M.control(c, unit)
   -- From the edge of Sap's own reach, not its face: walked in to 2.5 yd, the
   -- rogue was seen on the way and five Saps in a row failed (dga
   -- Gnomeregan, 24 Dec 01:38-01:54, Leprous gnomes, 3-8 yd: Bolvar). A
-  -- melee-range Sap still walks in close.
+  -- melee-range Sap still walks in close. From its whole reach, not two yards
+  -- within it: the last steps are the ones that are seen (raid fives,
+  -- Stratholme, 2026-12-27: neighbours 0.9 to 2.5 yards off at the press, and
+  -- within 1.5 a creature sees all round). Nearer once the server has said
+  -- "out of range" (97).
   local f = wb.spell(c.known("Sap"))
-  local stand = math.min(math.max(f and f.range or 5, 5) - 2, 8)
+  local stand = math.max(f and f.range or 5, 5)
+  for _, p in ipairs(c.obs.presses or {}) do
+    if f and p.spell == c.known("Sap") and p.stage == "failed" and p.reason == 97 and (p.age or 99) < 5 then stand = stand - 2 break end
+  end
   if unit.distance > stand then
     if not c.obs.moving or tick % 4 == 0 then wb.approach(unit.guid, math.max(stand - 1.5, 2.5)) end
     return true

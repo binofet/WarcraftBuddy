@@ -118,8 +118,9 @@ local function prepull(ticks, sap_lands, spoil, escort)
       o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 4,
                      x = -4, y = 0, z = 0, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 25, dead = false }
       memory.now = o.time
-      on_message(n, string.format("hi 34 %s 0 0 %d 1 0 %d - 0", n == "Degmir" and "healer" or "damage", n == "Degzan" and 1 or 0, n == "Degbel" and 1 or 0))
+      on_message(n, string.format("hi 34 %s 0 0 %d 1 0 %d - 0", n == "Degmir" and "healer" or "damage", n == "Degzan" and 1 or 0, n == "Degbel" and (SAP_WORD or 1) or 0))
     end
+    if SAP_NO and tick == 20 and type(memory.sap) == "table" and memory.sap.guid then on_message("Degbel", "sapno " .. memory.sap.guid .. " no way in unseen") end
     decide(o)
     if at_fail == nil and has("sap failed") then at_fail = memory.sleeper or false end
     if sap_lands and type(memory.sap) == "table" and memory.sap.guid and tick > 12 then SAPPED[memory.sap.guid] = true end
@@ -417,7 +418,7 @@ rogue_tick(60000, math.pi, "sap")
 expect(has("sap: round behind") and moved and moved.x and math.abs(moved.x - 20) < 1 and math.abs(moved.y) >= 9,
        "before its face: round by its side, beyond its sight", table.concat(said, " | ") .. " | moved " .. tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
 rogue_tick(60000, 0, "sap")
-expect(moved and moved.x and math.abs(moved.x - 16.5) < 1 and math.abs(moved.y) < 1, "behind one that faces away: to the spot behind it",
+expect(moved and moved.x and math.abs(moved.x - 15.5) < 0.6 and math.abs(moved.y) < 1, "behind one that faces away: to the spot behind it",
        tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
 -- 14. Within Sap's reach (10 yards, no facing): no walk round, though it
 --     faces us (dga Gnomeregan 01:38-01:46, three failed with the rogue 4 to 8
@@ -430,8 +431,8 @@ MOB_AT = 20
 -- 14b. The way once made is walked to its end, however long it takes: five
 --      seconds of it, then straight at its face, was how Paxbel was seen
 --      three times of three (Stratholme, 2026-12-26 05:56 to 06:07).
-rogue_tick(60040, math.pi, "sap", nil, { guid = MOBG, tick = 60039, round = 20, way = { { x = 20, y = -10.5, z = 0 }, { x = 23.5, y = 0, z = 0 } }, leg = 1 })
-expect(moved and moved.x == 20 and moved.y == -10.5, "ten seconds on the way round: on along it", tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
+rogue_tick(60040, math.pi, "sap", nil, { guid = MOBG, tick = 60039, round = 20, way = { { x = 20, y = -13, z = 0 }, { x = 24.5, y = 0, z = 0 } }, leg = 1 })
+expect(moved and moved.x == 20 and moved.y == -13, "ten seconds on the way round: on along it", tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
 rogue_tick(60040, math.pi, "sap", nil, { guid = MOBG, tick = 60039, round = 20 })
 expect(moved and moved.x and math.abs(moved.y) >= 9, "what an older script left there: the way is made", tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
 rogue_tick(60008, 0, "fight", RG, { guid = MOBG, tick = 60000, round = 3 })
@@ -456,6 +457,17 @@ prepull(30, true)
 expect(not sap_said() and has("would see the rogue"), "the facing one is the sheep's mark: still no Sap", tostring(memory.sleeper) .. " | " .. table.concat(said, " | "))
 SLEEPER = nil
 ROGUE, APART = nil, nil
+-- 15c. All of them face the rogue: none without a Distract, with one the Sap. Given up
+--      by the rogue: said, the sheep's mark back, no failure counted, and they are pulled.
+ROGUE, APART, FACING, GAP = { x = -4, y = 2 }, nil, math.pi, 1
+SAP_WORD = 2
+prepull(30, true)
+expect(sap_said(), "all face the rogue, which has a Distract: the Sap", table.concat(said, " | "))
+SAP_NO = true
+prepull(60, false)
+expect(has("sap given up by the rogue: no way in unseen") and (memory.run.sap_failed or 0) == 0 and memory.sleeper ~= memory.sap.guid and has("fight ") == nil and memory.phase ~= "sap",
+       "given up by the rogue: said, no failure, on without it", tostring(memory.phase) .. " | " .. table.concat(said, " | "))
+SAP_WORD, SAP_NO, FACING, ROGUE = nil, nil, 0, nil
 -- 16. A pack of six or more: no Sap (dgh Gnomeregan 21:49: a pack of eleven,
 --     the rogue seen, a wipe). Five: as before.
 PACK = 7
