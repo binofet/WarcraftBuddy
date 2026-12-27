@@ -92,6 +92,28 @@ local function close(obs, yards)
   return n
 end
 
+-- Is one of those a roar would reach without it, or a warrior's shout? One who comes late is
+-- roared at too. One the last roar left without it (immune, or it missed) is not asked for
+-- again until it has had it or has been away: else the roaring would have no end.
+local function unroared(obs)
+  local was, now, any = type(memory.roared) == "table" and memory.roared or {}, {}, false
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and not u.is_player and u.distance < 8 and u.target and (tonumber(u.target, 16) or 0) ~= 0 then
+      local has = camp.aura(u.guid, "Demoralizing Roar") or camp.aura(u.guid, "Demoralizing Shout")
+      now[u.guid] = not has and was[u.guid] or nil
+      any = any or not has and not now[u.guid]
+      if not has then now[#now + 1] = u.guid end
+    end
+  end
+  memory.roared = now
+  return any
+end
+local function roar(obs)
+  if not unroared(obs) or not press(obs, "Demoralizing Roar") then return false end
+  for _, guid in ipairs(memory.roared) do memory.roared[guid] = true end
+  return true
+end
+
 local function close_in(obs, target)
   if obs.attack_target ~= target.guid then wb.attack(target.guid) end
   if target.distance > 4.5 then
@@ -136,7 +158,7 @@ local function as_bear(obs, target)
   -- no cooldown, and had no rage and no time for more. Two bears in 5,710 seconds of fights: 730
   -- roars, 208 Swipes, 63 Mangles (the logs of Sevdan and Nordan up to 27 Dec 09:40).
   local crowd = close(obs, 8) >= 2
-  if crowd and not camp.aura(target.guid, "Demoralizing Roar") and not camp.aura(target.guid, "Demoralizing Shout") and press(obs, "Demoralizing Roar") then return true end
+  if crowd and roar(obs) then return true end
   -- Berserk: for fifteen seconds Mangle strikes three and has no cooldown, so for two or more.
   if crowd and camp.known("Mangle (Bear)") and press(obs, "Berserk") then return true end
   if press(obs, "Mangle (Bear)", target.guid) then return true end

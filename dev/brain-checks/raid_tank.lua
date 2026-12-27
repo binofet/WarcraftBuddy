@@ -82,6 +82,21 @@ do
   on = { { spell = 6 } }
   local fifth = two(140)
   expect(fifth ~= "Demoralizing Roar", "a warrior's shout is on them: no roar over it", fifth)
+  -- A third comes, without it; and one who never takes it is roared at once, not for ever.
+  local bare = "f130000000000003"
+  local worn = wb.auras
+  wb.auras = function(guid) if guid == bare then return {} end return worn(guid) end
+  local function three(tick)
+    local o, one = look(tick, 11, ME)
+    o.units[2] = { guid = bare, hostile = true, dead = false, distance = 4, bearing = 0, target = ME }
+    cast = nil
+    t.fight(o, one)
+    return cast
+  end
+  local sixth, seventh = three(141), three(148)
+  expect(sixth == "Demoralizing Roar", "one comes late without it: roared at", sixth)
+  expect(seventh ~= "Demoralizing Roar", "it does not take: not roared at again and again", seventh)
+  wb.auras = worn
   on, cools = {}, { Berserk = 0, ["Demoralizing Roar"] = 5, ["Mangle (Bear)"] = 0 }
   local o, one = look(150, 11, ME)
   cast = nil
