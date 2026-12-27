@@ -2329,7 +2329,28 @@ end
 
 -- The leader's choice of sleeper: a caster if there is one, never a boss,
 -- never the kill target, only a kind the spell works on.
-local choose_sleeper
+local choose_sleeper, choose_charmed
+do
+local function may_hold(obs, unit, kind)
+  local fine = unit.health > unit.max_health * 0.8 and unit.max_health < obs.max_health * 4 and include("hold").worth(obs, unit, kind) and
+               (kind.rank or 0) < 3 and not (memory.sleepless and memory.sleepless[unit.guid]) and unit.guid ~= sapped_now()
+  for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then fine = false end end
+  if caller_kind(unit) == "calls" or include("wakeful").known(unit.entry) then fine = false end
+  return fine and not include("swarm").weak(obs, unit)   -- a blow or two kills it, and a sleeper holds back every wide one
+end
+-- The second one, for a warlock's Succubus (hold.lua). Returns the foes without it.
+function choose_charmed(obs, foes)
+  local hold = include("hold")
+  local guid = not party.raid and hold.charm(obs, foes, function(unit, kind) return may_hold(obs, unit, kind) end) or nil
+  if guid ~= memory.charmed then
+    memory.charmed, memory.changed = guid, true
+    if guid then
+      local u = find(obs.units, guid)
+      say(obs, "to charm: " .. tostring(u and (u.name or u.entry) or guid))
+    end
+  end
+  return hold.without(foes, guid)
+end
 function choose_sleeper(obs, foes)
   local kinds = include("hold").kinds(obs)
   if not kinds then return nil end
@@ -2365,16 +2386,12 @@ function choose_sleeper(obs, foes)
   local best
   for _, unit in ipairs(foes) do
     local kind = wb.creature(unit.entry)
-    local fine = unit.guid ~= memory.target and unit.health > unit.max_health * 0.8 and
-                 unit.max_health < obs.max_health * 4 and kind ~= nil and kinds[kind.type] == true and include("hold").worth(obs, unit, kind) and
-                 (kind.rank or 0) < 3 and not (memory.sleepless and memory.sleepless[unit.guid]) and unit.guid ~= sapped_now()
-    for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then fine = false end end
-    if caller_kind(unit) == "calls" or include("wakeful").known(unit.entry) then fine = false end
-    if fine and include("swarm").weak(obs, unit) then fine = false end   -- a blow or two kills it, and a sleeper holds back every wide one
+    local fine = unit.guid ~= memory.target and kind ~= nil and kinds[kind.type] == true and may_hold(obs, unit, kind)
     if fine and (not best or (unit.power_type == 0 and unit.max_power > 0 and best.power_type ~= 0)) then best = unit end
   end
   if best then memory.slept_at = obs.tick end
   return best and best.guid
+end
 end
 
 -- A blow at everything around wakes the one we put to sleep: within fifteen
@@ -2402,7 +2419,7 @@ function sleeping(obs, guid)
   end
   if casts(obs) then return true end   -- our own, on its way: the moment between its end and the sheep is held too
   for _, u in ipairs(obs.units) do
-    if u.is_player and not u.hostile and u.target == guid and casts(u) then return true end
+    if not u.hostile and u.target == guid and casts(u) then return true end   -- a player, or our Succubus
   end
   return false
 end
@@ -3116,6 +3133,13 @@ function member_fight(obs, foes, role, orders)
     combat.fight(obs, shot)
     return
   end
+  if type(orders.charmed) == "string" and #foes > 0 then
+    foes = include("hold").without(foes, orders.charmed)
+    if foes[1].guid ~= orders.charmed then
+      gently(obs, foes, orders.charmed)
+      if obs.class == 9 then class.pet_hold(obs, orders.charmed) end
+    end
+  end
   if include("swarm").fight(obs, foes, party.healer, go, say) then return end
   if include("asleep").over(obs, foes, orders.sleeper, orders.phase == "down", say) then orders.sleeper = nil end
   gently(obs, foes, orders.sleeper)
@@ -3693,9 +3717,9 @@ local function broadcast(obs)
   -- in the Library; dgh outside the Library 14:23:30, 2737 yards.)
   local a = memory.anchor
   if type(a) ~= "table" or type(a.x) ~= "number" or type(a.y) ~= "number" or type(a.z) ~= "number" or field.gap(obs, a) > 150 then a = obs end
-  tell_all(string.format("st %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %s %d %d %d", memory.phase or "travel", obs.map,
+  tell_all(string.format("st %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %s %d %d %d %s", memory.phase or "travel", obs.map,
                          obs.x, obs.y, obs.z, memory.target or "none", a.x, a.y, a.z, memory.sleeper or "none", memory.shop and 1 or 0,
-                         memory.big_wait and 1 or 0, memory.retreat and 1 or 0))
+                         memory.big_wait and 1 or 0, memory.retreat and 1 or 0, type(memory.charmed) == "string" and memory.charmed or "none"))
 end
 
 -- Members who can be here: heard from lately, on one of our two maps. Once
@@ -4369,6 +4393,8 @@ local lead_fight   -- with `LAST_DITCH`, which only it uses, in a block of their
 do
 local LAST_DITCH = { "Shield Wall", "Last Stand", "Divine Protection", "Barkskin", "Frenzied Regeneration" }
 function lead_fight(obs, foes)
+  foes = include("hold").without(foes, memory.charmed)   -- spared by all that follows
+  if foes[1] and foes[1].guid == memory.charmed then memory.charmed, memory.changed = nil, true end   -- nobody else left: fought
   local all_foes = foes
   memory.fought = memory.fought or {}
   -- How far from the anchor the tank fought, after six seconds to get back
@@ -4771,6 +4797,8 @@ function lead_fight(obs, foes)
     end
   end
   gently(obs, foes, sleeper)
+  foes = choose_charmed(obs, foes)
+  gently(obs, foes, memory.charmed)
   if stop_caller(obs, foes) then return end
   if not party.raid and include("bolt").stop(obs, foes, function(u)
        return caller_kind(u) == "calls" or here and type(here.calls_once) == "table" and here.calls_once[u.entry] ~= nil
@@ -5880,6 +5908,7 @@ local function clear(obs, foes, goal)
   if new_instance(obs) then return end
   if obs.tick % 4 == 0 then note_roamers(obs) end
   if #foes > 0 then include("let_go").saw(foes) return lead_fight(obs, foes) end
+  include("hold").hand_over(obs)
   -- Only the one we put to sleep is left: fought now (asleep.lua).
   if memory.fighting and obs.map == here.map then
     if include("asleep").breather(obs, here.stops[memory.stop], memory.sleeper and include("hold").aura(memory.sleeper), healer_mana(obs), say) then
@@ -5925,6 +5954,7 @@ local function clear(obs, foes, goal)
       memory.settle = { at = at or field.back(obs, 22) or { x = obs.x, y = obs.y, z = obs.z }, since = obs.tick }
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
+    memory.charmed, memory.charmed_at = nil, nil
     memory.hung_back, memory.waking = nil, nil
     memory.call_marks, memory.call_still, memory.first_join, memory.caller_went, memory.caller_anchor = nil, nil, nil, nil, nil
     memory.sapped = nil
@@ -8087,7 +8117,7 @@ function follow(obs, foes, role)
     if string.lower(m.name) == party[1] and m.in_view then leader = m end
   end
   memory.seen_units, memory.leader_guid, memory.branch = obs.units, leader and leader.guid, "follow"
-  local orders = { phase = st and st.phase, target = st and st.target, anchor = st and st.anchor, unit = leader, sleeper = st and st.sleeper,
+  local orders = { phase = st and st.phase, target = st and st.target, anchor = st and st.anchor, unit = leader, sleeper = st and st.sleeper, charmed = st and st.charmed,
                    full = st and st.full, retreat = st and st.retreat }
   -- Far behind the leader: say what keeps us, every ten seconds (dgh 02:49:
   -- Ragbol 56 yards back and fighting alone, and nobody could say why).
@@ -9094,7 +9124,7 @@ function on_message(peer, text)
       if memory.short_fight then count("short_rest_deaths") end
     end
     if seen and words[4] ~= "1" and seen[peer] ~= "lies" then seen[peer] = nil end
-    memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1", shackle = words[6] == "2",
+    memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1", shackle = words[6] == "2", charm = words[6] == "3",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
                            unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1",
                            z = tonumber(words[16]), start = words[17], stocking = words[18] == "1" }
@@ -9114,7 +9144,7 @@ function on_message(peer, text)
     memory.orders = { time = memory.now or 0, phase = words[2], map = tonumber(words[3]), x = tonumber(words[4]), y = tonumber(words[5]),
                       z = tonumber(words[6]), target = words[7],
                       anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) }, sleeper = words[11], shop = words[12] == "1",
-                      full = words[13] == "1", retreat = words[14] == "1" }
+                      full = words[13] == "1", retreat = words[14] == "1", charmed = words[15] }
   elseif words[1] == "hs" and party and peer == party[1] and not leading and not include("whole").just_placed(memory.now) then
     -- The leader goes home by the stone to shop: so do we, from where we stand.
     local t = memory.last_tick

@@ -11,11 +11,17 @@
 --   hold.kinds(obs)    -- { [creature type] = true } that somebody alive among us can hold; nil: none
 --   hold.free(obs)     -- a healer: nobody in reach needs a heal
 --   hold.aura(guid)    -- held by one of these now: the aura, or nil
---   hold.word(obs)     -- what we say of ourselves in "hi": 0, 1 (Polymorph) or 2 (Shackle Undead)
+--   hold.word(obs)     -- what we say of ourselves in "hi": 0, 1 (Polymorph), 2 (Shackle Undead) or 3 (a Succubus)
+--
+-- And a second one, held by a warlock's Succubus (memory.charmed, the last
+-- word of "st"). A mage takes a humanoid too, so it is named beside the
+-- sleeper, by the same count: three on us without the sleeper.
+--   hold.charm(obs, foes, may) -- the leader's: who that is now, or nil
+--   hold.without(foes, guid)   -- the foes but that one; all, when nobody else is left
 local camp = include("camp")
 local M = {}
 
-M.SPELLS = { [5] = "Shackle Undead", [8] = "Polymorph" }   -- by class
+M.SPELLS = { [5] = "Shackle Undead", [8] = "Polymorph", [9] = "Seduction" }   -- by class; the warlock's is the demon's
 
 local POLYMORPH = { [1] = true, [7] = true, [8] = true }   -- beast, humanoid, critter
 local SHACKLE = 6                                          -- undead
@@ -30,6 +36,73 @@ function M.kinds(obs)
     end
   end
   return list
+end
+
+-- The creature type a Seduction takes, by the spell's own words, and none other.
+local HUMANOID = 7
+
+function M.charmer(obs)
+  for _, h in pairs(memory.heard or {}) do
+    if type(h) == "table" and h.charm and obs.time - h.time < 15 and not h.dead then return true end
+  end
+  return false
+end
+
+-- A harm on it that strikes on by itself would end the hold at its next blow:
+-- damage over time (aura 3), a leech (53), a share of its health (89).
+local LASTING = { [3] = true, [53] = true, [89] = true }
+function M.bleeds(guid)
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    local f = wb.spell(a.spell)
+    for i = 1, 3 do if f and f.auras and LASTING[f.auras[i]] then return true end end
+  end
+  return false
+end
+
+function M.without(foes, guid)
+  if type(guid) ~= "string" then return foes end
+  local list = {}
+  for _, u in ipairs(foes) do if u.guid ~= guid then list[#list + 1] = u end end
+  return #list > 0 and list or foes
+end
+
+-- `may(unit)`: party.lua's word that this one may be held at all, as for the sleeper.
+-- The one named is kept while it lives and is in view: held, it has no target and is
+-- in no list of foes. Eight seconds without the hold: given up, as a sleeper is.
+function M.charm(obs, foes, may)
+  local now
+  if type(memory.charmed) == "string" and M.charmer(obs) then
+    for _, u in ipairs(obs.units) do if u.guid == memory.charmed and not u.dead and (u.health or 0) > 1 then now = u end end
+  end
+  if now and now.guid ~= memory.target and now.guid ~= memory.sleeper then
+    local since = memory.charmed_at
+    if type(since) ~= "number" or obs.tick < since or camp.aura(now.guid, "Seduction") then since = obs.tick end
+    memory.charmed_at = since
+    if obs.tick - since <= 32 then return now.guid end
+    memory.sleepless = memory.sleepless or {}
+    memory.sleepless[now.guid] = true
+  end
+  if not M.charmer(obs) then return nil end
+  local n, best = 0, nil
+  for _, u in ipairs(foes) do
+    if u.guid ~= memory.sleeper and not u.dead then
+      n = n + 1
+      local kind = wb.creature(u.entry)
+      if u.guid ~= memory.target and kind and kind.type == HUMANOID and may(u, kind) and not M.bleeds(u.guid) and
+         (not best or u.power_type == 0 and (u.max_power or 0) > 0 and best.power_type ~= 0) then best = u end
+    end
+  end
+  if not best or n < (memory.big and 2 or 3) then return nil end
+  memory.charmed_at = obs.tick
+  return best.guid
+end
+
+-- The fight's list is empty, and the one asleep, if any, is gone: the charmed one is
+-- the last then, and is fought as the last sleeper is (asleep.lua).
+function M.hand_over(obs)
+  if type(memory.charmed) ~= "string" then return end
+  for _, u in ipairs(obs.units) do if u.guid == memory.sleeper and not u.dead and (u.health or 0) > 1 then return end end
+  memory.sleeper, memory.charmed, memory.changed = memory.charmed, nil, true
 end
 
 -- An undead with less health than our tank falls sooner than holding it is
@@ -75,6 +148,7 @@ end
 -- A raid's healers are not asked: who holds what there is the raid's own.
 function M.word(obs, raid)
   local spell = M.SPELLS[obs.class]
+  if obs.class == 9 then return not raid and include("class").charmer(obs) and 3 or 0 end
   if not spell or not camp.known(spell) then return 0 end
   if obs.class == 5 then return raid and 0 or 2 end
   return 1
