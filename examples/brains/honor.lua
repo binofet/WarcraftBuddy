@@ -92,10 +92,11 @@ local function holdings(obs) return wb.items and wb.items() or obs.items or {} e
 -- What a piece would gain us: how much, and whether that is by the score (else
 -- only by item level: such pieces come after all that are scored, the two
 -- measures do not compare). nil: not for us, no better, or one we hold.
-local function gain(obs, entry, held)
+local function gain(obs, s, entry, held)
   if held[entry] then return nil end
   local f = class.item(entry)
   if not f or f.inventory_type == TABARD or f.inventory_type == SHIRT or not combat.fits(obs, f) then return nil end
+  if (s.refused or {})[f.class .. "." .. f.subclass] then return nil end
   local better, slot = combat.upgrade(obs, { entry = entry, inventory_type = f.inventory_type, quality = f.quality })
   if not better then return nil end
   local worn = {}
@@ -148,7 +149,7 @@ local function weigh(obs, s, l, entry)
     if not f or not f.inventory_type then l.waits = math.min(l.waits or item, item)
     else
       local soon = (f.required_level or 0) == obs.level + 1
-      local g, scored, slot = gain(soon and l.grown or obs, item, l.held)
+      local g, scored, slot = gain(soon and l.grown or obs, s, item, l.held)
       if g and soon then
         local list = l.next[slot] or {}
         l.next[slot] = list
@@ -230,7 +231,12 @@ local function counter(obs, s, unit)
   if t.wearing then
     local e = answer(obs, t.wearing.id)
     if not e then return true end
-    if e.stage ~= "done" then wb.log(string.format("honor: %s is not worn: %s %s", name_of(t.wearing.item), e.stage, tostring(e.code))) end
+    if e.stage ~= "done" then
+      wb.log(string.format("honor: %s is not worn: %s %s", name_of(t.wearing.item), e.stage, tostring(e.code)))
+      -- We may not wear its kind (AzerothCore's InventoryResult 8): no more of it until the next load.
+      local f = e.code == 8 and class.item(t.wearing.item)
+      if f then s.refused = s.refused or {} s.refused[f.class .. "." .. f.subclass] = true end
+    end
     t.wearing = nil
   end
   if t.buying then
