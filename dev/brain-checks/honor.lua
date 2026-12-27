@@ -26,11 +26,11 @@ local combat = { SLOTS = SLOTS, pet_errand = function() return false end, upkeep
     return true
   end }
 local class = { item = function(e) return ITEMS[e] end, gain = function(_, e) return ITEMS[e].ilvl or 1 end }
-local opts
+local opts, strayed
 local function options()
   return { walk = function() calls[#calls + 1] = "walk" if mode == "stuck" then return "stuck" end if mode ~= "far" then at = true end return "going" end,
     free = function() return mode ~= "busy" end, shut = function() return mode == "shut" end,
-    near = function() return mode ~= "abroad" end }
+    near = function() return mode ~= "abroad" and not strayed end }
 end
 function include(n)
   if n == "combat" then return combat elseif n == "honor_sellers" then return TABLE elseif n == "class" then return class end
@@ -147,6 +147,13 @@ end
 dropped("another map", { map = 0 })
 dropped("ground closed, or a leave", nil, function() mode = "shut" end)
 dropped("died on the way", nil, function() memory.stats.deaths = 1 end)
+dropped("the flight there is refused", nil, function() strayed, tick = true, 312 end)
+strayed = nil
+fresh(750) mode = "far" run(20, { x = 60 })
+opts.flying = function() return true end run(1, { x = 60 }) opts.flying, strayed = function() return false end, true
+run(20, { x = 60 })
+expect(honor.away(), "one who has flown for it goes on", honor.away())
+strayed = nil
 dropped("no way there", nil, function() mode = "stuck" end)
 fresh(750) mode = "far" run(20, { x = 60 }) mode = nil got = run(200, { free_slots = 0 })
 expect(not got:find("buy", 1, true) and not honor.away() and over == false, "bags full at the counter: the trip ends, and none begins", got)
