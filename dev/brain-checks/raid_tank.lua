@@ -54,6 +54,57 @@ auras = {}
 obs, foe = look(101, 11, ME)
 expect(t.fight(obs, foe) and cast == "Dire Bear Form", "and takes the bear on the next tick", cast)
 
+-- Two beside it: one roar, then Berserk, then Mangle before Swipe; the roar again only once it is gone.
+t = setup({ "Dire Bear Form", "Demoralizing Roar", "Berserk", "Mangle (Bear)", "Swipe (Bear)", "Demoralizing Shout" })
+do
+  local plain, on, cools = wb.auras, {}, {}
+  wb.auras = function(guid) return guid == ME and auras or on end
+  wb.cooldown = function(id) return cools[NAMES[id]] or 0 end
+  local function two(tick)
+    local o, one = look(tick, 11, ME)
+    o.units[2] = { guid = "f130000000000002", hostile = true, dead = false, distance = 4, bearing = 0, target = ME }
+    cast = nil
+    t.fight(o, one)
+    return cast
+  end
+  auras = { { spell = 1 } }
+  local first = two(100)
+  expect(first == "Demoralizing Roar", "two beside it: the roar first", first)
+  on = { { spell = 2 } }
+  local second = two(110)
+  expect(second == "Berserk", "it is on them: Berserk", second)
+  cools.Berserk = 180
+  local third = two(120)
+  expect(third == "Mangle (Bear)", "then Mangle", third)
+  cools["Mangle (Bear)"] = 6
+  local fourth = two(130)
+  expect(fourth == "Swipe (Bear)", "and Swipe while Mangle cools", fourth)
+  on = { { spell = 6 } }
+  local fifth = two(140)
+  expect(fifth ~= "Demoralizing Roar", "a warrior's shout is on them: no roar over it", fifth)
+  -- A third comes, without it; and one who never takes it is roared at once, not for ever.
+  local bare = "f130000000000003"
+  local worn = wb.auras
+  wb.auras = function(guid) if guid == bare then return {} end return worn(guid) end
+  local function three(tick)
+    local o, one = look(tick, 11, ME)
+    o.units[2] = { guid = bare, hostile = true, dead = false, distance = 4, bearing = 0, target = ME }
+    cast = nil
+    t.fight(o, one)
+    return cast
+  end
+  local sixth, seventh = three(141), three(148)
+  expect(sixth == "Demoralizing Roar", "one comes late without it: roared at", sixth)
+  expect(seventh ~= "Demoralizing Roar", "it does not take: not roared at again and again", seventh)
+  wb.auras = worn
+  on, cools = {}, { Berserk = 0, ["Demoralizing Roar"] = 5, ["Mangle (Bear)"] = 0 }
+  local o, one = look(150, 11, ME)
+  cast = nil
+  t.fight(o, one)
+  expect(cast == "Mangle (Bear)", "one alone: Berserk is kept", cast)
+  wb.auras, wb.cooldown = plain, nil
+end
+
 -- In a raid: a bear from the call of the pull on, and it stays one until the fight is over.
 t = setup({ "Dire Bear Form", "Moonkin Form" })
 local said = {}
