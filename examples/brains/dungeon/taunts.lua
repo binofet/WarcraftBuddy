@@ -49,4 +49,27 @@ function M.holds(obs, guid)
   return type(t) == "table" and type(t.holder) == "string" and obs.guid ~= nil and string.lower(t.holder) == string.lower(obs.guid)
 end
 
+-- One that has healed itself whole with nobody healing it (field.lua, mended_itself) and
+-- to which no whole way leads us is not taunted: it cannot come to us either, evades and is
+-- whole again, and he of us who stood on its ground and fought it begins anew. (Kuldan's
+-- five, the Deadmines, from the recording of 2026-12-27, 12:48 to 12:58: a Defias Pirate
+-- below the deck, Kuldan on it. 43 Taunts, 42 times whole, each within 20 s after a
+-- Taunt, 31 within 7.2; Voxsyn, who stood by it and struck it, died. It fell when it
+-- had come to where Kuldan could step to it.) A way there: taunted as any other.
+function M.vain(obs, guid)
+  local n = memory.mended_itself
+  if guid == nil or type(n) ~= "table" or type(n.whole) ~= "table" or not n.whole[guid] or n.map ~= obs.map then return false end
+  local u
+  for _, v in ipairs(obs.units or {}) do if v.guid == guid then u = v end end
+  if not u or type(u.x) ~= "number" or not rawget(wb, "path") then return false end
+  local way = wb.path(u.x, u.y, u.z)
+  if type(way) == "table" and not way.partial then return false end
+  if n.whole[guid] ~= "said" then
+    n.whole[guid] = "said"
+    wb.log(string.format("DG %.1f no Taunt on %s, %.0f yards off: it has healed itself whole, and no whole way leads us to it",
+                         obs.time or 0, u.name or tostring(u.entry), u.distance or 0))
+  end
+  return true
+end
+
 return M

@@ -2954,7 +2954,7 @@ local function tank_fight(obs, foes)
      camp.press(obs, "Defensive Stance") then return end
   -- A warrior's Taunt is the class file's (30 yards, any facing, #349); this
   -- close one stays for the others' kits.
-  if obs.class ~= 1 and target.target ~= obs.guid and target.distance < 5 and not include("taunts").holds(obs, target.guid) and
+  if obs.class ~= 1 and target.target ~= obs.guid and target.distance < 5 and not include("taunts").holds(obs, target.guid) and not include("taunts").vain(obs, target.guid) and
      camp.press(obs, "Taunt", target.guid) then return end
   -- A level-60 warrior tank has a kit of its own: the class file fights in
   -- Battle Stance, for damage.
@@ -3077,7 +3077,7 @@ function taunt_back(obs, foes, sleeper)
     local c = sd and u.entry and sd[u.entry]
     local summons = type(c) == "table" and c.how == "summons"
     if on and not summons and not u.dead and u.guid ~= sleeper and u.distance <= reach and (not best or u.distance < best.distance) and
-       include("taunts").seen(u) and not include("taunts").holds(obs, u.guid) then best, best_on = u, on end
+       include("taunts").seen(u) and not include("taunts").holds(obs, u.guid) and not include("taunts").vain(obs, u.guid) then best, best_on = u, on end
   end
   if not best then return false end
   if not camp.press(obs, name, best.guid) then return false end
@@ -9432,7 +9432,9 @@ function decide(obs)
   end
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs), true)))))
   if party and not party.escort then
-    class.spared = include("held_back").bars
+    class.spared = function(guid, f)
+      return include("held_back").bars(guid, f) or type(f) == "table" and include("taunts").names[f.name] and include("taunts").vain(obs, guid) or false
+    end
     if include("held_back").watch(obs, foes, leading and say or nil) then include("held_back").quiet(obs, class, role == "healer") end
   end
   if leading and party.escort then hear_frames(obs) end

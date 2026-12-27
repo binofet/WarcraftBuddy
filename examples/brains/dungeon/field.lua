@@ -394,6 +394,8 @@ local function mended_itself(obs, ours)
         e.health = u.health
         if u.health >= u.max_health and not e.healed and rawget(wb, "blows") and type(u.x) == "number" then
           n.on[u.guid], n.out[u.guid] = nil, { x = u.x, y = u.y }
+          if type(n.whole) ~= "table" then n.whole = {} end
+          n.whole[u.guid] = n.whole[u.guid] or true      -- for as long as we are here: taunts.lua, vain
           wb.log(string.format("DG %.1f no fight: %s, %.0f yards off, is whole again with nobody healing it: it evades what we do, we go on",
                                obs.time or 0, u.name or tostring(u.entry), u.distance or 0))
         end
