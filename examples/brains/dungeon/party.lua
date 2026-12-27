@@ -212,6 +212,8 @@ if not rawget(wb, "raw_move_to") then wb.raw_move_to, wb.raw_approach = wb.move_
 wb.move_to = function(x, y, z)
   if include("mines").hold(x, y, wb.raw_move_to, leading and memory.fighting) then return true end
   memory.asked = string.format("go to %.0f %.0f, by %s", x or 0, y or 0, memory.branch or "?")
+  local door, why = include("shut_doors").before({ x = x, y = y, z = z }, false, wb.raw_approach)
+  if door ~= nil then return door, why end
   return wb.raw_move_to(x, y, z)
 end
 -- A thing (a body, an object, a vendor; not a player or a living enemy)
@@ -316,6 +318,10 @@ wb.approach = function(guid, yards)
     wb.log(string.format("DG %.1f trace: approach %s%s, %s yards, by %s", memory.now or 0, seen and (seen.name or tostring(seen.entry)) or who,
                          seen and string.format(" at %.0f %.0f %.0f", seen.x or 0, seen.y or 0, seen.z or 0) or "",
                          seen and seen.distance and string.format("%.0f", seen.distance) or "?", memory.branch or "?"))
+  end
+  if seen then
+    local door, why = include("shut_doors").before(seen, seen.hostile and not seen.dead, wb.raw_approach)
+    if door ~= nil then return door, why end
   end
   if guid ~= memory.leader_guid and aside(guid, seen) then return false end
   local ok, why = wb.raw_approach(guid, yards)
@@ -5294,7 +5300,7 @@ function doors(obs)
   for _, o in ipairs(obs.objects) do
     if o.guid == d.guid then door = o end
     if o.ready and (o.type == DOOR or o.type == BUTTON or o.type == GOOBER) and not d.tried[o.guid] and
-       field.gap(o, d) < 25 and (not best or o.guid == d.guid or (best.guid ~= d.guid and o.distance < best.distance)) then
+       field.gap(o, d) < 25 and (o.guid == d.guid or not include("shut_doors").between(o)) and (not best or o.guid == d.guid or (best.guid ~= d.guid and o.distance < best.distance)) then
       best = o
     end
   end
@@ -6225,9 +6231,10 @@ local function clear(obs, foes, goal)
       if unit and not unit.dead then skip(obs, unit, "not reached in 25 s") end
       return set_phase(obs, "ready")
     end
-    if behind_door(obs, unit) or obs.moving and obs.move_remaining > unit.distance * 1.8 + 20 then   -- the long way round: not this one
+    local door = behind_door(obs, unit) or include("shut_doors").between(unit)
+    if door or obs.moving and obs.move_remaining > unit.distance * 1.8 + 20 then   -- the long way round: not this one
       wb.stop()
-      skip(obs, unit, behind_door(obs, unit) and "behind a door" or "the long way round")
+      skip(obs, unit, door and "behind a door" or "the long way round")
       return set_phase(obs, "ready")
     end
     -- One beside the way there, no part of its pack: that one first
@@ -9717,6 +9724,7 @@ function decide(obs)
   if party and here then field.crowded(obs, say, not party.raid and camp.boss or nil) end   -- the list of units full: whoever fights ours farther off is put in
   -- What the approach wrapper looks the target up in (the leader too).
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
+  if include("shut_doors").look(obs, here) then memory.going = nil end
   include("mines").note(obs, here)
   include("whole").watch(obs)
   -- In no group: an invitation that came while no policy ran (a restart, a
