@@ -4423,7 +4423,7 @@ function lead_fight(obs, foes)
     local gap = field.gap(obs, memory.anchor)
     if type(memory.fight_gap) ~= "number" or gap > memory.fight_gap then memory.fight_gap = gap end
   end
-  if not party.raid then include("came_later").watch(obs, foes) end   -- what each deals
+  if not party.raid then include("outlast").watch(obs, foes) include("came_later").watch(obs, foes) end   -- what each deals
   -- Who joins a fight under way, and where: that is what loses fights.
   for _, unit in ipairs(foes) do
     if memory.fighting and not memory.fought[unit.guid] then
@@ -4497,7 +4497,8 @@ function lead_fight(obs, foes)
   -- Not before what killed him at this boss before has come (worse.lua); then at once.
   local tell = function(text) say(obs, text) end
   if include("worse").now(foes) then memory.oom_at = memory.now or 0 end
-  if memory.oom_at and (memory.now or 0) - memory.oom_at < 20 and not include("worse").wait(foes, here.stops, tell) then
+  if memory.oom_at and (memory.now or 0) - memory.oom_at < 20 and not include("worse").wait(foes, here.stops, tell) and
+     not include("outlast").yes(obs, foes, { [memory.sleeper or 0] = true, [memory.charmed or 0] = true }, tell) then
     include("events").out("healer_dry", obs.time, { who = include("events").name(memory.oom_who) })
     for _, name in ipairs(LAST_DITCH) do
       local id = camp.known(name)
