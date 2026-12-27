@@ -6221,7 +6221,7 @@ local function clear(obs, foes, goal)
           return combat.upkeep(obs)
         end
       end
-      if include("haul").await(obs, expect, pack[1].guid, camp.known, say) then
+      if include("haul").await(obs, expect, pack[1].guid, camp.known, say, boss_in) then
         memory.tick_kind, memory.wait_why, memory.waited = "wait busy", "what the tank keeps for the worst", obs.tick   -- a wait with its own end
         set_phase(obs, "ready")
         if camp.consume(obs, true) then return end

@@ -99,4 +99,24 @@ expect(tank(film, { on = HEAL }) == 0, "on somebody else: kept")
 expect(tank(film, { cooling = true }) == 0, "not ready: not pressed")
 expect(tank(film, { known = {} }) == 0, "knows none: goes on")
 expect(tank(film, { shape = true }) == 1, "memory of another shape: no error")
+
+-- Before a boss the tank waits for what he keeps, however few come with him (Nexus-Prince
+-- Shaffar and three Beacons, the Alliance 65s, 2026-12-26 23:48:09).
+load_as("Degdan")
+do
+  local H, lines, left = include("haul"), {}, 110
+  wb.cooldown = function() return left end
+  local function wait(tick, expect_n, boss, guid)
+    return H.await({ tick = tick, time = tick / 4 }, expect_n, guid or "a", function(n) return n == "Shield Wall" and 871 or nil end, function(_, s) lines[#lines + 1] = s end, boss)
+  end
+  expect(wait(100, 4, true) == true and string.find(lines[1] or "", "a pull of 4, a boss among them: Shield Wall ready in 110 s", 1, true), "a boss and three: waited for, said", table.concat(lines, "|"))
+  expect(wait(101, 4, false, "b") == false, "the same four with no boss: as before", "")
+  left = 0
+  expect(wait(540, 4, true) == false, "ready: on", "")
+  left = 280
+  expect(wait(1000, 4, true, "c") == true and wait(2000, 4, true, "c") == true, "280 seconds off: waited for, past two minutes", "")
+  expect(wait(1000 + 4 * 282, 4, true, "c") == false, "and it does not come: no longer than was said", "")
+  memory.wall_wait = { guid = "d", at = 3000, left = "x" }
+  expect(wait(3001, 4, true, "d") == true, "remembered in another shape: no error", "")
+end
 if bad > 0 then error("failed: " .. bad) end
