@@ -110,5 +110,12 @@ for _, shape in ipairs({ 5, { hour = 5, list = 5 }, { hour = { 1 }, list = { 5 }
   memory.over_sea = shape
   expect(pcall(function() sea.note(obs(t + 100), 5) sea.step(obs(t + 100, over), walk) sea.choose(obs(t + 100, over), side) end), "another shape in the memory: no error")
 end
+-- The switch goes off while one is aboard: what it set out for is still handed in, and the stone brings it home.
+sea.sides = {}
+memory.over_sea.list, memory.over_sea.back = nil, nil
+sea.landed(obs(t + 900, { map = 0, quests = held(493) }), { hand_in = { { id = 493, map = 0, x = 10, y = 0, z = 0, xp = 1000, level = 25 } } }, HUBS[2])
+expect(memory.over_sea.list and #memory.over_sea.list == 1 and memory.over_sea.back, "switched off while aboard: handed in, then home")
+sea.landed(obs(t + 901, { map = 0, quests = held(493) }), {}, HUBS[2])
+expect(not memory.over_sea.list and not memory.over_sea.back, "switched off, another ride: nothing")
 expect(off, "as shipped: nobody sets out")
 if bad > 0 then error(bad .. " wrong") end
