@@ -573,7 +573,7 @@ local function give_up_raise(obs)
 end
 
 function swim_to_hidden(obs)
-  if not party.raid and include("to_body").step(obs, say) then return true end
+  if include("to_body").step(obs, say) then return true end
   if type(memory.hidden) ~= "table" or type(obs.z) ~= "number" then return false end
   give_up_raise(obs)
   if type(memory.swim_at) == "number" and obs.tick >= memory.swim_at and obs.tick - memory.swim_at < 8 then return obs.moving end
@@ -1396,7 +1396,7 @@ local function release_word(obs)
     -- Blackfathom, 2026-12-26 07:27:59: the mage dead 71 yards off, the priest
     -- full of mana, all four standing there more than five minutes).
     local inside = type(h) == "table" and h.dead and not other and not far_off and not party.escort and here and h.map == here.map and
-                   not obs.in_combat and ((off[peer] or 0) > (raise.reach or 60) or not party.raid and member[peer] and include("far_body").barred(obs, member[peer]))
+                   not obs.in_combat and ((off[peer] or 0) > (raise.reach or 60) or member[peer] and include("far_body").barred(obs, member[peer]))
     if other or far_off or inside then
       local a = type(apart[peer]) == "table" and apart[peer] or { since = obs.tick }
       apart[peer] = a
@@ -1535,7 +1535,7 @@ local function recover(obs)
     end
     if standing then foes = #field.engaged(obs, field.ours(obs), true) fighting = foes > 0 end
     if raise.offered(obs) then return end
-    if not party.raid then   -- up by ourselves (soulstone.lua)
+    do   -- up by ourselves (soulstone.lua)
       local tank = leading and obs.guid or nil
       for _, m in ipairs(obs.party) do
         if party and type(m.name) == "string" and string.lower(m.name) == party[1] and not m.dead and m.in_view ~= false then tank = m.guid end
@@ -1553,7 +1553,7 @@ local function recover(obs)
       local cannot = type(memory.died.cannot) == "table" and memory.died.cannot[string.lower(m.name or "")]
       if m.online ~= false and not m.dead and not (h and h.dead) and not cannot and (unit and raise.can(unit.class) or h and h.role == "healer") then raiser = true end
       -- Dead too, but a stone will raise that one (soulstone.lua).
-      if m.online ~= false and not party.raid and not cannot and (unit and raise.can(unit.class) or h and h.role == "healer" or string.lower(m.name or "") == party.healer) and
+      if m.online ~= false and not cannot and (unit and raise.can(unit.class) or h and h.role == "healer" or string.lower(m.name or "") == party.healer) and
          include("soulstone").of(string.lower(m.name or "")) then raiser = true end
     end
     if fighting then memory.died.quiet = nil else memory.died.quiet = memory.died.quiet or obs.tick end
@@ -1766,7 +1766,7 @@ local function recover(obs)
                                  and ": the door has not taken us, the body is inside, place us inside" or ""))
       end
       if obs.moving then wb.stop() end
-      if obs.map ~= here.map and not party.raid and not party.escort then include("rise").tell(obs, "stuck", party, me) end
+      if obs.map ~= here.map and not party.escort then include("rise").tell(obs, "stuck", party, me) end
       return
     end
     died.healer = obs.tick
@@ -1814,7 +1814,7 @@ local function recover(obs)
   end
   local spot = memory.died.spot
   -- Out in the open we rise together (rise.lua).
-  local rise = party and not party.raid and not party.escort and #obs.party > 0 and obs.map ~= here.map and include("rise")
+  local rise = party and not party.escort and #obs.party > 0 and obs.map ~= here.map and include("rise")
   if not memory.died.reach and (corpse.distance > 30 or (spot and not near(obs, spot, 3) and (memory.died.walk or 0) < 80)) then
     if spot then memory.died.walk = (memory.died.walk or 0) + 1 end
     if rise then rise.tell(obs, "coming", party, me) end
@@ -4041,7 +4041,7 @@ function unready(obs, yards, all, big)
   -- once, when the healer and two more stand here; never the tank alone.
   local r = memory.run
   local gather = obs.map == here.map and type(r) == "table" and (r.pulls or 0) == 0 and r.at ~= nil
-  if type(r) == "table" and r.at ~= nil and (r.pulls or 0) > 0 and not party.escort and not party.raid and not party.once then
+  if type(r) == "table" and r.at ~= nil and (r.pulls or 0) > 0 and not party.escort and not party.once then
     local out = include("whole").outside(obs, party, me, here, say)
     if out then return out end
   end
@@ -6096,7 +6096,7 @@ local function to_far(obs, why, sure)
     end
     if not far_off and (sure or obs.tick - memory.far_wait.tick > patience) and m and m.x and not near(obs, m, 6) then
       local fw = memory.far_wait
-      if not party.once and not party.raid and not party.escort and include("lone").stays(obs, here, m, say, function()
+      if not party.once and not party.escort and include("lone").stays(obs, here, m, say, function()
         local back = {}
         for i in ipairs(here.stops) do back[i] = true end   -- nobody is gone back for
         memory.run.back, memory.stop, memory.going = back, #here.stops + 1, nil
@@ -6660,7 +6660,7 @@ local function clear(obs, foes, goal)
     end
   end
   -- One that sneaks close by our way: there first (sneaks.lua).
-  if not goal and stop and not party.once and not party.raid and not party.escort and
+  if not goal and stop and not party.once and not party.escort and
      include("sneaks").step(obs, here, function(p) set_phase(obs, "walk") go(obs, p, "to where one may sneak") end, say) then return end
   if not stop and party.once then   -- a player's own copy: the run ends here
     if not memory.run.done then
@@ -8556,7 +8556,7 @@ function follow(obs, foes, role)
   end
   -- Tank and healer gone, some of us left: not where the fight ended (refuge.lua).
   -- Not one of us who can raise: that comes first.
-  if not party.escort and not party.raid and role ~= "healer" and not raise.can(obs.class) then
+  if not party.escort and role ~= "healer" and not raise.can(obs.class) then
     local healer
     for name, h in pairs(memory.heard or {}) do if type(h) == "table" and h.role == "healer" then healer = name end end
     if include("refuge").step(obs, here, party[1], healer, foes, function(q) go(obs, q, "to dry, clear ground") end, say) then return end
@@ -8572,7 +8572,7 @@ function follow(obs, foes, role)
   -- The leader in water our way on foot falls short of: swim to him, out
   -- of a fight, every two seconds at most (approach stops at the edge).
   if leader and not obs.in_combat and orders.phase ~= "down" and (leader.distance or 0) > 8 and type(leader.x) == "number" and
-     not include("lure").dry(here, orders) and (party.raid or orders.phase == "fight" or orders.phase == "leave" or not include("to_body").first(obs)) and
+     not include("lure").dry(here, orders) and (orders.phase == "fight" or orders.phase == "leave" or not include("to_body").first(obs)) and
      not (type(memory.swim_at) == "number" and obs.tick >= memory.swim_at and obs.tick - memory.swim_at < 8) then
     if swim_leg(obs, { x = leader.x, y = leader.y, z = leader.z }) then memory.swim_at = obs.tick return end
   end
@@ -8724,8 +8724,8 @@ function follow(obs, foes, role)
   memory.branch = "errand"
   if camp.busy(obs) then return end
   memory.branch = "meet, doors or follow"
-  if #foes == 0 and not obs.in_combat and not party.raid and include("fetch").hold(obs, here, leader, function(p) go(obs, p, "back to the entrance") end, say) then return end
-  if #foes == 0 and not obs.in_combat and not party.raid and not party.escort and
+  if #foes == 0 and not obs.in_combat and include("fetch").hold(obs, here, leader, function(p) go(obs, p, "back to the entrance") end, say) then return end
+  if #foes == 0 and not obs.in_combat and not party.escort and
      include("fetch").together(obs, party, me, here, role, function(p) go(obs, p, "together, to the tank") end, say) then return end
   if not st then   -- no word from the leader: make for the meeting place
     if obs.map == here.outside.map and not near(obs, here.outside.meet, 6) then go(obs, combat.spot(obs, here.outside.meet, 5)) end
@@ -9015,7 +9015,7 @@ local function hello(obs)
     memory.hello = obs.map
     tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
                            (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening") or party.single and include("chance").busy(obs)) and 1 or 0,
-                           include("hold").word(obs, party.raid),
+                           include("hold").word(obs),
                            (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
                            (memory.trading or memory.drawing or memory.training or camp.needs(obs) or camp.thirsty(obs) or
                             (camp.untrained(obs) and camp.trainer_for(obs, obs.class, obs, 40))) and 1 or 0,
@@ -9115,11 +9115,11 @@ function decide(obs)
     wb.roll(roll.source, roll.slot, "pass")
     wb.log("roll: pass on " .. (wb.item_name(roll.item) or tostring(roll.item)) .. ", bags full")
   end
-  camp.stops = not party.raid and here and here.stops or nil
+  camp.stops = not party.raid and here and here.stops or nil   -- theirs is made for blues, just below
   if camp.stops then include("room").body(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, camp.boss) end   -- a place free to open a boss's body with
-  if not party.raid and here then include("boss_body").look(obs, here) end   -- who opens a boss's body, and why nobody
-  if not party.raid and here and not leading then include("boss_body").tell(obs, party[1]) end
-  if not party.raid then include("ponder").hold(obs) end   -- each after a time of its own, and none in a fight
+  if here then include("boss_body").look(obs, here) end   -- who opens a boss's body, and why nobody
+  if here and not leading then include("boss_body").tell(obs, party[1]) end
+  if not party.raid then include("ponder").hold(obs) end   -- each after a time of its own, and none in a fight; a raid five makes room for each as it comes
   if camp.keep_all then   -- a raid's five: a blue or better is rolled for, and room made for it (room.lua)
     include("room").rolls(obs, camp.holdings(obs), camp.drink, pass, combat.wants)
   else
@@ -9269,7 +9269,7 @@ function decide(obs)
       memory.ground, memory.wet_since = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }, nil
       include("dive").landed()
     elseif not obs.in_combat and not obs.moving and not dry_leader and not include("ashore").busy(obs) and
-           (party.raid or #include("to_body").bodies(obs) == 0) then   -- nor away from one we are to raise
+           (#include("to_body").bodies(obs) == 0) then   -- nor away from one we are to raise
       if type(memory.wet_since) ~= "number" or obs.tick < memory.wet_since then memory.wet_since = obs.tick end
       if include("dive").behind(obs, memory.ground) then memory.ground = nil end   -- the other side of the wall we dived under
       local g = memory.ground
@@ -9391,8 +9391,8 @@ function decide(obs)
   end
   if obs.dead or obs.ghost then return recover(obs) end
   release_word(obs)
-  if party and not party.raid then raise.bars = here and obs.map == here.map and include("far_body").barred or nil end
-  if party and here and obs.map == here.map and not party.raid and not party.escort and not memory.resting_order and
+  if party then raise.bars = here and obs.map == here.map and include("far_body").barred or nil end
+  if party and here and obs.map == here.map and not party.escort and not memory.resting_order and
      include("far_body").step(obs, role_of(obs) == "healer" and raise.can(obs.class) and camp.known(({ [2] = "Redemption", [5] = "Resurrection", [7] = "Ancestral Spirit" })[obs.class] or "Revive") and true or false, {
        reach = raise.reach or 60, say = say, tell = tell_all, go = function(p, why) go(obs, p, why) end,
        stop = function(o) memory.going = nil if o.moving then wb.stop() end end,

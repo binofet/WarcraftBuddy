@@ -8,7 +8,7 @@ local M = {}
 
 function M.step(obs, here, party, say)
   if obs.class ~= 9 or not here or obs.map ~= here.map or obs.in_combat or obs.dead or obs.ghost then return false end
-  if type(party) ~= "table" or party.raid or not class.lay_stone or not rawget(wb, "self_raise") then return false end
+  if type(party) ~= "table" or not class.lay_stone or not rawget(wb, "self_raise") then return false end
   if obs.moving or (obs.move_remaining or 0) > 0.5 then return false end
   local at_it = memory.stone_at_it == true
   if not at_it and obs.tick % 4 ~= 0 then return false end
