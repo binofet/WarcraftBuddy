@@ -12,8 +12,8 @@ local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local said, kept, cast, moved = {}, nil, {}, nil
 local none = function() end
-local SPELLS = { [355] = "Taunt", [72] = "Shield Bash", [9999] = "Summon Helper", [133] = "Fireball", [118] = "Polymorph" }
-local EFFECTS = { [9999] = { 28, 0, 0 } }
+local SPELLS = { [355] = "Taunt", [72] = "Shield Bash", [9999] = "Summon Helper", [133] = "Fireball", [118] = "Polymorph", [34931] = "Mana Burn" }
+local EFFECTS = { [9999] = { 28, 0, 0 }, [34931] = { 62, 0, 0 } }
 local BOOK = { { id = 355, name = "Taunt", level = 10, passive = false }, { id = 72, name = "Shield Bash", level = 12, passive = false } }
 local function base(extra)
   said, cast, moved = {}, {}, nil
@@ -383,6 +383,19 @@ fight({ foe(X, 5555, "Gnome Shouter", 3, 0, { casting_spell = 9999, cast_remaini
 local bashed = false
 for _, c in ipairs(cast) do if c == "Shield Bash@" .. X then bashed = true end end
 expect(bashed, "Shield Bash on a caller starting its call", table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+-- 7b. One that burns our mana, beside the tank and out of its reach (Ourdan, the Mana-Tombs, 23:17:49).
+for _, d in ipairs({ 3, 12 }) do
+  base()
+  kept = nil
+  fight({ foe(NEAR, 6223, "Leprous Defender", 3, 0), foe(X, 18331, "Ethereal Darkcaster", d, 1, { casting_spell = 34931, cast_remaining = 1.8 }) }, 5)
+  bashed = false
+  for _, c in ipairs(cast) do if c == "Shield Bash@" .. X then bashed = true end end
+  expect(bashed == (d == 3), "a Mana Burn " .. d .. " yards off: " .. (d == 3 and "Shield Bash" or "out of reach"), table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+end
+base()
+kept = { menders = { ["18331"] = { name = "Ethereal Darkcaster", spell = 34931, burns = true } } }
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(X, 18331, "Ethereal Darkcaster", 6, 0) }, 20, { target = NEAR })
+expect(memory.target == X and has("it burns our mana"), "one that burns our mana: before any other", tostring(memory.target) .. " | " .. table.concat(said, " | "))
 -- 8. Kept callers of another shape: no error, nothing a caller.
 base()
 kept = { callers = "x" }

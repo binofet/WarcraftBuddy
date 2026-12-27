@@ -1040,7 +1040,7 @@ function c.dot(name, unit)
 end
 
 -- Stops an enemy's cast with the first of the named spells that can. Each
--- within its own reach: a cast that mends first; with one in the fight there
+-- within its own reach: a cast that mends first, then one that burns our mana; with one in the fight there
 -- that mends its fellows, no other creature's (menders.lua: the button is
 -- kept for its mends, not spent on its bolts); else the nearest.
 -- A boss we keep aloof from is reached a little further off, as in c.cast.
@@ -1051,9 +1051,11 @@ function c.interrupt(...)
     if c.ready(name) then
       local reach = math.max(c.range(name) or 0, 5)
       local mending, player, nearest
+      local most = 0
       for _, unit in ipairs(obs.units) do
         if unit.hostile and not unit.dead and unit.casting_spell and (unit.cast_remaining or 0) > 0.3 and unit.distance <= reach + (reach > 6 and girth_of(unit) or 0) then
-          if menders.casting(unit) and (not mending or unit.distance < mending.distance) then mending = unit end
+          local what = menders.casting(unit)
+          if what and (what > most or what == most and unit.distance < mending.distance) then mending, most = unit, what end
           if unit.is_player and (not player or unit.distance < player.distance) then player = unit end
           if not nearest or unit.distance < nearest.distance then nearest = unit end
         end

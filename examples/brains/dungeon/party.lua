@@ -2124,6 +2124,20 @@ function stop_caller(obs, foes)
       for _, e in ipairs(c and c.effects or {}) do if e == 28 or e == 56 then calling = true end end
     end
     local fleeing = kind and u.moving and u.max_health > 0 and u.health < u.max_health * 0.3 and u.target ~= obs.guid
+    -- And a cast that mends them or burns our mana (menders.lua): the tank's too, which
+    -- no class file presses. (Ourdan, the Mana-Tombs, 2026-12-26: Shield Bash known,
+    -- fourteen Mana Burns beside us, not pressed once.)
+    local what = not party.raid and (u.cast_remaining or 0) > 0.3 and include("menders").casting(u)
+    if what and not calling then
+      for _, name in ipairs(STOPS) do
+        local id = camp.known(name)
+        local f = id and wb.spell(id)
+        if id and wb.cooldown(id) == 0 and u.distance <= (f and (f.range or 0) > 0 and f.range or 5) and camp.press(obs, name, u.guid) then
+          say(obs, string.format("%s on %s, %s", name, u.name or "?", what == 2 and "which mends" or "which burns our mana"))
+          return true
+        end
+      end
+    end
     if calling or fleeing then
       for _, name in ipairs(calling and STOPS or SLOWS) do
         local id = camp.known(name)
@@ -2199,8 +2213,8 @@ local function kill_order(obs, foes)
         -- our ground each time and the head fell back).
         local hung = type(memory.hung_back) == "table" and memory.hung_back[unit.guid]
         if kind == "calls" and now_kind ~= "calls" and not hung and not back_again(unit) and now.health >= now.max_health * 0.5 then r = "it calls for help"
-        elseif menders.known(unit.entry) and not menders.known(now.entry) and now_kind ~= "calls" and not hung and not back_again(unit) and
-               now.health >= now.max_health * 0.5 then r = "it mends the others"
+        elseif menders.rank(unit.entry) > menders.rank(now.entry) and now_kind ~= "calls" and not hung and not back_again(unit) and
+               now.health >= now.max_health * 0.5 then r = menders.rank(unit.entry) == 2 and "it mends the others" or "it burns our mana"
         -- Only one within 20 yards: further off it is the ranged members',
         -- and the rule below would hand the head straight back (dgh
         -- Gnomeregan 2026-12-24 19:13:25.9-19:13:26.9: a Holdout Technician
@@ -2226,7 +2240,7 @@ local function kill_order(obs, foes)
       local score = (1 - unit.health / math.max(unit.max_health, 1)) * 30 - unit.distance
       local kind = caller_kind(unit)
       if kind == "calls" then score = score + 80
-      elseif menders.known(unit.entry) then score = score + 60
+      elseif menders.known(unit.entry) then score = score + 58 + menders.rank(unit.entry)
       elseif kind == "flees" and unit.health < unit.max_health * 0.35 then score = score + 25 end
       if unit.power_type == 0 and unit.max_power > 0 then score = score + 12 end
       if unit.guid == memory.target then score = score + 15 end
