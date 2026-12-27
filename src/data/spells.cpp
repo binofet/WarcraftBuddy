@@ -103,6 +103,8 @@ SpellData::SpellData(const std::string& dir) {
   map(dir + "/Talent.dbc", 19, &talents_);
   map(dir + "/TalentTab.dbc", 23, &talent_tabs_);
   map(dir + "/SkillLine.dbc", 4, &skill_lines_);
+  map(dir + "/SpellFocusObject.dbc", 2, &places_);
+  map(dir + "/TotemCategory.dbc", 20, &tools_);
   if (map(dir + "/SkillLineAbility.dbc", 12, &skill_abilities_))
     for (uint32_t i = 0; i < skill_abilities_.records; ++i) ability_of_.emplace(u32_at(skill_abilities_.record(i), 2), i);
 }
@@ -250,10 +252,35 @@ bool SpellData::recipe(uint32_t spell, Recipe* out) const {
     r.reagent[i] = u32_at(s, 52 + i), r.count[i] = u32_at(s, 60 + i);
     if (r.reagent[i] && static_cast<int32_t>(r.reagent[i]) > 0) uses = true; else r.reagent[i] = r.count[i] = 0;
   }
+  r.place = u32_at(s, 18);
+  for (uint32_t i = 0; i < 2; ++i) r.tool_item[i] = u32_at(s, 50 + i), r.tool[i] = u32_at(s, 222 + i);
   for (uint32_t i = 0; i < 3 && !r.makes; ++i) r.makes = u32_at(s, 107 + i);
   if (!uses && !r.makes) return false;
   *out = r;
   return true;
+}
+
+std::string SpellData::place_name(uint32_t place) const {
+  const uint8_t* r = places_.records ? places_.find(place) : nullptr;
+  return r ? std::string(places_.string(u32_at(r, 1))) : "";
+}
+
+std::string SpellData::tool_name(uint32_t kind) const {
+  const uint8_t* r = tools_.records ? tools_.find(kind) : nullptr;
+  return r ? std::string(tools_.string(u32_at(r, 1))) : "";
+}
+
+// As the server compares them: the same family (field 18), and every bit asked for (field 19).
+std::vector<uint32_t> SpellData::serves_as(uint32_t kind) const {
+  std::vector<uint32_t> out;
+  const uint8_t* own = kind && tools_.records ? tools_.find(kind) : nullptr;
+  if (!own) return out;
+  for (uint32_t i = 0; i < tools_.records; ++i) {
+    const uint8_t* r = tools_.record(i);
+    uint32_t asked = u32_at(r, 19);
+    if (u32_at(r, 18) == u32_at(own, 18) && (u32_at(own, 19) & asked) == asked) out.push_back(u32_at(r, 0));
+  }
+  return out;
 }
 
 bool SpellData::lock_accepts(uint32_t lock_id, uint32_t lock_type) const {

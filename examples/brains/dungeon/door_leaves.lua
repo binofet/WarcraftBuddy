@@ -1,6 +1,13 @@
 -- Made by dev/tools/gen_doors.py from AzerothCore's published gameobject and gameobject_template and the
--- client's GameObjectDisplayInfo.dbc: by map, each door's { entry, x, y, leaf from x, y, to x, y, foot z, top z }.
+-- client's GameObjectDisplayInfo.dbc: by map, each door's { entry, x, y, leaf from x, y, to x, y, foot z, top z },
+-- and of one in the open world, whose lock wants a key, the seconds it stays open (0: it does not fall shut).
 return {
+  [0] = {
+    { 101850, 2908.2, -818.2, 2910.9, -816.8, 2905.2, -819.1, 160.3, 164.5, 3 },   -- Cathedral Door
+    { 101851, 2886.3, -827.3, 2889.1, -825.9, 2883.4, -828.2, 160.3, 164.5, 3 },   -- Armory Door
+    { 174626, 1267.6, -2567.4, 1267.1, -2567.6, 1271.2, -2565.5, 94.1, 99.9, 3 },   -- Scholomance Door
+    { 175369, 3185.5, -4039.1, 3185.6, -4031.3, 3185.3, -4046.9, 107.7, 121.9, 3 },   -- Elders' Square Service Entrance
+  },
   [33] = {
     { 18895, -242.6, 2159.1, -243.0, 2159.2, -239.3, 2157.8, 90.6, 95.7 },   -- Courtyard Door
     { 18934, -251.2, 2116.4, -252.1, 2114.1, -250.4, 2118.6, 81.2, 87.2 },   -- Cell Door
@@ -172,6 +179,9 @@ return {
     { 176194, 3541.9, -3068.6, 3539.4, -3070.6, 3544.8, -3066.9, 135.7, 140.0 },   -- Hall of the High Command
     { 176424, 3929.6, -3384.9, 3921.8, -3385.8, 3937.3, -3384.1, 118.9, 133.1 },   -- Doodad_GuildInstanceBLOCKER
     { 181071, 4044.3, -3334.2, 4045.1, -3332.5, 4043.5, -3336.2, 115.5, 118.3 },   -- Ysida's Cage
+  },
+  [530] = {
+    { 184912, -309.7, 3079.0, -306.9, 3079.6, -312.4, 3078.3, -3.6, 3.5, 5 },   -- The Shattered Halls
   },
   [542] = {
     { 181766, -3.0, -115.5, 8.7, -115.8, -14.3, -114.6, -40.9, -27.7 },   -- Doodad_Hellfire_DW_PrisonEntry01

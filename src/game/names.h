@@ -27,10 +27,12 @@ struct ItemName {
   float damage_min = 0, damage_max = 0;
   uint32_t delay_ms = 0, armor = 0;
   uint32_t use_spell = 0;                  // Cast when the item is used; 0 if it has no use.
+  uint32_t teaches = 0;                    // The spell a recipe, mount or companion item teaches; 0 for none.
   uint32_t classes = 0xffffffff;           // Who may wear or use it: bit (class - 1).
   uint32_t resist[6] = {};                 // Holy, fire, nature, frost, shadow, arcane.
   std::vector<std::pair<uint32_t, int32_t>> stats;  // Stat type (ITEM_MOD) and how much.
   std::vector<uint32_t> worn_spells;       // On us while it is worn: spell power, mana regeneration...
+  uint32_t tool = 0;                       // The kind of tool it is (TotemCategory.dbc: hammer, rod...); 0 for none.
   // The rest of the packet was read as expected. When false only the name,
   // class and quality above are certain.
   bool complete = false;

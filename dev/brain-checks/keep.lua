@@ -75,4 +75,21 @@ supply.shop(obs(), { made = { [118] = 5, [13446] = 5 }, stat = {}, grows = {} })
 local offered = {}
 for _, g in ipairs(sold.goods or {}) do offered[g.entry] = true end
 expect(offered[118] and not offered[13446], "the board offers the lesser potion and not the raid's own", tostring(offered[118]) .. " " .. tostring(offered[13446]))
+
+-- The Seal of Ascension is a ring by its kind and a key by its use: never given away, and not worn even with a finger bare.
+do
+  local plain = wb.item
+  local ring = { class = 4, subclass = 0, inventory_type = 11, quality = 3, item_level = 61, stats = { [7] = 20 }, resist = { 0, 0, 0, 0, 0, 0 } }
+  wb.item = function(e) if e == 12344 or e == 4999 then return ring end return plain(e) end
+  expect(why(mage, { entry = 12344 }) == "opens a way" and why(mage, { entry = 4999 }) == "free", "the Seal of Ascension is kept, a like ring is not")
+  inc.combat = nil      -- the real one
+  local combat = include("combat")
+  local function put_on(entry)
+    local held = { entry = entry, guid = "r", count = 1, quality = 3, inventory_type = 11, bag = 255, slot = 30 }
+    return combat.upgrade({ class = 1, level = 60, tick = 9, items = { held }, units = {} }, held)
+  end
+  expect(put_on(4999) == true, "a ring goes on a bare finger")
+  expect(put_on(12344) == false, "the Seal does not")
+  wb.item = plain
+end
 if bad > 0 then error(bad .. " wrong") end

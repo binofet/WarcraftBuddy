@@ -276,7 +276,7 @@ M.instances.smlib = {
 M.instances.smarm = {
   levels = { 32, 42 },
   name = "Scarlet Monastery: Armory", map = 189,
-  outside = { map = 0, door = { x = 2878.0, y = -839.3, z = 160.3 }, meet = { x = 2885.0, y = -822.0, z = 160.3 } },
+  outside = { map = 0, door = { x = 2878.0, y = -839.3, z = 160.3 }, meet = { x = 2885.0, y = -822.0, z = 160.3 }, key_from = "smlib" },
   exit = { x = 1608.7, y = -309.0, z = 20.8 },
   hearth_out = { inn = { alliance = SOUTHSHORE } },
   stops = {
@@ -309,7 +309,7 @@ M.instances.smarm = {
 M.instances.smcath = {
   levels = { 36, 44 },
   name = "Scarlet Monastery: Cathedral", map = 189,
-  outside = { map = 0, door = { x = 2925.2, y = -820.5, z = 160.3 }, meet = { x = 2906.1, y = -813.8, z = 160.3 } },
+  outside = { map = 0, door = { x = 2925.2, y = -820.5, z = 160.3 }, meet = { x = 2906.1, y = -813.8, z = 160.3 }, key_from = "smlib" },
   exit = { x = 853.7, y = 1308.1, z = 18.7 },
   hearth_out = { inn = { alliance = SOUTHSHORE } },
   clear_first = { [3976] = { yards = 80, calls = { [4540] = true, [4303] = true, [4302] = true, [4301] = true, [4300] = true, [4299] = true } } },

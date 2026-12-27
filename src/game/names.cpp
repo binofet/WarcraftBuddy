@@ -257,8 +257,16 @@ bool Names::apply_item(ByteView body) {
       r.skip(16);
       if (spell && trigger == 0 && !item.use_spell) item.use_spell = spell;  // Trigger 0: on use.
       if (spell && trigger == 1) item.worn_spells.push_back(spell);                    // 1: while worn.
+      // 6: what is learned from it. Using such an item casts one general spell for all of them (483 or 55884).
+      if (static_cast<int32_t>(spell) > 0 && trigger == 6 && !item.teaches) item.teaches = spell;
     }
     item.complete = r.ok();
+    r.u32();           // Binding.
+    r.cstr();          // Description.
+    r.skip(15 * 4);    // Page, language, material, quest, lock, material, sheath, two random properties, block, set,
+                       // durability, area, map and the kind of bag it goes into.
+    uint32_t tool = r.u32();
+    if (r.ok()) item.tool = tool;
   }
   if (!item.complete) {
     ItemName plain;

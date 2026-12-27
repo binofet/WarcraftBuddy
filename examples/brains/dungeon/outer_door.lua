@@ -1,0 +1,169 @@
+-- A locked door out in the open, before a dungeon's way in: the Scholomance's,
+-- those of the Scarlet Monastery's Cathedral and Armory. It wants a key, one of
+-- us has it, and it falls shut by itself some seconds after it is opened
+-- (door_leaves.lua, the last number). So: everybody up to it first, then the one
+-- with the key opens it, and all go through. Whoever is through waits behind it
+-- until nobody is left before it; the one with the key opens again for them.
+-- The same on the way out, and for whoever carries the key, not the leader alone.
+local shut_doors = include("shut_doors")
+local camp = include("camp")
+local M = {}
+
+local DOOR = 0
+local CLICK = 4       -- a click from beyond 5 yards is refused (shut_doors.lua)
+local AGAIN = 8       -- ticks before it is clicked again (shut_doors.lua)
+local TRIES = 3       -- and how often (shut_doors.lua)
+local LONGEST = 3600  -- ticks: fifteen minutes, the leader's wait for those outside (party.lua, "far")
+
+-- The outer door in our view, and its leaf.
+local function find(obs)
+  local all = include("door_leaves")[obs.map]
+  if not all then return nil end
+  local best, leaf
+  for _, o in ipairs(obs.objects or {}) do
+    if o.type == DOOR and type(o.x) == "number" and (not best or (o.distance or 0) < (best.distance or 0)) then
+      for _, l in ipairs(all) do
+        if l[10] and l[1] == o.entry and math.abs(l[2] - o.x) < 1 and math.abs(l[3] - o.y) < 1 then best, leaf = o, l end
+      end
+    end
+  end
+  return best, leaf
+end
+
+-- On which side of the leaf: true or false.
+local function side(l, p) return (l[6] - l[4]) * (p.y - l[5]) - (l[7] - l[5]) * (p.x - l[4]) > 0 end
+
+-- Does the way from here to there go through the leaf? nil: not known yet.
+local function crosses(obs, l, place)
+  if not rawget(wb, "path") then return true end
+  local way, why = wb.path(place.x, place.y, place.z or obs.z)
+  if type(way) ~= "table" or type(way.points) ~= "table" then
+    if why == "planning" then return nil end
+    return true
+  end
+  local px, py, pz = obs.x, obs.y, obs.z
+  for _, p in ipairs(way.points) do
+    if shut_doors.through(l, px, py, pz, p[1], p[2], p[3]) then return true end
+    px, py, pz = p[1], p[2], p[3]
+  end
+  return false
+end
+
+-- As far on the other side of the leaf as we stand on this one, and a click's reach more.
+local function beyond(l, p)
+  local mx, my = (l[4] + l[6]) / 2, (l[5] + l[7]) / 2
+  local nx, ny = l[7] - l[5], l[4] - l[6]
+  local n = math.sqrt(nx * nx + ny * ny)
+  if (p.x - mx) * nx + (p.y - my) * ny > 0 then n = -n end
+  local far = shut_doors.leaf_off(l, p) + CLICK
+  return { x = mx + nx / n * far, y = my + ny / n * far, z = l[8] }
+end
+
+-- Where one of ours is: seen, else what it last said of itself. Second: its map.
+local function where(obs, m)
+  local u = m.unit and obs.units and obs.units[m.unit]
+  if u and type(u.x) == "number" then return u, obs.map end
+  local h = type(memory.heard) == "table" and memory.heard[string.lower(m.name or "")]
+  if type(h) == "table" and type(h.x) == "number" and type(h.time) == "number" and (memory.now or 0) - h.time < 15 then return h, h.map end
+end
+
+-- One tick at such a door on the way to `goal` ({ x, y, z }). `o`: go(obs, place,
+-- why), say(obs, text), halt(). `inside`: the dungeon's map when that is where we are
+-- going, so whoever is in there already is through. `away`: to the side the goal is
+-- not on (a member sent off to the shops knows only the dungeon's own door).
+-- "busy": the tick is ours. "locked": all stand at it and nobody opened it.
+-- nil: no such door between us and the goal, or everybody is through.
+function M.step(obs, goal, inside, o, away)
+  if obs.dead or obs.ghost or obs.in_combat or type(goal) ~= "table" or type(goal.x) ~= "number" then return nil end
+  local door, leaf = find(obs)
+  if not door then return nil end
+  local there = side(leaf, goal) ~= (away == true)
+  local before = side(leaf, obs) ~= there
+  if before then
+    local on = away or crosses(obs, leaf, goal)
+    if on == false then return nil end
+    if on == nil then   -- the way not known yet: up to it no nearer
+      if shut_doors.leaf_off(leaf, obs) > CLICK then return nil end
+      if obs.moving then o.halt() end
+      return "busy"
+    end
+  end
+  local w = memory.outer_door
+  if type(w) ~= "table" or w.guid ~= door.guid or w.there ~= there or type(w.since) ~= "number" or type(w.last) ~= "number" or type(w.n) ~= "number" or
+     obs.tick < w.last or obs.tick - w.last > 40 then
+    w = { guid = door.guid, there = there, since = obs.tick, last = obs.tick, n = 0 }
+    memory.outer_door = w
+  end
+  w.last = obs.tick
+  local name = door.name or tostring(door.entry)
+  local missing, close = nil, true   -- who is still before it; do they all stand at it
+  for _, m in ipairs(obs.party or {}) do
+    if m.online ~= false and not m.dead and not m.ghost then
+      local p, map = where(obs, m)
+      if not (p and inside and map == inside) and (not p or map ~= obs.map or side(leaf, p) ~= there) then
+        missing = missing or m.name or "one of us"
+        if not p or map ~= obs.map or shut_doors.leaf_off(leaf, p) > CLICK then close = false missing = m.name or missing end
+      end
+    end
+  end
+  if not before and not missing then memory.outer_door = nil return nil end   -- all through
+  if obs.tick - w.since > LONGEST then   -- somebody never came: without them
+    if not w.late then
+      w.late = true
+      o.say(obs, string.format("fifteen minutes at %s and %s is not there: on without them", name, missing or "nobody"))
+    end
+    if not before then return nil end
+    close = true
+  end
+  if not door.ready then
+    w.open = w.open or obs.tick
+    w.at, w.all = nil, nil
+    if not before then if obs.moving and side(leaf, obs) == there and shut_doors.leaf_off(leaf, obs) > CLICK then o.halt() end return "busy" end
+    -- Only where we get through before it falls shut again.
+    local left = leaf[10] - (obs.tick - w.open) / 4
+    if leaf[10] == 0 or shut_doors.leaf_off(leaf, obs) <= left * (obs.run_speed or 7) then
+      if not w.through then w.through = true o.say(obs, "through " .. name .. ", all together") end
+      w.up = nil
+      o.go(obs, away and beyond(leaf, obs) or goal, "through " .. name)
+      return "busy"
+    end
+  else
+    w.open, w.through = nil, nil
+  end
+  local may = camp.may_use(obs, door) == true
+  if not before and not may then   -- through, and no key: out of the way, and wait
+    if obs.moving then o.halt() end
+    return "busy"
+  end
+  if (door.distance or 0) > CLICK then
+    if not obs.moving or not w.up then w.up = true o.halt() wb.raw_approach(door.guid, 3) end
+    return "busy"
+  end
+  if obs.moving then o.halt() return "busy" end
+  if not close or not door.ready then
+    w.all = nil
+    if missing and w.said ~= missing then
+      w.said = missing
+      if may then o.say(obs, string.format("at %s with its key: waiting for %s, then all through at once", name, missing)) end
+    end
+    return "busy"
+  end
+  w.all = w.all or obs.tick
+  if may and w.n < TRIES then
+    if w.at and obs.tick - w.at < AGAIN then return "busy" end
+    w.n, w.at = w.n + 1, obs.tick
+    o.say(obs, "all at " .. name .. ": opening it")
+    wb.use_object(door.guid)
+    return "busy"
+  end
+  -- Time for whoever has the key to try as often as we would.
+  if obs.tick - w.all < (TRIES + 1) * AGAIN then return "busy" end
+  if not w.locked then
+    w.locked = true
+    local _, wants = camp.may_use(obs, door)
+    o.say(obs, string.format("%s stays shut with all of us at it (%s)", name, may and "clicked three times" or "it wants " .. tostring(wants)))
+  end
+  return "locked"
+end
+
+return M
