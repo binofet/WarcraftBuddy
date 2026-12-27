@@ -440,6 +440,7 @@ end
 
 -- True while the hearthstone is being cast: the caller holds still.
 function M.homing(obs)
+  if M.jumps().casting(obs) then return true end                 -- a teleport is held still for the same way
   local s = state()
   local u = type(s.unseat) == "table" and s.unseat or nil
   if u and obs.tick >= u.at and obs.tick - u.at < UNSEAT and not obs.in_combat then
@@ -1927,10 +1928,15 @@ end
 
 function M.to(obs, place, within)
   if M.flying(obs) then return "going" end
+  local jump = M.jumps()
+  if jump.busy() or not M.homing(obs) then
+    local how = jump.to(obs, place)
+    if how then return how end
+  end
   if not M.homing(obs) then
     local way = s_lift(place) and lifts().to(obs, place, within, walk)      -- a lift chosen for this goal: held to
     if way then return way end
-    local how = M.jumps().to(obs, place) or M.by_portal(obs, place) or to_tunnel(obs, place) or flight(obs, place) or round_west(obs, place) or lifts().to(obs, place, within, walk) or across(obs, place, within)
+    local how = M.by_portal(obs, place) or to_tunnel(obs, place) or flight(obs, place) or round_west(obs, place) or lifts().to(obs, place, within, walk) or across(obs, place, within)
     if how then return how end
   end
   local how = walk(obs, place, within)

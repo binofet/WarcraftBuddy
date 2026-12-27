@@ -29,6 +29,7 @@ local function start()
   }, { __index = function() return function() end end })
   local travel = include("travel")
   travel.hottest = function() if hot then return 8000, -2679, 55 end end
+  include("life")
   return travel.jumps()
 end
 local jump = start()
@@ -64,6 +65,20 @@ jump = start() book = { { id = 3567 } }
 expect(jump.serves(o, { map = 1, x = 1500, y = -4200, z = 20 }) == nil, "a mage without its rune: no")
 o.items[2] = { entry = 17031, guid = "0x2", count = 1 }
 expect(jump.serves(o, { map = 1, x = 1500, y = -4200, z = 20 }) == 3567, "with one: yes")
+-- With others: never.
+jump = start() o.party = { { guid = "0x9", name = "Dunzin" } } expect(jump.serves(o, DENDRITE) == nil and jump.to(o, DENDRITE) == nil and #casts == 0, "in a party: walks with it")
+o.party = {} memory.company = { co = { quest = next(include("company").OPEN), members = {}, caller = "x", phase = "go", till = 99999 } }
+expect(include("company").on() and jump.serves(o, DENDRITE) == nil, "called to a company: no")
+memory.company = nil memory.quest = { trip = { mates = { dunzin = true } } } expect(jump.serves(o, DENDRITE) == nil, "a hand-in trip together: no")
+memory.quest = { trip = { leader = "dunzin" } } expect(jump.serves(o, DENDRITE) == nil, "joined another's: no")
+memory.quest = { trip = {} } expect(jump.serves(o, DENDRITE) == MOON, "a trip alone: yes")
+jump = start() jump.alone = nil expect(jump.serves(o, DENDRITE) == nil and include("travel").jumps().to(o, DENDRITE) == nil, "a policy that says nothing of it (dungeon party, artisan): never")
+-- Held still for the cast, whoever asks, and the stone is not cast over by it.
+jump = start() expect(not include("travel").homing(o), "nothing cast: not held")
+include("travel").to(o, DENDRITE) expect(casts[1] == MOON and include("travel").homing(o), "held still while it is cast")
+o.tick, o.casting_spell, o.x, o.y = 1003, nil, 7992, -2680
+memory.travel = memory.travel or {} memory.travel.x = 5
+jump.to(o, DENDRITE) expect(memory.travel.x == nil and not include("travel").homing(o), "there: the walk planned anew, held no more")
 -- Refused, or struck while casting: left for ten minutes.
 jump = start() jump.to(o, DENDRITE) o.casting_spell = nil o.tick = 1010
 expect(jump.to(o, DENDRITE) == nil and jump.serves(o, DENDRITE) == nil, "it did not carry us: not again at once")

@@ -4,8 +4,10 @@
 --   serves(obs, place)    -> the spell, when one we can cast now brings us nearer; nil
 --   to(obs, place)        -> "going" while it is cast, nil when it is not the way (travel.to asks first)
 --   back(obs, place)      -> true when no way leads on from where it set us down, and the hearthstone has begun
+-- Only for one who travels alone: a mage does not leave its four on the road to a dungeon. M.alone(obs) says who that
+-- is, and only life.lua sets it; dungeon parties and artisans come by travel.lua too, and for them there is no spell.
 -- Within one map: whoever goes to another continent asks ride.lua.
-local M = {}
+local M = { alone = nil }
 -- (Included as "world/jump" from other folders, where "teleports" alone is not found. M.travel: set by travel.lua.)
 local ok, TELEPORTS = pcall(include, "teleports")
 if not ok or type(TELEPORTS) ~= "table" then TELEPORTS = include("world/teleports") end
@@ -61,7 +63,7 @@ end
 
 function M.serves(obs, place)
   local list = known()
-  if #list == 0 or obs.in_combat or obs.dead or obs.ghost or place.map and place.map ~= obs.map then return nil end
+  if #list == 0 or not (M.alone and M.alone(obs)) or obs.in_combat or obs.dead or obs.ghost or place.map and place.map ~= obs.map then return nil end
   local s, best, least = store(), nil, flat(obs.x, obs.y, place.x, place.y)
   for _, id in ipairs(list) do
     local t = TELEPORTS[id]
@@ -80,6 +82,13 @@ function M.serves(obs, place)
   return walks_on(obs, best, t, place) and best or nil
 end
 
+-- Cast and not yet done with (travel.homing holds everybody still for it, as for the hearthstone).
+function M.busy() return type(store().cast) == "table" end
+function M.casting(obs)
+  local c = store().cast
+  return type(c) == "table" and c.map == obs.map and obs.tick >= c.at and not obs.in_combat and (obs.casting_spell == c.spell or obs.tick - c.at < 8)
+end
+
 function M.to(obs, place)
   local s = store()
   local c = type(s.cast) == "table" and s.cast or nil
@@ -89,6 +98,8 @@ function M.to(obs, place)
     if t and flat(obs.x, obs.y, t.x, t.y) < flat(obs.x, obs.y, c.x, c.y) then
       s.cast, s.landed = nil, { map = t.map, x = t.x, y = t.y }
       wb.log(t.name .. ": there")
+      memory.travel = type(memory.travel) == "table" and memory.travel or {}
+      memory.travel.x = nil                    -- the walk is planned anew from here, as after a flight
       M.travel.afresh()
       return nil
     end
