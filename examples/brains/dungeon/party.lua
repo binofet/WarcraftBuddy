@@ -2188,7 +2188,7 @@ function stop_caller(obs, foes)
     -- And a cast that mends them or burns our mana (menders.lua): the tank's too, which
     -- no class file presses. (Ourdan, the Mana-Tombs, 2026-12-26: Shield Bash known,
     -- fourteen Mana Burns beside us, not pressed once.)
-    local what = not party.raid and (u.cast_remaining or 0) > 0.3 and include("menders").casting(u)
+    local what = (u.cast_remaining or 0) > 0.3 and include("menders").casting(u)
     if what and not calling then
       for _, name in ipairs(stops) do
         local id = camp.known(name)
@@ -2235,7 +2235,7 @@ local function kill_order(obs, foes)
   local menders = include("menders")
   for _, unit in ipairs(foes) do menders.see(unit) end
   -- One that becomes something bigger if it lives (turns.lua).
-  if not party.raid then
+  do
     local it, why = include("turns").first(here, foes, now, function(u) return class.avoided(obs, u.guid) end)
     if it then return it, why, now end
   end
@@ -2303,7 +2303,7 @@ local function kill_order(obs, foes)
           r = "it runs for help at low health"
         elseif now.distance > 25 and unit.distance < 10 then r = string.format("ours is %.0f yards off", now.distance)
         -- Not off a caller or a mender: those rules would take it straight back.
-        elseif not party.raid and not now_kind and not hung and menders.rank(now.entry) == 0 and not back_again(unit) then
+        elseif not now_kind and not hung and menders.rank(now.entry) == 0 and not back_again(unit) then
           r = include("came_later").first(unit, now, boss_here(now.entry))
         end
         if r and (not other or unit.distance < other.distance) then other, why = unit, r end
@@ -2406,7 +2406,7 @@ end
 -- The second one, for a warlock's Succubus (hold.lua). Returns the foes without it.
 function choose_charmed(obs, foes)
   local hold = include("hold")
-  local guid = not party.raid and hold.charm(obs, foes, function(unit, kind) return may_hold(obs, unit, kind) and not include("uncharmed").known(unit.entry) end) or nil
+  local guid = hold.charm(obs, foes, function(unit, kind) return may_hold(obs, unit, kind) and not include("uncharmed").known(unit.entry) end) or nil
   if guid ~= memory.charmed then
     memory.charmed, memory.changed = guid, true
     if guid then
@@ -2936,7 +2936,7 @@ end
 local function tank_fight(obs, foes)
   if off_planted(obs) then return end
   if off_blast(obs, foes) then return end
-  if not party.raid and include("cone").step(obs, foes, go, say) then return end   -- sprayed at another, the tank between
+  if include("cone").step(obs, foes, go, say) then return end   -- sprayed at another, the tank between
   local target = loose(obs, foes) or find(foes, memory.target) or foes[1]
   if include("held_back").is(target.guid) then return end   -- no blow or throw at it now (held_back.lua)
   -- A walk begun to another one ends when what we are on now is in reach: the class file
@@ -3256,10 +3256,10 @@ function member_fight(obs, foes, role, orders)
   -- Nobody calls the targets: everyone takes the nearest until that changes.
   local phase = orders.phase
   if phase == "down" or not lead then phase = nil end
-  if not party.raid and phase ~= "pull" and include("cone").step(obs, foes, go, say) then return end   -- aside, out of what one sprays before him
+  if phase ~= "pull" and include("cone").step(obs, foes, go, say) then return end   -- aside, out of what one sprays before him
   -- Beyond the reach of one that strikes all round him (aloof.lua): healer
   -- and shooters, unless something is on them.
-  local aloof = lead and not on_me and not party.raid and phase ~= "pull" and (role == "healer" or shooter(obs)) and
+  local aloof = lead and not on_me and phase ~= "pull" and (role == "healer" or shooter(obs)) and
                 include("aloof").step(obs, here, foes, lead, go, say) or nil
   if aloof == "go" then return end
   if aloof == "wait" and role ~= "healer" then return end
@@ -3321,7 +3321,7 @@ function member_fight(obs, foes, role, orders)
     if dry_in_fight(obs) then return end
     if obs.class == 11 then
       if mend.shape(obs) or mend.run(obs, lead and lead.guid, phase == "pull" or phase == "shoot") then return end
-    elseif not (not party.raid and include("bring").heals_wait(obs, foes, phase, lead)) and combat.support(obs) then return end
+    elseif not include("bring").heals_wait(obs, foes, phase, lead) and combat.support(obs) then return end
     -- Nobody needs a heal this moment: out of reach of those who kick casts, before the next.
     if kicked and include("breakers").out(obs, foes, lead, go, say) then return end
     -- Nobody needs a heal this moment: the undead one named for it is shackled
@@ -3333,15 +3333,15 @@ function member_fight(obs, foes, role, orders)
     -- With mana to spare, the tank is mended early: that is less rest afterwards.
     -- Greater Heal first: at 64, rank 5 gives 1,966 and Heal rank 4 gives 712, for the
     -- same mana and time (Spell.dbc; Jaina, from Quagmirran's fight, 2026-12-26 07:32:43).
-    if lead and lead.distance < 36 and not on_me and (party.raid or not include("bring").heals_wait(obs, foes, phase, lead)) and
+    if lead and lead.distance < 36 and not on_me and not include("bring").heals_wait(obs, foes, phase, lead) and
        lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.5 and
        (camp.press(obs, "Greater Heal", lead.guid) or camp.press(obs, "Heal", lead.guid) or camp.press(obs, "Lesser Heal", lead.guid)) then return end
     -- The one we walk with, once the party is safe (ward_heal.lua).
-    if not party.raid and not on_me and here and not include("bring").heals_wait(obs, foes, phase, lead) and
+    if not on_me and here and not include("bring").heals_wait(obs, foes, phase, lead) and
        include("ward_heal").mend(obs, here.stops, lead, camp.press, say) then return end
     -- Not while the tank is still on its way back to us with the pack.
-    local coming = party.raid and phase == "pull" and not on_me
-    if not party.raid and phase == "pull" and lead and (on_me or lead.distance > 28) and type(orders.anchor) == "table" then
+    local coming = false
+    if phase == "pull" and lead and (on_me or lead.distance > 28) and type(orders.anchor) == "table" then
       local place = include("bring").to_place(obs, phase, orders.anchor)
       if place and not on_me and include("haul").stay(obs, phase) then place = nil end   -- not back out of his sight
       if place and not on_me then
@@ -3361,7 +3361,7 @@ function member_fight(obs, foes, role, orders)
     if lead and (aloof or hid or on_me or obs.class == 11 or obs.power < obs.max_power * 0.7) then return end   -- a druid at the heals stays at them
   end
   local target = find(foes, orders.target)
-  if not target and orders.target and not party.raid then   -- asleep it has no target of its own, and is in no list of foes
+  if not target and orders.target then   -- asleep it has no target of its own, and is in no list of foes
     local u = find(obs.units, orders.target)
     if include("turns").is(here, u) and not u.dead then target = u end
   end
@@ -3381,7 +3381,7 @@ function member_fight(obs, foes, role, orders)
     end
     -- And a totem that holds one of us where we stand.
     local totem, held
-    if not party.raid then totem, held = include("mends").holds(obs, here) end
+    totem, held = include("mends").holds(obs, here)
     if totem and not class.avoided(obs, totem.guid) then
       if memory.holds_said ~= totem.guid then
         memory.holds_said = totem.guid
@@ -3442,7 +3442,7 @@ function member_fight(obs, foes, role, orders)
     -- walked back twelve yards.) In a pull we go as before: the enemy is on its way there.
     if orders.anchor and not (phase ~= "pull" and obs.casting_spell) then
       local spot = stand_spot(obs, orders.anchor, role)
-      if role == "healer" and not party.raid then spot = include("haul").wait_at(obs, phase, lead, spot) end
+      if role == "healer" then spot = include("haul").wait_at(obs, phase, lead, spot) end
       if not near(obs, spot, 3) then go(obs, spot) end
     end
     return
@@ -3539,7 +3539,7 @@ function member_fight(obs, foes, role, orders)
     return
   end
   -- Behind a boss the tank holds, not before him (behind.lua).
-  if not party.raid and role ~= "healer" and MELEE[obs.class] and not on_me and here and
+  if role ~= "healer" and MELEE[obs.class] and not on_me and here and
      include("behind").step(obs, target, lead, here.stops, foes, go, say) then return end
   engage(obs, target)
 end
@@ -4591,7 +4591,7 @@ function lead_fight(obs, foes)
     local gap = field.gap(obs, memory.anchor)
     if type(memory.fight_gap) ~= "number" or gap > memory.fight_gap then memory.fight_gap = gap end
   end
-  if not party.raid then include("outlast").watch(obs, foes) include("came_later").watch(obs, foes) include("turned").fight(obs, foes, say) include("risen").fight(obs, foes, say) end   -- what each deals; who came together
+  include("outlast").watch(obs, foes) include("came_later").watch(obs, foes) include("turned").fight(obs, foes, say) include("risen").fight(obs, foes, say)   -- what each deals; who came together
   -- Who joins a fight under way, and where: that is what loses fights.
   for _, unit in ipairs(foes) do
     if memory.fighting and not memory.fought[unit.guid] then
@@ -4839,10 +4839,10 @@ function lead_fight(obs, foes)
   -- where one or two more would wake, but into a full room only after three minutes.
   local leash = memory.leash or { ticks = 0 }
   memory.leash = leash
-  local clear = not him and not party.raid and include("anchor_off").place(obs, say)
+  local clear = not him and include("anchor_off").place(obs, say)
   if clear then memory.anchor, memory.changed = clear, true end
   -- Out of one that its own strike holds in its place, until it ends (held_off.lua).
-  if not him and not party.raid then
+  if not him then
     local off, left, place = include("held_off").step(obs, foes, go, say, off_planted)
     if place then memory.anchor, memory.changed = place, true end
     if off then return end
@@ -4867,7 +4867,7 @@ function lead_fight(obs, foes)
     if risky > 0 and leash.risky > risky then risky = leash.risky end
   end
   -- Nothing happens: another place, or to them (quiet.lua).
-  if not him and #come == 0 and not party.raid then
+  if not him and #come == 0 then
     local place, to_them = include("quiet").step(obs, foes, memory.sleeper, leash, say)
     if place then
       memory.anchor, memory.plan, memory.walk_on, memory.changed = place, "far", nil, true
@@ -4944,7 +4944,7 @@ function lead_fight(obs, foes)
   -- 2026-12-26 13:00:01 to 13:01:41: a Sap failed, "we fight here", then after
   -- Diviners who stood off, 54 yards on, five more joined and one still on the
   -- hunter at the old place; tank and healer dead.)
-  if memory.plan == "hold" and leash.ticks >= 9999 and #come > 0 and #come < #foes and not him and not party.raid then
+  if memory.plan == "hold" and leash.ticks >= 9999 and #come > 0 and #come < #foes and not him then
     if not leash.stayed then
       leash.stayed = true
       say(obs, string.format("we fight here: %d came to us, %d stand off: what came first", #come, #foes - #come))
@@ -4955,7 +4955,7 @@ function lead_fight(obs, foes)
   -- target that is the sleeper makes the leader choose another one.
   -- The one we were on is in the fight but not among those that came to our
   -- ground: it hung back. Said, and kept for the fight.
-  if not party.raid then foes = include("turns").with(here, obs, foes, memory.anchor, memory.sleeper, field) end
+  foes = include("turns").with(here, obs, foes, memory.anchor, memory.sleeper, field)
   local list = awake(foes, memory.sleeper)
   local left = memory.target and not find(list, memory.target) and find(all_foes, memory.target)
   if left and not left.dead and left.guid ~= memory.sleeper then
@@ -4981,7 +4981,7 @@ function lead_fight(obs, foes)
   if memory.walk_on and near(obs, memory.anchor or obs, 4) then memory.walk_on = nil end
   -- One of ours struck beside us on the way back, short of the place: we
   -- fight here (bring.lua). In sight of what is not yet pulled we walk on.
-  if memory.phase == "pull" and not memory.walk_on and memory.plan ~= "hold" and not party.raid then
+  if memory.phase == "pull" and not memory.walk_on and memory.plan ~= "hold" then
     local who, n = include("bring").struck(obs, foes, memory.sleeper, memory.anchor)
     if who and in_sight_of_unpulled(obs) == 0 then
       say(obs, string.format("%d on %s beside us, %.0f yards short of the place: we fight here", n, who, field.gap(obs, memory.anchor)))
@@ -5017,19 +5017,19 @@ function lead_fight(obs, foes)
   foes = choose_charmed(obs, foes)
   gently(obs, foes, memory.charmed)
   if stop_caller(obs, foes) then return end
-  if not party.raid and include("bolt").stop(obs, foes, function(u)
+  if include("bolt").stop(obs, foes, function(u)
        return caller_kind(u) == "calls" or here and type(here.calls_once) == "table" and here.calls_once[u.entry] ~= nil
      end, say) then return end
   if memory.retreat and retreat_tank(obs, foes, sleeper) then return end
   -- One of ours struck far behind us while we are far forward (home.lua).
-  local behind = not him and not party.raid and include("home").back(obs, all_foes, memory.anchor, say)
+  local behind = not him and include("home").back(obs, all_foes, memory.anchor, say)
   if behind then
     if memory.target ~= behind.guid then memory.target, memory.changed = behind.guid, true end
     taunt_back(obs, all_foes, sleeper)
     return go(obs, { x = behind.x, y = behind.y, z = behind.z }, "one of ours struck behind us")
   end
   -- On one of ours, and out of our sight: to where we see it (step_out.lua).
-  if not him and not party.raid then
+  if not him then
     local _, taunt = include("taunts").ours()
     local unseen, seen = include("step_out").to(obs, foes, sleeper, taunt and wb.cooldown(taunt) == 0 and not taunt_held(obs), say)
     if unseen or seen then
@@ -5050,7 +5050,7 @@ function lead_fight(obs, foes)
       say(obs, string.format("%s stands by others not in the fight, %.0f yards off: what is at hand first", left.name or "?", left.distance or 0))
     end
     taunt_back(obs, foes, sleeper)
-  elseif not him and not party.raid and not leash.to_them and include("wake").await(obs, at_hand, say, not memory.plan) then   -- nor once quiet.lua sends us to it
+  elseif not him and not leash.to_them and include("wake").await(obs, at_hand, say, not memory.plan) then   -- nor once quiet.lua sends us to it
     taunt_back(obs, foes, sleeper)
     if obs.moving then wb.stop() end
     return
@@ -6171,7 +6171,7 @@ lure_use = {
 
 local function clear(obs, foes, goal)
   field.track(obs)
-  if not party.raid then include("turned").track(obs, say) include("risen").track(obs, say) end
+  include("turned").track(obs, say) include("risen").track(obs, say)
   include("rounds").track(obs, field.patrols)
   tally(obs)
   outside_note(obs)
@@ -6263,7 +6263,7 @@ local function clear(obs, foes, goal)
     -- (on_way.lua). Twice for one target; then it is pulled all the same.
     local was = memory.skip and memory.skip[unit.guid]
     local times = type(was) == "table" and tonumber(was.n) or 0
-    if not party.raid and times < 2 and obs.map == here.map then
+    if times < 2 and obs.map == here.map then
       local first, along = include("on_way").first(obs, unit, field.ASSIST, function(u)
         local s = memory.skip and memory.skip[u.guid]
         return type(s) == "table" and type(s.tick) == "number" and obs.tick >= s.tick and obs.tick - s.tick < (s.long and 2400 or 120) or behind_door(obs, u)
@@ -6372,7 +6372,7 @@ local function clear(obs, foes, goal)
   -- That wait has its own end, ten minutes: a wait for the standstill alarm (dg5h
   -- 2026-12-25 13:33:39: "standing still 3 minutes" while the tank was sick).
   local whole
-  if not why and pack and memory.phase ~= "sap" and obs.map == here.map and not party.raid and not party.once then
+  if not why and pack and memory.phase ~= "sap" and obs.map == here.map and not party.once then
     why = include("whole").poisoned(obs, say) or include("whole").lacks(obs, party, me, say, here)
     whole = why
   end
@@ -8576,11 +8576,11 @@ function follow(obs, foes, role)
   -- The last of them asleep, and the fight not over: nobody is a foe, and the heals of a
   -- fight are in member_fight. (asleep.lua waits up to forty seconds there for the next
   -- wave; Jaina's reading of a scene, 2026-12-27: the tank hurt, the healer pressed nothing.)
-  if role == "healer" and orders.phase == "fight" and #foes == 0 and not party.raid and
+  if role == "healer" and orders.phase == "fight" and #foes == 0 and
      (mend.shape(obs) or mend.run(obs, leader and leader.guid, true) or combat.support(obs)) then return end
   if role == "healer" and (orders.phase == "pull" or orders.phase == "shoot") and
      (mend.shape(obs) or mend.run(obs, leader and leader.guid, true) or obs.class ~= 11 and
-      (party.raid or not include("bring").heals_wait(obs, foes, orders.phase, leader)) and combat.support(obs)) then return end
+      not include("bring").heals_wait(obs, foes, orders.phase, leader) and combat.support(obs)) then return end
   -- The leader in water our way on foot falls short of: swim to him, out
   -- of a fight, every two seconds at most (approach stops at the edge).
   if leader and not obs.in_combat and orders.phase ~= "down" and (leader.distance or 0) > 8 and type(leader.x) == "number" and
@@ -8627,7 +8627,7 @@ function follow(obs, foes, role)
   end
   if (orders.phase == "pull" or orders.phase == "shoot") and together then
     local spot = stand_spot(obs, orders.anchor, role)
-    if role == "healer" and not party.raid and not include("lure").dry(here, orders) then spot = include("haul").wait_at(obs, orders.phase, leader, spot) end
+    if role == "healer" and not include("lure").dry(here, orders) then spot = include("haul").wait_at(obs, orders.phase, leader, spot) end
     if not near(obs, spot, 3) then go(obs, spot) end
     return
   end
@@ -9174,7 +9174,7 @@ function decide(obs)
     if obs.moving then wb.stop() end
   end
   if obs.tick >= (memory.arrived or 0) and obs.tick - (memory.arrived or 0) < 12 and not obs.in_combat then return end
-  if party and not party.raid and not obs.dead and not obs.ghost then
+  if party and not obs.dead and not obs.ghost then
     include("sneaks").watch(obs, here, camp.aura, not leading and party[1] or nil, say)
   end
   -- Come in by the door: the first steps go twelve yards in, clear of the
@@ -9439,14 +9439,14 @@ function decide(obs)
   end
   if leading and party.escort then hear_frames(obs) end
   if #foes > 0 and here and obs.map == here.map then include("bystander").calm(obs, foes) end   -- those who sit quiet beside it
-  if not party.raid and here and obs.map == here.map and
+  if here and obs.map == here.map and
      include("held_by").step(obs, foes, role ~= "healer" and shooter(obs), combat.fight, say, role == "healer") then memory.branch = "what holds us in combat" return end
   -- What the fight planted outlives it: off that first, and no walk over it, not
   -- to the body either. (Ourdan's five, the Underbog, 2026-12-26 18:49:00 to
   -- 18:49:16, from the recording: Hungarfen dead, all five ran to his body, six
   -- yards from a mushroom he had planted; it burst four seconds later, and its
   -- spores took 1,700 to 2,450 every two seconds from each. Four dead.)
-  if #foes == 0 and not party.raid and here and obs.map == here.map and off_planted(obs, true) then
+  if #foes == 0 and here and obs.map == here.map and off_planted(obs, true) then
     memory.waited = obs.tick
     memory.branch = "off what the fight planted"
     return
@@ -9454,12 +9454,12 @@ function decide(obs)
   -- A wound that only full health ends (class.lua, tend) comes before
   -- everything else once the fight is over: raising, loot, drink. (Rokmar, both
   -- fives, 2026-12-26 06:48: the tank dead of it 14 and 16 seconds after him.)
-  if #foes == 0 and not party.raid and role == "healer" and include("afterburn").step(obs, camp) then   -- nor one whom the fight still kills
+  if #foes == 0 and role == "healer" and include("afterburn").step(obs, camp) then   -- nor one whom the fight still kills
     memory.waited = obs.tick
     memory.branch = "one of ours still burns"
     return
   end
-  if #foes == 0 and not obs.in_combat and not party.raid and rawget(class, "tend") and class.tend(obs) then
+  if #foes == 0 and not obs.in_combat and rawget(class, "tend") and class.tend(obs) then
     memory.branch = "a wound to close"
     return
   end
@@ -9472,7 +9472,7 @@ function decide(obs)
   -- 2026-12-25 08:01:55 to 08:03:51: High Executor Derrington, level 61,
   -- fought for two minutes, the tank at 96%, the priest dry at 08:03:30
   -- and dead at 08:03:51.) Not the owner's party, not a raid.
-  if here and obs.map ~= here.map and not party.escort and not party.raid and #foes > 0 and type(obs.level) == "number" and not obs.dead and not obs.ghost then
+  if here and obs.map ~= here.map and not party.escort and #foes > 0 and type(obs.level) == "number" and not obs.dead and not obs.ghost then
     local big
     for _, u in ipairs(foes) do
       if not u.is_player and type(u.level) == "number" and u.level >= obs.level + 8 and type(u.x) == "number" and type(u.y) == "number" and not big then big = u end
@@ -9784,7 +9784,7 @@ function decide(obs)
   -- any early return. It takes no tick and presses no spell; guarded, so a
   -- fault in it costs a run nothing.
   pcall(function() include("emotes").tick(obs) end)
-  if party and here then field.crowded(obs, say, not party.raid and camp.boss or nil) end   -- the list of units full: whoever fights ours farther off is put in
+  if party and here then field.crowded(obs, say, camp.boss or nil) end   -- the list of units full: whoever fights ours farther off is put in
   -- What the approach wrapper looks the target up in (the leader too).
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
   if include("shut_doors").look(obs, here) then memory.going = nil end
