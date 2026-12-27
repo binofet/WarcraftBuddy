@@ -6450,7 +6450,7 @@ function on_message(peer, text)
   elseif w[1] == "rq" and peer == data.leader then include("raid/stone").heard(w, memory.now_tick or 0)
   elseif w[1] == "rb" and peer == data.leader then
     memory.burn_until = (memory.now_tick or 0) + (tonumber(w[2]) or 0) * 4
-  elseif w[1] == "rl" and leading then wb.log(string.format("REAGENTS LOW %s %s %s", string.lower(peer), tostring(w[2]), tostring(w[3])))
+  elseif w[1] == "rl" and leading then wb.log(string.format("REAGENTS LOW %s %s", string.lower(peer), table.concat(w, " ", 2)))
   elseif w[1] == "rr" and leading then
     reagents_out(peer, table.concat(w, " ", 2))
   elseif (w[1] == "rn" or w[1] == "rd") and leading and memory.call then
