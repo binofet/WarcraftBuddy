@@ -626,6 +626,8 @@ local function talk_to(obs, unit)
       if not v or obs.tick < v.tick or obs.tick - v.tick > 28800 then v = { n = 0 } end
       q.skip[unit.guid] = obs.tick + math.min(1200 * 3 ^ v.n, 14400)
       q.talk_vain[unit.guid] = { n = math.min(v.n + 1, 5), tick = obs.tick }
+      -- (A thing's skip is for its offers only: talk.)
+      if unit.object then q.no_take = q.no_take or {} q.no_take[unit.guid] = q.skip[unit.guid] end
     end
     -- "Going" without a step for fifteen seconds: up on a ledge we cannot climb
     -- (Dunfay stood 40% of a window under Ebru and Nalpak at the Wailing Caverns).
@@ -741,7 +743,10 @@ local function talk(obs)
       local refused = q.no_take and q.no_take[object.guid]
       -- Skipped after an offer that came to nothing; a hand-in is still tried.
       if what and not (skip and obs.tick < skip and what ~= "reward") and not (what == "reward" and refused and obs.tick < refused) then
-        best = { guid = object.guid, distance = object.distance, quest = what, takes = takes, object = true, name = object.name } break
+        -- The client's distance to a thing leaves its height out: 248 was pressed 3,709 times, most of them 20 yd under
+        -- it, and the server, which measures in space, never answered (26 Dec).
+        local up = object.z and obs.z and object.z - obs.z or 0
+        best = { guid = object.guid, distance = math.sqrt(object.distance ^ 2 + up ^ 2), quest = what, takes = takes, object = true, name = object.name } break
       end
     end
   end
@@ -1178,6 +1183,23 @@ local function marked(obs, quest, done, add)
   if facts and facts.point_x and done then add(facts.point_map, facts.point_x, facts.point_y) end
 end
 
+-- Whose taker stands on another continent only (quest_takers/, from the published world data). Asked once a quest and map.
+local across, across_n = {}, 0
+local function taken_across(obs, id)
+  local key = obs.map .. ":" .. id
+  if across[key] == nil then
+    local ok, yes = pcall(function()
+      local takers, us = include("over_sea").takers, include("travel").side(obs)
+      if takers(us, obs.map)[id] then return false end
+      for _, map in ipairs({ 0, 1, 530 }) do if map ~= obs.map and takers(us, map)[id] then return true end end
+      return false
+    end)
+    if across_n >= 256 then across, across_n = {}, 0 end
+    across[key], across_n = ok and yes == true, across_n + 1
+  end
+  return across[key]
+end
+
 -- Every place worth going to for one quest, through add(map, x, y, z).
 -- Is `name` the creature an objective speaks of ("Nestlewood Owlkin inoculated")?
 -- Asked of every kind we know for every kill with no spawn on this map, each
@@ -1225,6 +1247,9 @@ local function places(obs, quest, add)
       end
     end
     if sure then return end
+    -- Not back to where it was taken: whoever takes 1065 stands in Tarren Mill, and it was carried back to its giver on
+    -- Thunder Bluff 249 times (26 Dec; 493, 502, 264, 438 and 477 likewise).
+    if (obs.map == 0 or obs.map == 1 or obs.map == 530) and taken_across(obs, quest.id) then return end
     local facts = record_of(obs, quest.id)
     for _, g in pairs(q.givers) do
       if g.mark == "reward" or named_in(g.name, facts and facts.objectives) then add(g.map, g.x, g.y, g.z) end
@@ -1977,18 +2002,19 @@ local function round(obs, go)
       trip.quests = left
     end
   end
-  -- At the taker's spot half a minute and nobody took them: given up for an
-  -- hour, and for eight from the second time on: that taker is not to be had by
-  -- waiting (310's barrel in Kharanos stands there only while its guard is
-  -- away: walked to in vain sixteen times on hw and aw by 25 Dec).
+  -- At the taker's spot half a minute and nobody took them (of 171 that were
+  -- taken after the arrival, 26 Dec, three in four were within 25 s): given up
+  -- for an hour, and from the second time on for good: only in passing then
+  -- (talk). 310's barrel in Kharanos stands there only while its guard is away:
+  -- walked to in vain 2,262 times and never once taken.
   if trip and trip.at_hub and obs.tick - trip.at_hub > 120 then
     q.trip_off = q.trip_off or {}
     q.trip_none = type(q.trip_none) == "table" and q.trip_none or {}
     local times = (q.trip_none[trip.key] or 0) + 1
     q.trip_none[trip.key] = times
-    q.trip_off[trip.key] = obs.tick + (times > 1 and 115200 or 14400)
+    q.trip_off[trip.key] = obs.tick + (times > 1 and math.huge or 14400)
     wb.log(string.format("hand-in trip at %.0f %.0f: nobody took quests %s, given up for %s", trip.x, trip.y, table.concat(trip.quests, ", "),
-                         times > 1 and "eight hours" or "an hour"))
+                         times > 1 and "good" or "an hour"))
     q.trip, q.goal, trip = nil, nil, nil
   end
   if trip and waiting(obs, trip) then

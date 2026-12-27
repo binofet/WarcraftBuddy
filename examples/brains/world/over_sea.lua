@@ -62,6 +62,7 @@ local function takers(side, map)
   end
   return lists[key]
 end
+M.takers = takers           -- (quest.lua: whose taker is not on this side of the sea)
 
 -- What a quest brings at our level: whole to five over it, a fifth less for each level more, a tenth at the least (the game's rule).
 local function brings(t, level) return t.xp * math.max(1, math.min(10, 2 * (t.level - level) + 20)) / 10 end
