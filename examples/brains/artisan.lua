@@ -369,7 +369,7 @@ function M.step(obs, foes, left, away)
   -- the party, switched on, a restart). Gathering stays within ROAM of it, and
   -- M.back walks there when the party wants us again.
   local gap = s.asked and obs.tick - s.asked
-  if not gap or gap > 2400 or gap < 0 or s.origin and s.origin.map ~= obs.map then
+  if not gap or gap > 2400 or gap < 0 or not s.origin or s.origin.map ~= obs.map then
     s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
   end
   -- A short gap is most often a death on the way: not there again for a while. While a plant is picked or a

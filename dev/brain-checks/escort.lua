@@ -276,6 +276,26 @@ do
   expect(steps == 1 and told == "nil", "the client cannot say whether he is logged in: work as ever, no leave", steps .. " " .. told)
   at(2502, {}, away)
   expect(steps == 1 and told == "nil", "in his party while he is offline: no leave either", steps .. " " .. told)
+  -- Out of his party: the server's who list, as the client gives it (nothing at all until the first answer is there).
+  do
+    local answer, asked = nil, nil
+    wb.online = function(name, age) asked = name .. " " .. tostring(age) if answer == nil then return end return answer end
+    at(2502, {}, {})
+    expect(steps == 1 and told == "nil" and asked == "stonehoof 5", "no answer yet: not away", told .. " " .. tostring(asked))
+    answer = false
+    at(2502, {}, {})
+    expect(steps == 1 and told == "true", "the server says he is not logged in: away", told)
+    at(2502, {}, away)
+    expect(steps == 1 and told == "nil", "grouped with him: not, whatever the list says", told)
+    answer = true
+    at(2502, {}, {})
+    expect(steps == 0 and went == 1, "the server says he is logged in: all dropped, back to where we parted", steps .. " " .. went)
+    memory.artisan.leave = nil
+    asked = nil
+    at(2502, {}, {})
+    expect(steps == 1 and asked == nil, "one without the leave works on and asks nothing", steps .. " " .. tostring(asked))
+    memory.artisan.leave, wb.online = true, nil
+  end
   local here = { { guid = LEAD, name = "Stonehoof", is_leader = false, online = true, in_view = false } }
   at(2502, {}, here)
   expect(steps == 0 and went == 1, "he is logged in: the work is dropped, back to where we parted", steps .. " " .. went)
