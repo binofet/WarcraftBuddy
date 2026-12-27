@@ -254,12 +254,29 @@ local ARMOR = {              -- armor subclass -> class -> level from which it i
   [4] = { [1] = 40, [2] = 40 },                                                                 -- plate
   [6] = { [1] = 1, [2] = 1, [7] = 1 },                                                          -- shield
 }
+-- Mail and plate are taught at 40, not given: 15 residents of 39 to 48 had not learned theirs and
+-- bought 13,400 honor worth of it (26 Dec, refused as "no proficiency"). The client's SkillLine.
+local ARMOR_SKILL = { [2] = 414, [3] = 413, [4] = 293, [6] = 433 }
+local learned = {}
+local function trained(kind)
+  local skill = ARMOR_SKILL[kind]
+  if not skill or not wb.skills then return true end
+  local count = wb.spell_count and wb.spell_count()      -- a lesson is a spell in the book
+  if learned.memory ~= memory or learned.count ~= count or not count then
+    local has = {}
+    for _, s in ipairs(wb.skills() or {}) do has[s.id] = true end
+    if not next(has) then return true end                -- not told yet: by level, as before
+    learned = { memory = memory, count = count, has = has }
+  end
+  return learned.has[skill] == true
+end
+
 -- What the class wears by choice: the heaviest it can. A warrior does not need cloth.
 local function heaviest(obs)
   local best = 1
   for kind = 2, 4 do
     local from = ARMOR[kind][obs.class]
-    if from and obs.level >= from then best = kind end
+    if from and obs.level >= from and trained(kind) then best = kind end
   end
   return best
 end
@@ -274,7 +291,7 @@ function M.fits(obs, facts)
   if facts.class == 4 then
     local from = ARMOR[facts.subclass] and ARMOR[facts.subclass][obs.class]
     if facts.subclass == 0 then from = 1 end                           -- rings, necks, trinkets, cloaks
-    if not from or obs.level < from then return false end
+    if not from or obs.level < from or not trained(facts.subclass) then return false end
     local body = facts.inventory_type ~= 16 and facts.subclass >= 1 and facts.subclass <= 4
     if body and facts.subclass ~= heaviest(obs) then return false end
   elseif facts.class == 2 then

@@ -49,7 +49,7 @@ local function on_leave(obs)
   return type(L) == "table" and type(L.till) == "number" and obs.tick < L.till
 end
 local INNKEEPER, REPAIRS = 0x10000, 0x1000
-M.honor = { walk = walk,
+M.honor = { walk = walk, flying = travel.flying,
   -- Whether the seller is in the part we live in anyway: of all inns that would have us the one
   -- nearest to it is the one nearest to us. Or a flight we can pay leads there. No walk over a
   -- continent for a pair of boots (Thrall and Rexxar, 26 Dec).

@@ -10,7 +10,7 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 -- Pieces: score, place worn, level. 1 is worn at the start.
 local ITEMS = { [1] = { w = 10, inv = 1 }, [2] = { w = 30, inv = 1 }, [3] = { w = 60, inv = 5 }, [4] = { w = 500, inv = 7, lvl = 60 },
                 [5] = { w = 90, inv = 8 }, [6] = { w = 80, inv = 10 }, [7] = { w = 99, inv = 19 }, [8] = { inv = 6, ilvl = 90 } }
-for _, f in pairs(ITEMS) do f.inventory_type, f.quality, f.required_level = f.inv, 3, f.lvl or 1 end
+for _, f in pairs(ITEMS) do f.class, f.subclass, f.inventory_type, f.quality, f.required_level = 4, f.inv, f.inv, 3, f.lvl or 1 end
 local COST = { [2] = { honor = 100 }, [3] = { honor = 600 }, [4] = { honor = 10 }, [5] = { honor = 5000 },
                [6] = { honor = 50, tokens = { { item = 9, count = 3 } } }, [7] = { honor = 1 }, [8] = { honor = 1 } }
 local TABLE = { sellers = { [12781] = { map = 1, x = 100, y = 0, z = 0, asks = { [100] = { 2 }, [600] = { 3 }, [10] = { 4 }, [5000] = { 5 }, [50] = { 6 }, [1] = { 7, 8 } } },
@@ -26,11 +26,11 @@ local combat = { SLOTS = SLOTS, pet_errand = function() return false end, upkeep
     return true
   end }
 local class = { item = function(e) return ITEMS[e] end, gain = function(_, e) return ITEMS[e].ilvl or 1 end }
-local opts
+local opts, strayed
 local function options()
   return { walk = function() calls[#calls + 1] = "walk" if mode == "stuck" then return "stuck" end if mode ~= "far" then at = true end return "going" end,
     free = function() return mode ~= "busy" end, shut = function() return mode == "shut" end,
-    near = function() return mode ~= "abroad" end }
+    near = function() return mode ~= "abroad" and not strayed end }
 end
 function include(n)
   if n == "combat" then return combat elseif n == "honor_sellers" then return TABLE elseif n == "class" then return class end
@@ -67,6 +67,7 @@ local function answer()
     list = { npc = "npc", items = {} }
     for _, i in ipairs(STOCK[12781]) do list.items[#list.items + 1] = { entry = i, price = 0, special = 1, honor = COST[i].honor, arena = 0, rating = 0, tokens = COST[i].tokens or {} } end
   else
+    if mode == "unfit" and e.kind == "equip g2" then e.stage, e.code = "failed", 8 return end
     local g = e.kind:match("^equip (.*)")
     for _, x in ipairs(bag) do if x.guid == g then local s = SLOTS[ITEMS[x.entry].inv][1] for _, y in ipairs(bag) do if y.slot == s then y.worn, y.slot = nil, nil end end x.worn, x.slot = true, s end end
   end
@@ -100,6 +101,14 @@ expect(got == "" and over == false, "not enough for the best: plays on, saving",
 
 fresh(750) mode = "silent" got = run(200)
 expect(got == "walk,vendor,buy 2", "no answer yet: waits, buys nothing again", got)
+-- Not allowed to wear its kind: bought once, and no other of that kind.
+ITEMS[9] = { w = 40, inv = 7, inventory_type = 7, class = 4, subclass = 1, quality = 3, required_level = 1 } COST[9] = { honor = 500 }
+TABLE.sellers[12781].asks[500] = { 9 } table.insert(STOCK[12781], 9)
+fresh(1300) got = run(200)
+expect(got:find("buy 9,equip g9 6", 1, true), "allowed: bought too", got)
+fresh(1300) mode = "unfit" got = run(200)
+expect(got == "walk,vendor,buy 2,equip g2 0,buy 3,equip g3 4" and said():find("piece 2 is not worn: failed 8", 1, true), "refused as not our kind: no other of that kind is bought", got)
+TABLE.sellers[12781].asks[500], COST[9] = nil, nil table.remove(STOCK[12781])
 fresh(750) mode = "lost" got = run(200)
 expect(got == "walk,vendor,buy 2", "an uncertain purchase is not repeated", got)
 fresh(750) mode = "refuse" got = run(200)
@@ -138,6 +147,13 @@ end
 dropped("another map", { map = 0 })
 dropped("ground closed, or a leave", nil, function() mode = "shut" end)
 dropped("died on the way", nil, function() memory.stats.deaths = 1 end)
+dropped("the flight there is refused", nil, function() strayed, tick = true, 312 end)
+strayed = nil
+fresh(750) mode = "far" run(20, { x = 60 })
+opts.flying = function() return true end run(1, { x = 60 }) opts.flying, strayed = function() return false end, true
+run(20, { x = 60 })
+expect(honor.away(), "one who has flown for it goes on", honor.away())
+strayed = nil
 dropped("no way there", nil, function() mode = "stuck" end)
 fresh(750) mode = "far" run(20, { x = 60 }) mode = nil got = run(200, { free_slots = 0 })
 expect(not got:find("buy", 1, true) and not honor.away() and over == false, "bags full at the counter: the trip ends, and none begins", got)
@@ -152,7 +168,7 @@ expect(got == "" and said():find("died on the way", 1, true), "died on the way: 
 got = run(100, { x = 60, level = 56 })
 expect(got:find("walk", 1, true), "at the next level: again", got)
 -- A level 56 piece for the head, better than piece 2: at 55 the head waits for it, at 54 it does not.
-ITEMS[10] = { w = 70, inv = 1, inventory_type = 1, quality = 3, required_level = 56 } COST[10] = { honor = 200 } table.insert(STOCK[12781], 10)
+ITEMS[10] = { w = 70, inv = 1, inventory_type = 1, quality = 3, class = 4, subclass = 10, required_level = 56 } COST[10] = { honor = 200 } table.insert(STOCK[12781], 10)
 fresh(750) got = run(200)
 expect(got == "walk,vendor,buy 3,equip g3 4", "a better one waits at the next level: that place is left", got)
 fresh(750) got = run(200, { level = 54 })
@@ -182,7 +198,7 @@ local real, n = assert(loadfile(BRAINS .. "/honor_sellers.lua"))(), 0
 for e, v in pairs(real.sellers) do n = n + 1 expect(type(v.map) == "number" and next(v.asks) and (v.side == nil or v.side == "horde" or v.side == "alliance"), "seller " .. e, "no place or price") end
 expect(n > 0 and real.sellers[12793].side == "horde" and real.sellers[12781].side == "alliance", "the generated table is whole", n)
 -- A better one for the same place at the same counter: that one, not the cheap step before it.
-ITEMS[10] = { w = 70, inv = 1, inventory_type = 1, quality = 3, required_level = 50 } own.asks[200] = { 10 }
+ITEMS[10] = { w = 70, inv = 1, inventory_type = 1, quality = 3, class = 4, subclass = 10, required_level = 50 } own.asks[200] = { 10 }
 fresh(750) got = run(200)
 expect(got == "walk,vendor,buy 10,equip g10 0", "the best for the place, not the cheap step before it", got)
 fresh(750) bag[1].quality = 7 got = run(200)
