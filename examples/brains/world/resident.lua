@@ -1403,6 +1403,10 @@ local function steps(obs)
   local fishes, fishing_left = fishing.time(obs)
   if alchemist and brewing_time(obs) then fishes = false end
   local free = not away and not on_trip() and not (alchemist and brewing_time(obs)) and not fishes
+  -- Dressed before the watch: life.lua's look through the bags (combat.upkeep) is not reached while on one, and a new
+  -- shift may follow the last. Merdan (51) stood by the inn with a chest piece of 567 armour in the bags and one of 235
+  -- on, from 15:18:31 until the watch let go, after 15:33 (27 Dec).
+  if inn and store().home_done and not memory.resting and not obs.in_combat and combat.gear_up(obs) then return "dressing" end
   if inn and store().home_done and not memory.resting and watch.step(obs, free and inn or nil, rally) then return "watch" end
   -- No battleground is joined or entered in an alchemist's half hour, nor in the five minutes before it: both of
   -- them lost most of one to matches (24 Dec). A match under way is played out.
