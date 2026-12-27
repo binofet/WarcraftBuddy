@@ -4378,7 +4378,7 @@ local function lead_inside(obs, foes)
       if s.passer == s.boss then
         local p = memory.passer
         memory.since, memory.pull_seen = obs.tick, obs.tick
-        if not (p and obs.tick >= p.tick and obs.tick - p.tick < 8 and p.d <= s.near_us) then
+        if not (p and obs.tick >= p.tick and obs.tick - p.tick < 8 and p.d <= s.near_us and not p.away) then
           if obs.tick % 80 == 0 then say(obs, string.format("%d of %d in place: %s is waited for", there, all, s.name)) end
           return
         end
@@ -4391,6 +4391,14 @@ local function lead_inside(obs, foes)
       return
     end
     if not u then return end
+    -- He who walks a round has turned and goes: run after, he led the first tank eighty yards into the
+    -- Wyrmguards beyond, and five died (27 Dec 03:38). Out of a throw's reach we go back and wait for the next round.
+    if s and s.passer == s.boss and s.near_us and memory.passer and memory.passer.away and obs.tick - memory.passer.tick < 8
+      and #foes == 0 and u.distance > 30 and not (u.target and string.find(u.target, "[1-9a-f]")) then
+      say(obs, string.format("%s has turned, %.0f yards from me: not followed, we wait for his next round", s.name, u.distance))
+      memory.staging, memory.since = obs.tick, obs.tick
+      return go(obs, s.before or s.from or s.stand)
+    end
     -- One who is led a long way: awake, he is run from at once, to our place at the first crystal.
     -- The rule below went on calling him down from eighteen yards with him awake, and he had his
     -- first tank dead two seconds and nine seconds after he woke, 126 yards from the crystal and
