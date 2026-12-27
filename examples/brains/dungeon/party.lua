@@ -4132,7 +4132,9 @@ local function keep_run(obs)
   for what, v in pairs(memory.run) do
     if type(v) == "number" and what ~= "n" and what ~= "last_fight" and what ~= "boss_at" then tally[what] = v end
   end
-  k.dungeon = { instance = party.instance, map = here.map, stop = memory.stop, n = memory.run.n, down = down, out = out,
+  local slain = {}
+  for entry in pairs(type(memory.run.slain) == "table" and memory.run.slain or {}) do slain[#slain + 1] = entry end
+  k.dungeon = { instance = party.instance, map = here.map, stop = memory.stop, n = memory.run.n, down = down, out = out, slain = slain,
                 used = memory.run.used == true or nil, tally = tally }
   wb.keep(k)
 end
@@ -4157,6 +4159,10 @@ local function resume(obs)
   for _, entry in ipairs(d.down or {}) do
     memory.run.down[entry] = true
     for _, stop in ipairs(here.stops) do if stop.boss == entry then names[#names + 1] = stop.name end end
+  end
+  for _, entry in ipairs(type(d.slain) == "table" and d.slain or {}) do
+    if type(memory.run.slain) ~= "table" then memory.run.slain = {} end
+    memory.run.slain[entry] = true
   end
   for what, v in pairs(type(d.tally) == "table" and d.tally or {}) do
     if type(v) == "number" and what ~= "at" then memory.run[what] = v end
@@ -4190,7 +4196,7 @@ local function start_run(obs)
   memory.run.used = used
   say(obs, string.format("run %d start %s with %d", memory.run.n, party.instance, #obs.party + 1))
   include("events").out("run_start", obs.time, { run = memory.run.n, instance = party.instance, fresh = true })
-  if used then say(obs, string.format("run %d does not count: no reset before it, some bosses may be dead already in this copy", memory.run.n)) end
+  if used then say(obs, string.format("run %d does not count: no reset before it, some bosses may be dead already in this copy; it does if every one falls in this run", memory.run.n)) end
   keep_shopped(nil)   -- the next run's round is its own
   memory.aside = nil   -- what was set aside, for the run
 end
@@ -4288,7 +4294,10 @@ local function finish_run(obs)
                          r.callers_learned or 0, r.caller_goes or 0, r.caller_stops or 0))
   include("events").out("run_end", obs.time, { run = r.n or 0, instance = party.instance, seconds = math.floor(obs.time - (r.at or obs.time) + 0.5), pulls = r.pulls or 0,
                                                kills = r.kills or 0, bosses = r.bosses or 0, deaths = r.deaths or 0, wipes = r.wipes or 0 })
-  if r.used == true then say(obs, string.format("run %d does not count: it was begun in a copy not reset", r.n or 0)) end
+  if r.used == true then
+    say(obs, string.format(include("next").whole(r, here) and "run %d was begun in a copy not reset, and every boss fell in it: the copy was whole"
+                           or "run %d does not count: it was begun in a copy not reset", r.n or 0))
+  end
 end
 
 local function tally(obs)
@@ -4308,6 +4317,9 @@ local function tally(obs)
   end
   for _, unit in ipairs(obs.units) do
     if unit.dead and not unit.is_player and fallen_boss(unit) then
+      for _, stop in ipairs(here.stops) do
+        if stop.boss == unit.entry and not down[unit.entry] then include("next").slain(memory.run, memory.fought, unit.entry) end
+      end
       if memory.fought and memory.fought[unit.guid] then
         memory.fought[unit.guid] = nil
         count("kills")
@@ -9117,6 +9129,7 @@ function on_message(peer, text)
     for _, stop in ipairs(here.stops) do
       if stop.boss == entry and not memory.run.down[entry] then
         memory.run.down[entry] = true
+        include("next").slain(memory.run, memory.fought, entry)
         count("bosses")
         wb.log(string.format("DG %.1f boss down %s (seen by %s)", memory.now or 0, stop.name, peer))
         include("events").out("boss", memory.now, { name = stop.name, entry = stop.boss, fight = memory.run.pulls or 0, seen_by = include("events").name(peer) })

@@ -27,6 +27,10 @@ local function finish(who, key, level, race, opt)
   for _, s in ipairs(inst.stops) do if s.boss and not s.rare and s.boss ~= opt.missing then down[s.boss] = true end end
   memory.shop, memory.woke, memory.inside, memory.phase, memory.stop = false, "used", true, "leave", #inst.stops + 1
   memory.run = { n = 1, at = 1, down = down, back = {}, deaths = opt.deaths, wipes = opt.wipes, used = opt.used }
+  if opt.slain then
+    memory.run.slain = opt.slain == true and {} or opt.slain
+    if opt.slain == true then for entry in pairs(down) do if entry ~= opt.body then memory.run.slain[entry] = true end end end
+  end
   local out = inst.outside
   local four, heard = {}, {}
   for i = 2, 5 do
@@ -55,6 +59,11 @@ expect(finish(DG4H, "bfd", 25, TAUREN, { deaths = 1 }) == "bfd" and not (kept an
 expect(finish(DG4H, "bfd", 25, TAUREN, { wipes = 1 }) == "bfd", "a wipe: again there", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { missing = 4832 }) == "bfd", "a boss not down: again there", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { used = true }) == "bfd", "a copy not reset: again there", memory.instance)
+-- Ragefire Chasm, Guxdan's five, 2026-12-26 23:36:43 to 00:19:20.
+expect(finish(DG4H, "bfd", 25, TAUREN, { used = true, slain = true }) == "gnomer" and has("every boss fell in it: the copy was whole") and not has("does not count"), "a copy not reset, but every boss fell to us in this run: it counts", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
+expect(finish(DG4H, "bfd", 25, TAUREN, { used = true, slain = true, body = 4832 }) == "bfd" and has("does not count"), "one of them only lay there dead: again there", memory.instance)
+expect(finish(DG4H, "bfd", 25, TAUREN, { used = true, slain = true, deaths = 1 }) == "bfd", "whole, but one of us died: again there", memory.instance)
+expect(finish(DG4H, "bfd", 25, TAUREN, { used = true, slain = "x" }) == "bfd", "kept in another shape: no error, again there", memory.instance)
 expect(finish(DG4H, "gnomer", 26, TAUREN, { lowest = 25, kept = { cleared = { bfd = true, stocks = true, dm = true } } }) == "gnomer" and has("none left for our levels: again here"), "one of us still 25: no Graveyard yet; said", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
 expect(finish(DG4H, "gnomer", 26, TAUREN) == "smgy", "all 26: the Graveyard", memory.instance)
 expect(finish(DG4A, "gnomer", 25, HUMAN) == "sfk", "the Alliance at 25, the Stockade cleared: Shadowfang Keep", memory.instance)
