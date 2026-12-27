@@ -180,11 +180,12 @@ end
 
 function M.landed(obs, route, town)
   local s, us = store(), travel.side(obs)
-  s.list = nil
-  if not M.sides[us] then return end
+  s.list, s.back = nil, nil
+  -- (One who set out before the switch went off still hands in and comes home by the stone.)
+  if not M.sides[us] and type(route.hand_in) ~= "table" then return end
   local list, has, rate = {}, {}, own(obs)
   for _, t in ipairs(type(route.hand_in) == "table" and route.hand_in or {}) do list[#list + 1], has[t.id] = t, true end
-  if rate and town and (obs.map == 0 or obs.map == 1 or obs.map == 530) then
+  if M.sides[us] and rate and town and (obs.map == 0 or obs.map == 1 or obs.map == 530) then
     for _, t in ipairs(finished(obs, us, obs.map)) do
       local more = (apart(obs, t) + apart(t, town) - apart(obs, town)) / PACE
       if not has[t.id] and brings(t, obs.level) > more * rate then list[#list + 1] = t end
