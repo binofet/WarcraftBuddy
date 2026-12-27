@@ -669,4 +669,46 @@ do
   expect(asks(24, {}, { { entry = 2455, stage = "sent", age = 600 } }, { LESSER }) == nil, "a parcel of ten minutes ago is waited for", "ordered")
   expect(asks(24, {}, { { entry = 2455, stage = "agreed", age = 5000 } }, { LESSER }) == nil, "so is an order not yet posted", "ordered")
 end
+-- A healer who fills up to nine: the only one on the board, and then the next as soon as the first is posted (Ourmir, 27 Dec).
+do
+  local p = person("Healer", 1, {}, 800000)
+  local goods = {}
+  p.wb.posters = function(b) return b == "sellers" and { "brewer" } or {} end
+  p.wb.posted = function() return { side = "alliance", at = clock, goods = goods } end
+  wires = {}
+  local function look(want)
+    clock = clock + 61
+    as(p, function(s) local o = obs(p) o.level = 65 s.want(o, want or { mana = 9, keep = 3000, share = 0.25, full = true, fit = 4 }) end)
+    return p.memory.supply.orders
+  end
+  local function says(text) as(p, function(s) s.heard("brewer", text) end) end
+  local function wished() return (boards.wishes or {}).healer end
+  look()
+  expect(wished() and wished().n == 9, "nobody has any, inside a dungeon too: nine wished for", wished() and wished().n)
+  goods = { { entry = 6149, price = 610, stock = 1, lot = 1 } }
+  local o = look()
+  expect(#o == 1 and o[1].count == 1, "one on the board: ordered", #o)
+  goods = { { entry = 6149, price = 610, stock = 2, lot = 1 } }
+  expect(#look() == 1, "not posted yet: no second order", #o)
+  says("supply:yes 6149 1 ab") says("supply:sent 6149 1")
+  o = look()
+  expect(#o == 2 and o[2].count == 2 and o[2].stage == "asked", "posted: the next two are ordered", #o)
+  says("supply:yes 6149 2 ab")
+  expect(o[1].stage == "sent" and o[2].stage == "agreed", "the yes is to the second", o[2] and o[2].stage)
+  says("supply:sent 6149 2")
+  goods = {}
+  look()
+  expect(wished() and wished().n == 6, "three on their way: six wished for", wished() and wished().n)
+  as(p, function(s)
+    local x, n = s.ours({ cod = 1220, sender = "ab", items = { { entry = 6149, count = 2 } } })
+    expect(x == p.memory.supply.orders[2] and n == 2, "the parcel of two is the order of two", x and x.count)
+    x = s.ours({ cod = 610, sender = "ab", items = { { entry = 6149, count = 1 } } })
+    expect(x == p.memory.supply.orders[1], "that of one the order of one", x and x.count)
+  end)
+  goods = { { entry = 6149, price = 610, stock = 20, lot = 1 } }
+  o = look()
+  expect(#o == 3 and o[3].count == 6, "twenty on the board: six more, not nine", o[3] and o[3].count)
+  says("supply:yes 6149 6 ab") says("supply:sent 6149 6")
+  expect(#look() == 3 and wished() == nil, "nine on their way: no more, and nothing wished for", #o)
+end
 if bad > 0 then error(bad .. " wrong") end

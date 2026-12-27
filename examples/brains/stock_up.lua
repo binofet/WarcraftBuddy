@@ -145,11 +145,16 @@ function M.step(obs, wants, go)
   -- Ours first.
   local function order(fit)
     if not BY_POST[obs.map] or t.vendor or supply.own.store().purchase then return end
-    supply.want(obs, { mana = wants.mana, heal = wants.heal, keep = wants.keep, share = wants.share or 0.25, full = true, fit = fit })
+    supply.want(obs, { mana = wants.mana, heal = wants.heal, keep = wants.keep, share = wants.share or 0.25, full = true, quiet = true, fit = fit })
   end
   order(2)
-  if supply.awaited(obs, short) then supply.wish(obs, nil) return nothing() end
   local most = math.floor(math.min((obs.money or 0) * (wants.share or 0.25), (obs.money or 0) - (wants.keep or 0)))
+  -- One on its way: the rest stays wished for, or nobody brews it.
+  local function waits()
+    if most >= 100 then supply.wish_rest(obs, short, wants[short]) else supply.wish(obs, nil) end
+    return nothing()
+  end
+  if supply.awaited(obs, short) then return waits() end
   if vendor(obs, t, short, wants[short], most, near, go, supply.ranks(obs, short)) then return busy("a vendor") end
   if supply.counted(obs, short, math.huge) >= wants[short] then return nothing() end
   if leash > 0 and market.buy(obs, { [short] = wants[short], keep = wants.keep or 0, share = wants.share or 0.25, reach = leash, fit = true }, go) then return busy("the auction house") end
@@ -158,7 +163,7 @@ function M.step(obs, wants, go)
   for n = 3, (obs.level or 0) >= 55 and 4 or 3 do
     local ranks = supply.ranks(obs, short, n)
     if ranks[n] and supply.counted(obs, short, ranks[n].level) < wants[short] then order(n) end
-    if supply.awaited(obs, short, n) then supply.wish(obs, nil) return nothing() end
+    if supply.awaited(obs, short, n) then return waits() end
     if ranks[n] and supply.counted(obs, short, ranks[n].level) < wants[short] and
        vendor(obs, t, short, wants[short], most, near, go, ranks) then return busy("a vendor") end
   end
