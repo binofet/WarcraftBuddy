@@ -114,6 +114,24 @@ local function roar(obs)
   return true
 end
 
+-- One that strikes us and is in a rage: something on it makes it strike faster or harder (the auras for
+-- attack speed, 138, and for damage in hundredths, 79; Enrage 8599 has both). Timmy the Cruel does it in every
+-- fight, 55 of 55 films, and his blows on us go from 293 to 714 health a second.
+local FASTER, HARDER = 138, 79
+local function raging(obs)
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and not u.is_player and u.target == obs.guid and u.distance < 8 then
+      for _, a in ipairs(wb.auras(u.guid) or {}) do
+        local f = wb.spell(a.spell)
+        for i, kind in ipairs(f and f.auras or {}) do
+          if (kind == FASTER or kind == HARDER) and (f.points and f.points[i] or 0) > 0 then return true end
+        end
+      end
+    end
+  end
+  return false
+end
+
 local function close_in(obs, target)
   if obs.attack_target ~= target.guid then wb.attack(target.guid) end
   if target.distance > 4.5 then
@@ -152,6 +170,9 @@ local function as_bear(obs, target)
   close_in(obs, target)
   if not M.spare and target.target ~= obs.guid and target.distance < 28 and press(obs, "Growl", target.guid) then return true end
   if not M.spare and target.target ~= obs.guid and press(obs, "Faerie Fire (Feral)", target.guid) then return true end
+  -- Barkskin at once against one in a rage, not only when low: Nordan went from full health to nothing in 2.4
+  -- seconds (27 Dec 13:56:56), and between two decisions there was no time below a third.
+  if camp.known("Barkskin") and raging(obs) and press(obs, "Barkskin") then return true end
   if obs.health < obs.max_health * 0.35 and (press(obs, "Survival Instincts") or press(obs, "Barkskin") or press(obs, "Frenzied Regeneration")) then return true end
   if target.distance > 5 then return true end
   -- The roar only where it is not: with two beside it a bear roared at every chance, for the roar has
