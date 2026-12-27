@@ -798,6 +798,26 @@ local TURNS, TURNS_FOR, YIELD_FOR = 10, 120, 1200
 -- the rate from which the cameras show nobody, 20 in ten seconds; normal play has 8 at most (the coordinator's count
 -- over all characters, 26 Dec: wb discover, about_turns_10s).
 local TURNS_FAST = 20
+-- Who asked for a goal: file and line of the last three callers outside this file, the nearest first, as in
+-- "life:38 < band:412 < life:2438". (error() puts the place of the function at a level before its words; the debug
+-- library is not needed for it.) Asked once a goal, for the lines below: which two parts of the policy pull us to
+-- and fro could only be guessed from them (Rexxar, 26 Dec: 535 such lines read by hand).
+-- (The client gives a file's path in 59 letters: in a longer folder the end of the name is cut off, ours too.)
+local function place_of(level)
+  local _, at = pcall(error, "", level + 1)
+  local file, line = string.match(type(at) == "string" and at or "", "([^/]*):(%d+): ?$")
+  return file and string.gsub(file, "%.l?u?a?$", ""), line
+end
+local OURS = place_of(2)
+local function asker()
+  local list = {}
+  for level = 3, 14 do
+    local file, line = place_of(level)
+    if file and file ~= OURS and #list < 3 then list[#list + 1] = file .. ":" .. line end
+  end
+  return #list > 0 and table.concat(list, " < ") or "?"
+end
+local function by(g) return type(g.by) == "string" and " (" .. g.by .. ")" or "" end
 local function yields(obs, s, place)
   for _, y in ipairs(type(s.yield) == "table" and s.yield or {}) do
     if type(y) == "table" and y.map == obs.map and type(y.x) == "number" and type(y.y) == "number" and type(y.till) == "number" and
@@ -836,7 +856,7 @@ local function end_pacing(obs, s, p, goal)
     if flat(obs.x, obs.y, b.x, b.y) < flat(obs.x, obs.y, a.x, a.y) then a, b = b, a end
     yield(obs, s, b)
     lost(s, since)
-    wb.log(string.format("two goals in turn, %.0f %.0f and %.0f %.0f: the nearer kept, the other in five minutes", a.x, a.y, b.x, b.y))
+    wb.log(string.format("two goals in turn, %.0f %.0f and %.0f %.0f: the nearer kept, the other in five minutes; asked by%s and%s", a.x, a.y, b.x, b.y, by(a), by(b)))
   elseif since >= TURNS_FOR and a and a.n >= 0.8 * p.n and a.n >= TURNS and p.n * 12 > obs.tick - p.at then
     local h, strong = s.held_for, false
     for _, c in ipairs(s.foes or {}) do strong = strong or c[3] > 20 end
@@ -865,7 +885,7 @@ local function pacing(obs, s, place)
   local goal
   for _, g in ipairs(p.goals) do if flat(g.x, g.y, place.x, place.y) < 5 then goal = g end end
   if goal then goal.n = goal.n + 1
-  elseif #p.goals < 8 then p.goals[#p.goals + 1] = { x = place.x, y = place.y, n = 1 }
+  elseif #p.goals < 8 then p.goals[#p.goals + 1] = { x = place.x, y = place.y, n = 1, by = asker() }
   else p.more = (p.more or 0) + 1 end
   goal = goal or p.goals[#p.goals]
   end_pacing(obs, s, p, flat(goal.x, goal.y, place.x, place.y) < 5 and goal or nil)
@@ -875,7 +895,7 @@ local function pacing(obs, s, place)
   s.paced = obs.tick
   table.sort(p.goals, function(a, b) return a.n > b.n end)
   local to = {}
-  for i = 1, math.min(3, #p.goals) do to[i] = string.format("%.0f %.0f (%d)", p.goals[i].x, p.goals[i].y, p.goals[i].n) end
+  for i = 1, math.min(3, #p.goals) do to[i] = string.format("%.0f %.0f (%d)%s", p.goals[i].x, p.goals[i].y, p.goals[i].n, by(p.goals[i])) end
   wb.log(string.format("running on the spot: %d routes in %.0f s within %d yd of %d %.0f %.0f, nothing gained: to %s%s", p.n, (obs.tick - p.at) / 4,
                        PACE_WITHIN, obs.map, p.x, p.y, table.concat(to, ", "), (#p.goals > 3 or p.more) and " and others" or ""))
 end
