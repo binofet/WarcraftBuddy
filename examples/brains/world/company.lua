@@ -77,6 +77,16 @@ M.OPEN = {
              -- From the east of Elwynn the short way cuts through Duskwood, ground of 28 to 32, and is
              -- refused; by Goldshire it is 340 yd longer and clear.
              via = { map = 0, x = -9465, y = 65, z = 56 } },
+  -- The Stockade, in Stormwind: 253 of the Alliance's at 22 to 30 held one of its quests, and no
+  -- party could choose it (26 Dec, 18:03). They meet at its door, a trader 89 yd off. The quests are
+  -- given from 22 on; 30 is the dungeon's own highest (instances.lua). The four with a head or a hand
+  -- off a boss: each has its own (published items). The two others may take a second run: 387 wants 10
+  -- of 13 prisoners, 8 of 12 convicts and 8 of 10 insurgents, of which 11, 9 and 8 stand within 30 yd
+  -- of the way by the bosses; a bandana (388) is one of the five's, ten to each who wants them.
+  [386] = { dungeon = "stocks", name = "the Stockade", side = "alliance", low = 22, high = 30, players = 5, guest = "healer",
+            also = { [377] = true, [378] = true, [387] = true, [388] = true, [391] = true },
+            reach = math.huge, gather = GATHER, silent = 3600,
+            at = { map = 0, x = -8761.8, y = 848.6, z = 87.8 }, meet = { map = 0, x = -8764.8, y = 846.1, z = 87.5 } },
   -- Ragefire Chasm, under Orgrimmar: for 13 to 18, but few newcomers are so low any
   -- more, and a hundred of 19 to 22 hold its quests (26 Dec). They meet at its door
   -- in the Cleft of Shadow, a trader 69 yd off. The lost satchel (5722) is complete
