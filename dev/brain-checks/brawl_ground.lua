@@ -7,6 +7,7 @@ local fought, moved, released, reclaimed, shows, lines, how
 local function clear() fought, moved, released, reclaimed, shows, lines, how = nil, nil, 0, 0, {}, {}, "going" end
 wb = setmetatable({
   log = function(t) lines[#lines + 1] = t end, release = function() released = released + 1 end, reclaim = function() reclaimed = reclaimed + 1 end,
+  post = function() end, posters = function() return {} end, posted = function() return {} end, stand = function() end,
   show = function(k) shows[#shows + 1] = k or "none" end, move_to = function() end, stop_attack = function() end,
 }, { __index = function() return nil end })
 local inc
@@ -105,5 +106,68 @@ expect(M.step(obs()) == false and memory.brawl_ground == nil, "called off: over 
 M = fresh() M.input(CALL) M.step(obs()) how = "stuck"
 expect(M.step(obs()) == false and memory.brawl_ground == nil, "no way there: home")
 memory = { brawl_ground = "old" } expect(M.step(obs()) == false, "another shape in the memory is left alone")
+
+-- The service: sixteen from both sides on flat ground, each with its own memory, one board, one clock. Real file, real notes.
+local LONG = "brawl 0 0 0 0 50 3000 1 40-49 1300 2080"          -- begins 300 s after the call, 780 s long: 60 s a part; the brawl to 3000
+local all, board, who = {}, {}, nil
+local function at_side(c) return c.race == 1 and "alliance" or "horde" end
+local function world()
+  wb.name = who.name
+  wb.post = function(_, n) board[string.lower(who.name)] = n end
+  wb.posters = function() local l = {} for k in pairs(board) do l[#l + 1] = k end return l end
+  wb.posted = function(_, n) return board[n] or {} end
+  wb.log = function(t) lines[#lines + 1] = { who = who, text = t, t = who.now } end
+  wb.emote = function(e) who.emotes[#who.emotes + 1] = { e = e, t = who.now } end
+  wb.sit = function() who.sits = true end wb.stand = function() who.sits = nil end wb.face = function(a) who.face = a end wb.stop = function() end
+end
+local strikes, begun = 0, nil
+clear() load_all()
+inc["world/travel"].to = function(o, p) local d = math.sqrt((p.x - o.x) ^ 2 + (p.y - o.y) ^ 2) local k = math.min(1, 1.75 / math.max(d, 0.01))
+  who.x, who.y, who.sits = o.x + (p.x - o.x) * k, o.y + (p.y - o.y) * k, nil return "going" end
+inc.class.fight = function(o) if o.time < 2080 then strikes = strikes + 1 end begun = begun or o.time return true end
+for i = 1, 16 do
+  all[i] = { name = "C" .. string.char(96 + i), guid = string.format("%016x", i * 104729), race = i % 2 == 1 and 1 or 2, class = i % 5 == 0 and 5 or 1,
+             x = i % 2 == 1 and -300 - i * 9 or 250 + i * 9, y = 40, memory = {}, emotes = {} }
+end
+M = include("world/brawl_ground")
+for _, c in ipairs(all) do who, memory = c, c.memory world() M.input(LONG) end
+local spread, ts = nil, 0
+for step = 1, 8800 do
+  local t = 1000 + step / 4
+  for i, c in ipairs(all) do
+    who, memory, c.now = c, c.memory, t
+    world()
+    local units = {}
+    for _, o in ipairs(all) do if o ~= c then units[#units + 1] = { guid = o.guid, is_player = true, hostile = o.race ~= c.race, health = 90, level = 45, x = o.x, y = o.y,
+      distance = math.sqrt((o.x - c.x) ^ 2 + (o.y - c.y) ^ 2) } end end
+    c.took = M.step({ guid = c.guid, tick = step * 1 + 7, time = t, map = 0, x = c.x, y = c.y, z = 0, level = 45, race = c.race, class = c.class, health = 100, max_health = 100,
+                      units = units, party = {}, moving = false })
+  end
+  if t == 1299 then
+    spread = 1e9
+    for i, a in ipairs(all) do ts = ts + (a.sits and 1 or 0) for j = 1, i - 1 do spread = math.min(spread, math.sqrt((a.x - all[j].x) ^ 2 + (a.y - all[j].y) ^ 2)) end end
+  end
+end
+local function said(what) local l = {} for _, x in ipairs(lines) do if type(x) == "table" and string.find(x.text, what, 1, true) then l[#l + 1] = x end end return l end
+expect(ts == 16 and spread > 1, "all sit when it begins, no two on one seat", ts .. " " .. tostring(spread))
+expect(#said("service: the priest of the") == 2, "one priest a side", #said("service: the priest of the"))
+for _, x in ipairs(said("service: the priest of the")) do expect(x.who.class == 5, "and it is a priest", x.who.class) end
+local s = said("service: sermon") expect(#s == 6 and at_side(s[1].who) == "alliance" and at_side(s[2].who) == "horde", "six parts of a sermon, in turns", #s)
+local up_, con = said("steps up to confess"), said("service: confesses")
+expect(#up_ == 4 and #con == 4, "four confess, one at a time", #up_ .. " " .. #con)
+local once_, two = {}, 0 for i, x in ipairs(con) do if once_[x.who] then two = two + 1 end once_[x.who] = true if x.t - up_[i].t < 20 then two = two + 1 end end
+expect(two == 0, "nobody twice, and there is time to write the words")
+expect(#said("service: amen") == 2, "both priests say amen")
+expect(strikes == 0, "not one blow before the last amen", strikes)
+expect(begun and begun >= 2080 and begun < 2083, "the brawl begins with it", begun)
+local prayed = 0 for _, c in ipairs(all) do for _, e in ipairs(c.emotes) do if e.e == "pray" or e.e == "kneel" then prayed = prayed + 1 break end end end
+expect(prayed == 16, "all of them prayed", prayed)
+local left = 0 for _, c in ipairs(all) do if c.took or c.memory.brawl_ground then left = left + 1 end end
+expect(left == 0, "all home at its end", left)
+-- The truce itself: for those who do not attend, and against a stranger.
+memory, who = {}, all[1] world() M.input("brawl 0 0 0 0 50 3000 0 40-49 1300 2080")
+local function o(t) local r = { time = 1500, map = 0, x = 10, y = 0 } for k, v in pairs(t or {}) do r[k] = v end return r end
+expect(M.truce(o()) and not M.truce(o({ time = 2081 })) and not M.truce(o({ x = 200 })), "who does not attend begins nothing on that ground, until the amen")
+memory = {} expect(M.truce(o()) == false, "nobody told: no truce")
 if bad > 0 then error(bad .. " wrong") end
 print("all checks pass")
