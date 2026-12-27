@@ -3714,6 +3714,45 @@ do
   st.before, st.careful, st.wait = was[1], was[2], was[3]
 end
 
+-- Vaelastrasz is fetched with Firemaw in sight a floor above: no healer sets out for a place of
+-- Firemaw's. And held still by his tank, off his own place, he is struck once settled, not half a minute on.
+do
+  local D = include("data")
+  local v
+  for _, s in ipairs(D.instances.bwl.stops) do if s.boss == 13020 then v = s end end
+  local function him_at(x, y, target, px, py)
+    local him = foe(9, target, 999300, 13020)
+    him.guid, him.max_health, him.x, him.y, him.z, him.reach = "vael", 3331000, x, y, v.z, 13
+    him.distance = math.sqrt((x - px) ^ 2 + (y - py) ^ 2)
+    return him
+  end
+  local function word(phase) on_message("maldan", string.format("rs %s 469 %.1f %.1f %.1f vael %.1f %.1f %.1f %.1f %.1f %.1f m1 maldan=vael", phase, v.stand.x, v.stand.y, v.z, v.stand.x, v.stand.y, v.z, v.wait.x, v.wait.y, v.z)) end
+  follower("Malmir", 5, { "Greater Heal", "Renew" })
+  did = {}
+  local astray
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    word("pull")
+    local above = foe(8, nil, 999300, 11983)
+    above.guid, above.x, above.y, above.z, above.distance = "firemaw", -7534, -1036, 449, 70
+    decide(look(tick, 5, { map = 469, x = v.wait.x, y = v.wait.y, z = v.z, units = { him_at(-7484, -1016, nil, v.wait.x, v.wait.y), above } }))
+    local m = done("move")
+    if m and (m[1] - v.wait.x) ^ 2 + (m[2] - v.wait.y) ^ 2 > 12 ^ 2 then astray = m[1] .. " " .. m[2] end
+  end
+  expect(not astray, "no healer sets out for another's place while he is fetched", astray)
+  follower("Maltok", 8, { "Frostbolt" })
+  local C = include("combat")
+  local was, first = C.fight, nil
+  C.fight = function() first = first or memory.now * 4 end
+  for tick = 1, 100 do
+    memory.now = tick / 4
+    word("fight")
+    decide(look(tick, 8, { map = 469, in_combat = true, x = v.wait.x, y = v.wait.y, z = v.z, units = { him_at(v.stand.x - 1, v.stand.y + 15, "m1", v.wait.x, v.wait.y) } }))
+  end
+  expect(first and first <= 45, "held still off his place, he is struck once settled", first)
+  C.fight = was
+end
+
 -- Set upon by one we never pulled, tanks holding him out of the leader's sight: the fight is not over.
 for _, way in ipairs({ "none", "fight", "ready", "walk" }) do
   local held = way ~= "none"

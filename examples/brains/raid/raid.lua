@@ -1134,7 +1134,10 @@ local function mend(obs, orders)
   if HEALER <= 3 and orders and orders.phase == "pull" then
     for _, u in ipairs(obs.units or {}) do
       local s = is_boss(u.entry)
-      if s and s.careful and s.wait and s.x and not u.dead then
+      -- The one being fetched, not whichever is in sight: Firemaw, a floor above Vaelastrasz, drew all
+      -- three past him to a place of his own, and he woke for the second healer (27 Dec 02:32:49).
+      local a = orders.anchor
+      if s and s.careful and s.wait and s.x and not u.dead and a and (a.x - (s.stand or s.before or s).x) ^ 2 + (a.y - (s.stand or s.before or s).y) ^ 2 < 20 ^ 2 then
         local dx, dy = s.wait.x - s.x, s.wait.y - s.y
         local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
         local p = { x = s.x + dx / d * 35, y = s.y + dy / d * 35, z = s.wait.z }
@@ -1509,7 +1512,16 @@ local function place(obs, boss, orders)
   -- Still being fetched: eight seconds from when he is there, twenty for the way at most.
   s.first = s.first or obs.tick
   local a = orders.anchor
-  if staged(orders) and obs.tick - s.first < 80 and (boss.x - a.x) ^ 2 + (boss.y - a.y) ^ 2 > 12 ^ 2 then s.since = obs.tick + 12 end
+  -- (Held still by a tank of ours for as long as settling takes, he is there, wherever that is: held
+  -- fifteen yards off his place, twenty of twenty-four stood by for half a minute, 27 Dec 02:32:52.)
+  local tanked = false
+  for name, guid in pairs(grouped()) do tanked = tanked or guid == boss.target and data.role[name] == "tank" end
+  local h = s.held
+  if not tanked then s.held = nil
+  elseif not h or (boss.x - h.x) ^ 2 + (boss.y - h.y) ^ 2 > 3 ^ 2 then s.held = { x = boss.x, y = boss.y, tick = obs.tick } end
+  local kept = s.held and obs.tick - s.held.tick >= SETTLE
+  if staged(orders) and not kept and not s.kept and obs.tick - s.first < 80 and (boss.x - a.x) ^ 2 + (boss.y - a.y) ^ 2 > 12 ^ 2 then s.since = obs.tick + 12
+  elseif kept and not s.kept then s.kept, s.since = true, math.min(s.since, s.held.tick) end
   local ready = obs.tick - s.since - settle(obs, boss)
   if ready < 0 then return false end
   local front = front_of(obs, boss)
@@ -5759,7 +5771,11 @@ local function follow(obs, foes)
         return stand(obs)
       end
     end
-    if role == "healer" and o.x and field.gap(obs, o) > 32 and not obs.casting_spell then return go(obs, combat.spot(obs, o, 24)) end
+    -- Not where all wait on his flank and the first tank sets out from elsewhere (`from`): Vaelastrasz's
+    -- eight healers went back toward the leader, 43 yards from their place; so we were never all in
+    -- place, he was never fetched, and he woke for one of them (27 Dec 02:32:49).
+    local flank = staged(o)
+    if role == "healer" and o.x and not (flank and flank.from) and field.gap(obs, o) > 32 and not obs.casting_spell then return go(obs, combat.spot(obs, o, 24)) end
     -- The other tanks go with the one who fetches, where no boss's places are set: what comes
     -- finds four tanks, not one. Fetching five Wasps from 43 yards with its healers at 19 to 29
     -- yards, the leader was dead five seconds after the fight began (25 Dec 02:05); going to
@@ -6034,8 +6050,10 @@ function decide(obs)
   if role ~= "healer" then
     for _, u in ipairs(obs.units) do
       if u.hostile and (u.reach or 0) > 2.5 then
-        if is_boss(u.entry) and memory.reach_told ~= u.entry then
-          memory.reach_told = u.entry
+        -- Once for each: two in sight by turns told it at every look (27 Dec 02:32).
+        if type(memory.reach_told) ~= "table" then memory.reach_told = {} end
+        if is_boss(u.entry) and not memory.reach_told[u.entry] then
+          memory.reach_told[u.entry] = true
           wb.log(string.format("REACH of %s: %.1f", u.name or tostring(u.entry), u.reach))
         end
         u.middle = u.distance
