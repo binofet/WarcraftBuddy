@@ -1432,37 +1432,68 @@ do
       if tick == 20 then memory.instance, memory.begun, memory.stop, memory.unbuffed, memory.run = "bwl", true, at, true, { n = 1, at = 0, down = {} } end
       local astray = apart and 3 or 0
       for i = 2, 40 do
-        local name, px, py = D.members[i], x or b.wait.x, b.wait.y
-        if apart and D.role[name] == "healer" then px, py = b.before.x - 20, b.before.y - 25      -- their own places, between
-        elseif astray > 0 and D.role[name] == "damage" then px, astray = b.wait.x - 60, astray - 1 end
+        local name, px, py = D.members[i], x or b.aside.x, b.aside.y
+        if astray > 0 and D.role[name] == "damage" then px, astray = b.aside.x - 60, astray - 1 end
         on_message(name, string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", px, py, i))
       end
       local him = foe(9, nil, 400000, 11983)
       him.guid, him.distance, him.x, him.y, him.z = "firemaw", d - 28, b.stand.x + d, b.stand.y, 449
       memory.passer = { d = d, tick = tick }
-      decide(look(tick, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = d < 120 and { him } or {} }))
+      local at = memory.staging and b.before or { x = -7582, y = -1048 }      -- at his door first, then in its place
+      decide(look(tick, 1, { map = 469, x = at.x, y = at.y, z = 449.3, units = d < 120 and { him } or {} }))
     end
   end
-  -- Whoever waits is well off his heading, on the last of the way in and once he stands (his breath goes ahead).
-  local function off(x, y, tx, ty)
-    local d = math.abs(math.deg(math.atan2(ty - y, tx - x) - math.atan2(b.wait.y - y, b.wait.x - x))) % 360
+  -- On his way in the others are out of his breath's reach (45 yards and a step) or well off his heading; once he
+  -- stands, on their way to their place and there, eighty degrees off it. `wb route` and `wb sight`, 27 Dec.
+  local function off(x, y, tx, ty, w)
+    local d = math.abs(math.deg(math.atan2(ty - y, tx - x) - math.atan2(w.y - y, w.x - x))) % 360
     return d > 180 and 360 - d or d
   end
-  local on_way, held = off(-7598, -1057, b.stand.x, b.stand.y), off(-7599, -1062, -7605, -1062)
-  expect(on_way > 45 and held > 60, "the raid waits beside him, not ahead of him", on_way .. " " .. held)
+  local way, least = { { -7474, -993 }, { -7534, -1036 }, { -7570, -1028 }, { b.stand.x, b.stand.y } }, 180
+  for i = 1, 3 do
+    local p, q = way[i], way[i + 1]
+    for k = 0, 20 do
+      local x, y = p[1] + (q[1] - p[1]) * k / 20, p[2] + (q[2] - p[2]) * k / 20
+      if (x - b.stand.x) ^ 2 + (y - b.stand.y) ^ 2 > 5 ^ 2 and (x - b.aside.x) ^ 2 + (y - b.aside.y) ^ 2 < 47 ^ 2 then least = math.min(least, off(x, y, q[1], q[2], b.aside)) end
+    end
+  end
+  expect(least > 60, "nobody of ours before him on his way in", least)
+  least = 180
+  for k = 0, 10 do      -- he eight yards short of the tank on that way, who has the wall behind it
+    local w = { x = b.aside.x + (b.wait.x - b.aside.x) * k / 10, y = b.aside.y + (b.wait.y - b.aside.y) * k / 10 }
+    least = math.min(least, off(-7564.6, -1029.2, b.stand.x, b.stand.y, w))
+  end
+  expect(least > 80, "nor as he stands there and all step in", least)
   wait(1, 700, 150)
   expect(memory.phase == "pull" and memory.staging and not fetched, "a hundred seconds and more he is waited for", tostring(memory.phase))
-  wait(702, 6, 79, b.wait.x - 60)
+  wait(702, 6, 45, b.aside.x - 60)
   expect(not fetched and memory.staging, "near, but the raid is not in place: not yet")
-  wait(709, 8, 79, nil, true)
-  expect(fetched and not memory.staging, "all in place, the healers in theirs, and he at his turn: fetched", tostring(memory.phase))
+  -- A pack by the tank's place: not he, but it, and only as he walks away; all wait where they wait.
+  do
+    local foes, stood = rawget(wb, "foes"), b.before
+    rawset(wb, "foes", function() return { { guid = "goblin", entry = 13996, name = "Technician", x = -7551, y = -1014, z = 449, distance = 74, health = 9, max_health = 9, hostile = true } } end)
+    b.before = b.aside      -- where our leader is, for this scene
+    wait(709, 8, 45)
+    expect(memory.staging and not fetched, "one lives by our place: he is not fetched")
+    for tick = 718, 719 do
+      memory.now = tick / 4
+      memory.passer = { d = 60, tick = tick, away = true }
+      decide(look(tick, 1, { map = 469, x = b.aside.x, y = b.aside.y, z = 449.3, units = {} }))
+    end
+    expect(memory.pulling == "goblin" and memory.anchor == b.aside and not memory.staging, "as he walks away that one is fetched, to where all wait", tostring(memory.pulling))
+    b.before = stood
+    rawset(wb, "foes", foes)
+    memory.pulling, memory.pulled_boss, memory.anchor, memory.behind, memory.staging, memory.since, memory.pull_from = "firemaw", "firemaw", b.stand, b.wait, 719, 719, nil
+  end
+  wait(720, 8, 45, nil, true)
+  expect(memory.phase == "pull" and memory.pulling == "firemaw" and not memory.staging, "all in place, and he at his turn: fetched", tostring(memory.phase))
   -- In the crowd, not among those shown: he is still met where he is, not run from to the stop.
   do
     local foes = rawget(wb, "foes")
     rawset(wb, "foes", function(range) return range < 64 and {} or { { guid = "firemaw", entry = 11983, x = b.stand.x + 88, y = b.stand.y, z = 449, distance = 64, health = 400000, max_health = 400000, hostile = true } } end)
     fetched, did = false, {}
     memory.pulling, memory.pulled_boss = "door", "door"      -- pulled from his door, not yet seen
-    for tick = 718, 722 do
+    for tick = 729, 733 do
       memory.now = tick / 4
       memory.passer = { d = 88, tick = tick }
       decide(look(tick, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = {} }))
@@ -1482,8 +1513,38 @@ do
     end
   end
   fetched = false
-  goes(723, 6, 90)
+  goes(734, 6, 90)
   expect(memory.staging and memory.phase == "pull" and not fetched, "turned and going, he is not followed", tostring(memory.phase))
+  -- In sight of a shot he is shot at, not walked up to; awake, our leader runs to the corner and stands there;
+  -- and the others are called in beside him only when he is there.
+  do
+    local shot = false
+    local camp = include("raid/camp")
+    local old = camp.press
+    camp.press = function(o, name, guid) if name == "Shoot" or name == "Throw" then shot = shot or guid == "firemaw" return true end return old(o, name, guid) end
+    memory.staging, memory.pulling, memory.pulled_boss, memory.waking = nil, "firemaw", "firemaw", nil
+    memory.anchor, memory.behind = b.stand, b.wait
+    fetched = false
+    local function near_him(from, n, lx, ly, bx, by, target)
+      for tick = from, from + n do
+        memory.now = tick / 4
+        local him = foe(9, target, 400000, 11983)
+        him.guid, him.x, him.y, him.z = "firemaw", bx, by, 449
+        him.distance = math.sqrt((bx - lx) ^ 2 + (by - ly) ^ 2)
+        memory.passer = { d = 40, tick = tick }
+        told = {}
+        decide(look(tick, 1, { map = 469, x = lx, y = ly, z = 449.3, in_combat = target ~= nil, units = { him } }))
+      end
+    end
+    near_him(742, 8, -7560, -1028, -7534, -1036)
+    expect(shot and not fetched, "from a shot's reach he is woken with a shot", tostring(shot))
+    local function where_to() for _, l in pairs(told) do local x = string.match(l, "^rs %S+ %S+ %S+ %S+ %S+ %S+ %S+ %S+ %S+ (%S+)") if x then return tonumber(x) end end end
+    near_him(752, 4, -7560, -1028, -7540, -1034, "0000000000000001")
+    expect(where_to() == b.aside.x and memory.phase == "pull", "awake and on his way: the others stay where they wait", tostring(where_to()))
+    near_him(757, 3, b.stand.x, b.stand.y, b.stand.x + 5, b.stand.y - 1, "0000000000000001")
+    expect(where_to() == b.wait.x, "at our place: all step in beside him", tostring(where_to()))
+    camp.press = old
+  end
   rawset(wb, "approach", approach)
   buffs.lacking = lacking
 end
