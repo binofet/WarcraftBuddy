@@ -151,5 +151,18 @@ sea.landed(obs(t + 900, { map = 0, quests = held(493) }), { hand_in = { { id = 4
 expect(memory.over_sea.list and #memory.over_sea.list == 1 and memory.over_sea.back, "switched off while aboard: handed in, then home")
 sea.landed(obs(t + 901, { map = 0, quests = held(493) }), {}, HUBS[2])
 expect(not memory.over_sea.list and not memory.over_sea.back, "switched off, another ride: nothing")
+-- Nothing earned in the last hour, so no way is too far; but the Undercity (513) is another land from Grom'gol, and
+-- ground far over us is not walked into.
+t = start(0)
+local gromgol = { map = 0, x = -12450, y = 249, z = 26, level = 32, quests = held(513) }
+sea.landed(obs(t, gromgol), {}, HUBS[2])
+expect(not memory.over_sea.list, "off at Grom'gol with one for the Undercity: not on foot", memory.over_sea.list and #memory.over_sea.list)
+over.quests = held(1065)
+sea.landed(obs(t + 1, over), {}, HUBS[2])
+expect(memory.over_sea.list and #memory.over_sea.list == 1, "one on the same land: still")
+memory.over_sea.list, high = nil, { map = 0, x = 1000 }
+sea.landed(obs(t + 2, over), {}, HUBS[2])
+expect(not memory.over_sea.list, "ground far over us on the way: not")
+high = nil
 expect(off, "as shipped: nobody sets out")
 if bad > 0 then error(bad .. " wrong") end

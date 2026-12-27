@@ -208,7 +208,9 @@ function M.landed(obs, route, town)
   if goes(us) and rate and town and (obs.map == 0 or obs.map == 1 or obs.map == 530) then
     for _, t in ipairs(finished(obs, us, obs.map)) do
       local more = (apart(obs, t) + apart(t, town) - apart(obs, town)) / PACE
-      if not has[t.id] and brings(t, obs.level) > more * rate then list[#list + 1] = t end
+      -- (With nothing earned in the last hour no way is too far: Bondan, off at Grom'gol, set out on foot for the
+      -- Undercity with 513 and was twelve minutes at it, 27 Dec. Land no way on foot leads to, and ground too far over us, never.)
+      if not has[t.id] and brings(t, obs.level) > more * rate and not include("ride").other_land(obs, t) and not between(obs, obs, t) then list[#list + 1] = t end
     end
   end
   s.back = type(route.hand_in) == "table" or nil
