@@ -1207,8 +1207,8 @@ local function lift(obs, a, go)
   local far = to and flat(obs.x, obs.y, to.x, to.y) or 0
   a.up = { since = obs.tick, at = obs.tick, x = obs.x, y = obs.y, to = go.to }
   a.go, a.plan = nil, nil
-  -- What it is for, and who asked: 386 of the residents' flights on 26 Dec took off again within three seconds of
-  -- landing, and no line told why.
+  -- What it is for, and who asked: 386 of the residents' 1,293 flights of an afternoon (26 Dec, about 14:00 to
+  -- 18:32) took off again within three seconds of landing, and no line told why.
   wb.log(string.format("flight: to %s, %.0f yd, %d copper", tostring(to and to.name), far, go.fare or 0) .. (type(go.bound) == "string" and go.bound or ""))
 end
 
