@@ -36,6 +36,7 @@ local M = {}
 local talents = include("talents")
 local class = include("class")
 local water = include("water")
+local OPENS = include("keep").OPENS      -- worn by its kind, carried for what it opens
 
 -- The equipment slots a piece can go in, by its inventory type.
 local SLOTS = {
@@ -156,7 +157,7 @@ function M.upgrade(obs, item, plain)
   local slots = SLOTS[item.inventory_type or 0]
   -- Not wearable, or a bag already in its slot. The backpack (slots 23 up)
   -- also reports bag 255, so the slot has to be looked at as well.
-  if not slots or (item.bag == 255 and item.slot < 23) or class.broken(item) then return false end
+  if not slots or (item.bag == 255 and item.slot < 23) or class.broken(item) or OPENS[item.entry] then return false end
   local taken, two_hander = {}, false
   for _, other in ipairs(obs.items) do
     if other.worn then
