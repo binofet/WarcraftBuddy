@@ -2218,6 +2218,10 @@ M.away = away       -- for dev/brain-checks/about_turns.lua
 -- The nearest such ground, away from the killer first; looked for a ring a tick, no further than our
 -- nearest town, and where there is none we rest here as before. True while looking or walking.
 local RING = 75                           -- yards: wb.ground_levels takes the square of 50 yd asked and its neighbours (spawns.h)
+-- Yards to it at most: half healed, a long walk through them kills more often than resting where we stand. Dead within
+-- five minutes of setting out, by the way there, all logs of 26 Dec: under 300 yd 255 of 1,619 (16 in a hundred), from
+-- 300 on 240 of 633 (38); of those who found no way and rested there, 50 of 242 (21).
+local OFF_CAMP = 300
 function M.off_camp(obs, s)
   local r = s.camp_rose
   if type(r) ~= "table" then return false end
@@ -2245,8 +2249,8 @@ function M.off_camp(obs, s)
       end
     end
     r.ring = r.ring + 1
-    if r.ring * RING >= r.far then
-      wb.log("no ground without them nearer than our town: resting here")
+    if r.ring * RING >= math.min(r.far, OFF_CAMP) then
+      wb.log(string.format("no ground without them within %.0f yd: resting here", math.min(r.far, OFF_CAMP)))
       s.camp_rose = nil
       return false
     end
