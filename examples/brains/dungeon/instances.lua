@@ -675,7 +675,12 @@ M.instances.strat = {
       -- comes and walks a round (Icy Veins, Stratholme: "once all the Scarlet
       -- mobs in the Crusader's Square area are killed"): Crimson Guardsman,
       -- Conjuror, Initiate, Gallant.
-      hidden_by = { 10418, 10419, 10420, 10424 } },   -- those whose place is nearer to his than to any other boss's
+      hidden_by = { 10418, 10419, 10420, 10424 },
+      -- Measured, all our recordings to 27 December 2026: in the 50 in which he
+      -- came, every one of them up to 68.7 yards from his place was dead before,
+      -- and the next, at 79.9 yards, alive in all 50; the one at 68.7 was the last
+      -- to fall in 48. In the one finished run without him it alone still lived.
+      hidden_within = 70 },
     { boss = 11032, name = "Malor the Zealous", x = 3621.1, y = -3126.8, z = 135.7 },   -- alone in a side hall; heals himself under half
     { boss = 10997, name = "Cannon Master Willey", x = 3573.6, y = -2937.3, z = 125.1 },
     { boss = 10811, name = "Archivist Galford", x = 3456.0, y = -3103.4, z = 136.5 },
