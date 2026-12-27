@@ -53,7 +53,8 @@ const char* errand_kind_name(Errand::Kind kind) {
                                       "bg_join", "bg_enter", "bg_leave", "spirit_queue", "bind",
                                       "mail_list", "mail_send", "mail_take", "mail_delete", "mail_return",
                                       "auction_hello", "auction_list", "auction_mine", "auction_bids",
-                                      "auction_sell", "auction_bid", "auction_cancel", "gossip_select", "taxi_ask", "taxi_go", "unequip", "self_raise"};
+                                      "auction_sell", "auction_bid", "auction_cancel", "gossip_select", "taxi_ask", "taxi_go", "unequip", "self_raise",
+                                      "bank", "deposit", "withdraw"};
   static_assert(sizeof(names) / sizeof(names[0]) == kErrandKinds);
   return names[kind < Errand::Kind::count_ ? static_cast<int>(kind) : 0];
 }
@@ -112,6 +113,7 @@ void Errands::reset(uint64_t now_ms) {
       settle(e, Errand::Stage::unknown, now_ms);
     }
   vendor_ = {};
+  banker_ = 0;
   dialog_ = {};
   trainer_ = {};
   bg_slots_ = {};
@@ -296,6 +298,48 @@ uint64_t Errands::bind(uint64_t npc, uint64_t now_ms) {
   return post(e, op::CMSG_BINDER_ACTIVATE, w);
 }
 
+uint64_t Errands::bank(uint64_t npc, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::bank, npc, 0, 0, now_ms);
+  Writer w(8);
+  w.u64(npc);
+  return post(e, op::CMSG_BANKER_ACTIVATE, w);
+}
+
+uint64_t Errands::deposit(uint64_t item, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::deposit, item, 0, 0, now_ms);
+  Holdings held = holdings(world_, *self_);
+  const HeldItem* at = held.find(item);
+  if (!at || !banker_) {
+    e.note = at ? "no bank opened yet" : "not holding that item";
+    e.resolved_ms = now_ms;
+    return e.id;
+  }
+  e.arg = at->entry;
+  e.count = at->count;
+  e.held_before = banked(world_, *self_).count_of(at->entry);
+  Writer w(2);
+  w.u8(at->bag).u8(at->slot);
+  return post(e, op::CMSG_AUTOBANK_ITEM, w);
+}
+
+uint64_t Errands::withdraw(uint64_t item, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::withdraw, item, 0, 0, now_ms);
+  // Only a place in the bank may be named: given one of ours, the server would put the thing in instead.
+  Banked stored = banked(world_, *self_);
+  const HeldItem* at = stored.find(item);
+  if (!at || !banker_) {
+    e.note = at ? "no bank opened yet" : "not in the bank";
+    e.resolved_ms = now_ms;
+    return e.id;
+  }
+  e.arg = at->entry;
+  e.count = at->count;
+  e.held_before = holdings(world_, *self_).count_of(at->entry);
+  Writer w(2);
+  w.u8(at->bag).u8(at->slot);
+  return post(e, op::CMSG_AUTOSTORE_BANK_ITEM, w);
+}
+
 uint64_t Errands::taxi_ask(uint64_t npc, uint64_t now_ms) {
   Errand& e = begin(Errand::Kind::taxi_ask, npc, 0, 0, now_ms);
   Writer w(8);
@@ -384,6 +428,18 @@ void Errands::poll(uint64_t now_ms) {
       case Errand::Kind::unequip:
         if (const HeldItem* at = look().find(e.guid); at && !at->worn()) settle(e, Errand::Stage::done, now_ms);
         break;
+      case Errand::Kind::deposit:
+      case Errand::Kind::withdraw: {
+        // Changed sides: gone from the one, and on the other either itself or as more of its kind
+        // (a stack that joined another is no longer a thing of its own).
+        Banked stored = banked(world_, *self_);
+        bool in = e.kind == Errand::Kind::deposit;
+        if (in ? look().find(e.guid) != nullptr : stored.find(e.guid) != nullptr) break;
+        bool there = in ? stored.find(e.guid) != nullptr : look().find(e.guid) != nullptr;
+        uint32_t now_there = in ? stored.count_of(e.arg) : look().count_of(e.arg);
+        if (there || (e.arg && now_there > e.held_before)) settle(e, Errand::Stage::done, now_ms);
+        break;
+      }
       case Errand::Kind::sell: {
         // Sold when the stack we saw has shrunk or gone. An item never seen
         // proves nothing by being absent.
@@ -534,6 +590,13 @@ bool Errands::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       }
       return true;
     }
+    case op::SMSG_SHOW_BANK: {
+      uint64_t npc = r.u64();
+      if (!r.ok()) return true;
+      banker_ = npc;
+      if (Errand* e = pending(Errand::Kind::bank, npc)) settle(*e, Errand::Stage::done, now_ms);
+      return true;
+    }
     case op::SMSG_PLAYERBOUND: {
       uint64_t npc = r.u64();
       if (Errand* e = r.ok() ? pending(Errand::Kind::bind, npc) : nullptr) settle(*e, Errand::Stage::done, now_ms);
@@ -617,7 +680,8 @@ bool Errands::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       if (!code || !r.ok()) return false;
       uint64_t item = r.u64();
       Errand* worn = r.ok() && item ? pending(Errand::Kind::equip, item) : nullptr;
-      if (!worn && r.ok() && item) worn = pending(Errand::Kind::unequip, item);
+      for (Errand::Kind kind : {Errand::Kind::unequip, Errand::Kind::deposit, Errand::Kind::withdraw})
+        if (!worn && r.ok() && item) worn = pending(kind, item);
       if (Errand* e = worn) {
         e->code = code;
         settle(*e, Errand::Stage::failed, now_ms);

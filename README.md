@@ -156,6 +156,9 @@ pages every `wb` process shares.
   `class.lua` out of combat) keeps the most-used spells first on the main bar, for whoever watches the
   character in a game client; the policy itself never reads the bars. `wb ctl <name> bars` shows them.
 - **Full bags.** `wb.destroy(item guid[, count])` throws an item away.
+- **The bank.** `wb.bank(banker guid)` opens it; `wb.bank_items()` lists what lies there and how many
+  places are free, from anywhere and apart from what is carried; `wb.deposit(item guid)` and
+  `wb.withdraw(item guid)` move one stack. `wb ctl <name> bank`, `deposit` and `withdraw` do the same.
 - **Repairs.** `wb.repair(npc[, item guid])` mends everything or one item; `obs.items[i].durability` and
   `max_durability` say how worn each piece is.
 - **For the class files.** `wb.cast(spell, item guid)` casts at an item held (weapon imbues, poisons);
@@ -320,6 +323,8 @@ build/wb ctl thrall vendor <guid>        # ask a vendor for its list; `vendor` a
 build/wb ctl thrall sell <item> [count]  # to the vendor last listed
 build/wb ctl thrall buy 4540 2
 build/wb ctl thrall repair <guid>
+build/wb ctl thrall bank <guid>          # ask a banker to open the bank; `bank` alone shows what lies there
+build/wb ctl thrall deposit <item>       # one stack we hold into the bank; `withdraw <item>` takes one out
 build/wb ctl thrall quests               # the quest log with progress
 build/wb ctl thrall quest hello <guid>   # then `dialog` shows what the giver said
 build/wb ctl thrall quest accept <guid> <quest id>

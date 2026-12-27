@@ -44,23 +44,73 @@ std::unordered_set<uint32_t>& special_bags() {
 
 void note_special_bag(uint32_t entry) { special_bags().insert(entry); }
 
+namespace {
+HeldItem item_at(const Entity* e, uint64_t guid, uint8_t bag, uint8_t slot) {
+  HeldItem item;
+  item.guid = guid;
+  item.bag = bag;
+  item.slot = slot;
+  if (e) {
+    item.entry = e->entry();
+    item.count = e->u32(field::ITEM_STACK_COUNT) ? e->u32(field::ITEM_STACK_COUNT) : 1;
+    item.durability = e->u32(field::ITEM_DURABILITY);
+    item.max_durability = e->u32(field::ITEM_MAX_DURABILITY);
+  }
+  return item;
+}
+}  // namespace
+
+const HeldItem* Banked::find(uint64_t guid) const {
+  for (const HeldItem& item : items)
+    if (item.guid == guid) return &item;
+  return nullptr;
+}
+
+const HeldItem* Banked::first_of(uint32_t entry) const {
+  for (const HeldItem& item : items)
+    if (item.entry == entry) return &item;
+  return nullptr;
+}
+
+uint32_t Banked::count_of(uint32_t entry) const {
+  uint32_t n = 0;
+  for (const HeldItem& item : items)
+    if (item.entry == entry) n += item.count;
+  return n;
+}
+
+Banked banked(const World& world, uint64_t self) {
+  constexpr uint8_t kFirst = 39, kFirstBag = 67, kEnd = 74;   // AzerothCore, Player.h: BANK_SLOT_ITEM_START, BANK_SLOT_BAG_START and _END.
+  Banked out;
+  const Entity* me = world.find(self);
+  if (!me) return out;
+  for (uint8_t slot = kFirst; slot < kEnd; ++slot) {
+    uint64_t guid = me->u64(static_cast<uint16_t>(field::PLAYER_INV_SLOTS + 2 * slot));
+    if (!guid) {
+      out.free_slots += slot < kFirstBag;
+      continue;
+    }
+    const Entity* e = world.find(guid);
+    out.items.push_back(item_at(e, guid, 255, slot));
+    if (slot < kFirstBag || !e) continue;
+    uint32_t slots = e->u32(field::CONTAINER_NUM_SLOTS);
+    bool general = !special_bags().count(e->entry());
+    for (uint8_t i = 0; i < slots && i < 36; ++i) {   // 36: the places a bag has fields for.
+      uint64_t inside = e->u64(static_cast<uint16_t>(field::CONTAINER_SLOTS + 2 * i));
+      if (inside) out.items.push_back(item_at(world.find(inside), inside, slot, i));
+      else out.free_slots += general;
+    }
+  }
+  return out;
+}
+
 Holdings holdings(const World& world, uint64_t self) {
   Holdings out;
   const Entity* me = world.find(self);
   if (!me) return out;
   auto add = [&](uint64_t guid, uint8_t bag, uint8_t slot) -> const Entity* {
     const Entity* e = world.find(guid);
-    HeldItem item;
-    item.guid = guid;
-    item.bag = bag;
-    item.slot = slot;
-    if (e) {
-      item.entry = e->entry();
-      item.count = e->u32(field::ITEM_STACK_COUNT) ? e->u32(field::ITEM_STACK_COUNT) : 1;
-      item.durability = e->u32(field::ITEM_DURABILITY);
-      item.max_durability = e->u32(field::ITEM_MAX_DURABILITY);
-    }
-    out.items.push_back(item);
+    out.items.push_back(item_at(e, guid, bag, slot));
     return e;
   };
   for (uint8_t slot = 0; slot < 39; ++slot) {

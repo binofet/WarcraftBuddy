@@ -144,6 +144,7 @@ class Character : public ActionSink {
   uint64_t auction_search(uint64_t npc, const AuctionQuery& query, std::string* why = nullptr) override;
   uint64_t auction_sell(uint64_t npc, uint64_t item, uint32_t count, uint32_t bid, uint32_t buyout, uint32_t minutes,
                         std::string* why = nullptr) override;
+  uint64_t bank(Bank what, uint64_t guid, std::string* why = nullptr) override;
 
  private:
   void send_ping();
@@ -291,6 +292,7 @@ class Character : public ActionSink {
   std::string unit_label(const Entity& e);
   std::string loots_text();
   std::string inventory_text();
+  std::string bank_text();
   bool on_party_packet(uint16_t opcode, ByteView body);
   std::string group_text();
   // Auto-attack, as the server last confirmed it.
