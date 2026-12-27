@@ -852,8 +852,9 @@ end
 -- nearest instance on this continent its level suits, said once; with none,
 -- it waits at the nearest inn and says so. The no-progress alarm is the
 -- backstop, not the handler.
-local function stranded(obs)
+local function stranded(obs, u)
   if not here or party.escort then return false end   -- the owner's party: hands off
+  if u then include("by_home").rest(obs, u) end
   if obs.map == here.map or here.outside.map == obs.map then
     -- Placed: what was asked and what could not be reached are over.
     if type(memory.stranded) == "table" and (memory.stranded.cut or memory.stranded.ask) then
@@ -879,6 +880,9 @@ local function stranded(obs)
     end
     return false
   end
+  -- Our home lies over there too: by the stone, then on foot (by_home.lua).
+  local by = u and include("by_home").go(obs, u)
+  if by then return by == "go" end
   -- A lead's order names this instance: an unanswered ask never changes it
   -- for another (Thrall, 2026-12-25 02:45: dgh, ordered to the Scarlet
   -- Monastery and waiting in a city, took Blackfathom Deeps by itself after
@@ -7457,7 +7461,11 @@ function lead(obs, foes)
   -- there is no shop round either (dg4a in Ironforge 2026-12-25 01:03-01:06,
   -- placed there to shop: "PLACE US guxdan wc", the five each alone).
   if memory.ordered == party.instance and not party.escort and include("other").out(obs, data.instances, here, through) then return end
-  if stranded(obs) then form(obs) return end
+  if stranded(obs, not party.single and not party.raid and not party.once and here and
+              { party = party, me = me, key = party.instance, name = here.name or party.instance, out = here.outside, now = memory.now or 0, say = say,
+                tell_all = tell_all, stone = stone_home, holdings = camp.holdings,
+                over = function() memory.home_by = nil end,
+                begin = function(o) memory.home_by = { since = o.tick, map = o.map, x = o.x, y = o.y, n = 0 } end } or nil) then form(obs) return end
   -- Asked twice a minute, once there is a place in the party.
   if memory.guest and not memory.reset and #obs.party < 4 and #obs.party > 0 and obs.tick % 120 == 0 and not member(obs, memory.guest) then
     wb.invite((string.gsub(memory.guest, "^%l", string.upper)))
@@ -9030,7 +9038,10 @@ function on_message(peer, text)
     if type(memory.funded_heard) ~= "table" then memory.funded_heard = {} end
     memory.funded_heard[string.lower(words[2])] = memory.now or 0
   elseif words[1] == "mp" then include("share").heard(peer, words[2], memory.now, words[3])   -- a healer's mana potions
-  elseif words[1] == "home" and party then include("homes").heard(peer, words[2], words[3], words[4], memory.now)
+  elseif words[1] == "home" and party then include("homes").heard(peer, words[2], words[3], words[4], memory.now, words[5])
+  elseif words[1] == "homes" and party and peer == party[1] and not leading then
+    local h = include("by_home").answer(rawget(wb, "items") and wb.items() or {})
+    if h then wb.tell(party[1], h) end
   elseif words[1] == "disband" and party and peer == party[1] then
     wb.leave_party()
   end
