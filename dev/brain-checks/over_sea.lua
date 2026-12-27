@@ -38,6 +38,13 @@ local t = start(1000)
 expect(math.abs(sea.own(obs(t)) * 3600 - 1000) < 1, "the last hour's experience", sea.own(obs(t)) * 3600)
 local r = sea.choose(obs(t, { quests = held(493, 1065) }), side)
 expect(r and r.to.map == 0 and #r.hand_in == 2, "a poor hour and two quests over there: the zeppelin", r and r.name)
+-- 5762 is taken in Stranglethorn's south of the same continent: with it the trip is worth less, so it is left out.
+memory.over_sea.at = nil
+local real, all = ride.other_land, ride.ROUTES
+ride.other_land, ride.ROUTES = function() return false end, { all[1] }      -- by the Undercity only
+r = sea.choose(obs(t, { quests = held(493, 1065, 5762) }), side)
+expect(r and #r.hand_in == 2 and r.hand_in[1].id ~= 5762 and r.hand_in[2].id ~= 5762, "one very far off beside them: the two without it", r and #r.hand_in)
+ride.other_land, ride.ROUTES = real, all
 t = start(20000)
 expect(not sea.choose(obs(t, { quests = held(493, 1065) }), side), "a good hour: not")
 t = start(1000)
