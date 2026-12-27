@@ -5943,9 +5943,10 @@ local function settle(obs)
   -- stood in them rested and ready for 373 s a run (9 %); one that came into sight
   -- then began a fight 20 times of 538. But the pulls after them brought more than
   -- we counted less often than others (184 of 656 against 759 of 2,159). So, to
-  -- know: every other rest of a run goes without them, and the line says which.
+  -- know: with the parties whose row has `rest_trial` every other rest of a run
+  -- goes without them, and the line says which.
   local run = memory.run
-  if st.at_once == nil then
+  if st.at_once == nil and party.rest_trial then
     run.rests = (type(run.rests) == "number" and run.rests or 0) + 1
     st.at_once = run.rests % 2 == 0
   end
