@@ -64,6 +64,24 @@ local function bear(obs)
   end
 end
 
+-- A druid who tanks, not yet a bear and able to be one.
+function M.unready(obs)
+  return obs.class == DRUID and not bear(obs) and (camp.known(BEARS[1]) or camp.known(BEARS[2])) and true or false
+end
+
+-- Into the bear before the first blow and on the way back with a pull, not only
+-- at the first press of a fight that has come to its place. True on the tick it is
+-- pressed. (Sevdan and Nordan, Stratholme, 2026-12-27, five recordings: 196 of 201
+-- fights took their first blow in caster form; the bear came 3 to 5 s later at the
+-- median, in 72 not at all. All three deaths, 07:12:52, 08:24:40 and 09:03:15, were
+-- on the way back with a pack, never a bear: 4,207 health in place of 5,017 and
+-- none of its armour.)
+function M.ready(obs)
+  if not M.unready(obs) then return false end
+  for _, name in ipairs(BEARS) do if camp.known(name) then return camp.press(obs, name) end end
+  return false
+end
+
 -- How many enemies stand close enough for a blow at everything around.
 local function close(obs, yards)
   local n = 0

@@ -94,6 +94,30 @@ local o = bear(true)
 expect(back_at(o) and cast[1] == "16857@" .. CHAP and said[1]:find("Faerie Fire", 1, true), "a bear pulls with Faerie Fire", table.concat(cast, " ") .. " " .. table.concat(said, " | "))
 o = bear(false)
 expect(not back_at(o) and #cast == 0, "out of the form: walked up to as before", #cast)
+-- The form known and not on: the bear first, then the pull (Nordan, Stratholme, 2026-12-27 09:03:01).
+local function man(tick, extra, shape)
+  local o = bear(shape)
+  local was = wb.spell
+  wb.spellbook = function() return { { id = 16857, name = "Faerie Fire (Feral)", level = 24, passive = false }, { id = 9634, name = "Dire Bear Form", level = 40, passive = false } } end
+  wb.spell_count = function() return 2 end
+  wb.spell = function(id) return id == 9634 and { name = "Dire Bear Form", cost = 0, cost_percent = 35, power_type = 0, cooldown = 0, cast_time = 0, effects = { 6, 0, 0 },
+                                                   points = { 0, 0, 0 }, auras = { 36, 0, 0 }, targets = { 1, 0, 0 } } or was(id) end
+  o.tick, o.base_mana, o.power, o.max_power, o.power_type = tick, 2000, 4000, 4000, shape and 1 or 0
+  for k, v in pairs(extra or {}) do o[k] = v end
+  return o
+end
+o = man(100)
+expect(back_at(o) and cast[1] == "9634" or cast[1] == "9634@nil", "not yet a bear: becomes one in reach of the pull", table.concat(cast, " "))
+local kept = memory
+o = man(103) memory = kept
+expect(back_at(o) and #cast == 0, "stands until it is on", #cast)
+o = man(104, nil, true) memory = kept
+expect(back_at(o) and cast[1] == "16857@" .. CHAP, "then pulls", table.concat(cast, " "))
+o = man(100) back_at(o) kept = memory
+o = man(109) memory = kept
+expect(not back_at(o) and #cast == 0, "two seconds and no bear: walked up to", #cast)
+o = man(100, { power = 300 })
+expect(not back_at(o) and #cast == 0, "no mana for it: walked up to", #cast)
 
 -- Bought by a warrior who has none.
 local function short(o) local s = "" for _, n in ipairs(include("camp").short(o)) do s = s .. n.kind end return s end
