@@ -42,6 +42,11 @@ function M.press(obs, name, guid)
   local id = M.known(name)
   if not id or pending(obs) then return false end
   memory.camp_at = memory.camp_at or {}
+  -- In the global cooldown of the class's last press it would be refused, and rest two seconds for it: longer
+  -- than the cooldown, so the class pressed first again and the next one was refused as well. (Degvar at
+  -- Archaedas, 27 Dec 2026, 05:24:17 to 05:24:32: Banish refused five times so and once stunned, both Warders
+  -- given up after their eight seconds; the tank fell to one.)
+  if class.too_soon(obs, id) then return false end
   local at = memory.camp_at[id]
   if at and obs.tick >= at and obs.tick - at < 8 then return false end
   local f = wb.spell(id)
