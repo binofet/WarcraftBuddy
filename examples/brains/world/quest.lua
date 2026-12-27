@@ -1118,6 +1118,13 @@ function M.explore(obs, go, anchor, limit, once)
   local q = store()
   limit = math.min(limit, EXPLORE_FAR)
   local goal = q.look
+  -- Chosen in the ring round another place: that search's, not ours. Lalhil (28), hunting in Redridge, was flown to Duskwood
+  -- for a look left over from a search there, where that search was refused and the hunt flew it back: eleven flights in 14
+  -- minutes between the same two places (27 Dec, 05:45 to 05:59; 59 newcomers flew for a look from 05:25 to 06:25).
+  if goal and goal.map == obs.map and apart(goal, anchor) > limit then
+    wb.log(string.format("the look at %.0f %.0f is of another search, %.0f yd from this one: left", goal.x, goal.y, apart(goal, anchor)))
+    q.look, goal = nil, nil
+  end
   if goal and goal.map == obs.map then
     local key = goal.key
     local state = q.cells[key] and "there" or go(obs, goal, 12)
