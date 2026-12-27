@@ -6840,14 +6840,34 @@ end
 
 -- On the road: someone we could wait for has dropped back, or is hurt, or we
 -- are. A minute at a time, so one who is truly lost does not hold us up.
+-- Whoever has dropped back alive and comes no nearer is gone to, as at the
+-- door: a fight is what keeps them there as a rule. (Before the Mana-Tombs,
+-- 2026-12-27 03:16:46 to 03:19:15: the leader stood a minute, then walked on to
+-- the door; the healer fought two Nethermancers by herself some 100 yards behind and
+-- died 420 yards from him. The Horde five's healer on 26 December 22:01:12, 199 yards.)
+-- The name of the farthest such one, second. One we were with already and who stands
+-- there still cannot come: waited for as before, not fetched again.
 local function straggling(obs)
-  local why = obs.health < obs.max_health * 0.6
+  local why, back, most = obs.health < obs.max_health * 0.6, nil, 30
   for _, m in ipairs(obs.party) do
     if m.online and m.distance and m.distance < 250 and
        (m.distance > 30 or m.dead or m.health < m.max_health * 0.5) then why = true end
+    local h = memory.heard[string.lower(m.name or "")]
+    local f = type(memory.fetched_at) == "table" and memory.fetched_at.name == string.lower(m.name or "") and memory.fetched_at or nil
+    if f and (m.distance or 999) <= 30 then f.done = true end
+    if m.online and not m.dead and m.x and m.distance and m.distance > most and m.distance < 250 and type(h) == "table" and h.map == obs.map and not h.busy and
+       not (f and f.done and type(f.x) == "number" and type(f.y) == "number" and (m.x - f.x) ^ 2 + (m.y - f.y) ^ 2 < 900) then
+      back, most = string.lower(m.name), m.distance
+    end
   end
   local lag = memory.lag or 0
-  if why and lag < 240 then memory.lag = lag + 1 return true end
+  -- On our way to them the minute stands still.
+  local fw = memory.far_wait
+  if back and obs.moving and type(fw) == "table" and fw.went and fw.name == back and lag < 240 then
+    for _, m in ipairs(obs.party) do if string.lower(m.name or "") == back then memory.fetched_at = { name = back, x = m.x, y = m.y } end end
+    return true, back
+  end
+  if why and lag < 240 then memory.lag = lag + 1 return true, back end
   memory.lag = why and lag + 1 or 0
   if memory.lag > 480 then memory.lag = 0 end
   return false
@@ -8041,8 +8061,10 @@ function lead(obs, foes)
     memory.waited = obs.tick
     return
   end
-  if straggling(obs) then
-    memory.waited = obs.tick 
+  local waits, back = straggling(obs)
+  if waits then
+    memory.waited = obs.tick
+    if back and to_far(obs, back .. " far") then return end
     if obs.moving then wb.stop() end
     return
   end
