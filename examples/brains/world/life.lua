@@ -1540,13 +1540,14 @@ local function ride_away(obs, side)
     -- Landed half way (by_two_rides): on, whatever quest of this map is held;
     -- for an hour, then this map is as any other.
     local through = type(s.through) == "table" and s.through.map == obs.map and obs.tick >= s.through.at and obs.tick - s.through.at < 14400
-    if not stalled and not through and quest.at_hand(obs) > 0 then return false end
-    local to_hub = worked_out(obs, side, stalled)    -- the town; ride.route picks the dock nearest it
-    local route = to_hub and ride.route(obs, to_hub)
+    local paid = not through and include("over_sea").choose(obs, side)      -- finished quests taken over there
+    if not paid and not stalled and not through and quest.at_hand(obs) > 0 then return false end
+    local to_hub = not paid and worked_out(obs, side, stalled)    -- the town; ride.route picks the dock nearest it
+    local route = paid or to_hub and ride.route(obs, to_hub)
     if not route then return false end
     memory.life.ride = route
-    route.onward = to_hub.onward
-    wb.log(string.format("%s: to the %s%s", stalled and "no experience in forty minutes" or "nothing left here for us", route.name,
+    route.onward = to_hub and to_hub.onward
+    wb.log(paid and "to the " .. route.name or string.format("%s: to the %s%s", stalled and "no experience in forty minutes" or "nothing left here for us", route.name,
                          to_hub.onward and ", and on from there for " .. to_hub.name or ""))
   end
   local route = memory.life.ride
@@ -1559,6 +1560,7 @@ local function ride_away(obs, side)
     s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, not route.onward and obs.tick or nil
     s.through = route.onward and { map = obs.map, at = obs.tick } or nil
     M.moved(obs, route.name)
+    if not route.onward then include("over_sea").landed(obs, route, M.next_hub(obs, side, nil, true)) end
     s.xp_seen, s.xp_at, s.xp_level, s.stalled = have, obs.tick, obs.level, nil   -- a new map, a new count
   end
   if state == "there" or state == "failed" then memory.life.ride, s.stalled = nil, nil return false end
@@ -1909,6 +1911,7 @@ local function rounds(obs, side, hub)
   end
   return false
 end
+M.next_hub = next_hub       -- for ride_away, above it
 M.rounds = rounds       -- for dev/brain-checks/ride_not_to_held.lua
 M.not_reached = not_reached   -- for dev/brain-checks/hot_hub.lua
 M.hot_beyond, M.to_town = hot_beyond, to_town   -- for dev/brain-checks/beyond_tunnel.lua
@@ -2554,6 +2557,7 @@ local function live(obs, side)
   -- and a holiday quest in Durotar, 594 xp/h, with the Crossroads 2,600 yd off).
   -- Not on the way to a mount: Dundan, 32 gold, off the zeppelin in Orgrimmar
   -- by its riding trainer, was sent to Freewind Post (25 Dec).
+  if not obs.in_combat and include("over_sea").step(obs, walk) then return "travel" end      -- finished ones first (over_sea.lua)
   if s.landed and mount.bound(obs) then s.landed, s.landed_said, s.landed_stuck = nil, nil, nil end
   if s.landed and not obs.in_combat then
     local hub = next_hub(obs, side, nil, true)
@@ -2902,6 +2906,7 @@ function M.decide(obs, side)
       if s.xp and s.xp_need == need then n.xp = (n.xp or 0) + math.max(have - s.xp, 0)
       elseif s.xp then n.xp = (n.xp or 0) + math.max(s.xp_need - s.xp, 0) + have end
       s.xp, s.xp_need = have, need
+      include("over_sea").note(obs, n.xp or 0)
     end
   end
   n[doing] = (n[doing] or 0) + 1
