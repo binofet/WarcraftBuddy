@@ -4296,7 +4296,9 @@ local function lead_inside(obs, foes)
         memory.skip = memory.skip or {} memory.skip[u.guid] = obs.tick + 240
         -- Not fetched in half a minute and no boss: those beside it stand just as
         -- far out of reach (five bats in the air, each tried in turn, 24 Dec 09:03).
-        if not at and not u.dead and #foes == 0 then
+        -- Walked off on its beat it is not out of reach: it comes by again, and is waited for (below).
+        if afar then memory.walked_off = u.guid end
+        if not at and not u.dead and #foes == 0 and not afar then
           local n = 0
           for _, v in ipairs(obs.units) do
             if v.hostile and not v.dead and not is_boss(v.entry) and v.x and u.x and (v.x - u.x) ^ 2 + (v.y - u.y) ^ 2 < 15 ^ 2 then memory.skip[v.guid], n = obs.tick + 2400, n + 1 end
@@ -4698,6 +4700,11 @@ local function lead_inside(obs, foes)
       memory.clearing = c
       say(obs, string.format("%d yards short of %s: what walks about comes first", stop.clear, stop.name))
     end
+    -- One that walked off from a pull is about still: the quiet begins when it may be pulled again.
+    -- A Flesh Hunter let go so was left alone for ten minutes; it came into the fight with Moam at 97
+    -- seconds, all twenty alive and he at 27%, and all were lost (27 Dec 00:23:30, 00:26:18).
+    local stray = memory.walked_off and memory.skip and memory.skip[memory.walked_off]
+    if stray and stray > obs.tick then c.quiet = obs.tick end
     if with_him then c.quiet, c.at = obs.tick, obs.tick
     elseif pack then
       c.quiet, c.at = obs.tick, obs.tick        -- pulled below, to where we stand
