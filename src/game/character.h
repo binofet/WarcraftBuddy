@@ -425,6 +425,8 @@ class Character : public ActionSink {
   std::unordered_map<uint64_t, std::vector<std::function<void(const std::string&)>>> name_waiters_;
   // The own name of each pet seen, by guid, and the date of its name it was asked for at.
   std::unordered_map<uint64_t, std::string> pet_names_;
+  // What a creature last made of us and when (SMSG_AI_REACTION); those older than a minute go when the next comes.
+  std::unordered_map<uint64_t, std::pair<uint32_t, std::chrono::steady_clock::time_point>> reactions_;
   std::unordered_map<uint64_t, uint32_t> pet_asked_;
 
   Bus bus_;

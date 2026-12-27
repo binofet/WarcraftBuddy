@@ -149,6 +149,9 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // Would the server find the line from us clear, to that unit (`at` null) or to that spot on
   // the ground: 1 yes, 0 no, -1 when the realm's vmaps are not at hand or the unit is not in view.
   std::function<int(uint64_t, const Vec3*)> sight;
+  // The server's last word on how a creature took us (SMSG_AI_REACTION: 0 alert, it half notices and
+  // turns to look; 2 hostile, it attacks): seconds since, -1 for none in the last minute; `what` the word.
+  std::function<double(uint64_t, uint32_t* what)> reaction;
   // The same between two places: somebody of our size at each.
   std::function<int(const Vec3&, const Vec3&)> sight_between;
   std::function<std::vector<std::pair<uint32_t, uint8_t>>()> pet_spells;   // Id and state: 0x01 passive, 0x81 autocast off, 0xc1 on.

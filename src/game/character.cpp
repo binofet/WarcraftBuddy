@@ -552,6 +552,18 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     case op::SMSG_LOGIN_VERIFY_WORLD: return on_login_verify(body);
     case op::SMSG_WARDEN_DATA: return on_warden(body);
     case op::SMSG_MESSAGECHAT: return on_chat(body);
+    case op::SMSG_AI_REACTION: {
+      // Who u64, how u32: 0 alert (half noticed: it turns to us and looks), 2 hostile (it comes).
+      Reader r(body);
+      uint64_t who = r.u64();
+      uint32_t how = r.u32();
+      if (!r.ok()) return;
+      auto now = std::chrono::steady_clock::now();
+      for (auto it = reactions_.begin(); it != reactions_.end();)
+        it = now - it->second.second > std::chrono::seconds(60) ? reactions_.erase(it) : std::next(it);
+      reactions_[who] = {how, now};
+      return;
+    }
     case op::SMSG_TEXT_EMOTE: {
       // Who u64, emote u32, variant u32, length u32, the name it was aimed at. Into the chat feed as kind "emote".
       Reader r(body);
@@ -2259,6 +2271,14 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return nav && nav->nearest(at, radius);
   };
   book_view_.sight = [this](uint64_t guid, const Vec3* at) { return sight_to(guid, at, nullptr); };
+  book_view_.reaction = [this](uint64_t guid, uint32_t* what) {
+    auto it = reactions_.find(guid);
+    if (it == reactions_.end()) return -1.0;
+    double ago = std::chrono::duration<double>(std::chrono::steady_clock::now() - it->second.second).count();
+    if (ago > 60) return -1.0;
+    if (what) *what = it->second.first;
+    return ago;
+  };
   book_view_.sight_between = [this](const Vec3& a, const Vec3& b) {
     const Entity* me = world_.find(self_.guid);
     if (config_.nav_dir.empty() || !me || !me->is_unit()) return -1;
