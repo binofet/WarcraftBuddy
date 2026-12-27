@@ -5,21 +5,24 @@ local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local fought, moved, released, reclaimed, shows, lines, how
 local function clear() fought, moved, released, reclaimed, shows, lines, how = nil, nil, 0, 0, {}, {}, "going" end
+local company_on, bewares, left_party = false, 0, 0
 wb = setmetatable({
   log = function(t) lines[#lines + 1] = t end, release = function() released = released + 1 end, reclaim = function() reclaimed = reclaimed + 1 end,
   post = function() end, posters = function() return {} end, posted = function() return {} end, stand = function() end,
-  show = function(k) shows[#shows + 1] = k or "none" end, move_to = function() end, stop_attack = function() end,
+  show = function(k) shows[#shows + 1] = k or "none" end, move_to = function() end, stop_attack = function() end, stop = function() end,
+  leave_party = function() left_party = left_party + 1 end, is_ours = function(n) return n ~= "Owner" end,
 }, { __index = function() return nil end })
 local inc
 local function load_all()
   inc = { class = { avoided = function() return false end, fight = function(_, u) fought = u.guid return true end },
           combat = { upkeep = function() return false end, support = function() return false end },
-          ["world/pvp"] = { OVER = 4, low = function(o) return o.health < 50 and "low" or nil end },
-          ["world/travel"] = { to = function(_, p) moved = p return how end } }
+          pvp = { OVER = 4, low = function(o) return o.health < 50 and "low" or nil end },
+          company = { on = function() return company_on end },
+          travel = { to = function(_, p) moved = p return how end, beware = function(o, foes) bewares = bewares + (foes == nil and 1 or 100) end } }
 end
 load_all()
-function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/" .. n .. ".lua"))() end return inc[n] end
-local function fresh() memory = {} clear() return include("world/brawl_ground") end
+function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end return inc[n] end
+local function fresh() memory = {} clear() return include("brawl_ground") end
 local tick
 local function obs(t) tick = (tick or 0) + 20
   local o = { guid = "0000000000000abc", tick = tick, time = 1000, map = 0, x = 900, y = 0, z = 0, level = 30, health = 100, max_health = 100, units = {}, party = {} }
@@ -39,15 +42,18 @@ local function why(t, busy, call)
 end
 expect(why() == "came", "called and free: off", why())
 for _, c in ipairs({ { { map = 1 }, "on another map" }, { { level = 25 }, "not of the levels called" }, { { level = 38 }, "not of the levels called" }, { { ghost = true }, "dead" },
-  { { in_combat = true }, "in a fight" }, { { party = { 1 } }, "in a group" }, { { battlefields = { { status = "queued" } } }, "in a battleground's queue" } }) do
+  { { in_combat = true }, "in a fight" }, { { party = { { name = "A" }, { name = "B" }, { name = "C" } } }, "in a group" }, { { party = { { name = "Owner" } } }, "in a group" }, { { battlefields = { { status = "queued" } } }, "in a battleground's queue" } }) do
   expect(why(c[1]) == c[2], "not called: " .. c[2], why(c[1]))
 end
+local two = { party = { { name = "A" }, { name = "B" } } }
+expect(why(two) == "came" and left_party > 0, "a chance group of three is left for it", why(two))
+company_on = true expect(why(two) == "in a group", "a company is not", why(two)) company_on = false
 expect(why(nil, function() return "on a trip" end) == "on a trip", "not called: what resident.lua says", "")
 expect(why(nil, nil, "brawl 0 0 0 0 50 2000 0 29-34") == "not our turn", "a share of none calls nobody")
 expect(M.input("brawl share 1") and M.step(obs()) == true, "the share raised: now it comes")
 
 -- The line: half of them at a half; the keen all before the others; a bold heir before a shy one.
-local days, here, keen_last, other_first = include("world/days"), 0, 0, 1
+local days, here, keen_last, other_first = include("days"), 0, 0, 1
 for i = 1, 2000 do
   memory = {}
   local o = { guid = string.format("%016x", i * 7919) }
@@ -97,7 +103,7 @@ expect(fought == "b", "one it cannot hurt is left for another", fought)
 local m = memory.brawl_ground
 for _ = 1, 3 do there({ dead = true }) end
 expect(released > 0 and m.deaths == 1, "down: released, counted once", m.deaths)
-load_all() M = include("world/brawl_ground") moved = nil
+load_all() M = include("brawl_ground") moved = nil
 M.step(obs({ ghost = true, corpse = { same_map = true, distance = 300, x = 5, y = 0, z = 0, wait = 0 } }))
 expect(moved and moved.x == 5, "a ghost runs to its body, over a reload")
 M.step(obs({ ghost = true, corpse = { same_map = true, distance = 10, x = 5, y = 0, z = 0, wait = 9 } })) expect(reclaimed == 0, "not before the server allows")
@@ -111,6 +117,19 @@ expect(there({ time = 2002, in_combat = true, units = { foe("a", { targeting_me 
 fought = nil
 expect(there({ time = 2003, units = { foe("a") } }) == false and not fought and memory.brawl_ground == nil, "over: home, none begun")
 expect(shows[#shows] == "none" and string.find(lines[#lines], "home, it is over, 1 deaths", 1, true), "the camera is let go and one line says it", lines[#lines])
+-- Ghosts at the end: with a way they come back first, without one they are life.lua's; called off the same.
+local function ghost(t) local c = { same_map = true, distance = 300, x = 5, y = 0, z = 0, wait = 0 } for k, v in pairs(t or {}) do c[k] = v end return { ghost = true, corpse = c } end
+M = fresh() M.input(CALL) M.step(obs()) M.input("brawl off")
+expect(M.step(obs(ghost())) == true and moved.x == 5, "called off, a ghost: to its body first")
+how = "stuck" expect(M.step(obs(ghost())) == false and memory.brawl_ground == nil, "called off, no way to its body: given to life.lua")
+M = fresh() M.input(CALL) M.step(obs()) how = "stuck"
+expect(M.step(obs(ghost())) == true, "no way to its body while it lasts: tried on")
+M = fresh() M.input(CALL) M.step(obs())
+local o2 = ghost({ same_map = false }) o2.time = 2001
+expect(M.step(obs(o2)) == false and memory.brawl_ground == nil, "over, the body on another map: given to life.lua")
+M = fresh() M.input(CALL) M.step(obs()) bewares = 0
+for i = 1, 16 do local o = obs(ghost()) o.tick = 8000 + i M.step(o) end
+expect(bewares == 2, "what to go round is said anew every eight ticks, by a ghost too", bewares)
 M = fresh() M.input(CALL) M.step(obs()) M.input("brawl off")
 expect(M.step(obs()) == false and memory.brawl_ground == nil, "called off: over at once")
 M = fresh() M.input(CALL) M.step(obs()) how = "stuck"
@@ -132,14 +151,14 @@ local function world()
 end
 local strikes, begun = 0, nil
 clear() load_all()
-inc["world/travel"].to = function(o, p) local d = math.sqrt((p.x - o.x) ^ 2 + (p.y - o.y) ^ 2) local k = math.min(1, 1.75 / math.max(d, 0.01))
+inc.travel.to = function(o, p) local d = math.sqrt((p.x - o.x) ^ 2 + (p.y - o.y) ^ 2) local k = math.min(1, 1.75 / math.max(d, 0.01))
   who.x, who.y, who.sits = o.x + (p.x - o.x) * k, o.y + (p.y - o.y) * k, nil return "going" end
 inc.class.fight = function(o) if o.time < 2080 then strikes = strikes + 1 end begun = begun or o.time return true end
 for i = 1, 16 do
   all[i] = { name = "C" .. string.char(96 + i), guid = string.format("%016x", i * 104729), race = i % 2 == 1 and 1 or 2, class = i % 5 == 0 and 5 or 1,
              x = i % 2 == 1 and -300 - i * 9 or 250 + i * 9, y = 40, memory = {}, emotes = {} }
 end
-M = include("world/brawl_ground")
+M = include("brawl_ground")
 for _, c in ipairs(all) do who, memory = c, c.memory world() M.input(LONG) end
 local spread, ts = nil, 0
 for step = 1, 8800 do

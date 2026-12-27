@@ -30,9 +30,11 @@ local M = {}
 
 local class = include("class")
 local combat = include("combat")
-local pvp = include("world/pvp")
-local travel = include("world/travel")
-local days = include("world/days")
+-- By the plain names, as resident.lua and life.lua have them: the client keeps a file by the name it was asked for, so another
+-- name is another copy (Tirion, 27 Dec).
+local pvp = include("pvp")
+local travel = include("travel")
+local days = include("days")
 
 local COURAGE = 1.4        -- today's number: genes.lua, pvp.lua
 local REACH = 28           -- yards from the body: the server gives it back within 39 (life.lua walks to 28 of it too)
@@ -289,7 +291,8 @@ local function spot(obs, m)
   return { map = m.map, x = m.x + out * math.cos(turn), y = m.y + out * math.sin(turn), z = m.z }
 end
 
-local function rise(obs, m)
+-- Down and back. True when there is no way back for us and it is over: then the ghost is life.lua's, which has the healer.
+local function rise(obs, m, over)
   if not obs.ghost then
     if not m.down then
       m.down, m.deaths = true, (m.deaths or 0) + 1
@@ -299,10 +302,11 @@ local function rise(obs, m)
     return
   end
   local body = obs.corpse
-  if not (body and body.same_map) then return end
+  if not (body and body.same_map) then return over end
   if body.distance > REACH then
-    if travel.to(obs, { map = obs.map, x = body.x, y = body.y, z = body.z }, REACH) == "stuck" and not obs.moving then
-      wb.move_to(body.x, body.y, body.z)
+    if travel.to(obs, { map = obs.map, x = body.x, y = body.y, z = body.z }, REACH) == "stuck" then
+      if over then return true end
+      if not obs.moving then wb.move_to(body.x, body.y, body.z) end
     end
   elseif (body.wait or 0) <= 0 and obs.tick % 4 == 0 then
     for _, e in ipairs(obs.errands or {}) do if e.kind == "reclaim" and e.stage == "sent" then return end end      -- asked, not answered yet
@@ -354,6 +358,16 @@ local function fight(obs, m, u)
   return class.fight(obs, u)
 end
 
+-- A chance group of two or three of ours (band.lua) is left for it. A larger one, a company called for something, or a
+-- group with a person in it is not. Of 61 Horde of 40 to 49 thirty were in such small groups (Tirion's count, 27 Dec).
+local function free_of(obs)
+  local party = obs.party or {}
+  if #party == 0 then return true end
+  if #party > 2 or include("company").on() then return false end
+  for _, p in ipairs(party) do if not (p.name and wb.is_ours and wb.is_ours(p.name)) then return false end end
+  return true
+end
+
 local function finish(obs, m, why)
   wb.log(string.format("brawl: home, %s, %d deaths here in %.0f min", why, m.deaths or 0, (obs.time - m.joined) / 60))
   if m.shown and rawget(wb, "show") then wb.show() end
@@ -374,7 +388,7 @@ function M.step(obs, busy)
     m.place = place(obs, m)
     m.why = obs.map ~= m.map and "on another map" or not of_level(m, obs.level) and "not of the levels called" or
             m.place >= m.share and "not our turn" or (obs.dead or obs.ghost) and "dead" or obs.in_combat and "in a fight" or
-            #(obs.party or {}) > 0 and "in a group" or busy and busy() or nil
+            not free_of(obs) and "in a group" or busy and busy() or nil
     if not m.why then
       for _, f in ipairs(obs.battlefields or {}) do
         if f.status == "queued" or f.status == "invited" or f.status == "active" then m.why = "in a battleground's queue" end
@@ -387,7 +401,14 @@ function M.step(obs, busy)
   end
   -- A fight life.lua was watching is not its any more, or it counts it as lost at the next death it sees (Rexxar, 27 Dec).
   if type(memory.life) == "table" then memory.life.fight = nil end
-  if obs.dead or obs.ghost then rise(obs, m) return true end
+  -- What a way must go round, said again as resident.lua does further down, where we do not come: for a ghost nothing is,
+  -- or it would be led round the very place where it died.
+  if obs.tick % 8 == 0 then travel.beware(obs, nil) end
+  if #(obs.party or {}) > 0 and obs.tick % 20 == 0 then wb.leave_party() end
+  if obs.dead or obs.ghost then
+    if rise(obs, m, over ~= nil) then return finish(obs, m, over .. ", a ghost with no way to its body") end
+    return true
+  end
   m.down = nil
   if obs.map ~= m.map then return finish(obs, m, "on another map") end
   local u = not (over and not obs.in_combat) and foe(obs, m) or nil
