@@ -17,6 +17,7 @@ import random
 import re
 import sys
 import time
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wb_camtalk as C
@@ -57,35 +58,46 @@ def facts_of(path, side):
         return []
 
 
-def confession_facts(show, name, guid):
-    """What this one has truly done, from its own record: the stuff of a confession."""
-    m = C.Mind(show, name, guid)
-    k, out = m.record.get('record') or {}, m.life()
-    d = k.get('deaths') or {}
-    by = [(d.get(x) or 0, w) for x, w in (('creature', 'beasts and monsters'), ('player', 'the other side'))]
-    if sum(c for c, _ in by):
-        out.append('Most of your deaths were at the hands of %s.' % max(by)[1])
-    f = k.get('fights') or {}
-    if f.get('lost') or f.get('won'):
-        out.append('Of your fights with the other side you have won %s and lost %s.' % (C.roughly(f.get('won') or 0), C.roughly(f.get('lost') or 0)))
-    if (k.get('idle') or 0) >= 1800:
-        out.append('You have stood about doing nothing for a good while, all told.')
-    if (k.get('held_up') or {}).get('times'):
-        out.append('You have got yourself stuck on the scenery %s times.' % C.roughly(k['held_up']['times']))
-    crafts = [w for w in (k.get('craft') or {}) if not str(w).startswith('Racial')]
-    if crafts:
-        out.append('Your trades: %s.' % ', '.join(sorted(map(str, crafts))[:3]))
-    return out
+def confession_facts(name, ours, most=3):
+    """Up to three things this one has truly done, from its own kept record (Saurfang, 27 Dec 2026). A player is named only when it is one of ours."""
+    p = os.path.expanduser('~/.local/state/wb/kept/%s.lua' % name.lower())
+    try:
+        s = open(p, encoding='utf-8', errors='replace').read(); v = C.lua_value(s, s.index('{'))[0]
+    except (OSError, ValueError, IndexError):
+        return []
+    r = (v.get('lineage') or {}).get('record') or {}; ours = {str(x).lower() for x in ours}
+    num = lambda x: x if isinstance(x, (int, float)) else 0
+    out = []
+    def top(key):
+        l = sorted(((num(c), str(w)) for w, c in (r.get(key) or {}).items() if str(w).lower() in ours), reverse=True)
+        return l[0] if l else (0, None)
+    c, who = top('rivals')
+    if c >= 2: out.append('%s of the other side has had a hand in your death %s times.' % (who, C.roughly(c)))
+    m = r.get('matches') or {}
+    if num(m.get('killing_blows')) >= 2: out.append('In the battlegrounds you have struck %s enemies down with the last blow.' % C.roughly(m['killing_blows']))
+    d = r.get('deaths') or {}
+    if num(d.get('creature')) >= 2: out.append('Beasts and monsters, not enemy soldiers, have killed you %s times.' % C.roughly(d['creature']))
+    dread = sorted((str(x['name']), num(x.get('level'))) for x in ((v.get('quest') or {}).get('dread') or {}).values()
+                   if isinstance(x, dict) and x.get('name') and num(x.get('level')) <= num(r.get('level')))   # no shame in fearing one far above
+    if dread:
+        out.append('You lost a fight to this one and have kept away from its kind since: %s.' % dread[zlib.crc32(name.lower().encode()) % len(dread)][0])
+    h = r.get('held_up') or {}
+    if num(h.get('times')) >= 2: out.append('You have got stuck on the scenery %s times.' % C.roughly(h['times']))
+    if num((r.get('dry') or {}).get('most')) >= 3: out.append('Once you died %s times in a row without learning a thing.' % C.roughly(r['dry']['most']))
+    if num(r.get('idle')) >= 3600: out.append('You have stood about doing nothing for more than an hour, all told.')
+    if not out: return []
+    k = zlib.crc32(name.lower().encode()) % len(out)       # not the same first fact for everybody
+    return (out[k:] + out[:k])[:most]
 
 
 def messages(kind, who, side, facts, said, limit, part=None):
     race, cls = who.get('race', ''), who.get('class', '')
     base = ('You are %s, a level %s %s %s in the world of Azeroth. %s\n'
-            'It is Sunday. For the first time the Alliance and the Horde sit in one church, at Tarren Mill, under a truce that lasts until the last amen; '
-            'then the truce ends and there is a brawl in the churchyard, as everybody knows.\n'
+            'It is Sunday. For the first time the Alliance and the Horde hold a service together, sitting in the open air by Tarren Mill with its old chapel in view, under a truce that lasts until the last amen; '
+            'then the truce ends and there is a brawl on this same ground, as everybody knows.\n'
             % (who['name'], who.get('level', '?'), race, cls, C.voice(who['guid'], race, cls)))
     if kind == 'sermon':
-        base += ('You are the priest of the %s today and you preach to your own side; the others across the aisle do not understand your tongue. '
+        base += ('You are the priest of the %s today and you preach to your own side; the others, sitting across from yours, do not understand your tongue. '
                  'Say the NEXT one or two sentences of your sermon, never over %d characters. Preach from what truly happened this week, given below: '
                  'take ONE of those things and find the lesson in it. Warm, dry, a little funny; a preacher who knows the brawl is coming and does not mind.\n' % (side.capitalize(), limit))
     elif kind == 'confession':
@@ -165,14 +177,14 @@ class Service:
                 if not count:
                     self.done[key] = (1, now)
                     who = self.who(name, e)
-                    facts = confession_facts(self.show, who['name'], who['guid'])
+                    facts = confession_facts(who['name'], self.show.names.values())
                     self.ready[name] = (who, facts, self.write('confession', who, side, facts, [], LINE_CHARS) if facts else None)
             elif what == 'confesses':
                 if not count:
                     self.done[key] = (1, now)
                     who, facts, text = self.ready.pop(name, None) or (self.who(name, e), None, None)
                     if facts is None:
-                        facts = confession_facts(self.show, who['name'], who['guid'])
+                        facts = confession_facts(who['name'], self.show.names.values())
                         text = self.write('confession', who, side, facts, [], LINE_CHARS) if facts else None
                     if text:
                         self.say(who, 'confession', text, facts)
