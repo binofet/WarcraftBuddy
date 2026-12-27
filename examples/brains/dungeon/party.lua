@@ -6968,9 +6968,9 @@ function shopping(obs)
     stops[#stops + 1] = { x = p.x, y = p.y, z = p.z }
     return true
   end
-  -- Drink within 600 yards of the smith: at Sentinel Hill the innkeeper is 448 off, and the
+  -- Drink in the smith's town (camp.TOWN): at Sentinel Hill the innkeeper is 448 off, and the
   -- Deadmines party bought none from 300 (20:29, Degmir and Degvar short of a run's worth).
-  if string.find(kinds, "d", 1, true) then add(camp.shop_for(obs, place, 600, "d")) end
+  if string.find(kinds, "d", 1, true) then add(camp.shop_for(obs, place, camp.TOWN, "d")) end
   -- Ammunition by the smith if it is sold there; else from whoever sells it
   -- in the town about us, 1500 yards (dgh Orgrimmar 2026-12-24 09:13: no
   -- arrows within 300 yards of the smith, and Ragsyn left town with none;
@@ -6979,9 +6979,9 @@ function shopping(obs)
     add(camp.shop_for(obs, place, 300, "a") or camp.shop_for(obs, obs, 1500, "a"))
     add(camp.shop_for_shot(obs, place, 300) or camp.shop_for_shot(obs, obs, 1500))
   end
-  if string.find(kinds, "w", 1, true) then add(camp.shop_for(obs, place, 600, "w")) end   -- something for a warrior to throw
-  -- Mana potions for the healer, from whoever sells them within 600 yards of the smith.
-  if string.find(kinds, "p", 1, true) then add(camp.shop_for_potions(obs, place, 600)) end
+  if string.find(kinds, "w", 1, true) then add(camp.shop_for(obs, place, camp.TOWN, "w")) end   -- something for a warrior to throw
+  -- Mana potions for the healer, from whoever sells them in the smith's town.
+  if string.find(kinds, "p", 1, true) then add(camp.shop_for_potions(obs, place, camp.TOWN)) end
   -- A trainer for each of us a level past the last training, the way to it
   -- as long as the way to the smith may be.
   local classes, raise_at = {}, nil

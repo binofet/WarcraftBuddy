@@ -723,10 +723,13 @@ local DRINKS = { { 45, 8766 }, { 35, 1645 }, { 25, 1708 }, { 15, 1205 }, { 5, 11
 -- went to the smith alone; the hunter stood at the Ramparts' door with an
 -- empty quiver). The best the level may use is looked for first.
 local ARROWS = { { 65, 28056 }, { 55, 28053 }, { 40, 11285 }, { 25, 3030 }, { 10, 2515 }, { 1, 2512 } }
--- Something to throw, best first by the level each asks for, each kept by
--- dozens of weapon sellers (AzerothCore's published item_template and
--- npc_vendor). Never used up: one is enough for life.
-local THROWN = { { 50, 29013 }, { 35, 25876 }, { 22, 25875 }, { 11, 25873 }, { 3, 25872 }, { 1, 25861 } }
+-- How far from the smith a seller still belongs to the same town. Measured on
+-- the published spawns of the three continents: of 349 smiths with a seller of
+-- something to throw of their own faction within 2,000 yards, 320 have one
+-- within 600, 319 of them within 500, and no hundred yards beyond that holds
+-- more than five. For drink the same: 359 within 600, then two to seven a
+-- hundred.
+M.TOWN = 600
 local SHOT = { { 65, 28061 }, { 55, 28060 }, { 40, 11284 }, { 25, 3033 }, { 10, 2519 }, { 1, 2516 } }
 
 -- The kind of ammunition the ranged weapon we wear takes, if any.
@@ -867,6 +870,31 @@ local function no_room(obs, held)
   return type(obs.free_slots) == "number" and obs.free_slots <= ROOM and held >= (M.keep_all and 40 or M.run_drinks or 40)
 end
 
+-- Whether something to throw is sold in the town we are in: asked again only
+-- once we have walked a tenth of a town.
+local asked = {}
+local function thrown_here(obs)
+  if asked.map ~= obs.map or asked.level ~= obs.level or (asked.x - obs.x) ^ 2 + (asked.y - obs.y) ^ 2 > (M.TOWN / 10) ^ 2 then
+    asked = { map = obs.map, level = obs.level, x = obs.x, y = obs.y, sold = M.shop_for(obs, obs, M.TOWN, "w") ~= nil }
+  end
+  return asked.sold
+end
+
+-- Of what this seller really offers, the best to throw: by the item's own data
+-- a thrown weapon our level may use, for money we need for nothing else.
+local function best_thrown(obs, offers)
+  local best, need, dps
+  local purse = (obs.money or 0) - (M.purse_keep(obs) or 0)
+  for _, o in ipairs(offers or {}) do
+    local f = o.entry and wb.item(o.entry)
+    if f and f.inventory_type == 25 and not o.special and (f.required_level or 0) <= obs.level and (o.price or 0) <= purse and
+       (not best or f.required_level > need or f.required_level == need and (f.dps or 0) > dps) then
+      best, need, dps = o.entry, f.required_level or 0, f.dps or 0
+    end
+  end
+  return best
+end
+
 -- What we are short of: { kind, list, have, want }, those below their low mark.
 -- any_purse: as if the purse bore it (what we lack, for the party's
 -- funding: a member who cannot pay says so all the same).
@@ -894,8 +922,8 @@ function M.short(obs, any_purse)
     list[#list + 1] = { kind = "a", list = kinds, have = function(o) return ammo_left(o, sub) end, want = 3000 }
   end
   -- A warrior with nothing to throw or shoot: a throwing weapon, to pull with
-  -- (throw.lua). The dearest listed costs eight silver. Only where one is sold
-  -- within the round's reach of us, 600 yards: else a round for nothing.
+  -- (throw.lua): never used up, one is enough. Only where one is sold in the
+  -- town we are in: else a round for nothing.
   if obs.class == 1 and not M.keep_all and money > 1000 then
     local function has(o)
       for _, item in ipairs(holdings(o)) do
@@ -904,7 +932,7 @@ function M.short(obs, any_purse)
       end
       return 0
     end
-    if has(obs) == 0 and M.shop_for(obs, obs, 600, "w") then list[#list + 1] = { kind = "w", list = THROWN, have = has, want = 1 } end
+    if has(obs) == 0 and thrown_here(obs) then list[#list + 1] = { kind = "w", list = include("thrown"), have = has, want = 1 } end
   end
   -- Below M.potions, up to it; only with a purse that bears it (a potion
   -- costs a few silver). Below one was too late: Degmir set out for
@@ -1130,7 +1158,7 @@ function M.well(obs, place, yards, kind)
   return seller_of(obs, list, place, yards)
 end
 function M.shop_for(obs, place, yards, kind)   -- for the leader, whose own weapon says nothing
-  return seller_of(obs, kind == "a" and (ARROWS) or kind == "w" and THROWN or DRINKS, place, yards)
+  return seller_of(obs, kind == "a" and (ARROWS) or kind == "w" and include("thrown") or DRINKS, place, yards)
 end
 function M.shop_for_shot(obs, place, yards) return seller_of(obs, SHOT, place, yards) end
 function M.shop_for_potions(obs, place, yards) return seller_of(obs, MANA_POTIONS, place, yards) end
@@ -1175,6 +1203,7 @@ function M.draw(obs)
     return true
   end
   t.n = t.n + 1
+  if t.need.kind == "w" then t.item = best_thrown(obs, list.items) or t.item end
   -- Another dungeon named while we buy: water for that one. (Maltok,
   -- 2026-12-26 02:34: 262 bought for Blackrock Depths, bound for Stratholme.)
   if t.need.kind == "d" and M.run_drinks then t.need.want = math.min(t.need.want, M.run_drinks * 2) end
