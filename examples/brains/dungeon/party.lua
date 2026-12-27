@@ -1420,7 +1420,20 @@ local function recover(obs)
   local d0 = memory.died
   if type(d0) == "table" and type(d0.at) == "table" and type(d0.at.x) == "number" and type(d0.at.y) == "number" and
      type(obs.x) == "number" and type(obs.y) == "number" then
+    -- Released, we are at the graveyard a moment before we are seen to be a
+    -- ghost, which looks like a body moved: the place before it is kept, and is
+    -- right after all when our body is shown there. (Oulbel, 2026-12-27: fell at
+    -- -1628 3604, released 07:31:09, and at 07:31:10 "we fell at -803 2703", the
+    -- graveyard: it stood there, its body 1,241 yards away.)
+    local was, c0 = d0.was, obs.corpse
+    if obs.ghost and was ~= nil and type(c0) == "table" and c0.same_map then
+      if type(was) == "table" and type(was.x) == "number" and type(was.y) == "number" and was.map == obs.map and field.gap(c0, was) <= 60 then
+        d0.at, d0.map = { x = was.x, y = was.y, z = was.z }, was.map
+      end
+      d0.was = nil
+    end
     if not obs.ghost and (d0.at.x - obs.x) ^ 2 + (d0.at.y - obs.y) ^ 2 > 50 * 50 then
+      d0.was = { x = d0.at.x, y = d0.at.y, z = d0.at.z, map = d0.map }
       d0.at = { x = obs.x, y = obs.y, z = obs.z }
       d0.map = obs.map
     elseif obs.ghost and (d0.at.x - (type(d0.rose) == "table" and tonumber(d0.rose.x) or obs.x)) ^ 2 +
