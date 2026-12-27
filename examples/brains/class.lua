@@ -856,7 +856,14 @@ end
 -- three stepped in to 26 for their spells, three bolts each on them, 1,500
 -- every three seconds; the warlock dead of it after him.) Nobody else: there
 -- the four yards kept in hand are for foes on the move.
+-- And for one our way leads no nearer to (M.fight, below), while we stand there. (Ghaz'an, the
+-- Underbog, dg5a-ubog-pk5, 26 Dec 2026, 21:30:20 to 21:31:50: mage and warlock 34.3 yards off,
+-- hunter 34.9, where the walkway ended for them, asking for the way each tick; the tank took him
+-- from 98% to 47% without a spell of theirs. His reach is 4.2 and ours 1.5: a bolt went to 35.7.)
 local function girth_of(unit)
+  local n = memory.no_nearer
+  if type(n) == "table" and unit and n.guid == unit.guid and type(unit.reach) == "number" and not obs.moving and
+     (obs.x - n.x) ^ 2 + (obs.y - n.y) ^ 2 < 1 then return math.max(0, math.min(unit.reach, 8)) + 1.5 end
   local a = memory.aloof
   if type(a) ~= "table" or a.out ~= true or a.guid == nil or not unit or a.guid ~= unit.guid or type(unit.reach) ~= "number" then return 0 end
   return math.max(0, math.min(unit.reach, 8)) + 1.5
@@ -1938,12 +1945,19 @@ function M.fight(o, e)
     local away = obs.moving and was and was.guid == e.guid and e.distance > was.d + 0.5 and
                  obs.tick >= was.asked and obs.tick - was.asked >= 4
     local asked = was and was.guid == e.guid and was.asked or -100
+    -- Asked for the way a second ago from this very place and still on it: no nearer than here.
+    local from = was and was.guid == e.guid and was.from
+    if obs.moving or type(from) ~= "table" or obs.tick < from.tick or (obs.x - from.x) ^ 2 + (obs.y - from.y) ^ 2 >= 1 then
+      from = { x = obs.x, y = obs.y, tick = obs.tick }
+    elseif obs.tick - from.tick >= 4 then
+      memory.no_nearer = { guid = e.guid, x = obs.x, y = obs.y }
+    end
     if not obs.moving or away then
       wb.approach(e.guid, ranged and reach - (girth > 0 and 0.5 or 4) or 2.5)
       memory.walked = obs.tick   -- the walk shows from the next tick: no cast before then
       asked = obs.tick
     end
-    memory.closing_on = { guid = e.guid, d = e.distance, asked = asked }
+    memory.closing_on = { guid = e.guid, d = e.distance, asked = asked, from = from }
     memory.ring = nil
   elseif not ranged and not c.closing and not obs.moving and not e.moving and memory.ring ~= e.guid then
     -- In reach of something standing still: step once to our own side of it,
