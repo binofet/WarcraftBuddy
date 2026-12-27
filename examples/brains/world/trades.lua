@@ -22,6 +22,8 @@
 -- both profession slots stay free for it:
 --   trades.input("trade alchemist")   -- Herbalism and Alchemy, first rank each
 --   trades.input("trade none")        -- back to skinning
+-- A craft by its name is taken up by order, and its first lesson fetched over the sea if need be (lessons_away.lua):
+--   trades.input("trade jewelcrafting")
 -- The setting is kept in wb.kept().trades.path, over a restart. Only the
 -- first rank: artisan.lua (Malfurion) trains the rest, brews and sells.
 
@@ -80,11 +82,14 @@ function M.path()
 end
 
 local SHARE = 0.2             -- of what may be spent, for goods at a time
-local unarmoured, keep_materials, take_craft, buy_goods      -- below
+local unarmoured, keep_materials, take_craft, buy_goods, budget, by_order      -- below
 
--- "trade alchemist" or "trade none": true when the text was ours.
+-- "trade alchemist", "trade none" or "trade <a craft>": true when the text was ours.
 function M.input(text)
   local p = type(text) == "string" and text:match("^trade (%a+)$")
+  for line, name in pairs(p and not PATHS[p] and workshop.CRAFTS or {}) do
+    if string.lower(name) == p then return by_order(line, name) end
+  end
   if not p or not (PATHS[p] or p == "none") then return false end
   if not (wb.keep and wb.kept) then return false end
   local k = wb.kept() or {}
@@ -189,6 +194,41 @@ local function take_up(line)
   wb.keep(k)
 end
 
+-- One craft beside what we have, by order. `abroad`: its teacher may be over the sea.
+function by_order(line, name)
+  local mine = my_craft()
+  local why = not M.picks and "no craft is taken up here" or M.path() and "set to another path" or has_line(line) and "known already" or
+              mine and mine ~= line and has_line(mine) and "a craft already: " .. workshop.CRAFTS[mine] or no_room({ craft_of(line) }) and "no free profession slot"
+  wb.log("trade: " .. name .. " by order" .. (why and ": no, " .. why or ""))
+  if why then return true end
+  if not (wb.keep and wb.kept) then return false end
+  take_up(line)
+  state().abroad = line
+  return true
+end
+
+-- The craft to be learnt over the sea (lessons_away.lua), or nil and why not now.
+function M.abroad(obs)
+  local line = type(memory.trades) == "table" and memory.trades.abroad
+  if type(line) ~= "number" or has_line(line) then return nil end
+  if not M.picks or my_craft() ~= line or no_room({ craft_of(line) }) then return nil, "no place for the craft" end
+  if budget(obs) < CHEAP then return nil, "too little money for the first lesson" end
+  return line
+end
+
+-- Over there: to the teacher p, by trades.step. "learnt", "busy" while a way of ours is on, or "going" as it sets out (again: may it).
+function M.visit(obs, line, p, again)
+  local t = state()
+  if t.job then return "busy" end
+  if has_line(line) then t.abroad = nil return "learnt" end
+  if not again then return nil end
+  local c = craft_of(line)
+  t.job = { craft = c.spell, lesson = c.lesson, need = "learn", line = line, entry = p.entry, at = { entry = p.entry, map = p.map, x = p.x, y = p.y, z = p.z },
+            since = obs.tick, far = true }
+  wb.log(string.format("trade: learn for %s at %s, %.0f yd", c.spell, wb.creature_name(p.entry) or p.entry, travel.distance(obs, p)))
+  return "going"
+end
+
 -- The crafts to see to this tick. An artisan's Mining is artisan.lua's.
 local function own_crafts(obs, t)
   local on = type(memory.artisan) == "table" and memory.artisan.on
@@ -282,7 +322,7 @@ end
 
 -- What may be spent on lessons and goods of a craft: errands.lua's purse, less the repair.
 M.spare = nil                 -- function(obs) -> copper
-local function budget(obs) return (M.spare and M.spare(obs) or obs.money) - SPARE end
+function budget(obs) return (M.spare and M.spare(obs) or obs.money) - SPARE end
 
 -- All that a craft's teacher has for us now: the rank first, then the cheapest.
 local function lessons(obs, t, job, unit)
