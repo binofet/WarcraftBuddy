@@ -1596,5 +1596,15 @@ expect(type(as_half) == "table" and as_half.decide == decide and as_half.on_inpu
        and as_half.on_invite == on_invite and as_half.on_message == on_message,
        "included as a half: the same decide, on_input, on_invite and on_message", type(as_half))
 
+-- No far quest place for a resident, with no leave on (then side.towns is nil); one set out for before is dropped.
+do
+  local life, was = include("life"), memory.life
+  memory.life = { quest_place = { name = "Far", map = 0, x = 9000, y = 0, z = 0, entry = 1 } }
+  local ob = { tick = 5000, map = 0, x = 0, y = 0, z = 0, level = 39, quests = {}, units = {}, items = {} }
+  expect(life.seek_quests(ob, { hubs = {} }) == false and memory.life.quest_place ~= nil, "a resident looks for no far quest place")
+  expect(life.quest_place(ob, { hubs = {} }) == nil and memory.life.quest_place == nil, "and one begun is dropped")
+  memory.life = was
+end
+
 if bad > 0 then error(bad .. " wrong") end
 
