@@ -40,6 +40,7 @@ local function base(name, extra)
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
   on_input("instance stocks")
+  if not SAP_OFF then on_input("sap on") end
   memory.woke, memory.inside = "used", true
 end
 local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, true) then return s end end end
@@ -127,6 +128,16 @@ local function prepull(ticks, sap_lands, spoil, escort)
     for _, p in ipairs(include("instances").parties) do if p[1] == "degdan" then p.escort = nil end end
   end
 end
+
+-- 0. Off unless asked for; asked for, kept, for a restart or another policy between.
+SAP_OFF = true
+prepull(60, true)
+expect(not has("sap: ") and has("to sleep on the pull: "), "not asked for: no Sap, the sheep as ever", table.concat(said, " | "))
+on_input("sap on")
+expect(memory.sap_on == true and kept and kept.sap == true, "sap on: kept", kept and tostring(kept.sap))
+on_input("sap off")
+expect(memory.sap_on == false and kept.sap == nil, "sap off: gone", kept and tostring(kept.sap))
+SAP_OFF = nil
 
 -- 1. A pull of four: sheep marked on one, Sap on another; it holds; the mark is back.
 prepull(60, true)
