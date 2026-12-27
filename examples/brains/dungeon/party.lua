@@ -4291,6 +4291,13 @@ function skipped(obs)
     if clear_around_first(obs, unit) then return true end
     if with_caller(unit) then return true end
     local s = memory.skip and memory.skip[unit.guid]
+    -- Left for a shut door that is open now: no longer. (Ragdan's five, the Cathedral,
+    -- 2026-12-27 13:22:58: Fairbanks "left alone ten minutes", his door opened eleven
+    -- seconds later, and the five stood beside him.)
+    if type(s) == "table" and s.door and not behind_door(obs, unit) then
+      local shut, planning = include("shut_doors").between(unit)
+      if not shut and not planning then memory.skip[unit.guid], s = nil, nil end
+    end
     local sapped = memory.sap
     if sapped and sapped.held and sapped.guid == unit.guid and sapped.pulls == (memory.run.pulls or 0) and camp.aura(unit.guid, "Sap") then return true end
     if type(s) == "table" and s.long and obs.tick >= s.tick and obs.tick - s.tick < 2400 then return true end
@@ -4489,6 +4496,10 @@ local function finish_run(obs)
   local text = {}
   for i, p in ipairs(parts) do if i <= 8 then text[#text + 1] = string.format("%s=%.0f", p.why, p.s) end end
   if #text > 0 then say(obs, "mana waits (who:bar%=seconds): " .. table.concat(text, " ")) end
+  local dry = {}      -- whose they were: read as the healer's, and it was the hunter (Sevdan, 2026-12-27, 302 s)
+  for who, n in pairs(type(r.dry_by) == "table" and r.dry_by or {}) do dry[#dry + 1] = string.format("%s=%.0f", who, n / 4) end
+  table.sort(dry)
+  if #dry > 0 then say(obs, "without water (who=seconds): " .. table.concat(dry, " ")) end
   local total, kinds = 0, {}
   for k, sec in pairs(r.budget or {}) do total = total + sec kinds[#kinds + 1] = { k = k, s = sec } end
   table.sort(kinds, function(a, b) return a.s > b.s end)
@@ -5831,6 +5842,8 @@ local function resupply_due(obs)
   local dry = dry_ones(obs)
   if #dry == 0 then memory.dry_for = nil return false end
   count("dry_ticks")
+  if type(memory.run.dry_by) ~= "table" then memory.run.dry_by = {} end
+  for _, who in ipairs(dry) do memory.run.dry_by[who] = (memory.run.dry_by[who] or 0) + 1 end
   if far or memory.resupply or memory.resupplied == memory.run.n or mage_along(obs) or obs.in_combat then return false end
   memory.dry_for = (memory.dry_for or 0) + 1
   if memory.dry_for < 240 then return false end
@@ -6257,6 +6270,7 @@ local function clear(obs, foes, goal)
     if door or obs.moving and obs.move_remaining > unit.distance * 1.8 + 20 then   -- the long way round: not this one
       wb.stop()
       skip(obs, unit, door and "behind a door" or "the long way round")
+      memory.skip[unit.guid].door = door and true or nil
       return set_phase(obs, "ready")
     end
     -- One beside the way there, no part of its pack: that one first

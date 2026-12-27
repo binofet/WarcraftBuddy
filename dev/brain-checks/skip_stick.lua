@@ -75,4 +75,31 @@ local s = memory.skip[MW]
 expect(s and s.n == 3 and s.long, "three times not reached: left alone for ten minutes", s and tostring(s.n))
 expect(has("not pulling Shadowfang Moonwalker (not reached in 25 s), 1 time") and has("3 times: left alone ten minutes"),
        "each time said, the third with the ten minutes", table.concat(said, " | "))
+-- Left for a shut door: only while it is shut (Ragdan's five, the Cathedral, 2026-12-27
+-- 13:22:58: Fairbanks for ten minutes, his door opened eleven seconds later).
+local function at_door(shut, ticks, begin)
+  for i = 1, ticks do
+    tick = tick + 1
+    if begin and memory.phase ~= "pull" then memory.phase, memory.pulling, memory.since = "pull", MW, tick end
+    local o = obs_of(tick, "0000000000000157", 1, { map = 33, x = -165, y = 2240, z = 90, in_combat = false })
+    o.units[1] = { guid = MW, entry = 3853, name = "Shadowfang Moonwalker", hostile = true, dead = false, is_player = false, health = 1212,
+                   max_health = 1212, x = -150, y = 2240, z = 90, distance = 15, moving = false, power_type = 0, max_power = 500, power = 500,
+                   unit_flags = 0 }
+    o.objects[1] = { guid = "F110000000000001", entry = 1, name = "Cell", type = 0, ready = shut, flags = 0, x = -157, y = 2240, z = 90, distance = 8 }
+    memory.now = o.time
+    decide(o)
+    if not begin and memory.phase == "pull" and memory.pulling == MW then return true end
+  end
+  return false
+end
+memory.skip = {}
+at_door(true, 3, true)
+s = memory.skip[MW]
+expect(s and s.long and has("not pulling Shadowfang Moonwalker (behind a door), 3 times: left alone ten minutes"), "behind a shut door three times: ten minutes", s and tostring(s.n))
+memory.phase = "ready"
+expect(not at_door(true, 200), "still shut: left alone")
+expect(at_door(false, 200), "the door open: pulled, the ten minutes over with it", table.concat(said, " | "))
+memory.phase = "ready"
+memory.skip = { [MW] = { tick = tick, distance = 15, n = 3, long = true } }
+expect(not at_door(false, 200), "left for another reason: an open door changes nothing")
 if bad > 0 then error("failed: " .. bad) end

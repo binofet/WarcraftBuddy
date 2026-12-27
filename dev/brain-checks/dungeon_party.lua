@@ -456,11 +456,11 @@ local function dry_inside(mage)
   for _, t in ipairs(said) do if string.find(t, "out to buy water: ragmir dry", 1, true) then out = true end end
   local exit = false
   for _, m in ipairs(moves) do if math.abs(m.x + 172.2) < 1 and math.abs(m.y - 139) < 1 then exit = true end end
-  return out and exit, memory.run.dry_ticks or 0
+  return out and exit, memory.run.dry_ticks or 0, memory.run.dry_by
 end
 local keep0, kept0, store0 = wb.keep, wb.kept, nil
 wb.keep, wb.kept = function(t) store0 = t return true end, function() return store0 end
-local went, dry = dry_inside(false)
+local went, dry, whose = dry_inside(false)
 -- The file is written seconds after we ask: marked at the start of the walk
 -- out, not first when we stand outside (the Deadmines, 2026-12-26 05:10:41).
 expect(type(store0) == "table" and type(store0.dungeon) == "table" and store0.dungeon.out == true, "the trip decided, still inside: the kept run is marked as out",
@@ -468,6 +468,7 @@ expect(type(store0) == "table" and type(store0.dungeon) == "table" and store0.du
 wb.keep, wb.kept = keep0, kept0
 expect(went, "a dry healer and no mage: out through the door to buy", table.concat(said, " | "))
 expect(dry > 200, "the time with a caster dry is counted", dry)
+expect(type(whose) == "table" and whose.ragmir == dry and next(whose, next(whose)) == nil, "and whose it was", type(whose) == "table" and whose.ragmir)
 expect(not dry_inside(true), "with a mage along: no trip out", table.concat(said, " | "))
 
 -- At the door with Ragmir dry: back to the shops once, then in, said.
