@@ -46,6 +46,18 @@ hits, off = run({ spell = 2, to = "mage", mate = 80 })
 expect(off < 6 and memory.all_round.of[6487] == false, "one struck 28 yards from him: a thrown thing, not round him", off)
 hits, off = run({ here = { keep_off = { [6487] = 20 } } })
 expect(off >= 21, "the row's own yards go before it", off)
+-- Across a restart: memory gone, the kept file read again, its other keys untouched.
+local file = { cleared = { smlib = true } }
+wb.kept, wb.keep = function() return file end, function(t) file = t return true end
+run({})
+expect(file.all_round and file.all_round["6487"] == 10 and file.cleared.smlib, "kept, beside what was kept before")
+hits, off = run({})
+expect(hits == 0 and off >= 11, "after a restart: out before his first strike", hits .. " " .. off)
+file = { all_round = { ["6487"] = "x", y = 3 } }
+expect(pcall(run, {}), "a kept file of another shape: no error")
+file = { all_round = 5 }
+expect(pcall(run, {}), "and another: no error")
+wb.kept, wb.keep = nil, nil
 for _, old in ipairs({ 5, { of = 3 }, { of = {}, time = "x" }, { of = { [6487] = "y" }, time = 0 } }) do
   local ok, err = pcall(run, { old = old })
   expect(ok, "memory of another shape: no error", err)

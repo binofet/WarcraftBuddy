@@ -25,10 +25,29 @@ local QUIET = 20      -- yards round the spot free of any not in the fight
 local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 local function placed(p) return type(p) == "table" and type(p.x) == "number" and type(p.y) == "number" end
 
+-- What is learned stands across a restart of the client: under text keys, a
+-- yards figure or false. Read once, when memory holds nothing yet.
+local function recall()
+  local of, all = {}, rawget(wb, "kept") and wb.kept()
+  local was = type(all) == "table" and all.all_round
+  for entry, n in pairs(type(was) == "table" and was or {}) do
+    if tonumber(entry) and (type(n) == "number" or n == false) then of[tonumber(entry)] = n end
+  end
+  return of
+end
+local function keep(of)
+  if not (rawget(wb, "keep") and rawget(wb, "kept")) then return end
+  local all, now = wb.kept(), {}
+  for entry, n in pairs(of) do now[tostring(entry)] = n end
+  all = type(all) == "table" and all or {}
+  all.all_round = now
+  wb.keep(all)
+end
+
 -- Every tick of a fight, before anything else here: who strikes all round.
 function M.learn(obs, foes, say)
   local k = memory.all_round
-  if type(k) ~= "table" or type(k.of) ~= "table" then k = { of = {} } memory.all_round = k end
+  if type(k) ~= "table" or type(k.of) ~= "table" then k = { of = recall() } memory.all_round = k end
   local last = type(k.time) == "number" and k.time < obs.time and k.time or nil
   k.time = obs.time
   -- After a pause (no fight) what was struck meanwhile is not looked at: where they stood is not known.
@@ -45,9 +64,12 @@ function M.learn(obs, foes, say)
         if type(f) == "table" and f.range == 0 and type(f.radius) == "number" and f.radius > 0 then
           -- Farther off than it reaches: it blew somewhere else (a bomb thrown), and he is not the middle of it.
           -- (Six yards over: both bodies count, as in burst.lua.)
-          if gap(by, on) > f.radius + 6 then k.of[by.entry] = false
+          if gap(by, on) > f.radius + 6 then
+            k.of[by.entry] = false
+            keep(k.of)
           elseif type(k.of[by.entry]) ~= "number" or k.of[by.entry] < f.radius then
             k.of[by.entry] = f.radius
+            keep(k.of)
             say(obs, string.format("learned: %s strikes all round within %.0f yards: %s", by.name or by.entry, f.radius, f.name or h.spell))
           end
         end
