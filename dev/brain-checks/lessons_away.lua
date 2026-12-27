@@ -98,6 +98,30 @@ world() expect(not run(200, far, { race = 3 }), "a dwarf: not to Orgrimmar", all
 world() expect(not run(200, far, { class = 1 }), "a warrior: has trainers on both sides", all())
 world() memory.mount = { trip = {} } expect(not run(200, far), "on the way to a mount: that first", all())
 
+-- One that is switched on says what holds it, each reason once.
+local function count(t) local n = 0 for _, l in ipairs(said) do if l:find(t, 1, true) then n = n + 1 end end return n end
+world() memory.far_lessons = true
+run(200, nil, { party = { { guid = "x" } } })
+expect(count("lessons away: not yet: in a group") == 1, "in a group: said, once", all())
+run(200, nil, { health = 70 })
+expect(count("not yet: health under four fifths") == 1, "hurt: said", all())
+memory.life.leave = {} run(100)
+expect(count("not yet: life.leave") == 1, "leaving a town: said", all())
+memory.life.leave = nil
+expect(run(60, far), "and then it goes", all())
+world() memory.far_lessons = true
+local lent = { gated = function() return true end, due = function() return true end, near = function() return { entry = STONARD } end }
+W.t = 2000
+include("lessons_away").step(obs(), { looked = true }, lent, true)
+expect(count("not yet: a trainer on this map, trainer " .. STONARD) == 1, "a trainer in reach: who", all())
+world({ money = 900 }) memory.far_lessons = true run(200)
+expect(count("not yet: Mail wants ") == 1, "too poor: for what, and how much", all())
+world() memory.far_lessons = true
+run(1) memory.errands.job = { entry = 77, name = "a grocer", since = W.t, wanted = { food = true } } run(5)
+expect(count("not yet: an errand first") == 1, "an errand on: said, once", all())
+world() run(200, nil, { party = { { guid = "x" } } })
+expect(count("not yet") == 0, "one not switched on: not a word", all())
+
 -- What goes wrong.
 world({ nobody = true })
 expect(run(3000, function() return W.stoned end) and has("no trainer to be had here: home"), "no trainer found over there: home all the same", all())
