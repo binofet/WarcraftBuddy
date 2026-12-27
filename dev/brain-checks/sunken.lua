@@ -45,6 +45,16 @@ expect(not quest.talk(obs(90, -4751, 296)) and #swam == n, "and not down again a
 memory.quest.no_take, refuse = nil, "a wall is in the way"
 for t = 100, 111 do quest.talk(obs(t, -4751, 296)) end
 expect(said[#said] == "no way down: a wall is in the way" and not quest.talk(obs(112, -4751, 296)), "refused for three seconds: said, let be", said[#said])
+-- Under a ledge: clear only from the south (as at the dam). Along the surface to there, then down.
+memory.quest.no_take, memory.quest.sunk, refuse = nil, nil, nil
+wb.sight = function(x, y, z, x2, y2, z2) return z2 > 290 or y < -3393 end
+quest.talk(obs(113, -4751, 296))
+local way = swam[#swam]
+expect(way.y < -3393 and way.z > 295, "a ledge over it: along the surface to a clear line", way.y .. " " .. way.z)
+quest.talk(obs(114, way.x, 295.8, { y = way.y }))
+expect(math.abs(swam[#swam].z - 285.88) < 0.1, "and down from there", swam[#swam].z)
+wb.sight, memory.quest.no_take, memory.quest.sunk = nil, nil, nil
+n = #swam
 swims, refuse, memory.quest.no_take, memory.quest.sunk = false, nil, nil, 5
 expect(not quest.surface(obs(120, -4751, 300)) and memory.quest.sunk == nil, "another shape in the memory: no error")
 expect(not quest.talk(obs(130, -4751, 300)) and #swam == n, "standing on dry ground over it: no dive")
