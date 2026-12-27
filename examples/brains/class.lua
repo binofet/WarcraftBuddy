@@ -1017,6 +1017,7 @@ function c.cast(name, target, opts)
   if c.waiting or not c.ready(name) then return false end
   local s = book[name]
   local f = fact(s.id)
+  if M.spared and type(target) == "table" and M.spared(target.guid, f) then return false end   -- a policy holds it back (dungeon/held_back.lua)
   local no_gcd = opts and opts.off_gcd
   if type(f.gcd) == "number" then no_gcd = no_gcd or f.gcd == 0 else no_gcd = no_gcd or NO_GCD[name] end
   if not c.free and not no_gcd then return false end
