@@ -111,6 +111,15 @@ memory.life.quest_place = first
 for t = 1001, 1010 do o.tick = t if life.quest_place(o, side) == nil then break end end
 expect(memory.life.quest_place == nil and places.best(o) == nil, "nobody took them: left for a while")
 wb.quest_givers, wb.spawns = nil, nil
+-- Killed on the way: given up, not walked into again.
+o = start(tauren)
+o.x, o.y = -5000, -1900
+memory.life.quest_place = { map = 1, x = -6233, y = -3856, z = -59, name = "Kravel Koalbeard", n = 7, ends = 0, deaths = 0 }
+expect(life.quest_place(o, side) == "travel", "on the way")
+memory.stats.deaths = 1 o.tick = 1100
+expect(life.quest_place(o, side) == nil and memory.life.quest_place == nil and not raceway(places.best(o)), "killed on the way: given up and left for a while")
+memory.life.quest_place = { map = 1, x = -6233, y = -3856, z = -59, name = "Kravel Koalbeard" }
+expect(life.quest_place(o, side) == "travel", "one set out for before this was counted: held to as before")
 -- What a wider choice would say, for the log: once, until it says something else.
 o = start(tauren)
 local text = places.wider(o)
