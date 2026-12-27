@@ -93,6 +93,6 @@ gap, on = next_after({ name = "Shadow Bolt", nth = 2, reason = 40 })
 expect(gap <= 8 and on == "first", "broken off: again at once", gap .. " ticks, " .. tostring(on))
 gap = next_after({ name = "Shadow Bolt", nth = 2, reason = 12 })
 expect(gap >= 16, "refused as a target though it lives: held back as before", gap)
-gap = next_after({ name = "Shadow Bolt", nth = 2, reason = 61 })
+gap = next_after({ name = "Shadow Bolt", nth = 2, reason = 27 })
 expect(gap >= 16, "refused for another reason: held back as before", gap)
 if bad > 0 then error(bad .. " wrong") end

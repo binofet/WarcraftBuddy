@@ -245,6 +245,15 @@ local function auras_of(guid)
   return list
 end
 
+-- The stance or form we are in (aura 36): its spell, or 0 for none.
+local function form()
+  for _, a in ipairs(auras_of(obs.guid)) do
+    local f = fact(a.spell)
+    for i = 1, 3 do if f and f.auras and f.auras[i] == 36 then return a.spell end end
+  end
+  return 0
+end
+
 local SHIELDS = { reflect = { [28] = true, [74] = true }, immune = { [39] = true, [40] = true } }
 local function shield(guid, kind, full)
   for _, a in ipairs(auras_of(guid)) do
@@ -351,7 +360,7 @@ local function settle()
     if last.stage == "failed" then
       memory.settled = memory.pressed_at
       if wb.advised then wb.advised(memory.advised_at == memory.pressed_at and "refused" or "rotation_refused") end
-      local f, wait = fact(last.spell), 8
+      local f, wait, stance = fact(last.spell), 8, nil
       if last.reason == 67 then               -- not ready: wait out what is left of its cooldown, as far as we know it
         -- Up to its whole cooldown: Sprint (five minutes) was refused nine
         -- times in a quarter of an hour on wsg when this stopped at one.
@@ -374,7 +383,18 @@ local function settle()
         -- four seconds and twice as long each time after, the mages stood 1,032 s of 46,977 s in fights
         -- with an enemy in reach and only Frostbolt so refused.)
         wait = 0
+      elseif last.reason == 61 or last.reason == 78 then
+        -- It does not face us (Gouge), no combo points (Kidney Shot): over by itself, so the ordinary wait,
+        -- never a doubled one. (Three rogues, 55,120 s in fights, recordings of 25 to 27 Dec 2026, Varian's
+        -- count: Gouge held back 416 s, Kidney Shot 325 s.) Not in PASSING: it costs no global cooldown.
       elseif not PASSING[last.reason] then
+        -- The wrong stance (94): held back in that one only, and counted anew in another. (Ten warriors,
+        -- 191,480 s in fights, same count: Hamstring 679 s, Pummel 637 s.)
+        if last.reason == 94 and type(memory.pressed_from) == "table" and memory.pressed_from.tick == memory.pressed_at then
+          stance = memory.pressed_from.form
+          local r = memory.shy[last.spell]
+          if r and r.form ~= stance then memory.fails[last.spell] = nil end
+        end
         local n = math.min((memory.fails[last.spell] or 0) + 1, 7)
         memory.fails[last.spell] = n
         wait = math.min(8 * 2 ^ n, 1200)
@@ -396,7 +416,7 @@ local function settle()
       local from = memory.pressed_from
       if type(from) ~= "table" or from.tick ~= memory.pressed_at then from = nil end
       if last.reason == 47 and from and (obs.x - from.x) ^ 2 + (obs.y - from.y) ^ 2 >= 9 then wait = 0 end
-      memory.shy[last.spell] = { at = obs.tick, wait = wait }
+      memory.shy[last.spell] = { at = obs.tick, wait = wait, form = stance }
       local on = memory.pressed_on   -- whom that press was at; this tick's target may be nobody
       if last.reason == 134 and on then wb.face_unit(on) end
       -- No line of sight from here: close in on it for a few seconds.
@@ -845,7 +865,7 @@ function c.ready(name)
   local cool = memory.cool[s.id]
   if cool and obs.tick < cool and cool - obs.tick < 4000 then return false end
   local r = memory.shy[s.id]
-  return not (r and obs.tick >= r.at and obs.tick - r.at < r.wait)
+  return not (r and obs.tick >= r.at and obs.tick - r.at < r.wait and (not r.form or r.form == form()))
 end
 
 -- How far the named spell reaches (on a friend when `friend`), or nil if unknown.
@@ -1068,7 +1088,7 @@ function c.cast(name, target, opts)
   end
   memory.pressed_spell, memory.pressed_at = s.id, obs.tick
   memory.pressed_on = unit and unit.guid or nil
-  memory.pressed_from = { tick = obs.tick, x = obs.x, y = obs.y }
+  memory.pressed_from = { tick = obs.tick, x = obs.x, y = obs.y, form = form() }
   if kept then
     memory.fell = memory.fell or {}
     memory.fell[unit.guid] = memory.fell[unit.guid] or {}
