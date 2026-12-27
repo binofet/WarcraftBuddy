@@ -18,6 +18,12 @@ function M.ours()
   end
 end
 
+-- Whether a taunt can go to it: refused where we do not see it (47), and the next is
+-- pressed again two seconds later. (Vendan, Stratholme, 2026-12-27 08:27:23 to
+-- 08:27:31, round a corner: four of five refused so, all at the nearest, none at
+-- the two others on the rogue; the rogue dead.)
+function M.seen(unit) return not (rawget(wb, "sight") and wb.sight(unit.guid) == false) end
+
 -- What is on one of ours, all at once: the shout or roar with two of them
 -- within its ten yards of us, or the paladin's, which takes up to three off a
 -- friend. Its name when pressed.

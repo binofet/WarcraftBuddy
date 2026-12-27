@@ -22,7 +22,7 @@ local function base(name, extra)
     services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
     creature = function() return { type = 7, rank = 1 } end,
     combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end,
-    move_to = function() return true end, approach = function() return true end,
+    sight = function() return SIGHT end, move_to = function() return true end, approach = function() return true end,
     tell = function(to, s) told[#told + 1] = to .. ": " .. s end,
     use_item = function(g) used[#used + 1] = g end,
     cast = function(id, g) cast[#cast + 1] = SPELLS[id] or id end,
@@ -83,6 +83,11 @@ local function taunted() for _, c in ipairs(cast) do if c == "Taunt" then return
 -- 1. A Convict on Degbel while the tank walks back: Taunt on it, and the walk goes on.
 walk_back(string.format("%016x", 0x404))
 expect(taunted() and moved and has("taunt on the way: Defias Convict off Degbel"), "on a member while walking back: taunted, said, still walking", table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+-- 1a. The same round a corner: refused for sight, so not pressed; the walk goes on.
+SIGHT = false
+walk_back(string.format("%016x", 0x404))
+expect(not taunted() and moved, "on a member, out of our sight: no Taunt, still walking", table.concat(cast, ","))
+SIGHT = nil
 -- 2. Both on the tank: no Taunt.
 walk_back("0000000000000300")
 expect(not taunted(), "all on the tank: no Taunt", table.concat(cast, ","))

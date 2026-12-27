@@ -3032,7 +3032,8 @@ function taunt_back(obs, foes, sleeper)
     -- Taunt is wanted for what runs at a caster (dga 22:57:45, the same fight).
     local c = sd and u.entry and sd[u.entry]
     local summons = type(c) == "table" and c.how == "summons"
-    if on and not summons and not u.dead and u.guid ~= sleeper and u.distance <= reach and (not best or u.distance < best.distance) then best, best_on = u, on end
+    if on and not summons and not u.dead and u.guid ~= sleeper and u.distance <= reach and (not best or u.distance < best.distance) and
+       include("taunts").seen(u) then best, best_on = u, on end
   end
   if not best then return false end
   if not camp.press(obs, name, best.guid) then return false end
@@ -3662,6 +3663,26 @@ local function sap_rescue(obs, foes)
     memory.leash, memory.changed = { ticks = 9999 }, true
   end
   local taunts = include("taunts")
+  -- The nearest we see of them. We see none: to where we do, and the fight is
+  -- there; the anchor comes with us, so nothing draws us back.
+  local first
+  for _, u in ipairs(on) do if not first and taunts.seen(u) then first = u end end
+  if not first and not obs.rooted and type(rogue.x) == "number" then
+    if not f.stepped then
+      f.stepped = true
+      say(obs, string.format("sap failed: none of the %d on the rogue in our sight: to where we see them", #on))
+    end
+    f.walking, memory.anchor = true, { x = obs.x, y = obs.y, z = obs.z }
+    set_phase(obs, "fight")
+    go(obs, rogue, "to where we see what is on our rogue")
+    return true
+  end
+  if first and f.walking then
+    f.walking = nil
+    memory.anchor, memory.going, memory.changed = { x = obs.x, y = obs.y, z = obs.z }, nil, true
+    wb.stop()
+  end
+  if first then on[1] = first end
   local name, id, reach = taunts.ours()
   if name and on[1].distance <= reach and wb.cooldown(id) == 0 and not taunt_held(obs) and camp.press(obs, name, on[1].guid) then
     count("sap_taunts")
@@ -4696,7 +4717,7 @@ function lead_fight(obs, foes)
       say(obs, string.format("fight %d: no pull of ours under way; %s came at us", r.pulls, foes[1].name or "?"))
     end
   end
-  sap_rescue(obs, foes)
+  if sap_rescue(obs, foes) then return end
   mark_callers(obs, foes)
   -- A caller that stays where it was pulled: the fight goes to it, the party
   -- with us (the anchor moves there), not back to the anchor.
