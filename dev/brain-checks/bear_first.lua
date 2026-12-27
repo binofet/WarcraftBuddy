@@ -15,10 +15,11 @@ local SPELLS = { [355] = "Taunt", [72] = "Shield Bash", [9999] = "Summon Helper"
 local EFFECTS = { [9999] = { 28, 0, 0 } }
 local BOOK = { { id = 9634, name = "Dire Bear Form", level = 40, passive = false }, { id = 6795, name = "Growl", level = 10, passive = false } }
 local FORM = false
+local FIVE = { "Degdan", "Degmir", "Degzan", "Degvar", "Degbel" }
 local function base(extra)
   said, cast, moved = {}, {}, nil
   local t = {
-    name = "Degdan",
+    name = FIVE[1],
     log = function(s) said[#said + 1] = s end,
     keep = function(k) kept = k return true end, kept = function() return kept end,
     spellbook = function() return BOOK end, spell_count = function() return #BOOK end,
@@ -70,7 +71,7 @@ local function fight(units, secs, mem)
   local o = { tick = 40000, time = 10000, guid = ME, map = 90, x = 0, y = 0, z = 0, facing = 0, health = 900, max_health = 900, power = MANA, max_power = 4000,
               power_type = 0, base_mana = 2000, level = 40, class = 11, money = 10000, free_slots = 20, items = {}, units = units, party = {}, errands = {},
               presses = {}, auras = {}, objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
-  local names = { "Degmir", "Degzan", "Degvar", "Degbel" }
+  local names = { FIVE[2], FIVE[3], FIVE[4], FIVE[5] }
   for i, n in ipairs(names) do
     o.party[i] = { name = n, guid = string.format("%016x", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 6,
                    x = -6, y = 0, z = 0, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 28, dead = false }
@@ -98,4 +99,8 @@ scene(nil, function(g) return g == ME and { { spell = 9634 } } or {} end)
 expect(not pressed("Dire Bear Form") and moved and moved.x == -25, "a bear already: walks on", all())
 MANA = 300 scene()
 expect(not pressed("Dire Bear Form") and moved and moved.x == -25, "no mana for it: walks on", all())
+-- A five of the raid's own, for whom it was written (Uther, 2026-12-27: Sevdan's and Nordan's first blows, no change by 1771).
+FIVE, MANA = { "Sevdan", "Sevmir", "Sevtok", "Sevsyn", "Sevbel" }, 4000
+scene()
+expect(pressed("Dire Bear Form"), "a five marked raid: the bear just the same", all())
 if bad > 0 then error("failed: " .. bad) end
