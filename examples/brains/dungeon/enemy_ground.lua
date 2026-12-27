@@ -275,10 +275,15 @@ local function dress(obs, g, hands)
   return true
 end
 
--- A player on us: never left undefended.
+-- A player on us: never left undefended. In a fight, that is, both of us (unit
+-- flag 0x80000): one who only looks at us is no attacker. (The Alliance five to
+-- Ragefire, 2026-12-26 20:18-20:20: one of the Horde had Bexhil for a target,
+-- the tick went to the caller, and seven of ten pieces were on again.)
 local function player_on(obs)
+  if not obs.in_combat then return end
   for _, u in ipairs(obs.units or {}) do
-    if u.is_player and u.hostile and not u.dead and (u.targeting_me or u.target == obs.guid) then return u end
+    if u.is_player and u.hostile and not u.dead and (u.targeting_me or u.target == obs.guid) and
+       (type(u.unit_flags) ~= "number" or math.floor(u.unit_flags / 0x80000) % 2 == 1) then return u end
   end
 end
 

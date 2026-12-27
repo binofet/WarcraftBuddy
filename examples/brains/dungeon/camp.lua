@@ -469,6 +469,9 @@ local WORN = { [1] = { 0 }, [2] = { 1 }, [3] = { 2 }, [5] = { 4 }, [20] = { 4 },
   [17] = { 15 }, [14] = { 16 }, [23] = { 16 }, [15] = { 17 }, [26] = { 17 } }
 function M.dress(obs)
   if M.keep_all then return false end
+  -- Undressed on purpose, or dressing by its own list (enemy_ground.lua).
+  local bare = memory.enemy_ground
+  if type(bare) == "table" and bare.stage ~= "dressed" then return false end
   if obs.in_combat or obs.tick % 8 ~= 0 then return false end
   local on = {}
   for _, item in ipairs(holdings(obs)) do if item.worn then on[item.slot] = item end end

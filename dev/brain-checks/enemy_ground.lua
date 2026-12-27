@@ -174,6 +174,18 @@ local ours = true
 for _ = 1, 12 do ours = tick() end
 expect(ours == false and W.gear[4].worn and off() == 3, "a player on us: the weapon in hand, and the fight is the caller's", tostring(ours) .. " " .. off())
 
+-- One of the other side who only looks at us (Bexhil, 2026-12-26 20:18): no attack.
+for what, flags in pairs({ ["no fight of ours"] = false, ["ours a guard's, his none"] = true }) do
+  start({ from = 500 })
+  ground.start(WAY)
+  for _ = 1, 100 do tick() end
+  W.units = { { guid = "P", is_player = true, hostile = true, health = 100, target = "ME", targeting_me = true, unit_flags = 8, distance = 10, x = W.x + 10, y = 0, z = 0 } }
+  if flags then W.from, W.to, W.hp = 0, 400, 100000 end
+  local mine = 0
+  for _ = 1, 12 do if tick() then mine = mine + 1 end end
+  expect(mine == 12 and off() == 4, "a player who only looks, " .. what .. ": on, undressed", mine .. " " .. off())
+end
+
 start({ stuck = true })
 ground.start(WAY)
 expect(run(6000) and ground.last().dead and string.find(ground.last().why, "no way back", 1, true), "a ghost with no way to its body: handed back dead, and said so", table.concat(W.said, " | "))
