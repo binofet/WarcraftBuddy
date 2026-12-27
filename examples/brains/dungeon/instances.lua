@@ -751,7 +751,13 @@ M.instances.slave = {
 -- to a ledge 21 yards above the entrance and no further).
 -- By the walking map: 527 yards to Hungarfen, 501 on to the upper walkway of
 -- the tank, where area trigger 4302 (ten yards about here) calls Ghaz'an up
--- out of the water; he stops at 200 -472. From him down and across the tank's
+-- out of the water. He climbs past the platform at 200 -472 and paces the
+-- walkway beyond it, 245 to 266, -447 to -470, 81.4 high, until somebody
+-- comes: seen in three films of 26 December, ten minutes each. (The stop
+-- stood on the platform, sixty yards short, and he was not in sight from
+-- there: every leader went down and swam after him at his published place.
+-- 19:23:59: Ourdan's five among the Underbog Frenzies, all dead.) From the
+-- platform down and across the tank's
 -- surface (51) to a crack in its rim, and from the crack a fall of 28 yards
 -- into the tunnel, 28% of full health; no other way: under the surface the
 -- tank is closed all round (`wb sights 546`, stepped out from his spawn). The
@@ -770,7 +776,7 @@ M.instances.ubog = {
   stops = {
     { boss = 17770, name = "Hungarfen", x = -121.0, y = -389.0, z = 37.5 },
     { name = "Ghaz'an's walkway", x = 235.0, y = -379.3, z = 72.6, visit = true },
-    { boss = 18105, name = "Ghaz'an", x = 200.0, y = -472.0, z = 78.0 },
+    { boss = 18105, name = "Ghaz'an", x = 256.3, y = -458.7, z = 81.4 },
     { name = "the leap through the crack", x = 335.5, y = -477.3, z = 52.1, jump = { x = 348.0, y = -475.5, z = 24.6 } },
     { boss = 17826, name = "Swamplord Musel'ek", x = 289.0, y = -122.0, z = 29.8 },
     { boss = 17882, name = "The Black Stalker", x = 143.0, y = 9.0, z = 27.0 },
