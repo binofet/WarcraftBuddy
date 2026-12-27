@@ -3078,9 +3078,11 @@ local function make_room(obs, q)
   end
   local on = q.on_map
   if not on or on.map ~= obs.map or obs.tick < on.since then q.on_map = { map = obs.map, since = obs.tick } return false end
-  -- Down to the room M.step takes offers with (under six): dropping to ten
-  -- of eleven left Dunbel taking nothing still.
-  if has_room(obs) or not wb.quest_drop or obs.tick - on.since < 4800 then return false end
+  -- Only when the log is full. It was "down to under six unfinished", a guess of 23 Dec: in the hour to 19:00 on 26
+  -- Dec the newcomers took 10,945 quests, handed in 4,855 and dropped 6,132 for "no work within reach", which is only
+  -- from where they stood; of 245,000 taken in all their days 74,000 had been taken by the same one before. With six
+  -- or more to do a giver is still gone to, last of all (M.step).
+  if #obs.quests < LOG_FULL or not wb.quest_drop or obs.tick - on.since < 4800 then return false end
   if q.room_at and obs.tick >= q.room_at and obs.tick - q.room_at < 240 then return false end
   if q.room_none and obs.tick >= q.room_none and obs.tick - q.room_none < 240 then return false end
   local pick, low
