@@ -153,7 +153,8 @@ std::unique_ptr<Brain> make_brain(const std::string& spec, const BrainContext& c
 
 void build_observation(const SelfView& self, const World& world, Caster& caster, Mover& mover,
                        const Party& party, const std::vector<uint32_t>& bar, uint64_t tick, uint64_t now_ms,
-                       Observation* out, Looter* looter, const SpellData* spells, Errands* errands) {
+                       Observation* out, Looter* looter, const SpellData* spells, Errands* errands,
+                       std::vector<brain::ObsUnit>* beyond) {
   memset(out, 0, sizeof(*out));
   Observation& o = *out;
   o.magic = kObservationMagic;
@@ -344,6 +345,8 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
   // Free-for-all (an arena in the open world): whoever carries the mark as we do
   // is an enemy, whatever the faction, unless it is of our own group. The living
   // ones come before everybody else: those on us, other players, then pets.
+  std::vector<const Entity*> all;   // Everybody near, before the slots are shared out.
+  if (beyond) all = near;
   auto marked = [](const Entity* e) { return e && (e->u32(field::UNIT_BYTES_2) & 0x400u) != 0; };
   const bool ffa = marked(me_entity);
   o.corpse.ffa = ffa;
@@ -447,10 +450,7 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     near = std::move(kept);
   }
   near.insert(near.begin(), rivals.begin(), rivals.end());
-  int n = 0;
-  for (const Entity* e : near) {
-    if (n == kUnitSlots) break;
-    ObsUnit& u = o.units[n++];
+  auto fill_unit = [&](ObsUnit& u, const Entity* e) {
     Vec3 pos = e->position_at(now_ms);
     u.guid = e->guid;
     u.target = e->target();
@@ -486,8 +486,48 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
                 (u.is_player || (u.unit_flags & (0x2u | 0x80u | 0x100u | 0x2000000u)) == 0);
     if (errands) u.quest_status = errands->giver_status(e->guid);
     fill_auras(*e, self.guid, now_ms, u.auras, kUnitAuraSlots);
+  };
+  int n = 0;
+  for (const Entity* e : near) {
+    if (n == kUnitSlots) break;
+    fill_unit(o.units[n++], e);
   }
   o.unit_count = static_cast<uint16_t>(n);
+  // Beyond the slots, for whoever keeps the list (Lua): what can matter, without a limit. (Stratholme, 27 Dec 2026:
+  // thirty maggots filled the slots and the packs behind them were not shown; Broodlord's body in a crowd likewise.)
+  // Players and peaceful creatures stay out: in a city or a battleground they would be the bulk of it.
+  if (beyond) {
+    beyond->clear();
+    if (all.size() > static_cast<size_t>(n)) {
+      auto ours = [&](uint64_t guid) {   // One of us, or a pet of one of us.
+        if (!guid) return false;
+        if (guid == self.guid || party.find(guid)) return true;
+        const Entity* t = world.find(guid);
+        if (!t || t->type != ObjectType::unit) return false;
+        uint64_t owner = t->u64(field::UNIT_CHARMED_BY);
+        if (!owner) owner = t->u64(field::UNIT_SUMMONED_BY);
+        if (!owner) owner = t->u64(field::UNIT_CREATED_BY);
+        return owner && (owner == self.guid || party.find(owner));
+      };
+      for (const Entity* e : all) {
+        if (e->type != ObjectType::unit) continue;
+        bool shown = false;
+        for (int i = 0; i < n && !shown; ++i) shown = o.units[i].guid == e->guid;
+        if (shown) continue;
+        constexpr uint32_t kLootable = 0x1, kTappedByUs = 0x8;
+        const uint32_t flags = e->u32(field::UNIT_FLAGS);
+        const bool wanted = e->health() == 0
+            ? (e->u32(field::UNIT_DYNAMIC_FLAGS) & (kLootable | kTappedByUs)) != 0
+            : (e->in_combat() && ours(e->u64(field::UNIT_TARGET))) ||
+              (spells && spells->hostile(my_faction, e->u32(field::UNIT_FACTION_TEMPLATE)) &&
+               (flags & (0x2u | 0x80u | 0x100u | 0x2000000u)) == 0);
+        if (!wanted) continue;
+        ObsUnit u{};
+        fill_unit(u, e);
+        beyond->push_back(u);
+      }
+    }
+  }
 
   o.party_leader = party.in_group ? party.leader : 0;
   o.is_leader = party.in_group && party.leader == self.guid;

@@ -1234,6 +1234,25 @@ static void test_party() {
   set_fields(wolf, 0, 0);
   build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
   CHECK(!shown(last) && shown(wolf));
+  {
+    // Beyond the slots: peaceful bystanders stay out; creatures in a fight with one of us are all there, nearest
+    // first, each once, whoever keeps the list (Lua's obs.units goes on with it).
+    std::vector<ObsUnit> beyond;
+    build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o, nullptr, nullptr, nullptr, &beyond);
+    CHECK(beyond.empty() && o.unit_count == kUnitSlots);
+    for (uint32_t i = 0; i < 26; ++i) set_fields(wolf + i, healer, field::kUnitFlagInCombat);
+    build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o, nullptr, nullptr, nullptr, &beyond);
+    size_t in_slots = 0;
+    for (uint32_t i = 0; i < 26; ++i) in_slots += shown(wolf + i);
+    CHECK(o.unit_count == kUnitSlots && !beyond.empty() && in_slots + beyond.size() == 26);
+    for (size_t i = 0; i < beyond.size(); ++i) {
+      CHECK(!shown(beyond[i].guid) && beyond[i].guid >= wolf && beyond[i].guid < wolf + 26 && beyond[i].target == healer);
+      CHECK(i == 0 || beyond[i - 1].distance <= beyond[i].distance);
+    }
+    for (uint32_t i = 0; i < 26; ++i) set_fields(wolf + i, 0, 0);
+    build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o, nullptr, nullptr, nullptr, &beyond);
+    CHECK(beyond.empty());
+  }
   // The dead give their places up to the living.
   auto set_health = [&](uint64_t guid, uint32_t health) {
     static_assert(field::UNIT_HEALTH < 32);
@@ -2446,7 +2465,8 @@ static void test_spell_data() {
   {  // How far, how long, and what follows: a bomb's mark and its burst, and a tick every three seconds.
     SpellInfo mark, burst, rot;
     CHECK(spells->find(25698, &mark) && mark.duration_ms == 7000 && mark.triggers[0] == 25699 && mark.radius[0] == 0);
-    { SpellInfo bolt, blow; CHECK(spells->find(116, &bolt) && bolt.prevention == 1); CHECK(spells->find(78, &blow) && blow.prevention == 2); }
+    { SpellInfo bolt, blow; CHECK(spells->find(116, &bolt) && bolt.prevention == 1); CHECK(spells->find(78, &blow) && blow.prevention == 2);
+    SpellInfo veins; CHECK(bolt.gcd_ms == 1500 && spells->find(12472, &veins) && veins.gcd_ms == 0); }
     CHECK(spells->find(25699, &burst) && burst.radius[0] == 20 && burst.points[0] == 4688 && burst.spread[0] > 0);
     CHECK(spells->find(172, &rot) && rot.name == "Corruption" && rot.period_ms[0] == 3000);
   }

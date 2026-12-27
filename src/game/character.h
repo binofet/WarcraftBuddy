@@ -110,6 +110,8 @@ class Character : public ActionSink {
   void on_warden(ByteView body);
   void on_chat(ByteView body);
   void on_name_query(ByteView body);
+  void on_who(ByteView body);
+  int online(const std::string& name, float max_age_s);
   void on_teleport_ack(ByteView body);
   void on_new_world(ByteView body);
   Vec3 self_position();
@@ -256,6 +258,12 @@ class Character : public ActionSink {
   mutable uint64_t swims_ms_ = 0;    // 300 ms within two yards.
   mutable bool swims_ = false;
   BookView book_view_;
+  std::vector<brain::ObsUnit> beyond_;   // What matters beyond the observation's unit slots; see BookView::beyond.
+  // The server's who list, asked for one name at a time (wb.online).
+  struct Seen { uint64_t asked_ms = 0, answered_ms = 0; bool online = false; };
+  std::unordered_map<std::string, Seen> who_;
+  std::string who_asked_;      // The name in flight, lower case; empty: none.
+  uint64_t who_sent_ms_ = 0;
   uint64_t observe_total_us_ = 0, tick_total_us_ = 0, upkeep_total_us_ = 0, upkeep_runs_ = 0;
   uint64_t giver_asked_ms_ = 0, giver_seen_creates_ = 0;
   uint32_t giver_seen_log_ = 0;
