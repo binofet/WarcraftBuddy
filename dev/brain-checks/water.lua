@@ -20,7 +20,7 @@ wb = setmetatable({
   item_name = function(e) return NAMES[e] end,
   spell = function(i) if i == 430 then return { name = "Drink", auras = { 0, 85, 0 } } end
                       if i == 10140 then return { name = "Conjure Water", cost = 0, cost_percent = 0, power_type = 0, cast_time = 3, cooldown = 0, range_min = 0, range = 0, range_friend = 0, auras = { 0, 0, 0 }, effects = { 24, 0, 0 }, points = { 0, 0, 0 }, targets = { 1, 0, 0 } } end end,
-  spellbook = function() return MAGE and { { id = 10140, name = "Conjure Water", level = 60 } } or {} end,
+  spellbook = function() return MAGE and BOOK or MAGE and { { id = 10140, name = "Conjure Water", level = 60 } } or {} end,
   spell_count = function() return MAGE and 1 or 0 end,
   channeling = function() return nil end, auras = function() return {} end,
   trade = function() return trade end,
@@ -133,6 +133,28 @@ memory.hand = { with = ARLEN, since = 1, asked = true, put = 0 }
 for t = 2, 12 do camp.hand(me(t, 8, two(60))) end
 expect(n("put") == 2, "then two stacks to give", n("put"))
 trade = nil
+
+-- A mage of 70 knows two waters drunk from 65: she counts and gives the one she makes, whichever stands first in her book.
+local OLD, NEW = { id = 37420, name = "Conjure Water", level = 65 }, { id = 27090, name = "Conjure Water", level = 70 }
+NAMES[22018], NAMES[30703] = "Conjured Glacier Water", "Conjured Mountain Spring Water"
+for _, book in ipairs({ { OLD, NEW }, { NEW, OLD } }) do
+  BOOK, calls, memory, HELD = book, {}, {}, 5
+  local function at70(t, count)
+    local o = me(t, 8, { { guid = "w", entry = 22018, count = count, use_spell = 430, required_level = 65 } })
+    o.level, o.party[1].level = 70, 70
+    return o
+  end
+  for t = 10, 400, 10 do camp.consume(at70(t, 60)) end
+  expect(n("cast") == 0, "sixty of the higher one held: enough", n("cast"))
+  trade = { with = ARLEN, stage = "open", they_accepted = false, we_accepted = false }
+  memory.hand = { with = ARLEN, since = 401, asked = true, put = 0 }
+  for t = 402, 412 do camp.hand(at70(t, 60)) end
+  local id
+  for _, c in ipairs(calls) do if c[1] == "put" then id = c[2] end end
+  expect(n("put") == 2 and id == 22018, "and two stacks of it to give", tostring(id) .. " " .. n("put"))
+  trade = nil
+end
+BOOK = nil
 
 -- Arlen, given water a moment ago that he may not be shown: no asking for ten minutes.
 MAGE, calls, memory, LAST = nil, {}, {}, "complete"

@@ -226,10 +226,11 @@ local MAGE = 8
 local CONJURE = { [5504] = { 5350, 1 }, [5505] = { 2288, 5 }, [5506] = { 2136, 15 }, [6127] = { 3772, 25 },
                   [10138] = { 8077, 35 }, [10139] = { 8078, 45 }, [10140] = { 8079, 55 }, [37420] = { 30703, 65 }, [27090] = { 22018, 65 } }
 local function water_for(level)
-  local best, from = nil, -1
+  local best, from, rank = nil, -1, -1
   for _, s in ipairs(wb.spellbook() or {}) do
     local c = CONJURE[s.id]
-    if c and c[2] <= level and c[2] > from then best, from = c[1], c[2] end
+    -- Two are drunk from 65 (37420, learned at 65, and 27090, at 70): the higher rank, which is the one we press.
+    if c and c[2] <= level and (c[2] > from or c[2] == from and (s.level or 0) > rank) then best, from, rank = c[1], c[2], s.level or 0 end
   end
   return best
 end
