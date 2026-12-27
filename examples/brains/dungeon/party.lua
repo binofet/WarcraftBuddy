@@ -4961,6 +4961,20 @@ function lead_fight(obs, foes)
     taunt_back(obs, all_foes, sleeper)
     return go(obs, { x = behind.x, y = behind.y, z = behind.z }, "one of ours struck behind us")
   end
+  -- On one of ours, and out of our sight: to where we see it (step_out.lua).
+  if not him and not party.raid then
+    local _, taunt = include("taunts").ours()
+    local unseen, seen = include("step_out").to(obs, foes, sleeper, taunt and wb.cooldown(taunt) == 0 and not taunt_held(obs), say)
+    if unseen or seen then
+      memory.anchor, memory.plan, memory.walk_on, memory.changed = { x = obs.x, y = obs.y, z = obs.z }, "hold", nil, true
+    end
+    if unseen then return go(obs, { x = unseen.x, y = unseen.y, z = unseen.z }, "to where we see what is on one of ours") end
+    if seen then
+      memory.going = nil
+      wb.stop()
+      taunt_back(obs, foes, sleeper)
+    end
+  end
   -- Not off to one that stands by others not yet in the fight (wake.lua).
   local at_hand, left = include("wake").leave(obs, awake(foes, sleeper))
   if left then
