@@ -2142,7 +2142,9 @@ function stop_caller(obs, foes)
       for _, name in ipairs(stops) do
         local id = camp.known(name)
         local f = id and wb.spell(id)
-        if id and not not_here[id] and wb.cooldown(id) == 0 and u.distance <= (f and (f.range or 0) > 0 and f.range or 5) and camp.press(obs, name, u.guid) then
+        if id and not not_here[id] and wb.cooldown(id) == 0 and u.distance <= (f and (f.range or 0) > 0 and f.range or 5) and
+           bolt.ends(name, u.casting_spell) and camp.press(obs, name, u.guid) then
+          bolt.pressed(obs, u, name, id)
           say(obs, string.format("%s on %s, %s", name, u.name or "?", what == 2 and "which mends" or "which burns our mana"))
           return true
         end
@@ -2153,8 +2155,10 @@ function stop_caller(obs, foes)
         local id = camp.known(name)
         local f = id and wb.spell(id)
         local reach = f and (f.range or 0) > 0 and f.range or 5
-        if id and not not_here[id] and wb.cooldown(id) == 0 and u.distance <= reach and camp.press(obs, name, u.guid) then
+        if id and not not_here[id] and wb.cooldown(id) == 0 and u.distance <= reach and (not calling or bolt.ends(name, u.casting_spell)) and
+           camp.press(obs, name, u.guid) then
           count("caller_stops")
+          if calling then bolt.pressed(obs, u, name, id) end
           say(obs, string.format("%s on caller %s, %s", name, u.name or "?", calling and "calling" or "running"))
           return true
         end
