@@ -392,32 +392,54 @@ for _, d in ipairs({ 3, 12 }) do
   for _, c in ipairs(cast) do if c == "Shield Bash@" .. X then bashed = true end end
   expect(bashed == (d == 3), "a Mana Burn " .. d .. " yards off: " .. (d == 3 and "Shield Bash" or "out of reach"), table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
 end
--- 7c. A cast that hurts (Nexus-Prince Shaffar, 2026-12-27 00:07:10): the tank's Shield Bash, unless one is there it is kept for.
+-- 7c. A cast that hurts (Nexus-Prince Shaffar, 2026-12-27 00:07:10): the tank's own stop, unless one is there it is kept for.
 do
-  EFFECTS[133] = { 2, 0, 0 }
-  local STANCE = { [ME] = { { spell = 71 } } }
-  SPELLS[71] = "Defensive Stance"
+  local was, bash = BOOK, EFFECTS[72]
+  EFFECTS[133], EFFECTS[72], EFFECTS[6552], EFFECTS[853] = { 2, 0, 0 }, { 68, 0, 0 }, { 68, 0, 0 }, { 6, 0, 0 }
+  SPELLS[6552], SPELLS[853] = "Pummel", "Hammer of Justice"
+  local function known(...)
+    local t = { { id = 355, name = "Taunt", level = 10, passive = false } }
+    for _, id in ipairs({ ... }) do t[#t + 1] = { id = id, name = SPELLS[id], level = 12, passive = false } end
+    return t
+  end
   local function bolt(what, want, others, opt)
     opt = opt or {}
-    base({ auras = function(g) return opt.stance ~= false and STANCE[g] or {} end, cooldown = function(id) return id == 72 and opt.cooling or 0 end })
+    BOOK = opt.book or known(72)
+    base({ cooldown = function(id) return id == 72 and opt.cooling or 0 end })
+    local plain = wb.spell
+    wb.spell = function(id) local f = plain(id) if f and id == 853 then f.auras = { 12, 0, 0 } f.range = 10 end if f and id == 6552 then f.range = 5 end return f end
     kept = opt.kept
     local list = { foe(X, 18344, "Nexus-Prince Shaffar", opt.far or 3, 0, { casting_spell = opt.spell or 133, cast_remaining = 0.9 }) }
     for _, u in ipairs(others or {}) do list[#list + 1] = u end
+    if opt.wrong then memory.fighting = 9750 memory.bolt_wrong = opt.wrong end
     fight(list, 5)
-    local hit = false
-    for _, c in ipairs(cast) do if c == "Shield Bash@" .. X then hit = true end end
-    expect(hit == want, what, table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+    local hit
+    for _, c in ipairs(cast) do local n = string.match(c, "^(.+)@" .. X .. "$") if n and n ~= "Taunt" and not hit then hit = n end end
+    expect((hit or false) == want, what, tostring(hit) .. " | " .. table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
   end
-  bolt("a Fireball beside the tank: Shield Bash", true)
+  bolt("a Fireball beside the tank: Shield Bash", "Shield Bash")
   expect(has("Shield Bash on Nexus-Prince Shaffar, its Fireball"), "and it is said", table.concat(said, " | "))
+  bolt("a paladin: Hammer of Justice, from its own range", "Hammer of Justice", nil, { book = known(853), far = 9 })
+  bolt("both known: what interrupts before what stuns", "Shield Bash", nil, { book = known(853, 72) })
+  bolt("the interrupt not ready: the stun", "Hammer of Justice", nil, { book = known(72, 853), cooling = 4 })
+  bolt("what we know stops nothing: none", false, nil, { book = known() })
   bolt("out of reach: not", false, nil, { far = 9 })
   bolt("not ready: not", false, nil, { cooling = 4 })
-  bolt("not standing as a tank: not", false, nil, { stance = false })
   bolt("a cast that does no damage: not", false, nil, { spell = 118 })
+  bolt("the refusals kept in another shape: no error", "Shield Bash", nil, { wrong = 3 })
   bolt("a caller in the fight: kept for it", false, { foe(NEAR, 5555, "Gnome Shouter", 4, 0) }, { kept = { callers = { ["5555"] = "Gnome Shouter" } } })
   bolt("one that burns mana in the fight: kept for it", false, { foe(NEAR, 18331, "Ethereal Darkcaster", 4, 0) },
        { kept = { menders = { ["18331"] = { name = "Ethereal Darkcaster", spell = 34931, burns = true } } } })
-  EFFECTS[133], SPELLS[71] = nil, nil
+  do   -- Pummel refused for the stance: the next one, in the same fight.
+    BOOK = known(6552, 72)
+    base()
+    memory.fighting = 100
+    local M, u = include("bolt"), foe(X, 18344, "Nexus-Prince Shaffar", 3, 0, { casting_spell = 133, cast_remaining = 0.9 })
+    local o = { tick = 1000, time = 250, guid = ME, units = { u }, presses = { { spell = 6552, reason = 94, age = 0.2 } }, power = 1000, power_type = 1, base_mana = 0, moving = false }
+    M.stop(o, { u }, function() return false end, function() end)
+    expect(cast[1] == "Shield Bash@" .. X, "Pummel refused for the stance: Shield Bash", table.concat(cast, ","))
+  end
+  EFFECTS[133], EFFECTS[72], EFFECTS[6552], EFFECTS[853], SPELLS[6552], SPELLS[853], BOOK = nil, bash, nil, nil, nil, nil, was
 end
 base()
 kept = { menders = { ["18331"] = { name = "Ethereal Darkcaster", spell = 34931, burns = true } } }
