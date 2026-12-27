@@ -256,11 +256,23 @@ function aside(guid, seen)
   end
   -- Two in a row: within two minutes of one another, else counted afresh.
   local now = memory.now or 0
+  local tick = type(memory.last_tick) == "number" and memory.last_tick or nil
   if type(a) ~= "table" or type(a.d) ~= "number" or type(a.at) ~= "number" or now < a.at or now - a.at > 120 then
-    memory.aside[guid] = { d = seen.distance, n = 0, at = now }
+    memory.aside[guid] = { d = seen.distance, n = 0, at = now, tick = tick, first = tick }
     return false
   end
   a.at = now
+  -- Asked for on tick after tick and no step yet: one approach, still beginning
+  -- (the way is worked out off the game loop), not one that brought nothing.
+  -- (Degdan's five, Uldaman, 2026-12-27 06:15:25: the Keystone 13 yards off by a
+  -- straight way, set aside within the second and before the tank had moved; its
+  -- door was then opened by hand, and Ironaya, whom nothing of ours could be
+  -- pressed on, killed all five.) Thirty seconds of it are one that failed
+  -- (Thrall's word on a way that is "planning" for ever).
+  local on = tick and type(a.tick) == "number" and type(a.first) == "number" and tick >= a.tick and tick - a.tick <= 1
+  a.tick = tick
+  if on and tick - a.first < 120 then return false end
+  a.first = tick
   if seen.distance >= a.d - 1 then
     a.n = (a.n or 0) + 1
     if a.n >= 2 then
@@ -5131,6 +5143,14 @@ local function opens_later(o)
   return entry ~= nil and not (memory.run.down and memory.run.down[entry])
 end
 
+-- One that a stop of the row opens with a thing we carry (`with`): not by hand.
+-- The server lets a hand open the Seal of Khaz'Mul, and Ironaya comes out as
+-- nobody we may strike: the Keystone's staff is what wakes her. (Degdan's five,
+-- 2026-12-27 06:17:14 to 06:21:01: Taunt, Sunder and blows refused, "bad target".)
+local function by_key(o)
+  for _, s in ipairs(here.stops) do if s.with and s.opens == o.entry then return s.name end end
+end
+
 function doors(obs)
   local d = memory.door
   if not d then
@@ -5149,6 +5169,7 @@ function doors(obs)
       -- by one on the way elsewhere gave up Fenrus, who stood this side of
       -- Arugal's Lair (dgh, 2026-12-23 14:57).
       elseif o.type == DOOR and o.ready and o.distance < 8 and math.cos(off) > 0.4 and beyond(obs, o, here.stops[memory.stop]) then
+        if by_key(o) then return past(obs, { guid = o.guid }, string.format("%s is opened by %s, not by hand", o.name or tostring(o.entry), by_key(o))) end
         d = { guid = o.guid, entry = o.entry, name = o.name or tostring(o.entry), tried = {}, x = obs.x, y = obs.y, z = obs.z,
               back = field.back(obs, 20) }
         memory.door = d
