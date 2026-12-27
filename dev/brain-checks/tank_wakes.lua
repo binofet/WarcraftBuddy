@@ -125,6 +125,20 @@ scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { await
 expect(on == nil, "two yards nearer than at the last look: waited for", on)
 scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { awaited = { fight = 9980, at = {}, was = { [LOCK] = "x" } } })
 expect(on == nil, "where it was, of another shape: no error", on)
+-- They came at us, no pull of ours, and run to us: let come (Ragdan, Razorfen Downs, 23:13:16).
+local function came(more) local m = { plan = false } for k, v in pairs(more or {}) do m[k] = v end return m end
+scene({ lock(40, { moving = true }) }, came())
+expect(on == nil and has("1 come to us, the first 40 yards off"), "they came at us and still run to us: let come, nobody by them", tostring(on) .. " | " .. table.concat(said, " | "))
+scene({ hand(), lock(40, { moving = true }) }, came())
+expect(on ~= nil, "one of them at our side: fought", on)
+scene({ lock(40, { moving = true, target = HEALER, x = -7, distance = 7.5 }) }, came())
+expect(on == LOCK, "it strikes the healer: gone to", on)
+scene({ lock(40) }, came({ awaited = { fight = 9980, at = { [LOCK] = 9998 }, was = { [LOCK] = { 40, 0, 40 } }, near = { [LOCK] = 9998 } } }))
+expect(on == LOCK, "it stands off for two seconds: gone to", on)
+scene({ lock(42, { moving = true }) }, came({ awaited = { fight = 9980, at = { [LOCK] = 9999 }, was = { [LOCK] = { 40, 0, 40 } }, near = { [LOCK] = 9998 } } }))
+expect(on == LOCK, "it moves, and no nearer for two seconds: gone to", on)
+scene({ lock(38, { moving = true }) }, came({ awaited = { fight = 9980, at = { [LOCK] = 9999 }, was = { [LOCK] = { 40, 0, 40 } }, near = { [LOCK] = "x" } } }))
+expect(on == nil, "nearer than at the last look: let come", on)
 -- The way back has no loops: rested and to and fro on one spot, 25 yards back is 25 yards off.
 do
   local field = include("field")
