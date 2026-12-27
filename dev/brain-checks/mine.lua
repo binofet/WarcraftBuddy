@@ -15,8 +15,8 @@ local function begin(o)
         w.x, w.y = w.x + (p.x - w.x) / d * n, w.y + (p.y - w.y) / d * n
         return "going"
       end },
-    quest = { deadly = function() return false end }, company = { on = function() return o.company or false end },
-    errands = { repair_estimate = function() return 500 end },
+    quest = { deadly = function() return false end, keep = function() return {} end }, company = { on = function() return o.company or false end },
+    errands = { repair_estimate = function() return 500 end, junk = function(_, i) return i.entry == 2318 and not w.no_junk end },
     artisan_work = { in_form = function() if w.cat then w.cat = w.cat > 1 and w.cat - 1 or nil return true end return false end },
     supply = { collect = function() w.collects = (w.collects or 0) + 1 return false end },
     market = { news = function() end, stand = function(_, s) w.stand = s return false end },
@@ -166,7 +166,10 @@ do
   run(400)
 end
 run(8, function(o) o.free_slots = 2 end)
-expect(not memory.trades.keep[2770], "full bags: the vendor gets it after all", "")
+expect(memory.trades.keep[2770], "full bags: other things go to the vendor first", "")
+w.no_junk = true
+run(8, function(o) o.free_slots = 2 end)
+expect(not memory.trades.keep[2770], "full bags and nothing else he would take: the vendor gets it after all", "")
 memory.mine = { mined = 3 }
 run(20)
 expect(errors == 0, "a store from before: no error", errors)
