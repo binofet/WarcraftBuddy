@@ -59,15 +59,23 @@ local INNKEEPER, REPAIRS = 0x10000, 0x1000
 M.honor = { walk = walk, flying = travel.flying,
   -- Whether the seller is in the part we live in anyway: of all inns that would have us the one
   -- nearest to it is the one nearest to us. Or a flight we can pay leads there. No walk over a
-  -- continent for a pair of boots (Thrall and Rexxar, 26 Dec).
+  -- continent for a pair of boots (Thrall and Rexxar, 26 Dec). The Deeprun tunnel counts where its
+  -- near door is such a place itself: it leads from all the north, and Calgor went 82 minutes on
+  -- foot from Arathi to it (26 Dec).
   near = function(obs, place)
     local inns = wb.services and wb.services(INNKEEPER, 0, 64) or {}      -- the nearest to us first
-    local best, bd
-    for _, inn in ipairs(inns) do
-      local at = (inn.x - place.x) ^ 2 + (inn.y - place.y) ^ 2
-      if not bd or at < bd then best, bd = inn, at end
+    local function reached(to)
+      local best, bd
+      for _, inn in ipairs(inns) do
+        local at = (inn.x - to.x) ^ 2 + (inn.y - to.y) ^ 2
+        if not bd or at < bd then best, bd = inn, at end
+      end
+      return best ~= nil and best.entry == inns[1].entry or travel.by_air(obs, to)
     end
-    return best ~= nil and best.entry == inns[1].entry or travel.flies(obs, place)
+    if reached(place) then return true end
+    local into = travel.by_tunnel(obs, place)
+    local door = into and travel.tunnel_ends[into].door
+    return door ~= nil and reached({ map = place.map, x = door.x, y = door.y, z = door.z }) and not travel.hot(obs, place.map, place.x, place.y)
   end,
   free = function(obs)
     return include("trades").free(obs) and not (memory.mount and memory.mount.trip) and not (memory.quest and memory.quest.trip)

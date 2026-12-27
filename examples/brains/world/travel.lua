@@ -1465,6 +1465,7 @@ end
 -- Would travel.to bring us there otherwise than over the ground between: by a
 -- flight worth it from where we stand, or by the Deeprun tunnel (below), to a
 -- place that is itself not over us. The way on foot then says nothing of it.
+M.by_air = by_air        -- the flight alone
 function M.flies(obs, place)
   if by_air(obs, place) then return true end
   return M.by_tunnel(obs, place) ~= nil and not M.hot(obs, obs.map, place.x, place.y)
