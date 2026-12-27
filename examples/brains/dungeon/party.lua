@@ -3093,7 +3093,6 @@ local function potion_answer(obs)
   if type(memory.mana_pot) ~= "table" then memory.mana_pot = nil end
   local p = memory.mana_pot
   if not p then return end
-  if not obs.in_combat then p.held = nil end
   if not p.sent then return end
   for _, press in ipairs(obs.presses) do
     if press.spell == p.sent and press.id ~= p.before and (press.stage == "launched" or press.stage == "failed") then
@@ -8844,6 +8843,11 @@ function decide(obs)
   if not party then return end
   include("pieces").sides(obs, here)
   swim_end(obs)
+  -- A mana potion refused as not ready is held for one fight, and the fight is over.
+  -- Here, for potion_answer is asked in fights alone. (Oulmir, 2026-12-27: refused
+  -- at 06:30:04, then dry in fight after fight until 07:12, four Greater Mana
+  -- Potions in the bags and none pressed.)
+  if not obs.in_combat and type(memory.mana_pot) == "table" then memory.mana_pot.held = nil end
   hello(obs)
   -- A hunter of ours with no way to a pet (Tame Beast and the rest come from
   -- the level 10 quests, sold by no trainer: the Horde 17s' hunter, level 19,

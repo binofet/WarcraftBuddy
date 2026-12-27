@@ -128,4 +128,30 @@ expect(bought == 1, "below a run's worth: water bought", bought)
 -- 8. No potions wanted (not the healer, nothing to train): up to twice a run, as before.
 camp, o = at_seller(4800, 45, false)
 expect(bought == 1, "no potions wanted: water up to twice a run, as before", bought)
+-- Refused as not ready: held for that fight and no longer (Oulmir, 2026-12-27 06:30:04 to 07:12:48).
+do
+  local bag = { { entry = 3827, count = 4, use_spell = 2023, required_level = 22, guid = "POT" } }
+  healer(20000, bag)
+  local presses = {}
+  wb.use_item = function(g)
+    used[#used + 1] = g
+    table.insert(presses, 1, { id = #used, spell = 2023, stage = "failed", reason = 67, age = 0 })
+  end
+  local function run(from, to, fights)
+    for t = from, to do
+      local foe = { guid = "FOE", target = "0000000000000401", hostile = true, health = 900, max_health = 900, unit_flags = 0x80000, x = 2, y = 0, z = 0, distance = 2,
+                    bearing = 0, targeting_me = true, moving = false, dead = false, level = 25, entry = 99, name = "Beast" }
+      local o = obs_of(t, "0000000000000401", 5, { power = 20, power_type = 0, items = bag, presses = presses, in_combat = fights, units = fights and { foe } or {} })
+      memory.now = o.time
+      decide(o)
+    end
+  end
+  run(60000, 60120, true)
+  expect(#used == 1 and has("not again this fight"), "refused as not ready: asked once in that fight", #used .. " " .. table.concat(said, " | "))
+  run(60121, 60140, false)
+  run(60141, 60260, true)
+  expect(#used == 2, "the next fight: asked again", #used)
+  memory.mana_pot = 7
+  expect(pcall(run, 60261, 60262, false), "memory.mana_pot of another shape: no error", "")
+end
 if bad > 0 then error("failed: " .. bad) end
