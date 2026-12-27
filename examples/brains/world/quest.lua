@@ -2686,6 +2686,7 @@ local OFFER_NEAR, OFFER_LOST = 500, 1000     -- set out within the one, given up
 -- stood under them at 11:12 on 25 Dec, going for the one and the other in turn,
 -- and "cannot reach Ebru" was in the newcomers' logs 3,336 times.
 local OFFER_REST = { 2400, 14400, 57600 }
+M.OFFER_NEAR, M.OFFER_REST, M.LOG_FULL = OFFER_NEAR, OFFER_REST, LOG_FULL       -- for quest_places.lua
 local function offer_vain(obs, q, entry)
   q.offer_vain = q.offer_vain or {}
   local v = q.offer_vain[entry]
@@ -2804,6 +2805,9 @@ function M.survey(obs, go, town, limit)
   if #obs.quests >= 8 then return false end
   return offered(obs, go) or M.explore(obs, go, town, limit, true)
 end
+
+-- Come to a place for its quests (quest_places.lua): to each giver known there who has not been asked.
+function M.look_round(obs, go) return talk(obs) or offered(obs, go) end
 
 -- A finished quest whose taker is near goes before errands: what it pays often
 -- pays the repair. Once begun it is seen through; one refused there is no hurry.
