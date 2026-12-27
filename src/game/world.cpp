@@ -66,8 +66,8 @@ float Entity::f32(uint16_t index) const {
 namespace {
 
 // A flight's points are joined by a Catmull-Rom curve, on the server and in the game client alike, and each piece of
-// it takes as long as it measures. On straight lines the place is wrong by 7 yards half the time, and by up to 25
-// (a flight of 166 points, 27 Dec 2026). The server's first point is followed by itself a yard behind, its last by
+// it takes as long as it measures. On straight lines the place was wrong by 6 to 18 yards half the time, and by up to
+// 65 (ten flights, 27 Dec 2026). The server's first point is followed by itself a yard behind, its last by
 // itself, and it measures a piece as three straight ones: with that the speed comes out as a taxi's 32.00 yards a second.
 Vec3 on_curve(const std::vector<Vec3>& path, size_t piece, float t) {
   const Vec3 &b = path[piece], &c = path[piece + 1];
