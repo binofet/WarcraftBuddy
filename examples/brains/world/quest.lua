@@ -2864,6 +2864,17 @@ function M.fresh(obs)
   q.been, q.crowds, q.graze, q.graze_off, q.no_way = {}, {}, nil, nil, nil
 end
 
+-- How far a hunting ground is by the way. The straight line until a way there, or to one beside it, is known: then by that
+-- way, and on from there. Beside: nearer to that one than we were to it, for it lies behind the same mountain.
+local function by_the_way(obs, ways, p)
+  local far = apart(p, obs)
+  for _, w in ipairs(ways) do
+    local on = apart(p, w)
+    if on < w.line then far = math.max(far, w.way + on + math.sqrt((w.fx - obs.x) ^ 2 + (w.fy - obs.y) ^ 2)) end
+  end
+  return far
+end
+
 -- No quest to work on just now: to where creatures of about our level live, of
 -- all those we have seen, the nearest place first. With `easy`, to weaker ones.
 function M.graze(obs, go, easy)
@@ -2875,13 +2886,24 @@ function M.graze(obs, go, easy)
   if easy then low, high = obs.level - 4, obs.level - 2 end
   -- "deep": down to one above the grey line (level - 5 - level/10 is grey).
   if easy == "deep" then low, high = obs.level - 4 - math.floor(obs.level / 10), obs.level - 2 end
+  -- The nearest by the way there, not by the line. Its length is known once we walk (move_remaining): is another then
+  -- nearer, to that one, else on to this. A way over 2.5 times the line and 150 yards more was a refusal (21 Dec, no
+  -- source), and the ground closed for four minutes: the residents turned from one to the next every 1.7 seconds,
+  -- 8,742 times from noon to 20:10 on 26 Dec, and of 6,545 grounds over 800 yd off came to 465 (Tirion's count).
+  local ways = type(q.graze_ways) == "table" and q.graze_ways.map == obs.map and q.graze_ways.easy == (easy or false) and q.graze_ways or { map = obs.map, easy = easy or false }
+  local held = goal
+  if goal and not goal.way and obs.moving and obs.tick - goal.since >= 6 and (obs.move_remaining or 0) > 0 then
+    goal.way = obs.move_remaining
+    ways[#ways + 1] = { key = goal.key, x = goal.x, y = goal.y, fx = obs.x, fy = obs.y, line = apart(goal, obs), way = goal.way }
+    q.graze_ways, goal = ways, nil
+  end
   if not goal then
     local least
     for entry, spots in pairs(q.spots) do
       if spots.level and spots.level <= high and spots.level >= low then
         for _, p in ipairs(wb.spawns and wb.spawns(entry, 24) or {}) do
           local key = "g" .. math.floor(p.x / 40) .. ":" .. math.floor(p.y / 40)
-          local far = apart(p, obs) + (obs.level - spots.level) * 60      -- Those of our level give the most.
+          local far = by_the_way(obs, ways, p) + (obs.level - spots.level) * 60      -- Those of our level give the most.
           if (not least or far < least) and not (q.been and q.been[key] and obs.tick < q.been[key]) and
              not deadly(obs, p) and not crowded(obs, p) then
             far = far + put_last(obs, p.x, p.y, LAST_GROUND)
@@ -2892,7 +2914,10 @@ function M.graze(obs, go, easy)
         end
       end
     end
+    if held and held.way and (not goal or goal.key == held.key) then goal = held end
     if not goal then return false end
+    -- Come back to one whose way we know: that is the nearest.
+    for _, w in ipairs(ways) do if w.key == goal.key then goal.way, q.graze_ways = w.way, nil end end
   end
   if q.graze ~= goal then wb.log(string.format("%s at %.0f %.0f", easy and "earning on weaker creatures" or "no quest to do: creatures of our level", goal.x, goal.y)) end
   q.graze, q.been = goal, q.been or {}
@@ -2904,22 +2929,19 @@ function M.graze(obs, go, easy)
     table.insert(q.crowds, them)
   end
   local state = them and "crowd" or go(obs, goal, 25)
-  if state == "going" and obs.moving and obs.tick - goal.since >= 6 and obs.move_remaining > 2.5 * apart(goal, obs) + 150 then
-    state = "far"
-  end
   -- "Going" without a step for two seconds: there is no getting there from here.
   goal.still = state == "going" and not obs.moving and not include("lifts").waits(obs) and (goal.still or 0) + 1 or 0
   if goal.still > 8 then state = "far" end
   -- Five minutes, and more for one far off: 1,200 ticks are 2,000 yd on foot.
   -- Dunmir (29), none of its level nearer than that, turned from one ground to
   -- the next every five minutes and reached none: no experience in an hour (26
-  -- Dec). Its straight distance when chosen, at 7 yd a second, and as much again
+  -- Dec). The way there, or the line until it is known, at 7 yd a second, and as much again
   -- for bends, lifts and fights on the way.
   local time = 1200
-  if goal.fx and goal.fy then time = time + math.sqrt((goal.x - goal.fx) ^ 2 + (goal.y - goal.fy) ^ 2) * 8 / 7 end
+  if goal.fx and goal.fy then time = time + math.max(goal.way or 0, math.sqrt((goal.x - goal.fx) ^ 2 + (goal.y - goal.fy) ^ 2)) * 8 / 7 end
   if state == "going" and obs.tick - goal.since < time then return true end
   if state == "crowd" or state == "far" then wb.stop() end
-  q.been[goal.key], q.graze = obs.tick + 960, nil
+  q.been[goal.key], q.graze, q.graze_ways = obs.tick + 960, nil, nil
   -- Refused at once, again and again: no way to any of them from here. Two minutes without.
   -- Refused too: given up where it was chosen, however long the asking took.
   -- With three ways round tried first it takes two seconds, and Barmir, in

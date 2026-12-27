@@ -137,7 +137,24 @@ function M.loot(obs)
         end
         try.seen = obs.tick
         if not obs.moving then
-          if obs.tick - try.since > 24 or not wb.approach(unit.guid, 2) then memory.looted[unit.guid] = obs.tick end
+          -- One refusal is not yet no way, for a boss: asked again until the
+          -- six seconds are over, and the reason kept for the log
+          -- (boss_body.lua). (The Stockade, 2026-12-26 18:58 to 19:14: four
+          -- of the newcomers, up to 12 yards from Targorr's body and places
+          -- free, left it "tried once" and came out without his head.)
+          local ok, why
+          local no = try.no
+          if obs.tick - try.since <= 24 then
+            ok, why = wb.approach(unit.guid, 2)
+            try.no = not ok and tostring(why or "refused") or nil
+          end
+          if not ok and (obs.tick - try.since > 24 or not M.boss(unit)) then
+            memory.looted[unit.guid] = obs.tick
+            if M.boss(unit) then
+              if type(memory.loot_no) ~= "table" then memory.loot_no = {} end
+              memory.loot_no[unit.guid] = no or "no step in six seconds"
+            end
+          end
         end
       elseif obs.moving then
         wb.stop()
@@ -452,6 +469,9 @@ local WORN = { [1] = { 0 }, [2] = { 1 }, [3] = { 2 }, [5] = { 4 }, [20] = { 4 },
   [17] = { 15 }, [14] = { 16 }, [23] = { 16 }, [15] = { 17 }, [26] = { 17 } }
 function M.dress(obs)
   if M.keep_all then return false end
+  -- Undressed on purpose, or dressing by its own list (enemy_ground.lua).
+  local bare = memory.enemy_ground
+  if type(bare) == "table" and bare.stage ~= "dressed" then return false end
   if obs.in_combat or obs.tick % 8 ~= 0 then return false end
   local on = {}
   for _, item in ipairs(holdings(obs)) do if item.worn then on[item.slot] = item end end
@@ -703,6 +723,10 @@ local DRINKS = { { 45, 8766 }, { 35, 1645 }, { 25, 1708 }, { 15, 1205 }, { 5, 11
 -- went to the smith alone; the hunter stood at the Ramparts' door with an
 -- empty quiver). The best the level may use is looked for first.
 local ARROWS = { { 65, 28056 }, { 55, 28053 }, { 40, 11285 }, { 25, 3030 }, { 10, 2515 }, { 1, 2512 } }
+-- Something to throw, best first by the level each asks for, each kept by
+-- dozens of weapon sellers (AzerothCore's published item_template and
+-- npc_vendor). Never used up: one is enough for life.
+local THROWN = { { 50, 29013 }, { 35, 25876 }, { 22, 25875 }, { 11, 25873 }, { 3, 25872 }, { 1, 25861 } }
 local SHOT = { { 65, 28061 }, { 55, 28060 }, { 40, 11284 }, { 25, 3033 }, { 10, 2519 }, { 1, 2516 } }
 
 -- The kind of ammunition the ranged weapon we wear takes, if any.
@@ -868,6 +892,19 @@ function M.short(obs, any_purse)
   -- in 105 minutes, before the last boss; Thrall: 3000). Asked below 2000.
   if sub and money > 300 and ammo_left(obs, sub) < 2000 then
     list[#list + 1] = { kind = "a", list = kinds, have = function(o) return ammo_left(o, sub) end, want = 3000 }
+  end
+  -- A warrior with nothing to throw or shoot: a throwing weapon, to pull with
+  -- (throw.lua). The dearest listed costs eight silver. Only where one is sold
+  -- within the round's reach of us, 600 yards: else a round for nothing.
+  if obs.class == 1 and not M.keep_all and money > 1000 then
+    local function has(o)
+      for _, item in ipairs(holdings(o)) do
+        local kind = item.inventory_type
+        if kind == 25 or item.worn and (kind == 15 or kind == 26) then return 1 end
+      end
+      return 0
+    end
+    if has(obs) == 0 and M.shop_for(obs, obs, 600, "w") then list[#list + 1] = { kind = "w", list = THROWN, have = has, want = 1 } end
   end
   -- Below M.potions, up to it; only with a purse that bears it (a potion
   -- costs a few silver). Below one was too late: Degmir set out for
@@ -1058,7 +1095,7 @@ function M.train(obs)
               left > 0)
 end
 
--- Letters for what we are short of ("d" water, "a" ammunition, "p" mana potions,
+-- Letters for what we are short of ("d" water, "a" ammunition, "p" mana potions, "w" something to throw,
 -- "t" training), "-" for nothing.
 function M.short_kinds(obs)
   local s = ""
@@ -1093,7 +1130,7 @@ function M.well(obs, place, yards, kind)
   return seller_of(obs, list, place, yards)
 end
 function M.shop_for(obs, place, yards, kind)   -- for the leader, whose own weapon says nothing
-  return seller_of(obs, kind == "a" and (ARROWS) or DRINKS, place, yards)
+  return seller_of(obs, kind == "a" and (ARROWS) or kind == "w" and THROWN or DRINKS, place, yards)
 end
 function M.shop_for_shot(obs, place, yards) return seller_of(obs, SHOT, place, yards) end
 function M.shop_for_potions(obs, place, yards) return seller_of(obs, MANA_POTIONS, place, yards) end

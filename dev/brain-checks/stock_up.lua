@@ -213,7 +213,10 @@ do
   wb.posters = function(b) return b == "wishes" and { "A", "B", "C", "D", "E" } or {} end
   wb.posted = function(_, n) return notes[n] end
   local got = sup.wished(obs(), { [6149] = true, [3827] = true })
-  expect(got[6149] == 9 and got[3827] == nil, "its own side's, not too old, each for the best it can make", got[6149])
+  expect(got[6149] == 9 and got[3827] == 4, "its own side's, not too old, each for every rank it can make", got[6149])
+  board = {} world({ level = 40 }) posts()
+  run(100)
+  expect(board.wishes and #board.wishes.ranks == 3, "only ranks it would order: three below level 55", board.wishes and #board.wishes.ranks)
 end
 
 if bad > 0 then error(bad .. " wrong") end

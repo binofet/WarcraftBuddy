@@ -181,6 +181,12 @@ def main():
     del part['ee']['without']; kill['seen'][0].update(group='raid', leader='Aa')
     assert got([five('Aa', '5', ['A', 'B', 'D', 'E'])], kill) == [('mastered', None, 1900, 900, 1)] and got([five('Aa', '10', ['A', 'B', 'C', 'D', 'E'])]) == []
     assert got([five('Bb', '5', ['A', 'B', 'D', 'E'])], kill) == [('in progress', 'all but C', None, None, 0)]
+    # the newcomers' own fives count too, by their leader's name, whichever way their side is told; a run with a death does not
+    born = lambda g, who, t0, secs, deaths=0: dict(run(g, 'Alpha', t0, secs, ['One', 'Two'], deaths=deaths), leader=who)
+    assert [statsd.side_of(g) for g in ('born-horde', 'born-alliance', 'dg4h', 'dga')] == ['horde', 'alliance', 'horde', 'alliance']
+    new = statsd.mastery([born('born-alliance', 'Aa', 1000, 900), born('born', 'Bb', 1100, 700), born('born-horde', 'Cc', 500, 100, deaths=1)], inst, {})[0]
+    assert (new['status'], new['by'], new['mastered_at'], new['best_by'], new['best_s'], new['clean'], new['runs']) == \
+        ('mastered', "Newcomers, Bb's five", 1800, "Newcomers, Bb's five", 700, 2, 3), new
     # the live feed: only a run that missed nobody is a clear
     said = lambda r, row, hand={}: statsd.finished(r, row, hand)
     assert said(five('Aa', '5', ['A', 'B', 'D', 'E']), part['ee']) == ('ended', 'finished Zeta: 4 of 5 bosses, 0 deaths')

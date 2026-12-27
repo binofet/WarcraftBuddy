@@ -61,4 +61,11 @@ o = push(1002, 24)
 guard = false
 for _, u in ipairs(o.units) do if u.entry == 14772 then guard = true end end
 expect(guard, "a guard fighting one of ours is put in", guard)
+-- The one whose death ends the match (class.lua, memory.decider): the general, and only while he is fought.
+push(1003, 24)
+expect(memory.decider == GENERAL.guid, "the general is fought: his guid", memory.decider)
+GENERAL.x, GENERAL.distance = -1300, 80 push(1004, 24)
+expect(memory.decider == nil, "the general not being fought: none", memory.decider)
+GENERAL.x, GENERAL.distance = -1372, 18 push(1005, 24)
+expect(memory.decider == GENERAL.guid, "fought again: his guid", memory.decider)
 if bad > 0 then error("failed: " .. bad) end

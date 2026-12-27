@@ -1,0 +1,242 @@
+-- Over the sea to hand quests in. At 20:40 on 26 Dec every fifth newcomer (300, holding 2,751 quests) held 480 finished
+-- ones whose taker stands on another map only: paid work that brought nothing, and a place in the log each.
+--
+--   local sea = include("over_sea")
+--   sea.note(obs, xp)            -- every tick; xp: all ever gained (memory.stats.xp). Keeps the last hour of it.
+--   sea.choose(obs, side)        -- a route (ride.lua) worth taking for them, or nil. Looked for once a minute.
+--   sea.landed(obs, route, town) -- off any ride: which of ours are handed in before the walk to that town
+--   sea.step(obs, walk)          -- true while on the way to one of them, or home again
+--   sea.on()                     -- over there for them now: called to nothing else
+--
+-- One goes when the trip, there and back, brings more experience for the time than the last hour did. Whoever is over
+-- there for another reason hands in what does so for the way round it costs. Home stays where it is on such a trip: the
+-- hearthstone is the way back, once it is ready; till then we live over there.
+-- Not counted: dying on the way (no figures by ground and level yet), so a trip is worth a little less than reckoned.
+local M = {}
+local quest = include("quest")
+local travel = include("travel")
+
+M.sides = M.sides or { horde = true, alliance = true }
+local HOUR = 14400
+-- Yards of the straight line a second, fights, rests and bends in it: the middle one of 1,128 journeys of newcomers to
+-- quest places over 1,000 yd off that arrived and flew nowhere (26 Dec; quartiles 3.35 and 6.64).
+local PACE = 4.78
+-- Seconds from coming to the pier to stepping off over there: the middle one of 2,343 rides (all logs to 26 Dec;
+-- quartiles 123 and 239).
+local RIDE = 181
+local MAPS = { 0, 1, 530 }
+
+local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+local function store()
+  if type(memory.over_sea) ~= "table" then memory.over_sea = {} end
+  return memory.over_sea
+end
+
+function M.note(obs, xp)
+  local s = store()
+  local h = s.hour
+  if type(h) ~= "table" or #h % 2 == 1 or #h > 0 and (type(h[#h - 1]) ~= "number" or type(h[#h]) ~= "number" or obs.tick < h[#h - 1] or xp < h[#h]) then h = {} s.hour = h end
+  if #h > 0 and obs.tick - h[#h - 1] < 240 then return end
+  h[#h + 1], h[#h + 2] = obs.tick, xp
+  while #h > 2 and obs.tick - h[3] >= HOUR do table.remove(h, 1) table.remove(h, 1) end
+end
+-- Experience a second over the last hour; nil while we have no whole hour.
+local function own(obs)
+  local h = store().hour
+  if type(h) ~= "table" or #h < 4 or obs.tick - h[1] < HOUR then return nil end
+  return (h[#h] - h[2]) / ((h[#h - 1] - h[1]) / 4)
+end
+M.own = own
+
+local lists = {}
+local function takers(side, map)
+  local key = side .. "_" .. map
+  if lists[key] == nil then
+    local list = {}
+    for id, x, y, z, level, xp in string.gmatch(include("quest_takers/" .. key), "(%d+) (%-?%d+) (%-?%d+) (%-?%d+) (%d+) (%d+)") do
+      list[tonumber(id)] = { id = tonumber(id), map = map, x = tonumber(x), y = tonumber(y), z = tonumber(z), level = tonumber(level), xp = tonumber(xp) }
+    end
+    lists[key] = list
+  end
+  return lists[key]
+end
+
+-- What a quest brings at our level: whole to five over it, a fifth less for each level more, a tenth at the least (the game's rule).
+local function brings(t, level) return t.xp * math.max(1, math.min(10, 2 * (t.level - level) + 20)) / 10 end
+
+local function safe(obs, side, t)
+  if travel.enemy_town(side, t.map, t.x, t.y) then return false end
+  local top = wb.ground_levels and select(2, wb.ground_levels(t.map, t.x, t.y, side))
+  return not (top and top > obs.level + 4)                      -- as class_trip.lua
+end
+
+local function finished(obs, side, map)
+  local list = {}
+  for _, q in ipairs(obs.quests) do
+    if q.complete and not q.failed then
+      local t = takers(side, map)[q.id]
+      if t and safe(obs, side, t) then list[#list + 1] = t end
+    end
+  end
+  return list
+end
+
+-- From one to the next nearest, from a dock and at last back to it: the yards and the experience.
+local function round(from, list, level)
+  local left, at, way, xp = {}, from, 0, 0
+  for i, t in ipairs(list) do left[i] = t end
+  while #left > 0 do
+    local n = 1
+    for i = 2, #left do if apart(left[i], at) < apart(left[n], at) then n = i end end
+    local t = table.remove(left, n)
+    way, xp, at = way + apart(t, at), xp + brings(t, level), t
+  end
+  return way + apart(at, from), xp
+end
+
+-- Those of them worth the most for the time: one far off is left out where the trip is worth more without it.
+local function pick(obs, route, list)
+  local there = 2 * (apart(obs, route.from) / PACE + RIDE)
+  local function worth(l)
+    local way, xp = round(route.to, l, obs.level)
+    return xp / (there + way / PACE), xp, there + way / PACE
+  end
+  local most, xp, time = worth(list)
+  while #list > 1 do
+    local better
+    for i = 1, #list do
+      local l = {}
+      for k, t in ipairs(list) do if k ~= i then l[#l + 1] = t end end
+      local w, x, s = worth(l)
+      if w > most then better, most, xp, time = l, w, x, s end
+    end
+    if not better then break end
+    list = better
+  end
+  return list, most, xp, time
+end
+
+-- Nobody is carried off from what it is in the middle of (the Alliance lead's list, 26 Dec).
+local function free(obs)
+  local function of(name, ...)
+    local t = memory[name]
+    for _, k in ipairs({ ... }) do t = type(t) == "table" and t[k] or nil end
+    return t
+  end
+  if #(obs.party or {}) > 0 or include("company").on() or include("abroad").on() then return false end
+  if of("quest", "trip") or of("mount", "trip") or of("errands", "far") or of("errands", "job", "trip") or of("trades", "job", "far") then return false end
+  if of("travel", "sail") or of("travel", "tunnel") or of("jump", "ride") or travel.island(obs) or travel.homing(obs) then return false end
+  if of("errands", "broken") or of("errands", "ragged") then return false end       -- the mender first
+  return not (of("life", "landed") or of("life", "leave") or of("life", "leaving") or of("life", "settling"))
+end
+
+local function town_there(obs, side, dock, ride)
+  for _, hub in ipairs(side.hubs or {}) do
+    if hub.map == dock.map and obs.level >= hub.from and obs.level <= hub.to and not ride.other_land(dock, hub) then return true end
+  end
+  return false
+end
+
+function M.choose(obs, side)
+  local s, us = store(), travel.side(obs)
+  if not M.sides[us] or side.towns or obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 or type(s.at) == "number" and obs.tick >= s.at and obs.tick - s.at < 240 then return nil end
+  s.at = obs.tick
+  local rate = own(obs)
+  if not rate then return nil end
+  local held = false
+  for _, q in ipairs(obs.quests) do held = held or q.complete and not q.failed and not takers(us, obs.map)[q.id] end
+  if not held then return nil end
+  if not free(obs) then return nil end
+  local ride = include("ride")
+  local best, most = nil, rate
+  for _, map in ipairs(MAPS) do
+    if map ~= obs.map then
+      local by = {}
+      for _, t in ipairs(finished(obs, us, map)) do
+        -- One we found no way to over there (the ground is judged once we stand on it): not before the next level.
+        local no = type(s.no_way) == "table" and s.no_way[t.id]
+        local route = not (no and obs.level <= no) and not takers(us, obs.map)[t.id] and ride.route(obs, t)
+        if route then
+          by[route.name] = by[route.name] or { route = route, list = {} }
+          table.insert(by[route.name].list, t)
+        end
+      end
+      for _, b in pairs(by) do
+        if town_there(obs, side, b.route.to, ride) then
+          local list, worth, xp, time = pick(obs, b.route, b.list)
+          if worth > most then best, most = { route = b.route, list = list, xp = xp, time = time }, worth end
+        end
+      end
+    end
+  end
+  if not best then return nil end
+  wb.log(string.format("over the sea to hand in %d quests: %.0f experience in %.0f minutes there and back, %.0f an hour against our %.0f",
+                       #best.list, best.xp, best.time / 60, most * 3600, rate * 3600))
+  best.route.hand_in = best.list
+  return best.route
+end
+
+function M.landed(obs, route, town)
+  local s, us = store(), travel.side(obs)
+  s.list = nil
+  if not M.sides[us] then return end
+  local list, has, rate = {}, {}, own(obs)
+  for _, t in ipairs(type(route.hand_in) == "table" and route.hand_in or {}) do list[#list + 1], has[t.id] = t, true end
+  if rate and town and (obs.map == 0 or obs.map == 1 or obs.map == 530) then
+    for _, t in ipairs(finished(obs, us, obs.map)) do
+      local more = (apart(obs, t) + apart(t, town) - apart(obs, town)) / PACE
+      if not has[t.id] and brings(t, obs.level) > more * rate then list[#list + 1] = t end
+    end
+  end
+  s.back = type(route.hand_in) == "table" or nil
+  if #list == 0 then return end
+  s.list, s.deaths = list, memory.stats and memory.stats.deaths or 0
+  wb.log(string.format("off the ride: %d finished quests to hand in first", #list))
+end
+
+function M.on() return type(memory.over_sea) == "table" and type(memory.over_sea.list) == "table" end
+
+-- All handed in: home by the stone, tried once a minute until it is ready. By another way home, or bound over here: done.
+local function back(obs, s)
+  if not s.back then return false end
+  local map = wb.home and wb.home()
+  if not map or map == obs.map or #(obs.party or {}) > 0 or include("company").on() then s.back = nil return false end
+  if type(s.back) == "number" and obs.tick >= s.back and obs.tick - s.back < 240 then return false end
+  s.back = obs.tick
+  return travel.home(obs, "handed in over the sea")
+end
+
+function M.step(obs, walk)
+  local s = store()
+  local list = s.list
+  if type(list) ~= "table" then return back(obs, s) end
+  local log = {}
+  for _, q in ipairs(obs.quests) do log[q.id] = q.complete and not q.failed end
+  for i = #list, 1, -1 do
+    local t = list[i]
+    if type(t) ~= "table" or not log[t.id] or t.map ~= obs.map or not (t.x and t.y) then table.remove(list, i) end
+  end
+  if #list == 0 then s.list = nil return back(obs, s) end
+  local n = 1
+  for i = 2, #list do if apart(list[i], obs) < apart(list[n], obs) then n = i end end
+  local t = list[n]
+  local function without(why)
+    table.remove(list, n)
+    wb.log(string.format("quest %d not handed in over here: %s", t.id, why))
+    return #list > 0
+  end
+  local deaths = memory.stats and memory.stats.deaths or 0
+  if deaths > (s.deaths or deaths) then s.deaths = deaths return without("killed on the way") end
+  if quest.deliver(obs, walk) then return true end
+  local how = walk(obs, t, 5)
+  if how == "going" then return true end
+  if how ~= "there" then
+    s.no_way = type(s.no_way) == "table" and s.no_way or {}
+    s.no_way[t.id] = obs.level
+    return without("no way there")
+  end
+  if obs.tick % 8 == 0 then return without("not taken") end     -- (deliver looks every eighth tick)
+  return true
+end
+
+return M

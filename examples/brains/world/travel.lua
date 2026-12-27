@@ -1207,7 +1207,9 @@ local function lift(obs, a, go)
   local far = to and flat(obs.x, obs.y, to.x, to.y) or 0
   a.up = { since = obs.tick, at = obs.tick, x = obs.x, y = obs.y, to = go.to }
   a.go, a.plan = nil, nil
-  wb.log(string.format("flight: to %s, %.0f yd, %d copper", tostring(to and to.name), far, go.fare or 0))
+  -- What it is for, and who asked: 386 of the residents' 1,293 flights of an afternoon (26 Dec, about 14:00 to
+  -- 18:32) took off again within three seconds of landing, and no line told why.
+  wb.log(string.format("flight: to %s, %.0f yd, %d copper", tostring(to and to.name), far, go.fare or 0) .. (type(go.bound) == "string" and go.bound or ""))
 end
 
 -- A client that has wb.flying() (the server's own flag on us, from take-off
@@ -1426,6 +1428,7 @@ local function plan(obs, a, place)
     local fare = type(a.fares) == "table" and a.fares[tostring(from) .. ">" .. tostring(to)]
     p.saved = left - from_d - to_d
     if type(fare) ~= "number" or (fare <= p.saved * FLY_COPPER and fare * FLY_PURSE <= (obs.money or 0)) then
+      p.land = { x = t.x, y = t.y }
       p.from, p.to, p.node = from, to, { map = f.map, x = f.x, y = f.y, z = f.z, name = f.name }
       return p
     end
@@ -1459,13 +1462,13 @@ local function by_air(obs, place)
   local a = air(state())
   if rests(obs, a.grounded) then return false end
   local p = plan(obs, a, place)
-  return p.from ~= nil and p.to ~= nil and (type(p.node) == "table" or a.known[p.from] ~= nil)
+  return p.from ~= nil and p.to ~= nil and (type(p.node) == "table" or a.known[p.from] ~= nil), p.land
 end
 
 -- Would travel.to bring us there otherwise than over the ground between: by a
 -- flight worth it from where we stand, or by the Deeprun tunnel (below), to a
 -- place that is itself not over us. The way on foot then says nothing of it.
-M.by_air = by_air        -- the flight alone
+M.by_air = by_air        -- the flight alone; second, where it sets down
 function M.flies(obs, place)
   if by_air(obs, place) then return true end
   return M.by_tunnel(obs, place) ~= nil and not M.hot(obs, obs.map, place.x, place.y)
@@ -1596,7 +1599,8 @@ local function flight(obs, place)
     if e and e.stage == "sent" and e.age < 6 then return "going" end
     a.board = nil
     wb.taxi(b.guid, b.to)
-    a.go = { guid = b.guid, to = b.to, at = obs.tick, before = e and e.id, fare = b.fare }
+    a.go = { guid = b.guid, to = b.to, at = obs.tick, before = e and e.id, fare = b.fare,
+             bound = string.format("; for %.0f %.0f, asked by (%s)", place.x, place.y, asker()) }
     return "going"
   end
 

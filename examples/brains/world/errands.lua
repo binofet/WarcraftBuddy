@@ -757,7 +757,7 @@ local function keep_training(obs, m)
   end
   local k = wb.kept() or {}
   k.errands = type(k.errands) == "table" and k.errands or {}
-  k.errands.training = { trip_failed = at(m.trip_failed), trip_quick = quick, trip_level = m.trip_level, cool = cool,
+  k.errands.training = { trip_failed = at(m.trip_failed), trip_quick = quick, trip_level = m.trip_level, trip_for = m.trip_for, cool = cool,
                          trained = m.trained, owed = m.owed, next_level = m.next_level, next_cost = m.next_cost,
                          ahead = m.ahead and ahead or nil }
   wb.keep(k)
@@ -783,6 +783,7 @@ read_training = function(obs, m)
   local function tick(time) return num(time) and math.floor(obs.tick + (time - obs.time) * 4) or nil end
   m.trip_reset = 1                      -- The once-only clearing in trip_due is not for kept marks.
   m.trip_failed, m.trip_level = tick(t.trip_failed), num(t.trip_level)
+  m.trip_for = type(t.trip_for) == "table" and t.trip_for or nil
   m.trip_quick = {}
   for _, time in ipairs(type(t.trip_quick) == "table" and t.trip_quick or {}) do m.trip_quick[#m.trip_quick + 1] = tick(time) end
   for _, c in ipairs(type(t.cool) == "table" and t.cool or {}) do
@@ -813,7 +814,7 @@ function M.see(obs)
   if type(job) == "table" and type(job.trip) == "table" and type(m.tick) == "number" and
      obs.tick >= m.tick and obs.tick - m.tick > TRIP_AWAY then
     wb.log(string.format("training trip ended: dropped (away %.0f min); it may set out again", (obs.tick - m.tick) / 240))
-    m.trip_level = job.trip.level
+    m.trip_level, m.trip_for = job.trip.level, job.trip.role
     m.job = nil
     keep_training(obs, m)
   end
@@ -845,7 +846,7 @@ function M.see(obs)
       -- by one of 24, would have waited for level 27 (Tirion, 26 Dec). life.lua's record of the fight, of the tick before.
       local trip, fight = m.job.trip, type(memory.life) == "table" and memory.life.fight
       if type(trip) == "table" and type(fight) == "table" and fight.players then
-        m.trip_level = trip.level
+        m.trip_level, m.trip_for = trip.level, trip.role
         wb.log("training trip ended: killed by a player on the way; another trainer may be tried")
         keep_training(obs, m)
       end
@@ -1296,7 +1297,7 @@ local ROLE_LEVEL = { ["Defensive Stance"] = 10, ["Taunt"] = 10, ["Berserker Stan
                      ["Resurrection"] = 10, ["Ancestral Spirit"] = 12, ["Revive"] = 12, ["Plate Mail"] = 40, ["Mail"] = 40 }
 -- The cheapest role lesson we lack and may learn at our level: its name and
 -- what the purse must hold for it (its price, and the floor kept back).
-lacking = function(obs, m)
+lacking = function(obs, m, paid_for)        -- paid_for: a table to be filled with every one the purse covers
   local best, need
   for name in pairs(ROLE[obs.class] or {}) do
     local at = ROLE_LEVEL[name] or 1
@@ -1306,6 +1307,7 @@ lacking = function(obs, m)
       local paid = type(m.prices) == "table" and type(m.prices[name]) == "number" and m.prices[name] or FIRST_PRICE[name] or
                    (name == "Mail" or name == "Plate Mail") and ARMOR_PRICE[obs.class] or at * at * 10
       local n = paid + (SHARED[name] and 0 or obs.level * obs.level)
+      if paid_for and obs.money >= n then paid_for[name] = true end
       if not need or n < need then best, need = name, n end
     end
   end
@@ -1360,7 +1362,14 @@ local function trip_due(obs, m)
     if not (m.trained and obs.level >= m.trained + 4 or not m.trained and obs.level >= 10) then return false end
     if obs.money < obs.level * obs.level * 10 then return false end
   end
-  if m.trip_level and obs.level < m.trip_level + 2 then return false end
+  -- One trip per two levels, and one of its own for a role lesson: a trip for other lessons says nothing of it.
+  -- Six who could pay for Plate Mail or Mail waited so, Calmir (50) with 11 gold (the residents, 26 Dec).
+  if m.trip_level and obs.level < m.trip_level + 2 then
+    local had, now, new = type(m.trip_for) == "table" and m.trip_for or {}, {}, false
+    lacking(obs, m, now)
+    for name in pairs(now) do new = new or not had[name] end
+    if not new then return false end
+  end
   if m.trip_failed and obs.tick >= m.trip_failed and obs.tick - m.trip_failed < TRIP_AGAIN then return false end
   local quick = 0
   for _, at in ipairs(type(m.trip_quick) == "table" and m.trip_quick or {}) do
@@ -1442,15 +1451,15 @@ local function finish(obs, job, rest_ticks)
     local mins = (obs.tick - t.at) / 240
     if job.learned_n and job.learned_n > 0 then
       wb.log(string.format("training trip ended: trained %d for %d c, %.0f min; walking back", job.learned_n, job.spent or 0, mins))
-    elseif t.why == "cannot get there" and obs.tick >= t.at and obs.tick - t.at < TRIP_QUICK then
+    elseif (t.why == "cannot get there" or not t.why) and obs.tick >= t.at and obs.tick - t.at < TRIP_QUICK then
       local q = {}
       for _, at in ipairs(type(m.trip_quick) == "table" and m.trip_quick or {}) do
         if type(at) == "number" and obs.tick >= at and obs.tick - at < TRIP_AGAIN then q[#q + 1] = at end
       end
       q[#q + 1] = obs.tick
-      m.trip_quick, m.trip_level = q, t.level
+      m.trip_quick, m.trip_level, m.trip_for = q, t.level, t.role
       m.cool[job.entry] = obs.tick + TRIP_AGAIN
-      wb.log(string.format("training trip ended: failed (%s), %.0f min; %s", t.why, mins,
+      wb.log(string.format("training trip ended: failed (%s), %.0f min; %s", t.why or "dropped on the way", mins,
                            #q >= TRIP_QUICKS and "no more trips for an hour" or "the next nearest, not this one for an hour"))
     else
       m.trip_failed = obs.tick
@@ -2057,7 +2066,9 @@ function M.step(obs, keep, reach)
     job = { entry = npc.entry, since = obs.tick, wanted = wanted, name = wb.creature_name(npc.entry) }
     m.job = job
     if trip then
-      job.trip, m.trip_level = { at = obs.tick, level = m.trip_level }, obs.level
+      job.trip = { at = obs.tick, level = m.trip_level, role = m.trip_for }
+      m.trip_level, m.trip_for = obs.level, {}
+      lacking(obs, m, m.trip_for)
       wb.log(string.format("training trip set out: %s, %.0f yd, level %d, money %d", job.name or npc.entry, trip, obs.level, obs.money))
     end
     wb.log("errand: " .. table.concat(why, ", ") .. " at " .. (job.name or npc.entry))
@@ -2087,6 +2098,9 @@ function M.step(obs, keep, reach)
     -- Near as the crow flies may be a long way round, or up a lift: the route
     -- is looked at before setting out, and one that does not get there, or is
     -- far longer than it looked, is not worth it.
+    -- A trip that flies is not judged by the ground between: Toltok's, Menethil to Ironforge, was dropped at once
+    -- for "7370 yards on foot"; 19 of the residents' trips ended by that rule (to 26 Dec). Looked at again where it lands.
+    if job.trip and not unit and not job.measured and travel.flies and travel.flies(obs, npc) then job.far_at = obs.tick end
     if not unit and not job.measured and wb.path and npc.z and
        not (job.far_at and obs.tick >= job.far_at and obs.tick - job.far_at < 120) then
       local route, why = wb.path(npc.x, npc.y, npc.z)

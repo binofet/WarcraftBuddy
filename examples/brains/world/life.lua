@@ -56,21 +56,30 @@ local function on_leave(obs)
   return type(L) == "table" and type(L.till) == "number" and obs.tick < L.till
 end
 local INNKEEPER, REPAIRS = 0x10000, 0x1000
-M.honor = { walk = walk, flying = travel.flying,
+M.honor = { walk = walk,
   -- Whether the seller is in the part we live in anyway: of all inns that would have us the one
-  -- nearest to it is the one nearest to us. Or a flight we can pay leads there. No walk over a
+  -- nearest to it is the one nearest to us. Or a flight we can pay sets down in that part: Mugfay
+  -- flew to Tarren Mill for Hammerfall's seller, Valmir to Theramore for Ashenvale's, and had
+  -- thousands of yards left (26 Dec). Asked on the way too, and still true where such a flight lands. No walk over a
   -- continent for a pair of boots (Thrall and Rexxar, 26 Dec). The Deeprun tunnel counts where its
   -- near door is such a place itself: it leads from all the north, and Calgor went 82 minutes on
   -- foot from Arathi to it (26 Dec).
   near = function(obs, place)
     local inns = wb.services and wb.services(INNKEEPER, 0, 64) or {}      -- the nearest to us first
-    local function reached(to)
+    local function inn_of(at)
       local best, bd
       for _, inn in ipairs(inns) do
-        local at = (inn.x - to.x) ^ 2 + (inn.y - to.y) ^ 2
-        if not bd or at < bd then best, bd = inn, at end
+        local d = (inn.x - at.x) ^ 2 + (inn.y - at.y) ^ 2
+        if not bd or d < bd then best, bd = inn.entry, d end
       end
-      return best ~= nil and best.entry == inns[1].entry or travel.by_air(obs, to)
+      return best
+    end
+    local function reached(to)
+      local its = inn_of(to)
+      if not its then return false end
+      if its == inns[1].entry then return true end
+      local flies, land = travel.by_air(obs, to)
+      return flies and land ~= nil and inn_of(land) == its
     end
     if reached(place) then return true end
     local into = travel.by_tunnel(obs, place)
@@ -122,6 +131,7 @@ end
 M.healer_safe = healer_safe   -- for dev/brain-checks/revive.lua
 
 local HEARTHSTONE, HEARTH_SPELL = 6948, 8690
+local HEARTH_WAIT = 7200                    -- half an hour: Spell.dbc, 8690, category recovery 1,800,000 ms
 local function recover(obs)
   local s = store()
   for _, e in ipairs(obs.errands) do
@@ -233,7 +243,7 @@ local function recover(obs)
   local hb = s.healer_bad
   if type(hb) == "table" and not elsewhere and corpse and corpse.same_map and hb.map == obs.map and obs.tick >= hb.at and obs.tick - hb.at < 7200 and
      math.sqrt((corpse.x - hb.x) ^ 2 + (corpse.y - hb.y) ^ 2) < 300 and not s.no_healer then
-    s.no_healer = true
+    s.no_healer, s.healer_shut = true, true
     wb.log("the graveyard here is what kills us: up by the body")
   end
   if (long or not corpse or not corpse.same_map) and not lost then
@@ -284,7 +294,7 @@ local function recover(obs)
   local only_body = s.no_healer or (s.healer_tries or 0) >= 8 or obs.tick - s.ghost_at > (s.by_players and 7200 or 2400)
   if only_body and not s.body_said then
     s.body_said = true
-    wb.log("no spirit healer to be had: up by the body")
+    wb.log(s.healer_shut and "the healer left out: up by the body" or "no spirit healer to be had: up by the body")
   end
   -- Get up away from whatever killed us, as far as the reach of 38 yards allows.
   -- A killer not in sight now is taken to stand where it stood, for five
@@ -531,7 +541,7 @@ local function escape(obs)
     out = hm ~= nil and hx ~= nil and (hm ~= obs.map or (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 > 1500 ^ 2)
   end
   if not stranded and not out and (not s.falls or #s.falls < 3 or obs.tick - s.falls[1] > 2400) or obs.in_combat then return false end
-  if s.hearth_at and obs.tick - s.hearth_at < 14400 or wb.cooldown(HEARTH_SPELL) > 0 then return false end
+  if s.hearth_at and obs.tick - s.hearth_at < HEARTH_WAIT or wb.cooldown(HEARTH_SPELL) > 0 then return false end
   -- On our way out by a ride or a leave: home is what we are leaving (Dunmir,
   -- bound for the zeppelin, took the stone back to Tarren Mill, 25 Dec 04:44).
   if not out and memory.life and (memory.life.ride or type(memory.life.leave) == "table") then return false end
@@ -1531,13 +1541,14 @@ local function ride_away(obs, side)
     -- Landed half way (by_two_rides): on, whatever quest of this map is held;
     -- for an hour, then this map is as any other.
     local through = type(s.through) == "table" and s.through.map == obs.map and obs.tick >= s.through.at and obs.tick - s.through.at < 14400
-    if not stalled and not through and quest.at_hand(obs) > 0 then return false end
-    local to_hub = worked_out(obs, side, stalled)    -- the town; ride.route picks the dock nearest it
-    local route = to_hub and ride.route(obs, to_hub)
+    local paid = not through and include("over_sea").choose(obs, side)      -- finished quests taken over there
+    if not paid and not stalled and not through and quest.at_hand(obs) > 0 then return false end
+    local to_hub = not paid and worked_out(obs, side, stalled)    -- the town; ride.route picks the dock nearest it
+    local route = paid or to_hub and ride.route(obs, to_hub)
     if not route then return false end
     memory.life.ride = route
-    route.onward = to_hub.onward
-    wb.log(string.format("%s: to the %s%s", stalled and "no experience in forty minutes" or "nothing left here for us", route.name,
+    route.onward = to_hub and to_hub.onward
+    wb.log(paid and "to the " .. route.name or string.format("%s: to the %s%s", stalled and "no experience in forty minutes" or "nothing left here for us", route.name,
                          to_hub.onward and ", and on from there for " .. to_hub.name or ""))
   end
   local route = memory.life.ride
@@ -1549,7 +1560,8 @@ local function ride_away(obs, side)
   if state == "there" then
     s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, not route.onward and obs.tick or nil
     s.through = route.onward and { map = obs.map, at = obs.tick } or nil
-    M.moved(obs, route.name)
+    if route.hand_in then s.landed = nil else M.moved(obs, route.name) end      -- there and back: no new home
+    if not route.onward then include("over_sea").landed(obs, route, M.next_hub(obs, side, nil, true)) end
     s.xp_seen, s.xp_at, s.xp_level, s.stalled = have, obs.tick, obs.level, nil   -- a new map, a new count
   end
   if state == "there" or state == "failed" then memory.life.ride, s.stalled = nil, nil return false end
@@ -1900,6 +1912,7 @@ local function rounds(obs, side, hub)
   end
   return false
 end
+M.next_hub = next_hub       -- for ride_away, above it
 M.rounds = rounds       -- for dev/brain-checks/ride_not_to_held.lua
 M.not_reached = not_reached   -- for dev/brain-checks/hot_hub.lua
 M.hot_beyond, M.to_town = hot_beyond, to_town   -- for dev/brain-checks/beyond_tunnel.lua
@@ -2206,6 +2219,10 @@ M.away = away       -- for dev/brain-checks/about_turns.lua
 -- The nearest such ground, away from the killer first; looked for a ring a tick, no further than our
 -- nearest town, and where there is none we rest here as before. True while looking or walking.
 local RING = 75                           -- yards: wb.ground_levels takes the square of 50 yd asked and its neighbours (spawns.h)
+-- Yards to it at most: half healed, a long walk through them kills more often than resting where we stand. Dead within
+-- five minutes of setting out, by the way there, all logs of 26 Dec: under 300 yd 255 of 1,619 (16 in a hundred), from
+-- 300 on 240 of 633 (38); of those who found no way and rested there, 50 of 242 (21).
+local OFF_CAMP = 300
 function M.off_camp(obs, s)
   local r = s.camp_rose
   if type(r) ~= "table" then return false end
@@ -2233,8 +2250,8 @@ function M.off_camp(obs, s)
       end
     end
     r.ring = r.ring + 1
-    if r.ring * RING >= r.far then
-      wb.log("no ground without them nearer than our town: resting here")
+    if r.ring * RING >= math.min(r.far, OFF_CAMP) then
+      wb.log(string.format("no ground without them within %.0f yd: resting here", math.min(r.far, OFF_CAMP)))
       s.camp_rose = nil
       return false
     end
@@ -2506,7 +2523,7 @@ local function live(obs, side)
   -- Killed by creatures: up from here and off their ground before we rest (M.off_camp).
   if s.died then s.camp_rose = M.camp_rise(obs, s) end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil s.fallen_asked, s.died_map, s.unanswered, s.passed = nil, nil, nil, nil end
-  s.crowded, s.ground_said, s.body_said, s.unseen_said = nil, nil, nil, nil
+  s.crowded, s.ground_said, s.body_said, s.unseen_said, s.healer_shut = nil, nil, nil, nil, nil
   if s.by_players then
     local at = type(s.foe_at) == "table" and s.foe_at or obs
     s.pvp_rose = { at = obs.tick, map = obs.map, x = at.x, y = at.y }
@@ -2545,6 +2562,7 @@ local function live(obs, side)
   -- and a holiday quest in Durotar, 594 xp/h, with the Crossroads 2,600 yd off).
   -- Not on the way to a mount: Dundan, 32 gold, off the zeppelin in Orgrimmar
   -- by its riding trainer, was sent to Freewind Post (25 Dec).
+  if not obs.in_combat and include("over_sea").step(obs, walk) then return "travel" end      -- finished ones first (over_sea.lua)
   if s.landed and mount.bound(obs) then s.landed, s.landed_said, s.landed_stuck = nil, nil, nil end
   if s.landed and not obs.in_combat then
     local hub = next_hub(obs, side, nil, true)
@@ -2893,6 +2911,7 @@ function M.decide(obs, side)
       if s.xp and s.xp_need == need then n.xp = (n.xp or 0) + math.max(have - s.xp, 0)
       elseif s.xp then n.xp = (n.xp or 0) + math.max(s.xp_need - s.xp, 0) + have end
       s.xp, s.xp_need = have, need
+      include("over_sea").note(obs, n.xp or 0)
     end
   end
   n[doing] = (n[doing] or 0) + 1

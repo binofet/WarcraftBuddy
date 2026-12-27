@@ -286,7 +286,9 @@ wb.approach = function(guid, yards)
                          seen and seen.distance and string.format("%.0f", seen.distance) or "?", memory.branch or "?"))
   end
   if guid ~= memory.leader_guid and aside(guid, seen) then return false end
-  return wb.raw_approach(guid, yards)
+  local ok, why = wb.raw_approach(guid, yards)
+  if not ok and include("no_step").walk(seen, yards, why, wb.raw_move_to) then return true end   -- refused, and yet a whole way there
+  return ok, why
 end
 
 -- Walks to a place. A refusal is reported, at most every ten seconds; the
@@ -1472,7 +1474,7 @@ local function recover(obs)
     for _, m in ipairs(obs.party) do
       if m.in_view and not m.dead then standing, stand = true, stand + 1 end
     end
-    if standing then foes = #field.engaged(obs, field.ours(obs)) fighting = foes > 0 end
+    if standing then foes = #field.engaged(obs, field.ours(obs), true) fighting = foes > 0 end
     if raise.offered(obs) then return end
     if not party.raid then   -- up by ourselves (soulstone.lua)
       local tank = leading and obs.guid or nil
@@ -4036,6 +4038,7 @@ function skipped(obs)
   end
   return function(unit)
     if refilled(unit) then return true end
+    if include("let_go").leave(obs, unit) then return true end
     if clear_around_first(obs, unit) then return true end
     if with_caller(unit) then return true end
     local s = memory.skip and memory.skip[unit.guid]
@@ -4587,7 +4590,7 @@ function lead_fight(obs, foes)
     if place then
       memory.anchor, memory.plan, memory.walk_on, memory.changed = place, "far", nil, true
       leash.placed = true
-    elseif to_them then leash.ticks = math.max(leash.ticks, 200) end   -- three by it after all, seen on the way: back, once
+    elseif to_them then leash.ticks, leash.to_them = math.max(leash.ticks, 200), true end   -- three by it after all, seen on the way: back, once
   end
   if leash.ticks < (risky > 2 and 720 or 200) then
     if #come > 0 then foes = come
@@ -4727,7 +4730,7 @@ function lead_fight(obs, foes)
       say(obs, string.format("%s stands by others not in the fight, %.0f yards off: what is at hand first", left.name or "?", left.distance or 0))
     end
     taunt_back(obs, foes, sleeper)
-  elseif not him and not party.raid and include("wake").await(obs, at_hand, say) then
+  elseif not him and not party.raid and not leash.to_them and include("wake").await(obs, at_hand, say) then   -- nor once quiet.lua sends us to it
     taunt_back(obs, foes, sleeper)
     if obs.moving then wb.stop() end
     return
@@ -5538,7 +5541,7 @@ local function settle(obs)
   if type(memory.run.rest_seen) ~= "table" then memory.run.rest_seen = {} end
   local known, new = memory.run.rest_seen, nil
   for _, u in ipairs(obs.units) do
-    if field.real(u) and u.distance < 45 then
+    if field.real(u) and u.distance < 45 and not include("let_go").leave(obs, u) then
       local near_now = u.distance < 25
       if st.looked and (not known[u.guid] or near_now and not st.close[u.guid]) then new = u end
       known[u.guid] = true
@@ -5815,7 +5818,7 @@ local function clear(obs, foes, goal)
   outside_note(obs)
   if new_instance(obs) then return end
   if obs.tick % 4 == 0 then note_roamers(obs) end
-  if #foes > 0 then return lead_fight(obs, foes) end
+  if #foes > 0 then include("let_go").saw(foes) return lead_fight(obs, foes) end
   -- Only the one we put to sleep is left: fought now (asleep.lua).
   if memory.fighting and obs.map == here.map then
     if include("asleep").breather(obs, here.stops[memory.stop], memory.sleeper and include("hold").aura(memory.sleeper), healer_mana(obs), say) then
@@ -5845,6 +5848,7 @@ local function clear(obs, foes, goal)
                            type(memory.fight_gap) == "number" and string.format(" anchor_gap=%.0f", memory.fight_gap) or ""))
     include("events").out("fight_over", obs.time, { fight = memory.run.pulls or 0, seconds = obs.time - memory.fighting, hp = obs.health / math.max(obs.max_health, 1),
                                                     most = memory.run.most or 0, leader_died = false })
+    include("let_go").over(obs, say)   -- one that swims and will not stay
     memory.fight_gap = nil
     if memory.pull_spot then
       memory.spots = memory.spots or {}
@@ -5856,7 +5860,7 @@ local function clear(obs, foes, goal)
     -- rest, not on the floor of the pack we killed, where the others walk.
     local at = memory.anchor and { x = memory.anchor.x, y = memory.anchor.y, z = memory.anchor.z }
     if at then memory.cleared = at end
-    if obs.map == here.map and field.crowd(obs, 45) >= 3 then
+    if obs.map == here.map and field.crowd(obs, 45) - include("let_go").count(obs, 45) >= 3 then
       memory.settle = { at = at or field.back(obs, 22) or { x = obs.x, y = obs.y, z = obs.z }, since = obs.tick }
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
@@ -5902,6 +5906,7 @@ local function clear(obs, foes, goal)
       end
     end
     if unit.distance < 6 then return tank.fight(obs, unit) or combat.fight(obs, unit) end
+    if not party.raid and obs.map == here.map and include("throw").at(obs, unit, field.ASSIST, say) then return end
     if not obs.moving then
       local ok, why = wb.approach(unit.guid, 3)
       if not ok and why and not string.find(why, "planning") then skip(obs, unit, why) return set_phase(obs, "ready") end
@@ -6371,6 +6376,12 @@ local function clear(obs, foes, goal)
       set_phase(obs, "walk")
       local w = memory.nearing
       if type(w) ~= "table" or w.stop ~= memory.stop or type(w.still) ~= "number" then w = { stop = memory.stop, still = 0 } memory.nearing = w end
+      -- After a fight or a rest between, afresh, as on the way to any stop. (The
+      -- Underbog, dg5h, 2026-12-26 21:06:26: the leap given up "no nearer than
+      -- 123 yards", counted over ten minutes of fights and rests; a round of five
+      -- minutes before it was tried again.)
+      if type(w.last) == "number" and (obs.tick - w.last > 8 or obs.tick < w.last) then w.still, w.best_gap, w.best_left, w.trail = 0, nil, nil, nil end
+      w.last = obs.tick
       if nearer(w, obs, stop) then w.still = 0 else w.still = w.still + 1 end
       if w.still <= 120 then return go(obs, stop, "to the jump") end
       j.no = 5
@@ -6733,6 +6744,8 @@ function shopping(obs)
     end
   end
   tame_plan_step(obs)
+  local on = include("stop_way").step(obs, say)   -- a stop over ground far above us is left out
+  if on ~= nil then memory.shop = on end
   if memory.shop then return memory.shop end
   -- Shopping given up there is not given up here: once on another map or
   -- 500 yards off, asked again (dga 2026-12-24 09:15: given up by
@@ -6750,7 +6763,7 @@ function shopping(obs)
   -- trip for Ragmir's "pt", with 270 conjured water, 1296 arrows and every
   -- piece near full).
   local function urgent(letters) return type(letters) == "string" and string.find(letters, "[abd]") ~= nil end
-  local function minor(letters) return type(letters) == "string" and string.find(letters, "[pt]") ~= nil end
+  local function minor(letters) return type(letters) == "string" and string.find(letters, "[ptw]") ~= nil end
   local kinds = camp.short_kinds(obs)
   local need, small = urgent(kinds), minor(kinds)
   local who = {}
@@ -6966,6 +6979,7 @@ function shopping(obs)
     add(camp.shop_for(obs, place, 300, "a") or camp.shop_for(obs, obs, 1500, "a"))
     add(camp.shop_for_shot(obs, place, 300) or camp.shop_for_shot(obs, obs, 1500))
   end
+  if string.find(kinds, "w", 1, true) then add(camp.shop_for(obs, place, 600, "w")) end   -- something for a warrior to throw
   -- Mana potions for the healer, from whoever sells them within 600 yards of the smith.
   if string.find(kinds, "p", 1, true) then add(camp.shop_for_potions(obs, place, 600)) end
   -- A trainer for each of us a level past the last training, the way to it
@@ -8837,7 +8851,7 @@ function decide(obs)
       return
     end
   end
-  local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs))))))
+  local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs), true)))))
   if leading and party.escort then hear_frames(obs) end
   if #foes > 0 and here and obs.map == here.map then include("bystander").calm(obs, foes) end   -- those who sit quiet beside it
   if not party.raid and here and obs.map == here.map and
@@ -9217,7 +9231,7 @@ function decide(obs)
     return
   end
   if party and party.single and include("chance").step(obs, party, { leading = leading, here = here, tell_all = tell_all,
-      foes = function(o) return field.engaged(o, field.ours(o)) end, fight = combat.fight }) then return end
+      foes = function(o) return field.engaged(o, field.ours(o), true) end, fight = combat.fight }) then return end
   -- A summons for one of ours far off (summon.lua): the portal opened,
   -- clicked, or taken; nothing of it in a fight.
   if party and here and not memory.resting_order and include("summon").step(obs, party, me, say) then

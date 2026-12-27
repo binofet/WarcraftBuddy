@@ -522,6 +522,9 @@ do
   sup.wished = function(_, can) return can[929] and { [929] = 8 } or {} end
   local lacks = work.asked_for(o, s)
   expect(work.plan(o, s)[1].makes == 929 and lacks.Bruiseweed and not lacks.Briarthorn, "wished for: first, and the plant it lacks is known", "")
+  sup.wished = function(_, can) return can[929] and { [929] = 247 } or {} end
+  expect(work.plan(o, s)[1].asked == 10, "however many are wished for: a row of ten at a time", work.plan(o, s)[1].asked)
+  sup.wished = function(_, can) return can[929] and { [929] = 8 } or {} end
   s.made[929] = 8 bag[#bag + 1] = { guid = "f", entry = 929, count = 8 }
   expect(work.plan(o, s)[1].makes == 3385, "eight in stock: our own order again", "")
   -- Brewed as soon as there is a lot of it, not when ten in a row are ready.

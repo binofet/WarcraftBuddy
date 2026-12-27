@@ -275,10 +275,15 @@ local function dress(obs, g, hands)
   return true
 end
 
--- A player on us: never left undefended.
+-- A player on us: never left undefended. In a fight, that is, both of us (unit
+-- flag 0x80000): one who only looks at us is no attacker. (The Alliance five to
+-- Ragefire, 2026-12-26 20:18-20:20: one of the Horde had Bexhil for a target,
+-- the tick went to the caller, and seven of ten pieces were on again.)
 local function player_on(obs)
+  if not obs.in_combat then return end
   for _, u in ipairs(obs.units or {}) do
-    if u.is_player and u.hostile and not u.dead and (u.targeting_me or u.target == obs.guid) then return u end
+    if u.is_player and u.hostile and not u.dead and (u.targeting_me or u.target == obs.guid) and
+       (type(u.unit_flags) ~= "number" or math.floor(u.unit_flags / 0x80000) % 2 == 1) then return u end
   end
 end
 
@@ -317,9 +322,13 @@ local function rest_of(g, p)
   return out, from
 end
 
--- Where to stand up: the farthest along the way, within reach of the body,
--- that nothing in view would notice us at; where all is noticed, or once
--- given up, the place with the most room.
+-- Where to stand up: the farthest along the way within reach of the body,
+-- noticed there or not; once given up, the place with the most room. (Not the
+-- farthest unnoticed, nor the roomiest where all is noticed: that was the body
+-- itself, or behind it, beside the guard who had just killed us. The Alliance
+-- five to Ragefire, 2026-12-26 20:11:29: Guxdan up at the body, dead 5 yards
+-- on, with 784 to go; those who stood up ahead won 43 to 79 a death. A place
+-- further back that nobody notices leads through the same notice later.)
 local function rise_at(obs, g, body)
   local function within(p) return gap3(p, body) <= REACH end
   local pts, from = rest_of(g, body)
@@ -332,11 +341,11 @@ local function rise_at(obs, g, body)
   end
   local far, roomy
   for _, p in ipairs(places) do
+    if not far or p.on > far.on then far = p end
     p.room = math.huge
     for _, u in ipairs(obs.units or {}) do
       if u.hostile and not u.dead and not u.is_player and u.x then p.room = math.min(p.room, gap(u, p) - notice(u, obs.level or 1)) end
     end
-    if p.room > 0 and (not far or p.on > far.on) then far = p end
     if not roomy or p.room > roomy.room then roomy = p end
   end
   return g.stage ~= "last" and far or roomy
@@ -368,6 +377,12 @@ end
 
 -- Dead: released, back to the body, up at the far end of the reach.
 local function dead(obs, g)
+  -- Up and killed again between two looks of ours: a body after a ghost is a
+  -- new death, though we never saw ourselves alive. (To Ragefire, 2026-12-26
+  -- 20:22 to 20:29: Joxfay, Nusbel and Delzin up at the same place again and
+  -- again, dead on it at once, no yard won and no death counted.)
+  if obs.ghost then g.ghosted = true
+  elseif g.ghosted then g.fell, g.rise, g.looked, g.go, g.no_body, g.ghosted = nil, nil, nil, nil, nil, nil end
   if not g.fell then
     g.fell = obs.tick
     g.deaths = g.deaths + 1
@@ -440,7 +455,7 @@ function M.step(obs)
     if next(g.was) then keep(g) end
   end
   if obs.dead or obs.ghost then return dead(obs, g) ~= false end
-  if g.fell then g.fell, g.rise, g.looked, g.go, g.no_body = nil, nil, nil, nil, nil end
+  if g.fell then g.fell, g.rise, g.looked, g.go, g.no_body, g.ghosted = nil, nil, nil, nil, nil, nil end
   if player_on(obs) then
     dress(obs, g, true)
     return false

@@ -248,6 +248,15 @@ end
 -- over" and "fight 60 over" with him alive at 95% and 49% of the tank's
 -- health, "waiting: degmir out of mana" beside him, and the five dead in
 -- eight seconds; the tank's last words "foes: none".)
+-- One that calls or wakes another by a spell without a cast looks at nobody
+-- too, neither casting nor spinning. (Archaedas, Uldaman, 2026-12-26
+-- 19:19:22 to 19:21:33, his target read from the film: at each waking, every
+-- ten seconds, nobody for 2.1 to 2.2 s. Out of the list so long, "fight over"
+-- with him alone, and with others by the leader went to a Vault Warder and
+-- was sent back, five times in the last fifty seconds. He had 858 of 22,860
+-- left when all but one of us were dead.) With `yet` such a one counts as
+-- well, unless it is stunned, confused or fleeing: those we leave be. The raid does not ask for it.
+local HELPLESS = { 0x40000, 0x400000, 0x800000 }
 local NOBODY = { ["0000000000000000"] = true, ["0"] = true, [""] = true }
 -- A creature turned on one of ours that cannot come to them, nor they to it:
 -- the server has us out of combat, nobody loses health and nor does it. That
@@ -328,7 +337,7 @@ local function set_aside(obs)
   return v.foes
 end
 
-function M.engaged(obs, ours)
+function M.engaged(obs, ours, yet)
   local list = {}
   local aside = set_aside(obs)
   local was = memory.was_on
@@ -346,6 +355,10 @@ function M.engaged(obs, ours)
           local busy = (unit.casting_spell or 0) > 0
           for _, a in ipairs(auras_of(unit)) do
             if type(a) == "table" and type(a.spell) == "number" and spin_of(a.spell) then busy = true end
+          end
+          if yet and not busy then
+            busy = true
+            for _, bit in ipairs(HELPLESS) do if flag(unit.unit_flags, bit) then busy = false end end
           end
           if busy then list[#list + 1] = unit end
         end

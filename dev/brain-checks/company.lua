@@ -882,4 +882,14 @@ do
   expect(#deeds(l[1]) == 7 and l[1].memory.company.run == nil and l[1].used == 0, "given up on our own side: no march on record, no stone")
   expect(not enter(l[1]).keeps({ level = 21, quests = {} }, 36), "and the key keeps no quest")
 end
+-- One over the sea with quests to hand in (over_sea.lua) is called by nobody, and calls nobody.
+do
+  local function sailing(list)
+    return deadmines(function(l) l[2].memory.over_sea = { list = list } end)
+  end
+  sailing(nil)
+  expect(#runs == 5, "nothing to hand in over there: the five go", #runs)
+  local l = sailing({ { id = 1 } })
+  expect(#runs == 0 and not (l[2].memory.company and l[2].memory.company.co), "the warrior is over the sea: not called", #runs .. " " .. say(l[2]))
+end
 if bad > 0 then error(bad .. " wrong") end

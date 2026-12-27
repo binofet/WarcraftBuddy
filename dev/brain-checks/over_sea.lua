@@ -1,0 +1,110 @@
+-- Finished quests taken over the sea: a trip only where it earns more for the time than our own last hour did, there and
+-- back; and off any ride those by the way are handed in first (world/over_sea.lua; 26 Dec: 480 such in 300 logs).
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local client = assert(loadfile(BRAINS .. "/../../dev/brain-checks/client/strict.lua"))()
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, high = {}, nil
+wb = setmetatable({ name = "Dunzin", log = function(t) said[#said + 1] = t end, kept = function() return {} end, keep = function() end,
+                    ground_levels = function(m, x, y) if high and m == high.map and math.abs(x - high.x) < 50 then return 40, 60 end return 10, 20 end,
+                    transports = function() return {} end, board = function() end, alight = function() end, riding = function() end },
+                  { __index = function() return function() end end })
+local sea, ride, quest
+local HUBS = { { name = "Crossroads", map = 1, x = -440, y = -2640, z = 96, from = 10, to = 30 }, { name = "Tarren Mill", map = 0, x = -20, y = -900, z = 57, from = 20, to = 35 } }
+local function obs(t, over)
+  local o = { guid = "0x0000000000000a01", tick = t, time = t / 4, map = 1, x = 1300, y = -4600, z = 54, race = 2, class = 1, level = 25, health = 100, max_health = 100, units = {}, objects = {},
+              party = {}, items = {}, errands = {}, presses = {}, auras = {}, quests = {} }
+  for k, v in pairs(over or {}) do o[k] = v end
+  return o
+end
+local function held(...) local l = {} for i, id in ipairs({ ... }) do l[i] = { id = id, complete = true, objectives = {} } end return l end
+-- an hour behind us with so much experience
+local function start(xp)
+  inc, said, high = {}, {}, nil
+  memory = { stats = { deaths = 0, idle = 0, stuck = 0 }, life = {} }
+  quest, ride, sea = include("quest"), include("ride"), include("over_sea")
+  ride.side, ride.allow = "horde", true
+  quest.talk(obs(1))
+  for i = 0, 61 do sea.note(obs(1000 + i * 240), 5000 + xp * i / 60) end
+  return 1000 + 61 * 240
+end
+local side = { hubs = HUBS }
+-- 493 and 1065 are taken in Tarren Mill's fields (Hillsbrad), 2,500 yd from the zeppelin's tower in Tirisfal.
+local t = start(1000)
+expect(math.abs(sea.own(obs(t)) * 3600 - 1000) < 1, "the last hour's experience", sea.own(obs(t)) * 3600)
+local r = sea.choose(obs(t, { quests = held(493, 1065) }), side)
+expect(r and r.to.map == 0 and #r.hand_in == 2, "a poor hour and two quests over there: the zeppelin", r and r.name)
+-- 5762 is taken in Stranglethorn's south of the same continent: with it the trip is worth less, so it is left out.
+memory.over_sea.at = nil
+local real, all = ride.other_land, ride.ROUTES
+ride.other_land, ride.ROUTES = function() return false end, { all[1] }      -- by the Undercity only
+r = sea.choose(obs(t, { quests = held(493, 1065, 5762) }), side)
+expect(r and #r.hand_in == 2 and r.hand_in[1].id ~= 5762 and r.hand_in[2].id ~= 5762, "one very far off beside them: the two without it", r and #r.hand_in)
+ride.other_land, ride.ROUTES = real, all
+t = start(20000)
+expect(not sea.choose(obs(t, { quests = held(493, 1065) }), side), "a good hour: not")
+t = start(1000)
+expect(not sea.choose(obs(t, { quests = held(3765) }), side), "taken on this side: not over the sea")
+expect(not sea.choose(obs(t + 240, { quests = { { id = 493, objectives = {} } } }), side), "not finished: not")
+expect(not sea.choose(obs(t + 480, { quests = held(493, 1065) }), { hubs = { HUBS[1] } }), "no town for us over there: not")
+expect(not sea.choose(obs(t + 720, { quests = held(493, 1065) }), { hubs = HUBS, towns = {} }), "a resident lives where it lives: not")
+expect(not sea.choose(obs(t + 960, { quests = held(493, 1065), party = { { name = "a" } } }), side), "in a party: not")
+for i, m in ipairs({ { "quest", "trip" }, { "mount", "trip" }, { "errands", "far" }, { "errands", "broken" }, { "travel", "tunnel" }, { "travel", "sail" }, { "life", "leave" } }) do
+  memory[m[1]] = memory[m[1]] or {}
+  memory[m[1]][m[2]] = {}
+  memory.over_sea.at = nil
+  expect(not sea.choose(obs(t + 960, { quests = held(493, 1065) }), side), "in the middle of " .. m[1] .. "." .. m[2] .. ": not")
+  memory[m[1]][m[2]] = nil
+end
+memory.over_sea.at, memory.over_sea.no_way = nil, { [493] = 25, [1065] = 25 }
+expect(not sea.choose(obs(t + 960, { quests = held(493, 1065) }), side), "no way found to them at this level: not")
+memory.over_sea.at = nil
+expect(sea.choose(obs(t + 960, { quests = held(493, 1065), level = 26 }), side), "a level on: again")
+high = { map = 0, x = -7 }
+expect(not sea.choose(obs(t + 1200, { quests = held(493, 1065) }), side), "ground far over us there: not")
+high = nil
+sea.sides.horde = nil
+expect(not sea.choose(obs(t + 1440, { quests = held(493, 1065) }), side), "a side not yet agreed: not")
+memory.over_sea.hour = nil
+sea.sides.horde = true
+expect(not sea.choose(obs(t + 1680, { quests = held(493, 1065) }), side), "no whole hour known: not")
+-- Off the ride: those chosen, and what lies by the way of another ride.
+t = start(1000)
+local over = { map = 0, x = 2064, y = 289, z = 97, quests = held(493, 1065) }
+sea.landed(obs(t, over), {}, HUBS[2])
+expect(memory.over_sea.list and #memory.over_sea.list == 2, "another ride: the two by the way to the town", memory.over_sea.list and #memory.over_sea.list)
+local to
+local function walk(_, p) to = p return "going" end
+expect(sea.step(obs(t + 1, over), walk) and to and (to.id == 493 or to.id == 1065), "to the first of them", to and to.id)
+over.quests = held(1065)
+expect(sea.step(obs(t + 2, over), walk) and #memory.over_sea.list == 1, "one handed in: the other", #memory.over_sea.list)
+memory.stats.deaths = 1
+expect(not sea.step(obs(t + 3, over), walk) and said[#said]:find("killed on the way", 1, true), "killed on the way: without it", said[#said])
+expect(not sea.step(obs(t + 4, over), walk) and memory.over_sea.list == nil, "and on with the day")
+sea.landed(obs(t + 5, over), { hand_in = { { id = 1065, map = 0, x = -7, y = -899, z = 58, xp = 1350, level = 18 } } }, HUBS[2])
+local n, tick = 0, t + 8
+while sea.step(obs(tick, over), function() return "there" end) and n < 50 do n, tick = n + 1, tick + 1 end
+expect(n < 10 and said[#said]:find("not taken", 1, true), "there and nobody takes it: not waited for", n .. " " .. said[#said])
+-- There and back: home by the stone once all is handed in; not off a ride of another kind.
+local homed, stone = 0, false
+local tv = include("travel")
+tv.home = function() homed = homed + 1 return stone end
+wb.home = function() return 1, -440, -2640 end
+expect(sea.step(obs(t + 100, over), walk) == false and homed == 1, "handed in, the stone not ready: on with the day", homed)
+for i = 1, 100 do sea.step(obs(t + 100 + i, over), walk) end
+expect(homed == 1, "asked once a minute", homed)
+stone = true
+expect(sea.step(obs(t + 400, over), walk) == true and homed == 2, "ready: home", homed)
+expect(sea.step(obs(t + 700, { map = 1 }), walk) == false and memory.over_sea.back == nil, "home: over", memory.over_sea.back)
+sea.landed(obs(t + 800, { map = 0, quests = {} }), {}, HUBS[2])
+sea.step(obs(t + 801, over), walk)
+expect(homed == 2, "another ride: no stone", homed)
+for _, shape in ipairs({ 5, { hour = 5, list = 5 }, { hour = { 1 }, list = { 5 } } }) do
+  memory.over_sea = shape
+  expect(pcall(function() sea.note(obs(t + 100), 5) sea.step(obs(t + 100, over), walk) sea.choose(obs(t + 100, over), side) end), "another shape in the memory: no error")
+end
+if bad > 0 then error(bad .. " wrong") end

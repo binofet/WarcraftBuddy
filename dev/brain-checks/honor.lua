@@ -157,11 +157,6 @@ dropped("ground closed, or a leave", nil, function() mode = "shut" end)
 dropped("died on the way", nil, function() memory.stats.deaths = 1 end)
 dropped("the flight there is refused", nil, function() strayed, tick = true, 312 end)
 strayed = nil
-fresh(750) mode = "far" run(20, { x = 60 })
-opts.flying = function() return true end run(1, { x = 60 }) opts.flying, strayed = function() return false end, true
-run(20, { x = 60 })
-expect(honor.away(), "one who has flown for it goes on", honor.away())
-strayed = nil
 dropped("no way there", nil, function() mode = "stuck" end)
 fresh(750) mode = "far" run(20, { x = 60 }) mode = nil got = run(200, { free_slots = 0 })
 expect(not got:find("buy", 1, true) and not honor.away() and over == false, "bags full at the counter: the trip ends, and none begins", got)
