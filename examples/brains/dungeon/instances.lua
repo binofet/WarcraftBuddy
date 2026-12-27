@@ -252,6 +252,9 @@ M.instances.smlib = {
   outside = { map = 0, door = { x = 2859.7, y = -824.9, z = 160.3 }, meet = { x = 2870.9, y = -820.2, z = 160.3 } },
   exit = { x = 253.6, y = -196.8, z = 18.8 },
   hearth_out = { inn = { alliance = SOUTHSHORE } },
+  -- Doan's Arcane Explosion, ten yards by the spell's own data: 35 hits for 5,554 in one
+  -- fight, a healer of 842 health dead of it (dg4a-smlib-pk1, 2026-12-27 03:20:20).
+  keep_off = { [6487] = 10 },
   stops = {
     { boss = 3974, name = "Houndmaster Loksey", x = 119.9, y = -260.9, z = 18.6 },
     { boss = 6487, name = "Arcanist Doan", x = 148.3, y = -428.7, z = 18.5 },

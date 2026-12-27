@@ -35,24 +35,27 @@ local function run(o)
   return hits, gap(me, boss), last
 end
 local hits, off, last = run({})
-expect(hits == 1 and off >= 11 and last == "out", "struck once, then beyond his ten yards", hits .. " " .. off .. " " .. tostring(last) .. " " .. table.concat(said, " | "))
+expect(off < 6 and memory.all_round.of[6487] == 10 and #said == 1, "struck: learned and told once, and nobody walks (Shaffar, 2026-12-27 04:52)", hits .. " " .. off .. " " .. tostring(last) .. " " .. table.concat(said, " | "))
 hits, off = run({ to = "mage" })
-expect(off >= 11, "seen on another of ours: we go as well", off)
+expect(memory.all_round.of[6487] == 10, "seen on another of ours: learned", off)
 hits, off = run({ spell = 9435 })
-expect(off < 6, "a spell with a range of its own: not learned", off)
+expect(not memory.all_round.of[6487], "a spell with a range of its own: not learned", off)
 hits, off = run({ to = "tank" })
-expect(off < 6, "only his own target struck: not learned", off)
+expect(not memory.all_round.of[6487], "only his own target struck: not learned", off)
 hits, off = run({ spell = 2, to = "mage", mate = 80 })
 expect(off < 6 and memory.all_round.of[6487] == false, "one struck 28 yards from him: a thrown thing, not round him", off)
 hits, off = run({ here = { keep_off = { [6487] = 20 } } })
-expect(off >= 21, "the row's own yards go before it", off)
+expect(off >= 21, "a row: beyond its yards", off)
 -- Across a restart: memory gone, the kept file read again, its other keys untouched.
 local file = { cleared = { smlib = true } }
 wb.kept, wb.keep = function() return file end, function(t) file = t return true end
 run({})
 expect(file.all_round and file.all_round["6487"] == 10 and file.cleared.smlib, "kept, beside what was kept before")
-hits, off = run({})
-expect(hits == 0 and off >= 11, "after a restart: out before his first strike", hits .. " " .. off)
+run({})
+expect(memory.all_round.of[6487] == 10 and #said == 0, "after a restart: known, not told again", #said)
+local smlib = assert(loadfile(BRAINS .. "/dungeon/instances.lua"))().instances.smlib
+hits, off = run({ here = smlib })
+expect(hits == 0 and off >= 11, "Doan has his row: out before his first strike", hits .. " " .. off)
 file = { all_round = { ["6487"] = "x", y = 3 } }
 expect(pcall(run, {}), "a kept file of another shape: no error")
 file = { all_round = 5 }
