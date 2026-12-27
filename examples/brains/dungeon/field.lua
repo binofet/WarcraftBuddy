@@ -131,6 +131,7 @@ local function spin_of(spell)
               local span = type(f.duration) == "number" and f.duration > 0 and math.min(f.duration, FIGHT) or FIGHT
               local one = (e == 2 or e == 9) and type(t.points) == "table" and type(t.points[j]) == "number" and t.points[j] > 0 and t.points[j] or math.huge
               found = { reach = t.radius, name = f.name or t.name, takes = one * span / every, lasts = type(f.duration) == "number" and f.duration > 0,
+                        mutes = type(t.auras) == "table" and (t.auras[1] == 27 or t.auras[2] == 27 or t.auras[3] == 27),   -- 27: a silence
                         holds = f.auras[1] == 26 or f.auras[2] == 26 or f.auras[3] == 26 } end   -- damage, by spell or by weapon
           end
         end
@@ -185,6 +186,12 @@ end
 -- Furnace, 2026-12-26 01:35:11 to 01:35:26: laid under him every twenty
 -- seconds, a minute each, 1 yard wide at first and 8 at the end; 350 to 580 a
 -- second on the tank that stood in it, 5,851 of the 13,300 that killed it.)
+-- As with one spinning, only one that would take all the health we have left;
+-- and for who lives by mana one that silences. (Uldaman, 2026-12-26 18:23:15 to
+-- 18:24:22, from the recording: the Stone Keeper's Sand Storms, 15 to 20 a
+-- second, thirty seconds each, wandering. The rogue, 1,890 health, gave way to
+-- five of them, stood fifty yards from the party waiting for them to go, and
+-- died there alone to a Stone Steward; the storms had taken 17 of it.)
 local UNSELECTABLE = 0x2000000
 function M.clouds(obs)
   local list
@@ -193,7 +200,8 @@ function M.clouds(obs)
     if type(flags) == "number" and flags % (2 * UNSELECTABLE) >= UNSELECTABLE and not u.hostile and not u.is_player and not u.in_party and not u.dead and
        type(u.x) == "number" and type(u.y) == "number" and type(u.guid) == "string" then
       for _, a in ipairs(auras_of(u)) do
-        if type(a) == "table" and not a.mine and type(a.spell) == "number" and spin_of(a.spell) then
+        local s = type(a) == "table" and not a.mine and type(a.spell) == "number" and spin_of(a.spell)
+        if s and (s.takes >= (obs.health or 0) or s.mutes and obs.power_type == 0) then
           list = list or {}
           list[#list + 1] = u
           break
