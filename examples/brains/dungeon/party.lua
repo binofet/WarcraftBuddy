@@ -2444,14 +2444,19 @@ function choose_sleeper(obs, foes)
   -- the joiners in first (dga, Kam Deepfury's block, 2026-12-23 11:26: one of
   -- five pulled, four more over forty seconds, the healer dry, a wipe).
   if #foes < (memory.big and 2 or 3) then return nil end
-  local best
+  local best, burns
   for _, unit in ipairs(foes) do
     local kind = wb.creature(unit.entry)
-    local fine = unit.guid ~= memory.target and kind ~= nil and kinds[kind.type] == true and may_hold(obs, unit, kind) and not include("wakeful").known(unit.entry) and
-                 not include("hold").bleeds(unit.guid)
+    local fine = unit.guid ~= memory.target and kind ~= nil and kinds[kind.type] == true and may_hold(obs, unit, kind) and not include("wakeful").known(unit.entry)
+    if fine and include("hold").bleeds(unit.guid) then fine, burns = false, burns or unit end
     if fine and (not best or (unit.power_type == 0 and unit.max_power > 0 and best.power_type ~= 0)) then best = unit end
   end
   if best then memory.slept_at = obs.tick end
+  -- Said once a fight, to count what leaving those alone costs (Thrall, 27 Dec 2026).
+  if burns and not best and memory.sleep_none ~= memory.fighting then
+    memory.sleep_none = memory.fighting
+    say(obs, string.format("nobody to sleep: a harm still strikes on %s, %d on us", tostring(burns.name or burns.entry), #foes))
+  end
   return best and best.guid
 end
 end

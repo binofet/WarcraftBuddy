@@ -79,7 +79,11 @@ DOTS = { [B] = 12, [D] = 12 }
 local got = lead()
 expect(next(got) ~= nil and not got[B] and not got[D], "both casters burn: another is named", tostring(next(got)))
 DOTS = { [A] = 12, [B] = 12, [C] = 12, [D] = 12 }
+said = {}
 expect(next(lead()) == nil, "all four burn: none is named", "")
+local n = 0
+for _, t in ipairs(said) do if string.find(t, "nobody to sleep: a harm still strikes on", 1, true) then n = n + 1 end end
+expect(n == 1, "and that is said, once in the fight", n)
 DOTS = {}
 got = lead()
 expect(next(got) ~= nil, "none burns: one is named", "")
