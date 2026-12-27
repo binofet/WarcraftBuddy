@@ -26,6 +26,7 @@ M.paladins = {}      -- by name, in order: Kings on all; Might; Wisdom
 -- What the group buff of a class uses up. A blessing refused for want of it
 -- went unseen for seven tries at a boss.
 local USES = {
+  [4] = { 5140, "Flash Powder" },      -- for Vanish; none of the raid's five rogues had any before 27 Dec
   [2] = { 21177, "Symbol of Kings" }, [5] = { 17029, "Sacred Candle" },
   [8] = { 17020, "Arcane Powder" }, [11] = { 17026, "Wild Thornroot" },
 }
