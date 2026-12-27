@@ -1,0 +1,338 @@
+-- The party at the Gurubashi Arena: guests of both sides come in, swear peace, eat, dress up, fight two short rounds in the
+-- pit (world/pit.lua) and one with everybody, fire a rocket for each who falls, and crown the last one.
+--
+--   wb ctl <name> brain use lua:/path/to/world/party.lua        -- every guest; whoever is told nothing else is a fighter
+--   wb ctl <name> brain input as host                           -- fights in no round; sets up the launchers, calls out
+--   wb ctl <name> brain input as steward [Name]                 -- fights in no round; looks after Name
+--   wb ctl <name> brain input begin                             -- to one host: the evening, from the start
+--   wb ctl <name> brain input begin feast                       -- ... from there on: arrive feast steel fire all crown
+--   wb ctl <name> brain input stop                              -- to the same one: over for everybody, blows as well
+--
+-- Who is there, and who takes part in what, comes from the guests' own notes (board "guests"), never from a list in here.
+-- What is on is one note of the leading host (board "party"): { stage =, since =, ends =, round = }.
+-- Peace: nobody strikes a guest outside a round. A beast or a stranger who goes for one of us is answered.
+memory = memory or {}
+local pit = include("world/pit")
+local referee = include("world/referee")
+local combat = include("combat")
+local emotes = include("emotes")
+
+-- The evening. Minutes: the programme as agreed for 28 December 2026; the longest a stage may take. A round ends when it is won.
+local PROGRAMME = {
+  { stage = "arrive", minutes = 5, line = "Welcome to the arena! Whoever came to fight, wait for the pit. Until then: peace!" },
+  { stage = "feast", minutes = 8, line = "Drinks are open! Put on what you brought, and show yourselves!" },
+  { stage = "steel", minutes = 6, classes = { [1] = true, [4] = true }, line = "Steel! Warriors and rogues, into the pit!" },
+  { stage = "fire", minutes = 5, classes = { [8] = true, [9] = true }, line = "Fire! Mages and warlocks, into the pit!" },
+  { stage = "all", minutes = 16, classes = true, line = "Now all of you! Everybody against everybody, and the last one standing wears the crown!" },
+  { stage = "crown", minutes = 4, line = "%s! %s is the last one standing! Every rocket you have left, into the sky!" },
+}
+local BELL = { steel = 3, fire = 3, all = 5 }             -- minutes: the latest bell after the call, by the same programme
+local COUNTDOWN = 10                                      -- seconds from "all are ready" to the bell: a count from ten
+
+-- The north stand: outside the free-for-all ground (that ends at y 332), and within a launcher's reach of its middle. Each
+-- place was tried with our own route finder on 26 December 2026.
+local STAND = { x = -13205, y = 342, z = 43.3 }
+local ROWS, COLUMNS, STEP = { 342, 338, 346 }, 15, 5
+local PIT = { x = -13210.4, y = 276 }
+-- Item numbers: what the pictures of 26 December 2026 showed to be seen.
+local COSTUMES = { 33079, 49704, 43499, 44719 }
+local DRINKS = { 6657, 8529, 19221 }
+local ROCKETS = { 21718, 21714, 21716, 21576, 21571, 21574 }
+local LUCKY, LAUNCHER, CROWN = 21744, 21570, 23323
+local LAUNCHER_LASTS = 1800                               -- seconds, by the item's own text
+local DRESSED = 56                                        -- the aura that changes a shape (the client's spell data)
+
+local M = {}
+local now, my_name
+
+local function low(name) return string.lower(name or "") end
+local function title(name) return string.upper(string.sub(name, 1, 1)) .. string.sub(name, 2) end
+local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+local function own()
+  if type(memory.party) ~= "table" then memory.party = { as = "fighter" } end
+  return memory.party
+end
+
+local function guests()
+  local list = {}
+  for _, who in ipairs(wb.posters("guests") or {}) do
+    local g = wb.posted("guests", who)
+    if type(g) == "table" and g.class then list[#list + 1] = { name = who, class = g.class, as = g.as, there = g.there } end
+  end
+  table.sort(list, function(a, b) return a.name < b.name end)
+  return list
+end
+
+local function note()
+  for _, who in ipairs(wb.posters("party") or {}) do
+    local n = wb.posted("party", who)
+    if type(n) == "table" and type(n.stage) == "string" and type(n.since) == "number" and type(n.ends) == "number" then return n end
+  end
+end
+
+-- How many of these we hold, and one of them to use.
+local function held(entries)
+  local n, first = 0, nil
+  for _, entry in ipairs(entries) do
+    for _, item in ipairs(wb.items() or {}) do
+      if item.entry == entry then n = n + (item.count or 1) first = first or item end
+    end
+  end
+  return n, first
+end
+
+-- The leading host ---------------------------------------------------------------------------------------------------------
+
+local function enter(obs, m, i)
+  local s = PROGRAMME[i]
+  if not s then wb.log("party: the evening is over") m.lead = nil referee.stop() wb.post("party", nil) return end
+  m.lead = { at = i, since = obs.time }
+  local names = {}
+  if s.classes then
+    for _, g in ipairs(guests()) do
+      if g.as == "fighter" and g.there and (s.classes == true or s.classes[g.class]) then names[#names + 1] = g.name end
+    end
+    if #names < 2 then wb.log("party: " .. s.stage .. ": " .. #names .. " to fight, left out") return enter(obs, m, i + 1) end
+    referee.call(obs, { id = s.stage .. math.floor(obs.time), names = names, wait = 60 * BELL[s.stage], early = COUNTDOWN })
+  end
+  local ends = obs.time + 60 * s.minutes
+  wb.post("party", { stage = s.stage, since = obs.time, ends = ends, winner = m.winner })
+  m.lead.ends = ends
+  wb.log(string.format("party: %s, %d guests, %d to fight", s.stage, #guests(), #names))
+end
+
+local function everybody_there()
+  for _, g in ipairs(guests()) do if not g.there then return false end end
+  return true
+end
+
+local function lead(obs, m)
+  if type(m.lead) ~= "table" then m.lead = nil return end
+  if type(m.lead.at) ~= "number" or type(m.lead.ends) ~= "number" then m.lead = nil return end
+  local s, state = PROGRAMME[m.lead.at], referee.step(obs)
+  if obs.tick % 4 ~= 0 then return end
+  local done = obs.time >= m.lead.ends
+  if s.stage == "arrive" then
+    done = done or everybody_there()
+  elseif s.classes then
+    if state == "over" then
+      m.winner, m.lead.won = referee.result().winner, true
+      referee.stop()
+    elseif done and not m.lead.won then
+      wb.log("party: " .. s.stage .. ": not won in time, ended")
+      m.winner = nil
+      referee.stop()
+    end
+    -- The next round is for those who are back on the stand, so it waits for them. The crowning waits for nobody.
+    done = done or m.lead.won and (s.stage == "all" or everybody_there())
+  end
+  if done then enter(obs, m, m.lead.at + 1) end
+end
+
+-- Every guest --------------------------------------------------------------------------------------------------------------
+
+-- Our place on the stand, by our place among the guests. Hosts stand in the middle, where a launcher reaches everybody.
+local function place(obs, m)
+  if not m.place or obs.tick % 40 == 0 then
+    local list, k, host = guests(), 0, 0
+    for i, g in ipairs(list) do if g.name == my_name then k = i end end
+    for _, g in ipairs(list) do if g.as == "host" then host = host + 1 if g.name == my_name then m.place = { x = STAND.x + (host % 2 == 1 and -2 or 2), y = 350, z = 44.6 } return m.place end end end
+    k = math.max(k, 1) - 1
+    local col, row = k % COLUMNS, math.floor(k / COLUMNS) % #ROWS
+    m.place = { x = STAND.x + (col - (COLUMNS - 1) / 2) * STEP, y = ROWS[row + 1], z = STAND.z }
+  end
+  return m.place
+end
+
+-- n things, evenly through the stage, everybody a little after the one before: whose turn it is by the clock alone.
+local function turn(obs, m, n, uses)
+  local list, k = guests(), 0
+  for i, g in ipairs(list) do if g.name == my_name then k = i - 1 end end
+  local each = (n.ends - n.since) / math.max(uses, 1)
+  return math.floor((obs.time - n.since) / each - k / (#list + 1)) + 1
+end
+
+local function use(m, item, what)
+  wb.use_item(item.guid)
+  wb.log("party: " .. what .. " " .. item.entry)
+end
+
+local function feast(obs, m, n)
+  if not m.feast then
+    m.feast = { uses = (held(COSTUMES) > 0 and 1 or 0) + (held(DRINKS)), done = 0 }
+  end
+  local f = m.feast
+  if turn(obs, m, n, f.uses) <= f.done or f.done >= f.uses then return false end
+  f.done = f.done + 1
+  local item
+  if f.done == 1 then local _, c = held(COSTUMES) item = c end
+  if not item then local _, d = held({ DRINKS[1 + f.done % #DRINKS], DRINKS[1], DRINKS[2], DRINKS[3] }) item = d end
+  if item then use(m, item, "to feast") return true end
+  return false
+end
+
+-- A rocket for each who falls, from those who fell before: as likely as makes ours last to the end. The lucky ones are kept.
+local function salute(obs, m)
+  local p = memory.pit
+  if type(p) ~= "table" or not p.up or not p.left then return false end
+  local left = #p.left
+  if not m.left or m.salute ~= p.id then m.salute, m.left = p.id, left return false end
+  if left >= m.left then return false end
+  m.left = left
+  local n, item = held(ROCKETS)
+  if n > 0 and math.random() < n / math.max(left, 1) then use(m, item, "rocket") return true end
+  return false
+end
+
+local function crowning(obs, m, n)
+  local _, crown = held({ CROWN })
+  if crown and not crown.worn and n.winner and low(n.winner) == my_name then wb.equip(crown.guid) end
+  if not m.finale then m.finale = { uses = held({ LUCKY }) + (held(ROCKETS)), done = 0 } end
+  local f = m.finale
+  if f.done >= f.uses or turn(obs, m, n, f.uses) <= f.done then return false end
+  f.done = f.done + 1
+  local lucky, l = held({ LUCKY })
+  local plain, r = held(ROCKETS)
+  -- The two kinds in turn as long as there are both.
+  local item = (f.done % 2 == 1 and l or r) or l or r
+  if item then use(m, item, "rocket") return true end
+  return false
+end
+
+-- Undress before a fight: the shape goes, nothing else.
+local function undress(obs)
+  for _, a in ipairs(wb.auras(obs.guid) or {}) do
+    local f = wb.spell(a.spell)
+    for i = 1, 3 do
+      if f and f.auras and f.auras[i] == DRESSED and wb.cancel_aura then wb.cancel_aura(a.spell) return true end
+    end
+  end
+  return false
+end
+
+local names = {}
+local function name_of(guid)
+  if not names[guid] then names[guid] = wb.player_name(guid) end
+  return names[guid] and low(names[guid])
+end
+
+-- The count of the peace: every blow of a guest at us outside a round is a line of the log. There must be none.
+local function watch(obs, m, among)
+  if obs.tick % 4 ~= 0 then return end
+  for _, b in ipairs(wb.blows and wb.blows(1) or {}) do
+    if b.to == obs.guid and b.landed and b.kind ~= "heal" and b.by ~= obs.guid and among[name_of(b.by) or ""] then
+      wb.log("party: PEACE BROKEN by " .. names[b.by])
+    end
+  end
+end
+
+-- A beast or a stranger who goes for us.
+local function trouble(obs, among)
+  if not obs.in_combat then return false end
+  local foe
+  for _, u in ipairs(obs.units or {}) do
+    if u.hostile and not u.dead and u.targeting_me and not (u.is_player and among[name_of(u.guid) or ""]) and (not foe or u.distance < foe.distance) then foe = u end
+  end
+  if foe then combat.fight(obs, foe) return true end
+  return false
+end
+
+-- A steward stays with the one it looks after: asks it into the group when it comes in sight, heals it, goes where it goes.
+local function steward(obs, m)
+  if not m.ward then return false end
+  local ward
+  for _, u in ipairs(obs.units or {}) do
+    if u.is_player and name_of(u.guid) == low(m.ward) then ward = u end
+  end
+  if not ward then m.asked = nil return false end
+  if not ward.in_party then
+    if not m.asked then m.asked = true wb.invite(m.ward) wb.log("party: asked " .. m.ward .. " into the group") end
+  elseif combat.support(obs) then return true end
+  if ward.distance > 5 then                               -- yards: near enough to stand together
+    if obs.tick % 4 == 0 then wb.move_to(ward.x, ward.y, ward.z) end
+    return true
+  end
+  if obs.moving then wb.stop() end
+  return true
+end
+
+-- A policy has no voice in the game: what a host cries out is a line of the log, and dev/party_voice.py yells it.
+local function cry(text) wb.log("party: cries: " .. text) end
+
+local function host(obs, m, n)
+  local s
+  for _, p in ipairs(PROGRAMME) do if p.stage == n.stage then s = p end end
+  if s and m.called ~= n.since then
+    m.called = n.since
+    if n.stage == "crown" then
+      if n.winner then cry(string.format(s.line, title(n.winner), title(n.winner))) end
+    else cry(s.line) end
+    return true
+  end
+  if (n.stage == "all" or n.stage == "crown") and (not m.launched or obs.time - m.launched >= LAUNCHER_LASTS) then
+    local k, item = held({ LAUNCHER })
+    if k > 0 then m.launched = obs.time use(m, item, "launcher") return true end
+  end
+  return false
+end
+
+function M.step(obs)
+  local m = own()
+  my_name = my_name or low(wb.player_name(obs.guid))
+  if my_name == "" then my_name = nil return end
+  lead(obs, m)
+  local n = note()
+  local at = place(obs, m)
+  local there = flat(obs, at) <= 3
+  if obs.tick % 4 == 0 then wb.post("guests", { class = obs.class, as = m.as, there = there }) end
+  if not n then m.feast, m.finale, m.left, m.salute, m.called = nil, nil, nil, nil, nil end
+  local among = {}
+  for _, g in ipairs(guests()) do among[g.name] = true end
+
+  if memory.pit and not memory.pit.state and undress(obs) then return end
+  if pit.step(obs) then return end
+  if pit.rise(obs) then return end
+  watch(obs, m, among)
+  if trouble(obs, among) then return end
+  if m.as == "steward" and steward(obs, m) then return end
+  if not there then
+    if not m.sent or not obs.moving then m.sent = true wb.move_to(at.x, at.y, at.z) end
+    return
+  end
+  m.sent = nil
+  if obs.moving or obs.casting_spell then return end
+  if not m.faced then m.faced = true wb.face(math.atan2(PIT.y - obs.y, PIT.x - obs.x)) return end
+  if n then
+    if m.as == "host" and host(obs, m, n) then return end
+    if n.stage == "feast" and feast(obs, m, n) then return end
+    if n.stage == "all" and salute(obs, m) then return end
+    if n.stage == "crown" and crowning(obs, m, n) then return end
+  end
+  emotes.tick(obs)
+end
+
+function decide(obs)
+  now = obs
+  M.step(obs)
+end
+
+function on_message() end
+
+function on_input(text)
+  local m = own()
+  local as, ward = string.match(text, "^as (%a+)%s*(%S*)$")
+  if as == "host" or as == "steward" or as == "fighter" then m.as, m.ward = as, ward ~= "" and ward or nil
+  elseif text == "stop" then
+    m.lead = nil
+    referee.stop()
+    wb.post("party", nil)
+    wb.log("party: stopped")
+  elseif now and string.match(text, "^begin") then
+    local from = string.match(text, "^begin (%a+)$")
+    for i, s in ipairs(PROGRAMME) do
+      if not from or s.stage == from then enter(now, m, i) return end
+    end
+  end
+end
+
+return M

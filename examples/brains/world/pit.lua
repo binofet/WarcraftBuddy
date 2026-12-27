@@ -2,7 +2,8 @@
 -- side they are of, until one is left.
 --
 --   local pit = include("world/pit")
---   pit.step(obs)        -- every tick; true while a round has us (on its list, from its call to its end)
+--   pit.step(obs)        -- every tick; true while a round has us (on its list, from its call to its end, or for the fallen
+--                        -- till it stands on the north stand again)
 --   pit.standing(round)  -- the names still in, by everybody's own notes
 --   pit.rise(obs)        -- dead with no round on: back into the body; true while at it
 --
@@ -128,7 +129,7 @@ function M.rise(obs, p)
     elseif not obs.moving then wb.move_to(body.x, body.y, body.z) end
     return true
   end
-  if not p then return false end
+  if not p or p.up then return false end
   local k = p.mine / p.of
   local at = { x = STAND[1].x + k * (STAND[2].x - STAND[1].x), y = STAND[1].y, z = STAND[1].z }
   if flat(obs, at) <= 3 then
@@ -180,9 +181,9 @@ local function before(obs, p)
     if not p.sent or not obs.moving then p.sent = true wb.move_to(at.x, at.y, at.z) end
     return
   end
-  note(p, obs, "ready")
   if obs.moving or obs.casting_spell then return end
   if meal(obs) or combat.upkeep(obs) then p.faced = nil return end
+  note(p, obs, "ready")                                  -- at its place, fed and buffed: the referee may ring
   if not p.faced then p.faced = true wb.face(math.atan2(MIDDLE.y - obs.y, MIDDLE.x - obs.x)) end
 end
 
@@ -243,7 +244,7 @@ function M.step(obs)
     end
     p.bell, p.left = r.bell, M.standing(r)
   end
-  if p.state == "out" then M.rise(obs, p) return true end
+  if p.state == "out" then return M.rise(obs, p) end
   if p.state == "won" then return true end
   if obs.time < p.bell then
     if obs.dead or obs.ghost then M.rise(obs) else before(obs, p) end

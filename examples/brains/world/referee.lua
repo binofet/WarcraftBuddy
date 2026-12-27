@@ -2,6 +2,7 @@
 --
 --   local referee = include("world/referee")
 --   referee.call(obs, { id = "steel", names = { ... }, wait = 60 })      -- the bell in sixty seconds
+--   referee.call(obs, { ..., wait = 180, early = 10 })     -- ten seconds after the last of them is ready, at the latest after wait
 --   referee.step(obs)          -- every tick while there is a round; "called" | "running" | "over" | nil
 --   referee.result()           -- after "over": { id, winner = name or nil, of =, lasted = seconds, falls = { { name, by, after }, ... } }
 --   referee.stop()             -- the word to stop: the round is over for all
@@ -19,7 +20,7 @@ local function round() return type(memory.referee) == "table" and memory.referee
 local function put(r) wb.post("pit", { id = r.id, names = r.names, bell = r.bell, gone = r.gone }) end
 
 function M.call(obs, what)
-  memory.referee = { id = what.id, names = what.names, bell = obs.time + what.wait, gone = {}, falls = {}, fell = {}, state = "called" }
+  memory.referee = { id = what.id, names = what.names, bell = obs.time + what.wait, early = what.early, gone = {}, falls = {}, fell = {}, state = "called" }
   put(memory.referee)
   wb.log(string.format("referee: %s: %d called, the bell in %d s", what.id, #what.names, what.wait))
 end
@@ -46,7 +47,18 @@ function M.step(obs)
   local r = round()
   if not r then return nil end
   if r.state == "over" or obs.tick % 4 ~= 0 then return r.state end
-  if obs.time < r.bell then return r.state end
+  if obs.time < r.bell then
+    if r.early and r.bell - obs.time > r.early then
+      for _, name in ipairs(r.names) do
+        local n = wb.posted("pitmen", low(name))
+        if type(n) ~= "table" or n.round ~= r.id or n.state ~= "ready" then return r.state end
+      end
+      r.bell = obs.time + r.early
+      wb.log(string.format("referee: %s: all %d ready, the bell in %d s", r.id, #r.names, r.early))
+      put(r)
+    end
+    return r.state
+  end
   local first = r.state == "called"
   r.state = "running"
   local told = false
