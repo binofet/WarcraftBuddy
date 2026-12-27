@@ -6323,6 +6323,7 @@ local function clear(obs, foes, goal)
       memory.waited = obs.tick
       set_phase(obs, "ready")
       if camp.loot(obs) then return end
+      if obs.moving then memory.going = nil wb.stop() end   -- on our way out already: that ends
       return combat.upkeep(obs)
     end
     if include("ponder").open(obs) then   -- what the last one left is still rolled for
