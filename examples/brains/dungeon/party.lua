@@ -7804,9 +7804,9 @@ function lead(obs, foes)
     end
   end
   if #foes == 0 and not obs.in_combat and here and obs.map ~= here.map and not party.raid and not party.escort and not party.once then
-    local name, lies = include("seek").who(obs, say)
+    local name, lies = include("seek").who(obs, say, here.outside and { map = here.outside.map, x = here.outside.meet.x, y = here.outside.meet.y })
     if name then
-      memory.waited, memory.wait_why = obs.tick, name .. " alone in a fight"
+      memory.waited, memory.wait_why = obs.tick, name .. " far from us"
       set_phase(obs, "travel")
       form(obs)
       if camp.loot(obs) or camp.consume(obs) or combat.upkeep(obs) then return end
