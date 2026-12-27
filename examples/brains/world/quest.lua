@@ -3017,8 +3017,10 @@ local ROOM = 6             -- offers are taken with fewer quests than this (M.st
 -- Whether the log has that room. Finished ones don't count: those whose taker
 -- is out of reach (another continent, Thunder Bluff's top) are carried for
 -- days, and with six of them each quest taken was dropped again (Dunnus held
--- seven, hw, 25 Dec). LOG_FULL still holds for all together.
+-- seven, hw, 25 Dec). LOG_FULL still holds for all together: Dunnus, eleven held and
+-- six of them finished, took nothing and dropped nothing (26 Dec).
 local function has_room(obs)
+  if #obs.quests >= LOG_FULL then return false end
   if #obs.quests < ROOM then return true end
   local n = 0
   for _, quest in ipairs(obs.quests) do if not quest.complete then n = n + 1 end end
