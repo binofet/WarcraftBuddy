@@ -84,6 +84,19 @@ local function weapon_back(obs)
   if fished or type(memory.fishing) == "table" then include("fishing").guard(obs) end
 end
 
+-- On a hand-in trip (quest.lua) that ends on Teldrassil, for as long as quest.lua lets one last: an hour. A taker less
+-- than a trip away is a goal only: Fonmir (25), with 6344 for Rut'theran itself, came and was shipped back every five
+-- minutes (27 Dec, 05:25 to 06:25; five more with it). quest.lua drops a goal that is paid or has no way.
+local function pays_here(obs)
+  local q = type(memory.quest) == "table" and memory.quest or {}
+  local t, g = q.trip, q.goal
+  if type(g) == "table" and g.complete == true and type(g.x) == "number" and type(g.y) == "number" and travel.island(g) then
+    for _, held in ipairs(obs.quests or {}) do if held.id == g.quest and held.complete and not held.failed then return true end end
+  end
+  return type(t) == "table" and type(t.x) == "number" and type(t.y) == "number" and type(t.at) == "number" and
+         obs.tick >= t.at and obs.tick - t.at < 14400 and travel.island(t)
+end
+
 function decide(obs)
   weapon_back(obs)
   lineage.step(obs)                           -- The life's record (Tirion): counts only, changes nothing.
@@ -114,8 +127,10 @@ function decide(obs)
   end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   -- Teldrassil's own quests end about level 11; past that, Darkshore.
-  -- One who has come back to buy its mount in Darnassus stays till that is done.
-  if (travel.island(obs) and obs.level >= 12 and not include("mount").bound(obs)) or (memory.travel and memory.travel.sail) or (wb.riding and wb.riding()) then
+  -- One who has come back to buy its mount in Darnassus stays till that is done; one with a finished quest to
+  -- hand in here likewise: Nenmir (33) flew to Rut'theran for one in Darnassus 49 times in four hours, and
+  -- took the Moonspray back each time (27 Dec; Rexxar).
+  if (travel.island(obs) and obs.level >= 12 and not include("mount").bound(obs) and not pays_here(obs)) or (memory.travel and memory.travel.sail) or (wb.riding and wb.riding()) then
     local crossing = memory.travel and memory.travel.sail
     if travel.sail(obs) then return end
     -- Set down on the mainland: Teldrassil is a place left (life.moved), and
@@ -155,6 +170,7 @@ function on_input(text)
     memory.resting = nil
   elseif text == "forget" then
     memory.quest, memory.life = nil, nil
+  elseif include("over_sea").input(text) then      -- "sea trips on", "sea trips off": as in horde.lua
   elseif text == "why" then               -- What it makes of each creature in view.
     local kinds = quest.prey(memory.shown)
     for _, u in ipairs(memory.shown.units) do

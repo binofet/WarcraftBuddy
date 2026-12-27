@@ -45,6 +45,10 @@ M.WANTED = {
   { spell = 3173, stock = 40 }, { spell = 2337, stock = 40 },     -- Lesser Mana (14), Lesser Healing (3)
   { spell = 3447, stock = 40 }, { spell = 3452, stock = 40 },     -- Healing (12), Mana (22)
   { spell = 7181, stock = 20 }, { spell = 11448, stock = 20 },    -- Greater Healing (21), Greater Mana (31)
+  -- Superior Healing (35), which also raises the skill from 225 to the next, Superior Mana (41). alone: only for who plays
+  -- for itself; the owner's companions wait for the owner's word (27 Dec).
+  { spell = 11457, stock = 20, alone = true }, { spell = 17553, stock = 20, alone = true, leave = true },
+  -- leave: also for a companion given leave by the owner ("artisan superior on"), while the owner is away.
   { spell = 3757, stock = 4 }, { spell = 3755, stock = 4 },       -- Woolen Bag, Linen Bag
   -- Gear for those who start out: leather bracers, cloak, boots, belt, pants; linen cloak, pants, woolen boots, gloves.
   { spell = 9059, stock = 3 }, { spell = 9058, stock = 3 }, { spell = 2149, stock = 3 }, { spell = 3763, stock = 3 }, { spell = 9068, stock = 3 },
@@ -54,18 +58,22 @@ M.WANTED = {
 -- Made on the way to something wanted: bolts from cloth, leather from scraps.
 local PARTS = { [2996] = 2963, [2997] = 2964, [2318] = 2881 }
 -- What a trainer teaches of the above, by skill line.
-local LESSONS = { [171] = { 2330, 2331, 2337, 3173, 3447, 3452, 7181, 11448 }, [197] = { 2963, 3755, 2964, 3757, 2387, 12044, 2401, 3843 },
+local LESSONS = { [171] = { 2330, 2331, 2337, 3173, 3447, 3452, 7181, 11448, 11457, 17553 }, [197] = { 2963, 3755, 2964, 3757, 2387, 12044, 2401, 3843 },
   [165] = { 2152, 2881, 9059, 9058, 2149, 3763, 9068 },
   [333] = { 7788, 7745 } }                                        -- Minor Striking, Minor Impact (enchants.lua)
 
 -- The skill at which a trainer teaches each (the realm's public trainer table); none: with the craft itself.
-local TAUGHT_AT = { [2331] = 25, [2337] = 55, [3447] = 110, [3173] = 120, [7181] = 155, [3452] = 160, [11448] = 205,
+local TAUGHT_AT = { [2331] = 25, [2337] = 55, [3447] = 110, [3173] = 120, [7181] = 155, [3452] = 160, [11448] = 205, [11457] = 215, [17553] = 260,
   [3755] = 45, [2964] = 75, [3757] = 80, [3843] = 85, [2401] = 95, [3763] = 80, [9068] = 95, [7788] = 90, [7745] = 100 }
 -- What they cost, and the next rank of any craft by the cap it lifts (the same table; the good name of a trainer's
 -- people takes a little off). Looked at before the way there: Gorfay, with 730c, rode to a trainer twelve times
 -- for a rank of 5,000c, some of it 2,000 yards, and picked nothing in one whole half hour (25 Dec).
-local PRICE = { [2331] = 100, [2337] = 1000, [3173] = 1500, [3447] = 4000, [7181] = 5000, [3452] = 5000, [11448] = 9000, [3755] = 100, [2964] = 100,
+local PRICE = { [2331] = 100, [2337] = 1000, [3173] = 1500, [3447] = 4000, [7181] = 5000, [3452] = 5000, [11448] = 9000, [11457] = 10000, [17553] = 15000, [3755] = 100, [2964] = 100,
   [3757] = 200, [2401] = 300, [3843] = 400, [3763] = 300, [9068] = 400, [7788] = 500, [7745] = 500 }
+-- The herbalism its plants ask (Sungrass, Blindweed): with less the lesson waits, and the purse is for the next rank.
+local ASKS = { [11457] = 230, [17553] = 235 }
+local ALONE = {}
+for _, w in ipairs(M.WANTED) do if w.alone then ALONE[w.spell] = true end end
 local RANK_PRICE = { [75] = 500, [150] = 5000, [225] = 50000 }
 
 -- Everything held: obs.items stops at 64, and an artisan holds well over a
@@ -162,11 +170,12 @@ function M.plan(obs, s)
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do known[r.spell] = r end
   local have = M.counts(obs)
   local can, first = {}, {}
-  for _, w in ipairs(M.WANTED) do if known[w.spell] and known[w.spell].makes then can[known[w.spell].makes] = true end end
+  local function ours_to_make(w) return s.alone or not w.alone or w.leave and s.superior == true end
+  for _, w in ipairs(M.WANTED) do if known[w.spell] and known[w.spell].makes and ours_to_make(w) then can[known[w.spell].makes] = true end end
   local wished = supply.wished and supply.wished(obs, can) or {}
   for _, w in ipairs(M.WANTED) do
     local r = known[w.spell]
-    if r and r.makes then
+    if r and r.makes and ours_to_make(w) then
       local ours = math.min(s.made[r.makes] or 0, have[r.makes] or 0)
       -- Its parts first, as many as are lacking.
       for _, g in ipairs(r.reagents) do
@@ -186,17 +195,36 @@ function M.plan(obs, s)
   for i = 1, #first do table.insert(list, 1, first[i]) end
   return list, have, known
 end
--- The plants a potion asked for in vain still lacks: { [name] = true }.
-function M.asked_for(obs, s)
+-- The plants still lacking for what the owner gave leave to go far for: { [name] = true }, empty without leave.
+function M.far_plants(obs, s)
   local out = {}
+  if s.superior ~= true then return out end
+  local leave = {}
+  for _, w in ipairs(M.WANTED) do if w.leave then leave[w.spell] = true end end
   local list, have = M.plan(obs, s)
   for _, p in ipairs(list) do
-    for _, g in ipairs(p.asked and p.recipe.reagents or {}) do
-      local name = to_use(have, g.item) < p.asked * g.count and wb.item_name and wb.item_name(g.item)
+    for _, g in ipairs(leave[p.spell] and p.missing > 0 and p.recipe.reagents or {}) do
+      local name = to_use(have, g.item) < p.missing * g.count and wb.item_name and wb.item_name(g.item)
       if name and s.grows and s.grows[name] then out[name] = true end
     end
   end
   return out
+end
+
+-- The plants a potion asked for in vain still lacks: { [name] = true }.
+function M.asked_for(obs, s)
+  local out, rows = {}, {}
+  local list, have = M.plan(obs, s)
+  for _, p in ipairs(list) do
+    local lacks = {}
+    for _, g in ipairs(p.asked and p.recipe.reagents or {}) do
+      local name = to_use(have, g.item) < p.asked * g.count and wb.item_name and wb.item_name(g.item)
+      if name and s.grows and s.grows[name] then out[name], lacks[name] = true, true end
+    end
+    if next(lacks) then rows[#rows + 1] = { lacks = lacks, level = (supply.GOODS[p.makes] or {})[2] or 0, n = #rows } end
+  end
+  table.sort(rows, function(a, b) if a.level ~= b.level then return a.level > b.level end return a.n < b.n end)
+  return out, rows
 end
 
 -- Reagents the missing potions still need, by item: herbs already held are
@@ -502,7 +530,7 @@ local function unlearned(s, obs)
       for _, id in ipairs(spells) do
         -- Not before the trainer would teach it: the way there is long, and found nothing (eight of ten
         -- alchemists spent a half hour on it after a restart, 25 Dec).
-        local sp = not known[id] and (TAUGHT_AT[id] or 0) <= (skill_of(line) or 0) and (PRICE[id] or 0) <= (obs.money or 0) - M.floor() and wb.spell(id)
+        local sp = not known[id] and (s.alone or not ALONE[id]) and (ASKS[id] or 0) <= (skill_of(182) or 0) and (TAUGHT_AT[id] or 0) <= (skill_of(line) or 0) and (PRICE[id] or 0) <= (obs.money or 0) - M.floor() and wb.spell(id)
         if sp and sp.name then names[sp.name] = true end
       end
       if next(names) then return line, names end

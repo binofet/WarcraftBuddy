@@ -43,3 +43,36 @@ do
   raise.run(look(900))
   expect(pressed == before, "and not pressed on that body again", pressed - before)
 end
+
+-- A body against a wall, 2.9 yards the nearest the ground lets us: given up as well, so that it
+-- releases (Oulmir over Oulbel, 2026-12-26 22:35). While we do get nearer, nothing is counted.
+do
+  local function stand(moves)
+    memory = {}
+    body.distance = moves and 14 or 2.9
+    local y, shown = body.distance, {}
+    for tick = 2000, 2400 do
+      local n = pressed
+      local o = look(tick, shown)
+      o.y = y
+      raise.run(o)
+      if raise.refused(body.guid) then return tick - 2000 end
+      if moves and walked and y > 4 then y = y - 1.75 body.distance = y end
+      walked = nil
+      shown = pressed > n and { { spell = 1, stage = "failed", reason = 47, age = 0.2 } } or {}
+    end
+  end
+  local after = stand(false)
+  expect(after, "no nearer than 2.9 yards, refused each time: given up", after)
+  memory = {} body.distance = 14
+  raise.run(look(3000)) raise.run(look(3001, { { spell = 1, stage = "failed", reason = 47, age = 0.2 } }))
+  for i = 1, 5 do local o = look(3001 + i * 4) o.y = 14 - i * 1.75 body.distance = o.y raise.run(o) end
+  local n = memory.raise_near and memory.raise_near[body.guid]
+  expect(not raise.refused(body.guid) and not (n and n.stuck), "on the way to it: not taken for as near as we get", tostring(n and n.stuck))
+  body.dead = false
+  raise.run(look(3100))
+  expect(not (memory.raise_near and memory.raise_near[body.guid]), "up again: forgotten")
+  memory = { raise_near = 5 } body.dead, body.distance = true, 2.9
+  expect(pcall(stand, false), "another shape of it in the memory does no harm")
+end
+if bad > 0 then error("failed: " .. bad) end

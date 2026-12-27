@@ -1,5 +1,6 @@
 -- What becomes of a boss's body, in each one's own log: it is ours to open or
--- not, opened, or left closed and why. Only a record; nothing is done here.
+-- not, opened, or left closed and why; and whether one of ours is still on the
+-- way to open one, which the leader waits for before the party leaves.
 -- (Nozdormu, 2026-12-26: in the film of dg4h's Blackfathom no loot window by
 -- any of the five for Gelihast, Kelris and Lady Sarevess, and no line said why.)
 local camp = include("camp")
@@ -10,6 +11,15 @@ function M.look(obs, here)
   memory.boss_body = kept
   local seen = {}
   for _, u in ipairs(obs.units or {}) do
+    -- Alive: another copy's boss under the same guid, and what we know of the last
+    -- one's body is not his. (Our later runs of one dungeon wrote no line of a
+    -- boss's body at all: Guxdan's second Ragefire run would have been silent.)
+    if u.guid and not u.dead and kept[u.guid] ~= nil then
+      kept[u.guid] = nil
+      for _, list in ipairs({ "loot_opened", "loot_no" }) do
+        if type(memory[list]) == "table" then memory[list][u.guid] = nil end
+      end
+    end
     if u.dead and not u.is_player and u.guid then
       for _, stop in ipairs(here.stops or {}) do
         if stop.boss == u.entry then
@@ -51,6 +61,48 @@ function M.look(obs, here)
       end
     end
   end
+end
+
+-- We are opening a boss's body, or on our way to it. It ends by itself: opened,
+-- or given up by camp.loot, or not to be opened at all (camp.closed). Full bags
+-- are no end while something in them may go for it (room.lua, body: it took the
+-- mage of dgh seven seconds, and the party was on its way out by then).
+local function makes_room(obs)
+  return obs.free_slots == 0 and not obs.in_combat and rawget(wb, "destroy") and
+         include("room").old(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, math.huge) ~= nil
+end
+local function at_one(obs)
+  local l = obs.loot
+  for _, u in ipairs(obs.units or {}) do
+    if u.dead and camp.boss(u) and
+       (u.lootable and (not camp.closed(obs, u) or makes_room(obs)) or l and (l.stage == "opening" or l.stage == "taking") and memory.looted and memory.looted[u.guid]) then return true end
+  end
+  return false
+end
+
+-- Only the one whose turn it is sees that a body can be opened, so that one
+-- tells the leader, at once and each second while it lasts. (Bazzalan, Ragefire Chasm,
+-- 2026-12-26 21:42:40: the priest 19 yards from the body and walking to it, the
+-- leader's "no stops left" a second later, and all five home by the stone.)
+local SECOND = 4   -- ticks
+local told, sent = {}, nil
+function M.tell(obs, leader)
+  if sent and obs.tick >= sent and obs.tick - sent < SECOND or not at_one(obs) then return end
+  sent = obs.tick
+  wb.tell(leader, "atbody")
+end
+
+function M.heard(peer, word, now)
+  if word ~= "atbody" then return false end
+  told[peer] = now or 0
+  return true
+end
+
+-- True while one of us is at it: ourselves, or by a word no older than two of them.
+function M.open(obs, now)
+  if at_one(obs) then return true end
+  for _, at in pairs(told) do if (now or 0) >= at and (now or 0) - at <= 2 then return true end end
+  return false
 end
 
 return M

@@ -20,8 +20,9 @@ local function run(opt)
   local function aim(g) aimed[#aimed + 1] = g return true end
   wb = setmetatable({ name = opt.name, log = function(t) said[#said + 1] = t end, kept = function() return nil end, keep = function() return true end, tell = function() return true end,
     spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
-    creature = function() return { type = 7, rank = 1 } end, combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end,
-    sight = function() return true end, attack = aim, shoot = aim, approach = aim, cast = function(_, g) return aim(g) end, spell = function() return nil end, uses = function() return {} end,
+    creature = function(e) return { type = opt.root and e == opt.other and 11 or 7, rank = 1 } end,
+    auras = function(g) return opt.root and g == "0000000000000401" and { { spell = opt.root, remaining = 8 } } or {} end, combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end,
+    sight = function() return true end, attack = aim, shoot = aim, approach = aim, cast = function(_, g) return aim(g) end, spell = function(id) return id == 31983 and { name = "Earthgrab", radius = 10, auras = { 26, 0, 3 }, effects = { 6, 3, 6 }, points = {}, targets = {}, cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 30, range_min = 0, range_friend = 0 } or nil end, uses = function() return {} end,
     move_to = function() went = went + 1 return true end, path = function() return { length = 10, partial = false, points = {} } end }, { __index = function() return none end })
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
@@ -36,7 +37,7 @@ local function run(opt)
                 presses = {}, auras = {}, objects = {}, bar = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
     memory.now = o.time
     local function foe(g, e, n, d) o.units[#o.units + 1] = { guid = g, entry = e, name = n, hostile = true, dead = false, health = e == (opt.other or 20208) and 5 or 1000, max_health = e == (opt.other or 20208) and 5 or 1000, level = 27,
-      x = -700 + d, y = 550, z = -280, distance = d, target = opt.name == "Guxdan" and o.guid or "0000000000000401", targeting_me = opt.name == "Guxdan", power = 0, max_power = 0, power_type = 1, moving = false, facing = 0, reach = 1.5, unit_flags = 0x80000 } end
+      x = -700 + d, y = 550, z = -280, distance = math.abs(d), target = opt.name == "Guxdan" and o.guid or "0000000000000401", targeting_me = opt.name == "Guxdan", power = 0, max_power = 0, power_type = 1, moving = false, facing = 0, reach = 1.5, unit_flags = 0x80000 } end
     local i = 0
     for _, m in ipairs({ "Guxdan", "Nusbel", "Delzin", "Joxfay", "Bexhil" }) do
       i = i + 1
@@ -72,4 +73,13 @@ local first = run({ name = "Nusbel", seconds = 3 })
 expect(not first and not shot(), "the healer heals on, where they stand", tostring(first) .. all())
 first = run({ name = "Delzin", seconds = 3, other = 18179 })
 expect(first and not has("mends them"), "a totem that harms is still stepped off", tostring(first) .. all())
+-- What holds the tank (the Slave Pens, 2026-12-26 12:43:15; the tank is two yards behind us).
+run({ name = "Delzin", seconds = 3, other = 18176, root = 31983, d = 12 })
+expect(not shot(), "the tank held, the totem beyond its root's reach of him: not that one", all())
+run({ name = "Delzin", seconds = 3, other = 18176, root = 31983, d = -11 })
+expect(shot() and has("holds guxdan, 11 yards off us: killed first"), "the totem that holds the tank is killed first, said", all())
+run({ name = "Delzin", seconds = 3, other = 18176, d = -11 })
+expect(not shot(), "nobody held: no shot at it", all())
+run({ name = "Delzin", seconds = 3, other = 18177, root = 31983, d = -11 })
+expect(not shot(), "one that harms nobody: no shot at it", all())
 if bad > 0 then error("failed: " .. bad) end

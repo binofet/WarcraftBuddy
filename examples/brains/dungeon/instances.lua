@@ -252,6 +252,9 @@ M.instances.smlib = {
   outside = { map = 0, door = { x = 2859.7, y = -824.9, z = 160.3 }, meet = { x = 2870.9, y = -820.2, z = 160.3 } },
   exit = { x = 253.6, y = -196.8, z = 18.8 },
   hearth_out = { inn = { alliance = SOUTHSHORE } },
+  -- Doan's Arcane Explosion, ten yards by the spell's own data: 35 hits for 5,554 in one
+  -- fight, a healer of 842 health dead of it (dg4a-smlib-pk1, 2026-12-27 03:20:20).
+  keep_off = { [6487] = 10 },
   stops = {
     { boss = 3974, name = "Houndmaster Loksey", x = 119.9, y = -260.9, z = 18.6 },
     { boss = 6487, name = "Arcanist Doan", x = 148.3, y = -428.7, z = 18.5 },
@@ -333,15 +336,17 @@ M.instances.smcath = {
 -- enough for either altar on this server. The doors 124368 and 141869 on that
 -- way have no lock: opened by hand. The stone figures about him stand still
 -- until he calls them, one every ten seconds, more at 70% and 40%.
--- Left out: Ironaya, behind the Seal of Khaz'Mul (the Staff of Prehistoria,
--- made of Revelosh's Shaft of Tsol and the medallion in Baelog's Chest), and
--- Baelog with his two, who fight only the Horde. Nothing else lies behind them.
+-- Ironaya stands behind the Seal of Khaz'Mul (124372). The keystone before it
+-- wants the Staff of Prehistoria (7733; lock 359), made of Revelosh's Shaft of
+-- Tsol (7741) and the medallion in Baelog's Chest (7740), either used with both
+-- in the bags (pieces.lua). Baelog and his two stand by the chest: a fight for
+-- the Horde, the Alliance's own people. Places from their spawns, every leg
+-- asked of the map; what any of them does in a fight is for our recordings.
 -- From 36, as the Cathedral, which comes first (next.lua): what stands inside
 -- is 35 to 40, the bosses 39 and 40. Not walked by a party yet.
 M.instances.ulda = {
   levels = { 36, 45 },
   name = "Uldaman", map = 70,
-  without = { alliance = "Ironaya", horde = "Ironaya and Baelog's three" },   -- not a full clear yet (next.lua)
   outside = { map = 0, door = { x = -6060.0, y = -2954.8, z = 210.0 }, meet = { x = -6073.0, y = -2957.0, z = 210.0 }, unchecked = true },
   exit = { x = -228.2, y = 40.0, z = -45.9 },
   opened_by = { [124367] = 4857, [124369] = 2748 },
@@ -355,8 +360,15 @@ M.instances.ulda = {
   -- 19:35, all within ten yards but one just beyond; more than half of what
   -- the Warders dealt, and healer and casters stood in it. (aloof.lua)
   keep_off = { [10120] = 10 },
+  pieces = { { 7741, 7740, makes = 7733 } },
   stops = {
+    { boss = 6906, name = "Baelog", x = -353.0, y = 117.2, z = -44.4, side = "horde" },
+    { boss = 6907, name = "Eric the Swift", x = -358.3, y = 118.9, z = -44.4, side = "horde" },
+    { boss = 6908, name = "Olaf", x = -357.0, y = 132.1, z = -47.7, side = "horde" },
+    { name = "the medallion in Baelog's Chest", take = 7740, from = 123329, unless = 7733, x = -353.0, y = 117.0, z = -44.4 },
     { boss = 6910, name = "Revelosh", x = -225.6, y = 161.2, z = -44.5 },
+    { name = "the Keystone", click = 124371, with = 7733, opens = 124372, x = -234.7, y = 239.6, z = -49.9 },
+    { boss = 7228, name = "Ironaya", x = -235.7, y = 309.6, z = -47.6 },
     { boss = 7206, name = "Ancient Stone Keeper", x = -38.4, y = 221.3, z = -48.4 },
     { boss = 7291, name = "Galgann Firehammer", x = -10.4, y = 414.7, z = -46.9 },
     { boss = 4854, name = "Grimlok", x = 56.7, y = 455.3, z = -41.0 },
@@ -453,6 +465,13 @@ M.instances.stocks = {
   levels = { 22, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Stockade", map = 34,
   outside = { map = 0, door = { x = -8761.8, y = 848.6, z = 87.8 }, meet = { x = -8764.8, y = 846.1, z = 87.5 }, unchecked = true },
+  -- The Horde's way (crossing.lua; the owner, 2026-12-26: both sides do both).
+  -- From Grom'gol on foot, 4,543 yards by the client's map. Published spawns
+  -- within 60 yards of it of level 50 or more: none from yard 164 (Grom'gol's
+  -- own) to yard 3,839 but a spirit healer; there, before Stormwind's gate, the
+  -- first guards of 75, who notice a level 38 from 45 yards, and guards up to
+  -- the door. Undressed at yard 3,780, dressed inside. NOT WALKED YET.
+  across = { horde = { by = { x = -12441.3, y = 215.0, z = 31.3 }, bare = { x = -9195.9, y = 430.5, z = 91.6 }, hearth_out = { above = -1000 } } },
   exit = { x = 39.4, y = 0.8, z = -12.8 },
   stops = {
     { boss = 1696, name = "Targorr the Dread", x = 159.6, y = 1.3, z = -25.6 },
@@ -793,6 +812,26 @@ M.instances.ubog = {
     { name = "the leap through the crack", x = 335.5, y = -477.3, z = 52.1, jump = { x = 348.0, y = -475.5, z = 24.6 } },
     { boss = 17826, name = "Swamplord Musel'ek", x = 289.0, y = -122.0, z = 29.8 },
     { boss = 17882, name = "The Black Stalker", x = 143.0, y = 9.0, z = 27.0 },
+  },
+}
+
+-- Mana-Tombs (map 557), in the ring of Auchindoun, Terokkar Forest: in by area
+-- trigger 4405, out by 4401. The first door of Outland our parties can walk to:
+-- by the walking map 4,900 yards from Thrallmar, 4,050 from Honor Hold, with a
+-- town of each side on the way (Stonebreaker Hold, Allerian Stronghold). One way
+-- through: 165 yards to Pandemonius, 335 on to Tavarok, 440 up to the Prince,
+-- 930 back out. Places by the published spawns; not yet run by one of ours, so
+-- nothing is said here of what its bosses do.
+M.instances.tombs = {
+  levels = { 65, 66 },   -- its creatures are 64 to 66: after the Underbog, which begins at 64
+  name = "Mana-Tombs", map = 557,
+  outside = { map = 530, door = { x = -3068.1, y = 4942.8, z = -101.0 }, meet = { x = -3104.2, y = 4945.5, z = -101.5 }, unchecked = true },
+  exit = { x = 13.0, y = 1.3, z = -0.9 },
+  turns = { [18431] = true },   -- Ethereal Beacon: an Apprentice some twenty seconds on (our recording, turns.lua)
+  stops = {
+    { boss = 18341, name = "Pandemonius", x = -68.0, y = -118.9, z = -1.2 },
+    { boss = 18343, name = "Tavarok", x = -321.7, y = -222.2, z = -0.8 },
+    { boss = 18344, name = "Nexus-Prince Shaffar", x = -184.4, y = 9.3, z = 16.8 },
   },
 }
 

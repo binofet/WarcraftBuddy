@@ -6,6 +6,7 @@ local M = {}
 
 M.ranged = true
 M.nuke = "Smite"
+M.HEALS = 0.65   -- the share of health under which a friend gets a heal (dungeon/hold.lua reads it too)
 
 local FLAGS = { "Warsong Flag", "Silverwing Flag", "Netherstorm Flag" }
 
@@ -80,8 +81,15 @@ end
 -- nor with nobody to turn to. (Nusbel, 24, in the Stockade, 25 Dec 14:59:05:
 -- three on the priest after a Renew, the warrior six yards off; a shield, a Renew
 -- and a Heal that was broken, and dead in eight seconds, Fade never pressed.)
+-- And not from those that only look at us and are another's (c.only_looks): 230 of 1,265 Fades in the
+-- recordings of 25 to 27 Dec 2026, and after 32 of them one was ours while Fade was still cooling.
 local function fade(c)
   if not c.obs.in_combat or not creatures_only(c, "self") then return false end
+  local ours = false
+  for _, e in ipairs(c.obs.units) do
+    if e.hostile and not e.dead and e.target == c.obs.guid and not c.only_looks(e) then ours = true end
+  end
+  if not ours then return false end
   for _, u in ipairs(c.obs.units) do
     if u.in_party and u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.distance <= 30 and
        (u.power_type == 1 or u.class == 2 or u.class == 6) then return c.cast("Fade") end
@@ -93,8 +101,12 @@ function M.support(c)
   local who, part, foes, danger = triage(c)
   if part > 0.5 and foes == 0 and not c.obs.in_combat and c.mana < 0.9 and c.has("Drink") then return false end   -- a scratch can wait
   if danger < 0.35 then
+    -- Pain Suppression before Inner Focus, never under it: it would take the
+    -- free cast for a spell of 8% of our base mana, where a heal is 16% to
+    -- 32%. (Oulmir, the Underbog, 26 Dec: at three of five Inner Focuses.)
+    if foes > 0 and not c.has("Inner Focus") and c.cast("Pain Suppression", who) then return true end
     if c.ready("Inner Focus") and c.cast("Inner Focus", nil, { off_gcd = true }) then return true end
-    if (foes > 0 and c.cast("Pain Suppression", who)) or shield(c, who) then return true end
+    if shield(c, who) then return true end
   end
   -- Before our own shield and heals, which only hold what is on us; not
   -- before the heal of another who is nearly dead.
@@ -113,7 +125,7 @@ function M.support(c)
   local rage = who ~= "self" and who.power_type == 1
   if foes > 0 and part < 0.95 and c.mana > 0.15 and not (pve and rage) and shield(c, who) then return true end
   local extra = c.favour(who)
-  if part < 0.65 + extra then
+  if part < M.HEALS + extra then
     -- Under creatures, Flash Heal for the dying only: it heals least for its
     -- mana. Under players, quick heals first, as before. (Until 26 Dec whoever
     -- no creature was on counted as under players: under Quagmirran's volleys

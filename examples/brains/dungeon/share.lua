@@ -6,6 +6,12 @@
 -- under five; whoever carries some and stands beside her hands them over, by
 -- the trade that serves the mage's water (camp.hand). Out of fights only, and
 -- nobody walks for it.
+-- Five of a poor kind are no reason to keep silent: a fight allows one potion.
+-- (Uldaman, 2026-12-27 02:58:34: the Alliance 39s' healer drank a Minor one at
+-- 31% and was at 9% thirty seconds later, all five dead at the last boss; she
+-- had sixteen Minor, so she never asked, and the warlock beside her carried two
+-- Greater, four Mana and six Lesser.) So she also says of what level her best
+-- five are, and is given better ones.
 local M = {}
 
 local ENOUGH = 5       -- the healer's: said and given while under it
@@ -59,19 +65,40 @@ function M.make_room(obs, t, h)
   return true
 end
 
--- The healer's: "mp <how many> <stacks she has room for>" to the others.
-function M.tell(obs, have, tell_all)
-  if obs.in_combat or obs.dead or obs.ghost or obs.power_type ~= 0 or have >= ENOUGH then return end
+-- Of what level the poorest of our best five is; 0 with fewer than five.
+local function poorest(list)
+  table.sort(list, function(a, b) return a.level > b.level end)
+  local n = 0
+  for _, p in ipairs(list) do
+    n = n + p.count
+    if n >= ENOUGH then return p.level end
+  end
+  return 0
+end
+
+-- The best kind there is at a level, by what each asks for.
+local function best_at(level)
+  for _, d in ipairs(include("camp").MANA_POTIONS) do if d[1] <= (level or 0) then return d[1] end end
+  return 0
+end
+
+-- The healer's: "mp <how many> <stacks she has room for> <level of her best
+-- five>" to the others. `list`: her mana potions, { guid, count, level }.
+function M.tell(obs, list, tell_all)
+  if obs.in_combat or obs.dead or obs.ghost or obs.power_type ~= 0 then return end
+  local have, level = 0, poorest(list)
+  for _, p in ipairs(list) do have = have + p.count end
+  if have >= ENOUGH and level >= best_at(obs.level) then return end
   local at = memory.potion_told
   if type(at) == "number" and obs.tick >= at and obs.tick - at < SAY then return end
   memory.potion_told = obs.tick
-  tell_all(string.format("mp %d %d", have, room(obs)))
+  tell_all(string.format("mp %d %d %d", have, room(obs), level))
 end
 
 -- Heard by the others.
-function M.heard(name, count, now, stacks)
+function M.heard(name, count, now, stacks, level)
   count = tonumber(count)
-  if count then memory.potion_ask = { name = string.lower(name), have = count, time = now or 0, room = tonumber(stacks) } end
+  if count then memory.potion_ask = { name = string.lower(name), have = count, time = now or 0, room = tonumber(stacks), level = tonumber(level) } end
 end
 
 -- One who carries some: true while the tick is the offer's. `list`: our mana
@@ -85,7 +112,7 @@ function M.offer(obs, list, now, say)
   end
   local a = memory.potion_ask
   if #list == 0 or obs.in_combat or obs.dead or obs.ghost or not wb.trade_ask or not wb.trade_put or (wb.trade and wb.trade()) then return false end
-  if type(a) ~= "table" or type(a.time) ~= "number" or type(a.have) ~= "number" or a.have >= ENOUGH or now - a.time > FRESH or now < a.time then return false end
+  if type(a) ~= "table" or type(a.time) ~= "number" or type(a.have) ~= "number" or a.have >= ENOUGH and type(a.level) ~= "number" or now - a.time > FRESH or now < a.time then return false end
   if g and (obs.tick - g.at < AGAIN or g.tries >= TRIES and obs.tick - g.at < REST) then return false end
   for _, m in ipairs(obs.party or {}) do
     if string.lower(m.name or "") == a.name and m.in_view and not m.dead and m.online ~= false and (m.distance or 99) <= BESIDE then
@@ -99,14 +126,18 @@ function M.offer(obs, list, now, say)
         return false
       end
       memory.potion_no_room = nil
+      -- Fewer than five: whatever she can drink. Five: five better than those.
+      local held, above = a.have, 0
+      if held >= ENOUGH then held, above = 0, a.level end
+      table.sort(list, function(x, y) return x.level > y.level end)
       for _, p in ipairs(list) do
-        if a.have + n < ENOUGH and #give < most and p.level <= (m.level or 0) then give[#give + 1], n = p.guid, n + p.count end
+        if held + n < ENOUGH and #give < most and p.level <= (m.level or 0) and p.level > above then give[#give + 1], n = p.guid, n + p.count end
       end
       if n == 0 then return false end
       memory.potion_gift = { at = obs.tick, tries = g and g.tries < TRIES and g.tries + 1 or 1, open = true, guid = m.guid, name = a.name, give = give, count = n }
       if obs.moving then wb.stop() end
       wb.trade_ask(m.guid)
-      say(obs, string.format("%d mana potions to %s, who has %d", n, a.name, a.have))
+      say(obs, string.format("%d mana potions to %s, who has %d%s", n, a.name, a.have, a.have >= ENOUGH and ", but none so good" or ""))
       return true
     end
   end
@@ -137,7 +168,7 @@ function M.over(whole)
   g.open = nil
   if whole then
     g.tries = 0
-    if type(a) == "table" then a.have = (a.have or 0) + (g.count or 0) end   -- until she says it herself
+    if type(a) == "table" then a.have, a.level = (a.have or 0) + (g.count or 0), nil end   -- until she says it herself
   end
   wb.log(string.format("DG mana potions to %s: %s", tostring(g.name), whole and "given" or "the trade came to nothing"))
 end

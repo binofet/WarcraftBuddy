@@ -53,6 +53,18 @@ local function hidden(obs)
   return false
 end
 
+-- By the ground too it is no farther than the spell reaches: else it stands on
+-- another floor, or round the house, and hides nobody from us. "Planning": not
+-- known yet, asked again. (Degzan, Uldaman, 2026-12-26 21:38:55 to 21:49: the
+-- Temple Door 17 yards off is 25 yards below, 288 by the way there; not a step
+-- was made, this took every tick, and the party stood ten minutes for its mage.)
+local function near_on_foot(o, reach)
+  if not rawget(wb, "path") then return true end
+  local way, why = wb.path(o.x, o.y, o.z)
+  if type(way) ~= "table" then return why == nil, why == "planning" end
+  return not way.partial and (way.length or 0) <= reach
+end
+
 -- True while we are at it.
 function M.step(obs, say)
   if not rawget(wb, "sight") or obs.dead or obs.ghost then return false end
@@ -63,22 +75,27 @@ function M.step(obs, say)
     if not reach or hidden(obs) then return false end
     local best
     for _, o in ipairs(obs.objects or {}) do
-      if o.type == DOOR and o.ready and stood[o.guid] and o.distance <= reach and (not best or o.distance < best.distance) then best = o end
+      if o.type == DOOR and o.ready and stood[o.guid] and o.distance <= reach and (not best or o.distance < best.distance) and near_on_foot(o, reach) then best = o end
     end
     if not best or not camp.may_use(obs, best) then return false end
     -- Nor past one that is not in the fight: it would be on us alone.
     if include("on_way").first(obs, best, 0, function(u) return math.floor((u.unit_flags or 0) / IN_FIGHT) % 2 == 1 end) then return false end
-    d = { guid = best.guid, tries = 0 }
+    d = { guid = best.guid, tries = 0, reach = reach }
     memory.leaf = d
     say(obs, string.format("%s fell shut between us, %.0f yards off: opening it", best.name or tostring(best.entry), best.distance))
   end
   local door
   for _, o in ipairs(obs.objects or {}) do if o.guid == d.guid then door = o end end
   if not door or not door.ready then memory.leaf = nil return false end   -- open, or out of view
+  local near, planning = true, nil
+  if type(d.reach) == "number" then near, planning = near_on_foot(door, d.reach) end
+  if type(d.reach) ~= "number" or not near and not planning then memory.leaf = nil return false end   -- begun before this rule, or no short way there any more
   if type(d.at) == "number" and obs.tick >= d.at and obs.tick - d.at < 16 then return false end   -- the click is on its way, as at the other doors
   if d.tries >= 3 then memory.leaf = nil return false end
   if door.distance > 4 then   -- the server refuses a click from further off
-    if not obs.moving then wb.approach(door.guid, 3) end
+    if obs.moving then return true end
+    local ok, why = wb.approach(door.guid, 3)
+    if not ok and not string.find(tostring(why), "^planning") then memory.leaf = nil return false end   -- refused: it is not ours to stand for
     return true
   end
   if obs.moving then wb.stop() return true end

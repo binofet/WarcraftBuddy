@@ -256,7 +256,12 @@ end
 -- was sent back, five times in the last fifty seconds. He had 858 of 22,860
 -- left when all but one of us were dead.) With `yet` such a one counts as
 -- well, unless it is stunned, confused or fleeing: those we leave be. The raid does not ask for it.
-local HELPLESS = { 0x40000, 0x400000, 0x800000 }
+-- Not the one the leader is on: stunned, it names nobody, and it is his all the same.
+-- (Ourdan, the Mana-Tombs, 2026-12-26 23:35:17, from the recording: our Succubus
+-- seduced the Darkcaster he fought, for 0.3 seconds; it was off this list, and he
+-- set out for a Sorcerer 37 yards away.)
+local STUNNED = 0x40000
+local HELPLESS = { STUNNED, 0x400000, 0x800000 }
 local NOBODY = { ["0000000000000000"] = true, ["0"] = true, [""] = true }
 -- A creature turned on one of ours that cannot come to them, nor they to it:
 -- the server has us out of combat, nobody loses health and nor does it. That
@@ -304,8 +309,59 @@ local function struck(obs, v)
   v.power = power
   return hit, health
 end
+-- One that is on us and never comes: it stood where it stood, struck none of
+-- ours, was not struck, and then we lost it from view by going farther from it
+-- than we were. (Not by a full list, which leaves out the farthest.) It is not attacking us,
+-- though the server has it and us in combat: what is ours to do is go on, and
+-- pull it when it is its turn. It counts again the moment it stands elsewhere,
+-- has lost health, or any of ours is struck. (The Deadmines, Hosdan's five,
+-- 2026-12-26 20:42 to 21:57: a Defias Taskmaster 59 yards off; the tank fell back
+-- round a corner, there it was farther than the client lists, "fight over"; on
+-- again, and it was in view: some 360 fights of nine seconds without a blow.)
+local FULL = 24   -- so many the client lists, the nearest (M.crowded, below)
+local function never_came(obs, hit, ours)
+  local n = memory.never_came
+  if type(n) ~= "table" or type(n.on) ~= "table" or type(n.out) ~= "table" or n.map ~= obs.map or type(n.tick) ~= "number" or obs.tick < n.tick then
+    n = { on = {}, out = {}, map = obs.map }
+    memory.never_came = n
+  end
+  n.tick = obs.tick
+  -- By our own steps: no farther since the last look than we run in that time and one
+  -- tick more. (Guxdan's hearthstone out of Orgrimmar, 2026-12-26 22:42:46: the Grunt
+  -- that had killed him stood "out of our view".)
+  local at, walked = n.at, true
+  if type(at) == "table" and obs.x and obs.y and type(obs.run_speed) == "number" then
+    walked = M.gap(obs, at) <= obs.run_speed * (obs.time - at.time + 0.25)
+  end
+  n.at = obs.x and obs.y and { x = obs.x, y = obs.y, time = obs.time } or nil
+  if hit then
+    n.out = {}
+    for _, e in pairs(n.on) do if type(e) == "table" then e.real = true end end
+  end
+  local seen = {}
+  local function same(e, u) return type(e) == "table" and e.x == u.x and e.y == u.y and e.health == u.health end
+  for _, u in ipairs(obs.units) do
+    if u.guid and not u.is_player then
+      seen[u.guid] = true
+      if n.out[u.guid] ~= nil and (u.dead or not same(n.out[u.guid], u)) then n.out[u.guid] = nil end
+      if u.dead or not (u.target and ours[u.target]) or n.out[u.guid] then n.on[u.guid] = nil
+      elseif type(n.on[u.guid]) ~= "table" then n.on[u.guid] = { x = u.x, y = u.y, health = u.health, name = u.name, real = hit or nil, off = u.distance }
+      elseif not same(n.on[u.guid], u) then n.on[u.guid].real = true end
+    end
+  end
+  for guid, e in pairs(n.on) do
+    if not seen[guid] then
+      n.on[guid] = nil
+      if type(e) == "table" and not e.real and type(e.x) == "number" and type(e.off) == "number" and #obs.units < FULL and walked and obs.x and M.gap(obs, e) > e.off then
+        n.out[guid] = e
+        wb.log(string.format("DG %.1f not attacking us: %s stood at %.0f %.0f with none of ours struck, and is out of our view: we go on", obs.time or 0, tostring(e.name), e.x, e.y))
+      end
+    end
+  end
+  return n.out
+end
 -- Whether a creature is set aside; asked once a tick.
-local function set_aside(obs)
+local function set_aside(obs, ours)
   local v = memory.no_fight
   if type(v) ~= "table" or type(v.foes) ~= "table" or type(v.tick) ~= "number" or obs.tick < v.tick or obs.tick - v.tick > 40 then
     v = { foes = {} } memory.no_fight = v
@@ -313,6 +369,7 @@ local function set_aside(obs)
   if v.tick == obs.tick then return v.foes end
   v.tick = obs.tick
   local hit, health = struck(obs, v)
+  v.out = never_came(obs, hit, ours)
   local hurt = obs.in_combat or hit
   v.health = health
   if hurt then v.foes = {} return v.foes end
@@ -339,12 +396,13 @@ end
 
 function M.engaged(obs, ours, yet)
   local list = {}
-  local aside = set_aside(obs)
+  local aside = set_aside(obs, ours)
+  local away = type(memory.no_fight) == "table" and memory.no_fight.out or {}
   local was = memory.was_on
   if type(was) ~= "table" then was = {} memory.was_on = was end
   for _, unit in ipairs(obs.units) do
     if living(unit) and not ours[unit.guid] and (unit.hostile or flag(unit.unit_flags, 0x80000)) then
-      if type(aside[unit.guid]) == "table" and aside[unit.guid].out then
+      if type(aside[unit.guid]) == "table" and aside[unit.guid].out or away[unit.guid] then
         was[unit.guid] = nil
       elseif unit.target and ours[unit.target] then
         was[unit.guid] = obs.time
@@ -358,7 +416,9 @@ function M.engaged(obs, ours, yet)
           end
           if yet and not busy then
             busy = true
-            for _, bit in ipairs(HELPLESS) do if flag(unit.unit_flags, bit) then busy = false end end
+            for _, bit in ipairs(HELPLESS) do
+              if flag(unit.unit_flags, bit) and not (bit == STUNNED and unit.guid == memory.target) then busy = false end
+            end
           end
           if busy then list[#list + 1] = unit end
         end
@@ -380,9 +440,16 @@ end
 -- worg on the hunter thirty yards off, "foes: none", the hunter dead ten
 -- seconds later, and nobody had turned.) With a full list, whoever fights one
 -- of us or our beasts is put in from wb.foes. Not the others: an idle one put
--- in would be pulled.
-local FULL = 24
-function M.crowded(obs, say)
+-- in would be pulled. And a boss of the run (`boss(unit)`) that lies dead: the
+-- dead come behind the living there. (Archaedas, dga, 2026-12-26 22:14:57, among
+-- some forty stone figures: he fell, no one of ours was shown his body, and the
+-- tank sought him for 85 seconds.) Whether it may be opened wb.foes does not say.
+-- The idle ones go into a list of their own, obs.beyond: nobody pulls from it, and who
+-- asks whether others stand by a place asks it too (M.idle). (Stratholme, 2026-12-27
+-- 04:54:18: thirty Plagued Maggots filled the list, the street's packs were not in it,
+-- "nobody stands by them", and Vendan went after the maggots 83 yards from the anchor
+-- into sixteen more; Maldan, Sevdan and Gardan 96, 139 and 70 yards the same morning.)
+function M.crowded(obs, say, boss)
   local foes = rawget(wb, "foes")
   if not foes or type(obs.units) ~= "table" then return end
   local kinds = memory.crowd_names
@@ -391,12 +458,28 @@ function M.crowded(obs, say)
     if u.entry and u.entry ~= 0 and type(u.name) == "string" then kinds[u.entry] = u.name end
   end
   if #obs.units < FULL then return end
-  local seen, ours = {}, M.ours(obs)
+  local seen, ours, idle = {}, M.ours(obs), {}
   for _, u in ipairs(obs.units) do seen[u.guid] = true end
   local was = type(memory.was_on) == "table" and memory.was_on or {}
   local ok, list = pcall(foes, 60)
   if not ok or type(list) ~= "table" then return end
   for _, f in ipairs(list) do
+    if f.hostile and not f.dead and not f.in_combat and not f.is_player and not seen[f.guid] and not ours[f.guid] then
+      idle[#idle + 1] = { guid = f.guid, entry = f.entry, name = kinds[f.entry], level = f.level, health = f.health, max_health = f.max_health,
+        unit_flags = 0, npc_flags = 0, dynamic_flags = 0, faction = 0, hostile = true, x = f.x, y = f.y, z = f.z, distance = f.distance,
+        reach = 1.5, is_player = false, moving = false, dead = false }
+    end
+    if f.dead and not seen[f.guid] and not f.is_player and boss and boss(f) then
+      local b = math.atan2(f.y - obs.y, f.x - obs.x) - (obs.orientation or 0)
+      obs.units[#obs.units + 1] = {
+        guid = f.guid, target = f.target, entry = f.entry, name = kinds[f.entry], level = f.level,
+        health = 0, max_health = f.max_health, power = 0, max_power = 0, power_type = 0,
+        unit_flags = 0, npc_flags = 0, dynamic_flags = 0, faction = 0, hostile = f.hostile, cast_remaining = 0,
+        x = f.x, y = f.y, z = f.z, distance = f.distance, bearing = math.atan2(math.sin(b), math.cos(b)),
+        facing = 0, reach = 1.5, is_player = false, moving = false, targeting_me = false,
+        in_party = false, dead = true, lootable = false, auras = {},
+      }
+    end
     local t = was[f.guid]
     local lately = type(t) == "number" and obs.time >= t and obs.time - t < 15
     if not seen[f.guid] and not ours[f.guid] and not f.dead and not f.is_player and f.in_combat and
@@ -418,6 +501,16 @@ function M.crowded(obs, say)
       end
     end
   end
+  obs.beyond = idle
+end
+
+-- Every one shown, and after them the idle ones beyond a full list (M.crowded).
+function M.idle(obs)
+  if type(obs.beyond) ~= "table" or #obs.beyond == 0 then return obs.units or {} end
+  local all = {}
+  for _, u in ipairs(obs.units or {}) do all[#all + 1] = u end
+  for _, u in ipairs(obs.beyond) do all[#all + 1] = u end
+  return all
 end
 
 -- Kinds that walk a beat, by entry, kept over a restart: a creature of that
@@ -717,6 +810,7 @@ end
 function M.come(obs, foes, anchor, yards)
   local near, risky, on_us = {}, 0, {}
   for _, unit in ipairs(foes) do on_us[unit.guid] = true end
+  local all = M.idle(obs)
   for _, foe in ipairs(foes) do
     local here = M.gap(foe, anchor) <= yards
     for _, unit in ipairs(obs.units) do
@@ -724,7 +818,7 @@ function M.come(obs, foes, anchor, yards)
     end
     if here then near[#near + 1] = foe else
       local n = 0
-      for _, unit in ipairs(obs.units) do
+      for _, unit in ipairs(all) do
         if living(unit) and unit.hostile and not on_us[unit.guid] and M.gap(unit, foe) < 24 and
            not (memory.sap and memory.sap.held and memory.sap.guid == unit.guid) then n = n + 1 end
       end
@@ -761,7 +855,7 @@ end
 function M.others(obs, foes)
   local ours, out = {}, {}
   for _, f in ipairs(foes) do ours[f.guid] = true end
-  for _, u in ipairs(obs.units or {}) do if u.hostile and not u.is_player and living(u) and not ours[u.guid] then out[#out + 1] = u end end
+  for _, u in ipairs(M.idle(obs)) do if u.hostile and not u.is_player and living(u) and not ours[u.guid] then out[#out + 1] = u end end
   return out
 end
 M.to_spare = to_spare

@@ -35,6 +35,10 @@ said, memory = {}, {} for t = 1, 6 do look(t * 2, { ours = true, free = 0 }) loo
 expect(#said == 2, "seen, lost, seen again: each word once", all())
 said, memory = {}, {} look(1, { ours = true }) memory.looted, memory.loot_opened = { f1 = 1 }, { f1 = 1 } look(2, { ours = true }) look(3, { gone = true })
 expect(has("opened once, and not again"), "opened and still marked: said so", all())
+-- The next run's boss has the same guid in its copy.
+said, memory = {}, {} look(1, { ours = true }) memory.looted, memory.loot_opened = { f1 = 1 }, { f1 = 1 } look(2, {}) look(900, { alive = true }) look(990, { ours = true }) look(995, { gone = true })
+local _, twice = string.gsub(all(), "ours to open", "")
+expect(twice == 2 and has("left closed"), "the same boss in the next run: his body has its own lines", all())
 -- The places kept for a quest are not kept from a boss of the run (Gelihast, dg4h, 2026-12-26 06:54:04).
 local camp, opened = include("camp"), {}
 wb.loot = function(g) opened[#opened + 1] = g end

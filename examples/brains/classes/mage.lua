@@ -38,6 +38,13 @@ function M.rest(c)
   return channelling(c) or armor(c) or (not c.has("Arcane Brilliance") and c.buff("Arcane Intellect")) or (c.mana < 0.4 and evocate(c))
 end
 
+-- In a fight, while nothing can be cast at the enemy (class.lua): the same, with nobody at us
+-- to beat us out of it. Evocation gives 60% of our mana (15% four times, 12051), so none is lost
+-- under 40%.
+function M.meanwhile(c)
+  return not c.pressed_by_melee(9) and M.rest(c)
+end
+
 -- How many foes in reach make Arcane Explosion and Cone of Cold worth their mana.
 local MANY = 3
 -- About what one Arcane Explosion does at our level, with no spell power: 34
@@ -47,6 +54,14 @@ local function blast(level) return 0.07 * level * level + 1.2 * level end
 -- Whether this unit is in a fight, by its own combat bit; one that stands by
 -- (a pack not pulled yet) is no foe of this fight.
 local function fighting(u) return u.unit_flags == nil or math.floor(u.unit_flags / 0x80000) % 2 == 1 end
+
+-- One of our party in view, to whom a knot at our feet turns as well.
+local function beside(c)
+  for _, u in ipairs(c.obs.units) do
+    if u.in_party and u.is_player and u.hostile == false and not u.dead then return true end
+  end
+  return false
+end
 
 function M.fight(c)
   if channelling(c) then return true end
@@ -83,10 +98,17 @@ function M.fight(c)
       or (c.obs.in_combat and c.buff("Ice Barrier"))
       or (melee and c.cast("Frost Nova"))
       -- Away from what is frozen. Not from what is only slowed: it follows, and
-      -- a step every three seconds leaves no time to cast.
-      or (frozen and c.dist < 10 and c.back_off(15))
+      -- a step every three seconds leaves no time to cast. Nor out of a knot with our party in it:
+      -- the Cone comes first. (Oultok at Shaffar and his Beacons, the Mana-Tombs, 27 Dec 2026, 04:52:26: Frost
+      -- Nova, fifteen yards off in 3.4 s, no Cone and no Arcane Explosion, 851 damage in the first
+      -- fifteen seconds; without that step at 04:31 and 04:41, 6,114 and 5,285.)
+      or (frozen and c.dist < 10 and not (burst and beside(c)) and c.back_off(15))
       or (coned and c.dist < 10 and c.back_off(15))
       or (dying and c.cast("Fire Blast", e))
+      -- What one instant kills is not worth a cast of 2.5 seconds: a totem of 5 health that
+      -- holds the tank (Mennu, the Slave Pens, dg5a-slave-pk4, 26 Dec 2026; Bolvar's find).
+      or (c.kills("Fire Blast", e) and c.cast("Fire Blast", e))
+      or (c.kills("Ice Lance", e) and c.cast("Ice Lance", e))
       or ((burst or slow) and c.cast("Cone of Cold"))
       -- Not at what is frozen: it breaks the Nova.
       or ((burst or finish) and not frozen and c.cast("Arcane Explosion"))

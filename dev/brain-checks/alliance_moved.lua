@@ -3,7 +3,8 @@
 local inc, moved, sailing, island = {}, {}, true, true
 local quiet = { __index = function() return function() end end }
 inc.travel = setmetatable({
-  island = function() return island end, flying = function() return false end,
+  island = function(p) if p.deaths or p.quest then return p.x > 8000 end return island end,        -- a trip, or us
+  flying = function() return false end,
   sail = function()
     if sailing then memory.travel.sail = memory.travel.sail or { since = 1 } return true end
     memory.travel.sail = nil
@@ -43,4 +44,25 @@ expect(sails == 5, "the mount bought: off by the boat", sails)
 sailing, island = false, false
 for t = 31, 33 do elder(t) end
 expect(#moved == 0, "and home stays where it was", #moved)
+-- One with a finished quest to hand in on the island (quest.lua's trip): stays till it is paid.
+local function visits(trip) sails, sailing, island, memory.travel.sail = 0, true, true, nil memory.quest = { trip = trip } for t = 41, 45 do elder(t) end return sails end
+local function to(x, y, at) return { map = 1, x = x, y = y, at = at or 40, deaths = {}, quests = { 1 } } end
+expect(visits(to(10179, 2564)) == 0, "a quest to hand in at Darnassus: not shipped off", sails)
+expect(visits(to(6400, 400)) == 5, "one to hand in at Auberdine: off by the boat", sails)
+expect(visits(nil) == 5, "paid, no trip: off by the boat", sails)
+expect(visits(to(10179, 2564, 45 - 14401)) > 0, "a trip older than quest.lua lets one be: off by the boat", sails)
+expect(pcall(visits, "x") and sails == 5, "a memory of another shape: no fault", sails)
+-- A taker too near for a trip is quest.lua's goal alone.
+local function nears(goal, quests)
+  sails, sailing, island, memory.travel.sail, memory.quest = 0, true, true, nil, { goal = goal }
+  for t = 51, 55 do decide({ tick = t, map = 1, x = 9800, y = 900, z = 5, level = 25, units = {}, errands = {}, auras = {}, quests = quests }) end
+  return sails
+end
+local paid = { { id = 6344, complete = true } }
+local function goal(x, complete, quest) return { map = 1, x = x, y = 950, z = 13, quest = quest or 6344, complete = complete } end
+expect(nears(goal(8694, true), paid) == 0, "a finished quest's taker in Rut'theran, no trip: not shipped off", sails)
+expect(nears(goal(8694, true), {}) == 5, "handed in: off by the boat", sails)
+expect(nears(goal(6400, true), paid) == 5, "its taker on the mainland: off by the boat", sails)
+expect(nears(goal(8694, false), { { id = 6344 } }) == 5, "one still to be done on the island: off by the boat, as before", sails)
+expect(pcall(nears, "x", paid) and sails == 5, "a goal of another shape: no fault", sails)
 if bad > 0 then error(bad .. " wrong") end

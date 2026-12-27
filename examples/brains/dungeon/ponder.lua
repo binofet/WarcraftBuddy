@@ -55,4 +55,17 @@ function M.open(obs)
   return true
 end
 
+-- True for thirty seconds after the last boss's loot is taken, or after his death
+-- when nothing was. For looks, not for play: the film of a run needs an end. (The
+-- Wailing Caverns, Guxdan, 2026-12-27: Verdan's cape was won 12.5 seconds before they
+-- were gone, too tight for an ending; the video lead asked for about thirty.)
+local STAY = 30       -- seconds: that wish, measured nowhere
+function M.stay(obs, run)
+  if type(run) ~= "table" then return false end
+  for _, at in ipairs({ tonumber(run.boss_at) or -1, tonumber(run.taken_at) or -1 }) do
+    if at >= 0 and obs.time >= at and obs.time - at < STAY then return true end
+  end
+  return false
+end
+
 return M

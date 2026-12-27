@@ -65,4 +65,26 @@ expect(camp.start_lacks(h) == "-", "a hunter with its pet out: nothing", camp.st
 h.class = 1
 rawset(wb, "pet", function() return nil end)
 expect(camp.start_lacks(h) == "-", "a warrior: nothing", camp.start_lacks(h))
+-- A tank's own sword and shield broken in the bags, a whole two-hander on for them
+-- (Guxdan, 2026-12-26 22:44): "b", and a smith is due; spare arms are nobody's lack.
+do
+  local class = { skill = { { name = "Shield", id = 1, level = 1 }, { name = "Two-Handed Axes", id = 2, level = 1 }, { name = "One-Handed Swords", id = 3, level = 1 } } }
+  rawset(wb, "spellbook", function() return class.skill end) rawset(wb, "spell_count", function() return 3 end)
+  INFO[301], INFO[302] = { class = 4, subclass = 6, inventory_type = 14, armor = 528 }, { class = 2, subclass = 1, inventory_type = 17, dps = 22 }
+  INFO[303], INFO[304] = { class = 2, subclass = 7, inventory_type = 13, dps = 14 }, { class = 4, subclass = 6, inventory_type = 14, armor = 100 }
+  local function gear(shield, old)
+    ITEMS = { { guid = "axe", entry = 302, worn = true, slot = 15, count = 1, inventory_type = 17, durability = 95, max_durability = 95 },
+              { guid = "shield", entry = 301, worn = false, slot = 25, count = 1, inventory_type = 14, durability = shield, max_durability = 80 },
+              { guid = "old", entry = 304, worn = false, slot = 26, count = 1, inventory_type = 14, durability = old or 50, max_durability = 50 } }
+    memory.traded = nil
+    return obs(12)
+  end
+  local function lack(o) o.class = 1 return camp.start_lacks(o) end
+  camp.tank = true
+  expect(lack(gear(0)) == "b" and camp.needs(gear(0)), "a tank's shield broken in the bags: b, and to a smith", lack(gear(0)))
+  expect(lack(gear(80)) == "-" and not camp.needs(gear(80)), "whole in the bags: nothing", lack(gear(80)))
+  expect(lack(gear(80, 0)) == "-" and not camp.needs(gear(80, 0)), "a worse one broken beside it: nothing", lack(gear(80, 0)))
+  camp.tank = false
+  expect(lack(gear(0)) == "-" and not camp.needs(gear(0)), "one who is no tank: only what is worn counts", lack(gear(0)))
+end
 if bad > 0 then error("failed: " .. bad) end

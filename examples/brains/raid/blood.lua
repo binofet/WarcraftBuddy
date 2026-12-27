@@ -100,7 +100,11 @@ function M.run(obs, foes, boss, b, met, how)
     if not (camp.press(obs, "Arcane Shot", son.guid) or camp.press(obs, "Serpent Sting", son.guid)) then wb.attack(son.guid) end
     return true
   end
-  if son and flat(obs, p) < 45 and math.abs((obs.z or p.z) - p.z) < 8 then how.go(son) return true end      -- it walks about
+  -- It walks about; but after it only once we have been at the place. On the way there the one seen
+  -- changed from tick to tick, and the way to it led back: a hunter paced 40 seconds in the canal, 35
+  -- yards short, and he drank from twenty without the poison (26 Dec 23:08:46, 122,000 health).
+  if flat(obs, p) < 6 then f.there = true end
+  if son and f.there and flat(obs, p) < 45 and math.abs((obs.z or p.z) - p.z) < 8 then how.go(son) return true end
   if flat(obs, p) < 6 then
     if not f.none then f.none = true how.say(string.format("no son at the place, %.0f s before he drinks", left)) end
     if obs.tick - f.since > 60 then f.post, f.since = f.post % #b.posts + 1, obs.tick end      -- none here: the other place

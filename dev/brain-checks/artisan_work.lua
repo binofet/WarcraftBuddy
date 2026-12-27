@@ -282,6 +282,35 @@ do
   expect(got == "Briarthorn", "5,200 yd: too far for anybody", got)
   got = far_to(3700, 1500, { [2447] = 20, [2450] = 30, [765] = 9 })
   expect(got == "Briarthorn", "with a lot's worth of it held: no far way", got)
+  -- With the owner's leave: Superior Mana's plant 3,300 yd off is gone for, past the common one near by; not without.
+  do
+    local n0, m0, ob = NAMES[8839], NAMES[13443], wb.object
+    NAMES[8839], NAMES[13443] = "Blindweed", "Superior Mana Potion"
+    wb.object = function(e) return e == 142143 and { name = "Blindweed" } or ob(e) end
+    skills = { { id = 182, name = "Herbalism", category = 11, value = 280, max = 300 } }
+    recipes = { HEALING, { spell = 17553, makes = 13443, reagents = { { item = 8838, count = 2 }, { item = 8839, count = 2 }, { item = 8925, count = 1 } } } }
+    local function to(x, leave, gone)
+      spawns = { [142143] = { { x = x, y = 0, z = 11 } }, [1621] = { { x = 100, y = 0, z = 11 } } }
+      memory, bag, moves, riding = { artisan = nil }, {}, {}, true
+      artisan.input("artisan on")
+      if leave then memory.artisan.leave = true end
+      for _ = 1, 12 do
+        tick = tick + 1
+        artisan.step({ tick = tick, time = 1000 + tick / 4, guid = "1", race = 1, level = 56, map = 0, x = 0, y = 0, z = 0, free_slots = 30,
+                       objects = {}, units = {}, party = {}, items = {}, errands = {}, money = money }, {}, nil, gone)
+      end
+      return memory.artisan.place and memory.artisan.place.name
+    end
+    got = to(3300, true, true)
+    expect(got == "Blindweed", "with the owner's leave: Blindweed 3,300 yd off", got)
+    got = to(3300, true, nil)
+    expect(got == "Briarthorn", "the owner not known to be away: the plant near by", got)
+    got = to(3300, false, true)
+    expect(got == "Briarthorn", "without the leave: the plant near by", got)
+    got = to(5200, true, true)
+    expect(got == "Briarthorn", "5,200 yd: too far with leave too", got)
+    NAMES[8839], NAMES[13443], wb.object = n0, m0, ob
+  end
   wb.services, wb.friendly = sv1, nil
   recipes, spawns, skills, wb.object = was, {}, {}, object
   NAMES[2447], NAMES[765], NAMES[118], NAMES[858] = names[1], names[2], names[3], nil
@@ -512,16 +541,67 @@ end
 
 -- Looked for in vain by a customer: before what stands first on our own list, in picking and in brewing (26 Dec).
 do
+  -- Superior Mana: for who plays for itself; an old store without the word, and a companion, leave it alone.
+  do
+    local work, r0, b0, k0, sp0, m0 = include("artisan_work"), recipes, bag, skills, wb.spell, money
+    recipes, bag = { { spell = 17553, makes = 13443, reagents = { { item = 8838, count = 2 }, { item = 8839, count = 2 }, { item = 8925, count = 1 } } } }, {}
+    local o = { items = bag, time = 1, tick = 1, race = 1 }
+    expect(#work.plan(o, { made = {} }) == 0, "Superior Mana known: not brewed by a companion", "")
+    local l = work.plan(o, { made = {}, alone = true })
+    expect(#l == 1 and l[1].makes == 13443 and l[1].missing == 20, "brewed by who plays for itself", #l)
+    l = work.plan(o, { made = {}, superior = true })
+    expect(#l == 1 and l[1].makes == 13443 and l[1].missing == 20, "and by a companion with the owner's leave, while the owner is away", #l)
+    -- The leave: kept over a restart, missing in an old store, and good only while the policy says that the owner is away.
+    do
+      local mem, kept0, keep0, file = memory.artisan, rawget(wb, "kept"), rawget(wb, "keep"), { artisan = { on = true } }
+      wb.kept, wb.keep = function() return file end, function(k) file = k return true end
+      local function goes(away)
+        tick = tick + 1
+        artisan.step({ tick = tick, time = 1000 + tick / 4, guid = "1", race = 1, level = 56, map = 0, x = 0, y = 0, z = 0, free_slots = 30, objects = {}, units = {}, party = {}, items = {}, errands = {}, money = 0 }, {}, nil, away)
+        return memory.artisan.superior == true
+      end
+      memory.artisan = { on = true, made = {} }                -- a store from before the word
+      expect(not goes(true), "no leave given: not even while the owner is away", "")
+      expect(artisan.input("artisan superior on") and goes(true) and not goes(nil) and not goes(false), "leave given: only while the owner is known to be away", "")
+      memory.artisan = nil
+      expect(goes(true) and file.artisan.leave == true, "after a restart the leave still stands", "")
+      artisan.input("artisan superior off")
+      expect(not goes(true) and file.artisan.leave == nil, "taken back: at once, and for good", "")
+      memory.artisan, wb.kept, wb.keep = mem, kept0, keep0
+    end
+    recipes = {}
+    wb.spell = function(id) return { name = "s" .. id } end
+    local creature0 = wb.creature
+    wb.creature = function() return { subname = "Alchemy Trainer" } end
+    local function lesson(alchemy, herbs, alone)
+      skills = { { id = 171, name = "Alchemy", category = 11, value = alchemy, max = 300 }, { id = 182, name = "Herbalism", category = 11, value = herbs, max = 300 } }
+      memory.artisan.job, memory.artisan.later, memory.artisan.brew = nil, {}, nil
+      for _ = 1, 21 do tick = tick + 1 artisan.step({ tick = tick, time = 1000 + tick / 4, guid = "1", race = 1, level = 40, map = 0, x = 0, y = 0, z = 0, free_slots = 30, objects = {}, units = {}, party = {}, items = {}, errands = {}, money = 250000 }, {}, alone and 1500 or nil) end
+      return memory.artisan.job and memory.artisan.job.recipes or {}
+    end
+    expect(lesson(260, 235, true).s17553, "at 260 and with the herbalism: the lesson", "")
+    local r = lesson(259, 235, true)
+    expect(not r.s17553 and r.s11457, "at 259: Superior Healing, not yet Superior Mana", "")
+    r = lesson(260, 225, true)
+    expect(r.s11448 and not r.s11457 and not r.s17553, "plants we cannot pick yet: those lessons wait", "")
+    r = lesson(260, 235, nil)
+    expect(r.s11448 and not r.s17553, "a companion does not go for it", "")
+    wb.creature = creature0
+    recipes, bag, skills, wb.spell, money, memory.artisan.job, memory.artisan.later = r0, b0, k0, sp0, m0, nil, {}
+  end
   local work, sup, r0, b0, was = include("artisan_work"), include("supply"), recipes, bag, include("supply").wished
   recipes = { { spell = 3173, makes = 3385, reagents = { { item = 785, count = 1 }, { item = 3820, count = 1 }, { item = 3371, count = 1 } } },
               { spell = 3447, makes = 929, reagents = { { item = 2453, count = 1 }, { item = 2450, count = 1 }, { item = 3372, count = 1 } } } }
   bag = { { guid = "a", entry = 785, count = 9 }, { guid = "b", entry = 3820, count = 9 }, { guid = "c", entry = 3371, count = 9 }, { guid = "d", entry = 2450, count = 9 }, { guid = "e", entry = 3372, count = 9 } }
   local s = { made = {}, grows = { Bruiseweed = true, Briarthorn = true, Mageroyal = true } }
   local o = { items = bag, time = 1, tick = 1, race = 1 }
-  expect(work.plan(o, s)[1].makes == 3385 and next(work.asked_for(o, s)) == nil, "nothing wished for: our own order", "")
+  expect(work.plan(o, s)[1].makes == 3385 and next((work.asked_for(o, s))) == nil, "nothing wished for: our own order", "")
   sup.wished = function(_, can) return can[929] and { [929] = 8 } or {} end
   local lacks = work.asked_for(o, s)
   expect(work.plan(o, s)[1].makes == 929 and lacks.Bruiseweed and not lacks.Briarthorn, "wished for: first, and the plant it lacks is known", "")
+  sup.wished = function() return { [929] = 8, [3385] = 20 } end
+  local _, rows = work.asked_for(o, s)
+  expect(#rows == 2 and rows[1].lacks.Mageroyal and rows[2].lacks.Bruiseweed, "two wished for: the plants of the better one first", #rows)
   sup.wished = function(_, can) return can[929] and { [929] = 247 } or {} end
   expect(work.plan(o, s)[1].asked == 10, "however many are wished for: a row of ten at a time", work.plan(o, s)[1].asked)
   sup.wished = function(_, can) return can[929] and { [929] = 8 } or {} end

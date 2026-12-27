@@ -116,8 +116,13 @@ end
 -- dead in 31 seconds.) Two minutes in all for one pack. True while we wait.
 local MANY = 7         -- expected in the pull
 local WAIT = 120       -- seconds
-function M.await(obs, expect, guid, known, say)
-  if expect < MANY then return false end
+-- Before a boss with others about him, however few and however long: the wait ends no
+-- later than the cooldown said when it began. (The Alliance 65s at Nexus-Prince
+-- Shaffar, 2026-12-26 23:48:09, from the recording: three Beacons' bolts together, some
+-- 1,600 each, took 65% of the tank's health in 0.6 seconds; dead 5 seconds after the
+-- first. Shield Wall had gone in the fight before, and was 110 seconds from ready.)
+function M.await(obs, expect, guid, known, say, boss)
+  if expect < MANY and not boss then return false end
   local least
   for _, name in ipairs(KEPT) do
     local id = known(name)
@@ -127,11 +132,11 @@ function M.await(obs, expect, guid, known, say)
   if not least or least.left <= 0 then return false end
   local w = memory.wall_wait
   if type(w) ~= "table" or w.guid ~= guid or type(w.at) ~= "number" or obs.tick < w.at then w = nil end
-  if w and obs.tick - w.at > WAIT * 4 then return false end
+  if w and obs.tick - w.at > (boss and type(w.left) == "number" and w.left + 1 or WAIT) * 4 then return false end
   if not w then
-    if least.left > WAIT then return false end
-    memory.wall_wait = { guid = guid, at = obs.tick }
-    say(obs, string.format("waiting before a pull of %d: %s ready in %.0f s", expect, least.name, least.left))
+    if least.left > WAIT and not boss then return false end
+    memory.wall_wait = { guid = guid, at = obs.tick, left = least.left }
+    say(obs, string.format("waiting before a pull of %d%s: %s ready in %.0f s", expect, boss and ", a boss among them" or "", least.name, least.left))
   end
   return true
 end
