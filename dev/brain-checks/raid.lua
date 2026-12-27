@@ -1402,6 +1402,40 @@ do
 end
 
 -- The hall before Broodlord: the hurt are waited for where it begins, and no longer once the raid is on its way.
+-- Firemaw walks a round: all in their places first, however long it takes, and fetched when it brings him near.
+do
+  start("Maldan", 1, {})
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  local lacking = buffs.lacking
+  buffs.lacking = function() return 0 end
+  local b, at
+  for i, s in ipairs(D.instances.bwl.stops) do if s.boss == 11983 then b, at = s, i end end
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  local fetched, approach = false, wb.approach
+  rawset(wb, "approach", function(guid) fetched = fetched or guid == "firemaw" return true end)
+  local function wait(from, n, d, x)
+    for tick = from, from + n do
+      memory.now = tick / 4
+      if tick == 20 then memory.instance, memory.begun, memory.stop, memory.unbuffed, memory.run = "bwl", true, at, true, { n = 1, at = 0, down = {} } end
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", x or b.wait.x, b.wait.y, i)) end
+      local him = foe(9, nil, 400000, 11983)
+      him.guid, him.distance, him.x, him.y, him.z = "firemaw", d - 28, b.stand.x + d, b.stand.y, 449
+      memory.passer = { d = d, tick = tick }
+      decide(look(tick, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = d < 120 and { him } or {} }))
+    end
+  end
+  wait(1, 700, 150)
+  expect(memory.phase == "pull" and memory.staging and not fetched, "a hundred seconds and more he is waited for", tostring(memory.phase))
+  wait(702, 6, 79, b.wait.x - 60)
+  expect(not fetched and memory.staging, "near, but the raid is not in place: not yet")
+  wait(709, 8, 79)
+  expect(fetched and not memory.staging, "all in place and he at his turn: fetched", tostring(memory.phase))
+  rawset(wb, "approach", approach)
+  buffs.lacking = lacking
+end
+
 do
   start("Maldan", 1, {})
   local D = include("data")
@@ -1525,7 +1559,7 @@ do
       moved = moved or memory.backfor
     end
     expect(memory.phase ~= "pull" and moved and moved.x == -7660, "healers dead in the hall: back for them, no pull", memory.phase .. " " .. tostring(moved and moved.x))
-    memory.backfor, memory.run.backs, memory.mourn, memory.door_of, memory.phase, memory.anchor, memory.wait_at = nil, nil, nil, nil, "ready", nil, nil
+    memory.backfor, memory.run.backs, memory.mourn, memory.doors, memory.phase, memory.anchor, memory.wait_at = nil, nil, nil, nil, "ready", nil, nil
   end
   -- No tank of this scene carries a buff: he waits for them, and logs each tank's line.
   local logged, log = {}, wb.log
@@ -1614,7 +1648,7 @@ do
     local at = { map = 469, x = b.wait.x, y = b.wait.y, z = 449.3, in_combat = true, units = { w } }
     -- But not while Firemaw is on his way past: as he goes.
     local foes, off = wb.foes, 80
-    rawset(wb, "foes", function() return { { guid = "fire", entry = 11983, x = b.stand.x + off, y = b.stand.y, z = 449, hostile = true, distance = off } } end)
+    rawset(wb, "foes", function() return { { guid = "fire", entry = 11983, x = b.stand.x + off, y = b.stand.y, z = 449, health = 400000, max_health = 400000, hostile = true, distance = off } } end)
     for tick = 431, 434 do off = off - 6 memory.now = tick / 4 decide(look(tick, 1, at)) end
     local waits = memory.phase
     for tick = 435, 438 do off = off + 6 memory.now = tick / 4 end
