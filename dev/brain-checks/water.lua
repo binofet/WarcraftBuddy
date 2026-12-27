@@ -86,19 +86,29 @@ MAGE = true
 calls, memory = {}, {}
 HELD = 5
 trade = { with = ARLEN, stage = "asked", they_accepted = false, we_accepted = false }
+local function made(count) return { { guid = "w", entry = 8079, count = count, use_spell = 430, required_level = 55 } } end
 camp.hand(me(1, 8))
 expect(n("agree") == 1, "asked by a party member: the mage agrees", n("agree"))
 trade.stage = "open"
-for t = 2, 12 do camp.hand(me(t, 8)) end
+for t = 2, 12 do camp.hand(me(t, 8, made(60))) end
 local put = {}
 for _, c in ipairs(calls) do if c[1] == "put" then put[#put + 1] = c[2] end end
 expect(#put == 2 and put[1] == 8079 and put[2] == 8079, "two stacks of Conjured Crystal Water, by item id", table.concat(put, " "))
 expect(n("accept") == 1, "then she accepts", n("accept"))
 LAST, trade = "complete", nil
 camp.hand(me(13, 8))
-expect(memory.conjures == 0, "a gift made: she may conjure again", memory.conjures)
+expect(memory.hand == nil, "a gift made: the trade is over", memory.hand)
 
--- None held: no, and more is made; at most three casts between gifts.
+-- One stack held: kept, and the next one made (Garsyn, the gate of Stratholme, 27 Dec 2026, 06:32:37).
+for held, want in pairs({ [20] = 0, [40] = 1, [60] = 2, [100] = 2 }) do
+  calls, memory, HELD, LAST = {}, {}, 5, nil
+  trade = { with = ARLEN, stage = "open", they_accepted = false, we_accepted = false }
+  memory.hand = { with = ARLEN, since = 1, asked = true, put = 0 }
+  for t = 2, 12 do if trade then camp.hand(me(t, 8, made(held))) end if n("cancel") > 0 then trade = nil end end
+  expect(n("put") == want and n("accept") == (want > 0 and 1 or 0), held .. " held: " .. want .. " stacks given", n("put") .. "/" .. n("accept"))
+end
+
+-- None held: no, and more is made, till there are two stacks to give and one to keep.
 calls, memory, HELD, LAST = {}, {}, 0, nil
 trade = { with = ARLEN, stage = "asked", they_accepted = false, we_accepted = false }
 camp.hand(me(1, 8))
@@ -107,11 +117,10 @@ for t = 2, 4 do camp.hand(me(t, 8)) end
 expect(n("cancel") == 1 and n("accept") == 0, "none to give: the mage says no", n("cancel"))
 trade = nil
 camp.hand(me(5, 8))
-for t = 10, 400, 10 do camp.consume(me(t, 8)) end
-expect(n("cast") == 5, "and conjures water, five casts after turning one away", n("cast"))
-memory.water_wanted = nil
-for t = 410, 800, 10 do camp.consume(me(t, 8)) end
-expect(n("cast") == 5, "and then no more until she gives some away", n("cast"))
+for t = 10, 400, 10 do camp.consume(me(t, 8, made(20 * n("cast")))) end
+expect(n("cast") == 3, "and conjures water, three stacks", n("cast"))
+for t = 410, 800, 10 do camp.consume(me(t, 8, made(20))) if n("cast") > 3 then break end end
+expect(n("cast") == 4, "two of them drunk: more is made, with no gift between", n("cast"))
 
 -- Arlen, given water a moment ago that he may not be shown: no asking for ten minutes.
 MAGE, calls, memory, LAST = nil, {}, {}, "complete"
