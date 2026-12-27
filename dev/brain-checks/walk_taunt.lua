@@ -52,10 +52,12 @@ end
 
 local BOOK = { { id = 355, name = "Taunt", level = 10, passive = false } }
 local cd = 0
+local HOLDER   -- whom the server's threat list names for the second Convict; nil: no list
 local PRESSES = {}   -- obs.presses for the next walk_back
 local moved
 local function walk_back(foe_on, extra)
   base("Degdan", { spellbook = function() return BOOK end, spell_count = function() return 1 end,
+                   threat = function(g) return HOLDER and g == "f1300006ac000036" and { holder = HOLDER, age = 1 } or nil end,
                    cooldown = function() return cd end, move_to = function() moved = true return true end })
   moved = false
   memory.phase, memory.stop, memory.since = "pull", 1, 49990
@@ -120,4 +122,13 @@ expect(taunted(), "ten seconds ago: pressed", table.concat(cast, ","))
 walk_back(string.format("%016x", 0x404), { dg_taunt_at = "x" })
 expect(taunted(), "a kept tick of another shape: no error, pressed", table.concat(cast, ","))
 PRESSES = {}
+-- 7. It looks at a member for the length of its cast and is ours by the server's threat
+--    list: no Taunt (Varian's count, 25 to 27 Dec 2026: 613 of 615 wasted ones).
+HOLDER = "0000000000000300"
+walk_back(string.format("%016x", 0x404))
+expect(not taunted() and moved, "it looks at a member and the list holds us: no Taunt, still walking", table.concat(cast, ","))
+HOLDER = string.format("%016X", 0x404)
+walk_back(string.format("%016x", 0x404))
+expect(taunted(), "the list names the member: taunted", table.concat(cast, ","))
+HOLDER = nil
 if bad > 0 then error("failed: " .. bad) end
