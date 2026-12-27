@@ -595,10 +595,25 @@ local function goods(obs)
   return include("bags").spare(holdings(obs))   -- a bag we have no place for
 end
 
+-- What we fight in, for a smith: the pieces worn, and of a tank's kept arms (arms.lua) those
+-- that lie in the bags less than whole. (Guxdan, 2026-12-26 22:44: sword and shield at 0 in the
+-- bags, a whole two-hander on for them: "nothing worn is broken", and twice past a smith.)
+-- Asked for only where such a piece is.
+local function stays_worn(obs)
+  local kept
+  return function(item)
+    if item.worn then return true end
+    if not M.tank or (item.max_durability or 0) <= 0 or (item.durability or item.max_durability) >= item.max_durability then return false end
+    kept = kept or include("arms").kept(holdings(obs), obs.level)
+    return kept[item.guid] == true
+  end
+end
+
 local function wear(obs)
   local have, full = 0, 0
+  local ours = stays_worn(obs)
   for _, item in ipairs(holdings(obs)) do
-    if item.worn and (item.max_durability or 0) > 0 then
+    if ours(item) and (item.max_durability or 0) > 0 then
       have, full = have + item.durability, full + item.max_durability
     end
   end
@@ -611,6 +626,11 @@ function M.needs(obs)
   local at = memory.traded
   if at and obs.tick >= at and obs.tick - at < 2400 then return false end
   if wear(obs) < 0.7 then return true end
+  -- One at nothing gives nothing, however whole the rest.
+  local ours = stays_worn(obs)
+  for _, item in ipairs(holdings(obs)) do
+    if not item.worn and (item.max_durability or 0) > 0 and (item.durability or 1) <= 0 and ours(item) then return true end
+  end
   -- Bags: under eight free, and a smith could make room: as many stacks he
   -- buys as we lack to eight, three at most (one, with a slot or none left). One stack to sell among bags
   -- of water we keep is no errand (dgh 2026-12-25 03:16:00: the mage at
@@ -804,8 +824,9 @@ function M.start_lacks(obs)
   local s = ""
   local sub = ammo_kind(obs)
   if sub and too_few(obs, ammo_left(obs, sub)) then s = s .. "a" end
+  local ours = stays_worn(obs)
   for _, item in ipairs(holdings(obs)) do
-    if item.worn and (item.max_durability or 0) > 0 and (item.durability or item.max_durability) < item.max_durability * 0.2 then s = s .. "b" break end
+    if (item.max_durability or 0) > 0 and ours(item) and (item.durability or item.max_durability) < item.max_durability * 0.2 then s = s .. "b" break end
   end
   -- Bag room only where a smith can make it: enough stacks he buys to
   -- bring us to four (dga 2026-12-25 02:21:53: Degzan at three free four
