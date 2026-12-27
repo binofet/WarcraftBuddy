@@ -2242,9 +2242,11 @@ end
 local function at_door(obs, s)
   local m = s.march
   if memory.backfor then return false end      -- on the way back to those who lie behind
-  if near(obs, s, m.near) then memory.door_of = s.boss
-  elseif memory.door_of == s.boss and not near(obs, s, m.near + 25) then memory.door_of = nil end
-  return memory.door_of == s.boss
+  -- Each door by itself: two who are met at one place took the word from each other at every look.
+  memory.doors = type(memory.doors) == "table" and memory.doors or {}
+  if near(obs, s, m.near) then memory.doors[s.boss] = true
+  elseif memory.doors[s.boss] and not near(obs, s, m.near + 25) then memory.doors[s.boss] = nil end
+  return memory.doors[s.boss] == true
 end
 -- On the march, with none but the small ones at us.
 local function marching(obs, foes)
@@ -3375,7 +3377,7 @@ end
 -- fifty-fifth second of the best start we had, and eight died in four (04:49).
 -- So he is let come and go, and ours is taken as he walks off. Five minutes.
 local function passing(obs, s)
-  if not s.passer or not wb.foes then return false end
+  if not s.passer or s.passer == s.boss or not wb.foes then return false end      -- his own passer: waited for in our places (staging)
   local w = memory.pass_wait
   if not w or obs.tick < w.at or obs.tick - w.last > 400 then
     w = { at = obs.tick } memory.pass_wait = w
@@ -4325,6 +4327,16 @@ local function lead_inside(obs, foes)
       -- A careful one waits for thirty in place, a minute at most (21 of 38 were, 24 Dec 20:46).
       local enough, long = all * 0.95, s.before and 110 or s.march and 48 or 110
       if s.careful then enough, long = math.min(30, all * 0.95), 240 end
+      -- One who walks a round is waited for in our places, for as long as it takes, till it brings him near.
+      if s.passer == s.boss then
+        local p = memory.passer
+        memory.since, memory.pull_seen = obs.tick, obs.tick
+        if not (p and obs.tick >= p.tick and obs.tick - p.tick < 8 and p.d <= s.near_us) then
+          if obs.tick % 80 == 0 then say(obs, string.format("%d of %d in place: %s is waited for", there, all, s.name)) end
+          return
+        end
+        if there < enough then return end
+      end
       if near(obs, from, 3) and there >= enough or obs.tick - memory.staging > long or obs.tick < memory.staging then
         say(obs, string.format("%d of %d in place: %s is fetched", there, all, s.name))
         memory.staging, memory.since = nil, obs.tick
@@ -6086,7 +6098,8 @@ function decide(obs)
   end
   -- Nor is a boss woken by going after one who stands beside him (19:59).
   for _, s in ipairs(obs.map == here.map and here.stops or {}) do
-    if s.before and not (memory.run and memory.run.down and memory.run.down[s.boss]) then
+    -- (Not for one who walks a round: his place is ours, and who stands there is not beside him.)
+    if s.before and s.passer ~= s.boss and not (memory.run and memory.run.down and memory.run.down[s.boss]) then
       local up = false
       for _, u in ipairs(foes) do up = up or u.entry == s.boss end
       for i = up and 0 or #foes, 1, -1 do
