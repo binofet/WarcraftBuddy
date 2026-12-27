@@ -6507,6 +6507,12 @@ local function clear(obs, foes, goal)
         if along % 30 == 0 then samples[#samples + 1] = string.format("%d:%s", along, type(depth) == "number" and string.format("%.1f", depth) or "-") end
         if type(depth) == "number" and depth >= 1.4 then landing = p break end
       end
+      -- Water by the stop, and we farther from it than one swim goes (the
+      -- client's own: "not swimming: over 200 yd", character.cpp): not to be
+      -- swum to; round by the water about us. (Guxdan's five, Blackfathom,
+      -- 2026-12-26 17:21:59: from Lady Sarevess' side "across the water" to Old
+      -- Serra'kis, 606 yards off; refused for a minute, and he was given up.)
+      if landing and field.gap(obs, landing) >= 200 then landing = nil end
       if not landing and memory.landing_none ~= memory.stop then
         memory.landing_none = memory.stop
         say(obs, string.format("no deep water on the line to %s (%.0f yards; depth by yards from it %s)", stop.name or "stop", d,
