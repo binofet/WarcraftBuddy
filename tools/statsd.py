@@ -220,7 +220,10 @@ def mastery(runs, inst, hand):
         d = row(r['instance']); d['runs'] += 1; d['status'] = 'in progress' if d['status'] == 'not tried' else d['status']
         need = needed(by_name.get(r['instance']), side_of(r['grp']))
         killed = felled(r, hand)
-        d['most'] = max(d['most'], len(killed & set(need)) if need else len(killed))
+        n = len(killed & set(need)) if need else len(killed)
+        # the run that came nearest to its own side's full clear, with that side's number
+        if not need: d['most'] = max(d['most'], n)
+        elif n * (d['needed'] or 1) > d['most'] * len(need): d['most'], d['needed'] = n, len(need)
         st = r.get('stats') or {}
         if not (r.get('end') and need and 'deaths' in st and not st.get('deaths') and not st.get('wipes')): continue
         side = side_of(r['grp'])
