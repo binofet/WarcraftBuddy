@@ -164,6 +164,7 @@ function on_input(text)
     memory.resting = nil
   elseif text == "forget" then
     memory.quest, memory.life = nil, nil
+  elseif include("over_sea").input(text) then      -- "sea trips on", "sea trips off": as in horde.lua
   elseif text == "why" then               -- What it makes of each creature in view.
     local kinds = quest.prey(memory.shown)
     for _, u in ipairs(memory.shown.units) do
