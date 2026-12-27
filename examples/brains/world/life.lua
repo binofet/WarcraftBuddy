@@ -1860,9 +1860,13 @@ local function rounds(obs, side, hub)
   local L = memory.life
   local seen = (L.surveyed or {})[hub.name]
   if not (seen and obs.level < seen + 3) then return false end
+  -- Nor when a flight taken to the hunting ground sets us down beyond the line: Menethil's hunters go 2,414 yd to
+  -- Arathi and land at Refuge Pointe, 3,085 off. 264 times in an afternoon (26 Dec) one took off again at once.
   local h = L.hunting
+  local g = type(memory.quest) == "table" and memory.quest.graze
   if type(h) == "table" and h.map == obs.map and obs.tick >= h.at and obs.tick - h.at < HUNT_FOR and
-     (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < HUNT_WITHIN ^ 2 then return true end
+     ((h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < HUNT_WITHIN ^ 2 or
+      type(g) == "table" and g.map == obs.map and type(g.x) == "number" and type(g.y) == "number" and (h.x - g.x) ^ 2 + (h.y - g.y) ^ 2 < HUNT_WITHIN ^ 2) then return true end
   for _, h in ipairs(side.hubs or {}) do
     if h.map == obs.map and obs.level >= h.from and obs.level <= h.to and
        (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 1500 ^ 2 then
