@@ -70,6 +70,9 @@ expect(not fought, "on the way it begins nothing")
 M.step(obs({ in_combat = true, units = { foe("a", { targeting_me = true, x = 890, level = 60 }) } }))
 expect(fought == "a", "on the way it answers whoever is on it")
 fought = nil
+local hits = {}
+wb.blows = function() return hits end
+local function hit(by) hits = by and { { by = by, to = "0000000000000abc", kind = "melee", landed = true, amount = 5, age = 0 } } or {} end
 local at = { x = 5, y = 0 }
 local function there(t) t.x, t.y = 5, 0 return M.step(obs(t)) end
 there({}) expect(memory.brawl_ground.arrived, "it is there")
@@ -80,6 +83,10 @@ expect(fought == "a" and shows[1] == "brawl", "the nearest is fought, and the ca
 fought = nil there({ health = 30, units = { foe("a") } }) expect(not fought, "low: none begun")
 there({ in_combat = true, health = 30, units = { foe("a", { targeting_me = true }) } }) expect(fought == "a", "low and struck: answered")
 there({ in_combat = true, units = { foe("a", { distance = 1 }), foe("bear", { is_player = false, targeting_me = true }) } }) expect(fought == "bear", "a beast on us is answered")
+fought = nil there({ in_combat = true, units = { foe("small", { level = 24, distance = 3, targeting_me = true, target = "0000000000000abc" }), foe("a", { distance = 20 }) } })
+expect(fought == "a", "one far below that only has us selected is left alone", fought)
+fought = nil hit("small") there({ in_combat = true, units = { foe("small", { level = 24, targeting_me = true, target = "0000000000000abc" }) } }) hit()
+expect(fought == "small", "and answered once it has struck", fought)
 for _ = 1, 12 do there({ units = { foe("a"), foe("b", { distance = 20 }) } }) end
 expect(fought == "b", "one it cannot hurt is left for another", fought)
 
@@ -169,6 +176,14 @@ memory, who = {}, all[1] world() M.input("brawl 0 0 0 0 50 3000 0 40-49 1300 208
 local function o(t) local r = { time = 1500, map = 0, x = 10, y = 0 } for k, v in pairs(t or {}) do r[k] = v end return r end
 expect(M.truce(o()) and not M.truce(o({ time = 2081 })) and not M.truce(o({ x = 151 })), "who does not attend begins nothing on that ground, until the amen")
 memory = {} expect(M.truce(o()) == false, "nobody told: no truce")
+
+-- In the truce a stranger who only looks at us is let be, one who strikes us is answered.
+memory = {} who = all[1] world() clear() M.input(LONG) M.step(obs({ level = 45 }))
+inc.class.fight = function(_, u) fought = u.guid return true end
+local function looks(by) hit(by) fought = nil
+  M.step(obs({ time = 1500, x = 5, level = 45, in_combat = true, units = { foe("s", { level = 45, targeting_me = true, target = "0000000000000abc" }) } })) hit() return fought end
+expect(looks() == nil, "in the truce a stranger's look is no attack", fought)
+expect(looks("s") == "s", "and its blow is", fought)
 
 -- And pvp.lua's own answer to it: the real file, with who struck us given.
 local struck, begun_at, inc2 = false, nil, nil

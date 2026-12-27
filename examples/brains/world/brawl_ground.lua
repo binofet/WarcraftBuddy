@@ -308,14 +308,28 @@ end
 -- 30s alone, not only they it), the nearest first. Not begun while we are low. One that is on us is always answered,
 -- wherever it stands and whatever its level, and so is a beast.
 -- While the truce lasts nobody is begun, and one of the congregation is not struck back at either; a stranger or a beast is.
+-- To have us selected is no attack by one far below us, nor by anybody while the truce lasts: those must truly have struck
+-- us (struck.lua, as pvp.lua asks it). A newcomer of 24 may only have looked at us while we fought another (Rexxar, 27 Dec).
+local function strikers(obs, m)
+  local k = type(m.struck) == "table" and m.struck or { on = {}, left = {}, hp = {} }
+  m.struck = k
+  if k.tick ~= obs.tick - 1 then k.hp = {} end            -- after a gap the health of before tells nothing
+  k.tick = obs.tick
+  local set = {}
+  for _, u in ipairs((include("struck").list(obs, k, { [obs.guid] = true }, SIGHT))) do set[u.guid] = true end
+  return set
+end
+
 local function foe(obs, m)
   local on, best, vain
+  local struck = strikers(obs, m)
   local truce, flock_of = m.amen and obs.time < m.amen, {}
   if truce and obs.in_combat then for _, n in ipairs(flock(obs, m)) do if n.guid then flock_of[n.guid] = true end end end
   local low = pvp.low(obs)
   for _, u in ipairs(obs.units or {}) do
     if u.hostile and not u.dead and (u.health or 0) > (u.is_player and 1 or 0) and u.x and not flock_of[u.guid] and not class.avoided(obs, u.guid) then
-      if u.targeting_me and obs.in_combat then
+      local ours = not u.is_player or struck[u.guid] or not truce and u.level > obs.level - pvp.OVER
+      if ours and u.targeting_me and obs.in_combat then
         if m.vain == u.guid then vain = u
         elseif not on or (u.is_player and not on.is_player) or (u.is_player == on.is_player and u.distance < on.distance) then on = u end
       elseif u.is_player and not truce and not low and m.arrived and flat(u, m) <= m.r and math.abs(u.level - obs.level) < pvp.OVER then
