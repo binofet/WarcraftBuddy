@@ -21,6 +21,10 @@
 -- onto the cap in eight seconds; all five dead by 16:17:27. Every one of the
 -- six thrown that day was left at that same point.) Hovering by the spell's
 -- own aura (201, flight): straight down, as a flier would; without it: a fall.
+-- Under that aura the ground costs nothing: the server counts no fall while a
+-- flight aura is on us (Player::HandleFall, HasFlyAura). (Ouldan, the Underbog,
+-- 2026-12-26 17:36:57: 27 yards down, 5,054 health before and after; the
+-- Black Stalker dead on that first try, in 61 s.)
 --
 --   down.step(obs, use)         true while the tick is ours
 --                               use = { go = , say = , hands = fights hand to hand }
