@@ -1864,6 +1864,13 @@ local function bound_for(obs, hub)
   return type(b) == "table" and b.name == hub.name and b.map == obs.map and type(b.at) == "number" and
          obs.tick >= b.at and obs.tick - b.at < HELD_FOR
 end
+-- The town a leave on now took us from, with another to go to: Tartok, sent from Tarren Mill to Brill, flew back to it as the
+-- only town it knew, and was sent off again, ten times in two hours (Tirion, 27 Dec). With nowhere else to go it is still ours.
+local function town_left(obs, hub)
+  local L = memory.life and memory.life.leave
+  return type(L) == "table" and L.from == hub.name and L.to ~= false and L.map == obs.map and type(L.till) == "number" and
+         obs.tick < L.till and obs.tick >= L.till - 14400
+end
 local function next_hub(obs, side, new, calm)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
@@ -1872,7 +1879,7 @@ local function next_hub(obs, side, new, calm)
       local tired = memory.life.hubs and memory.life.hubs[hub.name]
       local seen = new and (memory.life.surveyed or {})[hub.name]
       -- A far place only within 8,000 yd or by a flight (too_far).
-      if not (tired and obs.tick < tired) and not too_hot(obs, hub) and not shut_beyond(obs, hub) and not (seen and obs.level < seen + 3) and not (new and d > NEW_TOWN + (bound_for(obs, hub) and PAST_IT or 0)) and not too_far(obs, hub, d) then
+      if not (tired and obs.tick < tired) and (calm or not town_left(obs, hub)) and not too_hot(obs, hub) and not shut_beyond(obs, hub) and not (seen and obs.level < seen + 3) and not (new and d > NEW_TOWN + (bound_for(obs, hub) and PAST_IT or 0)) and not too_far(obs, hub, d) then
         local cost = d + (calm and sighted(obs, hub) and 1000000 or 0) - (new and bound_for(obs, hub) and PAST_IT or 0)
         if not best or cost < least then best, least = hub, cost end
       end
