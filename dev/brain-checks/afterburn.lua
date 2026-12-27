@@ -18,7 +18,7 @@ local function run(opt)
   wb = setmetatable({ name = "Oulmir", log = function(t) said[#said + 1] = t end, keep = function() return true end,
     spellbook = function() return book end, spell_count = function() return #book end, cooldown = function() return 0 end,
     spell = function(id)
-      if id == 34268 then return { name = "Acid Breath", auras = { opt.kind or 3, 0, 0 }, effects = { 6, 2, 0 }, points = { 20, 200, 0 }, periods = opt.told and { 3, 0, 0 } or nil } end
+      if id == 34268 then return { name = "Acid Breath", auras = { opt.kind or 3, 0, 0 }, effects = { 6, 2, 0 }, points = { opt.says or 20, 200, 0 }, periods = opt.told and { 3, 0, 0 } or nil } end
       if id == 22734 then return { name = "Drink", auras = { 85, 0, 0 }, effects = { 6, 0, 0 }, points = { 100, 0, 0 }, cost = 0, cost_percent = 0 } end
       return { name = "Greater Heal", cost = opt.cost or 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 3, range = 40, range_min = 0, range_friend = 40, effects = { 10, 0, 0 },
                points = { 2500, 0, 0 }, auras = { 0, 0, 0 }, targets = { 21, 0, 0 } }
@@ -34,6 +34,8 @@ local function run(opt)
     cast = function(id, g) if g == "T" and not cast and not W.sits then cast = W.t + 2.5 end return 1 end,
   }, { __index = function() return function() end end })
   local camp = include("camp")
+  local quick = 0
+  include("class").support = function() quick = quick + 1 hp = hp + 1500 return true end   -- the shield: no cast time
   for i = 1, 80 do
     W.t = 100 + i / 4
     W.left = math.max(0, W.left - 0.25)
@@ -46,7 +48,7 @@ local function run(opt)
                 party = { { guid = "T", name = "Ouldan", in_view = true, dead = false, distance = opt.far or 7, health = hp, max_health = 6493 } } }
     camp.consume(o, true)
   end
-  return { hp = hp, heals = heals, drank = drank, said = table.concat(said, " | "), n = #said }
+  return { hp = hp, heals = heals, drank = drank, said = table.concat(said, " | "), n = #said, quick = quick }
 end
 local function show(r) return string.format("health %d, heals %d, drank %s | %s", r.hp, r.heals, tostring(r.drank), r.said) end
 local r = run({})
@@ -72,4 +74,8 @@ r = run({ mem = { afterburn = 7 } })
 expect(r.hp > 0 and r.heals > 0, "memory of another shape: no error", show(r))
 r = run({ mem = { afterburn = { T = 7 } } })
 expect(r.hp > 0 and r.heals > 0, "nor within it", show(r))
+r = run({ hp = 916, hit = 750, says = 750, left = 4, gap = 2 })
+expect(r.hp > 0 and r.quick > 0, "dead before a slow heal lands, no strike seen yet: what the class does for the nearly dead", show(r) .. " quick " .. r.quick)
+r = run({ told = true })
+expect(r.hp > 0 and r.quick == 0, "time enough for the slow heal: that one", r.quick)
 if bad > 0 then error("failed: " .. bad) end
