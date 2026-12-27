@@ -1166,6 +1166,18 @@ function c.interrupt(...)
   return false
 end
 
+-- Whether the named spell kills it for certain: its least damage by the spell data (effect 2),
+-- without spell power, is all the health it has left.
+function c.kills(name, unit)
+  local s = book[name]
+  local f = s and fact(s.id)
+  if not f or not unit or (unit.health or 0) <= 0 then return false end
+  for i = 1, 3 do
+    if f.effects and f.effects[i] == 2 and f.points and (f.points[i] or 0) >= unit.health then return true end
+  end
+  return false
+end
+
 -- How many living enemies stand within `yards` of us.
 function c.enemies(yards)
   local n = 0

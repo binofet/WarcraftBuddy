@@ -94,6 +94,10 @@ function M.fight(c)
       or (frozen and c.dist < 10 and c.back_off(15))
       or (coned and c.dist < 10 and c.back_off(15))
       or (dying and c.cast("Fire Blast", e))
+      -- What one instant kills is not worth a cast of 2.5 seconds: a totem of 5 health that
+      -- holds the tank (Mennu, the Slave Pens, dg5a-slave-pk4, 26 Dec 2026; Bolvar's find).
+      or (c.kills("Fire Blast", e) and c.cast("Fire Blast", e))
+      or (c.kills("Ice Lance", e) and c.cast("Ice Lance", e))
       or ((burst or slow) and c.cast("Cone of Cold"))
       -- Not at what is frozen: it breaks the Nova.
       or ((burst or finish) and not frozen and c.cast("Arcane Explosion"))
