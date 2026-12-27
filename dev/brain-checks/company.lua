@@ -359,7 +359,7 @@ expect(#comes_out(2, true, -10653, 1167) == 0, "out where they met, as at Ragefi
 for _, case in ipairs({ { "no shield", function(l) l[2].noshield = true end }, { "no Taunt", function(l) l[2].notaunt = true end },
                         { "a mage without water", function(l) l[3].dry = true end }, { "a paladin is no tank", function(l) l[2].class = 2 end },
                         { "no priest", function(l) l[1].class = 7 l[1].holds = true end }, { "four only", function(l) l[5].gone = true end },
-                        { "another than the priest without the quest", function(l) l[4].holds = false end } }) do
+                        { "nobody with the quest", function(l) for _, c in ipairs(l) do c.holds = false end end } }) do
   deadmines(case[2])
   expect(#runs == 0, case[1] .. ": no run", runs[1])
 end
@@ -373,6 +373,27 @@ for _, near_calls in ipairs({ false, true }) do
   local r = tostring(runs[1])
   expect(#runs == 5 and r:find("bob fay", 1, true) and not r:find(" ann", 1, true), "two priests, " .. (near_calls and "the guest waiting longest" or "the guest nearer") .. ": the holder goes", r)
 end
+-- Whom a five lacks comes without the quest, of any class; one who holds it goes first, and of guests the
+-- one who was a guest least often.
+deadmines(function(l) l[2].holds = false end)
+expect(#runs == 5, "no warrior with the quest: one comes as a guest", #runs)
+l = deadmines(function(l) for i = 1, 4 do l[i].holds = false end end)
+expect(#runs == 5, "one with the quest, four guests of four classes", #runs)
+expect(say(l[2]):find("a guest for the Deadmines, with none of its quests: our run no. 1", 1, true) and not say(l[5]):find("a guest", 1, true), "said by a guest, not by the one with the quest", say(l[2]))
+deadmines(function(l) l[2].holds, l[2].noshield = false, true l[2].money = 99999 l[2].wb.sellers = function() error("asked for a shield") end end)
+expect(#runs == 0, "a warrior who is a guest and has no shield: no run, and none bought", runs[1])
+deadmines(function(l) l[4].holds = false five("Fay", 9, -9000, 1000) end)
+expect(tostring(runs[1]):find("fay", 1, true) and not tostring(runs[1]):find("dot", 1, true), "a sixth with the quest goes before a guest who is nearer", runs[1])
+for times, who in pairs({ [0] = "bob", [2] = "gus" }) do
+  deadmines(function(l)
+    l[2].holds = false
+    l[2].memory.company = { guested = times }
+    five("Gus", 1, -10000, 1000, { holds = false }).memory.company = { guested = 1 }
+  end)
+  expect(#runs == 5 and tostring(runs[1]):find(": " .. who .. " ann", 1, true), "two warriors as guests, once and " .. times .. " times: the rarer guest", runs[1])
+end
+deadmines(function(l) l[2].holds = false l[2].memory.company = { guested = "x" } end)
+expect(#runs == 5, "a count of another shape: no fault", #runs)
 -- Ragefire and the Wailing Caverns: one board for all a dungeon's quests, each five of one side.
 local function cavern(race, x, y, quests, change)
   world() runs = {}
@@ -392,6 +413,18 @@ l = cavern(1, RATCHET[1], RATCHET[2], { 959, 1486, 1486, 1487, 1491 })
 expect(#runs == 5 and flat(l[2], { x = RATCHET[1], y = RATCHET[2] }) < 20, "and the Alliance's, at Ratchet", tostring(runs[1]) .. " " .. l[2].x .. " " .. l[2].y)
 cavern(8, CROSS[1], CROSS[2], { 1486, 1486, 1486, 1487, 1491 }, function(l) l[1].race, l[4].race = 1, 1 end)
 expect(#runs == 0, "three of one side and two of the other: no five", runs[1])
+-- To Ratchet a guest of the Alliance only by a way fit for it; the Horde's and those with a quest as before.
+for _, case in ipairs({ { 1, RATCHET, 30, false, 0, "the Alliance's guest, its way over ground of 30: no" }, { 1, RATCHET, nil, false, 5, "its way fair: comes" },
+                        { 1, RATCHET, 30, true, 5, "one with the quest: not asked" }, { 8, CROSS, 30, false, 5, "the Horde's guest: not asked" } }) do
+  cavern(case[1], case[2][1], case[2][2], { 959, 1486, 1486, 1487, 1491 }, function(l)
+    local c = l[2]
+    c.holds = case[4]
+    c.x = c.x + 300
+    c.wb.path = function() return { points = {} } end
+    c.inc.travel = setmetatable({ hottest = function() if case[3] then return 1, 1, case[3] end end, reaches = function() return false end }, { __index = include("travel") })
+  end)
+  expect(#runs == case[5], case[6], #runs)
+end
 -- The Stockade, in Stormwind: the Alliance's, at its door.
 local STOCKS = { -8764.8, 846.1 }
 local function stockade(quests, change)
