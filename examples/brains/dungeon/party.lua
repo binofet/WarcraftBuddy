@@ -2110,12 +2110,17 @@ end
 
 -- A caller starting its call: interrupted if it casts, stunned or slowed if
 -- it runs, with the first button we have. True when it used the tick.
-local STOPS = { "Kick", "Pummel", "Shield Bash", "Counterspell", "Earth Shock", "Wind Shear", "Hammer of Justice", "Kidney Shot",
-                "Gouge", "Concussive Blow", "Bash" }
+-- What stops is found in our own book by what it does (bolt.lua), not named here.
 local stop_caller   -- with `SLOWS`, which only it uses, in a block of their own: Lua allows this file 200 local names
 do
-local SLOWS = { "Hammer of Justice", "Kidney Shot", "Gouge", "Concussive Blow", "Hamstring", "Wing Clip", "Concussive Shot", "Bash" }
+local SLOWS = { "Hamstring", "Wing Clip", "Concussive Shot" }   -- after the stuns, for one that runs
 function stop_caller(obs, foes)
+  local bolt = include("bolt")
+  local stops, stuns = bolt.own()
+  local not_here = bolt.wrong(obs)
+  local slows = {}
+  for _, name in ipairs(stuns) do slows[#slows + 1] = name end
+  for _, name in ipairs(SLOWS) do slows[#slows + 1] = name end
   for _, u in ipairs(foes) do
     local kind = caller_kind(u)
     local calling = kind == "calls" and (u.casting_spell or 0) > 0 and (u.cast_remaining or 0) > 0.3
@@ -2129,21 +2134,21 @@ function stop_caller(obs, foes)
     -- fourteen Mana Burns beside us, not pressed once.)
     local what = not party.raid and (u.cast_remaining or 0) > 0.3 and include("menders").casting(u)
     if what and not calling then
-      for _, name in ipairs(STOPS) do
+      for _, name in ipairs(stops) do
         local id = camp.known(name)
         local f = id and wb.spell(id)
-        if id and wb.cooldown(id) == 0 and u.distance <= (f and (f.range or 0) > 0 and f.range or 5) and camp.press(obs, name, u.guid) then
+        if id and not not_here[id] and wb.cooldown(id) == 0 and u.distance <= (f and (f.range or 0) > 0 and f.range or 5) and camp.press(obs, name, u.guid) then
           say(obs, string.format("%s on %s, %s", name, u.name or "?", what == 2 and "which mends" or "which burns our mana"))
           return true
         end
       end
     end
     if calling or fleeing then
-      for _, name in ipairs(calling and STOPS or SLOWS) do
+      for _, name in ipairs(calling and stops or slows) do
         local id = camp.known(name)
         local f = id and wb.spell(id)
         local reach = f and (f.range or 0) > 0 and f.range or 5
-        if id and wb.cooldown(id) == 0 and u.distance <= reach and camp.press(obs, name, u.guid) then
+        if id and not not_here[id] and wb.cooldown(id) == 0 and u.distance <= reach and camp.press(obs, name, u.guid) then
           count("caller_stops")
           say(obs, string.format("%s on caller %s, %s", name, u.name or "?", calling and "calling" or "running"))
           return true

@@ -27,11 +27,11 @@ end
 -- What we know that stops a cast at once: what interrupts (effect 68: Shield Bash, Pummel,
 -- Mind Freeze, Kick) before what stuns (aura 12: a paladin's Hammer of Justice, a bear's
 -- Bash). By name, so that camp.press takes the best rank.
-local names, count = {}, -1
+local names, stuns, count = {}, {}, -1
 local function own()
-  if wb.spell_count and wb.spell_count() == count then return names end
-  names, count = {}, wb.spell_count and wb.spell_count() or -1
-  local had, stuns = {}, {}
+  if wb.spell_count and wb.spell_count() == count then return names, stuns end
+  names, stuns, count = {}, {}, wb.spell_count and wb.spell_count() or -1
+  local had = {}
   for _, s in ipairs(wb.spellbook() or {}) do
     local f = not s.passive and s.name and not had[s.name] and wb.spell(s.id)
     if type(f) == "table" and (f.cast_time or 0) == 0 and (f.range or 0) > 0 then
@@ -49,20 +49,45 @@ local function own()
     end
   end
   for _, n in ipairs(stuns) do names[#names + 1] = n end
-  return names
+  return names, stuns
 end
+-- What we know that stops a cast, interrupts before stuns; and of those the stuns, which
+-- stop one that runs as well. party.lua asks for callers and menders.
+M.own = own
 
--- Refused for the stance or form we are in (reason 94: Pummel in Defensive Stance): not
--- again in this fight, or it takes the quarter second the right one needs.
+-- Refused for the stance or form we are in (reason 94: Pummel in Defensive Stance), for
+-- not being hidden (95: Sap, Cheap Shot, Pounce) or for the state the enemy is in (111:
+-- Deep Freeze on one not frozen): not again in this fight, or it takes the quarter second
+-- the right one needs.
 local function wrong(obs)
   local w = memory.bolt_wrong
   if type(w) ~= "table" or w.fight ~= memory.fighting or type(w.ids) ~= "table" then
     w = { fight = memory.fighting, ids = {} }
     memory.bolt_wrong = w
   end
-  for _, p in ipairs(obs.presses or {}) do if p.reason == 94 and p.spell then w.ids[p.spell] = true end end
-  return w.ids
+  for _, p in ipairs(obs.presses or {}) do if (p.reason == 94 or p.reason == 95 or p.reason == 111) and p.spell then w.ids[p.spell] = true end end
+  -- Two of ours on one cooldown (Shield Bash and Pummel, category 88 in the client's
+  -- tables): the client counts it for the one pressed only, and the other is refused as not
+  -- ready (67). Learned from the refusal: one that was cooling when it was pressed. (Ourdan
+  -- at Shaffar, 2026-12-27 00:39:01 to 00:40:08: Pummel pressed over and over, each refused.)
+  if type(memory.bolt_shared) ~= "table" then memory.bolt_shared = {} end
+  local shared = memory.bolt_shared
+  for _, p in ipairs(obs.presses or {}) do
+    if p.reason == 67 and p.spell and not shared[p.spell] and wb.cooldown(p.spell) == 0 then
+      for _, name in ipairs((own())) do
+        local id = camp.known(name)
+        local f = id and id ~= p.spell and wb.spell(id)
+        local left = f and wb.cooldown(id) or 0
+        if left > 0 and (f.cooldown or 0) - left >= (p.age or 0) then shared[p.spell] = id break end
+      end
+    end
+  end
+  local out = {}
+  for id in pairs(w.ids) do out[id] = true end
+  for id, other in pairs(shared) do if type(other) == "number" and wb.cooldown(other) > 0 then out[id] = true end end
+  return out
 end
+M.wrong = wrong
 
 -- True when pressed. `keep(u)`: one that calls others; while such a one is in the
 -- fight, or one that mends or burns mana, the stop is kept for it.

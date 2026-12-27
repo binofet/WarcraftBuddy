@@ -13,7 +13,7 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local said, kept, cast, moved = {}, nil, {}, nil
 local none = function() end
 local SPELLS = { [355] = "Taunt", [72] = "Shield Bash", [9999] = "Summon Helper", [133] = "Fireball", [118] = "Polymorph", [34931] = "Mana Burn" }
-local EFFECTS = { [9999] = { 28, 0, 0 }, [34931] = { 62, 0, 0 } }
+local EFFECTS = { [9999] = { 28, 0, 0 }, [34931] = { 62, 0, 0 }, [72] = { 68, 0, 0 } }
 local BOOK = { { id = 355, name = "Taunt", level = 10, passive = false }, { id = 72, name = "Shield Bash", level = 12, passive = false } }
 local function base(extra)
   said, cast, moved = {}, {}, nil
@@ -31,7 +31,7 @@ local function base(extra)
     path = function() return { length = 10, points = 2 } end, sight = function() return true end,
     spell = function(id)
       return SPELLS[id] and { name = SPELLS[id], cost = 0, cost_percent = 0, power_type = 1, cooldown = 0, cast_time = 0, range = id == 72 and 5 or 30, range_min = 0,
-                              range_friend = 0, effects = EFFECTS[id] or { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } or nil
+                              range_friend = 0, effects = EFFECTS[id] or { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { EFFECTS[id] and EFFECTS[id][1] == 68 and 6 or 0, 0, 0 } } or nil
     end,
   }
   for k, v in pairs(extra or {}) do t[k] = v end
@@ -422,6 +422,23 @@ do
   bolt("a paladin: Hammer of Justice, from its own range", "Hammer of Justice", nil, { book = known(853), far = 9 })
   bolt("both known: what interrupts before what stuns", "Shield Bash", nil, { book = known(853, 72) })
   bolt("the interrupt not ready: the stun", "Hammer of Justice", nil, { book = known(72, 853), cooling = 4 })
+  -- Shield Bash and Pummel on one cooldown; the client counts it for the one pressed. (Ourdan, 00:39:01.)
+  local function shared(what, want, press, cooling, mem)
+    BOOK = known(6552, 72)
+    base({ cooldown = function(id) return id == 72 and cooling or 0 end })
+    local plain = wb.spell
+    wb.spell = function(id) local f = plain(id) if f then f.targets = { 6, 0, 0 } f.cooldown = 12 end return f end
+    memory.bolt_shared = mem
+    local obs = { time = 9755, presses = { press } }
+    local fine, out = pcall(function() return include("bolt").wrong(obs) end)
+    expect(fine and (out[6552] or false) == want, what, tostring(fine and out[6552] or out))
+  end
+  local late = { spell = 6552, reason = 67, age = 0.2 }
+  shared("Pummel refused as not ready while Shield Bash cools: not until that one is ready", true, late, 10)
+  shared("Shield Bash ready again: Pummel too", false, late, 0)
+  shared("learned before: no press needed to know it", true, nil, 10, { [6552] = 72 })
+  shared("refused before Shield Bash was pressed: they do not share", false, { spell = 6552, reason = 67, age = 9 }, 10)
+  shared("bolt_shared of another shape: no error", false, nil, 10, 7)
   SPELLS[7267], EFFECTS[7267] = "Grovel", { 6, 0, 0 }
   bolt("Grovel stuns whoever casts it: never", false, nil, { book = known(7267) })
   bolt("Grovel known too, the interrupt not ready: nothing", false, nil, { book = known(7267, 72), cooling = 4 })
@@ -644,6 +661,29 @@ expect(memory.target == KB and not has("going to Shadowmoon Summoner") and not h
        tostring(memory.target) .. " | " .. table.concat(said, " | "))
 once({ casting_spell = 9999, cast_remaining = 1.2 }, 4)
 expect(has("on caller Shadowmoon Summoner, calling"), "its call: stopped", table.concat(said, " | "))
+-- What stops it comes out of our own book by what it does (bolt.lua): Concussion Blow, which
+-- the list of names had as "Concussive Blow", and never Grovel, which stuns its caster.
+do
+  local book, plain = BOOK, base
+  local function with(...)
+    BOOK = { BOOK[1] }
+    for _, one in ipairs({ ... }) do BOOK[#BOOK + 1] = { id = one[1], name = one[2], level = 20, passive = false } SPELLS[one[1]], EFFECTS[one[1]] = one[2], { 6, 0, 0 } end
+    base = function(extra)
+      plain(extra)
+      local facts = wb.spell
+      wb.spell = function(id) local f = facts(id) for _, one in ipairs(with_these) do if f and one[1] == id then f.auras, f.targets = { 12, 0, 0 }, { one[3], 0, 0 } end end return f end
+    end
+    with_these = { ... }
+    once({ casting_spell = 9999, cast_remaining = 1.2 }, 4)
+    for _, one in ipairs({ ... }) do SPELLS[one[1]], EFFECTS[one[1]] = nil, nil end
+    BOOK, base = book, plain
+  end
+  with({ 12809, "Concussion Blow", 6 })
+  expect(has("Concussion Blow on caller Shadowmoon Summoner, calling"), "Concussion Blow known: stopped with it", table.concat(said, " | "))
+  with({ 7267, "Grovel", 1 })
+  expect(not has("on caller Shadowmoon Summoner"), "only Grovel known: not pressed", table.concat(said, " | "))
+  with_these = nil
+end
 once({ casting_spell = 133, cast_remaining = 1.2 }, 4)
 expect(not has("on caller Shadowmoon Summoner"), "its Fireball: no stop kept for a call is spent", table.concat(said, " | "))
 expect(include("instances").instances.bf.calls_once[17395], "the Blood Furnace's row says so")
