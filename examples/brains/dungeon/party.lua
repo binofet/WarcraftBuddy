@@ -8789,7 +8789,7 @@ function decide(obs)
   if camp.carry(obs) then return end   -- a torch for a brazier, and the like
   if fund(obs) then return end   -- gold to a healer short of it
   if not party.raid then   -- mana potions to a healer short of them
-    if role_of(obs) == "healer" then include("share").tell(obs, camp.potion_count(obs), tell_all)
+    if role_of(obs) == "healer" then include("share").tell(obs, camp.potion_list(obs), tell_all)
     elseif obs.tick % 8 == 0 or type(memory.potion_gift) == "table" and memory.potion_gift.open then
       if include("share").offer(obs, camp.potion_list(obs), memory.now or 0, say) then return end
     end
@@ -9216,7 +9216,7 @@ function on_message(peer, text)
   elseif words[1] == "fd" and type(words[2]) == "string" then   -- another of us funds them: not twice
     if type(memory.funded_heard) ~= "table" then memory.funded_heard = {} end
     memory.funded_heard[string.lower(words[2])] = memory.now or 0
-  elseif words[1] == "mp" then include("share").heard(peer, words[2], memory.now, words[3])   -- a healer's mana potions
+  elseif words[1] == "mp" then include("share").heard(peer, words[2], memory.now, words[3], words[4])   -- a healer's mana potions
   elseif words[1] == "home" and party then include("homes").heard(peer, words[2], words[3], words[4], memory.now, words[5])
   elseif words[1] == "homes" and party and peer == party[1] and not leading then
     local h = include("by_home").answer(rawget(wb, "items") and wb.items() or {})
