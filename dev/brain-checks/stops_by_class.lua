@@ -6,14 +6,14 @@
 local DATA = "dev/brain-checks/data/stops.lua"
 local BOOKS = assert(loadfile(BRAINS .. "/../../" .. DATA) or loadfile(DATA), DATA)()
 local WANT = {   -- interrupts first, then stuns; each by name in the order of the alphabet
-  [1] = "Pummel, Shield Bash; Concussion Blow, Revenge Stun",
+  [1] = "Pummel, Shield Bash; Concussion Blow",
   [2] = "; Hammer of Justice, Repentance",
-  [3] = "; Freezing Arrow Effect, Wyvern Sting",
-  [4] = "Kick, Throwing Specialization; Cheap Shot, Gouge, Kidney Shot, Sap",
+  [3] = "; Wyvern Sting",
+  [4] = "Kick; Cheap Shot, Gouge, Kidney Shot, Sap",
   [5] = "; Psychic Horror",
   [6] = "Mind Freeze; ",
   [7] = "Wind Shear; ",
-  [8] = "Counterspell; Deep Freeze, Impact",
+  [8] = "Counterspell; Deep Freeze",
   [9] = "; ",
   [11] = "; Bash, Maim, Pounce",
 }

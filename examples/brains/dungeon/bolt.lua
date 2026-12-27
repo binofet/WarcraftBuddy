@@ -34,7 +34,10 @@ local function own()
   local had = {}
   for _, s in ipairs(wb.spellbook() or {}) do
     local f = not s.passive and s.name and not had[s.name] and wb.spell(s.id)
-    if type(f) == "table" and (f.cast_time or 0) == 0 and (f.range or 0) > 0 then
+    -- A button, not the effect of something else: whatever we press to stop a cast costs
+    -- rage, energy or mana. Free are Revenge Stun, Impact, Throwing Specialization and
+    -- Freezing Arrow Effect, which come by themselves, and Grovel (the client's Spell.dbc).
+    if type(f) == "table" and (f.cast_time or 0) == 0 and (f.range or 0) > 0 and ((f.cost or 0) > 0 or (f.cost_percent or 0) > 0) then
       local stops, stun = false, false
       for i = 1, 3 do
         local e, a = type(f.effects) == "table" and f.effects[i], type(f.auras) == "table" and f.auras[i]
@@ -53,6 +56,8 @@ local function own()
 end
 -- What we know that stops a cast, interrupts before stuns; and of those the stuns, which
 -- stop one that runs as well. party.lua asks for callers and menders.
+-- Some of the stuns end at the next blow (Sap, Gouge, Repentance, Wyvern Sting). For a cast
+-- that is enough, it is broken; for one that runs too: it stands when our blow lands.
 M.own = own
 
 -- Refused for the stance or form we are in (reason 94: Pummel in Defensive Stance), for

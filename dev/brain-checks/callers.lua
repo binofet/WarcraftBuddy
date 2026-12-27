@@ -30,7 +30,7 @@ local function base(extra)
     cast = function(id, g) cast[#cast + 1] = (SPELLS[id] or id) .. "@" .. tostring(g) end,
     path = function() return { length = 10, points = 2 } end, sight = function() return true end,
     spell = function(id)
-      return SPELLS[id] and { name = SPELLS[id], cost = 0, cost_percent = 0, power_type = 1, cooldown = 0, cast_time = 0, range = id == 72 and 5 or 30, range_min = 0,
+      return SPELLS[id] and { name = SPELLS[id], cost = 1, cost_percent = 0, power_type = 1, cooldown = 0, cast_time = 0, range = id == 72 and 5 or 30, range_min = 0,
                               range_friend = 0, effects = EFFECTS[id] or { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { EFFECTS[id] and EFFECTS[id][1] == 68 and 6 or 0, 0, 0 } } or nil
     end,
   }
