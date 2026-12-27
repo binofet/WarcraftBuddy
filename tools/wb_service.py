@@ -26,6 +26,15 @@ GAP = 26            # seconds between a priest's lines within one part of the se
 LINES = 3           # lines in one part, while the part lasts
 
 
+def policy_time():
+    """obs.time, as the board has it: seconds since the moment the client wrote down in its clock file (lua_brain.cpp, policy_clock_offset)."""
+    path = os.environ.get('WB_CLOCK_FILE') or os.path.expanduser('~/.local/state/wb/clock')
+    try:
+        return time.time() - float(open(path).read())
+    except (OSError, ValueError):
+        return time.monotonic()
+
+
 def board(kept):
     """Every entry on the board "service": name -> table. A file that does not read is left out, not fatal."""
     out = {}
@@ -97,8 +106,8 @@ def messages(kind, who, side, facts, said, limit, part=None):
 
 
 class Service:
-    def __init__(self, cfg, facts_path, dry, clock=time.time, sleep=time.sleep):
-        self.cfg, self.facts_path, self.dry, self.clock, self.sleep = cfg, facts_path, dry, clock, sleep
+    def __init__(self, cfg, facts_path, dry, clock=time.time, sleep=time.sleep, now=None):
+        self.cfg, self.facts_path, self.dry, self.clock, self.sleep, self.now = cfg, facts_path, dry, clock, sleep, now or policy_time
         self.show = C.Show(cfg)
         self.done = {}            # (name, what, n, at) -> lines said for it
         self.ready = {}           # name -> a confession written while it walks up
@@ -144,7 +153,7 @@ class Service:
         self.show.log('service', '%s%s [%s]: %s' % ('(dry) ' if self.dry else '', who['name'], kind, text))
 
     def step(self):
-        now = self.clock()
+        now = self.now()       # the board's times are the client's own clock (obs.time), not the time of day
         for name, e in sorted(board(self.cfg['kept']).items()):
             s = e.get('says')
             if not isinstance(s, dict) or not isinstance(s.get('at'), (int, float)) or now - s['at'] > 120:
