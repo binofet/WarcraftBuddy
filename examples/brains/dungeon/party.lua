@@ -8168,6 +8168,11 @@ function follow(obs, foes, role)
     for name, h in pairs(memory.heard or {}) do if type(h) == "table" and h.role == "healer" then healer = name end end
     if include("refuge").step(obs, here, party[1], healer, foes, function(q) go(obs, q, "to dry, clear ground") end, say) then return end
   end
+  -- The last of them asleep, and the fight not over: nobody is a foe, and the heals of a
+  -- fight are in member_fight. (asleep.lua waits up to forty seconds there for the next
+  -- wave; Jaina's reading of a scene, 2026-12-27: the tank hurt, the healer pressed nothing.)
+  if role == "healer" and orders.phase == "fight" and #foes == 0 and not party.raid and
+     (mend.shape(obs) or mend.run(obs, leader and leader.guid, true) or combat.support(obs)) then return end
   if role == "healer" and (orders.phase == "pull" or orders.phase == "shoot") and
      (mend.shape(obs) or mend.run(obs, leader and leader.guid, true) or obs.class ~= 11 and
       (party.raid or not include("bring").heals_wait(obs, foes, orders.phase, leader)) and combat.support(obs)) then return end
