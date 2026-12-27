@@ -22,7 +22,9 @@ local function start(w)
   wb = setmetatable({ name = "Ann", log = function(l) W.said[#W.said + 1] = l end, items = function() return W.gear end,
     kept = function() return copy(W.kept) end, keep = function(k) W.kept = copy(k) return true end,
     path = function(x, y, z) if W.nopath then return nil, "no way" end if W.stuck and W.ghost then return nil, "no way" end return { length = math.abs(x - W.x), points = { { W.x, 0, 0 }, { x, y, z } } } end,
-    move_to = function(x, y) if W.nopath or W.stuck and W.ghost then return nil, "no way" end W.go = { x = x, y = y } return true end, stop = function() W.go = nil end,
+    move_to = function(x, y) if W.nopath or W.stuck and W.ghost then return nil, "no way" end
+      if W.roof and W.ghost and W.broke() and (x ~= W.body or y ~= 0) then W.sent = (W.sent or 0) + 1 x = W.body + W.roof end   -- as near as the ground lets it
+      W.go = { x = x, y = y } if x == W.x then W.go = nil end return true end, stop = function() W.go = nil end,
     release = function() return ask("release", nil, function() W.ghost, W.dead, W.x, W.go = true, false, W.grave, nil return true end) end,
     reclaim = function() return ask("reclaim", nil, function() if W.wait > 0 or math.abs(W.x - W.body) > 39 then return false, 1 end W.ghost, W.hp, W.body, W.go = false, 50, nil, nil
       if W.blink then W.dead, W.hp, W.body, W.wait, W.deaths, W.blinked = true, 0, W.x, 30, W.deaths + 1, true end return true end) end,
@@ -67,7 +69,7 @@ local function tick()
     if by and not W.by then W.door = W.door - 1 if W.door == 0 then W.map = 389 end end
     W.by = by
   end
-  local o = { tick = W.t, time = W.t / 4, guid = "ME", map = W.map or 0, x = W.x, y = 0, z = 0, health = math.max(W.hp, 0), max_health = 100, dead = W.dead or false, ghost = W.ghost or false,
+  local o = { tick = W.t, time = W.t / 4, guid = "ME", map = W.map or 0, x = W.x, y = 0, z = W.ghost and W.roof and W.broke() and W.x ~= W.body and 15 or 0, health = math.max(W.hp, 0), max_health = 100, dead = W.dead or false, ghost = W.ghost or false,
               in_combat = W.combat or false, moving = W.go ~= nil, free_slots = W.room or 9, units = W.units, party = {}, items = W.gear, errands = W.errands }
   if W.body and not W.unknown then o.corpse = { x = W.body, y = 0, z = 0, distance = math.abs(W.x - W.body), wait = W.wait, same_map = not W.elsewhere } end
   local ours = ground.on() and ground.step(o)
@@ -253,4 +255,18 @@ for _ = 1, 6000 do
 end
 expect(up == 3 and W.body - first > 90, "dead on the spot three times: each time a reach further on", W.body - first)
 expect(memory.enemy_ground.deaths >= 3, "and each counted but the one not yet looked at", memory.enemy_ground.deaths)
+-- A piece broken, and the roomiest place about the body lies in the air: near it is
+-- near enough, or else the body itself (Guxdan and Delzin, 2026-12-26 22:33, ghosts for good).
+for _, short in ipairs({ -20, -45 }) do
+  start({ old = true, dur = 20, roof = short, broke = function() return memory.enemy_ground and memory.enemy_ground.stage == "last" end,
+          units = { { guid = "G", name = "a guard", entry = 1, x = 170, y = 0, z = 0, level = 75, hostile = true, distance = 5 } } })
+  ground.start(WAY)
+  local broke, up
+  for _ = 1, 4000 do
+    tick()
+    if W.broke() then broke = true end
+    if broke and not W.dead and not W.ghost then up = true break end
+  end
+  expect(broke and up and (W.sent or 0) > 0, "the place to stand up cannot be reached, " .. -short .. " yards from the body: up all the same", tostring(broke) .. " " .. tostring(W.sent) .. " " .. table.concat(W.said, " | "))
+end
 if bad > 0 then error("failed: " .. bad) end
