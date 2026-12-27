@@ -24,6 +24,22 @@ function M.hurts(spell)
   return HURTS[spell]
 end
 
+-- One that takes one of us out of the fight: confuses (aura 5), charms (6), frightens
+-- (7), stuns (12) or silences (27). (Doan's Polymorph on the healer, 03:20:12, a second
+-- before his Detonation: nobody of the five stopped it, Shield Bash was not asked for.)
+local TAKES, AWAY = {}, { [5] = true, [6] = true, [7] = true, [12] = true, [27] = true }
+function M.takes(spell)
+  if type(spell) ~= "number" or spell <= 0 then return false end
+  if TAKES[spell] == nil then
+    local f = wb.spell(spell)
+    if type(f) ~= "table" then return false end
+    local yes = false
+    for i = 1, 3 do if type(f.effects) == "table" and f.effects[i] == 6 and type(f.auras) == "table" and AWAY[f.auras[i]] then yes = true end end
+    TAKES[spell] = yes
+  end
+  return TAKES[spell]
+end
+
 -- What we know that stops a cast at once: what interrupts (effect 68: Shield Bash, Pummel,
 -- Mind Freeze, Kick) before what stuns (aura 12: a paladin's Hammer of Justice, a bear's
 -- Bash). By name, so that camp.press takes the best rank.
@@ -94,6 +110,21 @@ local function wrong(obs)
 end
 M.wrong = wrong
 
+-- One immune (aura type 39) for longer than its cast has left: no stop of ours lands
+-- before the cast does, and the next one would find it cooling. (Arcanist Doan's
+-- Detonation, five seconds, in his Arcane Bubble, eight; his Polymorph, a second and a half,
+-- wants the same button: recording dg4a-smlib-pk1. Varian's find.) An effect without
+-- an end is left alone: which school it is against, the facts do not say.
+local function immune(u)
+  for _, a in ipairs(rawget(wb, "auras") and wb.auras(u.guid) or {}) do
+    if type(a.remaining) == "number" and a.remaining > (u.cast_remaining or 0) then
+      local f = wb.spell(a.spell)
+      for i = 1, 3 do if type(f) == "table" and type(f.auras) == "table" and f.auras[i] == 39 then return true end end
+    end
+  end
+  return false
+end
+
 -- True when pressed. `keep(u)`: one that calls others; while such a one is in the
 -- fight, or one that mends or burns mana, the stop is kept for it.
 function M.stop(obs, foes, keep, say)
@@ -107,7 +138,7 @@ function M.stop(obs, foes, keep, say)
   local best
   for _, u in ipairs(foes) do
     if not u.dead and keep(u) then return false end
-    if not u.dead and u.distance <= range and (u.cast_remaining or 0) > 0.3 and M.hurts(u.casting_spell) and (not best or u.distance < best.distance) then best = u end
+    if not u.dead and u.distance <= range and (u.cast_remaining or 0) > 0.3 and (M.hurts(u.casting_spell) or M.takes(u.casting_spell)) and (not best or u.distance < best.distance) and not immune(u) then best = u end
   end
   if not best or include("menders").about(obs, 40, function(guid) return include("hold").aura(guid) ~= nil end) then return false end
   for _, one in ipairs(ready) do
