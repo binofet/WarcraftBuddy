@@ -39,6 +39,7 @@ local KNIFE = 7005
 
 -- Potions for those who level: the spell that makes each and how many to keep.
 -- Healing and mana in turn, lowest first; a rank we don't know is passed over.
+M.ROW = 10                             -- potions brewed one after the other (see begin)
 M.WANTED = {
   { spell = 2330, stock = 10 }, { spell = 2331, stock = 10 },     -- Minor Healing, Minor Mana (level 1, 5)
   { spell = 3173, stock = 40 }, { spell = 2337, stock = 40 },     -- Lesser Mana (14), Lesser Healing (3)
@@ -175,7 +176,8 @@ function M.plan(obs, s)
           list[#list + 1] = { recipe = part, spell = part.spell, makes = g.item, stock = 0, missing = lack }
         end
       end
-      local asked = (wished[r.makes] or 0) - to_use({ [r.makes] = ours }, r.makes)     -- what customers looked for and nobody had
+      -- A row of them at the most, then our own list again: 51 of the Horde wished for 247 at once (26 Dec, 19:05).
+      local asked = math.min(wished[r.makes] or 0, M.ROW) - to_use({ [r.makes] = ours }, r.makes)     -- what customers looked for and nobody had
       local p = { recipe = r, spell = w.spell, makes = r.makes, stock = w.stock, missing = math.max(w.stock - ours, asked, 0), asked = asked > 0 and asked or nil }
       if p.asked then first[#first + 1] = p else list[#list + 1] = p end
     end
@@ -292,7 +294,7 @@ end
 -- looks. Fewer are made when they have waited for HOLD, when the bags fill, or when the time for it ends (left).
 -- And at once when nobody on our side has that kind for sale: 39 of 55 of the Horde who looked for a potion in an hour
 -- found no seller while the herbs for some lay waiting for a row of ten; 17 of 45 before (26 Dec).
-local ROW, HOLD, CAMERA = 10, 1800, 62
+local ROW, HOLD, CAMERA = M.ROW, 1800, 62
 local function begin(obs, s, list, have, left)
   local show, watched = rawget(wb, "show"), rawget(wb, "watched")
   if not (show and watched) then return true end          -- a client that cannot call one: each as it comes
