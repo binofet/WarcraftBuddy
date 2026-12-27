@@ -1621,8 +1621,14 @@ do
   got = nil decide(there(9001, 0))
   expect(got and #got.hubs == 1, "still on our own map: life knows its town", got and #got.hubs)
   memory.errands.far, got = nil, nil
-  decide(there(9002, 1))
-  expect(lists == before and #moves == had, "elsewhere without a trip: no walk to a mailbox over the sea", lists - before)
+  local tr = include("travel")
+  local to, asked = tr.to, 0
+  tr.to = function(_, p) if p.x == 20 and p.y == 0 then asked = asked + 1 return "going" end return "stuck" end
+  for t = 9002, 9010 do decide(there(t, 1)) end
+  expect(asked == 0, "elsewhere without a trip: no walk to a mailbox over the sea", asked)
+  for t = 9011, 9020 do decide(there(t, 0)) end
+  expect(asked > 0, "at home: to the mailbox as before", asked)
+  tr.to = to
   life.decide, memory = was, mem
 end
 
