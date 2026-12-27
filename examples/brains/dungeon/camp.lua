@@ -219,18 +219,6 @@ function M.food(item) return restores(item, 84) end
 -- member, puts two stacks of conjured water they can drink and accepts; the
 -- one asked puts nothing and accepts only once the mage has. Never in a fight.
 local MAGE = 8
-local function conjured(obs, level)
-  local list = {}
-  for _, item in ipairs(holdings(obs)) do
-    local name = wb.item_name and wb.item_name(item.entry) or ""
-    if not item.worn and string.find(name or "", "^Conjured") and (item.required_level or 0) <= level and restores(item, 85) then
-      list[#list + 1] = item
-    end
-  end
-  table.sort(list, function(a, b) return (a.required_level or 0) > (b.required_level or 0) end)
-  return list
-end
-local function count_of(list) local n = 0 for _, i in ipairs(list) do n = n + i.count end return n end
 
 -- What each rank of Conjure Water makes, and from what level it is drunk. The
 -- trade puts water by item id: the harness finds a stack among everything
@@ -244,6 +232,13 @@ local function water_for(level)
     if c and c[2] <= level and c[2] > from then best, from = c[1], c[2] end
   end
   return best
+end
+
+-- How much we hold of the water we drink ourselves, the best we make.
+local function own_water(obs)
+  local id, n = water_for(obs.level), 0
+  for _, item in ipairs(holdings(obs)) do if id and not item.worn and item.entry == id then n = n + item.count end end
+  return n
 end
 
 local function party_member(obs, guid)
@@ -326,9 +321,7 @@ function M.hand(obs)
     -- 27 Dec 2026, 06:32:37: twenty held, all twenty given; two seconds later "not going in dry: garsyn", and
     -- the five went home. Uther's find.)
     if id and id == water_for(obs.level) and not h.most then
-      local held = 0
-      for _, item in ipairs(holdings(obs)) do if not item.worn and item.entry == id then held = held + item.count end end
-      h.most = math.max(math.ceil(held / 20) - 1, 0)      -- twenty to a stack (item_template)
+      h.most = math.max(math.ceil(own_water(obs) / 20) - 1, 0)      -- twenty to a stack (item_template)
     end
     if id and h.put < math.min(h.most or 2, 2) and not h.out then
       if wb.trade_put(id) then h.put = h.put + 1 else h.out = true end
@@ -361,10 +354,11 @@ end
 local function restock(obs)
   if not wb.trade_ask or obs.in_combat or obs.power_type ~= 0 or obs.max_power == 0 then return false end
   if obs.class == MAGE then
-    -- Two stacks to give and one to keep. (Until 27 Dec 2026 at most three casts between two gifts, from when we were
+    -- Two stacks to give and one to keep, of the best alone: older water is no gift for one of our level, and a mage
+    -- with sixty of it would make no more. (Until 27 Dec 2026 at most three casts between two gifts, from when we were
     -- not shown all we held: what was drunk since counted as still there, and Garsyn stood at rest, full of
     -- mana, with one stack.)
-    if obs.free_slots > 2 and count_of(conjured(obs, obs.level)) < 60 and M.press(obs, "Conjure Water") then return true end
+    if obs.free_slots > 2 and own_water(obs) < 60 and M.press(obs, "Conjure Water") then return true end
     return false
   end
   -- Below a run's worth, not only when dry: a mage beside us gives before

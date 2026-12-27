@@ -122,6 +122,18 @@ expect(n("cast") == 3, "and conjures water, three stacks", n("cast"))
 for t = 410, 800, 10 do camp.consume(me(t, 8, made(20))) if n("cast") > 3 then break end end
 expect(n("cast") == 4, "two of them drunk: more is made, with no gift between", n("cast"))
 
+-- Older water in the bags too (Delzin held 77 of the best and 68 of the rank before; Bolvar): it counts for nothing here.
+calls, memory = {}, {}
+local function two(best) local l = made(best) l[2] = { guid = "v", entry = 8078, count = 60, use_spell = 430, required_level = 45 } return l end
+for t = 10, 400, 10 do camp.consume(me(t, 8, two(20 + 20 * n("cast")))) end
+expect(n("cast") == 2, "twenty of the best and sixty older: two stacks more of the best", n("cast"))
+calls, memory, HELD = {}, {}, 5
+trade = { with = ARLEN, stage = "open", they_accepted = false, we_accepted = false }
+memory.hand = { with = ARLEN, since = 1, asked = true, put = 0 }
+for t = 2, 12 do camp.hand(me(t, 8, two(60))) end
+expect(n("put") == 2, "then two stacks to give", n("put"))
+trade = nil
+
 -- Arlen, given water a moment ago that he may not be shown: no asking for ten minutes.
 MAGE, calls, memory, LAST = nil, {}, {}, "complete"
 memory.hand = { with = MIRA, since = 1, asked = false, put = 0 }
