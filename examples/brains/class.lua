@@ -3110,6 +3110,8 @@ end
 -- out of a fight). Called every tick: true while at it (making, laying), and
 -- nothing else that tick. Else false and one word:
 --   "done"      that one carries a soulstone, anybody's (third answer: seconds it has left)
+--               `needs`: seconds it must still last; one with less left, by the client's word, counts as none.
+--               (A stone lies fifteen minutes and rests as long: only another warlock's can go over it.)
 --   "ready"     no guid was given, and a stone is held that can be laid now
 --   "cooldown"  one was laid less than fifteen minutes ago (third answer: seconds left)
 --   "unknown"   no stone held and none can be made    "no shard"  "no mana"  "no room" (in the bags)
@@ -3118,7 +3120,7 @@ end
 local STONES = { [5232] = 20707, [16892] = 20762, [16893] = 20763, [16895] = 20764, [16896] = 20765, [22116] = 27239, [36895] = 47883 }
 local STONE_REST = 900      -- seconds, all stones together: item_template, spellcategorycooldown_1 of the same seven
 local SHARD = 6265
-function M.lay_stone(o, guid)
+function M.lay_stone(o, guid, needs)
   begin(o, nil)
   local lays = {}
   for _, spell in pairs(STONES) do lays[spell] = true end
@@ -3131,7 +3133,7 @@ function M.lay_stone(o, guid)
     end
   end
   if guid then
-    for _, a in ipairs(auras_of(guid)) do if lays[a.spell] then return false, "done", a.remaining end end
+    for _, a in ipairs(auras_of(guid)) do if lays[a.spell] and not (needs and a.remaining and a.remaining < needs) then return false, "done", a.remaining end end
   end
   local s = book["Create Soulstone"]
   if o.casting_spell and (lays[o.casting_spell] or s and o.casting_spell == s.id) then return true end
