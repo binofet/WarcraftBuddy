@@ -111,6 +111,13 @@ memory.life.quest_place = first
 for t = 1001, 1010 do o.tick = t if life.quest_place(o, side) == nil then break end end
 expect(memory.life.quest_place == nil and places.best(o) == nil, "nobody took them: left for a while")
 wb.quest_givers, wb.spawns = nil, nil
+-- What a wider choice would say, for the log: once, until it says something else.
+o = start(tauren)
+local text = places.wider(o)
+expect(text and text:find("here, any level: ", 1, true) and text:find("over the sea: ", 1, true) and places.wider(o) == nil, "a wider choice, for the log: said once", text)
+print("     ", text)
+expect(#places.givers(o) > 0 and places.best(o) ~= nil, "and the choice itself is as before")
+expect(places.wider({ tick = 1, map = 33, level = 20, race = 6, quests = {}, x = 0, y = 0 }) == nil, "in a dungeon: nothing")
 -- No way there.
 o = start(tauren)
 local p = places.best(o)

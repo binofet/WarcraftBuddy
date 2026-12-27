@@ -33,9 +33,9 @@ local function count(t) local n = 0 for _ in pairs(t or {}) do n = n + 1 end ret
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
 -- Whether a quest is there for us to take, by what the data and our own record say.
-local function open_to(obs, q, log, f, groups)
+local function open_to(obs, q, log, f, groups, any)
   local id = f.id
-  if log[id] or q.finished and q.finished[id] or obs.level < f.least or f.level < obs.level - 5 or f.level > obs.level + 3 then return false end
+  if log[id] or q.finished and q.finished[id] or obs.level < f.least or f.level < obs.level - 5 or not any and f.level > obs.level + 3 then return false end
   if f.races and math.floor(f.races / 2 ^ (obs.race - 1)) % 2 == 0 then return false end
   if f.before and f.before > 0 and not (q.finished and q.finished[f.before]) then return false end
   if f.before and f.before < 0 and not log[-f.before] then return false end
@@ -47,18 +47,11 @@ local function open_to(obs, q, log, f, groups)
   return not (type(n) == "table" and (n.times > 1 or obs.level <= n.level))
 end
 
--- The givers of this map with something for us. Read anew only when what it depends on has changed.
-local known, known_key
-local function givers(obs)
-  local side = travel.side(obs)
-  if not OPEN[obs.map] or not side then return {} end
-  local q, log, ids = memory.quest or {}, {}, {}
-  for _, held in ipairs(obs.quests) do log[held.id] = held ids[#ids + 1] = held.id end
-  table.sort(ids)
-  local s = store()
-  local key = table.concat({ side, obs.map, obs.level, count(q.finished), count(q.dropped), s.struck or 0, table.concat(ids, ",") }, " ")
-  if known_key == key then return known end
-  local text = include("quest_places/" .. side .. "_" .. obs.map)
+-- The givers of a map with something for us; any: of every level the giver would give it at.
+local function read(obs, side, map, any)
+  local q, log = memory.quest or {}, {}
+  for _, held in ipairs(obs.quests) do log[held.id] = held end
+  local text = include("quest_places/" .. side .. "_" .. map)
   local list, groups = {}, {}
   -- One of a group done or in hand closes the rest of it.
   for id, group in string.gmatch(text, "[ |](%d+):%d+:%d*:%d*:%-?%d*:(%d+)") do
@@ -70,19 +63,55 @@ local function givers(obs)
     for one in string.gmatch(quests, "[^ ]+") do
       local v, i = {}, 0
       for part in string.gmatch(one .. ":", "([^:]*):") do i = i + 1 v[i] = tonumber(part) end
-      if open_to(obs, q, log, { id = v[1], level = v[2], least = v[3] or 0, races = v[4], before = v[5], group = v[6], crumb = v[7] }, groups) then
+      if open_to(obs, q, log, { id = v[1], level = v[2], least = v[3] or 0, races = v[4], before = v[5], group = v[6], crumb = v[7] }, groups, any) then
         has = has or {}
         has[#has + 1] = v[1]
       end
     end
     if has then
-      list[#list + 1] = { entry = tonumber(entry), object = kind == "o", map = obs.map, x = tonumber(x), y = tonumber(y), z = tonumber(z), name = name, ids = has }
+      list[#list + 1] = { entry = tonumber(entry), object = kind == "o", map = map, x = tonumber(x), y = tonumber(y), z = tonumber(z), name = name, ids = has }
     end
   end
-  known, known_key = list, key
   return list
 end
+
+-- Those of this map. Read anew only when what it depends on has changed.
+local known, known_key
+local function givers(obs)
+  local side = travel.side(obs)
+  if not OPEN[obs.map] or not side then return {} end
+  local q, ids, s = memory.quest or {}, {}, store()
+  for _, held in ipairs(obs.quests) do ids[#ids + 1] = held.id end
+  table.sort(ids)
+  local key = table.concat({ side, obs.map, obs.level, count(q.finished), count(q.dropped), s.struck or 0, table.concat(ids, ",") }, " ")
+  if known_key ~= key then known, known_key = read(obs, side, obs.map), key end
+  return known
+end
 M.givers = givers
+
+-- Only for the log (the level window and the one map are choices: the data is to say whether they are good ones):
+-- the place with the most quests with no upper level, here and on the other old continent. nil when it says nothing new.
+function M.wider(obs)
+  local side = travel.side(obs)
+  if not OPEN[obs.map] or not side then return nil end
+  local parts = {}
+  local function most(name, map, any)
+    local list, best, top = read(obs, side, map, any), nil, 0
+    for _, g in ipairs(list) do
+      local seen, n = {}, 0
+      for _, o in ipairs(list) do if apart(g, o) <= ROUND then for _, id in ipairs(o.ids) do if not seen[id] then seen[id] = true n = n + 1 end end end end
+      if n > top then best, top = g, n end
+    end
+    parts[#parts + 1] = string.format("%s: %s %d", name, best and best.name or "none", top)
+  end
+  most("here", obs.map)
+  most("here, any level", obs.map, true)
+  if obs.map <= 1 then most("over the sea", 1 - obs.map) end
+  local text = table.concat(parts, "; ")
+  if store().wider == text then return nil end
+  store().wider = text
+  return text
+end
 
 -- Where our finished quests are taken on this map.
 local function ends(obs)

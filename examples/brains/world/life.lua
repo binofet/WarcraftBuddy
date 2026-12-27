@@ -2000,7 +2000,9 @@ function M.seek_quests(obs, side)
   if side.towns or obs.in_combat or type(s.leave) == "table" or type(s.quest_place) == "table" then return false end
   if type(s.places_at) == "number" and obs.tick >= s.places_at and obs.tick - s.places_at < 240 then return false end
   s.places_at = obs.tick
-  local place = include("quest_places").best(obs)
+  local places = include("quest_places")
+  local place, wider = places.best(obs), places.wider(obs)
+  if wider then wb.log("most quests for us, wherever: " .. wider) end
   if not place then return false end
   s.quest_place = place
   wb.log(string.format("no quest to do here: to %s, %.0f yd: %d for us there, %d to hand in", place.name,
