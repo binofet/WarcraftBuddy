@@ -921,12 +921,18 @@ local function no_room(obs, held)
   return type(obs.free_slots) == "number" and obs.free_slots <= ROOM and held >= (M.keep_all and 40 or M.run_drinks or 40)
 end
 
--- Whether something to throw is sold in the town we are in: asked again only
--- once we have walked a tenth of a town.
-local asked = {}
-local function thrown_here(obs)
+-- What a rogue's Vanish uses up (item_template: from level 20, twenty to a stack).
+local FLASH = 5140
+local POWDER = { { 20, FLASH } }
+
+-- Whether something to throw ("w") or Flash Powder ("f") is sold in the town we
+-- are in: asked again only once we have walked a tenth of a town.
+local asked_of = {}
+local function sold_here(obs, kind)
+  local asked = asked_of[kind] or {}
   if asked.map ~= obs.map or asked.level ~= obs.level or (asked.x - obs.x) ^ 2 + (asked.y - obs.y) ^ 2 > (M.TOWN / 10) ^ 2 then
-    asked = { map = obs.map, level = obs.level, x = obs.x, y = obs.y, sold = M.shop_for(obs, obs, M.TOWN, "w") ~= nil }
+    asked = { map = obs.map, level = obs.level, x = obs.x, y = obs.y, sold = M.shop_for(obs, obs, M.TOWN, kind) ~= nil }
+    asked_of[kind] = asked
   end
   return asked.sold
 end
@@ -983,7 +989,18 @@ function M.short(obs, any_purse)
       end
       return 0
     end
-    if has(obs) == 0 and thrown_here(obs) then list[#list + 1] = { kind = "w", list = include("thrown"), have = has, want = 1 } end
+    if has(obs) == 0 and sold_here(obs, "w") then list[#list + 1] = { kind = "w", list = include("thrown"), have = has, want = 1 } end
+  end
+  -- A rogue with Vanish and none left of what it uses up: a stack, where it is
+  -- sold in the town we are in. (The owner, 2026-12-27: Vanish is what a Sap that
+  -- is seen needs; none of the raid's five rogues had any, nor had dgh's and dga's.)
+  if obs.class == 4 and money > 1000 and M.known("Vanish") then
+    local function has(o)
+      local n = 0
+      for _, item in ipairs(holdings(o)) do if item.entry == FLASH then n = n + (item.count or 1) end end
+      return n
+    end
+    if has(obs) == 0 and sold_here(obs, "f") then list[#list + 1] = { kind = "f", list = POWDER, have = has, want = 20 } end
   end
   -- Below M.potions, up to it; only with a purse that bears it (a potion
   -- costs a few silver). Below one was too late: Degmir set out for
@@ -1178,7 +1195,7 @@ function M.train(obs)
               left > 0)
 end
 
--- Letters for what we are short of ("d" water, "a" ammunition, "p" mana potions, "w" something to throw,
+-- Letters for what we are short of ("d" water, "a" ammunition, "p" mana potions, "w" something to throw, "f" Flash Powder,
 -- "t" training), "-" for nothing.
 function M.short_kinds(obs)
   local s = ""
@@ -1213,7 +1230,7 @@ function M.well(obs, place, yards, kind)
   return seller_of(obs, list, place, yards)
 end
 function M.shop_for(obs, place, yards, kind)   -- for the leader, whose own weapon says nothing
-  return seller_of(obs, kind == "a" and (ARROWS) or kind == "w" and include("thrown") or DRINKS, place, yards)
+  return seller_of(obs, kind == "a" and (ARROWS) or kind == "w" and include("thrown") or kind == "f" and POWDER or DRINKS, place, yards)
 end
 function M.shop_for_shot(obs, place, yards) return seller_of(obs, SHOT, place, yards) end
 function M.shop_for_potions(obs, place, yards) return seller_of(obs, MANA_POTIONS, place, yards) end
