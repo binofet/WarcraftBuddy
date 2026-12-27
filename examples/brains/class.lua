@@ -186,9 +186,13 @@ end
 -- again, up to ten. Enemies only: a teammate behind a corner is still ours
 -- to heal, and we keep closing in on them (a healer that gave up on her tank
 -- let him die).
-local function went_blind(on)
+-- `from`: where the refused spell was pressed. The refusal is read when we are
+-- next asked for a spell, and that can be a walk later: noted for the place
+-- we had come to, it kept every heal from a tank four yards off (Ragmir,
+-- Razorfen Downs, 26 Dec 23:13:26; the tank died).
+local function went_blind(on, from)
   local n = memory.blind and memory.blind.guid == on and memory.blind.n or 0
-  memory.blind = { guid = on, tick = obs.tick, n = n + 1, x = obs.x, y = obs.y }
+  memory.blind = { guid = on, tick = obs.tick, n = n + 1, x = (from or obs).x, y = (from or obs).y }
   local enemy = false
   for _, unit in ipairs(obs.units) do
     if unit.guid == on then enemy = unit.hostile ~= false end
@@ -316,6 +320,11 @@ local function settle()
         memory.roof.x, memory.roof.y, memory.roof.at = obs.x, obs.y, obs.tick
         memory.roof.spells[last.spell] = true
       end
+      -- No line of sight, and three yards from where it was pressed (as in
+      -- c.cast): another place, the spell may go again.
+      local from = memory.pressed_from
+      if type(from) ~= "table" or from.tick ~= memory.pressed_at then from = nil end
+      if last.reason == 47 and from and (obs.x - from.x) ^ 2 + (obs.y - from.y) ^ 2 >= 9 then wait = 0 end
       memory.shy[last.spell] = { at = obs.tick, wait = wait }
       local on = memory.pressed_on   -- whom that press was at; this tick's target may be nobody
       if last.reason == 134 and on then wb.face_unit(on) end
@@ -339,7 +348,7 @@ local function settle()
       end
       if last.reason == 47 and on then
         local u = memory.sight_lost
-        if u and u.guid == on then u.x, u.y = obs.x, obs.y else went_blind(on) end
+        if u and u.guid == on then u.x, u.y = (from or obs).x, (from or obs).y else went_blind(on, from) end
       end
       -- A refusal costs no global cooldown, but the one from the press before
       -- it still runs: back to that, not to none (wsg, 22 Dec: a priest
@@ -964,6 +973,7 @@ function c.cast(name, target, opts)
   end
   memory.pressed_spell, memory.pressed_at = s.id, obs.tick
   memory.pressed_on = unit and unit.guid or nil
+  memory.pressed_from = { tick = obs.tick, x = obs.x, y = obs.y }
   if kept then
     memory.fell = memory.fell or {}
     memory.fell[unit.guid] = memory.fell[unit.guid] or {}
