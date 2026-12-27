@@ -8588,8 +8588,10 @@ local function buy(obs)
     memory.want_at = obs.tick
     local ok, err = pcall(supply.want, obs, { mana = meet and 20 or nil, heal = 10, keep = 3000, share = 0.25, meet = meet })
     if ok and not meet then
-      -- mana: the most one healer drank in a run (stock.lua)
-      ok, err = pcall(supply.want, obs, { mana = 9, keep = 3000, share = 0.25, full = true, fit = 2 })
+      -- mana: the most one healer drank in a run (stock.lua). The best two kinds are, from 55,
+      -- Super and Major Mana, which none of ours brews: four kinds deep then, as in
+      -- stock_up.lua, the best on offer first. (With two, no healer of 65 could order any.)
+      ok, err = pcall(supply.want, obs, { mana = 9, keep = 3000, share = 0.25, full = true, fit = (obs.level or 0) >= 55 and 4 or 2 })
     end
     if not ok and not memory.want_err then memory.want_err = true say(obs, "supply: want failed: " .. tostring(err)) end
   end
