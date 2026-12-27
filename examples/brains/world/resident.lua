@@ -32,6 +32,7 @@ local supply = include("supply")
 local enchants = include("enchants")
 local market = include("market")
 local glance = include("world/glance")
+local far_lessons = include("world/far_lessons")
 local unreleased = include("world/unreleased")
 local combat = include("combat")
 local artisan = include("artisan")
@@ -134,6 +135,8 @@ local function store()
 end
 
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+-- In our town: on its map too, for the same numbers are other places elsewhere.
+local function by_inn(obs, inn) return (not inn.map or inn.map == obs.map) and apart(obs, inn) < 300 end
 
 -- Whether an innkeeper is of our own side. wb.services leaves out only NPCs whose
 -- faction template is hostile, and a town's innkeeper is not: after the 00:12
@@ -693,6 +696,7 @@ local function receipt(obs, id)
 end
 local function post(obs, inn)
   if not (wb.mail_list and wb.mail_take and wb.mail) then return false end
+  if inn.map and inn.map ~= obs.map then return false end      -- our mailbox is over the sea
   local s = store()
   local p = s.post
   if not p then
@@ -1275,6 +1279,7 @@ local function steps(obs)
     days.step(obs, open_fields(obs), fit(obs))
     return "in_field"
   end
+  local travelling = far_lessons.step(obs, function(o) return ALLIANCE_RACE[o.race] and "alliance" or "horde" end)
   if off_the_map(obs) then return "ride" end      -- before a town is asked for: on the water there is none
   -- Between Stormwind and Ironforge on foot, by the Deeprun tunnel (travel.lua, Muradin): the road goes through the
   -- Burning Steppes and is refused, so Barmir never got out of Stormwind and Fendan not to its riding trainer
@@ -1310,6 +1315,13 @@ local function steps(obs)
   end
   if answering then return "answering" end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
+  -- On the way to a trainer over the sea or home from it: all of it is errands' and life's. No match is joined; and off our
+  -- own map life is given no town, or it would ride home to it before the lessons.
+  if travelling then
+    if s.home_done then days.step(obs, open_fields(obs), false) end
+    life.decide(obs, inn and inn.map == obs.map and side(inn, obs) or { hubs = {}, home = {} })
+    return "far lessons"
+  end
   -- A leave from our town on: no binding, market, post, sickbed, homecoming or watch there
   -- (Thrall, 25 Dec). What is half done at the mailbox or the auctioneer is finished first.
   local away = inn and leaving(obs, inn) or false
@@ -1327,7 +1339,7 @@ local function steps(obs)
   -- The auction house (market.lua, Malfurion): a lot at the buyout, never above
   -- eight times the vendor's price, from an auctioneer within 400 yd. Every
   -- tick while a purchase is under way, even once it has walked us from the inn.
-  if inn and (r.buying or (not away and apart(obs, inn) < 300)) then
+  if inn and (r.buying or (not away and by_inn(obs, inn))) then
     local keep = put_by(obs)
     r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2, gear = function(entry) return gear_gain(obs, entry) end }, function(o, place, within)
       local st = travel.to(o, place, within)
@@ -1353,7 +1365,7 @@ local function steps(obs)
     end) or nil
     if r.selling then return "market" end
   end
-  if inn and obs.tick % 40 == 0 and apart(obs, inn) < 300 and obs.time and
+  if inn and obs.tick % 40 == 0 and by_inn(obs, inn) and obs.time and
      not (r.ordered and obs.time >= r.ordered and obs.time - r.ordered < 3600) then
     local keep = put_by(obs)
     local before = memory.supply and memory.supply.orders and #memory.supply.orders or 0
@@ -1362,7 +1374,7 @@ local function steps(obs)
   end
   -- An enchant on what we wear, from an enchanter at work near by (enchants.lua, Malfurion): it comes to us, so we
   -- stand where we ordered it, six minutes at most. One an hour.
-  if inn and not away and apart(obs, inn) < 300 and obs.time and not obs.in_combat then
+  if inn and not away and by_inn(obs, inn) and obs.time and not obs.in_combat then
     if obs.tick % 40 == 20 then enchants.want(obs, { keep = put_by(obs), share = 0.2, meet = { map = obs.map, x = obs.x, y = obs.y, z = obs.z } }) end
     if enchants.waiting(obs) then
       if obs.moving then wb.stop() end
@@ -1459,6 +1471,7 @@ function on_input(text)
   -- (Muradin, #478) in wb.kept(), so it outlasts a restart.
   local trades = include("trades")
   if trades.input and trades.input(text) then return end
+  if far_lessons.input(text) then return end
   if glance.input(text) then return end                                        -- "glance now", "glance 20", "glance off"
   if fishing.input(text) then return end                                       -- "fish on", "fish off", "fish now"
   if string.match(text, "^artisan ") and artisan.input(text) then return end   -- "artisan on", "artisan purse 1500", ...

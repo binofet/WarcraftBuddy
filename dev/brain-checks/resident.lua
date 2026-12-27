@@ -1606,5 +1606,25 @@ do
   memory.life = was
 end
 
+-- Lessons over the sea (far_lessons.lua): the town keeps out of it, and off our own map life is given none to ride home to.
+do
+  local life, was, mem = include("life"), include("life").decide, memory
+  local got, looked
+  life.decide = function(_, side) got = side end
+  memory = { errands = { far = { from = 0 } }, resident = { kept_read = true, home_done = true, home_kept = true, set_out = true, inn_checked = 6, inn_level = 40,
+             inn = { entry = 2388, map = 0, x = 0, y = 0, z = 0, name = "Innkeeper Shay" }, post = { due = true, takes = 0, skip = {}, box = { guid = "b", map = 0, x = 20, y = 0, z = 0 } } } }
+  local function there(tick, map) local ob = at(tick, 5, 5) ob.map, ob.level, ob.race = map, 40, 2 return ob end
+  local had = #moves
+  local before = lists
+  decide(there(9000, 1))
+  expect(got and #got.hubs == 0 and lists == before and #moves == had, "on the far side: only life has the tick, and no town", got and #got.hubs)
+  got = nil decide(there(9001, 0))
+  expect(got and #got.hubs == 1, "still on our own map: life knows its town", got and #got.hubs)
+  memory.errands.far, got = nil, nil
+  decide(there(9002, 1))
+  expect(lists == before and #moves == had, "elsewhere without a trip: no walk to a mailbox over the sea", lists - before)
+  life.decide, memory = was, mem
+end
+
 if bad > 0 then error(bad .. " wrong") end
 
