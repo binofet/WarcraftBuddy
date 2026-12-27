@@ -52,6 +52,11 @@ local n, low = swim(200)
 expect(o.x > 8 and low < -8 and has("dive: through"), "under it and up on the other side", table.concat(said, " | "))
 expect(n < 80, "in under twenty seconds", n)
 expect(memory.dive == nil, "and the tick is given back")
+if M.behind then
+  expect(M.behind(o, { x = -20, y = 0, z = 0 }) and not M.behind(o, { x = 20, y = 0, z = 0 }), "a place on the side we left is behind it, one ahead is not")
+  M.landed()
+  expect(not M.behind(o, { x = -20, y = 0, z = 0 }), "on the ground again: forgotten")
+end
 
 start({ x = -2, y = 0, z = -50 }, { far })
 swim(200)

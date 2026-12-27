@@ -49,4 +49,34 @@ quest.offered(obs(10, 496), go)
 answer = nil
 quest.offered(obs(11, 496), go)
 expect(to == "Ziz", "no way there: left for five minutes", to)
+-- With six quests to do a giver is the last resort (M.step), after the search for a quest with no place
+-- known. Set out for it, we go on though the search has somewhere to go again: else to and fro.
+do
+  inc = {}
+  memory = { life = {}, stats = { idle = 0, stuck = 0 } }
+  quest = include("quest")
+  local reach
+  quest.explore = function(_, g) if reach then g(nil, { name = "search" }) end return reach end
+  local function step(t, can, n)
+    local o = obs(t, 0)
+    for i = 1, n do o.quests[i] = { id = i, objectives = {} } end
+    to, reach = nil, can
+    quest.step(o, function(_, g) to = g.name return "going" end)
+    return to
+  end
+  step(1000, true, 6)
+  memory.quest.givers = { [1] = { name = "Millstipe", mark = "offer", map = 1, x = -100, y = 0, z = 0 } }
+  expect(step(1001, true, 6) == "search", "six to do and somewhere to search: the search", to)
+  expect(step(1002, false, 6) == "Millstipe", "nowhere: the giver", to)
+  local turns, was = 0, to
+  for t = 1003, 1042 do
+    local now = step(t, t % 4 < 2, 6)
+    if now ~= was then turns, was = turns + 1, now end
+  end
+  expect(turns == 0 and was == "Millstipe", "somewhere again and nowhere again: on to the giver", turns .. " changes, " .. tostring(was))
+  memory.quest.offer_out = nil                     -- come there, and asked
+  expect(step(1044, true, 6) == "search", "been there: back to the search", to)
+  memory.quest.offer_out = { entry = 1, tick = 1045 - 241 }
+  expect(step(1045, true, 6) == "search", "a minute of something else between: no more on the way", to)
+end
 if bad > 0 then error(bad .. " wrong") end

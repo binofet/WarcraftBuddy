@@ -104,8 +104,34 @@ scene({ hand(), lock(14, { target = HEALER }) })
 expect(on == LOCK, "nobody by it: gone to as before", on)
 scene({ hand(), lock(14, { target = HEALER }), idle(S1, 60, 0) })
 expect(on == LOCK, "the others far from it: gone to as before", on)
+scene({ lock(14, { target = HEALER }), idle(S1, 25, 0) }, { awaited = { fight = 9980, at = { [LOCK] = 9998 } } })
+expect(on == LOCK, "the last one left, standing still for two seconds: gone to", on)
+-- Still coming (the Cathedral, 2026-12-26 15:25:22): waited for where we stand, outside the others' notice.
+scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { awaited = { fight = 9980, at = { [LOCK] = 9998 } } })
+expect(on == nil and has("Warlock comes to us, 14 yards off, in the notice of others: waited for here"), "the last one, coming to us: waited for", tostring(on) .. " | " .. table.concat(said, " | "))
+expect(table.concat(cast, " "):find("Taunt@" .. LOCK, 1, true), "and taunted", table.concat(cast, " "))
 scene({ lock(14, { target = HEALER }), idle(S1, 25, 0) })
-expect(on == LOCK, "the last one left: gone to", on)
+expect(on == nil, "just come to a stand: waited for a moment more", on)
+scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 60, 0) })
+expect(on == LOCK, "coming, and nobody near it: met as before", on)
+scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 18, 0) })
+expect(on == LOCK, "coming, and we stand in their notice already: met as before", on)
+scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { awaited = "x" })
+expect(on == nil, "what is waited for, of another shape: no error", on)
+-- The way back has no loops: rested and to and fro on one spot, 25 yards back is 25 yards off.
+do
+  local field = include("field")
+  memory.trail = nil
+  local function walk(x, y) field.crumb({ map = 189, x = x, y = y, z = 0 }) end
+  for x = -60, 0, 5 do walk(x, 0) end
+  for _ = 1, 6 do walk(0, 5) walk(0, 10) walk(0, 5) walk(0, 0) end
+  local at = field.back({ map = 189, x = 0, y = 0, z = 0 }, 25)
+  expect(at and at.x <= -20, "to and fro on one spot: 25 yards back is away from here", at and (at.x .. " " .. at.y))
+  expect(#memory.trail == 13, "the loops are dropped, the way in is kept", #memory.trail)
+  walk(0, 8)
+  field.crumb({ map = 189, x = -30, y = 0, z = 9 })
+  expect(#memory.trail == 15, "over an older place on another floor: nothing dropped", #memory.trail)
+end
 scene({ hand(), lock(7, { target = HEALER }), idle(S1, 20, 0) })
 expect(on == LOCK, "at our side already: fought", on)
 scene({ hand(), foe(LOCK, 990003, "Rogue", -9, 0, { target = HEALER }), idle(S1, -25, 0) })

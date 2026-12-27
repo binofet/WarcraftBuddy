@@ -24,6 +24,7 @@ local errands = include("errands")
 local supply = include("supply")
 local enchants = include("enchants")
 local market = include("market")
+local glance = include("world/glance")
 local combat = include("combat")
 local artisan = include("artisan")
 local fishing = include("fishing")
@@ -1423,6 +1424,13 @@ function decide(obs)
   -- Pointe and flew straight back for it, 860 copper and too late (25 Dec 04:51).
   rally.aloft = asked and up and true or false
   if asked and up then return end
+  -- A look back at the camera that films us (glance.lua). A fault in it is said once and costs no tick.
+  local well, looking = pcall(glance.step, obs)
+  if not well and memory.glance_fault ~= tostring(looking) then
+    memory.glance_fault = tostring(looking)
+    wb.log("resident: glance: " .. tostring(looking))
+  end
+  if well and looking then return end
   local took = steps(obs)
   local r = memory.rally
   local id = r and r.run and r.call and r.call.id
@@ -1442,6 +1450,7 @@ function on_input(text)
   -- (Muradin, #478) in wb.kept(), so it outlasts a restart.
   local trades = include("trades")
   if trades.input and trades.input(text) then return end
+  if glance.input(text) then return end                                        -- "glance now", "glance 20", "glance off"
   if fishing.input(text) then return end                                       -- "fish on", "fish off", "fish now"
   if string.match(text, "^artisan ") and artisan.input(text) then return end   -- "artisan on", "artisan purse 1500", ...
   if text == "rest" then

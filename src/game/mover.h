@@ -6,6 +6,7 @@
 // say (a heartbeat every 100 ms, a turn at a waypoint, the stop on arrival),
 // and answers the server's forced changes: speed, root, knockback.
 #pragma once
+#include <array>
 #include <functional>
 #include <string>
 #include <vector>
@@ -107,6 +108,9 @@ class Mover {
   float orientation() const { return orientation_; }
   float remaining_yards() const;
   uint64_t packets_sent() const { return packets_sent_; }
+  // How often in the last `ms` our own movement, as sent, faced the other way than the message before it
+  // (more than 2 radians apart). A body that does this by turns is unwatchable, whatever made it do so.
+  unsigned about_turns(uint64_t ms) const;
 
  private:
   void advance();
@@ -144,6 +148,10 @@ class Mover {
   Loop::TimerId timer_ = 0;
   Loop::TimerId land_timer_ = 0;
   uint64_t packets_sent_ = 0;
+  float sent_facing_ = 0;
+  bool sent_any_ = false;
+  std::array<uint64_t, 64> turned_ms_{};   // when, the newest at turned_at_ - 1
+  size_t turned_at_ = 0;
   void jump_tick();
   Vec3 jump_from_, jump_to_;
   uint64_t jump_ms_ = 0;       // When the jump left the ground; 0 when none is under way.

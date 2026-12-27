@@ -196,6 +196,19 @@ do
   band.meet(alone(56, 200), walk)
   local ob = alone(64, 200) ob.party = { mate("a", 20) }
   expect(band.meet(ob, walk) == false and next(board.alonehere.dunzin) == nil, "in a group: the post taken down")
+  -- Come to once: the one who is there is not walked to again while our work leads us off.
+  board.alonehere.dunbel.time = 5000 + 300
+  band = world("Dunzin")
+  memory.life = { sight_at = 1200 }
+  local x, was, turns = 200, nil, 0
+  for t = 1200, 2000 do
+    board.alonehere.dunbel.time = 5000 + t / 4
+    local to = band.meet(alone(t, x), function(ob, place, within) return math.abs(place.x - ob.x) <= within and "there" or "going" end) and -1 or 1
+    if was and to ~= was then turns = turns + 1 end
+    was, x = to, x + to * 1.75
+  end
+  expect(turns == 1, "two alone: met once, then each to its own work", turns)
+  board.alonehere.dunbel.time = 5000
   -- The board is not read on every tick.
   band = world("Dunzin")
   memory.life = { sight_at = 0 }
@@ -215,4 +228,24 @@ expect(band.close(o(10, "b", { mate("a", 24) }, {}), walk) == false, "24 yd: the
 expect(band.close(o(11, "b", { mate("a", 38) }, {}), walk) == false, "38 yd, not on the way: left be")
 band.close(o(12, "b", { mate("a", 42) }, {}), walk)
 expect(#said == 1, "said once in the ten minutes", #said)
+-- Come to once, then on with the work: no turning on the line. Our work lies away from the other.
+do
+  local function about(step, from)
+    local x, was, turns, back = from, nil, 0, 0
+    for t = 8, 8 + 1200 do
+      local to = step(t, x) and -1 or 1                  -- the other at 0, the work far beyond us
+      if was and to ~= was then turns = turns + 1 end
+      was, x = to, x + to * 1.75
+    end
+    return turns, x
+  end
+  local function go(ob, place, within) return math.abs(place.x - ob.x) <= within and "there" or "going" end
+  band = setup()
+  local turns, x = about(function(t, at) return band.close(o(t, "b", { mate("a", at, nil, 0) }, { foe() }), function() return at <= 25 and "there" or "going" end) end, 60)
+  expect(turns == 1 and x > 1000, "to the group once, then to our work", turns .. " turns, at " .. x)
+  band = setup()
+  local walks = 0
+  for t = 8, 400 do if band.close(o(t, "b", { mate("a", 120) }, { foe() }), function() walks = walks + 1 return "stuck" end) then walks = -999 end end
+  expect(walks == 1, "no way to the group: asked once", walks)
+end
 if bad > 0 then error(bad .. " wrong") end

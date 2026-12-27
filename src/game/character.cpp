@@ -1351,6 +1351,7 @@ std::string Character::discover_text() {
   out += strf("guid=%llu\nlevel=%u\nrace=%s\nclass=%s\nmap=%u\nposition=%.1f %.1f %.1f\n",
               static_cast<unsigned long long>(self_.guid), self_.level, race_name(self_.race),
               class_name(self_.cls), self_.map, at.x, at.y, at.z);
+  out += strf("about_turns_10s=%u\n", mover_.about_turns(10000));
   // A stable id for whatever this character is part of: the server's own
   // battleground instance (shared by both teams), else its group, else itself.
   const BgSlot* bg = errands_.bg_active();

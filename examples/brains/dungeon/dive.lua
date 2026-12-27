@@ -58,6 +58,18 @@ function M.vain(obs, place)
          type(no.tick) == "number" and obs.tick >= no.tick and obs.tick - no.tick < AGAIN
 end
 
+-- Whether a place we remember lies behind the wall we last dived under: nearer
+-- to where that dive began than to where it ended. (Guxdan's five, 2026-12-26
+-- 15:23:15: through to Lady Sarevess' side, and fifteen seconds on "out of the
+-- water, to the ground at -412 318", on the side just left; the five parted,
+-- and she was given up.)
+function M.behind(obs, place)
+  local d = memory.dived
+  return type(d) == "table" and d.map == obs.map and placed(d.from) and placed(d.to) and placed(place) and gap(place, d.from) < gap(place, d.to)
+end
+-- On the ground again: what is remembered from here on is of this side.
+function M.landed() memory.dived = nil end
+
 local function give_up(obs, d, why, say)
   memory.dive, memory.dive_no = nil, { to = d.to, at = { x = obs.x, y = obs.y, z = obs.z }, tick = obs.tick }
   say(obs, "dive: " .. why)
@@ -99,7 +111,7 @@ local function search(obs, d, say)
           local long, low, last = 0, d.from.z, d.from
           for _, p in ipairs(way) do long, low, last = long + gap(last, p), math.min(low, p.z), p end
           if long > LONGEST then return give_up(obs, d, string.format("the way under it is %.0f yards long: not on one breath", long), say) end
-          memory.dive = { map = d.map, since = obs.tick, to = d.to, way = way, at = 1, no = 0 }
+          memory.dive = { map = d.map, since = obs.tick, to = d.to, way = way, at = 1, no = 0, from = d.from }
           say(obs, string.format("dive: under it in %d legs, %.0f yards, %.0f down (%d questions)", #way, long, d.surface - low, d.rays))
           return true
         end
@@ -136,6 +148,7 @@ function M.step(obs, say)
   local p = d.way[d.at]
   if not placed(p) then
     memory.dive = nil
+    memory.dived = placed(d.from) and { map = d.map, from = d.from, to = { x = obs.x, y = obs.y, z = obs.z } } or nil
     say(obs, string.format("dive: through, at %.0f %.0f %.0f after %.0f s", obs.x, obs.y, obs.z, (obs.tick - d.since) / 4))
     return false
   end

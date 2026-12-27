@@ -219,6 +219,14 @@ end
 
 local function died(obs, s)
   local r = s.rec.record
+  -- On a way meant to be died on (dungeon/enemy_ground.lua: undressed over enemy ground, from body to body) a death
+  -- is a step, not a defeat: counted apart, and no word on the place, a rival or a stretch without gain. (Peshil, 26 Dec:
+  -- four in ten minutes on the march to the Deadmines, "and nothing gained since".)
+  if type(memory.enemy_ground) == "table" then
+    r.deaths.meant = (r.deaths.meant or 0) + 1
+    wb.log(string.format("lineage: death %d on a way meant to be died on", r.deaths.meant))
+    return
+  end
   local by = {}
   for guid, seen in pairs(s.recent) do
     if obs.tick - seen.t <= NEAR then

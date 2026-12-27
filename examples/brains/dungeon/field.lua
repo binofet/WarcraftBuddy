@@ -104,7 +104,15 @@ end
 -- trigger, aura 23, and the spell it sets off does damage within 3 to 15
 -- yards). From the spells' own facts, no creature named. The nearest such
 -- within twelve yards of its reach, and { reach, name }; nil with none.
-local SPIN = {}   -- by aura spell: false, or { reach, name }
+local SPIN = {}   -- by aura spell: false, or { reach, name, takes }
+-- Seconds between two strikes, where the client gives no `periods` of a spell:
+-- the game's own data for those our logs have met (Fire Shields, Radiation,
+-- Disease Cloud). Any other is taken to strike each second, as most do.
+-- A stopgap: the next client build gives `periods`, and this list goes then.
+local EVERY = { [134] = 3, [184] = 3, [2601] = 3, [2602] = 3, [11350] = 3, [18968] = 3, [32749] = 3, [32751] = 3, [9769] = 3, [9798] = 3, [12627] = 3 }
+-- One without an end lasts as long as the fight: 95 of 100 of our 18,744
+-- fights to 2026-12-26 were over in this many seconds.
+local FIGHT = 60
 local function spin_of(spell)
   if SPIN[spell] ~= nil then return SPIN[spell] end
   local found = false
@@ -117,7 +125,12 @@ local function spin_of(spell)
           for j = 1, 3 do
             local e = t.effects[j]
             if e == 2 or e == 9 or e == 17 or e == 31 or e == 58 or e == 121 then   -- 9: it drinks what it takes (Foul Spores, 31697)
-              found = { reach = t.radius, name = f.name or t.name, lasts = type(f.duration) == "number" and f.duration > 0,
+              -- All it takes from one who stands in it to its end; a weapon's
+              -- strike is not in the spell's data: more than anybody has.
+              local every = type(f.periods) == "table" and type(f.periods[i]) == "number" and f.periods[i] > 0 and f.periods[i] or EVERY[spell] or 1
+              local span = type(f.duration) == "number" and f.duration > 0 and math.min(f.duration, FIGHT) or FIGHT
+              local one = (e == 2 or e == 9) and type(t.points) == "table" and type(t.points[j]) == "number" and t.points[j] > 0 and t.points[j] or math.huge
+              found = { reach = t.radius, name = f.name or t.name, takes = one * span / every, lasts = type(f.duration) == "number" and f.duration > 0,
                         holds = f.auras[1] == 26 or f.auras[2] == 26 or f.auras[3] == 26 } end   -- damage, by spell or by weapon
           end
         end
@@ -137,13 +150,18 @@ local function auras_of(unit)
   if ok and type(list) == "table" then return list end
   return type(unit.auras) == "table" and unit.auras or {}
 end
+-- Only one that would take all the health we have left, if we stood in it to
+-- its end. (The Cathedral, 2026-12-26 15:17: healer and casters out of two
+-- Wizards' Fire Shields again and again, 27 health every three seconds, while
+-- seven were on the tank: a wipe. More than 400 such steps in our logs were
+-- out of Fire Shields and Radiation, which take 5 to 50 a strike.)
 function M.spinning(obs, foes)
   local from, fact
   for _, u in ipairs(foes or {}) do
     if type(u.x) == "number" and type(u.y) == "number" then
       for _, a in ipairs(auras_of(u)) do
         local s = type(a) == "table" and type(a.spell) == "number" and spin_of(a.spell)
-        if s and M.gap(obs, u) < s.reach + 12 and (not from or M.gap(obs, u) < M.gap(obs, from)) then from, fact = u, s end
+        if s and s.takes >= (obs.health or 0) and M.gap(obs, u) < s.reach + 12 and (not from or M.gap(obs, u) < M.gap(obs, from)) then from, fact = u, s end
       end
     end
   end
@@ -151,12 +169,12 @@ function M.spinning(obs, foes)
 end
 
 -- One that such an aura of its own holds in its place (aura 26, a root) for the
--- aura's own time.
+-- aura's own time; and the fact.
 function M.held(obs, foes)
   for _, u in ipairs(foes or {}) do
     for _, a in ipairs(auras_of(u)) do
       local s = type(a) == "table" and type(a.spell) == "number" and spin_of(a.spell)
-      if s and s.lasts and s.holds then return u end
+      if s and s.lasts and s.holds then return u, s end
     end
   end
 end
@@ -554,12 +572,22 @@ function M.patrol_near(pack, others, anchor)
   end
 end
 
--- The way we came, a crumb every four yards: ground known to be clear.
+-- The way we came, a crumb every four yards: ground known to be clear. Without
+-- its loops: back beside an older crumb, what was walked since is dropped, so
+-- that so many yards back is that far from here. (The Horde 36s in the
+-- Cathedral, 2026-12-26 15:25:22: rested and to and fro on one spot, "25
+-- yards back" was one yard from the tank, beside the next lot; eleven came.)
 function M.crumb(obs)
   local trail = memory.trail
   if not trail or trail.map ~= obs.map then
     trail = { map = obs.map }
     memory.trail = trail
+  end
+  for i = 1, #trail - 1 do
+    if M.gap(trail[i], obs) <= 4 and math.abs((trail[i].z or 0) - (obs.z or 0)) <= 4 then
+      for k = #trail, i + 1, -1 do trail[k] = nil end
+      break
+    end
   end
   local last = trail[#trail]
   -- A hundred yards from the last crumb in one step: we were placed, and
@@ -676,9 +704,12 @@ function M.shooter(obs, foes, ours)
   end
 end
 
--- How many yards `at` lies outside the notice of the nearest of `others`: 20
--- yards at our level, one more or less a level, by the lowest of us, who
--- stands there too.
+-- How far a creature notices one of level `low`: 20 yards at its own level, one
+-- more or less a level.
+local function notice(u, low) return math.max(5, math.min(45, 20 + (u.level or low) - low)) end
+M.notice = notice
+-- How many yards `at` lies outside the notice of the nearest of `others`, by
+-- the lowest of us, who stands there too.
 -- Nor beside those who sit quiet (bystander.lua).
 local function to_spare(obs, others, at)
   local low, least = obs.level or 60, include("bystander").room(obs, at)
@@ -687,7 +718,7 @@ local function to_spare(obs, others, at)
   end
   for _, u in ipairs(others) do
     if living(u) and u.x and math.abs((u.z or at.z or 0) - (at.z or u.z or 0)) < 10 then
-      least = math.min(least, M.gap(u, at) - math.max(5, math.min(45, 20 + (u.level or low) - low)))
+      least = math.min(least, M.gap(u, at) - notice(u, low))
     end
   end
   return least

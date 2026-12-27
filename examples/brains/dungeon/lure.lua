@@ -41,6 +41,26 @@ end
 -- same one, and refused again. Rock does not move: a third would say the same.
 local function no_way(l) return type(l.refused) == "table" and l.refused.twice == true end
 
+-- He comes by, and does not notice us: called. (Guxdan's five, 2026-12-26 16:18
+-- to 16:46, from the recording: he passed the end of the way every 24 seconds
+-- at 16 yards; at level 24 he notices one of level 29 at 15. Sixteen swims for
+-- nothing. A tank of level 26 he had noticed.) The Taunt's own reach says from
+-- how far.
+local function call(obs, stop, use)
+  local camp = include("camp")
+  local id = camp.known("Taunt")
+  if not id or (wb.cooldown(id) or 0) > 0 then return end
+  local ok, f = pcall(wb.spell, id)
+  if not ok or type(f) ~= "table" or type(f.range) ~= "number" then return end
+  for _, u in ipairs(obs.units or {}) do
+    if u.entry == stop.boss and not u.dead and type(u.x) == "number" and gap(obs, u) <= f.range and wb.sight(obs.x, obs.y, obs.z, u.x, u.y, u.z) and
+       camp.press(obs, "Taunt", u.guid) then
+      use.say(obs, string.format("%s comes by at %.0f yards and does not notice us: called", stop.name, gap(obs, u)))
+      return
+    end
+  end
+end
+
 -- The leader's, at the stop and out of a fight. True while at it; false when
 -- he is down or it came to nothing: on to the next stop.
 function M.step(obs, here, n, use)
@@ -70,6 +90,13 @@ function M.step(obs, here, n, use)
     return true
   end
   local why = use.unready(obs, 15, true)
+  -- A swim begins on a full breath: while the timer still runs it is not back.
+  -- (Guxdan's five, 2026-12-26 16:18 to 16:46: every second swim begun with some
+  -- 97 of 180 seconds, and turned back within half a minute.)
+  local breath = rawget(wb, "breath")
+  local left, full = nil, nil
+  if breath then left, full = breath() end
+  if not why and type(left) == "number" and type(full) == "number" and left < full then why = "breath" end
   l.asked = type(l.asked) == "number" and obs.tick >= l.asked and l.asked or obs.tick
   if why and obs.tick - l.asked < READY then
     use.wait(obs, why)
@@ -132,7 +159,11 @@ function M.swim(obs, here, foes, use)
   else
     to = w.way[l.leg]
     if to and gap(obs, to) < AT then l.leg, l.pressed = l.leg + 1, nil to = w.way[l.leg] end
-    if not to then if obs.moving then wb.stop() end return true end
+    if not to then
+      if obs.moving then wb.stop() end
+      call(obs, stop, use)
+      return true
+    end
   end
   if not obs.moving or type(l.pressed) ~= "number" or obs.tick < l.pressed or obs.tick - l.pressed >= AGAIN * 4 then
     if type(l.pressed) ~= "number" or obs.tick < l.pressed or obs.tick - l.pressed >= AGAIN then

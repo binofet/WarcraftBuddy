@@ -105,3 +105,13 @@ lists, by = r.choose(crowd + work, 1090.0)
 assert set(lists["At work"]) == {"Herb", "Skin", "Cook", "Ale"} and by["Angler"][2] == "Out in the world", lists
 assert len(lists["Out in the world"]) == c.SHARES["Out in the world"][1]      # and nobody on the road lost a place
 print("quiet work passes")
+
+
+# Whoever turns to and fro is not shown; one that says nothing, or little, is.
+said = []
+rows = [{"character": "Spinner", "about_turns_10s": 40}, {"character": "Fighter", "about_turns_10s": 8}, {"character": "Old"},
+        {"character": "Odd", "about_turns_10s": "many"}]
+kept = [r["character"] for r in c.steady(rows, told=lambda *a, **k: said.append(a))]
+assert kept == ["Fighter", "Old", "Odd"], kept
+assert len(said) == 1 and "Spinner" in said[0], said
+print("ok   a spinning character is left out and named")

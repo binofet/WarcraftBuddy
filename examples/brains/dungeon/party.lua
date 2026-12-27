@@ -2142,6 +2142,8 @@ local function kill_order(obs, foes)
   for _, unit in ipairs(foes) do
     if unit.guid == memory.target and not unit.dead and not class.avoided(obs, unit.guid) then now = unit end
   end
+  local menders = include("menders")
+  for _, unit in ipairs(foes) do menders.see(unit) end
   -- One whose death takes the others along (last_blow.lua). Not where ours is
   -- beside us and that one is beyond the 25 yards of the rule below.
   local last, reason = include("last_blow").first(foes, now, here and here.last_blow)
@@ -2186,6 +2188,8 @@ local function kill_order(obs, foes)
         -- our ground each time and the head fell back).
         local hung = type(memory.hung_back) == "table" and memory.hung_back[unit.guid]
         if kind == "calls" and now_kind ~= "calls" and not hung and not back_again(unit) and now.health >= now.max_health * 0.5 then r = "it calls for help"
+        elseif menders.known(unit.entry) and not menders.known(now.entry) and now_kind ~= "calls" and not hung and not back_again(unit) and
+               now.health >= now.max_health * 0.5 then r = "it mends the others"
         -- Only one within 20 yards: further off it is the ranged members',
         -- and the rule below would hand the head straight back (dgh
         -- Gnomeregan 2026-12-24 19:13:25.9-19:13:26.9: a Holdout Technician
@@ -2211,6 +2215,7 @@ local function kill_order(obs, foes)
       local score = (1 - unit.health / math.max(unit.max_health, 1)) * 30 - unit.distance
       local kind = caller_kind(unit)
       if kind == "calls" then score = score + 80
+      elseif menders.known(unit.entry) then score = score + 60
       elseif kind == "flees" and unit.health < unit.max_health * 0.35 then score = score + 25 end
       if unit.power_type == 0 and unit.max_power > 0 then score = score + 12 end
       if unit.guid == memory.target then score = score + 15 end
@@ -4543,6 +4548,13 @@ function lead_fight(obs, foes)
   memory.leash = leash
   local clear = not him and not party.raid and include("anchor_off").place(obs, say)
   if clear then memory.anchor, memory.changed = clear, true end
+  -- Out of one that its own strike holds in its place, until it ends (held_off.lua).
+  if not him and not party.raid then
+    local off, left, place = include("held_off").step(obs, foes, go, say, off_planted)
+    if place then memory.anchor, memory.changed = place, true end
+    if off then return end
+    foes = left
+  end
   local come, risky = field.come(obs, foes, memory.anchor, 16)
   -- What is planted is stepped off on the way to the anchor and at it too, not
   -- only once they have come (anchor_off.lua).
@@ -4707,6 +4719,10 @@ function lead_fight(obs, foes)
       say(obs, string.format("%s stands by others not in the fight, %.0f yards off: what is at hand first", left.name or "?", left.distance or 0))
     end
     taunt_back(obs, foes, sleeper)
+  elseif not him and not party.raid and include("wake").await(obs, at_hand, say) then
+    taunt_back(obs, foes, sleeper)
+    if obs.moving then wb.stop() end
+    return
   end
   tank_fight(obs, at_hand)
 end
@@ -8668,9 +8684,11 @@ function decide(obs)
     end
     if not wb.swimming() and type(left) ~= "number" and not (type(depth) == "number" and depth >= 1.4) then
       memory.ground, memory.wet_since = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }, nil
+      include("dive").landed()
     elseif not obs.in_combat and not obs.moving and not dry_leader and not include("ashore").busy(obs) and
            (party.raid or #include("to_body").bodies(obs) == 0) then   -- nor away from one we are to raise
       if type(memory.wet_since) ~= "number" or obs.tick < memory.wet_since then memory.wet_since = obs.tick end
+      if include("dive").behind(obs, memory.ground) then memory.ground = nil end   -- the other side of the wall we dived under
       local g = memory.ground
       -- Already at it, or two minutes going there and still in the water:
       -- that ground is not one we get onto from here; dropped, said, and on
@@ -9159,6 +9177,12 @@ function decide(obs)
     hello(obs)
     return
   end
+  -- Thrown up onto something with no way down: over the edge (down.lua).
+  if party and here and obs.map == here.map and include("down").step(obs, { go = go, say = say, hands = leading or obs.class == 1 or obs.class == 4 }) then
+    memory.waited = obs.tick
+    hello(obs)
+    return
+  end
   if party and party.single and include("chance").step(obs, party, { leading = leading, here = here, tell_all = tell_all,
       foes = function(o) return field.engaged(o, field.ours(o)) end, fight = combat.fight }) then return end
   -- A summons for one of ours far off (summon.lua): the portal opened,
@@ -9322,7 +9346,8 @@ function decide(obs)
     end
   end
   if party and here and not obs.dead and not obs.ghost then
-    include("shut").keep(obs, here, type(memory.run) == "table" and memory.run.down, say)
+    include("shut").keep(obs, here, type(memory.run) == "table" and memory.run.down, say,
+                         obs.in_combat and obs.map == here.map and field.engaged(obs, field.ours(obs)) or nil)
     -- One about to burst is stunned by it and has no target: no enemy of the
     -- fight, and the fight "over" (Keli'dan, 2026-12-25 19:05:50 to
     -- 19:05:55). So it is looked for here among all in sight, in any phase.
@@ -9365,6 +9390,7 @@ end
 
 function on_input(text)
   if string.match(text, "^flags .+") then memory.flags_ask = string.lower(string.sub(text, 7)) return end
+  if text == "thrown" then include("down").told() return end
   if text == "trace" then memory.trace_till = (memory.last_tick or 0) + 240 return end
   if string.match(text, "^party ") then   -- "party <tank> <healer> <three more> <dungeon>": one run together (chance.lua)
     local five, why = include("chance").order(text, data, me)

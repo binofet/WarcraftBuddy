@@ -15,6 +15,12 @@ local said, kept, toward, moved, fought = {}, nil, {}, {}, false
 local none = function() end
 local LEAD, FOE = "000000000000015B", "F130000F870000F6"
 local function facts(id)
+  if id == 2601 then return { name = "Fire Shield III", cast_time = 1, radius = 0, duration = 30, effects = { 6, 0, 0 }, auras = { 23, 0, 0 }, triggers = { 3054, 0, 0 }, points = { 0, 0, 0 } } end
+  if id == 3054 then return { name = "Fire Shield Effect III", cast_time = 0, radius = 5, effects = { 2, 0, 0 }, auras = { 0, 0, 0 }, triggers = { 0, 0, 0 }, points = { 30, 0, 0 } } end
+  if id == 9769 then return { name = "Radiation", cast_time = 0, radius = 0, duration = 0, effects = { 6, 0, 0 }, auras = { 23, 0, 0 }, triggers = { 9770, 0, 0 }, points = { 0, 0, 0 } } end
+  if id == 9770 then return { name = "Radiation", cast_time = 0, radius = 5, effects = { 2, 0, 0 }, auras = { 0, 0, 0 }, triggers = { 0, 0, 0 }, points = { 7.5, 0, 0 } } end
+  if id == 38732 then return { name = "Fire Shield", cast_time = 0, radius = 0, duration = 600, effects = { 6, 0, 0 }, auras = { 23, 0, 0 }, triggers = { 38733, 0, 0 }, points = { 0, 0, 0 }, periods = { 3, 0, 0 } } end
+  if id == 38733 then return { name = "Fire Shield", cast_time = 0, radius = 5, effects = { 2, 0, 0 }, auras = { 0, 0, 0 }, triggers = { 0, 0, 0 }, points = { 550, 0, 0 } } end
   if id == 8989 then return { name = "Whirlwind", cast_time = 0, radius = 0, duration = 10, effects = { 6, 6, 0 }, auras = { 23, 39, 0 }, triggers = { 15578, 0, 0 }, points = { 0, 1, 0 } } end
   if id == 15578 then return { name = "Whirlwind", cast_time = 0, radius = 8, effects = { 58, 0, 0 }, auras = { 0, 0, 0 }, triggers = { 0, 0, 0 }, points = { 100, 0, 0 } } end
   if id == 30695 then return { name = "Treacherous Aura", cast_time = 2, radius = 0, duration = 15, effects = { 6, 0, 0 }, auras = { 23, 0, 0 }, triggers = { 30697, 0, 0 }, points = { 0, 0, 0 } } end
@@ -53,7 +59,7 @@ local function scene(opt)
     local t = tick + 6000
     local me_x = opt.me_x or 2
     local o = { tick = t, time = t / 4, guid = "0000000000000162", map = 189, x = me_x, y = 0, z = 0, facing = 0,
-                health = 900, max_health = 900, power = cls == 5 and 95 or 60, max_power = 100, power_type = cls == 5 and 0 or 3, level = 32, class = cls,
+                health = opt.health or 900, max_health = 900, power = cls == 5 and 95 or 60, max_power = 100, power_type = cls == 5 and 0 or 3, level = 32, class = cls,
                 money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {},
                 in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
     o.units[1] = { guid = FOE, entry = 3975, name = "Herod", hostile = true, dead = false, is_player = false, health = 4000, max_health = 9000,
@@ -107,6 +113,16 @@ expect(apart() == 0 and fought, "out of the cursed one's reach: fights on", apar
 -- The same aura not marked harmful (a channel of our own of that shape): nobody moves.
 out = scene({ bane_on = LEAD, helpful = true, class = 8, who = "Degzan", me_x = 2 })
 expect(apart() == 0 and fought, "an aura of that shape not marked harmful: as ever", apart() .. " fought " .. tostring(fought))
+-- 5d. One that takes little: nobody steps out for it (the Cathedral, 2026-12-26 15:17), unless it takes all we have left.
+local function out_of() for _, t in ipairs(said) do if string.find(t, "out of Herod's", 1, true) then return true end end return false end
+for _, id in ipairs({ 2601, 9769 }) do
+  scene({ aura = id, class = 5, who = "Degmir", me_x = 5 })
+  expect(not out_of(), id .. ": little in all, the healer stays at its work", table.concat(said, " | "))
+end
+scene({ aura = 2601, class = 5, who = "Degmir", me_x = 5, health = 200 })
+expect(out_of(), "the same with 200 health left: out of it", table.concat(said, " | "))
+scene({ aura = 38732, class = 5, who = "Degmir", me_x = 5 })
+expect(out_of(), "one of 550 a strike: out of it", table.concat(said, " | "))
 -- 6. Memory of another shape: no error.
 do
   local ok, err = pcall(scene, { aura = 8989, shape = true })

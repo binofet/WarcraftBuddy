@@ -36,7 +36,7 @@ local function add(name, class, level, x, y, more)
     leave_party = function() leave(c) end,
     kept = function() return copy(c.file or {}) end, keep = function(k) c.file, c.writes = client.kept(k), (c.writes or 0) + 1 end }
   c.mail = {}
-  c.inc.errands = { sell = function(o, _, reach) return c.sell ~= nil and c.sell(o, reach) or false end, junk = function(_, i) return i.junk == true end }
+  c.inc.errands = { sell = function(o, _, reach, places) return c.sell ~= nil and c.sell(o, reach, places) or false end, junk = function(_, i) return i.junk == true end }
   c.inc.quest = { keep = function() return {} end }
   for k, v in pairs(more or {}) do c[k] = v end
   all[string.lower(name)] = c
@@ -282,10 +282,11 @@ local function deadmines(change)
 end
 -- The caller finds no way: the call is handed on, and one from the board comes in its place.
 do
-  local function stuck_caller(more, spare)
+  local function stuck_caller(more, spare, two)
     local caller
     local l = deadmines(function(l)
       if spare then l[6] = five("Fay", 9, -10250, 1350) end
+      if two then l[7] = five("Gus", 9, -10150, 1450) end
       for _, c in ipairs(l) do
         c.wall = function()
           if c.began or not (c.memory.company and c.memory.company.co) then return false end
@@ -306,6 +307,17 @@ do
   local slow = secs(caller)
   l, caller = stuck_caller(function(c) c.memory.travel = { too_hot = { map = 0, x = c.goal.x, y = c.goal.y, at = 1 } } end, true)
   expect(#runs == 5 and slow >= 15 and secs(caller) < 5, "a way refused for its ground: the same, and at once", #runs .. " " .. tostring(slow) .. " " .. tostring(secs(caller)))
+  l, caller = stuck_caller(function(c) c.memory.travel = { too_hot = { map = 0, x = c.goal.x, y = c.goal.y, at = -5000 } } end, true)
+  expect(#runs == 5 and secs(caller) >= 15, "refused more than ten minutes ago: the wait as for any other", #runs .. " " .. tostring(secs(caller)))
+  -- Two on the board, the farther one an old companion: asked first by the one who has the call now.
+  -- (Known as one only once the call is out, or it would be among the first five.)
+  local function known(friends)
+    stuck_caller(function() for _, o in ipairs(order) do o.memory.lineage = { rec = { life = {}, record = { friends = friends } } } end end, true, true)
+    return tostring(runs[1])
+  end
+  local near, with = known(nil), known({ Fay = 300 })      -- (Gus calls; Eve and Fay are left on the board)
+  expect(near:find("eve", 1, true) and not near:find("fay", 1, true), "two on the board, neither known: the nearer comes", near)
+  expect(with:find("fay", 1, true) and not with:find("eve", 1, true), "the farther an old companion: that one comes", with)
   l, caller = stuck_caller(function() end, false)
   expect(#runs == 0 and lines(l, "too few left") >= 4, "nobody to fill the place: over for all, and said", #runs .. " " .. lines(l, "too few left"))
 end
@@ -594,6 +606,18 @@ do
   c.sell = function() sold = sold + 1 return true end
   go(600)
   expect(sold == 0, "room enough: no selling", sold)
+  -- Before a march: a place for each worn piece that can wear out (not the ring, not what is in the bags).
+  local asked = "none"
+  c.sell = function(_, _, places) asked = places return false end
+  c.wb.items = function() return { { worn = true, max_durability = 50 }, { worn = true, max_durability = 75 }, { worn = true, max_durability = 0 }, { max_durability = 40 } } end
+  co.sold, co.here, c.free = nil, nil, 3
+  for n = 601, 604 do go(n) end
+  expect(asked == nil, "the Alliance's own Deadmines: no number asked for", asked)
+  co.sold, co.here, co.quest, c.race = nil, nil, -36, 2
+  c.x, c.y, c.map = M.OPEN[-36].meet.x, M.OPEN[-36].meet.y, M.OPEN[-36].meet.map
+  for n = 620, 640 do go(n) end
+  expect(asked == 2 and say(c):find("2 pieces to take off on the way", 1, true), "a march: two places for two pieces, and said", tostring(asked) .. " " .. say(c):sub(-200))
+  co.quest, c.race, c.map, c.x, c.y = 2040, nil, nil, -10653, 1167
   co.sold, c.free, c.sell = { at = "x" }, 3, nil
   expect(pcall(go, 610), "a memory of another shape: no error")
 end

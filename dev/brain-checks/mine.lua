@@ -17,6 +17,7 @@ local function begin(o)
       end },
     quest = { deadly = function() return false end }, company = { on = function() return o.company or false end },
     errands = { repair_estimate = function() return 500 end },
+    artisan_work = { in_form = function() if w.cat then w.cat = w.cat > 1 and w.cat - 1 or nil return true end return false end },
     supply = { collect = function() w.collects = (w.collects or 0) + 1 return false end },
     market = { news = function() end, stand = function(_, s) w.stand = s return false end },
   }
@@ -73,6 +74,21 @@ fresh({ veins = { { guid = "a", x = 60, y = 0 }, { guid = "b", x = 220, y = 0 },
         spawns = { { x = 60, y = 0, z = 0 }, { x = 220, y = 0, z = 0 }, { x = 900, y = 0, z = 0 } } })
 run(900)
 expect(#w.used == 2 and w.used[2] == "b", "from a vein on to where the next grows, not to one far off", #w.used .. " " .. table.concat(w.said, "; "))
+fresh({ veins = { { guid = "a", x = 60, y = 0 } }, spawns = { { x = 61, y = 0, z = 0 } } })
+w.cat = 3
+run(300)
+expect(#w.used == 1 and not w.cat and said("mined, 1 so far"), "a druid or a shaman leaves its shape first", table.concat(w.said, "; "))
+expect(not said("to where it grows"), "where the vein stood is not looked at once more", table.concat(w.said, "; "))
+fresh({ veins = { { guid = "a", x = 80, y = 0 } } })
+run(8)
+w.x = -30                                                  -- the way led back a little: 110 yd, out of its sight
+run(300)
+expect(w.used[1] == "a", "out of sight on the way: gone on to all the same", table.concat(w.said, "; "))
+fresh({ veins = { { guid = "a", x = 80, y = 0 } } })
+run(8)
+w.veins = {}
+run(200)
+expect(said("gone") and #w.used == 0, "taken by another: seen from nearer by, and given up", table.concat(w.said, "; "))
 fresh({ spawns = { { x = 60, y = 0, z = 0 } } })
 expect(run(300) == 0, "no vein in sight: no round is begun", w.said[1])
 fresh({ veins = { { guid = "a", x = 60, y = 0, name = "Tin Vein", entry = 1732 } } })
@@ -122,6 +138,32 @@ do
   run(60)
   expect(said("to the auction house or the post: 117 yd off"), "the walk to the auction house is told too", w.said[#w.said])
   inc.market.stand = function() return false end
+end
+do
+  fresh({})
+  local ore, bars, casts, refuse = 7, 0, 0, false
+  wb.recipes = function() return { { spell = 1, skill = 164, makes = 5, reagents = { { item = 2770, count = 1 } } },
+    { spell = 2657, skill = 186, makes = 2840, reagents = { { item = 2770, count = 2 } } } } end
+  wb.cast = function(id) casts = casts + 1 if id == 2657 and not refuse then ore, bars = ore - 2, bars + 1 end end
+  local function forge(o)
+    o.items = {}
+    if ore > 0 then o.items[1] = { entry = 2770, count = ore } end
+    if bars > 0 then o.items[#o.items + 1] = { entry = 2840, count = bars } end
+    o.objects = { { guid = "anvil", type = 8, name = "Anvil", x = 5, y = 0, z = 0, distance = 5 },
+                  { guid = "forge", type = 8, name = "Forge", x = 40, y = 0, z = 0, distance = math.abs(40 - w.x) } }
+  end
+  run(100, forge)
+  expect(bars == 3 and ore == 1 and casts == 3 and math.abs(w.x - 40) < 5, "ore is smelted at the forge in sight, as far as it goes", bars .. " " .. casts .. " " .. w.x)
+  expect(said("smelted 3 at a forge 40 yd off"), "and told", table.concat(w.said, "; "))
+  fresh({})
+  ore, bars, casts, refuse = 7, 0, 0, true
+  wb.recipes = function() return { { spell = 2657, skill = 186, makes = 2840, reagents = { { item = 2770, count = 2 } } } } end
+  wb.cast = function() casts = casts + 1 end
+  run(600, forge)
+  expect(casts == 3 and said("it would not take it"), "a forge that is none: three tries, then left", casts)
+  fresh({ veins = { { guid = "a", x = 5, y = 0 } } })
+  w.empty = true
+  run(400)
 end
 run(8, function(o) o.free_slots = 2 end)
 expect(not memory.trades.keep[2770], "full bags: the vendor gets it after all", "")

@@ -1442,7 +1442,8 @@ end
 -- Where we died: after two deaths around a place it waits until we have grown.
 -- On a way over enemy ground (dungeon/enemy_ground.lua) we go to be killed: such a
 -- death says nothing of the place, the creature or our strength.
-function M.fell(obs, mob, by_players)
+-- `alone`: to a single creature, in a fight begun at full health (life.lua witness): once is enough then.
+function M.fell(obs, mob, by_players, alone)
   if type(memory.enemy_ground) == "table" then return end
   local q = store()
   local trip = q.trip
@@ -1495,13 +1496,17 @@ function M.fell(obs, mob, by_players)
   for _, f in ipairs(q.falls) do
     if f.map == obs.map and apart(f, obs) < danger() / 2 then
       -- Once closed, a single death after the next level closes it again.
-      f.times, f.level = ((f.level == obs.level or f.times >= 2) and f.times or 0) + 1, obs.level
+      f.times, f.level = math.max(((f.level == obs.level or f.times >= 2) and f.times or 0) + 1, alone and 2 or 0), obs.level
       if f.times >= 2 then wb.log("too dangerous for now: around " .. math.floor(f.x) .. " " .. math.floor(f.y)) end
       q.goal = nil
       return
     end
   end
-  q.falls[#q.falls + 1] = { map = obs.map, x = obs.x, y = obs.y, level = obs.level, times = 1 }
+  q.falls[#q.falls + 1] = { map = obs.map, x = obs.x, y = obs.y, level = obs.level, times = alone and 2 or 1 }
+  if alone then
+    q.goal = nil
+    wb.log(string.format("too dangerous for now: around %.0f %.0f, beaten there by a single one at full health", obs.x, obs.y))
+  end
 end
 
 -- The places we died are open again: for one who has earned nothing for forty
@@ -2897,10 +2902,18 @@ function M.graze(obs, go, easy)
   -- Refused too: given up where it was chosen, however long the asking took.
   -- With three ways round tried first it takes two seconds, and Barmir, in
   -- Stormwind with every way north closed, chose 450 grounds an hour (25 Dec).
-  local here = (state == "stuck" or state == "far") and goal.fx and (obs.x - goal.fx) ^ 2 + (obs.y - goal.fy) ^ 2 < 100
+  -- A crowd ahead before ten yards are walked is a refusal like these: between two camps each choice
+  -- turned us round to the other (Zantok, 26 Dec, 16:40: four grounds in seven seconds).
+  local here = state ~= "there" and state ~= "going" and goal.fx and (obs.x - goal.fx) ^ 2 + (obs.y - goal.fy) ^ 2 < 100
   q.graze_refused = (obs.tick - goal.since < 3 or here) and (q.graze_refused or 0) + 1 or 0
+  q.graze_camps = q.graze_refused > 0 and (state == "crowd" or q.graze_camps) or nil
   if q.graze_refused >= 4 then
     q.graze_off, q.graze_refused = obs.tick + 480, 0
+    if q.graze_camps then                   -- no wall: life.lua is not told of one
+      q.graze_camps = nil
+      wb.log("camps on the way to every ground near here: other work for two minutes")
+      return false
+    end
     wb.log("no way to creatures of our level from here")
     q.no_way = { prev = q.no_way and q.no_way.last, last = obs.tick }
     return false
@@ -3199,7 +3212,13 @@ function M.step(obs, go)
   if use_rod(obs, go) then q.busy = "rod" return true end
   if use_tricks(obs) then q.busy = "tricks" return true end
   if pet_lesson(obs, go) then q.busy = "lesson" return true end
-  if has_room(obs) and offered(obs, go) then q.busy = "offered" return true end
+  -- With no room it is what is left when no work can be reached and there is nowhere to search (the end
+  -- of this function). Once set out it is seen through all the same: else each tick with somewhere to go
+  -- took us back. Hisbel and Nusdan, six and more quests to do, turned so between Councilman Millstipe and
+  -- a place 340 yd the other way, up to 23 about-turns in ten seconds (26 Dec, 16:47).
+  local out = q.offer_out
+  local on_way = type(out) == "table" and type(out.tick) == "number" and obs.tick >= out.tick and obs.tick - out.tick <= 240
+  if (on_way or has_room(obs)) and offered(obs, go) then q.busy = "offered" return true end
   if round(obs, go) then q.busy = "round" return true end
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
     if not quest.failed and not (q.placed and q.placed[quest.id]) and not elsewhere(obs, quest) and not shelved(obs, quest) and

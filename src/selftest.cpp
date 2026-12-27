@@ -460,6 +460,41 @@ static void test_mover() {
   at = mover.position();
   CHECK(finished == "stopped" && at.x > 22 && at.x < 25 && sent.back() == op::MSG_MOVE_STOP);
 
+  // A route that begins behind us, on the line we stand on (asked for a moment ago, off the loop): no step back to
+  // its beginning and no turn, on from here.
+  sent.clear();
+  CHECK(mover.follow({{20, 10, 5}, {120, 10, 5}}) && sent.size() == 1 && sent.back() == op::MSG_MOVE_START_FORWARD);
+  loop.after(200, [&] {
+    CHECK(mover.position().x > at.x);
+    mover.stop();
+    loop.stop();
+  });
+  loop.run();
+  // One that begins beside us is walked to first, as before; so is one on the floor above.
+  at = mover.position();
+  sent.clear();
+  CHECK(mover.follow({{at.x - 2, at.y + 2, at.z}, {at.x + 50, at.y + 2, at.z}}) && sent.front() == op::MSG_MOVE_SET_FACING);
+  mover.stop();
+  sent.clear();
+  CHECK(mover.follow({{at.x - 2, at.y, at.z + 6}, {at.x + 50, at.y, at.z + 6}}) && sent.front() == op::MSG_MOVE_SET_FACING);
+  mover.stop();
+  at = mover.position();
+
+  // About-turns are counted from what is sent: to and fro three times is three, a quarter turn none.
+  {
+    unsigned before = mover.about_turns(10000);
+    for (int i = 0; i < 3; ++i) {
+      CHECK(mover.follow({at, {at.x + (i % 2 ? 30.0f : -30.0f), at.y, at.z}}));
+      mover.stop();
+    }
+    CHECK(mover.about_turns(10000) >= before + 2 && mover.about_turns(10000) <= before + 3);
+    unsigned now_turns = mover.about_turns(10000);
+    CHECK(mover.follow({at, {at.x, at.y + 30, at.z}}));
+    mover.stop();
+    CHECK(mover.about_turns(10000) == now_turns);
+    at = mover.position();
+  }
+
   // Rooted: the path is kept, no ground is covered, and it resumes on release.
   CHECK(mover.follow({at, {at.x + 3, at.y, at.z}}));
   Writer root;

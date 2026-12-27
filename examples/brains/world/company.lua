@@ -467,6 +467,14 @@ local function companions()
   return out
 end
 
+-- The order they are asked in, by the caller and by one the call is handed to: one who holds the
+-- quest before a guest, then an old companion (the owner's team, 26 Dec), then the nearest.
+local function in_order(list)
+  local old = companions()
+  for _, e in ipairs(list) do e.old = old[string.lower(e.name)] == true end
+  table.sort(list, function(a, b) if a.guest ~= b.guest then return b.guest == true end if a.old ~= b.old then return a.old end if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
+end
+
 local function call(obs, c, id, list)
   local w = M.OPEN[id]
   if not w.dungeon then wb.post(out_board(id), { time = obs.time }) end
@@ -475,10 +483,7 @@ local function call(obs, c, id, list)
   if #(obs.party or {}) > 0 then wb.leave_party() end          -- a chance group: the company is its own
   local co = { id = me() .. obs.tick, quest = id, caller = me(), phase = "call", at = obs.tick, members = {}, deaths = 0, heard = obs.tick }
   co.members[me()] = { class = obs.class, level = obs.level, role = part(w, obs.class), yes = true }
-  -- One who holds the quest before a guest, then an old companion (the owner's team, 26 Dec), then the nearest.
-  local old = companions()
-  for _, e in ipairs(list) do e.old = old[string.lower(e.name)] == true end
-  table.sort(list, function(a, b) if a.guest ~= b.guest then return b.guest == true end if a.old ~= b.old then return a.old end if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
+  in_order(list)
   local picked, far = {}, flat(obs, meet(w, obs))
   for _, want in ipairs({ "healer", "tank", "any" }) do
     for _, e in ipairs(list) do
@@ -641,7 +646,7 @@ function WORDS.take(obs, c, peer, id, seconds, ...)
   end
   co.members[me()] = { class = obs.class, level = obs.level, role = part(w, obs.class), yes = true, here = co.here and true or nil }
   co.spare = others(obs, co.quest)
-  table.sort(co.spare, function(a, b) if a.guest ~= b.guest then return b.guest == true end if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
+  in_order(co.spare)
   wb.log(string.format("company: the call for %s is ours, from %s, %d others on the board", w.name, peer, #co.spare))
 end
 function WORDS.under(obs, c, peer, id, heir)
@@ -1234,21 +1239,30 @@ end
 -- in it: all five of Pildan's had full bags at the end, two of them no item;
 -- the traders had stood 45 yd from where they met (25 Dec, 22:39). Two minutes
 -- at most; once a company. True while at it.
+-- Before a march a place for each piece we wear that can wear out: they all come off on the way
+-- (dungeon/enemy_ground.lua), and what finds no place loses a tenth a death. (Peshil, 26 Dec: 7
+-- places for 9 pieces; axe and shield stayed on for four deaths, with 40 Small Furry Paws in the bags.)
 local ROOM, SELLING, SELLER = 16, 480, 150
+local function to_take_off(obs)
+  local n = 0
+  for _, i in ipairs(wb.items and wb.items() or obs.items or {}) do if i.worn and (i.max_durability or 0) > 0 then n = n + 1 end end
+  return n
+end
 local function sold_off(obs, co)
   if co.sold == true then return false end
   local s = type(co.sold) == "table" and co.sold or nil
+  local gear = M.OPEN[co.quest].march and to_take_off(obs) or nil
   if not s or type(s.at) ~= "number" or obs.tick < s.at then
     if (obs.free_slots or 0) >= ROOM then co.sold = true return false end
     s = { at = obs.tick, busy = obs.tick, free = obs.free_slots or 0 }
     co.sold = s
   end
   if obs.tick - s.at < SELLING then
-    if include("errands").sell(obs, include("quest").keep(obs), SELLER) then s.busy = obs.tick return true end
+    if include("errands").sell(obs, include("quest").keep(obs), SELLER, gear) then s.busy = obs.tick return true end
     if obs.tick - s.busy < 8 then return true end                  -- the errands look every fourth tick
   end
   co.sold = true
-  wb.log(string.format("company: room for the dungeon: %d free places, were %d", obs.free_slots or 0, s.free))
+  wb.log(string.format("company: room for the dungeon: %d free places, were %d%s", obs.free_slots or 0, s.free, gear and string.format(", %d pieces to take off on the way", gear) or ""))
   return false
 end
 
@@ -1358,6 +1372,7 @@ function M.go(obs, walk)
       co.stuck = (co.stuck or 0) + 1
       local hot = type(memory.travel) == "table" and memory.travel.too_hot
       hot = type(hot) == "table" and hot.map == obs.map and type(hot.x) == "number" and type(hot.y) == "number" and flat(hot, place) < 40
+            and type(hot.at) == "number" and obs.tick >= hot.at and obs.tick - hot.at < 2400   -- as long as travel.lua holds to it; the record itself stays longer
       if hot or co.stuck >= 60 then
         if co.caller == me() then if not hand_on(obs, co, "no way for me") then off(obs, co, "no way for me") end
         else tell(co, co.caller, "out", "no way") over(obs, "no way there") end

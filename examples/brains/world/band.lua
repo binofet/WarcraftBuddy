@@ -110,7 +110,21 @@ end
 -- 38"). For ten minutes after an enemy player was in sight, those in a group
 -- keep within 40 yd of one of them: the one with the lowest guid among those
 -- in reach carries on, the others come to it. True while walking to it.
+-- Come to once in those ten minutes, and then each goes on with its own work: our work lies elsewhere
+-- than the other's, and led us off again to the line where the walk back began. Zasgor turned so
+-- between its group and five goals one after the other, a new way every tick or two, from 16:12 to
+-- 16:17, each goal refused for it in turn (26 Dec).
 local CLOSE, WARY = 40, 2400
+local function been(b, obs, whom)
+  local at = type(b.been) == "table" and b.been[whom]
+  return type(at) == "number" and obs.tick >= at and obs.tick - at < WARY
+end
+local function came(b, obs, whom)
+  local list = {}
+  for w in pairs(type(b.been) == "table" and b.been or {}) do if been(b, obs, w) then list[w] = b.been[w] end end
+  list[whom] = obs.tick
+  b.been = list
+end
 function M.close(obs, walk)
   if company.on() then return false end
   local b = store()
@@ -131,13 +145,17 @@ function M.close(obs, walk)
   end
   -- Begun over 40 yd, and carried on to 25: stopping at 40 had Dungor step in
   -- and out across the line for four minutes, eighty lines said (24 Dec).
-  if not lead or lead.distance <= CLOSE - 15 or (lead.distance <= CLOSE and not b.closing) then b.closing = nil return false end
+  if lead and b.closing and lead.distance <= CLOSE - 15 then came(b, obs, lead.guid) end
+  if not lead or lead.distance <= CLOSE - 15 or (lead.distance <= CLOSE and not b.closing) or been(b, obs, lead.guid) then b.closing = nil return false end
   b.closing = b.closing or obs.tick
   if not b.close_said or obs.tick < b.close_said or obs.tick - b.close_said > WARY then
     b.close_said = obs.tick
     wb.log(string.format("enemy players about: keeping with the group (%.0f yd off)", lead.distance))
   end
-  return walk(obs, { map = obs.map, x = lead.x, y = lead.y, z = lead.z or obs.z }, CLOSE - 15) == "going"
+  if walk(obs, { map = obs.map, x = lead.x, y = lead.y, z = lead.z or obs.z }, CLOSE - 15) == "going" then return true end
+  came(b, obs, lead.guid)                          -- there, or no way there: not asked again either
+  b.closing = nil
+  return false
 end
 
 -- What is hitting a friend close by. An enemy player who has struck one of us is
@@ -196,7 +214,7 @@ function M.meet(obs, walk)
     local me, best, least = string.lower(wb.name or ""), nil, nil
     for _, name in ipairs(wb.posters(ALONE) or {}) do
       local e = name ~= me and wb.posted(ALONE, name)
-      if type(e) == "table" and e.side == ours and e.map == obs.map and type(e.x) == "number" and type(e.time) == "number" and
+      if type(e) == "table" and not been(b, obs, name) and e.side == ours and e.map == obs.map and type(e.x) == "number" and type(e.time) == "number" and
          obs.time - e.time < 60 and obs.time >= e.time and useful(obs, e.level or 0) and name < me then
         local d = math.sqrt((e.x - obs.x) ^ 2 + (e.y - obs.y) ^ 2)
         if d < MEET and d > NEAR and (not least or d < least) and (within or not (closed and closed(obs, e))) then best, least = { name = name, map = e.map, x = e.x, y = e.y, z = e.z or obs.z }, d end
@@ -208,7 +226,10 @@ function M.meet(obs, walk)
     b.meeting = best
   end
   if not b.meeting or obs.in_combat then return false end
-  return walk(obs, b.meeting, NEAR - 15) == "going"
+  if walk(obs, b.meeting, NEAR - 15) == "going" then return true end
+  came(b, obs, b.meeting.name)                     -- within reach of an invitation now, or no way to it
+  b.meeting = nil
+  return false
 end
 
 return M

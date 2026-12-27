@@ -6,11 +6,20 @@
 -- back in after deaths, the way from the entrance to the lever 778 yards
 -- through both of Keli'dan's exit doors against 851 by the Maker; the five
 -- walked through them into his channelers, the last boss first; a wipe.)
+--
+-- And in a fight: the notice of everyone about who is not in it. (The Horde
+-- 36s, the Cathedral, 2026-12-26 16:02:38: the tank fetched a Wizard thirty
+-- yards from Mograine and went back to his place across the corner, by 1134
+-- 1411, twenty-four yards from him; level 40 to our 36, that is his notice to
+-- the yard. He came, and the nave with him; all five dead.) The way back goes
+-- round it, where there is a way round.
+local field = include("field")
 local M = {}
 
+local MOST = 32    -- circles the planner takes (wb.avoid)
 local ROUND = 12   -- yards about a door
 
-function M.keep(obs, here, down, say)
+function M.keep(obs, here, down, say, foes)
   local list = type(here) == "table" and here.map == obs.map and type(here.shut) == "table" and here.shut or nil
   local open = memory.shut_open
   if type(open) ~= "table" or not list then open = {} end
@@ -28,10 +37,33 @@ function M.keep(obs, here, down, say)
       end
     end
   end
+  local doors, idle = #rings, 0
+  if type(foes) == "table" and #foes > 0 and type(here) == "table" and here.map == obs.map then
+    local step = (obs.run_speed or 7) / 4   -- one tick's walk more: they look between two of our steps
+    local list = {}
+    for _, u in ipairs(field.others(obs, foes)) do
+      if type(u.x) == "number" and type(u.y) == "number" and not field.in_fight(u) and math.abs((u.z or obs.z or 0) - (obs.z or 0)) < 10 then list[#list + 1] = u end
+    end
+    table.sort(list, function(a, b) return (a.distance or 0) < (b.distance or 0) end)
+    for _, u in ipairs(list) do
+      if #rings >= MOST then break end
+      idle = idle + 1
+      rings[#rings + 1] = { u.x, u.y, field.notice(u, obs.level or 60) + step }
+      key = key .. string.format("%.0f:%.0f ", u.x, u.y)
+    end
+  end
   if key == (memory.shut_key or "") then return end
   memory.shut_key = key
   wb.avoid(rings)
-  say(obs, #rings > 0 and string.format("%d doors a boss keeps shut: no way through them till then", #rings) or "no door is shut by a boss any more: any way will do")
+  if idle > 0 or (memory.shut_doors or 0) == doors then
+    if idle > 0 and memory.shut_said ~= memory.fighting then   -- once a fight
+      memory.shut_said = memory.fighting
+      say(obs, string.format("our ways in this fight go round the notice of %d who are not in it", idle))
+    end
+    return
+  end
+  memory.shut_doors = doors
+  say(obs, doors > 0 and string.format("%d doors a boss keeps shut: no way through them till then", doors) or "no door is shut by a boss any more: any way will do")
 end
 
 return M
