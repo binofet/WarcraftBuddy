@@ -151,7 +151,14 @@ do
   run(60121, 60140, false)
   run(60141, 60260, true)
   expect(#used == 2, "the next fight: asked again", #used)
+  -- Pressed on a fight's last tick: that fight's answer, read in the next, does not hold the next.
+  run(60261, 60280, false)
+  local t, n = 60281, #used
+  while #used == n and t < 60400 do run(t, t, true) t = t + 1 end
+  run(t, t + 3, false)
+  run(t + 4, t + 60, true)
+  expect(#used == n + 2, "refused on the last tick of a fight: the next fight asks for itself", #used - n)
   memory.mana_pot = 7
-  expect(pcall(run, 60261, 60262, false), "memory.mana_pot of another shape: no error", "")
+  expect(pcall(run, 60501, 60502, false), "memory.mana_pot of another shape: no error", "")
 end
 if bad > 0 then error("failed: " .. bad) end

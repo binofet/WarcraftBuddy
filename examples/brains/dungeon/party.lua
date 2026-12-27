@@ -3113,16 +3113,16 @@ local function potion_answer(obs)
         say(obs, string.format("mana potion drunk at %.0f%%", p.share * 100))
         p.next = obs.tick + 240
       else
-        p.held = press.reason == 67 or nil
+        p.held = press.reason == 67 and p.late ~= p.sent or nil
         p.next = obs.tick + 8
         say(obs, string.format("mana potion refused at %.0f%% (reason %s)%s", p.share * 100, tostring(press.reason or "?"),
                                p.held and ": not again this fight" or ""))
       end
-      p.sent = nil
+      p.sent, p.late = nil, nil
       return
     end
   end
-  if obs.tick - p.tick > 12 then p.sent = nil end
+  if obs.tick - p.tick > 12 then p.sent, p.late = nil, nil end
 end
 local member_fight   -- with `dry_in_fight`, which only it uses, in a block of their own: Lua allows this file 200 local names
 do
@@ -8913,7 +8913,9 @@ function decide(obs)
   -- Here, for potion_answer is asked in fights alone. (Oulmir, 2026-12-27: refused
   -- at 06:30:04, then dry in fight after fight until 07:12, four Greater Mana
   -- Potions in the bags and none pressed.)
-  if not obs.in_combat and type(memory.mana_pot) == "table" then memory.mana_pot.held = nil end
+  if not obs.in_combat and type(memory.mana_pot) == "table" then
+    memory.mana_pot.held, memory.mana_pot.late = nil, memory.mana_pot.sent   -- one pressed on the fight's last tick: its answer is that fight's, and holds no other
+  end
   hello(obs)
   -- A hunter of ours with no way to a pet (Tame Beast and the rest come from
   -- the level 10 quests, sold by no trainer: the Horde 17s' hunter, level 19,
