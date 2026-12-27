@@ -206,6 +206,7 @@ local function stock(obs, aura)
 end
 
 function M.drink(item) return restores(item, 85) end   -- it restores mana, sitting
+function M.food(item) return restores(item, 84) end
 
 -- Water from the party's mage, by trade (Joel: "Mages should make water for
 -- themselves and other casters in their party"). A mage cannot see the
@@ -569,7 +570,7 @@ end
 
 -- What goes to the vendor: weapons and armor we could wear and do not (what
 -- is better was put on already), grey things, cloth and stones, recipes.
--- Never food, water, a bag we could use, ammunition, quest things or what we cannot wear yet.
+-- Of food only what lies two ranks below our best, and scrolls (surplus.lua). Never water, a bag we could use, ammunition, quest things or what we cannot wear yet.
 local SELLS = { [2] = true, [4] = true, [7] = true, [9] = true, [15] = true }
 -- M.keep_all (party.lua sets it for the raid's fives): nothing carried is
 -- sold, thrown away or put on by item level alone. A raider's bags hold what
@@ -584,6 +585,9 @@ local function for_sale(obs)
       local info = wb.item(item.entry)
       if info and SELLS[info.class] then out[#out + 1] = item end
     end
+  end
+  if not M.keep_all then   -- scrolls, and food two ranks below our best (surplus.lua)
+    for _, item in ipairs(include("surplus").list(holdings(obs), obs, function(i) return M.food(i) and not M.drink(i) end)) do out[#out + 1] = item end
   end
   return out
 end
