@@ -36,7 +36,7 @@ local function ask(quest, tick)
 end
 local function held()
   local list = {}
-  for i = 1, 6 do list[i] = { id = 6440 + i, objectives = { { kind = "creature", id = 3758, have = 0, need = 16, done = false } } } end
+  for i = 1, 11 do list[i] = { id = 6440 + i, objectives = { { kind = "creature", id = 3758, have = 0, need = 16, done = false } } } end
   return list
 end
 expect(ask(setup(true), 100), "work 1,900 yd off, a policy that walks to it: taken", said[#said])
@@ -51,7 +51,7 @@ quest.round(obs(1), function() return "going" end)
 local q = memory.quest
 q.on_map, q.taken = { map = 1, since = 0 }, {}
 quest.make_room(obs(10000, {}, held()), q)
-expect(#dropped == 0, "six quests, their work 1,900 yd off: kept", dropped[1])
+expect(#dropped == 0, "a full log, their work 1,900 yd off: kept", dropped[1])
 work_x = 4500 q.room_none = nil
 quest.make_room(obs(11000, {}, held()), q)
 expect(#dropped == 1, "their work 4,500 yd off: one put back", #dropped)
