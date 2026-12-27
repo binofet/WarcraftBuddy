@@ -42,15 +42,53 @@ end
 -- Whether a player has truly struck us (struck.lua): one who only has us selected while we fight a
 -- creature has not. Asked while an enemy is near; after a gap the health of before tells nothing.
 local function struck_us(obs, s)
+  if s.struck_at == obs.tick then return s.struck_by end          -- asked once a tick: the second look would find nothing
   local k = type(s.struck) == "table" and s.struck or { on = {}, left = {}, hp = {} }
   s.struck = k
   if k.tick ~= obs.tick - 1 then k.hp = {} end
   k.tick = obs.tick
-  return #include("struck").list(obs, k, { [obs.guid] = true }, REACH) > 0
+  s.struck_at, s.struck_by = obs.tick, #include("struck").list(obs, k, { [obs.guid] = true }, REACH) > 0
+  return s.struck_by
+end
+
+-- Ground where no player can be attacked, learned from the server: it answers "bad target" to a spell of harm at an
+-- enemy player. In Moonglade a druid of 23 began nineteen fights and fled eighteen times in sixteen minutes, among a
+-- crowd nobody could touch, and got no hearthstone cast to its end (Fonmir, 26 Dec). From there on no player is begun
+-- or run from, until one truly strikes us or we are out of sight of the place: SIGHT, the game's own view of others
+-- in the open world (AzerothCore's published Visibility.Distance.Continents).
+local BAD_TARGET, AT_ENEMY, SIGHT = 12, 6, 100
+local function harms(spell)
+  local facts = wb.spell and wb.spell(spell)
+  for _, t in ipairs(type(facts) == "table" and facts.targets or {}) do if t == AT_ENEMY then return true end end
+  return false
+end
+local function newest(obs)
+  local id = 0
+  for _, p in ipairs(obs.presses or {}) do id = math.max(id, p.id or 0) end
+  return id
+end
+local function refused(obs, s)
+  if type(s.pressed) ~= "number" then return false end
+  for _, p in ipairs(obs.presses or {}) do
+    if (p.id or 0) > s.pressed and p.reason == BAD_TARGET and harms(p.spell) then return true end
+  end
+  return false
+end
+function M.protected(obs)
+  local s = store()
+  local g = type(s.ground) == "table" and s.ground or nil
+  if not g then return false end
+  if g.map ~= obs.map or type(g.x) ~= "number" or type(g.y) ~= "number" or (g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2 > SIGHT ^ 2 or
+     struck_us(obs, s) then
+    s.ground = nil
+    return false
+  end
+  return true
 end
 
 function M.step(obs, go)
   local s = store()
+  if M.protected(obs) then s.foe = nil return false end
   local enemy, near, top = nil, 0, 0
   local ours, theirs = strength(obs.level, obs.health, obs.max_health), 0
   local attacked = false
@@ -93,13 +131,18 @@ function M.step(obs, go)
   if ours * (memory.genes and memory.genes.courage or 1.4) >= theirs then      -- an heir's own number (genes.lua)
     -- Protected ground: an enemy we cannot hurt is left alone for a while.
     if s.foe ~= enemy.guid then
-      s.foe, s.since, s.health = enemy.guid, obs.tick, enemy.health
+      s.foe, s.since, s.health, s.pressed = enemy.guid, obs.tick, enemy.health, newest(obs)
       -- Who began it, to be counted (no log told, 26 Dec). Once for each we take on.
       if s.told ~= enemy.guid then
         s.told = enemy.guid
         wb.log(string.format("a player of level %d, %.0f yd, we are %d: %s", enemy.level, enemy.distance, obs.level,
                              struck and "it is on us" or "we begin"))
       end
+    elseif not struck and refused(obs, s) then
+      s.foe, s.ground = nil, { map = obs.map, x = obs.x, y = obs.y }
+      wb.log(string.format("no player can be attacked here (%.0f %.0f): none begun, none run from", obs.x, obs.y))
+      wb.stop_attack()
+      return false
     elseif enemy.health < s.health then
       s.since, s.health = obs.tick, enemy.health
       if s.vain then s.vain[enemy.guid] = nil end           -- hurt it: no longer in vain
