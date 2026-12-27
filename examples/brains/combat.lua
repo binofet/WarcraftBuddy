@@ -322,6 +322,8 @@ local function wants(obs, entry)
   return M.upgrade(obs, { entry = entry, inventory_type = facts.inventory_type, quality = facts.quality })
 end
 
+M.wants = wants   -- true: we roll need on it; nil: not described yet
+
 function M.offered(source, slot, item, mask)
   memory.rolls = memory.rolls or {}
   table.insert(memory.rolls, { source = source, slot = slot, item = item, mask = mask })

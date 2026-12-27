@@ -8853,7 +8853,7 @@ function decide(obs)
   if not party.raid and here and not leading then include("boss_body").tell(obs, party[1]) end
   if not party.raid then include("ponder").hold(obs) end   -- each after a time of its own, and none in a fight
   if camp.keep_all then   -- a raid's five: a blue or better is rolled for, and room made for it (room.lua)
-    include("room").rolls(obs, camp.holdings(obs), camp.drink, pass)
+    include("room").rolls(obs, camp.holdings(obs), camp.drink, pass, combat.wants)
   else
     include("room").five(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, pass)
   end
