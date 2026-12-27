@@ -37,6 +37,10 @@ struct SpellInfo {
   uint32_t duration_ms = 0;       // How long its auras stay; 0 for none or no end.
   bool passive = false;           // Never pressed: always on once learned.
   bool companion = false;         // Brings out a vanity pet (a summon into the companion slot).
+  // What must be worn for it to do anything (EquippedItemClass, EquippedItemSubClassMask): 2 a weapon,
+  // 4 armor, -1 nothing; and bit n for each kind of it, the item's own subclass.
+  int32_t item_class = -1;
+  uint32_t item_kinds = 0;
   uint32_t level = 0;             // The level it is trained at; orders the ranks of one spell.
   // The lock type this spell opens (Opening, Herb Gathering...); 0 if it opens none.
   uint32_t opens() const {

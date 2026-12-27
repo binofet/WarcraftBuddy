@@ -158,6 +158,8 @@ bool SpellData::find(uint32_t id, SpellInfo* out) const {
   s.school = u32_at(r, 225);
   s.prevention = u32_at(r, 214);
   s.gcd_ms = u32_at(r, 206);
+  s.item_class = static_cast<int32_t>(u32_at(r, 68));
+  s.item_kinds = u32_at(r, 69);
   if (const uint8_t* t = durations_.records ? durations_.find(u32_at(r, 40)) : nullptr) {
     auto ms = static_cast<int32_t>(u32_at(t, 1));
     s.duration_ms = ms > 0 ? static_cast<uint32_t>(ms) : 0;

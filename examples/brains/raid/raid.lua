@@ -6080,6 +6080,9 @@ function decide(obs)
   beside_death(obs)
   if not obs.dead and not obs.ghost and (obs.max_health or 0) > 0 then memory.whole = obs.max_health end      -- what we had alive: death takes the buffs off before it is read
   memory.now, memory.now_tick = obs.time, obs.tick
+  -- Free talent points before anything else: at the end of the chain of buffs, food and gear a healer whose
+  -- talents had been unlearned spent none of 52 in half a minute on hold (27 Dec), and would have fought so.
+  if talents.spend(obs) then return end
   -- Who is in a fight, said of those in sight too: the client says it by a bit of unit_flags and
   -- only wb.foes gives it a name, so what asked u.in_combat of obs.units never heard yes: a second
   -- one was fetched with the first still up, and when a boss woke was never known (25 Dec).
@@ -6545,6 +6548,7 @@ function on_invite(name)
 end
 
 function on_input(text)
+  if talents.input(text) then return end      -- "talents five": the build our points go to (talents.lua)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting = nil
   elseif text == "start" then memory.start = true
