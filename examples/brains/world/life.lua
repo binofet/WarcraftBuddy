@@ -56,21 +56,30 @@ local function on_leave(obs)
   return type(L) == "table" and type(L.till) == "number" and obs.tick < L.till
 end
 local INNKEEPER, REPAIRS = 0x10000, 0x1000
-M.honor = { walk = walk, flying = travel.flying,
+M.honor = { walk = walk,
   -- Whether the seller is in the part we live in anyway: of all inns that would have us the one
-  -- nearest to it is the one nearest to us. Or a flight we can pay leads there. No walk over a
+  -- nearest to it is the one nearest to us. Or a flight we can pay sets down in that part: Mugfay
+  -- flew to Tarren Mill for Hammerfall's seller, Valmir to Theramore for Ashenvale's, and had
+  -- thousands of yards left (26 Dec). Asked on the way too, and still true where such a flight lands. No walk over a
   -- continent for a pair of boots (Thrall and Rexxar, 26 Dec). The Deeprun tunnel counts where its
   -- near door is such a place itself: it leads from all the north, and Calgor went 82 minutes on
   -- foot from Arathi to it (26 Dec).
   near = function(obs, place)
     local inns = wb.services and wb.services(INNKEEPER, 0, 64) or {}      -- the nearest to us first
-    local function reached(to)
+    local function inn_of(at)
       local best, bd
       for _, inn in ipairs(inns) do
-        local at = (inn.x - to.x) ^ 2 + (inn.y - to.y) ^ 2
-        if not bd or at < bd then best, bd = inn, at end
+        local d = (inn.x - at.x) ^ 2 + (inn.y - at.y) ^ 2
+        if not bd or d < bd then best, bd = inn.entry, d end
       end
-      return best ~= nil and best.entry == inns[1].entry or travel.by_air(obs, to)
+      return best
+    end
+    local function reached(to)
+      local its = inn_of(to)
+      if not its then return false end
+      if its == inns[1].entry then return true end
+      local flies, land = travel.by_air(obs, to)
+      return flies and land ~= nil and inn_of(land) == its
     end
     if reached(place) then return true end
     local into = travel.by_tunnel(obs, place)

@@ -7,7 +7,6 @@
 --     walk(obs, place, within) -> "there" | "going" | "planning" | "stuck", as life.lua's
 --     free(obs) -> whether to begin one now; shut(obs, place) -> ground not to go to now
 --     near(obs, place) -> whether the seller is worth the way from here; asked on the way too
---     flying(obs) -> whether we are in a flight
 --   honor.away()                 -- whether it is on such an errand
 --
 -- Which piece: for each place on the body the best a seller has, and of those first
@@ -317,9 +316,8 @@ local function on_the_way(obs, s, o)
   end
   if o.shut and o.shut(obs, t) then s.trip = nil return false end
   -- Still worth the way? Gilsyn, Calnus and Barnus set out for Stormwind by air from Arathi, were told there is
-  -- no flight, and went on over 8,000 yards on foot (26 Dec). One who has flown for it goes on to the counter.
-  if o.flying and o.flying(obs) then t.flew = true end
-  if not t.flew and obs.tick % 40 == 0 and o.near and not o.near(obs, t) then
+  -- no flight, and went on over 8,000 yards on foot (26 Dec).
+  if obs.tick % 40 == 0 and o.near and not o.near(obs, t) then
     wb.log(string.format("honor: seller %d is too far from here after all: no flight there", t.entry))
     s.trip = nil
     return false
