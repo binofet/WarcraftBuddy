@@ -276,7 +276,9 @@ local function next_place(obs, s, have, left)
   local function held_up(name) return scarce[name] end
   -- A far way that came to nothing (no way there, a death): the ground is where we stand, not where we meant to be.
   if left and s.origin and apart(obs, s.origin) > ROAM then s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z } end
-  local place = next(asked) and nearest(obs, s, have, wished)
+  -- Who dives goes for what grows under water first. By the way alone it never comes to it: the plants of the least
+  -- potion are asked for too, and one of them is always nearer (Gilnus, 26 Dec: an hour switched on, 50 plants, no dive).
+  local place = next(asked) and (s.dives and nearest(obs, s, have, wished, nil, nil, sunk) or nearest(obs, s, have, wished))
   local far = next(asked) and wished or held_up             -- what was asked for in vain first, near or far
   local home = not place and (next(asked) or next(scarce) and not nearest(obs, s, have, held_up)) and left and left >= FAR_TIME and home_ground()
   if home then

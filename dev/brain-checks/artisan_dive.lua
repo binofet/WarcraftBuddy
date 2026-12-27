@@ -19,8 +19,9 @@ local function world(o)
   wb = setmetatable({
     log = function(t) w.said[#w.said + 1] = t end,
     skills = function() return { { id = 182, name = "Herbalism", category = 11, value = 150, max = 225 } } end,
-    object = function(e) return e == 2045 and { name = "Stranglekelp" } or nil end,
+    object = function(e) return e == 2045 and { name = "Stranglekelp" } or w.leaf and e == 1617 and { name = "Silverleaf" } or nil end,
     object_spawns = function(e) 
+      if e == 1617 and w.leaf then return { { x = w.leaf.x, y = w.leaf.y, z = w.leaf.z, distance = 20 } } end
       if e ~= 2045 then return {} end
       local l = { { x = w.plant.x, y = w.plant.y, z = w.plant.z, distance = 100 } }
       for _, p in ipairs(w.empty or {}) do l[#l + 1] = { x = p.x, y = p.y, z = p.z, distance = 100 } end
@@ -83,6 +84,15 @@ local function run(n, f)
 end
 local function said(what) for _, t in ipairs(w.said) do if string.find(t, what, 1, true) then return true end end return false end
 local function log() return table.concat(w.said, "; ") end
+
+-- Both kinds of plant are wished for, and one on land is always nearer.
+for _, o in ipairs({ { true, "who dives goes for the kelp first" }, { false, "who does not dive goes to the leaf" } }) do
+  world({ leaf = { x = -160, y = 0, z = 1 }, on = o[1] })
+  include("artisan_work").asked_for = function() return { Stranglekelp = true, Silverleaf = true } end
+  run(3)
+  local p = memory.artisan.place or memory.artisan.dive and memory.artisan.dive.place
+  expect(p and p.name == (o[1] and "Stranglekelp" or "Silverleaf"), "both wished for: " .. o[2], p and p.name)
+end
 
 world()
 run(500)
