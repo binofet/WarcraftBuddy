@@ -34,7 +34,12 @@ function M.refused(guid) return memory.raise_refused ~= nil and (memory.raise_re
 
 -- On the body by the ground's measure too: one lay 2.75 yards under our feet, through the floor,
 -- and by the straight line nobody was ever on it (25 Dec 14:52).
+-- And one that lies against a wall is reached no nearer than the ground lets us: told to go to it,
+-- we stood where we were. (Oulmir over Oulbel, the Mana-Tombs, 26 Dec 22:35 to 22:40: 2.9 yards off,
+-- a way of 0 yards, refused for want of sight each time, none of it counted, and five waited.)
 local function on(obs, u)
+  local n = type(memory.raise_near) == "table" and memory.raise_near[u.guid]
+  if type(n) == "table" and n.stuck and n.x == obs.x and n.y == obs.y then return true end
   return u.distance <= 2.5 or u.x ~= nil and obs.x ~= nil and u.distance < 12 and (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 <= 2.5 ^ 2
 end
 function M.run(obs, own)
@@ -44,6 +49,7 @@ function M.run(obs, own)
   for _, u in ipairs(allies.list(obs, M.reach or 60)) do
     -- Up again: what was refused on that body does not count for the next.
     if not u.dead and memory.raise_refused then memory.raise_refused[u.guid] = nil end
+    if not u.dead and type(memory.raise_near) == "table" then memory.raise_near[u.guid] = nil end
     if u.dead and not M.other_floor(obs, u) then dead[#dead + 1] = u end
   end
   if #dead == 0 then return false end
@@ -91,7 +97,16 @@ function M.run(obs, own)
       end
       -- Onto the body itself: five yards off, over an edge, is out of sight still.
       if step then
-        if not obs.moving then wb.approach(u.guid, 1) end
+        if obs.moving then return true end
+        if type(memory.raise_near) ~= "table" then memory.raise_near = {} end
+        local n = memory.raise_near[u.guid]
+        -- A second after the order (four ticks) we stand on the same spot.
+        if type(n) == "table" and n.x == obs.x and n.y == obs.y and obs.tick >= n.tick + 4 and
+           not (rawget(wb, "swimming") and wb.swimming() == true) then n.stuck = true return true end   -- in water: dungeon/to_body.lua's
+        local _, why = wb.approach(u.guid, 1)
+        if why ~= "planning" and not (type(n) == "table" and n.x == obs.x and n.y == obs.y and obs.tick >= n.tick) then
+          memory.raise_near[u.guid] = { x = obs.x, y = obs.y, tick = obs.tick }
+        end
         return true
       end
       -- Too little mana for it: drink, and come back to it.
