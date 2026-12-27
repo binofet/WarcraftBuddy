@@ -131,6 +131,7 @@ end
 M.healer_safe = healer_safe   -- for dev/brain-checks/revive.lua
 
 local HEARTHSTONE, HEARTH_SPELL = 6948, 8690
+local HEARTH_WAIT = 7200                    -- half an hour: Spell.dbc, 8690, category recovery 1,800,000 ms
 local function recover(obs)
   local s = store()
   for _, e in ipairs(obs.errands) do
@@ -242,7 +243,7 @@ local function recover(obs)
   local hb = s.healer_bad
   if type(hb) == "table" and not elsewhere and corpse and corpse.same_map and hb.map == obs.map and obs.tick >= hb.at and obs.tick - hb.at < 7200 and
      math.sqrt((corpse.x - hb.x) ^ 2 + (corpse.y - hb.y) ^ 2) < 300 and not s.no_healer then
-    s.no_healer = true
+    s.no_healer, s.healer_shut = true, true
     wb.log("the graveyard here is what kills us: up by the body")
   end
   if (long or not corpse or not corpse.same_map) and not lost then
@@ -293,7 +294,7 @@ local function recover(obs)
   local only_body = s.no_healer or (s.healer_tries or 0) >= 8 or obs.tick - s.ghost_at > (s.by_players and 7200 or 2400)
   if only_body and not s.body_said then
     s.body_said = true
-    wb.log("no spirit healer to be had: up by the body")
+    wb.log(s.healer_shut and "the healer left out: up by the body" or "no spirit healer to be had: up by the body")
   end
   -- Get up away from whatever killed us, as far as the reach of 38 yards allows.
   -- A killer not in sight now is taken to stand where it stood, for five
@@ -540,7 +541,7 @@ local function escape(obs)
     out = hm ~= nil and hx ~= nil and (hm ~= obs.map or (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 > 1500 ^ 2)
   end
   if not stranded and not out and (not s.falls or #s.falls < 3 or obs.tick - s.falls[1] > 2400) or obs.in_combat then return false end
-  if s.hearth_at and obs.tick - s.hearth_at < 14400 or wb.cooldown(HEARTH_SPELL) > 0 then return false end
+  if s.hearth_at and obs.tick - s.hearth_at < HEARTH_WAIT or wb.cooldown(HEARTH_SPELL) > 0 then return false end
   -- On our way out by a ride or a leave: home is what we are leaving (Dunmir,
   -- bound for the zeppelin, took the stone back to Tarren Mill, 25 Dec 04:44).
   if not out and memory.life and (memory.life.ride or type(memory.life.leave) == "table") then return false end
@@ -2522,7 +2523,7 @@ local function live(obs, side)
   -- Killed by creatures: up from here and off their ground before we rest (M.off_camp).
   if s.died then s.camp_rose = M.camp_rise(obs, s) end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil s.fallen_asked, s.died_map, s.unanswered, s.passed = nil, nil, nil, nil end
-  s.crowded, s.ground_said, s.body_said, s.unseen_said = nil, nil, nil, nil
+  s.crowded, s.ground_said, s.body_said, s.unseen_said, s.healer_shut = nil, nil, nil, nil, nil
   if s.by_players then
     local at = type(s.foe_at) == "table" and s.foe_at or obs
     s.pvp_rose = { at = obs.tick, map = obs.map, x = at.x, y = at.y }
