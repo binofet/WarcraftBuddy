@@ -86,6 +86,24 @@ function M.protected(obs)
   return true
 end
 
+-- By a guard of both sides (neutral_guards.lua, the game's own factions) nobody begins it: Gadgetzan's inn is home to
+-- residents of both, and of 61 deaths among twenty in two and a half hours 35 fell by it, the bruisers joining in; ours
+-- began 316 fights in that time and were set upon in 6 (26 Dec, Tirion's count and the log). One seen holds for as far as it
+-- sees us: only the nearest 24 are in obs.units, and a crowd hides a guard. Struck, we defend ourselves as ever.
+local function guarded(obs, s)
+  local both = include("neutral_guards")
+  for _, u in ipairs(obs.units) do
+    if both[u.faction or 0] and not u.is_player and not u.dead and not u.hostile and u.x then
+      s.guard = { map = obs.map, x = u.x, y = u.y }
+      return true
+    end
+  end
+  local g = type(s.guard) == "table" and s.guard or nil
+  if g and g.map == obs.map and type(g.x) == "number" and type(g.y) == "number" and (g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2 <= SIGHT ^ 2 then return true end
+  s.guard = nil
+  return false
+end
+
 function M.step(obs, go)
   local s = store()
   if M.protected(obs) then s.foe = nil return false end
@@ -118,7 +136,7 @@ function M.step(obs, go)
   -- On the way to a dungeon nobody begins it: five of each side met at the Deadmines' mine, and
   -- a war came of it (26 Dec 09:37). On the hunt one that strikes a mate is company.fight's.
   local struck = struck_us(obs, s)
-  if not struck and include("company").on() then
+  if not struck and (include("company").on() or guarded(obs, s)) then
     s.foe = nil
     return false
   end
