@@ -28,7 +28,8 @@ local function run(who, ticks, o)
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
   on_input("instance ubog")
   memory.woke, memory.inside, memory.shop, memory.phase = "used", true, false, "walk"
-  memory.run = { n = 5, at = 0, last_fight = 0, pulls = 35, kills = 30, down = { [17770] = true, [18105] = true, [17826] = true, [17882] = true } }
+  memory.run = { n = 5, at = 0, last_fight = 0, pulls = 35, kills = 30, boss_at = o.boss_at, taken_at = o.odd,
+    down = { [17770] = true, [18105] = true, [17826] = true, [17882] = true } }
   memory.stop, memory.on_map, memory.arrived = 7, 546, 0
   for tick = 1, ticks do
     local t = 30000 + tick
@@ -57,7 +58,9 @@ end
 run("Ourdan", 40, { word = 40 })
 expect(memory.phase ~= "leave" and used == 0 and has("one of us is opening the last body"), "the priest is on the way to it: not out", tostring(memory.phase) .. " " .. used .. " " .. all())
 run("Ourdan", 80, { word = 20 })
-expect(memory.phase == "leave", "its word has ended: out", tostring(memory.phase) .. " " .. all())
+expect(memory.phase == "ready" and used == 0 and has("we stay half a minute"), "its word has ended: stays, for the film's end", tostring(memory.phase) .. " " .. all())
+run("Ourdan", 160, { word = 20 })
+expect(memory.phase == "leave", "half a minute after that: out", tostring(memory.phase) .. " " .. all())
 run("Ourdan", 40, {})
 expect(memory.phase == "leave" and not has("opening the last body"), "nobody at it: out at once, as before", tostring(memory.phase) .. " " .. all())
 run("Ourdan", 6, { ours = true })
@@ -83,4 +86,12 @@ run("Ourmir", 1, { ours = true, full = true, junk = true })
 expect(#sent == 1, "bags full, and room can be made: told", #sent)
 run("Ourmir", 1, { ours = true, full = true })
 expect(#sent == 0, "bags full and nothing that may go: not told", #sent)
+run("Ourdan", 100, { boss_at = 7500 })
+expect(memory.phase == "ready" and used == 0, "he fell a moment ago and left nothing: stays all the same", tostring(memory.phase) .. " " .. all())
+run("Ourdan", 130, { boss_at = 7500 })
+expect(memory.phase == "leave", "half a minute after he fell: out", tostring(memory.phase) .. " " .. all())
+run("Ourdan", 40, { boss_at = 7000 })
+expect(memory.phase == "leave" and not has("half a minute"), "he fell long ago: out at once", tostring(memory.phase) .. " " .. all())
+run("Ourdan", 40, { boss_at = 9000000, odd = "x" })
+expect(memory.phase == "leave", "a time from before a restart, and an odd shape: out, no error", tostring(memory.phase) .. " " .. all())
 if bad > 0 then error("failed: " .. bad) end

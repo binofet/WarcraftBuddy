@@ -6428,6 +6428,7 @@ local function clear(obs, foes, goal)
       end
     end
     if include("boss_body").open(obs, memory.now) then   -- one of us is on the way to open the last one
+      memory.run.taken_at = obs.time
       if not memory.run.opening then
         memory.run.opening = true
         say(obs, "one of us is opening the last body: out after that")
@@ -6439,12 +6440,23 @@ local function clear(obs, foes, goal)
       return combat.upkeep(obs)
     end
     if include("ponder").open(obs) then   -- what the last one left is still rolled for
+      memory.run.taken_at = obs.time
       if not memory.run.rolling then
         memory.run.rolling = true
         say(obs, "the last loot is still rolled for: out once it is won")
       end
       memory.waited = obs.tick
       set_phase(obs, "ready")
+      return combat.upkeep(obs)
+    end
+    if include("ponder").stay(obs, memory.run) then   -- a last look round, for the film's end
+      if not memory.run.staying then
+        memory.run.staying = true
+        say(obs, "the last one is down and his loot taken: we stay half a minute, then out")
+      end
+      memory.waited = obs.tick
+      set_phase(obs, "ready")
+      if obs.moving then memory.going = nil wb.stop() end
       return combat.upkeep(obs)
     end
     set_phase(obs, "leave")
