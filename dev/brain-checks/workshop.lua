@@ -76,6 +76,38 @@ for t = 41, 160 do trades.step(look(t, { units = { me } }), 900) if not memory.t
 expect(table.concat(learnt, " ") == "2020 100", "the rank first, then what the purse bears, once each", table.concat(learnt, " "))
 expect(not memory.trades.job and said("2 lessons of Leatherworking for 60c") == 1, "and done", logs[#logs])
 
+-- Back to him (Muradin's cases): at the cap with the next rank too high or too dear, once that has changed.
+local function visits(what, spells, now, later)
+  memory, learnt = { trades = { want = {}, keep = {}, later = {} } }, {}
+  skills = { { id = 165, value = 75, max = 75 }, { id = 129, value = 1, max = 75 } }
+  trainer.spells = spells
+  local function go(from, o)
+    local n, was = 0, nil
+    o.units = { me }
+    for t = from, from + 20000 do
+      trades.step(look(t, o), 900)
+      local j = memory.trades.job and memory.trades.job.line == 165 and memory.trades.job or nil
+      if j and j ~= was then n = n + 1 end
+      was = j
+    end
+    return n
+  end
+  local a, b = go(20000, now), 0
+  if later.level then spells[1].state = "available" end
+  b = go(60000, later)
+  expect(a == 1 and b >= 1 and learnt[1] == 200, what, a .. " then " .. b .. ", " .. tostring(learnt[1]))
+end
+visits("the next rank asks for level 10: once now, again at 10", { { spell = 200, cost = 500, state = "unavailable", level = 10 } }, { level = 8 }, { level = 10 })
+visits("too dear: once now, again with the money", { { spell = 200, cost = 5000, state = "available" } }, { money = 1000 }, {})
+local asked, open = 0, false
+wb.trainer = function() asked = asked + 1 trainer.spells = asked == 1 and { { spell = 2020, cost = 10, state = "available" }, { spell = 100, cost = 50, state = "unavailable" } } or
+  { { spell = 2020, cost = 10, state = "known" }, { spell = 100, cost = 50, state = "available" } } end
+memory, learnt = {}, {} skills = { { id = 393, value = 1, max = 75 } }
+memory.trades = { want = {}, keep = {}, later = {}, job = { craft = "Leatherworking", lesson = "*", need = "learn", line = 165, entry = 3, at = { x = 0, y = 0, z = 0, map = 0 }, since = 90000 } }
+for t = 90001, 90100 do trades.step(look(t, { units = { me } }), 900) end
+expect(learnt[1] == 2020 and learnt[2] == 100, "what the rank opens is learnt in the same visit", table.concat(learnt, " "))
+wb.trainer = nil
+
 -- Making: a part first, then the piece; what teaches nothing is not made.
 memory, casts, logs, how = {}, {}, {}, "going"
 skills = { { id = 197, value = 1, max = 75 } }
@@ -146,6 +178,7 @@ expect(looted[1] == "g765", "and the pigment taken", looted[1])
 memory = { trades = { want = {}, keep = {}, later = {} }, workshop = { no = 5, places = "x" } }
 skills = { { id = 197, value = 1, max = 75 } }
 trades.step(look(8000), 900)
+memory.trades.taught = { ["197"] = 1 }
 memory.trades.job = { craft = "Skinning", entry = 1, at = { x = 0, y = 0, map = 0 }, since = 7990 }
 trades.step(look(8040), 900)
 expect(type(memory.workshop.no) == "table" and type(memory.workshop.places) == "table", "old shapes filled in", "")

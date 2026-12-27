@@ -295,9 +295,11 @@ local function lessons(obs, t, job, unit)
   local list = wb.trainer_spells()
   if not list or list.npc ~= unit.guid or obs.tick - job.asked < 8 then return true end
   job.took = job.took or {}
-  local best, rank
+  local best, rank, dear, level
   for _, s in ipairs(list.spells) do
     local key = tostring(s.spell)
+    if s.state == "available" and not job.took[key] and s.cost > budget(obs) and (not dear or s.cost < dear) then dear = s.cost end
+    if s.state == "unavailable" and (s.level or 0) > obs.level and (not level or s.level < level) then level = s.level end
     if s.state == "available" and not job.took[key] and s.cost <= budget(obs) then
       local f = wb.spell(s.spell)
       local step = false
@@ -309,15 +311,23 @@ local function lessons(obs, t, job, unit)
     job.took[tostring(best.spell)], job.n, job.paid = true, (job.n or 0) + 1, (job.paid or 0) + best.cost
     wb.log(string.format("learning %s for %d", best.name or best.spell, best.cost))
     wb.learn(best.spell)
-    job.asked, job.asks = obs.tick - 56, 0                  -- one lesson may open the next: the list anew
+    job.asked, job.asks = nil, 0                            -- one lesson may open the next: the list anew
     return true
   end
   wb.log(string.format("trade: %d lessons of %s for %dc", job.n or 0, job.craft, job.paid or 0))
   if has_line(job.line) then workshop.signed(obs, job.line) end
   t.taught = type(t.taught) == "table" and t.taught or {}
-  t.taught[tostring(job.line)] = (workshop.skills()[job.line] or {}).value or 0
+  -- What would bring us back: more skill, the level the next lesson asks for, the money for the cheapest too dear.
+  t.taught[tostring(job.line)] = { value = (workshop.skills()[job.line] or {}).value or 0, level = level, dear = dear }
+  if #list.spells == 0 then t.later[job.entry] = obs.tick + 14400 end
   t.later[job.craft], t.job, t.quick = obs.tick + (job.n and 480 or 14400), nil, nil
   return true
+end
+
+local function due(obs, t, line)
+  local was = type(t.taught) == "table" and t.taught[tostring(line)]
+  if type(was) ~= "table" then return true end
+  return ((workshop.skills()[line] or {}).value or 0) > (was.value or 0) or was.level and obs.level >= was.level or was.dear and budget(obs) >= was.dear or false
 end
 
 local function learn(obs, t, job, unit)
@@ -425,9 +435,8 @@ function M.step(obs, reach)
   for _, craft in ipairs(list) do
     local able = craft.goods or known(craft.spell) or has_line(craft.line)
     local tooled = not craft.tool or carries(obs, craft.tool)
-    -- A craft that teaches us nothing more: back to a teacher, once we have learnt something since he had no more for us.
-    local more = able and tooled and craft.lesson == "*" and workshop.idle(craft.line) and
-                 ((workshop.skills()[craft.line] or {}).value or 0) > ((type(t.taught) == "table" and t.taught[tostring(craft.line)]) or -1)
+    -- A craft that teaches us nothing more: back to a teacher, once he has something for us.
+    local more = able and tooled and craft.lesson == "*" and workshop.idle(craft.line) and due(obs, t, craft.line)
     if craft.tool then
       t.want[craft.line] = able and tooled or nil
       if able or craft ~= MINING then t.keep[craft.tool] = true end
