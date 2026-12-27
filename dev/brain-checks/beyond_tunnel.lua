@@ -57,4 +57,13 @@ fresh()
 memory.travel.too_hot = { map = 0, x = khar.x, y = khar.y, at = 2000 }
 life.not_reached(obs(2001, 5, true), khar)
 expect(goes(obs(9000)), "refused without a crossing: ten minutes, as before", said[1])
+-- A place gone to for its quests has no levels (quest_places.lua): judged the same, and no error (26 Dec: four stood on one).
+local lok = { name = "Mountaineer Kadrell", map = 0, x = -5605, y = -480, z = 397, n = 3, ends = 0 }
+local function to_lok() memory = { life = { hubs = {} }, travel = { tunnel = { into = "south", x = lok.x, y = lok.y, at = 1, air = false } } } said, asked = {}, 0 end
+high = 9 to_lok()
+local fine, off = pcall(life.hot_beyond, obs(100), side, lok)
+expect(fine and off == true and #said == 1, "a quest place beyond, ground of 9 before it, at 5: no error, off, and said", off)
+expect(life.hot_beyond(obs(3000), side, lok) == true and asked == 1, "chosen again at this level: off at once, not asked again", asked)
+high = 6 to_lok()
+expect(life.hot_beyond(obs(100), side, lok) == false and #said == 0, "fair ground before it: gone to")
 if bad > 0 then error(bad .. " wrong") end
