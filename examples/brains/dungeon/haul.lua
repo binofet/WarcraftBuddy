@@ -61,6 +61,42 @@ function M.stay(obs, phase)
   return phase == "pull" and type(h) == "table" and type(h.at) == "number" and obs.tick >= h.at and obs.tick - h.at < 24
 end
 
+-- Where the healer waits for a pull: `spot`, where we fight, as long as it
+-- reaches the tank from there. Else no farther back than it still reaches and
+-- sees him, and on as he comes. (Sevdan's five, Stratholme, 2026-12-27
+-- 07:12:42 to 07:12:52: the fight laid 52 yards back, the healer gone ahead to
+-- it, 60 yards from the tank and round a corner when seven were on him; it
+-- turned back, had no sight of him at 31 yards, and he was dead 6.6 s after
+-- the first blow without a heal begun. Of 1,568 pulls of our thirteen fives in
+-- the logs to that day the tank died within 20 s in 2 of the 40 fought 45
+-- yards back and more, in 2 of the others.)
+function M.wait_at(obs, phase, lead, spot)
+  if phase ~= "pull" or type(spot) ~= "table" or type(spot.x) ~= "number" or type(lead) ~= "table" or lead.dead or type(lead.guid) ~= "string" or
+     type(lead.x) ~= "number" or type(lead.y) ~= "number" or type(lead.distance) ~= "number" then memory.haul_wait = nil return spot end
+  local w = memory.haul_wait
+  if type(w) ~= "table" or type(w.at) ~= "number" or obs.tick < w.at or obs.tick - w.at > 8 or w.sx ~= spot.x or w.sy ~= spot.y then w = { sx = spot.x, sy = spot.y } end
+  w.at, memory.haul_wait = obs.tick, w
+  local function reach(p)
+    return (p.x - lead.x) ^ 2 + (p.y - lead.y) ^ 2 <= REACH * REACH and
+           not (wb.sight and lead.z and p.z and wb.sight(p.x, p.y, p.z, lead.x, lead.y, lead.z) == false)
+  end
+  if reach(spot) then w.saw = nil return spot end
+  if lead.distance <= REACH and not (wb.sight and wb.sight(lead.guid) == false) then
+    -- Lost once from a step farther on: from here till he is nearer than then.
+    if w.lost and w.saw and lead.distance > w.lost - 4 then
+      if obs.moving then wb.stop() end
+      return { x = obs.x, y = obs.y, z = obs.z }
+    end
+    w.lost, w.saw = nil, { x = obs.x, y = obs.y, z = obs.z }
+    if lead.distance <= REACH - 4 then return spot end   -- a step of ours, four yards of room
+    if obs.moving then wb.stop() end
+    return w.saw
+  end
+  if type(w.saw) ~= "table" or not reach(w.saw) then return spot end   -- never seen from anywhere behind us: as before
+  w.lost = w.lost or math.sqrt((w.saw.x - lead.x) ^ 2 + (w.saw.y - lead.y) ^ 2)
+  return w.saw
+end
+
 -- For the tank: under four tenths with something on him, what he keeps for the
 -- worst, one at a time, five seconds between. It costs no step.
 function M.keep_alive(obs, foes, press, known, say)
