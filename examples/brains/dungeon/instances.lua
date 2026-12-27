@@ -796,6 +796,25 @@ M.instances.ubog = {
   },
 }
 
+-- Mana-Tombs (map 557), in the ring of Auchindoun, Terokkar Forest: in by area
+-- trigger 4405, out by 4401. The first door of Outland our parties can walk to:
+-- by the walking map 4,900 yards from Thrallmar, 4,050 from Honor Hold, with a
+-- town of each side on the way (Stonebreaker Hold, Allerian Stronghold). One way
+-- through: 165 yards to Pandemonius, 335 on to Tavarok, 440 up to the Prince,
+-- 930 back out. Places by the published spawns; not yet run by one of ours, so
+-- nothing is said here of what its bosses do.
+M.instances.tombs = {
+  levels = { 65, 66 },   -- its creatures are 64 to 66: after the Underbog, which begins at 64
+  name = "Mana-Tombs", map = 557,
+  outside = { map = 530, door = { x = -3068.1, y = 4942.8, z = -101.0 }, meet = { x = -3104.2, y = 4945.5, z = -101.5 }, unchecked = true },
+  exit = { x = 13.0, y = 1.3, z = -0.9 },
+  stops = {
+    { boss = 18341, name = "Pandemonius", x = -68.0, y = -118.9, z = -1.2 },
+    { boss = 18343, name = "Tavarok", x = -321.7, y = -222.2, z = -0.8 },
+    { boss = 18344, name = "Nexus-Prince Shaffar", x = -184.4, y = 9.3, z = 16.8 },
+  },
+}
+
 -- The first member leads and tanks. `escort`: the others run dungeon/escort.lua
 -- and say nothing over the bus; their party frames stand in for it. `once`:
 -- one run and stop at the end, no reset (a player's own saved instance).
