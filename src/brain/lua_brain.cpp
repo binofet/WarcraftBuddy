@@ -2984,6 +2984,8 @@ class LuaBrain final : public Brain {
       set(L, "armor", static_cast<double>(info->armor));
       set(L, "dps", static_cast<double>(info->dps()));
       if (info->use_spell) set(L, "use_spell", static_cast<double>(info->use_spell));
+      if (info->teaches) set(L, "teaches", static_cast<double>(info->teaches));  // Learned from a recipe, a mount...
+      if (info->bag_slots) set(L, "slots", static_cast<double>(info->bag_slots));  // How many a bag has.
       set(L, "classes", static_cast<double>(info->classes));   // Bit (class - 1): who may use it.
       lua_newtable(L);   // stats[type] = how much (4 strength, 5 intellect, 45 spell power...).
       for (const auto& [type, value] : info->stats) lua_pushnumber(L, value), lua_rawseti(L, -2, static_cast<int>(type));

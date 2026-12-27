@@ -1814,20 +1814,23 @@ static void test_items_and_quests() {
   Names& names = Names::get();
   auto item_packet = [](uint32_t entry, const char* name, uint32_t sell, uint32_t inventory_type,
                         float low, float high, uint32_t delay, uint32_t spell,
-                        uint32_t trigger = 0, uint32_t classes = 0xffffffff) {
+                        uint32_t trigger = 0, uint32_t classes = 0xffffffff, uint32_t slots = 0,
+                        uint32_t learned = 0) {
     Writer w;
     w.u32(entry).u32(2).u32(8).u32(0xffffffff).cstr(name).u8(0).u8(0).u8(0).u32(1).u32(1);
     w.u32(0).u32(0).u32(sell * 5).u32(sell).u32(inventory_type).u32(classes).u32(0xffffffff);
     w.u32(2).u32(1);                    // Item level, required level.
     for (int i = 0; i < 7; ++i) w.u32(0);
-    w.u32(0).u32(1).u32(0);             // Carry limit, stack size, bag slots.
+    w.u32(0).u32(1).u32(slots);         // Carry limit, stack size, bag slots.
     w.u32(1).u32(4).u32(1);             // One stat.
     w.u32(0).u32(0);
     w.f32(low).f32(high).u32(0).f32(0).f32(0).u32(0);
     w.u32(7);                           // Armor.
     for (int i = 0; i < 6; ++i) w.u32(0);
     w.u32(delay).u32(0).f32(0);
-    for (int i = 0; i < 5; ++i) w.u32(i == 1 ? spell : 0).u32(i == 1 ? trigger : 0).u32(0).u32(0).u32(0).u32(0);
+    for (int i = 0; i < 5; ++i)
+      w.u32(i == 1 ? spell : i == 2 ? learned : 0).u32(i == 1 ? trigger : i == 2 && learned ? 6 : 0)
+          .u32(0).u32(0).u32(0).u32(0);
     w.u32(0).cstr("");
     return w;
   };
@@ -1842,6 +1845,11 @@ static void test_items_and_quests() {
   const ItemName* pants = names.item(16915);
   CHECK(pants && pants->complete && pants->classes == 128 && pants->stats.size() == 1 && pants->stats[0].first == 4 &&
         pants->stats[0].second == 1 && pants->worn_spells == std::vector<uint32_t>{14798} && !pants->use_spell);
+  // A recipe: using it casts the general spell, and another names what is learned. A bag: its size.
+  CHECK(names.apply_item(item_packet(2406, "Pattern: Fine Leather Boots", 9, 0, 0, 0, 0, 483, 0, 0xffffffff, 0, 2158)) &&
+        names.item(2406)->use_spell == 483 && names.item(2406)->teaches == 2158 && !names.item(2406)->bag_slots);
+  CHECK(names.apply_item(item_packet(4496, "Small Brown Pouch", 9, 18, 0, 0, 0, 0, 0, 0xffffffff, 6)) &&
+        names.item(4496)->bag_slots == 6 && !names.item(4496)->teaches);
   Writer short_item;
   short_item.u32(4865).u32(15).u32(0).u32(0xffffffff).cstr("Ruined Pelt").u8(0).u8(0).u8(0).u32(1).u32(0).u32(0);
   CHECK(names.apply_item(short_item) && names.item(4865)->name == "Ruined Pelt" && !names.item(4865)->complete &&
@@ -2295,7 +2303,8 @@ static void test_items_and_quests() {
       assert(quest.objectives[1].have == 3 and not quest.objectives[1].done and obs.free_slots == 20)
       assert(obs.errands[1].kind == "spirit_healer" and obs.errands[1].stage == "done" and not obs.ghost)
       assert(obs.corpse == nil and wb.trainer_spells().spells[1].state == "known")
-      assert(wb.item(49778).dps == 2 and wb.quest(33).level == 2 and wb.vendor_items().items[2].price == 10)
+      assert(wb.item(49778).dps == 2 and not wb.item(49778).teaches and not wb.item(49778).slots and
+             wb.item(2406).teaches == 2158 and wb.item(4496).slots == 6 and wb.quest(33).level == 2 and wb.vendor_items().items[2].price == 10)
       assert(wb.dialog().quests[1].on_offer and wb.dialog().quests[1].id == 783)
       assert(obs.objects[1].marked and obs.objects[1].name == "Milly's Harvest" and #obs.objects == 2)
       for _, item in ipairs(obs.items) do
