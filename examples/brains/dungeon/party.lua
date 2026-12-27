@@ -4455,7 +4455,7 @@ function lead_fight(obs, foes)
   if not obs.rooted then memory.held_said = nil end
   r.most = math.max(r.most or 0, #foes)
   include("los").watch(obs, foes, memory.sleeper, say)
-  if obs.map == here.map then include("came_with").fight(obs, foes, here.stops, say) end
+  if obs.map == here.map then include("came_with").fight(obs, foes, here.stops, say) include("lever").fight(foes, here.stops[memory.stop]) end
   if not memory.fighting then
     sap_spoiled(obs, foes)
     memory.opened_on = type(memory.opening) == "table" and type(memory.opening.guid) == "string" and memory.opening.guid or nil
@@ -6266,6 +6266,11 @@ local function clear(obs, foes, goal)
     local first = include("came_with").next(obs, stop.boss, say)
     if first == "wait" then memory.waited = obs.tick return end
     if first then set_phase(obs, "walk") return go(obs, first, "to one who came with the boss") end
+  end
+  if not goal and stop and stop.click and obs.map == here.map then
+    local first = include("lever").left(obs, stop, say)
+    if first == "wait" then memory.waited = obs.tick return end
+    if first then set_phase(obs, "walk") return go(obs, first, "to one the lever called") end
   end
   if not goal and stop and doors(obs) then return end
   -- A boss of an earlier stop, not found at its places, seen alive as we
