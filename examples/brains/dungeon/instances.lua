@@ -378,6 +378,31 @@ M.instances.ulda = {
   },
 }
 
+-- Zul'Farrak (map 209), in the north-west of Tanaris: a first look, once Uldaman's
+-- top is reached. Entrance and exit from areatrigger 922 and 924 of the published
+-- data, bosses from their spawns; each leg asked of the map and found whole. The creatures inside are 43 to 45, these four
+-- bosses 46: from 42, four below the bosses, as Uldaman's row is to Archaedas.
+-- Zum'rah stands there a friend (faction 35) and turns on those who come near; that
+-- the party's walk to his stop is near enough is not seen yet.
+-- Not written: the stair of the pyramid (the five cages, 141070 to 141074, want a
+-- key, item 8444; then the trolls come in waves, Nekrum and Sezz'ziz last, and Bly's
+-- people), Chief Ukorz behind the End Door (146084, blown open by the
+-- goblin freed there), and Gahz'rilla, who comes to the gong (141832) for one who
+-- carries the mallet. Not walked by a party yet.
+M.instances.zf = {
+  without = { alliance = "the pyramid's captives, Nekrum and Sezz'ziz, Ukorz and Gahz'rilla", horde = "the pyramid's captives, Nekrum and Sezz'ziz, Ukorz and Gahz'rilla" },   -- not written (next.lua)
+  levels = { 42, 51 },
+  name = "Zul'Farrak", map = 209,
+  outside = { map = 1, door = { x = -6773.5, y = -2889.8, z = 15.1 }, meet = { x = -6796.5, y = -2890.8, z = 8.9 }, unchecked = true },
+  exit = { x = 1190.4, y = 840.6, z = 13.4 },
+  stops = {
+    { boss = 7272, name = "Theka the Martyr", x = 1778.0, y = 859.7, z = 8.9 },
+    { boss = 8127, name = "Antu'sul", x = 1815.9, y = 670.4, z = 15.0 },
+    { boss = 7271, name = "Witch Doctor Zum'rah", x = 1912.2, y = 1016.1, z = 11.6 },
+    { boss = 7795, name = "Hydromancer Velratha", x = 1698.2, y = 1210.7, z = 9.4 },
+  },
+}
+
 -- The Stockade (about 22-30), for the Alliance party once the Deadmines was
 -- below it (level 25, 2026-12-23). Door, exit and arrival points from
 -- areatrigger_teleport 101/503 and AreaTrigger.dbc; bosses from their spawns.
