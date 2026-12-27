@@ -57,6 +57,10 @@ end
 -- it came with four more, then five from behind them, all five dead.) One that
 -- has stood still longer than the game's global cooldown, a second and a half,
 -- does not come: gone to as before.
+-- Moving is another place than at the last look, not the client's word for it.
+-- (The Deadmines, 2026-12-26 20:06 to 20:36: a Defias Taskmaster "moving" at
+-- every look and 59.8 yards off at each; the five waited for it half an hour,
+-- and a second five for another one from 20:20.)
 local COOLDOWN = 1.5
 function M.await(obs, foes, say)
   local a = memory.awaited
@@ -71,7 +75,11 @@ function M.await(obs, foes, say)
       if m.guid and string.lower(m.guid) == string.lower(u.target) and placed(m) and field.gap(m, u) < STRIKES then return nil end
     end
     local since = a.at[u.guid]
-    if u.moving or type(since) ~= "number" or since > obs.time then since = obs.time a.at[u.guid] = since end
+    if type(a.was) ~= "table" then a.was = {} end
+    local was = a.was[u.guid]
+    local moved = type(was) ~= "table" or was[1] ~= u.x or was[2] ~= u.y
+    a.was[u.guid] = { u.x, u.y }
+    if u.moving and moved or type(since) ~= "number" or since > obs.time then since = obs.time a.at[u.guid] = since end
     if obs.time - since > COOLDOWN then return nil end
     if field.to_spare(obs, others, u) <= 0 then wakes = wakes or u end
   end
