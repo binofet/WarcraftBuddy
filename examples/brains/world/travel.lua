@@ -1248,6 +1248,8 @@ local function afoot(obs)
   return false
 end
 
+M.afoot = afoot                -- for jump.lua: down and out before a teleport too
+
 local function grounded(obs, a, why)
   a.grounded, a.plan = obs.tick + GROUNDED, nil
   wb.log("flight: none for ten minutes: " .. why)
@@ -1918,10 +1920,11 @@ function M.to(obs, place, within)
   if not M.homing(obs) then
     local way = s_lift(place) and lifts().to(obs, place, within, walk)      -- a lift chosen for this goal: held to
     if way then return way end
-    local how = M.by_portal(obs, place) or to_tunnel(obs, place) or flight(obs, place) or round_west(obs, place) or lifts().to(obs, place, within, walk) or across(obs, place, within)
+    local how = include("jump").to(obs, place) or M.by_portal(obs, place) or to_tunnel(obs, place) or flight(obs, place) or round_west(obs, place) or lifts().to(obs, place, within, walk) or across(obs, place, within)
     if how then return how end
   end
   local how = walk(obs, place, within)
+  if how == "stuck" and not obs.dead and not obs.ghost and include("jump").back(obs, place) then return "going" end
   if how ~= "stuck" or obs.dead or obs.ghost or obs.in_combat or (place.map and place.map ~= obs.map) or
      M.distance(obs, place) <= FLY_OVER or no_foot(obs, place) then return how end
   -- No way on foot: then by air, if there is one, though it was not worth it before (plan).

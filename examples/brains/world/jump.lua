@@ -1,0 +1,125 @@
+-- A learned spell that carries us near the goal is a way like any other (teleports.lua: which, and where to, by the
+-- game's own data). Dunmir, 31, knew the druids' way to Moonglade and carried three finished quests for somebody who
+-- stands there, 13,000 yd off on foot; nothing of ours ever cast it (26 Dec).
+--   serves(obs, place)    -> the spell, when one we can cast now brings us nearer; nil
+--   to(obs, place)        -> "going" while it is cast, nil when it is not the way (travel.to asks first)
+--   back(obs, place)      -> true when no way leads on from where it set us down, and the hearthstone has begun
+-- Within one map: whoever goes to another continent asks ride.lua.
+local M = {}
+local TELEPORTS = include("teleports")
+local HOME_SPELL = 8690
+local PACE = 7               -- yards a second: the game's running speed
+local REST = 2400            -- ticks without a spell that did not carry us: as Darnassus's portal in travel.lua
+
+local function store()
+  if type(memory.jump) ~= "table" then memory.jump = {} end
+  return memory.jump
+end
+local function flat(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
+
+-- What we know of them: read again when the spellbook has changed. Most know none, and that is the end of it.
+local mine, book
+local function known()
+  local n = wb.spell_count and wb.spell_count() or 0
+  if book ~= n then
+    mine, book = {}, n
+    for _, s in ipairs(n ~= 0 and wb.spellbook and wb.spellbook() or {}) do if TELEPORTS[s.id] then mine[#mine + 1] = s.id end end
+    table.sort(mine)
+  end
+  return mine
+end
+
+local function has(obs, entry)
+  for _, item in ipairs(wb.items and wb.items() or obs.items or {}) do if item.entry == entry then return true end end
+  return false
+end
+
+-- What was found for a goal, at this level.
+local function judged(obs)
+  local s = store()
+  if type(s.judged) ~= "table" or s.level ~= obs.level then s.judged, s.level = {}, obs.level end
+  return s.judged
+end
+local function key_of(place) return string.format("%.0f %.0f", place.x, place.y) end
+
+-- Whether we can walk on from where it sets us down: no ground over us on the way, asked once a level for a goal.
+local function walks_on(obs, id, t, place)
+  local travel, seen = include("travel"), judged(obs)
+  local key = id .. " " .. key_of(place)
+  if seen[key_of(place)] == false then return false end                -- been there, and no way on
+  if seen[key] ~= nil then return seen[key] end
+  if not (wb.path_from and wb.ground_levels and travel.hottest and place.z) then return true end
+  local way, why = wb.path_from(t.x, t.y, t.z, place.x, place.y, place.z)
+  if not way and type(why) == "string" and string.find(why, "planning", 1, true) then return nil end
+  local ok = way ~= nil and not way.partial and not travel.hottest({ map = t.map, x = t.x, y = t.y, level = obs.level, race = obs.race }, way.points, place)
+  seen[key] = ok
+  wb.log(string.format("%s for %.0f %.0f: %s", t.name, place.x, place.y, ok and "a way" or "no way on from there for our level"))
+  return ok
+end
+
+function M.serves(obs, place)
+  local list = known()
+  if #list == 0 or obs.in_combat or obs.dead or obs.ghost or place.map and place.map ~= obs.map then return nil end
+  local s, best, least = store(), nil, flat(obs.x, obs.y, place.x, place.y)
+  for _, id in ipairs(list) do
+    local t = TELEPORTS[id]
+    local rest = type(s.rest) == "table" and s.rest[id]
+    if t.map == obs.map and not (type(rest) == "number" and obs.tick < rest and rest - obs.tick <= REST) then
+      local facts = wb.spell and wb.spell(id)
+      local d = flat(t.x, t.y, place.x, place.y) + (facts and facts.cast_time or 0) * PACE
+      if d < least then best, least = id, d end
+    end
+  end
+  if not best then return nil end
+  local t = TELEPORTS[best]
+  -- And home again: only with the hearthstone ready and a home to go to. Moonglade's one road out is not for thirty.
+  if wb.cooldown(best) > 0 or wb.cooldown(HOME_SPELL) > 0 or not (wb.home and wb.home()) or not has(obs, 6948) then return nil end
+  if t.uses and not has(obs, t.uses) then return nil end
+  return walks_on(obs, best, t, place) and best or nil
+end
+
+function M.to(obs, place)
+  local s = store()
+  local c = type(s.cast) == "table" and s.cast or nil
+  if c then
+    if c.map ~= obs.map or obs.tick < c.at or obs.dead or obs.ghost then s.cast = nil return nil end
+    local t = TELEPORTS[c.spell]
+    if t and flat(obs.x, obs.y, t.x, t.y) < flat(obs.x, obs.y, c.x, c.y) then
+      s.cast, s.landed = nil, { map = t.map, x = t.x, y = t.y }
+      wb.log(t.name .. ": there")
+      include("travel").afresh()
+      return nil
+    end
+    if obs.casting_spell == c.spell then c.at = obs.tick return "going" end
+    if obs.tick - c.at < 8 and not obs.in_combat then return "going" end         -- pressed, or done and on the way
+    s.cast = nil
+    s.rest = type(s.rest) == "table" and s.rest or {}
+    s.rest[c.spell] = obs.tick + REST
+    wb.log((t and t.name or "a teleport") .. (obs.in_combat and ": struck while casting it" or ": it did not carry us") .. ", ten minutes without")
+    return nil
+  end
+  local id = M.serves(obs, place)
+  if not id then return nil end
+  if obs.moving then wb.stop() return "going" end
+  if include("travel").afoot(obs) then return "going" end
+  wb.log(string.format("%s: %.0f yd to go, %.0f from where it sets us down", TELEPORTS[id].name, flat(obs.x, obs.y, place.x, place.y),
+                       flat(TELEPORTS[id].x, TELEPORTS[id].y, place.x, place.y)))
+  wb.cast(id)
+  s.cast = { spell = id, at = obs.tick, map = obs.map, x = obs.x, y = obs.y }
+  return "going"
+end
+
+-- While we are nearer to where it set us down than to our home, a walk that finds no way is no reason to stand there.
+function M.back(obs, place)
+  local s = store()
+  local l = type(s.landed) == "table" and s.landed or nil
+  if not l then return false end
+  local map, x, y = wb.home and wb.home()
+  if l.map ~= obs.map or map == obs.map and x and flat(x, y, obs.x, obs.y) <= flat(l.x, l.y, obs.x, obs.y) then s.landed = nil return false end
+  if not include("travel").home(obs, "no way on from where the teleport set us down") then return false end
+  s.landed = nil
+  judged(obs)[key_of(place)] = false
+  return true
+end
+
+return M

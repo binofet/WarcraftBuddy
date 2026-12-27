@@ -1809,8 +1809,18 @@ local function flown(obs, x, y)
   return f.yes
 end
 
+-- Whether a spell of ours carries us near a place (jump.lua). With its taker's height, or the way on from there is not judged.
+local function carried(obs, id, x, y, z)
+  if not z then
+    local spot = ender_spot(obs, { id }, x, y)
+    z = spot and spot.z
+  end
+  return include("jump").serves(obs, { map = obs.map, x = x, y = y, z = z }) ~= nil
+end
+
 local function way_passes(obs, goal)
   local tv = include("travel")
+  if include("jump").serves(obs, goal) then return true end
   -- Flown, not walked: the ground between is not ours to judge; the walk to
   -- the flight master is judged by travel.lua as any other.
   if flown(obs, goal.x, goal.y) then return true end
@@ -2069,7 +2079,7 @@ local function round(obs, go)
             -- Up to 8,000 when it is flown: Westfall to Ironforge is 5,700, and
             -- 279 newcomers held a hand-in there (Muradin, 25 Dec).
             local key = (not farthest or d < farthest) and open(quest, map, x, y, z)
-            if key and (d <= 4500 or d <= 8000 and flown(obs, x, y)) then
+            if key and (d <= 4500 or d <= 8000 and flown(obs, x, y) or carried(obs, quest.id, x, y, z)) then
               farthest = d
               far = { map = map, x = x, y = y, z = z, key = key,
                       quest = quest.id, complete = true }
