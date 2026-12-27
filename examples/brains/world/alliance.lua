@@ -93,8 +93,15 @@ local function pays_here(obs)
   if type(g) == "table" and g.complete == true and type(g.x) == "number" and type(g.y) == "number" and travel.island(g) then
     for _, held in ipairs(obs.quests or {}) do if held.id == g.quest and held.complete and not held.failed then return true end end
   end
-  return type(t) == "table" and type(t.x) == "number" and type(t.y) == "number" and type(t.at) == "number" and
-         obs.tick >= t.at and obs.tick - t.at < 14400 and travel.island(t)
+  -- `long`: how many ticks its own file lets the trip last.
+  local function here(trip, long)
+    return type(trip) == "table" and type(trip.x) == "number" and type(trip.y) == "number" and type(trip.at) == "number" and
+           obs.tick >= trip.at and obs.tick - trip.at < long and travel.island(trip)
+  end
+  -- A class trip (class_trip.lua) likewise: six druids flew in for their teacher in Darnassus 102 times by 27 Dec,
+  -- and were shipped off the second they were set down.
+  local class_trip = type(memory.class_trip) == "table" and memory.class_trip.trip
+  return here(t, 14400) or here(class_trip, 9600)
 end
 
 function decide(obs)

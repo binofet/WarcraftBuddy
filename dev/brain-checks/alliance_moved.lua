@@ -65,4 +65,16 @@ expect(nears(goal(8694, true), {}) == 5, "handed in: off by the boat", sails)
 expect(nears(goal(6400, true), paid) == 5, "its taker on the mainland: off by the boat", sails)
 expect(nears(goal(8694, false), { { id = 6344 } }) == 5, "one still to be done on the island: off by the boat, as before", sails)
 expect(pcall(nears, "x", paid) and sails == 5, "a goal of another shape: no fault", sails)
+-- A class trip that ends on the island, as a hand-in trip.
+local function class(trip)
+  nears(nil, {})                                       -- (all else as there)
+  sails, memory.quest, memory.travel.sail, memory.class_trip = 0, nil, nil, { trip = trip }
+  for t = 56, 60 do decide({ tick = t, map = 1, x = 9800, y = 900, z = 5, level = 25, units = {}, errands = {}, auras = {}, quests = {} }) end
+  memory.class_trip = nil
+  return sails
+end
+expect(class({ map = 1, x = 10179, y = 2564, z = 1, deaths = 0, at = 40 }) == 0, "a druid on its class trip to Darnassus: not shipped off", sails)
+expect(class({ map = 1, x = 6400, y = 500, z = 1, deaths = 0, at = 40 }) == 5, "a class trip to the mainland: off by the boat", sails)
+expect(class({ map = 1, x = 10179, y = 2564, z = 1, deaths = 0, at = -9600 }) == 5, "one older than a class trip lasts: off by the boat", sails)
+expect(class(nil) == 5 and class("x") == 5, "none, or of another shape: off by the boat", sails)
 if bad > 0 then error(bad .. " wrong") end
