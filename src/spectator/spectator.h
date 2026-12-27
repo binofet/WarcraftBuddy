@@ -25,8 +25,9 @@
 // consumer's queue was full): subscribe again for a fresh snapshot.
 //
 // The server tells a flight's path once, at take-off. Who joins in the air finds it in the snapshot, with the time
-// that has passed on it. It is never said again in the live batches: those go to everybody, and one consumer that
-// takes a fresh snapshot every two seconds had every picture of a flight begin anew as often (27 Dec 2026).
+// that has passed on it. It is never said again in the live batches: those go to everybody, and the game client sets
+// out slowly on each path it is told. With one consumer taking a fresh snapshot every two seconds a flyer fell 35 s
+// behind on a flight of 230 s (27 Dec 2026).
 //
 // Payloads:
 //   snapshot_begin  u32 entity_count
