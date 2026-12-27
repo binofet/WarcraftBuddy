@@ -5035,7 +5035,7 @@ end
 -- `on` an object until what it `opens` is open. Returns false when it is done,
 -- or has failed five times.
 local function chore(obs, stop)
-  if stop.click then return include("lever").pull(obs, stop, { say = say, unready = unready, consume = camp.consume, may_use = camp.may_use, passes = include("rounds").passes, fires = include("lever").fires(here.stops) }) end
+  if stop.click then return include("lever").pull(obs, stop, { say = say, unready = unready, consume = camp.consume, may_use = camp.may_use, held = camp.holdings, passes = include("rounds").passes, fires = include("lever").fires(here.stops) }) end
   local held, object, opened
   for _, item in ipairs(camp.holdings(obs)) do if item.entry == (stop.take or stop.use) then held = item end end
   for _, o in ipairs(obs.objects) do
@@ -6348,6 +6348,35 @@ local function clear(obs, foes, goal)
     if include("lure").step(obs, here, memory.stop, lure_use) then return end
     memory.stop, memory.chore = memory.stop + 1, nil
     return
+  end
+  if not goal and here.pieces and obs.map == here.map then
+    local held = {}
+    for _, item in ipairs(camp.holdings(obs)) do held[item.entry] = item end
+    if include("pieces").make(obs, here, held, say) then return end
+    if stop.unless and held[stop.unless] then   -- what it is for is in our bags already
+      say(obs, "not needed: " .. stop.name)
+      memory.stop, memory.chore = memory.stop + 1, nil
+      return
+    end
+    -- A piece may still lie in the body behind us or on the table.
+    if stop.with and not held[stop.with] and near(obs, stop, 20) and
+       (include("boss_body").open(obs, memory.now) or include("ponder").open(obs) or type(memory.rolls) == "table" and #memory.rolls > 0) then
+      memory.waited = obs.tick
+      set_phase(obs, "ready")
+      if camp.loot(obs) then return end
+      return combat.upkeep(obs)
+    end
+    -- Full bags take nothing out of a chest: something that may go, goes (room.lua).
+    if stop.take and obs.free_slots == 0 and not held[stop.take] and near(obs, stop, 20) and rawget(wb, "destroy") then
+      local out = include("room").old(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, math.huge)
+      if out then
+        if obs.tick % 4 == 0 then
+          say(obs, string.format("%d %s thrown away for %s", out.count or 1, out.name or tostring(out.entry), stop.name))
+          wb.destroy(out.guid)
+        end
+        return
+      end
+    end
   end
   if not goal and (stop.take or stop.use or stop.click) and near(obs, stop, 20) then
     if chore(obs, stop) then return end
@@ -8510,6 +8539,7 @@ end
 
 function decide(obs)
   if not party then return end
+  include("pieces").sides(obs, here)
   swim_end(obs)
   hello(obs)
   -- A hunter of ours with no way to a pet (Tame Beast and the rest come from
@@ -8584,6 +8614,7 @@ function decide(obs)
   else
     include("room").five(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, pass)
   end
+  if not party.raid then include("pieces").rolls(here, leading, wb.log) end
   if combat.rolls then combat.rolls(obs) end
   -- A sale by hand of ours first: camp.hand takes any trade the other side
   -- accepts, and this one pays only for what was ordered (supply.hand).

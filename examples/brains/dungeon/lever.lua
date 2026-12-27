@@ -135,7 +135,10 @@ function M.pull(obs, stop, use)
   t.tries, t.at, t.first = t.tries + 1, obs.tick, t.first or obs.tick
   if stop.brings then t.rested, t.begun = nil, obs.tick end   -- rested again before the next
   use.say(obs, "pressing " .. stop.name)
-  wb.use_object(lever.guid)
+  -- One that wants a thing used on it (`with`, its key): by that thing, as a player's click does.
+  local key
+  if stop.with then for _, item in ipairs(use.held and use.held(obs) or {}) do if item.entry == stop.with then key = item end end end
+  if key then wb.use_item(key.guid, lever.guid) else wb.use_object(lever.guid) end
   return true
 end
 

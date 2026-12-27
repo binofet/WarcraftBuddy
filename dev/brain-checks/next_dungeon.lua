@@ -8,7 +8,7 @@ function include(n)
 end
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local none = function() end
-local said, kept = {}, nil
+local said, kept, WITHOUT = {}, nil, nil   -- WITHOUT: whom the row leaves out, for the scenes below
 local function has(t) for _, s in ipairs(said) do if string.find(s, t, 1, true) then return s end end end
 -- The end of a run outside, all five out: `key` the instance, `level` ours.
 local function finish(who, key, level, race, opt)
@@ -22,6 +22,7 @@ local function finish(who, key, level, race, opt)
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
   on_input("instance " .. key)
   local inst = include("instances").instances[key]
+  inst.without = WITHOUT
   local down = {}
   for _, s in ipairs(inst.stops) do if s.boss and not s.rare and s.boss ~= opt.missing then down[s.boss] = true end end
   memory.shop, memory.woke, memory.inside, memory.phase, memory.stop = false, "used", true, "leave", #inst.stops + 1
@@ -63,11 +64,17 @@ expect(finish(DGA, "smcath", 36, HUMAN, { kept = { cleared = { smarm = true } } 
 expect(finish(DGH, "smcath", 36, ORC, { kept = { cleared = { smarm = true } } }) == "ulda", "and the Horde the same", memory.instance)
 expect(finish(DGH, "smcath", 37, ORC, { kept = { cleared = { smarm = true } } }) == "rfd", "at 37: Razorfen Downs before it", memory.instance)
 expect(finish(DGA, "smarm", 35, HUMAN) == "smarm", "the Armory clean at 35: again there, not Razorfen Downs (dga, 2026-12-26 02:56:22)", memory.instance)
+expect(finish(DGA, "ulda", 37, HUMAN, { kept = { cleared = { smarm = true, smcath = true } } }) == "rfd" and has("Uldaman is cleared, nobody dead: next") and
+       kept.cleared.ulda == true, "Uldaman with all of them: written as whole, without the three who are the Alliance's own", tostring(kept and kept.cleared and kept.cleared.ulda) .. " " .. table.concat(said, " | "))
+expect(finish(DGH, "ulda", 37, ORC, { kept = { cleared = { smarm = true, smcath = true } }, missing = 6907 }) == "ulda" and kept.cleared.ulda == nil, "the Horde and one of the three alive: again there", tostring(memory.instance))
+expect(finish(DGH, "smcath", 36, ORC, { kept = { cleared = { smarm = true, ulda = "Ironaya and Baelog's three" } } }) == "ulda", "cleared but for Ironaya, before the row had her: back there", tostring(memory.instance))
 -- A row that leaves a boss out is no full clear: written down as such, the
 -- party goes on, and comes back once the row has them all.
+WITHOUT = { alliance = "Ironaya", horde = "Ironaya and Baelog's three" }
 expect(finish(DGA, "ulda", 37, HUMAN, { kept = { cleared = { smarm = true, smcath = true } } }) == "rfd" and has("Uldaman is cleared but for Ironaya, nobody dead: next") and
        kept.cleared.ulda == "Ironaya", "Uldaman without Ironaya: said and written so, and on", tostring(kept and kept.cleared and kept.cleared.ulda))
 expect(finish(DGH, "ulda", 37, ORC, { kept = { cleared = { smarm = true, smcath = true } } }) == "rfd" and kept.cleared.ulda == "Ironaya and Baelog's three", "the Horde: and Baelog's three", kept and tostring(kept.cleared.ulda))
+WITHOUT = nil
 do
   local rows, was = { u = { without = { alliance = "X" } } }, kept
   kept = { cleared = { u = "X" } }
