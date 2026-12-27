@@ -236,6 +236,14 @@ ground.start({ map = WAY.map, x = 400, y = 0, z = 0, into = 389, back = { x = 39
 for _ = 1, 60 do tick() end
 W.map = 530
 expect(run(400) and not ground.last().done and off() == 0, "on some other map: given up, and dressed", ground.last() and ground.last().why)
+-- Standing between a door and the place to go back to, "there" at both. (The
+-- Stockade, 2026-12-27 08:15: three of Ragdan's five, 2.9 yards from the door.)
+start({ x = 397.1, from = 900, to = 901, door = 1 })
+ground.start({ map = WAY.map, x = 400, y = 0, z = 0, into = 389, back = { x = 396.2, y = 0, z = 0 } })
+expect(run(200) and W.map == 389, "2.9 yards before a door, 0.9 from the way back: the last steps are walked", W.x)
+start({ x = 397.1, from = 900, to = 901, door = 3 })
+ground.start({ map = WAY.map, x = 400, y = 0, z = 0, into = 389, back = { x = 396.2, y = 0, z = 0 } })
+expect(run(400) and W.map == 389 and said("it has not taken us"), "and a door that takes only the third crossing: eight yards back and at it again, said", W.x)
 -- Guards all about, who notice us anywhere in reach: up at the far end all the
 -- same. (Guxdan, 2026-12-26 20:11:29: up at the body, dead 5 yards on.) `seen`
 -- is where each level-75 guard stands from the body.
