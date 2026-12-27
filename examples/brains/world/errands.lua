@@ -928,10 +928,12 @@ end
 -- When to see the trainer: when the level of the next lesson on the last
 -- list is reached and it can be paid, or a lesson then too dear now can be.
 -- Before the first visit, as soon as there is money for a cheap one.
--- Money kept back from lessons, for the next repair: the largest of our own last eight bills; level^2 before the first.
+-- Money kept back from lessons, for the next repair: the largest of our own last eight bills, and never under level^2.
 -- (Zulgor, 41, came home from its lessons with 5,176 c, 1,681 of them kept back; its bills that night were 2,093 to 4,444.
 -- Of the residents' 1,615 bills to 27 Dec level^2 covers 60 in 100. The largest of the last one, four and eight covers the
--- next in 51, 76 and 84.)
+-- next in 51, 76 and 84. A small bill says little of the next: Targor, 42, paid 14 c and went to its lessons, came home with
+-- 331, and paid 647 next. With level^2 as the least, 77 of 100 bills are covered while fewer than eight are known, not 72,
+-- and 85 later, not 84: 2,044 bills of 179 residents, 27 Dec.)
 local BILLS = 8
 local function habits()                    -- what we paid and what we press: m.bills, m.pressed, kept (k.errands.habits)
   local m = state()
@@ -949,9 +951,9 @@ local function habits()                    -- what we paid and what we press: m.
   return m
 end
 local function floor_money(obs)
-  local most = 0
+  local most = obs.level * obs.level
   for _, paid in ipairs(habits().bills) do if type(paid) == "number" and paid > most then most = paid end end
-  return most > 0 and most or obs.level * obs.level
+  return most
 end
 -- Each press of a spell on our class's list, by name: what we fight with. Once a press, by its id; ids begin anew with a client.
 function count_presses(obs)
@@ -1342,8 +1344,13 @@ local ROLE_LEVEL = { ["Defensive Stance"] = 10, ["Taunt"] = 10, ["Berserker Stan
                      ["Resurrection"] = 10, ["Ancestral Spirit"] = 12, ["Revive"] = 12, ["Plate Mail"] = 40, ["Mail"] = 40 }
 -- The cheapest role lesson we lack and may learn at our level: its name and
 -- what the purse must hold for it (its price, and the floor kept back).
-lacking = function(obs, m, paid_for)        -- paid_for: a table to be filled with every one the purse covers
+-- For a trip over the sea (far) the raise is no reason of its own, but its price is asked for with the others', as it is
+-- bought first: it is pressed only in a five or a raid, and twice on 27 Dec it was all that was brought home, for 760 c:
+-- Rakgor (51) with 4,709 c, 23 min, and Gorgor (47) with 14,021 c, 16 min, both to go again for Mail.
+local RAISE = { ["Resurrection"] = true, ["Ancestral Spirit"] = true, ["Revive"] = true }
+lacking = function(obs, m, paid_for, far)        -- paid_for: a table to be filled with every one the purse covers
   local best, need
+  local wanted, raise = {}, 0
   for name in pairs(ROLE[obs.class] or {}) do
     local at = ROLE_LEVEL[name] or 1
     local untaught = type(m.untaught) == "table" and m.untaught[name]
@@ -1351,10 +1358,14 @@ lacking = function(obs, m, paid_for)        -- paid_for: a table to be filled wi
        not skilled(name) then                      -- (an armor is passive in the book: water.known passes it over)
       local paid = type(m.prices) == "table" and type(m.prices[name]) == "number" and m.prices[name] or FIRST_PRICE[name] or
                    (name == "Mail" or name == "Plate Mail") and ARMOR_PRICE[obs.class] or at * at * 10
-      local n = paid + (SHARED[name] and 0 or floor_money(obs))
-      if paid_for and obs.money >= n then paid_for[name] = true end
-      if not need or n < need then best, need = name, n end
+      if far and RAISE[name] then raise = raise + paid
+      else wanted[name] = paid + (SHARED[name] and 0 or floor_money(obs)) end
     end
+  end
+  for name, n in pairs(wanted) do
+    n = n + raise
+    if paid_for and obs.money >= n then paid_for[name] = true end
+    if not need or n < need then best, need = name, n end
   end
   return best, need
 end
@@ -1390,7 +1401,7 @@ function trades.open(obs, npc)
   return not out_of_reach(npc) and not travel.lifted(npc.map, npc.x, npc.y) and not travel.hot(obs, npc.map, npc.x, npc.y) and
          not (M.closed and M.closed(obs, npc))
 end
-local function trip_due(obs, m)
+local function trip_due(obs, m, far)      -- far: over the sea (lessons_away.lua)
   -- Once: the trips failed before 04:50 on 24 Dec were the client's planner
   -- refusing any goal past 6 tiles (Thrall, 44ce4e6); their hour's block and
   -- spent two levels are cleared so they set out again.
@@ -1400,7 +1411,7 @@ local function trip_due(obs, m)
   end
   -- A role lesson we lack: a trip once the purse covers it. Otherwise lessons
   -- overdue and level^2 x 10 in the purse.
-  local role, need = lacking(obs, m)
+  local role, need = lacking(obs, m, nil, far)
   -- A mount's lesson comes after all others: short of it, the ordinary trip.
   if role and ROLE[obs.class][role] >= 1e6 and obs.money < need then role = nil end
   if role then
@@ -1413,7 +1424,7 @@ local function trip_due(obs, m)
   -- Six who could pay for Plate Mail or Mail waited so, Calmir (50) with 11 gold (the residents, 26 Dec).
   if m.trip_level and obs.level < m.trip_level + 2 then
     local had, now, new = type(m.trip_for) == "table" and m.trip_for or {}, {}, false
-    lacking(obs, m, now)
+    lacking(obs, m, now, far)
     for name in pairs(now) do new = new or not had[name] end
     if not new then return false, "a trip had at level " .. m.trip_level end
   end
@@ -1452,7 +1463,7 @@ end
 
 -- Lessons over the sea (lessons_away.lua): off until a policy sets M.far_gate = function(obs) -> true.
 M.far_gate = nil
-away_with = { long = TRIP_LONG, far = TRIP_FAR, due = trip_due, keep = keep_training, lacking = function(...) return lacking(...) end,
+away_with = { long = TRIP_LONG, far = TRIP_FAR, due = function(obs, m) return trip_due(obs, m, true) end, keep = keep_training, lacking = function(...) return lacking(...) end,
   gated = function() return M.far_gate ~= nil end, gate = function(obs) return M.far_gate(obs) end,
   home = function(obs, why) return travel.home(obs, why) end,
   side = function(obs) return travel.side and travel.side(obs) or "horde" end,

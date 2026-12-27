@@ -82,6 +82,14 @@ expect(got == "Healing Wave 3", "of 6,500 they are", got)
 start() SAVED = nil
 got = visit(3700, { l(3, 2000, 32), l(1, 95, 6, "known") })
 expect(got == "Healing Wave 3", "no bill yet: level^2, 1,681", got)
+start() SAVED = { errands = { habits = { bills = { 14 }, pressed = {} } } }
+got = visit(3600, { l(3, 2000, 32), l(1, 95, 6, "known") })
+expect(got == "", "one bill of 14: level^2 all the same, of 3,600 no 2,000 are spent", got)
+start() SAVED = { errands = { habits = { bills = { 13, 12, 13, 12, 12, 12, 13, 12 }, pressed = {} } } }
+got = visit(3600, { l(3, 2000, 32), l(1, 95, 6, "known") })
+expect(got == "", "nor after eight small ones", got)
+got = visit(3700, { l(3, 2000, 32), l(1, 95, 6, "known") })
+expect(got == "Healing Wave 3", "of 3,700 they are", got)
 
 -- Kept, and another shape.
 start() SAVED = nil press(10, 10) visit(100000, { l(3, 2000, 32), l(4, 11400, 48, "unavailable") })
