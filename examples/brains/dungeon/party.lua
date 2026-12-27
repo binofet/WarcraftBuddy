@@ -6315,6 +6315,16 @@ local function clear(obs, foes, goal)
         return
       end
     end
+    if include("boss_body").open(obs, memory.now) then   -- one of us is on the way to open the last one
+      if not memory.run.opening then
+        memory.run.opening = true
+        say(obs, "one of us is opening the last body: out after that")
+      end
+      memory.waited = obs.tick
+      set_phase(obs, "ready")
+      if camp.loot(obs) then return end
+      return combat.upkeep(obs)
+    end
     if include("ponder").open(obs) then   -- what the last one left is still rolled for
       if not memory.run.rolling then
         memory.run.rolling = true
@@ -8566,6 +8576,7 @@ function decide(obs)
   camp.stops = not party.raid and here and here.stops or nil
   if camp.stops then include("room").body(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, camp.boss) end   -- a place free to open a boss's body with
   if not party.raid and here then include("boss_body").look(obs, here) end   -- who opens a boss's body, and why nobody
+  if not party.raid and here and not leading then include("boss_body").tell(obs, party[1]) end
   if not party.raid then include("ponder").hold(obs) end   -- each after a time of its own, and none in a fight
   if camp.keep_all then   -- a raid's five: a blue or better is rolled for, and room made for it (room.lua)
     include("room").rolls(obs, camp.holdings(obs), camp.drink, pass)
@@ -8948,6 +8959,7 @@ function on_message(peer, text)
   if party and include("crossing").heard(peer, text, party[1], data.instances) then return end
   if party and (include("far_body").heard(peer, text) or include("fetch").heard(peer, text, party[1]) or include("sneaks").heard(text) or include("wakeful").heard(text)) then return end
   if party and include("soulstone").heard(peer, text) then return end
+  if party and include("boss_body").heard(peer, text, memory.now) then return end
   if words[1] == "by" and party and tonumber(words[2]) then
     if type(memory.lies_by) ~= "table" then memory.lies_by = {} end
     local was = memory.lies_by[peer]
