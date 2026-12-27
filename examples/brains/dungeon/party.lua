@@ -4574,7 +4574,7 @@ local lead_fight   -- with `LAST_DITCH`, which only it uses, in a block of their
 do
 local LAST_DITCH = { "Shield Wall", "Last Stand", "Divine Protection", "Barkskin", "Frenzied Regeneration" }
 function lead_fight(obs, foes)
-  if not party.raid and tank.ready(obs) then return end   -- a bear on the way back too, not only at the place
+  if tank.ready(obs) then return end   -- a bear on the way back too, not only at the place
   include("hold").offered(obs)
   foes = include("hold").without(foes, memory.charmed)   -- spared by all that follows
   if foes[1] and foes[1].guid == memory.charmed then memory.charmed, memory.changed = nil, true end   -- nobody else left: fought
@@ -6273,9 +6273,9 @@ local function clear(obs, foes, goal)
       end
     end
     if unit.distance < 6 then return tank.fight(obs, unit) or combat.fight(obs, unit) end
-    if not party.raid and obs.map == here.map and include("throw").at(obs, unit, field.ASSIST, say, memory.plan == "far" and type(memory.anchor) == "table" and memory.anchor or nil) then return end
+    if obs.map == here.map and include("throw").at(obs, unit, field.ASSIST, say, memory.plan == "far" and type(memory.anchor) == "table" and memory.anchor or nil) then return end
     -- A druid is a bear before the first blow (raid/tank.lua): from where the taunt reaches.
-    if not party.raid and obs.map == here.map and unit.distance <= (select(3, include("taunts").ours()) or 0) then tank.ready(obs) end
+    if obs.map == here.map and unit.distance <= (select(3, include("taunts").ours()) or 0) then tank.ready(obs) end
     if not obs.moving then
       local ok, why = wb.approach(unit.guid, 3)
       if not ok and why and not string.find(why, "planning") then skip(obs, unit, why) return set_phase(obs, "ready") end
