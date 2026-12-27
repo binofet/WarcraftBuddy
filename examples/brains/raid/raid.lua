@@ -3990,6 +3990,9 @@ local function reagents_out(name, item)
   end
   o.last = now
 end
+buffs.few = function(item, n)
+  if me == data.leader then wb.log(string.format("REAGENTS LOW %s %s %d", me, item, n)) else wb.tell(data.leader, string.format("rl %s %d", item, n)) end
+end
 buffs.out = function(item)
   if me == data.leader then reagents_out(me, item) else wb.tell(data.leader, "rr " .. item) end
 end
@@ -6321,6 +6324,7 @@ function on_message(peer, text)
   elseif w[1] == "rq" and peer == data.leader then include("raid/stone").heard(w, memory.now_tick or 0)
   elseif w[1] == "rb" and peer == data.leader then
     memory.burn_until = (memory.now_tick or 0) + (tonumber(w[2]) or 0) * 4
+  elseif w[1] == "rl" and leading then wb.log(string.format("REAGENTS LOW %s %s %s", string.lower(peer), tostring(w[2]), tostring(w[3])))
   elseif w[1] == "rr" and leading then
     reagents_out(peer, table.concat(w, " ", 2))
   elseif (w[1] == "rn" or w[1] == "rd") and leading and memory.call then
