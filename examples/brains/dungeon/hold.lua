@@ -11,7 +11,7 @@
 --   hold.kinds(obs)    -- { [creature type] = true } that somebody alive among us can hold; nil: none
 --   hold.free(obs)     -- a healer: nobody in reach needs a heal
 --   hold.aura(guid)    -- held by one of these now: the aura, or nil
---   hold.word(obs)     -- what we say of ourselves in "hi": 0, 1 (Polymorph), 2 (Shackle Undead) or 3 (a Succubus)
+--   hold.word(obs)     -- what we say of ourselves in "hi": 0, 1 (Polymorph), 2 (Shackle Undead), 3 (a Succubus), 4 (Banish) or 5 (both)
 --
 -- And a second one, held by a warlock's Succubus (memory.charmed, the last
 -- word of "st"). A mage takes a humanoid too, so it is named beside the
@@ -40,13 +40,24 @@ end
 
 -- The creature type a Seduction takes, by the spell's own words, and none other.
 local HUMANOID = 7
+-- And those a Banish takes (spells 710, 18647): demons and elementals. The warlock's own
+-- spell, in the same one place as the charmed one: one warlock, one held. Nothing hurts a
+-- banished one, so nobody need spare it, and nothing ends it early. (Archaedas, dga-ulda-pk4,
+-- 27 Dec 2026, a wipe with him at 8%: two Vault Warders, elementals of 5,836 health, dealt
+-- 5,191 of the party's damage from 02:58:55 on, he 2,370 in the whole fight. Bolvar's find.)
+local BANISHED = { [3] = true, [4] = true }
+local function type_of(unit) local kind = unit and wb.creature(unit.entry) return kind and kind.type end
+function M.banishable(unit) return BANISHED[type_of(unit)] == true end
 
-function M.charmer(obs)
+-- Whether a warlock of ours can: seduce one of that creature type, or banish it; no type: either.
+function M.charmer(obs, kind)
   for _, h in pairs(memory.heard or {}) do
-    if type(h) == "table" and h.charm and obs.time - h.time < 15 and not h.dead then return true end
+    if type(h) == "table" and obs.time - h.time < 15 and not h.dead and
+       (h.charm and (kind == nil or kind == HUMANOID) or h.banish and (kind == nil or BANISHED[kind])) then return true end
   end
   return false
 end
+local function on(guid) return camp.aura(guid, "Seduction") or camp.aura(guid, "Banish") end
 
 -- A harm on it that strikes on by itself would end the hold at its next blow:
 -- damage over time (aura 3), a leech (53), a share of its health (89).
@@ -69,12 +80,14 @@ end
 -- The one named, while it is still to be held: the warlock can, it lives and is in
 -- view, and no more than the eight seconds are gone without the hold.
 local function still(obs)
-  if type(memory.charmed) ~= "string" or not M.charmer(obs) then return nil end
+  if type(memory.charmed) ~= "string" then return nil end
   local now
   for _, u in ipairs(obs.units) do if u.guid == memory.charmed and not u.dead and (u.health or 0) > 1 then now = u end end
-  if not now or include("uncharmed").known(now.entry) then return nil end
+  if not now then return nil end
+  -- Banished it is out of it, whatever has become of the warlock.
+  if not camp.aura(now.guid, "Banish") and (not M.charmer(obs, type_of(now)) or include("uncharmed").known(now.entry)) then return nil end
   local since = memory.charmed_at
-  if type(since) ~= "number" or obs.tick < since or camp.aura(now.guid, "Seduction") then since = obs.tick end
+  if type(since) ~= "number" or obs.tick < since or on(now.guid) then since = obs.tick end
   memory.charmed_at = since
   if obs.tick - since <= 32 then return now end
   memory.sleepless = memory.sleepless or {}
@@ -93,13 +106,20 @@ end
 -- would be left asleep then; a Seduction ends after 15 seconds by the spell's data and
 -- it would come at us resting. So she holds it on, the fight not over, until the healer
 -- has mana again or she cannot: fought then. True while we wait. (Bolvar, reading PR 1645.)
+-- A banished one cannot be fought: waited for in any case, and while the healer is dry banished
+-- again; but one under a sheep is fought first, meanwhile.
 function M.keep(obs, foes, dry, say)
-  if not dry or not M.alone(foes, memory.charmed) then return false end
+  if not M.alone(foes, memory.charmed) then return false end
+  if not dry then
+    if not camp.aura(memory.charmed, "Banish") then return false end
+    for _, u in ipairs(obs.units) do if u.guid == memory.sleeper and not u.dead and (u.health or 0) > 1 then return false end end
+  end
   local u = still(obs)
   if not u then return false end
   if memory.charm_kept ~= u.guid then
     memory.charm_kept = u.guid
-    say(obs, string.format("the last one is charmed: %s; held on until the healer has mana", tostring(u.name or u.entry)))
+    say(obs, string.format("the last one is %s: %s; %s", M.banishable(u) and "banished" or "charmed", tostring(u.name or u.entry),
+      dry and "held on until the healer has mana" or "fought when it is back"))
   end
   return true
 end
@@ -165,7 +185,16 @@ end
 function M.charm(obs, foes, may)
   if memory.charmed ~= memory.target and memory.charmed ~= memory.sleeper then
     local now = still(obs)
-    if now then return now.guid end
+    if now then
+      -- Between two Banishes: one with more health has come, and so would live longest: that one now.
+      if M.banishable(now) and not on(now.guid) then
+        for _, u in ipairs(foes) do
+          if (u.max_health or 0) > (now.max_health or 0) and u.guid ~= memory.sleeper and u.guid ~= memory.target and not u.dead and M.banishable(u) and
+             may(u, wb.creature(u.entry)) then now = u memory.charmed_at = obs.tick end
+        end
+      end
+      return now.guid
+    end
   end
   if not M.charmer(obs) then return nil end
   local note = M.note(obs)
@@ -175,8 +204,13 @@ function M.charm(obs, foes, may)
     if u.guid ~= memory.sleeper and not u.dead then
       n = n + 1
       local kind = wb.creature(u.entry)
-      if u.guid ~= memory.target and kind and kind.type == HUMANOID and may(u, kind) and not M.bleeds(u.guid) and
-         (not best or u.power_type == 0 and (u.max_power or 0) > 0 and best.power_type ~= 0) then best = u end
+      if u.guid ~= memory.target and kind and M.charmer(obs, kind.type) and may(u, kind) then
+        -- A Banish before a Seduction, on the one with the most health; else a caster first.
+        local bans, had = BANISHED[kind.type], best and M.banishable(best)
+        if bans then
+          if not had or (u.max_health or 0) > (best.max_health or 0) then best = u end
+        elseif not had and not M.bleeds(u.guid) and (not best or u.power_type == 0 and (u.max_power or 0) > 0 and best.power_type ~= 0) then best = u end
+      end
     end
   end
   local few = n < (memory.big and 2 or 3)
@@ -208,7 +242,7 @@ end
 -- seconds by the next blow; a Tomb Reaver has 3,831, our tank 1,845. The
 -- other kinds are judged as before (swarm.lua).
 function M.worth(obs, unit, kind)
-  return kind.type ~= SHACKLE or (unit.max_health or 0) >= (obs.max_health or 0)
+  return kind.type ~= SHACKLE and not BANISHED[kind.type] or (unit.max_health or 0) >= (obs.max_health or 0)
 end
 
 -- Somebody else of theirs is in the fight: the last one is fought, not held.
@@ -251,7 +285,8 @@ function M.word(obs, raid)
       memory.charm_short = short ~= nil or nil
       wb.log(short and "Succubus: no Seduction to offer, " .. short or "Succubus: a Seduction to offer again, or none asked of her")
     end
-    return not raid and id and 3 or 0
+    local banish = camp.known("Banish") and true or false
+    return raid and 0 or id and banish and 5 or banish and 4 or id and 3 or 0
   end
   if not spell or not camp.known(spell) then return 0 end
   if obs.class == 5 then return raid and 0 or 2 end

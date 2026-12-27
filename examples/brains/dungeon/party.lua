@@ -2347,7 +2347,7 @@ function choose_charmed(obs, foes)
     memory.charmed, memory.changed = guid, true
     if guid then
       local u = find(obs.units, guid)
-      say(obs, "to charm: " .. tostring(u and (u.name or u.entry) or guid))
+      say(obs, (u and hold.banishable(u) and "to banish: " or "to charm: ") .. tostring(u and (u.name or u.entry) or guid))
     end
   end
   return hold.without(foes, guid)
@@ -2436,8 +2436,8 @@ end
 end
 
 -- The controller's part. Returns true when it used the tick.
-local function put_to_sleep(obs, foes, guid, anchor)
-  local spell = CONTROL[obs.class]
+local function put_to_sleep(obs, foes, guid, anchor, spell)
+  spell = spell or CONTROL[obs.class]
   local unit = spell and find(foes, guid)
   if not unit or not camp.known(spell) then return false end
   if camp.aura(unit.guid, spell) then return false end
@@ -2447,11 +2447,23 @@ local function put_to_sleep(obs, foes, guid, anchor)
     go(obs, to, "nearer to put it to sleep")
     return true
   end
+  if spell == "Banish" then return camp.press(obs, spell, unit.guid) end   -- wakeful.lua is the sheep's
   local wakeful = include("wakeful")   -- its kind immune: we fight instead
   if wakeful.watch(obs, camp.known(spell), unit, party and party[1] ~= me and party[1] or nil, say) then return false end
   if not camp.press(obs, spell, unit.guid) then return false end
   wakeful.pressed(unit)
   return true
+end
+
+local healer_mana   -- below
+-- The warlock's part for the one his leader named: his Succubus, told each tick, or a Banish of
+-- his own. `alone`: nobody else is left; then only while the healer is dry (hold.keep). True: the tick is used.
+local function put_away(obs, guid, anchor, alone)
+  if obs.class ~= 9 then return false end
+  local unit = find(obs.units, guid)
+  if not unit or not include("hold").banishable(unit) then class.pet_hold(obs, guid) return false end
+  if alone and not include("asleep").dry(healer_mana(obs)) then return false end
+  return put_to_sleep(obs, obs.units, guid, anchor, "Banish")
 end
 
 -- Where a ranged member or the healer waits for a pull: on the near side of
@@ -3138,7 +3150,7 @@ function member_fight(obs, foes, role, orders)
     foes = include("hold").without(foes, orders.charmed)
     if foes[1].guid ~= orders.charmed then
       gently(obs, foes, orders.charmed)
-      if obs.class == 9 then class.pet_hold(obs, orders.charmed) end
+      if put_away(obs, orders.charmed, orders.anchor) then return end
     end
   end
   if include("swarm").fight(obs, foes, party.healer, go, say) then return end
@@ -3771,7 +3783,7 @@ local function member(obs, name)
 end
 
 -- The healer's share of mana, from her party frame; nil with no healer heard.
-local function healer_mana(obs)
+function healer_mana(obs)
   for name, h in pairs(memory.heard or {}) do
     if h.role == "healer" and not h.dead then
       local m = member(obs, name)
@@ -8175,7 +8187,7 @@ function follow(obs, foes, role)
   end
   -- Only the charmed one left, and the leader has not let it go: she holds it on, we leave it (hold.lua).
   if orders.phase == "fight" and leader and not leader.dead and st.map == obs.map and include("hold").alone(foes, orders.charmed) then
-    if obs.class == 9 then class.pet_hold(obs, orders.charmed) end
+    if put_away(obs, orders.charmed, orders.anchor, true) then return end
     if #foes > 0 then wb.stop_attack() foes = {} end
     -- The heals of a fight are in member_fight, which this leaves out.
     if role == "healer" and (mend.shape(obs) or mend.run(obs, leader.guid, true) or combat.support(obs)) then return end
@@ -9165,7 +9177,7 @@ function on_message(peer, text)
       if memory.short_fight then count("short_rest_deaths") end
     end
     if seen and words[4] ~= "1" and seen[peer] ~= "lies" then seen[peer] = nil end
-    memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1", shackle = words[6] == "2", charm = words[6] == "3",
+    memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1", shackle = words[6] == "2", charm = words[6] == "3" or words[6] == "5", banish = words[6] == "4" or words[6] == "5",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
                            unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1",
                            z = tonumber(words[16]), start = words[17], stocking = words[18] == "1" }
