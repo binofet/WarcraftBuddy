@@ -3337,6 +3337,11 @@ function member_fight(obs, foes, role, orders)
   end
   if not target then target = on_me or (phase ~= "pull" and foes[1]) or nil end
   if not target then return true end
+  -- Mage and warlock stay on the one who wakes the others (last_blow.lua).
+  if phase == "fight" and role ~= "healer" and (obs.class == 8 or obs.class == 9) and not on_me then
+    local lord = include("last_blow").for_casters(foes, target, here and here.last_blow, 30)
+    if lord and not class.avoided(obs, lord.guid) then target = lord end
+  end
   -- Let the tank have it first.
   local fresh = target.target ~= obs.guid and lead and target.target ~= lead.guid and target.health > target.max_health * 0.95
   if (phase == "pull" and not on_me) or (fresh and phase) then
