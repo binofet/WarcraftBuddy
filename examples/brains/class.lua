@@ -2639,9 +2639,20 @@ end
 function M.slip(o)
   local at = memory.fled
   if not at or o.tick < at or o.tick - at > 60 or o.in_combat then return false end
-  local near
+  -- Those it fled count though no list calls them hostile, and where they stood
+  -- when they are out of sight: 12 of 22 rogues dead in a rest right after a
+  -- Vanish were killed by Kurzen Commandos, who sneak, and 4 by Dalaran's and their elementals,
+  -- who are not hostile to us: nothing in the list, so they ate on the spot.
+  local from, seen, near = type(memory.fled_from) == "table" and memory.fled_from or {}, {}, nil
   for _, u in ipairs(o.units) do
-    if u.hostile and not u.dead and u.x and u.health > 1 and u.distance <= 25 and (not near or u.distance < near.distance) then near = u end
+    seen[u.guid] = true
+    if (u.hostile or from[u.guid]) and not u.dead and u.x and u.health > 1 and u.distance <= 25 and (not near or u.distance < near.distance) then near = u end
+  end
+  for guid, p in pairs(from) do
+    local d = math.sqrt((o.x - p.x) ^ 2 + (o.y - p.y) ^ 2)
+    if not seen[guid] and d <= 25 and (not near or d < near.distance) then
+      near = { guid = guid, x = p.x, y = p.y, z = p.z, distance = d, bearing = 0, health = 1, max_health = 1, hostile = true, unit_flags = 0 }
+    end
   end
   if not near then return false end
   begin(o, near)
