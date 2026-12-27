@@ -40,4 +40,13 @@ function M.many(obs, friend, close, on)
   end
 end
 
+-- Whether that enemy is ours by the server's own threat list, whomever it looks at: for
+-- the length of a cast it turns to whom the spell is for, and stays ours. (Varian, 111
+-- recordings of our warriors, 25 to 27 Dec 2026: 615 Taunts went at one already ours, and
+-- in 613 the list named the tank; in none of the 4,378 that turned one.) No list: false.
+function M.holds(obs, guid)
+  local t = wb.threat and wb.threat(guid)
+  return type(t) == "table" and type(t.holder) == "string" and obs.guid ~= nil and string.lower(t.holder) == string.lower(obs.guid)
+end
+
 return M

@@ -2601,7 +2601,7 @@ end
 local function loose(obs, foes)
   local best
   for _, unit in ipairs(foes) do
-    if unit.target ~= obs.guid and (not best or unit.distance < best.distance) then best = unit end
+    if unit.target ~= obs.guid and (not best or unit.distance < best.distance) and not include("taunts").holds(obs, unit.guid) then best = unit end
   end
   return best
 end
@@ -2952,7 +2952,8 @@ local function tank_fight(obs, foes)
      camp.press(obs, "Defensive Stance") then return end
   -- A warrior's Taunt is the class file's (30 yards, any facing, #349); this
   -- close one stays for the others' kits.
-  if obs.class ~= 1 and target.target ~= obs.guid and target.distance < 5 and camp.press(obs, "Taunt", target.guid) then return end
+  if obs.class ~= 1 and target.target ~= obs.guid and target.distance < 5 and not include("taunts").holds(obs, target.guid) and
+     camp.press(obs, "Taunt", target.guid) then return end
   -- A level-60 warrior tank has a kit of its own: the class file fights in
   -- Battle Stance, for damage.
   if party.raid and tank.raid(obs, target) then memory.going = nil return end
@@ -3074,7 +3075,7 @@ function taunt_back(obs, foes, sleeper)
     local c = sd and u.entry and sd[u.entry]
     local summons = type(c) == "table" and c.how == "summons"
     if on and not summons and not u.dead and u.guid ~= sleeper and u.distance <= reach and (not best or u.distance < best.distance) and
-       include("taunts").seen(u) then best, best_on = u, on end
+       include("taunts").seen(u) and not include("taunts").holds(obs, u.guid) then best, best_on = u, on end
   end
   if not best then return false end
   if not camp.press(obs, name, best.guid) then return false end
