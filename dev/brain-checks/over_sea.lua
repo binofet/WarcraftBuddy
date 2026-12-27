@@ -63,8 +63,12 @@ for i, m in ipairs({ { "quest", "trip" }, { "mount", "trip" }, { "errands", "far
   expect(not sea.choose(obs(t + 960, { quests = held(493, 1065) }), side), "in the middle of " .. m[1] .. "." .. m[2] .. ": not")
   memory[m[1]][m[2]] = nil
 end
-memory.over_sea.at, memory.over_sea.no_way = nil, { [493] = 25, [1065] = 25 }
+local by = r.name
+memory.over_sea.at, memory.over_sea.no_way = nil, { ["493 " .. by] = 25, ["1065 " .. by] = 25 }
 expect(not sea.choose(obs(t + 960, { quests = held(493, 1065) }), side), "no way found to them at this level: not")
+memory.over_sea.at, memory.over_sea.no_way = nil, { ["493 another boat"] = 25, ["1065 another boat"] = 25, [493] = 25 }
+expect(sea.choose(obs(t + 960, { quests = held(493, 1065) }), side), "no way from another ride's pier: by this one still")
+memory.over_sea.no_way = { ["493 " .. by] = 25, ["1065 " .. by] = 25 }
 memory.over_sea.at = nil
 expect(sea.choose(obs(t + 960, { quests = held(493, 1065), level = 26 }), side), "a level on: again")
 high = { map = 0, x = -7 }
@@ -107,6 +111,10 @@ sea.landed(obs(t + 5, over), { hand_in = { { id = 1065, map = 0, x = -7, y = -89
 local n, tick = 0, t + 8
 while sea.step(obs(tick, over), function() return "there" end) and n < 500 do n, tick = n + 1, tick + 1 end
 expect(n == 120 and said[#said]:find("not taken", 1, true), "there and nobody takes it: half a minute, no longer", n .. " " .. said[#said])
+-- No way on over there: remembered with the ride we came by.
+sea.landed(obs(t + 200, over), { name = "the boat", hand_in = { { id = 1065, map = 0, x = -7, y = -899, z = 58, xp = 1350, level = 18 } } }, HUBS[2])
+sea.step(obs(t + 201, over), function() return "stuck" end)
+expect(memory.over_sea.no_way["1065 the boat"] == 25, "no way there: by that ride", said[#said])
 -- The taker is marked four seconds after the arrival (the server is asked for it only then): waited for and spoken to.
 memory.over_sea.list, memory.over_sea.there = { { id = 1065, map = 0, x = -7, y = -899, z = 58, xp = 1350, level = 18 } }, nil
 local talks, real_talk = 0, quest.talk
