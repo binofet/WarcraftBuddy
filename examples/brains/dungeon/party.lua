@@ -5257,13 +5257,18 @@ local function chore(obs, stop)
   local held, object, opened
   for _, item in ipairs(camp.holdings(obs)) do if item.entry == (stop.take or stop.use) then held = item end end
   for _, o in ipairs(obs.objects) do
-    if o.entry == (stop.from or stop.on) then object = o end
+    if o.entry == (stop.from or stop.on or stop.chest) then object = o end
     if o.entry == stop.opens and not o.ready then opened = true end
   end
   local t = memory.chore
   if not t or t.name ~= stop.name then t = { name = stop.name, tries = 0, walk = 0 } memory.chore = t end
   if (stop.take and held) or opened then say(obs, "done: " .. stop.name) return false end
   if t.at and obs.tick >= t.at and obs.tick - t.at < 32 then return true end
+  if stop.chest and t.tries > 0 and (not object or not object.ready or t.tries >= 2) then   -- opened, and empty or rolled for: a second time for what the first left
+    say(obs, "done: " .. stop.name .. (object and object.ready and ", still there after two openings" or ", opened"))
+    if memory.run then memory.run.taken_at = obs.time end   -- the last loot of the run: a last look round after it
+    return false
+  end
   if not object or (stop.use and not held) or t.tries >= 5 or t.walk > 120 then
     say(obs, string.format("cannot do %s: %s", stop.name, not object and "not there" or stop.use and not held and "nothing to use" or "no effect"))
     return false
@@ -5280,7 +5285,7 @@ local function chore(obs, stop)
     return false
   end
   t.tries, t.at = t.tries + 1, obs.tick
-  if stop.take then wb.use_object(object.guid) else wb.use_item(held.guid, object.guid) end
+  if stop.take or stop.chest then wb.use_object(object.guid) else wb.use_item(held.guid, object.guid) end
   return true
 end
 
@@ -6630,7 +6635,7 @@ local function clear(obs, foes, goal)
       end
     end
   end
-  if not goal and (stop.take or stop.use or stop.click) and near(obs, stop, 20) then
+  if not goal and (stop.take or stop.use or stop.click or stop.chest) and near(obs, stop, 20) then
     if chore(obs, stop) then return end
     memory.stop, memory.chore = memory.stop + 1, nil
     return
