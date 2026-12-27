@@ -271,12 +271,25 @@ end
 local function next_place(obs, s, have, left)
   local lacking = work.lacking(obs, s)
   local scarce = work.scarce(obs, s)
-  local asked = work.asked_for(obs, s)
+  local asked, rows = work.asked_for(obs, s)
   local function wished(name) return asked[name] end
   local function held_up(name) return scarce[name] end
   -- A far way that came to nothing (no way there, a death): the ground is where we stand, not where we meant to be.
   if left and s.origin and apart(obs, s.origin) > ROAM then s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z } end
-  local place = next(asked) and nearest(obs, s, have, wished)
+  -- Who dives goes for what grows under water first. By the way alone it never comes to it: the plants of the least
+  -- potion are asked for too, and one of them is always nearer (Gilnus, 26 Dec: an hour switched on, 50 plants, no dive).
+  local place = next(asked) and s.dives and nearest(obs, s, have, wished, nil, nil, sunk) or nil
+  -- Then the best potion first, where every plant it lacks grows about us. By the way alone it was Silverleaf for the
+  -- least potion each time, and three dungeons were lost for want of Greater Mana with its plants 700 yd off (27 Dec).
+  for _, row in ipairs(rows or {}) do
+    if place then break end
+    for name in pairs(row.lacks) do
+      local p = nearest(obs, s, have, function(n) return n == name end)
+      if not p then place = nil break end
+      if not place or apart(obs, p) < apart(obs, place) then place = p end
+    end
+  end
+  place = place or next(asked) and nearest(obs, s, have, wished)
   local far = next(asked) and wished or held_up             -- what was asked for in vain first, near or far
   local home = not place and (next(asked) or next(scarce) and not nearest(obs, s, have, held_up)) and left and left >= FAR_TIME and home_ground()
   if home then

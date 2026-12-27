@@ -518,10 +518,13 @@ do
   bag = { { guid = "a", entry = 785, count = 9 }, { guid = "b", entry = 3820, count = 9 }, { guid = "c", entry = 3371, count = 9 }, { guid = "d", entry = 2450, count = 9 }, { guid = "e", entry = 3372, count = 9 } }
   local s = { made = {}, grows = { Bruiseweed = true, Briarthorn = true, Mageroyal = true } }
   local o = { items = bag, time = 1, tick = 1, race = 1 }
-  expect(work.plan(o, s)[1].makes == 3385 and next(work.asked_for(o, s)) == nil, "nothing wished for: our own order", "")
+  expect(work.plan(o, s)[1].makes == 3385 and next((work.asked_for(o, s))) == nil, "nothing wished for: our own order", "")
   sup.wished = function(_, can) return can[929] and { [929] = 8 } or {} end
   local lacks = work.asked_for(o, s)
   expect(work.plan(o, s)[1].makes == 929 and lacks.Bruiseweed and not lacks.Briarthorn, "wished for: first, and the plant it lacks is known", "")
+  sup.wished = function() return { [929] = 8, [3385] = 20 } end
+  local _, rows = work.asked_for(o, s)
+  expect(#rows == 2 and rows[1].lacks.Mageroyal and rows[2].lacks.Bruiseweed, "two wished for: the plants of the better one first", #rows)
   sup.wished = function(_, can) return can[929] and { [929] = 247 } or {} end
   expect(work.plan(o, s)[1].asked == 10, "however many are wished for: a row of ten at a time", work.plan(o, s)[1].asked)
   sup.wished = function(_, can) return can[929] and { [929] = 8 } or {} end
