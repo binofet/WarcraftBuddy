@@ -942,7 +942,7 @@ local function stranded(obs, u)
     -- level 26 on this map", off to the inn).
     local inside = inst.map == obs.map
     if k ~= party.instance and inst.outside and (inside or inst.outside.map == obs.map) and type(lv) == "table" and
-       obs.level >= lv[1] and obs.level <= lv[2] then
+       obs.level >= (inside and lv[1] or include("next").from(k, inst)) and obs.level <= lv[2] then
       local d = inside and 0 or field.gap(obs, inst.outside.door)
       if not far or d < far then best, far = k, d end
     end
