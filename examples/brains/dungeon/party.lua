@@ -4043,6 +4043,7 @@ function skipped(obs)
   return function(unit)
     if refilled(unit) then return true end
     if include("let_go").leave(obs, unit) then return true end
+    if include("came_with").holds(unit) then return true end
     if clear_around_first(obs, unit) then return true end
     if with_caller(unit) then return true end
     local s = memory.skip and memory.skip[unit.guid]
@@ -4440,6 +4441,7 @@ function lead_fight(obs, foes)
   if not obs.rooted then memory.held_said = nil end
   r.most = math.max(r.most or 0, #foes)
   include("los").watch(obs, foes, memory.sleeper, say)
+  if obs.map == here.map then include("came_with").fight(obs, foes, here.stops, say) end
   if not memory.fighting then
     sap_spoiled(obs, foes)
     memory.opened_on = type(memory.opening) == "table" and type(memory.opening.guid) == "string" and memory.opening.guid or nil
@@ -5957,6 +5959,7 @@ local function clear(obs, foes, goal)
   local stop = goal or here.stops[memory.stop]
   -- Only what would notice us walking by. Outside, where the dead come back
   -- and we outlevel most of it, that is a little less.
+  if obs.map == here.map then include("came_with").seen(obs) end
   local pack, others = field.pack(obs, goal and 23 or 30, skipped(obs), true)
   if pack and stop and include("lure").below(stop, pack[1], obs) then pack = nil end   -- those the tank swims to
   -- One standing where we killed in two fights before: the place fills again
@@ -6244,6 +6247,11 @@ local function clear(obs, foes, goal)
     memory.going = nil
     set_phase(obs, "pull")
     return
+  end
+  if not goal and stop and stop.boss and obs.map == here.map then
+    local first = include("came_with").next(obs, stop.boss, say)
+    if first == "wait" then memory.waited = obs.tick return end
+    if first then set_phase(obs, "walk") return go(obs, first, "to one who came with the boss") end
   end
   if not goal and stop and doors(obs) then return end
   -- A boss of an earlier stop, not found at its places, seen alive as we
@@ -8847,6 +8855,7 @@ function decide(obs)
           memory.wiped = true
           count("wipes")
           say(obs, "wipe: all five down")
+          include("came_with").wiped(obs, say)
           include("events").out("wipe", obs.time, { fight = memory.run and memory.run.pulls or 0 })
         end
       end
