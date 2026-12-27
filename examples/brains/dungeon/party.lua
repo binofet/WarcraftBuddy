@@ -4598,6 +4598,14 @@ function lead_fight(obs, foes)
         memory.anchor, memory.plan, memory.expect = place, "far", #foes
         memory.phase = "ready"   -- so that the clock starts now
         set_phase(obs, "pull")
+      -- They came at us on our way to somewhere: the walk ends here. An order to close in is only given
+      -- to one who stands, and the walk went on past them. (Stratholme's trap of thirty maggots, a gate
+      -- between them and the tank: Nordan, 27 Dec 2026, 06:02:19, 65 yards on, into two packs, all five
+      -- dead; five tanks the same way that morning, 04:54 to 04:57. Of 2,688 fights that came at us, others
+      -- joined in half of the 215 that ended twenty yards off or more, in 15 of 100 of the rest.)
+      elseif obs.moving and obs.map == here.map and not (wb.mounted and wb.mounted()) then
+        wb.stop()
+        memory.going = nil
       end
     end
     -- The healer's mana as it starts (the run line: how often we start dry).
