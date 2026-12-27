@@ -981,6 +981,12 @@ local function shed(name, s, unit)
   return was.n >= 2
 end
 
+-- The casters' presses that cost no global cooldown by the spell data (Spell.dbc, field 206 is 0),
+-- whoever presses them: the next spell need not wait. (Mages of the dungeon parties, recordings of 25 to 27
+-- Dec 2026: after 695 Icy Veins the next spell began 1.5 s later in the middle, all of it for nothing.)
+local NO_GCD = { ["Icy Veins"] = true, ["Cold Snap"] = true, ["Elemental Mastery"] = true, ["Power Infusion"] = true,
+                 ["Barkskin"] = true, ["Blood Fury"] = true }
+
 function c.cast(name, target, opts)
   if obs.dead or obs.ghost or obs.health <= 0 then return false end   -- 23: the dead cast nothing
   if not FREE[name] then
@@ -997,7 +1003,8 @@ function c.cast(name, target, opts)
   if not HOLDS[name] and turned(target) then return false end
   if (AREA[name] or WIDE[name]) and turned_near(type(target) == "table" and target or nil) then return false end
   if c.waiting or not c.ready(name) then return false end
-  if not c.free and not (opts and opts.off_gcd) then return false end
+  local no_gcd = NO_GCD[name] or opts and opts.off_gcd
+  if not c.free and not no_gcd then return false end
   local s = book[name]
   local f = fact(s.id)
   local unit = type(target) == "table" and target or nil
@@ -1107,7 +1114,7 @@ function c.cast(name, target, opts)
     was.at = obs.tick
     memory.fell[unit.guid][s.id] = was
   end
-  if not (opts and opts.off_gcd) then memory.pressed_before, memory.pressed = memory.pressed, obs.tick end
+  if not no_gcd then memory.pressed_before, memory.pressed = memory.pressed, obs.tick end
   if target == "self" then wb.cast(s.id, obs.guid, press_tag)
   elseif unit then wb.cast(s.id, unit.guid, press_tag)
   else wb.cast(s.id, nil, press_tag) end
