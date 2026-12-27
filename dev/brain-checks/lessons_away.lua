@@ -84,6 +84,22 @@ run(2) expect(not far(), "home: over", all())
 world({ bound = 1 })
 expect(run(500, function() return W.rides == 2 end) and not W.stoned, "the stone bound elsewhere: by the ride", all())
 
+-- As the zeppelin changes maps we stand at the map's middle for a moment: who is nearest there is not who is nearest the tower.
+world()
+local BLUFF = 3031
+local listed = wb.services
+wb.services = function(flag, ...)
+  if flag == 0x20 and W.map == 1 and math.abs(W.x) < 100 then return { { entry = BLUFF, x = -980, y = 270, z = 138, npc_flags = 0x31, faction = 104 } } end
+  return listed(flag, ...)
+end
+W.dock = true
+run(60, far)
+W.map, W.x, W.y, W.aboard = 1, -1.5, -13.1, "zeppelin" run(3)
+W.x, W.y = 1269, -4899 run(20)
+expect(not has("landed"), "aboard, on the other map: not landed yet", all())
+W.x, W.y, W.aboard = 1331, -4649, nil memory.life.ride = nil run(5)
+expect(has("landed") and memory.errands.job and memory.errands.job.entry == FAR_TEACHER, "set down: to the one nearest the tower", all())
+
 -- When nobody sails.
 world({ shut = true }) expect(not run(200, far), "the gate shut: nobody", all())
 world() errands.far_gate = nil expect(not run(200, far), "no gate set: nobody", all())
