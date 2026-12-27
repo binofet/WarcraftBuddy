@@ -2179,6 +2179,11 @@ local function kill_order(obs, foes)
   end
   local menders = include("menders")
   for _, unit in ipairs(foes) do menders.see(unit) end
+  -- One that becomes something bigger if it lives (turns.lua).
+  if not party.raid then
+    local it, why = include("turns").first(here, foes, now, function(u) return class.avoided(obs, u.guid) end)
+    if it then return it, why, now end
+  end
   -- One whose death takes the others along (last_blow.lua). Not where ours is
   -- beside us and that one is beyond the 25 yards of the rule below.
   local last, reason = include("last_blow").first(foes, now, here and here.last_blow)
@@ -3273,6 +3278,10 @@ function member_fight(obs, foes, role, orders)
     if lead and (aloof or hid or on_me or obs.class == 11 or obs.power < obs.max_power * 0.7) then return end   -- a druid at the heals stays at them
   end
   local target = find(foes, orders.target)
+  if not target and orders.target and not party.raid then   -- asleep it has no target of its own, and is in no list of foes
+    local u = find(obs.units, orders.target)
+    if include("turns").is(here, u) and not u.dead then target = u end
+  end
   if phase == "shoot" then
     if target and not on_me and shooter(obs) then return engage(obs, target) end
     phase = "pull"   -- the others hold, and defend themselves
@@ -4798,6 +4807,7 @@ function lead_fight(obs, foes)
   -- target that is the sleeper makes the leader choose another one.
   -- The one we were on is in the fight but not among those that came to our
   -- ground: it hung back. Said, and kept for the fight.
+  if not party.raid then foes = include("turns").with(here, obs, foes, memory.anchor, memory.sleeper, field) end
   local list = awake(foes, memory.sleeper)
   local left = memory.target and not find(list, memory.target) and find(all_foes, memory.target)
   if left and not left.dead and left.guid ~= memory.sleeper then
@@ -4839,6 +4849,13 @@ function lead_fight(obs, foes)
     return go(obs, memory.anchor, "anchor")
   end
   set_phase(obs, "fight")
+  local its_turn = include("turns").wake(here, obs, memory.sleeper, field)
+  if its_turn then
+    memory.sleepless = type(memory.sleepless) == "table" and memory.sleepless or {}
+    memory.sleepless[its_turn.guid] = true
+    memory.sleeper, memory.changed = nil, true
+    say(obs, string.format("%s asleep, and becomes something bigger if it lives: its turn", its_turn.name or "?"))
+  end
   local sleeper = choose_sleeper(obs, foes)
   if sleeper ~= memory.sleeper then
     memory.sleeper, memory.changed = sleeper, true
