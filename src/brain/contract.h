@@ -324,6 +324,7 @@ enum ActionKind : uint8_t {
   kSplitItem = 91, // guid: a stack we hold; param: how many to move into an empty bag slot as a new stack.
   kResetInstances = 92, // the portrait menu's "reset all instances": the leader's, outside, for dungeons not saved
   kTalentWipe = 93,    // says yes to the trainer's offer to unlearn all talents for its price (wb.talent_wipe_cost)
+  kUnlearnSkill = 94,  // spell: a skill's id; gives up that profession and all its recipes, for good
   kGossipSelect = 55,  // guid: the creature; spell: the option's index from its last menu
   kActionKinds = 58
 };

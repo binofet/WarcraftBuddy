@@ -1892,7 +1892,9 @@ class LuaBrain final : public Brain {
   // wb.recipes(): what we know how to make: { {spell=, name=, skill=, colour=, makes=, reagents={{item=,
   // count=}, ...}}, ... }. colour is "orange", "yellow", "green" or "grey" at our present skill: orange
   // always raises the skill, grey never. wb.recipe(spell) gives the same for one spell, known or not
-  // (its colour then nil unless we have the skill).
+  // (its colour then nil unless we have the skill). place = {id=, name=}: the workplace it needs near by (an anvil,
+  // a forge, a cooking fire), nil for none; wb.object(entry).place is the same id. tools = { {kind=, name=} or {item=},
+  // ... }: what has to be in the bags and is not used up; wb.item(entry).tool_for[kind] says which items will do.
   static bool push_recipe(lua_State* L, LuaBrain* brain, uint32_t spell) {
     const BookView* book = brain->context_.book;
     SpellData::Recipe r;
@@ -1919,6 +1921,28 @@ class LuaBrain final : public Brain {
       lua_rawseti(L, -2, ++n);
     }
     lua_setfield(L, -2, "reagents");
+    if (r.place) {
+      lua_createtable(L, 0, 2);
+      set(L, "id", static_cast<double>(r.place));
+      set(L, "name", brain->context_.spells->place_name(r.place).c_str());
+      lua_setfield(L, -2, "place");
+    }
+    lua_newtable(L);
+    n = 0;
+    for (int i = 0; i < 2; ++i) {
+      if (r.tool[i]) {
+        lua_createtable(L, 0, 2);
+        set(L, "kind", static_cast<double>(r.tool[i]));
+        set(L, "name", brain->context_.spells->tool_name(r.tool[i]).c_str());
+        lua_rawseti(L, -2, ++n);
+      }
+      if (r.tool_item[i]) {
+        lua_createtable(L, 0, 1);
+        set(L, "item", static_cast<double>(r.tool_item[i]));
+        lua_rawseti(L, -2, ++n);
+      }
+    }
+    lua_setfield(L, -2, "tools");
     return true;
   }
   static int l_recipe(lua_State* L) { return push_recipe(L, self(L), static_cast<uint32_t>(luaL_checknumber(L, 1))) ? 1 : 0; }
@@ -2804,6 +2828,12 @@ class LuaBrain final : public Brain {
     lua_pushnumber(L, static_cast<lua_Number>(cost));
     return 1;
   }
+  // wb.unlearn(skill id): gives up a profession, as the skill window's button does: its skill and all its recipes are
+  // gone for good. No question comes back, and the server is silent; wb.skills() shows it. It ignores any skill that
+  // is not a primary profession.
+  static int l_unlearn(lua_State* L) {
+    return errand(L, kUnlearnSkill, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
+  }
   static int l_talent_wipe(lua_State* L) { return errand(L, kTalentWipe, false, 0, 0); }
   static int l_talent_points(lua_State* L) {
     const TalentView* view = self(L)->context_.talents;
@@ -2997,6 +3027,13 @@ class LuaBrain final : public Brain {
       for (size_t i = 0; i < info->worn_spells.size(); ++i)
         lua_pushnumber(L, info->worn_spells[i]), lua_rawseti(L, -2, static_cast<int>(i + 1));
       lua_setfield(L, -2, "worn_spells");
+      const SpellData* data = self(L)->context_.spells;
+      std::vector<uint32_t> kinds = data ? data->serves_as(info->tool) : std::vector<uint32_t>();
+      if (!kinds.empty()) {   // tool_for[kind] = true: the kinds of tool it serves as (wb.recipe's tools).
+        lua_newtable(L);
+        for (uint32_t kind : kinds) lua_pushboolean(L, 1), lua_rawseti(L, -2, static_cast<int>(kind));
+        lua_setfield(L, -2, "tool_for");
+      }
     }
     return 1;
   }
@@ -3338,6 +3375,12 @@ class LuaBrain final : public Brain {
     set(L, "name", o->name.c_str());
     set(L, "type", static_cast<double>(o->type));
     push_ids(L, o->quest_items, 6, "quest_items");
+    // A workplace: which (wb.recipe's place.id), and from how many yards the server lets it count. Some things that
+    // are called a forge or an anvil are none.
+    if (o->type == 8 && o->data[0]) {
+      set(L, "place", static_cast<double>(o->data[0]));
+      set(L, "reach", static_cast<double>(o->data[1]));
+    }
     return 1;
   }
   // wb.lock(object entry) -> how that object opens, from the server's own description of it and the
@@ -3527,7 +3570,7 @@ class LuaBrain final : public Brain {
         {"auction_sell", l_auction_sell}, {"auction_bid", l_auction_bid}, {"auction_mine", l_auction_mine},
         {"auction_bids", l_auction_bids}, {"auction_cancel", l_auction_cancel}, {"auction_hello", l_auction_hello},
         {"auction_notices", l_auction_notices}, {"home", l_home}, {"transports", l_transports}, {"board", l_board},
-        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"bobber", l_bobber}, {"show", l_show}, {"watched", l_watched}, {"life_event", l_life_event}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"friendly", l_friendly}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points}, {"talent_wipe_cost", l_talent_wipe_cost}, {"talent_wipe", l_talent_wipe},
+        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"bobber", l_bobber}, {"show", l_show}, {"watched", l_watched}, {"life_event", l_life_event}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"friendly", l_friendly}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points}, {"talent_wipe_cost", l_talent_wipe_cost}, {"talent_wipe", l_talent_wipe}, {"unlearn", l_unlearn},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"casts", l_casts}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"walk", l_walk}, {"walking", l_walking}, {"online", l_online}, {"trade_gold", l_trade_gold}, {"trade_show", l_trade_show}, {"cast_trade", l_cast_trade}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"heard", l_heard}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"flying", l_flying}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"reaction", l_reaction}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},

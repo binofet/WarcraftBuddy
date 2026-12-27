@@ -110,8 +110,15 @@ class SpellData {
   struct Recipe {
     uint32_t skill = 0, yellow = 0, grey = 0, makes = 0;
     uint32_t reagent[8] = {}, count[8] = {};
+    uint32_t place = 0;                      // The workplace it needs near by (SpellFocusObject.dbc: anvil, forge...).
+    uint32_t tool[2] = {}, tool_item[2] = {};  // What has to be in the bags: kinds of tool, and items by number.
   };
   bool recipe(uint32_t spell, Recipe* out) const;
+  // "Anvil", "Blacksmith Hammer"; empty when unknown.
+  std::string place_name(uint32_t place) const;
+  std::string tool_name(uint32_t kind) const;
+  // Every kind of tool that one of this kind serves as, its own included: a better rod also does a lesser one's work.
+  std::vector<uint32_t> serves_as(uint32_t kind) const;
   // What a vendor asks besides copper (a vendor list's special cost): honor and arena points, the arena
   // rating it takes, and items handed over. False when the table is missing or does not know it.
   struct SpecialCost { uint32_t honor = 0, arena = 0, rating = 0, item[5] = {}, count[5] = {}; };
@@ -131,7 +138,7 @@ class SpellData {
   };
   static bool map(const std::string& path, uint32_t min_fields, Table* out);
   Table maps_, special_costs_;
-  Table spell_, cast_times_, ranges_, radii_, durations_, locks_, areas_, factions_, talents_, talent_tabs_, skill_lines_, skill_abilities_;
+  Table spell_, cast_times_, ranges_, radii_, durations_, locks_, areas_, factions_, talents_, talent_tabs_, skill_lines_, skill_abilities_, places_, tools_;
   std::unordered_map<uint32_t, uint32_t> ability_of_;   // spell -> its SkillLineAbility record
 };
 

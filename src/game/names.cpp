@@ -261,6 +261,12 @@ bool Names::apply_item(ByteView body) {
       if (static_cast<int32_t>(spell) > 0 && trigger == 6 && !item.teaches) item.teaches = spell;
     }
     item.complete = r.ok();
+    r.u32();           // Binding.
+    r.cstr();          // Description.
+    r.skip(15 * 4);    // Page, language, material, quest, lock, material, sheath, two random properties, block, set,
+                       // durability, area, map and the kind of bag it goes into.
+    uint32_t tool = r.u32();
+    if (r.ok()) item.tool = tool;
   }
   if (!item.complete) {
     ItemName plain;
