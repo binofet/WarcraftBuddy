@@ -3,6 +3,7 @@
 local inc, SEEN = {}, {}
 function include(n)
   if n == "turned_seen" then return SEEN end
+  if n == "risen_seen" then return "" end   -- what gets up out of them is counted apart (risen.lua, its own check)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
   return inc[n]
 end

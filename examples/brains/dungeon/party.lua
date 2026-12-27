@@ -4575,7 +4575,7 @@ function lead_fight(obs, foes)
     local gap = field.gap(obs, memory.anchor)
     if type(memory.fight_gap) ~= "number" or gap > memory.fight_gap then memory.fight_gap = gap end
   end
-  if not party.raid then include("outlast").watch(obs, foes) include("came_later").watch(obs, foes) include("turned").fight(obs, foes, say) end   -- what each deals; who came together
+  if not party.raid then include("outlast").watch(obs, foes) include("came_later").watch(obs, foes) include("turned").fight(obs, foes, say) include("risen").fight(obs, foes, say) end   -- what each deals; who came together
   -- Who joins a fight under way, and where: that is what loses fights.
   for _, unit in ipairs(foes) do
     if memory.fighting and not memory.fought[unit.guid] then
@@ -6155,7 +6155,7 @@ lure_use = {
 
 local function clear(obs, foes, goal)
   field.track(obs)
-  if not party.raid then include("turned").track(obs, say) end
+  if not party.raid then include("turned").track(obs, say) include("risen").track(obs, say) end
   include("rounds").track(obs, field.patrols)
   tally(obs)
   outside_note(obs)
@@ -6508,7 +6508,7 @@ local function clear(obs, foes, goal)
     memory.patrol_wait = 0
     -- A pull that may bring four or more is the whole lot: rested to the
     -- full first, and fought well back on ground already cleared.
-    local expect, own, near_by, seen = field.expect(obs, pack, others)
+    local expect, own, near_by, seen, rise = field.expect(obs, pack, others)
     local joined = late_here(obs, pack[1])
     -- A boss in the pull, or beside it: the same as a pull of four (healer and
     -- casters full, the sheep and the sap) - Kam Deepfury with his cell,
@@ -6571,7 +6571,8 @@ local function clear(obs, foes, goal)
         memory.big_said = pack[1].guid
         include("events").out("big_pull", obs.time, { expected = expect })
         say(obs, string.format("big pull: %d (pack %d, %d near it, %d seen here before%s), plan=%s%s", expect, own, near_by, seen,
-                               joined and ", late joiners here before" or "", plan, corner and " round a corner" or ""))
+                               joined and ", late joiners here before" or "", plan,
+                               (corner and " round a corner" or "") .. (rise > 0 and string.format(", %d of it to rise or be called", rise) or "")))
         -- Who else stands in view, and where: what joins such a pull is told
         -- by the "joined" lines only once it runs. (dg5h, the Slave Pens,
         -- 2026-12-26 05:52:35: a Slavehandler and his three, a lot of their
@@ -9351,9 +9352,20 @@ function decide(obs)
       end
       -- The leader dead in it, the fight is over for him; no "over" line is written then.
       if type(memory.fighting) == "number" and memory.run then
+        -- Who came, against how many were counted: these are the fights to learn from.
+        local kinds, told = {}, {}
+        for guid in pairs(type(memory.fought) == "table" and memory.fought or {}) do
+          local u = find(obs.units, guid)
+          local name = u and (u.name or tostring(u.entry)) .. (u.dead and " dead" or "") or "out of view"
+          kinds[name] = (kinds[name] or 0) + 1
+        end
+        for name, n in pairs(kinds) do told[#told + 1] = string.format("%d %s", n, name) end
+        table.sort(told)
+        say(obs, string.format("fight %d lost its leader after %.1f s: counted %s, most at once %d; who came: %s", memory.run.pulls or 0, obs.time - memory.fighting,
+                               tostring(memory.expect or "nothing"), memory.run.most or 0, #told > 0 and table.concat(told, ", ") or "nobody in view"))
         include("events").out("fight_over", obs.time, { fight = memory.run.pulls or 0, seconds = obs.time - memory.fighting, hp = 0, most = memory.run.most or 0, leader_died = true })
       end
-      memory.fighting, memory.target = nil, nil
+      memory.fighting, memory.target, memory.expect = nil, nil, nil
       set_phase(obs, "down")
     elseif memory.phase == "down" then
       memory.wiped = nil

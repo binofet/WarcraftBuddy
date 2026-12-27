@@ -71,6 +71,7 @@ for t = 1001, 1010 do decide(obs_of(t, 1, { foe(FOE, 1706, "Defias Prisoner") })
 for t = 1011, 1030 do decide(obs_of(t, 1, { foe(FOE, 1706, "Defias Prisoner") }, { dead = true, health = 0 })) end
 ev = events("fight_over")
 expect(#ev == 1 and string.find(ev[1], '"leader_died":true', 1, true), "the leader dead in it: the fight is over, once", all())
+expect(readable("lost its leader after ") and readable("who came: 1 Defias Prisoner"), "and in words: how long, how many counted, who came", all())
 ev = events("died")
 expect(#ev == 1 and string.find(ev[1], '"by":"Defias Prisoner","leader":"Degdan","who":"Degdan"}', 1, true), "his death, by what, once", all())
 -- A boss that turned into another in the fight counts for its stop, alive or
