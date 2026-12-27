@@ -142,6 +142,19 @@ local function town_there(obs, side, dock, ride)
   return false
 end
 
+-- The stone in our bags, and ready by the time we step off over there: home at once when all is paid, so no town of our
+-- level is needed. 334 of 610 of the Alliance's newcomers, of 21 to 29, held 612 finished quests taken in Kalimdor only,
+-- where their side's list has no town for those levels (Muradin, 27 Dec).
+local STONE, STONE_SPELL = 6948, 8690
+local function stone_by(obs, route)
+  local left = wb.cooldown(STONE_SPELL)
+  if (left or 0) > apart(obs, route.from) / PACE + RIDE then return false end
+  local home = wb.home and wb.home()
+  if not home or home == route.to.map then return false end
+  for _, item in ipairs(quest.holdings(obs)) do if item.entry == STONE then return true end end
+  return false
+end
+
 -- The highest ground too far over us (travel's own measure) from the pier over there to the taker; nil: fair.
 local function between(obs, pier, t)
   if not wb.ground_levels then return nil end
@@ -185,9 +198,15 @@ function M.choose(obs, side)
         end
       end
       for _, b in pairs(by) do
-        if town_there(obs, side, b.route.to, ride) then
-          local list, worth, xp, time = pick(obs, b.route, b.list)
-          if worth > most then best, most = { route = b.route, list = list, xp = xp, time = time }, worth end
+        local list, worth, xp, time = pick(obs, b.route, b.list)
+        if worth > most then
+          if town_there(obs, side, b.route.to, ride) or stone_by(obs, b.route) then
+            best, most = { route = b.route, list = list, xp = xp, time = time }, worth
+          elseif not (type(s.barred) == "number" and obs.tick >= s.barred and obs.tick - s.barred < HOUR) then       -- said once an hour
+            s.barred = obs.tick
+            wb.log(string.format("not over the sea by the %s, though %d quests would bring %.0f an hour: no town there for level %d, and the stone not ready",
+                                 b.route.name, #list, worth * 3600, obs.level))
+          end
         end
       end
     end

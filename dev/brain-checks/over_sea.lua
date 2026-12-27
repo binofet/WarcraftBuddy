@@ -54,6 +54,28 @@ t = start(1000)
 expect(not sea.choose(obs(t, { quests = held(3765) }), side), "taken on this side: not over the sea")
 expect(not sea.choose(obs(t + 240, { quests = { { id = 493, objectives = {} } } }), side), "not finished: not")
 expect(not sea.choose(obs(t + 480, { quests = held(493, 1065) }), { hubs = { HUBS[1] } }), "no town for us over there: not")
+-- No town over there for our level: by the stone home, when it is in the bags and ready by the time we step off (181 s and the way to the tower).
+do
+  local few, left, at = { hubs = { HUBS[1] } }, 0, { 1, -440, -2640, 96 }
+  local real_home, real_cooldown = rawget(wb, "home"), rawget(wb, "cooldown")
+  wb.home, wb.cooldown = function() return unpack(at) end, function(spell) return spell == 8690 and left or 0 end
+  local stone = { { entry = 6948, guid = "stone", count = 1 } }
+  local function try(o) memory.over_sea.at = nil o = o or {} o.quests, o.items = held(493, 1065), o.items or stone return sea.choose(obs(t + 480, o), few) end
+  local r = try()
+  expect(r and #r.hand_in == 2, "no town for us over there, the stone ready: by it home", r)
+  left = 150
+  expect(try(), "ready before we step off: too")
+  left, said, memory.over_sea.barred = 1700, {}, nil
+  expect(not try() and #said == 1 and said[1]:find("no town there for level 25, and the stone not ready", 1, true), "not ready by then: not, and said why", said[1])
+  expect(not try() and #said == 1, "said once an hour", #said)
+  left = 0
+  expect(not try({ items = {} }), "no stone in the bags: not")
+  at = { 0, -20, -900, 57 }
+  expect(not try(), "the stone's home over there: not")
+  at = {}
+  expect(not try(), "the stone's home not known: not")
+  wb.home, wb.cooldown = real_home, real_cooldown
+end
 expect(not sea.choose(obs(t + 720, { quests = held(493, 1065) }), { hubs = HUBS, towns = {} }), "a resident lives where it lives: not")
 expect(not sea.choose(obs(t + 960, { quests = held(493, 1065), party = { { name = "a" } } }), side), "in a party: not")
 for i, m in ipairs({ { "quest", "trip" }, { "mount", "trip" }, { "errands", "far" }, { "errands", "broken" }, { "travel", "tunnel" }, { "travel", "sail" }, { "life", "leave" } }) do
