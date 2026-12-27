@@ -6,7 +6,9 @@
 -- the kind of value all of them keep in it. Better: a name of the file's own.
 -- Not seen: memory[key], and a write through another name for memory.
 local SHARED = {
-  changed = { "true, a tick, or a guid to mark; nil", "dungeon/asleep", "dungeon/party" },
+  changed = { "true, a tick, or a guid to mark; nil", "dungeon/asleep", "dungeon/hold", "dungeon/party" },
+  charmed = { "guid; nil", "dungeon/hold", "dungeon/party" },
+  charmed_at = { "tick; nil", "dungeon/hold", "dungeon/party" },
   channel = { "tick, one class each", "classes/mage", "classes/warlock" },
   chore = { "table: name, tries, walk", "dungeon/lever", "dungeon/party" },
   conjures = { "count", "dungeon/camp", "water" },
@@ -31,7 +33,8 @@ local SHARED = {
   seen = { "table by guid", "dungeon/field", "dungeon/party" },
   shy = { "table", "class", "dungeon/bystander", "dungeon/fend", "dungeon/party" },
   sight_until = { "tick", "dungeon/haul", "dungeon/party" },
-  sleeper = { "guid", "dungeon/asleep", "dungeon/party" },
+  sleeper = { "guid", "dungeon/asleep", "dungeon/hold", "dungeon/party" },
+  sleepless = { "table by guid", "dungeon/hold", "dungeon/party" },
   still = { "table: x, y, z, map, tick, said, placed; nil", "dungeon/chance", "dungeon/party" },
   still_wait = { "table: tick, said, placed; nil", "dungeon/chance", "dungeon/party" },
   stone = { "tick of the Healthstone; the party clears what it once kept there", "classes/warlock", "dungeon/party" },

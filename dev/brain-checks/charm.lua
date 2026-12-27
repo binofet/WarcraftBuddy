@@ -1,0 +1,158 @@
+-- A second enemy held, by a warlock's Succubus (dungeon/hold.lua, class.pet_hold):
+-- Seduction by order, on a humanoid nobody strikes, beside the mage's sheep.
+-- (Until 26 Dec 2026 she cast it by herself at whom all were striking: the held
+-- one was struck after 0.43 s in the middle of 198.)
+local inc, bad = {}, 0
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local none = function() end
+local NAMES = { [118] = "Polymorph", [6358] = "Seduction", [686] = "Shadow Bolt", [348] = "Immolate" }
+local kind, held, book, cast, petcast, bar, PET = 7, {}, {}, {}, {}, nil, "F140000000000009"
+local function fresh(name)
+  for k in pairs(inc) do inc[k] = nil end
+  held, cast, petcast = {}, {}, {}
+  wb = setmetatable({ name = name, log = none, keep = function() return true end, kept = none,
+    spellbook = function() return book end, spell_count = function() return #book end,
+    services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+    creature = function() return { type = kind, rank = 1 } end, combo_points = function() return 0 end, cooldown = function() return 0 end,
+    mounted = function() return false end, auras = function(g) return held[g] and { { spell = held[g] } } or {} end,
+    spell = function(id)
+      return NAMES[id] and { name = NAMES[id], cost = id == 6358 and 0 or 75, cost_percent = id == 6358 and 24 or 0, power_type = 0, cooldown = 0, cast_time = 1500, range = 30, range_min = 0,
+        range_friend = 40, effects = { id == 9474 and 10 or 6, 0, 0 }, points = { 400, 0, 0 }, auras = { id == 348 and 3 or 0, 0, 0 }, targets = { 0, 0, 0 } } or nil
+    end,
+    cast = function(id, g) cast[#cast + 1] = { id = id, on = g } return true end,
+    pet = function() return bar and PET or nil end, pet_spells = function() return bar or {} end, pet_attack = function(g) petcast[#petcast + 1] = "attack " .. g end,
+    pet_cast = function(id, g) petcast[#petcast + 1] = id .. " " .. g end, pet_autocast = none, pet_mode = none, pet_follow = none,
+    move_to = function() return true end, approach = function() return true end }, { __index = function() return none end })
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  memory.woke, memory.inside = "used", true
+end
+local function foe(i, x, target)
+  return { guid = "F130001CB700000" .. i, entry = 7351, name = "Cultist", hostile = true, dead = false, is_player = false, health = 3700, max_health = 3700,
+    x = x, y = 0, z = 0, distance = x, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0x80000, target = target }
+end
+
+
+local function id(i) return foe(i, 1).guid end
+-- The leader: n on us; mage: 1 there, 0 none, "dead"; warlock: his word (3 a Succubus).
+-- `at(o, tick)`: what changes on the way.
+local function leader(n, mage, warlock, at, ticks)
+  book, bar = {}, nil
+  fresh("Degdan")
+  on_input("instance rfd")
+  memory.on_map, memory.arrived, memory.shop = 129, 0, false
+  memory.woke, memory.inside = "used", true
+  memory.phase, memory.stop, memory.since = "fight", 2, 1000
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+  local ME, seen, last = "0000000000000300", {}, nil
+  wb.tell = function(_, t) if string.sub(t, 1, 3) == "st " then last = string.match(t, "(%S+)$") end end
+  for tick = 1, ticks or 24 do
+    local t = tick + 1000
+    local o = { tick = t, time = t / 4, guid = ME, map = 129, x = 0, y = 0, z = 0, facing = 0, health = 1845, max_health = 1845, power = 300, max_power = 1000,
+      power_type = 1, level = 37, class = 1, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {},
+      in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+    memory.fighting = memory.fighting or o.time - 5
+    memory.anchor = memory.anchor or { x = 0, y = 0, z = 0 }
+    for i = 1, n do
+      o.units[i] = foe(i, 2 + i, ME)
+      if held[id(i)] == 6358 or held[id(i)] == 118 then o.units[i].target, o.units[i].unit_flags = nil, 0xC0000 end
+    end
+    memory.now = o.time
+    for i, name in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
+      local dead = name == "Degzan" and mage == "dead"
+      o.party[i] = { name = name, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 5, x = -5, y = 0, z = 0,
+        health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 37, dead = false }
+      on_message(name, string.format("hi 129 %s %d 0 %d 1 0 0 - 0", name == "Degmir" and "healer" or "dps", dead and 1 or 0,
+        name == "Degzan" and mage ~= 0 and 1 or name == "Degvar" and (at and at.word and at.word(tick) or warlock) or 0))
+    end
+    if at and at.before then at.before(o, tick) end
+    decide(o)
+    seen[#seen + 1] = { charmed = memory.charmed, sleeper = memory.sleeper, target = memory.target }
+    if memory.charmed and memory.charmed == memory.target then return { clash = true }, seen, last end
+  end
+  return { charmed = memory.charmed, sleeper = memory.sleeper, target = memory.target }, seen, last
+end
+local r, seen, last = leader(4, 1, 3)
+expect(r.charmed and r.sleeper and r.charmed ~= r.sleeper and r.charmed ~= r.target and r.sleeper ~= r.target, "four, a mage and a Succubus: two different ones, neither the one we strike", tostring(r.charmed) .. " " .. tostring(r.sleeper))
+expect(last == r.charmed, "told to the others at the end of st", last)
+r = leader(3, 1, 3)
+expect(r.sleeper and not r.charmed, "three: the mage's alone", r.charmed)
+r = leader(3, "dead", 3)
+expect(r.charmed and not r.sleeper, "three, the mage dead: the warlock's alone", tostring(r.charmed) .. " " .. tostring(r.sleeper))
+r = leader(4, 1, 0)
+expect(r.sleeper and not r.charmed, "no Succubus out: nobody charmed", r.charmed)
+kind = 1
+r = leader(4, 1, 3)
+expect(r.sleeper and not r.charmed, "beasts: the mage's alone", r.charmed)
+kind = 7
+r = leader(4, 0, 3, { before = function() for i = 1, 4 do held[id(i)] = 348 end end })
+expect(not r.charmed, "burning, all of them: nobody", r.charmed)
+r, seen = leader(4, 1, 3, { word = function(tick) return tick < 12 and 3 or 0 end })
+expect(seen[8].charmed and not r.charmed, "the Succubus dies: let go", r.charmed)
+r, seen = leader(4, 0, 3, nil, 60)
+local first = seen[8].charmed
+expect(first and seen[60].charmed ~= first, "eight seconds without the hold: that one no more", tostring(seen[60].charmed))
+r, seen = leader(4, 0, 3, { before = function(o) if memory.charmed then held[memory.charmed] = 6358 end end }, 60)
+expect(seen[8].charmed and seen[60].charmed == seen[8].charmed, "held, and so out of the fight's list: kept", tostring(seen[60].charmed))
+for _, odd in ipairs({ { 7, {} }, { {}, "x" } }) do
+  local ok, err = pcall(leader, 4, 0, 3, { before = function(_, tick) if tick == 1 then memory.charmed, memory.charmed_at, memory.pet_holds = odd[1], odd[2], odd[2] end end })
+  expect(ok, "remembered in another shape: no error", err)
+end
+-- The others gone, the charmed one held and in no list: fought at last.
+r, seen = leader(4, 0, 3, { before = function(o, tick)
+  if memory.charmed and tick < 20 then held[memory.charmed] = 6358 end
+  if tick >= 20 then for i = #o.units, 1, -1 do if not held[o.units[i].guid] then table.remove(o.units, i) end end end
+end }, 40)
+expect(seen[15].charmed and memory.target == seen[15].charmed and not memory.charmed, "alone at the end, held: fought", tostring(memory.target))
+
+-- The warlock: the first is struck, the second for his Succubus.
+local MANA
+local function warlock(demon, name, charmed, ticks, on)
+  book = { { id = 686, name = "Shadow Bolt", level = 1 } }
+  bar = demon
+  fresh("Degvar")
+  held[id(2)] = on
+  local LEAD = "0000000000000401"
+  local words
+  for tick = 1, ticks or 6 do
+    local t = tick + 2000
+    local o = { tick = t, time = t / 4, guid = "0000000000000403", map = 129, x = 0, y = 0, z = 0, facing = 0, health = 1178, max_health = 1178, power = 2500, max_power = 2824,
+      power_type = 0, base_mana = 800, level = 37, class = 9, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {},
+      objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+    o.units[1], o.units[2] = foe(1, 14, LEAD), foe(2, 15, LEAD)
+    o.units[3] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 13, y = 1, z = 0, distance = 13, health = 1845, max_health = 1845 }
+    o.party[1] = { name = "Degdan", guid = LEAD, unit = 3, in_view = true, online = true, distance = 13, x = 13, y = 1, z = 0, health = 1845, max_health = 1845,
+      power = 300, max_power = 1000, power_type = 1, level = 37, dead = false }
+    if MANA then o.units[4] = { guid = PET, entry = 1863, name = "Succubus", hostile = false, dead = false, health = 900, max_health = 900, power = tick == 1 and 2700 or MANA, max_power = 2738,
+      power_type = 0, x = 2, y = 0, z = 0, distance = 2, unit_flags = 0x8, is_player = false } end
+    memory.now = o.time
+    on_message("Degdan", string.format("st fight 129 13.0 1.0 0.0 %s 13.0 0.0 0.0 none 0 0 0%s", id(1), charmed and " " .. charmed or ""))
+    decide(o)
+    words = include("hold").word(o)
+  end
+  local s = table.concat(petcast, ", ")
+  local struck = {}
+  for _, c in ipairs(cast) do struck[tostring(c.on)] = true end
+  return s, words, struck[id(2)]
+end
+local SUCCUBUS = { { id = 6358, name = "Seduction", autocast = false }, { id = 7814, name = "Lash of Pain", autocast = true } }
+local s, word, struck = warlock(SUCCUBUS, nil, id(2))
+expect(s == "6358 " .. id(2) and word == 3 and not struck, "told once to seduce the one named, sent at nobody else", s .. " / " .. tostring(word))
+s = warlock(SUCCUBUS, nil, id(2), 6, 6358)
+expect(s == "", "held already: not again, and sent at nobody", s)
+s = warlock(SUCCUBUS, nil, "none")
+expect(string.find(s, "attack " .. id(1), 1, true) and not string.find(s, "6358", 1, true), "nobody named: she strikes what we strike", s)
+s = warlock(SUCCUBUS, nil, nil)
+expect(string.find(s, "attack " .. id(1), 1, true) ~= nil, "a leader who says no such word: the same", s)
+s, word = warlock({ { id = 3110, name = "Firebolt", autocast = true } }, nil, id(2))
+expect(string.find(s, "attack " .. id(1), 1, true) and word == 0, "an imp: he says 0, and it strikes", s .. " / " .. tostring(word))
+MANA = 300
+s, word = warlock(SUCCUBUS, nil, id(2), 20)
+expect(word == 0 and string.find(s, "attack " .. id(1), 1, true) and select(2, string.gsub(s, "6358", "")) == 1, "her mana gone: he says 0, and she strikes what we strike", s .. " / " .. tostring(word))
+s, word = warlock(SUCCUBUS, nil, id(2), 20, 6358)
+expect(word == 3 and s == "", "her mana gone while she holds: still 3, and left at it", s .. " / " .. tostring(word))
+if bad > 0 then error("failed: " .. bad) end
