@@ -6733,6 +6733,8 @@ function shopping(obs)
     end
   end
   tame_plan_step(obs)
+  local on = include("stop_way").step(obs, say)   -- a stop over ground far above us is left out
+  if on ~= nil then memory.shop = on end
   if memory.shop then return memory.shop end
   -- Shopping given up there is not given up here: once on another map or
   -- 500 yards off, asked again (dga 2026-12-24 09:15: given up by
