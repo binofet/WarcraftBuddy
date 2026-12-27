@@ -6,8 +6,10 @@
 --   resident.lua: if brawl_ground.input(text) then return end          -- on_input
 --                 if brawl_ground.step(obs, busy) then return "brawl" end   -- busy(): why this one cannot come now, or nil
 --
---   "brawl <map> <x> <y> <z> <radius> <until, unix seconds> <share, 0 to 1> <levels, 40-49>
+--   "brawl <map> <x> <y> <z> <radius> <until> <share, 0 to 1> <levels, 40-49>
 --          [<service from> <last amen>]"            without the last two: a brawl from the start, no truce
+--   All times are the policy's own clock, obs.time: unix seconds less the number in ~/.local/state/wb/clock. In the first
+--   trial (27 Dec) they came as unix seconds: seven sat down, and neither the service nor the end ever came. Refused now.
 --   "brawl share 0.5"   more of them, while it runs     "brawl off"   over now, for whoever hears it     "brawl why"
 --
 -- Who comes: each has a place in the line, the same for the whole brawl, and comes when the share reaches it. Soldiers and
@@ -21,7 +23,7 @@
 --   "service: confesses <k>, <side>"                    stands there: now they are said
 --   "service: amen, <side>"                             both priests, the last words before the truce ends
 -- The same stands on the board "service", one small file for each who comes (wb.post): side, here, priest, and
--- says = { what = "sermon" | "steps up" | "confesses" | "amen", n, at = unix seconds }.
+-- says = { what = "sermon" | "steps up" | "confesses" | "amen", n, at = obs.time }.
 -- The other side does not understand what is said (each speaks its own tongue, as the game has it), so there are two priests,
 -- who take turns, and each side has its own words. Emotes are read by both.
 --
@@ -110,6 +112,8 @@ function M.input(text)
     if not (map and x and y and z and r and till and share and #bands > 0) or from and not (from < amen and amen <= till) then
       error("brawl <map> <x> <y> <z> <radius> <until> <share> <levels a-b,c-d> [<service from> <last amen>]")
     end
+    -- obs.time counts from late December 2026 (the client's clock file), so a number this large can only be unix seconds.
+    if till > 1e9 then error("brawl: times are obs.time, not unix seconds: take off the number in ~/.local/state/wb/clock") end
     -- Told again while here (another end, another share): we stay.
     local was = m and m.joined and m or {}
     memory.brawl_ground = { map = map, x = x, y = y, z = z, r = r, till = till, share = share, levels = bands, from = from, amen = amen,
