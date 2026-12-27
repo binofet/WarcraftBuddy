@@ -518,6 +518,14 @@ end
 M.junk = junk                    -- for market.lua's lots (resident.lua), and dev/brain-checks/drink_not_sold.lua
 M.provision = provision          -- food or drink
 
+-- A scroll, which none of our brains reads (dungeon/surplus.lua): sold only when the bags are nearly full, as
+-- spare quest items are. On 27 Dec 87 newcomers had no free place; 81 of them held scrolls, in the middle five stacks.
+local function spare_scroll(item, f, keep)
+  local ours = memory.artisan and memory.artisan.on and memory.artisan.keep
+  return f ~= nil and f.class == 0 and f.subclass == 4 and carried(item) and (item.sell_price or 0) > 0 and (item.quality or 1) < 3 and
+         not (keep and keep[item.entry]) and not (ours and ours[item.entry]) and not (memory.trades and memory.trades.keep and memory.trades.keep[item.entry])
+end
+
 -- Room is being made just now, for a dungeon (M.sell).
 local function making_room(obs, m)
   return type(m.room) == "number" and obs.tick >= m.room and obs.tick - m.room < 8
@@ -531,9 +539,10 @@ local function junk_item(obs, keep)
   if free <= 2 or free < want and making then m.clearing = true elseif free >= want then m.clearing = nil end
   local first, n, spare, worth = nil, 0, nil, math.huge
   for _, item in ipairs(obs.items) do
-    if junk(obs, item, keep) then
-      local f = item_facts(item.entry)
-      if f and f.class == 12 then
+    local f = item_facts(item.entry)
+    local scroll = m.clearing and spare_scroll(item, f, keep)
+    if scroll or junk(obs, item, keep) then
+      if scroll or f and f.class == 12 then
         if m.clearing then
           n = n + 1
           local w = (item.sell_price or 0) * (item.count or 1)
@@ -1151,6 +1160,16 @@ local function needs(obs, keep)
   end
   -- Before a dungeon: what sells, and a mender while we are there. No lesson, no trip.
   if making_room(obs, m) then n = { sell = spoils > 0 and "strong" or nil, repair = n.repair and "strong" } end
+  -- No place free and nothing to sell for one: the counter gives us nothing (buy). On 27 Dec, 05:25 to 06:25, 82
+  -- newcomers came away with nothing 504 times, set out again two minutes later, and earned nothing (Rexxar).
+  if (obs.free_slots or 0) < 1 and spoils == 0 and (n.food or n.drink or n.ammo or n.bag or n.arms) then
+    n.food, n.drink, n.ammo, n.bag, n.arms = nil, nil, nil, nil, nil
+    local at = m.no_room
+    if type(at) ~= "number" or obs.tick < at or obs.tick - at >= 14400 then          -- said once an hour
+      m.no_room = obs.tick
+      wb.log("errands: no free place and nothing a trader would take: nothing is bought")
+    end
+  end
   for key in pairs(n) do if cooling(obs, key) then n[key] = nil end end
   return n
 end
