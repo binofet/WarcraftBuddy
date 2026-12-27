@@ -73,4 +73,24 @@ function M.who(obs, say, door)
   return memory.sought.name, false
 end
 
+-- The other side of it: a member far from the leader, out on the land, goes to
+-- whichever is nearer, the leader or the door. (Oulbel, 2026-12-27: up at the
+-- spirit healer, it came to within 390 yards of its leader at 07:21:19, turned
+-- about for the door 2,000 yards off, and died alone at 07:25:09, 692 yards from
+-- him.) One place is walked to until the leader has gone 200 yards from it, the
+-- distance party.lua calls far here. No way to him: the door, as before.
+function M.to_leader(obs, st, meet)
+  local p = memory.to_him
+  if type(p) ~= "table" or type(p.x) ~= "number" or type(p.y) ~= "number" or p.map ~= obs.map then p = nil end
+  local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+  if type(st) ~= "table" or type(st.x) ~= "number" or type(st.y) ~= "number" or st.map ~= obs.map or gap(st, obs) >= gap(meet, obs) then
+    memory.to_him = nil
+    return nil
+  end
+  if not p or gap(p, st) > 200 or gap(p, obs) < 6 then p = { x = st.x, y = st.y, z = st.z, map = obs.map } end
+  memory.to_him = p
+  if memory.unreachable == string.format("%d:%d", math.floor(p.x), math.floor(p.y)) then return nil end
+  return p
+end
+
 return M
