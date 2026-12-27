@@ -987,6 +987,7 @@ end
 
 -- A fight ends a walk: what is on us runs along otherwise.
 local function engage(obs, target)
+  if target and include("held_back").is(target.guid) then return end   -- not finished off where it stands
   if memory.going then
     memory.going = nil
     if obs.moving then wb.stop() end
@@ -2937,6 +2938,7 @@ local function tank_fight(obs, foes)
   if off_blast(obs, foes) then return end
   if not party.raid and include("cone").step(obs, foes, go, say) then return end   -- sprayed at another, the tank between
   local target = loose(obs, foes) or find(foes, memory.target) or foes[1]
+  if include("held_back").is(target.guid) then return end   -- no blow or throw at it now (held_back.lua)
   -- A walk begun to another one ends when what we are on now is in reach: the class file
   -- orders nothing there, and the walk ran on. (Ourdan, the Mana-Tombs, 2026-12-26
   -- 23:35:17, from the recording: for one tick to a Sorcerer 37 yards off, then on the
@@ -3242,6 +3244,7 @@ function member_fight(obs, foes, role, orders)
   if role ~= "healer" and stop_caller(obs, foes) then return end
   if orders.retreat and retreat_member(obs, foes, role, orders) then return end
   foes = awake(foes, orders.sleeper)
+  if type(memory.held_back) == "table" then foes = include("hold").without(foes, memory.held_back.spare) end   -- the others first
   local on_me
   for _, unit in ipairs(foes) do if unit.targeting_me then on_me = on_me or unit end end
   local lead = orders.unit
@@ -9428,6 +9431,10 @@ function decide(obs)
     end
   end
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs), true)))))
+  if party and not party.escort then
+    class.spared = include("held_back").bars
+    if include("held_back").watch(obs, foes, leading and say or nil) then include("held_back").quiet(obs, class, role == "healer") end
+  end
   if leading and party.escort then hear_frames(obs) end
   if #foes > 0 and here and obs.map == here.map then include("bystander").calm(obs, foes) end   -- those who sit quiet beside it
   if not party.raid and here and obs.map == here.map and
