@@ -2508,22 +2508,38 @@ end
 -- are we: our next blow ends it. (Eight recordings of one warlock, dg5h-*: 226
 -- finished casts, and after 192 she was at something else within two
 -- seconds; each is 1.5 s of casting in place of her blows. At 23:35 one also took the
--- target from the tank, who died.) Told not to, once for each demon; looked at
--- again until the client shows it off.
+-- target from the tank, who died.) So never by herself. In company neither the
+-- two that eat her mana for nothing there: Soothing Kiss draws the enemy to her
+-- from whoever has it, Lesser Invisibility goes at the next blow. (dg5a-bf-charm1,
+-- the Blood Furnace, 27 Dec 2026, 00:55 to 01:27: 150 kisses, 52 times unseen, 100
+-- mana each, 48 Lashes of 160; under the price of a Seduction, 755 of her 3,147,
+-- in 60% of that time.) Told once for each demon and each change of company;
+-- looked at again until the client shows it so. Alone she gets back what we took.
+local NEVER, ALONE = { ["Seduction"] = true }, { ["Soothing Kiss"] = true, ["Lesser Invisibility"] = true }
 local function no_charm(pet)
-  if obs.class ~= 9 or memory.uncharmed == pet or not rawget(wb, "pet_spells") or not rawget(wb, "pet_autocast") then return end
-  local spells = wb.pet_spells() or {}
+  if obs.class ~= 9 or not rawget(wb, "pet_spells") or not rawget(wb, "pet_autocast") then return end
+  local company = #(obs.party or {}) > 0
+  local key = tostring(pet) .. (company and " company" or " alone")
+  if memory.uncharmed == key then return end
+  local told = memory.charm_told
+  if type(told) ~= "table" or told.pet ~= pet then told = { pet = pet, took = {} } memory.charm_told = told end
+  if told.key ~= key then told.key, told.said = key, {} end
+  local spells, waits = wb.pet_spells() or {}, false
   for _, s in ipairs(spells) do
-    if s.name == "Seduction" and s.autocast then
-      if memory.charm_told ~= pet then
-        memory.charm_told = pet
-        wb.pet_autocast(s.id, false)
-        wb.log("pet: Seduction no longer cast by itself")
+    local on
+    if NEVER[s.name] or company and ALONE[s.name] then on = false
+    elseif told.took[s.name] then on = true end
+    if on ~= nil and on ~= (s.autocast and true or false) then
+      waits = true
+      if not told.said[s.name] then
+        told.said[s.name] = true
+        if ALONE[s.name] then told.took[s.name] = not on or nil end
+        wb.pet_autocast(s.id, on)
+        wb.log(string.format("pet: %s %s by itself", s.name, on and "cast again" or "no longer cast"))
       end
-      return
     end
   end
-  if #spells > 0 then memory.uncharmed = pet end
+  if #spells > 0 and not waits then memory.uncharmed = key end
 end
 
 -- Our Succubus out and alive, and the id of her Seduction; nil without, and
@@ -2531,7 +2547,7 @@ end
 -- a share of her base mana, which the client is not told: taken of her whole
 -- mana, as in menders.lua, so a little early. (lab3, 27 Dec: 24% by the spell
 -- data; three that landed took 474 to 559 of 2,738. With less than that she was
--- told 28 times, and none came.)
+-- told 28 times, and none came.) The third: what she has and what it takes, when that is why.
 function M.charmer(o)
   if o.class ~= 9 or not rawget(wb, "pet_spells") or not rawget(wb, "pet_cast") then return nil end
   local pet = wb.pet and wb.pet()
@@ -2544,7 +2560,7 @@ function M.charmer(o)
   if f and (her.power or 0) < (f.cost or 0) + (f.cost_percent or 0) * her.max_power / 100 and (her.casting_spell or 0) ~= id then
     local h, holds = memory.pet_holds, false
     for _, a in ipairs(type(h) == "table" and h.pet == pet and wb.auras(h.guid) or {}) do if a.spell == id then holds = true end end
-    if not holds then return nil end
+    if not holds then return nil, nil, string.format("%d of %d mana", her.power or 0, math.ceil((f.cost or 0) + (f.cost_percent or 0) * her.max_power / 100)) end
   end
   return id, pet
 end

@@ -4393,6 +4393,7 @@ local lead_fight   -- with `LAST_DITCH`, which only it uses, in a block of their
 do
 local LAST_DITCH = { "Shield Wall", "Last Stand", "Divine Protection", "Barkskin", "Frenzied Regeneration" }
 function lead_fight(obs, foes)
+  include("hold").offered(obs)
   foes = include("hold").without(foes, memory.charmed)   -- spared by all that follows
   if foes[1] and foes[1].guid == memory.charmed then memory.charmed, memory.changed = nil, true end   -- nobody else left: fought
   local all_foes = foes
@@ -5944,6 +5945,7 @@ local function clear(obs, foes, goal)
                            type(memory.fight_gap) == "number" and string.format(" anchor_gap=%.0f", memory.fight_gap) or ""))
     include("events").out("fight_over", obs.time, { fight = memory.run.pulls or 0, seconds = obs.time - memory.fighting, hp = obs.health / math.max(obs.max_health, 1),
                                                     most = memory.run.most or 0, leader_died = false })
+    include("hold").told(obs, say)
     include("let_go").over(obs, say)   -- one that swims and will not stay
     memory.fight_gap = nil
     if memory.pull_spot then
