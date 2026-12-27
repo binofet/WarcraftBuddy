@@ -33,6 +33,9 @@ struct SpellInfo {
   uint32_t period_ms[3] = {};     // A periodic aura's beat.
   uint32_t triggers[3] = {};      // The spell an effect sets off (a bomb's burst).
   uint32_t duration_ms = 0;       // How long its auras stay; 0 for none or no end.
+  uint32_t family = 0;            // Whose spell it is, by class (3 mage, 5 warlock, 6 priest...); 0 for everybody's.
+  uint32_t family_flags[3] = {};  // Which spell of that family: 96 bits.
+  uint32_t class_mask[3][3] = {}; // The spells of its own family each effect works on, as bits of their family_flags.
   bool passive = false;           // Never pressed: always on once learned.
   bool companion = false;         // Brings out a vanity pet (a summon into the companion slot).
   uint32_t level = 0;             // The level it is trained at; orders the ranks of one spell.

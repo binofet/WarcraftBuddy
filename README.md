@@ -162,6 +162,10 @@ pages every `wb` process shares.
   `wb.cancel_aura(spell)` drops one of our own auras; `wb.channeling([guid])` is the spell a unit is
   channelling; `wb.group()` lists every other member of the party or raid and `wb.tell_party` reaches
   all of them; `wb.spell(id)` adds `dispel` (1 magic, 2 curse, 3 disease, 4 poison) and `mechanic`.
+  Which spells an aura works on: `family` and `family_flags` (three 32-bit words) say which spell this
+  is, `class_masks[effect]` (three words, or false) which spells of the same family that effect changes:
+  those that share a bit in the same word. `misc[effect]` says what it changes (for `auras` 107 and 108,
+  14 is the cost).
 - **Mounts.** `wb.mounted()` and `wb.dismount()`; `wb.spell(id).points` gives
   each effect's amount. The class engine rides the fastest mount a character
   knows on runs over 70 yards with no enemy near, and gets off to fight.

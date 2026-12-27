@@ -3367,12 +3367,30 @@ class LuaBrain final : public Brain {
     lua_createtable(L, 3, 0);
     for (int i = 0; i < 3; ++i) lua_pushnumber(L, info.points[i]), lua_rawseti(L, -2, i + 1);
     lua_setfield(L, -2, "points");
+    set(L, "family", static_cast<double>(info.family));
+    lua_createtable(L, 3, 0);
+    for (int i = 0; i < 3; ++i) lua_pushnumber(L, static_cast<int32_t>(info.effect_misc[i])), lua_rawseti(L, -2, i + 1);
+    lua_setfield(L, -2, "misc");
     for (const auto& [key, values] : {std::pair<const char*, const uint32_t*>{"effects", info.effect},
-                                      {"auras", info.aura}, {"targets", info.target}, {"triggers", info.triggers}}) {
+                                      {"auras", info.aura}, {"targets", info.target}, {"triggers", info.triggers},
+                                      {"family_flags", info.family_flags}}) {
       lua_createtable(L, 3, 0);
       for (int i = 0; i < 3; ++i) lua_pushnumber(L, values[i]), lua_rawseti(L, -2, i + 1);
       lua_setfield(L, -2, key);
     }
+    // For each effect its three words, or false when it names no spells.
+    lua_createtable(L, 3, 0);
+    for (int i = 0; i < 3; ++i) {
+      const uint32_t* mask = info.class_mask[i];
+      if (mask[0] | mask[1] | mask[2]) {
+        lua_createtable(L, 3, 0);
+        for (int word = 0; word < 3; ++word) lua_pushnumber(L, mask[word]), lua_rawseti(L, -2, word + 1);
+      } else {
+        lua_pushboolean(L, 0);
+      }
+      lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "class_masks");
     return 1;
   }
   static int l_creature_name(lua_State* L) {  // nil until the server has answered.

@@ -156,6 +156,7 @@ bool SpellData::find(uint32_t id, SpellInfo* out) const {
   s.dispel = u32_at(r, 2);
   s.mechanic = u32_at(r, 3);
   s.school = u32_at(r, 225);
+  s.family = u32_at(r, 208);
   if (const uint8_t* t = durations_.records ? durations_.find(u32_at(r, 40)) : nullptr) {
     auto ms = static_cast<int32_t>(u32_at(t, 1));
     s.duration_ms = ms > 0 ? static_cast<uint32_t>(ms) : 0;
@@ -167,6 +168,8 @@ bool SpellData::find(uint32_t id, SpellInfo* out) const {
     if (const uint8_t* t = radii_.records ? radii_.find(u32_at(r, 92 + i)) : nullptr) s.radius[i] = f32_at(t, 1);
     s.period_ms[i] = u32_at(r, 98 + i);
     s.triggers[i] = u32_at(r, 116 + i);
+    s.family_flags[i] = u32_at(r, 209 + i);
+    for (uint32_t word = 0; word < 3; ++word) s.class_mask[i][word] = u32_at(r, 122 + 3 * i + word);
   }
   *out = s;
   return true;

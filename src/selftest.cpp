@@ -2423,6 +2423,68 @@ static void test_post() {
   rmdir(dir.c_str());
 }
 
+// A Spell.dbc made up here: an aura that makes one spell of its family cheaper, that spell, and one that it leaves be.
+static void test_spell_family() {
+  using namespace brain;
+  char temp[] = "/tmp/wb-family-XXXXXX";
+  std::string dir = mkdtemp(temp);
+  constexpr uint32_t kFields = 234;
+  auto spell = [](uint32_t id, std::initializer_list<std::pair<uint32_t, uint32_t>> values) {
+    std::vector<uint32_t> record(kFields);
+    record[0] = id;
+    for (auto [at, value] : values) record[at] = value;
+    return record;
+  };
+  std::vector<uint32_t> head{0x43424457, 3, kFields, kFields * 4, 1}, records;   // "WDBC".
+  for (const auto& r : {spell(10, {{208, 6}, {210, 0x40}, {72, 6}, {96, 108}, {111, 14}, {112, uint32_t(-5)}, {125, 0x80000001}, {127, 4}}),
+                        spell(20, {{208, 6}, {209, 0x80000000}, {211, 2}}), spell(30, {{208, 3}, {210, 1}})})
+    records.insert(records.end(), r.begin(), r.end());
+  FILE* f = fopen((dir + "/Spell.dbc").c_str(), "wb");
+  CHECK(f != nullptr);
+  if (!f) return;
+  fwrite(head.data(), 4, head.size(), f), fwrite(records.data(), 4, records.size(), f), fputc(0, f), fclose(f);
+  f = fopen((dir + "/policy.lua").c_str(), "w");
+  CHECK(f != nullptr);
+  if (!f) return;
+  fputs(R"(
+    function decide()
+      local aura, one, other = wb.spell(10), wb.spell(20), wb.spell(30)
+      assert(aura.family == 6 and aura.auras[2] == 108 and aura.misc[1] == 0 and aura.misc[2] == 14 and aura.misc[3] == -5)
+      assert(aura.family_flags[1] == 0 and aura.family_flags[2] == 64 and aura.family_flags[3] == 0)
+      assert(aura.class_masks[1] == false and aura.class_masks[3] == false)
+      local mask = aura.class_masks[2]
+      assert(mask[1] == 2147483649 and mask[2] == 0 and mask[3] == 4)
+      assert(one.family == 6 and one.family_flags[1] == 2147483648 and one.family_flags[3] == 2)
+      assert(other.family == 3 and other.family_flags[2] == 1 and not other.class_masks[2])
+    end
+  )", f);
+  fclose(f);
+  {
+    SpellData spells(dir);
+    CHECK(spells.ok() && spells.count() == 3);
+    struct Sink : ActionSink {
+      uint64_t act(const Action&, std::string*) override { return 1; }
+    } sink;
+    Loop loop;
+    Bus bus(loop);
+    std::string error;
+    BrainContext context{&bus, dir, "Tester", 7, &spells};
+    std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+    CHECK(lua != nullptr);
+    if (lua) {
+      Observation o{};
+      o.guid = 7;
+      lua->decide(o, sink);
+      std::string status = lua->status();
+      if (status.find("lua_errors=0") == std::string::npos) fprintf(stderr, "%s\n", status.c_str());
+      CHECK(status.find("lua_errors=0") != std::string::npos && status.find("lua_ticks=1") != std::string::npos);
+    }
+  }
+  unlink((dir + "/policy.lua").c_str());
+  unlink((dir + "/Spell.dbc").c_str());
+  rmdir(dir.c_str());
+}
+
 // Needs the client's DBC files; set WB_DBC_DIR to exercise it.
 static void test_senses(const SpellData& spells);
 static void test_spell_data() {
@@ -3840,6 +3902,7 @@ int main() {
   test_items_and_quests();
   test_battlefield();
   test_post();
+  test_spell_family();
   test_spell_data();
   test_taxi();
   test_transports();
