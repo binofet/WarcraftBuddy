@@ -2071,7 +2071,10 @@ function M.fight(o, e)
     if not c.closing or e.distance < (cls.ride_to or 14) then wb.dismount() end
     return true
   end
-  if c.waiting then return true end
+  if c.waiting then
+    if cls.cut then cls.cut(c) end   -- a cast of ours given up for what cannot wait
+    return true
+  end
   cls.fight(c)
   -- Nothing to cast at one whose shield reflects every spell: what the class has to do for
   -- itself (its `meanwhile`), and a count of what is left to stand through. (Eight fights with
