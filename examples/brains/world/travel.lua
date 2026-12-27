@@ -394,12 +394,14 @@ function M.home(obs, why)
       -- The stone is refused on a mount (reason 64: Hosnus, 25 Dec): off it
       -- first, and M.homing uses the stone once we stand. A mount that would
       -- not let go is not tried again for ten minutes.
-      if wb.mounted and wb.dismount and wb.mounted() then
+      -- In an animal's form likewise (reason 68: Fonmir in Moonglade, 26 Dec 18:14).
+      local up = wb.mounted and wb.dismount and wb.mounted()
+      if up or M.formed(obs) then
         local u = type(s.unseat) == "table" and s.unseat or nil
         if u and obs.tick >= u.at and obs.tick - u.at < 2400 then return obs.tick - u.at < UNSEAT end
-        wb.log(why .. ": off the mount for the hearthstone")
+        wb.log(why .. (up and ": off the mount" or ": out of the form") .. " for the hearthstone")
         wb.stop()
-        wb.dismount()
+        M.afoot(obs)
         s.unseat = { at = obs.tick, why = why }
         return true
       end
@@ -444,8 +446,8 @@ function M.homing(obs)
   local s = state()
   local u = type(s.unseat) == "table" and s.unseat or nil
   if u and obs.tick >= u.at and obs.tick - u.at < UNSEAT and not obs.in_combat then
-    if not (wb.mounted and wb.mounted()) then return M.home(obs, u.why) end
-    if (obs.tick - u.at) % 4 == 0 and obs.tick > u.at then wb.dismount() end
+    if not (wb.mounted and wb.mounted()) and not M.formed(obs) then return M.home(obs, u.why) end
+    if (obs.tick - u.at) % 4 == 0 and obs.tick > u.at then M.afoot(obs) end
     return true
   end
   if not s.homing then return false end
@@ -1259,6 +1261,11 @@ end
 -- Aquatic, Moonkin, Tree of Life, the two Flight Forms, Ghost Wolf.
 local FORMS = { [768] = true, [5487] = true, [9634] = true, [783] = true, [1066] = true, [24858] = true,
                 [33891] = true, [33943] = true, [40120] = true, [2645] = true }
+function M.formed(obs)             -- in a form that wb.cancel_aura takes off
+  if not wb.cancel_aura then return false end
+  for _, au in ipairs(obs.auras or {}) do if FORMS[au.spell] then return true end end
+  return false
+end
 local function afoot(obs)
   if wb.mounted and wb.dismount and wb.mounted() then wb.dismount() return true end
   if wb.cancel_aura then
@@ -1299,7 +1306,8 @@ local BORN_WITH = { [1] = { 2 }, [3] = { 6 }, [7] = { 6 }, [4] = { 26, 27 }, [11
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 -- Points on the client's list where no flight master stands: scenes and quest
 -- flights ("CC Prologue - ...", "Filming"), old doubles, the plague towers. On
--- 25 Dec 83 of the newcomers' flights ended at one of these, nobody there.
+-- 25 Dec 83 of the newcomers' flights ended at one of these, nobody there. At Nighthaven
+-- (left out by name) a druid is carried by a word to Silva or Bunthen; neither shows a board.
 local NO_MASTER = { [1] = true, [3] = true, [9] = true, [15] = true, [36] = true, [84] = true, [85] = true, [86] = true, [87] = true, [168] = true }
 local charted = {}            -- map -> the client's own list of its nodes
 local function chart(obs)
@@ -1308,7 +1316,7 @@ local function chart(obs)
     list = wb.taxi_nodes and wb.taxi_nodes(obs.map) or nil
     if type(list) ~= "table" then return {} end
     local real = {}
-    for _, n in ipairs(list) do if not NO_MASTER[n.id] and not string.find(tostring(n.name), " - ", 1, true) then real[#real + 1] = n end end
+    for _, n in ipairs(list) do if not NO_MASTER[n.id] and not string.find(tostring(n.name), " - ", 1, true) and not string.find(tostring(n.name), "Nighthaven", 1, true) then real[#real + 1] = n end end
     list = real
     charted[obs.map] = list
   end
@@ -1987,7 +1995,10 @@ local SHORE_STOP = { x = 6594.6, y = 769.8 }
 local SHORE = { x = 6604.3, y = 753.6, z = 0.1 }
 local LOOP = 1300                       -- the boat's round, 312 s, in ticks
 
-function M.island(obs) return obs.map == 1 and obs.x > 8000 end
+-- Moonglade lies as far north: Fonmir (23), set down there by the teleport, was sent to Darnassus's
+-- portal and had no flight after it (26 Dec, 18:01). Of the published spawns north of 8000 the
+-- island's begin at y 226, and Moonglade's side ends at -1152.
+function M.island(p) return p.map == 1 and p.x > 8000 and (p.y or 0) > -500 end
 local function rut_theran(obs) return obs.map == 1 and obs.x > 8300 and obs.x < 9100 and obs.z < 120 end
 
 -- Between Rut'theran at the foot of Teldrassil and the land on top there is no
@@ -2001,7 +2012,7 @@ local function at_foot(p)
   return flat(p.x, p.y, DOCK.x, DOCK.y) < 400          -- no height: about the village only
 end
 function M.by_portal(obs, place)
-  if not M.island(obs) or obs.dead or obs.ghost or (place.map and place.map ~= 1) or place.x <= 8000 then return nil end
+  if not M.island(obs) or obs.dead or obs.ghost or (place.map and place.map ~= 1) or not M.island({ map = 1, x = place.x, y = place.y }) then return nil end
   local s, foot = state(), rut_theran(obs)
   if foot == at_foot(place) then s.gate = nil return nil end
   local rest = s.gate_rest

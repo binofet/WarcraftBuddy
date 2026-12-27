@@ -93,7 +93,7 @@ function decide(obs)
   if class.taming(obs) then return end      -- Any step or press breaks the Tame Beast channel.
   emotes.tick(obs)                           -- A bit of character (#669): never takes the tick, and keeps its own limits.
   if travel.flying(obs) then return end      -- A flight path carries us: nothing to press till it sets us down.
-  side.hubs = (obs.map == 1 and obs.x > 8000) and island_hubs or side.all_hubs
+  side.hubs = travel.island(obs) and island_hubs or side.all_hubs
   -- Not from Teldrassil: its one way off is travel.sail's (the Moonspray), and no
   -- pier of ride.lua's can be walked to from there.
   include("ride").allow = not travel.island(obs)
