@@ -817,6 +817,7 @@ M.instances.tombs = {
   name = "Mana-Tombs", map = 557,
   outside = { map = 530, door = { x = -3068.1, y = 4942.8, z = -101.0 }, meet = { x = -3104.2, y = 4945.5, z = -101.5 }, unchecked = true },
   exit = { x = 13.0, y = 1.3, z = -0.9 },
+  turns = { [18431] = true },   -- Ethereal Beacon: an Apprentice some twenty seconds on (our recording, turns.lua)
   stops = {
     { boss = 18341, name = "Pandemonius", x = -68.0, y = -118.9, z = -1.2 },
     { boss = 18343, name = "Tavarok", x = -321.7, y = -222.2, z = -0.8 },
