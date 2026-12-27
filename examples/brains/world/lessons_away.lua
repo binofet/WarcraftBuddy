@@ -3,6 +3,7 @@
 -- Kingdoms and had never seen a trainer, one of them with 27 gold at level 42 (26 Dec): the nearest is about 9,500 yd off.
 --
 --   away.step(obs, m, d, start)    -- errands.lua, with no errand on: true while it uses the tick; start: may one begin
+--   away.waits(m, d)               -- errands.lua, with one on: that is said, once
 --   away.see(obs, m, d)            -- every tick: landed, died, home again
 --   away.ended(obs, m, job)        -- a visit to a trainer is over
 --
@@ -47,6 +48,9 @@ local function held(why)
   end
   return false
 end
+
+-- An errand is on: Zulgor was free at 23:41:44, and on a walk of 2,800 yd for food and drink till it was killed there.
+function M.waits(m, d) if type(m.far) ~= "table" and d.gated() then held("an errand first") end end
 
 local function begin(obs, m, d)
   local place = HORDE[obs.race] and M.PLACES[obs.class]

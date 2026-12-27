@@ -116,6 +116,9 @@ include("lessons_away").step(obs(), { looked = true }, lent, true)
 expect(count("not yet: a trainer on this map, trainer " .. STONARD) == 1, "a trainer in reach: who", all())
 world({ money = 900 }) memory.far_lessons = true run(200)
 expect(count("not yet: Mail wants ") == 1, "too poor: for what, and how much", all())
+world() memory.far_lessons = true
+run(1) memory.errands.job = { entry = 77, name = "a grocer", since = W.t, wanted = { food = true } } run(5)
+expect(count("not yet: an errand first") == 1, "an errand on: said, once", all())
 world() run(200, nil, { party = { { guid = "x" } } })
 expect(count("not yet") == 0, "one not switched on: not a word", all())
 

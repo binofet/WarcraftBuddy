@@ -2066,7 +2066,7 @@ function M.step(obs, keep, reach)
   if waiting(obs) then return m.job ~= nil end
   if wear(obs) then return true end
   local job, room = m.job, making_room(obs, m)
-  if not job and away.step(obs, m, away_with, not room) then return true end
+  if job then away.waits(m, away_with) elseif away.step(obs, m, away_with, not room) then return true end
   if not job and not room and post(obs, m) then return true end
   if not job then
     if memory.trades and memory.trades.job and not room then return trades.step(obs, reach) end
