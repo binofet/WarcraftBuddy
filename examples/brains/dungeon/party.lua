@@ -2385,7 +2385,10 @@ function choose_sleeper(obs, foes)
     if spelled then memory.slept_at = obs.tick
     elseif not find(foes, now.guid) then
       if include("asleep").shoots(obs, now, say) then memory.sleepless[now.guid] = true now = nil else memory.slept_at = obs.tick end
-    elseif obs.tick - (memory.slept_at or obs.tick) > 32 then memory.sleepless[now.guid] = true now = nil end
+    elseif obs.tick - (memory.slept_at or obs.tick) > 32 then
+      say(obs, string.format("given up putting %s to sleep: eight seconds without the spell on it", now.name or tostring(now.entry)))
+      memory.sleepless[now.guid] = true now = nil
+    end
   end
   if now and memory.sleeper ~= memory.target then return memory.sleeper end
   if #foes < 2 then return nil end
@@ -3354,7 +3357,10 @@ function member_fight(obs, foes, role, orders)
   -- Let the tank have it first.
   local fresh = target.target ~= obs.guid and lead and target.target ~= lead.guid and target.health > target.max_health * 0.95
   if (phase == "pull" and not on_me) or (fresh and phase) then
-    if orders.anchor then
+    -- A cast on its way at the one before goes first: our place waits, and is no way out of anything. (Oultok, the Blood
+    -- Furnace, 27 Dec 2026, 05:34:13: the leader named another, and half a second into a Frostbolt the mage
+    -- walked back twelve yards.) In a pull we go as before: the enemy is on its way there.
+    if orders.anchor and not (phase ~= "pull" and obs.casting_spell) then
       local spot = stand_spot(obs, orders.anchor, role)
       if not near(obs, spot, 3) then go(obs, spot) end
     end
@@ -3409,7 +3415,7 @@ function member_fight(obs, foes, role, orders)
     memory.held_off = obs.tick
     if not other then
       local spot = stand_spot(obs, anchor, role)
-      if not near(obs, spot, 3) then go(obs, spot) end
+      if not obs.casting_spell and not near(obs, spot, 3) then go(obs, spot) end
       return
     end
     target = other
@@ -7822,10 +7828,12 @@ function lead(obs, foes)
     local waited = memory.shop.wait or 0
     memory.shop.wait = waited + 1
     local someone, gear, stocking = false, false, false
-    for _, h in pairs(memory.heard) do
-      if h.stocking and obs.time - h.time < 15 then stocking = true end
+    local whom = {}
+    for peer, h in pairs(memory.heard) do
+      if h.stocking and obs.time - h.time < 15 then stocking = true whom[#whom + 1] = peer .. " stocking up" end
       if h.needs and obs.time - h.time < 15 then
         someone = true
+        whom[#whom + 1] = peer .. ":" .. tostring(h.short or "?")
         if type(h.short) == "string" and string.find(h.short, "b", 1, true) then gear = true end
       end
     end
@@ -7847,6 +7855,14 @@ function lead(obs, foes)
         memory.tame_last = { x = memory.shop.x, y = memory.shop.y, map = obs.map, tick = obs.tick }   -- for keep_off, once the stop is off the list
         say(obs, "at the beasts: waiting for " .. tamer .. " to tame one, five minutes at most")
       end
+    end
+    -- Whom the stop waits for beyond its first fifteen seconds, said once: the two fives of level 66 stood
+    -- about three minutes at some 27 of their 190 stops, and the log did not say for what
+    -- (dg5a and dg5h, to 27 Dec 2026; Ourdan's five in Thrallmar, 05:50:28 to 05:53:29).
+    if hold and waited >= 60 and not tamer and #whom > 0 and not memory.shop.wait_said then
+      memory.shop.wait_said = true
+      table.sort(whom)
+      say(obs, "at the shop stop, still waiting for " .. table.concat(whom, " "))
     end
     if hold then return combat.upkeep(obs) end
     say(obs, type(tamer) == "string" and ("done waiting for " .. tamer .. "'s tame") or "done trading")
@@ -8853,7 +8869,7 @@ function decide(obs)
   if not party.raid and here and not leading then include("boss_body").tell(obs, party[1]) end
   if not party.raid then include("ponder").hold(obs) end   -- each after a time of its own, and none in a fight
   if camp.keep_all then   -- a raid's five: a blue or better is rolled for, and room made for it (room.lua)
-    include("room").rolls(obs, camp.holdings(obs), camp.drink, pass)
+    include("room").rolls(obs, camp.holdings(obs), camp.drink, pass, combat.wants)
   else
     include("room").five(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, pass)
   end

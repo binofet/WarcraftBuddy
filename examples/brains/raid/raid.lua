@@ -6233,6 +6233,7 @@ function decide(obs)
   end
   -- Before rest and town: the vendor stands in a town, and there the tick ends below (25 Dec 23:19).
   if memory.spare and #foes == 0 and spare.run(obs) then return end
+  if memory.handin and #foes == 0 and include("raid/coins").run(obs) then return end
   if memory.resting then
     if #foes > 0 and not obs.dead then return combat.fight(obs, foes[1]) end
     return
@@ -6544,6 +6545,7 @@ function on_input(text)
     for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
     if here.stops[memory.stop] then memory.run.down[here.stops[memory.stop].boss] = nil end
   elseif spare.order(text) then return      -- gear nobody wears (raid/spare.lua)
+  elseif include("raid/coins").order(text) then return      -- Zul'Gurub's coins and bijous (raid/coins.lua)
   elseif include("raid/opens").order(text) then return      -- "opens zg 1200" (raid/opens.lua)
   elseif include("raid/pets").order(text) then return      -- "pets in", "pets out" (raid/pets.lua)
   elseif gift.order(text) then return      -- loot to who can use it (raid/gift.lua)

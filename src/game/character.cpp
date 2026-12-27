@@ -572,6 +572,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       return;
     }
     case op::SMSG_NAME_QUERY_RESPONSE: return on_name_query(body);
+    case op::SMSG_WHO: return on_who(body);
     case op::MSG_MOVE_TELEPORT_ACK: return on_teleport_ack(body);
     case op::SMSG_NEW_WORLD: return on_new_world(body);
     // Why a portal did not take us: without these the brain walks into the door for ever (Zul'Gurub, 24 Dec).
@@ -1120,6 +1121,48 @@ void Character::with_name(uint64_t guid, std::function<void(const std::string&)>
   Writer w(8);
   w.u64(guid);
   conn_->send(op::CMSG_NAME_QUERY, w);
+}
+
+namespace {
+std::string lowered(std::string s) {
+  for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+}  // namespace
+
+// One of our own faction logged in: 1, not: 0, not known yet: -1. One question is in flight at a time, and the
+// server answers one in five seconds (it drops the rest without a word), so a question six seconds old is lost.
+int Character::online(const std::string& name, float max_age_s) {
+  if (name.empty() || !conn_) return -1;
+  const std::string key = lowered(name);
+  const uint64_t now = Loop::clock_ms();
+  Seen& seen = who_[key];
+  constexpr uint64_t kLostMs = 6000;
+  const bool stale = !seen.answered_ms || now - seen.answered_ms > static_cast<uint64_t>(std::max(0.0f, max_age_s) * 1000.0f);
+  if (stale && (who_asked_.empty() || now - who_sent_ms_ > kLostMs) && now - who_sent_ms_ > kLostMs - 1000) {
+    Writer w(32);
+    w.u32(0).u32(100).cstr(name).cstr("").u32(0xffffffffu).u32(0xffffffffu).u32(0).u32(0);
+    conn_->send(op::CMSG_WHO, w);
+    who_asked_ = key, who_sent_ms_ = now, seen.asked_ms = now;
+  }
+  return seen.answered_ms ? (seen.online ? 1 : 0) : -1;
+}
+
+void Character::on_who(ByteView body) {
+  if (who_asked_.empty()) return;
+  Reader r(body);
+  uint32_t shown = r.u32();
+  r.u32();   // How many matched in all.
+  bool found = false;
+  for (uint32_t i = 0; i < shown && r.ok(); ++i) {
+    std::string name(r.cstr());
+    r.cstr();   // Guild.
+    r.u32(), r.u32(), r.u32(), r.u8(), r.u32();   // Level, class, race, gender, zone.
+    if (r.ok() && lowered(name) == who_asked_) found = true;   // The server matches parts of names too.
+  }
+  Seen& seen = who_[who_asked_];
+  seen.online = found, seen.answered_ms = Loop::clock_ms();
+  who_asked_.clear();
 }
 
 void Character::on_name_query(ByteView body) {
@@ -1996,6 +2039,8 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     const Entity* me = world_.find(self_.guid);
     return me && me->u64(field::UNIT_SUMMON) == pet_guid_ && pet_guid_ ? pet_spells_ : std::vector<std::pair<uint32_t, uint8_t>>{};
   };
+  book_view_.beyond = &beyond_;
+  book_view_.online = [this](const std::string& name, float max_age_s) { return online(name, max_age_s); };
   book_view_.player_name = [this](uint64_t guid) -> std::string {
     if (auto it = names_.find(guid); it != names_.end()) return it->second;
     if (conn_ && guid && !name_waiters_.count(guid)) with_name(guid, [](const std::string&) {});
@@ -2456,7 +2501,7 @@ void Character::brain_tick() {
   SelfView self{self_.guid, self_.map, self_.level, self_.cls, self_.race, attacking_, attack_target_};
   auto begin = std::chrono::steady_clock::now();
   build_observation(self, world_, caster_, mover_, party_, config_.bar, ++brain_ticks_, Loop::clock_ms(),
-                    &observation_, &looter_, spells_, &errands_);
+                    &observation_, &looter_, spells_, &errands_, &beyond_);
   if (route_ticket_) observation_.moving = 1;  // A route is on its way.
   if (recorder_ || advisor_ || brain_->wants_senses()) {
     if (!senses_) senses_ = std::make_unique<brain::Senses>();

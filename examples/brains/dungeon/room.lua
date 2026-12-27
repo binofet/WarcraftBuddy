@@ -52,7 +52,11 @@ end
 -- Each tick with three slots free or fewer: which rolls are passed on. A blue
 -- or better is rolled for while a slot is free and waits for one while there
 -- is none; what waits is out of memory.rolls until the next tick.
-function M.rolls(obs, items, drink, pass)
+-- What we need ourselves (`needs(item)`, combat.wants) is rolled for whatever its colour
+-- and however full the bags: won, it lies on the body until there is room, and that
+-- is made. The last slot free is for such a piece: another blue waits for a second one.
+-- (Uther, Stratholme, 2026-12-27 05:15: 29 of 35 with four slots free or fewer.)
+function M.rolls(obs, items, drink, pass, needs)
   local list = memory.rolls or {}
   if type(memory.rolls_held) == "table" then
     for _, r in ipairs(memory.rolls_held) do list[#list + 1] = r end
@@ -63,9 +67,12 @@ function M.rolls(obs, items, drink, pass)
     if type(r.at) ~= "number" or obs.tick < r.at then r.at = obs.tick end
     local f = wb.item and wb.item(r.item)
     local late = obs.tick - r.at > HOLD
-    if f and (f.quality or 0) >= 3 then
+    if f and needs and math.floor((tonumber(r.mask) or 0) / 2) % 2 == 1 and needs(obs, r.item) then   -- 2: need is on offer
       memory.loot_room_at = obs.tick
-      if free > 0 then free = free - 1 go[#go + 1] = r
+      free = free - 1 go[#go + 1] = r
+    elseif f and (f.quality or 0) >= 3 then
+      memory.loot_room_at = obs.tick
+      if free > 1 then free = free - 1 go[#go + 1] = r
       elseif late then pass(r)
       else held[#held + 1] = r end
     elseif free >= FREE then go[#go + 1] = r

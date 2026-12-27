@@ -170,6 +170,8 @@ function M.choose(obs, side)
         local route = not takers(us, obs.map)[t.id] and ride.route(obs, t)
         local no = route and type(s.no_way) == "table" and s.no_way[t.id .. " " .. route.name]
         if type(no) == "number" and obs.level <= no then route = nil end
+        local fell = route and type(s.fell) == "table" and s.fell[route.name]        -- (M.fallen)
+        if type(fell) == "number" and obs.level <= fell then route = nil end
         -- The ground between the pier and the taker, by the straight line: refused only over there, 38 quests were carried
         -- across for nothing (1065, the Undercity's tower to Tarren Mill, 23 times).
         local high = route and between(obs, route.to, t)
@@ -194,7 +196,22 @@ function M.choose(obs, side)
   wb.log(string.format("over the sea to hand in %d quests: %.0f experience in %.0f minutes there and back, %.0f an hour against our %.0f",
                        #best.list, best.xp, best.time / 60, most * 3600, rate * 3600))
   best.route.hand_in = best.list
+  best.route.deaths = memory.stats and memory.stats.deaths or 0
   return best.route
+end
+
+-- Killed on the way to the ride: the trip is off, and that ride not taken for quests again before the next level. Keshil,
+-- 33, set out from Stonetalon for Orgrimmar's tower and died nine times in 32 minutes, up and on toward it each time
+-- (27 Dec, 05:46 to 06:17); ten of the eleven deaths of the first 22 trips fell before the ride.
+function M.fallen(obs, route)
+  if type(route.hand_in) ~= "table" or type(route.deaths) ~= "number" or type(route.from) ~= "table" then return false end
+  if obs.map ~= route.from.map or wb.riding and wb.riding() then return false end
+  if (memory.stats and memory.stats.deaths or 0) <= route.deaths then return false end
+  local s = store()
+  s.fell = type(s.fell) == "table" and s.fell or {}
+  s.fell[route.name] = obs.level
+  wb.log(string.format("killed on the way to the %s: no quest trip by it before level %d", route.name, obs.level + 1))
+  return true
 end
 
 function M.landed(obs, route, town)
@@ -208,7 +225,9 @@ function M.landed(obs, route, town)
   if goes(us) and rate and town and (obs.map == 0 or obs.map == 1 or obs.map == 530) then
     for _, t in ipairs(finished(obs, us, obs.map)) do
       local more = (apart(obs, t) + apart(t, town) - apart(obs, town)) / PACE
-      if not has[t.id] and brings(t, obs.level) > more * rate then list[#list + 1] = t end
+      -- (With nothing earned in the last hour no way is too far: Bondan, off at Grom'gol, set out on foot for the
+      -- Undercity with 513 and was twelve minutes at it, 27 Dec. Land no way on foot leads to, and ground too far over us, never.)
+      if not has[t.id] and brings(t, obs.level) > more * rate and not include("ride").other_land(obs, t) and not between(obs, obs, t) then list[#list + 1] = t end
     end
   end
   s.back = type(route.hand_in) == "table" or nil

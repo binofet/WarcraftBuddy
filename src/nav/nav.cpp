@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <chrono>
 #include <map>
@@ -28,6 +29,22 @@ constexpr uint32_t kMmapMagic = 0x4d4d4150;  // "MMAP"
 constexpr uint32_t kMmapVersion = 20;
 constexpr size_t kTileHeaderSize = 56;       // MMAP20: 20-byte header + 36-byte recast config.
 constexpr int kMaxPathPolys = 8192;
+
+uint64_t steady_seconds() {
+  return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+// How long a tile may go unasked for before it is taken out. A walker asks for the tile it stands on at every
+// step and a plan for every tile between its ends, so an idle tile is one nobody is on or going through.
+// WB_NAV_TILE_IDLE_S changes it (0: never take any out); the log's "loaded again" count says when it is too short.
+uint64_t tile_idle_seconds() {
+  static const uint64_t value = [] {
+    const char* e = getenv("WB_NAV_TILE_IDLE_S");
+    return e && *e ? static_cast<uint64_t>(strtoull(e, nullptr, 10)) : uint64_t{600};
+  }();
+  return value;
+}
 constexpr int kMaxPathPoints = 1024;
 constexpr int kMaxNodes = 65535;
 constexpr int kFarNodes = 262143;            // For a second look after the first ran out of nodes.
@@ -109,8 +126,15 @@ NavMap::~NavMap() {
 bool NavMap::load_tile(int gx, int gy) {
   if (gx < 0 || gx > 63 || gy < 0 || gy > 63) return false;
   auto key = static_cast<uint32_t>(gx << 8 | gy);
-  if (auto it = tiles_.find(key); it != tiles_.end()) return it->second.present;
+  uint64_t now = steady_seconds();
+  bool again = false;
+  if (auto it = tiles_.find(key); it != tiles_.end()) {
+    if (it->second.present) { it->second.touched = now; return true; }
+    if (!it->second.released) return false;
+    again = true;   // Taken out for idleness and wanted once more.
+  }
   Mapping& mapping = tiles_[key] = Mapping{nullptr, 0, false};  // Remember misses too.
+  mapping.released = again;
 
   char name[48];
   snprintf(name, sizeof name, "/%03u%02d%02d.mmtile", map_id_, gx, gy);
@@ -134,18 +158,45 @@ bool NavMap::load_tile(int gx, int gy) {
   }
   auto* data = static_cast<unsigned char*>(base) + kTileHeaderSize;
   dtStatus added;
+  dtTileRef ref = 0;
   {
     std::unique_lock<std::shared_mutex> stitch(mesh_lock_);  // The only writer of the mesh.
-    added = mesh_->addTile(data, static_cast<int>(header[3]), 0, 0, nullptr);
+    added = mesh_->addTile(data, static_cast<int>(header[3]), 0, 0, &ref);
   }
   if (dtStatusFailed(added)) {
     WB_WARN("", "%s: Detour rejected the tile", path.c_str());
     munmap(base, size);
     return false;
   }
-  mapping = Mapping{base, size, true};
+  mapping = Mapping{base, size, true, static_cast<uint64_t>(ref), now, again};
   ++tiles_loaded_;
+  if (again) ++loaded_again_;
   return true;
+}
+
+void NavMap::release_idle(bool all) {
+  uint64_t idle = tile_idle_seconds(), now = steady_seconds();
+  if (!all && (!idle || now - swept_ < idle / 4 + 1)) return;
+  swept_ = now;
+  size_t out = 0, kept = 0;
+  for (auto& entry : tiles_) {
+    Mapping& m = entry.second;
+    if (!m.present) continue;
+    if (!all && now - m.touched <= idle) { ++kept; continue; }
+    {
+      std::unique_lock<std::shared_mutex> stitch(mesh_lock_);
+      mesh_->removeTile(static_cast<dtTileRef>(m.ref), nullptr, nullptr);
+    }
+    munmap(m.base, m.size);
+    m = Mapping{nullptr, 0, false, 0, 0, true};
+    --tiles_loaded_;
+    ++out;
+  }
+  if (out) {
+    released_ += out;
+    WB_INFO("", "nav map %u: %zu tiles nobody asked for in %llu s taken out, %zu kept (%zu taken out so far, %zu of them loaded again)",
+            map_id_, out, static_cast<unsigned long long>(idle), kept, released_, loaded_again_);
+  }
 }
 
 void NavMap::load_around(const Vec3& p, int radius) {
@@ -158,6 +209,7 @@ void NavMap::load(const Vec3& p) {
   if (!ok()) return;
   std::lock_guard<std::mutex> turn(plan_lock_);
   load_tile(grid(p.x), grid(p.y));
+  release_idle();
 }
 
 bool NavMap::ground(Vec3* p, float reach) {
@@ -347,6 +399,7 @@ bool NavMap::find_here(const Vec3& from, const Vec3& goal, Path* path, std::stri
   }
   for (int x = x0 - 1; x <= x1 + 1; ++x)
     for (int y = y0 - 1; y <= y1 + 1; ++y) load_tile(x, y);
+  release_idle();
   std::shared_lock<std::shared_mutex> reading(mesh_lock_);
 
   float start[3], end[3], start_on[3], end_on[3];
