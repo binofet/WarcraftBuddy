@@ -50,9 +50,9 @@ def main(folder):
         print("  [%d] = {   -- %s" % (c, CLASSES[c]))
         for name, s in sorted(books[c].items()):
             low, high = ranges.get(s[46], (0, 0))
-            print('    { id = %d, name = "%s", passive = %s, cast_time = %g, cooldown = %g, range_min = %g, range = %g, '
+            print('    { id = %d, name = "%s", passive = %s, cast_time = %g, cooldown = %g, range_min = %g, range = %g, cost = %d, cost_percent = %d, '
                   'effects = { %d, %d, %d }, auras = { %d, %d, %d }, targets = { %d, %d, %d } },'
-                  % ((s[0], name, "true" if s[4] & 0x40 else "false", max(0, casts.get(s[28], 0)) / 1000, max(s[29], s[30]) / 1000, low, high)
+                  % ((s[0], name, "true" if s[4] & 0x40 else "false", max(0, casts.get(s[28], 0)) / 1000, max(s[29], s[30]) / 1000, low, high, s[42], s[204])
                      + s[71:74] + s[95:98] + s[86:89]))
         print("  },")
     print("}")
