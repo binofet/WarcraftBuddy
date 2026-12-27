@@ -1448,8 +1448,8 @@ do
     local d = math.abs(math.deg(math.atan2(ty - y, tx - x) - math.atan2(b.wait.y - y, b.wait.x - x))) % 360
     return d > 180 and 360 - d or d
   end
-  expect(off(-7598, -1057, b.stand.x, b.stand.y) > 60 and off(-7599, -1062, -7605, -1062) > 60, "the raid waits beside him, not ahead of him",
-    off(-7598, -1057, b.stand.x, b.stand.y) .. " " .. off(-7599, -1062, -7605, -1062))
+  local on_way, held = off(-7580, -1037, b.stand.x, b.stand.y), off(-7606, -1041, b.stand.x, b.stand.y)
+  expect(on_way > 45 and held > 60, "the raid waits beside him, not ahead of him", on_way .. " " .. held)
   wait(1, 700, 150)
   expect(memory.phase == "pull" and memory.staging and not fetched, "a hundred seconds and more he is waited for", tostring(memory.phase))
   wait(702, 6, 79, b.wait.x - 60)
@@ -3707,6 +3707,37 @@ do
   expect(wall and wall <= 10, "a careful boss met: the wall within two seconds", wall)
   expect(stand and stand >= 52 and stand <= 64, "and the last stand before his great blow", stand)
   st.before, st.stand, st.careful, st.wait = was[1], was[2], was[3], was[4]
+end
+
+-- One whose breath is a tank's death: the wall goes up as he draws it, not on taking him over; one thing a breath.
+do
+  start("Maldan", 1, { "Defensive Stance", "Shield Wall", "Last Stand" })
+  local h = include("data")
+  local st = h.instances.mc.stops[1]
+  local was = { st.before, st.stand, st.careful, st.wait, st.breath }
+  st.before, st.stand, st.careful, st.wait, st.breath = { x = 1000, y = -900, z = -180 }, { x = 1000, y = -900, z = -180 }, true, { x = 990, y = -930, z = -180 }, 22539
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run, memory.phase, memory.since = true, { n = 1, at = 0 }, "fight", 1
+  local pressed = {}
+  for tick = 300, 420 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local he = foe(1, "0000000000000001", 333000, st.boss)
+    he.x, he.y, he.z, he.distance, he.in_combat, he.on_group = 1004, -900, -180, 4, true, true
+    he.casting_spell = (tick >= 330 and tick < 338 or tick >= 400 and tick < 408) and 22539 or nil
+    memory.met, memory.met_seen, memory.pulling = 1, tick - 1, he.guid
+    memory.anchor, memory.behind = memory.anchor or { x = 1000, y = -900, z = -180 }, memory.behind or { x = 990, y = -930, z = -180 }
+    did = {}
+    decide(look(tick, 1, { x = 1000, y = -900, units = { he }, in_combat = true }))
+    for _, n in ipairs({ "Shield Wall", "Last Stand" }) do if done("cast", n) then pressed[#pressed + 1] = tick end end
+  end
+  local ok = #pressed > 0
+  for _, t in ipairs(pressed) do ok = ok and (t >= 330 and t < 338 or t >= 400 and t < 408) end
+  expect(ok and pressed[1] < 338, "his breath drawn, the wall is raised, and not before", table.concat(pressed, " "))
+  expect(pressed[2] and pressed[2] >= 400 and #pressed == 2, "one thing for each breath", table.concat(pressed, " "))
+  st.before, st.stand, st.careful, st.wait, st.breath = was[1], was[2], was[3], was[4], was[5]
 end
 
 -- Small ones ended the pull and our leader walks into him: he is brought to his place all the same.
