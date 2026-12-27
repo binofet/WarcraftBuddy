@@ -12,7 +12,6 @@ local SHARED = {
   charm_kept = { "guid; nil", "dungeon/hold", "dungeon/party" },
   channel = { "tick, one class each", "classes/mage", "classes/warlock" },
   chore = { "table: name, tries, walk", "dungeon/lever", "dungeon/party" },
-  conjures = { "count", "dungeon/camp", "water" },
   cool = { "table by spell", "class", "combat" },
   dots = { "table", "class", "combat" },
   drew = { "tick", "dungeon/camp", "dungeon/party" },

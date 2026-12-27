@@ -219,18 +219,6 @@ function M.food(item) return restores(item, 84) end
 -- member, puts two stacks of conjured water they can drink and accepts; the
 -- one asked puts nothing and accepts only once the mage has. Never in a fight.
 local MAGE = 8
-local function conjured(obs, level)
-  local list = {}
-  for _, item in ipairs(holdings(obs)) do
-    local name = wb.item_name and wb.item_name(item.entry) or ""
-    if not item.worn and string.find(name or "", "^Conjured") and (item.required_level or 0) <= level and restores(item, 85) then
-      list[#list + 1] = item
-    end
-  end
-  table.sort(list, function(a, b) return (a.required_level or 0) > (b.required_level or 0) end)
-  return list
-end
-local function count_of(list) local n = 0 for _, i in ipairs(list) do n = n + i.count end return n end
 
 -- What each rank of Conjure Water makes, and from what level it is drunk. The
 -- trade puts water by item id: the harness finds a stack among everything
@@ -244,6 +232,13 @@ local function water_for(level)
     if c and c[2] <= level and c[2] > from then best, from = c[1], c[2] end
   end
   return best
+end
+
+-- How much we hold of the water we drink ourselves, the best we make.
+local function own_water(obs)
+  local id, n = water_for(obs.level), 0
+  for _, item in ipairs(holdings(obs)) do if id and not item.worn and item.entry == id then n = n + item.count end end
+  return n
 end
 
 local function party_member(obs, guid)
@@ -272,7 +267,7 @@ function M.hand(obs)
       if type(f) == "table" and f.gold and memory.hand.with == f.guid then
         wb.log(string.format("gold: %d c to %s", f.amount or 0, f.name or "?"))
         memory.funding = nil
-      elseif memory.hand.put > 0 then memory.conjures = 0 else memory.water_got = obs.tick end
+      elseif memory.hand.put == 0 then memory.water_got = obs.tick end
     elseif memory.hand and not memory.hand.asked and memory.hand.they then
       -- The mage put water and accepted, and none came: the server found no
       -- room for it. Not asked again until we have more free slots than now,
@@ -322,7 +317,13 @@ function M.hand(obs)
   if h.asked and obs.class == MAGE then
     -- Two stacks of the best water they can drink, by item id.
     local id = water_for(m.level and m.level > 0 and m.level or obs.level)
-    if id and h.put < 2 and not h.out then
+    -- Never the last stack of what we drink ourselves: the next is made first. (Garsyn, the gate of Stratholme,
+    -- 27 Dec 2026, 06:32:37: twenty held, all twenty given; two seconds later "not going in dry: garsyn", and
+    -- the five went home. Uther's find.)
+    if id and id == water_for(obs.level) and not h.most then
+      h.most = math.max(math.ceil(own_water(obs) / 20) - 1, 0)      -- twenty to a stack (item_template)
+    end
+    if id and h.put < math.min(h.most or 2, 2) and not h.out then
       if wb.trade_put(id) then h.put = h.put + 1 else h.out = true end
       return true
     end
@@ -349,19 +350,15 @@ function M.hand(obs)
 end
 
 -- Out of water: ask the mage of the party (walking up to them first). A mage
--- keeps two stacks of conjured water, three when someone was turned away.
+-- keeps three stacks of conjured water.
 local function restock(obs)
   if not wb.trade_ask or obs.in_combat or obs.power_type ~= 0 or obs.max_power == 0 then return false end
   if obs.class == MAGE then
-    -- What we hold past the 64 items shown cannot be counted: at most three
-    -- casts between two gifts (five after turning one away).
-    local wanted = memory.water_wanted and obs.tick - memory.water_wanted < 1200 and obs.tick >= memory.water_wanted
-    local casts = memory.conjures or 0
-    if obs.free_slots > 2 and casts < (wanted and 5 or 3) and count_of(conjured(obs, obs.level)) < (wanted and 60 or 40) and
-       M.press(obs, "Conjure Water") then
-      memory.conjures = casts + 1
-      return true
-    end
+    -- Two stacks to give and one to keep, of the best alone: older water is no gift for one of our level, and a mage
+    -- with sixty of it would make no more. (Until 27 Dec 2026 at most three casts between two gifts, from when we were
+    -- not shown all we held: what was drunk since counted as still there, and Garsyn stood at rest, full of
+    -- mana, with one stack.)
+    if obs.free_slots > 2 and own_water(obs) < 60 and M.press(obs, "Conjure Water") then return true end
     return false
   end
   -- Below a run's worth, not only when dry: a mage beside us gives before
