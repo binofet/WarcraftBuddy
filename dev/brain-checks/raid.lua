@@ -1481,11 +1481,19 @@ do
       decide(look(tick, 1, { map = 469, x = b.aside.x, y = b.aside.y, z = 449.3, units = {} }))
     end
     expect(memory.pulling == "goblin" and memory.anchor == b.aside and not memory.staging, "as he walks away that one is fetched, to where all wait", tostring(memory.pulling))
+    -- The first pack dead, the other by his turn lives: it as well, before him.
+    memory.pulling, memory.pulled_boss, memory.staging, memory.anchor, memory.behind, memory.pull_from = "firemaw", "firemaw", 719, b.stand, b.wait, nil
+    rawset(wb, "foes", function() return {
+      { guid = "goblin", entry = 13996, name = "Technician", x = -7551, y = -1014, z = 449, distance = 74, health = 0, max_health = 9, dead = true, hostile = true },
+      { guid = "second", entry = 12459, name = "Warlock", x = -7515, y = -1057, z = 449, distance = 87, health = 9, max_health = 9, hostile = true } } end)
+    memory.now, memory.passer = 180, { d = 60, tick = 720, away = true }
+    decide(look(720, 1, { map = 469, x = b.aside.x, y = b.aside.y, z = 449.3, units = {} }))
+    expect(memory.pulling == "second", "the pack by his turn is fetched before him too", tostring(memory.pulling))
     b.before = stood
     rawset(wb, "foes", foes)
     memory.pulling, memory.pulled_boss, memory.anchor, memory.behind, memory.staging, memory.since, memory.pull_from = "firemaw", "firemaw", b.stand, b.wait, 719, 719, nil
   end
-  wait(720, 8, 45, nil, true)
+  wait(721, 7, 45, nil, true)      -- both packs dead: now he
   expect(memory.phase == "pull" and memory.pulling == "firemaw" and not memory.staging, "all in place, and he at his turn: fetched", tostring(memory.phase))
   -- In the crowd, not among those shown: he is still met where he is, not run from to the stop.
   do
@@ -4452,6 +4460,28 @@ do
   got = breath({ 22683 }, false, 0)
   expect(got == "0 ", "no breath, no line", got)
   wb.log, wb.auras, memory.flame = say, auras_of, nil
+end
+-- Once a second at one with a breath: how far he is, who is before him, and whether a healer reaches the tank.
+do
+  local breath, say, seen, listed = include("raid/breath"), wb.log, {}, nil
+  local allies = include("allies")
+  local list = allies.list
+  allies.list = function() return listed end
+  wb.log = function(t) if string.find(t, "^AHEAD") then seen[#seen + 1] = t end end
+  memory.breath_trace = nil
+  local him = { guid = "b", target = "me", x = 0, y = 0, facing = 2, casting_spell = 0 }      -- his facing is old: he looks at his target
+  listed = { { guid = "h", name = "Malmir", x = 60, y = 0 }, { guid = "d", name = "Ventok", x = 0, y = 20 }, { guid = "r", name = "Paxtok", x = -20, y = 1 } }
+  local function at(from, to) for tick = from, to do breath.trace({ tick = tick, guid = "me", x = 8, y = 0 }, him, { breath = 22539 }, function(n) return n == "Malmir" end) end end
+  at(1, 8)
+  expect(#seen == 2 and string.find(seen[2], "8.0 yards; healers in reach 0, nearest 52, none for 2 s", 1, true) and string.find(seen[2], "Ventok 90/20", 1, true) == nil
+    and string.find(seen[2], "ventok 90/20", 1, true) and not string.find(seen[2], "paxtok"), "his distance, who is before him, and seconds without a healer", #seen .. " " .. tostring(seen[2]))
+  listed[1].x, him.casting_spell = 30, 22539
+  at(9, 9)
+  expect(#seen == 3 and string.find(seen[3], "^AHEAD BREATH") and string.find(seen[3], "in reach 1", 1, true), "the tick he draws breath is written besides", tostring(seen[3]))
+  him.x, him.y, him.moving, him.facing = 0, 0, true, math.pi / 2
+  local got = breath.off({ guid = "me", x = 8, y = 0 }, him, 0, 20)
+  expect(got < 1, "walking, he looks along his way", got)
+  wb.log, allies.list, memory.breath_trace = say, list, nil
 end
 -- A tank beside a Gurubashi Berserker as it dies says so once, and that it is rooted.
 do

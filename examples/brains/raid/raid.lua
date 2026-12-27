@@ -4436,13 +4436,13 @@ local function lead_inside(obs, foes)
         end
       end
       local from = s.before or s.from or s.stand
-      -- Whoever lives by his tank's place comes first, fetched to where the others wait as he walks away:
+      -- Whoever lives by his tank's place or by his turn (`turn`) comes first, fetched to where the others wait as he walks away:
       -- the leader went for him past a pack and had nine on us (27 Dec 03:36:19). 45: the reach of a pack's pull.
       local alive
       if s.aside and rawget(wb, "foes") then
         for _, v in ipairs(wb.foes(150) or {}) do
           if v.hostile and not v.dead and v.x and not is_boss(v.entry) and math.abs((v.z or obs.z) - s.stand.z) < 8
-            and (v.x - s.stand.x) ^ 2 + (v.y - s.stand.y) ^ 2 < 45 ^ 2 then
+            and ((v.x - s.stand.x) ^ 2 + (v.y - s.stand.y) ^ 2 < 45 ^ 2 or s.turn and (v.x - s.turn.x) ^ 2 + (v.y - s.turn.y) ^ 2 < 45 ^ 2) then
             local d = math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2)
             if not alive or d < alive.d then alive = { guid = v.guid, d = d, name = v.name or tostring(v.entry), x = v.x, y = v.y } end
           end
@@ -6310,6 +6310,7 @@ function decide(obs)
   local boss_on = alone_with(foes) or nil
   for _, u in ipairs(foes) do if is_boss(u.entry) then boss_on = u end end
   if here.cloak or memory.flame then include("raid/cloak").watch(obs, boss_on, boss_on and is_boss(boss_on.entry)) end
+  if boss_on and me == data.leader then include("raid/breath").trace(obs, boss_on, is_boss(boss_on.entry), function(n) return data.role[string.lower(n or "")] == "healer" end) end
   if not boss_on and here.thrifty then boss_on = select(2, ruins.lot(foes)) end      -- his officers are his fight already
   -- Come down from the air she is taken by her tank at once, from as far as a taunt carries: she
   -- landed on the hunter she had been shooting and killed him with nine blows of 500 to 620 in
