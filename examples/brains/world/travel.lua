@@ -410,6 +410,7 @@ function M.home(obs, why)
       wb.stop()
       wb.use_item(item.guid)
       s.homing = obs.tick
+      if type(s.air) == "table" then s.air.flown = nil end
       return true
     end
   end
@@ -1195,6 +1196,16 @@ function M.afresh()
   s.x, s.too_hot, s.hot_goals, s.refused, s.no_foot = nil, nil, nil, nil, nil
 end
 
+-- Where a flight has set us down for a goal: not flown to again for that goal till we were there (M.to), have flown for another,
+-- or left the map or went home by the stone. A flight is weighed by the straight line, and the way on foot may lead back
+-- past the master we came from: Bondan, bound for Desolace from Camp Taurajo, had 10,776 yd to walk from Thunder Bluff,
+-- and flew there every seven or eight minutes for four hours. Of the newcomers 59 so, 799 flights (27 Dec, 00:00 to 04:17; Rexxar).
+local function flown(a, map, place)
+  local f = a.flown
+  return type(f) == "table" and type(f.to) == "table" and type(f.x) == "number" and type(f.y) == "number" and f.map == map and
+         flat(f.x, f.y, place.x, place.y) < 40 and f.to or nil
+end
+
 -- True while a flight carries us: nothing is pressed. We have no word of
 -- our own flags yet, so: in the air while our place keeps changing (it
 -- follows a flight, about 300 yd every ten seconds: Thrall's trial, 25 Dec);
@@ -1205,8 +1216,8 @@ local NEVER_UP = 80
 local function lift(obs, a, go)
   local to = type(a.known) == "table" and a.known[go.to]
   local far = to and flat(obs.x, obs.y, to.x, to.y) or 0
-  a.up = { since = obs.tick, at = obs.tick, x = obs.x, y = obs.y, to = go.to }
-  a.go, a.plan = nil, nil
+  a.up = { since = obs.tick, at = obs.tick, x = obs.x, y = obs.y, to = go.to, gx = go.x, gy = go.y }
+  a.go, a.plan, a.heading = nil, nil, nil
   -- What it is for, and who asked: 386 of the residents' 1,293 flights of an afternoon (26 Dec, about 14:00 to
   -- 18:32) took off again within three seconds of landing, and no line told why.
   wb.log(string.format("flight: to %s, %.0f yd, %d copper", tostring(to and to.name), far, go.fare or 0) .. (type(go.bound) == "string" and go.bound or ""))
@@ -1250,6 +1261,12 @@ function M.flying(obs)
   wb.log(string.format("flight: set down at %.0f %.0f%s%s", obs.x, obs.y,
                        n and string.format(", %.0f yd from %s", flat(obs.x, obs.y, n.x, n.y), tostring(n.name)) or "",
                        type(flag) ~= "function" and "" or up.flag and " (wb.flying read true aloft)" or " (wb.flying never read true)"))
+  if type(up.gx) == "number" and type(up.gy) == "number" then
+    local goal = { x = up.gx, y = up.gy }
+    local to = flown(a, obs.map, goal) or {}
+    to[up.to] = true
+    a.flown = { map = obs.map, x = goal.x, y = goal.y, to = to }
+  end
   a.up = nil
   memory.travel.x = nil          -- the walk is planned anew from here
   M.afresh()                     -- what was refused on foot was refused from over there
@@ -1282,7 +1299,7 @@ M.afoot = afoot                -- for jump.lua: down and out before a teleport t
 M.FLY_OVER = FLY_OVER
 
 local function grounded(obs, a, why)
-  a.grounded, a.plan = obs.tick + GROUNDED, nil
+  a.grounded, a.plan, a.heading = obs.tick + GROUNDED, nil, nil
   wb.log("flight: none for ten minutes: " .. why)
 end
 
@@ -1383,9 +1400,10 @@ local function plan(obs, a, place)
   -- bound for Bloodhoof Village, was flown from Freewind Post to the bluff over
   -- it, walked along its edge and came away by the hearthstone (25 Dec).
   local up, up_there = bluff(obs.map, obs), bluff(obs.map, place)
+  local been = flown(a, obs.map, place) or {}
   for id, n in pairs(at) do
     local d = flat(n.x, n.y, place.x, place.y)
-    if (not to or d < to_d) and (up_there or not bluff(obs.map, n)) then to, to_d = id, d end
+    if not been[id] and (not to or d < to_d) and (up_there or not bluff(obs.map, n)) then to, to_d = id, d end
   end
   a.plan = p
   if not to then return p end
@@ -1408,7 +1426,19 @@ local function plan(obs, a, place)
     return (d + to_d) * FLY_SAVES < left or
            (left - d - to_d) / FLY_WALK - flat(n.x, n.y, t.x, t.y) / FLY_AIR - FLY_WAIT > FLY_GAIN
   end
-  if not from or shut(from) or not gains(at[from], from_d) then
+  -- The master we are on our way to for this goal is kept: just outside Ironforge's gate it was Thelsamar's, 2,200 yd
+  -- off, and seven yards farther out the city's own, whom Mulmir (23) did not know yet. It turned at the gate once a
+  -- minute from 00:21 to 04:32, four more likewise (27 Dec; Rexxar). Let go when not walked to for as long as a plan lasts.
+  local h = a.heading
+  local held = type(h) == "table" and h.map == obs.map and h.to == to and type(h.seen) == "number" and obs.tick >= h.seen and obs.tick - h.seen < 240 and
+               type(h.x) == "number" and type(h.y) == "number" and flat(h.x, h.y, place.x, place.y) < 40 and h.from ~= to and not shut(h.from)
+  if held then
+    local n = at[h.from]
+    for _, c in ipairs(not n and chart(obs) or {}) do if c.id == h.from then n = c end end
+    held = n ~= nil and not M.by_tunnel(obs, n)
+    if held then at[h.from], from, from_d = n, h.from, flat(n.x, n.y, obs.x, obs.y) end
+  end
+  if not held and (not from or shut(from) or not gains(at[from], from_d)) then
     local new, new_d
     for _, n in ipairs(chart(obs)) do
       if n[ALLIANCE[obs.race] and "alliance" or "horde"] and not at[n.id] and (up or not bluff(obs.map, n)) and not M.by_tunnel(obs, n) then
@@ -1421,7 +1451,7 @@ local function plan(obs, a, place)
   if not from or shut(from) then return p end
   local why
   local f = at[from]
-  if gains(f, from_d) then
+  if held or gains(f, from_d) then
     -- And worth its fare, where a board has told us it: Zulmir flew the
     -- Bulwark to Tarren Mill three times in half an hour at 730 copper to
     -- walk 700 yd less each time (the residents, 25 Dec).
@@ -1485,8 +1515,9 @@ function M.reaches(obs, place)
   local a = memory.travel and memory.travel.air
   if type(a) ~= "table" or type(a.known) ~= "table" or not place or (place.map and place.map ~= obs.map) then return false end
   local by, by_d = nil, math.max(FLY_NEAR, flat(obs.x, obs.y, place.x, place.y) / FLY_SAVES)
+  local been = flown(a, obs.map, place) or {}
   for id, n in pairs(a.known) do
-    if type(n) == "table" and n.map == obs.map and (bluff(n.map, place) or not bluff(n.map, n)) then
+    if not been[id] and type(n) == "table" and n.map == obs.map and (bluff(n.map, place) or not bluff(n.map, n)) then
       local d = flat(n.x, n.y, place.x, place.y)
       if d < by_d then by, by_d = id, d end
     end
@@ -1512,6 +1543,13 @@ local function walk_on(obs, place, within)
   return lifts().to(obs, place, within, walk) or walk(obs, place, within)
 end
 
+-- Asked for one goal and bound for another by the time he answers: that flight is let go. Ardhil's hunting ground was
+-- asked for at Menethil, the mailbox 58 yd off was the next tick's goal, and up it went to Refuge Pointe "for" the
+-- mailbox, and back (26 Dec, 23:12). The same 40 yd as a plan's goal.
+local function for_another(job, place)
+  return type(job.x) == "number" and type(job.y) == "number" and flat(job.x, job.y, place.x, place.y) >= 40
+end
+
 local function flight(obs, place)
   if not wb.taxi_board or not wb.taxi_ask or obs.in_combat or obs.dead or obs.ghost then return nil end
   if place.map and place.map ~= obs.map then return nil end
@@ -1520,6 +1558,7 @@ local function flight(obs, place)
   if not s.air and not master(obs) and (M.distance(obs, place) <= FLY_OVER or #chart(obs) == 0) then return nil end
   local a = air(s)
 
+  if a.flown and (type(a.flown) ~= "table" or a.flown.map ~= obs.map or flown(a, obs.map, obs)) then a.flown = nil end   -- there, or on another map
   if a.ask then
     local ask = a.ask
     local how = answer(obs, ask, "taxi_ask")
@@ -1549,7 +1588,7 @@ local function flight(obs, place)
       local here = a.known[board.here]
       wb.log(string.format("flight: asked at %s, %d places known", tostring(here and here.name or board.here), count))
     end
-    if not ask.fly then return nil end
+    if not ask.fly or for_another(ask, place) then return nil end
     local to = a.known[ask.fly]
     if not legs or legs < 1 then
       -- No way from this node to that one over what we know: remembered
@@ -1571,7 +1610,7 @@ local function flight(obs, place)
       grounded(obs, a, string.format("%d copper to %s, and we carry %d", fare, tostring(to and to.name), obs.money or 0))
       return nil
     end
-    a.board = { guid = ask.guid, to = ask.fly, at = obs.tick, fare = fare }
+    a.board = { guid = ask.guid, to = ask.fly, at = obs.tick, fare = fare, x = place.x, y = place.y }
   end
 
   -- He will take us: down from the saddle and out of a form first, a press
@@ -1584,7 +1623,8 @@ local function flight(obs, place)
   if a.board then
     local b = a.board
     local last = b.last or b.at
-    if obs.tick < last or obs.tick - last > 8 then a.board, a.plan = nil, nil end
+    if obs.tick < last or obs.tick - last > 8 then a.board, a.plan = nil, nil
+    elseif for_another(b, place) then a.board = nil end
   end
   if a.board then
     local b = a.board
@@ -1599,7 +1639,7 @@ local function flight(obs, place)
     if e and e.stage == "sent" and e.age < 6 then return "going" end
     a.board = nil
     wb.taxi(b.guid, b.to)
-    a.go = { guid = b.guid, to = b.to, at = obs.tick, before = e and e.id, fare = b.fare,
+    a.go = { guid = b.guid, to = b.to, at = obs.tick, before = e and e.id, fare = b.fare, x = place.x, y = place.y,
              bound = string.format("; for %.0f %.0f, asked by (%s)", place.x, place.y, asker()) }
     return "going"
   end
@@ -1623,6 +1663,7 @@ local function flight(obs, place)
     local p = plan(obs, a, place)
     local from = p.from and p.to and (type(p.node) == "table" and p.node or a.known[p.from])
     if from then
+      a.heading = { map = obs.map, x = place.x, y = place.y, from = p.from, to = p.to, seen = obs.tick }
       m = master(obs, true)
       local his = m and flat(m.x, m.y, from.x, from.y) < 80 and m or nil
       if not his and flat(obs.x, obs.y, from.x, from.y) < 15 then
@@ -1637,7 +1678,7 @@ local function flight(obs, place)
         local e = obs.errands and obs.errands[1]
         if e and e.stage == "sent" and e.age < 6 then return "going" end
         wb.taxi_ask(his.guid)
-        a.ask = { guid = his.guid, at = obs.tick, fly = p.to, saved = p.saved, before = e and e.id }
+        a.ask = { guid = his.guid, at = obs.tick, fly = p.to, saved = p.saved, before = e and e.id, x = place.x, y = place.y }
       end
       return "going"
     end
@@ -1960,7 +2001,7 @@ local function round_west(obs, place)
   return how == "stuck" and how or nil
 end
 
-function M.to(obs, place, within)
+local function onward(obs, place, within)
   if M.flying(obs) then return "going" end
   local jump = M.jumps()
   if jump.busy() or not M.homing(obs) then
@@ -1987,6 +2028,12 @@ function M.to(obs, place, within)
   s.no_foot = list
   if type(s.air) == "table" then s.air.plan = nil end
   return flight(obs, place) or how
+end
+function M.to(obs, place, within)
+  local how = onward(obs, place, within)
+  local a = how == "there" and memory.travel and memory.travel.air
+  if type(a) == "table" and flown(a, obs.map, place) then a.flown = nil end     -- been there, as near as was asked
+  return how
 end
 
 -- Teldrassil to Darkshore. The island has no way off on foot: Darnassus's

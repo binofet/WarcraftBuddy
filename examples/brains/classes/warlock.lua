@@ -152,6 +152,16 @@ local function hit(c)
   return false
 end
 
+-- In a fight, while nothing can be cast at the enemy (class.lua): armor, mana from health, and the
+-- next healthstone. By the measures of rest and fight: not while something hits us, unless there is plenty.
+function M.meanwhile(c)
+  if channelling(c) then return true end
+  if c.hp <= 0.8 and hit(c) then return false end
+  return armor(c)
+      or (c.mana < 0.7 and c.hp > 0.6 and c.cast("Life Tap"))
+      or (not hit(c) and shards(c) >= (demon(c) and 1 or 2) and not healthstone(c) and c.cast("Create Healthstone"))
+end
+
 function M.fight(c)
   if channelling(c) then return true end
   local e = c.enemy

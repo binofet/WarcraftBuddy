@@ -12,8 +12,8 @@ local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local said, kept, cast, moved = {}, nil, {}, nil
 local none = function() end
-local SPELLS = { [355] = "Taunt", [72] = "Shield Bash", [9999] = "Summon Helper", [133] = "Fireball", [118] = "Polymorph" }
-local EFFECTS = { [9999] = { 28, 0, 0 } }
+local SPELLS = { [355] = "Taunt", [72] = "Shield Bash", [9999] = "Summon Helper", [133] = "Fireball", [118] = "Polymorph", [34931] = "Mana Burn" }
+local EFFECTS = { [9999] = { 28, 0, 0 }, [34931] = { 62, 0, 0 }, [72] = { 68, 0, 0 } }
 local BOOK = { { id = 355, name = "Taunt", level = 10, passive = false }, { id = 72, name = "Shield Bash", level = 12, passive = false } }
 local function base(extra)
   said, cast, moved = {}, {}, nil
@@ -30,8 +30,8 @@ local function base(extra)
     cast = function(id, g) cast[#cast + 1] = (SPELLS[id] or id) .. "@" .. tostring(g) end,
     path = function() return { length = 10, points = 2 } end, sight = function() return true end,
     spell = function(id)
-      return SPELLS[id] and { name = SPELLS[id], cost = 0, cost_percent = 0, power_type = 1, cooldown = 0, cast_time = 0, range = id == 72 and 5 or 30, range_min = 0,
-                              range_friend = 0, effects = EFFECTS[id] or { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } or nil
+      return SPELLS[id] and { name = SPELLS[id], cost = 1, cost_percent = 0, power_type = 1, cooldown = 0, cast_time = 0, range = id == 72 and 5 or 30, range_min = 0,
+                              range_friend = 0, effects = EFFECTS[id] or { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { EFFECTS[id] and EFFECTS[id][1] == 68 and 6 or 0, 0, 0 } } or nil
     end,
   }
   for k, v in pairs(extra or {}) do t[k] = v end
@@ -383,6 +383,91 @@ fight({ foe(X, 5555, "Gnome Shouter", 3, 0, { casting_spell = 9999, cast_remaini
 local bashed = false
 for _, c in ipairs(cast) do if c == "Shield Bash@" .. X then bashed = true end end
 expect(bashed, "Shield Bash on a caller starting its call", table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+-- 7b. One that burns our mana, beside the tank and out of its reach (Ourdan, the Mana-Tombs, 23:17:49).
+for _, d in ipairs({ 3, 12 }) do
+  base()
+  kept = nil
+  fight({ foe(NEAR, 6223, "Leprous Defender", 3, 0), foe(X, 18331, "Ethereal Darkcaster", d, 1, { casting_spell = 34931, cast_remaining = 1.8 }) }, 5)
+  bashed = false
+  for _, c in ipairs(cast) do if c == "Shield Bash@" .. X then bashed = true end end
+  expect(bashed == (d == 3), "a Mana Burn " .. d .. " yards off: " .. (d == 3 and "Shield Bash" or "out of reach"), table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+end
+-- 7c. A cast that hurts (Nexus-Prince Shaffar, 2026-12-27 00:07:10): the tank's own stop, unless one is there it is kept for.
+do
+  local was, bash = BOOK, EFFECTS[72]
+  EFFECTS[133], EFFECTS[72], EFFECTS[6552], EFFECTS[853] = { 2, 0, 0 }, { 68, 0, 0 }, { 68, 0, 0 }, { 6, 0, 0 }
+  SPELLS[6552], SPELLS[853] = "Pummel", "Hammer of Justice"
+  local function known(...)
+    local t = { { id = 355, name = "Taunt", level = 10, passive = false } }
+    for _, id in ipairs({ ... }) do t[#t + 1] = { id = id, name = SPELLS[id], level = 12, passive = false } end
+    return t
+  end
+  local function bolt(what, want, others, opt)
+    opt = opt or {}
+    BOOK = opt.book or known(72)
+    base({ cooldown = function(id) return id == 72 and opt.cooling or 0 end })
+    local plain = wb.spell
+    wb.spell = function(id) local f = plain(id) if f then f.targets = { id == 7267 and 1 or 6, 0, 0 } end if f and id == 7267 then f.auras = { 12, 0, 0 } f.range = 50000 end if f and id == 853 then f.auras = { 12, 0, 0 } f.range = 10 end if f and id == 6552 then f.range = 5 end return f end
+    kept = opt.kept
+    local list = { foe(X, 18344, "Nexus-Prince Shaffar", opt.far or 3, 0, { casting_spell = opt.spell or 133, cast_remaining = 0.9 }) }
+    for _, u in ipairs(others or {}) do list[#list + 1] = u end
+    if opt.wrong then memory.fighting = 9750 memory.bolt_wrong = opt.wrong end
+    fight(list, 5)
+    local hit
+    for _, c in ipairs(cast) do local n = string.match(c, "^(.+)@" .. X .. "$") if n and n ~= "Taunt" and not hit then hit = n end end
+    expect((hit or false) == want, what, tostring(hit) .. " | " .. table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+  end
+  bolt("a Fireball beside the tank: Shield Bash", "Shield Bash")
+  expect(has("Shield Bash on Nexus-Prince Shaffar, its Fireball"), "and it is said", table.concat(said, " | "))
+  bolt("a paladin: Hammer of Justice, from its own range", "Hammer of Justice", nil, { book = known(853), far = 9 })
+  bolt("both known: what interrupts before what stuns", "Shield Bash", nil, { book = known(853, 72) })
+  bolt("the interrupt not ready: the stun", "Hammer of Justice", nil, { book = known(72, 853), cooling = 4 })
+  -- Shield Bash and Pummel on one cooldown; the client counts it for the one pressed. (Ourdan, 00:39:01.)
+  local function shared(what, want, press, cooling, mem)
+    BOOK = known(6552, 72)
+    base({ cooldown = function(id) return id == 72 and cooling or 0 end })
+    local plain = wb.spell
+    wb.spell = function(id) local f = plain(id) if f then f.targets = { 6, 0, 0 } f.cooldown = 12 end return f end
+    memory.bolt_shared = mem
+    local obs = { time = 9755, presses = { press } }
+    local fine, out = pcall(function() return include("bolt").wrong(obs) end)
+    expect(fine and (out[6552] or false) == want, what, tostring(fine and out[6552] or out))
+  end
+  local late = { spell = 6552, reason = 67, age = 0.2 }
+  shared("Pummel refused as not ready while Shield Bash cools: not until that one is ready", true, late, 10)
+  shared("Shield Bash ready again: Pummel too", false, late, 0)
+  shared("learned before: no press needed to know it", true, nil, 10, { [6552] = 72 })
+  shared("refused before Shield Bash was pressed: they do not share", false, { spell = 6552, reason = 67, age = 9 }, 10)
+  shared("bolt_shared of another shape: no error", false, nil, 10, 7)
+  SPELLS[7267], EFFECTS[7267] = "Grovel", { 6, 0, 0 }
+  bolt("Grovel stuns whoever casts it: never", false, nil, { book = known(7267) })
+  bolt("Grovel known too, the interrupt not ready: nothing", false, nil, { book = known(7267, 72), cooling = 4 })
+  SPELLS[7267], EFFECTS[7267] = nil, nil
+  bolt("what we know stops nothing: none", false, nil, { book = known() })
+  bolt("out of reach: not", false, nil, { far = 9 })
+  bolt("not ready: not", false, nil, { cooling = 4 })
+  bolt("a cast that does no damage: not", false, nil, { spell = 118 })
+  bolt("the refusals kept in another shape: no error", "Shield Bash", nil, { wrong = 3 })
+  bolt("a caller in the fight: kept for it", false, { foe(NEAR, 5555, "Gnome Shouter", 4, 0) }, { kept = { callers = { ["5555"] = "Gnome Shouter" } } })
+  bolt("one that burns mana in the fight: kept for it", false, { foe(NEAR, 18331, "Ethereal Darkcaster", 4, 0) },
+       { kept = { menders = { ["18331"] = { name = "Ethereal Darkcaster", spell = 34931, burns = true } } } })
+  do   -- Pummel refused for the stance: the next one, in the same fight.
+    BOOK = known(6552, 72)
+    base()
+    memory.fighting = 100
+    local plain = wb.spell
+    wb.spell = function(id) local f = plain(id) if f then f.targets = { 6, 0, 0 } end return f end
+    local M, u = include("bolt"), foe(X, 18344, "Nexus-Prince Shaffar", 3, 0, { casting_spell = 133, cast_remaining = 0.9 })
+    local o = { tick = 1000, time = 250, guid = ME, units = { u }, presses = { { spell = 6552, reason = 94, age = 0.2 } }, power = 1000, power_type = 1, base_mana = 0, moving = false }
+    M.stop(o, { u }, function() return false end, function() end)
+    expect(cast[1] == "Shield Bash@" .. X, "Pummel refused for the stance: Shield Bash", table.concat(cast, ","))
+  end
+  EFFECTS[133], EFFECTS[72], EFFECTS[6552], EFFECTS[853], SPELLS[6552], SPELLS[853], BOOK = nil, bash, nil, nil, nil, nil, was
+end
+base()
+kept = { menders = { ["18331"] = { name = "Ethereal Darkcaster", spell = 34931, burns = true } } }
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(X, 18331, "Ethereal Darkcaster", 6, 0) }, 20, { target = NEAR })
+expect(memory.target == X and has("it burns our mana"), "one that burns our mana: before any other", tostring(memory.target) .. " | " .. table.concat(said, " | "))
 -- 8. Kept callers of another shape: no error, nothing a caller.
 base()
 kept = { callers = "x" }
@@ -576,6 +661,29 @@ expect(memory.target == KB and not has("going to Shadowmoon Summoner") and not h
        tostring(memory.target) .. " | " .. table.concat(said, " | "))
 once({ casting_spell = 9999, cast_remaining = 1.2 }, 4)
 expect(has("on caller Shadowmoon Summoner, calling"), "its call: stopped", table.concat(said, " | "))
+-- What stops it comes out of our own book by what it does (bolt.lua): Concussion Blow, which
+-- the list of names had as "Concussive Blow", and never Grovel, which stuns its caster.
+do
+  local book, plain = BOOK, base
+  local function with(...)
+    BOOK = { BOOK[1] }
+    for _, one in ipairs({ ... }) do BOOK[#BOOK + 1] = { id = one[1], name = one[2], level = 20, passive = false } SPELLS[one[1]], EFFECTS[one[1]] = one[2], { 6, 0, 0 } end
+    base = function(extra)
+      plain(extra)
+      local facts = wb.spell
+      wb.spell = function(id) local f = facts(id) for _, one in ipairs(with_these) do if f and one[1] == id then f.auras, f.targets = { 12, 0, 0 }, { one[3], 0, 0 } end end return f end
+    end
+    with_these = { ... }
+    once({ casting_spell = 9999, cast_remaining = 1.2 }, 4)
+    for _, one in ipairs({ ... }) do SPELLS[one[1]], EFFECTS[one[1]] = nil, nil end
+    BOOK, base = book, plain
+  end
+  with({ 12809, "Concussion Blow", 6 })
+  expect(has("Concussion Blow on caller Shadowmoon Summoner, calling"), "Concussion Blow known: stopped with it", table.concat(said, " | "))
+  with({ 7267, "Grovel", 1 })
+  expect(not has("on caller Shadowmoon Summoner"), "only Grovel known: not pressed", table.concat(said, " | "))
+  with_these = nil
+end
 once({ casting_spell = 133, cast_remaining = 1.2 }, 4)
 expect(not has("on caller Shadowmoon Summoner"), "its Fireball: no stop kept for a call is spent", table.concat(said, " | "))
 expect(include("instances").instances.bf.calls_once[17395], "the Blood Furnace's row says so")

@@ -104,6 +104,7 @@ local function store()
     if s.on == nil then s.on = k.on and true or nil end
     if s.market == nil then s.market = k.market end       -- false: switched off by hand (resident.lua turns it on otherwise)
     if s.dives == nil then s.dives = k.dives and true or nil end
+    if s.leave == nil then s.leave = k.leave and true or nil end
     s.purse, s.allowance = s.purse or tonumber(k.purse), s.allowance or tonumber(k.xp)
   end
   -- memory outlives a reload: whatever an earlier version's store lacks is filled in.
@@ -120,6 +121,7 @@ local function keep(s)
   k.artisan = type(k.artisan) == "table" and k.artisan or {}
   k.artisan.on, k.artisan.made, k.artisan.market = s.on and true or nil, s.made, s.market
   k.artisan.purse, k.artisan.xp, k.artisan.dives = s.purse, s.allowance, s.dives and true or nil
+  k.artisan.leave = s.leave and true or nil
   if wb.keep then wb.keep(k) end
 end
 
@@ -271,12 +273,30 @@ end
 local function next_place(obs, s, have, left)
   local lacking = work.lacking(obs, s)
   local scarce = work.scarce(obs, s)
-  local asked = work.asked_for(obs, s)
+  local asked, rows = work.asked_for(obs, s)
   local function wished(name) return asked[name] end
   local function held_up(name) return scarce[name] end
+  -- With the owner's leave: Superior Mana's plants before all else, as far as FAR (from Westfall the nearest Blindweed
+  -- is 3,200 yd off).
+  local leave = work.far_plants(obs, s)
+  local given = next(leave) and nearest(obs, s, have, function(name) return leave[name] end, nil, FAR)
+  if given then return given end
   -- A far way that came to nothing (no way there, a death): the ground is where we stand, not where we meant to be.
   if left and s.origin and apart(obs, s.origin) > ROAM then s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z } end
-  local place = next(asked) and nearest(obs, s, have, wished)
+  -- Who dives goes for what grows under water first. By the way alone it never comes to it: the plants of the least
+  -- potion are asked for too, and one of them is always nearer (Gilnus, 26 Dec: an hour switched on, 50 plants, no dive).
+  local place = next(asked) and s.dives and nearest(obs, s, have, wished, nil, nil, sunk) or nil
+  -- Then the best potion first, where every plant it lacks grows about us. By the way alone it was Silverleaf for the
+  -- least potion each time, and three dungeons were lost for want of Greater Mana with its plants 700 yd off (27 Dec).
+  for _, row in ipairs(rows or {}) do
+    if place then break end
+    for name in pairs(row.lacks) do
+      local p = nearest(obs, s, have, function(n) return n == name end)
+      if not p then place = nil break end
+      if not place or apart(obs, p) < apart(obs, place) then place = p end
+    end
+  end
+  place = place or next(asked) and nearest(obs, s, have, wished)
   local far = next(asked) and wished or held_up             -- what was asked for in vain first, near or far
   local home = not place and (next(asked) or next(scarce) and not nearest(obs, s, have, held_up)) and left and left >= FAR_TIME and home_ground()
   if home then
@@ -340,7 +360,8 @@ end
 
 -- One tick of free time. foes: those engaged with us (from escort.lua's field.engaged). left: seconds of it left,
 -- from who has no party to come back to; without it nothing is gone for past ROAM.
-function M.step(obs, foes, left)
+-- away: true from a companion's policy when it knows that the owner is not logged in (escort.lua).
+function M.step(obs, foes, left, away)
   local s = store()
   if not s.on then return false end
   if obs.dead or obs.ghost then return false end
@@ -348,7 +369,7 @@ function M.step(obs, foes, left)
   -- the party, switched on, a restart). Gathering stays within ROAM of it, and
   -- M.back walks there when the party wants us again.
   local gap = s.asked and obs.tick - s.asked
-  if not gap or gap > 2400 or gap < 0 or s.origin and s.origin.map ~= obs.map then
+  if not gap or gap > 2400 or gap < 0 or not s.origin or s.origin.map ~= obs.map then
     s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
   end
   -- A short gap is most often a death on the way: not there again for a while. While a plant is picked or a
@@ -359,6 +380,8 @@ function M.step(obs, foes, left)
     s.place, s.pending, s.job, s.brew = nil, nil, nil, nil
   end
   s.asked, s.grows = obs.tick, NODES
+  s.alone = left ~= nil                                -- only who plays for itself is told how long it has (resident.lua)
+  s.superior = s.leave and away == true or nil
   settle(obs, s)
   hourly(obs, s)
   if s.dirty and obs.tick % 40 == 0 then keep(s) end
@@ -602,6 +625,13 @@ function M.input(text)
     s.dives, s.drowned = dive_to == "on" or nil, nil
     keep(s)
     wb.log("artisan: diving " .. (s.dives and "on" or "off"))
+    return true
+  end
+  local leave = string.match(text, "^artisan superior (%a+)$")      -- the owner's leave for one companion: Superior Mana while the owner is away; kept
+  if leave then
+    s.leave, s.superior = leave == "on" or nil, nil
+    keep(s)
+    wb.log("artisan: Superior Mana while the owner is away: " .. (s.leave and "on" or "off"))
     return true
   end
   if text == "artisan on" then s.on = true keep(s) wb.log("artisan: on")

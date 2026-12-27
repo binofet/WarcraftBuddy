@@ -7,6 +7,8 @@ small JSON files for the statistics page (tools/stats_site).
   ... --rebuild                         forget what was read from the logs and read them again (the minute samples stay)
   ... --publish tools/stats_publish.sh  after each pass, send the files: "live" each minute, "all" every five
 
+Start the one that follows for ever with tools/stats_start.sh. It needs WB_ROOT when it runs from a worktree.
+
 DIR (default local/stats) gets stats.db and site/ (the page from tools/stats_site, and data/*.json).
 Reads only: the group logs in local/run (each followed from where the last pass stopped), the
 rosters (names and sides only), and one `wb discover` and one `docker stats` per minute. Its only ctl calls are
@@ -24,6 +26,7 @@ import collections, glob, json, math, os, re, shutil, sqlite3, subprocess, sys, 
 
 HERE = os.path.dirname(os.path.abspath(__file__)) + '/'
 ROOT = (os.environ.get('WB_ROOT') or os.path.dirname(HERE.rstrip('/'))).rstrip('/') + '/'   # where build/wb and local/ are
+STEP = 60   # seconds from one reading to the next; the page tells by it when the readings have stopped
 GROUPS = {'wsg': ('Warsong Gulch 10v10, level 30s', 'battleground'), 'ab': ('Arathi Basin 15v15', 'battleground'),
           'av': ('Alterac Valley 40v40, level 80', 'battleground'), 'lab1': ('Warsong lab, level 30', 'battleground'),
           'lab2': ('Warsong lab, level 40', 'battleground'), 'lab3': ('Warsong lab, level 50', 'battleground'),
@@ -125,7 +128,7 @@ def dungeon_group(grp):
 def load_instances(paths):
     """The dungeons as the parties know them: per key the name, the levels, and the bosses a full clear needs.
     Read from examples/brains/dungeon/instances.lua: a stop with `boss = ` is a boss; one marked `rare = true` stands
-    only on some days and is not needed. `without`, by side, is whom the row leaves out that a full clear has.
+    only on some days and is not needed; one with `side = ` fights that side alone, and only that side needs it. `without`, by side, is whom the row leaves out that a full clear has.
     Of several copies of the file the first that has a key gives its row."""
     out = {}
     for path in paths:
@@ -143,9 +146,17 @@ def load_instances(paths):
             out[key] = {'name': nm.group(1), 'levels': [int(lv.group(1)), int(lv.group(2))] if lv else None,
                         'bosses': [n for n, rest in stops if not re.search(r'\brare = true', rest)],
                         'rare': [n for n, rest in stops if re.search(r'\brare = true', rest)]}
+            one = {n: m.group(1) for n, rest in stops if (m := re.search(r'\bside = "(alliance|horde)"', rest))}
+            if one: out[key]['one_side'] = one
             but = re.search(r'^\s*without = \{([^}]*)\}', block, re.M)
             if but: out[key]['without'] = dict(re.findall(r'(alliance|horde) = "([^"]+)"', but.group(1)))
     return out
+
+
+def needed(row, side):
+    """The bosses a full clear by that side needs: not those who are the other side's fight alone."""
+    one = (row or {}).get('one_side') or {}
+    return [n for n in (row or {}).get('bosses') or [] if one.get(n, side) == side]
 
 
 def felled(r, hand):
@@ -182,7 +193,7 @@ def side_of(grp):
 def finished(r, row, hand):
     """An ended run in the live feed: ('clear' or 'ended', the text). It says "6 of 7 bosses" when a boss the dungeon's
     row needs did not fall, and names whom the row itself leaves out; only a run that missed nobody is a clear."""
-    killed = felled(r, hand); need = (row or {}).get('bosses') or []; but = ((row or {}).get('without') or {}).get(side_of(r['grp']))
+    killed = felled(r, hand); need = needed(row, side_of(r['grp'])); but = ((row or {}).get('without') or {}).get(side_of(r['grp']))
     n = len(killed & set(need)); whole = bool(need) and n == len(need) and not but
     count = ('all %d bosses' % n if n > 1 else 'its one boss') if whole else '%d of %d bosses' % (n, len(need)) if n < len(need) else '%d boss%s' % (len(killed), '' if len(killed) == 1 else 'es')
     return 'clear' if whole else 'ended', 'finished %s: %s%s, %d deaths' % (r['instance'], count, ', without ' + but if but else '', (r.get('stats') or {}).get('deaths') or 0)
@@ -210,9 +221,12 @@ def mastery(runs, inst, hand):
         new = r['grp'].split('-')[0] == 'born'
         if not r.get('instance') or not (dungeon_group(r['grp']) or new or r['grp'] == 'raid' and str(r.get('size')) == '5') or not (r['fights'] or r.get('end')): continue
         d = row(r['instance']); d['runs'] += 1; d['status'] = 'in progress' if d['status'] == 'not tried' else d['status']
-        need = (by_name.get(r['instance']) or {}).get('bosses') or []
+        need = needed(by_name.get(r['instance']), side_of(r['grp']))
         killed = felled(r, hand)
-        d['most'] = max(d['most'], len(killed & set(need)) if need else len(killed))
+        n = len(killed & set(need)) if need else len(killed)
+        # the run that came nearest to its own side's full clear, with that side's number
+        if not need: d['most'] = max(d['most'], n)
+        elif n * (d['needed'] or 1) > d['most'] * len(need): d['most'], d['needed'] = n, len(need)
         st = r.get('stats') or {}
         if not (r.get('end') and need and 'deaths' in st and not st.get('deaths') and not st.get('wipes')): continue
         side = side_of(r['grp'])
@@ -724,7 +738,7 @@ class Collector:
         last_run = next((t for t in ticker if t[1] in ('clear', 'ended')), None)     # stays in view until the next run ends
         hour = q('select coalesce(sum(quests),0), coalesce(sum(levelups),0), coalesce(sum(deaths),0), coalesce(sum(xp),0) from world where bucket>=?', (int((now - 3600) // BUCKET),)).fetchone()
         self.put('live.json', {
-            'at': row[0], 'online': row[1], 'cpu': cpu[0], 'srv_cpu': cores(srv.get('srv_cpu')), 'srv_mem_mb': srv.get('srv_mem_mb'), 'mem_mb': row[3], 'procs': row[4], 
+            'at': row[0], 'step': STEP, 'online': row[1], 'cpu': cpu[0], 'srv_cpu': cores(srv.get('srv_cpu')), 'srv_mem_mb': srv.get('srv_mem_mb'), 'mem_mb': row[3], 'procs': row[4], 
             'in_combat': row[7], 'dead': row[8], 'levels': j['levels'], 'classes': j['classes'], 'races': j['races'], 'kinds': j['kinds'],
             'sides': j['sides'], 'maps': j['maps'], 'pts': (extra or {}).get('pts', []), 'ticker': ticker[:24], 'last_run': last_run,
             'hour': {'quests': hour[0], 'levelups': hour[1], 'deaths': hour[2], 'xp': hour[3]},
@@ -999,13 +1013,22 @@ class Collector:
             if n % 30 == 0: self.find_epoch0()
             if once: return
             n += 1
-            time.sleep(max(5, 60 - (time.time() - t0)))
+            time.sleep(max(5, STEP - (time.time() - t0)))
+
+
+def nothing_to_read(run, root):
+    """Why a collector started here would read nothing, or None. It would go on writing its files all the same, and the page would stand still."""
+    if not glob.glob(run + '*.log'): return 'no logs in ' + run
+    if not os.access(root + 'build/wb', os.X_OK): return 'no build/wb in ' + root
+    return None
 
 
 if __name__ == '__main__':
     a = sys.argv[1:]
     data = (a[a.index('--data') + 1] if '--data' in a else ROOT + 'local/stats').rstrip('/') + '/'
     run = (a[a.index('--run') + 1] if '--run' in a else ROOT + 'local/run').rstrip('/') + '/'
+    why = nothing_to_read(run, ROOT)
+    if why: sys.exit('statsd: %s: set WB_ROOT to the checkout that has build/ and local/' % why)
     try: os.nice(15)
     except OSError: pass
     c = Collector(data, run)

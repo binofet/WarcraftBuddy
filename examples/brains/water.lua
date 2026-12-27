@@ -121,10 +121,11 @@ local CONJURE = { [5504] = { 5350, 1 }, [5505] = { 2288, 5 }, [5506] = { 2136, 1
 local MADE = {}
 for _, c in pairs(CONJURE) do MADE[c[1]] = true end
 local function water_for(level)
-  local best, from = nil, -1
+  local best, from, rank = nil, -1, -1
   for _, s in ipairs(wb.spellbook() or {}) do
     local c = CONJURE[s.id]
-    if c and c[2] <= level and c[2] > from then best, from = c[1], c[2] end
+    -- Two are drunk from 65 (37420, learned at 65, and 27090, at 70): the higher rank, which is the one we press.
+    if c and c[2] <= level and (c[2] > from or c[2] == from and (s.level or 0) > rank) then best, from, rank = c[1], c[2], s.level or 0 end
   end
   return best
 end
@@ -252,7 +253,6 @@ function M.hand(obs)
     local last = h and wb.trade_last and wb.trade_last()
     if h and last == "complete" then
       if h.put > 0 then
-        memory.conjures = 0
         -- What went, by what we hold now; the tip, by our purse (the asker
         -- puts copper with wb.trade_gold before it accepts).
         local n = h.held and h.id and h.held - conjured(obs, h.id) or 0
@@ -318,6 +318,11 @@ function M.hand(obs)
       -- with none it would not have asked).
       local room = room_for(obs, m.name)
       if room then h.stacks = math.min(h.stacks or 2, math.max(room, 1)) end
+      -- Never the last stack of what we drink ourselves: the next is made first (as in dungeon/camp.lua). In a
+      -- match no second one is made, so there it is given.
+      if id and id == water_for(obs.level) and not BATTLEGROUND[obs.map] then
+        h.stacks = math.min(h.stacks or 2, math.max(math.ceil(h.held / STACK) - 1, 0))
+      end
     end
     if id and h.put < (h.stacks or 2) and not h.out then
       if wb.trade_put(id) then h.put = h.put + 1 else h.out = true end

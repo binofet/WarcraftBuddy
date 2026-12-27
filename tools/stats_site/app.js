@@ -260,7 +260,17 @@ const Sections = [
 function redraw() { for (const S of Sections) if (State.loaded[S.id] && S.draw && S.needs.every(n => State.data[n])) { try { S.draw(State.data); } catch (e) { console.error(S.id, e); } } }
 async function load(S) { if (State.loaded[S.id] === 'busy') return; State.loaded[S.id] = 'busy'; try { await Promise.all(S.needs.map(async n => { try { State.data[n] = await get(n); } catch (e) { if (n !== 'nets') throw e; State.data[n] = {}; } })); State.loaded[S.id] = true; if (S.draw) S.draw(State.data); } catch (e) { State.loaded[S.id] = false; console.error(e); } }
 async function tickLive() { try { const L = await get('live'); Fmt.tz = L.tz; const first = !State.live; State.live = L; if (!document.querySelector('#tip:not([hidden])')) Sections[0].live(L); if (first) { drawFilters(); redraw(); } } catch (e) { console.error(e); } showAge(); }
-function showAge() { const L = State.live, el = $('age'); if (!L) { $('age-text').textContent = 'no data'; el.className = 'age dead'; return; } const a = Date.now() / 1000 - L.at; $('age-text').textContent = 'data ' + Fmt.ago(Math.max(0, a)) + ' old'; el.className = 'age' + (a > 600 ? ' dead' : a > 150 ? ' stale' : ''); }
+// Do the numbers stand still? Two signs. The collector goes on writing but its last reading is old: more than three of its own steps
+// (measured over 3,117 readings of 24 to 26 December 2026: 99% came within 63 s). Or nothing new arrives: the page is sent every
+// five minutes, so a healthy one is never more than about six minutes old, and past ten at least one sending is missing.
+function standing(L, now) { return L.generated - L.at > 3 * (L.step || 60) || now - L.at > 600; }
+function showAge() {
+  const L = State.live, el = $('age'), box = $('standstill'); if (!L) { $('age-text').textContent = 'no data'; el.className = 'age dead'; return; }
+  const now = Date.now() / 1000, old = Fmt.ago(Math.max(0, now - L.at)), still = standing(L, now);
+  $('age-text').textContent = 'data ' + old + ' old'; el.className = 'age' + (still ? ' dead' : '');
+  const text = still ? 'These numbers stand still. The last reading is from ' + Fmt.dt(L.at) + ' realm time, ' + old + ' ago; normally one is taken every minute. What happened since then may be missing here.' : '';
+  if (box.textContent !== text) box.textContent = text; box.hidden = !still;
+}
 async function tickHeavy() { for (const S of Sections) if (State.loaded[S.id] === true) { State.loaded[S.id] = false; await load(S); } }
 
 function init() {

@@ -110,6 +110,9 @@ class Character : public ActionSink {
   void on_warden(ByteView body);
   void on_chat(ByteView body);
   void on_name_query(ByteView body);
+  void on_pet_name(ByteView body);
+  void on_who(ByteView body);
+  int online(const std::string& name, float max_age_s);
   void on_teleport_ack(ByteView body);
   void on_new_world(ByteView body);
   Vec3 self_position();
@@ -238,6 +241,9 @@ class Character : public ActionSink {
   std::string trainer_text();
   std::string talents_text();
   uint32_t free_talent_points() const;
+  uint64_t wipe_guid_ = 0;      // The trainer that offered to unlearn our talents, its price, and when.
+  uint32_t wipe_cost_ = 0;
+  std::chrono::steady_clock::time_point wipe_at_{};
   uint8_t talent_rank(const TalentInfo& t) const;
   // Asks the server for the next rank of a talent. The server says nothing when it
   // refuses; the rank and the free points are where the outcome shows.
@@ -256,6 +262,12 @@ class Character : public ActionSink {
   mutable uint64_t swims_ms_ = 0;    // 300 ms within two yards.
   mutable bool swims_ = false;
   BookView book_view_;
+  std::vector<brain::ObsUnit> beyond_;   // What matters beyond the observation's unit slots; see BookView::beyond.
+  // The server's who list, asked for one name at a time (wb.online).
+  struct Seen { uint64_t asked_ms = 0, answered_ms = 0; bool online = false; };
+  std::unordered_map<std::string, Seen> who_;
+  std::string who_asked_;      // The name in flight, lower case; empty: none.
+  uint64_t who_sent_ms_ = 0;
   uint64_t observe_total_us_ = 0, tick_total_us_ = 0, upkeep_total_us_ = 0, upkeep_runs_ = 0;
   uint64_t giver_asked_ms_ = 0, giver_seen_creates_ = 0;
   uint32_t giver_seen_log_ = 0;
@@ -414,6 +426,11 @@ class Character : public ActionSink {
   struct NameFacts { uint8_t race = 0, gender = 0, cls = 0; };
   std::unordered_map<uint64_t, NameFacts> name_facts_;
   std::unordered_map<uint64_t, std::vector<std::function<void(const std::string&)>>> name_waiters_;
+  // The own name of each pet seen, by guid, and the date of its name it was asked for at.
+  std::unordered_map<uint64_t, std::string> pet_names_;
+  // What a creature last made of us and when (SMSG_AI_REACTION); those older than a minute go when the next comes.
+  std::unordered_map<uint64_t, std::pair<uint32_t, std::chrono::steady_clock::time_point>> reactions_;
+  std::unordered_map<uint64_t, uint32_t> pet_asked_;
 
   Bus bus_;
   uint64_t bus_messages_ = 0;

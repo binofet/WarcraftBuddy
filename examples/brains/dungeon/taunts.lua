@@ -18,6 +18,12 @@ function M.ours()
   end
 end
 
+-- Whether a taunt can go to it: refused where we do not see it (47), and the next is
+-- pressed again two seconds later. (Vendan, Stratholme, 2026-12-27 08:27:23 to
+-- 08:27:31, round a corner: four of five refused so, all at the nearest, none at
+-- the two others on the rogue; the rogue dead.)
+function M.seen(unit) return not (rawget(wb, "sight") and wb.sight(unit.guid) == false) end
+
 -- What is on one of ours, all at once: the shout or roar with two of them
 -- within its ten yards of us, or the paladin's, which takes up to three off a
 -- friend. Its name when pressed.
@@ -32,6 +38,15 @@ function M.many(obs, friend, close, on)
   if on >= 2 and id and friend.distance <= (reach > 0 and reach or 40) and wb.cooldown(id) == 0 and camp.press(obs, "Righteous Defense", friend.guid) then
     return "Righteous Defense"
   end
+end
+
+-- Whether that enemy is ours by the server's own threat list, whomever it looks at: for
+-- the length of a cast it turns to whom the spell is for, and stays ours. (Varian, 111
+-- recordings of our warriors, 25 to 27 Dec 2026: 615 Taunts went at one already ours, and
+-- in 613 the list named the tank; in none of the 4,378 that turned one.) No list: false.
+function M.holds(obs, guid)
+  local t = wb.threat and wb.threat(guid)
+  return type(t) == "table" and type(t.holder) == "string" and obs.guid ~= nil and string.lower(t.holder) == string.lower(obs.guid)
 end
 
 return M

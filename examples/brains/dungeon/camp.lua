@@ -42,6 +42,11 @@ function M.press(obs, name, guid)
   local id = M.known(name)
   if not id or pending(obs) then return false end
   memory.camp_at = memory.camp_at or {}
+  -- In the global cooldown of the class's last press it would be refused, and rest two seconds for it: longer
+  -- than the cooldown, so the class pressed first again and the next one was refused as well. (Degvar at
+  -- Archaedas, 27 Dec 2026, 05:24:17 to 05:24:32: Banish refused five times so and once stunned, both Warders
+  -- given up after their eight seconds; the tank fell to one.)
+  if class.too_soon(obs, id) then return false end
   local at = memory.camp_at[id]
   if at and obs.tick >= at and obs.tick - at < 8 then return false end
   local f = wb.spell(id)
@@ -132,7 +137,13 @@ function M.loot(obs)
         -- stood a minute over one, the way being worked out again each tick).
         local try = memory.loot_try
         if not try or try.guid ~= unit.guid or obs.moving or obs.tick < try.since or obs.tick - try.seen > 8 then
-          try = { guid = unit.guid, since = obs.tick }
+          -- On a walk begun for something else: that ends first, or it takes us
+          -- past the body and away. (Archaedas, dgh, 2026-12-26 22:07:32 to
+          -- 22:07:46: two of ours seven yards from him, on their way out, and
+          -- sixty yards on "on the way to it".)
+          local to_it = type(try) == "table" and try.guid == unit.guid and try.to_it == true
+          if obs.moving and not to_it then wb.stop() end
+          try = { guid = unit.guid, since = obs.tick, to_it = to_it }
           memory.loot_try = try
         end
         try.seen = obs.tick
@@ -146,6 +157,7 @@ function M.loot(obs)
           local no = try.no
           if obs.tick - try.since <= 24 then
             ok, why = wb.approach(unit.guid, 2)
+            try.to_it = ok and true or false
             try.no = not ok and tostring(why or "refused") or nil
           end
           if not ok and (obs.tick - try.since > 24 or not M.boss(unit)) then
@@ -199,6 +211,7 @@ local function stock(obs, aura)
 end
 
 function M.drink(item) return restores(item, 85) end   -- it restores mana, sitting
+function M.food(item) return restores(item, 84) end
 
 -- Water from the party's mage, by trade (Joel: "Mages should make water for
 -- themselves and other casters in their party"). A mage cannot see the
@@ -206,18 +219,6 @@ function M.drink(item) return restores(item, 85) end   -- it restores mana, sitt
 -- member, puts two stacks of conjured water they can drink and accepts; the
 -- one asked puts nothing and accepts only once the mage has. Never in a fight.
 local MAGE = 8
-local function conjured(obs, level)
-  local list = {}
-  for _, item in ipairs(holdings(obs)) do
-    local name = wb.item_name and wb.item_name(item.entry) or ""
-    if not item.worn and string.find(name or "", "^Conjured") and (item.required_level or 0) <= level and restores(item, 85) then
-      list[#list + 1] = item
-    end
-  end
-  table.sort(list, function(a, b) return (a.required_level or 0) > (b.required_level or 0) end)
-  return list
-end
-local function count_of(list) local n = 0 for _, i in ipairs(list) do n = n + i.count end return n end
 
 -- What each rank of Conjure Water makes, and from what level it is drunk. The
 -- trade puts water by item id: the harness finds a stack among everything
@@ -225,12 +226,20 @@ local function count_of(list) local n = 0 for _, i in ipairs(list) do n = n + i.
 local CONJURE = { [5504] = { 5350, 1 }, [5505] = { 2288, 5 }, [5506] = { 2136, 15 }, [6127] = { 3772, 25 },
                   [10138] = { 8077, 35 }, [10139] = { 8078, 45 }, [10140] = { 8079, 55 }, [37420] = { 30703, 65 }, [27090] = { 22018, 65 } }
 local function water_for(level)
-  local best, from = nil, -1
+  local best, from, rank = nil, -1, -1
   for _, s in ipairs(wb.spellbook() or {}) do
     local c = CONJURE[s.id]
-    if c and c[2] <= level and c[2] > from then best, from = c[1], c[2] end
+    -- Two are drunk from 65 (37420, learned at 65, and 27090, at 70): the higher rank, which is the one we press.
+    if c and c[2] <= level and (c[2] > from or c[2] == from and (s.level or 0) > rank) then best, from, rank = c[1], c[2], s.level or 0 end
   end
   return best
+end
+
+-- How much we hold of the water we drink ourselves, the best we make.
+local function own_water(obs)
+  local id, n = water_for(obs.level), 0
+  for _, item in ipairs(holdings(obs)) do if id and not item.worn and item.entry == id then n = n + item.count end end
+  return n
 end
 
 local function party_member(obs, guid)
@@ -259,7 +268,7 @@ function M.hand(obs)
       if type(f) == "table" and f.gold and memory.hand.with == f.guid then
         wb.log(string.format("gold: %d c to %s", f.amount or 0, f.name or "?"))
         memory.funding = nil
-      elseif memory.hand.put > 0 then memory.conjures = 0 else memory.water_got = obs.tick end
+      elseif memory.hand.put == 0 then memory.water_got = obs.tick end
     elseif memory.hand and not memory.hand.asked and memory.hand.they then
       -- The mage put water and accepted, and none came: the server found no
       -- room for it. Not asked again until we have more free slots than now,
@@ -309,7 +318,13 @@ function M.hand(obs)
   if h.asked and obs.class == MAGE then
     -- Two stacks of the best water they can drink, by item id.
     local id = water_for(m.level and m.level > 0 and m.level or obs.level)
-    if id and h.put < 2 and not h.out then
+    -- Never the last stack of what we drink ourselves: the next is made first. (Garsyn, the gate of Stratholme,
+    -- 27 Dec 2026, 06:32:37: twenty held, all twenty given; two seconds later "not going in dry: garsyn", and
+    -- the five went home. Uther's find.)
+    if id and id == water_for(obs.level) and not h.most then
+      h.most = math.max(math.ceil(own_water(obs) / 20) - 1, 0)      -- twenty to a stack (item_template)
+    end
+    if id and h.put < math.min(h.most or 2, 2) and not h.out then
       if wb.trade_put(id) then h.put = h.put + 1 else h.out = true end
       return true
     end
@@ -336,19 +351,15 @@ function M.hand(obs)
 end
 
 -- Out of water: ask the mage of the party (walking up to them first). A mage
--- keeps two stacks of conjured water, three when someone was turned away.
+-- keeps three stacks of conjured water.
 local function restock(obs)
   if not wb.trade_ask or obs.in_combat or obs.power_type ~= 0 or obs.max_power == 0 then return false end
   if obs.class == MAGE then
-    -- What we hold past the 64 items shown cannot be counted: at most three
-    -- casts between two gifts (five after turning one away).
-    local wanted = memory.water_wanted and obs.tick - memory.water_wanted < 1200 and obs.tick >= memory.water_wanted
-    local casts = memory.conjures or 0
-    if obs.free_slots > 2 and casts < (wanted and 5 or 3) and count_of(conjured(obs, obs.level)) < (wanted and 60 or 40) and
-       M.press(obs, "Conjure Water") then
-      memory.conjures = casts + 1
-      return true
-    end
+    -- Two stacks to give and one to keep, of the best alone: older water is no gift for one of our level, and a mage
+    -- with sixty of it would make no more. (Until 27 Dec 2026 at most three casts between two gifts, from when we were
+    -- not shown all we held: what was drunk since counted as still there, and Garsyn stood at rest, full of
+    -- mana, with one stack.)
+    if obs.free_slots > 2 and own_water(obs) < 60 and M.press(obs, "Conjure Water") then return true end
     return false
   end
   -- Below a run's worth, not only when dry: a mage beside us gives before
@@ -562,7 +573,7 @@ end
 
 -- What goes to the vendor: weapons and armor we could wear and do not (what
 -- is better was put on already), grey things, cloth and stones, recipes.
--- Never food, water, a bag we could use, ammunition, quest things or what we cannot wear yet.
+-- Of food only what lies two ranks below our best, and scrolls (surplus.lua). Never water, a bag we could use, ammunition, quest things or what we cannot wear yet.
 local SELLS = { [2] = true, [4] = true, [7] = true, [9] = true, [15] = true }
 -- M.keep_all (party.lua sets it for the raid's fives): nothing carried is
 -- sold, thrown away or put on by item level alone. A raider's bags hold what
@@ -578,20 +589,49 @@ local function for_sale(obs)
       if info and SELLS[info.class] then out[#out + 1] = item end
     end
   end
+  if not M.keep_all then   -- scrolls, and food two ranks below our best (surplus.lua)
+    for _, item in ipairs(include("surplus").list(holdings(obs), obs, function(i) return M.food(i) and not M.drink(i) end)) do out[#out + 1] = item end
+  end
   return out
+end
+
+-- Undressed soon (party.lua sets M.bare_soon on the march to a door behind the
+-- other side's guards): each worn piece that wears out needs a slot, and one
+-- left on loses a tenth a death. (Ragmir and Ragsyn, Grom'gol, 2026-12-27
+-- 07:16: no slot free, nine and four stacks of juice; five pieces stayed on.)
+local function slots_short(obs)
+  if not M.bare_soon or type(obs.free_slots) ~= "number" then return false end
+  local n = 0
+  for _, item in ipairs(holdings(obs)) do if item.worn and (item.max_durability or 0) > 0 then n = n + 1 end end
+  return obs.free_slots < n
 end
 
 local function goods(obs)
   if M.keep_all then return nil end
-  local first = for_sale(obs)[1]
-  if first then return first end
-  return include("bags").spare(holdings(obs))   -- a bag we have no place for
+  local first = for_sale(obs)[1] or include("bags").spare(holdings(obs))   -- a bag we have no place for
+  if first or not slots_short(obs) then return first end
+  return include("surplus").drinks(holdings(obs), M.run_drinks or 40, M.drink)[1]
+end
+
+-- What we fight in, for a smith: the pieces worn, and of a tank's kept arms (arms.lua) those
+-- that lie in the bags less than whole. (Guxdan, 2026-12-26 22:44: sword and shield at 0 in the
+-- bags, a whole two-hander on for them: "nothing worn is broken", and twice past a smith.)
+-- Asked for only where such a piece is.
+local function stays_worn(obs)
+  local kept
+  return function(item)
+    if item.worn then return true end
+    if not M.tank or (item.max_durability or 0) <= 0 or (item.durability or item.max_durability) >= item.max_durability then return false end
+    kept = kept or include("arms").kept(holdings(obs), obs.level)
+    return kept[item.guid] == true
+  end
 end
 
 local function wear(obs)
   local have, full = 0, 0
+  local ours = stays_worn(obs)
   for _, item in ipairs(holdings(obs)) do
-    if item.worn and (item.max_durability or 0) > 0 then
+    if ours(item) and (item.max_durability or 0) > 0 then
       have, full = have + item.durability, full + item.max_durability
     end
   end
@@ -601,9 +641,15 @@ M.wear = wear      -- what is left of what we wear, 0 .. 1
 
 -- Whether a visit to a smith is due: worn gear, or bags nearly full.
 function M.needs(obs)
+  if slots_short(obs) and goods(obs) ~= nil then return true end
   local at = memory.traded
   if at and obs.tick >= at and obs.tick - at < 2400 then return false end
   if wear(obs) < 0.7 then return true end
+  -- One at nothing gives nothing, however whole the rest.
+  local ours = stays_worn(obs)
+  for _, item in ipairs(holdings(obs)) do
+    if not item.worn and (item.max_durability or 0) > 0 and (item.durability or 1) <= 0 and ours(item) then return true end
+  end
   -- Bags: under eight free, and a smith could make room: as many stacks he
   -- buys as we lack to eight, three at most (one, with a slot or none left). One stack to sell among bags
   -- of water we keep is no errand (dgh 2026-12-25 03:16:00: the mage at
@@ -673,13 +719,17 @@ function M.trade(obs)
     wb.log(string.format("DG traded: sold %d, %s, %d free, %dc", math.max((t.sold or 1) - 1, 0),
       t.mended and "mended" or "not mended", obs.free_slots, obs.money or 0))
   end
-  if obs.tick - t.tick > 480 or obs.tick < t.tick then done() return false end
+  -- Only the ticks we were at it count, not a fight that came between. (Degmir and
+  -- Degzan at Jazzrik in the Badlands, 2026-12-27: Anathemus fought from about 03:21:25,
+  -- and the first look after it, 03:22:21, set the smith aside: she left with no free slot.)
+  t.looks = (type(t.looks) == "number" and t.looks or 0) + 1
+  if t.looks > 480 or obs.tick < t.tick then done() return false end
   if smith.distance > 4 then
     -- Forty seconds and no nearer it than when we set out, standing: no way
     -- there that we know. Set aside, and the tick is not held.
-    if t.guid ~= smith.guid or type(t.best) ~= "number" then t.guid, t.best, t.since = smith.guid, smith.distance, obs.tick end
-    if smith.distance < t.best - 2 then t.best, t.since = smith.distance, obs.tick end
-    if type(t.since) == "number" and obs.tick - t.since > 160 and not obs.moving then
+    if t.guid ~= smith.guid or type(t.best) ~= "number" or type(t.since) ~= "number" or t.since > t.looks then t.guid, t.best, t.since = smith.guid, smith.distance, t.looks end
+    if smith.distance < t.best - 2 then t.best, t.since = smith.distance, t.looks end
+    if t.looks - t.since > 160 and not obs.moving then
       aside[smith.guid] = obs.tick
       wb.log(string.format("DG no way to %s to trade, %.0f yards off after forty seconds: set aside ten minutes", smith.name or "the vendor", smith.distance))
       memory.trading = nil
@@ -797,8 +847,9 @@ function M.start_lacks(obs)
   local s = ""
   local sub = ammo_kind(obs)
   if sub and too_few(obs, ammo_left(obs, sub)) then s = s .. "a" end
+  local ours = stays_worn(obs)
   for _, item in ipairs(holdings(obs)) do
-    if item.worn and (item.max_durability or 0) > 0 and (item.durability or item.max_durability) < item.max_durability * 0.2 then s = s .. "b" break end
+    if (item.max_durability or 0) > 0 and ours(item) and (item.durability or item.max_durability) < item.max_durability * 0.2 then s = s .. "b" break end
   end
   -- Bag room only where a smith can make it: enough stacks he buys to
   -- bring us to four (dga 2026-12-25 02:21:53: Degzan at three free four
@@ -870,12 +921,18 @@ local function no_room(obs, held)
   return type(obs.free_slots) == "number" and obs.free_slots <= ROOM and held >= (M.keep_all and 40 or M.run_drinks or 40)
 end
 
--- Whether something to throw is sold in the town we are in: asked again only
--- once we have walked a tenth of a town.
-local asked = {}
-local function thrown_here(obs)
+-- What a rogue's Vanish uses up (item_template: from level 20, twenty to a stack).
+local FLASH = 5140
+local POWDER = { { 20, FLASH } }
+
+-- Whether something to throw ("w") or Flash Powder ("f") is sold in the town we
+-- are in: asked again only once we have walked a tenth of a town.
+local asked_of = {}
+local function sold_here(obs, kind)
+  local asked = asked_of[kind] or {}
   if asked.map ~= obs.map or asked.level ~= obs.level or (asked.x - obs.x) ^ 2 + (asked.y - obs.y) ^ 2 > (M.TOWN / 10) ^ 2 then
-    asked = { map = obs.map, level = obs.level, x = obs.x, y = obs.y, sold = M.shop_for(obs, obs, M.TOWN, "w") ~= nil }
+    asked = { map = obs.map, level = obs.level, x = obs.x, y = obs.y, sold = M.shop_for(obs, obs, M.TOWN, kind) ~= nil }
+    asked_of[kind] = asked
   end
   return asked.sold
 end
@@ -932,7 +989,18 @@ function M.short(obs, any_purse)
       end
       return 0
     end
-    if has(obs) == 0 and thrown_here(obs) then list[#list + 1] = { kind = "w", list = include("thrown"), have = has, want = 1 } end
+    if has(obs) == 0 and sold_here(obs, "w") then list[#list + 1] = { kind = "w", list = include("thrown"), have = has, want = 1 } end
+  end
+  -- A rogue with Vanish and none left of what it uses up: a stack, where it is
+  -- sold in the town we are in. (The owner, 2026-12-27: Vanish is what a Sap that
+  -- is seen needs; none of the raid's five rogues had any, nor had dgh's and dga's.)
+  if obs.class == 4 and money > 1000 and M.known("Vanish") then
+    local function has(o)
+      local n = 0
+      for _, item in ipairs(holdings(o)) do if item.entry == FLASH then n = n + (item.count or 1) end end
+      return n
+    end
+    if has(obs) == 0 and sold_here(obs, "f") then list[#list + 1] = { kind = "f", list = POWDER, have = has, want = 20 } end
   end
   -- Below M.potions, up to it; only with a purse that bears it (a potion
   -- costs a few silver). Below one was too late: Degmir set out for
@@ -978,8 +1046,12 @@ function M.thirsty(obs)
 end
 
 -- A mana user with no water at all in the bags: not waited for before a big
--- pull, since resting would take the whole wait.
+-- pull, since resting would take the whole wait. Not a mage with room for it: it
+-- makes its own at the next rest. (Gardan's five, the gate of Stratholme, 27 Dec
+-- 2026, 06:32:39: "not going in dry: garsyn; to the shops", a mage at full mana,
+-- and the five went home by the stone.)
 function M.dry(obs)
+  if obs.class == MAGE and (obs.free_slots or 0) > 2 and M.known("Conjure Water") then return false end
   return obs.power_type == 0 and obs.max_power > 0 and (stock(obs, 85)) == 0
 end
 
@@ -1123,7 +1195,7 @@ function M.train(obs)
               left > 0)
 end
 
--- Letters for what we are short of ("d" water, "a" ammunition, "p" mana potions, "w" something to throw,
+-- Letters for what we are short of ("d" water, "a" ammunition, "p" mana potions, "w" something to throw, "f" Flash Powder,
 -- "t" training), "-" for nothing.
 function M.short_kinds(obs)
   local s = ""
@@ -1158,7 +1230,7 @@ function M.well(obs, place, yards, kind)
   return seller_of(obs, list, place, yards)
 end
 function M.shop_for(obs, place, yards, kind)   -- for the leader, whose own weapon says nothing
-  return seller_of(obs, kind == "a" and (ARROWS) or kind == "w" and include("thrown") or DRINKS, place, yards)
+  return seller_of(obs, kind == "a" and (ARROWS) or kind == "w" and include("thrown") or kind == "f" and POWDER or DRINKS, place, yards)
 end
 function M.shop_for_shot(obs, place, yards) return seller_of(obs, SHOT, place, yards) end
 function M.shop_for_potions(obs, place, yards) return seller_of(obs, MANA_POTIONS, place, yards) end

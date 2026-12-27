@@ -114,6 +114,7 @@ expect(phase(late) == "none" and phase(busy) == "none" and phase(res) == "none",
 expect(not tank.began, "it is no dungeon run", tank.began)
 
 -- Another five: not while this one is out.
+busy.level = 30                      -- else it calls these for the Deadmines, as guests (company.lua)
 local second = { add("Tanktwo", 1, 21), add("Priesttwo", 5, 21), add("Roguetwo", 4, 21), add("Magetwo", 8, 21), add("Druidtwo", 11, 21) }
 tick(3000)
 local n = 0

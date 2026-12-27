@@ -228,6 +228,7 @@ local function gear_up(obs, least, body)
       better, slot = M.upgrade(obs, item, true)
     end
     if weapon and type(memory.fishing) == "table" and memory.fishing.held then better = false end      -- the pole is in hand (fishing.lua)
+    if kind == 16 and memory.cloak_kept then better = false end      -- worn for what waits in here (raid/cloak.lua)
     if better then
       local at, tries = memory.tried[item.guid], memory.tries[item.guid] or 0
       if not at or obs.tick - at > 60 * 4 ^ math.min(tries, 6) or obs.tick < at then
@@ -320,6 +321,8 @@ local function wants(obs, entry)
   if not M.fits(obs, facts) then return false end
   return M.upgrade(obs, { entry = entry, inventory_type = facts.inventory_type, quality = facts.quality })
 end
+
+M.wants = wants   -- true: we roll need on it; nil: not described yet
 
 function M.offered(source, slot, item, mask)
   memory.rolls = memory.rolls or {}

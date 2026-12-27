@@ -43,6 +43,9 @@ expect(where(1000, 530, 23) == nil, "the second boat not proven: they stay")
 routes(true)
 board.elnmir = { seen = { Darkshire = 100000 } }
 expect(where(1000, 530, 23) == nil, "an enemy player seen by Darkshire this hour: not now")
+memory.life = { seen_last = true }
+to = life.worked_out(o(1000, 530, 23), side, true)
+expect(to and to.name == "Darkshire" and to.onward, "the trial's switch on: seen, and the only one: on for it", to and to.name)
 board.elnmir = nil
 -- The ride itself.
 memory.life = { stalled = true, xp_at = 900, xp_level = 23, xp_seen = 0 }

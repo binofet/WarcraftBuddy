@@ -29,6 +29,18 @@ expect(r == false and #raw == 0 and has("set aside for the run: Shadowfang White
        tostring(r) .. " " .. #raw .. " | " .. table.concat(said, " | "))
 r = wb.approach(B.guid, 2)
 expect(r == false and #raw == 0, "and again refused, for the run", tostring(r))
+-- 1b. Nearer to it than then: asked again. Still a long way: refused, said once.
+-- A short one: approached (the lever of Ashcrombe's cell, Degdan's five, 2026-12-27 09:18:12).
+B.distance, way = 20, 50
+expect(wb.approach(B.guid, 2) == false and #raw == 0, "nearer, and the way still long: refused")
+way = 12
+expect(wb.approach(B.guid, 2) == false and #raw == 0, "a short way, but no nearer than when last asked: refused, no turning back for it")
+B.distance = 9
+expect(wb.approach(B.guid, 2) and #raw == 1 and has("no longer set aside: Shadowfang Whitescalp, 9 yards off, 12 by the way there"), "nearer, and a short way: approached",
+       table.concat(said, " | "))
+memory.aside[B.guid] = true
+expect(wb.approach(B.guid, 2) and #raw == 2, "set aside by an older version: asked again too", #raw)
+raw = {}
 -- 2. A short way: approached; two more approaches no nearer, then refused.
 way = 30
 local C = body("F130000F0B000002", 26)
@@ -88,4 +100,17 @@ for i = 1, 4 do memory.now = 20000 + 1200 * i wb.approach(F.guid, 2) end
 expect(#raw == 4, "four approaches twenty minutes apart: approached each time", #raw)
 memory.aside = { [F.guid] = { d = 26, n = 1 } }
 expect(wb.approach(F.guid, 2) ~= false, "a count of the old shape: counted afresh, no error")
+-- 8. Asked for on tick after tick with no step yet: one approach, still beginning
+--    (Degdan's five, Uldaman, 2026-12-27 06:15:25: the Keystone, 13 yards off).
+raw, memory.aside, memory.now, way = {}, {}, 30000, 14
+local K = { guid = "F11001E5D3000026", entry = 124371, name = "Keystone", type = 10, x = -234.7, y = 239.6, z = -49.9, distance = 13 }
+memory.seen_units, memory.seen_objects = {}, { K }
+for i = 1, 8 do memory.last_tick, memory.now = 5000 + i, 30000 + i / 4 wb.approach(K.guid, 3) end
+expect(#raw == 8, "eight ticks in a row before the first step: one approach, not set aside", #raw)
+for i = 9, 320 do memory.last_tick, memory.now = 5000 + i, 30000 + i / 4 wb.approach(K.guid, 3) end
+expect(memory.aside[K.guid] == "still" and #raw < 300, "and for ever without a step: set aside in the end", #raw)
+raw, memory.aside = {}, {}
+for i = 1, 3 do memory.last_tick, memory.now = 6000 + 24 * i, 40000 + 6 * i wb.approach(K.guid, 3) end
+expect(#raw == 2 and memory.aside[K.guid] == "still", "three, six seconds apart, no nearer: set aside as before", #raw)
+memory.last_tick, memory.seen_objects = nil, {}
 if bad > 0 then error("failed: " .. bad) end

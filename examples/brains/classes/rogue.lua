@@ -159,9 +159,16 @@ function M.control(c, unit)
   -- From the edge of Sap's own reach, not its face: walked in to 2.5 yd, the
   -- rogue was seen on the way and five Saps in a row failed (dga
   -- Gnomeregan, 24 Dec 01:38-01:54, Leprous gnomes, 3-8 yd: Bolvar). A
-  -- melee-range Sap still walks in close.
+  -- melee-range Sap still walks in close. From its whole reach, not two yards
+  -- within it: the last steps are the ones that are seen (raid fives,
+  -- Stratholme, 2026-12-27: neighbours 0.9 to 2.5 yards off at the press, and
+  -- within 1.5 a creature sees all round). Nearer once the server has said
+  -- "out of range" (97).
   local f = wb.spell(c.known("Sap"))
-  local stand = math.min(math.max(f and f.range or 5, 5) - 2, 8)
+  local stand = math.max(f and f.range or 5, 5)
+  for _, p in ipairs(c.obs.presses or {}) do
+    if f and p.spell == c.known("Sap") and p.stage == "failed" and p.reason == 97 and (p.age or 99) < 5 then stand = stand - 2 break end
+  end
   if unit.distance > stand then
     if not c.obs.moving or tick % 4 == 0 then wb.approach(unit.guid, math.max(stand - 1.5, 2.5)) end
     return true
@@ -182,7 +189,7 @@ function M.evade(c)
   if not hidden and o.tick - at > 32 then return false end
   wb.stop_attack()
   if hidden then memory.hid = o.tick end
-  if c.enemies(25) == 0 then return true end
+  if c.enemies(25) == 0 and c.dist > 25 then return true end      -- c.dist: also what no list calls hostile, or is out of sight (class.lua, slip)
   if not hidden then c.cast("Sprint", nil, NOW) end
   if c.stepping{ face = false } then return true end
   c.back_off(25, true)
@@ -194,6 +201,14 @@ local function flee(c, name, target, opts)
   if not c.cast(name, target, opts) then return false end
   if memory.pressed_at == c.obs.tick then
     memory.fled = c.obs.tick
+    -- Whom, and where they stood: some are gone from sight a moment later (a
+    -- Kurzen Commando sneaks itself), some are never called hostile (Dalaran's).
+    memory.fled_from = {}
+    for _, u in ipairs(c.obs.units) do
+      if u.x and not u.dead and (u.targeting_me or c.enemy and u.guid == c.enemy.guid) then
+        memory.fled_from[u.guid] = { x = u.x, y = u.y, z = u.z }
+      end
+    end
     wb.stop_attack()                                -- a swing of our own shows us again, or wakes the one we blinded
   end
   return true
@@ -212,6 +227,41 @@ end
 local function grouped(o)
   for _, m in ipairs(o.party or {}) do
     if m.in_view and not m.dead and m.guid ~= o.guid then return true end
+  end
+  return false
+end
+
+-- Alone and eating: hidden for the meal. The first bite ends a Vanish or a
+-- Stealth (Food lacks the mark in Spell.dbc, AttributesEx 0x20, that Sprint
+-- has: may be used hidden), but Stealth may be pressed sitting (Attributes
+-- 0x08000000) and does not end the meal. Of 22 rogues dead in a rest begun
+-- within 20 s of a Vanish, 11 were attacked within two seconds of sitting
+-- down (residents' logs up to 27 December).
+-- After the meal the Stealth is dropped again: it walks slowly.
+function M.rest(c)
+  local o = c.obs
+  if o.in_combat or grouped(o) then return false end
+  -- Only while the rest is under way (world/errands.lua): the food's aura
+  -- outlasts it, and nearly full they hid just to walk slowly into the next
+  -- fight (Rexxar, 27 December, 02:04 to 03:14).
+  local r = type(memory.errands) == "table" and memory.errands.resting
+  local resting, eating = type(r) == "table", false
+  for _, a in ipairs(resting and wb.auras(o.guid) or {}) do
+    local f = not a.harmful and wb.spell(a.spell)
+    for _, kind in ipairs(f and f.auras or {}) do
+      if kind == 84 and f.name == "Food" then eating = true end
+    end
+  end
+  if eating then
+    if c.has("Stealth") or c.has("Vanish") or not c.cast("Stealth", nil, NOW) then return false end
+    if not memory.meal_hid then wb.log(string.format("hidden for the meal, health %.0f%%", 100 * c.hp)) end
+    memory.meal_hid = true
+    return true
+  end
+  if memory.meal_hid and not resting then
+    memory.meal_hid = nil
+    local a = c.aura(nil, "Stealth")
+    if a then wb.cancel_aura(a.spell) end
   end
   return false
 end
@@ -241,6 +291,13 @@ function M.escape(c, chaser, why)
       or (not daze and c.cast("Sprint", nil, NOW))
       or (not daze and c.hp < 0.5 and not c.ready("Sprint") and not carrying(c) and c.cast("Vanish", nil, NOW))
       or false
+end
+
+-- It speeds us, but is aimed at the one who holds the combo points: its first effect takes an enemy (the
+-- client's Spell.dbc). Pressed at ourselves it was a bad target (12) all 151 times in 35 recordings of
+-- 25 to 27 Dec 2026, three rogues, and never went off.
+local function slice(c, e)
+  return not c.has("Slice and Dice") and c.cast("Slice and Dice", e)
 end
 
 function M.fight(c)
@@ -298,7 +355,7 @@ function M.fight(c)
       -- and asked blindly it was refused every time (issue 8, item 3).
       or ((points >= 4 or (points >= 3 and left < 0.6) or (points >= 2 and left < 0.25)) and c.cast("Eviscerate", e))
       -- A target the whole side is on is dead before Slice and Dice has paid for itself.
-      or (points >= 2 and left > 0.8 and c.buff("Slice and Dice"))
+      or (points >= 2 and left > 0.8 and slice(c, e))
       or c.cast("Sinister Strike", e)
 end
 
@@ -308,7 +365,7 @@ end
 function M.burn(c, e)
   if c.has("Stealth") or c.has("Vanish") or c.dist > 5 then return false end
   local points = c.combo(e)
-  if points >= 1 and c.buff("Slice and Dice") then return true end   -- the rotation's own press: no line
+  if points >= 1 and slice(c, e) then return true end   -- the rotation's own press: no line
   if points >= 4 and not c.has("Cold Blood") and c.cast("Cold Blood", nil, NOW) then
     wb.log("BURN: Cold Blood")
     return true

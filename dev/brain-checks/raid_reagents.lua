@@ -44,6 +44,11 @@ expect(run(1, 10, 2) == 0, "a hundred and four are not", said[1])
 expect(run(11, 20, 5) == 1 and string.find(said[1], "Sacred Candle 0", 1, true), "a priest needs candles, not symbols", said[1])
 memory = {}
 expect(run(1, 10, 1) == 0, "a warrior needs none", said[1])
+bags = { { entry = 5140, count = 20 } }
+expect(run(1, 10, 4) == 0, "a rogue with twenty Flash Powder says nothing", said[1])
+memory, bags = {}, {}
+expect(run(1, 10, 4) == 1 and string.find(said[1], "Flash Powder 0", 1, true), "a rogue without says so", said[1])
+memory = {}
 expect(run(11, 20, 8, true) == 0, "nothing in a fight", said[1])
 expect(run(21, 30, 8) == 1, "after it", #said)
 -- A hunter: only what fits the weapon counts.
@@ -63,5 +68,44 @@ do
   expect(low(1, 1600, 0) == "enough", "bullets are", low(1, 1600, 0))
   expect(low(2, 800, 399) == "arrows 399", "nor bullets to a bow", low(2, 800, 399))
   expect(low(2, 0, 400) == "enough", "four hundred will do", low(2, 0, 400))
+  -- Asked for aloud while there are some, once, and again only after there were enough.
+  local few, was = {}, buffs.few
+  buffs.few = function(name, n) few[#few + 1] = name .. " " .. n end
+  local tick = 100000
+  local function count(n)
+    local o = look(1, 3)
+    tick = tick + 300
+    o.level, o.tick = 60, tick
+    bags = { { entry = 1, worn = true, slot = 17 }, { entry = 11, count = n } }
+    o.items = bags
+    buffs.run(o)
+  end
+  memory = {}
+  count(900) expect(#few == 0, "with nine hundred nobody asks", few[1])
+  count(392) expect(#few == 1 and few[1] == "bullets 392", "below four hundred it is said aloud", few[1])
+  count(300) expect(#few == 1, "and not again and again", #few)
+  count(3000) count(390) expect(#few == 2, "after a new supply, once more", #few)
+  buffs.few = was
+end
+-- Everybody else asks aloud too: at half of the last filling, once, and once more after the next.
+do
+  local few, was, tick = {}, buffs.few, 200000
+  buffs.few = function(name, n) few[#few + 1] = name .. " " .. n end
+  local function count(n)
+    tick = tick + 300
+    bags = { { entry = 21177, count = n } }
+    buffs.run(look(tick, 2))
+  end
+  memory = {}
+  count(200) count(101) expect(#few == 0, "above half nobody asks", few[1])
+  count(98) expect(#few == 1 and few[1] == "Symbol of Kings 98", "at half of the filling it is said aloud", few[1])
+  count(60) count(9) expect(#few == 1, "and not again and again", #few)
+  count(200) expect(#few == 1, "filled up, nobody asks", #few)
+  count(90) expect(#few == 2, "half gone once more, said once more", #few)
+  memory = {}
+  count(9) expect(#few == 3, "nine from the start are few", #few)
+  memory = {}
+  count(0) expect(#few == 3, "of nothing it is the other call that speaks", #few)
+  buffs.few = was
 end
 assert(not bad, "raid_reagents failed")

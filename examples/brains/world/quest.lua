@@ -151,6 +151,15 @@ end
 -- 84% of its Lua (Thrall's "brain profile", 24 Dec). The names and texts do
 -- not change; they arrive a moment after they are first asked for, so only
 -- an answer from all three is remembered.
+-- Who gives or takes the quest is no carrier of what it wants, though the text names them: "Bring 12 Essential
+-- Artificials to Klockmort Spannerspan". Newcomers with 288 (Menethil) and 2924 or 14111 (Ironforge) unfinished flew
+-- between the two takers every seven to ten minutes (27 Dec, midnight to 04:17).
+local function in_the_quest(entry, id)
+  for _, who in ipairs(wb.quest_givers and wb.quest_givers(id) or {}) do
+    if who.kind == "creature" and who.entry == entry then return true end
+  end
+  return false
+end
 local guessed, guessed_items = {}, 0
 local guess_waits = false      -- a guess made without all its names: asked again (see M.prey)
 local drops_seen = 0           -- counts what learn_drops adds, for M.prey
@@ -165,6 +174,7 @@ local function guess(entry, name, need)
   if not of then of = {} by[need.quest] = of end
   local known = of[entry]
   if known ~= nil then return known end
+  if in_the_quest(entry, need.quest) then of[entry] = false return false end
   local text = wb.quest(need.quest)
   local item = wb.item_name(need.item)
   local yes = (named_in(name, item) or named_in(name, text and text.objectives)) and true or false
@@ -586,7 +596,7 @@ local function put_back(obs, id)
 end
 M.put_back = put_back      -- for quest_places.lua: nobody goes back for what it will not take
 
-local function acceptable(obs, id, level, cls)
+local function acceptable(obs, id, level, cls, held)       -- held: all it asks for is in our bags
   local q = store()
   if cls then
     -- Whatever its level and wherever its work: what it teaches is ours.
@@ -603,7 +613,7 @@ local function acceptable(obs, id, level, cls)
   if level and level > obs.level + 3 then return false end
   -- Work all over 1,500 yd off: make_room would drop it within the minute
   -- (eighteen taken and dropped in hw's hour to 14:07, 23 Dec).
-  if M.work_far and M.work_far(obs, id) then
+  if not held and M.work_far and M.work_far(obs, id) then
     q.far_said = q.far_said or {}
     if not q.far_said[id] then q.far_said[id] = true wb.log("not taking quest " .. id .. ": its work lies too far off") end
     return false
@@ -626,6 +636,8 @@ local function talk_to(obs, unit)
       if not v or obs.tick < v.tick or obs.tick - v.tick > 28800 then v = { n = 0 } end
       q.skip[unit.guid] = obs.tick + math.min(1200 * 3 ^ v.n, 14400)
       q.talk_vain[unit.guid] = { n = math.min(v.n + 1, 5), tick = obs.tick }
+      -- (A thing's skip is for its offers only: talk.)
+      if unit.object then q.no_take = q.no_take or {} q.no_take[unit.guid] = q.skip[unit.guid] end
     end
     -- "Going" without a step for fifteen seconds: up on a ledge we cannot climb
     -- (Dunfay stood 40% of a window under Ebru and Nalpak at the Wailing Caverns).
@@ -731,6 +743,30 @@ M.board_has = board_has   -- for dev/brain-checks/board.lua
 
 M.talk_to = function(obs, unit) return talk_to(obs, unit) end   -- for class_trip.lua
 
+local sunk
+local function sunken()
+  if not sunk then
+    local ok, found = pcall(include, "sunken")
+    sunk = ok and type(found) == "table" and found or include("world/sunken")
+  end
+  return sunk
+end
+-- From life.lua, before all else of the living: true while on the way up from such a dive.
+function M.surface(obs)
+  local d = store().sunk
+  if d == nil then return false end
+  local wanted, refused = false, type(d) == "table" and (store().no_take or {})[d.guid]
+  if type(d) == "table" and not (refused and obs.tick < refused) then
+    for _, object in ipairs(obs.objects) do
+      if object.guid == d.guid and board_has(obs, object.entry) == "reward" then wanted = true end
+    end
+    for _, unit in ipairs(obs.units) do
+      if unit.guid == d.guid and unit.quest == "reward" then wanted = true end       -- (class_trip.lua's: 9501's taker)
+    end
+  end
+  return sunken().up(obs, wanted)
+end
+
 local function talk(obs)
   local q = store()
   local best
@@ -741,7 +777,20 @@ local function talk(obs)
       local refused = q.no_take and q.no_take[object.guid]
       -- Skipped after an offer that came to nothing; a hand-in is still tried.
       if what and not (skip and obs.tick < skip and what ~= "reward") and not (what == "reward" and refused and obs.tick < refused) then
-        best = { guid = object.guid, distance = object.distance, quest = what, takes = takes, object = true, name = object.name } break
+        -- The client's distance to a thing leaves its height out: 248 was pressed 3,709 times, most of them 20 yd under
+        -- it, and the server, which measures in space, never answered (26 Dec).
+        local up = object.z and obs.z and object.z - obs.z or 0
+        -- Under water: down to it once we are over it (sunken.lua); till then the walk goes on.
+        local deep = what == "reward" and up < 0 and sunken().depth(object)
+        local how = deep and sunken().down(obs, object)
+        if how == "going" then return true end
+        if how == "no" then
+          q.no_take = q.no_take or {}
+          q.no_take[object.guid] = obs.tick + 4800
+        end
+        if not deep or how == "there" then
+          best = { guid = object.guid, distance = math.sqrt(object.distance ^ 2 + up ^ 2), quest = what, takes = takes, object = true, name = object.name } break
+        end
       end
     end
   end
@@ -823,6 +872,10 @@ end
 
 function M.fair(obs, unit)
   if unit.dead or unit.is_player or unit.npc_flags ~= 0 then return false end
+  -- A player's pet or guardian (unit flag 0x8, player controlled) is no wild creature: to take one on is to begin it with
+  -- its owner, by a town's guards too (likely, not proven, for eight deaths by Gadgetzan's bruisers from 23:13, 26 Dec);
+  -- one of our own side was chosen and dropped again some 71,000 times in the logs at hand. On us it is fought as ever.
+  if math.floor(unit.unit_flags / 8) % 2 == 1 or string.sub(tostring(unit.guid), 1, 4) == "f140" then return false end
   -- Not our own townspeople: without an errand of theirs they looked like any
   -- lone creature. Elnsyn (20) took on Hargin Mundar in Menethil, and each such
   -- one held it up to half a minute, by the givers it had come for (25 Dec).
@@ -1068,6 +1121,13 @@ function M.explore(obs, go, anchor, limit, once)
   local q = store()
   limit = math.min(limit, EXPLORE_FAR)
   local goal = q.look
+  -- Chosen in the ring round another place: that search's, not ours. Lalhil (28), hunting in Redridge, was flown to Duskwood
+  -- for a look left over from a search there, where that search was refused and the hunt flew it back: eleven flights in 14
+  -- minutes between the same two places (27 Dec, 05:45 to 05:59; 59 newcomers flew for a look from 05:25 to 06:25).
+  if goal and goal.map == obs.map and apart(goal, anchor) > limit then
+    wb.log(string.format("the look at %.0f %.0f is of another search, %.0f yd from this one: left", goal.x, goal.y, apart(goal, anchor)))
+    q.look, goal = nil, nil
+  end
   if goal and goal.map == obs.map then
     local key = goal.key
     local state = q.cells[key] and "there" or go(obs, goal, 12)
@@ -1174,6 +1234,23 @@ local function marked(obs, quest, done, add)
   if facts and facts.point_x and done then add(facts.point_map, facts.point_x, facts.point_y) end
 end
 
+-- Whose taker stands on another continent only (quest_takers/, from the published world data). Asked once a quest and map.
+local across, across_n = {}, 0
+local function taken_across(obs, id)
+  local key = obs.map .. ":" .. id
+  if across[key] == nil then
+    local ok, yes = pcall(function()
+      local takers, us = include("over_sea").takers, include("travel").side(obs)
+      if takers(us, obs.map)[id] then return false end
+      for _, map in ipairs({ 0, 1, 530 }) do if map ~= obs.map and takers(us, map)[id] then return true end end
+      return false
+    end)
+    if across_n >= 256 then across, across_n = {}, 0 end
+    across[key], across_n = ok and yes == true, across_n + 1
+  end
+  return across[key]
+end
+
 -- Every place worth going to for one quest, through add(map, x, y, z).
 -- Is `name` the creature an objective speaks of ("Nestlewood Owlkin inoculated")?
 -- Asked of every kind we know for every kill with no spawn on this map, each
@@ -1221,6 +1298,9 @@ local function places(obs, quest, add)
       end
     end
     if sure then return end
+    -- Not back to where it was taken: whoever takes 1065 stands in Tarren Mill, and it was carried back to its giver on
+    -- Thunder Bluff 249 times (26 Dec; 493, 502, 264, 438 and 477 likewise).
+    if (obs.map == 0 or obs.map == 1 or obs.map == 530) and taken_across(obs, quest.id) then return end
     local facts = record_of(obs, quest.id)
     for _, g in pairs(q.givers) do
       if g.mark == "reward" or named_in(g.name, facts and facts.objectives) then add(g.map, g.x, g.y, g.z) end
@@ -1718,6 +1798,15 @@ local function dungeon_takers()
   end
   return dungeon_list
 end
+local starters
+local function begun_by()
+  if not starters then
+    local ok, found = pcall(include, "quest_starters")
+    if not ok or type(found) ~= "table" then found = include("world/quest_starters") end
+    starters = found
+  end
+  return starters
+end
 local inside_of = {}
 local function taken_inside(obs, id)
   local map = inside_of[id]
@@ -1973,18 +2062,22 @@ local function round(obs, go)
       trip.quests = left
     end
   end
-  -- At the taker's spot half a minute and nobody took them: given up for an
-  -- hour, and for eight from the second time on: that taker is not to be had by
-  -- waiting (310's barrel in Kharanos stands there only while its guard is
-  -- away: walked to in vain sixteen times on hw and aw by 25 Dec).
+  -- At the taker's spot half a minute and nobody took them (of 171 that were
+  -- taken after the arrival, 26 Dec, three in four were within 25 s): given up
+  -- for an hour, and from the second time on for good: only in passing then
+  -- (talk). 310's barrel in Kharanos stands there only while its guard is away:
+  -- walked to in vain 2,262 times and never once taken. Of 4,797 trips after two
+  -- in vain 135 were paid (one in ten of the second trips), so a hand-in costs 35
+  -- trips of ten minutes: more than any quest pays. Without the 65 quests nobody
+  -- was ever paid for on a trip, one in 14.
   if trip and trip.at_hub and obs.tick - trip.at_hub > 120 then
     q.trip_off = q.trip_off or {}
     q.trip_none = type(q.trip_none) == "table" and q.trip_none or {}
     local times = (q.trip_none[trip.key] or 0) + 1
     q.trip_none[trip.key] = times
-    q.trip_off[trip.key] = obs.tick + (times > 1 and 115200 or 14400)
+    q.trip_off[trip.key] = obs.tick + (times > 1 and math.huge or 14400)
     wb.log(string.format("hand-in trip at %.0f %.0f: nobody took quests %s, given up for %s", trip.x, trip.y, table.concat(trip.quests, ", "),
-                         times > 1 and "eight hours" or "an hour"))
+                         times > 1 and "good" or "an hour"))
     q.trip, q.goal, trip = nil, nil, nil
   end
   if trip and waiting(obs, trip) then
@@ -3246,10 +3339,48 @@ function M.inside(obs)
   return at and true or false
 end
 
+-- A quest begun by a thing we carry, as a player does by using it: the server takes the item for the giver (tried by
+-- hand, 27 Dec: Hoof of Lakota'mani, quest 883, complete at once). That morning 561 of 738 newcomers of the Horde held
+-- 962 such quests worth taking, 842 with all they ask for. Only one taken on this map. Asked once a level: a no is for
+-- something we have not done. Looked through when the number
+-- of things or of quests, our level or the map is another than last time, and once a minute for a thing changed for another.
+local function begin_held(obs, q)
+  if obs.in_combat or obs.dead or obs.ghost or pending(obs, "quest_accept") then return false end
+  local held = holdings(obs)
+  local sign = #held .. " " .. #obs.quests .. " " .. obs.level .. " " .. obs.map
+  local seen = type(q.held_seen) == "table" and q.held_seen or {}
+  if seen.sign == sign and type(seen.at) == "number" and obs.tick >= seen.at and obs.tick - seen.at < 240 or #obs.quests >= LOG_FULL then return false end
+  local starts, asked = begun_by()[include("travel").side(obs)] or {}, type(q.held_asked) == "table" and q.held_asked or {}
+  q.held_asked = asked
+  for _, item in ipairs(held) do
+    local id = starts[item.entry]
+    if id and asked[id] ~= obs.level and not in_log(obs, id) and not (q.finished and q.finished[id]) then
+      local facts = wb.quest(id)
+      if facts and (facts.min_level or 0) <= obs.level and not taken_across(obs, id) then
+        local all = true
+        for _, need in ipairs(facts.needs or {}) do
+          local n = 0
+          for _, i in ipairs(held) do if need.kind == "item" and i.entry == need.target then n = n + (i.count or 1) end end
+          if n < (need.count or 1) then all = false end
+        end
+        if (all or has_room(obs)) and acceptable(obs, id, facts.level, nil, all) then
+          asked[id] = obs.level
+          wb.log(string.format("quest %d begins with %s, which we carry%s", id, item.name or item.entry, all and ": all it asks for is here" or ""))
+          accept(obs, item.guid, id)
+          return true
+        end
+      end
+    end
+  end
+  q.held_seen = { sign = sign, at = obs.tick }
+  return false
+end
+
 function M.step(obs, go)
   local q = store()
   settle(obs, q)
   make_room(obs, q)
+  if begin_held(obs, q) then q.busy = "held" return true end
   -- What this tick went to is kept for M.explain.
   if talk(obs) then q.busy = "talk" return true end
   if obs.tick % 4 == 0 and not obs.in_combat and M.sip(obs) then q.busy = "sip" return true end

@@ -359,7 +359,7 @@ expect(#comes_out(2, true, -10653, 1167) == 0, "out where they met, as at Ragefi
 for _, case in ipairs({ { "no shield", function(l) l[2].noshield = true end }, { "no Taunt", function(l) l[2].notaunt = true end },
                         { "a mage without water", function(l) l[3].dry = true end }, { "a paladin is no tank", function(l) l[2].class = 2 end },
                         { "no priest", function(l) l[1].class = 7 l[1].holds = true end }, { "four only", function(l) l[5].gone = true end },
-                        { "another than the priest without the quest", function(l) l[4].holds = false end } }) do
+                        { "nobody with the quest", function(l) for _, c in ipairs(l) do c.holds = false end end } }) do
   deadmines(case[2])
   expect(#runs == 0, case[1] .. ": no run", runs[1])
 end
@@ -373,6 +373,27 @@ for _, near_calls in ipairs({ false, true }) do
   local r = tostring(runs[1])
   expect(#runs == 5 and r:find("bob fay", 1, true) and not r:find(" ann", 1, true), "two priests, " .. (near_calls and "the guest waiting longest" or "the guest nearer") .. ": the holder goes", r)
 end
+-- Whom a five lacks comes without the quest, of any class; one who holds it goes first, and of guests the
+-- one who was a guest least often.
+deadmines(function(l) l[2].holds = false end)
+expect(#runs == 5, "no warrior with the quest: one comes as a guest", #runs)
+l = deadmines(function(l) for i = 1, 4 do l[i].holds = false end end)
+expect(#runs == 5, "one with the quest, four guests of four classes", #runs)
+expect(say(l[2]):find("a guest for the Deadmines, with none of its quests: our run no. 1", 1, true) and not say(l[5]):find("a guest", 1, true), "said by a guest, not by the one with the quest", say(l[2]))
+deadmines(function(l) l[2].holds, l[2].noshield = false, true l[2].money = 99999 l[2].wb.sellers = function() error("asked for a shield") end end)
+expect(#runs == 0, "a warrior who is a guest and has no shield: no run, and none bought", runs[1])
+deadmines(function(l) l[4].holds = false five("Fay", 9, -9000, 1000) end)
+expect(tostring(runs[1]):find("fay", 1, true) and not tostring(runs[1]):find("dot", 1, true), "a sixth with the quest goes before a guest who is nearer", runs[1])
+for times, who in pairs({ [0] = "bob", [2] = "gus" }) do
+  deadmines(function(l)
+    l[2].holds = false
+    l[2].memory.company = { guested = times }
+    five("Gus", 1, -10000, 1000, { holds = false }).memory.company = { guested = 1 }
+  end)
+  expect(#runs == 5 and tostring(runs[1]):find(": " .. who .. " ann", 1, true), "two warriors as guests, once and " .. times .. " times: the rarer guest", runs[1])
+end
+deadmines(function(l) l[2].holds = false l[2].memory.company = { guested = "x" } end)
+expect(#runs == 5, "a count of another shape: no fault", #runs)
 -- Ragefire and the Wailing Caverns: one board for all a dungeon's quests, each five of one side.
 local function cavern(race, x, y, quests, change)
   world() runs = {}
@@ -392,6 +413,18 @@ l = cavern(1, RATCHET[1], RATCHET[2], { 959, 1486, 1486, 1487, 1491 })
 expect(#runs == 5 and flat(l[2], { x = RATCHET[1], y = RATCHET[2] }) < 20, "and the Alliance's, at Ratchet", tostring(runs[1]) .. " " .. l[2].x .. " " .. l[2].y)
 cavern(8, CROSS[1], CROSS[2], { 1486, 1486, 1486, 1487, 1491 }, function(l) l[1].race, l[4].race = 1, 1 end)
 expect(#runs == 0, "three of one side and two of the other: no five", runs[1])
+-- To Ratchet a guest of the Alliance only by a way fit for it; the Horde's and those with a quest as before.
+for _, case in ipairs({ { 1, RATCHET, 30, false, 0, "the Alliance's guest, its way over ground of 30: no" }, { 1, RATCHET, nil, false, 5, "its way fair: comes" },
+                        { 1, RATCHET, 30, true, 5, "one with the quest: not asked" }, { 8, CROSS, 30, false, 5, "the Horde's guest: not asked" } }) do
+  cavern(case[1], case[2][1], case[2][2], { 959, 1486, 1486, 1487, 1491 }, function(l)
+    local c = l[2]
+    c.holds = case[4]
+    c.x = c.x + 300
+    c.wb.path = function() return { points = {} } end
+    c.inc.travel = setmetatable({ hottest = function() if case[3] then return 1, 1, case[3] end end, reaches = function() return false end }, { __index = include("travel") })
+  end)
+  expect(#runs == case[5], case[6], #runs)
+end
 -- The Stockade, in Stormwind: the Alliance's, at its door.
 local STOCKS = { -8764.8, 846.1 }
 local function stockade(quests, change)
@@ -639,6 +672,49 @@ do
   co.quest, c.race, c.map, c.x, c.y = 2040, nil, nil, -10653, 1167
   co.sold, c.free, c.sell = { at = "x" }, 3, nil
   expect(pcall(go, 610), "a memory of another shape: no error")
+end
+-- A quest of the dungeon on offer in sight of the meeting: taken before "here" (Warden Thelwater, 26 Dec).
+do
+  world()
+  local c = add("Bix", 1, 24, -8764, 846)
+  local M = enter(c)
+  local told, walks, talks, answer, log = 0, 0, 0, true, { { id = 386 } }
+  local warden = { guid = "w", entry = 1719, name = "Warden Thelwater", quest = "offer", distance = 41 }
+  c.free = 20
+  c.wb.tell = function(_, text) if string.find(text, "here", 1, true) then told = told + 1 end end
+  c.wb.quests_of = function(entry) return entry == 1719 and { { quest = 386, ender = true }, { quest = 387 }, { quest = 391 } } or entry == 5 and { { quest = 999 } } or nil end
+  c.inc.quest.talk_to = function() talks = talks + 1 return answer end
+  c.memory.company = { recalled = true, co = { id = "a1", quest = 386, caller = "ann", phase = "meet", at = 900, till = 90000, heard = 1000, members = { bix = { role = "tank" }, ann = { role = "healer" } } } }
+  local function go(n, change)
+    t = 1000 + n
+    local o = look(c)
+    o.quests, o.units = log, { warden }
+    if change then change(o) end
+    return M.go(o, function() walks = walks + 1 return "going" end)
+  end
+  go(1) go(2)
+  expect(talks == 2 and told == 0 and say(c):find("Warden Thelwater has quest 387 for the Stockade", 1, true), "to the giver first, not here yet", talks .. " " .. told .. " " .. say(c))
+  c.x = -8799
+  go(3)
+  expect(talks == 3 and walks == 0, "beside the giver, 35 yd off: not walked back", talks .. " " .. walks)
+  log = { { id = 386 }, { id = 387 }, { id = 391 } }
+  go(4)
+  expect(talks == 3 and walks == 1, "taken: back to the others", talks .. " " .. walks)
+  c.x, log = -8764, { { id = 386 } }
+  answer = false
+  go(5)
+  expect(told == 1, "the giver has nothing or no way there: here", told)
+  c.memory.quest, talks, answer = { skip = { w = 5000 } }, 0, true
+  go(50)
+  expect(talks == 0, "left for later by quest.lua: not asked", talks)
+  c.memory.quest = { skip = 5 }
+  go(51, function(o) warden.hostile = true end) warden.hostile = nil
+  go(52, function(o) o.in_combat = true end)
+  go(53, function(o) o.units = { { guid = "x", entry = 5, quest = "offer", distance = 9 }, { guid = "y", entry = 6, quest = "offer", distance = 9 } } end)
+  go(54, function(o) warden.quest = nil end) warden.quest = "offer"
+  expect(talks == 0, "an enemy, a fight, another dungeon's or nobody's quest, no mark: no", talks)
+  c.wb.quests_of = nil
+  expect(pcall(go, 55) and talks == 0, "a client without the list: no error", talks)
 end
 
 -- A run over and still in the dungeon: into no group, out of the one we are in, and still until the server puts us out.

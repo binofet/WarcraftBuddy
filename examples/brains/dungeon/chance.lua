@@ -21,9 +21,18 @@
 -- own; the caller's are back after every call.
 local M = {}
 
-local GATHER, WHOLE, UNHEARD, OUT = 2700, 10800, 600, 300   -- seconds: to be in, in all, without the leader's word, to walk out
+local GATHER, UNHEARD, OUT = 2700, 600, 300   -- seconds: to be in, without the leader's word, to walk out
 local MOST = 900   -- and to walk out in all; OUT is without coming nearer the door
-local LONGEST, ONWARD = 16200, 2700   -- past the three hours as long as one gets on: in all, and since the last boss down
+-- A run has no hours of its own: it goes on as long as it gets on. (Three hours
+-- until 27 December 2026, and one and a half more at most, from no source: of the
+-- newcomers' runs twelve were ended by it, Fondan's in the Deadmines at 10:15:35
+-- that day with two bosses left, 21 seconds after it came back in with water.)
+-- Given up when, with the leader inside, no fight began, nothing fell and no stop
+-- was passed for longer than in any run that was won: in 812 of them, 24 to 27
+-- December, the longest such pause was 1,177 seconds (a wipe and the shops after
+-- it). Four had longer ones, 1,292 to 4,958, each in a fight that hung. Time
+-- outside does not count: one five was out for its supplies 7,913 seconds, and won.
+local PAUSE_MOST = 1177
 local WIPES, STUCK = 3, 360
 
 local function kept()
@@ -235,7 +244,7 @@ function M.step(obs, party, p)
     elseif obs.time - (c.heard or obs.time) > UNHEARD then
       if dressing("no word of the leader") then return false end
       over(obs, c, "no word of the leader for ten minutes")
-    elseif (c.began or not c.sea) and obs.time - c.since > LONGEST + MOST + OUT then over(obs, c, "three hours are over") end
+    end
     return c.over ~= nil
   end
   if c.began and not c.quit and run.done and not inside then
@@ -245,24 +254,23 @@ function M.step(obs, party, p)
     return true
   end
   if not c.quit then
-    -- Three hours; a five that still gets on, a boss down in the last
-    -- three quarters of an hour (a stop passed may be one given up), has an hour and a half more. (The
-    -- Deadmines, 2026-12-25 21:55:20: Mr. Smite four minutes dead, nobody
-    -- else, all well, and VanCleef not tried.)
     local n = 0
     for _ in pairs(type(run.down) == "table" and run.down or {}) do n = n + 1 end
+    local sig = string.format("%s:%s:%s:%d:%s", tostring(run.n), tostring(run.pulls), tostring(run.kills), n, tostring(memory.stop))
     local on = c.onward
-    if type(on) ~= "table" or type(on.n) ~= "number" or type(on.time) ~= "number" or obs.time < on.time then
-      on = { n = n, time = obs.time } c.onward = on
-    elseif n > on.n then on.n, on.time = n, obs.time end
-    local sea = c.sea and not c.began
-    local late = not sea and obs.time - c.since > WHOLE
-    local more = late and obs.time - on.time < ONWARD and obs.time - c.since <= LONGEST   -- outside too: a ghost on its way back, a trip for water
-    if more and not on.said then
-      on.said = true
-      wb.log(string.format("DG %.1f chance five: three hours are over, and we get on, the last boss down %.0f minutes ago: an hour and a half more at most", obs.time, (obs.time - on.time) / 60))
+    if type(on) ~= "table" or on.sig ~= sig or type(on.time) ~= "number" or obs.time < on.time or not inside then
+      on = { sig = sig, time = obs.time, hours = type(on) == "table" and tonumber(on.hours) or 0 }
+      c.onward = on
     end
-    if late and not more then c.quit = "three hours are over"
+    local sea = c.sea and not c.began
+    -- How long they really take, to look at: a line for each whole hour.
+    local hours = math.floor((obs.time - c.since) / 3600)
+    if hours > (tonumber(on.hours) or 0) then
+      on.hours = hours
+      wb.log(string.format("DG %.1f chance five: %d hour%s so far, %d bosses down", obs.time, hours, hours == 1 and "" or "s", n))
+    end
+    if c.began and obs.time - on.time > PAUSE_MOST then
+      c.quit = string.format("nothing fought and nothing passed for %d minutes%s", math.floor((obs.time - on.time) / 60), type(memory.fighting) == "number" and ", in a fight that does not end" or "")
     elseif not c.began and not sea and obs.time - c.since > GATHER then c.quit = "not all at the door in 45 minutes"
     elseif (run.wipes or 0) >= WIPES then c.quit = "three wipes"
     else c.quit = beaten(obs, c, party) or gone(obs, c, party) or stuck(obs, c) end

@@ -67,6 +67,12 @@ expect(gy and gy.map == 189 and gy.outside.map == 0 and not gy.outside.unchecked
 local sfk = data.instances.sfk
 expect(sfk and sfk.map == 33 and sfk.outside.map == 0 and #sfk.stops == 9 and sfk.stops[2].talk == 3849 and sfk.stops[2].opens == 18895,
        "Shadowfang Keep: map 33, Rethilgore, then Adamant opens the courtyard, eight bosses", sfk and #sfk.stops)
+-- Each side has its own prisoner there, who opens the same door.
+for race, who in pairs({ [2] = 3849, [1] = 3850 }) do
+  local row = assert(loadfile(BRAINS .. "/dungeon/instances.lua"))().instances.sfk
+  assert(loadfile(BRAINS .. "/dungeon/pieces.lua"))().sides({ race = race }, row)
+  expect(#row.stops == 9 and row.stops[2].talk == who and row.stops[2].opens == 18895 and row.stops[3].boss == 3886, "Shadowfang Keep, race " .. race .. ": its own prisoner opens the door", row.stops[2].talk)
+end
 -- Razorfen Downs: the gong before the boss it brings. Maraudon: eight bosses.
 local rfd, mara = data.instances.rfd, data.instances.mara
 expect(rfd and rfd.map == 129 and rfd.outside.map == 1 and not rfd.side and rfd.levels[1] == 37 and #rfd.stops == 5 and rfd.stops[1].click == 148917 and
@@ -76,10 +82,25 @@ expect(mara and mara.map == 349 and mara.outside.map == 1 and not mara.side and 
 -- Uldaman: each altar is a lever with its own door, before what it wakes, and
 -- a door that opens on a death names one that dies on the way there.
 local ul = data.instances.ulda
-expect(ul and ul.map == 70 and ul.outside.map == 0 and not ul.side and ul.levels[1] == 36 and #ul.stops == 7 and ul.stops[1].boss == 6910 and
-       ul.stops[5].click == 130511 and ul.stops[5].opens == 124367 and ul.opened_by[124367] == 4857 and
-       ul.stops[6].click == 133234 and ul.stops[6].opens == 124369 and ul.stops[7].boss == 2748 and ul.opened_by[124369] == 2748,
+expect(ul and ul.map == 70 and ul.outside.map == 0 and not ul.side and ul.levels[1] == 36 and #ul.stops == 13 and ul.stops[5].boss == 6910 and
+       ul.stops[11].click == 130511 and ul.stops[11].opens == 124367 and ul.opened_by[124367] == 4857 and
+       ul.stops[12].click == 133234 and ul.stops[12].opens == 124369 and ul.stops[13].boss == 2748 and ul.opened_by[124369] == 2748,
        "Uldaman: map 70, both sides, Revelosh to Grimlok, the keepers' altar, then Archaedas's and himself", ul and #ul.stops)
+expect(ul and not ul.without and ul.stops[4].take == 7740 and ul.stops[4].unless == ul.pieces[1].makes and ul.stops[6].with == ul.pieces[1].makes and
+       ul.stops[6].opens == 124372 and ul.stops[7].boss == 7228, "and nobody left out: the medallion, the keystone, Ironaya", ul and tostring(ul.without))
+do
+  local P = assert(loadfile(BRAINS .. "/dungeon/pieces.lua"))()
+  local function names(race)
+    local row = { stops = {} }
+    for i, s in ipairs(ul.stops) do row.stops[i] = s end
+    P.sides({ race = race }, row) P.sides({ race = race }, row)
+    return #row.stops, row.stops[1].boss or row.stops[1].take
+  end
+  local n, first = names(2)
+  expect(n == 13 and first == 6906, "the Horde begins with Baelog", n .. " " .. first)
+  n, first = names(1)
+  expect(n == 10 and first == 7740, "the Alliance with his chest", n .. " " .. first)
+end
 -- The parties keep their instance until told: a reload mid-run must not
 -- send a group in Wailing Caverns or the Deadmines somewhere else.
 local by = {}

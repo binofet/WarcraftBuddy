@@ -39,4 +39,17 @@ function M.first(foes, now, lords)
   return lord, "at its death no more are woken"
 end
 
+-- For one of us whose blow is a cast of seconds: him, not the small one the others
+-- are on, which is dead before the cast is done. (The Horde 37s at Archaedas,
+-- 2026-12-27 04:21:51 to 04:23:55, their mage's own list of presses: 17 Frostbolts of
+-- 2.8 seconds at helpers, 4 hit, 7 had no target left at the end; he had 19% left, 4,340
+-- health, when the tank died. One fight.) `target`: whom the leader named; nil: as named.
+function M.for_casters(foes, target, lords, reach)
+  if type(lords) ~= "table" or not target or lords[target.entry or 0] then return nil end
+  for _, u in ipairs(foes) do
+    if not u.dead and lords[u.entry or 0] and type(u.distance) == "number" and u.distance <= reach and
+       type(u.health) == "number" and type(target.health) == "number" and target.health < u.health then return u end
+  end
+end
+
 return M

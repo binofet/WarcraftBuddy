@@ -79,6 +79,14 @@ camp = world({})
 held = 0
 for t = 1, 300 do far.distance = math.max(5, 53 - t * 0.2) if camp.trade(o(t, 0, 90, { far })) then held = held + 1 end end
 expect(held >= 240, "a vendor we near: walked to all the way", held)
+-- 1d2. A fight between two looks (Degmir at Jazzrik in the Badlands, 2026-12-27 03:21:25
+--      to 03:22:21): its time is not ours at the smith; and forty seconds of trying still are.
+camp = world({})
+far.distance = 24
+camp.trade(o(1, 0, 90, { far }))
+held, last_held = 0, nil
+for t = 226, 700 do if camp.trade(o(t, 0, 90, { far })) then held, last_held = held + 1, t end end
+expect(held > 100 and held < 200, "after a fight of a minute he is still walked to, then forty seconds of trying", held .. " held, last " .. tostring(last_held))
 far.distance = 70
 -- 1e. A kept record of another shape: no error.
 camp = world({})

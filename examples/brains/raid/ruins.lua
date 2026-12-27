@@ -68,7 +68,9 @@ function M.mana(obs, boss, how, foes)
   local stays = how.role == "healer" and ((how.healer or 0) + m.n) % 2 == 0
   -- Leaving by how fast it fills was tried twice (25 Dec 07:17, 07:30) and taken out: 31% and
   -- 22% where the thresholds alone had given 12%; the walking cost more than the bursts.
-  if how.holds or how.role == "tank" or stays or full < from then memory.erupt = nil return false end
+  -- Of the tanks only he who holds him stays: three who held nobody died in the one burst that felled
+  -- the holder's half too, he at 20% (27 Dec 00:37:44; 00:41:23 two more, the other half).
+  if how.holds or stays or full < from then memory.erupt = nil return false end
   if not memory.erupt then memory.erupt = obs.tick how.say(string.format("his mana is at %.0f%%: %d yards from him until it has burst, I am at %.0f", full * 100, ERUPTS, d)) end
   if d < ERUPTS - 2 then how.go(beyond(boss, obs, ERUPTS - d)) return true end
   -- Out here: what he sent after us (his Mana Fiends while he is stone) is fought, he is not.
@@ -496,8 +498,7 @@ function M.crystals(obs, boss, stop, how)
     for _, name in ipairs(due and LIVE or {}) do
       local at = memory.lived[name]
       if camp.known(name) and (not at or obs.tick < at or obs.tick - at > 120) then
-        memory.lived[name] = obs.tick
-        if camp.press(obs, name) then memory.lived_at = obs.tick how.say("he looks at me: " .. name) break end
+        if camp.press(obs, name) then memory.lived[name] = obs.tick memory.lived_at = obs.tick how.say("he looks at me: " .. name) break end
       end
     end
   end

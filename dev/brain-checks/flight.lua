@@ -131,6 +131,36 @@ do
   expect(travel.reaches(o(t), { map = 0, x = 3100, y = 0, z = 0 }) == false, "nothing learned: not reached")
 end
 
+-- Flown for a goal, and back at the master we came from without having been there (the way on foot led past him): walked.
+do
+  local function anew() setup({ [2] = true, [4] = true, [5] = true }) t = 1000 me.x, me.y = 60, 0 end
+  local function fly(to, n)                       -- till the n-th flight has set us down
+    for _ = 1, 400 do travel.to(o(t), to, 5) world_tick() t = t + 1 if #flights == n and world.air == nil and not memory.travel.air.up and not memory.travel.air.go then return true end end
+    return false
+  end
+  local function back(to) me.x, me.y, target = 60, 0, nil moves = 0 local n = #flights for _ = 1, 60 do travel.to(o(t), to, 5) world_tick() t = t + 1 end return #flights - n end
+  anew()
+  expect(fly(goal, 1) and math.abs(me.x - 3000) < 60, "flown once for the goal", me.x)
+  expect(travel.reaches(o(t), goal) == false, "it is not said to be reached by air any more")
+  expect(back(goal) == 0 and moves > 0, "back at the first master, the goal not reached: not flown again, walked", #flights)
+  local other = { map = 0, x = 100, y = 3200, z = 0 }
+  anew() fly(goal, 1)
+  me.x, me.y, target = 60, 0, nil
+  expect(fly(other, 2) and flights[2] == 5, "another goal from there: flown", flights[2])
+  expect(back(goal) == 1, "and then the first again: flown", #flights)
+  anew() fly(goal, 1)
+  expect(run(goal, 400) == "there" and back(goal) == 1, "the goal reached in between: flown again", #flights)
+  anew() fly(goal, 1)
+  me.x, me.y = 3040, 0
+  expect(travel.to(o(t), goal, 80) == "there" and back(goal) == 1, "come as near as was asked, 60 yd: that is reached too, flown again", #flights)
+  anew() fly(goal, 1)
+  wb.cooldown = function() return 0 end
+  local ob = o(t) ob.items = { { entry = 6948, guid = "H" } }
+  expect(travel.home(ob, "test") == true and memory.travel.air.flown == nil, "home by the stone: forgotten")
+  anew() memory.travel = { air = { known = { [2] = NODES[2], [4] = NODES[4] }, asked = {}, flown = "x" } }
+  expect(pcall(fly, goal, 1) and #flights == 1, "a memory of another shape: no fault, and flown", #flights)
+end
+
 -- The fare is over a third of the purse: not flown, said, and walked.
 setup({ [2] = true, [4] = true })
 t = 1000
@@ -461,6 +491,30 @@ how, stuck = high_ground(2000)
 expect(#flights == 0 and stuck > 0, "the fare over a third of the purse: not flown, and the caller is told", #flights .. " " .. stuck)
 memory.travel.no_foot = { 3, { x = "a" }, { map = 0, x = 3000, y = 1900 } }
 expect(pcall(travel.to, o(t), { map = 0, x = 3000, y = 1900, z = 0 }, 5), "memory of another shape: no fault")
+
+-- Asked for a far goal, and the next tick bound for one near by: no flight (Ardhil, 26 Dec 23:12).
+local FAR, BY = { map = 0, x = 3100, y = 0, z = 0 }, { map = 0, x = 150, y = 0, z = 0 }
+local function turned(at_board, back)
+  setup({ [4] = true })
+  t = 1000
+  me.x, me.y = 90, 0
+  run({ map = 0, x = 130, y = 0, z = 0 }, 60)           -- learns what we know
+  local before, mounted = #asks, at_board
+  wb.mounted, wb.dismount = function() return mounted end, function() mounted = false end
+  local function step(goal) travel.to(o(t), goal, 5) world_tick() t = t + 1 end
+  for _ = 1, 100 do if #asks > before then break end step(FAR) end
+  local asked = #asks > before
+  if at_board then step(FAR) end
+  for _ = 1, 30 do step(BY) end
+  local near = #flights
+  if back then for _ = 1, 200 do if #flights > 0 then break end step(FAR) end end
+  return asked, near
+end
+local asked, near = turned(false, true)
+expect(asked and near == 0, "asked for a far goal, then bound for one near by: not flown", near)
+expect(#flights == 1 and flights[1] == 4, "the far goal again: flown", #flights)
+asked, near = turned(true, false)
+expect(asked and near == 0, "nor when he had answered and we were still in the saddle", near)
 
 -- In a fight nothing of this: the walk as before.
 setup({ [4] = true })

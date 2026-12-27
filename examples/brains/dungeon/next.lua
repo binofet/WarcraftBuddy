@@ -20,10 +20,38 @@ function M.on_trip(party, here)
          type(d.stop) == "number" and d.stop >= 1 and d.stop <= #here.stops
 end
 
+-- A boss counted as down: one we fought in this run (`fought`: by guid, which names its
+-- creature), or a body that lay there. Kept in run.slain.
+function M.slain(run, fought, entry)
+  if type(run) ~= "table" or type(entry) ~= "number" then return end
+  for guid in pairs(type(fought) == "table" and fought or {}) do
+    if type(guid) == "string" and tonumber(string.sub(guid, 5, 10), 16) == entry then
+      if type(run.slain) ~= "table" then run.slain = {} end
+      run.slain[entry] = true
+      return
+    end
+  end
+end
+
+-- Begun in a copy we did not reset ourselves, but every boss that must be there fell to us
+-- in this run: so all were alive in it, and it was whole. (Ragefire Chasm, Guxdan's five,
+-- 2026-12-26 23:36:43 to 00:19:20: four of four, nobody dead, and "does not count".)
+function M.whole(run, inst)
+  if type(run) ~= "table" or type(inst) ~= "table" or type(run.slain) ~= "table" then return false end
+  local any = false
+  for _, stop in ipairs(inst.stops or {}) do
+    if stop.boss and not stop.rare then
+      if run.slain[stop.boss] ~= true then return false end
+      any = true
+    end
+  end
+  return any
+end
+
 -- Every boss down that must be there (a rare one may not be), nobody dead,
--- begun in a new copy. A placement in the middle of a run is not seen here.
+-- begun in a new copy or a whole one. A placement in the middle of a run is not seen here.
 function M.clean(run, inst)
-  if type(run) ~= "table" or type(inst) ~= "table" or run.used == true then return false end
+  if type(run) ~= "table" or type(inst) ~= "table" or run.used == true and not M.whole(run, inst) then return false end
   if (run.deaths or 0) > 0 or (run.wipes or 0) > 0 then return false end
   local down, any = type(run.down) == "table" and run.down or {}, false
   for _, stop in ipairs(inst.stops or {}) do
@@ -100,6 +128,31 @@ function M.pick(obs, instances, party)
     end
   end
   return best
+end
+
+-- In the meantime, for a party whose healer carries no mana potion to a place
+-- where that has lost the last fight (`mana_potions` in its row): another on the
+-- same side of the sea that we are all high enough for, begun at the highest
+-- level, cleared or not. Nil: there is none, or the healer has some, or has not
+-- said lately (share.lua: how many, every twenty seconds while under five).
+local LATELY = 40   -- share.lua's FRESH: seconds such a word is good for
+function M.instead(obs, instances, key)
+  local here = instances[key]
+  local a = memory.potion_ask
+  if type(here) ~= "table" or not here.mana_potions or type(a) ~= "table" or a.have ~= 0 or type(a.time) ~= "number" or
+     (memory.now or 0) - a.time > LATELY or (memory.now or 0) < a.time then return nil end
+  local low = obs.level
+  for _, m in ipairs(obs.party or {}) do if type(m.level) == "number" and m.level > 0 then low = math.min(low, m.level) end end
+  local side, best = HORDE[obs.race] and "horde" or "alliance", nil
+  for other, inst in pairs(instances) do
+    local lv = type(inst) == "table" and inst.levels
+    if type(lv) == "table" and inst.outside and not inst.raid and not inst.mana_potions and low >= lv[1] and inst.outside.map == here.outside.map and
+       (inst.land == nil or inst.land == side) then
+      local b = best and instances[best].levels[1]
+      if not b or lv[1] > b or lv[1] == b and other < best then best = other end
+    end
+  end
+  return best, a.name
 end
 
 return M
