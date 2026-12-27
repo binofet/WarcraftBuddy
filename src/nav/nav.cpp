@@ -12,8 +12,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <chrono>
+#include <deque>
 #include <map>
 #include <thread>
+#include <unordered_set>
 
 #include "DetourCommon.h"
 #include "DetourNavMesh.h"
@@ -302,6 +304,37 @@ class AvoidFilter : public dtQueryFilter {
 };
 }  // namespace
 
+namespace {
+// Whether the piece of ground `a` belongs to is smaller than that of `b`: both are walked outward by turns, one polygon
+// each, and the one that runs out first is the smaller. The same piece, or two of one size: not smaller.
+bool smaller_piece(const dtNavMesh& mesh, const dtQueryFilter& filter, dtPolyRef a, dtPolyRef b) {
+  struct Piece { std::unordered_set<dtPolyRef> seen; std::deque<dtPolyRef> open; } piece[2];
+  piece[0].seen.insert(a), piece[0].open.push_back(a);
+  piece[1].seen.insert(b), piece[1].open.push_back(b);
+  for (;;) {
+    if (piece[1].open.empty()) return false;
+    if (piece[0].open.empty()) return true;
+    for (int i = 0; i < 2; ++i) {
+      dtPolyRef ref = piece[i].open.front();
+      piece[i].open.pop_front();
+      if (piece[1 - i].seen.count(ref)) return false;
+      const dtMeshTile* tile = nullptr;
+      const dtPoly* poly = nullptr;
+      if (dtStatusFailed(mesh.getTileAndPolyByRef(ref, &tile, &poly))) continue;
+      for (unsigned int k = poly->firstLink; k != DT_NULL_LINK; k = tile->links[k].next) {
+        dtPolyRef next = tile->links[k].ref;
+        const dtMeshTile* next_tile = nullptr;
+        const dtPoly* next_poly = nullptr;
+        if (!next || dtStatusFailed(mesh.getTileAndPolyByRef(next, &next_tile, &next_poly)) ||
+            !filter.passFilter(next, next_tile, next_poly))
+          continue;
+        if (piece[i].seen.insert(next).second) piece[i].open.push_back(next);
+      }
+    }
+  }
+}
+}  // namespace
+
 bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string* error, float lane,
                        const std::vector<Avoid>* avoid, bool second) {
   // A goal nobody can walk to is asked for again and again, by a walker every few steps, and is the dearest route
@@ -498,6 +531,10 @@ bool NavMap::find_here(const Vec3& from, const Vec3& goal, Path* path, std::stri
       query_->queryPolygons(start, around, filter_, near, &found, 512);
       struct Shore { float d; dtPolyRef poly; float at[3]; };
       std::vector<Shore> shores;
+      // How far the ground we began on is from where we stand, by ground()'s measure. In Blackwing Lair a scrap of six
+      // polygons lies 2.4 yards above the edge of a ramp and joins nothing: straight above counts as nearest.
+      auto off = [&](const float* at) { return std::hypot(at[0] - start[0], at[2] - start[2]) + 2.0f * std::fabs(at[1] - start[1]); };
+      const bool begun_above = start_on[1] > start[1] + kStepYards;
       for (int i = 0; i < found; ++i) {
         Shore c{0, near[i], {0, 0, 0}};
         if (dtStatusFailed(query_->closestPointOnPoly(near[i], start, c.at, nullptr))) continue;
@@ -505,7 +542,9 @@ bool NavMap::find_here(const Vec3& from, const Vec3& goal, Path* path, std::stri
         // Dry, no further than a step: four yards reached through the wall of a building into a sealed gap beside it,
         // and seven yards down through a floor, whenever a goal lay in there (Ruins of Ahn'Qiraj, 24 Dec 2026: a rogue stood in it twice).
         // Up is another matter: under a ramp's true surface lies a strip of ground that joins nothing (a priest, 2.5 yards).
-        if (!in_liquid && (std::hypot(c.at[0] - start[0], c.at[2] - start[2]) > kStepYards ||
+        // Begun on ground higher than a step, any that is nearer than that and level with us is the better guess.
+        const bool level = begun_above && std::fabs(c.at[1] - start[1]) <= kStepYards && off(c.at) < off(start_on);
+        if (!in_liquid && !level && (std::hypot(c.at[0] - start[0], c.at[2] - start[2]) > kStepYards ||
                            c.at[1] < start[1] - kStepYards || c.at[1] > start[1] + 4.0f))
           continue;
         shores.push_back(c);
@@ -518,6 +557,9 @@ bool NavMap::find_here(const Vec3& from, const Vec3& goal, Path* path, std::stri
         bool close = false;   // Ground beside a start that already failed is the same dead end.
         for (const Shore* t : tried) close = close || dtVdist(t->at, c.at) < apart;
         if (close || c.poly == start_poly || dtVdist(c.at, start_on) < apart) continue;
+        // Up onto less ground than we stand on is no way out but a way in: a goal at the ramp's edge fell on that scrap,
+        // and the walker was lifted up to it and shut in (a raider, 27 Dec 2026 03:11:43).
+        if (!in_liquid && c.at[1] > start[1] + kStepYards && smaller_piece(*query_->getAttachedNavMesh(), *filter_, c.poly, start_poly)) continue;
         tried.push_back(&c);
         int n = 0;
         dtStatus got = query_->findPath(c.poly, end_poly, c.at, end_on, costs, other.data(), &n, kMaxPathPolys);
