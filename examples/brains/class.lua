@@ -2104,6 +2104,14 @@ function M.reflects(o, guid)
   return shield(guid, "reflect", true) ~= nil
 end
 
+-- Whether the global cooldown of our last press still runs and that spell costs one, by the client's word
+-- (wb.spell's `gcd`): pressed now it is refused for certain. For who presses beside the class (dungeon/camp.lua).
+function M.too_soon(o, id)
+  local f = wb.spell(id)
+  if not f or type(f.gcd) ~= "number" or f.gcd <= 0 then return false end
+  return memory.pressed ~= nil and o.tick >= memory.pressed and o.tick - memory.pressed < GCD_TICKS
+end
+
 -- Whether this character's class has a file.
 function M.known(o)
   obs = o
