@@ -256,7 +256,12 @@ end
 -- was sent back, five times in the last fifty seconds. He had 858 of 22,860
 -- left when all but one of us were dead.) With `yet` such a one counts as
 -- well, unless it is stunned, confused or fleeing: those we leave be. The raid does not ask for it.
-local HELPLESS = { 0x40000, 0x400000, 0x800000 }
+-- Not the one the leader is on: stunned, it names nobody, and it is his all the same.
+-- (Ourdan, the Mana-Tombs, 2026-12-26 23:35:17, from the recording: our Succubus
+-- seduced the Darkcaster he fought, for 0.3 seconds; it was off this list, and he
+-- set out for a Sorcerer 37 yards away.)
+local STUNNED = 0x40000
+local HELPLESS = { STUNNED, 0x400000, 0x800000 }
 local NOBODY = { ["0000000000000000"] = true, ["0"] = true, [""] = true }
 -- A creature turned on one of ours that cannot come to them, nor they to it:
 -- the server has us out of combat, nobody loses health and nor does it. That
@@ -411,7 +416,9 @@ function M.engaged(obs, ours, yet)
           end
           if yet and not busy then
             busy = true
-            for _, bit in ipairs(HELPLESS) do if flag(unit.unit_flags, bit) then busy = false end end
+            for _, bit in ipairs(HELPLESS) do
+              if flag(unit.unit_flags, bit) and not (bit == STUNNED and unit.guid == memory.target) then busy = false end
+            end
           end
           if busy then list[#list + 1] = unit end
         end
