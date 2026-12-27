@@ -317,9 +317,13 @@ local function rest_of(g, p)
   return out, from
 end
 
--- Where to stand up: the farthest along the way, within reach of the body,
--- that nothing in view would notice us at; where all is noticed, or once
--- given up, the place with the most room.
+-- Where to stand up: the farthest along the way within reach of the body,
+-- noticed there or not; once given up, the place with the most room. (Not the
+-- farthest unnoticed, nor the roomiest where all is noticed: that was the body
+-- itself, or behind it, beside the guard who had just killed us. The Alliance
+-- five to Ragefire, 2026-12-26 20:11:29: Guxdan up at the body, dead 5 yards
+-- on, with 784 to go; those who stood up ahead won 43 to 79 a death. A place
+-- further back that nobody notices leads through the same notice later.)
 local function rise_at(obs, g, body)
   local function within(p) return gap3(p, body) <= REACH end
   local pts, from = rest_of(g, body)
@@ -332,11 +336,11 @@ local function rise_at(obs, g, body)
   end
   local far, roomy
   for _, p in ipairs(places) do
+    if not far or p.on > far.on then far = p end
     p.room = math.huge
     for _, u in ipairs(obs.units or {}) do
       if u.hostile and not u.dead and not u.is_player and u.x then p.room = math.min(p.room, gap(u, p) - notice(u, obs.level or 1)) end
     end
-    if p.room > 0 and (not far or p.on > far.on) then far = p end
     if not roomy or p.room > roomy.room then roomy = p end
   end
   return g.stage ~= "last" and far or roomy

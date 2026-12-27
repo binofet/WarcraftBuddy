@@ -213,4 +213,16 @@ ground.start({ map = WAY.map, x = 400, y = 0, z = 0, into = 389, back = { x = 39
 for _ = 1, 60 do tick() end
 W.map = 530
 expect(run(400) and not ground.last().done and off() == 0, "on some other map: given up, and dressed", ground.last() and ground.last().why)
+-- Guards all about, who notice us anywhere in reach: up at the far end all the
+-- same. (Guxdan, 2026-12-26 20:11:29: up at the body, dead 5 yards on.) `seen`
+-- is where each level-75 guard stands from the body.
+for what, seen in pairs({ ["noticed everywhere, most room behind"] = { 30 }, ["unnoticed only at the body"] = { 48 }, ["guards on both sides"] = { 20, -20 } }) do
+  start()
+  ground.start(WAY)
+  for _ = 1, 400 do tick() if W.deaths == 1 and W.ghost then break end end
+  local body = W.body
+  for i, d in ipairs(seen) do W.units[i] = { guid = "G" .. i, hostile = true, level = 75, health = 100, x = body + d, y = 0, z = 0, distance = 10 } end
+  for _ = 1, 800 do tick() if not W.ghost then break end end
+  expect(not W.ghost and W.x - body > 30, what .. ": up at the far end of the reach", W.x - body)
+end
 if bad > 0 then error("failed: " .. bad) end
