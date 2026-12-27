@@ -31,7 +31,7 @@ local function run(opt)
       objects = {}, moving = true, move_remaining = 30, dead = false, ghost = false }
     local function foe(guid, entry, name, d)
       return { guid = guid, entry = entry, name = name, hostile = true, dead = false, health = 13000, max_health = 13720, level = 65, x = d, y = 0, z = 0, distance = d, unit_flags = 0x80000,
-        npc_flags = 0, dynamic_flags = 0, faction = 16, power = 3000, max_power = 3000, power_type = 0, moving = false, target = LEAD, targeting_me = true, bearing = 0, auras = {} }
+        npc_flags = 0, reach = guid == NEAR and opt.reach or nil, dynamic_flags = 0, faction = 16, power = 3000, max_power = 3000, power_type = 0, moving = false, target = LEAD, targeting_me = true, bearing = 0, auras = {} }
     end
     o.units = { { guid = HEAL, name = "Degmir", class = 5, is_player = true, hostile = false, dead = false, x = -8, y = 0, z = 0, distance = 8, health = 5265, max_health = 5265, unit_flags = 0x80000 },
       foe(NEAR, 18331, "Ethereal Darkcaster", opt.near or 2), foe(FAR, 18313, "Ethereal Sorcerer", 37) }
@@ -51,6 +51,10 @@ n, got = run({ to = { guid = NEAR, d = 4, asked = 50000 } })
 expect(n == 0, "walking to the one we are on: goes on", n .. " " .. got)
 n, got = run({ to = { guid = FAR, d = 37, asked = 50000 }, near = 12 })
 expect(n == 0, "the one we are on not in reach: as before", n .. " " .. got)
+n, got = run({ to = { guid = FAR, d = 37, asked = 50000 }, near = 7, reach = 5 })
+expect(n == 1, "seven yards off a great one: that is in reach", n .. " " .. got)
+n, got = run({ to = { guid = FAR, d = 37, asked = 50000 }, near = 7, reach = 1.5 })
+expect(n == 0, "seven yards off one of our size: not", n .. " " .. got)
 n, got = run({ to = "x" })
 expect(n == 0, "remembered in another shape: no error", n .. " " .. got)
 if bad > 0 then error("failed: " .. bad) end

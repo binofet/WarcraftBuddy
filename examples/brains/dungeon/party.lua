@@ -2827,9 +2827,10 @@ local function tank_fight(obs, foes)
   -- orders nothing there, and the walk ran on. (Ourdan, the Mana-Tombs, 2026-12-26
   -- 23:35:17, from the recording: for one tick to a Sorcerer 37 yards off, then on the
   -- Darkcaster beside him again; he ran the whole way there with it at his back, and
-  -- back, out of the healer's sight, and died.)
+  -- back, out of the healer's sight, and died.) In reach is the server's own rule
+  -- (Unit::GetMeleeRange): both reaches and 4/3, five yards at least; a player's is 1.5.
   local to = memory.closing_on
-  if type(to) == "table" and to.guid ~= target.guid and target.distance <= 5 and memory.walk_ended ~= to.asked then
+  if type(to) == "table" and to.guid ~= target.guid and target.distance <= math.max(5, (target.reach or 0) + 1.5 + 4 / 3) and memory.walk_ended ~= to.asked then
     memory.walk_ended = to.asked   -- once for each walk
     wb.stop()
   end
