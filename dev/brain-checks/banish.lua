@@ -111,6 +111,48 @@ r, seen = leader(4, 0, 4, { before = function(o, tick) if memory.charmed then he
 expect(seen[8].charmed and r.charmed == seen[8].charmed, "nobody heavier: the same again", tostring(r.charmed))
 HEALTH = {}
 
+-- Never struck while it lasts, by the leader; and never the target.
+r, seen = leader(4, 0, 4, { before = function(o, tick) if memory.charmed then held[memory.charmed] = 710 end end }, 80)
+local clean = r.charmed ~= nil and not FOUGHT[r.charmed]
+for _, s in ipairs(seen) do if s.charmed and s.target == s.charmed then clean = false end end
+expect(clean, "banished for twenty seconds beside three others: never the target, never struck", r.charmed)
+
+-- Learned from the warlock's own casts: twice nothing on one kind. He strikes the first one the
+-- while, so his own target says nothing of whom he banishes.
+local KEEP, LAUNCHED
+local LOCK = "0000000000000403"
+local function casts(how, ticks)
+  KEEP, LAUNCHED = nil, nil
+  local at, now
+  local r2 = leader(4, 0, 4, { before = function(o, tick)
+    wb.kept = function() return KEEP end
+    wb.keep = function(k) KEEP = k return true end
+    local ch = memory.charmed
+    if not ch then at = nil return end
+    if ch ~= now then now, at = ch, tick end
+    local n = (tick - at) % 12
+    local he = { guid = LOCK, name = "Degvar", class = 9, is_player = true, hostile = false, dead = false, x = -5, y = 0, z = 0, distance = 5, health = 900, max_health = 900, unit_flags = 0x8, target = memory.target }
+    if n < (how == "stopped" and 3 or 6) and not held[ch] then he.casting_spell, he.cast_remaining = 710, 1.5 - n * 0.25 end
+    if n == 6 and how == "lands" then held[ch] = 710 end
+    if n == 6 and how ~= "stopped" then LAUNCHED = o.time end
+    wb.casts = function(g, seconds)
+      local ago = LAUNCHED and o.time - LAUNCHED
+      return g == LOCK and ago and ago <= seconds and { { spell = 710, name = "Banish", went = true, cast_time = 1.5, ago = ago } } or {}
+    end
+    o.units[#o.units + 1] = he
+  end }, ticks or 60)
+  return r2, KEEP and KEEP.uncharmed and KEEP.uncharmed["7351"]
+end
+local kept
+r, kept = casts(nil)
+expect(not r.charmed and kept == "Cultist", "nothing came of it, twice: its kind is not named again, and kept", tostring(r.charmed) .. " " .. tostring(kept))
+r, kept = casts(nil, 14)
+expect(r.charmed and not kept, "once: still named", tostring(kept))
+for _, how in ipairs({ "lands", "stopped" }) do
+  r, kept = casts(how)
+  expect(not kept, "his cast " .. how .. ": nothing learned", kept)
+end
+
 -- The others gone, one banished: waited for, not fought; back: fought. The healer dry: held on.
 local KEPT
 local function last_one(ends, mana, word)
