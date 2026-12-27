@@ -24,6 +24,7 @@ local function fresh(w)
       return nil
     end,
     sight = function(a, b, c, x, y, z)
+      if W.bank and x == a and y == b and c + 2 >= W.bank and z + 2 <= W.bank then return false end   -- rock the walking map leaves out
       if x == nil then return not (W.z > 15 and on_cap(W.foe.x, W.foe.y)) end
       -- through the cap's plate at 30, seen from two yards over the feet: blocked when the line passes it inside the round
       if (c > 15) == (z > 15) then return true end
@@ -93,6 +94,11 @@ W.go = nil tick(80)
 expect(W.z == 0 and W.jumps == 0 and not W.held and #W.said == 1, "on the floor, by steps of 25 yards at most, no fall, said once", W.z .. " steps " .. tostring(W.steps) .. " " .. lines())
 fresh() W.x = 20 tick(8) W.z = 25 tick(40)
 expect(W.z == 0 and W.jumps == 1, "in the air without the spell's flight: a fall", W.z .. " " .. lines())
+-- On rock that the walking map leaves out (Oulmir, 2026-12-26 17:10:20, the bank of a pool).
+fresh({ bank = 25 }) W.x = 20 tick(8) W.z = 25 tick(40)
+expect(W.jumps == 0 and not W.held and not lines():find("left in the air", 1, true), "on a bank with no walking map: not in the air, no jump", W.jumps .. " " .. lines())
+fresh({ bank = 25, hover = true }) W.x = 20 tick(8) W.z = 52 tick(1)
+expect(W.held, "in the air well above such a bank: down", lines())
 fresh({ hp = 5 }) W.x = 20 tick(8) W.z = 40 tick(40)
 expect(W.jumps == 0, "a fall that would kill: not taken", lines())
 

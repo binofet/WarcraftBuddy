@@ -153,6 +153,13 @@ end
 local FEET = 2    -- yards: the walking map lies 0.6 over the ground, and wb.walkable asks for whole yards
 local function aloft(obs)
   if wb.walkable(obs.x, obs.y, obs.z, FEET) then return nil end
+  -- Nor rock the walking map leaves out: a look straight down, from a yard over
+  -- our feet to as far under them (wb.sight raises both ends by two yards).
+  -- (The bank of a pool in the Underbog, 189 -485 54, 2026-12-26 17:10:20: the
+  -- healer, on it in a fight, was "left in the air"; only the pool's edge kept
+  -- the jump from being made. There the look is stopped; at the two places the
+  -- Black Stalker's Levitate left one of ours, 141 -4 52 and 85 -20 45, it is free.)
+  if not wb.sight(obs.x, obs.y, obs.z - 1, obs.x, obs.y, obs.z - 1 - FEET) then return nil end
   return floor(obs, obs, obs.x, obs.y)
 end
 
