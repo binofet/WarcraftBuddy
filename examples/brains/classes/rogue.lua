@@ -289,6 +289,13 @@ function M.escape(c, chaser, why)
       or false
 end
 
+-- It speeds us, but is aimed at the one who holds the combo points: its first effect takes an enemy (the
+-- client's Spell.dbc). Pressed at ourselves it was a bad target (12) all 151 times in 35 recordings of
+-- 25 to 27 Dec 2026, three rogues, and never went off.
+local function slice(c, e)
+  return not c.has("Slice and Dice") and c.cast("Slice and Dice", e)
+end
+
 function M.fight(c)
   local e, o = c.enemy, c.obs
   local me = afflicted(o.guid)
@@ -344,7 +351,7 @@ function M.fight(c)
       -- and asked blindly it was refused every time (issue 8, item 3).
       or ((points >= 4 or (points >= 3 and left < 0.6) or (points >= 2 and left < 0.25)) and c.cast("Eviscerate", e))
       -- A target the whole side is on is dead before Slice and Dice has paid for itself.
-      or (points >= 2 and left > 0.8 and c.buff("Slice and Dice"))
+      or (points >= 2 and left > 0.8 and slice(c, e))
       or c.cast("Sinister Strike", e)
 end
 
@@ -354,7 +361,7 @@ end
 function M.burn(c, e)
   if c.has("Stealth") or c.has("Vanish") or c.dist > 5 then return false end
   local points = c.combo(e)
-  if points >= 1 and c.buff("Slice and Dice") then return true end   -- the rotation's own press: no line
+  if points >= 1 and slice(c, e) then return true end   -- the rotation's own press: no line
   if points >= 4 and not c.has("Cold Blood") and c.cast("Cold Blood", nil, NOW) then
     wb.log("BURN: Cold Blood")
     return true
