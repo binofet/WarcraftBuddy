@@ -4755,6 +4755,9 @@ function lead_fight(obs, foes)
   end
   gently(obs, foes, sleeper)
   if stop_caller(obs, foes) then return end
+  if not party.raid and include("bolt").stop(obs, foes, function(u)
+       return caller_kind(u) == "calls" or here and type(here.calls_once) == "table" and here.calls_once[u.entry] ~= nil
+     end, say) then return end
   if memory.retreat and retreat_tank(obs, foes, sleeper) then return end
   -- One of ours struck far behind us while we are far forward (home.lua).
   local behind = not him and not party.raid and include("home").back(obs, all_foes, memory.anchor, say)
