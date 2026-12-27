@@ -4038,6 +4038,7 @@ function skipped(obs)
   end
   return function(unit)
     if refilled(unit) then return true end
+    if include("let_go").leave(obs, unit) then return true end
     if clear_around_first(obs, unit) then return true end
     if with_caller(unit) then return true end
     local s = memory.skip and memory.skip[unit.guid]
@@ -5540,7 +5541,7 @@ local function settle(obs)
   if type(memory.run.rest_seen) ~= "table" then memory.run.rest_seen = {} end
   local known, new = memory.run.rest_seen, nil
   for _, u in ipairs(obs.units) do
-    if field.real(u) and u.distance < 45 then
+    if field.real(u) and u.distance < 45 and not include("let_go").leave(obs, u) then
       local near_now = u.distance < 25
       if st.looked and (not known[u.guid] or near_now and not st.close[u.guid]) then new = u end
       known[u.guid] = true
@@ -5817,7 +5818,7 @@ local function clear(obs, foes, goal)
   outside_note(obs)
   if new_instance(obs) then return end
   if obs.tick % 4 == 0 then note_roamers(obs) end
-  if #foes > 0 then return lead_fight(obs, foes) end
+  if #foes > 0 then include("let_go").saw(foes) return lead_fight(obs, foes) end
   -- Only the one we put to sleep is left: fought now (asleep.lua).
   if memory.fighting and obs.map == here.map then
     if include("asleep").breather(obs, here.stops[memory.stop], memory.sleeper and include("hold").aura(memory.sleeper), healer_mana(obs), say) then
@@ -5847,6 +5848,7 @@ local function clear(obs, foes, goal)
                            type(memory.fight_gap) == "number" and string.format(" anchor_gap=%.0f", memory.fight_gap) or ""))
     include("events").out("fight_over", obs.time, { fight = memory.run.pulls or 0, seconds = obs.time - memory.fighting, hp = obs.health / math.max(obs.max_health, 1),
                                                     most = memory.run.most or 0, leader_died = false })
+    include("let_go").over(obs, say)   -- one that swims and will not stay
     memory.fight_gap = nil
     if memory.pull_spot then
       memory.spots = memory.spots or {}
@@ -5858,7 +5860,7 @@ local function clear(obs, foes, goal)
     -- rest, not on the floor of the pack we killed, where the others walk.
     local at = memory.anchor and { x = memory.anchor.x, y = memory.anchor.y, z = memory.anchor.z }
     if at then memory.cleared = at end
-    if obs.map == here.map and field.crowd(obs, 45) >= 3 then
+    if obs.map == here.map and field.crowd(obs, 45) - include("let_go").count(obs, 45) >= 3 then
       memory.settle = { at = at or field.back(obs, 22) or { x = obs.x, y = obs.y, z = obs.z }, since = obs.tick }
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
@@ -6373,6 +6375,12 @@ local function clear(obs, foes, goal)
       set_phase(obs, "walk")
       local w = memory.nearing
       if type(w) ~= "table" or w.stop ~= memory.stop or type(w.still) ~= "number" then w = { stop = memory.stop, still = 0 } memory.nearing = w end
+      -- After a fight or a rest between, afresh, as on the way to any stop. (The
+      -- Underbog, dg5h, 2026-12-26 21:06:26: the leap given up "no nearer than
+      -- 123 yards", counted over ten minutes of fights and rests; a round of five
+      -- minutes before it was tried again.)
+      if type(w.last) == "number" and (obs.tick - w.last > 8 or obs.tick < w.last) then w.still, w.best_gap, w.best_left, w.trail = 0, nil, nil, nil end
+      w.last = obs.tick
       if nearer(w, obs, stop) then w.still = 0 else w.still = w.still + 1 end
       if w.still <= 120 then return go(obs, stop, "to the jump") end
       j.no = 5
