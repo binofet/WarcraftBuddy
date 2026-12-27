@@ -8830,6 +8830,8 @@ function decide(obs)
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs))))))
   if leading and party.escort then hear_frames(obs) end
   if #foes > 0 and here and obs.map == here.map then include("bystander").calm(obs, foes) end   -- those who sit quiet beside it
+  if not party.raid and here and obs.map == here.map and
+     include("held_by").step(obs, foes, role ~= "healer" and shooter(obs), combat.fight, say) then memory.branch = "what holds us in combat" return end
   -- A wound that only full health ends (class.lua, tend) comes before
   -- everything else once the fight is over: raising, loot, drink. (Rokmar, both
   -- fives, 2026-12-26 06:48: the tank dead of it 14 and 16 seconds after him.)
