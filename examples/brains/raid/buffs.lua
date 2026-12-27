@@ -113,15 +113,36 @@ function M.low(obs)
   if obs.class == 3 then return shots(obs) end
   local use = USES[obs.class]
   if not use then return nil end
-  local n = 0
-  for _, item in ipairs(camp.holdings(obs)) do if item.entry == use[1] then n = n + (item.count or 1) end end
+  local n = M.held(obs, use[1])
   if n < FEW then return use[2], n end
+end
+
+function M.held(obs, entry)
+  local n = 0
+  for _, item in ipairs(camp.holdings(obs)) do if item.entry == entry then n = n + (item.count or 1) end end
+  return n
+end
+
+-- Everybody but a hunter asks aloud at half of the last filling, or below ten, while there are some; once,
+-- until there are more again. Only the nothing was said aloud: a mage went from nine to none in twenty-eight
+-- minutes, and one round of blessings took a paladin's last nine (27 Dec 03:02 to 04:00).
+local function half_gone(obs)
+  local use = obs.class ~= 3 and USES[obs.class]
+  if not use then return end
+  local n, f = M.held(obs, use[1]), memory.reagent_fill
+  if type(f) ~= "table" or n > f.last then f = { full = n } memory.reagent_fill = f end
+  f.last = n
+  if n > 0 and not f.told and (n * 2 <= f.full or n < FEW) and M.few then f.told = true M.few(use[2], n) end
 end
 
 -- Said once a minute for as long as it lasts.
 local function warn(obs)
   local at = memory.reagents_told
   if at and obs.tick >= at and obs.tick - at < 240 then return end
+  if not memory.half_seen or obs.tick < memory.half_seen or obs.tick - memory.half_seen >= 240 then
+    memory.half_seen = obs.tick
+    half_gone(obs)
+  end
   local name, n = M.low(obs)
   if not name then memory.few_told = nil return end
   memory.reagents_told = obs.tick
