@@ -92,7 +92,11 @@ function M.wait_at(obs, phase, lead, spot)
     if obs.moving then wb.stop() end
     return w.saw
   end
-  if type(w.saw) ~= "table" or not reach(w.saw) then return spot end   -- never seen from anywhere behind us: as before
+  -- Out of reach from every place behind us: after him, till he is in it. (The same
+  -- five at another pack of seven, 08:24:28 to 08:24:40: the healer stood at the fighting place already when
+  -- the bear set out for them, 32 yards past where the pull began; 55 yards off as
+  -- the first blow fell, no heal begun, dead in 6.5 s.)
+  if type(w.saw) ~= "table" or not reach(w.saw) then return { x = lead.x, y = lead.y, z = lead.z or obs.z } end
   w.lost = w.lost or math.sqrt((w.saw.x - lead.x) ^ 2 + (w.saw.y - lead.y) ^ 2)
   return w.saw
 end

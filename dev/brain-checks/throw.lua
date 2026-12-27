@@ -73,6 +73,28 @@ expect(not at(obs(100, both())), "an idol or a libram: walked up to as before")
 start() memory.thrown = "x"
 expect(at(obs(100, both())), "memory of another shape: no error")
 
+-- To be fought far back: from as far as it reaches, others about or not (Stratholme, 2026-12-27).
+local function back_at(o) return include("throw").at(o, o.units[1], 15, say, { x = -30, y = 0, z = 0 }) end
+start()
+expect(back_at(obs(100, { unit(CHAP, "Scarlet Chaplain", 28, 0) }, { moving = true })) and stopped == 1, "alone, to be fought thirty yards back: stops in reach", stopped)
+expect(back_at(obs(101, { unit(CHAP, "Scarlet Chaplain", 28, 0) })) and cast[1] == THROW and said[1]:find("28 yards off, to be fought 30 yards back", 1, true), "and throws from there, said", table.concat(said, " | "))
+start()
+expect(not back_at(obs(100, { unit(CHAP, "Scarlet Chaplain", 31, 0) })), "out of reach: walked on")
+-- A bear: Faerie Fire, in that form alone.
+local function bear(form)
+  start() items = {}
+  wb.spellbook = function() return { { id = 16857, name = "Faerie Fire (Feral)", level = 24, passive = false } } end
+  wb.spell_count = function() return 1 end
+  wb.spell = function(id) return id == 16857 and { name = "Faerie Fire (Feral)", cost = 0, cost_percent = 0, power_type = 3, cooldown = 6, cast_time = 0, range = 30, range_min = 0, range_friend = 30, effects = { 6, 0, 0 },
+                                                   points = { 0, 0, 0 }, auras = { 101, 0, 0 }, targets = { 6, 0, 0 } } or id == 9634 and { name = "Dire Bear Form" } or nil end
+  wb.auras = function() return form and { { spell = 9634, name = "Dire Bear Form", caster = ME } } or {} end
+  return obs(100, { unit(CHAP, "Mangled Cadaver", 28, 0) }, { class = 11 })
+end
+local o = bear(true)
+expect(back_at(o) and cast[1] == "16857@" .. CHAP and said[1]:find("Faerie Fire", 1, true), "a bear pulls with Faerie Fire", table.concat(cast, " ") .. " " .. table.concat(said, " | "))
+o = bear(false)
+expect(not back_at(o) and #cast == 0, "out of the form: walked up to as before", #cast)
+
 -- Bought by a warrior who has none.
 local function short(o) local s = "" for _, n in ipairs(include("camp").short(o)) do s = s .. n.kind end return s end
 start() items = {}
