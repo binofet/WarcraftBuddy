@@ -1,4 +1,5 @@
 -- "sea trips on" and "sea trips off" reach over_sea.lua on the Alliance's side too (alliance.lua, on_input), and no other word does.
+-- So do "seen towns last on" and "seen towns last off" life.lua.
 local inc, said, bad = {}, {}, 0
 local quiet = { __index = function() return function() end end }
 function include(n)
@@ -6,6 +7,8 @@ function include(n)
   inc[n] = inc[n] or setmetatable({}, quiet)
   return inc[n]
 end
+local told = {}
+inc.life = setmetatable({ input = function(t) told[#told + 1] = t return t:find("^seen towns last ") ~= nil end }, quiet)
 memory = {}
 wb = setmetatable({ log = function(l) said[#said + 1] = l end }, quiet)
 assert(loadfile(BRAINS .. "/world/alliance.lua"))()
@@ -18,4 +21,8 @@ on_input("rest") on_input("go")
 expect(trial() == true and not memory.resting, "other words do what they did", trial())
 on_input("sea trips off")
 expect(trial() == nil and said[#said] == "quest trips over the sea: off", "sea trips off: off, and said", said[#said])
+on_input("seen towns last on")
+expect(told[#told] == "seen towns last on", "seen towns last on: told to life.lua", told[#told])
+on_input("rest")
+expect(memory.resting == true, "and what is not life.lua's word does what it did", memory.resting)
 if bad > 0 then error(bad .. " wrong") end
