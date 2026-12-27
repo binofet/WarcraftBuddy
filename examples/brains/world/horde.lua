@@ -157,6 +157,7 @@ function on_input(text)
   elseif text == "town" then                -- To the nearest town of our level, as just off a ride.
     if memory.life and memory.shown then memory.life.landed, memory.life.landed_said = memory.shown.tick, nil end
   elseif include("over_sea").input(text) then      -- "sea trips on", "sea trips off"
+  elseif life.input(text) then                     -- "seen towns last on", "seen towns last off"
   elseif text == "why" then
     life.why()
   elseif text == "errands" then           -- errands.lua's account of what it wants and why

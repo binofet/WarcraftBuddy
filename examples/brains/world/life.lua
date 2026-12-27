@@ -1431,6 +1431,19 @@ local function flee(obs, side)
   return ok and true or false
 end
 
+-- "seen towns last on", "seen towns last off": a trial (27 Dec). A town by which one of ours saw an enemy player this hour
+-- is closed to rides since 25 Dec, when ten shared what they saw. Two thousand do now: from 05:25 to 06:25 on 27 Dec 247
+-- newcomers were refused one, and about ten set out. With it such a town comes last, as for a move by land (leave_zone).
+local LAST_OF_ALL = 1000         -- over any difference of levels: only an order, no measure
+function M.input(text)
+  local want = string.match(text, "^seen towns last (o[nf]+)$")
+  if want ~= "on" and want ~= "off" then return false end
+  memory.life = memory.life or {}
+  memory.life.seen_last = want == "on" or nil
+  wb.log("towns with enemy players seen: " .. (want == "on" and "last" or "never") .. " for a ride")
+  return true
+end
+
 -- Our towns on this map all looked round at about our level and nothing left
 -- to do, while another map, reached by a transport (ride.lua), has a town of
 -- our level not yet looked round: ride there (Dunbel, 17, three windows at 0 xp
@@ -1452,7 +1465,8 @@ local function worked_out(obs, side, stalled)
   -- range nearest our level): stalled at 17 in Silverpine, Ratchet (15-22)
   -- over the Sepulcher (10-20); a ride only when the best is across the sea,
   -- a tie going to the other side (where we stalled is no better).
-  local function fit(hub) return math.abs((hub.from + hub.to) / 2 - obs.level) end
+  local last = memory.life.seen_last == true
+  local function fit(hub) return math.abs((hub.from + hub.to) / 2 - obs.level) + (last and M.sighted(obs, hub) and LAST_OF_ALL or 0) end
   local here_best, there_best, there_hub
   for _, hub in ipairs(side.hubs or {}) do
     if obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then
@@ -1463,7 +1477,7 @@ local function worked_out(obs, side, stalled)
       -- Mill while four of ours were leaving it, and made its home there (25
       -- Dec 05:50).
       elseif (not there_best or fit(hub) < there_best) and ride.route(obs, hub) then
-        if not M.sighted(obs, hub) then there_best, there_hub = fit(hub), hub
+        if last or not M.sighted(obs, hub) then there_best, there_hub = fit(hub), hub
         elseif not here_best or fit(hub) <= here_best then
           -- Said once an hour a town, to count whom this holds back (Thrall).
           local said = memory.life.passed_over or {}
@@ -1476,7 +1490,10 @@ local function worked_out(obs, side, stalled)
       end
     end
   end
-  if there_best and (not here_best or there_best <= here_best) then return there_hub end
+  if there_best and (not here_best or there_best <= here_best) then
+    if there_best >= LAST_OF_ALL then wb.log(string.format("a ride to %s, though one of ours saw an enemy player by it this hour", there_hub.name)) end
+    return there_hub
+  end
   if there_best or here_best then return nil end
   return M.by_two_rides(obs, side)
 end
@@ -1502,8 +1519,8 @@ function M.by_two_rides(obs, side)
         local first = ride.route(obs, far)
         for _, hub in ipairs(first and first.to.map == far.map and side.hubs or {}) do
           if hub.map ~= obs.map and hub.map ~= far.map and obs.level >= hub.from and obs.level <= hub.to and
-             ride.route(first.to, hub) and not M.sighted(obs, hub) then
-            local off = math.abs((hub.from + hub.to) / 2 - obs.level)
+             ride.route(first.to, hub) and (s.seen_last == true or not M.sighted(obs, hub)) then
+            local off = math.abs((hub.from + hub.to) / 2 - obs.level) + (M.sighted(obs, hub) and LAST_OF_ALL or 0)
             if not best or off < least then
               best, least = { name = hub.name, map = far.map, x = first.to.x, y = first.to.y, z = first.to.z, onward = true }, off
             end
@@ -1512,6 +1529,7 @@ function M.by_two_rides(obs, side)
       end
     end
   end
+  if best and least >= LAST_OF_ALL then wb.log(string.format("a ride on to %s, though one of ours saw an enemy player by it this hour", best.name)) end
   return best
 end
 M.worked_out = worked_out   -- for dev/brain-checks/ride_not_to_held.lua
