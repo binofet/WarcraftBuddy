@@ -2446,6 +2446,7 @@ static void test_spell_data() {
   {  // How far, how long, and what follows: a bomb's mark and its burst, and a tick every three seconds.
     SpellInfo mark, burst, rot;
     CHECK(spells->find(25698, &mark) && mark.duration_ms == 7000 && mark.triggers[0] == 25699 && mark.radius[0] == 0);
+    { SpellInfo bolt, blow; CHECK(spells->find(116, &bolt) && bolt.prevention == 1); CHECK(spells->find(78, &blow) && blow.prevention == 2); }
     CHECK(spells->find(25699, &burst) && burst.radius[0] == 20 && burst.points[0] == 4688 && burst.spread[0] > 0);
     CHECK(spells->find(172, &rot) && rot.name == "Corruption" && rot.period_ms[0] == 3000);
   }
