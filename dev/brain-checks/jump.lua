@@ -79,6 +79,18 @@ include("travel").to(o, DENDRITE) expect(casts[1] == MOON and include("travel").
 o.tick, o.casting_spell, o.x, o.y = 1003, nil, 7992, -2680
 memory.travel = memory.travel or {} memory.travel.x = 5
 jump.to(o, DENDRITE) expect(memory.travel.x == nil and not include("travel").homing(o), "there: the walk planned anew, held no more")
+-- (Muradin's three.) No height: the way on cannot be judged, so no spell.
+jump = start() hot = true expect(jump.serves(o, { map = 1, x = 2300, y = -2520 }) == nil, "a goal without a height: no")
+-- life.lua ends its tick on homing() for the whole cast; M.to is asked again only after it.
+jump = start() jump.to(o, DENDRITE)
+for t = 1001, 1040 do o.tick = t if not include("travel").homing(o) then expect(false, "held for the whole cast", t) end end
+o.tick, o.casting_spell = 1041, nil
+expect(jump.to(o, DENDRITE) == "going" and jump.busy(), "the cast over, not yet carried: no failure booked", said[#said])
+o.tick, o.x, o.y, o.z = 1043, 7992, -2680, 512
+jump.to(o, { map = 1, x = 7950, y = -2600, z = 490 })            -- it is an errand that asks at that moment
+expect(memory.jump.landed ~= nil, "and carried: the landing is known")
+expect(jump.back(o, { map = 1, x = 7975, y = -2690, z = 490 }) == false and #used == 0, "a trader close by with no way to him: no reason to leave")
+expect(jump.back(o, DENDRITE) == true and #used == 1, "no way to the one it was cast for: home")
 -- Refused, or struck while casting: left for ten minutes.
 jump = start() jump.to(o, DENDRITE) o.casting_spell = nil o.tick = 1010
 expect(jump.to(o, DENDRITE) == nil and jump.serves(o, DENDRITE) == nil, "it did not carry us: not again at once")

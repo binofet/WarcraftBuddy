@@ -52,7 +52,8 @@ local function walks_on(obs, id, t, place)
   local key = id .. " " .. key_of(place)
   if seen[key_of(place)] == false then return false end                -- been there, and no way on
   if seen[key] ~= nil then return seen[key] end
-  if not (wb.path_from and wb.ground_levels and travel.hottest and place.z) then return true end
+  if not place.z then return false end                                 -- no height: the way on cannot be judged
+  if not (wb.path_from and wb.ground_levels and travel.hottest) then return true end
   local way, why = wb.path_from(t.x, t.y, t.z, place.x, place.y, place.z)
   if not way and type(why) == "string" and string.find(why, "planning", 1, true) then return nil end
   local ok = way ~= nil and not way.partial and not travel.hottest({ map = t.map, x = t.x, y = t.y, level = obs.level, race = obs.race }, way.points, place)
@@ -86,6 +87,7 @@ end
 function M.busy() return type(store().cast) == "table" end
 function M.casting(obs)
   local c = store().cast
+  if type(c) == "table" and c.map == obs.map and obs.casting_spell == c.spell then c.at = obs.tick end      -- (life.lua ends its tick on this: M.to is not asked meanwhile)
   return type(c) == "table" and c.map == obs.map and obs.tick >= c.at and not obs.in_combat and (obs.casting_spell == c.spell or obs.tick - c.at < 8)
 end
 
@@ -96,7 +98,7 @@ function M.to(obs, place)
     if c.map ~= obs.map or obs.tick < c.at or obs.dead or obs.ghost then s.cast = nil return nil end
     local t = TELEPORTS[c.spell]
     if t and flat(obs.x, obs.y, t.x, t.y) < flat(obs.x, obs.y, c.x, c.y) then
-      s.cast, s.landed = nil, { map = t.map, x = t.x, y = t.y }
+      s.cast, s.landed = nil, { map = t.map, x = t.x, y = t.y, to = c.to }
       wb.log(t.name .. ": there")
       memory.travel = type(memory.travel) == "table" and memory.travel or {}
       memory.travel.x = nil                    -- the walk is planned anew from here, as after a flight
@@ -118,7 +120,7 @@ function M.to(obs, place)
   wb.log(string.format("%s: %.0f yd to go, %.0f from where it sets us down", TELEPORTS[id].name, flat(obs.x, obs.y, place.x, place.y),
                        flat(TELEPORTS[id].x, TELEPORTS[id].y, place.x, place.y)))
   wb.cast(id)
-  s.cast = { spell = id, at = obs.tick, map = obs.map, x = obs.x, y = obs.y }
+  s.cast = { spell = id, at = obs.tick, map = obs.map, x = obs.x, y = obs.y, to = key_of(place) }
   return "going"
 end
 
@@ -127,6 +129,7 @@ function M.back(obs, place)
   local s = store()
   local l = type(s.landed) == "table" and s.landed or nil
   if not l then return false end
+  if l.to ~= key_of(place) and flat(obs.x, obs.y, place.x, place.y) <= M.travel.FLY_OVER then return false end      -- a trader round the corner is no reason to leave
   local map, x, y = wb.home and wb.home()
   if l.map ~= obs.map or map == obs.map and x and flat(x, y, obs.x, obs.y) <= flat(l.x, l.y, obs.x, obs.y) then s.landed = nil return false end
   if not M.travel.home(obs, "no way on from where the teleport set us down") then return false end

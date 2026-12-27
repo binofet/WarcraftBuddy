@@ -1250,6 +1250,7 @@ local function afoot(obs)
 end
 
 M.afoot = afoot                -- for jump.lua: down and out before a teleport too
+M.FLY_OVER = FLY_OVER
 
 local function grounded(obs, a, why)
   a.grounded, a.plan = obs.tick + GROUNDED, nil
@@ -1940,7 +1941,7 @@ function M.to(obs, place, within)
     if how then return how end
   end
   local how = walk(obs, place, within)
-  if how == "stuck" and not obs.dead and not obs.ghost and M.jumps().back(obs, place) then return "going" end
+  if how == "stuck" and not obs.dead and not obs.ghost and not yields(obs, state(), place) and M.jumps().back(obs, place) then return "going" end
   if how ~= "stuck" or obs.dead or obs.ghost or obs.in_combat or (place.map and place.map ~= obs.map) or
      M.distance(obs, place) <= FLY_OVER or no_foot(obs, place) then return how end
   -- No way on foot: then by air, if there is one, though it was not worth it before (plan).
