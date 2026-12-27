@@ -5884,7 +5884,8 @@ end
 -- way, and at the door (dg4h before the Wailing Caverns 2026-12-25 00:44:
 -- "at the door, waiting: baxbel far", she 180 yards up the passage, a fifth
 -- death alone).
-local function to_far(obs, why)
+-- `sure`: it is known to fight alone (seek.lua): gone to at once, from the door too.
+local function to_far(obs, why, sure)
   local far = string.match(why, "^(%S+) far$")
   if far then
     -- One wait, whoever of ours is the far one this tick: a change of name
@@ -5937,12 +5938,12 @@ local function to_far(obs, why)
     -- "ourmir has stayed 4186 yards off for twenty seconds: going to them",
     -- and forty seconds on the leader was through the Underbog's portal).
     local out = here and here.outside
-    local far_off = out and out.map == obs.map and out.meet and near(obs, out.meet, 60) and m and m.x and field.gap(obs, m) > 600
+    local far_off = not sure and out and out.map == obs.map and out.meet and near(obs, out.meet, 60) and m and m.x and field.gap(obs, m) > 600
     if far_off and not memory.far_wait.stay then
       memory.far_wait.stay = true
       say(obs, string.format("%s is %.0f yards off and we are at the door: we stay here", far, field.gap(obs, m)))
     end
-    if not far_off and obs.tick - memory.far_wait.tick > patience and m and m.x and not near(obs, m, 6) then
+    if not far_off and (sure or obs.tick - memory.far_wait.tick > patience) and m and m.x and not near(obs, m, 6) then
       local fw = memory.far_wait
       if not party.once and not party.raid and not party.escort and include("lone").stays(obs, here, m, say, function()
         local back = {}
@@ -5953,8 +5954,8 @@ local function to_far(obs, why)
       if not fw.said then
         fw.said, fw.went = true, true
         count("went_to_far")
-        say(obs, string.format("%s has stayed %.0f yards off for %s: going to them", far, field.gap(obs, m),
-                               patience == 480 and "two minutes" or "twenty seconds"))
+        if not sure then say(obs, string.format("%s has stayed %.0f yards off for %s: going to them", far, field.gap(obs, m),
+                               patience == 480 and "two minutes" or "twenty seconds")) end
       end
       if not obs.moving then
         -- One out of sight has no height in the frames. Ours first; where
@@ -7802,6 +7803,19 @@ function lead(obs, foes)
       say(obs, string.format("the hunter's lesson is over after %d minutes: on", math.floor((obs.tick - lw.since) / 240)))
     end
   end
+  if #foes == 0 and not obs.in_combat and here and obs.map ~= here.map and not party.raid and not party.escort and not party.once then
+    local name, lies = include("seek").who(obs, say)
+    if name then
+      memory.waited, memory.wait_why = obs.tick, name .. " alone in a fight"
+      set_phase(obs, "travel")
+      form(obs)
+      if camp.loot(obs) or camp.consume(obs) or combat.upkeep(obs) then return end
+      local waits = straggling(obs)   -- the others, near us: together
+      if not waits and not lies and to_far(obs, name .. " far", true) then return end
+      if obs.moving then wb.stop() end
+      return
+    end
+  end
   local shop = not include("crossing").beyond(obs, here) and shopping(obs)   -- over there nobody sells to us
   if not shop and memory.healer_out == obs.tick and #foes == 0 and not obs.in_combat then
     memory.tick_kind, memory.wait_why, memory.waited = "wait busy", "the healer to come before the shops", obs.tick   -- a wait with its own end
@@ -8795,6 +8809,7 @@ end
 -- 600 yards off at the Crossroads' mailbox, silent since she set out).
 local function hello(obs)
   local role = role_of(obs)
+  if not leading and not party.raid and not party.escort and not party.once then include("seek").tell(obs, party[1]) end
   if obs.tick % 12 == 0 or memory.hello ~= obs.map then
     memory.hello = obs.map
     tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
@@ -9277,6 +9292,7 @@ function on_message(peer, text)
     return
   end
   if party and include("rise").heard(peer, text) then return end
+  if party and include("seek").heard(peer, text) then return end
   if party and include("crossing").heard(peer, text, party[1], data.instances) then return end
   if party and (include("far_body").heard(peer, text) or include("fetch").heard(peer, text, party[1]) or include("sneaks").heard(text) or include("wakeful").heard(text)) then return end
   if party and include("soulstone").heard(peer, text) then return end
