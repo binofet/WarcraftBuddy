@@ -198,7 +198,9 @@ void Mover::send_move(uint16_t opcode) {
   }
   sent_facing_ = orientation_;
   sent_any_ = true;
-  if (hooks_.moved) hooks_.moved(position_, orientation_, flags_);
+  // While the server carries us its path says where we are. Our own word would empty
+  // that path in the world's copy, and a watcher would have no flight to show.
+  if (hooks_.moved && carry_.spline.path.empty()) hooks_.moved(position_, orientation_, flags_);
 }
 
 unsigned Mover::about_turns(uint64_t ms) const {

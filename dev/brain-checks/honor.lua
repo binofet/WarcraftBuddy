@@ -19,8 +19,9 @@ local STOCK = { [12781] = { 2, 3, 4, 5, 6, 7, 8 } }
 local SLOTS = { [1] = { 0 }, [5] = { 4 }, [7] = { 6 }, [8] = { 7 }, [10] = { 9 }, [6] = { 5 }, [19] = { 18 } }
 
 local calls, logs, purse, bag, errands, next_id, list, tick, mode, kept, inc, at
-local combat = { SLOTS = SLOTS, pet_errand = function() return false end, upkeep = function() return false end, fight = function() calls[#calls + 1] = "fight" end,
-  fits = function(o, f) return f.required_level <= o.level end, worth = function(_, e) return ITEMS[e].w end,
+local heavy
+local combat = { SLOTS = SLOTS, heaviest = function() return heavy or 4 end, pet_errand = function() return false end, upkeep = function() return false end, fight = function() calls[#calls + 1] = "fight" end,
+  fits = function(o, f) return f.required_level <= o.level and (f.kind or 0) <= (heavy or 4) end, worth = function(_, e) return ITEMS[e].w end,
   upgrade = function(o, i)
     for _, x in ipairs(o.items) do if x.worn and x.slot == SLOTS[i.inventory_type][1] then return (ITEMS[i.entry].w or 0) > (ITEMS[x.entry].w or 0) end end
     return true
@@ -67,7 +68,7 @@ local function answer()
     list = { npc = "npc", items = {} }
     for _, i in ipairs(STOCK[12781]) do list.items[#list.items + 1] = { entry = i, price = 0, special = 1, honor = COST[i].honor, arena = 0, rating = 0, tokens = COST[i].tokens or {} } end
   else
-    if mode == "unfit" and e.kind == "equip g2" then e.stage, e.code = "failed", 8 return end
+    if mode == "stunned" and e.kind == "equip g2" then e.stage, e.code = "failed", 37 return end
     local g = e.kind:match("^equip (.*)")
     for _, x in ipairs(bag) do if x.guid == g then local s = SLOTS[ITEMS[x.entry].inv][1] for _, y in ipairs(bag) do if y.slot == s then y.worn, y.slot = nil, nil end end x.worn, x.slot = true, s end end
   end
@@ -101,14 +102,21 @@ expect(got == "" and over == false, "not enough for the best: plays on, saving",
 
 fresh(750) mode = "silent" got = run(200)
 expect(got == "walk,vendor,buy 2", "no answer yet: waits, buys nothing again", got)
--- Not allowed to wear its kind: bought once, and no other of that kind.
-ITEMS[9] = { w = 40, inv = 7, inventory_type = 7, class = 4, subclass = 1, quality = 3, required_level = 1 } COST[9] = { honor = 500 }
+-- A kind of armour learned at the trainer: looked at anew at once, not at the next level.
+ITEMS[9] = { w = 40, inv = 7, inventory_type = 7, class = 4, subclass = 1, quality = 3, required_level = 1, kind = 4 } COST[9] = { honor = 500 }
 TABLE.sellers[12781].asks[500] = { 9 } table.insert(STOCK[12781], 9)
-fresh(1300) got = run(200)
-expect(got:find("buy 9,equip g9 6", 1, true), "allowed: bought too", got)
-fresh(1300) mode = "unfit" got = run(200)
-expect(got == "walk,vendor,buy 2,equip g2 0,buy 3,equip g3 4" and said():find("piece 2 is not worn: failed 8", 1, true), "refused as not our kind: no other of that kind is bought", got)
+heavy = 3 fresh(1300) got = run(200)
+expect(not got:find("buy 9", 1, true), "plate not learned: none bought", got)
+heavy = 4 got = run(200)
+expect(got:find("buy 9,equip g9 6", 1, true), "learned: bought at the same level", got)
+heavy = nil
 TABLE.sellers[12781].asks[500], COST[9] = nil, nil table.remove(STOCK[12781])
+-- Not put on for another reason: no second piece for that place, though it would still be a gain.
+ITEMS[9] = { w = 20, inv = 1, inventory_type = 1, class = 4, subclass = 2, quality = 3, required_level = 1 } COST[9] = { honor = 130 }
+TABLE.sellers[12781].asks[130] = { 9 } table.insert(STOCK[12781], 9)
+fresh(1300) mode = "stunned" got = run(400)
+expect(got:find("buy 2,equip g2 0", 1, true) and not got:find("buy 9", 1, true) and got:find("buy 3", 1, true), "not on for another reason: no second for that place, the others go on", got)
+TABLE.sellers[12781].asks[130], COST[9] = nil, nil table.remove(STOCK[12781])
 fresh(750) mode = "lost" got = run(200)
 expect(got == "walk,vendor,buy 2", "an uncertain purchase is not repeated", got)
 fresh(750) mode = "refuse" got = run(200)

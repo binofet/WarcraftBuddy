@@ -60,7 +60,13 @@ local function tick()
       if W.back then W.x, W.body = W.back, W.back end
     end
   end
-  local o = { tick = W.t, time = W.t / 4, guid = "ME", map = 0, x = W.x, y = 0, z = 0, health = math.max(W.hp, 0), max_health = 100, dead = W.dead or false, ghost = W.ghost or false,
+  -- A door at the end: it takes the crossing, not the standing in it, and only the last of `door` times.
+  if W.door and W.door > 0 and not W.ghost and not W.dead then
+    local by = math.abs(W.x - 400) <= 2
+    if by and not W.by then W.door = W.door - 1 if W.door == 0 then W.map = 389 end end
+    W.by = by
+  end
+  local o = { tick = W.t, time = W.t / 4, guid = "ME", map = W.map or 0, x = W.x, y = 0, z = 0, health = math.max(W.hp, 0), max_health = 100, dead = W.dead or false, ghost = W.ghost or false,
               in_combat = W.combat or false, moving = W.go ~= nil, free_slots = W.room or 9, units = W.units, party = {}, items = W.gear, errands = W.errands }
   if W.body and not W.unknown then o.corpse = { x = W.body, y = 0, z = 0, distance = math.abs(W.x - W.body), wait = W.wait, same_map = not W.elsewhere } end
   local ours = ground.on() and ground.step(o)
@@ -197,4 +203,14 @@ start({ elsewhere = true })
 ground.start(WAY)
 expect(run(3000) and ground.last().why == "our body is on another map" and ground.last().dead, "the body on another map: ended, dead, and said", table.concat(W.said, " | "))
 
+-- The end is a door: through it, and dressed on the map behind. It does not take us the first time: a step back, and at it again.
+start({ from = 120, to = 250, door = 2 })
+ground.start({ map = WAY.map, x = 400, y = 0, z = 0, into = 389, back = { x = 390, y = 0, z = 0 } })
+expect(run(12000) and ground.last().done and off() == 0 and W.map == 389 and W.door == 0, "through the door at the second try, dressed inside",
+       tostring(W.map) .. " " .. off() .. " " .. tostring(W.door) .. " " .. table.concat(W.said, " | "))
+start({ from = 500 })
+ground.start({ map = WAY.map, x = 400, y = 0, z = 0, into = 389, back = { x = 390, y = 0, z = 0 } })
+for _ = 1, 60 do tick() end
+W.map = 530
+expect(run(400) and not ground.last().done and off() == 0, "on some other map: given up, and dressed", ground.last() and ground.last().why)
 if bad > 0 then error("failed: " .. bad) end

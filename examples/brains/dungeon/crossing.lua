@@ -6,6 +6,10 @@
 -- The row (instances.lua): across = { <side> = { by = { x, y, z },      -- where the ride sets us down
 --   bare = { x, y, z }, dress = { x, y, z },          -- undressed there, dressed again there
 --   hearth_out = { above = -1000 } } }                -- home by the stone, as for other rows
+-- No sea between (the Alliance to Ragefire Chasm: from Ratchet on foot, through
+-- Orgrimmar): neither `by` nor `dress`, only `bare`. The party walks there
+-- together, as to any door; there the word is given, each goes on undressed to
+-- the door and through it, and dresses inside.
 --
 -- The leader's word, said again every five seconds, and each tells the leader
 -- where it is as often:
@@ -23,6 +27,7 @@ local ride = include("world/ride")
 local M = {}
 
 local SAY = 20            -- ticks between two words: five seconds
+local AT = 6              -- yards: "there", as party.lua says it of a door's meeting place
 local FRESH = 15          -- seconds a word counts: party.lua's, for all it hears
 local CAST = 60           -- ticks for the hearthstone's cast: party.lua's hearth_out
 local HORDE = { [2] = true, [5] = true, [6] = true, [8] = true, [10] = true }
@@ -33,12 +38,26 @@ local function place(p) return type(p) == "table" and type(p.x) == "number" and 
 
 function M.way(obs, row)
   local w = type(row) == "table" and type(row.across) == "table" and row.across[side(obs)]
-  return type(w) == "table" and place(w.by) and place(w.dress) and w or nil
+  return type(w) == "table" and (place(w.by) and place(w.dress) or w.by == nil and place(w.bare)) and w or nil
+end
+
+-- By land: the whole way on foot.
+local function by_land(way) return way.by == nil end
+local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+
+-- Where the party walks together before the word is given: nil for any other row.
+function M.first(obs, row)
+  local w = M.way(obs, row)
+  return w and by_land(w) and obs.map == row.outside.map and not M.beyond(obs, row) and w.bare or nil
 end
 
 -- On the door's side of the sea.
 function M.beyond(obs, row)
-  return M.way(obs, row) ~= nil and obs.map == row.outside.map and not ride.other_land(obs, row.outside.door)
+  local w = M.way(obs, row)
+  if w and by_land(w) then   -- past where we undress, or inside
+    return obs.map == row.map or obs.map == row.outside.map and gap(obs, row.outside.door) < gap(w.bare, row.outside.door)
+  end
+  return w ~= nil and obs.map == row.outside.map and not ride.other_land(obs, row.outside.door)
 end
 
 -- Of that side, the row has us leave by the stone and buy nothing out there.
@@ -81,6 +100,15 @@ end
 function M.begin(obs, key, row, say)
   local off = type(memory.cross_off) == "table" and memory.cross_off[key]
   if off or not M.way(obs, row) or M.beyond(obs, row) or memory.crossing then return false end
+  local first = M.first(obs, row)
+  if first then   -- there, all five in one place (party.lua waits for stragglers on the walk)
+    if gap(obs, first) > AT then return false end
+    local c = { key = key, at = {} }
+    memory.crossing = c
+    set(c, "go", obs, say, string.format("to %s through the other side's guards: undressed from here", row.name or key))
+    return true
+  end
+  if by_land(M.way(obs, row)) then return false end
   ride.side, ride.allow = side(obs), true
   local by = M.way(obs, row).by
   local route = ride.route(obs, { map = row.outside.map, x = by.x, y = by.y })
@@ -186,12 +214,13 @@ function M.step(obs, t)
   if not way then over(obs, c) return false end
   ride.side, ride.allow = side(obs), true
   local aboard = rawget(wb, "riding") and wb.riding()
+  local land = by_land(way)
 
   -- Where we are, for the leader.
   local at = "coming"
   if c.failed then at = "failed"
   elseif c.crossed then at = (obs.dead or obs.ghost) and "coming" or "crossed"
-  elseif not aboard and not obs.dead and not obs.ghost and M.beyond(obs, row) then at = "here" end
+  elseif not aboard and not obs.dead and not obs.ghost and (land and obs.map == row.outside.map or M.beyond(obs, row)) then at = "here" end
   if not c.said or obs.tick < c.said or obs.tick - c.said >= SAY then
     c.said = obs.tick
     if t.leading then
@@ -227,10 +256,10 @@ function M.step(obs, t)
     if (c.word == "on") and failed then
       set(c, "home", obs, t.say, failed .. "'s way ended before its end: all home by the stone")
     elseif c.word == "go" and #missing == 0 then
-      set(c, "on", obs, t.say, "all are over: undressed from here on, released at once when dead, till we dress")
+      set(c, "on", obs, t.say, (land and "all are here" or "all are over") .. ": undressed from here on, released at once when dead, till we dress")
     elseif c.word == "on" and #missing == 0 then
       for _, n in ipairs(t.names) do if n ~= t.leader then t.tell(n, "cross " .. c.key .. " over") end end
-      over(obs, c, t.say, "all five are over and dressed: on to the door together")
+      over(obs, c, t.say, land and "all five are inside and dressed" or "all five are over and dressed: on to the door together")
       return false
     elseif (c.word == "go" or c.word == "on") and at == want and (obs.tick - (c.since or obs.tick)) % 240 == 0 then   -- once a minute, as at a door
       t.say(obs, string.format("crossing: waiting for %s, %d minutes since \"%s\"", table.concat(missing, ", "), math.floor((obs.tick - c.since) / 240), c.word))
@@ -264,7 +293,7 @@ function M.step(obs, t)
 
   if c.word == "home" then
     if not M.beyond(obs, row) then
-      if t.leading then
+      if t.leading and not land then   -- by land the only other way is the same one, dressed, into the guards: tried again after the shops
         if type(memory.cross_off) ~= "table" then memory.cross_off = {} end
         memory.cross_off[c.key] = true
       end
@@ -279,7 +308,7 @@ function M.step(obs, t)
     end
     return true
   end
-  if not M.beyond(obs, row) then
+  if not land and not M.beyond(obs, row) then
     if not c.route and not ride.resting(obs) then
       c.route = ride.route(obs, { map = row.outside.map, x = way.by.x, y = way.by.y })
       if c.route then keep(c) t.say(obs, "crossing: to the " .. c.route.name)
@@ -288,8 +317,9 @@ function M.step(obs, t)
     return true
   end
   if c.word == "on" and not c.crossed and not c.failed and not c.started then
-    local d = way.dress
-    local ok, why = ground.start({ map = row.outside.map, x = d.x, y = d.y, z = d.z, bare = way.bare })
+    local d = land and row.outside.door or way.dress
+    local ok, why = ground.start({ map = row.outside.map, x = d.x, y = d.y, z = d.z, bare = way.bare, into = land and row.map or nil,
+                                   back = land and row.outside.meet or nil })
     if ok then c.started = true keep(c) else c.failed = true t.say(obs, "crossing: cannot set out, " .. tostring(why)) end
     return true
   end

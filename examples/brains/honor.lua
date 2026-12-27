@@ -97,13 +97,21 @@ local function gain(obs, s, entry, held)
   if held[entry] then return nil end
   local f = class.item(entry)
   if not f or f.inventory_type == TABARD or f.inventory_type == SHIRT or not combat.fits(obs, f) then return nil end
-  if (s.refused or {})[f.class .. "." .. f.subclass] then return nil end
   local better, slot = combat.upgrade(obs, { entry = entry, inventory_type = f.inventory_type, quality = f.quality })
   if not better then return nil end
   local worn = {}
   for _, item in ipairs(obs.items) do if item.worn then worn[item.slot] = item end end
   if not slot then
     for _, at in ipairs(combat.SLOTS[f.inventory_type]) do if not slot or worn[slot] and not worn[at] then slot = at end end
+  end
+  -- One bought for this place is not on yet, whatever the reason: no second beside it at this level. What
+  -- stays off leaves the place as it was, so the next piece down looked like a gain again: Sormir bought
+  -- six belts in five seconds (26 Dec).
+  local u = (s.unworn or {})[slot]
+  if u and u.level == obs.level then
+    local on = false
+    for _, item in pairs(worn) do if item.entry == u.item then on = true end end
+    if not on then return nil end
   end
   local old = worn[slot]                 -- worn to nothing or not: it can be mended
   if old and old.quality == HEIRLOOM then return nil end
@@ -234,9 +242,8 @@ local function counter(obs, s, unit)
     if not e then return true end
     if e.stage ~= "done" then
       wb.log(string.format("honor: %s is not worn: %s %s", name_of(t.wearing.item), e.stage, tostring(e.code)))
-      -- We may not wear its kind (AzerothCore's InventoryResult 8): no more of it until the next load.
-      local f = e.code == 8 and class.item(t.wearing.item)
-      if f then s.refused = s.refused or {} s.refused[f.class .. "." .. f.subclass] = true end
+    elseif s.unworn then
+      s.unworn[t.wearing.slot or -1] = nil
     end
     t.wearing = nil
   end
@@ -256,8 +263,10 @@ local function counter(obs, s, unit)
     wb.log(string.format("honor: bought %s (item %d) for %d, in place of %s, %d before, %d left",
       name_of(b.item), b.item, b.honor, b.off and string.format("%s (item %d)", name_of(b.off), b.off) or "nothing", b.before, purse_now()))
     if piece.worn then return true end       -- the day's own dressing was quicker
+    s.unworn = s.unworn or {}
+    s.unworn[b.slot] = { item = b.item, level = obs.level }
     local ok, id = wb.equip(piece.guid, b.slot)
-    if ok then t.wearing = { id = id, item = b.item } end
+    if ok then t.wearing = { id = id, item = b.item, slot = b.slot } end
     return true
   end
   if not unit.guid then return true end
@@ -328,11 +337,11 @@ end
 -- the day going on meanwhile; at the next level or land we no longer do.
 local function look(obs, s)
   local l = s.look
-  if type(l) ~= "table" or l.map ~= obs.map or l.level ~= obs.level then
+  if type(l) ~= "table" or l.map ~= obs.map or l.level ~= obs.level or l.kind ~= combat.heaviest(obs) then
     local list = wb.vendor_items and wb.vendor_items()      -- a counter we stood at for something else
     for _, unit in ipairs(list and obs.units or {}) do if unit.guid == list.npc then read_counter(obs, s, unit, list) end end
     local old = type(l) == "table" and l.waits
-    l = { map = obs.map, level = obs.level, i = 0, has = {}, next = {}, held = held_now(obs), sellers = sellers(obs, s), never = old }
+    l = { map = obs.map, level = obs.level, kind = combat.heaviest(obs), i = 0, has = {}, next = {}, held = held_now(obs), sellers = sellers(obs, s), never = old }
     s.look = l
   end
   if l.waits and l.waits ~= l.never then
@@ -342,7 +351,7 @@ local function look(obs, s)
   l.i = l.i + 1
   if l.sellers[l.i] then weigh(obs, s, l, l.sellers[l.i]) return end
   if l.waits and l.waits ~= l.never then return end
-  s.look, s.wish = nil, { map = obs.map, level = obs.level, next = l.next }
+  s.look, s.wish = nil, { map = obs.map, level = obs.level, kind = combat.heaviest(obs), next = l.next }
   for _, has in ipairs(l.has) do
     local b = best_of(l, has)
     if b then s.wish[#s.wish + 1] = { entry = has.entry, honor = b.honor, x = has.place.x, y = has.place.y, z = has.place.z } end
@@ -359,7 +368,7 @@ function M.step(obs, o)
   local purse = purse_now()
   if purse <= 0 then return false end          -- most of the newcomers: no look at the sellers for them
   local w = s.wish
-  if type(w) ~= "table" or w.map ~= obs.map or w.level ~= obs.level then
+  if type(w) ~= "table" or w.map ~= obs.map or w.level ~= obs.level or w.kind ~= combat.heaviest(obs) then
     s.wish = nil
     look(obs, s)
     return false

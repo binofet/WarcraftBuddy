@@ -17,6 +17,7 @@ local class = include("class")
 local water = include("water")         -- how much drink is enough, conjuring, buying within 40 yd
 local petfood = include("petfood")     -- what each kind of pet eats (Thrall, 24 Dec)
 local trades = include("trades")
+local bags = include("dungeon/bags")   -- how big each bag is, and which to change
 local protect = include("keep")        -- what is never sold (Malfurion)
 local trip_trainer                      -- a training trip's trainer (below)
 local lacking                           -- the cheapest role lesson we lack (below)
@@ -235,8 +236,29 @@ end
 -- Room for a bag still to be bought: free bag slots less the bags already
 -- carried, waiting to be hung up (Raktok, with four Small Silk Packs just
 -- given, bought two Brown Leather Satchels it had nowhere to put).
+-- With all four places taken: a bigger one than the smallest that is on. A loose bag was sold then
+-- whatever its size, and none was bought: four of Rexxar's, 24 to 37, went about with pouches of six and
+-- set out to sell 58 times in an hour (hw, 26 Dec).
+local function least_bag(obs)              -- the size of the smallest worn, with four on; nil otherwise
+  if bag_room(obs) > 0 then return nil end
+  local least
+  for _, item in ipairs(obs.items) do
+    local n = item.bag == 255 and item.slot >= 19 and item.slot <= 22 and bags.size(item.entry)
+    if n and (not least or n < least) then least = n end
+  end
+  return least
+end
+local function bigger(obs, entry)
+  local least, n = least_bag(obs), bags.size(entry)
+  return least ~= nil and n ~= nil and n > least
+end
 local function bag_wanted(obs)
   local n = bag_room(obs)
+  if n == 0 then
+    if not least_bag(obs) then return false end
+    for _, item in ipairs(obs.items) do if carried(item) and bigger(obs, item.entry) then return false end end      -- to be put on first
+    return true
+  end
   for _, item in ipairs(obs.items) do
     if carried(item) then
       local f = item_facts(item.entry)
@@ -477,7 +499,7 @@ local function junk(obs, item, keep)
     -- What the pet eats is not sold below its twenty.
     if kind == "food" and pet_eats(obs, item.entry) and pet_stock(obs) - item.count < PET_HIGH then return false end
     return (kind == "drink" and not USES_MANA[obs.class]) or stock(obs, kind) - item.count >= enough
-  elseif f.class == 1 then return bag_room(obs) == 0
+  elseif f.class == 1 then return bag_room(obs) == 0 and not bigger(obs, item.entry)
   elseif f.class == 6 then return f.subclass ~= ammunition(obs)
   elseif f.class == 2 or f.class == 4 then
     -- Kept while we will grow into it within a couple of levels.
@@ -554,6 +576,19 @@ local function wear(obs)
       end
     end
   end
+  -- A bigger bag in the place of the smallest: what is in that one the server moves over. Refused: not for an hour.
+  local on, off = nil, nil
+  if least_bag(obs) then on, off = bags.swap(all_items(obs)) end
+  if on then
+    if type(memory.rebagged) ~= "table" then memory.rebagged = {} end      -- (camp.lua's own mark for the same)
+    local at = memory.rebagged[on.guid]
+    if not (type(at) == "number" and obs.tick >= at and obs.tick - at < 14400) then
+      memory.rebagged[on.guid] = obs.tick
+      wb.log(string.format("a bigger bag: %s in the place of %s", on.name or on.entry, off.name or off.entry))
+      wb.equip(on.guid, off.slot)
+      return true
+    end
+  end
   for _, item in ipairs(obs.items) do
     local at, no = m.tried[item.guid], m.refused and m.refused[item.guid]
     if no and (obs.tick < no or obs.tick - no >= 14400) then m.refused[item.guid], no = nil, nil end
@@ -578,7 +613,7 @@ end
 -- Of what a vendor has, the best this character can use of each kind.
 local function take_stock(obs, npc, list)
   seller_changed()
-  local sub, s, unknown, arms, cheap, tiers = ammunition(obs), {}, false, {}, {}, {}
+  local sub, s, unknown, arms, cheap, tiers, sacks = ammunition(obs), {}, false, {}, {}, {}, {}
   for _, item in ipairs(list.items) do
     local f = item_facts(item.entry)
     if not f or not f.sell_price then unknown = true end
@@ -594,6 +629,7 @@ local function take_stock(obs, npc, list)
                        or (kind ~= "bag" and (f.item_level or 0) > have.level)
         local this = { entry = item.entry, price = item.price or f.buy_price or 0, level = f.item_level or 0, name = f.name, stack = item.stack or 1 }
         if better then s[kind] = this end
+        if kind == "bag" and bags.size(item.entry) then sacks[#sacks + 1] = this end
         if not cheap[kind] or this.price < cheap[kind].price then cheap[kind] = this end
         if kind == "food" or kind == "drink" then
           tiers[kind] = tiers[kind] or {}
@@ -603,7 +639,7 @@ local function take_stock(obs, npc, list)
     end
   end
   for _, list in pairs(tiers) do table.sort(list, function(a, b) return a.level > b.level end) end
-  npc.stock, npc.arms, npc.cheap, npc.tiers = s, arms, cheap, tiers
+  npc.stock, npc.arms, npc.cheap, npc.tiers, npc.bags = s, arms, cheap, tiers, #sacks > 0 and sacks or nil
   return not unknown
 end
 
@@ -916,7 +952,10 @@ local function purse(obs, m)
     local rides = M.put_by(obs)
     -- A warlock's or paladin's mount is a class lesson: once a trainer has named
     -- it, it is in m.owed already, and counts once (Muradin).
-    if m.owed and (obs.class == 2 or obs.class == 9) and lacking(obs, m) then rides = math.max(rides - m.owed, 0) end
+    -- (What is owed may be another lesson, plate for one: that is no part of the ride's money.)
+    local ride = obs.class == 2 and "Summon Warhorse" or obs.class == 9 and "Summon Felsteed"
+    local named = ride and type(m.prices) == "table" and m.prices[ride]
+    if m.owed and ride and (not named or named == m.owed) and lacking(obs, m) then rides = math.max(rides - m.owed, 0) end
     put_by = put_by + rides
   end
   return math.max(obs.money - put_by, 0)
@@ -1160,6 +1199,15 @@ local function offer(obs, npc, kind)
     end
     return item
   end
+  -- In the place of one that is on: the biggest we can pay, the cheapest of that size.
+  if kind == "bag" and bag_room(obs) == 0 then
+    local best
+    for _, item in ipairs(type(npc.bags) == "table" and npc.bags or {}) do
+      if item.price <= money and bigger(obs, item.entry) and
+         (not best or bags.size(item.entry) > bags.size(best.entry) or bags.size(item.entry) == bags.size(best.entry) and item.price < best.price) then best = item end
+    end
+    return best
+  end
   for _, item in ipairs({ npc.stock and npc.stock[kind] or false, npc.cheap and npc.cheap[kind] or false }) do
     if item and item.price <= money then return item end
   end
@@ -1175,7 +1223,7 @@ local function serves(obs, npc, need)
   if not npc.sells then return false end
   if need == "arms" then return better_arm(obs, state(), npc) ~= nil end
   -- Not looked at yet: smiths sell no food; anyone else might have anything.
-  if not npc.stock then return not (npc.mends and (need == "food" or need == "drink")) end
+  if not npc.stock then return not (npc.mends and (need == "food" or need == "drink") or need == "bag" and bag_room(obs) == 0) end
   -- A hunter short of pet food goes to one who sells it, when one we know is
   -- within the ordinary food reach: not to a baker nearer by.
   if need == "food" and pet_diet(obs) and pet_stock(obs) < PET_LOW and not has_pet_food(obs, npc) then
@@ -1218,29 +1266,34 @@ local TRIP_FAR, TRIP_LONG, TRIP_AGAIN = 6000, 9600, 14400
 -- their purses about 9 s). The value is the order bought in; "shared" ones
 -- keep no floor back.
 local ROLE = {
-  [1] = { ["Defensive Stance"] = 3, ["Berserker Stance"] = 3, ["Taunt"] = 3 },
+  -- The armor of level 40, plate and mail: 62 of the 74 residents of 40 and over who may wear it were
+  -- without, 34 of them with the money (Tirion, 26 Dec). On no list and neither heal nor guard, it came
+  -- after every other lesson, kept back five times as much, and was no reason to set out.
+  [1] = { ["Defensive Stance"] = 3, ["Berserker Stance"] = 3, ["Taunt"] = 3, ["Plate Mail"] = 3 },
+  [3] = { ["Mail"] = 3 },
   [8] = { ["Conjure Water"] = 1, ["Conjure Food"] = 2 },
   -- To raise the dead, worth a trip of its own: 55 of 139 druids from level 14 on, 21 of 143
   -- priests and 12 of 142 shamans were without, most with money for it, and waited for a visit
   -- that is due after four levels (26 Dec). A paladin's comes of a quest, not of a trainer.
   [5] = { ["Resurrection"] = 2 },
-  [7] = { ["Ancestral Spirit"] = 2 },
+  [7] = { ["Ancestral Spirit"] = 2, ["Mail"] = 3 },
   [11] = { ["Dire Bear Form"] = 3, ["Revive"] = 2 },
   -- A mount of their own, and Riding with it (1 g; 35 s): after every other lesson.
   [9] = { ["Summon Felsteed"] = 1e6 },
-  [2] = { ["Summon Warhorse"] = 1e6 },
+  [2] = { ["Summon Warhorse"] = 1e6, ["Plate Mail"] = 3 },
 }
 -- What the lesson is called in the book once learned, when not by its own name.
 local TEACHES = { ["Summon Felsteed"] = "Felsteed", ["Summon Warhorse"] = "Warhorse" }
 local FIRST_PRICE = { ["Summon Felsteed"] = 10000, ["Summon Warhorse"] = 3500,
                       ["Resurrection"] = 300, ["Ancestral Spirit"] = 800, ["Revive"] = 800 }      -- (published trainer lists)
+local ARMOR_PRICE = { [1] = 22000, [2] = 20000, [3] = 18000, [7] = 12000 }      -- Plate Mail and Mail, by class (the same lists)
 local SHARED = { ["Conjure Water"] = true, ["Conjure Food"] = true, ["Resurrection"] = true, ["Ancestral Spirit"] = true, ["Revive"] = true }
 -- The level each is first taught at, and its price where no trainer has said
 -- it yet: level^2 x 10, about what trainers ask (Tardan, 37: 16,000 c a lesson).
 local ROLE_LEVEL = { ["Defensive Stance"] = 10, ["Taunt"] = 10, ["Berserker Stance"] = 30,
                      ["Dire Bear Form"] = 40, ["Conjure Water"] = 4, ["Conjure Food"] = 6,
                      ["Summon Felsteed"] = 20, ["Summon Warhorse"] = 20,
-                     ["Resurrection"] = 10, ["Ancestral Spirit"] = 12, ["Revive"] = 12 }
+                     ["Resurrection"] = 10, ["Ancestral Spirit"] = 12, ["Revive"] = 12, ["Plate Mail"] = 40, ["Mail"] = 40 }
 -- The cheapest role lesson we lack and may learn at our level: its name and
 -- what the purse must hold for it (its price, and the floor kept back).
 lacking = function(obs, m)
@@ -1248,8 +1301,10 @@ lacking = function(obs, m)
   for name in pairs(ROLE[obs.class] or {}) do
     local at = ROLE_LEVEL[name] or 1
     local untaught = type(m.untaught) == "table" and m.untaught[name]
-    if obs.level >= at and not untaught and not (water.known and (water.known(name) or TEACHES[name] and water.known(TEACHES[name]))) then
-      local paid = type(m.prices) == "table" and type(m.prices[name]) == "number" and m.prices[name] or FIRST_PRICE[name] or at * at * 10
+    if obs.level >= at and not untaught and not (water.known and (water.known(name) or TEACHES[name] and water.known(TEACHES[name]))) and
+       not skilled(name) then                      -- (an armor is passive in the book: water.known passes it over)
+      local paid = type(m.prices) == "table" and type(m.prices[name]) == "number" and m.prices[name] or FIRST_PRICE[name] or
+                   (name == "Mail" or name == "Plate Mail") and ARMOR_PRICE[obs.class] or at * at * 10
       local n = paid + (SHARED[name] and 0 or obs.level * obs.level)
       if not need or n < need then best, need = name, n end
     end
@@ -1409,6 +1464,19 @@ end
 -- Gear broken and the mender out of reach on foot: home by hearthstone, where
 -- the inn's town has one (Elntok, everything at 0, died five times in twenty
 -- minutes beside Frostmane camps with 25 silver and both Kharanos menders refused).
+-- Dropped for the length of the way: those who stand beside it at the same height are no nearer, by more than
+-- the yards between them. Freewind Post's six traders were tried one after the other, a second each, every
+-- quarter of an hour (Dungor, 26 Dec). One worth a longer way for something else keeps its own judgment.
+local function beside_too(obs, npc, way, worth)
+  local m = state()
+  for entry, n in pairs(m.npcs) do
+    if n ~= npc and n.map == npc.map and n.x and n.z and npc.z and math.abs(n.z - npc.z) < 12 then
+      local apart = math.sqrt((n.x - npc.x) ^ 2 + (n.y - npc.y) ^ 2)
+      local most = math.max(travel.distance(obs, n) * 2.5 + 150, worth, n.mends and REACH.repair or 0, n.teaches and TRIP_FAR or 0)
+      if way - apart > most and not (m.cool[entry] and m.cool[entry] > obs.tick + 2400) then m.cool[entry] = obs.tick + 2400 end
+    end
+  end
+end
 local function homeward(obs, job)
   if job.wanted.repair ~= "urgent" then return false end
   return travel.home(obs, "no way to a mender from " .. string.format("%.0f %.0f", obs.x, obs.y))
@@ -1497,8 +1565,10 @@ local function take_lesson(obs, job, unit)
   end
   -- What a role lesson costs, kept for the next trip; one the trainer does not
   -- teach at all (a quest's reward) is not looked for at trainers again.
-  local listed = {}
+  -- (Asked only of one who teaches up to that level: a starting zone's teacher ends at 6.)
+  local listed, top = {}, 0
   for _, s in ipairs(list.spells) do
+    top = math.max(top, s.level or 0)
     local name = s.name or (wb.spell(s.spell) or {}).name
     if name then listed[name] = true end
     if name and ROLE_LEVEL[name] and type(s.cost) == "number" and s.state ~= "known" then
@@ -1507,7 +1577,7 @@ local function take_lesson(obs, job, unit)
     end
   end
   for name in pairs(ROLE[obs.class] or {}) do
-    if not listed[name] and obs.level >= (ROLE_LEVEL[name] or 1) then
+    if not listed[name] and obs.level >= (ROLE_LEVEL[name] or 1) and top >= (ROLE_LEVEL[name] or 1) then
       if type(m.untaught) ~= "table" then m.untaught = {} end
       m.untaught[name] = true
     end
@@ -2087,6 +2157,7 @@ function M.step(obs, keep, reach)
       if route and route.length > math.max(travel.distance(obs, npc) * 2.5 + 150, worth) then
         wb.log(string.format("errand to %s dropped: %.0f yards on foot", job.name or job.entry, route.length))
         finish(obs, job, 2400)
+        beside_too(obs, npc, route.length, worth)
         return homeward(obs, job)
       end
       end

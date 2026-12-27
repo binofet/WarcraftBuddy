@@ -10,7 +10,9 @@
 --   local ground = include("dungeon/enemy_ground")      -- or include("enemy_ground") beside party.lua
 --   ground.start({ map =, x =, y =, z =,                -- where to
 --                  bare = { x =, y =, z = },            -- walked to first, dressed; undressed there. nil: at once
---                  dress = { x =, y =, z = } })         -- dressed there, and the way is done. nil: at its end
+--                  dress = { x =, y =, z = },           -- dressed there, and the way is done. nil: at its end
+--                  into = map, back = { x =, y =, z = } }) -- the end is a door: through it, and dressed on that map; `back`: where to
+--                                                       -- step back to when it does not take us
 --   if ground.on() and ground.step(obs) then return end -- before anything else, alive, dead and as a ghost
 --   ground.stop("why")                                  -- given up by the caller; it still dresses first
 --   ground.last()                                       -- of the last way: done, why, dead, deaths, seconds (undressed), won (yards, one for each
@@ -55,6 +57,8 @@ local function sound(g)
   if type(g.spent) ~= "number" then g.spent = 0 end
   if g.bare ~= nil and not place(g.bare) then g.bare = nil end
   if g.dress ~= nil and not place(g.dress) then g.dress = nil end
+  if type(g.into) ~= "number" then g.into = nil end
+  if g.back ~= nil and not place(g.back) then g.back = nil end
   return g
 end
 
@@ -63,7 +67,7 @@ local function keep(g)
   if not (wb.keep and wb.kept) then return end
   local k = wb.kept()
   k = type(k) == "table" and k or {}
-  k.enemy_ground = g and { to = g.to, map = g.map, bare = g.bare, dress = g.dress, stage = g.stage, off = g.off, deaths = g.deaths, left = g.left,
+  k.enemy_ground = g and { to = g.to, map = g.map, into = g.into, back = g.back, bare = g.bare, dress = g.dress, stage = g.stage, off = g.off, deaths = g.deaths, left = g.left,
                            won = g.won, was = g.was, spent = g.spent, why = g.why, done = g.done, broken = g.broken } or nil
   wb.keep(k)
 end
@@ -90,7 +94,7 @@ function M.start(way)
   if type(way) ~= "table" or type(way.map) ~= "number" or not place(way) then return false, "no such way" end
   if state() then return false, "on such a way already" end
   local function at(p) return place(p) and { x = p.x, y = p.y, z = p.z } or nil end
-  memory.enemy_ground = { to = at(way), map = way.map, bare = at(way.bare), dress = at(way.dress), stage = "dressed", off = {}, deaths = 0, won = {}, was = {}, spent = 0 }
+  memory.enemy_ground = { to = at(way), map = way.map, into = type(way.into) == "number" and way.into or nil, back = at(way.back), bare = at(way.bare), dress = at(way.dress), stage = "dressed", off = {}, deaths = 0, won = {}, was = {}, spent = 0 }
   memory.enemy_ground_last = nil
   keep(memory.enemy_ground)
   return true
@@ -451,6 +455,7 @@ function M.step(obs)
     over(obs, g)
     return false
   end
+  if g.into and obs.map == g.into then close(obs, g, "through the door", true) return true end
   if obs.map ~= g.map then close(obs, g, "on another map", false) return true end
   if g.stage == "dressed" then
     if obs.in_combat then return false end
@@ -463,8 +468,17 @@ function M.step(obs)
     say("gear off, and on without a fight")
   end
   if undress(obs, g) then return true end
+  if g.knock and g.back then
+    if walk(obs, g, g.back) == "going" then return true end
+    g.knock = nil
+  end
   local got, why = walk(obs, g, g.dress or g.to)
-  if got == "there" then close(obs, g, g.dress and "where we dress" or "the end of the way", true)
+  if got == "there" and g.into then
+    -- At a door that has not taken us: back the way we came, and at it again
+    -- (the server takes the crossing, not the standing in it).
+    if obs.moving then return true end
+    if g.back then g.knock = true else wb.move_to(g.to.x, g.to.y, g.to.z) end
+  elseif got == "there" then close(obs, g, g.dress and "where we dress" or "the end of the way", true)
   elseif got == "none" then close(obs, g, "no way on: " .. why, false) end
   return true
 end

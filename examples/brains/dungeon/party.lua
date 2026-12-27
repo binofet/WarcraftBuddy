@@ -1069,6 +1069,11 @@ local function stone_home(obs)
     local hm, hx, hy = wb.home()
     if type(hm) == "number" and type(hx) == "number" and type(hy) == "number" and
        not (hm == obs.map and (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 < 200 * 200) then
+      if include("homes").by_door(obs, m, data.instances) then   -- our own feet, not a placement: the stone from here
+        m.map, m.x, m.y = obs.map, obs.x, obs.y
+        memory.waited = obs.tick
+        return true
+      end
       if obs.casting_spell == 8690 and rawget(wb, "cancel") then wb.cancel(8690) end
       say(obs, "placed elsewhere with the hearthstone under way: the stone is off")
     else
@@ -6507,6 +6512,12 @@ local function clear(obs, foes, goal)
         if along % 30 == 0 then samples[#samples + 1] = string.format("%d:%s", along, type(depth) == "number" and string.format("%.1f", depth) or "-") end
         if type(depth) == "number" and depth >= 1.4 then landing = p break end
       end
+      -- Water by the stop, and we farther from it than one swim goes (the
+      -- client's own: "not swimming: over 200 yd", character.cpp): not to be
+      -- swum to; round by the water about us. (Guxdan's five, Blackfathom,
+      -- 2026-12-26 17:21:59: from Lady Sarevess' side "across the water" to Old
+      -- Serra'kis, 606 yards off; refused for a minute, and he was given up.)
+      if landing and field.gap(obs, landing) >= 200 then landing = nil end
       if not landing and memory.landing_none ~= memory.stop then
         memory.landing_none = memory.stop
         say(obs, string.format("no deep water on the line to %s (%.0f yards; depth by yards from it %s)", stop.name or "stop", d,
@@ -7830,7 +7841,7 @@ function lead(obs, foes)
     return
   end
   if not shop and not party.escort and not party.raid and not party.once and include("crossing").begin(obs, party.instance, here, say) then return end
-  go(obs, shop or here.outside.meet)
+  go(obs, shop or not party.escort and not party.raid and not party.once and include("crossing").first(obs, here) or here.outside.meet)
 end
 end
 
@@ -8720,7 +8731,9 @@ function decide(obs)
     return
   end
   local role = role_of(obs)
-  camp.potions = role == "healer" and 5 or nil   -- the healer carries five mana potions, bought on the way
+  -- The most a healer of ours drank in one run, of 191 runs in our logs up to
+  -- 26 December 2026: nine (Oulmir, the Slave Pens). Bought on the way.
+  camp.potions = role == "healer" and 9 or nil
   -- In a group led by another of our own five (one left over when a client
   -- came back): leave it, so that our leader's invitation can land. A group
   -- led by anyone else is never left: Joel plays with these parties and may
@@ -8824,6 +8837,8 @@ function decide(obs)
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs))))))
   if leading and party.escort then hear_frames(obs) end
   if #foes > 0 and here and obs.map == here.map then include("bystander").calm(obs, foes) end   -- those who sit quiet beside it
+  if not party.raid and here and obs.map == here.map and
+     include("held_by").step(obs, foes, role ~= "healer" and shooter(obs), combat.fight, say) then memory.branch = "what holds us in combat" return end
   -- A wound that only full health ends (class.lua, tend) comes before
   -- everything else once the fight is over: raising, loot, drink. (Rokmar, both
   -- fives, 2026-12-26 06:48: the tank dead of it 14 and 16 seconds after him.)

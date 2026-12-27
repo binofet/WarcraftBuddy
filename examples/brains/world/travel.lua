@@ -394,12 +394,14 @@ function M.home(obs, why)
       -- The stone is refused on a mount (reason 64: Hosnus, 25 Dec): off it
       -- first, and M.homing uses the stone once we stand. A mount that would
       -- not let go is not tried again for ten minutes.
-      if wb.mounted and wb.dismount and wb.mounted() then
+      -- In an animal's form likewise (reason 68: Fonmir in Moonglade, 26 Dec 18:14).
+      local up = wb.mounted and wb.dismount and wb.mounted()
+      if up or M.formed(obs) then
         local u = type(s.unseat) == "table" and s.unseat or nil
         if u and obs.tick >= u.at and obs.tick - u.at < 2400 then return obs.tick - u.at < UNSEAT end
-        wb.log(why .. ": off the mount for the hearthstone")
+        wb.log(why .. (up and ": off the mount" or ": out of the form") .. " for the hearthstone")
         wb.stop()
-        wb.dismount()
+        M.afoot(obs)
         s.unseat = { at = obs.tick, why = why }
         return true
       end
@@ -440,11 +442,12 @@ end
 
 -- True while the hearthstone is being cast: the caller holds still.
 function M.homing(obs)
+  if M.jumps().casting(obs) then return true end                 -- a teleport is held still for the same way
   local s = state()
   local u = type(s.unseat) == "table" and s.unseat or nil
   if u and obs.tick >= u.at and obs.tick - u.at < UNSEAT and not obs.in_combat then
-    if not (wb.mounted and wb.mounted()) then return M.home(obs, u.why) end
-    if (obs.tick - u.at) % 4 == 0 and obs.tick > u.at then wb.dismount() end
+    if not (wb.mounted and wb.mounted()) and not M.formed(obs) then return M.home(obs, u.why) end
+    if (obs.tick - u.at) % 4 == 0 and obs.tick > u.at then M.afoot(obs) end
     return true
   end
   if not s.homing then return false end
@@ -797,6 +800,26 @@ local TURNS, TURNS_FOR, YIELD_FOR = 10, 120, 1200
 -- the rate from which the cameras show nobody, 20 in ten seconds; normal play has 8 at most (the coordinator's count
 -- over all characters, 26 Dec: wb discover, about_turns_10s).
 local TURNS_FAST = 20
+-- Who asked for a goal: file and line of the last three callers outside this file, the nearest first, as in
+-- "life:38 < band:412 < life:2438". (error() puts the place of the function at a level before its words; the debug
+-- library is not needed for it.) Asked once a goal, for the lines below: which two parts of the policy pull us to
+-- and fro could only be guessed from them (Rexxar, 26 Dec: 535 such lines read by hand).
+-- (The client gives a file's path in 59 letters: in a longer folder the end of the name is cut off, ours too.)
+local function place_of(level)
+  local _, at = pcall(error, "", level + 1)
+  local file, line = string.match(type(at) == "string" and at or "", "([^/]*):(%d+): ?$")
+  return file and string.gsub(file, "%.l?u?a?$", ""), line
+end
+local OURS = place_of(2)
+local function asker()
+  local list = {}
+  for level = 3, 14 do
+    local file, line = place_of(level)
+    if file and file ~= OURS and #list < 3 then list[#list + 1] = file .. ":" .. line end
+  end
+  return #list > 0 and table.concat(list, " < ") or "?"
+end
+local function by(g) return type(g.by) == "string" and " (" .. g.by .. ")" or "" end
 local function yields(obs, s, place)
   for _, y in ipairs(type(s.yield) == "table" and s.yield or {}) do
     if type(y) == "table" and y.map == obs.map and type(y.x) == "number" and type(y.y) == "number" and type(y.till) == "number" and
@@ -835,7 +858,7 @@ local function end_pacing(obs, s, p, goal)
     if flat(obs.x, obs.y, b.x, b.y) < flat(obs.x, obs.y, a.x, a.y) then a, b = b, a end
     yield(obs, s, b)
     lost(s, since)
-    wb.log(string.format("two goals in turn, %.0f %.0f and %.0f %.0f: the nearer kept, the other in five minutes", a.x, a.y, b.x, b.y))
+    wb.log(string.format("two goals in turn, %.0f %.0f and %.0f %.0f: the nearer kept, the other in five minutes; asked by%s and%s", a.x, a.y, b.x, b.y, by(a), by(b)))
   elseif since >= TURNS_FOR and a and a.n >= 0.8 * p.n and a.n >= TURNS and p.n * 12 > obs.tick - p.at then
     local h, strong = s.held_for, false
     for _, c in ipairs(s.foes or {}) do strong = strong or c[3] > 20 end
@@ -864,7 +887,7 @@ local function pacing(obs, s, place)
   local goal
   for _, g in ipairs(p.goals) do if flat(g.x, g.y, place.x, place.y) < 5 then goal = g end end
   if goal then goal.n = goal.n + 1
-  elseif #p.goals < 8 then p.goals[#p.goals + 1] = { x = place.x, y = place.y, n = 1 }
+  elseif #p.goals < 8 then p.goals[#p.goals + 1] = { x = place.x, y = place.y, n = 1, by = asker() }
   else p.more = (p.more or 0) + 1 end
   goal = goal or p.goals[#p.goals]
   end_pacing(obs, s, p, flat(goal.x, goal.y, place.x, place.y) < 5 and goal or nil)
@@ -874,7 +897,7 @@ local function pacing(obs, s, place)
   s.paced = obs.tick
   table.sort(p.goals, function(a, b) return a.n > b.n end)
   local to = {}
-  for i = 1, math.min(3, #p.goals) do to[i] = string.format("%.0f %.0f (%d)", p.goals[i].x, p.goals[i].y, p.goals[i].n) end
+  for i = 1, math.min(3, #p.goals) do to[i] = string.format("%.0f %.0f (%d)%s", p.goals[i].x, p.goals[i].y, p.goals[i].n, by(p.goals[i])) end
   wb.log(string.format("running on the spot: %d routes in %.0f s within %d yd of %d %.0f %.0f, nothing gained: to %s%s", p.n, (obs.tick - p.at) / 4,
                        PACE_WITHIN, obs.map, p.x, p.y, table.concat(to, ", "), (#p.goals > 3 or p.more) and " and others" or ""))
 end
@@ -1238,6 +1261,11 @@ end
 -- Aquatic, Moonkin, Tree of Life, the two Flight Forms, Ghost Wolf.
 local FORMS = { [768] = true, [5487] = true, [9634] = true, [783] = true, [1066] = true, [24858] = true,
                 [33891] = true, [33943] = true, [40120] = true, [2645] = true }
+function M.formed(obs)             -- in a form that wb.cancel_aura takes off
+  if not wb.cancel_aura then return false end
+  for _, au in ipairs(obs.auras or {}) do if FORMS[au.spell] then return true end end
+  return false
+end
 local function afoot(obs)
   if wb.mounted and wb.dismount and wb.mounted() then wb.dismount() return true end
   if wb.cancel_aura then
@@ -1247,6 +1275,9 @@ local function afoot(obs)
   end
   return false
 end
+
+M.afoot = afoot                -- for jump.lua: down and out before a teleport too
+M.FLY_OVER = FLY_OVER
 
 local function grounded(obs, a, why)
   a.grounded, a.plan = obs.tick + GROUNDED, nil
@@ -1275,7 +1306,8 @@ local BORN_WITH = { [1] = { 2 }, [3] = { 6 }, [7] = { 6 }, [4] = { 26, 27 }, [11
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 -- Points on the client's list where no flight master stands: scenes and quest
 -- flights ("CC Prologue - ...", "Filming"), old doubles, the plague towers. On
--- 25 Dec 83 of the newcomers' flights ended at one of these, nobody there.
+-- 25 Dec 83 of the newcomers' flights ended at one of these, nobody there. At Nighthaven
+-- (left out by name) a druid is carried by a word to Silva or Bunthen; neither shows a board.
 local NO_MASTER = { [1] = true, [3] = true, [9] = true, [15] = true, [36] = true, [84] = true, [85] = true, [86] = true, [87] = true, [168] = true }
 local charted = {}            -- map -> the client's own list of its nodes
 local function chart(obs)
@@ -1284,7 +1316,7 @@ local function chart(obs)
     list = wb.taxi_nodes and wb.taxi_nodes(obs.map) or nil
     if type(list) ~= "table" then return {} end
     local real = {}
-    for _, n in ipairs(list) do if not NO_MASTER[n.id] and not string.find(tostring(n.name), " - ", 1, true) then real[#real + 1] = n end end
+    for _, n in ipairs(list) do if not NO_MASTER[n.id] and not string.find(tostring(n.name), " - ", 1, true) and not string.find(tostring(n.name), "Nighthaven", 1, true) then real[#real + 1] = n end end
     list = real
     charted[obs.map] = list
   end
@@ -1301,6 +1333,16 @@ function lifts()
     lift_rule = found
   end
   return lift_rule
+end
+local jump_rule
+function M.jumps()                 -- found the same way
+  if not jump_rule then
+    local ok, found = pcall(include, "jump")
+    if not ok or type(found) ~= "table" then found = include("world/jump") end
+    found.travel = M
+    jump_rule = found
+  end
+  return jump_rule
 end
 
 -- On top of Thunder Bluff, for one its lifts do not carry (a client that shows
@@ -1423,6 +1465,7 @@ end
 -- Would travel.to bring us there otherwise than over the ground between: by a
 -- flight worth it from where we stand, or by the Deeprun tunnel (below), to a
 -- place that is itself not over us. The way on foot then says nothing of it.
+M.by_air = by_air        -- the flight alone
 function M.flies(obs, place)
   if by_air(obs, place) then return true end
   return M.by_tunnel(obs, place) ~= nil and not M.hot(obs, obs.map, place.x, place.y)
@@ -1915,6 +1958,11 @@ end
 
 function M.to(obs, place, within)
   if M.flying(obs) then return "going" end
+  local jump = M.jumps()
+  if jump.busy() or not M.homing(obs) then
+    local how = jump.to(obs, place)
+    if how then return how end
+  end
   if not M.homing(obs) then
     local way = s_lift(place) and lifts().to(obs, place, within, walk)      -- a lift chosen for this goal: held to
     if way then return way end
@@ -1922,6 +1970,7 @@ function M.to(obs, place, within)
     if how then return how end
   end
   local how = walk(obs, place, within)
+  if how == "stuck" and not obs.dead and not obs.ghost and not yields(obs, state(), place) and M.jumps().back(obs, place) then return "going" end
   if how ~= "stuck" or obs.dead or obs.ghost or obs.in_combat or (place.map and place.map ~= obs.map) or
      M.distance(obs, place) <= FLY_OVER or no_foot(obs, place) then return how end
   -- No way on foot: then by air, if there is one, though it was not worth it before (plan).
@@ -1947,7 +1996,10 @@ local SHORE_STOP = { x = 6594.6, y = 769.8 }
 local SHORE = { x = 6604.3, y = 753.6, z = 0.1 }
 local LOOP = 1300                       -- the boat's round, 312 s, in ticks
 
-function M.island(obs) return obs.map == 1 and obs.x > 8000 end
+-- Moonglade lies as far north: Fonmir (23), set down there by the teleport, was sent to Darnassus's
+-- portal and had no flight after it (26 Dec, 18:01). Of the published spawns north of 8000 the
+-- island's begin at y 226, and Moonglade's side ends at -1152.
+function M.island(p) return p.map == 1 and p.x > 8000 and (p.y or 0) > -500 end
 local function rut_theran(obs) return obs.map == 1 and obs.x > 8300 and obs.x < 9100 and obs.z < 120 end
 
 -- Between Rut'theran at the foot of Teldrassil and the land on top there is no
@@ -1961,7 +2013,7 @@ local function at_foot(p)
   return flat(p.x, p.y, DOCK.x, DOCK.y) < 400          -- no height: about the village only
 end
 function M.by_portal(obs, place)
-  if not M.island(obs) or obs.dead or obs.ghost or (place.map and place.map ~= 1) or place.x <= 8000 then return nil end
+  if not M.island(obs) or obs.dead or obs.ghost or (place.map and place.map ~= 1) or not M.island({ map = 1, x = place.x, y = place.y }) then return nil end
   local s, foot = state(), rut_theran(obs)
   if foot == at_foot(place) then s.gate = nil return nil end
   local rest = s.gate_rest

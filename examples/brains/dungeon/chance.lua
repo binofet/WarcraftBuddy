@@ -173,11 +173,19 @@ local function dressing(why)
   return true
 end
 
+local function downs()
+  local down, n = memory.run and memory.run.down, 0
+  for _ in pairs(type(down) == "table" and down or {}) do n = n + 1 end
+  return n
+end
+
 local function over(obs, c, why, done)
   if c.over then return end
   c.over, c.done = why, done or false
-  local down, n = memory.run and memory.run.down, 0
-  for _ in pairs(type(down) == "table" and down or {}) do n = n + 1 end
+  -- The list of the fallen is the leader's alone; the others have its number
+  -- by its word. (Peshil's five, the Deadmines, 2026-12-26 18:09:06: "7 bosses
+  -- down" in the leader's log and record, "0" in the four others'.)
+  local n = type(c.downs) == "number" and c.downs or downs()
   c.bosses = n
   if type(obs.party) ~= "table" or #obs.party > 0 then wb.leave_party() end
   local k = kept()
@@ -231,6 +239,7 @@ function M.step(obs, party, p)
     return c.over ~= nil
   end
   if c.began and not c.quit and run.done and not inside then
+    p.tell_all("downs " .. downs())   -- a word of its own: one on the version before does not know it, and parts all the same
     p.tell_all("part done")
     over(obs, c, "the run is done", true)
     return true
@@ -281,6 +290,7 @@ function M.step(obs, party, p)
   -- by the spirit healer is the holder's (world/company.lua).
   local there = c.sea and not c.began or type(c.crowded) == "string"
   if not inside and (there or not obs.dead and not obs.ghost) or obs.time - nearer > OUT or obs.time - c.leaving > MOST then
+    p.tell_all("downs " .. downs())
     p.tell_all("part " .. string.gsub(c.quit, "%s+", "_"))
     over(obs, c, c.quit)
     return true
@@ -303,6 +313,9 @@ function M.heard(peer, text, party, leading)
     for _, n in ipairs(party) do
       if n == peer and not c.quit then c.quit = peer .. ": " .. string.gsub(why, "_", " ") end
     end
+    return true
+  elseif word == "downs" and peer == party[1] then
+    c.downs = tonumber(why)
     return true
   elseif word == "part" and peer == party[1] then
     c.parted = why == "done" and "the run is done" or string.gsub(why, "_", " ")

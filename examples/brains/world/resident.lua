@@ -13,6 +13,13 @@
 
 memory = memory or {}
 local life = include("life")
+-- A resident keeps to its own town. life.lua's far quest places (quest_places.lua, #1520) leave out whoever has side.towns, but
+-- ours is only there while a leave is on (towns(), below): 66 of 212 set out within three minutes, some 9,000 yd (26 Dec 18:00).
+life.seek_quests = function() return false end
+life.quest_place = function()
+  if type(memory.life) == "table" then memory.life.quest_place = nil end
+  return nil
+end
 local quest = include("quest")
 local closed = include("closed_kept")
 local travel = include("travel")

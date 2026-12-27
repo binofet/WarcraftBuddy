@@ -392,6 +392,25 @@ l = cavern(1, RATCHET[1], RATCHET[2], { 959, 1486, 1486, 1487, 1491 })
 expect(#runs == 5 and flat(l[2], { x = RATCHET[1], y = RATCHET[2] }) < 20, "and the Alliance's, at Ratchet", tostring(runs[1]) .. " " .. l[2].x .. " " .. l[2].y)
 cavern(8, CROSS[1], CROSS[2], { 1486, 1486, 1486, 1487, 1491 }, function(l) l[1].race, l[4].race = 1, 1 end)
 expect(#runs == 0, "three of one side and two of the other: no five", runs[1])
+-- The Stockade, in Stormwind: the Alliance's, at its door.
+local STOCKS = { -8764.8, 846.1 }
+local function stockade(quests, change)
+  return cavern(1, STOCKS[1], STOCKS[2], quests, function(l)
+    for _, c in ipairs(l) do c.map, c.level = 0, 24 end
+    if change then change(l) end
+  end)
+end
+l = stockade({ 386, 377, 388, 387, 391 })
+expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve stocks", 1, true), "the Stockade: five with five of its quests", tostring(runs[1]) .. " " .. say(l[1]))
+for _, c in ipairs(l) do expect(flat(c, { x = STOCKS[1], y = STOCKS[2] }) < 20, c.name .. " came to its door", c.x .. " " .. c.y) end
+stockade({ 377, 377, 378, 377, 386 }, function(l) l[1].holds = false end)
+expect(#runs == 5, "the Stockade: a priest without the quest comes along", #runs)
+stockade({ 386, 377, 388, 387, 386 }, function(l) l[5].done = true end)
+expect(#runs == 0, "the Stockade: one whose quest is finished stays out", runs[1])
+stockade({ 386, 377, 388, 387, 386 }, function(l) l[3].level = 21 end)
+expect(#runs == 0, "the Stockade: nobody of 21", runs[1])
+stockade({ 386, 377, 388, 387, 386 }, function(l) for _, c in ipairs(l) do c.race = 2 end end)
+expect(#runs == 0, "the Stockade is not the Horde's", runs[1])
 cavern(1, ORG[1], ORG[2], { 5723, 5723, 5723, 5723, 5723 })
 expect(#runs == 0, "Ragefire is not the Alliance's yet", runs[1])
 cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[4].done = true end)

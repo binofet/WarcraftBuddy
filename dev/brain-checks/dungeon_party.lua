@@ -976,6 +976,21 @@ do
       for _, l in ipairs(said) do if string.find(l, "placed elsewhere with the hearthstone under way", 1, true) then off = true end end
       expect(okp and cancelled == 1 and off and memory.home_by == nil, "placed elsewhere with the stone under way: the cast cancelled, said",
              tostring(errp) .. " cancelled " .. cancelled .. " | " .. table.concat(said, " | "))
+      -- Through a dungeon's own door on foot is no placement: the stone goes on from there (Delzin, 2026-12-26 17:35:32).
+      do
+        local bfd = assert(loadfile(BRAINS .. "/dungeon/instances.lua"))().instances.bfd
+        said, cancelled = {}, 0
+        memory = { home_by = { since = 1, map = bfd.outside.map, x = bfd.outside.door.x, y = bfd.outside.door.y, n = 1, at = 1 } }
+        for k in pairs(inc) do inc[k] = nil end
+        wb.name = "Ragmir"
+        assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+        local d = old_at(8, bfd.exit.x, bfd.exit.y)
+        d.map, d.casting_spell = bfd.map, 8690
+        local okd, errd = pcall(decide, d)
+        wb.name = "Ragdan"
+        expect(okd and cancelled == 0 and type(memory.home_by) == "table" and memory.home_by.map == bfd.map,
+               "through a dungeon's door with the stone under way: not called off, and on from there", tostring(errd) .. " " .. table.concat(said, " | "))
+      end
       -- The refused stone a client kept from before, where the warlock's file
       -- wants a tick (Degvar, 2026-12-26 00:23:56): moved, and none left there.
       memory = { stone = { since = 1, map = 1, x = 900, y = -1500, n = 1, failed = true } }

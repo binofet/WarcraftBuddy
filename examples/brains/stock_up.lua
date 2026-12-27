@@ -141,14 +141,14 @@ function M.step(obs, wants, go)
   for _, kind in ipairs({ "mana", "heal" }) do
     if not short and (wants[kind] or 0) > 0 and (kind ~= "mana" or obs.power_type == 0) and supply.counted(obs, kind, math.huge) < wants[kind] then short = kind end
   end
-  if not short then return nothing() end
+  if not short then supply.wish(obs, nil) return nothing() end
   -- Ours first.
   local function order(fit)
     if not BY_POST[obs.map] or t.vendor or supply.own.store().purchase then return end
     supply.want(obs, { mana = wants.mana, heal = wants.heal, keep = wants.keep, share = wants.share or 0.25, full = true, fit = fit })
   end
   order(2)
-  if supply.awaited(obs, short) then return nothing() end
+  if supply.awaited(obs, short) then supply.wish(obs, nil) return nothing() end
   local most = math.floor(math.min((obs.money or 0) * (wants.share or 0.25), (obs.money or 0) - (wants.keep or 0)))
   if vendor(obs, t, short, wants[short], most, near, go, supply.ranks(obs, short)) then return busy("a vendor") end
   if supply.counted(obs, short, math.huge) >= wants[short] then return nothing() end
@@ -158,10 +158,14 @@ function M.step(obs, wants, go)
   for n = 3, (obs.level or 0) >= 55 and 4 or 3 do
     local ranks = supply.ranks(obs, short, n)
     if ranks[n] and supply.counted(obs, short, ranks[n].level) < wants[short] then order(n) end
-    if supply.awaited(obs, short, n) then return nothing() end
+    if supply.awaited(obs, short, n) then supply.wish(obs, nil) return nothing() end
     if ranks[n] and supply.counted(obs, short, ranks[n].level) < wants[short] and
        vendor(obs, t, short, wants[short], most, near, go, ranks) then return busy("a vendor") end
   end
+  -- Nobody has any: our alchemists are told, for the next stop.
+  local ranks = supply.ranks(obs, short, 4)
+  local lack = #ranks > 0 and wants[short] - supply.counted(obs, short, ranks[#ranks].level) or 0
+  if most >= 100 and lack > 0 then supply.wish(obs, short, lack) end
   return nothing()
 end
 

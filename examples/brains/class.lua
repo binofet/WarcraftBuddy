@@ -2863,6 +2863,11 @@ function M.support(o)
   if not cls or not cls.support or is_mounted() then return false end
   -- Our own heal is on its way: a step would cancel it, so hold still.
   if c.waiting or (wb.channeling and wb.channeling()) then return holding() end
+  -- Badly hurt: a healing potion, as in M.fight. (Oulmir, the Black Stalker,
+  -- 2026-12-26 17:36:44 to 17:36:54: at 27% health and 4% mana, too little for
+  -- any heal, and dead with twenty healing potions in the bags: a healer at
+  -- the heals never came to M.fight.)
+  if drink() then return true end
   -- A burn on: a healer's part of it (Power Infusion, a mana potion) between heals.
   c.burn = burn_state() ~= nil
   if burn_press(nil) then return true end

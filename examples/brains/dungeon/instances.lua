@@ -13,6 +13,12 @@ M.instances = {
   rfc = {
     name = "Ragefire Chasm", map = 389, land = "horde",   -- its door is in Orgrimmar
     outside = { map = 1, door = { x = 1818, y = -4427, z = -18 }, meet = { x = 1813.5, y = -4418.6, z = -18.6 } },
+    -- The Alliance's way (crossing.lua; the owner, 2026-12-26: both sides do
+    -- both). From Ratchet on foot, 3,343 yards by the client's map. Published
+    -- spawns that would notice a level 29 on it: two up to yard 2,298 (of 8 and
+    -- 11), then from yard 2,373, before Orgrimmar's gate, guards of 75 all the
+    -- way to the door. Undressed at yard 2,298, dressed inside. NOT WALKED YET.
+    across = { alliance = { bare = { x = 1130.7, y = -4352.0, z = 25.6 }, hearth_out = { above = -1000 } } },
     exit = { x = 2.6, y = 0, z = -16 },
     stops = {
       { boss = 11517, name = "Oggleflint", x = -147.5, y = 38.7, z = -38.8 },

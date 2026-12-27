@@ -34,6 +34,13 @@ local function store()
   memory.stats = memory.stats or { ticks = 0, idle = 0, rest = 0, fight = 0, deaths = 0, stuck = 0 }
   return memory.life
 end
+-- Who may take a teleport of its own (jump.lua): who is in no party, in no company, on no hand-in trip together.
+if travel.jumps then
+  travel.jumps().alone = function(obs)
+    local trip = type(memory.quest) == "table" and memory.quest.trip
+    return #(obs.party or {}) == 0 and not company.on() and not (type(trip) == "table" and (trip.mates or trip.leader))
+  end
+end
 
 local function walk(obs, place, within)
   local state = travel.to(obs, place, within)
@@ -52,15 +59,23 @@ local INNKEEPER, REPAIRS = 0x10000, 0x1000
 M.honor = { walk = walk, flying = travel.flying,
   -- Whether the seller is in the part we live in anyway: of all inns that would have us the one
   -- nearest to it is the one nearest to us. Or a flight we can pay leads there. No walk over a
-  -- continent for a pair of boots (Thrall and Rexxar, 26 Dec).
+  -- continent for a pair of boots (Thrall and Rexxar, 26 Dec). The Deeprun tunnel counts where its
+  -- near door is such a place itself: it leads from all the north, and Calgor went 82 minutes on
+  -- foot from Arathi to it (26 Dec).
   near = function(obs, place)
     local inns = wb.services and wb.services(INNKEEPER, 0, 64) or {}      -- the nearest to us first
-    local best, bd
-    for _, inn in ipairs(inns) do
-      local at = (inn.x - place.x) ^ 2 + (inn.y - place.y) ^ 2
-      if not bd or at < bd then best, bd = inn, at end
+    local function reached(to)
+      local best, bd
+      for _, inn in ipairs(inns) do
+        local at = (inn.x - to.x) ^ 2 + (inn.y - to.y) ^ 2
+        if not bd or at < bd then best, bd = inn, at end
+      end
+      return best ~= nil and best.entry == inns[1].entry or travel.by_air(obs, to)
     end
-    return best ~= nil and best.entry == inns[1].entry or travel.flies(obs, place)
+    if reached(place) then return true end
+    local into = travel.by_tunnel(obs, place)
+    local door = into and travel.tunnel_ends[into].door
+    return door ~= nil and reached({ map = place.map, x = door.x, y = door.y, z = door.z }) and not travel.hot(obs, place.map, place.x, place.y)
   end,
   free = function(obs)
     return include("trades").free(obs) and not (memory.mount and memory.mount.trip) and not (memory.quest and memory.quest.trip)
@@ -1076,6 +1091,7 @@ local function flee(obs, side)
   if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end    -- the open world only
   guards_seen(obs, memory.life)
   if memory.rally and memory.rally.defending then return false end              -- answering a call: stand
+  if pvp.protected(obs) then memory.life.fleeing = nil return false end         -- where no player can touch another
   -- Sick, any enemy player within 80 yd is one on us, before it strikes, and
   -- we are outclassed by it whatever its level: Duntok, 30, sat out its
   -- sickness by Hammerfall, a player of 33 came, and it fought at a quarter
@@ -1758,9 +1774,14 @@ local function hot_beyond(obs, side, hub)
   -- By the tunnel now, not by a flight (travel.lua has weighed the two).
   if not into or type(t) ~= "table" or t.air or t.x ~= hub.x or t.y ~= hub.y or not (hub.z and wb.path_from and wb.ground_levels and travel.hottest and travel.tunnel_ends) then return false end
   local key = hub.name .. " " .. obs.level
+  -- A place gone to for its quests (quest_places.lua) has no levels of its own to weigh a town here against: it is
+  -- judged always, for there is other work on this side; and refused, it stays so at this level. (Raxgor, Kulbel, Juxdan
+  -- and Hexgor failed here on every tick, 26 Dec 18:01.)
+  local place = type(hub.to) ~= "number"
+  if place and shut_beyond(obs, hub) then return true end
   if L.judged_across == key then return false end
-  local as_good = false
-  for _, h in ipairs(side.hubs or {}) do
+  local as_good = place
+  for _, h in ipairs(not place and side.hubs or {}) do
     if h.map == obs.map and obs.level >= h.from and obs.level <= h.to and h.to >= hub.to and not beyond(obs, h) then as_good = true break end
   end
   if not as_good then return false end
@@ -1993,8 +2014,11 @@ function M.seek_quests(obs, side)
   if side.towns or obs.in_combat or type(s.leave) == "table" or type(s.quest_place) == "table" then return false end
   if type(s.places_at) == "number" and obs.tick >= s.places_at and obs.tick - s.places_at < 240 then return false end
   s.places_at = obs.tick
-  local place = include("quest_places").best(obs)
+  local places = include("quest_places")
+  local place, wider = places.best(obs), places.wider(obs)
+  if wider then wb.log("most quests for us, wherever: " .. wider) end
   if not place then return false end
+  place.deaths = memory.stats.deaths or 0
   s.quest_place = place
   wb.log(string.format("no quest to do here: to %s, %.0f yd: %d for us there, %d to hand in", place.name,
                        math.sqrt((place.x - obs.x) ^ 2 + (place.y - obs.y) ^ 2), place.n, place.ends))
@@ -2007,6 +2031,15 @@ function M.quest_place(obs, side)
   if type(p) ~= "table" then return nil end
   if p.map ~= obs.map or side.towns or type(p.x) ~= "number" or type(p.y) ~= "number" or type(s.leave) == "table" then s.quest_place = nil return nil end
   local places = include("quest_places")
+  -- Killed on the way: given up, and left for longer each time (Dunhil, 35, for the Badlands: killed by the guards of
+  -- Dun Algaz and a player, risen, and at the same pass again, 26 Dec).
+  local deaths = memory.stats.deaths or 0
+  if not p.there and deaths > (type(p.deaths) == "number" and p.deaths or deaths) then
+    s.quest_place = nil
+    wb.log(string.format("killed on the way to %s: %.0f minutes without its quests", p.name or "the place", places.vain(obs, p) / 240))
+    return nil
+  end
+  p.deaths = type(p.deaths) == "number" and p.deaths or deaths
   if not p.there then
     local state = not hot_beyond(obs, side, p) and to_town(obs, p) or "stuck"
     if state == "going" then return "travel" end
