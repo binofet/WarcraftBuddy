@@ -6,6 +6,8 @@
 --   somebody has no free place in the bags, and something to sell.
 -- By whom: whoever carries one, most of them first; nobody is named anywhere. Asked once for each stop and each
 -- run, so a bot that does not come (skill, a refusal) holds nobody up.
+-- The leader waits until all have been to it, but no longer than a visit can last (spare.lua, VISIT) from when it stood,
+-- nor when it is gone; who was missing is named, and called off.
 -- What is sold: spare.lua's rule, and nothing blue or better here.
 -- Off until the leader is told "bots on": it is to be seen in a five before a raid leans on it (Thrall, 27 Dec).
 --
@@ -58,19 +60,30 @@ function M.lead(obs, s)
   if r.key ~= s.key then r.key, r.asked, r.put, r.at, r.over = s.key, nil, nil, nil, nil end
   if r.over then return false end
   if r.at then
-    local wait
+    -- Gone: the client knew it once and no longer does. In a crowd it is not among the units listed, so it is asked for by guid.
+    local known = wb.sight(r.at.guid) ~= nil
+    for _, u in ipairs(obs.units or {}) do known = known or u.guid == r.at.guid end
+    r.at.known = r.at.known or known
+    local late = obs.tick - r.at.tick >= spare.VISIT and "a visit's time is up" or r.at.known and not known and "it is gone"
+    local missing = {}
     for name in pairs(s.gear) do
       if not r.done[name] then
-        wait = true
+        missing[#missing + 1] = name
         local told = r.told[name]
-        if not told or obs.tick - told >= HEARD then
+        if not late and (not told or obs.tick - told >= HEARD) then
           r.told[name] = obs.tick
           if name == s.me then memory.bot_at = memory.bot_at or r.at else s.tell(name, string.format("rv at %s %.1f %.1f %.1f", r.at.guid, r.at.x, r.at.y, r.at.z)) end
         end
       end
     end
-    if wait then return true end
-    s.log(string.format("BOT all have been to it, %.0f s after it stood", (obs.tick - r.at.tick) / 4))
+    if #missing > 0 and not late then return true end
+    local after = (obs.tick - r.at.tick) / 4
+    if #missing == 0 then s.log(string.format("BOT all have been to it, %.0f s after it stood", after))
+    else
+      table.sort(missing)
+      s.log(string.format("BOT %s, %.0f s after it stood: on without %s", late, after, table.concat(missing, " ")))
+      for _, name in ipairs(missing) do if name == s.me then M.off() else s.tell(name, "rv off") end end
+    end
     r.over, r.full = true, nil
     return false
   end
@@ -113,6 +126,12 @@ function M.wiped(gear)
   r.had = gear
 end
 
+-- Called off: who has not been there does not set out for it later.
+function M.off()
+  if type(memory.spare) == "table" and memory.spare.to and memory.spare.to == memory.bot_at then memory.spare = nil end
+  memory.bot_at = nil
+end
+
 function M.heard(name, w, tick, leading, from_leader)
   local r = state()
   if leading then
@@ -129,6 +148,7 @@ function M.heard(name, w, tick, leading, from_leader)
     elseif w[2] == "ok" and r.done then r.done[name] = true end
   elseif from_leader then
     if w[2] == "who" then memory.bot_who = true
+    elseif w[2] == "off" then M.off()
     elseif w[2] == "put" then memory.bot_put = memory.bot_put or { tick = tick }
     elseif w[2] == "at" and tonumber(w[4]) and tonumber(w[5]) and tonumber(w[6]) then
       if memory.bot_at and memory.bot_at.guid == w[3] then return end

@@ -129,6 +129,11 @@ function M.order(text)
   return false
 end
 
+-- A visit's own ends, in ticks: the walk, the wait for the wares, and that many pieces at one in NEXT ticks. M.VISIT is
+-- all of them, one after the other: whoever waits for a visitor (raid/bot.lua) waits no longer than this.
+local WALK, WARES, PIECES, NEXT = 240, 40, 90, 2
+M.VISIT = WALK + WARES + PIECES * NEXT
+
 function M.run(obs)
   local s = memory.spare
   if not s or obs.in_combat or obs.dead or obs.ghost then return false end
@@ -157,7 +162,7 @@ function M.run(obs)
     npc = s.to
     if (obs.x - npc.x) ^ 2 + (obs.y - npc.y) ^ 2 > 4.5 ^ 2 then
       s.walk = (s.walk or 0) + 1
-      if s.walk > 240 then return over("a minute, and not at him") end
+      if s.walk > WALK then return over("a minute, and not at him") end
       if s.walk % 8 == 1 or not obs.moving then wb.move_to(npc.x, npc.y, npc.z) end
       return true
     end
@@ -168,7 +173,7 @@ function M.run(obs)
   local list = wb.vendor_items()
   if not s.asked or not list or list.npc ~= npc.guid then
     if not s.asked then s.asked = obs.tick wb.vendor(npc.guid)
-    elseif obs.tick - s.asked > 40 then return over("he shows no wares") end
+    elseif obs.tick - s.asked > WARES then return over("he shows no wares") end
     return true
   end
   if s.next and obs.tick < s.next then return true end
@@ -178,10 +183,10 @@ function M.run(obs)
     if why and s.plain and (facts(item).quality or 9) > 2 then why = nil end      -- at a repair bot nothing blue or better goes
     if why then
       local f = wb.item(item.entry)
-      s.asked_for[item.guid], s.next, s.sold, s.money = true, obs.tick + 2, s.sold + 1, s.money + (f.sell_price or 0)
+      s.asked_for[item.guid], s.next, s.sold, s.money = true, obs.tick + NEXT, s.sold + 1, s.money + (f.sell_price or 0)
       wb.log(string.format("SELL %s|%d|quality %d|level %s|%s", f.name or "?", item.entry, f.quality, tostring(f.item_level), why))
       wb.sell(item.guid)
-      if s.sold >= 90 then return over("ninety, enough for one stop") end
+      if s.sold >= PIECES then return over("ninety, enough for one stop") end
       return true
     end
   end
