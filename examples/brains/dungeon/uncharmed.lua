@@ -2,7 +2,7 @@
 -- learns those that a Polymorph does nothing to; another list, for the two are not the same.
 -- (dg5a-bf-charm1, the Blood Furnace, 27 Dec 2026, 01:30: the first two ordered went on
 -- Nascent Fel Orcs. The cast finished and nothing came on them; a sheep holds on those.)
--- A pet's miss is told to nobody but by its cast: it ran to its end, no Seduction is on that
+-- A pet's miss is told to nobody but by its cast: it went off (wb.casts), no Seduction is on that
 -- one, it was not struck in that moment (a blow would have ended it), and she began again or
 -- it was given up. The leader looks, each tick.
 local M = {}
@@ -39,9 +39,17 @@ local function missed(obs, c, say)
   wb.keep(k)   -- it replaces the whole table: read first, then written
 end
 
+-- Whether the cast we saw begin went off: one that failed at its very end did not.
+local function went(obs, c)
+  for _, k in ipairs(wb.casts and wb.casts(c.her, obs.time - c.began) or {}) do
+    if k.went and k.spell == c.spell then return true end
+  end
+  return false
+end
+
 function M.watch(obs, say)
   local c = memory.charm_cast
-  if type(c) ~= "table" or type(c.time) ~= "number" or type(c.left) ~= "number" or not c.entry then c = nil end
+  if type(c) ~= "table" or type(c.began) ~= "number" or type(c.health) ~= "number" or not c.her or not c.entry then c = nil end
   if not c and type(memory.charmed) ~= "string" then return end
   local on, her
   for _, u in ipairs(obs.units) do
@@ -59,14 +67,14 @@ function M.watch(obs, say)
     elseif c.done then
       if her or memory.charmed ~= c.guid then missed(obs, c, say) c = nil end
     elseif not her then
-      -- Gone before its end: stopped. Struck in that moment: held or not, nobody can say.
-      if c.left > obs.time - c.time or (on.health or 0) < c.health then c = nil else c.done = true end
+      -- Struck in that moment: held or not, nobody can say.
+      if went(obs, c) and (on.health or 0) >= c.health then c.done = true else c = nil end
     end
   end
   if her then
     for _, u in ipairs(obs.units) do
       if u.guid == her.target and u.hostile and not u.is_player and u.entry then
-        c = { guid = u.guid, entry = u.entry, name = u.name or tostring(u.entry), health = u.health or 0, left = her.cast_remaining or 0, time = obs.time }
+        c = { guid = u.guid, entry = u.entry, name = u.name or tostring(u.entry), health = u.health or 0, her = her.guid, spell = her.casting_spell, began = c and c.began or obs.time }
       end
     end
   end

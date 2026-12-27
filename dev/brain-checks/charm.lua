@@ -140,11 +140,11 @@ r, seen = dry(999, nil, { 25, 99 })
 expect(seen[30].charmed and not seen[70].charmed and FOUGHT[KEPT], "eight seconds without the hold: fought", tostring(memory.target))
 
 -- Her cast runs to its end and nothing is on it: twice on one kind, and that kind is no more
--- named. `how`: "lands", "stopped", "struck" (its health falls as the cast ends), nil: nothing.
+-- named. `how`: "lands", "stopped", "failed" (at its very end), "struck" (its health falls as the cast ends), nil: nothing.
 local KEEP
 local function casts(how, ticks)
-  KEEP = nil
-  local at, done
+  KEEP, LAUNCHED = nil, nil
+  local at
   local r, s, l = leader(4, 0, 3, { before = function(o, tick)
     wb.kept = function() return KEEP end
     wb.keep = function(k) KEEP = k return true end
@@ -156,6 +156,11 @@ local function casts(how, ticks)
       x = 2, y = 0, z = 0, distance = 2, unit_flags = 0x8 }
     if n < (how == "stopped" and 3 or 6) and not held[c] then pet.casting_spell, pet.cast_remaining, pet.target = 6358, 1.5 - n * 0.25, c end
     if n == 6 and how == "lands" then held[c] = 6358 end
+    if n == 6 and how ~= "failed" and how ~= "stopped" then LAUNCHED = o.time end
+    wb.casts = function(g, seconds)
+      local ago = LAUNCHED and o.time - LAUNCHED
+      return g == PET and ago and ago <= seconds and { { spell = 6358, name = "Seduction", went = true, cast_time = 1.5, ago = ago } } or {}
+    end
     if how == "struck" and n >= 6 then for _, u in ipairs(o.units) do if u.guid == c then u.health = 3600 end end end
     o.units[#o.units + 1] = pet
   end }, ticks or 60)
@@ -166,11 +171,11 @@ r, seen, kept = casts(nil)
 expect(seen[8].charmed and not r.charmed and kept == "Cultist", "nothing came of it, twice: its kind is not named again, and kept", tostring(r.charmed) .. " " .. tostring(kept))
 r, seen, kept = casts(nil, 14)
 expect(r.charmed and not kept, "once: may be a miss, still named", tostring(kept))
-for _, how in ipairs({ "lands", "stopped", "struck" }) do
+for _, how in ipairs({ "lands", "stopped", "failed", "struck" }) do
   r, seen, kept = casts(how)
   expect(not kept, "her cast " .. how .. ": nothing learned", kept)
 end
-for _, odd in ipairs({ 7, "x", { time = "x" } }) do
+for _, odd in ipairs({ 7, "x", { began = "x" } }) do
   local ok, err = pcall(leader, 4, 0, 3, { before = function(_, tick) if tick == 1 then memory.charm_cast, memory.uncharmed_missed, memory.uncharmed_kinds = odd, odd, 5 end end })
   expect(ok, "what it remembers in another shape: no error", err)
 end
