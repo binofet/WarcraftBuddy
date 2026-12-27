@@ -95,4 +95,8 @@ end
 -- Tired, an enemy player at 30 yards, and a rest that would step back toward it.
 most, near, held = play({ { 30, 0, 20, 5, true } }, 400, { 60, 0 }, false, nil, true)
 expect(most <= 4 and held > 20, "off from an enemy player to rest: the whole way, no turning at 40 yards", most .. " " .. held)
+-- With wolves on the other three sides, each nearer to the place chosen than to us: off from the player all the same.
+most = play({ { 30, 0, 20, 5, true }, { -60, 0, 20 }, { 0, 90, 20 }, { 0, -90, 20 } }, 80, nil, false, nil, true)
+local off = math.sqrt((body.x - 30) ^ 2 + body.y ^ 2)
+expect(most <= 2 and off > 40, "an enemy player on one side, wolves on the others: off from the player", most .. " " .. off)
 if bad > 0 then error(bad .. " wrong") end

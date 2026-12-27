@@ -2055,6 +2055,8 @@ local function on_off(obs, s, who)
   if type(h) ~= "table" or h.who ~= who or h.map ~= obs.map or type(h.x) ~= "number" or type(h.y) ~= "number" or type(h.last) ~= "number" or
      obs.tick < h.last or obs.tick - h.last > TOLD then return false end
   local list = dangers(obs)
+  -- (An enemy player we walk off from counts, as when the place was chosen; dangers() has no players.)
+  for _, u in ipairs(obs.units) do if u.guid == who and u.x and u.is_player then list[#list + 1] = u end end
   if clear_of(list, h.x, h.y) < clear_of(list, obs.x, obs.y) then s.off_to = nil return false end
   h.last = obs.tick
   local how = walk(obs, { map = h.map, x = h.x, y = h.y, z = h.z or obs.z }, 5)
