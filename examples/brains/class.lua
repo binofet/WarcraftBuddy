@@ -1116,7 +1116,7 @@ function c.cast(name, target, opts)
 end
 
 -- Keeps a buff on ourselves.
-function c.buff(name)
+function c.buff(name, opts)
   local s = book[name]
   if not s or c.has(name) then return false end
   -- Not asked twice within half a minute: an aura we cannot see (a stronger
@@ -1126,7 +1126,7 @@ function c.buff(name)
   if at and obs.tick >= at and obs.tick - at < 120 then return false end
   -- On ourselves by name: with no target the server takes whatever is
   -- selected, a teammate out of range or behind a wall (97 and 47 on wsg).
-  if not c.cast(name, "self") then return false end
+  if not c.cast(name, "self", opts) then return false end
   if memory.pressed_spell == s.id and memory.pressed_at == obs.tick then memory.buffed[s.id] = obs.tick end
   return true
 end

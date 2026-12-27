@@ -180,15 +180,17 @@ local function ammo(c)
   return true
 end
 
+-- The aspects cost no global cooldown (Spell.dbc, field 206), so the next shot need not wait for one: 254 of
+-- them in the fights of the dungeon parties' hunters, 25 to 27 Dec 2026, held it up 1.5 s in the middle, 440 s in all.
 -- Hawk to shoot with; Viper from a nearly empty mana bar until it is half full.
 -- Resting, sooner and for longer: a raid waited minutes for a hunter in Hawk at a
 -- third of his mana (24 Dec 13:29). Shooting again, Hawk is back on.
 local function aspect(c, resting)
   if c.known("Aspect of the Viper") then
     if c.mana < (resting and 0.6 or 0.12) then memory.viper = true elseif c.mana > (resting and 0.9 or 0.5) then memory.viper = false end
-    if memory.viper then return c.buff("Aspect of the Viper") end
+    if memory.viper then return c.buff("Aspect of the Viper", NOW) end
   end
-  return c.buff("Aspect of the Hawk")
+  return c.buff("Aspect of the Hawk", NOW)
 end
 
 -- Our pet, when it is out, alive and in view.
@@ -230,7 +232,7 @@ end
 function M.travel(c)
   if c.run < 40 or not (c.carrying or c.chasing) then return false end
   if c.enemies(35) > 0 then return c.has("Aspect of the Cheetah") and aspect(c) or false end
-  return c.buff("Aspect of the Cheetah")
+  return c.buff("Aspect of the Cheetah", NOW)
 end
 
 -- Freezing Trap and Frost Trap share one cooldown of half a minute.
@@ -318,7 +320,7 @@ function M.escape(c, chaser, why)
       or (alone and c.cast("Wing Clip", chaser, TURN))
       or (free and close and ice(c, "Frost Trap"))
       or (near and c.has("Aspect of the Cheetah") and aspect(c))
-      or (struck_only and not near and c.buff("Aspect of the Cheetah"))
+      or (struck_only and not near and c.buff("Aspect of the Cheetah", NOW))
       or false
 end
 
@@ -367,7 +369,7 @@ function M.fight(c)
       or ((e.is_player or not companion(c)) and not slowed and (e.targeting_me or e.moving) and c.cast("Concussive Shot", e))
       or aspect(c)
       or (c.hp > 0.4 and mend(c, 0.5))
-      or (companion(c) and c.cast("Kill Command"))
+      or (companion(c) and c.cast("Kill Command", nil, NOW))
       or (left > 0.5 and (c.cast("Rapid Fire", nil, NOW) or c.cast("Blood Fury", nil, NOW)))
       or (e.is_player and left > 0.4 and c.dot("Hunter's Mark", e))
       or (left < 0.2 and c.cast("Kill Shot", e))
