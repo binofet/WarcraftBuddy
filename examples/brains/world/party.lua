@@ -40,6 +40,9 @@ local DRINKS = { 6657, 8529, 19221 }
 local ROCKETS = { 21718, 21714, 21716, 21576, 21571, 21574 }
 local LUCKY, LAUNCHER, CROWN = 21744, 21570, 23323
 local LAUNCHER_LASTS = 1800                               -- seconds, by the item's own text
+local APART = 3                                            -- seconds from one use to the next: the longest shared cooldown among these things
+                                                          -- (Noggenfogger's 3; rockets have 2, by the published item data). In the
+                                                          -- trial of 26 December 2026 a rocket after 0.25 s was refused as not ready.
 local DRESSED = 56                                        -- the aura that changes a shape (the client's spell data)
 
 local M = {}
@@ -153,31 +156,43 @@ local function turn(obs, m, n, uses)
 end
 
 local function use(m, item, what)
+  m.used = now.time
   wb.use_item(item.guid)
   wb.log("party: " .. what .. " " .. item.entry)
 end
 
+-- Whoever comes back late owes more than one: they come one after another, never at once.
+local function resting(obs, m)
+  return m.used and obs.time - m.used < APART and obs.time >= m.used
+end
+
+-- The drinks first and the costume last: a drink of deviate fish takes a costume off again (seen on 26 December 2026), and
+-- whoever is not called to the first rounds then stands there in it.
 local function feast(obs, m, n)
   if not m.feast then
     m.feast = { uses = (held(COSTUMES) > 0 and 1 or 0) + (held(DRINKS)), done = 0 }
   end
   local f = m.feast
-  if turn(obs, m, n, f.uses) <= f.done or f.done >= f.uses then return false end
+  if resting(obs, m) or turn(obs, m, n, f.uses) <= f.done or f.done >= f.uses then return false end
   f.done = f.done + 1
   local item
-  if f.done == 1 then local _, c = held(COSTUMES) item = c end
+  if f.done == f.uses then local _, c = held(COSTUMES) item = c end
   if not item then local _, d = held({ DRINKS[1 + f.done % #DRINKS], DRINKS[1], DRINKS[2], DRINKS[3] }) item = d end
   if item then use(m, item, "to feast") return true end
   return false
 end
 
--- A rocket for each who falls, from those who fell before: as likely as makes ours last to the end. The lucky ones are kept.
+-- A rocket for each who falls, from the stand: hosts, stewards and those who fell before. As likely as makes ours last to
+-- the end. The lucky ones are kept. (In the trial of 26 December 2026 the round of eight was over in 74 seconds, before
+-- anybody who fell was back: without the hosts nothing would go up.)
 local function salute(obs, m)
-  local p = memory.pit
-  if type(p) ~= "table" or not p.up or not p.left then return false end
-  local left = #p.left
-  if not m.left or m.salute ~= p.id then m.salute, m.left = p.id, left return false end
+  if obs.tick % 4 ~= 0 then return false end
+  local r = pit.round()
+  local left = r and r.bell and obs.time >= r.bell and #pit.standing(r)
+  if not left then return false end
+  if m.salute ~= r.id then m.salute, m.left = r.id, #r.names end
   if left >= m.left then return false end
+  if resting(obs, m) then return false end
   m.left = left
   local n, item = held(ROCKETS)
   if n > 0 and math.random() < n / math.max(left, 1) then use(m, item, "rocket") return true end
@@ -189,7 +204,7 @@ local function crowning(obs, m, n)
   if crown and not crown.worn and n.winner and low(n.winner) == my_name then wb.equip(crown.guid) end
   if not m.finale then m.finale = { uses = held({ LUCKY }) + (held(ROCKETS)), done = 0 } end
   local f = m.finale
-  if f.done >= f.uses or turn(obs, m, n, f.uses) <= f.done then return false end
+  if f.done >= f.uses or resting(obs, m) or turn(obs, m, n, f.uses) <= f.done then return false end
   f.done = f.done + 1
   local lucky, l = held({ LUCKY })
   local plain, r = held(ROCKETS)

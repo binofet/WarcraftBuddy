@@ -66,7 +66,7 @@ local function guest(name, class, bag, input)
 end
 local function bag() return { { 33079, 1 }, { 6657, 2 }, { 8529, 2 }, { 21718, 3 }, { 21576, 3 }, { 21744, 2 }, { 23323, 1 } } end
 local anna = guest("Anna", 1, { { 21570, 4 } }, "as host")
-local bert = guest("Bert", 8, { { 21570, 4 } }, "as host")
+local bert = guest("Bert", 8, { { 21570, 4 }, { 21718, 40 } }, "as host")
 local cora = guest("Cora", 5, nil, "as steward Owner")
 for i, class in ipairs({ 1, 1, 4, 4, 8, 8, 9, 9, 5, 11 }) do guest("G" .. string.char(96 + i), class, bag()) end
 local stranger, owner
@@ -132,7 +132,17 @@ local early = count(21718, "all") + count(21576, "all")
 expect(early > 0 and count(21744, "all") == 0, "rockets for the fallen, the lucky ones kept", early .. " " .. count(21744, "all"))
 expect(said("cries: G"), "the winner's name is cried", "")
 run(5 * 60)
-expect(count(21744) == 20 and count(21718) == 30 and count(21576) == 30, "at the crowning every rocket goes up", count(21744) .. " " .. count(21718) .. " " .. count(21576))
+expect(count(21744) == 20 and count(21718) - count(21718, nil, "Bert") == 30 and count(21576) == 30, "at the crowning every rocket goes up", count(21744) .. " " .. count(21718) .. " " .. count(21576))
+local close, last = false, {}
+for _, u in ipairs(used) do
+  if u.who and last[u.who] and u.at - last[u.who] < 2 and u.at > last[u.who] then close = true end
+  if u.who then last[u.who] = u.at end
+end
+expect(not close, "two things are never used within the rockets' own two seconds", "")
+expect(count(21718, "all", "Bert") > 0, "a host salutes the fallen too", count(21718, "all", "Bert"))
+local dress, drink = 0, 0
+for _, u in ipairs(used) do if u.who == "Ga" then if u.entry == 33079 then dress = u.at elseif u.entry == 6657 or u.entry == 8529 then drink = u.at end end end
+expect(dress > drink and drink > 0, "the costume goes on after the last drink, which would take it off", "")
 local crowned, right = 0, false
 for _, c in ipairs(all) do if c.wears == 23323 then crowned = crowned + 1 right = string.find(said("is the last one", "Anna").text, c.name, 1, true) ~= nil end end
 expect(crowned == 1 and right, "one crown, on the winner", crowned)

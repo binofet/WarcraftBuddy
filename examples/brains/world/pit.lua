@@ -41,6 +41,7 @@ local function call()
   end
   return nil
 end
+M.round = call            -- the round that is called or on: { id, names, bell, gone }, or nil
 
 local names = {}          -- guid -> name: the server tells it once
 local function name_of(u)
