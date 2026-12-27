@@ -1452,9 +1452,11 @@ end
 
 -- Lessons over the sea (lessons_away.lua): off until a policy sets M.far_gate = function(obs) -> true.
 M.far_gate = nil
-away_with = { long = TRIP_LONG, due = trip_due, keep = keep_training, lacking = function(...) return lacking(...) end,
+away_with = { long = TRIP_LONG, far = TRIP_FAR, due = trip_due, keep = keep_training, lacking = function(...) return lacking(...) end,
   gated = function() return M.far_gate ~= nil end, gate = function(obs) return M.far_gate(obs) end,
   home = function(obs, why) return travel.home(obs, why) end,
+  side = function(obs) return travel.side and travel.side(obs) or "horde" end,
+  open = function(obs, place) return trades.open(obs, place) end,
   teacher = function(obs, m) return (trip_trainer(obs, m, true)) end,
   -- One of ours on this map that a trip may reach, now or later: then nobody sails.
   near = function(obs, m)

@@ -14,14 +14,43 @@
 local M = {}
 local ride = include("ride")
 
--- By class, the Horde's: the first of its trainers in Orgrimmar (published creature table), both walked to from the
--- zeppelin's tower by the navigation data, 1,402 and 1,109 yd.
-M.PLACES = { [3] = { map = 1, x = 2100.6, y = -4607, z = 59, at = "Orgrimmar" }, [7] = { map = 1, x = 1933.7, y = -4224.9, z = 42.4, at = "Orgrimmar" } }
-local HORDE = { [2] = true, [5] = true, [6] = true, [8] = true, [10] = true }
+-- Every trainer of a class, by side: class_trainers/<side>.lua (tools/class_trainers.py, from the published world data).
+local lists = {}
+function M.trainers(side, class)
+  local key = side .. class
+  if not lists[key] then
+    lists[key] = {}
+    for c, map, x, y, z, entry, top in string.gmatch(include("class_trainers/" .. side), "(%d+) (%d+) (%-?%d+) (%-?%d+) (%-?%d+) (%d+) (%d+)") do
+      if tonumber(c) == class then
+        table.insert(lists[key], { map = tonumber(map), x = tonumber(x), y = tonumber(y), z = tonumber(z), entry = tonumber(entry), top = tonumber(top) })
+      end
+    end
+  end
+  return lists[key]
+end
 local RIDES, DEATHS, TRIES = 2, 2, 3        -- as mount.lua's trip; three trainers, as errands.lua's quick trips
 
 local function aboard() return wb.riding and wb.riding() end
 local function route(obs, place) return ride.allowed() and not ride.resting(obs) and ride.route(obs, place) or nil end
+local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+-- The trainer the least walking leads to, to the pier and from it, and the ride there; only: on that map. Of those who
+-- teach up to our level, may be gone to (d.open: no lift, no ground over us, not the enemy's) and stand within a trip of the
+-- pier: the same is asked of them once we are there. Third: whether one on this map, on our side of it, is no further.
+local function choose(obs, d, only)
+  local best, by, least, own
+  for _, p in ipairs(M.trainers(d.side(obs), obs.class)) do
+    if p.top >= obs.level and d.open(obs, p) then
+      if p.map == obs.map then
+        if not ride.other_land(obs, p) then own = math.min(own or math.huge, apart(obs, p)) end
+      elseif not only or p.map == only then
+        local way = route(obs, p)
+        local walk = way and apart(p, way.to) <= d.far and apart(obs, way.from) + apart(p, way.to)
+        if walk and (not least or walk < least) then best, by, least = p, way, walk end
+      end
+    end
+  end
+  return best, by, least ~= nil and own ~= nil and own <= least
+end
 local function board(obs, way)
   memory.life = memory.life or {}
   memory.life.ride = way
@@ -53,10 +82,7 @@ end
 function M.waits(m, d) if type(m.far) ~= "table" and d.gated() then held("an errand first") end end
 
 local function begin(obs, m, d)
-  local place = HORDE[obs.race] and M.PLACES[obs.class]
   if not d.gated() or obs.tick % 20 ~= 0 then return false end
-  if not place then return held("no place known for our class") end
-  if place.map == obs.map then return held("on the trainer's own map") end
   if not m.looked then return held("the trainers of this map not looked up yet") end
   local due, why = d.due(obs, m)
   if not due then return held(why or "not due") end
@@ -68,18 +94,19 @@ local function begin(obs, m, d)
   if aboard() then return held("aboard") end
   if obs.health < 0.8 * math.max(obs.max_health or 1, 1) then return held("health under four fifths") end
   if not d.gate(obs) then return false end                 -- last of all: its yes opens the rides (far_lessons.lua)
-  local way = route(obs, place)
+  local place, way, nearer = choose(obs, d)
+  if nearer then return held("a trainer on this map is no further than one over the sea") end
   if not way then
     if not (m.far_said and obs.tick >= m.far_said and obs.tick - m.far_said < 7200) then
       m.far_said = obs.tick
-      wb.log("lessons away: due, but no ride to " .. place.at .. " from here")
+      wb.log("lessons away: due, but no ride to a trainer of ours from here")
     end
     return false
   end
   m.far = { from = obs.map, x = obs.x, y = obs.y, z = obs.z, to = place.map, since = obs.time, rides = 1, back = 0, deaths = 0, tries = 0 }
   m.trip_level, m.trip_for = obs.level, {}
   d.lacking(obs, m, m.trip_for)
-  wb.log(string.format("lessons away: no trainer of ours within reach on this map: to %s by the %s, level %d, money %d", place.at, way.name, obs.level, obs.money))
+  wb.log(string.format("lessons away: no trainer of ours within reach on this map: to %s by the %s, level %d, money %d", wb.creature_name(place.entry) or place.entry, way.name, obs.level, obs.money))
   d.keep(obs, m)
   return board(obs, way)
 end
@@ -103,8 +130,8 @@ function M.step(obs, m, d, start)
   if (memory.life or {}).ride or aboard() then return false end               -- under way: life.lua
   if not f.there then
     if obs.map ~= f.from then return false end
-    local place = M.PLACES[obs.class]
-    local way = f.rides < RIDES and place and route(obs, place)
+    local _, way = choose(obs, d, f.to)
+    if f.rides >= RIDES then way = nil end
     if not way then over(obs, m, d, "no ride", true) return false end
     f.rides = f.rides + 1
     d.keep(obs, m)
