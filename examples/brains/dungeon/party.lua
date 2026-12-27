@@ -3209,6 +3209,17 @@ function member_fight(obs, foes, role, orders)
     end
     -- And on his way back with a pack that strikes him (haul.lua).
     include("haul").step_up(obs, foes, phase, lead, say)
+    -- Beside him and still refused for sight: a corner or a ledge stands between,
+    -- and only at his own place is there none. (The Library, before Houndmaster
+    -- Loksey, 2026-12-27 03:50:51 to 03:51:20, recording dg4a-smlib-pk2: the
+    -- healer 3.9 yards from the tank and a yard lower, each heal refused for
+    -- half a minute, "stepping up" said and no step made, for it ended at five
+    -- yards; the tank dead with the healer at full mana. In the seven parties'
+    -- logs to then the stepping up was said 105 times within five yards.)
+    if memory.sight_until and obs.tick < memory.sight_until and memory.sight_at and lead and lead.distance <= 5 and lead.distance > 1 and
+       last and last.stage == "failed" and last.reason == 47 and type(lead.x) == "number" and type(lead.y) == "number" then
+      if obs.moving or wb.move_to(lead.x, lead.y, type(lead.z) == "number" and lead.z or obs.z) then return end
+    end
     if memory.sight_until and obs.tick < memory.sight_until and lead and lead.distance > 5 then
       -- The tank down in deep water below us: swim to him, not a walk along
       -- the bank above (dgh BFD 2026-12-24 05:45: Ragdan 8 yards under at
