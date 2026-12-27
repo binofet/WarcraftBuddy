@@ -863,8 +863,20 @@ local function to_town(obs, hub)
     if walk(obs, v, 25) == "going" then return "going" end
     s.via[hub.name] = obs.map      -- There, or no way to it: straight on.
   end
+  -- hub.road: the road into its country, walked by whoever comes from further off than that lies, where no flight path
+  -- of ours sets down by the place. Unlike `via` it says nothing for the way out. Passed once; near the place it is forgotten.
+  local r = hub.road
+  if r and r.map == obs.map and hub.map == obs.map then
+    if d <= 1000 then s.via[hub.name] = nil
+    elseif s.via[hub.name] ~= obs.map and not (travel.reaches and travel.reaches(obs, hub)) then
+      if d > math.sqrt((hub.x - r.x) ^ 2 + (hub.y - r.y) ^ 2) and walk(obs, r, 25) == "going" then return "going" end
+      s.via[hub.name] = obs.map      -- passed, nearer than it, or no way to it: straight on, however the road winds
+    end
+  end
   return walk(obs, hub, 25)
 end
+
+M.to_town = to_town   -- for dev/brain-checks/road_in.lua
 
 -- A far place (horde.lua, alliance.lua: hub.far) is out of reach beyond 8,000
 -- yd on foot, unless a flight path we know sets us down by it and one starts
