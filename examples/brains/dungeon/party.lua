@@ -5907,6 +5907,12 @@ local function clear(obs, foes, goal)
   outside_note(obs)
   if new_instance(obs) then return end
   if obs.tick % 4 == 0 then note_roamers(obs) end
+  if memory.fighting and obs.map == here.map and include("hold").keep(obs, foes, include("asleep").dry(healer_mana(obs)), say) then
+    memory.quiet, memory.waited = nil, obs.tick
+    if obs.moving then wb.stop() end
+    wb.stop_attack()
+    return
+  end
   if #foes > 0 then include("let_go").saw(foes) return lead_fight(obs, foes) end
   include("hold").hand_over(obs)
   -- Only the one we put to sleep is left: fought now (asleep.lua).
@@ -5954,7 +5960,7 @@ local function clear(obs, foes, goal)
       memory.settle = { at = at or field.back(obs, 22) or { x = obs.x, y = obs.y, z = obs.z }, since = obs.tick }
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
-    memory.charmed, memory.charmed_at = nil, nil
+    memory.charmed, memory.charmed_at, memory.charm_kept = nil, nil, nil
     memory.hung_back, memory.waking = nil, nil
     memory.call_marks, memory.call_still, memory.first_join, memory.caller_went, memory.caller_anchor = nil, nil, nil, nil, nil
     memory.sapped = nil
@@ -8146,6 +8152,13 @@ function follow(obs, foes, role)
     if memory.astray >= 60 then return through(obs, here.exit, here.stops[1], "out: alone in a copy") end
   else
     memory.astray = nil
+  end
+  -- Only the charmed one left, and the leader has not let it go: she holds it on, we leave it (hold.lua).
+  if orders.phase == "fight" and leader and not leader.dead and st.map == obs.map and include("hold").alone(foes, orders.charmed) then
+    if obs.class == 9 then class.pet_hold(obs, orders.charmed) end
+    if #foes > 0 then wb.stop_attack() foes = {} end
+    -- The heals of a fight are in member_fight, which this leaves out.
+    if role == "healer" and (mend.shape(obs) or mend.run(obs, leader.guid, true) or combat.support(obs)) then return end
   end
   memory.branch = "trail"
   if trail_guard(obs, foes, st, leader, orders) then return end

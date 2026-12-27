@@ -11,6 +11,8 @@ local NEAR = 40      -- yards: farther off it is none of ours
 local REACH = 40     -- ticks: ten seconds to get to it and wake it
 local DRY = 0.2      -- the healer's mana under which it is left asleep
 
+function M.dry(healer_mana) return healer_mana ~= nil and healer_mana < DRY end
+
 -- The unit to fight now, or nil. `aura(guid)`: is it asleep by one of us?
 function M.last(obs, aura, healer_mana, say)
   local w = memory.waking
@@ -25,7 +27,7 @@ function M.last(obs, aura, healer_mana, say)
     return nil
   end
   if not aura(guid) then return nil end
-  if healer_mana and healer_mana < DRY then return nil end
+  if M.dry(healer_mana) and not include("camp").aura(guid, "Seduction") then return nil end   -- that one is on us within 15 seconds (hold.lua)
   memory.waking = { guid = guid, at = obs.tick }
   memory.sleeper, memory.target, memory.changed = nil, guid, true
   say(obs, string.format("the last one is asleep: %s, %.0f yards off, fought now that it is alone", tostring(unit.name or unit.entry), unit.distance or 0))

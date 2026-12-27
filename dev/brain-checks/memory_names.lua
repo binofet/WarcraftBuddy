@@ -9,6 +9,7 @@ local SHARED = {
   changed = { "true, a tick, or a guid to mark; nil", "dungeon/asleep", "dungeon/hold", "dungeon/party" },
   charmed = { "guid; nil", "dungeon/hold", "dungeon/party" },
   charmed_at = { "tick; nil", "dungeon/hold", "dungeon/party" },
+  charm_kept = { "guid; nil", "dungeon/hold", "dungeon/party" },
   channel = { "tick, one class each", "classes/mage", "classes/warlock" },
   chore = { "table: name, tries, walk", "dungeon/lever", "dungeon/party" },
   conjures = { "count", "dungeon/camp", "water" },
