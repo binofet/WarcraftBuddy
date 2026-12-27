@@ -288,6 +288,40 @@ for _, c in ipairs(cast) do if c == "Challenging Shout" then shouted = true end 
 expect(shouted and has("sap failed: Challenging Shout, "), "two and more on the rogue beside the tank, Taunt cooling: Challenging Shout",
        table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
 
+-- 12'. None on the rogue in the tank's sight: no Taunt, to where one is seen, and the
+--      fight is there; one in sight: that one, not the nearest. (Vendan, Stratholme,
+--      2026-12-27 08:27:23: four of five Taunts refused for sight, the rogue dead.)
+do
+  prepull(24, false, true)
+  local at, seen = 0, function() return false end
+  local function step(tick)
+    local o = obs_of(tick, ME, 1, { in_combat = true, power = 0, x = at })
+    pack_of(o, true)
+    for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 4,
+                     x = -4, y = 0, z = 0, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 25, dead = false }
+    end
+    said, cast, moved = {}, {}, nil
+    memory.camp_at, memory.dg_taunt_at, NOW_TICK = {}, nil, tick
+    decide(o)
+    return o
+  end
+  wb.cooldown = function() return 0 end
+  wb.sight = function(g) return seen(g) end
+  local halts = 0
+  wb.stop = function() halts = halts + 1 end
+  step(50030)
+  local taunted = table.concat(cast, ","):find("Taunt", 1, true)
+  expect(not taunted and moved and moved.x and math.abs(moved.x - 20) < 1 and has("in our sight: to where we see them"), "none of them in sight: no Taunt, to the rogue",
+         table.concat(cast, ",") .. " moved " .. tostring(moved and moved.x) .. " | " .. table.concat(said, " | "))
+  at, halts = 6, 0
+  seen = function(g) return g == "F130000600000024" end
+  step(50034)
+  expect(has("sap failed: Taunt on Defias Inmate 4") and halts > 0 and memory.anchor.x == 6 and not (moved and moved.x == 20), "one in sight, not the nearest: that one, and we fight there",
+         table.concat(said, " | ") .. " anchor " .. tostring(memory.anchor and memory.anchor.x))
+  wb.sight = nil
+end
+
 -- 12a. "We fight here", and one has come while the others stand off: that one
 --      first, also when the kill order was another's; none here, and the tank
 --      goes to them as before. (The Library, 2026-12-26 13:00:01.)
