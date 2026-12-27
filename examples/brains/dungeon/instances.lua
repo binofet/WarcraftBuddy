@@ -350,6 +350,11 @@ M.instances.ulda = {
   -- and that is not so here: dga, 2026-12-26, he fell 12:24:22, two Warders
   -- never woke, but the one already up fought on and killed the tank 12:24:58.
   last_blow = { [2748] = true },
+  -- The Vault Warders' Trample, on all within ten yards of each, every eight
+  -- seconds: 154 hits in our recordings of both parties, 2026-12-26 19:31 to
+  -- 19:35, all within ten yards but one just beyond; more than half of what
+  -- the Warders dealt, and healer and casters stood in it. (aloof.lua)
+  keep_off = { [10120] = 10 },
   stops = {
     { boss = 6910, name = "Revelosh", x = -225.6, y = 161.2, z = -44.5 },
     { boss = 7206, name = "Ancient Stone Keeper", x = -38.4, y = 221.3, z = -48.4 },
