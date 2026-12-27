@@ -4270,6 +4270,17 @@ local function lead_inside(obs, foes)
     say(obs, string.format("next %s; gear: worst %s %.0f%%; %.0f%% lack a buff", stop.name, name, worst, buffs.lacking(obs) * 100))
   end
   r.done = nil                       -- a stop more than there was (a policy loaded anew)
+  -- While he who was spoken to makes his speech, nothing is pulled: all go to their places. What was
+  -- pulled last, alive yet and far off, called the pull off at every second look, nobody kept a place,
+  -- and Vaelastrasz's first breaths took all forty (27 Dec 02:18:14 to 02:20:04).
+  local c = memory.call
+  if memory.phase == "pull" and stop.talk and stop.stand and stop.wait and not stop.rooted and c and c.boss == stop.boss and c.chosen then
+    memory.pulling, memory.pull_from = nil, nil
+    if call_out(obs, stop) then return end
+    for _, u in ipairs(obs.units) do      -- risen: he is the one pulled, and the places stay as they are
+      if u.entry == stop.boss and not u.dead then memory.pulling, memory.pulled_boss, memory.since = u.guid, u.guid, obs.tick end
+    end
+  end
   if memory.phase == "pull" then
     local u = find(obs.units, memory.pulling)
     -- Not among the enemies shown, he is looked for in all that are in sight: Ossirian, 44 to 54

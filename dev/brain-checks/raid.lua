@@ -2246,6 +2246,21 @@ do
   expect(chose == 2 and memory.call and memory.call.chosen, "spoken to, and his silence taken for the answer", chose)
   expect(memory.stop == stops and memory.phase == "pull", "nobody goes on without him", tostring(memory.stop) .. " " .. tostring(memory.phase))
   expect(memory.anchor and memory.anchor.x == v.stand.x and memory.behind.x == v.wait.x, "the tank has his place, the raid its own")
+  -- What was pulled before him, alive yet and far off, calls nothing off while he speaks: every look a pull.
+  do
+    local pulls = 0
+    memory.pulling, memory.pull_from = "seether", { guid = "seether", x = v.x - 200, y = v.y, reach = 45 }
+    for tick = 241, 248 do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f %.0f 100 100 0 0 g%d 90", v.x, v.y, v.z, i)) end
+      local him, old = foe(9, nil, 999300, 13020), foe(4, nil, 90000, 12464)
+      him.guid, him.hostile, him.max_health, him.distance = "vael", false, 3331000, 3
+      old.guid, old.x, old.y, old.z, old.distance = "seether", v.x - 60, v.y, v.z, 60
+      decide(look(tick, 1, { map = 469, x = x, y = v.y, z = v.z, units = { him, old } }))
+      if memory.phase == "pull" and memory.behind and memory.behind.x == v.wait.x then pulls = pulls + 1 end
+    end
+    expect(pulls == 8, "one pulled before and alive does not call it off while he speaks", pulls)
+  end
   -- After a wipe he lies in wait as an enemy: an ordinary pull, to the same places.
   memory.call, memory.anchor, memory.behind, memory.phase = nil, nil, nil, "ready"
   for tick = 241, 300 do
