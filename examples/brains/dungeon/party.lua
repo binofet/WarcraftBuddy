@@ -8626,6 +8626,7 @@ local function buy(obs)
       -- Super and Major Mana, which none of ours brews: four kinds deep then, as in
       -- stock_up.lua, the best on offer first. (With two, no healer of 65 could order any.)
       ok, err = pcall(supply.want, obs, { mana = 9, keep = 3000, share = 0.25, full = true, fit = (obs.level or 0) >= 55 and 4 or 2 })
+      if ok then ok, err = pcall(include("potion_wish").step, obs, supply, 9, math.floor(math.min((obs.money or 0) * 0.25, (obs.money or 0) - 3000))) end
     end
     if not ok and not memory.want_err then memory.want_err = true say(obs, "supply: want failed: " .. tostring(err)) end
   end
