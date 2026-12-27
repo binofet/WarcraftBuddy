@@ -4089,7 +4089,7 @@ local function unbuffed(obs, what)
   memory.unbuffed_since = memory.unbuffed_since and obs.tick >= memory.unbuffed_since and memory.unbuffed_since or obs.tick
   if obs.tick - memory.unbuffed_since > 480 then
     for key, o in pairs(memory.out_of or {}) do
-      if o.last and obs.tick >= o.last and obs.tick - o.last < 1200 then
+      if o.last and obs.tick >= o.last and obs.tick - o.last < 1200 and not string.find(key, "Flash Powder", 1, true) then      -- no buff needs that
         if memory.unbuffed_gone ~= memory.unbuffed_since then
           memory.unbuffed_gone = memory.unbuffed_since
           say(obs, string.format("going on without: %s; two minutes, and %s has none", buffs.missing(obs), (string.gsub(key, ":", " of "))))
