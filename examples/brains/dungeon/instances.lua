@@ -679,7 +679,9 @@ M.instances.strat_ud = {
 -- struck; his two Hellfire Sentries stand on the platform (-1373 1724 and
 -- -1383 1712), and when both are dead Vazruden gets down and Nazan, his
 -- drake, comes after. The stop is where the Sentries stand; they are foes
--- like any others. The chest that holds their loot is 60 yards on.
+-- like any others. What Nazan leaves lies in a chest 75 yards on, his body
+-- opens for nobody (ourdan-ramps-pk1, 2026-12-27 08:03:06 to 08:05:37: four
+-- down, nobody dead, out past the chest; the loot of the last one not taken).
 -- Not yet run by one of ours.
 M.instances.ramps = {
   levels = { 59, 64 },
@@ -692,6 +694,7 @@ M.instances.ramps = {
     { boss = 17308, name = "Omor the Unscarred", x = -1122.3, y = 1718.4, z = 89.4 },
     { boss = 17537, name = "Vazruden", x = -1378.0, y = 1718.1, z = 82.9 },
     { boss = 17536, name = "Nazan", x = -1378.0, y = 1718.1, z = 82.9 },
+    { name = "the Reinforced Fel Iron Chest", chest = 185168, x = -1427.0, y = 1770.0, z = 82.1 },
   },
 }
 
