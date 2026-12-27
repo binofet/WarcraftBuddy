@@ -286,7 +286,9 @@ wb.approach = function(guid, yards)
                          seen and seen.distance and string.format("%.0f", seen.distance) or "?", memory.branch or "?"))
   end
   if guid ~= memory.leader_guid and aside(guid, seen) then return false end
-  return wb.raw_approach(guid, yards)
+  local ok, why = wb.raw_approach(guid, yards)
+  if not ok and include("no_step").walk(seen, yards, why, wb.raw_move_to) then return true end   -- refused, and yet a whole way there
+  return ok, why
 end
 
 -- Walks to a place. A refusal is reported, at most every ten seconds; the
