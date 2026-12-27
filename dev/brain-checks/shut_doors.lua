@@ -30,7 +30,7 @@ local function look(key, tick, t)
   for k, v in pairs(t) do o[k] = v end
   for _, d in ipairs(doors) do d.distance = math.sqrt((d.x - o.x) ^ 2 + (d.y - o.y) ^ 2) end
   memory.now, memory.last_tick, memory.seen_objects, memory.seen_units = o.time, tick, doors, o.units
-  include("shut_doors").look(o, include("instances").instances[key])
+  include("shut_doors").look(o, include("instances").instances[key], not t.follows)
   return o
 end
 
@@ -127,8 +127,39 @@ expect(ok == false and #used == 0, "a locked door and no key: no way, no click",
 look("smcath", 301, { x = x, y = y, z = l[8] + 1, items = { { entry = 7146, count = 1 } } })
 ok = wb.move_to(tx, ty, l[8] + 1)
 expect(ok and #used == 1, "the key in our bags: opened", tostring(ok) .. " " .. #used)
--- The way not known yet: walked, the look before the leaf still stops us.
+-- The way not known yet: walked from farther off, the look before the leaf stops us
+-- there; within two ticks' run of the leaf not begun (Degdan's five, Shadowfang
+-- Keep, 2026-12-27 12:57:31 to 13:04:43: all five through the Courtyard Door).
 points = nil
+local n = #raw
 look("smcath", 302, { x = x, y = y, z = l[8] + 1 })
-expect(wb.move_to(tx, ty, l[8] + 1) and raw[#raw][1] == "to", "a way still being planned: begun")
+ok, why = wb.move_to(tx, ty, l[8] + 1)
+expect(ok == false and string.find(why or "", "planning", 1, true) and #raw == n, "two yards before a shut leaf, the way still being planned: not begun", tostring(ok) .. " " .. tostring(why))
+x, y = off(15)
+look("smcath", 303, { x = x, y = y, z = l[8] + 1 })
+expect(wb.move_to(tx, ty, l[8] + 1) and raw[#raw][1] == "to", "fifteen yards before it: begun")
+
+-- 5. A lever by the door on our side: the leader pulls it (the same five,
+-- 14:12:02 to 14:18: the run over, the Courtyard Door shut before them).
+fresh("sfk")
+yard.ready = true
+lever = { guid = "F110018DB4000001", entry = 101812, name = "Lever", type = 1, ready = true, x = -236.3, y = 2164, z = 91.2 }
+doors = { yard, lever }
+local inside = { x = -240, y = 2161, z = 90.6 }
+points = { { -240, 2161, 90.6 }, { -242, 2150, 90.6 }, { -231, 2105, 79.8 } }
+local way_out = points
+wb.path = function(px, py) if px == lever.x then return { length = 5, partial = false, points = { { -240, 2161, 90.6 }, { lever.x, lever.y, 90.6 } } } end return { length = 60, partial = false, points = way_out } end
+look("sfk", 400, { x = -240, y = 2161, z = 90.6, follows = true })
+ok = wb.move_to(-231, 2105, 79.8)
+expect(ok == false and #used == 0 and #raw == 0, "one who follows: waits at the door, hands off the lever", tostring(ok) .. " " .. #raw)
+look("sfk", 401, inside)
+ok = wb.move_to(-231, 2105, 79.8)
+expect(ok and #raw == 1 and raw[1][2] == lever.guid and #used == 0, "the leader: to the lever", tostring(ok) .. " " .. #raw)
+for t = 402, 408 do look("sfk", t, { x = -237, y = 2163, z = 90.6 }) ok = wb.move_to(-231, 2105, 79.8) end
+expect(ok and #used == 1 and used[1] == lever.guid and has("pulling the Lever by Courtyard Door"), "at it: pulled, once", #used)
+for t = 409, 440 do look("sfk", t, { x = -237, y = 2163, z = 90.6 }) ok = wb.move_to(-231, 2105, 79.8) end
+expect(ok == false and #used == 3, "three pulls and still shut: no way", tostring(ok) .. " " .. #used)
+yard.ready = false
+look("sfk", 441, inside)
+expect(wb.move_to(-231, 2105, 79.8) and raw[#raw][1] == "to", "open: out")
 if bad > 0 then error(bad .. " wrong") end

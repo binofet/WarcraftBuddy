@@ -5511,7 +5511,16 @@ local function talk(obs, stop)
   end
   if t.chosen then
     if obs.tick - t.chosen < 360 then
-      if obs.tick - t.chosen == 120 then say(obs, "waiting on " .. stop.name .. ": the door is still shut") end
+      if obs.tick - t.chosen == 120 then
+        say(obs, "waiting on " .. stop.name .. ": the door is still shut")
+        -- They sit where they sat: the word never reached them. Once more. (Degdan's
+        -- five, 2026-12-27 12:55:00: Ashcrombe was asked and stayed in his cell.)
+        if npc and not npc.moving and not t.again and type(npc.x) == "number" and field.gap(npc, stop) < 2 then
+          t.again, t.chosen, t.at = true, nil, nil
+          t.tries, t.walk = 0, 0
+          say(obs, (npc.name or tostring(stop.talk)) .. " has not stirred: asked once more")
+        end
+      end
       return true
     end
     say(obs, string.format("cannot do %s: chosen, but the door stayed shut for 90 s", stop.name))
@@ -9815,7 +9824,7 @@ function decide(obs)
   if party and here then field.crowded(obs, say, camp.boss or nil) end   -- the list of units full: whoever fights ours farther off is put in
   -- What the approach wrapper looks the target up in (the leader too).
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
-  if include("shut_doors").look(obs, here) then memory.going = nil end
+  if include("shut_doors").look(obs, here, leading) then memory.going = nil end
   include("mines").note(obs, here)
   include("whole").watch(obs)
   -- In no group: an invitation that came while no policy ran (a restart, a
