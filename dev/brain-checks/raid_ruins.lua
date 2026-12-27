@@ -51,6 +51,7 @@ expect(not ruins.run(look(4, 0, { class = 8 }), { fiend }, him(20, { power = 700
 expect(ruins.run(look(4, 0, { class = 8 }), { fiend }, him(20, { power = 900, max_power = 1000 }), { ruins = "mana" }, how("damage")) and went, "only at the very end out of it")
 memory.erupt, went = nil, nil
 expect(not ruins.run(look(5, 0), {}, him(20, { power = 700, max_power = 1000 }), { ruins = "mana" }, how("tank", true)) and not went, "his tank stays")
+expect(ruins.run(look(6, 0), {}, him(20, { power = 700, max_power = 1000 }), { ruins = "mana" }, how("tank")) and went, "a tank who holds nobody steps out of it", went and went.x)
 expect(ruins.run(look(6, -30), {}, him(20, { power = 900, max_power = 1000 }), { ruins = "mana" }, how("damage")) and not went, "far enough: waits there")
 expect(not ruins.run(look(7, -30), {}, him(20, { power = 50, max_power = 1000 }), { ruins = "mana" }, how("damage")) and memory.erupt == nil, "it has burst: back to the fight")
 

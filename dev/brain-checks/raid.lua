@@ -155,9 +155,30 @@ do
   hound.x = from.x + 80
   inside(114, { hound }, { x = from.x + 50 })
   expect(memory.phase ~= "pull" and memory.skip and memory.skip[hound.guid], "fifty are not: it is let go", memory.phase)
+  expect(memory.walked_off == hound.guid and memory.skip[hound.guid] <= 114 + 240, "and pulled again when it comes by, not left for ten minutes", memory.skip[hound.guid])
+  memory.walked_off = nil
   memory.skip, memory.phase = nil, "ready"
   memory.pulling, memory.anchor = nil, nil
   for tick = 109, 110 do inside(tick, {}) end
+end
+
+-- Off open ground to wait: not away from one who lives and is more than forty yards off.
+do
+  memory.phase, memory.begun, memory.on_hold, memory.stop, memory.anchor = "ready", true, nil, 1, nil
+  local place, far = { x = 1200, y = -900, z = -180 }, members[2].name
+  local function retire(tick, x)
+    memory.now, memory.retiring, memory.gone, memory.going, memory.wait_at, did = tick / 4, place, nil, nil, nil, {}
+    for i, m in ipairs(members) do hear(m.name, 409, m.name == far and x or 1000, -900, -180, m.name == "malmir" and "100 20 0 0" or nil) end
+    local o = look(tick, 1)
+    o.units = {}
+    decide(o)
+    return done("move")
+  end
+  local went = retire(109, 924)
+  expect(not went and memory.retiring, "one seventy-six yards behind: the leader does not go off without it", tostring(went))
+  went = retire(110, 980)
+  expect(went, "with all near it goes", tostring(went))
+  memory.retiring, memory.phase = nil, "ready"
 end
 
 -- The leader falls: it still names what to hit, and says when it is over.
@@ -4158,6 +4179,11 @@ do
   local o = look(100 + (turn + 55) * 4, 3, { x = 1070, y = -900, z = -180, units = all })
   did = {}
   expect(blood.run(o, { him }, him, b, 100, how) and #did > 0 and did[#did].what ~= "move", "one in reach is shot at", #did)
+  -- One seen from afar on the way there does not turn us aside; from the place itself we go after it.
+  son.distance, son.x, memory.fetch.shot, memory.fetch.there = 40, 1110, nil, nil
+  expect(at(turn + 55, 1070, -900, { him }, { units = all }) and went and went.x == 1080, "one far off on the way: to the place first", went and went.x)
+  expect(at(turn + 56, 1078, -900, { him }, { units = all }) and went == son, "at the place, after the one that walked off", went and went.x)
+  son.distance, son.x, memory.fetch.there = 25, 1092, nil
   -- Not one on the floor below, nor one with others beside it.
   local z = son.z
   son.z, did = -200, {}

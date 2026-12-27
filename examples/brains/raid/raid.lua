@@ -3990,6 +3990,9 @@ local function reagents_out(name, item)
   end
   o.last = now
 end
+buffs.few = function(item, n)
+  if me == data.leader then wb.log(string.format("REAGENTS LOW %s %s %d", me, item, n)) else wb.tell(data.leader, string.format("rl %s %d", item, n)) end
+end
 buffs.out = function(item)
   if me == data.leader then reagents_out(me, item) else wb.tell(data.leader, "rr " .. item) end
 end
@@ -4293,7 +4296,9 @@ local function lead_inside(obs, foes)
         memory.skip = memory.skip or {} memory.skip[u.guid] = obs.tick + 240
         -- Not fetched in half a minute and no boss: those beside it stand just as
         -- far out of reach (five bats in the air, each tried in turn, 24 Dec 09:03).
-        if not at and not u.dead and #foes == 0 then
+        -- Walked off on its beat it is not out of reach: it comes by again, and is waited for (below).
+        if afar then memory.walked_off = u.guid end
+        if not at and not u.dead and #foes == 0 and not afar then
           local n = 0
           for _, v in ipairs(obs.units) do
             if v.hostile and not v.dead and not is_boss(v.entry) and v.x and u.x and (v.x - u.x) ^ 2 + (v.y - u.y) ^ 2 < 15 ^ 2 then memory.skip[v.guid], n = obs.tick + 2400, n + 1 end
@@ -4511,7 +4516,21 @@ local function lead_inside(obs, foes)
   -- On the way off open ground to wait: all the way, and up again only when nothing is waited
   -- for there. Turning at every flicker of somebody's mana, the leader stood on the ramp (22:41).
   if memory.retiring and not march and not pack then
-    if not near(obs, memory.retiring, 8) then set_phase(obs, "ready") return go(obs, memory.retiring) end
+    -- With all of us: no farther from anyone alive than the forty yards within which they follow. The
+    -- leader went down by himself while healers drank, a Guardian came upon one of them 76 yards
+    -- behind him, a third joined, and all twenty died (27 Dec 00:48).
+    local left = false
+    for _, h in ipairs(present(obs, obs.map)) do
+      if not h.dead and not h.ghost and h.x and (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 > 40 ^ 2 then left = true end
+    end
+    if left and not near(obs, memory.retiring, 8) then
+      if not why then memory.retiring = nil
+      else
+        if memory.phase ~= "ready" then set_phase(obs, "ready") end
+        if obs.moving then stand(obs) end
+        return camp.consume(obs, true) or combat.upkeep(obs)
+      end
+    elseif not near(obs, memory.retiring, 8) then set_phase(obs, "ready") return go(obs, memory.retiring) end
     if not why then memory.retiring = nil end
   elseif memory.retiring then memory.retiring = nil end
   if why then
@@ -4695,6 +4714,11 @@ local function lead_inside(obs, foes)
       memory.clearing = c
       say(obs, string.format("%d yards short of %s: what walks about comes first", stop.clear, stop.name))
     end
+    -- One that walked off from a pull is about still: the quiet begins when it may be pulled again.
+    -- A Flesh Hunter let go so was left alone for ten minutes; it came into the fight with Moam at 97
+    -- seconds, all twenty alive and he at 27%, and all were lost (27 Dec 00:23:30, 00:26:18).
+    local stray = memory.walked_off and memory.skip and memory.skip[memory.walked_off]
+    if stray and stray > obs.tick then c.quiet = obs.tick end
     if with_him then c.quiet, c.at = obs.tick, obs.tick
     elseif pack then
       c.quiet, c.at = obs.tick, obs.tick        -- pulled below, to where we stand
@@ -6321,6 +6345,7 @@ function on_message(peer, text)
   elseif w[1] == "rq" and peer == data.leader then include("raid/stone").heard(w, memory.now_tick or 0)
   elseif w[1] == "rb" and peer == data.leader then
     memory.burn_until = (memory.now_tick or 0) + (tonumber(w[2]) or 0) * 4
+  elseif w[1] == "rl" and leading then wb.log(string.format("REAGENTS LOW %s %s %s", string.lower(peer), tostring(w[2]), tostring(w[3])))
   elseif w[1] == "rr" and leading then
     reagents_out(peer, table.concat(w, " ", 2))
   elseif (w[1] == "rn" or w[1] == "rd") and leading and memory.call then

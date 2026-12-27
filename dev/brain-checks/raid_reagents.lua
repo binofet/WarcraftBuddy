@@ -63,5 +63,23 @@ do
   expect(low(1, 1600, 0) == "enough", "bullets are", low(1, 1600, 0))
   expect(low(2, 800, 399) == "arrows 399", "nor bullets to a bow", low(2, 800, 399))
   expect(low(2, 0, 400) == "enough", "four hundred will do", low(2, 0, 400))
+  -- Asked for aloud while there are some, once, and again only after there were enough.
+  local few, was = {}, buffs.few
+  buffs.few = function(name, n) few[#few + 1] = name .. " " .. n end
+  local tick = 100000
+  local function count(n)
+    local o = look(1, 3)
+    tick = tick + 300
+    o.level, o.tick = 60, tick
+    bags = { { entry = 1, worn = true, slot = 17 }, { entry = 11, count = n } }
+    o.items = bags
+    buffs.run(o)
+  end
+  memory = {}
+  count(900) expect(#few == 0, "with nine hundred nobody asks", few[1])
+  count(392) expect(#few == 1 and few[1] == "bullets 392", "below four hundred it is said aloud", few[1])
+  count(300) expect(#few == 1, "and not again and again", #few)
+  count(3000) count(390) expect(#few == 2, "after a new supply, once more", #few)
+  buffs.few = was
 end
 assert(not bad, "raid_reagents failed")

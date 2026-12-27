@@ -123,10 +123,14 @@ local function warn(obs)
   local at = memory.reagents_told
   if at and obs.tick >= at and obs.tick - at < 240 then return end
   local name, n = M.low(obs)
-  if not name then return end
+  if not name then memory.few_told = nil return end
   memory.reagents_told = obs.tick
   wb.log(string.format("REAGENTS restock: %s %d", name, n))
   if n == 0 and M.out then M.out(name) end      -- none at all: whoever leads says it aloud
+  -- A hunter's are asked for aloud while there are some: two shot from 701 and 396 to nothing between
+  -- 23:19 and 00:01 (26 Dec), and only the nothing was said aloud. The most one try took that night:
+  -- 153 in 128 s (Mar'li), so AMMO is two tries and a half. Once, until there are more again.
+  if obs.class == 3 and n > 0 and M.few and not memory.few_told then memory.few_told = true M.few(name, n) end
 end
 
 local function drink(obs, entry, wait)
