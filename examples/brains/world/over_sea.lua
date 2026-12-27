@@ -16,7 +16,9 @@ local M = {}
 local quest = include("quest")
 local travel = include("travel")
 
-M.sides = M.sides or { horde = true, alliance = true }
+-- Off since 27 Dec: of 122 quests carried over in the first two hours 109 were given up on the spot (the way refused by
+-- its ground, or the taker left after two seconds), and some made their home over there. On again when both are mended.
+M.sides = M.sides or {}
 local HOUR = 14400
 -- Yards of the straight line a second, fights, rests and bends in it: the middle one of 1,128 journeys of newcomers to
 -- quest places over 1,000 yd off that arrived and flew nowhere (26 Dec; quartiles 3.35 and 6.64).

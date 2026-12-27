@@ -23,10 +23,13 @@ local function obs(t, over)
 end
 local function held(...) local l = {} for i, id in ipairs({ ... }) do l[i] = { id = id, complete = true, objectives = {} } end return l end
 -- an hour behind us with so much experience
+local off
 local function start(xp)
   inc, said, high = {}, {}, nil
   memory = { stats = { deaths = 0, idle = 0, stuck = 0 }, life = {} }
   quest, ride, sea = include("quest"), include("ride"), include("over_sea")
+  off = next(sea.sides) == nil
+  sea.sides = { horde = true, alliance = true }      -- switched off as shipped; the rule itself is checked here
   ride.side, ride.allow = "horde", true
   quest.talk(obs(1))
   for i = 0, 61 do sea.note(obs(1000 + i * 240), 5000 + xp * i / 60) end
@@ -107,4 +110,5 @@ for _, shape in ipairs({ 5, { hour = 5, list = 5 }, { hour = { 1 }, list = { 5 }
   memory.over_sea = shape
   expect(pcall(function() sea.note(obs(t + 100), 5) sea.step(obs(t + 100, over), walk) sea.choose(obs(t + 100, over), side) end), "another shape in the memory: no error")
 end
+expect(off, "as shipped: nobody sets out")
 if bad > 0 then error(bad .. " wrong") end
