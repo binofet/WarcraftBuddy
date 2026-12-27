@@ -1426,6 +1426,7 @@ local function plan(obs, a, place)
     local fare = type(a.fares) == "table" and a.fares[tostring(from) .. ">" .. tostring(to)]
     p.saved = left - from_d - to_d
     if type(fare) ~= "number" or (fare <= p.saved * FLY_COPPER and fare * FLY_PURSE <= (obs.money or 0)) then
+      p.land = { x = t.x, y = t.y }
       p.from, p.to, p.node = from, to, { map = f.map, x = f.x, y = f.y, z = f.z, name = f.name }
       return p
     end
@@ -1459,13 +1460,13 @@ local function by_air(obs, place)
   local a = air(state())
   if rests(obs, a.grounded) then return false end
   local p = plan(obs, a, place)
-  return p.from ~= nil and p.to ~= nil and (type(p.node) == "table" or a.known[p.from] ~= nil)
+  return p.from ~= nil and p.to ~= nil and (type(p.node) == "table" or a.known[p.from] ~= nil), p.land
 end
 
 -- Would travel.to bring us there otherwise than over the ground between: by a
 -- flight worth it from where we stand, or by the Deeprun tunnel (below), to a
 -- place that is itself not over us. The way on foot then says nothing of it.
-M.by_air = by_air        -- the flight alone
+M.by_air = by_air        -- the flight alone; second, where it sets down
 function M.flies(obs, place)
   if by_air(obs, place) then return true end
   return M.by_tunnel(obs, place) ~= nil and not M.hot(obs, obs.map, place.x, place.y)

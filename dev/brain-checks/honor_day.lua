@@ -31,7 +31,8 @@ expect(may(nil, { party = { {} } }), false, "in a group: not")
 expect(may(nil, { auras = { { spell = 15007 } } }), false, "sick from rising: not")
 -- Near: the inn nearest to the seller is the one nearest to us, or a flight goes there.
 local travel, flies = include("travel"), false
-travel.by_air = function() return flies end
+local land = { x = -917, y = -3496 }      -- Hammerfall's flight master
+travel.by_air = function() return flies, land end
 local HAMMERFALL, TARREN, UNDERCITY = { entry = 1, x = -916, y = -3524 }, { entry = 2, x = -5, y = -942 }, { entry = 3, x = 1639, y = 223 }
 local inns = { HAMMERFALL, TARREN, UNDERCITY }
 wb.services = function() return inns end
@@ -40,6 +41,8 @@ inns = { UNDERCITY, TARREN, HAMMERFALL }
 expect(life.honor.near({}, seller), false, "at the Undercity: not")
 flies = true
 expect(life.honor.near({}, seller), true, "a flight we can pay leads there: near")
+land = { x = -2, y = -860 }
+expect(life.honor.near({}, seller), false, "a flight only as far as Tarren Mill: not")
 flies, inns = false, {}
 expect(life.honor.near({}, seller), false, "no inn known: not")
 -- Stormwind's seller from north of the tunnel: only where its door at Ironforge is near, or flown to.
@@ -49,7 +52,7 @@ travel.tunnels, travel.hot = true, function() return false end
 local function at(inn, ...) inns = { inn, ... } return life.honor.near({ map = 0, x = inn.x, y = inn.y, tick = 0 }, counter) end
 expect(at(IRONFORGE, REFUGE, STORMWIND), true, "at Ironforge: through the tunnel to Stormwind")
 expect(at(REFUGE, IRONFORGE, STORMWIND), false, "in Arathi: not on foot to the tunnel")
-travel.by_air = function(_, to) return to.x > -5000 end
+travel.by_air = function(_, to) return to.x > -5000, { x = -4821, y = -1155 } end
 expect(at(REFUGE, IRONFORGE, STORMWIND), true, "a flight to Ironforge: then through the tunnel")
 travel.by_air, travel.hot = function() return false end, function() return true end
 expect(at(IRONFORGE, REFUGE, STORMWIND), false, "ground that kills us beyond: not")

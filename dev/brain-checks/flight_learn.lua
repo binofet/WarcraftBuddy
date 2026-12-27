@@ -52,6 +52,8 @@ local TAKER = { map = 0, x = 5100, y = 200, z = 0 }
 
 setup(-1000, { [6] = true })
 expect(travel.flies(o(3), TAKER) == true, "a dwarf 1,000 yd from a master it never met, bound for Ironforge: a flight")
+local up, land = travel.by_air(o(3), TAKER)
+expect(up and type(land) == "table" and math.sqrt((land.x - TAKER.x) ^ 2 + (land.y - TAKER.y) ^ 2) < travel.distance(o(3), TAKER) / 2, "and it says where it sets down, by the goal", land and land.x)
 expect(go(3, TAKER, 1500) == "there" and asks == 1 and #flights == 1 and flights[1] == 6, "walks to him, asks once, flies, and there", asks .. " asked, " .. #flights .. " flown, at " .. me.x)
 
 setup(-1000, { [2] = true })
