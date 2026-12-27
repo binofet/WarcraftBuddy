@@ -107,6 +107,7 @@ lineage.every = 10                      -- minutes between writes of a life's re
 function decide(obs)
   include("fishing").guard(obs)         -- a pole in hand is no weapon: away with it in a fight or when the fishing is over
   lineage.step(obs)                     -- The life's record (Tirion): counts only, changes nothing.
+  include("unreleased").step(obs)       -- Held dead by the server while our client says alive: a release asked for (Tirion). It takes no tick.
   memory.shown = obs                      -- for the "errands" input
   if not memory.resting and chance.on() then company.sign(obs) chance.tick(obs) return end      -- the whole tick is the dungeon party's
   -- Emotes (Jaina's emotes.lua, #669; the owner asked for them): once a tick, before

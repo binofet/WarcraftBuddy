@@ -336,4 +336,40 @@ do
   expect(life.healer_safe({ map = 0, level = 27, race = 2 }, { x = 400, y = 0 }) == false and
          life.healer_safe({ map = 0, level = 27, race = 2 }, { x = 200, y = 0 }) == true, "a healer in an enemy town is no haven")
 end
+-- Killed inside a dungeon: the body is not to be had from outside, its point lies over the door (Ransyn, 26 Dec: five hours).
+do
+  local life = setup()
+  local H = { { x = 200, y = 0, z = 0 }, { x = 900, y = 0, z = 0 } }
+  local asked, to, wall = {}, nil, {}
+  wb.spawns = function(entry, n) assert(entry == 6491) local t = {} for i = 1, math.min(n, #H) do t[i] = H[i] end return t end
+  wb.spirit_healer = function(g) asked[#asked + 1] = g end
+  wb.move_to = function(x) to = x if wall[x] then return false, "no path" end return true, 1 end
+  wb.path = function(x, y, z) if wall[x] then return nil, "no path" end return { length = 100, points = { { x, y, z } } } end
+  local function ghost(t, units)
+    local o = body(units or {}) o.guid, o.tick, o.map, o.race, o.max_health, o.health = "0x0000000000000a01", t, 1, 5, 1000, 1
+    return o
+  end
+  memory.stats.stuck = 0
+  local dead = body({}) dead.ghost, dead.map, dead.tick, dead.race = false, 47, 480, 5
+  life.recover(dead)
+  life.recover(ghost(500, { { guid = "h", spirit_healer = true, distance = 3, x = 4, y = 0 } }))
+  expect(asked[1] == "h" and not reclaimed, "a healer beside us: asked at once, not up the hill to the body", #asked)
+  local function out(from, units) for t = from, from + 30 do life.recover(ghost(t, units)) end end
+  to = nil out(501) out(532)
+  expect(to == 200 and not reclaimed, "none in view: to the nearest", to)
+  wb.cooldown = function() return 100 end
+  wall[200], memory.travel = true, nil for t = 1000, 1120, 31 do if to ~= 900 then out(t) end end
+  expect(to == 900 and has("no way to the spirit healer at 200 0") and not reclaimed, "no way to it: to the next", to)
+  -- After a restart nobody knows where we died: the missing answer tells it.
+  memory.life, memory.travel, reclaimed = { ghost_at = 100, no_healer = true }, nil, false wall = {} to = nil
+  local o = ghost(3000) o.errands = { { kind = "reclaim", stage = "unknown", age = 6 } }
+  life.recover(o)
+  expect(has("no answer") and not reclaimed and not memory.life.no_healer, "asked for the body and no answer: not again")
+  life.recover(ghost(3001))
+  expect(to == 200 and not reclaimed, "to a healer instead", to)
+  -- One from before this death says nothing.
+  memory.life = { ghost_at = 2990, no_healer = true }
+  life.recover(o)
+  expect(reclaimed, "an answer missing from before this death: up by the body as ever")
+end
 if bad > 0 then error(bad .. " wrong") end

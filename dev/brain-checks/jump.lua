@@ -45,6 +45,7 @@ expect(jump.to(o, DENDRITE) == "going" and #casts == 1, "cast, and not yet carri
 o.tick, o.x, o.y, o.z = 1044, 7992, -2680, 512
 expect(jump.to(o, DENDRITE) == nil and said[#said]:find("there", 1, true), "there: on by foot")
 expect(jump.serves(o, DENDRITE) == nil, "30 yd from the goal: walked, not cast again")
+memory.jump.no_ride = o.tick + 9            -- (the druids' ride out: moonglade_ride.lua)
 expect(jump.back(o, { map = 1, x = 3000, y = -1000, z = 0 }) == true and used[1] == "0x1", "no way on: home by the hearthstone")
 expect(jump.back(o, DENDRITE) == false and #used == 1, "once")
 -- Only where it saves time, by the game's own figures: ten seconds' cast, a mount's one and a half and 60% more speed.
@@ -108,6 +109,7 @@ o.tick, o.x, o.y, o.z = 1043, 7992, -2680, 512
 jump.to(o, { map = 1, x = 7950, y = -2600, z = 490 })            -- it is an errand that asks at that moment
 expect(memory.jump.landed ~= nil, "and carried: the landing is known")
 expect(jump.back(o, { map = 1, x = 7975, y = -2690, z = 490 }) == false and #used == 0, "a trader close by with no way to him: no reason to leave")
+memory.jump.no_ride = o.tick + 9
 expect(jump.back(o, DENDRITE) == true and #used == 1, "no way to the one it was cast for: home")
 -- Refused, or struck while casting: left for ten minutes.
 jump = start() jump.to(o, DENDRITE) o.casting_spell = nil o.tick = 1010

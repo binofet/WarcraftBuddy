@@ -145,7 +145,7 @@ local function recover(obs)
       -- camp, so the healer, at any level (Tirion's residents: a third of all
       -- deaths were such repeats).
       s.again3 = near >= 1
-      s.died_at = obs.tick
+      s.died_at, s.died_map, s.unanswered, s.passed = obs.tick, obs.map, nil, nil
       -- Within five minutes and 150 yards of where the healer set us down,
       -- the second time in half an hour: that graveyard is no place to rise.
       local up = s.healer_up
@@ -210,13 +210,19 @@ local function recover(obs)
   if s.far == nil and corpse then s.far = corpse.distance > 400 end
   -- Dead again soon after: whatever did it stands by the body. Up to level 20 the
   -- healer's sickness lasts minutes, cheaper than a third death there.
-  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or s.again3 or s.crowded or
+  -- A body inside a dungeon is not to be had from outside: the server names a point over its door, and a "take it back"
+  -- there is never answered. 89 newcomers' deaths in dungeons to 26 Dec: up the hill to that point, six or seven
+  -- minutes a ghost, then back to the healer they had begun beside; Ransyn found no way back and asked for five
+  -- hours. So the healer at once; and if the way to one is no way, the next nearest, each once.
+  -- (After a restart only the missing answer tells it.)
+  local elsewhere = s.unanswered or type(s.died_map) == "number" and s.died_map ~= obs.map
+  local long = elsewhere or obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or s.again3 or s.crowded or
                (obs.level <= 10 and (s.far or (memory.errands and memory.errands.broken)))
   s.seeking = long and (s.seeking or obs.tick) or nil
   -- Six minutes after the healer without reaching it: four to the body, then
   -- the healer again. (A minute was too short for a healer 755 yards off:
   -- Dunhil turned back 268 short each time, a ghost for over an hour.)
-  local lost = s.seeking and (obs.tick - s.seeking) % 2400 > 1440 and corpse and corpse.same_map
+  local lost = not elsewhere and s.seeking and (obs.tick - s.seeking) % 2400 > 1440 and corpse and corpse.same_map
   -- Whichever healer a ghost takes, the server sets it down at the graveyard
   -- nearest its BODY (SendSpiritResurrect). The walk to one far from where we
   -- keep dying brought nobody away: chosen 6,501 times, put back 2,195 times
@@ -225,7 +231,7 @@ local function recover(obs)
   -- grizzlies of 56 in the Western Plaguelands, 24 deaths from noon to 12:43):
   -- up by the body instead, on its far side, for half an hour.
   local hb = s.healer_bad
-  if type(hb) == "table" and corpse and corpse.same_map and hb.map == obs.map and obs.tick >= hb.at and obs.tick - hb.at < 7200 and
+  if type(hb) == "table" and not elsewhere and corpse and corpse.same_map and hb.map == obs.map and obs.tick >= hb.at and obs.tick - hb.at < 7200 and
      math.sqrt((corpse.x - hb.x) ^ 2 + (corpse.y - hb.y) ^ 2) < 300 and not s.no_healer then
     s.no_healer = true
     wb.log("the graveyard here is what kills us: up by the body")
@@ -245,9 +251,20 @@ local function recover(obs)
     end
     -- None in view: it takes a moment to appear; else go to where one stands.
     if obs.tick - s.ghost_at < 20 then return end
-    local spot = wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
+    local passed, n = elsewhere and type(s.passed) == "table" and s.passed or {}, 1
+    for _ in pairs(passed) do n = n + 1 end
+    local spot
+    for _, h in ipairs(wb.spawns and wb.spawns(SPIRIT_HEALER, n) or {}) do
+      if not passed[string.format("%.0f %.0f", h.x, h.y)] then spot = h break end
+    end
     if spot and (s.healer_tries or 0) < 8 and not s.no_healer then
       if walk(obs, { map = obs.map, x = spot.x, y = spot.y, z = spot.z }, 4) == "going" then return end
+      if elsewhere then
+        passed[string.format("%.0f %.0f", spot.x, spot.y)] = true
+        s.passed = passed
+        wb.log(string.format("no way to the spirit healer at %.0f %.0f: the next one", spot.x, spot.y))
+        return
+      end
       s.no_healer = true
     end
   end
@@ -431,6 +448,13 @@ local function recover(obs)
     return
   end
   if obs.moving then wb.stop() end
+  for _, e in ipairs(obs.errands) do
+    if e.kind == "reclaim" and e.stage == "unknown" and (e.age or 0) < (obs.tick - math.max(s.ghost_at, s.unanswered or 0)) / 4 then
+      s.unanswered, s.passed, s.no_healer, s.healer_tries = obs.tick, nil, nil, nil
+      wb.log("asked for our body and no answer: it does not lie here: to a spirit healer")
+      return
+    end
+  end
   wb.reclaim()
 end
 
@@ -2481,7 +2505,7 @@ local function live(obs, side)
   end
   -- Killed by creatures: up from here and off their ground before we rest (M.off_camp).
   if s.died then s.camp_rose = M.camp_rise(obs, s) end
-  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil s.fallen_asked = nil end
+  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil s.fallen_asked, s.died_map, s.unanswered, s.passed = nil, nil, nil, nil end
   s.crowded, s.ground_said, s.body_said, s.unseen_said = nil, nil, nil, nil
   if s.by_players then
     local at = type(s.foe_at) == "table" and s.foe_at or obs

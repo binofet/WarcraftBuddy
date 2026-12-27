@@ -579,6 +579,13 @@ local function mark_class(id)
   wb.log("quest " .. id .. " is a class quest")
 end
 
+-- Dropped for where its work lay, not for being too hard: an hour, no more.
+local function put_back(obs, id)
+  local put = type(store().put_back) == "table" and store().put_back[id]
+  return type(put) == "number" and obs.tick >= put and obs.tick - put < 14400
+end
+M.put_back = put_back      -- for quest_places.lua: nobody goes back for what it will not take
+
 local function acceptable(obs, id, level, cls)
   local q = store()
   if cls then
@@ -591,9 +598,7 @@ local function acceptable(obs, id, level, cls)
   if in_log(obs, id) or #obs.quests >= LOG_FULL then return false end
   if q.asked and (q.asked[id] or 0) >= 3 then return false end    -- It keeps saying no.
   if q.dropped and q.dropped[id] and obs.level < q.dropped[id] + 3 then return false end
-  -- Dropped for where its work lay, not for being too hard: an hour, no more.
-  local put = q.put_back and q.put_back[id]
-  if put and obs.tick >= put and obs.tick - put < 14400 then return false end
+  if put_back(obs, id) then return false end
   if level and level > 0 and level <= obs.level - 6 then return false end     -- Grey: next to nothing.
   if level and level > obs.level + 3 then return false end
   -- Work all over 1,500 yd off: make_room would drop it within the minute
