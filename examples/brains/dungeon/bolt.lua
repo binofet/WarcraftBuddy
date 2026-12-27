@@ -1,10 +1,10 @@
--- The tank stops a cast that hurts, with the shield. His class file presses no
--- stop for one who tanks, and the party's own (stop_caller) looks at calls, mends
+-- The tank stops a cast that hurts, with whatever of its own stops one. A warrior's class
+-- file presses no stop for one who tanks, and the party's own (stop_caller) looks at calls, mends
 -- and mana burns only. (Nexus-Prince Shaffar, Ouldan's five, 2026-12-27 00:07:10 to
 -- 00:08:07, their recording: of 35,284 damage to the five 26,589 came from casts of
 -- one second, his Frostbolt and Fireball and the Beacons' Arcane Bolt, 28 of them;
 -- the mage's Counterspell was pressed twice, Shield Bash never; the healer dry
--- after 32 seconds.) A stop costs 10 rage and no global cooldown.
+-- after 32 seconds.) A Shield Bash costs 10 rage and no global cooldown.
 local camp = include("camp")
 local M = {}
 
@@ -24,23 +24,65 @@ function M.hurts(spell)
   return HURTS[spell]
 end
 
+-- What we know that stops a cast at once: what interrupts (effect 68: Shield Bash, Pummel,
+-- Mind Freeze, Kick) before what stuns (aura 12: a paladin's Hammer of Justice, a bear's
+-- Bash). By name, so that camp.press takes the best rank.
+local names, count = {}, -1
+local function own()
+  if wb.spell_count and wb.spell_count() == count then return names end
+  names, count = {}, wb.spell_count and wb.spell_count() or -1
+  local had, stuns = {}, {}
+  for _, s in ipairs(wb.spellbook() or {}) do
+    local f = not s.passive and s.name and not had[s.name] and wb.spell(s.id)
+    if type(f) == "table" and (f.cast_time or 0) == 0 and (f.range or 0) > 0 then
+      local stops, stun = false, false
+      for i = 1, 3 do
+        local e, a = type(f.effects) == "table" and f.effects[i], type(f.auras) == "table" and f.auras[i]
+        if e == 68 then stops = true elseif e == 6 and a == 12 then stun = true end
+      end
+      if stops or stun then had[s.name] = true table.insert(stops and names or stuns, s.name) end
+    end
+  end
+  for _, n in ipairs(stuns) do names[#names + 1] = n end
+  return names
+end
+
+-- Refused for the stance or form we are in (reason 94: Pummel in Defensive Stance): not
+-- again in this fight, or it takes the quarter second the right one needs.
+local function wrong(obs)
+  local w = memory.bolt_wrong
+  if type(w) ~= "table" or w.fight ~= memory.fighting or type(w.ids) ~= "table" then
+    w = { fight = memory.fighting, ids = {} }
+    memory.bolt_wrong = w
+  end
+  for _, p in ipairs(obs.presses or {}) do if p.reason == 94 and p.spell then w.ids[p.spell] = true end end
+  return w.ids
+end
+
 -- True when pressed. `keep(u)`: one that calls others; while such a one is in the
 -- fight, or one that mends or burns mana, the stop is kept for it.
 function M.stop(obs, foes, keep, say)
-  local id = camp.known("Shield Bash")
-  if not id or wb.cooldown(id) > 0 or not camp.aura(obs.guid, "Defensive Stance") then return false end
-  local f = wb.spell(id)
-  local range = f and (f.range or 0) > 0 and f.range or 5
+  local ready, range, not_here = {}, 0, wrong(obs)
+  for _, name in ipairs(own()) do
+    local id = camp.known(name)
+    local f = id and not not_here[id] and wb.cooldown(id) == 0 and wb.spell(id)
+    if f then ready[#ready + 1] = { name = name, range = f.range } range = math.max(range, f.range) end
+  end
+  if #ready == 0 then return false end
   local best
   for _, u in ipairs(foes) do
     if not u.dead and keep(u) then return false end
     if not u.dead and u.distance <= range and (u.cast_remaining or 0) > 0.3 and M.hurts(u.casting_spell) and (not best or u.distance < best.distance) then best = u end
   end
   if not best or include("menders").about(obs, 40, function(guid) return include("hold").aura(guid) ~= nil end) then return false end
-  if not camp.press(obs, "Shield Bash", best.guid) then return false end
-  local s = wb.spell(best.casting_spell)
-  say(obs, string.format("Shield Bash on %s, its %s", best.name or "?", s and s.name or "cast"))
-  return true
+  for _, one in ipairs(ready) do
+    if best.distance <= one.range and camp.press(obs, one.name, best.guid) then
+      local s = wb.spell(best.casting_spell)
+      say(obs, string.format("%s on %s, its %s", one.name, best.name or "?", s and s.name or "cast"))
+      return true
+    end
+  end
+  return false
 end
 
 return M
