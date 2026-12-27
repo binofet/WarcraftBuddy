@@ -4282,7 +4282,13 @@ local function lead_inside(obs, foes)
     if u and at then memory.pulled_boss = u.guid end
     local hidden = not u and stop.before and memory.pulling == memory.pulled_boss and obs.tick >= (memory.pull_seen or 0) and obs.tick - (memory.pull_seen or 0) < 160
     if hidden and not memory.staging then return go(obs, stop) end
-    if not hidden and (not u or u.dead) or obs.tick - memory.since > (at and at.rooted and 400 or 120) then
+    -- One that walks a beat is not followed to its own: two Mad Servants, 30 yards off as the pull
+    -- began, went back up their ramp, the leader 80 yards after them into the whole pack, and twenty
+    -- were lost (26 Dec 22:09:28). No farther from where the pull began than it was chosen within.
+    local f = memory.pull_from
+    local afar = not at and u and #foes == 0 and type(f) == "table" and f.guid == u.guid and (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 > f.reach ^ 2
+    if afar then say(obs, string.format("%s leads us off: over %.0f yards from where the pull began", u.name or "it", f.reach)) end
+    if afar or not hidden and (not u or u.dead) or obs.tick - memory.since > (at and at.rooted and 400 or 120) then
       if u then
         memory.skip = memory.skip or {} memory.skip[u.guid] = obs.tick + 240
         -- Not fetched in half a minute and no boss: those beside it stand just as
@@ -4977,6 +4983,7 @@ local function lead_inside(obs, foes)
     memory.pulling, memory.target = pack[1].guid, pack[1].guid
     if at then memory.pulled_boss, memory.pull_seen = pack[1].guid, obs.tick end
     memory.staging = at and at.stand and at.wait and not at.rooted and not at.comes and obs.tick or nil
+    memory.pull_from = { guid = pack[1].guid, x = obs.x, y = obs.y, reach = math.max(45, pack[1].distance) }      -- 45: the reach of field.pack above
     say(obs, string.format("pulling %s, %d with it, %.0f yards", pack[1].name or tostring(pack[1].entry), #pack, pack[1].distance))
     return set_phase(obs, "pull")
   end

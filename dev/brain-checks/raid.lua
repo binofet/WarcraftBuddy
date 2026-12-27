@@ -146,6 +146,16 @@ do
   expect(memory.phase == "ready", "a pack beside a walking boss waits", memory.phase)
   for tick = 111, 112 do inside(tick, { hound }) end
   expect(memory.phase == "pull", "and is pulled when the boss is gone", memory.phase)
+  -- It walks its beat back to its own: not followed farther than it was pulled from.
+  local from = memory.pull_from
+  expect(from and from.guid == hound.guid and from.reach == 45, "where the pull began is kept", from and from.reach)
+  hound.x, hound.distance = from.x + 70, 30
+  inside(113, { hound }, { x = from.x + 40 })
+  expect(memory.phase == "pull", "forty yards after it are still a pull", memory.phase)
+  hound.x = from.x + 80
+  inside(114, { hound }, { x = from.x + 50 })
+  expect(memory.phase ~= "pull" and memory.skip and memory.skip[hound.guid], "fifty are not: it is let go", memory.phase)
+  memory.skip, memory.phase = nil, "ready"
   memory.pulling, memory.anchor = nil, nil
   for tick = 109, 110 do inside(tick, {}) end
 end
