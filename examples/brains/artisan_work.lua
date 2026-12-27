@@ -47,7 +47,8 @@ M.WANTED = {
   { spell = 7181, stock = 20 }, { spell = 11448, stock = 20 },    -- Greater Healing (21), Greater Mana (31)
   -- Superior Healing (35), which also raises the skill from 225 to the next, Superior Mana (41). alone: only for who plays
   -- for itself; the owner's companions wait for the owner's word (27 Dec).
-  { spell = 11457, stock = 20, alone = true }, { spell = 17553, stock = 20, alone = true },
+  { spell = 11457, stock = 20, alone = true }, { spell = 17553, stock = 20, alone = true, leave = true },
+  -- leave: also for a companion given leave by the owner ("artisan superior on"), while the owner is away.
   { spell = 3757, stock = 4 }, { spell = 3755, stock = 4 },       -- Woolen Bag, Linen Bag
   -- Gear for those who start out: leather bracers, cloak, boots, belt, pants; linen cloak, pants, woolen boots, gloves.
   { spell = 9059, stock = 3 }, { spell = 9058, stock = 3 }, { spell = 2149, stock = 3 }, { spell = 3763, stock = 3 }, { spell = 9068, stock = 3 },
@@ -169,11 +170,12 @@ function M.plan(obs, s)
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do known[r.spell] = r end
   local have = M.counts(obs)
   local can, first = {}, {}
-  for _, w in ipairs(M.WANTED) do if known[w.spell] and known[w.spell].makes and (s.alone or not w.alone) then can[known[w.spell].makes] = true end end
+  local function ours_to_make(w) return s.alone or not w.alone or w.leave and s.superior == true end
+  for _, w in ipairs(M.WANTED) do if known[w.spell] and known[w.spell].makes and ours_to_make(w) then can[known[w.spell].makes] = true end end
   local wished = supply.wished and supply.wished(obs, can) or {}
   for _, w in ipairs(M.WANTED) do
     local r = known[w.spell]
-    if r and r.makes and (s.alone or not w.alone) then
+    if r and r.makes and ours_to_make(w) then
       local ours = math.min(s.made[r.makes] or 0, have[r.makes] or 0)
       -- Its parts first, as many as are lacking.
       for _, g in ipairs(r.reagents) do
@@ -193,6 +195,22 @@ function M.plan(obs, s)
   for i = 1, #first do table.insert(list, 1, first[i]) end
   return list, have, known
 end
+-- The plants still lacking for what the owner gave leave to go far for: { [name] = true }, empty without leave.
+function M.far_plants(obs, s)
+  local out = {}
+  if s.superior ~= true then return out end
+  local leave = {}
+  for _, w in ipairs(M.WANTED) do if w.leave then leave[w.spell] = true end end
+  local list, have = M.plan(obs, s)
+  for _, p in ipairs(list) do
+    for _, g in ipairs(leave[p.spell] and p.missing > 0 and p.recipe.reagents or {}) do
+      local name = to_use(have, g.item) < p.missing * g.count and wb.item_name and wb.item_name(g.item)
+      if name and s.grows and s.grows[name] then out[name] = true end
+    end
+  end
+  return out
+end
+
 -- The plants a potion asked for in vain still lacks: { [name] = true }.
 function M.asked_for(obs, s)
   local out, rows = {}, {}

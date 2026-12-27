@@ -264,6 +264,31 @@ do
   away[1].online, memory.offline_at = false, 2000
   camp.hand, water.hand, water.heard = h1, h2, hd
 end
+-- One with leave to go far (artisan superior on): what the artisan is told, and all of it dropped once he is logged in.
+do
+  local told, was = "none", inc.artisan
+  local went = 0
+  inc.artisan.step = function(_, _, _, gone) steps = steps + 1 told = tostring(gone) return true end
+  inc.artisan.back = function() went = went + 1 return true end
+  local function at(t, units, group) steps, told, went, acts = 0, "none", 0, {} decide(obs(t, units, group)) end
+  memory.artisan = { on = true, leave = true }
+  at(2502, {}, {})
+  expect(steps == 1 and told == "nil", "the client cannot say whether he is logged in: work as ever, no leave", steps .. " " .. told)
+  at(2502, {}, away)
+  expect(steps == 1 and told == "nil", "in his party while he is offline: no leave either", steps .. " " .. told)
+  local here = { { guid = LEAD, name = "Stonehoof", is_leader = false, online = true, in_view = false } }
+  at(2502, {}, here)
+  expect(steps == 0 and went == 1, "he is logged in: the work is dropped, back to where we parted", steps .. " " .. went)
+  local name0 = rawget(wb, "player_name")
+  wb.player_name = function(g) return g == LEAD and "Stonehoof" or nil end
+  at(2502, { lead_unit(40, false) }, here)
+  expect(steps == 0 and count("approach") == 1, "in sight: straight to him", steps .. " " .. count("approach"))
+  memory.artisan = { on = true }
+  at(2502, {}, here)
+  expect(steps == 1, "without the leave: as before", steps)
+  wb.player_name, memory.artisan, memory.called = name0, nil, nil
+  inc.artisan.step, inc.artisan.back = function() steps = steps + 1 return true end, function() return false end
+end
 steps = 0
 away[1].online = true
 for t = 2503, 2510 do decide(obs(t, {}, away)) end
