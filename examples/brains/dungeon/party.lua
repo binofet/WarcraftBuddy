@@ -3292,6 +3292,10 @@ function member_fight(obs, foes, role, orders)
     if not party.raid and phase == "pull" and lead and (on_me or lead.distance > 28) and type(orders.anchor) == "table" then
       local place = include("bring").to_place(obs, phase, orders.anchor)
       if place and not on_me and include("haul").stay(obs, phase) then place = nil end   -- not back out of his sight
+      if place and not on_me then
+        place = include("haul").wait_at(obs, phase, lead, place)
+        if near(obs, place, 3) then place = nil end
+      end
       if place then
         if not obs.moving or obs.tick % 4 == 0 then go(obs, place, "to where we fight") end
         return
@@ -3386,6 +3390,7 @@ function member_fight(obs, foes, role, orders)
     -- walked back twelve yards.) In a pull we go as before: the enemy is on its way there.
     if orders.anchor and not (phase ~= "pull" and obs.casting_spell) then
       local spot = stand_spot(obs, orders.anchor, role)
+      if role == "healer" and not party.raid then spot = include("haul").wait_at(obs, phase, lead, spot) end
       if not near(obs, spot, 3) then go(obs, spot) end
     end
     return
@@ -8446,6 +8451,7 @@ function follow(obs, foes, role)
   end
   if (orders.phase == "pull" or orders.phase == "shoot") and together then
     local spot = stand_spot(obs, orders.anchor, role)
+    if role == "healer" and not party.raid then spot = include("haul").wait_at(obs, orders.phase, leader, spot) end
     if not near(obs, spot, 3) then go(obs, spot) end
     return
   end
