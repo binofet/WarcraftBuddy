@@ -835,6 +835,7 @@ function M.see(obs)
     keep_training(obs, m)
   end
   m.tick = obs.tick
+  if m.job and type(m.job.trip) == "table" and wb.flying and wb.flying() == true then m.job.trip.flew = true end      -- (judged where it lands: M.step)
   -- When an enemy player was last about: one in sight, or a rally run call
   -- going on near us. errands.rest walks to the inn only then.
   for _, u in ipairs(obs.units or {}) do
@@ -1382,6 +1383,8 @@ end
 -- nearest; Brill has trainers). One trip per two levels; a failed one not
 -- again for an hour; forty minutes at most. Back by the usual rules after.
 local TRIP_FAR, TRIP_LONG, TRIP_AGAIN = 6000, 9600, 14400
+-- Yards a tick on a long way, stops and fights and all: 4.78 a second, the newcomers' walks to the piers (27 Dec).
+local TRIP_PACE = 4.78 / 4
 -- Buttons that make the class what it is in a fight, bought before anything
 -- else and from the same floor as a heal (Thrall, 24 Dec: resident warriors
 -- 0 of 18 with a stance or Taunt). Escapes and heals already lead the lists.
@@ -2384,6 +2387,9 @@ function M.step(obs, keep, reach)
         finish(obs, job, 2400)
         return homeward(obs, job)
       end
+      -- Set down on the way, a trip is worth what can still be walked in its time: Menethil to Ironforge is 7,410 yd,
+      -- and five of the residents' trips by there ended as they landed (Tirion, 27 Dec: Wyndan, for Plate Mail).
+      if job.trip and job.trip.flew then worth = math.max(worth, (TRIP_LONG - (obs.tick - job.since)) * TRIP_PACE) end
       if route and route.length > math.max(travel.distance(obs, npc) * 2.5 + 150, worth) then
         wb.log(string.format("errand to %s dropped: %.0f yards on foot", job.name or job.entry, route.length))
         finish(obs, job, 2400)
