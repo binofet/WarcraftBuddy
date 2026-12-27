@@ -45,9 +45,13 @@ FLOOR = {"Raids": 30, "Dungeons": 16, "Battlegrounds": 34, "Fights in the world"
 
 
 # What a policy can announce with wb.show, and what it is worth: a life's beginning and end before all else.
-SHOWN = {"birth": 125, "farewell": 130, "fishing": 95, "mining": 80, "herbs": 80, "skinning": 70, "crafting": 70, "journey": 100, "feature": 110}
+SHOWN = {"birth": 125, "farewell": 130, "fishing": 95, "mining": 80, "herbs": 80, "skinning": 70, "crafting": 70, "journey": 100, "event": 105, "feature": 110}
 # Seconds one shot of these lasts, whatever else begins meanwhile. A kind that is not here gets the stream's own length.
 HOLD = {"feature": 45}
+# An announced event (see announce) comes before the ordinary shares once it is this many seconds since it was last on
+# air, so that it is seen again and again and all else is too; "again" in its own entry says otherwise. So many of its
+# people are on offer at a time: one for each of the stream's five cameras.
+EVENT_AGAIN, EVENT_NAMES = 180, 5
 SHOWN_OTHER = 70                                  # anything else a policy announces: worth a look
 
 
@@ -65,7 +69,7 @@ def read_maps(path):
         return {}
 
 
-TUNABLE = ("SHARES", "PAGE", "REST", "PLACE_REST", "HALF", "OPENS", "SHUT", "KEEP", "SOON", "FLOOR", "SHOWN", "SHOWN_OTHER", "RARE", "HOLD", "SPIN")
+TUNABLE = ("SHARES", "PAGE", "REST", "PLACE_REST", "HALF", "OPENS", "SHUT", "KEEP", "SOON", "FLOOR", "SHOWN", "SHOWN_OTHER", "RARE", "HOLD", "SPIN", "EVENT_AGAIN", "EVENT_NAMES")
 
 
 def tune(path, last):
@@ -146,6 +150,7 @@ class Rank:
         self.seen, self.chosen, self.shown, self.places = {}, {}, {}, {}
         self.asked, self.no_name, self.no_map = {}, {}, {}   # asked for and never opened: left alone for a while
         self.filmed = set()
+        self.events = {}                          # announced event -> when it was last on air or being prepared
 
     def learn(self, rows, now):
         for r in rows:
@@ -183,6 +188,8 @@ class Rank:
         fighting = r.get("in_combat") == "yes"
         if r.get("show") == "feature":
             return announced("feature"), share             # a person asked for this one: in a dungeon and in a fight too
+        if r.get("event"):
+            return announced("event"), "Out in the world"  # fighting or standing: it is what they came for
         score = 55 * s.fight + 30 * s.blow + 12 * fighting + 14 * s.move
         if now - s.death_at < 45:
             score += 12                                    # somebody fell near by: it is a real one
@@ -206,6 +213,8 @@ class Rank:
         for r in rows:
             if str(r["guid"]) in names:
                 self.shown[r["character"]] = now
+                if r.get("event"):
+                    self.events[r["event"]] = now
                 if number(r, "spectate_subscribers") > 0:
                     self.asked[str(r["guid"])] = now           # it opens
                     self.no_map.pop(r["map"], None)
@@ -218,12 +227,24 @@ class Rank:
                 if share_of(r) == "Fights in the world":
                     self.places[place(r)] = now
 
+    def guests(self, rows, now):
+        """Of each event's people the few on offer: who fights first, then who was not on air for longest."""
+        at = collections.defaultdict(list)
+        for r in rows:
+            if r.get("event") and self.worth(r, now)[0] > 0:
+                n = r["character"]
+                at[r["event"]].append((-round(4 * self.seen[n].fight), self.shown.get(n, 0), zlib.crc32(n.encode()), n))
+        return {row[-1] for people in at.values() for row in sorted(people)[:int(EVENT_NAMES)]}
+
     def choose(self, rows, now, held=()):
         pool = collections.defaultdict(list)
         by = {}
+        guests = self.guests(rows, now)
         for r in rows:
             score, share = self.worth(r, now)
             n = r["character"]
+            if r.get("event") and n not in guests and n not in held:
+                score = 0                                  # a hundred at a party do not fill every share
             by[n] = r, score, share
             if share is None or score < FLOOR[share] or n in held:
                 continue
@@ -266,7 +287,7 @@ class Rank:
 
 # Scenes too rare to wait for their share's turn, the most pressing first: until one who has not been shown
 # yet has a camera, nobody new is offered but these. Each scene jumps the queue once; how often is in the log.
-RARE = ("farewell", "birth", "feature", "fishing", "journey")
+RARE = ("farewell", "birth", "feature", "event", "fishing", "journey")
 
 
 def scenes(rows, since, now):
@@ -282,11 +303,15 @@ def scenes(rows, since, now):
     return out
 
 
-def rare(by, shown, since={}):
-    """The names of what is rare, on now, and not shown since it began; the most pressing kind only."""
+def rare(by, shown, since={}, events={}, now=0):
+    """The names of what is rare, on now, and not shown since it began; the most pressing kind only. An announced
+    event is one scene for all its people, and is due again after a while: `events` tells when each was on last."""
+    def due(n, r, kind):
+        if r.get("event"):
+            return r["event"] not in events or now - events[r["event"]] >= r.get("event_again", EVENT_AGAIN)
+        return n not in shown or shown[n] < since.get(n, (kind, 0))[1]
     for kind in RARE:
-        fresh = [n for n, (r, score, share) in by.items() if r.get("show") == kind and score >= announced(kind) and
-                 (n not in shown or shown[n] < since.get(n, (kind, 0))[1])]
+        fresh = [n for n, (r, score, share) in by.items() if r.get("show") == kind and score >= announced(kind) and due(n, r, kind)]
         if fresh:
             return fresh
     return []
@@ -331,20 +356,49 @@ def discover(wb):
     return rows
 
 
-def announce(rows, path, now):
+def announce(rows, path, now, told=set()):
     """What a person announces, as a policy does with wb.show: a file of {name: {"show": kind, "from": s, "until": s}}
     (unix seconds). For what no policy can know of itself: a road nobody of ours has walked before. Of this
     and what the character's own policy says the stronger counts: a wish to see somebody who had an unlucky turn
-    already is a new scene. A file that is missing or odd changes nothing."""
+    already is a new scene.
+
+    An entry with a place, people or both is an event under a name of its own:
+      {"New Year party": {"from": s, "until": s, "place": {"map": 0, "x": -13204, "y": 272, "yards": 80},
+                          "who": ["Ann", "Bob"], "again": 180}}
+    A place alone means everybody who is there, people alone wherever they are, both those people once they are there.
+    "again" is optional: seconds from one turn on air to the next.
+    A missing file changes nothing. An odd entry costs only itself and is told once."""
     try:
-        notes = json.load(open(path)) if path else {}
-        for r in rows:
-            note = notes.get(r["character"])
-            if isinstance(note, dict) and announced(note.get("show")) > announced(r.get("show")) and \
-                    float(note.get("from", 0)) <= now < float(note.get("until", 0)):
-                r["show"] = note["show"]
-    except (OSError, ValueError, TypeError, AttributeError):
-        pass
+        with open(path) as f:
+            notes = json.load(f)
+        entries = list(notes.items())
+    except (OSError, ValueError, AttributeError):
+        return
+    here = {r["character"]: r for r in rows}
+    for name, note in entries:
+        try:
+            if not float(note.get("from", 0)) <= now < float(note.get("until", 0)):
+                continue
+            if "place" not in note and "who" not in note:
+                found, kind, extra = [here[name]] if name in here else [], note.get("show"), {}
+            else:
+                found, kind, extra = rows, "event", {"event": name}
+                if "again" in note:
+                    extra["event_again"] = float(note["again"])
+                if "who" in note:
+                    if not isinstance(note["who"], list):
+                        raise ValueError("who is a list of names")
+                    found = [here[n] for n in note["who"] if n in here]
+                if "place" in note:
+                    m, x, y, yards = (note["place"][k] for k in ("map", "x", "y", "yards"))
+                    found = [r for r in found if r["map"] == m and math.dist(r["position"][:2], (x, y)) <= yards]
+            for r in found:
+                if announced(kind) > announced(r.get("show")):
+                    r.update(extra, show=kind)
+        except (ValueError, TypeError, AttributeError, KeyError) as e:
+            if (name, str(e)) not in told:
+                told.add((name, str(e)))
+                print(time.strftime("%H:%M:%S"), "announcement not read:", name, type(e).__name__, e, flush=True)
 
 
 def filmed(pattern, now):
@@ -404,7 +458,7 @@ def main():
             lists, by = rank.choose(rows, began, held)
             if began - start > 12 and any(lists.values()):
                 if not a.dry:
-                    first = rare(by, rank.shown, since)
+                    first = rare(by, rank.shown, since, rank.events, began)
                     if first and first != jumped:
                         print(time.strftime("%H:%M:%S"), "before all others:", by[first[0]][0]["show"], *first, flush=True)
                     jumped = first
