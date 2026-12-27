@@ -123,6 +123,7 @@ function decide(obs)
   if aloft then company.aloft(obs) return end
   if memory.resting then return end
   if birth.step(obs, lineage.record()) then return end      -- A child's first two minutes (Tirion); nobody else's.
+  if travel.homing(obs) then return end               -- The hearthstone or a teleport being cast: a step breaks it.
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   rally.defends = not life.sick(obs)      -- sick, we answer no call: a quarter of our strength

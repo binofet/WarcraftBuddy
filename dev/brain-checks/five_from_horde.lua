@@ -42,6 +42,12 @@ expect(freed == 1 and lived == 2, "health 1 and alive by our client: a release a
 decide(obs(1003))
 expect(freed == 1 and memory.unreleased == nil, "well again: none asked", freed)
 lived = 1
+memory.travel = memory.travel or {}
+memory.travel.homing = 1001
+local cast = obs(1004) cast.casting_spell = 8690
+decide(cast)
+expect(lived == 1, "the hearthstone being cast: nothing else moves it", lived)
+memory.travel.homing, lived = nil, 1
 local chance = load("dungeon/chance")
 decide(obs(1001))
 reads = 0
