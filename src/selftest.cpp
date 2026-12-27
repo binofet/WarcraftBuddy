@@ -1138,6 +1138,84 @@ static void test_lua_brain() {
   rmdir(dir.c_str());
 }
 
+// A character runs one revision of its policy: what changes on disk after the load is not seen until the reload,
+// in a file already included, in one not needed yet, and in one that was not there.
+static void test_policy_revision() {
+  using namespace brain;
+  namespace fs = std::filesystem;
+  const std::string base = strf("/tmp/wb-selftest-revision-%d", getpid()), dir = base + "/brains";
+  fs::create_directories(dir + "/world/_agent");
+  fs::create_directories(dir + "/classes");
+  fs::create_directories(dir + "/notes/deep");
+  auto write_all = [&](const char* n) {
+    std::string text = strf("return '%s'", n);
+    for (const char* name : {"/world/early", "/world/late", "/shared", "/classes/late"}) write_file(dir + name + ".lua", text.c_str());
+  };
+  write_all("one");
+  write_file(dir + "/notes/deep/far.lua", "return 'far'");
+  write_file(dir + "/world/policy.lua", R"(
+    include("early")
+    function decide() end
+    function on_input(name)
+      pcall(include, name)
+    end
+  )");
+  struct Sink : ActionSink {
+    uint64_t act(const Action&, std::string*) override { return 1; }
+  } sink;
+  Loop loop;
+  Bus bus(loop);
+  std::string error;
+  auto brain_in = [&](const std::string& path) { return make_brain("lua:" + dir + path, BrainContext{&bus, dir, "Tester", 7}, &error); };
+  std::unique_ptr<Brain> lua = brain_in("/world/policy.lua"), other = brain_in("/world/policy.lua");
+  CHECK(lua && other);
+  if (!lua || !other) return;
+  auto field = [](Brain& b, const std::string& key) {
+    std::string t = "\n" + b.status();
+    size_t at = t.find("\n" + key + "=");
+    if (at == std::string::npos) return std::string();
+    at += key.size() + 2;
+    return t.substr(at, t.find('\n', at) - at);
+  };
+  auto asks = [&](Brain& b, const char* name) {   // The hash of the text it was given; "" when there is none.
+    CHECK(b.input(name, sink, &error));
+    std::string t = " " + field(b, "included") + " ", key = std::string(" ") + name + ":";
+    size_t at = t.find(key);
+    return at == std::string::npos ? std::string() : t.substr(at + key.size(), 12);
+  };
+  const std::string first = field(*lua, "files_sha1");
+  CHECK(first.size() == 12 && first == field(*other, "files_sha1") && field(*lua, "files") == "5");
+  CHECK(field(*lua, "files_changed_on_disk") == "0" && field(*lua, "lua_errors") == "0");
+  const std::string one = asks(*lua, "early");
+  CHECK(one.size() == 12);
+
+  write_all("two!");   // Another length too: a coarse clock cannot hide the change.
+  write_file(dir + "/world/new.lua", "return 'new'");
+  CHECK(field(*lua, "files_changed_on_disk") == "5" && field(*lua, "files_sha1") == first);
+  CHECK(asks(*lua, "late") == one && asks(*lua, "shared") == one && asks(*lua, "classes/late") == one);
+  CHECK(asks(*lua, "early") == one && asks(*lua, "new").empty() && asks(*lua, "far").empty());
+
+  CHECK(lua->reload(&error));
+  const std::string second = field(*lua, "files_sha1"), two = asks(*lua, "early");
+  CHECK(second != first && second.size() == 12 && field(*lua, "files_changed_on_disk") == "0" && field(*lua, "files") == "6");
+  CHECK(two != one && asks(*lua, "late") == two && asks(*lua, "shared") == two && asks(*lua, "classes/late") == two);
+  CHECK(!asks(*lua, "new").empty());
+  CHECK(asks(*other, "late") == one && field(*other, "files_sha1") == first);   // Not reloaded: still the first.
+
+  // A reload that does not compile changes nothing, the texts included.
+  write_all("three");
+  write_file(dir + "/world/policy.lua", "this is not lua");
+  CHECK(!other->reload(&error) && field(*other, "files_sha1") == first && asks(*other, "shared") == one);
+
+  // A character's own copy in _agent/ finds files beside it, one up and two up. The others do not read it.
+  write_file(dir + "/world/_agent/mine.lua", "a, b = include('late'), include('shared') function decide() end");
+  std::unique_ptr<Brain> own = brain_in("/world/_agent/mine.lua");
+  CHECK(own && field(*own, "lua_errors") == "0" && field(*own, "included").find("shared:") != std::string::npos);
+  CHECK(field(*lua, "files_changed_on_disk") == "5");
+  std::error_code ec;
+  fs::remove_all(base, ec);
+}
+
 static void test_party() {
   using namespace brain;
   const uint64_t me = 0x84, healer = 0x85, far_friend = 0x86, wolf = 0xF130000123000001ull;
@@ -3915,6 +3993,7 @@ int main() {
   test_auras_and_combat();
   test_brain();
   test_lua_brain();
+  test_policy_revision();
   test_party();
   test_names_and_loot();
   test_items_and_quests();
