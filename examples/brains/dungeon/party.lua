@@ -3287,6 +3287,16 @@ function member_fight(obs, foes, role, orders)
       end
       return engage(obs, ward)
     end
+    -- And a totem that holds one of us where we stand.
+    local totem, held
+    if not party.raid then totem, held = include("mends").holds(obs, here) end
+    if totem and not class.avoided(obs, totem.guid) then
+      if memory.holds_said ~= totem.guid then
+        memory.holds_said = totem.guid
+        say(obs, string.format("%s holds %s, %.0f yards off us: killed first", totem.name or tostring(totem.entry), string.lower(held or "?"), totem.distance))
+      end
+      return engage(obs, totem)
+    end
   end
   -- One that stands off and shoots us is killed first by those of us with
   -- range (los.lua), unless something is at our throat; a pet on the second.
