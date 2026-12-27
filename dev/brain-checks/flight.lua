@@ -151,6 +151,9 @@ do
   anew() fly(goal, 1)
   expect(run(goal, 400) == "there" and back(goal) == 1, "the goal reached in between: flown again", #flights)
   anew() fly(goal, 1)
+  me.x, me.y = 3040, 0
+  expect(travel.to(o(t), goal, 80) == "there" and back(goal) == 1, "come as near as was asked, 60 yd: that is reached too, flown again", #flights)
+  anew() fly(goal, 1)
   wb.cooldown = function() return 0 end
   local ob = o(t) ob.items = { { entry = 6948, guid = "H" } }
   expect(travel.home(ob, "test") == true and memory.travel.air.flown == nil, "home by the stone: forgotten")

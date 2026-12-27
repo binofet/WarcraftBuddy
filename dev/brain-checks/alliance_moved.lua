@@ -3,7 +3,8 @@
 local inc, moved, sailing, island = {}, {}, true, true
 local quiet = { __index = function() return function() end end }
 inc.travel = setmetatable({
-  island = function(p) if p.deaths then return p.x > 8000 end return island end,        -- a trip, or us flying = function() return false end,
+  island = function(p) if p.deaths then return p.x > 8000 end return island end,        -- a trip, or us
+  flying = function() return false end,
   sail = function()
     if sailing then memory.travel.sail = memory.travel.sail or { since = 1 } return true end
     memory.travel.sail = nil
