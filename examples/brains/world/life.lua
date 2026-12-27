@@ -1764,6 +1764,9 @@ local function hot_beyond(obs, side, hub)
   local L, t = memory.life, type(memory.travel) == "table" and memory.travel.tunnel
   -- By the tunnel now, not by a flight (travel.lua has weighed the two).
   if not into or type(t) ~= "table" or t.air or t.x ~= hub.x or t.y ~= hub.y or not (hub.z and wb.path_from and wb.ground_levels and travel.hottest and travel.tunnel_ends) then return false end
+  -- (A place gone to for its quests has no levels of its own, and no town on this side to weigh it against: Raxgor, Kulbel,
+  -- Juxdan and Hexgor failed here on every tick, 26 Dec 18:01.)
+  if type(hub.to) ~= "number" then return false end
   local key = hub.name .. " " .. obs.level
   if L.judged_across == key then return false end
   local as_good = false
