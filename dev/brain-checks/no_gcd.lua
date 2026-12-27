@@ -11,6 +11,7 @@ local SPELLS = { [172] = { "Corruption", 0, 18 }, [980] = { "Curse of Agony", 0,
 local SCHOOL   -- [spell name] = school, where the facts name one
 local MANA, HP, HIT, OVER, ITEMS = 4000, 3000, false, 9999, {}
 local FOE = 5
+local GCD
 local WHEN = {}
 local WORN      -- function(tick) -> an effect the enemy wears then, { spell, remaining }
 local CLASS = 9
@@ -28,7 +29,7 @@ local function fight(sticks, ticks, foes, cls, miss)
       if i == 32358 or i == 23000 then return { name = 'Dark Shell', cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, duration = 6, range = 0, range_friend = 0, range_min = 0, effects = { 6, 6, 0 },
         points = { 749, i == 23000 and 49 or 99, 0 }, auras = { 15, 28, 0 }, targets = { 1, 1, 0 } } end
       local s = SPELLS[i]
-      return s and { name = s[1], cost = 10, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = s[2], duration = s[3], range = s[4] or 30, school = SCHOOL and SCHOOL[s[1]] or nil, range_friend = 0,
+      return s and { name = s[1], gcd = GCD and GCD[i], cost = 10, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = s[2], duration = s[3], range = s[4] or 30, school = SCHOOL and SCHOOL[s[1]] or nil, range_friend = 0,
                      range_min = 0, effects = { s[5] and 2 or 6, 0, 0 }, points = { s[5] or 10, 0, 0 }, auras = { s[3] > 0 and 3 or 0, 0, 0 }, targets = { 6, 0, 0 } } end,
     cooldown = function() return 0 end, mounted = function() return false end, combo_points = function() return 0 end,
     auras = function(guid)
@@ -91,4 +92,10 @@ n = order("Fire Blast", "Icy Veins")
 expect(n <= 2, "Icy Veins in the global cooldown of Fire Blast", n)
 n = order("Fire Blast", "Frostbolt")
 expect(n >= 5, "Frostbolt after Fire Blast: waits for the global cooldown, as before", n)
+-- A client that gives it (`gcd`, seconds) is believed, whatever the name.
+GCD = { [2136] = 0, [12472] = 1.5, [116] = 1.5 }
+n = order("Fire Blast", "Frostbolt")
+expect(n <= 2, "the client says none for the first: the next at once", n)
+n = order("Icy Veins", "Frostbolt")
+expect(n >= 5, "the client says it costs one, though it is on our list: waited for", n)
 if bad > 0 then error(bad .. " wrong") end
