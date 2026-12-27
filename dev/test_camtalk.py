@@ -272,3 +272,30 @@ for verb in ('raid', 'cast', 'goto', 'whisper', 'yell', 'quit', 'brain'):
         expect(True, 'never sent: ' + verb)
 print('%d wrong' % bad if bad else 'all good')
 sys.exit(1 if bad else 0)
+
+
+# The glance: the line is made first, the character is asked to turn, and it is said when their own count shows the turn.
+g = Stage(glance_every_min=0.0001)
+count = {'n': 0}
+g.show.turns = lambda name: count['n']
+def turn(name):
+    count['n'] += 1
+    g.show.glanced = name
+g.show.glance = turn
+g.camera('Hunta', 1)
+g.go(12)
+expect(getattr(g.show, 'glanced', None) == 'Hunta' and 'watched' in g.slot.mind.used and any('tired of being watched' in a[1]['content'] for a in g.show.asked),
+       'on air and at ease: asked to turn, and the line about being watched is said', g.slot.mind.used)
+# One that does not turn (a policy that does not know the word): nothing is said about it.
+h = Stage(glance_every_min=0.0001)
+h.show.turns = lambda name: 0
+h.show.glance = lambda name: None
+h.camera('Hunta', 1)
+h.go(12)
+expect('watched' not in h.slot.mind.used, 'no turn: no such line', h.slot.mind.used)
+# Switched off: never asked.
+k = Stage(glance_every_min=0)
+k.show.glance = lambda name: setattr(k.show, 'glanced', name)
+k.camera('Hunta', 1)
+k.go(30)
+expect(not hasattr(k.show, 'glanced'), 'glance_every_min 0: never', '')
