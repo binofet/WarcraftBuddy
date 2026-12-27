@@ -4291,6 +4291,13 @@ function skipped(obs)
     if clear_around_first(obs, unit) then return true end
     if with_caller(unit) then return true end
     local s = memory.skip and memory.skip[unit.guid]
+    -- Left for a shut door that is open now: no longer. (Ragdan's five, the Cathedral,
+    -- 2026-12-27 13:22:58: Fairbanks "left alone ten minutes", his door opened eleven
+    -- seconds later, and the five stood beside him.)
+    if type(s) == "table" and s.door and not behind_door(obs, unit) then
+      local shut, planning = include("shut_doors").between(unit)
+      if not shut and not planning then memory.skip[unit.guid], s = nil, nil end
+    end
     local sapped = memory.sap
     if sapped and sapped.held and sapped.guid == unit.guid and sapped.pulls == (memory.run.pulls or 0) and camp.aura(unit.guid, "Sap") then return true end
     if type(s) == "table" and s.long and obs.tick >= s.tick and obs.tick - s.tick < 2400 then return true end
@@ -6263,6 +6270,7 @@ local function clear(obs, foes, goal)
     if door or obs.moving and obs.move_remaining > unit.distance * 1.8 + 20 then   -- the long way round: not this one
       wb.stop()
       skip(obs, unit, door and "behind a door" or "the long way round")
+      memory.skip[unit.guid].door = door and true or nil
       return set_phase(obs, "ready")
     end
     -- One beside the way there, no part of its pack: that one first
