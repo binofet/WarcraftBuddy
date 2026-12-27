@@ -7,7 +7,7 @@ local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and 
 
 local SPELLS = { [1] = { name = "Stealth", auras = { 16, 0, 0 } }, [5] = { name = "Food", auras = { 84, 0, 0 } }, [6] = { name = "Well Fed", auras = { 84, 0, 0 } } }
 local function scene(how)
-  inc, memory = { bars = false }, { meal_hid = how.hid }
+  inc, memory = { bars = false }, { meal_hid = how.hid, errands = { resting = not how.over and { since = 90 } or nil } }
   local did = {}
   local none = function() return nil end
   wb = setmetatable({
@@ -31,8 +31,10 @@ expect(scene{ auras = { 5 }, cooling = true }.cast == nil, "Stealth not ready: n
 expect(scene{ auras = { 6 } }.cast == nil, "a dish's lasting good is no meal")
 expect(scene{ auras = { 5 }, party = { { guid = "friend", in_view = true } } }.cast == nil, "in company: in sight, so the others do not lose us")
 expect(scene{ auras = { 5 }, combat = true }.cast == nil, "in a fight: nothing")
-expect(scene{ auras = { 1 }, hp = 1, hid = true }.cancel == 1, "the meal over: Stealth dropped")
+expect(scene{ auras = { 1 }, hp = 1, hid = true, over = true }.cancel == 1, "the meal over: Stealth dropped")
 expect(memory.meal_hid == nil, "once")
-expect(scene{ auras = { 1 }, hp = 1 }.cancel == nil, "a Stealth of another purpose stays")
+expect(scene{ auras = { 1 }, hp = 1, over = true }.cancel == nil, "a Stealth of another purpose stays")
 expect(scene{ auras = { 1 }, hp = 0.5, hid = true }.cancel == nil, "between two bites, still hurt: stays hidden")
+expect(scene{ auras = { 5 }, hp = 0.96, over = true }.cast == nil, "the rest over, the food's aura still on: nothing")
+expect(scene{ auras = { 5, 1 }, hp = 0.96, hid = true, over = true }.cancel == 1, "the same, hidden: Stealth dropped, not carried into the next walk")
 if bad > 0 then error(bad .. " wrong") end
