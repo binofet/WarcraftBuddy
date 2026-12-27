@@ -176,6 +176,9 @@ W.from, W.to = 0, 400 W.hp = 100000
 local ours = true
 for _ = 1, 12 do ours = tick() end
 expect(ours == false and W.gear[4].worn and off() == 3, "a player on us: the weapon in hand, and the fight is the caller's", tostring(ours) .. " " .. off())
+W.units, W.from, W.to = {}, 0, -1
+for _ = 1, 60 do tick() end
+expect(off() == 4, "the player gone: the weapon in the bags again", off())
 
 -- One of the other side who only looks at us (Bexhil, 2026-12-26 20:18): no attack.
 for what, flags in pairs({ ["no fight of ours"] = false, ["ours a guard's, his none"] = true }) do
