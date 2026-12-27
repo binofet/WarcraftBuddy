@@ -8580,10 +8580,12 @@ function follow(obs, foes, role)
   end
   if orders.phase == "enter" then return through(obs, here.outside.door, here.outside.meet, "in: the leader says enter") end
   if orders.phase == "leave" then return through(obs, here.exit, here.stops[1], "out: the leader says leave") end
-  -- Outside, whoever is far from the leader makes their own way to the door;
-  -- the rest keep behind the leader, as we do inside.
+  -- Outside, whoever is far from the leader makes their own way to him or to the
+  -- door, whichever is nearer; the rest keep behind the leader, as we do inside.
   if obs.map == here.outside.map and not st.shop and (field.gap(st, obs) > 200 or near(obs, here.outside.meet, 25)) then
-    if not near(obs, here.outside.meet, 6) then go(obs, combat.spot(obs, here.outside.meet, 5)) end
+    local him = field.gap(st, obs) > 200 and include("seek").to_leader(obs, st, here.outside.meet)
+    if him then go(obs, him, "to the leader")
+    elseif not near(obs, here.outside.meet, 6) then go(obs, combat.spot(obs, here.outside.meet, 5)) end
     return
   end
   -- The leader over a jump (a stop with jump in instances.lua) and we not:

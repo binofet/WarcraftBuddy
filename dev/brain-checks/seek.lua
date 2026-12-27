@@ -104,6 +104,39 @@ for _, c in ipairs({ { true, false, 1 }, { false, false, 0 }, { true, true, 0 } 
   for _, t in ipairs(told) do if t == "ourdan struck 530" then n = n + 1 end end
   expect(n == c[3], "in a fight " .. tostring(c[1]) .. ", dead " .. tostring(c[2]) .. ": the word " .. c[3] .. " time(s) in three seconds", n)
 end
+-- A member far from the leader goes to him or to the door, whichever is nearer (Oulbel, 07:21:19).
+do
+  local function member(mine, his, opt)
+    opt = opt or {}
+    fresh("Ourbel") kept, memory = {}, {}
+    assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+    on_input("instance tombs")
+    if opt.odd then memory.to_him = 7 end
+    local last
+    wb.move_to = function(tx) last = tx if opt.no_way and math.abs(tx - (MEET.x + his)) < 1 then return false, "no path: x" end return true end
+    for tick = 1001, 1000 + (opt.ticks or 40) do
+      memory.now = tick / 4
+      local lx = MEET.x + his + (opt.walks and (tick - 1000) * opt.walks or 0)
+      on_message("Ourdan", string.format("st travel 530 %.1f %.1f %.1f - 0 0 0 - 0 0 0", lx, MEET.y, MEET.z))
+      local o = body(tick, MEET.x + mine, MEET.y, 530)
+      o.z, o.class, o.power_type, o.level = MEET.z, 9, 0, 63
+      o.party[1] = { name = "Ourdan", guid = "0000000000000400", in_view = false, online = true, distance = math.abs(mine - his), x = lx, y = MEET.y, z = MEET.z, health = 900,
+                     max_health = 900, power = 0, max_power = 100, power_type = 1, level = 63, dead = false }
+      decide(o)
+    end
+    return last and last - MEET.x or nil
+  end
+  local at = member(-1500, -1900)
+  expect(at and math.abs(at + 1900) < 1, "the leader 400 yards off, the door 1,500: to the leader", at)
+  at = member(-300, -1900)
+  expect(at and math.abs(at) < 6, "the door nearer than the leader: to the door, as before", at)
+  at = member(-1500, -1900, { walks = 1, ticks = 150 })
+  expect(at and math.abs(at + 1900) < 20, "he walks on: the same place kept while he is within 200 yards of it", at)
+  at = member(-1500, -1900, { no_way = true, ticks = 80 })
+  expect(at and math.abs(at) < 6, "no way to him: to the door", at)
+  at = member(-1500, -1900, { odd = true })
+  expect(at and math.abs(at + 1900) < 1, "memory of another shape: no error", at)
+end
 memory.struck_far, memory.sought = "x", "x"
 expect(include("seek").heard("ourmir", "struck 530") and not include("seek").heard("ourmir", "struck by"), "memory of another shape: no error; other words are not taken", "")
 if bad > 0 then error("failed: " .. bad) end
