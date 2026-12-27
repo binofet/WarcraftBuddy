@@ -72,9 +72,23 @@ function M.by_hand(o)
   if row then
     if row.cells and row.cells[o.entry] then return false end
     if row.opened_by and (row.opened_by[o.entry] or row.opened_by[o.name or ""]) then return false end
-    for _, s in ipairs(row.stops or {}) do if s.with and s.opens == o.entry then return false end end
+    for _, s in ipairs(row.stops or {}) do if (s.with or s.click) and s.opens == o.entry then return false end end
   end
   return (camp.may_use(now, o)) == true
+end
+
+-- The stop before stop `i` whose own thing opens a door that stands shut in our
+-- view, when that stop was given up on the way (`left`, by its number): back to
+-- it, once. (Ourdan's five, the Blood Furnace, 2026-12-27 13:21:29: the lever of
+-- Broggok's cells given up 122 yards off, for a bomb on the way there; at his
+-- door by 13:25:12, opened by hand, and Broggok never came.)
+function M.owed(stops, i, left)
+  local j = type(i) == "number" and i - 1 or 0
+  local s = type(stops) == "table" and stops[j]
+  if type(s) ~= "table" or not s.opens or type(left) ~= "table" or left[j] ~= "left" then return nil end
+  for _, d in ipairs(shut()) do
+    if d.o.entry == s.opens then left[j] = "again" return j, d.o.name or tostring(d.o.entry) end
+  end
 end
 
 local function say(text) wb.log(string.format("DG %.1f %s", memory.now or 0, text)) end

@@ -87,6 +87,35 @@ memory.chore = { name = "the lever of Broggok's cells", begun = "x", tries = {},
 local ok, err = pcall(lever, 40, true, false)
 expect(ok and #used >= 1, "memory of another shape: no error, pressed", err)
 
+-- The lever given up on the way (Ourdan's five, 2026-12-27 13:21:29): at Broggok's
+-- shut door it is gone back to, once, and the door is never opened by hand.
+local function at_door(n, open)
+  for _ = 1, n do
+    t = t + 1
+    tick(t, 1, 456, 40, 9.6, function(o)
+      o.moving, o.facing = memory.door == nil, -math.pi / 2
+      o.objects[2] = { guid = "f1100000000000aa", entry = 181982, type = 10, name = "Cell Door Lever", ready = true, flags = 0, distance = 14, x = 456.5, y = 54.3, z = 9.6 }
+      o.objects[1] = { guid = "f1100000000000bb", entry = 181819, type = 0, name = "door", ready = not open, flags = 0, distance = 6, x = 456.3, y = 34.2, z = 9.8 }
+    end)
+  end
+end
+leader_at_lever()
+wb.path = function(x, y, z) return { length = 45, partial = false, points = { { 456, 40, 9.6 }, { x, y, z or 9.6 } } } end
+for _ = 1, 160 do t = t + 1 tick(t, 1, 455, 178, 9.6, function(o) o.moving = true end) end
+expect(memory.stop == 3 and has("no nearer to the lever"), "no nearer to the lever in thirty seconds: on without it", tostring(memory.stop) .. " " .. table.concat(said, " | "))
+at_door(2)
+expect(memory.stop == 2 and has("door is shut, and the lever of Broggok's cells opens it: back to that (stop 2)"), "his door shut before us: back to the lever", tostring(memory.stop) .. " " .. table.concat(said, " | "))
+memory.stop = 3
+at_door(40)
+local camp, sd = include("camp"), include("shut_doors")
+local may = camp.may_use
+camp.may_use = function() return true end   -- as live: its lock lets any hand
+expect(sd.by_hand({ guid = "f1100000000000bb", entry = 181819, name = "door", type = 0, ready = true, flags = 0 }) == false, "his door is not opened by hand, whatever its lock says")
+expect(sd.by_hand({ guid = "f1100000000000cc", entry = 999, name = "another", type = 0, ready = true, flags = 0 }) == true, "another door with such a lock is")
+camp.may_use = may
+local _, times = table.concat(said, "\n"):gsub("back to that", "")
+expect(times == 1, "back once, not for ever", times)
+
 -- A lever that brings a boss (`brings`: the gong of Razorfen Downs, three
 -- rings): not clicked while its flag says no, rung again when it may be.
 do
