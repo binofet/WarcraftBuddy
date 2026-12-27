@@ -182,7 +182,7 @@ function M.evade(c)
   if not hidden and o.tick - at > 32 then return false end
   wb.stop_attack()
   if hidden then memory.hid = o.tick end
-  if c.enemies(25) == 0 then return true end
+  if c.enemies(25) == 0 and c.dist > 25 then return true end      -- c.dist: also what no list calls hostile, or is out of sight (class.lua, slip)
   if not hidden then c.cast("Sprint", nil, NOW) end
   if c.stepping{ face = false } then return true end
   c.back_off(25, true)
@@ -194,6 +194,14 @@ local function flee(c, name, target, opts)
   if not c.cast(name, target, opts) then return false end
   if memory.pressed_at == c.obs.tick then
     memory.fled = c.obs.tick
+    -- Whom, and where they stood: some are gone from sight a moment later (a
+    -- Kurzen Commando sneaks itself), some are never called hostile (Dalaran's).
+    memory.fled_from = {}
+    for _, u in ipairs(c.obs.units) do
+      if u.x and not u.dead and (u.targeting_me or c.enemy and u.guid == c.enemy.guid) then
+        memory.fled_from[u.guid] = { x = u.x, y = u.y, z = u.z }
+      end
+    end
     wb.stop_attack()                                -- a swing of our own shows us again, or wakes the one we blinded
   end
   return true
@@ -212,6 +220,37 @@ end
 local function grouped(o)
   for _, m in ipairs(o.party or {}) do
     if m.in_view and not m.dead and m.guid ~= o.guid then return true end
+  end
+  return false
+end
+
+-- Alone and eating: hidden for the meal. The first bite ends a Vanish or a
+-- Stealth (Food lacks the mark in Spell.dbc, AttributesEx 0x20, that Sprint
+-- has: may be used hidden), but Stealth may be pressed sitting (Attributes
+-- 0x08000000) and does not end the meal. Of 22 rogues dead in a rest begun
+-- within 20 s of a Vanish, 11 were attacked within two seconds of sitting
+-- down (residents' logs up to 27 December).
+-- After the meal the Stealth is dropped again: it walks slowly.
+function M.rest(c)
+  local o = c.obs
+  if o.in_combat or grouped(o) then return false end
+  local eating = false
+  for _, a in ipairs(wb.auras(o.guid) or {}) do
+    local f = not a.harmful and wb.spell(a.spell)
+    for _, kind in ipairs(f and f.auras or {}) do
+      if kind == 84 and f.name == "Food" then eating = true end
+    end
+  end
+  if eating then
+    if c.has("Stealth") or c.has("Vanish") or not c.cast("Stealth", nil, NOW) then return false end
+    if not memory.meal_hid then wb.log(string.format("hidden for the meal, health %.0f%%", 100 * c.hp)) end
+    memory.meal_hid = true
+    return true
+  end
+  if memory.meal_hid and c.hp >= 0.7 then
+    memory.meal_hid = nil
+    local a = c.aura(nil, "Stealth")
+    if a then wb.cancel_aura(a.spell) end
   end
   return false
 end
