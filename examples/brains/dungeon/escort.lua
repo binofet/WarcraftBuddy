@@ -76,15 +76,17 @@ local function leader_of(obs)
 end
 
 -- Whether he is logged in: true, false, or nil where it is not known. While he is in our party, though offline, it is
--- never false: grouped with him nobody goes far. The client has no word yet for who is logged in outside the party:
--- wb.online(name) -> true, false or nil is asked for; without it nobody is ever known to be away.
+-- never false: grouped with him nobody goes far. Outside it wb.online says it, from the server's who list: nothing at
+-- first, and in an older client the word is missing. Neither counts as away. Asked anew as often as the server answers,
+-- every five seconds: he is not to wait for us.
 local function owner_on(obs)
   for _, m in ipairs(obs.party) do
     if trusted(m.name) then if m.online ~= false then return true end return nil end
   end
   local online = rawget(wb, "online")
   if not (online and memory.leader) then return nil end
-  return online(memory.leader)
+  local known = online(memory.leader, 5)
+  return known
 end
 
 local function unit_of(obs, guid)

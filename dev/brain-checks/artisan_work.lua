@@ -309,6 +309,13 @@ do
     expect(got == "Briarthorn", "without the leave: the plant near by", got)
     got = to(5200, true, true)
     expect(got == "Briarthorn", "5,200 yd: too far with leave too", got)
+    -- The owner was here for a minute and we came back (artisan.back forgets the place): the ground starts anew here.
+    to(3300, true, true)
+    memory.artisan.origin, memory.artisan.place = nil, nil
+    tick = tick + 200
+    artisan.step({ tick = tick, time = 1000 + tick / 4, guid = "1", race = 1, level = 56, map = 0, x = 50, y = 0, z = 0, free_slots = 30,
+                   objects = {}, units = {}, party = {}, items = {}, errands = {}, money = money }, {}, nil, true)
+    expect(memory.artisan.origin and memory.artisan.origin.x == 50, "after a short visit of the owner: how far we go is measured from here", "")
     NAMES[8839], NAMES[13443], wb.object = n0, m0, ob
   end
   wb.services, wb.friendly = sv1, nil
