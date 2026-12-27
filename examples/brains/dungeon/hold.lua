@@ -91,6 +91,11 @@ local function still(obs)
   memory.charmed_at = since
   if obs.tick - since <= 32 then return now end
   memory.sleepless = memory.sleepless or {}
+  -- Said, that the log can tell a hold refused time and again from one never asked for. (The second
+  -- Vault Warder, dga-ulda-pk5, 27 Dec 2026, 05:24:33: given up without a word.)
+  if not memory.sleepless[now.guid] then
+    wb.log(string.format("DG given up holding %s (%s): eight seconds without the spell on it", tostring(now.name or now.entry), now.guid))
+  end
   memory.sleepless[now.guid] = true
   return nil
 end
