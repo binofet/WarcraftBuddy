@@ -117,6 +117,7 @@ local function count(what, n)
   if what == "deaths" and type(sf) == "table" and sf.fight ~= nil and sf.fight == memory.run.pulls then
     memory.run.sap_fail_deaths = (memory.run.sap_fail_deaths or 0) + 1
   end
+  if what == "deaths" and leading then include("hold").death() end
 end
 
 -- ------------------------------------------------------------ tank story
@@ -4320,7 +4321,7 @@ local function finish_run(obs)
                          r.short_rests or 0, r.short_rest_deaths or 0, r.sleepers or 0, r.tank_deaths or 0, r.oom_calls or 0,
                          100 * (r.start_mana or 0) / math.max(r.start_fights or 0, 1), r.dry_starts or 0, r.retreats or 0, r.tails or 0, r.settles or 0, r.stuck or 0, r.walk_taunts or 0,
                          r.sap_held or 0, r.sap_failed or 0, r.sap_fail_deaths or 0,
-                         r.callers_learned or 0, r.caller_goes or 0, r.caller_stops or 0))
+                         r.callers_learned or 0, r.caller_goes or 0, r.caller_stops or 0) .. include("hold").run_word(r))
   include("events").out("run_end", obs.time, { run = r.n or 0, instance = party.instance, seconds = math.floor(obs.time - (r.at or obs.time) + 0.5), pulls = r.pulls or 0,
                                                kills = r.kills or 0, bosses = r.bosses or 0, deaths = r.deaths or 0, wipes = r.wipes or 0 })
   if r.used == true then
@@ -5947,7 +5948,7 @@ local function clear(obs, foes, goal)
                            type(memory.fight_gap) == "number" and string.format(" anchor_gap=%.0f", memory.fight_gap) or ""))
     include("events").out("fight_over", obs.time, { fight = memory.run.pulls or 0, seconds = obs.time - memory.fighting, hp = obs.health / math.max(obs.max_health, 1),
                                                     most = memory.run.most or 0, leader_died = false })
-    include("hold").told(obs, say)
+    include("hold").told(obs, say, healer_mana(obs))
     include("let_go").over(obs, say)   -- one that swims and will not stay
     memory.fight_gap = nil
     if memory.pull_spot then
@@ -9640,6 +9641,7 @@ end
 function on_input(text)
   if string.match(text, "^flags .+") then memory.flags_ask = string.lower(string.sub(text, 7)) return end
   if text == "thrown" then include("down").told() return end
+  if include("hold").trial(text) then return end
   if text == "trace" then memory.trace_till = (memory.last_tick or 0) + 240 return end
   if string.match(text, "^party ") then   -- "party <tank> <healer> <three more> <dungeon>": one run together (chance.lua)
     local five, why = include("chance").order(text, data, me)

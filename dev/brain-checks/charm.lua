@@ -139,6 +139,38 @@ KEPT = nil
 r, seen = dry(999, nil, { 25, 99 })
 expect(seen[30].charmed and not seen[70].charmed and FOUGHT[KEPT], "eight seconds without the hold: fought", tostring(memory.target))
 
+-- The trial: with the sheep asleep a second one at two others on us; "turns": every other fight.
+local function trial(word, n, mage, pulls, run)
+  return leader(n, mage, 3, { before = function(_, tick)
+    if tick == 1 then on_input(word) memory.run.pulls, memory.run.n = pulls or 5, run or 1 end
+    if memory.sleeper then held[memory.sleeper] = 118 end
+  end })
+end
+r = trial("charm off", 3, 1)
+expect(r.sleeper and not r.charmed and memory.charm_note.two > 0, "three with the sheep, no trial: the sheep alone, and counted", r.charmed)
+r = trial("charm early", 3, 1)
+expect(r.sleeper and r.charmed and r.charmed ~= r.sleeper and r.charmed ~= r.target, "the trial: one asleep, one charmed, one struck", r.charmed)
+r = trial("charm early", 2, 0)
+expect(not r.charmed, "the trial, two and no sheep: nobody", r.charmed)
+local a, b2, c2 = trial("charm turns", 3, 1, 5, 1).charmed, trial("charm turns", 3, 1, 6, 1).charmed, trial("charm turns", 3, 1, 5, 2).charmed
+expect(a and not b2 and not c2, "by turns: one fight, not the next, and the other way round in the next run", tostring(a) .. " " .. tostring(b2) .. " " .. tostring(c2))
+-- A death in such a fight ends it, one in the other kind does not; and the run's line says it was on.
+local function dies(pulls)
+  leader(3, 1, 3, { before = function(_, tick)
+    if tick == 1 then on_input("charm turns") memory.run.pulls, memory.run.n = pulls, 1 end
+    if memory.sleeper then held[memory.sleeper] = 118 end
+    if tick == 20 then on_message("Degbel", "hi 129 dps 1 0 0 1 0 0 - 0") end
+  end })
+  return memory.charm_trial, include("hold").run_word(memory.run), memory.run.deaths
+end
+local on, word2, deaths = dies(5)
+expect(not on and word2 == " charm_trial=1" and deaths == 1, "a death in a fight of the trial: off, and the run's line keeps it", tostring(on) .. word2 .. " " .. tostring(deaths))
+on, word2, deaths = dies(6)
+expect(on == "turns" and word2 == " charm_trial=0" and deaths == 1, "a death in a fight played as before: goes on", tostring(on) .. word2 .. " " .. tostring(deaths))
+leader(3, 1, 3)
+expect(include("hold").run_word(memory.run) == "", "no trial: the run's line as it was", include("hold").run_word(memory.run))
+expect(not include("hold").trial("charmed") and not include("hold").trial("charm x"), "another word: not ours")
+
 -- Her cast runs to its end and nothing is on it: twice on one kind, and that kind is no more
 -- named. `how`: "lands", "stopped", "failed" (at its very end), "struck" (its health falls as the cast ends), nil: nothing.
 local KEEP
