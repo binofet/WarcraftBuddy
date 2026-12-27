@@ -984,6 +984,7 @@ end
 -- The casters' presses that cost no global cooldown by the spell data (Spell.dbc, field 206 is 0),
 -- whoever presses them: the next spell need not wait. (Mages of the dungeon parties, recordings of 25 to 27
 -- Dec 2026: after 695 Icy Veins the next spell began 1.5 s later in the middle, all of it for nothing.)
+-- The client says it for every spell (wb.spell's `gcd`, seconds, 0 for none); these names are for one that does not yet.
 local NO_GCD = { ["Icy Veins"] = true, ["Cold Snap"] = true, ["Elemental Mastery"] = true, ["Power Infusion"] = true,
                  ["Barkskin"] = true, ["Blood Fury"] = true }
 
@@ -1003,10 +1004,11 @@ function c.cast(name, target, opts)
   if not HOLDS[name] and turned(target) then return false end
   if (AREA[name] or WIDE[name]) and turned_near(type(target) == "table" and target or nil) then return false end
   if c.waiting or not c.ready(name) then return false end
-  local no_gcd = NO_GCD[name] or opts and opts.off_gcd
-  if not c.free and not no_gcd then return false end
   local s = book[name]
   local f = fact(s.id)
+  local no_gcd = opts and opts.off_gcd
+  if type(f.gcd) == "number" then no_gcd = no_gcd or f.gcd == 0 else no_gcd = no_gcd or NO_GCD[name] end
+  if not c.free and not no_gcd then return false end
   local unit = type(target) == "table" and target or nil
   -- Not a strike in arm's reach: a dodge or a parry is everyday there.
   local kept = unit and unit.hostile ~= false and unit.guid ~= obs.guid and f and (f.range or 0) > 6 and
