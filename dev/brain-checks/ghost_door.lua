@@ -30,6 +30,7 @@ local function scene(opt)
   memory.woke = "used"
   memory.died = { tick = 1, map = opt.died_map, inside = opt.guessed or nil }
   if opt.at ~= nil then memory.died.at = opt.at end
+  if opt.release then memory.died = nil end
   if opt.shape then memory.knock_n, memory.step_back, memory.in_door = "x", "x", nil end
   for tick = 2, opt.ticks do
     -- The ghost walks three yards a tick toward what it last asked for.
@@ -40,15 +41,23 @@ local function scene(opt)
       if d <= 3 then pos.x, pos.y, goal = goal.x, goal.y, nil else pos.x, pos.y, moving = pos.x + dx / d * 3, pos.y + dy / d * 3, true end
     end
     memory.now = tick / 4
-    local dx, dy = MARK.x - pos.x, MARK.y - pos.y
-    decide({ tick = tick, time = tick / 4, guid = "000000000000025B", map = 530, x = pos.x, y = pos.y, z = -14.6, facing = 0, health = 1, max_health = 4722,
+    -- opt.release: a body until that tick, where opt.lay says; at the graveyard (pos) from then on, a ghost by its aura one tick later.
+    local lay = opt.release and tick < opt.release
+    local risen = not (opt.release and tick <= opt.release)
+    local stand = lay and opt.lay or pos
+    if opt.odd and tick == opt.release + 1 then memory.died.was = "x" end
+    if lay then goal = nil end
+    local mark = opt.mark or MARK
+    local dx, dy = mark.x - stand.x, mark.y - stand.y
+    decide({ tick = tick, time = tick / 4, guid = "000000000000025B", map = 530, x = stand.x, y = stand.y, z = -14.6, facing = 0, health = 1, max_health = 4722,
              power = 0, max_power = 100, power_type = 1, level = 61, class = 1, money = 1000, free_slots = 20, items = {}, units = {}, objects = {},
-             errands = {}, presses = {}, auras = {}, in_combat = false, moving = moving, move_remaining = 0, dead = true, ghost = true,
-             corpse = { x = MARK.x, y = MARK.y, z = MARK.z, distance = math.sqrt(dx * dx + dy * dy), same_map = true, wait = 0 },
+             errands = {}, presses = {}, auras = {}, in_combat = false, moving = moving, move_remaining = 0, dead = true, ghost = risen,
+             corpse = { x = mark.x, y = mark.y, z = mark.z, distance = math.sqrt(dx * dx + dy * dy), same_map = true, wait = 0 },
              party = opt.party or { { name = "Ourmir", guid = "000000000000025C", online = true, in_view = false, health = 3857, max_health = 3857, power = 900, max_power = 900,
                          power_type = 0, dead = false, distance = 999, level = 61 } } })
   end
 end
+local function field_gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 local function to_mark() local n = 0 for _, m in ipairs(moves) do if (m.x - MARK.x) ^ 2 + (m.y - MARK.y) ^ 2 < 30 * 30 and (m.x - DOOR.x) ^ 2 + (m.y - DOOR.y) ^ 2 > 30 * 30 then n = n + 1 end end return n end
 local function steps()
   local seen, n = {}, 0
@@ -88,6 +97,19 @@ do
   local said_it
   for _, l in ipairs(said) do if string.find(l, "going by where we fell", 1, true) then said_it = true end end
   expect(ok and not said_it, "the body shown where we fell: as before, nothing said", tostring(err))
+end
+-- Released, at the graveyard one tick before the ghost's aura (Oulbel, 2026-12-27 07:31:09): where we fell stays where the body lies.
+do
+  local OFF = { x = MARK.x + 900, y = MARK.y, z = MARK.z }
+  local ok, err = pcall(scene, { release = 40, lay = OFF, mark = OFF, ticks = 90 })
+  local a = memory.died and memory.died.at
+  expect(ok and a and field_gap(a, OFF) < 1, "released: we fell where the body lies, not at the graveyard", tostring(err) .. " " .. (a and a.x .. " " .. a.y or "nil"))
+  -- Placed as a body, the body shown where we were not before: the new place, as before.
+  ok, err = pcall(scene, { release = 40, lay = OFF, ticks = 90 })
+  a = memory.died and memory.died.at
+  expect(ok and a and field_gap(a, OFF) > 60, "moved as a body: not where we lay before", tostring(err) .. " " .. (a and a.x or "nil"))
+  ok, err = pcall(scene, { release = 40, lay = OFF, mark = OFF, odd = true, ticks = 90 })
+  expect(ok, "a kept place of another shape: no error", tostring(err))
 end
 -- Died inside (map 543): four minutes of ticks at a door that takes nobody.
 scene({ died_map = 543, ticks = 600 })
