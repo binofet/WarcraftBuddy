@@ -340,6 +340,8 @@ local function town(obs)
   end
   if worst > 0.9 then
     if memory.mending_gear then memory.mending_gear = nil say(obs, "gear mended") end
+    -- Talents too: one whose points were taken back in a town stood there with 52 free (27 Dec 09:23).
+    if talents.spend(obs) then return end
     return stand(obs)
   end
   if not memory.smiths or memory.smiths.map ~= obs.map or obs.tick % 40 == 0 then
@@ -6470,6 +6472,11 @@ function decide(obs)
   end
   if memory.gift and #foes == 0 and gift.run(obs, grouped()) then return gate("gift") end
   if watched(obs) then return gate("watched") end
+  -- A druid who tanks is a bear from the pull's call on, not from its first press at a target.
+  if role == "tank" then
+    local called = leading and memory.phase or memory.orders and obs.time - memory.orders.time <= FRESH and obs.time >= memory.orders.time and memory.orders.phase
+    if tank.guard(obs, obs.map == here.map and (called == "pull" or called == "fight" or obs.in_combat and #foes > 0)) then return end
+  end
   if leading then
     if not (obs.dead or obs.ghost) then memory.died = nil end
     return lead(obs, foes)
