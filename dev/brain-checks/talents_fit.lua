@@ -128,6 +128,11 @@ expect(spent(221) == 5, "an older client: the tree by its shape", asked[1])
 go = born(ROGUE, 4, 52, DAGGER, DAGGER, { old = true, word = "talents 201:2 221:3 1827:2 181:5 221:5 204:1 186:3 1122:2 223:1 182:5 1706:2 1122:4 205:1 1705:3 1703:1 1825:5 1709:1 2074:2 1703:2 2073:1 241:3 261:2 262:2" }) go()
 expect(points == 0 and not broken and spent(182) == 5 and spent(241, 261, 262) == 7 and spent(184, 242) == 0, "and there an order written out is followed: the sap order for two daggers, 52 points", broken or points)
 
+-- After an unlearning: all of them as fast as the server answers.
+born(ROGUE, 4, 52, DAGGER, DAGGER)
+for i = 1, 60 do M.spend({ class = 4, level = 61, items = worn, tick = 1000 + i }) end
+expect(points == 0 and not broken, "52 points in 60 ticks, fifteen seconds", points)
+
 -- Points left and nothing to be had: the list is not judged again at every tick.
 go = born(WARRIOR, 1, 60, MACE) go()
 local looks, all = 0, wb.talents

@@ -260,8 +260,12 @@ end
 
 function M.spend(obs)
   if not wb.talent_points or obs.in_combat or obs.dead or obs.ghost then return false end
-  if memory.talent_at and obs.tick >= memory.talent_at and obs.tick - memory.talent_at < WAIT_TICKS then return false end
   local points = wb.talent_points()
+  -- Fewer points than when we asked: the last one was taken, and the next is asked for at once. Fifty after an
+  -- unlearning are then spent as fast as the server answers, not one in two seconds.
+  local asked = memory.talent_last
+  if memory.talent_at and obs.tick >= memory.talent_at and obs.tick - memory.talent_at < WAIT_TICKS and
+     not (asked and points < asked.points and memory.talent_idle ~= points) then return false end
   if points == 0 then return stands(obs) end
   local list = wb.talents()
   if not list then return false end
@@ -286,7 +290,7 @@ function M.spend(obs)
     if not last or last.id ~= t.id or last.points ~= points then
       memory.talent_last = { id = t.id, points = points, tries = 0 }
     end
-    memory.talent_at, memory.talent_told = obs.tick, nil
+    memory.talent_at, memory.talent_told, memory.talent_idle = obs.tick, nil, nil
     wb.learn_talent(t.id)
     return true
   end
@@ -305,7 +309,7 @@ function M.spend(obs)
     local t = choose(list, tab, banned)
     if t then return take(t) end
   end
-  memory.talent_at = obs.tick      -- nothing to be had for what is left: not looked through again every tick
+  memory.talent_at, memory.talent_idle = obs.tick, points      -- nothing to be had for these: not looked through again every tick
   return false
 end
 

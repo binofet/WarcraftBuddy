@@ -9819,6 +9819,7 @@ function decide(obs)
   end
   if obs.in_combat then memory.fought_at = obs.time end
   if party and party.raid then talents.role = role_of(obs) end   -- a raid's tanks and healers fill the trees of their part
+  if talents.spend(obs) then return end      -- before all else: nobody walks into a fight with points unspent (27 Dec)
   memory.branch = "before following"   -- the steps of follow() name themselves
   -- Where a fresh process woke: inside, a run may be taken up (resume).
   -- A run already in memory (a reload, not a restart) is not one to take up:
