@@ -304,8 +304,51 @@ local function struck(obs, v)
   v.power = power
   return hit, health
 end
+-- One that is on us and never comes: it stood where it stood, struck none of
+-- ours, was not struck, and then we lost it from view by going farther from it
+-- than we were. (Not by a full list, which leaves out the farthest.) It is not attacking us,
+-- though the server has it and us in combat: what is ours to do is go on, and
+-- pull it when it is its turn. It counts again the moment it stands elsewhere,
+-- has lost health, or any of ours is struck. (The Deadmines, Hosdan's five,
+-- 2026-12-26 20:42 to 21:57: a Defias Taskmaster 59 yards off; the tank fell back
+-- round a corner, there it was farther than the client lists, "fight over"; on
+-- again, and it was in view: some 360 fights of nine seconds without a blow.)
+local FULL = 24   -- so many the client lists, the nearest (M.crowded, below)
+local function never_came(obs, hit, ours)
+  local n = memory.never_came
+  if type(n) ~= "table" or type(n.on) ~= "table" or type(n.out) ~= "table" or n.map ~= obs.map or type(n.tick) ~= "number" or obs.tick < n.tick then
+    n = { on = {}, out = {}, map = obs.map }
+    memory.never_came = n
+  end
+  n.tick = obs.tick
+  if hit then
+    n.out = {}
+    for _, e in pairs(n.on) do if type(e) == "table" then e.real = true end end
+  end
+  local seen = {}
+  local function same(e, u) return type(e) == "table" and e.x == u.x and e.y == u.y and e.health == u.health end
+  for _, u in ipairs(obs.units) do
+    if u.guid and not u.is_player then
+      seen[u.guid] = true
+      if n.out[u.guid] ~= nil and (u.dead or not same(n.out[u.guid], u)) then n.out[u.guid] = nil end
+      if u.dead or not (u.target and ours[u.target]) or n.out[u.guid] then n.on[u.guid] = nil
+      elseif type(n.on[u.guid]) ~= "table" then n.on[u.guid] = { x = u.x, y = u.y, health = u.health, name = u.name, real = hit or nil, off = u.distance }
+      elseif not same(n.on[u.guid], u) then n.on[u.guid].real = true end
+    end
+  end
+  for guid, e in pairs(n.on) do
+    if not seen[guid] then
+      n.on[guid] = nil
+      if type(e) == "table" and not e.real and type(e.x) == "number" and type(e.off) == "number" and #obs.units < FULL and obs.x and M.gap(obs, e) > e.off then
+        n.out[guid] = e
+        wb.log(string.format("DG %.1f not attacking us: %s stood at %.0f %.0f with none of ours struck, and is out of our view: we go on", obs.time or 0, tostring(e.name), e.x, e.y))
+      end
+    end
+  end
+  return n.out
+end
 -- Whether a creature is set aside; asked once a tick.
-local function set_aside(obs)
+local function set_aside(obs, ours)
   local v = memory.no_fight
   if type(v) ~= "table" or type(v.foes) ~= "table" or type(v.tick) ~= "number" or obs.tick < v.tick or obs.tick - v.tick > 40 then
     v = { foes = {} } memory.no_fight = v
@@ -313,6 +356,7 @@ local function set_aside(obs)
   if v.tick == obs.tick then return v.foes end
   v.tick = obs.tick
   local hit, health = struck(obs, v)
+  v.out = never_came(obs, hit, ours)
   local hurt = obs.in_combat or hit
   v.health = health
   if hurt then v.foes = {} return v.foes end
@@ -339,12 +383,13 @@ end
 
 function M.engaged(obs, ours, yet)
   local list = {}
-  local aside = set_aside(obs)
+  local aside = set_aside(obs, ours)
+  local away = type(memory.no_fight) == "table" and memory.no_fight.out or {}
   local was = memory.was_on
   if type(was) ~= "table" then was = {} memory.was_on = was end
   for _, unit in ipairs(obs.units) do
     if living(unit) and not ours[unit.guid] and (unit.hostile or flag(unit.unit_flags, 0x80000)) then
-      if type(aside[unit.guid]) == "table" and aside[unit.guid].out then
+      if type(aside[unit.guid]) == "table" and aside[unit.guid].out or away[unit.guid] then
         was[unit.guid] = nil
       elseif unit.target and ours[unit.target] then
         was[unit.guid] = obs.time
@@ -381,7 +426,6 @@ end
 -- seconds later, and nobody had turned.) With a full list, whoever fights one
 -- of us or our beasts is put in from wb.foes. Not the others: an idle one put
 -- in would be pulled.
-local FULL = 24
 function M.crowded(obs, say)
   local foes = rawget(wb, "foes")
   if not foes or type(obs.units) ~= "table" then return end
