@@ -24,7 +24,8 @@ local function start(w)
     path = function(x, y, z) if W.nopath then return nil, "no way" end if W.stuck and W.ghost then return nil, "no way" end return { length = math.abs(x - W.x), points = { { W.x, 0, 0 }, { x, y, z } } } end,
     move_to = function(x, y) if W.nopath or W.stuck and W.ghost then return nil, "no way" end W.go = { x = x, y = y } return true end, stop = function() W.go = nil end,
     release = function() return ask("release", nil, function() W.ghost, W.dead, W.x, W.go = true, false, W.grave, nil return true end) end,
-    reclaim = function() return ask("reclaim", nil, function() if W.wait > 0 or math.abs(W.x - W.body) > 39 then return false, 1 end W.ghost, W.hp, W.body, W.go = false, 50, nil, nil return true end) end,
+    reclaim = function() return ask("reclaim", nil, function() if W.wait > 0 or math.abs(W.x - W.body) > 39 then return false, 1 end W.ghost, W.hp, W.body, W.go = false, 50, nil, nil
+      if W.blink then W.dead, W.hp, W.body, W.wait, W.deaths, W.blinked = true, 0, W.x, 30, W.deaths + 1, true end return true end) end,
     equip = function(g, s) return ask("equip", g, function() if W.combat and s < 15 then return false, 60 end by_guid(g).worn, by_guid(g).slot = true, s return true end) end,
     unequip = not W.old and function(g) return ask("unequip", g, function()
       if W.refuse == g then return false, 22 end
@@ -237,4 +238,19 @@ for what, seen in pairs({ ["noticed everywhere, most room behind"] = { 30 }, ["u
   for _ = 1, 800 do tick() if not W.ghost then break end end
   expect(not W.ghost and W.x - body > 30, what .. ": up at the far end of the reach", W.x - body)
 end
+-- Killed on the very spot before we look again (Joxfay, 2026-12-26 20:22 to
+-- 20:28): each a death, and the next place is further on.
+start({ from = 120, to = 330 })
+ground.start(WAY)
+for _ = 1, 400 do tick() if W.deaths == 1 and W.ghost then break end end
+local first, up = W.body, 0
+for _ = 1, 6000 do
+  local ghost = W.ghost
+  if up < 3 and ghost then W.blink = true end
+  tick()
+  if W.blinked then up, W.blinked = up + 1, nil end
+  if up >= 3 then W.blink = nil break end
+end
+expect(up == 3 and W.body - first > 90, "dead on the spot three times: each time a reach further on", W.body - first)
+expect(memory.enemy_ground.deaths >= 3, "and each counted but the one not yet looked at", memory.enemy_ground.deaths)
 if bad > 0 then error("failed: " .. bad) end
