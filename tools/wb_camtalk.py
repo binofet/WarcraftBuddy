@@ -724,15 +724,19 @@ class Slot:
             return False
         self.glance_at = None
         m.know(now)
-        before = show.turns(m.name)
-        text = before is not None and show.line(self.tag, m, 'watched', [], [])
+        text = show.turns(m.name) is not None and show.line(self.tag, m, 'watched', [], [])
         if not text or not self.here(m.name):
             return False
+        # Read once the line is ready, and each reading against the one before it: the count looks back ten
+        # seconds only, so an older turn drops out of it while we wait (Tirion, 26 Dec: Desfay 1, 0, then 1).
+        before = show.turns(m.name) or 0
         show.glance(m.name)
         for _ in range(int(show.cfg.get('glance_wait', 20) * 2)):       # it turns at its next easy step on a walk
             self.sleep(0.5)
-            if (show.turns(m.name) or 0) > before:
+            seen = show.turns(m.name) or 0
+            if seen > before:
                 break
+            before = seen
         else:
             show.log(self.tag, '%s: did not turn to the camera, nothing said' % m.name)
             return True

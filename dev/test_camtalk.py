@@ -299,3 +299,11 @@ k.show.glance = lambda name: setattr(k.show, 'glanced', name)
 k.camera('Hunta', 1)
 k.go(30)
 expect(not hasattr(k.show, 'glanced'), 'glance_every_min 0: never', '')
+# An older turn drops out of the ten seconds while we wait: 1, 0, then 1 is still the turn.
+d = Stage(glance_every_min=0.0001)
+seq = iter([1, 1, 0, 0, 1, 1, 1, 1])
+d.show.turns = lambda name: next(seq, 1)
+d.show.glance = lambda name: None
+d.camera('Hunta', 1)
+d.go(4)
+expect('watched' in d.slot.mind.used, 'a rise after a fall is the turn', d.slot.mind.used)
