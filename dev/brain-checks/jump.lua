@@ -45,8 +45,27 @@ expect(jump.to(o, DENDRITE) == "going" and #casts == 1, "cast, and not yet carri
 o.tick, o.x, o.y, o.z = 1044, 7992, -2680, 512
 expect(jump.to(o, DENDRITE) == nil and said[#said]:find("there", 1, true), "there: on by foot")
 expect(jump.serves(o, DENDRITE) == nil, "30 yd from the goal: walked, not cast again")
+memory.jump.no_ride = o.tick + 9            -- (the druids' ride out: moonglade_ride.lua)
 expect(jump.back(o, { map = 1, x = 3000, y = -1000, z = 0 }) == true and used[1] == "0x1", "no way on: home by the hearthstone")
 expect(jump.back(o, DENDRITE) == false and #used == 1, "once")
+-- Only where it saves time, by the game's own figures: ten seconds' cast, a mount's one and a half and 60% more speed.
+do
+  local KODO = 64657
+  local function near(yards, own, up)
+    local jump = start()
+    if own then book[#book + 1] = { id = KODO, name = "White Kodo" } end
+    local plain = wb.spell
+    wb.spell = function(id) if id == KODO then return { cast_time = 1.5, auras = { 78, 32 }, points = { 1, 60 } } end return plain(id) end
+    wb.mounted = function() return up or false end
+    o.x, o.y, o.z = DENDRITE.x, DENDRITE.y - yards, 490
+    return jump.serves(o, DENDRITE)
+  end
+  expect(near(125, true, true) == nil, "125 yd, mounted: ridden, not cast (Dunmir, 26 Dec)")
+  expect(near(125, true) == nil, "125 yd, a mount to get on: ridden too")
+  expect(near(125) == MOON, "125 yd afoot, no mount: the cast is the quicker")
+  expect(near(90) == nil, "90 yd afoot: walked")
+  expect(near(400, true, true) == MOON, "400 yd, mounted: cast")
+end
 -- What it is not for.
 jump = start() o.x, o.y = 7950, -2650
 expect(jump.serves(o, DENDRITE) == nil, "nearer on foot than the cast takes: no")
@@ -90,6 +109,7 @@ o.tick, o.x, o.y, o.z = 1043, 7992, -2680, 512
 jump.to(o, { map = 1, x = 7950, y = -2600, z = 490 })            -- it is an errand that asks at that moment
 expect(memory.jump.landed ~= nil, "and carried: the landing is known")
 expect(jump.back(o, { map = 1, x = 7975, y = -2690, z = 490 }) == false and #used == 0, "a trader close by with no way to him: no reason to leave")
+memory.jump.no_ride = o.tick + 9
 expect(jump.back(o, DENDRITE) == true and #used == 1, "no way to the one it was cast for: home")
 -- Refused, or struck while casting: left for ten minutes.
 jump = start() jump.to(o, DENDRITE) o.casting_spell = nil o.tick = 1010

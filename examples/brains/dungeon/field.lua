@@ -131,6 +131,7 @@ local function spin_of(spell)
               local span = type(f.duration) == "number" and f.duration > 0 and math.min(f.duration, FIGHT) or FIGHT
               local one = (e == 2 or e == 9) and type(t.points) == "table" and type(t.points[j]) == "number" and t.points[j] > 0 and t.points[j] or math.huge
               found = { reach = t.radius, name = f.name or t.name, takes = one * span / every, lasts = type(f.duration) == "number" and f.duration > 0,
+                        mutes = type(t.auras) == "table" and (t.auras[1] == 27 or t.auras[2] == 27 or t.auras[3] == 27),   -- 27: a silence
                         holds = f.auras[1] == 26 or f.auras[2] == 26 or f.auras[3] == 26 } end   -- damage, by spell or by weapon
           end
         end
@@ -185,6 +186,12 @@ end
 -- Furnace, 2026-12-26 01:35:11 to 01:35:26: laid under him every twenty
 -- seconds, a minute each, 1 yard wide at first and 8 at the end; 350 to 580 a
 -- second on the tank that stood in it, 5,851 of the 13,300 that killed it.)
+-- As with one spinning, only one that would take all the health we have left;
+-- and for who lives by mana one that silences. (Uldaman, 2026-12-26 18:23:15 to
+-- 18:24:22, from the recording: the Stone Keeper's Sand Storms, 15 to 20 a
+-- second, thirty seconds each, wandering. The rogue, 1,890 health, gave way to
+-- five of them, stood fifty yards from the party waiting for them to go, and
+-- died there alone to a Stone Steward; the storms had taken 17 of it.)
 local UNSELECTABLE = 0x2000000
 function M.clouds(obs)
   local list
@@ -193,7 +200,8 @@ function M.clouds(obs)
     if type(flags) == "number" and flags % (2 * UNSELECTABLE) >= UNSELECTABLE and not u.hostile and not u.is_player and not u.in_party and not u.dead and
        type(u.x) == "number" and type(u.y) == "number" and type(u.guid) == "string" then
       for _, a in ipairs(auras_of(u)) do
-        if type(a) == "table" and not a.mine and type(a.spell) == "number" and spin_of(a.spell) then
+        local s = type(a) == "table" and not a.mine and type(a.spell) == "number" and spin_of(a.spell)
+        if s and (s.takes >= (obs.health or 0) or s.mutes and obs.power_type == 0) then
           list = list or {}
           list[#list + 1] = u
           break
@@ -510,13 +518,28 @@ function M.way(unit)
   return seen and seen.len or nil
 end
 
--- The nearest enemy worth pulling and those that would come with it. `skip`
+-- How far a creature notices one of level `low`: 20 yards at its own level, one
+-- more or less a level, 5 at the least and 45 at the most; some from farther
+-- (notice_far.lua, the game's data). (Ouldan's five, the Underbog, 2026-12-26
+-- 18:57:21 to 18:58:39, all bosses but the last down and nobody dead till then:
+-- an Underbog Lord fought thirty yards from where another walks his round. They
+-- notice from 35. Both at once, all five dead.)
+local FAR
+local function sees_from(u)
+  FAR = FAR or include("notice_far")
+  return FAR[u.entry or 0] or 20
+end
+local function notice(u, low) return math.max(5, math.min(45, sees_from(u) + (u.level or low) - low)) end
+M.notice = notice
+
+-- The nearest enemy worth pulling and those that would come with it; with
+-- `far` one that notices from farther than most, from so much farther. `skip`
 -- answers whether a unit is out of the question for now.
-function M.pack(obs, reach, skip)
+function M.pack(obs, reach, skip, far)
   local lead
   local ours = M.ours(obs)
   for _, unit in ipairs(obs.units) do
-    if living(unit) and unit.hostile and unit.distance <= reach and math.abs(unit.z - obs.z) < 12 and
+    if living(unit) and unit.hostile and unit.distance <= reach + (far and sees_from(unit) or 20) - 20 and math.abs(unit.z - obs.z) < 12 and
        not skip(unit) and (not lead or unit.distance < lead.distance) and not M.walled(obs, unit, ours) then
       lead = unit
     end
@@ -562,11 +585,12 @@ function M.crowd(obs, yards)
 end
 
 -- A patrol that is about to walk into the fight: on the move, not of this
--- pack, and near it or near where we mean to fight.
-function M.patrol_near(pack, others, anchor)
+-- pack, and near it or where we mean to fight; with our
+-- `level`, near enough to notice us there.
+function M.patrol_near(pack, others, anchor, level)
   for _, unit in ipairs(others) do
     if (unit.moving or M.patrols(unit)) and M.patrols(unit) and
-       (M.gap(unit, pack[1]) < 24 or M.gap(unit, anchor) < 24) then
+       (M.gap(unit, pack[1]) < 24 or M.gap(unit, anchor) < math.max(24, level and notice(unit, level) or 0)) then
       return unit
     end
   end
@@ -704,10 +728,6 @@ function M.shooter(obs, foes, ours)
   end
 end
 
--- How far a creature notices one of level `low`: 20 yards at its own level, one
--- more or less a level.
-local function notice(u, low) return math.max(5, math.min(45, 20 + (u.level or low) - low)) end
-M.notice = notice
 -- How many yards `at` lies outside the notice of the nearest of `others`, by
 -- the lowest of us, who stands there too.
 -- Nor beside those who sit quiet (bystander.lua).

@@ -32,6 +32,7 @@ local supply = include("supply")
 local enchants = include("enchants")
 local market = include("market")
 local glance = include("world/glance")
+local unreleased = include("world/unreleased")
 local combat = include("combat")
 local artisan = include("artisan")
 local fishing = include("fishing")
@@ -1413,6 +1414,7 @@ end
 -- While our own call says run, which step took each tick: a line when it changes
 -- (Thrall, 23 Dec: so calls with no flee line are seen, not inferred).
 function decide(obs)
+  unreleased.step(obs)
   -- Emotes (emotes.lua, Jaina, #669): a cheer, a wave, a joke in town. It never takes the
   -- tick and presses no spell; a fault in it is said once and costs no tick either.
   local fine, why = pcall(emotes.tick, obs)

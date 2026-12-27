@@ -2483,7 +2483,9 @@ local function planted_reach(u)
   local p = here and type(here.planted) == "table" and here.planted[u.entry or 0]
   return p or PLANTED_REACH, p ~= nil and p ~= false
 end
-local function planted_near(obs)
+-- `after`: the fight is over; then only what was planted in it, not what else
+-- comes into view on the way.
+local function planted_near(obs, after)
   local seen = type(memory.first_seen) == "table" and memory.first_seen or {}
   memory.first_seen = seen
   -- Only what comes into being while we have watched two seconds on end: just
@@ -2526,7 +2528,8 @@ local function planted_near(obs)
   for _, u in ipairs(list) do
     if type(u.distance) == "number" and u.guid and type(u.x) == "number" then
       local f = seen[u.guid]
-      if type(f) ~= "table" or type(f.tick) ~= "number" or obs.tick < f.tick then
+      if after and (type(f) ~= "table" or type(f.tick) ~= "number") then f = { moved = true }
+      elseif type(f) ~= "table" or type(f.tick) ~= "number" or obs.tick < f.tick then
         local close = u.distance <= 6
         for _, m in ipairs(obs.party or {}) do
           if not close and type(m.x) == "number" and type(m.y) == "number" and m.in_view ~= false and
@@ -2537,7 +2540,7 @@ local function planted_near(obs)
       end
       if f.moved == nil and u.moving then f.moved = true end
       local reach, known = planted_reach(u)
-      if (f.near or nf[u.entry] or known) and not f.moved and not u.moving and u.distance < reach + (u.type == 6 and 2 or 0) and
+      if (f.near or nf[u.entry] or known) and not f.moved and not u.moving and not (after and not include("mines").mind(obs, u)) and u.distance < reach + (u.type == 6 and 2 or 0) and
          not include("mines").leave(obs, here, u, f.near or f.fresh) then found[#found + 1] = u end
     end
   end
@@ -2653,8 +2656,8 @@ end
 -- Off all of them at once, to a place out of reach of each: away from where
 -- they stand together. The tank too: what is at us follows him off them.
 -- Said once for each new nearest.
-local function off_planted(obs)
-  local found = planted_near(obs)
+local function off_planted(obs, after)
+  local found = planted_near(obs, after)
   -- Rooted, no order to walk gets us off: we fight on where we are. (The same
   -- fight: the tank ten seconds with nothing pressed before his death, the
   -- Earthgrab Totem nine yards off.)
@@ -3365,7 +3368,7 @@ local SAP = true
 -- for each level we stand above it and more for each below (the server's
 -- rule), five at least.
 local function aggro_reach(obs, unit)
-  return math.max(5, math.min(45, 20 - ((obs.level or 0) - (unit.level or obs.level or 0))))
+  return field.notice(unit, obs.level or 0)
 end
 
 -- The spot `yards` behind a unit, by the way it faces.
@@ -5945,7 +5948,7 @@ local function clear(obs, foes, goal)
   local stop = goal or here.stops[memory.stop]
   -- Only what would notice us walking by. Outside, where the dead come back
   -- and we outlevel most of it, that is a little less.
-  local pack, others = field.pack(obs, goal and 23 or 30, skipped(obs))
+  local pack, others = field.pack(obs, goal and 23 or 30, skipped(obs), true)
   if pack and stop and include("lure").below(stop, pack[1], obs) then pack = nil end   -- those the tank swims to
   -- One standing where we killed in two fights before: the place fills again
   -- (Blackrock Depths, 22:50-22:55: Anvilrage Reservists stood again and again
@@ -6037,7 +6040,7 @@ local function clear(obs, foes, goal)
   if pack then
     if obs.moving then wb.stop() return end
     local plan, anchor = field.plan(obs, pack, others)
-    local patrol = field.patrol_near(pack, others, anchor)
+    local patrol = field.patrol_near(pack, others, anchor, obs.level)
     -- One that walks a beat standing among others that do not: a patrol
     -- passing through a pack makes one pack of two, and is waited out the
     -- same forty seconds at most, then pulled as it stands. (The Alliance
@@ -8839,9 +8842,24 @@ function decide(obs)
   if #foes > 0 and here and obs.map == here.map then include("bystander").calm(obs, foes) end   -- those who sit quiet beside it
   if not party.raid and here and obs.map == here.map and
      include("held_by").step(obs, foes, role ~= "healer" and shooter(obs), combat.fight, say) then memory.branch = "what holds us in combat" return end
+  -- What the fight planted outlives it: off that first, and no walk over it, not
+  -- to the body either. (Ourdan's five, the Underbog, 2026-12-26 18:49:00 to
+  -- 18:49:16, from the recording: Hungarfen dead, all five ran to his body, six
+  -- yards from a mushroom he had planted; it burst four seconds later, and its
+  -- spores took 1,700 to 2,450 every two seconds from each. Four dead.)
+  if #foes == 0 and not party.raid and here and obs.map == here.map and off_planted(obs, true) then
+    memory.waited = obs.tick
+    memory.branch = "off what the fight planted"
+    return
+  end
   -- A wound that only full health ends (class.lua, tend) comes before
   -- everything else once the fight is over: raising, loot, drink. (Rokmar, both
   -- fives, 2026-12-26 06:48: the tank dead of it 14 and 16 seconds after him.)
+  if #foes == 0 and not party.raid and role == "healer" and include("afterburn").step(obs, camp) then   -- nor one whom the fight still kills
+    memory.waited = obs.tick
+    memory.branch = "one of ours still burns"
+    return
+  end
   if #foes == 0 and not obs.in_combat and not party.raid and rawget(class, "tend") and class.tend(obs) then
     memory.branch = "a wound to close"
     return

@@ -14,13 +14,16 @@ local SPELLS = {
   [5728] = { name = "Stoneskin", cast_time = 0, radius = 30, effects = { 6, 0, 0 }, auras = { 23, 0, 0 }, triggers = { 5729, 0, 0 }, points = { 0, 0, 0 } },
   [5729] = { name = "Stoneskin", cast_time = 0, radius = 30, effects = { 6, 0, 0 }, auras = { 14, 0, 0 }, triggers = { 0, 0, 0 }, points = { 4, 0, 0 } },
 }
+-- The Stone Keeper's Sand Storm, as the client has it.
+SPELLS[10092] = { name = "Sand Storm", cast_time = 0, radius = 0, duration = 0, effects = { 6, 6, 0 }, auras = { 23, 42, 0 }, triggers = { 10093, 10134, 0 }, points = { 1, 1, 0 } }
+SPELLS[10093] = { name = "Harsh Winds", cast_time = 0, radius = 5, duration = 1, effects = { 6, 6, 2 }, auras = { 33, 27, 0 }, triggers = { 0, 0, 0 }, points = { -85, 1, 20 } }
 local LYING = { targets = {}, effects = {}, auras = {}, triggers = {}, duration = 60 }   -- as the client has it
 SPELLS[30916] = LYING
 
 local moves = {}
 local BOSS = "f1300043e400000e"
 -- One of ours beside Broggok, `t` changes the cloud; where it was sent.
-local function fight(name, class, t, ticks)
+local function fight(name, class, t, ticks, me)
   said, moves = "", {}
   for k in pairs(inc) do inc[k] = nil end
   local cloud = { guid = "f1300044fe0000d3", entry = 17662, name = "Broggok Poison Cloud", hostile = false, is_player = false, in_party = false, dead = false, health = 60,
@@ -47,6 +50,7 @@ local function fight(name, class, t, ticks)
                 in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
     o.units = { { guid = BOSS, entry = 17380, name = "Broggok", hostile = true, dead = false, health = 40000, max_health = 60000, level = 63, x = 2, y = 0, z = 0, distance = 2,
                   target = name == "Ourdan" and o.guid or "0000000000000401", targeting_me = name == "Ourdan", unit_flags = 0x80000, moving = false, facing = 0, reach = 2 }, cloud }
+    for k, v in pairs(me or {}) do o[k] = v end
     memory.now = o.time
     for i, m in ipairs(names) do
       if m ~= name then
@@ -73,6 +77,13 @@ fight("Ourdan", 1, { own = true })
 expect(not string.find(said, "off Broggok", 1, true), "our own: left alone", said)
 fight("Ourdan", 1, { unit_flags = 0 })
 expect(not string.find(said, "off Broggok", 1, true), "one that can be selected: no cloud", said)
+fight("Ourtok", 4, { aura = 10092, name = "Sand Storm" })
+expect(not string.find(said, "off Sand Storm", 1, true), "one that takes 20 a second: a rogue in health fights on", said)
+expect(next(memory.mines or {}) == nil, "nor does it hold a walk", "held")
+fight("Ourtok", 4, { aura = 10092, name = "Sand Storm" }, nil, { health = 1000 })
+expect(string.find(said, "off Sand Storm", 1, true), "with too little left to live through it: off", said)
+fight("Ourmir", 5, { aura = 10092, name = "Sand Storm" }, nil, { power_type = 0, power = 3000, max_power = 3000, base_mana = 2000 })
+expect(string.find(said, "off Sand Storm", 1, true), "it silences: a priest steps off", said)
 
 -- In no list, the dead of the fight being before it: known from his cast.
 -- (dg5h, 2026-12-26 03:48:47: the tank stood in two to his death.)

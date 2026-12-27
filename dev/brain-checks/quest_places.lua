@@ -57,6 +57,14 @@ o = start(tauren, 40)
 expect(not has(o, 1110), "at 40: gone grey")
 o = start({ race = 6, class = 1, level = 32, map = 1, x = -6300, y = -3800, finished = { 1110 } })
 expect(not has(o, 1110), "done: not again")
+-- Put back by ourselves for want of work within reach: not gone back for within the hour, and not "not to be had" (26 Dec).
+o = start(tauren)
+expect(has(o, 1110), "open to us")
+memory.quest.put_back = { [1110] = o.tick }
+o.tick = o.tick + 400
+expect(not has(o, 1110), "put back a moment ago: not gone back for")
+o.tick = o.tick + 14400
+expect(has(o, 1110), "an hour on: open again")
 o = start({ race = 6, class = 1, level = 38, map = 1, x = -6300, y = -3800 })
 expect(not has(o, 1112), "one that comes after another: not before that is done")
 o = start({ race = 6, class = 1, level = 36, map = 1, x = -6300, y = -3800, finished = { 1111, 1114 } })
