@@ -262,6 +262,7 @@ local function shield(guid, kind, full)
 end
 -- Warrior, hunter, rogue: theirs are blows and shots, of whatever school, which nothing reflects.
 local BLOWS = { [1] = true, [3] = true, [4] = true }
+-- (A wand's Shoot is named physical in the spell data, but goes as a spell: its damage class is magic.)
 -- Still up when a spell of ours pressed now has been cast.
 local function covers(a, f)
   return type(a.remaining) ~= "number" or a.remaining < 0 or a.remaining > (f and f.cast_time or 0)
@@ -297,7 +298,7 @@ local function barred(id, unit)
   local f = fact(id)
   -- A creature that reflects every spell just now: nothing but blows and shots until it is off,
   -- save what will land after it.
-  if not unit.is_player and f and f.school ~= 1 and not BLOWS[obs.class] then
+  if not unit.is_player and f and (f.school ~= 1 or f.name == "Shoot") and not BLOWS[obs.class] then
     local a = shield(unit.guid, "reflect", true)
     if a and covers(a, f) then return true end
   end
@@ -314,7 +315,14 @@ local function barred(id, unit)
 end
 
 local function settle()
-  if not obs.in_combat then memory.barred, memory.shielded = nil, nil end
+  if not obs.in_combat then
+    memory.barred, memory.shielded = nil, nil
+    local b = memory.behind_shield
+    if b then
+      memory.behind_shield = nil
+      wb.log(string.format("its shield reflects: %.1f s of the fight with nothing to press, %d presses of our own meanwhile", b.stood / 4, b.pressed))
+    end
+  end
   local last = obs.presses[1]
   -- Out from under the roof that refused a mount: those spells may be asked for again.
   local roof = memory.roof
@@ -1947,6 +1955,16 @@ function M.fight(o, e)
   end
   if c.waiting then return true end
   cls.fight(c)
+  -- Nothing to cast at one whose shield reflects every spell: what the class has to do for
+  -- itself (its `meanwhile`), and a count of what is left to stand through. (Eight fights with
+  -- Pandemonius, 26 and 27 Dec 2026: his shell is up 6 s in every 20 to 22.)
+  if memory.pressed_at ~= obs.tick and c.free and obs.in_combat and not e.is_player and not BLOWS[obs.class] and
+     not (wb.channeling and wb.channeling()) and shield(e.guid, "reflect", true) then
+    if cls.meanwhile then cls.meanwhile(c) end
+    local b = memory.behind_shield or { stood = 0, pressed = 0 }
+    memory.behind_shield = b
+    if memory.pressed_at == obs.tick then b.pressed = b.pressed + 1 else b.stood = b.stood + 1 end
+  end
   if wb.advised and memory.pressed_at == obs.tick then wb.advised("rotation") end
   -- Nothing pressed because a cast was held for where its target is going:
   -- the wand at an enemy in its reach, or walk in, never stand.

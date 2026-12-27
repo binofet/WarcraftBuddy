@@ -38,6 +38,13 @@ function M.rest(c)
   return channelling(c) or armor(c) or (not c.has("Arcane Brilliance") and c.buff("Arcane Intellect")) or (c.mana < 0.4 and evocate(c))
 end
 
+-- In a fight, while nothing can be cast at the enemy (class.lua): the same, with nobody at us
+-- to beat us out of it. Evocation gives 60% of our mana (15% four times, 12051), so none is lost
+-- under 40%.
+function M.meanwhile(c)
+  return not c.pressed_by_melee(9) and M.rest(c)
+end
+
 -- How many foes in reach make Arcane Explosion and Cone of Cold worth their mana.
 local MANY = 3
 -- About what one Arcane Explosion does at our level, with no spell power: 34
