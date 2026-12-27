@@ -231,6 +231,15 @@ def main():
     ends = [r['end'] for r in c.dungeon_runs() if r.get('end') and r['bosses']]
     assert ends and lv['last_run'][0] == max(ends) and lv['last_run'][1] in ('clear', 'ended') and 'finished' in lv['last_run'][3], (lv['last_run'], ends)
     assert lv['cpu'] == 25.0 and lv['srv_cpu'] is None, (lv['cpu'], lv['srv_cpu'])
+    assert lv['step'] == statsd.STEP, lv
+    # started where there is nothing to read it says so and stops, before it writes anything
+    empty = tmp + '/empty/'; os.makedirs(empty + 'local/run'); os.makedirs(empty + 'build')
+    assert 'no logs' in statsd.nothing_to_read(empty + 'local/run/', empty)
+    open(empty + 'local/run/dga.log', 'w').close()
+    assert 'no build/wb' in statsd.nothing_to_read(empty + 'local/run/', empty)
+    with open(empty + 'build/wb', 'w') as f: f.write('#!/bin/sh\n')
+    os.chmod(empty + 'build/wb', 0o755)
+    assert statsd.nothing_to_read(empty + 'local/run/', empty) is None
     print('statsd: all checks pass')
 
 
