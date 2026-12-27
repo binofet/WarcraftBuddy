@@ -57,7 +57,7 @@ local function reagents(obs, s, out)
     end
   end
   -- What teaches us our craft: worth what a vendor would ask for as much, for a few pieces.
-  local ours = include("world/workshop").skills()
+  local ours = include("workshop").skills()
   for _, r in ipairs(next(ours) and wb.recipes and wb.recipes() or {}) do
     if ours[r.skill] and (r.colour == "orange" or r.colour == "yellow") then
       for _, g in ipairs(r.reagents or {}) do
