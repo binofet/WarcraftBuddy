@@ -238,6 +238,15 @@ do
   round(120)
   expect(all(function(m) return m.stones == 1 and m.memory.crossing == nil end), "all five, once each", five[1].stones .. five[5].stones .. " " .. tostring(word(5)))
   expect(begin_st() == true and word() == "go", "and from there to the ship", tostring(word()))
+  -- One whose stone has not begun when the leader is home: the word stands for it (Ragtok in Kargath, 2026-12-27 07:07:59).
+  fresh() put({ map = 0, x = -6655, y = -2549, z = 245 }) begin_st()
+  local function hear() for _, m in ipairs(five) do five[1].memory.heard = five[1].memory.heard or {} five[1].memory.heard[m.name] = { map = m.pos.map, time = clock / 4 } end end
+  five[3].combat = true   -- it fights
+  for _ = 1, 60 do hear() round(1) end
+  expect(five[1].stones == 1 and five[3].stones == 0 and word() == "home" and word(3) == "home", "one still fights over there: the leader, home, says home on", tostring(word()) .. " " .. tostring(word(3)))
+  five[3].combat = false
+  for _ = 1, 60 do hear() round(1) end
+  expect(five[3].stones == 1 and word() == nil and begin_st() == true and word() == "go", "it is home too: to the ship", five[3].stones .. " " .. tostring(word()))
   fresh() put({ map = 0, x = -10000, y = 200, z = 37 })
   expect(begin_st() == false, "nearer than the landing: on foot from where we are", tostring(word()))
   HOME, KEY = nil, nil
