@@ -24,7 +24,6 @@ local PACE = 4.78
 -- Seconds from coming to the pier to stepping off over there: the middle one of 2,343 rides (all logs to 26 Dec;
 -- quartiles 123 and 239).
 local RIDE = 181
-local FAR = 4500                           -- as quest.lua's round(): farther no finished quest is carried on foot
 local MAPS = { 0, 1, 530 }
 
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
@@ -95,6 +94,28 @@ local function round(from, list, level)
   return way + apart(at, from), xp
 end
 
+-- Those of them worth the most for the time: one far off is left out where the trip is worth more without it.
+local function pick(obs, route, list)
+  local there = 2 * (apart(obs, route.from) / PACE + RIDE)
+  local function worth(l)
+    local way, xp = round(route.to, l, obs.level)
+    return xp / (there + way / PACE), xp, there + way / PACE
+  end
+  local most, xp, time = worth(list)
+  while #list > 1 do
+    local better
+    for i = 1, #list do
+      local l = {}
+      for k, t in ipairs(list) do if k ~= i then l[#l + 1] = t end end
+      local w, x, s = worth(l)
+      if w > most then better, most, xp, time = l, w, x, s end
+    end
+    if not better then break end
+    list = better
+  end
+  return list, most, xp, time
+end
+
 -- Nobody is carried off from what it is in the middle of (the Alliance lead's list, 26 Dec).
 local function free(obs)
   local function of(name, ...)
@@ -135,16 +156,15 @@ function M.choose(obs, side)
         -- One we found no way to over there (the ground is judged once we stand on it): not before the next level.
         local no = type(s.no_way) == "table" and s.no_way[t.id]
         local route = not (no and obs.level <= no) and not takers(us, obs.map)[t.id] and ride.route(obs, t)
-        if route and apart(route.to, t) <= FAR then
+        if route then
           by[route.name] = by[route.name] or { route = route, list = {} }
           table.insert(by[route.name].list, t)
         end
       end
       for _, b in pairs(by) do
         if town_there(obs, side, b.route.to, ride) then
-          local way, xp = round(b.route.to, b.list, obs.level)
-          local time = 2 * (apart(obs, b.route.from) / PACE + RIDE) + way / PACE
-          if xp / time > most then best, most = { route = b.route, list = b.list, xp = xp, time = time }, xp / time end
+          local list, worth, xp, time = pick(obs, b.route, b.list)
+          if worth > most then best, most = { route = b.route, list = list, xp = xp, time = time }, worth end
         end
       end
     end
@@ -165,7 +185,7 @@ function M.landed(obs, route, town)
   if rate and town and (obs.map == 0 or obs.map == 1 or obs.map == 530) then
     for _, t in ipairs(finished(obs, us, obs.map)) do
       local more = (apart(obs, t) + apart(t, town) - apart(obs, town)) / PACE
-      if not has[t.id] and apart(obs, t) <= FAR and brings(t, obs.level) > more * rate then list[#list + 1] = t end
+      if not has[t.id] and brings(t, obs.level) > more * rate then list[#list + 1] = t end
     end
   end
   s.back = type(route.hand_in) == "table" or nil
