@@ -53,30 +53,43 @@ local DG4H, DG4A = { "Baxhil", "Baxbel", "Bonzin", "Dorfay", "Durtok" }, { "Guxd
 local DGH = { "Ragdan", "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }
 local TAUREN, HUMAN, ORC = 6, 1, 2
 
-expect(finish(DG4H, "bfd", 25, TAUREN) == "gnomer" and has("is cleared, nobody dead: next Gnomeregan"), "Blackfathom clean at 25: Gnomeregan", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
+expect(finish(DG4H, "bfd", 26, TAUREN) == "gnomer" and has("is cleared, nobody dead: next Gnomeregan"), "Blackfathom clean at 26: Gnomeregan", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
 expect(kept and kept.cleared and kept.cleared.bfd == true and kept.assigned == "gnomer", "written down, and the new one kept", kept and tostring(kept.assigned))
 expect(finish(DG4H, "bfd", 25, TAUREN, { deaths = 1 }) == "bfd" and not (kept and kept.cleared), "one death: again there, not written down", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { wipes = 1 }) == "bfd", "a wipe: again there", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { missing = 4832 }) == "bfd", "a boss not down: again there", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { used = true }) == "bfd", "a copy not reset: again there", memory.instance)
 -- Ragefire Chasm, Guxdan's five, 2026-12-26 23:36:43 to 00:19:20.
-expect(finish(DG4H, "bfd", 25, TAUREN, { used = true, slain = true }) == "gnomer" and has("every boss fell in it: the copy was whole") and not has("does not count"), "a copy not reset, but every boss fell to us in this run: it counts", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
+expect(finish(DG4H, "bfd", 26, TAUREN, { used = true, slain = true }) == "gnomer" and has("every boss fell in it: the copy was whole") and not has("does not count"), "a copy not reset, but every boss fell to us in this run: it counts", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
 expect(finish(DG4H, "bfd", 25, TAUREN, { used = true, slain = true, body = 4832 }) == "bfd" and has("does not count"), "one of them only lay there dead: again there", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { used = true, slain = true, deaths = 1 }) == "bfd", "whole, but one of us died: again there", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { used = true, slain = "x" }) == "bfd", "kept in another shape: no error, again there", memory.instance)
 expect(finish(DG4H, "gnomer", 26, TAUREN, { lowest = 25, kept = { cleared = { bfd = true, stocks = true, dm = true } } }) == "gnomer" and has("none left for our levels: again here"), "one of us still 25: no Graveyard yet; said", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
-expect(finish(DG4H, "gnomer", 26, TAUREN) == "smgy", "all 26: the Graveyard", memory.instance)
-expect(finish(DG4A, "gnomer", 25, HUMAN) == "sfk", "the Alliance at 25, the Stockade cleared: Shadowfang Keep", memory.instance)
+expect(finish(DG4H, "gnomer", 31, TAUREN) == "smgy", "all 31: the Graveyard", memory.instance)
+expect(finish(DG4A, "gnomer", 25, HUMAN) == "bfd", "the Alliance at 25, the Stockade cleared: Blackfathom, whose creatures are higher than the Keep's", memory.instance)
 local DGA = { "Degdan", "Degmir", "Degzan", "Degvar", "Degbel" }
-expect(finish(DGA, "smarm", 36, HUMAN) == "smcath", "the Armory clean at 36: the Cathedral, before Uldaman", memory.instance)
-expect(finish(DGA, "smcath", 36, HUMAN, { kept = { cleared = { smarm = true } } }) == "ulda", "the Cathedral clean at 36: Uldaman", memory.instance)
-expect(finish(DGH, "smcath", 36, ORC, { kept = { cleared = { smarm = true } } }) == "ulda", "and the Horde the same", memory.instance)
+expect(finish(DGA, "smarm", 38, HUMAN) == "smcath", "the Armory clean at 38: the Cathedral, before Uldaman", memory.instance)
+expect(finish(DGA, "smcath", 38, HUMAN, { kept = { cleared = { smarm = true } } }) == "ulda", "the Cathedral clean at 38: Uldaman", memory.instance)
+expect(finish(DGH, "smcath", 38, ORC, { kept = { cleared = { smarm = true } } }) == "ulda", "and the Horde the same", memory.instance)
+-- From the creatures' middle level on, as our recordings have it. (Guxdan's five, all
+-- 32, the Scarlet Armory, 2026-12-27 14:02: a wipe against 35 and 36.)
+expect(finish(DG4A, "smlib", 32, HUMAN) == "smgy", "the Library clean at 32: the Graveyard, not the Armory with its 35s", memory.instance)
+expect(finish(DG4A, "smlib", 35, HUMAN) == "smarm", "at 35: the Armory", memory.instance)
+do
+  local pick, rows = include("next"), include("instances").instances
+  expect(pick.from("smarm", rows.smarm) == 35 and pick.from("smcath", rows.smcath) == 38, "the middle level where it is above the row's number", pick.from("smarm", rows.smarm))
+  expect(pick.from("rfk", rows.rfk) == 29, "never below the row's number", pick.from("rfk", rows.rfk))
+  expect(pick.from("scholo", rows.scholo) == 58, "never filmed: the row's number", pick.from("scholo", rows.scholo))
+  for key, row in pairs(include("creature_levels")) do
+    if rows[key] and rows[key].levels and row.middle > rows[key].levels[2] then expect(false, "the middle level lies above the row's last", key) end
+  end
+end
 expect(finish(DGH, "smcath", 37, ORC, { kept = { cleared = { smarm = true } } }) == "rfd", "at 37: Razorfen Downs before it", memory.instance)
 expect(finish(DGA, "smarm", 35, HUMAN) == "smarm", "the Armory clean at 35: again there, not Razorfen Downs (dga, 2026-12-26 02:56:22)", memory.instance)
 expect(finish(DGA, "ulda", 37, HUMAN, { kept = { cleared = { smarm = true, smcath = true } } }) == "rfd" and has("Uldaman is cleared, nobody dead: next") and
        kept.cleared.ulda == true, "Uldaman with all of them: written as whole, without the three who are the Alliance's own", tostring(kept and kept.cleared and kept.cleared.ulda) .. " " .. table.concat(said, " | "))
 expect(finish(DGH, "ulda", 37, ORC, { kept = { cleared = { smarm = true, smcath = true } }, missing = 6907 }) == "ulda" and kept.cleared.ulda == nil, "the Horde and one of the three alive: again there", tostring(memory.instance))
-expect(finish(DGH, "smcath", 36, ORC, { kept = { cleared = { smarm = true, ulda = "Ironaya and Baelog's three" } } }) == "ulda", "cleared but for Ironaya, before the row had her: back there", tostring(memory.instance))
+expect(finish(DGH, "smcath", 38, ORC, { kept = { cleared = { smarm = true, ulda = "Ironaya and Baelog's three" } } }) == "ulda", "cleared but for Ironaya, before the row had her: back there", tostring(memory.instance))
 -- A row that leaves a boss out is no full clear: written down as such, the
 -- party goes on, and comes back once the row has them all.
 WITHOUT = { alliance = "Ironaya", horde = "Ironaya and Baelog's three" }
@@ -119,11 +132,11 @@ expect(finish({ "Ourdan", "Ourmir", "Ourtok", "Oursyn", "Ourbel" }, "bf", 63, OR
 expect(finish({ "Ourdan", "Ourmir", "Ourtok", "Oursyn", "Ourbel" }, "slave", 64, ORC, { kept = { cleared = { bf = true } } }) == "ubog", "the Slave Pens clean at 64: the Underbog", memory.instance)
 expect(finish({ "Ourdan", "Ourmir", "Ourtok", "Oursyn", "Ourbel" }, "slave", 64, ORC, { deaths = 1, kept = { cleared = { bf = true } } }) == "slave", "a death in the Slave Pens at 64: there again first", memory.instance)
 expect(finish({ "Ourdan", "Ourmir", "Ourtok", "Oursyn", "Ourbel" }, "ubog", 65, ORC, { kept = { cleared = { bf = true, slave = true } } }) == "tombs", "the Underbog clean at 65: Mana-Tombs", memory.instance)
-expect(finish(DGH, "smarm", 36, ORC) == "smcath", "at 36: the Cathedral", memory.instance)
+expect(finish(DGH, "smarm", 38, ORC) == "smcath", "at 38: the Cathedral", memory.instance)
 expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true, bfd = true, stocks = true, dm = true } } }) == "gnomer", "what was written down counts", memory.instance)
 expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true } } }) == "bfd", "cleared before Aku'mai was in the row: back to Blackfathom for him", memory.instance)
 expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true, bfd = "Old Serra'kis" } } }) == "bfd", "cleared but for Old Serra'kis, who is in the row now: back to Blackfathom", memory.instance)
-expect(finish(DG4H, "bfd", 25, TAUREN, { kept = { cleared = "x" } }) == "gnomer", "a kept list of another shape: no fault", memory.instance)
+expect(finish(DG4H, "bfd", 26, TAUREN, { kept = { cleared = "x" } }) == "gnomer", "a kept list of another shape: no fault", memory.instance)
 -- To the Mana-Tombs, all met before the door, the shopping done: `have` mana
 -- potions with the healer (Ouldan's five, 2026-12-27: five times in with none).
 local function set_off(have, level, opt)

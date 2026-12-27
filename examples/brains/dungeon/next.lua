@@ -106,6 +106,19 @@ local function cleared(instances, party, key)
 end
 M.cleared = cleared
 
+-- The level from which one is entered: the middle level of the creatures we fought
+-- there on film (creature_levels.lua), and never below the row's own first number,
+-- for no recording shows a party that was. Never filmed: the row's number alone.
+-- (Guxdan's five, all 32, the Scarlet Armory, 2026-12-27 14:02: a wipe against
+-- creatures of 35 and 36. The row let them in from 32.)
+local seen
+function M.from(key, inst)
+  local first = inst.levels[1]
+  if not seen then seen = include("creature_levels") end
+  local row = seen[key]
+  return type(row) == "table" and type(row.middle) == "number" and row.middle > first and row.middle or first
+end
+
 -- The next one: suits the lowest and the highest of us, not cleared. One whose
 -- door stands on the other side's land (`land`) comes after all others: it is
 -- open to us, by a long way on foot. Of several the one that begins at the
@@ -119,12 +132,12 @@ function M.pick(obs, instances, party)
   local best
   for key, inst in pairs(instances) do
     local lv = type(inst) == "table" and inst.levels
-    if type(lv) == "table" and inst.outside and not inst.raid and low >= lv[1] and high <= lv[2] and
+    if type(lv) == "table" and inst.outside and not inst.raid and low >= M.from(key, inst) and high <= lv[2] and
        not cleared(instances, party, key) then
       local far = inst.land ~= nil and inst.land ~= side
       local b = best and instances[best]
       local b_far = b and b.land ~= nil and b.land ~= side
-      if not b or b_far and not far or far == b_far and (lv[1] > b.levels[1] or lv[1] == b.levels[1] and key < best) then best = key end
+      if not b or b_far and not far or far == b_far and (M.from(key, inst) > M.from(best, b) or M.from(key, inst) == M.from(best, b) and key < best) then best = key end
     end
   end
   return best
@@ -146,10 +159,10 @@ function M.instead(obs, instances, key)
   local side, best = HORDE[obs.race] and "horde" or "alliance", nil
   for other, inst in pairs(instances) do
     local lv = type(inst) == "table" and inst.levels
-    if type(lv) == "table" and inst.outside and not inst.raid and not inst.mana_potions and low >= lv[1] and inst.outside.map == here.outside.map and
+    if type(lv) == "table" and inst.outside and not inst.raid and not inst.mana_potions and low >= M.from(other, inst) and inst.outside.map == here.outside.map and
        (inst.land == nil or inst.land == side) then
-      local b = best and instances[best].levels[1]
-      if not b or lv[1] > b or lv[1] == b and other < best then best = other end
+      local b, from = best and M.from(best, instances[best]), M.from(other, inst)
+      if not b or from > b or from == b and other < best then best = other end
     end
   end
   return best, a.name
