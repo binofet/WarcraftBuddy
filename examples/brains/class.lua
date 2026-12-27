@@ -2504,10 +2504,33 @@ function pet_heel()
   end
 end
 
+-- A Succubus casts Seduction by herself only at whom she is fighting, and so
+-- are we: our next blow ends it. (Eight recordings of one warlock, dg5h-*: 226
+-- finished casts, and after 192 she was at something else within two
+-- seconds; each is 1.5 s of casting in place of her blows. At 23:35 one also took the
+-- target from the tank, who died.) Told not to, once for each demon; looked at
+-- again until the client shows it off.
+local function no_charm(pet)
+  if obs.class ~= 9 or memory.uncharmed == pet or not rawget(wb, "pet_spells") or not rawget(wb, "pet_autocast") then return end
+  local spells = wb.pet_spells() or {}
+  for _, s in ipairs(spells) do
+    if s.name == "Seduction" and s.autocast then
+      if memory.charm_told ~= pet then
+        memory.charm_told = pet
+        wb.pet_autocast(s.id, false)
+        wb.log("pet: Seduction no longer cast by itself")
+      end
+      return
+    end
+  end
+  if #spells > 0 then memory.uncharmed = pet end
+end
+
 -- In a fight: the pet goes where its master's target is.
 function pet_fight(e)
   local pet = wb.pet and wb.pet()
   if not pet then return end
+  no_charm(pet)
   -- Not at what is far above us and leaves us alone, outside an instance.
   if far_above(e) and outside() and not fights_us(e, pet) then
     if memory.pet_on then wb.pet_follow() memory.pet_on = nil end
