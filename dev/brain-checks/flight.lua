@@ -100,6 +100,11 @@ for _ = 1, 40 do travel.to(o(t), goal, 5) world_tick() t = t + 1 if #flights > 0
 expect(#flights == 1 and flights[1] == 4 and #asks == 2, "3,000 yd, Stormwind 40 yd from us and Sentinel Hill 140 yd from the goal: he is asked and we fly there", #flights)
 travel.to(o(t), goal, 5) world_tick() t = t + 1
 expect(has("flight: to Sentinel Hill") and travel.flying(o(t)) == true, "in the air", said[#said])
+do
+  local l = has("flight: to Sentinel Hill")
+  l = type(l) == "string" and l or table.concat(said, " | ")
+  expect(l:find("copper; for %-?%d+ %-?%d+, asked by %(.+:%d+"), "and said what for, and who asked", l)
+end
 moves = 0
 for _ = 1, 60 do travel.to(o(t), goal, 5) world_tick() t = t + 1 end
 expect(moves == 0 and me.x > 1500, "sixty ticks in the air: no step pressed", moves)

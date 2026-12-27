@@ -1207,7 +1207,9 @@ local function lift(obs, a, go)
   local far = to and flat(obs.x, obs.y, to.x, to.y) or 0
   a.up = { since = obs.tick, at = obs.tick, x = obs.x, y = obs.y, to = go.to }
   a.go, a.plan = nil, nil
-  wb.log(string.format("flight: to %s, %.0f yd, %d copper", tostring(to and to.name), far, go.fare or 0))
+  -- What it is for, and who asked: 386 of the residents' flights on 26 Dec took off again within three seconds of
+  -- landing, and no line told why.
+  wb.log(string.format("flight: to %s, %.0f yd, %d copper", tostring(to and to.name), far, go.fare or 0) .. (type(go.bound) == "string" and go.bound or ""))
 end
 
 -- A client that has wb.flying() (the server's own flag on us, from take-off
@@ -1596,7 +1598,8 @@ local function flight(obs, place)
     if e and e.stage == "sent" and e.age < 6 then return "going" end
     a.board = nil
     wb.taxi(b.guid, b.to)
-    a.go = { guid = b.guid, to = b.to, at = obs.tick, before = e and e.id, fare = b.fare }
+    a.go = { guid = b.guid, to = b.to, at = obs.tick, before = e and e.id, fare = b.fare,
+             bound = string.format("; for %.0f %.0f, asked by (%s)", place.x, place.y, asker()) }
     return "going"
   end
 
