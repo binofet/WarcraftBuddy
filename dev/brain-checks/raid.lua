@@ -1449,6 +1449,20 @@ do
   expect(not fetched and memory.staging, "near, but the raid is not in place: not yet")
   wait(709, 8, 79, nil, true)
   expect(fetched and not memory.staging, "all in place, the healers in theirs, and he at his turn: fetched", tostring(memory.phase))
+  -- He has turned and goes: not run after into the pack beyond, but waited for again; and going, he is not fetched.
+  local function goes(from, n, d)
+    did = {}
+    for tick = from, from + n do
+      memory.now = tick / 4
+      local him = foe(9, nil, 400000, 11983)
+      him.guid, him.distance, him.x, him.y, him.z = "firemaw", d - 28, b.stand.x + d, b.stand.y, 449
+      memory.passer = { d = d, tick = tick, away = true }
+      decide(look(tick, 1, { map = 469, x = b.before.x + 15, y = b.before.y, z = 449.3, units = { him } }))
+    end
+  end
+  fetched = false
+  goes(718, 6, 90)
+  expect(memory.staging and memory.phase == "pull" and not fetched, "turned and going, he is not followed", tostring(memory.phase))
   rawset(wb, "approach", approach)
   buffs.lacking = lacking
 end

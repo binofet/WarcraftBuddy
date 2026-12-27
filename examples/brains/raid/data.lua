@@ -347,9 +347,12 @@ M.instances = {
       -- Firemaw walks a round and turns at -7534 -1036, seventy-seven yards from where Broodlord was
       -- held, once in a hundred seconds (seen from there on 24 Dec). So he is his own `passer`: all in
       -- their places in Broodlord's room first, and fetched when his round brings him within `near_us`
-      -- of the tank's place (the turn and five yards). The same corner: his Shadow Flame goes ahead of him,
-      -- to the wall, and the raid stands south of him off it. Not seen in play yet (27 Dec 2026).
-      { boss = 11983, name = "Firemaw", careful = true, passer = 11983, near_us = 82, x = -7606.0, y = -1085.0, z = 449.2,
+      -- of the tank's place, coming. 109: he turns 76 from it and 46 from where the tank waits; the tank runs
+      -- seven yards a second and he walks five (raid-maldan.log, 27 Dec 03:36 to 03:38), so in the 6.6
+      -- seconds the tank needs he walks 33, and they meet at the turn. At 82 he had turned and was gone.
+      -- The same corner: his Shadow Flame goes ahead of him,
+      -- to the wall, and the raid stands south of him off it.
+      { boss = 11983, name = "Firemaw", careful = true, passer = 11983, near_us = 109, x = -7606.0, y = -1085.0, z = 449.2,
         march = { x = -7540.0, y = -953.0, z = 428.2, near = 50, small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         before = { x = -7582.0, y = -1048.0, z = 449.3 }, stand = { x = -7606.0, y = -1062.0, z = 449.3 }, wait = { x = -7614.0, y = -1097.0, z = 449.2 } },
     },
