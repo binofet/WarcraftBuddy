@@ -4,6 +4,15 @@
 -- each within 30 yards, every six to eleven seconds. dg5h, 2026-12-26
 -- 02:42:32 to 02:43:03: healer, hunter and tank dead in half a minute; dg5a,
 -- 02:54:27: the tank at 30% when he fell.)
+--
+-- And what no row knows, learned from the blows: a spell without a range of
+-- its own that strikes one of us whom its caster does not fight goes all round
+-- him, as far as the spell's own data say. (Arcanist Doan, the Library,
+-- 2026-12-27, recording dg4a-smlib-pk1: Arcane Explosion, ten yards, 35 hits
+-- for 5,554, 193 each on a healer of 842 who stood five to seven yards from
+-- him; the last one killed the healer at 03:20:20. The Stone Keepers' and Warders'
+-- Trample and the Shriekers' Sonic Burst in Uldaman, dga-ulda-pk4: 10,434 of
+-- the 39,786 spell damage on the five.)
 local M = {}
 
 local MORE = 1        -- yards: his strike is measured to our middle (published source)
@@ -16,21 +25,60 @@ local QUIET = 20      -- yards round the spot free of any not in the fight
 local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 local function placed(p) return type(p) == "table" and type(p.x) == "number" and type(p.y) == "number" end
 
+-- Every tick of a fight, before anything else here: who strikes all round.
+function M.learn(obs, foes, say)
+  local k = memory.all_round
+  if type(k) ~= "table" or type(k.of) ~= "table" then k = { of = {} } memory.all_round = k end
+  local last = type(k.time) == "number" and k.time < obs.time and k.time or nil
+  k.time = obs.time
+  -- After a pause (no fight) what was struck meanwhile is not looked at: where they stood is not known.
+  if not last or obs.time - last > 2 or not rawget(wb, "blows") then return end
+  local list = wb.blows(obs.time - last)
+  for _, h in ipairs(type(list) == "table" and list or {}) do
+    if h.kind == "spell" and h.landed ~= false and type(h.spell) == "number" then
+      local by, on
+      for _, u in ipairs(foes or {}) do if u.guid == h.by then by = u end end
+      if h.to == obs.guid then on = obs end
+      for _, m in ipairs(obs.party or {}) do if m.guid == h.to and m.in_view ~= false then on = m end end
+      if by and by.entry and by.target ~= h.to and placed(by) and placed(on) and k.of[by.entry] ~= false then
+        local f = wb.spell(h.spell)
+        if type(f) == "table" and f.range == 0 and type(f.radius) == "number" and f.radius > 0 then
+          -- Farther off than it reaches: it blew somewhere else (a bomb thrown), and he is not the middle of it.
+          -- (Six yards over: both bodies count, as in burst.lua.)
+          if gap(by, on) > f.radius + 6 then k.of[by.entry] = false
+          elseif type(k.of[by.entry]) ~= "number" or k.of[by.entry] < f.radius then
+            k.of[by.entry] = f.radius
+            say(obs, string.format("learned: %s strikes all round within %.0f yards: %s", by.name or by.entry, f.radius, f.name or h.spell))
+          end
+        end
+      end
+    end
+  end
+end
+
+-- How far we keep off this kind: its row's yards, else what we learned; or nil.
+local function yards(here, entry)
+  local rows = type(here) == "table" and here.keep_off
+  if type(rows) == "table" and type(rows[entry]) == "number" then return rows[entry] end
+  local k = memory.all_round
+  local n = type(k) == "table" and type(k.of) == "table" and entry and k.of[entry]
+  return type(n) == "number" and n or nil
+end
+
 -- The one to keep off, and how far, among those in the fight; or nil. Of
 -- several the one whose reach we are deepest in, or nearest to. (Two Vault
 -- Warders, Uldaman, 2026-12-26 19:31:33 to 19:32:57: ten yards round each.)
 -- `from`: where each strikes from.
 function M.whom(here, foes, obs, from)
-  local rows = type(here) == "table" and here.keep_off
-  if type(rows) ~= "table" then return nil end
   local who, most
   for _, u in ipairs(foes or {}) do
-    if type(rows[u.entry]) == "number" and not u.dead and placed(u) then
-      local deep = obs and from and rows[u.entry] - gap(obs, from(u)) or 0
+    local r = yards(here, u.entry)
+    if r and not u.dead and placed(u) then
+      local deep = obs and from and r - gap(obs, from(u)) or 0
       if not who or deep > most then who, most = u, deep end
     end
   end
-  return who, who and rows[who.entry]
+  return who, who and yards(here, who.entry)
 end
 
 -- A figure of stone (aura 10255, "Stoned"), or one nobody can strike: it notices
@@ -83,6 +131,7 @@ end
 -- "go" while on the way out, "wait" out there with the tank not yet on him,
 -- "out" when well placed, nil when it is not for us or there is no such spot.
 function M.step(obs, here, foes, lead, go, say)
+  M.learn(obs, foes, say)
   local function held_by(u) return u.target == lead.guid and gap(u, lead) <= 12 end
   local function source(u) return held_by(u) and u or lead end   -- on his way: he will be where the tank is
   local u, reach = M.whom(here, foes, obs, placed(lead) and source or nil)
@@ -97,7 +146,7 @@ function M.step(obs, here, foes, lead, go, say)
   -- Out of every one's reach, not only this one's.
   local function clear(p)
     for _, o in ipairs(foes) do
-      local r = here.keep_off[o.entry]
+      local r = yards(here, o.entry)
       if type(r) == "number" and not o.dead and placed(o) and gap(p, source(o)) < r + MORE then return false end
     end
     return true
@@ -108,7 +157,8 @@ function M.step(obs, here, foes, lead, go, say)
     -- Nobody waits for him while the tank has another on it: that one is shot.
     local busy
     for _, o in ipairs(foes) do if o.guid ~= u.guid and not o.dead and o.target == lead.guid then busy = true end end
-    if not held and not busy and (u.health or 0) > (u.max_health or 0) * 0.95 then return "wait" end
+    local row = type(here) == "table" and type(here.keep_off) == "table" and here.keep_off[u.entry]
+    if row and not held and not busy and (u.health or 0) > (u.max_health or 0) * 0.95 then return "wait" end
     return "out"
   end
   if m.out then      -- we had been out: he moved, or our own range drew us in
