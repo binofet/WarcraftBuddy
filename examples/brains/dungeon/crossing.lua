@@ -323,6 +323,19 @@ function M.step(obs, t)
   if t.rest(obs) then return true end
 
   if c.word == "home" then
+    -- Home ourselves, and one of ours still over there: the word stands until
+    -- all are home. (Ragdan's five, 2026-12-27 07:07:59: the leader home and
+    -- three seconds later "go"; the mage, its cast not begun, stayed in
+    -- Kargath, on the door's land, and would have been counted as over.)
+    if t.leading and not away(obs, row) and obs.map ~= row.outside.map then
+      for _, n in ipairs(t.names) do
+        local h = n ~= t.leader and type(memory.heard) == "table" and memory.heard[n]
+        if type(h) == "table" and type(h.time) == "number" and (memory.now or 0) - h.time < FRESH and (h.map == row.outside.map or h.map == row.map) then
+          if (obs.tick - (c.since or obs.tick)) % 240 == 0 then t.say(obs, string.format("crossing: waiting for %s to come home, %d minutes", n, math.floor((obs.tick - c.since) / 240))) end
+          return true
+        end
+      end
+    end
     if not away(obs, row) then
       if t.leading and not land then   -- by land the only other way is the same one, dressed, into the guards: tried again after the shops
         if type(memory.cross_off) ~= "table" then memory.cross_off = {} end
