@@ -87,6 +87,7 @@ end
 function decide(obs)
   weapon_back(obs)
   lineage.step(obs)                           -- The life's record (Tirion): counts only, changes nothing.
+  include("unreleased").step(obs)       -- Held dead by the server while our client says alive: a release asked for (Tirion). It takes no tick.
   -- In a dungeon with four more (company.lua called them): the whole tick is the
   -- party's, unless an order holds us.
   if not memory.resting and chance.on() then memory.shown = obs abroad.sign(obs) chance.tick(obs) return end
