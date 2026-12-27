@@ -84,9 +84,15 @@ local function weapon_back(obs)
   if fished or type(memory.fishing) == "table" then include("fishing").guard(obs) end
 end
 
--- On a hand-in trip (quest.lua) that ends on Teldrassil, for as long as quest.lua lets one last: an hour.
+-- On a hand-in trip (quest.lua) that ends on Teldrassil, for as long as quest.lua lets one last: an hour. A taker less
+-- than a trip away is a goal only: Fonmir (25), with 6344 for Rut'theran itself, came and was shipped back every five
+-- minutes (27 Dec, 05:25 to 06:25; five more with it). quest.lua drops a goal that is paid or has no way.
 local function pays_here(obs)
-  local t = memory.quest and memory.quest.trip
+  local q = type(memory.quest) == "table" and memory.quest or {}
+  local t, g = q.trip, q.goal
+  if type(g) == "table" and g.complete == true and type(g.x) == "number" and type(g.y) == "number" and travel.island(g) then
+    for _, held in ipairs(obs.quests or {}) do if held.id == g.quest and held.complete and not held.failed then return true end end
+  end
   return type(t) == "table" and type(t.x) == "number" and type(t.y) == "number" and type(t.at) == "number" and
          obs.tick >= t.at and obs.tick - t.at < 14400 and travel.island(t)
 end
