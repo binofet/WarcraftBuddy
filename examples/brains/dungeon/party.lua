@@ -7210,6 +7210,16 @@ function shopping(obs)
         if obs.tick % 8 == 0 then tell_all("hs") end
         return nil
       end
+      -- The stone did not take us, and all that is short is water, with nobody
+      -- dry: on as we are, nobody asked. (Paxdan's five, 2026-12-27 06:54:42, at
+      -- Stratholme's gate: 60 to 162 waters each, the healer 45 for a run's worth
+      -- of more; "no hearthstone to use ... place us in a town", and a minute stood.)
+      if not lacking and not string.find(kinds, "[ab]") and #dry_ones(obs) == 0 then
+        say(obs, string.format("%s and no hearthstone to use; lacking %s, but nobody is dry: on as we are", what, lack))
+        memory.shop, memory.shop_far, memory.start_shop, memory.home_by = false, nil, nth, nil
+        memory.shop_quit = { map = obs.map, x = obs.x, y = obs.y }
+        return nil
+      end
       -- The stone did not take us: asked, and one minute stood for it.
       if type(f.asked) ~= "number" or obs.tick < f.asked then
         f.asked = obs.tick
