@@ -11,7 +11,7 @@
 -- One goes when the trip, there and back, brings more experience for the time than the last hour did. Whoever is over
 -- there for another reason hands in what does so for the way round it costs. Home stays where it is on such a trip: the
 -- hearthstone is the way back, once it is ready; till then we live over there.
--- Not counted: dying on the way (no figures by ground and level yet), so a trip is worth a little less than reckoned.
+-- Not counted in a trip's worth: dying on the way (no figures by ground and level yet). A way that kills is left (outcomes).
 local M = {}
 local quest = include("quest")
 local travel = include("travel")
@@ -162,6 +162,35 @@ local function between(obs, pier, t)
   return high
 end
 
+-- How the way from the pier to the taker went for all of us: each posts its own last outcome for a quest and a ride, and
+-- the level it had (a board on the disk: all groups read it, and it outlives a restart). Where as many of our level or
+-- higher were killed on it as came to the taker at our level or lower, it is not tried. The ground alone does not tell:
+-- the Dalaran camp on the way to 502 is of 31 to 35, fair for one of 30, but they come three and four at once. Of four who
+-- went from the Undercity's tower two died there and two came through (27 Dec, 05:37 to 10:20; before there was a board).
+local BOARD = "seaways"
+local BEFORE = { ["502 Undercity-Orgrimmar zeppelin"] = { { killed = 30 }, { killed = 30 }, { paid = 30 }, { paid = 28 } } }
+local function went(id, ride, how, level)
+  if not ride then return end
+  local mine = wb.posted(BOARD, string.lower(wb.name or ""))
+  if type(mine) ~= "table" then mine = {} end
+  mine[id .. " " .. ride] = { [how] = level }
+  wb.post(BOARD, mine)
+end
+local function outcomes(key, level)
+  local killed, paid = 0, 0
+  local function count(o)
+    if type(o) ~= "table" then return end
+    if type(o.killed) == "number" and o.killed >= level then killed = killed + 1 end
+    if type(o.paid) == "number" and o.paid <= level then paid = paid + 1 end
+  end
+  for _, o in ipairs(BEFORE[key] or {}) do count(o) end
+  for _, who in ipairs(wb.posters(BOARD) or {}) do
+    local entry = wb.posted(BOARD, who)
+    count(type(entry) == "table" and entry[key])
+  end
+  return killed, paid
+end
+
 function M.choose(obs, side)
   local s, us = store(), travel.side(obs)
   if not goes(us) or side.towns or obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 or type(s.at) == "number" and obs.tick >= s.at and obs.tick - s.at < 240 then return nil end
@@ -212,6 +241,19 @@ function M.choose(obs, side)
     end
   end
   if not best then return nil end
+  -- Asked only of the trip about to begin (some nine an hour), not of all each minute: it reads a file for every poster.
+  -- A deadly one is left out until our next level, and the next look chooses without it.
+  local deadly = false
+  for _, t in ipairs(best.list) do
+    local key = t.id .. " " .. best.route.name
+    local killed, paid = outcomes(key, obs.level)
+    if killed > 0 and killed >= paid then
+      s.no_way = type(s.no_way) == "table" and s.no_way or {}
+      s.no_way[key], deadly = obs.level, true
+      wb.log(string.format("quest %d not taken over the sea: %d of ours killed between %s and its taker, %d came to it", t.id, killed, best.route.name, paid))
+    end
+  end
+  if deadly then return nil end
   wb.log(string.format("over the sea to hand in %d quests: %.0f experience in %.0f minutes there and back, %.0f an hour against our %.0f",
                        #best.list, best.xp, best.time / 60, most * 3600, rate * 3600))
   best.route.hand_in = best.list
@@ -285,6 +327,7 @@ function M.step(obs, walk)
   for _, q in ipairs(obs.quests) do log[q.id] = q.complete and not q.failed end
   for i = #list, 1, -1 do
     local t = list[i]
+    if type(t) == "table" and t.id and log[t.id] == nil then went(t.id, s.by, "paid", obs.level) end      -- gone from the log: handed in
     if type(t) ~= "table" or not log[t.id] or t.map ~= obs.map or not (t.x and t.y) then table.remove(list, i) end
   end
   if #list == 0 then s.list = nil return back(obs, s) end
@@ -297,7 +340,7 @@ function M.step(obs, walk)
     return #list > 0
   end
   local deaths = memory.stats and memory.stats.deaths or 0
-  if deaths > (s.deaths or deaths) then s.deaths = deaths return without("killed on the way") end
+  if deaths > (s.deaths or deaths) then s.deaths = deaths went(t.id, s.by, "killed", obs.level) return without("killed on the way") end
   if quest.deliver(obs, walk) then return true end
   local how = walk(obs, t, 5)
   if how == "going" then return true end
