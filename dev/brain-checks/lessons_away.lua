@@ -28,7 +28,8 @@ local function start_up()
   errands, travel = include("errands"), include("travel")
   local ride = include("ride")
   ride.allow, ride.side = not W.no_ride, "horde"
-  ride.route = function(o, to) if W.no_dock then return nil end return { name = "zeppelin", from = { map = o.map }, to = { map = to.map } } end
+  ride.route = function(o, to) if W.no_dock then return nil end return { name = "zeppelin", from = { map = o.map, x = o.map == 1 and 1331 or 2064, y = o.map == 1 and -4649 or 289 }, to = { map = to.map, x = to.map == 1 and 1331 or 2064, y = to.map == 1 and -4649 or 289 } } end
+  if W.real then inc.ride = nil local real = include("ride") ride.route = function(...) real.side, real.allow = W.side or "horde", true return real.route(...) end inc.ride = ride end
   ride.resting = function() return false end
   errands.far_gate = function() return not W.shut end
   travel.hot = function() return false end
@@ -66,7 +67,7 @@ local function run(n, stop, o) for _ = 1, n do tick(o) if stop and stop() then r
 local function far() return memory.errands.far end
 
 world()
-expect(run(60, far) and memory.life.ride and has("to Orgrimmar by the zeppelin, level 42, money 277281"), "no trainer within reach: to Orgrimmar", all())
+expect(run(60, far) and memory.life.ride and has("to trainer 3406 by the zeppelin, level 42, money 277281"), "no trainer within reach: to the one nearest the tower in Orgrimmar", all())
 expect(far().from == 0 and W.kept.errands.training.far, "written down, and kept", all())
 local at_sea = false
 expect(run(400, function() at_sea = at_sea or W.map == 1 return at_sea and not far() end), "out and home again", all())
@@ -108,9 +109,9 @@ world({ near = true }) errands.far_gate = function() asked = asked + 1 return tr
 expect(asked == 0, "the gate is asked last: not where no trip would begin", asked)
 world({ near = true }) expect(not run(200, far), "a trainer 1,500 yd off: no ride", all())
 world({ money = 900 }) expect(not run(200, far), "no money for a lesson: not yet", all())
-world({ no_ride = true }) expect(not run(200, far) and has("due, but no ride to Orgrimmar"), "rides not allowed: said, and not gone", all())
+world({ no_ride = true }) expect(not run(200, far) and has("due, but no ride to a trainer"), "rides not allowed: said, and not gone", all())
 world() expect(not run(200, far, { party = { { guid = "x" } } }), "in a party: not now", all())
-world() expect(not run(200, far, { race = 3 }), "a dwarf: not to Orgrimmar", all())
+world({ real = true, side = "alliance" }) expect(not run(200, far, { race = 3 }), "a dwarf: not to Orgrimmar", all())
 world() expect(not run(200, far, { class = 1 }), "a warrior: has trainers on both sides", all())
 world() memory.mount = { trip = {} } expect(not run(200, far), "on the way to a mount: that first", all())
 
@@ -160,4 +161,21 @@ start_up()
 expect(run(400, function() return W.stoned end) and W.known[8737], "a restart over there: the lessons, and home", all())
 world() W.kept = { errands = { training = { far = { from = 0, there = true } } } } start_up()
 expect(pcall(run, 30) and not (far() and far().to == nil), "a kept table of another shape: left aside", all())
+-- Every class and both sides, by the published trainers and the real rides (class_trainers/, ride.lua).
+local function goes(race, class, level, map, x, y, side)
+  world({ real = true, side = side, map = map, x = x, y = y, money = 900000 })
+  wb.services, wb.transports, wb.board, wb.alight = function() return {} end, function() return {} end, function() end, function() end
+  -- (Ours to teach at once: what we lack is not the question here.)
+  memory.errands, memory.far_lessons = nil, true
+  run(80, far, { race = race, class = class, level = level })
+  local l = all()
+  return l:match("to (trainer %d+) by the [^,]+") and l:match("to (trainer %d+ by the [^,]+)") or l:match("due, but no ride") or l:match("not yet: ([^|]+)") or l
+end
+local function sent(what, want, ...) local got = goes(...) expect(got == want, what, got) end
+sent("a hunter by the Undercity: Orgrimmar", "trainer 3406 by the Undercity-Orgrimmar zeppelin", 2, 3, 42, 0, 1900, 300)
+sent("a shaman there: Orgrimmar", "trainer 3344 by the Undercity-Orgrimmar zeppelin", 2, 7, 42, 0, 1900, 300)
+sent("a druid there: Thunder Bluff is up a lift", "trainer 3064 by the Undercity-Orgrimmar zeppelin", 6, 11, 42, 0, 1900, 300)
+sent("an Alliance priest in Darkshore: Stormwind, not Darnassus", "trainer 11397 by the Auberdine-Stormwind boat", 1, 5, 42, 1, 6400, 500, "alliance")
+sent("an Alliance shaman of 42 in Darkshore: by boat to the Exodar, the nearest", "trainer 17520 by the Azuremyst-Auberdine boat", 11, 7, 42, 1, 6400, 500, "alliance")
+sent("a hunter in Tanaris, 6,100 yd from Bloodhoof: that is no further than a ride", "a trainer on this map is no further than one over the sea", 2, 3, 42, 1, -7200, -3800)
 if bad > 0 then error(bad .. " wrong") end
