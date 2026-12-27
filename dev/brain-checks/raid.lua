@@ -1448,7 +1448,7 @@ do
     local d = math.abs(math.deg(math.atan2(ty - y, tx - x) - math.atan2(b.wait.y - y, b.wait.x - x))) % 360
     return d > 180 and 360 - d or d
   end
-  local on_way, held = off(-7580, -1037, b.stand.x, b.stand.y), off(-7606, -1041, b.stand.x, b.stand.y)
+  local on_way, held = off(-7598, -1057, b.stand.x, b.stand.y), off(-7599, -1062, -7605, -1062)
   expect(on_way > 45 and held > 60, "the raid waits beside him, not ahead of him", on_way .. " " .. held)
   wait(1, 700, 150)
   expect(memory.phase == "pull" and memory.staging and not fetched, "a hundred seconds and more he is waited for", tostring(memory.phase))
