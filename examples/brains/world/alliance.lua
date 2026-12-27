@@ -100,6 +100,7 @@ function decide(obs)
   memory.shown = obs                         -- Before resting: an order given while held sees where we are.
   if memory.resting then return end
   if birth.step(obs, lineage.record()) then return end      -- A child's first two minutes (Tirion); nobody else's.
+  if travel.homing(obs) then return end      -- The hearthstone or a teleport being cast, or the ride out of Moonglade: a step breaks it.
   if travel.tunnel(obs) then return end      -- Between Stormwind and Ironforge, on a map no other file knows.
   -- An ordered walk (input "to x y z"): a watched first flight. Out of a
   -- fight only; it ends there, stuck, or after ten minutes.
