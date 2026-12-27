@@ -761,6 +761,7 @@ local function keep_training(obs, m)
   k.errands.training = { trip_failed = at(m.trip_failed), trip_quick = quick, trip_level = m.trip_level, trip_for = m.trip_for, cool = cool,
                          trained = m.trained, owed = m.owed, next_level = m.next_level, next_cost = m.next_cost,
                          ahead = m.ahead and ahead or nil, far = m.far }
+  if type(m.bills) == "table" and type(m.pressed) == "table" then k.errands.habits = { bills = m.bills, pressed = m.pressed } end
   wb.keep(k)
 end
 M.keep_training = keep_training         -- for dev/brain-checks/errands_kept.lua
@@ -804,10 +805,12 @@ read_training = function(obs, m)
 end
 
 local away_with                          -- what lessons_away.lua borrows (below)
+local count_presses                      -- (below)
 function M.see(obs)
   local m = state()
   restore_training(obs, m)
   away.see(obs, m, away_with)
+  count_presses(obs)
   -- A training trip whose walk stopped for over a minute: away in a battleground
   -- (the resident does not walk errands there) or on other work. It ends as
   -- dropped, not failed, and the level goes back so it may set out again.
@@ -925,8 +928,46 @@ end
 -- When to see the trainer: when the level of the next lesson on the last
 -- list is reached and it can be paid, or a lesson then too dear now can be.
 -- Before the first visit, as soon as there is money for a cheap one.
--- Money kept back from lessons for repairs and water.
-local function floor_money(obs) return obs.level * obs.level end
+-- Money kept back from lessons, for the next repair: the largest of our own last eight bills; level^2 before the first.
+-- (Zulgor, 41, came home from its lessons with 5,176 c, 1,681 of them kept back; its bills that night were 2,093 to 4,444.
+-- Of the residents' 1,615 bills to 27 Dec level^2 covers 60 in 100. The largest of the last one, four and eight covers the
+-- next in 51, 76 and 84.)
+local BILLS = 8
+local function habits()                    -- what we paid and what we press: m.bills, m.pressed, kept (k.errands.habits)
+  local m = state()
+  if type(m.bills) ~= "table" or type(m.pressed) ~= "table" then
+    local k = wb.kept and wb.kept()
+    local h = type(k) == "table" and type(k.errands) == "table" and type(k.errands.habits) == "table" and k.errands.habits or {}
+    m.bills, m.pressed = {}, {}
+    for _, paid in ipairs(type(h.bills) == "table" and h.bills or {}) do
+      if type(paid) == "number" and #m.bills < BILLS then m.bills[#m.bills + 1] = paid end
+    end
+    for name, n in pairs(type(h.pressed) == "table" and h.pressed or {}) do
+      if type(name) == "string" and type(n) == "number" and n > 0 then m.pressed[name] = n end
+    end
+  end
+  return m
+end
+local function floor_money(obs)
+  local most = 0
+  for _, paid in ipairs(habits().bills) do if type(paid) == "number" and paid > most then most = paid end end
+  return most > 0 and most or obs.level * obs.level
+end
+-- Each press of a spell on our class's list, by name: what we fight with. Once a press, by its id; ids begin anew with a client.
+function count_presses(obs)
+  local list = obs.presses
+  local last = list and list[1] and list[1].id
+  if type(last) ~= "number" then return end
+  local m = habits()
+  local seen = type(m.press_seen) == "number" and m.press_seen <= last and m.press_seen or 0
+  if seen == last then return end
+  m.press_seen = last
+  for _, p in ipairs(list) do
+    if type(p.id) ~= "number" or p.id <= seen then break end
+    local name = p.spell and (wb.spell(p.spell) or {}).name
+    if name and order.rank(obs.class, name) then m.pressed[name] = (m.pressed[name] or 0) + 1 end
+  end
+end
 
 local function lessons_due(obs, m)
   -- Every class has lessons every other level: a gap this wide came from the wrong teacher.
@@ -1310,7 +1351,7 @@ lacking = function(obs, m, paid_for)        -- paid_for: a table to be filled wi
        not skilled(name) then                      -- (an armor is passive in the book: water.known passes it over)
       local paid = type(m.prices) == "table" and type(m.prices[name]) == "number" and m.prices[name] or FIRST_PRICE[name] or
                    (name == "Mail" or name == "Plate Mail") and ARMOR_PRICE[obs.class] or at * at * 10
-      local n = paid + (SHARED[name] and 0 or obs.level * obs.level)
+      local n = paid + (SHARED[name] and 0 or floor_money(obs))
       if paid_for and obs.money >= n then paid_for[name] = true end
       if not need or n < need then best, need = name, n end
     end
@@ -1522,8 +1563,35 @@ end
 -- What to buy first and what to keep back: training_order.lua, one rule with
 -- the dungeon parties (Bolvar, #337): the class's escapes first, then its list
 -- (Jaina's and Varian's orders), then by merit (heal or guard, the rest,
--- damage last), the cheapest first; level^2 copper kept back, five times that
+-- damage last), the cheapest first; the next repair kept back (floor_money), five times that
 -- for an unlisted lesson that neither hurts, heals nor guards.
+--
+-- Within the list, by our own fights (Thrall, 27 Dec: what one presses most before what one never presses): an escape we
+-- have not yet; what we press, the most pressed first; what is new to us, in the list's order; and last what we know and
+-- never pressed. The list alone before the first press is counted.
+local function lesson_key(obs, s, known)
+  local key = order.key(obs.class, s, true)
+  local place = order.rank(obs.class, s.name)
+  if not place or key == 0 then return key end
+  local pressed, all = habits().pressed, 0
+  for _, n in pairs(pressed) do all = all + n end
+  if all == 0 then return key end
+  local n = pressed[s.name] or 0
+  if n > 0 then return 2 - n / all end
+  if known[s.name] then return 900 + place end
+  return key < 1 and key or 2 + place
+end
+-- A rank under one we know, or may learn now: a hole nobody presses, the class files take the highest rank (class.lua,
+-- refresh). A rank opens only when the one before it is known, so both mean the same. Zulgor paid 2,755 c for three ranks
+-- of Healing Wave under the one it had (27 Dec; Tirion found it in the trainers' lists: 106 names at two prices at once).
+local function top_ranks(spells)
+  local top = {}
+  for _, s in ipairs(spells) do
+    local name = s.name or (wb.spell(s.spell) or {}).name
+    if name and s.state ~= "unavailable" and type(s.level) == "number" and s.level > (top[name] or 0) then top[name] = s.level end
+  end
+  return top
+end
 M.merit = order.merit
 
 -- A totem is cast from its element's totem in the bags: Earthbind is no use
@@ -1612,9 +1680,11 @@ local function take_lesson(obs, job, unit)
     end
   end
   local function knows(name) return known[name] end
+  local top_rank, reserve = top_ranks(list.spells), floor_money(obs)
   for _, s in ipairs(list.spells) do
     if not s.name then local f = wb.spell(s.spell) s.name = f and f.name end
-    local skip = order.skip(obs.class, s.name, knows) or not lesson_usable(obs, s.name)
+    local skip = order.skip(obs.class, s.name, knows) or not lesson_usable(obs, s.name) or
+                 s.name and type(s.level) == "number" and s.level < (top_rank[s.name] or 0)
     local role = ROLE[obs.class] and s.name and ROLE[obs.class][s.name]
     -- A later rank of a role lesson already known is an ordinary lesson: it
     -- neither comes first nor is saved for (Calzin, mage 36, 138 c, knew
@@ -1638,10 +1708,10 @@ local function take_lesson(obs, job, unit)
       -- Lessons that neither hurt, heal nor guard (a taunt, a stance for a
       -- tank) only from money to spare: Dunnus paid 54 silver for Righteous
       -- Fury and Hand of Reckoning and was left with 45 copper for repairs.
-      local floor = role and (SHARED[s.name] and 0 or obs.level * obs.level) or order.floor(obs.class, s, obs.level)
+      local floor = role and (SHARED[s.name] and 0 or reserve) or order.floor(obs.class, s, obs.level) / (obs.level * obs.level) * reserve
       if worthy or s.cost <= obs.money - floor then
         open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = order.merit(s.spell),
-                            key = role and role - 10 or order.key(obs.class, s, true), floor = floor, role = role }
+                            key = role and role - 10 or lesson_key(obs, s, known), floor = floor, role = role }
       else
         later = true
       end
@@ -1817,13 +1887,21 @@ local function mending_told(job)
   job.bill = nil
   wb.log(string.format("mended %d pieces for %d copper, guessed %s%s", b.pieces, b.paid, b.pieces > 0 and b.guess and string.format("%.0f", b.guess) or "nothing yet",
                        b.unread > 0 and string.format("; %d more whose cost was not seen", b.unread) or ""))
-  local r = state().mending_paid
+  local m = habits()
+  if b.paid > 0 then
+    table.insert(m.bills, 1, b.paid)
+    while #m.bills > BILLS do table.remove(m.bills) end
+  end
+  local r = m.mending_paid
   if not (r and wb.keep and wb.kept) then return end
   local k = wb.kept() or {}
   k.errands = type(k.errands) == "table" and k.errands or {}
   k.errands.mending = { paid = r.paid, points = r.points }
+  k.errands.habits = { bills = m.bills, pressed = m.pressed }
   wb.keep(k)
 end
+
+M.told_for_check = mending_told      -- for dev/brain-checks/lesson_habits.lua
 
 -- The weapon first, then what is broken, then what is worn, cheap before dear.
 -- One piece too dear leaves the cheaper ones to be tried.
