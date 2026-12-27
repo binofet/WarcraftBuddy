@@ -5290,12 +5290,13 @@ local function opens_later(o)
   return entry ~= nil and not (memory.run.down and memory.run.down[entry])
 end
 
--- One that a stop of the row opens with a thing we carry (`with`): not by hand.
+-- One that a stop of the row opens with a thing we carry (`with`) or with a
+-- lever of its own (`click`): not by hand.
 -- The server lets a hand open the Seal of Khaz'Mul, and Ironaya comes out as
 -- nobody we may strike: the Keystone's staff is what wakes her. (Degdan's five,
 -- 2026-12-27 06:17:14 to 06:21:01: Taunt, Sunder and blows refused, "bad target".)
 local function by_key(o)
-  for _, s in ipairs(here.stops) do if s.with and s.opens == o.entry then return s.name end end
+  for _, s in ipairs(here.stops) do if (s.with or s.click) and s.opens == o.entry then return s.name end end
 end
 
 function doors(obs)
@@ -6639,6 +6640,15 @@ local function clear(obs, foes, goal)
     if first == "wait" then memory.waited = obs.tick return end
     if first then set_phase(obs, "walk") return go(obs, first, "to one the lever called") end
   end
+  if not goal and stop and obs.map == here.map and memory.run and memory.run.left then
+    local j, door = include("shut_doors").owed(here.stops, memory.stop, memory.run.left)
+    if j then
+      say(obs, string.format("%s is shut, and %s opens it: back to that (stop %d)", door, here.stops[j].name or "a stop we left", j))
+      memory.stop, memory.nearing, memory.chore, memory.gave_up_at, memory.door = j, nil, nil, nil, nil
+      if obs.moving then wb.stop() end
+      return
+    end
+  end
   if not goal and stop and doors(obs) then return end
   -- A boss of an earlier stop, not found at its places, seen alive as we
   -- pass (Kresh swims the Caverns' water: dg4a 2026-12-25 05:24, "no Kresh
@@ -7096,6 +7106,10 @@ local function clear(obs, foes, goal)
     if not spent then memory.gave_up_at = { x = obs.x, y = obs.y, z = obs.z, stop = memory.stop, n = 1 } end
     say(obs, string.format("no nearer to %s in thirty seconds (%s): %.0f yards off at %.0f %.0f %.0f, going on without it", stop.name or "stop",
                            obs.moving and "walking, no nearer" or "standing", math.sqrt(dx * dx + dy * dy), obs.x, obs.y, obs.z))
+    if stop.opens then
+      if type(memory.run.left) ~= "table" then memory.run.left = {} end
+      memory.run.left[memory.stop] = memory.run.left[memory.stop] or "left"
+    end
     memory.stop = memory.stop + 1
     return
   end
