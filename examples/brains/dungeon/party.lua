@@ -4575,7 +4575,7 @@ function lead_fight(obs, foes)
     local gap = field.gap(obs, memory.anchor)
     if type(memory.fight_gap) ~= "number" or gap > memory.fight_gap then memory.fight_gap = gap end
   end
-  if not party.raid then include("outlast").watch(obs, foes) include("came_later").watch(obs, foes) end   -- what each deals
+  if not party.raid then include("outlast").watch(obs, foes) include("came_later").watch(obs, foes) include("turned").fight(obs, foes, say) end   -- what each deals; who came together
   -- Who joins a fight under way, and where: that is what loses fights.
   for _, unit in ipairs(foes) do
     if memory.fighting and not memory.fought[unit.guid] then
@@ -4706,7 +4706,7 @@ function lead_fight(obs, foes)
       -- They came for us with more of them about: take it back the way we came.
       local place = obs.map == here.map and field.crowd(obs, 35) - #foes >= 3 and field.back(obs, 25)
       if place then
-        memory.anchor, memory.plan, memory.expect = place, "far", #foes
+        memory.anchor, memory.plan, memory.expect = place, "far", math.max(#foes, tonumber(memory.expect) or 0)
         memory.phase = "ready"   -- so that the clock starts now
         set_phase(obs, "pull")
       -- They came at us on our way to somewhere: the walk ends here. An order to close in is only given
@@ -6155,6 +6155,7 @@ lure_use = {
 
 local function clear(obs, foes, goal)
   field.track(obs)
+  if not party.raid then include("turned").track(obs, say) end
   include("rounds").track(obs, field.patrols)
   tally(obs)
   outside_note(obs)
@@ -6216,7 +6217,7 @@ local function clear(obs, foes, goal)
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
     memory.charmed, memory.charmed_at, memory.charm_kept = nil, nil, nil
-    memory.hung_back, memory.waking = nil, nil
+    memory.hung_back, memory.waking, memory.expect = nil, nil, nil
     memory.call_marks, memory.call_still, memory.first_join, memory.caller_went, memory.caller_anchor = nil, nil, nil, nil, nil
     memory.sapped = nil
     memory.retreat = nil
@@ -6588,10 +6589,10 @@ local function clear(obs, foes, goal)
     -- Those that stand and shoot do not come to us: round a corner (los.lua).
     local hidden = obs.map == here.map and include("los").pull(obs, pack, others, say)
     if hidden then plan, anchor = "far", hidden end
+    memory.expect = expect   -- before the ways that open a fight without coming by here again
     if open_on(obs, pack, others) then return end
     if sap(obs, pack, others) then return end
     memory.pull_spot = field.spot(obs.map, pack[1])
-    memory.expect = expect
     memory.plan, memory.anchor, memory.pulling, memory.target = plan, anchor, pack[1].guid, pack[1].guid
     memory.going = nil
     set_phase(obs, "pull")
