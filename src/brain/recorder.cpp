@@ -1,11 +1,8 @@
 #include "brain/recorder.h"
 
-#include <fcntl.h>
-#include <unistd.h>
 #include <zlib.h>
 
 #include <algorithm>
-#include <cerrno>
 #include <chrono>
 #include <cstring>
 
@@ -28,48 +25,49 @@ ByteView raw(const T& v) {
   return {reinterpret_cast<const uint8_t*>(&v), sizeof(v)};
 }
 
-bool write_all(int fd, ByteView data) {
-  size_t at = 0;
-  while (at < data.size()) {
-    ssize_t n = write(fd, data.data() + at, data.size() - at);
-    if (n < 0 && errno == EINTR) continue;
-    if (n <= 0) return false;
-    at += static_cast<size_t>(n);
-  }
-  return true;
-}
-
 }  // namespace
 
 std::unique_ptr<TrainingRecorder> TrainingRecorder::open(const std::string& path, Limits limits, uint64_t self, const World& world,
                                          const std::string& header, WorldListener* next, uint64_t now_ms,
                                          std::string* error) {
-  int fd = ::open(path.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644);
-  if (fd < 0) return *error = path + ": " + strerror(errno), nullptr;
+  Disk::FilePtr file = Disk::create(path, error);
+  if (!file) return nullptr;
   std::unique_ptr<TrainingRecorder> r(new TrainingRecorder(world, next));
-  r->file_ = fd, r->path_ = path, r->limits_ = limits, r->self_ = self, r->started_ms_ = now_ms;
+  r->file_ = std::move(file), r->path_ = path, r->limits_ = limits, r->self_ = self, r->started_ms_ = now_ms;
   r->chunk_.data().reserve(kChunkBytes + sizeof(Frame));
   Writer w;
   w.str(rec::kFileMagic).u32(static_cast<uint32_t>(header.size())).str(header);
-  if (!write_all(fd, w)) {
-    *error = path + ": " + strerror(errno);
-    return nullptr;
-  }
+  Disk::get().write(r->file_, w);
   r->bytes_ = w.data().size();
   return r;
 }
 
 TrainingRecorder::~TrainingRecorder() {
-  if (file_ >= 0) close(file_);
+  if (file_) Disk::get().close(std::move(file_));
+}
+
+void TrainingRecorder::end(const std::string& why, uint64_t now_ms) {
+  closing_ = file_;
+  Disk::get().close(std::move(file_));
+  file_ = nullptr, ended_ = why, stopped_ms_ = now_ms;
+  chunk_ = Writer(), scratch_ = Writer();
+}
+
+bool TrainingRecorder::failed(uint64_t now_ms) {
+  int why = file_ ? file_->error.load() : 0;
+  if (!why) return false;
+  end(std::string("writing failed: ") + strerror(why), now_ms);
+  WB_WARN("recorder", "%s: %s", path_.c_str(), ended_.c_str());
+  return true;
 }
 
 void TrainingRecorder::add(uint16_t type, uint64_t time_ms, ByteView payload) {
-  if (file_ < 0) return;
+  if (!file_) return;
   chunk_.u16(type).u16(0).u32(static_cast<uint32_t>(payload.size())).u64(time_ms).bytes(payload);
 }
 
 void TrainingRecorder::flush(uint64_t now_ms) {
-  if (file_ < 0 || chunk_.data().empty()) return;
+  if (!file_ || failed(now_ms) || chunk_.data().empty()) return;
   uint64_t begin = micros();
   uLongf packed = compressBound(static_cast<uLong>(chunk_.data().size()));
   Bytes out(12 + packed);
@@ -77,13 +75,11 @@ void TrainingRecorder::flush(uint64_t now_ms) {
   uint32_t head[3] = {rec::kChunkMagic, static_cast<uint32_t>(chunk_.data().size()), static_cast<uint32_t>(packed)};
   memcpy(out.data(), head, sizeof(head));
   out.resize(12 + packed);
-  ok = ok && write_all(file_, out);
   if (!ok) {
-    ended_ = std::string("writing failed: ") + strerror(errno);
+    end("packing a chunk failed", now_ms);
     WB_WARN("recorder", "%s: %s", path_.c_str(), ended_.c_str());
-    close(file_);
-    file_ = -1, stopped_ms_ = now_ms;
   } else {
+    Disk::get().write(file_, out);
     bytes_ += out.size(), raw_bytes_ += chunk_.data().size();
   }
   chunk_.data().clear();
@@ -94,19 +90,17 @@ void TrainingRecorder::flush(uint64_t now_ms) {
 }
 
 void TrainingRecorder::stop(const std::string& why, uint64_t now_ms) {
-  if (file_ < 0) return;
+  if (!file_) return;
   add(rec::kEnd, now_ms, view(why));
   flush(now_ms);
-  if (file_ < 0) return;
-  close(file_);
-  file_ = -1, ended_ = why, stopped_ms_ = now_ms;
-  chunk_ = Writer(), scratch_ = Writer();
+  if (!file_) return;
+  end(why, now_ms);
   WB_INFO("recorder", "%s: %s after %llu ticks", path_.c_str(), why.c_str(), static_cast<unsigned long long>(ticks_));
 }
 
 bool TrainingRecorder::check(uint64_t now_ms) {
-  if (file_ >= 0 && now_ms - started_ms_ >= limits_.ms) stop("time limit", now_ms);
-  return file_ >= 0;
+  if (file_ && !failed(now_ms) && now_ms - started_ms_ >= limits_.ms) stop("time limit", now_ms);
+  return file_ != nullptr;
 }
 
 void TrainingRecorder::tick(const brain::Observation& observation, const brain::Senses& senses, uint64_t now_ms) {
@@ -114,7 +108,7 @@ void TrainingRecorder::tick(const brain::Observation& observation, const brain::
   if (chunk_.data().size() >= kChunkBytes) {
     flush(now_ms);
     if (bytes_ + kSpare > limits_.bytes) stop("size limit", now_ms);
-    if (file_ < 0) return;
+    if (!file_) return;
   }
   uint64_t begin = micros();
   frame_.observation = observation;
@@ -140,7 +134,7 @@ void TrainingRecorder::tick(const brain::Observation& observation, const brain::
 
 void TrainingRecorder::action(const brain::Action& action, uint64_t result, rec::Origin origin, const std::string& why,
                       uint64_t now_ms) {
-  if (file_ < 0) return;
+  if (!file_) return;
   Writer w(160);
   w.bytes(raw(action)).u64(result).u8(origin).zeros(7);
   if (!result) w.str(std::string_view(why).substr(0, 96));
@@ -149,7 +143,7 @@ void TrainingRecorder::action(const brain::Action& action, uint64_t result, rec:
 }
 
 void TrainingRecorder::outcomes(const Caster& caster, const BgScores& scores, uint64_t now_ms) {
-  if (file_ < 0) return;
+  if (!file_) return;
   const auto& all = caster.presses();
   for (const Press& p : all) {
     // Presses from before the recording began are left out.
@@ -226,11 +220,12 @@ void TrainingRecorder::on_combat(const CombatEvent& c) {
 std::string TrainingRecorder::status(uint64_t now_ms) const {
   auto n = [](uint64_t v) { return static_cast<unsigned long long>(v); };
   return strf("recording=%s\nfile=%s\nended=%s\nseconds=%llu\nlimit_seconds=%llu\nbytes=%llu\nraw_bytes=%llu\n"
-              "limit_bytes=%llu\nticks=%llu\nactions=%llu\ntick_mean_us=%llu\nflush_total_us=%llu\nflush_max_us=%llu\n",
-              file_ >= 0 ? "yes" : "no", path_.c_str(), ended_.c_str(),
+              "limit_bytes=%llu\nticks=%llu\nactions=%llu\ntick_mean_us=%llu\nflush_total_us=%llu\nflush_max_us=%llu\n"
+              "waiting_bytes=%llu\n",
+              file_ ? "yes" : "no", path_.c_str(), ended_.c_str(),
               n(((stopped_ms_ ? stopped_ms_ : now_ms) - started_ms_) / 1000), n(limits_.ms / 1000), n(bytes_),
               n(raw_bytes_), n(limits_.bytes), n(ticks_), n(actions_), n(ticks_ ? tick_us_ / ticks_ : 0), n(flush_us_),
-              n(flush_max_us_));
+              n(flush_max_us_), n(file_ ? file_->waiting.load() : closing_ ? closing_->waiting.load() : 0));
 }
 
 }  // namespace wb

@@ -1,8 +1,5 @@
 #include "spectator/spectator.h"
 
-#include <fcntl.h>
-#include <unistd.h>
-
 #include <cerrno>
 #include <chrono>
 #include <cstring>
@@ -102,7 +99,7 @@ bool get_fields(Reader& r, uint16_t count, Entity* e) {
 
 Spectator::~Spectator() {
   loop_.cancel(flush_timer_);
-  if (file_ >= 0) close(file_);
+  if (file_) Disk::get().close(std::move(file_));
 }
 
 void Spectator::begin_batch(Writer& out, uint16_t flags, uint32_t seq) const {
@@ -112,7 +109,7 @@ void Spectator::begin_batch(Writer& out, uint16_t flags, uint32_t seq) const {
 
 bool Spectator::watched(int stream) const {
   bool packets = stream == 1;
-  if (file_ >= 0 && file_packets_ == packets) return true;
+  if (file_ && file_packets_ == packets) return true;
   for (const Subscriber& s : subscribers_)
     if (s.packets == packets) return true;
   return false;
@@ -194,15 +191,22 @@ bool Spectator::deliver(Subscriber& subscriber, ByteView batch) {
 }
 
 void Spectator::write_file(ByteView batch) {
-  if (file_ < 0) return;
-  auto length = static_cast<uint32_t>(batch.size());
-  if (write(file_, &length, 4) != 4 ||
-      write(file_, batch.data(), batch.size()) != static_cast<ssize_t>(batch.size())) {
-    WB_WARN("spectator", "recording %s failed: %s", file_path_.c_str(), strerror(errno));
-    stop_recording();
-    return;
-  }
+  if (!file_ || file_failed()) return;
+  // In one piece: a recording whose disk fails ends after a whole batch.
+  Writer whole(4 + batch.size());
+  whole.u32(static_cast<uint32_t>(batch.size())).bytes(batch);
+  Disk::get().write(file_, whole);
   file_bytes_ += 4 + batch.size();
+}
+
+bool Spectator::file_failed() {
+  int why = file_ ? file_->error.load() : 0;
+  if (!why) return false;
+  file_error_ = file_path_ + ": " + strerror(why);
+  WB_WARN("spectator", "recording %s ended: %s", file_path_.c_str(), strerror(why));
+  Disk::get().close(std::move(file_));
+  file_ = nullptr;
+  return true;
 }
 
 void Spectator::flush() {
@@ -349,24 +353,25 @@ bool Spectator::unsubscribe(const std::string& socket_path) {
 bool Spectator::record(const std::string& file, std::string* error, bool packets) {
   flush();
   stop_recording();
-  file_ = open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);  // Never overwrites.
-  if (file_ < 0) return *error = strf("%s: %s", file.c_str(), strerror(errno)), false;
+  file_ = Disk::create(file, error);  // Never overwrites.
+  if (!file_) return false;
+  file_error_.clear();
   file_path_ = file;
   file_packets_ = packets;
   packet_joins_ += packets;
   file_bytes_ = 8;
-  if (write(file_, kFileMagic, 8) != 8) return *error = strerror(errno), stop_recording(), false;
+  Disk::get().write(file_, view(std::string_view(kFileMagic, 8)));
   for (const Bytes& batch : snapshot(next_seq_[packets ? 1 : 0])) write_file(batch);
-  if (packets && file_ >= 0) tell_flight();
-  return file_ >= 0;
+  if (packets && file_) tell_flight();
+  return file_ != nullptr;
 }
 
 void Spectator::stop_recording() {
-  if (file_ >= 0) {
-    flush();
-    close(file_);
-  }
-  file_ = -1;
+  if (file_) flush();   // May find that it failed.
+  if (!file_ || file_failed()) return;
+  closing_ = file_;
+  Disk::get().close(std::move(file_));
+  file_ = nullptr;
 }
 
 std::string Spectator::status(bool full) const {
@@ -375,13 +380,17 @@ std::string Spectator::status(bool full) const {
                          static_cast<unsigned long long>(batches_), next_seq_[0]);
   if (full)
     out += strf("packets=%llu\npacket_next_seq=%u\n", static_cast<unsigned long long>(packets_), next_seq_[1]);
-  if (file_ >= 0)
+  if (file_)
     out += strf("recording=%s%s\nrecorded_bytes=%llu\n", file_path_.c_str(), file_packets_ ? " packets" : "",
                 static_cast<unsigned long long>(file_bytes_));
   for (const Subscriber& s : subscribers_)
     out += strf("subscriber=%s%s batches=%llu lost=%llu\n", s.path.c_str(), s.packets ? " packets" : "",
                 static_cast<unsigned long long>(s.batches), static_cast<unsigned long long>(s.lost));
   if (!active()) out += "nobody is watching\n";
+  if (file_) out += strf("recording_waiting=%llu\n", static_cast<unsigned long long>(file_->waiting));
+  if (closing_ && !closing_->closed)
+    out += strf("recording_closing=%s\nclosing_waiting=%llu\n", closing_->path.c_str(), static_cast<unsigned long long>(closing_->waiting));
+  if (!file_error_.empty()) out += "recording_failed=" + file_error_ + "\n";
   return out;
 }
 

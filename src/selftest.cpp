@@ -8,7 +8,10 @@ extern "C" {
 #include "lua.h"
 #include "lualib.h"
 }
+#include <atomic>
 #include <thread>
+#include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -23,6 +26,7 @@ extern "C" {
 #include <zlib.h>
 
 #include "crypto/crypto.h"
+#include "base/disk.h"
 #include "base/log.h"
 #include "brain/advisor.h"
 #include "brain/brain.h"
@@ -1078,6 +1082,7 @@ static void test_lua_brain() {
     CHECK(other->input("clock", kept_sink, &error) && kept_sink.got.size() == 6);
     unsetenv("WB_KEPT_DIR");
     {   // One line for each good call (the check runs twice), none for the refused ones.
+      Disk::get().settle();
       std::ifstream lives(dir + "/lives.jsonl");
       std::string all((std::istreambuf_iterator<char>(lives)), {});
       CHECK(std::count(all.begin(), all.end(), '\n') == 2 && all.find("wedding") == std::string::npos);
@@ -1136,6 +1141,143 @@ static void test_lua_brain() {
   unlink((dir + "/helper.lua").c_str());
   unlink(script.c_str());
   rmdir(dir.c_str());
+}
+
+static std::string text_of(const std::string& path) {
+  std::ifstream in(path);
+  return {std::istreambuf_iterator<char>(in), {}};
+}
+
+// A file slower than any disk: a pipe that nobody reads until `go`, holding far less than is written to it.
+struct SlowFile {
+  static constexpr size_t kBytes = 1 << 20;
+  std::atomic<bool> go{false};
+  std::atomic<size_t> came{0};
+  bool forced = false;                // Nobody said go for ten seconds: read anyway, so that a loop that stands still fails and does not hang.
+  int ends[2] = {-1, -1};
+  Disk::FilePtr file;
+  std::thread reader;
+  SlowFile() {
+    CHECK(pipe2(ends, O_CLOEXEC) == 0);
+    file = std::make_shared<Disk::File>(ends[1], "a slow file");
+    reader = std::thread([this] {
+      for (int i = 0; i < 1000 && !go; ++i) usleep(10000);
+      forced = !go;
+      std::vector<char> buffer(65536);
+      while (came < kBytes) {
+        ssize_t n = read(ends[0], buffer.data(), buffer.size());
+        if (n <= 0) break;
+        came += static_cast<size_t>(n);
+      }
+    });
+  }
+  ~SlowFile() { go = true, reader.join(), ::close(ends[0]); }
+};
+
+// The disk's thread: while a write of it stands still for a second, the loop answers as ever, and what
+// the policies wrote reads back; afterwards every file holds what it was given, in order.
+static void test_disk() {
+  std::string dir = strf("/tmp/wb-selftest-disk-%d", getpid()), error;
+  mkdir(dir.c_str(), 0700);
+  Disk& disk = Disk::get();
+  disk.settle();
+  {
+    SlowFile slow;
+    Loop loop;
+    Bus character(loop), asker(loop);
+    int asked = 0, answered = 0, asked_then = -1, answered_then = -1;
+    CHECK(character.open(dir, "body", [&](const bus::Message& m, const sockaddr_un& from, socklen_t length) {
+      character.reply(from, length, m.kind, 0, m.seq, 1, view("yes"));
+    }, &error));
+    CHECK(asker.open(dir, "asker", [&](const bus::Message&, const sockaddr_un&, socklen_t) { ++answered; }, &error));
+    disk.write(slow.file, Bytes(SlowFile::kBytes, 7));
+
+    // Behind it: a recording, a kept file written twice, one taken down, a line more in a shared log.
+    std::string lines, shown;
+    Disk::FilePtr recording = Disk::create(dir + "/recording", &error);
+    CHECK(recording && !Disk::create(dir + "/recording", &error) && !error.empty());   // Never one that exists.
+    for (int i = 0; i < 1000; ++i) {
+      std::string line = strf("line %d\n", i);
+      lines += line;
+      disk.write(recording, view(line));
+    }
+    disk.close(recording);
+    disk.replace(dir + "/deep/kept/a.lua", "return 1");
+    disk.replace(dir + "/deep/kept/a.lua", "return 2");
+    disk.replace(dir + "/deep/kept/b.lua", "return 3");
+    disk.remove(dir + "/deep/kept/b.lua");
+    disk.append(dir + "/shared", "one\n");
+    disk.append(dir + "/shared", "two\n");
+
+    Loop::TimerId each = loop.after(10, [&] {
+      ++asked;
+      CHECK(asker.send_to_path(bus::socket_path(dir, "body"), bus::kPolicy, 0, static_cast<uint32_t>(asked), 1, view("?")));
+    }, 10);
+    loop.after(1000, [&] {
+      asked_then = asked, answered_then = answered;
+      CHECK(disk.waiting() > SlowFile::kBytes && recording->waiting == lines.size() && !recording->closed);
+      CHECK(text_of(dir + "/recording").empty() && access((dir + "/deep").c_str(), F_OK) != 0);   // Nothing got past it.
+      CHECK(disk.read(dir + "/deep/kept/a.lua", &shown, 100) && shown == "return 2");
+      CHECK(!disk.read(dir + "/deep/kept/b.lua", &shown, 100));
+      CHECK(disk.list(dir + "/deep/kept") == std::vector<std::string>{"a.lua"});
+      slow.go = true;
+      loop.cancel(each);
+      loop.after(50, [&] { loop.stop(); });
+    });
+    loop.run();
+    disk.settle();
+    CHECK(!slow.forced && asked_then > 0 && asked_then - answered_then <= 1 && answered == asked);
+    printf("disk: %d of %d questions answered while a write stood still for a second\n", answered_then, asked_then);
+    CHECK(disk.waiting() == 0 && recording->waiting == 0 && recording->closed && !recording->error);
+    CHECK(slow.came == SlowFile::kBytes || (usleep(200000), slow.came == SlowFile::kBytes));   // The last of it is still in the pipe.
+    CHECK(text_of(dir + "/recording") == lines && text_of(dir + "/shared") == "one\ntwo\n");
+    CHECK(text_of(dir + "/deep/kept/a.lua") == "return 2" && access((dir + "/deep/kept/b.lua").c_str(), F_OK) != 0);
+    std::vector<std::string> left = disk.list(dir + "/deep/kept");   // "." and ".." too, and no temporary file.
+    CHECK(left.size() == 3 && std::count(left.begin(), left.end(), "a.lua") == 1);
+    CHECK(disk.status().find("disk_waiting_bytes=0\n") == 0);
+    asker.close();
+    character.close();
+  }
+  {   // A disk that is full: the recording says so and ends after a whole batch.
+    Loop loop;
+    World world;
+    Bus bus(loop);
+    Spectator spectator(loop, bus, world);
+    rlimit before{};
+    getrlimit(RLIMIT_FSIZE, &before);
+    rlimit tight = before;
+    CHECK(spectator.record(dir + "/full", &error));
+    disk.settle();
+    auto whole = std::filesystem::file_size(dir + "/full");
+    tight.rlim_cur = static_cast<rlim_t>(whole) + 20;   // Part of the next batch fits.
+    setrlimit(RLIMIT_FSIZE, &tight);
+    spectator.on_clear(1000);
+    spectator.flush();
+    disk.settle();
+    setrlimit(RLIMIT_FSIZE, &before);
+    CHECK(spectator.active());           // It learns of it at its next batch.
+    spectator.on_clear(1100);
+    spectator.flush();
+    CHECK(!spectator.active() && spectator.status().find("recording_failed=" + dir + "/full: ") != std::string::npos);
+    disk.settle();
+    CHECK(std::filesystem::file_size(dir + "/full") == whole);
+    CHECK(spectator.record(dir + "/again", &error) && spectator.status().find("recording_failed") == std::string::npos);
+    spectator.stop_recording();
+    disk.settle();
+  }
+  {   // The end of a program: what waits is written first, and what comes later at once.
+    SlowFile slow;
+    Disk own;
+    own.write(slow.file, Bytes(SlowFile::kBytes, 7));
+    own.replace(dir + "/last", "words");
+    std::thread later([&] { usleep(100000), slow.go = true; });
+    own.finish();
+    CHECK(text_of(dir + "/last") == "words" && own.waiting() == 0);
+    own.replace(dir + "/last", "after");
+    CHECK(text_of(dir + "/last") == "after");
+    later.join();
+  }
+  std::filesystem::remove_all(dir);
 }
 
 static void test_party() {
@@ -2737,6 +2879,8 @@ static void test_spectator() {
 
   // The recording replays to the same state.
   spectator.stop_recording();
+  Disk::get().settle();
+  CHECK(spectator.status().find("recording_") == std::string::npos);   // Written and closed: nothing left to say.
   FILE* f = fopen((file + "2").c_str(), "rb");
   char magic[8];
   CHECK(f && fread(magic, 1, 8, f) == 8 && memcmp(magic, spectate::kFileMagic, 8) == 0);
@@ -3610,6 +3754,7 @@ static void test_recorder(const char* keep = nullptr) {
 
   // Read it back by the format's own description.
   auto slurp = [&] {
+    Disk::get().settle();
     Bytes data(static_cast<size_t>(std::filesystem::file_size(path)));
     FILE* f = fopen(path.c_str(), "rb");
     CHECK(f && fread(data.data(), 1, data.size(), f) == data.size());
@@ -3915,6 +4060,7 @@ int main() {
   test_auras_and_combat();
   test_brain();
   test_lua_brain();
+  test_disk();
   test_party();
   test_names_and_loot();
   test_items_and_quests();
