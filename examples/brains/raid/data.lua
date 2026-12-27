@@ -271,6 +271,9 @@ M.instances = {
   },
   bwl = {
     name = "Blackwing Lair", map = 469,
+    -- Worn in here by whoever carries one, and nowhere else (cloak.lua): Shadow Flame's burn, 1,750 a second
+    -- for ten, killed the tank in all three tries at Firemaw (27 Dec).
+    cloak = 15138,
     -- The hall before Broodlord burns, he does and the three after him: two, should one fall.
     aura = { hoxmir = "Fire Resistance Aura", normir = "Fire Resistance Aura" },
     -- No way in on foot yet: nobody outside is sent anywhere. The place where one
@@ -356,7 +359,7 @@ M.instances = {
       -- thirty, he follows and turns, and his Shadow Flame takes those he passes (lost at 44%, 04:07).
       -- The corner at -7610 -1036 was worse (79%, 04:19): its wall is north-west, he comes in from the east, and
       -- the tank was thrown west along it. Wanted: a wall straight behind the tank on the line he comes by.
-      { boss = 11983, name = "Firemaw", breath = 22539, careful = true, passer = 11983, near_us = 109, x = -7606.0, y = -1085.0, z = 449.2,
+      { boss = 11983, name = "Firemaw", breath = 22539, flame = 22682, careful = true, passer = 11983, near_us = 109, x = -7606.0, y = -1085.0, z = 449.2,
         march = { x = -7540.0, y = -953.0, z = 428.2, near = 50, small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         before = { x = -7582.0, y = -1048.0, z = 449.3 }, stand = { x = -7606.0, y = -1062.0, z = 449.3 }, wait = { x = -7583.0, y = -1085.0, z = 449.2 } },
     },

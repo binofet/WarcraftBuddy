@@ -4322,6 +4322,76 @@ do
   expect(string.find(dressed("Vendan", 1, was), "core10"), "fire: the core", dressed("Vendan", 1, was))
   expect(dressed("Maltok", 8, {}) == "", "a mage: nothing", dressed("Maltok", 8, {}))
 end
+-- The Onyxia Scale Cloak: on inside Blackwing Lair, our own again outside it, whatever we had on.
+do
+  local names, facts = { fire = "Wildfire Cape", purple = "Cloak of Draconic Might", onyxia = "Onyxia Scale Cloak", worse = "a cape" }, wb.item
+  local on, changes
+  local held = { fire = { 12905, 3, 56 }, purple = { 19436, 4, 70 }, onyxia = { 15138, 3, 60 }, worse = { 999, 2, 30 } }
+  local function walk(name, class, bags, from, to, map, over)
+    for tick = from, to do
+      memory.now = tick / 4
+      order("ready", "none")
+      wb.items = function()
+        local list = {}
+        for i, g in ipairs(bags) do list[i] = { entry = held[g][1], guid = g, name = names[g], quality = held[g][2], inventory_type = 16, required_level = 55, count = 1, worn = on == g, bag = 255, slot = on == g and 14 or 23 + i } end
+        return list
+      end
+      wb.item = function(e)
+        for g, h in pairs(held) do if h[1] == e then return { name = names[g], class = 4, subclass = 1, inventory_type = 16, quality = h[2], item_level = h[3], required_level = 55, armor = h[3], stats = { [7] = h[3] } } end end
+        return facts(e)
+      end
+      wb.equip = function(g) on = g changes = changes + 1 return true end
+      local o = look(tick, class, { units = {}, map = map })
+      for k, v in pairs(over or {}) do o[k] = v end
+      decide(o)
+    end
+    return on .. " " .. changes
+  end
+  local here = 469
+  for _, own in ipairs({ "fire", "purple" }) do
+    follower("Nordan", 11, {})
+    memory.instance = "bwl"
+    on, changes = own, 0
+    local got = walk("Nordan", 11, { own, "onyxia", "worse" }, 1, 80, here, { in_combat = true })
+    expect(got == own .. " 0", "in a fight nothing is changed", got)
+    got = walk("Nordan", 11, { own, "onyxia", "worse" }, 81, 400, here)
+    expect(got == "onyxia 1", "inside: the cloak goes on once and stays, over " .. own, got)
+    got = walk("Nordan", 11, { own, "onyxia", "worse" }, 401, 720, 0)
+    expect(got == own .. " 2", "outside: our own again, once", got)
+    memory.cloak_own, on, changes = nil, "onyxia", 0
+    got = walk("Nordan", 11, { "worse", own, "onyxia" }, 721, 800, 0)
+    expect(got == own .. " 1", "forgotten which it was: the best we hold", got)
+    on, changes = own, 0
+    got = walk("Nordan", 11, { own, "worse" }, 801, 900, here)
+    expect(got == own .. " 0", "who carries none keeps his own", got)
+  end
+  wb.item = facts
+end
+-- What his breath did to us is counted: the cloak, the burn, and the lowest health.
+do
+  local cloak, say, seen = include("raid/cloak"), wb.log, {}
+  local auras_of = wb.auras
+  wb.log = function(t) if string.find(t, "^BREATH") then seen[#seen + 1] = t end end
+  local his = { breath = 22539, flame = 22682 }
+  local function breath(mine, dies, casts)
+    memory.flame, seen = nil, {}
+    for tick = 1, 70 do
+      wb.auras = function() local list = {} for _, a in ipairs(mine) do if a ~= 22682 or tick > 9 and tick < 50 then list[#list + 1] = { spell = a } end end return list end
+      cloak.watch({ tick = tick, guid = "me", health = dies and tick > 20 and 0 or tick > 9 and 4000 or 7000, max_health = 8000, dead = dies and tick > 20 or false },
+                  { target = "me", casting_spell = tick <= 8 and casts or 0 }, his)
+    end
+    return #seen .. " " .. (seen[1] or "")
+  end
+  local got = breath({ 22683 }, false, 22539)
+  expect(got == "1 BREATH 22539: cloak=on burn=no dead=no held=yes health 7000, lowest 4000 of 8000", "the cloak held", got)
+  got = breath({ 22682 }, true, 22539)
+  expect(got == "1 BREATH 22539: cloak=none burn=yes dead=yes held=yes health 7000, lowest 0 of 8000", "burnt without one", got)
+  got = breath({ 22683, 22682 }, false, 22539)
+  expect(string.find(got, "^1 .*cloak=on burn=yes"), "a cloak that does not help is told as well", got)
+  got = breath({ 22683 }, false, 0)
+  expect(got == "0 ", "no breath, no line", got)
+  wb.log, wb.auras, memory.flame = say, auras_of, nil
+end
 -- A tank beside a Gurubashi Berserker as it dies says so once, and that it is rooted.
 do
   follower("Vendan", 1, {})
