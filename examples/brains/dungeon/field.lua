@@ -711,16 +711,27 @@ function M.pack(obs, reach, skip, far)
   return pack, rest
 end
 
--- How many a pull of `pack` may bring: the pack, everything else within
--- assist distance of one of them, and the most that ever fought us when we
--- pulled at this spot before. Returns the count and those three parts.
+-- How many a pull of `pack` may bring: the pack; every group once seen to turn
+-- on us together from where its first stands (turned.lua), or where none was
+-- seen, everything else within assist distance of one of them; and the most that
+-- ever fought us when we pulled at this spot before. Returns the count and those
+-- three parts. (3,780 fights in our recordings of 26 and 27 December 2026, those
+-- who turned within five seconds beside those named: too few 276 times by the
+-- fifteen yards alone, 153 with the groups of the other recordings; by two or more
+-- 155 and 53; too many 1,267 and 1,054.)
 M.ASSIST = 15
 function M.spot(map, unit) return string.format("%d:%d:%d", map, math.floor(unit.x / 15), math.floor(unit.y / 15)) end
 function M.expect(obs, pack, others)
   local near = 0
-  for _, unit in ipairs(others) do
-    for _, p in ipairs(pack) do
-      if M.gap(unit, p) <= M.ASSIST and math.abs(unit.z - p.z) < 10 then near = near + 1 break end
+  local with = include("turned").with(obs, pack[1])
+  if with then
+    for _, p in ipairs(pack) do with[p.guid] = nil end
+    for _, unit in ipairs(others) do if with[unit.guid] then near = near + 1 end end
+  else
+    for _, unit in ipairs(others) do
+      for _, p in ipairs(pack) do
+        if M.gap(unit, p) <= M.ASSIST and math.abs(unit.z - p.z) < 10 then near = near + 1 break end
+      end
     end
   end
   local seen = memory.spots and memory.spots[M.spot(obs.map, pack[1])] or 0

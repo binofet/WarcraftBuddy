@@ -156,6 +156,7 @@ local mark2 = has("to sleep on the pull: ") and string.match(has("to sleep on th
 expect(has("sap failed") and at_fail and memory.sap and at_fail ~= memory.sap.guid and has("fight "),
        "a failed sap: said, and the sheep's mark back", table.concat(said, " | "))
 expect(has("0 of 1 held this run"), "a failure counted against the tries", table.concat(said, " | "))
+expect(memory.expect == 4, "how many the pull may bring stays written down", tostring(memory.expect))
 -- 3. Joel's party: no sap.
 prepull(60, true, false, true)
 expect(not has("sap: "), "Joel's party: no sap", table.concat(said, " | "))
