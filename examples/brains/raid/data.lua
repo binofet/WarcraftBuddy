@@ -352,9 +352,13 @@ M.instances = {
       -- seconds the tank needs he walks 33, and they meet at the turn. At 82 he had turned and was gone.
       -- The same corner: his Shadow Flame goes ahead of him,
       -- to the wall, and the raid stands south of him off it.
+      -- The raid waits east of that corner, not south of it: his first Shadow Flame came twenty seconds
+      -- after the pull, on the way in, and the place south (-7614 -1097) lay forty degrees off his
+      -- heading: thirty-two dead in four seconds (27 Dec 03:55:01). Here it is ninety off on the way
+      -- in, a hundred and twenty once he stands.
       { boss = 11983, name = "Firemaw", careful = true, passer = 11983, near_us = 109, x = -7606.0, y = -1085.0, z = 449.2,
         march = { x = -7540.0, y = -953.0, z = 428.2, near = 50, small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
-        before = { x = -7582.0, y = -1048.0, z = 449.3 }, stand = { x = -7606.0, y = -1062.0, z = 449.3 }, wait = { x = -7614.0, y = -1097.0, z = 449.2 } },
+        before = { x = -7582.0, y = -1048.0, z = 449.3 }, stand = { x = -7606.0, y = -1062.0, z = 449.3 }, wait = { x = -7583.0, y = -1085.0, z = 449.2 } },
     },
   },
   -- The two for twenty. Places are the spawn points, what the bosses do is from
