@@ -2194,6 +2194,10 @@ local function kill_order(obs, foes)
     -- Enforcer beside the tank took the head from each other ten times in
     -- four seconds, six on us, no blow struck, dead with no rage).
     local function back_again(u) return u.distance > 25 and now.distance < 10 end
+    local function boss_here(entry)
+      for _, s in ipairs(here and here.stops or {}) do if s.boss == entry then return true end end
+      return false
+    end
     if not summons(now) then
       for _, unit in ipairs(foes) do
         if unit.guid ~= now.guid and summons(unit) and not back_again(unit) and not class.avoided(obs, unit.guid) and (not other or unit.distance < other.distance) then
@@ -2227,7 +2231,10 @@ local function kill_order(obs, foes)
         elseif kind == "flees" and now_kind ~= "calls" and unit.health < unit.max_health * 0.35 and unit.distance <= 20 and
                not (now_kind == "flees" and now.health < now.max_health * 0.35 and now.distance <= 20) then
           r = "it runs for help at low health"
-        elseif now.distance > 25 and unit.distance < 10 then r = string.format("ours is %.0f yards off", now.distance) end
+        elseif now.distance > 25 and unit.distance < 10 then r = string.format("ours is %.0f yards off", now.distance)
+        -- Not off a boss, a caller or a mender: those rules would take it straight back.
+        elseif not party.raid and not now_kind and not hung and menders.rank(now.entry) == 0 and not back_again(unit) and not boss_here(now.entry) and
+               include("came_later").first(unit, now) then r = "it came later and falls sooner" end
         if r and (not other or unit.distance < other.distance) then other, why = unit, r end
       end
     end
@@ -4380,6 +4387,7 @@ function lead_fight(obs, foes)
         memory.late_fight = true
         if memory.pull_spot then memory.late_spots = memory.late_spots or {} memory.late_spots[memory.pull_spot] = true end
       end
+      include("came_later").joined(unit.guid)
       say(obs, string.format("joined: %s at %.0f %.0f, %.0f yards off, after %.0f s, on %s; tank %.0f yards from anchor %.0f %.0f",
                              unit.name or unit.entry, unit.x, unit.y, unit.distance, obs.time - memory.fighting, on, field.gap(obs, a), a.x, a.y))
       if on ~= "us" and on ~= "?" then tank_story(obs, "joined on " .. on) end
