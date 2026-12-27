@@ -3016,6 +3016,17 @@ static void test_nav() {
       CHECK(ruins.find_path({-8725.3f, 1564.5f, 23.3f}, {-8765.2f, 1601.1f, 21.5f}, &over, &error) && !over.partial);
     }
   }
+  {  // Six polygons in Blackwing Lair, 2.4 yards above the edge of a ramp, join nothing (27 Dec 2026): no route from the ramp may begin up there.
+    NavMap lair(dir, 469);
+    if (lair.ok()) {
+      NavMap::Path way;
+      CHECK(!lair.find_path({-7525.7f, -1007.4f, 423.7f}, {-7528.5f, -1000.5f, 427.1f}, &way, &error) ||
+            (way.partial && !way.points.empty() && way.points.front().z < 426.0f));
+      // Beside the ramp's own ground, under the ledge: the way on begins on the ramp.
+      CHECK(lair.find_path({-7526.0f, -1003.0f, 424.8f}, {-7541.0f, -952.0f, 428.0f}, &way, &error) && !way.partial &&
+            way.points.front().z < 426.0f);
+    }
+  }
   Vec3 nowhere{-8949.95f, -132.49f, 400.0f};
   CHECK(!map->ground(&nowhere, 4));
 
