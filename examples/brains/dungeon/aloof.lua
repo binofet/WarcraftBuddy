@@ -155,16 +155,19 @@ end
 
 -- "go" while on the way out, "wait" out there with the tank not yet on him,
 -- "out" when well placed, nil when it is not for us or there is no such spot.
-function M.step(obs, here, foes, lead, go, say)
-  M.learn(obs, foes, say)
+-- `slot`, `what`: another's use of the same walk (breakers.lua), with its own
+-- place in memory and its own word for the log.
+function M.step(obs, here, foes, lead, go, say, slot, what)
+  slot, what = slot or "aloof", what or "strikes all"
+  if slot == "aloof" then M.learn(obs, foes, say) end
   local function held_by(u) return u.target == lead.guid and gap(u, lead) <= 12 end
   local function source(u) return held_by(u) and u or lead end   -- on his way: he will be where the tank is
   local u, reach = M.whom(here, foes, obs, placed(lead) and source or nil)
-  local m = memory.aloof
+  local m = memory[slot]
   if type(m) ~= "table" or not u or m.guid ~= u.guid and m.entry ~= u.entry then m = { back = 0 } end
-  if not u or not placed(lead) then memory.aloof = nil return nil end
+  if not u or not placed(lead) then memory[slot] = nil return nil end
   m.guid, m.entry = u.guid, u.entry
-  memory.aloof = m
+  memory[slot] = m
   if u.targeting_me or m.back >= TRIES then return nil end
   local held = held_by(u)
   local from = source(u)
@@ -198,10 +201,10 @@ function M.step(obs, here, foes, lead, go, say)
     m.spot, m.tick = spot(obs, from, lead, foes, reach, clear), obs.tick
     if m.spot and not m.said then
       m.said = true
-      say(obs, string.format("%s strikes all within %.0f yards of him: out to %.0f %.0f, %.0f yards off", u.name or u.entry, reach, m.spot.x, m.spot.y, gap(m.spot, from)))
+      say(obs, string.format("%s %s within %.0f yards of him: out to %.0f %.0f, %.0f yards off", u.name or u.entry, what, reach, m.spot.x, m.spot.y, gap(m.spot, from)))
     elseif not m.spot and not m.none then
       m.none = true
-      say(obs, string.format("%s strikes all within %.0f yards of him: no place beyond it", u.name or u.entry, reach))
+      say(obs, string.format("%s %s within %.0f yards of him: no place beyond it", u.name or u.entry, what, reach))
     end
   end
   if not m.spot then return nil end
