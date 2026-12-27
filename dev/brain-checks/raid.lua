@@ -1443,6 +1443,13 @@ do
       decide(look(tick, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = d < 120 and { him } or {} }))
     end
   end
+  -- Whoever waits is well off his heading, on the last of the way in and once he stands (his breath goes ahead).
+  local function off(x, y, tx, ty)
+    local d = math.abs(math.deg(math.atan2(ty - y, tx - x) - math.atan2(b.wait.y - y, b.wait.x - x))) % 360
+    return d > 180 and 360 - d or d
+  end
+  expect(off(-7598, -1057, b.stand.x, b.stand.y) > 60 and off(-7599, -1062, -7605, -1062) > 60, "the raid waits beside him, not ahead of him",
+    off(-7598, -1057, b.stand.x, b.stand.y) .. " " .. off(-7599, -1062, -7605, -1062))
   wait(1, 700, 150)
   expect(memory.phase == "pull" and memory.staging and not fetched, "a hundred seconds and more he is waited for", tostring(memory.phase))
   wait(702, 6, 79, b.wait.x - 60)
