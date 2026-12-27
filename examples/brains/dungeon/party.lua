@@ -3517,7 +3517,17 @@ end
 -- holds one, the sap another. Joel's rule (21 Dec): only from stealth, only on
 -- one not yet fighting, before the pull or not at all; a sap that fails is
 -- said and the pull goes on with the sheep alone. Never with Joel's party.
-local SAP = true
+-- Off since 2026-12-27 until it works (Thrall): of 264 pulls begun with one, the
+-- raid's fives, dgh and dga, it held in 67, in Stratholme in 10 of 118, and those
+-- fights were no shorter. "sap on" to the leader has one party try it, kept over a
+-- restart and a change of policy, for the mending to be measured on; "sap off".
+local function sap_on()
+  if type(memory.sap_on) ~= "boolean" then
+    local k = rawget(wb, "kept") and wb.kept()
+    memory.sap_on = type(k) == "table" and k.sap == true
+  end
+  return memory.sap_on
+end
 
 -- How near a creature notices us: twenty yards at our level, a yard less
 -- for each level we stand above it and more for each below (the server's
@@ -3663,7 +3673,7 @@ local function sap_rescue(obs, foes)
 end
 
 local function sap(obs, pack, others)
-  if not SAP or party.escort or not memory.big or not class.can_control then return false end
+  if not sap_on() or party.escort or not memory.big or not class.can_control then return false end
   local s = memory.sap
   if s ~= nil and (type(s) ~= "table" or s.pulls ~= (memory.run.pulls or 0)) then s = nil memory.sap = nil end
   if s and s.done then return false end
@@ -8459,6 +8469,10 @@ function follow(obs, foes, role)
           say(obs, string.format("sap: %s %s%s", way and #way > 1 and "round behind" or "straight behind", unit.name or unit.entry,
                                  way and "" or ", though " .. tostring(who and (who.name or who.entry)) .. " may see us"))
           try.way, try.leg = way or { back }, 1
+          -- The way as made, for the walk on film to be laid beside it.
+          local at = { string.format("%.1f %.1f", obs.x, obs.y) }
+          for _, p in ipairs(try.way) do at[#at + 1] = string.format("%.1f %.1f", p.x, p.y) end
+          say(obs, string.format("sap way: %s; it stands at %.1f %.1f, facing %.2f", table.concat(at, ", "), unit.x, unit.y, unit.facing or 0))
         end
         local leg = try.way[try.leg]
         if leg and near(obs, leg, try.leg < #try.way and 3 or 2) then try.leg = try.leg + 1 leg = try.way[try.leg] end
@@ -9896,6 +9910,12 @@ function on_input(text)
   elseif text == "go" then memory.resting_order, memory.halt, memory.progress = nil, nil, nil   -- the rest was no lack of progress
   elseif text == "fresh" then   -- to the leader, outside: the run under way ends, the party disbands and forms again (a new copy)
     memory.fresh = true
+  elseif text == "sap on" or text == "sap off" then   -- to the leader (sap_on())
+    memory.sap_on = text == "sap on"
+    local k = rawget(wb, "kept") and wb.kept()
+    k = type(k) == "table" and k or {}
+    k.sap = memory.sap_on or nil
+    if rawget(wb, "keep") then wb.keep(k) end
   elseif text == "noshop" then   -- to the leader: no trip to the smith this time
     memory.shop = false
     -- and a supply trip on is over: else inside it sends us out again at
