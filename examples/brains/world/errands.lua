@@ -1548,6 +1548,9 @@ away_with = { long = TRIP_LONG, far = TRIP_FAR, due = function(obs, m) return tr
   side = function(obs) return travel.side and travel.side(obs) or "horde" end,
   open = function(obs, place) return trades.open(obs, place) end,
   teacher = function(obs, m) return (trip_trainer(obs, m, true)) end,
+  -- A craft's first lesson over the sea (trades.lua).
+  craft = function(obs) return trades.abroad(obs) end, visit = function(...) return trades.visit(...) end, free = function(obs) return trades.free(obs) end,
+  again = TRIP_AGAIN,
   -- One of ours on this map that a trip may reach, now or later: then nobody sails.
   near = function(obs, m)
     for entry, npc in pairs(m.npcs) do

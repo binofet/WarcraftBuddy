@@ -180,6 +180,7 @@ function on_input(text)
     memory.quest, memory.life = nil, nil
   elseif include("over_sea").input(text) then      -- "sea trips on", "sea trips off": as in horde.lua
   elseif life.input(text) then                     -- "seen towns last on", "seen towns last off": likewise
+  elseif include("trades").input(text) then        -- "trade jewelcrafting": as residents have it
   elseif text == "why" then               -- What it makes of each creature in view.
     local kinds = quest.prey(memory.shown)
     for _, u in ipairs(memory.shown.units) do
