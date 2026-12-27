@@ -6,6 +6,7 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local kept
 wb = setmetatable({ keep = function(k) kept = k return true end, kept = function() return kept end }, { __index = function() return function() end end })
 memory = {}
+include = function(name) return assert(loadfile(BRAINS .. "/dungeon/" .. name .. ".lua"))() end
 local field = assert(loadfile(BRAINS .. "/dungeon/field.lua"))()
 local function mob(guid, x, extra)
   local u = { guid = guid, entry = 17306, name = "Watchkeeper Gargolmar", hostile = true, dead = false, is_player = false, unit_flags = 0, level = 62,
@@ -42,4 +43,13 @@ for _, shape in ipairs({ 3, "x", { ["17306"] = 9, q = "walks" } }) do
   local ok, e = pcall(function() see(1, 20, walk) return field.patrols(NEW) end)
   expect(ok, "memory of another shape: no error", e)
 end
+-- Stratholme's Mangled Cadavers: 29 of 2,753 on our recordings ever got thirteen yards from their place.
+local CADAVER = { guid = "c1", entry = 10382, name = "Mangled Cadaver", moving = false }
+local function cadaver(guid) local u = mob(guid, 40) for k, v in pairs(CADAVER) do u[k] = v end u.guid = guid return u end
+kept = { beats = { ["10382"] = "walks", ["17306"] = "walks" } } fresh()
+expect(not field.patrols(cadaver("c2")), "kept for a walker, but on the recordings its kind stays: no patrol")
+expect(field.patrols(NEW), "a kind that does walk: still known at first sight")
+see(1, 20, walk, CADAVER)
+expect(field.patrols(cadaver("c1")), "one of them that is seen to walk is a patrol all the same")
+expect(not field.patrols(cadaver("c3")), "and the others of its kind are not")
 if bad > 0 then error("failed: " .. bad) end
