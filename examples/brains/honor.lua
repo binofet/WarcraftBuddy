@@ -97,13 +97,22 @@ local function gain(obs, s, entry, held)
   if held[entry] then return nil end
   local f = class.item(entry)
   if not f or f.inventory_type == TABARD or f.inventory_type == SHIRT or not combat.fits(obs, f) then return nil end
-  if (s.refused or {})[f.class .. "." .. f.subclass] then return nil end
+  if (s.refused or {})[f.class .. "." .. f.subclass] == obs.level then return nil end
   local better, slot = combat.upgrade(obs, { entry = entry, inventory_type = f.inventory_type, quality = f.quality })
   if not better then return nil end
   local worn = {}
   for _, item in ipairs(obs.items) do if item.worn then worn[item.slot] = item end end
   if not slot then
     for _, at in ipairs(combat.SLOTS[f.inventory_type]) do if not slot or worn[slot] and not worn[at] then slot = at end end
+  end
+  -- One bought for this place is not on yet, whatever the reason: no second beside it at this level. What
+  -- stays off leaves the place as it was, so the next piece down looked like a gain again: Sormir bought
+  -- six belts in five seconds (26 Dec).
+  local u = (s.unworn or {})[slot]
+  if u and u.level == obs.level then
+    local on = false
+    for _, item in pairs(worn) do if item.entry == u.item then on = true end end
+    if not on then return nil end
   end
   local old = worn[slot]                 -- worn to nothing or not: it can be mended
   if old and old.quality == HEIRLOOM then return nil end
@@ -234,9 +243,11 @@ local function counter(obs, s, unit)
     if not e then return true end
     if e.stage ~= "done" then
       wb.log(string.format("honor: %s is not worn: %s %s", name_of(t.wearing.item), e.stage, tostring(e.code)))
-      -- We may not wear its kind (AzerothCore's InventoryResult 8): no more of it until the next load.
+      -- We may not wear its kind (AzerothCore's InventoryResult 8): no more of it at this level.
       local f = e.code == 8 and class.item(t.wearing.item)
-      if f then s.refused = s.refused or {} s.refused[f.class .. "." .. f.subclass] = true end
+      if f then s.refused = s.refused or {} s.refused[f.class .. "." .. f.subclass] = obs.level end
+    elseif s.unworn then
+      s.unworn[t.wearing.slot or -1] = nil
     end
     t.wearing = nil
   end
@@ -256,8 +267,10 @@ local function counter(obs, s, unit)
     wb.log(string.format("honor: bought %s (item %d) for %d, in place of %s, %d before, %d left",
       name_of(b.item), b.item, b.honor, b.off and string.format("%s (item %d)", name_of(b.off), b.off) or "nothing", b.before, purse_now()))
     if piece.worn then return true end       -- the day's own dressing was quicker
+    s.unworn = s.unworn or {}
+    s.unworn[b.slot] = { item = b.item, level = obs.level }
     local ok, id = wb.equip(piece.guid, b.slot)
-    if ok then t.wearing = { id = id, item = b.item } end
+    if ok then t.wearing = { id = id, item = b.item, slot = b.slot } end
     return true
   end
   if not unit.guid then return true end

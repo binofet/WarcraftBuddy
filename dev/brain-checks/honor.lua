@@ -68,6 +68,7 @@ local function answer()
     for _, i in ipairs(STOCK[12781]) do list.items[#list.items + 1] = { entry = i, price = 0, special = 1, honor = COST[i].honor, arena = 0, rating = 0, tokens = COST[i].tokens or {} } end
   else
     if mode == "unfit" and e.kind == "equip g2" then e.stage, e.code = "failed", 8 return end
+    if mode == "stunned" and e.kind == "equip g2" then e.stage, e.code = "failed", 37 return end
     local g = e.kind:match("^equip (.*)")
     for _, x in ipairs(bag) do if x.guid == g then local s = SLOTS[ITEMS[x.entry].inv][1] for _, y in ipairs(bag) do if y.slot == s then y.worn, y.slot = nil, nil end end x.worn, x.slot = true, s end end
   end
@@ -109,6 +110,12 @@ expect(got:find("buy 9,equip g9 6", 1, true), "allowed: bought too", got)
 fresh(1300) mode = "unfit" got = run(200)
 expect(got == "walk,vendor,buy 2,equip g2 0,buy 3,equip g3 4" and said():find("piece 2 is not worn: failed 8", 1, true), "refused as not our kind: no other of that kind is bought", got)
 TABLE.sellers[12781].asks[500], COST[9] = nil, nil table.remove(STOCK[12781])
+-- Not put on for another reason: no second piece for that place, though it would still be a gain.
+ITEMS[9] = { w = 20, inv = 1, inventory_type = 1, class = 4, subclass = 2, quality = 3, required_level = 1 } COST[9] = { honor = 130 }
+TABLE.sellers[12781].asks[130] = { 9 } table.insert(STOCK[12781], 9)
+fresh(1300) mode = "stunned" got = run(400)
+expect(got:find("buy 2,equip g2 0", 1, true) and not got:find("buy 9", 1, true) and got:find("buy 3", 1, true), "not on for another reason: no second for that place, the others go on", got)
+TABLE.sellers[12781].asks[130], COST[9] = nil, nil table.remove(STOCK[12781])
 fresh(750) mode = "lost" got = run(200)
 expect(got == "walk,vendor,buy 2", "an uncertain purchase is not repeated", got)
 fresh(750) mode = "refuse" got = run(200)
