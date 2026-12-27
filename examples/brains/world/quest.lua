@@ -1809,8 +1809,19 @@ local function flown(obs, x, y)
   return f.yes
 end
 
+-- Whether a spell of ours carries us near a place (jump.lua). With its taker's height, or the way on from there is not judged.
+local function carried(obs, id, x, y, z)
+  if not z then
+    local spot = ender_spot(obs, { id }, x, y)
+    z = spot and spot.z
+  end
+  local tv = include("travel")
+  return tv.jumps and tv.jumps().serves(obs, { map = obs.map, x = x, y = y, z = z }) ~= nil
+end
+
 local function way_passes(obs, goal)
   local tv = include("travel")
+  if tv.jumps and tv.jumps().serves(obs, goal) then return true end
   -- Flown, not walked: the ground between is not ours to judge; the walk to
   -- the flight master is judged by travel.lua as any other.
   if flown(obs, goal.x, goal.y) then return true end
@@ -1878,7 +1889,9 @@ local function begin_trip(obs, q, goal, d)
   local key = trip_key(goal.map, goal.x, goal.y)
   q.trip = { map = goal.map, x = goal.x, y = goal.y, z = goal.z, key = key, quests = ids, at = obs.tick, deaths = {}, from = { x = obs.x, y = obs.y } }
   wb.log(string.format("hand-in trip begun to %.0f %.0f for quests %s: %.0f yd", goal.x, goal.y, table.concat(ids, ", "), d))
-  local peers = 0
+  -- Carried there by a spell of ours: nobody is called, nobody else could come along.
+  local tv, peers = include("travel"), 0
+  if tv.jumps and tv.jumps().serves(obs, goal) then return end
   for peer in pairs(memory.band and memory.band.ours or {}) do
     wb.tell(peer, string.format("%s %s %d %.0f %.0f %.0f %.0f", CALL, table.concat(ids, ","), goal.map, goal.x, goal.y, obs.x, obs.y))
     peers = peers + 1
@@ -2069,7 +2082,7 @@ local function round(obs, go)
             -- Up to 8,000 when it is flown: Westfall to Ironforge is 5,700, and
             -- 279 newcomers held a hand-in there (Muradin, 25 Dec).
             local key = (not farthest or d < farthest) and open(quest, map, x, y, z)
-            if key and (d <= 4500 or d <= 8000 and flown(obs, x, y)) then
+            if key and (d <= 4500 or d <= 8000 and flown(obs, x, y) or carried(obs, quest.id, x, y, z)) then
               farthest = d
               far = { map = map, x = x, y = y, z = z, key = key,
                       quest = quest.id, complete = true }

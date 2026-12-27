@@ -440,6 +440,7 @@ end
 
 -- True while the hearthstone is being cast: the caller holds still.
 function M.homing(obs)
+  if M.jumps().casting(obs) then return true end                 -- a teleport is held still for the same way
   local s = state()
   local u = type(s.unseat) == "table" and s.unseat or nil
   if u and obs.tick >= u.at and obs.tick - u.at < UNSEAT and not obs.in_combat then
@@ -1248,6 +1249,9 @@ local function afoot(obs)
   return false
 end
 
+M.afoot = afoot                -- for jump.lua: down and out before a teleport too
+M.FLY_OVER = FLY_OVER
+
 local function grounded(obs, a, why)
   a.grounded, a.plan = obs.tick + GROUNDED, nil
   wb.log("flight: none for ten minutes: " .. why)
@@ -1301,6 +1305,16 @@ function lifts()
     lift_rule = found
   end
   return lift_rule
+end
+local jump_rule
+function M.jumps()                 -- found the same way
+  if not jump_rule then
+    local ok, found = pcall(include, "jump")
+    if not ok or type(found) ~= "table" then found = include("world/jump") end
+    found.travel = M
+    jump_rule = found
+  end
+  return jump_rule
 end
 
 -- On top of Thunder Bluff, for one its lifts do not carry (a client that shows
@@ -1915,6 +1929,11 @@ end
 
 function M.to(obs, place, within)
   if M.flying(obs) then return "going" end
+  local jump = M.jumps()
+  if jump.busy() or not M.homing(obs) then
+    local how = jump.to(obs, place)
+    if how then return how end
+  end
   if not M.homing(obs) then
     local way = s_lift(place) and lifts().to(obs, place, within, walk)      -- a lift chosen for this goal: held to
     if way then return way end
@@ -1922,6 +1941,7 @@ function M.to(obs, place, within)
     if how then return how end
   end
   local how = walk(obs, place, within)
+  if how == "stuck" and not obs.dead and not obs.ghost and not yields(obs, state(), place) and M.jumps().back(obs, place) then return "going" end
   if how ~= "stuck" or obs.dead or obs.ghost or obs.in_combat or (place.map and place.map ~= obs.map) or
      M.distance(obs, place) <= FLY_OVER or no_foot(obs, place) then return how end
   -- No way on foot: then by air, if there is one, though it was not worth it before (plan).

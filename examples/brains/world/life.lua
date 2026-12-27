@@ -34,6 +34,13 @@ local function store()
   memory.stats = memory.stats or { ticks = 0, idle = 0, rest = 0, fight = 0, deaths = 0, stuck = 0 }
   return memory.life
 end
+-- Who may take a teleport of its own (jump.lua): who is in no party, in no company, on no hand-in trip together.
+if travel.jumps then
+  travel.jumps().alone = function(obs)
+    local trip = type(memory.quest) == "table" and memory.quest.trip
+    return #(obs.party or {}) == 0 and not company.on() and not (type(trip) == "table" and (trip.mates or trip.leader))
+  end
+end
 
 local function walk(obs, place, within)
   local state = travel.to(obs, place, within)
