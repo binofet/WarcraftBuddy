@@ -5,17 +5,18 @@ function include(n)
   return inc[n]
 end
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
-local said, shot
+local said, shot, walked
 local function fish(o) local u = { guid = "f130004ff1000019", entry = 20465, name = "Underbog Frenzy", hostile = true, health = 5000, max_health = 5000,
   distance = 20, x = 20, y = 0, z = -13, unit_flags = 0x80000 } for k, v in pairs(o or {}) do u[k] = v end return u end
 local function run(ticks, units, o)
   o = o or {}
-  said, shot, memory = {}, 0, { held_by = o.shape and "x" or nil }
-  wb = setmetatable({ log = function() end, sight = function() return not o.blind end }, { __index = function() return function() end end })
+  said, shot, walked, memory = {}, 0, 0, { held_by = o.shape and "x" or nil }
+  wb = setmetatable({ log = function() end, sight = function() return not o.blind end, creature = function(e) return { type = e == 14881 and 8 or 7 } end,
+    approach = function() walked = walked + 1 return true end }, { __index = function() return function() end end })
   local M, held = include("held_by"), false
   for t = 1, ticks do
     held = M.step({ tick = t, time = t / 4, guid = "me", in_combat = not (o.out and t >= o.out), dead = o.dead or false, ghost = false, party = {}, units = units, x = 0, y = 0, z = 0, moving = false },
-                  o.foes or {}, o.melee ~= true, function(_, u) shot = shot + 1 end, function(_, s) said[#said + 1] = s end)
+                  o.foes or {}, o.melee ~= true, function(_, u) shot = shot + 1 end, function(_, s) said[#said + 1] = s end, o.healer)
   end
   return held
 end
@@ -30,4 +31,18 @@ expect(run(60, { fish() }, { foes = { {} } }) == false and shot == 0 and #said =
 expect(run(60, { fish() }, { out = 20 }) == false and shot == 0 and #said == 0, "out of combat: nothing", shot)
 expect(run(60, { fish() }, { dead = true }) == false and shot == 0, "dead: nothing", shot)
 expect(run(60, { fish() }, { shape = true }) == true, "a memory of another shape: no error", "")
+-- A critter that one of our traps caught (Ourdan, the Mana-Tombs, 2026-12-26 23:35:34).
+local function spider(o)
+  local u = fish({ guid = "f130003a2100001a", entry = 14881, name = "Spider", hostile = false, health = 9, max_health = 9, level = 1, distance = 48, x = 48, z = 0 })
+  for k, v in pairs(o or {}) do u[k] = v end
+  return u
+end
+expect(run(60, { spider() }) == true and walked > 0 and shot == 0, "a critter in the fight 48 yards off: walked to", walked)
+expect(run(60, { spider({ distance = 20, x = 20 }) }) == true and shot > 0 and walked == 0, "twenty yards off: shot from here", shot)
+expect(run(60, { spider({ distance = 20, x = 20 }) }, { melee = true }) == true and shot == 0 and walked > 0, "by one who does not shoot: walked to", walked)
+expect(run(60, { spider({ distance = 3, x = 3 }) }, { melee = true }) == true and shot > 0, "and struck", shot)
+expect(run(60, { spider({ unit_flags = 0 }) }) == false and walked == 0, "one at peace: left alone", walked)
+expect(run(60, { spider(), fish({ guid = "f2", unit_flags = 0, distance = 60, x = 60, z = 0, level = 65 }) }) == false and walked == 0, "where another would notice us: not", walked)
+expect(run(60, { spider() }, { healer = true, melee = true }) == false and walked == 0, "the healer: not at once", walked)
+expect(run(90, { spider() }, { healer = true, melee = true }) == true and walked > 0, "nobody else has done it: the healer too", walked)
 if bad > 0 then error("failed: " .. bad) end
