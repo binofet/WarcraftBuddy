@@ -76,6 +76,7 @@ local function known(obs)
     if kind == CREATE and r.makes or kind == ENCHANT then
       local one = { spell = r.spell, skill = r.skill, colour = r.colour, name = r.name, reagents = r.reagents or {}, makes = kind == CREATE and r.makes or nil,
                     told = r.tools ~= nil, place = r.place and r.place.id, tools = r.tools or {} }
+      if one.told then book.told = true end
       if one.place then book.places[one.place] = true end
       book.list[#book.list + 1] = one
       if one.makes and not book.by[one.makes] then book.by[one.makes] = one end
@@ -170,8 +171,9 @@ local ANVIL = 1
 local function note(obs, w, b)
   for _, o in ipairs(obs.objects or {}) do
     if o.type == FOCUS and o.x then
-      local f = wb.object and o.entry and wb.object(o.entry)
-      local id = f and f.place or not f and string.find(string.lower(o.name or ""), "anvil", 1, true) and ANVIL or nil
+      -- An older client knows the object but not that it is a workplace: only one that tells it of recipes is believed.
+      local f = b.told and wb.object and o.entry and wb.object(o.entry)
+      local id = f and f.place or not b.told and string.find(string.lower(o.name or ""), "anvil", 1, true) and ANVIL or nil
       if id and (b.places[id] or id == ANVIL and b.skills[164]) then
         local new = true
         for _, p in ipairs(w.places) do

@@ -145,7 +145,8 @@ recipes = { { spell = 8880, name = "Dagger", skill = 164, colour = "orange", mak
 held = { item(COPPER, 6) }
 expect(not workshop.step(look(3000)) and #casts == 0, "no anvil known: nothing begun", #casts)
 how = "going"
-expect(workshop.step(look(3200, { objects = { { type = 8, name = "Anvil", x = 40, y = 0, z = 0 } } })) and #casts == 0, "one in sight: there first", #casts)
+wb.object = function() return { type = 8 } end              -- an older client: no word of the place
+expect(workshop.step(look(3200, { objects = { { type = 8, entry = 5, name = "Anvil", x = 40, y = 0, z = 0 } } })) and #casts == 0, "one in sight: there first", #casts)
 expect(workshop.step(look(3204, { x = 38 })) and casts[1][1] == 8880, "beside it: struck", #casts)
 presses = { { id = 7, spell = 8880, stage = "failed", reason = 102 } }
 workshop.step(look(3206, { x = 38 }))
