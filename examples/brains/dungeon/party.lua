@@ -2232,9 +2232,10 @@ local function kill_order(obs, foes)
                not (now_kind == "flees" and now.health < now.max_health * 0.35 and now.distance <= 20) then
           r = "it runs for help at low health"
         elseif now.distance > 25 and unit.distance < 10 then r = string.format("ours is %.0f yards off", now.distance)
-        -- Not off a boss, a caller or a mender: those rules would take it straight back.
-        elseif not party.raid and not now_kind and not hung and menders.rank(now.entry) == 0 and not back_again(unit) and not boss_here(now.entry) and
-               include("came_later").first(unit, now) then r = "it came later and falls sooner" end
+        -- Not off a caller or a mender: those rules would take it straight back.
+        elseif not party.raid and not now_kind and not hung and menders.rank(now.entry) == 0 and not back_again(unit) then
+          r = include("came_later").first(unit, now, boss_here(now.entry))
+        end
         if r and (not other or unit.distance < other.distance) then other, why = unit, r end
       end
     end
@@ -4361,6 +4362,7 @@ function lead_fight(obs, foes)
     local gap = field.gap(obs, memory.anchor)
     if type(memory.fight_gap) ~= "number" or gap > memory.fight_gap then memory.fight_gap = gap end
   end
+  if not party.raid then include("came_later").watch(obs, foes) end   -- what each deals
   -- Who joins a fight under way, and where: that is what loses fights.
   for _, unit in ipairs(foes) do
     if memory.fighting and not memory.fought[unit.guid] then

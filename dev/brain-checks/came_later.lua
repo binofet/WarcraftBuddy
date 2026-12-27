@@ -15,6 +15,7 @@ local function run(opt)
     spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
     creature = function() return { type = 7, rank = 1 } end, combo_points = function() return 0 end, cooldown = function() return 0 end,
     mounted = function() return false end, sight = function() return true end, stop = function() stops = stops + 1 return true end,
+    blows = opt.blows and function() return opt.blows end or nil,
     move_to = function() return true end, approach = function() return true end }, { __index = function() return none end })
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
@@ -54,6 +55,25 @@ n, got = run({ far = 30 })
 expect(n == BIND, "thirty yards off, ours beside us: as before", tostring(n) .. " " .. got)
 n, got = run({ entry = 18344 })
 expect(n == BIND, "on a boss of the row: as before", tostring(n) .. " " .. got)
+local function deals(by, amount, kind) return { by = by, to = LEAD, kind = kind or "spell", amount = amount, landed = true, age = 0.1 } end
+n, got = run({ entry = 18344, blows = { deals(BIND, 106), deals(WRAITH, 68) } })
+expect(n == WRAITH and string.find(got, "a second with 4228 health left", 1, true), "on a boss, and the newcomer deals more for its health: it first, with the figures", tostring(n) .. " " .. got)
+n, got = run({ entry = 18344, blows = { deals(BIND, 400), deals(WRAITH, 10) } })
+expect(n == BIND, "it deals next to nothing: the boss", tostring(n) .. " " .. got)
+n, got = run({ entry = 18344, blows = { deals(BIND, 100), deals(WRAITH, 900, "heal") } })
+expect(n == BIND, "it only mends: that is another rule's", tostring(n) .. " " .. got)
+do
+  local M = include("came_later")
+  memory.fighting, memory.came_later = 100, { fight = 100, who = { u = true }, from = { u = 100, n = 100 }, dealt = { u = 200, n = 9000 }, time = 110 }
+  local why = M.first({ guid = "u", health = 4000, max_health = 4228 }, { guid = "n", health = 13000, max_health = 14187 }, false)
+  expect(why == nil, "both counted, and ours deals far more for its health: ours", tostring(why))
+end
+n, got = run({ left = 3000, blows = { deals(BIND, 38), deals(WRAITH, 123) } })
+expect(n == WRAITH, "ours falls sooner, the newcomer deals three times as much: it first", tostring(n) .. " " .. got)
+for _, k in ipairs({ { fight = 12500, who = {}, dealt = 3, from = {} }, { fight = 12500, who = {}, dealt = { [BIND] = "x" }, from = { [BIND] = "x" }, time = "x" } }) do
+  n, got = run({ kept = k, blows = { deals(BIND, 38), deals(WRAITH, 123) } })
+  expect(n == WRAITH, "the count of another shape: no error", tostring(n) .. " " .. got)
+end
 for _, k in ipairs({ "x", { fight = 12500 }, { fight = 12500, who = 3 } }) do
   n, got = run({ kept = k })
   expect(n == WRAITH, "remembered in another shape: no error", tostring(n) .. " " .. got)
