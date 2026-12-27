@@ -817,6 +817,10 @@ M.instances.tombs = {
   name = "Mana-Tombs", map = 557,
   outside = { map = 530, door = { x = -3068.1, y = 4942.8, z = -101.0 }, meet = { x = -3104.2, y = 4945.5, z = -101.5 }, unchecked = true },
   exit = { x = 13.0, y = 1.3, z = -0.9 },
+  -- Those within 30 yards of Pandemonius before him: a Sorcerer 29 yards from
+  -- him set out within a tenth of a second of him (Ourdan's five, 2026-12-26
+  -- 22:30:05, all dead in a minute; Ouldan's had a Sorcerer with him too, 22:31:18).
+  clear_first = { [18341] = 30 },
   stops = {
     { boss = 18341, name = "Pandemonius", x = -68.0, y = -118.9, z = -1.2 },
     { boss = 18343, name = "Tavarok", x = -321.7, y = -222.2, z = -0.8 },
