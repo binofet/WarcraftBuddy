@@ -324,6 +324,7 @@ local function gone(guid)
 end
 
 local function settle()
+  include("stoppable").watch(obs)
   if not obs.in_combat then
     memory.barred, memory.shielded = nil, nil
     local b = memory.behind_shield
@@ -1116,7 +1117,7 @@ end
 -- kept for its mends, not spent on its bolts); else the nearest.
 -- A boss we keep aloof from is reached a little further off, as in c.cast.
 function c.interrupt(...)
-  local menders = include("menders")
+  local menders, stoppable = include("menders"), include("stoppable")
   for _, unit in ipairs(obs.units) do menders.see(unit) end
   for _, name in ipairs({ ... }) do
     if c.ready(name) then
@@ -1124,7 +1125,8 @@ function c.interrupt(...)
       local mending, player, nearest
       local most = 0
       for _, unit in ipairs(obs.units) do
-        if unit.hostile and not unit.dead and unit.casting_spell and (unit.cast_remaining or 0) > 0.3 and unit.distance <= reach + (reach > 6 and girth_of(unit) or 0) then
+        if unit.hostile and not unit.dead and unit.casting_spell and (unit.cast_remaining or 0) > 0.3 and unit.distance <= reach + (reach > 6 and girth_of(unit) or 0) and
+           stoppable.can(unit.casting_spell) then
           local what = menders.casting(unit)
           if what and (what > most or what == most and unit.distance < mending.distance) then mending, most = unit, what end
           if unit.is_player and (not player or unit.distance < player.distance) then player = unit end
@@ -1133,7 +1135,10 @@ function c.interrupt(...)
       end
       local who = mending or nearest
       if who and not mending and not who.is_player and menders.about(obs, reach, M.held) then who = player end
-      if who and c.cast(name, who, { off_gcd = true }) then return true end
+      if who and c.cast(name, who, { off_gcd = true }) then
+        if memory.pressed_at == obs.tick then stoppable.pressed(obs, who, memory.pressed_spell) end
+        return true
+      end
     end
   end
   return false
@@ -1993,6 +1998,12 @@ function M.fight(o, e)
     end
   end
   return true
+end
+
+-- Whether that one reflects every spell just now (dungeon/party.lua: another is shot meanwhile).
+function M.reflects(o, guid)
+  if obs ~= o then aura_cache[guid] = nil end
+  return shield(guid, "reflect", true) ~= nil
 end
 
 -- Whether this character's class has a file.
