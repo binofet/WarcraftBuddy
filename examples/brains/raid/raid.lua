@@ -4516,7 +4516,21 @@ local function lead_inside(obs, foes)
   -- On the way off open ground to wait: all the way, and up again only when nothing is waited
   -- for there. Turning at every flicker of somebody's mana, the leader stood on the ramp (22:41).
   if memory.retiring and not march and not pack then
-    if not near(obs, memory.retiring, 8) then set_phase(obs, "ready") return go(obs, memory.retiring) end
+    -- With all of us: no farther from anyone alive than the forty yards within which they follow. The
+    -- leader went down by himself while healers drank, a Guardian came upon one of them 76 yards
+    -- behind him, a third joined, and all twenty died (27 Dec 00:48).
+    local left = false
+    for _, h in ipairs(present(obs, obs.map)) do
+      if not h.dead and not h.ghost and h.x and (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 > 40 ^ 2 then left = true end
+    end
+    if left and not near(obs, memory.retiring, 8) then
+      if not why then memory.retiring = nil
+      else
+        if memory.phase ~= "ready" then set_phase(obs, "ready") end
+        if obs.moving then stand(obs) end
+        return camp.consume(obs, true) or combat.upkeep(obs)
+      end
+    elseif not near(obs, memory.retiring, 8) then set_phase(obs, "ready") return go(obs, memory.retiring) end
     if not why then memory.retiring = nil end
   elseif memory.retiring then memory.retiring = nil end
   if why then

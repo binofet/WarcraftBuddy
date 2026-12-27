@@ -162,6 +162,25 @@ do
   for tick = 109, 110 do inside(tick, {}) end
 end
 
+-- Off open ground to wait: not away from one who lives and is more than forty yards off.
+do
+  memory.phase, memory.begun, memory.on_hold, memory.stop, memory.anchor = "ready", true, nil, 1, nil
+  local place, far = { x = 1200, y = -900, z = -180 }, members[2].name
+  local function retire(tick, x)
+    memory.now, memory.retiring, memory.gone, memory.going, memory.wait_at, did = tick / 4, place, nil, nil, nil, {}
+    for i, m in ipairs(members) do hear(m.name, 409, m.name == far and x or 1000, -900, -180, m.name == "malmir" and "100 20 0 0" or nil) end
+    local o = look(tick, 1)
+    o.units = {}
+    decide(o)
+    return done("move")
+  end
+  local went = retire(109, 924)
+  expect(not went and memory.retiring, "one seventy-six yards behind: the leader does not go off without it", tostring(went))
+  went = retire(110, 980)
+  expect(went, "with all near it goes", tostring(went))
+  memory.retiring, memory.phase = nil, "ready"
+end
+
 -- The leader falls: it still names what to hit, and says when it is over.
 memory.phase, memory.target = "pull", nil
 for tick = 109, 110 do inside(tick, { a }, { dead = true, health = 0 }) end
