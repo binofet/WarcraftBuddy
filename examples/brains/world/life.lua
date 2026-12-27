@@ -49,7 +49,7 @@ local function on_leave(obs)
   return type(L) == "table" and type(L.till) == "number" and obs.tick < L.till
 end
 local INNKEEPER, REPAIRS = 0x10000, 0x1000
-M.honor = { walk = walk,
+M.honor = { walk = walk, flying = travel.flying,
   -- Whether the seller is in the part we live in anyway: of all inns that would have us the one
   -- nearest to it is the one nearest to us. Or a flight we can pay leads there. No walk over a
   -- continent for a pair of boots (Thrall and Rexxar, 26 Dec).
@@ -1986,6 +1986,47 @@ M.settle = settle   -- for dev/brain-checks/move_house.lua
 
 -- The first time in a town, and again three levels later: gather its quests
 -- before leaving with the first one.
+-- No quest to do where we are: to where there are some for us (quest_places.lua, by the published quest data).
+-- Looked for once a minute. A resident keeps to its own town (side.towns: resident.lua's to say).
+function M.seek_quests(obs, side)
+  local s = store()
+  if side.towns or obs.in_combat or type(s.leave) == "table" or type(s.quest_place) == "table" then return false end
+  if type(s.places_at) == "number" and obs.tick >= s.places_at and obs.tick - s.places_at < 240 then return false end
+  s.places_at = obs.tick
+  local place = include("quest_places").best(obs)
+  if not place then return false end
+  s.quest_place = place
+  wb.log(string.format("no quest to do here: to %s, %.0f yd: %d for us there, %d to hand in", place.name,
+                       math.sqrt((place.x - obs.x) ^ 2 + (place.y - obs.y) ^ 2), place.n, place.ends))
+  return true
+end
+-- Once set out for it is gone to, whatever work comes in reach on the way, and each giver there asked.
+function M.quest_place(obs, side)
+  local s = store()
+  local p = s.quest_place
+  if type(p) ~= "table" then return nil end
+  if p.map ~= obs.map or side.towns or type(p.x) ~= "number" or type(p.y) ~= "number" or type(s.leave) == "table" then s.quest_place = nil return nil end
+  local places = include("quest_places")
+  if not p.there then
+    local state = not hot_beyond(obs, side, p) and to_town(obs, p) or "stuck"
+    if state == "going" then return "travel" end
+    if state ~= "there" then
+      s.quest_place = nil
+      wb.log(string.format("no way to %s for its quests: %.0f minutes without", p.name or "the place", places.vain(obs, p) / 240))
+      return nil
+    end
+    p.there, p.had = true, #obs.quests
+    places.seed(obs, p)
+  end
+  if quest.look_round(obs, walk) then return "quest" end
+  s.quest_place = nil
+  local missing = places.done(obs, p)
+  -- Nothing taken and nothing handed in: not chosen again the next minute (Dunsyn carried five finished ones about Taurajo).
+  if #obs.quests == p.had then places.vain(obs, p) end
+  wb.log(string.format("looked round %s: %d quests in the log, %d when we came; %d not to be had", p.name or "the place", #obs.quests, p.had or 0, missing))
+  return nil
+end
+
 local function survey(obs, side)
   local s = store()
   s.surveyed = s.surveyed or {}
@@ -2506,6 +2547,8 @@ local function live(obs, side)
   if leave_zone(obs, side) then return "travel" end
   if leave_by_orb(obs, side, walk) then return "travel" end
   if ride_away(obs, side) then return "travel" end
+  local way = M.quest_place(obs, side)
+  if way then return way end
   local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
   if town then
     local state = not hot_beyond(obs, side, town) and to_town(obs, town)
@@ -2518,6 +2561,7 @@ local function live(obs, side)
   if game and game.distance < (quest.searching(obs) and 25 or 30) and game.level >= obs.level - 2 and engage(obs, game) then return "fight" end
   if include("class_trip").step(obs, walk) then return "quest" end
   if quest.step(obs, walk) then return "quest" end
+  if M.seek_quests(obs, side) then return "travel" end
   local hub = next_hub(obs, side)
   if hub and not rounds(obs, side, hub) then
     local state = not hot_beyond(obs, side, hub) and to_town(obs, hub)

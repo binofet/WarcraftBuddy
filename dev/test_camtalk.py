@@ -43,7 +43,7 @@ OBS = ('tick=1 map={map} at=0 0 0 facing=0\nhealth={hp}/100 power=1/1 (type 1)\n
 class Fake(C.Show):
     def __init__(self, **cfg):
         home = tempfile.mkdtemp()
-        base = {'wb': 'none', 'home': home, 'model': 'm', 'endpoint': 'none', 'kept': home, 'leave_out': ['Ownera'], 'never_say': [], 'answered': 1.0, 'seconds_between_lines': 0}
+        base = {'wb': 'none', 'home': home, 'model': 'm', 'endpoint': 'none', 'kept': home, 'leave_out': ['Ownera'], 'never_say': [], 'answered': 1.0, 'seconds_between_lines': 0, 'glance_every_min': 0}   # no glance by chance in the other cases
         base.update(cfg)
         base.setdefault('lives', os.path.join(home, 'lives.jsonl'))
         super().__init__(base, {14: ('Durotar', 0), 362: ('Razor Hill', 14)})
@@ -277,7 +277,7 @@ sys.exit(1 if bad else 0)
 # The glance: the line is made first, the character is asked to turn, and it is said when their own count shows the turn.
 g = Stage(glance_every_min=0.0001)
 count = {'n': 0}
-g.show.turns = lambda name: count['n']
+g.show.about_turns = lambda name: count['n']
 def turn(name):
     count['n'] += 1
     g.show.glanced = name
@@ -288,7 +288,7 @@ expect(getattr(g.show, 'glanced', None) == 'Hunta' and 'watched' in g.slot.mind.
        'on air and at ease: asked to turn, and the line about being watched is said', g.slot.mind.used)
 # One that does not turn (a policy that does not know the word): nothing is said about it.
 h = Stage(glance_every_min=0.0001)
-h.show.turns = lambda name: 0
+h.show.about_turns = lambda name: 0
 h.show.glance = lambda name: None
 h.camera('Hunta', 1)
 h.go(12)
@@ -299,3 +299,20 @@ k.show.glance = lambda name: setattr(k.show, 'glanced', name)
 k.camera('Hunta', 1)
 k.go(30)
 expect(not hasattr(k.show, 'glanced'), 'glance_every_min 0: never', '')
+# An older turn drops out of the ten seconds while we wait: 1, 0, then 1 is still the turn.
+d = Stage(glance_every_min=0.0001)
+seq = iter([1, 1, 0, 0, 1, 1, 1, 1])
+d.show.about_turns = lambda name: next(seq, 1)
+d.show.glance = lambda name: None
+d.camera('Hunta', 1)
+d.go(4)
+expect('watched' in d.slot.mind.used, 'a rise after a fall is the turn', d.slot.mind.used)
+# The real reading, not a stand-in: the character's own line, and nothing where there is none. (A method of the
+# name of the turns table, 26 Dec: every glance that came due failed, and the stand-ins above hid it.)
+r = Stage(glance_every_min=0.0001)
+real = r.show.run
+r.show.run = lambda args, timeout=8: 'character=Hunta\nabout_turns_10s=3\n' if args[-1] == 'discover' and args[0] == 'ctl' else real(args, timeout)
+expect(r.show.about_turns('Hunta') == 3 and isinstance(r.show.turns, dict), 'the count is read from the character itself', r.show.about_turns('Hunta'))
+r.camera('Hunta', 1)
+r.go(12)
+expect(not any('failed' in str(x) for x in r.show.sent), 'a due glance with the real reading does not fail', r.show.sent)

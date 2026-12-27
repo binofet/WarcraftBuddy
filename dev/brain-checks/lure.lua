@@ -22,9 +22,11 @@ local function run(opt)
   local far = { x = me.x, y = me.y, z = me.z }
   wb = setmetatable({ name = opt.name, log = function(t) said[#said + 1] = t end, kept = function() return nil end, keep = function() return true end,
     tell = function(who, t) told[#told + 1] = who .. " " .. t return true end,
-    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
-    spawns = function() return {} end, auras = function() return {} end, spell = function() return nil end, combo_points = function() return 0 end,
-    cooldown = function() return 0 end, mounted = function() return false end, breath = function() if me.z < -33.9 then return opt.air or 170, 180 end end,
+    spellbook = function() return opt.taunt and { { id = 355, name = "Taunt", level = 10, passive = false } } or {} end, spell_count = function() return opt.taunt and 1 or 0 end, services = function() return {} end, sellers = function() return {} end,
+    spawns = function() return {} end, auras = function() return {} end, spell = function(id) return opt.taunt and id == 355 and { name = "Taunt", cost = 0, cost_percent = 0, power_type = 1, cooldown = 8, cast_time = 0, range = opt.taunt, range_min = 0,
+      range_friend = 0, effects = { 114, 6, 0 }, points = { 1, 1, 0 }, auras = { 0, 11, 0 }, targets = { 0, 0, 0 } } or nil end,
+    cast = function(id, g) if id == 355 then on[g] = true end return 1 end, combo_points = function() return 0 end,
+    cooldown = function() return 0 end, mounted = function() return false end, breath = function() if opt.breath then return opt.breath(memory.now or 0, me) end if me.z < -33.9 then return opt.air or 170, 180 end end,
     water = function(_, _, z) if z < -31.8 then return 15, -31.8, -50 end end,
     swim_to = function(x, y, z) if opt.wall and opt.wall(me, x, y) then return nil, "not swimming: a wall is in the way" end swims[#swims + 1] = { x = x, y = y, z = z } to = { x = x, y = y, z = z } return true end,
     move_to = function(x, y, z) walks[#walks + 1] = { x = x, y = y } to = { x = x, y = y, z = z } return true end, stop = function() to = nil end,
@@ -49,12 +51,12 @@ local function run(opt)
     if dist(me, { x = -812, y = -102, z = -31.4 }) > dist(far, { x = -812, y = -102, z = -31.4 }) then far = { x = me.x, y = me.y, z = me.z } end
     local t = 8000 + tick
     local o = { tick = t, time = t / 4, guid = "0000000000000300", map = 48, x = me.x, y = me.y, z = me.z, facing = 0, health = opt.hurt and tick > 30 and me.z < -33.9 and 400 or 900, max_health = 900,
-                power = 900, max_power = 900, power_type = lead and 1 or 0, level = 26, class = lead and 1 or 5, money = 100000, free_slots = 20, items = {}, units = {},
+                power = 900, max_power = 900, base_mana = 0, power_type = lead and 1 or 0, level = 26, class = lead and 1 or 5, money = 100000, free_slots = 20, items = {}, units = {},
                 party = {}, errands = {}, presses = {}, auras = {}, objects = {}, in_combat = false, moving = to ~= nil, move_remaining = to and 9 or 0, dead = false, ghost = false }
     for _, f in ipairs({ { SERRA, 4830, "Old Serra'kis", opt.boss }, { FISH, 4827, "Deep Pool Threshfin", opt.fish } }) do
       local p = f[4]
       if p then
-        if dist(me, p) < 20 and lead then on[f[1]] = true end
+        if dist(me, p) < (opt.notice or 20) and lead then on[f[1]] = true end
         local at = on[f[1]] and dist(me, p) > 4 and { x = me.x + 2, y = me.y - 2, z = me.z } or p
         o.units[#o.units + 1] = { guid = f[1], entry = f[2], name = f[3], hostile = true, dead = false, health = 1500, max_health = 1500, level = 24, x = at.x, y = at.y, z = at.z,
                                   distance = dist(me, at), target = on[f[1]] and o.guid or nil, targeting_me = on[f[1]] or false, unit_flags = on[f[1]] and 0x80000 or 0,
@@ -101,6 +103,18 @@ me, far = run({ name = "Ragdan", x = -810.45, y = -103.3, z = -33.1, boss = ROUN
 expect(far.y < -150 and has("Old Serra'kis is on us: back up"), "round the shelf's corner, and he is brought up", far.x .. " " .. far.y .. " " .. table.concat(said, " | "))
 run({ name = "Ragdan", x = -812, y = -102, z = -33.1, ticks = 160, wall = function() return true end })
 expect(has("no swim from here") and has("swims in alone (2)"), "every way refused: asked twice from one place and tried anew, not two minutes afloat", table.concat(said, " | "))
+-- He passes sixteen yards off and notices one of our level at fifteen only
+-- (Guxdan's five, 2026-12-26 16:18 to 16:46: sixteen swims for nothing).
+me, far = run({ name = "Ragdan", boss = ROUND, notice = 13, taunt = 30, ticks = 300 })
+expect(has("does not notice us: called") and has("Old Serra'kis is on us: back up"), "he passes and does not notice us: called, and up with him", table.concat(said, " | "))
+run({ name = "Ragdan", boss = ROUND, notice = 13, taunt = 10, ticks = 300 })
+expect(not has("called") and has("nothing came by"), "beyond the Taunt's reach: not called", table.concat(said, " | "))
+run({ name = "Ragdan", boss = ROUND, notice = 13, ticks = 300 })
+expect(not has("called") and has("nothing came by"), "no Taunt: as before", table.concat(said, " | "))
+-- The breath not back yet: no swim until it is.
+local early
+run({ name = "Ragdan", boss = ROUND, ticks = 100, breath = function(now) if now < 2010 then return 97, 180 end end, each = function(tick) if tick == 38 then early = has("swims in alone") end end })
+expect(not early and has("swims in alone (1)"), "a swim begins on a full breath", tostring(early) .. " " .. table.concat(said, " | "))
 -- A member on the shelf, the leader in the water.
 local deep = { x = -802, y = -158, z = -39.5 }
 local function order(p) return function() on_message("Ragdan", p) end end
