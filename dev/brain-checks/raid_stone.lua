@@ -51,4 +51,14 @@ body.distance, answer = 10, { false, "no mana" } expect(not run() and no == nil 
 answer = { false, "cooldown", 321.4 } expect(not run() and no == "rq cooldown 321" and not memory.stone_order, "on cooldown it says for how long", no)
 R.heard({ "rq", "g1", "p1" }, at.tick) at.in_combat = true
 expect(not run() and not memory.stone_order, "a fight ends the order")
+
+-- The dead with a stone: up as soon as nothing near would notice one of our level.
+local rose = 0
+wb.self_raise = function() return 20765 end
+wb.raise_self = function() rose = rose + 1 end
+local function lie(u) memory, rose = {}, 0 u.guid, u.hostile = "t", true R.up({ tick = 500, level = 61, dead = true, units = { u } }, "lost") return rose == 1 end
+expect(lie({ distance = 29, level = 60 }), "one of level 60 stands 29 yards off: it gets up")
+expect(not lie({ distance = 18, level = 60 }), "at 18 yards it lies still")
+expect(not lie({ distance = 29, level = 60, unit_flags = 0x80000 }), "nor while that one is in a fight")
+expect(not lie({ distance = 29 }), "nor by one whose level is not known")
 if bad > 0 then error(bad .. " wrong") end

@@ -98,7 +98,10 @@ local FIRST = 5
 -- Where the raid gathers inside: the way in, or a second place nearer to this one.
 local function arrival(obs)
   local a, b = here.arrive, here.arrive_too
-  if b and obs.x and obs.map == here.map and (obs.x - b.x) ^ 2 + (obs.y - b.y) ^ 2 + (obs.z - b.z) ^ 2 < (obs.x - a.x) ^ 2 + (obs.y - a.y) ^ 2 + (obs.z - a.z) ^ 2 then return b end
+  -- The second place is for those set down there, never one to walk to: held and let go again in the
+  -- room below, the leader gathered us at the top of the ramp beside a living pack, the healers a
+  -- room behind with the dead; twenty-three fell (27 Dec 02:54:34). Sixty yards: `home`, below.
+  if b and obs.x and obs.map == here.map and (obs.x - b.x) ^ 2 + (obs.y - b.y) ^ 2 < 60 ^ 2 and math.abs((obs.z or b.z) - b.z) < 20 and (obs.x - b.x) ^ 2 + (obs.y - b.y) ^ 2 + (obs.z - b.z) ^ 2 < (obs.x - a.x) ^ 2 + (obs.y - a.y) ^ 2 + (obs.z - a.z) ^ 2 then return b end
   return a
 end
 -- `held` is the class code's (a cast kept back); ours went by that name until 18:51, and broke it.
