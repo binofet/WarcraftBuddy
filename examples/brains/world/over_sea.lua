@@ -5,16 +5,18 @@
 --   sea.note(obs, xp)            -- every tick; xp: all ever gained (memory.stats.xp). Keeps the last hour of it.
 --   sea.choose(obs, side)        -- a route (ride.lua) worth taking for them, or nil. Looked for once a minute.
 --   sea.landed(obs, route, town) -- off any ride: which of ours are handed in before the walk to that town
---   sea.step(obs, walk)          -- true while on the way to one of them
+--   sea.step(obs, walk)          -- true while on the way to one of them, or home again
+--   sea.on()                     -- over there for them now: called to nothing else
 --
 -- One goes when the trip, there and back, brings more experience for the time than the last hour did. Whoever is over
--- there for another reason hands in what does so for the way round it costs.
+-- there for another reason hands in what does so for the way round it costs. Home stays where it is on such a trip: the
+-- hearthstone is the way back, once it is ready; till then we live over there.
 -- Not counted: dying on the way (no figures by ground and level yet), so a trip is worth a little less than reckoned.
 local M = {}
 local quest = include("quest")
 local travel = include("travel")
 
-M.sides = M.sides or { horde = true }      -- the Alliance once its lead has agreed
+M.sides = M.sides or { horde = true, alliance = true }
 local HOUR = 14400
 -- Yards of the straight line a second, fights, rests and bends in it: the middle one of 1,128 journeys of newcomers to
 -- quest places over 1,000 yd off that arrived and flew nowhere (26 Dec; quartiles 3.35 and 6.64).
@@ -93,6 +95,20 @@ local function round(from, list, level)
   return way + apart(at, from), xp
 end
 
+-- Nobody is carried off from what it is in the middle of (the Alliance lead's list, 26 Dec).
+local function free(obs)
+  local function of(name, ...)
+    local t = memory[name]
+    for _, k in ipairs({ ... }) do t = type(t) == "table" and t[k] or nil end
+    return t
+  end
+  if #(obs.party or {}) > 0 or include("company").on() or include("abroad").on() then return false end
+  if of("quest", "trip") or of("mount", "trip") or of("errands", "far") or of("errands", "job", "trip") or of("trades", "job", "far") then return false end
+  if of("travel", "sail") or of("travel", "tunnel") or of("jump", "ride") or travel.island(obs) or travel.homing(obs) then return false end
+  if of("errands", "broken") or of("errands", "ragged") then return false end       -- the mender first
+  return not (of("life", "landed") or of("life", "leave") or of("life", "leaving") or of("life", "settling"))
+end
+
 local function town_there(obs, side, dock, ride)
   for _, hub in ipairs(side.hubs or {}) do
     if hub.map == dock.map and obs.level >= hub.from and obs.level <= hub.to and not ride.other_land(dock, hub) then return true end
@@ -109,15 +125,16 @@ function M.choose(obs, side)
   local held = false
   for _, q in ipairs(obs.quests) do held = held or q.complete and not q.failed and not takers(us, obs.map)[q.id] end
   if not held then return nil end
-  local jumps = travel.jumps and travel.jumps()
-  if jumps and jumps.alone and not jumps.alone(obs) then return nil end
+  if not free(obs) then return nil end
   local ride = include("ride")
   local best, most = nil, rate
   for _, map in ipairs(MAPS) do
     if map ~= obs.map then
       local by = {}
       for _, t in ipairs(finished(obs, us, map)) do
-        local route = not takers(us, obs.map)[t.id] and ride.route(obs, t)
+        -- One we found no way to over there (the ground is judged once we stand on it): not before the next level.
+        local no = type(s.no_way) == "table" and s.no_way[t.id]
+        local route = not (no and obs.level <= no) and not takers(us, obs.map)[t.id] and ride.route(obs, t)
         if route and apart(route.to, t) <= FAR then
           by[route.name] = by[route.name] or { route = route, list = {} }
           table.insert(by[route.name].list, t)
@@ -151,22 +168,35 @@ function M.landed(obs, route, town)
       if not has[t.id] and apart(obs, t) <= FAR and brings(t, obs.level) > more * rate then list[#list + 1] = t end
     end
   end
+  s.back = type(route.hand_in) == "table" or nil
   if #list == 0 then return end
   s.list, s.deaths = list, memory.stats and memory.stats.deaths or 0
   wb.log(string.format("off the ride: %d finished quests to hand in first", #list))
 end
 
+function M.on() return type(memory.over_sea) == "table" and type(memory.over_sea.list) == "table" end
+
+-- All handed in: home by the stone, tried once a minute until it is ready. By another way home, or bound over here: done.
+local function back(obs, s)
+  if not s.back then return false end
+  local map = wb.home and wb.home()
+  if not map or map == obs.map or #(obs.party or {}) > 0 or include("company").on() then s.back = nil return false end
+  if type(s.back) == "number" and obs.tick >= s.back and obs.tick - s.back < 240 then return false end
+  s.back = obs.tick
+  return travel.home(obs, "handed in over the sea")
+end
+
 function M.step(obs, walk)
   local s = store()
   local list = s.list
-  if type(list) ~= "table" then return false end
+  if type(list) ~= "table" then return back(obs, s) end
   local log = {}
   for _, q in ipairs(obs.quests) do log[q.id] = q.complete and not q.failed end
   for i = #list, 1, -1 do
     local t = list[i]
     if type(t) ~= "table" or not log[t.id] or t.map ~= obs.map or not (t.x and t.y) then table.remove(list, i) end
   end
-  if #list == 0 then s.list = nil return false end
+  if #list == 0 then s.list = nil return back(obs, s) end
   local n = 1
   for i = 2, #list do if apart(list[i], obs) < apart(list[n], obs) then n = i end end
   local t = list[n]
@@ -180,7 +210,11 @@ function M.step(obs, walk)
   if quest.deliver(obs, walk) then return true end
   local how = walk(obs, t, 5)
   if how == "going" then return true end
-  if how ~= "there" then return without("no way there") end
+  if how ~= "there" then
+    s.no_way = type(s.no_way) == "table" and s.no_way or {}
+    s.no_way[t.id] = obs.level
+    return without("no way there")
+  end
   if obs.tick % 8 == 0 then return without("not taken") end     -- (deliver looks every eighth tick)
   return true
 end
