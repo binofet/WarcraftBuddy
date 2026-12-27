@@ -78,7 +78,7 @@ function M.watch(obs, say)
   if her then
     for _, u in ipairs(obs.units) do
       if u.guid == her.target and u.hostile and not u.is_player and u.entry then
-        c = { guid = u.guid, entry = u.entry, name = u.name or tostring(u.entry), health = u.health or 0, her = her.guid, spell = her.casting_spell, began = c and c.began or obs.time }
+        c = { guid = u.guid, entry = u.entry, name = u.name or tostring(u.entry), health = u.health or 0, her = her.guid, spell = her.casting_spell, began = c and c.guid == u.guid and c.began or obs.time }
       end
     end
   end
