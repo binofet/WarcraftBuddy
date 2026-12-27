@@ -167,7 +167,30 @@ expect(left == 0, "all home at its end", left)
 -- The truce itself: for those who do not attend, and against a stranger.
 memory, who = {}, all[1] world() M.input("brawl 0 0 0 0 50 3000 0 40-49 1300 2080")
 local function o(t) local r = { time = 1500, map = 0, x = 10, y = 0 } for k, v in pairs(t or {}) do r[k] = v end return r end
-expect(M.truce(o()) and not M.truce(o({ time = 2081 })) and not M.truce(o({ x = 200 })), "who does not attend begins nothing on that ground, until the amen")
+expect(M.truce(o()) and not M.truce(o({ time = 2081 })) and not M.truce(o({ x = 151 })), "who does not attend begins nothing on that ground, until the amen")
 memory = {} expect(M.truce(o()) == false, "nobody told: no truce")
+
+-- And pvp.lua's own answer to it: the real file, with who struck us given.
+local struck, begun_at, inc2 = false, nil, nil
+inc2 = { class = { avoided = function() return false end, fight = function(_, u) begun_at = u.guid return true end }, struck = { list = function() return struck and { 1 } or {} end },
+         company = { on = function() return false end }, neutral_guards = {}, brawl_ground = M }
+include = function(n) return inc2[n] end
+local pvp = assert(loadfile(BRAINS .. "/world/pvp.lua"))()
+local tk = 0
+local function meets(what, hit, t)
+  tk = tk + 1000
+  memory, struck, begun_at = { brawl_ground = what }, hit, nil
+  pvp.step({ guid = "me", tick = tk, time = t or 1500, map = 0, x = 120, y = 0, level = 45, health = 100, max_health = 100, presses = {}, in_combat = hit,
+             units = { { guid = "e", is_player = true, hostile = true, health = 90, max_health = 100, level = 45, distance = 20, x = 100, y = 0, targeting_me = hit } } })
+  return begun_at == "e"
+end
+memory = {} M.input("brawl 0 0 0 0 50 3000 0 40-49 1300 2080") local told = memory.brawl_ground
+expect(not meets(told, false), "pvp.lua: told of the service, within sight of its ground: none begun")
+expect(meets(told, true), "pvp.lua: struck there: it defends itself")
+expect(meets(told, false, 2081), "pvp.lua: after the last amen: begun as before")
+expect(meets(nil, false), "pvp.lua: never told: begun as before")
+for _, odd in ipairs({ "old", 7, true, {}, { till = 9, x = 1, levels = {} }, { map = 0, x = 0, y = 0, z = 0, r = 50, till = 3000, share = 1, levels = {}, amen = "x", from = 1 } }) do
+  expect(meets(odd, false), "pvp.lua: another shape in the memory does no harm")
+end
 if bad > 0 then error(bad .. " wrong") end
 print("all checks pass")

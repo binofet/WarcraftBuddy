@@ -47,9 +47,13 @@ local SERMONS = 6
 local KEEN = { soldier = true, duelist = true }
 
 local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+local NUMBERS = { "map", "x", "y", "z", "r", "till", "share" }
 local function state()
   local m = memory.brawl_ground
-  return type(m) == "table" and type(m.till) == "number" and type(m.x) == "number" and type(m.levels) == "table" and m or nil
+  if type(m) ~= "table" or type(m.levels) ~= "table" or (m.amen ~= nil) ~= (m.from ~= nil) then return nil end
+  for _, k in ipairs(NUMBERS) do if type(m[k]) ~= "number" then return nil end end
+  if m.amen ~= nil and not (type(m.amen) == "number" and type(m.from) == "number") then return nil end
+  return m
 end
 
 -- A draw in [0, 1) from a text, every letter mixed in (watch.lua's way). Not days.draw: any two draws of one guid by it
@@ -111,11 +115,12 @@ function M.input(text)
   return true
 end
 
--- The truce: told of a service that has not ended, on its ground or as near it as a fight is begun from (pvp.lua's REACH, 35).
--- pvp.lua asks it for those who do not attend: they begin nothing there.
+-- The truce: told of a service that has not ended, on its ground or in sight of it (100 yards, the game's own view of
+-- others in the open world: pvp.lua's SIGHT). pvp.lua asks it for those who do not attend: they begin nothing there.
+local SIGHT = 100
 function M.truce(obs)
   local m = state()
-  return m ~= nil and m.amen ~= nil and not m.off and obs.time ~= nil and obs.time < m.amen and obs.map == m.map and flat(obs, m) <= m.r + 35
+  return m ~= nil and m.amen ~= nil and not m.off and obs.time ~= nil and obs.time < m.amen and obs.map == m.map and flat(obs, m) <= m.r + SIGHT
 end
 
 local function side(obs) return ALLIANCE[obs.race] and "alliance" or "horde" end
