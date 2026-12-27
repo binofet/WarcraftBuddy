@@ -2433,6 +2433,10 @@ function choose_sleeper(obs, foes)
       say(obs, string.format("given up putting %s to sleep: eight seconds without the spell on it", now.name or tostring(now.entry)))
       memory.sleepless[now.guid] = true now = nil
     end
+    -- A harm on it that strikes on would wake it at once: another, or none, till that is over. (110 recordings
+    -- of five mages to 27 Dec 2026: 293 of 2,077 sheep landed on such a one, most under our own Corruption,
+    -- Shadow Word: Pain or Serpent Sting; the middle one held 0.9 s and none six. The other 1,784: 19.8 s.)
+    if now and not spelled and include("hold").bleeds(now.guid) then now = nil end
   end
   if now and memory.sleeper ~= memory.target then return memory.sleeper end
   if #foes < 2 then return nil end
@@ -2443,7 +2447,8 @@ function choose_sleeper(obs, foes)
   local best
   for _, unit in ipairs(foes) do
     local kind = wb.creature(unit.entry)
-    local fine = unit.guid ~= memory.target and kind ~= nil and kinds[kind.type] == true and may_hold(obs, unit, kind) and not include("wakeful").known(unit.entry)
+    local fine = unit.guid ~= memory.target and kind ~= nil and kinds[kind.type] == true and may_hold(obs, unit, kind) and not include("wakeful").known(unit.entry) and
+                 not include("hold").bleeds(unit.guid)
     if fine and (not best or (unit.power_type == 0 and unit.max_power > 0 and best.power_type ~= 0)) then best = unit end
   end
   if best then memory.slept_at = obs.tick end
@@ -2497,6 +2502,8 @@ local function put_to_sleep(obs, foes, guid, anchor, spell)
   local unit = spell and find(foes, guid)
   if not unit or not camp.known(spell) then return false end
   if camp.aura(unit.guid, spell) then return false end
+  -- Nor one with a harm on it that outlasts our cast (choose_sleeper): we fight instead. A Banish nothing breaks.
+  if spell ~= "Banish" and include("hold").bleeds(unit.guid, (wb.spell(camp.known(spell)) or {}).cast_time or 0) then return false end
   if unit.distance > 28 then   -- it stands and shoots from there: some steps nearer
     local to = include("asleep").nearer(obs, unit, anchor)
     if not to then return false end
