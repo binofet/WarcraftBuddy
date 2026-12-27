@@ -372,6 +372,7 @@ function M.step(obs, foes, left)
     s.place, s.pending, s.job, s.brew = nil, nil, nil, nil
   end
   s.asked, s.grows = obs.tick, NODES
+  s.alone = left ~= nil                                -- only who plays for itself is told how long it has (resident.lua)
   settle(obs, s)
   hourly(obs, s)
   if s.dirty and obs.tick % 40 == 0 then keep(s) end

@@ -512,6 +512,34 @@ end
 
 -- Looked for in vain by a customer: before what stands first on our own list, in picking and in brewing (26 Dec).
 do
+  -- Superior Mana: for who plays for itself; an old store without the word, and a companion, leave it alone.
+  do
+    local work, r0, b0, k0, sp0, m0 = include("artisan_work"), recipes, bag, skills, wb.spell, money
+    recipes, bag = { { spell = 17553, makes = 13443, reagents = { { item = 8838, count = 2 }, { item = 8839, count = 2 }, { item = 8925, count = 1 } } } }, {}
+    local o = { items = bag, time = 1, tick = 1, race = 1 }
+    expect(#work.plan(o, { made = {} }) == 0, "Superior Mana known: not brewed by a companion", "")
+    local l = work.plan(o, { made = {}, alone = true })
+    expect(#l == 1 and l[1].makes == 13443 and l[1].missing == 20, "brewed by who plays for itself", #l)
+    recipes = {}
+    wb.spell = function(id) return { name = "s" .. id } end
+    local creature0 = wb.creature
+    wb.creature = function() return { subname = "Alchemy Trainer" } end
+    local function lesson(alchemy, herbs, alone)
+      skills = { { id = 171, name = "Alchemy", category = 11, value = alchemy, max = 300 }, { id = 182, name = "Herbalism", category = 11, value = herbs, max = 300 } }
+      memory.artisan.job, memory.artisan.later, memory.artisan.brew = nil, {}, nil
+      for _ = 1, 21 do tick = tick + 1 artisan.step({ tick = tick, time = 1000 + tick / 4, guid = "1", race = 1, level = 40, map = 0, x = 0, y = 0, z = 0, free_slots = 30, objects = {}, units = {}, party = {}, items = {}, errands = {}, money = 250000 }, {}, alone and 1500 or nil) end
+      return memory.artisan.job and memory.artisan.job.recipes or {}
+    end
+    expect(lesson(260, 235, true).s17553, "at 260 and with the herbalism: the lesson", "")
+    local r = lesson(259, 235, true)
+    expect(not r.s17553 and r.s11457, "at 259: Superior Healing, not yet Superior Mana", "")
+    r = lesson(260, 225, true)
+    expect(r.s11448 and not r.s11457 and not r.s17553, "plants we cannot pick yet: those lessons wait", "")
+    r = lesson(260, 235, nil)
+    expect(r.s11448 and not r.s17553, "a companion does not go for it", "")
+    wb.creature = creature0
+    recipes, bag, skills, wb.spell, money, memory.artisan.job, memory.artisan.later = r0, b0, k0, sp0, m0, nil, {}
+  end
   local work, sup, r0, b0, was = include("artisan_work"), include("supply"), recipes, bag, include("supply").wished
   recipes = { { spell = 3173, makes = 3385, reagents = { { item = 785, count = 1 }, { item = 3820, count = 1 }, { item = 3371, count = 1 } } },
               { spell = 3447, makes = 929, reagents = { { item = 2453, count = 1 }, { item = 2450, count = 1 }, { item = 3372, count = 1 } } } }
