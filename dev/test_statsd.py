@@ -210,6 +210,11 @@ def main():
     ul = real['ulda']   # nobody left out; Baelog's three are the Horde's fight alone
     assert 'without' not in ul and ul['one_side'] == {'Baelog': 'horde', 'Eric the Swift': 'horde', 'Olaf': 'horde'}, ul
     assert len(statsd.needed(ul, 'horde')) == 9 and len(statsd.needed(ul, 'alliance')) == 6 and 'Ironaya' in statsd.needed(ul, 'alliance'), ul
+    # "most of needed" is of the side whose run came nearest: six of the Alliance's six, not of the row's nine
+    ours = statsd.needed(ul, 'alliance'); theirs = statsd.needed(ul, 'horde')
+    most = lambda *rr: [(d['most'], d['needed'], d['status']) for d in statsd.mastery(list(rr), {'ulda': ul}, {})]
+    assert most(run('dga', ul['name'], 1000, 900, ours), run('dgh', ul['name'], 3000, 900, theirs[:7])) == [(6, 6, 'mastered')]
+    assert most(run('dgh', ul['name'], 1000, 900, theirs[:7]), run('dga', ul['name'], 3000, 900, ours[:3])) == [(7, 9, 'in progress')]
     assert real['smgy']['bosses'] == ['Interrogator Vishas', 'Bloodmage Thalnos'] and len(real['smgy']['rare']) == 3 and len(real['sfk']['bosses']) == 8 and real['rfc']['name'] == 'Ragefire Chasm', real['smgy']
     # a processor figure below zero or above the machine's threads is no sample: a counter that started again
     statsd.THREADS = 64   # the checks must not depend on the machine they run on (a CI runner has four)
