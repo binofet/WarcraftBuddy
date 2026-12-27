@@ -456,6 +456,7 @@ bool World::apply_monster_move(ByteView body, uint64_t now_ms) {
     if (has_final_angle && spline.path.size() == 2 && distance(current, next) < 0.01f)
       e->orientation = final_angle;
     e->spline = std::move(spline);
+    e->move_flags &= ~0xffu;   // Its own walk is over: the server moves it now, and it stands when the path ends.
   }
   ++stats_.moves;
   if (listener_) listener_->on_move(*e, now_ms);

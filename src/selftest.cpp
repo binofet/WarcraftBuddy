@@ -242,6 +242,15 @@ static void test_world() {
   CHECK(world.apply_monster_move(stop, 3000));
   CHECK(world.find(wolf)->position_at(9000).x == 15);
 
+  // Running by itself when the server sets it on a path (a flight begun while walking): only the path moves it,
+  // and it stands when that is over.
+  Writer runs;
+  packed(runs, wolf);
+  runs.u32(moveflag::kForward).u16(0).u32(3005).f32(15).f32(21).f32(30).f32(1.5f).u32(0);
+  CHECK(world.apply_player_move(runs, 3005) && world.find(wolf)->move_flags == moveflag::kForward);
+  CHECK(world.apply_monster_move(m, 3006));
+  CHECK(world.find(wolf)->move_flags == 0 && world.find(wolf)->spline.active(3020));
+
   // It walks on, and jumps to another place in the middle of it (Archmage Arugal): it stands there, whatever
   // flags of the walk the message still carries.
   CHECK(world.apply_monster_move(m, 3010) && world.find(wolf)->spline.active(3020));
@@ -329,8 +338,9 @@ static void test_carry_while_walking() {
   std::string finished;
   Mover* self = nullptr;
   bool walked_again = false;
+  int told = 0;
   Mover mover(loop, Mover::Hooks{[](uint32_t, ByteView) { return true; }, [] { return 1u; }, nullptr,
-                                 [&](const Vec3&, float, uint32_t) { me.spline = {}; },
+                                 [&](const Vec3&, float, uint32_t) { me.spline = {}; ++told; },
                                  [&](bool, const std::string& why) {
                                    finished = why;
                                    walked_again = self->follow({{0, 0, 0}, {0, 50, 0}});   // A route that tries again at once.
@@ -346,6 +356,20 @@ static void test_carry_while_walking() {
   CHECK(finished == "moved by the server" && !walked_again);
   Vec3 at = mover.position();
   CHECK(mover.held() && at.x > 900 && at.x < 1100);
+  // The world's copy keeps the path too: it is what a watcher is shown.
+  CHECK(me.spline.path.size() == 3);
+
+  // Landed, our own steps are told to the world as before.
+  self->place(7, {0, 0, 0}, 0);
+  CHECK(mover.follow({{0, 0, 0}, {50, 0, 0}}));
+  me.spline.path = {{0, 0, 0}, {1000, 0, 100}, {2000, 0, 0}};
+  me.spline.start_ms = Loop::clock_ms() - 88001;   // Over by now.
+  mover.carry(me);
+  CHECK(me.spline.path.size() == 3);
+  mover.position();   // Notices the landing.
+  int before = told;
+  mover.report();
+  CHECK(told == before + 1 && me.spline.path.empty());
 }
 
 static void test_mover() {
