@@ -321,6 +321,14 @@ local function never_came(obs, hit, ours)
     memory.never_came = n
   end
   n.tick = obs.tick
+  -- By our own steps: no farther since the last look than we run in that time and one
+  -- tick more. (Guxdan's hearthstone out of Orgrimmar, 2026-12-26 22:42:46: the Grunt
+  -- that had killed him stood "out of our view".)
+  local at, walked = n.at, true
+  if type(at) == "table" and obs.x and obs.y and type(obs.run_speed) == "number" then
+    walked = M.gap(obs, at) <= obs.run_speed * (obs.time - at.time + 0.25)
+  end
+  n.at = obs.x and obs.y and { x = obs.x, y = obs.y, time = obs.time } or nil
   if hit then
     n.out = {}
     for _, e in pairs(n.on) do if type(e) == "table" then e.real = true end end
@@ -339,7 +347,7 @@ local function never_came(obs, hit, ours)
   for guid, e in pairs(n.on) do
     if not seen[guid] then
       n.on[guid] = nil
-      if type(e) == "table" and not e.real and type(e.x) == "number" and type(e.off) == "number" and #obs.units < FULL and obs.x and M.gap(obs, e) > e.off then
+      if type(e) == "table" and not e.real and type(e.x) == "number" and type(e.off) == "number" and #obs.units < FULL and walked and obs.x and M.gap(obs, e) > e.off then
         n.out[guid] = e
         wb.log(string.format("DG %.1f not attacking us: %s stood at %.0f %.0f with none of ours struck, and is out of our view: we go on", obs.time or 0, tostring(e.name), e.x, e.y))
       end

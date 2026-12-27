@@ -272,6 +272,10 @@ local function dress(obs, g, hands)
   if obs.moving and not hands then wb.stop() end
   g.asked_at = obs.tick
   wb.equip(todo.g, todo.s)
+  -- In hand against a player, and off again once he is gone. (Guxdan and Delzin in
+  -- Orgrimmar, 2026-12-26 21:55:19: a player struck them once; sword, shield and
+  -- staff stayed on from there, a tenth lost in each of ten deaths, till they broke.)
+  g.bared = nil
   return true
 end
 
