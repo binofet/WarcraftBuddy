@@ -190,8 +190,30 @@ function M.raid(obs, target, spare, next_up)
   return M.fight(obs, target)
 end
 
+-- For the raid, every tick in its place, before anything else is done: `soon` is true from the
+-- pull's call until the fight is over. The bear went on only with the first press at a target
+-- within reach, and came off after every fight, so each fight could begin without it. True on
+-- the tick a form is changed. And what the form was at the first blow of each fight is written,
+-- for nothing told it: no raid was recorded, and the raid's log named no form (27 Dec).
+function M.guard(obs, soon)
+  if obs.class ~= DRUID or obs.dead or obs.ghost then M.on, M.was = nil, nil return false end
+  if not obs.in_combat then M.struck = nil
+  elseif not M.struck and M.was and obs.health < M.was then
+    M.struck = true
+    wb.log(string.format("FORM at the first blow: %s, %d of %d health", bear(obs) and "a bear" or "no bear", obs.health, obs.max_health or 0))
+  end
+  M.was = obs.health
+  M.on = soon or nil
+  if not soon or not M.unready(obs) or obs.casting_spell and obs.casting_spell ~= 0 then return false end
+  for _, name in ipairs(OTHERS) do      -- refused from inside another form, as in as_bear
+    local a = camp.aura(obs.guid, name)
+    if a and wb.cancel_aura then wb.cancel_aura(a.spell) return true end
+  end
+  return M.ready(obs)
+end
+
 function M.rest(obs)
-  if obs.class ~= DRUID or obs.in_combat or not wb.cancel_aura then return false end
+  if obs.class ~= DRUID or obs.in_combat or M.on or not wb.cancel_aura then return false end
   local a = bear(obs)
   if not a then return false end
   wb.cancel_aura(a.spell)

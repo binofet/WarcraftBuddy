@@ -54,6 +54,42 @@ auras = {}
 obs, foe = look(101, 11, ME)
 expect(t.fight(obs, foe) and cast == "Dire Bear Form", "and takes the bear on the next tick", cast)
 
+-- In a raid: a bear from the call of the pull on, and it stays one until the fight is over.
+t = setup({ "Dire Bear Form", "Moonkin Form" })
+local said = {}
+wb.log = function(text) said[#said + 1] = text end
+obs = look(100, 11, ME)
+obs.in_combat = false
+expect(not t.guard(obs, false) and cast == nil, "no pull called: no bear", cast)
+obs = look(104, 11, ME)
+obs.in_combat = false
+expect(t.guard(obs, true) and cast == "Dire Bear Form", "the pull is called: a bear before anything strikes", cast)
+auras = { { spell = 1 } }
+obs = look(108, 11, ME)
+obs.in_combat = false
+expect(not t.guard(obs, true) and not t.rest(obs) and cancelled == nil, "and not out of it again while the pull is on its way", cancelled)
+obs = look(112, 11, ME)
+obs.health = 90
+t.guard(obs, true)
+expect(#said == 1 and string.find(said[1], "first blow: a bear, 90 of 100", 1, true), "what it was at the first blow is written", said[1])
+obs = look(116, 11, ME)
+obs.health = 80
+t.guard(obs, true)
+expect(#said == 1, "once in a fight", said[2])
+obs = look(120, 11, ME)
+obs.in_combat = false
+expect(not t.guard(obs, false) and t.rest(obs) and cancelled == "Dire Bear Form", "the fight over, it leaves the bear", cancelled)
+auras, cast = {}, nil
+obs = look(124, 11, ME)
+obs.casting_spell = 5
+expect(not t.guard(obs, true) and cast == nil, "not in the middle of a cast", cast)
+auras = { { spell = 2 } }
+obs = look(128, 11, ME)
+cancelled = nil
+expect(t.guard(obs, true) and cancelled == "Moonkin Form" and cast == nil, "out of another form first", cancelled)
+obs = look(132, 1, ME)
+expect(not t.guard(obs, true), "a warrior is not asked")
+
 t = setup({ "Wrath" })
 obs, foe = look(100, 11, ME)
 expect(not t.fight(obs, foe), "no bear form known: the class file fights", cast)
