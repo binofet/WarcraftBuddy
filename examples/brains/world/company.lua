@@ -378,7 +378,7 @@ local function free(obs, id, peer)
   if obs.dead or obs.ghost or obs.in_combat or mine() then return false end
   local life, quests, errands = memory.life or {}, memory.quest or {}, memory.errands or {}
   if life.ride or life.landed or life.leave or life.leaving or quests.trip or errands.broken or errands.ragged or (memory.travel and memory.travel.sail) then return false end
-  if type(memory.mount) == "table" and memory.mount.trip then return false end
+  if type(memory.mount) == "table" and memory.mount.trip or errands.far then return false end       -- (far: over the sea for lessons)
   if not w.dungeon and ((obs.free_slots or 0) < 1 or memory.bags_full) then return false end
   for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end       -- Resurrection Sickness
   if w.journey and include("abroad").taken(obs, w.dungeon) then return false end

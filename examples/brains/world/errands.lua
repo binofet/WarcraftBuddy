@@ -17,6 +17,7 @@ local class = include("class")
 local water = include("water")         -- how much drink is enough, conjuring, buying within 40 yd
 local petfood = include("petfood")     -- what each kind of pet eats (Thrall, 24 Dec)
 local trades = include("trades")
+local away = include("lessons_away")   -- lessons over the sea
 local bags = include("dungeon/bags")   -- how big each bag is, and which to change
 local protect = include("keep")        -- what is never sold (Malfurion)
 local trip_trainer                      -- a training trip's trainer (below)
@@ -759,7 +760,7 @@ local function keep_training(obs, m)
   k.errands = type(k.errands) == "table" and k.errands or {}
   k.errands.training = { trip_failed = at(m.trip_failed), trip_quick = quick, trip_level = m.trip_level, trip_for = m.trip_for, cool = cool,
                          trained = m.trained, owed = m.owed, next_level = m.next_level, next_cost = m.next_cost,
-                         ahead = m.ahead and ahead or nil }
+                         ahead = m.ahead and ahead or nil, far = m.far }
   wb.keep(k)
 end
 M.keep_training = keep_training         -- for dev/brain-checks/errands_kept.lua
@@ -791,6 +792,7 @@ read_training = function(obs, m)
     if till and till > obs.tick then m.cool[c.entry] = math.max(m.cool[c.entry] or 0, till) end
   end
   m.trained, m.owed, m.next_level, m.next_cost = num(t.trained), num(t.owed), num(t.next_level), num(t.next_cost)
+  m.far = m.far or away.kept(t.far)
   if type(t.ahead) == "table" then
     m.ahead = {}
     for _, a in ipairs(t.ahead) do
@@ -801,9 +803,11 @@ read_training = function(obs, m)
   end
 end
 
+local away_with                          -- what lessons_away.lua borrows (below)
 function M.see(obs)
   local m = state()
   restore_training(obs, m)
+  away.see(obs, m, away_with)
   -- A training trip whose walk stopped for over a minute: away in a battleground
   -- (the resident does not walk errands there) or on other work. It ends as
   -- dropped, not failed, and the level goes back so it may set out again.
@@ -1335,6 +1339,7 @@ function trades.free(obs)
   local r = memory.rally
   if type(r) == "table" and (r.call or r.answer or r.offer or r.defending or r.run) then return false end
   if M.trip_gate and not M.trip_gate(obs) then return false end
+  if type(memory.errands) == "table" and memory.errands.far then return false end          -- on one already, over the sea
   return true
 end
 -- A teacher's place we may walk far to: not up a lift, too strong for us, the
@@ -1379,8 +1384,8 @@ local function trip_due(obs, m)
   return trades.free(obs)
 end
 M.trip_due = trip_due                -- for dev/brain-checks/riding.lua
-trip_trainer = function(obs, m)
-  if not trip_due(obs, m) then return nil end
+trip_trainer = function(obs, m, landed)      -- landed: come over the sea for it, nothing more to be weighed
+  if not landed and not trip_due(obs, m) then return nil end
   local side = travel.side and travel.side(obs) or "horde"
   local best, bd
   for entry, npc in pairs(m.npcs) do
@@ -1402,6 +1407,19 @@ trip_trainer = function(obs, m)
   end
   return best, bd
 end
+
+-- Lessons over the sea (lessons_away.lua): off until a policy sets M.far_gate = function(obs) -> true.
+M.far_gate = nil
+away_with = { long = TRIP_LONG, due = trip_due, keep = keep_training, lacking = function(...) return lacking(...) end,
+  gated = function() return M.far_gate ~= nil end, gate = function(obs) return M.far_gate(obs) end,
+  home = function(obs, why) return travel.home(obs, why) end,
+  teacher = function(obs, m) return (trip_trainer(obs, m, true)) end,
+  -- One of ours on this map that a trip may reach, now or later: then nobody sails.
+  near = function(obs, m)
+    for entry, npc in pairs(m.npcs) do
+      if npc.teaches and npc.map == obs.map and not m.bad[entry] and travel.distance(obs, npc) <= TRIP_FAR and trades.open(obs, npc) then return npc end
+    end
+  end }
 
 M._serves = serves
 
@@ -1446,6 +1464,7 @@ local function finish(obs, job, rest_ticks)
   local m = state()
   m.cool[job.entry] = obs.tick + (rest_ticks or 480)
   m.job = nil
+  away.ended(obs, m, job)
   local t = job.trip
   if t then
     local mins = (obs.tick - t.at) / 240
@@ -2046,6 +2065,7 @@ function M.step(obs, keep, reach)
   if waiting(obs) then return m.job ~= nil end
   if wear(obs) then return true end
   local job, room = m.job, making_room(obs, m)
+  if not job and away.step(obs, m, away_with, not room) then return true end
   if not job and not room and post(obs, m) then return true end
   if not job then
     if memory.trades and memory.trades.job and not room then return trades.step(obs, reach) end

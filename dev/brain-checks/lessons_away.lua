@@ -1,0 +1,123 @@
+-- Lessons over the sea (world/lessons_away.lua): a Horde hunter of 42 in the Eastern Kingdoms, its nearest trainer 9,500 yd
+-- off, rides to Orgrimmar, learns what it can pay for and goes home by the stone, or by the ride where that is not ready.
+-- errands.lua is the real one; life.lua's ride, the stone and the trainer are stand-ins.
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, W, errands, travel
+local function all() return table.concat(said, " | ") end
+local function has(t) return all():find(t, 1, true) end
+local SPELLS = { [8737] = { name = "Mail", effects = { 60 }, auras = {} }, [2643] = { name = "Multi-Shot", effects = { 2 }, auras = {} } }
+local FAR_TEACHER, STONARD = 3352, 987
+local HOME = { map = 0, x = -900, y = -3500, z = 70 }
+
+local function obs(o)
+  local r = { map = W.map, x = W.x, y = W.y, z = 60, tick = W.t, time = 5000 + W.t / 4, level = 42, race = 2, class = 3, money = W.money, units = {}, objects = {}, items = {},
+              party = {}, auras = {}, quests = {}, errands = {}, free_slots = 9, health = 100, max_health = 100, power = 100, max_power = 100, power_type = 0, dead = W.dead or false, ghost = false }
+  if W.map == 1 and W.x == 2100 and not W.nobody then r.units = { { guid = "T", entry = FAR_TEACHER, name = "Ormak Grimshot", distance = 2, x = 2100, y = -4607, z = 59, npc_flags = 0x31, level = 40 } } end
+  for k, v in pairs(o or {}) do r[k] = v end
+  return r
+end
+-- A process begins: its memory empty, the kept file as it was.
+local function start_up()
+  inc, memory = {}, { life = {}, quest = {} }
+  errands, travel = include("errands"), include("travel")
+  local ride = include("ride")
+  ride.allow, ride.side = not W.no_ride, "horde"
+  ride.route = function(o, to) if W.no_dock then return nil end return { name = "zeppelin", from = { map = o.map }, to = { map = to.map } } end
+  ride.resting = function() return false end
+  errands.far_gate = function() return not W.shut end
+  travel.hot = function() return false end
+  travel.flies = function() return false end
+  travel.home = function(_, why) if not W.stone then return false end W.stoned = why W.map, W.x, W.y = HOME.map, HOME.x, HOME.y return true end
+  travel.to = function(_, p) if W.stuck then return "stuck" end local x = p.x == 2100.6 and 2100 or p.x if W.x == x and W.y == p.y then return "there" end W.x, W.y = x, p.y return "going" end
+end
+local function world(over)
+  said = {}
+  W = { t = 1000, map = 0, x = -900, y = -3500, money = 277281, stone = true, known = {}, kept = nil, rides = 0 }
+  for k, v in pairs(over or {}) do W[k] = v end
+  wb = setmetatable({ log = function(l) said[#said + 1] = l end, name = "Tartok", kept = function() return W.kept or {} end, keep = function(k) W.kept = k return true end,
+    creature_name = function(e) return e == FAR_TEACHER and "Ormak Grimshot" or "trainer " .. e end, spell = function(id) return SPELLS[id] end,
+    services = function(flag) if flag ~= 0x20 then return {} end
+      if W.map == 1 then return { { entry = FAR_TEACHER, x = 2100.6, y = -4607, z = 59, npc_flags = 0x31, faction = 29 } } end
+      return { { entry = STONARD, x = W.near and -900 or -10437, y = W.near and -5000 or -3307, z = 20, npc_flags = 0x31, faction = 29 } } end,
+    home = function() return W.bound or 0, HOME.x, HOME.y, HOME.z end, riding = function() return W.aboard end, cooldown = function() return 0 end,
+    trainer = function() end, trainer_spells = function() local l = {}
+      for id, s in pairs(SPELLS) do l[#l + 1] = { spell = id, name = s.name, cost = id == 8737 and 17100 or 22800, level = 40, state = W.known[id] and "known" or "available" } end
+      return { npc = "T", spells = l } end,
+    learn = function(id) W.known[id] = true W.money = W.money - (id == 8737 and 17100 or 22800) return true end },
+    { __index = function() return function() end end })
+  start_up()
+end
+local function tick(o)
+  W.t = W.t + 1
+  local now = obs(o)
+  errands.see(now)
+  if now.dead then return end
+  local life = memory.life
+  if life.ride and not W.dock then W.rides = W.rides + 1 W.map, W.x, W.y = life.ride.to.map, life.ride.to.map == 1 and 1331 or 2064, life.ride.to.map == 1 and -4649 or 289 life.ride, life.landed = nil, W.t return end
+  return errands.step(now, {}, 100)
+end
+local function run(n, stop, o) for _ = 1, n do tick(o) if stop and stop() then return true end end return stop == nil end
+local function far() return memory.errands.far end
+
+world()
+expect(run(60, far) and memory.life.ride and has("to Orgrimmar by the zeppelin, level 42, money 277281"), "no trainer within reach: to Orgrimmar", all())
+expect(far().from == 0 and W.kept.errands.training.far, "written down, and kept", all())
+local at_sea = false
+expect(run(400, function() at_sea = at_sea or W.map == 1 return at_sea and not far() end), "out and home again", all())
+expect(W.known[8737] and W.known[2643], "all it could pay for is learned", all())
+expect(W.stoned and W.rides == 1 and W.map == 0, "home by the hearthstone", W.rides)
+expect(has("lessons away: over after") and has("home again, 2 lessons"), "and it is said", all())
+expect(memory.life.landed == nil, "off the ride it was sent to no town", memory.life.landed)
+W.x, W.y = HOME.x, HOME.y
+expect(not run(600, far), "not again at this level", all())
+expect(W.kept.errands.training.far == nil, "nothing left in the kept file")
+
+world({ stone = false })
+expect(run(500, function() return W.rides == 2 end) and W.map == 0 and has("home by the zeppelin"), "the stone not ready: by the ride", all())
+run(2) expect(not far(), "home: over", all())
+world({ bound = 1 })
+expect(run(500, function() return W.rides == 2 end) and not W.stoned, "the stone bound elsewhere: by the ride", all())
+
+-- When nobody sails.
+world({ shut = true }) expect(not run(200, far), "the gate shut: nobody", all())
+world() errands.far_gate = nil expect(not run(200, far), "no gate set: nobody", all())
+local asked = 0
+world({ near = true }) errands.far_gate = function() asked = asked + 1 return true end run(200)
+expect(asked == 0, "the gate is asked last: not where no trip would begin", asked)
+world({ near = true }) expect(not run(200, far), "a trainer 1,500 yd off: no ride", all())
+world({ money = 900 }) expect(not run(200, far), "no money for a lesson: not yet", all())
+world({ no_ride = true }) expect(not run(200, far) and has("due, but no ride to Orgrimmar"), "rides not allowed: said, and not gone", all())
+world() expect(not run(200, far, { party = { { guid = "x" } } }), "in a party: not now", all())
+world() expect(not run(200, far, { race = 3 }), "a dwarf: not to Orgrimmar", all())
+world() expect(not run(200, far, { class = 1 }), "a warrior: has trainers on both sides", all())
+world() memory.mount = { trip = {} } expect(not run(200, far), "on the way to a mount: that first", all())
+
+-- What goes wrong.
+world({ nobody = true })
+expect(run(3000, function() return W.stoned end) and has("no trainer to be had here: home"), "no trainer found over there: home all the same", all())
+world() run(60, far) W.dock = true memory.life.ride = nil tick() memory.life.ride = nil tick()
+expect(not far() and has("no ride") and memory.errands.trip_failed, "the ride failed twice: over, an hour's rest", all())
+world() W.dock = true run(60, far)
+W.dead = true tick() tick() W.dead = false tick() W.dead = true tick() W.dead = false tick()
+expect(not far() and has("died twice on the way") and memory.life.ride == nil, "died twice on the way: over, no ride left behind", all())
+world() W.dock = true run(60, far) W.t = W.t + 9700 tick()
+expect(not far() and has("forty minutes"), "forty minutes and not aboard: over", all())
+world() W.dock = true run(60, far) W.aboard = "z" W.t = W.t + 9700 tick()
+expect(far(), "aboard: seen through", all())
+world() run(60, far) run(3) W.stone = false W.dock = true W.dead = true tick() W.dead = false tick() W.dead = true tick() W.dead = false tick() tick()
+expect(far() and far().home and has("died twice: home"), "died twice over there: home", all())
+
+-- A restart in the middle, over there: it goes on, and home.
+world() run(60, far) run(3)
+expect(W.map == 1 and far().there, "landed", all())
+start_up()
+expect(run(400, function() return W.stoned end) and W.known[8737], "a restart over there: the lessons, and home", all())
+world() W.kept = { errands = { training = { far = { from = 0, there = true } } } } start_up()
+expect(pcall(run, 30) and not (far() and far().to == nil), "a kept table of another shape: left aside", all())
+if bad > 0 then error(bad .. " wrong") end
