@@ -234,8 +234,12 @@ end
 function M.rest(c)
   local o = c.obs
   if o.in_combat or grouped(o) then return false end
-  local eating = false
-  for _, a in ipairs(wb.auras(o.guid) or {}) do
+  -- Only while the rest is under way (world/errands.lua): the food's aura
+  -- outlasts it, and nearly full they hid just to walk slowly into the next
+  -- fight (Rexxar, 27 December, 02:04 to 03:14).
+  local r = type(memory.errands) == "table" and memory.errands.resting
+  local resting, eating = type(r) == "table", false
+  for _, a in ipairs(resting and wb.auras(o.guid) or {}) do
     local f = not a.harmful and wb.spell(a.spell)
     for _, kind in ipairs(f and f.auras or {}) do
       if kind == 84 and f.name == "Food" then eating = true end
@@ -247,7 +251,7 @@ function M.rest(c)
     memory.meal_hid = true
     return true
   end
-  if memory.meal_hid and c.hp >= 0.7 then
+  if memory.meal_hid and not resting then
     memory.meal_hid = nil
     local a = c.aura(nil, "Stealth")
     if a then wb.cancel_aura(a.spell) end
