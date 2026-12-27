@@ -1207,10 +1207,19 @@ function c.enemies(yards)
   return n
 end
 
--- Whether any enemy within `yards` is on us in melee.
+-- Whether a creature that looks at us is another's by the server's own threat list: for the length
+-- of a cast it turns to whom the spell is for (Varian's find). False where the list is not known.
+function c.only_looks(unit)
+  local t = not unit.is_player and wb.threat and wb.threat(unit.guid)
+  return type(t) == "table" and type(t.holder) == "string" and string.lower(t.holder) ~= string.lower(obs.guid)
+end
+
+-- Whether any enemy within `yards` is on us in melee. One that only turned to cast at us is not.
+-- (Mages in the dungeon parties, recordings of 25 to 27 Dec 2026: 27 of 317 Frost Novas at such.)
 function c.pressed_by_melee(yards)
   for _, unit in ipairs(obs.units) do
-    if unit.hostile and not unit.dead and unit.targeting_me and unit.distance <= (yards or 8) then return unit end
+    if unit.hostile and not unit.dead and unit.targeting_me and unit.distance <= (yards or 8) and
+       not (unit.casting_spell and c.only_looks(unit)) then return unit end
   end
   return nil
 end
