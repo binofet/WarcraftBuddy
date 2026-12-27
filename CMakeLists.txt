@@ -54,6 +54,7 @@ add_library(wbcore STATIC
   src/data/taxi.cpp
   src/brain/brain.cpp
   src/brain/lua_brain.cpp
+  src/brain/policy_files.cpp
   src/brain/senses.cpp
   src/brain/recorder.cpp
   src/spectator/spectator.cpp

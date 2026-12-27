@@ -17,7 +17,8 @@
 //
 // The sandbox has the base, math, string and table libraries and nothing
 // that touches files, processes or bytecode. `include("name")` loads
-// name.lua from beside the policy, once, like require.
+// name.lua from beside the policy, once, like require. Its text is the one the
+// file had when the policy was loaded or last reloaded (brain/policy_files.h).
 //
 // Reloading re-runs the file in the same Lua state, so globals survive: a
 // policy that writes `memory = memory or {}` keeps its memory across edits.
@@ -26,6 +27,7 @@
 #include "data/taxi.h"
 #include "brain/lua_brain.h"
 #include "brain/emotes.h"
+#include "brain/policy_files.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -510,14 +512,18 @@ class LuaBrain final : public Brain {
   // nothing: the policy that was running keeps running.
   bool reload(std::string* error) override {
     if (!L_) return *error = "no Lua state", false;
-    std::string source;
-    if (!read_file(path_, &source)) return fail(error, "cannot read " + path_);
+    PolicyFiles files = PolicyFiles::read(dir_);
+    std::string source, name = path_.substr(path_.rfind('/') + 1);
+    const std::string* text = name.ends_with(".lua") ? files.find(name.substr(0, name.size() - 4), 0) : nullptr;
+    if (text) source = *text;
+    else if (!read_file(path_, &source)) return fail(error, "cannot read " + path_);
     if (!source.empty() && source[0] == '\x1b') return fail(error, "precompiled Lua is not accepted");
     if (luaL_loadbuffer(L_, source.data(), source.size(), ("=" + path_).c_str()) != 0) {
       std::string message = lua_tostring(L_, -1);
       lua_pop(L_, 1);
       return fail(error, message);
     }
+    files_ = std::move(files);
     included_.clear();
     lua_newtable(L_);  // Forget earlier includes, so edited ones load again.
     lua_setfield(L_, LUA_REGISTRYINDEX, "wb.included");
@@ -531,8 +537,8 @@ class LuaBrain final : public Brain {
     ++sources_;
     source_sha1_ = short_sha1(source);
     last_error_.clear();
-    WB_INFO(context_.name, "lua policy %s loaded: revision %u, sha1 %s", path_.c_str(), revision_,
-            source_sha1_.c_str());
+    WB_INFO(context_.name, "lua policy %s loaded: revision %u, sha1 %s, %zu files %s", path_.c_str(), revision_,
+            source_sha1_.c_str(), files_.count(), files_.sha1().c_str());
     return true;
   }
 
@@ -583,10 +589,12 @@ class LuaBrain final : public Brain {
   std::string status() const override {
     std::string included;                 // Class files load when they are first needed.
     for (const auto& [name, sha1] : included_) included += (included.empty() ? "" : " ") + name + ":" + sha1;
-    return strf("script=%s\nrevision=%u\nsource_sha1=%s\nincluded=%s\nlua_ticks=%llu\nlua_errors=%llu\n"
+    return strf("script=%s\nrevision=%u\nsource_sha1=%s\nfiles_sha1=%s\nfiles=%zu\nfiles_changed_on_disk=%zu\n"
+                "included=%s\nlua_ticks=%llu\nlua_errors=%llu\n"
                 "last_error=%s\nlua_memory_kb=%zu\ndecide_last_us=%llu\ndecide_max_us=%llu\n"
                 "decide_mean_us=%llu\n",
-                path_.c_str(), revision_, source_sha1_.c_str(), included.c_str(), static_cast<unsigned long long>(ticks_),
+                path_.c_str(), revision_, source_sha1_.c_str(), files_.sha1().c_str(), files_.count(),
+                files_.changed_on_disk(), included.c_str(), static_cast<unsigned long long>(ticks_),
                 static_cast<unsigned long long>(errors_), last_error_.c_str(), used_ / 1024,
                 static_cast<unsigned long long>(last_us_), static_cast<unsigned long long>(max_us_),
                 static_cast<unsigned long long>(ticks_ ? total_us_ / ticks_ : 0));
@@ -3402,21 +3410,19 @@ class LuaBrain final : public Brain {
     if (!lua_isnil(L, -1)) return 1;
     lua_pop(L, 1);
     {
-      std::string source;
       // Beside the policy first, then one folder up: a policy in world/ or
-      // dungeon/ shares class.lua and classes/ with the rest.
+      // dungeon/ shares class.lua and classes/ with the rest. Then two up: a
+      // character's own edited copy lives in _agent/ under its policy's folder.
+      static const char* const kUp[] = {"/", "/../", "/../../"};
+      const std::string* source = nullptr;
       std::string file = brain->dir_ + "/" + name + ".lua";
-      if (access(file.c_str(), R_OK) != 0) {
-        // ... then two up: a character's own edited copy lives in _agent/ under its policy's folder.
-        std::string above = brain->dir_ + "/../" + name + ".lua", higher = brain->dir_ + "/../../" + name + ".lua";
-        if (access(above.c_str(), R_OK) == 0) file = above;
-        else if (access(higher.c_str(), R_OK) == 0) file = higher;
-      }
-      bool ok = read_file(file, &source) && (source.empty() || source[0] != '\x1b') &&
-                luaL_loadbuffer(L, source.data(), source.size(), ("=" + file).c_str()) == 0;
+      for (int up = 0; up < 3 && !source; ++up)
+        if ((source = brain->files_.find(name, up))) file = brain->dir_ + kUp[up] + name + ".lua";
+      bool ok = source && (source->empty() || (*source)[0] != '\x1b') &&
+                luaL_loadbuffer(L, source->data(), source->size(), ("=" + file).c_str()) == 0;
       if (!ok && lua_gettop(L) < 3) lua_pushfstring(L, "include: cannot read %s", file.c_str());
       if (!ok) goto failed;
-      brain->included_[name] = short_sha1(source);
+      brain->included_[name] = short_sha1(*source);
       ++brain->sources_;
     }
     lua_call(L, 0, 1);
@@ -3531,6 +3537,7 @@ class LuaBrain final : public Brain {
   bool shared_dirty_ = false;
   std::chrono::steady_clock::time_point shared_written_{};
   std::string source_sha1_ = "none", last_error_;
+  PolicyFiles files_;                             // Every file's text as of the last load.
   std::map<std::string, std::string> included_;   // Module name to the hash of the file it came from.
   uint64_t sources_ = 0;
   uint32_t at_map_ = 0;                   // Where we were at the latest observation.
