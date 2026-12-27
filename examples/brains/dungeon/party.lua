@@ -2385,7 +2385,10 @@ function choose_sleeper(obs, foes)
     if spelled then memory.slept_at = obs.tick
     elseif not find(foes, now.guid) then
       if include("asleep").shoots(obs, now, say) then memory.sleepless[now.guid] = true now = nil else memory.slept_at = obs.tick end
-    elseif obs.tick - (memory.slept_at or obs.tick) > 32 then memory.sleepless[now.guid] = true now = nil end
+    elseif obs.tick - (memory.slept_at or obs.tick) > 32 then
+      say(obs, string.format("given up putting %s to sleep: eight seconds without the spell on it", now.name or tostring(now.entry)))
+      memory.sleepless[now.guid] = true now = nil
+    end
   end
   if now and memory.sleeper ~= memory.target then return memory.sleeper end
   if #foes < 2 then return nil end

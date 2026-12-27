@@ -153,6 +153,17 @@ for _, how in ipairs({ "lands", "stopped" }) do
   expect(not kept, "his cast " .. how .. ": nothing learned", kept)
 end
 
+-- Given up after its eight seconds: said once for each (Archaedas, dga-ulda-pk5, 27 Dec 2026, 05:24:33).
+local lines = {}
+SAY = function(t) if string.find(t, "given up holding Cultist", 1, true) then lines[#lines + 1] = t end end
+leader(4, 0, 4, nil, 30)
+expect(#lines == 0, "within the eight seconds: nothing given up", lines[1])
+leader(4, 0, 4, nil, 60)
+local twice, had = false, {}
+for _, t in ipairs(lines) do twice = twice or had[t] had[t] = true end
+expect(#lines >= 1 and not twice, "never banished: given up, and said once for that one", table.concat(lines, " | "))
+SAY = nil
+
 -- The others gone, one banished: waited for, not fought; back: fought. The healer dry: held on.
 local KEPT
 local function last_one(ends, mana, word)
