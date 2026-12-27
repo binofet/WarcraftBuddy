@@ -184,4 +184,36 @@ expect(run(20) == 0, "who has no mana: nothing", "busy")
 world({ shops = { { entry = 1, item = 3827, x = 80 } }, memory = { stock_up = { at = 5 } } })
 run(300)
 expect(held(3827) == 5, "a store from another version: works", held(3827))
+-- Nobody has any: our alchemists are told, on a board of its own, and it is taken down once it is had.
+do
+  local client = assert(loadfile(BRAINS .. "/../../dev/brain-checks/client/strict.lua"))()
+  local board
+  local function posts() wb.post = function(b, e) board[b] = client.board(b, e) return true end end
+  board = {} world({ level = 65 }) posts()
+  run(100)
+  local p = board.wishes
+  expect(p and p.side == "horde" and p.n == 5 and p.ranks[1] == 22832 and p.ranks[4] == 6149, "nobody has any: five wished for, the best rank first", p and p.n)
+  w.bag = { { guid = "g", entry = 6149, count = 3 } }
+  run(100)
+  expect(board.wishes and board.wishes.n == 2, "three of the fourth rank held: two", board.wishes and board.wishes.n)
+  w.bag[1].count = 5
+  run(100)
+  expect(not said("6 wished"), "no more than that", "")
+  w.sellers = { Brewer = shop(300, 6149) } w.bag = {} w.tick = w.tick + 400
+  run(200)
+  expect(#w.told > 0 and board.wishes == nil, "ordered: the wish is taken down", #w.told)
+  board = {} world({ level = 65, power = 1 }) posts()
+  run(100)
+  expect(board.wishes == nil, "one without mana wishes for none", "")
+  -- What the alchemist makes of it.
+  board = {} world({ level = 40 })
+  local sup = include("supply")
+  local notes = { A = { side = "horde", at = 250, kind = "mana", n = 5, ranks = { 22832, 13444, 13443, 6149 } }, B = { side = "horde", at = 250, kind = "mana", n = 4, ranks = { 6149, 3827 } },
+                  C = { side = "alliance", at = 250, kind = "mana", n = 7, ranks = { 6149 } }, D = { side = "horde", at = -20000, kind = "mana", n = 9, ranks = { 6149 } }, E = { side = "horde" } }
+  wb.posters = function(b) return b == "wishes" and { "A", "B", "C", "D", "E" } or {} end
+  wb.posted = function(_, n) return notes[n] end
+  local got = sup.wished(obs(), { [6149] = true, [3827] = true })
+  expect(got[6149] == 9 and got[3827] == nil, "its own side's, not too old, each for the best it can make", got[6149])
+end
+
 if bad > 0 then error(bad .. " wrong") end

@@ -160,6 +160,9 @@ function M.plan(obs, s)
   local list, known = {}, {}
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do known[r.spell] = r end
   local have = M.counts(obs)
+  local can, first = {}, {}
+  for _, w in ipairs(M.WANTED) do if known[w.spell] and known[w.spell].makes then can[known[w.spell].makes] = true end end
+  local wished = supply.wished and supply.wished(obs, can) or {}
   for _, w in ipairs(M.WANTED) do
     local r = known[w.spell]
     if r and r.makes then
@@ -172,10 +175,26 @@ function M.plan(obs, s)
           list[#list + 1] = { recipe = part, spell = part.spell, makes = g.item, stock = 0, missing = lack }
         end
       end
-      list[#list + 1] = { recipe = r, spell = w.spell, makes = r.makes, stock = w.stock, missing = math.max(w.stock - ours, 0) }
+      local asked = (wished[r.makes] or 0) - to_use({ [r.makes] = ours }, r.makes)     -- what customers looked for and nobody had
+      local p = { recipe = r, spell = w.spell, makes = r.makes, stock = w.stock, missing = math.max(w.stock - ours, asked, 0), asked = asked > 0 and asked or nil }
+      if p.asked then first[#first + 1] = p else list[#list + 1] = p end
     end
   end
+  -- Those before all else, the strongest first: they get the plants, and they are brewed first.
+  for i = 1, #first do table.insert(list, 1, first[i]) end
   return list, have, known
+end
+-- The plants a potion asked for in vain still lacks: { [name] = true }.
+function M.asked_for(obs, s)
+  local out = {}
+  local list, have = M.plan(obs, s)
+  for _, p in ipairs(list) do
+    for _, g in ipairs(p.asked and p.recipe.reagents or {}) do
+      local name = to_use(have, g.item) < p.asked * g.count and wb.item_name and wb.item_name(g.item)
+      if name and s.grows and s.grows[name] then out[name] = true end
+    end
+  end
+  return out
 end
 
 -- Reagents the missing potions still need, by item: herbs already held are
@@ -284,6 +303,11 @@ local function begin(obs, s, list, have, left)
   if n < ROW and not pressed then
     local bare = false
     for _, p in ipairs(list) do
+      -- Asked for in vain: as soon as there is enough for all of it, or for a lot.
+      if p.asked and not bare then
+        bare = true
+        for _, g in ipairs(p.recipe.reagents) do if to_use(have, g.item) < math.min(p.asked, LOT) * g.count then bare = false end end
+      end
       local good = p.missing > 0 and supply.GOODS[p.makes]
       if good and not bare and makeable(p, have) then bare = not supply.offers(obs, good[1]) end
     end

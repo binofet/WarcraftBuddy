@@ -510,4 +510,37 @@ do
   recipes, bag, wb.cancel_aura, wb.spell = r0, b0, c0, sp0
 end
 
+-- Looked for in vain by a customer: before what stands first on our own list, in picking and in brewing (26 Dec).
+do
+  local work, sup, r0, b0, was = include("artisan_work"), include("supply"), recipes, bag, include("supply").wished
+  recipes = { { spell = 3173, makes = 3385, reagents = { { item = 785, count = 1 }, { item = 3820, count = 1 }, { item = 3371, count = 1 } } },
+              { spell = 3447, makes = 929, reagents = { { item = 2453, count = 1 }, { item = 2450, count = 1 }, { item = 3372, count = 1 } } } }
+  bag = { { guid = "a", entry = 785, count = 9 }, { guid = "b", entry = 3820, count = 9 }, { guid = "c", entry = 3371, count = 9 }, { guid = "d", entry = 2450, count = 9 }, { guid = "e", entry = 3372, count = 9 } }
+  local s = { made = {}, grows = { Bruiseweed = true, Briarthorn = true, Mageroyal = true } }
+  local o = { items = bag, time = 1, tick = 1, race = 1 }
+  expect(work.plan(o, s)[1].makes == 3385 and next(work.asked_for(o, s)) == nil, "nothing wished for: our own order", "")
+  sup.wished = function(_, can) return can[929] and { [929] = 8 } or {} end
+  local lacks = work.asked_for(o, s)
+  expect(work.plan(o, s)[1].makes == 929 and lacks.Bruiseweed and not lacks.Briarthorn, "wished for: first, and the plant it lacks is known", "")
+  s.made[929] = 8 bag[#bag + 1] = { guid = "f", entry = 929, count = 8 }
+  expect(work.plan(o, s)[1].makes == 3385, "eight in stock: our own order again", "")
+  -- Brewed as soon as there is a lot of it, not when ten in a row are ready.
+  local show, watched = rawget(wb, "show"), rawget(wb, "watched")
+  wb.show, wb.watched = none, function() return nil end
+  local offers = sup.offers
+  sup.offers = function() return true end
+  local function begins(n, wish)
+    sup.wished = function() return wish and { [929] = 8 } or {} end
+    memory.artisan.brew, memory.artisan.job, memory.artisan.row, memory.artisan.hold, memory.artisan.called, memory.artisan.failed, memory.artisan.made = nil, nil, nil, nil, nil, {}, {}
+    bag = { { guid = "a", entry = 2453, count = n }, { guid = "b", entry = 2450, count = n }, { guid = "c", entry = 3372, count = n } }
+    casts = {}
+    for _ = 1, 5 do step() end
+    return casts[1] == 3447
+  end
+  expect(not begins(5, false), "five ready and nobody asks: we pick on", "")
+  expect(begins(5, true), "five ready and wished for: brewed at once", "")
+  expect(not begins(3, true), "three of eight: not yet", "")
+  recipes, bag, sup.wished, sup.offers, wb.show, wb.watched = r0, b0, was, offers, show, watched
+end
+
 if bad > 0 then error(bad .. " wrong") end
