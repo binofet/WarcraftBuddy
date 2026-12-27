@@ -132,7 +132,13 @@ function M.loot(obs)
         -- stood a minute over one, the way being worked out again each tick).
         local try = memory.loot_try
         if not try or try.guid ~= unit.guid or obs.moving or obs.tick < try.since or obs.tick - try.seen > 8 then
-          try = { guid = unit.guid, since = obs.tick }
+          -- On a walk begun for something else: that ends first, or it takes us
+          -- past the body and away. (Archaedas, dgh, 2026-12-26 22:07:32 to
+          -- 22:07:46: two of ours seven yards from him, on their way out, and
+          -- sixty yards on "on the way to it".)
+          local to_it = type(try) == "table" and try.guid == unit.guid and try.to_it == true
+          if obs.moving and not to_it then wb.stop() end
+          try = { guid = unit.guid, since = obs.tick, to_it = to_it }
           memory.loot_try = try
         end
         try.seen = obs.tick
@@ -146,6 +152,7 @@ function M.loot(obs)
           local no = try.no
           if obs.tick - try.since <= 24 then
             ok, why = wb.approach(unit.guid, 2)
+            try.to_it = ok and true or false
             try.no = not ok and tostring(why or "refused") or nil
           end
           if not ok and (obs.tick - try.since > 24 or not M.boss(unit)) then

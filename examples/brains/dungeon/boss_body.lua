@@ -55,12 +55,18 @@ function M.look(obs, here)
 end
 
 -- We are opening a boss's body, or on our way to it. It ends by itself: opened,
--- or given up by camp.loot, or not to be opened at all (camp.closed).
+-- or given up by camp.loot, or not to be opened at all (camp.closed). Full bags
+-- are no end while something in them may go for it (room.lua, body: it took the
+-- mage of dgh seven seconds, and the party was on its way out by then).
+local function makes_room(obs)
+  return obs.free_slots == 0 and not obs.in_combat and rawget(wb, "destroy") and
+         include("room").old(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, math.huge) ~= nil
+end
 local function at_one(obs)
   local l = obs.loot
   for _, u in ipairs(obs.units or {}) do
     if u.dead and camp.boss(u) and
-       (u.lootable and not camp.closed(obs, u) or l and (l.stage == "opening" or l.stage == "taking") and memory.looted and memory.looted[u.guid]) then return true end
+       (u.lootable and (not camp.closed(obs, u) or makes_room(obs)) or l and (l.stage == "opening" or l.stage == "taking") and memory.looted and memory.looted[u.guid]) then return true end
   end
   return false
 end
