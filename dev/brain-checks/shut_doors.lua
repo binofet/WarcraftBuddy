@@ -82,6 +82,26 @@ points = { { -240, 2156.5, 90.6 }, { -230, 2156, 90.6 } }
 stopped = 0
 look("sfk", 111, { x = -240, y = 2156.5, z = 90.6, moving = true, facing = 1.4 })
 expect(stopped == 0, "facing it on a way that turns off before it: on", stopped)
+-- The way we know is another walk's (Nordan's five, Stratholme, 2026-12-27
+-- 11:48:01: all five through the shut Hoard Door at a run).
+points = { { -240, 2156.5, 90.6 }, { -242, 2140, 90.6 } }
+stopped = 0
+look("sfk", 111, { x = -240, y = 2156.5, z = 90.6, moving = true, facing = 1.4 })
+expect(stopped == 1, "running at it, the way we know leads the other way: stopped", stopped)
+points = { { -240, 2156.5, 90.6 }, { -239.8, 2157.5, 90.6 } }
+stopped = 0
+look("sfk", 111, { x = -240, y = 2156.5, z = 90.6, moving = true, facing = 1.4 })
+expect(stopped == 1, "the way we know ends a yard on: stopped", stopped)
+-- One of ours whom the nearest 24 leave out: the frames say where.
+points = { { -243, 2150, 90.6 }, { -240.3, 2157.1, 90.6 }, { -238.4, 2163.7, 90.6 }, { -236, 2175, 90.6 } }
+raw, memory.seen_party = {}, { { guid = "0000000000000999", x = -236, y = 2175, z = 90.6 } }
+look("sfk", 111, { x = -243, y = 2150, z = 90.6 })
+wb.approach("0000000000000999", 5)
+expect(#raw == 1 and raw[1][2] == yard.guid, "a companion beyond it, not among the units in view: up to the door, not through", raw[1] and raw[1][2])
+look("sfk", 111, { x = -243, y = 2150, z = 90.6 })
+wb.approach("0000000000000777", 5)
+expect(memory.walk_to == nil, "one we know no place of: the way of the walk before is forgotten")
+stopped = 0
 look("sfk", 112, { x = -240, y = 2156.5, z = 90.6, moving = true, facing = 1.4, ghost = true })
 expect(stopped == 0, "a ghost is let be")
 

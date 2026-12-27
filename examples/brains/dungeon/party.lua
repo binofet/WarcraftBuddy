@@ -319,10 +319,11 @@ wb.approach = function(guid, yards)
                          seen and string.format(" at %.0f %.0f %.0f", seen.x or 0, seen.y or 0, seen.z or 0) or "",
                          seen and seen.distance and string.format("%.0f", seen.distance) or "?", memory.branch or "?"))
   end
-  if seen then
-    local door, why = include("shut_doors").before(seen, seen.hostile and not seen.dead, wb.raw_approach)
-    if door ~= nil then return door, why end
-  end
+  -- One of ours whom the list of units left out (it holds the nearest 24) is known from the party's frames.
+  local place = seen
+  if not place then for _, m in ipairs(memory.seen_party or {}) do if m.guid == guid and type(m.x) == "number" and (m.x ~= 0 or m.y ~= 0) then place = m end end end
+  local door, shut = include("shut_doors").before(place, place and place.hostile and not place.dead, wb.raw_approach)
+  if door ~= nil then return door, shut end
   if guid ~= memory.leader_guid and aside(guid, seen) then return false end
   local ok, why = wb.raw_approach(guid, yards)
   if not ok and include("no_step").walk(seen, yards, why, wb.raw_move_to) then return true end   -- refused, and yet a whole way there
@@ -9821,7 +9822,7 @@ function decide(obs)
   pcall(function() include("emotes").tick(obs) end)
   if party and here then field.crowded(obs, say, camp.boss or nil) end   -- the list of units full: whoever fights ours farther off is put in
   -- What the approach wrapper looks the target up in (the leader too).
-  memory.seen_units, memory.seen_objects = obs.units, obs.objects
+  memory.seen_units, memory.seen_objects, memory.seen_party = obs.units, obs.objects, obs.party
   if include("shut_doors").look(obs, here, leading) then memory.going = nil end
   include("mines").note(obs, here)
   include("whole").watch(obs)

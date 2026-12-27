@@ -142,7 +142,8 @@ end
 -- `creature`: a living thing, which nobody walks up to a closed door for.
 function M.before(place, creature, approach)
   if not now or now.dead or now.ghost then return nil end
-  if type(place) == "table" and type(place.x) == "number" then memory.walk_to = { x = place.x, y = place.y, z = place.z } end
+  -- (No place known: forgotten, not kept from the walk before.)
+  memory.walk_to = type(place) == "table" and type(place.x) == "number" and { x = place.x, y = place.y, z = place.z } or nil
   local d, planning = M.between(place)
   if not d then
     -- The way not known yet and a shut leaf so near that we would be through it
@@ -188,6 +189,23 @@ function M.before(place, creature, approach)
   return true
 end
 
+-- Are we on the way to that place at all? Not when it sets out behind us, nor
+-- when it ends before `far` yards while we run on. (Nordan's five, Stratholme,
+-- 2026-12-27 11:48:01: forty yards at a run and through the shut Hoard Door,
+-- all five; the way looked at was that of an earlier walk.)
+local function on_it(place, far)
+  local way = wb.path(place.x, place.y, place.z or now.z)
+  if type(way) ~= "table" or type(way.points) ~= "table" then return true end
+  local px, py, length, ahead = now.x, now.y, 0, nil
+  for _, p in ipairs(way.points) do
+    local dx, dy = p[1] - px, p[2] - py
+    local d = math.sqrt(dx * dx + dy * dy)
+    if ahead == nil and d > 0.5 then ahead = dx * math.cos(now.facing) + dy * math.sin(now.facing) > 0 end
+    length, px, py = length + d, p[1], p[2]
+  end
+  return ahead == true and length >= far
+end
+
 -- Every tick, before anything else is decided. Stops one about to run into a
 -- shut leaf: a way asked for before the door was in view, or before it shut.
 -- True when it did.
@@ -205,7 +223,7 @@ function M.look(obs, here, leading)
     if through(d.leaf, obs.x, obs.y, obs.z, qx, qy, obs.z) then
       -- Passing it by round a corner is no fault: the way we were sent tells.
       local on, why = M.between(memory.walk_to)
-      if on or why or not memory.walk_to then
+      if on or why or not memory.walk_to or not on_it(memory.walk_to, far) then
         wb.stop()
         obs.moving = false
         once("stop", d.o, "stopped before " .. (d.o.name or tostring(d.o.entry)) .. ", which stands shut")
