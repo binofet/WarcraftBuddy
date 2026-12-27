@@ -85,6 +85,13 @@ function M.left(obs, stop, say)
   return { x = best.x, y = best.y, z = best.z }
 end
 
+-- The name of the first boss after this stop, when it is down; else nil.
+function M.beyond(stops, at, down)
+  for i = (tonumber(at) or #stops) + 1, #stops do
+    if stops[i].boss then return type(down) == "table" and down[stops[i].boss] and (stops[i].name or tostring(stops[i].boss)) or nil end
+  end
+end
+
 -- True while at it; false when the door is open, or it came to nothing.
 function M.pull(obs, stop, use)
   local lever, open
@@ -113,6 +120,13 @@ function M.pull(obs, stop, use)
   if stop.brings then
     open = shown(obs, stop.brings)
     ready = ready and math.floor((lever.flags or 0) / NO_CLICK) % 2 == 0
+  end
+  -- The boss behind the door is dead: it was open, seen or not. (Degdan, Uldaman,
+  -- 2026-12-27 01:32:01 to 01:40: Ironaya came out through the Seal and died by the
+  -- keystone; the opened Seal was in no list from there, and we stood on for it.)
+  if stop.opens and not open and t.first and use.beyond and use.beyond() then
+    use.say(obs, string.format("done: %s (%s, who stood behind it, is dead)", stop.name, use.beyond()))
+    return false
   end
   if open then use.say(obs, "done: " .. stop.name) return false end
   if stop.lit and lever and not ready then
