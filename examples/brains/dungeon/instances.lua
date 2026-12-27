@@ -883,10 +883,10 @@ M.instances.tombs = {
 -- and say nothing over the bus; their party frames stand in for it. `once`:
 -- one run and stop at the end, no reset (a player's own saved instance).
 M.parties = {
-  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc",
+  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", rest_trial = true, instance = "wc",
     cleared = { "sfk", "smgy", "smlib", "smarm" },   -- before next.lua kept such a list
     but = { bfd = "Aku'mai and Old Serra'kis", gnomer = "Grubbis" } },   -- cleared, all but these; Razorfen Kraul was without Roogug
-  { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm",
+  { "degdan", "degmir", "degzan", "degvar", "degbel", rest_trial = true, instance = "dm",
     -- Razorfen Kraul: theirs was without Roogug; whole by the Horde's five on 2026-12-26, and once by either side counts.
     cleared = { "dm", "stocks", "smgy", "smlib", "smarm", "rfk" }, but = { gnomer = "Grubbis" } },
   -- Three temporary fives borrowed from the born groups (the owner, 2026-12-24:
@@ -895,11 +895,11 @@ M.parties = {
   { "husdan", "berbel", "berzin", "desfay", "bertok", instance = "rfc", cleared = { "rfc", "wc", "wcd" } },
   { "baxhil", "baxbel", "bonzin", "dorfay", "durtok", instance = "wc", cleared = { "wc", "wcd", "sfk" },
     but = { bfd = "Aku'mai and Old Serra'kis" } },
-  { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", instance = "wc", cleared = { "wc", "wcd", "dm", "stocks" } },
+  { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", rest_trial = true, instance = "wc", cleared = { "wc", "wcd", "dm", "stocks" } },
   -- Two Outland fives, level 61 (the owner, 2026-12-25: Outland dungeons
   -- too): Alliance and Horde, warrior, priest, mage, hunter, warlock.
-  { "ouldan", "oulmir", "oultok", "oulsyn", "oulbel", instance = "ramps", cleared = { "ramps" } },
-  { "ourdan", "ourmir", "ourtok", "oursyn", "ourbel", instance = "ramps", cleared = { "ramps" } },
+  { "ouldan", "oulmir", "oultok", "oulsyn", "oulbel", rest_trial = true, instance = "ramps", cleared = { "ramps" } },
+  { "ourdan", "ourmir", "ourtok", "oursyn", "ourbel", rest_trial = true, instance = "ramps", cleared = { "ramps" } },
   { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
   -- The raid team's eight fives, level 60 (raid lead). `healer`: who heals, by
   -- name, where the class table says damage.
