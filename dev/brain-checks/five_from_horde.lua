@@ -34,6 +34,12 @@ local function obs(t) return { tick = t, time = t / 4, guid = "0000000000000300"
   objects = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false } end
 decide(obs(1001))
 expect(lived == 1, "alone: its own life", lived)
+memory.travel = memory.travel or {}
+memory.travel.homing = 1001
+local cast = obs(1003) cast.casting_spell = 8690
+decide(cast)
+expect(lived == 1, "the hearthstone being cast: nothing else moves it", lived)
+memory.travel.homing, lived = nil, 1
 local chance = load("dungeon/chance")
 decide(obs(1001))
 reads = 0
