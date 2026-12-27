@@ -53,6 +53,7 @@ local function press(obs, name, guid)
   end
   if not FREE[name] and seen.shared and obs.tick - seen.shared < 6 then return false end
   local at, wait = seen.at[id], (wb.spell(id) or {}).cooldown or 0
+  if name == "Mangle (Bear)" and camp.aura(obs.guid, "Berserk") then wait = 0 end      -- no cooldown while it lasts
   if at and wait > 1.5 and obs.tick - at < wait * 4 then return false end
   return press_past(obs, name, guid)
 end
@@ -131,8 +132,16 @@ local function as_bear(obs, target)
   if not M.spare and target.target ~= obs.guid and press(obs, "Faerie Fire (Feral)", target.guid) then return true end
   if obs.health < obs.max_health * 0.35 and (press(obs, "Survival Instincts") or press(obs, "Barkskin") or press(obs, "Frenzied Regeneration")) then return true end
   if target.distance > 5 then return true end
-  if close(obs, 8) >= 2 and (press(obs, "Demoralizing Roar") or press(obs, "Swipe (Bear)") or press(obs, "Swipe")) then return true end
-  if press(obs, "Mangle (Bear)", target.guid) or press(obs, "Maul", target.guid) or press(obs, "Swipe (Bear)") then return true end
+  -- The roar only where it is not: with two beside it a bear roared at every chance, for the roar has
+  -- no cooldown, and had no rage and no time for more. Two bears in 5,710 seconds of fights: 730
+  -- roars, 208 Swipes, 63 Mangles (the logs of Sevdan and Nordan up to 27 Dec 09:40).
+  local crowd = close(obs, 8) >= 2
+  if crowd and not camp.aura(target.guid, "Demoralizing Roar") and not camp.aura(target.guid, "Demoralizing Shout") and press(obs, "Demoralizing Roar") then return true end
+  -- Berserk: for fifteen seconds Mangle strikes three and has no cooldown, so for two or more.
+  if crowd and camp.known("Mangle (Bear)") and press(obs, "Berserk") then return true end
+  if press(obs, "Mangle (Bear)", target.guid) then return true end
+  if crowd and (press(obs, "Swipe (Bear)") or press(obs, "Swipe")) then return true end
+  if press(obs, "Maul", target.guid) or press(obs, "Swipe (Bear)") then return true end
   return true
 end
 
