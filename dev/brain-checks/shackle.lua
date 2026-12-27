@@ -106,6 +106,10 @@ expect(what ~= "Shackle Undead" and what ~= "nothing", "the tank at a third: a h
 -- Between two presses the heals wait too (Ragmir, 2026-12-26 23:13:26: Inner Focus, then this).
 expect(healer(430, nil, nil, true) ~= "Shackle Undead", "the tank at a quarter, the heals between two presses: not shackled")
 expect(healer(1845, nil, nil, true) == "Shackle Undead", "the same, the tank whole: shackled")
+expect(healer(1300, nil, nil, true) == "Shackle Undead" and healer(1100, nil, nil, true) ~= "Shackle Undead", "the tank at 70%: shackled; at 60%: not (the priest's own line)")
+include("classes/priest").HEALS = 0.5
+expect(include("hold").free({ class = 5, health = 60, max_health = 100 }) and not include("hold").free({ class = 5, health = 40, max_health = 100 }), "the line moved in the class file: moved here")
+expect(not include("hold").free({ class = 99, health = 40, max_health = 100 }), "another class: no error")
 expect(healer(1845, 9484) ~= "Shackle Undead", "held already: not again")
 what, on, word = healer(1845, nil, false)
 expect(what ~= "Shackle Undead" and word == 0, "not learned: neither pressed nor said", what .. " " .. tostring(word))
