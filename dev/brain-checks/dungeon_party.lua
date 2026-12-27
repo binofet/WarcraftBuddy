@@ -188,6 +188,21 @@ do
   expect(memory.run.resumed and memory.run.used == nil, "a run that counted, taken up: counts yet", tostring(memory.run.used))
   local t6 = woke({ dungeon = { instance = "wc", map = 43, stop = 1, n = 4, down = {}, out = true } })
   expect(memory.run.resumed and memory.run.n == 4 and memory.stop == 1 and not string.find(t6, NOT, 1, true), "at the first stop: taken up, and counts yet", t6)
+  -- In a copy not reset: a boss we fought and that lies dead fell in this run; a body we find did not.
+  for _, fought in ipairs({ true, false }) do
+    woke({})
+    local g = "f130000e57000012"   -- 3671, Lady Anacondra
+    memory.fought = fought and { [g] = true } or {}
+    local o = at(60, -120, 135)
+    o.map = 43
+    o.units = { { guid = g, entry = 3671, name = "Lady Anacondra", hostile = true, dead = true, health = 0, max_health = 900, x = -118, y = 135, z = o.z, distance = 2, level = 20,
+                  unit_flags = 0, npc_flags = 0, dynamic_flags = 0, faction = 16, power = 0, max_power = 0, power_type = 0, moving = false } }
+    decide(o)
+    local mine = type(memory.run.slain) == "table" and memory.run.slain[3671] == true
+    expect(memory.run.down[3671] and mine == fought, fought and "fought and dead: it fell in this run" or "a body that lay there: down, but not by us", tostring(memory.run.down[3671]) .. " " .. tostring(mine))
+  end
+  woke({ dungeon = { instance = "wc", map = 43, stop = 3, n = 1, down = { 3671 }, slain = { 3671 }, used = true } })
+  expect(memory.run.used == true and type(memory.run.slain) == "table" and memory.run.slain[3671] == true, "taken up after a restart: who fell to us is remembered", tostring(memory.run.slain))
   local t5 = woke({}, "wcd")
   expect(not string.find(t5, NOT, 1, true), "a row that keeps its copy: nothing said", t5)
   wb.keep, wb.kept = keep_was, kept_was

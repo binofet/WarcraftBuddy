@@ -20,10 +20,38 @@ function M.on_trip(party, here)
          type(d.stop) == "number" and d.stop >= 1 and d.stop <= #here.stops
 end
 
+-- A boss counted as down: one we fought in this run (`fought`: by guid, which names its
+-- creature), or a body that lay there. Kept in run.slain.
+function M.slain(run, fought, entry)
+  if type(run) ~= "table" or type(entry) ~= "number" then return end
+  for guid in pairs(type(fought) == "table" and fought or {}) do
+    if type(guid) == "string" and tonumber(string.sub(guid, 5, 10), 16) == entry then
+      if type(run.slain) ~= "table" then run.slain = {} end
+      run.slain[entry] = true
+      return
+    end
+  end
+end
+
+-- Begun in a copy we did not reset ourselves, but every boss that must be there fell to us
+-- in this run: so all were alive in it, and it was whole. (Ragefire Chasm, Guxdan's five,
+-- 2026-12-26 23:36:43 to 00:19:20: four of four, nobody dead, and "does not count".)
+function M.whole(run, inst)
+  if type(run) ~= "table" or type(inst) ~= "table" or type(run.slain) ~= "table" then return false end
+  local any = false
+  for _, stop in ipairs(inst.stops or {}) do
+    if stop.boss and not stop.rare then
+      if run.slain[stop.boss] ~= true then return false end
+      any = true
+    end
+  end
+  return any
+end
+
 -- Every boss down that must be there (a rare one may not be), nobody dead,
--- begun in a new copy. A placement in the middle of a run is not seen here.
+-- begun in a new copy or a whole one. A placement in the middle of a run is not seen here.
 function M.clean(run, inst)
-  if type(run) ~= "table" or type(inst) ~= "table" or run.used == true then return false end
+  if type(run) ~= "table" or type(inst) ~= "table" or run.used == true and not M.whole(run, inst) then return false end
   if (run.deaths or 0) > 0 or (run.wipes or 0) > 0 then return false end
   local down, any = type(run.down) == "table" and run.down or {}, false
   for _, stop in ipairs(inst.stops or {}) do
