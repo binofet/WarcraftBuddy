@@ -24,6 +24,8 @@ local M = {}
 local function worn(obs)
   if obs.class == 11 then
     if camp.aura(obs.guid, "Dire Bear Form") or camp.aura(obs.guid, "Bear Form") then return "Faerie Fire (Feral)", "Faerie Fire" end
+    -- Not yet a bear: he becomes one there, then throws.
+    if include("raid/tank").unready(obs) then return "Faerie Fire (Feral)", "Faerie Fire", true end
     return
   end
   for _, item in ipairs(camp.holdings(obs)) do
@@ -38,7 +40,7 @@ end
 -- it). `mates`: how near one stands that comes with it anyway. `back`: it is to
 -- be fought back there.
 function M.at(obs, unit, mates, say, back)
-  local name, how = worn(obs)
+  local name, how, shift = worn(obs)
   local id = name and camp.known(name)
   if not id or type(unit.x) ~= "number" then return false end
   local f = wb.spell(id)
@@ -59,6 +61,13 @@ function M.at(obs, unit, mates, say, back)
   -- Only from where nobody else notices us, and where walking on would change that.
   if not back and (#others == 0 or field.to_spare(obs, others, obs) <= 0 or field.to_spare(obs, others, unit) > 0) then return false end
   if obs.moving then wb.stop() return true end
+  -- Pressed once for one pull; two seconds without the bear: walked up to.
+  if shift then
+    if type(t.bear) == "number" then return obs.tick - t.bear < 8 end
+    if not include("raid/tank").ready(obs) then return false end
+    t.bear = obs.tick
+    return true
+  end
   if camp.press(obs, name, unit.guid) and not t.said then
     t.said = true
     say(obs, string.format("pulled with a %s: %s, %.0f yards off, %s", how, unit.name or "?", unit.distance or 0,
