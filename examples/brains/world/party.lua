@@ -32,6 +32,10 @@ local COUNTDOWN = 10                                      -- seconds from "all a
 -- The north stand: outside the free-for-all ground (that ends at y 332), and within a launcher's reach of its middle. Each
 -- place was tried with our own route finder on 26 December 2026.
 local STAND = { x = -13205, y = 342, z = 43.3 }
+-- Where the hosts set up the launchers: on the steps before the stand, so that who watches the pit has the rockets before
+-- them: filmed from the stand on 26 December 2026. Behind the guests, as at first, nobody saw one rocket. From the last
+-- place at either end it is 34 yards to the nearer one, and a launcher reaches 35 (its published data).
+local LAUNCHERS = { { x = -13213, y = 325, z = 33.5 }, { x = -13197, y = 325, z = 33.5 } }
 local ROWS, COLUMNS, STEP = { 342, 338, 346 }, 15, 5
 local PIT = { x = -13210.4, y = 276 }
 -- Item numbers: what the pictures of 26 December 2026 showed to be seen.
@@ -291,11 +295,26 @@ local function host(obs, m, n)
     else cry(s.line) end
     return true
   end
-  if (n.stage == "all" or n.stage == "crown") and (not m.launched or obs.time - m.launched >= LAUNCHER_LASTS) then
-    local k, item = held({ LAUNCHER })
-    if k > 0 then m.launched = obs.time use(m, item, "launcher") return true end
-  end
   return false
+end
+
+-- A host sets up its launcher for the round of all and for the crowning, and goes back to its place.
+local function plant(obs, m, n)
+  if m.as ~= "host" or not n or m.called ~= n.since or n.stage ~= "all" and n.stage ~= "crown" then return false end
+  if m.launched and obs.time - m.launched < LAUNCHER_LASTS then return resting(obs, m) end        -- it takes two seconds: no step yet
+  local k, item = held({ LAUNCHER })
+  if k == 0 then return false end
+  local mine, i = 1, 0
+  for _, g in ipairs(guests()) do if g.as == "host" then i = i + 1 if g.name == my_name then mine = i end end end
+  local at = LAUNCHERS[(mine - 1) % #LAUNCHERS + 1]
+  if flat(obs, at) > 2 then
+    if not m.planting or not obs.moving then m.planting = true wb.move_to(at.x, at.y, at.z) end
+    return true
+  end
+  if obs.moving or obs.casting_spell then return true end
+  m.planting, m.launched = nil, obs.time
+  use(m, item, "launcher")
+  return true
 end
 
 function M.step(obs)
@@ -318,6 +337,7 @@ function M.step(obs)
   if trouble(obs, among) then return end
   if m.as == "steward" and steward(obs, m) then return end
   if combat.gear_up(obs) then return end                  -- a better piece handed over since: put on before anything else
+  if plant(obs, m, n) then m.sent = nil return end
   if not there then
     if not m.sent or not obs.moving then m.sent = true wb.move_to(at.x, at.y, at.z) end
     return

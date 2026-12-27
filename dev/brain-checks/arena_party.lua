@@ -27,7 +27,7 @@ wb = setmetatable({
   use_item = function(g)
     for k, i in ipairs(me.bag) do
       if i.guid == g then
-        used[#used + 1] = { who = me.name, entry = i.entry, at = now, stage = boards.party.anna and boards.party.anna.stage }
+        used[#used + 1] = { who = me.name, entry = i.entry, x = me.x, y = me.y, at = now, stage = boards.party.anna and boards.party.anna.stage }
         if i.entry == 33079 then me.dressed = true end
         i.count = i.count - 1
         if i.count == 0 then table.remove(me.bag, k) end
@@ -143,6 +143,9 @@ expect(count(21718, "all", "Bert") > 0, "a host salutes the fallen too", count(2
 local dress, drink = 0, 0
 for _, u in ipairs(used) do if u.who == "Ga" then if u.entry == 33079 then dress = u.at elseif u.entry == 6657 or u.entry == 8529 then drink = u.at end end end
 expect(dress > drink and drink > 0, "the costume goes on after the last drink, which would take it off", "")
+local spots = {}
+for _, u in ipairs(used) do if u.entry == 21570 then spots[#spots + 1] = u end end
+expect(#spots == 2 and spots[1].y < 330 and spots[2].y < 330 and math.abs(spots[1].x - spots[2].x) > 10, "the launchers stand before the guests, one to each side", #spots)
 local crowned, right = 0, false
 for _, c in ipairs(all) do if c.wears == 23323 then crowned = crowned + 1 right = string.find(said("is the last one", "Anna").text, c.name, 1, true) ~= nil end end
 expect(crowned == 1 and right, "one crown, on the winner", crowned)
