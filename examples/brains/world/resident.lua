@@ -1348,7 +1348,8 @@ local function steps(obs)
   -- tick while a purchase is under way, even once it has walked us from the inn.
   if inn and (r.buying or (not away and by_inn(obs, inn))) then
     local keep = put_by(obs)
-    r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2, gear = function(entry) return gear_gain(obs, entry) end }, function(o, place, within)
+    r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2, gear = function(entry) return gear_gain(obs, entry) end,
+      uses = function() return include("uses").list(obs, errands.uses(obs)) end }, function(o, place, within)
       local st = travel.to(o, place, within)
       if st == "planning" then return "going" end
       return (st == "there" or st == "going") and st or "stuck"

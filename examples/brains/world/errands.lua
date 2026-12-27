@@ -1290,6 +1290,55 @@ local function offer(obs, npc, kind)
 end
 M.offer, M.take_stock, M.drink_count = offer, take_stock, drink_count   -- for dev/brain-checks/upkeep.lua
 
+-- What we would buy of a vendor now, for the auction house (uses.lua): the same needs, each worth what the vendors we
+-- have met ask for as much. One whose price we have not seen is no measure, and nothing is bought by it.
+function M.uses(obs)
+  local out, npcs = {}, state().npcs or {}
+  for kind, marks in pairs({ food = FOOD_HELD, drink = USES_MANA[obs.class] and select(2, drink_marks(obs)) or 0 }) do
+    local short = marks - stock(obs, kind)
+    local rate                                             -- the least asked for a point restored
+    for _, npc in pairs(short > 0 and npcs or {}) do
+      for _, it in ipairs(type(npc) == "table" and type(npc.tiers) == "table" and npc.tiers[kind] or {}) do
+        local p = restores(it.entry)
+        local r = p and p > 0 and (it.price or 0) > 0 and it.price / (it.stack or 1) / p
+        if r and (not rate or r < rate) then rate = r end
+      end
+    end
+    if rate then
+      out[#out + 1] = { key = kind, class = 0, subclass = 5, usable = true, worth = function(entry)
+        local f = provision(entry) == kind and item_facts(entry)
+        if not f or (f.required_level or 0) > obs.level or kind == "drink" and (f.item_level or 0) < obs.level - DRINK_BELOW then return nil end
+        local p = restores(entry)
+        if p then return p * rate, short end
+      end }
+    end
+  end
+  local sub, held = ammunition(obs), shots(obs)
+  if sub and held and held < 600 then
+    local rate                                             -- the least asked for a shot, by its damage
+    local function per(entry) local f = item_facts(entry) return f and f.class == 6 and f.subclass == sub and math.max(f.item_level or 1, 1) or nil end
+    for _, npc in pairs(npcs) do
+      local it = type(npc) == "table" and type(npc.stock) == "table" and npc.stock.ammo
+      local p = it and per(it.entry)
+      local r = p and (it.price or 0) > 0 and it.price / (it.stack or 1) / p
+      if r and (not rate or r < rate) then rate = r end
+    end
+    if rate then
+      out[#out + 1] = { key = "ammo", class = 6, subclass = sub, usable = true, worth = function(entry)
+        local p = per(entry)
+        if p and (item_facts(entry).required_level or 0) <= obs.level then return p * rate, 600 - held end
+      end }
+    end
+  end
+  if bag_wanted(obs) then
+    out[#out + 1] = { key = "bag", class = 1, subclass = 0, worth = function(entry)
+      local f = bags.size(entry) and item_facts(entry)
+      if f and (f.buy_price or 0) > 0 and (bag_room(obs) > 0 or bigger(obs, entry)) then return f.buy_price, 1 end
+    end }
+  end
+  return out
+end
+
 local REACH_FOOD = 200    -- as REACH.food below
 local function serves(obs, npc, need)
   if need == "train" then return npc.teaches end
