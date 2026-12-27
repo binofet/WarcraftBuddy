@@ -39,7 +39,7 @@ local LAUNCHERS = { { x = -13213, y = 325, z = 33.5 }, { x = -13197, y = 325, z 
 local ROWS, COLUMNS, STEP = { 342, 338, 346 }, 15, 5
 local PIT = { x = -13210.4, y = 276 }
 -- Item numbers: what the pictures of 26 December 2026 showed to be seen.
-local COSTUMES = { 33079, 49704, 43499, 44719 }
+local COSTUMES = { 49704, 43499, 44719, 33079 }      -- the first one held is worn: the murloc, which eight have from the trial, last
 local DRINKS = { 6657, 8529, 19221 }
 local ROCKETS = { 21718, 21714, 21716, 21576, 21571, 21574 }
 local LUCKY, LAUNCHER, CROWN = 21744, 21570, 23323
