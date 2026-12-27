@@ -6140,7 +6140,7 @@ local function clear(obs, foes, goal)
       end
     end
     if unit.distance < 6 then return tank.fight(obs, unit) or combat.fight(obs, unit) end
-    if not party.raid and obs.map == here.map and include("throw").at(obs, unit, field.ASSIST, say) then return end
+    if not party.raid and obs.map == here.map and include("throw").at(obs, unit, field.ASSIST, say, memory.plan == "far" and type(memory.anchor) == "table" and memory.anchor or nil) then return end
     if not obs.moving then
       local ok, why = wb.approach(unit.guid, 3)
       if not ok and why and not string.find(why, "planning") then skip(obs, unit, why) return set_phase(obs, "ready") end
@@ -8479,7 +8479,7 @@ function follow(obs, foes, role)
   end
   if (orders.phase == "pull" or orders.phase == "shoot") and together then
     local spot = stand_spot(obs, orders.anchor, role)
-    if role == "healer" and not party.raid then spot = include("haul").wait_at(obs, orders.phase, leader, spot) end
+    if role == "healer" and not party.raid and not include("lure").dry(here, orders) then spot = include("haul").wait_at(obs, orders.phase, leader, spot) end
     if not near(obs, spot, 3) then go(obs, spot) end
     return
   end

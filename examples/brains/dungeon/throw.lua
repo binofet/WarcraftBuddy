@@ -10,11 +10,22 @@
 -- 2026-12-27 04:49:15: Maldan, a crossbow and a thousand arrows on him, began a pull at
 -- 3512 -3375 with a second pack in view 33 yards off and stood at 3542 seven seconds later, both packs
 -- on him, dead nine seconds after; Vendan, Gardan, Hoxdan and Tibdan carry the same.)
+-- A bear has Faerie Fire (Feral): thirty yards, and costs nothing.
+-- And whatever is to be fought far back is drawn from as far as it reaches: each
+-- yard nearer is one more to go with all of them on our back. (Stratholme,
+-- packs of seven, 2026-12-27: Sevdan, a bear, pulled at 08:24:28 and was nine yards
+-- from the one it was to pull when they came, 60 from the place; dead 6.5 seconds
+-- later. Before that Sevdan 07:12:42 and Hoxdan 07:25:52, fought as far back, dead
+-- 7 and 15 seconds after the first blow; how near they had come is not in the log.)
 local field = include("field")
 local camp = include("camp")
 local M = {}
 
 local function worn(obs)
+  if obs.class == 11 then
+    if camp.aura(obs.guid, "Dire Bear Form") or camp.aura(obs.guid, "Bear Form") then return "Faerie Fire (Feral)", "Faerie Fire" end
+    return
+  end
   for _, item in ipairs(camp.holdings(obs)) do
     if item.worn and item.slot == 17 then
       if item.inventory_type == 25 then return "Throw", "throw" end
@@ -24,8 +35,9 @@ local function worn(obs)
 end
 
 -- On the way to `unit`: true when this tick is the throw's (or the wait for
--- it). `mates`: how near one stands that comes with it anyway.
-function M.at(obs, unit, mates, say)
+-- it). `mates`: how near one stands that comes with it anyway. `back`: it is to
+-- be fought back there.
+function M.at(obs, unit, mates, say, back)
   local name, how = worn(obs)
   local id = name and camp.known(name)
   if not id or type(unit.x) ~= "number" then return false end
@@ -45,11 +57,12 @@ function M.at(obs, unit, mates, say)
     if type(u.x) == "number" and field.gap(u, unit) > mates then others[#others + 1] = u end
   end
   -- Only from where nobody else notices us, and where walking on would change that.
-  if #others == 0 or field.to_spare(obs, others, obs) <= 0 or field.to_spare(obs, others, unit) > 0 then return false end
+  if not back and (#others == 0 or field.to_spare(obs, others, obs) <= 0 or field.to_spare(obs, others, unit) > 0) then return false end
   if obs.moving then wb.stop() return true end
   if camp.press(obs, name, unit.guid) and not t.said then
     t.said = true
-    say(obs, string.format("pulled with a %s: %s, %.0f yards off, in the notice of others", how, unit.name or "?", unit.distance or 0))
+    say(obs, string.format("pulled with a %s: %s, %.0f yards off, %s", how, unit.name or "?", unit.distance or 0,
+                           back and string.format("to be fought %.0f yards back", field.gap(obs, back)) or "in the notice of others"))
   end
   return true
 end
