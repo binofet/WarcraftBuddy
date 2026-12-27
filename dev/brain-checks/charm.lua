@@ -14,7 +14,7 @@ local kind, held, book, cast, petcast, bar, PET = 7, {}, {}, {}, {}, nil, "F1400
 local function fresh(name)
   for k in pairs(inc) do inc[k] = nil end
   held, cast, petcast = {}, {}, {}
-  wb = setmetatable({ name = name, log = none, keep = function() return true end, kept = none,
+  wb = setmetatable({ name = name, log = function(t) if SAY then SAY(t) end end, keep = function() return true end, kept = none,
     spellbook = function() return book end, spell_count = function() return #book end,
     services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
     creature = function() return { type = kind, rank = 1 } end, combo_points = function() return 0 end, cooldown = function() return 0 end,
@@ -188,8 +188,19 @@ s, word, struck = warlock(SUCCUBUS, nil, "none")
 expect(struck and string.find(s, "attack " .. id(2), 1, true), "only that one, and let go: struck", s)
 ONLY = false
 MANA = 300
+local said = {}
+SAY = function(t) said[#said + 1] = t end
 s, word = warlock(SUCCUBUS, nil, id(2), 20)
 expect(word == 0 and string.find(s, "attack " .. id(1), 1, true) and select(2, string.gsub(s, "6358", "")) == 1, "her mana gone: he says 0, and she strikes what we strike", s .. " / " .. tostring(word))
+expect(string.find(table.concat(said, "|"), "Succubus: no Seduction to offer, 300 of 658 mana", 1, true), "and his log says why", table.concat(said, "|"))
+said = {}
+leader(2, 0, 3)
+expect(memory.charm_note and memory.charm_note.offered > 0 and memory.charm_note.few > 0 and memory.charm_note.named == 0, "two on us: the leader counts why nobody is named", memory.charm_note and memory.charm_note.few)
+include("hold").told({ time = 1, tick = 1 }, function(_, t) said[#said + 1] = t end)
+expect(string.find(said[#said] or "", " ticks on offer, one named already in 0, asked in ", 1, true) and not memory.charm_note, "said once at the end of the fight", said[#said])
+leader(4, 0, 3)
+local n = memory.charm_note
+expect(n and n.named == 1 and n.had > 0 and n.offered == n.had + n.asked, "one named early: the ticks after are counted as that", n and n.offered .. " " .. n.had .. " " .. n.asked)
 s, word = warlock(SUCCUBUS, nil, id(2), 20, 6358)
 expect(word == 3 and s == "", "her mana gone while she holds: still 3, and left at it", s .. " / " .. tostring(word))
 -- The healer heals on while the last one is held (Bolvar's scene, reading PR 1649: it pressed nothing).

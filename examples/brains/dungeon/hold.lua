@@ -104,6 +104,30 @@ function M.keep(obs, foes, dry, say)
   return true
 end
 
+-- Why nobody was named in a fight, in ticks of it: a Seduction was on offer; one named already; asked whom;
+-- too few on us; none of them fit. (dg5a-bf-charm1, 27 Dec 2026: 31 minutes, six fights of four
+-- and more, none named, and in two of them she had the mana; no log could say why.)
+function M.note(obs)
+  local n = memory.charm_note
+  if type(n) ~= "table" or n.fight ~= memory.fighting then
+    n = { fight = memory.fighting, offered = 0, asked = 0, few = 0, unfit = 0, named = 0, had = 0 }
+    memory.charm_note = n
+  end
+  return n
+end
+function M.offered(obs)
+  if not M.charmer(obs) then return end
+  local n = M.note(obs)
+  n.offered = n.offered + 1
+  if type(memory.charmed) == "string" then n.had = n.had + 1 end   -- one named already: nobody asks then
+end
+function M.told(obs, say)
+  local n = memory.charm_note
+  memory.charm_note = nil
+  if type(n) ~= "table" or n.fight ~= memory.fighting or n.offered == 0 then return end
+  say(obs, string.format("charm: %d ticks on offer, one named already in %d, asked in %d, too few in %d, none fit in %d, named %d", n.offered, n.had, n.asked, n.few, n.unfit, n.named))
+end
+
 -- `may(unit)`: party.lua's word that this one may be held at all, as for the sleeper.
 -- The one named is kept while it lives and is in view: held, it has no target and is
 -- in no list of foes. Eight seconds without the hold: given up, as a sleeper is.
@@ -113,6 +137,8 @@ function M.charm(obs, foes, may)
     if now then return now.guid end
   end
   if not M.charmer(obs) then return nil end
+  local note = M.note(obs)
+  note.asked = note.asked + 1
   local n, best = 0, nil
   for _, u in ipairs(foes) do
     if u.guid ~= memory.sleeper and not u.dead then
@@ -122,7 +148,10 @@ function M.charm(obs, foes, may)
          (not best or u.power_type == 0 and (u.max_power or 0) > 0 and best.power_type ~= 0) then best = u end
     end
   end
-  if not best or n < (memory.big and 2 or 3) then return nil end
+  local few = n < (memory.big and 2 or 3)
+  if few then note.few = note.few + 1 elseif not best then note.unfit = note.unfit + 1 end
+  if few or not best then return nil end
+  note.named = note.named + 1
   memory.charmed_at = obs.tick
   return best.guid
 end
@@ -178,7 +207,14 @@ end
 -- A raid's healers are not asked: who holds what there is the raid's own.
 function M.word(obs, raid)
   local spell = M.SPELLS[obs.class]
-  if obs.class == 9 then return not raid and include("class").charmer(obs) and 3 or 0 end
+  if obs.class == 9 then
+    local id, _, short = include("class").charmer(obs)
+    if (short ~= nil) ~= (memory.charm_short == true) then   -- said when it turns
+      memory.charm_short = short ~= nil or nil
+      wb.log(short and "Succubus: no Seduction to offer, " .. short or "Succubus: a Seduction to offer again, or none asked of her")
+    end
+    return not raid and id and 3 or 0
+  end
   if not spell or not camp.known(spell) then return 0 end
   if obs.class == 5 then return raid and 0 or 2 end
   return 1

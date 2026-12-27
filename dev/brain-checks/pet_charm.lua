@@ -11,13 +11,13 @@ wb = setmetatable({ spell_count = function() return 1 end, spellbook = function(
   pet = function() return pet end, pet_mode = function() end, pet_spells = function() return spells end,
   pet_autocast = function(id, on) told[#told + 1] = id .. " " .. tostring(on) for _, s in ipairs(spells) do if s.id == id then s.autocast = on end end end },
   { __index = function() return function() end end })
-local tick = 100
+local tick, PARTY = 100, {}
 local function fight(class, n)
   for _ = 1, n do
     tick = tick + 1
     local foe = { guid = "foe", entry = 5, name = "foe", hostile = true, is_player = false, dead = false, health = 900, max_health = 900, distance = 12, x = 12, y = 0, z = 0, bearing = 0, level = 30, target = "me", targeting_me = true }
     include("class").fight({ guid = "me", class = class, tick = tick, time = tick / 4, level = 30, map = 1, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, base_mana = 500,
-      x = 0, y = 0, z = 0, facing = 0, moving = false, in_combat = true, move_remaining = 0, units = { foe }, auras = {}, items = {}, party = {}, presses = {}, free_slots = 5 }, foe)
+      x = 0, y = 0, z = 0, facing = 0, moving = false, in_combat = true, move_remaining = 0, units = { foe }, auras = {}, items = {}, party = PARTY, presses = {}, free_slots = 5 }, foe)
   end
   local s = table.concat(told, ", ") told = {} return s
 end
@@ -36,4 +36,20 @@ expect(got == "", "an imp: left as it is", got)
 pet, spells = "none", bar() wb.pet = function() return nil end
 got = fight(9, 10)
 expect(got == "", "no demon: nothing", got)
+-- In company: neither the kiss nor unseen. Alone again: what we took is given back.
+wb.pet = function() return pet end
+local function full() return { { id = 6358, name = "Seduction", autocast = true }, { id = 11785, name = "Soothing Kiss", autocast = true }, { id = 7870, name = "Lesser Invisibility", autocast = true }, { id = 11780, name = "Lash of Pain", autocast = true } } end
+pet, spells, PARTY = "succubus3", full(), { { name = "Mate", guid = "mate", health = 900, max_health = 900, power = 0, max_power = 0, power_type = 1, distance = 5, in_view = false, online = true, dead = false } }
+got = fight(9, 60)
+expect(got == "6358 false, 11785 false, 7870 false", "in company: three off, once each, her Lash left on", got)
+PARTY = {}
+got = fight(9, 60)
+expect(got == "11785 true, 7870 true", "alone again: two on, Seduction never", got)
+pet, spells = "succubus4", full()
+spells[3].autocast = false
+got = fight(9, 60)
+expect(got == "6358 false", "alone: one that was off is not switched on", got)
+memory.uncharmed, memory.charm_told, pet, spells = "succubus5", "succubus5", "succubus5", full()
+got = fight(9, 60)
+expect(got == "6358 false", "remembered in the older shape: no error, told", got)
 if bad > 0 then error("failed: " .. bad .. " wrong") end
