@@ -286,7 +286,9 @@ wb.approach = function(guid, yards)
                          seen and seen.distance and string.format("%.0f", seen.distance) or "?", memory.branch or "?"))
   end
   if guid ~= memory.leader_guid and aside(guid, seen) then return false end
-  return wb.raw_approach(guid, yards)
+  local ok, why = wb.raw_approach(guid, yards)
+  if not ok and include("no_step").walk(seen, yards, why, wb.raw_move_to) then return true end   -- refused, and yet a whole way there
+  return ok, why
 end
 
 -- Walks to a place. A refusal is reported, at most every ten seconds; the
@@ -1472,7 +1474,7 @@ local function recover(obs)
     for _, m in ipairs(obs.party) do
       if m.in_view and not m.dead then standing, stand = true, stand + 1 end
     end
-    if standing then foes = #field.engaged(obs, field.ours(obs)) fighting = foes > 0 end
+    if standing then foes = #field.engaged(obs, field.ours(obs), true) fighting = foes > 0 end
     if raise.offered(obs) then return end
     if not party.raid then   -- up by ourselves (soulstone.lua)
       local tank = leading and obs.guid or nil
@@ -3368,7 +3370,7 @@ local SAP = true
 -- for each level we stand above it and more for each below (the server's
 -- rule), five at least.
 local function aggro_reach(obs, unit)
-  return math.max(5, math.min(45, 20 - ((obs.level or 0) - (unit.level or obs.level or 0))))
+  return field.notice(unit, obs.level or 0)
 end
 
 -- The spot `yards` behind a unit, by the way it faces.
@@ -5948,7 +5950,7 @@ local function clear(obs, foes, goal)
   local stop = goal or here.stops[memory.stop]
   -- Only what would notice us walking by. Outside, where the dead come back
   -- and we outlevel most of it, that is a little less.
-  local pack, others = field.pack(obs, goal and 23 or 30, skipped(obs))
+  local pack, others = field.pack(obs, goal and 23 or 30, skipped(obs), true)
   if pack and stop and include("lure").below(stop, pack[1], obs) then pack = nil end   -- those the tank swims to
   -- One standing where we killed in two fights before: the place fills again
   -- (Blackrock Depths, 22:50-22:55: Anvilrage Reservists stood again and again
@@ -6040,7 +6042,7 @@ local function clear(obs, foes, goal)
   if pack then
     if obs.moving then wb.stop() return end
     local plan, anchor = field.plan(obs, pack, others)
-    local patrol = field.patrol_near(pack, others, anchor)
+    local patrol = field.patrol_near(pack, others, anchor, obs.level)
     -- One that walks a beat standing among others that do not: a patrol
     -- passing through a pack makes one pack of two, and is waited out the
     -- same forty seconds at most, then pulled as it stands. (The Alliance
@@ -6733,6 +6735,8 @@ function shopping(obs)
     end
   end
   tame_plan_step(obs)
+  local on = include("stop_way").step(obs, say)   -- a stop over ground far above us is left out
+  if on ~= nil then memory.shop = on end
   if memory.shop then return memory.shop end
   -- Shopping given up there is not given up here: once on another map or
   -- 500 yards off, asked again (dga 2026-12-24 09:15: given up by
@@ -8837,7 +8841,7 @@ function decide(obs)
       return
     end
   end
-  local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs))))))
+  local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs), true)))))
   if leading and party.escort then hear_frames(obs) end
   if #foes > 0 and here and obs.map == here.map then include("bystander").calm(obs, foes) end   -- those who sit quiet beside it
   if not party.raid and here and obs.map == here.map and
@@ -9217,7 +9221,7 @@ function decide(obs)
     return
   end
   if party and party.single and include("chance").step(obs, party, { leading = leading, here = here, tell_all = tell_all,
-      foes = function(o) return field.engaged(o, field.ours(o)) end, fight = combat.fight }) then return end
+      foes = function(o) return field.engaged(o, field.ours(o), true) end, fight = combat.fight }) then return end
   -- A summons for one of ours far off (summon.lua): the portal opened,
   -- clicked, or taken; nothing of it in a fight.
   if party and here and not memory.resting_order and include("summon").step(obs, party, me, say) then

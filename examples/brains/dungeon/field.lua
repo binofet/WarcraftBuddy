@@ -248,6 +248,15 @@ end
 -- over" and "fight 60 over" with him alive at 95% and 49% of the tank's
 -- health, "waiting: degmir out of mana" beside him, and the five dead in
 -- eight seconds; the tank's last words "foes: none".)
+-- One that calls or wakes another by a spell without a cast looks at nobody
+-- too, neither casting nor spinning. (Archaedas, Uldaman, 2026-12-26
+-- 19:19:22 to 19:21:33, his target read from the film: at each waking, every
+-- ten seconds, nobody for 2.1 to 2.2 s. Out of the list so long, "fight over"
+-- with him alone, and with others by the leader went to a Vault Warder and
+-- was sent back, five times in the last fifty seconds. He had 858 of 22,860
+-- left when all but one of us were dead.) With `yet` such a one counts as
+-- well, unless it is stunned, confused or fleeing: those we leave be. The raid does not ask for it.
+local HELPLESS = { 0x40000, 0x400000, 0x800000 }
 local NOBODY = { ["0000000000000000"] = true, ["0"] = true, [""] = true }
 -- A creature turned on one of ours that cannot come to them, nor they to it:
 -- the server has us out of combat, nobody loses health and nor does it. That
@@ -328,7 +337,7 @@ local function set_aside(obs)
   return v.foes
 end
 
-function M.engaged(obs, ours)
+function M.engaged(obs, ours, yet)
   local list = {}
   local aside = set_aside(obs)
   local was = memory.was_on
@@ -346,6 +355,10 @@ function M.engaged(obs, ours)
           local busy = (unit.casting_spell or 0) > 0
           for _, a in ipairs(auras_of(unit)) do
             if type(a) == "table" and type(a.spell) == "number" and spin_of(a.spell) then busy = true end
+          end
+          if yet and not busy then
+            busy = true
+            for _, bit in ipairs(HELPLESS) do if flag(unit.unit_flags, bit) then busy = false end end
           end
           if busy then list[#list + 1] = unit end
         end
@@ -518,13 +531,28 @@ function M.way(unit)
   return seen and seen.len or nil
 end
 
--- The nearest enemy worth pulling and those that would come with it. `skip`
+-- How far a creature notices one of level `low`: 20 yards at its own level, one
+-- more or less a level, 5 at the least and 45 at the most; some from farther
+-- (notice_far.lua, the game's data). (Ouldan's five, the Underbog, 2026-12-26
+-- 18:57:21 to 18:58:39, all bosses but the last down and nobody dead till then:
+-- an Underbog Lord fought thirty yards from where another walks his round. They
+-- notice from 35. Both at once, all five dead.)
+local FAR
+local function sees_from(u)
+  FAR = FAR or include("notice_far")
+  return FAR[u.entry or 0] or 20
+end
+local function notice(u, low) return math.max(5, math.min(45, sees_from(u) + (u.level or low) - low)) end
+M.notice = notice
+
+-- The nearest enemy worth pulling and those that would come with it; with
+-- `far` one that notices from farther than most, from so much farther. `skip`
 -- answers whether a unit is out of the question for now.
-function M.pack(obs, reach, skip)
+function M.pack(obs, reach, skip, far)
   local lead
   local ours = M.ours(obs)
   for _, unit in ipairs(obs.units) do
-    if living(unit) and unit.hostile and unit.distance <= reach and math.abs(unit.z - obs.z) < 12 and
+    if living(unit) and unit.hostile and unit.distance <= reach + (far and sees_from(unit) or 20) - 20 and math.abs(unit.z - obs.z) < 12 and
        not skip(unit) and (not lead or unit.distance < lead.distance) and not M.walled(obs, unit, ours) then
       lead = unit
     end
@@ -570,11 +598,12 @@ function M.crowd(obs, yards)
 end
 
 -- A patrol that is about to walk into the fight: on the move, not of this
--- pack, and near it or near where we mean to fight.
-function M.patrol_near(pack, others, anchor)
+-- pack, and near it or where we mean to fight; with our
+-- `level`, near enough to notice us there.
+function M.patrol_near(pack, others, anchor, level)
   for _, unit in ipairs(others) do
     if (unit.moving or M.patrols(unit)) and M.patrols(unit) and
-       (M.gap(unit, pack[1]) < 24 or M.gap(unit, anchor) < 24) then
+       (M.gap(unit, pack[1]) < 24 or M.gap(unit, anchor) < math.max(24, level and notice(unit, level) or 0)) then
       return unit
     end
   end
@@ -712,10 +741,6 @@ function M.shooter(obs, foes, ours)
   end
 end
 
--- How far a creature notices one of level `low`: 20 yards at its own level, one
--- more or less a level.
-local function notice(u, low) return math.max(5, math.min(45, 20 + (u.level or low) - low)) end
-M.notice = notice
 -- How many yards `at` lies outside the notice of the nearest of `others`, by
 -- the lowest of us, who stands there too.
 -- Nor beside those who sit quiet (bystander.lua).

@@ -176,7 +176,7 @@ BORN = {'horde': 'Born-Horde', 'alliance': 'Born-Alliance'}
 
 
 def side_of(grp):
-    return 'horde' if grp.endswith('h') else 'alliance'
+    return 'horde' if grp.endswith(('h', '-horde')) else 'alliance'
 
 
 def finished(r, row, hand):
@@ -198,7 +198,8 @@ def mastery(runs, inst, hand):
     Per dungeon: when it was first mastered and by whom, the shortest clean full clear, how many there were, and,
     until then, the most needed bosses any run killed. `hand` is the hand-kept file: levels where the row has none,
     a note, the "on film" mark, and rows for dungeons not yet tried. Only the dungeon parties' runs count,
-    and those of a raid's members who went as five."""
+    those of a raid's members who went as five, and those of the newcomers, who make up their own fives (from 26 December 2026
+    on they are the ones who learn the dungeons): there the leader is named."""
     by_name = {v['name']: v for v in inst.values()}
     rows, left = {}, {}
     def row(name):
@@ -206,7 +207,8 @@ def mastery(runs, inst, hand):
         return rows.setdefault(name, {'dungeon': name, 'levels': '%d-%d' % tuple(i['levels']) if i.get('levels') else None, 'needed': len(i.get('bosses') or []) or None,
                                       'status': 'not tried', 'mastered_at': None, 'by': None, 'best_s': None, 'best_at': None, 'best_by': None, 'clean': 0, 'runs': 0, 'most': 0, 'note': None, 'film': False})
     for r in runs:
-        if not r.get('instance') or not (dungeon_group(r['grp']) or r['grp'] == 'raid' and str(r.get('size')) == '5') or not (r['fights'] or r.get('end')): continue
+        new = r['grp'].split('-')[0] == 'born'
+        if not r.get('instance') or not (dungeon_group(r['grp']) or new or r['grp'] == 'raid' and str(r.get('size')) == '5') or not (r['fights'] or r.get('end')): continue
         d = row(r['instance']); d['runs'] += 1; d['status'] = 'in progress' if d['status'] == 'not tried' else d['status']
         need = (by_name.get(r['instance']) or {}).get('bosses') or []
         killed = felled(r, hand)
@@ -219,7 +221,7 @@ def mastery(runs, inst, hand):
         if missing or but:
             if len(missing) * 2 < len(need): left.setdefault(r['instance'], {}).setdefault(side, []).append((len(missing), ', '.join(missing + [but]) if but else ' and '.join(filter(None, [', '.join(missing[:-1]), missing[-1]]))))
             continue
-        secs = st.get('seconds') or r['end'] - r['start']; who = 'Five of the raid' if r['grp'] == 'raid' else GROUPS[r['grp']][0]
+        secs = st.get('seconds') or r['end'] - r['start']; who = 'Five of the raid' if r['grp'] == 'raid' else "Newcomers, %s's five" % (r.get('leader') or '?') if new else GROUPS[r['grp']][0]
         d['clean'] += 1; d['status'] = 'mastered'
         if d['mastered_at'] is None or r['end'] < d['mastered_at']: d['mastered_at'], d['by'] = r['end'], who
         if not r.get('by_hand') and (d['best_s'] is None or secs < d['best_s']): d['best_s'], d['best_at'], d['best_by'] = secs, r['end'], who

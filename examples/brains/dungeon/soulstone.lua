@@ -24,8 +24,7 @@ local GIVE_UP = 240  -- ticks, party.lua's own minute
 -- How near one of that level sees us: Creature::GetAggroRange, 20 yards at our
 -- own level, one more for each level it is above us, never under 5.
 local function sees(obs, u)
-  local far = 20 + (tonumber(u.level) or obs.level or 0) - (obs.level or 0)
-  return math.max(5, math.min(45, far))
+  return field.notice(u, obs.level or 0)
 end
 
 local function watcher(obs)

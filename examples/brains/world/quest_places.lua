@@ -43,6 +43,9 @@ local function open_to(obs, q, log, f, groups, any)
   if f.crumb and (log[f.crumb] or q.finished and q.finished[f.crumb]) then return false end
   local dropped = q.dropped and q.dropped[id]
   if dropped and obs.level < dropped + 3 then return false end                          -- as quest.lua's acceptable()
+  -- What we put back ourselves within the hour we do not take, and it is not "not to be had" (Tangor, 26 Dec: Solomon's
+  -- Law dropped 18:44, gone back for 19:00, not taken, and struck off for the level; 15 of 16 sent there in vain so).
+  if quest.put_back(obs, id) then return false end
   local n = store().not_had[id]
   return not (type(n) == "table" and (n.times > 1 or obs.level <= n.level))
 end
@@ -83,7 +86,9 @@ local function givers(obs)
   local q, ids, s = memory.quest or {}, {}, store()
   for _, held in ipairs(obs.quests) do ids[#ids + 1] = held.id end
   table.sort(ids)
-  local key = table.concat({ side, obs.map, obs.level, count(q.finished), count(q.dropped), s.struck or 0, table.concat(ids, ",") }, " ")
+  local back = 0
+  for id in pairs(type(q.put_back) == "table" and q.put_back or {}) do if quest.put_back(obs, id) then back = back + 1 end end
+  local key = table.concat({ back, side, obs.map, obs.level, count(q.finished), count(q.dropped), s.struck or 0, table.concat(ids, ",") }, " ")
   if known_key ~= key then known, known_key = read(obs, side, obs.map), key end
   return known
 end
