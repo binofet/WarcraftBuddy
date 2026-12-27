@@ -67,6 +67,19 @@ n = play(9672, 5, true)
 expect(n == 5 and #said == 0, "stopped: every time again", n)
 n = play(9672, 5, false, "miss")
 expect(n == 5 and #said == 0, "ours missed: nothing learned", n)
+n = play(9672, 5, false, "immune")
+expect(n == 1 and kept and kept.unstoppable and kept.unstoppable["9672"], "it is immune, and wears nothing that makes it so: once, and kept", n)
+-- Inside an immunity that outlasts the cast: none; one that ends before the cast does: pressed.
+FACTS[9438] = fact("Arcane Bubble", { 6, 6, 6 }, { 39, 25, 39 })
+AURAS[G] = { { spell = 9438, remaining = 8 } }
+n = play(9672, 2, true)
+expect(n == 0 and #said == 0, "inside Arcane Bubble: no Counterspell", n)
+AURAS[G] = { { spell = 9438, remaining = 1 } }
+n = play(9672, 2, true)
+expect(n == 2, "the bubble gone before the cast is done: pressed", n)
+n = play(9672, 2, false, "immune")
+expect(not (kept and kept.unstoppable), "immune by what it wears: nothing learned", said[1])
+AURAS[G] = nil
 FACTS[40062].prevention = 0
 n = play(40062, 3, false)
 expect(n == 0, "the client says it cannot be stopped: none", n)
