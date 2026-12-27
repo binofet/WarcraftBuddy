@@ -18,6 +18,10 @@ local DOOR = 0
 local CLICK = 4    -- the server refuses a click from beyond 5 yards (party.lua, doors)
 local AGAIN = 8    -- ticks before the same door is tried again: it takes a moment to be seen open
 local now, row     -- this tick's look about, and the instance's row
+local leads        -- we lead: one hand on a lever, not five
+
+-- As far as two ticks carry us: this one, and the one in which the stop is told.
+local function stride(obs) return (type(obs.run_speed) == "number" and obs.run_speed or 7) / 2 end
 
 local function side(ax, ay, bx, by, px, py) return (bx - ax) * (py - ay) - (by - ay) * (px - ax) end
 
@@ -66,15 +70,42 @@ function M.between(place)
   return nil
 end
 
--- May a hand of ours open it? Not one that a death opens, that a stop's own
--- thing opens, or that is a prisoner's cell; else what its lock says.
-function M.by_hand(o)
+-- Is it nobody's in particular? Not one that a death opens, that a stop's own
+-- thing opens, or that is a prisoner's cell.
+local function common(o)
   if row then
     if row.cells and row.cells[o.entry] then return false end
     if row.opened_by and (row.opened_by[o.entry] or row.opened_by[o.name or ""]) then return false end
     for _, s in ipairs(row.stops or {}) do if (s.with or s.click) and s.opens == o.entry then return false end end
   end
-  return (camp.may_use(now, o)) == true
+  return true
+end
+
+-- May a hand of ours open it? One that is nobody's, and by what its lock says.
+function M.by_hand(o)
+  return common(o) and (camp.may_use(now, o)) == true
+end
+
+-- The lever that stands by such a door on our side of it: the nearest to the
+-- door within the reach doors() looks in (party.lua, 25 yards). (Degdan's five,
+-- Shadowfang Keep, 2026-12-27 14:12:02 to 14:18: the run over, the Courtyard Door
+-- shut before them, its lever six yards off, and nobody pulled it.)
+local BUTTON = 1
+function M.lever(door)
+  if not common(door) then return nil end
+  local best, off
+  local cells = {}   -- a cell's own lever opens the cell
+  for _, lever in pairs(row and row.cells or {}) do cells[lever] = true end
+  for _, o in ipairs(now.objects or {}) do
+    if o.type == BUTTON and o.ready and not cells[o.entry] and type(o.x) == "number" then
+      local d = math.sqrt((o.x - door.x) ^ 2 + (o.y - door.y) ^ 2)
+      if d < 25 and (not off or d < off) and (camp.may_use(now, o)) == true then
+        local shut_off, planning = M.between(o)
+        if not shut_off and not planning then best, off = o, d end
+      end
+    end
+  end
+  return best
 end
 
 -- The stop before stop `i` whose own thing opens a door that stands shut in our
@@ -112,8 +143,18 @@ end
 function M.before(place, creature, approach)
   if not now or now.dead or now.ghost then return nil end
   if type(place) == "table" and type(place.x) == "number" then memory.walk_to = { x = place.x, y = place.y, z = place.z } end
-  local d = M.between(place)
-  if not d then return nil end
+  local d, planning = M.between(place)
+  if not d then
+    -- The way not known yet and a shut leaf so near that we would be through it
+    -- before the look below sees us move: not begun until it is known. (The same
+    -- five, 12:57:31 to 13:04:43: each of them through the Courtyard Door like that.)
+    if planning then
+      for _, l in ipairs(shut()) do
+        if leaf_off(l.leaf) <= stride(now) and math.abs((now.z or 0) - l.leaf[8]) < 5 then return false, "planning: beside a shut door, " .. (l.o.name or tostring(l.o.entry)) end
+      end
+    end
+    return nil
+  end
   local o, name = d.o, d.o.name or tostring(d.o.entry)
   local tried = memory.door_tried
   if type(tried) ~= "table" or tried.guid ~= o.guid or type(tried.at) ~= "number" or type(tried.n) ~= "number" or now.tick < tried.at then tried = nil end
@@ -121,6 +162,20 @@ function M.before(place, creature, approach)
   local hand = M.by_hand(o) and not (tried and tried.n >= 3 and now.tick - tried.at >= AGAIN)
   if not hand then
     once("wall", o, string.format("%s stands shut across our way to %.0f %.0f: no way there while it does", name, place.x, place.y))
+    local lever = leads and not now.in_combat and M.lever(o)
+    if lever then
+      local t = memory.door_tried
+      if type(t) ~= "table" or t.guid ~= lever.guid or type(t.at) ~= "number" or type(t.n) ~= "number" or now.tick < t.at then t = nil end
+      if not t or t.n < 3 or now.tick - t.at < AGAIN then
+        if (lever.distance or 0) > CLICK then return approach(lever.guid, 3) end
+        if now.moving then wb.stop() return true end
+        if t and now.tick - t.at < AGAIN then return true end
+        memory.door_tried = { guid = lever.guid, at = now.tick, n = (t and t.n or 0) + 1 }
+        say(string.format("pulling the %s by %s, shut across our way", lever.name or "lever", name))
+        wb.use_object(lever.guid)
+        return true
+      end
+    end
     if creature or (o.distance or 0) <= 6 or leaf_off(d.leaf) <= 6 then return false, "no path: a shut door, " .. name end
     return approach(o.guid, 3)   -- up to it: what opens it is looked for there (party.lua, doors)
   end
@@ -136,16 +191,15 @@ end
 -- Every tick, before anything else is decided. Stops one about to run into a
 -- shut leaf: a way asked for before the door was in view, or before it shut.
 -- True when it did.
-function M.look(obs, here)
-  now, row = obs, here
+function M.look(obs, here, leading)
+  now, row, leads = obs, here, leading
   now.ways = {}
   local tried = memory.door_tried
   if type(tried) == "table" then
     for _, o in ipairs(obs.objects or {}) do if o.guid == tried.guid and not o.ready then memory.door_tried = nil end end   -- it opened: counted afresh
   end
   if not (here and obs.map == here.map) or obs.dead or obs.ghost or not obs.moving or type(obs.facing) ~= "number" or #shut() == 0 then return end
-  -- As far as two ticks carry us: this one, and the one in which the stop is told.
-  local far = (type(obs.run_speed) == "number" and obs.run_speed or 7) / 2
+  local far = stride(obs)
   local qx, qy = obs.x + far * math.cos(obs.facing), obs.y + far * math.sin(obs.facing)
   for _, d in ipairs(shut()) do
     if through(d.leaf, obs.x, obs.y, obs.z, qx, qy, obs.z) then

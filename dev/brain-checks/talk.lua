@@ -32,7 +32,7 @@ wb = setmetatable({
   gossip_select = function(g, i) chosen[#chosen + 1] = i dialog = { npc = g, closed = true, options = {} } return true end,
 }, { __index = function() return none end })
 
-local function scene(with_npc, open_after)
+local function scene(with_npc, open_after, deaf, ticks)
   said, kept, hello, chosen, dialog = {}, nil, 0, {}, nil
   for k in pairs(inc) do inc[k] = nil end
   memory = {}
@@ -43,7 +43,7 @@ local function scene(with_npc, open_after)
   memory.stop, memory.since = 2, 1000
   local stop = include("instances").instances.sfk.stops[2]
   local start
-  for tick = 1, 120 do
+  for tick = 1, ticks or 120 do
     local t = tick + 4000
     local o = { tick = t, time = t / 4, guid = "0000000000000342", map = 33, x = stop.x + 1, y = stop.y, z = stop.z, facing = 0,
                 health = 900, max_health = 900, power = 0, max_power = 1000, power_type = 1, level = 26, class = 1,
@@ -53,7 +53,7 @@ local function scene(with_npc, open_after)
       o.units[#o.units + 1] = { guid = ADAMANT, entry = 3849, name = "Deathstalker Adamant", hostile = false, dead = false, is_player = false,
                                 health = 500, max_health = 500, x = stop.x, y = stop.y, z = stop.z, distance = 1, unit_flags = 0 }
     end
-    start = start or (#chosen > 0 and tick)
+    start = start or (#chosen > (deaf or 0) and tick)
     o.objects[1] = { guid = "F110000000004F2F", entry = 18895, name = "Courtyard Door", type = 0, x = -242.6, y = 2159.1, z = 90.6, distance = 46,
                      ready = not (start and tick - start >= open_after) }
     local names, classes = { "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }, { 5, 8, 3, 4 }
@@ -83,6 +83,14 @@ done = scene(false, 20)
 local why
 for _, t in ipairs(said) do if string.find(t, "cannot do free Deathstalker Adamant: nobody there", 1, true) then why = t end end
 expect(done and why and #chosen == 0, "nobody there: said, nothing chosen, and on without", tostring(done) .. " | " .. table.concat(said, " | "))
+
+-- The word did not reach him and he sits where he sat: asked once more, not for ever.
+-- (Degdan's five, 2026-12-27 12:55:00 to 12:56:31: Ashcrombe never left his cell.)
+done = scene(true, 20, 1, 400)
+expect(done and #chosen == 2 and table.concat(said, "|"):find("has not stirred: asked once more", 1, true) and table.concat(said, "|"):find("done: free", 1, true),
+       "no answer in thirty seconds and he has not stirred: asked once more, and he opens", tostring(done) .. " chosen " .. #chosen)
+done = scene(true, 20, 9, 700)
+expect(done and #chosen == 2 and table.concat(said, "|"):find("giving up free", 1, true), "deaf for good: asked twice, then on without", tostring(done) .. " chosen " .. #chosen)
 
 -- He sits in a cell: its own lever first, then the word. (Degdan's five, Shadowfang
 -- Keep, 2026-12-27 09:19:29: another's cell taken for a door on the way, and
