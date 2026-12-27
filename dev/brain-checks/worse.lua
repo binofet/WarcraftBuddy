@@ -104,6 +104,8 @@ at = fight(known(), function(i) return i < 8 and { boss() } or { boss(), unit(AD
 expect(at == 10, "pressed with its first blow, not when it is only in sight", at)
 at = fight(known(), function(i) return i < 3 and { boss() } or { boss(), unit(ADD, WARDER, "Vault Warder") }, i >= 4 and { [ADD] = 90 } or {}, i == 7 end, 12)
 expect(at == 7, "it has struck already: pressed when the healer is dry", at)
+at = fight(known(), function(i) return (i < 3 or i > 5) and { boss() } or { boss(), unit(ADD, WARDER, "Vault Warder") }, i == 4 and { [ADD] = 90 } or {}, i == 8 end, 12)
+expect(at == 8, "it came, struck and fell before the healer was dry: pressed", at)
 at = fight(known(), function(i) return { boss(), i > 4 and unit(OTHER, SMALL, "Custodian") or nil }, i > 4 and { [OTHER] = 50 } or {}, i == 3 end, 12)
 expect(at == nil, "another kind is not it", at)
 at = fight({ worse = 7 }, function(i) return { boss() }, {}, i == 3 end, 6)
