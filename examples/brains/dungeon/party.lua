@@ -8512,8 +8512,14 @@ end
 end
 
 -- The healer's potions from our artisans: ten healing potions wanted, and
--- twenty mana potions at a meeting place given by hand (else mana potions are
--- for every caster at the stops of the shopping round: stock.lua), 3000 copper kept for repairs, a quarter of the purse at
+-- twenty mana potions at a meeting place given by hand. Without one, nine mana
+-- potions of the two best ranks, ordered during the run already, so that they lie
+-- in the mail at the next town: 45 such orders of the five parties took 68 to 550
+-- minutes, half of them over two hours (logs to 2026-12-27), and one placed at the
+-- stop before a run came too late for it. (Oulmir: five Greater Mana ordered
+-- 21:54:59, posted 22:21:40, the Mana-Tombs begun 22:21:36; none left from 23:06 on,
+-- dry in all three tries at Nexus-Prince Shaffar.) Every other caster orders at the
+-- stops of the shopping round (stock.lua). 3000 copper kept for repairs, a quarter of the purse at
 -- most (Degmir's 1 g 23 s: the default fifth does not buy Arlen's stack).
 -- Out of a fight and of the water only; the order is a word every ten
 -- seconds at most. At a meeting place given by hand ("meet <map> x y z") we
@@ -8534,6 +8540,10 @@ local function buy(obs)
   if type(memory.want_at) ~= "number" or obs.tick - memory.want_at >= 40 or obs.tick < memory.want_at then
     memory.want_at = obs.tick
     local ok, err = pcall(supply.want, obs, { mana = meet and 20 or nil, heal = 10, keep = 3000, share = 0.25, meet = meet })
+    if ok and not meet then
+      -- mana: the most one healer drank in a run (stock.lua)
+      ok, err = pcall(supply.want, obs, { mana = 9, keep = 3000, share = 0.25, full = true, fit = 2 })
+    end
     if not ok and not memory.want_err then memory.want_err = true say(obs, "supply: want failed: " .. tostring(err)) end
   end
   if meet and supply.waiting and supply.waiting(obs) then
