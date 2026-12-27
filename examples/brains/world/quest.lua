@@ -823,6 +823,10 @@ end
 
 function M.fair(obs, unit)
   if unit.dead or unit.is_player or unit.npc_flags ~= 0 then return false end
+  -- A player's pet or guardian (unit flag 0x8, player controlled) is no wild creature: to take one on is to begin it with
+  -- its owner. By the bruisers of Gadgetzan that was death to both, eight times in a quarter of an hour (26 Dec, 23:13);
+  -- one of our own side was chosen and dropped again some 71,000 times in the logs at hand. On us it is fought as ever.
+  if math.floor(unit.unit_flags / 8) % 2 == 1 or string.sub(tostring(unit.guid), 1, 4) == "f140" then return false end
   -- Not our own townspeople: without an errand of theirs they looked like any
   -- lone creature. Elnsyn (20) took on Hargin Mundar in Menethil, and each such
   -- one held it up to half a minute, by the givers it had come for (25 Dec).
