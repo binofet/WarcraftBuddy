@@ -1455,6 +1455,8 @@ local function wakes_more(x, y)
   end
   return false
 end
+-- Whose spells go as well at arm's length: mage and druid (a hunter's shots do not).
+local AT_HAND = { [8] = true, [11] = true }
 -- The turns tried, in degrees, when straight away leads to others.
 local TURNS = { 0, 45, -45, 90, -90 }
 
@@ -1464,9 +1466,14 @@ local TURNS = { 0, 45, -45, 90, -90 }
 -- of the ways clear, no step at all. (Oultok in the Ramparts, 25 Dec
 -- 14:10:05: off a frozen Darkcaster to within 23 yards of two packs; both
 -- came, and the tank died.)
+-- Nor to where we no longer see the target; and, a mage or druid with others of ours in the party, not at
+-- all from a creature that has mana: it casts at whom it likes from where it stands. (Oultok at Shaffar and his Beacon, the
+-- Mana-Tombs, 27 Dec 2026, 04:52:26: sixteen yards off behind a corner, "blocked by Ethereal_Wing.wmo",
+-- and back again: the first Frostbolt twelve seconds after the Frost Nova. Bolvar's find.)
 -- `flee`: for a getaway, where standing is worse: with no way clear, straight away.
 function c.back_off(yards, flee)
   if not enemy or (memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 12) then return false end
+  if not flee and AT_HAND[obs.class] and not enemy.is_player and enemy.power_type == 0 and (enemy.max_power or 0) > 0 and #(obs.party or {}) > 0 then return false end
   local dx, dy = obs.x - enemy.x, obs.y - enemy.y
   local d = math.sqrt(dx * dx + dy * dy)
   if d < 0.1 then return false end
@@ -1474,7 +1481,8 @@ function c.back_off(yards, flee)
   for _, turn in ipairs(TURNS) do
     local cos, sin = math.cos(math.rad(turn)), math.sin(math.rad(turn))
     local x, y = obs.x + (dx * cos - dy * sin) * yards, obs.y + (dx * sin + dy * cos) * yards
-    if not wakes_more(x, y) then
+    if not wakes_more(x, y) and (flee or not wb.sight or type(enemy.z) ~= "number" or
+                                 wb.sight(x, y, obs.z, enemy.x, enemy.y, enemy.z) ~= false) then
       memory.backed = obs.tick
       wb.move_to(x, y, obs.z)
       return true
