@@ -37,13 +37,32 @@ local function over(obs, m, d, why, failed)
   d.keep(obs, m)
 end
 
+-- What keeps one that is switched on (far_lessons.lua) from setting out: each reason said once, and again after a load.
+-- Zulgor's first trip stood half an hour with no line to tell why (26 Dec, 23:31).
+local told = {}
+local function held(why)
+  if memory.far_lessons and not told[why] then
+    told[why] = true
+    wb.log("lessons away: not yet: " .. why)
+  end
+  return false
+end
+
 local function begin(obs, m, d)
   local place = HORDE[obs.race] and M.PLACES[obs.class]
-  if not place or place.map == obs.map or not m.looked or not d.gated() then return false end
-  if obs.tick % 20 ~= 0 or not d.due(obs, m) or d.near(obs, m) then return false end
+  if not d.gated() or obs.tick % 20 ~= 0 then return false end
+  if not place then return held("no place known for our class") end
+  if place.map == obs.map then return held("on the trainer's own map") end
+  if not m.looked then return held("the trainers of this map not looked up yet") end
+  local due, why = d.due(obs, m)
+  if not due then return held(why or "not due") end
+  local by = d.near(obs, m)
+  if by then return held(string.format("a trainer on this map, %s", wb.creature_name(by.entry) or by.entry or "?")) end
   local life, quest, mount = memory.life or {}, memory.quest or {}, memory.mount or {}
-  if life.ride or life.landed or life.leave or life.leaving or life.retreat or quest.trip or mount.trip or aboard() or
-     obs.health < 0.8 * math.max(obs.max_health or 1, 1) then return false end          -- as mount.lua sets out
+  for _, k in ipairs({ "ride", "landed", "leave", "leaving", "retreat" }) do if life[k] then return held("life." .. k) end end      -- as mount.lua sets out
+  if quest.trip or mount.trip then return held(quest.trip and "quest.trip" or "mount.trip") end
+  if aboard() then return held("aboard") end
+  if obs.health < 0.8 * math.max(obs.max_health or 1, 1) then return held("health under four fifths") end
   if not d.gate(obs) then return false end                 -- last of all: its yes opens the rides (far_lessons.lua)
   local way = route(obs, place)
   if not way then
@@ -76,7 +95,7 @@ end
 
 function M.step(obs, m, d, start)
   local f = m.far
-  if type(f) ~= "table" then return start and begin(obs, m, d) end
+  if type(f) ~= "table" then return start and begin(obs, m, d) or not start and d.gated() and held("room to be made in the bags first") end
   if (memory.life or {}).ride or aboard() then return false end               -- under way: life.lua
   if not f.there then
     if obs.map ~= f.from then return false end

@@ -1331,14 +1331,15 @@ M.trip_gate = nil                -- resident.lua may set function(obs) -> false 
 -- we already stand beside (60 yd) is used.
 M.closed = nil
 -- Free for a long walk of our own: alive, well, in no party, battleground or
--- rally. For the training trip, and trades.lua's way to a first lesson.
+-- rally. For the training trip, and trades.lua's way to a first lesson. Second, what keeps us (lessons_away.lua says it).
 function trades.free(obs)
-  if obs.dead or obs.ghost or BATTLEGROUND[obs.map] or #(obs.party or {}) > 0 then return false end
-  for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end   -- resurrection sickness
+  if obs.dead or obs.ghost or BATTLEGROUND[obs.map] then return false, "dead or in a battleground" end
+  if #(obs.party or {}) > 0 then return false, "in a group" end
+  for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false, "resurrection sickness" end end
   -- A rally call open for us: its "coming" must arrive (Tirion).
   local r = memory.rally
-  if type(r) == "table" and (r.call or r.answer or r.offer or r.defending or r.run) then return false end
-  if M.trip_gate and not M.trip_gate(obs) then return false end
+  if type(r) == "table" and (r.call or r.answer or r.offer or r.defending or r.run) then return false, "a rally call" end
+  if M.trip_gate and not M.trip_gate(obs) then return false, "on watch, or in a battleground's queue" end
   if type(memory.errands) == "table" and memory.errands.far then return false end          -- on one already, over the sea
   return true
 end
@@ -1362,10 +1363,10 @@ local function trip_due(obs, m)
   -- A mount's lesson comes after all others: short of it, the ordinary trip.
   if role and ROLE[obs.class][role] >= 1e6 and obs.money < need then role = nil end
   if role then
-    if obs.money < need then return false end
+    if obs.money < need then return false, string.format("%s wants %d copper", role, need) end
   else
-    if not (m.trained and obs.level >= m.trained + 4 or not m.trained and obs.level >= 10) then return false end
-    if obs.money < obs.level * obs.level * 10 then return false end
+    if not (m.trained and obs.level >= m.trained + 4 or not m.trained and obs.level >= 10) then return false, "no lesson due" end
+    if obs.money < obs.level * obs.level * 10 then return false, "too little money for the lessons" end
   end
   -- One trip per two levels, and one of its own for a role lesson: a trip for other lessons says nothing of it.
   -- Six who could pay for Plate Mail or Mail waited so, Calmir (50) with 11 gold (the residents, 26 Dec).
@@ -1373,14 +1374,14 @@ local function trip_due(obs, m)
     local had, now, new = type(m.trip_for) == "table" and m.trip_for or {}, {}, false
     lacking(obs, m, now)
     for name in pairs(now) do new = new or not had[name] end
-    if not new then return false end
+    if not new then return false, "a trip had at level " .. m.trip_level end
   end
-  if m.trip_failed and obs.tick >= m.trip_failed and obs.tick - m.trip_failed < TRIP_AGAIN then return false end
+  if m.trip_failed and obs.tick >= m.trip_failed and obs.tick - m.trip_failed < TRIP_AGAIN then return false, "a trip failed within the hour" end
   local quick = 0
   for _, at in ipairs(type(m.trip_quick) == "table" and m.trip_quick or {}) do
     if type(at) == "number" and obs.tick >= at and obs.tick - at < TRIP_AGAIN then quick = quick + 1 end
   end
-  if quick >= TRIP_QUICKS then return false end
+  if quick >= TRIP_QUICKS then return false, "three trips given up within the hour" end
   return trades.free(obs)
 end
 M.trip_due = trip_due                -- for dev/brain-checks/riding.lua
