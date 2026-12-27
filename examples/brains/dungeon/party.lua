@@ -9790,7 +9790,8 @@ function decide(obs)
       foes = function(o) return field.engaged(o, field.ours(o), true) end, fight = combat.fight }) then return end
   -- A summons for one of ours far off (summon.lua): the portal opened,
   -- clicked, or taken; nothing of it in a fight.
-  if party and here and not memory.resting_order and include("summon").step(obs, party, me, say) then
+  if party and here and not memory.resting_order and (include("summon").step(obs, party, me, say) or
+     obs.map == here.map and not leading and include("summon").cut_off(obs, party, me, say)) then
     memory.waited = obs.tick
     hello(obs)
     return
