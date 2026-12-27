@@ -3274,7 +3274,22 @@ local function tally(obs)
   memory.run.down = memory.run.down or {}
   -- When each fell, and when it stands again: the trash here comes back.
   memory.fell = memory.fell or {}
-  for _, u in ipairs(obs.units) do
+  -- What is in sight is the twenty-four nearest. In a crowd a dead boss is not among them: Broodlord,
+  -- thirteen yards off, was fetched again as if he lived, the healers at 38% (27 Dec 03:29:45). His
+  -- body is looked for in the longer list, once a second, at a boss who is not yet known dead.
+  local all, stop = obs.units, here.stops[memory.stop or 0]
+  if obs.tick % 4 == 0 and stop and stop.boss > 0 and not memory.run.down[stop.boss] and rawget(wb, "foes") then
+    local shown = {}
+    for _, u in ipairs(obs.units) do shown[u.guid] = true end
+    for _, u in ipairs(wb.foes(60) or {}) do
+      if u.entry == stop.boss and u.dead and not shown[u.guid] then
+        if all == obs.units then all = { unpack(obs.units) } end
+        u.name = u.name or stop.name
+        all[#all + 1] = u
+      end
+    end
+  end
+  for _, u in ipairs(all) do
     local f = memory.fell[u.guid]
     if f and not u.dead and u.hostile then
       memory.fell[u.guid] = nil
@@ -4255,7 +4270,9 @@ local function lead_inside(obs, foes)
     if few or not home or obs.tick - r.buffing < 12 or unbuffed(obs, here.name) then
       set_phase(obs, "door")
       if obs.tick % 80 == 0 then say(obs, string.format("inside: %d of %d", inside, data.need)) end
-      return buffs.run(obs, true) or camp.consume(obs, true) or combat.upkeep(obs) or homeward(obs)
+      -- Told "pull" we begin from where we are: gathered first at a place a room on, the healers stayed
+      -- behind with four dead, and twenty-three fell (27 Dec 02:54). Once begun, the dead are gone back for.
+      return buffs.run(obs, true) or camp.consume(obs, true) or combat.upkeep(obs) or not memory.called and homeward(obs)
     end
     memory.begun, memory.called = true, nil
     say(obs, string.format("beginning with %d, %.0f%% lack a buff", inside, buffs.lacking(obs) * 100))
@@ -4345,7 +4362,11 @@ local function lead_inside(obs, foes)
       for _, h in ipairs(present(obs, obs.map)) do
         if not h.dead and not h.ghost and h.x then
           all = all + 1
-          if (h.x - s.wait.x) ^ 2 + (h.y - s.wait.y) ^ 2 < 14 ^ 2 then there = there + 1 end
+          -- A healer's place at one met far from the rest is between them and him: in reach of the leader
+          -- (32 yards and a step, as they keep it themselves). Uncounted, eight of them left 28 of the
+          -- thirty wanted, and Firemaw went by three times (27 Dec 03:31 to 03:33).
+          local mends = s.before and data.role[h.name] == "healer" and (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 38 ^ 2
+          if mends or (h.x - s.wait.x) ^ 2 + (h.y - s.wait.y) ^ 2 < 14 ^ 2 then there = there + 1 end
         end
       end
       local from = s.before or s.from or s.stand
@@ -5549,6 +5570,8 @@ local function unstick(obs, foes, o)
   local k = memory.stuck
   if k and obs.tick < k.tick then k = nil end
   if not o or o.down or #foes > 0 or obs.in_combat or obs.dead or obs.ghost or o.map ~= obs.map or field.gap(obs, o) < 30 then memory.stuck = nil return false end
+  -- In our place while one is fetched: nobody is left behind there (each stepped aside every ten seconds).
+  if o.phase == "pull" and o.behind and near(obs, o.behind, 14) then memory.stuck = nil return false end
   k = k or { x = obs.x, y = obs.y, since = obs.tick, n = place_in(data.members, me) }
   k.tick, memory.stuck = obs.tick, k
   if k.to then
