@@ -131,6 +131,33 @@ do
   expect(travel.reaches(o(t), { map = 0, x = 3100, y = 0, z = 0 }) == false, "nothing learned: not reached")
 end
 
+-- Flown for a goal, and back at the master we came from without having been there (the way on foot led past him): walked.
+do
+  local function anew() setup({ [2] = true, [4] = true, [5] = true }) t = 1000 me.x, me.y = 60, 0 end
+  local function fly(to, n)                       -- till the n-th flight has set us down
+    for _ = 1, 400 do travel.to(o(t), to, 5) world_tick() t = t + 1 if #flights == n and world.air == nil and not memory.travel.air.up and not memory.travel.air.go then return true end end
+    return false
+  end
+  local function back(to) me.x, me.y, target = 60, 0, nil moves = 0 local n = #flights for _ = 1, 60 do travel.to(o(t), to, 5) world_tick() t = t + 1 end return #flights - n end
+  anew()
+  expect(fly(goal, 1) and math.abs(me.x - 3000) < 60, "flown once for the goal", me.x)
+  expect(travel.reaches(o(t), goal) == false, "it is not said to be reached by air any more")
+  expect(back(goal) == 0 and moves > 0, "back at the first master, the goal not reached: not flown again, walked", #flights)
+  local other = { map = 0, x = 100, y = 3200, z = 0 }
+  anew() fly(goal, 1)
+  me.x, me.y, target = 60, 0, nil
+  expect(fly(other, 2) and flights[2] == 5, "another goal from there: flown", flights[2])
+  expect(back(goal) == 1, "and then the first again: flown", #flights)
+  anew() fly(goal, 1)
+  expect(run(goal, 400) == "there" and back(goal) == 1, "the goal reached in between: flown again", #flights)
+  anew() fly(goal, 1)
+  wb.cooldown = function() return 0 end
+  local ob = o(t) ob.items = { { entry = 6948, guid = "H" } }
+  expect(travel.home(ob, "test") == true and memory.travel.air.flown == nil, "home by the stone: forgotten")
+  anew() memory.travel = { air = { known = { [2] = NODES[2], [4] = NODES[4] }, asked = {}, flown = "x" } }
+  expect(pcall(fly, goal, 1) and #flights == 1, "a memory of another shape: no fault, and flown", #flights)
+end
+
 -- The fare is over a third of the purse: not flown, said, and walked.
 setup({ [2] = true, [4] = true })
 t = 1000

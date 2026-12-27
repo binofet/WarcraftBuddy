@@ -3,7 +3,7 @@
 local inc, moved, sailing, island = {}, {}, true, true
 local quiet = { __index = function() return function() end end }
 inc.travel = setmetatable({
-  island = function() return island end, flying = function() return false end,
+  island = function(p) if p.deaths then return p.x > 8000 end return island end,        -- a trip, or us flying = function() return false end,
   sail = function()
     if sailing then memory.travel.sail = memory.travel.sail or { since = 1 } return true end
     memory.travel.sail = nil
@@ -43,4 +43,12 @@ expect(sails == 5, "the mount bought: off by the boat", sails)
 sailing, island = false, false
 for t = 31, 33 do elder(t) end
 expect(#moved == 0, "and home stays where it was", #moved)
+-- One with a finished quest to hand in on the island (quest.lua's trip): stays till it is paid.
+local function visits(trip) sails, sailing, island, memory.travel.sail = 0, true, true, nil memory.quest = { trip = trip } for t = 41, 45 do elder(t) end return sails end
+local function to(x, y, at) return { map = 1, x = x, y = y, at = at or 40, deaths = {}, quests = { 1 } } end
+expect(visits(to(10179, 2564)) == 0, "a quest to hand in at Darnassus: not shipped off", sails)
+expect(visits(to(6400, 400)) == 5, "one to hand in at Auberdine: off by the boat", sails)
+expect(visits(nil) == 5, "paid, no trip: off by the boat", sails)
+expect(visits(to(10179, 2564, 45 - 14401)) > 0, "a trip older than quest.lua lets one be: off by the boat", sails)
+expect(pcall(visits, "x") and sails == 5, "a memory of another shape: no fault", sails)
 if bad > 0 then error(bad .. " wrong") end
