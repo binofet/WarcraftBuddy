@@ -595,11 +595,22 @@ local function for_sale(obs)
   return out
 end
 
+-- Undressed soon (party.lua sets M.bare_soon on the march to a door behind the
+-- other side's guards): each worn piece that wears out needs a slot, and one
+-- left on loses a tenth a death. (Ragmir and Ragsyn, Grom'gol, 2026-12-27
+-- 07:16: no slot free, nine and four stacks of juice; five pieces stayed on.)
+local function slots_short(obs)
+  if not M.bare_soon or type(obs.free_slots) ~= "number" then return false end
+  local n = 0
+  for _, item in ipairs(holdings(obs)) do if item.worn and (item.max_durability or 0) > 0 then n = n + 1 end end
+  return obs.free_slots < n
+end
+
 local function goods(obs)
   if M.keep_all then return nil end
-  local first = for_sale(obs)[1]
-  if first then return first end
-  return include("bags").spare(holdings(obs))   -- a bag we have no place for
+  local first = for_sale(obs)[1] or include("bags").spare(holdings(obs))   -- a bag we have no place for
+  if first or not slots_short(obs) then return first end
+  return include("surplus").drinks(holdings(obs), M.run_drinks or 40, M.drink)[1]
 end
 
 -- What we fight in, for a smith: the pieces worn, and of a tank's kept arms (arms.lua) those
@@ -630,6 +641,7 @@ M.wear = wear      -- what is left of what we wear, 0 .. 1
 
 -- Whether a visit to a smith is due: worn gear, or bags nearly full.
 function M.needs(obs)
+  if slots_short(obs) and goods(obs) ~= nil then return true end
   local at = memory.traded
   if at and obs.tick >= at and obs.tick - at < 2400 then return false end
   if wear(obs) < 0.7 then return true end

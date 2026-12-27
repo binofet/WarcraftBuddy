@@ -70,6 +70,13 @@ function M.beyond(obs, row)
   return w ~= nil and obs.map == row.outside.map and over_sea(obs, row, w)
 end
 
+-- Set down by the ship, and not yet where we undress: enemy land from here to
+-- the door, and what we lack is had in this town or not at all.
+function M.marching(obs, row)
+  local w = M.way(obs, row)
+  return w ~= nil and w.by ~= nil and by_land(w) and obs.map == row.outside.map and over_sea(obs, row, w) and not M.beyond(obs, row)
+end
+
 -- Where only the stone, or the same way back, takes us home from.
 local function away(obs, row)
   local w = M.way(obs, row)
