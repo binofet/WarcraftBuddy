@@ -2216,6 +2216,13 @@ local function crowded(u, yards)
   return false
 end
 
+-- The families of exotic beasts: chimaera, devilsaur, silithid, worm, rhino, core hound, spirit beast. Only
+-- a hunter with the talent Beast Mastery, which none of ours takes, may tame one; wb.creature says "tameable" of
+-- them all the same. (AzerothCore's public creature_template: each tameable beast of these seven, 93 kinds, is flagged
+-- exotic, and none of any other family. Three hunters at Cenarion Hold, 27 Dec 2026: four Tame Beasts at Dredge
+-- Strikers, a worm, each refused; Uther's find.)
+local EXOTIC = { [38] = true, [39] = true, [41] = true, [42] = true, [43] = true, [45] = true, [46] = true }
+
 -- A beast this hunter may tame: its kind allows it, no higher than we are
 -- and no more than five below, not elite, alone, within some 150 yards and
 -- reachable on foot. The highest such level, then the nearest (Thrall,
@@ -2234,7 +2241,7 @@ local function wild_beast()
       if fits and not u.is_player and not u.dead and u.entry > 0 and u.level <= obs.level and
          not skip[u.guid] and (not best or u.level > best.level or u.level == best.level and u.distance < best.distance) then
         local kind = wb.creature(u.entry)
-        if kind and kind.tameable and kind.type == 1 and (kind.rank or 0) == 0 and not crowded(u, 10) then best = u end
+        if kind and kind.tameable and kind.type == 1 and not EXOTIC[kind.family] and (kind.rank or 0) == 0 and not crowded(u, 10) then best = u end
       end
     end
     if best then break end
