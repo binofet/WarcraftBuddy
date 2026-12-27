@@ -1892,25 +1892,30 @@ end
 -- the other, a new way each half second (aw, 25 Dec).
 -- (Not when we are carried off, by a stone or a flight: from there as before.)
 local HUNT_FOR, HUNT_WITHIN = 7200, 3000
-local function rounds(obs, side, hub)
-  local L = memory.life
-  local seen = (L.surveyed or {})[hub.name]
-  if not (seen and obs.level < seen + 3) then return false end
-  -- Nor when a flight taken to the hunting ground sets us down beyond the line: Menethil's hunters go 2,414 yd to
-  -- Arathi and land at Refuge Pointe, 3,085 off. 264 times in an afternoon (26 Dec) one took off again at once.
-  local h = L.hunting
-  local g = type(memory.quest) == "table" and memory.quest.graze
-  if type(h) == "table" and h.map == obs.map and obs.tick >= h.at and obs.tick - h.at < HUNT_FOR and
-     ((h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < HUNT_WITHIN ^ 2 or
-      type(g) == "table" and g.map == obs.map and type(g.x) == "number" and type(g.y) == "number" and (h.x - g.x) ^ 2 + (h.y - g.y) ^ 2 < HUNT_WITHIN ^ 2) then return true end
+-- By a town of our level: the hunt begins here, for half an hour from the last time we were.
+local function base(obs, side)
   for _, h in ipairs(side.hubs or {}) do
     if h.map == obs.map and obs.level >= h.from and obs.level <= h.to and
        (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 1500 ^ 2 then
-      L.hunting = { map = obs.map, x = obs.x, y = obs.y, at = obs.tick }
+      memory.life.hunting = { map = obs.map, x = obs.x, y = obs.y, at = obs.tick }
       return true
     end
   end
   return false
+end
+local function rounds(obs, side, hub)
+  local L = memory.life
+  local seen = (L.surveyed or {})[hub.name]
+  if not (seen and obs.level < seen + 3) then return false end
+  if base(obs, side) then return true end
+  -- With a ground or a search on this map chosen: however far. 3,000 yards were a line too: Ardhil's grounds in Arathi
+  -- lie 3,900 from Menethil; each landing at Refuge Pointe was answered by the flight back, 28 flights in the hour to
+  -- 23:25 and nothing hunted (26 Dec). Without one we were carried off, by a stone or a flight: within the line only.
+  local h = L.hunting
+  local q = type(memory.quest) == "table" and memory.quest or {}
+  local function bound(g) return type(g) == "table" and g.map == obs.map and type(g.x) == "number" and type(g.y) == "number" end
+  return type(h) == "table" and h.map == obs.map and obs.tick >= h.at and obs.tick - h.at < HUNT_FOR and
+         ((h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < HUNT_WITHIN ^ 2 or bound(q.graze) or bound(q.look))
 end
 M.next_hub = next_hub       -- for ride_away, above it
 M.rounds = rounds       -- for dev/brain-checks/ride_not_to_held.lua
@@ -2639,6 +2644,8 @@ local function live(obs, side)
   local game = quest.game(obs)
   if game and game.distance < (quest.searching(obs) and 25 or 30) and game.level >= obs.level - 2 and engage(obs, game) then return "fight" end
   if include("class_trip").step(obs, walk) then return "quest" end
+  -- (Asked here too: a search begun in town never comes as far as rounds. Wynbel flew Menethil-Thelsamar 24 times so.)
+  if obs.tick % 20 == 0 then base(obs, side) end
   if quest.step(obs, walk) then return "quest" end
   if M.seek_quests(obs, side) then return "travel" end
   local hub = next_hub(obs, side)
