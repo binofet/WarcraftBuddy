@@ -3710,10 +3710,11 @@ do
 end
 
 -- One whose breath is a tank's death: the wall goes up as he draws it, not on taking him over; one thing a breath.
-do
+-- The second time as with every tank but the leader: at which stop we are is not known.
+for _, at in ipairs({ 1, 2 }) do
   start("Maldan", 1, { "Defensive Stance", "Shield Wall", "Last Stand" })
   local h = include("data")
-  local st = h.instances.mc.stops[1]
+  local st = h.instances.mc.stops[at]
   local was = { st.before, st.stand, st.careful, st.wait, st.breath }
   st.before, st.stand, st.careful, st.wait, st.breath = { x = 1000, y = -900, z = -180 }, { x = 1000, y = -900, z = -180 }, true, { x = 990, y = -930, z = -180 }, 22539
   members = {}
@@ -3727,6 +3728,7 @@ do
     local he = foe(1, "0000000000000001", 333000, st.boss)
     he.x, he.y, he.z, he.distance, he.in_combat, he.on_group = 1004, -900, -180, 4, true, true
     he.casting_spell = (tick >= 330 and tick < 338 or tick >= 400 and tick < 408) and 22539 or nil
+    memory.stop = 1
     memory.met, memory.met_seen, memory.pulling = 1, tick - 1, he.guid
     memory.anchor, memory.behind = memory.anchor or { x = 1000, y = -900, z = -180 }, memory.behind or { x = 990, y = -930, z = -180 }
     did = {}
@@ -3735,8 +3737,8 @@ do
   end
   local ok = #pressed > 0
   for _, t in ipairs(pressed) do ok = ok and (t >= 330 and t < 338 or t >= 400 and t < 408) end
-  expect(ok and pressed[1] < 338, "his breath drawn, the wall is raised, and not before", table.concat(pressed, " "))
-  expect(pressed[2] and pressed[2] >= 400 and #pressed == 2, "one thing for each breath", table.concat(pressed, " "))
+  expect(ok and pressed[1] < 338, "his breath drawn, the wall is raised, and not before (" .. at .. ")", table.concat(pressed, " "))
+  expect(pressed[2] and pressed[2] >= 400 and #pressed == 2, "one thing for each breath (" .. at .. ")", table.concat(pressed, " "))
   st.before, st.stand, st.careful, st.wait, st.breath = was[1], was[2], was[3], was[4], was[5]
 end
 

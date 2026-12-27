@@ -847,8 +847,11 @@ local function brace(obs, boss)
   -- One whose breath is a tank's death (`breath`: Shadow Flame, two seconds to cast, then 1,750 a second for
   -- ten, Spell.dbc 22539 and 22682): the wall lasts twelve, so it is raised as he draws it, and one thing a
   -- breath. Raised on taking him over, it was gone before the next, and four tanks died of it (27 Dec 04:05).
-  if met and met.breath and not early then
-    if not boss or boss.casting_spell ~= met.breath then b.drawn = nil return false end
+  -- Which boss it is goes by himself: only the leader knows at which stop we are (two tanks raised theirs
+  -- the old way, 27 Dec 04:18:48, 04:19:05).
+  local his = boss and is_boss(boss.entry)
+  if his and his.breath and not early then
+    if boss.casting_spell ~= his.breath then b.drawn = nil return false end
     if b.drawn then return false end
     for _, name in ipairs(names) do
       if name ~= "Lay on Hands" and camp.known(name) and camp.press(obs, name) then
