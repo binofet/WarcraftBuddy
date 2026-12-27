@@ -28,7 +28,7 @@ M.lists = {
           "Raptor Strike", "Mongoose Bite", "Hunter's Mark", "Aspect of the Hawk", "Aspect of the Viper", "Rapid Fire", "Freezing Trap",
           "Immolation Trap", "Distracting Shot" },                                                                       -- hunter
   [4] = { "Sprint", "Vanish", "Evasion", "Kidney Shot", "Gouge", "Cheap Shot", "Blind", "Sinister Strike", "Eviscerate", "Slice and Dice",
-          "Kick", "Sap", "Garrote", "Ambush", "Dismantle" },                                                             -- rogue
+          "Kick", "Sap", "Distract", "Garrote", "Ambush", "Dismantle" },                                                             -- rogue
   [5] = { "Renew", "Heal", "Flash Heal", "Psychic Scream", "Power Word: Shield", "Greater Heal", "Power Word: Fortitude", "Inner Fire",
           "Mind Blast", "Shadow Word: Pain", "Smite", "Holy Fire" },                                                     -- priest
   [7] = { "Earthbind Totem", "Ghost Wolf", "Healing Wave", "Lesser Healing Wave", "Chain Heal", "Frost Shock", "Wind Shear", "Earth Shock",

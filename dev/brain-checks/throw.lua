@@ -129,4 +129,23 @@ bought, memory = nil, {}
 wb.vendor_items = function() return { npc = "v", items = { { entry = 4, price = 5 } } } end
 include("camp").draw(obs(301, { seller }))
 expect(bought == 25876, "nothing of it described yet: the one we came for", bought)
+
+-- Flash Powder, for a rogue's Vanish (the owner, 2026-12-27).
+start() items = {}
+local book = {}
+wb.spellbook = function() return book end
+wb.spell_count = function() return #book end
+local was = wb.spell
+wb.spell = function(id) return id == 1857 and { name = "Vanish", cost = 0, cost_percent = 0, power_type = 3, cooldown = 180, cast_time = 0, effects = { 64, 64, 79 }, points = { 0, 0, 0 },
+                                                auras = { 0, 0, 0 }, targets = { 1, 1, 1 } } or was(id) end
+sellers[5140] = { { entry = 9, x = 100, y = 0, z = 0 } }
+expect(not short(obs(400, {}, { class = 4 })):find("f"), "a rogue without Vanish: no powder", short(obs(400, {}, { class = 4 })))
+book = { { id = 1857, name = "Vanish", level = 42, passive = false } }
+expect(short(obs(401, {}, { class = 4 })) == "f", "with Vanish and none: wanted", short(obs(401, {}, { class = 4 })))
+expect(not short(obs(402, {}, { class = 4, x = 5000 })):find("f"), "not where nobody sells it", short(obs(402, {}, { class = 4, x = 5000 })))
+expect(not short(obs(403, {})):find("f"), "not for a warrior")
+local q, e2 = include("camp").shop_for(obs(404, {}), { x = 0, y = 0 }, 600, "f")
+expect(q and e2 == 5140, "who sells it, for the leader's round", e2)
+items = { { guid = "p", entry = 5140, count = 3, worn = false, slot = 25, bag = 255 } }
+expect(short(obs(405, {}, { class = 4 })) == "", "some left: none", short(obs(405, {}, { class = 4 })))
 if bad > 0 then error("failed: " .. bad) end

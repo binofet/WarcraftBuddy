@@ -7340,6 +7340,7 @@ function shopping(obs)
     add(camp.shop_for_shot(obs, place, 300) or camp.shop_for_shot(obs, obs, 1500))
   end
   if string.find(kinds, "w", 1, true) then add(camp.shop_for(obs, place, camp.TOWN, "w")) end   -- something for a warrior to throw
+  if string.find(kinds, "f", 1, true) then add(camp.shop_for(obs, place, camp.TOWN, "f")) end   -- Flash Powder for a rogue's Vanish
   -- Mana potions for the healer, from whoever sells them in the smith's town.
   if string.find(kinds, "p", 1, true) then add(camp.shop_for_potions(obs, place, camp.TOWN)) end
   -- A trainer for each of us a level past the last training, the way to it
