@@ -151,6 +151,15 @@ end
 -- 84% of its Lua (Thrall's "brain profile", 24 Dec). The names and texts do
 -- not change; they arrive a moment after they are first asked for, so only
 -- an answer from all three is remembered.
+-- Who gives or takes the quest is no carrier of what it wants, though the text names them: "Bring 12 Essential
+-- Artificials to Klockmort Spannerspan". Newcomers with 288 (Menethil) and 2924 or 14111 (Ironforge) unfinished flew
+-- between the two takers every seven to ten minutes (27 Dec, midnight to 04:17).
+local function in_the_quest(entry, id)
+  for _, who in ipairs(wb.quest_givers and wb.quest_givers(id) or {}) do
+    if who.kind == "creature" and who.entry == entry then return true end
+  end
+  return false
+end
 local guessed, guessed_items = {}, 0
 local guess_waits = false      -- a guess made without all its names: asked again (see M.prey)
 local drops_seen = 0           -- counts what learn_drops adds, for M.prey
@@ -165,6 +174,7 @@ local function guess(entry, name, need)
   if not of then of = {} by[need.quest] = of end
   local known = of[entry]
   if known ~= nil then return known end
+  if in_the_quest(entry, need.quest) then of[entry] = false return false end
   local text = wb.quest(need.quest)
   local item = wb.item_name(need.item)
   local yes = (named_in(name, item) or named_in(name, text and text.objectives)) and true or false
