@@ -14,8 +14,8 @@ local function start()
   said, cast, stopped, approached, sight, sellers = {}, {}, 0, 0, true, {}
   items = { { guid = "k", entry = 25876, worn = true, slot = 17, inventory_type = 25, count = 1 } }
   wb = setmetatable({ name = "Ragdan", log = function(s) said[#said + 1] = s end,
-    spellbook = function() return { { id = 2764, name = "Throw", level = 1, passive = false } } end, spell_count = function() return 1 end,
-    spell = function(id) return id == 2764 and { name = "Throw", cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 30, range_min = 0, range_friend = 0,
+    spellbook = function() return { { id = 2764, name = "Throw", level = 1, passive = false }, { id = 3018, name = "Shoot", level = 1, passive = false } } end, spell_count = function() return 2 end,
+    spell = function(id) return (id == 2764 or id == 3018) and { name = id == 2764 and "Throw" or "Shoot", cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = id == 3018 and 1 or 0, range = 30, range_min = 0, range_friend = 0,
                                                  effects = { 58, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 6, 0, 0 } } or nil end,
     cooldown = function() return 0 end, auras = function() return {} end, items = function() return items end, sight = function() return sight end,
     stop = function() stopped = stopped + 1 end, cast = function(id, g) cast[#cast + 1] = id .. "@" .. tostring(g) end,
@@ -60,6 +60,16 @@ start() sight = false
 expect(not at(obs(100, both())), "out of sight: walked on")
 start() items = {}
 expect(not at(obs(100, both())), "nothing to throw: walked up to as before")
+-- A bow or a crossbow: shot, not thrown (Maldan, Stratholme, 2026-12-27 04:49:15).
+for _, kind in ipairs({ 15, 26 }) do
+  start() items[1].inventory_type = kind
+  expect(at(obs(100, both(), { moving = true })) and stopped == 1 and #cast == 0, "a bow (" .. kind .. "): stops first", #cast)
+  expect(at(obs(101, both())) and cast[1] == "3018@" .. CHAP and said[1]:find("pulled with a shot", 1, true), "and shoots", table.concat(cast, " "))
+  expect(at(obs(103, both(), { casting_spell = 3018 })) and #cast == 1, "stands while the shot is under way", #cast)
+  expect(not at(obs(112, both(), { presses = { { id = 1, spell = 3018, stage = "failed", reason = 1, age = 1 } } })), "refused (no arrows): walked up to as before")
+end
+start() items[1].inventory_type = 28
+expect(not at(obs(100, both())), "an idol or a libram: walked up to as before")
 start() memory.thrown = "x"
 expect(at(obs(100, both())), "memory of another shape: no error")
 
