@@ -1432,7 +1432,7 @@ local function recover(obs)
     end
     count("deaths")
     if memory.short_fight then count("short_rest_deaths") end
-    if leading then tank_story(obs, "the tank died") end
+    if leading then tank_story(obs, "the tank died") include("worse").learn(obs.units or {}, here.stops, function(text) say(obs, text) end) end
     -- By what, and how far the leader: what was on us or within fifteen
     -- yards, three at most. (The Horde 61s' hunter died eight times on
     -- 2026-12-25, most of them alone outside, and its lines said "died"
@@ -4478,7 +4478,10 @@ function lead_fight(obs, foes)
   local r = memory.run
   if include("haul").volley(obs, foes, camp.press, camp.known, say) then return end
   -- The healer is dry: what the tank keeps for the worst, one at a time.
-  if memory.oom_at and (memory.now or 0) - memory.oom_at < 20 then
+  -- Not before what killed him at this boss before has come (worse.lua); then at once.
+  local tell = function(text) say(obs, text) end
+  if include("worse").now(foes) then memory.oom_at = memory.now or 0 end
+  if memory.oom_at and (memory.now or 0) - memory.oom_at < 20 and not include("worse").wait(foes, here.stops, tell) then
     include("events").out("healer_dry", obs.time, { who = include("events").name(memory.oom_who) })
     for _, name in ipairs(LAST_DITCH) do
       local id = camp.known(name)
