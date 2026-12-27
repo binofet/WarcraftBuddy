@@ -1019,8 +1019,12 @@ function M.thirsty(obs)
 end
 
 -- A mana user with no water at all in the bags: not waited for before a big
--- pull, since resting would take the whole wait.
+-- pull, since resting would take the whole wait. Not a mage with room for it: it
+-- makes its own at the next rest. (Gardan's five, the gate of Stratholme, 27 Dec
+-- 2026, 06:32:39: "not going in dry: garsyn; to the shops", a mage at full mana,
+-- and the five went home by the stone.)
 function M.dry(obs)
+  if obs.class == MAGE and (obs.free_slots or 0) > 2 and M.known("Conjure Water") then return false end
   return obs.power_type == 0 and obs.max_power > 0 and (stock(obs, 85)) == 0
 end
 
