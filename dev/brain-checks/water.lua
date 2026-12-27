@@ -20,7 +20,7 @@ wb = setmetatable({
   item_name = function(e) return NAMES[e] end,
   spell = function(i) if i == 430 then return { name = "Drink", auras = { 0, 85, 0 } } end
                       if i == 10140 then return { name = "Conjure Water", cost = 0, cost_percent = 0, power_type = 0, cast_time = 3, cooldown = 0, range_min = 0, range = 0, range_friend = 0, auras = { 0, 0, 0 }, effects = { 24, 0, 0 }, points = { 0, 0, 0 }, targets = { 1, 0, 0 } } end end,
-  spellbook = function() return MAGE and { { id = 10140, name = "Conjure Water", level = 60 } } or {} end,
+  spellbook = function() return MAGE and BOOK or MAGE and { { id = 10140, name = "Conjure Water", level = 60 } } or {} end,
   spell_count = function() return MAGE and 1 or 0 end,
   channeling = function() return nil end, auras = function() return {} end,
   trade = function() return trade end,
@@ -86,19 +86,29 @@ MAGE = true
 calls, memory = {}, {}
 HELD = 5
 trade = { with = ARLEN, stage = "asked", they_accepted = false, we_accepted = false }
+local function made(count) return { { guid = "w", entry = 8079, count = count, use_spell = 430, required_level = 55 } } end
 camp.hand(me(1, 8))
 expect(n("agree") == 1, "asked by a party member: the mage agrees", n("agree"))
 trade.stage = "open"
-for t = 2, 12 do camp.hand(me(t, 8)) end
+for t = 2, 12 do camp.hand(me(t, 8, made(60))) end
 local put = {}
 for _, c in ipairs(calls) do if c[1] == "put" then put[#put + 1] = c[2] end end
 expect(#put == 2 and put[1] == 8079 and put[2] == 8079, "two stacks of Conjured Crystal Water, by item id", table.concat(put, " "))
 expect(n("accept") == 1, "then she accepts", n("accept"))
 LAST, trade = "complete", nil
 camp.hand(me(13, 8))
-expect(memory.conjures == 0, "a gift made: she may conjure again", memory.conjures)
+expect(memory.hand == nil, "a gift made: the trade is over", memory.hand)
 
--- None held: no, and more is made; at most three casts between gifts.
+-- One stack held: kept, and the next one made (Garsyn, the gate of Stratholme, 27 Dec 2026, 06:32:37).
+for held, want in pairs({ [20] = 0, [40] = 1, [60] = 2, [100] = 2 }) do
+  calls, memory, HELD, LAST = {}, {}, 5, nil
+  trade = { with = ARLEN, stage = "open", they_accepted = false, we_accepted = false }
+  memory.hand = { with = ARLEN, since = 1, asked = true, put = 0 }
+  for t = 2, 12 do if trade then camp.hand(me(t, 8, made(held))) end if n("cancel") > 0 then trade = nil end end
+  expect(n("put") == want and n("accept") == (want > 0 and 1 or 0), held .. " held: " .. want .. " stacks given", n("put") .. "/" .. n("accept"))
+end
+
+-- None held: no, and more is made, till there are two stacks to give and one to keep.
 calls, memory, HELD, LAST = {}, {}, 0, nil
 trade = { with = ARLEN, stage = "asked", they_accepted = false, we_accepted = false }
 camp.hand(me(1, 8))
@@ -107,11 +117,44 @@ for t = 2, 4 do camp.hand(me(t, 8)) end
 expect(n("cancel") == 1 and n("accept") == 0, "none to give: the mage says no", n("cancel"))
 trade = nil
 camp.hand(me(5, 8))
-for t = 10, 400, 10 do camp.consume(me(t, 8)) end
-expect(n("cast") == 5, "and conjures water, five casts after turning one away", n("cast"))
-memory.water_wanted = nil
-for t = 410, 800, 10 do camp.consume(me(t, 8)) end
-expect(n("cast") == 5, "and then no more until she gives some away", n("cast"))
+for t = 10, 400, 10 do camp.consume(me(t, 8, made(20 * n("cast")))) end
+expect(n("cast") == 3, "and conjures water, three stacks", n("cast"))
+for t = 410, 800, 10 do camp.consume(me(t, 8, made(20))) if n("cast") > 3 then break end end
+expect(n("cast") == 4, "two of them drunk: more is made, with no gift between", n("cast"))
+
+-- Older water in the bags too (Delzin held 77 of the best and 68 of the rank before; Bolvar): it counts for nothing here.
+calls, memory = {}, {}
+local function two(best) local l = made(best) l[2] = { guid = "v", entry = 8078, count = 60, use_spell = 430, required_level = 45 } return l end
+for t = 10, 400, 10 do camp.consume(me(t, 8, two(20 + 20 * n("cast")))) end
+expect(n("cast") == 2, "twenty of the best and sixty older: two stacks more of the best", n("cast"))
+calls, memory, HELD = {}, {}, 5
+trade = { with = ARLEN, stage = "open", they_accepted = false, we_accepted = false }
+memory.hand = { with = ARLEN, since = 1, asked = true, put = 0 }
+for t = 2, 12 do camp.hand(me(t, 8, two(60))) end
+expect(n("put") == 2, "then two stacks to give", n("put"))
+trade = nil
+
+-- A mage of 70 knows two waters drunk from 65: she counts and gives the one she makes, whichever stands first in her book.
+local OLD, NEW = { id = 37420, name = "Conjure Water", level = 65 }, { id = 27090, name = "Conjure Water", level = 70 }
+NAMES[22018], NAMES[30703] = "Conjured Glacier Water", "Conjured Mountain Spring Water"
+for _, book in ipairs({ { OLD, NEW }, { NEW, OLD } }) do
+  BOOK, calls, memory, HELD = book, {}, {}, 5
+  local function at70(t, count)
+    local o = me(t, 8, { { guid = "w", entry = 22018, count = count, use_spell = 430, required_level = 65 } })
+    o.level, o.party[1].level = 70, 70
+    return o
+  end
+  for t = 10, 400, 10 do camp.consume(at70(t, 60)) end
+  expect(n("cast") == 0, "sixty of the higher one held: enough", n("cast"))
+  trade = { with = ARLEN, stage = "open", they_accepted = false, we_accepted = false }
+  memory.hand = { with = ARLEN, since = 401, asked = true, put = 0 }
+  for t = 402, 412 do camp.hand(at70(t, 60)) end
+  local id
+  for _, c in ipairs(calls) do if c[1] == "put" then id = c[2] end end
+  expect(n("put") == 2 and id == 22018, "and two stacks of it to give", tostring(id) .. " " .. n("put"))
+  trade = nil
+end
+BOOK = nil
 
 -- Arlen, given water a moment ago that he may not be shown: no asking for ten minutes.
 MAGE, calls, memory, LAST = nil, {}, {}, "complete"

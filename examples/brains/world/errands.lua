@@ -518,6 +518,14 @@ end
 M.junk = junk                    -- for market.lua's lots (resident.lua), and dev/brain-checks/drink_not_sold.lua
 M.provision = provision          -- food or drink
 
+-- A scroll, which none of our brains reads (dungeon/surplus.lua): sold only when the bags are nearly full, as
+-- spare quest items are. On 27 Dec 87 newcomers had no free place; 81 of them held scrolls, in the middle five stacks.
+local function spare_scroll(item, f, keep)
+  local ours = memory.artisan and memory.artisan.on and memory.artisan.keep
+  return f ~= nil and f.class == 0 and f.subclass == 4 and carried(item) and (item.sell_price or 0) > 0 and (item.quality or 1) < 3 and
+         not (keep and keep[item.entry]) and not (ours and ours[item.entry]) and not (memory.trades and memory.trades.keep and memory.trades.keep[item.entry])
+end
+
 -- Room is being made just now, for a dungeon (M.sell).
 local function making_room(obs, m)
   return type(m.room) == "number" and obs.tick >= m.room and obs.tick - m.room < 8
@@ -531,9 +539,10 @@ local function junk_item(obs, keep)
   if free <= 2 or free < want and making then m.clearing = true elseif free >= want then m.clearing = nil end
   local first, n, spare, worth = nil, 0, nil, math.huge
   for _, item in ipairs(obs.items) do
-    if junk(obs, item, keep) then
-      local f = item_facts(item.entry)
-      if f and f.class == 12 then
+    local f = item_facts(item.entry)
+    local scroll = m.clearing and spare_scroll(item, f, keep)
+    if scroll or junk(obs, item, keep) then
+      if scroll or f and f.class == 12 then
         if m.clearing then
           n = n + 1
           local w = (item.sell_price or 0) * (item.count or 1)
@@ -992,9 +1001,10 @@ end
 M.lessons_due = lessons_due          -- for dev/brain-checks/training.lua
 
 -- Money put by for lessons that are due or nearly so; food comes after.
-local function purse(obs, m)
+-- `now`: without the next level's lessons.
+local function purse(obs, m, now)
   local put_by = m.owed or (not m.trained and obs.level >= 4 and 95) or 0
-  if m.next_level and m.next_level <= obs.level + 1 then put_by = put_by + (m.next_cost or 0) end
+  if not now and m.next_level and m.next_level <= obs.level + 1 then put_by = put_by + (m.next_cost or 0) end
   if m.unpaid then put_by = put_by + m.unpaid end      -- broken gear before bread
   if M.put_by then                                      -- riding and a mount (life.lua sets it: mount.lua)
     local rides = M.put_by(obs)
@@ -1013,6 +1023,14 @@ M.purse = purse                      -- for dev/brain-checks/riding.lua
 -- For those who live by their weapon: the best one a vendor has that hits a
 -- quarter harder than ours and leaves money over, or nil.
 local FIGHTER = { [1] = true, [2] = true, [3] = true, [4] = true }
+-- What the weapon we live by may cost: all but what is kept back for riding, a repair and the one lesson we save for, and
+-- what a lesson itself leaves in the purse (floor_money). Not the next level's lessons: with those, and 60% of the rest,
+-- Dunsyn (rogue 24) had 24 of its 121 silver to spend and passed a Kris of 10.9 damage a second for 68 at every
+-- repair, a dagger of 7.1 in hand (Rexxar, 26 Dec).
+local function arm_purse(obs, m)
+  return math.max(purse(obs, m) * 0.6, purse(obs, m, true) - M.repair_estimate(obs) - floor_money(obs))
+end
+
 local function better_arm(obs, m, npc)
   if not (FIGHTER[obs.class] or CASTER[obs.class]) or not npc.arms then return nil end
   local best, most
@@ -1033,11 +1051,10 @@ local function better_arm(obs, m, npc)
       local held = worn_in(obs, slot)
       local ours = held and item_facts(held.entry)
       local dps = f.dps or 0
-      -- Within 60% of what is not put by; twice the damage is worth the
-      -- savings and most of the purse (Dunsyn, 6 silver after its lessons,
+      -- Within arm_purse; twice the damage is worth the savings and most of the purse (Dunsyn, 6 silver after its lessons,
       -- fought on with a 1.9 dps dagger and died to single wolves).
       local twice = dps >= (ours and ours.dps or 0) * 2
-      if arm.price > (twice and obs.money * 0.9 or purse(obs, m) * 0.6) then dps = 0 end
+      if arm.price > (twice and obs.money * 0.9 or arm_purse(obs, m)) then dps = 0 end
       -- Our own dps counts as it is; a hunter's new weapon must take the ammunition in the bags.
       local same = obs.class ~= 3 or not ours or ours.subclass == f.subclass
       if same and dps > (ours and ours.dps or 0) * 1.25 and (not best or dps > most) then best, most = arm, dps end
@@ -1151,6 +1168,16 @@ local function needs(obs, keep)
   end
   -- Before a dungeon: what sells, and a mender while we are there. No lesson, no trip.
   if making_room(obs, m) then n = { sell = spoils > 0 and "strong" or nil, repair = n.repair and "strong" } end
+  -- No place free and nothing to sell for one: the counter gives us nothing (buy). On 27 Dec, 05:25 to 06:25, 82
+  -- newcomers came away with nothing 504 times, set out again two minutes later, and earned nothing (Rexxar).
+  if (obs.free_slots or 0) < 1 and spoils == 0 and (n.food or n.drink or n.ammo or n.bag or n.arms) then
+    n.food, n.drink, n.ammo, n.bag, n.arms = nil, nil, nil, nil, nil
+    local at = m.no_room
+    if type(at) ~= "number" or obs.tick < at or obs.tick - at >= 14400 then          -- said once an hour
+      m.no_room = obs.tick
+      wb.log("errands: no free place and nothing a trader would take: nothing is bought")
+    end
+  end
   for key in pairs(n) do if cooling(obs, key) then n[key] = nil end end
   return n
 end

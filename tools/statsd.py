@@ -7,6 +7,8 @@ small JSON files for the statistics page (tools/stats_site).
   ... --rebuild                         forget what was read from the logs and read them again (the minute samples stay)
   ... --publish tools/stats_publish.sh  after each pass, send the files: "live" each minute, "all" every five
 
+Start the one that follows for ever with tools/stats_start.sh. It needs WB_ROOT when it runs from a worktree.
+
 DIR (default local/stats) gets stats.db and site/ (the page from tools/stats_site, and data/*.json).
 Reads only: the group logs in local/run (each followed from where the last pass stopped), the
 rosters (names and sides only), and one `wb discover` and one `docker stats` per minute. Its only ctl calls are
@@ -24,6 +26,7 @@ import collections, glob, json, math, os, re, shutil, sqlite3, subprocess, sys, 
 
 HERE = os.path.dirname(os.path.abspath(__file__)) + '/'
 ROOT = (os.environ.get('WB_ROOT') or os.path.dirname(HERE.rstrip('/'))).rstrip('/') + '/'   # where build/wb and local/ are
+STEP = 60   # seconds from one reading to the next; the page tells by it when the readings have stopped
 GROUPS = {'wsg': ('Warsong Gulch 10v10, level 30s', 'battleground'), 'ab': ('Arathi Basin 15v15', 'battleground'),
           'av': ('Alterac Valley 40v40, level 80', 'battleground'), 'lab1': ('Warsong lab, level 30', 'battleground'),
           'lab2': ('Warsong lab, level 40', 'battleground'), 'lab3': ('Warsong lab, level 50', 'battleground'),
@@ -735,7 +738,7 @@ class Collector:
         last_run = next((t for t in ticker if t[1] in ('clear', 'ended')), None)     # stays in view until the next run ends
         hour = q('select coalesce(sum(quests),0), coalesce(sum(levelups),0), coalesce(sum(deaths),0), coalesce(sum(xp),0) from world where bucket>=?', (int((now - 3600) // BUCKET),)).fetchone()
         self.put('live.json', {
-            'at': row[0], 'online': row[1], 'cpu': cpu[0], 'srv_cpu': cores(srv.get('srv_cpu')), 'srv_mem_mb': srv.get('srv_mem_mb'), 'mem_mb': row[3], 'procs': row[4], 
+            'at': row[0], 'step': STEP, 'online': row[1], 'cpu': cpu[0], 'srv_cpu': cores(srv.get('srv_cpu')), 'srv_mem_mb': srv.get('srv_mem_mb'), 'mem_mb': row[3], 'procs': row[4], 
             'in_combat': row[7], 'dead': row[8], 'levels': j['levels'], 'classes': j['classes'], 'races': j['races'], 'kinds': j['kinds'],
             'sides': j['sides'], 'maps': j['maps'], 'pts': (extra or {}).get('pts', []), 'ticker': ticker[:24], 'last_run': last_run,
             'hour': {'quests': hour[0], 'levelups': hour[1], 'deaths': hour[2], 'xp': hour[3]},
@@ -1010,13 +1013,22 @@ class Collector:
             if n % 30 == 0: self.find_epoch0()
             if once: return
             n += 1
-            time.sleep(max(5, 60 - (time.time() - t0)))
+            time.sleep(max(5, STEP - (time.time() - t0)))
+
+
+def nothing_to_read(run, root):
+    """Why a collector started here would read nothing, or None. It would go on writing its files all the same, and the page would stand still."""
+    if not glob.glob(run + '*.log'): return 'no logs in ' + run
+    if not os.access(root + 'build/wb', os.X_OK): return 'no build/wb in ' + root
+    return None
 
 
 if __name__ == '__main__':
     a = sys.argv[1:]
     data = (a[a.index('--data') + 1] if '--data' in a else ROOT + 'local/stats').rstrip('/') + '/'
     run = (a[a.index('--run') + 1] if '--run' in a else ROOT + 'local/run').rstrip('/') + '/'
+    why = nothing_to_read(run, ROOT)
+    if why: sys.exit('statsd: %s: set WB_ROOT to the checkout that has build/ and local/' % why)
     try: os.nice(15)
     except OSError: pass
     c = Collector(data, run)

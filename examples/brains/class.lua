@@ -361,6 +361,17 @@ local function settle()
       memory.settled = memory.pressed_at
       if wb.advised then wb.advised(memory.advised_at == memory.pressed_at and "refused" or "rotation_refused") end
       local f, wait, stance = fact(last.spell), 8, nil
+      -- A cast of ours broken off by our own walk: said, with who ordered the walk (the dungeon party
+      -- keeps both). (Dungeon parties, recordings of 25 to 27 Dec 2026: 733 casts of the mages and 461 of the
+      -- warlocks, 1,832 s of casting thrown away, and no line said by what.)
+      local stood = memory.pressed_from
+      if last.reason == 40 and f and f.cast_time > 0 and type(stood) == "table" and stood.tick == memory.pressed_at and
+         (obs.moving or (obs.x - stood.x) ^ 2 + (obs.y - stood.y) ^ 2 > 0.25) then
+        local by = memory.go_any
+        by = type(by) == "table" and type(memory.gone) == "number" and memory.gone >= memory.pressed_at and memory.gone <= obs.tick and by.why or nil
+        wb.log(string.format("cast broken by our own walk: %s, %.1f s after the press; %s%s", tostring(f.name), (obs.tick - memory.pressed_at) / 4,
+                             type(memory.asked) == "string" and memory.asked or "not known who asked", by and ", " .. tostring(by) or ""))
+      end
       if last.reason == 67 then               -- not ready: wait out what is left of its cooldown, as far as we know it
         -- Up to its whole cooldown: Sprint (five minutes) was refused nine
         -- times in a quarter of an hour on wsg when this stopped at one.
@@ -929,6 +940,17 @@ local function held()
   return held_now
 end
 
+-- Whether a policy finds us unable to act this tick: confused (5), feared (7), stunned (12, 60), or in an
+-- Ice Block of our own, which the server counts as a stun though it is no harm.
+local HELPLESS = { [5] = true, [7] = true, [12] = true, [60] = true }
+function M.helpless(o)
+  for _, a in ipairs(wb.auras(o.guid) or {}) do
+    local f = wb.spell(a.spell)
+    for _, aura in ipairs(f and f.auras or {}) do if HELPLESS[aura] then return true end end
+  end
+  return false
+end
+
 -- A spell that stops whom it hits: an aura of confuse (5), fear (7), stun
 -- (12), root (26) or snare (33).
 local STOPS = { [5] = true, [7] = true, [12] = true, [26] = true, [33] = true }
@@ -970,6 +992,13 @@ local function shed(name, s, unit)
   return was.n >= 2
 end
 
+-- The casters' presses that cost no global cooldown by the spell data (Spell.dbc, field 206 is 0),
+-- whoever presses them: the next spell need not wait. (Mages of the dungeon parties, recordings of 25 to 27
+-- Dec 2026: after 695 Icy Veins the next spell began 1.5 s later in the middle, all of it for nothing.)
+-- The client says it for every spell (wb.spell's `gcd`, seconds, 0 for none); these names are for one that does not yet.
+local NO_GCD = { ["Icy Veins"] = true, ["Cold Snap"] = true, ["Elemental Mastery"] = true, ["Power Infusion"] = true,
+                 ["Barkskin"] = true, ["Blood Fury"] = true }
+
 function c.cast(name, target, opts)
   if obs.dead or obs.ghost or obs.health <= 0 then return false end   -- 23: the dead cast nothing
   if not FREE[name] then
@@ -986,9 +1015,11 @@ function c.cast(name, target, opts)
   if not HOLDS[name] and turned(target) then return false end
   if (AREA[name] or WIDE[name]) and turned_near(type(target) == "table" and target or nil) then return false end
   if c.waiting or not c.ready(name) then return false end
-  if not c.free and not (opts and opts.off_gcd) then return false end
   local s = book[name]
   local f = fact(s.id)
+  local no_gcd = opts and opts.off_gcd
+  if type(f.gcd) == "number" then no_gcd = no_gcd or f.gcd == 0 else no_gcd = no_gcd or NO_GCD[name] end
+  if not c.free and not no_gcd then return false end
   local unit = type(target) == "table" and target or nil
   -- Not a strike in arm's reach: a dodge or a parry is everyday there.
   local kept = unit and unit.hostile ~= false and unit.guid ~= obs.guid and f and (f.range or 0) > 6 and
@@ -1096,7 +1127,7 @@ function c.cast(name, target, opts)
     was.at = obs.tick
     memory.fell[unit.guid][s.id] = was
   end
-  if not (opts and opts.off_gcd) then memory.pressed_before, memory.pressed = memory.pressed, obs.tick end
+  if not no_gcd then memory.pressed_before, memory.pressed = memory.pressed, obs.tick end
   if target == "self" then wb.cast(s.id, obs.guid, press_tag)
   elseif unit then wb.cast(s.id, unit.guid, press_tag)
   else wb.cast(s.id, nil, press_tag) end
@@ -1105,7 +1136,7 @@ function c.cast(name, target, opts)
 end
 
 -- Keeps a buff on ourselves.
-function c.buff(name)
+function c.buff(name, opts)
   local s = book[name]
   if not s or c.has(name) then return false end
   -- Not asked twice within half a minute: an aura we cannot see (a stronger
@@ -1115,7 +1146,7 @@ function c.buff(name)
   if at and obs.tick >= at and obs.tick - at < 120 then return false end
   -- On ourselves by name: with no target the server takes whatever is
   -- selected, a teammate out of range or behind a wall (97 and 47 on wsg).
-  if not c.cast(name, "self") then return false end
+  if not c.cast(name, "self", opts) then return false end
   if memory.pressed_spell == s.id and memory.pressed_at == obs.tick then memory.buffed[s.id] = obs.tick end
   return true
 end
@@ -1207,10 +1238,19 @@ function c.enemies(yards)
   return n
 end
 
--- Whether any enemy within `yards` is on us in melee.
+-- Whether a creature that looks at us is another's by the server's own threat list: for the length
+-- of a cast it turns to whom the spell is for (Varian's find). False where the list is not known.
+function c.only_looks(unit)
+  local t = not unit.is_player and wb.threat and wb.threat(unit.guid)
+  return type(t) == "table" and type(t.holder) == "string" and string.lower(t.holder) ~= string.lower(obs.guid)
+end
+
+-- Whether any enemy within `yards` is on us in melee. One that only turned to cast at us is not.
+-- (Mages in the dungeon parties, recordings of 25 to 27 Dec 2026: 27 of 317 Frost Novas at such.)
 function c.pressed_by_melee(yards)
   for _, unit in ipairs(obs.units) do
-    if unit.hostile and not unit.dead and unit.targeting_me and unit.distance <= (yards or 8) then return unit end
+    if unit.hostile and not unit.dead and unit.targeting_me and unit.distance <= (yards or 8) and
+       not (unit.casting_spell and c.only_looks(unit)) then return unit end
   end
   return nil
 end
@@ -1435,6 +1475,8 @@ local function wakes_more(x, y)
   end
   return false
 end
+-- Whose spells go as well at arm's length: mage and druid (a hunter's shots do not).
+local AT_HAND = { [8] = true, [11] = true }
 -- The turns tried, in degrees, when straight away leads to others.
 local TURNS = { 0, 45, -45, 90, -90 }
 
@@ -1444,9 +1486,14 @@ local TURNS = { 0, 45, -45, 90, -90 }
 -- of the ways clear, no step at all. (Oultok in the Ramparts, 25 Dec
 -- 14:10:05: off a frozen Darkcaster to within 23 yards of two packs; both
 -- came, and the tank died.)
+-- Nor to where we no longer see the target; and, a mage or druid with others of ours in the party, not at
+-- all from a creature that has mana: it casts at whom it likes from where it stands. (Oultok at Shaffar and his Beacon, the
+-- Mana-Tombs, 27 Dec 2026, 04:52:26: sixteen yards off behind a corner, "blocked by Ethereal_Wing.wmo",
+-- and back again: the first Frostbolt twelve seconds after the Frost Nova. Bolvar's find.)
 -- `flee`: for a getaway, where standing is worse: with no way clear, straight away.
 function c.back_off(yards, flee)
   if not enemy or (memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 12) then return false end
+  if not flee and AT_HAND[obs.class] and not enemy.is_player and enemy.power_type == 0 and (enemy.max_power or 0) > 0 and #(obs.party or {}) > 0 then return false end
   local dx, dy = obs.x - enemy.x, obs.y - enemy.y
   local d = math.sqrt(dx * dx + dy * dy)
   if d < 0.1 then return false end
@@ -1454,7 +1501,8 @@ function c.back_off(yards, flee)
   for _, turn in ipairs(TURNS) do
     local cos, sin = math.cos(math.rad(turn)), math.sin(math.rad(turn))
     local x, y = obs.x + (dx * cos - dy * sin) * yards, obs.y + (dx * sin + dy * cos) * yards
-    if not wakes_more(x, y) then
+    if not wakes_more(x, y) and (flee or not wb.sight or type(enemy.z) ~= "number" or
+                                 wb.sight(x, y, obs.z, enemy.x, enemy.y, enemy.z) ~= false) then
       memory.backed = obs.tick
       wb.move_to(x, y, obs.z)
       return true
@@ -2034,7 +2082,10 @@ function M.fight(o, e)
     if not c.closing or e.distance < (cls.ride_to or 14) then wb.dismount() end
     return true
   end
-  if c.waiting then return true end
+  if c.waiting then
+    if cls.cut then cls.cut(c) end   -- a cast of ours given up for what cannot wait
+    return true
+  end
   cls.fight(c)
   -- Nothing to cast at one whose shield reflects every spell: what the class has to do for
   -- itself (its `meanwhile`), and a count of what is left to stand through. (Eight fights with
@@ -2065,6 +2116,14 @@ end
 function M.reflects(o, guid)
   if obs ~= o then aura_cache[guid] = nil end
   return shield(guid, "reflect", true) ~= nil
+end
+
+-- Whether the global cooldown of our last press still runs and that spell costs one, by the client's word
+-- (wb.spell's `gcd`): pressed now it is refused for certain. For who presses beside the class (dungeon/camp.lua).
+function M.too_soon(o, id)
+  local f = wb.spell(id)
+  if not f or type(f.gcd) ~= "number" or f.gcd <= 0 then return false end
+  return memory.pressed ~= nil and o.tick >= memory.pressed and o.tick - memory.pressed < GCD_TICKS
 end
 
 -- Whether this character's class has a file.
@@ -3065,6 +3124,8 @@ end
 -- out of a fight). Called every tick: true while at it (making, laying), and
 -- nothing else that tick. Else false and one word:
 --   "done"      that one carries a soulstone, anybody's (third answer: seconds it has left)
+--               `needs`: seconds it must still last; one with less left, by the client's word, counts as none.
+--               (A stone lies fifteen minutes and rests as long: only another warlock's can go over it.)
 --   "ready"     no guid was given, and a stone is held that can be laid now
 --   "cooldown"  one was laid less than fifteen minutes ago (third answer: seconds left)
 --   "unknown"   no stone held and none can be made    "no shard"  "no mana"  "no room" (in the bags)
@@ -3073,7 +3134,7 @@ end
 local STONES = { [5232] = 20707, [16892] = 20762, [16893] = 20763, [16895] = 20764, [16896] = 20765, [22116] = 27239, [36895] = 47883 }
 local STONE_REST = 900      -- seconds, all stones together: item_template, spellcategorycooldown_1 of the same seven
 local SHARD = 6265
-function M.lay_stone(o, guid)
+function M.lay_stone(o, guid, needs)
   begin(o, nil)
   local lays = {}
   for _, spell in pairs(STONES) do lays[spell] = true end
@@ -3086,7 +3147,7 @@ function M.lay_stone(o, guid)
     end
   end
   if guid then
-    for _, a in ipairs(auras_of(guid)) do if lays[a.spell] then return false, "done", a.remaining end end
+    for _, a in ipairs(auras_of(guid)) do if lays[a.spell] and not (needs and a.remaining and a.remaining < needs) then return false, "done", a.remaining end end
   end
   local s = book["Create Soulstone"]
   if o.casting_spell and (lays[o.casting_spell] or s and o.casting_spell == s.id) then return true end

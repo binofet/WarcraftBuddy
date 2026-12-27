@@ -529,7 +529,7 @@ for key, inst in pairs(data.instances) do
   local gap = math.sqrt((o.door.x - o.meet.x) ^ 2 + (o.door.y - o.meet.y) ^ 2)
   expect(gap < 40, key .. ": door and meeting place close together", gap)
   for i, stop in ipairs(inst.stops) do
-    expect((stop.boss or stop.visit or stop.take or stop.use or stop.talk or stop.click and (stop.opens or stop.brings or stop.lit) or type(stop.jump) == "table" and stop.jump.x and stop.jump.z) and stop.x and stop.name, key .. " stop " .. i .. " complete", stop.name)
+    expect((stop.boss or stop.visit or stop.take or stop.use or stop.chest or stop.talk or stop.click and (stop.opens or stop.brings or stop.lit) or type(stop.jump) == "table" and stop.jump.x and stop.jump.z) and stop.x and stop.name, key .. " stop " .. i .. " complete", stop.name)
   end
 end
 
@@ -768,7 +768,7 @@ local function trip_for(short, far)
     end
     memory.trained_at = o.level
     memory.heard = memory.heard or {}
-    memory.heard.ragmir = { time = o.time, needs = true, short = short, map = o.map }
+    memory.heard.ragmir = { time = o.time, needs = true, short = short, map = o.map, dry = DRY }
     if SET_DOWN then memory.set_down = SET_DOWN end
     if HEALER_AT then memory.heard.ragmir.role, o.party[1].distance = "healer", HEALER_AT end
     decide(o)
@@ -1038,8 +1038,17 @@ do
   wb.cooldown = nil
 end
 wb.path = nil
+DRY = true
 t = trip_for("d", 1445)
 expect(t == nil and asked() and asks() == 1, "no water, the smith 1445 yards off: the same", table.concat(said, " | "))
+DRY = nil
+-- Short of a run's water and nobody dry (Paxdan's five, 2026-12-27 06:54:42): on, nobody asked.
+t = trip_for("dt", 1445)
+do
+  local on_as = false
+  for _, l in ipairs(said) do on_as = on_as or string.find(l, "but nobody is dry: on as we are", 1, true) ~= nil end
+  expect(t == nil and asks() == 0 and on_as and memory.shop == false, "short of water and nobody dry: on as we are, nobody asked", table.concat(said, " | "))
+end
 t = trip_for("b", 550)
 expect(t ~= nil and not asked(), "gear worn, the smith 550 yards off: the trip", table.concat(said, " | "))
 -- What a run may not begin without, said in "hi" as `start`: ammunition

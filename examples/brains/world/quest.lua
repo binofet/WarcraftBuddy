@@ -596,7 +596,7 @@ local function put_back(obs, id)
 end
 M.put_back = put_back      -- for quest_places.lua: nobody goes back for what it will not take
 
-local function acceptable(obs, id, level, cls)
+local function acceptable(obs, id, level, cls, held)       -- held: all it asks for is in our bags
   local q = store()
   if cls then
     -- Whatever its level and wherever its work: what it teaches is ours.
@@ -613,7 +613,7 @@ local function acceptable(obs, id, level, cls)
   if level and level > obs.level + 3 then return false end
   -- Work all over 1,500 yd off: make_room would drop it within the minute
   -- (eighteen taken and dropped in hw's hour to 14:07, 23 Dec).
-  if M.work_far and M.work_far(obs, id) then
+  if not held and M.work_far and M.work_far(obs, id) then
     q.far_said = q.far_said or {}
     if not q.far_said[id] then q.far_said[id] = true wb.log("not taking quest " .. id .. ": its work lies too far off") end
     return false
@@ -759,6 +759,9 @@ function M.surface(obs)
   if type(d) == "table" and not (refused and obs.tick < refused) then
     for _, object in ipairs(obs.objects) do
       if object.guid == d.guid and board_has(obs, object.entry) == "reward" then wanted = true end
+    end
+    for _, unit in ipairs(obs.units) do
+      if unit.guid == d.guid and unit.quest == "reward" then wanted = true end       -- (class_trip.lua's: 9501's taker)
     end
   end
   return sunken().up(obs, wanted)
@@ -1118,6 +1121,13 @@ function M.explore(obs, go, anchor, limit, once)
   local q = store()
   limit = math.min(limit, EXPLORE_FAR)
   local goal = q.look
+  -- Chosen in the ring round another place: that search's, not ours. Lalhil (28), hunting in Redridge, was flown to Duskwood
+  -- for a look left over from a search there, where that search was refused and the hunt flew it back: eleven flights in 14
+  -- minutes between the same two places (27 Dec, 05:45 to 05:59; 59 newcomers flew for a look from 05:25 to 06:25).
+  if goal and goal.map == obs.map and apart(goal, anchor) > limit then
+    wb.log(string.format("the look at %.0f %.0f is of another search, %.0f yd from this one: left", goal.x, goal.y, apart(goal, anchor)))
+    q.look, goal = nil, nil
+  end
   if goal and goal.map == obs.map then
     local key = goal.key
     local state = q.cells[key] and "there" or go(obs, goal, 12)
@@ -1787,6 +1797,15 @@ local function dungeon_takers()
     dungeon_list = found
   end
   return dungeon_list
+end
+local starters
+local function begun_by()
+  if not starters then
+    local ok, found = pcall(include, "quest_starters")
+    if not ok or type(found) ~= "table" then found = include("world/quest_starters") end
+    starters = found
+  end
+  return starters
 end
 local inside_of = {}
 local function taken_inside(obs, id)
@@ -3320,10 +3339,48 @@ function M.inside(obs)
   return at and true or false
 end
 
+-- A quest begun by a thing we carry, as a player does by using it: the server takes the item for the giver (tried by
+-- hand, 27 Dec: Hoof of Lakota'mani, quest 883, complete at once). That morning 561 of 738 newcomers of the Horde held
+-- 962 such quests worth taking, 842 with all they ask for. Only one taken on this map. Asked once a level: a no is for
+-- something we have not done. Looked through when the number
+-- of things or of quests, our level or the map is another than last time, and once a minute for a thing changed for another.
+local function begin_held(obs, q)
+  if obs.in_combat or obs.dead or obs.ghost or pending(obs, "quest_accept") then return false end
+  local held = holdings(obs)
+  local sign = #held .. " " .. #obs.quests .. " " .. obs.level .. " " .. obs.map
+  local seen = type(q.held_seen) == "table" and q.held_seen or {}
+  if seen.sign == sign and type(seen.at) == "number" and obs.tick >= seen.at and obs.tick - seen.at < 240 or #obs.quests >= LOG_FULL then return false end
+  local starts, asked = begun_by()[include("travel").side(obs)] or {}, type(q.held_asked) == "table" and q.held_asked or {}
+  q.held_asked = asked
+  for _, item in ipairs(held) do
+    local id = starts[item.entry]
+    if id and asked[id] ~= obs.level and not in_log(obs, id) and not (q.finished and q.finished[id]) then
+      local facts = wb.quest(id)
+      if facts and (facts.min_level or 0) <= obs.level and not taken_across(obs, id) then
+        local all = true
+        for _, need in ipairs(facts.needs or {}) do
+          local n = 0
+          for _, i in ipairs(held) do if need.kind == "item" and i.entry == need.target then n = n + (i.count or 1) end end
+          if n < (need.count or 1) then all = false end
+        end
+        if (all or has_room(obs)) and acceptable(obs, id, facts.level, nil, all) then
+          asked[id] = obs.level
+          wb.log(string.format("quest %d begins with %s, which we carry%s", id, item.name or item.entry, all and ": all it asks for is here" or ""))
+          accept(obs, item.guid, id)
+          return true
+        end
+      end
+    end
+  end
+  q.held_seen = { sign = sign, at = obs.tick }
+  return false
+end
+
 function M.step(obs, go)
   local q = store()
   settle(obs, q)
   make_room(obs, q)
+  if begin_held(obs, q) then q.busy = "held" return true end
   -- What this tick went to is kept for M.explain.
   if talk(obs) then q.busy = "talk" return true end
   if obs.tick % 4 == 0 and not obs.in_combat and M.sip(obs) then q.busy = "sip" return true end

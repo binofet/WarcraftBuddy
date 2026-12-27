@@ -20,7 +20,7 @@ local function not_in_it(obs, foes)
   local fighting, idle = {}, {}
   for _, u in ipairs(foes) do fighting[u.guid] = true end
   local sap = type(memory.sap) == "table" and memory.sap.held and memory.sap.guid or nil
-  for _, u in ipairs(obs.units or {}) do
+  for _, u in ipairs(field.idle(obs)) do   -- those beyond a full list as well
     if field.real(u) and placed(u) and not field.in_fight(u) and not fighting[u.guid] and u.guid ~= sap then idle[#idle + 1] = u end
   end
   return idle

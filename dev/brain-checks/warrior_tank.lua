@@ -40,6 +40,7 @@ local function scene(how)
       for _, s in ipairs(on[guid] or {}) do out[#out + 1] = { spell = s, harmful = false } end
       return out
     end,
+    threat = function(guid) local f = (how.foes or {})[tonumber(string.match(guid, "%d+$"))] return f and f[4] and { holder = f[4], age = 1 } or nil end,
     pet = function() return nil end, item = function() return nil end,
     cast = function(i) pressed[#pressed + 1] = names[i] return #pressed end }, { __index = function() return none end })
   local class = include("class")
@@ -84,6 +85,15 @@ p = scene{ spells = { "Battle Stance" }, rest = true, grouped = false }
 expect(p == "Battle Stance", "between fights alone: back to Battle Stance", p)
 p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = { { 3, "00000000000003A0" }, { 20, "00000000000003A1" } }, grouped = false }
 expect(p ~= "Taunt", "alone in Defensive Stance: no tanking", p)
+
+-- For the length of a cast an enemy turns to whom the spell is for and stays ours by the server's threat list
+-- (25 to 27 Dec 2026: 613 of 615 wasted Taunts went at such a one).
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = { { 3, "00000000000003A1", 0, "00000000000003a0" } } }
+expect(p == "Sunder Armor", "it looks at the healer and the list holds us: no Taunt", p)
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = { { 3, "00000000000003A1", 0, "00000000000003A0" }, { 20, "00000000000003A1", 0, "00000000000003A1" } } }
+expect(p == "Taunt", "beside such a one another that holds to the healer: Taunt", p)
+p = scene{ spells = { "Challenging Shout", "Sunder Armor" }, foes = { { 3, "00000000000003A1", 0, "00000000000003A0" }, { 6, "00000000000003A1", 0, "00000000000003A0" } } }
+expect(p == "Sunder Armor", "two such: no Challenging Shout", p)
 
 -- The healer stands behind the tank, and so does what has gone for her. Taunt
 -- needs no facing: pressed on the move, and standing without a turn first

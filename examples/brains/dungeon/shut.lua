@@ -52,9 +52,27 @@ function M.keep(obs, here, down, say, foes)
       key = key .. string.format("%.0f:%.0f ", u.x, u.y)
     end
   end
+  -- Outside, on the road: round the other side's places. Looked up every five
+  -- seconds (how often is our cost alone: the places stand still).
+  local road = type(here) == "table" and here.map ~= obs.map and type(here.outside) == "table" and here.outside
+  if road then
+    local at = memory.round_at
+    if type(at) == "number" and obs.tick >= at and obs.tick - at < 20 and memory.round_map == obs.map then return end
+    memory.round_at, memory.round_map = obs.tick, obs.map
+    rings, key = include("round_towns").rings(obs, road.map == obs.map and road.door or nil, MOST)
+  else
+    memory.round_map = nil
+  end
   if key == (memory.shut_key or "") then return end
   memory.shut_key = key
   wb.avoid(rings)
+  if road and #rings > 0 then
+    if memory.round_said ~= obs.map then
+      memory.round_said = obs.map
+      say(obs, string.format("our ways on this map go round the other side's places, where there is a way round: the %d nearest our road", #rings))
+    end
+    return
+  end
   if idle > 0 or (memory.shut_doors or 0) == doors then
     if idle > 0 and memory.shut_said ~= memory.fighting then   -- once a fight
       memory.shut_said = memory.fighting

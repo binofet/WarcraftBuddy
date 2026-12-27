@@ -69,9 +69,8 @@ M.OPEN = {
              at = { map = 530, x = 6518.6, y = -7437.8, z = 86.2 }, meet = { map = 530, x = 6551.1, y = -7186, z = 75.2 } },
   -- Underground Assault, in the Deadmines: one item off the second boss, each has
   -- its own. Three levels over the dungeon's lowest. They meet at Sentinel Hill's
-  -- inn, 1,000 yd from the mine. `guest`: this role may come without the quest;
-  -- of 22 priests who held it none was 20 (25 Dec). One who holds it goes first.
-  [2040] = { dungeon = "dm", name = "the Deadmines", side = "alliance", low = 20, high = 26, players = 5, guest = "healer",
+  -- inn, 1,000 yd from the mine.
+  [2040] = { dungeon = "dm", name = "the Deadmines", side = "alliance", low = 20, high = 26, players = 5,
              reach = 8000, gather = 9600, silent = 3600,
              at = { map = 0, x = -11208.3, y = 1672.5, z = 24.7 }, meet = { map = 0, x = -10653, y = 1167, z = 35 },
              -- From the east of Elwynn the short way cuts through Duskwood, ground of 28 to 32, and is
@@ -83,7 +82,7 @@ M.OPEN = {
   -- off a boss: each has its own (published items). The two others may take a second run: 387 wants 10
   -- of 13 prisoners, 8 of 12 convicts and 8 of 10 insurgents, of which 11, 9 and 8 stand within 30 yd
   -- of the way by the bosses; a bandana (388) is one of the five's, ten to each who wants them.
-  [386] = { dungeon = "stocks", name = "the Stockade", side = "alliance", low = 22, high = 30, players = 5, guest = "healer",
+  [386] = { dungeon = "stocks", name = "the Stockade", side = "alliance", low = 22, high = 30, players = 5,
             also = { [377] = true, [378] = true, [387] = true, [388] = true, [391] = true },
             reach = math.huge, gather = GATHER, silent = 3600,
             at = { map = 0, x = -8761.8, y = 848.6, z = 87.8 }, meet = { map = 0, x = -8764.8, y = 846.1, z = 87.5 } },
@@ -91,16 +90,17 @@ M.OPEN = {
   -- more, and a hundred of 19 to 22 hold its quests (26 Dec). They meet at its door
   -- in the Cleft of Shadow, a trader 69 yd off. The lost satchel (5722) is complete
   -- the moment it is taken: who takes it lies inside.
-  [5723] = { dungeon = "rfc", name = "Ragefire Chasm", side = "horde", low = 15, high = 22, players = 5, guest = "healer",
+  [5723] = { dungeon = "rfc", name = "Ragefire Chasm", side = "horde", low = 15, high = 22, players = 5,
              also = { [5722] = true, [5725] = true, [5728] = true, [5761] = true }, inside = { [5722] = true },
              reach = math.huge, gather = GATHER, silent = 3600,
              at = { map = 1, x = 1818, y = -4427, z = -18 }, meet = { map = 1, x = 1813.5, y = -4418.6, z = -18.6 } },
   -- The Wailing Caverns, in the Barrens: both sides go (the owner, 26 Dec), each five
   -- of one side. The Horde meets at the Crossroads' inn, 560 yd from the door, the
-  -- Alliance at Ratchet's. 962 and 914 are the Horde's, the rest anybody's.
-  [962] = { dungeon = "wc", name = "the Wailing Caverns", side = "both", low = 20, high = 25, players = 5, guest = "healer",
+  -- Alliance at Ratchet's. 962 and 914 are the Horde's, the rest anybody's. `wary`: a guest of
+  -- this side comes only by a way fit for its level, as Ratchet lies in the Horde's country.
+  [962] = { dungeon = "wc", name = "the Wailing Caverns", side = "both", low = 20, high = 25, players = 5,
             also = { [914] = true, [959] = true, [1486] = true, [1487] = true, [1491] = true },
-            reach = math.huge, gather = GATHER, silent = 3600,
+            reach = math.huge, gather = GATHER, silent = 3600, wary = "alliance",
             at = { map = 1, x = -740.1, y = -2214.2, z = 16.1 },
             meet = { horde = { map = 1, x = -407.1, y = -2645.2, z = 96.3 }, alliance = { map = 1, x = -1050, y = -3664.8, z = 24 } } },
   -- And how the Alliance's five get there: `journey` (abroad.lua) is no run but the way to
@@ -270,7 +270,7 @@ end
 -- Fit for a dungeon: room in the bags or something to sell at the door, water, and a tank with
 -- Taunt and a shield. Else why not. How many places are free is no reason: 54 of the first
 -- 72 refused for the Wailing Caverns had 1 to 5, and 22 to 34 things to sell (26 Dec).
-local function unfit(obs, w)
+local function unfit(obs, w, as_guest)
   if ((obs.free_slots or 0) < 1 or memory.bags_full) and not to_sell(obs) then return "bags" end
   if DRINKS[obs.class] and include("water").stock(obs) < 5 then return "water" end
   if obs.class ~= 1 then return nil end
@@ -283,7 +283,7 @@ local function unfit(obs, w)
   c.shield = shield                                  -- not for sale (quest.lua, keep)
   if not taunt then return "no Taunt" end
   if shield then return nil end
-  if type(c.shop) ~= "table" then
+  if not as_guest and type(c.shop) ~= "table" then      -- (a guest buys none for it)
     c.shop = shield_shop(obs, c)
     if c.shop then
       wb.log(string.format("company: a shield for %s: to %s, %.0f yd, for %d of our %d", w.name,
@@ -292,7 +292,10 @@ local function unfit(obs, w)
   end
   return "no shield"
 end
-local function guest(w, obs) return w.guest ~= nil and part(w, obs.class) == w.guest end
+-- A guest comes to a dungeon without any of its quests, whatever its class, where a five lacks one
+-- (the coordinator, 27 Dec, for both sides). Of 178 of the Alliance who held the Deadmines' quest that
+-- morning, and of 342 with one of the Stockade's, 0 and 4 were warriors: no tank, no five.
+local function guest(w) return w.dungeon ~= nil and not w.journey and not w.march end
 
 -- On a march: said on a board of its own, once a minute, by the caller while the five gather and by
 -- each of them from the start until home. Until a five has been there and back won, one at a time.
@@ -370,7 +373,8 @@ end
 
 local function free(obs, id, peer)
   local w, quest = M.OPEN[id], held(obs, id)
-  if not quest and not guest(w, obs) then return false end
+  local as_guest = not quest
+  if as_guest and not guest(w) then return false end
   quest = quest or {}
   if quest.complete and not (w.inside and w.inside[quest.id]) or quest.failed or obs.level < w.low or obs.level > w.high then return false end
   local at = (w.side == "both" or w.side == side_of(obs)) and meet(w, obs)
@@ -386,9 +390,9 @@ local function free(obs, id, peer)
   if w.march and taken(obs, w, peer and { [peer] = true }) then return false end
   local rest = store().rest
   if type(rest) == "number" and obs.tick < rest and obs.tick >= rest - REST then return false end
-  local why = w.dungeon and unfit(obs, w) or w.march and no_way(obs, w, at)
+  local why = w.dungeon and unfit(obs, w, as_guest) or (w.march or as_guest and w.wary == side_of(obs)) and no_way(obs, w, at)
   if not why then return true end
-  if why == "planning" then return false end         -- known at the next look
+  if why == "planning" or as_guest then return false end         -- known at the next look; a guest is not missed
   local c = store()                                  -- said once an hour: who could go but for this
   if not (type(c.unfit) == "number" and obs.tick >= c.unfit and obs.tick - c.unfit < 14400) then
     c.unfit = obs.tick
@@ -479,11 +483,12 @@ local function companions()
 end
 
 -- The order they are asked in, by the caller and by one the call is handed to: one who holds the
--- quest before a guest, then an old companion (the owner's team, 26 Dec), then the nearest.
+-- quest before a guest, of guests the one who was a guest least often, then an old companion (the
+-- owner's team, 26 Dec), then the nearest.
 local function in_order(list)
   local old = companions()
   for _, e in ipairs(list) do e.old = old[string.lower(e.name)] == true end
-  table.sort(list, function(a, b) if a.guest ~= b.guest then return b.guest == true end if a.old ~= b.old then return a.old end if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
+  table.sort(list, function(a, b) if a.guest ~= b.guest then return b.guest == true end if a.times ~= b.times then return a.times < b.times end if a.old ~= b.old then return a.old end if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
 end
 
 local function call(obs, c, id, list)
@@ -535,7 +540,7 @@ local function others(obs, id)
        type(e.level) == "number" and type(e.class) == "number" and e.side == side and e.map == at.map and
        obs.time - e.time < FRESH and obs.time - e.time > -5 and e.level >= w.low and e.level <= w.high then
       local d = flat(e, at)
-      if d <= (w.reach or REACH) then all[#all + 1] = { name = name, d = d, class = e.class, level = e.level, guest = e.holds == false, since = e.since } end
+      if d <= (w.reach or REACH) then all[#all + 1] = { name = name, d = d, class = e.class, level = e.level, guest = e.holds == false, times = e.holds == false and tonumber(e.times) or 0, since = e.since } end
     end
   end
   return all
@@ -544,11 +549,13 @@ local function read(obs, c, id)
   local w, side = M.OPEN[id], side_of(obs)
   c.since[id] = c.since[id] or obs.time
   wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = side,
-                       holds = held(obs, id) ~= nil })
+                       holds = held(obs, id) ~= nil, times = tonumber(c.guested) or 0 })
   c.posted = type(c.posted) == "table" and c.posted or {}
   c.posted[id] = true
   -- A guest never calls, and nobody waits for it to: it would take the place of one who holds the quest.
-  local first, sound, has = held(obs, id) ~= nil, role(obs.class) ~= "other", { [part(w, obs.class)] = true }
+  -- (Nor does it read the board: hundreds may stand there.)
+  if not held(obs, id) then return false end
+  local first, sound, has = true, role(obs.class) ~= "other", { [part(w, obs.class)] = true }
   local all = others(obs, id)
   for _, e in ipairs(all) do
     has[part(w, e.class)] = true
@@ -682,6 +689,10 @@ local function begin(obs, co, names)
   local ok, why = false, "another five is on its way"
   if not (w.march and before_us(obs, w, co, five)) then ok, why = include("dungeon/chance").begin(names, w.dungeon) end
   wb.log(string.format("company: %s for %s: %s", table.concat(names, ", "), w.name, ok and "the run begins" or "no run, " .. tostring(why)))
+  if ok and guest(w) and not held(obs, co.quest) then
+    c.guested = (tonumber(c.guested) or 0) + 1
+    wb.log(string.format("company: a guest for %s, with none of its quests: our run no. %d as one", w.name, c.guested))
+  end
   if ok then c.run = { quest = co.quest, at = obs.time, free = obs.free_slots } else c.rest = obs.tick + REST end
   if not w.march then return end
   wb.post(march_board(w), ok and { time = obs.time } or nil)
@@ -1056,7 +1067,7 @@ function look(obs)
   local c = store()
   if not loaded then                                 -- at a load: no post of ours stands, and we do not all read at once
     loaded = true
-    for id, w in pairs(M.OPEN) do if held(obs, id) or guest(w, obs) then wb.post(board(id), nil) end end
+    for id, w in pairs(M.OPEN) do if held(obs, id) or guest(w) then wb.post(board(id), nil) end end
     -- The board is empty after a restart: one who has won a march says again that it can be done.
     local life = M.marches and include("lineage").record()
     for _, d in ipairs(type(life) == "table" and type(life.record) == "table" and type(life.record.deeds) == "table" and life.record.deeds or {}) do
@@ -1084,7 +1095,7 @@ function look(obs)
       co.have = true
       if co.members[me()] then co.members[me()].have = true end
       tell(co, co.caller, "have")
-    elseif not quest and not co.have and not guest(M.OPEN[co.quest], obs) then                     -- not in our log any more
+    elseif not quest and not co.have and not guest(M.OPEN[co.quest]) then                     -- not in our log any more
       if co.caller == me() then return off(obs, co, "the quest is gone") end
       tell(co, co.caller, "out", "no such quest")
       return over(obs, "the quest is gone")
@@ -1132,7 +1143,7 @@ function look(obs)
   -- On every board one is free for; off those it no longer is.
   if type(c.posted) == "number" then c.posted = { [c.posted] = true } end
   for id, w in pairs(M.OPEN) do
-    if not held(obs, id) and not guest(w, obs) then c.since[id] = nil end
+    if not held(obs, id) and not guest(w) then c.since[id] = nil end
     if free(obs, id) then
       if read(obs, c, id) then return end
     elseif type(c.posted) == "table" and c.posted[id] then
@@ -1277,6 +1288,33 @@ local function sold_off(obs, co)
   return false
 end
 
+-- On the way in and while the others come: a quest of this dungeon that is on offer in our sight is
+-- taken before we go in. Warden Thelwater gives 387 at 41 yd from where they meet for the Stockade;
+-- four of the first ten took it after their run, and need a second one for it (26 Dec, 19:31). Which
+-- giver has what is the game's data; how far to try and when to leave it is quest.lua's.
+local function last_quests(obs, co)
+  if obs.in_combat or not wb.quests_of then return false end
+  local w, q = M.OPEN[co.quest], type(memory.quest) == "table" and memory.quest or {}
+  for _, unit in ipairs(obs.units or {}) do
+    local skip = type(q.skip) == "table" and q.skip[unit.guid]
+    if unit.quest == "offer" and not unit.hostile and not (skip and obs.tick < skip) then
+      for _, row in ipairs(wb.quests_of(unit.entry) or {}) do
+        local held = false
+        for _, have in ipairs(obs.quests or {}) do held = held or have.id == row.quest end
+        if not row.ender and not held and (row.quest == co.quest or w.also and w.also[row.quest]) then
+          if not include("quest").talk_to(obs, unit) then break end
+          if co.giver ~= unit.guid then
+            co.giver = unit.guid
+            wb.log(string.format("company: %s has quest %d for %s: taken before we go in", unit.name or "a giver", row.quest, w.name))
+          end
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 -- Out of a dungeon with full bags, by the hearthstone to the inn where the five met: its
 -- traders are there. (26 Dec: of the 50 of the first ten Caverns fives 48 came out with 0 to
 -- 2 places free, and 36 of 41 had sold nothing five minutes later; every trader was
@@ -1398,6 +1436,7 @@ function M.go(obs, walk)
   if co.phase == "meet" then
     if fetch_pole(obs, co) then return true end
     if w.dungeon and (type(co.sold) == "table" or flat(obs, at) <= HERE) and sold_off(obs, co) then return true end
+    if w.dungeon and last_quests(obs, co) then return true end
     if flat(obs, at) > HERE then
       if w.via and co.by == nil then                   -- the way there refused: by the place between
         local how = walk(obs, at, HERE - 5)

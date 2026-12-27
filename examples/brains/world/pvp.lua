@@ -136,7 +136,8 @@ function M.step(obs, go)
   -- On the way to a dungeon nobody begins it: five of each side met at the Deadmines' mine, and
   -- a war came of it (26 Dec 09:37). On the hunt one that strikes a mate is company.fight's.
   local struck = struck_us(obs, s)
-  if not struck and (include("company").on() or guarded(obs, s)) then
+  -- Nor on the ground of a service while its truce lasts, by one who was told of it (brawl_ground.lua, 27 Dec).
+  if not struck and (memory.brawl_ground and include("brawl_ground").truce(obs) or include("company").on() or guarded(obs, s)) then
     s.foe = nil
     return false
   end

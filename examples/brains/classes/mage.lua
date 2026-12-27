@@ -55,7 +55,41 @@ local function blast(level) return 0.07 * level * level + 1.2 * level end
 -- (a pack not pulled yet) is no foe of this fight.
 local function fighting(u) return u.unit_flags == nil or math.floor(u.unit_flags / 0x80000) % 2 == 1 end
 
+-- One of our party in view, to whom a knot at our feet turns as well.
+local function beside(c)
+  for _, u in ipairs(c.obs.units) do
+    if u.in_party and u.is_player and u.hostile == false and not u.dead then return true end
+  end
+  return false
+end
+
+-- Ice Block leaves Hypothermia on us, and while that is there no second one goes (the spell's own
+-- data, 45438), so Cold Snap would be thrown away too. (129 recordings of ten mages, 23 to 27 Dec 2026: 25 of
+-- 31 Cold Snaps came within 40 seconds of an Ice Block, none of the 25 brought another in time. Cold
+-- Snap for a block that was only waiting for the global cooldown: Uther's find, Norbel in Stratholme, 27 Dec, 09:46:28.)
+local function last_breath(c) return c.hp < 0.2 and not c.has("Hypothermia") end
+local GLOBAL = 1.5      -- seconds: the global cooldown (Spell.dbc)
+local function cooling(c, name)
+  local id = c.known(name)
+  return id and wb.cooldown(id) > GLOBAL
+end
+
+-- Asked while a cast of our own is under way (class.lua): nearly dead, and Ice Block would go. The cast
+-- is given up for it. (Same recordings: 28 of the 91 times a mage of level 30 and more fell under a fifth it
+-- was in the middle of a cast, 0.9 s from its end in the middle, 2.6 s at most.)
+function M.cut(c)
+  local own = c.obs.casting_spell
+  if not own or own == 0 or not c.free or not last_breath(c) or not c.ready("Ice Block") then return false end
+  if memory.mage_cut == memory.pressed_at then return true end   -- asked for already, once a cast
+  memory.mage_cut = memory.pressed_at
+  wb.cancel(own)
+  wb.log(string.format("nearly dead: a cast given up for Ice Block, %.1f s before its end", c.obs.cast_remaining or 0))
+  return true
+end
+
 function M.fight(c)
+  -- In our own Ice Block nothing goes (refused as stunned, 165 presses in those recordings).
+  if c.has("Ice Block") then return true end
   if channelling(c) then return true end
   if c.hp >= 0.2 and c.stepping() then return true end
   local e = c.enemy
@@ -86,12 +120,15 @@ function M.fight(c)
   local coned = melee and c.aura(melee, "Cone of Cold")
   local slow = not burst and melee and not frozen and not coned and c.known("Frost Nova") and not c.ready("Frost Nova")
   return c.interrupt("Counterspell")
-      or (c.hp < 0.2 and (c.cast("Ice Block") or (c.known("Ice Block") and c.cast("Cold Snap"))))
+      or (last_breath(c) and (c.cast("Ice Block") or (cooling(c, "Ice Block") and c.cast("Cold Snap"))))
       or (c.obs.in_combat and c.buff("Ice Barrier"))
       or (melee and c.cast("Frost Nova"))
       -- Away from what is frozen. Not from what is only slowed: it follows, and
-      -- a step every three seconds leaves no time to cast.
-      or (frozen and c.dist < 10 and c.back_off(15))
+      -- a step every three seconds leaves no time to cast. Nor out of a knot with our party in it:
+      -- the Cone comes first. (Oultok at Shaffar and his Beacons, the Mana-Tombs, 27 Dec 2026, 04:52:26: Frost
+      -- Nova, fifteen yards off in 3.4 s, no Cone and no Arcane Explosion, 851 damage in the first
+      -- fifteen seconds; without that step at 04:31 and 04:41, 6,114 and 5,285.)
+      or (frozen and c.dist < 10 and not (burst and beside(c)) and c.back_off(15))
       or (coned and c.dist < 10 and c.back_off(15))
       or (dying and c.cast("Fire Blast", e))
       -- What one instant kills is not worth a cast of 2.5 seconds: a totem of 5 health that
@@ -118,7 +155,8 @@ end
 function M.evade(c)
   local p = c.outclassed()
   if not p then return false end
-  return (c.hp < 0.25 and c.cast("Ice Block"))
+  if c.has("Ice Block") then return true end
+  return (c.hp < 0.25 and not c.has("Hypothermia") and c.cast("Ice Block"))
       or (c.enemies(10) > 0 and c.cast("Frost Nova"))
       or false
 end

@@ -25,8 +25,9 @@
 -- It sets itself no limit of deaths, time or yards: none is measured yet
 -- (AGENTS.md, "Numbers come from data"). Each death is logged with the yards
 -- won, the seconds and the wear, for the first walks to show what a limit
--- would be. It ends when a piece we wear breaks, when the planner knows no
--- way, or on the caller's word.
+-- would be. It ends when a piece we wear breaks (but not one of the cheap ones
+-- left on because the bags were full), when the planner knows no way, or on the
+-- caller's word.
 --
 -- memory.enemy_ground is a table while on such a way and for as long as we
 -- are dead on it: no death then is one to learn a place or a creature from.
@@ -406,7 +407,18 @@ local function dead(obs, g)
       say(string.format("death %d at %.0f %.0f: %.0f yards since the last, %.0f to go, %.0f s undressed, the most worn piece lost %.0f%%, %d in the bags",
                         g.deaths, obs.x, obs.y, won, left, g.spent, 100 * lost, #g.off))
     end
-    if broken then
+    if broken and g.bared and #g.off > 0 then
+      -- Some are in the bags, the dearest first, and this one stayed on for want
+      -- of a slot: a cheap one, which a smith makes whole again. We go on.
+      -- (Ragmir, 2026-12-27 07:48:22, on the way through Stormwind to the Stockade:
+      -- no slot free at the start, five pieces worth 14 to 24 silver on, half gone
+      -- in five deaths, 345 yards to go at 68 a death.)
+      if type(g.cheap) ~= "table" then g.cheap = {} end
+      if not g.cheap[broken] then
+        g.cheap[broken] = true
+        say(broken .. " broke, one left on for want of a slot: on all the same")
+      end
+    elseif broken then
       g.broken = broken
       close(obs, g, broken .. " broke", false)
     end
@@ -498,15 +510,30 @@ function M.step(obs)
   end
   if undress(obs, g) then return true end
   if g.knock and g.back then
-    if walk(obs, g, g.back) == "going" then return true end
-    g.knock = nil
+    -- Eight yards from the door at least, as party.lua's through(): one who stands
+    -- between the two is "there" at both. (Ragdan, Ragtok and Ragbol before the
+    -- Stockade, 2026-12-27 08:15 to 08:20: 2.9 yards from the door, outside what
+    -- the server takes for its crossing, 0.9 from the place to go back to; no step
+    -- was ordered, and nothing said.)
+    local far, back = gap3(g.back, g.to), g.back
+    if far > 0 and far < 8 then
+      back = { x = g.to.x + (g.back.x - g.to.x) * 8 / far, y = g.to.y + (g.back.y - g.to.y) * 8 / far, z = g.back.z }
+    end
+    if walk(obs, g, back) == "going" then return true end
+    g.knock, g.pushed = nil, nil
   end
   local got, why = walk(obs, g, g.dress or g.to)
   if got == "there" and g.into then
     -- At a door that has not taken us: back the way we came, and at it again
     -- (the server takes the crossing, not the standing in it).
     if obs.moving then return true end
-    if g.back then g.knock = true else wb.move_to(g.to.x, g.to.y, g.to.z) end
+    if g.back and g.pushed then
+      g.knock = true
+      if not g.knocked then g.knocked = true say("at the door, and it has not taken us: back, and at it again") end
+    else
+      g.pushed = true
+      wb.move_to(g.to.x, g.to.y, g.to.z)   -- the last steps, onto the very place
+    end
   elseif got == "there" then close(obs, g, g.dress and "where we dress" or "the end of the way", true)
   elseif got == "none" then close(obs, g, "no way on: " .. why, false) end
   return true

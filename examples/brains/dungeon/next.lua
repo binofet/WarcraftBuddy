@@ -130,4 +130,29 @@ function M.pick(obs, instances, party)
   return best
 end
 
+-- In the meantime, for a party whose healer carries no mana potion to a place
+-- where that has lost the last fight (`mana_potions` in its row): another on the
+-- same side of the sea that we are all high enough for, begun at the highest
+-- level, cleared or not. Nil: there is none, or the healer has some, or has not
+-- said lately (share.lua: how many, every twenty seconds while under five).
+local LATELY = 40   -- share.lua's FRESH: seconds such a word is good for
+function M.instead(obs, instances, key)
+  local here = instances[key]
+  local a = memory.potion_ask
+  if type(here) ~= "table" or not here.mana_potions or type(a) ~= "table" or a.have ~= 0 or type(a.time) ~= "number" or
+     (memory.now or 0) - a.time > LATELY or (memory.now or 0) < a.time then return nil end
+  local low = obs.level
+  for _, m in ipairs(obs.party or {}) do if type(m.level) == "number" and m.level > 0 then low = math.min(low, m.level) end end
+  local side, best = HORDE[obs.race] and "horde" or "alliance", nil
+  for other, inst in pairs(instances) do
+    local lv = type(inst) == "table" and inst.levels
+    if type(lv) == "table" and inst.outside and not inst.raid and not inst.mana_potions and low >= lv[1] and inst.outside.map == here.outside.map and
+       (inst.land == nil or inst.land == side) then
+      local b = best and instances[best].levels[1]
+      if not b or lv[1] > b or lv[1] == b and other < best then best = other end
+    end
+  end
+  return best, a.name
+end
+
 return M

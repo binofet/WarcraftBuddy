@@ -32,8 +32,8 @@ local function fresh(w)
       local f = (h + 2 - 30) / (h - l)
       return not on_cap(a + (x - a) * f, b + (y - b) * f)
     end,
-    path = function(x, y, z) W.asked = (W.asked or 0) + 1 if W.asked % 2 == 1 then return nil, "planning" end return { partial = level(z) ~= level(W.z), points = {} } end,
-    path_from = function(fx, fy, fz, x, y, z) return { partial = W.cut or level(fz) ~= level(z) or W.others == z, points = {} } end,
+    path = function(x, y, z) if W.hole then return { partial = z < 15, points = {} } end W.asked = (W.asked or 0) + 1 if W.asked % 2 == 1 then return nil, "planning" end return { partial = level(z) ~= level(W.z), points = {} } end,
+    path_from = function(fx, fy, fz, x, y, z) if W.hole then return { partial = true, points = {} } end return { partial = W.cut or level(fz) ~= level(z) or W.others == z, points = {} } end,
     auras = function() return W.hover and { { spell = 31719 } } or {} end,
     spell = function(i) return { auras = { i == 31719 and 201 or 0, 0, 0 } } end,
     step = function(x, y, z) W.steps = (W.steps or 0) + 1 W.sink = { x = x, y = y, z = z } return true end,
@@ -99,6 +99,10 @@ fresh({ bank = 25 }) W.x = 20 tick(8) W.z = 25 tick(40)
 expect(W.jumps == 0 and not W.held and not lines():find("left in the air", 1, true), "on a bank with no walking map: not in the air, no jump", W.jumps .. " " .. lines())
 fresh({ bank = 25, hover = true }) W.x = 20 tick(8) W.z = 52 tick(1)
 expect(W.held, "in the air well above such a bank: down", lines())
+-- A hole in the map's floor, not in the ground's (Gardan's mage, Stratholme, 2026-12-27 10:43:00): a way from here, none from below.
+fresh({ hole = true }) W.x = 20 W.z = 30 tick(8) W.z = 27 tick(40)
+expect(W.jumps == 0 and W.z == 27 and lines():find("we stand", 1, true) and #W.said == 1, "a hole in the map where a way leads on, none back from the floor below: no jump, said once", W.jumps .. " " .. lines())
+expect(memory.perched == nil, "and forgotten", tostring(memory.perched))
 fresh({ hp = 5 }) W.x = 20 tick(8) W.z = 40 tick(40)
 expect(W.jumps == 0, "a fall that would kill: not taken", lines())
 

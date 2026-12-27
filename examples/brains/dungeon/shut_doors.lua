@@ -1,0 +1,150 @@
+-- A shut door is a wall.
+-- The walking map has no doors in it and the server lets a walk through a shut
+-- one pass, so our ways went straight through. No player can do that. Degdan's
+-- five walked through the shut Courtyard Door of Shadowfang Keep 23 times on
+-- 2026-12-27 from 09:10:13, after a worg on its far side, and at 09:33:08
+-- opened it with the lever that stands behind it; the prisoner who opens it was
+-- never spoken to. Twelve of twenty-two recordings of our best runs show a way
+-- through a door that stayed shut.
+-- So: every walk and every approach asked for is laid over the leaves of the
+-- doors that stand shut (door_leaves.lua: the published places, the client's
+-- own boxes). One across it that a hand of ours may open is opened first, on
+-- the way; by any other there is no way. And whoever is about to run into a
+-- shut leaf all the same stops before it.
+local camp = include("camp")
+local M = {}
+
+local DOOR = 0
+local CLICK = 4    -- the server refuses a click from beyond 5 yards (party.lua, doors)
+local AGAIN = 8    -- ticks before the same door is tried again: it takes a moment to be seen open
+local now, row     -- this tick's look about, and the instance's row
+
+local function side(ax, ay, bx, by, px, py) return (bx - ax) * (py - ay) - (by - ay) * (px - ax) end
+
+-- Does the step from p to q go through this leaf?
+local function through(l, px, py, pz, qx, qy, qz)
+  if side(l[4], l[5], l[6], l[7], px, py) * side(l[4], l[5], l[6], l[7], qx, qy) >= 0 or
+     side(px, py, qx, qy, l[4], l[5]) * side(px, py, qx, qy, l[6], l[7]) >= 0 then return false end
+  local z = ((pz or l[8]) + (qz or pz or l[8])) / 2
+  return z > l[8] - 3 and z < l[9]   -- a step's height below its foot: the floor is not the door's to the inch
+end
+
+-- The leaves that stand shut in view: { leaf, object }. Worked out once a tick.
+local function shut()
+  if not now then return {} end
+  if now.shut then return now.shut end
+  local out, all = {}, include("door_leaves")[now.map]
+  for _, o in ipairs(all and now.objects or {}) do
+    if o.type == DOOR and o.ready and type(o.x) == "number" then
+      for _, l in ipairs(all) do
+        if l[1] == o.entry and math.abs(l[2] - o.x) < 1 and math.abs(l[3] - o.y) < 1 then out[#out + 1] = { leaf = l, o = o } end
+      end
+    end
+  end
+  now.shut = out
+  return out
+end
+
+-- The first shut door the way to a place goes through, or nil. Second:
+-- "planning" while the way is not known yet.
+function M.between(place)
+  if type(place) ~= "table" or type(place.x) ~= "number" or #shut() == 0 or not rawget(wb, "path") then return nil end
+  local key = string.format("%.0f %.0f %.0f", place.x, place.y, place.z or 0)
+  local known = now.ways[key]
+  if known ~= nil then return known or nil end
+  local way, why = wb.path(place.x, place.y, place.z or now.z)
+  if type(way) ~= "table" or type(way.points) ~= "table" then return nil, why end
+  local px, py, pz = now.x, now.y, now.z
+  for _, p in ipairs(way.points) do
+    for _, d in ipairs(shut()) do
+      -- (To the door itself is not through it.)
+      if (math.abs(d.o.x - place.x) > 1 or math.abs(d.o.y - place.y) > 1) and through(d.leaf, px, py, pz, p[1], p[2], p[3]) then now.ways[key] = d return d end
+    end
+    px, py, pz = p[1], p[2], p[3]
+  end
+  now.ways[key] = false
+  return nil
+end
+
+-- May a hand of ours open it? Not one that a death opens, that a stop's own
+-- thing opens, or that is a prisoner's cell; else what its lock says.
+function M.by_hand(o)
+  if row then
+    if row.cells and row.cells[o.entry] then return false end
+    if row.opened_by and (row.opened_by[o.entry] or row.opened_by[o.name or ""]) then return false end
+    for _, s in ipairs(row.stops or {}) do if s.with and s.opens == o.entry then return false end end
+  end
+  return (camp.may_use(now, o)) == true
+end
+
+local function say(text) wb.log(string.format("DG %.1f %s", memory.now or 0, text)) end
+local function once(what, o, text)
+  if type(memory.wall_said) ~= "table" then memory.wall_said = {} end
+  local key = what .. tostring(o.guid)
+  if memory.wall_said[key] then return end
+  memory.wall_said[key] = true
+  say(text)
+end
+
+local function leaf_off(l)   -- how far we stand from the leaf
+  local dx, dy = l[6] - l[4], l[7] - l[5]
+  local t = math.max(0, math.min(1, ((now.x - l[4]) * dx + (now.y - l[5]) * dy) / math.max(dx * dx + dy * dy, 0.01)))
+  return math.sqrt((l[4] + t * dx - now.x) ^ 2 + (l[5] + t * dy - now.y) ^ 2)
+end
+
+-- Before a walk to a place. nil: no shut door on the way, walk. Else what to
+-- answer in its stead: true, we are at the door; or false and why.
+-- `creature`: a living thing, which nobody walks up to a closed door for.
+function M.before(place, creature, approach)
+  if not now or now.dead or now.ghost then return nil end
+  if type(place) == "table" and type(place.x) == "number" then memory.walk_to = { x = place.x, y = place.y, z = place.z } end
+  local d = M.between(place)
+  if not d then return nil end
+  local o, name = d.o, d.o.name or tostring(d.o.entry)
+  local tried = memory.door_tried
+  if type(tried) ~= "table" or tried.guid ~= o.guid or type(tried.at) ~= "number" or type(tried.n) ~= "number" or now.tick < tried.at then tried = nil end
+  -- Three clicks and still shut: this one is not a hand's to open after all.
+  local hand = M.by_hand(o) and not (tried and tried.n >= 3 and now.tick - tried.at >= AGAIN)
+  if not hand then
+    once("wall", o, string.format("%s stands shut across our way to %.0f %.0f: no way there while it does", name, place.x, place.y))
+    if creature or (o.distance or 0) <= 6 or leaf_off(d.leaf) <= 6 then return false, "no path: a shut door, " .. name end
+    return approach(o.guid, 3)   -- up to it: what opens it is looked for there (party.lua, doors)
+  end
+  if (o.distance or 0) > CLICK and leaf_off(d.leaf) > 3 then return approach(o.guid, 3) end
+  if now.moving then wb.stop() return true end
+  if tried and now.tick - tried.at < AGAIN then return true end
+  memory.door_tried = { guid = o.guid, at = now.tick, n = (tried and tried.n or 0) + 1 }
+  say("opening " .. name .. ", shut across our way")
+  wb.use_object(o.guid)
+  return true
+end
+
+-- Every tick, before anything else is decided. Stops one about to run into a
+-- shut leaf: a way asked for before the door was in view, or before it shut.
+-- True when it did.
+function M.look(obs, here)
+  now, row = obs, here
+  now.ways = {}
+  local tried = memory.door_tried
+  if type(tried) == "table" then
+    for _, o in ipairs(obs.objects or {}) do if o.guid == tried.guid and not o.ready then memory.door_tried = nil end end   -- it opened: counted afresh
+  end
+  if not (here and obs.map == here.map) or obs.dead or obs.ghost or not obs.moving or type(obs.facing) ~= "number" or #shut() == 0 then return end
+  -- As far as two ticks carry us: this one, and the one in which the stop is told.
+  local far = (type(obs.run_speed) == "number" and obs.run_speed or 7) / 2
+  local qx, qy = obs.x + far * math.cos(obs.facing), obs.y + far * math.sin(obs.facing)
+  for _, d in ipairs(shut()) do
+    if through(d.leaf, obs.x, obs.y, obs.z, qx, qy, obs.z) then
+      -- Passing it by round a corner is no fault: the way we were sent tells.
+      local on, why = M.between(memory.walk_to)
+      if on or why or not memory.walk_to then
+        wb.stop()
+        obs.moving = false
+        once("stop", d.o, "stopped before " .. (d.o.name or tostring(d.o.entry)) .. ", which stands shut")
+        return true
+      end
+    end
+  end
+end
+
+return M

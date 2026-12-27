@@ -27,4 +27,22 @@ function M.list(items, obs, food)
   return scrolls
 end
 
+-- Drink over `keep` pieces, whole stacks, the cheapest first: what goes when the
+-- bags must take in the gear we wear (camp.lua, bare_soon).
+function M.drinks(items, keep, drink)
+  local all, have = {}, 0
+  for _, item in ipairs(items) do
+    if not item.worn and drink(item) then
+      have = have + (item.count or 1)
+      if (item.sell_price or 0) > 0 then all[#all + 1] = item end
+    end
+  end
+  table.sort(all, function(a, b) if a.sell_price ~= b.sell_price then return a.sell_price < b.sell_price end return tostring(a.guid) < tostring(b.guid) end)
+  local out = {}
+  for _, item in ipairs(all) do
+    if have - (item.count or 1) >= keep then out[#out + 1] = item have = have - (item.count or 1) end
+  end
+  return out
+end
+
 return M

@@ -36,6 +36,8 @@ enum : uint16_t {
   UNIT_NATIVE_DISPLAY_ID = 0x44,
   UNIT_MOUNT_DISPLAY_ID = 0x45,
   UNIT_BYTES_1 = 0x4a,        // stand state, ...
+  UNIT_PETNUMBER = 0x4b,             // 0: no name of its own
+  UNIT_PET_NAME_TIMESTAMP = 0x4c,
   UNIT_DYNAMIC_FLAGS = 0x4f,
   UNIT_CREATED_BY_SPELL = 0x51,
   UNIT_NPC_FLAGS = 0x52,

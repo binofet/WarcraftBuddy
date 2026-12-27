@@ -84,11 +84,24 @@ local function weapon_back(obs)
   if fished or type(memory.fishing) == "table" then include("fishing").guard(obs) end
 end
 
--- On a hand-in trip (quest.lua) that ends on Teldrassil, for as long as quest.lua lets one last: an hour.
+-- On a hand-in trip (quest.lua) that ends on Teldrassil, for as long as quest.lua lets one last: an hour. A taker less
+-- than a trip away is a goal only: Fonmir (25), with 6344 for Rut'theran itself, came and was shipped back every five
+-- minutes (27 Dec, 05:25 to 06:25; five more with it). quest.lua drops a goal that is paid or has no way.
 local function pays_here(obs)
-  local t = memory.quest and memory.quest.trip
-  return type(t) == "table" and type(t.x) == "number" and type(t.y) == "number" and type(t.at) == "number" and
-         obs.tick >= t.at and obs.tick - t.at < 14400 and travel.island(t)
+  local q = type(memory.quest) == "table" and memory.quest or {}
+  local t, g = q.trip, q.goal
+  if type(g) == "table" and g.complete == true and type(g.x) == "number" and type(g.y) == "number" and travel.island(g) then
+    for _, held in ipairs(obs.quests or {}) do if held.id == g.quest and held.complete and not held.failed then return true end end
+  end
+  -- `long`: how many ticks its own file lets the trip last.
+  local function here(trip, long)
+    return type(trip) == "table" and type(trip.x) == "number" and type(trip.y) == "number" and type(trip.at) == "number" and
+           obs.tick >= trip.at and obs.tick - trip.at < long and travel.island(trip)
+  end
+  -- A class trip (class_trip.lua) likewise: six druids flew in for their teacher in Darnassus 102 times by 27 Dec,
+  -- and were shipped off the second they were set down.
+  local class_trip = type(memory.class_trip) == "table" and memory.class_trip.trip
+  return here(t, 14400) or here(class_trip, 9600)
 end
 
 function decide(obs)
@@ -164,6 +177,8 @@ function on_input(text)
     memory.resting = nil
   elseif text == "forget" then
     memory.quest, memory.life = nil, nil
+  elseif include("over_sea").input(text) then      -- "sea trips on", "sea trips off": as in horde.lua
+  elseif life.input(text) then                     -- "seen towns last on", "seen towns last off": likewise
   elseif text == "why" then               -- What it makes of each creature in view.
     local kinds = quest.prey(memory.shown)
     for _, u in ipairs(memory.shown.units) do

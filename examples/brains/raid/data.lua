@@ -271,6 +271,9 @@ M.instances = {
   },
   bwl = {
     name = "Blackwing Lair", map = 469,
+    -- Worn in here by whoever carries one, and nowhere else (cloak.lua): Shadow Flame's burn, 1,750 a second
+    -- for ten, killed the tank in all three tries at Firemaw (27 Dec).
+    cloak = 15138,
     -- The hall before Broodlord burns, he does and the three after him: two, should one fall.
     aura = { hoxmir = "Fire Resistance Aura", normir = "Fire Resistance Aura" },
     -- No way in on foot yet: nobody outside is sent anywhere. The place where one
@@ -347,7 +350,7 @@ M.instances = {
       -- Firemaw walks a round and turns at -7534 -1036, seventy-seven yards from where Broodlord was
       -- held, once in a hundred seconds (seen from there on 24 Dec). So he is his own `passer`: all in
       -- their places in Broodlord's room first, and fetched when his round brings him within `near_us`
-      -- of the tank's place, coming. 109: he turns 76 from it and 46 from where the tank waits; the tank runs
+      -- of the tank's place, coming. With the place of that night 109: he turned 76 from it and 46 from where the tank waits; the tank runs
       -- seven yards a second and he walks five (raid-maldan.log, 27 Dec 03:36 to 03:38), so in the 6.6
       -- seconds the tank needs he walks 33, and they meet at the turn. At 82 he had turned and was gone.
       -- The raid waits east of the place Broodlord was held, not south: ahead of him on his way in thirty-two
@@ -356,9 +359,16 @@ M.instances = {
       -- thirty, he follows and turns, and his Shadow Flame takes those he passes (lost at 44%, 04:07).
       -- The corner at -7610 -1036 was worse (79%, 04:19): its wall is north-west, he comes in from the east, and
       -- the tank was thrown west along it. Wanted: a wall straight behind the tank on the line he comes by.
-      { boss = 11983, name = "Firemaw", breath = 22539, careful = true, passer = 11983, near_us = 109, x = -7606.0, y = -1085.0, z = 449.2,
+      -- That is the corner at -7571 -1025 (27 Dec, `wb sight` and `wb route` over all 1,013 floor points): of
+      -- a throw along his line and up to thirty degrees to either side nothing is left, for the wall is there.
+      -- `aside` lies 68 yards from his round and beyond his breath all the way in; `wait`, 32 yards from it, is
+      -- 120, 102 and 83 degrees off him if he stops 5, 8 or 12 yards short of the tank, and the way there 96,
+      -- 82 and 70. No one place is safe for both.
+      -- near_us 50: he turns 39 from the corner, and in the three seconds left the tank is within a shot's thirty.
+      { boss = 11983, name = "Firemaw", breath = 22539, flame = 22682, careful = true, passer = 11983, near_us = 50, shot = true, x = -7606.0, y = -1085.0, z = 449.2,
         march = { x = -7540.0, y = -953.0, z = 428.2, near = 50, small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
-        before = { x = -7582.0, y = -1048.0, z = 449.3 }, stand = { x = -7606.0, y = -1062.0, z = 449.3 }, wait = { x = -7583.0, y = -1085.0, z = 449.2 } },
+        before = { x = -7571.0, y = -1025.0, z = 449.3 }, stand = { x = -7571.0, y = -1025.0, z = 449.3 },
+        turn = { x = -7534.0, y = -1036.0 }, aside = { x = -7601.0, y = -1070.0, z = 449.2 }, wait = { x = -7574.0, y = -1052.0, z = 449.3 } },
     },
   },
   -- The two for twenty. Places are the spawn points, what the bosses do is from

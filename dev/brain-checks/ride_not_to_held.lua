@@ -40,6 +40,19 @@ expect(#said == 2, "not again within the hour", #said)
 said = {}
 memory.life = {}
 expect(name(life.worked_out(o(1000 + 14800, 1, 0, 0), side, true)) == "Tarren Mill", "over an hour ago: open again")
+-- The trial's switch: seen towns last instead of never, here as there.
+board.dunhil = { seen = { ["Tarren Mill"] = 100000 } }
+local function with(t, map) memory.life = { seen_last = true } said = {} return name(life.worked_out(o(t, map or 1, 0, 0), side, true)) end
+expect(life.input("seen towns last on") and memory.life.seen_last == true and life.input("seen towns last off") and memory.life.seen_last == nil and not life.input("seen towns"), "the switch: on, off, and nothing else")
+expect(with(1000) == "The Sepulcher" and #said == 0, "switch on, one seen: the calm one first")
+board.dunhil.seen["The Sepulcher"] = 100000
+expect(with(1000) == "Tarren Mill" and #said == 1 and said[1]:find("a ride to Tarren Mill, though", 1, true), "both seen: the one whose levels fit best, and said", said[1])
+local calm = { name = "Freewind Post", map = 1, x = -5478, y = -2460, z = 89, from = 25, to = 45 }
+side.hubs[3] = calm
+expect(with(1000) == nil, "a calm town on this side: no ride to a seen one", with(1000))
+board.dunhil.seen["Freewind Post"] = 100000
+expect(with(1000) == "Tarren Mill", "all seen: by levels again", with(1000))
+side.hubs[3] = nil
 -- Just landed, by Tarren Mill's side of the map.
 board.dunhil = { seen = { ["Tarren Mill"] = 100000 } }
 memory.life = {}

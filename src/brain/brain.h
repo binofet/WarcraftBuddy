@@ -94,6 +94,9 @@ class Brain {
 // What a brain may reach besides the body it drives.
 struct TalentView {   // What the character holds of its class's talents; not in the observation.
   std::function<uint32_t()> free_points;
+  // The price in copper a trainer has just named for unlearning all talents (its gossip line, then
+  // MSG_TALENT_WIPE_CONFIRM), -1 when none was named in the last minute.
+  std::function<int64_t()> wipe_cost;
   std::function<uint8_t(const TalentInfo&)> rank;
   std::function<std::vector<TalentInfo>()> all;
 };
@@ -149,6 +152,9 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // Would the server find the line from us clear, to that unit (`at` null) or to that spot on
   // the ground: 1 yes, 0 no, -1 when the realm's vmaps are not at hand or the unit is not in view.
   std::function<int(uint64_t, const Vec3*)> sight;
+  // The server's last word on how a creature took us (SMSG_AI_REACTION: 0 alert, it half notices and
+  // turns to look; 2 hostile, it attacks): seconds since, -1 for none in the last minute; `what` the word.
+  std::function<double(uint64_t, uint32_t* what)> reaction;
   // The same between two places: somebody of our size at each.
   std::function<int(const Vec3&, const Vec3&)> sight_between;
   std::function<std::vector<std::pair<uint32_t, uint8_t>>()> pet_spells;   // Id and state: 0x01 passive, 0x81 autocast off, 0xc1 on.
@@ -159,6 +165,13 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<uint64_t()> riding;
   // Our own bobber in the water: its guid (0: none), where it is, and how long ago the fish bit (-1: not yet).
   std::function<uint64_t(Vec3*, int64_t*)> bobber;
+  // What matters beyond the unit slots of the observation, nearest first: living hostile creatures, creatures in a
+  // fight with one of us or our pets, and the dead we may loot or have tapped. For Lua's obs.units, which goes on
+  // after the slots; the contract's slots are untouched. Filled each tick; null where nobody keeps it.
+  const std::vector<brain::ObsUnit>* beyond = nullptr;
+  // Is a player of that name (our own faction) logged in: 1 yes, 0 no, -1 not known yet. Asked of the server's
+  // who list when the answer is older than max_age_s; the answer comes a tick or more later.
+  std::function<int(const std::string&, float max_age_s)> online;
   // Something worth seeing is about to happen here, or happens now: what (a short word), and for how many seconds.
   std::function<void(const std::string&, double)> show;
   // How many have our picture open now: a stream camera, a recorder.
@@ -271,7 +284,8 @@ struct SelfView {
 void build_observation(const SelfView& self, const World& world, Caster& caster, Mover& mover,
                        const Party& party, const std::vector<uint32_t>& bar, uint64_t tick, uint64_t now_ms,
                        brain::Observation* out, Looter* looter = nullptr,
-                       const SpellData* spells = nullptr, Errands* errands = nullptr);
+                       const SpellData* spells = nullptr, Errands* errands = nullptr,
+                       std::vector<brain::ObsUnit>* beyond = nullptr);
 
 // A short human-readable rendering, for `wb ctl <name> obs`.
 std::string observation_text(const brain::Observation& observation);

@@ -54,6 +54,28 @@ t = start(1000)
 expect(not sea.choose(obs(t, { quests = held(3765) }), side), "taken on this side: not over the sea")
 expect(not sea.choose(obs(t + 240, { quests = { { id = 493, objectives = {} } } }), side), "not finished: not")
 expect(not sea.choose(obs(t + 480, { quests = held(493, 1065) }), { hubs = { HUBS[1] } }), "no town for us over there: not")
+-- No town over there for our level: by the stone home, when it is in the bags and ready by the time we step off (181 s and the way to the tower).
+do
+  local few, left, at = { hubs = { HUBS[1] } }, 0, { 1, -440, -2640, 96 }
+  local real_home, real_cooldown = rawget(wb, "home"), rawget(wb, "cooldown")
+  wb.home, wb.cooldown = function() return unpack(at) end, function(spell) return spell == 8690 and left or 0 end
+  local stone = { { entry = 6948, guid = "stone", count = 1 } }
+  local function try(o) memory.over_sea.at = nil o = o or {} o.quests, o.items = held(493, 1065), o.items or stone return sea.choose(obs(t + 480, o), few) end
+  local r = try()
+  expect(r and #r.hand_in == 2, "no town for us over there, the stone ready: by it home", r)
+  left = 150
+  expect(try(), "ready before we step off: too")
+  left, said, memory.over_sea.barred = 1700, {}, nil
+  expect(not try() and #said == 1 and said[1]:find("no town there for level 25, and the stone not ready", 1, true), "not ready by then: not, and said why", said[1])
+  expect(not try() and #said == 1, "said once an hour", #said)
+  left = 0
+  expect(not try({ items = {} }), "no stone in the bags: not")
+  at = { 0, -20, -900, 57 }
+  expect(not try(), "the stone's home over there: not")
+  at = {}
+  expect(not try(), "the stone's home not known: not")
+  wb.home, wb.cooldown = real_home, real_cooldown
+end
 expect(not sea.choose(obs(t + 720, { quests = held(493, 1065) }), { hubs = HUBS, towns = {} }), "a resident lives where it lives: not")
 expect(not sea.choose(obs(t + 960, { quests = held(493, 1065), party = { { name = "a" } } }), side), "in a party: not")
 for i, m in ipairs({ { "quest", "trip" }, { "mount", "trip" }, { "errands", "far" }, { "errands", "broken" }, { "travel", "tunnel" }, { "travel", "sail" }, { "life", "leave" } }) do
@@ -151,5 +173,81 @@ sea.landed(obs(t + 900, { map = 0, quests = held(493) }), { hand_in = { { id = 4
 expect(memory.over_sea.list and #memory.over_sea.list == 1 and memory.over_sea.back, "switched off while aboard: handed in, then home")
 sea.landed(obs(t + 901, { map = 0, quests = held(493) }), {}, HUBS[2])
 expect(not memory.over_sea.list and not memory.over_sea.back, "switched off, another ride: nothing")
+-- Nothing earned in the last hour, so no way is too far; but the Undercity (513) is another land from Grom'gol, and
+-- ground far over us is not walked into.
+t = start(0)
+local gromgol = { map = 0, x = -12450, y = 249, z = 26, level = 32, quests = held(513) }
+sea.landed(obs(t, gromgol), {}, HUBS[2])
+expect(not memory.over_sea.list, "off at Grom'gol with one for the Undercity: not on foot", memory.over_sea.list and #memory.over_sea.list)
+over.quests = held(1065)
+sea.landed(obs(t + 1, over), {}, HUBS[2])
+expect(memory.over_sea.list and #memory.over_sea.list == 1, "one on the same land: still")
+memory.over_sea.list, high = nil, { map = 0, x = 1000 }
+sea.landed(obs(t + 2, over), {}, HUBS[2])
+expect(not memory.over_sea.list, "ground far over us on the way: not")
+high = nil
+-- Killed before the ride: the trip is off, by that ride until the next level; through life.lua, which walks it.
+t = start(1000)
+local life = include("life")
+local quests = held(493, 1065)
+memory.life.settled = true
+memory.over_sea.at = nil
+local way = sea.choose(obs(t, { quests = quests }), side)
+memory.life.ride = way
+expect(way and not sea.fallen(obs(t + 1, { quests = quests }), way), "nobody died: on")
+memory.stats.deaths = memory.stats.deaths + 1
+expect(not sea.fallen(obs(t + 2, { map = 0, quests = quests }), way), "killed over there: the landing's own rule")
+wb.riding = function() return "0xf12" end
+expect(not sea.fallen(obs(t + 2, { quests = quests }), way), "aboard: rides on")
+wb.riding = function() end
+expect(not life.ride_away(obs(t + 3, { quests = quests }), side) and memory.life.ride == nil and said[#said]:find("killed on the way to the", 1, true), "killed on the way to the ride: the trip is off", said[#said])
+memory.over_sea.at = nil
+expect(not sea.choose(obs(t + 300, { quests = quests }), side), "not by it again at this level")
+memory.over_sea.at = nil
+expect(sea.choose(obs(t + 600, { quests = quests, level = 26 }), side), "a level on: again")
+memory.stats.deaths = 99
+expect(not sea.fallen(obs(t + 700), { name = way.name, from = way.from, to = way.to }), "a ride for no quest, or begun before this: as it was")
+-- A way that killed ours is left, by the outcomes all have posted.
+local board
+wb.posters = function(b) assert(b == "seaways") local l = {} for n in pairs(board) do l[#l + 1] = n end return l end
+wb.posted = function(b, n) assert(n == string.lower(n)) return board[n] or {} end
+wb.post = function(b, e) assert(#b <= 24 and not b:find("[^%w]")) board[string.lower(wb.name)] = e return true end
+local function try(entries, level, ids)
+  local at = start(1000)
+  board = entries
+  local o = { quests = held(unpack(ids or { 493, 1065 })), level = level }
+  local first = sea.choose(obs(at, o), side)
+  memory.over_sea.at = nil
+  return first or sea.choose(obs(at + 240, o), side), first, at
+end
+local name = by
+local got, first = try({ a = { ["493 " .. name] = { killed = 25 } } }, 25)
+expect(got and not first and #got.hand_in == 1 and got.hand_in[1].id == 1065, "one of ours killed on the way to it, none came through: the other alone", got and #got.hand_in)
+got = try({ a = { ["493 " .. name] = { killed = 25 } }, b = { ["493 " .. name] = { paid = 24 } } }, 25)
+expect(got and #got.hand_in == 1, "as many killed as came through: not", got and #got.hand_in)
+got = try({ a = { ["493 " .. name] = { killed = 25 } }, b = { ["493 " .. name] = { paid = 24 } }, c = { ["493 " .. name] = { paid = 25 } } }, 25)
+expect(got and #got.hand_in == 2, "more came through than were killed: taken", got and #got.hand_in)
+got = try({ a = { ["493 " .. name] = { killed = 24 } } }, 25)
+expect(got and #got.hand_in == 2, "killed at a lower level than ours: taken", got and #got.hand_in)
+got = try({ a = { ["493 " .. name] = { killed = 25 } }, b = { ["493 " .. name] = { paid = 28 } }, c = { ["493 " .. name] = { paid = 29 } } }, 25)
+expect(got and #got.hand_in == 1, "who came through at a higher level says nothing for us", got and #got.hand_in)
+got = try({ a = { ["493 another boat"] = { killed = 25 } } }, 25)
+expect(got and #got.hand_in == 2, "killed on the way from another pier: taken", got and #got.hand_in)
+got = try({ a = "x", b = { ["493 " .. name] = 5 }, c = { ["493 " .. name] = { killed = "x" } } }, 25)
+expect(got and #got.hand_in == 2, "entries of another shape: passed over", got and #got.hand_in)
+expect(not try({}, 30, { 502 }), "502 by the camp of Dalaran at 30: not (the log of 27 Dec)", got)
+expect(table.concat(said, "|"):find("quest 502 not taken over the sea: 2 of ours killed", 1, true), "and says why", said[#said])
+expect(try({}, 31, { 502 }), "a level on: tried again", said[#said])
+-- What we post ourselves.
+local _, _, at = try({ dunzin = { ["7 x"] = { paid = 3 } } }, 25)
+local land = { map = 0, x = 2064, y = 289, z = 97, quests = held(493, 1065) }
+memory.over_sea.list = nil
+sea.landed(obs(at, land), { name = name, hand_in = { { id = 493, map = 0, x = -7, y = -899, z = 58, xp = 1, level = 20 }, { id = 1065, map = 0, x = -7, y = -899, z = 58, xp = 1, level = 18 } } }, HUBS[2])
+land.quests = held(1065)
+sea.step(obs(at + 1, land), walk)
+expect(board.dunzin["493 " .. name].paid == 25 and board.dunzin["7 x"].paid == 3 and not board.dunzin["1065 " .. name], "handed in: posted, beside what we had posted before")
+memory.stats.deaths = memory.stats.deaths + 1
+sea.step(obs(at + 2, land), walk)
+expect(board.dunzin["1065 " .. name].killed == 25, "killed on the way: posted")
 expect(off, "as shipped: nobody sets out")
 if bad > 0 then error(bad .. " wrong") end

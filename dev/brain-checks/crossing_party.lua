@@ -24,7 +24,7 @@ local function base(name, key)
   memory.woke, memory.on_map, memory.arrived, memory.shop = "used", 1, 0, false
 end
 local function tick(t, race, me, other, at)
-  local o = { tick = 1000 + t, time = 250 + t / 4, guid = "000000000000015c", map = 1, x = 1600, y = -4400, z = 10, facing = 0, race = race,
+  local o = { tick = 1000 + t, time = 250 + t / 4, guid = "000000000000015c", map = MAP or 1, x = 1600, y = -4400, z = 10, facing = 0, race = race,
               health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, base_mana = 900, level = 24, class = 5, money = 0, free_slots = 9,
               items = {}, units = {}, errands = {}, auras = {}, objects = {}, presses = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false,
               party = {} }
@@ -62,4 +62,32 @@ expect(has(walked, "1131 -4352") and not has(walked, "1814 -4419") and not has(s
        "from Ratchet: walks to where we undress, not to the door, and asks for no placement", table.concat(walked, ",") .. " | " .. table.concat(said, " | "))
 for t = 201, 260 do tick(t, 1, "Guxdan", "Nusbel", { x = 1130.7, y = -4352.0, z = 25.6 }) end
 expect(has(said, "through the other side's guards: undressed from here") and has(told, "nusbel: cross rfc go"), "there: the word to all", table.concat(said, " | "))
+-- Set down at Grom'gol for the Stockade: one round to the smith there, no farther; then on. (Ragdan's
+-- five, 2026-12-27 07:16:01: off for the healer's potions and lesson, a thousand yards south.)
+local function landed(smith_at)
+  base("Ragdan", "stocks")
+  memory.on_map, memory.sailed, memory.shop = 0, "stocks", nil
+  wb.home = function() return 1, -618, -4251 end
+  wb.path = function(x, y, z) return { length = 50, points = { { x, y, z or 0 } } } end
+  wb.services = function(kind, class)
+    if kind == 4096 then return { { entry = 1146, x = -12441 + smith_at, y = 215, z = 31, distance = smith_at } } end
+    return { { entry = 1, x = -13441, y = 215, z = 31, distance = 1000 } }   -- the trainers, far south
+  end
+  local at = { x = -12441.3, y = 215.0, z = 31.3 }
+  for t = 1, 400 do
+    if t % 8 == 1 then on_message("Ragmir", "nd pt") end
+    if type(memory.heard) == "table" and type(memory.heard.ragmir) == "table" then memory.heard.ragmir.needs, memory.heard.ragmir.short, memory.heard.ragmir.time = true, "pt", 250 + t / 4 end
+    if t == 200 then memory.shop = false memory.shop_quit = { map = 0, x = -13441, y = 215 } end   -- the round done, and asked anew 500 yards on
+    MAP = 0
+    tick(t, 2, "Ragdan", "Ragmir", at)
+    MAP = nil
+  end
+  local rounds = 0
+  for _, s in ipairs(said) do if string.find(s, "off to the smith", 1, true) then rounds = rounds + 1 end end
+  return rounds, table.concat(said, " | "), table.concat(walked, ",")
+end
+local rounds, all, way = landed(44)
+expect(rounds == 1 and has(said, "then 0 more stops"), "landed, a smith 44 yards off: one round, to him alone", rounds .. " " .. all)
+rounds, all, way = landed(900)
+expect(rounds == 0 and has(said, "no smith in this town, on as we are") and not string.find(way, "-11541 215", 1, true), "the nearest smith 900 yards off: on as we are", rounds .. " " .. all .. " " .. way)
 if bad > 0 then error("failed: " .. bad) end

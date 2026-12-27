@@ -61,10 +61,11 @@ local function on(guid) return camp.aura(guid, "Seduction") or camp.aura(guid, "
 
 -- A harm on it that strikes on by itself would end the hold at its next blow:
 -- damage over time (aura 3), a leech (53), a share of its health (89).
+-- `within`: seconds; what is over by then does not count.
 local LASTING = { [3] = true, [53] = true, [89] = true }
-function M.bleeds(guid)
+function M.bleeds(guid, within)
   for _, a in ipairs(wb.auras(guid) or {}) do
-    local f = wb.spell(a.spell)
+    local f = not (within and type(a.remaining) == "number" and a.remaining > 0 and a.remaining <= within) and wb.spell(a.spell) or nil
     for i = 1, 3 do if f and f.auras and LASTING[f.auras[i]] then return true end end
   end
   return false
@@ -91,6 +92,11 @@ local function still(obs)
   memory.charmed_at = since
   if obs.tick - since <= 32 then return now end
   memory.sleepless = memory.sleepless or {}
+  -- Said, that the log can tell a hold refused time and again from one never asked for. (The second
+  -- Vault Warder, dga-ulda-pk5, 27 Dec 2026, 05:24:33: given up without a word.)
+  if not memory.sleepless[now.guid] then
+    wb.log(string.format("DG given up holding %s (%s): eight seconds without the spell on it", tostring(now.name or now.entry), now.guid))
+  end
   memory.sleepless[now.guid] = true
   return nil
 end

@@ -44,6 +44,11 @@ expect(run(1, 10, 2) == 0, "a hundred and four are not", said[1])
 expect(run(11, 20, 5) == 1 and string.find(said[1], "Sacred Candle 0", 1, true), "a priest needs candles, not symbols", said[1])
 memory = {}
 expect(run(1, 10, 1) == 0, "a warrior needs none", said[1])
+bags = { { entry = 5140, count = 20 } }
+expect(run(1, 10, 4) == 0, "a rogue with twenty Flash Powder says nothing", said[1])
+memory, bags = {}, {}
+expect(run(1, 10, 4) == 1 and string.find(said[1], "Flash Powder 0", 1, true), "a rogue without says so", said[1])
+memory = {}
 expect(run(11, 20, 8, true) == 0, "nothing in a fight", said[1])
 expect(run(21, 30, 8) == 1, "after it", #said)
 -- A hunter: only what fits the weapon counts.

@@ -2,7 +2,8 @@
 -- (Uldaman: the Shaft of Tsol from Revelosh and the medallion in Baelog's Chest
 -- make the staff that opens the way to Ironaya. Baelog and his two fight the
 -- Horde and are the Alliance's own people.)
--- A row says `pieces = { { a, b, makes = c } }`, and a stop `side = "horde"`.
+-- A row says `pieces = { { a, b, makes = c } }`, and a stop `side = "horde"`; or
+-- `alliance = { ... }`, what is other in that stop for the Alliance.
 local M = {}
 
 local HORDE = { [2] = true, [5] = true, [6] = true, [8] = true, [10] = true }
@@ -16,6 +17,9 @@ function M.sides(obs, row)
   for i = #row.stops, 1, -1 do
     local s = row.stops[i].side
     if s and s ~= mine then table.remove(row.stops, i) end
+    -- One stop, and for our side somebody else in it: `alliance = { ... }`.
+    local own = row.stops[i] and row.stops[i][mine]
+    if type(own) == "table" then for k, v in pairs(own) do row.stops[i][k] = v end end
   end
 end
 

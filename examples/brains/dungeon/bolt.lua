@@ -125,6 +125,21 @@ local function immune(u)
   return false
 end
 
+-- Whether that button of ours ends that cast: a stun ends any, an interrupt only
+-- some (stoppable.lua: 356 of 2,257 went at a cast that ran on, Throw Dynamite and such).
+function M.ends(name, spell)
+  local _, stun = own()
+  for _, n in ipairs(stun) do if n == name then return true end end
+  return include("stoppable").can(spell)
+end
+
+-- An interrupt just pressed: what became of it is looked at each tick (class.lua).
+function M.pressed(obs, unit, name, id)
+  local _, stun = own()
+  for _, n in ipairs(stun) do if n == name then return end end
+  include("stoppable").pressed(obs, unit, id)
+end
+
 -- True when pressed. `keep(u)`: one that calls others; while such a one is in the
 -- fight, or one that mends or burns mana, the stop is kept for it.
 function M.stop(obs, foes, keep, say)
@@ -132,17 +147,22 @@ function M.stop(obs, foes, keep, say)
   for _, name in ipairs(own()) do
     local id = camp.known(name)
     local f = id and not not_here[id] and wb.cooldown(id) == 0 and wb.spell(id)
-    if f then ready[#ready + 1] = { name = name, range = f.range } range = math.max(range, f.range) end
+    if f then ready[#ready + 1] = { name = name, id = id, range = f.range } range = math.max(range, f.range) end
   end
   if #ready == 0 then return false end
+  local function any(spell)
+    for _, one in ipairs(ready) do if M.ends(one.name, spell) then return true end end
+    return false
+  end
   local best
   for _, u in ipairs(foes) do
     if not u.dead and keep(u) then return false end
-    if not u.dead and u.distance <= range and (u.cast_remaining or 0) > 0.3 and (M.hurts(u.casting_spell) or M.takes(u.casting_spell)) and (not best or u.distance < best.distance) and not immune(u) then best = u end
+    if not u.dead and u.distance <= range and (u.cast_remaining or 0) > 0.3 and (M.hurts(u.casting_spell) or M.takes(u.casting_spell)) and any(u.casting_spell) and (not best or u.distance < best.distance) and not immune(u) then best = u end
   end
   if not best or include("menders").about(obs, 40, function(guid) return include("hold").aura(guid) ~= nil end) then return false end
   for _, one in ipairs(ready) do
-    if best.distance <= one.range and camp.press(obs, one.name, best.guid) then
+    if best.distance <= one.range and M.ends(one.name, best.casting_spell) and camp.press(obs, one.name, best.guid) then
+      M.pressed(obs, best, one.name, one.id)
       local s = wb.spell(best.casting_spell)
       say(obs, string.format("%s on %s, its %s", one.name, best.name or "?", s and s.name or "cast"))
       return true

@@ -67,6 +67,12 @@ expect(gy and gy.map == 189 and gy.outside.map == 0 and not gy.outside.unchecked
 local sfk = data.instances.sfk
 expect(sfk and sfk.map == 33 and sfk.outside.map == 0 and #sfk.stops == 9 and sfk.stops[2].talk == 3849 and sfk.stops[2].opens == 18895,
        "Shadowfang Keep: map 33, Rethilgore, then Adamant opens the courtyard, eight bosses", sfk and #sfk.stops)
+-- Each side has its own prisoner there, who opens the same door.
+for race, who in pairs({ [2] = 3849, [1] = 3850 }) do
+  local row = assert(loadfile(BRAINS .. "/dungeon/instances.lua"))().instances.sfk
+  assert(loadfile(BRAINS .. "/dungeon/pieces.lua"))().sides({ race = race }, row)
+  expect(#row.stops == 9 and row.stops[2].talk == who and row.stops[2].opens == 18895 and row.stops[3].boss == 3886, "Shadowfang Keep, race " .. race .. ": its own prisoner opens the door", row.stops[2].talk)
+end
 -- Razorfen Downs: the gong before the boss it brings. Maraudon: eight bosses.
 local rfd, mara = data.instances.rfd, data.instances.mara
 expect(rfd and rfd.map == 129 and rfd.outside.map == 1 and not rfd.side and rfd.levels[1] == 37 and #rfd.stops == 5 and rfd.stops[1].click == 148917 and

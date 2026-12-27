@@ -132,13 +132,57 @@ local function selected(obs, id, who)
   return last ~= nil and last.spell == id and last.stage == "failed" and last.reason == 40
 end
 
+-- One already with us: near, and on our floor. (It was a hundred yards until
+-- 27 December 2026: two of ours lay fifty yards under the party.)
+local BY, FLOOR = 40, 10   -- yards: as the ritual's own hands are counted below; more than any stair between two who stand together
+function M.beside(obs, m)
+  if type(m.distance) ~= "number" or m.distance > BY then return false end
+  return type(m.z) ~= "number" or math.abs(m.z - obs.z) < FLOOR
+end
+
+-- A member who sees the leader above or below and has no way there: a summons
+-- is asked for. Two looks five seconds apart have to say so. True while we
+-- stand for it. (Stratholme, 2026-12-27 10:43 to 10:49: two under the floor
+-- walked to and fro below the party, a warlock with three shards above.)
+local LOOK = 20   -- ticks
+function M.cut_off(obs, party, me, say)
+  local lead = party[1] ~= me and member_named(obs, party[1])
+  if not lead or lead.dead or not lead.in_view or type(lead.z) ~= "number" or type(lead.x) ~= "number" or math.abs(lead.z - obs.z) < FLOOR or
+     obs.class == 9 or fight(obs) or obs.dead or obs.ghost then
+    memory.sum_cut = nil
+    return false
+  end
+  -- A portal wants three hands: two more have to be up there with the leader.
+  -- Till then it may be a leap that each of us still has to make.
+  local with = 0
+  for _, m in ipairs(obs.party) do
+    if m ~= lead and not m.dead and type(m.z) == "number" and type(m.x) == "number" and math.abs(m.z - lead.z) < FLOOR and field.gap(m, lead) <= BY then with = with + 1 end
+  end
+  if with < 2 then memory.sum_cut = nil return false end
+  local c = table_of(memory.sum_cut, "tick", "n")
+  if not c or obs.tick < c.tick or obs.tick - c.tick > 3 * LOOK then c = { tick = obs.tick, n = 0 } memory.sum_cut = c end
+  if c.n < 2 then
+    if obs.tick - c.tick < LOOK then return false end
+    local way, why = wb.path(lead.x, lead.y, lead.z)
+    if not way and why == "planning" then return false end
+    -- Cut short beside the leader it is a way all the same: the map has holes.
+    local last = way and way.partial and type(way.points) == "table" and way.points[#way.points]
+    if way and (not way.partial or type(last) == "table" and field.gap(last, lead) <= FLOOR and math.abs((last.z or 0) - lead.z) < FLOOR) then memory.sum_cut = nil return false end
+    c.tick, c.n = obs.tick, c.n + 1
+    if c.n < 2 then return false end
+    say(obs, string.format("no way to the leader, %.0f yards %s us", math.abs(lead.z - obs.z), lead.z > obs.z and "above" or "below"))
+  end
+  c.tick = obs.tick
+  return M.ask(obs, party, me, say)
+end
+
 -- The warlock's part.
 local function open(obs, party, me, say)
   local ask = table_of(memory.sum_ask, "time")
   if not ask or type(ask.who) ~= "string" or obs.class ~= 9 or obs.time < ask.time or obs.time - ask.time > 12 then return false end
   local id = camp.known(RITUAL)
   local m = member_named(obs, ask.who)
-  if not id or not m or not m.guid or m.dead or m.online == false or (type(m.distance) == "number" and m.distance < 100) then return false end
+  if not id or not m or not m.guid or m.dead or m.online == false or M.beside(obs, m) then return false end
   local function yes()
     local t = memory.sum_told
     if type(t) ~= "number" or obs.time < t or obs.time - t >= 5 then

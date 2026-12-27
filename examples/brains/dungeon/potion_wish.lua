@@ -15,8 +15,11 @@ function M.step(obs, supply, want, most)
   local ranks = supply.ranks(obs, "mana", deep)
   if #ranks == 0 then return end
   local w = type(memory.potion_wish) == "table" and memory.potion_wish or {}
-  local lack = want - supply.counted(obs, "mana", ranks[#ranks].level)
-  if lack <= 0 or most <= 0 or supply.awaited(obs, "mana", deep) then
+  local least = ranks[#ranks].level
+  -- One on its way is not nine: the rest stays wished for (Malfurion; one Greater Mana ordered of nine wanted, 02:18:17).
+  local lack = want - supply.counted(obs, "mana", least) - (supply.coming and supply.coming("mana", least) or 0)
+  local waits = supply.awaited(obs, "mana", deep)
+  if lack <= 0 or most <= 0 or waits and not supply.coming then
     if w.posted then supply.wish(obs, nil) w.posted, w.n = nil, nil memory.potion_wish = w end
     return
   end
@@ -25,7 +28,7 @@ function M.step(obs, supply, want, most)
     supply.wish(obs, "mana", lack, deep)
     w.n, w.posted = lack, obs.time
   end
-  if since(w.said) >= HOUR then
+  if not waits and since(w.said) >= HOUR then
     w.said = obs.time
     wb.log(string.format("supply: %d mana potions wanted, %dc to spend, and none that fits us on offer", lack, most))
   end

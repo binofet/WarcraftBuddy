@@ -20,7 +20,9 @@ body { margin: 0; background: var(--plane); color: var(--ink); font: 15px/1.5 va
 .tools { display: flex; align-items: center; gap: 10px; }
 .age { display: inline-flex; align-items: center; gap: 7px; font: .78rem var(--mono); color: var(--ink2); white-space: nowrap; }
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--good); display: inline-block; }
-.age.stale .pulse { background: var(--warn); } .age.dead .pulse { background: var(--crit); }
+.standstill { margin: 16px 0 0; padding: 10px 14px; border-left: 4px solid var(--crit); background: var(--wash); color: var(--ink); max-width: 72ch; }
+.standstill[hidden] { display: none; }
+.age.dead .pulse { background: var(--crit); }
 button, select, input { font: inherit; color: inherit; }
 #theme, .chip { white-space: nowrap; background: none; border: 1px solid var(--ring); border-radius: 6px; padding: 4px 10px; cursor: pointer; color: var(--ink2); }
 #theme:hover, .chip:hover { background: var(--wash); color: var(--ink); }

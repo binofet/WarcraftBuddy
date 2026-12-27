@@ -98,6 +98,54 @@ end
 expect(stopped > 0 and healed >= 8, "he comes into sight: stopped, healed at once", stopped .. " " .. healed)
 expect(not string.find(table.concat(went, ", "), "-20 0", 1, true), "and stays there", table.concat(went, ", "))
 
+-- The fight laid sixty yards back round a corner: the healer walks there with the
+-- others, the tank comes after. It never goes farther than its heals reach him, and
+-- is at the place in the end. (Sevdan's five, Stratholme, 2026-12-27 07:12:42.)
+local function far_pull(corner, out)
+  load_as("Degmir")
+  local me, him, goal = out and -30 or -4, 0, nil
+  local function sees(a, b) return not (corner and math.min(a, b) < -25 and math.max(a, b) > -10) end
+  wb.sight = function(a, _, _, d) if type(a) == "string" then return sees(me, him) end return sees(a, d or me) end
+  wb.move_to = function(x) goal = x return true end
+  wb.approach = function() goal = him return true end
+  wb.stop = function() goal = nil end
+  local worst, blind, turns, way = 0, 0, 0, 0
+  for t = 6001, 6260 do
+    if out and t <= 6060 then him = math.min(32, him + 1.75) end   -- on to the pack first, away from the place
+    if t > 6060 then him = math.max(out and -30 or -60, him - 1) end   -- slowed, with three on him
+    if goal then
+      local d = goal - me
+      local step = math.abs(d) <= 1.75 and d or d > 0 and 1.75 or -1.75
+      if step ~= 0 then if way * step < 0 then turns = turns + 1 end way = step end
+      me = me + step
+      if me == goal then goal = nil end
+    end
+    local o = base(t, HEAL, 5, me)
+    o.moving = goal ~= nil
+    add(o, "Degdan", LEAD, 1, him, 590)
+    if t > 6060 then for i = 1, 3 do foe(o, i, him + 3, LEAD) end end
+    memory.now = o.time
+    on_message("Degdan", string.format("st pull 34 %.1f 0.0 0.0 f1300006ac000001 %.1f 0.0 0.0 none 0 0 0", him, out and -30 or -60))
+    decide(o)
+    worst = math.max(worst, math.abs(him - me))
+    if not sees(me, him) then blind = blind + 1 end
+  end
+  return worst, blind, turns, me
+end
+for _, corner in ipairs({ false, true }) do
+  local worst, blind, turns, at = far_pull(corner)
+  local got = string.format("farthest %.0f, %d ticks without sight, %d turns, ends at %.0f", worst, blind, turns, at)
+  expect(worst <= 38 and blind <= 8, "the fight far back" .. (corner and ", round a corner" or "") .. ": the healer stays where it reaches the tank", got)
+  expect(turns <= 4 and at < -50, "and does not run to and fro, and is there with him", got)
+end
+-- At the place already as he goes on to the pack, 62 yards from it (Sevmir, 08:24:28).
+-- 36 yards is where it sets out after him; some more while its first steps are on their way.
+do
+  local worst, _, turns, at = far_pull(false, true)
+  local got = string.format("farthest %.0f, %d turns, ends at %.0f", worst, turns, at)
+  expect(worst < 42 and turns <= 4 and at < -20, "the tank walks on away from the place: the healer comes after, and back with him", got)
+end
+
 -- The tank at 0, thirty yards short of the place.
 local pressed
 local function tank(hp, on, known, twice)

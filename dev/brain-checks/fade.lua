@@ -17,6 +17,7 @@ local function first(o)
   local pressed
   local no = function() return false end
   local c = setmetatable({ enemy = units[1], dist = 3, hp = o.hp or 0.9, mana = 0.8, obs = { guid = "me", tick = 5, level = 24, in_combat = true, units = units, presses = {} },
+    only_looks = function(u) return o.looks == true and u.guid == "mob" end,
     ready = function() return true end, known = function() return true end, favour = function() return 0 end,
     cast = function(n) if o.spent == n then return false end pressed = pressed or n return true end },
     { __index = function() return no end })
@@ -26,6 +27,7 @@ end
 local function case(want, what, o) local got = first(o) expect(got == want, what, got) end
 local WARRIOR = {}
 case("Fade", "a creature on us, our warrior six yards off", { friend = WARRIOR })
+expect(first({ friend = WARRIOR, looks = true }) ~= "Fade", "it only looks at us and is the warrior's: no Fade")
 case("Fade", "our paladin the one near", { friend = { class = 2, power = 0 } })
 case("Power Word: Shield", "Fade cooling: the shield", { friend = WARRIOR, spent = "Fade" })
 case("Power Word: Shield", "alone: the shield", {})

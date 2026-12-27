@@ -252,6 +252,9 @@ M.instances.smlib = {
   outside = { map = 0, door = { x = 2859.7, y = -824.9, z = 160.3 }, meet = { x = 2870.9, y = -820.2, z = 160.3 } },
   exit = { x = 253.6, y = -196.8, z = 18.8 },
   hearth_out = { inn = { alliance = SOUTHSHORE } },
+  -- Doan's Arcane Explosion, ten yards by the spell's own data: 35 hits for 5,554 in one
+  -- fight, a healer of 842 health dead of it (dg4a-smlib-pk1, 2026-12-27 03:20:20).
+  keep_off = { [6487] = 10 },
   stops = {
     { boss = 3974, name = "Houndmaster Loksey", x = 119.9, y = -260.9, z = 18.6 },
     { boss = 6487, name = "Arcanist Doan", x = 148.3, y = -428.7, z = 18.5 },
@@ -375,6 +378,31 @@ M.instances.ulda = {
   },
 }
 
+-- Zul'Farrak (map 209), in the north-west of Tanaris: a first look, once Uldaman's
+-- top is reached. Entrance and exit from areatrigger 922 and 924 of the published
+-- data, bosses from their spawns; each leg asked of the map and found whole. The creatures inside are 43 to 45, these four
+-- bosses 46: from 42, four below the bosses, as Uldaman's row is to Archaedas.
+-- Zum'rah stands there a friend (faction 35) and turns on those who come near; that
+-- the party's walk to his stop is near enough is not seen yet.
+-- Not written: the stair of the pyramid (the five cages, 141070 to 141074, want a
+-- key, item 8444; then the trolls come in waves, Nekrum and Sezz'ziz last, and Bly's
+-- people), Chief Ukorz behind the End Door (146084, blown open by the
+-- goblin freed there), and Gahz'rilla, who comes to the gong (141832) for one who
+-- carries the mallet. Not walked by a party yet.
+M.instances.zf = {
+  without = { alliance = "the pyramid's captives, Nekrum and Sezz'ziz, Ukorz and Gahz'rilla", horde = "the pyramid's captives, Nekrum and Sezz'ziz, Ukorz and Gahz'rilla" },   -- not written (next.lua)
+  levels = { 42, 51 },
+  name = "Zul'Farrak", map = 209,
+  outside = { map = 1, door = { x = -6773.5, y = -2889.8, z = 15.1 }, meet = { x = -6796.5, y = -2890.8, z = 8.9 }, unchecked = true },
+  exit = { x = 1190.4, y = 840.6, z = 13.4 },
+  stops = {
+    { boss = 7272, name = "Theka the Martyr", x = 1778.0, y = 859.7, z = 8.9 },
+    { boss = 8127, name = "Antu'sul", x = 1815.9, y = 670.4, z = 15.0 },
+    { boss = 7271, name = "Witch Doctor Zum'rah", x = 1912.2, y = 1016.1, z = 11.6 },
+    { boss = 7795, name = "Hydromancer Velratha", x = 1698.2, y = 1210.7, z = 9.4 },
+  },
+}
+
 -- The Stockade (about 22-30), for the Alliance party once the Deadmines was
 -- below it (level 25, 2026-12-23). Door, exit and arrival points from
 -- areatrigger_teleport 101/503 and AreaTrigger.dbc; bosses from their spawns.
@@ -384,7 +412,9 @@ M.instances.ulda = {
 -- proved too much at 26 (2026-12-23). Door and exit from areatrigger 145/194
 -- and AreaTrigger.dbc; bosses from their spawns. Every boss after Rethilgore
 -- lies behind the Courtyard Door (18895), which Deathstalker Adamant (3849,
--- the Horde's prisoner) opens once spoken to: a `talk` stop. If he does not,
+-- the Horde's prisoner) opens once spoken to: a `talk` stop. For the Alliance it
+-- is Sorcerer Ashcrombe (3850) in the next cell, with the same words by the
+-- published gossip; not yet seen by one of ours. If he does not,
 -- the run says so and goes on to what it can reach. Fenrus's death opens
 -- Arugal's way by itself. Unchecked until a run has walked it.
 M.instances.sfk = {
@@ -394,7 +424,8 @@ M.instances.sfk = {
   exit = { x = -231.0, y = 2105.1, z = 79.8 },
   stops = {
     { boss = 3914, name = "Rethilgore", x = -252.1, y = 2123.1, z = 81.2 },
-    { talk = 3849, says = "door", opens = 18895, name = "free Deathstalker Adamant", x = -243.7, y = 2113.7, z = 81.3 },
+    { talk = 3849, says = "door", opens = 18895, name = "free Deathstalker Adamant", x = -243.7, y = 2113.7, z = 81.3, cell = 18934,
+      alliance = { talk = 3850, cell = 18936, name = "free Sorcerer Ashcrombe", x = -240.9, y = 2122.5, z = 81.3 } },
     { boss = 3886, name = "Razorclaw the Butcher", x = -202.6, y = 2258.0, z = 76.3 },
     { boss = 3887, name = "Baron Silverlaine", x = -275.3, y = 2297.4, z = 76.2 },
     { boss = 4278, name = "Commander Springvale", x = -222.6, y = 2259.4, z = 102.8 },
@@ -408,6 +439,11 @@ M.instances.sfk = {
   -- then the door is no reason to give up a stop. (dgh, 2026-12-23 14:57:
   -- Arugal's Lair, shut until Nandos falls, cost Fenrus, Nandos and Arugal.)
   opened_by = { ["Arugal's Lair"] = 3927 },
+  -- The three cells and the lever of each, by where they stand (published spawns,
+  -- two to three yards apart). Each is opened only for who sits in it. (Degdan's
+  -- five, 2026-12-27 09:06:05 to 09:19:29: the wolf's cell between, 18935, was
+  -- taken for a door on the way, stayed shut, and Ashcrombe was passed over for it.)
+  cells = { [18934] = 18900, [18935] = 101811, [18936] = 18901 },
 }
 
 -- Blackfathom Deeps, for the Horde party after its clean Shadowfang Keep run
@@ -462,6 +498,13 @@ M.instances.stocks = {
   levels = { 22, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Stockade", map = 34,
   outside = { map = 0, door = { x = -8761.8, y = 848.6, z = 87.8 }, meet = { x = -8764.8, y = 846.1, z = 87.5 }, unchecked = true },
+  -- The Horde's way (crossing.lua; the owner, 2026-12-26: both sides do both).
+  -- From Grom'gol on foot, 4,543 yards by the client's map. Published spawns
+  -- within 60 yards of it of level 50 or more: none from yard 164 (Grom'gol's
+  -- own) to yard 3,839 but a spirit healer; there, before Stormwind's gate, the
+  -- first guards of 75, who notice a level 38 from 45 yards, and guards up to
+  -- the door. Undressed at yard 3,780, dressed inside. NOT WALKED YET.
+  across = { horde = { by = { x = -12441.3, y = 215.0, z = 31.3 }, bare = { x = -9195.9, y = 430.5, z = 91.6 }, hearth_out = { above = -1000 } } },
   exit = { x = 39.4, y = 0.8, z = -12.8 },
   stops = {
     { boss = 1696, name = "Targorr the Dread", x = 159.6, y = 1.3, z = -25.6 },
@@ -669,7 +712,9 @@ M.instances.strat_ud = {
 -- struck; his two Hellfire Sentries stand on the platform (-1373 1724 and
 -- -1383 1712), and when both are dead Vazruden gets down and Nazan, his
 -- drake, comes after. The stop is where the Sentries stand; they are foes
--- like any others. The chest that holds their loot is 60 yards on.
+-- like any others. What Nazan leaves lies in a chest 75 yards on, his body
+-- opens for nobody (ourdan-ramps-pk1, 2026-12-27 08:03:06 to 08:05:37: four
+-- down, nobody dead, out past the chest; the loot of the last one not taken).
 -- Not yet run by one of ours.
 M.instances.ramps = {
   levels = { 59, 64 },
@@ -682,6 +727,7 @@ M.instances.ramps = {
     { boss = 17308, name = "Omor the Unscarred", x = -1122.3, y = 1718.4, z = 89.4 },
     { boss = 17537, name = "Vazruden", x = -1378.0, y = 1718.1, z = 82.9 },
     { boss = 17536, name = "Nazan", x = -1378.0, y = 1718.1, z = 82.9 },
+    { name = "the Reinforced Fel Iron Chest", chest = 185168, x = -1427.0, y = 1770.0, z = 82.1 },
   },
 }
 
@@ -815,6 +861,9 @@ M.instances.ubog = {
 M.instances.tombs = {
   levels = { 65, 66 },   -- its creatures are 64 to 66: after the Underbog, which begins at 64
   name = "Mana-Tombs", map = 557,
+  -- No going in without mana potions: Ouldan's five lost its last boss with a dry
+  -- healer who carried none, run after run (our logs, 2026-12-27 to 09:08).
+  mana_potions = true,
   outside = { map = 530, door = { x = -3068.1, y = 4942.8, z = -101.0 }, meet = { x = -3104.2, y = 4945.5, z = -101.5 }, unchecked = true },
   exit = { x = 13.0, y = 1.3, z = -0.9 },
   turns = { [18431] = true },   -- Ethereal Beacon: an Apprentice some twenty seconds on (our recording, turns.lua)

@@ -15,6 +15,7 @@ local function first(unpressed, near, o)
   local e = { guid = "e", hostile = true, health = o.health or 1000, max_health = 1000, distance = 6, targeting_me = o.on_us }
   local units = { e }
   for i = 2, near do units[i] = { guid = "e" .. i, hostile = true, health = 1000, max_health = 1000, distance = 6, unit_flags = o.idle and 0 or 0x80000 } end
+  if o.pal then units[#units + 1] = { guid = "pal", is_player = true, in_party = true, hostile = false, dead = false, distance = 6 } end
   if unpressed then memory.unpressed = 5 end
   wb = {}
   local no = function() return false end
@@ -22,7 +23,7 @@ local function first(unpressed, near, o)
   local c = setmetatable({ enemy = e, dist = 6, hp = 1, mana = 1, obs = { tick = 5, level = 38, in_combat = true, moving = false, units = units, presses = {} },
     ready = function(n) return not (o.spent and o.spent[n]) end,
     pressed_by_melee = function() return o.on_us and e or nil end,
-    aura = function(u, n) return o.coned and n == cone or false end,
+    aura = function(u, n) return o.coned and n == cone or o.frozen and n == "Frost Nova" or false end,
     back_off = function() stepped = true cast = cast or "step" return true end,
     known = function() return true end, cast = function(n) cast = cast or n return n == cone or n == burst or n == bolt end },
     { __index = function() return no end })
@@ -51,4 +52,7 @@ case(bolt, "one foe at 400 health, Fire Blast cooling: more than two blasts, Fro
 case(bolt, "one foe hitting us, Frost Nova ready: no Cone of Cold of ours (the Nova's turn)", false, 1, { on_us = true })
 case(cone, "one foe hitting us, Frost Nova spent: one Cone of Cold to slow it", false, 1, { on_us = true, spent = { ["Frost Nova"] = true } })
 case("step", "the one hitting us slowed by the Cone: a step away, no second Cone", false, 1, { on_us = true, coned = true, spent = { ["Frost Nova"] = true } })
+case(cone, "three frozen at our feet, one of our party by: the Cone, no step out of the knot", false, 3, { on_us = true, frozen = true, pal = true })
+case("step", "three frozen and we are alone: a step away", false, 3, { on_us = true, frozen = true })
+case("step", "one frozen, one of our party by: a step away, as before", false, 1, { on_us = true, frozen = true, pal = true })
 if bad > 0 then error("failed: " .. bad) end

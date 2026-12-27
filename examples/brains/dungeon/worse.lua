@@ -47,38 +47,41 @@ function M.learn(units, stops, say)
   wb.keep(k)
 end
 
--- Asked with the healer dry: true while what killed the tank here before has
--- not struck yet. Remembered for this fight, for `now`.
-function M.wait(foes, stops, say)
+-- This fight's book: which kinds have struck one of us. One that came, struck and
+-- fell before the healer was dry has come too (Bolvar, reading this file).
+local function book()
   local s = memory.worse
-  if type(s) ~= "table" or s.fight ~= memory.fighting then s = { fight = memory.fighting } memory.worse = s end
-  if s.come then return false end
-  local boss = boss_of(stops, foes)
-  local w = boss and kept().worse
-  local kind = type(w) == "table" and w[tostring(boss.entry)]
-  if type(kind) ~= "number" then return false end
-  s.kind = kind
-  if M.struck(foes, kind) then s.come = true return false end
-  if not s.held then s.held = true say("the healer is dry: what is kept waits for what killed the tank here before (" .. kind .. ")") end
-  return true
-end
-
-function M.struck(foes, kind)
-  for _, u in ipairs(foes) do
-    if u.entry == kind then
-      local _, rate = include("came_later").deals(u.guid)
-      if rate then return true end
-    end
+  if type(s) ~= "table" or s.fight ~= memory.fighting or type(s.struck) ~= "table" then
+    s = { fight = memory.fighting, struck = {} }
+    memory.worse = s
   end
-  return false
+  return s
 end
 
 -- Every tick of the fight: true once, when what we waited for has struck.
 function M.now(foes)
-  local s = memory.worse
-  if type(s) ~= "table" or s.fight ~= memory.fighting or not s.held or s.come or type(s.kind) ~= "number" then return false end
-  if not M.struck(foes, s.kind) then return false end
-  s.come = true
+  local s = book()
+  for _, u in ipairs(foes) do
+    if u.entry and not s.struck[u.entry] then
+      local _, rate = include("came_later").deals(u.guid)
+      if rate then s.struck[u.entry] = true end
+    end
+  end
+  if not s.held or not s.struck[s.held] then return false end
+  s.held = nil
+  return true
+end
+
+-- Asked with the healer dry, after M.now: true while what killed the tank here
+-- before has not struck yet.
+function M.wait(foes, stops, say)
+  local s = book()
+  local boss = boss_of(stops, foes)
+  local w = boss and kept().worse
+  local kind = type(w) == "table" and w[tostring(boss.entry)]
+  if type(kind) ~= "number" or s.struck[kind] then return false end
+  if not s.held then say("the healer is dry: what is kept waits for what killed the tank here before (" .. kind .. ")") end
+  s.held = kind
   return true
 end
 

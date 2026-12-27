@@ -9,9 +9,11 @@ expect(math.abs(M.range(mob(0, 0, 0, 60, 1.5), 60) - 9) < 0.01, "one of our leve
 expect(math.abs(M.range(mob(0, 0, 0, 58, 1.5), 60) - 6) < 0.01 and math.abs(M.range(mob(0, 0, 0, 62, 1.5), 60) - 12) < 0.01, "a level more or less: a yard and a half", "")
 expect(M.range(mob(0, 0, 0, 20, 2), 60) == 2, "far below us: its reach alone", M.range(mob(0, 0, 0, 20, 2), 60))
 local m = mob(0, 0, 0, 60, 1.5)
-expect(M.sees(m, { x = 8, y = 0 }, 60) and not M.sees(m, { x = 10, y = 0 }, 60), "before it: eight yards seen, ten not", "")
+expect(M.sees(m, { x = 8, y = 0 }, 60) and not M.sees(m, { x = 11.5, y = 0 }, 60), "before it: eight yards seen", "")
 expect(M.sees(m, { x = 1, y = 7 }, 60), "eighty degrees to its side: seen (sixty were looked at before)", "")
 expect(not M.sees(m, { x = -2, y = 0 }, 60) and M.sees(m, { x = -1, y = 0 }, 60), "behind it: two yards not, one yard always", "")
+expect(M.sees(m, { x = 11, y = 0 }, 60), "half noticed at eleven, it turns to look: as good as seen", "")
+expect(not M.sees(m, { x = -3, y = 0 }, 60), "behind it nobody is half noticed", "")
 
 -- Straight in from behind.
 local t = mob(20, 0, 0, 58, 1.5)

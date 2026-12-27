@@ -323,6 +323,7 @@ enum ActionKind : uint8_t {
   kSwimTo = 90,        // x, y, z: straight through water to a point in it
   kSplitItem = 91, // guid: a stack we hold; param: how many to move into an empty bag slot as a new stack.
   kResetInstances = 92, // the portrait menu's "reset all instances": the leader's, outside, for dungeons not saved
+  kTalentWipe = 93,    // says yes to the trainer's offer to unlearn all talents for its price (wb.talent_wipe_cost)
   kGossipSelect = 55,  // guid: the creature; spell: the option's index from its last menu
   kActionKinds = 58
 };

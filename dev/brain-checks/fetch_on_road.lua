@@ -79,7 +79,8 @@ expect(n == 0, "drinking: not gone to", n)
 least, far, n = scene(100, { dead = true })
 expect(n == 0, "dead: as before", n)
 least, far, n = scene(300)
-expect(n == 0 and far > 400, "farther than 250 yards: as before", n .. " " .. far)
+-- Ourmir is the healer, nearer than the door: seek.lua goes to it (2026-12-27).
+expect(n == 0 and least < 31, "our healer farther than 250 yards: gone to by the rule for that, not by this one", n .. " " .. least .. " " .. table.concat(said, " | "))
 least, far, n = scene(10, { ticks = 40 })
 expect(n == 0, "ten yards behind and standing: not gone to while within thirty", n)
 if bad > 0 then error("failed: " .. bad) end

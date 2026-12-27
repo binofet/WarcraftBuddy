@@ -84,6 +84,61 @@ local why
 for _, t in ipairs(said) do if string.find(t, "cannot do free Deathstalker Adamant: nobody there", 1, true) then why = t end end
 expect(done and why and #chosen == 0, "nobody there: said, nothing chosen, and on without", tostring(done) .. " | " .. table.concat(said, " | "))
 
+-- He sits in a cell: its own lever first, then the word. (Degdan's five, Shadowfang
+-- Keep, 2026-12-27 09:19:29: another's cell taken for a door on the way, and
+-- Ashcrombe passed over.)
+local function celled(race, opt)
+  said, kept, hello, chosen, dialog = {}, nil, 0, {}, nil
+  for k in pairs(inc) do inc[k] = nil end
+  memory = {}
+  local used, gone = {}, {}
+  wb.use_object = function(g) used[#used + 1] = g return true end
+  wb.raw_move_to = function(x, y) gone[#gone + 1] = string.format("%.0f %.0f", x, y) return true end
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance sfk")
+  memory.woke, memory.inside, memory.phase = "used", true, "ready"
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+  memory.stop, memory.since = 2, 1000
+  local who = race == 1 and { 3850, 18936, 18901, -240.9, 2122.5 } or { 3849, 18934, 18900, -243.7, 2113.7 }
+  local pulled
+  for tick = 1, opt.ticks or 60 do
+    local t = tick + 4000
+    pulled = pulled or (#used > 0 and tick)
+    local o = { tick = t, time = t / 4, guid = "0000000000000342", map = 33, x = -252, y = 2125, z = 81.2, facing = opt.facing or 0, race = race,
+                health = 900, max_health = 900, power = 0, max_power = 1000, power_type = 1, level = 26, class = 1,
+                money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {},
+                in_combat = false, moving = opt.moving or false, move_remaining = 0, dead = false, ghost = false }
+    o.units[1] = { guid = ADAMANT, entry = who[1], name = "the prisoner", hostile = false, dead = false, is_player = false,
+                   health = 500, max_health = 500, x = who[4], y = who[5], z = 81.3, distance = 4, unit_flags = 0 }
+    o.objects[1] = { guid = "D0", entry = 18895, name = "Courtyard Door", type = 0, x = -242.6, y = 2159.1, z = 90.6, distance = 46, ready = true }
+    o.objects[2] = { guid = "D1", entry = who[2], name = "Cell Door", type = 0, x = -248, y = 2125, z = 81, distance = 4,
+                     ready = not (pulled and not opt.stuck and tick > pulled + 2) }
+    o.objects[3] = { guid = "L1", entry = who[3], name = "Lever", type = 1, x = -249, y = 2123, z = 82.8, distance = opt.far and #gone == 0 and 9 or 3, ready = true }
+    o.objects[4] = { guid = "D2", entry = 18935, name = "Cell Door", type = 0, x = -248, y = 2126, z = 81, distance = 4, ready = true }
+    o.objects[5] = { guid = "L2", entry = 101811, name = "Lever", type = 1, x = -246, y = 2132, z = 82.8, distance = 2, ready = true }
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x500 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                     x = o.x - 3, y = o.y, z = o.z, health = 800, max_health = 800, power = 800, max_power = 800, power_type = 0, level = 26, dead = false }
+      memory.now = o.time
+      on_message(n, string.format("hi 33 %s 0 0 0 1 0 0 - 0", n == "Ragmir" and "healer" or "dps"))
+    end
+    decide(o)
+    if #chosen > 0 or memory.stop ~= 2 then break end
+  end
+  return used, gone, table.concat(used, ",") .. " | " .. table.concat(gone, ",") .. " | " .. table.concat(said, " | ")
+end
+for _, race in ipairs({ 1, 2 }) do
+  local used, _, all = celled(race, {})
+  expect(#used == 1 and used[1] == "L1" and #chosen == 1, "race " .. race .. ": the lever of his own cell, then the word", all)
+end
+local used, gone, all = celled(1, { far = true })
+expect(gone[1] == "-249 2123" and used[1] == "L1" and #chosen == 1, "nine yards from it: to the lever first", all)
+used, gone, all = celled(1, { moving = true, facing = 0, ticks = 6 })
+expect(memory.stop == 2 and not all:find("shut door", 1, true), "another's cell door ahead is no door on our way", all)
+used, gone, all = celled(1, { stuck = true, ticks = 90 })
+expect(#used == 3 and all:find("does not open it", 1, true) and #chosen == 1, "a lever that opens nothing: three times, said, and the word all the same", all)
+wb.raw_move_to = function() return true end
+
 -- A `talk` stop with `follow` (the Disciple of Naralex's walk, Wailing
 -- Caverns): after the word the leader goes with him wherever he walks, what
 -- comes for him is the party's fight, and the stop is done when `till`
