@@ -67,8 +67,12 @@ function M.watch(obs, say)
     elseif c.done then
       if her or memory.charmed ~= c.guid then missed(obs, c, say) c = nil end
     elseif not her then
-      -- Struck in that moment: held or not, nobody can say.
-      if went(obs, c) and (on.health or 0) >= c.health then c.done = true else c = nil end
+      -- The client shows a cast no longer than its own clock says; the server's word that it went
+      -- off may come a tick later, so it is waited for while this one is still ours to charm.
+      -- Struck meanwhile: held or not, nobody can say.
+      if (on.health or 0) < c.health then c = nil
+      elseif went(obs, c) then c.done = true
+      elseif memory.charmed ~= c.guid then c = nil end
     end
   end
   if her then

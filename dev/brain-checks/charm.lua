@@ -156,7 +156,7 @@ local function casts(how, ticks)
       x = 2, y = 0, z = 0, distance = 2, unit_flags = 0x8 }
     if n < (how == "stopped" and 3 or 6) and not held[c] then pet.casting_spell, pet.cast_remaining, pet.target = 6358, 1.5 - n * 0.25, c end
     if n == 6 and how == "lands" then held[c] = 6358 end
-    if n == 6 and how ~= "failed" and how ~= "stopped" then LAUNCHED = o.time end
+    if n == (how == "late" and 7 or 6) and how ~= "failed" and how ~= "stopped" then LAUNCHED = o.time end
     wb.casts = function(g, seconds)
       local ago = LAUNCHED and o.time - LAUNCHED
       return g == PET and ago and ago <= seconds and { { spell = 6358, name = "Seduction", went = true, cast_time = 1.5, ago = ago } } or {}
@@ -169,6 +169,8 @@ end
 local kept
 r, seen, kept = casts(nil)
 expect(seen[8].charmed and not r.charmed and kept == "Cultist", "nothing came of it, twice: its kind is not named again, and kept", tostring(r.charmed) .. " " .. tostring(kept))
+r, seen, kept = casts("late")
+expect(kept == "Cultist", "the server's word a tick after the client's clock: counted all the same", kept)
 r, seen, kept = casts(nil, 14)
 expect(r.charmed and not kept, "once: may be a miss, still named", tostring(kept))
 for _, how in ipairs({ "lands", "stopped", "failed", "struck" }) do
