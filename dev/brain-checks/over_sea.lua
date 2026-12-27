@@ -70,8 +70,23 @@ expect(sea.choose(obs(t + 960, { quests = held(493, 1065), level = 26 }), side),
 high = { map = 0, x = -7 }
 expect(not sea.choose(obs(t + 1200, { quests = held(493, 1065) }), side), "ground far over us there: not")
 high = nil
+-- Ground far over us halfway from the tower to Tarren Mill: known before the ride, said once.
+high, memory.over_sea.at, memory.over_sea.no_way = { map = 0, x = 1000 }, nil, nil
+local function told() local k = 0 for _, l in ipairs(said) do if l:find("not taken over the sea: ground of level 60", 1, true) then k = k + 1 end end return k end
+ride.other_land, ride.ROUTES = function() return false end, { all[1] }
+expect(not sea.choose(obs(t + 1200, { quests = held(493) }), side) and told() == 1, "ground far over us on the way: not, before the ride", told())
+memory.over_sea.at = nil
+expect(not sea.choose(obs(t + 1201, { quests = held(493) }), side) and told() == 1, "and judged once a level", told())
+high, memory.over_sea.no_way = nil, nil
+ride.other_land, ride.ROUTES = real, all
 sea.sides.horde = nil
 expect(not sea.choose(obs(t + 1440, { quests = held(493, 1065) }), side), "a side not yet agreed: not")
+expect(sea.input("sea trips on"), "switched on by name")
+memory.over_sea.at = nil
+expect(sea.choose(obs(t + 1442, { quests = held(493, 1065) }), side), "one by name: goes though its side does not")
+sea.input("sea trips off")
+memory.over_sea.at = nil
+expect(not sea.choose(obs(t + 1443, { quests = held(493, 1065) }), side) and not sea.input("why"), "and off again")
 memory.over_sea.hour = nil
 sea.sides.horde = true
 expect(not sea.choose(obs(t + 1680, { quests = held(493, 1065) }), side), "no whole hour known: not")
@@ -90,8 +105,19 @@ expect(not sea.step(obs(t + 3, over), walk) and said[#said]:find("killed on the 
 expect(not sea.step(obs(t + 4, over), walk) and memory.over_sea.list == nil, "and on with the day")
 sea.landed(obs(t + 5, over), { hand_in = { { id = 1065, map = 0, x = -7, y = -899, z = 58, xp = 1350, level = 18 } } }, HUBS[2])
 local n, tick = 0, t + 8
-while sea.step(obs(tick, over), function() return "there" end) and n < 50 do n, tick = n + 1, tick + 1 end
-expect(n < 10 and said[#said]:find("not taken", 1, true), "there and nobody takes it: not waited for", n .. " " .. said[#said])
+while sea.step(obs(tick, over), function() return "there" end) and n < 500 do n, tick = n + 1, tick + 1 end
+expect(n == 120 and said[#said]:find("not taken", 1, true), "there and nobody takes it: half a minute, no longer", n .. " " .. said[#said])
+-- The taker is marked four seconds after the arrival (the server is asked for it only then): waited for and spoken to.
+memory.over_sea.list, memory.over_sea.there = { { id = 1065, map = 0, x = -7, y = -899, z = 58, xp = 1350, level = 18 } }, nil
+local talks, real_talk = 0, quest.talk
+quest.talk = function(o) if o.tick >= t + 316 then talks = talks + 1 return true end return false end
+local stays = true
+for i = 0, 20 do stays = sea.step(obs(t + 300 + i, over), function() return "there" end) and stays end
+expect(stays and talks > 0, "spoken to once it is marked", talks)
+quest.talk = real_talk
+memory.over_sea.list = nil
+-- The town over there is no home while the way back is open.
+expect(sea.away(), "handed in, not yet home: still away")
 -- There and back: home by the stone once all is handed in; not off a ride of another kind.
 local homed, stone = 0, false
 local tv = include("travel")

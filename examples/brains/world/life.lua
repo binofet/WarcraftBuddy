@@ -1972,6 +1972,7 @@ local function settle(obs, side)
     return false
   end
   if obs.in_combat then return false end
+  if include("over_sea").away() then return false end      -- over the sea for a hand-in: the stone is the way back
   local m, hx, hy = wb.home()
   if not m then return false end
   -- Home already a town of our level on this map: keep it (Dunmir made Ratchet
