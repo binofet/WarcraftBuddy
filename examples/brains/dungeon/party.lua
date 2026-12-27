@@ -4786,6 +4786,12 @@ function lead_fight(obs, foes)
         if leash.shot == 8 then say(obs, "shooting back at " .. (shooter.name or shooter.entry)) end
         set_phase(obs, "shoot")
         taunt_back(obs, foes, memory.sleeper)
+        -- Struck on this walk too, what he keeps for the worst. (Hoxdan, Stratholme,
+        -- 2026-12-27 07:25:56 to 07:26:10, from the recording: three on him, slowed,
+        -- 40 yards in fourteen seconds, from 4,992 health to none, some 380 a second;
+        -- his healer's school locked for the last five by a kick. Shield Wall and
+        -- Last Stand known, neither pressed: only the walk below did that.)
+        include("haul").keep_alive(obs, foes, camp.press, camp.known, say)
         if not near(obs, memory.anchor, 4) then return go(obs, memory.anchor, "anchor") end
         if obs.moving then wb.stop() end
         return
@@ -4818,6 +4824,7 @@ function lead_fight(obs, foes)
       memory.changed = memory.changed or memory.phase ~= "pull"
       set_phase(obs, "pull")
       taunt_back(obs, foes, memory.sleeper)
+      include("haul").keep_alive(obs, foes, camp.press, camp.known, say)
       if not near(obs, memory.anchor, 4) then return go(obs, memory.anchor, "anchor") end
       if obs.moving then wb.stop() end
       return

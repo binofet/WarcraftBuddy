@@ -100,6 +100,43 @@ expect(tank(film, { cooling = true }) == 0, "not ready: not pressed")
 expect(tank(film, { known = {} }) == 0, "knows none: goes on")
 expect(tank(film, { shape = true }) == 1, "memory of another shape: no error")
 
+-- On the way back to our ground, three on his heels and the rest standing among others far off
+-- (Hoxdan, Stratholme, 2026-12-27 07:25:56): under four tenths what he keeps is pressed on this walk too.
+do
+  local function walk(from, to, opt)
+    opt = opt or {}
+    load_as("Degdan")
+    local pressed, camp = {}, include("camp")
+    camp.known = function(n) return n == "Shield Wall" and 871 or nil end
+    camp.press = function(_, n) pressed[#pressed + 1] = n return true end
+    if opt.cooling then wb.cooldown = function() return 90 end end
+    memory.phase, memory.stop, memory.since = "pull", 1, 49990
+    memory.run = { n = 3, at = 1, last_fight = 0, pulls = 4, down = {} }
+    memory.plan, memory.anchor, memory.expect, memory.fight, memory.fighting = "far", { x = -60, y = 0, z = 0 }, 7, { pull = 7 }, 12490
+    local slow = fall(from, to, 56)
+    for i, hp in ipairs(slow) do
+      local at = -0.6 * i   -- slowed, as he was
+      local o = base(50000 + i, LEAD, 1, at)
+      o.health = hp
+      add(o, "Degmir", HEAL, 5, -30, 600)
+      for f = 1, 3 do foe(o, f, at + 2, LEAD) end
+      for f = 4, 7 do foe(o, f, 30, LEAD) end
+      for f = 8, 9 do foe(o, f, 32, nil) o.units[#o.units].unit_flags, o.units[#o.units].in_combat = 0, false end
+      if opt.idle then for _, u in ipairs(o.units) do if u.hostile and u.distance < 3 then u.x, u.distance = at + 25, 25 end end end
+      memory.now = o.time
+      decide(o)
+    end
+    local n = 0
+    for _, p in ipairs(pressed) do if p == "Shield Wall" then n = n + 1 end end
+    return n, table.concat(said, " | ") .. " went " .. (went[1] or "-")
+  end
+  local n, lines = walk(600, 180)
+  expect(n >= 1 and string.find(lines, "struck on the way back", 1, true), "walking back to our ground, the rest standing far off, under 40% left: Shield Wall, and said", n .. " " .. lines)
+  expect(walk(600, 300) == 0, "half of it left: kept", "")
+  expect(walk(600, 180, { cooling = true }) == 0, "not ready: not pressed", "")
+  expect(walk(600, 180, { idle = true }) == 0, "none within reach of him: kept", "")
+end
+
 -- Before a boss the tank waits for what he keeps, however few come with him (Nexus-Prince
 -- Shaffar and three Beacons, the Alliance 65s, 2026-12-26 23:48:09).
 load_as("Degdan")
