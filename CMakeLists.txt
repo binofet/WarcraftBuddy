@@ -30,6 +30,7 @@ target_compile_options(lua51 PRIVATE -w)
 add_library(wbcore STATIC
   src/base/log.cpp
   src/base/loop.cpp
+  src/base/disk.cpp
   src/crypto/crypto.cpp
   src/net/tcp.cpp
   src/net/auth.cpp

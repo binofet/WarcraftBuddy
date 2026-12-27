@@ -292,6 +292,7 @@ build/wb create "$cfg" Thrall orc shaman male
 build/wb run "$cfg"                 # play one
 build/wb ps                              # every running character
 build/wb ctl thrall status
+build/wb ctl thrall status | grep disk_  # what still waits to be written, and the slowest write so far
 build/wb ctl thrall world                # what the character knows about
 build/wb ctl thrall near 30              # units within 30 yards, nearest first
 build/wb ctl thrall path -8854 -193 82   # plan a route without moving

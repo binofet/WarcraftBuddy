@@ -235,8 +235,10 @@ bool Character::start(std::string* error) {
     std::string name = config_.character;
     for (char& ch : name) ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
     std::string file = strf("%s/%s-%llu.pkt", dir, name.c_str(), static_cast<unsigned long long>(time(nullptr)));
-    packet_log_ = open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
-    if (packet_log_ >= 0 && write(packet_log_, "WBPKT1\n\0", 8) != 8) close(packet_log_), packet_log_ = -1;
+    std::string why;
+    packet_log_ = Disk::create(file, &why);
+    if (packet_log_) Disk::get().write(packet_log_, view(std::string_view("WBPKT1\n\0", 8)));
+    else WB_WARN(name, "no packet log: %s", why.c_str());
   }
   if (!list_only_ && config_.character.empty()) {
     *error = "config names no character";
@@ -419,6 +421,11 @@ void Character::name_items_for_viewers(uint16_t opcode, ByteView body) {
   }
 }
 
+void Character::end_packet_log() {
+  if (packet_log_) Disk::get().close(std::move(packet_log_));
+  packet_log_ = nullptr;
+}
+
 void Character::on_packet(uint16_t opcode, ByteView body) {
   if (spectator_.wants_packets()) {
     spectator_.packet(0, opcode, body, Loop::clock_ms());   // Before what our model makes of it.
@@ -427,7 +434,11 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
   // The packet log: every server packet as it arrived, beside a recording. The spectator stream is our
   // world model, which holds what a brain needs; a real client draws from far more (missiles, emotes,
   // chat, loot, sounds). This is the ground truth a renderer or an audit can be held against.
-  if (packet_log_ >= 0) {
+  if (packet_log_ && packet_log_->error) {
+    WB_WARN(name(), "the packet log %s ended: %s", packet_log_->path.c_str(), strerror(packet_log_->error));
+    end_packet_log();
+  }
+  if (packet_log_) {
     timespec mono{}, wall{};
     clock_gettime(CLOCK_MONOTONIC, &mono);
     clock_gettime(CLOCK_REALTIME, &wall);
@@ -437,12 +448,8 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     w.u16(opcode);
     w.u16(0);
     w.u32(static_cast<uint32_t>(body.size()));
-    ByteView head = w;
-    if (write(packet_log_, head.data(), head.size()) != static_cast<ssize_t>(head.size()) ||
-        (body.size() && write(packet_log_, body.data(), body.size()) != static_cast<ssize_t>(body.size()))) {
-      close(packet_log_);
-      packet_log_ = -1;
-    }
+    w.bytes(body);
+    Disk::get().write(packet_log_, w);
   }
   switch (opcode) {
     case op::SMSG_UPDATE_OBJECT:
@@ -1553,6 +1560,7 @@ std::string Character::status_text() {
   out += strf("bus_messages=%llu\nretries=%u\nrss_kb=%zu\n",
               static_cast<unsigned long long>(bus_messages_), retries_, rss_kb());
   if (!last_error_.empty()) out += "last_error=" + last_error_ + "\n";
+  out += Disk::get().status();   // The whole program's, not only this character's.
   return out;
 }
 
@@ -4680,14 +4688,15 @@ std::string Character::ctl(std::string_view command) {
     }
     if (what == "stop") {
       spectator_.stop_recording();
-      if (packet_log_ >= 0) close(packet_log_), packet_log_ = -1;
+      end_packet_log();
       return "recording stopped\n";
     }
     if (what == "packets" && !where.empty()) {   // Every server packet, raw, to a new file; ends with `spectate stop`.
-      if (packet_log_ >= 0) close(packet_log_), packet_log_ = -1;
-      packet_log_ = open(std::string(where).c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
-      if (packet_log_ < 0) return strf("failed: %s\n", strerror(errno));
-      if (write(packet_log_, "WBPKT1\n\0", 8) != 8) return close(packet_log_), packet_log_ = -1, std::string("failed: write\n");
+      end_packet_log();
+      std::string why;
+      packet_log_ = Disk::create(std::string(where), &why);
+      if (!packet_log_) return "failed: " + why + "\n";
+      Disk::get().write(packet_log_, view(std::string_view("WBPKT1\n\0", 8)));
       return "logging packets\n";
     }
     return "usage: spectate [on <socket path> | off <socket path> | record <file> | packets <file> | stop]\n";

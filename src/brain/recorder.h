@@ -35,6 +35,7 @@
 #include <unordered_map>
 
 #include "base/bytes.h"
+#include "base/disk.h"
 #include "brain/contract.h"
 #include "game/caster.h"
 #include "game/errands.h"
@@ -107,11 +108,14 @@ class TrainingRecorder final : public WorldListener {
   TrainingRecorder(const World& world, WorldListener* next) : world_(world), next_(next) {}
   void add(uint16_t type, uint64_t time_ms, ByteView payload);
   void flush(uint64_t now_ms);
+  // Lets go of the file, whose end is `why`.
+  void end(const std::string& why, uint64_t now_ms);
+  bool failed(uint64_t now_ms);   // The disk did not take it: ended, and said so.
 
   const World& world_;
   WorldListener* next_;
   uint64_t self_ = 0;
-  int file_ = -1;
+  Disk::FilePtr file_, closing_;   // Written by the disk's thread; the one that has ended.
   std::string path_, ended_;
   Limits limits_;
   uint64_t started_ms_ = 0, stopped_ms_ = 0, bytes_ = 0, raw_bytes_ = 0;

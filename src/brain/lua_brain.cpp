@@ -27,6 +27,7 @@
 #include "data/taxi.h"
 #include "brain/lua_brain.h"
 #include "brain/emotes.h"
+#include "base/disk.h"
 #include "brain/policy_files.h"
 
 #include <dirent.h>
@@ -903,7 +904,7 @@ class LuaBrain final : public Brain {
   // Boards: a named place where the few who have something to say post it, so a reader lists a
   // handful of names instead of trying every character.
   //   wb.post(board, table or nil)  our entry on the board (at most 8 KB), or nil to take it down.
-  //                                 Written at once, and only when it differs from our last post.
+  //                                 Handed to the disk at once, and only when it differs from our last post.
   //   wb.posters(board)             the names posted there, lower case.
   //   wb.posted(board, name)        that name's entry, or an empty table.
   static std::string board_path(const char* board, const std::string& name) {
@@ -928,24 +929,18 @@ class LuaBrain final : public Brain {
       text = "return ";
       if (!kept_write(L, 2, 0, &text) || text.size() > kSharedBytes) return luaL_error(L, "wb.post: too deep or over %d bytes", kSharedBytes);
     }
-    std::string& last = brain->posted_[board];
-    bool ok = true;
-    if (text != last || text.empty()) {
+    Post& last = brain->posted_[board];
+    if (text != last.text || text.empty() || (last.failed && *last.failed)) {   // One the disk refused is tried again.
+      last.text = text;
       if (text.empty()) {
-        unlink(path.c_str());
+        last.failed = nullptr;
+        Disk::get().remove(path);
       } else {
-        std::string dir = path.substr(0, path.rfind('/'));
-        for (size_t i = 1; i <= dir.size(); ++i)
-          if (i == dir.size() || dir[i] == '/') mkdir(dir.substr(0, i).c_str(), 0700);
-        std::string temporary = path + ".new";
-        FILE* f = fopen(temporary.c_str(), "wb");
-        ok = f && fwrite(text.data(), 1, text.size(), f) == text.size();
-        if (f) ok = fclose(f) == 0 && ok;
-        if (ok) ok = rename(temporary.c_str(), path.c_str()) == 0;
+        last.failed = std::make_shared<std::atomic<bool>>(false);
+        Disk::get().replace(path, std::move(text), last.failed);
       }
-      if (ok) last = text;
     }
-    lua_pushboolean(L, ok);
+    lua_pushboolean(L, true);
     return 1;
   }
   static int l_posters(lua_State* L) {
@@ -954,25 +949,16 @@ class LuaBrain final : public Brain {
     if (dir.empty()) return 1;
     dir.resize(dir.size() - 6);
     int n = 0;
-    if (DIR* d = opendir(dir.c_str())) {
-      while (dirent* e = readdir(d)) {
-        std::string name = e->d_name;
-        if (name.size() <= 4 || name.compare(name.size() - 4, 4, ".pub") != 0) continue;
-        lua_pushlstring(L, name.data(), name.size() - 4);
-        lua_rawseti(L, -2, ++n);
-      }
-      closedir(d);
+    for (const std::string& name : Disk::get().list(dir)) {
+      if (name.size() <= 4 || name.compare(name.size() - 4, 4, ".pub") != 0) continue;
+      lua_pushlstring(L, name.data(), name.size() - 4);
+      lua_rawseti(L, -2, ++n);
     }
     return 1;
   }
   static int l_posted(lua_State* L) {
     std::string path = board_path(luaL_checkstring(L, 1), luaL_checkstring(L, 2)), text;
-    if (FILE* f = path.empty() ? nullptr : fopen(path.c_str(), "rb")) {
-      char buffer[4096];
-      size_t n;
-      while ((n = fread(buffer, 1, sizeof buffer, f)) > 0 && text.size() <= kSharedBytes + 16) text.append(buffer, n);
-      fclose(f);
-    }
+    if (!path.empty()) Disk::get().read(path, &text, kSharedBytes + 16);
     if (text.empty() || text[0] == 27 || text.size() > kSharedBytes + 16 || luaL_loadbuffer(L, text.data(), text.size(), "=posted")) {
       lua_newtable(L);
       return 1;
@@ -996,13 +982,7 @@ class LuaBrain final : public Brain {
     } else {
       const std::string who = own ? brain->context_.name : std::string(luaL_checkstring(L, 1));
       std::string path = shared ? shared_path(who) : kept_path(who);
-      FILE* f = path.empty() ? nullptr : fopen(path.c_str(), "rb");
-      if (f) {
-        char buffer[4096];
-        size_t n;
-        while ((n = fread(buffer, 1, sizeof buffer, f)) > 0 && text.size() <= kKeptBytes + 16) text.append(buffer, n);
-        fclose(f);
-      }
+      if (!path.empty()) Disk::get().read(path, &text, kKeptBytes + 16);   // Also what waits to be written.
     }
     // Text only (never bytecode), run with no globals at all: a table literal needs none.
     // Our own is read far more often than it changes: what it was compiled to is held, and run
@@ -1042,16 +1022,7 @@ class LuaBrain final : public Brain {
     if (!now && at - kept_written_ < std::chrono::seconds(10)) return;
     std::string path = shared ? shared_path(context_.name) : kept_path(context_.name);
     if (path.empty()) return;
-    size_t slash = path.rfind('/');
-    std::string dir = path.substr(0, slash), made;
-    for (size_t i = 1; i <= dir.size(); ++i)
-      if (i == dir.size() || dir[i] == '/') mkdir(dir.substr(0, i).c_str(), 0700);
-    std::string temporary = path + ".new";
-    FILE* f = fopen(temporary.c_str(), "wb");
-    bool ok = f && fwrite(kept_text_.data(), 1, kept_text_.size(), f) == kept_text_.size();
-    if (f) ok = fclose(f) == 0 && ok;
-    if (ok) ok = rename(temporary.c_str(), path.c_str()) == 0;
-    if (!ok) WB_WARN(context_.name, "kept: cannot write %s", path.c_str());
+    Disk::get().replace(path, kept_text_);   // Which says so when it cannot.
     kept_dirty_ = false;   // A failed write is not retried every tick; the next change tries again.
     kept_written_ = at;
   }
@@ -1654,7 +1625,7 @@ class LuaBrain final : public Brain {
   }
   // wb.life_event({ event = "birth" | "death", stage = "notice" | "moment" | "cancel", ... }): one line more in
   // ~/.local/state/wb/lives.jsonl, for the stream and the statistics. v, at and, from `moment_in` seconds, moment_at
-  // are added here. True when it is written. It says what happened; it makes nothing happen.
+  // are added here. True when it is handed to the disk. It says what happened; it makes nothing happen.
   static int l_life_event(lua_State* L) {
     luaL_checktype(L, 1, LUA_TTABLE);
     lua_newtable(L);                         // A copy: the caller's table stays as it was.
@@ -1678,10 +1649,7 @@ class LuaBrain final : public Brain {
     else if (const char* home = getenv("HOME")) path = std::string(home) + "/.local/state/wb/lives.jsonl";
     bool ok = to_json(L, 2, 0, &line) && !path.empty();
     line += '\n';
-    // One write to a file opened for appending: lines of many programs do not mix.
-    int fd = ok ? ::open(path.c_str(), O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0600) : -1;
-    ok = fd >= 0 && ::write(fd, line.data(), line.size()) == static_cast<ssize_t>(line.size());
-    if (fd >= 0) ::close(fd);
+    if (ok) Disk::get().append(path, std::move(line));   // Which says so when it cannot.
     lua_pushboolean(L, ok);
     return 1;
   }
@@ -1710,14 +1678,10 @@ class LuaBrain final : public Brain {
     dir.resize(dir.size() - 6);
     lua_newtable(L);
     int n = 0;
-    if (DIR* d = opendir(dir.c_str())) {
-      while (dirent* e = readdir(d)) {
-        std::string name = e->d_name;
-        if (name.size() <= 4 || name.compare(name.size() - 4, 4, ending) != 0) continue;
-        lua_pushlstring(L, name.data(), name.size() - 4);
-        lua_rawseti(L, -2, ++n);
-      }
-      closedir(d);
+    for (const std::string& name : Disk::get().list(dir)) {
+      if (name.size() <= 4 || name.compare(name.size() - 4, 4, ending) != 0) continue;
+      lua_pushlstring(L, name.data(), name.size() - 4);
+      lua_rawseti(L, -2, ++n);
     }
     return 1;
   }
@@ -3578,7 +3542,11 @@ class LuaBrain final : public Brain {
   std::chrono::steady_clock::time_point kept_written_{};
   static constexpr int kSharedBytes = 8 * 1024;
   std::string shared_text_;
-  std::map<std::string, std::string> posted_;   // Our last post on each board.
+  struct Post {
+    std::string text;
+    Disk::Failed failed;               // Set when the disk did not take it.
+  };
+  std::map<std::string, Post> posted_;   // Our last post on each board.
   bool shared_dirty_ = false;
   std::chrono::steady_clock::time_point shared_written_{};
   std::string source_sha1_ = "none", last_error_;
