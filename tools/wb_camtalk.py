@@ -95,6 +95,7 @@ SPARKS = {
     'road': 'what you will do with the life that begins now',
     'thanks': 'somebody or something in your life that you are thankful for',
     'back': 'one thing from your life as you look back on it',
+    'watched': 'you have just stopped, turned round and are looking straight at whoever has been following and watching you: tell them, in your own way, that you are tired of being watched',
     'goodbye': 'goodbye: your last words, to the world or to whoever hears them',
 }
 ONLY = {'purse': 'Your purse:', 'quest': 'Among your errands:'}   # told when it is the subject and not else: told each time, one line in five
@@ -584,6 +585,16 @@ class Show:
         with urllib.request.urlopen(req, timeout=self.cfg.get('timeout_seconds', 10)) as r:
             return json.load(r)['choices'][0]['message'].get('content') or ''
 
+    def turns(self, name):
+        """The character's own count of about-turns in the last ten seconds, or None."""
+        m = re.search(r'^about_turns_10s=(\d+)', self.run(['ctl', name.lower(), 'discover']), re.M)
+        return int(m.group(1)) if m else None
+
+    def glance(self, name):
+        """Asks the character's own policy to turn to the camera at its next easy moment (world/glance.lua). It moves
+        nothing itself: a policy that does not know the word does nothing."""
+        return self.run(['ctl', name.lower(), 'brain', 'input', 'glance now'])
+
     def line(self, slot, mind, spark, news, life, answer=None):
         """A line fit to be said, or None."""
         if time.time() < self.down_until:
@@ -681,10 +692,58 @@ class Slot:
                 return                               # the last words are said
             if now < last and self.next > last - 9:
                 self.next = last                     # and nothing just before them
+        if self.glance(now, m, last):
+            return
         if now >= self.next:
             said = self.talk(now)
             low, high = self.show.cfg.get('every', (17, 25))
             self.next = self.clock() + (self.rng.uniform(low, high) if said else 6)
+
+    def glance(self, now, m, last):
+        """Now and then whoever is on this camera turns round to it and says they are tired of being watched (the owner,
+        26 Dec). The line is made first, so that it is said as they turn; the turn is theirs (world/glance.lua) and is
+        known by their own count of about-turns. glance_every_min: minutes on air between two, on the average; Tirion's
+        thirty is chosen, not measured, and is read from the settings each time. True: this tick was the glance's."""
+        show = self.show
+        every = show.cfg.get('glance_every_min', 30)
+        try:                                           # the settings file as it is now: turned while this runs
+            every = json.load(open(show.cfg['settings'])).get('glance_every_min', every)
+        except (OSError, ValueError, KeyError, AttributeError):
+            pass
+        if not isinstance(every, (int, float)) or isinstance(every, bool) or every < 0:
+            every = 0
+        if every != getattr(self, 'glance_every', every):
+            self.glance_at = None                      # turned: drawn anew
+        self.glance_every = every
+        if not every or last or m.turn or m.now['fight'] or m.kind() == BATTLEGROUND:
+            self.glance_at = None
+            return False
+        if not getattr(self, 'glance_at', None) or self.glance_for != m.name:
+            self.glance_at, self.glance_for = now + self.rng.expovariate(1 / (every * 60.0)), m.name
+        if now < self.glance_at:
+            return False
+        self.glance_at = None
+        m.know(now)
+        before = show.turns(m.name)
+        text = before is not None and show.line(self.tag, m, 'watched', [], [])
+        if not text or not self.here(m.name):
+            return False
+        show.glance(m.name)
+        for _ in range(int(show.cfg.get('glance_wait', 20) * 2)):       # it turns at its next easy step on a walk
+            self.sleep(0.5)
+            if (show.turns(m.name) or 0) > before:
+                break
+        else:
+            show.log(self.tag, '%s: did not turn to the camera, nothing said' % m.name)
+            return True
+        if not self.here(m.name):
+            return True
+        show.speak(self.tag, m.name, m.channel(), text, 'watched', m.facts)
+        m.used.append('watched')
+        m.news, m.spoke = [], self.clock()
+        m.lines = (m.lines + [(m.name, text)])[-8:]
+        self.next = self.clock() + self.rng.uniform(*show.cfg.get('every', (17, 25)))
+        return True
 
     def talk(self, now):
         m, show = self.mind, self.show
@@ -741,6 +800,7 @@ def main():
         raise SystemExit(__doc__)
     cfg = json.load(open(args[0]))
     cfg['dry'] = '--dry' in sys.argv
+    cfg['settings'] = os.path.abspath(args[0])
     cfg.setdefault('wb', os.path.join(HERE, '..', 'build', 'wb'))
     until = time.mktime(time.strptime(cfg['until'], '%Y-%m-%d %H:%M'))   # no start without an end
     os.makedirs(cfg['home'], exist_ok=True)

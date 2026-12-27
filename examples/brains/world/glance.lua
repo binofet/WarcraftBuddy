@@ -1,0 +1,88 @@
+-- The glance (the owner, 26 Dec): now and then one who is being filmed stops on its way, turns about to the camera, which
+-- follows behind its back, looks at it for a moment and walks on. The stream's talk speaks a line when it reads
+-- "glance: looks at the camera".
+--   glance.step(obs)      -- one call a tick, before anything else moves the body: true while the tick is the glance's
+--   glance.input(text)    -- "glance 20": once in twenty minutes of being filmed, on the average; "glance hold 6": looks for
+--                            six seconds; "glance off"; "glance on": as written here; "glance now": at the next step it takes
+-- Only from a walk, so it is one turn about and one back, and nobody who trades, sits, casts or waits is disturbed.
+-- wb.watched() counts every open picture: a camera that stands ready counts like the one on air. Who is on air, the talk knows.
+local M = {}
+-- Both chosen, not measured; the owner turns them while it runs. Thirty minutes: Thrall's "start rare". Five seconds: time for
+-- one short sentence. Each glance logs how long that one had been filmed, so what the stream really gets can be counted.
+local EVERY, HOLD = 30, 5
+local NOTICED = 45        -- yards: the farthest a creature notices anyone from (GetAttackDistance, as in raid/stone.lua)
+local OPEN_WORLD = { [0] = true, [1] = true, [530] = true, [571] = true }
+
+local function turned()
+  local k = wb.kept and wb.kept() or {}
+  return type(k.glance) == "table" and k.glance or {}
+end
+-- How long until the next one: by chance, so that nobody can set a watch by it.
+local function draw(every) return -math.log(1 - math.random()) * every * 60 end
+
+local function at_ease(obs)
+  if obs.dead or obs.ghost or obs.in_combat or (obs.casting_spell or 0) ~= 0 or not OPEN_WORLD[obs.map] then return false end
+  if wb.riding and wb.riding() then return false end                              -- a boat, a zeppelin, a lift
+  if memory.rally and memory.rally.run then return false end                      -- running to somebody's help
+  for _, u in ipairs(obs.units or {}) do
+    if u.hostile and not u.dead and (u.is_player or u.distance <= NOTICED) then return false end
+  end
+  return true
+end
+
+function M.step(obs)
+  local s = memory.glance
+  if type(s) ~= "table" then s = { filmed = 0 } memory.glance = s end
+  local gone = s.time and obs.time - s.time or 0
+  s.time = obs.time
+  if s.till then
+    if not at_ease(obs) or obs.time >= s.till or obs.time < s.from then
+      s.till, s.from, s.to = nil, nil, nil
+      return false
+    end
+    if s.to and not obs.moving then                       -- it stands: about, once
+      wb.face(s.to)
+      s.to = nil
+      wb.log(string.format("glance: looks at the camera, filmed for %.0f minutes since the last time", s.filmed / 60))
+      s.filmed = 0
+    end
+    return true
+  end
+  local set = turned()
+  if not s.now then
+    if set.off or not (wb.watched and wb.watched()) then return false end
+    if gone > 0 and gone < 5 then s.filmed = s.filmed + gone end       -- (a longer gap is a restart or a pause, not a film)
+    local every = set.every or EVERY
+    if not s.due or s.every ~= every then s.due, s.every = s.filmed + draw(every), every end
+    if s.filmed < s.due then return false end
+  end
+  if not obs.moving or not at_ease(obs) then return false end
+  s.now, s.due = nil, nil
+  s.from, s.till, s.to = obs.time, obs.time + (set.hold or HOLD), (obs.facing + math.pi) % (2 * math.pi)
+  wb.stop()
+  return true
+end
+
+function M.input(text)
+  local what = string.match(text, "^glance (.+)$")
+  if not what then return false end
+  if what == "now" then
+    if type(memory.glance) ~= "table" then memory.glance = { filmed = 0 } end
+    memory.glance.now = true
+    return true
+  end
+  local k = wb.kept() or {}
+  local g = type(k.glance) == "table" and k.glance or {}
+  local every, hold = tonumber(what), tonumber(string.match(what, "^hold (%S+)$"))
+  if what == "off" then g.off = true
+  elseif what == "on" then g = {}
+  elseif every and every > 0 then g.every, g.off = every, nil
+  elseif hold and hold > 0 then g.hold = hold
+  else error("glance: minutes, hold and seconds, on, off or now") end
+  k.glance = next(g) and g or nil
+  wb.keep(k)
+  wb.log("glance: " .. what)
+  return true
+end
+
+return M
