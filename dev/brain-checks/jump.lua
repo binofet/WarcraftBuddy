@@ -47,6 +47,24 @@ expect(jump.to(o, DENDRITE) == nil and said[#said]:find("there", 1, true), "ther
 expect(jump.serves(o, DENDRITE) == nil, "30 yd from the goal: walked, not cast again")
 expect(jump.back(o, { map = 1, x = 3000, y = -1000, z = 0 }) == true and used[1] == "0x1", "no way on: home by the hearthstone")
 expect(jump.back(o, DENDRITE) == false and #used == 1, "once")
+-- Only where it saves time, by the game's own figures: ten seconds' cast, a mount's one and a half and 60% more speed.
+do
+  local KODO = 64657
+  local function near(yards, own, up)
+    local jump = start()
+    if own then book[#book + 1] = { id = KODO, name = "White Kodo" } end
+    local plain = wb.spell
+    wb.spell = function(id) if id == KODO then return { cast_time = 1.5, auras = { 78, 32 }, points = { 1, 60 } } end return plain(id) end
+    wb.mounted = function() return up or false end
+    o.x, o.y, o.z = DENDRITE.x, DENDRITE.y - yards, 490
+    return jump.serves(o, DENDRITE)
+  end
+  expect(near(125, true, true) == nil, "125 yd, mounted: ridden, not cast (Dunmir, 26 Dec)")
+  expect(near(125, true) == nil, "125 yd, a mount to get on: ridden too")
+  expect(near(125) == MOON, "125 yd afoot, no mount: the cast is the quicker")
+  expect(near(90) == nil, "90 yd afoot: walked")
+  expect(near(400, true, true) == MOON, "400 yd, mounted: cast")
+end
 -- What it is not for.
 jump = start() o.x, o.y = 7950, -2650
 expect(jump.serves(o, DENDRITE) == nil, "nearer on foot than the cast takes: no")

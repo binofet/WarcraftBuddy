@@ -22,13 +22,20 @@ end
 local function flat(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
 
 -- What we know of them: read again when the spellbook has changed. Most know none, and that is the end of it.
-local mine, book
+-- The same look finds our fastest mount: a mount's first effect seats us (aura 78), its second is the speed (32), as class.lua has it.
+local mine, book, saddle
 local function known()
   local n = wb.spell_count and wb.spell_count() or 0
   if book ~= n then
-    mine, book = {}, n
-    for _, s in ipairs(n ~= 0 and wb.spellbook and wb.spellbook() or {}) do if TELEPORTS[s.id] then mine[#mine + 1] = s.id end end
+    mine, book, saddle = {}, n, nil
+    local all = n ~= 0 and wb.spellbook and wb.spellbook() or {}
+    for _, s in ipairs(all) do if TELEPORTS[s.id] then mine[#mine + 1] = s.id end end
     table.sort(mine)
+    for _, s in ipairs(#mine > 0 and wb.spell and all or {}) do
+      local f = wb.spell(s.id)
+      local a, p = f and f.auras, f and f.points
+      if a and p and a[1] == 78 and a[2] == 32 and (not saddle or p[2] > saddle.more) then saddle = { more = p[2], cast = f.cast_time or 0 } end
+    end
   end
   return mine
 end
@@ -62,16 +69,23 @@ local function walks_on(obs, id, t, place)
   return ok
 end
 
+-- Seconds to go so many yards: afoot (or as fast as our form runs), or in the saddle and the time to get into it.
+-- Dunmir, on its kodo, cast for ten seconds to save a ride of eleven (125 yd, 26 Dec 18:40).
+local function seconds(obs, yards, up)
+  local t = yards / math.max(PACE, not (wb.mounted and wb.mounted()) and obs.run_speed or 0)
+  return saddle and math.min(t, (up and 0 or saddle.cast) + yards / (PACE * (1 + saddle.more / 100))) or t
+end
+
 function M.serves(obs, place)
   local list = known()
   if #list == 0 or not (M.alone and M.alone(obs)) or obs.in_combat or obs.dead or obs.ghost or place.map and place.map ~= obs.map then return nil end
-  local s, best, least = store(), nil, flat(obs.x, obs.y, place.x, place.y)
+  local s, best, least = store(), nil, seconds(obs, flat(obs.x, obs.y, place.x, place.y), wb.mounted and wb.mounted())
   for _, id in ipairs(list) do
     local t = TELEPORTS[id]
     local rest = type(s.rest) == "table" and s.rest[id]
     if t.map == obs.map and not (type(rest) == "number" and obs.tick < rest and rest - obs.tick <= REST) then
       local facts = wb.spell and wb.spell(id)
-      local d = flat(t.x, t.y, place.x, place.y) + (facts and facts.cast_time or 0) * PACE
+      local d = seconds(obs, flat(t.x, t.y, place.x, place.y)) + (facts and facts.cast_time or 0)
       if d < least then best, least = id, d end
     end
   end
