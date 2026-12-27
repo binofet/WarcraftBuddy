@@ -38,7 +38,12 @@ local function own()
       local stops, stun = false, false
       for i = 1, 3 do
         local e, a = type(f.effects) == "table" and f.effects[i], type(f.auras) == "table" and f.auras[i]
-        if e == 68 then stops = true elseif e == 6 and a == 12 then stun = true end
+        -- Aimed at an enemy (target 6), each of them. Everybody knows Grovel (7267), a stun
+        -- of three seconds on whoever casts it (target 1): Ourdan and Ragdan pressed it ten
+        -- times in the first three minutes of this rule (2026-12-27 00:24 to 00:27).
+        if type(f.targets) == "table" and f.targets[i] == 6 then
+          if e == 68 then stops = true elseif e == 6 and a == 12 then stun = true end
+        end
       end
       if stops or stun then had[s.name] = true table.insert(stops and names or stuns, s.name) end
     end
