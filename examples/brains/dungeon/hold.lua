@@ -119,6 +119,7 @@ function M.offered(obs)
   if not M.charmer(obs) then return end
   local n = M.note(obs)
   n.offered = n.offered + 1
+  if memory.charm_trial and type(memory.run) == "table" then memory.run.charm_trial = tonumber(memory.run.charm_trial) or 0 end
   if type(memory.charmed) == "string" then n.had = n.had + 1 end   -- one named already: nobody asks then
 end
 
@@ -140,6 +141,15 @@ local function early()
   local r = type(memory.run) == "table" and memory.run or {}
   return memory.charm_trial == "turns" and ((tonumber(r.pulls) or 0) + (tonumber(r.n) or 0)) % 2 == 0
 end
+-- A death in a fight played the new way ends the trial at once, for this five until told again (Thrall).
+-- The leader's; whether one was charmed in it is not asked.
+function M.death()
+  if not early() then return end
+  memory.charm_trial = nil
+  wb.log(string.format("DG charm: a death in fight %d, played with a second one held at two: the trial is off", tonumber((memory.run or {}).pulls) or 0))
+end
+-- For the run's line: nothing when no fight of it was in the trial, else how many were named by it.
+function M.run_word(r) return type(r.charm_trial) == "number" and " charm_trial=" .. r.charm_trial or "" end
 
 function M.told(obs, say, healer_mana)
   local n = memory.charm_note
@@ -172,7 +182,10 @@ function M.charm(obs, foes, may)
   local few = n < (memory.big and 2 or 3)
   if few and best and n == 2 and type(memory.sleeper) == "string" and M.aura(memory.sleeper) then
     note.two = (note.two or 0) + 1   -- where the trial differs, counted on both sides of it
-    if early() then few = false end
+    if early() then
+      few = false
+      if type(memory.run) == "table" then memory.run.charm_trial = (tonumber(memory.run.charm_trial) or 0) + 1 end
+    end
   end
   if few then note.few = note.few + 1 elseif not best then note.unfit = note.unfit + 1 end
   if few or not best then return nil end
