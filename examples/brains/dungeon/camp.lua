@@ -704,13 +704,17 @@ function M.trade(obs)
     wb.log(string.format("DG traded: sold %d, %s, %d free, %dc", math.max((t.sold or 1) - 1, 0),
       t.mended and "mended" or "not mended", obs.free_slots, obs.money or 0))
   end
-  if obs.tick - t.tick > 480 or obs.tick < t.tick then done() return false end
+  -- Only the ticks we were at it count, not a fight that came between. (Degmir and
+  -- Degzan at Jazzrik in the Badlands, 2026-12-27: Anathemus fought from about 03:21:25,
+  -- and the first look after it, 03:22:21, set the smith aside: she left with no free slot.)
+  t.looks = (type(t.looks) == "number" and t.looks or 0) + 1
+  if t.looks > 480 or obs.tick < t.tick then done() return false end
   if smith.distance > 4 then
     -- Forty seconds and no nearer it than when we set out, standing: no way
     -- there that we know. Set aside, and the tick is not held.
-    if t.guid ~= smith.guid or type(t.best) ~= "number" then t.guid, t.best, t.since = smith.guid, smith.distance, obs.tick end
-    if smith.distance < t.best - 2 then t.best, t.since = smith.distance, obs.tick end
-    if type(t.since) == "number" and obs.tick - t.since > 160 and not obs.moving then
+    if t.guid ~= smith.guid or type(t.best) ~= "number" or type(t.since) ~= "number" or t.since > t.looks then t.guid, t.best, t.since = smith.guid, smith.distance, t.looks end
+    if smith.distance < t.best - 2 then t.best, t.since = smith.distance, t.looks end
+    if t.looks - t.since > 160 and not obs.moving then
       aside[smith.guid] = obs.tick
       wb.log(string.format("DG no way to %s to trade, %.0f yards off after forty seconds: set aside ten minutes", smith.name or "the vendor", smith.distance))
       memory.trading = nil
