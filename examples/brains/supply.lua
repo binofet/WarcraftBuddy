@@ -248,7 +248,7 @@ end
 -- first. In 53 of 191 dungeon runs a healer wanted a mana potion and had none (26 Dec), and the alchemists who could
 -- have brewed it knew nothing of that. nil: no longer.
 local WISHES = "wishes"
-function M.wish(obs, kind, n)
+function M.wish(obs, kind, n, deep)       -- deep: how many ranks down it would order
   local s = store()
   if not wb.post then return end
   if not kind then
@@ -256,13 +256,14 @@ function M.wish(obs, kind, n)
     return
   end
   local ranks = {}
-  for i, r in ipairs(M.ranks(obs, kind, 4)) do ranks[i] = r.entry end
+  for i, r in ipairs(M.ranks(obs, kind, deep or 4)) do ranks[i] = r.entry end
   local was = type(s.wish) == "table" and s.wish or {}
   s.wish = { side = side(obs), at = math.floor(obs.time / 300) * 300, kind = kind, n = n, ranks = ranks }
   wb.post(WISHES, s.wish)
   if was.kind ~= kind or was.n ~= n then wb.log(string.format("supply: nobody has a %s potion for us, %d wished for", kind == "mana" and "mana" or "healing", n)) end
 end
--- For the artisan: { [entry] = how many }, each wish on our side for the best of its ranks that we can make (can[entry]).
+-- For the artisan: { [entry] = how many }, each wish on our side for every one of its ranks that we can make (can[entry]):
+-- the best may want a plant we do not get at (Mana Potion the kelp under water), and the next one helps too.
 function M.wished(obs, can)
   local s = store()
   local d = type(s.wishes) == "table" and s.wishes or nil
@@ -277,7 +278,7 @@ function M.wished(obs, can)
   end
   local out = {}
   for _, w in ipairs(d.list) do
-    for _, entry in ipairs(w.ranks) do if can[entry] then out[entry] = (out[entry] or 0) + w.n break end end
+    for _, entry in ipairs(w.ranks) do if can[entry] then out[entry] = (out[entry] or 0) + w.n end end
   end
   return out
 end

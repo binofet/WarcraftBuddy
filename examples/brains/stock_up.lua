@@ -163,9 +163,10 @@ function M.step(obs, wants, go)
        vendor(obs, t, short, wants[short], most, near, go, ranks) then return busy("a vendor") end
   end
   -- Nobody has any: our alchemists are told, for the next stop.
-  local ranks = supply.ranks(obs, short, 4)
+  local deep = (obs.level or 0) >= 55 and 4 or 3
+  local ranks = supply.ranks(obs, short, deep)
   local lack = #ranks > 0 and wants[short] - supply.counted(obs, short, ranks[#ranks].level) or 0
-  if most >= 100 and lack > 0 then supply.wish(obs, short, lack) end
+  if most >= 100 and lack > 0 then supply.wish(obs, short, lack, deep) end
   return nothing()
 end
 
