@@ -350,13 +350,13 @@ M.instances = {
       -- of the tank's place, coming. 109: he turns 76 from it and 46 from where the tank waits; the tank runs
       -- seven yards a second and he walks five (raid-maldan.log, 27 Dec 03:36 to 03:38), so in the 6.6
       -- seconds the tank needs he walks 33, and they meet at the turn. At 82 he had turned and was gone.
-      -- The same corner: his Shadow Flame goes ahead of him,
-      -- to the wall, and the raid stands south of him off it.
-      -- The raid waits east of that corner, not south of it: his first Shadow Flame came twenty seconds
-      -- after the pull, on the way in, and the place south (-7614 -1097) lay forty degrees off his
-      -- heading: thirty-two dead in four seconds (27 Dec 03:55:01). Here it is ninety off on the way
-      -- in, a hundred and twenty once he stands.
-      { boss = 11983, name = "Firemaw", careful = true, passer = 11983, near_us = 109, x = -7606.0, y = -1085.0, z = 449.2,
+      -- The raid waits east of the place Broodlord was held, not south: ahead of him on his way in thirty-two
+      -- died in four seconds, 36 degrees off his heading (27 Dec 03:55:01).
+      -- That place has no wall nearer than twenty-seven yards (`wb sight`): each Wing Buffet throws the tank
+      -- thirty, he follows and turns, and his Shadow Flame takes those he passes (lost at 44%, 04:07).
+      -- The corner at -7610 -1036 was worse (79%, 04:19): its wall is north-west, he comes in from the east, and
+      -- the tank was thrown west along it. Wanted: a wall straight behind the tank on the line he comes by.
+      { boss = 11983, name = "Firemaw", breath = 22539, careful = true, passer = 11983, near_us = 109, x = -7606.0, y = -1085.0, z = 449.2,
         march = { x = -7540.0, y = -953.0, z = 428.2, near = 50, small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         before = { x = -7582.0, y = -1048.0, z = 449.3 }, stand = { x = -7606.0, y = -1062.0, z = 449.3 }, wait = { x = -7583.0, y = -1085.0, z = 449.2 } },
     },
