@@ -1304,6 +1304,16 @@ function lifts()
   end
   return lift_rule
 end
+local jump_rule
+function M.jumps()                 -- found the same way
+  if not jump_rule then
+    local ok, found = pcall(include, "jump")
+    if not ok or type(found) ~= "table" then found = include("world/jump") end
+    found.travel = M
+    jump_rule = found
+  end
+  return jump_rule
+end
 
 -- On top of Thunder Bluff, for one its lifts do not carry (a client that shows
 -- none): no way down. (Undercity has a way out on foot.)
@@ -1920,11 +1930,11 @@ function M.to(obs, place, within)
   if not M.homing(obs) then
     local way = s_lift(place) and lifts().to(obs, place, within, walk)      -- a lift chosen for this goal: held to
     if way then return way end
-    local how = include("jump").to(obs, place) or M.by_portal(obs, place) or to_tunnel(obs, place) or flight(obs, place) or round_west(obs, place) or lifts().to(obs, place, within, walk) or across(obs, place, within)
+    local how = M.jumps().to(obs, place) or M.by_portal(obs, place) or to_tunnel(obs, place) or flight(obs, place) or round_west(obs, place) or lifts().to(obs, place, within, walk) or across(obs, place, within)
     if how then return how end
   end
   local how = walk(obs, place, within)
-  if how == "stuck" and not obs.dead and not obs.ghost and include("jump").back(obs, place) then return "going" end
+  if how == "stuck" and not obs.dead and not obs.ghost and M.jumps().back(obs, place) then return "going" end
   if how ~= "stuck" or obs.dead or obs.ghost or obs.in_combat or (place.map and place.map ~= obs.map) or
      M.distance(obs, place) <= FLY_OVER or no_foot(obs, place) then return how end
   -- No way on foot: then by air, if there is one, though it was not worth it before (plan).

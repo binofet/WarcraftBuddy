@@ -29,7 +29,7 @@ local function start()
   }, { __index = function() return function() end end })
   local travel = include("travel")
   travel.hottest = function() if hot then return 8000, -2679, 55 end end
-  return include("jump")
+  return travel.jumps()
 end
 local jump = start()
 expect(jump.serves(o, DENDRITE) == MOON, "13,000 yd off, the spell learned: it serves")
@@ -82,4 +82,9 @@ o.quests = { { id = 27, complete = true, objectives = {} } }
 local quest, travel = include("quest"), include("travel")
 for t = 1001, 1010 do o.tick = t quest.step(o, function(obs, place, within) return travel.to(obs, place, within) end) end
 expect(casts[1] == MOON, "a finished quest for one who stands there: the spell is cast", table.concat(said, " | "))
+-- From another folder (artisans, dungeon parties) the files are "world/...": found, and one copy of each.
+inc = {}
+local here = include
+function include(n) assert(string.sub(n, 1, 6) == "world/" or loadfile(BRAINS .. "/" .. n .. ".lua"), "include: cannot read " .. n) return here(n) end
+expect(pcall(function() local t = include("world/travel") assert(t.jumps().travel == t) assert(t.to(o, DENDRITE)) end), "included as world/travel: no error")
 if bad > 0 then error(bad .. " wrong") end

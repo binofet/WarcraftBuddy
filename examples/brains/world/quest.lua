@@ -1815,12 +1815,13 @@ local function carried(obs, id, x, y, z)
     local spot = ender_spot(obs, { id }, x, y)
     z = spot and spot.z
   end
-  return include("jump").serves(obs, { map = obs.map, x = x, y = y, z = z }) ~= nil
+  local tv = include("travel")
+  return tv.jumps and tv.jumps().serves(obs, { map = obs.map, x = x, y = y, z = z }) ~= nil
 end
 
 local function way_passes(obs, goal)
   local tv = include("travel")
-  if include("jump").serves(obs, goal) then return true end
+  if tv.jumps and tv.jumps().serves(obs, goal) then return true end
   -- Flown, not walked: the ground between is not ours to judge; the walk to
   -- the flight master is judged by travel.lua as any other.
   if flown(obs, goal.x, goal.y) then return true end

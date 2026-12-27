@@ -6,7 +6,9 @@
 --   back(obs, place)      -> true when no way leads on from where it set us down, and the hearthstone has begun
 -- Within one map: whoever goes to another continent asks ride.lua.
 local M = {}
-local TELEPORTS = include("teleports")
+-- (Included as "world/jump" from other folders, where "teleports" alone is not found. M.travel: set by travel.lua.)
+local ok, TELEPORTS = pcall(include, "teleports")
+if not ok or type(TELEPORTS) ~= "table" then TELEPORTS = include("world/teleports") end
 local HOME_SPELL = 8690
 local PACE = 7               -- yards a second: the game's running speed
 local REST = 2400            -- ticks without a spell that did not carry us: as Darnassus's portal in travel.lua
@@ -44,7 +46,7 @@ local function key_of(place) return string.format("%.0f %.0f", place.x, place.y)
 
 -- Whether we can walk on from where it sets us down: no ground over us on the way, asked once a level for a goal.
 local function walks_on(obs, id, t, place)
-  local travel, seen = include("travel"), judged(obs)
+  local travel, seen = M.travel, judged(obs)
   local key = id .. " " .. key_of(place)
   if seen[key_of(place)] == false then return false end                -- been there, and no way on
   if seen[key] ~= nil then return seen[key] end
@@ -87,7 +89,7 @@ function M.to(obs, place)
     if t and flat(obs.x, obs.y, t.x, t.y) < flat(obs.x, obs.y, c.x, c.y) then
       s.cast, s.landed = nil, { map = t.map, x = t.x, y = t.y }
       wb.log(t.name .. ": there")
-      include("travel").afresh()
+      M.travel.afresh()
       return nil
     end
     if obs.casting_spell == c.spell then c.at = obs.tick return "going" end
@@ -101,7 +103,7 @@ function M.to(obs, place)
   local id = M.serves(obs, place)
   if not id then return nil end
   if obs.moving then wb.stop() return "going" end
-  if include("travel").afoot(obs) then return "going" end
+  if M.travel.afoot(obs) then return "going" end
   wb.log(string.format("%s: %.0f yd to go, %.0f from where it sets us down", TELEPORTS[id].name, flat(obs.x, obs.y, place.x, place.y),
                        flat(TELEPORTS[id].x, TELEPORTS[id].y, place.x, place.y)))
   wb.cast(id)
@@ -116,7 +118,7 @@ function M.back(obs, place)
   if not l then return false end
   local map, x, y = wb.home and wb.home()
   if l.map ~= obs.map or map == obs.map and x and flat(x, y, obs.x, obs.y) <= flat(l.x, l.y, obs.x, obs.y) then s.landed = nil return false end
-  if not include("travel").home(obs, "no way on from where the teleport set us down") then return false end
+  if not M.travel.home(obs, "no way on from where the teleport set us down") then return false end
   s.landed = nil
   judged(obs)[key_of(place)] = false
   return true
