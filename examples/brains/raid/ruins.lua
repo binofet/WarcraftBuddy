@@ -498,8 +498,7 @@ function M.crystals(obs, boss, stop, how)
     for _, name in ipairs(due and LIVE or {}) do
       local at = memory.lived[name]
       if camp.known(name) and (not at or obs.tick < at or obs.tick - at > 120) then
-        memory.lived[name] = obs.tick
-        if camp.press(obs, name) then memory.lived_at = obs.tick how.say("he looks at me: " .. name) break end
+        if camp.press(obs, name) then memory.lived[name] = obs.tick memory.lived_at = obs.tick how.say("he looks at me: " .. name) break end
       end
     end
   end
