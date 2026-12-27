@@ -778,6 +778,14 @@ M.instances.ubog = {
               cut_off = "the door is in a cave under the lake, reached only by diving" },
   exit = { x = 4.0, y = -8.2, z = -2.8 },
   hearth_out = { above = -1000, walk = true },
+  -- Hungarfen's mushrooms burst twenty seconds after he plants them, and each
+  -- leaves spores about it for as long as the spell's own data say (20 s).
+  -- They are ground, no creature: in no list of ours, so the mushroom's own cast
+  -- tells of them (mines.lua). Every breath in them adds to a poison that goes on
+  -- outside. (Ouldan's five, 2026-12-26 21:04:49 to 21:05:00, from the recording:
+  -- the mage walked into one, out, and through two more to the dead boss; 1,072
+  -- every two seconds, then 1,597, and dead five seconds after him.)
+  clouds = { [34168] = { name = "Spore Cloud" } },
   stops = {
     { boss = 17770, name = "Hungarfen", x = -121.0, y = -389.0, z = 37.5 },
     { name = "Ghaz'an's walkway", x = 235.0, y = -379.3, z = 72.6, visit = true },
