@@ -7694,6 +7694,18 @@ local function no_progress(obs)
                          memory.tick_kind or "none", memory.busy_with or "none",
                          memory.busy_at and string.format(" %.0f s ago", (obs.tick - memory.busy_at) / 4) or "",
                          tostring(obs.moving), obs.moving and string.format(" %.0f yd left", obs.move_remaining or 0) or ""))
+  -- A fight that does not end: who is still in it, and where. (Twelve leaders of newcomer fives stood in one for ten
+  -- minutes to over two hours, 26 and 27 December 2026, and no log says with whom.)
+  if memory.phase == "fight" or type(memory.fighting) == "number" then
+    local told = {}
+    for _, u in ipairs(field.engaged(obs, field.ours(obs))) do
+      told[#told + 1] = string.format("%s %.0f yards off at %.0f %.0f %.0f, %.0f%% health, %s, on %s%s%s", tostring(u.name or u.entry), u.distance or -1, u.x or 0, u.y or 0, u.z or 0,
+                                      100 * (u.health or 0) / math.max(u.max_health or 1, 1), wb.sight(u.guid) and "in sight" or "not in sight", tostring(u.target or "nobody"),
+                                      u.guid == memory.sleeper and ", to sleep" or u.guid == memory.charmed and ", charmed" or "", u.guid == memory.target and ", ours to kill" or "")
+    end
+    say(obs, string.format("in this fight still, %.0f s, we at %.0f %.0f %.0f, %s: %s", type(memory.fighting) == "number" and obs.time - memory.fighting or -1, obs.x, obs.y, obs.z,
+                           obs.in_combat and "in combat" or "not in combat", #told > 0 and table.concat(told, "; ") or "nobody we see"))
+  end
   if obs.in_combat then return false end
   if obs.moving then wb.stop() end
   if going then

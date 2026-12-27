@@ -143,34 +143,53 @@ expect(not heard("over ("), "under 45 minutes: still gathering")
 decide(walked(5701, 1, nil, 9))
 expect(heard("over (wc), not all at the door"), "45 minutes and not in: over", said[#said])
 
--- past three hours: on, as long as they get on
+-- no hours of its own: on as long as they get on (three until 27 December 2026)
 do
-  local function last(step, wipes, out)
+  local function last(step, wipes, out, fight)
     start("Tanko", "dungeon") party() on_input(FIVE)
-    for t = 0, 18000, 60 do
+    for t = 0, 25200, 60 do
       local o = walked(20000 + t, 43, { "Healo" }, t % 120 * 3)
       if out and t >= 11400 and t <= 11520 then o.map, o.ghost, o.dead, o.health = 1, out == "ghost", false, 1 end
+      memory.fighting = fight and 20000 or nil
       decide(o)
       memory.run.wipes = wipes and t > 12000 and 3 or 0
       memory.still, memory.still_wait, memory.chance.ask = nil, nil, nil
-      if step and t % step == 0 then memory.run.down = memory.run.down or {} memory.run.down[1000 + t] = true end
+      if step and t % step == 0 then memory.run.pulls = (memory.run.pulls or 0) + 1 end
       if memory.chance.quit then return t, memory.chance.quit end
     end
   end
   local t, why = last(nil)
-  expect(t and t > 10800 and t <= 10920 and why == "three hours are over", "no boss down: three hours and no more", tostring(t) .. " " .. tostring(why))
-  t = last(1800)
-  expect(t and t > 16200 and t <= 16320 and heard("and we get on"), "a boss every half hour: four hours and a half", tostring(t))
-  for _, how in ipairs({ "ghost", "alive" }) do
-    t = last(1800, nil, how)
-    expect(t and t > 16200, "the leader outside past three hours, " .. how .. ": on all the same", tostring(t))
+  expect(t and t > 1177 and t <= 1320 and string.find(why, "nothing fought and nothing passed for %d+ minutes"),
+         "nothing fought for longer than in any won run: given up", tostring(t) .. " " .. tostring(why))
+  -- Out for supplies (Lexdan's five, the Stockade, 2026-12-26: 7,913 seconds, and it won).
+  do
+    start("Tanko", "dungeon") party() on_input(FIVE)
+    local quit
+    decide(walked(20000, 43, { "Healo" }, 0))
+    for t = 60, 2400, 60 do
+      local o = walked(20000 + t, 1, { "Healo" }, t % 120 * 3)
+      decide(o)
+      memory.still, memory.still_wait, memory.chance.ask = nil, nil, nil
+      quit = quit or memory.chance.quit
+    end
+    decide(walked(22460, 43, { "Healo" }, 0))
+    expect(memory.chance.began and not quit and not memory.chance.quit, "forty minutes outside for supplies and in again: on", tostring(quit or memory.chance.quit))
   end
-  t, why = last(1800, true)
-  expect(t and t < 12240 and why == "three wipes", "three wipes past it: over at once", tostring(t) .. " " .. tostring(why))
+  t = last(1140)
+  expect(not t and heard("chance five: 6 hours so far"), "a fight every nineteen minutes: seven hours and still on, each hour said", tostring(t))
+  for _, how in ipairs({ "ghost", "alive" }) do
+    t = last(600, nil, how)
+    expect(not t, "the leader outside past three hours, " .. how .. ": on all the same", tostring(t))
+  end
+  t, why = last(600, true)
+  expect(t and t < 12240 and why == "three wipes", "three wipes: over at once", tostring(t) .. " " .. tostring(why))
   start("Tanko", "dungeon") party() on_input(FIVE)
-  decide(walked(20000, 43, { "Healo" }, 0)) memory.chance.onward = { n = "x" }
+  decide(walked(20000, 43, { "Healo" }, 0)) memory.chance.onward = { n = 3, time = 20000, said = true }
   local ok, err = pcall(decide, walked(20001, 43, { "Healo" }, 3))
-  expect(ok and type(memory.chance.onward.n) == "number", "memory of another shape: no error", tostring(err))
+  expect(ok and type(memory.chance.onward.sig) == "string" and not memory.chance.quit, "the memory of the version before: no error, its pause begins now", tostring(err))
+  memory.chance.onward = "x"
+  ok, err = pcall(decide, walked(20002, 43, { "Healo" }, 3))
+  expect(ok, "memory of another shape: no error", tostring(err))
 end
 
 -- a member
