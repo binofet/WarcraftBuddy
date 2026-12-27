@@ -391,11 +391,26 @@ function take_craft(obs, t, reach)
   if craft then take_up(craft.line) workshop.signed(obs, craft.line) end
 end
 
+-- What goods may still cost: a fifth of what may be spent, once an hour. (27 Dec: with the fifth at every purchase, two
+-- minutes apart, one bought 74 pieces of wood for 26 silver and another four of dust for 30.)
+local function allowance(obs, t)
+  local s = type(t.spent) == "table" and t.spent or nil
+  if not s or not s.at or obs.tick < s.at or obs.tick - s.at >= 14400 then
+    return math.floor(math.max(budget(obs), 0) * SHARE)
+  end
+  return math.min(s.left or 0, budget(obs))
+end
+local function spend(obs, t, copper)
+  local left = allowance(obs, t)
+  local s = type(t.spent) == "table" and t.spent.at and obs.tick >= t.spent.at and obs.tick - t.spent.at < 14400 and t.spent or { at = obs.tick }
+  s.left, t.spent = left - copper, s
+end
+
 -- What a vendor near by has and the next piece wants.
 function buy_goods(obs, t, reach)
   if t.goods and obs.tick >= t.goods and obs.tick - t.goods < 240 or (obs.free_slots or 0) < 2 then return end
   t.goods = obs.tick
-  local g = workshop.lacks(obs)
+  local g = workshop.lacks(obs, allowance(obs, t))
   if not g or t.later["goods " .. g.item] and obs.tick < t.later["goods " .. g.item] then return end
   local npc = find(obs, { spell = "goods" }, "tool", math.max(reach or 0, NEAR), nil, g.item)
   if not npc then t.later["goods " .. g.item] = obs.tick + 2400 return end
@@ -502,9 +517,10 @@ function M.step(obs, reach)
             local stack = math.max(item.stack or 1, 1)
             local lots = math.ceil(job.count / stack)
             if (item.available or 0) > 0 and item.available < 1000 then lots = math.min(lots, item.available) end
-            if (item.price or 0) > 0 then lots = math.min(lots, math.floor(budget(obs) * SHARE / item.price)) end
+            if (item.price or 0) > 0 then lots = math.min(lots, math.floor(allowance(obs, t) / item.price)) end
             if lots < 1 then return put_off(obs, t, "goods " .. job.item, 4800, "more than the purse bears") end
             wb.log(string.format("trade: buying %d %s for %d", lots * stack, item.name or item.entry, lots * (item.price or 0)))
+            spend(obs, t, lots * (item.price or 0))
             job.bought, t.later["goods " .. job.item] = obs.tick, obs.tick + 480
             wb.buy(item.entry, lots)
             return true

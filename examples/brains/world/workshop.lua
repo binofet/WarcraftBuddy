@@ -142,7 +142,8 @@ end
 local function goals(b, have)
   local list = {}
   for _, r in ipairs(b.list) do
-    local rank = M.ONCE[r.makes or 0] and 1 or RANK[r.colour or ""] or sells(r, have) and 4
+    local rank = M.ONCE[r.makes or 0] and 0 or      -- a tool before all that waits for it
+                  RANK[r.colour or ""] or sells(r, have) and 4
     if rank and not (M.ONCE[r.makes or 0] and (have[r.makes] or 0) > 0) then list[#list + 1] = { r = r, rank = rank, loss = loss(r) } end
   end
   table.sort(list, function(x, y)
@@ -244,7 +245,8 @@ local function next_piece(obs, w, b, have)
 end
 
 -- What a vendor sells and the next piece wants, all else being in the bags or his too: { item, count }.
-function M.lacks(obs)
+-- For no more than `money` in all: whole pieces, so that the first of its parts does not take what the others cost.
+function M.lacks(obs, money)
   local w, b = store(), known(obs)
   if #b.list == 0 or not wb.sellers then return nil end
   local have = counts(obs)
@@ -256,12 +258,17 @@ function M.lacks(obs)
       for _, x in ipairs(r.reagents) do
         if (have[x.item] or 0) >= x.count then pieces = math.min(pieces, math.floor(have[x.item] / x.count)) end
       end
+      local cost = 0
       for _, x in ipairs(r.reagents) do
+        if (have[x.item] or 0) < x.count then cost = cost + (wb.item(x.item) and wb.item(x.item).buy_price or 0) * x.count end
+      end
+      if cost > 0 then pieces = math.min(pieces, math.floor(money / cost)) end
+      if pieces > 0 then for _, x in ipairs(r.reagents) do
         if (have[x.item] or 0) < x.count then
           if #(wb.sellers(x.item, 1) or {}) == 0 then item = nil break end
           item, count = item or x.item, count or x.count * pieces - (have[x.item] or 0)
         end
-      end
+      end end
       if item and count > 0 then return { item = item, count = count } end
     end
   end
