@@ -1432,6 +1432,10 @@ local function recover(obs)
     end
     count("deaths")
     if memory.short_fight then count("short_rest_deaths") end
+    -- Told at once: up again within the same tick it is in no "hi" and no frame. (Nusbel at
+    -- Doan, the Library, 2026-12-27 03:20:20.267, dead and up by the soulstone: "run 3 end
+    -- ... deaths=0", "cleared, nobody dead", and the five wanted to move on.)
+    if not leading and party and party[1] then wb.tell(party[1], "fell " .. obs.map) end
     if leading then tank_story(obs, "the tank died") include("worse").learn(obs.units or {}, here.stops, function(text) say(obs, text) end) end
     -- By what, and how far the leader: what was on us or within fifteen
     -- yards, three at most. (The Horde 61s' hunter died eight times on
@@ -9186,6 +9190,15 @@ function on_message(peer, text)
       if type(memory.purses) ~= "table" then memory.purses = {} end
       memory.purses[peer] = { money = tonumber(words[12]), time = memory.now or 0, role = words[3], short = words[10], lacks = words[15] }
     end
+  elseif words[1] == "fell" then
+    -- The dead one's own word; counted once, by whichever comes first: this, "hi" or the frame.
+    local h = memory.heard[peer]
+    if type(memory.death_seen) ~= "table" then memory.death_seen = {} end
+    if leading and here and tonumber(words[2]) == here.map and type(memory.run) == "table" and not (type(h) == "table" and h.dead) and not memory.death_seen[peer] then
+      memory.death_seen[peer] = "fell"
+      count("deaths")
+      if memory.short_fight then count("short_rest_deaths") end
+    end
   elseif words[1] == "cannot" and type(memory.died) == "table" then
     local died = memory.died
     if type(died.cannot) ~= "table" then died.cannot = {} end
@@ -9598,7 +9611,8 @@ function decide(obs)
         -- says "dead". (Oulmir at Quagmirran, the Slave Pens, 2026-12-26
         -- 10:45:42: "run 4 end … deaths=0".)
         local h = memory.heard[name]
-        if not party.escort and here and obs.map == here.map and type(h) == "table" and h.map == here.map and not h.dead then
+        if not party.escort and here and obs.map == here.map and type(h) == "table" and h.map == here.map and not h.dead and
+           not (type(memory.death_seen) == "table" and memory.death_seen[name]) then
           if type(memory.death_seen) ~= "table" then memory.death_seen = {} end
           memory.death_seen[name] = "lies"
           count("deaths")
