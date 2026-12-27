@@ -314,6 +314,15 @@ local function barred(id, unit)
   return false
 end
 
+-- Dead, or out of our view.
+local function gone(guid)
+  if not guid or guid == obs.guid then return false end
+  for _, unit in ipairs(obs.units) do
+    if unit.guid == guid then return unit.dead == true or (unit.health or 1) <= 0 end
+  end
+  return true
+end
+
 local function settle()
   if not obs.in_combat then
     memory.barred, memory.shielded = nil, nil
@@ -358,6 +367,12 @@ local function settle()
           if g and g.range > 0 and g.range <= 6 then memory.shy[s.id] = { at = obs.tick, wait = 40 } end
         end
         wait = 40
+      elseif last.reason == 40 or last.reason == 12 and gone(memory.pressed_on) then
+        -- Broken off, or its target died before it was done: nothing about the spell, which goes at the
+        -- next one at once. (Two parties of level 62 to 66, 29 recordings of 25 to 27 Dec 2026: held back
+        -- four seconds and twice as long each time after, the mages stood 1,032 s of 46,977 s in fights
+        -- with an enemy in reach and only Frostbolt so refused.)
+        wait = 0
       elseif not PASSING[last.reason] then
         local n = math.min((memory.fails[last.spell] or 0) + 1, 7)
         memory.fails[last.spell] = n
