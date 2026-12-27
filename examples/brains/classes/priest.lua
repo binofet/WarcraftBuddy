@@ -93,8 +93,12 @@ function M.support(c)
   local who, part, foes, danger = triage(c)
   if part > 0.5 and foes == 0 and not c.obs.in_combat and c.mana < 0.9 and c.has("Drink") then return false end   -- a scratch can wait
   if danger < 0.35 then
+    -- Pain Suppression before Inner Focus, never under it: it would take the
+    -- free cast for a spell of 8% of our base mana, where a heal is 16% to
+    -- 32%. (Oulmir, the Underbog, 26 Dec: at three of five Inner Focuses.)
+    if foes > 0 and not c.has("Inner Focus") and c.cast("Pain Suppression", who) then return true end
     if c.ready("Inner Focus") and c.cast("Inner Focus", nil, { off_gcd = true }) then return true end
-    if (foes > 0 and c.cast("Pain Suppression", who)) or shield(c, who) then return true end
+    if shield(c, who) then return true end
   end
   -- Before our own shield and heals, which only hold what is on us; not
   -- before the heal of another who is nearly dead.

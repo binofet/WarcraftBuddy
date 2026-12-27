@@ -467,6 +467,32 @@ local function auras_of(guid)
   return list
 end
 
+-- What makes our next spell cheaper or free: our own aura, by spell id, and
+-- the spells it is for (`all` of ours, or `only` those named). From the
+-- class masks of the client's spell data, which wb.spell does not give; how
+-- much it takes off is read from the aura itself.
+local CHEAPER = {
+  [14751] = { all = true },                                                                                          -- Inner Focus
+  [33151] = { only = { ["Flash Heal"] = true, ["Smite"] = true } },                                                 -- Surge of Light
+  [16870] = { only = { ["Healing Touch"] = true, ["Regrowth"] = true, ["Rejuvenation"] = true, ["Nourish"] = true, ["Lifebloom"] = true, ["Wild Growth"] = true,   -- Clearcasting, druid
+                       ["Tranquility"] = true, ["Wrath"] = true, ["Starfire"] = true, ["Moonfire"] = true, ["Insect Swarm"] = true, ["Hurricane"] = true,
+                       ["Starfall"] = true, ["Typhoon"] = true, ["Entangling Roots"] = true, ["Force of Nature"] = true, ["Thorns"] = true } },
+}
+local COST_LESS = 108   -- the aura: a share more or less, here of the price
+-- What the spell takes from us now: its cost, less what an aura of ours takes off.
+local function price_of(f)
+  local price = cost(f)
+  if price <= 0 or f.power_type ~= 0 then return price end
+  for _, a in ipairs(auras_of(obs.guid)) do
+    local cheap = CHEAPER[a.spell]
+    if cheap and (cheap.all or cheap.only and cheap.only[f.name]) then
+      local g = fact(a.spell)
+      for i = 1, 3 do if g and g.auras[i] == COST_LESS and (g.points[i] or 0) < 0 then price = price * math.max(0, 1 + g.points[i] / 100) end end
+    end
+  end
+  return price
+end
+
 -- Whether we have given up on a unit for now: no line of sight to it from
 -- anywhere we could reach. Policies choosing a target should pass it over.
 -- Control that any damage ends.
@@ -742,7 +768,7 @@ function c.ready(name)
   local s = book[name]
   local f = s and fact(s.id)
   if not f then return false end
-  local price = cost(f)
+  local price = price_of(f)
   if price > 0 and (f.power_type ~= obs.power_type or price > obs.power) then return false end
   if wb.cooldown(s.id) > 0 then return false end
   local cool = memory.cool[s.id]
@@ -1174,14 +1200,15 @@ function c.fills(name, missing)
   return false
 end
 
--- What a heal gives at its least, and what it costs, by the rank we know.
+-- What a heal gives at its least, and what it costs, by the rank we know. A
+-- free one counts as one mana: then the one that gives most is worth most.
 local function heal_facts(name)
   local s = book[name]
   local f = s and fact(s.id)
   if not f then return 0, 0 end
   local gives = 0
   for i = 1, 3 do if f.effects[i] == 10 then gives = math.max(gives, f.points[i] or 0) end end
-  return gives, cost(f), f
+  return gives, math.max(price_of(f), 1), f
 end
 
 -- The living of our own five that we see, ourselves first: { guid, unit (or
@@ -1248,9 +1275,8 @@ function c.thrifty(names, target)
     local s = book[name]
     local f = s and fact(s.id)
     if f then
-      local gives, price = 0, cost(f)
-      for i = 1, 3 do if f.effects[i] == 10 then gives = math.max(gives, f.points[i] or 0) end end
-      local worth = price > 0 and gives / price or 0
+      local gives, price = heal_facts(name)
+      local worth = gives / price
       local at = #order + 1
       while at > 1 and order[at - 1].worth < worth do at = at - 1 end
       table.insert(order, at, { name = name, worth = worth })
