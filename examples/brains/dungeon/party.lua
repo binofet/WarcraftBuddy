@@ -8167,6 +8167,17 @@ function lead(obs, foes)
   -- Scarlet Vanguard twelve yards back; at 349 yards to it, at 351 on to the
   -- door, twice a second, until the alarm.)
   local to_meet = field.gap(obs, here.outside.meet)
+  -- Shopped, and the healer has no mana potion for a place that wants some: to
+  -- another in the meantime (next.lua).
+  if not shop and #foes == 0 and memory.phase ~= "leave" and not memory.reset and not party.raid and here.mana_potions and
+     not (memory.run.at and not memory.run.done) then
+    local other, who = include("next").instead(obs, data.instances, party.instance)
+    if other then
+      say(obs, string.format("%s has no mana potion and none was to be had: not into %s, to %s in the meantime", who, here.name or party.instance, data.instances[other].name or other))
+      set_instance(other, true)
+      return
+    end
+  end
   local clearing = to_meet < (memory.clearing_to == here.outside.meet.x and 450 or 350)
   memory.clearing_to = clearing and here.outside.meet.x or nil
   if memory.phase ~= "leave" and not memory.reset and not going_in and (shop or not near(obs, here.outside.meet, 6)) and clearing then
