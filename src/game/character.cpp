@@ -2137,6 +2137,13 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
       }
     return out;
   };
+  book_view_.bank_items = [this](uint32_t* free_slots) {
+    Banked stored = banked(world_, self_.guid);
+    std::vector<brain::ObsItem> out(stored.items.size());
+    for (size_t i = 0; i < out.size(); ++i) fill_item(out[i], stored.items[i]);
+    *free_slots = stored.free_slots;
+    return out;
+  };
   book_view_.trade_state = [this](uint64_t* with, int* stage, bool* they, bool* we, int* last) {
     *with = trade_with_, *stage = trade_stage_, *they = trade_they_, *we = trade_we_, *last = trade_last_;
     return trade_stage_ != 0;
@@ -3168,6 +3175,20 @@ std::string Character::inventory_text() {
   return out;
 }
 
+std::string Character::bank_text() {
+  if (!world_.find(self_.guid)) return "not in world\n";
+  Banked stored = banked(world_, self_.guid);
+  std::string out = strf("%zu items in the bank, %u free places there%s\n", stored.items.size(), stored.free_slots,
+                         errands_.banker() ? "" : ", not opened yet (bank <banker guid>)");
+  for (const HeldItem& h : stored.items) {
+    const ItemName* info = Names::get().item(h.entry);
+    std::string where = h.bag != 255 ? strf("bag %u/%u", h.bag - 67, h.slot) : h.slot >= 67 ? strf("bag %u", h.slot - 67) : strf("place %u", h.slot - 39);
+    out += strf("%-10s %016llx  %ux %s (item %u)\n", where.c_str(), static_cast<unsigned long long>(h.guid), h.count,
+                info ? info->name.c_str() : "?", h.entry);
+  }
+  return out;
+}
+
 uint64_t Character::use_item(uint64_t item, uint64_t target, std::string* why, const Vec3* ground) {
   // The packet names a bag position, so the item has to be found first.
   Holdings held = holdings(world_, self_.guid);
@@ -3264,10 +3285,12 @@ std::string Character::errands_text() {
     switch (e.kind) {
       case Errand::Kind::equip:
       case Errand::Kind::unequip:
+      case Errand::Kind::deposit:
+      case Errand::Kind::withdraw:
       case Errand::Kind::sell: {
         const ItemName* info = Names::get().item(e.arg);
         out += strf(" %s", info ? info->name.c_str() : strf("item %llx", static_cast<unsigned long long>(e.guid)).c_str());
-        if (e.kind == Errand::Kind::sell && e.count) out += strf(" x%u", e.count);
+        if (e.kind != Errand::Kind::equip && e.kind != Errand::Kind::unequip && e.count) out += strf(" x%u", e.count);
         break;
       }
       case Errand::Kind::buy: {
@@ -3382,6 +3405,13 @@ uint64_t Character::auction_sell(uint64_t npc, uint64_t item, uint32_t count, ui
   if (state_ != State::in_world) return why ? (*why = "not in world", 0) : 0;
   ++brain_actions_;
   return errands_.auction_sell(npc, {{item, count}}, bid, buyout, minutes, Loop::clock_ms());
+}
+
+uint64_t Character::bank(Bank what, uint64_t guid, std::string* why) {
+  if (state_ != State::in_world) return why ? (*why = "not in world", 0) : 0;
+  ++brain_actions_;
+  uint64_t now = Loop::clock_ms();
+  return what == Bank::open ? errands_.bank(guid, now) : what == Bank::deposit ? errands_.deposit(guid, now) : errands_.withdraw(guid, now);
 }
 
 std::string Character::mail_text() {
@@ -4404,6 +4434,25 @@ std::string Character::ctl(std::string_view command) {
                   : verb == "unequip" ? errands_.unequip(guid, now)
                                       : errands_.sell(guid, count, now);
     return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
+  }
+  if (verb == "bank" || verb == "deposit" || verb == "withdraw") {
+    uint64_t guid = 0;
+    if (verb == "bank" && rest.empty()) return bank_text();
+    bool ok = verb == "deposit" ? item_arg(rest, &guid) : false;
+    if (verb == "bank") ok = parse_guid(rest, &guid);
+    if (verb == "withdraw") {   // By guid, or by entry number for whichever stack lies in the bank.
+      if (rest.size() > 8) ok = parse_guid(rest, &guid);
+      else if (const Banked stored = banked(world_, self_.guid);
+               const HeldItem* at = stored.first_of(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10))))
+        ok = true, guid = at->guid;
+    }
+    if (!ok) return verb == "bank" ? "usage: bank [banker guid]\n" : verb == "deposit" ? "usage: deposit <item guid | item id held>\n"
+                                                                      : "usage: withdraw <item guid | item id in the bank>\n";
+    if (state_ != State::in_world) return "not in world\n";
+    uint64_t now = Loop::clock_ms();
+    uint64_t id = verb == "bank" ? errands_.bank(guid, now) : verb == "deposit" ? errands_.deposit(guid, now) : errands_.withdraw(guid, now);
+    const Errand& e = errands_.errands().back();
+    return strf("errand %llu: %s%s%s\n", static_cast<unsigned long long>(id), errand_stage_name(e.stage), e.note.empty() ? "" : ", ", e.note.c_str());
   }
   if (verb == "vendor" || verb == "repair") {
     uint64_t guid = 0;

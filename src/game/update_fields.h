@@ -52,7 +52,7 @@ enum : uint16_t {
   CONTAINER_SLOTS = 0x42,      // 36 x 2: item guids
   CORPSE_OWNER = 0x06,
   PLAYER_QUEST_LOG = 0x9e,     // 25 x 5: id, state, four 16-bit counts, time
-  PLAYER_INV_SLOTS = 0x144,    // 39 x 2: equipment 0-18, bags 19-22, backpack 23-38
+  PLAYER_INV_SLOTS = 0x144,    // 118 x 2: equipment 0-18, bags 19-22, backpack 23-38, bank 39-66, its bags 67-73, buy-back 74-85, keys 86-117
   UNIT_END = 0x94,
 
   PLAYER_FLAGS = 0x96,

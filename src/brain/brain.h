@@ -56,10 +56,13 @@ class ActionSink {
                                 uint32_t /*buyout*/, uint32_t /*minutes*/, std::string* why = nullptr) {
     return unsupported(why);
   }
+  // The bank: open it at this banker; put in a stack we hold; take out a stack that lies there. The errand's id, or 0 and why.
+  enum class Bank : uint8_t { open, deposit, withdraw };
+  virtual uint64_t bank(Bank /*what*/, uint64_t /*guid*/, std::string* why = nullptr) { return unsupported(why); }
 
  private:
   static uint64_t unsupported(std::string* why) {
-    if (why) *why = "this body has no post or auction house";
+    if (why) *why = "this body has no post, auction house or bank";
     return 0;
   }
 };
@@ -187,6 +190,7 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // slot, 3 accept, 4 cancel, 5 `arg` copper on our side, 6 show the held item `arg` in the slot
   // that is not traded; false when it does not apply or was not sent.
   std::function<std::vector<brain::ObsItem>()> all_items;   // Everything held, worn first: no 64-entry limit.
+  std::function<std::vector<brain::ObsItem>(uint32_t* free_slots)> bank_items;   // What lies in the bank, never part of the above.
   std::function<bool(uint64_t*, int*, bool*, bool*, int*)> trade_state;
   std::function<bool(int, uint64_t)> trade_do;
   // trade_side(side, out): what side 0 (ours) or 1 (theirs) shows in the open

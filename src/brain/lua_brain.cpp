@@ -1742,6 +1742,38 @@ class LuaBrain final : public Brain {
     for (int i = 1; i <= static_cast<int>(all.size()); ++i) lua_rawgeti(L, -2, i), lua_rawseti(L, -2, i);
     return 1;
   }
+  // wb.bank_items(): what lies in the bank, and how many places are free there. The same fields as
+  // wb.items(), but none of it is carried: it is in neither obs.items, wb.items() nor obs.free_slots.
+  // bag 255 with slot 39-66 is one of the bank's own places, slot 67-73 one of its bags; bag 67-73 is
+  // inside such a bag. Known from login on, wherever we stand. Nil outside a running character.
+  static int l_bank_items(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    if (!book || !book->bank_items) return 0;
+    uint32_t free_slots = 0;
+    std::vector<ObsItem> all = book->bank_items(&free_slots);
+    lua_createtable(L, static_cast<int>(all.size()), 0);
+    int n = 0;
+    for (const ObsItem& it : all) push_item(L, it, book), lua_rawseti(L, -2, ++n);
+    lua_pushnumber(L, free_slots);
+    return 2;
+  }
+  // wb.bank(npc): open our bank at a banker (a creature with npc_flags bit 0x20000), standing beside him.
+  // wb.deposit(item): one stack we hold, whole, into the bank. wb.withdraw(item): one stack of
+  // wb.bank_items() into our bags. The server picks the place and joins stacks.
+  // Errands, of kinds "bank", "deposit" and "withdraw" in obs.errands: done, or failed with the server's
+  // code (51 the bank is full, 50 our bags are, 17 no more of it allowed, 31 or 5 a bag that is not empty).
+  // Too far from the banker the server says nothing: unknown. "not_sent": no bank was opened yet on this
+  // connection, or the stack is not on that side.
+  static int bank_errand(lua_State* L, ActionSink::Bank what) {
+    LuaBrain* brain = self(L);
+    uint64_t guid = check_guid(L, 1);
+    if (!brain->sink_) return luaL_error(L, "actions are only possible inside a policy callback");
+    std::string why;
+    return answered(L, brain->sink_->bank(what, guid, &why), why);
+  }
+  static int l_bank(lua_State* L) { return bank_errand(L, ActionSink::Bank::open); }
+  static int l_deposit(lua_State* L) { return bank_errand(L, ActionSink::Bank::deposit); }
+  static int l_withdraw(lua_State* L) { return bank_errand(L, ActionSink::Bank::withdraw); }
   static int l_trade(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     uint64_t with = 0;
@@ -3479,7 +3511,7 @@ class LuaBrain final : public Brain {
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
         {"spell", l_spell}, {"map_kind", l_map_kind}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
-        {"use_item", l_use_item}, {"use_item_at", l_use_item_at}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"vendor", l_vendor}, {"sell", l_sell},
+        {"use_item", l_use_item}, {"use_item_at", l_use_item_at}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"bank", l_bank}, {"bank_items", l_bank_items}, {"deposit", l_deposit}, {"withdraw", l_withdraw}, {"vendor", l_vendor}, {"sell", l_sell},
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select}, {"reset_instances", l_reset_instances},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
         {"vendor_items", l_vendor_items}, {"honor", l_honor}, {"blows", l_blows}, {"release", l_release}, {"self_raise", l_self_raise}, {"raise_self", l_raise_self}, {"reclaim", l_reclaim},

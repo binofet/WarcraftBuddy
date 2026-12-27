@@ -2329,6 +2329,158 @@ static void test_items_and_quests() {
   rmdir(dir.c_str());
 }
 
+// The bank: a list of its own that no rule for carried things sees, and stacks that change sides.
+static void test_bank() {
+  using namespace brain;
+  using Stage = Errand::Stage;
+  const uint64_t me = 7, npc = 0xF130000000003309ull, ore = 0x4000000000000b01ull, sword = 0x4000000000000b02ull,
+                 ore_there = 0x4000000000000b03ull, box = 0x4000000000000b04ull, gem = 0x4000000000000b05ull,
+                 robe = 0x4000000000000b06ull;
+  auto slot = [](int n) { return static_cast<uint16_t>(field::PLAYER_INV_SLOTS + 2 * n); };
+  auto inside = [](int n) { return static_cast<uint16_t>(field::CONTAINER_SLOTS + 2 * n); };
+  auto place = [](std::map<uint16_t, uint32_t> fields, uint16_t at, uint64_t g) {
+    fields[at] = static_cast<uint32_t>(g), fields[static_cast<uint16_t>(at + 1)] = static_cast<uint32_t>(g >> 32);
+    return fields;
+  };
+  World world;
+  // Carried: ore in the backpack's first place, a sword in its second. In the bank: ore in the first place, a robe
+  // in the last (slot 66), a bag of four in the first bag place (67) with a gem in its third.
+  std::map<uint16_t, uint32_t> body = {{field::UNIT_HEALTH, 60}, {field::UNIT_LEVEL, 3}};
+  body = place(place(body, slot(23), ore), slot(24), sword);
+  Holdings without = (put_object(world, me, 4, body), holdings(world, me));
+  body = place(place(place(body, slot(39), ore_there), slot(66), robe), slot(67), box);
+  body = place(body, slot(74), 0x4000000000000bffull);   // Sold, and still to be bought back: nobody's.
+  CHECK(put_object(world, me, 4, body));
+  CHECK(put_object(world, ore, 1, {{3, 2770}, {field::ITEM_STACK_COUNT, 5}}));
+  CHECK(put_object(world, sword, 1, {{3, 49778}}));
+  CHECK(put_object(world, ore_there, 1, {{3, 2770}, {field::ITEM_STACK_COUNT, 10}}));
+  CHECK(put_object(world, robe, 1, {{3, 6096}}));
+  CHECK(put_object(world, box, 2, place({{3, 4496}, {field::CONTAINER_NUM_SLOTS, 4}}, inside(2), gem)));
+  CHECK(put_object(world, gem, 1, {{3, 774}, {field::ITEM_STACK_COUNT, 2}}));
+
+  Holdings held = holdings(world, me);
+  CHECK(held.items.size() == 2 && held.free_slots == 14 && held.free_slots == without.free_slots && held.free_slot == 25 &&
+        held.count_of(2770) == 5 && !held.find(ore_there) && !held.find(robe) && !held.find(box) && !held.find(gem));
+  Banked stored = banked(world, me);
+  CHECK(stored.items.size() == 4 && stored.free_slots == 26 + 3 && stored.count_of(2770) == 10 && !stored.find(ore) &&
+        !stored.find(0x4000000000000bffull) && banked(world, 99).items.empty());
+  const HeldItem *a = stored.find(robe), *b = stored.find(gem);
+  CHECK(a && a->bag == 255 && a->slot == 66 && !a->worn() && !a->is_bag() && b && b->bag == 67 && b->slot == 2 && b->count == 2);
+
+  struct Sent { uint32_t opcode; Bytes body; };
+  std::vector<Sent> sent;
+  uint64_t self = me;
+  Errands errands(world, &self, [&](uint32_t opcode, ByteView out) {
+    return sent.push_back({opcode, Bytes(out.begin(), out.end())}), true;
+  });
+  auto last = [&]() -> const Errand& { return errands.errands().back(); };
+
+  // Nothing moves before a bank was opened. Another banker's answer is not ours.
+  errands.deposit(ore, 100);
+  CHECK(sent.empty() && last().stage == Stage::not_sent && last().note == "no bank opened yet");
+  errands.bank(npc, 200);
+  Writer guid, other;
+  guid.u64(npc), other.u64(npc + 1);
+  CHECK(sent.back().opcode == op::CMSG_BANKER_ACTIVATE && sent.back().body == Bytes(guid.data().begin(), guid.data().end()));
+  CHECK(errands.handle(op::SMSG_SHOW_BANK, other, 210) && last().pending());
+  CHECK(errands.handle(op::SMSG_SHOW_BANK, guid, 220) && last().stage == Stage::done && errands.banker() == npc);
+
+  // Each way takes only what lies on its side: the wrong one would turn the server's hand round.
+  size_t before = sent.size();
+  errands.deposit(robe, 300);
+  CHECK(sent.size() == before && last().stage == Stage::not_sent && last().note == "not holding that item");
+  errands.withdraw(ore, 310);
+  CHECK(sent.size() == before && last().stage == Stage::not_sent && last().note == "not in the bank");
+
+  // Into a free place, the thing itself.
+  errands.deposit(sword, 400);
+  CHECK(sent.back().opcode == op::CMSG_AUTOBANK_ITEM && sent.back().body == Bytes({255, 24}) && last().pending() && last().arg == 49778);
+  errands.poll(410);
+  CHECK(last().pending());
+  CHECK(change_object(world, me, place({}, slot(24), 0)));
+  errands.poll(420);
+  CHECK(last().pending());   // Gone from our bags is not yet seen in the bank.
+  CHECK(change_object(world, me, place({}, slot(40), sword)));
+  errands.poll(430);
+  CHECK(last().stage == Stage::done && !holdings(world, me).find(sword) && banked(world, me).find(sword));
+
+  // Onto a stack that lies there: ours is no more, theirs has grown.
+  errands.deposit(ore, 500);
+  CHECK(sent.back().body == Bytes({255, 23}) && last().count == 5);
+  CHECK(change_object(world, ore_there, {{field::ITEM_STACK_COUNT, 15}}));
+  errands.poll(510);
+  CHECK(last().pending());   // Still in our bag.
+  CHECK(change_object(world, me, place({}, slot(23), 0)));
+  errands.poll(520);
+  CHECK(last().stage == Stage::done && holdings(world, me).items.empty());
+
+  // Out of a bag in the bank: refused first, then it comes.
+  errands.withdraw(gem, 600);
+  CHECK(sent.back().opcode == op::CMSG_AUTOSTORE_BANK_ITEM && sent.back().body == Bytes({67, 2}) && last().pending());
+  Writer full;
+  full.u8(50).u64(gem).u64(0).u8(0);
+  CHECK(errands.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, full, 610) && last().stage == Stage::failed && last().code == 50);
+  CHECK(!errands.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, full, 615));
+  errands.withdraw(gem, 620);
+  CHECK(change_object(world, box, place({}, inside(2), 0)) && change_object(world, me, place({}, slot(23), gem)));
+  errands.poll(630);
+  CHECK(last().stage == Stage::done && holdings(world, me).count_of(774) == 2 && banked(world, me).free_slots == 25 + 4);
+  Writer no_room;
+  no_room.u8(51).u64(gem).u64(0).u8(0);
+  errands.deposit(gem, 700);
+  CHECK(errands.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, no_room, 710) && last().stage == Stage::failed && last().code == 51);
+
+  // Out of his reach the server says nothing; a new connection has to open the bank again.
+  errands.deposit(gem, 800);
+  errands.poll(800 + 6000);
+  CHECK(last().stage == Stage::unknown);
+  errands.reset(7000);
+  CHECK(!errands.banker());
+
+  // A policy sees both lists apart, and its three requests reach the body as asked.
+  std::string dir = strf("/tmp/wb-selftest-bank-%d", getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua", R"(
+    function decide(obs)
+      local there, free = wb.bank_items()
+      assert(#there == 1 and free == 12 and there[1].entry == 6096 and there[1].slot == 66 and there[1].worn == false)
+      assert(#wb.items() == 0 and #obs.items == 0 and obs.free_slots == 3)
+      local ok, id = wb.bank("f130000000003309")
+      assert(ok == true and id == 1)
+      wb.deposit("4000000000000b01")
+      wb.withdraw(there[1].guid)
+    end
+  )");
+  struct Sink : ActionSink {
+    std::vector<std::pair<Bank, uint64_t>> got;
+    uint64_t act(const Action&, std::string*) override { return 0; }
+    uint64_t bank(Bank what, uint64_t g, std::string*) override { return got.push_back({what, g}), got.size(); }
+  } sink;
+  BookView book;
+  book.all_items = [] { return std::vector<ObsItem>(); };
+  book.bank_items = [&](uint32_t* free_slots) {
+    std::vector<ObsItem> all(1);
+    all[0].guid = robe, all[0].entry = 6096, all[0].count = 1, all[0].bag = 255, all[0].slot = 66;
+    *free_slots = 12;
+    return all;
+  };
+  BrainContext context{nullptr, dir, "Tester", me};
+  context.book = &book;
+  std::string error;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  if (lua) {
+    auto o = std::make_unique<Observation>();
+    o->guid = me, o->free_slots = 3;
+    lua->decide(*o, sink);
+    if (lua->status().find("lua_errors=0") == std::string::npos) fprintf(stderr, "%s\n", lua->status().c_str());
+    CHECK(sink.got == (std::vector<std::pair<ActionSink::Bank, uint64_t>>{
+                          {ActionSink::Bank::open, npc}, {ActionSink::Bank::deposit, ore}, {ActionSink::Bank::withdraw, robe}}));
+  }
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
 // The post and the auction house: every request's bytes, every reply decoded,
 // and each errand settled by what the server said.
 static void test_post() {
@@ -2347,7 +2499,7 @@ static void test_post() {
   const uint64_t ore = 0x4000000000000a01ull, bar = 0x4000000000000a02ull, friend_guid = 0x99;
   CHECK(std::string(errand_kind_name(Errand::Kind::mail_list)) == "mail_list" &&
         std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" &&
-        std::string(errand_kind_name(static_cast<Errand::Kind>(kErrandKinds - 1))) == "self_raise" &&
+        std::string(errand_kind_name(static_cast<Errand::Kind>(kErrandKinds - 1))) == "withdraw" &&
         std::string(errand_kind_name(static_cast<Errand::Kind>(200))) == "none");
 
   // --- Mail. Nothing can be taken before a list has arrived.
@@ -4156,6 +4308,7 @@ int main() {
   test_items_and_quests();
   test_battlefield();
   test_post();
+  test_bank();
   test_spell_data();
   test_taxi();
   test_transports();
