@@ -8726,7 +8726,9 @@ function decide(obs)
     return
   end
   local role = role_of(obs)
-  camp.potions = role == "healer" and 5 or nil   -- the healer carries five mana potions, bought on the way
+  -- The most a healer of ours drank in one run, of 191 runs in our logs up to
+  -- 26 December 2026: nine (Oulmir, the Slave Pens). Bought on the way.
+  camp.potions = role == "healer" and 9 or nil
   -- In a group led by another of our own five (one left over when a client
   -- came back): leave it, so that our leader's invitation can land. A group
   -- led by anyone else is never left: Joel plays with these parties and may
