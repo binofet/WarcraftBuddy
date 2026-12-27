@@ -717,7 +717,9 @@ local function engage(obs, unit)
     s.quiet, s.press = obs.tick, last and last.id
   end
   s.fought = obs.tick
-  if obs.casting_spell or unit.distance > 36 then s.quiet = obs.tick end
+  -- Nor is one quiet that cannot act: ten seconds in its own Ice Block, and it swung its staff until fifteen
+  -- were over (the newcomers' mages, 26 and 27 Dec 2026: 20 of 26 killed after a block launched nothing after it).
+  if obs.casting_spell or unit.distance > 36 or class.helpless and class.helpless(obs) then s.quiet = obs.tick end
   -- With a broken weapon the server refuses every strike but still lets us swing.
   local bare = memory.errands and memory.errands.broken and (obs.class == 1 or obs.class == 2 or obs.class == 3 or obs.class == 4)
   if bare or obs.tick - s.quiet > 12 then

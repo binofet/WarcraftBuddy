@@ -940,6 +940,17 @@ local function held()
   return held_now
 end
 
+-- Whether a policy finds us unable to act this tick: confused (5), feared (7), stunned (12, 60), or in an
+-- Ice Block of our own, which the server counts as a stun though it is no harm.
+local HELPLESS = { [5] = true, [7] = true, [12] = true, [60] = true }
+function M.helpless(o)
+  for _, a in ipairs(wb.auras(o.guid) or {}) do
+    local f = wb.spell(a.spell)
+    for _, aura in ipairs(f and f.auras or {}) do if HELPLESS[aura] then return true end end
+  end
+  return false
+end
+
 -- A spell that stops whom it hits: an aura of confuse (5), fear (7), stun
 -- (12), root (26) or snare (33).
 local STOPS = { [5] = true, [7] = true, [12] = true, [26] = true, [33] = true }
