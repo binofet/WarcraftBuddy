@@ -2335,13 +2335,13 @@ local function may_hold(obs, unit, kind)
   local fine = unit.health > unit.max_health * 0.8 and unit.max_health < obs.max_health * 4 and include("hold").worth(obs, unit, kind) and
                (kind.rank or 0) < 3 and not (memory.sleepless and memory.sleepless[unit.guid]) and unit.guid ~= sapped_now()
   for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then fine = false end end
-  if caller_kind(unit) == "calls" or include("wakeful").known(unit.entry) then fine = false end
+  if caller_kind(unit) == "calls" then fine = false end
   return fine and not include("swarm").weak(obs, unit)   -- a blow or two kills it, and a sleeper holds back every wide one
 end
 -- The second one, for a warlock's Succubus (hold.lua). Returns the foes without it.
 function choose_charmed(obs, foes)
   local hold = include("hold")
-  local guid = not party.raid and hold.charm(obs, foes, function(unit, kind) return may_hold(obs, unit, kind) end) or nil
+  local guid = not party.raid and hold.charm(obs, foes, function(unit, kind) return may_hold(obs, unit, kind) and not include("uncharmed").known(unit.entry) end) or nil
   if guid ~= memory.charmed then
     memory.charmed, memory.changed = guid, true
     if guid then
@@ -2386,7 +2386,7 @@ function choose_sleeper(obs, foes)
   local best
   for _, unit in ipairs(foes) do
     local kind = wb.creature(unit.entry)
-    local fine = unit.guid ~= memory.target and kind ~= nil and kinds[kind.type] == true and may_hold(obs, unit, kind)
+    local fine = unit.guid ~= memory.target and kind ~= nil and kinds[kind.type] == true and may_hold(obs, unit, kind) and not include("wakeful").known(unit.entry)
     if fine and (not best or (unit.power_type == 0 and unit.max_power > 0 and best.power_type ~= 0)) then best = unit end
   end
   if best then memory.slept_at = obs.tick end
@@ -5907,6 +5907,7 @@ local function clear(obs, foes, goal)
   outside_note(obs)
   if new_instance(obs) then return end
   if obs.tick % 4 == 0 then note_roamers(obs) end
+  include("uncharmed").watch(obs, say)
   if memory.fighting and obs.map == here.map and include("hold").keep(obs, foes, include("asleep").dry(healer_mana(obs)), say) then
     memory.quiet, memory.waited = nil, obs.tick
     if obs.moving then wb.stop() end

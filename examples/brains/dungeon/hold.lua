@@ -72,7 +72,7 @@ local function still(obs)
   if type(memory.charmed) ~= "string" or not M.charmer(obs) then return nil end
   local now
   for _, u in ipairs(obs.units) do if u.guid == memory.charmed and not u.dead and (u.health or 0) > 1 then now = u end end
-  if not now then return nil end
+  if not now or include("uncharmed").known(now.entry) then return nil end
   local since = memory.charmed_at
   if type(since) ~= "number" or obs.tick < since or camp.aura(now.guid, "Seduction") then since = obs.tick end
   memory.charmed_at = since
