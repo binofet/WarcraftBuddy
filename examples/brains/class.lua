@@ -361,6 +361,17 @@ local function settle()
       memory.settled = memory.pressed_at
       if wb.advised then wb.advised(memory.advised_at == memory.pressed_at and "refused" or "rotation_refused") end
       local f, wait, stance = fact(last.spell), 8, nil
+      -- A cast of ours broken off by our own walk: said, with who ordered the walk (the dungeon party
+      -- keeps both). (Dungeon parties, recordings of 25 to 27 Dec 2026: 733 casts of the mages and 461 of the
+      -- warlocks, 1,832 s of casting thrown away, and no line said by what.)
+      local stood = memory.pressed_from
+      if last.reason == 40 and f and f.cast_time > 0 and type(stood) == "table" and stood.tick == memory.pressed_at and
+         (obs.moving or (obs.x - stood.x) ^ 2 + (obs.y - stood.y) ^ 2 > 0.25) then
+        local by = memory.go_any
+        by = type(by) == "table" and type(memory.gone) == "number" and memory.gone >= memory.pressed_at and memory.gone <= obs.tick and by.why or nil
+        wb.log(string.format("cast broken by our own walk: %s, %.1f s after the press; %s%s", tostring(f.name), (obs.tick - memory.pressed_at) / 4,
+                             type(memory.asked) == "string" and memory.asked or "not known who asked", by and ", " .. tostring(by) or ""))
+      end
       if last.reason == 67 then               -- not ready: wait out what is left of its cooldown, as far as we know it
         -- Up to its whole cooldown: Sprint (five minutes) was refused nine
         -- times in a quarter of an hour on wsg when this stopped at one.
