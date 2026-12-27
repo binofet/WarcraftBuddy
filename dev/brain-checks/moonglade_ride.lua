@@ -108,4 +108,14 @@ do                                              -- memory of other shapes, as a 
   memory.jump.ride = nil memory.jump.landed = { map = 1, x = 7992, y = -2680, to = "8020 -2679" }
   expect(jump.back(o, AWAY) == true and #used == 1, "landed before this was loaded: the hearthstone as before", #used)
 end
+do                                              -- the ride fails and the stone still cools: home when it is ready
+  local travel = landed({ nobody = true })
+  cool[STONE] = 900
+  go(travel, 1200, function() return memory.jump.no_ride end)
+  expect(memory.jump.no_ride and #used == 0, "no ride, and the stone not ready", #used)
+  for _ = 1, 40 do travel.to(o, AWAY) step(travel) end
+  cool[STONE] = 0
+  go(travel, 200, function() return #used > 0 end)
+  expect(#used == 1, "ready again: home by it", #used .. " | " .. table.concat(said, " | "))
+end
 if bad > 0 then error(bad .. " wrong") end

@@ -46,11 +46,13 @@ local function ride_step(obs, s, r, b)
   local function fail(why)
     s.ride, s.no_ride = nil, obs.tick + REST
     wb.log("the ride to " .. b.to .. ": " .. why .. ", ten minutes without")
-    return M.travel.home(obs, "no ride out of Moonglade")
+    if not M.travel.home(obs, "no ride out of Moonglade") then return false end      -- cooling: the landing is kept, and back() asks again
+    s.landed = nil
+    return true
   end
   if type(r.said) == "number" then
     if flat(obs.x, obs.y, b.lands.x, b.lands.y) < flat(obs.x, obs.y, b.x, b.y) then
-      s.ride = nil
+      s.ride, s.landed = nil, nil
       wb.log(string.format("the ride to %s: there, at %.0f %.0f", b.to, obs.x, obs.y))
       anew()
       return false
@@ -216,8 +218,8 @@ function M.back(obs, place)
   if b and not obs.in_combat and not (type(s.no_ride) == "number" and obs.tick < s.no_ride and s.no_ride - obs.tick <= REST) then
     s.ride = { spell = l.spell }
     wb.log(string.format("no way on from where the teleport set us down: to %s, who flies us to %s", b.name, b.to))
-  elseif not M.travel.home(obs, "no way on from where the teleport set us down") then return false end
-  s.landed = nil
+  elseif M.travel.home(obs, "no way on from where the teleport set us down") then s.landed = nil
+  else return false end
   judged(obs)[key_of(place)] = false
   return true
 end
