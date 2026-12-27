@@ -225,8 +225,8 @@ end
 -- "stuck at" there.)
 local aside   -- with `set_aside`, which only it uses, in a block of their own: Lua allows this file 200 local names
 do
-local function set_aside(guid, seen, why)
-  memory.aside[guid] = true
+local function set_aside(guid, seen, why, far)
+  memory.aside[guid] = far and { far = seen.distance } or "still"
   wb.log(string.format("DG %.1f set aside for the run: %s at %.0f %.0f, %s", memory.now or 0, seen.name or tostring(seen.entry or guid),
                        seen.x or 0, seen.y or 0, why))
 end
@@ -238,7 +238,26 @@ function aside(guid, seen)
   if seen and seen.spirit_healer then return false end
   if type(memory.aside) ~= "table" then memory.aside = {} end
   local a = memory.aside[guid]
-  if a == true then return true end
+  if a == "still" then return true end
+  -- For its long way from where we stood: asked again whenever we stand nearer to it
+  -- than then. (Degdan's five, Shadowfang Keep, 2026-12-27 09:18:12: the lever of
+  -- Ashcrombe's cell, 29 yards off through the wall and 149 by the way, was set aside
+  -- for the run, and only that lever opens his cell.) `true`: an older version's.
+  if a == true or type(a) == "table" and type(a.far) == "number" then
+    if seen and type(seen.x) == "number" and (a == true or (seen.distance or 0) < a.far) and rawget(wb, "path") then
+      local route = wb.path(seen.x, seen.y, seen.z)
+      if type(route) == "table" then
+        if not route.partial and not ((route.length or 0) > 1.8 * seen.distance and (route.length or 0) - seen.distance > 15) then
+          memory.aside[guid] = nil
+          wb.log(string.format("DG %.1f no longer set aside: %s, %.0f yards off, %.0f by the way there", memory.now or 0, seen.name or tostring(seen.entry or guid),
+                               seen.distance, route.length or 0))
+          return false
+        end
+        memory.aside[guid] = { far = seen.distance }
+      end
+    end
+    return true
+  end
   if not seen or seen.is_player or (seen.hostile and not seen.dead) or type(seen.x) ~= "number" or (seen.distance or 0) <= 8 then return false end
   if rawget(wb, "path") then
     local route = wb.path(seen.x, seen.y, seen.z)
@@ -250,7 +269,7 @@ function aside(guid, seen)
     local serves = type(seen.npc_flags) == "number" and seen.npc_flags > 0
     if type(route) == "table" and (route.partial or not serves and (route.length or 0) > 1.8 * seen.distance and (route.length or 0) - seen.distance > 15) then
       set_aside(guid, seen, string.format("%.0f yards off, %s", seen.distance,
-                                          route.partial and "no whole way" or string.format("%.0f by the way there", route.length)))
+                                          route.partial and "no whole way" or string.format("%.0f by the way there", route.length)), true)
       return true
     end
   end
@@ -5228,6 +5247,7 @@ function doors(obs)
     for _, o in ipairs(obs.objects) do
       local off = math.atan2(o.y - obs.y, o.x - obs.x) - obs.facing
       if o.type == DOOR and opens_later(o) then   -- nothing to do at it yet
+      elseif here.cells and here.cells[o.entry] then   -- a cell: opened for who is in it (talk, below), never in our way
       elseif o.type == DOOR and o.ready and o.distance < 8 and math.cos(off) > 0.4 and memory.shut and memory.shut[o.guid] then
         -- Known shut: skip the stop only if it lies beyond the door. Walking past
         -- it on the way elsewhere is no reason (22:06: Angerforge, Argelmach,
@@ -5349,6 +5369,27 @@ local function talk(obs, stop)
   local t = memory.chore
   if not t or t.name ~= stop.name then t = { name = stop.name, tries = 0, walk = 0 } memory.chore = t end
   if opened then say(obs, "done: " .. stop.name) return false end
+  -- He sits in a cell: its own lever first (the row's `cells`).
+  local cell, lever = stop.cell and not t.chosen, nil
+  for _, o in ipairs(cell and obs.objects or {}) do
+    if o.entry == stop.cell and not o.ready then cell = false end
+    if o.entry == here.cells[stop.cell] then lever = o end
+  end
+  if cell and lever and type(lever.x) == "number" and not t.no_lever then
+    if type(t.pulled) == "number" and obs.tick >= t.pulled and obs.tick - t.pulled < 16 then return true end
+    if (lever.distance or 99) > 4 then
+      t.to_lever = (tonumber(t.to_lever) or 0) + 1
+      if t.to_lever <= 240 then set_phase(obs, "walk") go(obs, { x = lever.x, y = lever.y, z = stop.z }, "the lever of his cell") return true end   -- a minute, as long as a word to him may take
+    elseif obs.moving then wb.stop() return true
+    elseif (tonumber(t.pulls) or 0) < 3 then
+      t.pulls, t.pulled = (tonumber(t.pulls) or 0) + 1, obs.tick
+      say(obs, string.format("%s: the lever of his cell", stop.name))
+      wb.use_object(lever.guid)
+      return true
+    end
+    t.no_lever = true
+    say(obs, string.format("%s: the lever of his cell %s", stop.name, t.pulls and "does not open it" or "is not reached"))
+  end
   -- A word that sets somebody walking (`follow`): we go with them, six yards
   -- off, and fight what comes for them (escorted(), below), until the
   -- creature `till` stands alive in view, they are dead or out of sight a
