@@ -71,7 +71,11 @@ local side = {
     -- one only within 8,000 yd, and until the client can fly (wb.taxi) the
     -- others stay listed and unreached.
     { name = "Freewind Post", map = 1, x = -5478, y = -2460, z = 89, from = 25, to = 35, far = true },
-    { name = "Shadowprey Village", map = 1, x = -1593, y = 3150, z = 47, from = 30, to = 40, far = true },
+    -- `road`: the road from Stonetalon into Desolace. The straight way from the middle of the land ends on a ledge at
+    -- -1177 618, over Mulgore (24 walks between midnight and 08:20 on 27 Dec; Laxhil alone seven). To the road, and from
+    -- it to the village, the route is whole (offline) from Mulgore, the Crossroads, Camp Taurajo, Splintertree and
+    -- Freewind Post, and from the ledge itself.
+    { name = "Shadowprey Village", map = 1, x = -1593, y = 3150, z = 47, from = 30, to = 40, far = true, road = { map = 1, x = -25, y = 1762, z = 134 } },
     { name = "Grom'gol Base Camp", map = 0, x = -12434, y = 212, z = 2, from = 30, to = 40, far = true },
     -- Kargath and Stonard from the level at which the middle one of the creatures within
     -- 1,000 yd (40 and 41, published spawns) is one we would still pull (quest.lua, reach:
