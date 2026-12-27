@@ -417,12 +417,12 @@ expect(not quest.make_room(full, memory.quest) and #dropped == 1, "one a minute"
 local five = { map = 1, tick = full.tick + 400, quests = {} }
 for i = 1, 5 do five.quests[i] = full.quests[i + 1] end
 expect(not quest.make_room(five, memory.quest) and #dropped == 1, "five quests: room enough, nothing dropped")
-local six = { map = 1, tick = full.tick + 400, quests = {} }
-for i = 1, 6 do six.quests[i] = full.quests[i + 1] end
-expect(quest.make_room(six, memory.quest) and #dropped == 2, "six quests: still too many for offers, one dropped")
+local ten = { map = 1, tick = full.tick + 400, quests = {} }
+for i = 1, 10 do ten.quests[i] = full.quests[i + 1] end
+expect(not quest.make_room(ten, memory.quest) and #dropped == 1, "ten quests: a place is free, nothing dropped")
 full.map, full.tick = 489, full.tick + 100000
 memory.quest.on_map = { map = 489, since = 0 }
-expect(not quest.make_room(full, memory.quest) and #dropped == 2, "in a battleground: nothing dropped")
+expect(not quest.make_room(full, memory.quest) and #dropped == 1, "in a battleground: nothing dropped")
 -- None of another map: work over 1,500 yd off on this map, or grey, is
 -- dropped, the lowest first; near work, finished work and what we last
 -- worked on stay (Dundan, 24: eleven quests of other zones, none taken).
@@ -435,6 +435,8 @@ wb.quest_poi = function(id) return { { objective = 0, map = 1, x = where[id] or 
 local zone = { map = 1, x = 0, y = 0, z = 0, level = 24, tick = 200000, quests = {}, units = {}, objects = {}, party = {} }
 for i, id in ipairs({ 501, 503, 505, 507, 509, 511, 513, 515 }) do   -- the finished one (507) takes no room
   zone.quests[i] = { id = id, objectives = {}, complete = (id == 507) } end
+local function fill() while #zone.quests < 11 do local id = 600 + #zone.quests where[id] = 100 zone.quests[#zone.quests + 1] = { id = id, objectives = {} } end end
+fill()
 where[511], where[513], where[515] = 100, 150, 120
 memory.quest.toil = { quest = 509, tick = 199000 }
 wb.quest_drop = function(id)
@@ -443,8 +445,10 @@ wb.quest_drop = function(id)
   return true
 end
 expect(quest.make_room(zone, memory.quest) and dropped[1] == 505, "grey work dropped first (lowest)", dropped[1])
+fill()
 zone.tick = zone.tick + 241
 expect(quest.make_room(zone, memory.quest) and dropped[2] == 501, "then work 3,000 yd off", dropped[2])
+fill()
 zone.tick = zone.tick + 241
 local third = quest.make_room(zone, memory.quest)
 expect(not third and #dropped == 2, "not the finished one, not near work, not what we just worked on", dropped[3])

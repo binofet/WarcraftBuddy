@@ -76,8 +76,8 @@ q.classq = { [1498] = true }
 q.on_map = { map = 1, since = 0 }
 q.taken = {}
 local full = {}
-for i = 1, 7 do full[i] = { id = 2000 + i, objectives = { { kind = "creature", id = 4000 + i, have = 0, need = 5, done = false } } } end
-full[8] = { id = 1498, objectives = { { kind = "creature", id = 4000, have = 0, need = 5, done = false } } }
+for i = 1, 10 do full[i] = { id = 2000 + i, objectives = { { kind = "creature", id = 4000 + i, have = 0, need = 5, done = false } } } end
+full[11] = { id = 1498, objectives = { { kind = "creature", id = 4000, have = 0, need = 5, done = false } } }
 wb.quest = function(id) return { level = id == 1498 and 10 or 12, needs = {} } end
 quest.make_room(obs(10000, {}, full), q)
 expect(dropped[1] and dropped[1] ~= 1498, "making room: a grey ordinary quest dropped, not the class quest", dropped[1])
