@@ -8,6 +8,7 @@
 -- 22683: "Protects the wearer from being fully engulfed by Shadow Flame"). Everywhere else it is worse
 -- than what the tanks have. Who carries one wears it: no name and no role is asked.
 local camp = include("camp")
+local breath = include("raid/breath")
 local M = {}
 local CLOAK, BACK = 16, 14      -- the kind of thing, and the place it is worn in
 local ENDS = 40                 -- ticks: the burn lasts ten seconds (Spell.dbc 22682)
@@ -58,6 +59,7 @@ function M.watch(obs, boss, his)
       memory.flame = f
     end
     f.at = obs.tick
+    if boss.x and obs.x then f.off, f.far = breath.off(obs, boss, obs.x, obs.y), math.sqrt((boss.x - obs.x) ^ 2 + (boss.y - obs.y) ^ 2) end
   elseif f then f.drawn = nil end
   if not f then return end
   f.low = math.min(f.low, obs.health)
@@ -66,9 +68,10 @@ function M.watch(obs, boss, his)
   end
   if not obs.dead and obs.tick >= f.at and obs.tick - f.at < ENDS then return end
   memory.flame = nil
-  if f.aura or f.burnt or obs.dead then
-    wb.log(string.format("BREATH %d: cloak=%s burn=%s dead=%s held=%s health %d, lowest %d of %d", f.breath, f.aura and "on" or "none",
-                         f.burnt and "yes" or "no", obs.dead and "yes" or "no", f.held and "yes" or "no", f.health, f.low, obs.max_health))
+  if f.aura or f.burnt or f.off or obs.dead then      -- the missed as well: how wide it is shows only beside them
+    wb.log(string.format("BREATH %d: cloak=%s burn=%s dead=%s held=%s health %d, lowest %d of %d%s", f.breath, f.aura and "on" or "none",
+                         f.burnt and "yes" or "no", obs.dead and "yes" or "no", f.held and "yes" or "no", f.health, f.low, obs.max_health,
+                         f.off and string.format("; %.0f degrees off him, %.0f yards", f.off, f.far) or ""))
   end
 end
 
