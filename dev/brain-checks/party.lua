@@ -19,7 +19,7 @@ wb = setmetatable({
   emote = function(e) me.emote = e return true end,
   log = function(t) lines[#lines + 1] = { who = me.name, text = t, at = now } if string.find(t, "PEACE BROKEN", 1, true) then broke = broke + 1 end end,
   blows = function() return me.hits or {} end, spellbook = function() return {} end,
-  auras = function() return me.dressed and { { spell = 5 } } or {} end, cancel_aura = function() me.dressed = nil me.undressed = me.undressed or now end,
+  auras = function() return me.dressed and { { spell = 5 } } or me.bleeding and { { spell = 900 } } or {} end, cancel_aura = function() me.dressed = nil me.undressed = me.undressed or now end,
   spell = function(id) return id == 5 and { effects = { 6, 0, 0 }, auras = { 56, 0, 0 } } or nil end,
   items = function() return me.bag end, item = function() return {} end,
   equip = function(g) for _, i in ipairs(me.bag) do if i.guid == g then i.worn = true me.wears = i.entry end end end,
@@ -37,7 +37,7 @@ wb = setmetatable({
   end,
 }, { __index = function(_, k) if k == "stop_attack" or k == "leave_party" or k == "face" then return function() end end end })
 local combat = {
-  upkeep = function() return false end, support = function() me.helped = true return false end,
+  upkeep = function() return false end, gear_up = function() if me.better then me.better, me.dressed_up = nil, true return true end end, support = function() me.helped = true return false end,
   pick = function(obs, is) local best for _, u in ipairs(obs.units) do if not u.dead and is(u) and (not best or u.distance < best.distance) then best = u end end return best end,
   fight = function(obs, u)
     local foe = by_guid(u.guid)
@@ -147,6 +147,19 @@ me = all[7]
 all[7].hits = { { by = all[8].guid, to = all[7].guid, kind = "melee", landed = true } }
 for k = 1, 4 do all[7].hits = { { by = all[8].guid, to = all[7].guid, kind = "melee", landed = true } } run(0.25) end
 expect(broke > 0, "a blow at a guest outside a round is told", broke)
+
+local function struck(spell)
+  local before = broke
+  for k = 1, 8 do all[7].hits = { { by = all[8].guid, to = all[7].guid, kind = "spell", spell = spell, landed = true, age = 0 } } run(0.25) end
+  return broke - before
+end
+all[7].bleeding, all[7].memory.party.peace = true, nil
+expect(struck(900) == 0, "a wound laid in the round and still bleeding breaks no peace", "")
+expect(struck(901) > 0, "another spell does", "")
+all[7].bleeding = nil
+all[7].better = true
+run(1)
+expect(all[7].dressed_up, "a better piece in the bags is put on during the peace", "")
 
 owner = { x = -13215, y = 344 }
 wb.player_name = function(g) local c = by_guid(g) return c and c.name or "Owner" end

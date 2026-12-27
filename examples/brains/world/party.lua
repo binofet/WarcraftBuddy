@@ -216,12 +216,19 @@ local function name_of(guid)
   return names[guid] and low(names[guid])
 end
 
--- The count of the peace: every blow of a guest at us outside a round is a line of the log. There must be none.
+-- The count of the peace: every blow of a guest at us outside a round is a line of the log. There must be none. A wound
+-- laid in the round goes on bleeding after it (the trial of 26 Dec 2026: the winner of the first round, by one already
+-- dead), so what is on us as a round ends does not count, and neither does a blow older than the peace.
 local function watch(obs, m, among)
+  if not m.peace then
+    m.peace = { since = obs.time, wounds = {} }
+    for _, a in ipairs(wb.auras(obs.guid) or {}) do m.peace.wounds[a.spell] = true end
+  end
   if obs.tick % 4 ~= 0 then return end
   for _, b in ipairs(wb.blows and wb.blows(1) or {}) do
-    if b.to == obs.guid and b.landed and b.kind ~= "heal" and b.by ~= obs.guid and among[name_of(b.by) or ""] then
-      wb.log("party: PEACE BROKEN by " .. names[b.by])
+    if b.to == obs.guid and b.landed and b.kind ~= "heal" and b.by ~= obs.guid and among[name_of(b.by) or ""]
+       and not (b.spell and m.peace.wounds[b.spell]) and (b.age or 0) <= obs.time - m.peace.since then
+      wb.log(string.format("party: PEACE BROKEN by %s with %s", names[b.by], b.spell and tostring(b.spell) or "a weapon"))
     end
   end
 end
@@ -290,11 +297,12 @@ function M.step(obs)
   for _, g in ipairs(guests()) do among[g.name] = true end
 
   if memory.pit and not memory.pit.state and undress(obs) then return end
-  if pit.step(obs) then return end
+  if pit.step(obs) then m.peace = nil return end
   if pit.rise(obs) then return end
   watch(obs, m, among)
   if trouble(obs, among) then return end
   if m.as == "steward" and steward(obs, m) then return end
+  if combat.gear_up(obs) then return end                  -- a better piece handed over since: put on before anything else
   if not there then
     if not m.sent or not obs.moving then m.sent = true wb.move_to(at.x, at.y, at.z) end
     return
