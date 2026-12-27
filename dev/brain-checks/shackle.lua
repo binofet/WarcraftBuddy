@@ -70,11 +70,13 @@ expect(leader(7, 2, 0) == nil, "humanoids, only the priest: none", leader(7, 2, 
 expect(type(leader(7, 2, 1)) == "string", "humanoids, a mage along: one, as before", leader(7, 2, 1))
 
 -- The healer: one named; the tank whole, hurt, or the one already held.
-local function healer(tank, on, knows)
+local function healer(tank, on, knows, waits, hidden)
   kind, book = 6, { { id = 9474, name = "Flash Heal", level = 32 }, { id = 6064, name = "Heal", level = 28 } }
   if knows ~= false then book[3] = { id = 9484, name = "Shackle Undead", level = 20 } end
   fresh("Degmir")
   local LEAD = "0000000000000401"
+  if waits then include("combat").support = function() return false end end
+  if hidden then wb.sight = function(g) return g ~= LEAD end end
   held[foe(2, 1).guid] = on
   local words = {}
   wb.tell = function(_, t) words[#words + 1] = t end
@@ -101,6 +103,9 @@ expect(what == "Shackle Undead" and on == foe(2, 1).guid, "the tank whole: the h
 expect(word == 2 and in_raid == 0, "it says so to the leader, but not in a raid", tostring(word) .. " " .. tostring(in_raid))
 what = healer(600)
 expect(what ~= "Shackle Undead" and what ~= "nothing", "the tank at a third: a heal first", what)
+-- Between two presses the heals wait too (Ragmir, 2026-12-26 23:13:26: Inner Focus, then this).
+expect(healer(430, nil, nil, true) ~= "Shackle Undead", "the tank at a quarter, the heals between two presses: not shackled")
+expect(healer(1845, nil, nil, true) == "Shackle Undead", "the same, the tank whole: shackled")
 expect(healer(1845, 9484) ~= "Shackle Undead", "held already: not again")
 what, on, word = healer(1845, nil, false)
 expect(what ~= "Shackle Undead" and word == 0, "not learned: neither pressed nor said", what .. " " .. tostring(word))

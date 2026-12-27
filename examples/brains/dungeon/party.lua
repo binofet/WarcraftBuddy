@@ -3152,7 +3152,7 @@ function member_fight(obs, foes, role, orders)
     elseif not (not party.raid and include("bring").heals_wait(obs, foes, phase, lead)) and combat.support(obs) then return end
     -- Nobody needs a heal this moment: the undead one named for it is shackled
     -- (hold.lua). A thirty seconds' blow at the tank saved for one cast.
-    if include("hold").others(all, orders.sleeper) and put_to_sleep(obs, all, orders.sleeper, orders.anchor) then return end
+    if include("hold").others(all, orders.sleeper) and include("hold").free(obs) and put_to_sleep(obs, all, orders.sleeper, orders.anchor) then return end
     -- Shot at from afar by what stands: the tank cannot be brought to it nor
     -- it to him, so out of its sight (hide.lua).
     if hid then on_me = nil end
@@ -4736,7 +4736,7 @@ function lead_fight(obs, foes)
       say(obs, string.format("%s stands by others not in the fight, %.0f yards off: what is at hand first", left.name or "?", left.distance or 0))
     end
     taunt_back(obs, foes, sleeper)
-  elseif not him and not party.raid and not leash.to_them and include("wake").await(obs, at_hand, say) then   -- nor once quiet.lua sends us to it
+  elseif not him and not party.raid and not leash.to_them and include("wake").await(obs, at_hand, say, not memory.plan) then   -- nor once quiet.lua sends us to it
     taunt_back(obs, foes, sleeper)
     if obs.moving then wb.stop() end
     return
