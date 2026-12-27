@@ -371,6 +371,7 @@ end
 -- `full`: a hard fight is next, so top up what is only a little down.
 function M.consume(obs, full)
   if obs.in_combat then return false end
+  if include("afterburn").step(obs, M) then return true end   -- one of ours still dying of the fight: before we drink
   if rawget(class, "tend") and class.tend(obs) then return true end   -- a wound that only full health ends: closed before we drink
   local mana = obs.power_type == 0 and obs.power / math.max(obs.max_power, 1) or 1
   local hp = obs.health / math.max(obs.max_health, 1)
