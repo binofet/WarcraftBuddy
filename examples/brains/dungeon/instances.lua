@@ -465,6 +465,13 @@ M.instances.stocks = {
   levels = { 22, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Stockade", map = 34,
   outside = { map = 0, door = { x = -8761.8, y = 848.6, z = 87.8 }, meet = { x = -8764.8, y = 846.1, z = 87.5 }, unchecked = true },
+  -- The Horde's way (crossing.lua; the owner, 2026-12-26: both sides do both).
+  -- From Grom'gol on foot, 4,543 yards by the client's map. Published spawns
+  -- within 60 yards of it of level 50 or more: none from yard 164 (Grom'gol's
+  -- own) to yard 3,839 but a spirit healer; there, before Stormwind's gate, the
+  -- first guards of 75, who notice a level 38 from 45 yards, and guards up to
+  -- the door. Undressed at yard 3,780, dressed inside. NOT WALKED YET.
+  across = { horde = { by = { x = -12441.3, y = 215.0, z = 31.3 }, bare = { x = -9195.9, y = 430.5, z = 91.6 }, hearth_out = { above = -1000 } } },
   exit = { x = 39.4, y = 0.8, z = -12.8 },
   stops = {
     { boss = 1696, name = "Targorr the Dread", x = 159.6, y = 1.3, z = -25.6 },
