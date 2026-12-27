@@ -68,8 +68,8 @@ local function short(o) local s = "" for _, n in ipairs(include("camp").short(o)
 start() items = {}
 expect(short(obs(199, {})) == "", "nobody sells any near: no round for it", short(obs(199, {})))
 sellers[25873] = { { entry = 3, x = 100, y = 0, z = 0 } }
-expect(short(obs(200, {})) == "w", "a warrior with nothing to throw: wanted", short(obs(200, {})))
-expect(short(obs(201, {}, { money = 900 })) == "", "not with nine silver", short(obs(201, {}, { money = 900 })))
+expect(short(obs(200, {}, { x = 70 })) == "w", "a warrior with nothing to throw, come to where one is sold: wanted", short(obs(200, {}, { x = 70 })))
+expect(short(obs(201, {}, { x = 70, money = 900 })) == "", "not with nine silver", short(obs(201, {}, { x = 70, money = 900 })))
 expect(not short(obs(202, {}, { class = 5 })):find("w"), "not for a priest")
 sellers[25876] = { { entry = 1, x = 10, y = 0, z = 0 } }
 sellers[29013] = { { entry = 2, x = 12, y = 0, z = 0 } }
@@ -79,4 +79,22 @@ start() items = { { guid = "k", entry = 25876, worn = false, slot = 25, bag = 25
 expect(short(obs(204, {})) == "", "one in the bags: no second", short(obs(204, {})))
 start() items = { { guid = "g", entry = 1, worn = true, slot = 17, inventory_type = 26, count = 1 } }
 expect(short(obs(205, {})) == "", "a gun worn: none", short(obs(205, {})))
+-- The one bought is the best this seller really offers, by the items' own data.
+local FACTS = { [1] = { inventory_type = 25, required_level = 35, dps = 9 }, [2] = { inventory_type = 25, required_level = 50, dps = 14 },
+                [3] = { inventory_type = 25, required_level = 35, dps = 11 }, [4] = { inventory_type = 13, required_level = 36, dps = 30 },
+                [5] = { inventory_type = 25, required_level = 36, dps = 20 } }
+start() items = {}
+local bought
+sellers[25876] = { { entry = 77, x = 2, y = 0, z = 0 } }
+wb.item = function(e) return FACTS[e] end
+wb.buy = function(e) bought = e end
+wb.vendor_items = function() return { npc = "v", items = { { entry = 1, price = 800 }, { entry = 2, price = 800 }, { entry = 3, price = 800 }, { entry = 4, price = 5 },
+                                                           { entry = 5, price = 90000 } } } end
+local seller = unit("v", "General Goods", 2, 0) seller.entry, seller.hostile = 77, false
+include("camp").draw(obs(300, { seller }))
+expect(bought == 3, "of what the seller offers: thrown, for our level, within the purse, the hardest", bought)
+bought, memory = nil, {}
+wb.vendor_items = function() return { npc = "v", items = { { entry = 4, price = 5 } } } end
+include("camp").draw(obs(301, { seller }))
+expect(bought == 25876, "nothing of it described yet: the one we came for", bought)
 if bad > 0 then error("failed: " .. bad) end
