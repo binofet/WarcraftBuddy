@@ -136,6 +136,9 @@ function M.see(obs, m, d)
   f.dead = nil
   if obs.map == f.from and f.there then return over(obs, m, d, string.format("home again, %d lessons", f.learned or 0)) end
   if obs.map == f.to then
+    -- Not while aboard: as the zeppelin changes maps we stand at -1 -13 for a moment. The trainers nearest that were
+    -- Thunder Bluff's, and Zulgor went off to one 5,435 yd away, with Orgrimmar's at 740 (27 Dec, 00:00:18).
+    if not f.there and aboard() then return end
     if not f.there then
       f.there, m.looked = true, nil                       -- the trainers of this map are looked up at once
       wb.log("lessons away: landed")
