@@ -444,6 +444,11 @@ end
 -- dead come behind the living there. (Archaedas, dga, 2026-12-26 22:14:57, among
 -- some forty stone figures: he fell, no one of ours was shown his body, and the
 -- tank sought him for 85 seconds.) Whether it may be opened wb.foes does not say.
+-- The idle ones go into a list of their own, obs.beyond: nobody pulls from it, and who
+-- asks whether others stand by a place asks it too (M.idle). (Stratholme, 2026-12-27
+-- 04:54:18: thirty Plagued Maggots filled the list, the street's packs were not in it,
+-- "nobody stands by them", and Vendan went after the maggots 83 yards from the anchor
+-- into sixteen more; Maldan, Sevdan and Gardan 96, 139 and 70 yards the same morning.)
 function M.crowded(obs, say, boss)
   local foes = rawget(wb, "foes")
   if not foes or type(obs.units) ~= "table" then return end
@@ -453,12 +458,17 @@ function M.crowded(obs, say, boss)
     if u.entry and u.entry ~= 0 and type(u.name) == "string" then kinds[u.entry] = u.name end
   end
   if #obs.units < FULL then return end
-  local seen, ours = {}, M.ours(obs)
+  local seen, ours, idle = {}, M.ours(obs), {}
   for _, u in ipairs(obs.units) do seen[u.guid] = true end
   local was = type(memory.was_on) == "table" and memory.was_on or {}
   local ok, list = pcall(foes, 60)
   if not ok or type(list) ~= "table" then return end
   for _, f in ipairs(list) do
+    if f.hostile and not f.dead and not f.in_combat and not f.is_player and not seen[f.guid] and not ours[f.guid] then
+      idle[#idle + 1] = { guid = f.guid, entry = f.entry, name = kinds[f.entry], level = f.level, health = f.health, max_health = f.max_health,
+        unit_flags = 0, npc_flags = 0, dynamic_flags = 0, faction = 0, hostile = true, x = f.x, y = f.y, z = f.z, distance = f.distance,
+        reach = 1.5, is_player = false, moving = false, dead = false }
+    end
     if f.dead and not seen[f.guid] and not f.is_player and boss and boss(f) then
       local b = math.atan2(f.y - obs.y, f.x - obs.x) - (obs.orientation or 0)
       obs.units[#obs.units + 1] = {
@@ -491,6 +501,16 @@ function M.crowded(obs, say, boss)
       end
     end
   end
+  obs.beyond = idle
+end
+
+-- Every one shown, and after them the idle ones beyond a full list (M.crowded).
+function M.idle(obs)
+  if type(obs.beyond) ~= "table" or #obs.beyond == 0 then return obs.units or {} end
+  local all = {}
+  for _, u in ipairs(obs.units or {}) do all[#all + 1] = u end
+  for _, u in ipairs(obs.beyond) do all[#all + 1] = u end
+  return all
 end
 
 -- Kinds that walk a beat, by entry, kept over a restart: a creature of that
@@ -790,6 +810,7 @@ end
 function M.come(obs, foes, anchor, yards)
   local near, risky, on_us = {}, 0, {}
   for _, unit in ipairs(foes) do on_us[unit.guid] = true end
+  local all = M.idle(obs)
   for _, foe in ipairs(foes) do
     local here = M.gap(foe, anchor) <= yards
     for _, unit in ipairs(obs.units) do
@@ -797,7 +818,7 @@ function M.come(obs, foes, anchor, yards)
     end
     if here then near[#near + 1] = foe else
       local n = 0
-      for _, unit in ipairs(obs.units) do
+      for _, unit in ipairs(all) do
         if living(unit) and unit.hostile and not on_us[unit.guid] and M.gap(unit, foe) < 24 and
            not (memory.sap and memory.sap.held and memory.sap.guid == unit.guid) then n = n + 1 end
       end
@@ -834,7 +855,7 @@ end
 function M.others(obs, foes)
   local ours, out = {}, {}
   for _, f in ipairs(foes) do ours[f.guid] = true end
-  for _, u in ipairs(obs.units or {}) do if u.hostile and not u.is_player and living(u) and not ours[u.guid] then out[#out + 1] = u end end
+  for _, u in ipairs(M.idle(obs)) do if u.hostile and not u.is_player and living(u) and not ours[u.guid] then out[#out + 1] = u end end
   return out
 end
 M.to_spare = to_spare
