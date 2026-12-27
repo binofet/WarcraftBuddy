@@ -257,6 +257,8 @@ bool Names::apply_item(ByteView body) {
       r.skip(16);
       if (spell && trigger == 0 && !item.use_spell) item.use_spell = spell;  // Trigger 0: on use.
       if (spell && trigger == 1) item.worn_spells.push_back(spell);                    // 1: while worn.
+      // 6: what is learned from it. Using such an item casts one general spell for all of them (483 or 55884).
+      if (static_cast<int32_t>(spell) > 0 && trigger == 6 && !item.teaches) item.teaches = spell;
     }
     item.complete = r.ok();
   }
