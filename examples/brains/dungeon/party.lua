@@ -8842,6 +8842,11 @@ function decide(obs)
   -- A wound that only full health ends (class.lua, tend) comes before
   -- everything else once the fight is over: raising, loot, drink. (Rokmar, both
   -- fives, 2026-12-26 06:48: the tank dead of it 14 and 16 seconds after him.)
+  if #foes == 0 and not party.raid and role == "healer" and include("afterburn").step(obs, camp) then   -- nor one whom the fight still kills
+    memory.waited = obs.tick
+    memory.branch = "one of ours still burns"
+    return
+  end
   if #foes == 0 and not obs.in_combat and not party.raid and rawget(class, "tend") and class.tend(obs) then
     memory.branch = "a wound to close"
     return
