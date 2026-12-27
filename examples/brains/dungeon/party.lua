@@ -4182,7 +4182,7 @@ local function behind_door(obs, place)
   for _, o in ipairs(obs.objects) do
     if o.type == 0 and o.ready and math.abs(o.z - obs.z) < 12 then
       local t = ((o.x - obs.x) * dx + (o.y - obs.y) * dy) / length
-      if t > 0 and t < 1 and (obs.x + t * dx - o.x) ^ 2 + (obs.y + t * dy - o.y) ^ 2 < 36 then return true end
+      if t > 0 and t < 1 and (obs.x + t * dx - o.x) ^ 2 + (obs.y + t * dy - o.y) ^ 2 < 36 then return o end
     end
   end
   return false
@@ -4305,7 +4305,13 @@ function skipped(obs)
     -- Left for a shut door that is open now: no longer. (Ragdan's five, the Cathedral,
     -- 2026-12-27 13:22:58: Fairbanks "left alone ten minutes", his door opened eleven
     -- seconds later, and the five stood beside him.)
-    if type(s) == "table" and s.door and not behind_door(obs, unit) then
+    -- (That door itself: seen from a step farther on another way leads round it, and
+    -- the count began anew at every step. Degdan's five, Shadowfang Keep, the same day
+    -- 15:47:27 and on: a Whitescalp in a shut cell "not pulled, 1 time" over and over,
+    -- the tank called back to it from every walk it began.)
+    if type(s) == "table" and type(s.door) == "string" then
+      for _, o in ipairs(obs.objects or {}) do if o.guid == s.door and not o.ready then memory.skip[unit.guid], s = nil, nil break end end
+    elseif type(s) == "table" and s.door and not behind_door(obs, unit) then
       local shut, planning = include("shut_doors").between(unit)
       if not shut and not planning then memory.skip[unit.guid], s = nil, nil end
     end
@@ -6307,7 +6313,7 @@ local function clear(obs, foes, goal)
     if door or obs.moving and obs.move_remaining > unit.distance * 1.8 + 20 then   -- the long way round: not this one
       wb.stop()
       skip(obs, unit, door and "behind a door" or "the long way round")
-      memory.skip[unit.guid].door = door and true or nil
+      memory.skip[unit.guid].door = door and (door.guid or type(door.o) == "table" and door.o.guid or true) or nil
       return set_phase(obs, "ready")
     end
     -- One beside the way there, no part of its pack: that one first
