@@ -25,8 +25,9 @@
 -- It sets itself no limit of deaths, time or yards: none is measured yet
 -- (AGENTS.md, "Numbers come from data"). Each death is logged with the yards
 -- won, the seconds and the wear, for the first walks to show what a limit
--- would be. It ends when a piece we wear breaks, when the planner knows no
--- way, or on the caller's word.
+-- would be. It ends when a piece we wear breaks (but not one of the cheap ones
+-- left on because the bags were full), when the planner knows no way, or on the
+-- caller's word.
 --
 -- memory.enemy_ground is a table while on such a way and for as long as we
 -- are dead on it: no death then is one to learn a place or a creature from.
@@ -406,7 +407,18 @@ local function dead(obs, g)
       say(string.format("death %d at %.0f %.0f: %.0f yards since the last, %.0f to go, %.0f s undressed, the most worn piece lost %.0f%%, %d in the bags",
                         g.deaths, obs.x, obs.y, won, left, g.spent, 100 * lost, #g.off))
     end
-    if broken then
+    if broken and g.bared and #g.off > 0 then
+      -- Some are in the bags, the dearest first, and this one stayed on for want
+      -- of a slot: a cheap one, which a smith makes whole again. We go on.
+      -- (Ragmir, 2026-12-27 07:48:22, on the way through Stormwind to the Stockade:
+      -- no slot free at the start, five pieces worth 14 to 24 silver on, half gone
+      -- in five deaths, 345 yards to go at 68 a death.)
+      if type(g.cheap) ~= "table" then g.cheap = {} end
+      if not g.cheap[broken] then
+        g.cheap[broken] = true
+        say(broken .. " broke, one left on for want of a slot: on all the same")
+      end
+    elseif broken then
       g.broken = broken
       close(obs, g, broken .. " broke", false)
     end

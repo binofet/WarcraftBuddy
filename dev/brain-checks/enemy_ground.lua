@@ -119,6 +119,11 @@ expect(run(3000) and ground.last().why == "the caller's word" and #ground.last()
 start({ old = true, dur = 20 })
 ground.start(WAY)
 expect(run(20000) and ground.last().broken and ground.last().deaths == 2 and ground.last().wear > 0.19, "a piece we wear breaks: that ends it", table.concat(W.said, " | "))
+-- Two slots for four pieces: two are left on, break, and we go on (Ragmir in Stormwind, 2026-12-27).
+start({ tight = true, room = 2, dur = 20, to = 330 })
+ground.start(WAY)
+expect(run(20000) and ground.last().done and ground.last().deaths > 2 and not ground.last().broken and said("one left on for want of a slot: on all the same"),
+       "one left on for want of a slot breaks: on all the same", table.concat(W.said, " | "))
 
 start({ from = 500, refuse = "I4" })
 ground.start(WAY)
