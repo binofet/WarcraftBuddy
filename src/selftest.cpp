@@ -2902,6 +2902,20 @@ static void test_nav() {
     CHECK(distance(path.points.front(), spawn) < 3);
     printf("nav: ground z %.2f, %zu waypoints, %.1f yd%s, %zu tiles mapped\n", spawn.z,
            path.points.size(), path.length, path.partial ? " (partial)" : "", map->tiles_loaded());
+    // Tiles taken out for idleness come back when asked for, and the same way is found again.
+    size_t had = map->tiles_loaded();
+    map->release_all();
+    CHECK(map->tiles_loaded() == 0);
+    Vec3 gone = spawn;
+    CHECK(!map->ground(&gone, 20));
+    NavMap::Path second;
+    CHECK(map->find_path(spawn, goal, &second, &error));
+    CHECK(map->tiles_loaded() == had);
+    CHECK(second.points.size() == path.points.size() && std::fabs(second.length - path.length) < 0.01f);
+    map->release_all();
+    map->load(spawn);
+    Vec3 back = spawn;
+    CHECK(map->ground(&back, 20) && std::fabs(back.z - spawn.z) < 0.01f);
   } else {
     printf("nav: %s\n", error.c_str());
   }

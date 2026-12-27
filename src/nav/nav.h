@@ -40,6 +40,8 @@ class NavMap {
   bool ok() const { return mesh_ != nullptr; }
   const std::string& error() const { return error_; }
   size_t tiles_loaded() const { return tiles_loaded_.load(); }
+  // Takes every tile out at once, as idleness does one by one; they load again when asked for. For the self-test.
+  void release_all() { std::lock_guard<std::mutex> turn(plan_lock_); release_idle(true); }
 
   struct Avoid { float x, y, radius; };   // A circle on the ground that routes should go round.
   struct Path {
@@ -99,7 +101,17 @@ class NavMap {
     void* base;
     size_t size;
     bool present;
+    uint64_t ref = 0;       // Detour's handle, to take the tile out again.
+    uint64_t touched = 0;   // Steady seconds when a walker or a plan last asked for it.
+    bool released = false;  // Taken out once already: a second loading of it is counted.
   };
+  // Tiles nobody has asked for in a while are taken out of the mesh and unmapped. Each tile is a private copy
+  // Detour writes its links into (measured 27 Dec 2026 on a raider fifteen hours up: 429 tiles, 148 MB that
+  // no other process shares), and a character that has crossed two continents needs only where it is now.
+  // Under plan_lock_.
+  void release_idle(bool all = false);
+  uint64_t swept_ = 0;
+  size_t released_ = 0, loaded_again_ = 0;
   std::unordered_map<uint32_t, Mapping> tiles_;  // Keyed by gx << 8 | gy.
   std::unique_ptr<NavMap> second_;
   std::mutex refused_lock_;
