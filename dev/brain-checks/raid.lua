@@ -256,6 +256,17 @@ end
 expect(memory.phase == "lost" and memory.run.wipes == 1, "no healer left and fewer than five up: lost, and nobody releases yet", memory.phase)
 expect(memory.run.over and not memory.begun, "the next try is a run of its own")
 expect(not memory.route_known and not memory.route_lost, "a wipe forgets the hunted one, whose id is new afterwards")
+-- Nor when told to, while one who can raise lives here.
+do
+  local m = members[1]
+  local class = m.class
+  m.class = 5
+  hear(m.name, 409, 1000, -900, -180)
+  local ok, why = pcall(on_input, "release")
+  expect(not ok and memory.phase == "lost" and string.find(tostring(why), m.name, 1, true), "a priest lives: told to release, it is refused, and who lives is named", tostring(why))
+  hear(m.name, 409, 1000, -900, -180, "0 0 1 0")
+  m.class = class
+end
 on_input("release")
 expect(memory.phase == "wipe", "until told to", memory.phase)
 

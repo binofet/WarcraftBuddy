@@ -6431,7 +6431,22 @@ function on_input(text)
   elseif data.role[string.match(text, "^leader (%a+)$") or ""] == "tank" then
     memory.leader, memory.orders = string.match(text, "^leader (%a+)$"), nil
     follow_leader(memory.leader)
-  elseif text == "release" then memory.phase, memory.since, memory.changed = "wipe", memory.now_tick or 0, true
+  elseif text == "release" or text == "release anyway" then
+    -- Not while one of us lives here who can raise: twenty-four were told to by hand with a priest, a
+    -- druid and a shaman alive, and stood as ghosts outside a door no ghost gets in by (27 Dec 02:14).
+    -- "anyway": for one who lives and cannot get to them.
+    local can = {}
+    local r = text == "release" and rawget(wb, "roster") and wb.roster()
+    for _, m in ipairs(r and r.members or {}) do
+      local h = memory.heard[string.lower(m.name or "")]
+      if (m.class == 2 or m.class == 5 or m.class == 7 or m.class == 11) and m.online ~= false and h and h.map == here.map and not h.dead and not h.ghost then can[#can + 1] = m.name end
+    end
+    if #can > 0 then
+      local why = "RELEASE refused: alive here and able to raise: " .. table.concat(can, " ")
+      wb.log(why)
+      error(why, 0)
+    end
+    memory.phase, memory.since, memory.changed = "wipe", memory.now_tick or 0, true
   elseif string.match(text, "^stop %d+$") then
     memory.stop = tonumber(string.match(text, "%d+"))
     memory.call = nil
