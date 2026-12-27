@@ -387,7 +387,9 @@ M.instances.ulda = {
 -- proved too much at 26 (2026-12-23). Door and exit from areatrigger 145/194
 -- and AreaTrigger.dbc; bosses from their spawns. Every boss after Rethilgore
 -- lies behind the Courtyard Door (18895), which Deathstalker Adamant (3849,
--- the Horde's prisoner) opens once spoken to: a `talk` stop. If he does not,
+-- the Horde's prisoner) opens once spoken to: a `talk` stop. For the Alliance it
+-- is Sorcerer Ashcrombe (3850) in the next cell, with the same words by the
+-- published gossip; not yet seen by one of ours. If he does not,
 -- the run says so and goes on to what it can reach. Fenrus's death opens
 -- Arugal's way by itself. Unchecked until a run has walked it.
 M.instances.sfk = {
@@ -397,7 +399,8 @@ M.instances.sfk = {
   exit = { x = -231.0, y = 2105.1, z = 79.8 },
   stops = {
     { boss = 3914, name = "Rethilgore", x = -252.1, y = 2123.1, z = 81.2 },
-    { talk = 3849, says = "door", opens = 18895, name = "free Deathstalker Adamant", x = -243.7, y = 2113.7, z = 81.3 },
+    { talk = 3849, says = "door", opens = 18895, name = "free Deathstalker Adamant", x = -243.7, y = 2113.7, z = 81.3,
+      alliance = { talk = 3850, name = "free Sorcerer Ashcrombe", x = -240.9, y = 2122.5, z = 81.3 } },
     { boss = 3886, name = "Razorclaw the Butcher", x = -202.6, y = 2258.0, z = 76.3 },
     { boss = 3887, name = "Baron Silverlaine", x = -275.3, y = 2297.4, z = 76.2 },
     { boss = 4278, name = "Commander Springvale", x = -222.6, y = 2259.4, z = 102.8 },
