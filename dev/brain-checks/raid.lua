@@ -155,6 +155,8 @@ do
   hound.x = from.x + 80
   inside(114, { hound }, { x = from.x + 50 })
   expect(memory.phase ~= "pull" and memory.skip and memory.skip[hound.guid], "fifty are not: it is let go", memory.phase)
+  expect(memory.walked_off == hound.guid and memory.skip[hound.guid] <= 114 + 240, "and pulled again when it comes by, not left for ten minutes", memory.skip[hound.guid])
+  memory.walked_off = nil
   memory.skip, memory.phase = nil, "ready"
   memory.pulling, memory.anchor = nil, nil
   for tick = 109, 110 do inside(tick, {}) end
