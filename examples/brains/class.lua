@@ -231,6 +231,42 @@ end
 -- Block, a Spell Reflection). Never for an evade. (Gnomeregan, 24 Dec: 13
 -- of a warlock's 25 spells at Arcane Nullifier X-21s three levels below him
 -- did not land.)
+-- A creature that wears an effect that does it (SHIELDS, by the spell data's aura
+-- types) is not made that way: barred only while that is on it. (Pandemonius, the
+-- Mana-Tombs, 27 Dec 2026, 03:30: his Dark Shell reflects for 6 seconds, every 20
+-- to 22; after the second one mage and warlock had nothing left to cast at him for
+-- the rest of the fight. Bolvar's find.)
+local function auras_of(guid)
+  local list = aura_cache[guid]
+  if not list then
+    list = wb.auras(guid) or {}
+    aura_cache[guid] = list
+  end
+  return list
+end
+
+local SHIELDS = { reflect = { [28] = true, [74] = true }, immune = { [39] = true, [40] = true } }
+local function shield(guid, kind, full)
+  for _, a in ipairs(auras_of(guid)) do
+    local f = fact(a.spell)
+    for i = 1, 3 do
+      if f and f.auras and SHIELDS[kind][f.auras[i]] and
+         (not full or f.auras[i] == 28 and f.points and (f.points[i] or 0) >= 99) then   -- 28: spells of every school; the data's 99 is a chance of 100
+        memory.shielded = memory.shielded or {}
+        memory.shielded[guid .. kind] = true
+        return a
+      end
+    end
+  end
+  return nil
+end
+-- Warrior, hunter, rogue: theirs are blows and shots, of whatever school, which nothing reflects.
+local BLOWS = { [1] = true, [3] = true, [4] = true }
+-- Still up when a spell of ours pressed now has been cast.
+local function covers(a, f)
+  return type(a.remaining) ~= "number" or a.remaining < 0 or a.remaining > (f and f.cast_time or 0)
+end
+
 local function bar_key(id, kind)
   local f = fact(id)
   if kind == "reflect" and f and f.school then return "school:" .. f.school end
@@ -246,8 +282,10 @@ local function bar(id, on, kind)
   memory.barred = memory.barred or {}
   memory.barred[on] = memory.barred[on] or {}
   local key = bar_key(id, kind)
+  if not player and shield(on, kind) then memory.barred[on][key] = { at = obs.tick, worn = kind } return end
   local was = memory.barred[on][key]
-  local again = not player and was ~= nil and obs.tick - was.at >= 48
+  -- One seen in such an effect this fight, off again by now: twelve seconds each time, never for good.
+  local again = not player and was ~= nil and obs.tick - was.at >= 48 and not (memory.shielded and memory.shielded[on .. kind])
   if again and was.lasts then
     local f = fact(id)
     wb.log((f and f.name or tostring(id)) .. " " .. (kind == "reflect" and "reflected by " or "met immunity on ") .. tostring(on) ..
@@ -256,18 +294,27 @@ local function bar(id, on, kind)
   memory.barred[on][key] = { at = obs.tick, lasts = player and 40 or (not again and 48) or nil }
 end
 local function barred(id, unit)
+  local f = fact(id)
+  -- A creature that reflects every spell just now: nothing but blows and shots until it is off,
+  -- save what will land after it.
+  if not unit.is_player and f and f.school ~= 1 and not BLOWS[obs.class] then
+    local a = shield(unit.guid, "reflect", true)
+    if a and covers(a, f) then return true end
+  end
   local b = memory.barred and memory.barred[unit.guid]
   if not b then return false end
-  local f = fact(id)
   for _, key in ipairs({ id, f and f.school and ("school:" .. f.school) or false }) do
     local e = key and b[key]
-    if e and obs.tick >= e.at and (not e.lasts or obs.tick - e.at < e.lasts) then return true end
+    if e and e.worn then
+      local a = shield(unit.guid, e.worn)
+      if a and covers(a, f) then return true end
+    elseif e and obs.tick >= e.at and (not e.lasts or obs.tick - e.at < e.lasts) then return true end
   end
   return false
 end
 
 local function settle()
-  if not obs.in_combat then memory.barred = nil end
+  if not obs.in_combat then memory.barred, memory.shielded = nil, nil end
   local last = obs.presses[1]
   -- Out from under the roof that refused a mount: those spells may be asked for again.
   local roof = memory.roof
@@ -465,15 +512,6 @@ end
 local function guid_of(unit)
   if unit == nil or unit == "self" then return obs.guid end
   return type(unit) == "table" and unit.guid or unit
-end
-
-local function auras_of(guid)
-  local list = aura_cache[guid]
-  if not list then
-    list = wb.auras(guid) or {}
-    aura_cache[guid] = list
-  end
-  return list
 end
 
 -- What makes our next spell cheaper or free: our own aura, by spell id, and
