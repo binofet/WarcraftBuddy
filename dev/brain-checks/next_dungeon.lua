@@ -124,4 +124,38 @@ expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true, bf
 expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true } } }) == "bfd", "cleared before Aku'mai was in the row: back to Blackfathom for him", memory.instance)
 expect(finish(DG4H, "gnomer", 26, TAUREN, { kept = { cleared = { smgy = true, bfd = "Old Serra'kis" } } }) == "bfd", "cleared but for Old Serra'kis, who is in the row now: back to Blackfathom", memory.instance)
 expect(finish(DG4H, "bfd", 25, TAUREN, { kept = { cleared = "x" } }) == "gnomer", "a kept list of another shape: no fault", memory.instance)
+-- To the Mana-Tombs, all met before the door, the shopping done: `have` mana
+-- potions with the healer (Ouldan's five, 2026-12-27: five times in with none).
+local function set_off(have, level, opt)
+  opt = opt or {}
+  said = {}
+  for k in pairs(inc) do inc[k] = nil end
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance tombs")
+  local out = include("instances").instances.tombs.outside
+  memory.shop, memory.woke, memory.inside, memory.phase = false, "outside", nil, "travel"
+  memory.run = opt.run or { n = 1, done = true }
+  local four, heard = {}, {}
+  for i, n in ipairs({ "Oulmir", "Oultok", "Oulsyn", "Oulbel" }) do
+    four[i] = { name = n, guid = string.format("%016x", 0x8ab + i), online = true, in_view = true, health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1,
+                dead = false, distance = 3, x = out.meet.x, y = out.meet.y, z = out.meet.z, level = level }
+    heard[string.lower(n)] = { time = 0.25, map = out.map, role = i == 1 and "healer" or "dps", close = true }
+  end
+  memory.heard = heard
+  for tick = 1, 16 do
+    memory.now = tick / 4
+    if have and tick == 1 then memory.potion_ask = { name = "oulmir", have = have, time = opt.at or 0.25, room = 4, level = 0 } end
+    decide({ tick = tick, time = tick / 4, guid = "00000000000008AB", map = out.map, x = out.meet.x + 100, y = out.meet.y, z = out.meet.z, facing = 0, health = 900,
+             max_health = 900, power = 100, max_power = 100, power_type = 1, level = level, race = HUMAN, class = 1, money = 1000, free_slots = 20, items = {}, units = {},
+             objects = {}, party = four, errands = {}, presses = {}, auras = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false })
+  end
+  return memory.instance
+end
+expect(set_off(0, 66) == "ubog" and has("oulmir has no mana potion and none was to be had: not into Mana-Tombs, to The Underbog in the meantime"), "a healer with none: the Underbog, not the Mana-Tombs",
+       tostring(memory.instance) .. " | " .. table.concat(said, " | "))
+expect(set_off(3, 66) == "tombs", "three: in", memory.instance)
+expect(set_off(nil, 66) == "tombs", "not said (five or more, or an older version): in", memory.instance)
+expect(set_off(0, 66, { at = -50 }) == "tombs", "said long ago: in", memory.instance)
+expect(set_off(0, 66, { run = { n = 1, at = 1 } }) == "tombs", "a run under way is not given up for it", memory.instance)
 if bad > 0 then error("failed: " .. bad) end

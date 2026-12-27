@@ -861,6 +861,9 @@ M.instances.ubog = {
 M.instances.tombs = {
   levels = { 65, 66 },   -- its creatures are 64 to 66: after the Underbog, which begins at 64
   name = "Mana-Tombs", map = 557,
+  -- No going in without mana potions: Ouldan's five lost its last boss with a dry
+  -- healer who carried none, run after run (our logs, 2026-12-27 to 09:08).
+  mana_potions = true,
   outside = { map = 530, door = { x = -3068.1, y = 4942.8, z = -101.0 }, meet = { x = -3104.2, y = 4945.5, z = -101.5 }, unchecked = true },
   exit = { x = 13.0, y = 1.3, z = -0.9 },
   turns = { [18431] = true },   -- Ethereal Beacon: an Apprentice some twenty seconds on (our recording, turns.lua)
