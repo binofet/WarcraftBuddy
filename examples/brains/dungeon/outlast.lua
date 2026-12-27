@@ -26,14 +26,18 @@ function M.watch(obs, foes)
   b.time = obs.time
   for _, u in ipairs(foes) do
     local f = b.on[u.guid]
-    if type(f) ~= "table" then f = { from = obs.time, dealt = 0, health = u.health or 0 } b.on[u.guid] = f end
+    if type(f) ~= "table" then f = { dealt = 0, health = u.health or 0 } b.on[u.guid] = f end
     if (u.health or 0) < f.health then b.lost = b.lost + f.health - (u.health or 0) end
     f.health = u.health or 0
   end
   local list = rawget(wb, "blows") and obs.time > last and wb.blows(obs.time - last)
   for _, h in ipairs(type(list) == "table" and list or {}) do
     local f = b.on[h.by]
-    if f and h.to == obs.guid and h.kind ~= "heal" then f.dealt = f.dealt + (h.amount or 0) end
+    -- Its first blow only starts its clock: its walk to us is no time of
+    -- striking, and counted as such made a late comer seem weak (Varian).
+    if f and h.to == obs.guid and h.kind ~= "heal" then
+      if type(f.first) ~= "number" then f.first = obs.time else f.dealt = f.dealt + (h.amount or 0) end
+    end
   end
 end
 
@@ -45,9 +49,9 @@ function M.yes(obs, foes, aside, say)
   for _, u in ipairs(foes) do
     if not u.dead and not aside[u.guid] then
       local f = b.on[u.guid]
-      -- One that has not struck him yet: what it deals is not known.
-      if type(f) ~= "table" or f.dealt <= 0 or obs.time <= f.from then return false end
-      deal, left = deal + f.dealt / (obs.time - f.from), left + (u.health or 0)
+      -- One that has not struck him twice yet: what it deals is not known.
+      if type(f) ~= "table" or type(f.first) ~= "number" or f.dealt <= 0 or obs.time <= f.first then return false end
+      deal, left = deal + f.dealt / (obs.time - f.first), left + (u.health or 0)
     end
   end
   if deal <= 0 then return false end

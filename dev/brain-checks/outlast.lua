@@ -95,6 +95,10 @@ at = run(function(i) return { foe(ADD, 9000 - 200 * i) }, { [ADD] = 20 }, i == 1
 expect(at == 19, "we fall behind three ticks later: pressed then", at)
 at = run(function(i) return { foe(ADD, 9000 - 200 * i), i >= 15 and foe(OTHER, 9000) or nil }, { [ADD] = 20 }, i == 16 end, function() return 880 end)
 expect(at == 16, "another has come and not struck yet: not known, pressed", at)
+-- A second one seen from tick 2 walks to us and strikes first at tick 16, for 60: over its walk
+-- that would be 4 a tick, and we would seem to outlast them.
+at = run(function(i) return { foe(ADD, 9000 - 200 * i), i >= 2 and foe(OTHER, 1000) or nil }, { [ADD] = 20, [OTHER] = i >= 16 and 60 or nil }, i == 16 end, function() return 880 end)
+expect(at == 16, "one that walked to us has struck once: not known, pressed", at)
 at = run(function(i) return { foe(ADD, 9000) }, { [ADD] = 20 }, i == 16 end, function() return 880 end)
 expect(at == 16, "none has lost anything: pressed", at)
 at = run(function(i) if i == 10 then memory.outlast = 5 end return { foe(ADD, 9000 - 200 * i) }, { [ADD] = 60 }, i == 16 end, function() return 880 end)
