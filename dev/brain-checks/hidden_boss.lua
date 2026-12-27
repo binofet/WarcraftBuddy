@@ -10,7 +10,8 @@ end
 local none, said, went = function() end, {}, {}
 local function has(t) for _, s in ipairs(said) do if string.find(s, t, 1, true) then return true end end return false end
 local HOME = { x = 3624.6, y = -3188, z = 130.6 }
-local SPAWNS = { [10808] = { HOME }, [10418] = { { x = 3600, y = -3180, z = 130 }, { x = 3603, y = -3182, z = 130 }, { x = 3500, y = -3188, z = 130 } },
+local SPAWNS = { [10808] = { HOME }, [10418] = { { x = 3600, y = -3180, z = 130 }, { x = 3603, y = -3182, z = 130 }, { x = 3500, y = -3188, z = 130 },
+                             { x = 3680.7, y = -3148.4, z = 127.4 }, { x = 3589.1, y = -3116.5, z = 151.8 } },
                  [10420] = { { x = 3660, y = -3215, z = 130 } } }
 local function run(ticks, guards)
   said, went = {}, {}
@@ -51,9 +52,13 @@ local function all() local t = {} for _, w in ipairs(went) do t[#t + 1] = string
 local function at(p) for i, w in ipairs(went) do if math.abs(w.x - p.x) < 1 and math.abs(w.y - p.y) < 1 then return i end end end
 run(400, true)
 local seek = at({ x = 3660, y = -3215 })
-expect(has("seeking Timmy the Cruel: 3 places, its guards' first"), "two guards' places within 70 yards (two in one spot are one) and his own", all())
+expect(has("seeking Timmy the Cruel: 4 places, its guards' first"), "three guards' places within 70 yards (two in one spot are one) and his own", all())
 expect(at({ x = 3600, y = -3180 }) and seek, "to where the guards stand", all())
 expect(not at({ x = 3500, y = -3188 }), "not to one 125 yards off", all())
+-- (Tibdan's five, Stratholme, 2026-12-27 13:28:09: this one passed over, for it
+-- stands nearer to Malor, and Timmy never came.)
+expect(at({ x = 3680.7, y = -3148.4 }), "to the one 69 yards off as well, though another boss is nearer to it", all())
+expect(not at({ x = 3589.1, y = -3116.5 }), "not to the one 80 yards off, which hides nobody", all())
 expect(went[#went] and math.abs(went[#went].x - HOME.x) < 1, "his own place last", all())
 expect(has("Timmy the Cruel walks a round") and memory.stop == 2, "then waiting for him there", all())
 run(1600, true)
