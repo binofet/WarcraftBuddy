@@ -45,4 +45,27 @@ expect(run(60, { spider({ unit_flags = 0 }) }) == false and walked == 0, "one at
 expect(run(60, { spider(), fish({ guid = "f2", unit_flags = 0, distance = 60, x = 60, z = 0, level = 65 }) }) == false and walked == 0, "where another would notice us: not", walked)
 expect(run(60, { spider() }, { healer = true, melee = true }) == false and walked == 0, "the healer: not at once", walked)
 expect(run(90, { spider() }, { healer = true, melee = true }) == true and walked > 0, "nobody else has done it: the healer too", walked)
+-- One that mended itself whole for want of a way to us is let be: it goes home once
+-- nobody touches it (Degdan's five, Shadowfang Keep, 2026-12-27 15:48:26 to 16:09:16).
+local function evader(o)
+  o = o or {}
+  local modes, stops, faced = {}, 0, 0
+  said, shot, walked, memory = {}, 0, 0, { no_fight = { evades = { ["f130004ff1000019"] = { x = 20, y = 0 } } }, let_be = o.shape and 7 or nil }
+  wb = setmetatable({ log = function() end, sight = function() return true end, creature = function() return { type = 7 } end, pet = function() return "pet1" end,
+    pet_mode = function(m) modes[#modes + 1] = m end, pet_follow = function() end, stop_attack = function() stops = stops + 1 end, face = function() faced = faced + 1 end },
+    { __index = function() return function() end end })
+  local M = include("held_by")
+  for t = 1, 80 do
+    M.step({ tick = t, time = t / 4, guid = "me", in_combat = t < 70, party = {}, units = { fish({ distance = 5, x = 5, z = 0, bearing = 0 }) }, x = 0, y = 0, z = 0,
+             attack_target = "f130004ff1000019", attacking = true, level = 40 }, t > (o.fight or 99) and { {} } or {}, true, function() shot = shot + 1 end,
+           function(_, s) said[#said + 1] = s end)
+  end
+  return table.concat(modes, " "), stops, faced
+end
+local modes, stops, faced = evader()
+expect(shot == 0 and stops > 0 and faced > 0 and string.find(table.concat(said, "|"), "finds no way to us", 1, true), "one that evades us: nobody shoots, nobody strikes", shot .. " " .. stops .. " " .. faced)
+expect(modes == "passive defensive", "the pet is called off, and let loose again when it is over", modes)
+modes = evader({ fight = 30 })
+expect(modes == "passive defensive", "a fight begins meanwhile: the pet fights again", modes)
+expect(pcall(evader, { shape = true }), "memory of another shape: no error")
 if bad > 0 then error("failed: " .. bad) end

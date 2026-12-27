@@ -210,6 +210,7 @@ end
 -- leader 90 yards off by path, and nothing said why).
 if not rawget(wb, "raw_move_to") then wb.raw_move_to, wb.raw_approach = wb.move_to, wb.approach end
 wb.move_to = function(x, y, z)
+  memory.approach_to = nil
   if include("mines").hold(x, y, wb.raw_move_to, leading and memory.fighting) then return true end
   memory.asked = string.format("go to %.0f %.0f, by %s", x or 0, y or 0, memory.branch or "?")
   local door, why = include("shut_doors").before({ x = x, y = y, z = z }, false, wb.raw_approach)
@@ -232,7 +233,7 @@ local function set_aside(guid, seen, why, far)
   wb.log(string.format("DG %.1f set aside for the run: %s at %.0f %.0f, %s", memory.now or 0, seen.name or tostring(seen.entry or guid),
                        seen.x or 0, seen.y or 0, why))
 end
-function aside(guid, seen)
+function aside(guid, seen, broken)
   -- Never the spirit healer: a ghost has nobody else. (dg5a, 2026-12-25
   -- 17:46:51: the third death of the evening, each time a ghost on the same
   -- spot 26 yards from it; the three first steps counted as approaches that
@@ -291,7 +292,14 @@ function aside(guid, seen)
   -- pressed on, killed all five.) Thirty seconds of it are one that failed
   -- (Thrall's word on a way that is "planning" for ever).
   local on = tick and type(a.tick) == "number" and type(a.first) == "number" and tick >= a.tick and tick - a.tick <= 1
+  -- Broken off by a walk of ours to somewhere else before the time the way takes was
+  -- over (at a run, seven yards a second): no approach yet. (Degdan's five, Shadowfang
+  -- Keep, 2026-12-27 15:47:38 to 15:47:40: our own looks for a pull stopped the tank
+  -- twice within two seconds, twelve yards from Ashcrombe; he was set aside for the
+  -- run, nobody asked him for the door, and the Keep behind it stayed shut.)
+  local cut = broken and not on and tick and type(a.first) == "number" and tick >= a.first and (tick - a.first) / 4 < seen.distance / 7
   a.tick = tick
+  if cut then a.first = tick return false end
   if on and tick - a.first < 120 then return false end
   a.first = tick
   if seen.distance >= a.d - 1 then
@@ -307,6 +315,8 @@ function aside(guid, seen)
 end
 end
 wb.approach = function(guid, yards)
+  local broken = memory.approach_to ~= guid   -- our last walk was to somewhere else
+  memory.approach_to = guid
   local seen
   for _, u in ipairs(memory.seen_units or {}) do if u.guid == guid then seen = u end end
   if not seen then for _, o in ipairs(memory.seen_objects or {}) do if o.guid == guid then seen = o end end end
@@ -324,7 +334,7 @@ wb.approach = function(guid, yards)
   if not place then for _, m in ipairs(memory.seen_party or {}) do if m.guid == guid and type(m.x) == "number" and (m.x ~= 0 or m.y ~= 0) then place = m end end end
   local door, shut = include("shut_doors").before(place, place and place.hostile and not place.dead, wb.raw_approach)
   if door ~= nil then return door, shut end
-  if guid ~= memory.leader_guid and aside(guid, seen) then return false end
+  if guid ~= memory.leader_guid and aside(guid, seen, broken) then return false end
   local ok, why = wb.raw_approach(guid, yards)
   if not ok and include("no_step").walk(seen, yards, why, wb.raw_move_to) then return true end   -- refused, and yet a whole way there
   return ok, why
@@ -4287,7 +4297,7 @@ function skipped(obs)
   end
   return function(unit)
     if refilled(unit) then return true end
-    if include("let_go").leave(obs, unit) then return true end
+    if include("let_go").leave(obs, unit) or include("held_by").evades(unit) then return true end
     if include("came_with").holds(unit) then return true end
     if clear_around_first(obs, unit) then return true end
     if with_caller(unit) then return true end
@@ -5526,6 +5536,13 @@ local function talk(obs, stop)
     end
     say(obs, string.format("cannot do %s: chosen, but the door stayed shut for 90 s", stop.name))
     return false
+  end
+  -- Never got to within talking distance: once more, from the start. (See `aside`.)
+  if npc and t.tries == 0 and t.walk > 160 and not t.anew then
+    t.anew, t.walk = true, 0
+    if type(memory.aside) == "table" then memory.aside[npc.guid] = nil end
+    say(obs, string.format("%s: not got to them yet, %.0f yards off: once more", stop.name, npc.distance or 0))
+    return true
   end
   if not npc or t.tries >= 3 or t.walk > 160 then
     say(obs, string.format("cannot do %s: %s", stop.name, not npc and "nobody there to talk to" or "no answer"))

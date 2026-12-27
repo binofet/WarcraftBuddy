@@ -29,6 +29,45 @@ local function holds(u, ours)
   return (u.hostile or critter(u)) and not u.dead and not u.is_player and (u.health or 0) > 0 and not ours[u.guid] and field.in_fight(u)
 end
 
+-- One that has mended itself whole because it finds no way to us (field.lua,
+-- mended_itself) is the exception: it is let be. In a dungeon such a creature gives
+-- up one of us after another, ten seconds each, and goes home when the last is given
+-- up; whoever strikes or shoots at it, or whose pet does, is on its list again.
+-- (Degdan's five, Shadowfang Keep, 2026-12-27 15:48:26 to 16:09:16, from the
+-- recording: a Whitescalp stuck at the foot of a stair turned from one of us to the
+-- next every ten seconds for twenty minutes, while our mage and warlock and his imp
+-- shot at it until they had no mana. Forty seconds after two of them were led off and
+-- shot no more it went home. Not in a raid: there it never gives up.)
+function M.evades(u)
+  local v = memory.no_fight
+  return type(v) == "table" and type(v.evades) == "table" and v.evades[u.guid] ~= nil
+end
+
+local function let_be(obs, foes, say)
+  local pet = rawget(wb, "pet") and rawget(wb, "pet_mode") and wb.pet() or nil
+  local l, it = memory.let_be, nil
+  if #foes == 0 and obs.in_combat and not obs.dead and not obs.ghost then
+    for _, u in ipairs(obs.units or {}) do if not u.dead and field.in_fight(u) and M.evades(u) then it = u break end end
+  end
+  if not it then
+    if type(l) == "table" and l.pet and l.pet == pet then wb.pet_mode("defensive") end
+    memory.let_be = nil
+    return
+  end
+  if type(l) ~= "table" or l.guid ~= it.guid or l.pet ~= pet then
+    if not (type(l) == "table" and l.guid == it.guid) then
+      say(obs, string.format("%s, %.0f yards off, finds no way to us and holds us in combat: nobody touches it, and it goes home", it.name or tostring(it.entry), it.distance or 0))
+    end
+    if pet then wb.pet_mode("passive") if rawget(wb, "pet_follow") then wb.pet_follow() end end
+    memory.let_be = { guid = it.guid, pet = pet }
+  end
+  if obs.attack_target == it.guid and obs.attacking ~= false then wb.stop_attack() end
+  -- Shots repeat by themselves and end only when it is no longer before us (held_back.lua).
+  if obs.attack_target == it.guid and not obs.moving and rawget(wb, "face") and math.abs(it.bearing or math.pi) < math.pi / 2 and type(it.x) == "number" then
+    wb.face((math.atan2(it.y - obs.y, it.x - obs.x) + math.pi) % (2 * math.pi))
+  end
+end
+
 -- Would one that is not in the fight notice us at `at`?
 local function seen_at(obs, at)
   for _, o in ipairs(field.others(obs, { at })) do
@@ -39,6 +78,7 @@ end
 
 -- True when this tick went to it. `shoots`: we are one of those who shoot.
 function M.step(obs, foes, shoots, fight, say, healer)
+  let_be(obs, foes, say)
   if #foes > 0 or not obs.in_combat or obs.dead or obs.ghost then memory.held_by = nil return false end
   local h = memory.held_by
   if type(h) ~= "table" or type(h.since) ~= "number" or obs.tick < h.since then h = { since = obs.tick } memory.held_by = h end
@@ -47,7 +87,7 @@ function M.step(obs, foes, shoots, fight, say, healer)
   for _, u in ipairs(obs.units) do
     if holds(u, ours) then
       list[#list + 1] = string.format("%s, %.0f yards off", u.name or tostring(u.entry), u.distance or 0)
-      if shoots and (u.distance or 99) <= RANGE and (not at or u.distance < at.distance) and
+      if shoots and not M.evades(u) and (u.distance or 99) <= RANGE and (not at or u.distance < at.distance) and
          not (wb.sight and wb.sight(u.guid) == false) then at = u end
       if critter(u) and (healer ~= true or obs.tick - h.since >= 2 * LETS_GO) and (not small or u.distance < small.distance) and
          not seen_at(obs, u) then small = u end
