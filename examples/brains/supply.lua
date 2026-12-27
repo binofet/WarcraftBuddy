@@ -244,6 +244,44 @@ function M.offers(obs, kind)
   return false
 end
 
+-- What a customer looked for and nobody had, for our artisans to read: n more of a kind, the best rank it can drink
+-- first. In 53 of 191 dungeon runs a healer wanted a mana potion and had none (26 Dec), and the alchemists who could
+-- have brewed it knew nothing of that. nil: no longer.
+local WISHES = "wishes"
+function M.wish(obs, kind, n)
+  local s = store()
+  if not wb.post then return end
+  if not kind then
+    if s.wish ~= false then wb.post(WISHES, nil) s.wish = false end
+    return
+  end
+  local ranks = {}
+  for i, r in ipairs(M.ranks(obs, kind, 4)) do ranks[i] = r.entry end
+  local was = type(s.wish) == "table" and s.wish or {}
+  s.wish = { side = side(obs), at = math.floor(obs.time / 300) * 300, kind = kind, n = n, ranks = ranks }
+  wb.post(WISHES, s.wish)
+  if was.kind ~= kind or was.n ~= n then wb.log(string.format("supply: nobody has a %s potion for us, %d wished for", kind == "mana" and "mana" or "healing", n)) end
+end
+-- For the artisan: { [entry] = how many }, each wish on our side for the best of its ranks that we can make (can[entry]).
+function M.wished(obs, can)
+  local s = store()
+  local d = type(s.wishes) == "table" and s.wishes or nil
+  if not d or obs.time - d.at > LOOK or obs.time < d.at then
+    d = { at = obs.time, list = {} }
+    for _, name in ipairs(wb.posters and wb.posters(WISHES) or {}) do
+      local w = wb.posted(WISHES, name)
+      if type(w) == "table" and w.side == side(obs) and type(w.n) == "number" and type(w.ranks) == "table" and type(w.at) == "number" and
+         math.abs(obs.time - w.at) < OPEN then d.list[#d.list + 1] = { n = w.n, ranks = w.ranks } end
+    end
+    s.wishes = d
+  end
+  local out = {}
+  for _, w in ipairs(d.list) do
+    for _, entry in ipairs(w.ranks) do if can[entry] then out[entry] = (out[entry] or 0) + w.n break end end
+  end
+  return out
+end
+
 -- The least any of our artisans asks for one now, or nil.
 function M.going(obs, entry)
   local least

@@ -262,7 +262,8 @@ end
 -- What the better potions lack (a plant that asks some skill) goes before the
 -- commonest within WORTH yards: 23 of 29 plants picked in an hour were
 -- Silverleaf and Peacebloom, which make the least potion (Arlen, 24 Dec).
--- Before both: the one plant that holds up a potion whose other plants we have (work.scarce).
+-- Before all: what a potion lacks that a customer looked for and nobody had (work.asked_for).
+-- Then: the one plant that holds up a potion whose other plants we have (work.scarce).
 -- Where none of it grows within ROAM, it is gone for as far as FAR while enough of the free time is left, and
 -- the work goes on from there, only to ground by an inn of ours: two whose half hours began in Arathi, with 50 and 41 Briarthorn and no Silverleaf
 -- within 3,000 yd, brewed nothing in an hour (25 Dec).
@@ -270,19 +271,23 @@ end
 local function next_place(obs, s, have, left)
   local lacking = work.lacking(obs, s)
   local scarce = work.scarce(obs, s)
+  local asked = work.asked_for(obs, s)
+  local function wished(name) return asked[name] end
   local function held_up(name) return scarce[name] end
   -- A far way that came to nothing (no way there, a death): the ground is where we stand, not where we meant to be.
   if left and s.origin and apart(obs, s.origin) > ROAM then s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z } end
-  local place = next(scarce) and nearest(obs, s, have, held_up)
-  local home = not place and next(scarce) and left and left >= FAR_TIME and home_ground()
+  local place = next(asked) and nearest(obs, s, have, wished)
+  local far = next(asked) and wished or held_up             -- what was asked for in vain first, near or far
+  local home = not place and (next(asked) or next(scarce) and not nearest(obs, s, have, held_up)) and left and left >= FAR_TIME and home_ground()
   if home then
-    place = nearest(obs, s, have, held_up, nil, FAR, home)
+    place = nearest(obs, s, have, far, nil, FAR, home)
     if place then
       wb.log(string.format("artisan: far for %s, %.0f yd, %.0f min left", place.name, apart(obs, place), left / 60))
       s.origin = { map = place.map, x = place.x, y = place.y, z = place.z }
     end
   end
   return place
+      or next(scarce) and nearest(obs, s, have, held_up)
       or nearest(obs, s, have, function(name, kind) return kind[2] >= 50 and lacking[name] ~= nil end, WORTH)
       or nearest(obs, s, have, function(name) return lacking[name] ~= nil end)
       or nearest(obs, s, have, function(_, kind, value) return value < kind[2] + GREY end)
