@@ -1512,6 +1512,13 @@ local function walk_on(obs, place, within)
   return lifts().to(obs, place, within, walk) or walk(obs, place, within)
 end
 
+-- Asked for one goal and bound for another by the time he answers: that flight is let go. Ardhil's hunting ground was
+-- asked for at Menethil, the mailbox 58 yd off was the next tick's goal, and up it went to Refuge Pointe "for" the
+-- mailbox, and back (26 Dec, 23:12). The same 40 yd as a plan's goal.
+local function for_another(job, place)
+  return type(job.x) == "number" and type(job.y) == "number" and flat(job.x, job.y, place.x, place.y) >= 40
+end
+
 local function flight(obs, place)
   if not wb.taxi_board or not wb.taxi_ask or obs.in_combat or obs.dead or obs.ghost then return nil end
   if place.map and place.map ~= obs.map then return nil end
@@ -1549,7 +1556,7 @@ local function flight(obs, place)
       local here = a.known[board.here]
       wb.log(string.format("flight: asked at %s, %d places known", tostring(here and here.name or board.here), count))
     end
-    if not ask.fly then return nil end
+    if not ask.fly or for_another(ask, place) then return nil end
     local to = a.known[ask.fly]
     if not legs or legs < 1 then
       -- No way from this node to that one over what we know: remembered
@@ -1571,7 +1578,7 @@ local function flight(obs, place)
       grounded(obs, a, string.format("%d copper to %s, and we carry %d", fare, tostring(to and to.name), obs.money or 0))
       return nil
     end
-    a.board = { guid = ask.guid, to = ask.fly, at = obs.tick, fare = fare }
+    a.board = { guid = ask.guid, to = ask.fly, at = obs.tick, fare = fare, x = place.x, y = place.y }
   end
 
   -- He will take us: down from the saddle and out of a form first, a press
@@ -1584,7 +1591,8 @@ local function flight(obs, place)
   if a.board then
     local b = a.board
     local last = b.last or b.at
-    if obs.tick < last or obs.tick - last > 8 then a.board, a.plan = nil, nil end
+    if obs.tick < last or obs.tick - last > 8 then a.board, a.plan = nil, nil
+    elseif for_another(b, place) then a.board = nil end
   end
   if a.board then
     local b = a.board
@@ -1637,7 +1645,7 @@ local function flight(obs, place)
         local e = obs.errands and obs.errands[1]
         if e and e.stage == "sent" and e.age < 6 then return "going" end
         wb.taxi_ask(his.guid)
-        a.ask = { guid = his.guid, at = obs.tick, fly = p.to, saved = p.saved, before = e and e.id }
+        a.ask = { guid = his.guid, at = obs.tick, fly = p.to, saved = p.saved, before = e and e.id, x = place.x, y = place.y }
       end
       return "going"
     end
