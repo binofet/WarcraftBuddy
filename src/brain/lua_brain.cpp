@@ -3402,6 +3402,8 @@ class LuaBrain final : public Brain {
     set(L, "gcd", static_cast<double>(info.gcd_ms) / 1000.0);   // The global cooldown its press starts, seconds; 0: none.
     set(L, "prevention", static_cast<double>(info.prevention));   // 1: a silence or an interrupt stops the cast; 2: a pacify; 0: nothing.
     set(L, "school", static_cast<double>(info.school));   // Mask: 1 physical, 2 holy, 4 fire, 8 nature, 16 frost, 32 shadow, 64 arcane.
+    set(L, "item_class", static_cast<double>(info.item_class));   // What must be worn: 2 a weapon, 4 armor, -1 nothing;
+    set(L, "item_kinds", static_cast<double>(info.item_kinds));   // bit n: subclass n of it will do.
     set(L, "passive", info.passive);
     set(L, "companion", info.companion);
     set(L, "level", static_cast<double>(info.level));

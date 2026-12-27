@@ -162,6 +162,8 @@ pages every `wb` process shares.
   `wb.cancel_aura(spell)` drops one of our own auras; `wb.channeling([guid])` is the spell a unit is
   channelling; `wb.group()` lists every other member of the party or raid and `wb.tell_party` reaches
   all of them; `wb.spell(id)` adds `dispel` (1 magic, 2 curse, 3 disease, 4 poison) and `mechanic`.
+  `item_class` and `item_kinds` say what must be worn for it to do anything: 2 a weapon, 4 armor, -1
+  nothing, and bit n for each subclass that will do (a talent for maces: 2 and 16).
 - **Mounts.** `wb.mounted()` and `wb.dismount()`; `wb.spell(id).points` gives
   each effect's amount. The class engine rides the fastest mount a character
   knows on runs over 70 yards with no enemy near, and gets off to fight.

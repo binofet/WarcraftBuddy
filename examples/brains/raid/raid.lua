@@ -6538,6 +6538,7 @@ function on_invite(name)
 end
 
 function on_input(text)
+  if talents.input(text) then return end      -- "talents sap": the order our points go in (talents.lua)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting = nil
   elseif text == "start" then memory.start = true

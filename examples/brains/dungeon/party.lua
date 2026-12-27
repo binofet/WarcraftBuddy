@@ -9927,6 +9927,7 @@ end
 function on_input(text)
   if string.match(text, "^flags .+") then memory.flags_ask = string.lower(string.sub(text, 7)) return end
   if text == "thrown" then include("down").told() return end
+  if talents.input(text) then return end      -- "talents sap": the order our points go in (talents.lua)
   if include("hold").trial(text) then return end
   if text == "trace" then memory.trace_till = (memory.last_tick or 0) + 240 return end
   if string.match(text, "^party ") then   -- "party <tank> <healer> <three more> <dungeon>": one run together (chance.lua)
