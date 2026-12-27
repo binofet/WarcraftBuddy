@@ -701,6 +701,9 @@ function decide(obs)
     -- Stood where the captain stands and he is not here.
     if me == "alliance" then memory.galvangar_dead = true else memory.balinda_dead = true end
   end
+  -- The general's death ends the match: a healing priest spends its spare mana
+  -- on him (class.lua, memory.decider).
+  memory.decider = task == "general" and enemy and enemy.entry == place.entry and enemy.guid or nil
   if enemy and (task == "kill" or task == "general") and enemy.name and
      string.find(enemy.name, place.name, 1, true) and keep_clear(obs, enemy) then return end
   if enemy then return fight(obs, enemy) end
