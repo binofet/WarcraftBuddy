@@ -1276,6 +1276,33 @@ local function sold_off(obs, co)
   return false
 end
 
+-- On the way in and while the others come: a quest of this dungeon that is on offer in our sight is
+-- taken before we go in. Warden Thelwater gives 387 at 41 yd from where they meet for the Stockade;
+-- four of the first ten took it after their run, and need a second one for it (26 Dec, 19:31). Which
+-- giver has what is the game's data; how far to try and when to leave it is quest.lua's.
+local function last_quests(obs, co)
+  if obs.in_combat or not wb.quests_of then return false end
+  local w, q = M.OPEN[co.quest], type(memory.quest) == "table" and memory.quest or {}
+  for _, unit in ipairs(obs.units or {}) do
+    local skip = type(q.skip) == "table" and q.skip[unit.guid]
+    if unit.quest == "offer" and not unit.hostile and not (skip and obs.tick < skip) then
+      for _, row in ipairs(wb.quests_of(unit.entry) or {}) do
+        local held = false
+        for _, have in ipairs(obs.quests or {}) do held = held or have.id == row.quest end
+        if not row.ender and not held and (row.quest == co.quest or w.also and w.also[row.quest]) then
+          if not include("quest").talk_to(obs, unit) then break end
+          if co.giver ~= unit.guid then
+            co.giver = unit.guid
+            wb.log(string.format("company: %s has quest %d for %s: taken before we go in", unit.name or "a giver", row.quest, w.name))
+          end
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 -- Out of a dungeon with full bags, by the hearthstone to the inn where the five met: its
 -- traders are there. (26 Dec: of the 50 of the first ten Caverns fives 48 came out with 0 to
 -- 2 places free, and 36 of 41 had sold nothing five minutes later; every trader was
@@ -1397,6 +1424,7 @@ function M.go(obs, walk)
   if co.phase == "meet" then
     if fetch_pole(obs, co) then return true end
     if w.dungeon and (type(co.sold) == "table" or flat(obs, at) <= HERE) and sold_off(obs, co) then return true end
+    if w.dungeon and last_quests(obs, co) then return true end
     if flat(obs, at) > HERE then
       if w.via and co.by == nil then                   -- the way there refused: by the place between
         local how = walk(obs, at, HERE - 5)

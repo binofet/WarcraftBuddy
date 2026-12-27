@@ -640,6 +640,49 @@ do
   co.sold, c.free, c.sell = { at = "x" }, 3, nil
   expect(pcall(go, 610), "a memory of another shape: no error")
 end
+-- A quest of the dungeon on offer in sight of the meeting: taken before "here" (Warden Thelwater, 26 Dec).
+do
+  world()
+  local c = add("Bix", 1, 24, -8764, 846)
+  local M = enter(c)
+  local told, walks, talks, answer, log = 0, 0, 0, true, { { id = 386 } }
+  local warden = { guid = "w", entry = 1719, name = "Warden Thelwater", quest = "offer", distance = 41 }
+  c.free = 20
+  c.wb.tell = function(_, text) if string.find(text, "here", 1, true) then told = told + 1 end end
+  c.wb.quests_of = function(entry) return entry == 1719 and { { quest = 386, ender = true }, { quest = 387 }, { quest = 391 } } or entry == 5 and { { quest = 999 } } or nil end
+  c.inc.quest.talk_to = function() talks = talks + 1 return answer end
+  c.memory.company = { recalled = true, co = { id = "a1", quest = 386, caller = "ann", phase = "meet", at = 900, till = 90000, heard = 1000, members = { bix = { role = "tank" }, ann = { role = "healer" } } } }
+  local function go(n, change)
+    t = 1000 + n
+    local o = look(c)
+    o.quests, o.units = log, { warden }
+    if change then change(o) end
+    return M.go(o, function() walks = walks + 1 return "going" end)
+  end
+  go(1) go(2)
+  expect(talks == 2 and told == 0 and say(c):find("Warden Thelwater has quest 387 for the Stockade", 1, true), "to the giver first, not here yet", talks .. " " .. told .. " " .. say(c))
+  c.x = -8799
+  go(3)
+  expect(talks == 3 and walks == 0, "beside the giver, 35 yd off: not walked back", talks .. " " .. walks)
+  log = { { id = 386 }, { id = 387 }, { id = 391 } }
+  go(4)
+  expect(talks == 3 and walks == 1, "taken: back to the others", talks .. " " .. walks)
+  c.x, log = -8764, { { id = 386 } }
+  answer = false
+  go(5)
+  expect(told == 1, "the giver has nothing or no way there: here", told)
+  c.memory.quest, talks, answer = { skip = { w = 5000 } }, 0, true
+  go(50)
+  expect(talks == 0, "left for later by quest.lua: not asked", talks)
+  c.memory.quest = { skip = 5 }
+  go(51, function(o) warden.hostile = true end) warden.hostile = nil
+  go(52, function(o) o.in_combat = true end)
+  go(53, function(o) o.units = { { guid = "x", entry = 5, quest = "offer", distance = 9 }, { guid = "y", entry = 6, quest = "offer", distance = 9 } } end)
+  go(54, function(o) warden.quest = nil end) warden.quest = "offer"
+  expect(talks == 0, "an enemy, a fight, another dungeon's or nobody's quest, no mark: no", talks)
+  c.wb.quests_of = nil
+  expect(pcall(go, 55) and talks == 0, "a client without the list: no error", talks)
+end
 
 -- A run over and still in the dungeon: into no group, out of the one we are in, and still until the server puts us out.
 do
