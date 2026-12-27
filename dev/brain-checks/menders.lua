@@ -47,6 +47,21 @@ start() kept = { menders = "x", callers = { 1 } }
 m = include("menders") m.see(foe(ABBOT, 4303, "Scarlet Abbot", 10, 6064))
 expect(m.known(4303) and kept.callers, "kept of another shape: no error, the rest of the file stays")
 
+-- What burns our mana (Ethereal Darkcaster, the Mana-Tombs, 23:17:49): learned too, second to a mend.
+FACTS[34931] = fact("Mana Burn", { 62, 0, 0 }, nil, 2000)
+start() m = include("menders")
+local DARK = "f13000479b00002b"
+expect(m.burns(34931) and not m.burns(6064) and not m.mends(34931), "a Mana Burn burns, a Heal does not")
+m.see(foe(DARK, 18331, "Ethereal Darkcaster", 10, 34931)) m.see(foe(DARK, 18331, "Ethereal Darkcaster", 10, 34931))
+expect(m.rank(18331) == 1 and #said == 1 and said[1]:find("burns our mana", 1, true), "learned once, and said", table.concat(said, " | "))
+m.see(foe(DARK, 18331, "Ethereal Darkcaster", 10, 6064))
+expect(m.rank(18331) == 2, "seen mending as well: that counts", m.rank(18331))
+m.see(foe(DARK, 18331, "Ethereal Darkcaster", 10, 34931))
+expect(m.rank(18331) == 2, "and stays")
+start(KNOWN()) expect(include("menders").rank(4303) == 2 and include("menders").rank(1) == 0, "kept by an older version: it mends")
+start() expect(fight({ foe(WIZ, 4300, "Scarlet Wizard", 5, 9672), foe(DARK, 18331, "Ethereal Darkcaster", 20, 34931) }):find("2139@" .. DARK, 1, true), "a bolt nearer, a Mana Burn further off: the Burn is stopped", table.concat(cast, " "))
+start() expect(fight({ foe(DARK, 18331, "Ethereal Darkcaster", 5, 34931), foe(ABBOT, 4303, "Scarlet Abbot", 20, 6064) }):find("2139@" .. ABBOT, 1, true), "a Burn nearer, a Heal further off: the Heal", table.concat(cast, " "))
+
 start()
 local c = fight({ foe(WIZ, 4300, "Scarlet Wizard", 5, 9672), foe(ABBOT, 4303, "Scarlet Abbot", 20, 6064) })
 expect(c:find("2139@" .. ABBOT, 1, true), "a bolt nearer and a Heal further off: the Heal is stopped", c)
