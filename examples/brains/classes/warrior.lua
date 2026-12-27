@@ -122,12 +122,13 @@ local function from(c, stance, name, target, opts)
 end
 
 -- The nearest enemy in arm's reach with enough of a cast left to stop:
--- changing stance on the way takes about another half second.
+-- changing stance on the way takes about another half second. Not a cast
+-- that no interrupt stops (stoppable.lua).
 local function caster_at_hand(c)
   local enough = c.has("Berserker Stance") and 0.3 or 1.1
   for _, unit in ipairs(c.obs.units) do
     if unit.hostile and not unit.dead and unit.distance <= 4.5 and unit.casting_spell and
-       (unit.cast_remaining or 0) > enough then
+       (unit.cast_remaining or 0) > enough and include("stoppable").can(unit.casting_spell) then
       return unit
     end
   end
@@ -310,7 +311,12 @@ function M.fight(c)
   local casting = c.power >= 100 and caster_at_hand(c)
   -- A full rage bar is worth more than stopping a damage spell, not more than stopping a heal.
   if casting and (c.has("Berserker Stance") or c.power <= 250 or HEALER[casting.class]) and
-     from(c, "Berserker Stance", "Pummel", casting, NOW) then return true end
+     from(c, "Berserker Stance", "Pummel", casting, NOW) then
+    -- Whether it stopped the cast is learned from the strike, not from the stance change before it.
+    local id = c.known("Pummel")
+    if id and memory.pressed_spell == id and memory.pressed_at == o.tick then include("stoppable").pressed(o, casting, id) end
+    return true
+  end
 
   -- Getting to it.
   -- Both leaps want it in front of us; on a bent route it often is not yet.
