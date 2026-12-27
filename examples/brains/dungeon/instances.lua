@@ -333,15 +333,17 @@ M.instances.smcath = {
 -- enough for either altar on this server. The doors 124368 and 141869 on that
 -- way have no lock: opened by hand. The stone figures about him stand still
 -- until he calls them, one every ten seconds, more at 70% and 40%.
--- Left out: Ironaya, behind the Seal of Khaz'Mul (the Staff of Prehistoria,
--- made of Revelosh's Shaft of Tsol and the medallion in Baelog's Chest), and
--- Baelog with his two, who fight only the Horde. Nothing else lies behind them.
+-- Ironaya stands behind the Seal of Khaz'Mul (124372). The keystone before it
+-- wants the Staff of Prehistoria (7733; lock 359), made of Revelosh's Shaft of
+-- Tsol (7741) and the medallion in Baelog's Chest (7740), either used with both
+-- in the bags (pieces.lua). Baelog and his two stand by the chest: a fight for
+-- the Horde, the Alliance's own people. Places from their spawns, every leg
+-- asked of the map; what any of them does in a fight is for our recordings.
 -- From 36, as the Cathedral, which comes first (next.lua): what stands inside
 -- is 35 to 40, the bosses 39 and 40. Not walked by a party yet.
 M.instances.ulda = {
   levels = { 36, 45 },
   name = "Uldaman", map = 70,
-  without = { alliance = "Ironaya", horde = "Ironaya and Baelog's three" },   -- not a full clear yet (next.lua)
   outside = { map = 0, door = { x = -6060.0, y = -2954.8, z = 210.0 }, meet = { x = -6073.0, y = -2957.0, z = 210.0 }, unchecked = true },
   exit = { x = -228.2, y = 40.0, z = -45.9 },
   opened_by = { [124367] = 4857, [124369] = 2748 },
@@ -355,8 +357,15 @@ M.instances.ulda = {
   -- 19:35, all within ten yards but one just beyond; more than half of what
   -- the Warders dealt, and healer and casters stood in it. (aloof.lua)
   keep_off = { [10120] = 10 },
+  pieces = { { 7741, 7740, makes = 7733 } },
   stops = {
+    { boss = 6906, name = "Baelog", x = -353.0, y = 117.2, z = -44.4, side = "horde" },
+    { boss = 6907, name = "Eric the Swift", x = -358.3, y = 118.9, z = -44.4, side = "horde" },
+    { boss = 6908, name = "Olaf", x = -357.0, y = 132.1, z = -47.7, side = "horde" },
+    { name = "the medallion in Baelog's Chest", take = 7740, from = 123329, unless = 7733, x = -353.0, y = 117.0, z = -44.4 },
     { boss = 6910, name = "Revelosh", x = -225.6, y = 161.2, z = -44.5 },
+    { name = "the Keystone", click = 124371, with = 7733, opens = 124372, x = -234.7, y = 239.6, z = -49.9 },
+    { boss = 7228, name = "Ironaya", x = -235.7, y = 309.6, z = -47.6 },
     { boss = 7206, name = "Ancient Stone Keeper", x = -38.4, y = 221.3, z = -48.4 },
     { boss = 7291, name = "Galgann Firehammer", x = -10.4, y = 414.7, z = -46.9 },
     { boss = 4854, name = "Grimlok", x = 56.7, y = 455.3, z = -41.0 },

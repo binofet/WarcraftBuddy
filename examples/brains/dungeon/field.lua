@@ -256,7 +256,12 @@ end
 -- was sent back, five times in the last fifty seconds. He had 858 of 22,860
 -- left when all but one of us were dead.) With `yet` such a one counts as
 -- well, unless it is stunned, confused or fleeing: those we leave be. The raid does not ask for it.
-local HELPLESS = { 0x40000, 0x400000, 0x800000 }
+-- Not the one the leader is on: stunned, it names nobody, and it is his all the same.
+-- (Ourdan, the Mana-Tombs, 2026-12-26 23:35:17, from the recording: our Succubus
+-- seduced the Darkcaster he fought, for 0.3 seconds; it was off this list, and he
+-- set out for a Sorcerer 37 yards away.)
+local STUNNED = 0x40000
+local HELPLESS = { STUNNED, 0x400000, 0x800000 }
 local NOBODY = { ["0000000000000000"] = true, ["0"] = true, [""] = true }
 -- A creature turned on one of ours that cannot come to them, nor they to it:
 -- the server has us out of combat, nobody loses health and nor does it. That
@@ -321,6 +326,14 @@ local function never_came(obs, hit, ours)
     memory.never_came = n
   end
   n.tick = obs.tick
+  -- By our own steps: no farther since the last look than we run in that time and one
+  -- tick more. (Guxdan's hearthstone out of Orgrimmar, 2026-12-26 22:42:46: the Grunt
+  -- that had killed him stood "out of our view".)
+  local at, walked = n.at, true
+  if type(at) == "table" and obs.x and obs.y and type(obs.run_speed) == "number" then
+    walked = M.gap(obs, at) <= obs.run_speed * (obs.time - at.time + 0.25)
+  end
+  n.at = obs.x and obs.y and { x = obs.x, y = obs.y, time = obs.time } or nil
   if hit then
     n.out = {}
     for _, e in pairs(n.on) do if type(e) == "table" then e.real = true end end
@@ -339,7 +352,7 @@ local function never_came(obs, hit, ours)
   for guid, e in pairs(n.on) do
     if not seen[guid] then
       n.on[guid] = nil
-      if type(e) == "table" and not e.real and type(e.x) == "number" and type(e.off) == "number" and #obs.units < FULL and obs.x and M.gap(obs, e) > e.off then
+      if type(e) == "table" and not e.real and type(e.x) == "number" and type(e.off) == "number" and #obs.units < FULL and walked and obs.x and M.gap(obs, e) > e.off then
         n.out[guid] = e
         wb.log(string.format("DG %.1f not attacking us: %s stood at %.0f %.0f with none of ours struck, and is out of our view: we go on", obs.time or 0, tostring(e.name), e.x, e.y))
       end
@@ -403,7 +416,9 @@ function M.engaged(obs, ours, yet)
           end
           if yet and not busy then
             busy = true
-            for _, bit in ipairs(HELPLESS) do if flag(unit.unit_flags, bit) then busy = false end end
+            for _, bit in ipairs(HELPLESS) do
+              if flag(unit.unit_flags, bit) and not (bit == STUNNED and unit.guid == memory.target) then busy = false end
+            end
           end
           if busy then list[#list + 1] = unit end
         end
@@ -425,8 +440,11 @@ end
 -- worg on the hunter thirty yards off, "foes: none", the hunter dead ten
 -- seconds later, and nobody had turned.) With a full list, whoever fights one
 -- of us or our beasts is put in from wb.foes. Not the others: an idle one put
--- in would be pulled.
-function M.crowded(obs, say)
+-- in would be pulled. And a boss of the run (`boss(unit)`) that lies dead: the
+-- dead come behind the living there. (Archaedas, dga, 2026-12-26 22:14:57, among
+-- some forty stone figures: he fell, no one of ours was shown his body, and the
+-- tank sought him for 85 seconds.) Whether it may be opened wb.foes does not say.
+function M.crowded(obs, say, boss)
   local foes = rawget(wb, "foes")
   if not foes or type(obs.units) ~= "table" then return end
   local kinds = memory.crowd_names
@@ -441,6 +459,17 @@ function M.crowded(obs, say)
   local ok, list = pcall(foes, 60)
   if not ok or type(list) ~= "table" then return end
   for _, f in ipairs(list) do
+    if f.dead and not seen[f.guid] and not f.is_player and boss and boss(f) then
+      local b = math.atan2(f.y - obs.y, f.x - obs.x) - (obs.orientation or 0)
+      obs.units[#obs.units + 1] = {
+        guid = f.guid, target = f.target, entry = f.entry, name = kinds[f.entry], level = f.level,
+        health = 0, max_health = f.max_health, power = 0, max_power = 0, power_type = 0,
+        unit_flags = 0, npc_flags = 0, dynamic_flags = 0, faction = 0, hostile = f.hostile, cast_remaining = 0,
+        x = f.x, y = f.y, z = f.z, distance = f.distance, bearing = math.atan2(math.sin(b), math.cos(b)),
+        facing = 0, reach = 1.5, is_player = false, moving = false, targeting_me = false,
+        in_party = false, dead = true, lootable = false, auras = {},
+      }
+    end
     local t = was[f.guid]
     local lately = type(t) == "number" and obs.time >= t and obs.time - t < 15
     if not seen[f.guid] and not ours[f.guid] and not f.dead and not f.is_player and f.in_combat and

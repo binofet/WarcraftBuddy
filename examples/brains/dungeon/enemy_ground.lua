@@ -272,6 +272,10 @@ local function dress(obs, g, hands)
   if obs.moving and not hands then wb.stop() end
   g.asked_at = obs.tick
   wb.equip(todo.g, todo.s)
+  -- In hand against a player, and off again once he is gone. (Guxdan and Delzin in
+  -- Orgrimmar, 2026-12-26 21:55:19: a player struck them once; sword, shield and
+  -- staff stayed on from there, a tenth lost in each of ten deaths, till they broke.)
+  g.bared = nil
   return true
 end
 
@@ -359,6 +363,10 @@ local function walk(obs, g, to)
   if obs.moving then go.ends = nil return "going" end
   -- One order a second while we stand: each plans the way anew, and a long one takes the planner 200 ms and more.
   if type(go.at) == "number" and obs.tick >= go.at and obs.tick - go.at < 4 then return "going" end
+  -- The last order, a second old, did not move us at all: this is as near as the ground
+  -- lets us. (To Ragefire, 2026-12-26 22:33: a place taken at the body's height, Guxdan
+  -- 5 yards under it, Delzin on a roof 15 above it, ordered there again every second.)
+  if obs.ghost and type(go.at) == "number" and obs.tick >= go.at and type(go.from) == "table" and gap3(obs, go.from) == 0 then return "none", "no step nearer" end
   local way, no = wb.path(to.x, to.y, to.z)
   if type(way) ~= "table" then
     if no and string.find(no, "planning", 1, true) then return "going" end
@@ -369,9 +377,11 @@ local function walk(obs, g, to)
   local last = pts[#pts]
   -- Short of the place, and we stand at that end already.
   if way.partial and #pts > 1 and gap3(obs, { x = last[1], y = last[2], z = last[3] }) <= STEP then return "none", "the way ends here, short of it" end
-  go.at = obs.tick
+  go.at, go.from = obs.tick, nil
   if not obs.ghost then g.points = pts end   -- the way of the living, for where to stand up
-  if not wb.move_to(to.x, to.y, to.z) and way.partial then wb.move_to(last[1], last[2], last[3]) end
+  local sent = wb.move_to(to.x, to.y, to.z)
+  if not sent and way.partial then sent = wb.move_to(last[1], last[2], last[3]) end
+  if sent == true then go.from = { x = obs.x, y = obs.y, z = obs.z } end
   return "going"
 end
 
@@ -432,6 +442,10 @@ local function dead(obs, g)
   end
   local got, why = walk(obs, g, g.rise or body)
   if got == "none" and g.rise and gap3(obs, body) <= REACH then got = "there" end   -- no way to the chosen place: from here, then
+  if got == "none" and g.rise and (g.rise.x ~= body.x or g.rise.y ~= body.y) then   -- nor within reach from here: to the body itself
+    g.rise = { x = body.x, y = body.y, z = body.z }
+    return
+  end
   if got == "none" then
     close(obs, g, "no way back to the body: " .. why, false)
     over(obs, g)

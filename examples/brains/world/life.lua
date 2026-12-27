@@ -1864,6 +1864,13 @@ local function bound_for(obs, hub)
   return type(b) == "table" and b.name == hub.name and b.map == obs.map and type(b.at) == "number" and
          obs.tick >= b.at and obs.tick - b.at < HELD_FOR
 end
+-- The town a leave on now took us from, with another to go to: Tartok, sent from Tarren Mill to Brill, flew back to it as the
+-- only town it knew, and was sent off again, ten times in two hours (Tirion, 27 Dec). With nowhere else to go it is still ours.
+local function town_left(obs, hub)
+  local L = memory.life and memory.life.leave
+  return type(L) == "table" and L.from == hub.name and L.to ~= false and L.map == obs.map and type(L.till) == "number" and
+         obs.tick < L.till and obs.tick >= L.till - 14400
+end
 local function next_hub(obs, side, new, calm)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
@@ -1872,7 +1879,7 @@ local function next_hub(obs, side, new, calm)
       local tired = memory.life.hubs and memory.life.hubs[hub.name]
       local seen = new and (memory.life.surveyed or {})[hub.name]
       -- A far place only within 8,000 yd or by a flight (too_far).
-      if not (tired and obs.tick < tired) and not too_hot(obs, hub) and not shut_beyond(obs, hub) and not (seen and obs.level < seen + 3) and not (new and d > NEW_TOWN + (bound_for(obs, hub) and PAST_IT or 0)) and not too_far(obs, hub, d) then
+      if not (tired and obs.tick < tired) and (calm or not town_left(obs, hub)) and not too_hot(obs, hub) and not shut_beyond(obs, hub) and not (seen and obs.level < seen + 3) and not (new and d > NEW_TOWN + (bound_for(obs, hub) and PAST_IT or 0)) and not too_far(obs, hub, d) then
         local cost = d + (calm and sighted(obs, hub) and 1000000 or 0) - (new and bound_for(obs, hub) and PAST_IT or 0)
         if not best or cost < least then best, least = hub, cost end
       end
@@ -1892,25 +1899,30 @@ end
 -- the other, a new way each half second (aw, 25 Dec).
 -- (Not when we are carried off, by a stone or a flight: from there as before.)
 local HUNT_FOR, HUNT_WITHIN = 7200, 3000
-local function rounds(obs, side, hub)
-  local L = memory.life
-  local seen = (L.surveyed or {})[hub.name]
-  if not (seen and obs.level < seen + 3) then return false end
-  -- Nor when a flight taken to the hunting ground sets us down beyond the line: Menethil's hunters go 2,414 yd to
-  -- Arathi and land at Refuge Pointe, 3,085 off. 264 times in an afternoon (26 Dec) one took off again at once.
-  local h = L.hunting
-  local g = type(memory.quest) == "table" and memory.quest.graze
-  if type(h) == "table" and h.map == obs.map and obs.tick >= h.at and obs.tick - h.at < HUNT_FOR and
-     ((h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < HUNT_WITHIN ^ 2 or
-      type(g) == "table" and g.map == obs.map and type(g.x) == "number" and type(g.y) == "number" and (h.x - g.x) ^ 2 + (h.y - g.y) ^ 2 < HUNT_WITHIN ^ 2) then return true end
+-- By a town of our level: the hunt begins here, for half an hour from the last time we were.
+local function base(obs, side)
   for _, h in ipairs(side.hubs or {}) do
     if h.map == obs.map and obs.level >= h.from and obs.level <= h.to and
        (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 1500 ^ 2 then
-      L.hunting = { map = obs.map, x = obs.x, y = obs.y, at = obs.tick }
+      memory.life.hunting = { map = obs.map, x = obs.x, y = obs.y, at = obs.tick }
       return true
     end
   end
   return false
+end
+local function rounds(obs, side, hub)
+  local L = memory.life
+  local seen = (L.surveyed or {})[hub.name]
+  if not (seen and obs.level < seen + 3) then return false end
+  if base(obs, side) then return true end
+  -- With a ground or a search on this map chosen: however far. 3,000 yards were a line too: Ardhil's grounds in Arathi
+  -- lie 3,900 from Menethil; each landing at Refuge Pointe was answered by the flight back, 28 flights in the hour to
+  -- 23:25 and nothing hunted (26 Dec). Without one we were carried off, by a stone or a flight: within the line only.
+  local h = L.hunting
+  local q = type(memory.quest) == "table" and memory.quest or {}
+  local function bound(g) return type(g) == "table" and g.map == obs.map and type(g.x) == "number" and type(g.y) == "number" end
+  return type(h) == "table" and h.map == obs.map and obs.tick >= h.at and obs.tick - h.at < HUNT_FOR and
+         ((h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < HUNT_WITHIN ^ 2 or bound(q.graze) or bound(q.look))
 end
 M.next_hub = next_hub       -- for ride_away, above it
 M.rounds = rounds       -- for dev/brain-checks/ride_not_to_held.lua
@@ -1967,6 +1979,7 @@ local function settle(obs, side)
     return false
   end
   if obs.in_combat then return false end
+  if include("over_sea").away() then return false end      -- over the sea for a hand-in: the stone is the way back
   local m, hx, hy = wb.home()
   if not m then return false end
   -- Home already a town of our level on this map: keep it (Dunmir made Ratchet
@@ -2639,6 +2652,8 @@ local function live(obs, side)
   local game = quest.game(obs)
   if game and game.distance < (quest.searching(obs) and 25 or 30) and game.level >= obs.level - 2 and engage(obs, game) then return "fight" end
   if include("class_trip").step(obs, walk) then return "quest" end
+  -- (Asked here too: a search begun in town never comes as far as rounds. Wynbel flew Menethil-Thelsamar 24 times so.)
+  if obs.tick % 20 == 0 then base(obs, side) end
   if quest.step(obs, walk) then return "quest" end
   if M.seek_quests(obs, side) then return "travel" end
   local hub = next_hub(obs, side)
@@ -2902,7 +2917,7 @@ function M.decide(obs, side)
   if company.look(obs) then return end           -- a dungeon run began: nothing of ours any more (chance.lua)
   band.step(obs)
   witness(obs)
-  local doing = live(obs, side)
+  local doing = quest.surface(obs) and "quest" or live(obs, side)      -- (up for air: before a fight, too)
   local n = memory.stats
   n.ticks = n.ticks + 1
   if wb.xp then                                  -- Experience gained so far, over the levels.

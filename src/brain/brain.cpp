@@ -429,9 +429,17 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
         if (rank(e) == wanted && kept.size() < slots && (wanted != 3 || taken < kGroundSlots) &&
             std::find(kept.begin(), kept.end(), e) == kept.end())
           kept.push_back(e), ++taken;
-      if (wanted == 3)
+      if (wanted == 3) {
+        // Out of a fight what there is to take comes before the enemies left
+        // over: Archaedas lay dead among some forty stone figures, and nobody
+        // was shown his body. In a fight the living come first, as before.
+        if (!o.in_combat)
+          for (const Entity* e : near)
+            if (rank(e) == 4 && kept.size() < slots && std::find(kept.begin(), kept.end(), e) == kept.end())
+              kept.push_back(e);
         for (const Entity* e : later)
           if (kept.size() < slots) kept.push_back(e);
+      }
     }
     std::sort(kept.begin(), kept.end(), [&](const Entity* a, const Entity* b) {
       return distance(at, a->position_at(now_ms)) < distance(at, b->position_at(now_ms));

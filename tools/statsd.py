@@ -125,7 +125,7 @@ def dungeon_group(grp):
 def load_instances(paths):
     """The dungeons as the parties know them: per key the name, the levels, and the bosses a full clear needs.
     Read from examples/brains/dungeon/instances.lua: a stop with `boss = ` is a boss; one marked `rare = true` stands
-    only on some days and is not needed. `without`, by side, is whom the row leaves out that a full clear has.
+    only on some days and is not needed; one with `side = ` fights that side alone, and only that side needs it. `without`, by side, is whom the row leaves out that a full clear has.
     Of several copies of the file the first that has a key gives its row."""
     out = {}
     for path in paths:
@@ -143,9 +143,17 @@ def load_instances(paths):
             out[key] = {'name': nm.group(1), 'levels': [int(lv.group(1)), int(lv.group(2))] if lv else None,
                         'bosses': [n for n, rest in stops if not re.search(r'\brare = true', rest)],
                         'rare': [n for n, rest in stops if re.search(r'\brare = true', rest)]}
+            one = {n: m.group(1) for n, rest in stops if (m := re.search(r'\bside = "(alliance|horde)"', rest))}
+            if one: out[key]['one_side'] = one
             but = re.search(r'^\s*without = \{([^}]*)\}', block, re.M)
             if but: out[key]['without'] = dict(re.findall(r'(alliance|horde) = "([^"]+)"', but.group(1)))
     return out
+
+
+def needed(row, side):
+    """The bosses a full clear by that side needs: not those who are the other side's fight alone."""
+    one = (row or {}).get('one_side') or {}
+    return [n for n in (row or {}).get('bosses') or [] if one.get(n, side) == side]
 
 
 def felled(r, hand):
@@ -182,7 +190,7 @@ def side_of(grp):
 def finished(r, row, hand):
     """An ended run in the live feed: ('clear' or 'ended', the text). It says "6 of 7 bosses" when a boss the dungeon's
     row needs did not fall, and names whom the row itself leaves out; only a run that missed nobody is a clear."""
-    killed = felled(r, hand); need = (row or {}).get('bosses') or []; but = ((row or {}).get('without') or {}).get(side_of(r['grp']))
+    killed = felled(r, hand); need = needed(row, side_of(r['grp'])); but = ((row or {}).get('without') or {}).get(side_of(r['grp']))
     n = len(killed & set(need)); whole = bool(need) and n == len(need) and not but
     count = ('all %d bosses' % n if n > 1 else 'its one boss') if whole else '%d of %d bosses' % (n, len(need)) if n < len(need) else '%d boss%s' % (len(killed), '' if len(killed) == 1 else 'es')
     return 'clear' if whole else 'ended', 'finished %s: %s%s, %d deaths' % (r['instance'], count, ', without ' + but if but else '', (r.get('stats') or {}).get('deaths') or 0)
@@ -210,9 +218,12 @@ def mastery(runs, inst, hand):
         new = r['grp'].split('-')[0] == 'born'
         if not r.get('instance') or not (dungeon_group(r['grp']) or new or r['grp'] == 'raid' and str(r.get('size')) == '5') or not (r['fights'] or r.get('end')): continue
         d = row(r['instance']); d['runs'] += 1; d['status'] = 'in progress' if d['status'] == 'not tried' else d['status']
-        need = (by_name.get(r['instance']) or {}).get('bosses') or []
+        need = needed(by_name.get(r['instance']), side_of(r['grp']))
         killed = felled(r, hand)
-        d['most'] = max(d['most'], len(killed & set(need)) if need else len(killed))
+        n = len(killed & set(need)) if need else len(killed)
+        # the run that came nearest to its own side's full clear, with that side's number
+        if not need: d['most'] = max(d['most'], n)
+        elif n * (d['needed'] or 1) > d['most'] * len(need): d['most'], d['needed'] = n, len(need)
         st = r.get('stats') or {}
         if not (r.get('end') and need and 'deaths' in st and not st.get('deaths') and not st.get('wipes')): continue
         side = side_of(r['grp'])

@@ -61,8 +61,11 @@ memory.on_map, memory.arrived = 0, 0
 on_input("meet off")
 for t = 1, 8 do tick(100 + t) end
 local w = WANTED[1]
-expect(#WANTED == 1 and w.mana == nil and w.heal == 10 and w.keep == 3000 and w.share == 0.25 and w.meet == nil,
-       "the healer out of a fight: one order, 10 healing, no mana (stock.lua buys that), 3000 kept, a quarter", #WANTED .. " " .. tostring(w and w.mana))
+local m = WANTED[2]
+expect(#WANTED == 2 and w.mana == nil and w.heal == 10 and w.keep == 3000 and w.share == 0.25 and w.meet == nil,
+       "the healer out of a fight: 10 healing, 3000 kept, a quarter", #WANTED .. " " .. tostring(w and w.mana))
+expect(m and m.mana == 9 and m.heal == nil and m.fit == 2 and m.full and m.keep == 3000 and m.share == 0.25 and m.meet == nil,
+       "and nine mana potions of the two best ranks, for the next town", tostring(m and m.mana))
 expect(HANDED > 0, "a sale by hand of ours is looked at every tick", HANDED)
 -- 2. In a fight: no order.
 base("Degmir", stub(false))

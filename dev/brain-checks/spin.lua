@@ -159,6 +159,12 @@ do
   for _, bit in ipairs({ 0x40000, 0x400000, 0x800000 }) do
     expect(yet(22, nil, 0x80000 + bit) == 0, string.format("asked for, but stunned, confused or fleeing (0x%x): let be", bit), "")
   end
+  memory.target = FOE
+  expect(yet(22, nil, 0x80000 + 0x40000) == 1, "stunned, and the one we are on: stays ours", "")
+  expect(yet(22, nil, 0x80000 + 0x800000) == 0 and yet(22, nil, 0x80000 + 0x400000) == 0, "fleeing or confused, the one we are on: let be", "")
+  memory.target = "another"
+  expect(yet(22, nil, 0x80000 + 0x40000) == 0, "stunned, and we are on another: let be", "")
+  memory.target = nil
   expect(yet(22, nil, 0) == 0, "asked for, out of combat: over", "")
   expect(seen(23, nil, 0x80000, false, 9435) == 1, "looking at nobody, casting: fighting us yet", "")
   expect(seen(40, nil, 0) == 0, "out of combat and looking at nobody: over", "")

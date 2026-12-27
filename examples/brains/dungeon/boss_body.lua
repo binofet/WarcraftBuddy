@@ -11,6 +11,15 @@ function M.look(obs, here)
   memory.boss_body = kept
   local seen = {}
   for _, u in ipairs(obs.units or {}) do
+    -- Alive: another copy's boss under the same guid, and what we know of the last
+    -- one's body is not his. (Our later runs of one dungeon wrote no line of a
+    -- boss's body at all: Guxdan's second Ragefire run would have been silent.)
+    if u.guid and not u.dead and kept[u.guid] ~= nil then
+      kept[u.guid] = nil
+      for _, list in ipairs({ "loot_opened", "loot_no" }) do
+        if type(memory[list]) == "table" then memory[list][u.guid] = nil end
+      end
+    end
     if u.dead and not u.is_player and u.guid then
       for _, stop in ipairs(here.stops or {}) do
         if stop.boss == u.entry then

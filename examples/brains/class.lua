@@ -186,9 +186,13 @@ end
 -- again, up to ten. Enemies only: a teammate behind a corner is still ours
 -- to heal, and we keep closing in on them (a healer that gave up on her tank
 -- let him die).
-local function went_blind(on)
+-- `from`: where the refused spell was pressed. The refusal is read when we are
+-- next asked for a spell, and that can be a walk later: noted for the place
+-- we had come to, it kept every heal from a tank four yards off (Ragmir,
+-- Razorfen Downs, 26 Dec 23:13:26; the tank died).
+local function went_blind(on, from)
   local n = memory.blind and memory.blind.guid == on and memory.blind.n or 0
-  memory.blind = { guid = on, tick = obs.tick, n = n + 1, x = obs.x, y = obs.y }
+  memory.blind = { guid = on, tick = obs.tick, n = n + 1, x = (from or obs).x, y = (from or obs).y }
   local enemy = false
   for _, unit in ipairs(obs.units) do
     if unit.guid == on then enemy = unit.hostile ~= false end
@@ -316,6 +320,11 @@ local function settle()
         memory.roof.x, memory.roof.y, memory.roof.at = obs.x, obs.y, obs.tick
         memory.roof.spells[last.spell] = true
       end
+      -- No line of sight, and three yards from where it was pressed (as in
+      -- c.cast): another place, the spell may go again.
+      local from = memory.pressed_from
+      if type(from) ~= "table" or from.tick ~= memory.pressed_at then from = nil end
+      if last.reason == 47 and from and (obs.x - from.x) ^ 2 + (obs.y - from.y) ^ 2 >= 9 then wait = 0 end
       memory.shy[last.spell] = { at = obs.tick, wait = wait }
       local on = memory.pressed_on   -- whom that press was at; this tick's target may be nobody
       if last.reason == 134 and on then wb.face_unit(on) end
@@ -339,7 +348,7 @@ local function settle()
       end
       if last.reason == 47 and on then
         local u = memory.sight_lost
-        if u and u.guid == on then u.x, u.y = obs.x, obs.y else went_blind(on) end
+        if u and u.guid == on then u.x, u.y = (from or obs).x, (from or obs).y else went_blind(on, from) end
       end
       -- A refusal costs no global cooldown, but the one from the press before
       -- it still runs: back to that, not to none (wsg, 22 Dec: a priest
@@ -497,7 +506,7 @@ end
 -- anywhere we could reach. Policies choosing a target should pass it over.
 -- Control that any damage ends.
 local BRITTLE = { "Sap", "Freezing Trap Effect", "Freezing Arrow Effect", "Polymorph", "Wyvern Sting", "Repentance",
-                  "Hibernate", "Shackle Undead", "Blind", "Gouge" }
+                  "Hibernate", "Shackle Undead", "Blind", "Gouge", "Seduction" }
 local function brittle(guid)
   for _, name in ipairs(BRITTLE) do
     if c.aura(guid, name) then return true end
@@ -990,6 +999,7 @@ function c.cast(name, target, opts)
   end
   memory.pressed_spell, memory.pressed_at = s.id, obs.tick
   memory.pressed_on = unit and unit.guid or nil
+  memory.pressed_from = { tick = obs.tick, x = obs.x, y = obs.y }
   if kept then
     memory.fell = memory.fell or {}
     memory.fell[unit.guid] = memory.fell[unit.guid] or {}
@@ -1040,7 +1050,7 @@ function c.dot(name, unit)
 end
 
 -- Stops an enemy's cast with the first of the named spells that can. Each
--- within its own reach: a cast that mends first; with one in the fight there
+-- within its own reach: a cast that mends first, then one that burns our mana; with one in the fight there
 -- that mends its fellows, no other creature's (menders.lua: the button is
 -- kept for its mends, not spent on its bolts); else the nearest.
 -- A boss we keep aloof from is reached a little further off, as in c.cast.
@@ -1051,9 +1061,11 @@ function c.interrupt(...)
     if c.ready(name) then
       local reach = math.max(c.range(name) or 0, 5)
       local mending, player, nearest
+      local most = 0
       for _, unit in ipairs(obs.units) do
         if unit.hostile and not unit.dead and unit.casting_spell and (unit.cast_remaining or 0) > 0.3 and unit.distance <= reach + (reach > 6 and girth_of(unit) or 0) then
-          if menders.casting(unit) and (not mending or unit.distance < mending.distance) then mending = unit end
+          local what = menders.casting(unit)
+          if what and (what > most or what == most and unit.distance < mending.distance) then mending, most = unit, what end
           if unit.is_player and (not player or unit.distance < player.distance) then player = unit end
           if not nearest or unit.distance < nearest.distance then nearest = unit end
         end
@@ -2492,10 +2504,82 @@ function pet_heel()
   end
 end
 
+-- A Succubus casts Seduction by herself only at whom she is fighting, and so
+-- are we: our next blow ends it. (Eight recordings of one warlock, dg5h-*: 226
+-- finished casts, and after 192 she was at something else within two
+-- seconds; each is 1.5 s of casting in place of her blows. At 23:35 one also took the
+-- target from the tank, who died.) Told not to, once for each demon; looked at
+-- again until the client shows it off.
+local function no_charm(pet)
+  if obs.class ~= 9 or memory.uncharmed == pet or not rawget(wb, "pet_spells") or not rawget(wb, "pet_autocast") then return end
+  local spells = wb.pet_spells() or {}
+  for _, s in ipairs(spells) do
+    if s.name == "Seduction" and s.autocast then
+      if memory.charm_told ~= pet then
+        memory.charm_told = pet
+        wb.pet_autocast(s.id, false)
+        wb.log("pet: Seduction no longer cast by itself")
+      end
+      return
+    end
+  end
+  if #spells > 0 then memory.uncharmed = pet end
+end
+
+-- Our Succubus out and alive, and the id of her Seduction; nil without, and
+-- nil while she has not the mana for it, unless she holds one now. Its price is
+-- a share of her base mana, which the client is not told: taken of her whole
+-- mana, as in menders.lua, so a little early. (lab3, 27 Dec: 24% by the spell
+-- data; three that landed took 474 to 559 of 2,738. With less than that she was
+-- told 28 times, and none came.)
+function M.charmer(o)
+  if o.class ~= 9 or not rawget(wb, "pet_spells") or not rawget(wb, "pet_cast") then return nil end
+  local pet = wb.pet and wb.pet()
+  if not pet then return nil end
+  local id, her
+  for _, s in ipairs(wb.pet_spells() or {}) do if s.name == "Seduction" then id = s.id end end
+  for _, u in ipairs(id and o.units or {}) do if u.guid == pet then her = u end end
+  if not id or her and (her.dead or (her.health or 1) <= 0) then return nil end
+  local f = her and (her.max_power or 0) > 0 and her.power_type == 0 and wb.spell(id)
+  if f and (her.power or 0) < (f.cost or 0) + (f.cost_percent or 0) * her.max_power / 100 and (her.casting_spell or 0) ~= id then
+    local h, holds = memory.pet_holds, false
+    for _, a in ipairs(type(h) == "table" and h.pet == pet and wb.auras(h.guid) or {}) do if a.spell == id then holds = true end end
+    if not holds then return nil end
+  end
+  return id, pet
+end
+
+-- For a policy, asked every tick while it wants this one held by our Succubus:
+-- she is told to cast Seduction on it, and again whenever it is off, and is
+-- sent at nobody else meanwhile (pet_fight). She walks into reach by herself
+-- and takes it as her own target (the server, HandlePetActionHelper), so the
+-- first call without this order sends her back to ours. True: told this tick.
+function M.pet_hold(o, guid)
+  local id, pet = M.charmer(o)
+  local unit
+  for _, u in ipairs(id and o.units or {}) do if u.guid == guid and not u.dead then unit = u end end
+  if not unit then memory.pet_holds = nil return false end
+  local h = memory.pet_holds
+  if type(h) ~= "table" or h.guid ~= guid or h.pet ~= pet then h = { guid = guid, pet = pet } memory.pet_holds = h end
+  h.tick = o.tick
+  memory.pet_on = nil
+  for _, a in ipairs(wb.auras(guid) or {}) do if a.spell == id then return false end end
+  for _, u in ipairs(o.units) do if u.guid == pet and (u.casting_spell or 0) == id then return false end end
+  -- Told already: what the cast takes and a global cooldown go by first.
+  local f = wb.spell(id)
+  if type(h.told) == "number" and o.tick >= h.told and o.tick - h.told < ((f and f.cast_time or 0) + GLOBAL) * 4 then return false end
+  h.told = o.tick
+  wb.pet_cast(id, guid)
+  return true
+end
+
 -- In a fight: the pet goes where its master's target is.
 function pet_fight(e)
   local pet = wb.pet and wb.pet()
   if not pet then return end
+  no_charm(pet)
+  local h = memory.pet_holds
+  if type(h) == "table" and h.tick == obs.tick and h.pet == pet then return end   -- she holds one (M.pet_hold)
   -- Not at what is far above us and leaves us alone, outside an instance.
   if far_above(e) and outside() and not fights_us(e, pet) then
     if memory.pet_on then wb.pet_follow() memory.pet_on = nil end

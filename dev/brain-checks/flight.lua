@@ -462,6 +462,30 @@ expect(#flights == 0 and stuck > 0, "the fare over a third of the purse: not flo
 memory.travel.no_foot = { 3, { x = "a" }, { map = 0, x = 3000, y = 1900 } }
 expect(pcall(travel.to, o(t), { map = 0, x = 3000, y = 1900, z = 0 }, 5), "memory of another shape: no fault")
 
+-- Asked for a far goal, and the next tick bound for one near by: no flight (Ardhil, 26 Dec 23:12).
+local FAR, BY = { map = 0, x = 3100, y = 0, z = 0 }, { map = 0, x = 150, y = 0, z = 0 }
+local function turned(at_board, back)
+  setup({ [4] = true })
+  t = 1000
+  me.x, me.y = 90, 0
+  run({ map = 0, x = 130, y = 0, z = 0 }, 60)           -- learns what we know
+  local before, mounted = #asks, at_board
+  wb.mounted, wb.dismount = function() return mounted end, function() mounted = false end
+  local function step(goal) travel.to(o(t), goal, 5) world_tick() t = t + 1 end
+  for _ = 1, 100 do if #asks > before then break end step(FAR) end
+  local asked = #asks > before
+  if at_board then step(FAR) end
+  for _ = 1, 30 do step(BY) end
+  local near = #flights
+  if back then for _ = 1, 200 do if #flights > 0 then break end step(FAR) end end
+  return asked, near
+end
+local asked, near = turned(false, true)
+expect(asked and near == 0, "asked for a far goal, then bound for one near by: not flown", near)
+expect(#flights == 1 and flights[1] == 4, "the far goal again: flown", #flights)
+asked, near = turned(true, false)
+expect(asked and near == 0, "nor when he had answered and we were still in the saddle", near)
+
 -- In a fight nothing of this: the walk as before.
 setup({ [4] = true })
 t = 1000

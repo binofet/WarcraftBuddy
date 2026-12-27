@@ -62,13 +62,21 @@ end
 -- every look and 59.8 yards off at each; the five waited for it half an hour,
 -- and a second five for another one from 20:20.)
 local COOLDOWN = 1.5
-function M.await(obs, foes, say)
+-- `came`: they came at us, no pull of ours. Then whoever of them still runs to us
+-- is let come, others by it or not: we keep where the healer sees us. (Ragdan,
+-- Razorfen Downs, 2026-12-26 23:13:16, recording dgh-rfd-pk1: the second gong,
+-- four Tomb Reavers running at us; the tank went 25 yards to meet the farther
+-- two, out of the healer's sight, from 1,909 health to 832 in seven seconds
+-- without a heal; dead eleven seconds after the first blow, then all five.)
+function M.await(obs, foes, say, came)
   local a = memory.awaited
   if type(a) ~= "table" or type(a.at) ~= "table" or a.fight ~= memory.fighting then a = { at = {}, fight = memory.fighting } memory.awaited = a end
   local ours = field.ours(obs)
   local others = not_in_it(obs, foes)
-  if #foes == 0 or #others == 0 or field.to_spare(obs, others, obs) <= 0 then return nil end
-  local wakes
+  local by = #others > 0 and field.to_spare(obs, others, obs) > 0
+  if #foes == 0 or not by and not came then return nil end
+  local wakes, nearing
+  if came then nearing = foes[1] end
   for _, u in ipairs(foes) do
     if not placed(u) or (u.distance or 0) <= BESIDE or not (u.target and ours[u.target]) then return nil end
     for _, m in ipairs(obs.party or {}) do
@@ -78,10 +86,20 @@ function M.await(obs, foes, say)
     if type(a.was) ~= "table" then a.was = {} end
     local was = a.was[u.guid]
     local moved = type(was) ~= "table" or was[1] ~= u.x or was[2] ~= u.y
-    a.was[u.guid] = { u.x, u.y }
+    a.was[u.guid] = { u.x, u.y, u.distance }
+    if type(a.near) ~= "table" then a.near = {} end
+    if type(was) ~= "table" or type(was[3]) ~= "number" or type(a.near[u.guid]) ~= "number" or a.near[u.guid] > obs.time or u.distance < was[3] then a.near[u.guid] = obs.time end
+    if obs.time - a.near[u.guid] > COOLDOWN then nearing = nil end
     if u.moving and moved or type(since) ~= "number" or since > obs.time then since = obs.time a.at[u.guid] = since end
     if obs.time - since > COOLDOWN then return nil end
-    if field.to_spare(obs, others, u) <= 0 then wakes = wakes or u end
+    if by and field.to_spare(obs, others, u) <= 0 then wakes = wakes or u end
+  end
+  if not wakes and nearing then
+    if a.said ~= "came" then
+      a.said = "came"
+      say(obs, string.format("%d come to us, the first %.0f yards off: let come to where we stand", #foes, nearing.distance or 0))
+    end
+    return nearing
   end
   if wakes and a.said ~= wakes.guid then
     a.said = wakes.guid

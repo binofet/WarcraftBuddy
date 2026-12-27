@@ -21,7 +21,7 @@ local function look(t, o)
   for i = 1, o.full and 24 or 0 do units[i] = { guid = "c" .. i, entry = 1, dead = true, distance = 5, x = 5, y = 0, z = 0, unit_flags = 0 } end
   if not o.gone then units[1] = { guid = FOE, entry = 4417, name = "Defias Taskmaster", hostile = true, dead = false, health = o.its or 1251, max_health = 1251, level = 18, unit_flags = 0x80000,
                                  target = "me", distance = 59, x = o.x or 59, y = 0, z = 0, moving = true } end
-  local obs = { tick = t, time = t / 4, guid = "me", class = 1, map = 36, health = 844, power = 0, in_combat = true, party = {}, units = units, x = (o.gone and not o.stay) and -10 or 0, y = 0, z = 0 }
+  local obs = { tick = t, time = t / 4, guid = "me", class = 1, map = 36, health = 844, power = 0, in_combat = true, party = {}, units = units, run_speed = 7, x = o.far or (o.gone and not o.stay) and -1 or 0, y = 0, z = 0 }
   return #field.engaged(obs, field.ours(obs), true)
 end
 anew()
@@ -42,6 +42,8 @@ anew() look(1) look(2, { x = 50 }) look(3, { gone = true })
 expect(look(4, { x = 50 }) == 1, "one that came nearer: a fight when seen again")
 anew() look(1) look(2, { gone = true, stay = true })
 expect(look(3) == 1, "gone from view though we did not go away: a fight when seen again")
+anew() look(1) look(2, { gone = true, far = -900 })
+expect(not has("not attacking us") and look(3) == 1, "taken away by the hearthstone: no proof of anything", all())
 anew() look(1) look(2, { gone = true, full = true })
 expect(look(3) == 1, "only crowded out of the list: a fight when seen again")
 memory = { never_came = "x" } expect(pcall(look, 1), "kept thing of another shape: no error")
@@ -81,7 +83,7 @@ local function run(ticks)
     local gap = math.sqrt((at.x - me.x) ^ 2 + (at.y - me.y) ^ 2)
     least = math.min(least, gap)
     local o = { tick = t, time = t / 4, guid = "0000000000000156", map = here.map, x = me.x, y = me.y, z = 50, facing = 0, health = 7000, max_health = 7000, power = 300, max_power = 1000, power_type = 1,
-                base_mana = 300, level = 65, class = 1, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {},
+                run_speed = 7, base_mana = 300, level = 65, class = 1, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {},
                 in_combat = true, moving = to ~= nil, move_remaining = to and 20 or 0, dead = false, ghost = false }
     memory.now = o.time
     if gap < 60 then

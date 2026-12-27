@@ -16,7 +16,9 @@ local M = {}
 local quest = include("quest")
 local travel = include("travel")
 
-M.sides = M.sides or { horde = true, alliance = true }
+-- Off for both sides since 27 Dec: of 122 quests carried over in the first two hours 109 were given up on the spot, with
+-- 37 deaths. Mended since; tried on a few by name first ("sea trips on", M.input).
+M.sides = M.sides or {}
 local HOUR = 14400
 -- Yards of the straight line a second, fights, rests and bends in it: the middle one of 1,128 journeys of newcomers to
 -- quest places over 1,000 yd off that arrived and flew nowhere (26 Dec; quartiles 3.35 and 6.64).
@@ -26,6 +28,8 @@ local PACE = 4.78
 local RIDE = 181
 local MAPS = { 0, 1, 530 }
 
+local function store_on() return type(memory.over_sea) == "table" and memory.over_sea.trial == true end
+local function goes(side) return M.sides[side] or store_on() end
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 local function store()
   if type(memory.over_sea) ~= "table" then memory.over_sea = {} end
@@ -60,6 +64,7 @@ local function takers(side, map)
   end
   return lists[key]
 end
+M.takers = takers           -- (quest.lua: whose taker is not on this side of the sea)
 
 -- What a quest brings at our level: whole to five over it, a fifth less for each level more, a tenth at the least (the game's rule).
 local function brings(t, level) return t.xp * math.max(1, math.min(10, 2 * (t.level - level) + 20)) / 10 end
@@ -137,9 +142,16 @@ local function town_there(obs, side, dock, ride)
   return false
 end
 
+-- The highest ground too far over us (travel's own measure) from the pier over there to the taker; nil: fair.
+local function between(obs, pier, t)
+  if not wb.ground_levels then return nil end
+  local _, _, high = travel.hottest(setmetatable({ map = t.map, x = pier.x, y = pier.y }, { __index = obs }), { { t.x, t.y } }, t)
+  return high
+end
+
 function M.choose(obs, side)
   local s, us = store(), travel.side(obs)
-  if not M.sides[us] or side.towns or obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 or type(s.at) == "number" and obs.tick >= s.at and obs.tick - s.at < 240 then return nil end
+  if not goes(us) or side.towns or obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 or type(s.at) == "number" and obs.tick >= s.at and obs.tick - s.at < 240 then return nil end
   s.at = obs.tick
   local rate = own(obs)
   if not rate then return nil end
@@ -154,9 +166,18 @@ function M.choose(obs, side)
       local by = {}
       for _, t in ipairs(finished(obs, us, map)) do
         -- One we found no way to over there (the ground is judged once we stand on it): not before the next level.
-        local no = type(s.no_way) == "table" and s.no_way[t.id]
-        local route = not (no and obs.level <= no) and not takers(us, obs.map)[t.id] and ride.route(obs, t)
-        if route then
+        -- Kept by quest and ride: Auberdine's takers are far from Theramore's pier, and stand beside the boat from Stormwind (Muradin).
+        local route = not takers(us, obs.map)[t.id] and ride.route(obs, t)
+        local no = route and type(s.no_way) == "table" and s.no_way[t.id .. " " .. route.name]
+        if type(no) == "number" and obs.level <= no then route = nil end
+        -- The ground between the pier and the taker, by the straight line: refused only over there, 38 quests were carried
+        -- across for nothing (1065, the Undercity's tower to Tarren Mill, 23 times).
+        local high = route and between(obs, route.to, t)
+        if high then
+          s.no_way = type(s.no_way) == "table" and s.no_way or {}
+          s.no_way[t.id .. " " .. route.name] = obs.level
+          wb.log(string.format("quest %d not taken over the sea: ground of level %d between %s and its taker", t.id, high, route.name))
+        elseif route then
           by[route.name] = by[route.name] or { route = route, list = {} }
           table.insert(by[route.name].list, t)
         end
@@ -178,11 +199,13 @@ end
 
 function M.landed(obs, route, town)
   local s, us = store(), travel.side(obs)
-  s.list = nil
-  if not M.sides[us] then return end
+  s.list, s.back = nil, nil
+  s.by = type(route.name) == "string" and route.name or nil          -- the ride we came by
+  -- (One who set out before the switch went off still hands in and comes home by the stone.)
+  if not goes(us) and type(route.hand_in) ~= "table" then return end
   local list, has, rate = {}, {}, own(obs)
   for _, t in ipairs(type(route.hand_in) == "table" and route.hand_in or {}) do list[#list + 1], has[t.id] = t, true end
-  if rate and town and (obs.map == 0 or obs.map == 1 or obs.map == 530) then
+  if goes(us) and rate and town and (obs.map == 0 or obs.map == 1 or obs.map == 530) then
     for _, t in ipairs(finished(obs, us, obs.map)) do
       local more = (apart(obs, t) + apart(t, town) - apart(obs, town)) / PACE
       if not has[t.id] and brings(t, obs.level) > more * rate then list[#list + 1] = t end
@@ -194,13 +217,23 @@ function M.landed(obs, route, town)
   wb.log(string.format("off the ride: %d finished quests to hand in first", #list))
 end
 
+-- Over there with something to hand in, or with the way home still open: no inn there becomes our home (life.lua).
+function M.away() return type(memory.over_sea) == "table" and (type(memory.over_sea.list) == "table" or memory.over_sea.back) and true or false end
+function M.input(text)
+  local want = string.match(text, "^sea trips (o[nf]+)$")
+  if want ~= "on" and want ~= "off" then return false end
+  store().trial = want == "on" or nil              -- one on the way comes home all the same
+  wb.log("quest trips over the sea: " .. want)
+  return true
+end
 function M.on() return type(memory.over_sea) == "table" and type(memory.over_sea.list) == "table" end
 
 -- All handed in: home by the stone, tried once a minute until it is ready. By another way home, or bound over here: done.
 local function back(obs, s)
   if not s.back then return false end
   local map = wb.home and wb.home()
-  if not map or map == obs.map or #(obs.party or {}) > 0 or include("company").on() then s.back = nil return false end
+  if not map or map == obs.map then s.back = nil return false end
+  if #(obs.party or {}) > 0 or include("company").on() then return false end      -- when they part
   if type(s.back) == "number" and obs.tick >= s.back and obs.tick - s.back < 240 then return false end
   s.back = obs.tick
   return travel.home(obs, "handed in over the sea")
@@ -232,10 +265,15 @@ function M.step(obs, walk)
   if how == "going" then return true end
   if how ~= "there" then
     s.no_way = type(s.no_way) == "table" and s.no_way or {}
-    s.no_way[t.id] = obs.level
+    if s.by then s.no_way[t.id .. " " .. s.by] = obs.level end
     return without("no way there")
   end
-  if obs.tick % 8 == 0 then return without("not taken") end     -- (deliver looks every eighth tick)
+  -- Beside the taker: spoken to as soon as the server marks it, which it is asked for only once it is in view. Given up two
+  -- seconds after the arrival, as at first, 80 quests came back undone. Half a minute stood here, as on a trip by land (quest.lua).
+  if type(s.there) ~= "table" or s.there.id ~= t.id or type(s.there.n) ~= "number" then s.there = { id = t.id, n = 0 } end
+  if quest.talk(obs) then return true end
+  s.there.n = s.there.n + 1
+  if s.there.n > 120 then s.there = nil return without("not taken") end
   return true
 end
 
