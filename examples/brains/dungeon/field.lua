@@ -518,13 +518,28 @@ function M.way(unit)
   return seen and seen.len or nil
 end
 
--- The nearest enemy worth pulling and those that would come with it. `skip`
+-- How far a creature notices one of level `low`: 20 yards at its own level, one
+-- more or less a level, 5 at the least and 45 at the most; some from farther
+-- (notice_far.lua, the game's data). (Ouldan's five, the Underbog, 2026-12-26
+-- 18:57:21 to 18:58:39, all bosses but the last down and nobody dead till then:
+-- an Underbog Lord fought thirty yards from where another walks his round. They
+-- notice from 35. Both at once, all five dead.)
+local FAR
+local function sees_from(u)
+  FAR = FAR or include("notice_far")
+  return FAR[u.entry or 0] or 20
+end
+local function notice(u, low) return math.max(5, math.min(45, sees_from(u) + (u.level or low) - low)) end
+M.notice = notice
+
+-- The nearest enemy worth pulling and those that would come with it; with
+-- `far` one that notices from farther than most, from so much farther. `skip`
 -- answers whether a unit is out of the question for now.
-function M.pack(obs, reach, skip)
+function M.pack(obs, reach, skip, far)
   local lead
   local ours = M.ours(obs)
   for _, unit in ipairs(obs.units) do
-    if living(unit) and unit.hostile and unit.distance <= reach and math.abs(unit.z - obs.z) < 12 and
+    if living(unit) and unit.hostile and unit.distance <= reach + (far and sees_from(unit) or 20) - 20 and math.abs(unit.z - obs.z) < 12 and
        not skip(unit) and (not lead or unit.distance < lead.distance) and not M.walled(obs, unit, ours) then
       lead = unit
     end
@@ -570,11 +585,12 @@ function M.crowd(obs, yards)
 end
 
 -- A patrol that is about to walk into the fight: on the move, not of this
--- pack, and near it or near where we mean to fight.
-function M.patrol_near(pack, others, anchor)
+-- pack, and near it or where we mean to fight; with our
+-- `level`, near enough to notice us there.
+function M.patrol_near(pack, others, anchor, level)
   for _, unit in ipairs(others) do
     if (unit.moving or M.patrols(unit)) and M.patrols(unit) and
-       (M.gap(unit, pack[1]) < 24 or M.gap(unit, anchor) < 24) then
+       (M.gap(unit, pack[1]) < 24 or M.gap(unit, anchor) < math.max(24, level and notice(unit, level) or 0)) then
       return unit
     end
   end
@@ -712,10 +728,6 @@ function M.shooter(obs, foes, ours)
   end
 end
 
--- How far a creature notices one of level `low`: 20 yards at its own level, one
--- more or less a level.
-local function notice(u, low) return math.max(5, math.min(45, 20 + (u.level or low) - low)) end
-M.notice = notice
 -- How many yards `at` lies outside the notice of the nearest of `others`, by
 -- the lowest of us, who stands there too.
 -- Nor beside those who sit quiet (bystander.lua).

@@ -3368,7 +3368,7 @@ local SAP = true
 -- for each level we stand above it and more for each below (the server's
 -- rule), five at least.
 local function aggro_reach(obs, unit)
-  return math.max(5, math.min(45, 20 - ((obs.level or 0) - (unit.level or obs.level or 0))))
+  return field.notice(unit, obs.level or 0)
 end
 
 -- The spot `yards` behind a unit, by the way it faces.
@@ -5948,7 +5948,7 @@ local function clear(obs, foes, goal)
   local stop = goal or here.stops[memory.stop]
   -- Only what would notice us walking by. Outside, where the dead come back
   -- and we outlevel most of it, that is a little less.
-  local pack, others = field.pack(obs, goal and 23 or 30, skipped(obs))
+  local pack, others = field.pack(obs, goal and 23 or 30, skipped(obs), true)
   if pack and stop and include("lure").below(stop, pack[1], obs) then pack = nil end   -- those the tank swims to
   -- One standing where we killed in two fights before: the place fills again
   -- (Blackrock Depths, 22:50-22:55: Anvilrage Reservists stood again and again
@@ -6040,7 +6040,7 @@ local function clear(obs, foes, goal)
   if pack then
     if obs.moving then wb.stop() return end
     local plan, anchor = field.plan(obs, pack, others)
-    local patrol = field.patrol_near(pack, others, anchor)
+    local patrol = field.patrol_near(pack, others, anchor, obs.level)
     -- One that walks a beat standing among others that do not: a patrol
     -- passing through a pack makes one pack of two, and is waited out the
     -- same forty seconds at most, then pulled as it stands. (The Alliance
