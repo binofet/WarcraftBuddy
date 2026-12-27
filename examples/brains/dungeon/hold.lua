@@ -121,11 +121,32 @@ function M.offered(obs)
   n.offered = n.offered + 1
   if type(memory.charmed) == "string" then n.had = n.had + 1 end   -- one named already: nobody asks then
 end
-function M.told(obs, say)
+
+-- A trial, by word to the leader ("charm early", "charm turns", "charm off"; off until told):
+-- with the sheep asleep, a second one is named at two others on us, not three: one asleep, one
+-- charmed, one struck. "turns": every other fight, the other way round in the next run, so one
+-- five gives both sides. (Thrall, 27 Dec 2026; most fights have three on us, the sheep among them:
+-- dg5h-bf-pk1, 14 fights, 1,298 of 1,381 times too few.) True: this fight is played so.
+function M.trial(text)
+  local how = string.match(text or "", "^charm (%a+)$")
+  if how ~= "early" and how ~= "turns" and how ~= "off" then return false end
+  memory.charm_trial = how ~= "off" and how or nil
+  wb.log("DG charm: " .. (how == "off" and "a second one held at three beside the sheep, as before" or how == "early" and "a second one held at two beside the sheep" or
+         "a second one held at two beside the sheep, every other fight"))
+  return true
+end
+local function early()
+  if memory.charm_trial == "early" then return true end
+  local r = type(memory.run) == "table" and memory.run or {}
+  return memory.charm_trial == "turns" and ((tonumber(r.pulls) or 0) + (tonumber(r.n) or 0)) % 2 == 0
+end
+
+function M.told(obs, say, healer_mana)
   local n = memory.charm_note
   memory.charm_note = nil
   if type(n) ~= "table" or n.fight ~= memory.fighting or n.offered == 0 then return end
-  say(obs, string.format("charm: %d ticks on offer, one named already in %d, asked in %d, too few in %d, none fit in %d, named %d", n.offered, n.had, n.asked, n.few, n.unfit, n.named))
+  say(obs, string.format("charm: %d ticks on offer, one named already in %d, asked in %d, too few in %d, none fit in %d, named %d%s", n.offered, n.had, n.asked, n.few, n.unfit, n.named,
+    memory.charm_trial and string.format("; trial: %s, two beside the sheep in %d, healer %.0f%%", early() and "early" or "as before", n.two or 0, (healer_mana or 0) * 100) or ""))
 end
 
 -- `may(unit)`: party.lua's word that this one may be held at all, as for the sleeper.
@@ -149,6 +170,10 @@ function M.charm(obs, foes, may)
     end
   end
   local few = n < (memory.big and 2 or 3)
+  if few and best and n == 2 and type(memory.sleeper) == "string" and M.aura(memory.sleeper) then
+    note.two = (note.two or 0) + 1   -- where the trial differs, counted on both sides of it
+    if early() then few = false end
+  end
   if few then note.few = note.few + 1 elseif not best then note.unfit = note.unfit + 1 end
   if few or not best then return nil end
   note.named = note.named + 1
