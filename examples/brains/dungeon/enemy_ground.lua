@@ -372,6 +372,12 @@ end
 
 -- Dead: released, back to the body, up at the far end of the reach.
 local function dead(obs, g)
+  -- Up and killed again between two looks of ours: a body after a ghost is a
+  -- new death, though we never saw ourselves alive. (To Ragefire, 2026-12-26
+  -- 20:22 to 20:29: Joxfay, Nusbel and Delzin up at the same place again and
+  -- again, dead on it at once, no yard won and no death counted.)
+  if obs.ghost then g.ghosted = true
+  elseif g.ghosted then g.fell, g.rise, g.looked, g.go, g.no_body, g.ghosted = nil, nil, nil, nil, nil, nil end
   if not g.fell then
     g.fell = obs.tick
     g.deaths = g.deaths + 1
@@ -444,7 +450,7 @@ function M.step(obs)
     if next(g.was) then keep(g) end
   end
   if obs.dead or obs.ghost then return dead(obs, g) ~= false end
-  if g.fell then g.fell, g.rise, g.looked, g.go, g.no_body = nil, nil, nil, nil, nil end
+  if g.fell then g.fell, g.rise, g.looked, g.go, g.no_body, g.ghosted = nil, nil, nil, nil, nil, nil end
   if player_on(obs) then
     dress(obs, g, true)
     return false
