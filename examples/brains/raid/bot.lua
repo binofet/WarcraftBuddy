@@ -7,7 +7,9 @@
 -- By whom: whoever carries one, most of them first; nobody is named anywhere. Asked once for each stop and each
 -- run, so a bot that does not come (skill, a refusal) holds nobody up.
 -- What is sold: spare.lua's rule, and nothing blue or better here.
+-- Off until the leader is told "bots on": it is to be seen in a five before a raid leans on it (Thrall, 27 Dec).
 --
+--   bot.order(text)       "bots on", "bots off": true when it was one of these
 --   bot.lead(obs, s)      the leader's: true while the raid waits for it
 --   bot.wiped(gear)       the leader's, at a lost fight: what each had left when it set out is what the cost is read against
 --   bot.heard(name, words, tick, leading)   "rv ...", the word for all of this
@@ -43,7 +45,15 @@ local function why(r, s)
   for _, name in ipairs(names) do if r.full and r.full[name] then return name .. " has no free place" end end
 end
 
+function M.order(text)
+  if text ~= "bots on" and text ~= "bots off" then return false end
+  memory.bots = text == "bots on"
+  wb.log("BOT " .. (memory.bots and "used from now on" or "not used"))
+  return true
+end
+
 function M.lead(obs, s)
+  if not memory.bots then return false end
   local r = state()
   if r.key ~= s.key then r.key, r.asked, r.put, r.at, r.over = s.key, nil, nil, nil, nil end
   if r.over then return false end

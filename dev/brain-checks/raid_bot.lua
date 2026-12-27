@@ -36,6 +36,7 @@ local function play(change)
               { entry = 14046, guid = name .. "w", count = 1, bag = 255, slot = 20 }, { entry = 14046, guid = name .. "o", count = 1, bag = 255, slot = 30 } } }
   end
   for _, name in ipairs({ "two", "three" }) do table.insert(all[name].bag, { entry = 18232, guid = name .. "r", count = name == "three" and 5 or 4, bag = 255, slot = 31 }) end
+  all.lead.memory.bots = true
   if change then change(all) end
   local waited = 0
   for t = 1, 1200 do
@@ -81,6 +82,9 @@ for _, name in ipairs(ORDER) do
   ok = ok and has(s, "22526") and has(s, "14046") and not has(s, "16723") and not has(s, "18232") and #all[name].sold == 2
 end
 expect(ok, "sold: common goods and the bag not worn; the blue belt, the worn bag and the bots stay", table.concat(all.three.sold, " "))
+
+waited, said = play(function(a) a.one.gear = 12 a.lead.memory.bots = nil end)
+expect(down == 0 and waited == 0, "not told \"bots on\": none, and nobody waits", said)
 
 waited, said = play(function(a) for _, o in pairs(a) do o.gear = 45 end a.lead.set_out = { lead = 80, one = 80, two = 80, three = 80 } a.lead.wiped = true end)
 expect(down == 1 and has(said, "the last wipe cost 35"), "one more wipe like the last would break it: a bot", said)
