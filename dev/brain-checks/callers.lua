@@ -392,6 +392,33 @@ for _, d in ipairs({ 3, 12 }) do
   for _, c in ipairs(cast) do if c == "Shield Bash@" .. X then bashed = true end end
   expect(bashed == (d == 3), "a Mana Burn " .. d .. " yards off: " .. (d == 3 and "Shield Bash" or "out of reach"), table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
 end
+-- 7c. A cast that hurts (Nexus-Prince Shaffar, 2026-12-27 00:07:10): the tank's Shield Bash, unless one is there it is kept for.
+do
+  EFFECTS[133] = { 2, 0, 0 }
+  local STANCE = { [ME] = { { spell = 71 } } }
+  SPELLS[71] = "Defensive Stance"
+  local function bolt(what, want, others, opt)
+    opt = opt or {}
+    base({ auras = function(g) return opt.stance ~= false and STANCE[g] or {} end, cooldown = function(id) return id == 72 and opt.cooling or 0 end })
+    kept = opt.kept
+    local list = { foe(X, 18344, "Nexus-Prince Shaffar", opt.far or 3, 0, { casting_spell = opt.spell or 133, cast_remaining = 0.9 }) }
+    for _, u in ipairs(others or {}) do list[#list + 1] = u end
+    fight(list, 5)
+    local hit = false
+    for _, c in ipairs(cast) do if c == "Shield Bash@" .. X then hit = true end end
+    expect(hit == want, what, table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+  end
+  bolt("a Fireball beside the tank: Shield Bash", true)
+  expect(has("Shield Bash on Nexus-Prince Shaffar, its Fireball"), "and it is said", table.concat(said, " | "))
+  bolt("out of reach: not", false, nil, { far = 9 })
+  bolt("not ready: not", false, nil, { cooling = 4 })
+  bolt("not standing as a tank: not", false, nil, { stance = false })
+  bolt("a cast that does no damage: not", false, nil, { spell = 118 })
+  bolt("a caller in the fight: kept for it", false, { foe(NEAR, 5555, "Gnome Shouter", 4, 0) }, { kept = { callers = { ["5555"] = "Gnome Shouter" } } })
+  bolt("one that burns mana in the fight: kept for it", false, { foe(NEAR, 18331, "Ethereal Darkcaster", 4, 0) },
+       { kept = { menders = { ["18331"] = { name = "Ethereal Darkcaster", spell = 34931, burns = true } } } })
+  EFFECTS[133], SPELLS[71] = nil, nil
+end
 base()
 kept = { menders = { ["18331"] = { name = "Ethereal Darkcaster", spell = 34931, burns = true } } }
 fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(X, 18331, "Ethereal Darkcaster", 6, 0) }, 20, { target = NEAR })
