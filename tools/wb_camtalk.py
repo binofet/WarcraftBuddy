@@ -585,7 +585,7 @@ class Show:
         with urllib.request.urlopen(req, timeout=self.cfg.get('timeout_seconds', 10)) as r:
             return json.load(r)['choices'][0]['message'].get('content') or ''
 
-    def turns(self, name):
+    def about_turns(self, name):
         """The character's own count of about-turns in the last ten seconds, or None."""
         m = re.search(r'^about_turns_10s=(\d+)', self.run(['ctl', name.lower(), 'discover']), re.M)
         return int(m.group(1)) if m else None
@@ -724,16 +724,16 @@ class Slot:
             return False
         self.glance_at = None
         m.know(now)
-        text = show.turns(m.name) is not None and show.line(self.tag, m, 'watched', [], [])
+        text = show.about_turns(m.name) is not None and show.line(self.tag, m, 'watched', [], [])
         if not text or not self.here(m.name):
             return False
         # Read once the line is ready, and each reading against the one before it: the count looks back ten
         # seconds only, so an older turn drops out of it while we wait (Tirion, 26 Dec: Desfay 1, 0, then 1).
-        before = show.turns(m.name) or 0
+        before = show.about_turns(m.name) or 0
         show.glance(m.name)
         for _ in range(int(show.cfg.get('glance_wait', 20) * 2)):       # it turns at its next easy step on a walk
             self.sleep(0.5)
-            seen = show.turns(m.name) or 0
+            seen = show.about_turns(m.name) or 0
             if seen > before:
                 break
             before = seen
