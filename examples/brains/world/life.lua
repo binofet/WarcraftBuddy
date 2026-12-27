@@ -1083,6 +1083,7 @@ local function flee(obs, side)
   if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end    -- the open world only
   guards_seen(obs, memory.life)
   if memory.rally and memory.rally.defending then return false end              -- answering a call: stand
+  if pvp.protected(obs) then memory.life.fleeing = nil return false end         -- where no player can touch another
   -- Sick, any enemy player within 80 yd is one on us, before it strikes, and
   -- we are outclassed by it whatever its level: Duntok, 30, sat out its
   -- sickness by Hammerfall, a player of 33 came, and it fought at a quarter
