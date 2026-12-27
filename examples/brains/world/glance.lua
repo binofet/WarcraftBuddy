@@ -1,15 +1,15 @@
 -- The glance (the owner, 26 Dec): now and then one who is being filmed stops on its way, turns about to the camera, which
--- follows behind its back, looks at it for a moment and walks on. The stream's talk speaks a line when it reads
--- "glance: looks at the camera".
+-- follows behind its back, looks at it for a moment and walks on. The stream's talk (tools/wb_camtalk.py) knows who is on
+-- air, decides how often, asks with "glance now" and speaks the line at the turn. By itself nobody does it, unless told a rate.
 --   glance.step(obs)      -- one call a tick, before anything else moves the body: true while the tick is the glance's
 --   glance.input(text)    -- "glance 20": once in twenty minutes of being filmed, on the average; "glance hold 6": looks for
---                            six seconds; "glance off"; "glance on": as written here; "glance now": at the next step it takes
+--                            six seconds; "glance off": not even when asked; "glance on": as written here; "glance now": within twenty seconds, or not at all
 -- Only from a walk, so it is one turn about and one back, and nobody who trades, sits, casts or waits is disturbed.
 -- wb.watched() counts every open picture: a camera that stands ready counts like the one on air. Who is on air, the talk knows.
 local M = {}
--- Both chosen, not measured; the owner turns them while it runs. Thirty minutes: Thrall's "start rare". Five seconds: time for
--- one short sentence. Each glance logs how long that one had been filmed, so what the stream really gets can be counted.
-local EVERY, HOLD = 30, 5
+-- Chosen, not measured; the owner turns it while it runs. Five seconds: time for one short sentence.
+local HOLD = 5
+local ASKED = 20          -- seconds the talk waits for the turn (tools/wb_camtalk.py): later, nobody would say anything to it
 local NOTICED = 45        -- yards: the farthest a creature notices anyone from (GetAttackDistance, as in raid/stone.lua)
 local OPEN_WORLD = { [0] = true, [1] = true, [530] = true, [571] = true }
 
@@ -49,15 +49,19 @@ function M.step(obs)
     return true
   end
   local set = turned()
+  if s.now then
+    s.asked = s.asked or obs.time
+    if set.off or obs.time - s.asked > ASKED or obs.time < s.asked then s.now, s.asked = nil, nil end
+  end
   if not s.now then
-    if set.off or not (wb.watched and wb.watched()) then return false end
+    if set.off or not set.every or not (wb.watched and wb.watched()) then return false end
     if gone > 0 and gone < 5 then s.filmed = s.filmed + gone end       -- (a longer gap is a restart or a pause, not a film)
-    local every = set.every or EVERY
+    local every = set.every
     if not s.due or s.every ~= every then s.due, s.every = s.filmed + draw(every), every end
     if s.filmed < s.due then return false end
   end
   if not obs.moving or not at_ease(obs) then return false end
-  s.now, s.due = nil, nil
+  s.now, s.asked, s.due = nil, nil, nil
   s.from, s.till, s.to = obs.time, obs.time + (set.hold or HOLD), (obs.facing + math.pi) % (2 * math.pi)
   wb.stop()
   return true
@@ -68,7 +72,7 @@ function M.input(text)
   if not what then return false end
   if what == "now" then
     if type(memory.glance) ~= "table" then memory.glance = { filmed = 0 } end
-    memory.glance.now = true
+    memory.glance.now, memory.glance.asked = true, nil
     return true
   end
   local k = wb.kept() or {}
