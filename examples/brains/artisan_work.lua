@@ -188,15 +188,18 @@ function M.plan(obs, s)
 end
 -- The plants a potion asked for in vain still lacks: { [name] = true }.
 function M.asked_for(obs, s)
-  local out = {}
+  local out, rows = {}, {}
   local list, have = M.plan(obs, s)
   for _, p in ipairs(list) do
+    local lacks = {}
     for _, g in ipairs(p.asked and p.recipe.reagents or {}) do
       local name = to_use(have, g.item) < p.asked * g.count and wb.item_name and wb.item_name(g.item)
-      if name and s.grows and s.grows[name] then out[name] = true end
+      if name and s.grows and s.grows[name] then out[name], lacks[name] = true, true end
     end
+    if next(lacks) then rows[#rows + 1] = { lacks = lacks, level = (supply.GOODS[p.makes] or {})[2] or 0, n = #rows } end
   end
-  return out
+  table.sort(rows, function(a, b) if a.level ~= b.level then return a.level > b.level end return a.n < b.n end)
+  return out, rows
 end
 
 -- Reagents the missing potions still need, by item: herbs already held are

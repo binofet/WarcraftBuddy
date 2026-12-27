@@ -94,6 +94,16 @@ for _, o in ipairs({ { true, "who dives goes for the kelp first" }, { false, "wh
   expect(p and p.name == (o[1] and "Stranglekelp" or "Silverleaf"), "both wished for: " .. o[2], p and p.name)
 end
 
+-- The best potion wished for comes before the least, though its plant is farther; not where one of its plants is out of reach.
+for _, o in ipairs({ { { Stranglekelp = true }, "Stranglekelp", "the best potion's plant, though farther" },
+                     { { Stranglekelp = true, Goldthorn = true }, "Silverleaf", "one of its two grows nowhere near: the next potion" } }) do
+  world({ leaf = { x = -100, y = 0, z = 1 }, sea = function() end, plant = { x = 200, y = 0, z = 1 }, on = false })
+  include("artisan_work").asked_for = function() return { Stranglekelp = true, Silverleaf = true, Goldthorn = o[1].Goldthorn }, { { lacks = o[1], level = 31 }, { lacks = { Silverleaf = true }, level = 5 } } end
+  run(3)
+  local p = memory.artisan.place
+  expect(p and p.name == o[2], "wished for: " .. o[3], p and p.name)
+end
+
 world()
 run(500)
 expect(w.picks == 1 and said("taken=2") and said(": picked"), "the plant is dived for and picked", log())
