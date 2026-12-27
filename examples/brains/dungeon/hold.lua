@@ -104,25 +104,28 @@ function M.keep(obs, foes, dry, say)
   return true
 end
 
--- Why nobody was named in a fight, in ticks of it: a Seduction was on offer; asked whom;
+-- Why nobody was named in a fight, in ticks of it: a Seduction was on offer; one named already; asked whom;
 -- too few on us; none of them fit. (dg5a-bf-charm1, 27 Dec 2026: 31 minutes, six fights of four
 -- and more, none named, and in two of them she had the mana; no log could say why.)
 function M.note(obs)
   local n = memory.charm_note
   if type(n) ~= "table" or n.fight ~= memory.fighting then
-    n = { fight = memory.fighting, offered = 0, asked = 0, few = 0, unfit = 0, named = 0 }
+    n = { fight = memory.fighting, offered = 0, asked = 0, few = 0, unfit = 0, named = 0, had = 0 }
     memory.charm_note = n
   end
   return n
 end
 function M.offered(obs)
-  if M.charmer(obs) then local n = M.note(obs) n.offered = n.offered + 1 end
+  if not M.charmer(obs) then return end
+  local n = M.note(obs)
+  n.offered = n.offered + 1
+  if type(memory.charmed) == "string" then n.had = n.had + 1 end   -- one named already: nobody asks then
 end
 function M.told(obs, say)
   local n = memory.charm_note
   memory.charm_note = nil
   if type(n) ~= "table" or n.fight ~= memory.fighting or n.offered == 0 then return end
-  say(obs, string.format("charm: %d ticks on offer, asked in %d, too few in %d, none fit in %d, named %d", n.offered, n.asked, n.few, n.unfit, n.named))
+  say(obs, string.format("charm: %d ticks on offer, one named already in %d, asked in %d, too few in %d, none fit in %d, named %d", n.offered, n.had, n.asked, n.few, n.unfit, n.named))
 end
 
 -- `may(unit)`: party.lua's word that this one may be held at all, as for the sleeper.

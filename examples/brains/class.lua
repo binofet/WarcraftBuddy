@@ -2509,8 +2509,8 @@ end
 -- finished casts, and after 192 she was at something else within two
 -- seconds; each is 1.5 s of casting in place of her blows. At 23:35 one also took the
 -- target from the tank, who died.) So never by herself. In company neither the
--- two that eat her mana for nothing there: Soothing Kiss draws the enemy to her
--- from whoever has it, Lesser Invisibility goes at the next blow. (dg5a-bf-charm1,
+-- two that eat her mana: Soothing Kiss takes threat off her, 165 at this rank, and the
+-- enemy is the tank's there; Lesser Invisibility goes at the next blow. (dg5a-bf-charm1,
 -- the Blood Furnace, 27 Dec 2026, 00:55 to 01:27: 150 kisses, 52 times unseen, 100
 -- mana each, 48 Lashes of 160; under the price of a Seduction, 755 of her 3,147,
 -- in 60% of that time.) Told once for each demon and each change of company;
