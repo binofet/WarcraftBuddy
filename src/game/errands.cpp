@@ -134,6 +134,25 @@ bool Errands::ghost() const {
   return me && (me->u32(field::PLAYER_FLAGS) & 0x10);
 }
 
+namespace {
+constexpr uint32_t kReleasedHealth = 1;  // Player::BuildPlayerRepop.
+}
+
+bool Errands::dead() const {
+  const Entity* me = world_.find(*self_);
+  return me && (me->dead() || (me->health() == kReleasedHealth && !ghost() && corpse_.known));
+}
+
+bool Errands::wants_corpse() const {
+  const Entity* me = world_.find(*self_);
+  return me && !corpse_.known && (ghost() || me->health() == kReleasedHealth);
+}
+
+bool Errands::corpse_outlived() const {
+  const Entity* me = world_.find(*self_);
+  return me && corpse_.known && !ghost() && me->health() > kReleasedHealth;
+}
+
 void Errands::ask_corpse() { send_(op::MSG_CORPSE_QUERY, {}); }
 
 uint64_t Errands::trainer_list(uint64_t npc, uint64_t now_ms) {

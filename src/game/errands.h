@@ -240,7 +240,15 @@ class Errands {
   int32_t world_state(uint32_t id, bool* known = nullptr) const;
   uint64_t spirit_raise_at_ms() const { return spirit_raise_at_ms_; }
   bool ghost() const;
+  // Health 0, or released without the mark of a ghost. A release sets health to 1 and lays aura 8326, which sets the
+  // mark. Once the aura did not come (26 Dec 2026): 1 health, no mark, dead for three and a half hours and through two
+  // logins. The server still tells such a character where its body lies, and tells the living of none.
+  bool dead() const;
   void ask_corpse();
+  // A ghost without its body's place, or one at 1 health that may be dead.
+  bool wants_corpse() const;
+  // We live: what we know of a body is from an earlier death.
+  bool corpse_outlived() const;
   // Forgets the body's place: we live, so whatever we were told belongs to an earlier death.
   void forget_corpse() { corpse_ = {}; }
   // Asks which creatures in view have quest business with this character.
