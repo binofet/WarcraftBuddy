@@ -209,6 +209,10 @@ local function looks(by) hit(by) fought = nil
 expect(looks() == nil, "in the truce a stranger's look is no attack", fought)
 expect(looks("s") == "s", "and its blow is", fought)
 
+-- Unix seconds would never come: refused, and nobody is called.
+memory = {}
+expect(not pcall(M.input, "brawl 0 0 0 0 50 1798395600 1 40-49 1798395000 1798395390") and memory.brawl_ground == nil, "unix seconds are refused")
+
 -- And pvp.lua's own answer to it: the real file, with who struck us given.
 local struck, begun_at, inc2 = false, nil, nil
 inc2 = { class = { avoided = function() return false end, fight = function(_, u) begun_at = u.guid return true end }, struck = { list = function() return struck and { 1 } or {} end },
