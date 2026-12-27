@@ -293,6 +293,7 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
 
   if (errands) {
     o.ghost = errands->ghost();
+    o.dead = errands->dead();
     if (const Corpse& c = errands->corpse(); c.known) {
       o.corpse.known = 1;
       o.corpse.same_map = c.map == self.map;

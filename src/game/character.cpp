@@ -1375,7 +1375,7 @@ std::string Character::discover_text() {
   }
   if (me)
     out += strf("health=%u\nmax_health=%u\ndead=%s\nin_combat=%s\ntarget=%llu\n", me->health(),
-                me->max_health(), me->dead() ? "yes" : "no", me->in_combat() ? "yes" : "no",
+                me->max_health(), errands_.dead() ? "yes" : "no", me->in_combat() ? "yes" : "no",
                 static_cast<unsigned long long>(attack_target_));
   // An owner's character in view: a director gives these cameras more time.
   for (const auto& [guid, name] : owners()) {
@@ -2963,9 +2963,8 @@ void Character::names_tick() {
   // A ghost needs to know where its body lies.
   // Raised by a healer, the body's place from that death stayed with us, and the
   // next death, somewhere else, was shown the old one. Alive, there is no body.
-  if (errands_.corpse().known && !errands_.ghost())
-    if (const Entity* me = world_.find(self_.guid); me && me->health() > 0) errands_.forget_corpse();
-  if (errands_.ghost() && !errands_.corpse().known && Loop::clock_ms() - corpse_asked_ms_ >= 5000) {
+  if (errands_.corpse_outlived()) errands_.forget_corpse();
+  if (errands_.wants_corpse() && Loop::clock_ms() - corpse_asked_ms_ >= 5000) {
     corpse_asked_ms_ = Loop::clock_ms();
     errands_.ask_corpse();
   }
@@ -4423,8 +4422,7 @@ std::string Character::ctl(std::string_view command) {
   }
   if (verb == "corpse") {
     const Corpse& c = errands_.corpse();
-    const Entity* me = world_.find(self_.guid);
-    std::string out = strf("dead=%u ghost=%u\n", me && me->dead() ? 1 : 0, errands_.ghost() ? 1 : 0);
+    std::string out = strf("dead=%u ghost=%u\n", errands_.dead() ? 1 : 0, errands_.ghost() ? 1 : 0);
     if (!c.known) return out + "corpse: none known\n";
     uint64_t now = Loop::clock_ms();
     return out + strf("corpse: map %u at %.1f %.1f %.1f, %.1f yd away, wait %.0f s\n", c.map, c.position.x,

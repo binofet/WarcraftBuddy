@@ -1901,6 +1901,48 @@ static void test_items_and_quests() {
   CHECK(change_object(world, me, {{field::UNIT_HEALTH, 30}, {field::PLAYER_FLAGS, 0}}));
   errands.poll(30100);
   CHECK(last().stage == Stage::done && !errands.corpse().known);
+
+  // Released, but the ghost's aura never came: 1 health and no mark. The server knows of a body, so we are dead,
+  // and a second release brings the aura.
+  Writer no_body;
+  no_body.u8(0);
+  CHECK(!errands.dead() && !errands.wants_corpse());
+  CHECK(change_object(world, me, {{field::UNIT_HEALTH, 0}}));
+  CHECK(errands.dead());
+  errands.release(30200);
+  CHECK(change_object(world, me, {{field::UNIT_HEALTH, 1}}));
+  errands.poll(30300);
+  CHECK(last().pending() && !errands.ghost() && !errands.dead() && errands.wants_corpse());
+  CHECK(errands.handle(op::MSG_CORPSE_QUERY, where, 30400));
+  CHECK(errands.dead() && !errands.wants_corpse() && !errands.corpse_outlived());
+  {
+    static Observation lost_view;
+    Loop lost_loop;
+    Mover lost_mover(lost_loop, Mover::Hooks{[](uint32_t, ByteView) { return true; }, [] { return 1u; }, nullptr, nullptr, nullptr});
+    lost_mover.place(me, {0, 0, 0}, 0);
+    Caster lost_caster(world, [](uint32_t, ByteView) { return true; });
+    Party nobody;
+    build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, lost_caster, lost_mover, nobody, {}, 1, 30400,
+                      &lost_view, nullptr, nullptr, &errands);
+    CHECK(lost_view.dead && !lost_view.ghost && lost_view.health == 1);
+  }
+  // A login begins with nothing known, and finds it out the same way.
+  {
+    Errands fresh(world, &self, [](uint32_t, ByteView) { return true; });
+    CHECK(!fresh.dead() && fresh.wants_corpse());
+    CHECK(fresh.handle(op::MSG_CORPSE_QUERY, where, 30460) && fresh.dead());
+  }
+  errands.release(30500);
+  CHECK(change_object(world, me, {{field::PLAYER_FLAGS, 0x10}}));
+  errands.poll(30600);
+  CHECK(last().stage == Stage::done && errands.ghost() && !errands.dead());
+  CHECK(change_object(world, me, {{field::UNIT_HEALTH, 30}, {field::PLAYER_FLAGS, 0}}));
+  CHECK(!errands.dead() && errands.corpse_outlived());
+  errands.forget_corpse();
+  // Alive with 1 health: no body, not dead.
+  CHECK(change_object(world, me, {{field::UNIT_HEALTH, 1}}));
+  CHECK(errands.wants_corpse() && errands.handle(op::MSG_CORPSE_QUERY, no_body, 30700) && !errands.dead());
+  CHECK(change_object(world, me, {{field::UNIT_HEALTH, 30}}));
   errands.spirit_healer(npc, 31000);
   CHECK(sent.back().opcode == op::CMSG_SPIRIT_HEALER_ACTIVATE);
   errands.poll(31050);
