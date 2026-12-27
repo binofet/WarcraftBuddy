@@ -3725,8 +3725,10 @@ local function sap(obs, pack, others)
   if s ~= nil and (type(s) ~= "table" or s.pulls ~= (memory.run.pulls or 0)) then s = nil memory.sap = nil end
   if s and s.done then return false end
   if not s then
-    local someone = false
-    for _, h in pairs(memory.heard) do if h.sap and obs.time - h.time < 15 and not h.dead then someone = true end end
+    local someone, distracts = false, false
+    for _, h in pairs(memory.heard) do
+      if h.sap and obs.time - h.time < 15 and not h.dead then someone, distracts = true, distracts or h.distract == true end
+    end
     if not someone or #pack < 2 then return false end
     -- A Sap seen brings the whole pack onto the rogue, away from the tank.
     -- In a pack of six or more that is the run (dgh Gnomeregan 2026-12-24
@@ -3761,12 +3763,13 @@ local function sap(obs, pack, others)
         -- 21:49:49). Before, sixty degrees to each side and nine yards were
         -- looked at: Paxbel, Stratholme, 2026-12-26 05:56 to 06:07, three
         -- Saps, three times seen, the nearest other 1 to 5 yards off.
-        local sight = include("stealth_sight")
+        local walk = include("sap_walk")
         if fine then
           local level = rogue.level or obs.level or 1
           local all = {}
           for _, list in ipairs({ pack, others }) do for _, u in ipairs(list) do all[#all + 1] = u end end
-          local way, who, at = sight.way(unit, rogue, back, level, 3, all)
+          local way, who, at = walk.lane(unit, rogue, level, all)
+          if not way and distracts then way = select(2, walk.throw(unit, rogue, level, all)) end   -- a Distract opens one
           if not way then
             fine, no = false, string.format("%s would see the rogue on the way to %s, %.0f yards from it", who.guid == unit.guid and "it" or who.name or who.entry,
                                             unit.name or unit.entry, field.gap(who, at))
@@ -3810,7 +3813,17 @@ local function sap(obs, pack, others)
     return false
   end
   local unit = find(obs.units, s.guid)
-  if waited > 130 or waited < 0 or not unit or unit.target and (tonumber(unit.target, 16) or 0) ~= 0 then
+  -- It gives it up itself (sap_walk.lua) and says so; the clock is for one that says nothing.
+  -- (A minute: 38 yards at a stealthed pace 8 s, one turned to it 5 s and that way again, Distract's ten, the
+  -- five it waits for a way: 36 s; and Stealth itself may be cooling for ten.)
+  if type(memory.sap_no) == "table" and memory.sap_no.guid == s.guid and type(memory.sap_no.time) == "number" and obs.time - memory.sap_no.time < 5 then
+    say(obs, "sap given up by the rogue: " .. tostring(memory.sap_no.why))
+    s.done, memory.sap_no = true, nil
+    if memory.sleeper == s.guid then memory.sleeper, memory.changed = s.mark, true end
+    count("sap_given_up")
+    return false
+  end
+  if waited > 240 or waited < 0 or not unit or unit.target and (tonumber(unit.target, 16) or 0) ~= 0 then
     sap_spoiled(obs, {})
     return false
   end
@@ -8484,6 +8497,8 @@ function follow(obs, foes, role)
     -- The heals of a fight are in member_fight, which this leaves out.
     if role == "healer" and (mend.shape(obs) or mend.run(obs, leader.guid, true) or combat.support(obs)) then return end
   end
+  -- Our Sap is over, held or not: out by the way we came; seen, by a Vanish.
+  if obs.class == 4 and memory.sap_try ~= nil and include("sap_walk").after(obs, memory.sap_try, orders.phase, say, go) then return end
   memory.branch = "trail"
   if trail_guard(obs, foes, st, leader, orders) then return end
   memory.branch = "fight"
@@ -8533,38 +8548,17 @@ function follow(obs, foes, role)
     local unit = find(obs.units, orders.sleeper)
     if obs.class == 4 and unit then
       local try = memory.sap_try
-      if type(try) ~= "table" or try.guid ~= unit.guid then try = { guid = unit.guid } end
+      if type(try) ~= "table" or try.guid ~= unit.guid or type(try.tick) ~= "number" or obs.tick < try.tick or obs.tick - try.tick > 8 then
+        try = { guid = unit.guid }   -- another one, or the same tried again later
+      end
       try.tick, memory.sap_try = obs.tick, try
       if camp.aura(unit.guid, "Sap") then try.held = true end
-      -- Seen mostly from the front: in stealth, to the spot behind it by a way
-      -- none of them sees (stealth_sight.lua), made once and walked to its end.
-      -- (Thrall, after the Insurgent at 22:35 saw our rogue walk in from the
-      -- front.) Not once within Sap's reach: it has no facing (dga Gnomeregan,
-      -- 2026-12-24 01:38-01:46: twice seen while circling, 4 to 8 yards off).
-      -- It was five seconds of walking and then straight at it, wherever we
-      -- were: some 25 yards at a stealthed pace (Paxbel, Stratholme, 2026-12-26
-      -- 05:56 to 06:07, three of three seen after 7 to 8 seconds). The end is
-      -- the leader's, who gives a Sap up (sap()).
-      local sap_id = camp.known("Sap")
-      local sap_spell = sap_id and wb.spell(sap_id)
-      local reach = sap_spell and (sap_spell.range or 0) > 0 and sap_spell.range or 10
-      if camp.aura(obs.guid, "Stealth") and unit.distance > math.max(5, reach - 1.5) and not unit.moving then
-        if type(try.way) ~= "table" then
-          local back, foes_here = behind(unit, 3.5), {}
-          for _, u in ipairs(obs.units) do if u.hostile and not u.dead and not u.is_player then foes_here[#foes_here + 1] = u end end
-          local way, who = include("stealth_sight").way(unit, obs, back, obs.level or 1, 3, foes_here)
-          say(obs, string.format("sap: %s %s%s", way and #way > 1 and "round behind" or "straight behind", unit.name or unit.entry,
-                                 way and "" or ", though " .. tostring(who and (who.name or who.entry)) .. " may see us"))
-          try.way, try.leg = way or { back }, 1
-          -- The way as made, for the walk on film to be laid beside it.
-          local at = { string.format("%.1f %.1f", obs.x, obs.y) }
-          for _, p in ipairs(try.way) do at[#at + 1] = string.format("%.1f %.1f", p.x, p.y) end
-          say(obs, string.format("sap way: %s; it stands at %.1f %.1f, facing %.2f", table.concat(at, ", "), unit.x, unit.y, unit.facing or 0))
-        end
-        local leg = try.way[try.leg]
-        if leg and near(obs, leg, try.leg < #try.way and 3 or 2) then try.leg = try.leg + 1 leg = try.way[try.leg] end
-        if leg then return go(obs, leg, "sap: round behind") end
-      end
+      -- Unseen all the way in, the pack turned away first where that takes a
+      -- Distract: sap_walk.lua. Within reach, or not hidden yet, the class's own press.
+      local had = try.no
+      local what = include("sap_walk").step(obs, unit, try, say, go)
+      if try.no and not had then tell_all("sapno " .. unit.guid .. " " .. try.no) end
+      if what == true or try.no then return end
     end
     if obs.class == 4 and unit and class.control and class.control(obs, unit) == "busy" then return end
     if leader and leader.distance > 12 then
@@ -8984,7 +8978,7 @@ local function hello(obs)
                            (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
                            (memory.trading or memory.drawing or memory.training or camp.needs(obs) or camp.thirsty(obs) or
                             (camp.untrained(obs) and camp.trainer_for(obs, obs.class, obs, 40))) and 1 or 0,
-                           class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0) ..
+                           class.can_control and include("sap_walk").word(obs) or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0) ..
              " " .. tostring(math.floor(obs.money or 0)) .. " " .. camp.unfit(obs) ..
              " " .. ((type(memory.taming_out) == "number" and obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20) and "1" or "0") ..
              " " .. camp.lacks(obs) ..
@@ -9478,6 +9472,7 @@ function on_message(peer, text)
                              told = type(was) == "table" and type(was.time) == "number" and (memory.now or 0) - was.time < 30 and was.told or nil }
     return
   end
+  if words[1] == "sapno" then memory.sap_no = { guid = words[2], why = table.concat(words, " ", 3), time = memory.now or 0 } return end
   if words[1] == "hi" then
     local before = memory.heard[peer]
     local seen = type(memory.death_seen) == "table" and memory.death_seen or nil   -- counted already, by the frames (below)
@@ -9487,7 +9482,7 @@ function on_message(peer, text)
     end
     if seen and words[4] ~= "1" and seen[peer] ~= "lies" then seen[peer] = nil end
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1", shackle = words[6] == "2", charm = words[6] == "3" or words[6] == "5", banish = words[6] == "4" or words[6] == "5",
-                           close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
+                           close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1" or words[9] == "2", distract = words[9] == "2", short = words[10], dry = words[11] == "1",
                            unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1",
                            z = tonumber(words[16]), start = words[17], stocking = words[18] == "1" }
     -- Purses kept apart: the frames rebuild what is heard every tick.

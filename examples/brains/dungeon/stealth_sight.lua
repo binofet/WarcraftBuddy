@@ -79,7 +79,7 @@ function M.way(unit, from, back, level, spare, list)
       if gap <= d then most = math.max(most, gap + M.notice(u, level) + spare) end
     end
   end
-  for off = least, math.max(least, most), 1 do
+  for off = least, math.max(least, most), 2 do
     for _, side in ipairs({ near, -near }) do
       way = { { x = unit.x + side * off * lx, y = unit.y + side * off * ly, z = unit.z }, back }
       if not M.seen(list, from, way, level) then return way end
