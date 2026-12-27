@@ -1426,23 +1426,64 @@ do
   for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
   local fetched, approach = false, wb.approach
   rawset(wb, "approach", function(guid) fetched = fetched or guid == "firemaw" return true end)
-  local function wait(from, n, d, x)
+  local function wait(from, n, d, x, apart)
     for tick = from, from + n do
       memory.now = tick / 4
       if tick == 20 then memory.instance, memory.begun, memory.stop, memory.unbuffed, memory.run = "bwl", true, at, true, { n = 1, at = 0, down = {} } end
-      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", x or b.wait.x, b.wait.y, i)) end
+      local astray = apart and 3 or 0
+      for i = 2, 40 do
+        local name, px, py = D.members[i], x or b.wait.x, b.wait.y
+        if apart and D.role[name] == "healer" then px, py = b.before.x - 20, b.before.y - 25      -- their own places, between
+        elseif astray > 0 and D.role[name] == "damage" then px, astray = b.wait.x - 60, astray - 1 end
+        on_message(name, string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", px, py, i))
+      end
       local him = foe(9, nil, 400000, 11983)
       him.guid, him.distance, him.x, him.y, him.z = "firemaw", d - 28, b.stand.x + d, b.stand.y, 449
       memory.passer = { d = d, tick = tick }
       decide(look(tick, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = d < 120 and { him } or {} }))
     end
   end
+  -- Whoever waits is well off his heading, on the last of the way in and once he stands (his breath goes ahead).
+  local function off(x, y, tx, ty)
+    local d = math.abs(math.deg(math.atan2(ty - y, tx - x) - math.atan2(b.wait.y - y, b.wait.x - x))) % 360
+    return d > 180 and 360 - d or d
+  end
+  expect(off(-7598, -1057, b.stand.x, b.stand.y) > 60 and off(-7599, -1062, -7605, -1062) > 60, "the raid waits beside him, not ahead of him",
+    off(-7598, -1057, b.stand.x, b.stand.y) .. " " .. off(-7599, -1062, -7605, -1062))
   wait(1, 700, 150)
   expect(memory.phase == "pull" and memory.staging and not fetched, "a hundred seconds and more he is waited for", tostring(memory.phase))
   wait(702, 6, 79, b.wait.x - 60)
   expect(not fetched and memory.staging, "near, but the raid is not in place: not yet")
-  wait(709, 8, 79)
-  expect(fetched and not memory.staging, "all in place and he at his turn: fetched", tostring(memory.phase))
+  wait(709, 8, 79, nil, true)
+  expect(fetched and not memory.staging, "all in place, the healers in theirs, and he at his turn: fetched", tostring(memory.phase))
+  -- In the crowd, not among those shown: he is still met where he is, not run from to the stop.
+  do
+    local foes = rawget(wb, "foes")
+    rawset(wb, "foes", function(range) return range < 64 and {} or { { guid = "firemaw", entry = 11983, x = b.stand.x + 88, y = b.stand.y, z = 449, distance = 64, health = 400000, max_health = 400000, hostile = true } } end)
+    fetched, did = false, {}
+    memory.pulling, memory.pulled_boss = "door", "door"      -- pulled from his door, not yet seen
+    for tick = 718, 722 do
+      memory.now = tick / 4
+      memory.passer = { d = 88, tick = tick }
+      decide(look(tick, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = {} }))
+    end
+    expect(fetched and memory.phase == "pull", "come by unseen among so many, he is met where he is", tostring(memory.phase))
+    rawset(wb, "foes", foes)
+  end
+  -- He has turned and goes: not run after into the pack beyond, but waited for again; and going, he is not fetched.
+  local function goes(from, n, d)
+    did = {}
+    for tick = from, from + n do
+      memory.now = tick / 4
+      local him = foe(9, nil, 400000, 11983)
+      him.guid, him.distance, him.x, him.y, him.z = "firemaw", d - 28, b.stand.x + d, b.stand.y, 449
+      memory.passer = { d = d, tick = tick, away = true }
+      decide(look(tick, 1, { map = 469, x = b.before.x + 15, y = b.before.y, z = 449.3, units = { him } }))
+    end
+  end
+  fetched = false
+  goes(723, 6, 90)
+  expect(memory.staging and memory.phase == "pull" and not fetched, "turned and going, he is not followed", tostring(memory.phase))
   rawset(wb, "approach", approach)
   buffs.lacking = lacking
 end
@@ -3768,6 +3809,35 @@ for _, at in ipairs({ { x = -7495, y = -996, z = 408.6, up = false }, { x = -750
   local m = done("move")      -- (from the room below only after two minutes: `stranded`)
   local to = at.up and D.arrive_too or D.arrive
   expect(m and (m[1] - to.x) ^ 2 + (m[2] - to.y) ^ 2 < 19 ^ 2, at.up and "set down at the top of the ramp we gather there" or "from the room below we gather at the way in", m and m[1] .. " " .. m[2])
+end
+
+-- Told "pull" in the room below the ramp, some still without a buff: nobody walks off to gather first.
+-- And a boss who lies dead in a crowd, not among the twenty-four shown, is known dead.
+do
+  follower("Maldan", 1, {})
+  on_input("place bwl") on_input("pull")
+  local walked
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    if memory.begun then break end
+    for i = 2, 40 do on_message(include("data").members[i], string.format("rh 469 -7495 -996 408.6 100 100 0 0 g%d 90", i)) end
+    did = {}
+    decide(look(tick, 1, { map = 469, x = -7505, y = -965, z = 424, units = {} }))
+    walked = walked or done("move")
+  end
+  expect(not walked, "told pull, we begin from where we are", walked and walked[1])
+  follower("Maldan", 1, {})
+  on_input("place bwl") on_input("stop 4") on_input("unbuffed") on_input("pull")
+  local st = include("data").instances.bwl.stops[4]
+  said = {}
+  rawset(wb, "foes", function() return { { guid = "lord", entry = st.boss, x = st.x, y = st.y, z = st.z, distance = 13, health = 0, max_health = 916025, dead = true, hostile = true } } end)
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(include("data").members[i], string.format("rh 469 %.0f %.0f %.0f 100 100 0 0 g%d 90", st.x, st.y, st.z, i)) end
+    decide(look(tick, 1, { map = 469, x = st.x, y = st.y + 13, z = st.z, units = {} }))
+  end
+  rawset(wb, "foes", nil)
+  expect(string.find(table.concat(said, "|"), "boss down Broodlord", 1, true) and memory.run.down[st.boss], "dead in a crowd, out of the twenty-four shown, he is known dead", table.concat(said, "|"))
 end
 
 -- Set upon by one we never pulled, tanks holding him out of the leader's sight: the fight is not over.

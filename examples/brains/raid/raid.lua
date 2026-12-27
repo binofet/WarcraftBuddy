@@ -3274,7 +3274,22 @@ local function tally(obs)
   memory.run.down = memory.run.down or {}
   -- When each fell, and when it stands again: the trash here comes back.
   memory.fell = memory.fell or {}
-  for _, u in ipairs(obs.units) do
+  -- What is in sight is the twenty-four nearest. In a crowd a dead boss is not among them: Broodlord,
+  -- thirteen yards off, was fetched again as if he lived, the healers at 38% (27 Dec 03:29:45). His
+  -- body is looked for in the longer list, once a second, at a boss who is not yet known dead.
+  local all, stop = obs.units, here.stops[memory.stop or 0]
+  if obs.tick % 4 == 0 and stop and stop.boss > 0 and not memory.run.down[stop.boss] and rawget(wb, "foes") then
+    local shown = {}
+    for _, u in ipairs(obs.units) do shown[u.guid] = true end
+    for _, u in ipairs(wb.foes(60) or {}) do
+      if u.entry == stop.boss and u.dead and not shown[u.guid] then
+        if all == obs.units then all = { unpack(obs.units) } end
+        u.name = u.name or stop.name
+        all[#all + 1] = u
+      end
+    end
+  end
+  for _, u in ipairs(all) do
     local f = memory.fell[u.guid]
     if f and not u.dead and u.hostile then
       memory.fell[u.guid] = nil
@@ -4255,7 +4270,9 @@ local function lead_inside(obs, foes)
     if few or not home or obs.tick - r.buffing < 12 or unbuffed(obs, here.name) then
       set_phase(obs, "door")
       if obs.tick % 80 == 0 then say(obs, string.format("inside: %d of %d", inside, data.need)) end
-      return buffs.run(obs, true) or camp.consume(obs, true) or combat.upkeep(obs) or homeward(obs)
+      -- Told "pull" we begin from where we are: gathered first at a place a room on, the healers stayed
+      -- behind with four dead, and twenty-three fell (27 Dec 02:54). Once begun, the dead are gone back for.
+      return buffs.run(obs, true) or camp.consume(obs, true) or combat.upkeep(obs) or not memory.called and homeward(obs)
     end
     memory.begun, memory.called = true, nil
     say(obs, string.format("beginning with %d, %.0f%% lack a buff", inside, buffs.lacking(obs) * 100))
@@ -4307,6 +4324,17 @@ local function lead_inside(obs, foes)
     if not u and stop.before then
       for _, v in ipairs(obs.units) do if v.entry == stop.boss and not v.dead then u = v memory.pulling, memory.pulled_boss = v.guid, v.guid end end
     end
+    -- One who walks a round is met where he is, not at a fixed place. Over sixty yards off he is
+    -- not among those shown (whole_sight): twice the leader ran the other way, to the stop, as he came by (27 Dec 03:44, 03:46).
+    if not u and not memory.staging and stop.passer and stop.passer == stop.boss and rawget(wb, "foes") then
+      for _, v in ipairs(wb.foes(150) or {}) do
+        if v.entry == stop.boss and not v.dead then
+          u = v
+          u.name = u.name or stop.name
+          u.distance = u.distance or math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
+        end
+      end
+    end
     local at = u and is_boss(u.entry)
     -- Among so many whelps he is out of the list for a moment: that calls nothing off (22:37).
     if u then memory.pull_seen = obs.tick end
@@ -4345,7 +4373,11 @@ local function lead_inside(obs, foes)
       for _, h in ipairs(present(obs, obs.map)) do
         if not h.dead and not h.ghost and h.x then
           all = all + 1
-          if (h.x - s.wait.x) ^ 2 + (h.y - s.wait.y) ^ 2 < 14 ^ 2 then there = there + 1 end
+          -- A healer's place at one met far from the rest is between them and him: in reach of the leader
+          -- (32 yards and a step, as they keep it themselves). Uncounted, eight of them left 28 of the
+          -- thirty wanted, and Firemaw went by three times (27 Dec 03:31 to 03:33).
+          local mends = s.before and data.role[h.name] == "healer" and (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 38 ^ 2
+          if mends or (h.x - s.wait.x) ^ 2 + (h.y - s.wait.y) ^ 2 < 14 ^ 2 then there = there + 1 end
         end
       end
       local from = s.before or s.from or s.stand
@@ -4357,7 +4389,7 @@ local function lead_inside(obs, foes)
       if s.passer == s.boss then
         local p = memory.passer
         memory.since, memory.pull_seen = obs.tick, obs.tick
-        if not (p and obs.tick >= p.tick and obs.tick - p.tick < 8 and p.d <= s.near_us) then
+        if not (p and obs.tick >= p.tick and obs.tick - p.tick < 8 and p.d <= s.near_us and not p.away) then
           if obs.tick % 80 == 0 then say(obs, string.format("%d of %d in place: %s is waited for", there, all, s.name)) end
           return
         end
@@ -4370,6 +4402,14 @@ local function lead_inside(obs, foes)
       return
     end
     if not u then return end
+    -- He who walks a round has turned and goes: run after, he led the first tank eighty yards into the
+    -- Wyrmguards beyond, and five died (27 Dec 03:38). Out of a throw's reach we go back and wait for the next round.
+    if s and s.passer == s.boss and s.near_us and memory.passer and memory.passer.away and obs.tick - memory.passer.tick < 8
+      and #foes == 0 and u.distance > 30 and not (u.target and string.find(u.target, "[1-9a-f]")) then
+      say(obs, string.format("%s has turned, %.0f yards from me: not followed, we wait for his next round", s.name, u.distance))
+      memory.staging, memory.since = obs.tick, obs.tick
+      return go(obs, s.before or s.from or s.stand)
+    end
     -- One who is led a long way: awake, he is run from at once, to our place at the first crystal.
     -- The rule below went on calling him down from eighteen yards with him awake, and he had his
     -- first tank dead two seconds and nine seconds after he woke, 126 yards from the crystal and
@@ -5549,6 +5589,8 @@ local function unstick(obs, foes, o)
   local k = memory.stuck
   if k and obs.tick < k.tick then k = nil end
   if not o or o.down or #foes > 0 or obs.in_combat or obs.dead or obs.ghost or o.map ~= obs.map or field.gap(obs, o) < 30 then memory.stuck = nil return false end
+  -- In our place while one is fetched: nobody is left behind there (each stepped aside every ten seconds).
+  if o.phase == "pull" and o.behind and near(obs, o.behind, 14) then memory.stuck = nil return false end
   k = k or { x = obs.x, y = obs.y, since = obs.tick, n = place_in(data.members, me) }
   k.tick, memory.stuck = obs.tick, k
   if k.to then
