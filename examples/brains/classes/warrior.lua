@@ -160,14 +160,23 @@ local function tanking(guid)
   return false
 end
 
+-- Whether that enemy is ours by the server's own threat list, whomever it looks at: for the length of a
+-- cast it turns to whom the spell is for and stays ours. (111 warrior recordings of the dungeon parties,
+-- 25 to 27 Dec 2026: 613 of the 615 Taunts wasted on an enemy already on us went where the list held us, and none of
+-- the 4,378 that turned one.)
+local function holds_us(c, guid)
+  local t = wb.threat and wb.threat(guid)
+  return type(t) == "table" and type(t.holder) == "string" and string.lower(t.holder) == string.lower(c.obs.guid)
+end
+
 -- Enemies within `yards` that have somebody other than us, and other than a
--- tank, as their target: the nearest, and how many.
+-- tank, as their target, and are not ours all the same: the nearest, and how many.
 local function loose(c, yards)
   local best, n = nil, 0
   for _, unit in ipairs(c.obs.units) do
     local on = unit.target
     if unit.hostile and not unit.dead and unit.health > 0 and unit.distance <= yards and on and on ~= c.obs.guid and
-       (tonumber(on, 16) or 0) ~= 0 and not tanking(on) then
+       (tonumber(on, 16) or 0) ~= 0 and not tanking(on) and not holds_us(c, unit.guid) then
       n = n + 1
       if not best or unit.distance < best.distance then best = unit end
     end
