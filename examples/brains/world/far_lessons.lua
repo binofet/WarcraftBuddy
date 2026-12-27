@@ -5,12 +5,12 @@
 --   far.input(text)       -- "far lessons on", "far lessons off": one by name first, watched, then the others
 local ride, errands = include("ride"), include("errands")
 local M = {}
-local opened            -- ride.allow is ours: taken back when the trip is over
+local opened            -- { was = ride.allow before us }: given back when the trip is over
 local side_of = function() return nil end
 function M.on() return type(memory.errands) == "table" and type(memory.errands.far) == "table" end
 local function may_ride(obs)
   ride.side = side_of(obs)
-  if not ride.allow then ride.allow, opened = true, true end
+  if not ride.allowed() then opened, ride.allow = { was = ride.allow }, true end
 end
 errands.far_gate = function(obs)
   if not memory.far_lessons then return false end
@@ -20,7 +20,7 @@ end
 function M.step(obs, side)
   side_of = side
   if M.on() then may_ride(obs) return true end      -- after a reload or a restart on the way, too
-  if opened then ride.allow, opened = nil, nil end
+  if opened then ride.allow, opened = opened.was, nil end
   return false
 end
 function M.input(text)
