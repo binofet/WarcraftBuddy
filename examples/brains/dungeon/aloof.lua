@@ -44,6 +44,43 @@ local function keep(of)
   wb.keep(all)
 end
 
+-- A stun that does no damage is in no list of blows: it is worn by one of us, and
+-- among the last casts of whose it is. Learned as a blow is. (Archaedas, Uldaman:
+-- Ground Tremor, 20 yards, two seconds, every 13 to 20 seconds; five of the mage's
+-- Frostbolts broken by it from 12 to 17 yards in one fight, 2026-12-27 04:21:48 to
+-- 04:24:10, dgh-ulda-pk3, and 948 hits on ours in all our recordings there.)
+local function stuns(obs, foes, k, say)
+  if not (rawget(wb, "auras") and rawget(wb, "casts")) then return end
+  local ours = { obs }
+  for _, m in ipairs(obs.party or {}) do if m.in_view ~= false and m.guid then ours[#ours + 1] = m end end
+  for _, on in ipairs(ours) do
+    local worn = wb.auras(on.guid)
+    for _, a in ipairs(type(worn) == "table" and worn or {}) do
+      local f = a.harmful ~= false and type(a.spell) == "number" and wb.spell(a.spell)
+      local stun = false
+      for i = 1, 3 do
+        if type(f) == "table" and type(f.effects) == "table" and type(f.auras) == "table" and f.effects[i] == 6 and f.auras[i] == 12 then stun = true end
+      end
+      if stun and f.range == 0 and type(f.radius) == "number" and f.radius > 0 then
+        for _, u in ipairs(foes or {}) do
+          local was = u.entry and k.of[u.entry]
+          if u.entry and was ~= false and (type(was) ~= "number" or was < f.radius) and u.target ~= on.guid then
+            -- As long back as the stun lasts: it is still worn, so it was cast since.
+            local casts = wb.casts(u.guid, (type(f.duration) == "number" and f.duration > 0 and f.duration or 1) + 1)
+            for _, c in ipairs(type(casts) == "table" and casts or {}) do
+              if c.went and c.spell == a.spell and k.of[u.entry] ~= f.radius then
+                k.of[u.entry] = f.radius
+                keep(k.of)
+                say(obs, string.format("learned: %s stuns all round within %.0f yards: %s", u.name or u.entry, f.radius, f.name or a.spell))
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
 -- Every tick of a fight, before anything else here: who strikes all round.
 function M.learn(obs, foes, say)
   local k = memory.all_round
@@ -51,7 +88,9 @@ function M.learn(obs, foes, say)
   local last = type(k.time) == "number" and k.time < obs.time and k.time or nil
   k.time = obs.time
   -- After a pause (no fight) what was struck meanwhile is not looked at: where they stood is not known.
-  if not last or obs.time - last > 2 or not rawget(wb, "blows") then return end
+  if not last or obs.time - last > 2 then return end
+  stuns(obs, foes, k, say)
+  if not rawget(wb, "blows") then return end
   local list = wb.blows(obs.time - last)
   for _, h in ipairs(type(list) == "table" and list or {}) do
     if h.kind == "spell" and h.landed ~= false and type(h.spell) == "number" then

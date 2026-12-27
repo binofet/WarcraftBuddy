@@ -46,6 +46,29 @@ hits, off = run({ spell = 2, to = "mage", mate = 80 })
 expect(off < 6 and memory.all_round.of[6487] == false, "one struck 28 yards from him: a thrown thing, not round him", off)
 hits, off = run({ here = { keep_off = { [6487] = 20 } } })
 expect(off >= 21, "the row's own yards go before it", off)
+-- A stun without damage: in no list of blows, but worn by us and among his casts.
+-- (Archaedas's Ground Tremor, 20 yards, dgh-ulda-pk3, 2026-12-27 04:21:48 to 04:24:10.)
+FACTS[6524] = { name = "Ground Tremor", range = 0, radius = 20, duration = 2, effects = { 6, 0, 0 }, auras = { 12, 0, 0 } }
+FACTS[3] = { name = "Hammer", range = 10, radius = 0, duration = 2, effects = { 6, 0, 0 }, auras = { 12, 0, 0 } }
+FACTS[4] = { name = "Chill", range = 0, radius = 20, duration = 2, effects = { 6, 0, 0 }, auras = { 33, 0, 0 } }
+local function stunned(spell, who, cast)
+  wb.auras = function(g) return g == who and { { spell = spell, remaining = 1, harmful = true } } or {} end
+  wb.casts = function(g) return g == "b" and { { spell = cast or spell, went = true, ago = 1 } } or {} end
+  local _, off = run({ to = "tank" })
+  wb.auras, wb.casts = nil, nil
+  return off
+end
+off = stunned(6524, "me")
+expect(off >= 21, "stunned by one who strikes all round: beyond his twenty yards", off .. " " .. table.concat(said, " | "))
+expect(stunned(6524, "mage") >= 21, "seen on another of ours: we go as well")
+off = stunned(6524, "tank")
+expect(off < 6, "only his own target stunned: not learned", off)
+off = stunned(6524, "me", 9433)
+expect(off < 6, "a stun he did not cast: not his", off)
+off = stunned(3, "me")
+expect(off < 6, "a stun with a range, on one: not learned", off)
+off = stunned(4, "me")
+expect(off < 6, "all round, but no stun: not learned", off)
 -- Across a restart: memory gone, the kept file read again, its other keys untouched.
 local file = { cleared = { smlib = true } }
 wb.kept, wb.keep = function() return file end, function(t) file = t return true end
