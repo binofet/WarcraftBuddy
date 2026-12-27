@@ -5939,8 +5939,18 @@ local function settle(obs)
     combat.upkeep(obs)
     return true
   end
-  if obs.tick - st.quiet < 80 then return true end
-  say(obs, string.format("settled after %.0f s: rested, nothing new in sight", (obs.tick - st.since) / 4))
+  -- The twenty seconds were never measured. In fifty runs of 2026-12-27 a party
+  -- stood in them rested and ready for 373 s a run (9 %); one that came into sight
+  -- then began a fight 20 times of 538. But the pulls after them brought more than
+  -- we counted less often than others (184 of 656 against 759 of 2,159). So, to
+  -- know: every other rest of a run goes without them, and the line says which.
+  local run = memory.run
+  if st.at_once == nil then
+    run.rests = (type(run.rests) == "number" and run.rests or 0) + 1
+    st.at_once = run.rests % 2 == 0
+  end
+  if not st.at_once and obs.tick - st.quiet < 80 then return true end
+  say(obs, string.format("settled after %.0f s: rested, %s", (obs.tick - st.since) / 4, st.at_once and "at once" or "nothing new in sight"))
   memory.settle = nil
   return false
 end
