@@ -407,7 +407,7 @@ do
     BOOK = opt.book or known(72)
     base({ cooldown = function(id) return id == 72 and opt.cooling or 0 end })
     local plain = wb.spell
-    wb.spell = function(id) local f = plain(id) if f and id == 853 then f.auras = { 12, 0, 0 } f.range = 10 end if f and id == 6552 then f.range = 5 end return f end
+    wb.spell = function(id) local f = plain(id) if f then f.targets = { id == 7267 and 1 or 6, 0, 0 } end if f and id == 7267 then f.auras = { 12, 0, 0 } f.range = 50000 end if f and id == 853 then f.auras = { 12, 0, 0 } f.range = 10 end if f and id == 6552 then f.range = 5 end return f end
     kept = opt.kept
     local list = { foe(X, 18344, "Nexus-Prince Shaffar", opt.far or 3, 0, { casting_spell = opt.spell or 133, cast_remaining = 0.9 }) }
     for _, u in ipairs(others or {}) do list[#list + 1] = u end
@@ -422,6 +422,10 @@ do
   bolt("a paladin: Hammer of Justice, from its own range", "Hammer of Justice", nil, { book = known(853), far = 9 })
   bolt("both known: what interrupts before what stuns", "Shield Bash", nil, { book = known(853, 72) })
   bolt("the interrupt not ready: the stun", "Hammer of Justice", nil, { book = known(72, 853), cooling = 4 })
+  SPELLS[7267], EFFECTS[7267] = "Grovel", { 6, 0, 0 }
+  bolt("Grovel stuns whoever casts it: never", false, nil, { book = known(7267) })
+  bolt("Grovel known too, the interrupt not ready: nothing", false, nil, { book = known(7267, 72), cooling = 4 })
+  SPELLS[7267], EFFECTS[7267] = nil, nil
   bolt("what we know stops nothing: none", false, nil, { book = known() })
   bolt("out of reach: not", false, nil, { far = 9 })
   bolt("not ready: not", false, nil, { cooling = 4 })
@@ -434,6 +438,8 @@ do
     BOOK = known(6552, 72)
     base()
     memory.fighting = 100
+    local plain = wb.spell
+    wb.spell = function(id) local f = plain(id) if f then f.targets = { 6, 0, 0 } end return f end
     local M, u = include("bolt"), foe(X, 18344, "Nexus-Prince Shaffar", 3, 0, { casting_spell = 133, cast_remaining = 0.9 })
     local o = { tick = 1000, time = 250, guid = ME, units = { u }, presses = { { spell = 6552, reason = 94, age = 0.2 } }, power = 1000, power_type = 1, base_mana = 0, moving = false }
     M.stop(o, { u }, function() return false end, function() end)
