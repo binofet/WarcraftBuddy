@@ -2513,7 +2513,7 @@ end
 -- enemy is the tank's there; Lesser Invisibility goes at the next blow. (dg5a-bf-charm1,
 -- the Blood Furnace, 27 Dec 2026, 00:55 to 01:27: 150 kisses, 52 times unseen, 100
 -- mana each, 48 Lashes of 160; under the price of a Seduction, 755 of her 3,147,
--- in 60% of that time.) Told once for each demon and each change of company;
+-- in 73% of that time.) Told once for each demon and each change of company;
 -- looked at again until the client shows it so. Alone she gets back what we took.
 local NEVER, ALONE = { ["Seduction"] = true }, { ["Soothing Kiss"] = true, ["Lesser Invisibility"] = true }
 local function no_charm(pet)

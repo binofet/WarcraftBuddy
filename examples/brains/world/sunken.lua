@@ -9,7 +9,7 @@
 -- Down only from the water over it; up when it is handed in or given up, or when half the breath is gone, a fight or not.
 local M = {}
 local WADE = 1.5                 -- yards: as artisan_dive.lua
-local OVER = 8                   -- yards aside of it at which we go down: the trip ends within 6 of it (quest.lua)
+local OVER = 12                  -- yards aside of it at which it is ours to see to: the trip ends within 6 of it (quest.lua), from() lies 8 off at most
 local REACH = 4                  -- as quest.lua's talk
 local NO = 12                    -- ticks of no before we believe it: as artisan_dive.lua
 
@@ -20,6 +20,22 @@ function M.depth(thing)
   local depth, top = wb.water(thing.x, thing.y, thing.z)
   if type(depth) ~= "number" or type(top) ~= "number" or top - thing.z <= WADE then return nil end
   return top - thing.z, top
+end
+
+-- Where to go down from: 280's charge lies under a ledge of the dam, and 19 of the first 29 dives (27 Dec, 01:09 to 02:13)
+-- were refused for the wall. Where we are, or the nearest of 24 places round it with a clear line; nil: none.
+local function from(obs, thing, top)
+  local function clear(x, y) return wb.sight(x, y, top - 0.2, thing.x, thing.y, thing.z + 2) ~= false end      -- (heights as the client's swim_to asks)
+  if not wb.sight or clear(obs.x, obs.y) then return { x = obs.x, y = obs.y } end
+  local best, least
+  for _, r in ipairs({ 4, 6, 8 }) do
+    for i = 0, 7 do
+      local x, y = thing.x + r * math.cos(i * math.pi / 4), thing.y + r * math.sin(i * math.pi / 4)
+      local off = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2)
+      if (not least or off < least) and clear(x, y) and wb.sight(obs.x, obs.y, top - 0.2, x, y, top - 0.2) ~= false then best, least = { x = x, y = y }, off end
+    end
+  end
+  return best
 end
 
 function M.down(obs, thing)
@@ -34,12 +50,16 @@ function M.down(obs, thing)
   local q = store()
   local d = q.sunk
   if type(d) ~= "table" or d.guid ~= thing.guid or d.map ~= obs.map then
-    d = { guid = thing.guid, map = obs.map, top = top, no = 0 }
+    d = { guid = thing.guid, map = obs.map, top = top, no = 0, from = from(obs, thing, top) }
     q.sunk = d
     wb.log(string.format("diving for %s, %.0f yd down", thing.name or "who takes a quest", under))
   end
   if obs.moving and d.swims then return "going" end
-  local ok, why = wb.swim_to(thing.x, thing.y, thing.z + 1)
+  -- First along the surface to where the line down is clear.
+  local at = type(d.from) == "table" and d.from
+  if at and math.sqrt((at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2) <= 1 then d.from, at = nil, nil end
+  local ok, why
+  if at then ok, why = wb.swim_to(at.x, at.y, top - 1.2) else ok, why = wb.swim_to(thing.x, thing.y, thing.z + 1) end
   d.swims = ok ~= nil and ok ~= false
   if d.swims then d.no = 0 return "going" end
   d.no = d.no + 1

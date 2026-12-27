@@ -117,6 +117,7 @@ local function count(what, n)
   if what == "deaths" and type(sf) == "table" and sf.fight ~= nil and sf.fight == memory.run.pulls then
     memory.run.sap_fail_deaths = (memory.run.sap_fail_deaths or 0) + 1
   end
+  if what == "deaths" and leading then include("hold").death() end
 end
 
 -- ------------------------------------------------------------ tank story
@@ -1431,7 +1432,7 @@ local function recover(obs)
     end
     count("deaths")
     if memory.short_fight then count("short_rest_deaths") end
-    if leading then tank_story(obs, "the tank died") end
+    if leading then tank_story(obs, "the tank died") include("worse").learn(obs.units or {}, here.stops, function(text) say(obs, text) end) end
     -- By what, and how far the leader: what was on us or within fifteen
     -- yards, three at most. (The Horde 61s' hunter died eight times on
     -- 2026-12-25, most of them alone outside, and its lines said "died"
@@ -2346,7 +2347,7 @@ function choose_charmed(obs, foes)
     memory.charmed, memory.changed = guid, true
     if guid then
       local u = find(obs.units, guid)
-      say(obs, "to charm: " .. tostring(u and (u.name or u.entry) or guid))
+      say(obs, (u and hold.banishable(u) and "to banish: " or "to charm: ") .. tostring(u and (u.name or u.entry) or guid))
     end
   end
   return hold.without(foes, guid)
@@ -2435,8 +2436,8 @@ end
 end
 
 -- The controller's part. Returns true when it used the tick.
-local function put_to_sleep(obs, foes, guid, anchor)
-  local spell = CONTROL[obs.class]
+local function put_to_sleep(obs, foes, guid, anchor, spell)
+  spell = spell or CONTROL[obs.class]
   local unit = spell and find(foes, guid)
   if not unit or not camp.known(spell) then return false end
   if camp.aura(unit.guid, spell) then return false end
@@ -2446,11 +2447,23 @@ local function put_to_sleep(obs, foes, guid, anchor)
     go(obs, to, "nearer to put it to sleep")
     return true
   end
+  if spell == "Banish" then return camp.press(obs, spell, unit.guid) end   -- wakeful.lua is the sheep's
   local wakeful = include("wakeful")   -- its kind immune: we fight instead
   if wakeful.watch(obs, camp.known(spell), unit, party and party[1] ~= me and party[1] or nil, say) then return false end
   if not camp.press(obs, spell, unit.guid) then return false end
   wakeful.pressed(unit)
   return true
+end
+
+local healer_mana   -- below
+-- The warlock's part for the one his leader named: his Succubus, told each tick, or a Banish of
+-- his own. `alone`: nobody else is left; then only while the healer is dry (hold.keep). True: the tick is used.
+local function put_away(obs, guid, anchor, alone)
+  if obs.class ~= 9 then return false end
+  local unit = find(obs.units, guid)
+  if not unit or not include("hold").banishable(unit) then class.pet_hold(obs, guid) return false end
+  if alone and not include("asleep").dry(healer_mana(obs)) then return false end
+  return put_to_sleep(obs, obs.units, guid, anchor, "Banish")
 end
 
 -- Where a ranged member or the healer waits for a pull: on the near side of
@@ -3137,7 +3150,7 @@ function member_fight(obs, foes, role, orders)
     foes = include("hold").without(foes, orders.charmed)
     if foes[1].guid ~= orders.charmed then
       gently(obs, foes, orders.charmed)
-      if obs.class == 9 then class.pet_hold(obs, orders.charmed) end
+      if put_away(obs, orders.charmed, orders.anchor) then return end
     end
   end
   if include("swarm").fight(obs, foes, party.healer, go, say) then return end
@@ -3770,7 +3783,7 @@ local function member(obs, name)
 end
 
 -- The healer's share of mana, from her party frame; nil with no healer heard.
-local function healer_mana(obs)
+function healer_mana(obs)
   for name, h in pairs(memory.heard or {}) do
     if h.role == "healer" and not h.dead then
       local m = member(obs, name)
@@ -4320,7 +4333,7 @@ local function finish_run(obs)
                          r.short_rests or 0, r.short_rest_deaths or 0, r.sleepers or 0, r.tank_deaths or 0, r.oom_calls or 0,
                          100 * (r.start_mana or 0) / math.max(r.start_fights or 0, 1), r.dry_starts or 0, r.retreats or 0, r.tails or 0, r.settles or 0, r.stuck or 0, r.walk_taunts or 0,
                          r.sap_held or 0, r.sap_failed or 0, r.sap_fail_deaths or 0,
-                         r.callers_learned or 0, r.caller_goes or 0, r.caller_stops or 0))
+                         r.callers_learned or 0, r.caller_goes or 0, r.caller_stops or 0) .. include("hold").run_word(r))
   include("events").out("run_end", obs.time, { run = r.n or 0, instance = party.instance, seconds = math.floor(obs.time - (r.at or obs.time) + 0.5), pulls = r.pulls or 0,
                                                kills = r.kills or 0, bosses = r.bosses or 0, deaths = r.deaths or 0, wipes = r.wipes or 0 })
   if r.used == true then
@@ -4477,7 +4490,10 @@ function lead_fight(obs, foes)
   local r = memory.run
   if include("haul").volley(obs, foes, camp.press, camp.known, say) then return end
   -- The healer is dry: what the tank keeps for the worst, one at a time.
-  if memory.oom_at and (memory.now or 0) - memory.oom_at < 20 then
+  -- Not before what killed him at this boss before has come (worse.lua); then at once.
+  local tell = function(text) say(obs, text) end
+  if include("worse").now(foes) then memory.oom_at = memory.now or 0 end
+  if memory.oom_at and (memory.now or 0) - memory.oom_at < 20 and not include("worse").wait(foes, here.stops, tell) then
     include("events").out("healer_dry", obs.time, { who = include("events").name(memory.oom_who) })
     for _, name in ipairs(LAST_DITCH) do
       local id = camp.known(name)
@@ -5947,7 +5963,7 @@ local function clear(obs, foes, goal)
                            type(memory.fight_gap) == "number" and string.format(" anchor_gap=%.0f", memory.fight_gap) or ""))
     include("events").out("fight_over", obs.time, { fight = memory.run.pulls or 0, seconds = obs.time - memory.fighting, hp = obs.health / math.max(obs.max_health, 1),
                                                     most = memory.run.most or 0, leader_died = false })
-    include("hold").told(obs, say)
+    include("hold").told(obs, say, healer_mana(obs))
     include("let_go").over(obs, say)   -- one that swims and will not stay
     memory.fight_gap = nil
     if memory.pull_spot then
@@ -8171,7 +8187,7 @@ function follow(obs, foes, role)
   end
   -- Only the charmed one left, and the leader has not let it go: she holds it on, we leave it (hold.lua).
   if orders.phase == "fight" and leader and not leader.dead and st.map == obs.map and include("hold").alone(foes, orders.charmed) then
-    if obs.class == 9 then class.pet_hold(obs, orders.charmed) end
+    if put_away(obs, orders.charmed, orders.anchor, true) then return end
     if #foes > 0 then wb.stop_attack() foes = {} end
     -- The heals of a fight are in member_fight, which this leaves out.
     if role == "healer" and (mend.shape(obs) or mend.run(obs, leader.guid, true) or combat.support(obs)) then return end
@@ -8626,6 +8642,7 @@ local function buy(obs)
       -- Super and Major Mana, which none of ours brews: four kinds deep then, as in
       -- stock_up.lua, the best on offer first. (With two, no healer of 65 could order any.)
       ok, err = pcall(supply.want, obs, { mana = 9, keep = 3000, share = 0.25, full = true, fit = (obs.level or 0) >= 55 and 4 or 2 })
+      if ok then ok, err = pcall(include("potion_wish").step, obs, supply, 9, math.floor(math.min((obs.money or 0) * 0.25, (obs.money or 0) - 3000))) end
     end
     if not ok and not memory.want_err then memory.want_err = true say(obs, "supply: want failed: " .. tostring(err)) end
   end
@@ -8787,7 +8804,7 @@ function decide(obs)
   if camp.carry(obs) then return end   -- a torch for a brazier, and the like
   if fund(obs) then return end   -- gold to a healer short of it
   if not party.raid then   -- mana potions to a healer short of them
-    if role_of(obs) == "healer" then include("share").tell(obs, camp.potion_count(obs), tell_all)
+    if role_of(obs) == "healer" then include("share").tell(obs, camp.potion_list(obs), tell_all)
     elseif obs.tick % 8 == 0 or type(memory.potion_gift) == "table" and memory.potion_gift.open then
       if include("share").offer(obs, camp.potion_list(obs), memory.now or 0, say) then return end
     end
@@ -9160,7 +9177,7 @@ function on_message(peer, text)
       if memory.short_fight then count("short_rest_deaths") end
     end
     if seen and words[4] ~= "1" and seen[peer] ~= "lies" then seen[peer] = nil end
-    memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1", shackle = words[6] == "2", charm = words[6] == "3",
+    memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1", shackle = words[6] == "2", charm = words[6] == "3" or words[6] == "5", banish = words[6] == "4" or words[6] == "5",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
                            unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1",
                            z = tonumber(words[16]), start = words[17], stocking = words[18] == "1" }
@@ -9214,7 +9231,7 @@ function on_message(peer, text)
   elseif words[1] == "fd" and type(words[2]) == "string" then   -- another of us funds them: not twice
     if type(memory.funded_heard) ~= "table" then memory.funded_heard = {} end
     memory.funded_heard[string.lower(words[2])] = memory.now or 0
-  elseif words[1] == "mp" then include("share").heard(peer, words[2], memory.now, words[3])   -- a healer's mana potions
+  elseif words[1] == "mp" then include("share").heard(peer, words[2], memory.now, words[3], words[4])   -- a healer's mana potions
   elseif words[1] == "home" and party then include("homes").heard(peer, words[2], words[3], words[4], memory.now, words[5])
   elseif words[1] == "homes" and party and peer == party[1] and not leading then
     local h = include("by_home").answer(rawget(wb, "items") and wb.items() or {})
@@ -9639,6 +9656,7 @@ end
 function on_input(text)
   if string.match(text, "^flags .+") then memory.flags_ask = string.lower(string.sub(text, 7)) return end
   if text == "thrown" then include("down").told() return end
+  if include("hold").trial(text) then return end
   if text == "trace" then memory.trace_till = (memory.last_tick or 0) + 240 return end
   if string.match(text, "^party ") then   -- "party <tank> <healer> <three more> <dungeon>": one run together (chance.lua)
     local five, why = include("chance").order(text, data, me)

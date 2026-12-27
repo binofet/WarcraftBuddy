@@ -256,6 +256,17 @@ end
 expect(memory.phase == "lost" and memory.run.wipes == 1, "no healer left and fewer than five up: lost, and nobody releases yet", memory.phase)
 expect(memory.run.over and not memory.begun, "the next try is a run of its own")
 expect(not memory.route_known and not memory.route_lost, "a wipe forgets the hunted one, whose id is new afterwards")
+-- Nor when told to, while one who can raise lives here.
+do
+  local m = members[1]
+  local class = m.class
+  m.class = 5
+  hear(m.name, 409, 1000, -900, -180)
+  local ok, why = pcall(on_input, "release")
+  expect(not ok and memory.phase == "lost" and string.find(tostring(why), m.name, 1, true), "a priest lives: told to release, it is refused, and who lives is named", tostring(why))
+  hear(m.name, 409, 1000, -900, -180, "0 0 1 0")
+  m.class = class
+end
 on_input("release")
 expect(memory.phase == "wipe", "until told to", memory.phase)
 
@@ -1402,6 +1413,40 @@ do
 end
 
 -- The hall before Broodlord: the hurt are waited for where it begins, and no longer once the raid is on its way.
+-- Firemaw walks a round: all in their places first, however long it takes, and fetched when it brings him near.
+do
+  start("Maldan", 1, {})
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  local lacking = buffs.lacking
+  buffs.lacking = function() return 0 end
+  local b, at
+  for i, s in ipairs(D.instances.bwl.stops) do if s.boss == 11983 then b, at = s, i end end
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  local fetched, approach = false, wb.approach
+  rawset(wb, "approach", function(guid) fetched = fetched or guid == "firemaw" return true end)
+  local function wait(from, n, d, x)
+    for tick = from, from + n do
+      memory.now = tick / 4
+      if tick == 20 then memory.instance, memory.begun, memory.stop, memory.unbuffed, memory.run = "bwl", true, at, true, { n = 1, at = 0, down = {} } end
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", x or b.wait.x, b.wait.y, i)) end
+      local him = foe(9, nil, 400000, 11983)
+      him.guid, him.distance, him.x, him.y, him.z = "firemaw", d - 28, b.stand.x + d, b.stand.y, 449
+      memory.passer = { d = d, tick = tick }
+      decide(look(tick, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = d < 120 and { him } or {} }))
+    end
+  end
+  wait(1, 700, 150)
+  expect(memory.phase == "pull" and memory.staging and not fetched, "a hundred seconds and more he is waited for", tostring(memory.phase))
+  wait(702, 6, 79, b.wait.x - 60)
+  expect(not fetched and memory.staging, "near, but the raid is not in place: not yet")
+  wait(709, 8, 79)
+  expect(fetched and not memory.staging, "all in place and he at his turn: fetched", tostring(memory.phase))
+  rawset(wb, "approach", approach)
+  buffs.lacking = lacking
+end
+
 do
   start("Maldan", 1, {})
   local D = include("data")
@@ -1525,7 +1570,7 @@ do
       moved = moved or memory.backfor
     end
     expect(memory.phase ~= "pull" and moved and moved.x == -7660, "healers dead in the hall: back for them, no pull", memory.phase .. " " .. tostring(moved and moved.x))
-    memory.backfor, memory.run.backs, memory.mourn, memory.door_of, memory.phase, memory.anchor, memory.wait_at = nil, nil, nil, nil, "ready", nil, nil
+    memory.backfor, memory.run.backs, memory.mourn, memory.doors, memory.phase, memory.anchor, memory.wait_at = nil, nil, nil, nil, "ready", nil, nil
   end
   -- No tank of this scene carries a buff: he waits for them, and logs each tank's line.
   local logged, log = {}, wb.log
@@ -1614,7 +1659,7 @@ do
     local at = { map = 469, x = b.wait.x, y = b.wait.y, z = 449.3, in_combat = true, units = { w } }
     -- But not while Firemaw is on his way past: as he goes.
     local foes, off = wb.foes, 80
-    rawset(wb, "foes", function() return { { guid = "fire", entry = 11983, x = b.stand.x + off, y = b.stand.y, z = 449, hostile = true, distance = off } } end)
+    rawset(wb, "foes", function() return { { guid = "fire", entry = 11983, x = b.stand.x + off, y = b.stand.y, z = 449, health = 400000, max_health = 400000, hostile = true, distance = off } } end)
     for tick = 431, 434 do off = off - 6 memory.now = tick / 4 decide(look(tick, 1, at)) end
     local waits = memory.phase
     for tick = 435, 438 do off = off + 6 memory.now = tick / 4 end
@@ -2212,6 +2257,21 @@ do
   expect(chose == 2 and memory.call and memory.call.chosen, "spoken to, and his silence taken for the answer", chose)
   expect(memory.stop == stops and memory.phase == "pull", "nobody goes on without him", tostring(memory.stop) .. " " .. tostring(memory.phase))
   expect(memory.anchor and memory.anchor.x == v.stand.x and memory.behind.x == v.wait.x, "the tank has his place, the raid its own")
+  -- What was pulled before him, alive yet and far off, calls nothing off while he speaks: every look a pull.
+  do
+    local pulls = 0
+    memory.pulling, memory.pull_from = "seether", { guid = "seether", x = v.x - 200, y = v.y, reach = 45 }
+    for tick = 241, 248 do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f %.0f 100 100 0 0 g%d 90", v.x, v.y, v.z, i)) end
+      local him, old = foe(9, nil, 999300, 13020), foe(4, nil, 90000, 12464)
+      him.guid, him.hostile, him.max_health, him.distance = "vael", false, 3331000, 3
+      old.guid, old.x, old.y, old.z, old.distance = "seether", v.x - 60, v.y, v.z, 60
+      decide(look(tick, 1, { map = 469, x = x, y = v.y, z = v.z, units = { him, old } }))
+      if memory.phase == "pull" and memory.behind and memory.behind.x == v.wait.x then pulls = pulls + 1 end
+    end
+    expect(pulls == 8, "one pulled before and alive does not call it off while he speaks", pulls)
+  end
   -- After a wipe he lies in wait as an enemy: an ordinary pull, to the same places.
   memory.call, memory.anchor, memory.behind, memory.phase = nil, nil, nil, "ready"
   for tick = 241, 300 do
@@ -3652,6 +3712,62 @@ do
   local m = done("move")
   expect(m and math.abs(m[1] - st.x) < 1 and math.abs(m[2] - (st.y - 35)) < 1, "the first healer waits in reach of where he is met", m and m[1] .. " " .. m[2])
   st.before, st.careful, st.wait = was[1], was[2], was[3]
+end
+
+-- Vaelastrasz is fetched with Firemaw in sight a floor above: no healer sets out for a place of
+-- Firemaw's. And held still by his tank, off his own place, he is struck once settled, not half a minute on.
+do
+  local D = include("data")
+  local v
+  for _, s in ipairs(D.instances.bwl.stops) do if s.boss == 13020 then v = s end end
+  local function him_at(x, y, target, px, py)
+    local him = foe(9, target, 999300, 13020)
+    him.guid, him.max_health, him.x, him.y, him.z, him.reach = "vael", 3331000, x, y, v.z, 13
+    him.distance = math.sqrt((x - px) ^ 2 + (y - py) ^ 2)
+    return him
+  end
+  local function word(phase) on_message("maldan", string.format("rs %s 469 %.1f %.1f %.1f vael %.1f %.1f %.1f %.1f %.1f %.1f m1 maldan=vael", phase, v.stand.x, v.stand.y, v.z, v.stand.x, v.stand.y, v.z, v.wait.x, v.wait.y, v.z)) end
+  follower("Malmir", 5, { "Greater Heal", "Renew" })
+  did = {}
+  local astray
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    word("pull")
+    local above = foe(8, nil, 999300, 11983)
+    above.guid, above.x, above.y, above.z, above.distance = "firemaw", -7534, -1036, 449, 70
+    decide(look(tick, 5, { map = 469, x = v.wait.x, y = v.wait.y, z = v.z, units = { him_at(-7484, -1016, nil, v.wait.x, v.wait.y), above } }))
+    local m = done("move")
+    if m and (m[1] - v.wait.x) ^ 2 + (m[2] - v.wait.y) ^ 2 > 12 ^ 2 then astray = m[1] .. " " .. m[2] end
+  end
+  expect(not astray, "no healer sets out for another's place while he is fetched", astray)
+  follower("Maltok", 8, { "Frostbolt" })
+  local C = include("combat")
+  local was, first = C.fight, nil
+  C.fight = function() first = first or memory.now * 4 end
+  for tick = 1, 100 do
+    memory.now = tick / 4
+    word("fight")
+    decide(look(tick, 8, { map = 469, in_combat = true, x = v.wait.x, y = v.wait.y, z = v.z, units = { him_at(v.stand.x - 1, v.stand.y + 15, "m1", v.wait.x, v.wait.y) } }))
+  end
+  expect(first and first <= 45, "held still off his place, he is struck once settled", first)
+  C.fight = was
+end
+
+-- Held and let go again below the ramp of Blackwing Lair: gathered at the way in, not at the top of
+-- the ramp, whose pack may live. Set down at the top, the place is there.
+for _, at in ipairs({ { x = -7495, y = -996, z = 408.6, up = false }, { x = -7505, y = -965, z = 424, up = true } }) do
+  follower("Maldan", 1, {})
+  on_input("place bwl")
+  local D = include("data").instances.bwl
+  did = {}
+  for tick = 1, 500 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(include("data").members[i], string.format("rh 469 %.0f %.0f %.0f 100 100 0 0 g%d 90", at.x, at.y, at.z, i)) end
+    decide(look(tick, 1, { map = 469, x = at.x, y = at.y, z = at.z, units = {} }))
+  end
+  local m = done("move")      -- (from the room below only after two minutes: `stranded`)
+  local to = at.up and D.arrive_too or D.arrive
+  expect(m and (m[1] - to.x) ^ 2 + (m[2] - to.y) ^ 2 < 19 ^ 2, at.up and "set down at the top of the ramp we gather there" or "from the room below we gather at the way in", m and m[1] .. " " .. m[2])
 end
 
 -- Set upon by one we never pulled, tanks holding him out of the leader's sight: the fight is not over.

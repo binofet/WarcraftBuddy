@@ -47,6 +47,14 @@ local function rate(j, unit)
   return n / (j.time - from)
 end
 
+-- Whether it joined the fight under way, and what it deals a second (nil: nothing seen).
+-- `over`: of the last fight; the leader's death ends it before anybody asks.
+function M.deals(guid, over)
+  local j = over and memory.fighting == nil and memory.came_later or book()
+  if type(j) ~= "table" or type(j.who) ~= "table" or type(j.dealt) ~= "table" or type(j.from) ~= "table" then return false, nil end
+  return j.who[guid] == true, rate(j, { guid = guid })
+end
+
 -- Is `unit` to be struck before `now`? Why, or nil. Weaker in kind too, or two alike
 -- would take turns.
 function M.first(unit, now, boss)
