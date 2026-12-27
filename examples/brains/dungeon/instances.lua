@@ -399,8 +399,8 @@ M.instances.sfk = {
   exit = { x = -231.0, y = 2105.1, z = 79.8 },
   stops = {
     { boss = 3914, name = "Rethilgore", x = -252.1, y = 2123.1, z = 81.2 },
-    { talk = 3849, says = "door", opens = 18895, name = "free Deathstalker Adamant", x = -243.7, y = 2113.7, z = 81.3,
-      alliance = { talk = 3850, name = "free Sorcerer Ashcrombe", x = -240.9, y = 2122.5, z = 81.3 } },
+    { talk = 3849, says = "door", opens = 18895, name = "free Deathstalker Adamant", x = -243.7, y = 2113.7, z = 81.3, cell = 18934,
+      alliance = { talk = 3850, cell = 18936, name = "free Sorcerer Ashcrombe", x = -240.9, y = 2122.5, z = 81.3 } },
     { boss = 3886, name = "Razorclaw the Butcher", x = -202.6, y = 2258.0, z = 76.3 },
     { boss = 3887, name = "Baron Silverlaine", x = -275.3, y = 2297.4, z = 76.2 },
     { boss = 4278, name = "Commander Springvale", x = -222.6, y = 2259.4, z = 102.8 },
@@ -414,6 +414,11 @@ M.instances.sfk = {
   -- then the door is no reason to give up a stop. (dgh, 2026-12-23 14:57:
   -- Arugal's Lair, shut until Nandos falls, cost Fenrus, Nandos and Arugal.)
   opened_by = { ["Arugal's Lair"] = 3927 },
+  -- The three cells and the lever of each, by where they stand (published spawns,
+  -- two to three yards apart). Each is opened only for who sits in it. (Degdan's
+  -- five, 2026-12-27 09:06:05 to 09:19:29: the wolf's cell between, 18935, was
+  -- taken for a door on the way, stayed shut, and Ashcrombe was passed over for it.)
+  cells = { [18934] = 18900, [18935] = 101811, [18936] = 18901 },
 }
 
 -- Blackfathom Deeps, for the Horde party after its clean Shadowfang Keep run
