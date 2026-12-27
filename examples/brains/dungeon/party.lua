@@ -2816,6 +2816,16 @@ local function tank_fight(obs, foes)
   if off_blast(obs, foes) then return end
   if not party.raid and include("cone").step(obs, foes, go, say) then return end   -- sprayed at another, the tank between
   local target = loose(obs, foes) or find(foes, memory.target) or foes[1]
+  -- A walk begun to another one ends when what we are on now is in reach: the class file
+  -- orders nothing there, and the walk ran on. (Ourdan, the Mana-Tombs, 2026-12-26
+  -- 23:35:17, from the recording: for one tick to a Sorcerer 37 yards off, then on the
+  -- Darkcaster beside him again; he ran the whole way there with it at his back, and
+  -- back, out of the healer's sight, and died.)
+  local to = memory.closing_on
+  if type(to) == "table" and to.guid ~= target.guid and target.distance <= 5 and memory.walk_ended ~= to.asked then
+    memory.walk_ended = to.asked   -- once for each walk
+    wb.stop()
+  end
   if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and
      camp.press(obs, "Defensive Stance") then return end
   -- A warrior's Taunt is the class file's (30 yards, any facing, #349); this
