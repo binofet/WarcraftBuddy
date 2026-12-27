@@ -33,6 +33,58 @@ local function shown(obs, entry)
   return false
 end
 
+-- What one that brings a boss called, and a wipe left alive: it goes back to where it
+-- came from, and while it lives there the thing cannot be pressed. Sought there.
+-- (Ragdan's five, Razorfen Downs, 2026-12-26 23:14:04: a wipe in the gong's second
+-- wave; two of its four Tomb Reavers stood 90 yards off in full health, and from
+-- 23:19 the five stood in full health by the gong, waiting for them.)
+-- Kept with the run: what is known of the lever itself is begun anew after a wipe.
+local function own(stop)
+  local run = memory.run
+  if type(stop) ~= "table" or not stop.brings or type(run) ~= "table" then return nil end
+  if type(run.called) ~= "table" then run.called = {} end
+  local t = run.called[stop.name]
+  if type(t) ~= "table" then t = {} run.called[stop.name] = t end
+  if type(t.called) ~= "table" then t.called = {} end
+  return t
+end
+-- Each we fight from the press on.
+function M.fight(foes, stop)
+  local t, c = own(stop), memory.chore
+  if not t or type(c) ~= "table" or c.name ~= stop.name or type(c.at) ~= "number" then return end
+  for _, u in ipairs(foes) do
+    if u.guid and not u.is_player then t.called[u.guid] = u.name or tostring(u.entry) end
+  end
+end
+-- The nearest of them alive, where it stands; "wait" while the way is worked out; nil: none.
+function M.left(obs, stop, say)
+  local t = own(stop)
+  if not t or obs.in_combat or not next(t.called) or not rawget(wb, "foes") then return nil end
+  for _, o in ipairs(obs.objects or {}) do   -- it can be pressed again: none of them is left
+    if o.entry == stop.click and o.ready and math.floor((o.flags or 0) / NO_CLICK) % 2 == 0 then t.called = {} return nil end
+  end
+  local ok, all = pcall(wb.foes, 200)
+  local best
+  for _, u in ipairs(ok and type(all) == "table" and all or {}) do
+    if t.called[u.guid] and not u.dead and (u.health or 1) > 0 and type(u.x) == "number" and type(u.z) == "number" and
+       (not best or (u.distance or 0) < (best.distance or 0)) then best = u end
+  end
+  if not best then return nil end
+  local name = t.called[best.guid]
+  local way, why = wb.path(best.x, best.y, best.z)
+  if way == nil and why == "planning" then return "wait" end
+  if type(way) ~= "table" or way.partial then
+    t.called[best.guid] = nil
+    say(obs, string.format("%s, called by %s: alive %.0f yards off, and no way to it", tostring(name), stop.name, best.distance or 0))
+    return nil
+  end
+  if t.sought ~= best.guid then
+    t.sought = best.guid
+    say(obs, string.format("%s, called by %s, is left alive, %.0f yards off at %.0f %.0f: there first", tostring(name), stop.name, best.distance or 0, best.x, best.y))
+  end
+  return { x = best.x, y = best.y, z = best.z }
+end
+
 -- True while at it; false when the door is open, or it came to nothing.
 function M.pull(obs, stop, use)
   local lever, open
