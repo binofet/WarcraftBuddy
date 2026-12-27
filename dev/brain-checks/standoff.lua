@@ -87,4 +87,22 @@ expect(pvp.step(hit, nil) == true and not pvp.protected(obs(4)), "one strikes us
 memory = { pvp = { avoid = {}, ground = { map = 1 } } }
 expect(pcall(pvp.step, obs(5), nil), "a memory of another shape: no error")
 wb.spell = spell
+-- By a guard of both sides nobody begins it (Gadgetzan's inn, 26 Dec).
+local function by(t, faction, over)
+  local o = obs(t, over)
+  if faction then o.units[2] = { guid = "G", entry = 9460, level = 57, faction = faction, hostile = false, dead = false, health = 9, max_health = 9, distance = 30, x = o.x, y = 30, z = 0 } end
+  return o
+end
+at, foe, memory = 20, 900, {}
+expect(pvp.step(by(1, 475), nil) == false, "a bruiser of Gadgetzan in sight: not begun")
+expect(pvp.step(by(2), nil) == false, "hidden by the crowd a moment later: still not")
+local hit = by(3, 475, { in_combat = true, health = 900 })
+hit.units[1].unit_flags, hit.units[1].target = 0x80000, "me"
+expect(pvp.step(hit, nil) == true, "struck there: we defend ourselves")
+memory = {}
+expect(pvp.step(by(1, 85), nil) == true, "a guard of one side: as ever")
+memory = {} pvp.step(by(1, 475), nil)
+expect(pvp.step(by(2, nil, { x = 150 }), nil) == true, "out of its sight: as ever")
+memory = { pvp = { avoid = {}, guard = 5 } }
+expect(pcall(pvp.step, by(1), nil), "a memory of another shape: no error")
 if bad > 0 then error(bad .. " wrong") end

@@ -4,7 +4,7 @@ local company, said, fights = false, {}, 0
 local inc = { class = { avoided = function() return false end, fight = function() fights = fights + 1 return true end },
               company = { on = function() return company end } }
 function include(n)
-  if not inc[n] then inc[n] = assert(loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  if not inc[n] then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
   return inc[n]
 end
 memory = {}
