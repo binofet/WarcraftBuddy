@@ -381,6 +381,7 @@ local function free(obs, id, peer)
   if type(memory.mount) == "table" and memory.mount.trip then return false end
   if not w.dungeon and ((obs.free_slots or 0) < 1 or memory.bags_full) then return false end
   for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end       -- Resurrection Sickness
+  if type(memory.over_sea) == "table" and memory.over_sea.list then return false end      -- over the sea with quests to hand in (over_sea.lua, on)
   if w.journey and include("abroad").taken(obs, w.dungeon) then return false end
   if w.march and taken(obs, w, peer and { [peer] = true }) then return false end
   local rest = store().rest
