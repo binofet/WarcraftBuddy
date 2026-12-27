@@ -108,7 +108,11 @@ function M.up(obs, phase, told)
   local spell = wb.self_raise()
   if not spell or spell == 0 then return false end
   for _, u in ipairs(obs.units or {}) do
-    if u.hostile and not u.dead and (u.distance or 0) <= NOTICED then
+    -- As far as this one notices one of our level (the same function: twenty, one more or less a level).
+    -- Four Technicians of level 60 stood 29 yards from the only stone, forty dead (27 Dec 02:56:31).
+    local far = u.level and u.level > 0 and obs.level and math.max(5, math.min(NOTICED, 20 + u.level - obs.level)) or NOTICED
+    if u.in_combat or math.floor((u.unit_flags or 0) / 0x80000) % 2 == 1 then far = NOTICED end      -- after somebody yet: gone home first
+    if u.hostile and not u.dead and (u.distance or 0) <= far then
       if memory.stone_wait ~= u.guid then
         memory.stone_wait = u.guid
         wb.log(string.format("STONE not yet: %s stands %.0f yards from my body", u.name or tostring(u.entry), u.distance or 0))
