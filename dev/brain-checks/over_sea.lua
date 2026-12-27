@@ -164,5 +164,26 @@ memory.over_sea.list, high = nil, { map = 0, x = 1000 }
 sea.landed(obs(t + 2, over), {}, HUBS[2])
 expect(not memory.over_sea.list, "ground far over us on the way: not")
 high = nil
+-- Killed before the ride: the trip is off, by that ride until the next level; through life.lua, which walks it.
+t = start(1000)
+local life = include("life")
+local quests = held(493, 1065)
+memory.life.settled = true
+memory.over_sea.at = nil
+local way = sea.choose(obs(t, { quests = quests }), side)
+memory.life.ride = way
+expect(way and not sea.fallen(obs(t + 1, { quests = quests }), way), "nobody died: on")
+memory.stats.deaths = memory.stats.deaths + 1
+expect(not sea.fallen(obs(t + 2, { map = 0, quests = quests }), way), "killed over there: the landing's own rule")
+wb.riding = function() return "0xf12" end
+expect(not sea.fallen(obs(t + 2, { quests = quests }), way), "aboard: rides on")
+wb.riding = function() end
+expect(not life.ride_away(obs(t + 3, { quests = quests }), side) and memory.life.ride == nil and said[#said]:find("killed on the way to the", 1, true), "killed on the way to the ride: the trip is off", said[#said])
+memory.over_sea.at = nil
+expect(not sea.choose(obs(t + 300, { quests = quests }), side), "not by it again at this level")
+memory.over_sea.at = nil
+expect(sea.choose(obs(t + 600, { quests = quests, level = 26 }), side), "a level on: again")
+memory.stats.deaths = 99
+expect(not sea.fallen(obs(t + 700), { name = way.name, from = way.from, to = way.to }), "a ride for no quest, or begun before this: as it was")
 expect(off, "as shipped: nobody sets out")
 if bad > 0 then error(bad .. " wrong") end

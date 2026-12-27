@@ -1553,6 +1553,7 @@ local function ride_away(obs, side)
   end
   local route = memory.life.ride
   if not route then memory.ride = nil return false end
+  if include("over_sea").fallen(obs, route) then memory.life.ride, memory.ride = nil, nil return false end
   -- To the dock by the town's own way out, as a leave walks (out_by_via).
   if type(route.from) == "table" and route.from.x and obs.map == route.from.map and not (wb.riding and wb.riding()) and
      out_by_via(obs, side, route.from, route) then return true end
