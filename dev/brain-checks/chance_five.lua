@@ -87,6 +87,7 @@ expect(left == 0, "nobody parts at the start")
 memory.run.done, memory.run.down = true, { [1] = true, [2] = true }
 decide(obs_at(1001, 1, { "Healo" }))
 expect(word("healo part done") and left == 1 and heard("the run is done, 2 bosses down"), "after the run they part", said[#said])
+expect(word("healo downs 2"), "and the others are told how many fell")
 expect(store.chance == nil and store.bars == 1, "nothing of it is kept")
 decide(obs_at(1002, 1))
 expect(left == 1, "parted once")
@@ -194,8 +195,11 @@ do
 end
 on_message("Mago", "part done") decide(obs_at(4001, 1))
 expect(not heard("over ("), "only the leader's word parts us")
+on_message("Mago", "downs 9")
+on_message("Tanko", "downs 7")
 on_message("Tanko", "part three_wipes") decide(obs_at(4002, 1))
 expect(heard("over (wc), three wipes"), "the leader's word parts us", said[#said])
+expect(heard("three wipes, 7 bosses down"), "with the bosses the leader counted, not our own none", said[#said])
 start("Healo", "dungeon") party() on_input(FIVE)
 decide(obs_at(4000, 1))
 memory.chance.ask = {}
