@@ -90,9 +90,9 @@ held = { item(LINEN, 2), item(SHIRT, 1) }
 expect(not workshop.step(look(1020)) and #casts == 2, "no thread: nothing more, and no bolts for their own sake", #casts)
 expect(said("the first piece in Tailoring: Bolt") == 1 and said("craft: made 1 Shirt, Tailoring 1 of 75") == 1, "said", table.concat(logs, "; "))
 expect(not workshop.lacks(look(1021)), "thread nobody sells is not looked for", "")
-sellers[THREAD] = { {} } held = { item(BOLT, 1) }
+sellers[THREAD] = { {} } held = { item(BOLT, 5) }
 local l = workshop.lacks(look(1022))
-expect(l and l.item == THREAD and l.count == 5, "thread a vendor has: five pieces' worth", l and l.count)
+expect(l and l.item == THREAD and l.count == 5, "thread a vendor has: for the five bolts we hold", l and l.count)
 held = { item(THREAD, 1) } sellers[BOLT] = {}
 local ROD = 6218
 recipes[#recipes + 1] = { spell = 3915, name = "Runed Rod", skill = 197, colour = "orange", makes = ROD, reagents = { { item = COPPER, count = 1 } } }

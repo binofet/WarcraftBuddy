@@ -26,7 +26,7 @@ M.ONCE = { [6218] = true, [6339] = true, [11130] = true, [11145] = true, [16207]
 local FITS = { [393] = { [165] = true }, [186] = { [164] = true, [202] = true, [755] = true }, [182] = { [171] = true, [773] = true } }     -- what one gathers, and who works it
 local CREATE, ENCHANT, DISENCHANT, PROSPECT, MILL, FOCUS = 24, 53, 99, 127, 158, 8
 local NO_FOCUS, NO_REAGENT = 102, 100                       -- the server's reasons (SpellCastResult)
-local WAIT, MINUTE, LOT = 48, 240, 5                        -- ticks a piece may take beyond its cast; ticks; pieces to buy for at once
+local WAIT, MINUTE = 48, 240                                -- ticks a piece may take beyond its cast; ticks
 local LOOK = 120                                            -- ticks between two looks at the bags with nothing to do
 local NEAR = 300                                            -- yards to an anvil we have seen
 
@@ -118,6 +118,11 @@ local function piece(obs, w, r)
   end
 end
 
+-- How many pieces a craft can still learn from before its next rank: a piece teaches one point at most.
+function M.room(line)
+  local s = skills()[line]
+  return s and math.max(s.max - s.value, 0) or 0
+end
 local RANK = { orange = 1, yellow = 2, green = 3 }
 -- What it costs us: what a vendor gives for the reagents, less what he gives for the piece.
 local function loss(r)
@@ -126,12 +131,12 @@ local function loss(r)
   local f = r.makes and wb.item(r.makes)
   return sum - (f and f.sell_price or 0)
 end
--- One of its kind that sold for more than it costs, and of which few are left: made though it teaches nothing.
+-- One of its kind that sold for more than it costs, and of which none is left: made though it teaches nothing.
 local function sells(r, have)
   local asks = type(memory.supply) == "table" and memory.supply.asks
   local was = r.makes and type(asks) == "table" and asks[tostring(r.makes)]
   local f = type(was) == "table" and not was.back and type(was.p) == "number" and wb.item(r.makes)
-  return f and (have[r.makes] or 0) < LOT and was.p * 0.95 > loss(r) + (f.sell_price or 0) or false
+  return f and (have[r.makes] or 0) == 0 and was.p * 0.95 > loss(r) + (f.sell_price or 0) or false
 end
 local function goals(b, have)
   local list = {}
@@ -244,10 +249,15 @@ function M.lacks(obs)
   for _, g in ipairs(goals(b, have)) do
     local r, item, count = g.r, nil, nil
     if g.rank <= 2 and not blocked(obs, w.no, tostring(r.spell)) and (r.makes or piece(obs, w, r)) and tooled(obs, r) then
+      -- For as many as the rest of it is there for.
+      local pieces = M.ONCE[r.makes or 0] and 1 or math.max(M.room(r.skill), 1)
+      for _, x in ipairs(r.reagents) do
+        if (have[x.item] or 0) >= x.count then pieces = math.min(pieces, math.floor(have[x.item] / x.count)) end
+      end
       for _, x in ipairs(r.reagents) do
         if (have[x.item] or 0) < x.count then
           if #(wb.sellers(x.item, 1) or {}) == 0 then item = nil break end
-          item, count = item or x.item, count or x.count * (M.ONCE[r.makes or 0] and 1 or LOT) - (have[x.item] or 0)
+          item, count = item or x.item, count or x.count * pieces - (have[x.item] or 0)
         end
       end
       if item and count > 0 then return { item = item, count = count } end

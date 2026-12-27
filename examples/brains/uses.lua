@@ -12,7 +12,7 @@ local supply = include("supply")
 local own = supply.own
 local CUT = 0.95                    -- what the auction house leaves of a price (AzerothCore: 5 in 100)
 
-local VENDOR, PIECES = 4, 5         -- vendors ask four times what they give; as many pieces are bought for at once
+local VENDOR = 4                    -- vendors ask four times what they give
 
 local function name_of(entry) return wb.item_name and wb.item_name(entry) end
 local function sold(entry) return wb.sellers and #(wb.sellers(entry, 1) or {}) > 0 end
@@ -56,14 +56,15 @@ local function reagents(obs, s, out)
       if each > 0 and n > 0 and (not was or each > was.each) then best[g.item] = { each = each, n = n } end
     end
   end
-  -- What teaches us our craft: worth what a vendor would ask for as much, for a few pieces.
-  local ours = include("workshop").skills()
+  -- What teaches us our craft: worth what a vendor would ask for as much, for the pieces to the next rank.
+  local workshop = include("workshop")
+  local ours = workshop.skills()
   for _, r in ipairs(next(ours) and wb.recipes and wb.recipes() or {}) do
     if ours[r.skill] and (r.colour == "orange" or r.colour == "yellow") then
       for _, g in ipairs(r.reagents or {}) do
         local f = wb.item(g.item)
         local each = f and f.sell_price and math.max(f.buy_price or 0, f.sell_price * VENDOR)
-        local n = PIECES * g.count - own.count_of(obs, g.item)
+        local n = workshop.room(r.skill) * g.count - own.count_of(obs, g.item)
         local was = best[g.item]
         if each and each > 0 and n > 0 and (not was or each > was.each) then best[g.item] = { each = each, n = math.max(n, was and was.n or 0) } end
       end
