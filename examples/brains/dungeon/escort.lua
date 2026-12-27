@@ -75,6 +75,18 @@ local function leader_of(obs)
   end
 end
 
+-- Whether he is logged in: true, false, or nil where it is not known. While he is in our party, though offline, it is
+-- never false: grouped with him nobody goes far. The client has no word yet for who is logged in outside the party:
+-- wb.online(name) -> true, false or nil is asked for; without it nobody is ever known to be away.
+local function owner_on(obs)
+  for _, m in ipairs(obs.party) do
+    if trusted(m.name) then if m.online ~= false then return true end return nil end
+  end
+  local online = rawget(wb, "online")
+  if not (online and memory.leader) then return nil end
+  return online(memory.leader)
+end
+
 local function unit_of(obs, guid)
   if not guid then return nil end
   for _, unit in ipairs(obs.units) do if unit.guid == guid then return unit end end
@@ -424,7 +436,23 @@ function decide(obs)
     -- until 13 of 2,770 mana were left, with 34 waters in the bags (25 Dec).
     if artisan and memory.artisan and memory.artisan.on and #foes == 0 and not (artisan.busy and artisan.busy(obs)) and
        (camp.consume(obs) or combat.upkeep(obs)) then return end
-    if artisan and artisan.step(obs, foes) then return end
+    -- One with leave to go far for the healers' potions (artisan.lua) drops that the moment he logs in: to him where he
+    -- is in sight, else back to where we parted, for his invitation.
+    local leave = artisan and memory.artisan and memory.artisan.leave
+    local on = leave and owner_on(obs)
+    if on and #foes == 0 then
+      if not memory.called then memory.called = true say(obs, "he is here: the errand is dropped") end
+      for _, u in ipairs(obs.units) do
+        local name = u.is_player and wb.player_name and wb.player_name(u.guid)
+        if name and trusted(name) then
+          if (u.distance or 0) > 8 then if not obs.moving then wb.approach(u.guid, 6) end elseif obs.moving then wb.stop() end
+          return
+        end
+      end
+      if artisan.back and artisan.back(obs) then return end
+    end
+    if not on then memory.called = nil end
+    if artisan and not on and artisan.step(obs, foes, nil, leave and on == false or nil) then return end
     -- Not in his party: stand where we are; only defend ourselves.
     if memory.with then memory.with = nil say(obs, "not in the leader's party: standing by") end
     local on_me

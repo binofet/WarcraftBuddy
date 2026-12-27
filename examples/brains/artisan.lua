@@ -104,6 +104,7 @@ local function store()
     if s.on == nil then s.on = k.on and true or nil end
     if s.market == nil then s.market = k.market end       -- false: switched off by hand (resident.lua turns it on otherwise)
     if s.dives == nil then s.dives = k.dives and true or nil end
+    if s.leave == nil then s.leave = k.leave and true or nil end
     s.purse, s.allowance = s.purse or tonumber(k.purse), s.allowance or tonumber(k.xp)
   end
   -- memory outlives a reload: whatever an earlier version's store lacks is filled in.
@@ -120,6 +121,7 @@ local function keep(s)
   k.artisan = type(k.artisan) == "table" and k.artisan or {}
   k.artisan.on, k.artisan.made, k.artisan.market = s.on and true or nil, s.made, s.market
   k.artisan.purse, k.artisan.xp, k.artisan.dives = s.purse, s.allowance, s.dives and true or nil
+  k.artisan.leave = s.leave and true or nil
   if wb.keep then wb.keep(k) end
 end
 
@@ -274,6 +276,11 @@ local function next_place(obs, s, have, left)
   local asked, rows = work.asked_for(obs, s)
   local function wished(name) return asked[name] end
   local function held_up(name) return scarce[name] end
+  -- With the owner's leave: Superior Mana's plants before all else, as far as FAR (from Westfall the nearest Blindweed
+  -- is 3,200 yd off).
+  local leave = work.far_plants(obs, s)
+  local given = next(leave) and nearest(obs, s, have, function(name) return leave[name] end, nil, FAR)
+  if given then return given end
   -- A far way that came to nothing (no way there, a death): the ground is where we stand, not where we meant to be.
   if left and s.origin and apart(obs, s.origin) > ROAM then s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z } end
   -- Who dives goes for what grows under water first. By the way alone it never comes to it: the plants of the least
@@ -353,7 +360,8 @@ end
 
 -- One tick of free time. foes: those engaged with us (from escort.lua's field.engaged). left: seconds of it left,
 -- from who has no party to come back to; without it nothing is gone for past ROAM.
-function M.step(obs, foes, left)
+-- away: true from a companion's policy when it knows that the owner is not logged in (escort.lua).
+function M.step(obs, foes, left, away)
   local s = store()
   if not s.on then return false end
   if obs.dead or obs.ghost then return false end
@@ -373,6 +381,7 @@ function M.step(obs, foes, left)
   end
   s.asked, s.grows = obs.tick, NODES
   s.alone = left ~= nil                                -- only who plays for itself is told how long it has (resident.lua)
+  s.superior = s.leave and away == true or nil
   settle(obs, s)
   hourly(obs, s)
   if s.dirty and obs.tick % 40 == 0 then keep(s) end
@@ -616,6 +625,13 @@ function M.input(text)
     s.dives, s.drowned = dive_to == "on" or nil, nil
     keep(s)
     wb.log("artisan: diving " .. (s.dives and "on" or "off"))
+    return true
+  end
+  local leave = string.match(text, "^artisan superior (%a+)$")      -- the owner's leave for one companion: Superior Mana while the owner is away; kept
+  if leave then
+    s.leave, s.superior = leave == "on" or nil, nil
+    keep(s)
+    wb.log("artisan: Superior Mana while the owner is away: " .. (s.leave and "on" or "off"))
     return true
   end
   if text == "artisan on" then s.on = true keep(s) wb.log("artisan: on")

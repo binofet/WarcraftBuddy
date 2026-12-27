@@ -282,6 +282,35 @@ do
   expect(got == "Briarthorn", "5,200 yd: too far for anybody", got)
   got = far_to(3700, 1500, { [2447] = 20, [2450] = 30, [765] = 9 })
   expect(got == "Briarthorn", "with a lot's worth of it held: no far way", got)
+  -- With the owner's leave: Superior Mana's plant 3,300 yd off is gone for, past the common one near by; not without.
+  do
+    local n0, m0, ob = NAMES[8839], NAMES[13443], wb.object
+    NAMES[8839], NAMES[13443] = "Blindweed", "Superior Mana Potion"
+    wb.object = function(e) return e == 142143 and { name = "Blindweed" } or ob(e) end
+    skills = { { id = 182, name = "Herbalism", category = 11, value = 280, max = 300 } }
+    recipes = { HEALING, { spell = 17553, makes = 13443, reagents = { { item = 8838, count = 2 }, { item = 8839, count = 2 }, { item = 8925, count = 1 } } } }
+    local function to(x, leave, gone)
+      spawns = { [142143] = { { x = x, y = 0, z = 11 } }, [1621] = { { x = 100, y = 0, z = 11 } } }
+      memory, bag, moves, riding = { artisan = nil }, {}, {}, true
+      artisan.input("artisan on")
+      if leave then memory.artisan.leave = true end
+      for _ = 1, 12 do
+        tick = tick + 1
+        artisan.step({ tick = tick, time = 1000 + tick / 4, guid = "1", race = 1, level = 56, map = 0, x = 0, y = 0, z = 0, free_slots = 30,
+                       objects = {}, units = {}, party = {}, items = {}, errands = {}, money = money }, {}, nil, gone)
+      end
+      return memory.artisan.place and memory.artisan.place.name
+    end
+    got = to(3300, true, true)
+    expect(got == "Blindweed", "with the owner's leave: Blindweed 3,300 yd off", got)
+    got = to(3300, true, nil)
+    expect(got == "Briarthorn", "the owner not known to be away: the plant near by", got)
+    got = to(3300, false, true)
+    expect(got == "Briarthorn", "without the leave: the plant near by", got)
+    got = to(5200, true, true)
+    expect(got == "Briarthorn", "5,200 yd: too far with leave too", got)
+    NAMES[8839], NAMES[13443], wb.object = n0, m0, ob
+  end
   wb.services, wb.friendly = sv1, nil
   recipes, spawns, skills, wb.object = was, {}, {}, object
   NAMES[2447], NAMES[765], NAMES[118], NAMES[858] = names[1], names[2], names[3], nil
@@ -520,6 +549,26 @@ do
     expect(#work.plan(o, { made = {} }) == 0, "Superior Mana known: not brewed by a companion", "")
     local l = work.plan(o, { made = {}, alone = true })
     expect(#l == 1 and l[1].makes == 13443 and l[1].missing == 20, "brewed by who plays for itself", #l)
+    l = work.plan(o, { made = {}, superior = true })
+    expect(#l == 1 and l[1].makes == 13443 and l[1].missing == 20, "and by a companion with the owner's leave, while the owner is away", #l)
+    -- The leave: kept over a restart, missing in an old store, and good only while the policy says that the owner is away.
+    do
+      local mem, kept0, keep0, file = memory.artisan, rawget(wb, "kept"), rawget(wb, "keep"), { artisan = { on = true } }
+      wb.kept, wb.keep = function() return file end, function(k) file = k return true end
+      local function goes(away)
+        tick = tick + 1
+        artisan.step({ tick = tick, time = 1000 + tick / 4, guid = "1", race = 1, level = 56, map = 0, x = 0, y = 0, z = 0, free_slots = 30, objects = {}, units = {}, party = {}, items = {}, errands = {}, money = 0 }, {}, nil, away)
+        return memory.artisan.superior == true
+      end
+      memory.artisan = { on = true, made = {} }                -- a store from before the word
+      expect(not goes(true), "no leave given: not even while the owner is away", "")
+      expect(artisan.input("artisan superior on") and goes(true) and not goes(nil) and not goes(false), "leave given: only while the owner is known to be away", "")
+      memory.artisan = nil
+      expect(goes(true) and file.artisan.leave == true, "after a restart the leave still stands", "")
+      artisan.input("artisan superior off")
+      expect(not goes(true) and file.artisan.leave == nil, "taken back: at once, and for good", "")
+      memory.artisan, wb.kept, wb.keep = mem, kept0, keep0
+    end
     recipes = {}
     wb.spell = function(id) return { name = "s" .. id } end
     local creature0 = wb.creature
