@@ -565,7 +565,20 @@ end
 -- alone, as before. (The Horde 61s, 2026-12-25 13:10:40: Watchkeeper Gargolmar
 -- and his two Watchers had just come into sight beside a pack of three, not
 -- yet seen to move twelve yards; pulled with it, all five dead by 13:11:46.)
+-- What our recordings show goes before what one party saw: a kind most of which
+-- stayed where they were is not known for a walker, whatever is kept. (Seen on
+-- 27 December 2026, Stratholme: 29 of 2,753 Mangled Cadavers ever got thirteen
+-- yards away, and one such was enough. Three leaders kept the kind for walkers
+-- and stood eight to twelve minutes a run until "they are apart".)
 local WALKS, STANDS = "walks", "stands"
+local stays
+local function mostly_stays(entry)
+  if not stays then
+    stays = {}
+    for e in string.gmatch(include("beats_seen"), "(%d+) %d+ %d+;") do stays[tonumber(e)] = true end
+  end
+  return stays[entry] == true
+end
 local function beats()
   if type(memory.beats) ~= "table" then
     local set = {}
@@ -635,7 +648,7 @@ end
 -- Walks a beat: it has been seen further from where we first saw it than
 -- anything that only shuffles about its spawn, or its kind is known to.
 function M.patrols(unit)
-  if unit.entry and beats()[unit.entry] == WALKS then return true end
+  if unit.entry and beats()[unit.entry] == WALKS and not mostly_stays(unit.entry) then return true end
   local t = memory.seen and memory.seen[unit.guid]
   return t ~= nil and t.far > 12
 end

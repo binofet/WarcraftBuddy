@@ -2969,6 +2969,13 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       wipe_guid_ = 0;
       return 1;
     }
+    case brain::kUnlearnSkill: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      Writer w;
+      w.u32(a.spell);
+      conn_->send(op::CMSG_UNLEARN_SKILL, w);
+      return 1;
+    }
     case brain::kSetPvp: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       Writer w;

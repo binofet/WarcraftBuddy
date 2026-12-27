@@ -276,7 +276,7 @@ M.instances.smlib = {
 M.instances.smarm = {
   levels = { 32, 42 },
   name = "Scarlet Monastery: Armory", map = 189,
-  outside = { map = 0, door = { x = 2878.0, y = -839.3, z = 160.3 }, meet = { x = 2885.0, y = -822.0, z = 160.3 } },
+  outside = { map = 0, door = { x = 2878.0, y = -839.3, z = 160.3 }, meet = { x = 2885.0, y = -822.0, z = 160.3 }, key_from = "smlib" },
   exit = { x = 1608.7, y = -309.0, z = 20.8 },
   hearth_out = { inn = { alliance = SOUTHSHORE } },
   stops = {
@@ -309,7 +309,7 @@ M.instances.smarm = {
 M.instances.smcath = {
   levels = { 36, 44 },
   name = "Scarlet Monastery: Cathedral", map = 189,
-  outside = { map = 0, door = { x = 2925.2, y = -820.5, z = 160.3 }, meet = { x = 2906.1, y = -813.8, z = 160.3 } },
+  outside = { map = 0, door = { x = 2925.2, y = -820.5, z = 160.3 }, meet = { x = 2906.1, y = -813.8, z = 160.3 }, key_from = "smlib" },
   exit = { x = 853.7, y = 1308.1, z = 18.7 },
   hearth_out = { inn = { alliance = SOUTHSHORE } },
   clear_first = { [3976] = { yards = 80, calls = { [4540] = true, [4303] = true, [4302] = true, [4301] = true, [4300] = true, [4299] = true } } },
@@ -675,7 +675,12 @@ M.instances.strat = {
       -- comes and walks a round (Icy Veins, Stratholme: "once all the Scarlet
       -- mobs in the Crusader's Square area are killed"): Crimson Guardsman,
       -- Conjuror, Initiate, Gallant.
-      hidden_by = { 10418, 10419, 10420, 10424 } },   -- those whose place is nearer to his than to any other boss's
+      hidden_by = { 10418, 10419, 10420, 10424 },
+      -- Measured, all our recordings to 27 December 2026: in the 50 in which he
+      -- came, every one of them up to 68.7 yards from his place was dead before,
+      -- and the next, at 79.9 yards, alive in all 50; the one at 68.7 was the last
+      -- to fall in 48. In the one finished run without him it alone still lived.
+      hidden_within = 70 },
     { boss = 11032, name = "Malor the Zealous", x = 3621.1, y = -3126.8, z = 135.7 },   -- alone in a side hall; heals himself under half
     { boss = 10997, name = "Cannon Master Willey", x = 3573.6, y = -2937.3, z = 125.1 },
     { boss = 10811, name = "Archivist Galford", x = 3456.0, y = -3103.4, z = 136.5 },
@@ -878,10 +883,10 @@ M.instances.tombs = {
 -- and say nothing over the bus; their party frames stand in for it. `once`:
 -- one run and stop at the end, no reset (a player's own saved instance).
 M.parties = {
-  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc",
+  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", rest_trial = true, instance = "wc",
     cleared = { "sfk", "smgy", "smlib", "smarm" },   -- before next.lua kept such a list
     but = { bfd = "Aku'mai and Old Serra'kis", gnomer = "Grubbis" } },   -- cleared, all but these; Razorfen Kraul was without Roogug
-  { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm",
+  { "degdan", "degmir", "degzan", "degvar", "degbel", rest_trial = true, instance = "dm",
     -- Razorfen Kraul: theirs was without Roogug; whole by the Horde's five on 2026-12-26, and once by either side counts.
     cleared = { "dm", "stocks", "smgy", "smlib", "smarm", "rfk" }, but = { gnomer = "Grubbis" } },
   -- Three temporary fives borrowed from the born groups (the owner, 2026-12-24:
@@ -890,11 +895,11 @@ M.parties = {
   { "husdan", "berbel", "berzin", "desfay", "bertok", instance = "rfc", cleared = { "rfc", "wc", "wcd" } },
   { "baxhil", "baxbel", "bonzin", "dorfay", "durtok", instance = "wc", cleared = { "wc", "wcd", "sfk" },
     but = { bfd = "Aku'mai and Old Serra'kis" } },
-  { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", instance = "wc", cleared = { "wc", "wcd", "dm", "stocks" } },
+  { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", rest_trial = true, instance = "wc", cleared = { "wc", "wcd", "dm", "stocks" } },
   -- Two Outland fives, level 61 (the owner, 2026-12-25: Outland dungeons
   -- too): Alliance and Horde, warrior, priest, mage, hunter, warlock.
-  { "ouldan", "oulmir", "oultok", "oulsyn", "oulbel", instance = "ramps", cleared = { "ramps" } },
-  { "ourdan", "ourmir", "ourtok", "oursyn", "ourbel", instance = "ramps", cleared = { "ramps" } },
+  { "ouldan", "oulmir", "oultok", "oulsyn", "oulbel", rest_trial = true, instance = "ramps", cleared = { "ramps" } },
+  { "ourdan", "ourmir", "ourtok", "oursyn", "ourbel", rest_trial = true, instance = "ramps", cleared = { "ramps" } },
   { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
   -- The raid team's eight fives, level 60 (raid lead). `healer`: who heals, by
   -- name, where the class table says damage.

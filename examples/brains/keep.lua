@@ -20,6 +20,7 @@
 --   the formula for Minor Beastslayer              (wanted by our enchanters)
 --   anything epic or better
 --   a fishing pole, and the weapon it took the place of  (fishing.lua)
+--   what opens a way though it can be worn         (OPENS: the Seal of Ascension; and nobody wears it as a ring)
 -- A thing the client knows nothing about is kept too: what cannot be judged is not given away.
 --
 -- It holds no memory of its own (it reads which weapon the fishing pole took the place of), includes nothing and presses nothing.
@@ -27,6 +28,10 @@ local M = {}
 
 -- function(obs, item) -> true for a piece of a second gear set. Set by the policy that knows the set.
 M.set = nil
+
+-- A ring by its kind, a key by its use: the Seal of Ascension, for the way up in Blackrock Spire. By the gear
+-- score it beats a ring for resistance alone, so seven of eight tanks would have worn it (27 Dec).
+M.OPENS = { [12344] = true }
 
 -- By class id. Other files may read it (raid/buffs.lua and classes/warlock.lua hold parts of it today).
 M.REAGENTS = {
@@ -83,6 +88,7 @@ function M.keep(obs, item)
   if M.set and M.set(obs, item) then return true, "gear set" end
   local entry = item.entry
   if token(entry) then return true, "raid token" end
+  if M.OPENS[entry] then return true, "opens a way" end
   if CONJURED[entry] then return true, "conjured" end
   if entry == 6348 then return true, "wanted by our enchanters" end      -- Formula: Enchant Weapon - Minor Beastslayer (the owner named it)
   local mine = obs and obs.class and reagent[obs.class]

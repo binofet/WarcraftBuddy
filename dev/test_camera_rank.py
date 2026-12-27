@@ -48,6 +48,44 @@ with tempfile.TemporaryDirectory() as d:
     assert told(15, "") == told(15, f + "x") == [None, "fishing", None, None]
 assert c.rare({"Ann": row("journey"), "Bob": row("fishing")}, {}) == ["Bob"] and c.rare({"Ann": row("journey")}, {}) == ["Ann"]
 
+# An announced event: a place, people or both, in its time. It is due again after a while, and does not fill the shares.
+with tempfile.TemporaryDirectory() as d:
+    f = os.path.join(d, "events.json")
+    def guest(i, x, **more):
+        return dict({"character": "G" + "abcdefghijklmnopqrstuvwxyz"[i], "guid": i + 1, "session": "s", "map": 0, "position": [x, 0.0, 5.0], "scene": "solo-%d" % i,
+                     "scene_kind": "solo", "health": 100, "in_combat": "no"}, **more)
+    def there(entry, at=15):
+        json.dump({"Odd": {"until": 99, "place": 3}, "Fair": dict({"from": 10, "until": 20}, **entry)}, open(f, "w"))
+        rows = [guest(i, 10.0 * i) for i in range(20)]
+        c.announce(rows, f, at)
+        assert all((r.get("show") == "event") == (r.get("event") == "Fair") for r in rows)
+        return [r["character"] for r in rows if r.get("event")]
+    square = {"map": 0, "x": 0, "y": 0, "yards": 25}
+    assert there({"place": square}) == ["Ga", "Gb", "Gc"] and there({"place": square}, 25) == []
+    assert there({"who": ["Gb", "Gt", "Nobody"]}) == ["Gb", "Gt"]
+    assert there({"place": square, "who": ["Gb", "Gt"]}) == ["Gb"]
+    assert there({"place": dict(square, map=1)}) == there({"place": {"map": 0}}) == there({"who": "Gb"}) == []
+
+    json.dump({"Fair": {"until": 9999, "place": dict(square, yards=500), "again": 100}}, open(f, "w"))
+    r = c.Rank()
+    def look(now, air=(), **more):
+        rows = [guest(i, 10.0 * i, **(more if i == 7 else {})) for i in range(20)]
+        c.announce(rows, f, now)
+        r.learn(rows, now)
+        r.on_program([str(x["guid"]) for x in rows if x["character"] in air], rows, now)
+        lists, by = r.choose(rows, now, air)
+        return c.rare(by, r.shown, {}, r.events, now), lists, r.soon
+    first, lists, soon = look(1000)
+    assert len(first) == c.EVENT_NAMES and sum(map(len, lists.values())) == 1 and len(soon) == c.EVENT_NAMES - 1
+    one = first[0]
+    first, lists, _ = look(1004, [one])
+    assert first == [] and one in lists["Out in the world"]           # it has its camera: the others are offered again
+    assert look(1050)[0] == [] and one not in look(1104)[0] and len(look(1104)[0]) == c.EVENT_NAMES   # another turn, other people
+    for now in range(1108, 1200, 4):
+        first = look(now, in_combat="yes")[0]
+    assert "Gh" in first and "Gh" in look(1200, ["Gh"], in_combat="yes")[1]["Out in the world"]       # who fights leads
+print("events ok")
+
 # Kinds of maps from the game's own table, and what it does not know from the character's word.
 import struct
 with tempfile.TemporaryDirectory() as d:

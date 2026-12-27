@@ -3871,6 +3871,16 @@ local function worn_out(obs)
   return bad, worst, name
 end
 
+-- A repair bot between two fights (raid/bot.lua). `bad`: somebody's gear is as good as gone.
+raise.bot = function(obs)
+  local gear = { [me] = 100 * camp.wear(obs) }
+  for _, h in ipairs(present(obs, obs.map)) do if h.gear and not h.dead and not h.ghost then gear[h.name] = h.gear end end
+  local bot = include("raid/bot")
+  if memory.bot_wiped then memory.bot_wiped = nil bot.wiped(gear) end
+  return bot.lead(obs, { key = string.format("%s/%s", tostring(memory.run and memory.run.at), tostring(memory.stop)), me = me, worn = WORN, gear = gear,
+                         tell = wb.tell, log = function(t) say(obs, t) end }), gear
+end
+
 -- To the way in. From far off only after two minutes: alone it is a way
 -- through what has come back, and somebody may fetch us.
 local function homeward(obs)
@@ -4293,6 +4303,10 @@ local function lead_inside(obs, foes)
     local few = inside < data.need or memory.on_hold or inside < all and obs.tick - memory.inside_at < 60
     local bad, worst, name = worn_out(obs)
     if not few and home and not r.gear_told then r.gear_told = true say(obs, string.format("gear: worst %s %.0f%%", name, worst)) end
+    if not few and home and raise.bot(obs) then
+      set_phase(obs, "door")
+      return combat.upkeep(obs) or stand(obs)
+    end
     few = few or bad
     if memory.called then few, home = false, true end      -- told "pull": with whoever is here, wherever
     if few or not home then r.buffing = nil else r.buffing = r.buffing or obs.tick end
@@ -4351,6 +4365,11 @@ local function lead_inside(obs, foes)
     if not r.done then r.done = true finish(obs, "route done") end
     set_phase(obs, "ready")
     return camp.loot(obs) or camp.consume(obs, true) or combat.upkeep(obs)
+  end
+  if memory.gear_stop ~= memory.stop and stop.boss > 0 then
+    local wait, gear = raise.bot(obs)
+    if wait then set_phase(obs, "ready") return combat.upkeep(obs) or stand(obs) end
+    include("raid/bot").set_out(gear)
   end
   if memory.gear_stop ~= memory.stop then   -- told on setting out, while there is time to mend
     memory.gear_stop = memory.stop
@@ -5306,6 +5325,7 @@ local function lead(obs, foes)
     set_phase(obs, "lost")
     memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind = nil, nil, nil, nil, nil
     finish(obs, "wipe")
+    memory.bot_wiped = true
     memory.begun, memory.fought = nil, nil   -- the next try waits for everyone at the door again
     memory.run.over = true                   -- and is a run of its own
   end
@@ -6298,6 +6318,12 @@ function decide(obs)
     return through(obs, b.door, b.back)
   end
   -- Before rest and town: the vendor stands in a town, and there the tick ends below (25 Dec 23:19).
+  if #foes == 0 and include("raid/bot").run(obs, function(t)
+    if me ~= data.leader then return wb.tell(data.leader, t) end
+    local w = {}
+    for one in string.gmatch(t, "%S+") do w[#w + 1] = one end
+    include("raid/bot").heard(me, w, obs.tick, true)
+  end) then return end
   if memory.spare and #foes == 0 and spare.run(obs) then return end
   if memory.handin and #foes == 0 and include("raid/coins").run(obs) then return end
   if memory.resting then
@@ -6521,6 +6547,7 @@ function on_message(peer, text)
   elseif w[1] == "rt" and peer == data.leader then
     if wb.gossip_select then memory.speaking = { npc = tonumber(w[2]), at = memory.now_tick or 0, tries = 0 }
     else wb.tell(data.leader, "rn") end
+  elseif w[1] == "rv" then include("raid/bot").heard(string.lower(peer), w, memory.now_tick or 0, leading, peer == data.leader)
   elseif w[1] == "rq" and leading then include("raid/stone").no(peer, w, memory.now_tick or 0)      -- a soulstone: the warlock's no, or the order
   elseif w[1] == "rq" and peer == data.leader then include("raid/stone").heard(w, memory.now_tick or 0)
   elseif w[1] == "rb" and peer == data.leader then
@@ -6618,6 +6645,7 @@ function on_input(text)
     for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
     if here.stops[memory.stop] then memory.run.down[here.stops[memory.stop].boss] = nil end
   elseif spare.order(text) then return      -- gear nobody wears (raid/spare.lua)
+  elseif include("raid/bot").order(text) then return        -- "bots on": a repair bot between two fights (raid/bot.lua)
   elseif include("raid/coins").order(text) then return      -- Zul'Gurub's coins and bijous (raid/coins.lua)
   elseif include("raid/opens").order(text) then return      -- "opens zg 1200" (raid/opens.lua)
   elseif include("raid/pets").order(text) then return      -- "pets in", "pets out" (raid/pets.lua)

@@ -112,5 +112,21 @@ expect(memory.aside[K.guid] == "still" and #raw < 300, "and for ever without a s
 raw, memory.aside = {}, {}
 for i = 1, 3 do memory.last_tick, memory.now = 6000 + 24 * i, 40000 + 6 * i wb.approach(K.guid, 3) end
 expect(#raw == 2 and memory.aside[K.guid] == "still", "three, six seconds apart, no nearer: set aside as before", #raw)
+-- 9. Broken off twice within two seconds by a walk of ours elsewhere: no approach
+--    yet (Degdan's five, Shadowfang Keep, 2026-12-27 15:47:39: Ashcrombe, 12 yards).
+local A = { guid = "F130000F0A00000F", entry = 3850, name = "Sorcerer Ashcrombe", x = -240.9, y = 2122.5, z = 81.3, distance = 12 }
+raw, memory.aside, memory.seen_objects, memory.seen_units, way = {}, {}, {}, { A }, 12
+local function tries(gap)
+  for i = 1, 6 do
+    memory.last_tick, memory.now = 7000 + gap * i, 50000 + gap * i / 4
+    wb.approach(A.guid, 3)
+    wb.move_to(-243, 2129, 81)
+  end
+end
+tries(3)
+expect(#raw == 6, "broken off every time before the way could be walked: not set aside", #raw)
+raw, memory.aside = {}, {}
+tries(24)
+expect(#raw < 6 and memory.aside[A.guid] == "still", "broken off after time enough and no nearer: set aside as before", #raw)
 memory.last_tick, memory.seen_objects = nil, {}
 if bad > 0 then error("failed: " .. bad) end

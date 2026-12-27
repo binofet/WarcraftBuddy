@@ -25,7 +25,7 @@ memory = {}
 assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 on_input("instance gnomer")
 memory.woke = "used"
-memory.run = { n = 1, at = 100, stop = 2, down = {}, budget = {}, mana_by = {} }
+memory.run = { n = 1, at = 100, stop = 2, down = {}, budget = {}, mana_by = {}, dry_by = { degsyn = 1208, degmir = 8 } }
 memory.run.done = false
 memory.stop = 3
 on_input("fresh")
@@ -41,4 +41,5 @@ local function has(t) for _, s in ipairs(said) do if string.find(s, t, 1, true) 
 expect(has("fresh start: the run ended") and memory.run.done and memory.run.at == nil and memory.stop == 1,
        "fresh: the run ended, back to stop 1, said", table.concat(said, " | "))
 expect(left > 0 and memory.reset ~= nil, "fresh: the leader leaves the party, a new one formed after", "left " .. left)
+expect(has("without water (who=seconds): degmir=2 degsyn=302"), "the run ends: whose the time without water was", table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end

@@ -1814,20 +1814,23 @@ static void test_items_and_quests() {
   Names& names = Names::get();
   auto item_packet = [](uint32_t entry, const char* name, uint32_t sell, uint32_t inventory_type,
                         float low, float high, uint32_t delay, uint32_t spell,
-                        uint32_t trigger = 0, uint32_t classes = 0xffffffff) {
+                        uint32_t trigger = 0, uint32_t classes = 0xffffffff, uint32_t slots = 0,
+                        uint32_t learned = 0) {
     Writer w;
     w.u32(entry).u32(2).u32(8).u32(0xffffffff).cstr(name).u8(0).u8(0).u8(0).u32(1).u32(1);
     w.u32(0).u32(0).u32(sell * 5).u32(sell).u32(inventory_type).u32(classes).u32(0xffffffff);
     w.u32(2).u32(1);                    // Item level, required level.
     for (int i = 0; i < 7; ++i) w.u32(0);
-    w.u32(0).u32(1).u32(0);             // Carry limit, stack size, bag slots.
+    w.u32(0).u32(1).u32(slots);         // Carry limit, stack size, bag slots.
     w.u32(1).u32(4).u32(1);             // One stat.
     w.u32(0).u32(0);
     w.f32(low).f32(high).u32(0).f32(0).f32(0).u32(0);
     w.u32(7);                           // Armor.
     for (int i = 0; i < 6; ++i) w.u32(0);
     w.u32(delay).u32(0).f32(0);
-    for (int i = 0; i < 5; ++i) w.u32(i == 1 ? spell : 0).u32(i == 1 ? trigger : 0).u32(0).u32(0).u32(0).u32(0);
+    for (int i = 0; i < 5; ++i)
+      w.u32(i == 1 ? spell : i == 2 ? learned : 0).u32(i == 1 ? trigger : i == 2 && learned ? 6 : 0)
+          .u32(0).u32(0).u32(0).u32(0);
     w.u32(0).cstr("");
     return w;
   };
@@ -1842,6 +1845,11 @@ static void test_items_and_quests() {
   const ItemName* pants = names.item(16915);
   CHECK(pants && pants->complete && pants->classes == 128 && pants->stats.size() == 1 && pants->stats[0].first == 4 &&
         pants->stats[0].second == 1 && pants->worn_spells == std::vector<uint32_t>{14798} && !pants->use_spell);
+  // A recipe: using it casts the general spell, and another names what is learned. A bag: its size.
+  CHECK(names.apply_item(item_packet(2406, "Pattern: Fine Leather Boots", 9, 0, 0, 0, 0, 483, 0, 0xffffffff, 0, 2158)) &&
+        names.item(2406)->use_spell == 483 && names.item(2406)->teaches == 2158 && !names.item(2406)->bag_slots);
+  CHECK(names.apply_item(item_packet(4496, "Small Brown Pouch", 9, 18, 0, 0, 0, 0, 0, 0xffffffff, 6)) &&
+        names.item(4496)->bag_slots == 6 && !names.item(4496)->teaches);
   Writer short_item;
   short_item.u32(4865).u32(15).u32(0).u32(0xffffffff).cstr("Ruined Pelt").u8(0).u8(0).u8(0).u32(1).u32(0).u32(0);
   CHECK(names.apply_item(short_item) && names.item(4865)->name == "Ruined Pelt" && !names.item(4865)->complete &&
@@ -1868,6 +1876,17 @@ static void test_items_and_quests() {
         info->needs[0].count == 6 && info->needs[0].text == "Wolves slain" &&
         info->needs[1].kind == QuestObjective::item && info->needs[1].count == 8);
   CHECK(info && info->min_level == 1 && info->sort == 12 && info->type == 1 && info->players == 2 && info->next_in_chain == 0);
+
+  // Far down in an item's answer: the kind of tool it is. And a workplace, with how near one has to stand.
+  Writer hammer = item_packet(5956, "Blacksmith Hammer", 3, 0, 0, 0, 0, 0);
+  for (int i = 0; i < 15; ++i) hammer.u32(i == 14 ? 512 : 0);
+  hammer.u32(162);
+  CHECK(names.apply_item(hammer) && names.item(5956)->complete && names.item(5956)->tool == 162 && !names.item(118)->tool);
+  Writer anvil;
+  anvil.u32(1744).u32(8).u32(273).cstr("Anvil").cstr("").cstr("").cstr("").cstr("").cstr("").cstr("").u32(1).u32(10);
+  for (int i = 2; i < 24; ++i) anvil.u32(0);
+  anvil.f32(1);
+  CHECK(names.apply_object(anvil));
 
   // A character with a worn sword, a pelt in the pack, a bag with a potion
   // in it, and one quest.
@@ -2295,7 +2314,8 @@ static void test_items_and_quests() {
       assert(quest.objectives[1].have == 3 and not quest.objectives[1].done and obs.free_slots == 20)
       assert(obs.errands[1].kind == "spirit_healer" and obs.errands[1].stage == "done" and not obs.ghost)
       assert(obs.corpse == nil and wb.trainer_spells().spells[1].state == "known")
-      assert(wb.item(49778).dps == 2 and wb.quest(33).level == 2 and wb.vendor_items().items[2].price == 10)
+      assert(wb.item(49778).dps == 2 and not wb.item(49778).teaches and not wb.item(49778).slots and
+             wb.item(2406).teaches == 2158 and wb.item(4496).slots == 6 and wb.quest(33).level == 2 and wb.vendor_items().items[2].price == 10)
       assert(wb.dialog().quests[1].on_offer and wb.dialog().quests[1].id == 783)
       assert(obs.objects[1].marked and obs.objects[1].name == "Milly's Harvest" and #obs.objects == 2)
       for _, item in ipairs(obs.items) do
@@ -2304,6 +2324,9 @@ static void test_items_and_quests() {
       end
       wb.buy(159, 5)
       wb.quest_turn_in(wb.dialog().npc, 33, 1)
+      assert(wb.object(1744).place == 1 and wb.object(1744).reach == 10 and not wb.object(161557).place)
+      assert(wb.item(5956).name == "Blacksmith Hammer" and not wb.item(118).tool_for)
+      wb.unlearn(164)
     end
   )");
   struct Sink : ActionSink {
@@ -2318,12 +2341,13 @@ static void test_items_and_quests() {
   if (lua) {
     lua->decide(o, sink);
     if (lua->status().find("lua_errors=0") == std::string::npos) fprintf(stderr, "%s\n", lua->status().c_str());
-    CHECK(lua->status().find("lua_errors=0") != std::string::npos && sink.got.size() == 4);
-    if (sink.got.size() == 4)
+    CHECK(lua->status().find("lua_errors=0") != std::string::npos && sink.got.size() == 5);
+    if (sink.got.size() == 5)
       CHECK(sink.got[0].kind == kUseItem && sink.got[0].guid == potion && sink.got[1].kind == kSell &&
             sink.got[1].guid == sword_guid && sink.got[2].kind == kBuy && sink.got[2].spell == 159 &&
             sink.got[2].param == 5 && sink.got[3].kind == kQuestTurnIn && sink.got[3].guid == npc &&
-            sink.got[3].spell == 33 && sink.got[3].param == 1);
+            sink.got[3].spell == 33 && sink.got[3].param == 1 &&
+            sink.got[4].kind == kUnlearnSkill && sink.got[4].spell == 164);
   }
   unlink((dir + "/policy.lua").c_str());
   rmdir(dir.c_str());
@@ -2887,6 +2911,14 @@ static void test_spell_data() {
     CHECK(spells->find(25699, &burst) && burst.radius[0] == 20 && burst.points[0] == 4688 && burst.spread[0] > 0);
     CHECK(spells->find(172, &rot) && rot.name == "Corruption" && rot.period_ms[0] == 3000);
   }
+  {  // What a recipe needs beside its reagents: a copper bar the forge, a copper rod's enchantment that rod or a better.
+    SpellData::Recipe smelt, health, shirt;
+    CHECK(spells->recipe(2657, &smelt) && smelt.place == 3 && spells->place_name(3) == "Forge" && !smelt.tool[0]);
+    CHECK(spells->recipe(7418, &health) && !health.place && health.tool[0] == 6 && spells->tool_name(6) == "Runed Copper Rod");
+    CHECK(spells->recipe(3915, &shirt) && !shirt.place && !shirt.tool[0] && !shirt.tool_item[0]);
+    CHECK(spells->serves_as(7) == std::vector<uint32_t>({6, 7}) && spells->serves_as(6) == std::vector<uint32_t>{6} &&
+          spells->serves_as(0).empty());
+  }
   // Factions, locks and trigger volumes from the same files.
   CHECK(spells->hostile(1, 2) && spells->hostile(2, 1) && !spells->hostile(1, 1) && !spells->hostile(1, 12) &&
         spells->hostile(2, 12) && !spells->hostile(1, 0));
@@ -2942,37 +2974,95 @@ static void test_spell_data() {
   fprintf(stderr, "spell data: %zu spells\n", spells->count());
 }
 
-// A consumer that takes a snapshot and then follows the stream ends up with
-// the same entities as the world model it is watching.
-// A camera that joins in mid-air gets the rest of the path, not the whole and not a hop.
-static void test_rest_of_flight() {
-  Entity e;
-  e.guid = 0x0600000000000223ull;
-  e.has_position = true;
-  CHECK(spectate::rest_of_flight(e, 1000).empty());   // On the ground.
-  e.spline.id = 7;
-  e.spline.flags = 0x42000;
-  e.spline.start_ms = 1000;
-  e.spline.duration_ms = 3000;
-  e.spline.path = {{0, 0, 50}, {100, 0, 50}, {100, 100, 50}, {100, 200, 50}};
-  Bytes rest = spectate::rest_of_flight(e, 2500);   // Halfway: 50 yards into the second leg.
-  Reader r(rest);
-  CHECK(r.packed_guid() == e.guid && r.u8() == 0);
-  float x = r.f32(), y = r.f32(), z = r.f32();
-  CHECK(std::fabs(x - 100) < 0.1f && std::fabs(y - 50) < 0.1f && z == 50);
-  CHECK(r.u32() == 7 && r.u8() == 0 && r.u32() == 0x42000 && r.u32() == 1500 && r.u32() == 2);
-  CHECK(r.f32() == 100 && r.f32() == 100 && r.f32() == 50 && r.f32() == 100 && r.f32() == 200 && r.f32() == 50);
-  CHECK(r.ok() && r.remaining() == 0);
-  Bytes last = spectate::rest_of_flight(e, 3900);   // One point ahead: straight there, still flying.
-  Reader q(last);
-  q.packed_guid();
-  q.skip(1 + 12 + 4 + 1);
-  CHECK(q.u32() == 0x2000 && q.u32() == 100 && q.u32() == 1);
-  CHECK(spectate::rest_of_flight(e, 4000).empty());   // Landed.
-  e.spline.flags = 0;
-  CHECK(spectate::rest_of_flight(e, 2500).empty());   // A walk or a fear on the ground is none.
+// Who joins in mid-air finds the flight in the snapshot. Nobody else hears of it again.
+static void test_joining_a_flight() {
+  const uint64_t me = 0x0600000000000223ull;
+  std::string dir = strf("/tmp/wb-selftest-fly-%d", getpid()), error;
+  Loop loop;
+  World world;
+  Bus character(loop), first(loop), second(loop);
+  Spectator spectator(loop, character, world);
+  world.set_listener(&spectator);
+  spectator.set_identity(me, 0);
+  SpectatorMirror seen[2];
+  size_t batches[2] = {};
+  CHECK(character.open(dir, "body", [](const bus::Message&, const sockaddr_un&, socklen_t) {}, &error));
+  CHECK(first.open(dir + "/spectators", "first", [&](const bus::Message& m, const sockaddr_un&, socklen_t) {
+    ++batches[0];
+    CHECK(seen[0].apply(m.body));
+  }, &error));
+  CHECK(second.open(dir + "/spectators", "second", [&](const bus::Message& m, const sockaddr_un&, socklen_t) {
+    ++batches[1];
+    CHECK(seen[1].apply(m.body));
+  }, &error));
+  Writer w;
+  w.u32(1).u8(2);
+  packed(w, me);
+  w.u8(4).u16(0x40).f32(0).f32(0).f32(50).f32(0);
+  w.u8(1).u32(1u << 24).u32(60);
+  CHECK(world.apply_update(w, false, Loop::clock_ms(), &error));
+  Writer m;
+  packed(m, me);
+  m.u8(0).f32(0).f32(0).f32(50).u32(7).u8(0).u32(0x2000).u32(60000).u32(3);
+  m.f32(100).f32(0).f32(50).f32(100).f32(100).f32(50).f32(100).f32(200).f32(50);
+  uint64_t began = Loop::clock_ms() - 20000;
+  CHECK(world.apply_monster_move(m, began));
+  spectator.subscribe(first.path(), true);
+  spectator.subscribe(second.path(), true);
+  for (int i = 0; i < 3; ++i) spectator.subscribe(second.path(), true);   // It takes a fresh picture again and again.
+  spectator.flush();
+  loop.after(100, [&] { loop.stop(); });
+  loop.run();
+  CHECK(batches[0] == 1 && batches[1] == 4 && seen[0].packets() == 0 && seen[1].packets() == 0);
+  for (SpectatorMirror& mirror : seen) {
+    const Entity* e = mirror.find(me);
+    CHECK(e && e->spline.flags == 0x2000 && e->spline.path.size() == 4 && e->spline.duration_ms == 60000 && e->spline.start_ms == began);
+  }
+  first.close();
+  second.close();
+  character.close();
+  rmdir((dir + "/spectators").c_str());
+  rmdir(dir.c_str());
 }
 
+// A flight goes along a curve through its points, each piece in the time its length takes.
+static void test_flight_curve() {
+  Entity e;
+  e.guid = 7;
+  e.has_position = true;
+  e.spline.flags = 0x2000;
+  e.spline.start_ms = 1000;
+  e.spline.duration_ms = 4000;
+  e.spline.path = {{0, 0, 50}, {100, 0, 50}, {200, 0, 50}, {200, 100, 50}, {200, 200, 50}};   // One corner, the same both ways.
+  Vec3 corner = e.position_at(3000), before = e.position_at(2500), after = e.position_at(3500);
+  CHECK(std::fabs(corner.x - 200) < 1 && std::fabs(corner.y) < 1 && corner.z == 50);
+  CHECK(before.y < -5 && after.x > 205);   // It swings out before the corner and after it.
+  CHECK(e.position_at(1000).x == 0 && e.position_at(5000).y == 200);
+  e.spline.flags = 0x1000;   // A walk along the same points turns sharply.
+  CHECK(std::fabs(e.position_at(2500).y) < 0.01f && std::fabs(e.position_at(2500).x - 150) < 0.01f);
+
+  // Somebody comes into view in the air: the server tells all its points, with one more at either end.
+  World world;
+  std::string error;
+  Writer w;
+  w.u32(1).u8(2);
+  packed(w, 9);
+  w.u8(4).u16(0x20).u32(0x08000000).u16(0).u32(0).f32(150).f32(-6).f32(50).f32(0).u32(0);
+  for (int i = 0; i < 9; ++i) w.f32(7);
+  w.u32(0x2000).u32(1500).u32(4000).u32(5).f32(1).f32(1).f32(0).u32(0).u32(7);
+  w.f32(-1).f32(0).f32(50);
+  for (const Vec3& p : e.spline.path) w.f32(p.x).f32(p.y).f32(p.z);
+  w.f32(200).f32(200).f32(50).u8(1).f32(200).f32(200).f32(50);
+  w.u8(1).u32(1u << 24).u32(60);
+  CHECK(world.apply_update(w, false, 9000, &error));
+  const Entity* other = world.find(9);
+  CHECK(other && other->spline.path.size() == 5 && other->spline.path[0].x == 0 && other->spline.path[4].y == 200);
+  CHECK(other && std::fabs(other->position_at(9000).x - before.x) < 0.01f && std::fabs(other->position_at(9000).y - before.y) < 0.01f);
+  CHECK(other && std::fabs(other->position_at(9500).x - corner.x) < 0.01f && !other->spline.active(11500));
+}
+
+// A consumer that takes a snapshot and then follows the stream ends up with
+// the same entities as the world model it is watching.
 static void test_spectator() {
   {   // The items packets name, each in its own place.
     Writer window, start, won, push, chat;
@@ -4312,7 +4402,8 @@ int main() {
   test_spell_data();
   test_taxi();
   test_transports();
-  test_rest_of_flight();
+  test_joining_a_flight();
+  test_flight_curve();
   test_spectator();
   test_path_from();
   test_recorder();

@@ -31,6 +31,7 @@ local errands = include("errands")
 local supply = include("supply")
 local enchants = include("enchants")
 local market = include("market")
+include("trades").picks = true          -- a craft for whoever has a place free (workshop.lua, Malfurion)
 local glance = include("world/glance")
 local far_lessons = include("world/far_lessons")
 local unreleased = include("world/unreleased")
@@ -1348,7 +1349,8 @@ local function steps(obs)
   -- tick while a purchase is under way, even once it has walked us from the inn.
   if inn and (r.buying or (not away and by_inn(obs, inn))) then
     local keep = put_by(obs)
-    r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2, gear = function(entry) return gear_gain(obs, entry) end }, function(o, place, within)
+    r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2, gear = function(entry) return gear_gain(obs, entry) end,
+      uses = function() return include("uses").list(obs, errands.uses(obs)) end }, function(o, place, within)
       local st = travel.to(o, place, within)
       if st == "planning" then return "going" end
       return (st == "there" or st == "going") and st or "stuck"
@@ -1402,6 +1404,10 @@ local function steps(obs)
   local fishes, fishing_left = fishing.time(obs)
   if alchemist and brewing_time(obs) then fishes = false end
   local free = not away and not on_trip() and not (alchemist and brewing_time(obs)) and not fishes
+  -- Dressed before the watch: life.lua's look through the bags (combat.upkeep) is not reached while on one, and a new
+  -- shift may follow the last. Merdan (51) stood by the inn with a chest piece of 567 armour in the bags and one of 235
+  -- on, from 15:18:31 until the watch let go, after 15:33 (27 Dec).
+  if inn and store().home_done and not memory.resting and not obs.in_combat and combat.gear_up(obs) then return "dressing" end
   if inn and store().home_done and not memory.resting and watch.step(obs, free and inn or nil, rally) then return "watch" end
   -- No battleground is joined or entered in an alchemist's half hour, nor in the five minutes before it: both of
   -- them lost most of one to matches (24 Dec). A match under way is played out.

@@ -204,7 +204,7 @@ end
 
 -- At an auctioneer near by (market.stand); what it fetched, and what nobody bought, comes by post.
 local function sell(obs, s)
-  if not obs.time or not next(s.held) then return false end
+  if not obs.time or not next(s.held) or include("trades").markets then return false end      -- errands.lua goes there with all we have
   local market, supply = include("market"), include("supply")
   local function go(o, place, within)
     local how = travel.to(o, place, within)

@@ -1290,6 +1290,55 @@ local function offer(obs, npc, kind)
 end
 M.offer, M.take_stock, M.drink_count = offer, take_stock, drink_count   -- for dev/brain-checks/upkeep.lua
 
+-- What we would buy of a vendor now, for the auction house (uses.lua): the same needs, each worth what the vendors we
+-- have met ask for as much. One whose price we have not seen is no measure, and nothing is bought by it.
+function M.uses(obs)
+  local out, npcs = {}, state().npcs or {}
+  for kind, marks in pairs({ food = FOOD_HELD, drink = USES_MANA[obs.class] and select(2, drink_marks(obs)) or 0 }) do
+    local short = marks - stock(obs, kind)
+    local rate                                             -- the least asked for a point restored
+    for _, npc in pairs(short > 0 and npcs or {}) do
+      for _, it in ipairs(type(npc) == "table" and type(npc.tiers) == "table" and npc.tiers[kind] or {}) do
+        local p = restores(it.entry)
+        local r = p and p > 0 and (it.price or 0) > 0 and it.price / (it.stack or 1) / p
+        if r and (not rate or r < rate) then rate = r end
+      end
+    end
+    if rate then
+      out[#out + 1] = { key = kind, class = 0, subclass = 5, usable = true, worth = function(entry)
+        local f = provision(entry) == kind and item_facts(entry)
+        if not f or (f.required_level or 0) > obs.level or kind == "drink" and (f.item_level or 0) < obs.level - DRINK_BELOW then return nil end
+        local p = restores(entry)
+        if p then return p * rate, short end
+      end }
+    end
+  end
+  local sub, held = ammunition(obs), shots(obs)
+  if sub and held and held < 600 then
+    local rate                                             -- the least asked for a shot, by its damage
+    local function per(entry) local f = item_facts(entry) return f and f.class == 6 and f.subclass == sub and math.max(f.item_level or 1, 1) or nil end
+    for _, npc in pairs(npcs) do
+      local it = type(npc) == "table" and type(npc.stock) == "table" and npc.stock.ammo
+      local p = it and per(it.entry)
+      local r = p and (it.price or 0) > 0 and it.price / (it.stack or 1) / p
+      if r and (not rate or r < rate) then rate = r end
+    end
+    if rate then
+      out[#out + 1] = { key = "ammo", class = 6, subclass = sub, usable = true, worth = function(entry)
+        local p = per(entry)
+        if p and (item_facts(entry).required_level or 0) <= obs.level then return p * rate, 600 - held end
+      end }
+    end
+  end
+  if bag_wanted(obs) then
+    out[#out + 1] = { key = "bag", class = 1, subclass = 0, worth = function(entry)
+      local f = bags.size(entry) and item_facts(entry)
+      if f and (f.buy_price or 0) > 0 and (bag_room(obs) > 0 or bigger(obs, entry)) then return f.buy_price, 1 end
+    end }
+  end
+  return out
+end
+
 local REACH_FOOD = 200    -- as REACH.food below
 local function serves(obs, npc, need)
   if need == "train" then return npc.teaches end
@@ -1803,6 +1852,7 @@ local function take_lesson(obs, job, unit)
   return true
 end
 
+local house                              -- below
 local function buy(obs, job, npc)
   local m = state()
   local arm = not job.armed and obs.free_slots > 0 and better_arm(obs, m, npc)
@@ -2176,6 +2226,32 @@ function M.sell(obs, keep, reach, places)
   return M.step(obs, keep, reach)
 end
 
+-- What a craft's lessons and goods may cost: the purse, less the repair.
+function trades.spare(obs) return purse(obs, state()) - M.repair_estimate(obs) end
+
+-- The auction house for who has no policy of its own for it (trades.markets): what our recipes, quests and errands ask for
+-- is bought, what we have no use for put up. Of 1,483 newcomers none had ever put up a thing; they held 2,225 copper bars,
+-- which no vendor sells and no smith could buy (27 Dec).
+function house(obs, m, keep)
+  if not trades.markets or not obs.time or #(obs.party or {}) > 0 or obs.dead or obs.ghost then return false end
+  if not m.housing and obs.tick % 40 ~= 0 then return false end
+  local market, supply = include("market"), include("supply")
+  local function go(o, place, within) local how = travel.to(o, place, within) return how == "planning" and "going" or how end
+  local kept = obs.money - trades.spare(obs)
+  local mats = type(memory.trades) == "table" and type(memory.trades.mats) == "table" and memory.trades.mats or {}
+  market.news(obs)
+  m.housing = supply.collect(obs, nil, go) or
+    market.buy(obs, { mana = 0, heal = 0, keep = kept, share = 0.2, uses = function() return include("uses").list(obs, M.uses(obs)) end }, go) or
+    market.stand(obs, { keep = kept, food = provision, better = function(entry) return M.betters(obs, entry, true) ~= nil end,
+      junk = function(item)
+        local f = item_facts(item.entry)
+        -- Materials: ours only while a recipe of ours goes through them; ore is kept from vendors, not from here (mine.lua).
+        if f and f.class == 7 and not trades.tool(item.entry) and not mats[item.entry] and not (keep and keep[item.entry]) then return true end
+        return junk(obs, item, keep)
+      end }, go) or nil
+  return m.housing == true
+end
+
 function M.step(obs, keep, reach)
   local m = state()
   restore_training(obs, m)
@@ -2186,8 +2262,9 @@ function M.step(obs, keep, reach)
   local job, room = m.job, making_room(obs, m)
   if job then away.waits(m, away_with) elseif away.step(obs, m, away_with, not room) then return true end
   if not job and not room and post(obs, m) then return true end
+  if not job and not room and house(obs, m, keep) then return true end
   if not job then
-    if memory.trades and memory.trades.job and not room then return trades.step(obs, reach) end
+    if memory.trades and (memory.trades.job or memory.trades.making) and not room then return trades.step(obs, reach) end
     if obs.tick % 4 ~= 0 then return false end
     local wanted = needs(obs, keep)
     local npc = next(wanted) and choose(obs, wanted, reach)

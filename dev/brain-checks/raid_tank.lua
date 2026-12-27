@@ -54,6 +54,33 @@ auras = {}
 obs, foe = look(101, 11, ME)
 expect(t.fight(obs, foe) and cast == "Dire Bear Form", "and takes the bear on the next tick", cast)
 
+-- One in a rage strikes it: Barkskin at once, at full health; not for one that is calm, or that strikes another.
+t = setup({ "Dire Bear Form", "Barkskin", "Maul", "Enrage", "Thorns", "Weakness" })
+do
+  local plain, spell, on = wb.auras, wb.spell, {}
+  wb.auras = function(guid) return guid == ME and auras or on end
+  wb.spell = function(id)
+    local f = spell(id)
+    if NAMES[id] == "Enrage" then f.auras, f.points = { 79, 138, 0 }, { 10, 30, 0 } end
+    if NAMES[id] == "Thorns" then f.auras, f.points = { 15, 0, 0 }, { 20, 0, 0 } end
+    if NAMES[id] == "Weakness" then f.auras, f.points = { 138, 0, 0 }, { -20, 0, 0 } end
+    return f
+  end
+  auras = { { spell = 1 } }
+  local function press_at(tick, what, target)
+    on, cast = what and { { spell = what } } or {}, nil
+    local o, one = look(tick, 11, target or ME)
+    t.fight(o, one)
+    return cast
+  end
+  expect(press_at(100, nil) == "Maul", "calm: no Barkskin", cast)
+  expect(press_at(140, 5) == "Maul", "another mark on it is no rage", cast)
+  expect(press_at(180, 6) == "Maul", "nor is one that slows its blows", cast)
+  expect(press_at(220, 4, "0000000000000002") ~= "Barkskin", "raging, but on another: not yet", cast)
+  expect(press_at(260, 4) == "Barkskin", "raging and on us: Barkskin at full health", cast)
+  wb.auras, wb.spell = plain, spell
+end
+
 -- Two beside it: one roar, then Berserk, then Mangle before Swipe; the roar again only once it is gone.
 t = setup({ "Dire Bear Form", "Demoralizing Roar", "Berserk", "Mangle (Bear)", "Swipe (Bear)", "Demoralizing Shout" })
 do

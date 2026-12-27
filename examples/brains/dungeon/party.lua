@@ -210,6 +210,7 @@ end
 -- leader 90 yards off by path, and nothing said why).
 if not rawget(wb, "raw_move_to") then wb.raw_move_to, wb.raw_approach = wb.move_to, wb.approach end
 wb.move_to = function(x, y, z)
+  memory.approach_to = nil
   if include("mines").hold(x, y, wb.raw_move_to, leading and memory.fighting) then return true end
   memory.asked = string.format("go to %.0f %.0f, by %s", x or 0, y or 0, memory.branch or "?")
   local door, why = include("shut_doors").before({ x = x, y = y, z = z }, false, wb.raw_approach)
@@ -232,7 +233,7 @@ local function set_aside(guid, seen, why, far)
   wb.log(string.format("DG %.1f set aside for the run: %s at %.0f %.0f, %s", memory.now or 0, seen.name or tostring(seen.entry or guid),
                        seen.x or 0, seen.y or 0, why))
 end
-function aside(guid, seen)
+function aside(guid, seen, broken)
   -- Never the spirit healer: a ghost has nobody else. (dg5a, 2026-12-25
   -- 17:46:51: the third death of the evening, each time a ghost on the same
   -- spot 26 yards from it; the three first steps counted as approaches that
@@ -291,7 +292,14 @@ function aside(guid, seen)
   -- pressed on, killed all five.) Thirty seconds of it are one that failed
   -- (Thrall's word on a way that is "planning" for ever).
   local on = tick and type(a.tick) == "number" and type(a.first) == "number" and tick >= a.tick and tick - a.tick <= 1
+  -- Broken off by a walk of ours to somewhere else before the time the way takes was
+  -- over (at a run, seven yards a second): no approach yet. (Degdan's five, Shadowfang
+  -- Keep, 2026-12-27 15:47:38 to 15:47:40: our own looks for a pull stopped the tank
+  -- twice within two seconds, twelve yards from Ashcrombe; he was set aside for the
+  -- run, nobody asked him for the door, and the Keep behind it stayed shut.)
+  local cut = broken and not on and tick and type(a.first) == "number" and tick >= a.first and (tick - a.first) / 4 < seen.distance / 7
   a.tick = tick
+  if cut then a.first = tick return false end
   if on and tick - a.first < 120 then return false end
   a.first = tick
   if seen.distance >= a.d - 1 then
@@ -307,6 +315,8 @@ function aside(guid, seen)
 end
 end
 wb.approach = function(guid, yards)
+  local broken = memory.approach_to ~= guid   -- our last walk was to somewhere else
+  memory.approach_to = guid
   local seen
   for _, u in ipairs(memory.seen_units or {}) do if u.guid == guid then seen = u end end
   if not seen then for _, o in ipairs(memory.seen_objects or {}) do if o.guid == guid then seen = o end end end
@@ -319,11 +329,12 @@ wb.approach = function(guid, yards)
                          seen and string.format(" at %.0f %.0f %.0f", seen.x or 0, seen.y or 0, seen.z or 0) or "",
                          seen and seen.distance and string.format("%.0f", seen.distance) or "?", memory.branch or "?"))
   end
-  if seen then
-    local door, why = include("shut_doors").before(seen, seen.hostile and not seen.dead, wb.raw_approach)
-    if door ~= nil then return door, why end
-  end
-  if guid ~= memory.leader_guid and aside(guid, seen) then return false end
+  -- One of ours whom the list of units left out (it holds the nearest 24) is known from the party's frames.
+  local place = seen
+  if not place then for _, m in ipairs(memory.seen_party or {}) do if m.guid == guid and type(m.x) == "number" and (m.x ~= 0 or m.y ~= 0) then place = m end end end
+  local door, shut = include("shut_doors").before(place, place and place.hostile and not place.dead, wb.raw_approach)
+  if door ~= nil then return door, shut end
+  if guid ~= memory.leader_guid and aside(guid, seen, broken) then return false end
   local ok, why = wb.raw_approach(guid, yards)
   if not ok and include("no_step").walk(seen, yards, why, wb.raw_move_to) then return true end   -- refused, and yet a whole way there
   return ok, why
@@ -942,7 +953,7 @@ local function stranded(obs, u)
     -- level 26 on this map", off to the inn).
     local inside = inst.map == obs.map
     if k ~= party.instance and inst.outside and (inside or inst.outside.map == obs.map) and type(lv) == "table" and
-       obs.level >= lv[1] and obs.level <= lv[2] then
+       obs.level >= (inside and lv[1] or include("next").from(k, inst)) and obs.level <= lv[2] then
       local d = inside and 0 or field.gap(obs, inst.outside.door)
       if not far or d < far then best, far = k, d end
     end
@@ -4171,7 +4182,7 @@ local function behind_door(obs, place)
   for _, o in ipairs(obs.objects) do
     if o.type == 0 and o.ready and math.abs(o.z - obs.z) < 12 then
       local t = ((o.x - obs.x) * dx + (o.y - obs.y) * dy) / length
-      if t > 0 and t < 1 and (obs.x + t * dx - o.x) ^ 2 + (obs.y + t * dy - o.y) ^ 2 < 36 then return true end
+      if t > 0 and t < 1 and (obs.x + t * dx - o.x) ^ 2 + (obs.y + t * dy - o.y) ^ 2 < 36 then return o end
     end
   end
   return false
@@ -4286,11 +4297,24 @@ function skipped(obs)
   end
   return function(unit)
     if refilled(unit) then return true end
-    if include("let_go").leave(obs, unit) then return true end
+    if include("let_go").leave(obs, unit) or include("held_by").evades(unit) then return true end
     if include("came_with").holds(unit) then return true end
     if clear_around_first(obs, unit) then return true end
     if with_caller(unit) then return true end
     local s = memory.skip and memory.skip[unit.guid]
+    -- Left for a shut door that is open now: no longer. (Ragdan's five, the Cathedral,
+    -- 2026-12-27 13:22:58: Fairbanks "left alone ten minutes", his door opened eleven
+    -- seconds later, and the five stood beside him.)
+    -- (That door itself: seen from a step farther on another way leads round it, and
+    -- the count began anew at every step. Degdan's five, Shadowfang Keep, the same day
+    -- 15:47:27 and on: a Whitescalp in a shut cell "not pulled, 1 time" over and over,
+    -- the tank called back to it from every walk it began.)
+    if type(s) == "table" and type(s.door) == "string" then
+      for _, o in ipairs(obs.objects or {}) do if o.guid == s.door and not o.ready then memory.skip[unit.guid], s = nil, nil break end end
+    elseif type(s) == "table" and s.door and not behind_door(obs, unit) then
+      local shut, planning = include("shut_doors").between(unit)
+      if not shut and not planning then memory.skip[unit.guid], s = nil, nil end
+    end
     local sapped = memory.sap
     if sapped and sapped.held and sapped.guid == unit.guid and sapped.pulls == (memory.run.pulls or 0) and camp.aura(unit.guid, "Sap") then return true end
     if type(s) == "table" and s.long and obs.tick >= s.tick and obs.tick - s.tick < 2400 then return true end
@@ -4489,6 +4513,10 @@ local function finish_run(obs)
   local text = {}
   for i, p in ipairs(parts) do if i <= 8 then text[#text + 1] = string.format("%s=%.0f", p.why, p.s) end end
   if #text > 0 then say(obs, "mana waits (who:bar%=seconds): " .. table.concat(text, " ")) end
+  local dry = {}      -- whose they were: read as the healer's, and it was the hunter (Sevdan, 2026-12-27, 302 s)
+  for who, n in pairs(type(r.dry_by) == "table" and r.dry_by or {}) do dry[#dry + 1] = string.format("%s=%.0f", who, n / 4) end
+  table.sort(dry)
+  if #dry > 0 then say(obs, "without water (who=seconds): " .. table.concat(dry, " ")) end
   local total, kinds = 0, {}
   for k, sec in pairs(r.budget or {}) do total = total + sec kinds[#kinds + 1] = { k = k, s = sec } end
   table.sort(kinds, function(a, b) return a.s > b.s end)
@@ -5279,12 +5307,13 @@ local function opens_later(o)
   return entry ~= nil and not (memory.run.down and memory.run.down[entry])
 end
 
--- One that a stop of the row opens with a thing we carry (`with`): not by hand.
+-- One that a stop of the row opens with a thing we carry (`with`) or with a
+-- lever of its own (`click`): not by hand.
 -- The server lets a hand open the Seal of Khaz'Mul, and Ironaya comes out as
 -- nobody we may strike: the Keystone's staff is what wakes her. (Degdan's five,
 -- 2026-12-27 06:17:14 to 06:21:01: Taunt, Sunder and blows refused, "bad target".)
 local function by_key(o)
-  for _, s in ipairs(here.stops) do if s.with and s.opens == o.entry then return s.name end end
+  for _, s in ipairs(here.stops) do if (s.with or s.click) and s.opens == o.entry then return s.name end end
 end
 
 function doors(obs)
@@ -5499,11 +5528,27 @@ local function talk(obs, stop)
   end
   if t.chosen then
     if obs.tick - t.chosen < 360 then
-      if obs.tick - t.chosen == 120 then say(obs, "waiting on " .. stop.name .. ": the door is still shut") end
+      if obs.tick - t.chosen == 120 then
+        say(obs, "waiting on " .. stop.name .. ": the door is still shut")
+        -- They sit where they sat: the word never reached them. Once more. (Degdan's
+        -- five, 2026-12-27 12:55:00: Ashcrombe was asked and stayed in his cell.)
+        if npc and not npc.moving and not t.again and type(npc.x) == "number" and field.gap(npc, stop) < 2 then
+          t.again, t.chosen, t.at = true, nil, nil
+          t.tries, t.walk = 0, 0
+          say(obs, (npc.name or tostring(stop.talk)) .. " has not stirred: asked once more")
+        end
+      end
       return true
     end
     say(obs, string.format("cannot do %s: chosen, but the door stayed shut for 90 s", stop.name))
     return false
+  end
+  -- Never got to within talking distance: once more, from the start. (See `aside`.)
+  if npc and t.tries == 0 and t.walk > 160 and not t.anew then
+    t.anew, t.walk = true, 0
+    if type(memory.aside) == "table" then memory.aside[npc.guid] = nil end
+    say(obs, string.format("%s: not got to them yet, %.0f yards off: once more", stop.name, npc.distance or 0))
+    return true
   end
   if not npc or t.tries >= 3 or t.walk > 160 then
     say(obs, string.format("cannot do %s: %s", stop.name, not npc and "nobody there to talk to" or "no answer"))
@@ -5613,13 +5658,11 @@ local function start_seek(obs, stop)
     for _, p in ipairs(s.points) do p.last = true end
     for _, kind in ipairs(stop.hidden_by) do
       for _, p in ipairs(wb.spawns and wb.spawns(kind, 32) or {}) do
-        -- His are those that stand nearer to his place than to any other
-        -- boss's: no distance to be guessed. (Timmy: 14 of the 52 in
-        -- Stratholme, by the published spawn places, 20 to 60 yards off.)
-        local new = true
-        for _, other in ipairs(here.stops) do
-          if other ~= stop and other.boss and other.x and field.gap(p, other) < field.gap(p, stop) then new = false end
-        end
+        -- His are those that stand within `hidden_within` of his place, whoever
+        -- else is near. (Until 27 December: those nearer to him than to any other
+        -- boss. That left out the farthest of them, 68.7 yards from Timmy and 63.4
+        -- from Malor, and Tibdan's five waited twice four minutes for nothing.)
+        local new = field.gap(p, stop) <= stop.hidden_within
         for _, q in ipairs(guards) do if field.gap(p, q) < 12 then new = false end end
         if new then guards[#guards + 1] = { x = p.x, y = p.y, z = p.z } end
       end
@@ -5831,6 +5874,8 @@ local function resupply_due(obs)
   local dry = dry_ones(obs)
   if #dry == 0 then memory.dry_for = nil return false end
   count("dry_ticks")
+  if type(memory.run.dry_by) ~= "table" then memory.run.dry_by = {} end
+  for _, who in ipairs(dry) do memory.run.dry_by[who] = (memory.run.dry_by[who] or 0) + 1 end
   if far or memory.resupply or memory.resupplied == memory.run.n or mage_along(obs) or obs.in_combat then return false end
   memory.dry_for = (memory.dry_for or 0) + 1
   if memory.dry_for < 240 then return false end
@@ -5918,8 +5963,19 @@ local function settle(obs)
     combat.upkeep(obs)
     return true
   end
-  if obs.tick - st.quiet < 80 then return true end
-  say(obs, string.format("settled after %.0f s: rested, nothing new in sight", (obs.tick - st.since) / 4))
+  -- The twenty seconds were never measured. In fifty runs of 2026-12-27 a party
+  -- stood in them rested and ready for 373 s a run (9 %); one that came into sight
+  -- then began a fight 20 times of 538. But the pulls after them brought more than
+  -- we counted less often than others (184 of 656 against 759 of 2,159). So, to
+  -- know: with the parties whose row has `rest_trial` every other rest of a run
+  -- goes without them, and the line says which.
+  local run = memory.run
+  if st.at_once == nil and party.rest_trial then
+    run.rests = (type(run.rests) == "number" and run.rests or 0) + 1
+    st.at_once = run.rests % 2 == 0
+  end
+  if not st.at_once and obs.tick - st.quiet < 80 then return true end
+  say(obs, string.format("settled after %.0f s: rested, %s", (obs.tick - st.since) / 4, st.at_once and "at once" or "nothing new in sight"))
   memory.settle = nil
   return false
 end
@@ -6257,6 +6313,7 @@ local function clear(obs, foes, goal)
     if door or obs.moving and obs.move_remaining > unit.distance * 1.8 + 20 then   -- the long way round: not this one
       wb.stop()
       skip(obs, unit, door and "behind a door" or "the long way round")
+      memory.skip[unit.guid].door = door and (door.guid or type(door.o) == "table" and door.o.guid or true) or nil
       return set_phase(obs, "ready")
     end
     -- One beside the way there, no part of its pack: that one first
@@ -6624,6 +6681,15 @@ local function clear(obs, foes, goal)
     local first = include("lever").left(obs, stop, say)
     if first == "wait" then memory.waited = obs.tick return end
     if first then set_phase(obs, "walk") return go(obs, first, "to one the lever called") end
+  end
+  if not goal and stop and obs.map == here.map and memory.run and memory.run.left then
+    local j, door = include("shut_doors").owed(here.stops, memory.stop, memory.run.left)
+    if j then
+      say(obs, string.format("%s is shut, and %s opens it: back to that (stop %d)", door, here.stops[j].name or "a stop we left", j))
+      memory.stop, memory.nearing, memory.chore, memory.gave_up_at, memory.door = j, nil, nil, nil, nil
+      if obs.moving then wb.stop() end
+      return
+    end
   end
   if not goal and stop and doors(obs) then return end
   -- A boss of an earlier stop, not found at its places, seen alive as we
@@ -7082,6 +7148,10 @@ local function clear(obs, foes, goal)
     if not spent then memory.gave_up_at = { x = obs.x, y = obs.y, z = obs.z, stop = memory.stop, n = 1 } end
     say(obs, string.format("no nearer to %s in thirty seconds (%s): %.0f yards off at %.0f %.0f %.0f, going on without it", stop.name or "stop",
                            obs.moving and "walking, no nearer" or "standing", math.sqrt(dx * dx + dy * dy), obs.x, obs.y, obs.z))
+    if stop.opens then
+      if type(memory.run.left) ~= "table" then memory.run.left = {} end
+      memory.run.left[memory.stop] = memory.run.left[memory.stop] or "left"
+    end
     memory.stop = memory.stop + 1
     return
   end
@@ -8213,6 +8283,21 @@ function lead(obs, foes)
       return
     end
   end
+  -- A locked door on the way to where we are going out here (outer_door.lua).
+  -- Nobody has what it wants: to where the row says the key lies, else elsewhere.
+  if #foes == 0 and memory.phase ~= "leave" and not memory.reset then
+    local enter = memory.phase == "enter"
+    local at = include("outer_door").step(obs, enter and here.outside.door or shop or here.outside.meet, enter and here.map or nil, { go = go, say = say, halt = function() memory.going = nil wb.stop() end })
+    if at == "locked" then
+      local key = data.instances[here.outside.key_from] and here.outside.key_from or include("next").other(obs, data.instances, party.instance)
+      if key then
+        say(obs, string.format("no way into %s without its key: to %s%s", here.name or party.instance, data.instances[key].name or key, here.outside.key_from and ", where it lies" or ""))
+        set_instance(key, true)
+      end
+      return
+    end
+    if at then memory.waited = obs.tick combat.upkeep(obs) return end
+  end
   local clearing = to_meet < (memory.clearing_to == here.outside.meet.x and 450 or 350)
   memory.clearing_to = clearing and here.outside.meet.x or nil
   if memory.phase ~= "leave" and not memory.reset and not going_in and (shop or not near(obs, here.outside.meet, 6)) and clearing then
@@ -8742,6 +8827,17 @@ function follow(obs, foes, role)
   if not st then   -- no word from the leader: make for the meeting place
     if obs.map == here.outside.map and not near(obs, here.outside.meet, 6) then go(obs, combat.spot(obs, here.outside.meet, 5)) end
     return
+  end
+  -- A locked door out here is passed all together (outer_door.lua).
+  if obs.map == here.outside.map and #foes == 0 and orders.phase ~= "leave" then
+    local enter = orders.phase == "enter" or st.map == here.map
+    local at = include("outer_door").step(obs, (enter or st.shop) and here.outside.door or here.outside.meet, enter and here.map or nil,
+                                          { go = go, say = say, halt = function() memory.going = nil wb.stop() end }, not enter and st.shop and true or nil)
+    if at == "busy" or at and together then
+      memory.waited = obs.tick
+      combat.upkeep(obs)
+      return
+    end
   end
   if not together then
     -- Out ahead of a leader who is on the way out too: wait outside. Going
@@ -9786,8 +9882,8 @@ function decide(obs)
   pcall(function() include("emotes").tick(obs) end)
   if party and here then field.crowded(obs, say, camp.boss or nil) end   -- the list of units full: whoever fights ours farther off is put in
   -- What the approach wrapper looks the target up in (the leader too).
-  memory.seen_units, memory.seen_objects = obs.units, obs.objects
-  if include("shut_doors").look(obs, here) then memory.going = nil end
+  memory.seen_units, memory.seen_objects, memory.seen_party = obs.units, obs.objects, obs.party
+  if include("shut_doors").look(obs, here, leading) then memory.going = nil end
   include("mines").note(obs, here)
   include("whole").watch(obs)
   -- In no group: an invitation that came while no policy ran (a restart, a

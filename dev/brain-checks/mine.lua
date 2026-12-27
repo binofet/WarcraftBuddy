@@ -22,7 +22,7 @@ local function begin(o)
     market = { news = function() end, stand = function(_, s) w.stand = s return false end },
   }
   function include(n)
-    if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua"))() end
+    if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
     return inc[n]
   end
   wb = { log = function(t) w.said[#w.said + 1] = t end, stop = function() end, mounted = function() return false end,

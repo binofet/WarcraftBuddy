@@ -1,0 +1,191 @@
+-- Any craft by one code (Malfurion, 27 Dec; the owner: "the entire profession set covered"): who has a place free takes up
+-- the one that fits and that few have, learns what its teacher has, and makes what teaches it something of what it holds.
+local inc = {}
+function include(n)
+  if inc[n] == nil then
+    local f = loadfile(BRAINS .. "/world/" .. n .. ".lua") or assert(loadfile(BRAINS .. "/" .. n .. ".lua"))
+    inc[n] = f()
+  end
+  return inc[n]
+end
+memory = {}
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local logs, kept, skills, recipes, held, boards, casts, bought, learnt, looted, presses = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+local LINEN, BOLT, SHIRT, THREAD, COPPER, DAGGER, HERB = 2589, 2996, 4344, 2320, 2840, 7166, 765
+local ITEMS = { [LINEN] = { class = 7, subclass = 5, sell_price = 13, buy_price = 55 }, [BOLT] = { class = 7, subclass = 5, sell_price = 40, buy_price = 160 },
+  [SHIRT] = { class = 4, sell_price = 30 }, [THREAD] = { class = 7, subclass = 0, sell_price = 2, buy_price = 10 }, [COPPER] = { class = 7, subclass = 7, sell_price = 10, buy_price = 40 },
+  [DAGGER] = { class = 2, sell_price = 60 }, [HERB] = { class = 7, subclass = 9, sell_price = 10 }, [5956] = { class = 2, buy_price = 18 }, [20815] = { buy_price = 800 }, [39505] = { buy_price = 1000 } }
+local EFFECTS = { [2963] = { 24 }, [3915] = { 24 }, [8880] = { 24 }, [7418] = { 53 }, [51005] = { 158 }, [2020] = { 36, 44 }, [3911] = { 36, 44 } }
+local WHERE = { { "Blacksmithing", 1 }, { "Tailoring", 2 }, { "Leatherworking", 3 }, { "Enchanting", 4 }, { "Engineering", 5 }, { "Alchemy", 6 }, { "Inscription", 7 } }
+local TEACHERS, by = {}, {}
+for _, w in ipairs(WHERE) do
+  local t = { entry = w[2], x = -3000 - w[2], y = 0, z = 0, name = w[1] .. " Teacher", subname = w[1] .. " Trainer" }
+  TEACHERS[#TEACHERS + 1], by[t.entry] = t, t
+end
+TEACHERS[#TEACHERS + 1] = { entry = 9, x = -50, y = 0, z = 0, name = "Master", subname = "Master Blacksmithing Trainer" } by[9] = TEACHERS[#TEACHERS]
+local trainer, sellers = nil, {}
+wb = setmetatable({ log = function(s) logs[#logs + 1] = s end, spell_count = function() return 5 end, spellbook = function() return { { id = 51005, name = "Milling" } } end,
+  skills = function() return skills end, kept = function() return kept end, keep = function(k) kept = k end, items = function() return held end,
+  recipes = function() return recipes end, spell = function(id) return { effects = EFFECTS[id] or {} } end,
+  item = function(e) local f = ITEMS[e] return f end, item_name = function(e) return "item " .. e end,
+  services = function() return TEACHERS end, sellers = function(e) return sellers[e] or {} end,
+  creature = function(e) return by[e] and { subname = by[e].subname } end, creature_name = function(e) return by[e] and by[e].name end,
+  post = function(b, t) boards[b] = (boards[b] or 0) + 1 return true end, posters = function(b) local l = {} for i = 1, boards[b] or 0 do l[i] = "x" .. i end return l end,
+  cast = function(s, g) casts[#casts + 1] = { s, g } end, loot = function(g) looted[#looted + 1] = g end, map_kind = function() return "world" end,
+  trainer_spells = function() return trainer end, learn = function(s) learnt[#learnt + 1] = s end },
+  { __index = function() return function() end end })
+local travel, trades, workshop = include("travel"), include("trades"), include("workshop")
+inc.artisan_work = { in_form = function() return false end }
+local how = "going"
+travel.to = function() return how end
+trades.picks, trades.free, trades.open = true, function() return true end, function() return true end
+local function look(t, o)
+  local r = { tick = t, time = t / 4, level = 37, race = 1, class = 5, money = 20000, free_slots = 28, items = held, units = {}, auras = {}, party = {}, objects = {},
+              quests = {}, presses = presses, map = 0, x = 0, y = 0, z = 0 }
+  for k, v in pairs(o or {}) do r[k] = v end
+  return r
+end
+local function said(t) local n = 0 for _, l in ipairs(logs) do if l:find(t, 1, true) then n = n + 1 end end return n end
+local function item(e, n, more) local i = { guid = "g" .. e, entry = e, count = n, quality = 1, bag = 0, slot = e } for k, v in pairs(more or {}) do i[k] = v end return i end
+
+-- Taking one up.
+skills = { { id = 393, value = 50, max = 75 }, { id = 129, value = 1, max = 75 } }
+held = { item(7005, 1) }
+boards.trade197alliance = 1
+trades.step(look(40), 900)
+local j = memory.trades.job
+expect(j and j.entry == 3 and j.lesson == "*" and kept.trades.craft == 165, "a skinner with a place free: leatherworking, three thousand yards off, and kept", j and j.craft)
+expect(boards.trade165alliance == 1, "it stands on the board of its side", boards.trade165alliance)
+local crafts = {}
+for _, w in ipairs({ 164, 165, 171, 197, 202, 333, 773 }) do crafts[#crafts + 1] = { line = w } end
+local function pick(knows) local c = workshop.choose(look(1), crafts, function(_, far) return far and 3000 or nil end, knows, 6000) return c and c.line end
+boards.trade197alliance = 0
+expect(pick(function() return false end) == 197, "one has it: a priest sews", pick(function() return false end))
+boards.trade197alliance = 3
+local c = pick(function() return false end)
+expect(c ~= 197 and c ~= 165, "three sew, and one works leather: one nobody has", c)
+expect(pick(function(n) return n == "Mail" end) == 164, "who wears mail: a smith", "")
+
+-- The teacher.
+how = "there"
+local me = { guid = "T", entry = 3, x = 0, y = 0, z = 0, distance = 2 }
+trainer = { npc = "T", spells = { { spell = 100, cost = 50, state = "available", name = "A recipe" }, { spell = 2020, cost = 10, state = "available", name = "Apprentice" },
+  { spell = 101, cost = 90000, state = "available" }, { spell = 102, cost = 5, state = "unavailable" } } }
+for t = 41, 160 do trades.step(look(t, { units = { me } }), 900) if not memory.trades.job then break end end
+expect(table.concat(learnt, " ") == "2020 100", "the rank first, then what the purse bears, once each", table.concat(learnt, " "))
+expect(not memory.trades.job and said("2 lessons of Leatherworking for 60c") == 1, "and done", logs[#logs])
+
+-- Back to him (Muradin's cases): at the cap with the next rank too high or too dear, once that has changed.
+local function visits(what, spells, now, later)
+  memory, learnt = { trades = { want = {}, keep = {}, later = {} } }, {}
+  skills = { { id = 165, value = 75, max = 75 }, { id = 129, value = 1, max = 75 } }
+  trainer.spells = spells
+  local function go(from, o)
+    local n, was = 0, nil
+    o.units = { me }
+    for t = from, from + 20000 do
+      trades.step(look(t, o), 900)
+      local j = memory.trades.job and memory.trades.job.line == 165 and memory.trades.job or nil
+      if j and j ~= was then n = n + 1 end
+      was = j
+    end
+    return n
+  end
+  local a, b = go(20000, now), 0
+  if later.level then spells[1].state = "available" end
+  b = go(60000, later)
+  expect(a == 1 and b >= 1 and learnt[1] == 200, what, a .. " then " .. b .. ", " .. tostring(learnt[1]))
+end
+visits("the next rank asks for level 10: once now, again at 10", { { spell = 200, cost = 500, state = "unavailable", level = 10 } }, { level = 8 }, { level = 10 })
+visits("too dear: once now, again with the money", { { spell = 200, cost = 5000, state = "available" } }, { money = 1000 }, {})
+local asked, open = 0, false
+wb.trainer = function() asked = asked + 1 trainer.spells = asked == 1 and { { spell = 2020, cost = 10, state = "available" }, { spell = 100, cost = 50, state = "unavailable" } } or
+  { { spell = 2020, cost = 10, state = "known" }, { spell = 100, cost = 50, state = "available" } } end
+memory, learnt = {}, {} skills = { { id = 393, value = 1, max = 75 } }
+memory.trades = { want = {}, keep = {}, later = {}, job = { craft = "Leatherworking", lesson = "*", need = "learn", line = 165, entry = 3, at = { x = 0, y = 0, z = 0, map = 0 }, since = 90000 } }
+for t = 90001, 90100 do trades.step(look(t, { units = { me } }), 900) end
+expect(learnt[1] == 2020 and learnt[2] == 100, "what the rank opens is learnt in the same visit", table.concat(learnt, " "))
+wb.trainer = nil
+
+-- Making: a part first, then the piece; what teaches nothing is not made.
+memory, casts, logs, how = {}, {}, {}, "going"
+skills = { { id = 197, value = 1, max = 75 } }
+recipes = { { spell = 2963, name = "Bolt", skill = 197, colour = "grey", makes = BOLT, reagents = { { item = LINEN, count = 2 } } },
+            { spell = 3915, name = "Shirt", skill = 197, colour = "orange", makes = SHIRT, reagents = { { item = BOLT, count = 1 }, { item = THREAD, count = 1 } } } }
+held = { item(LINEN, 4), item(THREAD, 1) }
+expect(workshop.step(look(1000)) and casts[1][1] == 2963, "a shirt teaches us: the bolt for it first", casts[1] and casts[1][1])
+expect(workshop.step(look(1004)) and #casts == 1, "one at a time", #casts)
+held = { item(LINEN, 2), item(THREAD, 1), item(BOLT, 1) }
+expect(workshop.step(look(1010)) and casts[2][1] == 3915, "then the shirt", casts[2] and casts[2][1])
+held = { item(LINEN, 2), item(SHIRT, 1) }
+expect(not workshop.step(look(1020)) and #casts == 2, "no thread: nothing more, and no bolts for their own sake", #casts)
+expect(said("the first piece in Tailoring: Bolt") == 1 and said("craft: made 1 Shirt, Tailoring 1 of 75") == 1, "said", table.concat(logs, "; "))
+expect(not workshop.lacks(look(1021)), "thread nobody sells is not looked for", "")
+sellers[THREAD] = { {} } held = { item(BOLT, 5) }
+local l = workshop.lacks(look(1022))
+expect(l and l.item == THREAD and l.count == 5, "thread a vendor has: for the five bolts we hold", l and l.count)
+held = { item(THREAD, 1) } sellers[BOLT] = {}
+local ROD = 6218
+recipes[#recipes + 1] = { spell = 3915, name = "Runed Rod", skill = 197, colour = "orange", makes = ROD, reagents = { { item = COPPER, count = 1 } } }
+held = { item(COPPER, 3), item(ROD, 1) } memory = {}
+expect(not workshop.step(look(1050)), "a rod in the bags: no second one", casts[#casts][1])
+recipes[#recipes] = nil held = {}
+local m = workshop.materials(look(1023))
+expect(m[LINEN] and m[BOLT] and m[THREAD] and not m[COPPER], "the linen for the bolts is a material too", "")
+held = { item(BOLT, 1), item(THREAD, 1) } memory = {}
+expect(not workshop.step(look(1100, { in_combat = true })) and not workshop.step(look(1300, { units = { { hostile = true, distance = 9 } } })), "not in a fight, nor beside an enemy", "")
+held = { item(BOLT, 1), item(THREAD, 1) }
+expect(not workshop.step(look(1500, { quests = { { objectives = { { kind = "item", id = BOLT } } } } })), "a quest wants it: left", "")
+
+-- An anvil: a smith's piece waits for one, and goes there.
+memory, casts = {}, {}
+skills = { { id = 164, value = 1, max = 75 } }
+recipes = { { spell = 8880, name = "Dagger", skill = 164, colour = "orange", makes = DAGGER, reagents = { { item = COPPER, count = 1 } } } }
+held = { item(COPPER, 6) }
+expect(not workshop.step(look(3000)) and #casts == 0, "no anvil known: nothing begun", #casts)
+how = "going"
+wb.object = function() return { type = 8 } end              -- an older client: no word of the place
+expect(workshop.step(look(3200, { objects = { { type = 8, entry = 5, name = "Anvil", x = 40, y = 0, z = 0 } } })) and #casts == 0, "one in sight: there first", #casts)
+expect(workshop.step(look(3204, { x = 38 })) and casts[1][1] == 8880, "beside it: struck", #casts)
+presses = { { id = 7, spell = 8880, stage = "failed", reason = 102 } }
+workshop.step(look(3206, { x = 38 }))
+expect(not workshop.step(look(3330, { x = 38 })) and #casts == 1, "\"no anvil here\": not tried there again for an hour", #casts)
+presses = {}
+
+-- A client that says what a recipe needs: the place by its number, whatever it is called, and the tool by its kind.
+local FORGE = 3
+local objects = { [77] = { type = 8, place = FORGE, reach = 10 }, [78] = { type = 8 } }
+wb.object = function(e) return objects[e] end
+recipes = { { spell = 8880, name = "Bar", skill = 164, colour = "orange", makes = DAGGER, reagents = { { item = COPPER, count = 1 } }, place = { id = FORGE, name = "Forge" }, tools = { { kind = 162, name = "Hammer" } } } }
+memory, casts = {}, {} held = { item(COPPER, 6) }
+local there = { x = 58, objects = { { type = 8, entry = 78, name = "Anvil", x = 58, y = 0, z = 0 }, { type = 8, entry = 77, name = "Hearth", x = 60, y = 0, z = 0 } } }
+expect(not workshop.step(look(4000, there)) and #casts == 0, "no hammer: not begun", #casts)
+held = { item(COPPER, 6), item(5956, 1) } ITEMS[5956].tool_for = { [162] = true }
+expect(workshop.step(look(4200, there)) and #casts == 1 and #memory.workshop.places == 1 and memory.workshop.places[1].id == FORGE, "a hammer, and the forge by its number: struck", #casts)
+wb.object = nil
+
+-- Five of a plant for a scribe; the bits are waited for.
+memory, casts, recipes = {}, {}, {}
+skills = { { id = 773, value = 1, max = 75 } }
+held = { item(HERB, 4) }
+expect(not workshop.step(look(5000)), "four of a plant: too few", #casts)
+held = { item(HERB, 6) }
+expect(workshop.step(look(5200)) and casts[1][1] == 51005 and casts[1][2] == "gHERB" or casts[1] and casts[1][2] == "g765", "six: milled", casts[1] and casts[1][2])
+workshop.step(look(5203))
+expect(looted[1] == "g765", "and the pigment taken", looted[1])
+
+-- An old memory: trades of before this change, and a workshop of another shape.
+memory = { trades = { want = {}, keep = {}, later = {} }, workshop = { no = 5, places = "x" } }
+skills = { { id = 197, value = 1, max = 75 } }
+trades.step(look(8000), 900)
+memory.trades.taught = { ["197"] = 1 }
+memory.trades.job = { craft = "Skinning", entry = 1, at = { x = 0, y = 0, map = 0 }, since = 7990 }
+trades.step(look(8040), 900)
+expect(type(memory.workshop.no) == "table" and type(memory.workshop.places) == "table", "old shapes filled in", "")
+
+-- Not for whom the policy has not opened it.
+trades.picks = false memory, skills, kept = {}, {}, {}
+trades.step(look(9000), 900)
+expect(not memory.workshop and not (memory.trades.job and memory.trades.job.lesson == "*"), "M.picks off: skinning alone, as before", "")
+if bad > 0 then error("failed: " .. bad) end
