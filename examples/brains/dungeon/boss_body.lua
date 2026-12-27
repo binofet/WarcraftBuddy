@@ -23,7 +23,10 @@ function M.look(obs, here)
           if u.lootable then
             local tried = memory.looted and memory.looted[u.guid]
             b.opened = type(memory.loot_opened) == "table" and memory.loot_opened[u.guid] and true or false
-            b.why = tried and "no way to it, tried once" or camp.closed(obs, u) or "on the way to it"
+            local no = type(memory.loot_no) == "table" and memory.loot_no[u.guid]
+            local try = memory.loot_try   -- still asking when we left: refused so far
+            if not tried and type(try) == "table" and try.guid == u.guid and try.no then tried, no = true, try.no end
+            b.why = tried and "no way to it, tried once" .. (type(no) == "string" and " (" .. no .. ")" or "") or camp.closed(obs, u) or "on the way to it"
           end
           if b.ours and not u.lootable and not b.over then
             b.over = true

@@ -137,7 +137,24 @@ function M.loot(obs)
         end
         try.seen = obs.tick
         if not obs.moving then
-          if obs.tick - try.since > 24 or not wb.approach(unit.guid, 2) then memory.looted[unit.guid] = obs.tick end
+          -- One refusal is not yet no way, for a boss: asked again until the
+          -- six seconds are over, and the reason kept for the log
+          -- (boss_body.lua). (The Stockade, 2026-12-26 18:58 to 19:14: four
+          -- of the newcomers, up to 12 yards from Targorr's body and places
+          -- free, left it "tried once" and came out without his head.)
+          local ok, why
+          local no = try.no
+          if obs.tick - try.since <= 24 then
+            ok, why = wb.approach(unit.guid, 2)
+            try.no = not ok and tostring(why or "refused") or nil
+          end
+          if not ok and (obs.tick - try.since > 24 or not M.boss(unit)) then
+            memory.looted[unit.guid] = obs.tick
+            if M.boss(unit) then
+              if type(memory.loot_no) ~= "table" then memory.loot_no = {} end
+              memory.loot_no[unit.guid] = no or "no step in six seconds"
+            end
+          end
         end
       elseif obs.moving then
         wb.stop()
