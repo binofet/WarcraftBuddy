@@ -350,15 +350,14 @@ M.instances = {
       -- of the tank's place, coming. 109: he turns 76 from it and 46 from where the tank waits; the tank runs
       -- seven yards a second and he walks five (raid-maldan.log, 27 Dec 03:36 to 03:38), so in the 6.6
       -- seconds the tank needs he walks 33, and they meet at the turn. At 82 he had turned and was gone.
-      -- The same corner: his Shadow Flame goes ahead of him,
-      -- to the wall, and the raid stands south of him off it.
-      -- The raid waits east of that corner, not south of it: his first Shadow Flame came twenty seconds
-      -- after the pull, on the way in, and the place south (-7614 -1097) lay forty degrees off his
-      -- heading: thirty-two dead in four seconds (27 Dec 03:55:01). Here it is ninety off on the way
-      -- in, a hundred and twenty once he stands.
-      { boss = 11983, name = "Firemaw", careful = true, passer = 11983, near_us = 109, x = -7606.0, y = -1085.0, z = 449.2,
+      -- Held in the corner north of the room, its wall four to five yards behind the tank (`wb sight`), and
+      -- the raid south, behind him. Where Broodlord was held no wall is nearer than twenty-seven: each Wing
+      -- Buffet threw the tank thirty yards, he followed and turned, and his Shadow Flame took those he
+      -- passed (27 Dec 04:05 to 04:07, lost at 44%). And ahead of him on his way in nobody waits: thirty-two
+      -- died in four seconds, 36 degrees off his heading (27 Dec 03:55:01).
+      { boss = 11983, name = "Firemaw", breath = 22539, careful = true, passer = 11983, near_us = 109, x = -7606.0, y = -1085.0, z = 449.2,
         march = { x = -7540.0, y = -953.0, z = 428.2, near = 50, small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
-        before = { x = -7582.0, y = -1048.0, z = 449.3 }, stand = { x = -7606.0, y = -1062.0, z = 449.3 }, wait = { x = -7583.0, y = -1085.0, z = 449.2 } },
+        before = { x = -7582.0, y = -1048.0, z = 449.3 }, stand = { x = -7610.0, y = -1036.0, z = 449.3 }, wait = { x = -7602.0, y = -1070.0, z = 449.2 } },
     },
   },
   -- The two for twenty. Places are the spawn points, what the bosses do is from

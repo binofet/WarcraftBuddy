@@ -830,7 +830,7 @@ local function flank_of(stop) return stop.flank2 and place_in(data.tanks, me) % 
 -- 22:37), and comes again every half minute: what halves a blow is pressed
 -- before it, not when it is too late. Whoever takes over presses at once.
 local BRACE = { [1] = { "Shield Wall", "Last Stand" }, [2] = { "Divine Protection", "Lay on Hands" }, [11] = { "Barkskin", "Survival Instincts" } }
-local function brace(obs)
+local function brace(obs, boss)
   local b = memory.brace
   if not b or obs.tick < b.last or obs.tick - b.last > 60 then b = { at = obs.tick, n = 0 } memory.brace = b end
   b.last = obs.tick
@@ -844,6 +844,21 @@ local function brace(obs)
   -- So the wall for the way back, and the second before his Mortal Strike.
   local met = here.stops[memory.stop or 0]
   local early = first and met and met.careful
+  -- One whose breath is a tank's death (`breath`: Shadow Flame, two seconds to cast, then 1,750 a second for
+  -- ten, Spell.dbc 22539 and 22682): the wall lasts twelve, so it is raised as he draws it, and one thing a
+  -- breath. Raised on taking him over, it was gone before the next, and four tanks died of it (27 Dec 04:05).
+  if met and met.breath and not early then
+    if not boss or boss.casting_spell ~= met.breath then b.drawn = nil return false end
+    if b.drawn then return false end
+    for _, name in ipairs(names) do
+      if name ~= "Lay on Hands" and camp.known(name) and camp.press(obs, name) then
+        b.drawn = true
+        say(obs, "BRACE " .. name .. ": he draws his breath")
+        return true
+      end
+    end
+    return false
+  end
   local due = early and { 1, 52 } or first and { 52, 160 } or { 4, 60 }
   local name = names[b.n + 1]
   if not name or since < due[b.n + 1] then return false end
@@ -970,7 +985,7 @@ local function hold(obs, foes, holds, tanks)
   if boss and holder and data.role[holder] == "tank" then
     -- One no taunt holds has chosen his tank himself: that one goes to the place.
     if holder == me or (stop.from or stop.before) and boss.target == obs.guid then
-      if stop.before and boss.target == obs.guid and brace(obs) then return true end
+      if stop.before and boss.target == obs.guid and brace(obs, boss) then return true end
       -- He is held where he was brought: the raid goes round him, not he round
       -- the raid. After a fear (his Panic) back to that spot before anything else.
       if stop.fears and camp.known("Berserker Rage") and camp.aura(obs.guid, "Panic") and camp.press(obs, "Berserker Rage") then return true end
@@ -3741,7 +3756,7 @@ local function lead_fight(obs, foes)
       if s and s.before or lone then
         local won = memory.won
         if not won or won.guid ~= u.guid or obs.tick < won.last or obs.tick - won.last > 120 then won = { guid = u.guid, n = 0, last = obs.tick } memory.won = won end
-        if u.target == obs.guid and brace(obs) then won.last = obs.tick return end
+        if u.target == obs.guid and brace(obs, u) then won.last = obs.tick return end
         if won.n < (lone and 12 or 16) then
           if u.distance < 7 then won.n = won.n + 1 end
           won.last, memory.since = obs.tick, obs.tick
