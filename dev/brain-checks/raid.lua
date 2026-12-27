@@ -3456,7 +3456,7 @@ do
   expect(next(rq) == nil, "a client that cannot use one: no soulstone is asked for")
   wb.self_raise, wb.raise_self = function() return nil end, function() did[#did + 1] = { what = "up" } return true end
   scene(29, 40)
-  expect(rq.malsyn and string.find(rq.malsyn, " malmir$"), "with a boss ahead the warlock is told to lay one on the first priest", rq.malsyn)
+  expect(rq.malsyn and string.find(rq.malsyn, " malmir 306$"), "with a boss ahead the warlock is told to lay one on the first priest", rq.malsyn)
 
   follower("Malsyn", 9, { "Shadow Bolt" })
   wb.self_raise, wb.raise_self = function() return nil end, function() return true end

@@ -1,7 +1,8 @@
 -- raid/stone.lua: one healer carries a soulstone; a warlock who cannot is passed over until it can.
+local needs
 local answer, asked, auras, body = { true }, nil, {}, { distance = 10 }
 function include(n)
-  if n == "class" then return { lay_stone = function(_, g) asked = g return answer[1], answer[2], answer[3] end } end
+  if n == "class" then return { lay_stone = function(_, g, n) asked, needs = g, n return answer[1], answer[2], answer[3] end } end
   if n == "raid/allies" then return { find = function() return body end } end
   error("unexpected include " .. n)
 end
@@ -19,17 +20,21 @@ local function lead(on)
     tell = function(n, t) told[n] = t end, log = function(t) said[#said + 1] = t end }) end
 end
 lead(false) expect(next(told) == nil, "no boss ahead, none is laid")
-lead() expect(told.w1 == "rq g1 p1" and not told.w2, "the first warlock, the first priest", told.w1)
+lead() expect(told.w1 == "rq g1 p1 306" and not told.w2, "the first warlock, the first priest", told.w1)
 R.no("w1", { "rq", "cooldown", "100" }, tick) lead()
-expect(told.w2 == "rq g1 p1" and not told.w1, "one on cooldown is passed over", told.w2)
+expect(told.w2 == "rq g1 p1 306" and not told.w1, "one on cooldown is passed over", told.w2)
 R.no("w2", { "rq", "no_shard" }, tick) lead()
 expect(next(told) == nil and said[1] and string.find(said[1], "no warlock"), "none can: said once, nobody waits", said[1])
 lead() expect(#said == 0, "and not again")
 tick = tick + 400 lead()
 expect(told.w1 ~= nil and not told.w2, "its cooldown over, the first is asked again")
-up.p1 = nil lead() expect(told.w1 == "rq g2 h1", "the priest dead: another healer", told.w1)
+up.p1 = nil lead() expect(told.w1 == "rq g2 h1 306", "the priest dead: another healer", told.w1)
 auras.g2 = { { spell = 20765 } } lead()
 expect(next(told) == nil and string.find(said[1] or "", "lies on h1"), "who carries one gets no second", said[1])
+auras.g2[1].remaining = 307 lead() expect(next(told) == nil, "one that outlasts our longest boss fight is let lie")
+auras.g2[1].remaining, tick = 305, tick + 3600 lead()      -- the other one has shards again
+expect(told.w1 == "rq g2 h1 306" and string.find(said[1] or "", "whose last has 305 s", 1, true), "one that would run out in it is laid anew", said[1])
+R.no("w1", { "rq", "cooldown", "300" }, tick) lead() expect(told.w2 == "rq g2 h1 306", "by the other warlock, the first one's still resting", told.w2)
 
 said = {}
 local boss = { guid = "b", name = "Venoxis" }
@@ -46,6 +51,7 @@ local at, no = { tick = 100, guid = "me" }, nil
 local function run() at.tick = at.tick + 1 return R.run(at, function(t) no = t end) end
 expect(not run(), "no order, nothing done")
 R.heard({ "rq", "g1", "p1" }, at.tick) expect(run() and asked == "g1", "at it: nothing else that tick")
+R.heard({ "rq", "g1", "p1", "306" }, at.tick) expect(run() and needs == 306, "and for how long it must last is handed on", needs)
 body.distance, asked = 60, nil expect(not run() and asked == nil, "far away: no stone is made for it")
 body.distance, answer = 10, { false, "no mana" } expect(not run() and no == nil and memory.stone_order, "short of mana it drinks, and the order stands")
 answer = { false, "cooldown", 321.4 } expect(not run() and no == "rq cooldown 321" and not memory.stone_order, "on cooldown it says for how long", no)
