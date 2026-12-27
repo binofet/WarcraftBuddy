@@ -169,13 +169,53 @@ m.trip_failed, m.trip_level = 4, 39
 try(nil, m)
 expect(m.job and m.job.trip and m.trip_reset == 1, "a failure from before the fix: cleared once, a trip now", m.job and m.job.entry)
 m = fresh()
-m.trip_level = 39
+m.trip_level, m.trip_for = 39, {}
+errands.lacking(obs(8), m, m.trip_for)
 try(nil, m)
 expect(not (m.job and m.job.trip), "a trip that trained at 39: still none before 41", m.job and m.job.entry)
 m = fresh()
 m.trip_reset, m.trip_failed, m.trip_level = 1, 4, 39
 try(nil, m)
 expect(not (m.job and m.job.trip), "after the once: a failure blocks as before", m.job and m.job.entry)
+
+-- A role lesson has a trip of its own: one made for others, at this level or the last, does not hold it (Calmir, 26 Dec).
+do
+  local calmir = { class = 2, level = 50, race = 10, money = 111944 }
+  local travel, both = include("travel"), { ["Plate Mail"] = true, ["Summon Warhorse"] = true }
+  local function plate(change)
+    local n = fresh(calmir)
+    n.trip_reset, n.trip_level, n.trained = 1, 49, 49
+    if change then change(n) end
+    return try(calmir, n)
+  end
+  m = plate()
+  expect(m.job and m.job.trip, "Plate Mail lacked and paid for, a trip at 49 for other lessons: a trip", m.job and m.job.entry)
+  expect(m.trip_for["Plate Mail"] and m.trip_for["Summon Warhorse"] and m.trip_level == 50, "and it is written down what for", m.trip_level)
+  m = plate(function(n) n.trip_for = { ["Summon Warhorse"] = true } end)
+  expect(m.job and m.job.trip, "the last trip could pay for the horse only: a trip for the plate", m.job and m.job.entry)
+  m = plate(function(n) n.trip_for = 5 end)
+  expect(m.job and m.job.trip, "a memory of another shape: as without", m.job and m.job.entry)
+  m = plate(function(n) n.trip_for = both end)
+  expect(not (m.job and m.job.trip), "the last trip was for it: two levels, as ever", m.job and m.job.entry)
+  m = plate(function(n) n.trip_failed = 4 end)
+  expect(not (m.job and m.job.trip), "a trip failed within the hour: not yet", m.job and m.job.entry)
+  -- Dropped before a step was walked: the two levels are not spent, and what the last one was for comes back.
+  m = plate(function() wb.path = function() return { length = 9000, points = { { 2250, 270, 40 } } } end end)
+  errands.step(obs(9, calmir), {}, 900)
+  expect(not m.job and told("failed (dropped on the way), 0 min; the next nearest") and m.trip_level == 49 and m.trip_for == nil and not m.trip_failed,
+         "9,000 yd on foot, seen at once: the next nearest, nothing spent", tostring(m.trip_level) .. " " .. table.concat(said, " | "))
+  -- By air: the way on foot is not asked; where it lands it is.
+  local flies, to, up = travel.flies, travel.to, true
+  travel.to = function() return "going" end
+  travel.flies = function() return up end
+  m = plate()
+  errands.step(obs(9, calmir), {}, 900)
+  expect(m.job and m.job.trip and not told("on foot"), "it flies: 9,000 yd on foot say nothing", table.concat(said, " | "))
+  up = false
+  for n = 10, 200 do errands.step(obs(n, calmir), {}, 900) if not m.job then break end end
+  expect(not m.job and told("on foot"), "no flight from here: judged by the ground", table.concat(said, " | "))
+  travel.flies, travel.to, wb.path = flies, to, nil
+end
 
 -- At the trainer: what it offers, what was bought, what is left.
 m = try()
