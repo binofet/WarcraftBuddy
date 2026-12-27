@@ -131,11 +131,13 @@ local function once(what, o, text)
   say(text)
 end
 
-local function leaf_off(l)   -- how far we stand from the leaf
+local function leaf_off(l, who)   -- how far we stand from the leaf, or `who`
+  who = who or now
   local dx, dy = l[6] - l[4], l[7] - l[5]
-  local t = math.max(0, math.min(1, ((now.x - l[4]) * dx + (now.y - l[5]) * dy) / math.max(dx * dx + dy * dy, 0.01)))
-  return math.sqrt((l[4] + t * dx - now.x) ^ 2 + (l[5] + t * dy - now.y) ^ 2)
+  local t = math.max(0, math.min(1, ((who.x - l[4]) * dx + (who.y - l[5]) * dy) / math.max(dx * dx + dy * dy, 0.01)))
+  return math.sqrt((l[4] + t * dx - who.x) ^ 2 + (l[5] + t * dy - who.y) ^ 2)
 end
+M.through, M.leaf_off = through, leaf_off   -- outer_door.lua
 
 -- Before a walk to a place. nil: no shut door on the way, walk. Else what to
 -- answer in its stead: true, we are at the door; or false and why.
@@ -216,7 +218,7 @@ function M.look(obs, here, leading)
   if type(tried) == "table" then
     for _, o in ipairs(obs.objects or {}) do if o.guid == tried.guid and not o.ready then memory.door_tried = nil end end   -- it opened: counted afresh
   end
-  if not (here and obs.map == here.map) or obs.dead or obs.ghost or not obs.moving or type(obs.facing) ~= "number" or #shut() == 0 then return end
+  if not (here and (obs.map == here.map or here.outside and obs.map == here.outside.map)) or obs.dead or obs.ghost or not obs.moving or type(obs.facing) ~= "number" or #shut() == 0 then return end
   local far = stride(obs)
   local qx, qy = obs.x + far * math.cos(obs.facing), obs.y + far * math.sin(obs.facing)
   for _, d in ipairs(shut()) do
