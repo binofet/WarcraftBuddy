@@ -4158,6 +4158,11 @@ do
   local o = look(100 + (turn + 55) * 4, 3, { x = 1070, y = -900, z = -180, units = all })
   did = {}
   expect(blood.run(o, { him }, him, b, 100, how) and #did > 0 and did[#did].what ~= "move", "one in reach is shot at", #did)
+  -- One seen from afar on the way there does not turn us aside; from the place itself we go after it.
+  son.distance, son.x, memory.fetch.shot, memory.fetch.there = 40, 1110, nil, nil
+  expect(at(turn + 55, 1070, -900, { him }, { units = all }) and went and went.x == 1080, "one far off on the way: to the place first", went and went.x)
+  expect(at(turn + 56, 1078, -900, { him }, { units = all }) and went == son, "at the place, after the one that walked off", went and went.x)
+  son.distance, son.x, memory.fetch.there = 25, 1092, nil
   -- Not one on the floor below, nor one with others beside it.
   local z = son.z
   son.z, did = -200, {}
