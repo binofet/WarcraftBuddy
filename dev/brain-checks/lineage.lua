@@ -362,4 +362,24 @@ clock = 3000 lineage.deed("march", "M", { won = true, level = 23 })
 expect(#r.deeds == 1 and r.deeds[1].won and r.deeds[1].age == 3000, "then won: that one, at its age", r.deeds[1].age)
 clock = 4000 lineage.deed("march", "M", { won = false, level = 24 }) lineage.deed("march", "M", { won = true, level = 25 })
 expect(#r.deeds == 1 and r.deeds[1].won and r.deeds[1].age == 3000, "lost or won after that: the first win stays", r.deeds[1].age)
+-- Held dead by the server, and released at last (unreleased.lua): no new death.
+do
+  kept, clock = {}, 7200
+  harness(true)
+  lineage = fresh()
+  run(lineage, 200)
+  r = lineage.record().record
+  local before = r.deaths.creature + r.deaths.player
+  memory.unreleased = { at = 1 }
+  run(lineage, 1, { ghost = true })
+  r = lineage.record().record
+  expect(r.deaths.creature + r.deaths.player == before, "a release after a death missed is no second death", r.deaths.creature + r.deaths.player)
+  memory.unreleased = nil
+  run(lineage, 2)
+  run(lineage, 1, { dead = true })
+  run(lineage, 2)
+  r = lineage.record().record
+  expect(r.deaths.creature + r.deaths.player == before + 1, "the next real one counts", r.deaths.creature + r.deaths.player)
+end
+
 if bad > 0 then error(bad .. " wrong") end

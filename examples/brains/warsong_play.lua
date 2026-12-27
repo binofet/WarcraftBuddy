@@ -833,12 +833,33 @@ local function current(obs)
   return nil
 end
 
+-- Writes the duty down at each change, with what it was chosen from: the two
+-- flags and how many teammates we know of. The duty lives in memory only, and no
+-- recording holds it; with "match over" these lines say which duties were
+-- played in which state of a match and how it ended. The values duty_of
+-- chooses by (GUARDS, ESCORT_HEALERS, ESCORT_FIGHTERS, PARTY, PATIENCE, STORM,
+-- STORM_PATIENCE, the 220 yards of "our half") were set by hand and never
+-- measured: these lines are what they will be measured with.
+local FLAG_WORD = { [HOME] = "home", [CARRIED] = "carried", [GROUND] = "ground" }
+local function note_duty(obs)
+  if W.duty == W.duty_told then return end
+  local mine = alliance(obs.race)
+  local ours, theirs = wb.world_state(FLAG_STATE[mine]) or HOME, wb.world_state(FLAG_STATE[not mine]) or HOME
+  local known = 0
+  for _ in pairs(W.team) do known = known + 1 end
+  wb.log(string.format("duty %s, was %s: ours %s, theirs %s, %d known", tostring(W.duty), tostring(W.duty_told),
+                       FLAG_WORD[ours] or "home", FLAG_WORD[theirs] or "home", known))
+  W.duty_told = W.duty
+end
+
 function M.play(obs)
   state()
   W.now, W.guid = obs.time, obs.guid
   local field = current(obs)
   if not field then return false end
   match(obs, field)
+  -- A match's end forgets the duty, so that the next one begins with a line.
+  if W.told_end then W.duty, W.duty_told = nil, nil else note_duty(obs) end
   return true
 end
 

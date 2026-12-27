@@ -340,6 +340,8 @@ local function town(obs)
   end
   if worst > 0.9 then
     if memory.mending_gear then memory.mending_gear = nil say(obs, "gear mended") end
+    -- Talents too: one whose points were taken back in a town stood there with 52 free (27 Dec 09:23).
+    if talents.spend(obs) then return end
     return stand(obs)
   end
   if not memory.smiths or memory.smiths.map ~= obs.map or obs.tick % 40 == 0 then
@@ -6078,6 +6080,9 @@ function decide(obs)
   beside_death(obs)
   if not obs.dead and not obs.ghost and (obs.max_health or 0) > 0 then memory.whole = obs.max_health end      -- what we had alive: death takes the buffs off before it is read
   memory.now, memory.now_tick = obs.time, obs.tick
+  -- Free talent points before anything else: at the end of the chain of buffs, food and gear a healer whose
+  -- talents had been unlearned spent none of 52 in half a minute on hold (27 Dec), and would have fought so.
+  if talents.spend(obs) then return end
   -- Who is in a fight, said of those in sight too: the client says it by a bit of unit_flags and
   -- only wb.foes gives it a name, so what asked u.in_combat of obs.units never heard yes: a second
   -- one was fetched with the first still up, and when a boss woke was never known (25 Dec).
@@ -6470,6 +6475,11 @@ function decide(obs)
   end
   if memory.gift and #foes == 0 and gift.run(obs, grouped()) then return gate("gift") end
   if watched(obs) then return gate("watched") end
+  -- A druid who tanks is a bear from the pull's call on, not from its first press at a target.
+  if role == "tank" then
+    local called = leading and memory.phase or memory.orders and obs.time - memory.orders.time <= FRESH and obs.time >= memory.orders.time and memory.orders.phase
+    if tank.guard(obs, obs.map == here.map and (called == "pull" or called == "fight" or obs.in_combat and #foes > 0)) then return end
+  end
   if leading then
     if not (obs.dead or obs.ghost) then memory.died = nil end
     return lead(obs, foes)
@@ -6538,6 +6548,7 @@ function on_invite(name)
 end
 
 function on_input(text)
+  if talents.input(text) then return end      -- "talents five": the build our points go to (talents.lua)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting = nil
   elseif text == "start" then memory.start = true

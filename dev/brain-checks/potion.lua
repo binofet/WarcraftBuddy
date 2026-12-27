@@ -16,6 +16,7 @@ local function run(ticks, hp, how)
     spell = function(i) local e = EFFECT[i] if e then return { name = "Potion", cooldown = 10, cast_time = 0, effects = { e[1], 0, 0 }, points = { e[2], 0, 0 }, auras = { 0, 0, 0 } } end
       if i == 7 then return { name = aura, cooldown = 0, cast_time = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 } } end end,
     item = function(e) return ITEMS[e] end, cooldown = function() return 0 end, mounted = function() return false end, pet = function() return nil end,
+    channeling = function() return nil end,
     auras = function(g) return g == "me" and aura and { { spell = 7, harmful = false } } or {} end,
     use_item = function(g)
       local entry = tonumber(g)
@@ -30,7 +31,7 @@ local function run(ticks, hp, how)
     tick = t
     local enemy = { guid = "foe", target = "me", hostile = true, is_player = true, class = 1, dead = false, health = 900, max_health = 900, x = 2, y = 0, z = 0,
                     distance = 2, bearing = 0, targeting_me = true, moving = false }
-    class.fight({ guid = "me", class = 4, tick = t, time = t / 4, level = 40, health = hp * 10, max_health = 1000, power = 0, max_power = 100, power_type = 3, base_mana = 0,
+    class[how.heals and "support" or "fight"]({ guid = "me", class = how.heals and 5 or 4, tick = t, time = t / 4, level = 40, health = hp * 10, max_health = 1000, power = 0, max_power = 100, power_type = 3, base_mana = 0,
                   x = 0, y = 0, z = 0, moving = false, in_combat = how.combat ~= false, move_remaining = 0, units = { enemy }, items = how.empty and {} or bag, auras = {}, presses = presses }, enemy)
   end
   return used
@@ -43,4 +44,8 @@ expect(#run(40, 30, { combat = false }) == 0, "none out of a fight")
 expect(#run(40, 30, { empty = true }) == 0, "none without potions, and no error")
 u = run(1200, 30, { refuse = true })
 expect(#u >= 3 and #u <= 10, "not ready: asks again now and then, not all the time", #u)
+-- A healer at the heals, no mana for one (Oulmir, 2026-12-26 17:36:54: dead with twenty potions in the bags).
+u = run(40, 27, { heals = true })
+expect(#u == 1 and u[1].entry == 2, "a healer at the heals, badly hurt: drinks too, once", #u)
+expect(#run(40, 60, { heals = true }) == 0 and #run(40, 27, { heals = true, combat = false }) == 0, "a healer still healthy, or out of a fight: none")
 if bad > 0 then error("failed: " .. bad) end

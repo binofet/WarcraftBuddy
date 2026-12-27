@@ -26,6 +26,8 @@ struct SpellInfo {
   uint32_t target[3] = {};        // Whom each effect lands on (1 the caster, 6 the enemy targeted...).
   uint32_t dispel = 0;            // 1 magic, 2 curse, 3 disease, 4 poison.
   uint32_t school = 0;            // SchoolMask: 1 physical, 2 holy, 4 fire, 8 nature, 16 frost, 32 shadow, 64 arcane.
+  uint32_t gcd_ms = 0;            // The global cooldown its press starts (StartRecoveryTime); 0: none.
+  uint32_t prevention = 0;        // What stops its cast: 1 a silence or an interrupt, 2 a pacify, 0 nothing (PreventionType).
   uint32_t mechanic = 0;          // 5 fear, 7 root, 11 snare, 12 stun, 17 polymorph... (SpellMechanic.dbc)
   int32_t points[3] = {};         // Each effect's amount (a mount's speed bonus in percent, a heal's base...).
   int32_t spread[3] = {};         // And how much the dice may add to it.
@@ -35,6 +37,10 @@ struct SpellInfo {
   uint32_t duration_ms = 0;       // How long its auras stay; 0 for none or no end.
   bool passive = false;           // Never pressed: always on once learned.
   bool companion = false;         // Brings out a vanity pet (a summon into the companion slot).
+  // What must be worn for it to do anything (EquippedItemClass, EquippedItemSubClassMask): 2 a weapon,
+  // 4 armor, -1 nothing; and bit n for each kind of it, the item's own subclass.
+  int32_t item_class = -1;
+  uint32_t item_kinds = 0;
   uint32_t level = 0;             // The level it is trained at; orders the ranks of one spell.
   // The lock type this spell opens (Opening, Herb Gathering...); 0 if it opens none.
   uint32_t opens() const {

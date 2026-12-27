@@ -107,6 +107,7 @@ lineage.every = 10                      -- minutes between writes of a life's re
 function decide(obs)
   include("fishing").guard(obs)         -- a pole in hand is no weapon: away with it in a fight or when the fishing is over
   lineage.step(obs)                     -- The life's record (Tirion): counts only, changes nothing.
+  include("unreleased").step(obs)       -- Held dead by the server while our client says alive: a release asked for (Tirion). It takes no tick.
   memory.shown = obs                      -- for the "errands" input
   if not memory.resting and chance.on() then company.sign(obs) chance.tick(obs) return end      -- the whole tick is the dungeon party's
   -- Emotes (Jaina's emotes.lua, #669; the owner asked for them): once a tick, before
@@ -122,6 +123,7 @@ function decide(obs)
   if aloft then company.aloft(obs) return end
   if memory.resting then return end
   if birth.step(obs, lineage.record()) then return end      -- A child's first two minutes (Tirion); nobody else's.
+  if travel.homing(obs) then return end               -- The hearthstone or a teleport being cast: a step breaks it.
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   rally.defends = not life.sick(obs)      -- sick, we answer no call: a quarter of our strength
@@ -154,6 +156,8 @@ function on_input(text)
     wb.log(life.hobby(text:match("%a+$")))
   elseif text == "town" then                -- To the nearest town of our level, as just off a ride.
     if memory.life and memory.shown then memory.life.landed, memory.life.landed_said = memory.shown.tick, nil end
+  elseif include("over_sea").input(text) then      -- "sea trips on", "sea trips off"
+  elseif life.input(text) then                     -- "seen towns last on", "seen towns last off"
   elseif text == "why" then
     life.why()
   elseif text == "errands" then           -- errands.lua's account of what it wants and why

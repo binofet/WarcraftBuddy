@@ -33,6 +33,14 @@ local function obs(t) return { tick = t, time = t / 4, guid = "0000000000000300"
   objects = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false } end
 decide(obs(1001))
 expect(lived == 1, "alone: its own life", lived)
+local freed = 0
+wb.release = function() freed = freed + 1 end
+local low = obs(1002) low.health = 1
+decide(low)
+expect(freed == 1 and lived == 2, "health 1 and alive by our client: a release asked for, and the tick goes on", freed .. " " .. lived)
+decide(obs(1003))
+expect(freed == 1 and memory.unreleased == nil, "well again: none asked", freed)
+lived = 1
 local chance = load("dungeon/chance")
 decide(obs(1001))
 reads = 0

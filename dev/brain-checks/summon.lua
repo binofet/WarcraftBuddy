@@ -198,4 +198,55 @@ M.step(obs_of("mage", 10, { dead = true, map = 542 }), PARTY, "mage", say)
 expect(not out(11), "died inside, not out here: walks", "stands")
 memory.sum_fell, memory.sum_for = 7, "x"
 expect(not out(12), "a value of another shape: no fault", "stands")
+-- Cut off below the party, near by (Gardan's mage and hunter, Stratholme, 2026-12-27 10:43 to 10:49).
+do
+  local M
+  local WAY
+  local function below(sec, me, extra)
+    local o = obs_of(me, sec, extra)
+    for _, m in ipairs(o.party) do
+      local low = m.name == "Mage" or m.name == "Rogue"
+      m.in_view, m.x, m.y, m.z, m.distance = true, 5, 0, low and 85 or 135, 5
+      if me == "mage" and not low or me ~= "mage" and low then m.distance = 50 end
+    end
+    o.z = (me == "mage" or me == "rogue") and 85 or 135
+    return o
+  end
+  local function run(from, to, extra, change)
+    local asked
+    wb.path = function() return WAY, WAY == nil and "planning" or nil end
+    for t = from * 4, to * 4 do
+      local o = below(t / 4, "mage", extra) o.tick = t
+      if change then change(o) end
+      if M.cut_off(o, PARTY, "mage", say) and not asked then asked = t / 4 end
+    end
+    return asked
+  end
+  M, WAY = fresh(), { partial = true, points = { { x = 0, y = 0, z = 89 } } }
+  local at = run(1, 14)
+  expect(at and at >= 10 and at <= 13 and has(told, "lock:sum") >= 1 and has(said, "no way to the leader, 50 yards above us") == 1, "no way up to the leader: asked for after two looks", tostring(at) .. " " .. table.concat(said, " | "))
+  M, WAY = fresh(), { partial = false, points = {} }
+  expect(not run(1, 30), "a way round: walked, not asked")
+  M, WAY = fresh(), { partial = true, points = { { x = 5, y = 2, z = 134 } } }
+  expect(not run(1, 30), "a way cut short beside the leader: a way")
+  M, WAY = fresh(), nil
+  expect(not run(1, 30), "still planning: not asked")
+  WAY = { partial = true, points = {} }
+  M = fresh()
+  expect(not run(1, 30, { in_combat = true }), "in a fight: not asked")
+  M = fresh()
+  expect(not run(1, 30, nil, function(o) for _, m in ipairs(o.party) do if m.name ~= "Tank" then m.z = 85 end end end), "the leader alone up there: a leap to come, not asked")
+  M = fresh() memory.sum_cut = "x"
+  expect(run(1, 14) ~= nil, "memory of another shape: no error")
+  M = fresh()
+  M.heard("mage", "sum", PARTY) memory.now = 1
+  M.heard("mage", "sum", PARTY)
+  M.step(below(2, "lock"), PARTY, "lock", say)
+  expect(#cast == 1 and string.find(cast[1], "698", 1, true), "the warlock: fifty yards off but a floor below, the portal", #cast)
+  M = fresh() memory.now = 1
+  M.heard("mage", "sum", PARTY)
+  local o = below(2, "lock") for _, m in ipairs(o.party) do m.z, m.distance = 135, 30 end
+  M.step(o, PARTY, "lock", say)
+  expect(#cast == 0, "one beside us on our floor: no portal", #cast)
+end
 if bad > 0 then error("failed: " .. bad) end

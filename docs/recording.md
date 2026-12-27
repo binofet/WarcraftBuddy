@@ -24,6 +24,11 @@ not exist yet. Keep recordings outside the repository: they name characters.
 `wbrec.py <file>` prints a summary. A file still being written, or cut off by a
 crash, loads up to its last whole chunk (some seconds are lost).
 
+Files are written by a thread of their own, so the last bytes may follow the
+answer to `record stop`: the file is whole once `wb ctl <name> record` says
+`waiting_bytes=0`. The same holds for `spectate stop`, whose `spectate` answer
+shows `recording_closing=` until the file is closed.
+
 ## What is in it
 
 The layout of the file is at the top of `src/brain/recorder.h`, and the

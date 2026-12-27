@@ -21,6 +21,10 @@
 -- onto the cap in eight seconds; all five dead by 16:17:27. Every one of the
 -- six thrown that day was left at that same point.) Hovering by the spell's
 -- own aura (201, flight): straight down, as a flier would; without it: a fall.
+-- Under that aura the ground costs nothing: the server counts no fall while a
+-- flight aura is on us (Player::HandleFall, HasFlyAura). (Ouldan, the Underbog,
+-- 2026-12-26 17:36:57: 27 yards down, 5,054 health before and after; the
+-- Black Stalker dead on that first try, in 61 s.)
 --
 --   down.step(obs, use)         true while the tick is ours
 --                               use = { go = , say = , hands = fights hand to hand }
@@ -223,7 +227,28 @@ function M.step(obs, use)
 
   if d == "thrown" then
     local b = aloft(obs)
-    if b then return sink(obs, b, use) end
+    if b then
+      -- The walking map has holes in good floor, and wb.sight looks through them:
+      -- there we stand, and do not hang. So first: does a way lead from the floor
+      -- below back to where we stood before, and if not, from here? (Stratholme,
+      -- 3567 -3048 131, 2026-12-27 10:43:00: mage and hunter pressed down 46 yards
+      -- through a stair; no way up again, the party stood six minutes.)
+      local f = memory.thrown_from
+      if type(f) == "table" and f.map == obs.map and type(f.x) == "number" and type(f.y) == "number" and type(f.z) == "number" and not hovers(obs) then
+        local up = answer(wb.path_from(b.x, b.y, b.z, f.x, f.y, f.z))
+        if up == nil then return true end
+        if up == "none" then
+          local here = answer(wb.path(f.x, f.y, f.z))
+          if here == nil then return true end
+          if here == "way" then
+            use.say(obs, string.format("no ground on the map at %.0f %.0f %.0f, but a way from here, and none from the floor %.0f yards below: we stand", obs.x, obs.y, obs.z, obs.z - b.z))
+            memory.perched, memory.thrown_from, memory.sinking = nil, nil, nil
+            return false
+          end
+        end
+      end
+      return sink(obs, b, use)
+    end
     memory.sinking = nil
     if obs.moving or obs.tick % 4 ~= 0 then return false end
     local to

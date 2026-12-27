@@ -1596,5 +1596,41 @@ expect(type(as_half) == "table" and as_half.decide == decide and as_half.on_inpu
        and as_half.on_invite == on_invite and as_half.on_message == on_message,
        "included as a half: the same decide, on_input, on_invite and on_message", type(as_half))
 
+-- No far quest place for a resident, with no leave on (then side.towns is nil); one set out for before is dropped.
+do
+  local life, was = include("life"), memory.life
+  memory.life = { quest_place = { name = "Far", map = 0, x = 9000, y = 0, z = 0, entry = 1 } }
+  local ob = { tick = 5000, map = 0, x = 0, y = 0, z = 0, level = 39, quests = {}, units = {}, items = {} }
+  expect(life.seek_quests(ob, { hubs = {} }) == false and memory.life.quest_place ~= nil, "a resident looks for no far quest place")
+  expect(life.quest_place(ob, { hubs = {} }) == nil and memory.life.quest_place == nil, "and one begun is dropped")
+  memory.life = was
+end
+
+-- Lessons over the sea (far_lessons.lua): the town keeps out of it, and off our own map life is given none to ride home to.
+do
+  local life, was, mem = include("life"), include("life").decide, memory
+  local got, looked
+  life.decide = function(_, side) got = side end
+  memory = { errands = { far = { from = 0 } }, resident = { kept_read = true, home_done = true, home_kept = true, set_out = true, inn_checked = 6, inn_level = 40,
+             inn = { entry = 2388, map = 0, x = 0, y = 0, z = 0, name = "Innkeeper Shay" }, post = { due = true, takes = 0, skip = {}, box = { guid = "b", map = 0, x = 20, y = 0, z = 0 } } } }
+  local function there(tick, map) local ob = at(tick, 5, 5) ob.map, ob.level, ob.race = map, 40, 2 return ob end
+  local had = #moves
+  local before = lists
+  decide(there(9000, 1))
+  expect(got and #got.hubs == 0 and lists == before and #moves == had, "on the far side: only life has the tick, and no town", got and #got.hubs)
+  got = nil decide(there(9001, 0))
+  expect(got and #got.hubs == 1, "still on our own map: life knows its town", got and #got.hubs)
+  memory.errands.far, got = nil, nil
+  local tr = include("travel")
+  local to, asked = tr.to, 0
+  tr.to = function(_, p) if p.x == 20 and p.y == 0 then asked = asked + 1 return "going" end return "stuck" end
+  for t = 9002, 9010 do decide(there(t, 1)) end
+  expect(asked == 0, "elsewhere without a trip: no walk to a mailbox over the sea", asked)
+  for t = 9011, 9020 do decide(there(t, 0)) end
+  expect(asked > 0, "at home: to the mailbox as before", asked)
+  tr.to = to
+  life.decide, memory = was, mem
+end
+
 if bad > 0 then error(bad .. " wrong") end
 

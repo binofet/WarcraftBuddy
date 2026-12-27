@@ -74,9 +74,9 @@ expect(ok and #votes == 1, "kept things of another shape: no error", err or #vot
 base(1) tick(1, 1) memory.stop = 99 memory.run = { n = 1, instance = "rfk", down = setmetatable({}, { __index = function() return true end }), back = setmetatable({}, { __index = function() return true end }) }
 offer(0) tick(1, 2)
 local early, left
-for t = 3, 100 do tick(1, t) if memory.phase == "leave" then left = left or t end end
-early = left and left < 2 + 4 * 11
-expect(left and not early and left <= 62, "the leader leaves once the last of us has answered", tostring(left) .. " " .. tostring(memory.phase) .. " " .. table.concat(said, " | "))
+for t = 3, 220 do tick(1, t) if memory.phase == "leave" then left = left or t end end
+early = left and left < 2 + 4 * (11 + 30)
+expect(left and not early and left <= 62 + 4 * 30, "the leader leaves half a minute after the last of us has answered", tostring(left) .. " " .. tostring(memory.phase) .. " " .. table.concat(said, " | "))
 base(1) tick(1, 1) memory.stop = 99 memory.run = { n = 1, instance = "rfk", down = setmetatable({}, { __index = function() return true end }), back = setmetatable({}, { __index = function() return true end }) }
 tick(1, 2) tick(1, 3)
 expect(memory.phase == "leave", "nothing rolled for: out at once", memory.phase)

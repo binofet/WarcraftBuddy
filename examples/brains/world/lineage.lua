@@ -388,6 +388,8 @@ function M.count(obs)
   local down = obs.dead or obs.ghost
   -- Dead already when the brain starts (logged in dead, or a restart): not a new death.
   if s.down == nil then s.down = down end
+  -- One the server held dead while we thought it alive (unreleased.lua): that death was counted when it fell.
+  if down and not s.down and type(memory.unreleased) == "table" then s.down = down end
   if down and not s.down then died(obs, s) end
   s.down = down
   if not down then witness(obs, s) end

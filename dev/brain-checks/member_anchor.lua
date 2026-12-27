@@ -15,6 +15,7 @@ local none = function() end
 local LEAD, FOE = "000000000000015B", "F130000600000041"
 local SPELLS = { [133] = "Fireball", [116] = "Frostbolt" }
 local tank_dead  -- set: the tank lies where he fell
+local casting    -- set: a cast of the member's is on its way
 local worn_bow   -- set: the member wears a bow, with no arrows in the bags
 local function scene(name, class, foe_x, foe_hp, lead_x, foe_on)
   lead_x, foe_on = lead_x or 1, foe_on or LEAD
@@ -47,7 +48,7 @@ local function scene(name, class, foe_x, foe_hp, lead_x, foe_on)
                 health = 900, max_health = 900, power = 900, max_power = 1000, power_type = class == 4 and 3 or 0, base_mana = 300, level = 28,
                 class = class, money = 10000, free_slots = 20,
                 items = worn_bow and { { guid = "w", entry = 19561, worn = true, slot = 17, inventory_type = 15, count = 1 } } or {}, units = {}, party = {}, errands = {}, presses = {}, auras = {},
-                objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+                objects = {}, in_combat = true, moving = false, casting_spell = casting, cast_remaining = casting and 1 or nil, move_remaining = 0, dead = false, ghost = false }
     o.units[1] = { guid = FOE, entry = 7849, name = "Mobile Alert System", hostile = true, dead = false, is_player = false,
                    health = foe_hp, max_health = whole or 1000, x = foe_x, y = 0, z = 0, distance = foe_x - 2, unit_flags = 0, target = foe_on,
                    targeting_me = false, moving = false }
@@ -160,4 +161,17 @@ whole = nil
 scene("Degzan", 8, 20, 1000)
 expect(not has("we who shoot take it"), "one of common health as near: the tank's, as before", table.concat(said, " | "))
 beside = nil
+-- 8. Another named, whole and not yet the tank's, and we ten yards from our place: there,
+--    but not in the middle of a cast (Oultok, the Blood Furnace, 27 Dec 2026, 05:34:13).
+local function walks() for _, g in ipairs(moved) do if type(g) == "number" then return true end end return false end
+scene("Degzan", 8, 24, 1000, 14, OTHER)
+expect(walks(), "a mage, another one named: to our place until the tank has it", table.concat(said, " | "))
+casting = 116
+scene("Degzan", 8, 24, 1000, 14, OTHER)
+expect(not walks(), "the same in the middle of a Frostbolt: the cast first", tostring(moved[1]))
+scene("Degzan", 8, 45, 500, 14, OTHER)
+expect(has("keeping to our place") and not walks(), "one too far out, in the middle of a cast: the cast first", tostring(moved[1]) .. table.concat(said, " | "))
+casting = nil
+scene("Degzan", 8, 45, 500, 14, OTHER)
+expect(has("keeping to our place") and walks(), "one too far out, no cast: to our place", table.concat(said, " | "))
 if bad > 0 then error(bad .. " wrong") end

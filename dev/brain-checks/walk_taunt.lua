@@ -22,7 +22,7 @@ local function base(name, extra)
     services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
     creature = function() return { type = 7, rank = 1 } end,
     combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end,
-    move_to = function() return true end, approach = function() return true end,
+    sight = function() return SIGHT end, move_to = function() return true end, approach = function() return true end,
     tell = function(to, s) told[#told + 1] = to .. ": " .. s end,
     use_item = function(g) used[#used + 1] = g end,
     cast = function(id, g) cast[#cast + 1] = SPELLS[id] or id end,
@@ -52,11 +52,13 @@ end
 
 local BOOK = { { id = 355, name = "Taunt", level = 10, passive = false } }
 local cd = 0
+local HOLDER   -- whom the server's threat list names for the second Convict; nil: no list
 local PRESSES = {}   -- obs.presses for the next walk_back
 local moved
 local function walk_back(foe_on, extra)
   base("Degdan", { spellbook = function() return BOOK end, spell_count = function() return 1 end,
-                   cooldown = function() return cd end, move_to = function() moved = true return true end })
+                   threat = function(g) return HOLDER and g == "f1300006ac000036" and { holder = HOLDER, age = 1 } or nil end,
+                   cooldown = function() return cd end, move_to = function() moved = true return true end, path = function() return WAY end })
   moved = false
   memory.phase, memory.stop, memory.since = "pull", 1, 49990
   memory.on_map, memory.arrived = 34, 0
@@ -83,6 +85,11 @@ local function taunted() for _, c in ipairs(cast) do if c == "Taunt" then return
 -- 1. A Convict on Degbel while the tank walks back: Taunt on it, and the walk goes on.
 walk_back(string.format("%016x", 0x404))
 expect(taunted() and moved and has("taunt on the way: Defias Convict off Degbel"), "on a member while walking back: taunted, said, still walking", table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+-- 1a. The same round a corner: refused for sight, so not pressed; the walk goes on.
+SIGHT = false
+walk_back(string.format("%016x", 0x404))
+expect(not taunted() and moved, "on a member, out of our sight: no Taunt, still walking", table.concat(cast, ","))
+SIGHT = nil
 -- 2. Both on the tank: no Taunt.
 walk_back("0000000000000300")
 expect(not taunted(), "all on the tank: no Taunt", table.concat(cast, ","))
@@ -120,4 +127,30 @@ expect(taunted(), "ten seconds ago: pressed", table.concat(cast, ","))
 walk_back(string.format("%016x", 0x404), { dg_taunt_at = "x" })
 expect(taunted(), "a kept tick of another shape: no error, pressed", table.concat(cast, ","))
 PRESSES = {}
+-- 7. It looks at a member for the length of its cast and is ours by the server's threat
+--    list: no Taunt (Varian's count, 25 to 27 Dec 2026: 613 of 615 wasted ones).
+HOLDER = "0000000000000300"
+walk_back(string.format("%016x", 0x404))
+expect(not taunted() and moved, "it looks at a member and the list holds us: no Taunt, still walking", table.concat(cast, ","))
+HOLDER = string.format("%016X", 0x404)
+walk_back(string.format("%016x", 0x404))
+expect(taunted(), "the list names the member: taunted", table.concat(cast, ","))
+HOLDER = nil
+-- 8. It has healed itself whole and no whole way leads us to it: no Taunt, said once; with a
+--    way, or never whole again, as before (Kuldan, the Deadmines, 27 Dec 2026).
+local ON = string.format("%016x", 0x404)
+local function whole(map) return { mended_itself = { on = {}, out = {}, whole = { f1300006ac000036 = true }, map = map or 34, tick = 49999 } } end
+WAY = { length = 1, partial = true, points = {} }
+walk_back(ON, whole())
+expect(not taunted() and moved and has("no Taunt on Defias Convict, 20 yards off: it has healed itself whole"), "whole again and no way to it: no Taunt, said, still walking", table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+walk_back(ON)
+expect(taunted(), "no way to it, but it never healed itself: taunted", table.concat(cast, ","))
+walk_back(ON, whole(33))
+expect(taunted(), "whole again in another place: taunted", table.concat(cast, ","))
+walk_back(ON, { mended_itself = { on = {}, out = {}, whole = "x", map = 34, tick = 49999 } })
+expect(taunted(), "a kept thing of another shape: no error, taunted", table.concat(cast, ","))
+WAY = { length = 20, points = { { 0, 0, 0 }, { -20, 0, 0 } } }
+walk_back(ON, whole())
+expect(taunted(), "whole again, but a way leads there: taunted", table.concat(cast, ","))
+WAY = nil
 if bad > 0 then error("failed: " .. bad) end

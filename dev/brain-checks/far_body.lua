@@ -10,6 +10,7 @@ local said, told, went = {}, {}, {}
 local none = function() end
 local function has(t, list) for _, s in ipairs(list or said) do if string.find(s, t, 1, true) then return s end end end
 local MAP = include("instances").instances.smarm.map
+local ROGUE = "000000000000015F"
 local TANK, HEAL = "000000000000015B", "000000000000015C"
 -- The tank dead at x = opt.off, we at 0. who: Degmir (the healer) or Degbel; foe: where one stands; speed: yards a tick.
 local function scene(opt)
@@ -19,7 +20,7 @@ local function scene(opt)
   local to, members
   wb = setmetatable({ name = opt.who or "Degmir", log = function(s) said[#said + 1] = s end,
     tell = function(peer, text) told[#told + 1] = peer .. ": " .. text end,
-    move_to = function(tx) went[#went + 1] = tx to = tx return true end, approach = function(g, near) went[#went + 1] = g if g == TANK then to = opt.off - (near or 0) end return true end, stop = function() to = nil end,
+    move_to = function(tx) went[#went + 1] = tx to = tx return true end, approach = function(g, near) went[#went + 1] = g if g == TANK then to = opt.off - (near or 0) elseif g == ROGUE then to = near - opt.two end return true end, stop = function() to = nil end,
     path = function(tx, ty, tz) return { length = (opt.round or 1) * math.abs(tx - x), partial = opt.partial or false, points = { { tx, ty, tz } } } end,
     spellbook = function() return {} end, spell_count = function() return 5 end, services = function() return {} end, sellers = function() return {} end,
     spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end, cooldown = function() return 0 end, combo_points = function() return 0 end,
@@ -60,6 +61,12 @@ local function scene(opt)
       o.party[2] = { name = "Degdan", guid = "0000000000000159", online = true, in_view = true, health = 1249, max_health = 1249, power = 0, max_power = 100, power_type = 1,
                      dead = false, distance = 2, x = x - 2, y = 0, z = 0, level = 32 }
       if tick % 4 == 1 then on_message("Degdan", string.format("st ready %d %.1f 0.0 0.0 none %.1f 0.0 0.0 none 0 0", MAP, x - 2, x - 2)) end
+    end
+    if opt.two then   -- another lies as far on our other side
+      local e = math.abs(-opt.two - x)
+      memory.heard["degbel"] = { time = tick / 4, map = MAP, role = "dps", dead = true, z = 0 }
+      o.party[2] = { name = "Degbel", guid = ROGUE, online = true, in_view = e < 60, health = 0, max_health = 1249, power = 0, max_power = 100, power_type = 3,
+                     dead = true, distance = e, x = -opt.two, y = 0, z = e < 60 and 0 or nil, level = 32 }
     end
     members = o.party
     decide(o)
@@ -105,4 +112,10 @@ memory.asked, memory.far_body = "approach " .. TANK .. ", in view at 50 0, by ra
 expect(far.bound and far.bound(seen) == true, "on the way to raise: the long way is ours")
 memory.asked = "approach " .. TANK .. ", by following"
 expect(far.bound and far.bound(seen) == false, "for another reason: called back as before")
+-- Two dead, 122 yards apart, we midway (Ourmir, the Mana-Tombs, 22:42 to 22:53).
+x = scene({ off = 61, two = 61, speed = 1.75, ticks = 200 })
+expect(math.abs(x) > 30 and has("pressed Resurrection", told), "two far apart and we between them: to one, and that one raised", x .. " " .. table.concat(said, " | "))
+-- One near that three raises failed on does not keep us from the far one.
+x = scene({ off = 69, two = 20, speed = 1.75, ticks = 200, mem = { raise_refused = { [ROGUE] = 3 } } })
+expect(x > 5, "the near one given up: to the far one", x .. " " .. table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end

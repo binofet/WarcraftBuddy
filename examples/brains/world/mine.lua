@@ -110,7 +110,6 @@ local function set_out(obs, s, v)
   s.vein = v
 end
 
--- What we mined is not sold to a vendor on the way (errands.junk asks trades.keep), until the bags need the room.
 -- All we hold: obs.items ends at 64 things.
 local function bags(obs)
   local all = obs.held or wb.items and wb.items()
@@ -127,6 +126,16 @@ local function ore(entry)
   end
   return ores[entry]
 end
+-- What we mined is not sold to a vendor on the way (errands.junk asks trades.keep) while he would take anything else of
+-- ours. Full bags alone are what sends us to him: with those as the reason to let go, 37 bars and the ore of 113 veins
+-- went to vendors in an hour, and none to the auction house (26 Dec).
+local function other_junk(obs, s)
+  local errands, wanted = include("errands"), include("quest").keep(obs)
+  for _, i in ipairs(bags(obs)) do
+    if not s.held[i.entry] and errands.junk(obs, i, wanted) then return true end
+  end
+  return false
+end
 local function hold(obs, s)
   local t = memory.trades
   if type(t) ~= "table" then return end
@@ -134,7 +143,9 @@ local function hold(obs, s)
   for _, i in ipairs(bags(obs)) do
     if not i.worn and not s.held[i.entry] and not t.keep[i.entry] and ore(i.entry) then s.held[i.entry] = true end
   end
-  for entry in pairs(s.held) do t.keep[entry] = (obs.free_slots or 0) > 2 or nil end
+  if not next(s.held) then return end
+  local stays = (obs.free_slots or 0) > 2 or other_junk(obs, s) or nil
+  for entry in pairs(s.held) do t.keep[entry] = stays end
 end
 
 -- What Mining makes of what we hold, one at a time: { spell, makes }, or nil. Its own recipes say what goes into what.

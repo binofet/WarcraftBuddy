@@ -61,6 +61,46 @@ function M.stay(obs, phase)
   return phase == "pull" and type(h) == "table" and type(h.at) == "number" and obs.tick >= h.at and obs.tick - h.at < 24
 end
 
+-- Where the healer waits for a pull: `spot`, where we fight, as long as it
+-- reaches the tank from there. Else no farther back than it still reaches and
+-- sees him, and on as he comes. (Sevdan's five, Stratholme, 2026-12-27
+-- 07:12:42 to 07:12:52: the fight laid 52 yards back, the healer gone ahead to
+-- it, 60 yards from the tank and round a corner when seven were on him; it
+-- turned back, had no sight of him at 31 yards, and he was dead 6.6 s after
+-- the first blow without a heal begun. Of 1,568 pulls of our thirteen fives in
+-- the logs to that day the tank died within 20 s in 2 of the 40 fought 45
+-- yards back and more, in 2 of the others.)
+function M.wait_at(obs, phase, lead, spot)
+  if phase ~= "pull" or type(spot) ~= "table" or type(spot.x) ~= "number" or type(lead) ~= "table" or lead.dead or type(lead.guid) ~= "string" or
+     type(lead.x) ~= "number" or type(lead.y) ~= "number" or type(lead.distance) ~= "number" then memory.haul_wait = nil return spot end
+  local w = memory.haul_wait
+  if type(w) ~= "table" or type(w.at) ~= "number" or obs.tick < w.at or obs.tick - w.at > 8 or w.sx ~= spot.x or w.sy ~= spot.y then w = { sx = spot.x, sy = spot.y } end
+  w.at, memory.haul_wait = obs.tick, w
+  local function reach(p)
+    return (p.x - lead.x) ^ 2 + (p.y - lead.y) ^ 2 <= REACH * REACH and
+           not (wb.sight and lead.z and p.z and wb.sight(p.x, p.y, p.z, lead.x, lead.y, lead.z) == false)
+  end
+  if reach(spot) then w.saw = nil return spot end
+  if lead.distance <= REACH and not (wb.sight and wb.sight(lead.guid) == false) then
+    -- Lost once from a step farther on: from here till he is nearer than then.
+    if w.lost and w.saw and lead.distance > w.lost - 4 then
+      if obs.moving then wb.stop() end
+      return { x = obs.x, y = obs.y, z = obs.z }
+    end
+    w.lost, w.saw = nil, { x = obs.x, y = obs.y, z = obs.z }
+    if lead.distance <= REACH - 4 then return spot end   -- a step of ours, four yards of room
+    if obs.moving then wb.stop() end
+    return w.saw
+  end
+  -- Out of reach from every place behind us: after him, till he is in it. (The same
+  -- five at another pack of seven, 08:24:28 to 08:24:40: the healer stood at the fighting place already when
+  -- the bear set out for them, 32 yards past where the pull began; 55 yards off as
+  -- the first blow fell, no heal begun, dead in 6.5 s.)
+  if type(w.saw) ~= "table" or not reach(w.saw) then return { x = lead.x, y = lead.y, z = lead.z or obs.z } end
+  w.lost = w.lost or math.sqrt((w.saw.x - lead.x) ^ 2 + (w.saw.y - lead.y) ^ 2)
+  return w.saw
+end
+
 -- For the tank: under four tenths with something on him, what he keeps for the
 -- worst, one at a time, five seconds between. It costs no step.
 function M.keep_alive(obs, foes, press, known, say)
@@ -116,8 +156,13 @@ end
 -- dead in 31 seconds.) Two minutes in all for one pack. True while we wait.
 local MANY = 7         -- expected in the pull
 local WAIT = 120       -- seconds
-function M.await(obs, expect, guid, known, say)
-  if expect < MANY then return false end
+-- Before a boss with others about him, however few and however long: the wait ends no
+-- later than the cooldown said when it began. (The Alliance 65s at Nexus-Prince
+-- Shaffar, 2026-12-26 23:48:09, from the recording: three Beacons' bolts together, some
+-- 1,600 each, took 65% of the tank's health in 0.6 seconds; dead 5 seconds after the
+-- first. Shield Wall had gone in the fight before, and was 110 seconds from ready.)
+function M.await(obs, expect, guid, known, say, boss)
+  if expect < MANY and not boss then return false end
   local least
   for _, name in ipairs(KEPT) do
     local id = known(name)
@@ -127,11 +172,11 @@ function M.await(obs, expect, guid, known, say)
   if not least or least.left <= 0 then return false end
   local w = memory.wall_wait
   if type(w) ~= "table" or w.guid ~= guid or type(w.at) ~= "number" or obs.tick < w.at then w = nil end
-  if w and obs.tick - w.at > WAIT * 4 then return false end
+  if w and obs.tick - w.at > (boss and type(w.left) == "number" and w.left + 1 or WAIT) * 4 then return false end
   if not w then
-    if least.left > WAIT then return false end
-    memory.wall_wait = { guid = guid, at = obs.tick }
-    say(obs, string.format("waiting before a pull of %d: %s ready in %.0f s", expect, least.name, least.left))
+    if least.left > WAIT and not boss then return false end
+    memory.wall_wait = { guid = guid, at = obs.tick, left = least.left }
+    say(obs, string.format("waiting before a pull of %d%s: %s ready in %.0f s", expect, boss and ", a boss among them" or "", least.name, least.left))
   end
   return true
 end

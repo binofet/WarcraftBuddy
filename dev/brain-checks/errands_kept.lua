@@ -29,7 +29,7 @@ end
 -- for the hour, a short wait for food, and savings for a lesson.
 errands.see(obs(5000, 90000))
 local m = memory.errands
-m.trip_failed, m.trip_quick, m.trip_level = 4000, { 4800 }, 28
+m.trip_failed, m.trip_quick, m.trip_level, m.trip_for = 4000, { 4800 }, 28, { Mail = true }
 m.cool[7] = 5000 + 14000            -- "not this one for an hour"
 m.cool[8] = 5000 + 400              -- a short wait: not kept
 m.cool.food = 5000 + 14000          -- a need, not a trainer: not kept
@@ -49,6 +49,7 @@ m = memory.errands
 expect(m.trip_failed == 40 - 1200 - 1000, "the failure back, 1,000 ticks before the restart and 1,200 since", m.trip_failed)
 expect(m.trip_quick and m.trip_quick[1] == 40 - 1200 - 200, "the quick failure back", m.trip_quick and m.trip_quick[1])
 expect(m.trip_level == 28, "the trip's level back", m.trip_level)
+expect(type(m.trip_for) == "table" and m.trip_for.Mail, "and what it was for", m.trip_for)
 expect(m.cool[7] == 40 - 1200 + 14000, "the trainer passed for the rest of the hour", m.cool[7])
 expect(m.cool[8] == nil and m.cool.food == nil, "the short waits not kept", m.cool[8])
 expect(m.trained == 30 and m.owed == 19000 and m.next_level == 32 and m.next_cost == 2500, "the savings back", m.owed)

@@ -82,14 +82,17 @@ function M.laid(obs, clouds)
   return out
 end
 
+local function put(obs, u, bomb, cloud)
+  local s = store()
+  local m = s[u.guid]
+  if type(m) ~= "table" or type(m.first) ~= "number" or obs.time < m.first then m = { first = obs.time } s[u.guid] = m end
+  m.x, m.y, m.seen, m.map, m.name, m.bomb = u.x, u.y, obs.time, obs.map, u.name, bomb
+  m.cloud = cloud
+end
+
 function M.note(obs, here)
   local s, nf = store(), here and type(here.not_foes) == "table" and here.not_foes or {}
-  local function mark(u, bomb, cloud)
-    local m = s[u.guid]
-    if type(m) ~= "table" or type(m.first) ~= "number" or obs.time < m.first then m = { first = obs.time } s[u.guid] = m end
-    m.x, m.y, m.seen, m.map, m.name, m.bomb = u.x, u.y, obs.time, obs.map, u.name, bomb
-    m.cloud = cloud
-  end
+  local function mark(u, bomb, cloud) put(obs, u, bomb, cloud) end
   for _, u in ipairs(obs.units or {}) do
     if nf[u.entry] and u.hostile and not u.dead and type(u.x) == "number" then mark(u) end
   end
@@ -164,6 +167,13 @@ local function minds(m, now)
   if m.bomb then return age < BOMB and BOMB - age or nil end
   if m.cloud then return age < LIES and LIES - age or nil end   -- it hurts from the first second
   return age >= ARMS and age < LIES and LIES - age or nil
+end
+
+-- One the fight left lying (party.lua, planted_near): no walk over it from now
+-- on. False once it is taken for a part of the place.
+function M.mind(obs, u)
+  put(obs, u, nil, true)
+  return minds(store()[u.guid], obs.time) ~= nil
 end
 
 -- The mine a straight walk from where we are to x, y would come upon, or nil.

@@ -17,7 +17,8 @@
 //
 // The sandbox has the base, math, string and table libraries and nothing
 // that touches files, processes or bytecode. `include("name")` loads
-// name.lua from beside the policy, once, like require.
+// name.lua from beside the policy, once, like require. Its text is the one the
+// file had when the policy was loaded or last reloaded (brain/policy_files.h).
 //
 // Reloading re-runs the file in the same Lua state, so globals survive: a
 // policy that writes `memory = memory or {}` keeps its memory across edits.
@@ -26,6 +27,8 @@
 #include "data/taxi.h"
 #include "brain/lua_brain.h"
 #include "brain/emotes.h"
+#include "base/disk.h"
+#include "brain/policy_files.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -361,9 +364,12 @@ void push_observation(lua_State* L, const Observation& o, const BookView* book) 
   }
   lua_setfield(L, -2, "party");
 
-  lua_createtable(L, o.unit_count, 0);
-  for (int i = 0; i < o.unit_count; ++i) {
-    const ObsUnit& u = o.units[i];
+  // The slots, and after them what matters beyond them (BookView::beyond), marked `beyond`.
+  const std::vector<ObsUnit>* more = book ? book->beyond : nullptr;
+  const int total = o.unit_count + (more ? static_cast<int>(more->size()) : 0);
+  lua_createtable(L, total, 0);
+  for (int i = 0; i < total; ++i) {
+    const ObsUnit& u = i < o.unit_count ? o.units[i] : (*more)[static_cast<size_t>(i - o.unit_count)];
     lua_createtable(L, 0, 29);
     set_guid(L, "guid", u.guid);
     set_guid(L, "target", u.target);
@@ -408,6 +414,7 @@ void push_observation(lua_State* L, const Observation& o, const BookView* book) 
       if (const CreatureName* name = Names::get().creature(u.entry)) set(L, "name", name->name.c_str());
     push_auras(L, u.auras, kUnitAuraSlots);
     lua_setfield(L, -2, "auras");
+    if (i >= o.unit_count) set(L, "beyond", true);
     lua_rawseti(L, -2, i + 1);
   }
   lua_setfield(L, -2, "units");
@@ -447,6 +454,8 @@ class LuaBrain final : public Brain {
       party_names_.emplace_back(name);
     }
     push_observation(L_, observation, context_.book);
+    beyond_last_ = context_.book && context_.book->beyond ? context_.book->beyond->size() : 0;
+    beyond_max_ = std::max(beyond_max_, beyond_last_), beyond_total_ += beyond_last_;
     auto begin = std::chrono::steady_clock::now();
     call(1, sink);
     auto us = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
@@ -510,14 +519,18 @@ class LuaBrain final : public Brain {
   // nothing: the policy that was running keeps running.
   bool reload(std::string* error) override {
     if (!L_) return *error = "no Lua state", false;
-    std::string source;
-    if (!read_file(path_, &source)) return fail(error, "cannot read " + path_);
+    PolicyFiles files = PolicyFiles::read(dir_);
+    std::string source, name = path_.substr(path_.rfind('/') + 1);
+    const std::string* text = name.ends_with(".lua") ? files.find(name.substr(0, name.size() - 4), 0) : nullptr;
+    if (text) source = *text;
+    else if (!read_file(path_, &source)) return fail(error, "cannot read " + path_);
     if (!source.empty() && source[0] == '\x1b') return fail(error, "precompiled Lua is not accepted");
     if (luaL_loadbuffer(L_, source.data(), source.size(), ("=" + path_).c_str()) != 0) {
       std::string message = lua_tostring(L_, -1);
       lua_pop(L_, 1);
       return fail(error, message);
     }
+    files_ = std::move(files);
     included_.clear();
     lua_newtable(L_);  // Forget earlier includes, so edited ones load again.
     lua_setfield(L_, LUA_REGISTRYINDEX, "wb.included");
@@ -531,8 +544,8 @@ class LuaBrain final : public Brain {
     ++sources_;
     source_sha1_ = short_sha1(source);
     last_error_.clear();
-    WB_INFO(context_.name, "lua policy %s loaded: revision %u, sha1 %s", path_.c_str(), revision_,
-            source_sha1_.c_str());
+    WB_INFO(context_.name, "lua policy %s loaded: revision %u, sha1 %s, %zu files %s", path_.c_str(), revision_,
+            source_sha1_.c_str(), files_.count(), files_.sha1().c_str());
     return true;
   }
 
@@ -583,13 +596,16 @@ class LuaBrain final : public Brain {
   std::string status() const override {
     std::string included;                 // Class files load when they are first needed.
     for (const auto& [name, sha1] : included_) included += (included.empty() ? "" : " ") + name + ":" + sha1;
-    return strf("script=%s\nrevision=%u\nsource_sha1=%s\nincluded=%s\nlua_ticks=%llu\nlua_errors=%llu\n"
+    return strf("script=%s\nrevision=%u\nsource_sha1=%s\nfiles_sha1=%s\nfiles=%zu\nfiles_changed_on_disk=%zu\n"
+                "included=%s\nlua_ticks=%llu\nlua_errors=%llu\n"
                 "last_error=%s\nlua_memory_kb=%zu\ndecide_last_us=%llu\ndecide_max_us=%llu\n"
-                "decide_mean_us=%llu\n",
-                path_.c_str(), revision_, source_sha1_.c_str(), included.c_str(), static_cast<unsigned long long>(ticks_),
+                "decide_mean_us=%llu\nunits_beyond_last=%zu\nunits_beyond_max=%zu\nunits_beyond_mean=%.2f\n",
+                path_.c_str(), revision_, source_sha1_.c_str(), files_.sha1().c_str(), files_.count(),
+                files_.changed_on_disk(), included.c_str(), static_cast<unsigned long long>(ticks_),
                 static_cast<unsigned long long>(errors_), last_error_.c_str(), used_ / 1024,
                 static_cast<unsigned long long>(last_us_), static_cast<unsigned long long>(max_us_),
-                static_cast<unsigned long long>(ticks_ ? total_us_ / ticks_ : 0));
+                static_cast<unsigned long long>(ticks_ ? total_us_ / ticks_ : 0), beyond_last_, beyond_max_,
+                ticks_ ? static_cast<double>(beyond_total_) / static_cast<double>(ticks_) : 0.0);
   }
 
  private:
@@ -888,7 +904,7 @@ class LuaBrain final : public Brain {
   // Boards: a named place where the few who have something to say post it, so a reader lists a
   // handful of names instead of trying every character.
   //   wb.post(board, table or nil)  our entry on the board (at most 8 KB), or nil to take it down.
-  //                                 Written at once, and only when it differs from our last post.
+  //                                 Handed to the disk at once, and only when it differs from our last post.
   //   wb.posters(board)             the names posted there, lower case.
   //   wb.posted(board, name)        that name's entry, or an empty table.
   static std::string board_path(const char* board, const std::string& name) {
@@ -913,24 +929,18 @@ class LuaBrain final : public Brain {
       text = "return ";
       if (!kept_write(L, 2, 0, &text) || text.size() > kSharedBytes) return luaL_error(L, "wb.post: too deep or over %d bytes", kSharedBytes);
     }
-    std::string& last = brain->posted_[board];
-    bool ok = true;
-    if (text != last || text.empty()) {
+    Post& last = brain->posted_[board];
+    if (text != last.text || text.empty() || (last.failed && *last.failed)) {   // One the disk refused is tried again.
+      last.text = text;
       if (text.empty()) {
-        unlink(path.c_str());
+        last.failed = nullptr;
+        Disk::get().remove(path);
       } else {
-        std::string dir = path.substr(0, path.rfind('/'));
-        for (size_t i = 1; i <= dir.size(); ++i)
-          if (i == dir.size() || dir[i] == '/') mkdir(dir.substr(0, i).c_str(), 0700);
-        std::string temporary = path + ".new";
-        FILE* f = fopen(temporary.c_str(), "wb");
-        ok = f && fwrite(text.data(), 1, text.size(), f) == text.size();
-        if (f) ok = fclose(f) == 0 && ok;
-        if (ok) ok = rename(temporary.c_str(), path.c_str()) == 0;
+        last.failed = std::make_shared<std::atomic<bool>>(false);
+        Disk::get().replace(path, std::move(text), last.failed);
       }
-      if (ok) last = text;
     }
-    lua_pushboolean(L, ok);
+    lua_pushboolean(L, true);
     return 1;
   }
   static int l_posters(lua_State* L) {
@@ -939,25 +949,16 @@ class LuaBrain final : public Brain {
     if (dir.empty()) return 1;
     dir.resize(dir.size() - 6);
     int n = 0;
-    if (DIR* d = opendir(dir.c_str())) {
-      while (dirent* e = readdir(d)) {
-        std::string name = e->d_name;
-        if (name.size() <= 4 || name.compare(name.size() - 4, 4, ".pub") != 0) continue;
-        lua_pushlstring(L, name.data(), name.size() - 4);
-        lua_rawseti(L, -2, ++n);
-      }
-      closedir(d);
+    for (const std::string& name : Disk::get().list(dir)) {
+      if (name.size() <= 4 || name.compare(name.size() - 4, 4, ".pub") != 0) continue;
+      lua_pushlstring(L, name.data(), name.size() - 4);
+      lua_rawseti(L, -2, ++n);
     }
     return 1;
   }
   static int l_posted(lua_State* L) {
     std::string path = board_path(luaL_checkstring(L, 1), luaL_checkstring(L, 2)), text;
-    if (FILE* f = path.empty() ? nullptr : fopen(path.c_str(), "rb")) {
-      char buffer[4096];
-      size_t n;
-      while ((n = fread(buffer, 1, sizeof buffer, f)) > 0 && text.size() <= kSharedBytes + 16) text.append(buffer, n);
-      fclose(f);
-    }
+    if (!path.empty()) Disk::get().read(path, &text, kSharedBytes + 16);
     if (text.empty() || text[0] == 27 || text.size() > kSharedBytes + 16 || luaL_loadbuffer(L, text.data(), text.size(), "=posted")) {
       lua_newtable(L);
       return 1;
@@ -981,13 +982,7 @@ class LuaBrain final : public Brain {
     } else {
       const std::string who = own ? brain->context_.name : std::string(luaL_checkstring(L, 1));
       std::string path = shared ? shared_path(who) : kept_path(who);
-      FILE* f = path.empty() ? nullptr : fopen(path.c_str(), "rb");
-      if (f) {
-        char buffer[4096];
-        size_t n;
-        while ((n = fread(buffer, 1, sizeof buffer, f)) > 0 && text.size() <= kKeptBytes + 16) text.append(buffer, n);
-        fclose(f);
-      }
+      if (!path.empty()) Disk::get().read(path, &text, kKeptBytes + 16);   // Also what waits to be written.
     }
     // Text only (never bytecode), run with no globals at all: a table literal needs none.
     // Our own is read far more often than it changes: what it was compiled to is held, and run
@@ -1027,16 +1022,7 @@ class LuaBrain final : public Brain {
     if (!now && at - kept_written_ < std::chrono::seconds(10)) return;
     std::string path = shared ? shared_path(context_.name) : kept_path(context_.name);
     if (path.empty()) return;
-    size_t slash = path.rfind('/');
-    std::string dir = path.substr(0, slash), made;
-    for (size_t i = 1; i <= dir.size(); ++i)
-      if (i == dir.size() || dir[i] == '/') mkdir(dir.substr(0, i).c_str(), 0700);
-    std::string temporary = path + ".new";
-    FILE* f = fopen(temporary.c_str(), "wb");
-    bool ok = f && fwrite(kept_text_.data(), 1, kept_text_.size(), f) == kept_text_.size();
-    if (f) ok = fclose(f) == 0 && ok;
-    if (ok) ok = rename(temporary.c_str(), path.c_str()) == 0;
-    if (!ok) WB_WARN(context_.name, "kept: cannot write %s", path.c_str());
+    Disk::get().replace(path, kept_text_);   // Which says so when it cannot.
     kept_dirty_ = false;   // A failed write is not retried every tick; the next change tries again.
     kept_written_ = at;
   }
@@ -1639,7 +1625,7 @@ class LuaBrain final : public Brain {
   }
   // wb.life_event({ event = "birth" | "death", stage = "notice" | "moment" | "cancel", ... }): one line more in
   // ~/.local/state/wb/lives.jsonl, for the stream and the statistics. v, at and, from `moment_in` seconds, moment_at
-  // are added here. True when it is written. It says what happened; it makes nothing happen.
+  // are added here. True when it is handed to the disk. It says what happened; it makes nothing happen.
   static int l_life_event(lua_State* L) {
     luaL_checktype(L, 1, LUA_TTABLE);
     lua_newtable(L);                         // A copy: the caller's table stays as it was.
@@ -1663,10 +1649,7 @@ class LuaBrain final : public Brain {
     else if (const char* home = getenv("HOME")) path = std::string(home) + "/.local/state/wb/lives.jsonl";
     bool ok = to_json(L, 2, 0, &line) && !path.empty();
     line += '\n';
-    // One write to a file opened for appending: lines of many programs do not mix.
-    int fd = ok ? ::open(path.c_str(), O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0600) : -1;
-    ok = fd >= 0 && ::write(fd, line.data(), line.size()) == static_cast<ssize_t>(line.size());
-    if (fd >= 0) ::close(fd);
+    if (ok) Disk::get().append(path, std::move(line));   // Which says so when it cannot.
     lua_pushboolean(L, ok);
     return 1;
   }
@@ -1695,14 +1678,10 @@ class LuaBrain final : public Brain {
     dir.resize(dir.size() - 6);
     lua_newtable(L);
     int n = 0;
-    if (DIR* d = opendir(dir.c_str())) {
-      while (dirent* e = readdir(d)) {
-        std::string name = e->d_name;
-        if (name.size() <= 4 || name.compare(name.size() - 4, 4, ending) != 0) continue;
-        lua_pushlstring(L, name.data(), name.size() - 4);
-        lua_rawseti(L, -2, ++n);
-      }
-      closedir(d);
+    for (const std::string& name : Disk::get().list(dir)) {
+      if (name.size() <= 4 || name.compare(name.size() - 4, 4, ending) != 0) continue;
+      lua_pushlstring(L, name.data(), name.size() - 4);
+      lua_rawseti(L, -2, ++n);
     }
     return 1;
   }
@@ -1763,6 +1742,38 @@ class LuaBrain final : public Brain {
     for (int i = 1; i <= static_cast<int>(all.size()); ++i) lua_rawgeti(L, -2, i), lua_rawseti(L, -2, i);
     return 1;
   }
+  // wb.bank_items(): what lies in the bank, and how many places are free there. The same fields as
+  // wb.items(), but none of it is carried: it is in neither obs.items, wb.items() nor obs.free_slots.
+  // bag 255 with slot 39-66 is one of the bank's own places, slot 67-73 one of its bags; bag 67-73 is
+  // inside such a bag. Known from login on, wherever we stand. Nil outside a running character.
+  static int l_bank_items(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    if (!book || !book->bank_items) return 0;
+    uint32_t free_slots = 0;
+    std::vector<ObsItem> all = book->bank_items(&free_slots);
+    lua_createtable(L, static_cast<int>(all.size()), 0);
+    int n = 0;
+    for (const ObsItem& it : all) push_item(L, it, book), lua_rawseti(L, -2, ++n);
+    lua_pushnumber(L, free_slots);
+    return 2;
+  }
+  // wb.bank(npc): open our bank at a banker (a creature with npc_flags bit 0x20000), standing beside him.
+  // wb.deposit(item): one stack we hold, whole, into the bank. wb.withdraw(item): one stack of
+  // wb.bank_items() into our bags. The server picks the place and joins stacks.
+  // Errands, of kinds "bank", "deposit" and "withdraw" in obs.errands: done, or failed with the server's
+  // code (51 the bank is full, 50 our bags are, 17 no more of it allowed, 31 or 5 a bag that is not empty).
+  // Too far from the banker the server says nothing: unknown. "not_sent": no bank was opened yet on this
+  // connection, or the stack is not on that side.
+  static int bank_errand(lua_State* L, ActionSink::Bank what) {
+    LuaBrain* brain = self(L);
+    uint64_t guid = check_guid(L, 1);
+    if (!brain->sink_) return luaL_error(L, "actions are only possible inside a policy callback");
+    std::string why;
+    return answered(L, brain->sink_->bank(what, guid, &why), why);
+  }
+  static int l_bank(lua_State* L) { return bank_errand(L, ActionSink::Bank::open); }
+  static int l_deposit(lua_State* L) { return bank_errand(L, ActionSink::Bank::deposit); }
+  static int l_withdraw(lua_State* L) { return bank_errand(L, ActionSink::Bank::withdraw); }
   static int l_trade(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     uint64_t with = 0;
@@ -2563,6 +2574,18 @@ class LuaBrain final : public Brain {
     lua_pushlstring(L, name.data(), name.size());
     return 1;
   }
+  // wb.online(name [, max_age_s]) -> true or false: a player of that name, of our own faction, is logged in or not;
+  // nil while it is not known. The server's who list is asked when the answer is older than max_age_s (30 if not
+  // given; the server answers one question in five seconds), so the first call says nil: ask again later.
+  static int l_online(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    size_t len = 0;
+    const char* name = luaL_checklstring(L, 1, &len);
+    int known = book && book->online ? book->online(std::string(name, len), static_cast<float>(luaL_optnumber(L, 2, 30))) : -1;
+    if (known < 0) return 0;
+    lua_pushboolean(L, known);
+    return 1;
+  }
   static int l_pet_attack(lua_State* L) { return pet_command(L, 2, check_guid(L, 1)); }
   static int l_pet_follow(lua_State* L) { return pet_command(L, 1, 0); }
   static int l_pet_stay(lua_State* L) { return pet_command(L, 0, 0); }
@@ -2726,6 +2749,18 @@ class LuaBrain final : public Brain {
     brain->heard_once_ = true;
     return 1;
   }
+  // wb.reaction(guid): what that creature last made of us, by the server's word, and how many seconds ago:
+  // "alert" (it half notices us and turns to look), "hostile" (it attacks), or a number for another; nil
+  // when it sent none in the last minute.
+  static int l_reaction(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    uint32_t what = 0;
+    double ago = book && book->reaction ? book->reaction(check_guid(L, 1), &what) : -1.0;
+    if (ago < 0) return 0;
+    if (what == 0) lua_pushliteral(L, "alert"); else if (what == 2) lua_pushliteral(L, "hostile"); else lua_pushinteger(L, what);
+    lua_pushnumber(L, ago);
+    return 2;
+  }
   static int l_sight(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     int answer = -1;
@@ -2760,6 +2795,16 @@ class LuaBrain final : public Brain {
   static int l_set_ammo(lua_State* L) {   // wb.set_ammo(item id): what a bow or gun shoots.
     return errand(L, kSetAmmo, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
   }
+  // wb.talent_wipe_cost(): the copper a trainer has just asked for unlearning all our talents (after its gossip
+  // line was chosen), nil when none asked in the last minute. wb.talent_wipe(): yes, at that price.
+  static int l_talent_wipe_cost(lua_State* L) {
+    const TalentView* view = self(L)->context_.talents;
+    int64_t cost = view && view->wipe_cost ? view->wipe_cost() : -1;
+    if (cost < 0) return 0;
+    lua_pushnumber(L, static_cast<lua_Number>(cost));
+    return 1;
+  }
+  static int l_talent_wipe(lua_State* L) { return errand(L, kTalentWipe, false, 0, 0); }
   static int l_talent_points(lua_State* L) {
     const TalentView* view = self(L)->context_.talents;
     lua_pushnumber(L, view && view->free_points ? view->free_points() : 0);
@@ -3358,7 +3403,11 @@ class LuaBrain final : public Brain {
     set(L, "range_friend", static_cast<double>(info.range_max_friend));
     set(L, "dispel", static_cast<double>(info.dispel));
     set(L, "mechanic", static_cast<double>(info.mechanic));
+    set(L, "gcd", static_cast<double>(info.gcd_ms) / 1000.0);   // The global cooldown its press starts, seconds; 0: none.
+    set(L, "prevention", static_cast<double>(info.prevention));   // 1: a silence or an interrupt stops the cast; 2: a pacify; 0: nothing.
     set(L, "school", static_cast<double>(info.school));   // Mask: 1 physical, 2 holy, 4 fire, 8 nature, 16 frost, 32 shadow, 64 arcane.
+    set(L, "item_class", static_cast<double>(info.item_class));   // What must be worn: 2 a weapon, 4 armor, -1 nothing;
+    set(L, "item_kinds", static_cast<double>(info.item_kinds));   // bit n: subclass n of it will do.
     set(L, "passive", info.passive);
     set(L, "companion", info.companion);
     set(L, "level", static_cast<double>(info.level));
@@ -3402,21 +3451,19 @@ class LuaBrain final : public Brain {
     if (!lua_isnil(L, -1)) return 1;
     lua_pop(L, 1);
     {
-      std::string source;
       // Beside the policy first, then one folder up: a policy in world/ or
-      // dungeon/ shares class.lua and classes/ with the rest.
+      // dungeon/ shares class.lua and classes/ with the rest. Then two up: a
+      // character's own edited copy lives in _agent/ under its policy's folder.
+      static const char* const kUp[] = {"/", "/../", "/../../"};
+      const std::string* source = nullptr;
       std::string file = brain->dir_ + "/" + name + ".lua";
-      if (access(file.c_str(), R_OK) != 0) {
-        // ... then two up: a character's own edited copy lives in _agent/ under its policy's folder.
-        std::string above = brain->dir_ + "/../" + name + ".lua", higher = brain->dir_ + "/../../" + name + ".lua";
-        if (access(above.c_str(), R_OK) == 0) file = above;
-        else if (access(higher.c_str(), R_OK) == 0) file = higher;
-      }
-      bool ok = read_file(file, &source) && (source.empty() || source[0] != '\x1b') &&
-                luaL_loadbuffer(L, source.data(), source.size(), ("=" + file).c_str()) == 0;
+      for (int up = 0; up < 3 && !source; ++up)
+        if ((source = brain->files_.find(name, up))) file = brain->dir_ + kUp[up] + name + ".lua";
+      bool ok = source && (source->empty() || (*source)[0] != '\x1b') &&
+                luaL_loadbuffer(L, source->data(), source->size(), ("=" + file).c_str()) == 0;
       if (!ok && lua_gettop(L) < 3) lua_pushfstring(L, "include: cannot read %s", file.c_str());
       if (!ok) goto failed;
-      brain->included_[name] = short_sha1(source);
+      brain->included_[name] = short_sha1(*source);
       ++brain->sources_;
     }
     lua_call(L, 0, 1);
@@ -3464,7 +3511,7 @@ class LuaBrain final : public Brain {
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
         {"spell", l_spell}, {"map_kind", l_map_kind}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
-        {"use_item", l_use_item}, {"use_item_at", l_use_item_at}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"vendor", l_vendor}, {"sell", l_sell},
+        {"use_item", l_use_item}, {"use_item_at", l_use_item_at}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"bank", l_bank}, {"bank_items", l_bank_items}, {"deposit", l_deposit}, {"withdraw", l_withdraw}, {"vendor", l_vendor}, {"sell", l_sell},
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select}, {"reset_instances", l_reset_instances},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
         {"vendor_items", l_vendor_items}, {"honor", l_honor}, {"blows", l_blows}, {"release", l_release}, {"self_raise", l_self_raise}, {"raise_self", l_raise_self}, {"reclaim", l_reclaim},
@@ -3478,10 +3525,10 @@ class LuaBrain final : public Brain {
         {"auction_sell", l_auction_sell}, {"auction_bid", l_auction_bid}, {"auction_mine", l_auction_mine},
         {"auction_bids", l_auction_bids}, {"auction_cancel", l_auction_cancel}, {"auction_hello", l_auction_hello},
         {"auction_notices", l_auction_notices}, {"home", l_home}, {"transports", l_transports}, {"board", l_board},
-        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"bobber", l_bobber}, {"show", l_show}, {"watched", l_watched}, {"life_event", l_life_event}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"friendly", l_friendly}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"bobber", l_bobber}, {"show", l_show}, {"watched", l_watched}, {"life_event", l_life_event}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"friendly", l_friendly}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points}, {"talent_wipe_cost", l_talent_wipe_cost}, {"talent_wipe", l_talent_wipe},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"casts", l_casts}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
-        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"walk", l_walk}, {"walking", l_walking}, {"trade_gold", l_trade_gold}, {"trade_show", l_trade_show}, {"cast_trade", l_cast_trade}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"heard", l_heard}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"flying", l_flying}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
+        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"walk", l_walk}, {"walking", l_walking}, {"online", l_online}, {"trade_gold", l_trade_gold}, {"trade_show", l_trade_show}, {"cast_trade", l_cast_trade}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"heard", l_heard}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"flying", l_flying}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"reaction", l_reaction}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"ground_levels", l_ground_levels}, {"tameable", l_tameable}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     fns_.clear(), fn_names_.clear();
@@ -3527,16 +3574,23 @@ class LuaBrain final : public Brain {
   std::chrono::steady_clock::time_point kept_written_{};
   static constexpr int kSharedBytes = 8 * 1024;
   std::string shared_text_;
-  std::map<std::string, std::string> posted_;   // Our last post on each board.
+  struct Post {
+    std::string text;
+    Disk::Failed failed;               // Set when the disk did not take it.
+  };
+  std::map<std::string, Post> posted_;   // Our last post on each board.
   bool shared_dirty_ = false;
   std::chrono::steady_clock::time_point shared_written_{};
   std::string source_sha1_ = "none", last_error_;
+  PolicyFiles files_;                             // Every file's text as of the last load.
   std::map<std::string, std::string> included_;   // Module name to the hash of the file it came from.
   uint64_t sources_ = 0;
   uint32_t at_map_ = 0;                   // Where we were at the latest observation.
   float at_x_ = 0, at_y_ = 0;
   std::vector<std::string> party_names_;  // As of the latest observation.
   uint64_t ticks_ = 0, errors_ = 0, last_us_ = 0, max_us_ = 0, total_us_ = 0;
+  size_t beyond_last_ = 0, beyond_max_ = 0;   // Units given to Lua after the slots.
+  uint64_t beyond_total_ = 0;
 };
 
 }  // namespace

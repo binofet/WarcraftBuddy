@@ -66,6 +66,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "base/disk.h"
 #include "base/bytes.h"
 #include "base/loop.h"
 #include "bus/bus.h"
@@ -110,7 +111,7 @@ class Spectator final : public WorldListener {
   bool wants_packets() const { return watched(1); }
   uint32_t packet_joins() const { return packet_joins_; }   // Grows with every consumer of packets: it knows no names yet.
   void stop_recording();
-  bool active() const { return !subscribers_.empty() || file_ >= 0; }
+  bool active() const { return !subscribers_.empty() || file_ != nullptr; }
   size_t subscriber_count() const { return subscribers_.size(); }
   // `full` adds the packet stream's lines; without it the text is as readers have always had it.
   std::string status(bool full = false) const;
@@ -144,6 +145,7 @@ class Spectator final : public WorldListener {
   void tell_flight();
   bool deliver(Subscriber& subscriber, ByteView batch);
   void write_file(ByteView batch);
+  bool file_failed();      // Lets go of a recording that could not be written, and says so.
 
   Loop& loop_;
   Bus& bus_;
@@ -151,7 +153,9 @@ class Spectator final : public WorldListener {
   uint64_t guid_ = 0;
   uint32_t map_ = 0;
   std::vector<Subscriber> subscribers_;
-  int file_ = -1;
+  Disk::FilePtr file_;     // Written by the disk's thread.
+  Disk::FilePtr closing_;  // The last one stopped: complete once it says closed.
+  std::string file_error_; // Why the last recording ended by itself.
   std::string file_path_;
   uint64_t file_bytes_ = 0;
   bool file_packets_ = false;

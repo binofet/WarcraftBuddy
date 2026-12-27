@@ -5,7 +5,7 @@ local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local none = function() end
 local TANK, PRIEST = "0000000000000300", "0000000000000301"
-local MAJOR, WATER = 13444, 8079
+local MAJOR, WATER, MINOR = 13444, 8079, 2455
 local PAW, CLOTH, GOO = 5134, 2592, 3669
 local world, sides   -- the open trade; what each holds
 
@@ -21,8 +21,8 @@ local function side(name, guid, class)
     sellers = function() return {} end, spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end,
     combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end, sight = function() return true end,
     move_to = function() return true end, approach = function() return true end, path = function() return { length = 10, points = 2 } end,
-    items = function() return s.bags end, item_name = function(e) return e == MAJOR and "Major Mana Potion" or "Conjured Crystal Water" end,
-    item = function(e) return e == PAW and { class = 12, subclass = 0, quality = 1 } or e == GOO and { class = 15, subclass = 0, quality = 1 } or e == CLOTH and { class = 7, subclass = 5 } or e == MAJOR and { class = 0, subclass = 1, use_spell = 17531, required_level = 49 } or
+    items = function() return s.bags end, item_name = function(e) return e == MAJOR and "Major Mana Potion" or e == MINOR and "Minor Mana Potion" or "Conjured Crystal Water" end,
+    item = function(e) return e == PAW and { class = 12, subclass = 0, quality = 1 } or e == GOO and { class = 15, subclass = 0, quality = 1 } or e == CLOTH and { class = 7, subclass = 5 } or (e == MAJOR or e == MINOR) and { class = 0, subclass = 1, use_spell = 17531, required_level = 49 } or
                               e == WATER and { class = 0, subclass = 5, use_spell = 22734, required_level = 55 } or nil end,
     spell = function(id)
       return id == 17531 and { name = "Restore Mana", effects = { 30, 0, 0 }, points = { 1800, 0, 0 }, auras = { 0, 0, 0 } } or
@@ -86,6 +86,8 @@ local function scene(opt)
   sides = { [TANK] = tank, [PRIEST] = priest }
   for i, n in ipairs(opt.tank or {}) do tank.bags[i] = { guid = "40000000000000a" .. i, entry = MAJOR, count = n, required_level = 49, use_spell = 17531 } end
   for i, n in ipairs(opt.priest or {}) do priest.bags[i] = { guid = "40000000000000b" .. i, entry = MAJOR, count = n, required_level = 49, use_spell = 17531 } end
+  for i, n in ipairs(opt.minor or {}) do priest.bags[#priest.bags + 1] = { guid = "40000000000000d" .. i, entry = MINOR, count = n, required_level = 5, use_spell = 17531 } end
+  for i, n in ipairs(opt.tank_minor or {}) do tank.bags[#tank.bags + 1] = { guid = "40000000000000e" .. i, entry = MINOR, count = n, required_level = 5, use_spell = 17531 } end
   priest.free = opt.free
   for i, e in ipairs(opt.carries or {}) do
     priest.bags[#priest.bags + 1] = { guid = "40000000000000c" .. i, entry = e, count = 5, quality = 1, sell_price = 92, inventory_type = 0, bag = 19, slot = i, name = e == PAW and "Small Furry Paw" or e == GOO and "Gelatinous Goo" or "Wool Cloth" }
@@ -144,6 +146,16 @@ t, p = scene({ tank = { 6 }, free = 0, carries = { CLOTH } })
 expect(t.asks == 0 and has(t, "no mana potions to oulmir: no room"), "no room at all: no trade begun, and said", t.asks .. " " .. table.concat(t.said, " | "))
 t, p = scene({ tank = { 6 }, free = 5, carries = { GOO } })
 expect(count(p, MAJOR) == 6 and count(p, GOO) == 5, "room enough: nothing handed back", count(p, GOO))
+-- Sixteen of the poorest kind (dga's Degmir, 2026-12-27 02:58:34).
+t, p = scene({ tank = { 6 }, minor = { 16 } })
+expect(count(p, MAJOR) == 6 and count(p, MINOR) == 16 and t.asks == 1, "sixteen Minor ones: better ones are given all the same, once", count(p, MAJOR) .. " asks " .. t.asks)
+expect(has(t, "who has 16, but none so good"), "said", table.concat(t.said, " | "))
+t, p = scene({ tank_minor = { 6 }, minor = { 16 }, ticks = 1000 })
+expect(count(p, MINOR) == 16 and t.asks == 0, "the other has none better: nothing", count(p, MINOR))
+t, p = scene({ tank = { 6 }, priest = { 2 }, minor = { 16 } })
+expect(count(p, MAJOR) == 8, "two good ones and sixteen Minor: she gets more of the good", count(p, MAJOR))
+t, p = scene({ tank = { 6 }, tank_minor = { 6 } })
+expect(count(p, MAJOR) == 6 and count(p, MINOR) == 0, "the good ones first", count(p, MAJOR) .. " " .. count(p, MINOR))
 REFUSE = true
 t, p = scene({ tank = { 6 }, ticks = 1500 })
 expect(t.asks == 4, "no window opens: four offers, then ten minutes without", t.asks)

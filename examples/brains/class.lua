@@ -231,6 +231,52 @@ end
 -- Block, a Spell Reflection). Never for an evade. (Gnomeregan, 24 Dec: 13
 -- of a warlock's 25 spells at Arcane Nullifier X-21s three levels below him
 -- did not land.)
+-- A creature that wears an effect that does it (SHIELDS, by the spell data's aura
+-- types) is not made that way: barred only while that is on it. (Pandemonius, the
+-- Mana-Tombs, 27 Dec 2026, 03:30: his Dark Shell reflects for 6 seconds, every 20
+-- to 22; after the second one mage and warlock had nothing left to cast at him for
+-- the rest of the fight. Bolvar's find.)
+local function auras_of(guid)
+  local list = aura_cache[guid]
+  if not list then
+    list = wb.auras(guid) or {}
+    aura_cache[guid] = list
+  end
+  return list
+end
+
+-- The stance or form we are in (aura 36): its spell, or 0 for none.
+local function form()
+  for _, a in ipairs(auras_of(obs.guid)) do
+    local f = fact(a.spell)
+    for i = 1, 3 do if f and f.auras and f.auras[i] == 36 then return a.spell end end
+  end
+  return 0
+end
+
+local SHIELDS = { reflect = { [28] = true, [74] = true }, immune = { [39] = true, [40] = true } }
+local function shield(guid, kind, full)
+  for _, a in ipairs(auras_of(guid)) do
+    local f = fact(a.spell)
+    for i = 1, 3 do
+      if f and f.auras and SHIELDS[kind][f.auras[i]] and
+         (not full or f.auras[i] == 28 and f.points and (f.points[i] or 0) >= 99) then   -- 28: spells of every school; the data's 99 is a chance of 100
+        memory.shielded = memory.shielded or {}
+        memory.shielded[guid .. kind] = true
+        return a
+      end
+    end
+  end
+  return nil
+end
+-- Warrior, hunter, rogue: theirs are blows and shots, of whatever school, which nothing reflects.
+local BLOWS = { [1] = true, [3] = true, [4] = true }
+-- (A wand's Shoot is named physical in the spell data, but goes as a spell: its damage class is magic.)
+-- Still up when a spell of ours pressed now has been cast.
+local function covers(a, f)
+  return type(a.remaining) ~= "number" or a.remaining < 0 or a.remaining > (f and f.cast_time or 0)
+end
+
 local function bar_key(id, kind)
   local f = fact(id)
   if kind == "reflect" and f and f.school then return "school:" .. f.school end
@@ -246,8 +292,10 @@ local function bar(id, on, kind)
   memory.barred = memory.barred or {}
   memory.barred[on] = memory.barred[on] or {}
   local key = bar_key(id, kind)
+  if not player and shield(on, kind) then memory.barred[on][key] = { at = obs.tick, worn = kind } return end
   local was = memory.barred[on][key]
-  local again = not player and was ~= nil and obs.tick - was.at >= 48
+  -- One seen in such an effect this fight, off again by now: twelve seconds each time, never for good.
+  local again = not player and was ~= nil and obs.tick - was.at >= 48 and not (memory.shielded and memory.shielded[on .. kind])
   if again and was.lasts then
     local f = fact(id)
     wb.log((f and f.name or tostring(id)) .. " " .. (kind == "reflect" and "reflected by " or "met immunity on ") .. tostring(on) ..
@@ -256,18 +304,44 @@ local function bar(id, on, kind)
   memory.barred[on][key] = { at = obs.tick, lasts = player and 40 or (not again and 48) or nil }
 end
 local function barred(id, unit)
+  local f = fact(id)
+  -- A creature that reflects every spell just now: nothing but blows and shots until it is off,
+  -- save what will land after it.
+  if not unit.is_player and f and (f.school ~= 1 or f.name == "Shoot") and not BLOWS[obs.class] then
+    local a = shield(unit.guid, "reflect", true)
+    if a and covers(a, f) then return true end
+  end
   local b = memory.barred and memory.barred[unit.guid]
   if not b then return false end
-  local f = fact(id)
   for _, key in ipairs({ id, f and f.school and ("school:" .. f.school) or false }) do
     local e = key and b[key]
-    if e and obs.tick >= e.at and (not e.lasts or obs.tick - e.at < e.lasts) then return true end
+    if e and e.worn then
+      local a = shield(unit.guid, e.worn)
+      if a and covers(a, f) then return true end
+    elseif e and obs.tick >= e.at and (not e.lasts or obs.tick - e.at < e.lasts) then return true end
   end
   return false
 end
 
+-- Dead, or out of our view.
+local function gone(guid)
+  if not guid or guid == obs.guid then return false end
+  for _, unit in ipairs(obs.units) do
+    if unit.guid == guid then return unit.dead == true or (unit.health or 1) <= 0 end
+  end
+  return true
+end
+
 local function settle()
-  if not obs.in_combat then memory.barred = nil end
+  include("stoppable").watch(obs)
+  if not obs.in_combat then
+    memory.barred, memory.shielded = nil, nil
+    local b = memory.behind_shield
+    if b then
+      memory.behind_shield = nil
+      wb.log(string.format("its shield reflects: %.1f s of the fight with nothing to press, %d presses of our own meanwhile", b.stood / 4, b.pressed))
+    end
+  end
   local last = obs.presses[1]
   -- Out from under the roof that refused a mount: those spells may be asked for again.
   local roof = memory.roof
@@ -286,7 +360,18 @@ local function settle()
     if last.stage == "failed" then
       memory.settled = memory.pressed_at
       if wb.advised then wb.advised(memory.advised_at == memory.pressed_at and "refused" or "rotation_refused") end
-      local f, wait = fact(last.spell), 8
+      local f, wait, stance = fact(last.spell), 8, nil
+      -- A cast of ours broken off by our own walk: said, with who ordered the walk (the dungeon party
+      -- keeps both). (Dungeon parties, recordings of 25 to 27 Dec 2026: 733 casts of the mages and 461 of the
+      -- warlocks, 1,832 s of casting thrown away, and no line said by what.)
+      local stood = memory.pressed_from
+      if last.reason == 40 and f and f.cast_time > 0 and type(stood) == "table" and stood.tick == memory.pressed_at and
+         (obs.moving or (obs.x - stood.x) ^ 2 + (obs.y - stood.y) ^ 2 > 0.25) then
+        local by = memory.go_any
+        by = type(by) == "table" and type(memory.gone) == "number" and memory.gone >= memory.pressed_at and memory.gone <= obs.tick and by.why or nil
+        wb.log(string.format("cast broken by our own walk: %s, %.1f s after the press; %s%s", tostring(f.name), (obs.tick - memory.pressed_at) / 4,
+                             type(memory.asked) == "string" and memory.asked or "not known who asked", by and ", " .. tostring(by) or ""))
+      end
       if last.reason == 67 then               -- not ready: wait out what is left of its cooldown, as far as we know it
         -- Up to its whole cooldown: Sprint (five minutes) was refused nine
         -- times in a quarter of an hour on wsg when this stopped at one.
@@ -303,7 +388,24 @@ local function settle()
           if g and g.range > 0 and g.range <= 6 then memory.shy[s.id] = { at = obs.tick, wait = 40 } end
         end
         wait = 40
+      elseif last.reason == 40 or last.reason == 12 and gone(memory.pressed_on) then
+        -- Broken off, or its target died before it was done: nothing about the spell, which goes at the
+        -- next one at once. (Two parties of level 62 to 66, 29 recordings of 25 to 27 Dec 2026: held back
+        -- four seconds and twice as long each time after, the mages stood 1,032 s of 46,977 s in fights
+        -- with an enemy in reach and only Frostbolt so refused.)
+        wait = 0
+      elseif last.reason == 61 or last.reason == 78 then
+        -- It does not face us (Gouge), no combo points (Kidney Shot): over by itself, so the ordinary wait,
+        -- never a doubled one. (Three rogues, 55,120 s in fights, recordings of 25 to 27 Dec 2026, Varian's
+        -- count: Gouge held back 416 s, Kidney Shot 325 s.) Not in PASSING: it costs no global cooldown.
       elseif not PASSING[last.reason] then
+        -- The wrong stance (94): held back in that one only, and counted anew in another. (Ten warriors,
+        -- 191,480 s in fights, same count: Hamstring 679 s, Pummel 637 s.)
+        if last.reason == 94 and type(memory.pressed_from) == "table" and memory.pressed_from.tick == memory.pressed_at then
+          stance = memory.pressed_from.form
+          local r = memory.shy[last.spell]
+          if r and r.form ~= stance then memory.fails[last.spell] = nil end
+        end
         local n = math.min((memory.fails[last.spell] or 0) + 1, 7)
         memory.fails[last.spell] = n
         wait = math.min(8 * 2 ^ n, 1200)
@@ -325,7 +427,7 @@ local function settle()
       local from = memory.pressed_from
       if type(from) ~= "table" or from.tick ~= memory.pressed_at then from = nil end
       if last.reason == 47 and from and (obs.x - from.x) ^ 2 + (obs.y - from.y) ^ 2 >= 9 then wait = 0 end
-      memory.shy[last.spell] = { at = obs.tick, wait = wait }
+      memory.shy[last.spell] = { at = obs.tick, wait = wait, form = stance }
       local on = memory.pressed_on   -- whom that press was at; this tick's target may be nobody
       if last.reason == 134 and on then wb.face_unit(on) end
       -- No line of sight from here: close in on it for a few seconds.
@@ -467,20 +569,37 @@ local function guid_of(unit)
   return type(unit) == "table" and unit.guid or unit
 end
 
-local function auras_of(guid)
-  local list = aura_cache[guid]
-  if not list then
-    list = wb.auras(guid) or {}
-    aura_cache[guid] = list
+-- What makes our next spell cheaper or free: our own aura, by spell id, and
+-- the spells it is for (`all` of ours, or `only` those named). From the
+-- class masks of the client's spell data, which wb.spell does not give; how
+-- much it takes off is read from the aura itself.
+local CHEAPER = {
+  [14751] = { all = true },                                                                                          -- Inner Focus
+  [33151] = { only = { ["Flash Heal"] = true, ["Smite"] = true } },                                                 -- Surge of Light
+  [16870] = { only = { ["Healing Touch"] = true, ["Regrowth"] = true, ["Rejuvenation"] = true, ["Nourish"] = true, ["Lifebloom"] = true, ["Wild Growth"] = true,   -- Clearcasting, druid
+                       ["Tranquility"] = true, ["Wrath"] = true, ["Starfire"] = true, ["Moonfire"] = true, ["Insect Swarm"] = true, ["Hurricane"] = true,
+                       ["Starfall"] = true, ["Typhoon"] = true, ["Entangling Roots"] = true, ["Force of Nature"] = true, ["Thorns"] = true } },
+}
+local COST_LESS = 108   -- the aura: a share more or less, here of the price
+-- What the spell takes from us now: its cost, less what an aura of ours takes off.
+local function price_of(f)
+  local price = cost(f)
+  if price <= 0 or f.power_type ~= 0 then return price end
+  for _, a in ipairs(auras_of(obs.guid)) do
+    local cheap = CHEAPER[a.spell]
+    if cheap and (cheap.all or cheap.only and cheap.only[f.name]) then
+      local g = fact(a.spell)
+      for i = 1, 3 do if g and g.auras[i] == COST_LESS and (g.points[i] or 0) < 0 then price = price * math.max(0, 1 + g.points[i] / 100) end end
+    end
   end
-  return list
+  return price
 end
 
 -- Whether we have given up on a unit for now: no line of sight to it from
 -- anywhere we could reach. Policies choosing a target should pass it over.
 -- Control that any damage ends.
 local BRITTLE = { "Sap", "Freezing Trap Effect", "Freezing Arrow Effect", "Polymorph", "Wyvern Sting", "Repentance",
-                  "Hibernate", "Shackle Undead", "Blind", "Gouge" }
+                  "Hibernate", "Shackle Undead", "Blind", "Gouge", "Seduction" }
 local function brittle(guid)
   for _, name in ipairs(BRITTLE) do
     if c.aura(guid, name) then return true end
@@ -751,13 +870,13 @@ function c.ready(name)
   local s = book[name]
   local f = s and fact(s.id)
   if not f then return false end
-  local price = cost(f)
+  local price = price_of(f)
   if price > 0 and (f.power_type ~= obs.power_type or price > obs.power) then return false end
   if wb.cooldown(s.id) > 0 then return false end
   local cool = memory.cool[s.id]
   if cool and obs.tick < cool and cool - obs.tick < 4000 then return false end
   local r = memory.shy[s.id]
-  return not (r and obs.tick >= r.at and obs.tick - r.at < r.wait)
+  return not (r and obs.tick >= r.at and obs.tick - r.at < r.wait and (not r.form or r.form == form()))
 end
 
 -- How far the named spell reaches (on a friend when `friend`), or nil if unknown.
@@ -768,7 +887,14 @@ end
 -- three stepped in to 26 for their spells, three bolts each on them, 1,500
 -- every three seconds; the warlock dead of it after him.) Nobody else: there
 -- the four yards kept in hand are for foes on the move.
+-- And for one our way leads no nearer to (M.fight, below), while we stand there. (Ghaz'an, the
+-- Underbog, dg5a-ubog-pk5, 26 Dec 2026, 21:30:20 to 21:31:50: mage and warlock 34.3 yards off,
+-- hunter 34.9, where the walkway ended for them, asking for the way each tick; the tank took him
+-- from 98% to 47% without a spell of theirs. His reach is 4.2 and ours 1.5: a bolt went to 35.7.)
 local function girth_of(unit)
+  local n = memory.no_nearer
+  if type(n) == "table" and unit and n.guid == unit.guid and type(unit.reach) == "number" and not obs.moving and
+     (obs.x - n.x) ^ 2 + (obs.y - n.y) ^ 2 < 1 then return math.max(0, math.min(unit.reach, 8)) + 1.5 end
   local a = memory.aloof
   if type(a) ~= "table" or a.out ~= true or a.guid == nil or not unit or a.guid ~= unit.guid or type(unit.reach) ~= "number" then return 0 end
   return math.max(0, math.min(unit.reach, 8)) + 1.5
@@ -814,6 +940,17 @@ local function held()
   return held_now
 end
 
+-- Whether a policy finds us unable to act this tick: confused (5), feared (7), stunned (12, 60), or in an
+-- Ice Block of our own, which the server counts as a stun though it is no harm.
+local HELPLESS = { [5] = true, [7] = true, [12] = true, [60] = true }
+function M.helpless(o)
+  for _, a in ipairs(wb.auras(o.guid) or {}) do
+    local f = wb.spell(a.spell)
+    for _, aura in ipairs(f and f.auras or {}) do if HELPLESS[aura] then return true end end
+  end
+  return false
+end
+
 -- A spell that stops whom it hits: an aura of confuse (5), fear (7), stun
 -- (12), root (26) or snare (33).
 local STOPS = { [5] = true, [7] = true, [12] = true, [26] = true, [33] = true }
@@ -855,6 +992,13 @@ local function shed(name, s, unit)
   return was.n >= 2
 end
 
+-- The casters' presses that cost no global cooldown by the spell data (Spell.dbc, field 206 is 0),
+-- whoever presses them: the next spell need not wait. (Mages of the dungeon parties, recordings of 25 to 27
+-- Dec 2026: after 695 Icy Veins the next spell began 1.5 s later in the middle, all of it for nothing.)
+-- The client says it for every spell (wb.spell's `gcd`, seconds, 0 for none); these names are for one that does not yet.
+local NO_GCD = { ["Icy Veins"] = true, ["Cold Snap"] = true, ["Elemental Mastery"] = true, ["Power Infusion"] = true,
+                 ["Barkskin"] = true, ["Blood Fury"] = true }
+
 function c.cast(name, target, opts)
   if obs.dead or obs.ghost or obs.health <= 0 then return false end   -- 23: the dead cast nothing
   if not FREE[name] then
@@ -871,9 +1015,12 @@ function c.cast(name, target, opts)
   if not HOLDS[name] and turned(target) then return false end
   if (AREA[name] or WIDE[name]) and turned_near(type(target) == "table" and target or nil) then return false end
   if c.waiting or not c.ready(name) then return false end
-  if not c.free and not (opts and opts.off_gcd) then return false end
   local s = book[name]
   local f = fact(s.id)
+  if M.spared and type(target) == "table" and M.spared(target.guid, f) then return false end   -- a policy holds it back (dungeon/held_back.lua)
+  local no_gcd = opts and opts.off_gcd
+  if type(f.gcd) == "number" then no_gcd = no_gcd or f.gcd == 0 else no_gcd = no_gcd or NO_GCD[name] end
+  if not c.free and not no_gcd then return false end
   local unit = type(target) == "table" and target or nil
   -- Not a strike in arm's reach: a dodge or a parry is everyday there.
   local kept = unit and unit.hostile ~= false and unit.guid ~= obs.guid and f and (f.range or 0) > 6 and
@@ -973,7 +1120,7 @@ function c.cast(name, target, opts)
   end
   memory.pressed_spell, memory.pressed_at = s.id, obs.tick
   memory.pressed_on = unit and unit.guid or nil
-  memory.pressed_from = { tick = obs.tick, x = obs.x, y = obs.y }
+  memory.pressed_from = { tick = obs.tick, x = obs.x, y = obs.y, form = form() }
   if kept then
     memory.fell = memory.fell or {}
     memory.fell[unit.guid] = memory.fell[unit.guid] or {}
@@ -981,7 +1128,7 @@ function c.cast(name, target, opts)
     was.at = obs.tick
     memory.fell[unit.guid][s.id] = was
   end
-  if not (opts and opts.off_gcd) then memory.pressed_before, memory.pressed = memory.pressed, obs.tick end
+  if not no_gcd then memory.pressed_before, memory.pressed = memory.pressed, obs.tick end
   if target == "self" then wb.cast(s.id, obs.guid, press_tag)
   elseif unit then wb.cast(s.id, unit.guid, press_tag)
   else wb.cast(s.id, nil, press_tag) end
@@ -990,7 +1137,7 @@ function c.cast(name, target, opts)
 end
 
 -- Keeps a buff on ourselves.
-function c.buff(name)
+function c.buff(name, opts)
   local s = book[name]
   if not s or c.has(name) then return false end
   -- Not asked twice within half a minute: an aura we cannot see (a stronger
@@ -1000,7 +1147,7 @@ function c.buff(name)
   if at and obs.tick >= at and obs.tick - at < 120 then return false end
   -- On ourselves by name: with no target the server takes whatever is
   -- selected, a teammate out of range or behind a wall (97 and 47 on wsg).
-  if not c.cast(name, "self") then return false end
+  if not c.cast(name, "self", opts) then return false end
   if memory.pressed_spell == s.id and memory.pressed_at == obs.tick then memory.buffed[s.id] = obs.tick end
   return true
 end
@@ -1023,29 +1170,62 @@ function c.dot(name, unit)
   return true
 end
 
+-- A creature immune to a school or to all (aura 39) for longer than its cast has left: an
+-- interrupt is lost on it. (Arcanist Doan casts Detonation, five seconds, inside Arcane Bubble,
+-- eight; Bolvar's and Varian's find.) Creatures only: wb.spell does not say which schools an aura is
+-- against, and a player under a Hand of Protection, blows only, can be stopped by a spell.
+local function safe(unit)
+  if unit.is_player then return false end
+  for _, a in ipairs(auras_of(unit.guid)) do
+    local f = fact(a.spell)
+    for i = 1, 3 do
+      if f and f.auras and f.auras[i] == 39 and (type(a.remaining) ~= "number" or a.remaining < 0 or a.remaining >= (unit.cast_remaining or 0)) then return true end
+    end
+  end
+  return false
+end
+
 -- Stops an enemy's cast with the first of the named spells that can. Each
--- within its own reach: a cast that mends first; with one in the fight there
+-- within its own reach: a cast that mends first, then one that burns our mana; with one in the fight there
 -- that mends its fellows, no other creature's (menders.lua: the button is
 -- kept for its mends, not spent on its bolts); else the nearest.
 -- A boss we keep aloof from is reached a little further off, as in c.cast.
 function c.interrupt(...)
-  local menders = include("menders")
+  local menders, stoppable = include("menders"), include("stoppable")
   for _, unit in ipairs(obs.units) do menders.see(unit) end
   for _, name in ipairs({ ... }) do
     if c.ready(name) then
       local reach = math.max(c.range(name) or 0, 5)
       local mending, player, nearest
+      local most = 0
       for _, unit in ipairs(obs.units) do
-        if unit.hostile and not unit.dead and unit.casting_spell and (unit.cast_remaining or 0) > 0.3 and unit.distance <= reach + (reach > 6 and girth_of(unit) or 0) then
-          if menders.casting(unit) and (not mending or unit.distance < mending.distance) then mending = unit end
+        if unit.hostile and not unit.dead and unit.casting_spell and (unit.cast_remaining or 0) > 0.3 and unit.distance <= reach + (reach > 6 and girth_of(unit) or 0) and
+           stoppable.can(unit.casting_spell) and not safe(unit) then
+          local what = menders.casting(unit)
+          if what and (what > most or what == most and unit.distance < mending.distance) then mending, most = unit, what end
           if unit.is_player and (not player or unit.distance < player.distance) then player = unit end
           if not nearest or unit.distance < nearest.distance then nearest = unit end
         end
       end
       local who = mending or nearest
       if who and not mending and not who.is_player and menders.about(obs, reach, M.held) then who = player end
-      if who and c.cast(name, who, { off_gcd = true }) then return true end
+      if who and c.cast(name, who, { off_gcd = true }) then
+        if memory.pressed_at == obs.tick then stoppable.pressed(obs, who, memory.pressed_spell) end
+        return true
+      end
     end
+  end
+  return false
+end
+
+-- Whether the named spell kills it for certain: its least damage by the spell data (effect 2),
+-- without spell power, is all the health it has left.
+function c.kills(name, unit)
+  local s = book[name]
+  local f = s and fact(s.id)
+  if not f or not unit or (unit.health or 0) <= 0 then return false end
+  for i = 1, 3 do
+    if f.effects and f.effects[i] == 2 and f.points and (f.points[i] or 0) >= unit.health then return true end
   end
   return false
 end
@@ -1059,10 +1239,19 @@ function c.enemies(yards)
   return n
 end
 
--- Whether any enemy within `yards` is on us in melee.
+-- Whether a creature that looks at us is another's by the server's own threat list: for the length
+-- of a cast it turns to whom the spell is for (Varian's find). False where the list is not known.
+function c.only_looks(unit)
+  local t = not unit.is_player and wb.threat and wb.threat(unit.guid)
+  return type(t) == "table" and type(t.holder) == "string" and string.lower(t.holder) ~= string.lower(obs.guid)
+end
+
+-- Whether any enemy within `yards` is on us in melee. One that only turned to cast at us is not.
+-- (Mages in the dungeon parties, recordings of 25 to 27 Dec 2026: 27 of 317 Frost Novas at such.)
 function c.pressed_by_melee(yards)
   for _, unit in ipairs(obs.units) do
-    if unit.hostile and not unit.dead and unit.targeting_me and unit.distance <= (yards or 8) then return unit end
+    if unit.hostile and not unit.dead and unit.targeting_me and unit.distance <= (yards or 8) and
+       not (unit.casting_spell and c.only_looks(unit)) then return unit end
   end
   return nil
 end
@@ -1184,14 +1373,15 @@ function c.fills(name, missing)
   return false
 end
 
--- What a heal gives at its least, and what it costs, by the rank we know.
+-- What a heal gives at its least, and what it costs, by the rank we know. A
+-- free one counts as one mana: then the one that gives most is worth most.
 local function heal_facts(name)
   local s = book[name]
   local f = s and fact(s.id)
   if not f then return 0, 0 end
   local gives = 0
   for i = 1, 3 do if f.effects[i] == 10 then gives = math.max(gives, f.points[i] or 0) end end
-  return gives, cost(f), f
+  return gives, math.max(price_of(f), 1), f
 end
 
 -- The living of our own five that we see, ourselves first: { guid, unit (or
@@ -1258,9 +1448,8 @@ function c.thrifty(names, target)
     local s = book[name]
     local f = s and fact(s.id)
     if f then
-      local gives, price = 0, cost(f)
-      for i = 1, 3 do if f.effects[i] == 10 then gives = math.max(gives, f.points[i] or 0) end end
-      local worth = price > 0 and gives / price or 0
+      local gives, price = heal_facts(name)
+      local worth = gives / price
       local at = #order + 1
       while at > 1 and order[at - 1].worth < worth do at = at - 1 end
       table.insert(order, at, { name = name, worth = worth })
@@ -1287,6 +1476,8 @@ local function wakes_more(x, y)
   end
   return false
 end
+-- Whose spells go as well at arm's length: mage and druid (a hunter's shots do not).
+local AT_HAND = { [8] = true, [11] = true }
 -- The turns tried, in degrees, when straight away leads to others.
 local TURNS = { 0, 45, -45, 90, -90 }
 
@@ -1296,9 +1487,14 @@ local TURNS = { 0, 45, -45, 90, -90 }
 -- of the ways clear, no step at all. (Oultok in the Ramparts, 25 Dec
 -- 14:10:05: off a frozen Darkcaster to within 23 yards of two packs; both
 -- came, and the tank died.)
+-- Nor to where we no longer see the target; and, a mage or druid with others of ours in the party, not at
+-- all from a creature that has mana: it casts at whom it likes from where it stands. (Oultok at Shaffar and his Beacon, the
+-- Mana-Tombs, 27 Dec 2026, 04:52:26: sixteen yards off behind a corner, "blocked by Ethereal_Wing.wmo",
+-- and back again: the first Frostbolt twelve seconds after the Frost Nova. Bolvar's find.)
 -- `flee`: for a getaway, where standing is worse: with no way clear, straight away.
 function c.back_off(yards, flee)
   if not enemy or (memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 12) then return false end
+  if not flee and AT_HAND[obs.class] and not enemy.is_player and enemy.power_type == 0 and (enemy.max_power or 0) > 0 and #(obs.party or {}) > 0 then return false end
   local dx, dy = obs.x - enemy.x, obs.y - enemy.y
   local d = math.sqrt(dx * dx + dy * dy)
   if d < 0.1 then return false end
@@ -1306,7 +1502,8 @@ function c.back_off(yards, flee)
   for _, turn in ipairs(TURNS) do
     local cos, sin = math.cos(math.rad(turn)), math.sin(math.rad(turn))
     local x, y = obs.x + (dx * cos - dy * sin) * yards, obs.y + (dx * sin + dy * cos) * yards
-    if not wakes_more(x, y) then
+    if not wakes_more(x, y) and (flee or not wb.sight or type(enemy.z) ~= "number" or
+                                 wb.sight(x, y, obs.z, enemy.x, enemy.y, enemy.z) ~= false) then
       memory.backed = obs.tick
       wb.move_to(x, y, obs.z)
       return true
@@ -1844,12 +2041,19 @@ function M.fight(o, e)
     local away = obs.moving and was and was.guid == e.guid and e.distance > was.d + 0.5 and
                  obs.tick >= was.asked and obs.tick - was.asked >= 4
     local asked = was and was.guid == e.guid and was.asked or -100
+    -- Asked for the way a second ago from this very place and still on it: no nearer than here.
+    local from = was and was.guid == e.guid and was.from
+    if obs.moving or type(from) ~= "table" or obs.tick < from.tick or (obs.x - from.x) ^ 2 + (obs.y - from.y) ^ 2 >= 1 then
+      from = { x = obs.x, y = obs.y, tick = obs.tick }
+    elseif obs.tick - from.tick >= 4 then
+      memory.no_nearer = { guid = e.guid, x = obs.x, y = obs.y }
+    end
     if not obs.moving or away then
       wb.approach(e.guid, ranged and reach - (girth > 0 and 0.5 or 4) or 2.5)
       memory.walked = obs.tick   -- the walk shows from the next tick: no cast before then
       asked = obs.tick
     end
-    memory.closing_on = { guid = e.guid, d = e.distance, asked = asked }
+    memory.closing_on = { guid = e.guid, d = e.distance, asked = asked, from = from }
     memory.ring = nil
   elseif not ranged and not c.closing and not obs.moving and not e.moving and memory.ring ~= e.guid then
     -- In reach of something standing still: step once to our own side of it,
@@ -1879,8 +2083,21 @@ function M.fight(o, e)
     if not c.closing or e.distance < (cls.ride_to or 14) then wb.dismount() end
     return true
   end
-  if c.waiting then return true end
+  if c.waiting then
+    if cls.cut then cls.cut(c) end   -- a cast of ours given up for what cannot wait
+    return true
+  end
   cls.fight(c)
+  -- Nothing to cast at one whose shield reflects every spell: what the class has to do for
+  -- itself (its `meanwhile`), and a count of what is left to stand through. (Eight fights with
+  -- Pandemonius, 26 and 27 Dec 2026: his shell is up 6 s in every 20 to 22.)
+  if memory.pressed_at ~= obs.tick and c.free and obs.in_combat and not e.is_player and not BLOWS[obs.class] and
+     not (wb.channeling and wb.channeling()) and shield(e.guid, "reflect", true) then
+    if cls.meanwhile then cls.meanwhile(c) end
+    local b = memory.behind_shield or { stood = 0, pressed = 0 }
+    memory.behind_shield = b
+    if memory.pressed_at == obs.tick then b.pressed = b.pressed + 1 else b.stood = b.stood + 1 end
+  end
   if wb.advised and memory.pressed_at == obs.tick then wb.advised("rotation") end
   -- Nothing pressed because a cast was held for where its target is going:
   -- the wand at an enemy in its reach, or walk in, never stand.
@@ -1894,6 +2111,20 @@ function M.fight(o, e)
     end
   end
   return true
+end
+
+-- Whether that one reflects every spell just now (dungeon/party.lua: another is shot meanwhile).
+function M.reflects(o, guid)
+  if obs ~= o then aura_cache[guid] = nil end
+  return shield(guid, "reflect", true) ~= nil
+end
+
+-- Whether the global cooldown of our last press still runs and that spell costs one, by the client's word
+-- (wb.spell's `gcd`): pressed now it is refused for certain. For who presses beside the class (dungeon/camp.lua).
+function M.too_soon(o, id)
+  local f = wb.spell(id)
+  if not f or type(f.gcd) ~= "number" or f.gcd <= 0 then return false end
+  return memory.pressed ~= nil and o.tick >= memory.pressed and o.tick - memory.pressed < GCD_TICKS
 end
 
 -- Whether this character's class has a file.
@@ -1986,6 +2217,13 @@ local function crowded(u, yards)
   return false
 end
 
+-- The families of exotic beasts: chimaera, devilsaur, silithid, worm, rhino, core hound, spirit beast. Only
+-- a hunter with the talent Beast Mastery, which none of ours takes, may tame one; wb.creature says "tameable" of
+-- them all the same. (AzerothCore's public creature_template: each tameable beast of these seven, 93 kinds, is flagged
+-- exotic, and none of any other family. Three hunters at Cenarion Hold, 27 Dec 2026: four Tame Beasts at Dredge
+-- Strikers, a worm, each refused; Uther's find.)
+local EXOTIC = { [38] = true, [39] = true, [41] = true, [42] = true, [43] = true, [45] = true, [46] = true }
+
 -- A beast this hunter may tame: its kind allows it, no higher than we are
 -- and no more than five below, not elite, alone, within some 150 yards and
 -- reachable on foot. The highest such level, then the nearest (Thrall,
@@ -2004,7 +2242,7 @@ local function wild_beast()
       if fits and not u.is_player and not u.dead and u.entry > 0 and u.level <= obs.level and
          not skip[u.guid] and (not best or u.level > best.level or u.level == best.level and u.distance < best.distance) then
         local kind = wb.creature(u.entry)
-        if kind and kind.tameable and kind.type == 1 and (kind.rank or 0) == 0 and not crowded(u, 10) then best = u end
+        if kind and kind.tameable and kind.type == 1 and not EXOTIC[kind.family] and (kind.rank or 0) == 0 and not crowded(u, 10) then best = u end
       end
     end
     if best then break end
@@ -2476,10 +2714,98 @@ function pet_heel()
   end
 end
 
+-- A Succubus casts Seduction by herself only at whom she is fighting, and so
+-- are we: our next blow ends it. (Eight recordings of one warlock, dg5h-*: 226
+-- finished casts, and after 192 she was at something else within two
+-- seconds; each is 1.5 s of casting in place of her blows. At 23:35 one also took the
+-- target from the tank, who died.) So never by herself. In company neither the
+-- two that eat her mana: Soothing Kiss takes threat off her, 165 at this rank, and the
+-- enemy is the tank's there; Lesser Invisibility goes at the next blow. (dg5a-bf-charm1,
+-- the Blood Furnace, 27 Dec 2026, 00:55 to 01:27: 150 kisses, 52 times unseen, 100
+-- mana each, 48 Lashes of 160; under the price of a Seduction, 755 of her 3,147,
+-- in 73% of that time.) Told once for each demon and each change of company;
+-- looked at again until the client shows it so. Alone she gets back what we took.
+local NEVER, ALONE = { ["Seduction"] = true }, { ["Soothing Kiss"] = true, ["Lesser Invisibility"] = true }
+local function no_charm(pet)
+  if obs.class ~= 9 or not rawget(wb, "pet_spells") or not rawget(wb, "pet_autocast") then return end
+  local company = #(obs.party or {}) > 0
+  local key = tostring(pet) .. (company and " company" or " alone")
+  if memory.uncharmed == key then return end
+  local told = memory.charm_told
+  if type(told) ~= "table" or told.pet ~= pet then told = { pet = pet, took = {} } memory.charm_told = told end
+  if told.key ~= key then told.key, told.said = key, {} end
+  local spells, waits = wb.pet_spells() or {}, false
+  for _, s in ipairs(spells) do
+    local on
+    if NEVER[s.name] or company and ALONE[s.name] then on = false
+    elseif told.took[s.name] then on = true end
+    if on ~= nil and on ~= (s.autocast and true or false) then
+      waits = true
+      if not told.said[s.name] then
+        told.said[s.name] = true
+        if ALONE[s.name] then told.took[s.name] = not on or nil end
+        wb.pet_autocast(s.id, on)
+        wb.log(string.format("pet: %s %s by itself", s.name, on and "cast again" or "no longer cast"))
+      end
+    end
+  end
+  if #spells > 0 and not waits then memory.uncharmed = key end
+end
+
+-- Our Succubus out and alive, and the id of her Seduction; nil without, and
+-- nil while she has not the mana for it, unless she holds one now. Its price is
+-- a share of her base mana, which the client is not told: taken of her whole
+-- mana, as in menders.lua, so a little early. (lab3, 27 Dec: 24% by the spell
+-- data; three that landed took 474 to 559 of 2,738. With less than that she was
+-- told 28 times, and none came.) The third: what she has and what it takes, when that is why.
+function M.charmer(o)
+  if o.class ~= 9 or not rawget(wb, "pet_spells") or not rawget(wb, "pet_cast") then return nil end
+  local pet = wb.pet and wb.pet()
+  if not pet then return nil end
+  local id, her
+  for _, s in ipairs(wb.pet_spells() or {}) do if s.name == "Seduction" then id = s.id end end
+  for _, u in ipairs(id and o.units or {}) do if u.guid == pet then her = u end end
+  if not id or her and (her.dead or (her.health or 1) <= 0) then return nil end
+  local f = her and (her.max_power or 0) > 0 and her.power_type == 0 and wb.spell(id)
+  if f and (her.power or 0) < (f.cost or 0) + (f.cost_percent or 0) * her.max_power / 100 and (her.casting_spell or 0) ~= id then
+    local h, holds = memory.pet_holds, false
+    for _, a in ipairs(type(h) == "table" and h.pet == pet and wb.auras(h.guid) or {}) do if a.spell == id then holds = true end end
+    if not holds then return nil, nil, string.format("%d of %d mana", her.power or 0, math.ceil((f.cost or 0) + (f.cost_percent or 0) * her.max_power / 100)) end
+  end
+  return id, pet
+end
+
+-- For a policy, asked every tick while it wants this one held by our Succubus:
+-- she is told to cast Seduction on it, and again whenever it is off, and is
+-- sent at nobody else meanwhile (pet_fight). She walks into reach by herself
+-- and takes it as her own target (the server, HandlePetActionHelper), so the
+-- first call without this order sends her back to ours. True: told this tick.
+function M.pet_hold(o, guid)
+  local id, pet = M.charmer(o)
+  local unit
+  for _, u in ipairs(id and o.units or {}) do if u.guid == guid and not u.dead then unit = u end end
+  if not unit then memory.pet_holds = nil return false end
+  local h = memory.pet_holds
+  if type(h) ~= "table" or h.guid ~= guid or h.pet ~= pet then h = { guid = guid, pet = pet } memory.pet_holds = h end
+  h.tick = o.tick
+  memory.pet_on = nil
+  for _, a in ipairs(wb.auras(guid) or {}) do if a.spell == id then return false end end
+  for _, u in ipairs(o.units) do if u.guid == pet and (u.casting_spell or 0) == id then return false end end
+  -- Told already: what the cast takes and a global cooldown go by first.
+  local f = wb.spell(id)
+  if type(h.told) == "number" and o.tick >= h.told and o.tick - h.told < ((f and f.cast_time or 0) + GLOBAL) * 4 then return false end
+  h.told = o.tick
+  wb.pet_cast(id, guid)
+  return true
+end
+
 -- In a fight: the pet goes where its master's target is.
 function pet_fight(e)
   local pet = wb.pet and wb.pet()
   if not pet then return end
+  no_charm(pet)
+  local h = memory.pet_holds
+  if type(h) == "table" and h.tick == obs.tick and h.pet == pet then return end   -- she holds one (M.pet_hold)
   -- Not at what is far above us and leaves us alone, outside an instance.
   if far_above(e) and outside() and not fights_us(e, pet) then
     if memory.pet_on then wb.pet_follow() memory.pet_on = nil end
@@ -2523,9 +2849,20 @@ end
 function M.slip(o)
   local at = memory.fled
   if not at or o.tick < at or o.tick - at > 60 or o.in_combat then return false end
-  local near
+  -- Those it fled count though no list calls them hostile, and where they stood
+  -- when they are out of sight: 12 of 22 rogues dead in a rest right after a
+  -- Vanish were killed by Kurzen Commandos, who sneak, and 4 by Dalaran's and their elementals,
+  -- who are not hostile to us: nothing in the list, so they ate on the spot.
+  local from, seen, near = type(memory.fled_from) == "table" and memory.fled_from or {}, {}, nil
   for _, u in ipairs(o.units) do
-    if u.hostile and not u.dead and u.x and u.health > 1 and u.distance <= 25 and (not near or u.distance < near.distance) then near = u end
+    seen[u.guid] = true
+    if (u.hostile or from[u.guid]) and not u.dead and u.x and u.health > 1 and u.distance <= 25 and (not near or u.distance < near.distance) then near = u end
+  end
+  for guid, p in pairs(from) do
+    local d = math.sqrt((o.x - p.x) ^ 2 + (o.y - p.y) ^ 2)
+    if not seen[guid] and d <= 25 and (not near or d < near.distance) then
+      near = { guid = guid, x = p.x, y = p.y, z = p.z, distance = d, bearing = 0, health = 1, max_health = 1, hostile = true, unit_flags = 0 }
+    end
   end
   if not near then return false end
   begin(o, near)
@@ -2795,6 +3132,8 @@ end
 -- out of a fight). Called every tick: true while at it (making, laying), and
 -- nothing else that tick. Else false and one word:
 --   "done"      that one carries a soulstone, anybody's (third answer: seconds it has left)
+--               `needs`: seconds it must still last; one with less left, by the client's word, counts as none.
+--               (A stone lies fifteen minutes and rests as long: only another warlock's can go over it.)
 --   "ready"     no guid was given, and a stone is held that can be laid now
 --   "cooldown"  one was laid less than fifteen minutes ago (third answer: seconds left)
 --   "unknown"   no stone held and none can be made    "no shard"  "no mana"  "no room" (in the bags)
@@ -2803,7 +3142,7 @@ end
 local STONES = { [5232] = 20707, [16892] = 20762, [16893] = 20763, [16895] = 20764, [16896] = 20765, [22116] = 27239, [36895] = 47883 }
 local STONE_REST = 900      -- seconds, all stones together: item_template, spellcategorycooldown_1 of the same seven
 local SHARD = 6265
-function M.lay_stone(o, guid)
+function M.lay_stone(o, guid, needs)
   begin(o, nil)
   local lays = {}
   for _, spell in pairs(STONES) do lays[spell] = true end
@@ -2816,7 +3155,7 @@ function M.lay_stone(o, guid)
     end
   end
   if guid then
-    for _, a in ipairs(auras_of(guid)) do if lays[a.spell] then return false, "done", a.remaining end end
+    for _, a in ipairs(auras_of(guid)) do if lays[a.spell] and not (needs and a.remaining and a.remaining < needs) then return false, "done", a.remaining end end
   end
   local s = book["Create Soulstone"]
   if o.casting_spell and (lays[o.casting_spell] or s and o.casting_spell == s.id) then return true end
@@ -2873,6 +3212,11 @@ function M.support(o)
   if not cls or not cls.support or is_mounted() then return false end
   -- Our own heal is on its way: a step would cancel it, so hold still.
   if c.waiting or (wb.channeling and wb.channeling()) then return holding() end
+  -- Badly hurt: a healing potion, as in M.fight. (Oulmir, the Black Stalker,
+  -- 2026-12-26 17:36:44 to 17:36:54: at 27% health and 4% mana, too little for
+  -- any heal, and dead with twenty healing potions in the bags: a healer at
+  -- the heals never came to M.fight.)
+  if drink() then return true end
   -- A burn on: a healer's part of it (Power Infusion, a mana potion) between heals.
   c.burn = burn_state() ~= nil
   if burn_press(nil) then return true end

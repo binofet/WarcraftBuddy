@@ -17,6 +17,14 @@
   {
    "dungeon": "Stratholme",
    "note": "the main gate; the service gate counts by itself"
+  },
+  {
+   "dungeon": "The Stockade",
+   "note": "by newcomers, unaided, on their first try, 26 December: Hexdan's five 18:41 to 19:29, Mandan's 18:44 to 19:30, Londan's 18:43 to 19:32"
+  },
+  {
+   "dungeon": "Razorfen Kraul",
+   "film": true
   }
  ],
  "seen": [

@@ -244,6 +244,53 @@ function M.offers(obs, kind)
   return false
 end
 
+-- What a customer looked for and nobody had, for our artisans to read: n more of a kind, the best rank it can drink
+-- first. In 53 of 191 dungeon runs a healer wanted a mana potion and had none (26 Dec), and the alchemists who could
+-- have brewed it knew nothing of that. nil: no longer.
+local WISHES = "wishes"
+function M.wish(obs, kind, n, deep)       -- deep: how many ranks down it would order
+  local s = store()
+  if not wb.post then return end
+  if not kind then
+    if s.wish ~= false then wb.post(WISHES, nil) s.wish = false end
+    return
+  end
+  local ranks = {}
+  for i, r in ipairs(M.ranks(obs, kind, deep or 4)) do ranks[i] = r.entry end
+  local was = type(s.wish) == "table" and s.wish or {}
+  s.wish = { side = side(obs), at = math.floor(obs.time / 300) * 300, kind = kind, n = n, ranks = ranks }
+  wb.post(WISHES, s.wish)
+  if was.kind ~= kind or was.n ~= n then wb.log(string.format("supply: nobody has a %s potion for us, %d wished for", kind == "mana" and "mana" or "healing", n)) end
+end
+-- The same for what is lacking of `want` when what we hold and what is on its way are counted; nothing lacking: no longer.
+function M.wish_rest(obs, kind, want)
+  local deep = (obs.level or 0) >= 55 and 4 or 3
+  local ranks, s = M.ranks(obs, kind, deep), store()
+  if #ranks == 0 then return end
+  local lack = want - M.counted(obs, kind, ranks[#ranks].level) - M.coming(kind, ranks[#ranks].level)
+  if lack > 0 then M.wish(obs, kind, lack, deep) elseif type(s.wish) ~= "table" or s.wish.kind == kind then M.wish(obs, nil) end
+end
+-- For the artisan: { [entry] = how many }, each wish on our side for every one of its ranks that we can make (can[entry]):
+-- the best may want a plant we do not get at (Mana Potion the kelp under water), and the next one helps too.
+function M.wished(obs, can)
+  local s = store()
+  local d = type(s.wishes) == "table" and s.wishes or nil
+  if not d or obs.time - d.at > LOOK or obs.time < d.at then
+    d = { at = obs.time, list = {} }
+    for _, name in ipairs(wb.posters and wb.posters(WISHES) or {}) do
+      local w = wb.posted(WISHES, name)
+      if type(w) == "table" and w.side == side(obs) and type(w.n) == "number" and type(w.ranks) == "table" and type(w.at) == "number" and
+         math.abs(obs.time - w.at) < OPEN then d.list[#d.list + 1] = { n = w.n, ranks = w.ranks } end
+    end
+    s.wishes = d
+  end
+  local out = {}
+  for _, w in ipairs(d.list) do
+    for _, entry in ipairs(w.ranks) do if can[entry] then out[entry] = (out[entry] or 0) + w.n end end
+  end
+  return out
+end
+
 -- The least any of our artisans asks for one now, or nil.
 function M.going(obs, entry)
   local least
@@ -312,6 +359,24 @@ local function awaited(s, kind, entry)
   end
   return false
 end
+
+-- Ordered of a kind and not come yet, from `level` up. One posted over an hour ago lies where we do not get to it:
+-- it counts for more of the same potion only (`entry`).
+local function coming(s, kind, level, entry)
+  local n = 0
+  for _, o in ipairs(s.orders) do
+    local g = M.GOODS[o.entry]
+    if o.kind == kind and g and g[2] >= level and (o.stage ~= "sent" or now(s) - o.at < HOUR or o.entry == entry) then n = n + (o.count or 0) end
+  end
+  return n
+end
+-- Whether an order is not posted yet, or a lot bought is on its way: one at a time.
+local function asking(s, kind)
+  for _, o in ipairs(s.orders) do if o.kind == kind and o.stage ~= "sent" then return true end end
+  for _, b in ipairs(s.bought) do if b.kind == kind and now(s) >= b.at and now(s) - b.at < HOUR then return true end end
+  return false
+end
+function M.coming(kind, level) return coming(store(), kind, level) end
 
 -- For stock_up.lua: the best ranks we can drink, best first, two of them or `n`; what we hold against a rank; whether one is on its way.
 function M.ranks(obs, kind, n)
@@ -411,13 +476,17 @@ function M.want(obs, wants)
     local money = obs.money or 0
     if want > 0 and money < LEAST then return end
     local under = wants.full and want or want / 2           -- full: filled up to the number, not only when half is gone
-    if want > 0 and counted(obs, kind, math.huge) < under and not awaited(s, kind) then
+    -- Who fills up orders the rest as soon as the first is posted: a healer who wanted nine got one potion, the only
+    -- one on the board, and was to wait an hour for it before it could order the next two (Ourmir, 27 Dec).
+    if want > 0 and counted(obs, kind, math.huge) < under and not (wants.full and asking(s, kind) or not wants.full and awaited(s, kind)) then
+      if wants.full then for _, o in ipairs(s.orders) do money = money - (o.count or 0) * (o.price or 0) end end      -- to be paid at the mailbox
       look_round(obs, s)
       local most = math.floor(math.min(money * (wants.share or SHARE), money - (wants.keep or 0)))
       local ranks = wants.fit and M.ranks(obs, kind, tonumber(wants.fit))   -- fit: none below our two best, or as many as it says
       local g = offer(obs, s, kind, most, ranks and #ranks > 0 and ranks[#ranks].level or nil)
-      local have = g and counted(obs, kind, g.level) or 0
-      if g and have < under and not awaited(s, kind, g.entry) then
+      local least = ranks and #ranks > 0 and ranks[#ranks].level or 0
+      local have = g and counted(obs, kind, g.level) + (wants.full and coming(s, kind, least, g.entry) or 0) or 0
+      if g and have < under and (wants.full or not awaited(s, kind, g.entry)) then
         local n = math.min(want - have, g.stock, math.floor(most / g.price))
         n = math.max(n, g.lot)
         s.orders[#s.orders + 1] = { kind = kind, entry = g.entry, count = n, price = g.price, seller = string.lower(g.seller), at = obs.time, stage = "asked", meet = wants.meet and true or nil }
@@ -449,9 +518,15 @@ function M.ours(mail)
     if entry and i.entry ~= entry then return nil end
     entry, n = i.entry, n + (i.count or 1)
   end
+  -- Two orders of one thing with one seller: the parcel is the one of its count.
+  local other
   for _, o in ipairs(store().orders) do
-    if o.entry == entry and o.stage ~= "asked" and o.from and o.from == mail.sender and n >= 1 and n <= o.count and mail.cod <= n * o.price then return o, n end
+    if o.entry == entry and o.stage ~= "asked" and o.from and o.from == mail.sender and n >= 1 and n <= o.count and mail.cod <= n * o.price then
+      if n == o.count then return o, n end
+      other = other or o
+    end
   end
+  if other then return other, n end
 end
 
 -- The auction house writes "item:0:what happened:auction:count" over its mail
@@ -734,7 +809,8 @@ function M.heard(peer, text)
     return true
   end
   for i, o in ipairs(s.orders) do
-    if o.seller == peer and o.entry == entry then
+    -- One posted and one just asked for may stand side by side: the answer is to the one that waits for it.
+    if o.seller == peer and o.entry == entry and (word ~= "yes" or o.stage == "asked") and (word == "yes" or o.stage ~= "sent") then
       if word == "no" and o.stage ~= "sent" then
         s.refused[o.seller .. o.entry] = now(s) + 1800
         table.remove(s.orders, i)

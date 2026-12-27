@@ -30,6 +30,7 @@ target_compile_options(lua51 PRIVATE -w)
 add_library(wbcore STATIC
   src/base/log.cpp
   src/base/loop.cpp
+  src/base/disk.cpp
   src/crypto/crypto.cpp
   src/net/tcp.cpp
   src/net/auth.cpp
@@ -54,6 +55,7 @@ add_library(wbcore STATIC
   src/data/taxi.cpp
   src/brain/brain.cpp
   src/brain/lua_brain.cpp
+  src/brain/policy_files.cpp
   src/brain/senses.cpp
   src/brain/recorder.cpp
   src/spectator/spectator.cpp

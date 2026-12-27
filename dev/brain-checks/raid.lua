@@ -5072,4 +5072,30 @@ do
   memory.opens = 5
   run(111, 112)
 end
+-- A druid who tanks (raid/tank.lua, guard): a bear at the call of the pull, with nothing near yet.
+follower("Sevdan", 11, { "Dire Bear Form", "Growl" })
+do
+  local form
+  for tick = 1, 12 do
+    memory.now = tick / 4
+    order("ready", "none")
+    decide(look(tick, 11, {}))
+  end
+  expect(not done("cast", "Dire Bear Form"), "no pull called: the druid tank is no bear")
+  for tick = 13, 16 do
+    memory.now = tick / 4
+    order("pull", "none")
+    decide(look(tick, 11, {}))
+    form = form or done("cast", "Dire Bear Form") and tick
+  end
+  expect(form == 13, "the pull is called: a bear at once", form)
+end
+-- Its talents taken back while it stands in a town with whole gear: they are spent there.
+follower("Garmir", 11, { "Rejuvenation" })
+do
+  local asked = 0
+  include("talents").spend = function() asked = asked + 1 return true end
+  for tick = 1, 20 do memory.now = tick / 4 decide(look(tick, 11, { map = 1, x = -6857, y = 752, z = 42, items = {} })) end
+  expect(asked > 0, "points free in a town: spent there", asked)
+end
 if bad > 0 then error("failed: " .. bad) end

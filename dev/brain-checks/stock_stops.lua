@@ -52,7 +52,7 @@ expect(#asked == 0, "the leader just come: not yet", #asked)
 run(5, 6011, 6030, "shop", still)
 expect(#asked > 0, "the healer three seconds on: buying", #asked)
 local w = asked[1] and asked[1].wants or {}
-expect(w.mana == 5 and w.keep == 2312 and w.share == 0.25 and w.near == 150 and w.limit == 720 and w.at and w.at.x == 3, "as agreed: five, within 150 yards of the leader")
+expect(w.mana == 9 and w.keep == 2312 and w.share == 0.25 and w.near == 150 and w.limit == 720 and w.at and w.at.x == 3, "as agreed: nine, the most one healer drank in a run, within 150 yards of the leader")
 expect(string.find(told[#told] or "", " 1$") ~= nil, "it says so in its word", told[#told])
 answer = false run(5, 6031, 6070, "shop", still)
 expect(string.find(told[#told] or "", " 0$") ~= nil, "and that it is done", told[#told])

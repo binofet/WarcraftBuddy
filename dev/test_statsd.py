@@ -181,6 +181,12 @@ def main():
     del part['ee']['without']; kill['seen'][0].update(group='raid', leader='Aa')
     assert got([five('Aa', '5', ['A', 'B', 'D', 'E'])], kill) == [('mastered', None, 1900, 900, 1)] and got([five('Aa', '10', ['A', 'B', 'C', 'D', 'E'])]) == []
     assert got([five('Bb', '5', ['A', 'B', 'D', 'E'])], kill) == [('in progress', 'all but C', None, None, 0)]
+    # the newcomers' own fives count too, by their leader's name, whichever way their side is told; a run with a death does not
+    born = lambda g, who, t0, secs, deaths=0: dict(run(g, 'Alpha', t0, secs, ['One', 'Two'], deaths=deaths), leader=who)
+    assert [statsd.side_of(g) for g in ('born-horde', 'born-alliance', 'dg4h', 'dga')] == ['horde', 'alliance', 'horde', 'alliance']
+    new = statsd.mastery([born('born-alliance', 'Aa', 1000, 900), born('born', 'Bb', 1100, 700), born('born-horde', 'Cc', 500, 100, deaths=1)], inst, {})[0]
+    assert (new['status'], new['by'], new['mastered_at'], new['best_by'], new['best_s'], new['clean'], new['runs']) == \
+        ('mastered', "Newcomers, Bb's five", 1800, "Newcomers, Bb's five", 700, 2, 3), new
     # the live feed: only a run that missed nobody is a clear
     said = lambda r, row, hand={}: statsd.finished(r, row, hand)
     assert said(five('Aa', '5', ['A', 'B', 'D', 'E']), part['ee']) == ('ended', 'finished Zeta: 4 of 5 bosses, 0 deaths')
@@ -201,7 +207,14 @@ def main():
         lost.db.execute('insert into ev values(?,?,?,?,?,?,?,?,?)', ('dg', 'dga', 'Aa', ts, ts, kind, 1, name, json.dumps(kv)))
     assert [(r['start'], r.get('end'), [b for _, b in r['bosses']]) for r in lost.runs('dg')] == [(1000, None, ['A']), (4000, 7000, ['A', 'B'])], lost.runs('dg')
     real = statsd.load_instances([statsd.HERE + '../examples/brains/dungeon/instances.lua'])
-    assert real['ulda']['without']['alliance'] == 'Ironaya', real['ulda']
+    ul = real['ulda']   # nobody left out; Baelog's three are the Horde's fight alone
+    assert 'without' not in ul and ul['one_side'] == {'Baelog': 'horde', 'Eric the Swift': 'horde', 'Olaf': 'horde'}, ul
+    assert len(statsd.needed(ul, 'horde')) == 9 and len(statsd.needed(ul, 'alliance')) == 6 and 'Ironaya' in statsd.needed(ul, 'alliance'), ul
+    # "most of needed" is of the side whose run came nearest: six of the Alliance's six, not of the row's nine
+    ours = statsd.needed(ul, 'alliance'); theirs = statsd.needed(ul, 'horde')
+    most = lambda *rr: [(d['most'], d['needed'], d['status']) for d in statsd.mastery(list(rr), {'ulda': ul}, {})]
+    assert most(run('dga', ul['name'], 1000, 900, ours), run('dgh', ul['name'], 3000, 900, theirs[:7])) == [(6, 6, 'mastered')]
+    assert most(run('dgh', ul['name'], 1000, 900, theirs[:7]), run('dga', ul['name'], 3000, 900, ours[:3])) == [(7, 9, 'in progress')]
     assert real['smgy']['bosses'] == ['Interrogator Vishas', 'Bloodmage Thalnos'] and len(real['smgy']['rare']) == 3 and len(real['sfk']['bosses']) == 8 and real['rfc']['name'] == 'Ragefire Chasm', real['smgy']
     # a processor figure below zero or above the machine's threads is no sample: a counter that started again
     statsd.THREADS = 64   # the checks must not depend on the machine they run on (a CI runner has four)
@@ -218,6 +231,15 @@ def main():
     ends = [r['end'] for r in c.dungeon_runs() if r.get('end') and r['bosses']]
     assert ends and lv['last_run'][0] == max(ends) and lv['last_run'][1] in ('clear', 'ended') and 'finished' in lv['last_run'][3], (lv['last_run'], ends)
     assert lv['cpu'] == 25.0 and lv['srv_cpu'] is None, (lv['cpu'], lv['srv_cpu'])
+    assert lv['step'] == statsd.STEP, lv
+    # started where there is nothing to read it says so and stops, before it writes anything
+    empty = tmp + '/empty/'; os.makedirs(empty + 'local/run'); os.makedirs(empty + 'build')
+    assert 'no logs' in statsd.nothing_to_read(empty + 'local/run/', empty)
+    open(empty + 'local/run/dga.log', 'w').close()
+    assert 'no build/wb' in statsd.nothing_to_read(empty + 'local/run/', empty)
+    with open(empty + 'build/wb', 'w') as f: f.write('#!/bin/sh\n')
+    os.chmod(empty + 'build/wb', 0o755)
+    assert statsd.nothing_to_read(empty + 'local/run/', empty) is None
     print('statsd: all checks pass')
 
 

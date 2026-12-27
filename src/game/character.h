@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "base/disk.h"
 #include "base/loop.h"
 #include "bus/bus.h"
 #include "brain/advisor.h"
@@ -110,6 +111,9 @@ class Character : public ActionSink {
   void on_warden(ByteView body);
   void on_chat(ByteView body);
   void on_name_query(ByteView body);
+  void on_pet_name(ByteView body);
+  void on_who(ByteView body);
+  int online(const std::string& name, float max_age_s);
   void on_teleport_ack(ByteView body);
   void on_new_world(ByteView body);
   Vec3 self_position();
@@ -140,6 +144,7 @@ class Character : public ActionSink {
   uint64_t auction_search(uint64_t npc, const AuctionQuery& query, std::string* why = nullptr) override;
   uint64_t auction_sell(uint64_t npc, uint64_t item, uint32_t count, uint32_t bid, uint32_t buyout, uint32_t minutes,
                         std::string* why = nullptr) override;
+  uint64_t bank(Bank what, uint64_t guid, std::string* why = nullptr) override;
 
  private:
   void send_ping();
@@ -238,6 +243,9 @@ class Character : public ActionSink {
   std::string trainer_text();
   std::string talents_text();
   uint32_t free_talent_points() const;
+  uint64_t wipe_guid_ = 0;      // The trainer that offered to unlearn our talents, its price, and when.
+  uint32_t wipe_cost_ = 0;
+  std::chrono::steady_clock::time_point wipe_at_{};
   uint8_t talent_rank(const TalentInfo& t) const;
   // Asks the server for the next rank of a talent. The server says nothing when it
   // refuses; the rank and the free points are where the outcome shows.
@@ -256,6 +264,12 @@ class Character : public ActionSink {
   mutable uint64_t swims_ms_ = 0;    // 300 ms within two yards.
   mutable bool swims_ = false;
   BookView book_view_;
+  std::vector<brain::ObsUnit> beyond_;   // What matters beyond the observation's unit slots; see BookView::beyond.
+  // The server's who list, asked for one name at a time (wb.online).
+  struct Seen { uint64_t asked_ms = 0, answered_ms = 0; bool online = false; };
+  std::unordered_map<std::string, Seen> who_;
+  std::string who_asked_;      // The name in flight, lower case; empty: none.
+  uint64_t who_sent_ms_ = 0;
   uint64_t observe_total_us_ = 0, tick_total_us_ = 0, upkeep_total_us_ = 0, upkeep_runs_ = 0;
   uint64_t giver_asked_ms_ = 0, giver_seen_creates_ = 0;
   uint32_t giver_seen_log_ = 0;
@@ -278,6 +292,7 @@ class Character : public ActionSink {
   std::string unit_label(const Entity& e);
   std::string loots_text();
   std::string inventory_text();
+  std::string bank_text();
   bool on_party_packet(uint16_t opcode, ByteView body);
   std::string group_text();
   // Auto-attack, as the server last confirmed it.
@@ -341,10 +356,11 @@ class Character : public ActionSink {
   // answer worked out off the loop comes back with nobody reading it (a vendor on a hill, 25 Dec 2026).
   struct { uint64_t guid = 0, ms = 0; Vec3 from, goal; std::string reply; } no_closer_;
   Spectator spectator_;
+  void end_packet_log();
   void name_items_for_viewers(uint16_t opcode, ByteView body);
   uint32_t viewers_named_ = 0;                 // Spectator::packet_joins() when items_named_ was begun.
   std::unordered_set<uint32_t> items_named_;   // Asked for since: the viewers have these names.
-  int packet_log_ = -1;   // `spectate packets <file>`: every server packet, raw.
+  Disk::FilePtr packet_log_;   // `spectate packets <file>`: every server packet, raw.
   ActivityTee activity_{&spectator_};
   // The training recorder, only while one is running; it listens between the activity counters and the
   // spectator. What the last one said of itself is kept after it ends.
@@ -414,6 +430,11 @@ class Character : public ActionSink {
   struct NameFacts { uint8_t race = 0, gender = 0, cls = 0; };
   std::unordered_map<uint64_t, NameFacts> name_facts_;
   std::unordered_map<uint64_t, std::vector<std::function<void(const std::string&)>>> name_waiters_;
+  // The own name of each pet seen, by guid, and the date of its name it was asked for at.
+  std::unordered_map<uint64_t, std::string> pet_names_;
+  // What a creature last made of us and when (SMSG_AI_REACTION); those older than a minute go when the next comes.
+  std::unordered_map<uint64_t, std::pair<uint32_t, std::chrono::steady_clock::time_point>> reactions_;
+  std::unordered_map<uint64_t, uint32_t> pet_asked_;
 
   Bus bus_;
   uint64_t bus_messages_ = 0;

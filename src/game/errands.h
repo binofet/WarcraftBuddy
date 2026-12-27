@@ -24,7 +24,8 @@ struct Errand {
                              spirit_queue, bind,
                              mail_list, mail_send, mail_take, mail_delete, mail_return,
                              auction_hello, auction_list, auction_mine, auction_bids,
-                             auction_sell, auction_bid, auction_cancel, gossip_select, taxi_ask, taxi_go, unequip, self_raise, count_ };
+                             auction_sell, auction_bid, auction_cancel, gossip_select, taxi_ask, taxi_go, unequip, self_raise,
+                             bank, deposit, withdraw, count_ };
   enum class Stage : uint8_t { not_sent, sent, done, failed, unknown };
   uint64_t id = 0;
   Kind kind = Kind::none;
@@ -34,6 +35,7 @@ struct Errand {
   uint32_t count = 0;    // How many; for a turn-in, which reward was asked for.
   uint32_t code = 0;     // The server's error code when failed.
   uint32_t held_before = 0;    // Selling: the stack's size when asked; 0 if the item was not seen.
+                               // Bank: how many of that kind lay on the other side when asked.
   uint32_t xp = 0, money = 0;  // What a turn-in paid.
   uint64_t started_ms = 0, resolved_ms = 0;
   std::string note;
@@ -170,6 +172,17 @@ class Errands {
   uint64_t spirit_queue(uint64_t npc, uint64_t now_ms);
   // Makes the innkeeper's inn our home (where the hearthstone goes). Done on SMSG_PLAYERBOUND.
   uint64_t bind(uint64_t npc, uint64_t now_ms);
+  // The bank. `bank` opens it: done when the banker shows it. The server says nothing at all to a character
+  // out of his reach, neither here nor below, which leaves the errand unknown.
+  // `deposit` puts one stack we hold into the bank, `withdraw` takes one stack of it out; the server finds the
+  // place and joins stacks. Not sent, with a note, before a bank was opened or when the stack is not on that
+  // side. Done when it is seen to have changed sides; failed with the server's code otherwise (51 the bank is
+  // full, 50 our bags are, 17 we may not have more of it, 31 or 5 a bag that is not empty).
+  // `arg` is the item's entry, `count` how many.
+  uint64_t bank(uint64_t npc, uint64_t now_ms);
+  uint64_t deposit(uint64_t item, uint64_t now_ms);
+  uint64_t withdraw(uint64_t item, uint64_t now_ms);
+  uint64_t banker() const { return banker_; }   // Who last showed us our bank on this connection; 0 nobody.
   // Flight paths. Asking a flight master shows which nodes we know (and learns his, if new: the
   // errand's note says so). Done: arg is the node we stand at, count how many we know.
   uint64_t taxi_ask(uint64_t npc, uint64_t now_ms);
@@ -240,7 +253,15 @@ class Errands {
   int32_t world_state(uint32_t id, bool* known = nullptr) const;
   uint64_t spirit_raise_at_ms() const { return spirit_raise_at_ms_; }
   bool ghost() const;
+  // Health 0, or released without the mark of a ghost. A release sets health to 1 and lays aura 8326, which sets the
+  // mark. Once the aura did not come (26 Dec 2026): 1 health, no mark, dead for three and a half hours and through two
+  // logins. The server still tells such a character where its body lies, and tells the living of none.
+  bool dead() const;
   void ask_corpse();
+  // A ghost without its body's place, or one at 1 health that may be dead.
+  bool wants_corpse() const;
+  // We live: what we know of a body is from an earlier death.
+  bool corpse_outlived() const;
   // Forgets the body's place: we live, so whatever we were told belongs to an earlier death.
   void forget_corpse() { corpse_ = {}; }
   // Asks which creatures in view have quest business with this character.
@@ -280,6 +301,7 @@ class Errands {
   std::deque<Errand> errands_;
   Vendor vendor_;
   TaxiBoard taxi_;
+  uint64_t banker_ = 0;
   Dialog dialog_;
   Trainer trainer_;
   Corpse corpse_;

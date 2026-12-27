@@ -8,7 +8,10 @@ extern "C" {
 #include "lua.h"
 #include "lualib.h"
 }
+#include <atomic>
 #include <thread>
+#include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -23,6 +26,7 @@ extern "C" {
 #include <zlib.h>
 
 #include "crypto/crypto.h"
+#include "base/disk.h"
 #include "base/log.h"
 #include "brain/advisor.h"
 #include "brain/brain.h"
@@ -242,6 +246,15 @@ static void test_world() {
   CHECK(world.apply_monster_move(stop, 3000));
   CHECK(world.find(wolf)->position_at(9000).x == 15);
 
+  // Running by itself when the server sets it on a path (a flight begun while walking): only the path moves it,
+  // and it stands when that is over.
+  Writer runs;
+  packed(runs, wolf);
+  runs.u32(moveflag::kForward).u16(0).u32(3005).f32(15).f32(21).f32(30).f32(1.5f).u32(0);
+  CHECK(world.apply_player_move(runs, 3005) && world.find(wolf)->move_flags == moveflag::kForward);
+  CHECK(world.apply_monster_move(m, 3006));
+  CHECK(world.find(wolf)->move_flags == 0 && world.find(wolf)->spline.active(3020));
+
   // It walks on, and jumps to another place in the middle of it (Archmage Arugal): it stands there, whatever
   // flags of the walk the message still carries.
   CHECK(world.apply_monster_move(m, 3010) && world.find(wolf)->spline.active(3020));
@@ -329,8 +342,9 @@ static void test_carry_while_walking() {
   std::string finished;
   Mover* self = nullptr;
   bool walked_again = false;
+  int told = 0;
   Mover mover(loop, Mover::Hooks{[](uint32_t, ByteView) { return true; }, [] { return 1u; }, nullptr,
-                                 [&](const Vec3&, float, uint32_t) { me.spline = {}; },
+                                 [&](const Vec3&, float, uint32_t) { me.spline = {}; ++told; },
                                  [&](bool, const std::string& why) {
                                    finished = why;
                                    walked_again = self->follow({{0, 0, 0}, {0, 50, 0}});   // A route that tries again at once.
@@ -346,6 +360,20 @@ static void test_carry_while_walking() {
   CHECK(finished == "moved by the server" && !walked_again);
   Vec3 at = mover.position();
   CHECK(mover.held() && at.x > 900 && at.x < 1100);
+  // The world's copy keeps the path too: it is what a watcher is shown.
+  CHECK(me.spline.path.size() == 3);
+
+  // Landed, our own steps are told to the world as before.
+  self->place(7, {0, 0, 0}, 0);
+  CHECK(mover.follow({{0, 0, 0}, {50, 0, 0}}));
+  me.spline.path = {{0, 0, 0}, {1000, 0, 100}, {2000, 0, 0}};
+  me.spline.start_ms = Loop::clock_ms() - 88001;   // Over by now.
+  mover.carry(me);
+  CHECK(me.spline.path.size() == 3);
+  mover.position();   // Notices the landing.
+  int before = told;
+  mover.report();
+  CHECK(told == before + 1 && me.spline.path.empty());
 }
 
 static void test_mover() {
@@ -1054,6 +1082,7 @@ static void test_lua_brain() {
     CHECK(other->input("clock", kept_sink, &error) && kept_sink.got.size() == 6);
     unsetenv("WB_KEPT_DIR");
     {   // One line for each good call (the check runs twice), none for the refused ones.
+      Disk::get().settle();
       std::ifstream lives(dir + "/lives.jsonl");
       std::string all((std::istreambuf_iterator<char>(lives)), {});
       CHECK(std::count(all.begin(), all.end(), '\n') == 2 && all.find("wedding") == std::string::npos);
@@ -1112,6 +1141,221 @@ static void test_lua_brain() {
   unlink((dir + "/helper.lua").c_str());
   unlink(script.c_str());
   rmdir(dir.c_str());
+}
+
+static std::string text_of(const std::string& path) {
+  std::ifstream in(path);
+  return {std::istreambuf_iterator<char>(in), {}};
+}
+
+// A file slower than any disk: a pipe that nobody reads until `go`, holding far less than is written to it.
+struct SlowFile {
+  static constexpr size_t kBytes = 1 << 20;
+  std::atomic<bool> go{false};
+  std::atomic<size_t> came{0};
+  bool forced = false;                // Nobody said go for ten seconds: read anyway, so that a loop that stands still fails and does not hang.
+  int ends[2] = {-1, -1};
+  Disk::FilePtr file;
+  std::thread reader;
+  SlowFile() {
+    CHECK(pipe2(ends, O_CLOEXEC) == 0);
+    file = std::make_shared<Disk::File>(ends[1], "a slow file");
+    reader = std::thread([this] {
+      for (int i = 0; i < 1000 && !go; ++i) usleep(10000);
+      forced = !go;
+      std::vector<char> buffer(65536);
+      while (came < kBytes) {
+        ssize_t n = read(ends[0], buffer.data(), buffer.size());
+        if (n <= 0) break;
+        came += static_cast<size_t>(n);
+      }
+    });
+  }
+  ~SlowFile() { go = true, reader.join(), ::close(ends[0]); }
+};
+
+// The disk's thread: while a write of it stands still for a second, the loop answers as ever, and what
+// the policies wrote reads back; afterwards every file holds what it was given, in order.
+static void test_disk() {
+  std::string dir = strf("/tmp/wb-selftest-disk-%d", getpid()), error;
+  mkdir(dir.c_str(), 0700);
+  Disk& disk = Disk::get();
+  disk.settle();
+  {
+    SlowFile slow;
+    Loop loop;
+    Bus character(loop), asker(loop);
+    int asked = 0, answered = 0, asked_then = -1, answered_then = -1;
+    CHECK(character.open(dir, "body", [&](const bus::Message& m, const sockaddr_un& from, socklen_t length) {
+      character.reply(from, length, m.kind, 0, m.seq, 1, view("yes"));
+    }, &error));
+    CHECK(asker.open(dir, "asker", [&](const bus::Message&, const sockaddr_un&, socklen_t) { ++answered; }, &error));
+    disk.write(slow.file, Bytes(SlowFile::kBytes, 7));
+
+    // Behind it: a recording, a kept file written twice, one taken down, a line more in a shared log.
+    std::string lines, shown;
+    Disk::FilePtr recording = Disk::create(dir + "/recording", &error);
+    CHECK(recording && !Disk::create(dir + "/recording", &error) && !error.empty());   // Never one that exists.
+    for (int i = 0; i < 1000; ++i) {
+      std::string line = strf("line %d\n", i);
+      lines += line;
+      disk.write(recording, view(line));
+    }
+    disk.close(recording);
+    disk.replace(dir + "/deep/kept/a.lua", "return 1");
+    disk.replace(dir + "/deep/kept/a.lua", "return 2");
+    disk.replace(dir + "/deep/kept/b.lua", "return 3");
+    disk.remove(dir + "/deep/kept/b.lua");
+    disk.append(dir + "/shared", "one\n");
+    disk.append(dir + "/shared", "two\n");
+
+    Loop::TimerId each = loop.after(10, [&] {
+      ++asked;
+      CHECK(asker.send_to_path(bus::socket_path(dir, "body"), bus::kPolicy, 0, static_cast<uint32_t>(asked), 1, view("?")));
+    }, 10);
+    loop.after(1000, [&] {
+      asked_then = asked, answered_then = answered;
+      CHECK(disk.waiting() > SlowFile::kBytes && recording->waiting == lines.size() && !recording->closed);
+      CHECK(text_of(dir + "/recording").empty() && access((dir + "/deep").c_str(), F_OK) != 0);   // Nothing got past it.
+      CHECK(disk.read(dir + "/deep/kept/a.lua", &shown, 100) && shown == "return 2");
+      CHECK(!disk.read(dir + "/deep/kept/b.lua", &shown, 100));
+      CHECK(disk.list(dir + "/deep/kept") == std::vector<std::string>{"a.lua"});
+      slow.go = true;
+      loop.cancel(each);
+      loop.after(50, [&] { loop.stop(); });
+    });
+    loop.run();
+    disk.settle();
+    CHECK(!slow.forced && asked_then > 0 && asked_then - answered_then <= 1 && answered == asked);
+    printf("disk: %d of %d questions answered while a write stood still for a second\n", answered_then, asked_then);
+    CHECK(disk.waiting() == 0 && recording->waiting == 0 && recording->closed && !recording->error);
+    CHECK(slow.came == SlowFile::kBytes || (usleep(200000), slow.came == SlowFile::kBytes));   // The last of it is still in the pipe.
+    CHECK(text_of(dir + "/recording") == lines && text_of(dir + "/shared") == "one\ntwo\n");
+    CHECK(text_of(dir + "/deep/kept/a.lua") == "return 2" && access((dir + "/deep/kept/b.lua").c_str(), F_OK) != 0);
+    std::vector<std::string> left = disk.list(dir + "/deep/kept");   // "." and ".." too, and no temporary file.
+    CHECK(left.size() == 3 && std::count(left.begin(), left.end(), "a.lua") == 1);
+    CHECK(disk.status().find("disk_waiting_bytes=0\n") == 0);
+    asker.close();
+    character.close();
+  }
+  {   // A disk that is full: the recording says so and ends after a whole batch.
+    Loop loop;
+    World world;
+    Bus bus(loop);
+    Spectator spectator(loop, bus, world);
+    rlimit before{};
+    getrlimit(RLIMIT_FSIZE, &before);
+    rlimit tight = before;
+    CHECK(spectator.record(dir + "/full", &error));
+    disk.settle();
+    auto whole = std::filesystem::file_size(dir + "/full");
+    tight.rlim_cur = static_cast<rlim_t>(whole) + 20;   // Part of the next batch fits.
+    setrlimit(RLIMIT_FSIZE, &tight);
+    spectator.on_clear(1000);
+    spectator.flush();
+    disk.settle();
+    setrlimit(RLIMIT_FSIZE, &before);
+    CHECK(spectator.active());           // It learns of it at its next batch.
+    spectator.on_clear(1100);
+    spectator.flush();
+    CHECK(!spectator.active() && spectator.status().find("recording_failed=" + dir + "/full: ") != std::string::npos);
+    disk.settle();
+    CHECK(std::filesystem::file_size(dir + "/full") == whole);
+    CHECK(spectator.record(dir + "/again", &error) && spectator.status().find("recording_failed") == std::string::npos);
+    spectator.stop_recording();
+    disk.settle();
+  }
+  {   // The end of a program: what waits is written first, and what comes later at once.
+    SlowFile slow;
+    Disk own;
+    own.write(slow.file, Bytes(SlowFile::kBytes, 7));
+    own.replace(dir + "/last", "words");
+    std::thread later([&] { usleep(100000), slow.go = true; });
+    own.finish();
+    CHECK(text_of(dir + "/last") == "words" && own.waiting() == 0);
+    own.replace(dir + "/last", "after");
+    CHECK(text_of(dir + "/last") == "after");
+    later.join();
+  }
+  std::filesystem::remove_all(dir);
+}
+
+// A character runs one revision of its policy: what changes on disk after the load is not seen until the reload,
+// in a file already included, in one not needed yet, and in one that was not there.
+static void test_policy_revision() {
+  using namespace brain;
+  namespace fs = std::filesystem;
+  const std::string base = strf("/tmp/wb-selftest-revision-%d", getpid()), dir = base + "/brains";
+  fs::create_directories(dir + "/world/_agent");
+  fs::create_directories(dir + "/classes");
+  fs::create_directories(dir + "/notes/deep");
+  auto write_all = [&](const char* n) {
+    std::string text = strf("return '%s'", n);
+    for (const char* name : {"/world/early", "/world/late", "/shared", "/classes/late"}) write_file(dir + name + ".lua", text.c_str());
+  };
+  write_all("one");
+  write_file(dir + "/notes/deep/far.lua", "return 'far'");
+  write_file(dir + "/world/policy.lua", R"(
+    include("early")
+    function decide() end
+    function on_input(name)
+      pcall(include, name)
+    end
+  )");
+  struct Sink : ActionSink {
+    uint64_t act(const Action&, std::string*) override { return 1; }
+  } sink;
+  Loop loop;
+  Bus bus(loop);
+  std::string error;
+  auto brain_in = [&](const std::string& path) { return make_brain("lua:" + dir + path, BrainContext{&bus, dir, "Tester", 7}, &error); };
+  std::unique_ptr<Brain> lua = brain_in("/world/policy.lua"), other = brain_in("/world/policy.lua");
+  CHECK(lua && other);
+  if (!lua || !other) return;
+  auto field = [](Brain& b, const std::string& key) {
+    std::string t = "\n" + b.status();
+    size_t at = t.find("\n" + key + "=");
+    if (at == std::string::npos) return std::string();
+    at += key.size() + 2;
+    return t.substr(at, t.find('\n', at) - at);
+  };
+  auto asks = [&](Brain& b, const char* name) {   // The hash of the text it was given; "" when there is none.
+    CHECK(b.input(name, sink, &error));
+    std::string t = " " + field(b, "included") + " ", key = std::string(" ") + name + ":";
+    size_t at = t.find(key);
+    return at == std::string::npos ? std::string() : t.substr(at + key.size(), 12);
+  };
+  const std::string first = field(*lua, "files_sha1");
+  CHECK(first.size() == 12 && first == field(*other, "files_sha1") && field(*lua, "files") == "5");
+  CHECK(field(*lua, "files_changed_on_disk") == "0" && field(*lua, "lua_errors") == "0");
+  const std::string one = asks(*lua, "early");
+  CHECK(one.size() == 12);
+
+  write_all("two!");   // Another length too: a coarse clock cannot hide the change.
+  write_file(dir + "/world/new.lua", "return 'new'");
+  CHECK(field(*lua, "files_changed_on_disk") == "5" && field(*lua, "files_sha1") == first);
+  CHECK(asks(*lua, "late") == one && asks(*lua, "shared") == one && asks(*lua, "classes/late") == one);
+  CHECK(asks(*lua, "early") == one && asks(*lua, "new").empty() && asks(*lua, "far").empty());
+
+  CHECK(lua->reload(&error));
+  const std::string second = field(*lua, "files_sha1"), two = asks(*lua, "early");
+  CHECK(second != first && second.size() == 12 && field(*lua, "files_changed_on_disk") == "0" && field(*lua, "files") == "6");
+  CHECK(two != one && asks(*lua, "late") == two && asks(*lua, "shared") == two && asks(*lua, "classes/late") == two);
+  CHECK(!asks(*lua, "new").empty());
+  CHECK(asks(*other, "late") == one && field(*other, "files_sha1") == first);   // Not reloaded: still the first.
+
+  // A reload that does not compile changes nothing, the texts included.
+  write_all("three");
+  write_file(dir + "/world/policy.lua", "this is not lua");
+  CHECK(!other->reload(&error) && field(*other, "files_sha1") == first && asks(*other, "shared") == one);
+
+  // A character's own copy in _agent/ finds files beside it, one up and two up. The others do not read it.
+  write_file(dir + "/world/_agent/mine.lua", "a, b = include('late'), include('shared') function decide() end");
+  std::unique_ptr<Brain> own = brain_in("/world/_agent/mine.lua");
+  CHECK(own && field(*own, "lua_errors") == "0" && field(*own, "included").find("shared:") != std::string::npos);
+  CHECK(field(*lua, "files_changed_on_disk") == "5");
+  std::error_code ec;
+  fs::remove_all(base, ec);
 }
 
 static void test_party() {
@@ -1210,6 +1454,25 @@ static void test_party() {
   set_fields(wolf, 0, 0);
   build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
   CHECK(!shown(last) && shown(wolf));
+  {
+    // Beyond the slots: peaceful bystanders stay out; creatures in a fight with one of us are all there, nearest
+    // first, each once, whoever keeps the list (Lua's obs.units goes on with it).
+    std::vector<ObsUnit> beyond;
+    build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o, nullptr, nullptr, nullptr, &beyond);
+    CHECK(beyond.empty() && o.unit_count == kUnitSlots);
+    for (uint32_t i = 0; i < 26; ++i) set_fields(wolf + i, healer, field::kUnitFlagInCombat);
+    build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o, nullptr, nullptr, nullptr, &beyond);
+    size_t in_slots = 0;
+    for (uint32_t i = 0; i < 26; ++i) in_slots += shown(wolf + i);
+    CHECK(o.unit_count == kUnitSlots && !beyond.empty() && in_slots + beyond.size() == 26);
+    for (size_t i = 0; i < beyond.size(); ++i) {
+      CHECK(!shown(beyond[i].guid) && beyond[i].guid >= wolf && beyond[i].guid < wolf + 26 && beyond[i].target == healer);
+      CHECK(i == 0 || beyond[i - 1].distance <= beyond[i].distance);
+    }
+    for (uint32_t i = 0; i < 26; ++i) set_fields(wolf + i, 0, 0);
+    build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o, nullptr, nullptr, nullptr, &beyond);
+    CHECK(beyond.empty());
+  }
   // The dead give their places up to the living.
   auto set_health = [&](uint64_t guid, uint32_t health) {
     static_assert(field::UNIT_HEALTH < 32);
@@ -1877,6 +2140,51 @@ static void test_items_and_quests() {
   CHECK(change_object(world, me, {{field::UNIT_HEALTH, 30}, {field::PLAYER_FLAGS, 0}}));
   errands.poll(30100);
   CHECK(last().stage == Stage::done && !errands.corpse().known);
+
+  {
+    // Released, but the ghost's aura never came: 1 health and no mark. The server knows of a body, so we are dead,
+    // and a second release brings the aura.
+    Errands lost(world, &self, [](uint32_t, ByteView) { return true; });
+    Writer no_body;
+    no_body.u8(0);
+    CHECK(!lost.dead() && !lost.wants_corpse());
+    CHECK(change_object(world, me, {{field::UNIT_HEALTH, 0}}));
+    CHECK(lost.dead());
+    lost.release(30200);
+    CHECK(change_object(world, me, {{field::UNIT_HEALTH, 1}}));
+    lost.poll(30300);
+    CHECK(lost.errands().back().pending() && !lost.ghost() && !lost.dead() && lost.wants_corpse());
+    CHECK(lost.handle(op::MSG_CORPSE_QUERY, where, 30400));
+    CHECK(lost.dead() && !lost.wants_corpse() && !lost.corpse_outlived());
+    {
+      static Observation lost_view;
+      Loop lost_loop;
+      Mover lost_mover(lost_loop, Mover::Hooks{[](uint32_t, ByteView) { return true; }, [] { return 1u; }, nullptr, nullptr, nullptr});
+      lost_mover.place(me, {0, 0, 0}, 0);
+      Caster lost_caster(world, [](uint32_t, ByteView) { return true; });
+      Party nobody;
+      build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, lost_caster, lost_mover, nobody, {}, 1, 30400,
+                        &lost_view, nullptr, nullptr, &lost);
+      CHECK(lost_view.dead && !lost_view.ghost && lost_view.health == 1);
+    }
+    // A login begins with nothing known, and finds it out the same way.
+    {
+      Errands fresh(world, &self, [](uint32_t, ByteView) { return true; });
+      CHECK(!fresh.dead() && fresh.wants_corpse());
+      CHECK(fresh.handle(op::MSG_CORPSE_QUERY, where, 30460) && fresh.dead());
+    }
+    lost.release(30500);
+    CHECK(change_object(world, me, {{field::PLAYER_FLAGS, 0x10}}));
+    lost.poll(30600);
+    CHECK(lost.errands().back().stage == Stage::done && lost.ghost() && !lost.dead());
+    CHECK(change_object(world, me, {{field::UNIT_HEALTH, 30}, {field::PLAYER_FLAGS, 0}}));
+    CHECK(!lost.dead() && lost.corpse_outlived());
+    lost.forget_corpse();
+    // Alive with 1 health: no body, not dead.
+    CHECK(change_object(world, me, {{field::UNIT_HEALTH, 1}}));
+    CHECK(lost.wants_corpse() && lost.handle(op::MSG_CORPSE_QUERY, no_body, 30700) && !lost.dead());
+    CHECK(change_object(world, me, {{field::UNIT_HEALTH, 30}}));
+  }
   errands.spirit_healer(npc, 31000);
   CHECK(sent.back().opcode == op::CMSG_SPIRIT_HEALER_ACTIVATE);
   errands.poll(31050);
@@ -2021,6 +2329,158 @@ static void test_items_and_quests() {
   rmdir(dir.c_str());
 }
 
+// The bank: a list of its own that no rule for carried things sees, and stacks that change sides.
+static void test_bank() {
+  using namespace brain;
+  using Stage = Errand::Stage;
+  const uint64_t me = 7, npc = 0xF130000000003309ull, ore = 0x4000000000000b01ull, sword = 0x4000000000000b02ull,
+                 ore_there = 0x4000000000000b03ull, box = 0x4000000000000b04ull, gem = 0x4000000000000b05ull,
+                 robe = 0x4000000000000b06ull;
+  auto slot = [](int n) { return static_cast<uint16_t>(field::PLAYER_INV_SLOTS + 2 * n); };
+  auto inside = [](int n) { return static_cast<uint16_t>(field::CONTAINER_SLOTS + 2 * n); };
+  auto place = [](std::map<uint16_t, uint32_t> fields, uint16_t at, uint64_t g) {
+    fields[at] = static_cast<uint32_t>(g), fields[static_cast<uint16_t>(at + 1)] = static_cast<uint32_t>(g >> 32);
+    return fields;
+  };
+  World world;
+  // Carried: ore in the backpack's first place, a sword in its second. In the bank: ore in the first place, a robe
+  // in the last (slot 66), a bag of four in the first bag place (67) with a gem in its third.
+  std::map<uint16_t, uint32_t> body = {{field::UNIT_HEALTH, 60}, {field::UNIT_LEVEL, 3}};
+  body = place(place(body, slot(23), ore), slot(24), sword);
+  Holdings without = (put_object(world, me, 4, body), holdings(world, me));
+  body = place(place(place(body, slot(39), ore_there), slot(66), robe), slot(67), box);
+  body = place(body, slot(74), 0x4000000000000bffull);   // Sold, and still to be bought back: nobody's.
+  CHECK(put_object(world, me, 4, body));
+  CHECK(put_object(world, ore, 1, {{3, 2770}, {field::ITEM_STACK_COUNT, 5}}));
+  CHECK(put_object(world, sword, 1, {{3, 49778}}));
+  CHECK(put_object(world, ore_there, 1, {{3, 2770}, {field::ITEM_STACK_COUNT, 10}}));
+  CHECK(put_object(world, robe, 1, {{3, 6096}}));
+  CHECK(put_object(world, box, 2, place({{3, 4496}, {field::CONTAINER_NUM_SLOTS, 4}}, inside(2), gem)));
+  CHECK(put_object(world, gem, 1, {{3, 774}, {field::ITEM_STACK_COUNT, 2}}));
+
+  Holdings held = holdings(world, me);
+  CHECK(held.items.size() == 2 && held.free_slots == 14 && held.free_slots == without.free_slots && held.free_slot == 25 &&
+        held.count_of(2770) == 5 && !held.find(ore_there) && !held.find(robe) && !held.find(box) && !held.find(gem));
+  Banked stored = banked(world, me);
+  CHECK(stored.items.size() == 4 && stored.free_slots == 26 + 3 && stored.count_of(2770) == 10 && !stored.find(ore) &&
+        !stored.find(0x4000000000000bffull) && banked(world, 99).items.empty());
+  const HeldItem *a = stored.find(robe), *b = stored.find(gem);
+  CHECK(a && a->bag == 255 && a->slot == 66 && !a->worn() && !a->is_bag() && b && b->bag == 67 && b->slot == 2 && b->count == 2);
+
+  struct Sent { uint32_t opcode; Bytes body; };
+  std::vector<Sent> sent;
+  uint64_t self = me;
+  Errands errands(world, &self, [&](uint32_t opcode, ByteView out) {
+    return sent.push_back({opcode, Bytes(out.begin(), out.end())}), true;
+  });
+  auto last = [&]() -> const Errand& { return errands.errands().back(); };
+
+  // Nothing moves before a bank was opened. Another banker's answer is not ours.
+  errands.deposit(ore, 100);
+  CHECK(sent.empty() && last().stage == Stage::not_sent && last().note == "no bank opened yet");
+  errands.bank(npc, 200);
+  Writer guid, other;
+  guid.u64(npc), other.u64(npc + 1);
+  CHECK(sent.back().opcode == op::CMSG_BANKER_ACTIVATE && sent.back().body == Bytes(guid.data().begin(), guid.data().end()));
+  CHECK(errands.handle(op::SMSG_SHOW_BANK, other, 210) && last().pending());
+  CHECK(errands.handle(op::SMSG_SHOW_BANK, guid, 220) && last().stage == Stage::done && errands.banker() == npc);
+
+  // Each way takes only what lies on its side: the wrong one would turn the server's hand round.
+  size_t before = sent.size();
+  errands.deposit(robe, 300);
+  CHECK(sent.size() == before && last().stage == Stage::not_sent && last().note == "not holding that item");
+  errands.withdraw(ore, 310);
+  CHECK(sent.size() == before && last().stage == Stage::not_sent && last().note == "not in the bank");
+
+  // Into a free place, the thing itself.
+  errands.deposit(sword, 400);
+  CHECK(sent.back().opcode == op::CMSG_AUTOBANK_ITEM && sent.back().body == Bytes({255, 24}) && last().pending() && last().arg == 49778);
+  errands.poll(410);
+  CHECK(last().pending());
+  CHECK(change_object(world, me, place({}, slot(24), 0)));
+  errands.poll(420);
+  CHECK(last().pending());   // Gone from our bags is not yet seen in the bank.
+  CHECK(change_object(world, me, place({}, slot(40), sword)));
+  errands.poll(430);
+  CHECK(last().stage == Stage::done && !holdings(world, me).find(sword) && banked(world, me).find(sword));
+
+  // Onto a stack that lies there: ours is no more, theirs has grown.
+  errands.deposit(ore, 500);
+  CHECK(sent.back().body == Bytes({255, 23}) && last().count == 5);
+  CHECK(change_object(world, ore_there, {{field::ITEM_STACK_COUNT, 15}}));
+  errands.poll(510);
+  CHECK(last().pending());   // Still in our bag.
+  CHECK(change_object(world, me, place({}, slot(23), 0)));
+  errands.poll(520);
+  CHECK(last().stage == Stage::done && holdings(world, me).items.empty());
+
+  // Out of a bag in the bank: refused first, then it comes.
+  errands.withdraw(gem, 600);
+  CHECK(sent.back().opcode == op::CMSG_AUTOSTORE_BANK_ITEM && sent.back().body == Bytes({67, 2}) && last().pending());
+  Writer full;
+  full.u8(50).u64(gem).u64(0).u8(0);
+  CHECK(errands.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, full, 610) && last().stage == Stage::failed && last().code == 50);
+  CHECK(!errands.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, full, 615));
+  errands.withdraw(gem, 620);
+  CHECK(change_object(world, box, place({}, inside(2), 0)) && change_object(world, me, place({}, slot(23), gem)));
+  errands.poll(630);
+  CHECK(last().stage == Stage::done && holdings(world, me).count_of(774) == 2 && banked(world, me).free_slots == 25 + 4);
+  Writer no_room;
+  no_room.u8(51).u64(gem).u64(0).u8(0);
+  errands.deposit(gem, 700);
+  CHECK(errands.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, no_room, 710) && last().stage == Stage::failed && last().code == 51);
+
+  // Out of his reach the server says nothing; a new connection has to open the bank again.
+  errands.deposit(gem, 800);
+  errands.poll(800 + 6000);
+  CHECK(last().stage == Stage::unknown);
+  errands.reset(7000);
+  CHECK(!errands.banker());
+
+  // A policy sees both lists apart, and its three requests reach the body as asked.
+  std::string dir = strf("/tmp/wb-selftest-bank-%d", getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua", R"(
+    function decide(obs)
+      local there, free = wb.bank_items()
+      assert(#there == 1 and free == 12 and there[1].entry == 6096 and there[1].slot == 66 and there[1].worn == false)
+      assert(#wb.items() == 0 and #obs.items == 0 and obs.free_slots == 3)
+      local ok, id = wb.bank("f130000000003309")
+      assert(ok == true and id == 1)
+      wb.deposit("4000000000000b01")
+      wb.withdraw(there[1].guid)
+    end
+  )");
+  struct Sink : ActionSink {
+    std::vector<std::pair<Bank, uint64_t>> got;
+    uint64_t act(const Action&, std::string*) override { return 0; }
+    uint64_t bank(Bank what, uint64_t g, std::string*) override { return got.push_back({what, g}), got.size(); }
+  } sink;
+  BookView book;
+  book.all_items = [] { return std::vector<ObsItem>(); };
+  book.bank_items = [&](uint32_t* free_slots) {
+    std::vector<ObsItem> all(1);
+    all[0].guid = robe, all[0].entry = 6096, all[0].count = 1, all[0].bag = 255, all[0].slot = 66;
+    *free_slots = 12;
+    return all;
+  };
+  BrainContext context{nullptr, dir, "Tester", me};
+  context.book = &book;
+  std::string error;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  if (lua) {
+    auto o = std::make_unique<Observation>();
+    o->guid = me, o->free_slots = 3;
+    lua->decide(*o, sink);
+    if (lua->status().find("lua_errors=0") == std::string::npos) fprintf(stderr, "%s\n", lua->status().c_str());
+    CHECK(sink.got == (std::vector<std::pair<ActionSink::Bank, uint64_t>>{
+                          {ActionSink::Bank::open, npc}, {ActionSink::Bank::deposit, ore}, {ActionSink::Bank::withdraw, robe}}));
+  }
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
 // The post and the auction house: every request's bytes, every reply decoded,
 // and each errand settled by what the server said.
 static void test_post() {
@@ -2039,7 +2499,7 @@ static void test_post() {
   const uint64_t ore = 0x4000000000000a01ull, bar = 0x4000000000000a02ull, friend_guid = 0x99;
   CHECK(std::string(errand_kind_name(Errand::Kind::mail_list)) == "mail_list" &&
         std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" &&
-        std::string(errand_kind_name(static_cast<Errand::Kind>(kErrandKinds - 1))) == "self_raise" &&
+        std::string(errand_kind_name(static_cast<Errand::Kind>(kErrandKinds - 1))) == "withdraw" &&
         std::string(errand_kind_name(static_cast<Errand::Kind>(200))) == "none");
 
   // --- Mail. Nothing can be taken before a list has arrived.
@@ -2422,6 +2882,8 @@ static void test_spell_data() {
   {  // How far, how long, and what follows: a bomb's mark and its burst, and a tick every three seconds.
     SpellInfo mark, burst, rot;
     CHECK(spells->find(25698, &mark) && mark.duration_ms == 7000 && mark.triggers[0] == 25699 && mark.radius[0] == 0);
+    { SpellInfo bolt, blow; CHECK(spells->find(116, &bolt) && bolt.prevention == 1); CHECK(spells->find(78, &blow) && blow.prevention == 2);
+    SpellInfo veins; CHECK(bolt.gcd_ms == 1500 && spells->find(12472, &veins) && veins.gcd_ms == 0); }
     CHECK(spells->find(25699, &burst) && burst.radius[0] == 20 && burst.points[0] == 4688 && burst.spread[0] > 0);
     CHECK(spells->find(172, &rot) && rot.name == "Corruption" && rot.period_ms[0] == 3000);
   }
@@ -2647,6 +3109,8 @@ static void test_spectator() {
 
   // The recording replays to the same state.
   spectator.stop_recording();
+  Disk::get().settle();
+  CHECK(spectator.status().find("recording_") == std::string::npos);   // Written and closed: nothing left to say.
   FILE* f = fopen((file + "2").c_str(), "rb");
   char magic[8];
   CHECK(f && fread(magic, 1, 8, f) == 8 && memcmp(magic, spectate::kFileMagic, 8) == 0);
@@ -2857,6 +3321,20 @@ static void test_nav() {
     CHECK(distance(path.points.front(), spawn) < 3);
     printf("nav: ground z %.2f, %zu waypoints, %.1f yd%s, %zu tiles mapped\n", spawn.z,
            path.points.size(), path.length, path.partial ? " (partial)" : "", map->tiles_loaded());
+    // Tiles taken out for idleness come back when asked for, and the same way is found again.
+    size_t had = map->tiles_loaded();
+    map->release_all();
+    CHECK(map->tiles_loaded() == 0);
+    Vec3 gone = spawn;
+    CHECK(!map->ground(&gone, 20));
+    NavMap::Path second;
+    CHECK(map->find_path(spawn, goal, &second, &error));
+    CHECK(map->tiles_loaded() == had);
+    CHECK(second.points.size() == path.points.size() && std::fabs(second.length - path.length) < 0.01f);
+    map->release_all();
+    map->load(spawn);
+    Vec3 back = spawn;
+    CHECK(map->ground(&back, 20) && std::fabs(back.z - spawn.z) < 0.01f);
   } else {
     printf("nav: %s\n", error.c_str());
   }
@@ -2990,6 +3468,17 @@ static void test_nav() {
       CHECK(ruins.find_path({-8429.7f, 1512.1f, 31.9f}, {-8982.0f, 1554.0f, 22.5f}, &over, &error) && !over.partial);
       // Under the ramp's edge, on a strip that joins nothing: up onto the ramp and on.
       CHECK(ruins.find_path({-8725.3f, 1564.5f, 23.3f}, {-8765.2f, 1601.1f, 21.5f}, &over, &error) && !over.partial);
+    }
+  }
+  {  // Six polygons in Blackwing Lair, 2.4 yards above the edge of a ramp, join nothing (27 Dec 2026): no route from the ramp may begin up there.
+    NavMap lair(dir, 469);
+    if (lair.ok()) {
+      NavMap::Path way;
+      CHECK(!lair.find_path({-7525.7f, -1007.4f, 423.7f}, {-7528.5f, -1000.5f, 427.1f}, &way, &error) ||
+            (way.partial && !way.points.empty() && way.points.front().z < 426.0f));
+      // Beside the ramp's own ground, under the ledge: the way on begins on the ramp.
+      CHECK(lair.find_path({-7526.0f, -1003.0f, 424.8f}, {-7541.0f, -952.0f, 428.0f}, &way, &error) && !way.partial &&
+            way.points.front().z < 426.0f);
     }
   }
   Vec3 nowhere{-8949.95f, -132.49f, 400.0f};
@@ -3506,6 +3995,7 @@ static void test_recorder(const char* keep = nullptr) {
 
   // Read it back by the format's own description.
   auto slurp = [&] {
+    Disk::get().settle();
     Bytes data(static_cast<size_t>(std::filesystem::file_size(path)));
     FILE* f = fopen(path.c_str(), "rb");
     CHECK(f && fread(data.data(), 1, data.size(), f) == data.size());
@@ -3811,11 +4301,14 @@ int main() {
   test_auras_and_combat();
   test_brain();
   test_lua_brain();
+  test_disk();
+  test_policy_revision();
   test_party();
   test_names_and_loot();
   test_items_and_quests();
   test_battlefield();
   test_post();
+  test_bank();
   test_spell_data();
   test_taxi();
   test_transports();

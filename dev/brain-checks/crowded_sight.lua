@@ -15,7 +15,7 @@ local function has(t) local n = 0 for _, s in ipairs(said) do if string.find(s, 
 local ME, HUNTER, PET, WORG = "000000000000015B", "000000000000015C", "f14000039a000002", "f130000f1600003c"
 -- As the client gives it (lua_brain.cpp, l_foes): no name, no flags, no auras.
 local function foe(opt)
-  return { guid = WORG, target = opt.target, entry = 3862, level = 32, health = 900, max_health = 900, casting_spell = opt.casting or 0,
+  return { guid = WORG, target = opt.target, entry = opt.entry or 3862, level = 32, health = opt.dead and 0 or 900, max_health = 900, casting_spell = opt.casting or 0,
            cast_remaining = 0, x = 1730, y = -679, z = 48, distance = 30, is_player = false, dead = opt.dead or false,
            in_combat = not opt.idle, on_group = opt.target == ME or opt.target == HUNTER, hostile = true }
 end
@@ -77,4 +77,12 @@ scene({ target = HUNTER, no_foes = true })
 expect(worgs() == 0, "a client that answers nothing: as before", worgs())
 scene({ target = HUNTER, shape = true })
 expect(worgs() == 1, "memory of another shape under these names: no fault", worgs())
+-- A boss of the run dead among a crowd (Archaedas, dga, 2026-12-26 22:14:57).
+local function down() return type(memory.run) == "table" and type(memory.run.down) == "table" and memory.run.down[3975] == true end
+scene({ dead = true, idle = true, entry = 3975 })
+expect(worgs() == 1 and down() and has("boss down"), "a dead boss of the run beyond the list: seen, and counted", worgs() .. " " .. table.concat(said, " | "))
+scene({ dead = true, idle = true })
+expect(worgs() == 0, "any other dead one: not put in", worgs())
+scene({ idle = true, entry = 3975 })
+expect(worgs() == 0 and not down(), "the boss alive and idle beyond the list: not put in", worgs())
 if bad > 0 then error("failed: " .. bad) end

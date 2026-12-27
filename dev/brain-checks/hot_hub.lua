@@ -33,4 +33,18 @@ missed(1000, -1593)
 expect(goes(3400), "another place was refused: ten minutes")
 memory = { life = { hot_hubs = 5 }, travel = 5 }
 expect(goes(1000) and pcall(life.not_reached, obs(1000), post), "odd values in memory: no fault")
+-- A leave from it is on: not back to it, though it is the only town we know.
+local function left(over)
+  local L = { till = 15400, map = 1, from = "Freewind Post", to = { name = "Camp Taurajo" } }
+  for k, v in pairs(over or {}) do L[k] = v end
+  memory = { life = { leave = L } }
+end
+left()
+expect(not goes(2000), "a leave from it on: not back")
+expect(goes(15400), "the leave over: again")
+expect(life.next_hub(obs(2000), side, nil, true) == post, "sick: as ever")
+left({ to = false })
+expect(goes(2000), "with nowhere else to go: still ours")
+left({ from = "Gadgetzan" })
+expect(goes(2000), "a leave from another town: goes")
 if bad > 0 then error(bad .. " wrong") end

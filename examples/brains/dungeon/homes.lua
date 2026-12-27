@@ -13,13 +13,21 @@ local LONG = 2400     -- ticks an answer stands
 
 local function place(h) return type(h) == "table" and type(h.map) == "number" and type(h.x) == "number" and type(h.y) == "number" end
 
--- "home <map> <x> <y>" from one of the five.
-function M.heard(name, map, x, y, now)
-  local h = { map = tonumber(map), x = tonumber(x), y = tonumber(y), time = now or 0 }
+-- "home <map> <x> <y>" from one of the five; to the word "homes" also when its
+-- stone is ready (by_home.lua).
+function M.heard(name, map, x, y, now, cd)
+  local h = { map = tonumber(map), x = tonumber(x), y = tonumber(y), time = now or 0, cd = tonumber(cd) }
   if not place(h) then return end
   if type(memory.homes_heard) ~= "table" then memory.homes_heard = {} end
   memory.homes_heard[string.lower(name)] = h
 end
+
+-- What that one said last, while it is good; and whether two homes are one place.
+function M.of(name, now)
+  local h = type(memory.homes_heard) == "table" and memory.homes_heard[name]
+  if place(h) and type(h.time) == "number" and now >= h.time and now - h.time <= FRESH then return h end
+end
+function M.one(a, b) return a.map == b.map and (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 <= ONE * ONE end
 
 -- "wait", "walk" or "stone". `party`: the five names; `exit`: the door out.
 function M.way(obs, party, me, exit, now, say)
@@ -53,6 +61,26 @@ function M.way(obs, party, me, exit, now, say)
   say(obs, string.format("the hearthstones lead apart: ours to %.0f %.0f on map %d, %s's to %.0f %.0f on map %d; %s", x, y, map, apart.n, apart.h.x, apart.h.y, apart.h.map,
                          s.way == "walk" and "to the exit on foot" or "and no whole way to the exit: by the stone all the same"))
   return s.way
+end
+
+-- Whether we came from where the stone was begun to where we stand through a
+-- dungeon's own door, on foot: from no farther than we can walk in that time.
+-- That is no placement. (Delzin, 2026-12-26 17:35:32, the stone begun outside
+-- Blackfathom, then through its door: taken for a placement, the stone called
+-- off and not begun again, Delzin left there and the four in Ratchet.)
+local RUN = 7 / 4      -- yards a tick, on foot
+local THROUGH = 10     -- yards: a door's own breadth, as its place in the row is one point of it
+function M.by_door(obs, m, rows)
+  if m.map == obs.map or type(m.since) ~= "number" or type(m.x) ~= "number" then return false end
+  local far = (obs.tick - m.since) * RUN + THROUGH
+  for _, row in pairs(rows) do
+    local out = row.outside
+    if type(out) == "table" and type(out.door) == "table" and type(row.exit) == "table" then
+      local from = obs.map == row.map and m.map == out.map and out.door or obs.map == out.map and m.map == row.map and row.exit
+      if from and (m.x - from.x) ^ 2 + (m.y - from.y) ^ 2 <= far * far then return true end
+    end
+  end
+  return false
 end
 
 return M

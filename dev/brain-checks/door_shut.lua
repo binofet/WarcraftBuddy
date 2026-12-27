@@ -72,6 +72,22 @@ base() straight() for t = 1, 6 do tick(t, { reason = 47, units = by_it(0) }) end
 expect(#used == 0, "one not in the fight stands by it: not there", #used)
 base() straight() for t = 1, 6 do tick(t, { reason = 47, units = by_it(0x80000) }) end
 expect(#used == 1, "it is in the fight already: opened", #used)
+-- A door on the floor below: near in a straight line, far on foot (Uldaman's Temple Door, 21:38:55).
+local function way(length, partial, why) wb.path = function(x, y, z) if why then return nil, why end return { points = { { x, y, z } }, length = length, partial = partial } end end
+base() way(288) for t = 1, 6 do tick(t, { reason = 47, off = 19 }) end
+expect(#used == 0 and #walked == 0 and memory.leaf == nil, "19 yards off, 288 on foot: not that one", #walked)
+base() way(12) for t = 1, 6 do tick(t, { reason = 47, off = 7 }) end
+expect(walked[1] == DOORG, "12 on foot: to it", #walked)
+base() way(5, true) for t = 1, 6 do tick(t, { reason = 47, off = 7 }) end
+expect(#walked == 0, "the way does not get there: not that one", #walked)
+base() way(nil, nil, "planning") for t = 1, 2 do tick(t, { reason = 47, off = 7 }) end
+expect(#walked == 0 and memory.leaf == nil, "the way not known yet: nothing held", #walked)
+way(7) tick(3, { reason = 47, off = 7 })
+expect(walked[1] == DOORG, "known a moment later: to it", #walked)
+base() way(288) memory.leaf = { guid = DOORG, tries = 0 } tick(1, { off = 19, fight = false })
+expect(memory.leaf == nil and #walked == 0, "one held from before this rule: let go", #walked)
+base() way(7) wb.approach = function() return nil, "cannot get closer" end tick(1, { reason = 47, off = 7 })
+expect(memory.leaf == nil, "no step towards it: let go", "")
 base() memory.stood_open = 7
 expect(pcall(tick, 1, { reason = 47 }), "memory.stood_open of another shape: no error", "")
 if bad > 0 then error("failed: " .. bad) end

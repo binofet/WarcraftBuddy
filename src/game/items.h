@@ -28,6 +28,18 @@ struct Holdings {
   uint32_t damaged() const;
 };
 Holdings holdings(const World& world, uint64_t self);
+
+// What lies in the bank. The server tells it at login with the rest of what is ours, so it is known
+// wherever we stand; only moving things needs a banker. A type of its own: nothing here is carried,
+// and none of its free places is a free slot of ours.
+struct Banked {
+  std::vector<HeldItem> items;   // bag 255: slot 39-66 the bank's own places, 67-73 its bags; else bag is 67-73.
+  uint32_t free_slots = 0;       // Empty places, those of the bank's bags too (not of special ones).
+  const HeldItem* find(uint64_t guid) const;
+  const HeldItem* first_of(uint32_t entry) const;
+  uint32_t count_of(uint32_t entry) const;
+};
+Banked banked(const World& world, uint64_t self);
 // A quiver, ammo pouch, soul bag or profession bag takes only its own kind of item, so its
 // empty slots are not room for a trade, loot or a purchase. Told once the item's data is known.
 void note_special_bag(uint32_t entry);

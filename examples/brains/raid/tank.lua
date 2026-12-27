@@ -53,6 +53,7 @@ local function press(obs, name, guid)
   end
   if not FREE[name] and seen.shared and obs.tick - seen.shared < 6 then return false end
   local at, wait = seen.at[id], (wb.spell(id) or {}).cooldown or 0
+  if name == "Mangle (Bear)" and camp.aura(obs.guid, "Berserk") then wait = 0 end      -- no cooldown while it lasts
   if at and wait > 1.5 and obs.tick - at < wait * 4 then return false end
   return press_past(obs, name, guid)
 end
@@ -64,6 +65,24 @@ local function bear(obs)
   end
 end
 
+-- A druid who tanks, not yet a bear and able to be one.
+function M.unready(obs)
+  return obs.class == DRUID and not bear(obs) and (camp.known(BEARS[1]) or camp.known(BEARS[2])) and true or false
+end
+
+-- Into the bear before the first blow and on the way back with a pull, not only
+-- at the first press of a fight that has come to its place. True on the tick it is
+-- pressed. (Sevdan and Nordan, Stratholme, 2026-12-27, five recordings: 196 of 201
+-- fights took their first blow in caster form; the bear came 3 to 5 s later at the
+-- median, in 72 not at all. All three deaths, 07:12:52, 08:24:40 and 09:03:15, were
+-- on the way back with a pack, never a bear: 4,207 health in place of 5,017 and
+-- none of its armour.)
+function M.ready(obs)
+  if not M.unready(obs) then return false end
+  for _, name in ipairs(BEARS) do if camp.known(name) then return camp.press(obs, name) end end
+  return false
+end
+
 -- How many enemies stand close enough for a blow at everything around.
 local function close(obs, yards)
   local n = 0
@@ -71,6 +90,28 @@ local function close(obs, yards)
     if u.hostile and not u.dead and not u.is_player and u.distance < yards and u.target and (tonumber(u.target, 16) or 0) ~= 0 then n = n + 1 end
   end
   return n
+end
+
+-- Is one of those a roar would reach without it, or a warrior's shout? One who comes late is
+-- roared at too. One the last roar left without it (immune, or it missed) is not asked for
+-- again until it has had it or has been away: else the roaring would have no end.
+local function unroared(obs)
+  local was, now, any = type(memory.roared) == "table" and memory.roared or {}, {}, false
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and not u.is_player and u.distance < 8 and u.target and (tonumber(u.target, 16) or 0) ~= 0 then
+      local has = camp.aura(u.guid, "Demoralizing Roar") or camp.aura(u.guid, "Demoralizing Shout")
+      now[u.guid] = not has and was[u.guid] or nil
+      any = any or not has and not now[u.guid]
+      if not has then now[#now + 1] = u.guid end
+    end
+  end
+  memory.roared = now
+  return any
+end
+local function roar(obs)
+  if not unroared(obs) or not press(obs, "Demoralizing Roar") then return false end
+  for _, guid in ipairs(memory.roared) do memory.roared[guid] = true end
+  return true
 end
 
 local function close_in(obs, target)
@@ -113,8 +154,16 @@ local function as_bear(obs, target)
   if not M.spare and target.target ~= obs.guid and press(obs, "Faerie Fire (Feral)", target.guid) then return true end
   if obs.health < obs.max_health * 0.35 and (press(obs, "Survival Instincts") or press(obs, "Barkskin") or press(obs, "Frenzied Regeneration")) then return true end
   if target.distance > 5 then return true end
-  if close(obs, 8) >= 2 and (press(obs, "Demoralizing Roar") or press(obs, "Swipe (Bear)") or press(obs, "Swipe")) then return true end
-  if press(obs, "Mangle (Bear)", target.guid) or press(obs, "Maul", target.guid) or press(obs, "Swipe (Bear)") then return true end
+  -- The roar only where it is not: with two beside it a bear roared at every chance, for the roar has
+  -- no cooldown, and had no rage and no time for more. Two bears in 5,710 seconds of fights: 730
+  -- roars, 208 Swipes, 63 Mangles (the logs of Sevdan and Nordan up to 27 Dec 09:40).
+  local crowd = close(obs, 8) >= 2
+  if crowd and roar(obs) then return true end
+  -- Berserk: for fifteen seconds Mangle strikes three and has no cooldown, so for two or more.
+  if crowd and camp.known("Mangle (Bear)") and press(obs, "Berserk") then return true end
+  if press(obs, "Mangle (Bear)", target.guid) then return true end
+  if crowd and (press(obs, "Swipe (Bear)") or press(obs, "Swipe")) then return true end
+  if press(obs, "Maul", target.guid) or press(obs, "Swipe (Bear)") then return true end
   return true
 end
 
@@ -172,8 +221,30 @@ function M.raid(obs, target, spare, next_up)
   return M.fight(obs, target)
 end
 
+-- For the raid, every tick in its place, before anything else is done: `soon` is true from the
+-- pull's call until the fight is over. The bear went on only with the first press at a target
+-- within reach, and came off after every fight, so each fight could begin without it. True on
+-- the tick a form is changed. And what the form was at the first blow of each fight is written,
+-- for nothing told it: no raid was recorded, and the raid's log named no form (27 Dec).
+function M.guard(obs, soon)
+  if obs.class ~= DRUID or obs.dead or obs.ghost then M.on, M.was = nil, nil return false end
+  if not obs.in_combat then M.struck = nil
+  elseif not M.struck and M.was and obs.health < M.was then
+    M.struck = true
+    wb.log(string.format("FORM at the first blow: %s, %d of %d health", bear(obs) and "a bear" or "no bear", obs.health, obs.max_health or 0))
+  end
+  M.was = obs.health
+  M.on = soon or nil
+  if not soon or not M.unready(obs) or obs.casting_spell and obs.casting_spell ~= 0 then return false end
+  for _, name in ipairs(OTHERS) do      -- refused from inside another form, as in as_bear
+    local a = camp.aura(obs.guid, name)
+    if a and wb.cancel_aura then wb.cancel_aura(a.spell) return true end
+  end
+  return M.ready(obs)
+end
+
 function M.rest(obs)
-  if obs.class ~= DRUID or obs.in_combat or not wb.cancel_aura then return false end
+  if obs.class ~= DRUID or obs.in_combat or M.on or not wb.cancel_aura then return false end
   local a = bear(obs)
   if not a then return false end
   wb.cancel_aura(a.spell)

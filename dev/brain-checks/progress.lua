@@ -108,6 +108,23 @@ expect(alarm_at and alarm_at >= 2400 and alarm_at < 2420, "ten minutes pacing wi
 expect(has("phase=") and has("stop=2"), "the alarm says what we were about", has("no progress") or table.concat(said, " | "))
 expect(gave_up and has("giving up"), "the second time: the stop given up", tostring(gave_up))
 
+-- 3b. In a fight that does not end: who is still in it is said (Naxdan's five, Wailing Caverns, 2026-12-26: two hours, no word).
+base("Ragdan")
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 30, kills = 40, down = {} }
+memory.stop, memory.phase, memory.inside, memory.woke = 2, "fight", true, "used"
+memory.progress, memory.fighting, memory.fought = nil, 0, {}
+memory.anchor = { x = 0, y = 0, z = 0, map = 34 }
+for tick = 1, 2440 do
+  local o = obs_of(tick, "0000000000000156", 1)
+  o.party[1] = { name = "Degmir", guid = "0000000000000401", unit = 101, in_view = true, online = true, distance = 3, x = -3, y = 0, z = 0,
+                 health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 25, dead = false }
+  o.units[1] = { guid = "F130000F500000C1", entry = 3920, name = "Druid of the Fang", hostile = true, dead = false, is_player = false, health = 450, max_health = 900,
+                 x = 30, y = 0, z = 0, distance = 30, unit_flags = 0x80000, level = 20, target = "0000000000000401", power_type = 0, max_power = 0, power = 0, moving = false, npc_flags = 0, dynamic_flags = 0, faction = 16 }
+  memory.run.pulls, memory.run.kills = 30, 40
+  decide(o)
+end
+expect(has("no progress for 10 min (1 time)") and has("in this fight still, ") and has("Druid of the Fang 30 yards off at 30 0 0, 50% health"), "a fight ten minutes old: who is in it, and where", has("in this fight") or has("no progress") or said[#said])
+
 -- 4. A kept progress record of another shape is started again, not trusted.
 base("Ragdan")
 memory.progress = 12

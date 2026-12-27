@@ -472,6 +472,30 @@ do
   expect((gave ~= nil or has("giving up Razorclaw")) and select(2, table.concat(said, "|"):gsub("no way on foot to Razorclaw", "")) == 2, "two swims and still no nearer: given up", table.concat(said, " | "))
   base = real_base
 end
+-- 3g. Water by the stop, and we 300 yards from it: farther than one swim
+--     goes (the client: "not swimming: over 200 yd"). Not swum to; round by the
+--     water about us (Guxdan's five, Blackfathom, 2026-12-26 17:21:59: 606
+--     yards "across the water" to Old Serra'kis, refused, and he was given up).
+do
+  local far, nearest = 0, nil
+  local function wet(x, y) return (y > 2238 and y < 2252) or (x > -220 and x < -185 and y > 1945 and y < 1990) end
+  local water = function(x, y, z) if wet(x, y) and z < 67 then return 6, 66, 60 end end
+  local real_base = base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = water
+    extra.swim_to = function(x, y, z)
+      if y > 2200 then far = far + 1 return false, "not swimming: over 200 yd" end
+      nearest = y
+      return true
+    end
+    real_base(name, extra)
+  end
+  gave = walk(260, function() return -202.6, 1958, 300, false end)
+  expect(far == 0 and not has("across the water to") and has("round by the water") and nearest and nearest < 1990,
+         "water by the stop 290 yards off: not one swim, round by the water about us", far .. " | " .. tostring(nearest) .. " | " .. table.concat(said, " | "))
+  base = real_base
+end
 -- 3h. The lake 12 yards under the line's height (dgh BFD 10:09; Thrall at
 --     -421 261: dry 2 yards over the surface): found asking downward, swum to
 --     at its surface.

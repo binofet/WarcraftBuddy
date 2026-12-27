@@ -6,6 +6,15 @@
 -- The row (instances.lua): across = { <side> = { by = { x, y, z },      -- where the ride sets us down
 --   bare = { x, y, z }, dress = { x, y, z },          -- undressed there, dressed again there
 --   hearth_out = { above = -1000 } } }                -- home by the stone, as for other rows
+-- No sea between (the Alliance to Ragefire Chasm: from Ratchet on foot, through
+-- Orgrimmar): neither `by` nor `dress`, only `bare`. The party walks there
+-- together, as to any door; there the word is given, each goes on undressed to
+-- the door and through it, and dresses inside.
+-- A sea and then the other side's guards up to the door (the Horde to the
+-- Stockade: Grom'gol, then Stormwind): `by` and `bare`, no `dress`. First the
+-- ship, as above, and a party again on the far side; then as by land. When the
+-- five stand on the door's land already, but farther from it than where the
+-- ship sets down, they go home by the stone and take the ship.
 --
 -- The leader's word, said again every five seconds, and each tells the leader
 -- where it is as often:
@@ -13,7 +22,7 @@
 --   on    all are over: undressed, on to where we dress, released at once when
 --         dead (the leader's word for the whole stretch, and only for it)
 --   over  all are there: a party on foot again, as anywhere
---   home  somebody's way ended before its end: each home by the stone
+--   home  somebody's way ended before its end, or the ship is the nearer way: each home by the stone
 -- The leader waits for whoever is missing, however long, and says for whom
 -- (no time is measured yet: AGENTS.md, "Numbers come from data").
 -- Kept over a restart. step() is false when the tick is the party's: a fight, a death.
@@ -23,6 +32,7 @@ local ride = include("world/ride")
 local M = {}
 
 local SAY = 20            -- ticks between two words: five seconds
+local AT = 6              -- yards: "there", as party.lua says it of a door's meeting place
 local FRESH = 15          -- seconds a word counts: party.lua's, for all it hears
 local CAST = 60           -- ticks for the hearthstone's cast: party.lua's hearth_out
 local HORDE = { [2] = true, [5] = true, [6] = true, [8] = true, [10] = true }
@@ -33,12 +43,45 @@ local function place(p) return type(p) == "table" and type(p.x) == "number" and 
 
 function M.way(obs, row)
   local w = type(row) == "table" and type(row.across) == "table" and row.across[side(obs)]
-  return type(w) == "table" and place(w.by) and place(w.dress) and w or nil
+  return type(w) == "table" and (place(w.by) and place(w.dress) or (w.by == nil or place(w.by)) and w.dress == nil and place(w.bare)) and w or nil
+end
+
+-- Undressed up to the door and through it: by land the whole way, or after the ship.
+local function by_land(way) return way.dress == nil end
+local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+
+-- The sea, where the row has one, lies behind us.
+local function over_sea(obs, row, way)
+  return way.by == nil or obs.map == row.map or obs.map == row.outside.map and not ride.other_land(obs, row.outside.door)
+end
+
+-- Where the party walks together before the word is given: nil for any other row.
+function M.first(obs, row)
+  local w = M.way(obs, row)
+  return w and by_land(w) and obs.map == row.outside.map and over_sea(obs, row, w) and not M.beyond(obs, row) and w.bare or nil
 end
 
 -- On the door's side of the sea.
 function M.beyond(obs, row)
-  return M.way(obs, row) ~= nil and obs.map == row.outside.map and not ride.other_land(obs, row.outside.door)
+  local w = M.way(obs, row)
+  if w and by_land(w) then   -- past where we undress, or inside
+    return obs.map == row.map or obs.map == row.outside.map and gap(obs, row.outside.door) < gap(w.bare, row.outside.door)
+  end
+  return w ~= nil and obs.map == row.outside.map and over_sea(obs, row, w)
+end
+
+-- Set down by the ship, and not yet where we undress: enemy land from here to
+-- the door, and what we lack is had in this town or not at all.
+function M.marching(obs, row)
+  local w = M.way(obs, row)
+  return w ~= nil and w.by ~= nil and by_land(w) and obs.map == row.outside.map and over_sea(obs, row, w) and not M.beyond(obs, row)
+end
+
+-- Where only the stone, or the same way back, takes us home from.
+local function away(obs, row)
+  local w = M.way(obs, row)
+  if w and w.by and by_land(w) then return over_sea(obs, row, w) end
+  return M.beyond(obs, row)
 end
 
 -- Of that side, the row has us leave by the stone and buy nothing out there.
@@ -51,7 +94,7 @@ local function kept() local k = wb.kept and wb.kept() return type(k) == "table" 
 local function keep(c)
   if not (wb.keep and wb.kept) then return end
   local k = kept()
-  k.crossing = c and { key = c.key, word = c.word, crossed = c.crossed, started = c.started, failed = c.failed, route = c.route } or nil
+  k.crossing = c and { key = c.key, word = c.word, crossed = c.crossed, started = c.started, failed = c.failed, route = c.route, sea = c.sea } or nil
   wb.keep(k)
 end
 local function sound(c, rows)
@@ -81,11 +124,29 @@ end
 function M.begin(obs, key, row, say)
   local off = type(memory.cross_off) == "table" and memory.cross_off[key]
   if off or not M.way(obs, row) or M.beyond(obs, row) or memory.crossing then return false end
+  local way, first = M.way(obs, row), M.first(obs, row)
+  if first and way.by and memory.sailed ~= key and gap(obs, first) > gap(way.by, first) then
+    local home = rawget(wb, "home") and wb.home() or nil   -- the map the stone takes us to
+    if type(home) == "number" and home ~= obs.map then
+      memory.crossing = { key = key, at = {} }
+      set(memory.crossing, "home", obs, say, string.format("%s is %.0f yards off, %.0f from where the ship sets down: home by the stone, and over with it",
+                                                          row.name or key, gap(obs, first), gap(way.by, first)))
+      return true
+    end
+  end
+  if first then   -- there, all five in one place (party.lua waits for stragglers on the walk)
+    if gap(obs, first) > AT then return false end
+    local c = { key = key, at = {} }
+    memory.crossing, memory.sailed = c, nil
+    set(c, "go", obs, say, string.format("to %s through the other side's guards: undressed from here", row.name or key))
+    return true
+  end
+  if way.by == nil then return false end
   ride.side, ride.allow = side(obs), true
-  local by = M.way(obs, row).by
+  local by = way.by
   local route = ride.route(obs, { map = row.outside.map, x = by.x, y = by.y })
   if not route then return false end
-  local c = { key = key, at = {} }
+  local c = { key = key, at = {}, sea = by_land(way) or nil }   -- `sea`: the ship alone; the guards are a way of their own after it
   memory.crossing = c
   set(c, "go", obs, say, string.format("to %s by the %s, each to the ship; we wait for one another on the far side", row.name or key, route.name))
   return true
@@ -165,7 +226,7 @@ function M.step(obs, t)
       -- way: dropped, as the leader did; from the far side home by the stone.
       -- (Husdan's five, 2026-12-26 08:40:36: dropped by the leader alone, and
       -- the four took the ship to Grom'gol.)
-      if not (t.rows[c.key] and M.way(obs, t.rows[c.key]) and M.beyond(obs, t.rows[c.key])) then
+      if not (t.rows[c.key] and M.way(obs, t.rows[c.key]) and away(obs, t.rows[c.key])) then
         over(obs, c, t.say, "given up, another dungeon is the leader's now")
         return false
       end
@@ -186,12 +247,13 @@ function M.step(obs, t)
   if not way then over(obs, c) return false end
   ride.side, ride.allow = side(obs), true
   local aboard = rawget(wb, "riding") and wb.riding()
+  local land = by_land(way)
 
   -- Where we are, for the leader.
   local at = "coming"
   if c.failed then at = "failed"
   elseif c.crossed then at = (obs.dead or obs.ghost) and "coming" or "crossed"
-  elseif not aboard and not obs.dead and not obs.ghost and M.beyond(obs, row) then at = "here" end
+  elseif not aboard and not obs.dead and not obs.ghost and obs.map == row.outside.map and over_sea(obs, row, way) then at = "here" end
   if not c.said or obs.tick < c.said or obs.tick - c.said >= SAY then
     c.said = obs.tick
     if t.leading then
@@ -226,11 +288,16 @@ function M.step(obs, t)
     end
     if (c.word == "on") and failed then
       set(c, "home", obs, t.say, failed .. "'s way ended before its end: all home by the stone")
+    elseif c.word == "go" and #missing == 0 and c.sea then
+      for _, n in ipairs(t.names) do if n ~= t.leader then t.tell(n, "cross " .. c.key .. " over") end end
+      memory.sailed = c.key   -- so that a step away from the landing does not send us home again
+      over(obs, c, t.say, "all five are over: on together to where the guards begin")
+      return false
     elseif c.word == "go" and #missing == 0 then
-      set(c, "on", obs, t.say, "all are over: undressed from here on, released at once when dead, till we dress")
+      set(c, "on", obs, t.say, (land and "all are here" or "all are over") .. ": undressed from here on, released at once when dead, till we dress")
     elseif c.word == "on" and #missing == 0 then
       for _, n in ipairs(t.names) do if n ~= t.leader then t.tell(n, "cross " .. c.key .. " over") end end
-      over(obs, c, t.say, "all five are over and dressed: on to the door together")
+      over(obs, c, t.say, land and "all five are inside and dressed" or "all five are over and dressed: on to the door together")
       return false
     elseif (c.word == "go" or c.word == "on") and at == want and (obs.tick - (c.since or obs.tick)) % 240 == 0 then   -- once a minute, as at a door
       t.say(obs, string.format("crossing: waiting for %s, %d minutes since \"%s\"", table.concat(missing, ", "), math.floor((obs.tick - c.since) / 240), c.word))
@@ -263,8 +330,21 @@ function M.step(obs, t)
   if t.rest(obs) then return true end
 
   if c.word == "home" then
-    if not M.beyond(obs, row) then
-      if t.leading then
+    -- Home ourselves, and one of ours still over there: the word stands until
+    -- all are home. (Ragdan's five, 2026-12-27 07:07:59: the leader home and
+    -- three seconds later "go"; the mage, its cast not begun, stayed in
+    -- Kargath, on the door's land, and would have been counted as over.)
+    if t.leading and not away(obs, row) and obs.map ~= row.outside.map then
+      for _, n in ipairs(t.names) do
+        local h = n ~= t.leader and type(memory.heard) == "table" and memory.heard[n]
+        if type(h) == "table" and type(h.time) == "number" and (memory.now or 0) - h.time < FRESH and (h.map == row.outside.map or h.map == row.map) then
+          if (obs.tick - (c.since or obs.tick)) % 240 == 0 then t.say(obs, string.format("crossing: waiting for %s to come home, %d minutes", n, math.floor((obs.tick - c.since) / 240))) end
+          return true
+        end
+      end
+    end
+    if not away(obs, row) then
+      if t.leading and not land then   -- by land the only other way is the same one, dressed, into the guards: tried again after the shops
         if type(memory.cross_off) ~= "table" then memory.cross_off = {} end
         memory.cross_off[c.key] = true
       end
@@ -279,7 +359,7 @@ function M.step(obs, t)
     end
     return true
   end
-  if not M.beyond(obs, row) then
+  if not over_sea(obs, row, way) then
     if not c.route and not ride.resting(obs) then
       c.route = ride.route(obs, { map = row.outside.map, x = way.by.x, y = way.by.y })
       if c.route then keep(c) t.say(obs, "crossing: to the " .. c.route.name)
@@ -288,8 +368,9 @@ function M.step(obs, t)
     return true
   end
   if c.word == "on" and not c.crossed and not c.failed and not c.started then
-    local d = way.dress
-    local ok, why = ground.start({ map = row.outside.map, x = d.x, y = d.y, z = d.z, bare = way.bare })
+    local d = land and row.outside.door or way.dress
+    local ok, why = ground.start({ map = row.outside.map, x = d.x, y = d.y, z = d.z, bare = way.bare, into = land and row.map or nil,
+                                   back = land and row.outside.meet or nil })
     if ok then c.started = true keep(c) else c.failed = true t.say(obs, "crossing: cannot set out, " .. tostring(why)) end
     return true
   end

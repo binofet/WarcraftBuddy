@@ -10,7 +10,9 @@
 --   local ground = include("dungeon/enemy_ground")      -- or include("enemy_ground") beside party.lua
 --   ground.start({ map =, x =, y =, z =,                -- where to
 --                  bare = { x =, y =, z = },            -- walked to first, dressed; undressed there. nil: at once
---                  dress = { x =, y =, z = } })         -- dressed there, and the way is done. nil: at its end
+--                  dress = { x =, y =, z = },           -- dressed there, and the way is done. nil: at its end
+--                  into = map, back = { x =, y =, z = } }) -- the end is a door: through it, and dressed on that map; `back`: where to
+--                                                       -- step back to when it does not take us
 --   if ground.on() and ground.step(obs) then return end -- before anything else, alive, dead and as a ghost
 --   ground.stop("why")                                  -- given up by the caller; it still dresses first
 --   ground.last()                                       -- of the last way: done, why, dead, deaths, seconds (undressed), won (yards, one for each
@@ -23,8 +25,9 @@
 -- It sets itself no limit of deaths, time or yards: none is measured yet
 -- (AGENTS.md, "Numbers come from data"). Each death is logged with the yards
 -- won, the seconds and the wear, for the first walks to show what a limit
--- would be. It ends when a piece we wear breaks, when the planner knows no
--- way, or on the caller's word.
+-- would be. It ends when a piece we wear breaks (but not one of the cheap ones
+-- left on because the bags were full), when the planner knows no way, or on the
+-- caller's word.
 --
 -- memory.enemy_ground is a table while on such a way and for as long as we
 -- are dead on it: no death then is one to learn a place or a creature from.
@@ -55,6 +58,8 @@ local function sound(g)
   if type(g.spent) ~= "number" then g.spent = 0 end
   if g.bare ~= nil and not place(g.bare) then g.bare = nil end
   if g.dress ~= nil and not place(g.dress) then g.dress = nil end
+  if type(g.into) ~= "number" then g.into = nil end
+  if g.back ~= nil and not place(g.back) then g.back = nil end
   return g
 end
 
@@ -63,7 +68,7 @@ local function keep(g)
   if not (wb.keep and wb.kept) then return end
   local k = wb.kept()
   k = type(k) == "table" and k or {}
-  k.enemy_ground = g and { to = g.to, map = g.map, bare = g.bare, dress = g.dress, stage = g.stage, off = g.off, deaths = g.deaths, left = g.left,
+  k.enemy_ground = g and { to = g.to, map = g.map, into = g.into, back = g.back, bare = g.bare, dress = g.dress, stage = g.stage, off = g.off, deaths = g.deaths, left = g.left,
                            won = g.won, was = g.was, spent = g.spent, why = g.why, done = g.done, broken = g.broken } or nil
   wb.keep(k)
 end
@@ -90,7 +95,7 @@ function M.start(way)
   if type(way) ~= "table" or type(way.map) ~= "number" or not place(way) then return false, "no such way" end
   if state() then return false, "on such a way already" end
   local function at(p) return place(p) and { x = p.x, y = p.y, z = p.z } or nil end
-  memory.enemy_ground = { to = at(way), map = way.map, bare = at(way.bare), dress = at(way.dress), stage = "dressed", off = {}, deaths = 0, won = {}, was = {}, spent = 0 }
+  memory.enemy_ground = { to = at(way), map = way.map, into = type(way.into) == "number" and way.into or nil, back = at(way.back), bare = at(way.bare), dress = at(way.dress), stage = "dressed", off = {}, deaths = 0, won = {}, was = {}, spent = 0 }
   memory.enemy_ground_last = nil
   keep(memory.enemy_ground)
   return true
@@ -268,13 +273,22 @@ local function dress(obs, g, hands)
   if obs.moving and not hands then wb.stop() end
   g.asked_at = obs.tick
   wb.equip(todo.g, todo.s)
+  -- In hand against a player, and off again once he is gone. (Guxdan and Delzin in
+  -- Orgrimmar, 2026-12-26 21:55:19: a player struck them once; sword, shield and
+  -- staff stayed on from there, a tenth lost in each of ten deaths, till they broke.)
+  g.bared = nil
   return true
 end
 
--- A player on us: never left undefended.
+-- A player on us: never left undefended. In a fight, that is, both of us (unit
+-- flag 0x80000): one who only looks at us is no attacker. (The Alliance five to
+-- Ragefire, 2026-12-26 20:18-20:20: one of the Horde had Bexhil for a target,
+-- the tick went to the caller, and seven of ten pieces were on again.)
 local function player_on(obs)
+  if not obs.in_combat then return end
   for _, u in ipairs(obs.units or {}) do
-    if u.is_player and u.hostile and not u.dead and (u.targeting_me or u.target == obs.guid) then return u end
+    if u.is_player and u.hostile and not u.dead and (u.targeting_me or u.target == obs.guid) and
+       (type(u.unit_flags) ~= "number" or math.floor(u.unit_flags / 0x80000) % 2 == 1) then return u end
   end
 end
 
@@ -313,9 +327,13 @@ local function rest_of(g, p)
   return out, from
 end
 
--- Where to stand up: the farthest along the way, within reach of the body,
--- that nothing in view would notice us at; where all is noticed, or once
--- given up, the place with the most room.
+-- Where to stand up: the farthest along the way within reach of the body,
+-- noticed there or not; once given up, the place with the most room. (Not the
+-- farthest unnoticed, nor the roomiest where all is noticed: that was the body
+-- itself, or behind it, beside the guard who had just killed us. The Alliance
+-- five to Ragefire, 2026-12-26 20:11:29: Guxdan up at the body, dead 5 yards
+-- on, with 784 to go; those who stood up ahead won 43 to 79 a death. A place
+-- further back that nobody notices leads through the same notice later.)
 local function rise_at(obs, g, body)
   local function within(p) return gap3(p, body) <= REACH end
   local pts, from = rest_of(g, body)
@@ -328,11 +346,11 @@ local function rise_at(obs, g, body)
   end
   local far, roomy
   for _, p in ipairs(places) do
+    if not far or p.on > far.on then far = p end
     p.room = math.huge
     for _, u in ipairs(obs.units or {}) do
       if u.hostile and not u.dead and not u.is_player and u.x then p.room = math.min(p.room, gap(u, p) - notice(u, obs.level or 1)) end
     end
-    if p.room > 0 and (not far or p.on > far.on) then far = p end
     if not roomy or p.room > roomy.room then roomy = p end
   end
   return g.stage ~= "last" and far or roomy
@@ -346,6 +364,10 @@ local function walk(obs, g, to)
   if obs.moving then go.ends = nil return "going" end
   -- One order a second while we stand: each plans the way anew, and a long one takes the planner 200 ms and more.
   if type(go.at) == "number" and obs.tick >= go.at and obs.tick - go.at < 4 then return "going" end
+  -- The last order, a second old, did not move us at all: this is as near as the ground
+  -- lets us. (To Ragefire, 2026-12-26 22:33: a place taken at the body's height, Guxdan
+  -- 5 yards under it, Delzin on a roof 15 above it, ordered there again every second.)
+  if obs.ghost and type(go.at) == "number" and obs.tick >= go.at and type(go.from) == "table" and gap3(obs, go.from) == 0 then return "none", "no step nearer" end
   local way, no = wb.path(to.x, to.y, to.z)
   if type(way) ~= "table" then
     if no and string.find(no, "planning", 1, true) then return "going" end
@@ -356,14 +378,22 @@ local function walk(obs, g, to)
   local last = pts[#pts]
   -- Short of the place, and we stand at that end already.
   if way.partial and #pts > 1 and gap3(obs, { x = last[1], y = last[2], z = last[3] }) <= STEP then return "none", "the way ends here, short of it" end
-  go.at = obs.tick
+  go.at, go.from = obs.tick, nil
   if not obs.ghost then g.points = pts end   -- the way of the living, for where to stand up
-  if not wb.move_to(to.x, to.y, to.z) and way.partial then wb.move_to(last[1], last[2], last[3]) end
+  local sent = wb.move_to(to.x, to.y, to.z)
+  if not sent and way.partial then sent = wb.move_to(last[1], last[2], last[3]) end
+  if sent == true then go.from = { x = obs.x, y = obs.y, z = obs.z } end
   return "going"
 end
 
 -- Dead: released, back to the body, up at the far end of the reach.
 local function dead(obs, g)
+  -- Up and killed again between two looks of ours: a body after a ghost is a
+  -- new death, though we never saw ourselves alive. (To Ragefire, 2026-12-26
+  -- 20:22 to 20:29: Joxfay, Nusbel and Delzin up at the same place again and
+  -- again, dead on it at once, no yard won and no death counted.)
+  if obs.ghost then g.ghosted = true
+  elseif g.ghosted then g.fell, g.rise, g.looked, g.go, g.no_body, g.ghosted = nil, nil, nil, nil, nil, nil end
   if not g.fell then
     g.fell = obs.tick
     g.deaths = g.deaths + 1
@@ -377,7 +407,18 @@ local function dead(obs, g)
       say(string.format("death %d at %.0f %.0f: %.0f yards since the last, %.0f to go, %.0f s undressed, the most worn piece lost %.0f%%, %d in the bags",
                         g.deaths, obs.x, obs.y, won, left, g.spent, 100 * lost, #g.off))
     end
-    if broken then
+    if broken and g.bared and #g.off > 0 then
+      -- Some are in the bags, the dearest first, and this one stayed on for want
+      -- of a slot: a cheap one, which a smith makes whole again. We go on.
+      -- (Ragmir, 2026-12-27 07:48:22, on the way through Stormwind to the Stockade:
+      -- no slot free at the start, five pieces worth 14 to 24 silver on, half gone
+      -- in five deaths, 345 yards to go at 68 a death.)
+      if type(g.cheap) ~= "table" then g.cheap = {} end
+      if not g.cheap[broken] then
+        g.cheap[broken] = true
+        say(broken .. " broke, one left on for want of a slot: on all the same")
+      end
+    elseif broken then
       g.broken = broken
       close(obs, g, broken .. " broke", false)
     end
@@ -413,6 +454,10 @@ local function dead(obs, g)
   end
   local got, why = walk(obs, g, g.rise or body)
   if got == "none" and g.rise and gap3(obs, body) <= REACH then got = "there" end   -- no way to the chosen place: from here, then
+  if got == "none" and g.rise and (g.rise.x ~= body.x or g.rise.y ~= body.y) then   -- nor within reach from here: to the body itself
+    g.rise = { x = body.x, y = body.y, z = body.z }
+    return
+  end
   if got == "none" then
     close(obs, g, "no way back to the body: " .. why, false)
     over(obs, g)
@@ -436,7 +481,7 @@ function M.step(obs)
     if next(g.was) then keep(g) end
   end
   if obs.dead or obs.ghost then return dead(obs, g) ~= false end
-  if g.fell then g.fell, g.rise, g.looked, g.go, g.no_body = nil, nil, nil, nil, nil end
+  if g.fell then g.fell, g.rise, g.looked, g.go, g.no_body, g.ghosted = nil, nil, nil, nil, nil, nil end
   if player_on(obs) then
     dress(obs, g, true)
     return false
@@ -451,6 +496,7 @@ function M.step(obs)
     over(obs, g)
     return false
   end
+  if g.into and obs.map == g.into then close(obs, g, "through the door", true) return true end
   if obs.map ~= g.map then close(obs, g, "on another map", false) return true end
   if g.stage == "dressed" then
     if obs.in_combat then return false end
@@ -463,8 +509,32 @@ function M.step(obs)
     say("gear off, and on without a fight")
   end
   if undress(obs, g) then return true end
+  if g.knock and g.back then
+    -- Eight yards from the door at least, as party.lua's through(): one who stands
+    -- between the two is "there" at both. (Ragdan, Ragtok and Ragbol before the
+    -- Stockade, 2026-12-27 08:15 to 08:20: 2.9 yards from the door, outside what
+    -- the server takes for its crossing, 0.9 from the place to go back to; no step
+    -- was ordered, and nothing said.)
+    local far, back = gap3(g.back, g.to), g.back
+    if far > 0 and far < 8 then
+      back = { x = g.to.x + (g.back.x - g.to.x) * 8 / far, y = g.to.y + (g.back.y - g.to.y) * 8 / far, z = g.back.z }
+    end
+    if walk(obs, g, back) == "going" then return true end
+    g.knock, g.pushed = nil, nil
+  end
   local got, why = walk(obs, g, g.dress or g.to)
-  if got == "there" then close(obs, g, g.dress and "where we dress" or "the end of the way", true)
+  if got == "there" and g.into then
+    -- At a door that has not taken us: back the way we came, and at it again
+    -- (the server takes the crossing, not the standing in it).
+    if obs.moving then return true end
+    if g.back and g.pushed then
+      g.knock = true
+      if not g.knocked then g.knocked = true say("at the door, and it has not taken us: back, and at it again") end
+    else
+      g.pushed = true
+      wb.move_to(g.to.x, g.to.y, g.to.z)   -- the last steps, onto the very place
+    end
+  elseif got == "there" then close(obs, g, g.dress and "where we dress" or "the end of the way", true)
   elseif got == "none" then close(obs, g, "no way on: " .. why, false) end
   return true
 end

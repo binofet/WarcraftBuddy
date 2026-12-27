@@ -7,13 +7,15 @@ function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS.."/"..
 do local plain = include
 function include(n) local m = plain(n) if n == "petfood" then for e = 11, 19 do m.KIND[e] = 1 end end return m end end
 local NAMES = { "Call Pet", "Revive Pet", "Tame Beast", "Mend Pet", "Auto Shot", "Arcane Shot", "Raptor Strike", "Serpent Sting" }
-local KINDS = { [1] = { tameable = true, type = 1, rank = 0 }, [2] = { tameable = true, type = 1, rank = 1 }, [3] = { tameable = false, type = 7, rank = 0 } }
+local KINDS = { [1] = { tameable = true, type = 1, rank = 0 }, [2] = { tameable = true, type = 1, rank = 1 }, [3] = { tameable = false, type = 7, rank = 0 },
+                [4] = { tameable = true, type = 1, rank = 0, family = 42 } }
 local BEASTS = {
   { guid = "high", entry = 1, level = 14, x = 15, y = 0 },        -- higher than us
   { guid = "elite", entry = 2, level = 10, x = 0, y = 15 },       -- elite
   { guid = "pair1", entry = 1, level = 11, x = -20, y = 0 },      -- two together
   { guid = "pair2", entry = 1, level = 11, x = -24, y = 2 },
   { guid = "kobold", entry = 3, level = 12, x = 0, y = -12 },     -- not a beast
+  { guid = "worm", entry = 4, level = 12, x = 10, y = 40 },       -- exotic: for no hunter of ours
   { guid = "lone", entry = 1, level = 10, x = 18, y = 14 },       -- the one
   { guid = "small", entry = 1, level = 6, x = 5, y = -30 },       -- alone but lower
 }

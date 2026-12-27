@@ -20,13 +20,29 @@ expect(life.rounds(obs(1, 1501), side, hub) == false, "1,501 yd off: to the town
 expect(life.rounds(obs(2, 1499), side, hub) == true, "1,499: hunting here")
 expect(life.rounds(obs(3, 1501), side, hub) == true, "a step back over the line: still hunting")
 expect(life.rounds(obs(7000, 2100), side, hub) == true, "and at the hunting ground, 2,100 yd off")
-expect(life.rounds(obs(2 + 7200, 2100), side, hub) == false, "half an hour on: to the town again")
+expect(life.rounds(obs(2 + 7200, 2100), side, hub) == false, "half an hour from the town on: to it again")
 expect(life.rounds(obs(8000, 1499), side, hub) == true and memory.life.hunting.at == 8000, "near it: hunting, for another half hour")
 fresh()
 life.rounds(obs(2, 1499), side, hub)
 expect(life.rounds(obs(3, 1501, { level = 23 }), side, hub) == false, "three levels up: the town is worth a look again")
 expect(life.rounds(obs(3, 1501, { map = 1 }), side, hub) == false, "on another map: not held")
 expect(life.rounds(obs(3, 4600), side, hub) == false, "carried 3,100 yd off: to the town, as before")
+-- Set down by a flight at Refuge Pointe, on the way to a hunting ground nearer than that (26 Dec).
+fresh()
+life.rounds(obs(2, 60), side, hub)
+memory.quest = { graze = { map = 0, x = 2414, y = 0, z = 0 } }
+expect(life.rounds(obs(3, 3085), side, hub) == true, "landed beyond the line, the hunting ground within it: hunting still")
+expect(life.rounds(obs(2 + 7200, 3085), side, hub) == false, "for the same half hour")
+memory.quest.graze.x = 3500
+expect(life.rounds(obs(3, 3085), side, hub) == true, "a ground beyond the line too: hunting still (Ardhil, 26 Dec)")
+memory.quest.graze.map = 1
+expect(life.rounds(obs(3, 3085), side, hub) == false, "a ground on another map: to the town")
+memory.quest = { look = { map = 0, x = 3500, y = 0, z = 0 } }
+expect(life.rounds(obs(3, 3085), side, hub) == true, "a search over there: likewise")
+memory.quest = { graze = {} }
+memory.quest.graze = 5
+expect(life.rounds(obs(3, 3085), side, hub) == false, "another shape: as without")
+memory.quest = nil
 expect(life.rounds(obs(1, 1501), side, hub) == false, "the ticks begun afresh: not held")
 memory = { life = {} }
 expect(life.rounds(obs(2, 100), side, hub) == false, "a town not yet looked round: to it")

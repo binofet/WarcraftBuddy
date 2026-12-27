@@ -40,7 +40,8 @@ running characters, the binary and the scripts live in the main checkout:
 of the group come back on your files. A file that fails to compile leaves the
 running policy in place and counts a `lua_errors`, so always check after a
 reload. `include("name")` resolves beside the policy file, so your worktree's
-`class.lua` and `classes/` are the ones loaded.
+`class.lua` and `classes/` are the ones loaded. All files are read at the load:
+an edit or a pull reaches no character before its reload.
 
 Measure before and after, on the same group, over the same length of time:
 

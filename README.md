@@ -156,12 +156,17 @@ pages every `wb` process shares.
   `class.lua` out of combat) keeps the most-used spells first on the main bar, for whoever watches the
   character in a game client; the policy itself never reads the bars. `wb ctl <name> bars` shows them.
 - **Full bags.** `wb.destroy(item guid[, count])` throws an item away.
+- **The bank.** `wb.bank(banker guid)` opens it; `wb.bank_items()` lists what lies there and how many
+  places are free, from anywhere and apart from what is carried; `wb.deposit(item guid)` and
+  `wb.withdraw(item guid)` move one stack. `wb ctl <name> bank`, `deposit` and `withdraw` do the same.
 - **Repairs.** `wb.repair(npc[, item guid])` mends everything or one item; `obs.items[i].durability` and
   `max_durability` say how worn each piece is.
 - **For the class files.** `wb.cast(spell, item guid)` casts at an item held (weapon imbues, poisons);
   `wb.cancel_aura(spell)` drops one of our own auras; `wb.channeling([guid])` is the spell a unit is
   channelling; `wb.group()` lists every other member of the party or raid and `wb.tell_party` reaches
   all of them; `wb.spell(id)` adds `dispel` (1 magic, 2 curse, 3 disease, 4 poison) and `mechanic`.
+  `item_class` and `item_kinds` say what must be worn for it to do anything: 2 a weapon, 4 armor, -1
+  nothing, and bit n for each subclass that will do (a talent for maces: 2 and 16).
 - **Mounts.** `wb.mounted()` and `wb.dismount()`; `wb.spell(id).points` gives
   each effect's amount. The class engine rides the fastest mount a character
   knows on runs over 70 yards with no enemy near, and gets off to fight.
@@ -290,6 +295,7 @@ build/wb create "$cfg" Thrall orc shaman male
 build/wb run "$cfg"                 # play one
 build/wb ps                              # every running character
 build/wb ctl thrall status
+build/wb ctl thrall status | grep disk_  # what still waits to be written, and the slowest write so far
 build/wb ctl thrall world                # what the character knows about
 build/wb ctl thrall near 30              # units within 30 yards, nearest first
 build/wb ctl thrall path -8854 -193 82   # plan a route without moving
@@ -317,6 +323,8 @@ build/wb ctl thrall vendor <guid>        # ask a vendor for its list; `vendor` a
 build/wb ctl thrall sell <item> [count]  # to the vendor last listed
 build/wb ctl thrall buy 4540 2
 build/wb ctl thrall repair <guid>
+build/wb ctl thrall bank <guid>          # ask a banker to open the bank; `bank` alone shows what lies there
+build/wb ctl thrall deposit <item>       # one stack we hold into the bank; `withdraw <item>` takes one out
 build/wb ctl thrall quests               # the quest log with progress
 build/wb ctl thrall quest hello <guid>   # then `dialog` shows what the giver said
 build/wb ctl thrall quest accept <guid> <quest id>
@@ -419,7 +427,10 @@ population can be packed many to a process.
   acts through `wb.cast`, `wb.attack`, `wb.approach`, `wb.move_to` and the
   rest, each returning what happened. The sandbox has base, math, string and
   table and nothing that touches files or bytecode; `include("name")` loads
-  a sibling file. A tick is bounded in instructions and the state in memory,
+  a sibling file, with the text it had at the last load or reload: all files
+  are read then, so a character runs one revision until it is reloaded.
+  `wb ctl <name> brain` shows which (`files_sha1`) and how many files have
+  changed on disk since (`files_changed_on_disk`). A tick is bounded in instructions and the state in memory,
   and an error costs that tick only. Reloading re-runs the file in the same
   state, and a file that does not compile leaves the running policy alone.
   Lua 5.1.5 is vendored unmodified; LuaJIT has the same API and can replace

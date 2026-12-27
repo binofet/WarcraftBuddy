@@ -63,7 +63,8 @@ function M.step(obs, role, orders, inside_map, go)
   end
   local has, supply = pcall(include, "supply")
   if not has or type(supply) ~= "table" or not supply.stock_up then return false end
-  local ok, busy = pcall(supply.stock_up, obs, { mana = 5, keep = M.keep(obs.level), share = 0.25, near = NEAR, limit = LIMIT, at = { x = a.x, y = a.y } }, walker(go))
+  -- mana: the most one healer drank in a run (party.lua, camp.potions)
+  local ok, busy = pcall(supply.stock_up, obs, { mana = 9, keep = M.keep(obs.level), share = 0.25, near = NEAR, limit = LIMIT, at = { x = a.x, y = a.y } }, walker(go))
   if not ok then
     if memory.stock_err ~= tostring(busy) then
       memory.stock_err = tostring(busy)

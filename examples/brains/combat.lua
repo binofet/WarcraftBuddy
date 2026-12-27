@@ -281,6 +281,7 @@ local function heaviest(obs)
   end
   return best
 end
+M.heaviest = heaviest
 
 -- Whether the class wears a piece of this kind, by its facts (wb.item): our
 -- level, the class's heaviest armour, and only a weapon of a kind we already
@@ -320,6 +321,8 @@ local function wants(obs, entry)
   if not M.fits(obs, facts) then return false end
   return M.upgrade(obs, { entry = entry, inventory_type = facts.inventory_type, quality = facts.quality })
 end
+
+M.wants = wants   -- true: we roll need on it; nil: not described yet
 
 function M.offered(source, slot, item, mask)
   memory.rolls = memory.rolls or {}

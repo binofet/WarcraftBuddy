@@ -36,7 +36,7 @@ local function member(name)
     local was_memory, was_wb = memory, wb   -- a word passed on inside another's tick
     memory = m.memory
     memory.now = clock / 4
-    wb = { name = m.name, log = function() end, invite = function(n) m.invited = m.invited or {} m.invited[#m.invited + 1] = n end, transports = function() return {} end, board = 1, alight = 1, riding = function() return nil end,
+    wb = { home = function() return HOME end, name = m.name, log = function() end, invite = function(n) m.invited = m.invited or {} m.invited[#m.invited + 1] = n end, transports = function() return {} end, board = 1, alight = 1, riding = function() return nil end,
            keep = function(k) m.kept = k end, kept = function() return m.kept end, stop = function() end, move_to = function() return true end,
            use_item = function() m.stones = m.stones + 1 m.pos = { map = 1, x = -409, y = -2645, z = 96 } end, items = function() return { { entry = 6948, guid = "stone" } } end }
     local r, why = f(...)
@@ -152,4 +152,103 @@ local went, err = pcall(round, 300)
 expect(went and word() == "on" and five[1].held, "the leader restarted while waiting on the far side: it waits on, no error", tostring(err))
 five[1].memory.crossing = "x"
 expect(pcall(round, 1), "memory.crossing of another shape: no error", "")
+
+-- By land (the Alliance to Ragefire Chasm): no ship; together to where we undress, on to the door and through it, dressed inside.
+do
+  local bare = rows.rfc.across.alliance.bare
+  local function at(m, p) m.pos = p end
+  local function begin_rfc() local m = five[1] return m.as(m.C.begin, obs(m), "rfc", rows.rfc, function(_, t) m.said[#m.said + 1] = t end) end
+  local function first() local m = five[1] return m.as(m.C.first, obs(m), rows.rfc) end
+  KEY = "rfc"
+  fresh() for _, m in ipairs(five) do m.race = 1 at(m, { map = 1, x = -956, y = -3754, z = 5 }) end
+  expect(begin_rfc() == false and first() == bare, "in Ratchet: not begun, the party walks to where we undress", tostring(word()))
+  expect(five[1].as(five[1].C.beyond, obs(five[1]), rows.rfc) == false, "in Ratchet: the shops are open", "")
+  five[1].race = 2
+  expect(begin_rfc() == false and first() == nil, "a Horde leader: walks to its own city's door as before", "")
+  five[1].race = 1
+  for i, m in ipairs(five) do at(m, { map = 1, x = bare.x - i, y = bare.y, z = bare.z }) end
+  expect(begin_rfc() == true and word() == "go", "there: the word is given", word())
+  round(60)
+  local all = true
+  for _, m in ipairs(five) do all = all and m.way ~= nil and m.way.into == 389 and m.way.x == 1818 and m.way.map == 1 and m.way.bare == bare and m.way.back ~= nil end
+  expect(word() == "on" and all, "all five set out undressed for the door and through it", tostring(word()))
+  for i = 1, 4 do five[i].ending = "done" at(five[i], { map = 389, x = 2, y = 0, z = -16 }) end
+  round(100)
+  expect(word() == "on" and five[1].held, "four inside: they wait there for the fifth", tostring(word()))
+  five[5].ending = "done" at(five[5], { map = 389, x = 2, y = 0, z = -16 })
+  round(60)
+  local out = true for _, m in ipairs(five) do out = out and m.memory.crossing == nil and m.held == false and m.stones == 0 end
+  expect(out, "all five inside: a party again, and nobody went home", tostring(word()))
+  local row = { across = rows.rfc.across, outside = rows.rfc.outside }
+  five[1].as(five[1].C.fit, { race = 1 }, row)
+  expect(type(row.hearth_out) == "table", "the Alliance leaves by the stone", "")
+  -- One whose way ends early: all home, and the leader may set out again after the shops.
+  fresh() for i, m in ipairs(five) do m.race = 1 at(m, { map = 1, x = bare.x - i, y = bare.y, z = bare.z }) end
+  begin_rfc() round(60)
+  for i, m in ipairs(five) do at(m, { map = 1, x = 1500, y = -4390, z = 20 }) end
+  five[4].ending = "Robe broke"
+  round(120)
+  local home = true for _, m in ipairs(five) do home = home and m.stones == 1 and m.memory.crossing == nil end
+  expect(home and first() == bare, "one whose way ends early: all home by the stone, and it is tried again from there", five[1].stones .. five[4].stones .. " " .. tostring(word()))
+  KEY = nil
+end
+-- A sea, then guards up to the door (the Horde to the Stockade): the ship, a party again on foot, then undressed and through the door.
+do
+  local way = rows.stocks.across.horde
+  local bare = way.bare
+  local function m1(f, ...) return five[1].as(five[1].C[f], ...) end
+  local function begin_st() local m = five[1] return m.as(m.C.begin, obs(m), "stocks", rows.stocks, function(_, t) m.said[#m.said + 1] = t end) end
+  local function all(f) for _, m in ipairs(five) do if not f(m) then return false end end return true end
+  local function put(p) for i, m in ipairs(five) do m.pos = { map = p.map, x = p.x - i, y = p.y, z = p.z } end end
+  local function gone(m) return m.memory.crossing == nil and m.held == false end
+  KEY = "stocks"
+  fresh() five[1].race = 1
+  expect(begin_st() == false and m1("first", obs(five[1]), rows.stocks) == nil, "the Alliance: to its own city's door as before", tostring(word()))
+  fresh()
+  expect(m1("first", obs(five[1]), rows.stocks) == nil and begin_st() == true and word() == "go", "in Orgrimmar: to the ship", tostring(word()))
+  round(60)
+  expect(word() == "go" and all(function(m) return m.memory.crossing and m.memory.crossing.route and not m.way end), "each to the ship, dressed", tostring(word()))
+  for i = 1, 4 do five[i].got = "there" end
+  round(100)
+  expect(word() == "go" and not five[1].way, "one still on this side: they wait", tostring(word()))
+  five[5].got = "there"
+  round(60)
+  expect(all(gone) and all(function(m) return m.way == nil and m.stones == 0 end), "all over: a party again, dressed, nobody sent home", tostring(word()) .. " " .. tostring(word(3)))
+  expect(begin_st() == false and m1("first", obs(five[1]), rows.stocks) == bare, "and together on foot to where the guards begin", tostring(word()))
+  five[1].pos.x = five[1].pos.x - 80   -- round Grom'gol's tower: farther from it than the landing
+  expect(begin_st() == false, "a step away from the landing: no stone", tostring(word()))
+  put({ map = 0, x = bare.x, y = bare.y, z = bare.z })
+  expect(begin_st() == true and word() == "go", "there: the word is given", tostring(word()))
+  round(60)
+  expect(word() == "on" and all(function(m) return m.way and m.way.into == 34 and m.way.map == 0 and m.way.bare == bare end), "all five undressed, for the door and through it", tostring(word()))
+  put({ map = 34, x = 50, y = 1, z = -20 }) for _, m in ipairs(five) do m.ending = "done" end
+  round(60)
+  expect(all(gone) and all(function(m) return m.stones == 0 end), "all inside: a party again", tostring(word()))
+  -- One whose way ends early: home by the stone, and from there with the ship again.
+  fresh() put({ map = 0, x = bare.x, y = bare.y, z = bare.z }) begin_st() round(60)
+  five[4].ending = "Robe broke"
+  round(120)
+  expect(all(function(m) return m.stones == 1 and m.memory.crossing == nil end), "one whose way ends early: all home by the stone, once each", five[1].stones .. five[4].stones .. " " .. tostring(word(4)))
+  expect(begin_st() == true and word() == "go" and five[1].memory.crossing.sea, "and it is tried again, by the ship", tostring(word()))
+  -- On the door's land by another way, farther off than the ship's landing (Uldaman).
+  fresh() put({ map = 0, x = -6151, y = -2966, z = 210 })
+  expect(begin_st() == false, "Uldaman, and nothing known of where the stone takes us: on foot", tostring(word()))
+  HOME = 1
+  expect(begin_st() == true and word() == "home", "Uldaman, at home over the sea: home by the stone first", tostring(word()))
+  round(120)
+  expect(all(function(m) return m.stones == 1 and m.memory.crossing == nil end), "all five, once each", five[1].stones .. five[5].stones .. " " .. tostring(word(5)))
+  expect(begin_st() == true and word() == "go", "and from there to the ship", tostring(word()))
+  -- One whose stone has not begun when the leader is home: the word stands for it (Ragtok in Kargath, 2026-12-27 07:07:59).
+  fresh() put({ map = 0, x = -6655, y = -2549, z = 245 }) begin_st()
+  local function hear() for _, m in ipairs(five) do five[1].memory.heard = five[1].memory.heard or {} five[1].memory.heard[m.name] = { map = m.pos.map, time = clock / 4 } end end
+  five[3].combat = true   -- it fights
+  for _ = 1, 60 do hear() round(1) end
+  expect(five[1].stones == 1 and five[3].stones == 0 and word() == "home" and word(3) == "home", "one still fights over there: the leader, home, says home on", tostring(word()) .. " " .. tostring(word(3)))
+  five[3].combat = false
+  for _ = 1, 60 do hear() round(1) end
+  expect(five[3].stones == 1 and word() == nil and begin_st() == true and word() == "go", "it is home too: to the ship", five[3].stones .. " " .. tostring(word()))
+  fresh() put({ map = 0, x = -10000, y = 200, z = 37 })
+  expect(begin_st() == false, "nearer than the landing: on foot from where we are", tostring(word()))
+  HOME, KEY = nil, nil
+end
 if bad > 0 then error("failed: " .. bad) end

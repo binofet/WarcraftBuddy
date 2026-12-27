@@ -53,7 +53,7 @@ camp = { { 0, 0, 5000, 27 } }
 life = setup() s = rose(life, -20, 0) o = me(0, 0)
 n = 0
 while life.off_camp(o, s) and n < 100 do n = n + 1 o.tick = o.tick + 1 end
-expect(n == 11 and asked <= 12 * 9 and has("no ground without them nearer than our town"), "their ground reaches to our town: rest here, and few questions", n .. " " .. asked)
+expect(n == 3 and asked <= 4 * 9 and has("no ground without them within 300 yd"), "their ground reaches 300 yd and more: rest here, and few questions", n .. " " .. asked)
 camp = { { 0, 0, 120, 27 } }
 life = setup() s = rose(life, -20, 0)
 expect(life.off_camp(me(0, 0, { in_combat = true }), s) == false and s.camp_rose ~= nil, "in a fight: not now, but after it")
