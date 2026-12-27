@@ -9,6 +9,14 @@ local M = {}
 local quest = include("quest")
 local travel = include("travel")
 local CHAINS = include("class_chains")
+local sunk
+local function sunken()
+  if not sunk then
+    local ok, found = pcall(include, "sunken")
+    sunk = ok and type(found) == "table" and found or include("world/sunken")      -- (as quest.lua: loaded from other folders too)
+  end
+  return sunk
+end
 
 local CLASS = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [7] = "shaman", [9] = "warlock", [11] = "druid" }
 -- The spells worth a trip, by worth, per class (the spell the chain's last quest
@@ -358,6 +366,21 @@ function M.step(obs, go)
       if not t.handin then close_for_race(obs, s, t.head) end
       give_up(obs, s, t.handin and "not taken at the ender" or "nothing offered at the giver")
       return false
+    end
+    -- A taker under water: down to it once we are over it (sunken.lua). 9501's, Aqueous, stands 77 yd under the sea by the
+    -- Draenei's isles: Galgor (31) swam to the spot over it, was "stuck" there and gave up, five times on 27 Dec.
+    for _, u in ipairs(t.handin and obs.units or {}) do
+      if u.entry == t.entry and not u.dead and not u.hostile and u.quest == "reward" and sunken().depth(u) then
+        local no = type(memory.quest) == "table" and type(memory.quest.no_take) == "table" and memory.quest.no_take[u.guid]
+        local how = type(no) == "number" and obs.tick < no and "no" or sunken().down(obs, u)      -- (up for want of breath: no)
+        if how == "going" then return true end
+        if how == "there" then return quest.talk_to(obs, u) and true or false end
+        if how == "no" then
+          s.noway[t.entry] = obs.tick + 14400
+          give_up(obs, s, "no way down to the ender")
+          return false
+        end
+      end
     end
     if not t.there then t.walked = (t.walked or 0) + 1 end
     local where = go(obs, { map = t.map, x = t.x, y = t.y, z = t.z }, 20)

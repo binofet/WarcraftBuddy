@@ -760,6 +760,9 @@ function M.surface(obs)
     for _, object in ipairs(obs.objects) do
       if object.guid == d.guid and board_has(obs, object.entry) == "reward" then wanted = true end
     end
+    for _, unit in ipairs(obs.units) do
+      if unit.guid == d.guid and unit.quest == "reward" then wanted = true end       -- (class_trip.lua's: 9501's taker)
+    end
   end
   return sunken().up(obs, wanted)
 end
