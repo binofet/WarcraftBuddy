@@ -4324,6 +4324,17 @@ local function lead_inside(obs, foes)
     if not u and stop.before then
       for _, v in ipairs(obs.units) do if v.entry == stop.boss and not v.dead then u = v memory.pulling, memory.pulled_boss = v.guid, v.guid end end
     end
+    -- One who walks a round is met where he is, not at a fixed place. Over sixty yards off he is
+    -- not among those shown (whole_sight): twice the leader ran the other way, to the stop, as he came by (27 Dec 03:44, 03:46).
+    if not u and not memory.staging and stop.passer and stop.passer == stop.boss and rawget(wb, "foes") then
+      for _, v in ipairs(wb.foes(150) or {}) do
+        if v.entry == stop.boss and not v.dead then
+          u = v
+          u.name = u.name or stop.name
+          u.distance = u.distance or math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
+        end
+      end
+    end
     local at = u and is_boss(u.entry)
     -- Among so many whelps he is out of the list for a moment: that calls nothing off (22:37).
     if u then memory.pull_seen = obs.tick end

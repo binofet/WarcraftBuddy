@@ -1449,6 +1449,20 @@ do
   expect(not fetched and memory.staging, "near, but the raid is not in place: not yet")
   wait(709, 8, 79, nil, true)
   expect(fetched and not memory.staging, "all in place, the healers in theirs, and he at his turn: fetched", tostring(memory.phase))
+  -- In the crowd, not among those shown: he is still met where he is, not run from to the stop.
+  do
+    local foes = rawget(wb, "foes")
+    rawset(wb, "foes", function(range) return range < 64 and {} or { { guid = "firemaw", entry = 11983, x = b.stand.x + 88, y = b.stand.y, z = 449, distance = 64, health = 400000, max_health = 400000, hostile = true } } end)
+    fetched, did = false, {}
+    memory.pulling, memory.pulled_boss = "door", "door"      -- pulled from his door, not yet seen
+    for tick = 718, 722 do
+      memory.now = tick / 4
+      memory.passer = { d = 88, tick = tick }
+      decide(look(tick, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = {} }))
+    end
+    expect(fetched and memory.phase == "pull", "come by unseen among so many, he is met where he is", tostring(memory.phase))
+    rawset(wb, "foes", foes)
+  end
   -- He has turned and goes: not run after into the pack beyond, but waited for again; and going, he is not fetched.
   local function goes(from, n, d)
     did = {}
@@ -1461,7 +1475,7 @@ do
     end
   end
   fetched = false
-  goes(718, 6, 90)
+  goes(723, 6, 90)
   expect(memory.staging and memory.phase == "pull" and not fetched, "turned and going, he is not followed", tostring(memory.phase))
   rawset(wb, "approach", approach)
   buffs.lacking = lacking
