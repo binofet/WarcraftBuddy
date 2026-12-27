@@ -305,6 +305,7 @@ function M.spend(obs)
     local t = choose(list, tab, banned)
     if t then return take(t) end
   end
+  memory.talent_at = obs.tick      -- nothing to be had for what is left: not looked through again every tick
   return false
 end
 
