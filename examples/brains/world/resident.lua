@@ -1291,6 +1291,13 @@ local function steps(obs)
     days.step(obs, open_fields(obs), fit(obs) and not brews and not on_trip())
   end
   if travel.tunnel(obs) then return "tunnel" end
+  -- A brawl on a named ground (brawl_ground.lua, Saurfang): whoever is called and free goes, and until it is over every
+  -- tick is its. The reasons here are what we do not break off for it.
+  if include("brawl_ground").step(obs, function()
+    local r = store()
+    return (travelling or on_trip() or memory.errands and memory.errands.far) and "on a trip" or (r.buying or r.selling) and "at the auction house" or
+           memory.artisan and memory.artisan.on and both_trades() and brewing_time(obs) and "at an alchemist's work" or nil
+  end) then return "brawl" end
   -- Ganked: a call to our own, and every one of us answers when free (rally.lua
   -- keeps the caps and the level floor). Outmatched even so: home to the inn's guards.
   rally.defends = true
@@ -1473,6 +1480,7 @@ function on_input(text)
   if trades.input and trades.input(text) then return end
   if far_lessons.input(text) then return end
   if glance.input(text) then return end                                        -- "glance now", "glance 20", "glance off"
+  if include("brawl_ground").input(text) then return end                 -- "brawl <map> <x> <y> <z> ...", "brawl off"
   if fishing.input(text) then return end                                       -- "fish on", "fish off", "fish now"
   if string.match(text, "^artisan ") and artisan.input(text) then return end   -- "artisan on", "artisan purse 1500", ...
   if text == "rest" then
