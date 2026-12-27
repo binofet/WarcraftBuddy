@@ -2004,6 +2004,7 @@ function M.seek_quests(obs, side)
   local place, wider = places.best(obs), places.wider(obs)
   if wider then wb.log("most quests for us, wherever: " .. wider) end
   if not place then return false end
+  place.deaths = memory.stats.deaths or 0
   s.quest_place = place
   wb.log(string.format("no quest to do here: to %s, %.0f yd: %d for us there, %d to hand in", place.name,
                        math.sqrt((place.x - obs.x) ^ 2 + (place.y - obs.y) ^ 2), place.n, place.ends))
@@ -2016,6 +2017,15 @@ function M.quest_place(obs, side)
   if type(p) ~= "table" then return nil end
   if p.map ~= obs.map or side.towns or type(p.x) ~= "number" or type(p.y) ~= "number" or type(s.leave) == "table" then s.quest_place = nil return nil end
   local places = include("quest_places")
+  -- Killed on the way: given up, and left for longer each time (Dunhil, 35, for the Badlands: killed by the guards of
+  -- Dun Algaz and a player, risen, and at the same pass again, 26 Dec).
+  local deaths = memory.stats.deaths or 0
+  if not p.there and deaths > (type(p.deaths) == "number" and p.deaths or deaths) then
+    s.quest_place = nil
+    wb.log(string.format("killed on the way to %s: %.0f minutes without its quests", p.name or "the place", places.vain(obs, p) / 240))
+    return nil
+  end
+  p.deaths = type(p.deaths) == "number" and p.deaths or deaths
   if not p.there then
     local state = not hot_beyond(obs, side, p) and to_town(obs, p) or "stuck"
     if state == "going" then return "travel" end
