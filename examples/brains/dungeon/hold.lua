@@ -84,7 +84,7 @@ end
 
 -- Nobody but the charmed one among the foes (held, it is not even that).
 function M.alone(foes, guid)
-  if type(guid) ~= "string" then return false end
+  if type(guid) ~= "string" or guid == "none" then return false end   -- "none": the leader's word for nobody
   for _, u in ipairs(foes) do if u.guid ~= guid then return false end end
   return true
 end

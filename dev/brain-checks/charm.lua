@@ -192,4 +192,35 @@ s, word = warlock(SUCCUBUS, nil, id(2), 20)
 expect(word == 0 and string.find(s, "attack " .. id(1), 1, true) and select(2, string.gsub(s, "6358", "")) == 1, "her mana gone: he says 0, and she strikes what we strike", s .. " / " .. tostring(word))
 s, word = warlock(SUCCUBUS, nil, id(2), 20, 6358)
 expect(word == 3 and s == "", "her mana gone while she holds: still 3, and left at it", s .. " / " .. tostring(word))
+-- The healer heals on while the last one is held (Bolvar's scene, reading PR 1649: it pressed nothing).
+local function healer(what, mana, named)
+  book = { { id = 2061, name = "Flash Heal", level = 20 }, { id = 2054, name = "Heal", level = 16 }, { id = 139, name = "Renew", level = 8 }, { id = 686, name = "Smite", level = 1 } }
+  NAMES[2061], NAMES[2054], NAMES[139] = "Flash Heal", "Heal", "Renew"
+  bar = nil
+  fresh("Degmir")
+  local sp = wb.spell
+  wb.spell = function(id) local f = sp(id) if f and (id == 2061 or id == 2054) then f.effects = { 10, 0, 0 } end if f and id == 139 then f.auras = { 8, 0, 0 } end return f end
+  local LEAD, ME = "0000000000000401", "0000000000000402"
+  if what == "held" then held[id(2)] = 6358 end
+  for tick = 1, 24 do
+    local t = tick + 2000
+    local o = { tick = t, time = t / 4, guid = ME, map = 129, x = 0, y = 0, z = 0, facing = 0, health = 500, max_health = 1178, power = mana, max_power = 2824,
+      power_type = 0, base_mana = 800, level = 37, class = 5, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {},
+      objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+    o.units[1] = foe(2, 5, what ~= "held" and ME or nil)
+    if what == "held" then o.units[1].unit_flags = 0xC0000 end
+    o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 13, y = 1, z = 0, distance = 13, health = 500, max_health = 1845 }
+    o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 13, x = 13, y = 1, z = 0, health = 500, max_health = 1845,
+      power = 300, max_power = 1000, power_type = 1, level = 37, dead = false }
+    memory.now = o.time
+    on_message("Degdan", string.format("st fight 129 13.0 1.0 0.0 %s 13.0 0.0 0.0 none 0 0 0 %s", id(1), named and id(2) or "none"))
+    decide(o)
+  end
+  local n = {}
+  for _, c in ipairs(cast) do local k = (NAMES[c.id] or c.id) .. (c.on == LEAD and "@tank" or c.on == ME and "@me" or "@foe") n[k] = (n[k] or 0) + 1 end
+  return n["Flash Heal@tank"] or 0
+end
+expect(healer("held", 800, true) > 0, "the last one held, the tank hurt: healed")
+expect(healer("awake", 800, true) > 0, "the same, awake between two holds: healed")
+expect(not include("hold").alone({}, "none") and include("hold").alone({}, id(2)), "the leader names nobody: no such fight")
 if bad > 0 then error("failed: " .. bad) end

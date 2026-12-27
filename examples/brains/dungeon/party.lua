@@ -8157,6 +8157,8 @@ function follow(obs, foes, role)
   if orders.phase == "fight" and leader and not leader.dead and st.map == obs.map and include("hold").alone(foes, orders.charmed) then
     if obs.class == 9 then class.pet_hold(obs, orders.charmed) end
     if #foes > 0 then wb.stop_attack() foes = {} end
+    -- The heals of a fight are in member_fight, which this leaves out.
+    if role == "healer" and (mend.shape(obs) or mend.run(obs, leader.guid, true) or combat.support(obs)) then return end
   end
   memory.branch = "trail"
   if trail_guard(obs, foes, st, leader, orders) then return end
