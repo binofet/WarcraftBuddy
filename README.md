@@ -292,6 +292,7 @@ build/wb create "$cfg" Thrall orc shaman male
 build/wb run "$cfg"                 # play one
 build/wb ps                              # every running character
 build/wb ctl thrall status
+build/wb ctl thrall status | grep disk_  # what still waits to be written, and the slowest write so far
 build/wb ctl thrall world                # what the character knows about
 build/wb ctl thrall near 30              # units within 30 yards, nearest first
 build/wb ctl thrall path -8854 -193 82   # plan a route without moving
@@ -421,7 +422,10 @@ population can be packed many to a process.
   acts through `wb.cast`, `wb.attack`, `wb.approach`, `wb.move_to` and the
   rest, each returning what happened. The sandbox has base, math, string and
   table and nothing that touches files or bytecode; `include("name")` loads
-  a sibling file. A tick is bounded in instructions and the state in memory,
+  a sibling file, with the text it had at the last load or reload: all files
+  are read then, so a character runs one revision until it is reloaded.
+  `wb ctl <name> brain` shows which (`files_sha1`) and how many files have
+  changed on disk since (`files_changed_on_disk`). A tick is bounded in instructions and the state in memory,
   and an error costs that tick only. Reloading re-runs the file in the same
   state, and a file that does not compile leaves the running policy alone.
   Lua 5.1.5 is vendored unmodified; LuaJIT has the same API and can replace
