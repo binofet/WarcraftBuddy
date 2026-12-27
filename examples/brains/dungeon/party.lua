@@ -7122,6 +7122,11 @@ function shopping(obs)
       if type(h) == "table" and type(h.time) == "number" and obs.time - h.time < 15 then take(peer, h.start) end
     end
   end
+  local march = not party.raid and not party.escort and not party.once and include("crossing").marching(obs, here)
+  if march then   -- from the ship on: once, and only in the town we land in (below)
+    if memory.march_shop == nth then return nil end
+    need = true
+  end
   if not need and not small then return nil end
   -- Only potions or training: asked of the town a minute at a time.
   if not need then
@@ -7144,6 +7149,19 @@ function shopping(obs)
     end
     if not skip then place = p break end
     skipped = skipped + 1
+  end
+  -- From the ship to a door behind the other side's guards: only the smith of
+  -- the town we land in, once, to make room for the gear we take off; no walk
+  -- elsewhere. (Ragdan's five, Grom'gol, 2026-12-27 07:16:01: "ragmir:pt", and
+  -- the round's third stop lay some thousand yards south.)
+  if march then
+    if not place or field.gap(obs, place) > 300 then
+      say(obs, "on the march to " .. (here.name or party.instance) .. ": no smith in this town, on as we are")
+      memory.march_shop = nth
+      memory.shop, memory.shop_quit = false, { map = obs.map, x = obs.x, y = obs.y }
+      return nil
+    end
+    who[#who + 1] = "(room for what we take off)"
   end
   -- Potions or training alone start a round only in a town.
   if not need and (not place or field.gap(obs, place) > 300) then
@@ -7181,7 +7199,7 @@ function shopping(obs)
     if gone and not stone then memory.shop_far, memory.healer_out = nil, obs.tick return nil end
   end
   local unraised = raiseless(obs)
-  local home = include("ask").home(obs)
+  local home = not march and include("ask").home(obs)
   if not place or gone or home or field.gap(obs, place) > 600 then
     local f = memory.shop_far
     if type(f) ~= "table" or f.map ~= obs.map or type(f.x) ~= "number" or type(f.since) ~= "number" or obs.tick < f.since or
@@ -7260,6 +7278,7 @@ function shopping(obs)
   end
   memory.shop_far = nil
   if lacking or small then memory.start_shop = nth keep_shopped(obs.time) end
+  if march then memory.march_shop = nth end
   -- Then on to who sells water and ammunition, if that is not far from the smith.
   local stops = {}
   -- A round begun within the door's walk does not end beyond it: a stop
@@ -7279,6 +7298,10 @@ function shopping(obs)
   end
   local function add(p, what)
     if not p then return false end
+    if march and field.gap(p, place) > camp.TOWN then
+      say(obs, string.format("%s is %.0f yards from the smith: not on the march", what or "a stop", field.gap(p, place)))
+      return false
+    end
     -- Not one in the smith's own town, 300 yards: we are there anyway.
     -- (dg4a in Kharanos, 2026-12-26 02:22:51: Gnomeregan's door 1,478 yards
     -- off by the smith, the four trainers 1,525 to 1,539: all left out, a
@@ -7339,7 +7362,7 @@ function shopping(obs)
   -- 2026-12-25 04:06:24).
   local near_beasts = rawget(class, "beasts_near")
   memory.tame_plan = nil
-  if near_beasts then
+  if near_beasts and not march then
     for _, m in ipairs(obs.party or {}) do
       local name = string.lower(m.name or "")
       local h = memory.heard[name]
@@ -8968,6 +8991,7 @@ function decide(obs)
   if not party.escort and not party.raid and not party.once then
     local crossing = include("crossing")
     crossing.fit(obs, here)
+    camp.bare_soon = here ~= nil and crossing.marching(obs, here)
     if crossing.step(obs, { rows = data.instances, key = party.instance, leading = leading, leader = party[1], names = party, say = say,
                             tell = function(to, text) wb.tell(to, text) end,
                             rest = function(o) return raise.run(o) or camp.loot(o) or camp.consume(o) or camp.care(o, role_of(o)) end }) then
