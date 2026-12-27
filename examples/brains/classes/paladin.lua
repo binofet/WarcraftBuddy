@@ -117,16 +117,13 @@ local function beaten(c, friend)
   return false
 end
 
--- One look around at who can be helped by a hand or a cleanse.
+-- One look around at who can be helped by a hand; and one at who by a cleanse.
 local function hands(c)
-  local cleanse = c.known("Cleanse")
   if c.mana < 0.15 then return false end
   for _, unit in ipairs(c.obs.units) do
     if unit.is_player and unit.hostile == false and not unit.dead and unit.distance <= 29 then
       local it = afflicted(unit.guid)
       if (it.root or it.slow) and carrying(c, unit) and c.cast("Hand of Freedom", unit) then return true end
-      if it.magic and cleanse and c.cast("Cleanse", unit) then return true end
-      if it.venom and (cleanse and c.cast("Cleanse", unit) or c.cast("Purify", unit)) then return true end
       if unit.health > 1 and unit.health < unit.max_health * 0.3 and not MELEE[unit.class] and
          c.ready("Hand of Protection") and beaten(c, unit) and not carrying(c, unit) and
          not c.aura(unit, "Forbearance") and c.cast("Hand of Protection", unit) then
@@ -135,6 +132,36 @@ local function hands(c)
     end
   end
   return false
+end
+
+local function cleanses(c)
+  local cleanse = c.known("Cleanse")
+  if c.mana < 0.15 then return false end
+  for _, unit in ipairs(c.obs.units) do
+    if unit.is_player and unit.hostile == false and not unit.dead and unit.distance <= 29 then
+      local it = afflicted(unit.guid)
+      if it.magic and cleanse and c.cast("Cleanse", unit) then return true end
+      if it.venom and (cleanse and c.cast("Cleanse", unit) or c.cast("Purify", unit)) then return true end
+    end
+  end
+  return false
+end
+
+-- One who is low is healed before anybody is cleansed and before we strike: a tank
+-- went from 42% to 17% while a new disease was cleansed off him twice and an enemy was
+-- judged at 21%, 4.8 seconds without a heal begun (Stratholme, 27 Dec 09:51:46, Uther).
+-- Low: the quick Flash of Light.
+local function mend_low(c)
+  local who = c.hurt(0.35, 38)
+  if not who then return false end
+  if who == "self" then
+    if c.has("Divine Shield") and c.cast("Holy Light", "self") then return true end
+    -- Something hitting us pushes the heal back: stunned first, and the heal lands in the stun.
+    local on_us = c.obs.in_combat and c.pressed_by_melee(6)
+    local it = on_us and c.ready("Holy Light") and afflicted(on_us.guid)
+    if it and not (it.stun or it.lost) and c.cast("Hammer of Justice", on_us) then return true end
+  end
+  return c.cast("Flash of Light", who) or c.cast("Holy Light", who)
 end
 
 function M.support(c)
@@ -148,11 +175,12 @@ function M.support(c)
   if me.stun or me.lost then return c.cast("Every Man for Himself", nil, NOW) end
   local dying = c.hurt(0.15, 38)
   if dying and not c.aura(dying, "Forbearance") and c.cast("Lay on Hands", dying) then return true end
+  if hands(c) or mend_low(c) then return true end
   if (me.venom or me.magic and c.known("Cleanse")) and c.mana > 0.15 and
      (c.cast("Cleanse", "self") or me.venom and c.cast("Purify", "self")) then
     return true
   end
-  if hands(c) then return true end
+  if cleanses(c) then return true end
   -- Safe behind the shield is the time to mend ourselves properly.
   if c.has("Divine Shield") and c.hp < 0.8 then return c.cast("Holy Light", "self") end
   -- About to heal ourselves with something hitting us: stun it first, so its
@@ -164,12 +192,10 @@ function M.support(c)
   end
   -- Healing on a par with the other healers: on wsg two paladins healed 40 to
   -- 390 a minute against the priests', druids' and shamans' 340 to 940 when
-  -- they waited for 40% (22 Dec). Low: the quick Flash of Light; half down,
+  -- they waited for 40% (22 Dec). Low: above (mend_low); half down,
   -- Holy Light when nothing is hitting us to push it back; a scratch, Flash of
   -- Light while the mana lasts.
-  local who = c.hurt(0.35, 38)
-  if who then return c.cast("Flash of Light", who) or c.cast("Holy Light", who) end
-  who = c.hurt(0.6, 38)
+  local who = c.hurt(0.6, 38)
   if who then
     local hit = c.pressed_by_melee(6)
     local pushed = hit and not (afflicted(hit.guid).stun or afflicted(hit.guid).lost)   -- a stunned one pushes nothing back
@@ -220,6 +246,7 @@ function M.fight(c)
   local e, o = c.enemy, c.obs
   local me = afflicted(o.guid)
   if me.stun or me.lost then return false end   -- support has the ways out
+  if mend_low(c) then return true end           -- support is asked every other tick only (class.lua)
   local it = afflicted(e.guid)
   local left = e.health / math.max(e.max_health, 1)
   local close = c.dist <= 5
