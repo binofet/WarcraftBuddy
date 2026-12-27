@@ -65,7 +65,7 @@ local function scene(off, opt)
       local mx = n == "Ourmir" and at or x - 3
       o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), in_view = math.abs(mx - x) < 100, online = true, distance = math.abs(mx - x), x = mx, y = MEET.y, z = MEET.z,
                      health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 63, dead = dead and i == 1 or false }
-      memory.heard[string.lower(n)] = { time = o.time, map = 530, role = i == 1 and "healer" or "damage", z = MEET.z, busy = opt.busy and i == 1, dead = dead and i == 1 or false }
+      memory.heard[string.lower(n)] = { time = o.time, map = 530, role = i == 1 and (opt.role or "healer") or "damage", z = MEET.z, busy = opt.busy and i == 1, dead = dead and i == 1 or false }
     end
     decide(o)
     least, far = math.min(least, x - at), math.max(far, x - at)
@@ -84,9 +84,13 @@ expect(not heard_hs(), "nobody is sent home by the stone meanwhile", "")
 local first
 scene(600, { ticks = 40, see = function(t, d) if d < 0 and not first then first = t end end })
 expect(first and first < 20, "within its first words, no twenty seconds stood", first)
-least, far, n, moved = scene(600, { word = false })
-expect(not said_has("fights alone") and moved > 0, "no word of a fight: on as before", moved)
-least = scene(600, { ticks = 60, map = 571 })
+least = scene(600, { word = false, ticks = 2000 })
+expect(least < 31 and said_has("our healer ourmir is 600 yards off: to it first"), "no fight, but our healer, nearer than the door: gone to as well", least .. " " .. table.concat(said, " | "))
+least, far, n, moved = scene(1200, { word = false, ticks = 200 })
+expect(not said_has("to it first") and moved > 0, "our healer farther off than the door: on to the door, as before", moved)
+least, far, n, moved = scene(600, { word = false, role = "damage", ticks = 200 })
+expect(not said_has("to it first") and moved > 0, "one who is not our healer, no fight: as before", moved)
+least = scene(1200, { ticks = 60, map = 571 })
 expect(not said_has("fights alone"), "a fight on another land: not on foot", table.concat(said, " | "))
 -- Dead on our way to it: we stand, for its frame is the ghost's; up again, to it.
 local at_death, at_up

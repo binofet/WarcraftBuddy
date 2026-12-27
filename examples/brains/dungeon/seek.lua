@@ -10,6 +10,11 @@
 -- <map>"), as "hi" is said. The leader seeks it until they are together, or fifteen
 -- minutes: one who dies meanwhile gets up among the same beasts. Dead, it is
 -- waited for where we stand, since its frame shows the ghost.
+--
+-- Our healer is gone to so without a fight too, when it is nearer than the
+-- door. (The same five, 07:21:52: the healer in Honor Hold with the sickness,
+-- 520 yards behind, and the four set out for the door, 2,706 yards.) Farther
+-- off than the door, the wait at the door does it, as before.
 local M = {}
 
 local SAY = 12        -- ticks: as often as "hi"
@@ -33,11 +38,13 @@ end
 local function recent(t, now) return type(t) == "table" and type(t.time) == "number" and now >= t.time and now - t.time < FRESH end
 
 -- Whom we seek, and whether it lies dead; nil: nobody. Out on the land only.
-function M.who(obs, say)
+-- `door`: the place outside we are bound for, with its map.
+function M.who(obs, say, door)
   local now, s = obs.time, memory.sought
   if type(s) ~= "table" or type(s.name) ~= "string" or type(s.since) ~= "number" or now < s.since or s.map ~= obs.map then s = nil end
   local struck = type(memory.struck_far) == "table" and memory.struck_far or {}
-  local best
+  local best, fights
+  local to_door = type(door) == "table" and door.map == obs.map and type(door.x) == "number" and math.sqrt((door.x - obs.x) ^ 2 + (door.y - obs.y) ^ 2) or 0
   for _, m in ipairs(obs.party or {}) do
     local name = string.lower(m.name or "")
     local h = type(memory.heard) == "table" and memory.heard[name]
@@ -52,15 +59,17 @@ function M.who(obs, say)
       if not s.over then s.over = true say(obs, string.format("fifteen minutes and %s is still %.0f yards off: on without it", name, m.distance)) end
       return nil
     end
-    if here and not m.dead and not h.dead and m.distance > ROAD and recent(struck[name], now) and struck[name].map == obs.map and
-       (not best or m.distance < best.distance) then best = m end
+    if here and not m.dead and not h.dead and m.distance > ROAD then
+      local f = recent(struck[name], now) and struck[name].map == obs.map
+      if (f or h.role == "healer" and m.distance < to_door) and (not best or f and not fights or f == fights and m.distance < best.distance) then best, fights = m, f end
+    end
   end
   if not best then
     memory.sought = nil
     return nil
   end
   memory.sought = { name = string.lower(best.name), since = now, map = obs.map }
-  say(obs, string.format("%s fights alone, %.0f yards off: to it first, all of us", memory.sought.name, best.distance))
+  say(obs, string.format(fights and "%s fights alone, %.0f yards off: to it first, all of us" or "our healer %s is %.0f yards off: to it first, all of us", memory.sought.name, best.distance))
   return memory.sought.name, false
 end
 
