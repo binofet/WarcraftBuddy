@@ -3753,6 +3753,23 @@ do
   C.fight = was
 end
 
+-- Held and let go again below the ramp of Blackwing Lair: gathered at the way in, not at the top of
+-- the ramp, whose pack may live. Set down at the top, the place is there.
+for _, at in ipairs({ { x = -7495, y = -996, z = 408.6, up = false }, { x = -7505, y = -965, z = 424, up = true } }) do
+  follower("Maldan", 1, {})
+  on_input("place bwl")
+  local D = include("data").instances.bwl
+  did = {}
+  for tick = 1, 500 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(include("data").members[i], string.format("rh 469 %.0f %.0f %.0f 100 100 0 0 g%d 90", at.x, at.y, at.z, i)) end
+    decide(look(tick, 1, { map = 469, x = at.x, y = at.y, z = at.z, units = {} }))
+  end
+  local m = done("move")      -- (from the room below only after two minutes: `stranded`)
+  local to = at.up and D.arrive_too or D.arrive
+  expect(m and (m[1] - to.x) ^ 2 + (m[2] - to.y) ^ 2 < 19 ^ 2, at.up and "set down at the top of the ramp we gather there" or "from the room below we gather at the way in", m and m[1] .. " " .. m[2])
+end
+
 -- Set upon by one we never pulled, tanks holding him out of the leader's sight: the fight is not over.
 for _, way in ipairs({ "none", "fight", "ready", "walk" }) do
   local held = way ~= "none"
