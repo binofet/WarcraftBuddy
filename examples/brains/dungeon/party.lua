@@ -7830,7 +7830,7 @@ function lead(obs, foes)
     return
   end
   if not shop and not party.escort and not party.raid and not party.once and include("crossing").begin(obs, party.instance, here, say) then return end
-  go(obs, shop or here.outside.meet)
+  go(obs, shop or not party.escort and not party.raid and not party.once and include("crossing").first(obs, here) or here.outside.meet)
 end
 end
 
