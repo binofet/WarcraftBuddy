@@ -3356,6 +3356,7 @@ class LuaBrain final : public Brain {
     set(L, "range_min", static_cast<double>(info.range_min));
     set(L, "range", static_cast<double>(info.range_max));
     set(L, "range_friend", static_cast<double>(info.range_max_friend));
+    set(L, "prevention", static_cast<double>(info.prevention));   // 1: an interrupt (Kick, Counterspell) can stop it.
     set(L, "dispel", static_cast<double>(info.dispel));
     set(L, "mechanic", static_cast<double>(info.mechanic));
     set(L, "school", static_cast<double>(info.school));   // Mask: 1 physical, 2 holy, 4 fire, 8 nature, 16 frost, 32 shadow, 64 arcane.

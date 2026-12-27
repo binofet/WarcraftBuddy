@@ -3062,6 +3062,33 @@ static void test_nav() {
   CHECK(posted == 1);
 }
 
+// A Spell.dbc made up here: a spell that an interrupt can stop, a shot, and one that names neither.
+static void test_spell_prevention() {
+  char temp[] = "/tmp/wb-prevention-XXXXXX";
+  std::string dir = mkdtemp(temp);
+  constexpr uint32_t kFields = 234;
+  std::vector<uint32_t> data{0x43424457, 3, kFields, kFields * 4, 1};   // "WDBC".
+  for (auto [id, prevention] : {std::pair<uint32_t, uint32_t>{10, 1}, {20, 2}, {30, 0}}) {
+    std::vector<uint32_t> record(kFields);
+    record[0] = id, record[214] = prevention;
+    data.insert(data.end(), record.begin(), record.end());
+  }
+  std::string path = dir + "/Spell.dbc";
+  FILE* f = fopen(path.c_str(), "wb");
+  CHECK(f != nullptr);
+  if (!f) return;
+  fwrite(data.data(), 4, data.size(), f), fputc(0, f), fclose(f);
+  {
+    SpellData spells(dir);
+    SpellInfo spell;
+    CHECK(spells.ok() && spells.find(10, &spell) && spell.prevention == 1);
+    CHECK(spells.find(20, &spell) && spell.prevention == 2);
+    CHECK(spells.find(30, &spell) && spell.prevention == 0);
+  }
+  unlink(path.c_str());
+  rmdir(dir.c_str());
+}
+
 // WB_BENCH=1 build/wb_selftest: what one brain tick costs with a busy view.
 // Writes a small recording whose every value is known, and reads it back. With `keep` the file
 // stays there, for tools/record/check.py to hold the Python reader to the same values.
@@ -3849,6 +3876,7 @@ int main() {
   test_recorder();
   test_advice();
   test_nav();
+  test_spell_prevention();
   test_outdoors();
   test_all_items();
   test_sight();
