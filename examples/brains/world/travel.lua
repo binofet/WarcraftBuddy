@@ -508,6 +508,16 @@ local function hottest(obs, points, place)
 end
 M.hottest = hottest           -- life.lua judges a way from the far door of the tunnel by it
 
+-- The same for the straight line between two places of any map, for one who is not there yet and can ask for no way (a
+-- quest's taker over the sea): x, y and the level of the worst ground too high for us, or nil. The places themselves
+-- are left out, as above (M.hot judges those). A line is not the way: we bend round and fly. Of 38 quests carried over
+-- the sea and refused there as "no way", the line from the dock had such ground for 36; of 68 whose taker was reached,
+-- for 18 (newcomers, 26 Dec, 21:40 to 24:00). Few places, though: the 36 are 4 quests, the 18 are 6.
+function M.line_hot(obs, map, from, to)
+  if not wb.ground_levels then return nil end
+  return hottest({ map = map, x = from.x, y = from.y, level = obs.level, race = obs.race }, { { to.x, to.y } }, to)
+end
+
 local TUNNEL = 369            -- the Deeprun tunnel's map (M.tunnel, below)
 
 -- Where a way comes near a lift that makes it much shorter: that far it is
