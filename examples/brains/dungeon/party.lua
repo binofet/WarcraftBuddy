@@ -4608,6 +4608,17 @@ local function tally(obs)
       end
     end
   end
+  -- One killed in the moment it went out of our sight (killed_unseen.lua).
+  local stop = include("killed_unseen").step(obs, here, down)
+  if stop then
+    include("next").slain(memory.run, memory.fought, stop.boss)
+    down[stop.boss] = true
+    count("bosses")
+    memory.run.boss_at = obs.time
+    say(obs, "boss down " .. stop.name)   -- the same words: the stream and the stats read them
+    say(obs, stop.name .. " was killed out of our sight, by the server's blows: no body to open")
+    include("events").out("boss", obs.time, { name = stop.name, entry = stop.boss, fight = memory.run.pulls or 0 })
+  end
 end
 
 -- Any stance (Retaliation wants Battle Stance, which a tank is not in).
