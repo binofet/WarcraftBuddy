@@ -101,7 +101,7 @@ local function enter(obs, m, i)
   local names = {}
   if s.classes then
     for _, g in ipairs(guests()) do
-      if g.as == "fighter" and g.there and (s.classes == true or s.classes[g.class]) then names[#names + 1] = g.name end
+      if g.as == "fighter" and (g.there or type(m.came) == "table" and m.came[g.name]) and (s.classes == true or s.classes[g.class]) then names[#names + 1] = g.name end
     end
     if #names < 2 then wb.log("party: " .. s.stage .. ": " .. #names .. " to fight, left out") return enter(obs, m, i + 1) end
     referee.call(obs, { id = s.stage .. math.floor(obs.time), names = names, wait = 60 * BELL[s.stage], early = COUNTDOWN })
@@ -112,11 +112,8 @@ local function enter(obs, m, i)
   wb.log(string.format("party: %s, %d guests, %d to fight", s.stage, #guests(), #names))
 end
 
--- Everybody on the stand; with `classes`, only the fighters whom the next round calls.
-local function there_for(classes)
-  for _, g in ipairs(guests()) do
-    if not g.there and (not classes or g.as == "fighter" and (classes == true or classes[g.class])) then return false end
-  end
+local function everybody_there()
+  for _, g in ipairs(guests()) do if not g.there then return false end end
   return true
 end
 
@@ -125,9 +122,11 @@ local function lead(obs, m)
   if type(m.lead.at) ~= "number" or type(m.lead.ends) ~= "number" then m.lead = nil return end
   local s, state = PROGRAMME[m.lead.at], referee.step(obs)
   if obs.tick % 4 ~= 0 then return end
+  if type(m.came) ~= "table" then m.came = {} end           -- who was on the stand this evening: they may be called from anywhere
+  for _, g in ipairs(guests()) do if g.there then m.came[g.name] = true end end
   local done = obs.time >= m.lead.ends
   if s.stage == "arrive" then
-    done = done or there_for()
+    done = done or everybody_there()
   elseif s.classes then
     if state == "over" then
       m.winner, m.lead.won = referee.result().winner, true
@@ -137,9 +136,9 @@ local function lead(obs, m)
       m.winner = nil
       referee.stop()
     end
-    -- The next round waits for those it calls, and for nobody else. The crowning waits for nobody.
-    local next_one = PROGRAMME[m.lead.at + 1]
-    done = done or m.lead.won and (not (next_one and next_one.classes) or there_for(next_one.classes))
+    -- The next call comes at once: the fallen go from where they are to their places in the pit, and the bell waits for them
+    -- (pit.lua). Until all were back on the stand, 71 s went by in the second run of 27 December 2026 and nothing happened.
+    done = done or m.lead.won
   end
   if done then enter(obs, m, m.lead.at + 1) end
 end

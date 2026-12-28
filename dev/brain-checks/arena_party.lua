@@ -132,6 +132,9 @@ expect(count(21570, nil, "Anna") == 1 and count(21570, nil, "Bert") == 1, "each 
 local early = count(21718, "all") + count(21576, "all")
 expect(early > 0 and count(21744, "all") == 0, "rockets for the fallen, the lucky ones kept", early .. " " .. count(21744, "all"))
 expect(said("cries: G"), "the winner's name is cried", "")
+local won_steel, won_fire
+for _, l in ipairs(lines) do if string.find(l.text, "won by", 1, true) then if string.find(l.text, "steel", 1, true) then won_steel = won_steel or l.at elseif string.find(l.text, "fire", 1, true) then won_fire = won_fire or l.at end end end
+expect(won_steel and won_fire and fire.at - won_steel <= 1 and final.at - won_fire <= 1, "the next round is called as soon as one is won, the fallen of it as well", tostring(won_fire and final.at - won_fire))
 local function cried(who, from, to) local l = {} for _, x in ipairs(lines) do local c = string.match(x.text, "^party: cries: (.+)$") if c and x.who == who and x.at >= from and x.at < to then l[#l + 1] = { at = x.at, text = c } end end return l end
 for _, host in ipairs({ "Anna", "Bert" }) do
   local l = cried(host, steel.at, fire.at)
