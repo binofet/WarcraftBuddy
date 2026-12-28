@@ -124,7 +124,7 @@ local function raging(obs)
       for _, a in ipairs(wb.auras(u.guid) or {}) do
         local f = wb.spell(a.spell)
         for i, kind in ipairs(f and f.auras or {}) do
-          if (kind == FASTER or kind == HARDER) and (f.points and f.points[i] or 0) > 0 then return true end
+          if (kind == FASTER or kind == HARDER) and (f.points and f.points[i] or 0) > 0 then return u, a, f end
         end
       end
     end
@@ -172,7 +172,21 @@ local function as_bear(obs, target)
   if not M.spare and target.target ~= obs.guid and press(obs, "Faerie Fire (Feral)", target.guid) then return true end
   -- Barkskin at once against one in a rage, not only when low: Nordan went from full health to nothing in 2.4
   -- seconds (27 Dec 13:56:56), and between two decisions there was no time below a third.
-  if camp.known("Barkskin") and raging(obs) and press(obs, "Barkskin") then return true end
+  -- Each rage is written down once, with what makes it and for how long: what lasts for ever, like an aura of the
+  -- pack's, is not to draw it, and whether it does was in no log (27 Dec, asked for by the raid's count).
+  if camp.known("Barkskin") then
+    local u, a, f = raging(obs)
+    if u then
+      local pressed = press(obs, "Barkskin")
+      local key, said = u.guid .. ":" .. a.spell, type(memory.rage_said) == "table" and memory.rage_said or {}
+      if pressed or said.key ~= key then
+        memory.rage_said = { key = key }
+        wb.log(string.format("RAGE %s by %s %d, %s left: Barkskin %s", u.name or tostring(u.entry), f.name or "?", a.spell,
+          a.remaining and string.format("%.0f s", a.remaining) or "no end", pressed and "pressed" or "not ready"))
+      end
+      if pressed then return true end
+    end
+  end
   if obs.health < obs.max_health * 0.35 and (press(obs, "Survival Instincts") or press(obs, "Barkskin") or press(obs, "Frenzied Regeneration")) then return true end
   if target.distance > 5 then return true end
   -- The roar only where it is not: with two beside it a bear roared at every chance, for the roar has
