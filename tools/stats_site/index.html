@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Emberfallen: live statistics of an AI world</title>
-<meta name="description" content="Live statistics of Emberfallen, a World of Warcraft realm where every character is played by a Lua policy or a neural net, all on one machine.">
+<meta name="description" content="Live statistics of Emberfallen, a World of Warcraft realm where every character is played by a Lua policy or a neural net, on a handful of computers.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="viz-root">
@@ -21,10 +21,10 @@
   <p id="standstill" class="standstill" role="status" hidden></p>
   <section id="realm"><div class="hero"><div class="who">
     <h1><span id="hero-n">–</span> <small>characters in Emberfallen</small></h1>
-    <p class="lede">Every one of them is played by software: a Lua policy or a neural net, each logged in as an ordinary player. The realm server and most of the players run on one desktop machine. No human is at any of these keyboards, except now and then the owner's own warrior.</p>
+    <p class="lede">Every one of them is played by software: a Lua policy or a neural net, each logged in as an ordinary player. <span id="where">They share one realm but are played by several computers, listed below.</span> No human is at any of these keyboards, except now and then the owner's own warrior.</p>
   </div></div></section>
 </main>
-<footer><p>Times are realm time. Each chart names its source. Numbers come from the players' own logs and from one reading of every character a minute; nothing here is estimated unless it says so.</p></footer>
+<footer><p>Times are realm time. Each chart names its source. Numbers come from the players' own logs and from one reading of every character a minute; nothing here is estimated unless it says so. Every count of characters, and of what they do, is the whole realm, whichever machine plays them. Only processor and memory belong to a machine, and each such number names its own.</p></footer>
 <div id="tip" class="tip" role="status" hidden></div>
 <script src="charts.js"></script>
 <script src="app.js"></script>

@@ -14,6 +14,13 @@ Reads only: the group logs in local/run (each followed from where the last pass 
 rosters (names and sides only), and one `wb discover` and one `docker stats` per minute. Its only ctl calls are
 those of tools/rankings.py, four short ones for each battleground fighter every fifteen minutes.
 
+Machines. Characters can be played by several machines. `wb discover` here sees all of them (through a relay), so every
+count of characters is the whole realm. Processor and memory belong to one machine: this one is measured here, each other
+one tells its own in local/machines/<any>.json (see `others`), and costs are only ever added up over machines whose
+figure is known. What is read from logs needs the log here: most arrive by themselves in local/run, and those that do not
+are fetched as local/stats/far_logs.json says (see `fetch`). How many of each machine's characters wrote a line that was
+read here is counted, and the page says who is missing.
+
 Time. Log lines carry a time of day and no date: every line is dated by counting midnights
 back from the file's last write. Lines of the dungeon and raid policies also carry the
 policy's own clock ("DG 160674.3 ..."); it starts again whenever the client starts, so two
@@ -22,7 +29,7 @@ days can show the same reading, and it is used for nothing here.
 Nothing written here holds an account name, a host name, a path or an address; the
 owner's character is written as "Owner" and the owner's companions are not named.
 """
-import collections, glob, json, math, os, re, shutil, sqlite3, subprocess, sys, time
+import collections, glob, gzip, json, math, os, re, shlex, shutil, sqlite3, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__)) + '/'
 ROOT = (os.environ.get('WB_ROOT') or os.path.dirname(HERE.rstrip('/'))).rstrip('/') + '/'   # where build/wb and local/ are
@@ -260,10 +267,43 @@ def ticks_between(before, now):
     return sum(max(0, t - before[k]) for k, t in now.items() if k in before)
 
 
-def cores(v):
-    """A processor figure in cores, or None when it cannot be one: below zero or above the machine's threads. Such a
-    figure comes from a counter that started again (a group or the machine restarted between two readings)."""
-    return v if isinstance(v, (int, float)) and 0 <= v <= THREADS else None
+def cores(v, threads=None):
+    """A processor figure in cores, or None when it cannot be one: below zero or above the machine's threads (this machine's
+    if none are given). Such a figure comes from a counter that started again (a group or the machine restarted between two readings)."""
+    return v if isinstance(v, (int, float)) and 0 <= v <= (threads or THREADS) else None
+
+
+def players(machines, online=None, cpu=None, mem_mb=None, programs=None):
+    """What all characters' programs cost together, and for how many characters: the sum over the machines that play any.
+    A sum lacking one of them would be one machine's figure over everybody's count, so it is None. With no machines
+    listed (readings from before 28 December 2026) one machine played everybody: its own figures are the total."""
+    ms = [m for m in machines or [] if m.get('chars')]
+    if not ms: return {'chars': online, 'cpu': cores(cpu), 'mem_mb': mem_mb, 'programs': programs}
+    add = lambda k: None if any(m.get(k) is None for m in ms) else round(sum(m[k] for m in ms), 2)
+    return {'chars': sum(m['chars'] for m in ms), 'cpu': add('cpu'), 'mem_mb': add('mem_mb'), 'programs': add('programs')}
+
+
+HOLD = 10   # readings a change must last before a chart is marked with it: a restart, or a watcher that is away for some minutes, is none
+
+
+def machine_marks(readings):
+    """When the set of machines that play characters changed, for the charts: [[time, what happened]]. `readings` is
+    [(time, machines)] in order; those with no machines are from the time when one machine played everybody."""
+    out = []; now = new = None; since = n = 0; before = False
+    for ts, ms in readings:
+        if not ms: before = True; continue
+        have = frozenset(m['name'] for m in ms if m.get('chars'))
+        if now is None:
+            now = have if not before else frozenset([ms[0]['name']])
+            if before: out.append([ts, 'From here on each machine is measured by itself. The older figures of cost are those of %s alone.' % ms[0]['name']])
+        if have == now: new = None; continue
+        if have != new: new, since, n = have, ts, 0
+        n += 1
+        if n < HOLD: continue
+        out += [[since, '%s plays characters from here on.' % m] for m in sorted(have - now)]
+        out += [[since, '%s plays no characters from here on, or cannot be seen.' % m] for m in sorted(now - have)]
+        now, new = have, None
+    return out
 
 
 def restart(r):
@@ -329,7 +369,8 @@ class Collector:
         self.pending = collections.defaultdict(lambda: collections.Counter())     # (table, bucket, grp) -> counts
         self.chars = collections.defaultdict(lambda: collections.Counter())       # name -> quests, deaths, levelups
         self.money, self.killed_by, self.char_grp = {}, {}, {}
-        self.prev_pos, self.prev_cpu = {}, None
+        self.prev_pos, self.prev_cpu, self.prev_stat = {}, None, None
+        self.began, self.heard, self.asleep = time.time(), {}, set()              # heard: name -> time of the last log line read
         self.side = {}
         for f in glob.glob(ROOT + 'local/roster*.json'):
             try:
@@ -394,10 +435,30 @@ class Collector:
         self.epoch0 = best[1] if best else None
 
     # ---- the logs ---------------------------------------------------------------------------------------------
+    def fetch(self, path=None):
+        """Logs on another machine that nobody sends here: what they gained since the last time, over ssh, at most 4 MB each.
+        local/stats/far_logs.json (never in the repository): [{"ssh": ["-F", "a config file", "a host"], "from": "a path there",
+        "to": "lab3-alliance.far.log"}]. The copy goes to far/ in the data folder and is read like any other log; `to` begins
+        with the group's name and must not be the name of a log in local/run. The copy's length is where the next piece begins."""
+        try: jobs = json.load(open(path or ROOT + 'local/stats/far_logs.json'))
+        except (OSError, ValueError): return
+        os.makedirs(self.data + 'far', exist_ok=True)
+        for j in jobs:
+            to = self.data + 'far/' + os.path.basename(j['to']); have = os.path.getsize(to) if os.path.exists(to) else 0; f = shlex.quote(j['from'])
+            ask = 's=$(stat -c %%s %s) || exit 1; a=%d; [ $s -ge $a ] || a=0; echo $a; tail -c +$((a+1)) %s | head -c 4194304 | gzip -3' % (f, have, f)
+            try: out = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8'] + j['ssh'] + [ask], capture_output=True, timeout=40, stdin=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError): continue
+            head, _, body = out.stdout.partition(b'\n')
+            if out.returncode or not head.isdigit(): continue
+            try: got = gzip.decompress(body)
+            except (OSError, EOFError): continue
+            if got or int(head) < have:                       # a shorter file there is a new one: the copy begins again
+                with open(to, 'ab' if int(head) else 'wb') as h: h.write(got)
+
     def follow(self):
         cur = self.db.cursor()
         known = {r[0]: r[1:] for r in cur.execute('select file, inode, pos, day, tod from offsets')}
-        for path in sorted(glob.glob(self.run + '*.log')):
+        for path in sorted(glob.glob(self.run + '*.log') + glob.glob(self.data + 'far/*.log')):
             name = os.path.basename(path); grp = group_of(name)
             if grp not in GROUPS and not dungeon_group(grp): continue
             try: st = os.stat(path)
@@ -416,7 +477,8 @@ class Collector:
                     if line[2:3] != b':' or line[8:9] != b'.': continue
                     try: t = int(line[0:2]) * 3600 + int(line[3:5]) * 60 + int(line[6:8])
                     except ValueError: continue
-                    if t < tod - BACK: day = self.day_before(day, -1)
+                    # A midnight; but no line is from tomorrow: lines of another machine that arrive late, after newer ones, step back too.
+                    if t < tod - BACK and self.midnight(day) + 86400 + t < time.time() + 3600: day = self.day_before(day, -1)
                     tod = t
                     if b'lua: ' not in line and b' level ' not in line: continue
                     self.line(grp, line, day, t)
@@ -427,7 +489,7 @@ class Collector:
         m = RE_HEAD.match(raw)
         if not m: return
         who = m.group(5).decode('ascii', 'replace'); text = m.group(6).decode('utf-8', 'replace').rstrip()
-        ts = self.midnight(day) + tod + float('0.' + m.group(4).decode())
+        ts = self.midnight(day) + tod + float('0.' + m.group(4).decode()); self.heard[who.lower()] = max(ts, self.heard.get(who.lower(), 0))
         if text.startswith('lua: DG ') or text.startswith('lua: RAID '):
             return self.policy(grp, who, text[5:], ts)
         if not text.startswith('lua: '):
@@ -565,19 +627,48 @@ class Collector:
             except (OSError, ValueError, StopIteration, IndexError): pass
         return cpu, rss, n, time.time()
 
+    def busy(self):
+        """Threads of this machine that had work since the last reading, whatever the work: the other machines tell the same figure."""
+        try: v = [int(x) for x in open('/proc/stat').readline().split()[1:9]]
+        except (OSError, ValueError): return None
+        old, self.prev_stat = self.prev_stat, (v[3] + v[4], sum(v))
+        if not old or self.prev_stat[1] <= old[1]: return None
+        return round((os.cpu_count() or 1) * (1 - (self.prev_stat[0] - old[0]) / (self.prev_stat[1] - old[1])), 1)
+
     def others(self, now, path=None):
         """The other machines that play characters or do other work for the realm: local/machines/<any>.json, written by
-        whoever watches that machine, each {name, at, threads, busy, cpu, mem_mb, does, rows, names}: `rows` as in `wb discover` for characters who cannot be
-        seen from here, `names` (lower case) for those who can, through a relay.
-        A file older than three minutes is a machine that cannot be seen: named, without numbers and without characters."""
+        whoever watches that machine, each {name, at, threads, busy, cpu, mem_mb, programs, does, rows, names}: `rows` as in
+        `wb discover` for characters who cannot be seen from here, `names` (lower case) for those who can, through a relay.
+        `cpu` and `mem_mb` are of its characters' programs, `busy` of the whole machine.
+        A file older than three minutes is a machine that cannot be seen: named, with the time it was last seen and how many
+        characters lived there then, and without any other number."""
         out = []
         for f in sorted(glob.glob(path or ROOT + 'local/machines/*.json')):
             try:
-                m = json.load(open(f)); seen = 0 <= now - m['at'] < 180
-                out.append({'name': str(m['name']), 'does': str(m.get('does', '')), 'seen': seen, 'threads': m.get('threads'), 'busy': m.get('busy') if seen else None,
-                            'cpu': m.get('cpu') if seen else None, 'mem_mb': m.get('mem_mb') if seen else None, 'names': [str(n) for n in m.get('names', [])] if seen else [], 'rows': [r for r in m.get('rows', []) if isinstance(r, dict) and r.get('character')] if seen else []})
+                m = json.load(open(f)); seen = 0 <= now - m['at'] < 180; th = m.get('threads')
+                rows = [r for r in m.get('rows') or [] if isinstance(r, dict) and r.get('character')]; names = [str(n).lower() for n in m.get('names') or []]
+                o = {'name': str(m['name']), 'does': str(m.get('does', '')), 'seen': seen, 'at': int(m['at']), 'threads': th, 'lives': len(set(names) | {r['character'].lower() for r in rows})}
+                o.update({'busy': cores(m.get('busy'), th), 'cpu': cores(m.get('cpu'), th), 'mem_mb': m.get('mem_mb'), 'programs': m.get('programs'), 'names': names, 'rows': rows} if seen else
+                         {'busy': None, 'cpu': None, 'mem_mb': None, 'programs': None, 'names': [], 'rows': [], 'asleep': names + [r['character'].lower() for r in rows]})
+                out.append(o)
             except (OSError, ValueError, KeyError, TypeError): pass
         return out
+
+    def share(self, rows, machines, now):
+        """Puts every character on the machine that plays it. Gives all rows, and the names of those played here."""
+        here = {r['character'].lower() for r in rows}; own = set(here); self.asleep = set()
+        for m in machines:
+            joined = own & set(m.pop('names')); own -= joined          # seen from here through a relay, played there
+            more = [r for r in m.pop('rows') if r.get('state') == 'in_world' and r['character'].lower() not in here]
+            here |= {r['character'].lower() for r in more}; rows = rows + more
+            self.asleep |= set(m.pop('asleep', []))
+            m['chars'] = len(more) + len(joined); m['logs'] = self.logged(joined | {r['character'].lower() for r in more}, now)
+        return rows, own
+
+    def logged(self, names, now):
+        """How many of these characters wrote a log line that was read here in the last half hour (everybody writes one every
+        few minutes); None while this collector has not run that long."""
+        return sum(self.heard.get(n, 0) > now - 1800 for n in names) if now - self.began > 1800 else None
 
     def latency(self):
         """Not used on the page. The client's "latency" runs from the moment it sends a ping to the moment its own loop
@@ -598,18 +689,12 @@ class Collector:
                 except ValueError: pass
         rows = [r for r in rows if r.get('state') == 'in_world']
         if not rows: return None
-        now = int(time.time()); machines = self.others(now); here = {r['character'] for r in rows}; own = len(rows)
-        ours = {n.lower() for n in here}
-        for m in machines:
-            joined = len(ours & set(m.pop('names'))); own -= joined   # Seen from here through a relay, played there.
-            more = [r for r in m.pop('rows') if r.get('state') == 'in_world' and r['character'] not in here]
-            here |= {r['character'] for r in more}; rows += more; m['chars'] = len(more) + joined
+        now = int(time.time()); machines = self.others(now); rows, own = self.share(rows, machines, now)
         cpu, rss, procs, at = self.load(); used = None
         if self.prev_cpu: used = cores(round(ticks_between(self.prev_cpu[0], cpu) / os.sysconf('SC_CLK_TCK') / max(1e-6, at - self.prev_cpu[1]), 2))
         self.prev_cpu = (cpu, at)
-        try: busy = round(os.getloadavg()[0], 1)
-        except OSError: busy = None
-        if machines: machines.insert(0, {'name': PRIVATE.get('machine') or 'Main machine', 'does': 'realm server, stream and most characters', 'seen': True, 'threads': os.cpu_count(), 'busy': busy, 'cpu': used, 'mem_mb': rss // 1024, 'chars': own})
+        machines.insert(0, {'name': PRIVATE.get('machine') or 'Main machine', 'does': PRIVATE.get('machine_does') or 'the realm server, the stream and characters', 'seen': True, 'at': now, 'main': True,
+                            'threads': os.cpu_count(), 'busy': self.busy(), 'cpu': used, 'mem_mb': rss // 1024, 'programs': procs, 'chars': len(own), 'lives': len(own), 'logs': self.logged(own, now)})
         lat = self.latency() if with_latency else (None, None)
         srv = self.server()
         levels = [0] * 81; classes = collections.Counter(); races = collections.Counter(); kinds = collections.Counter(); maps = collections.Counter()
@@ -745,6 +830,10 @@ class Collector:
         j = json.loads(row[9]); now = time.time()
         cpu = q('select cpu, j from samples where cpu between 0 and ? order by ts desc limit 1', (THREADS,)).fetchone() or (None, '{}')
         srv = json.loads(cpu[1])
+        everybody = {}                                # the newest of the last ten readings in which every machine's cost is known
+        for on, c, mem, pr, js in q('select online, cpu, mem_mb, procs, j from samples order by ts desc limit 10'):
+            everybody = players(json.loads(js or '{}').get('machines'), on, c, mem, pr)
+            if everybody['cpu'] is not None: break
         ticker = []
         for ts, who, kind, text in q("select ts, who, kind, text from notable where kind='level' order by ts desc limit 12"):
             ticker.append([int(ts), 'level', self.nm(who), 'reached level ' + text])
@@ -762,7 +851,7 @@ class Collector:
         self.put('live.json', {
             'at': row[0], 'step': STEP, 'online': row[1], 'cpu': cpu[0], 'srv_cpu': cores(srv.get('srv_cpu')), 'srv_mem_mb': srv.get('srv_mem_mb'), 'mem_mb': row[3], 'procs': row[4], 
             'in_combat': row[7], 'dead': row[8], 'levels': j['levels'], 'classes': j['classes'], 'races': j['races'], 'kinds': j['kinds'],
-            'sides': j['sides'], 'maps': j['maps'], 'machines': j.get('machines', []), 'pts': (extra or {}).get('pts', []), 'ticker': ticker[:24], 'last_run': last_run,
+            'sides': j['sides'], 'maps': j['maps'], 'machines': j.get('machines', []), 'players': everybody, 'pts': (extra or {}).get('pts', []), 'ticker': ticker[:24], 'last_run': last_run,
             'hour': {'quests': hour[0], 'levelups': hour[1], 'deaths': hour[2], 'xp': hour[3]},
             'totals': {'bg_matches': q('select count(*) from bg').fetchone()[0],
                        'dungeon_runs': q("select count(*) from ev where src='dg' and kind='run_end'").fetchone()[0],
@@ -868,16 +957,22 @@ class Collector:
 
     def write_history(self):
         q = self.db.execute; now = time.time()
-        samples = []
+        samples = []; told = []                       # `cpu` and `mem_mb` of a sample are this machine's; the two last columns are all machines'
         for r in q('select ts, online, cpu, mem_mb, null, null, in_combat, dead, j from samples order by ts'):
             jj = json.loads(r[8]) if r[8] else {}
-            samples.append([r[0], r[1], cores(r[2])] + list(r[3:8]) + [cores(jj.get('srv_cpu')), jj.get('srv_mem_mb')])
+            samples.append([r[0], r[1], cores(r[2])] + list(r[3:8]) + [cores(jj.get('srv_cpu')), jj.get('srv_mem_mb')]); ms = jj.get('machines') or []
+            all_ = players(ms, r[1], r[2], r[3]); samples[-1] += [all_['cpu'], all_['mem_mb']]; told.append((r[0], ms))
+        marks = machine_marks(told)
         if len(samples) > 3000:                       # older than a day: one point in five
-            cut = now - 86400; samples = [s for i, s in enumerate(samples) if s[0] >= cut or i % 5 == 0]
+            cut = now - 86400; keep = [i for i, s in enumerate(samples) if s[0] >= cut or i % 5 == 0]; samples, told = [samples[i] for i in keep], [told[i] for i in keep]
+        machines = {}
+        for ts, ms in told:
+            for m in ms: machines.setdefault(m['name'], []).append([ts, m.get('chars') if m.get('seen') else None, cores(m.get('cpu'), m.get('threads')), m.get('mem_mb')])
+        machines = {n: v for n, v in machines.items() if any(x[1] for x in v)}        # those that play characters
         old = []
         try:                                          # the old page's five-minute history, for the time before this collector
             for l in open(self.data + 'history.jsonl' if os.path.exists(self.data + 'history.jsonl') else ROOT + 'local/stats/history.jsonl'):
-                h = json.loads(l); old.append([int(time.mktime(time.strptime(h['at'], '%Y-%m-%d %H:%M:%S'))), h.get('n'), cores(h.get('cpu')), None, h.get('lat'), None, None, None, None, None])
+                h = json.loads(l); old.append([int(time.mktime(time.strptime(h['at'], '%Y-%m-%d %H:%M:%S'))), h.get('n'), cores(h.get('cpu')), None, h.get('lat'), None, None, None, None, None, cores(h.get('cpu')), None])
         except (OSError, ValueError, KeyError): pass
         first = samples[0][0] if samples else now
         world = collections.defaultdict(lambda: [0, 0, 0, 0, 0, 0])
@@ -891,7 +986,7 @@ class Collector:
             a = act[row[0]]
             for i in range(len(ACT)): a[i] += row[1 + i]
         self.put('history.json', {
-            'samples': [s for s in old if s[0] < first] + samples, 'bucket': BUCKET,
+            'samples': [s for s in old if s[0] < first] + samples, 'machines': machines, 'marks': marks, 'bucket': BUCKET,
             'world': [[b * BUCKET] + v for b, v in sorted(world.items())],
             'world_by_group': {g: [[b * BUCKET] + v for b, v in sorted(d.items())] for g, d in bykind.items()},
             'act_keys': ACT, 'act': [[b * BUCKET] + v for b, v in sorted(act.items())],
@@ -990,7 +1085,8 @@ class Collector:
                                 'deaths_total': q('select count(*) from deaths').fetchone()[0],
                                 'since': q('select min(bucket) from world').fetchone()[0]})
         cols = ['name', 'grp', 'side', 'race', 'class', 'level', 'money', 'quests', 'deaths', 'levelups', 'dist', 'damage', 'healing']
-        people = [[self.nm(r[0])] + list(r[1:10]) + [int(r[10] or 0), r[11], r[12]] for r in q('select %s from chars where last_ts>? order by name' % ', '.join(cols), (now - 86400,)) if r[0].lower() not in self.companions]
+        people = [[self.nm(r[0])] + list(r[1:10]) + [int(r[10] or 0), r[11], r[12]] for r in q('select %s, last_ts from chars order by name' % ', '.join(cols))
+                  if ((r[13] or 0) > now - 86400 or r[0].lower() in self.asleep) and r[0].lower() not in self.companions]
         self.put('people.json', {'cols': cols, 'rows': people, 'dist_since': q('select min(ts) from samples').fetchone()[0]})
 
     # ---- main -------------------------------------------------------------------------------------------------
@@ -1031,6 +1127,7 @@ class Collector:
         n = 0
         while True:
             t0 = time.time()
+            if n % 10 == 0: self.fetch()
             self.follow()
             extra = self.sample(with_latency=False)   # the client's figure is not network latency: see latency()
             self.write_live(extra)
