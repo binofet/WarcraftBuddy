@@ -2687,7 +2687,7 @@ local function planted_near(obs, after)
   -- film: two Proximity Bombs thrown among us, five seconds each, then 1,800
   -- on all within ten yards; healer and warlock dead, the tank after them.)
   for _, g in ipairs(obs.objects or {}) do
-    if g.type == 6 and not string.find(g.name or "", "Trap", 1, true) then list[#list + 1] = g end
+    if g.type == 6 and not string.find(g.name or "", "Trap", 1, true) and not include("mines").harmless(here, g) then list[#list + 1] = g end
   end
   for _, u in ipairs(list) do
     if type(u.distance) == "number" and u.guid and type(u.x) == "number" then
