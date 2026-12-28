@@ -53,6 +53,21 @@ expect(with(1000) == nil, "a calm town on this side: no ride to a seen one", wit
 board.dunhil.seen["Freewind Post"] = 100000
 expect(with(1000) == "Tarren Mill", "all seen: by levels again", with(1000))
 side.hubs[3] = nil
+-- A map all of whose towns are for lower levels (the Draenei's isles past 20): a seen town is better than staying.
+do
+  board.dunhil = { seen = { ["Tarren Mill"] = 100000, ["The Sepulcher"] = 100000 } }
+  local function ask(t) memory.life, said = {}, {} return name(life.worked_out(o(t, 1, 0, 0), side, true)) end
+  side.hubs[3] = { name = "Azure Watch", map = 1, x = 0, y = 0, z = 0, from = 5, to = 20 }
+  expect(ask(1000) == "Tarren Mill" and said[1] and said[1]:find("a ride to Tarren Mill, though", 1, true), "every town here for lower levels, both over there seen: the ride all the same, and said", said[1])
+  board.dunhil.seen["The Sepulcher"] = nil
+  expect(ask(1000) == "The Sepulcher", "one of them calm: that one")
+  board.dunhil.seen["The Sepulcher"] = 100000
+  side.hubs[3].to = 27
+  expect(ask(1000) == nil, "a town here still for our level: no ride to a seen one, as before")
+  side.hubs[3].from, side.hubs[3].to = 30, 40
+  expect(ask(1000) == nil, "a town here for a level to come: as before")
+  side.hubs[3] = nil
+end
 -- Just landed, by Tarren Mill's side of the map.
 board.dunhil = { seen = { ["Tarren Mill"] = 100000 } }
 memory.life = {}
