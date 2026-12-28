@@ -37,13 +37,37 @@ end
 -- 2026-12-26 03:48:47 to 03:49:16: fourteen orcs dead about the tank, thirty
 -- units near, and he stood in two of Broggok's clouds to his death, 1,100 a
 -- second at the end; the four farther off saw them.)
+-- And any other, known by the spell's own data: it leaves an area on the ground (effect 27) that takes
+-- health from who stands in it, and is cast without a range, so it lies where its caster stands or fell.
+-- What it takes from one who stands in it to its end, else nil. (Scholomance, 28 Dec 2026, 01:32:29 to
+-- 01:33:08, from the healer's recording: a Diseased Ghoul leaves a Cloud of Disease as it dies, 350 a second
+-- within five yards for twenty seconds. Two lay about the place where Hoxdan's five went to rest; all
+-- stood in them, the healer spent all its mana against it, and two died with nobody fighting them.)
+local GROUND, HURTS = 27, { [3] = true, [53] = true }   -- damage by and by, a leech
+local ground = {}   -- by spell: false, or { takes }
+local function ground_of(spell)
+  if ground[spell] == nil then
+    ground[spell] = false
+    local ok, f = pcall(wb.spell, spell)
+    if ok and type(f) == "table" and f.range == 0 and type(f.duration) == "number" and f.duration > 0 and type(f.effects) == "table" and type(f.auras) == "table" then
+      for i = 1, 3 do
+        if f.effects[i] == GROUND and HURTS[f.auras[i] or 0] and type(f.points) == "table" and type(f.points[i]) == "number" and f.points[i] > 0 then
+          local every = type(f.periods) == "table" and type(f.periods[i]) == "number" and f.periods[i] > 0 and f.periods[i] or 1
+          ground[spell] = { takes = f.points[i] * f.duration / every, name = f.name }
+        end
+      end
+    end
+  end
+  return ground[spell]
+end
+
 local function lay(obs, here)
   local rows = here and type(here.clouds) == "table" and obs.map == here.map and here.clouds
   local list = type(memory.laid) == "table" and memory.laid or {}
   for i = #list, 1, -1 do
     local c = list[i]
     if type(c) ~= "table" or type(c.x) ~= "number" or type(c.y) ~= "number" or type(c.at) ~= "number" or type(c.till) ~= "number" or
-       not rows or obs.time < c.at or obs.time >= c.till then table.remove(list, i) end
+       not rows and not c.takes or c.map and c.map ~= obs.map or obs.time < c.at or obs.time >= c.till then table.remove(list, i) end
   end
   if rows and rawget(wb, "casts") then
     for _, u in ipairs(obs.units or {}) do
@@ -64,6 +88,23 @@ local function lay(obs, here)
       end
     end
   end
+  if rawget(wb, "casts") and rawget(wb, "spell") then
+    for _, u in ipairs(obs.units or {}) do
+      if not u.is_player and not u.in_party and (u.hostile or u.dead) and type(u.x) == "number" and type(u.y) == "number" then
+        for _, c in ipairs(wb.casts(u.guid, 2) or {}) do
+          local g = c.went and type(c.spell) == "number" and not (rows and rows[c.spell]) and ground_of(c.spell)
+          if g then
+            local at, known = obs.time - (c.ago or 0), false
+            for _, k in ipairs(list) do if k.by == u.guid and k.spell == c.spell and math.abs(k.at - at) < 3 then known = true end end
+            if not known then
+              list[#list + 1] = { guid = string.format("laid:%s:%.0f", u.guid, at), by = u.guid, spell = c.spell, name = (u.name or "?") .. "'s " .. (g.name or c.spell),
+                                  x = u.x, y = u.y, z = u.z, map = obs.map, takes = g.takes, at = at, till = at + wb.spell(c.spell).duration }
+            end
+          end
+        end
+      end
+    end
+  end
   memory.laid = #list > 0 and list or nil
 end
 
@@ -72,7 +113,8 @@ function M.laid(obs, clouds)
   local out = {}
   for _, c in ipairs(type(memory.laid) == "table" and memory.laid or {}) do
     if type(c) == "table" and type(c.x) == "number" and type(c.y) == "number" then
-      local seen = false
+      -- In a fight only what would take all the health we have left (field.clouds); out of one there is no reason to stand in any.
+      local seen = type(c.takes) == "number" and obs.in_combat and #(include("field").engaged(obs, include("field").ours(obs))) > 0 and c.takes < (obs.health or 0)
       for _, u in ipairs(clouds or {}) do if (u.x - c.x) ^ 2 + (u.y - c.y) ^ 2 < 25 then seen = true end end
       if not seen then
         out[#out + 1] = { guid = c.guid, name = c.name, x = c.x, y = c.y, z = c.z, distance = math.sqrt((obs.x - c.x) ^ 2 + (obs.y - c.y) ^ 2) }
