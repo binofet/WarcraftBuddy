@@ -1,4 +1,4 @@
--- Before a run: what may go into the bank goes there, where a banker stands in view, all of
+-- Before a run: what may go into the bank goes there, where a banker stands in the same town, all of
 -- it while it takes it. For a raid's five, which sells nothing (camp.keep_all); the others
 -- sell. A wish, not a bar (Thrall, 2026-12-28): nothing allowed, no room, no way to the
 -- banker: a line, and on. All, and not only as many places as the dungeon has bosses: fives
@@ -28,6 +28,21 @@ local function banker(obs, not_him)
   return best
 end
 
+-- None in view: where the nearest of this town stands, by the client's own list. (Maldan's
+-- five, Ironforge, 2026-12-28 05:22:39: two stood at the bank, the three 45 to 50 yards
+-- farther saw no banker and set out for the dungeon; two were 700 yards off at 05:24:20.)
+local TOWN = 300   -- yards: what counts as one town for the shops (party.lua, "a smith within 300")
+local function known(obs)
+  local best
+  for _, p in ipairs(rawget(wb, "services") and wb.services(BANKER, 0) or {}) do
+    if type(p.x) == "number" and type(p.y) == "number" then
+      local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
+      if d <= TOWN and (not best or d < best.d) then best = { x = p.x, y = p.y, z = p.z, d = d } end
+    end
+  end
+  return best
+end
+
 local function newest(obs, kind)
   local e
   for _, x in ipairs(obs.errands or {}) do if x.kind == kind and type(x.id) == "number" and (not e or x.id > e.id) then e = x end end
@@ -40,8 +55,8 @@ end
 
 -- One of us. `run`: the number of the last run, one visit after each. `places`: how many
 -- free places a run wants, nil inside or with no dungeon named. `more(obs)`: at one more bag
--- for the full bank, true while it lasts. True while at it.
-function M.step(obs, places, run, items, allows, tank, more)
+-- for the full bank, true while it lasts. `walk(obs, place, within)`: M.walk's. True while at it.
+function M.step(obs, places, run, items, allows, tank, more, walk)
   if not rawget(wb, "bank") or not rawget(wb, "deposit") or type(places) ~= "number" or type(obs.free_slots) ~= "number" or
      obs.in_combat or obs.dead or obs.ghost then return false end
   local b = memory.bank_trip
@@ -66,7 +81,8 @@ function M.step(obs, places, run, items, allows, tank, more)
     b.full, b.open = nil, nil
   end
   local him = banker(obs, b.no_way)
-  if not him then
+  local at = not him and not b.asked and walk and known(obs) or nil
+  if not him and not at then
     if b.put > 0 and not b.asked then return over("the banker is out of view") end
     return false   -- none in view yet: we may pass one
   end
@@ -105,6 +121,11 @@ function M.step(obs, places, run, items, allows, tank, more)
   if not item and later then return false end   -- looked at again at the next tick; nobody is held for it
   if not item then return over(b.put == 0 and "nothing that may go there" or nil) end
 
+  if not him then
+    local how = walk(obs, at, AT)
+    if how == "going" then return true end
+    return over(how == "there" and "no banker where one should stand" or "no way to the banker")
+  end
   if him.distance > AT then
     -- No nearer than before, standing, for as long as a smith is given (camp.lua, trade).
     if b.to ~= him.guid or type(b.best) ~= "number" or him.distance < b.best - 2 then b.to, b.best, b.stood = him.guid, him.distance, 0 end
@@ -127,24 +148,25 @@ function M.step(obs, places, run, items, allows, tank, more)
   return true
 end
 
--- bank_bag.lua's own words for a walk: "there", "going", or nothing for no way, which is
+-- A walk in bank_bag.lua's own words: "there", "going", or nothing for no way, which is
 -- said after as long without a step nearer as a smith is given (camp.lua, trade).
-local TOWN = 300   -- yards: what counts as one town for the shops (party.lua, "a smith within 300")
+function M.walk(go, why)
+  local at
+  return function(o, p, within)
+    local d = math.sqrt((p.x - o.x) ^ 2 + (p.y - o.y) ^ 2)
+    if d <= within then return "there" end
+    if not at or at.x ~= p.x or at.y ~= p.y or d < at.best - 2 then at = { x = p.x, y = p.y, best = d, stood = 0 } end
+    if not o.moving then at.stood = at.stood + 1 end
+    if at.stood > 160 then return nil end
+    go(o, p, why)
+    return "going"
+  end
+end
 function M.more(go)
   local ok, bag = pcall(include, "bank_bag")
   if not ok or type(bag) ~= "table" then return nil end   -- not there yet: as if none were to be had
-  local at
-  return function(obs)
-    return bag.step(obs, { spend = obs.money or 0, near = TOWN }, function(o, p, within)
-      local d = math.sqrt((p.x - o.x) ^ 2 + (p.y - o.y) ^ 2)
-      if d <= within then return "there" end
-      if not at or at.x ~= p.x or at.y ~= p.y or d < at.best - 2 then at = { x = p.x, y = p.y, best = d, stood = 0 } end
-      if not o.moving then at.stood = at.stood + 1 end
-      if at.stood > 160 then return nil end
-      go(o, p, "to the bank's new bag")
-      return "going"
-    end)
-  end
+  local walk = M.walk(go, "to the bank's new bag")
+  return function(obs) return bag.step(obs, { spend = obs.money or 0, near = TOWN }, walk) end
 end
 
 -- The others wait: whoever is at it tells the leader each second, who stands meanwhile.

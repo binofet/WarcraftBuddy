@@ -41,13 +41,13 @@ local function run(w)
   TANK, LATE = (w.name or "Vendan") == "Vendan", w.late or 0
   bags[#bags + 1] = { guid = "worn", entry = 1, count = 1, worn = true, inventory_type = 5, quality = 4 }
   bags[#bags + 1] = { guid = "bag", entry = 1, count = 1, inventory_type = 18, quality = 1 }
-  local gone = 0
+  local gone, walked = 0, 0
   BAG = w.bag
   local function errand(kind, stage, code) id = id + 1 errands = { { id = id, kind = kind, stage = "sent", code = 0, age = 0, till = t + 2, becomes = stage, with = code } } end
   wb = setmetatable({ name = w.name or "Vendan", log = function(s) said[#said + 1] = s end, kept = function() return {} end, keep = none,
     tell = function(n, s) if s == "atbank" then told[#told + 1] = n end end, items = function() return bags end,
-    path = function(x, y, z) return { length = 20, points = { { x, y, z } }, partial = false } end, move_to = function() moved = moved + 1 return true end,
-    approach = function(g) if g == "banker" and not w.stuck then dist = math.max(2, dist - 5) end return true end,
+    path = function(x, y, z) return { length = 20, points = { { x, y, z } }, partial = false } end, move_to = function(x) moved = moved + 1 if w.known and not w.stuck and math.abs(x + 4895) < 5 then walked = walked + 5 end return true end,
+    approach = function(g) if g == "banker" and not w.stuck then if w.known then walked = math.min(w.known - 2, walked + 5) else dist = math.max(2, dist - 5) end end return true end,
     bank_items = function() return {}, room + (BAG and BAG.opened and 12 or 0), 1, 100000 end,
     bank = function() opened = opened + 1 errand("bank", w.shut and "failed" or "done", 0) return true end,
     deposit = function(g)
@@ -61,7 +61,7 @@ local function run(w)
       errand("deposit", "done", 0)
     end,
     item = function(e) return { class = e == 9 and 9 or e == 3 and 4 or 7, subclass = 0, quality = 3, inventory_type = 0 } end,
-    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end, combo_points = function() return 0 end,
+    spellbook = function() return {} end, spell_count = function() return 0 end, services = function(f) return f == 0x20000 and w.known and { { entry = 2461, x = -4895, y = -1000 - w.known, z = 504 } } or {} end, sellers = function() return {} end, combo_points = function() return 0 end,
     cooldown = function() return 0 end, spawns = function() return {} end, uses = function() return {} end, on_mount = function() return false end }, { __index = function() return none end })
   if w.old_client then rawset(wb, "bank", nil) end
   memory = { shop = false }
@@ -76,7 +76,8 @@ local function run(w)
     local o = { tick = t, time = t / 4, guid = "0000000000000400", map = 0, x = -4895, y = -1000, z = 504, facing = 0, health = 6000, max_health = 6000, power = 50, max_power = 100, power_type = 1,
                 level = 60, race = 1, class = 1, money = 100000, free_slots = (w.free or 2) + gone, items = bags, quests = w.quests, objects = {}, party = {}, errands = errands, presses = {}, auras = {}, base_mana = 100,
                 run_speed = 7, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false, casting_spell = 0, units = {} }
-    if not w.nobody then
+    if w.known then o.y, dist = -1000 - walked, w.known - walked end
+    if not w.nobody and not (w.known and dist > 40) then
       o.units[1] = { guid = "banker", name = "Soleil Stonemantle", entry = 2461, x = -4895, y = -1000 - dist, z = 504, distance = dist, level = 30, health = 100, max_health = 100, hostile = false, dead = false,
                      npc_flags = 0x20001, unit_flags = 0, reach = 1.5, facing = 0, moving = false, casting_spell = 0 }
     end
@@ -133,6 +134,16 @@ run({ free = 2, goods = 20, stuck = true })
 expect(#put == 0 and has("no way to Soleil Stonemantle"), "no way to him: given up", all())
 run({ free = 2, goods = 20, nobody = true })
 expect(#put == 0 and not has("bank:"), "no banker in view: nothing")
+run({ free = 2, goods = 20, known = 90 })
+expect(#put == 20 and has("20 stacks put in"), "a banker of the town out of view: to where one stands", #put .. " " .. all())
+run({ free = 2, goods = 20, known = 400 })
+expect(#put == 0 and not has("bank:"), "none within this town: nothing", all())
+run({ free = 2, kept = 20, known = 90 })
+expect(#put == 0 and opened == 0 and has("0 stacks put in, 2 free places for 10 bosses: nothing that may go there"), "nothing allowed: nobody walks there for nothing", moved .. " " .. all())
+run({ free = 2, goods = 20, known = 90, nobody = true })
+expect(#put == 0 and has("no banker where one should stand"), "nobody there: said, and on", all())
+run({ free = 2, goods = 20, known = 90, stuck = true })
+expect(#put == 0 and has("no way to the banker"), "no way there: given up", all())
 run({ free = 2, goods = 20, no_list = true })
 expect(#put == 0, "no list of what may go: nothing", #put)
 run({ free = 2, goods = 20, old_client = true })
