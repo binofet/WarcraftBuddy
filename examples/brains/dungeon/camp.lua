@@ -124,8 +124,23 @@ local function in_reach(unit)
   return unit.distance < 30 or M.boss(unit) and not (memory.looted and memory.looted[unit.guid])
 end
 
+-- In combat by the server's mark alone, nobody in view fighting: no reason to leave a body closed. The server opens
+-- one in combat too (AzerothCore, WorldSession::HandleLootOpcode and Player::SendLoot ask only whether we are
+-- alive, stunned, charmed, fleeing or falling). (Rattlegore, 28 December 2026, 07:18:28: Malsyn eight yards off with
+-- two places free, held in combat by a Rat far out of view: "left closed: in a fight". The four others had opened it and
+-- found nothing left for them; the Viewing Room Key was never had.)
+local function fighting(obs)
+  if not obs.in_combat then return false end
+  local ours = field.ours(obs)
+  for _, u in ipairs(obs.units or {}) do
+    if not u.dead and (u.health or 0) > 0 and field.in_fight(u) and
+       (u.hostile or not u.is_player and not ours[u.guid] and u.target and ours[u.target]) then return true end
+  end
+  return false
+end
+
 function M.loot(obs)
-  if obs.in_combat or obs.free_slots == 0 then return false end
+  if obs.free_slots == 0 or fighting(obs) then return false end
   if obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") then return true end
   memory.looted = memory.looted or {}
   local wants = obs.free_slots <= KEPT and quest_wants(obs) or nil
@@ -186,7 +201,7 @@ end
 -- Why M.loot leaves this body closed just now; nil when it would open it.
 function M.closed(obs, unit)
   if obs.free_slots == 0 then return "no free place in the bags" end
-  if obs.in_combat then return "in a fight" end
+  if fighting(obs) then return "in a fight" end
   local wants = obs.free_slots <= KEPT and quest_wants(obs) or nil
   if wants and not M.boss(unit) and not drops_one(unit.entry, wants) then return string.format("%d places left, kept for a quest", obs.free_slots) end
   if not in_reach(unit) then return string.format("%.0f yards off", unit.distance) end
