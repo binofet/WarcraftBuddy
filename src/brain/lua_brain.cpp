@@ -45,6 +45,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <type_traits>
 #include <vector>
 
 #include "base/log.h"
@@ -64,7 +65,9 @@ namespace {
 
 using namespace brain;
 
-constexpr size_t kMemoryLimit = 64u << 20;
+// A guard against a policy that hoards without end, not a ration: on 28 December 2026 the fullest of 2,131 characters held
+// 52 MB, the middle one 18, against a limit of 64 then.
+constexpr size_t kMemoryLimit = 256u << 20;
 constexpr int kHookEvery = 10000;
 constexpr int kInstructionBudget = 5'000'000;  // Per call into the policy.
 const char* const kStageNames[] = {"not_sent", "sent", "started", "launched", "failed", "unknown"};
@@ -468,6 +471,10 @@ class LuaBrain final : public Brain {
     if (!L_) return;
     ++ticks_;
     at_map_ = observation.map, at_x_ = observation.x, at_y_ = observation.y;
+    guarded([&] { decide_inside(observation, sink); });
+  }
+
+  void decide_inside(const Observation& observation, ActionSink& sink) {
     lua_getglobal(L_, "decide");
     if (!lua_isfunction(L_, -1)) {
       lua_pop(L_, 1);
@@ -494,8 +501,13 @@ class LuaBrain final : public Brain {
 
   bool on_message(const bus::Message& message, ActionSink& sink) override {
     if (message.kind != bus::kPolicy || !L_) return false;
+    guarded([&] { message_inside(message, sink); });
+    return true;
+  }
+
+  void message_inside(const bus::Message& message, ActionSink& sink) {
     lua_getglobal(L_, "on_message");
-    if (!lua_isfunction(L_, -1)) return lua_pop(L_, 1), true;
+    if (!lua_isfunction(L_, -1)) return lua_pop(L_, 1);
     // A peer is named by its socket: <runtime_dir>/<name>.sock.
     std::string peer = message.from;
     if (size_t slash = peer.rfind('/'); slash != std::string::npos) peer.erase(0, slash + 1);
@@ -503,41 +515,44 @@ class LuaBrain final : public Brain {
     lua_pushlstring(L_, peer.data(), peer.size());
     lua_pushlstring(L_, reinterpret_cast<const char*>(message.body.data()), message.body.size());
     call(2, sink);
-    return true;
   }
 
   void on_invite(const std::string& from, ActionSink& sink) override {
     if (!L_) return;
-    lua_getglobal(L_, "on_invite");
-    if (!lua_isfunction(L_, -1)) return lua_pop(L_, 1);
-    lua_pushlstring(L_, from.data(), from.size());
-    call(1, sink);
+    guarded([&] {
+      lua_getglobal(L_, "on_invite");
+      if (!lua_isfunction(L_, -1)) return lua_pop(L_, 1);
+      lua_pushlstring(L_, from.data(), from.size());
+      call(1, sink);
+    });
   }
 
   void on_roll(uint64_t source, uint32_t slot, uint32_t item, uint8_t mask, ActionSink& sink) override {
     if (!L_) return;
-    lua_getglobal(L_, "on_roll");
-    if (!lua_isfunction(L_, -1)) return lua_pop(L_, 1);
-    char text[20];
-    snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(source));
-    lua_pushstring(L_, text);
-    lua_pushnumber(L_, slot);
-    lua_pushnumber(L_, item);
-    lua_pushnumber(L_, mask);
-    call(4, sink);
+    guarded([&] {
+      lua_getglobal(L_, "on_roll");
+      if (!lua_isfunction(L_, -1)) return lua_pop(L_, 1);
+      char text[20];
+      snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(source));
+      lua_pushstring(L_, text);
+      lua_pushnumber(L_, slot);
+      lua_pushnumber(L_, item);
+      lua_pushnumber(L_, mask);
+      call(4, sink);
+    });
   }
 
   bool input(std::string_view text, ActionSink& sink, std::string* error) override {
     if (!L_) return *error = "no Lua state", false;
-    lua_getglobal(L_, "on_input");
-    if (!lua_isfunction(L_, -1)) {
-      lua_pop(L_, 1);
-      *error = "the policy defines no on_input(text) function";
-      return false;
-    }
-    lua_pushlstring(L_, text.data(), text.size());
-    uint64_t before = errors_;
-    call(1, sink);
+    const uint64_t before = errors_;
+    bool heard = true;
+    guarded([&] {
+      lua_getglobal(L_, "on_input");
+      if (!lua_isfunction(L_, -1)) return lua_pop(L_, 1), void(heard = false);
+      lua_pushlstring(L_, text.data(), text.size());
+      call(1, sink);
+    });
+    if (!heard) return *error = "the policy defines no on_input(text) function", false;
     if (errors_ != before) return *error = last_error_, false;
     return true;
   }
@@ -559,8 +574,10 @@ class LuaBrain final : public Brain {
     }
     files_ = std::move(files);
     included_.clear();
-    lua_newtable(L_);  // Forget earlier includes, so edited ones load again.
-    lua_setfield(L_, LUA_REGISTRYINDEX, "wb.included");
+    guarded([&] {
+      lua_newtable(L_);  // Forget earlier includes, so edited ones load again.
+      lua_setfield(L_, LUA_REGISTRYINDEX, "wb.included");
+    });
     budget_ = kInstructionBudget;
     if (lua_pcall(L_, 0, 0, 0) != 0) {
       std::string message = lua_tostring(L_, -1) ? lua_tostring(L_, -1) : "error";
@@ -694,6 +711,40 @@ class LuaBrain final : public Brain {
       ++brain->prof_samples_;
     }
     if ((brain->budget_ -= kHookEvery) < 0) luaL_error(L, "instruction budget exceeded");
+  }
+
+  // Runs `fn`, everything it asks of Lua included, as one protected call. Lua ends the whole program (exit(1), without
+  // a word) at an error outside one: building the observation asks for memory too, and fifty characters went with
+  // the one whose memory was full. Here it costs that character one thought.
+  template <typename Fn>
+  void guarded(Fn&& fn) {
+    auto inside = [](lua_State* L) -> int {
+      auto* f = static_cast<std::remove_reference_t<Fn>*>(lua_touserdata(L, 1));
+      lua_settop(L, 0);
+      (*f)();
+      return 0;
+    };
+    if (lua_cpcall(L_, inside, &fn) != 0) {
+      ++errors_;
+      const char* message = lua_tostring(L_, -1);
+      std::string text = strf("before or after the policy ran: %s (Lua holds %zu MB)", message ? message : "error", used_ >> 20);
+      if (text != last_error_) WB_WARN(context_.name, "lua: %s", text.c_str());
+      last_error_ = std::move(text);
+      lua_settop(L_, 0);
+      sink_ = nullptr;
+      // Whatever was half built is rubbish now.
+      if (used_ > kMemoryLimit / 2) lua_gc(L_, LUA_GCCOLLECT, 0);
+    }
+  }
+  // Should an error still find no protected call, the program at least says whose it was before it ends.
+  static int panic(lua_State* L) {
+    void* ud = nullptr;
+    lua_getallocf(L, &ud);
+    auto* brain = static_cast<LuaBrain*>(ud);
+    const char* message = lua_tostring(L, -1);
+    fprintf(stderr, "wb: ending: %s: a Lua error outside every protected call: %s (Lua holds %zu MB)\n",
+            brain->context_.name.c_str(), message ? message : "error", brain->used_ >> 20);
+    return 0;
   }
 
   // Calls the function below `args` arguments. Errors are counted and kept;
@@ -3609,6 +3660,7 @@ class LuaBrain final : public Brain {
   void open() {
     L_ = lua_newstate(allocate, this);
     if (!L_) return;
+    lua_atpanic(L_, panic);
     const luaL_Reg libraries[] = {{"", luaopen_base}, {LUA_MATHLIBNAME, luaopen_math},
                                   {LUA_STRLIBNAME, luaopen_string}, {LUA_TABLIBNAME, luaopen_table}};
     for (const luaL_Reg& lib : libraries) {

@@ -117,14 +117,15 @@ int run(const std::vector<std::string>& paths, bool list_only, const CreateArgs*
   bool asked = false;
   loop.add(sfd, EPOLLIN, [&](uint32_t) {
     signalfd_siginfo info;
-    while (read(sfd, &info, sizeof info) == sizeof info) {
-    }
+    while (read(sfd, &info, sizeof info) == sizeof info)
+      fprintf(stderr, "wb: asked to end by signal %u from process %u\n", info.ssi_signo, info.ssi_pid);
     if (asked) return loop.stop();
     asked = true;
     for (auto& character : characters) character->stop();
   });
 
   loop.run();
+  fprintf(stderr, "wb: ending: %s, %d of %zu still running\n", asked ? "as asked" : "nobody asked", running, characters.size());
   close(sfd);
 
   int rc = 0;
