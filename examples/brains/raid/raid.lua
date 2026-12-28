@@ -3616,7 +3616,7 @@ local function lead_fight(obs, foes)
       memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
       memory.behind = field.back(obs, RANGED_BACK) or memory.anchor
       -- Set upon on open ground: the fight is taken to our place off it all the same.
-      for _, f in ipairs(here.open or {}) do
+      for _, f in ipairs(ruins.open(here, obs)) do
         -- Only within 220 yards of it, as at a pull: from 308 yards the healers ran for it past
         -- another Guardian, who came at one of them 57 yards from the leader (25 Dec 02:25).
         if not upon and (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 and (obs.x - f.anchor.x) ^ 2 + (obs.y - f.anchor.y) ^ 2 < 100 ^ 2 then
@@ -4725,7 +4725,7 @@ local function lead_inside(obs, foes)
     -- Not for those far off: going back for them and up again, the leader went to and fro on the
     -- ramp for ten minutes (22:25 to 22:35).
     if why ~= "dead" and why ~= "far" then
-      for _, f in ipairs(here.open or {}) do
+      for _, f in ipairs(ruins.open(here, obs)) do
         if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < (f.wide + 40) ^ 2 and not near(obs, f.anchor, 8) then
           memory.retiring = f.anchor      -- all the way there, whatever the wait says meanwhile
           return go(obs, f.anchor)
@@ -5025,7 +5025,7 @@ local function lead_inside(obs, foes)
         set_phase(obs, "ready")
         -- Not waited for on the open ground he walks: at our place off it. He came to us at the
         -- ramp's top while we waited, and a second with him (24 Dec 21:30).
-        for _, f in ipairs(here.open or {}) do
+        for _, f in ipairs(ruins.open(here, obs)) do
           if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 and not near(obs, f.anchor, 6) then return go(obs, f.anchor) end
         end
         -- Nor within his reach: waited for at forty yards he came of himself in five seconds
@@ -5056,7 +5056,7 @@ local function lead_inside(obs, foes)
       -- "Back along our trail" moved with us: deep in the Guardians' field it lay in the field,
       -- and a second Guardian walked into every fight there (24 Dec, four wipes).
       local home
-      for _, f in ipairs(here.open or {}) do
+      for _, f in ipairs(ruins.open(here, obs)) do
         -- Within a hundred yards only (220 until 25 Dec 03:19: led 195 yards back across the field,
         -- he brought three more Guardians into the fight, at 32 to 41 yards from the leader as they joined).
         -- Only while that place is near enough: from 342 and 363 yards the others ran back to it at
