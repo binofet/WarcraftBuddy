@@ -2272,6 +2272,7 @@ end
 
 -- What a craft's lessons and goods may cost: the purse, less the repair.
 function trades.spare(obs) return purse(obs, state()) - M.repair_estimate(obs) end
+function trades.mending(obs) return M.repair_estimate(obs) end
 
 -- The auction house for who has no policy of its own for it (trades.markets): what our recipes, quests and errands ask for
 -- is bought, what we have no use for put up. Of 1,483 newcomers none had ever put up a thing; they held 2,225 copper bars,
