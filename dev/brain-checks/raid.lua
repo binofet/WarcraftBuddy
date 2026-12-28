@@ -1199,6 +1199,50 @@ do
   expect(memory.cleared == 12264, "and then in to him", table.concat(said, "|"))
 end
 
+-- One of the forty who began with an empty memory learns from the leader's order who is dead.
+follower("Malmir", 5, {})
+do
+  local b = include("data").instances.mc.stops[1].boss
+  on_message("maldan", "rs walk 409 1000 -900 -180 none 1000 -900 -180 1000 -900 -180 m1 none none 0 " .. b)
+  expect(memory.run and memory.run.down and memory.run.down[b], "the leader's order names the dead bosses", b)
+  on_message("maldan", "rs walk 409 1000 -900 -180 none 1000 -900 -180 1000 -900 -180 m1 none none 0")
+  expect(memory.run.down[b], "an order without them, from before a load, changes nothing")
+end
+
+-- A boss crowded out of the nearest twenty-four is no boss gone: the leader goes to him and does not turn back.
+follower("Maldan", 1, {})
+do
+  local h = include("data")
+  include("raid/buffs").lacking = function() return 0 end
+  local mc = h.instances.mc
+  local at, s
+  for i, v in ipairs(mc.stops) do if not s and v.boss > 0 and not v.stand and not v.passer and not v.roams and not v.talk and not v.strike then at, s = i, v end end
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  local foes = rawget(wb, "foes")
+  local function scene(from, to, x, away)
+    did = {}
+    memory.begun, memory.on_map, memory.arrived, memory.gear_stop = true, 409, -100, at
+    for tick = from, to do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %.0f %.0f %.0f 100 100 0 0 g%d 90", x, s.y, s.z, i)) end
+      wb.foes = function() return away and { { entry = s.boss, guid = "him", x = s.x + 105, y = s.y, z = s.z, distance = s.x + 105 - x, health = 9, max_health = 9 } } or {} end
+      decide(look(tick, 1, { x = x, y = s.y, z = s.z }))
+    end
+    local m
+    for _, d in ipairs(did) do if d.what == "move" then m = d end end
+    return m
+  end
+  memory.stop, memory.run = at, { n = 1, at = 0, down = {} }
+  local m = scene(20, 24, s.x, true)
+  expect(memory.stop == at and m and m[1] > s.x + 50, "he stands 105 yards off, not among the nearest: to him", tostring(memory.stop) .. " " .. tostring(m and m[1]))
+  m = scene(25, 28, s.x + 20, true)
+  expect(memory.stop == at and m and m[1] > s.x + 50, "and on to him from twenty yards away, not back", m and m[1])
+  scene(29, 40, s.x, false)
+  expect(memory.stop == at + 1, "nowhere to be seen: going on, as before", memory.stop)
+  wb.foes = foes
+end
+
 -- A place out of the others' sight: the leader goes all the way there, and the others go up to nobody (27 Dec 22:01).
 for _, who in ipairs({ "Maldan", "Vendan", "Malmir" }) do
   local leads = who == "Maldan"
