@@ -311,13 +311,20 @@ do
   -- The trip to where its first plants grow.
   local how_was, spawns = how, { { x = 3000, y = 0, z = 0 } }
   local far_trip = function() return memory.trades.job and memory.trades.job.need == "field" and memory.trades.job end
-  wb.object_spawns = function(e) return e == 1618 and spawns or {} end
+  wb.object_spawns = function(e) return e == 1618 and spawns or (e == 1619 or e == 3726) and { { x = 900, y = 0, z = 0 } } or {} end
+  local told
+  wb.lock = function(e) return told and { ways = { { lock_type = 2, skill = (e == 1619 or e == 3726) and 15 or 1 } } } or nil end
   skills[3], how = { id = 182, value = 4, max = 75 }, "going"
   memory.trades.job, memory.trades.later, memory.trades.far_later = nil, {}, nil
+  go(349900, 349990)
+  expect(not far_trip() and not memory.trades.later.field, "what the plants ask not told yet: it waits", "")
+  told = true
   go(350000, 350045)
   expect(far_trip() and far_trip().at.x == 3000 and far_trip().far, "a beginner sets out for them, three thousand yards", logs[#logs])
+  for t = 350046, 350049 do one.step(look(t, { units = { { guid = "P", entry = 0, x = 0, y = 0, z = 0, distance = 2 } } }), 900) end
+  expect(far_trip() and not far_trip().opens, "a player beside us is not what it looks for", "")
   memory.trades.job.at.x = 150
-  go(350046, 350050)
+  go(350050, 350054)
   expect(not memory.trades.job and said("where the first plants grow, 0 min on the way") == 1, "and is there within sight of them", logs[#logs])
   go(350051, 350400)
   expect(not memory.trades.job, "not again within the hour", "")
@@ -331,7 +338,7 @@ do
   skills[3].value, memory.trades.job, memory.trades.later, one.free = 4, nil, {}, function() return false end
   go(350601, 350700)
   expect(not far_trip(), "nor while something else holds us", "")
-  how, wb.object_spawns = how_was, nil
+  how, wb.object_spawns, wb.lock = how_was, nil, nil
   skills[3] = { id = 182, value = 75, max = 150 } memory.trades.job = nil
   one = fresh()
   go(360000, 360100)

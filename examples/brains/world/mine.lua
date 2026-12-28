@@ -19,7 +19,9 @@ local OPENS = { [3] = MINING, [2] = HERBS }
 local SHOWN = { [MINING] = "mining", [HERBS] = "herbs" }
 local OUT_OF_SIGHT = 60             -- yards: nearer than this, a vein not seen is gone
 local REACH = 4                     -- yards to stand from a vein
-local GUARDED = 20                  -- yards: what is hostile this near a vein comes for whoever mines it
+local GUARDED, LEAST, MOST = 20, 5, 45     -- yards: what is hostile this near a vein comes for whoever mines it; one yard less for
+                                    -- each level it is below us, one more for each above (the server's own rule); with 20
+                                    -- for all, pickers of 28 turned back in the starting valleys (28 Dec)
 local AGAIN = 2400                  -- ticks: what gave nothing is left alone, as artisan.lua leaves a bare place
 local NEXT = 230                    -- yards on foot in the 33 s a camera needs to come (the median of 34, 26 Dec)
 local SHOW = 90
@@ -61,6 +63,13 @@ end
 
 -- What a beginner can pick, both kinds of each; what each asks its lock says, as of any other. trades.lua goes where they grow.
 M.FIRST = { [1617] = "Silverleaf", [3725] = "Silverleaf", [1618] = "Peacebloom", [3724] = "Peacebloom", [1619] = "Earthroot", [3726] = "Earthroot" }
+-- May we pick it with the skill we have? nil: the server has not told yet what it asks.
+function M.can(entry)
+  local need = vein(entry)
+  if asks[entry] == nil then return nil end
+  local f = need and include("workshop").skill(line_of[entry])
+  return f ~= nil and f ~= false and f.value >= need
+end
 local function novice(value) return value[HERBS] ~= nil and include("workshop").novice(HERBS) end
 
 local function waits(s, obs, key)
@@ -76,7 +85,10 @@ local function safe(obs, p)
   if wb.ground_levels then _, highest = wb.ground_levels(obs.map, p.x, p.y, travel.side(obs)) end
   if highest and highest > obs.level then return false end
   for _, u in ipairs(obs.units or {}) do
-    if u.hostile and not u.dead and (u.x - p.x) ^ 2 + (u.y - p.y) ^ 2 < GUARDED ^ 2 then return false end
+    if u.hostile and not u.dead then
+      local wide = math.min(math.max(GUARDED + ((u.level or 0) > 0 and u.level - obs.level or 0), LEAST), MOST)
+      if (u.x - p.x) ^ 2 + (u.y - p.y) ^ 2 < wide ^ 2 then return false end
+    end
   end
   return true
 end
