@@ -67,8 +67,14 @@ expect(calls[1] and calls[1]:match("^alight %-8644 1333.2 5.7 %-1 9 6.1 %-1 12.9
 local cross = route("Menethil-Theramore")
 begin(176231, 1, -4016, -4741, cross)
 w.on, w.x, w.y = "z", -1, 9
+w.ship.waiting = false
 step(cross, -4010, -4735, 1)
-expect(#calls == 1 and calls[1] == "alight -4006.4 -4730 5.3", "a boat that leaves by the other side: no way over is known, the plain step", calls[1])
+expect(calls[1] == "walk -5 6 6.1 -5 -6 6.1 -1 -9 6.1", "a boat that leaves by the other side: round the mast", calls[1])
+local elves = route("Azuremyst-Auberdine")
+begin(181646, 1, 6550, 938, elves)
+w.on, w.x, w.y, w.ship.waiting = "z", 3, -8.5, false
+step(elves, 6550, 930, 1)
+expect(calls[1] == "walk 3 8.5 5", "the elves' boat: straight across", calls[1])
 
 begin(175080, 1, 1361, -4631, iron)
 memory.on_deck = nil

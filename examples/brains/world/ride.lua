@@ -25,10 +25,11 @@ local M = {}
 local PORT = { -5.0, -2.0, -17.8, cross = { { 1.5, -12.0, -17.9 }, { 1.5, -4.0, -17.9 } } }
 local STARBOARD = { -5.0, -14.0, -17.8, cross = { { 1.5, -4.0, -17.9 }, { 1.5, -12.0, -17.9 } } }
 -- The boats likewise, of two builds; there the place on the pier is about 1 yd before its edge.
-local HUMAN_PORT = { -1.0, 9.0, 6.1, sill = { -1.0, 12.9, 5.9 } }                  -- The Lady Mehley, The Bravery
-local HUMAN_STARBOARD = { -1.0, -9.0, 6.1, sill = { -1.0, -12.9, 5.9 } }
-local ELF_PORT = { 3.0, 8.5, 5.0, sill = { 3.0, 10.4, 5.15 } }                     -- Elune's Blessing
-local ELF_STARBOARD = { 3.0, -8.5, 5.0, sill = { 3.0, -10.4, 5.15 } }
+-- Across clear of mast, hatches and cabin; on the elves' boat it is a straight line. Where the crew stands was not looked at.
+local HUMAN_PORT = { -1.0, 9.0, 6.1, sill = { -1.0, 12.9, 5.9 }, cross = { { -5.0, -6.0, 6.1 }, { -5.0, 6.0, 6.1 } } }          -- The Lady Mehley, The Bravery
+local HUMAN_STARBOARD = { -1.0, -9.0, 6.1, sill = { -1.0, -12.9, 5.9 }, cross = { { -5.0, 6.0, 6.1 }, { -5.0, -6.0, 6.1 } } }
+local ELF_PORT = { 3.0, 8.5, 5.0, sill = { 3.0, 10.4, 5.15 }, cross = {} }                                                     -- Elune's Blessing
+local ELF_STARBOARD = { 3.0, -8.5, 5.0, sill = { 3.0, -10.4, 5.15 }, cross = {} }
 
 M.ROUTES = {
   -- proven: the ways ridden once by order through this file and watched
