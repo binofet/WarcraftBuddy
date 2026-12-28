@@ -712,6 +712,42 @@ void World::end_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, bool launch
                         wire_id, 0});
 }
 
+void World::begin_channel(uint64_t guid, uint32_t spell, uint32_t duration_ms, uint64_t now_ms) {
+  if (Entity* e = find_mutable(guid)) {
+    e->channeling_spell = spell;
+    // The server sends -1 for a channel with no end; 0 here is that "no end".
+    e->channeling_until_ms = duration_ms == 0xffffffffu ? 0 : now_ms + duration_ms;
+  }
+}
+
+void World::channel_update(uint64_t guid, uint32_t time_ms, uint64_t now_ms) {
+  Entity* e = find_mutable(guid);
+  if (!e || !e->channeling_spell) return;
+  if (time_ms == 0) {
+    e->channeling_spell = 0;
+    e->channeling_until_ms = 0;
+  } else {
+    e->channeling_until_ms = now_ms + time_ms;
+  }
+}
+
+void World::channeling(uint64_t guid, uint64_t now_ms, uint32_t* spell, double* left_s) const {
+  *spell = 0;
+  *left_s = -1;
+  const Entity* e = find(guid);
+  if (!e) return;
+  uint32_t s = e->u32(field::UNIT_CHANNEL_SPELL);
+  // The field's update has not reached us yet. Only until the end the server named: should the word that it is over
+  // ever be missed, nobody is taken to channel for good.
+  if (!s && e->channeling_until_ms > now_ms) s = e->channeling_spell;
+  if (!s) return;
+  *spell = s;
+  // The seconds come from the channel start we heard of, when it is this spell.
+  if (e->channeling_spell == s && e->channeling_until_ms != 0)
+    *left_s = std::max(0.0, static_cast<double>(static_cast<int64_t>(e->channeling_until_ms) -
+                                                static_cast<int64_t>(now_ms)) / 1000.0);
+}
+
 std::vector<const Entity*> World::units_near(const Vec3& origin, float radius,
                                              uint64_t now_ms) const {
   std::vector<std::pair<float, const Entity*>> found;

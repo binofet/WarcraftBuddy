@@ -219,7 +219,9 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<void(const std::vector<std::array<float, 3>>&)> avoid;   // x, y, radius: routes go round these.
   // From a point (nullptr: from where we stand) to a goal on this map.
   std::function<bool(const Vec3* from, const Vec3&, std::vector<Vec3>*, float*, bool*, std::string*)> path;
-  std::function<uint32_t(uint64_t)> channel;             // The spell that unit is channelling, or 0.
+  // The spell that unit is channelling and the seconds it has left (-1 when no
+  // end is known), or 0 when it channels nothing.
+  std::function<uint32_t(uint64_t, double*)> channel;
   // Every other member of the party or raid, however large.
   std::function<std::vector<std::pair<uint64_t, std::string>>()> group;
   // The same members with what is known of each: from sight when in view, else from the
