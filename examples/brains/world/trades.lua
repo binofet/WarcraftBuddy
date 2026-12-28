@@ -36,6 +36,10 @@ local CRAFTS = { { line = 393, spell = "Skinning", lesson = "Apprentice Skinner"
 local MINING = { line = 186, spell = "Mining", lesson = "Apprentice Miner", tool = 2901, level = 5, title = "Mining Trainer" }
 M.mines = false               -- may one of ours take it up
 M.picks = false               -- may one of ours take up a craft
+-- May one of ours sail for a craft's next rank by itself (lessons_away.lua, M.onward): the residents (resident.lua) and whom
+-- "trade ranks on" names, kept over a restart; "trade ranks off" shuts it. True here opens it to all: once the first such
+-- trip, watched, has gone well there and home again (Thrall, 27 Dec).
+M.ranks = false
 M.markets = false             -- may one of ours go to the auction house (errands.lua; residents do it by resident.lua)
 -- A craft by its skill line. Its lessons are whatever its teacher has for us (lesson "*").
 local FIRST_AID, STEP = 129, 44         -- a skill line; the effect of a spell that teaches a rank of a skill
@@ -84,8 +88,32 @@ end
 local SHARE = 0.2             -- of what may be spent, for goods at a time
 local unarmoured, keep_materials, take_craft, buy_goods, budget, by_order, pays, pocket, find      -- below
 
--- "trade alchemist", "trade none" or "trade <a craft>": true when the text was ours.
+-- The word given to this one by name, else what the policy says. Read once a process, as M.path.
+local ranks_read, ranks_now = false, nil
+local function sails()
+  if not ranks_read and wb.kept then
+    local k = wb.kept()
+    local r = type(k) == "table" and type(k.trades) == "table" and k.trades.ranks
+    ranks_read, ranks_now = true, (r == "on" or r == "off") and r or nil
+  end
+  if ranks_now then return ranks_now == "on" end
+  return M.ranks
+end
+-- "trade alchemist", "trade none", "trade <a craft>" or "trade ranks on" / "off": true when the text was ours.
 function M.input(text)
+  local word = type(text) == "string" and text:match("^trade ranks (o[nf]+)$")
+  if word == "on" or word == "off" then
+    ranks_read, ranks_now = true, word
+    if wb.keep and wb.kept then
+      local k = wb.kept()
+      if type(k) ~= "table" then k = {} end
+      k.trades = type(k.trades) == "table" and k.trades or {}
+      k.trades.ranks = word
+      wb.keep(k)
+    end
+    wb.log("trade: over the sea for the next rank: " .. word)
+    return true
+  end
   local p = type(text) == "string" and text:match("^trade (%a+)$")
   for line, name in pairs(p and not PATHS[p] and workshop.CRAFTS or {}) do
     if string.lower(name) == p then return by_order(line, name) end
@@ -218,6 +246,7 @@ end
 
 -- The craft we have, when its next rank may be asked for: { line, value, max }. lessons_away.lua knows who teaches it over the sea.
 function M.onward(obs)
+  if not sails() then return nil end
   local line = not M.path() and M.picks and my_craft()
   local s, e = line and has_line(line) and workshop.skills()[line], memory.errands or {}
   if not s or e.broken or e.ragged or unarmoured(obs) or not workshop.idle(line) or not M.due(obs, line) then return nil end

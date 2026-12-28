@@ -300,7 +300,7 @@ expect(not far() and W.rides == 0 and not has("the craft waits"), "on the Exodar
 -- The next rank (Farii: skill 50, level 10, 5 silver; 125, 20, 50 silver; 200, 35, 5 gold), without an order.
 local function ranked(value, max, over)
   jeweller(over, { { id = 755, value = value, max = max } })
-  W.kept = { trades = { craft = 755 } }
+  W.kept, W.trades.ranks = { trades = { craft = 755 } }, true
   local cost = ({ [75] = 500, [150] = 5000, [225] = 50000 })[max] or 100000
   wb.recipes = function() return over and over.recipe and { { spell = 9, name = "Ring", skill = 755, colour = over.recipe, makes = 5, reagents = {} } } or {} end
   wb.spell = function(id) return id == 9 and { name = "Ring", effects = { 24 }, auras = {} } or SPELLS[id] end
@@ -315,10 +315,18 @@ expect(step(300, far) and far().craft == 755 and far().price == 500 and has("for
 expect(W.kept.errands.training.far.max == 75 and errands.purse(obs({ level = 39 }), memory.errands) <= 2500, "its price put by on the way, and kept", errands.purse(obs({ level = 39 }), memory.errands))
 expect(round() and W.got and W.map == 1 and has("the next rank is learnt: home"), "learnt, and home", all())
 W.x, W.y = 6400, 500 step(400) expect(not far() and W.rides == 1, "once: 60 is far from 150", all())
-ranked(60, 75, { money = 3000 }) step(300, far) step(3) start_up() W.trades = include("trades") W.trades.picks = true
+ranked(60, 75, { money = 3000 }) step(300, far) step(3) start_up() W.trades = include("trades") W.trades.picks = true      -- (shut meanwhile: who is on the way goes on)
 expect(round() and W.got and W.map == 1, "a restart over there: the rank all the same", all())
 ranked(200, 225, { money = 50550 + 95 }) expect(step(300, far) and round() and W.got, "the last one, 5 gold, the money just there: paid", all())
 local function stays(what, value, max, over, first) ranked(value, max, over) if first then first() end step(400) expect(not far() and W.rides == 0, what, all()) end
+-- Who may: the residents' policy says so, others by name.
+expect(include("trades").ranks == true and assert(loadfile(BRAINS .. "/world/trades.lua"))().ranks == false, "shut unless a policy opens it", "")
+stays("where the policy leaves it shut: not", 60, 75, { money = 3000 }, function() W.trades.ranks = false end)
+expect(W.trades.input("trade ranks on") and W.kept.trades.ranks == "on" and W.kept.trades.craft == 755 and step(300, far), "\"trade ranks on\": goes", all())
+ranked(60, 75, { money = 3000 }) W.trades.input("trade ranks on") start_up() W.trades = include("trades") W.trades.picks = true
+expect(step(300, far), "and after a restart too", all())
+stays("\"trade ranks off\": not, whatever the policy says", 60, 75, { money = 3000 }, function() W.trades.input("trade ranks off") end)
+jeweller() W.trades.ranks = false W.trades.input("trade jewelcrafting") expect(step(60, far), "a first lesson by order: as ever", all())
 stays("skill 49 of 75: not yet", 49, 75, { money = 3000 })
 stays("the price there and the flights not: waits", 60, 75, { money = 800 })
 expect(has("the craft waits: too little money for the next rank"), "said", all())
