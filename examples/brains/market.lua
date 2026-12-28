@@ -164,12 +164,7 @@ local function lots(obs, s, a, up)
     end
   end
   -- What it picked and no recipe asks for that it has or is to learn (26 Dec: 13 of them held 3,158 herbs).
-  local uses = {}
-  for _, w in ipairs(include("artisan_work").WANTED or {}) do
-    local r = wb.recipe and wb.recipe(w.spell)
-    for _, g in ipairs(type(r) == "table" and r.reagents or {}) do uses[g.item] = true end
-  end
-  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do for _, g in ipairs(r.reagents or {}) do uses[g.item] = true end end
+  local uses = supply.needs()
   for _, i in ipairs(next(uses) and own.holdings(obs) or {}) do
     local f = not i.worn and not uses[i.entry] and not (a.made[i.entry] and a.made[i.entry] > 0) and not (s.unsold and s.unsold[i.guid]) and
               not protect.keep(obs, i) and wb.item(i.entry)

@@ -417,6 +417,8 @@ function keep_materials(obs, t)
   for item in pairs(type(t.stock) == "table" and t.stock or {}) do if not stock[item] and not now[item] then t.keep[item] = nil end end
   for item in pairs(stock) do t.keep[item] = true end
   t.stock = stock
+  -- What is promised to a customer stays till it is posted (stuff.lua).
+  for _, j in ipairs(type(memory.supply) == "table" and type(memory.supply.jobs) == "table" and memory.supply.jobs or {}) do now[j.entry] = true end
   for item in pairs(type(t.mats) == "table" and t.mats or {}) do if not now[item] and not stock[item] then t.keep[item] = nil end end
   for item in pairs(now) do t.keep[item] = true end
   t.mats = now
@@ -460,6 +462,9 @@ local function spend(obs, t, copper)
   local s = type(t.spent) == "table" and t.spent.at and obs.tick >= t.spent.at and obs.tick - t.spent.at < 14400 and t.spent or { at = obs.tick }
   s.left, t.spent = left - copper, s
 end
+
+function M.allowance(obs) return allowance(obs, state()) end
+function M.spend(obs, copper) return spend(obs, state(), copper) end
 
 -- What a vendor near by has and the next piece wants.
 function buy_goods(obs, t, reach)

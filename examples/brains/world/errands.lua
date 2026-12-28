@@ -2246,13 +2246,16 @@ function house(obs, m, keep)
   local kept = obs.money - trades.spare(obs)
   local mats = type(memory.trades) == "table" and type(memory.trades.mats) == "table" and memory.trades.mats or {}
   market.news(obs)
-  m.housing = supply.collect(obs, nil, go) or
+  supply.want(obs, {})                                     -- orders that came to nothing are given up
+  local stock = type(memory.trades) == "table" and type(memory.trades.stock) == "table" and memory.trades.stock or nil
+  m.housing = include("stuff").step(obs, go, { stock = stock, money = trades.allowance(obs), spent = function(c) trades.spend(obs, c) end }) or
+    supply.collect(obs, nil, go) or
     market.buy(obs, { mana = 0, heal = 0, keep = kept, share = 0.2, uses = function() return include("uses").list(obs, M.uses(obs)) end }, go) or
     market.stand(obs, { keep = kept, food = provision, better = function(entry) return M.betters(obs, entry, true) ~= nil end,
       junk = function(item)
         local f = item_facts(item.entry)
         -- Materials: ours only while a recipe of ours goes through them; ore is kept from vendors, not from here (mine.lua).
-        if f and f.class == 7 and not trades.tool(item.entry) and not mats[item.entry] and not (keep and keep[item.entry]) then return true end
+        if f and f.class == 7 and not trades.tool(item.entry) and not mats[item.entry] and supply.promised(item.entry) == 0 and not (keep and keep[item.entry]) then return true end
         return junk(obs, item, keep)
       end }, go) or nil
   return m.housing == true

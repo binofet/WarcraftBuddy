@@ -104,7 +104,7 @@ function on_invite(name) if chance.invite(name) then return end include("band").
 -- ours thirteen times, two or three coming to each).
 local rally = include("rally")
 -- A mage's "water yes" too: unheard, each asker waited twenty seconds and went to a vendor (25 Dec).
-function on_message(peer, text) if chance.message(peer, text) then return end if rally.heard(peer, text) or include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
+function on_message(peer, text) if chance.message(peer, text) or include("supply").heard(peer, text) then return end if rally.heard(peer, text) or include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
 
 local lineage, birth = include("lineage"), include("birth")
 lineage.every = 10                      -- minutes between writes of a life's record: there are 1,500 of us
