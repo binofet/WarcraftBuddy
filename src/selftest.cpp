@@ -782,7 +782,7 @@ static void test_caster() {
     world.channeling(me, 111000, &spell, &left);
     CHECK(spell == 740 && left == 4.0);  // A second of the five gone.
     world.channeling(me, 115500, &spell, &left);
-    CHECK(spell == 740 && left == 0.0);  // Past the end the server named: no time left.
+    CHECK(spell == 0 && left == -1);  // Past the end the server named, and the unit's own field never said so: not for good.
 
     Writer field;  // The field's own update: the same spell.
     field.u32(1).u8(0);
@@ -791,6 +791,8 @@ static void test_caster() {
     CHECK(world.apply_update(field, false, 112000, &error));
     world.channeling(me, 112000, &spell, &left);
     CHECK(spell == 740 && left == 3.0);
+    world.channeling(me, 115500, &spell, &left);
+    CHECK(spell == 740 && left == 0.0);  // Past the end, and the field still says so: no time left.
 
     Writer stop;  // The update that says 0 ends the channel, and the field goes with it.
     packed(stop, me);
@@ -808,12 +810,18 @@ static void test_caster() {
     packed(endless, me);
     endless.u32(2948).u32(0xffffffffu);
     CHECK(caster.handle(op::MSG_CHANNEL_START, endless, 120000));
+    Writer runs;
+    runs.u32(1).u8(0);
+    packed(runs, me);
+    runs.u8(1).u32(1u << 22).u32(2948);
+    CHECK(world.apply_update(runs, false, 120000, &error));
     world.channeling(me, 130000, &spell, &left);
     CHECK(spell == 2948 && left == -1);  // It runs on: no end to count.
     Writer end_again;
     packed(end_again, me);
     end_again.u32(0);
     CHECK(caster.handle(op::MSG_CHANNEL_UPDATE, end_again, 140000));
+    CHECK(world.apply_update(cleared, false, 140000, &error));
     world.channeling(me, 140000, &spell, &left);
     CHECK(spell == 0 && left == -1);
 

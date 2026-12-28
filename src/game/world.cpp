@@ -737,7 +737,9 @@ void World::channeling(uint64_t guid, uint64_t now_ms, uint32_t* spell, double* 
   const Entity* e = find(guid);
   if (!e) return;
   uint32_t s = e->u32(field::UNIT_CHANNEL_SPELL);
-  if (!s) s = e->channeling_spell;  // The field's update has not reached us yet.
+  // The field's update has not reached us yet. Only until the end the server named: should the word that it is over
+  // ever be missed, nobody is taken to channel for good.
+  if (!s && e->channeling_until_ms > now_ms) s = e->channeling_spell;
   if (!s) return;
   *spell = s;
   // The seconds come from the channel start we heard of, when it is this spell.
