@@ -1145,11 +1145,13 @@ void Character::on_teleport_ack(ByteView body) {
   if (!r.ok() || guid != self_.guid) return;
   MovementInfo info;
   if (!read_movement_info(whole, &info)) info = {};   // The place is enough to answer with.
+  bool left_rooted = false;
   {
     // The server put us somewhere on the same map: say from where, so a walk that keeps being undone shows.
     Vec3 was = mover_.position();
+    left_rooted = (info.flags & moveflag::kRoot) && !mover_.rooted();
     WB_INFO(name(), "server placed us at (%.1f, %.1f, %.1f) from (%.1f, %.1f, %.1f)%s", x, y, z, was.x, was.y, was.z,
-            (info.flags & moveflag::kRoot) && !mover_.rooted() ? ", rooted, which we did not know" : "");
+            left_rooted ? ", rooted, which we did not know" : "");
     trail({x, y, z}, "server placed us");
   }
   self_.x = x;
@@ -1168,6 +1170,9 @@ void Character::on_teleport_ack(ByteView body) {
   heard_.moved();
   world_.apply_self_move(guid, {x, y, z}, o, 0, Loop::clock_ms());
   mover_.report();
+  // A root it states and we do not have was left over: set while we were feared, and our answer to its end, on the way
+  // when this teleport began, thrown away (28 Dec 2026: died feared, a ghost for nine hours). It will not end by itself.
+  if (left_rooted) log_in_afresh();
 }
 
 // A far teleport to another map.
