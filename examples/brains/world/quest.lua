@@ -96,11 +96,28 @@ local function record_of(obs, id)
   return facts
 end
 
+-- The answer for a name and a text never changes: remembered by text, then name,
+-- as word_in's is. Without it every ask cut the name's last word out anew and
+-- walked word_in's two tables twice.
+local named, named_texts = {}, 0
 local function named_in(name, text)
   if not name or not text or #name < 4 then return false end
-  if word_in(name, text) then return true end
-  local last = string.match(name, "(%a+)$")            -- "Adult Plainstrider" -> "plainstrider"
-  return last ~= nil and #last > 4 and word_in(last, text)
+  local of = named[text]
+  if not of then
+    if named_texts >= 128 then named, named_texts = {}, 0 end        -- texts of quests long done
+    of, named_texts = {}, named_texts + 1
+    named[text] = of
+  end
+  local known = of[name]
+  if known == nil then
+    if word_in(name, text) then known = true
+    else
+      local last = string.match(name, "(%a+)$")            -- "Adult Plainstrider" -> "plainstrider"
+      known = last ~= nil and #last > 4 and word_in(last, text) or false
+    end
+    of[name] = known
+  end
+  return known
 end
 
 local function unfinished_items(obs)
@@ -779,6 +796,10 @@ function M.surface(obs)
     for _, unit in ipairs(obs.units) do
       if unit.guid == d.guid and unit.quest == "reward" then wanted = true end       -- (class_trip.lua's: 9501's taker)
     end
+    local trip = type(memory.class_trip) == "table" and memory.class_trip.trip         -- its place, before it is in sight
+    if type(trip) == "table" and trip.handin and trip.entry and d.guid == "place:" .. trip.entry then
+      for _, quest in ipairs(obs.quests) do if quest.id == trip.handin and quest.complete then wanted = true end end
+    end
   end
   return sunken().up(obs, wanted)
 end
@@ -1053,10 +1074,24 @@ end
 
 M.deadly = deadly
 
+-- A rogue alone takes nothing beside which another stands that would come along. By the newcomers' own count (kept files, 28
+-- Dec, 06:00) it loses one fight in 8, the other classes one in 14 to 29, and dies 1.6 times an hour, the others 0.4 to 1.0
+-- (levels 10 to 29); of its deaths after a pull of its own two in five were to two or more at once. On trial: `half` is
+-- those of an odd guid, to be held against the others in the same hours; an heir always, there are too few to halve.
+M.LONE = "half"
+local LONE = { [4] = true }
+local function lone(obs)
+  if not LONE[obs.class] or company(obs) then return false end
+  if M.LONE ~= "half" then return M.LONE == true end
+  return memory.genes ~= nil or (tonumber(string.sub(tostring(obs.guid or ""), -1), 16) or 0) % 2 == 1
+end
+M.lone = lone
+
 -- The creature to pull: near, and with as few others beside it as possible.
 -- Company we could not survive rules it out: there are others elsewhere.
 local function choose(obs, kinds, room)
   local best, least, no
+  local single, left = lone(obs), nil
   local can, usual = strength(obs)
   for _, unit in ipairs(obs.units) do
     if unit.distance < 45 and kinds[unit.entry] and M.fair(obs, unit) and not deadly(obs, unit) then
@@ -1075,11 +1110,17 @@ local function choose(obs, kinds, room)
           -- such adds): count it as one of our own level, unless grey.
           local close = apart(other, unit) < 12 and other.level > obs.level - 6
           load = load + (close and math.max(weight(obs, other), 1) or weight(obs, other))
+          if close and single then load, left = math.huge, left or { unit, other } end
         end
       end
       if load <= can and (not best or score < least) then best, least = unit, score end
       if load > can and load <= usual then no = no or {} no[#no + 1] = { unit, load } end
     end
+  end
+  local q = left and not best and store()      -- said once an hour, that the rule is seen at work
+  if q and not (type(q.lone_said) == "number" and obs.tick >= q.lone_said and obs.tick - q.lone_said < 14400) then
+    q.lone_said = obs.tick
+    wb.log(string.format("alone, and %s stands by %s: not pulled", left[2].name or left[2].entry, left[1].name or left[1].entry))
   end
   -- Passed over for another is no refusal: only when it takes none of them.
   for _, one in ipairs(not best and no or {}) do said_no(obs, one[1], one[2], can, usual) end
@@ -2840,9 +2881,18 @@ local function settle(obs, q)
     q.done = q.done + 1
     q.finished = q.finished or {}
     q.finished[q.handing.id] = true
-    q.handing = nil
     q.rounds = 0
     q.skip = {}                  -- The next in the chain may be on offer where nothing was before.
+    local facts = wb.quest(q.handing.id)
+    q.handing = nil
+    if facts and (facts.next or 0) > 0 then
+      for _, who in ipairs(wb.quest_givers and wb.quest_givers(facts.next) or {}) do
+        if not who.ender and type(q.offer_none) == "table" and q.offer_none[who.entry] then
+          q.offer_none[who.entry] = nil
+          if q.called then q.called[who.entry] = nil end
+        end
+      end
+    end
   end
 end
 
@@ -2867,6 +2917,24 @@ local function offer_vain(obs, q, entry)
   if not v or v.level ~= obs.level then v = { n = 0, level = obs.level } q.offer_vain[entry] = v end
   v.n = math.min(v.n + 1, #OFFER_REST)
   q.called[entry], q.offer_pin, q.offer_out = obs.tick + OFFER_REST[v.n], nil, nil
+end
+
+-- One we came to who still shows an offer has nothing we take: talk goes first each tick, and took what there was.
+-- With five minutes' rest the givers of a town were a tour without end: nine newcomers of 26 to 31 went round Stormwind
+-- from 04:30 to 05:15 without a point of experience, from Clavicus Knavingham (silk for level 60, shown from 26) to
+-- Mathias Shaw, Collin Mauren and Shoni, and each way out led by the next within 500 yd (28 Dec). So the same rests as
+-- above. A list of its own: quest_places.lua reads offer_vain as "never got there". Not in sight, it refused nothing:
+-- five minutes as ever. (With six open quests a giver come to is still asked: talk takes until the log is full.)
+local function offer_none(obs, q, entry)
+  local seen = false
+  for _, u in ipairs(obs.units) do if u.entry == entry then seen = true end end
+  for _, o in ipairs(obs.objects) do if "o" .. tostring(o.entry) == entry then seen = true end end      -- (quest_places.lua's key for a thing)
+  if not seen then return 1200 end
+  q.offer_none = type(q.offer_none) == "table" and q.offer_none or {}
+  local v = q.offer_none[entry]
+  if not v or v.level ~= obs.level then v = { n = 0, level = obs.level } q.offer_none[entry] = v end
+  v.n = math.min(v.n + 1, #OFFER_REST)
+  return OFFER_REST[v.n]
 end
 
 -- Whether the way to a giver close by ends short of it: how many yards, or nil
@@ -2947,7 +3015,7 @@ local function offered(obs, go)
   else pin.seen = obs.tick end
   if state == "going" then return true end
   if state == "stuck" then offer_vain(obs, q, best) return true end
-  q.called[best], q.offer_out = obs.tick + 1200, nil
+  q.called[best], q.offer_out = obs.tick + offer_none(obs, q, best), nil
   if q.offer_vain then q.offer_vain[best] = nil end
   return true
 end

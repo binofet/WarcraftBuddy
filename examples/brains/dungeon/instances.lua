@@ -251,6 +251,10 @@ M.instances.smlib = {
   name = "Scarlet Monastery: Library", map = 189,
   outside = { map = 0, door = { x = 2859.7, y = -824.9, z = 160.3 }, meet = { x = 2870.9, y = -820.2, z = 160.3 } },
   exit = { x = 253.6, y = -196.8, z = 18.8 },
+  -- The Horde by the zeppelin from Orgrimmar to its own land (ride.lua's tower in
+  -- Tirisfal); from there the offline map has the whole way to this door, 1,635
+  -- yards. NOT WALKED YET.
+  across = { horde = { by = { x = 2066.8, y = 290.2, z = 97.0 } } },
   hearth_out = { inn = { alliance = SOUTHSHORE } },
   -- Doan's Arcane Explosion, ten yards by the spell's own data: 35 hits for 5,554 in one
   -- fight, a healer of 842 health dead of it (dg4a-smlib-pk1, 2026-12-27 03:20:20).
@@ -529,10 +533,7 @@ M.instances.gnomer = {
   not_foes = { [8035] = true },    -- Dark Iron Land Mine: stepped off, never the tank's; shot by those who shoot (mines.lua)
   lays = { [6212] = true },        -- Dark Iron Agent: a mine every fifteen seconds while it lives, so it dies first
   clear_first = { [7849] = 55 },   -- Mobile Alert System: the first joiners 10-14 s after the pull
-  outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true,
-              -- Under the hill: reached from the surface only by the lift,
-              -- which the walking map lacks (Thrall, 2026-12-24 09:36).
-              cut_off = "the door is under the hill, its lift not on the walking map" },
+  outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true },   -- under the hill, by the lift (by_lift.lua)
   exit = { x = -312.2, y = -4.6, z = -148.7 },
   stops = {
     { boss = 7079, name = "Viscous Fallout", x = -471.4, y = 48.5, z = -208.0 },

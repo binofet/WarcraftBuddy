@@ -138,7 +138,10 @@ local function healer_pick(obs, s)
   local n = 0
   for _ in pairs(type(s.passed) == "table" and s.passed or {}) do n = n + 1 end
   local key = string.format("%d %.0f %.0f %d", obs.map, c.x, c.y, n)
-  if type(s.pick) ~= "table" or s.pick.key ~= key then
+  -- One chosen before the ways were planned (to 28 Dec, 05:22) names none, and the turn back to the body came after six
+  -- minutes as before: Bertok, a ghost from 04:51, turned round on its way with the new files loaded. Chosen anew.
+  local old = type(s.pick) == "table" and type(s.pick.spot) == "table" and type(s.pick.spot.way) ~= "number"
+  if type(s.pick) ~= "table" or s.pick.key ~= key or old then
     if type(s.picking) ~= "table" or s.picking.key ~= key then s.picking = { key = key, ways = {} } end
     local spot, first = include("healers").pick(obs, travel.side(obs), c, s.passed, s.picking.ways)
     if spot == "planning" then return spot end
@@ -754,7 +757,11 @@ local function engage(obs, unit)
   if obs.casting_spell or unit.distance > 36 or class.helpless and class.helpless(obs) then s.quiet = obs.tick end
   -- With a broken weapon the server refuses every strike but still lets us swing.
   local bare = memory.errands and memory.errands.broken and (obs.class == 1 or obs.class == 2 or obs.class == 3 or obs.class == 4)
-  if bare or obs.tick - s.quiet > 12 then
+  -- Nor one that fights in arm's reach: it swings all the while, and without a press it waits for its energy or rage.
+  -- Sinister Strike asks 45 energy and 10 come back a second, so a rogue was set aside for twelve seconds in the middle
+  -- of its fights, without a strike or Evasion, at up to 100 energy (Kissyn, rogue 23, recording of 28 Dec 2026: 17 of
+  -- 63 seconds in melee; Korvash, 16, killed after ten such seconds).
+  if bare or obs.tick - s.quiet > 12 and not (class.at_hand and class.at_hand()) then
     if obs.tick - s.quiet > 60 then s.quiet = obs.tick end        -- Give the class another go now and then.
     if obs.attack_target ~= unit.guid then wb.attack(unit.guid) end
     if unit.distance > 4 then
@@ -1490,6 +1497,18 @@ function M.input(text)
   return true
 end
 
+-- Whether every town of ours on this map is for lower levels than ours (the Draenei's isles past 20).
+local function towns_outgrown(obs, side)
+  local any = false
+  for _, hub in ipairs(side.hubs or {}) do
+    if hub.map == obs.map then
+      if obs.level <= hub.to then return false end
+      any = true
+    end
+  end
+  return any
+end
+
 -- Our towns on this map all looked round at about our level and nothing left
 -- to do, while another map, reached by a transport (ride.lua), has a town of
 -- our level not yet looked round: ride there (Dunbel, 17, three windows at 0 xp
@@ -1511,7 +1530,10 @@ local function worked_out(obs, side, stalled)
   -- range nearest our level): stalled at 17 in Silverpine, Ratchet (15-22)
   -- over the Sepulcher (10-20); a ride only when the best is across the sea,
   -- a tie going to the other side (where we stalled is no better).
-  local last = memory.life.seen_last == true
+  -- Where every town of the map is for lower levels than ours, nothing is to be had by staying: then a seen one comes last
+  -- too, not never. Bexgor and Puxgor (33, 32) came to the Draenei's isles for their riding lesson at 07:23 and
+  -- 06:31 on 27 Dec, and were still there at 05:30 the next day: Nijel's Point was refused them every hour as seen.
+  local last = memory.life.seen_last == true or towns_outgrown(obs, side)
   local function fit(hub) return math.abs((hub.from + hub.to) / 2 - obs.level) + (last and M.sighted(obs, hub) and LAST_OF_ALL or 0) end
   local here_best, there_best, there_hub
   for _, hub in ipairs(side.hubs or {}) do
@@ -1565,7 +1587,7 @@ function M.by_two_rides(obs, side)
         local first = ride.route(obs, far)
         for _, hub in ipairs(first and first.to.map == far.map and side.hubs or {}) do
           if hub.map ~= obs.map and hub.map ~= far.map and obs.level >= hub.from and obs.level <= hub.to and
-             ride.route(first.to, hub) and (s.seen_last == true or not M.sighted(obs, hub)) then
+             ride.route(first.to, hub) and (s.seen_last == true or not M.sighted(obs, hub) or towns_outgrown(obs, side)) then
             local off = math.abs((hub.from + hub.to) / 2 - obs.level) + (M.sighted(obs, hub) and LAST_OF_ALL or 0)
             if not best or off < least then
               best, least = { name = hub.name, map = far.map, x = first.to.x, y = first.to.y, z = first.to.z, onward = true }, off

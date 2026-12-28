@@ -311,13 +311,20 @@ do
   -- The trip to where its first plants grow.
   local how_was, spawns = how, { { x = 3000, y = 0, z = 0 } }
   local far_trip = function() return memory.trades.job and memory.trades.job.need == "field" and memory.trades.job end
-  wb.object_spawns = function(e) return e == 1618 and spawns or {} end
+  wb.object_spawns = function(e) return e == 1618 and spawns or (e == 1619 or e == 3726) and { { x = 900, y = 0, z = 0 } } or {} end
+  local told
+  wb.lock = function(e) return told and { ways = { { lock_type = 2, skill = (e == 1619 or e == 3726) and 15 or 1 } } } or nil end
   skills[3], how = { id = 182, value = 4, max = 75 }, "going"
   memory.trades.job, memory.trades.later, memory.trades.far_later = nil, {}, nil
+  go(349900, 349990)
+  expect(not far_trip() and not memory.trades.later.field, "what the plants ask not told yet: it waits", "")
+  told = true
   go(350000, 350045)
   expect(far_trip() and far_trip().at.x == 3000 and far_trip().far, "a beginner sets out for them, three thousand yards", logs[#logs])
+  for t = 350046, 350049 do one.step(look(t, { units = { { guid = "P", entry = 0, x = 0, y = 0, z = 0, distance = 2 } } }), 900) end
+  expect(far_trip() and not far_trip().opens, "a player beside us is not what it looks for", "")
   memory.trades.job.at.x = 150
-  go(350046, 350050)
+  go(350050, 350054)
   expect(not memory.trades.job and said("where the first plants grow, 0 min on the way") == 1, "and is there within sight of them", logs[#logs])
   go(350051, 350400)
   expect(not memory.trades.job, "not again within the hour", "")
@@ -331,7 +338,7 @@ do
   skills[3].value, memory.trades.job, memory.trades.later, one.free = 4, nil, {}, function() return false end
   go(350601, 350700)
   expect(not far_trip(), "nor while something else holds us", "")
-  how, wb.object_spawns = how_was, nil
+  how, wb.object_spawns, wb.lock = how_was, nil, nil
   skills[3] = { id = 182, value = 75, max = 150 } memory.trades.job = nil
   one = fresh()
   go(360000, 360100)
@@ -343,6 +350,50 @@ do
   one = fresh() go(370000, 370400)
   expect(not (kept.trades or {}).craft and not memory.trades.want[182], "both places taken: no Herbalism", "")
   wb.learn, inc.trades, boards, TEACHERS[#TEACHERS] = learn, was, before, nil
+end
+
+-- The next rank for a skinner; a craft's teacher again ten points on, once nothing we know is orange.
+do
+  TEACHERS[#TEACHERS + 1] = { entry = 13, x = 0, y = 0, z = 0, name = "Flayer", subname = "Skinning Trainer" } by[13] = TEACHERS[#TEACHERS]
+  local learn, was = wb.learn, inc.trades
+  local one, got = nil, nil
+  local function start(o)
+    inc.trades = nil one = include("trades")
+    one.picks, one.free, one.open = o.picks ~= false, trades.free, trades.open
+    memory, kept, how, got = { trades = o.trades }, {}, "there", {}
+    skills, held = o.skills, { item(7005, 1) }
+    recipes = o.recipes or {}
+    trainer = { npc = "K", spells = { { spell = 8619, cost = 500, state = "available", name = "Journeyman" } } }
+    wb.learn = function(sp) got[#got + 1] = sp trainer.spells[1].state = "known" if o.learnt then o.learnt() end end
+    local base = o.tick or 400000
+    for t = base, base + 1200 do one.step(look(t, { units = { { guid = "K", entry = o.teacher or 13, x = 0, y = 0, z = 0, distance = 2 } } }), 900) end
+    return table.concat(got, " ")
+  end
+  local skin = { id = 393, value = 75, max = 75 }
+  local two = { skin, { id = 197, value = 1, max = 75 }, { id = 129, value = 1, max = 75 } }
+  local g = start({ skills = two, learnt = function() skin.max = 150 end })
+  expect(g == "8619" and memory.trades.want[393], "a skinner at 75 of 75: the next rank, once", g)
+  skin.value, skin.max = 74, 75
+  g = start({ skills = two, tick = 410000 })
+  expect(g == "", "one short of it: nothing", g)
+  skin.value = 75
+  g = start({ skills = two, picks = false, tick = 420000 })
+  expect(g == "", "and none for whom the policy has not opened the crafts", g)
+  g = start({ skills = two, tick = 430000, trades = { want = {}, keep = {}, later = {}, taught = { ["393"] = { value = 75 } } } })
+  expect(g == "", "nor again where he had nothing for it", g)
+  -- A tailor of 12 taught at 1: with an orange pattern left it sews on, with yellow ones alone it goes.
+  local function sewer(colour, value)
+    return start({ teacher = 2, tick = 440000, skills = { { id = 393, value = 5, max = 75 }, { id = 197, value = value, max = 75 }, { id = 129, value = 1, max = 75 } },
+      trades = { want = {}, keep = {}, later = {}, taught = { ["197"] = { value = 1 }, ["129"] = { value = 1 } } },
+      recipes = { { spell = 3915, name = "Shirt", skill = 197, colour = colour, makes = SHIRT, reagents = { { item = LINEN, count = 90 } } } } })
+  end
+  g = sewer("yellow", 12)
+  expect(g == "8619", "ten points on and nothing orange: to the teacher", g)
+  g = sewer("orange", 12)
+  expect(g == "", "something orange left: not yet", g)
+  g = sewer("yellow", 8)
+  expect(g == "", "seven points on: not yet", g)
+  wb.learn, inc.trades, TEACHERS[#TEACHERS], recipes = learn, was, nil, {}
 end
 
 -- Not for whom the policy has not opened it.

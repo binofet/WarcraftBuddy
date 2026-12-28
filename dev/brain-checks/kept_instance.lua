@@ -38,6 +38,7 @@ local function base(name, extra)
   for k in pairs(inc) do inc[k] = nil end
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  include("instances").instances.gnomer.outside.cut_off = "the door is under the hill, its lift not on the walking map"   -- the mark its row had until by_lift.lua: the rule is for doors that have it
   if not (extra and extra.no_input) then on_input("instance stocks") end
   memory.woke, memory.inside = "used", true
 end

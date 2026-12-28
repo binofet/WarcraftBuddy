@@ -109,6 +109,13 @@ for _, c in ipairs({ { "a company waits", { company = true } }, { "in a party", 
   fresh(c[2])
   expect(run(100) == 0 and #w.shows == 0, c[1] .. ": left alone", w.said[1])
 end
+-- How near an enemy may stand goes by its level: we are 20.
+for _, c in ipairs({ { 5, 10, true, "one of 5, ten yards from the vein: mined" }, { 5, 3, false, "one of 5 right beside it: left" }, { 20, 15, false, "one of our level, fifteen yards: left" },
+                     { 30, 28, false, "one of 30, 28 yards: left" }, { 30, 33, true, "one of 30, 33 yards: mined" } }) do
+  fresh({ veins = { { guid = "a", x = 30, y = 0 } }, units = { { hostile = true, level = c[1], x = 30, y = c[2], distance = 40 } } })
+  run(200)
+  expect((#w.used == 1) == c[3], c[4], w.said[1])
+end
 for _, c in ipairs({ { "sick", function(o) o.auras = { { spell = 15007 } } end }, { "half dead", function(o) o.health = 40 end },
                      { "in a fight", function(o) o.in_combat = true end }, { "full bags", function(o) o.free_slots = 0 end } }) do
   fresh({ veins = { { guid = "a", x = 30, y = 0 } } })

@@ -55,6 +55,17 @@ expect(has(walked, "1362 -4636") and has(told, "husdan: crossat dm coming"), "a 
 base("Husdan")
 for t = 1, 200 do tick(t, 1, "Husdan", "Berbel") end
 expect(not has(said, "crossing:"), "an Alliance leader: no ship", "")
+-- The Horde to the Scarlet Library: over by the zeppelin, and from the tower in Tirisfal on foot to its door.
+base("Husdan", "smlib")
+for t = 1, 230 do tick(t, 2, "Husdan", "Berbel") end
+expect(has(said, "by the Undercity-Orgrimmar zeppelin") and not has(said, "PLACE US"), "the Library: to the ship, no placement asked", table.concat(said, " | "))
+base("Husdan", "smlib")
+memory.on_map = 0
+MAP = 0
+wb.path = function(x, y, z) return { length = 1635, points = { { x, y, z or 0 } } } end
+for t = 1, 200 do tick(t, 2, "Husdan", "Berbel", { x = 2066.8, y = 290.2, z = 97.0 }) end
+MAP = nil
+expect(has(walked, "2871 -820") and not has(said, "PLACE US") and not has(said, "crossing:"), "at the tower in Tirisfal: on foot to the door", table.concat(walked, ",") .. " | " .. table.concat(said, " | "))
 -- The Alliance to Ragefire Chasm, by land: together to where we undress, not to the door; the word is given there.
 base("Guxdan", "rfc")
 for t = 1, 200 do tick(t, 1, "Guxdan", "Nusbel", { x = -956.7, y = -3754.7, z = 5.3 }) end

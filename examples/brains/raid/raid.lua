@@ -2456,7 +2456,7 @@ end
 -- a hunter ran from him backwards, off the ledge into the hall below, he could
 -- not follow, and was whole again from 22% (01:48). A hunter plays dead.
 local SHED = { [3] = "Feign Death", [4] = "Feint", [5] = "Fade" }
-local function shed(obs, him, tanks, since)
+local function shed_him(obs, him, tanks, since)
   -- Not at a boss marked `steady` (Ayamiss): each time her victim drops from her list she is
   -- engaged anew and, by the public script, gets another set of timers. Her Poison Stinger came
   -- once a second where one set gives one in two to three, and at 70% her Stinger Spray struck
@@ -2965,7 +2965,7 @@ local function fight(obs, foes, orders)
   if lone then spent.all, spent.seen = spent.all + 1, obs.tick if obs.casting_spell then spent.cast = spent.cast + 1 end end
   if not mine_to_hold and burning(obs, foes) then if lone then spent.fire = spent.fire + 1 end return true end
   if lone and stop.before and orders.phase == "fight" and role == "tank" and not mine_to_hold and guard(obs, foes, lone, stop, tanks) then return true end
-  if lone and stop.before and orders.phase == "fight" and role ~= "tank" and shed(obs, lone, tanks, obs.tick - (spent.from or obs.tick)) then return true end
+  if lone and stop.before and orders.phase == "fight" and role ~= "tank" and shed_him(obs, lone, tanks, obs.tick - (spent.from or obs.tick)) then return true end
   if lone and stop.before and orders.phase == "fight" and not mine_to_hold and salve(obs, spent) then return true end
   local settled = lone and not stop.still and not mine_to_hold and orders.phase == "fight"
   if settled and role ~= "tank" and specials(obs, foes) then return true end

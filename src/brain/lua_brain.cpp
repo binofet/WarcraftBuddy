@@ -26,6 +26,7 @@
 // either is an error for that tick, and the next tick runs normally.
 #include "data/taxi.h"
 #include "brain/lua_brain.h"
+#include "brain/lua_pool.h"
 #include "brain/emotes.h"
 #include "base/disk.h"
 #include "brain/policy_files.h"
@@ -145,7 +146,39 @@ double policy_clock_offset() {
   return offset;
 }
 
-void push_observation(lua_State* L, const Observation& o, const BookView* book) {
+// What obs.items last showed; the list itself is in the registry ("obs.items").
+struct HeldList {
+  std::vector<ObsItem> items;
+  std::vector<uint32_t> also;   // What push_item adds from elsewhere: the enchantment, and whether the name is known.
+};
+
+// Leaves the list of held items on the stack: the same table, look after look, until something held has changed. A
+// policy may so remember what it counted for a list; and eighty tables need not be made anew four times a second.
+static void push_held(lua_State* L, const ObsItem* held, size_t count, const BookView* book, HeldList* last) {
+  std::vector<ObsItem> now;
+  std::vector<uint32_t> also;
+  now.reserve(count);
+  for (size_t i = 0; i < count; ++i) {
+    if (!held[i].guid) continue;
+    now.push_back(held[i]);
+    also.push_back(book && book->enchant_of ? book->enchant_of(held[i].guid) : 0);
+    also.push_back(Names::get().item(held[i].entry) != nullptr);
+  }
+  if (last && also == last->also && now.size() == last->items.size() &&
+      (now.empty() || memcmp(now.data(), last->items.data(), now.size() * sizeof(ObsItem)) == 0)) {
+    lua_getfield(L, LUA_REGISTRYINDEX, "obs.items");
+    if (lua_istable(L, -1)) return;
+    lua_pop(L, 1);
+  }
+  lua_createtable(L, static_cast<int>(now.size()), 0);
+  int n = 0;
+  for (const ObsItem& it : now) push_item(L, it, book), lua_rawseti(L, -2, ++n);
+  if (!last) return;
+  lua_pushvalue(L, -1), lua_setfield(L, LUA_REGISTRYINDEX, "obs.items");
+  last->items = std::move(now), last->also = std::move(also);
+}
+
+void push_observation(lua_State* L, const Observation& o, const BookView* book, HeldList* last_held) {
   lua_createtable(L, 0, 32);
   set(L, "tick", static_cast<double>(o.tick));
   set(L, "time", static_cast<double>(o.time_ms) / 1000.0 + policy_clock_offset());
@@ -250,13 +283,7 @@ void push_observation(lua_State* L, const Observation& o, const BookView* book) 
   const bool whole = all.size() > static_cast<size_t>(kItemSlots);
   const ObsItem* held = whole ? all.data() : o.items;
   const size_t count = whole ? all.size() : static_cast<size_t>(kItemSlots);
-  lua_createtable(L, static_cast<int>(count), 0);
-  int items = 0;
-  for (size_t i = 0; i < count; ++i) {
-    if (!held[i].guid) continue;
-    push_item(L, held[i], book);
-    lua_rawseti(L, -2, ++items);
-  }
+  push_held(L, held, count, book, last_held);
   lua_setfield(L, -2, "items");
 
   static const char* const bg_status[] = {"none", "queued", "invited", "in_progress"};
@@ -453,7 +480,7 @@ class LuaBrain final : public Brain {
       memcpy(name, observation.party[i].name, 16);
       party_names_.emplace_back(name);
     }
-    push_observation(L_, observation, context_.book);
+    push_observation(L_, observation, context_.book, &held_);
     beyond_last_ = context_.book && context_.book->beyond ? context_.book->beyond->size() : 0;
     beyond_max_ = std::max(beyond_max_, beyond_last_), beyond_total_ += beyond_last_;
     auto begin = std::chrono::steady_clock::now();
@@ -636,12 +663,11 @@ class LuaBrain final : public Brain {
     auto* self = static_cast<LuaBrain*>(ud);
     if (new_size == 0) {
       self->used_ -= ptr ? old_size : 0;
-      free(ptr);
-      return nullptr;
+      return self->pool_.resize(ptr, old_size, 0);
     }
     size_t before = ptr ? old_size : 0;
     if (new_size > before && self->used_ + (new_size - before) > kMemoryLimit) return nullptr;
-    void* out = realloc(ptr, new_size);
+    void* out = self->pool_.resize(ptr, before, new_size);
     if (out) self->used_ = self->used_ - before + new_size;
     return out;
   }
@@ -657,7 +683,13 @@ class LuaBrain final : public Brain {
     lua_pop(L, 1);
     if (lua_getinfo(L, "S", ar)) {
       char key[LUA_IDSIZE + 16];
-      snprintf(key, sizeof key, "%s:%d", ar->short_src, ar->linedefined);
+      // Reading the kept table runs a chunk of its own; what matters is who asked for it.
+      lua_Debug by;
+      if (!strcmp(ar->short_src, "kept") && lua_getstack(L, 2, &by) && lua_getinfo(L, "Sl", &by)) {
+        snprintf(key, sizeof key, "kept<%s:%d", by.short_src, by.currentline);
+      } else {
+        snprintf(key, sizeof key, "%s:%d", ar->short_src, ar->linedefined);
+      }
       ++brain->prof_fn_[key];
       ++brain->prof_samples_;
     }
@@ -3660,11 +3692,13 @@ class LuaBrain final : public Brain {
   std::vector<const char*> fn_names_;
   std::vector<uint64_t> fn_calls_, fn_us_;
   size_t used_ = 0;
+  LuaPool pool_;
   uint32_t revision_ = 0, tell_seq_ = 0;
   static constexpr int kKeptBytes = 256 * 1024;
   std::string kept_compiled_, shared_compiled_;   // The texts the compiled copies in the registry stand for.
   std::vector<ObsItem> items_;             // What wb.items last showed; its tables are in the registry.
   std::vector<uint32_t> items_also_;
+  HeldList held_;
   std::string kept_text_;
   bool kept_dirty_ = false;
   std::chrono::steady_clock::time_point kept_written_{};

@@ -9,6 +9,9 @@
 --   company.hunting()            -- and has its hunt begun
 --   company.keeps(obs, id)       -- a quest kept in the log for one
 --   company.heard(peer, text), company.invited(name)      -- from band.lua
+--   company.input(text, shown)   -- the owner's word: "stay_out N" — for N minutes (at most 120)
+--                                -- no board takes our name and no call is answered; a company
+--                                -- that is on goes on, and all else as before
 --
 -- 1. The board. One who holds a quest of M.OPEN and is free for it posts itself
 --    on that quest's board (wb.post) and reads the board, once in two minutes.
@@ -37,7 +40,8 @@
 --
 -- Messages, all "company <word> <id> ...": call, yes, no, set, off, hunt, still, hit, here, have, out, begin.
 -- Each member's role is known from the start: "tank", "healer" or "other".
--- State is in memory.company.
+-- State is in memory.company; the stay-out end (memory.company.out) is in the character's
+-- store too, so it outlives a reload and a restart.
 local M = {}
 
 -- The quests open to this: the target, where it stands, where to meet, and the
@@ -86,11 +90,29 @@ M.OPEN = {
             also = { [377] = true, [378] = true, [387] = true, [388] = true, [391] = true },
             reach = math.huge, gather = GATHER, silent = 3600,
             at = { map = 0, x = -8761.8, y = 848.6, z = 87.8 }, meet = { map = 0, x = -8764.8, y = 846.1, z = 87.5 } },
+  -- The Scarlet Library, for the Alliance: 1050 asks for a book that lies open in its first gallery
+  -- (object 19284), and each takes its own. Of the newcomers of 29 to 39, its own levels (instances.lua),
+  -- 99 held it on 28 Dec, 05:40, 83 of them on this side of the sea. The five meets at Southshore's inn,
+  -- traders and a smith within 50 yd, and walks the 4,650 yd our own five walks to that door, west about
+  -- the Undercity. Not 1053: its four bosses stand in three wings, two of them behind the Scarlet Key.
+  [1050] = { dungeon = "smlib", name = "the Scarlet Library", side = "alliance", low = 29, high = 39, players = 5,
+             reach = math.huge, gather = GATHER, silent = 3600, wary = "alliance",
+             at = { map = 0, x = 2859.7, y = -824.9, z = 160.3 }, meet = { map = 0, x = -857.1, y = -570.8, z = 11.2 } },
+  -- And for the Horde: 1049 asks for the book in the next gallery (object 19283), each takes its own.
+  -- Of its newcomers of 29 to 39, 191 held it on 28 Dec, 05:40, 183 of them in Kalimdor: so they meet at the
+  -- inn in Orgrimmar, a trader 11 yd off, and go over by the zeppelin (dungeon/crossing.lua).
+  [1049] = { dungeon = "smlib", name = "the Scarlet Library", side = "horde", low = 29, high = 39, players = 5,
+             reach = math.huge, gather = GATHER, silent = 3600,
+             at = { map = 0, x = 2859.7, y = -824.9, z = 160.3 }, meet = { map = 1, x = 1633.9, y = -4439.4, z = 15.8 } },
   -- Ragefire Chasm, under Orgrimmar: for 13 to 18, but few newcomers are so low any
   -- more, and a hundred of 19 to 22 hold its quests (26 Dec). They meet at its door
   -- in the Cleft of Shadow, a trader 69 yd off. The lost satchel (5722) is complete
   -- the moment it is taken: who takes it lies inside.
-  [5723] = { dungeon = "rfc", name = "Ragefire Chasm", side = "horde", low = 15, high = 22, players = 5,
+  -- `helpers`: guests may be older, to the highest level of the Horde's next dungeon (962, below). Its creatures are
+  -- of 13 to 16 and give nothing above 22, but those born later have nobody of their own age: Korvash, 16, stood here
+  -- alone for twelve hours, when of 848 of the Horde four were of 15 to 22, two of them over the sea, and 43 of 23 to
+  -- 25 (28 Dec, 05:33). A tank and a healer may be of any age: of 155 warriors two were under 27.
+  [5723] = { dungeon = "rfc", name = "Ragefire Chasm", side = "horde", low = 15, high = 22, helpers = 25, players = 5,
              also = { [5722] = true, [5725] = true, [5728] = true, [5761] = true }, inside = { [5722] = true },
              reach = math.huge, gather = GATHER, silent = 3600,
              at = { map = 1, x = 1818, y = -4427, z = -18 }, meet = { map = 1, x = 1813.5, y = -4418.6, z = -18.6 } },
@@ -103,6 +125,18 @@ M.OPEN = {
             reach = math.huge, gather = GATHER, silent = 3600, wary = "alliance",
             at = { map = 1, x = -740.1, y = -2214.2, z = 16.1 },
             meet = { horde = { map = 1, x = -407.1, y = -2645.2, z = 96.3 }, alliance = { map = 1, x = -1050, y = -3664.8, z = 24 } } },
+  -- Razorfen Kraul, in the south of the Barrens, both sides, each five of one side. 28: a five of
+  -- ours cleared it whole at 28 and 29 without a death (26 Dec, 18:00 to 19:36); 38 is its own highest
+  -- (instances.lua). Of the newcomers at these levels (28 Dec, 05:40) 173 of the Horde held 1102, all but
+  -- one on Kalimdor, and none of the Alliance 1101. Both want what Charlga, the last boss, carries, and
+  -- each has its own; 1109 (bats) and 1142 (a pendant, one in ten) fall on the way. Not 1221: tubers
+  -- only a gopher digs up. The Horde meets by the inn of Camp Taurajo, a trader 41 yd off, 2,290 yd of
+  -- way from the door; the Alliance at Ratchet's, the way our own five walks to it.
+  [1102] = { dungeon = "rfk", name = "Razorfen Kraul", side = "both", low = 28, high = 38, players = 5,
+             also = { [1101] = true, [1109] = true, [1142] = true },
+             reach = math.huge, gather = GATHER, silent = 3600, wary = "alliance",
+             at = { map = 1, x = -4456.7, y = -1656, z = 86.1 },
+             meet = { horde = { map = 1, x = -2376.9, y = -1985.1, z = 97.7 }, alliance = { map = 1, x = -1050, y = -3664.8, z = 24 } } },
   -- And how the Alliance's five get there: `journey` (abroad.lua) is no run but the way to
   -- Ratchet, together from the Stormwind pier. For whoever fits and has none of our own side's
   -- dungeon quests to do; 959 is the one all can take there at once. A level under the Caverns'
@@ -296,6 +330,9 @@ end
 -- (the coordinator, 27 Dec, for both sides). Of 178 of the Alliance who held the Deadmines' quest that
 -- morning, and of 342 with one of the Stockade's, 0 and 4 were warriors: no tank, no five.
 local function guest(w) return w.dungeon ~= nil and not w.journey and not w.march end
+-- Too old to go for itself, but not to help (`helpers`): a guest, whatever quest of it is still held.
+local function helps(w, class, level) return w.helpers ~= nil and level > w.high and (level <= w.helpers or part(w, class) ~= "other") end
+local function elder(obs, w) return helps(w, obs.class, obs.level) end
 
 -- On a march: said on a board of its own, once a minute, by the caller while the five gather and by
 -- each of them from the start until home. Until a five has been there and back won, one at a time.
@@ -373,10 +410,11 @@ end
 
 local function free(obs, id, peer)
   local w, quest = M.OPEN[id], held(obs, id)
+  if elder(obs, w) then quest = nil end
   local as_guest = not quest
   if as_guest and not guest(w) then return false end
   quest = quest or {}
-  if quest.complete and not (w.inside and w.inside[quest.id]) or quest.failed or obs.level < w.low or obs.level > w.high then return false end
+  if quest.complete and not (w.inside and w.inside[quest.id]) or quest.failed or obs.level < w.low or obs.level > w.high and not elder(obs, w) then return false end
   local at = (w.side == "both" or w.side == side_of(obs)) and meet(w, obs)
   if not at or obs.map ~= at.map or flat(obs, at) > (w.reach or REACH) then return false end
   if obs.dead or obs.ghost or obs.in_combat or mine() then return false end
@@ -483,12 +521,12 @@ local function companions()
 end
 
 -- The order they are asked in, by the caller and by one the call is handed to: one who holds the
--- quest before a guest, of guests the one who was a guest least often, then an old companion (the
+-- quest before a guest, of guests the younger where they are over the dungeon's age, then the one who was a guest least often, then an old companion (the
 -- owner's team, 26 Dec), then the nearest.
 local function in_order(list)
   local old = companions()
   for _, e in ipairs(list) do e.old = old[string.lower(e.name)] == true end
-  table.sort(list, function(a, b) if a.guest ~= b.guest then return b.guest == true end if a.times ~= b.times then return a.times < b.times end if a.old ~= b.old then return a.old end if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
+  table.sort(list, function(a, b) if a.guest ~= b.guest then return b.guest == true end if (a.elder or 0) ~= (b.elder or 0) then return (a.elder or 0) < (b.elder or 0) end if a.times ~= b.times then return a.times < b.times end if a.old ~= b.old then return a.old end if a.d ~= b.d then return a.d < b.d end return a.name < b.name end)
 end
 
 local function call(obs, c, id, list)
@@ -538,9 +576,9 @@ local function others(obs, id)
     local e = name ~= me() and wb.posted(board(id), name)
     if type(e) == "table" and type(e.time) == "number" and type(e.since) == "number" and type(e.x) == "number" and type(e.y) == "number" and
        type(e.level) == "number" and type(e.class) == "number" and e.side == side and e.map == at.map and
-       obs.time - e.time < FRESH and obs.time - e.time > -5 and e.level >= w.low and e.level <= w.high then
+       obs.time - e.time < FRESH and obs.time - e.time > -5 and e.level >= w.low and (e.level <= w.high or e.holds == false and helps(w, e.class, e.level)) then
       local d = flat(e, at)
-      if d <= (w.reach or REACH) then all[#all + 1] = { name = name, d = d, class = e.class, level = e.level, guest = e.holds == false, times = e.holds == false and tonumber(e.times) or 0, since = e.since } end
+      if d <= (w.reach or REACH) then all[#all + 1] = { name = name, d = d, class = e.class, level = e.level, guest = e.holds == false, elder = e.level > w.high and e.level or 0, times = e.holds == false and tonumber(e.times) or 0, since = e.since } end
     end
   end
   return all
@@ -548,13 +586,14 @@ end
 local function read(obs, c, id)
   local w, side = M.OPEN[id], side_of(obs)
   c.since[id] = c.since[id] or obs.time
+  local ours = held(obs, id) ~= nil and not elder(obs, w)
   wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = side,
-                       holds = held(obs, id) ~= nil, times = tonumber(c.guested) or 0 })
+                       holds = ours, times = tonumber(c.guested) or 0 })
   c.posted = type(c.posted) == "table" and c.posted or {}
   c.posted[id] = true
   -- A guest never calls, and nobody waits for it to: it would take the place of one who holds the quest.
   -- (Nor does it read the board: hundreds may stand there.)
-  if not held(obs, id) then return false end
+  if not ours then return false end
   local first, sound, has = true, role(obs.class) ~= "other", { [part(w, obs.class)] = true }
   local all = others(obs, id)
   for _, e in ipairs(all) do
@@ -595,8 +634,27 @@ local function hand_on(obs, co, why)
   return true
 end
 
+-- "stay_out N" (M.input, below): for N minutes no board takes our name and no call is
+-- answered. The end is a wall time — obs.time goes on over a restart, the tick begins
+-- again (as closed_kept.lua keeps its times) — in memory and in the character's store,
+-- so it outlives a reload and a restart. An older store has no stay_out: nothing is
+-- filled in, and the character is not out.
+local function staying_out(obs)
+  local c = store()
+  if c.out == nil and not c.out_read then
+    c.out_read = true
+    local k = rawget(wb, "kept") and wb.kept()
+    if type(k) == "table" and type(k.stay_out) == "number" then c.out = k.stay_out end
+    if c.out and type(obs.time) == "number" and obs.time < c.out then
+      wb.log(string.format("company: out of companies, as before the restart, %g min more", (c.out - obs.time) / 60))
+    end
+  end
+  if type(c.out) == "number" and type(obs.time) == "number" and obs.time < c.out then return c.out end
+end
+
 local WORDS = {}
 function WORDS.call(obs, c, peer, id, quest, seconds)
+  if staying_out(obs) then return end                -- out of companies: a call gets no word (stay_out, below)
   quest, seconds = tonumber(quest), tonumber(seconds)
   local function answer(word, more) wb.tell(peer, "company " .. word .. " " .. id .. " " .. more) end
   if not quest or not seconds or not M.OPEN[quest] then return answer("no", "unknown") end
@@ -689,7 +747,7 @@ local function begin(obs, co, names)
   local ok, why = false, "another five is on its way"
   if not (w.march and before_us(obs, w, co, five)) then ok, why = include("dungeon/chance").begin(names, w.dungeon) end
   wb.log(string.format("company: %s for %s: %s", table.concat(names, ", "), w.name, ok and "the run begins" or "no run, " .. tostring(why)))
-  if ok and guest(w) and not held(obs, co.quest) then
+  if ok and guest(w) and (elder(obs, w) or not held(obs, co.quest)) then
     c.guested = (tonumber(c.guested) or 0) + 1
     wb.log(string.format("company: a guest for %s, with none of its quests: our run no. %d as one", w.name, c.guested))
   end
@@ -722,6 +780,39 @@ function M.invited(name)
   if not co and inside then return false end
   if not co then return nil end                      -- band.lua's to answer
   return string.lower(name) == co.caller
+end
+
+-- The owner's word "stay_out N" (horde.lua, alliance.lua, world/quester.lua): for N minutes
+-- no board takes our name and no call is answered — a moment when none of the group is
+-- inside a dungeon (the owner, 28 Dec, moving the fifties to another computer). `stay_out 0`
+-- ends it. At most 120 minutes, whatever number comes; a word that is not a number gets a
+-- plain answer in the log. The end is a wall time (obs.time goes on over a restart), in
+-- memory and in the character's store: it outlives a reload and a restart.
+function M.input(text, shown)
+  local want = text:match("^stay_out%s*(%S*)$")
+  if not want then return false end
+  local minutes = tonumber(want)
+  if not minutes then
+    wb.log("stay_out: " .. (want == "" and "(nothing)" or ("\"" .. want .. "\"")) ..
+           " is no number of minutes; the word is \"stay_out 45\", 0 to 120")
+    return true
+  end
+  minutes = math.min(120, math.max(0, minutes))
+  local now = shown and tonumber(shown.time)
+  if not now then
+    wb.log("stay_out: no time to go by yet; say the word again in a tick")
+    return true
+  end
+  local c = store()
+  c.out_read, c.out = true, minutes > 0 and now + minutes * 60 or nil
+  take_down(c)                                       -- what stands comes down at once
+  if rawget(wb, "kept") and rawget(wb, "keep") then
+    local k = wb.kept()
+    k = type(k) == "table" and k or {}
+    if k.stay_out ~= c.out then k.stay_out = c.out wb.keep(k) end   -- it replaces the whole table: read first, then written
+  end
+  wb.log(c.out and string.format("company: out of companies for %g min", minutes) or "company: out of companies no more")
+  return true
 end
 
 local function in_party(obs, name)
@@ -1069,9 +1160,11 @@ function look(obs)
     loaded = true
     for id, w in pairs(M.OPEN) do if held(obs, id) or guest(w) then wb.post(board(id), nil) end end
     -- The board is empty after a restart: one who has won a march says again that it can be done.
-    local life = M.marches and include("lineage").record()
-    for _, d in ipairs(type(life) == "table" and type(life.record) == "table" and type(life.record.deeds) == "table" and life.record.deeds or {}) do
-      for _, w in pairs(M.OPEN) do if w.march and d.kind == "march" and d.what == w.name and d.won then wb.post(march_board(w), { back = true }) end end
+    if not staying_out(obs) then                     -- out of companies: no board takes our name, this one included
+      local life = M.marches and include("lineage").record()
+      for _, d in ipairs(type(life) == "table" and type(life.record) == "table" and type(life.record.deeds) == "table" and life.record.deeds or {}) do
+        for _, w in pairs(M.OPEN) do if w.march and d.kind == "march" and d.what == w.name and d.won then wb.post(march_board(w), { back = true }) end end
+      end
     end
     local sum = 0
     for i = 1, #me() do sum = (sum * 31 + string.byte(me(), i)) % LOOK end
@@ -1142,9 +1235,15 @@ function look(obs)
   c.look_at = obs.tick + LOOK
   -- On every board one is free for; off those it no longer is.
   if type(c.posted) == "number" then c.posted = { [c.posted] = true } end
+  local out = staying_out(obs)
   for id, w in pairs(M.OPEN) do
     if not held(obs, id) and not guest(w) then c.since[id] = nil end
-    if free(obs, id) then
+    if out then
+      if type(c.posted) == "table" and c.posted[id] then   -- out: what stands comes down, and nothing new goes up
+        wb.post(board(id), nil)
+        c.posted[id] = nil
+      end
+    elseif free(obs, id) then
       if read(obs, c, id) then return end
     elseif type(c.posted) == "table" and c.posted[id] then
       wb.post(board(id), nil)

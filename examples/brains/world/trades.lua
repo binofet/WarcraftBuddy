@@ -427,6 +427,13 @@ local function due(obs, t, line)
   if type(was) ~= "table" then return true end
   return ((workshop.skill(line) or {}).value or 0) > (was.value or 0) or was.level and obs.level >= was.level or was.dear and budget(obs) >= was.dear or false
 end
+-- Back to the teacher of a craft before all we know is dull: he has something new every five to ten points. The best tailor
+-- had 40 of 75 with the five patterns of its first hour, while he taught ten more (28 Dec).
+local ON = 10
+local function newer(t, line)
+  local was = type(t.taught) == "table" and t.taught[tostring(line)]
+  return type(was) == "table" and workshop.slow(line) and ((workshop.skill(line) or {}).value or 0) >= (was.value or 0) + ON
+end
 function M.due(obs, line) return due(obs, state(), line) end
 
 local function learn(obs, t, job, unit)
@@ -542,14 +549,19 @@ function to_field(obs, t)
   if t.later.field and obs.tick < t.later.field and t.later.field - obs.tick <= FAR_AGAIN or t.far_later and obs.tick < t.far_later then return end
   local e = memory.errands or {}
   if e.broken or e.ragged or (obs.free_slots or 0) < 3 or unwell(obs) or not M.free(obs) then return end
-  local best, least = nil, FAR
-  for entry in pairs(include("mine").FIRST) do
-    for _, p in ipairs(wb.object_spawns(entry, 8) or {}) do
+  local best, least, untold = nil, FAR, false
+  local mine = include("mine")
+  for entry in pairs(mine.FIRST) do
+    -- Earthroot asks 15: one of skill 1 went to where it grew and found nothing to pick (28 Dec).
+    local can = mine.can(entry)
+    if can == nil then untold = true end
+    for _, p in ipairs(can and wb.object_spawns(entry, 8) or {}) do
       local d = travel.distance(obs, { map = obs.map, x = p.x, y = p.y })
       if d < AT_FIELD then return end                        -- we are there
       if d < least and M.open(obs, { map = obs.map, x = p.x, y = p.y, z = p.z }) then best, least = p, d end
     end
   end
+  if untold then return end
   t.later.field = obs.tick + FAR_AGAIN
   if not best then return end
   t.job = { craft = HERBALISM.title, lesson = "*", need = "field", line = HERBALISM.line, entry = 0, at = { map = obs.map, x = best.x, y = best.y, z = best.z }, since = obs.tick, far = true }
@@ -613,7 +625,11 @@ function M.step(obs, reach)
     local able = craft.goods or known(craft.spell) or has_line(craft.line)
     local tooled = not craft.tool or carries(obs, craft.tool)
     -- A craft that teaches us nothing more: back to a teacher, once he has something for us.
-    local more = able and tooled and craft.lesson == "*" and workshop.idle(craft.line) and due(obs, t, craft.line)
+    -- A skinner or a miner at its ceiling too: all 1,650 and 282 of them stood in their first rank, and there was no
+    -- medium leather, no tin and no silver for anybody (28 Dec).
+    local more = able and tooled and due(obs, t, craft.line) and
+                 (craft.lesson == "*" and (workshop.idle(craft.line) or newer(t, craft.line)) or
+                  craft.lesson ~= "*" and M.picks and not path and craft.tool ~= nil and workshop.full(craft.line)) or false
     if workshop.FIELD[craft.line] then t.want[craft.line] = able or nil end
     if craft.tool then
       t.want[craft.line] = able and tooled or nil
@@ -636,7 +652,7 @@ function M.step(obs, reach)
         local far = (path or craft.exact and craft.line ~= FIRST_AID) and need == "learn" and M.free and M.open and not (t.far_later and obs.tick < t.far_later) and M.free(obs) and FAR or nil
         local npc, passed, unknown = find(obs, craft, need, math.max(reach or 0, NEAR), far)
         if npc then
-          job = { craft = craft.spell, lesson = craft.lesson, need = need, line = craft.line, entry = npc.entry, at = npc, since = obs.tick, far = npc.far or nil }
+          job = { craft = craft.spell, lesson = more and "*" or craft.lesson, need = need, line = craft.line, entry = npc.entry, at = npc, since = obs.tick, far = npc.far or nil }
           t.job = job
           wb.log(string.format("trade: %s for %s at %s%s", need, craft.spell, wb.creature_name(npc.entry) or npc.entry,
                                npc.far and string.format(", %.0f yd", travel.distance(obs, npc)) or ""))
@@ -660,7 +676,7 @@ function M.step(obs, reach)
       end
       if obs.tick - job.since > (job.far and FAR_LONG or 2000) then return put_off(obs, t, job.entry, 4800, "took too long") end
       local unit
-      for _, u in ipairs(obs.units) do
+      for _, u in ipairs(job.need ~= "field" and obs.units or {}) do      -- no plant is a unit; a player's entry is 0 too
         if u.entry == job.entry and not u.dead then unit = u break end
       end
       if not unit or unit.distance > 4.5 then

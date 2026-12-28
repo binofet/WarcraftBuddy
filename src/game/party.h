@@ -49,6 +49,8 @@ struct Party {
   }
   // SMSG_GROUP_LIST. A malformed packet changes nothing.
   bool apply_group_list(ByteView body);
+  // Whom such a message is about, and what it says of them laid over `m`. False: malformed.
+  static bool read_member_stats(ByteView body, bool full, uint64_t* guid, PartyMember* m);
   // SMSG_PARTY_MEMBER_STATS and its _FULL variant.
   bool apply_member_stats(ByteView body, bool full);
   // SMSG_GROUP_INVITE.

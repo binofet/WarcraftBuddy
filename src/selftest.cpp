@@ -1,4 +1,12 @@
 // Offline checks for the pieces that must be bit-exact. No server needed.
+#include <set>
+#include <arpa/inet.h>
+#include <netinet/tcp.h>
+#include <netinet/in.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <sys/un.h>
+#include <sys/socket.h>
 #include <fstream>
 #include <ctime>
 #include <filesystem>
@@ -23,12 +31,15 @@ extern "C" {
 #include <cstring>
 
 #include "bus/bus.h"
+#include "bus/relay.h"
+#include "net/way.h"
 #include <zlib.h>
 
 #include "crypto/crypto.h"
 #include "base/disk.h"
 #include "base/log.h"
 #include "brain/advisor.h"
+#include "brain/lua_pool.h"
 #include "brain/brain.h"
 #include "brain/recorder.h"
 #include "brain/senses.h"
@@ -41,6 +52,7 @@ extern "C" {
 #include "game/loot.h"
 #include "game/names.h"
 #include "game/mover.h"
+#include "game/step_check.h"
 #include "game/world.h"
 #include "net/opcodes.h"
 #include "spectator/spectator.h"
@@ -3489,12 +3501,279 @@ static void test_deck_walk() {
   // Another map in the middle of a walk: it ends without a word, still aboard.
   CHECK(mover.deck_walk({{60, 0, 5}}));
   said.clear();
-  mover.place(7, ship, 0, true);
+  mover.place(7, ship, 0, true, true);
   CHECK(said.empty() && finished == "moved by the server" && !mover.moving() && !mover.walking() && mover.riding() == 99);
   // The old way off, in the middle of a walk.
   CHECK(mover.deck_walk({{60, 0, 5}}));
   mover.alight(pier);
   CHECK(!mover.riding() && !mover.moving() && !mover.walking() && said.back().info.flags == 0 && distance(mover.position(), pier) == 0);
+
+  // Moved by the server without the ship: the ride is over, on this map as on another, in a walk as standing.
+  for (bool new_map : {false, true}) {
+    CHECK(mover.board(99, {0, 0, 5}, where) && mover.deck_walk({{60, 0, 5}}));
+    said.clear();
+    mover.place(7, {1630, -4374, 31}, 0, new_map);
+    CHECK(!mover.riding() && !mover.moving());
+    run(1100);
+    CHECK(said.empty() && distance(mover.position(), {1630, -4374, 31}) == 0);   // No word from the sea a second later.
+  }
+}
+
+static // Two machines in one: two folders, a relay for each, a pipe between them.
+void test_relay() {
+  const std::string base = strf("/tmp/wb-selftest-relay-%d", getpid()), a = base + "a", b = base + "b";
+  mkdir(a.c_str(), 0700), mkdir(b.c_str(), 0700);
+  int line[2];
+  CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, line) == 0);
+  pid_t kids[2];
+  for (int k = 0; k < 2; ++k)
+    if ((kids[k] = fork()) == 0) {
+      dup2(line[k], 0), dup2(line[k], 1);
+      close(line[0]), close(line[1]);
+      if (!freopen("/dev/null", "w", stderr)) _exit(1);
+      _exit(relay(k ? b : a));
+    }
+  close(line[0]), close(line[1]);
+  auto bound = [](const std::string& path) {
+    const int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    sockaddr_un at{};
+    at.sun_family = AF_UNIX;
+    strcpy(at.sun_path, path.c_str());
+    timeval wait{3, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
+    CHECK(bind(fd, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0);
+    return fd;
+  };
+  auto say = [](int fd, const std::string& to, const std::string& what) {
+    sockaddr_un at{};
+    at.sun_family = AF_UNIX;
+    strcpy(at.sun_path, to.c_str());
+    return sendto(fd, what.data(), what.size(), 0, reinterpret_cast<sockaddr*>(&at), sizeof at) == static_cast<ssize_t>(what.size());
+  };
+  auto hear = [](int fd, std::string* from) {
+    char text[256];
+    sockaddr_un at{};
+    socklen_t len = sizeof at;
+    const ssize_t n = recvfrom(fd, text, sizeof text, 0, reinterpret_cast<sockaddr*>(&at), &len);
+    *from = at.sun_path;
+    return std::string(text, n > 0 ? static_cast<size_t>(n) : 0);
+  };
+  const int anna = bound(a + "/anna.sock"), bob = bound(b + "/bob.sock");
+  auto there = [](const std::string& path, bool yes) {
+    for (int i = 0; i < 60 && (access(path.c_str(), F_OK) == 0) != yes; ++i) usleep(100000);
+    return (access(path.c_str(), F_OK) == 0) == yes;
+  };
+  CHECK(there(a + "/bob.sock", true) && there(b + "/anna.sock", true));
+  std::string from;
+  CHECK(say(anna, a + "/bob.sock", "hello") && hear(bob, &from) == "hello" && from == b + "/anna.sock");
+  CHECK(say(bob, from, "you too") && hear(anna, &from) == "you too" && from == a + "/bob.sock");
+  // A program with no name of its own (wb ctl, a camera) asks one of the others and is answered, big as it may be.
+  std::string got, error;
+  std::thread answer([&] {
+    uint8_t in[256];
+    sockaddr_un at{};
+    socklen_t len = sizeof at;
+    const ssize_t n = recvfrom(bob, in, sizeof in, 0, reinterpret_cast<sockaddr*>(&at), &len);
+    if (n < 20) return;
+    std::vector<uint8_t> out(in, in + 20);
+    out[4] = bus::kCtlReply, out[5] = 0, out.resize(50020, 'x');
+    sendto(bob, out.data(), out.size(), 0, reinterpret_cast<sockaddr*>(&at), len);
+  });
+  CHECK(bus_ctl(a + "/bob.sock", "status", 3000, &got, &error) && got == std::string(50000, 'x'));
+  answer.join();
+  // A camera here has a character there send its pictures; the socket it names is one of this side.
+  const int camera = bound(a + "/camera.view");
+  std::thread pictures([&] {
+    uint8_t in[512];
+    sockaddr_un at{};
+    socklen_t len = sizeof at;
+    const ssize_t n = recvfrom(bob, in, sizeof in, 0, reinterpret_cast<sockaddr*>(&at), &len);
+    const std::string text(reinterpret_cast<char*>(in) + 20, n > 20 ? static_cast<size_t>(n) - 20 : 0);
+    CHECK(text.rfind("spectate on " + b + "/view-", 0) == 0 && text.ends_with(" packets"));
+    if (text.size() < 21) return;
+    const std::string to = text.substr(12, text.size() - 20);
+    for (int i = 0; i < 200; ++i)
+      while (!say(bob, to, strf("picture %d", i)) && errno == EAGAIN) usleep(200);
+    std::string list(reinterpret_cast<char*>(in), 20);   // The camera asks who watches, and looks for its own name.
+    list[4] = bus::kCtlReply;
+    CHECK(std::string(at.sun_path) == to && say(bob, to, list + "subscriber=" + to + " packets batches=200"));
+    for (int i = 0; i < 100 && say(bob, to, "more"); ++i) usleep(30000);   // Until the camera is gone and we are told.
+    CHECK(!say(bob, to, "more"));
+  });
+  got.clear();
+  std::vector<uint8_t> ask(20);
+  std::memcpy(ask.data(), &bus::kMagic, 4), ask[4] = bus::kCtlRequest;
+  CHECK(say(camera, a + "/bob.sock", std::string(ask.begin(), ask.end()) + "spectate on " + a + "/camera.view packets"));
+  bool all = true;
+  for (int i = 0; i < 200; ++i) all = all && hear(camera, &from) == strf("picture %d", i) && from == a + "/bob.sock";
+  CHECK(all);
+  CHECK(hear(camera, &from).substr(20) == "subscriber=" + a + "/camera.view packets batches=200");
+  close(camera), unlink((a + "/camera.view").c_str());
+  pictures.join();
+  // Who ends there is gone here; and nobody's own name is taken.
+  close(bob), unlink((b + "/bob.sock").c_str());
+  CHECK(there(a + "/bob.sock", false) && access((a + "/anna.sock").c_str(), F_OK) == 0);
+  kill(kids[0], SIGTERM);   // One ends: so does the other, and takes the names away.
+  for (pid_t k : kids) waitpid(k, nullptr, 0);
+  CHECK(access((b + "/anna.sock").c_str(), F_OK) != 0);
+  close(anna), unlink((a + "/anna.sock").c_str());
+  CHECK(rmdir(a.c_str()) == 0 && rmdir(b.c_str()) == 0);
+}
+
+// Forty clients through the way to a server that answers in tiny pieces: everything arrives, each at its own.
+void test_way() {
+  auto listening = [](uint16_t* port) {
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in at{};
+    at.sin_family = AF_INET, at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof at;
+    CHECK(bind(fd, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0 && listen(fd, 64) == 0);
+    getsockname(fd, reinterpret_cast<sockaddr*>(&at), &len);
+    *port = ntohs(at.sin_port);
+    return fd;
+  };
+  uint16_t port;
+  const int server = listening(&port);
+  int line[2];
+  CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, line) == 0);
+  const pid_t far = fork();
+  if (far == 0) {
+    dup2(line[1], 0), dup2(line[1], 1), close(line[0]), close(line[1]);
+    _exit(way({}));
+  }
+  close(line[1]);
+  // The near end spoken by hand: what `way` with ports would send, compressed.
+  z_stream out{}, in{};
+  deflateInit(&out, 6), inflateInit(&in);
+  auto put = [&](const std::string& plain) {
+    std::string packed(plain.size() + 256, 0);
+    out.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(plain.data())), out.avail_in = static_cast<uInt>(plain.size());
+    out.next_out = reinterpret_cast<Bytef*>(packed.data()), out.avail_out = static_cast<uInt>(packed.size());
+    deflate(&out, Z_SYNC_FLUSH);
+    const size_t n = packed.size() - out.avail_out;
+    CHECK(write(line[0], packed.data(), n) == static_cast<ssize_t>(n));
+  };
+  auto frame = [](uint32_t id, uint16_t len, const std::string& data) {
+    std::string f(6, 0);
+    memcpy(f.data(), &id, 4), memcpy(f.data() + 4, &len, 2);
+    return f + data;
+  };
+  std::string all;
+  for (uint32_t id = 1; id <= 40; ++id) all += frame(id, 0xFFFF, std::string(reinterpret_cast<char*>(&port), 2)) + frame(id, 4, strf("%04u", id));
+  put(all);
+  std::thread serve([&] {
+    for (int i = 0; i < 40; ++i) {
+      const int fd = accept(server, nullptr, nullptr);
+      char who[5] = {};
+      CHECK(recv(fd, who, 4, MSG_WAITALL) == 4);
+      const int on = 1;
+      setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+      for (int k = 0; k < 300; ++k) CHECK(write(fd, strf("%s:%03d ", who, k).c_str(), 9) == 9);
+      close(fd);
+    }
+  });
+  std::map<uint32_t, std::string> got;
+  std::set<uint32_t> ended;
+  std::string plain;
+  size_t wire = 0;
+  timeval wait{5, 0};
+  setsockopt(line[0], SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
+  while (ended.size() < 40) {
+    char part[4096], text[65536];
+    const ssize_t n = recv(line[0], part, sizeof part, 0);
+    if (n <= 0) break;
+    wire += static_cast<size_t>(n);
+    in.next_in = reinterpret_cast<Bytef*>(part), in.avail_in = static_cast<uInt>(n);
+    do {
+      in.next_out = reinterpret_cast<Bytef*>(text), in.avail_out = sizeof text;
+      inflate(&in, Z_SYNC_FLUSH);
+      plain.append(text, sizeof text - in.avail_out);
+    } while (in.avail_in || in.avail_out == 0);
+    for (uint32_t id; plain.size() >= 6;) {
+      uint16_t len;
+      memcpy(&id, plain.data(), 4), memcpy(&len, plain.data() + 4, 2);
+      if (plain.size() < 6u + len) break;
+      if (len == 0) ended.insert(id);
+      got[id] += plain.substr(6, len), plain.erase(0, 6u + len);
+    }
+  }
+  serve.join();
+  bool whole = ended.size() == 40;
+  for (uint32_t id = 1; id <= 40; ++id) {
+    std::string want;
+    for (int k = 0; k < 300; ++k) want += strf("%04u:%03d ", id, k);
+    whole = whole && got[id] == want;
+  }
+  CHECK(whole);
+  CHECK(wire < 40 * 300 * 9 / 2);   // And in half the bytes at most, tiny as the pieces were.
+  close(line[0]), close(server);
+  int how = 0;
+  CHECK(waitpid(far, &how, 0) == far && WIFEXITED(how) && WEXITSTATUS(how) == 0);
+  deflateEnd(&out), inflateEnd(&in);
+}
+
+void test_lua_pool() {
+  LuaPool pool;
+  struct Block { unsigned char* at; size_t size; unsigned char mark; };
+  std::vector<Block> held;
+  uint32_t dice = 7;
+  auto roll = [&](uint32_t n) { dice = dice * 1664525u + 1013904223u; return (dice >> 8) % n; };
+  auto whole = [](const Block& b, size_t n) {
+    for (size_t i = 0; i < n; ++i) if (b.at[i] != b.mark) return false;
+    return true;
+  };
+  bool good = true;
+  for (int i = 0; i < 200000; ++i) {
+    const size_t size = 1 + roll(roll(8) ? 600 : 5000);
+    if (held.size() < 2000 && roll(2)) {
+      Block b{static_cast<unsigned char*>(pool.resize(nullptr, 0, size)), size, static_cast<unsigned char>(i)};
+      good = good && b.at && reinterpret_cast<uintptr_t>(b.at) % 16 == 0;
+      memset(b.at, b.mark, size), held.push_back(b);
+    } else if (!held.empty()) {
+      Block& b = held[roll(static_cast<uint32_t>(held.size()))];
+      good = good && whole(b, b.size);
+      if (roll(2)) {   // Another size: what was there stays.
+        b.at = static_cast<unsigned char*>(pool.resize(b.at, b.size, size));
+        good = good && whole(b, std::min(b.size, size));
+        b.size = size, memset(b.at, b.mark, size);
+      } else {
+        pool.resize(b.at, b.size, 0), b = held.back(), held.pop_back();
+      }
+    }
+  }
+  CHECK(good);
+  for (const Block& b : held) pool.resize(b.at, b.size, 0);
+  // What was given back serves again: a thousand small ones take hardly any new memory.
+  const size_t slabs = pool.slabs();
+  std::vector<void*> again;
+  for (int i = 0; i < 1000; ++i) again.push_back(pool.resize(nullptr, 0, 40));
+  for (void* p : again) pool.resize(p, 40, 0);
+  CHECK(slabs > 0 && pool.slabs() <= slabs + 1);
+}
+
+static void test_step_check() {
+  using Is = StepCheck::Is;
+  StepCheck h;
+  CHECK(h.answer(5, 5, 1000) == Is::fine);   // Nobody asked.
+  auto minute = [&, now = uint64_t{0}](Vec3 told, int x, int y) mutable { now += 60000; h.ask(told); return h.answer(x, y, now); };
+  CHECK(minute({10.9f, -20.9f, 0}, 10, -20) == Is::fine);   // Whole yards, cut towards nought.
+  // Carried (a flight, a fear): it differs, and its place moves.
+  CHECK(minute({10, -20, 0}, 500, 0) == Is::fine && minute({40, -20, 0}, 900, 0) == Is::fine);
+  // Standing a yard from where it has us is no step it did not take.
+  h = {};
+  CHECK(minute({901, 0, 0}, 900, 0) == Is::fine && minute({901, 0, 0}, 900, 0) == Is::fine && !h.since_ms());
+  // Teleported between question and answer, and between two answers.
+  h.moved();
+  h.ask({950, 0, 0});
+  h.moved();
+  CHECK(h.answer(900, 0, 1) == Is::fine && minute({980, 0, 0}, 900, 0) == Is::fine && !h.since_ms());
+  // Unheard: we told it two places, it holds one.
+  CHECK(minute({990, 0, 0}, 900, 0) == Is::unheard && h.since_ms() && h.x() == 900);
+  CHECK(minute({999, 0, 0}, 900, 0) == Is::still_unheard);
+  // A new login puts us where it held us: that alone proves nothing. A step it took does.
+  h.moved();
+  CHECK(minute({900, 0, 0}, 900, 0) == Is::fine && h.since_ms());
+  CHECK(minute({905, 0, 0}, 905, 0) == Is::heard_again && !h.since_ms());
 }
 
 static void test_transports() {
@@ -4045,6 +4324,23 @@ static void test_all_items() {
   for (count = 1; lua && count <= 2; ++count) {
     sink.said.clear(), lua->decide(*o, sink);
     CHECK(sink.said == (std::vector<uint32_t>{64, 64, 1, static_cast<uint32_t>(count + 1)}));
+  }
+  // obs.items is one and the same list, look after look, until something held changes: a count kept for it stays good.
+  write_file(dir + "/policy.lua", R"(
+    local seen
+    function decide(obs)
+      wb.cast(#obs.items, 'f130000123000001', 1)
+      wb.cast(seen == obs.items and 1 or 2, 'f130000123000001', 1)
+      wb.cast(obs.items[1].count, 'f130000123000001', 1)
+      seen = obs.items
+    end
+  )");
+  lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  for (int look = 0; lua && look < 4; ++look) {
+    if (look == 2) count = 7, o->items[0].count = 7;
+    sink.said.clear(), lua->decide(*o, sink);
+    CHECK(sink.said.size() == 3 && sink.said[1] == (look % 2 ? 1u : 2u) && (look < 2 || sink.said[2] == 7));
   }
   unlink((dir + "/policy.lua").c_str());
   rmdir(dir.c_str());
@@ -4629,6 +4925,10 @@ int main() {
   test_carry_while_walking();
   test_mover();
   test_deck_walk();
+  test_step_check();
+  test_lua_pool();
+  test_relay();
+  test_way();
   test_caster();
   test_trade_cast();
   test_auras_and_combat();

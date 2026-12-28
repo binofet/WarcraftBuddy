@@ -28,6 +28,8 @@ local function base(name, path)
   for k in pairs(inc) do inc[k] = nil end
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  -- (Its own row has no such mark any more: by the lift, by_lift.lua. The rule is for the doors that have.)
+  include("instances").instances.gnomer.outside.cut_off = "the door is under the hill, its lift not on the walking map"
 end
 local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, true) then return s end end end
 local function run(name, instance, at, ticks, keep, each)

@@ -177,6 +177,7 @@ memory.place_asked, memory.place_at = nil, nil
 -- 18:26-18:30: Degzan's ghost on the hill, the four waiting inside).
 local function ghost_scene(ghost_map)
   said = {}
+  include("instances").instances.gnomer.outside.cut_off = "the door is under the hill, its lift not on the walking map"   -- the mark its row had until by_lift.lua
   on_input("instance gnomer")
   memory.still, memory.still_wait, memory.place_asked, memory.phase = nil, nil, nil, "ready"
   for t = 20001, 20001 + 4 * 130 do

@@ -155,6 +155,26 @@ local function gone(obs, c, party)
   end
 end
 
+-- One of the five who never was on that way: we are over the sea ourselves, and
+-- that one has not said one word to us since "go", which each says every five
+-- seconds from wherever it is, nor ever been in our group. No run began there,
+-- and nobody waits for it. (27 Dec, 12:25 to 13:28, a load half in: with some of
+-- the called the run did not begin, and their leaders stood at Grom'gol, six of
+-- them, Rinhil's for seventeen hours: "waiting for pirmir".) Fifteen seconds
+-- after "go", or after a restart, the word is asked for: as long as one counts.
+local UNSAID = 60   -- ticks, crossing.lua's FRESH
+local function never(obs, c, party, here)
+  local x = memory.crossing
+  if not c.sea or c.began or type(x) ~= "table" or x.word ~= "go" or type(x.since) ~= "number" or obs.tick - x.since < UNSAID or
+     type(here.outside) ~= "table" or obs.map ~= here.outside.map then return nil end
+  local with = type(c.with) == "table" and c.with or {}
+  for _, m in ipairs(obs.party or {}) do with[string.lower(m.name or "")] = true end
+  for i = 2, #party do
+    local n = party[i]
+    if not with[n] and not (type(x.at) == "table" and x.at[n]) and not (type(memory.heard) == "table" and memory.heard[n]) then return n .. " never set out with us" end
+  end
+end
+
 -- All five down outside, on the far side of the sea: a defeat like one inside,
 -- once for each time. (Husdan's five, 2026-12-26: three at the mine, 09:38,
 -- 09:42 and 10:02, and no rule of ours would have sent them home.) Not on the stretch where
@@ -273,7 +293,7 @@ function M.step(obs, party, p)
       c.quit = string.format("nothing fought and nothing passed for %d minutes%s", math.floor((obs.time - on.time) / 60), type(memory.fighting) == "number" and ", in a fight that does not end" or "")
     elseif not c.began and not sea and obs.time - c.since > GATHER then c.quit = "not all at the door in 45 minutes"
     elseif (run.wipes or 0) >= WIPES then c.quit = "three wipes"
-    else c.quit = beaten(obs, c, party) or gone(obs, c, party) or stuck(obs, c) end
+    else c.quit = beaten(obs, c, party) or gone(obs, c, party) or never(obs, c, party, p.here) or stuck(obs, c) end
   end
   if not c.quit then return false end
   if not c.leaving then

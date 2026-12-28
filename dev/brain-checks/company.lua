@@ -433,6 +433,40 @@ local function stockade(quests, change)
     if change then change(l) end
   end)
 end
+-- The Scarlet Library: the Alliance's, at Southshore's inn.
+local SOUTHSHORE = { x = -857.1, y = -570.8 }
+local function library(quests, level, change)
+  return cavern(1, SOUTHSHORE.x, SOUTHSHORE.y, quests, function(l)
+    for _, c in ipairs(l) do c.map, c.level = 0, level end
+    if change then change(l) end
+  end)
+end
+l = library({ 1050, 1050, 1050, 1050, 1050 }, 32)
+expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve smlib", 1, true), "the Library: five at Southshore", tostring(runs[1]) .. " " .. say(l[1]))
+for _, c in ipairs(l) do expect(flat(c, SOUTHSHORE) < 20, c.name .. " came to Southshore", c.x .. " " .. c.y) end
+library({ 1050, 1050, 1050, 1050, 1050 }, 32, function(l) for i = 1, 4 do l[i].holds = false end end)
+expect(#runs == 5, "the Library: one holds the quest, four come along", #runs)
+library({ 1053, 1053, 1053, 1053, 1053 }, 36)
+expect(#runs == 0, "the four bosses of three wings call nobody to the Library", runs[1])
+library({ 1050, 1050, 1050, 1050, 1050 }, 32, function(l) l[3].level = 28 end)
+expect(#runs == 0, "the Library: nobody of 28", runs[1])
+library({ 1050, 1050, 1050, 1050, 1050 }, 32, function(l) for _, c in ipairs(l) do c.race = 2 end end)
+expect(#runs == 0, "the Alliance's quest calls nobody of the Horde", runs[1])
+do
+  local INN = { x = 1633.9, y = -4439.4 }
+  local function over(quests, level, change)
+    return cavern(2, INN.x, INN.y, quests, function(l) for _, c in ipairs(l) do c.level = level end if change then change(l) end end)
+  end
+  local l = over({ 1049, 1049, 1049, 1049, 1049 }, 32)
+  expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve smlib", 1, true), "the Horde's Library: five in Orgrimmar", tostring(runs[1]) .. " " .. say(l[1]))
+  for _, c in ipairs(l) do expect(flat(c, INN) < 20, c.name .. " came to Orgrimmar's inn", c.x .. " " .. c.y) end
+  over({ 1049, 1049, 1049, 1049, 1049 }, 32, function(l) for i = 1, 4 do l[i].holds = false end end)
+  expect(#runs == 5, "one holds the quest, four come along", #runs)
+  over({ 1049, 1049, 1049, 1049, 1049 }, 32, function(l) l[3].level = 28 end)
+  expect(#runs == 0, "nobody of 28", runs[1])
+  over({ 1049, 1049, 1049, 1049, 1049 }, 32, function(l) for _, c in ipairs(l) do c.race = 1 end end)
+  expect(#runs == 0, "the Horde's quest calls nobody of the Alliance", runs[1])
+end
 l = stockade({ 386, 377, 388, 387, 391 })
 expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve stocks", 1, true), "the Stockade: five with five of its quests", tostring(runs[1]) .. " " .. say(l[1]))
 for _, c in ipairs(l) do expect(flat(c, { x = STOCKS[1], y = STOCKS[2] }) < 20, c.name .. " came to its door", c.x .. " " .. c.y) end
@@ -444,6 +478,49 @@ stockade({ 386, 377, 388, 387, 386 }, function(l) l[3].level = 21 end)
 expect(#runs == 0, "the Stockade: nobody of 21", runs[1])
 stockade({ 386, 377, 388, 387, 386 }, function(l) for _, c in ipairs(l) do c.race = 2 end end)
 expect(#runs == 0, "the Stockade is not the Horde's", runs[1])
+-- Razorfen Kraul: the Horde's at Camp Taurajo, the Alliance's at Ratchet.
+local TAURAJO = { -2376.9, -1985.1 }
+local function kraul(race, at, quests, change)
+  return cavern(race, at[1], at[2], quests, function(l)
+    for _, c in ipairs(l) do c.level = 30 end
+    if change then change(l) end
+  end)
+end
+l = kraul(8, TAURAJO, { 1102, 1102, 1109, 1102, 1102 })
+expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve rfk", 1, true), "the Kraul: the Horde's five", tostring(runs[1]) .. " " .. say(l[1]))
+for _, c in ipairs(l) do expect(flat(c, { x = TAURAJO[1], y = TAURAJO[2] }) < 20, c.name .. " came to Camp Taurajo", c.x .. " " .. c.y) end
+l = kraul(1, RATCHET, { 1101, 1101, 1142, 1101, 1101 })
+expect(#runs == 5 and flat(l[2], { x = RATCHET[1], y = RATCHET[2] }) < 20, "and the Alliance's, at Ratchet", tostring(runs[1]))
+kraul(8, TAURAJO, { 1102, 1102, 1102, 1102, 1102 }, function(l) for i = 1, 4 do l[i].holds = false end end)
+expect(#runs == 5, "one holds the quest, four come along", #runs)
+kraul(8, TAURAJO, { 1102, 1102, 1102, 1102, 1102 }, function(l) l[1].level = 27 end)
+expect(#runs == 0, "the Kraul: nobody of 27", runs[1])
+kraul(8, TAURAJO, { 1221, 1221, 1221, 1221, 1221 })
+expect(#runs == 0, "the tubers alone call nobody", runs[1])
+-- One born late, with older helpers: Korvash of 16 stood alone on this board for twelve hours (28 Dec).
+local function late(ages, change)
+  return cavern(2, ORG[1], ORG[2], { 5723, 5723, 5723, 5761, 5725 }, function(l)
+    for i, c in ipairs(l) do c.level = ages[i] c.holds = i == 5 end
+    if change then change(l) end
+  end)
+end
+l = late({ 25, 24, 23, 25, 16 })
+expect(#runs == 5 and say(l[1]):find("a guest for Ragefire Chasm", 1, true) and say(l[5]):find("calling", 1, true), "Ragefire: one of 16 calls four helpers of 23 to 25", #runs .. " " .. say(l[5]))
+late({ 25, 24, 26, 25, 16 })
+expect(#runs == 0, "a mage no older than that", runs[1])
+late({ 31, 28, 23, 25, 16 })
+expect(#runs == 5, "a warrior and a priest of any age: whom else would they find", #runs)
+late({ 25, 28, 23, 25, 16 }, function(l)
+  local c = five("Gus", 1, ORG[1] + 900, ORG[2], { holds = false })
+  c.map, c.race, c.quest, c.free, c.level = 1, 2, 5723, 8, 27
+end)
+expect(#runs == 5 and tostring(runs[1]):find(": gus ann", 1, true), "of two such warriors the younger, though farther off", runs[1])
+l = late({ 25, 24, 23, 25, 16 }, function(l) l[1].holds, l[2].holds, l[2].done = true, true, true end)
+expect(#runs == 5 and say(l[2]):find("a guest for", 1, true), "an elder who still holds its quest, done or not, comes as a helper", #runs)
+late({ 25, 24, 23, 25, 24 })
+expect(#runs == 0, "elders alone, one with the quest: nobody calls", runs[1])
+stockade({ 386, 377, 388, 387, 386 }, function(l) l[1].level, l[1].holds = 31, false end)
+expect(#runs == 0, "where no helpers' level is named, guests as before", runs[1])
 cavern(1, ORG[1], ORG[2], { 5723, 5723, 5723, 5723, 5723 })
 expect(#runs == 0, "Ragefire is not the Alliance's yet", runs[1])
 cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[4].done = true end)
