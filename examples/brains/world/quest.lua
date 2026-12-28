@@ -1057,10 +1057,24 @@ end
 
 M.deadly = deadly
 
+-- A rogue alone takes nothing beside which another stands that would come along. By the newcomers' own count (kept files, 28
+-- Dec, 06:00) it loses one fight in 8, the other classes one in 14 to 29, and dies 1.6 times an hour, the others 0.4 to 1.0
+-- (levels 10 to 29); of its deaths after a pull of its own two in five were to two or more at once. On trial: `half` is
+-- those of an odd guid, to be held against the others in the same hours; an heir always, there are too few to halve.
+M.LONE = "half"
+local LONE = { [4] = true }
+local function lone(obs)
+  if not LONE[obs.class] or company(obs) then return false end
+  if M.LONE ~= "half" then return M.LONE == true end
+  return memory.genes ~= nil or (tonumber(string.sub(tostring(obs.guid or ""), -1), 16) or 0) % 2 == 1
+end
+M.lone = lone
+
 -- The creature to pull: near, and with as few others beside it as possible.
 -- Company we could not survive rules it out: there are others elsewhere.
 local function choose(obs, kinds, room)
   local best, least, no
+  local single, left = lone(obs), nil
   local can, usual = strength(obs)
   for _, unit in ipairs(obs.units) do
     if unit.distance < 45 and kinds[unit.entry] and M.fair(obs, unit) and not deadly(obs, unit) then
@@ -1079,11 +1093,17 @@ local function choose(obs, kinds, room)
           -- such adds): count it as one of our own level, unless grey.
           local close = apart(other, unit) < 12 and other.level > obs.level - 6
           load = load + (close and math.max(weight(obs, other), 1) or weight(obs, other))
+          if close and single then load, left = math.huge, left or { unit, other } end
         end
       end
       if load <= can and (not best or score < least) then best, least = unit, score end
       if load > can and load <= usual then no = no or {} no[#no + 1] = { unit, load } end
     end
+  end
+  local q = left and not best and store()      -- said once an hour, that the rule is seen at work
+  if q and not (type(q.lone_said) == "number" and obs.tick >= q.lone_said and obs.tick - q.lone_said < 14400) then
+    q.lone_said = obs.tick
+    wb.log(string.format("alone, and %s stands by %s: not pulled", left[2].name or left[2].entry, left[1].name or left[1].entry))
   end
   -- Passed over for another is no refusal: only when it takes none of them.
   for _, one in ipairs(not best and no or {}) do said_no(obs, one[1], one[2], can, usual) end

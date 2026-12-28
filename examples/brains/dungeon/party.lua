@@ -635,6 +635,7 @@ local go   -- with `no_way_on_foot`, which only it uses, in a block of their own
 do
 local function no_way_on_foot(obs, place, why)
   if not leading or not here or obs.map == here.map or type(place.x) ~= "number" then return false end
+  if include("by_lift").between(obs, { x = place.x, y = place.y, z = place.z or obs.z }) then memory.cutoff = nil return false end   -- a lift leads there
   local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
   local c = memory.cutoff
   -- An answer holds where it was given: on another map, or 50 yards from
@@ -787,6 +788,7 @@ function go(obs, place, why)
   -- A place behind a gap in the walking map (a trainer below the mage tower
   -- of Stormwind): by the gap (gaps.lua).
   if here and obs.map ~= here.map then
+    if include("by_lift").go(obs, place) then memory.waited, memory.going = obs.tick, nil return end
     local by, hold = include("gaps").by(obs, place, say)
     if hold then memory.waited = obs.tick return end
     if by then place, why = by, "by the gap" end
@@ -1754,6 +1756,7 @@ local function recover(obs)
   -- were placed before the three minutes were up; Thrall). Twenty seconds
   -- standing so is taken as three minutes no nearer.
   local ours = #obs.party > 0 and (died.map == here.map or died.inside or field.gap(aim, here.outside.door) < 150)
+  if obs.map ~= here.map and include("by_lift").waits(obs) then died.still, died.best_at = nil, obs.tick end   -- a ghost at a lift's landing
   if obs.moving or not ours then died.still = nil
   elseif field.gap(obs, here.outside.door) > 30 then
     if type(died.still) ~= "number" or obs.tick < died.still then died.still = obs.tick end
@@ -8578,7 +8581,8 @@ function lead(obs, foes)
   local waits, back = straggling(obs)
   if waits then
     memory.waited = obs.tick
-    if back and to_far(obs, back .. " far") then return end
+    -- Not back to one still above the lift, or below it: he rides after us.
+    if back and not include("by_lift").between(obs, memory.heard[back]) and to_far(obs, back .. " far") then return end
     if obs.moving then wb.stop() end
     return
   end
@@ -9046,6 +9050,9 @@ function follow(obs, foes, role)
     local by, hold = include("gaps").by(obs, leader, say)
     if by or hold then return go(obs, leader) end
   end
+  -- Over a lift, or on it: to his landing, which stays where it is while he goes on.
+  local far = obs.map ~= here.map and include("by_lift").between(obs, leader and leader.z and leader or st)
+  if far then return go(obs, far, "after the leader, by the lift") end
   if leader then
     if leader.distance > 9 and not obs.moving then wb.approach(leader.guid, 5) end
   else
@@ -10021,6 +10028,7 @@ local think = decide
 function decide(obs)
   memory.now = obs.time
   memory.last_tick = obs.tick
+  if here and obs.map ~= here.map and include("by_lift").aboard(obs) then memory.waited, memory.going = obs.tick, nil return end
   -- A boss that turns into another in the fight (`turns_into` in its row) is
   -- its stop's boss still, alive and dead. (Stratholme, 2026-12-26 00:38:17:
   -- Dathrohan died as Balnazzar, no "boss down", and he was sought for two

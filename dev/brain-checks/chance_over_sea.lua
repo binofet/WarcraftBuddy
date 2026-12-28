@@ -114,6 +114,27 @@ expect(not memory.chance.quit, "no party shown at all: on", memory.chance.quit)
 step(sea(1004, 1, { "Healo", "Mago", "Lokko" }), "Tanko")
 expect(memory.chance.quit == "roga left the party on the way", "one who was in it and left: given up", memory.chance.quit)
 
+-- one who never set out (Rinhil's five, 27 Dec: "waiting for pirmir", seventeen hours)
+do
+  local THREE = { "Healo", "Mago", "Lokko" }
+  local function sail(at, map, mates, sec, since)
+    go("Tanko")
+    step(sea(1000, 1), "Tanko")   -- (all in one group here only to have the way over the sea begun)
+    memory.chance.with = nil
+    memory.crossing = { key = "dm", word = "go", at = at, since = (since or 1001) * 4 }
+    step(sea(1001, 1, THREE), "Tanko") step(sea(sec or 1400, map, mates or THREE), "Tanko")
+    return memory.chance.quit
+  end
+  local quit = sail({}, 0)
+  expect(quit == "roga never set out with us", "over the sea, and one never heard and never in the group: given up", quit)
+  expect(memory.chance.over and word("part roga_never_set_out"), "the others are told, and part", table.concat(told, " | "))
+  expect(sail({}, 0, {}) ~= nil, "nobody ever came: given up", memory.chance.quit)
+  expect(sail({ roga = { s = "coming", time = 1100 } }, 0) == nil, "heard once, silent since: waited for", memory.chance.quit)
+  expect(sail({}, 1) == nil, "ourselves not over yet: on", memory.chance.quit)
+  expect(sail({}, 0, nil, 1400, 1390) == nil, "ten seconds after a restart: not judged yet", memory.chance.quit)
+  expect(sail({}, 0, ALL) == nil, "in the group and silent, off line it may be: waited for", memory.chance.quit)
+end
+
 -- beaten outside
 do
   go("Tanko")
