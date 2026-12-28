@@ -1199,6 +1199,48 @@ do
   expect(memory.cleared == 12264, "and then in to him", table.concat(said, "|"))
 end
 
+-- A place out of the others' sight: the leader goes all the way there, and the others go up to nobody (27 Dec 22:01).
+for _, who in ipairs({ "Maldan", "Vendan", "Malmir" }) do
+  local leads = who == "Maldan"
+  follower(who, leads and 1 or who == "Vendan" and 1 or 5, {})
+  local h = include("data")
+  local mc, sight = h.instances.mc, rawget(wb, "sight")
+  mc.open = { { x = 1050, y = -900, wide = 30, hidden = true, anchor = { x = 1000, y = -900, z = -180 } } }
+  wb.sight = function(_, _, _, x) return x < 1010 end
+  members = {}
+  for _, name in ipairs(h.members) do if name ~= string.lower(who) then members[#members + 1] = { guid = "g" .. name, name = name } end end
+  local function scene(from, to, x, phase)
+    did = {}
+    memory.on_map, memory.arrived = 409, -100      -- here for a while: the first twelve ticks on a map are waited out
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do on_message(m.name, string.format("rh 409 1000 -900 -180 100 100 0 0 %s 90", m.guid)) end
+      if leads then memory.anchor, memory.behind = memory.anchor or mc.open[1].anchor, memory.behind or { x = 980, y = -900, z = -180 }
+      else on_message("maldan", string.format("rs %s 409 1050 -900 -180 foe1 1000 -900 -180 980 -900 -180 m1 maldan=foe1", phase)) end
+      local u = foe(1, leads and "0000000000000001" or "gmaldan", 50000, 11666)
+      u.x, u.y, u.z, u.distance = 1050, -900, -180, math.abs(1050 - x)
+      decide(look(tick, leads and 1 or who == "Vendan" and 1 or 5, { x = x, y = -900, z = -180, units = (leads or phase == "fight") and { u } or {} }))
+    end
+    local far
+    for _, d in ipairs(did) do if d.what == "move" then far = d end end
+    return far
+  end
+  if leads then
+    memory.begun, memory.stop, memory.run = true, 1, { n = 1, at = 0 }
+    memory.phase, memory.since, memory.fighting = "pull", 1, 1
+    local m = scene(150, 152, 1030, "pull")
+    expect(memory.phase == "pull" and m and m[1] == 1000, "the leader goes all the way to the place out of sight, past fifteen seconds", tostring(memory.phase) .. " " .. tostring(m and m[1]))
+    scene(153, 156, 1000, "pull")
+    expect(memory.phase == "pull", "and waits there while none has come into sight of it", memory.phase)
+  else
+    local m = scene(1, 12, 985, "pull")
+    expect(not m or m[1] <= 1005, who .. " stays below while the leader fetches", m and m[1])      -- to him, at 1050, before
+    m = scene(13, 24, 985, "fight")
+    expect((not m or m[1] <= 1005) and not done("attack") and not done("approach"), who .. " goes up to nobody in the fight", m and m[1] or "attacks")
+  end
+  mc.open, wb.sight = nil, sight
+end
+
 -- Geddon walks about: told where, no trash while he is near, taken when he comes by.
 for _, scene in ipairs({ { 65, false }, { 40, true } }) do
   follower("Maldan", 1, {})

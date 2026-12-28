@@ -844,4 +844,25 @@ function M.open(here, obs)
   return list
 end
 
+-- The open ground whose place off it lies out of sight (`hidden` in data.lua), if `anchor` is that place.
+-- There all but the leader stay down: "the other tanks go with the one who fetches" and "a healer keeps
+-- the leader in reach" took seven tanks and seven healers up the stairs to the pack, where they were dead
+-- in ten seconds, while the other 25 stood below untouched (27 Dec 22:01).
+function M.hidden(here, obs, anchor)
+  if not anchor or obs.map ~= here.map then return nil end
+  for _, f in ipairs(M.open(here, obs)) do
+    if f.hidden and (anchor.x - f.anchor.x) ^ 2 + (anchor.y - f.anchor.y) ^ 2 < 1 then return f end
+  end
+end
+-- Of `foes` those who are in sight of that place, or at arm's length of us. Whom the map cannot tell of counts as seen.
+function M.come(obs, f, foes)
+  local list, a = {}, f.anchor
+  for _, u in ipairs(foes) do
+    local seen = true
+    if u.x and rawget(wb, "sight") then seen = wb.sight(a.x, a.y, a.z, u.x, u.y, u.z or a.z) end
+    if seen ~= false or (u.distance or 99) <= 8 then list[#list + 1] = u end
+  end
+  return list
+end
+
 return M
