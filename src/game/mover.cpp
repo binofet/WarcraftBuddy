@@ -443,8 +443,12 @@ bool Mover::board(uint64_t transport, const Vec3& offset, std::function<bool(Vec
   if (moving()) end(false, "boarding");
   ride_guid_ = transport;
   ride_offset_ = offset;
-  ride_facing_ = 0;
   ride_where_ = std::move(where);
+  // We go on facing as we stood on land. Said to face the bow for one message, the viewers' camera swung round with us.
+  Vec3 at;
+  float turn = 0;
+  ride_facing_ = 0;
+  if (ride_where_(&at, &turn)) ride_facing_ = orientation_, to_offset(at, turn, position_, &ride_facing_);
   flags_ = (flags_ & moveflag::kRoot) | moveflag::kOnTransport;
   ride_tick();
   return true;
