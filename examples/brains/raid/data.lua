@@ -368,7 +368,10 @@ M.instances = {
       { boss = 11983, name = "Firemaw", breath = 22539, flame = 22682, careful = true, passer = 11983, near_us = 50, shot = true, x = -7606.0, y = -1085.0, z = 449.2,
         march = { x = -7540.0, y = -953.0, z = 428.2, near = 50, small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         before = { x = -7571.0, y = -1025.0, z = 449.3 }, stand = { x = -7571.0, y = -1025.0, z = 449.3 },
-        turn = { x = -7534.0, y = -1036.0 }, aside = { x = -7601.0, y = -1070.0, z = 449.2 }, wait = { x = -7574.0, y = -1052.0, z = 449.3 } },
+        turn = { x = -7534.0, y = -1036.0 }, aside = { x = -7601.0, y = -1070.0, z = 449.2 }, wait = { x = -7574.0, y = -1052.0, z = 449.3 },
+        -- Not seen from where he stands (wb.sight from -7574 -1029 over a grid of four yards, 27 Dec 21:22): 56 yards from
+        -- him, 32 from `wait`. At twelve: the first of us died at the fifteenth (21:15:00), and the way there takes one more.
+        hide = { x = -7586.0, y = -1082.0, z = 449.2, spell = 23341, at = 12 } },
     },
   },
   -- The two for twenty. Places are the spawn points, what the bosses do is from

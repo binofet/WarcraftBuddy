@@ -5196,7 +5196,9 @@ local function lead_inside(obs, foes)
   end
   if stop.talk and near(obs, stop, stop.wait and 90 or 40) and call_out(obs, stop) then return end
   if stop.strike and near(obs, stop, 40) and strike(obs, stop) then return end
-  if near(obs, stop, 9) and stop.roams and (memory.home_wait or 0) < 720 then   -- out on his round
+  -- Out on his round. One who only passes here (Firemaw, 200 s a round) is waited for until he comes:
+  -- "no Firemaw at its place, going on" ended the route on 27 Dec at 20:59 and at 21:26.
+  if near(obs, stop, 9) and (stop.passer == stop.boss or stop.roams and (memory.home_wait or 0) < 720) then
     memory.home_wait = (memory.home_wait or 0) + 1
     if memory.home_wait == 1 then say(obs, stop.name .. " is out, waiting at his place") end
     stand(obs)
@@ -6505,6 +6507,8 @@ function decide(obs)
   end
   if memory.gift and #foes == 0 and gift.run(obs, grouped()) then return gate("gift") end
   if watched(obs) then return gate("watched") end
+  -- Out of his sight till what he piles on us is gone, half of each trade at a time (raid/hide.lua).
+  if role ~= "tank" and not leading and include("raid/hide").run(obs, boss_on, boss_on and is_boss(boss_on.entry), place_in(role == "healer" and data.healers or data.members, me) % 2 == 0, go, stand, say) then return end
   -- A druid who tanks is a bear from the pull's call on, not from its first press at a target.
   if role == "tank" then
     local called = leading and memory.phase or memory.orders and obs.time - memory.orders.time <= FRESH and obs.time >= memory.orders.time and memory.orders.phase
