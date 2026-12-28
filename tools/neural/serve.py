@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One inference process that advises any number of characters.
 
-    serve.py <policy.pt> <dbc folder> <socket path> [--minutes 60] [--classes 8] [--idle 300] [--refusal head.pt]
+    serve.py <policy.pt> <dbc folder> <socket path> [--minutes 60] [--classes 8] [--idle 300] [--refusal head.pt] [--lean lean.json]
              [--arms SEED --log <new folder> [--draw SHARE]]
     wb ctl <name> brain input advice <socket path>
 
@@ -10,7 +10,9 @@ forward pass over them and answers each with an Advice: the spell the net
 would press now if it had to press one, at whom, and how sure it is. When to
 press stays with the Lua policy. Out of a fight it advises nothing (spell 0).
 With --refusal, a second net that predicts the server's refusal of a press
-withholds advice it expects to be refused (spell 0 again; counted as withheld).
+withholds advice it expects to be refused (spell 0 again; counted as withheld), and only what a class's own policy
+presses is offered to it.
+With --lean, the net's odds are pushed towards the choices that paid (lean.py).
 With --arms, advice is on or off for one life at a time by a coin, and every
 choice of either arm is logged (arms.py). With --draw as well, that share of the
 choices in lives with advice is drawn from the net's own odds instead of being
@@ -19,6 +21,7 @@ It stops by itself after --minutes, or --idle seconds without a datagram, and
 prints its counts and timings as it goes.
 """
 import argparse
+import json
 import os
 import signal
 import socket
@@ -44,7 +47,7 @@ PICK = np.dtype([("spell", "<u4"), ("target", "<u8"), ("sure", "<f4"), ("prob", 
 
 
 class Adviser:
-    def __init__(self, path, dbc, classes=(), device=None, refusal=None):
+    def __init__(self, path, dbc, classes=(), device=None, refusal=None, lean=None):
         self.device = device or ("cuda:0" if torch.cuda.is_available() else "cpu")
         saved = torch.load(path, map_location=self.device, weights_only=True)
         if saved["contract"] != wbrec.CONTRACT or saved["senses"] != wbrec.SENSES or saved["last_target"]:
@@ -66,6 +69,19 @@ class Adviser:
             self.refusal.eval()
             self.threshold = float(head["threshold"])
 
+        self.offer = None
+        if refusal and "pressed" in head:              # Which abilities a class's own policy uses; no other is offered.
+            self.offer = torch.zeros(16, len(saved["names"]), dtype=torch.bool, device=self.device)
+            for c, of in head["pressed"].items():
+                self.offer[int(c)] = torch.tensor([n in of for n in saved["names"]], device=self.device)
+        self.push = None
+        if lean:                                       # Added to the logarithm of each choice's odds, by class and ability.
+            self.push = torch.zeros(16, len(saved["names"]), device=self.device)
+            at = {n: i for i, n in enumerate(saved["names"])}
+            for c, of in json.load(open(lean))["push"].items():
+                for name, much in of.items():
+                    self.push[int(c), at[name]] = much
+
     def warm_up(self):
         """The first passes set up the GPU and are slow; no character should wait for them."""
         for size in (1, 32, 1):
@@ -81,6 +97,27 @@ class Adviser:
         return [(int(p["spell"]), int(p["target"]), float(p["sure"])) if yes else (0, 0, 0.0) for p, yes in zip(picks, say)]
 
     @torch.inference_mode()
+    def odds(self, o, s, every=False):
+        """The odds of each spell slot given that something is pressed, each slot's target, and with `every` whether
+        the refusal head withholds each. Without, the last is what the head needs to be asked about one of them."""
+        x = features.build(o, s, self.names, sight=self.sight)
+        x = {k: torch.as_tensor(v if v.dtype != np.int32 else v.astype("i8")).to(self.device) for k, v in x.items()}
+        buttons, targets = self.net(x)
+        buttons = buttons[:, 1:]
+        if self.push is not None:
+            buttons = buttons + self.push[x["cls"][:, None], x["spell_name"]]
+        if self.offer is not None:
+            buttons = buttons.masked_fill(~self.offer[x["cls"][:, None], x["spell_name"]], -torch.inf)
+        odds = buttons.softmax(1).nan_to_num(0)            # All 0: nothing in this book is on offer.
+        at = targets.argmax(2)
+        if not every:
+            return odds, at, x
+        veto = torch.zeros_like(odds, dtype=torch.bool)
+        if self.refusal is not None:
+            veto = (self.refusal.refuse_each(x, at).sigmoid() > self.threshold) & x["spell_mask"]
+        return odds.cpu().numpy(), at.cpu().numpy(), veto.cpu().numpy()
+
+    @torch.inference_mode()
     def choose(self, frames, everyone=False, draw=None):
         """A PICK for each row. `draw`: per row, the share of choices to draw from the net's odds."""
         o, s = frames["obs"], frames["senses"]
@@ -92,10 +129,9 @@ class Adviser:
         if not len(rows):
             return out
         o, s = o[rows], s[rows]
-        x = features.build(o, s, self.names, sight=self.sight)
-        x = {k: torch.as_tensor(v if v.dtype != np.int32 else v.astype("i8")).to(self.device) for k, v in x.items()}
-        buttons, targets = self.net(x)
-        odds = buttons[:, 1:].softmax(1)                   # Given that something is pressed.
+        odds, targets, x = self.odds(o, s)
+        some = odds.sum(1) > 0
+        odds = torch.where(some[:, None], odds, 1.0)       # Drawn from all the same, and withheld below.
         first = slot = odds.argmax(1)
         share = torch.zeros(len(rows), device=self.device) if draw is None else torch.as_tensor(draw[rows], dtype=odds.dtype, device=self.device)
         drawn = torch.rand(len(rows), device=self.device) < share
@@ -103,10 +139,11 @@ class Adviser:
             slot = torch.where(drawn, torch.multinomial(odds, 1).squeeze(1), first)
         sure = odds.gather(1, slot[:, None]).squeeze(1)
         prob = share * sure + (1 - share) * (slot == first)
-        at = targets[torch.arange(len(rows)), slot].argmax(1)
+        at = targets[torch.arange(len(rows)), slot]
         veto = np.zeros(len(rows), bool)
         if self.refusal is not None:
             veto = (self.refusal.refuse(x, slot, at).sigmoid() > self.threshold).cpu().numpy()
+            veto |= ~some.cpu().numpy()
             self.withheld += int(veto.sum())
         sure, prob, drawn, slot, at = (v.cpu().numpy() for v in (sure, prob, drawn, slot, at))
         for k, row in enumerate(rows):
@@ -126,6 +163,7 @@ def main():
     ap.add_argument("--idle", type=float, default=300)
     ap.add_argument("--classes", default="")
     ap.add_argument("--refusal", help="a refusal head (model.Refusal, with its threshold): advice it expects refused is withheld")
+    ap.add_argument("--lean", help="lean.py's push on the odds")
     ap.add_argument("--arms", metavar="SEED", help="advice on or off per life by a coin of this seed; needs --log")
     ap.add_argument("--log", help="a new folder for the lives dealt and every choice; needs --arms")
     ap.add_argument("--draw", type=float, default=0, metavar="SHARE", help="the share of choices drawn from the net's odds in lives with advice")
@@ -133,7 +171,7 @@ def main():
     if (args.arms is None) != (args.log is None) or (args.draw and args.arms is None) or not 0 <= args.draw <= 1:
         ap.error("--arms and --log go together, and --draw is a share (0 to 1) that needs both")
     torch.set_num_threads(2)
-    adviser = Adviser(args.policy, args.dbc, [int(c) for c in args.classes.split(",") if c], refusal=args.refusal)
+    adviser = Adviser(args.policy, args.dbc, [int(c) for c in args.classes.split(",") if c], refusal=args.refusal, lean=args.lean)
     adviser.warm_up()
     adviser.withheld = 0
     dealt = arms.Arms(args.arms, args.log) if args.arms is not None else None

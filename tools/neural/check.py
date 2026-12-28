@@ -3,6 +3,7 @@
 
     check.py <dbc folder>
 """
+import json
 import os
 import re
 import socket
@@ -257,6 +258,25 @@ with tempfile.TemporaryDirectory() as folder:
     torch.save(dict(model=net.state_dict(), names=vocabulary, sight=False, threshold=-1.0), head)   # Always.
     strict = serve.Adviser(policy, sys.argv[1], device="cpu", refusal=head)
     assert strict.advise(f) == [(0, 0, 0.0)] * 2 and strict.withheld == 2
+    # Only what a class presses itself is offered, however likely the net thinks the rest; to who presses nothing, nothing.
+    for offer, want in (([names.of[FROSTBOLT]], FROSTBOLT), ([names.of[FIREBALL]], FIREBALL), ([], 0)):
+        torch.save(dict(model=net.state_dict(), names=vocabulary, sight=False, threshold=1.0, pressed={8: offer}), head)
+        picky = serve.Adviser(policy, sys.argv[1], device="cpu", refusal=head)
+        assert [a[0] for a in picky.advise(f)] == [want] * 2, (offer, picky.advise(f))
+    # A push moves the odds by just so much; a second look at all slots at once says what the one look says.
+    torch.save(dict(model=net.state_dict(), names=vocabulary, sight=False, threshold=0.5), head)
+    lean = os.path.join(folder, "lean.json")
+    with open(lean, "w") as out:
+        json.dump(dict(push={"8": {names.of[FIREBALL]: 1.5}}), out)
+    plain, pushed = (serve.Adviser(policy, sys.argv[1], device="cpu", refusal=head, lean=x) for x in (None, lean))
+    (p, at, veto), (q, _, _) = (a.odds(f["obs"], f["senses"], every=True) for a in (plain, pushed))
+    book = f["senses"]["spells"]["spell"][0]
+    ice, fire = (int(np.flatnonzero(book == x)[0]) for x in (FROSTBOLT, FIREBALL))
+    assert np.allclose(np.log(q[:, fire] / q[:, ice]) - np.log(p[:, fire] / p[:, ice]), 1.5, atol=1e-4)
+    odds, at, x = plain.odds(f["obs"], f["senses"])
+    with torch.inference_mode():
+        one = plain.refusal.refuse(x, torch.tensor([fire, ice]), at[[0, 1], [fire, ice]]).sigmoid() > 0.5
+    assert one.tolist() == [bool(veto[0, fire]), bool(veto[1, ice])]
     torch.save(dict(model=net.state_dict(), names=vocabulary[::-1], sight=False, threshold=0.5), head)
     try:
         serve.Adviser(policy, sys.argv[1], device="cpu", refusal=head)
@@ -269,7 +289,7 @@ with tempfile.TemporaryDirectory() as folder:
     with torch.no_grad():
         both = net.refuse(b, torch.tensor([0, 1]), torch.tensor([1, 0]))
     assert both.shape == (2,) and torch.isfinite(both).all()
-print("serve.py withholds advice a refusal head expects refused, and only then")
+print("serve.py withholds advice a refusal head expects refused, offers only what a class presses itself, and leans as told")
 
 # The verdict of a run by coin: whole matches only, each life's yield in its own arm, matches as the unit.
 import verdict
@@ -312,7 +332,6 @@ print("verdict.py compares lives with and without advice over whole matches, wit
 
 # A run by coin, start to end, with stand-in characters: recorded and advised from the start, judged after each
 # match, ended at the number set beforehand and never sooner for a good result; whatever ends it, all is switched off.
-import json
 import arms_run
 
 
@@ -458,7 +477,6 @@ print("serve.py deals advice per life by coin and logs every choice of both arms
 # The refusal head's trainer: a press is learned from the last frame that does not show it yet; one cut short is
 # not a refusal, one without an answer teaches nothing; and on matches with a plain rule (refused when the target
 # is far) the head finds the rule and says so of a match it never saw.
-import json
 import refusal
 
 
@@ -512,4 +530,31 @@ with tempfile.TemporaryDirectory() as folder:
     assert own["caught"] > 0.9 * own["refused"] and own["good_withheld"] < 0.1 * (60 - own["refused"]), (own, report["tune_loss"])
     assert [v["open_match"] for v in report["lost"].values()] == [1, 1], report["lost"]
     serve.Adviser(policy, sys.argv[1], device="cpu", refusal=out)            # The service takes it as it is.
+# The threshold: own presses here are refused one time in four; of the advised, in the order of their odds, the first
+# four are refused that often and the first five no longer.
+odds, no = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.9, 0.9, 0.9, 0.9]), np.array([0, 1, 0, 0, 1, 1, 1, 0, 0, 0], bool)
+assert refusal.threshold(odds, no, np.arange(10) < 6) == 0.4
+assert refusal.threshold(odds, no, np.zeros(10, bool)) == refusal.LIKELIER_THAN_NOT
+assert refusal.threshold(odds[1:], no[1:], np.arange(9) < 1) == 0.0               # Not even the safest is good enough: all is withheld.
 print("refusal.py learns which presses the server refuses, and is scored on a match it never saw")
+
+# Leaning: where one ability of three pays more, the push finds it and its gain holds on matches not fitted on; where
+# none does, no strength is sure of a gain.
+import lean
+
+rng = np.random.default_rng(3)
+n, odds = 6000, None
+odds = rng.dirichlet((2, 2, 2), n)
+slot = (rng.random(n)[:, None] > odds.cumsum(1)).sum(1).clip(0, 2)
+x, match = np.stack([np.ones(n), rng.normal(size=n)], 1), np.arange(n) // 200
+noise, kind = 100 + 30 * x[:, 1] + rng.normal(0, 40, n), np.tile([0, 1, -1], (n, 1))
+kept = slot < 2                                             # What was pressed always has a kind.
+part = lambda done: lean.fit(odds[kept], kind[kept], slot[kept], x[kept], done[kept], match[kept])
+worth, found = part(noise + 20 * (slot == 1))
+best = max(found, key=lambda f: f["gain"] - f["two_se"])
+assert worth[1] > worth[0] and best["gain"] > best["two_se"] and best["gain"] > 0.03, (worth, best["gain"], best["two_se"])
+even = lean.leaned(np.array([[0.5, 0.5, 0.0]]), np.array([[0.0, np.log(3), 9.0]]))
+assert np.allclose(even, [[0.25, 0.75, 0]])                 # What was not on offer stays off it.
+_, found = part(noise)
+assert all(f["gain"] < 0.02 for f in found if f["counts_as"] > kept.sum() / 2), [(f["gain"], f["two_se"]) for f in found]
+print("lean.py finds which choices paid from drawn ones, and gains only where there is something to gain")

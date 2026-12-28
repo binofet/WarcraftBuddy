@@ -62,3 +62,10 @@ class Refusal(Policy):
         x, _ = self.tokens(b)
         row = torch.arange(len(x), device=x.device)
         return self.head(torch.cat([x[row, 0], x[row, 1 + b["unit_x"].shape[1] + slot], x[row, target]], 1)).squeeze(-1)
+
+    def refuse_each(self, b, targets):
+        """A logit for every spell slot, each pressed at its own target: (batch, slots)."""
+        x, _ = self.tokens(b)
+        spells = x[:, 1 + b["unit_x"].shape[1]:]
+        at = x.gather(1, targets[:, :, None].expand(-1, -1, x.shape[2]))
+        return self.head(torch.cat([x[:, :1].expand_as(spells), spells, at], 2)).squeeze(-1)
