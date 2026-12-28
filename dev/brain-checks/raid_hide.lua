@@ -35,6 +35,10 @@ expect(run(13, 0, true), "at twelve it goes")
 expect(not run(14, 0, true, { dead = true }) and memory.hiding == nil, "dead: nothing")
 memory = {}
 expect(not hide.run({ tick = 1, guid = "me", x = 0, y = 0, health = 1, max_health = 1 }, boss, {}, false, go, stand, say), "a boss without such a place")
-memory = { hiding = true, hid = 7 }
+memory = { hiding = true, hide_n = 7, hid = 7 }
 expect(run(20, 0, false), "memory of another shape: no error")
+expect(memory.hid == 7, "the rogues' own number under that name is left alone", memory.hid)
+memory = { hid = { guid = "b", n = 1 } }
+run(21, 0, false)
+expect(memory.hid == nil, "our old table under it is taken out")
 assert(bad == 0, "failed: " .. bad)
