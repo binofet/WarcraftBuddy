@@ -46,7 +46,7 @@ local FIRST_AID, STEP = 129, 44         -- a skill line; the effect of a spell t
 local made_of = {}
 local function craft_of(line)
   if not made_of[line] then
-    local name = workshop.CRAFTS[line]
+    local name = workshop.title(line)
     made_of[line] = { line = line, spell = name, lesson = "*", tool = workshop.TOOLS[line], level = 5, title = name .. " Trainer", exact = true }
   end
   return made_of[line]
@@ -115,8 +115,10 @@ function M.input(text)
     return true
   end
   local p = type(text) == "string" and text:match("^trade (%a+)$")
-  for line, name in pairs(p and not PATHS[p] and workshop.CRAFTS or {}) do
-    if string.lower(name) == p then return by_order(line, name) end
+  for _, list in ipairs({ workshop.CRAFTS, workshop.FIELD }) do
+    for line, name in pairs(p and not PATHS[p] and list or {}) do
+      if string.lower(name) == p then return by_order(line, name) end
+    end
   end
   if not p or not (PATHS[p] or p == "none") then return false end
   if not (wb.keep and wb.kept) then return false end
@@ -205,10 +207,11 @@ end
 local chosen, chosen_read
 local function my_craft()
   for line in pairs(workshop.skills()) do if PRIMARY[line] then return line end end
+  for line in pairs(workshop.FIELD) do if has_line(line) then return line end end
   if not chosen_read and wb.kept then
     local k = wb.kept()
     local line = type(k) == "table" and type(k.trades) == "table" and tonumber(k.trades.craft)
-    chosen_read, chosen = true, line and workshop.CRAFTS[line] and line or nil
+    chosen_read, chosen = true, line and workshop.title(line) and line or nil
   end
   return chosen
 end
@@ -226,7 +229,7 @@ end
 function by_order(line, name)
   local mine = my_craft()
   local why = not M.picks and "no craft is taken up here" or M.path() and "set to another path" or has_line(line) and "known already" or
-              mine and mine ~= line and has_line(mine) and "a craft already: " .. workshop.CRAFTS[mine] or no_room({ craft_of(line) }) and "no free profession slot"
+              mine and mine ~= line and has_line(mine) and "a craft already: " .. workshop.title(mine) or no_room({ craft_of(line) }) and "no free profession slot"
   wb.log("trade: " .. name .. " by order" .. (why and ": no, " .. why or ""))
   if why then return true end
   if not (wb.keep and wb.kept) then return false end
@@ -283,6 +286,7 @@ local function own_crafts(obs, t)
 end
 local function crafts(obs, t)
   local path = M.path()
+  for line in pairs(workshop.FIELD) do t.want[line] = nil end
   if path then return PATHS[path] end
   local own = own_crafts(obs, t)
   if not M.picks or type(memory.artisan) == "table" and memory.artisan.on then return own end
@@ -409,7 +413,7 @@ local function lessons(obs, t, job, unit)
   if has_line(job.line) then workshop.signed(obs, job.line) end
   t.taught = type(t.taught) == "table" and t.taught or {}
   -- What would bring us back: more skill, the level the next lesson asks for, the money for the cheapest too dear.
-  t.taught[tostring(job.line)] = { value = (workshop.skills()[job.line] or {}).value or 0, level = level, dear = dear }
+  t.taught[tostring(job.line)] = { value = (workshop.skill(job.line) or {}).value or 0, level = level, dear = dear }
   if #list.spells == 0 then t.later[job.entry] = obs.tick + 14400 end
   t.later[job.craft], t.job, t.quick = obs.tick + (job.n and 480 or 14400), nil, nil
   return true
@@ -418,7 +422,7 @@ end
 local function due(obs, t, line)
   local was = type(t.taught) == "table" and t.taught[tostring(line)]
   if type(was) ~= "table" then return true end
-  return ((workshop.skills()[line] or {}).value or 0) > (was.value or 0) or was.level and obs.level >= was.level or was.dear and budget(obs) >= was.dear or false
+  return ((workshop.skill(line) or {}).value or 0) > (was.value or 0) or was.level and obs.level >= was.level or was.dear and budget(obs) >= was.dear or false
 end
 function M.due(obs, line) return due(obs, state(), line) end
 
@@ -485,6 +489,7 @@ function take_craft(obs, t, reach)
   if t.chose and obs.tick >= t.chose and obs.tick - t.chose < 4800 then return end
   local list = {}
   for line in pairs(workshop.CRAFTS) do if PRIMARY[line] and not no_room({ CRAFTS[1], craft_of(line) }) then list[#list + 1] = craft_of(line) end end
+  for line in pairs(workshop.FIELD) do if not no_room({ CRAFTS[1], craft_of(line) }) then list[#list + 1] = craft_of(line) end end
   if #list == 0 then t.chose = obs.tick return end
   local e = memory.errands or {}
   if e.broken or e.ragged or unarmoured(obs) or pocket(obs) < CHEAP then return end
@@ -583,6 +588,7 @@ function M.step(obs, reach)
     local tooled = not craft.tool or carries(obs, craft.tool)
     -- A craft that teaches us nothing more: back to a teacher, once he has something for us.
     local more = able and tooled and craft.lesson == "*" and workshop.idle(craft.line) and due(obs, t, craft.line)
+    if workshop.FIELD[craft.line] then t.want[craft.line] = able or nil end
     if craft.tool then
       t.want[craft.line] = able and tooled or nil
       if able or craft ~= MINING then t.keep[craft.tool] = true end

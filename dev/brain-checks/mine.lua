@@ -26,7 +26,7 @@ local function begin(o)
     return inc[n]
   end
   wb = { log = function(t) w.said[#w.said + 1] = t end, stop = function() end, mounted = function() return false end,
-    skills = function() return { { id = 186, value = w.value } } end, ground_levels = function() return 5, o.ground or 10 end,
+    skills = function() return w.skills or { { id = 186, value = w.value } } end, ground_levels = function() return 5, o.ground or 10 end,
     lock = function(e) w.locks = (w.locks or 0) + 1 return ({ [1731] = { ways = { { lock_type = 3, skill = 1 } } }, [1732] = { ways = { { item = 5 }, { lock_type = 3, skill = 65 } } },
       [1617] = { ways = { { lock_type = 2, skill = 1 } } }, [181555] = { ways = { { lock_type = 3, skill = 300 } } }, [9] = { ways = {} } })[e] end,
     object_spawns = function(e) return e == 1731 and w.spawns or {} end,
@@ -176,4 +176,20 @@ expect(errors == 0, "a store from before: no error", errors)
 memory.trades.want = {}
 w.veins = { { guid = "z", x = 5, y = 0 } }
 expect(run(50) == 0, "who has no pick or never learnt it: nothing", "")
+-- One who took up Herbalism: plants in sight, no veins, no round to where the next grows.
+fresh({ veins = { { guid = "p", x = 40, y = 0, name = "Silverleaf", entry = 1617 }, { guid = "q", x = 300, y = 0, name = "Silverleaf", entry = 1617 }, { guid = "a", x = 20, y = 0 } },
+        spawns = { { x = 20, y = 0, z = 0 } } })
+wb.object_spawns = function() return { { x = 200, y = 0, z = 0 } } end
+wb.item = function(e) return e == 765 and { class = 7, subclass = 9 } or e == 2770 and { class = 7, subclass = 7 } or { class = 7, subclass = 6 } end
+memory = { trades = { want = { [182] = true } }, mine = { mined = 3, tried = {}, kinds = {} } }       -- a store from before
+w.skills = { { id = 182, value = 1 } }
+local errors_before = errors
+run(400, function(o) o.items[3] = { entry = 765, count = 2 } end)
+expect(#w.used == 1 and w.used[1] == "p" and said("Silverleaf, 40 yd off") and said("picked, 1 so far, skill 1"), "a plant in sight is picked, the vein and the far plant left", #w.used .. " " .. table.concat(w.said, "; "))
+expect(w.shows[1] == "herbs" and w.shows[#w.shows] == "off", "the camera is told of herbs, and sent away", table.concat(w.shows, " "))
+expect(memory.trades.keep[765] and not memory.trades.keep[2770] and memory.mine.mined == 3 and errors == errors_before, "plants are kept from the vendor, ore that is not ours to work is not", memory.mine.mined)
+w.skills = { { id = 186, value = 1 } }
+memory.trades.want = { [182] = true }
+w.veins = { { guid = "h", x = w.x + 5, y = 0, name = "Tin", entry = 1732 } }
+expect(run(50) == 0, "a skill it has not: nothing", w.said[#w.said])
 if bad > 0 then error(bad .. " wrong") end

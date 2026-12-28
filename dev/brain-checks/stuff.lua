@@ -86,6 +86,18 @@ scribe.step(3200, { money = 0 })
 expect(#told == 0, "no money: no order; an old store filled in", told[1] and told[1].text)
 scribe.step(3400, { money = 420 })
 expect(#told == 0, "one who said no is not asked again; the high plant is too dear", told[1] and told[1].text)
+-- Plants of one of us who gathers them: no artisan's shop names them, the board of plants does.
+boards, told = {}, {}
+local picker = character("Fern", { guid = "0e", held = { item(LEAF, 12), item(BAR, 9) } })
+picker.step(4000, { stock = { [LEAF] = true, [BAR] = true } })
+local herbs = boards.stuffherbsalliance and boards.stuffherbsalliance.Fern
+expect(herbs and #herbs.kinds == 1 and herbs.kinds[1] == LEAF, "the plants to be had stand on one board, the bars do not", herbs and #herbs.kinds)
+local scribe2 = character("Nib", { guid = "0f", skills = { { id = 773, value = 1, max = 75 } }, breaks = 51005,
+  recipes = { { spell = 52738, name = "Ink", skill = 773, colour = "orange", makes = INK, reagents = { { item = PIGMENT, count = 1 } } } } })
+scribe2.step(4010, { money = 420 })
+expect(told[1] and told[1].to == "fern" and told[1].text == "supply:order 765 10 25 0f", "and a scribe orders them in fives", told[1] and told[1].text)
+picker.step(4700, { stock = { [BAR] = true } })
+expect(boards.stuffherbsalliance.Fern == nil, "none left: taken down", "")
 -- What an alchemist keeps of a plant its recipes ask for: a stack of the brew; the rest is offered.
 local brewer = character("Gilfay", { guid = "0d", held = { item(LEAF, 20), item(LEAF, 15), item(LEAF, 16) },
   recipes = { { spell = 1, name = "Brew", skill = 171, colour = "grey", reagents = { { item = LEAF, count = 2 } } } } })

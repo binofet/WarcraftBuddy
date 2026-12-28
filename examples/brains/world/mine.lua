@@ -2,6 +2,9 @@
 -- next places where ore grows, as long as each is near the last. What was mined is smelted at a forge we come by, for
 -- nobody can use ore but a miner, and put up at an auction house we come by.
 --
+-- Herbs for whoever took up Herbalism, by the same code: those in sight only, for where plants grow the next is always
+-- near, and a round would never end. Nobody makes anything of them here: they go to alchemists and scribes (stuff.lua).
+--
 --   mine.step(obs)   -- true when it used the tick (gather.lua, out of a fight)
 --
 -- memory.mine = { tried = { [guid or place] = tick }, kinds = { [entry] = name }, vein, round, held, mined, spent }
@@ -9,16 +12,17 @@
 local travel = include("travel")
 local M = {}
 
-local MINING, SICK = 186, 15007
+local MINING, HERBS, SICK = 186, 182, 15007
 -- The game's own lock data say what opens a thing: a vein is what Mining opens, at the skill it asks (LockType.dbc).
-local BY_PICK = 3
+local OPENS = { [3] = MINING, [2] = HERBS }
+local SHOWN = { [MINING] = "mining", [HERBS] = "herbs" }
 local OUT_OF_SIGHT = 60             -- yards: nearer than this, a vein not seen is gone
 local REACH = 4                     -- yards to stand from a vein
 local GUARDED = 20                  -- yards: what is hostile this near a vein comes for whoever mines it
 local AGAIN = 2400                  -- ticks: what gave nothing is left alone, as artisan.lua leaves a bare place
 local NEXT = 230                    -- yards on foot in the 33 s a camera needs to come (the median of 34, 26 Dec)
 local SHOW = 90
-local ORE, GEM, METAL = 7, 3, 7     -- item classes and the subclass "metal and stone"
+local ORE, GEM, METAL, HERB = 7, 3, 7, 9     -- item classes; the subclasses "metal and stone" and "herb"
 
 local function store()
   local s = memory.mine or {}
@@ -28,25 +32,28 @@ local function store()
   return s
 end
 
-local function show(on)
+local function show(on, line)
   local s, f = store(), rawget(wb, "show")
   if not on and not s.shown then return end
   s.shown = on or nil
-  if f then if on then f("mining", SHOW) else f() end end
+  if f then if on then f(SHOWN[line or MINING], SHOW) else f() end end
 end
 
+-- Our skill in Mining and in Herbalism, for what trades.lua says is ours to gather: { [skill line] = value }.
 local function skill()
-  for _, x in ipairs(wb.skills and wb.skills() or {}) do if x.id == MINING then return x.value or 0 end end
-  return 0
+  local want, out = type(memory.trades) == "table" and memory.trades.want or {}, {}
+  for line in pairs(SHOWN) do if want[line] then out[line] = 0 end end
+  for _, x in ipairs(wb.skills and wb.skills() or {}) do if out[x.id] then out[x.id] = x.value or 0 end end
+  return out
 end
 
-local asks = {}                     -- [entry] = the skill a vein asks, false for anything else; asked of the client once
+local asks, line_of = {}, {}        -- [entry] = the skill a vein or a plant asks, false for anything else, and which; asked of the client once
 local function vein(entry)
   if entry and asks[entry] == nil then
     local lock = wb.lock and wb.lock(entry)
     if not lock then return false end                      -- the server has not told yet
     asks[entry] = false
-    for _, way in ipairs(lock.ways or {}) do if way.lock_type == BY_PICK then asks[entry] = way.skill or 0 end end
+    for _, way in ipairs(lock.ways or {}) do if OPENS[way.lock_type] then asks[entry], line_of[entry] = way.skill or 0, OPENS[way.lock_type] end end
   end
   return asks[entry]
 end
@@ -73,10 +80,11 @@ local function seen(obs, s, value)
   local best
   for _, o in ipairs(obs.objects or {}) do
     local need = o.ready and vein(o.entry)
-    if need then s.kinds[o.entry] = o.name or "vein" end
-    if need and value >= need and not waits(s, obs, o.guid) and (not best or o.distance < best.distance) and safe(obs, o) then best = o end
+    local line = need and line_of[o.entry]
+    if line == MINING then s.kinds[o.entry] = o.name or "vein" end
+    if need and value[line] and value[line] >= need and not waits(s, obs, o.guid) and (not best or o.distance < best.distance) and safe(obs, o) then best = o end
   end
-  return best and { guid = best.guid, name = best.name or "vein", map = obs.map, x = best.x, y = best.y, z = best.z, key = best.guid }
+  return best and { guid = best.guid, name = best.name or "vein", map = obs.map, x = best.x, y = best.y, z = best.z, key = best.guid, line = line_of[best.entry] }
 end
 
 -- Where a kind we have seen grows next, near enough to the last vein that a camera sees the way and the work.
@@ -84,12 +92,12 @@ local function grows(obs, s, value)
   local best, least = nil, NEXT
   for entry, name in pairs(s.kinds) do
     local need = vein(entry)
-    for _, p in ipairs(need and value >= need and wb.object_spawns and wb.object_spawns(entry, 16) or {}) do
+    for _, p in ipairs(need and (value[line_of[entry]] or -1) >= need and wb.object_spawns and wb.object_spawns(entry, 16) or {}) do
       local d = travel.distance(obs, { map = obs.map, x = p.x, y = p.y })
       local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
       local bare = s.bare and obs.tick - s.bare.at < AGAIN and obs.tick >= s.bare.at and (s.bare.x - p.x) ^ 2 + (s.bare.y - p.y) ^ 2 < REACH ^ 2
       if d < least and not bare and not waits(s, obs, key) and safe(obs, p) then
-        best, least = { name = name, map = obs.map, x = p.x, y = p.y, z = p.z, key = key, place = true }, d
+        best, least = { name = name, map = obs.map, x = p.x, y = p.y, z = p.z, key = key, place = true, line = MINING }, d
       end
     end
   end
@@ -122,7 +130,7 @@ local function ore(entry)
   if ores[entry] == nil then
     local f = wb.item(entry)
     if not (f and f.class) then return false end           -- the server has not told yet
-    ores[entry] = f.class == ORE and f.subclass == METAL or f.class == GEM
+    ores[entry] = f.class == ORE and (f.subclass == METAL or f.subclass == HERB and "herb") or f.class == GEM
   end
   return ores[entry]
 end
@@ -136,12 +144,17 @@ local function other_junk(obs, s)
   end
   return false
 end
+local function ours(entry, value)
+  local kind = ore(entry)
+  return kind == "herb" and value[HERBS] ~= nil or kind == true and value[MINING] ~= nil
+end
 local function hold(obs, s)
   local t = memory.trades
   if type(t) ~= "table" then return end
   t.keep = t.keep or {}
+  local value = skill()
   for _, i in ipairs(bags(obs)) do
-    if not i.worn and not s.held[i.entry] and not t.keep[i.entry] and ore(i.entry) then s.held[i.entry] = true end
+    if not i.worn and not s.held[i.entry] and not t.keep[i.entry] and ours(i.entry, value) then s.held[i.entry] = true end
   end
   if not next(s.held) then return end
   local stays = (obs.free_slots or 0) > 2 or other_junk(obs, s) or nil
@@ -224,9 +237,12 @@ local function work(obs, s)
     local mine = l and l.id ~= v.loot and l.stage == "done"
     if not mine and obs.tick - v.used < 40 then return true end
     local took = mine and (l.taken or 0) > 0
-    if took then s.mined = s.mined + 1 end
-    over(obs, s, took and "mined, " .. s.mined .. string.format(" so far, skill %d, %.0f min at it in all", skill(), s.spent / 240) or "nothing came of it")
-    s.round = took and obs.tick or s.round
+    local herb = v.line == HERBS
+    local n = took and 1 or 0
+    if herb then s.picked = (s.picked or 0) + n else s.mined = s.mined + n end
+    over(obs, s, took and string.format("%s, %d so far, skill %d, %.0f min at it in all", herb and "picked" or "mined", herb and s.picked or s.mined,
+                                        skill()[v.line or MINING] or 0, s.spent / 240) or "nothing came of it")
+    s.round = took and not herb and obs.tick or s.round
     return true
   end
   if obs.tick % 4 == 0 and not safe(obs, v) then over(obs, s, "an enemy there") return false end
@@ -309,11 +325,11 @@ function step(obs)
   if (obs.free_slots or 0) < 1 or memory.bags_full then s.round = nil show(false) return false end
   local value = skill()
   local v = seen(obs, s, value)
-  if v and not s.round then s.round = obs.tick end
+  if v and v.line ~= HERBS and not s.round then s.round = obs.tick end
   v = v or s.round and grows(obs, s, value)
   if not v then s.round = nil show(false) return false end
   set_out(obs, s, v)
-  show(true)
+  show(true, v.line)
   return true
 end
 

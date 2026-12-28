@@ -266,6 +266,40 @@ trades.markets = false
 trades.step(look(12400), 900)
 expect(k[LINEN] and not k[HERB], "who does not go there sells the herb as before", "")
 
+-- Herbalism, taken up like a craft: everybody works leather, sews and brews, and none picks a plant.
+do
+  TEACHERS[#TEACHERS + 1] = { entry = 12, x = 0, y = 0, z = 0, name = "Gatherer", subname = "Herbalism Trainer" } by[12] = TEACHERS[#TEACHERS]
+  local learn, was, before = wb.learn, inc.trades, boards
+  boards = {} for line in pairs(workshop.CRAFTS) do boards["trade" .. line .. "alliance"] = 80 end
+  local function fresh() inc.trades = nil local t = include("trades") t.picks, t.free, t.open = true, trades.free, trades.open return t end
+  local one = fresh()
+  memory, kept, how, learnt = {}, {}, "there", {}
+  skills, held = { { id = 393, value = 50, max = 75 }, { id = 129, value = 1, max = 75 } }, { item(7005, 1) }
+  trainer = { npc = "H", spells = { { spell = 2372, cost = 10, state = "available", name = "Apprentice Herbalist" }, { spell = 2373, cost = 500, state = "unavailable", level = 10 } } }
+  wb.learn = function(sp) learnt[#learnt + 1] = sp if sp == 2372 then skills[3] = { id = 182, value = 1, max = 75 } trainer.spells[1].state = "known" end
+    if sp == 2373 then skills[3].max = 150 trainer.spells[2].state = "known" end end
+  local function go(from, to) for t = from, to do one.step(look(t, { units = { { guid = "H", entry = 12, x = 0, y = 0, z = 0, distance = 2 } } }), 900) end end
+  go(300000, 301000)
+  expect(kept.trades and kept.trades.craft == 182 and table.concat(learnt, " ") == "2372" and boards.trade182alliance, "eighty of each craft and no herbalist: Herbalism, one lesson", table.concat(learnt, " "))
+  expect(memory.trades.want[182] and memory.trades.want[393], "and plants are wanted beside the hides", "")
+  skills[3].value, trainer.spells[2].state = 40, "available"
+  go(320000, 321000)
+  expect(#learnt == 1, "below the cap: not back to the teacher", table.concat(learnt, " "))
+  skills[3].value = 75
+  go(340000, 341000)
+  expect(learnt[2] == 2373 and #learnt == 2, "at the cap: the next rank, once", table.concat(learnt, " "))
+  one = fresh()
+  go(360000, 360100)
+  expect(memory.trades.want[182] and #learnt == 2, "after a reload too", table.concat(learnt, " "))
+  memory.artisan = { on = true }
+  go(361000, 361100)
+  expect(not memory.trades.want[182], "an artisan's Herbalism is left to artisan.lua", "")
+  memory, kept, skills = {}, {}, { { id = 393, value = 50, max = 75 }, { id = 171, value = 1, max = 75 } }
+  one = fresh() go(370000, 370400)
+  expect(not (kept.trades or {}).craft and not memory.trades.want[182], "both places taken: no Herbalism", "")
+  wb.learn, inc.trades, boards, TEACHERS[#TEACHERS] = learn, was, before, nil
+end
+
 -- Not for whom the policy has not opened it.
 trades.picks = false memory, skills, kept = {}, {}, {}
 trades.step(look(13000), 900)
