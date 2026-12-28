@@ -6520,7 +6520,9 @@ local function clear(obs, foes, goal)
     local lurks = false
     -- One whose round brings it back here, out of sight of the rule above:
     -- waited for, and by the rule below taken by itself when it comes near.
-    local round = not patrol and include("rounds").wait(obs, pack, say)
+    local asked = pack[1]
+    local function bars(kind) return include("one_wait").bars(obs, asked, kind, party.one_wait_trial, say) end
+    local round = not patrol and include("rounds").wait(obs, pack, say, function() return bars("round") end)
     if patrol or round or (memory.patrol_wait or 0) > 0 then
       local first, standers = nil, {}
       for _, list in ipairs({ pack, others }) do
@@ -6563,6 +6565,7 @@ local function clear(obs, foes, goal)
         if #pack + #group < 4 and (memory.patrol_wait or 0) >= 160 then patrol, through, lurks = nil, nil, false end
       end
     end
+    if patrol and bars("near") then patrol, through, lurks = nil, nil, false end
     if round and not patrol then
       memory.waited = obs.tick
       set_phase(obs, "ready")
