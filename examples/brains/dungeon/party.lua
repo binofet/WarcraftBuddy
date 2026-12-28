@@ -9643,6 +9643,11 @@ function decide(obs)
     memory.branch = "off what the fight planted"
     return
   end
+  if #foes == 0 and party and not leading and here and obs.map == here.map and include("key_holder").step(obs, say) then
+    memory.waited = obs.tick
+    memory.branch = "a door we have the key to"
+    return
+  end
   if party and include("uncurse").step(obs, camp, #foes > 0) then
     if #foes == 0 then memory.waited = obs.tick end
     memory.branch = "a curse to take off"
@@ -9733,6 +9738,7 @@ function on_message(peer, text)
   if party and include("crossing").heard(peer, text, party[1], data.instances) then return end
   if party and (include("far_body").heard(peer, text) or include("fetch").heard(peer, text, party[1]) or include("sneaks").heard(text) or include("wakeful").heard(text)) then return end
   if party and include("soulstone").heard(peer, text) then return end
+  if party and include("key_holder").heard(peer, text, party[1]) then return end
   if party and include("boss_body").heard(peer, text, memory.now) then return end
   if words[1] == "by" and party and tonumber(words[2]) then
     if type(memory.lies_by) ~= "table" then memory.lies_by = {} end
