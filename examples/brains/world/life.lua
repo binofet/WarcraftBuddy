@@ -130,26 +130,25 @@ local function healer_safe(obs, p)
 end
 M.healer_safe = healer_safe   -- for dev/brain-checks/revive.lua
 
--- The healer to ask (healers.lua), chosen once a death, and again when there was no way to it. False: none sets us down
--- where we would live. Nil: nothing known, the nearest as before. A body in a dungeon cannot be gone to: then the nearest
--- too, whatever stands there.
-local function healer_pick(obs, s, elsewhere)
+-- The healer to ask (healers.lua), chosen once a death, and again when there was no way to it. Nil: nothing known, the
+-- nearest as before. "planning": the ways to them are being planned. A body in a dungeon cannot be gone to: then the nearest.
+local function healer_pick(obs, s)
   local c = obs.corpse
   if not c or not c.same_map then return nil end
   local n = 0
   for _ in pairs(type(s.passed) == "table" and s.passed or {}) do n = n + 1 end
   local key = string.format("%d %.0f %.0f %d", obs.map, c.x, c.y, n)
   if type(s.pick) ~= "table" or s.pick.key ~= key then
-    local spot, first = include("healers").pick(obs, travel.side(obs), c, s.passed)
-    s.pick = { key = key, spot = spot }
-    if spot and spot.first.foe >= obs.level then
-      wb.log(string.format("the nearest spirit healer sets us down at %.0f %.0f among creatures of level %d: to the one at %.0f %.0f", spot.first.x, spot.first.y, spot.first.foe, spot.x, spot.y))
-    elseif spot == false then
-      wb.log(string.format("the nearest spirit healer sets us down at %.0f %.0f among creatures of level %d, and no other is better%s", first.x, first.y, first.foe, elsewhere and "" or ": up by the body"))
+    if type(s.picking) ~= "table" or s.picking.key ~= key then s.picking = { key = key, ways = {} } end
+    local spot, first = include("healers").pick(obs, travel.side(obs), c, s.passed, s.picking.ways)
+    if spot == "planning" then return spot end
+    s.pick, s.picking = { key = key, spot = spot }, nil
+    if spot and first.foe >= obs.level then
+      wb.log(string.format("the nearest spirit healer sets us down at %.0f %.0f among creatures of level %d: %s %.0f %.0f, %.0f yd", first.x, first.y, first.foe,
+                           spot.down == first and "there all the same, no better one is worth the way:" or "to the one at", spot.x, spot.y, spot.way))
     end
   end
-  if s.pick.spot == false and elsewhere then return nil end
-  return s.pick.spot
+  return type(s.pick.spot) == "table" and s.pick.spot or nil
 end
 
 local HEARTHSTONE, HEARTH_SPELL = 6948, 8690
@@ -254,7 +253,10 @@ local function recover(obs)
   -- Six minutes after the healer without reaching it: four to the body, then
   -- the healer again. (A minute was too short for a healer 755 yards off:
   -- Dunhil turned back 268 short each time, a ghost for over an hour.)
-  local lost = not elsewhere and s.seeking and (obs.tick - s.seeking) % 2400 > 1440 and corpse and corpse.same_map
+  -- And the time its way takes on top: Sortok turned back three times on one of eleven minutes (28 Dec).
+  local on = type(s.pick) == "table" and type(s.pick.spot) == "table" and type(s.pick.spot.way) == "number" and s.pick.spot.way or 0
+  local try = 1440 + on * 4 / (type(obs.run_speed) == "number" and obs.run_speed > 0 and obs.run_speed or 7)
+  local lost = not elsewhere and s.seeking and (obs.tick - s.seeking) % (try + 960) > try and corpse and corpse.same_map
   -- Whichever healer a ghost takes, the server sets it down at the graveyard
   -- nearest its BODY, of those of the zone the ghost stands in (healers.lua). The walk to one far from where we
   -- keep dying brought nobody away: chosen 6,501 times, put back 2,195 times
@@ -270,8 +272,8 @@ local function recover(obs)
   end
   local pick
   if long and not lost and not s.no_healer then
-    pick = healer_pick(obs, s, elsewhere)
-    if pick == false then s.no_healer, s.healer_shut = true, true end
+    pick = healer_pick(obs, s)
+    if pick == "planning" then return end
   end
   if (long or not corpse or not corpse.same_map) and not lost then
     for _, unit in ipairs(obs.units) do
