@@ -284,6 +284,11 @@ half() W.dock = true step(5) start_up() W.trades = include("trades") W.trades.pi
 expect(step(900, function() return not far() end) and learnt() and W.map == 0, "a restart at Auberdine: on, and home", all())
 east() W.dock = true step(60, far) W.t = W.t + 9700 step(1)
 expect(not far() and has("over after") and memory.life.ride == nil, "forty minutes and never aboard: over, no ride left behind", all())
+-- Saving for riding: a first lesson is coppers, and waits behind no savings (Wyndan, 27 Dec).
+jeweller({ money = 51099 }) errands.put_by = function() return 600000 end W.trades.input("trade jewelcrafting")
+expect(step(1500, function() return W.rides > 0 and not far() end) and learnt(), "5 gold and saving 60 for riding: goes, and learns", all())
+jeweller({ money = 51099 }) errands.put_by = function() return 600000 end errands.repair_estimate = function() return 51000 end W.trades.input("trade jewelcrafting") step(200)
+expect(not far() and has("the craft waits: too little money"), "the repair comes first all the same", all())
 jeweller({ money = 100 }) W.trades.input("trade jewelcrafting") step(200)
 expect(not far() and has("the craft waits: too little money"), "no money: said", all())
 jeweller(nil, { { id = 393, value = 1, max = 75 }, { id = 186, value = 1, max = 75 } }) W.trades.input("trade jewelcrafting") step(200)
