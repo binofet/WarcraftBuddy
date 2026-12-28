@@ -233,11 +233,13 @@ end
 function M.look(obs, here, leading)
   now, row, leads = obs, here, leading
   now.ways = {}
-  local tried = memory.door_tried
+  local tried, opened = memory.door_tried, false
   if type(tried) == "table" then
-    for _, o in ipairs(obs.objects or {}) do if o.guid == tried.guid and not o.ready then memory.door_tried = nil end end   -- it opened: counted afresh
+    -- It opened: counted afresh, and the walk we stood still for is asked for anew at once
+    -- (true: party.lua forgets it), not at its next look five seconds on: some fall shut in three.
+    for _, o in ipairs(obs.objects or {}) do if o.guid == tried.guid and not o.ready then memory.door_tried, opened = nil, not obs.moving end end
   end
-  if not (here and (obs.map == here.map or here.outside and obs.map == here.outside.map)) or obs.dead or obs.ghost or not obs.moving or type(obs.facing) ~= "number" or #shut() == 0 then return end
+  if not (here and (obs.map == here.map or here.outside and obs.map == here.outside.map)) or obs.dead or obs.ghost or not obs.moving or type(obs.facing) ~= "number" or #shut() == 0 then return opened end
   local far = stride(obs)
   local qx, qy = obs.x + far * math.cos(obs.facing), obs.y + far * math.sin(obs.facing)
   for _, d in ipairs(shut()) do
@@ -252,6 +254,7 @@ function M.look(obs, here, leading)
       end
     end
   end
+  return opened
 end
 
 return M

@@ -128,6 +128,11 @@ for t = 207, 240 do look("dm", t, { x = x, y = y, z = l[8] + 1 }) ok = wb.move_t
 expect(ok == false and #used == 3, "three clicks and still shut: no way", tostring(ok) .. " " .. #used)
 heavy.ready = false
 look("dm", 241, { x = x, y = y, z = l[8] + 1 })
+expect(include("shut_doors").look({ tick = 242, time = 60.5, map = 36, items = {}, units = {}, objects = doors, moving = false, x = x, y = y, z = l[8] + 1, facing = 0 }, include("instances").instances.dm, true) ~= true,
+       "said once that it opened, not every tick")
+memory.door_tried = { guid = heavy.guid, at = 243, n = 1 }
+expect(include("shut_doors").look({ tick = 244, time = 61, map = 36, items = {}, units = {}, objects = doors, moving = false, x = x, y = y, z = l[8] + 1, facing = 0 }, include("instances").instances.dm, true) == true,
+       "it opened: the walk is asked for anew at once (Sevdan, 03:35:00)")
 wb.move_to(tx, ty, l[8] + 1)
 expect(#raw == 2 and raw[2][1] == "to", "open: on with the walk")
 

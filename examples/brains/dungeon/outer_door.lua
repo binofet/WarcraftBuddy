@@ -31,7 +31,20 @@ local function find(obs)
 end
 
 -- On which side of the leaf: true or false.
-local function side(l, p) return (l[6] - l[4]) * (p.y - l[5]) - (l[7] - l[5]) * (p.x - l[4]) > 0 end
+local function line(l, p) return (l[6] - l[4]) * (p.y - l[5]) - (l[7] - l[5]) * (p.x - l[4]) > 0 end
+
+-- Before the leaf or behind it. The line it lies in goes on across the whole country: behind
+-- is only what is no farther from the leaf than the portal, or our meeting place there, and
+-- a click's reach more. (Sevdan's five, out of the Scholomance to a smith, 2026-12-28. The
+-- smith 141 yards off lies beyond that line: 03:35:00 to 03:40:05 four went through and the
+-- leader, with the key, clicked by himself and stood while it fell shut. Then he crossed
+-- the line on the road, 100 yards from the door, was "behind it" for the four, and they
+-- waited for him at every step of the way.)
+local inner   -- { side, depth }, set at each step
+local function side(l, p)
+  if not inner then return line(l, p) end
+  return line(l, p) == inner.side and shut_doors.leaf_off(l, p) <= inner.depth
+end
 
 -- Does it stand at the door? By the same measure as our own stop before it: three to
 -- four yards from the door's own place, which lies beside the leaf. (Ragdan's five,
@@ -94,7 +107,7 @@ local function where(obs, m, seen)
 end
 
 -- One tick at such a door on the way to `goal` ({ x, y, z }). `o`: go(obs, place,
--- why), say(obs, text), halt(). `inside`: the dungeon's map when that is where we are
+-- why), say(obs, text), halt(), and `portal` and `meet`, the row's. `inside`: the dungeon's map when that is where we are
 -- going, so whoever is in there already is through. `away`: to the side the goal is
 -- not on (a member sent off to the shops knows only the dungeon's own door).
 -- "busy": the tick is ours. "locked": all stand at it and nobody opened it.
@@ -103,6 +116,12 @@ function M.step(obs, goal, inside, o, away)
   if obs.dead or obs.ghost or obs.in_combat or type(goal) ~= "table" or type(goal.x) ~= "number" then return nil end
   local door, leaf = find(obs)
   if not door then return nil end
+  inner = nil
+  if type(o.portal) == "table" and type(o.portal.x) == "number" then
+    inner = { side = line(leaf, o.portal), depth = shut_doors.leaf_off(leaf, o.portal) + CLICK }
+    local meet = o.meet
+    if type(meet) == "table" and type(meet.x) == "number" and line(leaf, meet) == inner.side then inner.depth = math.max(inner.depth, shut_doors.leaf_off(leaf, meet) + CLICK) end
+  end
   local there = side(leaf, goal) ~= (away == true)
   local before = side(leaf, obs) ~= there
   if before then
