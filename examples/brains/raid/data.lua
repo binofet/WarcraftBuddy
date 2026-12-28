@@ -289,8 +289,9 @@ M.instances = {
     -- up to them, a second pack joined, and 23 of them had all forty dead in 38 seconds; of the damage a third each was
     -- the Technicians' bombs and the Warlocks' Rain of Fire (27 Dec 21:49). Fought at the west side of the room below,
     -- where nothing of that hall is in sight (`wb sights` to eight places in it): who casts has to come down to us.
-    -- `low`: the whelps' hall lies at 440 and the ramp at 428, this room at 449.
-    open = { { x = -7440.0, y = -915.0, wide = 68, low = 445, anchor = { x = -7512.0, y = -980.0, z = 449.2 } } },
+    -- `low`: the whelps' hall lies at 440 and the ramp at 428, this room at 449. `hidden`: all but the leader stay there
+    -- while he fetches, and nobody goes up (ruins.lua).
+    open = { { x = -7440.0, y = -915.0, wide = 68, low = 445, hidden = true, anchor = { x = -7512.0, y = -980.0, z = 449.2 } } },
     stops = {
       -- Grethok and two guards at the orb first; then the eggs (raid/orb.lua)
       -- while mages, warriors and dragonkin come in from eight places; then he.

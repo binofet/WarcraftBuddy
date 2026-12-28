@@ -477,4 +477,18 @@ expect(not pressed, "a healer casts nothing at him in his weakness", pressed)
 memory = {}
 ruins.run(look(8, 20, { class = 5, objects = {} }), {}, him(3, { target = "other", distance = 17 }), stop, m)
 expect(pressed and string.find(pressed, "Mind Blast"), "one who is no healer casts the school he is weak to", pressed)
+-- Open ground whose place lies out of sight: known by its anchor, and who is not in sight of it is not gone after.
+local here = { map = 469, open = { { x = 0, y = 0, wide = 50, low = 20, hidden = true, anchor = { x = 80, y = 0, z = 25 } } } }
+local up = { map = 469, x = 0, y = 0, z = 40 }
+expect(ruins.hidden(here, up, { x = 80, y = 0, z = 25 }) == here.open[1], "the place out of sight is known by its anchor")
+expect(not ruins.hidden(here, up, { x = 70, y = 0, z = 25 }) and not ruins.hidden(here, up, nil), "another fight's place is not it")
+expect(not ruins.hidden(here, { map = 1, x = 0, y = 0, z = 40 }, { x = 80, y = 0, z = 25 }), "nor on another map")
+here.open[1].hidden = nil
+expect(not ruins.hidden(here, up, { x = 80, y = 0, z = 25 }), "nor a place that is only off the open ground")
+local f = { anchor = { x = 80, y = 0, z = 25 } }
+wb.sight = function(_, _, _, x) if x == 7 then return nil end return x > 60 end
+local came = ruins.come(up, f, { { guid = "top", x = 0, distance = 40 }, { guid = "down", x = 70, distance = 40 }, { guid = "beside", x = 5, distance = 6 }, { guid = "unknown", x = 7, distance = 40 } })
+local names = {}
+for i, u in ipairs(came) do names[i] = u.guid end
+expect(table.concat(names, " ") == "down beside unknown", "who stands above is left there; who came, who is at us and whom the map cannot tell of are foes", table.concat(names, " "))
 if bad > 0 then error(bad .. " wrong") end

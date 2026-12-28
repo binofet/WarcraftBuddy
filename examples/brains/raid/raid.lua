@@ -3701,6 +3701,21 @@ local function lead_fight(obs, foes)
       set_phase(obs, "pull")
     end
   end
+  -- Fetched to a place out of the others' sight: all the way there, however long it takes, and nobody is gone after
+  -- who has not come into sight of it. The fifteen seconds below ran out 18 yards short of it, in sight of the
+  -- stairs: their casters stayed at the top and we went up to them (27 Dec 22:01).
+  local below = (memory.phase == "pull" or memory.phase == "fight") and ruins.hidden(here, obs, memory.anchor)
+  if below then
+    local come = ruins.come(obs, below, foes)
+    if memory.phase == "pull" and not near(obs, below.anchor, 4) then return go(obs, below.anchor) end
+    if #come == 0 then
+      if memory.phase ~= "pull" then set_phase(obs, "pull") end
+      if obs.tick % 80 == 0 then say(obs, string.format("%d fight us, none in sight of our place: they come to us", #foes)) end
+      if not near(obs, below.anchor, 4) then return go(obs, below.anchor) end
+      return stand(obs)
+    end
+    foes = come
+  end
   local target = kill_order(foes)
   if target and target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
   -- Through the small ones, walking.
@@ -5927,13 +5942,13 @@ local function follow(obs, foes)
     -- Not where all wait on his flank and the first tank sets out from elsewhere (`from`): Vaelastrasz's
     -- eight healers went back toward the leader, 43 yards from their place; so we were never all in
     -- place, he was never fetched, and he woke for one of them (27 Dec 02:32:49).
-    local flank = staged(o)
-    if role == "healer" and o.x and not (flank and (flank.from or flank.aside)) and field.gap(obs, o) > 32 and not obs.casting_spell then return go(obs, combat.spot(obs, o, 24)) end
+    local flank, below = staged(o), ruins.hidden(here, obs, o.anchor)
+    if role == "healer" and o.x and not below and not (flank and (flank.from or flank.aside)) and field.gap(obs, o) > 32 and not obs.casting_spell then return go(obs, combat.spot(obs, o, 24)) end
     -- The other tanks go with the one who fetches, where no boss's places are set: what comes
     -- finds four tanks, not one. Fetching five Wasps from 43 yards with its healers at 19 to 29
     -- yards, the leader was dead five seconds after the fight began (25 Dec 02:05); going to
     -- them all twenty together woke their neighbours three times (01:41, 01:43, 01:51).
-    if o.phase == "pull" and role == "tank" and me ~= data.leader and o.x and o.anchor and not staged(o) and
+    if o.phase == "pull" and role == "tank" and me ~= data.leader and o.x and o.anchor and not staged(o) and not below and
        field.gap(o, o.anchor) > 12 and field.gap(obs, o) > 8 then
       return go(obs, combat.spot(obs, o, 5))
     end
@@ -6281,6 +6296,9 @@ function decide(obs)
   for i = #foes, 1, -1 do
     if not is_boss(foes[i].entry) and raise.other_floor(obs, foes[i]) then table.remove(foes, i) end
   end
+  -- Nor is anybody gone after who has not come down to a place out of sight (the leader's part: lead_fight).
+  local below = not leading and memory.orders and memory.orders.anchor and ruins.hidden(here, obs, memory.orders.anchor)
+  if below then foes = ruins.come(obs, below, foes) end
   -- Nor is a boss woken by going after one who stands beside him (19:59).
   for _, s in ipairs(obs.map == here.map and here.stops or {}) do
     -- (Not for one who walks a round: his place is ours, and who stands there is not beside him.)
