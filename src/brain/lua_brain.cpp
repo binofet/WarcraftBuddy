@@ -2267,11 +2267,21 @@ class LuaBrain final : public Brain {
     lua_pushboolean(L, book && book->advised && book->advised(luaL_checkstring(L, 1)));
     return 1;
   }
-  static int l_channeling(lua_State* L) {   // wb.channeling([guid]) -> spell id being channelled, or nil.
+  static int l_channeling(lua_State* L) {   // wb.channeling([guid]) -> the spell being channelled and
+    // the seconds it has left (-1: no end known — an endless channel, or one that began
+    // before we were listening); nil when the unit channels nothing. Code taking only
+    // the first value goes on working.
     const BookView* book = self(L)->context_.book;
-    uint32_t spell = book && book->channel ? book->channel(lua_isnoneornil(L, 1) ? 0 : check_guid(L, 1)) : 0;
-    if (spell) lua_pushnumber(L, spell); else lua_pushnil(L);
-    return 1;
+    uint64_t guid = lua_isnoneornil(L, 1) ? 0 : check_guid(L, 1);
+    double left = -1;
+    uint32_t spell = book && book->channel ? book->channel(guid, &left) : 0;
+    if (!spell) {
+      lua_pushnil(L);
+      return 1;
+    }
+    lua_pushnumber(L, spell);
+    lua_pushnumber(L, left);
+    return 2;
   }
   static int l_group(lua_State* L) {   // wb.group() -> { {guid=, name=}, ... } every other member.
     const BookView* book = self(L)->context_.book;

@@ -2450,9 +2450,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     bool clear = wb::sight(config_.nav_dir + "/..", self_.map, from, to, &known);
     return known ? (clear ? 1 : 0) : -1;
   };
-  book_view_.channel = [this](uint64_t guid) {
-    const Entity* e = world_.find(guid ? guid : self_.guid);
-    return e ? e->u32(field::UNIT_CHANNEL_SPELL) : 0u;
+  book_view_.channel = [this](uint64_t guid, double* left) {
+    uint32_t spell = 0;
+    world_.channeling(guid ? guid : self_.guid, Loop::clock_ms(), &spell, left);
+    return spell;
   };
   book_view_.threat = [this](uint64_t guid, BookView::Threat* out) {
     const World::Threat* t = world_.threat(guid);

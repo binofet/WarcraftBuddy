@@ -111,6 +111,11 @@ struct Entity {
   uint32_t casting_spell = 0;
   uint8_t casting_wire_id = 0;
   uint64_t casting_until_ms = 0;
+  // A channel the server announced (MSG_CHANNEL_START) and has not ended.
+  // channeling_until_ms 0 with a channeling_spell: no end was given, the
+  // channel runs on. No channeling_spell: nothing heard of.
+  uint32_t channeling_spell = 0;
+  uint64_t channeling_until_ms = 0;
 
   const Aura* aura(uint32_t spell) const {
     for (const Aura& a : auras)
@@ -203,6 +208,15 @@ class World {
   // it is this very cast; an instant spell or a rejected second press leaves
   // the cast already underway alone.
   void end_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, bool launched, uint64_t now_ms);
+  // A unit began channeling: the spell, and the milliseconds it runs for
+  // (0xffffffff: the server gave no end, the channel runs on).
+  void begin_channel(uint64_t guid, uint32_t spell, uint32_t duration_ms, uint64_t now_ms);
+  // MSG_CHANNEL_UPDATE: time 0 ends the channel; a larger number is the
+  // milliseconds it has left and moves the end.
+  void channel_update(uint64_t guid, uint32_t time_ms, uint64_t now_ms);
+  // What wb.channeling answers for a unit: the spell it channels and the
+  // seconds it has left (-1 when no end is known). Spell 0: channeling nothing.
+  void channeling(uint64_t guid, uint64_t now_ms, uint32_t* spell, double* left_s) const;
   // The most recent combat lines, oldest first.
   const std::vector<CombatEvent>& combat_log() const { return combat_; }
   const std::vector<CastEvent>& cast_log() const { return casts_; }   // Started and launched, the last few hundred.

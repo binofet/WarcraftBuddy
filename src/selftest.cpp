@@ -757,6 +757,78 @@ static void test_caster() {
   size_t before = sent.size();
   caster.press(635, at_foe, 51000);  // Pressed on cooldown: still sent.
   CHECK(sent.size() == before + 1);
+
+  // Channels: MSG_CHANNEL_START says what and for how long, and the answer
+  // wb.channeling gives is the spell and the seconds left. A message cut short
+  // concludes nothing, and does not end the program.
+  {
+    Writer create;
+    create.u32(1).u8(2);
+    packed(create, me);
+    create.u8(4).u16(0x40).f32(0).f32(0).f32(0).f32(0);
+    create.u8(1).u32(1u << 22).u32(0);  // One mask word: field 0x16, no channel yet.
+    std::string error;
+    CHECK(world.apply_update(create, false, 100000, &error));
+
+    uint32_t spell = 1;
+    double left = 0;
+    world.channeling(me, 100000, &spell, &left);
+    CHECK(spell == 0 && left == -1);  // Channeling nothing: nil, and no seconds.
+
+    Writer start;  // The server: this unit channels 740 for five seconds.
+    packed(start, me);
+    start.u32(740).u32(5000);
+    CHECK(caster.handle(op::MSG_CHANNEL_START, start, 110000));
+    world.channeling(me, 111000, &spell, &left);
+    CHECK(spell == 740 && left == 4.0);  // A second of the five gone.
+    world.channeling(me, 115500, &spell, &left);
+    CHECK(spell == 740 && left == 0.0);  // Past the end the server named: no time left.
+
+    Writer field;  // The field's own update: the same spell.
+    field.u32(1).u8(0);
+    packed(field, me);
+    field.u8(1).u32(1u << 22).u32(740);
+    CHECK(world.apply_update(field, false, 112000, &error));
+    world.channeling(me, 112000, &spell, &left);
+    CHECK(spell == 740 && left == 3.0);
+
+    Writer stop;  // The update that says 0 ends the channel, and the field goes with it.
+    packed(stop, me);
+    stop.u32(0);
+    CHECK(caster.handle(op::MSG_CHANNEL_UPDATE, stop, 116000));
+    Writer cleared;
+    cleared.u32(1).u8(0);
+    packed(cleared, me);
+    cleared.u8(1).u32(1u << 22).u32(0);
+    CHECK(world.apply_update(cleared, false, 116000, &error));
+    world.channeling(me, 116000, &spell, &left);
+    CHECK(spell == 0 && left == -1);  // The channel is over.
+
+    Writer endless;  // A channel with no end: the server gives -1 for the duration.
+    packed(endless, me);
+    endless.u32(2948).u32(0xffffffffu);
+    CHECK(caster.handle(op::MSG_CHANNEL_START, endless, 120000));
+    world.channeling(me, 130000, &spell, &left);
+    CHECK(spell == 2948 && left == -1);  // It runs on: no end to count.
+    Writer end_again;
+    packed(end_again, me);
+    end_again.u32(0);
+    CHECK(caster.handle(op::MSG_CHANNEL_UPDATE, end_again, 140000));
+    world.channeling(me, 140000, &spell, &left);
+    CHECK(spell == 0 && left == -1);
+
+    Writer cut;  // Cut short: what is there is read, nothing concluded.
+    packed(cut, me);
+    cut.u32(740);  // The duration is missing.
+    CHECK(caster.handle(op::MSG_CHANNEL_START, cut, 150000));
+    world.channeling(me, 150000, &spell, &left);
+    CHECK(spell == 0 && left == -1);
+    Writer cut_time;
+    packed(cut_time, me);  // Not even the time.
+    CHECK(caster.handle(op::MSG_CHANNEL_UPDATE, cut_time, 151000));
+    world.channeling(me, 151000, &spell, &left);
+    CHECK(spell == 0 && left == -1);
+  }
 }
 
 static void test_auras_and_combat() {
@@ -4261,6 +4333,40 @@ static void test_outdoors() {
   rmdir(dir.c_str());
 }
 
+// wb.channeling answers the spell a unit channels and the seconds it has left;
+// code taking only the first value goes on working.
+static void test_channeling_word() {
+  using namespace brain;
+  std::string dir = "/tmp/wb-selftest-channel-" + std::to_string(getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua",
+             "function decide(obs) local spell, left = wb.channeling() "
+             "assert(spell == 740 and left == 3) "
+             "local first = wb.channeling() assert(first == 740) "
+             "assert(wb.channeling('f130000123000001') == nil) "
+             "wb.cast(1, 'f130000123000001', 1) end");
+  BookView book;
+  book.channel = [](uint64_t guid, double* left) {
+    if (guid) return 0u;  // Another unit: nothing heard of it channeling.
+    if (left) *left = 3;
+    return 740u;
+  };
+  struct Sink : ActionSink {
+    int said = 0;
+    uint64_t act(const Action&, std::string*) override { return ++said, 1; }
+  } sink;
+  BrainContext context{nullptr, dir, "Tester", 7};
+  context.book = &book;
+  std::string error;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  Observation o{};   // Zeroed: a policy reads its counts.
+  if (lua) lua->decide(o, sink);
+  CHECK(sink.said == 1);
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
 // A policy sees everything held, also past the record's 64 places.
 static void test_all_items() {
   using namespace brain;
@@ -4953,6 +5059,7 @@ int main() {
   test_advice();
   test_nav();
   test_outdoors();
+  test_channeling_word();
   test_all_items();
   test_sight();
   test_standing_height();
