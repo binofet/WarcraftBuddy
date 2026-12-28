@@ -647,9 +647,11 @@ end
 
 function on_message() end
 
--- Only the winner asks anybody but a steward's guest, and only the runner-up.
+-- The winner asks the runner-up. And in a crowd a steward may not see the one it looks after (obs.units shows the nearest players only):
+-- then that one asks the steward.
 function on_invite(from)
-  local n = note()
+  local n, m = note(), own()
+  if m.as == "steward" and m.ward and low(from) == low(m.ward) then wb.accept_invite() return end
   if n and n.stage == "crown" and n.second == my_name and low(from) == low(n.winner) then wb.accept_invite() end
 end
 

@@ -293,6 +293,14 @@ owner = { x = -13215, y = 344 }
 wb.player_name = function(g) local c = by_guid(g) return c and c.name or "Owner" end
 run(20)
 expect(cora.invited == 1 and cora.invitee == "Owner" and dist(cora, owner) <= 5.1, "the steward asks once and stands beside", tostring(cora.invited) .. " " .. dist(cora, owner))
+do
+  local taken, was = 0, wb.accept_invite
+  wb.accept_invite = function() taken = taken + 1 end
+  me, memory = cora, cora.memory
+  cora.on_invite("Somebody") cora.on_invite("Owner")
+  wb.accept_invite = was
+  expect(taken == 1, "asked by its own guest, and by nobody else, it joins", taken)
+end
 owner.grouped, owner.x = true, -13190
 run(15)
 expect(dist(cora, owner) <= 5.1 and cora.helped, "goes where they go, and looks after them", dist(cora, owner))
