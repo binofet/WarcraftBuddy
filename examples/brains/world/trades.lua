@@ -82,7 +82,7 @@ function M.path()
 end
 
 local SHARE = 0.2             -- of what may be spent, for goods at a time
-local unarmoured, keep_materials, take_craft, buy_goods, budget, by_order, pays, pocket      -- below
+local unarmoured, keep_materials, take_craft, buy_goods, budget, by_order, pays, pocket, find      -- below
 
 -- "trade alchemist", "trade none" or "trade <a craft>": true when the text was ours.
 function M.input(text)
@@ -216,12 +216,27 @@ function M.abroad(obs)
   return line
 end
 
+-- The craft we have, when its next rank may be asked for: { line, value, max }. lessons_away.lua knows who teaches it over the sea.
+function M.onward(obs)
+  local line = not M.path() and M.picks and my_craft()
+  local s, e = line and has_line(line) and workshop.skills()[line], memory.errands or {}
+  if not s or e.broken or e.ragged or unarmoured(obs) or not workshop.idle(line) or not M.due(obs, line) then return nil end
+  return { line = line, value = s.value, max = s.max }
+end
+-- No teacher of it on this map that a long walk may lead to, now or later.
+function M.nobody(obs, line)
+  if not M.open or not wb.services then return false end
+  local best, passed, unknown = find(obs, craft_of(line), "learn", NEAR, FAR)
+  return not best and not unknown and not (passed and state().later[passed.entry] and obs.tick < state().later[passed.entry])
+end
+function M.affords(obs, cost) return budget(obs) >= cost end
 -- Over there: to the teacher p, by trades.step. "learnt", "busy" while a way of ours is on, or "going" as it sets out (again: may it).
-function M.visit(obs, line, p, again)
+-- max: come for the next rank, with the skill's ceiling at this; one visit that brought none is enough.
+function M.visit(obs, line, p, again, max)
   local t = state()
   if t.job then return "busy" end
-  if has_line(line) then t.abroad = nil return "learnt" end
-  if not again then return nil end
+  if has_line(line) and (not max or ((workshop.skills()[line] or {}).max or 0) > max) then t.abroad = nil return "learnt" end
+  if not again or max and not M.due(obs, line) then return nil end
   local c = craft_of(line)
   t.job = { craft = c.spell, lesson = c.lesson, need = "learn", line = line, entry = p.entry, at = { entry = p.entry, map = p.map, x = p.x, y = p.y, z = p.z },
             since = obs.tick, far = true }
@@ -295,7 +310,7 @@ end
 -- The nearest teacher of a craft, or seller of its tool, worth the walk: within
 -- reach, or with `far` as far as that where the way is open to us. Else nil, the
 -- nearest passed over { entry, distance }, and whether some titles are still to come.
-local function find(obs, craft, need, reach, far, item)
+function find(obs, craft, need, reach, far, item)
   local best, least, passed, unknown
   local later = state().later
   local rows = need == "learn" and wb.services(PROFESSION_TRAINER, 0, 60) or need == "tool" and wb.sellers(item or craft.tool, 6) or {}
@@ -375,6 +390,7 @@ local function due(obs, t, line)
   if type(was) ~= "table" then return true end
   return ((workshop.skills()[line] or {}).value or 0) > (was.value or 0) or was.level and obs.level >= was.level or was.dear and budget(obs) >= was.dear or false
 end
+function M.due(obs, line) return due(obs, state(), line) end
 
 local function learn(obs, t, job, unit)
   if job.lesson == "*" then return lessons(obs, t, job, unit) end
