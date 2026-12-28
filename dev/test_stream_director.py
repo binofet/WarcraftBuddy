@@ -276,6 +276,36 @@ assert g.why == "Pyroguard Emberseer is pulled"
 lost = sd.Focus("The Spire", dict(who=[x["character"] for x in five]))
 lost.learn([dict(x, dead="yes") if i > 1 else x for i, x in enumerate(five)], None, 600)
 assert not lost.boss                                            # two of five still stand: that is the end of a try
+# A wipe: it is said, for as long as a picture stands at least, and then the picture goes elsewhere and does not come back to the dead.
+dead = [dict(x, dead="yes", health=0) for x in five]
+lost.began, lost.members = 590, {x["character"] for x in five}
+lost.learn(dead, None, 610)
+assert lost.lost == 610 and not lost.over(612) and lost.over(610 + sd.SETTINGS["see"]) and not lost.due(9999)
+lost.learn([dict(x, target=0, in_combat="no") for x in five], None, 700)
+assert lost.lost is None and lost.due(9999)                     # up again: there is something to see
+d = sd.Director(sd.Places("/nowhere"))
+d.visit = d.focuses["The Spire"] = lost
+lost.entry, others, went = dict(who=[x["character"] for x in five]), [one("Ola%s" % c, 80 + i, x=9000 * (i + 1), target=MOB(3, i)) for i, c in enumerate("abcd")], []
+for i in range(12):
+    d.learn((five if i < 5 else dead) + others, 2000 + 4 * i)
+    if i == 4:
+        d.cut(d.view("one", ["R0"], "one", "")); lost.began = 2000
+    does = d.step() if i > 4 else None
+    if does and does[0] == "cut":
+        went.append(does[1].names)
+        d.cut(does[1])
+assert went and not any(n in lost.members for v in went for n in v), went
+# Two matches of one battleground look like one: the title says that they are two.
+for kind, layout, rows, says in (
+        ("around", "four", [(489, 1), (489, 2), (0, 0), (1, 0)], "ROUND-UP: FOUR SCENES, TWO MATCHES OF X489"),
+        ("around", "four", [(489, 1), (30, 2), (0, 0), (1, 0)], "ROUND-UP: FOUR DIFFERENT PLACES"),
+        ("around", "four", [(1, 0), (30, 2), (0, 0), (1, 0)], "ROUND-UP: FOUR DIFFERENT SCENES"),
+        ("aside", "pip", [(489, 1), (489, 2)], "X489, AND MEANWHILE ANOTHER MATCH"),
+        ("aside", "pip", [(1, 0), (1, 0)], "X1, AND MEANWHILE ELSEWHERE THERE"),
+        ("aside", "pip", [(489, 1), (1, 0)], "X489, AND MEANWHILE X1")):
+    d.visit, d.rows = None, {"P%d" % i: one("P%d" % i, i, map=m, bg_instance=b) for i, (m, b) in enumerate(rows)}
+    d.places.name = lambda r: "x%d" % r["map"]
+    assert d.title(sd.View(layout, list(d.rows), 0, "", {}, [], "", kind, 0)) == says, d.title(sd.View(layout, list(d.rows), 0, "", {}, [], "", kind, 0))
 g.left, g.stayed = 599, 90                                       # we have only just gone: back at once
 assert g.due(600)
 for x in five[1:]:

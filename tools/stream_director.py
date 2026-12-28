@@ -204,6 +204,7 @@ class Focus:
         self.log_at, self.told = None, set()
         self.name, self.names, self.foe = "the boss", dict(NAMED), 0        # his name, all names learnt, and which one he is (guid)
         self.open = False                                          # the log says that he is being fought
+        self.lost = None                                           # since when all of them are down
 
     def set(self, key):
         """Its own number, or the one all have."""
@@ -272,6 +273,10 @@ class Focus:
         if self.down is not None and down > self.down and (self.boss or down - self.down > 1):
             self.heat(big["death"], "%d of them have fallen" % down if down > 1 else "one of them has fallen", now)
         self.down = down
+        if here and down == len(here):
+            self.lost = self.lost or now
+        elif down < len(here) / 2:
+            self.lost = None
 
     def fall(self, now):
         self.fell = now
@@ -309,6 +314,8 @@ class Focus:
                 if m:
                     self.heat(sign["for"], m.expand(sign["means"]), now, sign.get("urgent", True))
                     self.open = bool(sign.get("pull")) or self.open and not sign.get("over")
+                    if sign.get("over") and not sign.get("fell"):
+                        self.lost = self.lost or now
                     if sign.get("fell"):
                         self.fall(now)
 
@@ -319,10 +326,12 @@ class Focus:
     def due(self, now):
         """Is it time to go there? A boss who is being fought waits for no rest: a party of five has him down in half a minute."""
         rest = 0 if self.boss else self.set("soon") if self.urgent > now else max(self.set("soon"), self.set("rest") * self.stayed) if self.hot > now else self.set("every")
-        return bool(self.members) and now - self.left >= rest
+        return bool(self.members) and now - self.left >= rest and self.lost is None and not (self.down or 0) >= len(self.members) / 2    # nobody wants to look at the dead
 
     def over(self, now):
         ran, (least, most) = now - self.began, self.set("for")
+        if self.lost is not None:                                  # said, and away: the owner wants no pictures of the dead
+            return now - max(self.lost, self.began) >= SETTINGS["see"]
         return not self.members or not self.finale(now) and (not self.boss and ran >= most or ran >= least and not self.boss and self.hot <= now)
 
 
@@ -470,10 +479,13 @@ class Director:
             "fishing" if r.get("fishing") == "yes" else "in a fight" if f else "on the way"
         return "%s, level %s %s, %s in %s" % (a, r.get("level", "?"), str(r.get("class", "")).lower(), does, where)
 
+    def spot(self, n):
+        return re.sub("(?<=[a-z])(?=[A-Z])", " ", self.places.name(self.rows[n]))
+
     def title(self, v):
         """The same in capitals for the head of the picture: what and where, no names (every picture has its own plate)."""
         a, r = v.names[0], self.rows[v.names[0]]
-        where, f = re.sub("(?<=[a-z])(?=[A-Z])", " ", self.places.name(r)), self.fights.get(a)
+        where = self.spot(a)
         if self.visit and set(v.names) & self.visit.members:
             news = self.visit.news(self.now)
             text = self.visit.title + (": " + news if news else "")
@@ -482,9 +494,13 @@ class Director:
         elif v.kind == "sides":
             text = ("Horde against Alliance: " if self.against(v) else "One against the other: ") + where
         elif v.kind == "around":
-            text = "Round-up: %s different places" % {4: "four", 5: "five"}.get(len(v.names), "several")
+            many = {2: "two", 3: "three", 4: "four", 5: "five"}
+            spots = collections.Counter((self.spot(n), bool(self.rows[n].get("bg_instance"))) for n in v.names)
+            twice = ["%s matches of %s" % (many[k], spot) for (spot, match), k in spots.items() if k > 1 and match]    # two of one battleground look like one
+            text = "Round-up: %s %s" % (many.get(len(v.names), "several"), "scenes, " + ", ".join(twice) if twice else "different places" if len(spots) == len(v.names) else "different scenes")
         elif v.kind in ("aside", "swap"):
-            text = where + ", and meanwhile " + re.sub("(?<=[a-z])(?=[A-Z])", " ", self.places.name(self.rows[v.names[1]]))
+            other = self.spot(v.names[1])
+            text = where + ", and meanwhile " + (other if other != where else "another match" if r.get("bg_instance") else "elsewhere there")
         elif v.kind == "team":
             text = "%s: %s" % (where, "tank and healer" if len(v.names) == 2 and "mends" in v.roles.get(v.names[1], "") else "one fight, %s cameras" % {2: "two", 4: "four", 5: "five"}.get(len(v.names), "several"))
         else:
@@ -883,6 +899,8 @@ class Director:
             v = self.views()
             return ("cut", v[0], "the first") if v else None
         self.turn()
+        if self.visit and self.visit.lost is not None and set(self.on.names) & self.visit.members:
+            return None                                    # all are down: no other of the dead, the visit ends by itself
         if not self.segment and not self.visit:
             self.segment = self.open_segment()
             if self.segment:
@@ -1210,7 +1228,8 @@ def main():
                 began = look["at"]
             read, tuned = read_settings(a.settings, read), cr.tune(a.tuning, tuned)
             try:
-                rows = look["rows"] if past else cr.steady(cr.discover(a.wb), told=lambda *_, **__: None)
+                cr.SPIN = SETTINGS.get("spin", cr.SPIN)
+                rows = cr.steady(look["rows"] if past else cr.discover(a.wb), told=lambda *_, **__: None)
             except Exception as e:                         # nothing here may end the show
                 print(time.strftime("%H:%M:%S"), "no look at the world:", e, flush=True)
                 rows = []

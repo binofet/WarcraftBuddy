@@ -6,6 +6,8 @@
  "again": 4,
  "_again": "Seconds between two looks at everybody; the ranking's own rhythm (camera_rank.py --every).",
 
+ "spin": 12,
+ "_spin": "About-turns in ten seconds from which nobody is shown. Of 5.1 million looks at everybody (27 December, 23:02 to 01:02) fewer and fewer had more, down to 487 at 12; then a second group, 1,037 at 16: those who turn on the spot.",
  "see": 8,
  "_see": "Seconds a picture stays at least, even when somebody in it falls: the fall is the thing to see.",
 
