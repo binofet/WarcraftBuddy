@@ -347,6 +347,16 @@ local function keep_home(inn)
   wb.keep(k)
 end
 
+-- A house moved to (move_house) is meant, and nothing here sends us off again within the rest between two moves. After that
+-- it is looked at like any other home: Valdan (57), shut out of Gadgetzan on 27 Dec at 20:36, moved to Theramore, which
+-- has no quest past 45, and had not fought one creature there by 04:50. Ten of 27 who came later lived so on 28 Dec, in a
+-- town without a quest for their level.
+local MOVE_REST = 21600                           -- seconds between two moves
+local function settled(obs, inn)
+  if type(inn.moved) ~= "number" then return true end
+  return type(obs.time) == "number" and (obs.time < inn.moved or obs.time - inn.moved >= MOVE_REST)
+end
+
 local function town(obs)
   local s = store()
   if not s.inn and not s.kept_read then
@@ -365,6 +375,10 @@ local function town(obs)
     if came_later() then s.inn_checked = nil end
     s.inn_level = obs.level
   end
+  -- And once when the rest after a move is over.
+  if s.inn and type(s.inn.moved) == "number" and s.moved_seen ~= s.inn.moved and came_later() and settled(obs, s.inn) then
+    s.moved_seen, s.inn_checked = s.inn.moved, nil
+  end
   -- A whole stretch of questing from this home (days.lua) and no quest done: the town is looked at once more.
   local own, days_n = came_later() and s.home_done and lineage.record(), type(s.days) == "table" and s.days.n
   local done = own and type(own.record) == "table" and own.record.quests
@@ -381,9 +395,9 @@ local function town(obs)
     local why
     if not ours(obs, s.inn.faction, s.inn.name) and not (came_later() and takes_us(obs, s.inn.entry)) then
       why = "is the other side's inn"
-    elseif came_later() and type(s.inn.moved) ~= "number" and select(2, fitting_town(obs)) and way_off(obs) then
+    elseif came_later() and settled(obs, s.inn) and select(2, fitting_town(obs)) and way_off(obs) then
       why = string.format("gives nothing to one of %d", obs.level)
-    elseif came_later() and type(s.inn.moved) ~= "number" and (quests_at(obs, s.inn.entry) == 0 or s.barren and quests_at(obs, s.inn.entry) <= #(obs.quests or {})) and
+    elseif came_later() and settled(obs, s.inn) and (quests_at(obs, s.inn.entry) == 0 or s.barren and quests_at(obs, s.inn.entry) <= #(obs.quests or {})) and
            (select(2, town_by_quests(obs)) or 0) > quests_at(obs, s.inn.entry) then
       -- None there, or some by the data and none done (Kerbel, Varbel and Varzin at Tarren Mill: one or two by the data,
       -- none done in one to three hours; Varmir did four in under two, from the Undercity, 26 Dec). Each move is to a town
@@ -448,7 +462,6 @@ end
 -- move is kept with the inn (k.resident.inn.moved), so the six hours hold across one.
 local SHUT_WINDOW, SHUT_BUCKET = 10800, 600       -- seconds: three hours, in ten-minute buckets
 local SHUT_HALF = 90                              -- minutes of the three hours
-local MOVE_REST = 21600                           -- seconds between two moves
 
 -- A town we cannot reach (Thrall, 25 Dec; the owner: a resident need not keep living where it
 -- cannot): not bound there yet, and every way to it refused for an hour, four times or more,

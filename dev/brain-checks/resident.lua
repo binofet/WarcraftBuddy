@@ -1568,6 +1568,29 @@ do
     expect(got[1] == 7744, "came later, 49, in Southshore: not a quest there, so Aerie Peak", tostring(got[1]))
     expect(got[2] == 2352, "one of the first residents stays, whatever its level", tostring(got[2]))
     expect(got[3] == 2352, "came later, 35: Southshore has quests: it stays", tostring(got[3]))
+    -- A house moved to when the town was closed (Valbel, 52, Aerie Peak to Southshore): kept for the six hours' rest between two
+    -- moves, then looked at like any other, without a new level or a load.
+    do
+      put("kept", function() return { resident = { converted = { at = 1 } } } end)
+      local function moved(level, came)
+        if not came then put("kept", function() return {} end) end
+        memory = { resident = { set_out = true, inn_checked = 6, inn_level = level, home_done = true, bound = true, arrived = 5,
+                                inn = { entry = 2352, map = 0, x = SOUTH.x, y = SOUTH.y, z = SOUTH.z, name = "Innkeeper Anderson", moved = 100000 } } }
+      end
+      local function when(time, level)
+        live(2, -1081, -398, function(o) o.map, o.level, o.race, o.time = 0, level, 1, time end)
+        return memory.resident.inn and memory.resident.inn.entry
+      end
+      moved(49, true)
+      local soon, late = when(100000 + 21000, 49), when(100000 + 21700, 49)
+      expect(soon == 2352 and late == 7744, "moved house, no quest there: it stays six hours, then the town with quests", tostring(soon) .. " " .. tostring(late))
+      moved(35, true)
+      expect(when(100000 + 21700, 35) == 2352 and memory.resident.inn.moved == 100000, "moved to a town with quests for its level: it stays", "")
+      moved(49, true)
+      expect(when(5000, 49) == 7744, "the machine started anew since, its clock behind: rested", "")
+      moved(49, false)
+      expect(when(100000 + 21700, 49) == 2352, "one of the first residents stays where it moved", "")
+    end
     -- Forty-five: Southshore four by the data, Aerie Peak twelve. It goes only after a whole stretch of questing with none done.
     local function stretches(kind, done_after, held)
       local log = {}
