@@ -10,7 +10,7 @@ local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local said, spots, level, route, water, asks = {}, {}, 22, nil, nil, 0
 wb = setmetatable({ log = function(t) said[#said + 1] = t end, quest = function() return { level = level } end,
-  object_spawns = function() return spots end, water = function() if water then return 30, 0, -30 end end,
+  object_spawns = function() return spots end, water = function() if water then return 4, water, -30 end end,
   path = function() asks = asks + 1 return route end }, { __index = function() return function() end end })
 memory = {}
 local quest = include("quest")
@@ -69,7 +69,11 @@ local function kept(what)
   most, all, worked = play(100, { x = 20, z = 28 }, 20)
   expect(heard("is on another level") == 0, what, said[1])
 end
-water = true kept("under water: hunted from the surface, as before") water = nil
+water = 26 kept("under water, the way ends at the surface: hunted from there, as before")
+water = -5
+most, all, worked = play(2000, { x = 20, z = 28 }, 20)
+expect(worked <= 24 and heard("is on another level, no way there") == 3, "under water in the cave, the way ends high over the surface: left too", worked .. ", " .. heard("on another level"))
+water = nil
 route = { partial = false, points = { { 0, 0, -16 } } } kept("a whole way down: gone, as before")
 route = { partial = true, points = { { 300, 0, 28 } } } kept("cut short far off: gone, as before")
 route = { partial = true, points = { { 20, 0, 28 } } }

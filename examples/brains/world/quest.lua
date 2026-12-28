@@ -1887,10 +1887,10 @@ local function reaches_taker(obs, goal)
   -- A gap in the map that travel.to knows and crosses by itself (the keep's
   -- stairs, quest 343): a table. False: none. Nil: not planned yet.
   local tv = include("travel")
-  if not tv.gap_to then return "no" end
+  if not tv.gap_to then return "no", last[3] end
   local gap = tv.gap_to(obs, { map = goal.map, x = spot.x, y = spot.y, z = spot.z })
   if gap == nil then return nil end
-  return gap and "yes" or "no"
+  return gap and "yes" or "no", last[3]
 end
 
 -- Such a quest rests an hour, then four at a time: from another side there may
@@ -2295,11 +2295,16 @@ local function round(obs, go)
   -- Work under the floor we walk on, or over our heads: the same question, asked once we are near. The sapphires of quest
   -- 6563 lie in the cave under Blackfathom's ruins, and no way leads down there: taken up 678 times by the newcomers and
   -- never once done, they ran to and fro on the roof over them (27 Dec: 239 of 670 bouts of turning about, noon to 17:44).
-  -- Not what lies under water (it is hunted from the surface), nor where a lift leads.
-  if not goal.complete and goal.z and not goal.asked and obs.tick % 8 == 0 and apart(goal, obs) < BELOW_FLAT and
-     not (wb.water and wb.water(goal.x, goal.y, goal.z)) then
-    goal.asked = reaches_taker(obs, goal)
-    if goal.asked == "no" and include("travel").lift_leads(obs, goal) then goal.asked = "yes" end
+  -- What lies under water is hunted from the surface: only a way that ends well above that, too, is none (the fourth
+  -- sapphire, 3.9 yards deep in the cave: Rexxar). Nor where a lift leads.
+  if not goal.complete and goal.z and not goal.asked and obs.tick % 8 == 0 and apart(goal, obs) < BELOW_FLAT then
+    local height
+    goal.asked, height = reaches_taker(obs, goal)
+    if goal.asked == "no" then
+      local _, surface
+      if wb.water then _, surface = wb.water(goal.x, goal.y, goal.z) end
+      if surface and height and height <= surface + 8 or include("travel").lift_leads(obs, goal) then goal.asked = "yes" end
+    end
     if goal.asked == "no" then
       wb.log(string.format("the work of quest %d at %.0f %.0f %.0f is on another level, no way there: not for an hour", goal.quest, goal.x, goal.y, goal.z))
       q.been[goal.key] = obs.tick + 14400
