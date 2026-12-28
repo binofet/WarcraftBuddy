@@ -28,8 +28,29 @@ local PACE = 4.78
 local RIDE = 181
 local MAPS = { 0, 1, 530 }
 
-local function store_on() return type(memory.over_sea) == "table" and memory.over_sea.trial == true end
+-- The switch by word outlives a restart: in the character's own store, read back once when the memory is empty. (The restarts
+-- of 28 Dec, 01:05 on, had switched the trips off in one group after the other, and the count went on without them.)
+local function store_on()
+  if type(memory.over_sea) ~= "table" then memory.over_sea = {} end
+  local s = memory.over_sea
+  if s.trial == nil and not s.read then
+    local k = rawget(wb, "kept") and wb.kept()
+    s.read, s.trial = true, type(k) == "table" and k.sea_trips == true or nil
+    if s.trial then wb.log("quest trips over the sea: on, as before the restart") end
+  end
+  return s.trial == true
+end
+local function keep_switch(on)
+  memory.over_sea.read = true
+  if not (rawget(wb, "kept") and rawget(wb, "keep")) then return end
+  local k = wb.kept()
+  k = type(k) == "table" and k or {}
+  if (k.sea_trips == true) == on then return end
+  k.sea_trips = on or nil
+  wb.keep(k)                                       -- it replaces the whole table: read first, then written
+end
 local function goes(side) return M.sides[side] or store_on() end
+M.goes = goes              -- for dev/brain-checks/sea_switch.lua
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 local function store()
   if type(memory.over_sea) ~= "table" then memory.over_sea = {} end
@@ -314,6 +335,7 @@ function M.input(text)
   local want = string.match(text, "^sea trips (o[nf]+)$")
   if want ~= "on" and want ~= "off" then return false end
   store().trial = want == "on" or nil              -- one on the way comes home all the same
+  keep_switch(want == "on")
   wb.log("quest trips over the sea: " .. want)
   return true
 end
