@@ -7281,6 +7281,9 @@ function shopping(obs)
   -- placed at Gnomeregan's door with an Ironforge stop still on it, walked
   -- back toward Ironforge): on another map, or 300 yards farther from all
   -- its stops than when it was made, it is dropped and asked again.
+  -- Farther in one go: from the last look too. A road that winds away from
+  -- its stop is no placing. (dg4a before Razorfen Kraul, 2026-12-27 22:37:45 to
+  -- 22:44:18: four times dropped and made anew, to and fro between two smiths.)
   if type(memory.shop) == "table" then
     local sh, nearest = memory.shop, nil
     local p, n = sh, 0
@@ -7290,9 +7293,11 @@ function shopping(obs)
       p, n = p.after, n + 1
     end
     if (type(sh.map) == "number" and sh.map ~= obs.map) or
-       (type(sh.made_gap) == "number" and nearest and nearest > sh.made_gap + 300) then
+       (type(sh.made_gap) == "number" and nearest and nearest > math.max(sh.made_gap, type(sh.last_gap) == "number" and sh.last_gap or 0) + 300) then
       say(obs, string.format("the shopping list made elsewhere dropped: its nearest stop %.0f yards off", nearest or -1))
       memory.shop = nil
+    else
+      sh.last_gap = nearest
     end
   end
   tame_plan_step(obs)

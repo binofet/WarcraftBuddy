@@ -30,10 +30,11 @@ local function base(name, path)
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 end
 local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, true) then return s end end end
-local function run(name, instance, at, ticks, keep)
+local function run(name, instance, at, ticks, keep, each)
   if not keep then on_input("instance " .. instance) end
   memory.woke = "used"
   for tick = 1, ticks do
+    if each then each(at, tick) end
     local o = { tick = 40000 + tick, time = (40000 + tick) / 4, guid = "0000000000000156", map = at.map, x = at.x, y = at.y, z = at.z, facing = 0,
                 health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, base_mana = 0, level = 28, class = 1, money = 10000,
                 free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {}, in_combat = false,
@@ -146,4 +147,24 @@ local before = moved
 said = {}
 run("Degdan", "gnomer", { map = 0, x = -5163, y = 915, z = 257 }, 20, true)
 expect(has("PLACE US") == nil and moved > before, "the no given 600 yards off, then placed by the door: walked in", moved .. " " .. before .. " | " .. table.concat(said, " | "))
+-- 14. The road to the stop winds away from it for 600 yards (dg4a before
+-- Razorfen Kraul, 2026-12-27 22:38:52, 22:40:54, 22:43:01): the list is kept.
+local function whole(x, y, z) return { points = { { x, y, z } }, length = 50, partial = false } end
+base("Ragdan", whole)
+on_input("instance sfk")
+memory.shop = { x = -900, y = 1500, z = 60, map = 0, made_gap = 500 }
+run("Ragdan", "sfk", { map = 0, x = -400, y = 1500, z = 60 }, 120, true, function(at) at.x = at.x + 5 end)
+expect(not has("made elsewhere dropped") and type(memory.shop) == "table" and memory.shop.x == -900, "a road that winds away from the stop: the list is kept", table.concat(said, " | "))
+-- 15. Placed 600 yards farther off in one go, on the same map: dropped, as ever.
+base("Ragdan", whole)
+on_input("instance sfk")
+memory.shop = { x = -900, y = 1500, z = 60, map = 0, made_gap = 500 }
+run("Ragdan", "sfk", { map = 0, x = -400, y = 1500, z = 60 }, 80, true, function(at, tick) if tick == 60 then at.x = 200 end end)
+expect(has("made elsewhere dropped"), "placed 600 yards farther off in one go: dropped", table.concat(said, " | "))
+-- 16. A last look of another shape: no error, judged by the list's making.
+base("Ragdan", whole)
+on_input("instance sfk")
+memory.shop = { x = -900, y = 1500, z = 60, map = 0, made_gap = 500, last_gap = "x" }
+run("Ragdan", "sfk", { map = 0, x = 200, y = 1500, z = 60 }, 40, true)
+expect(has("made elsewhere dropped"), "a last look of another shape: judged by the list's making", table.concat(said, " | "))
 if bad > 0 then error(bad .. " wrong") end
