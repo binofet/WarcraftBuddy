@@ -29,7 +29,15 @@ local function start(places, keys)
 end
 -- The way: straight, or through the middle of the doorway where the leaf lies between.
 local function before(p) return (1271.2 - 1267.1) * (p.y + 2567.6) - (-2565.5 + 2567.6) * (p.x - 1267.1) < 0 end
+local SMITH = { x = 1145.3, y = -2508.4, z = 72.5 }   -- on the portal's side of the door's line, the way there through the door
 local function way(from, to)
+  if to.x == SMITH.x then
+    if from.x >= 1210 and before(from) then return { { 1209, -2598, 82 }, { SMITH.x, SMITH.y, SMITH.z } } end   -- the road they went (03:40:33)
+    if from.x < 1210 then return { { SMITH.x, SMITH.y, SMITH.z } } end
+    return { { GATE.x, GATE.y, GATE.z }, { 1262, -2580, 92 }, { 1209, -2598, 82 }, { SMITH.x, SMITH.y, SMITH.z } }
+  end
+  if to.x == PORTAL.x and from.x < 1209 then return { { 1209, -2598, 82 }, { 1262, -2580, 92 }, { GATE.x, GATE.y, GATE.z }, { to.x, to.y, to.z } } end
+  if to.x == PORTAL.x and from.x < 1250 and not before(from) then return { { 1262, -2580, 92 }, { GATE.x, GATE.y, GATE.z }, { to.x, to.y, to.z } } end
   if before(from) ~= before(to) then return { { GATE.x, GATE.y, GATE.z }, { to.x, to.y, to.z } } end
   return { { to.x, to.y, to.z } }
 end
@@ -59,13 +67,15 @@ local function turn(goal, inside, act, away)
       end end
       wb.stop = function() me.path = {} return true end
       wb.use_object = function() clicks = clicks + 1 if door.ready then door.ready, opened = false, tick end end
-      wb.raw_approach = function() local k = before(me) and 2.8 or -2.8 me.path = { { door.x + 0.456 * k, door.y - 0.89 * k, 94 } } return true end   -- three yards from the door's own place
+      wb.raw_approach = function() local k = (me.x < 1250 or before(me)) and 2.8 or -2.8 me.path = { { door.x + 0.456 * k, door.y - 0.89 * k, 94 } }
+        if me.x < 1250 and not before(me) then table.insert(me.path, 1, { 1262, -2580, 92 }) if me.x < 1209 then table.insert(me.path, 1, { 1209, -2598, 82 }) end end   -- by the road
+        return true end   -- three yards from the door's own place
       wb.path = function(x, y, z) return { length = 20, partial = false, points = way(me, { x = x, y = y, z = z }) } end
       local obs = { name = me.name, tick = tick, time = tick / 4, map = 0, x = me.x, y = me.y, z = me.z, moving = #me.path > 0, run_speed = 7,
                     units = units, party = party, objects = { door } }
       door.distance = math.sqrt((door.x - me.x) ^ 2 + (door.y - me.y) ^ 2)
-      local o = { say = function(_, t) log[#log + 1] = me.name .. ": " .. t end, go = function(_, p) me.path = way(me, p) end, halt = function() me.path = {} end }
-      local at = outer.step(obs, goal, inside, o, away)
+      local o = { say = function(_, t) log[#log + 1] = me.name .. ": " .. t end, go = function(_, p) me.path = way(me, p) end, halt = function() me.path = {} end, portal = PORTAL, meet = MEET }
+      local at = outer.step(obs, me.goal or goal, inside, o, me.goal == nil and away or me.goes_out)
       answers[me.name] = at or "on"
       if not at and act then act(me) end
     end
@@ -77,7 +87,7 @@ local function turn(goal, inside, act, away)
       local d = math.sqrt((p[1] - me.x) ^ 2 + (p[2] - me.y) ^ 2)
       local s = d <= left and 1 or left / d
       local nx, ny = me.x + (p[1] - me.x) * s, me.y + (p[2] - me.y) * s
-      if before(me) ~= before({ x = nx, y = ny }) and door.ready then through_shut = through_shut + 1 end
+      if before(me) ~= before({ x = nx, y = ny }) and door.ready and math.abs(me.x - GATE.x) < 5 then through_shut = through_shut + 1 end
       me.x, me.y, left = nx, ny, left - d
       if s == 1 then table.remove(me.path, 1) end
     end
@@ -103,6 +113,24 @@ local n = run(200, PORTAL, 289, enter, function() return behind() == 5 end)
 expect(n and clicks == 1 and through_shut == 0, "all at it: opened once, and all five through before it falls shut", tostring(n) .. " " .. clicks .. " " .. through_shut)
 expect(has("waiting for Hoxbel"), "whom it waits for is said", table.concat(log, "; "))
 expect(run(200, PORTAL, 289, enter, function() return count(function(m) return m.gone end) == 5 end), "and in by the portal")
+
+-- 1b. Out again, to a smith beyond the door's line (Sevdan's five, 03:35:00): the leader
+-- knows the smith, the four only the way they came in by, and that they go out.
+local function shop_round()
+  start({ { 1275, -2552 } }, { Hoxdan = true })
+  through_shut = 0
+  for k, m in ipairs(five) do m.goal, m.goes_out = k == 1 and SMITH or PORTAL, k > 1 or nil end
+end
+local function to_smith(me) if #me.path == 0 then me.path = way(me, SMITH) end end
+shop_round()
+local out = run(400, nil, nil, to_smith, function() return count(function(m) return m.x < 1150 end) == 5 end)
+expect(out and clicks == 1 and through_shut == 0, "to a smith beyond the door's line: opened once, all through, and nobody waits or turns on the road", tostring(out) .. " " .. clicks .. " " .. through_shut .. " " .. table.concat(log, "; "))
+-- And back by the same road.
+for _, m in ipairs(five) do m.goal, m.goes_out, m.path = nil, nil, {} end
+clicks = 0
+out = run(600, PORTAL, 289, enter, function() return count(function(m) return m.gone end) == 5 end)
+expect(out and clicks == 1 and through_shut == 0, "and back: up to it, opened once, all in", tostring(out) .. " " .. clicks .. " " .. through_shut .. " " .. table.concat(log, "; "))
+through_shut = 0
 
 -- 2. One was left before it: nobody goes in, the key opens again from behind.
 start({ { 1272, -2559 }, { 1273, -2558 }, { 1272, -2557 }, { 1274, -2558 }, { 1255, -2595 } }, { Hoxdan = true })

@@ -8363,7 +8363,7 @@ function lead(obs, foes)
   -- Nobody has what it wants: to where the row says the key lies, else elsewhere.
   if #foes == 0 and memory.phase ~= "leave" and not memory.reset then
     local enter = memory.phase == "enter"
-    local at = include("outer_door").step(obs, enter and here.outside.door or shop or here.outside.meet, enter and here.map or nil, { go = go, say = say, halt = function() memory.going = nil wb.stop() end })
+    local at = include("outer_door").step(obs, enter and here.outside.door or shop or here.outside.meet, enter and here.map or nil, { go = go, say = say, halt = function() memory.going = nil wb.stop() end, portal = here.outside.door, meet = here.outside.meet })
     if at == "locked" then
       local key = data.instances[here.outside.key_from] and here.outside.key_from or include("next").other(obs, data.instances, party.instance)
       if key then
@@ -8908,7 +8908,7 @@ function follow(obs, foes, role)
   if obs.map == here.outside.map and #foes == 0 and orders.phase ~= "leave" then
     local enter = orders.phase == "enter" or st.map == here.map
     local at = include("outer_door").step(obs, (enter or st.shop) and here.outside.door or here.outside.meet, enter and here.map or nil,
-                                          { go = go, say = say, halt = function() memory.going = nil wb.stop() end }, not enter and st.shop and true or nil)
+                                          { go = go, say = say, halt = function() memory.going = nil wb.stop() end, portal = here.outside.door, meet = here.outside.meet }, not enter and st.shop and true or nil)
     if at == "busy" or at and together then
       memory.waited = obs.tick
       combat.upkeep(obs)
