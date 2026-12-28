@@ -15,6 +15,7 @@ wb = setmetatable({ log = function(t) said[#said + 1] = t end, reclaim = functio
   spawns = function(e) return { { map = 0, x = 60, y = 0, z = 0 }, { map = 0, x = 700, y = 0, z = 0 } } end },
   { __index = function() return function() end end })
 memory = { life = {}, stats = { deaths = 0, idle = 0 }, quest = {} }
+inc.graveyards = {}            -- a made-up land: the nearest by wb.spawns (the real one: set_down.lua)
 local life = include("life")
 local HEALER = { guid = "h", spirit_healer = true, x = 60, y = 0, z = 0, distance = 3, level = 60 }
 local function obs(t, x, over)

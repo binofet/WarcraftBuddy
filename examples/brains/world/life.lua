@@ -130,6 +130,28 @@ local function healer_safe(obs, p)
 end
 M.healer_safe = healer_safe   -- for dev/brain-checks/revive.lua
 
+-- The healer to ask (healers.lua), chosen once a death, and again when there was no way to it. False: none sets us down
+-- where we would live. Nil: nothing known, the nearest as before. A body in a dungeon cannot be gone to: then the nearest
+-- too, whatever stands there.
+local function healer_pick(obs, s, elsewhere)
+  local c = obs.corpse
+  if not c or not c.same_map then return nil end
+  local n = 0
+  for _ in pairs(type(s.passed) == "table" and s.passed or {}) do n = n + 1 end
+  local key = string.format("%d %.0f %.0f %d", obs.map, c.x, c.y, n)
+  if type(s.pick) ~= "table" or s.pick.key ~= key then
+    local spot, first = include("healers").pick(obs, travel.side(obs), c, s.passed)
+    s.pick = { key = key, spot = spot }
+    if spot and spot.first.foe >= obs.level then
+      wb.log(string.format("the nearest spirit healer sets us down at %.0f %.0f among creatures of level %d: to the one at %.0f %.0f", spot.first.x, spot.first.y, spot.first.foe, spot.x, spot.y))
+    elseif spot == false then
+      wb.log(string.format("the nearest spirit healer sets us down at %.0f %.0f among creatures of level %d, and no other is better%s", first.x, first.y, first.foe, elsewhere and "" or ": up by the body"))
+    end
+  end
+  if s.pick.spot == false and elsewhere then return nil end
+  return s.pick.spot
+end
+
 local HEARTHSTONE, HEARTH_SPELL = 6948, 8690
 local HEARTH_WAIT = 7200                    -- half an hour: Spell.dbc, 8690, category recovery 1,800,000 ms
 local function recover(obs)
@@ -234,7 +256,7 @@ local function recover(obs)
   -- Dunhil turned back 268 short each time, a ghost for over an hour.)
   local lost = not elsewhere and s.seeking and (obs.tick - s.seeking) % 2400 > 1440 and corpse and corpse.same_map
   -- Whichever healer a ghost takes, the server sets it down at the graveyard
-  -- nearest its BODY (SendSpiritResurrect). The walk to one far from where we
+  -- nearest its BODY, of those of the zone the ghost stands in (healers.lua). The walk to one far from where we
   -- keep dying brought nobody away: chosen 6,501 times, put back 2,195 times
   -- and more, 650 to 1,250 yards each (logs to 25 Dec). So the nearest. And
   -- where that graveyard itself is what kills us (Gernus, 31, set down among
@@ -246,9 +268,16 @@ local function recover(obs)
     s.no_healer, s.healer_shut = true, true
     wb.log("the graveyard here is what kills us: up by the body")
   end
+  local pick
+  if long and not lost and not s.no_healer then
+    pick = healer_pick(obs, s, elsewhere)
+    if pick == false then s.no_healer, s.healer_shut = true, true end
+  end
   if (long or not corpse or not corpse.same_map) and not lost then
     for _, unit in ipairs(obs.units) do
-      if unit.spirit_healer and (s.healer_tries or 0) < 8 and not s.no_healer then
+      -- One in sight that is not the one chosen (its spawn point, 30 yards) is passed by.
+      if unit.spirit_healer and (s.healer_tries or 0) < 8 and not s.no_healer and
+         (not pick or math.sqrt((unit.x - pick.x) ^ 2 + (unit.y - pick.y) ^ 2) < 30) then
         if unit.distance > 4 then
           if not obs.moving then wb.approach(unit.guid, 3) end
         elseif obs.tick - (s.healer_at or -99) > 20 then
@@ -263,8 +292,8 @@ local function recover(obs)
     if obs.tick - s.ghost_at < 20 then return end
     local passed, n = elsewhere and type(s.passed) == "table" and s.passed or {}, 1
     for _ in pairs(passed) do n = n + 1 end
-    local spot
-    for _, h in ipairs(wb.spawns and wb.spawns(SPIRIT_HEALER, n) or {}) do
+    local spot = pick or nil
+    for _, h in ipairs(not pick and wb.spawns and wb.spawns(SPIRIT_HEALER, n) or {}) do
       if not passed[string.format("%.0f %.0f", h.x, h.y)] then spot = h break end
     end
     if spot and (s.healer_tries or 0) < 8 and not s.no_healer then
@@ -383,7 +412,8 @@ local function recover(obs)
     s.fallen_asked = true
     -- Only when the nearest healer's place is a better one than the body's:
     -- over 150 yd from it and safe (healer_safe). Else up by the body.
-    local near = wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
+    local near = healer_pick(obs, s)
+    if near then near = near.down elseif near == nil then near = wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1] end
     if near and quest.fallen(obs, { map = obs.map, x = corpse.x, y = corpse.y }) and
        math.sqrt((near.x - corpse.x) ^ 2 + (near.y - corpse.y) ^ 2) > 150 and healer_safe(obs, near) then
       wb.log("the body lies where we fell before: to the spirit healer")
@@ -2568,7 +2598,7 @@ local function live(obs, side)
   end
   -- Killed by creatures: up from here and off their ground before we rest (M.off_camp).
   if s.died then s.camp_rose = M.camp_rise(obs, s) end
-  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil s.fallen_asked, s.died_map, s.unanswered, s.passed = nil, nil, nil, nil end
+  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil s.fallen_asked, s.died_map, s.unanswered, s.passed, s.pick = nil, nil, nil, nil, nil end
   s.crowded, s.ground_said, s.body_said, s.unseen_said, s.healer_shut = nil, nil, nil, nil, nil
   if s.by_players then
     local at = type(s.foe_at) == "table" and s.foe_at or obs

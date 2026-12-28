@@ -16,6 +16,7 @@ local function setup()
   wb = setmetatable({ name = "Dunnus", log = function(t) said[#said + 1] = t end,
     reclaim = function() reclaimed = true end, spawns = function() return {} end },
     { __index = function() return function() end end })
+  inc.graveyards = {}            -- a made-up land: the nearest by wb.spawns (the real one: set_down.lua)
   return include("life"), include("quest")
 end
 local function mob(n, level)
