@@ -3039,13 +3039,14 @@ function M.graze(obs, go, easy)
   end
   if not goal then
     local least
+    local side = include("travel").side(obs)
     for entry, spots in pairs(q.spots) do
       if spots.level and spots.level <= high and spots.level >= low then
         for _, p in ipairs(wb.spawns and wb.spawns(entry, 24) or {}) do
           local key = "g" .. math.floor(p.x / 40) .. ":" .. math.floor(p.y / 40)
           local far = by_the_way(obs, ways, p) + (obs.level - spots.level) * 60      -- Those of our level give the most.
           if (not least or far < least) and not (q.been and q.been[key] and obs.tick < q.been[key]) and
-             not deadly(obs, p) and not crowded(obs, p) then
+             not deadly(obs, p) and not crowded(obs, p) and not (side and include("guarded").at(obs.map, p.x, p.y, side)) then
             far = far + put_last(obs, p.x, p.y, LAST_GROUND)
             if not least or far < least then
               goal, least = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key, since = obs.tick, easy = easy or false, fx = obs.x, fy = obs.y }, far
