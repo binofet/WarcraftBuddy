@@ -9624,6 +9624,13 @@ function decide(obs)
   if #foes > 0 and here and obs.map == here.map then include("bystander").calm(obs, foes) end   -- those who sit quiet beside it
   if here and obs.map == here.map and
      include("held_by").step(obs, foes, role ~= "healer" and shooter(obs), combat.fight, say, role == "healer") then memory.branch = "what holds us in combat" return end
+  if here and party and not party.escort and not party.once and
+     include("kept_in").step(obs, here, foes, raise.can(obs.class) and raise.known(obs.class), leading or role == "tank", say,
+                             function() through(obs, here.exit, here.stops[1], "out of a combat with nobody") end) then
+    memory.waited = obs.tick
+    memory.branch = "out of a combat with nobody"
+    return
+  end
   -- What the fight planted outlives it: off that first, and no walk over it, not
   -- to the body either. (Ourdan's five, the Underbog, 2026-12-26 18:49:00 to
   -- 18:49:16, from the recording: Hungarfen dead, all five ran to his body, six
