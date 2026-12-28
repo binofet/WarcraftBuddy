@@ -14,13 +14,15 @@
  "_seconds": "At least, at most. Between the two it stays while nothing else is better. Four or five need time to be found by the eye.",
 
  "weights": {
-  "sides": 34, "team": 30, "around": 26, "aside": 30,
+  "sides": 34, "team": 30, "party": 12, "crowd": 30, "around": 26, "aside": 30,
   "into": 26, "closer": 22, "breath": 60,
   "same_layout": 30, "same_scene": 55, "same_face": 60, "share": 110, "tired": 1.5, "boss": 15, "keep": 25, "fall": 80
  },
  "_weights": {
   "sides": "two who fight each other, one from each side: split",
   "team": "one boss, several of those who fight it: four, or split",
+  "party": "one party in a dungeon, no boss: all five, or the one who holds and the one who mends",
+  "crowd": "a focus where nobody fights: four of its people",
   "around": "good things in several places at once: four or five",
   "aside": "something begins elsewhere while a main thing runs: the small picture",
   "into": "after several at once, the best of them alone",
@@ -51,6 +53,11 @@
  "_standing": "Milliseconds without a step from which somebody stands: one who walks shows up to 1,000 too, as the server hears of each step late (nine people, 80 s, 27 December).",
 
  "words": {"mining": "mining", "herbs": "picking herbs", "skinning": "skinning", "crafting": "at the workbench", "fishing": "fishing", "tavern": "in the tavern", "birth": "new in the world", "journey": "on a long road"},
+ "stage": {
+  "page": "fx", "great_cut": "", "text": "",
+  "layouts": {"sides split": "duel", "team split": "mypip", "split": "duel", "four": "quad", "five": "wall5", "pip": "mypip"},
+  "_": "How it looks on air. layouts: which of the switcher's layouts a choice takes, by its kind and layout or by its layout alone; one the switcher does not have is not used. page: the page over the picture that gets mode, vs, frames and text (--pages). great_cut: 'NAME-OR-FILE MS', the cut to a focus; empty: a plain one. text: the running line, parts between |."
+ },
  "focus": {
   "every": 480, "soon": 45, "rest": 1.0, "for": [90, 300], "again": 2,
   "layouts": ["three", "five", "four", "split"], "cast": ["holds", "mends", "strikes", "hurt", "strikes"],
@@ -70,9 +77,10 @@
   "every": 1200, "first": 300, "for": 90, "together": [12, 30], "alone": [6, 20], "before": 3, "again": 1,
   "_": "Every so many seconds, the first after so many, so long in all. Together: at least; after the second, one who stands at it is taken though nobody is about to begin. Alone: at least, at most; it ends when the person walks on. Before: seconds before somebody arrives at which it is cut to. Again: seconds between two looks while a segment runs.",
   "_before": "Those who gather stand 1 to 3 s for one pick and 5 to 15 s for a vein or a beast with several (368 stops, 27 December 17:11 to 17:43).",
-  "_subjects": "In turn, those with enough people. show: what a policy announces (wb.show), or fishing. where: fields of `wb discover`, a list of values or {from, to}. layouts: the largest that can be filled. Any number above can stand in a subject too.",
+  "_subjects": "In turn, those with enough people. show: what a policy announces (wb.show), or fishing. where: fields of `wb discover`, a list of values or {from, to}. layouts: the largest that can be filled. Any number above can stand in a subject too. roll: a roll call of the best there is, seconds each; many: how many.",
   "subjects": [
    {"title": "At work in Emberfallen", "show": ["mining", "herbs", "skinning", "crafting", "fishing"], "layouts": ["four", "split"]},
+   {"title": "Roll call", "roll": 2, "many": 12},
    {"title": "Newborn in Emberfallen", "where": {"level": {"from": 1, "to": 3}}, "layouts": ["four", "split", "one"]},
    {"title": "On the road", "show": ["journey"], "layouts": ["four", "split", "one"]},
    {"title": "In the taverns", "show": ["tavern"], "layouts": ["four", "split"]}

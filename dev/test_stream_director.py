@@ -67,7 +67,9 @@ g = [one(n, i, map=36, target=MOB(7, 1), boss=7, group="g", scene="group-g", sce
 d, cuts = run(g)
 assert cuts[0].layout == "four" and cuts[0].names[:3] == ("Tom", "Ida", "Low") and "Max" in cuts[0].names, cuts
 assert cuts[0].roles["Ida"].startswith("mends")
+sd.SETTINGS["weights"]["party"], was = -1000, sd.SETTINGS["weights"]["party"]    # without a boss a party's pictures come by their own weight only
 assert run([dict(r, boss=0) for r in g])[1][0].layout == "one"
+sd.SETTINGS["weights"]["party"] = was
 
 # Somebody on air falls: seen for a moment, then the picture changes, though its least time is not over.
 rows = g + [one("Zoe", 9, x=9000, target=MOB(3, 3))]
@@ -210,3 +212,53 @@ with tempfile.NamedTemporaryFile("w", suffix=".log") as g:
     f.read(208)
     assert f.why == "Old Drake has fallen" and f.finale(210)
 print("focus passes")
+
+# The stage: the switcher's own layouts, words and frames for the page, a roll call in one order; against made-up sockets.
+import socket, threading
+heard = {"line": [], "page": []}
+def serve(path, which, answer):
+    s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen()
+    def talk():
+        c, _ = s.accept()
+        for l in c.makefile():
+            heard[which].append(l.strip())
+            c.sendall((json.dumps(answer(l.split())) + "\n").encode())
+    threading.Thread(target=talk, daemon=True).start()
+air = {}
+def switch(w):
+    if w[0] == "layout":
+        air["places"] = [{"name": n, "next": None} for n in w[2:]]
+    return dict(layouts={"duel": [[0, 0, .5, 1], [.5, 0, .5, 1]], "one": [[0, 0, 1, 1]], "mypip": [[0, 0, 1, 1], [.6, .5, .3, .3]]}, auto=w != ["held"], by="agent", scene=None, places=air.get("places", []))
+with tempfile.TemporaryDirectory() as t:
+    serve(t + "/line", "line", switch); serve(t + "/page", "page", lambda w: {})
+    sw = sd.Switcher(t + "/line"); stage = sd.Stage(sw, t + "/page")
+    assert not sw.held()                                        # automatic is on: the picture is ours, whoever had it last
+    orc, man = one("Orc", 90, race="Orc", target=91), one("Man", 91, race="Human", target=90, x=9)
+    d, cuts = run([man, orc])
+    v = next(v for v in [d.on, *d.views()] if v.kind == "sides")
+    assert v.names == ("Orc", "Man")                            # the Horde on the left
+    stage.show(v, d, False)
+    assert "layout duel Orc Man" in heard["line"] and heard["line"][0] == "as director", heard
+    page = json.loads(heard["page"][-1])["json"]
+    assert page["vs"] and page["frames"] == [] and page["mode"].startswith("HORDE AGAINST ALLIANCE"), page
+    stage.show(v._replace(layout="pip", kind="aside"), d, False)
+    page = json.loads(heard["page"][-1])["json"]
+    assert "layout mypip Orc Man" in heard["line"] and page["frames"] == [[.6, .5, .3, .3]] and not page["vs"], page
+    many = [one("P%d" % i, 200 + i, x=9000 * i, target=MOB(3, i)) for i in range(9)]
+    sd.SETTINGS["segments"].update(every=60, first=30, subjects=[dict(title="Roll call", roll=2, many=6)])
+    d = sd.Director(sd.Places("/nowhere"))
+    rolled = []
+    for i in range(60):
+        d.learn(many, 9000 + 4 * i)
+        does = d.step() if i >= 4 else None
+        if does and does[0] == "cut":
+            if does[1].kind == "roll":
+                stage.show(does[1], d, False)
+                rolled.append(4 * i)
+            d.cut(does[1])
+    said = [l for l in heard["line"] if l.startswith("roll 2 ")]
+    assert said and len(set(said[0].split()[2:])) == 6 and len(rolled) >= 2, (rolled, said)
+    d.lost = {"P1", "P2"}
+    d.learn(many, 9000 + 4 * 60)
+    assert not [v for v in d.views() if set(v.names) & d.lost - set(d.on.names)]    # whom the switcher could not load: the next one is taken
+print("stage passes")

@@ -284,6 +284,7 @@ class Director:
         self.air = collections.Counter()                   # share -> seconds, fading
         self.began, self.breath, self.big = {}, None, None
         self.segment, self.segment_at, self.subject = None, None, -1    # the one running, when the last ended, which subject it had
+        self.lost = ()                                     # whom the switcher could not load: the next one is taken
         self.focuses, self.visit, self.back = {}, None, ""         # by title; the one the picture is at; why it went there
 
     # what is there
@@ -361,6 +362,8 @@ class Director:
 
     def alive(self, n):
         r = self.rows.get(n)
+        if n in self.lost and not (self.on and n in self.on.names):
+            return False
         if r and self.visit and n in self.visit.members:   # there, whoever stands and waits belongs to it too
             return r.get("dead") != "yes" and r.get("ghost") != "yes" and r["health"] > 1
         return bool(r) and self.worth(n) > 5
@@ -403,6 +406,32 @@ class Director:
         does = words[self.at(r)] if self.at(r) in words else "at " + r["event"] if r.get("event") else r["show"] if r.get("show") and r["show"] != "feature" else \
             "fishing" if r.get("fishing") == "yes" else "in a fight" if f else "on the way"
         return "%s, level %s %s, %s in %s" % (a, r.get("level", "?"), str(r.get("class", "")).lower(), does, where)
+
+    def title(self, v):
+        """The same in capitals for the head of the picture: what and where, no names (every picture has its own plate)."""
+        a, r = v.names[0], self.rows[v.names[0]]
+        where, f = re.sub("(?<=[a-z])(?=[A-Z])", " ", self.places.name(r)), self.fights.get(a)
+        if self.visit and set(v.names) & self.visit.members:
+            text = self.visit.title + (": " + self.visit.why if self.visit.hot > self.now else "")
+        elif v.kind == "segment" and len(v.names) > 1 or v.kind == "roll":
+            text = v.why
+        elif v.kind == "sides":
+            text = ("Horde against Alliance: " if self.against(v) else "One against the other: ") + where
+        elif v.kind == "around":
+            text = "All at once"
+        elif v.kind in ("aside", "swap"):
+            text = where + ", and meanwhile " + re.sub("(?<=[a-z])(?=[A-Z])", " ", self.places.name(self.rows[v.names[1]]))
+        elif v.kind == "team":
+            text = "%s: %s" % (where, "tank and healer" if len(v.names) == 2 and "mends" in v.roles.get(v.names[1], "") else "one fight, %s cameras" % {2: "two", 4: "four", 5: "five"}.get(len(v.names), "several"))
+        else:
+            words = SETTINGS.get("words", {})
+            does = words.get(self.at(r)) or ("at " + r["event"] if r.get("event") else "")
+            text = (does + ": " if does else "") + where
+        return text.upper()
+
+    def against(self, v):
+        """Horde in one half, Alliance in the other (an arena may set two of one side against each other)."""
+        return v.kind == "sides" and {r.get("race") in HORDE for r in map(self.rows.get, v.names) if r} == {True, False}
 
     def left(self, n):
         return self.rows[n]["health"] / max(cr.number(self.rows[n], "max_health"), 1)
@@ -508,6 +537,7 @@ class Director:
             pairs = [(a, b) for _, a, b in f.pairs() if self.alive(a) and self.alive(b)]
             if pairs:
                 a, b = max(pairs, key=lambda p: (n in p, min(map(self.left, p))))
+                a, b = sorted((a, b), key=lambda n: side(self.rows[n]) != "horde")    # the Horde on the left, always
                 out.append(self.view("split", [a, b], "sides", "the two sides of one fight, against each other", bonus=w["sides"] + closer))
             both = [s for s in f.sides.values() if sum(map(self.alive, s)) >= 2]
             if len(both) == 2:
@@ -525,11 +555,20 @@ class Director:
                     if len(names) == many and len(set(names) - now) <= SETTINGS["clients"] - len(now):
                         out.append(self.view(layout, names, "team", at.title + ": who holds, who mends, who strikes", roles, w["team"] + closer))
                         break
+            elif len(f.sides) == 1 and not f.boss and self.by[n][2] == "Dungeons":    # one party on its way through a dungeon
+                for layout in ("five", "split"):
+                    names, roles = self.cast(f, room[layout], ("holds", "mends", "strikes"))
+                    if len(names) == room[layout] and len(set(names) - now) <= SETTINGS["clients"] - len(now):
+                        out.append(self.view(layout, names, "team", "one party, several of its people", roles, w["party"] + closer))
             elif len(f.sides) == 1 and f.boss:             # companions side by side give the same picture twice: only at a boss does each show another part
                 for layout in ("four", "split"):
                     names, roles = self.cast(f, room[layout])
                     if len(names) == room[layout] and (layout == "four" or len(f.rows) < room["four"]):
                         out.append(self.view(layout, names, "team", "one fight, several of its people", roles, w["team"] + closer))
+        if at and not at.hot > self.now and not any(n in self.fights for n in at.members):    # a gathering: several of its people, those not yet seen first
+            names = sorted(ranked, key=lambda n: (self.rank.shown.get(n, 0), -self.worth(n)))[:room["four"]]
+            if len(names) == room["four"]:
+                out.append(self.view("four", names, "crowd", at.title + ": several of its people", bonus=w["crowd"]))
         apart, seen, shares = [], set(), collections.Counter()
         for n in sorted(ranked, key=lambda n: w["same_face"] * self.tired(n) - self.worth(n)):    # good things in several places at once
             s = scene_of(self.rows[n])
@@ -623,6 +662,16 @@ class Director:
         for i in range(1, len(subjects) + 1):
             k = (self.subject + i) % len(subjects)
             subject = subjects[k]
+            if subject.get("roll"):                        # a roll call: many, each for a moment
+                names, places = [], set()
+                for n in sorted((n for names in self.lists.values() for n in names if self.alive(n) and self.busy(n)), key=lambda n: self.rank.shown.get(n, 0) - self.worth(n)):
+                    if scene_of(self.rows[n]) not in places and len(names) < subject.get("many", 10):
+                        names.append(n)
+                        places.add(scene_of(self.rows[n]))
+                if len(names) >= subject.get("least", 5):
+                    v = self.view("one", names[:1], "roll", subject["title"])
+                    return dict(subject=subject, index=k, view=v._replace(names=tuple(names[:SETTINGS["clients"] - 1])), roll=names, first=v, ready=self.now + SETTINGS["lead"], stage="loading", done=set())
+                continue
             names = self.people(subject)
             for layout in sorted(subject.get("layouts", ["four"]), key=lambda l: -SETTINGS["places"].get(l, 99)):
                 many = SETTINGS["places"].get(layout, 99)
@@ -644,6 +693,17 @@ class Director:
         """What to do within the segment that runs."""
         g, s = {**SETTINGS["segments"], **self.segment["subject"]}, self.segment
         ran = self.now - self.since
+        if s.get("roll"):
+            if s["stage"] == "loading":
+                if self.now < s["ready"] or ran < SETTINGS["see"]:
+                    return None
+                s["stage"] = "rolling"
+                return "cut", s["first"], "time for a segment"
+            for n in s["roll"]:
+                self.rank.shown[n] = self.now
+            if ran >= s["subject"]["roll"] * len(s["roll"]):
+                self.segment, self.segment_at, self.subject = None, self.now, s["index"]
+            return None
         if s["stage"] == "loading":
             if self.now < s["ready"] or ran < SETTINGS["see"]:
                 return None
@@ -817,7 +877,62 @@ class Switcher:
         s = self.say("status")
         if isinstance(s.get("layouts"), dict):
             SETTINGS["places"].update({k: len(v) for k, v in s["layouts"].items() if isinstance(v, list)})
-        return s.get("by") not in (None, "", "director")
+        return not s["auto"] if isinstance(s.get("auto"), bool) else s.get("by") not in (None, "", "director")
+
+
+class Stage:
+    """How a choice looks on air: which of the switcher's layouts it takes, the cut, and the words and frames of the
+    page that lies over the picture. All by the settings (stage); without a page only layout and names are said."""
+    def __init__(self, switcher, pages):
+        self.switcher, self.pages, self.at, self.cut_now = switcher, pages, None, None
+
+    def data(self, **what):
+        name = SETTINGS.get("stage", {}).get("page")
+        if not self.pages or not name:
+            return
+        for _ in range(2):
+            try:
+                if not self.at:
+                    c = socket.socket(socket.AF_UNIX)
+                    c.settimeout(2)
+                    c.connect(self.pages)
+                    self.at = c.makefile("rw", encoding="utf8")
+                self.at.write(json.dumps(dict(do="data", name=name, json=what)) + "\n")
+                self.at.flush()
+                got = json.loads(self.at.readline())
+                if got.get("error"):
+                    print(time.strftime("%H:%M:%S"), "the page:", got["error"], flush=True)
+                return
+            except (OSError, ValueError, AttributeError) as e:
+                self.at, why = None, e
+        print(time.strftime("%H:%M:%S"), "the page:", why, flush=True)
+
+    def layout(self, v):
+        has, g = self.switcher.state.get("layouts") or {}, SETTINGS.get("stage", {}).get("layouts", {})
+        return next((l for l in (g.get(v.kind + " " + v.layout), g.get(v.layout)) if l in has), v.layout)
+
+    def show(self, v, d, big):
+        g, sw = SETTINGS.get("stage", {}), self.switcher
+        cut = g.get("great_cut") if big and g.get("great_cut") else "cut 0"
+        if cut != self.cut_now:
+            sw.say("transition " + cut)
+            self.cut_now = cut
+        if v.kind == "roll":
+            sw.say("roll %g %s" % (d.segment["subject"]["roll"], " ".join(d.segment["roll"])))
+            names = None
+        else:
+            layout, names = self.layout(v), list(v.names)
+            sw.say("layout %s %s" % (layout, " ".join(names)))
+        sw.say("why " + (d.sentence(v) if names else v.why))
+        until = time.time() + 2.5                          # the words change with the picture: the switcher cuts at the latest after 2 s (latest_ms)
+        while names and time.time() < until:
+            s = sw.say("status")
+            if not s.get("scene") and [p.get("name") for p in s.get("places") or ()] == names and not any(p.get("next") for p in s["places"]):
+                break
+            time.sleep(0.05)
+        boxes = (sw.state.get("layouts") or {}).get(layout, []) if names else []
+        self.data(mode=d.title(v), vs=d.against(v) and len(v.names) == 2, frames=[b for b in boxes if b[2] < 1 and b[3] < 1], big="", header=True,
+                  **({"text": g["text"]} if g.get("text") else {}))
 
 
 def looks_of(path):
@@ -865,6 +980,7 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument("--log", required=True); a.add_argument("--settings", default=os.path.join(HERE, "stream-director.json"))
     a.add_argument("--socket", default=""); a.add_argument("--minutes", type=float, default=0, help="0: until it is stopped")
+    a.add_argument("--pages", default="", help="the socket of the pages over the picture (overlays.py)")
     a.add_argument("--wb", default="build/wb"); a.add_argument("--maps", default=""); a.add_argument("--tuning", default="")
     a.add_argument("--events", default=""); a.add_argument("--viewers", default="", help="a file whose last word is the number of viewers")
     a.add_argument("--keep", default="", help="keep every look at the world in this .gz file"); a.add_argument("--replay", default="", help="go through such a file instead, at once")
@@ -872,6 +988,7 @@ def main():
     cr.MAPS.update(cr.read_maps(a.maps))
     read, tuned = read_settings(a.settings), cr.tune(a.tuning, None)
     d, switcher = Director(Places(os.path.dirname(a.maps))), Switcher(a.socket) if a.socket else None
+    stage = Stage(switcher, a.pages) if switcher else None
     start, looks = time.time(), 0
     kept = gzip.open(a.keep, "at", 4) if a.keep else None
     past = looks_of(a.replay) if a.replay else None
@@ -916,29 +1033,24 @@ def main():
                     kept.write(json.dumps(dict(at=began, rows=[{k: v for k, v in r.items() if k not in DULL} for r in rows])) + "\n")
                 try:
                     d.learn(rows, began)
-                    if looks > 4 and not (switcher and switcher.held()):    # four looks: before that nobody has a past
-                        had = d.segment or d.visit
+                    held = switcher and switcher.held()
+                    d.lost = set((switcher.state.get("lost") or {}) if switcher else ())
+                    if looks > 4 and not held:    # four looks: before that nobody has a past
                         does = d.step()
-                        if had and not d.segment and not d.visit:
-                            say("caption")
                         if does and does[0] == "prepare":
                             say("prepare " + " ".join(does[1].names))
                         elif does:
                             old, v = d.on, does[1]
                             others = [dict(layout=o.layout, names=o.names, value=o.value, kind=o.kind) for o in d.views()[:4] if o.names != v.names]
                             log.write(json.dumps(dict(
-                                at=round(began, 1), clock=time.strftime("%H:%M:%S", time.localtime(began)), layout=v.layout, names=v.names, kind=v.kind, why=v.why, sentence=d.sentence(v), focus=d.visit.title if there(v) else None, value=v.value,
+                                at=round(began, 1), clock=time.strftime("%H:%M:%S", time.localtime(began)), layout=v.layout, names=v.names, kind=v.kind, why=v.why, sentence=d.sentence(v), title=d.title(v), focus=d.visit.title if there(v) else None, value=v.value,
                                 loaded=bool(d.next and set(v.names) <= set(d.next.names) | set(old.names if old else ())),
                                 share=v.share, before=does[2], lasted=round(began - d.since, 1) if old else None, viewers=viewers(a.viewers),
                                 where=[d.places.name(d.rows[n]) for n in v.names], says=[d.says(n) for n in v.names], roles=v.roles,
                                 worth=[round(d.worth(n)) for n in v.names], others=others)) + "\n")
                             d.cut(v)
-                            say("layout %s %s" % (v.layout, " ".join(v.names)))
-                            say("why " + d.sentence(v))
-                            if there(v):
-                                say("caption " + d.visit.title)
-                            elif v.kind == "segment":
-                                say("caption " + (d.segment["subject"]["title"] if len(v.names) > 1 else d.sentence(v)))
+                            if stage:
+                                stage.show(v, d, does[2] == d.back and there(v))
                 except Exception as e:
                     print(time.strftime("%H:%M:%S"), "a look went wrong:", type(e).__name__, e, "line", e.__traceback__.tb_next and e.__traceback__.tb_next.tb_lineno, flush=True)
             if not past:
