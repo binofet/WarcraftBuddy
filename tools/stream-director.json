@@ -79,7 +79,8 @@
    {"match": "RAID \\S+ pulling (.+?) from his door", "means": "\\1 is waited for", "for": 40, "urgent": false},
    {"match": "FIGHT BEGINS on (.+) at \\d+ yards", "means": "\\1 is pulled", "for": 40, "pull": true},
    {"match": "RAID \\S+ run \\d+ end .+: wipe", "means": "the whole raid has fallen", "for": 30, "urgent": false, "over": true},
-   {"match": "RAID \\S+ boss down (.+)", "means": "\\1 has fallen", "for": 30, "fell": true, "over": true}
+   {"match": "DG \\S+ wipe: all five down", "means": "the whole party has fallen", "for": 30, "urgent": false, "over": true},
+   {"match": "(?:RAID|DG) \\S+ boss down (.+?)(?: \\(seen by .*)?$", "means": "\\1 has fallen", "for": 30, "fell": true, "over": true}
   ],
   "_signs": "Lines of the log an entry names (log: a path), and what they tell. urgent: false: worth saying, no reason to come back early; pull: the boss is fought from here on; over: no longer; fell: he is dead. (27 December: the line of the door came 527 s before the fight it speaks of.)"
  },

@@ -221,6 +221,13 @@ with tempfile.NamedTemporaryFile("w", suffix=".log") as g:
     f.hot = 0
     f.read(300)
     assert f.news(301) == "the whole raid has fallen" and f.news(331) == ""
+    for line, says in (("DG 5.0 wipe: all five down", "the whole party has fallen"), ("DG 6.0 boss down Pyroguard Emberseer", "Pyroguard Emberseer has fallen"),
+                       ("DG 7.0 boss down Cannon Master Willey (seen by ann)", "Cannon Master Willey has fallen")):    # a party of five says it in its own words
+        g.write("x: " + line + "\n"); g.flush()
+        f.hot = f.fell = 0
+        f.read(300)
+        assert f.why == says, f.why
+    f.fell, f.hot, f.why = 0, 330, "the whole raid has fallen"
 f.heat(12, "9 of them have fallen", 211)
 assert f.why == "the whole raid has fallen"                      # it ended later
 f.fell, f.hot = 400, 0
