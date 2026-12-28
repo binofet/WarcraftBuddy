@@ -14,9 +14,9 @@
  "_seconds": "At least, at most. Between the two it stays while nothing else is better. Four or five need time to be found by the eye.",
 
  "weights": {
-  "sides": 34, "team": 30, "party": 12, "crowd": 30, "around": 26, "aside": 30,
+  "sides": 34, "team": 30, "party": 40, "crowd": 30, "around": 26, "aside": 30,
   "into": 26, "closer": 22, "breath": 60,
-  "same_layout": 30, "same_scene": 55, "same_face": 60, "share": 110, "tired": 1.5, "boss": 15, "keep": 25, "fall": 80
+  "same_layout": 30, "same_scene": 55, "stay": 60, "same_face": 60, "share": 110, "tired": 1.5, "boss": 15, "keep": 25, "fall": 80
  },
  "_weights": {
   "sides": "two who fight each other, one from each side: split",
@@ -30,6 +30,7 @@
   "breath": "after a big moment, one quiet picture",
   "same_layout": "against the layout just used, fading over fade seconds",
   "same_scene": "against a place just seen, fading over fade seconds",
+  "stay": "a minute, against staying in one place, unless a boss is fought there",
   "same_face": "against somebody who was on not long ago, fading over the ranking's own rest for that share",
   "share": "for a share of the ranking (Raids, Dungeons, ...) that has had less air than its weight there",
   "tired": "a second, for what is on once its least time is over",

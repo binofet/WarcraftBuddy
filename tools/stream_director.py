@@ -284,6 +284,7 @@ class Director:
         self.air = collections.Counter()                   # share -> seconds, fading
         self.began, self.breath, self.big = {}, None, None
         self.segment, self.segment_at, self.subject = None, None, -1    # the one running, when the last ended, which subject it had
+        self.here = None                                   # the place the picture is at, and since when
         self.lost = ()                                     # whom the switcher could not load: the next one is taken
         self.focuses, self.visit, self.back = {}, None, ""         # by title; the one the picture is at; why it went there
 
@@ -493,6 +494,8 @@ class Director:
         value += w["share"] * owed
         value -= w["same_layout"] * self.fade(self.layouts.get(layout))
         value -= w["same_scene"] * sum(self.fade(self.scenes.get(s)) for s in fresh) / len(scenes)
+        if not self.visit and self.here and self.here[0] in scenes and not any(on_boss(self.rows[n]) for n in names):    # long enough in one place: elsewhere is worth more by the minute
+            value -= w["stay"] * (self.now - self.here[1]) / 60
         for n in set(names) - set(self.on.names if self.on else ()):    # who was on not long ago rests, as in the ranking
             value -= w["same_face"] * self.tired(n) / len(names)
         if any(on_boss(self.rows[n]) for n in names):
@@ -769,16 +772,22 @@ class Director:
     # when
     def spoiled(self):
         """Somebody on air has fallen, gone or stopped: the reason, or nothing."""
-        for n in self.on.names:
-            r = self.rows.get(n)
-            if not r:
-                return n + " is gone"
-            if r.get("dead") == "yes" or r["health"] <= 1:
-                return n + " has fallen"
-            if self.worth(n) <= 5 and not (self.visit and n in self.visit.members):
-                return n + " has nothing more to show"
-            if self.quiet(r):
-                return n + "'s match is over"
+        gone = [why for why in map(self.over, self.on.names) if why]
+        first = self.over(self.on.names[0])
+        if len(self.on.names) > 2 and (len(gone) * 2 < len(self.on.names) and not (first and self.on.kind == "team")):
+            return ""                                      # one of four falls: the other three go on
+        return first or (gone[0] if gone else "")
+
+    def over(self, n):
+        r = self.rows.get(n)
+        if not r:
+            return n + " is gone"
+        if r.get("dead") == "yes" or r["health"] <= 1:
+            return n + " has fallen"
+        if self.worth(n) <= 5 and not (self.visit and n in self.visit.members):
+            return n + " has nothing more to show"
+        if self.quiet(r):
+            return n + "'s match is over"
         return ""
 
     def step(self):
@@ -839,6 +848,8 @@ class Director:
             self.layouts[self.on.layout] = self.now
         if v.kind in ("breath", "rare"):
             self.breath = None
+        if not self.here or self.here[0] not in v.scenes:
+            self.here = v.scenes[0], self.now
         self.on, self.since, self.next = v, self.now, None
         for n in v.names:
             self.rank.shown[n] = self.now

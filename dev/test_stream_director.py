@@ -262,3 +262,17 @@ with tempfile.TemporaryDirectory() as t:
     d.learn(many, 9000 + 4 * 60)
     assert not [v for v in d.views() if set(v.names) & d.lost - set(d.on.names)]    # whom the switcher could not load: the next one is taken
 print("stage passes")
+
+# One of four falls: the other three go on. When half of them have, the picture ends.
+d = sd.Director(sd.Places("/nowhere"))
+four = [one("Q%d" % i, 300 + i, x=9000 * i, target=MOB(3, i)) for i in range(4)]
+for i in range(4):
+    d.learn(four, 500 + 4 * i)
+d.cut(d.view("four", [r["character"] for r in four], "around", ""))
+four[2].update(dead="yes")
+d.learn(four, 520)
+assert not d.spoiled()
+four[1].update(dead="yes")
+d.learn(four, 524)
+assert "has fallen" in d.spoiled()
+print("falls pass")
