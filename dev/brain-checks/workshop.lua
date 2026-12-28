@@ -214,6 +214,26 @@ trades.step(look(5440, { free_slots = 2 }), 900)
 expect(memory.trades.keep[HERB], "plants that came by post stay with the bags nearly full", "")
 trades.markets = nil
 
+-- An enchanter: a rod for every enchantment, also where the client does not say so; disenchanted what its skill allows.
+local DUST, WRISTS, GREEN = 10940, 900, 901
+local errands = include("errands")
+local junk, book_of = errands.junk, wb.spellbook
+errands.junk = function() return true end
+wb.spellbook = function() return { { id = 13262, name = "Disenchant" } } end EFFECTS[13262] = { 99 }
+ITEMS[WRISTS] = { class = 4 } ITEMS[DUST] = { class = 7 } ITEMS[GREEN] = { class = 4, item_level = 23 }
+recipes = { { spell = 7418, name = "Enchant Bracer - Minor Health", skill = 333, colour = "orange", reagents = { { item = DUST, count = 1 } } } }
+memory, casts, looted, skills = {}, {}, {}, { { id = 333, value = 1, max = 75 } }
+local wrists = item(WRISTS, 1, { worn = true, inventory_type = 9 })
+held = { wrists, item(DUST, 3) }
+expect(not workshop.step(look(6000)) and #casts == 0, "no rod: not tried", casts[1] and casts[1][1])
+held = { wrists, item(DUST, 3), item(6218, 1) }
+expect(workshop.step(look(6200)) and casts[1] and casts[1][1] == 7418, "with a rod: enchanted", casts[1] and casts[1][1])
+memory, casts, held = {}, {}, { item(GREEN, 1, { quality = 2 }) }
+expect(not workshop.step(look(6400)) and #casts == 0, "a piece of level 23 asks for 25: left at skill 1", casts[1] and casts[1][1])
+skills = { { id = 333, value = 25, max = 75 } }
+expect(workshop.step(look(6600)) and casts[1] and casts[1][1] == 13262 and looted[1] == "g901", "with 25: broken up, and its dust waited for", casts[1] and casts[1][1])
+errands.junk, wb.spellbook = junk, book_of
+
 -- One who saves: 5 gold in hand, 60 to save for riding, a lesson of 399 silver owed (Wyndan, 27 Dec). It chooses, learns and
 -- has its tool, a dear one too; further lessons and goods wait. A second copy of trades.lua: the first remembers its craft.
 for _, price in ipairs({ 18, 800 }) do
