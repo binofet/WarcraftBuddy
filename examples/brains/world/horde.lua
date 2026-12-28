@@ -161,6 +161,7 @@ function on_input(text)
     wb.log(life.hobby(text:match("%a+$")))
   elseif text == "town" then                -- To the nearest town of our level, as just off a ride.
     if memory.life and memory.shown then memory.life.landed, memory.life.landed_said = memory.shown.tick, nil end
+  elseif company.input(text, memory.shown) then    -- "stay_out 45": no new company for 45 min (company.lua)
   elseif include("over_sea").input(text) then      -- "sea trips on", "sea trips off"
   elseif life.input(text) then                     -- "seen towns last on", "seen towns last off"
   elseif text == "why" then

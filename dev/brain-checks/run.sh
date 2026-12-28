@@ -285,5 +285,6 @@ check "trades: the skinning knife seen past the 64 things obs.items holds" "$her
 check "class.burn: every damage cooldown the book has, trinkets, an elixir, mana; nothing outside a burn" "$here/burn.lua"
 check "one of our own group turned against us is held, never harmed" "$here/turned.lua"
 check "a party's priest with creatures on it fades first" "$here/fade.lua"
+check "the stay_out word keeps a character out of new companies, over a restart" "$here/stay_out.lua"
 report
 exit $bad
