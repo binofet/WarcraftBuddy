@@ -184,6 +184,13 @@ run(200, PORTAL, 289, nil, function() five[4].drinks = tick + 40 return clicks >
 expect(clicks == 0, "one at the door drinks: it stays shut", clicks)
 n = run(200, PORTAL, 289, enter, function() return behind() == 5 end)
 expect(n and clicks == 1 and through_shut == 0, "the drink is over: opened once, all five through", tostring(n) .. " " .. clicks .. " " .. through_shut)
+-- One that drinks again and again: fifteen minutes, then without that one.
+start({ FRONT }, { Hoxdan = true })
+local began = tick
+n = run(3000, PORTAL, 289, enter, function() five[4].drinks = tick + 2 return clicks > 0 end)
+expect(n == nil and clicks == 0, "one drinks without end: waited for", n)
+n = run(1000, PORTAL, 289, enter, function() five[4].drinks = tick + 2 return behind() == 4 end)
+expect(n and tick - began >= 3600 and tick - began < 3700 and has("on without them"), "fifteen minutes, then on without that one", tostring(n) .. " " .. tick - began)
 do   -- 9d. Stood 3.8 yards from the door's own place, 4.04 from its leaf: at the door. (Ragtok, 20:20:47.)
   local leaf
   for _, l in ipairs(include("door_leaves")[0]) do if l[1] == 101850 then leaf = l end end
