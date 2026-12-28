@@ -31,6 +31,7 @@
 #include "nav/nav.h"
 #include "spectator/activity.h"
 #include "spectator/spectator.h"
+#include "game/step_check.h"
 #include "game/world.h"
 #include "net/auth.h"
 #include "net/warden.h"
@@ -154,6 +155,9 @@ class Character : public ActionSink {
 
  private:
   void send_ping();
+  // Whether the server takes our steps (step_check.h), and the way out when it does not.
+  bool on_own_place(ByteView body);
+  void log_in_afresh();
 
   // Chat.
   bool send_chat(uint32_t type, uint32_t language, std::string_view target, std::string_view text);
@@ -406,6 +410,11 @@ class Character : public ActionSink {
   float orientation_ = 0;
 
   uint32_t ping_seq_ = 0;
+  StepCheck heard_;
+  bool afresh_ = false;         // Logging out only to log in again.
+  bool afresh_done_ = false;    // Tried since the server last took a step of ours.
+  std::string afresh_refused_;  // Why the server would not let us out, once in the log.
+  bool with_transport_ = false; // The change of map under way is our transport's.
   uint64_t ping_sent_ms_ = 0;
   uint64_t last_pong_ms_ = 0;
   uint32_t latency_ms_ = 0;

@@ -61,7 +61,9 @@ float flat_distance(const Vec3& a, const Vec3& b) {
 
 }  // namespace
 
-void Mover::place(uint64_t guid, const Vec3& position, float orientation, bool new_map) {
+void Mover::place(uint64_t guid, const Vec3& position, float orientation, bool new_map, bool aboard) {
+  // Put somewhere without the ship: the ride is over, or a second later we say again that we are at sea.
+  if (ride_guid_ && !aboard) leave_transport();
   if (!deck_.empty()) {
     // Carried to another map in the middle of a walk on deck: nothing is said, for our place on the old map is no more.
     deck_.clear();
@@ -72,10 +74,10 @@ void Mover::place(uint64_t guid, const Vec3& position, float orientation, bool n
   loop_.cancel(land_timer_);
   land_timer_ = 0;
   guid_ = guid;
-  position_ = position;
+  position_ = told_ = position;
   orientation_ = orientation;
   flags_ = new_map ? 0 : flags_ & moveflag::kRoot;
-  if (ride_guid_) flags_ |= moveflag::kOnTransport;   // Carried to another map, still aboard.
+  if (ride_guid_) flags_ |= moveflag::kOnTransport;   // Moved together with it.
   last_ms_ = Loop::clock_ms();
   carry_.spline = {};
   carry_end_ms_ = 0;
@@ -202,6 +204,7 @@ void Mover::send_move(uint16_t opcode) {
   write_packed(w, guid_);
   write_info(w);
   if (hooks_.send(opcode, w)) ++packets_sent_;
+  told_ = position_;
   if (sent_any_ && !ride_guid_) {
     float d = std::fabs(std::remainder(orientation_ - sent_facing_, 2.0f * 3.14159265f));
     if (d > 2.0f) turned_ms_[turned_at_++ % turned_ms_.size()] = Loop::clock_ms();

@@ -345,7 +345,10 @@ void Character::drop(const std::string& reason, bool fatal) {
   if (conn_) conn_->close();
   loop_.cancel(ping_timer_);
   loop_.cancel(watchdog_timer_);
-  ping_timer_ = watchdog_timer_ = 0;
+  loop_.cancel(stop_timer_);
+  ping_timer_ = watchdog_timer_ = stop_timer_ = 0;
+  heard_.moved();
+  afresh_ = with_transport_ = false;
   if (stopping_) return finish_stop();
   if (creating_ && create_phase_ == CreatePhase::sent && create_result_.empty())
     return finish_create(false, "UNKNOWN: the connection ended after the create request was sent (" +
@@ -377,6 +380,7 @@ void Character::stop() {
   stopping_ = true;
   loop_.cancel(retry_timer_);
   retry_timer_ = 0;
+  if (afresh_) return;   // On our way out already; that ends in finish_stop() now.
   if (state_ == State::in_world) halt("logging out");  // The server refuses a moving logout.
   if (state_ == State::in_world && conn_ && conn_->send(op::CMSG_LOGOUT_REQUEST)) {
     WB_INFO(name(), "logging out");
@@ -427,6 +431,8 @@ void Character::end_packet_log() {
 }
 
 void Character::on_packet(uint16_t opcode, ByteView body) {
+  // The answer to our own question is not part of what a player's client sees: no viewer is shown it.
+  if (opcode == op::SMSG_PARTY_MEMBER_STATS_FULL && on_own_place(body)) return;
   if (spectator_.wants_packets()) {
     spectator_.packet(0, opcode, body, Loop::clock_ms());   // Before what our model makes of it.
     name_items_for_viewers(opcode, body);
@@ -749,6 +755,17 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     case op::SMSG_LOGOUT_RESPONSE: {
       Reader r(body);
       uint32_t refusal = r.u32();
+      if (afresh_ && !stopping_) {
+        if (!refusal) return;
+        std::string why = strf("%u", refusal);   // 1 in combat, 2 duelling or frozen, 3 falling.
+        if (why != afresh_refused_) WB_INFO(name(), "no clean logout now (%s): asked again each minute", why.c_str());
+        afresh_refused_ = why;
+        afresh_ = false;
+        loop_.cancel(stop_timer_);
+        stop_timer_ = 0;
+        set_state(State::in_world);
+        return;
+      }
       if (state_ == State::logging_out && refusal != 0) {
         WB_WARN(name(), "server refused a clean logout (%u); disconnecting", refusal);
         finish_stop();
@@ -756,7 +773,14 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       return;
     }
     case op::SMSG_LOGOUT_COMPLETE:
+      if (afresh_) {
+        afresh_done_ = true;
+        return drop("logged out so that the server takes our steps again");
+      }
       if (state_ == State::logging_out) finish_stop();
+      return;
+    case op::SMSG_TRANSFER_PENDING:   // u32 map; aboard, the transport's entry and the old map as well.
+      with_transport_ = body.size() >= 12;
       return;
     default:
       if (opcode == op::SMSG_CLIENT_CONTROL_UPDATE) {
@@ -1049,10 +1073,64 @@ void Character::send_ping() {
     ask.u8(0);
     if (conn_->send(op::CMSG_PLAYED_TIME, ask)) played_asked_ms_ = now;
   }
+  // Each minute (every other ping): where does the server have us? Not while we move another's body.
+  if (state_ == State::in_world && mover_.placed() && !puppet_guid_ && ping_seq_ % 2) {
+    Writer ask(8);
+    ask.u64(self_.guid);
+    if (conn_->send(op::CMSG_REQUEST_PARTY_MEMBER_STATS, ask)) heard_.ask(mover_.told());
+  }
   Writer w(8);
   w.u32(++ping_seq_).u32(latency_ms_);
   ping_sent_ms_ = now;
   conn_->send(op::CMSG_PING, w);
+}
+
+// The server's answer about ourselves. False: it is about somebody else.
+bool Character::on_own_place(ByteView body) {
+  uint64_t guid = 0;
+  PartyMember me;
+  if (!Party::read_member_stats(body, true, &guid, &me) || guid != self_.guid) return false;
+  if (state_ != State::in_world || !me.has_position) return true;
+  const uint64_t since = heard_.since_ms(), now = Loop::clock_ms();
+  switch (heard_.answer(static_cast<int>(me.x), static_cast<int>(me.y), now)) {
+    case StepCheck::Is::fine: break;
+    case StepCheck::Is::unheard: {
+      Vec3 at = mover_.told();
+      WB_WARN(name(), "the server does not take our steps: it has us at %d %d, we said %.0f %.0f; its last orders: %s",
+              heard_.x(), heard_.y(), at.x, at.y, mover_.orders().c_str());
+      afresh_done_ = false;
+      afresh_refused_.clear();
+      log_in_afresh();
+      break;
+    }
+    case StepCheck::Is::still_unheard:
+      if (afresh_done_ && afresh_refused_ != "no help") {
+        WB_WARN(name(), "the new login did not help: the server still has us at %d %d", heard_.x(), heard_.y());
+        afresh_refused_ = "no help";
+      }
+      if (!afresh_done_) log_in_afresh();
+      break;
+    case StepCheck::Is::heard_again:
+      WB_INFO(name(), "the server takes our steps again, after %llu s", static_cast<unsigned long long>((now - since) / 1000));
+      afresh_done_ = false;
+      break;
+  }
+  return true;
+}
+
+// A clean logout and a new login: the server then makes our body anew, free of a root it kept, and tells us where
+// it stands. Back within seconds without one (28 Dec 2026, a restart) we were given the same body, still rooted.
+// Not mended on the spot, for our own place is false by then: told now, it would be a leap over half the world.
+void Character::log_in_afresh() {
+  if (one_shot() || stopping_ || afresh_ || state_ != State::in_world || !conn_) return;
+  halt("logging out");
+  if (!conn_->send(op::CMSG_LOGOUT_REQUEST)) return;
+  afresh_ = true;
+  set_state(State::logging_out);
+  stop_timer_ = loop_.after(kLogoutTimeoutMs, [this] {
+    stop_timer_ = 0;
+    drop("no answer to our logout");
+  });
 }
 
 // A near teleport: the server moved us and waits for the acknowledgement
@@ -1061,13 +1139,17 @@ void Character::on_teleport_ack(ByteView body) {
   Reader r(body);
   uint64_t guid = r.packed_guid();
   uint32_t counter = r.u32();
+  Reader whole = r;
   r.skip(4 + 2 + 4);  // Movement flags, extra flags, time.
   float x = r.f32(), y = r.f32(), z = r.f32(), o = r.f32();
   if (!r.ok() || guid != self_.guid) return;
+  MovementInfo info;
+  if (!read_movement_info(whole, &info)) info = {};   // The place is enough to answer with.
   {
     // The server put us somewhere on the same map: say from where, so a walk that keeps being undone shows.
     Vec3 was = mover_.position();
-    WB_INFO(name(), "server placed us at (%.1f, %.1f, %.1f) from (%.1f, %.1f, %.1f)", x, y, z, was.x, was.y, was.z);
+    WB_INFO(name(), "server placed us at (%.1f, %.1f, %.1f) from (%.1f, %.1f, %.1f)%s", x, y, z, was.x, was.y, was.z,
+            (info.flags & moveflag::kRoot) && !mover_.rooted() ? ", rooted, which we did not know" : "");
     trail({x, y, z}, "server placed us");
   }
   self_.x = x;
@@ -1079,7 +1161,11 @@ void Character::on_teleport_ack(ByteView body) {
   w.u32(counter).u32(ticks());
   conn_->send(op::MSG_MOVE_TELEPORT_ACK, w);
   cancel_route();
-  mover_.place(guid, {x, y, z}, o);
+  // Moved together with our transport, the server says so and where we stand on it.
+  const bool aboard = (info.flags & moveflag::kOnTransport) && info.transport && info.transport == mover_.riding();
+  mover_.place(guid, {x, y, z}, o, false, aboard);
+  if (aboard) mover_.on_deck(info.transport_offset, info.transport_orientation);
+  heard_.moved();
   world_.apply_self_move(guid, {x, y, z}, o, 0, Loop::clock_ms());
   mover_.report();
 }
@@ -1117,7 +1203,9 @@ void Character::on_new_world(ByteView body) {
   orientation_ = o;
   world_.clear(Loop::clock_ms());  // Nothing from the old map is still around us.
   cancel_route();
-  mover_.place(self_.guid, {x, y, z}, o, true);
+  mover_.place(self_.guid, {x, y, z}, o, true, with_transport_);
+  with_transport_ = false;
+  heard_.moved();
   mover_placed_ = true;
   conn_->send(op::MSG_MOVE_WORLDPORT_ACK);
   WB_INFO(name(), "moved to map %u (%.1f, %.1f, %.1f)", map, x, y, z);
@@ -1543,6 +1631,8 @@ std::string Character::status_text() {
     if (!last_move_.empty()) out += "last_move=" + last_move_ + "\n";
     if (mover_.rooted()) out += "rooted=1\n";         // A root order still stands.
     else if (mover_.held()) out += "held=1\n";         // Feared, charmed or carried: ends by itself.
+    if (heard_.since_ms())   // Seconds since the server stopped taking our steps, and where it has us.
+      out += strf("unheard=%llu at %d %d\n", static_cast<unsigned long long>((now - heard_.since_ms()) / 1000), heard_.x(), heard_.y());
     if (std::string orders = mover_.orders(); !orders.empty()) out += "server_moves=" + orders + "\n";
     out += strf("attacking=%s\n", attacking_ ? "yes" : "no");
     if (attack_target_) out += strf("attack_target=%llx\n", static_cast<unsigned long long>(attack_target_));
