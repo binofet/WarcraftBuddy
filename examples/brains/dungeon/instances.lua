@@ -251,6 +251,10 @@ M.instances.smlib = {
   name = "Scarlet Monastery: Library", map = 189,
   outside = { map = 0, door = { x = 2859.7, y = -824.9, z = 160.3 }, meet = { x = 2870.9, y = -820.2, z = 160.3 } },
   exit = { x = 253.6, y = -196.8, z = 18.8 },
+  -- The Horde by the zeppelin from Orgrimmar to its own land (ride.lua's tower in
+  -- Tirisfal); from there the offline map has the whole way to this door, 1,635
+  -- yards. NOT WALKED YET.
+  across = { horde = { by = { x = 2066.8, y = 290.2, z = 97.0 } } },
   hearth_out = { inn = { alliance = SOUTHSHORE } },
   -- Doan's Arcane Explosion, ten yards by the spell's own data: 35 hits for 5,554 in one
   -- fight, a healer of 842 health dead of it (dg4a-smlib-pk1, 2026-12-27 03:20:20).
