@@ -1487,6 +1487,16 @@ do
     state = "riding"
     a = on(3, 49, 1, function(o) o.in_combat = true end)
     expect(rides == 3 and a == nil, "aboard, the far map already: still the boat's, no town asked for", tostring(a) .. " " .. rides)
+    -- A lift on the way to the pier, as wb.transports() shows one: ours to step off, not the boat to wait on.
+    local off, up = 0, false
+    put("transports", function() return { { guid = "1f", entry = 11898, lift = true, waiting = up, map = 1, x = -4665, y = -1828, z = up and 86 or -44, stops = {} } } end)
+    put("alight", function() off = off + 1 return true end)
+    on(3, 49, 1)
+    expect(rides == 0 and off == 0, "on a lift that moves: the boat is not asked, and we stand", rides .. " " .. off)
+    up = true
+    on(1, 49, 1)
+    expect(rides == 0 and off == 1, "it stands at a landing: off it", rides .. " " .. off)
+    for _, k in ipairs({ "transports", "alight" }) do put(k, function() return {} end) end
     state = "there"
     ground = { [-7158] = { 40, 45 } }
     put("services", function(f) return (f == 0x10000 or f == 0x2000) and { TANARIS } or {} end)
@@ -1512,6 +1522,17 @@ do
     tired, state = false, "going"
     local b = on(3, 49, 530)
     expect(a == nil and b == nil and during <= 1 and rides >= 2, "refused: waits its rest out, then the boat again", during .. " " .. rides)
+    -- Both sides of the sea "no ground" by our own side's inns (Valmir, 54, 27 Dec: some 200 crossings): the side whose
+    -- best town has more quests by the published data, and no way back from there.
+    local MENETHIL = { entry = 1464, x = -3828, y = -832, z = 10, distance = 100 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { TANARIS } or {} end)
+    ground, state, tired, memory = { [-7158] = { 40, 43 }, [-3828] = { 20, 30 } }, "going", false, {}
+    a = on(3, 54, 1)
+    expect(a == 7733 and rides == 0, "54, nothing but Gadgetzan's fourteen quests: it stays, no boat", tostring(a) .. " " .. rides)
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { MENETHIL } or {} end)
+    memory = {}
+    a = on(3, 54, 0)
+    expect(a == nil and rides >= 1 and memory.resident.off.to.map == 1, "from the other side: across once", tostring(a) .. " " .. rides)
     ride.step, ride.resting = step, resting
     -- A town by level that nobody walks to: the ship off the tree, then the next best town.
     local FEATHER = { entry = 7736, x = -4382, y = 3289, z = 14, distance = 14000 }
