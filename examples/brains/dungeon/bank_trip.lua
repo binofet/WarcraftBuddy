@@ -1,0 +1,133 @@
+-- Before a run: with fewer free places than the dungeon has bosses (places.lua), what may
+-- go into the bank goes there, where a banker stands in view. For a raid's five, which
+-- sells nothing (camp.keep_all); the others sell. A wish, not a bar (Thrall, 2026-12-28):
+-- bank full, nothing allowed, no way to the banker: a line, and on.
+-- WHAT may go says raid/to_bank.lua (Uther's): allows(item) -> true, or false and why.
+-- One stack at a time, each by its own receipt; one without a sure answer ends it: a
+-- stack is never sent twice.
+local M = {}
+
+local BANKER = 0x20000
+local AT = 3            -- yards: where the bank was opened by hand, 27 and 28 December 2026
+local FULL = 51         -- the server's code for a full bank
+local SECOND = 4        -- ticks
+
+local function banker(obs, not_him)
+  local best
+  for _, u in ipairs(obs.units or {}) do
+    if not u.is_player and not u.dead and not u.hostile and math.floor((tonumber(u.npc_flags) or 0) / BANKER) % 2 == 1 and not not_him[u.guid] and
+       type(u.distance) == "number" and (not best or u.distance < best.distance) then best = u end
+  end
+  return best
+end
+
+local function newest(obs, kind)
+  local e
+  for _, x in ipairs(obs.errands or {}) do if x.kind == kind and type(x.id) == "number" and (not e or x.id > e.id) then e = x end end
+  return e
+end
+
+local function fresh(b, run)
+  return type(b) == "table" and b.run == run and type(b.put) == "number" and type(b.no_way) == "table" and type(b.not_it) == "table"
+end
+
+-- One of us. `run`: the number of the last run, one visit after each. `places`: how many
+-- free places to have, nil where none are asked for. True while at it.
+function M.step(obs, places, run, items, allows)
+  if not rawget(wb, "bank") or not rawget(wb, "deposit") or type(places) ~= "number" or type(obs.free_slots) ~= "number" or
+     obs.in_combat or obs.dead or obs.ghost then return false end
+  local b = memory.bank_trip
+  if not fresh(b, run) then b = { run = run, put = 0, no_way = {}, not_it = {} } memory.bank_trip = b end
+  if b.over then return false end
+  local him = banker(obs, b.no_way)
+  if not him then return false end   -- none in view: not over, we may pass one yet
+  local function over(why)
+    b.over = true
+    wb.log(string.format("bank: %d stacks put in, %d free places for %d bosses%s", b.put, obs.free_slots, places, why and ": " .. why or ""))
+    return false
+  end
+
+  if b.asked then   -- a receipt first
+    local e = newest(obs, b.asked.kind)
+    if not e or type(b.asked.after) == "number" and e.id <= b.asked.after then
+      b.asked.waits = (tonumber(b.asked.waits) or 0) + 1
+      if b.asked.waits > 2 then return over("no receipt for what we asked") end   -- it stands in the list from the next look on
+      return true
+    end
+    if e.stage == "sent" then return true end   -- the client itself ends it as unknown
+    local a = b.asked
+    b.asked = nil
+    if e.stage ~= "done" and e.stage ~= "failed" then return over("no sure answer to a " .. a.kind) end
+    if a.kind == "bank" then
+      if e.stage == "failed" then return over("it was not opened to us") end
+      b.open = him.guid
+    elseif e.stage == "done" then b.put = b.put + 1
+    elseif e.code == FULL then return over("the bank is full")
+    else b.not_it[a.item or 0] = true end
+    return true
+  end
+
+  if obs.free_slots >= places then
+    if b.put > 0 then return over() end
+    return false
+  end
+  local item, why
+  for _, it in ipairs(items) do
+    if not it.worn and it.guid and not b.not_it[it.guid] and it.inventory_type ~= 18 then
+      local ok, no = allows(it)
+      if ok == true then item = it break end
+      why = why or no
+    end
+  end
+  if not item then return over("nothing more that may go there") end
+
+  if him.distance > AT then
+    -- No nearer than before, standing, for as long as a smith is given (camp.lua, trade).
+    if b.to ~= him.guid or type(b.best) ~= "number" or him.distance < b.best - 2 then b.to, b.best, b.stood = him.guid, him.distance, 0 end
+    if obs.moving then return true end
+    b.stood = (tonumber(b.stood) or 0) + 1
+    if b.stood > 160 then
+      b.no_way[him.guid] = true
+      wb.log(string.format("bank: no way to %s, %.0f yards off", him.name or "the banker", him.distance))
+      return false
+    end
+    wb.approach(him.guid, 2)
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  if rawget(wb, "mounted") and wb.mounted() then wb.dismount() return true end
+  local kind = b.open == him.guid and "deposit" or "bank"
+  local last = newest(obs, kind)
+  b.asked = { kind = kind, after = last and last.id or nil, item = kind == "deposit" and item.guid or nil }
+  if kind == "bank" then wb.bank(him.guid) else wb.deposit(item.guid) end
+  return true
+end
+
+-- The others wait: whoever is at it tells the leader each second, who stands meanwhile.
+local told, sent = {}, nil
+function M.tell(obs, leader)
+  if sent and obs.tick >= sent and obs.tick - sent < SECOND then return end
+  sent = obs.tick
+  wb.tell(leader, "atbank")
+end
+function M.heard(peer, word, now)
+  if word ~= "atbank" then return false end
+  told[peer] = now or 0
+  return true
+end
+function M.others(now)   -- by a word no older than two of them
+  for _, at in pairs(told) do if (now or 0) >= at and (now or 0) - at <= 2 then return true end end
+  return false
+end
+
+-- Uther's list, once there is one.
+local list
+function M.allows()
+  if list == nil then
+    local ok, m = pcall(include, "raid/to_bank")
+    list = ok and type(m) == "table" and type(m.allows) == "function" and m.allows or false
+  end
+  return list or nil
+end
+
+return M
