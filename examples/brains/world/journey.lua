@@ -9,20 +9,21 @@
 -- which the picture shows as a jump (the melee lead, Larfay's ride, 28 Dec 01:02:12). Of several aboard one ship only one tells it (a board).
 local M = {}
 
--- true: everybody; or { Name = true, ... }. Off, for a client started before 28 Dec 00:16 shows the camera no ship (the
--- stream's camera learns of ships since PR 1858). Until all have been restarted one is told by a word (over_sea.lua):
--- "tell rides on": the zeppelins, looked at on a live ride and right; "tell rides all": the boats too, which nobody has
--- seen that way yet; "tell rides off". Kept through a reload, gone with a restart.
+-- true: everybody; or { Name = true, ... }. Else by the client: the zeppelins, looked at on a live ride and right, where it
+-- has wb.deck_walk (PR 1891); that one shows the camera its ships, which a client from before PR 1858 does not. A word to a
+-- single character goes before that (over_sea.lua): "tell rides on": the zeppelins, for a client between the two; "tell rides
+-- all": the boats too, which nobody has seen that way yet; "tell rides off". Kept through a reload, gone with a restart.
 M.on = false
 M.ZEPPELIN = { [164871] = true, [175080] = true, [176495] = true }
 local function wanted(entry)
   if M.on == true or type(M.on) == "table" and M.on[wb.name] then return true end
-  return memory.tell_rides == "all" or memory.tell_rides == "on" and M.ZEPPELIN[entry] == true
+  local word = memory.tell_rides or rawget(wb, "deck_walk") and "on"
+  return word == "all" or word == "on" and M.ZEPPELIN[entry] == true
 end
 function M.input(text)
   local want = string.match(text, "^tell rides (%a+)$")
   if want ~= "on" and want ~= "all" and want ~= "off" then return false end
-  memory.tell_rides = want ~= "off" and want or nil
+  memory.tell_rides = want
   wb.log("rides told to the stream: " .. want)
   return true
 end

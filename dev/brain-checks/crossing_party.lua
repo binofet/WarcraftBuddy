@@ -45,13 +45,13 @@ base("Husdan")
 for t = 1, 200 do tick(t, 2, "Husdan", "Berbel") if memory.crossing then break end end
 for t = 201, 230 do tick(t, 2, "Husdan", "Berbel") end
 expect(has(said, "crossing: to The Deadmines by the Orgrimmar-Grom'gol zeppelin"), "a Horde leader: to the ship", table.concat(said, " | "))
-expect(has(told, "berbel: cross dm go") and has(walked, "1354 -4643"), "says so, and walks to the tower", table.concat(told, " | ") .. " " .. table.concat(walked, ","))
+expect(has(told, "berbel: cross dm go") and has(walked, "1362 -4636"), "says so, and walks to the tower", table.concat(told, " | ") .. " " .. table.concat(walked, ","))
 base("Berbel")
 for t = 1, 40 do
   if t % 10 == 5 then on_message("Husdan", "cross dm go") end
   tick(t, 2, "Berbel", "Husdan")
 end
-expect(has(walked, "1354 -4643") and has(told, "husdan: crossat dm coming"), "a member told so: the same, and tells the leader where it is", table.concat(walked, ",") .. table.concat(told, "|"))
+expect(has(walked, "1362 -4636") and has(told, "husdan: crossat dm coming"), "a member told so: the same, and tells the leader where it is", table.concat(walked, ",") .. table.concat(told, "|"))
 base("Husdan")
 for t = 1, 200 do tick(t, 1, "Husdan", "Berbel") end
 expect(not has(said, "crossing:"), "an Alliance leader: no ship", "")
