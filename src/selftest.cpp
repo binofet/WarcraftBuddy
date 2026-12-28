@@ -29,6 +29,7 @@ extern "C" {
 #include "base/disk.h"
 #include "base/log.h"
 #include "brain/advisor.h"
+#include "brain/lua_pool.h"
 #include "brain/brain.h"
 #include "brain/recorder.h"
 #include "brain/senses.h"
@@ -3508,6 +3509,45 @@ static void test_deck_walk() {
   }
 }
 
+static void test_lua_pool() {
+  LuaPool pool;
+  struct Block { unsigned char* at; size_t size; unsigned char mark; };
+  std::vector<Block> held;
+  uint32_t dice = 7;
+  auto roll = [&](uint32_t n) { dice = dice * 1664525u + 1013904223u; return (dice >> 8) % n; };
+  auto whole = [](const Block& b, size_t n) {
+    for (size_t i = 0; i < n; ++i) if (b.at[i] != b.mark) return false;
+    return true;
+  };
+  bool good = true;
+  for (int i = 0; i < 200000; ++i) {
+    const size_t size = 1 + roll(roll(8) ? 600 : 5000);
+    if (held.size() < 2000 && roll(2)) {
+      Block b{static_cast<unsigned char*>(pool.resize(nullptr, 0, size)), size, static_cast<unsigned char>(i)};
+      good = good && b.at && reinterpret_cast<uintptr_t>(b.at) % 16 == 0;
+      memset(b.at, b.mark, size), held.push_back(b);
+    } else if (!held.empty()) {
+      Block& b = held[roll(static_cast<uint32_t>(held.size()))];
+      good = good && whole(b, b.size);
+      if (roll(2)) {   // Another size: what was there stays.
+        b.at = static_cast<unsigned char*>(pool.resize(b.at, b.size, size));
+        good = good && whole(b, std::min(b.size, size));
+        b.size = size, memset(b.at, b.mark, size);
+      } else {
+        pool.resize(b.at, b.size, 0), b = held.back(), held.pop_back();
+      }
+    }
+  }
+  CHECK(good);
+  for (const Block& b : held) pool.resize(b.at, b.size, 0);
+  // What was given back serves again: a thousand small ones take hardly any new memory.
+  const size_t slabs = pool.slabs();
+  std::vector<void*> again;
+  for (int i = 0; i < 1000; ++i) again.push_back(pool.resize(nullptr, 0, 40));
+  for (void* p : again) pool.resize(p, 40, 0);
+  CHECK(slabs > 0 && pool.slabs() <= slabs + 1);
+}
+
 static void test_step_check() {
   using Is = StepCheck::Is;
   StepCheck h;
@@ -4666,6 +4706,7 @@ int main() {
   test_mover();
   test_deck_walk();
   test_step_check();
+  test_lua_pool();
   test_caster();
   test_trade_cast();
   test_auras_and_combat();
