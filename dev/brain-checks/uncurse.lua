@@ -71,7 +71,7 @@ local function scene(opt)
     spellbook = function() return opt.no_spell and {} or { { id = 475, name = "Remove Curse", level = 18, passive = false } } end, spell_count = function() return 1 end,
     spell = function(id)
       if id == 475 then return lift end
-      if id == 16071 then local c = {} for k, v in pairs(BURN) do c[k] = v end c.dispel = opt.kind or 2 return c end
+      if id == 16071 then local c = {} for k, v in pairs(BURN) do c[k] = v end c.dispel = opt.kind or 2 if opt.weak then c.auras = { 22, 0, 0 } end return c end
       if id == 430 then return { name = "Drink", auras = { 85, 0, 0 }, effects = { 6, 0, 0 }, points = { 0, 0, 0 }, triggers = { 0, 0, 0 }, cost = 0, cost_percent = 0 } end
     end,
     auras = function(g)
@@ -135,4 +135,11 @@ expect(scene({ mounted = true }) == 0, "on a mount: nothing", all())
 expect(scene({ no_spell = true }) == 0, "never learned: nothing", all())
 expect(scene({ memory = "x" }) == 1, "memory of another shape: no error", all())
 expect(scene({ memory = { [ME .. " 16071"] = 7 } }) == 1, "nor within it", all())
+-- In a fight (Maldan, the Lower Spire, 2026-12-28 02:00:55): the mage only, and only what takes health.
+n, g, stood, at = scene({ fight = true })
+expect(n == 1 and g == ME and at < 20 and has("in the fight: Curse of the Firebrand taken off Degdan"), "in a fight the mage takes it off, once", tostring(n) .. " " .. all())
+expect(scene({ fight = true, works = false }) == 1, "it stays on in the fight: not again", all())
+expect(scene({ fight = true, weak = true }) == 0, "one that takes no health: not in a fight", all())
+expect(scene({ weak = true }) == 1, "that one after the fight", all())
+expect(scene({ who = "Degmir", class = 11, fight = true }) == 0, "a druid not in a fight", all())
 if bad > 0 then error("failed: " .. bad) end
