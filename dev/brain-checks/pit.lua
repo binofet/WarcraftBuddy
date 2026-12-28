@@ -179,6 +179,23 @@ referee.stop()
 run(8)
 expect(all[1].busy == false and referee.result() == nil, "stopped: all free", "")
 
+-- One of six never gets ready: the bell does not wait five minutes for it, but as long as anybody was ever waited for.
+crowd(7, { 0, 0, 0, 0, 0, 0, 0 })
+ref = all[7]
+ref.whistle = true
+me, memory = ref, ref.memory
+list = {}
+for i = 1, 6 do list[i] = all[i].name all[i].bell = now end
+all[6].silent = true
+local called = now
+referee.call({ time = now, tick = 0 }, { id = "late", names = list, wait = 300, early = 10 })
+run(4 * 130)
+local bell = boards.pit.f7 and boards.pit.f7.bell - called
+expect(bell and bell >= 83 and bell < 125, "one who never gets ready does not hold the bell to the last minute", bell)
+me, memory = ref, ref.memory
+referee.stop()
+run(8)
+
 crowd(3, { 0, 0, 0 })
 call("five", 3, 30)
 run(4 * 40)

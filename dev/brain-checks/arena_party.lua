@@ -108,10 +108,11 @@ local function run(seconds)
           units[#units + 1] = { guid = o.guid, is_player = true, hostile = free or i % 2 ~= (tonumber(o.guid, 16)) % 2, ffa = free, dead = o.dead, in_party = c.with == o, x = o.x, y = o.y, distance = dist(o, c) }
         end
       end
+      if c.looked_at then units[#units + 1] = { guid = "visitor", is_player = true, hostile = true, targeting_me = true, x = c.x, y = c.y, distance = 2 } end
       if stranger == c then units[#units + 1] = { guid = "wolf", hostile = true, targeting_me = true, x = c.x, y = c.y, distance = 2 } end
       if owner and c == cora then units[#units + 1] = { guid = "someone", is_player = true, hostile = false, in_party = owner.grouped, x = owner.x, y = owner.y, z = 43, distance = dist(owner, c) } end
       c.decide({ guid = c.guid, class = c.class, race = 1, tick = math.floor(now * 4) + i, time = now, map = 0, x = c.x, y = c.y, z = 43, units = units, party = {}, health = c.health, max_health = 100,
-                 power = 0, max_power = 0, power_type = 1, level = 80, dead = c.dead, ghost = c.ghost, in_combat = stranger == c, ffa = ffa, moving = c.goal ~= nil,
+                 power = 0, max_power = 0, power_type = 1, level = 80, dead = c.dead, ghost = c.ghost, in_combat = stranger == c or c.looked_at, ffa = ffa, moving = c.goal ~= nil,
                  corpse = c.body and { x = c.body.x, y = c.body.y, z = 21.9, same_map = true, distance = dist(c, c.body), wait = 0 } })
       c.hits = nil
     end
@@ -253,7 +254,37 @@ end
 all[7].bleeding, all[7].memory.party.peace = true, nil
 expect(struck(900) == 0, "a wound laid in the round and still bleeding breaks no peace", "")
 expect(struck(901) > 0, "another spell does", "")
-all[7].bleeding = nil
+-- A player without a guest note: looked at us and left alone, answered once they strike.
+all[7].bleeding, all[7].looked_at, all[7].answered = nil, true, nil
+run(3)
+expect(not all[7].answered, "a stranger who only targets a guest is not struck", all[7].answered)
+for k = 1, 8 do all[7].hits = { { by = "visitor", to = all[7].guid, kind = "melee", landed = true, age = 0 } } run(0.25) end
+expect(all[7].answered, "a stranger who strikes first is answered", "")
+all[7].looked_at = nil
+-- A hundred and ten guests: a place for each.
+do
+  local held = boards.guests
+  boards.guests = {}
+  for k, v in pairs(held) do boards.guests[k] = v end
+  for i = #all + 1, 110 do boards.guests[string.format("zz%03d", i)] = { class = 1, as = "fighter", there = true } end
+  local taken, twice = {}, 0
+  for _, c in ipairs(all) do c.memory.party.place = nil end
+  run(1)
+  local real = wb.player_name
+  for i = #all + 1, 110 do
+    me, memory = { name = string.format("zz%03d", i), guid = "z" .. i, class = 1, x = -13205, y = 342, bag = {}, health = 100 }, {}
+    wb.player_name = function(g) return g == me.guid and me.name or real(g) end
+    assert(loadfile(BRAINS .. "/world/party.lua"))()
+    decide({ guid = me.guid, class = 1, race = 1, tick = 4, time = now, map = 0, x = me.x, y = me.y, z = 43, units = {}, party = {}, health = 100, max_health = 100, power = 0, max_power = 0, level = 80 })
+    local p = memory.party.place
+    for _, o in ipairs(taken) do if dist(o, p) < 1.6 then twice = twice + 1 end end
+    taken[#taken + 1] = p
+  end
+  wb.player_name = real
+  boards.guests = held
+  expect(#taken == 110 - #all and twice == 0, "a hundred and ten guests, and no two on one spot", twice)
+end
+run(30)
 all[7].better = true
 run(1)
 expect(all[7].dressed_up, "a better piece in the bags is put on during the peace", "")

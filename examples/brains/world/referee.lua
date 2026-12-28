@@ -3,6 +3,7 @@
 --   local referee = include("world/referee")
 --   referee.call(obs, { id = "steel", names = { ... }, wait = 60 })      -- the bell in sixty seconds
 --   referee.call(obs, { ..., wait = 180, early = 10 })     -- ten seconds after the last of them is ready, at the latest after wait
+--                                                         -- or QUIET seconds after the last one who got ready, if some never do
 --   referee.step(obs)          -- every tick while there is a round; "called" | "running" | "over" | nil
 --   referee.result()           -- after "over": { id, winner = name or nil, of =, lasted = seconds, falls = { { name, by, after }, ... } }
 --   referee.stop()             -- the word to stop: the round is over for all
@@ -14,6 +15,9 @@ local pit = include("world/pit")
 local M = {}
 
 local GONE = 20           -- seconds: as long as the server itself keeps one who logs out in the world (WorldSession, logout timer)
+
+local QUIET = 73          -- seconds: the longest anybody was waited for who still came (72.4 s between two "ready" of one round; seven
+                          -- rounds of 27 December 2026, else 27 s at the most)
 
 local function low(name) return string.lower(name or "") end
 local function round() return type(memory.referee) == "table" and memory.referee or nil end
@@ -49,12 +53,15 @@ function M.step(obs)
   if r.state == "over" or obs.tick % 4 ~= 0 then return r.state end
   if obs.time < r.bell then
     if r.early and r.bell - obs.time > r.early then
+      local ready = 0
       for _, name in ipairs(r.names) do
         local n = wb.posted("pitmen", low(name))
-        if type(n) ~= "table" or n.round ~= r.id or n.state ~= "ready" then return r.state end
+        if type(n) == "table" and n.round == r.id and n.state == "ready" then ready = ready + 1 end
       end
+      if ready ~= r.ready then r.ready, r.ready_at = ready, obs.time end
+      if ready < #r.names and (ready < 2 or obs.time - (r.ready_at or obs.time) < QUIET) then return r.state end
       r.bell = obs.time + r.early
-      wb.log(string.format("referee: %s: all %d ready, the bell in %d s", r.id, #r.names, r.early))
+      wb.log(string.format("referee: %s: %s %d ready, the bell in %d s", r.id, ready == #r.names and "all" or ready .. " of", #r.names, r.early))
       put(r)
     end
     return r.state

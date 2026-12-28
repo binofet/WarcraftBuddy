@@ -27,12 +27,12 @@ local emotes = include("emotes")
 -- The evening. Minutes: the programme as agreed for 28 December 2026; the longest a stage may take. A round ends when it is won.
 -- What the full run of 27 December 2026 took, with 40 guests: 21 s from the word to all on the stand (they had set off 20 s
 -- before it); steel 61 s from the call to the bell and 25 s of fight, fire 75 and 57, all 69 and 171. The feast had eight
--- minutes and nobody saw anything happen: two at the most is the owner's word.
+-- minutes and nobody saw anything happen: two at the most is the owner's word. Fire has as long as steel since there are more than eight.
 local PROGRAMME = {
   { stage = "arrive", minutes = 5, line = "Welcome to the arena! Whoever came to fight, wait for the pit. Until then: peace!" },
   { stage = "feast", minutes = 2, line = "Drinks are open! Put on what you brought, and show yourselves!" },
   { stage = "steel", minutes = 6, classes = { [1] = true, [4] = true }, line = "Steel! Warriors and rogues, into the pit!" },
-  { stage = "fire", minutes = 5, classes = { [8] = true, [9] = true }, line = "Fire! Mages and warlocks, into the pit!" },
+  { stage = "fire", minutes = 6, classes = { [8] = true, [9] = true }, line = "Fire! Mages and warlocks, into the pit!" },
   { stage = "all", minutes = 16, classes = true, line = "Now all of you! Everybody against everybody, and the last one standing wears the crown!" },
   { stage = "crown", minutes = 4, line = "%s! %s is the last one standing! Every rocket you have left, into the sky!" },
 }
@@ -48,7 +48,10 @@ local STAND = { x = -13205, y = 342, z = 43.3 }
 -- them: filmed from the stand on 26 December 2026. Behind the guests, as at first, nobody saw one rocket. From the last
 -- place at either end it is 34 yards to the nearer one, and a launcher reaches 35 (its published data).
 local LAUNCHERS = { { x = -13213, y = 325, z = 33.5 }, { x = -13197, y = 325, z = 33.5 } }
+-- More guests than places: the next ones stand between them, a third of a step to the right, then to the left. All 135 places were tried
+-- with our own route finder on 28 December 2026.
 local ROWS, COLUMNS, STEP = { 342, 338, 346 }, 15, 5
+local BETWEEN_PLACES = { [0] = 0, STEP / 3, -STEP / 3 }
 local PIT = { x = -13210.4, y = 276, z = 21.9 }
 -- Item numbers: what the pictures of 26 December 2026 showed to be seen.
 local COSTUMES = { 49704, 43499, 44719, 33079 }      -- the first one held is worn: the murloc, which eight have from the trial, last
@@ -79,8 +82,13 @@ local function own()
   return memory.party
 end
 
+-- Read once a second, as often as they are written: a hundred guests are a hundred small files.
+local seen_at, seen
 local function guests()
+  local second = now and math.floor(now.tick / 4)
+  if seen and second and seen_at == second then return seen end
   local list = {}
+  seen_at, seen = second, list
   for _, who in ipairs(wb.posters("guests") or {}) do
     local g = wb.posted("guests", who)
     if type(g) == "table" and g.class then list[#list + 1] = { name = who, class = g.class, as = g.as, there = g.there, prize = type(g.prize) == "table" and g.prize or {}, wears = g.wears, shown = g.shown, side = g.side, seated = g.seated } end
@@ -213,6 +221,7 @@ local function place(obs, m)
     k = math.max(k, 1) - 1
     local col, row = k % COLUMNS, math.floor(k / COLUMNS) % #ROWS
     m.place = { x = STAND.x + (col - (COLUMNS - 1) / 2) * STEP, y = ROWS[row + 1], z = STAND.z }
+    m.place.x = m.place.x + BETWEEN_PLACES[math.floor(k / (COLUMNS * #ROWS)) % 3]
   end
   return m.place
 end
@@ -423,12 +432,20 @@ local function watch(obs, m, among)
   end
 end
 
--- A beast or a stranger who goes for us.
+-- A beast that goes for us, or a stranger who struck us: a player who only looks at us (targeting_me) is no foe. The owner's own
+-- character comes with no guest note (28 December 2026).
+local function struck_by(guid, obs)
+  for _, b in ipairs(wb.blows and wb.blows(10) or {}) do
+    if b.by == guid and b.to == obs.guid and b.kind ~= "heal" then return true end
+  end
+  return false
+end
+
 local function trouble(obs, among)
   if not obs.in_combat then return false end
   local foe
   for _, u in ipairs(obs.units or {}) do
-    if u.hostile and not u.dead and u.targeting_me and not (u.is_player and among[name_of(u.guid) or ""]) and (not foe or u.distance < foe.distance) then foe = u end
+    if u.hostile and not u.dead and u.targeting_me and not (u.is_player and (among[name_of(u.guid) or ""] or not struck_by(u.guid, obs))) and (not foe or u.distance < foe.distance) then foe = u end
   end
   if foe then combat.fight(obs, foe) return true end
   return false
