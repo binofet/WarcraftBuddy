@@ -3061,7 +3061,7 @@ end
 -- What became of the grounds we chose, for the log once an hour: 86 of 100 are left without experience (all newcomers,
 -- 28 Dec, 01:00 to 03:00), and nothing said why. For each reason how many, the minutes spent walking to them, and the
 -- minutes until the next was chosen. A ground is judged when the next one is chosen: experience may come after the arrival.
-local function ground_left(obs, q)      -- (not "settle": that name is taken above, and hid it: no hand-in was noted, 28 Dec)
+local function close_ground(obs, q)
   local last = q.graze_open
   q.graze_open = nil
   if type(last) ~= "table" or type(last.since) ~= "number" or obs.tick < last.since then return end
@@ -3079,7 +3079,7 @@ local function ground_left(obs, q)      -- (not "settle": that name is taken abo
   q.grounds = nil
 end
 local function open_ground(obs, q)
-  ground_left(obs, q)
+  close_ground(obs, q)
   local stats = memory.stats or {}
   q.graze_open = { since = obs.tick, spent = 0, xp = stats.xp or 0, deaths = stats.deaths or 0 }
 end
