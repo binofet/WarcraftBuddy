@@ -68,7 +68,7 @@ local function obs_for(s, tick, opt)
               max_power = s.class == 1 and 1000 or 6000, power_type = s.class == 1 and 1 or 0, base_mana = 1300, level = 62, class = s.class, money = 900000, free_slots = s.free or 20,
               items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {}, in_combat = opt.combat == true, moving = false, move_remaining = 0,
               dead = false, ghost = false, quests = opt.quests }
-  for _, i in ipairs(s.bags) do o.items[#o.items + 1] = i end
+  for n, i in ipairs(s.bags) do if n <= 64 then o.items[n] = i end end   -- as the client: 64 and no more
   for _, g in ipairs({ TANK, PRIEST, LOCK }) do
     local other = sides[g]
     if g ~= s.guid then
@@ -84,9 +84,10 @@ local function has(s, t) for _, l in ipairs(s.said) do if string.find(l, t, 1, t
 -- opt: stones and shards of the warlock, priest_stone, tank_stone, away, combat, level (of both others)
 local function scene(opt)
   world = {}
-  local tank, priest, lock = side("Ouldan", TANK, 1), side("Oulmir", PRIEST, 5), side("Oulbel", LOCK, 9)
+  local tank, priest, lock = side((opt.five or "Oul") .. "dan", TANK, 1), side((opt.five or "Oul") .. "mir", PRIEST, 5), side((opt.five or "Oul") .. "bel", LOCK, 9)
   sides = { [TANK] = tank, [PRIEST] = priest, [LOCK] = lock }
-  local function put(s, entry, n) for i = 1, n or 0 do s.bags[#s.bags + 1] = { guid = string.format("4%s%07x%03x", string.sub(s.guid, -3), entry, i), entry = entry, count = 1, bag = 19, slot = #s.bags } end end
+  local function put(s, entry, n) for i = 1, n or 0 do s.bags[#s.bags + 1] = { guid = string.format("4%s%07x%03x", string.sub(s.guid, -3), entry, i), entry = entry, count = 1, required_level = entry == MAJOR and 49 or nil, use_spell = entry == MAJOR and 17531 or nil, bag = 19, slot = #s.bags } end end
+  put(lock, 2592, opt.full) put(lock, 13444, opt.lock_potions)
   put(lock, STONE, opt.stones or 1) put(lock, SHARD, opt.shards or 0) put(priest, STONE, opt.priest_stone) put(tank, STONE, opt.tank_stone)
   priest.free = opt.free
   if opt.level then lock.level_of = { [TANK] = opt.level, [PRIEST] = opt.level } end
@@ -99,7 +100,7 @@ local function scene(opt)
       local told = s.told
       s.told = {}
       for _, to in ipairs(all) do
-        if to ~= s then as(to, function() for _, text in ipairs(told) do if string.find(text, "^stone ") or string.find(text, "^hi ") then on_message(s.name, text) end end end) end
+        if to ~= s then as(to, function() for _, text in ipairs(told) do if string.find(text, "^stone ") or string.find(text, "^mp ") or string.find(text, "^hi ") then on_message(s.name, text) end end end) end
       end
     end
     local t = world.trade
@@ -139,4 +140,15 @@ t, p, l = scene({ shards = 2, free = 0, priest_stone = 0, tank_stone = 1 })
 expect(l.asks == 0, "no room for it: not asked for", l.asks)
 t, p, l = scene({ shards = 2, memory = { stone_ask = 7, potion_gift = "x" } })
 expect(count(p, STONE) == 1, "memory of another shape: as fresh", count(p, STONE))
+-- One of the raid's fives (`raid = true` in instances.lua), Vendan's own.
+t, p, l = scene({ five = "Ven", shards = 2, again = true, ticks = 600 })
+expect(count(p, STONE) == 1 and count(t, STONE) == 1, "a raid's five: healer and tank have theirs too", count(p, STONE) .. " " .. count(t, STONE) .. " asks " .. l.asks)
+t, p, l = scene({ stones = 0, lock_potions = 3 })
+expect(count(p, 13444) == 3, "another five: the warlock's mana potions are handed over, as before", count(p, 13444))
+t, p, l = scene({ five = "Ven", stones = 0, lock_potions = 3 })
+expect(l.asks == 0 and count(p, 13444) == 0, "a raid's five: no mana potions are handed over", l.asks)
+t, p, l = scene({ five = "Ven", shards = 2, free = 0, tank_stone = 1 })
+expect(l.asks == 0, "a raid's five, no slot free: not asked for", l.asks)
+t, p, l = scene({ priest_stone = 1, full = 70, shards = 1 })
+expect(count(t, STONE) == 1, "stone and shard behind the 64th thing held: found", count(t, STONE))
 if bad > 0 then error("failed: " .. bad) end

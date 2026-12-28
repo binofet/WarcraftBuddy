@@ -107,8 +107,9 @@ end
 -- A character carries one at most (item_template: ItemLimitCategory 3). The two say it while they have
 -- none; the warlock gives its own and makes the next at rest (warlock.lua).
 local WARLOCK, SHARD = 9, 6265
+local function held(obs) return obs.held or rawget(wb, "items") and wb.items() or obs.items or {} end   -- obs.items stops at 64
 local function stone_of(obs)
-  for _, i in ipairs(obs.held or rawget(wb, "items") and wb.items() or obs.items or {}) do
+  for _, i in ipairs(held(obs)) do
     local d = wb.item and wb.item(i.entry)
     d = type(d) == "table" and d or {}
     local name = i.name or d.name
@@ -116,8 +117,9 @@ local function stone_of(obs)
   end
 end
 
--- "stone <healer or tank>" to the others, while a warlock is with us.
-function M.stone_tell(obs, role, tell_all)
+-- "stone <healer or tank>" to the others, while a warlock is with us. `keeps`: one of the raid's fives,
+-- which hands nothing back to make room, so it asks with a free slot only.
+function M.stone_tell(obs, role, tell_all, keeps)
   if role ~= "healer" and role ~= "tank" or obs.class == WARLOCK or obs.in_combat or obs.dead or obs.ghost then return end
   local at = memory.stone_told
   if type(at) == "number" and obs.tick >= at and obs.tick - at < SAY then return end
@@ -126,7 +128,7 @@ function M.stone_tell(obs, role, tell_all)
     local u = m.unit and (obs.units or {})[m.unit]
     if u and u.class == WARLOCK then maker = true end
   end
-  if not maker or stone_of(obs) or room(obs) < 1 then return end
+  if not maker or stone_of(obs) or (keeps and (obs.free_slots or 0) or room(obs)) < 1 then return end
   memory.stone_told = obs.tick
   tell_all("stone " .. role)
 end
@@ -142,7 +144,7 @@ local function stone_offer(obs, now, say, g)
   local stone, level = stone_of(obs)
   if not stone then return false end
   local shard, to = false, nil
-  for _, i in ipairs(obs.items or {}) do if i.entry == SHARD then shard = true end end
+  for _, i in ipairs(held(obs)) do if i.entry == SHARD then shard = true end end
   for _, m in ipairs(obs.party or {}) do
     local a = memory.stone_ask[string.lower(m.name or "")]
     if a and now >= a.time and now - a.time <= FRESH and m.in_view and not m.dead and m.online ~= false and (m.distance or 99) <= BESIDE and

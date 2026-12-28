@@ -9308,12 +9308,13 @@ function decide(obs)
   if camp.pick(obs) then return end   -- a lock the leader asked us to pick
   if camp.carry(obs) then return end   -- a torch for a brazier, and the like
   if fund(obs) then return end   -- gold to a healer short of it
-  if not party.raid then   -- mana potions to a healer short of them, a Healthstone to the healer and the tank
-    include("share").stone_tell(obs, role_of(obs), tell_all)
-    if role_of(obs) == "healer" then include("share").tell(obs, camp.potion_list(obs), tell_all)
-    elseif obs.tick % 8 == 0 or type(memory.potion_gift) == "table" and memory.potion_gift.open then
-      if include("share").offer(obs, camp.potion_list(obs), memory.now or 0, say) then return end
-    end
+  -- A Healthstone to the healer and the tank, in every five; mana potions to a healer short of them, but
+  -- not in the raid's fives: theirs are the raid's supplies.
+  include("share").stone_tell(obs, role_of(obs), tell_all, party.raid)
+  if role_of(obs) == "healer" then
+    if not party.raid then include("share").tell(obs, camp.potion_list(obs), tell_all) end
+  elseif obs.tick % 8 == 0 or type(memory.potion_gift) == "table" and memory.potion_gift.open then
+    if include("share").offer(obs, party.raid and {} or camp.potion_list(obs), memory.now or 0, say) then return end
   end
   if buy(obs) then return end   -- potions from our artisans
   if here then include("exit_reach").obs = obs end
