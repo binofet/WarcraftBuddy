@@ -9379,7 +9379,7 @@ function decide(obs)
   if obs.tick >= (memory.arrived or 0) and obs.tick - (memory.arrived or 0) < 12 and not obs.in_combat then return end
   -- Outside before a run, and a banker in view: a raid's five puts away
   -- what may go there (bank_trip.lua). The leader stands while one of us is at it.
-  if camp.keep_all and camp.places and #party > 1 then
+  if camp.keep_all and camp.places and #party > 1 and not memory.resting_order then   -- a hand's "rest" holds it
     local trip = include("bank_trip")
     local allows = trip.allows()
     if trip.bag == nil then trip.bag = trip.more(go) or false end
