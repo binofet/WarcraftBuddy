@@ -8,7 +8,8 @@ refused (a cast that began and was cut short was not). The body starts from the 
 <recordings>, counted as train.py counts them, are held out and scored; every tenth 30 s block of the others chooses
 the epoch. --also adds older recordings to learn from, whole; none of their matches is scored.
 What is withheld: of the advised presses in those blocks, the likeliest refusals, until the rest was refused no more
-often than the characters' own presses there. Without advised presses to learn from: what is likelier refused than not.
+often than the characters' own presses there. An ability that no own press of a class ever launched is not offered
+to it at all (a spellbook also holds what switches talents or starts a duel). Without advised presses to learn from: what is likelier refused than not.
 """
 import argparse
 import glob
@@ -125,14 +126,20 @@ def main():
     if not d["refused"][fit].any() or not tune.any():
         raise SystemExit("too little recorded to train and to choose the epoch on")
 
+    saved = torch.load(args.policy, map_location="cpu", weights_only=True)
+    names = features.SpellNames(args.dbc, saved["names"])
+    cls, name = d["o"]["unit_class"].astype(int), names.index(d["s"]["spells"]["spell"][np.arange(len(test)), d["slot"]])
+    launched = ~test & ~d["advised"] & ~d["refused"] & (name > 1)                 # 1 is any name the policy does not know.
+    pressed = {int(c): sorted({saved["names"][n] for n in name[launched & (cls == c)]}) for c in np.unique(cls)}
+    offered = np.array([saved["names"][n] in pressed[c] for c, n in zip(cls, name)])
+
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
-    saved = torch.load(args.policy, map_location=device, weights_only=True)
     sight = bool(saved.get("sight", False))
     net = Refusal(len(saved["names"]), sizes=sizes(sight)).to(device)
     new, unknown = net.load_state_dict(saved["model"], strict=False)
     if unknown or any(not k.startswith("head.") for k in new):
         raise SystemExit("this policy's body does not fit the head's")
-    x = features.build(d["o"], d["s"], features.SpellNames(args.dbc, saved["names"]), sight=sight)
+    x = features.build(d["o"], d["s"], names, sight=sight)
     x = {k: torch.as_tensor(v) for k, v in x.items()}
     slot, target, y = (torch.as_tensor(v) for v in (d["slot"], d["target"], d["refused"].astype("f4")))
     body = [p for n, p in net.named_parameters() if not n.startswith("head.")]
@@ -160,19 +167,20 @@ def main():
         course.append(float(F.binary_cross_entropy(p, y[tune])))
         if course[-1] < best[0]:
             best = (course[-1], {k: v.detach().clone() for k, v in net.state_dict().items()}, epoch,
-                    threshold(p.numpy(), d["refused"][tune], d["advised"][tune]))
+                    threshold(*(v[(offered | ~d["advised"])[tune]] for v in (p.numpy(), d["refused"][tune], d["advised"][tune]))))
     net.load_state_dict(best[1])
     limit = best[3]
-    p, refused, advised, cls = odds(np.flatnonzero(test)), d["refused"][test], d["advised"][test], d["o"]["unit_class"][test]
+    p, refused, advised, offered, cls = odds(np.flatnonzero(test)), d["refused"][test], d["advised"][test], offered[test], cls[test]
+    never, advised = advised & ~offered, advised & offered
     report = dict(recordings=args.recordings, also=args.also, policy=args.policy, held_out=args.hold_out, fit_presses=len(fit),
                   fit_refused=int(d["refused"][fit].sum()), fit_advised=int(d["advised"][fit].sum()), lost=losses, tune_loss=course,
-                  best_epoch=best[2], threshold=limit, held_out_own=verdict(p[~advised], refused[~advised], limit),
+                  best_epoch=best[2], threshold=limit, held_out_own=verdict(p[~advised & ~never], refused[~advised & ~never], limit), not_offered=verdict(p[never], refused[never], 1.0),
                   held_out_advised=verdict(p[advised], refused[advised], limit), likelier_than_not=verdict(p[advised], refused[advised], LIKELIER_THAN_NOT),
                   by_class={int(c): verdict(p[cls == c], refused[cls == c], limit) for c in np.unique(cls)})
     # One file, last: whoever waits for it finds a whole one.
     with open(os.path.splitext(args.out)[0] + ".json", "w") as f:
         json.dump(report, f, indent=1)
-    torch.save(dict(model=net.state_dict(), names=list(saved["names"]), sight=sight, threshold=limit), args.out)
+    torch.save(dict(model=net.state_dict(), names=list(saved["names"]), sight=sight, threshold=limit, pressed=pressed), args.out)
     print(json.dumps(report, indent=1))
 
 
