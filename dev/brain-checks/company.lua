@@ -570,6 +570,23 @@ end
 deadmines(function(l) five("Fay", 9, -9000, 1000) refuses(l[4]) end)
 local r = tostring(runs[1])
 expect(#runs == 5 and r:find("fay", 1, true) and not r:find("dot", 1, true), "one says no: the sixth is asked in its place", r)
+-- Gnomeregan: the Alliance's, at the inn of Kharanos.
+local KHARANOS = { x = -5601, y = -531 }
+local function gnomer(quests, level, change)
+  return cavern(1, KHARANOS.x, KHARANOS.y, quests, function(l)
+    for _, c in ipairs(l) do c.map, c.level = 0, level end
+    if change then change(l) end
+  end)
+end
+l = gnomer({ 2924, 2924, 2928, 2929, 2924 }, 28)
+expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve gnomer", 1, true), "Gnomeregan: one board for its three quests", tostring(runs[1]) .. " " .. say(l[1]))
+for _, c in ipairs(l) do expect(flat(c, KHARANOS) < 20, c.name .. " came to Kharanos", c.x .. " " .. c.y) end
+gnomer({ 2924, 2924, 2924, 2924, 2924 }, 28, function(l) for i = 1, 4 do l[i].holds = false end end)
+expect(#runs == 5, "Gnomeregan: one holds the quest, four come along", #runs)
+gnomer({ 2930, 2926, 2922, 2930, 2926 }, 28)
+expect(#runs == 0, "the card, the flask and the robot call nobody", runs[1])
+gnomer({ 2924, 2924, 2924, 2924, 2924 }, 28, function(l) l[3].level = 23 end)
+expect(#runs == 0, "Gnomeregan: nobody of 23", runs[1])
 l = deadmines(function(l) refuses(l[4]) end)
 local resting, called = 0, 0
 for _, c in ipairs(l) do

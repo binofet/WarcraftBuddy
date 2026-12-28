@@ -131,6 +131,16 @@ M.OPEN = {
             -- at Sentinel Hill have no water or no teacher near (wb.water, spawns, 26 Dec).
             fish = 650,
             at = { map = 0, x = -8650.2, y = 1331, z = 5.6 }, meet = { map = 0, x = -8650.2, y = 1331, z = 5.6 } },
+  -- Gnomeregan, for the Alliance: of its newcomers of 24 to 34, the dungeon's own levels (instances.lua), 422
+  -- held one of these three on 28 Dec, 05:40, 350 of them on this side of the sea; no other dungeon had
+  -- so many. 2924 is twelve pieces out of machines all over it (object 142344, 47 of them), 2928 falls off
+  -- most of what is killed, 2929 is its last boss. The five meets at the inn of Kharanos, a smith and
+  -- traders within 40 yd, and goes down by the lift (dungeon/by_lift.lua). Not 2922, 2926 and 2930,
+  -- which want a robot outside, a flask filled and a card punched.
+  [2924] = { dungeon = "gnomer", name = "Gnomeregan", side = "alliance", low = 24, high = 34, players = 5,
+             also = { [2928] = true, [2929] = true },
+             reach = math.huge, gather = GATHER, silent = 3600, wary = "alliance",
+             at = { map = 0, x = -5161.3, y = 939.6, z = 258.3 }, meet = { map = 0, x = -5601, y = -531, z = 399.9 } },
   -- The Horde's march to the Deadmines (the owner, 26 Dec: any of them may decide to go, as a rite of
   -- passage). `march`: no quest, so the key is minus the mine's map; who goes is M.dares. From the inn
   -- in Orgrimmar, a trader 11 yd off, dungeon/crossing.lua takes the five over the sea. Husdan's five
