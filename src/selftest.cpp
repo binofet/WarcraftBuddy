@@ -367,7 +367,10 @@ static void test_carry_while_walking() {
   self->place(7, {0, 0, 0}, 0);
   CHECK(mover.follow({{0, 0, 0}, {50, 0, 0}}));
   me.spline.path = {{0, 0, 0}, {1000, 0, 100}, {2000, 0, 0}};
-  me.spline.start_ms = Loop::clock_ms() - 88001;   // Over by now.
+  // The step above emptied the whole path, its length in time too. Short, so that it does not begin before the
+  // clock does: on a machine up for less than 88 s it never ended.
+  me.spline.duration_ms = 1;
+  me.spline.start_ms = Loop::clock_ms() - 2;   // Over by now.
   mover.carry(me);
   CHECK(me.spline.path.size() == 3);
   mover.position();   // Notices the landing.
