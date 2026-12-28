@@ -9321,8 +9321,11 @@ function decide(obs)
     wb.roll(roll.source, roll.slot, "pass")
     wb.log("roll: pass on " .. (wb.item_name(roll.item) or tostring(roll.item)) .. ", bags full")
   end
-  camp.stops = not party.raid and here and here.stops or nil   -- theirs is made for blues, just below
-  if camp.stops then include("room").body(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, camp.boss) end   -- a place free to open a boss's body with
+  -- A raid's five too: the two places kept for a quest are not kept from a boss. (Overlord
+  -- Wyrmthalak, Gardan's, 2026-12-28 04:08:17: one or two places free with each of the
+  -- five, a quest open, and nobody opened him.)
+  camp.stops = here and here.stops or nil
+  if camp.stops and not party.raid then include("room").body(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, camp.boss) end   -- a place free to open a boss's body with; a raid's five makes room only for a blue, just below
   if here then include("boss_body").look(obs, here) end   -- who opens a boss's body, and why nobody
   if here and not leading then include("boss_body").tell(obs, party[1]) end
   if here and not party.raid and not party.escort then include("ammo_home").tell(obs, not leading and party[1] or nil, function(to, text) wb.tell(to, text) end) end

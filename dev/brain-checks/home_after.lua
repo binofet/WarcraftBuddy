@@ -8,7 +8,7 @@ function include(n)
 end
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local none = function() end
-local said, told, moves, used, cancelled
+local said, told, moves, used, cancelled, opened, thrown
 local function all() return "used " .. tostring(used) .. " moves " .. moves .. " | " .. table.concat(said, " | ") end
 local function has(t) for _, s in ipairs(said) do if string.find(s, t, 1, true) then return true end end return false end
 local function count(t) local n = 0 for _, s in ipairs(told) do if string.find(s, t, 1, true) then n = n + 1 end end return n end
@@ -20,7 +20,7 @@ local CAST = 40   -- ten seconds
 -- home when its cast ends, unless `breaks` names it (then its cast stops at once, always).
 local function scene(opt)
   for k in pairs(inc) do inc[k] = nil end
-  said, told, moves, used, cancelled = {}, {}, 0, nil, 0
+  said, told, moves, used, cancelled, opened, thrown = {}, {}, 0, nil, 0, nil, 0
   local map, five = opt.map or 543, opt.five or FIVE
   local home = opt.home or { 530, 189, 2613 }
   local t0, leader_home = 0, false
@@ -31,7 +31,8 @@ local function scene(opt)
     path = function(x, y, z) return { length = 200, points = { { x, y, z } }, partial = false } end,
     approach = function() return true end, move_to = function() if not leader_home then moves = moves + 1 end return true end, cancel = function() cancelled = cancelled + 1 used = nil end,
     use_item = function(g) if g == STONE.guid then used = used or t0 end return true end,
-    items = function() return opt.no_stone and {} or { STONE } end,
+    loot = function() opened = opened or t0 end, destroy = function() thrown = thrown + 1 end,
+    items = function() return opt.bags or opt.no_stone and {} or { STONE } end,
     spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
     spawns = function() return {} end, uses = function() return {} end, on_mount = function() return false end }, { __index = function() return none end })
   memory = { shop = false }
@@ -50,8 +51,8 @@ local function scene(opt)
     if used and t >= used + CAST and not opt.leader_fails then leader_home = true end
     local here = leader_home and home[1] or map
     local o = { tick = t, time = t / 4, guid = "0000000000000400", map = here, x = leader_home and home[2] or 900, y = leader_home and home[3] or 1350, z = opt.z or 30, facing = 0,
-                health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, level = opt.level or 66, race = opt.home and opt.home[1] == 0 and 1 or 2, class = 1, money = 100000, free_slots = 20,
-                items = opt.no_stone and {} or { STONE }, units = {}, objects = {}, party = {}, errands = {}, presses = {}, auras = {}, base_mana = 100, run_speed = 7,
+                health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, level = opt.level or 66, race = opt.home and opt.home[1] == 0 and 1 or 2, class = 1, money = 100000, free_slots = opt.free or 20, quests = opt.quests,
+                items = opt.bags or opt.no_stone and {} or { STONE }, units = {}, objects = {}, party = {}, errands = {}, presses = {}, auras = {}, base_mana = 100, run_speed = 7,
                 in_combat = opt.fight and t < opt.fight or false, moving = false, move_remaining = 0, dead = false, ghost = false,
                 casting_spell = used and not leader_home and 8690 or 0 }
     memory.now = o.time
@@ -69,8 +70,8 @@ local function scene(opt)
                                 health = opt.dead == k and 0 or 900, max_health = 900, power = 100, max_power = 100, power_type = 1, level = 41, dead = opt.dead == k }
       if t % 8 == 1 then on_message(n, string.format("hi %d %s %d 0 0 1 0 0 - 0", gone[k] and home[1] or map, i == 2 and "healer" or "damage", opt.dead == k and 1 or 0)) end
     end
-    if opt.body and t < opt.body then
-      o.units[#o.units + 1] = { guid = "F130000F6D000001", name = last.name, entry = last.boss, dead = true, lootable = true, hostile = true, x = 905, y = 1350, z = 30, distance = 5,
+    if opt.body and t < opt.body and not (opened and t > opened + 2) then
+      o.units[#o.units + 1] = { guid = "F130000F6D000001", name = last.name, entry = last.boss, dead = true, lootable = true, hostile = true, x = 905, y = 1350, z = 30, distance = opt.by or 5,
                                 level = 44, health = 0, max_health = 9000, unit_flags = 0, in_view = true, reach = 1.5, facing = 0, moving = false, casting_spell = 0 }
     end
     if count("homes") > 0 and t % 4 == 0 and not opt.silent then
@@ -116,5 +117,14 @@ at = scene({ key = "lbrs", map = 229, level = 60, home = { 1, -6868, 730 }, five
 expect(at and has("run 7 end lbrs"), "the raid's five in the Spire, bound over the sea: by the stone", all())
 at, words = scene({ key = "smcath", map = 189, level = 41, home = { 0, -857, -568 }, five = { "Degdan", "Degmir", "Degzan", "Degvar", "Degbel" } })
 expect(not at and words == 0 and has("not where we walk back from"), "home a long road from this door: on foot", all())
+-- Overlord Wyrmthalak, Gardan's five, 2026-12-28 04:08:17: one or two places free, an item
+-- quest open, his body three yards off, and all five went home from it.
+local RAID, INN = { "Vendan", "Venmir", "Ventok", "Vensyn", "Venbel" }, { 1, -6868, 730 }
+local WANTS = { { id = 1, objectives = { { kind = "item", id = 12345, have = 0, need = 1 } } } }
+at = scene({ key = "lbrs", map = 229, level = 60, home = INN, five = RAID, body = 900, by = 3, free = 1, quests = WANTS, ticks = 340 })
+expect(opened and at and at > opened, "a raid five's boss with the quest's places alone free: opened, then home", tostring(opened) .. " " .. all())
+local JUNK = { STONE, { guid = "junk", entry = 9308, name = "Grime", quality = 0, sell_price = 38, count = 2 } }
+at = scene({ key = "lbrs", map = 229, level = 60, home = INN, five = RAID, body = 900, by = 3, free = 0, quests = WANTS, bags = JUNK, ticks = 340 })
+expect(at and not opened and thrown == 0, "no place at all: nothing thrown away for it, and not waited for without end", tostring(opened) .. " " .. thrown .. " " .. all())
 expect(scene({ memory = "x" }), "memory of another shape: no error", all())
 if bad > 0 then error("failed: " .. bad) end
