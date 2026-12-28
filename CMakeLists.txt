@@ -33,6 +33,7 @@ add_library(wbcore STATIC
   src/base/disk.cpp
   src/crypto/crypto.cpp
   src/net/tcp.cpp
+  src/net/way.cpp
   src/net/auth.cpp
   src/net/world_socket.cpp
   src/net/warden.cpp
