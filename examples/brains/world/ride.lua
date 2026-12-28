@@ -178,7 +178,16 @@ function M.resting(obs)
   return till ~= nil and obs.tick < till and till - obs.tick <= 7200
 end
 
-function M.step(obs, route, walk)
+-- Where to stand on the open deck, in the ship's own frame, by its entry: for the stream (without, wb.board puts us beside
+-- one of the crew, and that was the galley of the Bravery). Between two of the crew on one deck, by the melee lead from the
+-- published creature table (maps 588 and 591), so the height is right; a rail or a hatch may still be in the way. For one
+-- told "on deck" (over_sea.lua) only, until each has been stood on and looked at.
+M.DECK = {
+  [176310] = { 9.45, 4.05, 11.74 },      -- The Bravery
+  [164871] = { -5.20, -6.43, -17.60 },   -- The Thundercaller
+}
+
+local function step(obs, route, walk)
   local r = store()
   if r.failed_till and obs.tick < r.failed_till then return "failed" end
   if r.name ~= route.name or r.to_map ~= route.to.map then
@@ -257,7 +266,10 @@ function M.step(obs, route, walk)
   local t = docked(obs, route.to)
   if t and obs.tick - (r.board_at or -999) > 20 then
     r.board_at, r.tries = obs.tick, r.tries + 1
-    local ok, why = wb.board(t.guid)
+    local spot = memory.on_deck == true and M.DECK[t.entry]
+    if spot then wb.log(string.format("to the open deck of the %s, at %.1f %.1f %.1f on it", route.name, spot[1], spot[2], spot[3])) end
+    local ok, why
+    if spot then ok, why = wb.board(t.guid, spot[1], spot[2], spot[3]) else ok, why = wb.board(t.guid) end
     wb.log("boarding the " .. route.name .. (ok and "" or (": refused, " .. tostring(why))))
     if r.tries >= 4 then
       wb.log("could not board the " .. route.name .. " four times: not riding for half an hour")
@@ -272,6 +284,18 @@ function M.step(obs, route, walk)
     return "failed"
   end
   return "waiting"
+end
+
+-- The stream is told of it (journey.lua). (Loaded from the dungeon folder too: crossing.lua.)
+local told
+function M.step(obs, route, walk)
+  local how = step(obs, route, walk)
+  if not told then
+    local ok, found = pcall(include, "journey")
+    told = ok and type(found) == "table" and found or include("world/journey")
+  end
+  told.tick(obs, route, how)
+  return how
 end
 
 return M

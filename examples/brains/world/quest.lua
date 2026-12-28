@@ -596,8 +596,18 @@ local function put_back(obs, id)
 end
 M.put_back = put_back      -- for quest_places.lua: nobody goes back for what it will not take
 
+-- All the work of these lies in the cave under Blackfathom's ruins, and the walking map has no way down there. By our own
+-- logs to 27 Dec, 20:40: 6563 taken 764 times and 1275 32 times, neither ever handed in; 88 of ours were told 631 times of
+-- 22 places there that no way leads to them, and ran to and fro on the roof from one to the next (47 bouts of turning about
+-- in the hour from 19:35, of 87). Until the gap at Blackfathom's door is
+-- mended (bfd in dungeon/instances.lua): from the door, in the same cave, a whole way leads to three of four sapphires looked
+-- up, from outside to none (Rexxar, 27 Dec). Who mends it takes the two off. What a dungeon five keeps is another matter.
+M.NO_WAY = { [6563] = true, [1275] = true }
+local function no_way(obs, id) return M.NO_WAY[id] == true and not include("company").keeps(obs, id) end
+
 local function acceptable(obs, id, level, cls, held)       -- held: all it asks for is in our bags
   local q = store()
+  if not held and no_way(obs, id) then return false end
   if cls then
     -- Whatever its level and wherever its work: what it teaches is ours.
     if in_log(obs, id) or #obs.quests >= LOG_FULL then return false end
@@ -620,6 +630,8 @@ local function acceptable(obs, id, level, cls, held)       -- held: all it asks 
   end
   return true
 end
+
+M.acceptable = acceptable    -- for dev/brain-checks/no_way_down.lua
 
 -- One quest giver, one step a tick: walk up, greet, do one thing, greet again.
 local function talk_to(obs, unit)
@@ -906,6 +918,20 @@ local function company(obs)
   return false
 end
 
+-- A partner for work that is not for one alone: beside us (company) when it is taken up, and from then on until none of
+-- the party is in view. With one line for both, work that lay past it was taken up and dropped by turns: two steps
+-- towards it the partner was 60 yards off and the work closed, two steps back and it was open again. Of 306 bouts of
+-- turning about on the spot between a quest's place and other work from noon to 17:44 on 27 Dec, 284 were in a party.
+local function partnered(obs)
+  local q = store()
+  local with = company(obs)
+  if not with and q.partnered == true then
+    for _, m in ipairs(obs.party) do with = with or m.in_view == true and not m.dead end
+  end
+  q.partnered = with or nil
+  return with
+end
+
 -- What we have learned of ourselves at this level: lower for each fight lost to
 -- one or two, higher for each one won. See M.fought.
 local function nerve(obs)
@@ -1013,7 +1039,7 @@ local function fallen(obs, place, within)
   -- A camp reaches further than one spot: 150 yd (Dundan, 26, died again at
   -- Bael'dun 33 yd from a spot closed 14 minutes before, its goal 111 yd off).
   if m and obs.tick < m.till and obs.tick >= m.tick and m.map == obs.map and apart(m, place) < math.max(within or danger(), 150) and
-     not company(obs) then return true end
+     not partnered(obs) then return true end
   return false
 end
 M.fallen = fallen
@@ -1501,7 +1527,12 @@ local function shelved(obs, quest)
     return true
   end
   local facts = record_of(obs, quest.id)
-  return facts ~= nil and facts.level > obs.level + (company(obs) and 2 or 1)
+  return facts ~= nil and facts.level > obs.level + (partnered(obs) and 2 or 1)
+end
+-- Closed only because the partner it wants is gone.
+local function wants_partner(obs, quest)
+  local facts = not quest.complete and record_of(obs, quest.id)
+  return facts and facts.level == obs.level + 2 and not partnered(obs) or false
 end
 
 -- What a quest in the log has so far, all its objectives together.
@@ -1659,7 +1690,7 @@ local function shut_ground(obs)
     if f.times >= 2 and obs.level <= f.level and f.map == obs.map then circles[#circles + 1] = { x = f.x, y = f.y, r = danger(), half = danger() / 2 } end
   end
   local m = q.mobbed
-  if m and obs.tick < m.till and obs.tick >= m.tick and m.map == obs.map and not company(obs) then circles[#circles + 1] = { x = m.x, y = m.y, r = 150, half = 150 } end
+  if m and obs.tick < m.till and obs.tick >= m.tick and m.map == obs.map and not partnered(obs) then circles[#circles + 1] = { x = m.x, y = m.y, r = 150, half = 150 } end
   for _, c in ipairs(q.crowds or {}) do
     if obs.tick < c.till and c.map == obs.map then circles[#circles + 1] = { x = c.x, y = c.y, r = 45, half = 45 } end
   end
@@ -1868,10 +1899,10 @@ local function reaches_taker(obs, goal)
   -- A gap in the map that travel.to knows and crosses by itself (the keep's
   -- stairs, quest 343): a table. False: none. Nil: not planned yet.
   local tv = include("travel")
-  if not tv.gap_to then return "no" end
+  if not tv.gap_to then return "no", last[3] end
   local gap = tv.gap_to(obs, { map = goal.map, x = spot.x, y = spot.y, z = spot.z })
   if gap == nil then return nil end
-  return gap and "yes" or "no"
+  return gap and "yes" or "no", last[3]
 end
 
 -- Such a quest rests an hour, then four at a time: from another side there may
@@ -2096,6 +2127,8 @@ local function round(obs, go)
     -- 26, died at Bael'dun again 14 minutes after the first, 23 Dec).
     if goal.map ~= obs.map or not quest or quest.complete ~= goal.complete or shelved(obs, quest) or
        deadly(obs, goal, goal.complete and danger() / 2) then
+      -- Left behind by the partner on the way there: four times in ten minutes, and it waits (blocked).
+      if quest and goal.map == obs.map and wants_partner(obs, quest) then blocked(obs, goal, "no partner beside us") end
       goal, q.goal = nil, nil
     end
   end
@@ -2266,6 +2299,32 @@ local function round(obs, go)
       local b = q.below[goal.quest]
       q.below[goal.quest] = { at = obs.tick, till = obs.tick + (b and 57600 or 14400) }
       wb.log(string.format("the way to who takes quest %d ends on another level under or over them: not for %s", goal.quest, b and "four hours" or "an hour"))
+      q.goal, q.pin = nil, nil
+      if obs.moving then wb.stop() end
+      return true
+    end
+  end
+  -- Work under the floor we walk on, or over our heads: the same question, asked once we are near. The sapphires of quest
+  -- 6563 lie in the cave under Blackfathom's ruins, and no way leads down there: taken up 678 times by the newcomers and
+  -- never once done, they ran to and fro on the roof over them (27 Dec: 239 of 670 bouts of turning about, noon to 17:44).
+  -- What lies under water is hunted from the surface: only a way that ends well above that, too, is none (the fourth
+  -- sapphire, 3.9 yards deep in the cave: Rexxar). Nor where a lift leads.
+  if not goal.complete and goal.z and not goal.asked and obs.tick % 8 < 4 and apart(goal, obs) < BELOW_FLAT then
+    local height
+    goal.asked, height = reaches_taker(obs, goal)
+    -- The planner works on one question at a time, and the walk's own put ours out: asked in between, the answer took 30 to
+    -- 40 seconds of running to and fro (27 Dec, 18:20 to 19:00). So for a second out of two only ours is asked, and the
+    -- body goes on as it was: of 45,600 slow plans that day 99 in 100 took less than half a second.
+    if not goal.asked then return true end
+    if goal.asked == "no" then
+      local _, surface
+      if wb.water then _, surface = wb.water(goal.x, goal.y, goal.z) end
+      if surface and height and height <= surface + 8 or include("travel").lift_leads(obs, goal) then goal.asked = "yes" end
+    end
+    if goal.asked == "no" then
+      wb.log(string.format("the work of quest %d at %.0f %.0f %.0f is on another level, no way there: not for an hour", goal.quest, goal.x, goal.y, goal.z))
+      q.been[goal.key] = obs.tick + 14400
+      blocked(obs, goal, "no way")
       q.goal, q.pin = nil, nil
       if obs.moving then wb.stop() end
       return true
@@ -2992,13 +3051,14 @@ function M.graze(obs, go, easy)
   end
   if not goal then
     local least
+    local side = include("travel").side(obs)
     for entry, spots in pairs(q.spots) do
       if spots.level and spots.level <= high and spots.level >= low then
         for _, p in ipairs(wb.spawns and wb.spawns(entry, 24) or {}) do
           local key = "g" .. math.floor(p.x / 40) .. ":" .. math.floor(p.y / 40)
           local far = by_the_way(obs, ways, p) + (obs.level - spots.level) * 60      -- Those of our level give the most.
           if (not least or far < least) and not (q.been and q.been[key] and obs.tick < q.been[key]) and
-             not deadly(obs, p) and not crowded(obs, p) then
+             not deadly(obs, p) and not crowded(obs, p) and not (side and include("guarded").at(obs.map, p.x, p.y, side)) then
             far = far + put_last(obs, p.x, p.y, LAST_GROUND)
             if not least or far < least then
               goal, least = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key, since = obs.tick, easy = easy or false, fx = obs.x, fy = obs.y }, far
@@ -3188,6 +3248,11 @@ local function make_room(obs, q)
           wb.quest_drop(quest.id)
           return true
         end
+      elseif not quest.complete and no_way(obs, quest.id) then
+        q.failed_drop = obs.tick
+        wb.log("dropping quest " .. quest.id .. ": no way leads to its work")
+        wb.quest_drop(quest.id)
+        return true
       end
     end
   end

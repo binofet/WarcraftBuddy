@@ -181,7 +181,8 @@ function M.tool(entry)
   return f ~= nil and f.class == 2 and f.subclass == 14
 end
 
-local function improves(obs, entry)
+-- as_new: measured against what is worn as if whole, not a broken piece as none.
+local function improves(obs, entry, as_new)
   local facts = item_facts(entry)
   local slots = facts and SLOTS[facts.inventory_type or 0]
   if not slots or (facts.class ~= 2 and facts.class ~= 4) or not usable(obs, facts) then return nil end
@@ -189,7 +190,7 @@ local function improves(obs, entry)
   -- where known, else item level, quality and armour).
   local best, gain = nil, 0.5
   local main_gain
-  local main = worn_in(obs, 15)
+  local main = worn_in(obs, 15, as_new)
   local two_handed = main and main.inventory_type == 17
   -- A tool in the main hand is no weapon, and the shield beside it no reason against a two-hander: tanks of 21 to 24
   -- came out of the Wailing Caverns with a Skinning Knife (1.2 damage a second) and a shield, which outweighed any
@@ -201,8 +202,8 @@ local function improves(obs, entry)
       allowed = not two_handed and (facts.class == 4 or skilled("Dual Wield"))
     end
     if allowed then
-      local other = not (tool and slot == 15) and worn_in(obs, slot)
-      local off = not tool and facts.inventory_type == 17 and worn_in(obs, 16)
+      local other = not (tool and slot == 15) and worn_in(obs, slot, as_new)
+      local off = not tool and facts.inventory_type == 17 and worn_in(obs, 16, as_new)
       local g = class.gain(obs, entry, other and other.entry, off and off.entry) or -1
       if slot == 15 then main_gain = g end
       if g > gain then best, gain = slot, g end
@@ -474,6 +475,18 @@ local function spare_arm(obs)
   return best, most
 end
 
+-- Something we wear is broken and the purse does not mend all that is worn down: then what lies unused in the bags is
+-- money. On 27 Dec 9 of 212 wore a broken piece, 8 of them could not pay, and all 8 carried gear no rule let them sell;
+-- for 6 it was enough. Rakfay went three hours with 3 silver, six pieces broken and 73 silver's worth in the bags.
+local needy_obs, needy_was
+local function needy(obs)
+  if needy_obs == obs then return needy_was end
+  local gone = false
+  for _, item in ipairs(obs.items or {}) do if item.worn and class.broken(item) then gone = true break end end
+  needy_obs, needy_was = obs, gone and (obs.money or 0) < M.repair_estimate(obs)
+  return needy_was
+end
+
 local function junk(obs, item, keep)
   if not carried(item) or (item.sell_price or 0) == 0 then return false end
   local spare = spare_arm(obs)
@@ -484,7 +497,8 @@ local function junk(obs, item, keep)
   if ours and ours[item.entry] and (obs.free_slots or 0) > 2 then return false end
   local f = item_facts(item.entry)
   if protect.fishing(item, f) then return false end
-  if not f or not f.sell_price or f.class == 13 or item.quality >= 3 then return false end
+  if not f or not f.sell_price or f.class == 13 then return false end
+  if item.quality >= 3 and not (item.quality == 3 and (f.class == 2 or f.class == 4) and (f.required_level or 0) <= obs.level and needy(obs)) then return false end
   if f.class == 12 then return spare_quest_item(obs, item, f) end
   if keep and keep[item.entry] then return false end
   -- Shirts and tabards are for looks and may be a present: never money for us.
@@ -505,7 +519,8 @@ local function junk(obs, item, keep)
   elseif f.class == 2 or f.class == 4 then
     -- Kept while we will grow into it within a couple of levels.
     if (f.required_level or 0) > obs.level and (f.required_level or 0) <= obs.level + 2 then return false end
-    return improves(obs, item.entry) == nil
+    -- A broken one is no better than the broken one worn in its place only because that counts as none.
+    return improves(obs, item.entry, class.broken(item)) == nil
   end
   return true
 end
@@ -537,21 +552,23 @@ local function junk_item(obs, keep)
   local making = making_room(obs, m)
   local want = making and type(m.places) == "number" and math.max(m.places, 6) or 6     -- (M.sell)
   if free <= 2 or free < want and making then m.clearing = true elseif free >= want then m.clearing = nil end
-  local first, n, spare, worth = nil, 0, nil, math.huge
+  local first, n, spare, worth, blue = nil, 0, nil, math.huge, nil      -- blue pieces last: gone for good (needy)
+  local clearing = m.clearing or needy(obs)
   for _, item in ipairs(obs.items) do
     local f = item_facts(item.entry)
-    local scroll = m.clearing and spare_scroll(item, f, keep)
+    local scroll = clearing and spare_scroll(item, f, keep)
     if scroll or junk(obs, item, keep) then
       if scroll or f and f.class == 12 then
-        if m.clearing then
+        if clearing then
           n = n + 1
           local w = (item.sell_price or 0) * (item.count or 1)
           if w < worth then spare, worth = item, w end
         end
+      elseif item.quality >= 3 then blue, n = blue or item, n + 1
       else first, n = first or item, n + 1 end
     end
   end
-  return first or spare, n
+  return first or spare or blue, n
 end
 
 -- Puts on what is better and hangs up spare bags, one piece a call.
@@ -835,7 +852,7 @@ function M.see(obs)
     keep_training(obs, m)
   end
   m.tick = obs.tick
-  if m.job and type(m.job.trip) == "table" and wb.flying and wb.flying() == true then m.job.trip.flew = true end      -- (judged where it lands: M.step)
+  if m.job and type(m.job.trip) == "table" and wb.flying and wb.flying() == true then m.job.trip.flew = true end      -- (judged where it lands: M.step; by ship: lessons_away.lua)
   -- When an enemy player was last about: one in sight, or a rally run call
   -- going on near us. errands.rest walks to the inn only then.
   for _, u in ipairs(obs.units or {}) do
@@ -938,7 +955,10 @@ end
 -- When to see the trainer: when the level of the next lesson on the last
 -- list is reached and it can be paid, or a lesson then too dear now can be.
 -- Before the first visit, as soon as there is money for a cheap one.
--- Money kept back from lessons, for the next repair: the largest of our own last eight bills, and never under level^2.
+-- Money kept back from lessons: one full repair of what we wear now, from broken to whole, at the price our own repairs
+-- were (Thrall, 27 Dec: broken gear costs more fights than a lesson brings). By the bills, as before, 195
+-- of 212 kept less than that: at 40 to 49 4,455 c in the middle, a full repair being 7,428.
+-- Until the price is known, or an item's level: the largest of our own last eight bills, and never under level^2.
 -- (Zulgor, 41, came home from its lessons with 5,176 c, 1,681 of them kept back; its bills that night were 2,093 to 4,444.
 -- Of the residents' 1,615 bills to 27 Dec level^2 covers 60 in 100. The largest of the last one, four and eight covers the
 -- next in 51, 76 and 84. A small bill says little of the next: Targor, 42, paid 14 c and went to its lessons, came home with
@@ -960,10 +980,14 @@ local function habits()                    -- what we paid and what we press: m.
   end
   return m
 end
-local function floor_money(obs)
+local function by_bills(obs)
   local most = obs.level * obs.level
   for _, paid in ipairs(habits().bills) do if type(paid) == "number" and paid > most then most = paid end end
   return most
+end
+local function floor_money(obs)
+  local full = M.full_repair(obs)
+  return full or by_bills(obs)
 end
 -- Each press of a spell on our class's list, by name: what we fight with. Once a press, by its id; ids begin anew with a client.
 function count_presses(obs)
@@ -1029,7 +1053,7 @@ local FIGHTER = { [1] = true, [2] = true, [3] = true, [4] = true }
 -- Dunsyn (rogue 24) had 24 of its 121 silver to spend and passed a Kris of 10.9 damage a second for 68 at every
 -- repair, a dagger of 7.1 in hand (Rexxar, 26 Dec).
 local function arm_purse(obs, m)
-  return math.max(purse(obs, m) * 0.6, purse(obs, m, true) - M.repair_estimate(obs) - floor_money(obs))
+  return math.max(purse(obs, m) * 0.6, purse(obs, m, true) - math.max(M.repair_estimate(obs) + by_bills(obs), floor_money(obs)))
 end
 
 local function better_arm(obs, m, npc)
@@ -1109,7 +1133,7 @@ local function needs(obs, keep)
   -- memory.bags_full when the bags refuse loot.
   local full = obs.free_slots <= 2 or memory.bags_full
   if spoils > 0 and full then n.sell = "urgent"
-  elseif spoils > 0 and arm < 0.2 or m.unpaid and spoils >= 3 then n.sell = "strong"
+  elseif spoils > 0 and (arm < 0.2 or needy(obs)) or m.unpaid and spoils >= 3 then n.sell = "strong"
   elseif spoils >= 4 then n.sell = "weak" end
   -- Three pieces of armour gone: one creature of our own level is too much now,
   -- until every piece is whole again. Set beside `broken`, which is the weapon.
@@ -1567,10 +1591,13 @@ local LAST = 10000
 
 local function choose(obs, wanted, cap)
   local m, best, score = state(), nil, nil
+  -- An urgent repair is not shut out by closed ground we stand in ourselves: the danger is here already. Zagbel, in rags, taken by
+  -- the stone to Tarren Mill, closed to it since 12 minutes, passed the smith 170 yd off and died six times more (Tirion, 27 Dec).
+  local inside = wanted.repair == "urgent" and M.closed and M.closed(obs, obs)
   for entry, npc in pairs(m.npcs) do
     -- One that killed us on the way at this level is for when we are near (see M.step).
     local deadly_way = npc.killed_on_way and obs.level <= npc.killed_on_way and travel.distance(obs, npc) > 150
-    local shut = M.closed and npc.map == obs.map and travel.distance(obs, npc) > 60 and M.closed(obs, npc)
+    local shut = M.closed and npc.map == obs.map and travel.distance(obs, npc) > 60 and not (inside and npc.mends) and M.closed(obs, npc)
     if npc.map == obs.map and not shut and not npc.camp and not deadly_way and not out_of_reach(npc) and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
       local far, use = travel.distance(obs, npc), 0
       for need, how in pairs(wanted) do
@@ -1644,7 +1671,20 @@ local function beside_too(obs, npc, way, worth)
 end
 local function homeward(obs, job)
   if job.wanted.repair ~= "urgent" then return false end
-  return travel.home(obs, "no way to a mender from " .. string.format("%.0f %.0f", obs.x, obs.y))
+  local gone = travel.home(obs, "no way to a mender from " .. string.format("%.0f %.0f", obs.x, obs.y))
+  if gone then state().stoned = { map = obs.map, x = obs.x, y = obs.y } end
+  return gone
+end
+-- Home by it (nearer home than where it was pressed): the need given up out there (give_up) is asked for at once. Of 49 who
+-- took the stone 14 stood by the smith and set out for him three minutes later, as long as that rests (Tirion, 27 Dec).
+local function landed(obs, m)
+  local from, map, x, y = m.stoned, nil, nil, nil
+  if type(from) ~= "table" or type(from.x) ~= "number" or not wb.home then m.stoned = nil return end
+  map, x, y = wb.home()
+  if map ~= obs.map or not x then return end
+  local function off(p) return (obs.x - p.x) ^ 2 + (obs.y - p.y) ^ 2 end
+  if from.map == map and off(from) <= off({ x = x, y = y }) then return end
+  m.stoned, m.cool.repair = nil, nil
 end
 
 local function give_up(obs, job, why)
@@ -1803,7 +1843,8 @@ local function take_lesson(obs, job, unit)
       -- Lessons that neither hurt, heal nor guard (a taunt, a stance for a
       -- tank) only from money to spare: Dunnus paid 54 silver for Righteous
       -- Fury and Hand of Reckoning and was left with 45 copper for repairs.
-      local floor = role and (SHARED[s.name] and 0 or reserve) or order.floor(obs.class, s, obs.level) / (obs.level * obs.level) * reserve
+      local floor = role and (SHARED[s.name] and 0 or reserve) or order.floor(obs.class, s, obs.level) / (obs.level * obs.level) * by_bills(obs)
+      if floor > 0 then floor = math.max(floor, reserve) end
       if worthy or s.cost <= obs.money - floor then
         open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = order.merit(s.spell),
                             key = role and role - 10 or lesson_key(obs, s, known), floor = floor, role = role }
@@ -1953,6 +1994,19 @@ function M.repair_estimate(obs)
   if not rate then return 0 end
   for _, item in ipairs(obs.items or {}) do
     if item.worn and (item.max_durability or 0) > 0 and item.durability < item.max_durability then points = points + mending_price(item) end
+  end
+  return math.ceil(points * rate)
+end
+-- Copper for one full repair of all we wear, broken to whole; nil while our price or an item's level is not known.
+function M.full_repair(obs)
+  local rate, points = mending_rate(), 0
+  if not rate then return nil end
+  for _, item in ipairs(obs.items or {}) do
+    if item.worn and (item.max_durability or 0) > 0 then
+      local f = item_facts(item.entry)
+      if not (f and f.item_level) then return nil end
+      points = points + item.max_durability * (f.item_level + 1)
+    end
   end
   return math.ceil(points * rate)
 end
@@ -2234,6 +2288,7 @@ end
 
 -- What a craft's lessons and goods may cost: the purse, less the repair.
 function trades.spare(obs) return purse(obs, state()) - M.repair_estimate(obs) end
+function trades.mending(obs) return M.repair_estimate(obs) end
 
 -- The auction house for who has no policy of its own for it (trades.markets): what our recipes, quests and errands ask for
 -- is bought, what we have no use for put up. Of 1,483 newcomers none had ever put up a thing; they held 2,225 copper bars,
@@ -2246,13 +2301,16 @@ function house(obs, m, keep)
   local kept = obs.money - trades.spare(obs)
   local mats = type(memory.trades) == "table" and type(memory.trades.mats) == "table" and memory.trades.mats or {}
   market.news(obs)
-  m.housing = supply.collect(obs, nil, go) or
+  supply.want(obs, {})                                     -- orders that came to nothing are given up
+  local stock = type(memory.trades) == "table" and type(memory.trades.stock) == "table" and memory.trades.stock or nil
+  m.housing = include("stuff").step(obs, go, { stock = stock, money = trades.allowance(obs), spent = function(c, got) trades.spend(obs, c, got) end }) or
+    supply.collect(obs, nil, go) or
     market.buy(obs, { mana = 0, heal = 0, keep = kept, share = 0.2, uses = function() return include("uses").list(obs, M.uses(obs)) end }, go) or
     market.stand(obs, { keep = kept, food = provision, better = function(entry) return M.betters(obs, entry, true) ~= nil end,
       junk = function(item)
         local f = item_facts(item.entry)
         -- Materials: ours only while a recipe of ours goes through them; ore is kept from vendors, not from here (mine.lua).
-        if f and f.class == 7 and not trades.tool(item.entry) and not mats[item.entry] and not (keep and keep[item.entry]) then return true end
+        if f and f.class == 7 and not trades.tool(item.entry) and not mats[item.entry] and supply.promised(item.entry) == 0 and not (keep and keep[item.entry]) then return true end
         return junk(obs, item, keep)
       end }, go) or nil
   return m.housing == true
@@ -2261,6 +2319,7 @@ end
 function M.step(obs, keep, reach)
   local m = state()
   restore_training(obs, m)
+  if m.stoned then landed(obs, m) end
   if obs.in_combat or obs.dead or obs.ghost then return false end
   if travel.homing(obs) then return true end
   if waiting(obs) then return m.job ~= nil end

@@ -34,22 +34,29 @@ local function way(from, to)
   return { { to.x, to.y, to.z } }
 end
 local through_shut = 0
+local lag   -- ticks between two words of one of us; nil: a word every look
 local function turn(goal, inside, act, away)
   tick = tick + 1
   if opened and tick - opened >= 12 then door.ready, opened = true, nil end
   local answers = {}
   for i, me in ipairs(five) do
-    if not me.gone and not me.dead then
+    if not me.gone and not me.dead and not (me.drinks and me.drinks > tick) then   -- one that drinks does nothing else
       local units, party = {}, {}
       for j, m in ipairs(five) do
         if j ~= i then
-          units[#units + 1] = { name = m.name, x = m.x, y = m.y, z = m.z, guid = "p" .. j }
-          party[#party + 1] = { name = m.name, unit = not m.gone and not m.away and #units or nil, online = not m.off, dead = m.dead }
+          if not m.gone and not m.away then units[#units + 1] = { name = m.name, x = m.x, y = m.y, z = m.z, guid = "p" .. j } end
+          party[#party + 1] = { name = m.name, x = m.gone and 190 or m.x, y = m.gone and 126 or m.y,   -- the frame: never a height or a map
+                                 unit = not m.gone and not m.away and #units or nil, online = not m.off, dead = m.dead }
         end
       end
       memory = me.memory
       memory.now, memory.heard = tick / 4, {}
-      for j, m in ipairs(five) do if j ~= i then memory.heard[string.lower(m.name)] = { x = m.x, y = m.y, z = m.z, map = m.gone and 289 or 0, time = tick / 4 } end end
+      for j, m in ipairs(five) do if j ~= i then 
+        -- What "hi" gives: the map and the height, no place.
+        if not lag or not m.word or (tick + j) % lag == 0 then m.word = { z = m.z, map = m.gone and 289 or 0, time = tick / 4 } end
+        m.word.busy = m.drinks and m.drinks > tick or false
+        memory.heard[string.lower(m.name)] = m.word
+      end end
       wb.stop = function() me.path = {} return true end
       wb.use_object = function() clicks = clicks + 1 if door.ready then door.ready, opened = false, tick end end
       wb.raw_approach = function() local k = before(me) and 2.8 or -2.8 me.path = { { door.x + 0.456 * k, door.y - 0.89 * k, 94 } } return true end   -- three yards from the door's own place
@@ -99,6 +106,7 @@ expect(run(200, PORTAL, 289, enter, function() return count(function(m) return m
 
 -- 2. One was left before it: nobody goes in, the key opens again from behind.
 start({ { 1272, -2559 }, { 1273, -2558 }, { 1272, -2557 }, { 1274, -2558 }, { 1255, -2595 } }, { Hoxdan = true })
+for _, m in ipairs(five) do m.memory.outer_door = { guid = door.guid, there = not before({ x = 1272, y = -2559 }) and true or false, since = tick, last = tick, n = 1, met = true } end
 run(4, PORTAL, 289, enter)
 expect(count(function(m) return m.gone end) == 0, "one left before it: the four behind it wait")
 n = run(200, PORTAL, 289, enter, function() return behind() == 5 end)
@@ -141,12 +149,68 @@ expect(turn(PORTAL, 289).Hoxdan == "on", "all behind it: on to the portal")
 start({ FRONT }, { Hoxdan = true })
 expect(turn({ x = 1250, y = -2600, z = 91 }, nil).Hoxdan == "on" and clicks == 0, "going elsewhere: the door is nothing to us")
 
+-- A door in view that our way never led through: nobody waits for one who is on its other side.
+start({ { 1275, -2552 }, { 1276, -2553 }, { 1274, -2551 }, { 1275, -2551 }, { 1255, -2595 } }, { Hoxdan = true })
+expect(turn(PORTAL, 289).Hoxdan == "on" and clicks == 0, "a door beside our way: on, whoever stands beyond it")
+
 -- 9. Memory of another shape.
 for _, shape in ipairs({ 3, "x", { guid = 1 }, { guid = "F11002AA22000001", there = true } }) do
   start({ FRONT }, { Hoxdan = true })
   for _, m in ipairs(five) do m.memory.outer_door = shape end
   local ok, e = pcall(turn, PORTAL, 289)
   expect(ok, "memory of another shape: no error", e)
+end
+-- 9b. A word is some seconds old, and whoever is inside comes out again when the leader
+-- stays outside. (Guxdan's five, 2026-12-27 17:04:02 on: in and out, every ten seconds.)
+for _, every in ipairs({ 1, 12 }) do
+  start({ FRONT, { 1262, -2580 }, { 1264, -2582 }, { 1261, -2579 }, { 1262, -2582 } }, { Hoxdan = true })
+  lag, five[1].x, five[1].y = every, 1261, -2585
+  local back = 0
+  n = run(200, PORTAL, 289, enter, function()
+    for _, m in ipairs(five) do
+      if m.gone then
+        m.inside = (m.inside or 0) + 1
+        if m.inside > 12 and not five[1].gone then back = back + 1 m.gone, m.inside, m.x, m.y, m.path = nil, nil, FRONT[1], FRONT[2], {} end
+      end
+    end
+    return count(function(m) return m.gone end) == 5
+  end)
+  expect(n and clicks == 1 and back == 0, "a word every " .. every .. " ticks: in they all go, and nobody comes back out", tostring(n) .. " ticks, clicks " .. clicks .. ", back " .. back)
+end
+lag = nil
+-- 9c. One drinks at the door: not opened before that one is done. (Ragdan's five, 2026-12-27 20:20:29.)
+start({ FRONT }, { Hoxdan = true })
+run(200, PORTAL, 289, nil, function() five[4].drinks = tick + 40 return clicks > 0 or behind() == 0 and five[4].x > 1264 and tick > 1030 end)
+expect(clicks == 0, "one at the door drinks: it stays shut", clicks)
+n = run(200, PORTAL, 289, enter, function() return behind() == 5 end)
+expect(n and clicks == 1 and through_shut == 0, "the drink is over: opened once, all five through", tostring(n) .. " " .. clicks .. " " .. through_shut)
+-- One that drinks again and again: fifteen minutes, then without that one.
+start({ FRONT }, { Hoxdan = true })
+local began = tick
+n = run(3000, PORTAL, 289, enter, function() five[4].drinks = tick + 2 return clicks > 0 end)
+expect(n == nil and clicks == 0, "one drinks without end: waited for", n)
+n = run(1000, PORTAL, 289, enter, function() five[4].drinks = tick + 2 return behind() == 4 end)
+expect(n and tick - began >= 3600 and tick - began < 3700 and has("on without them"), "fifteen minutes, then on without that one", tostring(n) .. " " .. tick - began)
+do   -- 9d. Stood 3.8 yards from the door's own place, 4.04 from its leaf: at the door. (Ragtok, 20:20:47.)
+  local leaf
+  for _, l in ipairs(include("door_leaves")[0]) do if l[1] == 101850 then leaf = l end end
+  local d = { guid = "F110018DDA001F19", entry = 101850, name = "Cathedral Door", type = 0, ready = true, x = leaf[2], y = leaf[3], z = leaf[8] }
+  local function there(busy, flags)
+    holder, memory = { Ragdan = true }, { now = 100, heard = { ragtok = { map = 0, z = 160.3, time = 100, busy = busy } } }
+    local used = 0
+    wb.use_object = function() used = used + 1 end
+    wb.path = function(x, y, z) return { length = 9, partial = false, points = { { (leaf[4] + leaf[6]) / 2, (leaf[5] + leaf[7]) / 2, z }, { x, y, z } } } end
+    for t = 1, 6 do
+      d.distance = math.sqrt((d.x - 2908.96) ^ 2 + (d.y + 820.2) ^ 2)
+      outer.step({ name = "Ragdan", tick = 5000 + t, time = 100, map = 0, x = 2908.96, y = -820.2, z = 160.3, moving = false, run_speed = 7, objects = { d },
+                   units = { { name = "Ragtok", guid = "p", x = 2909.99, y = -821.53, z = 160.3, unit_flags = flags or 8 } }, party = { { name = "Ragtok", unit = 1, online = true } } },
+                 { x = 2906.1, y = -813.8, z = 160.3 }, nil, { say = none, go = none, halt = none })
+    end
+    return used
+  end
+  expect(there(false) == 1, "where a member stops before the door, there it is at it", there(false))
+  expect(there(true) == 0, "but not while it drinks", there(true))
+  expect(there(false, 8 + 0x80000) == 0, "nor while it fights", there(false, 8 + 0x80000))
 end
 -- 10. The whole policy at the Scarlet Armory's outer door: the leader sent in, and
 -- a member told so.

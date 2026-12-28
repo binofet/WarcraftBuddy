@@ -1,0 +1,135 @@
+-- Materials by post, from whoever holds them to whoever works them (Malfurion, 27 Dec): some fourteen hundred copper bars
+-- lay in the newcomers' bags while four jewelers and thirty smiths could not make their first piece. Few come by an
+-- auctioneer; a mailbox is in every town. The order, the parcel and the payment are supply.lua's.
+--
+--   local stuff = include("stuff")
+--   stuff.step(obs, go, o)   -- true while on the way to, or at, a mailbox with parcels of ours
+--       o.stock  = { [item] = true }  what we would part with, or nil
+--       o.money  = copper that may go for materials now;  o.spent(copper) is told what a parcel cost, and what was in it
+--
+-- Each thing for sale has a board of its own, stuff<item><side>, so a buyer reads only the few it asks for.
+local M = {}
+
+local supply, workshop = include("supply"), include("workshop")
+local own = supply.own
+local LIST, FRESH, LOOK = 600, 1500, 120        -- seconds between two lists of ours; an older one is nobody's; between two looks
+local OPEN = 2                                  -- orders of ours at a time
+local POSTAGE, HERB, STACK = 30, 9, 5           -- copper a parcel costs the sender; a trade good's subclass; plants milled at once
+local WITHIN = 700                              -- yards to a mailbox: errands go no farther for goods
+local a = { made = {}, stat = {}, within = WITHIN }
+
+local function board(entry, side) return "stuff" .. entry .. side end
+-- Half way between what a vendor gives and what he asks: both are better off.
+function M.price(entry)
+  local f = wb.item(entry)
+  local low, high = f and f.sell_price or 0, f and f.buy_price or 0
+  if low <= 0 or high <= low then return nil end
+  local p = math.floor((low + high) / 2)
+  return p > low and p or nil, p > low and math.floor(POSTAGE / (p - low)) + 1 or nil      -- and the least that pays the postage
+end
+
+-- What is left of a thing, on its board at once: in the first forty minutes 1,955 of 2,276 orders found it sold out,
+-- for the board was only as new as the seller's last list (27 Dec).
+function M.hang(s, g)
+  if not s.stuff_side then return end
+  if g.stock >= (g.lot or 1) then
+    wb.post(board(g.entry, s.stuff_side), { at = math.floor((s.now or 0) / 300) * 300, price = g.price, stock = g.stock, lot = g.lot })
+  else
+    wb.post(board(g.entry, s.stuff_side), nil)
+    if type(s.stuff_up) == "table" then s.stuff_up[tostring(g.entry)] = nil end
+  end
+end
+
+local function list(obs, s, stock)
+  if s.listed and obs.time >= s.listed and obs.time - s.listed < LIST then return end
+  s.listed, s.stuff, s.me = obs.time, true, obs.guid
+  local side, n, goods, up = supply.side(obs), {}, {}, {}
+  s.stuff_side = side
+  for _, i in ipairs(own.holdings(obs)) do if stock[i.entry] and not i.worn then n[i.entry] = (n[i.entry] or 0) + (i.count or 1) end end
+  for entry, have in pairs(n) do
+    local price, lot = M.price(entry)
+    local free = have - supply.promised(entry)
+    if price and free >= lot then
+      goods[#goods + 1] = { entry = entry, price = price, stock = free, lot = lot }
+      up[tostring(entry)] = true
+      wb.post(board(entry, side), { at = math.floor(obs.time / 300) * 300, price = price, stock = free, lot = lot })
+    end
+  end
+  for entry in pairs(type(s.stuff_up) == "table" and s.stuff_up or {}) do if not up[entry] then wb.post(board(entry, side), nil) end end
+  s.goods, s.stuff_up = goods, up
+end
+
+-- The cheapest of a thing on our side: { seller, entry, price, stock, lot }.
+local function offer(obs, s, entry, most)
+  local best, same = nil, 0                                 -- of several as cheap any one, so that not all go to the first
+  local function see(name, g, at)
+    if math.abs(obs.time - (at or 0)) < FRESH and string.lower(name) ~= string.lower(wb.name or "") and (g.price or math.huge) <= most and
+       (g.stock or 0) >= (g.lot or 1) and not (s.refused[string.lower(name) .. entry] and obs.time < s.refused[string.lower(name) .. entry]) and
+       (not best or g.price <= best.price) then
+      same = best and g.price == best.price and same + 1 or 1
+      if same > 1 and math.random(same) > 1 then return end
+      best = { seller = string.lower(name), entry = entry, price = g.price, stock = g.stock, lot = g.lot or 1 } end
+  end
+  for _, name in ipairs(wb.posters(board(entry, supply.side(obs)))) do
+    local g = wb.posted(board(entry, supply.side(obs)), name)
+    if type(g) == "table" then see(name, g, g.at) end
+  end
+  for _, one in ipairs(supply.sellers(obs)) do
+    for _, g in ipairs(one.shop.goods or {}) do if g.entry == entry then see(one.name, g, one.shop.at) end end
+  end
+  return best
+end
+-- Plants for a scribe: the lowest kind an artisan has too many of.
+local function herb(obs, s)
+  local best, low
+  for _, one in ipairs(supply.sellers(obs)) do
+    for _, g in ipairs(one.shop.goods or {}) do
+      local f = wb.item(g.entry)
+      if f and f.class == 7 and f.subclass == HERB and g.stock >= STACK and workshop.mills(g.entry) and not workshop.barred(obs, g.entry) and (not low or (f.item_level or f.level or 0) < low) then
+        local o = offer(obs, s, g.entry, M.worth(g.entry))
+        if o then best, low = o, f.item_level or f.level or 0 end
+      end
+    end
+  end
+  return best
+end
+function M.worth(entry) local f = wb.item(entry) return f and math.max(f.buy_price or 0, (f.sell_price or 0) * 4) or 0 end
+
+local function buy(obs, s, o)
+  if s.stuff_look and obs.time >= s.stuff_look and obs.time - s.stuff_look < LOOK then return end
+  s.stuff_look = obs.time
+  -- An order costs when its parcel is paid for: what is open is set aside, what was refused is free again.
+  local open, asked, money = 0, {}, o.money or 0
+  for _, x in ipairs(s.orders) do if x.kind == "stuff" then open, asked[x.entry], money = open + 1, true, money - x.count * x.price end end
+  if open >= OPEN or (obs.free_slots or 0) < 2 then return end
+  for _, m in ipairs(workshop.missing(obs)) do
+    local g
+    if m.item and not asked[m.item] then g = offer(obs, s, m.item, M.worth(m.item)) elseif m.herb then g = herb(obs, s) end
+    if g and not asked[g.entry] then
+      local each = m.each or STACK                             -- of no use in smaller numbers
+      local n = math.min(m.count, g.stock, math.floor(money / g.price))
+      n = math.floor(n / each) * each
+      if n >= each and n >= g.lot then
+        s.orders[#s.orders + 1] = { kind = "stuff", entry = g.entry, count = n, price = g.price, seller = g.seller, at = obs.time, stage = "asked" }
+        own.keep(s)
+        wb.tell(g.seller, string.format("supply:order %d %d %d %s", g.entry, n, g.price, obs.guid or ""))
+        wb.log(string.format("stuff: ordered %d %s of %s at %dc each", n, own.name_of(g.entry), g.seller, g.price))
+        return
+      end
+    end
+  end
+end
+
+function M.step(obs, go, o)
+  if not (wb.post and wb.posters and wb.posted and wb.tell and obs.time and obs.race) or obs.dead or obs.ghost or obs.in_combat then return false end
+  local s = own.store()
+  s.now = obs.time
+  if s.stuff_paid then if o.spent then o.spent(s.stuff_paid, s.stuff_got) end s.stuff_paid, s.stuff_got = nil, nil end
+  if s.selling then return false end                           -- an artisan at work has its own post
+  if o.stock and (next(o.stock) or s.stuff_up and next(s.stuff_up)) then list(obs, s, o.stock) end
+  if next(workshop.skills()) and (o.money or 0) > 0 then buy(obs, s, o) end
+  if #s.jobs + #s.sent > 0 and (s.round or not s.pending) then return supply.deliver(obs, a, go) == true end
+  return false
+end
+
+return M

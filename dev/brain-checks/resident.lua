@@ -691,15 +691,35 @@ do
   decide(at(9002, INN.x + 200, INN.y))
   expect(dest == nil and reached == 1, "a leave on: no homecoming", tostring(dest))
   memory.resident.home_done = true
-  -- Sick, the stone ready, home 150 yd off and then 2,000 yd off: neither walked nor hearthed to.
-  for i, d in ipairs({ 150, 2000 }) do
-    start(THERE)
+  -- Sick, no other inn near: home 150 yd off on foot, 2,000 yd off by the stone (48 of 100 who waited in the open were
+  -- killed, 15 of those who went home: 27 Dec). Far off without a stone it waits where it is.
+  local function sick_at(tick, d, stones)
     wb.services = function(flags) if flags == 0x10000 then return { { entry = INN.entry, x = INN.x, y = INN.y, z = INN.z, distance = d } } end return {} end
-    local o = at(9010 + i, INN.x + d, INN.y)
-    o.auras, o.items = SICK, { stone }
+    local o = at(tick, INN.x + d, INN.y)
+    o.auras, o.items = SICK, stones
     decide(o)
-    expect(dest == nil and #uses == 0 and reached == 1 and memory.resident.sick.no_way == true, "a leave on, sick " .. d .. " yd from home: no walk and no stone, it waits where it is", #uses)
+    return memory.resident.sick
   end
+  start(THERE)
+  local c = sick_at(9010, 150, { stone })
+  expect(dest and dest.x == INN.x and #uses == 0 and not c.no_way, "a leave on, sick 150 yd from home: on foot, the stone is kept", #uses)
+  start(THERE)
+  local going = inc.travel.to
+  inc.travel.to = function(_, to) dest = to return "stuck" end
+  c = sick_at(9012, 150, { stone })
+  expect(#uses == 1 and not c.no_way, "no way there on foot: the stone", #uses)
+  start(THERE)
+  c = sick_at(9014, 150, {})
+  expect(#uses == 0 and reached == 1 and c.no_way == true, "no way and no stone: it waits where it is", #uses)
+  inc.travel.to = going
+  start(THERE)
+  c = sick_at(9016, 2000, { stone })
+  expect(dest == nil and #uses == 1 and uses[1] == stone.guid and not c.no_way, "a leave on, sick 2000 yd from home: by the stone, not on foot", #uses)
+  c = sick_at(9116, 5, { stone })
+  expect(dest == nil and #uses == 1 and c.arrived ~= nil and not c.no_way, "and there it stays till well", #uses)
+  start(THERE)
+  c = sick_at(9018, 2000, {})
+  expect(dest == nil and #uses == 0 and reached == 1 and c.no_way == true, "far off and no stone: no walk, it waits where it is", #uses)
   start(THERE)
   wb.services = function(flags) if flags == 0x10000 then return { { entry = INN.entry, x = THERE.x, y = THERE.y, z = 10, distance = 120 } } end return {} end
   local o = at(9020, THERE.x + 120, THERE.y)

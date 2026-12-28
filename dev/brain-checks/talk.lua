@@ -248,4 +248,40 @@ expect(pcall(decide, { tick = 9000, time = 2250, guid = "0000000000000342", map 
                        presses = {}, auras = {}, objects = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false }),
        "a chore of another shape in memory: no error")
 
+-- The client still holds his words of a run before (the same guid in a fresh copy):
+-- nothing is chosen before he has answered our own hello. (Degdan's five, 2026-12-27
+-- 12:55:00 and 16:36:13: chosen from the menu of 10:16, and he never stirred.)
+do
+  local hello_was, select_was, ERR, tick_now, vain = wb.quest_hello, wb.gossip_select, nil, 0, 0
+  local answered
+  wb.quest_hello = function(g) hello = hello + 1 ERR = { id = 70 + hello, kind = "quest_hello", stage = "sent", guid = g, age = 0 } return true, ERR.id end
+  wb.gossip_select = function(g, i) if not answered then vain = vain + 1 end chosen[#chosen + 1] = i return true end
+  said, kept, hello, chosen = {}, nil, 0, {}
+  dialog = { npc = ADAMANT, options = { { index = 0, text = "Please unlock the courtyard door." } } }
+  for k in pairs(inc) do inc[k] = nil end
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance sfk")
+  memory.woke, memory.inside, memory.phase = "used", true, "ready"
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+  memory.stop, memory.since = 2, 1000
+  local stop, since = include("instances").instances.sfk.stops[2], nil
+  for tick = 1, 60 do
+    local t = tick + 4000
+    if ERR and not since then since = tick end
+    if since and tick - since >= 20 and not answered then
+      answered, ERR.stage = true, "done"
+      dialog = { npc = ADAMANT, options = { { index = 3, text = "Please unlock the courtyard door." } } }
+    end
+    memory.now = t / 4
+    decide({ tick = t, time = t / 4, guid = "0000000000000342", map = 33, x = stop.x + 1, y = stop.y, z = stop.z, facing = 0, health = 900, max_health = 900,
+             power = 0, max_power = 1000, power_type = 1, level = 26, class = 1, money = 10000, free_slots = 20, items = {}, party = {}, errands = { ERR }, presses = {}, auras = {},
+             units = { { guid = ADAMANT, entry = 3849, name = "Deathstalker Adamant", hostile = false, dead = false, is_player = false, health = 500, max_health = 500,
+                         x = stop.x, y = stop.y, z = stop.z, distance = 1, unit_flags = 0 } },
+             objects = { { guid = "F110000000004F2F", entry = 18895, name = "Courtyard Door", type = 0, x = -242.6, y = 2159.1, z = 90.6, distance = 46, ready = true } },
+             in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false })
+  end
+  expect(vain == 0 and hello == 1 and chosen[1] == 3, "the words of a run before are not chosen from: hello first, then what is answered", vain .. " in vain, hello " .. hello .. ", chosen " .. tostring(chosen[1]))
+  wb.quest_hello, wb.gossip_select = hello_was, select_was
+end
 if bad > 0 then error("failed: " .. bad) end

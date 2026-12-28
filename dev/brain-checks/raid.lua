@@ -1199,6 +1199,92 @@ do
   expect(memory.cleared == 12264, "and then in to him", table.concat(said, "|"))
 end
 
+-- One of the forty who began with an empty memory learns from the leader's order who is dead.
+follower("Malmir", 5, {})
+do
+  local b = include("data").instances.mc.stops[1].boss
+  on_message("maldan", "rs walk 409 1000 -900 -180 none 1000 -900 -180 1000 -900 -180 m1 none none 0 " .. b)
+  expect(memory.run and memory.run.down and memory.run.down[b], "the leader's order names the dead bosses", b)
+  on_message("maldan", "rs walk 409 1000 -900 -180 none 1000 -900 -180 1000 -900 -180 m1 none none 0")
+  expect(memory.run.down[b], "an order without them, from before a load, changes nothing")
+end
+
+-- A boss crowded out of the nearest twenty-four is no boss gone: the leader goes to him and does not turn back.
+follower("Maldan", 1, {})
+do
+  local h = include("data")
+  include("raid/buffs").lacking = function() return 0 end
+  local mc = h.instances.mc
+  local at, s
+  for i, v in ipairs(mc.stops) do if not s and v.boss > 0 and not v.stand and not v.passer and not v.roams and not v.talk and not v.strike then at, s = i, v end end
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  local foes = rawget(wb, "foes")
+  local function scene(from, to, x, away)
+    did = {}
+    memory.begun, memory.on_map, memory.arrived, memory.gear_stop = true, 409, -100, at
+    for tick = from, to do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %.0f %.0f %.0f 100 100 0 0 g%d 90", x, s.y, s.z, i)) end
+      wb.foes = function() return away and { { entry = s.boss, guid = "him", x = s.x + 105, y = s.y, z = s.z, distance = s.x + 105 - x, health = 9, max_health = 9 } } or {} end
+      decide(look(tick, 1, { x = x, y = s.y, z = s.z }))
+    end
+    local m
+    for _, d in ipairs(did) do if d.what == "move" then m = d end end
+    return m
+  end
+  memory.stop, memory.run = at, { n = 1, at = 0, down = {} }
+  local m = scene(20, 24, s.x, true)
+  expect(memory.stop == at and m and m[1] > s.x + 50, "he stands 105 yards off, not among the nearest: to him", tostring(memory.stop) .. " " .. tostring(m and m[1]))
+  m = scene(25, 28, s.x + 20, true)
+  expect(memory.stop == at and m and m[1] > s.x + 50, "and on to him from twenty yards away, not back", m and m[1])
+  scene(29, 40, s.x, false)
+  expect(memory.stop == at + 1, "nowhere to be seen: going on, as before", memory.stop)
+  wb.foes = foes
+end
+
+-- A place out of the others' sight: the leader goes all the way there, and the others go up to nobody (27 Dec 22:01).
+for _, who in ipairs({ "Maldan", "Vendan", "Malmir" }) do
+  local leads = who == "Maldan"
+  follower(who, leads and 1 or who == "Vendan" and 1 or 5, {})
+  local h = include("data")
+  local mc, sight = h.instances.mc, rawget(wb, "sight")
+  mc.open = { { x = 1050, y = -900, wide = 30, hidden = true, anchor = { x = 1000, y = -900, z = -180 } } }
+  wb.sight = function(_, _, _, x) return x < 1010 end
+  members = {}
+  for _, name in ipairs(h.members) do if name ~= string.lower(who) then members[#members + 1] = { guid = "g" .. name, name = name } end end
+  local function scene(from, to, x, phase)
+    did = {}
+    memory.on_map, memory.arrived = 409, -100      -- here for a while: the first twelve ticks on a map are waited out
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do on_message(m.name, string.format("rh 409 1000 -900 -180 100 100 0 0 %s 90", m.guid)) end
+      if leads then memory.anchor, memory.behind = memory.anchor or mc.open[1].anchor, memory.behind or { x = 980, y = -900, z = -180 }
+      else on_message("maldan", string.format("rs %s 409 1050 -900 -180 foe1 1000 -900 -180 980 -900 -180 m1 maldan=foe1", phase)) end
+      local u = foe(1, leads and "0000000000000001" or "gmaldan", 50000, 11666)
+      u.x, u.y, u.z, u.distance = 1050, -900, -180, math.abs(1050 - x)
+      decide(look(tick, leads and 1 or who == "Vendan" and 1 or 5, { x = x, y = -900, z = -180, units = (leads or phase == "fight") and { u } or {} }))
+    end
+    local far
+    for _, d in ipairs(did) do if d.what == "move" then far = d end end
+    return far
+  end
+  if leads then
+    memory.begun, memory.stop, memory.run = true, 1, { n = 1, at = 0 }
+    memory.phase, memory.since, memory.fighting = "pull", 1, 1
+    local m = scene(150, 152, 1030, "pull")
+    expect(memory.phase == "pull" and m and m[1] == 1000, "the leader goes all the way to the place out of sight, past fifteen seconds", tostring(memory.phase) .. " " .. tostring(m and m[1]))
+    scene(153, 156, 1000, "pull")
+    expect(memory.phase == "pull", "and waits there while none has come into sight of it", memory.phase)
+  else
+    local m = scene(1, 12, 985, "pull")
+    expect(not m or m[1] <= 1005, who .. " stays below while the leader fetches", m and m[1])      -- to him, at 1050, before
+    m = scene(13, 24, 985, "fight")
+    expect((not m or m[1] <= 1005) and not done("attack") and not done("approach"), who .. " goes up to nobody in the fight", m and m[1] or "attacks")
+  end
+  mc.open, wb.sight = nil, sight
+end
+
 -- Geddon walks about: told where, no trash while he is near, taken when he comes by.
 for _, scene in ipairs({ { 65, false }, { 40, true } }) do
   follower("Maldan", 1, {})
@@ -1323,6 +1409,37 @@ do
     decide(look(tick, 1, { x = g.x, y = g.y, z = g.z, units = { major } }))
   end
   expect(hello == 1 and chose == 3 and memory.call and memory.call.chosen and memory.stop == 10, "Majordomo is spoken to once and Ragnaros waited for", hello .. " " .. chose .. " " .. tostring(memory.stop))
+end
+
+-- The client still holds his menu of last week, under the same guid: nothing is chosen
+-- before our own hello has been answered, nor from a menu already answered.
+follower("Maldan", 1, {})
+do
+  local h = include("data")
+  memory.begun, memory.stop, memory.run = true, 10, { n = 1, at = 0, down = { [12018] = true } }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  local g, hello, vain, picks, sent, due = h.instances.mc.stops[10], 0, 0, {}, nil, nil
+  local menu = { npc = "major", options = { { index = 9, text = "last week" } } }
+  local now, id, nth = 0, 100, 0
+  local function ask(kind) id = id + 1 sent, due = { id = id, kind = kind, stage = "sent", guid = "major", age = 0 }, now + 20 return true, id end
+  wb.quest_hello = function() hello = hello + 1 return ask("quest_hello") end
+  wb.dialog = function() return menu end
+  wb.gossip_select = function(_, i) if sent and sent.stage ~= "done" then vain = vain + 1 end picks[#picks + 1] = i return ask("gossip_select") end
+  for tick = 1, 200 do
+    now, memory.now = tick, tick / 4
+    if sent and sent.stage == "sent" and tick >= due then
+      sent.stage, nth = "done", nth + 1
+      menu = nth <= 2 and { npc = "major", options = { { index = nth, text = "Yes" } } } or { npc = "major", closed = true, options = {} }
+    end
+    for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %.0f %.0f %.0f 100 100 0 0 g%d 90", g.x, g.y, g.z, i)) end
+    local major = foe(9, nil, 300000, 12018)
+    major.guid, major.hostile, major.distance = "major", false, 3
+    decide(look(tick, 1, { x = g.x, y = g.y, z = g.z, units = { major }, errands = { sent } }))
+  end
+  expect(vain == 0 and table.concat(picks, " ") == "1 2" and memory.call and memory.call.chosen, "an old menu is no answer: only what he says to our own hello is chosen from",
+         vain .. " in vain, picked " .. table.concat(picks, " ") .. ", hellos " .. hello)
 end
 
 -- Ragnaros: his tank goes to the ground nearest him and strikes from there; a mage stays out.

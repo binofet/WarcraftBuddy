@@ -34,7 +34,7 @@ local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 local function store()
   local w = type(memory.workshop) == "table" and memory.workshop or {}
   memory.workshop = w
-  for _, k in ipairs({ "no", "needs", "places", "put", "made", "refused" }) do w[k] = type(w[k]) == "table" and w[k] or {} end
+  for _, k in ipairs({ "no", "needs", "places", "put", "made", "refused", "bits" }) do w[k] = type(w[k]) == "table" and w[k] or {} end
   return w
 end
 local function name_of(entry) return wb.item_name and wb.item_name(entry) or "item " .. entry end
@@ -214,6 +214,16 @@ local function tooled(obs, r)
   return true
 end
 
+-- The skill a plant asks of who mills it, by its item level: the game's own steps. The client does not tell the skill, and
+-- a beginner's first order was twenty Swiftthistle, which ask for 25 (27 Dec).
+local STEPS = { { 42, 175 }, { 32, 125 }, { 22, 75 }, { 15, 25 }, { 0, 1 } }
+function M.mills(entry)
+  local f, s = wb.item(entry), skills()[773]
+  if not f or not s then return false end
+  for _, x in ipairs(STEPS) do if (f.item_level or 0) >= x[1] then return s.value >= x[2] end end
+  return false
+end
+
 -- Something to break up for what is in it: gear nobody of us wears, five of a plant or an ore.
 local function rubble(obs, w, b)
   local errands, need = include("errands"), asked_for(obs)
@@ -221,7 +231,7 @@ local function rubble(obs, w, b)
     local f = not i.worn and not need[i.entry] and not protect.keep(obs, i) and not blocked(obs, w.refused, i.entry) and wb.item(i.entry)
     if f then
       if b.breaks[DISENCHANT] and i.quality == 2 and (f.class == 2 or f.class == 4) and errands.junk(obs, i) then return b.breaks[DISENCHANT], i, 1 end
-      if b.breaks[MILL] and f.class == 7 and f.subclass == 9 and (i.count or 1) >= 5 then return b.breaks[MILL], i, 5 end
+      if b.breaks[MILL] and f.class == 7 and f.subclass == 9 and (i.count or 1) >= 5 and M.mills(i.entry) then return b.breaks[MILL], i, 5 end
       if b.breaks[PROSPECT] and f.class == 7 and f.subclass == 7 and (i.count or 1) >= 5 and string.find(f.name or "", " Ore$") then return b.breaks[PROSPECT], i, 5 end
     end
   end
@@ -274,6 +284,36 @@ function M.lacks(obs, money)
   end
 end
 
+function M.barred(obs, entry) return blocked(obs, store().refused, entry) end
+-- What the pieces that teach us still want and no vendor sells: { { item =, each = for one piece, count = to the next rank } },
+-- the best piece first; { herb = true, count = } for a scribe that lacks pigment.
+function M.missing(obs)
+  local b, out, seen = known(obs), {}, {}
+  local have = counts(obs)
+  for _, g in ipairs(goals(b, have)) do
+    local r = g.r
+    if g.rank <= 2 and (r.makes or piece(obs, store(), r)) and tooled(obs, r) then
+      local pieces = M.ONCE[r.makes or 0] and 1 or math.max(M.room(r.skill), 1)
+      local function add(x, times, depth)
+        for _, q in ipairs(x.reagents) do
+          local n = q.count * times
+          local part = b.by[q.item]
+          if (have[q.item] or 0) < n and not seen[q.item] and #(wb.sellers and wb.sellers(q.item, 1) or {}) == 0 then
+            if part and part ~= r and depth > 0 then add(part, n, depth - 1)
+            else
+              seen[q.item] = true
+              out[#out + 1] = { item = q.item, each = n, count = n * pieces - (have[q.item] or 0) }
+            end
+          end
+        end
+      end
+      add(r, 1, 2)
+    end
+  end
+  if b.breaks[MILL] and #out > 0 then out[#out + 1] = { herb = true, count = 20 } end
+  return out
+end
+
 -- What our recipes go through, their parts too: kept from the vendor and the auction house while it teaches us.
 function M.materials(obs)
   local b, out = known(obs), {}
@@ -286,8 +326,17 @@ function M.materials(obs)
     end
   end
   for _, r in ipairs(b.list) do if RANK[r.colour or ""] then add(r, 2) end end
+  -- A scribe's plants are in no recipe: they were sold on to the next scribe the minute they came (27 Dec).
+  if b.breaks[MILL] then
+    for _, i in ipairs(all(obs)) do
+      local f = not i.worn and not out[i.entry] and wb.item(i.entry)
+      if f and f.class == 7 and f.subclass == 9 and M.mills(i.entry) then out[i.entry] = true end
+    end
+  end
   return out
 end
+-- { ["entry"] = true }: what came of things we broke up.
+function M.bits() return store().bits end
 
 function M.idle(line)
   local b = book
@@ -337,6 +386,11 @@ local function waited(obs, w)
   local l = obs.loot
   if at.breaks and done and l and (l.stage == "opening" or l.stage == "taking") and obs.tick - at.tick < 60 then return true end
   if done then
+    if at.breaks and type(at.before) == "table" then         -- what came of it is ours to work, however full the bags
+      local now = {}
+      for _, i in ipairs(all(obs)) do now[i.entry] = (now[i.entry] or 0) + (i.count or 1) end
+      for entry, c in pairs(now) do if c > (at.before[entry] or 0) then w.bits[tostring(entry)] = true end end
+    end
     w.at, w.fails = nil, 0
     if not w.row or w.row.name ~= at.name then local on = w.shown w.shown = nil told(obs, w) w.shown = on w.row = { name = at.name, skill = at.skill, n = 0 } end
     w.row.n = w.row.n + (at.up and n - at.had or 1)
@@ -351,8 +405,6 @@ local function waited(obs, w)
   local p = (obs.presses or {})[1]
   local failed = p and p.spell == at.spell and p.id ~= at.press and p.stage == "failed" and p
   if not failed then
-    -- The bits of what is broken up come unasked: the client takes them only when it waits for that very thing.
-    if at.breaks and not at.waits and (obs.casting_spell or obs.tick - at.tick >= 2) then at.waits = true wb.loot(at.guid) end
     if obs.casting_spell == at.spell or obs.tick >= at.tick and obs.tick - at.tick < WAIT then return true end
   end
   w.at, w.fails = nil, (w.fails or 0) + 1
@@ -395,7 +447,13 @@ function M.step(obs)
     at.spell, at.guid, at.entry, at.had, at.breaks, at.name = job.spell, i.guid, i.entry, i.count or 1, true, "bits of " .. name_of(i.entry)
     at.skill = effect(job.spell) == DISENCHANT and 333 or effect(job.spell) == MILL and 773 or 755
     w.at = at
+    at.before = {}
+    for _, x in ipairs(all(obs)) do at.before[x.entry] = (at.before[x.entry] or 0) + (x.count or 1) end
     wb.cast(job.spell, i.guid)
+    -- The bits come unasked, and the client takes them only while it waits for that very thing: said with the cast, for
+    -- errands.lua asks nobody while we cast. Said after it, it was too late: the window stayed open, and the next corpse
+    -- we looted closed it, five plants and their pigment gone (27 Dec: 34 of 35 tries).
+    wb.loot(i.guid)
     return true
   end
   local r = job.r

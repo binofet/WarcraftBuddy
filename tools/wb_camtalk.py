@@ -21,7 +21,7 @@ its guid, race and class. One newly born, or at its farewell (lives.jsonl), spea
 
 camtalk.json (keep it under local/: it names endpoints and paths):
     { "endpoint": "http://127.0.0.1:8000/v1", "model": "some-model", "wb": "build/wb", "home": "local/camtalk",
-      "slots": { "A": ".../camera-live-WB_A.json", "B": ".../camera-live-WB_B.json" },
+      "slots": { "A": ".../camera-live-WB_A.json", "B": ".../camera-live-WB_B.json" },        (or, of the switcher: ".../on-air.json#WB_A")
       "dbc": ".../dbc", "kept": ".../kept", "lives": ".../lives.jsonl (births and farewells; without it, where the client writes it)",
       "leave_out": ["Names", "never", "spoken", "for"], "never_say": ["words"],
       "until": "2026-12-26 23:59" }
@@ -632,8 +632,14 @@ class Show:
 
 def slot_state(path, now):
     """Who has this camera and whether its picture has begun: (name, guid, session, filming), or None."""
+    path, _, lane = path.partition('#')
     try:
         v = json.load(open(path))
+        if lane:                                     # the switcher's one file for all cameras: .../on-air.json#WB_A
+            c = v['lanes'].get(lane) or {}
+            if not c.get('character') or now - v['at'] > 30:
+                return None
+            return c['character'], int(c['camera']), c['since'], True
         c = v.get('current')
         if not c or now - v['at'] > 30 or not re.match(r'wow/\d+$', c['camera']):
             return None

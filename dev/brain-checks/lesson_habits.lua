@@ -105,4 +105,13 @@ start() SAVED = { errands = { habits = { bills = { 9000, 1, 1, 1, 1, 1, 1, 1 }, 
 money = 5000 errands.see(obs(1))
 errands.told_for_check({ bill = { pieces = 2, paid = 2678, guess = 0, unread = 0 } })
 expect(#memory.errands.bills == 8 and memory.errands.bills[1] == 2678 and memory.errands.bills[2] == 9000, "a ninth bill: the oldest is dropped", table.concat(memory.errands.bills, " "))
+-- With our price per point known: one full repair of what we wear, and not the bills. 100 points at item level 49: 5,000.
+start() SAVED = { errands = { mending = { paid = 100, points = 100 }, habits = { bills = { 14 }, pressed = {} } } }
+wb.item = function(e) return e == 9 and { item_level = 49, class = 4, subclass = 1, inventory_type = 5, quality = 2 } or nil end
+local plain_obs = obs
+obs = function(t, o) o = o or {} o.items = { { entry = 9, guid = "w", worn = true, slot = 4, bag = 255, count = 1, durability = 100, max_durability = 100 } } return plain_obs(t, o) end
+got = visit(6900, { l(3, 2000, 32), l(1, 95, 6, "known") })
+expect(got == "", "of 6,900 no 2,000 are spent: 5,000 stay for the smith", got)
+got = visit(7000, { l(3, 2000, 32), l(1, 95, 6, "known") })
+expect(got == "Healing Wave 3", "of 7,000 they are", got)
 if bad > 0 then error(bad .. " wrong") end

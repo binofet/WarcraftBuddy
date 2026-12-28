@@ -82,7 +82,7 @@ function M.path()
 end
 
 local SHARE = 0.2             -- of what may be spent, for goods at a time
-local unarmoured, keep_materials, take_craft, buy_goods, budget, by_order      -- below
+local unarmoured, keep_materials, take_craft, buy_goods, budget, by_order, pays, pocket      -- below
 
 -- "trade alchemist", "trade none" or "trade <a craft>": true when the text was ours.
 function M.input(text)
@@ -212,7 +212,7 @@ function M.abroad(obs)
   local line = type(memory.trades) == "table" and memory.trades.abroad
   if type(line) ~= "number" or has_line(line) then return nil end
   if not M.picks or my_craft() ~= line or no_room({ craft_of(line) }) then return nil, "no place for the craft" end
-  if budget(obs) < CHEAP then return nil, "too little money for the first lesson" end
+  if not pays(obs, CHEAP) then return nil, "too little money for the first lesson" end
   return line
 end
 
@@ -323,6 +323,12 @@ end
 -- What may be spent on lessons and goods of a craft: errands.lua's purse, less the repair.
 M.spare = nil                 -- function(obs) -> copper
 function budget(obs) return (M.spare and M.spare(obs) or obs.money) - SPARE end
+-- What it takes to begin a craft, a lesson as cheap as a first one (CHEAP) and the one tool: from all we have but the
+-- repair, whatever we save for. Wyndan, 5 gold in hand and saving 60 for riding, was held back from a lesson of 9 copper
+-- (27 Dec, 21:09), and no saver chose a craft at all. All else, dearer lessons and goods, waits behind the savings.
+M.mending = nil               -- function(obs) -> copper: the repair due
+function pocket(obs) return obs.money - (M.mending and M.mending(obs) or 0) - SPARE end
+function pays(obs, cost) return cost <= budget(obs) or cost <= CHEAP and cost <= pocket(obs) end
 
 -- All that a craft's teacher has for us now: the rank first, then the cheapest.
 local function lessons(obs, t, job, unit)
@@ -338,9 +344,9 @@ local function lessons(obs, t, job, unit)
   local best, rank, dear, level
   for _, s in ipairs(list.spells) do
     local key = tostring(s.spell)
-    if s.state == "available" and not job.took[key] and s.cost > budget(obs) and (not dear or s.cost < dear) then dear = s.cost end
+    if s.state == "available" and not job.took[key] and not pays(obs, s.cost) and (not dear or s.cost < dear) then dear = s.cost end
     if s.state == "unavailable" and (s.level or 0) > obs.level and (not level or s.level < level) then level = s.level end
-    if s.state == "available" and not job.took[key] and s.cost <= budget(obs) then
+    if s.state == "available" and not job.took[key] and pays(obs, s.cost) then
       local f = wb.spell(s.spell)
       local step = false
       for _, e in ipairs(f and f.effects or {}) do if e == STEP then step = true end end
@@ -405,6 +411,8 @@ end
 function keep_materials(obs, t)
   local all, roomy, now = workshop.materials(obs), (obs.free_slots or 0) > 4, {}
   t.paid = type(t.paid) == "table" and t.paid or {}
+  -- Of what we broke up too, however full the bags: a vendor had the first three pigments twenty seconds after the milling.
+  for item in pairs(workshop.bits()) do if all[tonumber(item)] then t.paid[tonumber(item)] = true end end
   for item in pairs(t.paid) do if not all[item] then t.paid[item] = nil end end
   for item in pairs(roomy and all or t.paid) do now[item] = true end
   local stock = {}
@@ -417,6 +425,8 @@ function keep_materials(obs, t)
   for item in pairs(type(t.stock) == "table" and t.stock or {}) do if not stock[item] and not now[item] then t.keep[item] = nil end end
   for item in pairs(stock) do t.keep[item] = true end
   t.stock = stock
+  -- What is promised to a customer stays till it is posted (stuff.lua).
+  for _, j in ipairs(type(memory.supply) == "table" and type(memory.supply.jobs) == "table" and memory.supply.jobs or {}) do now[j.entry] = true end
   for item in pairs(type(t.mats) == "table" and t.mats or {}) do if not now[item] and not stock[item] then t.keep[item] = nil end end
   for item in pairs(now) do t.keep[item] = true end
   t.mats = now
@@ -431,12 +441,12 @@ function take_craft(obs, t, reach)
   for line in pairs(workshop.CRAFTS) do if PRIMARY[line] and not no_room({ CRAFTS[1], craft_of(line) }) then list[#list + 1] = craft_of(line) end end
   if #list == 0 then t.chose = obs.tick return end
   local e = memory.errands or {}
-  if e.broken or e.ragged or unarmoured(obs) or budget(obs) < CHEAP then return end
+  if e.broken or e.ragged or unarmoured(obs) or pocket(obs) < CHEAP then return end
   local free, unsure = M.free and M.open and M.free(obs), false
   table.sort(list, function(a, b) return a.line < b.line end)
   local craft = workshop.choose(obs, list, function(c, far)
     local f = c.tool and wb.item(c.tool)
-    if f and (f.buy_price or 0) > budget(obs) then return nil end
+    if f and (f.buy_price or 0) > pocket(obs) then return nil end
     local place, _, unknown = find(obs, c, "learn", math.max(reach or 0, NEAR), free and far)
     if unknown then unsure = true end
     return place and travel.distance(obs, place)
@@ -459,6 +469,15 @@ local function spend(obs, t, copper)
   local left = allowance(obs, t)
   local s = type(t.spent) == "table" and t.spent.at and obs.tick >= t.spent.at and obs.tick - t.spent.at < 14400 and t.spent or { at = obs.tick }
   s.left, t.spent = left - copper, s
+end
+
+function M.allowance(obs) return allowance(obs, state()) end
+-- got: { ["entry"] = true }, what came for it by post; kept as what a vendor sold us is.
+function M.spend(obs, copper, got)
+  local t = state()
+  t.paid, t.keep = type(t.paid) == "table" and t.paid or {}, t.keep or {}
+  for item in pairs(got or {}) do t.paid[tonumber(item)], t.keep[tonumber(item)] = true, true end
+  return spend(obs, t, copper)
 end
 
 -- What a vendor near by has and the next piece wants.
@@ -502,6 +521,17 @@ function M.step(obs, reach)
   end
   local list = crafts(obs, t)
   if t.job and t.job.item then list = { { spell = t.job.craft, line = 0, level = 1, goods = true } } end
+  -- A way begun for a craft we no longer take up. Nothing below looks at it, and it held up every other: Elntok had set
+  -- out for a teacher of Alchemy when Jewelcrafting was ordered, landed by the Exodar and went nowhere for 40 minutes
+  -- (27 Dec, 18:14).
+  if t.job then
+    local ours = false
+    for _, craft in ipairs(list) do ours = ours or craft.spell == t.job.craft end
+    if not ours then
+      wb.log("trade: " .. t.job.craft .. " is no craft of ours now: that way is left")
+      t.job, t.quick = nil, nil
+    end
+  end
   for _, craft in ipairs(list) do
     local able = craft.goods or known(craft.spell) or has_line(craft.line)
     local tooled = not craft.tool or carries(obs, craft.tool)
@@ -521,7 +551,7 @@ function M.step(obs, reach)
       local cost = (tooled and 0 or price) + (able and 0 or 10)
       -- Repairs and the lessons of our class come first.
       local held = craft.exact and unarmoured(obs) and "the armour of our class to learn" or (e.broken or e.ragged) and "gear to mend" or obs.free_slots <= 0 and "no free bag slot" or
-                   obs.money < cost + SPARE + (cost > CHEAP and e.owed or 0) and "too little money"
+                   (craft.exact and pocket(obs) < cost or not craft.exact and obs.money < cost + SPARE + (cost > CHEAP and e.owed or 0)) and "too little money"
       if held then
         if path then say_once(t, held, craft.spell .. " waits: " .. held) end
       elseif not (t.later[craft.spell] and obs.tick < t.later[craft.spell]) then

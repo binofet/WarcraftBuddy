@@ -79,7 +79,8 @@ local function due(obs, pack)
 end
 
 -- True while the pull waits for it to pass, ninety seconds at most.
-function M.wait(obs, pack, say)
+-- `bars` (one_wait.lua): asked when it would wait; true: not this time.
+function M.wait(obs, pack, say, bars)
   local w = memory.round_wait
   if type(w) ~= "table" or type(w.n) ~= "number" or type(w.tick) ~= "number" or type(w.x) ~= "number" or type(w.y) ~= "number" or obs.tick < w.tick or
      obs.tick - w.tick > KEEP or gap(w, pack[1]) > 15 then w = nil end
@@ -88,7 +89,7 @@ function M.wait(obs, pack, say)
   w = w or { n = 0 }
   memory.round_wait = w
   w.x, w.y, w.tick = pack[1].x, pack[1].y, obs.tick
-  if w.n >= MOST then return false end
+  if w.n >= MOST or bars and bars() then return false end
   w.n = w.n + 1
   if w.n == 1 then
     say(obs, string.format("waiting: %s and %d with it walk a round past %s: pulled when they have gone by, ninety seconds at most", r.name or "a patrol", n - 1,

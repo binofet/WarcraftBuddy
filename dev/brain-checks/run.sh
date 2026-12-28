@@ -143,6 +143,7 @@ check "the auction house: whoever has a use for a thing buys it, never above its
 check "trades: \"trade alchemist\" learns Herbalism and Alchemy, no skinning; kept over a restart" "$here/trades_alchemist.lua"
 check "trades: a path set by hand goes far for its first lesson; what holds it back is said once" "$here/trades_far.lua"
 check "crafts: chosen by need, all a teacher has learnt, parts first, an anvil, milling; an old memory filled in" "$here/workshop.lua"
+check "materials by post: bars for a jeweler, plants for a scribe, on their own boards" "$here/stuff.lua"
 check "supply: price list, order, parcel with a charge, payment, and what is refused" "$here/supply.lua"
 check "supply: a store from before a reload is completed" "$here/supply_reload.lua"
 check "market: lots put up, one bought and fetched, no other mail opened" "$here/market.lua"

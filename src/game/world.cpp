@@ -213,6 +213,7 @@ bool World::read_movement(Reader& r, Entity* e, uint64_t now_ms) {
     e->move_flags = info.flags;
     e->transport = info.transport;
     e->transport_offset = info.transport_offset;
+    e->transport_orientation = info.transport_orientation;
     for (float& speed : e->speeds) {
       speed = r.f32();
       if (!(speed >= 0) || !sane(speed)) return false;
@@ -273,8 +274,8 @@ bool World::read_movement(Reader& r, Entity* e, uint64_t now_ms) {
   if (flags & kHasLowGuid) r.u32();
   if (flags & kHasTarget) r.packed_guid();
   if (flags & kHasTransportTime) e->path_progress = r.u32(), e->path_progress_ms = Loop::clock_ms();
-  if (flags & kVehicle) r.skip(8);
-  if (flags & kRotation) r.u64();
+  if (flags & kVehicle) e->vehicle = r.u32(), r.f32();
+  if (flags & kRotation) e->rotation = r.u64();
   return r.ok();
 }
 
@@ -413,6 +414,7 @@ bool World::apply_player_move(ByteView body, uint64_t now_ms, bool landed) {
   e->move_flags = landed ? info.flags & ~(0xffu | moveflag::kSplineEnabled) : info.flags;
   e->transport = info.transport;
   e->transport_offset = info.transport_offset;
+  e->transport_orientation = info.transport_orientation;
   e->spline = {};
   ++stats_.moves;
   if (listener_) listener_->on_move(*e, now_ms);

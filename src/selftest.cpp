@@ -367,7 +367,10 @@ static void test_carry_while_walking() {
   self->place(7, {0, 0, 0}, 0);
   CHECK(mover.follow({{0, 0, 0}, {50, 0, 0}}));
   me.spline.path = {{0, 0, 0}, {1000, 0, 100}, {2000, 0, 0}};
-  me.spline.start_ms = Loop::clock_ms() - 88001;   // Over by now.
+  // The step above emptied the whole path, its length in time too. Short, so that it does not begin before the
+  // clock does: on a machine up for less than 88 s it never ended.
+  me.spline.duration_ms = 1;
+  me.spline.start_ms = Loop::clock_ms() - 2;   // Over by now.
   mover.carry(me);
   CHECK(me.spline.path.size() == 3);
   mover.position();   // Notices the landing.
@@ -3136,8 +3139,23 @@ static void test_spectator() {
   Bus packet_viewer(loop);
   SpectatorMirror with_packets;
   std::string packet_text;
+  std::map<uint64_t, Bytes> more;
   CHECK(packet_viewer.open(dir + "/spectators", "packets", [&](const bus::Message& m, const sockaddr_un&, socklen_t) {
     CHECK(with_packets.apply(m.body, &packet_text));
+    // What only packet consumers get, behind each entity.
+    Reader r(m.body);
+    r.skip(spectate::kBatchHeader);
+    for (uint16_t before = 0; r.remaining() >= spectate::kRecordHeader;) {
+      uint16_t type = r.u16();
+      r.u16();
+      size_t size = r.u32() - spectate::kRecordHeader;
+      r.u64();
+      uint64_t guid = r.u64();
+      ByteView body = r.take(size);
+      if (type == spectate::kMore) more[guid] = Bytes(body.begin(), body.end());
+      CHECK((before == spectate::kEntity) == (type == spectate::kMore));
+      before = type;
+    }
   }, &error));
   CHECK(!spectator.wants_packets());
   spectator.packet(0, op::SMSG_ATTACKERSTATEUPDATE, Bytes{1, 2, 3}, 1900);   // Nobody asked yet: nothing.
@@ -3212,6 +3230,36 @@ static void test_spectator() {
   }
   if (f) fclose(f);
   same(replay);
+
+  // A ship: its clock runs on from what the server said, and its passenger's place is on it.
+  CHECK(more.count(me) && more.count(bear));
+  const uint64_t ship = 0x1fc0000000000002, rider = 0x77, turned = 0x1122334455667788;
+  uint64_t now = Loop::clock_ms();
+  Writer sails;
+  sails.u32(1).u8(2);
+  packed(sails, ship);
+  sails.u8(5).u16(0x252).f32(1).f32(2).f32(3).f32(4).u32(2).u32(193000000).u64(turned).u8(0);
+  CHECK(world.apply_update(sails, false, now, &error));
+  create(rider, 4, 20, 60, now);
+  Writer aboard;
+  packed(aboard, rider);
+  aboard.u32(0x200).u16(0).u32(1).f32(20).f32(0).f32(0).f32(1);
+  packed(aboard, ship);
+  aboard.f32(12.5f).f32(1.5f).f32(6).f32(0.25f).u32(1).u8(0xff).u32(0);
+  CHECK(world.apply_player_move(aboard, now));
+  more.clear();
+  spectator.subscribe(packet_viewer.path(), true);   // Somebody who joins now.
+  loop.after(100, [&] { loop.stop(); });
+  loop.run();
+  Reader s(more[ship]);
+  s.skip(8 + 16 + 36);
+  CHECK(s.u64() == turned && s.u32() == 0);
+  uint32_t clock = s.u32();
+  CHECK(s.ok() && s.remaining() == 0 && clock >= 193000000 && clock <= 193000000 + (Loop::clock_ms() - now));
+  Reader p(more[rider]);
+  CHECK(p.u64() == ship && p.f32() == 12.5f && p.f32() == 1.5f && p.f32() == 6 && p.f32() == 0.25f);
+  p.skip(36 + 12);
+  CHECK(p.u32() == 0 && p.remaining() == 0);
 
   // A dead subscriber is dropped.
   CHECK(spectator.status().find("subscriber=") != std::string::npos);

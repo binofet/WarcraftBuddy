@@ -96,10 +96,13 @@ struct Entity {
   uint32_t move_flags = 0;
   uint64_t transport = 0;
   Vec3 transport_offset;          // Where it stands on that transport.
+  float transport_orientation = 0;
   // A scheduled transport's clock: milliseconds into its run when the server
   // described it to us, and when (our clock) that was.
   uint32_t path_progress = 0;
   uint64_t path_progress_ms = 0;
+  uint32_t vehicle = 0;           // The kind of vehicle it is; 0: none.
+  uint64_t rotation = 0;          // A game object's, packed as on the wire.
   std::array<float, kSpeedCount> speeds{};
   Spline spline;
 

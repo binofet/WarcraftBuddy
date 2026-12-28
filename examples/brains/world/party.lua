@@ -18,9 +18,12 @@ local combat = include("combat")
 local emotes = include("emotes")
 
 -- The evening. Minutes: the programme as agreed for 28 December 2026; the longest a stage may take. A round ends when it is won.
+-- What the full run of 27 December 2026 took, with 40 guests: 21 s from the word to all on the stand (they had set off 20 s
+-- before it); steel 61 s from the call to the bell and 25 s of fight, fire 75 and 57, all 69 and 171. The feast had eight
+-- minutes and nobody saw anything happen: two at the most is the owner's word.
 local PROGRAMME = {
   { stage = "arrive", minutes = 5, line = "Welcome to the arena! Whoever came to fight, wait for the pit. Until then: peace!" },
-  { stage = "feast", minutes = 8, line = "Drinks are open! Put on what you brought, and show yourselves!" },
+  { stage = "feast", minutes = 2, line = "Drinks are open! Put on what you brought, and show yourselves!" },
   { stage = "steel", minutes = 6, classes = { [1] = true, [4] = true }, line = "Steel! Warriors and rogues, into the pit!" },
   { stage = "fire", minutes = 5, classes = { [8] = true, [9] = true }, line = "Fire! Mages and warlocks, into the pit!" },
   { stage = "all", minutes = 16, classes = true, line = "Now all of you! Everybody against everybody, and the last one standing wears the crown!" },
@@ -97,7 +100,7 @@ local function enter(obs, m, i)
   local names = {}
   if s.classes then
     for _, g in ipairs(guests()) do
-      if g.as == "fighter" and g.there and (s.classes == true or s.classes[g.class]) then names[#names + 1] = g.name end
+      if g.as == "fighter" and (g.there or type(m.came) == "table" and m.came[g.name]) and (s.classes == true or s.classes[g.class]) then names[#names + 1] = g.name end
     end
     if #names < 2 then wb.log("party: " .. s.stage .. ": " .. #names .. " to fight, left out") return enter(obs, m, i + 1) end
     referee.call(obs, { id = s.stage .. math.floor(obs.time), names = names, wait = 60 * BELL[s.stage], early = COUNTDOWN })
@@ -118,6 +121,8 @@ local function lead(obs, m)
   if type(m.lead.at) ~= "number" or type(m.lead.ends) ~= "number" then m.lead = nil return end
   local s, state = PROGRAMME[m.lead.at], referee.step(obs)
   if obs.tick % 4 ~= 0 then return end
+  if type(m.came) ~= "table" then m.came = {} end           -- who was on the stand this evening: they may be called from anywhere
+  for _, g in ipairs(guests()) do if g.there then m.came[g.name] = true end end
   local done = obs.time >= m.lead.ends
   if s.stage == "arrive" then
     done = done or everybody_there()
@@ -130,8 +135,9 @@ local function lead(obs, m)
       m.winner = nil
       referee.stop()
     end
-    -- The next round is for those who are back on the stand, so it waits for them. The crowning waits for nobody.
-    done = done or m.lead.won and (s.stage == "all" or everybody_there())
+    -- The next call comes at once: the fallen go from where they are to their places in the pit, and the bell waits for them
+    -- (pit.lua). Until all were back on the stand, 71 s went by in the second run of 27 December 2026 and nothing happened.
+    done = done or m.lead.won
   end
   if done then enter(obs, m, m.lead.at + 1) end
 end
@@ -170,11 +176,13 @@ local function resting(obs, m)
   return m.used and obs.time - m.used < APART and obs.time >= m.used
 end
 
--- The drinks first and the costume last: a drink of deviate fish takes a costume off again (seen on 26 December 2026), and
+-- One drink of each kind, so that the costumes are on for a while before the first call. The drinks first and the costume last: a drink of deviate fish takes a costume off again (seen on 26 December 2026), and
 -- whoever is not called to the first rounds then stands there in it.
 local function feast(obs, m, n)
   if not m.feast then
-    m.feast = { uses = (held(COSTUMES) > 0 and 1 or 0) + (held(DRINKS)), done = 0 }
+    local kinds = held(COSTUMES) > 0 and 1 or 0
+    for _, d in ipairs(DRINKS) do if held({ d }) > 0 then kinds = kinds + 1 end end
+    m.feast = { uses = kinds, done = 0 }
   end
   local f = m.feast
   if resting(obs, m) or turn(obs, m, n, f.uses) <= f.done or f.done >= f.uses then return false end
@@ -205,7 +213,10 @@ end
 
 local function crowning(obs, m, n)
   local _, crown = held({ CROWN })
-  if crown and not crown.worn and n.winner and low(n.winner) == my_name then wb.equip(crown.guid) end
+  if crown and n.winner and low(n.winner) == my_name then
+    m.crowned = true
+    if not crown.worn then wb.equip(crown.guid) end
+  end
   if not m.finale then m.finale = { uses = held({ LUCKY }) + (held(ROCKETS)), done = 0 } end
   local f = m.finale
   if f.done >= f.uses or resting(obs, m) or turn(obs, m, n, f.uses) <= f.done then return false end
@@ -285,6 +296,61 @@ end
 -- A policy has no voice in the game: what a host cries out is a line of the log, and dev/party_voice.py yells it.
 local function cry(text) wb.log("party: cries: " .. text) end
 
+-- Who fights, by name, in as many cries as it takes: a short round in one, a large one class by class, so that something is
+-- heard while the last ones get up, eat and walk in.
+local FEW = 8                                             -- as many as fight a short round
+local BETWEEN = 6                                         -- seconds: nine classes in the 69 s from the call of all to the bell (27 Dec 2026)
+local CLASS = { "Warriors", "Paladins", "Hunters", "Rogues", "Priests", "Death knights", "Shamans", "Mages", "Warlocks", [11] = "Druids" }
+local function roll(r)
+  local class, by, all = {}, {}, {}
+  for _, g in ipairs(guests()) do class[g.name] = g.class end
+  for i, name in ipairs(r.names) do
+    local c = class[low(name)]
+    all[i] = title(low(name))
+    if c then by[c] = by[c] or {} by[c][#by[c] + 1] = all[i] end
+  end
+  if #all <= FEW then return { "Into the pit: " .. table.concat(all, ", ") .. "!" } end
+  local list = {}
+  for c = 1, 11 do if by[c] then list[#list + 1] = CLASS[c] .. ": " .. table.concat(by[c], ", ") .. "!" end end
+  return list
+end
+
+-- A round, told by the hosts: who walks into the pit, the count to the bell, and from as many as fight a short round on, who
+-- is down and how many are left. A count that comes too late is left out.
+local COUNT = { { 10, "Ten seconds!" }, { 3, "Three!" }, { 2, "Two!" }, { 1, "One!" }, { 0, "Fight!" } }
+local function tell(obs, m, n)
+  local r = pit.round()
+  if not r or string.find(r.id, n.stage, 1, true) ~= 1 then return false end
+  if type(m.tale) ~= "table" or m.tale.id ~= r.id then 
+    m.tale = { id = r.id, count = math.huge, left = #r.names, names = {} }
+    for i, name in ipairs(r.names) do m.tale.names[i] = low(name) end
+  end
+  local s, to = m.tale, math.ceil(r.bell - obs.time)
+  if to > COUNTDOWN and (not s.told or obs.time - s.told >= BETWEEN) then
+    local list = roll(r)
+    s.nth = (s.nth or 0) + 1
+    if list[s.nth] then s.told = obs.time cry(list[s.nth]) return true end
+  end
+  for i = #COUNT, 1, -1 do
+    local c = COUNT[i]
+    if to <= c[1] and s.count > c[1] then
+      s.count = c[1]
+      if to > c[1] - 1 then cry(c[2]) return true end
+      break
+    end
+  end
+  if to > 0 or obs.tick % 4 ~= 0 then return false end
+  local left, now_in, down = pit.standing(r), {}, {}
+  if #left >= s.left then return false end
+  for _, name in ipairs(left) do now_in[name] = true end
+  for _, name in ipairs(s.names) do if not now_in[name] then down[#down + 1] = title(name) end end
+  s.left, s.names = #left, left
+  if #left > FEW or #left < 2 or #down == 0 then return false end
+  cry(table.concat(down, " and ") .. (#down == 1 and " is" or " are") .. " down! " ..
+      (#left == 2 and title(left[1]) .. " against " .. title(left[2]) .. "!" or #left .. " left!"))
+  return true
+end
+
 local function host(obs, m, n)
   local s
   for _, p in ipairs(PROGRAMME) do if p.stage == n.stage then s = p end end
@@ -292,10 +358,10 @@ local function host(obs, m, n)
     m.called = n.since
     if n.stage == "crown" then
       if n.winner then cry(string.format(s.line, title(n.winner), title(n.winner))) end
-    else cry(s.line) end
+    else cry((s.classes and n.winner and title(n.winner) .. " wins! " or "") .. s.line) end
     return true
   end
-  return false
+  return tell(obs, m, n)
 end
 
 -- A host sets up its launcher for the round of all and for the crowning, and goes back to its place.
@@ -336,7 +402,10 @@ function M.step(obs)
   watch(obs, m, among)
   if trouble(obs, among) then return end
   if m.as == "steward" and steward(obs, m) then return end
-  if combat.gear_up(obs) then return end                  -- a better piece handed over since: put on before anything else
+  -- A better piece handed over since is put on before anything else; but the crown stays on until the next call to a round (27 Dec 2026:
+  -- the helmet went back on over it).
+  if n and n.stage ~= "crown" then m.crowned = nil end
+  if not m.crowned and combat.gear_up(obs) then return end
   if plant(obs, m, n) then m.sent = nil return end
   if not there then
     if not m.sent or not obs.moving then m.sent = true wb.move_to(at.x, at.y, at.z) end
@@ -373,7 +442,13 @@ function on_input(text)
   elseif now and string.match(text, "^begin") then
     local from = string.match(text, "^begin (%a+)$")
     for i, s in ipairs(PROGRAMME) do
-      if not from or s.stage == from then enter(now, m, i) return end
+      if not from or s.stage == from then
+        -- Whoever won before this word is not cried out again, unless the evening goes straight on from that round.
+        local on = type(m.lead) == "table" and m.lead.won and m.lead.at == i - 1
+        if not on then m.winner = nil end
+        enter(now, m, i)
+        return
+      end
     end
   end
 end

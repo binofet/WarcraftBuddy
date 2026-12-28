@@ -29,7 +29,13 @@ local function side(ax, ay, bx, by, px, py) return (bx - ax) * (py - ay) - (by -
 local function through(l, px, py, pz, qx, qy, qz)
   if side(l[4], l[5], l[6], l[7], px, py) * side(l[4], l[5], l[6], l[7], qx, qy) >= 0 or
      side(px, py, qx, qy, l[4], l[5]) * side(px, py, qx, qy, l[6], l[7]) >= 0 then return false end
-  local z = ((pz or l[8]) + (qz or pz or l[8])) / 2
+  -- The height where the step goes through the leaf, not the step's middle: one long step
+  -- of a way may lead from the door down a whole stair. (Degdan's five, Shadowfang Keep,
+  -- 2026-12-27 16:42:12: from the Courtyard Door to 83.6 in one step, its middle 3.5
+  -- yards under the door's foot: taken for one that passes below, and through it they went.)
+  local a, b = side(l[4], l[5], l[6], l[7], px, py), side(l[4], l[5], l[6], l[7], qx, qy)
+  local z = pz or qz or l[8]
+  z = z + ((qz or z) - z) * a / (a - b)
   return z > l[8] - 3 and z < l[9]   -- a step's height below its foot: the floor is not the door's to the inch
 end
 

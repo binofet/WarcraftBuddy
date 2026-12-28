@@ -196,8 +196,50 @@ held = { item(HERB, 4) }
 expect(not workshop.step(look(5000)), "four of a plant: too few", #casts)
 held = { item(HERB, 6) }
 expect(workshop.step(look(5200)) and casts[1][1] == 51005 and casts[1][2] == "gHERB" or casts[1] and casts[1][2] == "g765", "six: milled", casts[1] and casts[1][2])
-workshop.step(look(5203))
-expect(looted[1] == "g765", "and the pigment taken", looted[1])
+expect(looted[1] == "g765" and #looted == 1, "the pigment waited for in the same tick: nobody asks us while we cast", looted[1])
+-- The bags nearly full: pigment and plants stay all the same; a scribe's plants are not for sale.
+local PIGMENT = 39151
+ITEMS[PIGMENT] = { class = 7, subclass = 12, sell_price = 25, buy_price = 100 } ITEMS[HERB].item_level = 5 ITEMS[HERB].buy_price = 40
+recipes = { { spell = 8880, name = "Ink", skill = 773, colour = "orange", makes = 37101, reagents = { { item = PIGMENT, count = 9 } } } }
+held = { item(HERB, 1), item(PIGMENT, 3) }
+memory.trades = nil trades.markets = true
+workshop.step(look(5212, { loot = { stage = "done" } }))
+expect(memory.workshop.bits["39151"] and #looted == 1, "what came of it is known", "")
+trades.step(look(5360, { free_slots = 2 }), 900)
+expect(memory.trades.keep[PIGMENT], "two slots free: the pigment is kept from vendors", "")
+trades.step(look(5400), 900)
+expect(memory.trades.keep[HERB] and not memory.trades.stock[HERB], "the plants are kept, and not put up", "")
+trades.spend(look(5401), 250, { ["765"] = true })
+trades.step(look(5440, { free_slots = 2 }), 900)
+expect(memory.trades.keep[HERB], "plants that came by post stay with the bags nearly full", "")
+trades.markets = nil
+
+-- One who saves: 5 gold in hand, 60 to save for riding, a lesson of 399 silver owed (Wyndan, 27 Dec). It chooses, learns and
+-- has its tool, a dear one too; further lessons and goods wait. A second copy of trades.lua: the first remembers its craft.
+for _, price in ipairs({ 18, 800 }) do
+  local was, mine = inc.trades, { memory, skills, kept, held, how, trainer, ITEMS[5956].buy_price, wb.vendor_items, wb.buy, wb.learn }
+  inc.trades, boards.trade164alliance = nil, nil
+  local saver, repair, bag = include("trades"), 500, {}
+  saver.picks, saver.free, saver.open = true, trades.free, trades.open
+  saver.spare, saver.mending = function() return 0 end, function() return repair end
+  memory, kept, how, skills = { errands = { owed = 39900 } }, {}, "there", { { id = 393, value = 50, max = 75 }, { id = 129, value = 1, max = 75 } }
+  held, ITEMS[5956].buy_price, sellers[5956] = { item(7005, 1) }, price, { { entry = 1, x = 0, y = 0, z = 0 } }
+  trainer = { npc = "T", spells = { { spell = 2020, cost = 10, state = "available", name = "Apprentice" }, { spell = 100, cost = 500, state = "available", name = "A recipe" } } }
+  wb.learn = function(s) bag[#bag + 1] = "lesson " .. s if s == 2020 then skills[3] = { id = 164, value = 1, max = 75 } trainer.spells[1].state = "known" end end
+  wb.vendor_items = function() return { npc = "T", items = { { entry = 5956, price = price }, { entry = THREAD, price = 10, stack = 1 } } } end
+  wb.buy = function(e) bag[#bag + 1] = "item " .. e held[#held + 1] = item(e, 1) end
+  local function go(from, money)
+    for t = from, from + 3000 do saver.step(look(t, { class = 1, level = 37, money = money, units = { { guid = "T", entry = 1, x = 0, y = 0, z = 0, distance = 2 } } }), 900) end
+    return table.concat(bag, ", ")
+  end
+  local got = go(200000, 560)
+  expect(got == "" and not (kept.trades or {}).craft, "a saver whose repair takes the purse: chooses nothing", got)
+  got = go(210000, 51099)
+  expect(kept.trades and kept.trades.craft == 164, "a saver with 5 gold: a craft is chosen", got)
+  expect(got == "lesson 2020, item 5956" or got == "item 5956, lesson 2020", "learnt, and the tool for " .. price .. " bought; no recipe and no goods", got)
+  memory, skills, kept, held, how, trainer = mine[1], mine[2], mine[3], mine[4], mine[5], mine[6]
+  ITEMS[5956].buy_price, wb.vendor_items, wb.buy, wb.learn, inc.trades, sellers[5956] = mine[7], mine[8], mine[9], mine[10], was, nil
+end
 
 -- An old memory: trades of before this change, and a workshop of another shape.
 memory = { trades = { want = {}, keep = {}, later = {} }, workshop = { no = 5, places = "x" } }

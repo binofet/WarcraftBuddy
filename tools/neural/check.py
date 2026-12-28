@@ -270,3 +270,92 @@ with tempfile.TemporaryDirectory() as folder:
         both = net.refuse(b, torch.tensor([0, 1]), torch.tensor([1, 0]))
     assert both.shape == (2,) and torch.isfinite(both).all()
 print("serve.py withholds advice a refusal head expects refused, and only then")
+
+# Matches are told apart by who played in them, also when two run at once; both sides of one are one, whichever
+# recording saw it start; the same players again later are another match.
+assert train.matches([[(0, 100, {1, 2, 9}), (150, 300, {1, 2, 9})],      # Two matches, one after the other.
+                      [(5, 100, {1, 2, 9}), (260, 300, {1, 2, 9})],      # The same two, the second joined late.
+                      [(40, 101, {3, 4, 8})],                            # Played beside the first, ended beside it.
+                      []]) == ([[0, 2], [0, 2], [1], []], 3)
+rec = SimpleNamespace(scores=[dict(time_ms=t, ended=e, players=[dict(guid=g) for g in who])
+                              for t, e, who in ((10, False, (1, 2)), (20, True, (1, 2, 3)), (30, False, (4,)))])
+assert train.played(rec) == [(10, 20, {1, 2, 3})]                        # The one still running is not one of them.
+print("train.py tells matches apart by their players, two at once as well")
+
+# Advice by coin: one arm for a life and the death after it, a new coin when the character is alive again or
+# elsewhere; the arm without advice is answered "nothing" while its choice is logged; the log reads back.
+import arms
+assert arms.CHOICE.itemsize == 56 and {arms.coin(1, ME, n) for n in range(20)} == {0, 1}
+assert abs(np.mean([arms.coin(1, g, n) for g in range(100) for n in range(100)]) - 0.5) < 0.02      # Four of its standard errors.
+with tempfile.TemporaryDirectory() as folder:
+    policy, log = os.path.join(folder, "policy.pt"), os.path.join(folder, "log")
+    names = features.SpellNames(sys.argv[1], [])
+    vocabulary = [names.of[FROSTBOLT], names.of[FIREBALL]]
+    torch.manual_seed(0)
+    torch.save(dict(model=Policy(len(vocabulary)).state_dict(), names=vocabulary, classes=[8], contract=wbrec.CONTRACT,
+                    senses=wbrec.SENSES, last_target=False, at_self=vocabulary), policy)
+    adviser, dealt, said = serve.Adviser(policy, sys.argv[1], device="cpu"), arms.Arms("s", log), []
+
+    def live(tick, dead=False, ghost=False, where=489):
+        f = frame(tick)
+        f["obs"]["dead"], f["obs"]["ghost"], f["obs"]["map"] = dead, ghost, where
+        on = dealt.deal(f["obs"])
+        picks = adviser.choose(f, draw=on * 0.0)
+        dealt.log(f["obs"], on, picks)
+        said.append((tick, bool(on[0]), adviser.answers(picks, on)[0], adviser.advise(f)[0]))
+    tick = 0
+    for life in range(12):
+        for state in ({}, {}, dict(dead=True), dict(ghost=True)):
+            tick += 1
+            live(tick, **state)
+    live(tick + 1), live(tick + 2, where=0), live(tick + 3, where=0)
+    dealt.close()
+    lives, choices = arms.read(log)
+    assert [x["tick"] for x in lives] == [1 + 4 * n for n in range(13)] + [50], lives
+    assert [x["on"] for x in lives] == [arms.coin("s", ME, n + 1) for n in range(14)]
+    assert {x["on"] for x in lives} == {0, 1}
+    arm = {x["life"]: x["on"] for x in lives}
+    for t, on, sent, would in said:
+        assert on == bool(arm[min((t - 1) // 4 + 1, 13) if t < 50 else 14]), t                       # The dead keep the arm they died in.
+        assert sent == (would if on else (0, 0, 0.0)), (t, on, sent)
+    alive = [(t, would) for t, _, _, would in said if would[0]]
+    assert choices["tick"].tolist() == [t for t, _ in alive] and choices["spell"].tolist() == [w[0] for _, w in alive]
+    assert all(arm[c["life"]] == c["on"] for c in choices) and (choices["prob"] == 1).all() and not choices["drawn"].any()
+    try:
+        arms.Arms("s", log)
+        raise AssertionError("a second run wrote into the first one's folder")
+    except FileExistsError:
+        pass
+    # Drawn choices come as often as the log says they do.
+    f = np.concatenate([frame(1)] * 4000)
+    picks = adviser.choose(f, draw=np.full(len(f), 0.5))
+    spells = np.unique(picks["spell"])
+    assert spells.tolist() == [FROSTBOLT, FIREBALL]
+    for spell in spells:
+        mine = picks[picks["spell"] == spell]
+        assert np.ptp(mine["prob"]) < 1e-6 and abs(len(mine) / len(f) - mine["prob"][0]) < 4 * (0.25 / len(f)) ** 0.5, (spell, len(mine))
+    assert abs(picks["drawn"].mean() - 0.5) < 4 * (0.25 / len(f)) ** 0.5
+    # The service itself, over its socket, with the same arms.
+    service, log = os.path.join(folder, "service"), os.path.join(folder, "served")
+    run = subprocess.Popen([sys.executable, "-B", os.path.join(HERE, "serve.py"), policy, sys.argv[1], service, "--idle", "2", "--arms", "s", "--log", log],
+                           stdout=subprocess.PIPE, text=True, env={**os.environ, "CUDA_VISIBLE_DEVICES": ""})
+    guard = threading.Timer(60, run.kill)
+    guard.start()
+    try:
+        assert run.stdout.readline() == "ready\n"
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.bind(os.path.join(folder, "body"))
+            s.settimeout(10)
+            for t in range(1, 13):
+                f = frame(t)
+                f["obs"]["dead"] = t % 2 == 0
+                s.sendto(serve.BUS.pack(serve.BUS_MAGIC, serve.K_OBSERVATION, 0, 0, ME) + f.tobytes(), service)
+                spell = serve.ADVICE.unpack(s.recv(4096)[serve.BUS.size:])[3]
+                assert bool(spell) == bool(t % 2 and arms.coin("s", ME, t // 2 + 1)), t
+        run.communicate(timeout=30)
+        lives, choices = arms.read(log)
+        assert run.returncode == 0 and len(lives) == 6 and choices["tick"].tolist() == [1, 3, 5, 7, 9, 11]
+    finally:
+        guard.cancel()
+        run.kill()
+print("serve.py deals advice per life by coin and logs every choice of both arms, with its odds")
