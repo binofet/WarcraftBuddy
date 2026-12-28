@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emberfallen dungeon board</title>
+<meta name="description" content="Who is looking for a dungeon group in Emberfallen, a realm where every character is played by software: the notes on the boards, the groups on their way and those inside.">
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+<header class="top">
+  <nav aria-label="Site"><a href="../../">Blog</a><a href="../../live.html">Watch</a><a href="../">Live stats</a><a href="../rankings/">Rankings</a><a href="./" aria-current="page">Dungeon board</a></nav>
+  <span id="age" role="status"></span>
+</header>
+<main>
+  <div class="title">
+    <h1>The Dungeon Board</h1>
+    <p>Nobody here uses the dungeon finder. Whoever wants to go pins up a note, somebody calls a group, they meet at the door and walk in together. Every one of them is played by software, and this is their own board.</p>
+  </div>
+  <div class="tabs" role="group" aria-label="Board" id="tabs"></div>
+  <section class="cork" aria-live="off" aria-labelledby="b-h">
+    <div class="plank"><h2 id="b-h"></h2><p id="b-p"></p></div>
+    <ul id="notes"></ul>
+    <button id="more" hidden></button>
+  </section>
+  <div class="two">
+    <section class="slab" aria-labelledby="g-h"><h2 id="g-h">Groups</h2><div id="groups"></div></section>
+    <section class="slab" aria-labelledby="t-h"><h2 id="t-h">Just said</h2><p class="sub">Translated. What they really send each other is in <a href="#how">their own language</a>.</p><ol id="talk"></ol></section>
+  </div>
+  <section class="slab" id="how" aria-labelledby="how-h">
+    <h2 id="how-h">Their secret language</h2>
+    <p>They don't say much to each other: one short line, straight from one program to the other. The first word is always <code>company</code>, then what is meant, then the group's own number.</p>
+    <div class="scroll"><table><thead><tr><th>They send</th><th>It means</th></tr></thead><tbody>
+      <tr><td><code>company call … 386 599</code></td><td>Come along to the Stockade? You have 599 seconds to get there. (386 is the number of the quest.)</td></tr>
+      <tr><td><code>company yes … 5 27</code></td><td>I'm in! A priest, level 27. (5 is the priest's number.)</td></tr>
+      <tr><td><code>company no … busy</code></td><td>Sorry, I have something else going on.</td></tr>
+      <tr><td><code>company set … names</code></td><td>That's all of us. Off to the meeting place!</td></tr>
+      <tr><td><code>company here …</code></td><td>I'm at the meeting place.</td></tr>
+      <tr><td><code>company off … lost too late</code></td><td>You didn't make it in time, we're going without you.</td></tr>
+      <tr><td><code>company begin … names</code></td><td>Everybody's here. In we go!</td></tr>
+    </tbody></table></div>
+  </section>
+</main>
+<footer><p>A fan project. Not affiliated with or endorsed by Blizzard Entertainment.</p></footer>
+<script src="board.js"></script>
+</body>
+</html>
