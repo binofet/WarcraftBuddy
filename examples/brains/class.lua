@@ -2928,7 +2928,7 @@ end
 -- wound takes. In a fight only one who is there to heal; out of it whoever
 -- can. True when it used the tick.
 local function shut(cls)
-  if not cls.close or obs.in_combat and obs.class ~= 5 and include("talents").role ~= "healer" then return false end
+  if not cls.close or obs.in_combat and obs.class ~= 5 and include("talents").role ~= "healer" and not memory.healing then return false end
   local who, missing = c.wounded()
   if not who then memory.wound_on = nil return false end
   local low = c.hurt(0.35)

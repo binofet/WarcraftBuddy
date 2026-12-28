@@ -452,6 +452,51 @@ library({ 1050, 1050, 1050, 1050, 1050 }, 32, function(l) l[3].level = 28 end)
 expect(#runs == 0, "the Library: nobody of 28", runs[1])
 library({ 1050, 1050, 1050, 1050, 1050 }, 32, function(l) for _, c in ipairs(l) do c.race = 2 end end)
 expect(#runs == 0, "the Alliance's quest calls nobody of the Horde", runs[1])
+-- No priest: a druid, shaman or paladin who has learned the heals and the raise heals (`mends`), and only then.
+do
+  local BOOK = { [2] = { "Holy Light", "Flash of Light", "Redemption" }, [7] = { "Healing Wave", "Lesser Healing Wave", "Ancestral Spirit" },
+                 [11] = { "Healing Touch", "Regrowth", "Revive" } }
+  local Q = { 1050, 1050, 1050, 1050, 1050 }
+  local function mender(c, class, lacks)
+    c.class = class
+    c.wb.spellbook = function() local b = {} for i, n in ipairs(BOOK[class]) do if n ~= lacks then b[#b + 1] = { id = 9000 + i, name = n } end end return b end
+  end
+  local function second() return tostring(runs[1]):match(": %w+ (%w+)") end
+  for class, what in pairs({ [2] = "paladin", [7] = "shaman", [11] = "druid" }) do
+    library(Q, 32, function(l) mender(l[1], class) end)
+    expect(#runs == 5 and second() == "ann", "no priest, a " .. what .. ": the five begins and that one is named the healer", #runs .. " " .. tostring(runs[1]))
+    library(Q, 32, function(l) mender(l[1], class, BOOK[class][3]) end)
+    expect(#runs == 0, "a " .. what .. " who cannot raise: no run", runs[1])
+  end
+  library(Q, 32, function(l) mender(l[1], 2) l[1].dry = true end)
+  expect(#runs == 0, "a paladin without water: no run", runs[1])
+  for _, who in ipairs({ 3, 4, 5 }) do
+    library(Q, 32, function(l) mender(l[who], 7) end)
+    expect(#runs == 5 and second() == "ann", "a shaman and a priest: the priest heals", #runs .. " " .. tostring(runs[1]))
+  end
+  library(Q, 32, function(l) mender(l[1], 7) mender(l[4], 11) end)
+  local one = second()
+  local same = #runs == 5
+  for _, r in ipairs(runs) do same = same and r:match(": %w+ (%w+)") == one end
+  expect(same and (one == "ann" or one == "dot"), "a shaman and a druid: one of them, the same for all", #runs .. " " .. tostring(runs[1]))
+  -- A priest farther off than all others is still the one who heals.
+  library(Q, 32, function(l)
+    mender(l[1], 7)
+    local far = five("Fay", 5, SOUTHSHORE.x - 1500, SOUTHSHORE.y)
+    far.map, far.level, far.quest, far.log, far.race = l[1].map, 32, 1050, l[1].log, l[1].race
+  end)
+  expect(#runs == 5 and second() == "fay", "six, the priest the farthest: the priest heals", #runs .. " " .. tostring(runs[1]))
+  -- The priest called says no: one of those who can heals.
+  library(Q, 32, function(l)
+    mender(l[1], 7)
+    local far = five("Fay", 5, SOUTHSHORE.x - 1500, SOUTHSHORE.y)
+    far.map, far.level, far.quest, far.log, far.race = l[1].map, 32, 1050, l[1].log, l[1].race
+    far.wall = function() return far.memory.company ~= nil and far.memory.company.co ~= nil end
+  end)
+  expect(#runs == 5 and second() == "ann", "the priest finds no way: the shaman heals", #runs .. " " .. tostring(runs[1]))
+  deadmines(function(l) mender(l[1], 7) l[1].holds = true end)
+  expect(#runs == 0, "a dungeon without the word in its row: a priest only", runs[1])
+end
 do
   local INN = { x = 1633.9, y = -4439.4 }
   local function over(quests, level, change)
