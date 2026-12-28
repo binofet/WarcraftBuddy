@@ -10,7 +10,7 @@ for _, r in ipairs({ { "steel", "STEEL" }, { "fire", "FIRE" }, { "all", "THE LAS
   end
   for class = 1, 11 do
     for _, p in ipairs(round[class] or {}) do
-      if type(p) == "number" then put(p, nil, class) elseif p.skill then put(p[1], nil, class) else put(p[1], "Alliance", class) put(p[2], "Horde", class) end
+      if type(p) == "number" then put(p, nil, class) elseif p.skill then put(p[1], nil, class, p.not_for and ', "not_for": ["' .. table.concat(p.not_for, '", "') .. '"]') else put(p[1], "Alliance", class) put(p[2], "Horde", class) end
     end
   end
   if r[1] == "all" then put(list.horse[1].item, "Alliance") put(list.horse[2].item, "Horde") put(list.crown) end

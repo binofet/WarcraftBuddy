@@ -4,6 +4,7 @@
 -- Everything is made by a craft, bound to nobody until it is worn, and asks for no trade of the wearer: the recipes are in the
 -- client's Spell.dbc, the pieces in AzerothCore's published item list (28 December 2026). { a, h } = Alliance's, Horde's.
 -- skill: only for who has that skill line (160 = two-handed maces).
+-- not_for: names for the screen's card alone, which cannot look up a skill; the policy goes by the skill.
 local CHEST = {
   [1] = { 47589, 47590 }, [2] = { 47589, 47590 }, [3] = { 47595, 47596 }, [4] = { 47599, 47600 }, [5] = { 47605, 47606 },
   [7] = { 47597, 47598 }, [8] = { 47603, 47604 }, [9] = { 47603, 47604 }, [11] = { 47602, 47601 },
@@ -14,7 +15,7 @@ return {
   opening = "What it is all for: a new breastplate for steel, a new robe for fire, and for the last one standing a whole suit of armor, the crown, and a motorcycle!",
   steel = {
     who = "warriors and rogues", said = "They fight for the finest a smith and a leatherworker can make: a purple breastplate, and for a warrior the Titansteel Destroyer!",
-    [1] = { CHEST[1], { 41257, skill = 160 } }, [4] = { CHEST[4] },
+    [1] = { CHEST[1], { 41257, skill = 160, not_for = { "Surdor" } } }, [4] = { CHEST[4] },
   },
   fire = {
     who = "mages and warlocks", said = "They fight for Merlin's Robe, the best a tailor can make!",
