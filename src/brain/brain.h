@@ -225,6 +225,9 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // The aura states the server reports for a unit (state n is bit n-1 of the
   // mask); false when the unit is not known.
   std::function<bool(uint64_t, uint32_t*)> aura_state;
+  // Our own standing totems: what the server said when each was placed — the slot, the
+  // spell, the seconds left — and where it stands once the server has shown us its object.
+  std::function<std::vector<StandingTotem>()> totems;
   // Every other member of the party or raid, however large.
   std::function<std::vector<std::pair<uint64_t, std::string>>()> group;
   // The same members with what is known of each: from sight when in view, else from the

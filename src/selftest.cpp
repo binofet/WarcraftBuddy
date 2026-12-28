@@ -859,6 +859,79 @@ static void test_caster() {
     CHECK(world.find(me)->u32(field::UNIT_CHANNEL_SPELL) == 111);  // What was there was read.
     CHECK(world.find(me)->u32(field::UNIT_AURA_STATE) == 0x49);    // The cut part concluded nothing.
   }
+
+  // Totems: SMSG_TOTEM_CREATED says a totem stands — the slot, its guid, how long it
+  // lasts and the spell that placed it — and wb.totems lists what stands. The server
+  // sends it only for our own totems. A totem whose guid receives a destroy packet
+  // leaves the list; a message cut short concludes nothing, and does not end the
+  // program.
+  {
+    const uint64_t fire = 0xF130000000000777ull;
+    Writer created;
+    created.u8(0);         // The fire totem's slot.
+    created.u64(fire);     // Its guid, as the packet gives it: plain, not packed.
+    created.u32(120000);   // Two minutes.
+    created.u32(283);      // Fire Nova.
+    CHECK(caster.handle(op::SMSG_TOTEM_CREATED, created, 200000));
+    auto standing = world.totems(200000);
+    CHECK(standing.size() == 1);
+    if (standing.size() == 1) {
+      CHECK(standing[0].slot == 0 && standing[0].spell == 283 && standing[0].guid == fire);
+      CHECK(standing[0].left_s == 120.0);
+      CHECK(!standing[0].placed);   // The server has not shown the object yet.
+    }
+
+    Writer place;   // The server shows the totem's object: a unit standing at 10, 20, 30.
+    place.u32(1).u8(2);
+    packed(place, fire);
+    place.u8(3).u16(0x40).f32(10).f32(20).f32(30).f32(0);
+    place.u8(1).u32(0);
+    std::string error;
+    CHECK(world.apply_update(place, false, 201000, &error));
+    standing = world.totems(201000);
+    CHECK(standing.size() == 1 && standing[0].placed);
+    if (standing.size() == 1) {
+      CHECK(standing[0].x == 10 && standing[0].y == 20 && standing[0].z == 30);
+      CHECK(standing[0].left_s == 119.0);
+    }
+
+    Writer replaced;   // A new totem in the same slot replaces the one that was.
+    const uint64_t stream = 0xF130000000000888ull;
+    replaced.u8(0);
+    replaced.u64(stream);
+    replaced.u32(60000);
+    replaced.u32(5675);   // Healing Stream.
+    CHECK(caster.handle(op::SMSG_TOTEM_CREATED, replaced, 202000));
+    standing = world.totems(202000);
+    CHECK(standing.size() == 1);
+    if (standing.size() == 1) {
+      CHECK(standing[0].guid == stream && standing[0].spell == 5675);
+      CHECK(standing[0].left_s == 60.0);
+      CHECK(!standing[0].placed);   // The new totem's object has not been shown yet.
+    }
+
+    Writer second;   // Another slot: both stand.
+    const uint64_t earth = 0xF130000000000999ull;
+    second.u8(1);
+    second.u64(earth);
+    second.u32(30000);
+    second.u32(283);
+    CHECK(caster.handle(op::SMSG_TOTEM_CREATED, second, 202500));
+    CHECK(world.totems(202500).size() == 2);
+
+    Writer destroy;   // The stream totem's object is destroyed: it leaves the list.
+    destroy.u64(stream);
+    world.apply_destroy(destroy, 203000);
+    standing = world.totems(203000);
+    CHECK(standing.size() == 1 && standing[0].guid == earth);
+    if (standing.size() == 1) CHECK(standing[0].left_s == 29.5);
+
+    Writer cut;   // Cut short: a slot and a guid, no duration or spell — nothing concluded.
+    cut.u8(2);
+    cut.u64(0xF130000000000AAAull);
+    CHECK(caster.handle(op::SMSG_TOTEM_CREATED, cut, 204000));
+    CHECK(world.totems(204000).size() == 1);
+  }
 }
 
 static void test_auras_and_combat() {
@@ -4499,6 +4572,50 @@ static void test_channeling_word() {
   rmdir(dir.c_str());
 }
 
+static void test_totems_word() {
+  using namespace brain;
+  std::string dir = "/tmp/wb-selftest-totems-" + std::to_string(getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua",
+             "function decide(obs) local phase = totems_phase or 0 totems_phase = phase + 1 "
+             "if phase == 0 then "
+             "  local totems = wb.totems() "
+             "  assert(#totems == 2) "
+             "  assert(totems[1].slot == 0 and totems[1].spell == 283 and totems[1].left == 120) "
+             "  assert(totems[1].placed == false and totems[1].x == nil) "
+             "  assert(totems[2].slot == 1 and totems[2].placed == true) "
+             "  assert(totems[2].x == 10 and totems[2].y == 20 and totems[2].z == 30) "
+             "else "
+             "  assert(#wb.totems() == 0) "
+             "end "
+             "wb.cast(1, 'f130000123000001', 1) end");
+  int calls = 0;
+  BookView book;
+  book.totems = [&calls]() {
+    ++calls;
+    if (calls > 1) return std::vector<StandingTotem>{};
+    return std::vector<StandingTotem>{
+        {0, 0xF130000000000777ull, 283, 0, 120.0, false, 0, 0, 0},
+        {1, 0xF130000000000888ull, 5675, 0, 60.0, true, 10, 20, 30},
+    };
+  };
+  struct Sink : ActionSink {
+    int said = 0;
+    uint64_t act(const Action&, std::string*) override { return ++said, 1; }
+  } sink;
+  BrainContext context{nullptr, dir, "Tester", 7};
+  context.book = &book;
+  std::string error;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  Observation o{};   // Zeroed: the policy asks the book, not obs.
+  if (lua) lua->decide(o, sink);
+  if (lua) lua->decide(o, sink);
+  CHECK(sink.said == 2);
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
 // A policy sees everything held, also past the record's 64 places.
 static void test_all_items() {
   using namespace brain;
@@ -5194,6 +5311,7 @@ int main() {
   test_nav();
   test_outdoors();
   test_channeling_word();
+  test_totems_word();
   test_all_items();
   test_sight();
   test_standing_height();

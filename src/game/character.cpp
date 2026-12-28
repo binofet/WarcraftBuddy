@@ -2461,6 +2461,7 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     *out = e->u32(field::UNIT_AURA_STATE);
     return true;
   };
+  book_view_.totems = [this] { return world_.totems(Loop::clock_ms()); };
   book_view_.threat = [this](uint64_t guid, BookView::Threat* out) {
     const World::Threat* t = world_.threat(guid);
     if (!t) return false;

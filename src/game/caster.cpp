@@ -346,6 +346,17 @@ bool Caster::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       world_.channel_update(caster, time, now_ms);
       return true;
     }
+    case op::SMSG_TOTEM_CREATED: {  // 0x413: the slot a totem stands in, its guid (plain, not
+      // packed), the milliseconds it lasts (-1: no end was given) and the spell that placed it.
+      // The server sends this only for our own totems, so every one of them is ours.
+      uint8_t slot = r.u8();
+      uint64_t guid = r.u64();
+      uint32_t duration = r.u32();
+      uint32_t spell = r.u32();
+      if (!r.ok()) return totem_cut(opcode, body);
+      world_.begin_totem(slot, guid, spell, duration, now_ms);
+      return true;
+    }
     default:
       return false;
   }
@@ -355,6 +366,15 @@ bool Caster::channel_cut(uint32_t opcode, ByteView body) {
   if (!channel_cut_warned_) {
     channel_cut_warned_ = true;
     WB_WARN("caster", "cut-off channel message (opcode 0x%x, %zu bytes): nothing concluded from it",
+            opcode, body.size());
+  }
+  return true;
+}
+
+bool Caster::totem_cut(uint32_t opcode, ByteView body) {
+  if (!totem_cut_warned_) {
+    totem_cut_warned_ = true;
+    WB_WARN("caster", "cut-off totem message (opcode 0x%x, %zu bytes): nothing concluded from it",
             opcode, body.size());
   }
   return true;
