@@ -312,4 +312,17 @@ do
   expect(head("warlock", 1513, 2) == "1507", "the Succubus: the quest the next one asks for", head("warlock", 1513, 2))
   expect(head("hunter", 6085, 3) == "6064", "a hunter's: as it was", head("hunter", 6085, 3))
 end
+-- The paladin's Redemption (7329) is taught by a class quest to every race that has
+-- one: a Dwarf walks to 1647, a Human to 1643 (job 6: before, only blood elves and
+-- draenei had a chain, so no dwarf or human ever set out).
+do
+  local C = assert(loadfile(BRAINS .. "/world/class_chains.lua"))()
+  local function heads_teaching(cls, spell, race)
+    local out = {}
+    for _, c in ipairs(C[cls] or {}) do if c.teach == spell and ct.race_ok(c, race) then out[#out + 1] = c.head end end
+    return table.concat(out, " ")
+  end
+  expect(heads_teaching("paladin", 7329, 3) == "1647", "a Dwarf paladin's Redemption: the chain from 1647", heads_teaching("paladin", 7329, 3))
+  expect(heads_teaching("paladin", 7329, 1) == "1643", "a Human paladin's Redemption: the chain from 1643", heads_teaching("paladin", 7329, 1))
+end
 if bad > 0 then error(bad .. " wrong") end

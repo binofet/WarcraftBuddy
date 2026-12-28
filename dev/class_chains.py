@@ -88,6 +88,22 @@ def main():
             elif not breadcrumb(q): heads.append(q)
             else: heads.append(facts[q]['next'])
         for h in sorted(set(heads)):
+            # A head with no giver is not where a character can begin: a
+            # predecessor that points on but offers nothing is walked past,
+            # along next, to the first quest of the chain that does have one.
+            # Never walk forward from the teaching quest itself, and a
+            # walked-to quest with no onward quest of its own leads nowhere,
+            # so it is not a start either.
+            if h != qid:
+                hh = h
+                for _ in range(40):
+                    if start.get(hh): break
+                    nxt = facts.get(hh, {}).get('next')
+                    if not nxt or nxt == hh: break
+                    hh = nxt
+                if not start.get(hh): continue
+                if hh != qid and not facts.get(hh, {}).get('next'): continue
+                h = hh
             if not start.get(h): continue
             # The strictest race mask along the chain, head to end.
             mask, q, steps = 0, h, 0

@@ -24,6 +24,8 @@ return {
     { head = 6064, ends = 6086, teach = 5300, min = 10, races = 4, by = { { kind = "creature", entry = 1231 } } },
     { head = 9484, ends = 9485, teach = 1579, min = 10, races = 512, by = { { kind = "creature", entry = 15399 } } },
     { head = 9484, ends = 9673, teach = 5300, min = 10, races = 512, by = { { kind = "creature", entry = 15399 } } },
+    { head = 9591, ends = 9593, teach = 1579, min = 10, races = 1024, by = { { kind = "creature", entry = 17614 } } },
+    { head = 9591, ends = 9675, teach = 5300, min = 10, races = 1024, by = { { kind = "creature", entry = 17614 } } },
     { head = 9757, ends = 9593, teach = 1579, min = 10, races = 1024, by = { { kind = "creature", entry = 895 }, { kind = "creature", entry = 3596 }, { kind = "creature", entry = 4146 }, { kind = "creature", entry = 4205 }, { kind = "creature", entry = 5117 }, { kind = "creature", entry = 5515 }, { kind = "creature", entry = 11807 }, { kind = "creature", entry = 16738 }, { kind = "creature", entry = 17110 } } },
     { head = 9757, ends = 9675, teach = 5300, min = 10, races = 1024, by = { { kind = "creature", entry = 895 }, { kind = "creature", entry = 3596 }, { kind = "creature", entry = 4146 }, { kind = "creature", entry = 4205 }, { kind = "creature", entry = 5117 }, { kind = "creature", entry = 5515 }, { kind = "creature", entry = 11807 }, { kind = "creature", entry = 16738 }, { kind = "creature", entry = 17110 } } },
   },
@@ -34,6 +36,8 @@ return {
     { head = 12173, ends = 12173, teach = 3578, min = 71, races = 690, by = { { kind = "creature", entry = 26471 } } },
   },
   paladin = {
+    { head = 1643, ends = 1788, teach = 7329, min = 12, races = 1, by = { { kind = "creature", entry = 6171 } } },
+    { head = 1647, ends = 1785, teach = 7329, min = 12, races = 4, by = { { kind = "creature", entry = 6179 } } },
     { head = 9677, ends = 9685, teach = 7329, min = 12, races = 512, by = { { kind = "creature", entry = 16275 } } },
     { head = 10366, ends = 9600, teach = 7329, min = 12, races = 1024, by = { { kind = "creature", entry = 17483 } } },
     { head = 9690, ends = 9691, teach = 5503, min = 20, races = 512, by = { { kind = "creature", entry = 17717 } } },
