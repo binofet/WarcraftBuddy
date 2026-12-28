@@ -1,8 +1,18 @@
--- Before a run, too few places for its bosses and a banker in view: a raid's five puts
--- away what may go (dungeon/bank_trip.lua; Thrall, 2026-12-28). The bank's answers as the
+-- Before a run, a banker in view: a raid's five puts away all that
+-- may go (dungeon/bank_trip.lua; Thrall, 2026-12-28). The bank's answers as the
 -- client gives them (obs.errands: id, kind, stage, code), from Uther's visits by hand.
 local inc, bad = {}, 0
 function include(n)
+  if n == "bank_bag" then
+    if not BAG then error("no such file") end
+    return { step = function(o, may, go)
+      if BAG.over or may.spend ~= o.money then return false end
+      if go(o, { x = o.x, y = o.y + 40, z = o.z }, 3) == nil then BAG.over = true return false end
+      BAG.steps = BAG.steps + 1
+      if BAG.steps >= 20 and not BAG.no_way then BAG.over, BAG.opened = true, true end
+      return not BAG.over
+    end }
+  end
   if n == "raid/to_bank" then
     if NO_LIST then error("no such file") end
     return { allows = function(o, it, tank)
@@ -32,15 +42,18 @@ local function run(w)
   bags[#bags + 1] = { guid = "worn", entry = 1, count = 1, worn = true, inventory_type = 5, quality = 4 }
   bags[#bags + 1] = { guid = "bag", entry = 1, count = 1, inventory_type = 18, quality = 1 }
   local gone = 0
+  BAG = w.bag
   local function errand(kind, stage, code) id = id + 1 errands = { { id = id, kind = kind, stage = "sent", code = 0, age = 0, till = t + 2, becomes = stage, with = code } } end
   wb = setmetatable({ name = w.name or "Vendan", log = function(s) said[#said + 1] = s end, kept = function() return {} end, keep = none,
     tell = function(n, s) if s == "atbank" then told[#told + 1] = n end end, items = function() return bags end,
     path = function(x, y, z) return { length = 20, points = { { x, y, z } }, partial = false } end, move_to = function() moved = moved + 1 return true end,
     approach = function(g) if g == "banker" and not w.stuck then dist = math.max(2, dist - 5) end return true end,
+    bank_items = function() return {}, room + (BAG and BAG.opened and 12 or 0), 1, 100000 end,
     bank = function() opened = opened + 1 errand("bank", w.shut and "failed" or "done", 0) return true end,
     deposit = function(g)
       put[#put + 1] = g
       if w.stage then return errand("deposit", w.stage, 0) end
+      if room == 0 and BAG and BAG.opened then room, BAG.opened = 12, nil end
       if room == 0 then return errand("deposit", "failed", 51) end
       if g == w.odd then return errand("deposit", "failed", 17) end
       room, gone = room - 1, gone + 1
@@ -82,9 +95,7 @@ local function run(w)
 end
 local BOSSES = 10
 run({ free = 2, goods = 20 })
-expect(#put > 0 and opened == 1 and has("free places for") and not has("full"), "too few places: to the banker, opened once, stacks put in", #put .. " " .. opened .. " " .. all())
-local want = tonumber(all():match("free places for (%d+) bosses"))
-expect(want and #put == want - 2, "as many as bring us to a place for each boss, no more", tostring(want) .. " " .. #put)
+expect(#put == 20 and opened == 1 and has("20 stacks put in") and not has("full"), "to the banker, opened once, and all that may go", #put .. " " .. opened .. " " .. all())
 local clean = true for _, g in ipairs(put) do if g == "worn" or g == "bag" then clean = false end end
 expect(clean, "nothing worn, no bag")
 run({ free = 2, goods = 20, also = { 9, 3 } })
@@ -92,11 +103,15 @@ expect(put[1] == "e3" and put[2] == "e9" and put[3] == "g1", "gear first, then r
 run({ free = 2, also = { 3 }, late = 40 })
 expect(put[1] == "e3", "gear whose facts come later: asked again, not given up", all())
 run({ free = 2, goods = 20, quests = { { id = 1, objectives = { { kind = "item", id = 1, have = 2, need = 10 } } } } })
-expect(#put == 0 and has("nothing more"), "what a quest in the log collects: stays", all())
+expect(#put == 0 and has("nothing that"), "what a quest in the log collects: stays", all())
 run({ free = 30, goods = 5 })
-expect(#put == 0 and opened == 0 and not has("bank:"), "places enough: not to him", all())
+expect(#put == 5, "with places enough too: trash fills them", all())
+run({ free = 2, goods = 20, room = 3, bag = { steps = 0 } })
+expect(#put == 17 and has("15 stacks put in") and has("the bank is full"), "full after three: a bag of twelve more, filled too, then full", #put .. " " .. all())
+run({ free = 2, goods = 20, room = 3, bag = { steps = 0, no_way = true }, ticks = 600 })
+expect(#put == 4 and has("the bank is full"), "no way to the bag: ended", #put .. " " .. all())
 run({ free = 2, kept = 20 })
-expect(#put == 0 and opened == 0 and has("nothing more that may go there"), "nothing allowed: said, and on", all())
+expect(#put == 0 and opened == 0 and has("nothing that may go there"), "nothing allowed: said, and on", all())
 run({ free = 2, goods = 20, room = 3 })
 expect(#put == 4 and has("3 stacks put in") and has("the bank is full"), "the bank full after three: said, and on", #put .. " " .. all())
 run({ free = 2, goods = 20, odd = "g1" })

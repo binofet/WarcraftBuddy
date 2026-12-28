@@ -1,7 +1,9 @@
--- Before a run: with fewer free places than the dungeon has bosses (places.lua), what may
--- go into the bank goes there, where a banker stands in view. For a raid's five, which
--- sells nothing (camp.keep_all); the others sell. A wish, not a bar (Thrall, 2026-12-28):
--- bank full, nothing allowed, no way to the banker: a line, and on.
+-- Before a run: what may go into the bank goes there, where a banker stands in view, all of
+-- it while it takes it. For a raid's five, which sells nothing (camp.keep_all); the others
+-- sell. A wish, not a bar (Thrall, 2026-12-28): nothing allowed, no room, no way to the
+-- banker: a line, and on. All, and not only as many places as the dungeon has bosses: fives
+-- that set out with 14 to 46 came home with 1 to 9 (Uther, the same night).
+-- The bank full: one more bag for it (bank_bag.lua, Uther's), and on with it.
 -- WHAT may go says raid/to_bank.lua (Uther's): allows(obs, item, tank) -> true, or false
 -- and why. Not asked: what a quest in the log collects.
 -- One stack at a time, each by its own receipt; one without a sure answer ends it: a
@@ -36,21 +38,31 @@ local function fresh(b, run)
 end
 
 -- One of us. `run`: the number of the last run, one visit after each. `places`: how many
--- free places to have, nil where none are asked for. True while at it.
-function M.step(obs, places, run, items, allows, tank)
+-- free places a run wants, nil inside or with no dungeon named. `more(obs)`: at one more bag
+-- for the full bank, true while it lasts. True while at it.
+function M.step(obs, places, run, items, allows, tank, more)
   if not rawget(wb, "bank") or not rawget(wb, "deposit") or type(places) ~= "number" or type(obs.free_slots) ~= "number" or
      obs.in_combat or obs.dead or obs.ghost then return false end
   local b = memory.bank_trip
   if not fresh(b, run) then b = { run = run, put = 0, no_way = {}, not_it = {} } memory.bank_trip = b end
   if b.over then return false end
-  local him = banker(obs, b.no_way)
-  if not him then return false end   -- none in view: not over, we may pass one yet
   local function over(why)
     b.over = true
     wb.log(string.format("bank: %d stacks put in, %d free places for %d bosses%s", b.put, obs.free_slots, places, why and ": " .. why or ""))
     return false
   end
 
+  if b.full then   -- the vendor of the bag may stand where no banker is in view
+    if more and more(obs) then return true end
+    local _, free = wb.bank_items()
+    if (tonumber(free) or 0) <= 0 then return over("the bank is full") end
+    b.full, b.open = nil, nil
+  end
+  local him = banker(obs, b.no_way)
+  if not him then
+    if b.put > 0 and not b.asked then return over("the banker is out of view") end
+    return false   -- none in view yet: we may pass one
+  end
   if b.asked then   -- a receipt first
     local e = newest(obs, b.asked.kind)
     if not e or type(b.asked.after) == "number" and e.id <= b.asked.after then
@@ -66,15 +78,11 @@ function M.step(obs, places, run, items, allows, tank)
       if e.stage == "failed" then return over("it was not opened to us") end
       b.open = him.guid
     elseif e.stage == "done" then b.put = b.put + 1
-    elseif e.code == FULL then return over("the bank is full")
+    elseif e.code == FULL then b.full = true
     else b.not_it[a.item or 0] = true end
     return true
   end
 
-  if obs.free_slots >= places then
-    if b.put > 0 then return over() end
-    return false
-  end
   local item, best, later
   local wanted = include("wanted").by_quests(obs)
   for _, it in ipairs(items) do
@@ -88,7 +96,7 @@ function M.step(obs, places, run, items, allows, tank)
     end
   end
   if not item and later then return false end   -- looked at again at the next tick; nobody is held for it
-  if not item then return over("nothing more that may go there") end
+  if not item then return over(b.put == 0 and "nothing that may go there" or nil) end
 
   if him.distance > AT then
     -- No nearer than before, standing, for as long as a smith is given (camp.lua, trade).
@@ -110,6 +118,26 @@ function M.step(obs, places, run, items, allows, tank)
   b.asked = { kind = kind, after = last and last.id or nil, item = kind == "deposit" and item.guid or nil }
   if kind == "bank" then wb.bank(him.guid) else wb.deposit(item.guid) end
   return true
+end
+
+-- bank_bag.lua's own words for a walk: "there", "going", or nothing for no way, which is
+-- said after as long without a step nearer as a smith is given (camp.lua, trade).
+local TOWN = 300   -- yards: what counts as one town for the shops (party.lua, "a smith within 300")
+function M.more(go)
+  local ok, bag = pcall(include, "bank_bag")
+  if not ok or type(bag) ~= "table" then return nil end   -- not there yet: as if none were to be had
+  local at
+  return function(obs)
+    return bag.step(obs, { spend = obs.money or 0, near = TOWN }, function(o, p, within)
+      local d = math.sqrt((p.x - o.x) ^ 2 + (p.y - o.y) ^ 2)
+      if d <= within then return "there" end
+      if not at or at.x ~= p.x or at.y ~= p.y or d < at.best - 2 then at = { x = p.x, y = p.y, best = d, stood = 0 } end
+      if not o.moving then at.stood = at.stood + 1 end
+      if at.stood > 160 then return nil end
+      go(o, p, "to the bank's new bag")
+      return "going"
+    end)
+  end
 end
 
 -- The others wait: whoever is at it tells the leader each second, who stands meanwhile.
