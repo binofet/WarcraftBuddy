@@ -314,14 +314,16 @@ import arms_run
 class Group:
     """Two characters in one endless row of matches of 600 s; a recording ends by itself after 1,000 s."""
 
-    def __init__(self, errors_at=None):
-        self.now, self.sent, self.advice, self.recorded, self.errors_at = 0.0, [], {}, {}, errors_at
+    def __init__(self, errors_at=None, gone_at=None):
+        self.now, self.sent, self.advice, self.recorded, self.errors_at, self.gone_at = 0.0, [], {}, {}, errors_at, gone_at
 
     def sleep(self, s):
         self.now += s
 
     def ctl(self, name, *words):
         self.sent.append((name, *words))
+        if self.gone_at is not None and self.now > self.gone_at and words[0] in ("bg", "status", "brain", "record") and len(words) == 1:
+            return ""
         if words == ("bg",):
             return f"battleground type 2: in progress, map 489, alliance, {int(self.now % 600)} s elapsed"
         if words == ("brain",):
@@ -354,6 +356,8 @@ assert arms_go(more=0.03)[:1] == ("advised presses are refused more often",) and
 assert arms_go(more=0.01)[0] == "matches"                                    # Within the noise of a thousand presses.
 assert arms_go(errors_at=700)[0].endswith("lua_errors 1") and arms_go(alive=lambda: False)[0] == "the service is gone"
 assert arms_go(matches=99)[0] == "hours"
+why, _, group = arms_go(gone_at=700)                                         # Their process ended: no waiting for the hours.
+assert why == "nobody answers" and group.now < 730, (why, group.now)
 print("arms_run.py runs advice by coin to a number of matches set beforehand, stops for harm, and switches all off")
 
 # Matches are told apart by who played in them, also when two run at once; both sides of one are one, whichever
