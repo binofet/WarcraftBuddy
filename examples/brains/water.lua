@@ -33,7 +33,10 @@ local function holdings(obs)
   -- observation (obs.held) for the next to ask, and taken from there.
   if obs.held then return obs.held end
   if holdings_obs ~= obs then
-    local all = wb.items()
+    -- With 64 or fewer there is nothing more to ask for, and the look's own list stays the same table until something
+    -- held changes, so what is counted for it (stock, below) stays good from tick to tick.
+    local all = obs.items
+    if not all or #all == 0 or #all == 64 then all = wb.items() end
     if type(all) ~= "table" then return obs.items or {} end
     holdings_obs, holdings_list = obs, all
   end
