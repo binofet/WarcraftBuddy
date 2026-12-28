@@ -6852,6 +6852,17 @@ local function clear(obs, foes, goal)
     end
     set_phase(obs, "leave")
     memory.run.leaving = true
+    -- Home by the stone, all five (home_after.lua). Not where the row has us leave so
+    -- anyway, nor with a second visit to this copy still to do, nor five met by chance.
+    if party and not party.single and not party.escort and not (type(here.hearth_out) == "table" and here.hearth_out.above) and
+       not here.keep_copy and not include("home_after").second(data.instances, party.instance) and
+       include("home_after").step(obs, { party = party, me = me, raid = party.raid, run = memory.run.n or 0, now = memory.now or 0, say = say, tell_all = tell_all,
+         stone = stone_home, holdings = camp.holdings, over = function() memory.home_by = nil end,
+         back = function(h) return h.map == here.outside.map and field.gap(h, here.outside.meet) <= door_walk(here) end,
+         begin = function(o) memory.home_by = { since = o.tick, map = o.map, x = o.x, y = o.y, n = 0 } end }) then
+      memory.waited = obs.tick
+      return
+    end
     return through(obs, here.exit, here.stops[1], "out: no stops left")
   end
   if not goal and stop.talk and (near(obs, stop, 20) or stop.follow and type(memory.chore) == "table" and memory.chore.name == stop.name and
