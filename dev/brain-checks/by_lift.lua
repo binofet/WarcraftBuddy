@@ -147,4 +147,14 @@ start({ x = -5270, y = 500, z = 396 }, nil, true)
 car = function() return 249.4, false end
 run(4 * 900)
 expect(has("none boarded at Gnomeregan") and down() == 0, "no car: said, and given up", where())
+-- 5. Which side we are on, from far off: Southshore lies lower than the deep room and is above it all the same;
+-- a goal far away on low ground is not under the hill; two in the deep room have no lift between them.
+local env = all[1].env
+local over = env.include("by_lift").between
+local SHORE, DEEP = { map = 0, x = -857, y = -570, z = 11 }, { map = 0, x = -5163, y = 928, z = 257 }
+expect(over(SHORE, DEEP) and over(SHORE, DEEP).z < 300, "from Southshore the lift is on the way to the door", over(SHORE, DEEP))
+expect(over(DEEP, SHORE) == nil, "to a place far off: as ever", over(DEEP, SHORE))
+expect(over(DEEP, { map = 0, x = -5164, y = 660, z = 248 }) == nil, "both below: none between")
+local yard = over(DEEP, { map = 0, x = -5270, y = 300, z = 396 })
+expect(yard and yard.z > 300, "from below to the hill: up", yard)
 if bad > 0 then error("failed: " .. bad) end

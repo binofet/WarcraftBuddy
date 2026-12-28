@@ -20,7 +20,7 @@ M.LIFTS = {
   { entry = 11899, map = 1, x = -5382.5, y = -2489.4, foot = { -5375.9, -2486.4, -40.2 }, top = { -5386.5, -2482.5, 89.4 }, at = "Freewind Post" },
   -- Its deck stands at 249.4 and 349.5 (the spawn's height and the client's TransportAnimation.dbc); both
   -- landings on its north side, a whole way from the upper to Kharanos and from the lower to the dungeon's door.
-  { entry = 80023, map = 0, x = -5164.2, y = 650.4, foot = { -5164, 660, 248.0 }, top = { -5164, 660, 348.6 }, at = "Gnomeregan" },
+  { entry = 80023, map = 0, x = -5164.2, y = 650.4, foot = { -5164, 660, 248.0 }, top = { -5164, 660, 348.6 }, at = "Gnomeregan", from = "top" },
 }
 local NEAR = 600            -- yards to a landing before a lift is weighed at all
 local AGAIN = 240           -- ticks: the same goal is weighed again
@@ -110,16 +110,22 @@ function M.leads(obs, place)
   return false
 end
 
--- The same from however far off on our side: the far landing, or nil. For one still on the way to the lift
--- (dungeon/by_lift.lua). Two on the same level have none between them.
+-- The same from however far off: the far landing, or nil. For one still on the way to the lift
+-- (dungeon/by_lift.lua). Near a landing our height says which side we are on; farther off it says nothing
+-- (Southshore lies lower than Gnomeregan's deep room), and we are where the world comes from: the foot
+-- of a mesa, `from = "top"` where the lift goes down into the ground.
 function M.over(obs, place)
   if not M.ride_them() then return nil end
   for _, row in ipairs(M.LIFTS) do
     if row.map == obs.map then
       for from, to in pairs({ foot = "top", top = "foot" }) do
         local a, b = row[from], row[to]
-        if flat(place.x, place.y, b[1], b[2]) < NEAR and math.abs(place.z - b[3]) < math.abs(place.z - a[3]) and
-           math.abs(obs.z - a[3]) < math.abs(obs.z - b[3]) then return { map = row.map, x = b[1], y = b[2], z = b[3] } end
+        if flat(place.x, place.y, b[1], b[2]) < NEAR and math.abs(place.z - b[3]) < math.abs(place.z - a[3]) then
+          local ours
+          if flat(obs.x, obs.y, a[1], a[2]) < NEAR then ours = math.abs(obs.z - a[3]) < math.abs(obs.z - b[3])
+          else ours = (row.from or "foot") == from end
+          if ours then return { map = row.map, x = b[1], y = b[2], z = b[3] } end
+        end
       end
     end
   end
