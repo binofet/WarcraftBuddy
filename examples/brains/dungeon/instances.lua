@@ -563,6 +563,12 @@ M.instances.brd = {
     -- 161460): the Giant Doors, the body behind them (161462) and the one on the
     -- bridge (161516). The last two name no lock of their own.
     locks = { [157923] = SHADOWFORGE_LOCK, [161462] = SHADOWFORGE_LOCK, [161516] = SHADOWFORGE_LOCK },
+    -- The Giant Doors are only the picture; what bars the way is the body behind
+    -- them, 161462. The lock turns all three over, and the picture's resting state
+    -- (it "starts open", its data 0) then reads as shut. (Maldan's five, 2026-12-28:
+    -- the lock turned at 13:28:30, 161462 open from then on, and two bosses and the
+    -- way to a third given up before the picture; the lock said "already open", 14:24:56.)
+    hollow = { [157923] = true },
     -- The Lyceum, before Magmus: Anvilrage Reservists stand again as fast as
     -- they fall (22:55, one wipe). A group does not clear it: it kills the two
     -- Shadowforge Flame Keepers (9956), each dropping a Shadowforge Torch

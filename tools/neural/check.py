@@ -275,6 +275,11 @@ print("serve.py withholds advice a refusal head expects refused, and only then")
 import verdict
 
 
+def board(damage, *who):
+    """A last scoreboard, as train.played gives it."""
+    return {g: dict(damage=damage + g) for g in who}
+
+
 def lived(guid, rates, starts, played, refuse=()):
     """A character who yields rates[on] a second, in one amount a second, and presses once a second."""
     lives = [dict(guid=guid, life=k + 1, on=on, tick=t, time_ms=1000 * t, map=489) for k, (t, on) in enumerate(starts)]
@@ -285,8 +290,8 @@ def lived(guid, rates, starts, played, refuse=()):
 
 
 # The first match runs already when the dealing begins (life 1), the last never ends for the second character.
-one = lived(1, (100, 110), [(50, 1), (120, 0), (200, 1), (320, 0), (400, 1)], [(40000, 100000, {1, 2}), (121000, 300000, {1, 2}), (321000, 500000, {1, 2})], refuse=(130, 131, 210))
-two = lived(2, (50, 55), [(50, 0), (120, 1), (210, 0), (320, 1), (430, 0)], [(40000, 100000, {1, 2}), (121000, 300000, {1, 2}), (321000, 500000, {1, 2})])
+one = lived(1, (100, 110), [(50, 1), (120, 0), (200, 1), (320, 0), (400, 1)], [(40000, 100000, board(1, 1, 2)), (121000, 300000, board(2, 1, 2)), (321000, 500000, board(3, 1, 2))], refuse=(130, 131, 210))
+two = lived(2, (50, 55), [(50, 0), (120, 1), (210, 0), (320, 1), (430, 0)], [(40000, 100000, board(1, 1, 2)), (121000, 300000, board(2, 1, 2)), (321000, 500000, board(3, 1, 2))])
 got = verdict.judge([one[1], two[1]], one[0] + two[0])
 assert got["matches"] == 2 and got["lives"] == [4, 4], got
 # Match 2: without 79 s at 100 and 90 s at 50; with 100 s at 110 and 89 s at 55. Match 3: 79, 70 s without; 100, 109 s with.
@@ -314,14 +319,16 @@ import arms_run
 class Group:
     """Two characters in one endless row of matches of 600 s; a recording ends by itself after 1,000 s."""
 
-    def __init__(self, errors_at=None):
-        self.now, self.sent, self.advice, self.recorded, self.errors_at = 0.0, [], {}, {}, errors_at
+    def __init__(self, errors_at=None, gone_at=None):
+        self.now, self.sent, self.advice, self.recorded, self.errors_at, self.gone_at = 0.0, [], {}, {}, errors_at, gone_at
 
     def sleep(self, s):
         self.now += s
 
     def ctl(self, name, *words):
         self.sent.append((name, *words))
+        if self.gone_at is not None and self.now > self.gone_at and words[0] in ("bg", "status", "brain", "record") and len(words) == 1:
+            return ""
         if words == ("bg",):
             return f"battleground type 2: in progress, map 489, alliance, {int(self.now % 600)} s elapsed"
         if words == ("brain",):
@@ -354,18 +361,21 @@ assert arms_go(more=0.03)[:1] == ("advised presses are refused more often",) and
 assert arms_go(more=0.01)[0] == "matches"                                    # Within the noise of a thousand presses.
 assert arms_go(errors_at=700)[0].endswith("lua_errors 1") and arms_go(alive=lambda: False)[0] == "the service is gone"
 assert arms_go(matches=99)[0] == "hours"
+why, _, group = arms_go(gone_at=700)                                         # Their process ended: no waiting for the hours.
+assert why == "nobody answers" and group.now < 730, (why, group.now)
 print("arms_run.py runs advice by coin to a number of matches set beforehand, stops for harm, and switches all off")
 
-# Matches are told apart by who played in them, also when two run at once; both sides of one are one, whichever
-# recording saw it start; the same players again later are another match.
-assert train.matches([[(0, 100, {1, 2, 9}), (150, 300, {1, 2, 9})],      # Two matches, one after the other.
-                      [(5, 100, {1, 2, 9}), (260, 300, {1, 2, 9})],      # The same two, the second joined late.
-                      [(40, 101, {3, 4, 8})],                            # Played beside the first, ended beside it.
-                      []]) == ([[0, 2], [0, 2], [1], []], 3)
-rec = SimpleNamespace(scores=[dict(time_ms=t, ended=e, players=[dict(guid=g) for g in who])
-                              for t, e, who in ((10, False, (1, 2)), (20, True, (1, 2, 3)), (30, False, (4,)))])
-assert train.played(rec) == [(10, 20, {1, 2, 3})]                        # The one still running is not one of them.
-print("train.py tells matches apart by their players, two at once as well")
+# Matches are told apart by the last scoreboard, which everybody still there is told: two at once are two, also when
+# somebody left the one for the other; one row that a last tick of damage changed does not make another match; the
+# same players again later do.
+assert train.matches([[(0, 100, board(10, 1, 2, 9)), (150, 300, board(20, 1, 2, 9))],                # Two, one after the other.
+                      [(5, 100, {**board(10, 1, 2), 9: dict(damage=77)}), (260, 300, board(20, 1, 2, 9))],   # The same two.
+                      [(40, 90, board(30, 3, 4, 8)), (91, 300, board(20, 1, 2, 9))],                 # Left one that ran beside the first.
+                      []]) == ([[1, 2], [1, 2], [0, 2], []], 3)
+rec = SimpleNamespace(scores=[dict(time_ms=t, ended=e, players=[dict(guid=g, damage=t) for g in who])
+                              for t, e, who in ((10, False, (1, 2)), (20, True, (2, 3)), (30, False, (4,)))])
+assert train.played(rec) == [(10, 20, {2: dict(damage=20), 3: dict(damage=20)})]      # The one still running is not one of them.
+print("train.py tells matches apart by their last scoreboards, two at once as well")
 
 # Advice by coin: one arm for a life and the death after it, a new coin when the character is alive again or
 # elsewhere; the arm without advice is answered "nothing" while its choice is logged; the log reads back.
@@ -464,9 +474,9 @@ def played_match(path):
     p["stage"] = np.where(far, refusal.FAILED, refusal.LAUNCHED)
     p["stage"][3], p["interrupted"][3], p["stage"][4], p["spell"][5] = refusal.FAILED, True, wbrec.STAGES.index("sent"), 999999
     f["obs"]["presses"]["id"][7, 0], p["pressed_ms"][7] = 8, 7500         # This frame shows its own press already.
-    ours = [dict(guid=ME), dict(guid=100 + int(os.path.basename(path)[0]))]
+    ours = lambda t: [dict(guid=g, damage=t) for g in (ME, 100 + int(os.path.basename(path)[0]))]
     return SimpleNamespace(obs=f["obs"], senses=f["senses"], time_ms=1000 * np.arange(n, dtype="u8"), final_presses=lambda: p,
-                           scores=[dict(time_ms=1000 * t, ended=e, players=ours) for t, e in ((0, False), (59, False), (60, True), (61, False), (120, True), (121, False), (179.9, True))])
+                           scores=[dict(time_ms=1000 * t, ended=e, players=ours(t)) for t, e in ((0, False), (59, False), (60, True), (61, False), (120, True), (121, False), (179.9, True))])
 
 
 with tempfile.TemporaryDirectory() as folder:

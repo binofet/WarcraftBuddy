@@ -57,30 +57,33 @@ def sight_file(folder, path):
 
 
 def played(rec):
-    """The matches one recording saw the end of, in order: (first scoreboard's time, last one's, the players' guids)."""
-    out, start, who = [], None, set()
+    """The matches one recording saw the end of, in order: (first scoreboard's time, last one's, the last one's rows by player)."""
+    out, start = [], None
     for x in rec.scores:
         start = x["time_ms"] if start is None else start
-        who |= {p["guid"] for p in x["players"]}
         if x["ended"]:
-            out.append((int(start), int(x["time_ms"]), who))
-            start, who = None, set()
+            out.append((int(start), int(x["time_ms"]), {p["guid"]: {k: v for k, v in p.items() if k != "guid"} for p in x["players"]}))
+            start = None
     return out
 
 
 def matches(recs):
     """Numbers the matches of several recordings by when they ended: for each recording the number of each of its own.
-    A player is in one match at a time, so two that overlap in time and share a player are the same match."""
-    all_of = sorted(((end, start, i, k, who) for i, r in enumerate(recs) for k, (start, end, who) in enumerate(r)), key=lambda q: q[:4])
-    found, number = [], {}
-    for end, start, i, k, who in all_of:
-        same = [f for f in found if f["start"] < end and start < f["end"] and f["who"] & who]
-        one = dict(start=min([start] + [f["start"] for f in same]), end=end, who=who.union(*[f["who"] for f in same]),
-                   of=[(i, k)] + [q for f in same for q in f["of"]])
-        found = [f for f in found if not any(f is g for g in same)] + [one]
-    for n, f in enumerate(sorted(found, key=lambda f: f["end"])):
-        number.update({q: n for q in f["of"]})
-    return [[number[i, k] for k in range(len(r))] for i, r in enumerate(recs)], len(found)
+    Everybody still there when a match ends is told the same last scoreboard, so two endings are one match when more
+    of the players on both have the same row than another one. (Not all: a last tick of damage can fall between.)
+    Time and players do not tell: who leaves one match for another that is running was in both while they overlapped."""
+    all_of = sorted(((end, start, i, k, board) for i, r in enumerate(recs) for k, (start, end, board) in enumerate(r)), key=lambda q: q[:4])
+    boards, number = [], {}
+    for _, _, i, k, board in all_of:
+        for n, other in enumerate(boards):
+            both = board.keys() & other.keys()
+            if 2 * sum(board[g] == other[g] for g in both) > len(both):
+                break
+        else:
+            n = len(boards)
+            boards.append(board)
+        number[i, k] = n
+    return [[number[i, k] for k in range(len(r))] for i, r in enumerate(recs)], len(boards)
 
 
 def read(path, spans=(), sight=None):

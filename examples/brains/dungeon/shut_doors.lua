@@ -232,6 +232,10 @@ end
 -- True when it did.
 function M.look(obs, here, leading)
   now, row, leads = obs, here, leading
+  -- A door that is no wall, whatever its state (`hollow`, by entry): the row says why.
+  if here and here.hollow and obs.map == here.map then
+    for _, o in ipairs(obs.objects or {}) do if here.hollow[o.entry] then o.ready = false end end
+  end
   now.ways = {}
   local tried, opened = memory.door_tried, false
   if type(tried) == "table" then

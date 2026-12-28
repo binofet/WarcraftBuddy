@@ -199,4 +199,22 @@ expect(ok == false and #raw == 0 and string.find(why or "", "no path", 1, true),
 points = { { -240.9, 2158.1, 80 }, { -234.7, 2176.0, 83.6 } }
 look("sfk", 501, { x = -240.9, y = 2158.1, z = 80 })
 expect(wb.move_to(-275.3, 2297.4, 76.2), "ten yards below the door: passes under it")
+-- The Giant Doors read as shut once the Shadowforge Lock has opened the way: the body
+-- behind them is the wall (Maldan's five, 2026-12-28 13:28:30 to 14:26).
+fresh("brd")
+local giant = { guid = "F1100268E3000001", entry = 157923, name = "Giant Doors", type = 0, ready = true, flags = 32, x = 723.1, y = -105.9, z = -71.5 }
+local body = { guid = "F1100276B6000001", entry = 161462, name = "Giant Door Fake Collision", type = 0, ready = false, flags = 32, x = 723.1, y = -105.9, z = -71.5 }
+doors = { giant, body }
+points = { { 717.1, -99.9, -71.5 }, { 729.1, -111.9, -71.5 }, { 893.5, -267.1, -71.9 } }
+look("brd", 600, { x = 717.1, y = -99.9, z = -71.5 })
+expect(wb.move_to(893.5, -267.1, -71.9) and raw[#raw][1] == "to", "the lock turned: through the Giant Doors", #raw)
+giant.ready, body.ready = false, true
+fresh("brd")
+doors = { giant, body }
+look("brd", 601, { x = 717.1, y = -99.9, z = -71.5 })
+ok = wb.move_to(893.5, -267.1, -71.9)
+expect(not (raw[#raw] and raw[#raw][1] == "to") and #used == 0, "the lock not turned: no way through, and not a click", tostring(ok))
+giant.ready = true
+look("sfk", 602, { x = -241, y = 2155, z = 90.6 })
+expect(giant.ready == true, "another instance's row leaves its state alone")
 if bad > 0 then error(bad .. " wrong") end

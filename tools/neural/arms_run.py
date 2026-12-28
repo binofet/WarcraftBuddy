@@ -8,7 +8,7 @@ Every named character (one a line) is recorded and asks the service (serve.py --
 to one life at a time. After each match verdict.py reads the recordings; the run ends when N whole matches are in.
 N is fixed beforehand: a good result never ends a run. It ends early, and says why in run.jsonl, only when
 
-- a Lua policy reports errors it did not have at the start, or the service is gone;
+- a Lua policy reports errors it did not have at the start, the service is gone, or not one character answers any more;
 - after the first --gate matches advised presses were refused more often than the characters' own, by more than two
   standard errors (each press as one: with so few matches they cannot be the unit yet);
 - --hours are over, a file `stop` lies in the folder, or it is told to (TERM).
@@ -87,12 +87,14 @@ class Run:
                     self.stopped = "hours"
                     break
                 self.sleep(self.poll)
-                ended = False
+                ended = answered = False
                 for n in self.names:
-                    now = match_state(self.ctl(n, "bg"))
+                    said = self.ctl(n, "bg")
+                    answered |= bool(said)
+                    now = match_state(said)
                     ended |= n in was and was[n][0] and (not now[0] or now[1] < was[n][1])
                     was[n] = now
-                self.stopped = self.stopped or self.check()
+                self.stopped = self.stopped or (None if answered else "nobody answers") or self.check()
                 if self.stopped or not ended:
                     continue
                 self.sleep(60)                           # The recorders write in chunks: the last scoreboard is in the next one.
