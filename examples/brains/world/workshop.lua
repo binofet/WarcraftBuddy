@@ -15,6 +15,7 @@ local M = {}
 
 local travel = include("travel")
 local protect = include("keep")
+local prize = include("prize")
 
 -- The game's skill lines that make things. Primary ones take one of two places.
 M.CRAFTS = { [164] = "Blacksmithing", [165] = "Leatherworking", [171] = "Alchemy", [197] = "Tailoring", [202] = "Engineering",
@@ -88,6 +89,8 @@ local function known(obs)
       if one.told then book.told = true end
       if one.place then book.places[one.place] = true end
       book.list[#book.list + 1] = one
+      local p = prize.order()
+      if p and p.spell == one.spell then book.prize = one end
       if one.makes and not book.by[one.makes] then book.by[one.makes] = one end
     end
   end
@@ -148,12 +151,38 @@ local function sells(r, have)
   local f = type(was) == "table" and not was.back and type(was.p) == "number" and wb.item(r.makes)
   return f and (have[r.makes] or 0) == 0 and was.p * 0.95 > loss(r) + (f.sell_price or 0) or false
 end
-local function goals(b, have)
+-- Is the prize ordered of us made and with us? nil: none is ordered.
+local function prize_made(obs)
+  local p = prize.order()
+  if not p then return nil end
+  for _, i in ipairs(all(obs)) do if prize.mine(i) then return true end end
+  return false
+end
+-- What is left for all else once the prize has its share: its reagents, or what those that are lacking are made of.
+local function rest(obs, b, have)
+  local p = prize.order()
+  if not p or prize_made(obs) then return have end
+  local left = {}
+  for item, n in pairs(have) do left[item] = n end
+  local function take(r, times, depth)
+    for _, g in ipairs(r.reagents) do
+      local n = g.count * times
+      local got = math.min(left[g.item] or 0, n)
+      if got > 0 then left[g.item] = left[g.item] - got end
+      if n > got and depth > 0 and b.by[g.item] and b.by[g.item] ~= r then take(b.by[g.item], n - got, depth - 1) end
+    end
+  end
+  if b.prize then take(b.prize, 1, 3)
+  else for item, n in pairs(p.also) do if left[item] then left[item] = math.max(left[item] - n, 0) end end end
+  return left
+end
+local function goals(b, have, made)
   local list = {}
   for _, r in ipairs(b.list) do
-    local rank = M.ONCE[r.makes or 0] and 0 or      -- a tool before all that waits for it
+    local rank = r == b.prize and made == false and 0.5 or
+                  M.ONCE[r.makes or 0] and 0 or      -- a tool before all that waits for it
                   RANK[r.colour or ""] or sells(r, have) and 4
-    if rank and not (M.ONCE[r.makes or 0] and (have[r.makes] or 0) > 0) then list[#list + 1] = { r = r, rank = rank, loss = loss(r) } end
+    if rank and not (M.ONCE[r.makes or 0] and (have[r.makes] or 0) > 0) then list[#list + 1] = { r = r, rank = rank, loss = loss(r), prize = rank == 0.5 or nil } end
   end
   table.sort(list, function(x, y)
     if x.rank ~= y.rank then return x.rank < y.rank end
@@ -239,6 +268,16 @@ function M.mills(entry)
   return false
 end
 
+-- The grade of a plant, 1 the lowest, and of a pigment, which is that of the plants it is in: a common one is ten levels
+-- above the grade below, a rare one comes of the same plants as the common one ten levels lower.
+function M.grade(entry)
+  local f = wb.item(entry)
+  if not f then return nil end
+  local level = f.item_level or 0
+  if string.find(f.name or "", " Pigment$") then return math.floor(math.max(level - ((f.quality or 1) >= 2 and 10 or 0), 0) / 10) + 1 end
+  for i, x in ipairs(STEPS) do if level >= x[1] then return #STEPS - i + 1 end end
+end
+
 -- And the skill to disenchant a piece, by its item level: the same for all 2,900 green ones of the published item table.
 local PARTS = { { 130, 325 }, { 102, 275 }, { 61, 225 }, { 56, 200 }, { 51, 175 }, { 46, 150 }, { 41, 125 }, { 36, 100 }, { 31, 75 }, { 26, 50 }, { 21, 25 }, { 0, 1 } }
 local function parts(f)
@@ -261,13 +300,14 @@ end
 
 -- The next piece: { r, target, place }, or what to break: { spell, item }. nil: nothing to be made of what we hold.
 local function next_piece(obs, w, b, have)
-  for _, g in ipairs(goals(b, have)) do
-    local r = first(g.r, have, b.by, 3)
+  local made, left = prize_made(obs), rest(obs, b, have)
+  for _, g in ipairs(goals(b, have, made)) do
+    local r = first(g.r, g.prize and have or left, b.by, 3)
     if r and not blocked(obs, w.no, tostring(r.spell)) and tooled(obs, r) then
       local target = not r.makes and piece(obs, w, r) or nil
       local id = wanted_place(w, r)
       local place = id and place_for(obs, w, id) or nil
-      if (r.makes or target) and (place or not id) then return { r = r, target = target, place = place } end
+      if (r.makes or target) and (place or not id) then return { r = r, target = target, place = place, prize = g.prize and r == g.r } end
     end
   end
   if next(b.breaks) then
@@ -281,12 +321,14 @@ end
 function M.lacks(obs, money)
   local w, b = store(), known(obs)
   if #b.list == 0 or not wb.sellers then return nil end
-  local have = counts(obs)
-  for _, g in ipairs(goals(b, have)) do
+  local all_we_have = counts(obs)
+  local left = rest(obs, b, all_we_have)
+  for _, g in ipairs(goals(b, all_we_have, prize_made(obs))) do
     local r, item, count = g.r, nil, nil
+    local have = g.prize and all_we_have or left
     if g.rank <= 2 and not blocked(obs, w.no, tostring(r.spell)) and (r.makes or piece(obs, w, r)) and tooled(obs, r) then
       -- For as many as the rest of it is there for.
-      local pieces = M.ONCE[r.makes or 0] and 1 or math.max(M.room(r.skill), 1)
+      local pieces = (g.prize or M.ONCE[r.makes or 0]) and 1 or math.max(M.room(r.skill), 1)
       for _, x in ipairs(r.reagents) do
         if (have[x.item] or 0) >= x.count then pieces = math.min(pieces, math.floor(have[x.item] / x.count)) end
       end
@@ -308,14 +350,16 @@ end
 
 function M.barred(obs, entry) return blocked(obs, store().refused, entry) end
 -- What the pieces that teach us still want and no vendor sells: { { item =, each = for one piece, count = to the next rank } },
--- the best piece first; { herb = true, count = } for a scribe that lacks pigment.
+-- the best piece first; { herb = grade, count = } for a scribe that lacks pigment (M.grade).
 function M.missing(obs)
   local b, out, seen = known(obs), {}, {}
-  local have = counts(obs)
-  for _, g in ipairs(goals(b, have)) do
+  local all_we_have = counts(obs)
+  local left, made = rest(obs, b, all_we_have), prize_made(obs)
+  for _, g in ipairs(goals(b, all_we_have, made)) do
     local r = g.r
+    local have = g.prize and all_we_have or left
     if g.rank <= 2 and (r.makes or piece(obs, store(), r)) and tooled(obs, r) then
-      local pieces = M.ONCE[r.makes or 0] and 1 or math.max(M.room(r.skill), 1)
+      local pieces = (g.prize or M.ONCE[r.makes or 0]) and 1 or math.max(M.room(r.skill), 1)
       local function add(x, times, depth)
         for _, q in ipairs(x.reagents) do
           local n = q.count * times
@@ -332,7 +376,21 @@ function M.missing(obs)
       add(r, 1, 2)
     end
   end
-  if b.breaks[MILL] and #out > 0 then out[#out + 1] = { herb = true, count = 20 } end
+  -- Which plants: those the lacking pigment is in. By the lowest kind alone a scribe past 75 bought nothing but Peacebloom.
+  if b.breaks[MILL] then
+    local grades, any = {}, #out > 0
+    for i = 1, #out do
+      local f = wb.item(out[i].item)
+      local grade = f and string.find(f.name or "", " Pigment$") and M.grade(out[i].item)
+      if grade and not grades[grade] then grades[grade] = true out[#out + 1] = { herb = grade, count = 20 } end
+    end
+    if any and next(grades) == nil then out[#out + 1] = { herb = true, count = 20 } end
+  end
+  -- For a prize not learnt yet: what it will take, laid by meanwhile.
+  local p = prize.order()
+  for item, n in pairs(p and not b.prize and not made and p.also or {}) do
+    if (all_we_have[item] or 0) < n and not seen[item] then out[#out + 1] = { item = item, each = 1, count = n - (all_we_have[item] or 0) } end
+  end
   return out
 end
 
@@ -432,6 +490,7 @@ local function waited(obs, w)
     w.row.n = w.row.n + (at.up and n - at.had or 1)
     if M.ONCE[at.watch or 0] and at.up then w.no = {} end      -- a new tool: what waited for it is tried again
     if at.on then w.put[at.on] = true end
+    if at.prize then w.prize_at = nil prize.tell(obs, (skills()[at.skill] or {}).value or 0, true) wb.log("prize: " .. (wb.name or "we") .. " has made it: " .. at.name) end
     if not w.made[tostring(at.skill)] then
       w.made[tostring(at.skill)] = true
       wb.log(string.format("craft: the first piece in %s: %s", M.CRAFTS[at.skill] or "?", at.name))
@@ -465,6 +524,8 @@ function M.step(obs)
   if waited(obs, w) then return true end
   w.looked = obs.tick
   local have = counts(obs)
+  local p = prize.order()
+  if p then prize.tell(obs, b.skills[p.line] and b.skills[p.line].value or 0, prize_made(obs)) end
   local job = next_piece(obs, w, b, have)
   if not job then told(obs, w) return false end
   if job.place and travel.distance(obs, job.place) > 5 then
@@ -478,6 +539,15 @@ function M.step(obs)
   if include("artisan_work").in_form(obs, w) then return true end
   local press = (obs.presses or {})[1]
   local at = { tick = obs.tick, press = press and press.id or nil }
+  -- The making of a prize is worth seeing: the cameras are told, and have a minute to come (Thrall, 28 Dec).
+  if job.prize then
+    if not w.prize_at or obs.tick < w.prize_at or obs.tick - w.prize_at > 10 * MINUTE then
+      w.prize_at, w.shown = obs.tick, true
+      if rawget(wb, "show") then wb.show("crafting", 120) end
+      wb.log("prize: all is ready for " .. (job.r.name or name_of(job.r.makes)) .. ": made in a minute")
+    end
+    if obs.tick - w.prize_at < MINUTE then w.row = w.row or { name = "", skill = job.r.skill, n = 0 } return true end
+  end
   if job.item then
     local i = job.item
     at.spell, at.guid, at.entry, at.had, at.breaks, at.name = job.spell, i.guid, i.entry, i.count or 1, true, "bits of " .. name_of(i.entry)
@@ -494,6 +564,7 @@ function M.step(obs)
   end
   local r = job.r
   at.spell, at.key, at.skill, at.name, at.on = r.spell, tostring(r.spell), r.skill, r.name or name_of(r.makes or 0), job.target
+  at.prize = job.prize or nil
   at.up, at.watch = r.makes ~= nil, r.makes or r.reagents[1] and r.reagents[1].item
   at.where = job.place and "at " .. math.floor(job.place.x) .. " " .. math.floor(job.place.y) or nil
   at.had = 0
