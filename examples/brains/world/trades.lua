@@ -29,6 +29,7 @@
 
 local travel = include("travel")
 local workshop = include("workshop")
+local prize = include("prize")
 local M = {}
 
 -- The reference table knows who teaches a craft but not which one: the title under his name tells.
@@ -102,6 +103,7 @@ local function sails()
 end
 -- "trade alchemist", "trade none", "trade <a craft>" or "trade ranks on" / "off": true when the text was ours.
 function M.input(text)
+  if prize.input(text) then if type(memory.workshop) == "table" then memory.workshop.looked = nil end return true end
   local word = type(text) == "string" and text:match("^trade ranks (o[nf]+)$")
   if word == "on" or word == "off" then
     ranks_read, ranks_now = true, word
@@ -378,7 +380,7 @@ function budget(obs) return (M.spare and M.spare(obs) or obs.money) - SPARE end
 -- (27 Dec, 21:09), and no saver chose a craft at all. All else, dearer lessons and goods, waits behind the savings.
 M.mending = nil               -- function(obs) -> copper: the repair due
 function pocket(obs) return obs.money - (M.mending and M.mending(obs) or 0) - SPARE end
-function pays(obs, cost) return cost <= budget(obs) or cost <= CHEAP and cost <= pocket(obs) end
+function pays(obs, cost) return prize.order() ~= nil and cost <= pocket(obs) or cost <= budget(obs) or cost <= CHEAP and cost <= pocket(obs) end
 
 -- All that a craft's teacher has for us now: the rank first, then the cheapest.
 local function lessons(obs, t, job, unit)
@@ -511,6 +513,7 @@ end
 -- What goods may still cost: a fifth of what may be spent, once an hour. (27 Dec: with the fifth at every purchase, two
 -- minutes apart, one bought 74 pieces of wood for 26 silver and another four of dust for 30.)
 local function allowance(obs, t)
+  if prize.order() then return math.max(pocket(obs), 0) end          -- what a prize takes comes before our savings
   local s = type(t.spent) == "table" and t.spent or nil
   if not s or not s.at or obs.tick < s.at or obs.tick - s.at >= 14400 then
     return math.floor(math.max(budget(obs), 0) * SHARE)

@@ -9,6 +9,7 @@
 -- Kept:
 --   what is worn                                   (item.worn)
 --   a second gear set                              (keep.set, a hook: the raid policy knows its pieces)
+--   a piece made to order as a prize               (keep.prize, a hook: world/prize.lua)
 --   arrows, bullets, quivers and ammo pouches      (item classes 6 and 11)
 --   flasks, and potions and elixirs from level 45  (the raid's own)
 --   the reagents of our class                      (REAGENTS, by class id)
@@ -28,6 +29,8 @@ local M = {}
 
 -- function(obs, item) -> true for a piece of a second gear set. Set by the policy that knows the set.
 M.set = nil
+-- function(item) -> true for a piece made to order as a prize. Set by world/prize.lua; it is not worn either.
+M.prize = nil
 
 -- A ring by its kind, a key by its use: the Seal of Ascension, for the way up in Blackrock Spire. By the gear
 -- score it beats a ring for resistance alone, so seven of eight tanks would have worn it (27 Dec).
@@ -86,6 +89,7 @@ function M.keep(obs, item)
   if not item or not item.entry then return true, "unknown" end
   if item.worn then return true, "worn" end
   if M.set and M.set(obs, item) then return true, "gear set" end
+  if M.prize and M.prize(item) then return true, "a prize" end
   local entry = item.entry
   if token(entry) then return true, "raid token" end
   if M.OPENS[entry] then return true, "opens a way" end

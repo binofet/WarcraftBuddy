@@ -2,6 +2,7 @@
 -- the dead. Each function returns true when it used the tick.
 local class = include("class")
 local field = include("field")
+local protect = include("keep")
 -- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick.
 local holdings_obs, holdings_list
 local function holdings(obs)
@@ -491,7 +492,7 @@ function M.dress(obs)
   local two_hander = on[15] and on[15].inventory_type == 17
   memory.dressed = memory.dressed or {}
   for _, item in ipairs(holdings(obs)) do
-    local slots = not item.worn and WORN[item.inventory_type or 0]
+    local slots = not item.worn and not (protect.prize and protect.prize(item)) and WORN[item.inventory_type or 0]
     local at = memory.dressed[item.guid]
     local new = slots and (item.required_level or 0) <= obs.level and not (at and obs.tick >= at and obs.tick - at < 2400) and
                 wb.item(item.entry)
@@ -586,7 +587,7 @@ local function for_sale(obs)
   local out = {}
   local stays = M.tank and include("arms").kept(holdings(obs), obs.level) or {}
   for _, item in ipairs(holdings(obs)) do
-    if not item.worn and not stays[item.guid] and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
+    if not item.worn and not (protect.prize and protect.prize(item)) and not stays[item.guid] and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
       local info = wb.item(item.entry)
       if info and SELLS[info.class] then out[#out + 1] = item end
     end

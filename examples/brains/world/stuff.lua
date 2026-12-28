@@ -10,10 +10,13 @@
 -- Each thing for sale has a board of its own, stuff<item><side>, so a buyer reads only the few it asks for.
 local M = {}
 
-local supply, workshop = include("supply"), include("workshop")
+local supply, workshop, prize = include("supply"), include("workshop"), include("prize")
 local own = supply.own
 local LIST, FRESH, LOOK = 600, 1500, 120        -- seconds between two lists of ours; an older one is nobody's; between two looks
 local OPEN = 2                                  -- orders of ours at a time
+-- With a prize to make: of as many as hold some, at once. By twos, four bars or three cloths each and two hours on the
+-- way, the best tailor stood at one skill for eight hours (28 Dec).
+local MANY, SOON = 12, 10                       -- orders; seconds between two looks
 local POSTAGE, HERB, STACK = 30, 9, 5           -- copper a parcel costs the sender; a trade good's subclass; plants milled at once
 local WITHIN = 700                              -- yards to a mailbox: errands go no farther for goods
 local a = { made = {}, stat = {}, within = WITHIN }
@@ -68,11 +71,11 @@ local function list(obs, s, stock)
 end
 
 -- The cheapest of a thing on our side: { seller, entry, price, stock, lot }.
-local function offer(obs, s, entry, most)
+local function offer(obs, s, entry, most, not_of)
   local best, same = nil, 0                                 -- of several as cheap any one, so that not all go to the first
   local function see(name, g, at)
     if math.abs(obs.time - (at or 0)) < FRESH and string.lower(name) ~= string.lower(wb.name or "") and (g.price or math.huge) <= most and
-       (g.stock or 0) >= (g.lot or 1) and not (s.refused[string.lower(name) .. entry] and obs.time < s.refused[string.lower(name) .. entry]) and
+       not (not_of and not_of[string.lower(name) .. entry]) and (g.stock or 0) >= (g.lot or 1) and not (s.refused[string.lower(name) .. entry] and obs.time < s.refused[string.lower(name) .. entry]) and
        (not best or g.price <= best.price) then
       same = best and g.price == best.price and same + 1 or 1
       if same > 1 and math.random(same) > 1 then return end
@@ -88,14 +91,14 @@ local function offer(obs, s, entry, most)
   return best
 end
 -- Plants for a scribe: the lowest kind an artisan has too many of, or one of us who gathers them offers.
-local function herb(obs, s)
+local function herb(obs, s, grade)
   local best, low
   local seen = {}
   local function see(entry)
     if seen[entry] then return end
     seen[entry] = true
     local f = wb.item(entry)
-    if f and f.class == 7 and f.subclass == HERB and workshop.mills(entry) and not workshop.barred(obs, entry) and (not low or (f.item_level or f.level or 0) < low) then
+    if f and f.class == 7 and f.subclass == HERB and workshop.mills(entry) and (grade == true or workshop.grade(entry) == grade) and not workshop.barred(obs, entry) and (not low or (f.item_level or f.level or 0) < low) then
       local o = offer(obs, s, entry, M.worth(entry))
       if o and o.stock >= STACK then best, low = o, f.item_level or f.level or 0 end
     end
@@ -113,18 +116,25 @@ end
 function M.worth(entry) local f = wb.item(entry) return f and math.max(f.buy_price or 0, (f.sell_price or 0) * 4) or 0 end
 
 local function buy(obs, s, o)
-  if s.stuff_look and obs.time >= s.stuff_look and obs.time - s.stuff_look < LOOK then return end
+  local ordered = prize.order() ~= nil
+  if s.stuff_look and obs.time >= s.stuff_look and obs.time - s.stuff_look < (ordered and SOON or LOOK) then return end
   s.stuff_look = obs.time
   -- An order costs when its parcel is paid for: what is open is set aside, what was refused is free again.
-  local open, asked, money = 0, {}, o.money or 0
-  for _, x in ipairs(s.orders) do if x.kind == "stuff" then open, asked[x.entry], money = open + 1, true, money - x.count * x.price end end
-  if open >= OPEN or (obs.free_slots or 0) < 2 then return end
+  local open, asked, money, coming, of = 0, {}, o.money or 0, {}, {}
+  for _, x in ipairs(s.orders) do
+    if x.kind == "stuff" then
+      open, asked[x.entry], money = open + 1, true, money - x.count * x.price
+      coming[x.entry], of[x.seller .. x.entry] = (coming[x.entry] or 0) + x.count, true
+    end
+  end
+  if ordered then asked = {} end
+  if open >= (ordered and math.min(MANY, obs.free_slots or 0) or OPEN) or (obs.free_slots or 0) < 2 then return end
   for _, m in ipairs(workshop.missing(obs)) do
     local g
-    if m.item and not asked[m.item] then g = offer(obs, s, m.item, M.worth(m.item)) elseif m.herb then g = herb(obs, s) end
-    if g and not asked[g.entry] then
-      local each = m.each or STACK                             -- of no use in smaller numbers
-      local n = math.min(m.count, g.stock, math.floor(money / g.price))
+    if m.item and not asked[m.item] then g = offer(obs, s, m.item, M.worth(m.item), of) elseif m.herb then g = herb(obs, s, m.herb) end
+    if g and not asked[g.entry] and not of[g.seller .. g.entry] then
+      local each = m.herb and STACK or ordered and 1 or m.each or STACK      -- of no use in smaller numbers, from one alone
+      local n = math.min(m.count - (coming[g.entry] or 0), g.stock, math.floor(money / g.price))
       n = math.floor(n / each) * each
       if n >= each and n >= g.lot then
         s.orders[#s.orders + 1] = { kind = "stuff", entry = g.entry, count = n, price = g.price, seller = g.seller, at = obs.time, stage = "asked" }

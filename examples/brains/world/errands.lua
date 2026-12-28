@@ -488,7 +488,7 @@ local function needy(obs)
 end
 
 local function junk(obs, item, keep)
-  if not carried(item) or (item.sell_price or 0) == 0 then return false end
+  if not carried(item) or (item.sell_price or 0) == 0 or protect.prize and protect.prize(item) then return false end
   local spare = spare_arm(obs)
   if spare and spare.entry == item.entry then return false end
   if memory.trades and memory.trades.keep and memory.trades.keep[item.entry] then return false end
@@ -619,7 +619,7 @@ local function wear(obs)
   for _, item in ipairs(obs.items) do
     local at, no = m.tried[item.guid], m.refused and m.refused[item.guid]
     if no and (obs.tick < no or obs.tick - no >= 14400) then m.refused[item.guid], no = nil, nil end
-    if carried(item) and not class.broken(item) and not no and not (at and obs.tick >= at and obs.tick - at < 1200) then
+    if carried(item) and not (protect.prize and protect.prize(item)) and not class.broken(item) and not no and not (at and obs.tick >= at and obs.tick - at < 1200) then
       local f = item_facts(item.entry)
       local slot
       if f and f.class == 1 and f.subclass == 0 and bag_room(obs) > 0 then slot = -1
