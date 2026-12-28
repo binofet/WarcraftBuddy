@@ -539,14 +539,19 @@ function to_field(obs, t)
   if t.later.field and obs.tick < t.later.field and t.later.field - obs.tick <= FAR_AGAIN or t.far_later and obs.tick < t.far_later then return end
   local e = memory.errands or {}
   if e.broken or e.ragged or (obs.free_slots or 0) < 3 or unwell(obs) or not M.free(obs) then return end
-  local best, least = nil, FAR
-  for entry in pairs(include("mine").FIRST) do
-    for _, p in ipairs(wb.object_spawns(entry, 8) or {}) do
+  local best, least, untold = nil, FAR, false
+  local mine = include("mine")
+  for entry in pairs(mine.FIRST) do
+    -- Earthroot asks 15: one of skill 1 went to where it grew and found nothing to pick (28 Dec).
+    local can = mine.can(entry)
+    if can == nil then untold = true end
+    for _, p in ipairs(can and wb.object_spawns(entry, 8) or {}) do
       local d = travel.distance(obs, { map = obs.map, x = p.x, y = p.y })
       if d < AT_FIELD then return end                        -- we are there
       if d < least and M.open(obs, { map = obs.map, x = p.x, y = p.y, z = p.z }) then best, least = p, d end
     end
   end
+  if untold then return end
   t.later.field = obs.tick + FAR_AGAIN
   if not best then return end
   t.job = { craft = HERBALISM.title, lesson = "*", need = "field", line = HERBALISM.line, entry = 0, at = { map = obs.map, x = best.x, y = best.y, z = best.z }, since = obs.tick, far = true }
@@ -657,7 +662,7 @@ function M.step(obs, reach)
       end
       if obs.tick - job.since > (job.far and FAR_LONG or 2000) then return put_off(obs, t, job.entry, 4800, "took too long") end
       local unit
-      for _, u in ipairs(obs.units) do
+      for _, u in ipairs(job.need ~= "field" and obs.units or {}) do      -- no plant is a unit; a player's entry is 0 too
         if u.entry == job.entry and not u.dead then unit = u break end
       end
       if not unit or unit.distance > 4.5 then
