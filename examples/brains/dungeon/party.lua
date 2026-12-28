@@ -9377,6 +9377,23 @@ function decide(obs)
     if obs.moving then wb.stop() end
   end
   if obs.tick >= (memory.arrived or 0) and obs.tick - (memory.arrived or 0) < 12 and not obs.in_combat then return end
+  -- Outside before a run, and a banker in view: a raid's five puts away
+  -- what may go there (bank_trip.lua). The leader stands while one of us is at it.
+  if camp.keep_all and camp.places and #party > 1 then
+    local trip = include("bank_trip")
+    local allows = trip.allows()
+    if trip.bag == nil then trip.bag = trip.more(go) or false end
+    if allows and trip.step(obs, camp.places, type(memory.run) == "table" and memory.run.n or 0, camp.holdings(obs), allows, camp.tank or role_of(obs) == "tank", trip.bag) then
+      memory.branch = "bank"
+      if not leading then trip.tell(obs, party[1]) end
+      return
+    end
+    if leading and not obs.in_combat and trip.others(memory.now) then
+      memory.branch, memory.waited = "bank: the others", obs.tick
+      if obs.moving then wb.stop() end
+      return
+    end
+  end
   if party and not obs.dead and not obs.ghost then
     include("sneaks").watch(obs, here, camp.aura, not leading and party[1] or nil, say)
   end
@@ -9770,6 +9787,7 @@ function on_message(peer, text)
   if party and include("kept_in").heard(peer, text, party[1]) then return end
   if party and include("key_holder").heard(peer, text, party[1]) then return end
   if party and include("boss_body").heard(peer, text, memory.now) then return end
+  if party and include("bank_trip").heard(peer, text, memory.now) then return end
   if words[1] == "by" and party and tonumber(words[2]) then
     if type(memory.lies_by) ~= "table" then memory.lies_by = {} end
     local was = memory.lies_by[peer]
