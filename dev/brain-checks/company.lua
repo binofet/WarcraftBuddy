@@ -433,6 +433,25 @@ local function stockade(quests, change)
     if change then change(l) end
   end)
 end
+-- The Scarlet Library: the Alliance's, at Southshore's inn.
+local SOUTHSHORE = { x = -857.1, y = -570.8 }
+local function library(quests, level, change)
+  return cavern(1, SOUTHSHORE.x, SOUTHSHORE.y, quests, function(l)
+    for _, c in ipairs(l) do c.map, c.level = 0, level end
+    if change then change(l) end
+  end)
+end
+l = library({ 1050, 1050, 1050, 1050, 1050 }, 32)
+expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve smlib", 1, true), "the Library: five at Southshore", tostring(runs[1]) .. " " .. say(l[1]))
+for _, c in ipairs(l) do expect(flat(c, SOUTHSHORE) < 20, c.name .. " came to Southshore", c.x .. " " .. c.y) end
+library({ 1050, 1050, 1050, 1050, 1050 }, 32, function(l) for i = 1, 4 do l[i].holds = false end end)
+expect(#runs == 5, "the Library: one holds the quest, four come along", #runs)
+library({ 1053, 1053, 1053, 1053, 1053 }, 36)
+expect(#runs == 0, "the four bosses of three wings call nobody to the Library", runs[1])
+library({ 1050, 1050, 1050, 1050, 1050 }, 32, function(l) l[3].level = 28 end)
+expect(#runs == 0, "the Library: nobody of 28", runs[1])
+library({ 1050, 1050, 1050, 1050, 1050 }, 32, function(l) for _, c in ipairs(l) do c.race = 2 end end)
+expect(#runs == 0, "the Library is not the Horde's yet", runs[1])
 l = stockade({ 386, 377, 388, 387, 391 })
 expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve stocks", 1, true), "the Stockade: five with five of its quests", tostring(runs[1]) .. " " .. say(l[1]))
 for _, c in ipairs(l) do expect(flat(c, { x = STOCKS[1], y = STOCKS[2] }) < 20, c.name .. " came to its door", c.x .. " " .. c.y) end
