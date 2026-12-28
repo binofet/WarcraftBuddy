@@ -444,6 +444,25 @@ stockade({ 386, 377, 388, 387, 386 }, function(l) l[3].level = 21 end)
 expect(#runs == 0, "the Stockade: nobody of 21", runs[1])
 stockade({ 386, 377, 388, 387, 386 }, function(l) for _, c in ipairs(l) do c.race = 2 end end)
 expect(#runs == 0, "the Stockade is not the Horde's", runs[1])
+-- Razorfen Kraul: the Horde's at Camp Taurajo, the Alliance's at Ratchet.
+local TAURAJO = { -2376.9, -1985.1 }
+local function kraul(race, at, quests, change)
+  return cavern(race, at[1], at[2], quests, function(l)
+    for _, c in ipairs(l) do c.level = 30 end
+    if change then change(l) end
+  end)
+end
+l = kraul(8, TAURAJO, { 1102, 1102, 1109, 1102, 1102 })
+expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve rfk", 1, true), "the Kraul: the Horde's five", tostring(runs[1]) .. " " .. say(l[1]))
+for _, c in ipairs(l) do expect(flat(c, { x = TAURAJO[1], y = TAURAJO[2] }) < 20, c.name .. " came to Camp Taurajo", c.x .. " " .. c.y) end
+l = kraul(1, RATCHET, { 1101, 1101, 1142, 1101, 1101 })
+expect(#runs == 5 and flat(l[2], { x = RATCHET[1], y = RATCHET[2] }) < 20, "and the Alliance's, at Ratchet", tostring(runs[1]))
+kraul(8, TAURAJO, { 1102, 1102, 1102, 1102, 1102 }, function(l) for i = 1, 4 do l[i].holds = false end end)
+expect(#runs == 5, "one holds the quest, four come along", #runs)
+kraul(8, TAURAJO, { 1102, 1102, 1102, 1102, 1102 }, function(l) l[1].level = 27 end)
+expect(#runs == 0, "the Kraul: nobody of 27", runs[1])
+kraul(8, TAURAJO, { 1221, 1221, 1221, 1221, 1221 })
+expect(#runs == 0, "the tubers alone call nobody", runs[1])
 -- One born late, with older helpers: Korvash of 16 stood alone on this board for twelve hours (28 Dec).
 local function late(ages, change)
   return cavern(2, ORG[1], ORG[2], { 5723, 5723, 5723, 5761, 5725 }, function(l)

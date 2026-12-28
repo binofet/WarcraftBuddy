@@ -25,6 +25,10 @@ bad=0
 cc -O1 -I "$lua" "$here/globals.c" $(ls "$lua"/*.c | grep -v -e '/lua\.c$' -e '/luac\.c$') -o "$t/globals" -lm 2>/dev/null || exit 2
 if "$t/globals" $(find "$B" -name '*.lua') > "$t/out" 2>&1; then echo "ok    no undeclared names"
 else echo "FAIL  undeclared names"; head -12 "$t/out"; bad=1; fi
+# No file has two functions of one name: the second hides the first from all who call it further down. A second `settle` in
+# world/quest.lua left some 2,000 finished quests unnoted (28 Dec).
+if python3 "$here/one_name.py" "$B" > "$t/names.out" 2>&1; then echo "ok    no two functions of one name in a file"
+else echo "FAIL  no two functions of one name in a file"; head -12 "$t/names.out"; bad=1; fi
 # dungeon/party.lua keeps room under Lua's 200 local names: a copy with ten more must still compile.
 mkdir "$t/room" && cp -r "$B/." "$t/room/" && python3 - "$t/room/dungeon/party.lua" <<'P'
 import sys

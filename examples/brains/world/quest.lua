@@ -779,6 +779,10 @@ function M.surface(obs)
     for _, unit in ipairs(obs.units) do
       if unit.guid == d.guid and unit.quest == "reward" then wanted = true end       -- (class_trip.lua's: 9501's taker)
     end
+    local trip = type(memory.class_trip) == "table" and memory.class_trip.trip         -- its place, before it is in sight
+    if type(trip) == "table" and trip.handin and trip.entry and d.guid == "place:" .. trip.entry then
+      for _, quest in ipairs(obs.quests) do if quest.id == trip.handin and quest.complete then wanted = true end end
+    end
   end
   return sunken().up(obs, wanted)
 end

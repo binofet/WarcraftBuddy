@@ -107,6 +107,18 @@ M.OPEN = {
             reach = math.huge, gather = GATHER, silent = 3600, wary = "alliance",
             at = { map = 1, x = -740.1, y = -2214.2, z = 16.1 },
             meet = { horde = { map = 1, x = -407.1, y = -2645.2, z = 96.3 }, alliance = { map = 1, x = -1050, y = -3664.8, z = 24 } } },
+  -- Razorfen Kraul, in the south of the Barrens, both sides, each five of one side. 28: a five of
+  -- ours cleared it whole at 28 and 29 without a death (26 Dec, 18:00 to 19:36); 38 is its own highest
+  -- (instances.lua). Of the newcomers at these levels (28 Dec, 05:40) 173 of the Horde held 1102, all but
+  -- one on Kalimdor, and none of the Alliance 1101. Both want what Charlga, the last boss, carries, and
+  -- each has its own; 1109 (bats) and 1142 (a pendant, one in ten) fall on the way. Not 1221: tubers
+  -- only a gopher digs up. The Horde meets by the inn of Camp Taurajo, a trader 41 yd off, 2,290 yd of
+  -- way from the door; the Alliance at Ratchet's, the way our own five walks to it.
+  [1102] = { dungeon = "rfk", name = "Razorfen Kraul", side = "both", low = 28, high = 38, players = 5,
+             also = { [1101] = true, [1109] = true, [1142] = true },
+             reach = math.huge, gather = GATHER, silent = 3600, wary = "alliance",
+             at = { map = 1, x = -4456.7, y = -1656, z = 86.1 },
+             meet = { horde = { map = 1, x = -2376.9, y = -1985.1, z = 97.7 }, alliance = { map = 1, x = -1050, y = -3664.8, z = 24 } } },
   -- And how the Alliance's five get there: `journey` (abroad.lua) is no run but the way to
   -- Ratchet, together from the Stormwind pier. For whoever fits and has none of our own side's
   -- dungeon quests to do; 959 is the one all can take there at once. A level under the Caverns'
