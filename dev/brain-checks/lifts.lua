@@ -110,7 +110,7 @@ local stood, waited, walked = 0, 0, 0
 local quest = include("quest")
 memory.quest = nil
 quest.contest(obs(), 0, 0, 0, 0)
-memory.quest.spots = { [77] = { level = 31 } }
+memory.quest.spots = { [77] = { level = 31, wild = true } }
 local graze_said = 0
 wb.spawns = function() return { { x = -1197, y = 29, z = 141 }, { x = -1120, y = 60, z = 141 } } end
 for _ = 1, 400 do

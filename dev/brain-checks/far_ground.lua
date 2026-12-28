@@ -19,7 +19,7 @@ local function run(ticks, moving, go)
   inc, memory, said, t, x = {}, {}, {}, 1000, 0
   quest = include("quest")
   quest.contest(obs(), 9e5, 9e5, 1, 1)
-  memory.quest.spots = { [77] = { level = 40 } }
+  memory.quest.spots = { [77] = { level = 40, wild = true } }
   for _ = 1, ticks do t = t + 1 quest.graze(obs(moving), go) end
   local n = 0
   for _, s in ipairs(said) do if s:find("creatures of our level at", 1, true) then n = n + 1 end end
