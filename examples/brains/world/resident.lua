@@ -995,6 +995,12 @@ local function convalesce(obs, inn, away)
         wb.log(string.format("resident: sick, home %.0f yd off: to %s, %.0f yd, to wait it out", apart(obs, inn), c.near.name, c.near.distance))
       end
     end
+    -- A leave on and nothing else near: home by the stone all the same, to wait in the inn. Of those who waited where they
+    -- were 48 of 100 were killed before the sickness passed (441 times), of those who took the stone home though players had
+    -- killed them near a town within the hour 15 (1,156 times; Rexxar's count of all logs to 27 Dec). Zagbel sat it out
+    -- four times that evening among trolls and died eight times in 47 minutes; its stone was ready at the first of them.
+    -- Well again it is sent off anew (off_again).
+    if away and not c.near and hearth(obs, c, inn, "away for the hour and nothing else near, home %.0f yd off") then return true end
     local dest = c.near or inn
     local state = (far and not c.near) and "far" or travel.to(obs, dest, c.near and 8 or 25)
     if state == "going" then return true end
