@@ -3408,7 +3408,8 @@ static void test_deck_walk() {
   mover.place(7, {100, 200, 10}, 0);
   CHECK(!mover.deck_walk({{1, 0, 0}}));   // Not aboard.
   CHECK(mover.board(99, {0, 0, 5}, where) && said.size() == 1 && !mover.moving());
-  CHECK(said[0].opcode == op::MSG_MOVE_HEARTBEAT && said[0].info.flags == moveflag::kOnTransport && said[0].info.transport_orientation == 0);
+  CHECK(said[0].opcode == op::MSG_MOVE_HEARTBEAT && said[0].info.flags == moveflag::kOnTransport);
+  CHECK(std::cos(said[0].info.orientation) > 0.999f && near(std::remainder(said[0].info.transport_orientation, 6.2831853f), -1.5707963f));   // Facing as on land.
   CHECK(!mover.deck_walk({}) && !mover.follow({{100, 200, 10}, {110, 200, 10}}) && !mover.deck_walk({{NAN, 0, 0}}));
 
   // Four yards towards the bow, three to port, a yard up: walked, and told as on land.
