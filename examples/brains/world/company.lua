@@ -94,6 +94,12 @@ M.OPEN = {
   [1050] = { dungeon = "smlib", name = "the Scarlet Library", side = "alliance", low = 29, high = 39, players = 5,
              reach = math.huge, gather = GATHER, silent = 3600, wary = "alliance",
              at = { map = 0, x = 2859.7, y = -824.9, z = 160.3 }, meet = { map = 0, x = -857.1, y = -570.8, z = 11.2 } },
+  -- And for the Horde: 1049 asks for the book in the next gallery (object 19283), each takes its own.
+  -- Of its newcomers of 29 to 39, 191 held it on 28 Dec, 05:40, 183 of them in Kalimdor: so they meet at the
+  -- inn in Orgrimmar, a trader 11 yd off, and go over by the zeppelin (dungeon/crossing.lua).
+  [1049] = { dungeon = "smlib", name = "the Scarlet Library", side = "horde", low = 29, high = 39, players = 5,
+             reach = math.huge, gather = GATHER, silent = 3600,
+             at = { map = 0, x = 2859.7, y = -824.9, z = 160.3 }, meet = { map = 1, x = 1633.9, y = -4439.4, z = 15.8 } },
   -- Ragefire Chasm, under Orgrimmar: for 13 to 18, but few newcomers are so low any
   -- more, and a hundred of 19 to 22 hold its quests (26 Dec). They meet at its door
   -- in the Cleft of Shadow, a trader 69 yd off. The lost satchel (5722) is complete

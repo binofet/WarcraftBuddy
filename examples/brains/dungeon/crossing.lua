@@ -16,6 +16,9 @@
 -- five stand on the door's land already, but farther from it than where the
 -- ship sets down, they go home by the stone and take the ship.
 --
+-- A sea and then our own land (the Horde to the Scarlet Monastery: the tower in
+-- Tirisfal): only `by`. The ship alone, and on the far side a party as anywhere.
+--
 -- The leader's word, said again every five seconds, and each tells the leader
 -- where it is as often:
 --   go    each to the ship and over, by itself; waits on the far side
@@ -43,27 +46,36 @@ local function place(p) return type(p) == "table" and type(p.x) == "number" and 
 
 function M.way(obs, row)
   local w = type(row) == "table" and type(row.across) == "table" and row.across[side(obs)]
-  return type(w) == "table" and (place(w.by) and place(w.dress) or (w.by == nil or place(w.by)) and w.dress == nil and place(w.bare)) and w or nil
+  return type(w) == "table" and (place(w.by) and (place(w.dress) or w.bare == nil and w.dress == nil) or (w.by == nil or place(w.by)) and w.dress == nil and place(w.bare)) and w or nil
 end
 
 -- Undressed up to the door and through it: by land the whole way, or after the ship.
 local function by_land(way) return way.dress == nil end
+-- Nothing to undress for: the ship, and our own land beyond it.
+local function ship_only(way) return way.by ~= nil and way.bare == nil and way.dress == nil end
 local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
 -- The sea, where the row has one, lies behind us.
 local function over_sea(obs, row, way)
+  -- (The rows' doors carry no map of their own, so the last line below never sees another land on the door's map. The
+  -- ways through the other side's guards are built on that: from Uldaman they go home by the stone first.)
+  if ship_only(way) and obs.map == row.outside.map then
+    local d = row.outside.door
+    return not ride.other_land(obs, { map = row.outside.map, x = d.x, y = d.y })
+  end
   return way.by == nil or obs.map == row.map or obs.map == row.outside.map and not ride.other_land(obs, row.outside.door)
 end
 
 -- Where the party walks together before the word is given: nil for any other row.
 function M.first(obs, row)
   local w = M.way(obs, row)
-  return w and by_land(w) and obs.map == row.outside.map and over_sea(obs, row, w) and not M.beyond(obs, row) and w.bare or nil
+  return w and by_land(w) and obs.map == row.outside.map and over_sea(obs, row, w) and not M.beyond(obs, row) and w.bare or nil   -- (the ship alone: none)
 end
 
 -- On the door's side of the sea.
 function M.beyond(obs, row)
   local w = M.way(obs, row)
+  if w and ship_only(w) then return obs.map == row.map end   -- outside, on our own land: traders and all, as at home
   if w and by_land(w) then   -- past where we undress, or inside
     return obs.map == row.map or obs.map == row.outside.map and gap(obs, row.outside.door) < gap(w.bare, row.outside.door)
   end
@@ -74,12 +86,13 @@ end
 -- the door, and what we lack is had in this town or not at all.
 function M.marching(obs, row)
   local w = M.way(obs, row)
-  return w ~= nil and w.by ~= nil and by_land(w) and obs.map == row.outside.map and over_sea(obs, row, w) and not M.beyond(obs, row)
+  return w ~= nil and w.by ~= nil and by_land(w) and not ship_only(w) and obs.map == row.outside.map and over_sea(obs, row, w) and not M.beyond(obs, row)
 end
 
 -- Where only the stone, or the same way back, takes us home from.
 local function away(obs, row)
   local w = M.way(obs, row)
+  if w and ship_only(w) then return false end   -- our own land: nobody is brought home from it
   if w and w.by and by_land(w) then return over_sea(obs, row, w) end
   return M.beyond(obs, row)
 end
@@ -141,7 +154,7 @@ function M.begin(obs, key, row, say)
     set(c, "go", obs, say, string.format("to %s through the other side's guards: undressed from here", row.name or key))
     return true
   end
-  if way.by == nil then return false end
+  if way.by == nil or ship_only(way) and over_sea(obs, row, way) then return false end
   ride.side, ride.allow = side(obs), true
   local by = way.by
   local route = ride.route(obs, { map = row.outside.map, x = by.x, y = by.y })
@@ -291,7 +304,7 @@ function M.step(obs, t)
     elseif c.word == "go" and #missing == 0 and c.sea then
       for _, n in ipairs(t.names) do if n ~= t.leader then t.tell(n, "cross " .. c.key .. " over") end end
       memory.sailed = c.key   -- so that a step away from the landing does not send us home again
-      over(obs, c, t.say, "all five are over: on together to where the guards begin")
+      over(obs, c, t.say, "all five are over: on together " .. (ship_only(way) and "to the door" or "to where the guards begin"))
       return false
     elseif c.word == "go" and #missing == 0 then
       set(c, "on", obs, t.say, (land and "all are here" or "all are over") .. ": undressed from here on, released at once when dead, till we dress")
