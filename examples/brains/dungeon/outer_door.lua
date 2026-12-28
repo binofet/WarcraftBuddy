@@ -104,6 +104,10 @@ function M.step(obs, goal, inside, o, away)
     memory.outer_door = w
   end
   w.last = obs.tick
+  -- A door our own way never led through is not ours to wait at. (Ouldan's five at the
+  -- Ramparts, 2026-12-27 17:08:45: the Shattered Halls' locked door in view beside the
+  -- portal; two stood six minutes for the three who had gone in, "still before it".)
+  if before then w.met = true elseif not w.met then memory.outer_door = nil return nil end
   if type(w.seen) ~= "table" then w.seen = {} end
   local name = door.name or tostring(door.entry)
   local missing, close = nil, true   -- who is still before it; do they all stand at it

@@ -105,6 +105,7 @@ expect(run(200, PORTAL, 289, enter, function() return count(function(m) return m
 
 -- 2. One was left before it: nobody goes in, the key opens again from behind.
 start({ { 1272, -2559 }, { 1273, -2558 }, { 1272, -2557 }, { 1274, -2558 }, { 1255, -2595 } }, { Hoxdan = true })
+for _, m in ipairs(five) do m.memory.outer_door = { guid = door.guid, there = not before({ x = 1272, y = -2559 }) and true or false, since = tick, last = tick, n = 1, met = true } end
 run(4, PORTAL, 289, enter)
 expect(count(function(m) return m.gone end) == 0, "one left before it: the four behind it wait")
 n = run(200, PORTAL, 289, enter, function() return behind() == 5 end)
@@ -146,6 +147,10 @@ start({ { 1275, -2552 } }, { Hoxdan = true })
 expect(turn(PORTAL, 289).Hoxdan == "on", "all behind it: on to the portal")
 start({ FRONT }, { Hoxdan = true })
 expect(turn({ x = 1250, y = -2600, z = 91 }, nil).Hoxdan == "on" and clicks == 0, "going elsewhere: the door is nothing to us")
+
+-- A door in view that our way never led through: nobody waits for one who is on its other side.
+start({ { 1275, -2552 }, { 1276, -2553 }, { 1274, -2551 }, { 1275, -2551 }, { 1255, -2595 } }, { Hoxdan = true })
+expect(turn(PORTAL, 289).Hoxdan == "on" and clicks == 0, "a door beside our way: on, whoever stands beyond it")
 
 -- 9. Memory of another shape.
 for _, shape in ipairs({ 3, "x", { guid = 1 }, { guid = "F11002AA22000001", there = true } }) do
