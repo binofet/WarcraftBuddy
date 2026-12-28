@@ -2687,7 +2687,7 @@ local function planted_near(obs, after)
   -- film: two Proximity Bombs thrown among us, five seconds each, then 1,800
   -- on all within ten yards; healer and warlock dead, the tank after them.)
   for _, g in ipairs(obs.objects or {}) do
-    if g.type == 6 and not string.find(g.name or "", "Trap", 1, true) then list[#list + 1] = g end
+    if g.type == 6 and not string.find(g.name or "", "Trap", 1, true) and not include("mines").harmless(here, g) then list[#list + 1] = g end
   end
   for _, u in ipairs(list) do
     if type(u.distance) == "number" and u.guid and type(u.x) == "number" then
@@ -4541,7 +4541,7 @@ local function finish_run(obs)
                          r.short_rests or 0, r.short_rest_deaths or 0, r.sleepers or 0, r.tank_deaths or 0, r.oom_calls or 0,
                          100 * (r.start_mana or 0) / math.max(r.start_fights or 0, 1), r.dry_starts or 0, r.retreats or 0, r.tails or 0, r.settles or 0, r.stuck or 0, r.walk_taunts or 0,
                          r.sap_held or 0, r.sap_failed or 0, r.sap_fail_deaths or 0,
-                         r.callers_learned or 0, r.caller_goes or 0, r.caller_stops or 0) .. include("hold").run_word(r))
+                         r.callers_learned or 0, r.caller_goes or 0, r.caller_stops or 0) .. include("hold").run_word(r) .. (r.outruns and string.format(" outruns=%d", r.outruns) or ""))
   local build = talents.line(obs, true)
   if build then wb.log(string.format("TALENTS run %d %s: %s", r.n or 0, party.instance, build)) end
   include("events").out("run_end", obs.time, { run = r.n or 0, instance = party.instance, seconds = math.floor(obs.time - (r.at or obs.time) + 0.5), pulls = r.pulls or 0,
@@ -6957,6 +6957,13 @@ local function clear(obs, foes, goal)
   if not goal and near(obs, stop, 9) then
     -- Its boss walks about: twenty seconds for it to come to us, rested and
     -- on ground we know; then it is sought along its way.
+    -- One who comes to us after his waves (`comes`): held here for him instead.
+    if stop.comes and include("comes").hold(obs, stop, memory.run, say) then
+      memory.waited = obs.tick
+      if obs.moving then wb.stop() end
+      set_phase(obs, "ready")
+      return combat.upkeep(obs)
+    end
     if stop.boss and not (memory.run.down and memory.run.down[stop.boss]) and (memory.await or 0) < 80 then
       memory.await = (memory.await or 0) + 1
       memory.waited = obs.tick 
@@ -7450,6 +7457,8 @@ function shopping(obs)
   end
   local unraised = raiseless(obs)
   local home = not march and include("ask").home(obs)
+  local bare = not march and not party.raid and not party.escort and not party.once and not home and include("ammo_home").step(obs, kinds, place, memory.shop_far)
+  home = home or bare
   if not place or gone or home or field.gap(obs, place) > 600 then
     local f = memory.shop_far
     if type(f) ~= "table" or f.map ~= obs.map or type(f.x) ~= "number" or type(f.since) ~= "number" or obs.tick < f.since or
@@ -7491,7 +7500,7 @@ function shopping(obs)
     if f.way ~= "whole" then
       table.sort(who)
       local lack = #who > 0 and table.concat(who, " ") or "?"
-      local what = gone and string.format("%s is %.0f yards off", gone, gone_yards) or home and "not to be had in this town" or place and string.format("no whole way to the nearest smith, %.0f yards off", field.gap(obs, place)) or "no smith known from here"
+      local what = gone and string.format("%s is %.0f yards off", gone, gone_yards) or bare and "nobody sells ammunition by the nearest smith or near us" or home and "not to be had in this town" or place and string.format("no whole way to the nearest smith, %.0f yards off", field.gap(obs, place)) or "no smith known from here"
       if f.stone == nil then
         f.stone = obs.tick
         memory.home_by = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
@@ -7571,8 +7580,10 @@ function shopping(obs)
   -- arrows within 300 yards of the smith, and Ragsyn left town with none;
   -- Thrall: look sellers up by item over the city, not by the smith).
   if string.find(kinds, "a", 1, true) then
+    local from = #stops
     add(camp.shop_for(obs, place, 300, "a") or camp.shop_for(obs, obs, 1500, "a"))
     add(camp.shop_for_shot(obs, place, 300) or camp.shop_for_shot(obs, obs, 1500))
+    if #stops == from then say(obs, "nobody sells ammunition by the smith or near us: this round brings none") end
   end
   if string.find(kinds, "w", 1, true) then add(camp.shop_for(obs, place, camp.TOWN, "w")) end   -- something for a warrior to throw
   if string.find(kinds, "f", 1, true) then add(camp.shop_for(obs, place, camp.TOWN, "f")) end   -- Flash Powder for a rogue's Vanish
@@ -9269,6 +9280,7 @@ function decide(obs)
   if camp.stops then include("room").body(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, camp.boss) end   -- a place free to open a boss's body with
   if here then include("boss_body").look(obs, here) end   -- who opens a boss's body, and why nobody
   if here and not leading then include("boss_body").tell(obs, party[1]) end
+  if here and not party.raid and not party.escort then include("ammo_home").tell(obs, not leading and party[1] or nil, function(to, text) wb.tell(to, text) end) end
   if not party.raid then include("ponder").hold(obs) end   -- each after a time of its own, and none in a fight; a raid five makes room for each as it comes
   if camp.keep_all then   -- a raid's five: a blue or better is rolled for, and room made for it (room.lua)
     include("room").rolls(obs, camp.holdings(obs), camp.drink, pass, combat.wants)
@@ -9570,6 +9582,15 @@ function decide(obs)
     end
   end
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs), true)))))
+  -- A pack on another floor awake, its way to us through all the rest: out before they come (outrun.lua).
+  if here and party and not party.escort and not party.once and
+     include("outrun").step(obs, here, foes, leading, say, function(text)
+       for i = 2, #party do wb.tell(party[i], text) end
+     end, function() through(obs, here.exit, here.stops[1], "out before they come") end) then
+    memory.waited = obs.tick
+    memory.branch = "out before they come"
+    return
+  end
   if party and not party.escort then
     class.spared = function(guid, f)
       return include("held_back").bars(guid, f) or type(f) == "table" and include("taunts").names[f.name] and include("taunts").vain(obs, guid) or false
@@ -9654,6 +9675,8 @@ function on_message(peer, text)
   if camp.heard(peer, text) then return end
   if party and party.single and include("chance").heard(peer, text, party, leading) then return end
   if include("summon").heard(peer, text, party) then return end   -- words about a summons
+  if text == "outrun" then if party and not leading then include("outrun").heard(peer, party[1]) end return end   -- out by the portal, all of us
+  if string.sub(text, 1, 5) == "ammo " and include("ammo_home").heard(peer, text) then return end   -- arrows or bullets
   if string.match(text, "^lock %d+ ") then   -- the rogue's answer about a lock
     local l = memory.door and memory.door.lock
     if l then l.reply = text end

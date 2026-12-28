@@ -192,7 +192,7 @@ local function step(obs, route, walk)
   if r.failed_till and obs.tick < r.failed_till then return "failed" end
   if r.name ~= route.name or r.to_map ~= route.to.map then
     r.name, r.to_map, r.stage, r.since, r.tries = route.name, route.to.map, "going", obs.tick, 0
-    r.round, r.rounded = nil, nil
+    r.round, r.rounded, r.foot = nil, nil, nil
   end
   local riding = wb.riding()
   if riding then
@@ -230,8 +230,12 @@ local function step(obs, route, walk)
     memory.ride = nil
     return "there"
   end
-  -- To the tower, then wait beside the master.
-  if apart(obs, route.from) > 12 then
+  -- To the tower and up it, then wait beside the master. By the height too: by the ground plan alone the foot of the
+  -- tower was near enough, and most waited there, 40 yd under the platform, and were set on the deck from the grass
+  -- (1,298 of 1,436 lines from Zapetta's tower at height 55 to 59, she stands at 97; Larfay, 28 Dec 01:02). The stairs
+  -- are on the walking map, at all four towers. 12 yd of height, as travel.lua's walk takes for there.
+  local high = route.from.z and obs.z and math.abs(route.from.z - obs.z) >= 12
+  if apart(obs, route.from) > 12 or high and not r.foot then
     r.stage = "going"
     -- Beyond one route's reach (six tiles a side), by a stone within reach of
     -- both: Dundan and Dunhil at Camp Taurajo had "no way" to Frezza's tower.
@@ -257,6 +261,8 @@ local function step(obs, route, walk)
       r.failed_till = obs.tick + 7200
       return "failed"
     end
+    -- By the ground plan we are there: no way up for this once, so from the foot, as before.
+    if high then r.foot = true wb.log(string.format("no way up to %s: waiting at height %.0f, not %.0f", route.from.at, obs.z, route.from.z)) end
   end
   if r.stage ~= "waiting" then
     r.stage, r.since = "waiting", obs.tick

@@ -36,6 +36,10 @@ local CRAFTS = { { line = 393, spell = "Skinning", lesson = "Apprentice Skinner"
 local MINING = { line = 186, spell = "Mining", lesson = "Apprentice Miner", tool = 2901, level = 5, title = "Mining Trainer" }
 M.mines = false               -- may one of ours take it up
 M.picks = false               -- may one of ours take up a craft
+-- May one of ours sail for a craft's next rank by itself (lessons_away.lua, M.onward): the residents (resident.lua) and whom
+-- "trade ranks on" names, kept over a restart; "trade ranks off" shuts it. True here opens it to all: once the first such
+-- trip, watched, has gone well there and home again (Thrall, 27 Dec).
+M.ranks = false
 M.markets = false             -- may one of ours go to the auction house (errands.lua; residents do it by resident.lua)
 -- A craft by its skill line. Its lessons are whatever its teacher has for us (lesson "*").
 local FIRST_AID, STEP = 129, 44         -- a skill line; the effect of a spell that teaches a rank of a skill
@@ -82,10 +86,34 @@ function M.path()
 end
 
 local SHARE = 0.2             -- of what may be spent, for goods at a time
-local unarmoured, keep_materials, take_craft, buy_goods, budget, by_order, pays, pocket      -- below
+local unarmoured, keep_materials, take_craft, buy_goods, budget, by_order, pays, pocket, find      -- below
 
--- "trade alchemist", "trade none" or "trade <a craft>": true when the text was ours.
+-- The word given to this one by name, else what the policy says. Read once a process, as M.path.
+local ranks_read, ranks_now = false, nil
+local function sails()
+  if not ranks_read and wb.kept then
+    local k = wb.kept()
+    local r = type(k) == "table" and type(k.trades) == "table" and k.trades.ranks
+    ranks_read, ranks_now = true, (r == "on" or r == "off") and r or nil
+  end
+  if ranks_now then return ranks_now == "on" end
+  return M.ranks
+end
+-- "trade alchemist", "trade none", "trade <a craft>" or "trade ranks on" / "off": true when the text was ours.
 function M.input(text)
+  local word = type(text) == "string" and text:match("^trade ranks (o[nf]+)$")
+  if word == "on" or word == "off" then
+    ranks_read, ranks_now = true, word
+    if wb.keep and wb.kept then
+      local k = wb.kept()
+      if type(k) ~= "table" then k = {} end
+      k.trades = type(k.trades) == "table" and k.trades or {}
+      k.trades.ranks = word
+      wb.keep(k)
+    end
+    wb.log("trade: over the sea for the next rank: " .. word)
+    return true
+  end
   local p = type(text) == "string" and text:match("^trade (%a+)$")
   for line, name in pairs(p and not PATHS[p] and workshop.CRAFTS or {}) do
     if string.lower(name) == p then return by_order(line, name) end
@@ -216,12 +244,29 @@ function M.abroad(obs)
   return line
 end
 
+-- The craft we have, when its next rank may be asked for: { line, value, max }. lessons_away.lua knows who teaches it over the sea.
+function M.onward(obs)
+  if not sails() then return nil end
+  local line = not M.path() and M.picks and my_craft()
+  local s, e = line and has_line(line) and workshop.skills()[line], memory.errands or {}
+  if not s or e.broken or e.ragged or unarmoured(obs) or not workshop.idle(line) or not M.due(obs, line) then return nil end
+  return { line = line, value = s.value, max = s.max }
+end
+-- No teacher of it on this map that a long walk may lead to, now or later.
+function M.nobody(obs, line)
+  if not M.open or not wb.services then return false end
+  local best, passed, unknown = find(obs, craft_of(line), "learn", NEAR, FAR)
+  return not best and not unknown and not (passed and state().later[passed.entry] and obs.tick < state().later[passed.entry])
+end
+function M.affords(obs, cost) return budget(obs) >= cost end
 -- Over there: to the teacher p, by trades.step. "learnt", "busy" while a way of ours is on, or "going" as it sets out (again: may it).
-function M.visit(obs, line, p, again)
+-- max: come for the next rank, with the skill's ceiling at this; one visit that brought none is enough. first: none
+-- made yet over there; then `due` is not asked, for with the flights paid and the price put by it finds the money short (Malfurion).
+function M.visit(obs, line, p, again, max, first)
   local t = state()
   if t.job then return "busy" end
-  if has_line(line) then t.abroad = nil return "learnt" end
-  if not again then return nil end
+  if has_line(line) and (not max or ((workshop.skills()[line] or {}).max or 0) > max) then t.abroad = nil return "learnt" end
+  if not again or max and not first and not M.due(obs, line) then return nil end
   local c = craft_of(line)
   t.job = { craft = c.spell, lesson = c.lesson, need = "learn", line = line, entry = p.entry, at = { entry = p.entry, map = p.map, x = p.x, y = p.y, z = p.z },
             since = obs.tick, far = true }
@@ -295,7 +340,7 @@ end
 -- The nearest teacher of a craft, or seller of its tool, worth the walk: within
 -- reach, or with `far` as far as that where the way is open to us. Else nil, the
 -- nearest passed over { entry, distance }, and whether some titles are still to come.
-local function find(obs, craft, need, reach, far, item)
+function find(obs, craft, need, reach, far, item)
   local best, least, passed, unknown
   local later = state().later
   local rows = need == "learn" and wb.services(PROFESSION_TRAINER, 0, 60) or need == "tool" and wb.sellers(item or craft.tool, 6) or {}
@@ -375,6 +420,7 @@ local function due(obs, t, line)
   if type(was) ~= "table" then return true end
   return ((workshop.skills()[line] or {}).value or 0) > (was.value or 0) or was.level and obs.level >= was.level or was.dear and budget(obs) >= was.dear or false
 end
+function M.due(obs, line) return due(obs, state(), line) end
 
 local function learn(obs, t, job, unit)
   if job.lesson == "*" then return lessons(obs, t, job, unit) end

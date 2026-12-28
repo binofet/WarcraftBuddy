@@ -54,7 +54,7 @@ for t = 1, 40 do
   if not camp.draw(o) then break end
   if #bought > 0 then o.items[2].count = o.items[2].count + 200 bought = {} end
 end
-expect(o.items[2].count >= 3000 and o.items[2].count < 3200, "buys until 3000 and then stops, once short", o.items[2].count)
+expect(o.items[2].count >= 3400 and o.items[2].count < 3600, "buys until 3400, two runs of it, and then stops, once short", o.items[2].count)
 
 -- A gun takes shot, never arrows.
 memory, bought, vendor_open = {}, {}, nil
