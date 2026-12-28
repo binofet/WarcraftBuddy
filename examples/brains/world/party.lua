@@ -7,6 +7,7 @@
 --   wb ctl <name> brain input as steward [Name]                 -- fights in no round; looks after Name
 --   wb ctl <name> brain input begin                             -- to one host: the evening, from the start
 --   wb ctl <name> brain input begin feast                       -- ... from there on: arrive feast steel fire all crown
+--   wb ctl <name> brain input begin all dry                     -- a rehearsal: no drink, costume, launcher or rocket is used up
 --
 -- For the screen and for whoever hands the prizes over, lines of the leading host: "party: prize: show all rounds" as the feast
 -- begins, "show steel" with the call, "won steel <Name> <item> <item>" the moment it is won,
@@ -62,6 +63,7 @@ local LAUNCHER_LASTS = 1800                               -- seconds, by the ite
 local APART = 3                                            -- seconds from one use to the next: the longest shared cooldown among these things
                                                           -- (Noggenfogger's 3; rockets have 2, by the published item data). In the
                                                           -- trial of 26 December 2026 a rocket after 0.25 s was refused as not ready.
+local WAIT = 90                                           -- seconds a machine waits for whoever is to sit in it: "a good minute" is the wish
 local DRESSED = 56                                        -- the aura that changes a shape (the client's spell data)
 
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
@@ -91,7 +93,8 @@ local function guests()
   seen_at, seen = second, list
   for _, who in ipairs(wb.posters("guests") or {}) do
     local g = wb.posted("guests", who)
-    if type(g) == "table" and g.class then list[#list + 1] = { name = who, class = g.class, as = g.as, there = g.there, prize = type(g.prize) == "table" and g.prize or {}, wears = g.wears, shown = g.shown, side = g.side, seated = g.seated } end
+    if type(g) == "table" and g.class then list[#list + 1] = { name = who, class = g.class, as = g.as, there = g.there, prize = type(g.prize) == "table" and g.prize or {}, wears = g.wears, shown = g.shown, side = g.side, seated = g.seated,
+                                                            ward = g.ward, ride = g.ride, board = g.board, sees = g.sees, seat = g.seat } end
   end
   table.sort(list, function(a, b) return a.name < b.name end)
   return list
@@ -115,6 +118,54 @@ local function held(entries)
   return n, first
 end
 
+local function guest(name)
+  for _, g in ipairs(guests()) do if g.name == low(name) then return g end end
+end
+
+-- The guest of honour, who has no note: the name a steward was given and that steward's side; and where any of us saw them last. In a
+-- crowd each of us sees the nearest players only, so one who stands there tells the others.
+local FRESH = 3                                           -- seconds: a note is written every second; older, and its writer is gone
+local function honoured()
+  for _, g in ipairs(guests()) do if g.as == "steward" and type(g.ward) == "string" then return g.ward, g.side end end
+end
+local function where(obs)
+  local best
+  for _, g in ipairs(guests()) do
+    local s = g.sees
+    if type(s) == "table" and type(s.at) == "number" and type(s.x) == "number" and obs.time - s.at <= FRESH and (not best or s.at > best.at) then best = s end
+  end
+  return best
+end
+
+-- Whether the seat beside that driver is free, by those who see the machine: the server takes the mark off as it fills
+-- (Vehicle.cpp, UNIT_NPC_FLAG_PLAYER_VEHICLE; a motorcycle has one seat to fill). true, false, or nil: nobody looks.
+local SEAT = 0x02000000
+local function seat_free(obs, driver)
+  local free, taken = 0, 0
+  for _, g in ipairs(guests()) do
+    local s = g.seat
+    if type(s) == "table" and s.of == driver and type(s.at) == "number" and obs.time - s.at <= FRESH then
+      if s.free then free = free + 1 else taken = taken + 1 end
+    end
+  end
+  if free > 0 then return true end
+  if taken > 0 then return false end
+end
+
+local function look(obs, n)
+  local ward, sees, seat = honoured(), nil, nil
+  local crown = n and n.stage == "crown"
+  if not ward and not crown then return end
+  for _, u in ipairs(obs.units or {}) do
+    if u.is_player then
+      local who = name_of(u.guid)
+      if who and who == ward then sees = { x = u.x, y = u.y, z = u.z, at = obs.time } end
+      if crown and who and who == n.driver then seat = { of = who, free = math.floor((u.npc_flags or 0) / SEAT) % 2 == 1, at = obs.time } end
+    end
+  end
+  return sees, seat
+end
+
 -- The leading host ---------------------------------------------------------------------------------------------------------
 
 local function enter(obs, m, i)
@@ -131,7 +182,8 @@ local function enter(obs, m, i)
   end
   local ends = obs.time + 60 * s.minutes
   wb.post("party", { stage = s.stage, since = obs.time, ends = ends, winner = m.winner, prize = s.stage == "crown" and m.prize or nil,
-                     second = s.stage == "crown" and m.second or nil })
+                     second = s.stage == "crown" and m.second or nil,
+                     dry = m.dry, driver = s.stage == "crown" and (m.driver or m.winner and low(m.winner)) or nil })
   m.lead.ends = ends
   wb.log(string.format("party: %s, %d guests, %d to fight", s.stage, #guests(), #names))
   if prizes.said(s.stage) then wb.log("party: prize: show " .. (s.classes and s.stage or "all rounds")) end
@@ -143,10 +195,6 @@ local function everybody_there(but)
   return true
 end
 
-local function guest(name)
-  for _, g in ipairs(guests()) do if g.name == low(name) then return g end end
-end
-
 -- A round is won: what for, and by whom. Whoever hands the prizes over reads this line. The last to fall is the runner-up: a seat
 -- beside the winner is only for one of the same side, for the server wants the two in one group.
 local function won(obs, m, stage, falls)
@@ -154,6 +202,20 @@ local function won(obs, m, stage, falls)
   local last = falls and falls[#falls]
   local b = last and guest(last.name)
   m.second = stage == "all" and g and b and g.side and g.side == b.side and b.name or nil
+  -- The guest of honour is driven out of the arena by the winner; if that one is of the other side, with whom the server lets nobody
+  -- share a group (28 December 2026: "wrong faction"), by the last of the guest's own side to fall.
+  local ward, side = honoured()
+  m.driver = stage == "all" and m.winner and low(m.winner) or nil
+  if m.driver and ward and g and g.side ~= side then
+    for i = #(falls or {}), 1, -1 do
+      local f = guest(falls[i].name)
+      if f and f.side == side then
+        m.driver = f.name
+        wb.log(string.format("party: ride: %s is to drive %s, with a machine of their own", title(f.name), title(ward)))
+        break
+      end
+    end
+  end
   m.prize = g and g.prize[stage] or nil
   m.lead.prize = m.prize and { stage = stage, winner = m.winner, items = table.concat(m.prize, " "), since = obs.time } or nil
   if m.prize then wb.log(string.format("party: prize: won %s %s %s", stage, title(m.winner), m.lead.prize.items)) end
@@ -194,11 +256,11 @@ local function lead(obs, m)
       referee.stop()
       won(obs, m, s.stage, result.falls)
       if m.lead.prize and s.stage ~= "all" then             -- the last winner shows it at the crowning
-        wb.post("party", { stage = "won", of = s.stage, since = obs.time, ends = m.lead.ends, winner = m.winner, prize = m.prize })
+        wb.post("party", { stage = "won", of = s.stage, since = obs.time, ends = m.lead.ends, winner = m.winner, prize = m.prize, dry = m.dry })
       end
     elseif done and not m.lead.won then
       wb.log("party: " .. s.stage .. ": not won in time, ended")
-      m.winner, m.prize, m.second = nil, nil, nil
+      m.winner, m.prize, m.second, m.driver = nil, nil, nil, nil
       referee.stop()
     end
     -- The next call comes as soon as the prize has been shown: the fallen go from where they are to their places in the pit, and the bell waits for them
@@ -206,6 +268,13 @@ local function lead(obs, m)
     if m.lead.won then done = s.stage == "all" or shown(obs, m) end
   elseif s.stage == "crown" and type(m.lead.prize) == "table" and not m.lead.prize.worn then
     if shown(obs, m) and not m.lead.prize.worn then m.lead.prize = nil end
+  end
+  -- Nobody is stopped on the way out: the evening is over when they are out of the arena. If one is stuck, after four waits more.
+  if done and s.stage == "crown" and obs.time < m.lead.ends + 4 * WAIT then
+    for _, name in ipairs({ m.winner or "", m.driver or "" }) do
+      local g = guest(name)
+      if g and g.ride and g.ride ~= "out" and g.ride ~= "none" then done = false end
+    end
   end
   if done then enter(obs, m, m.lead.at + 1) end
 end
@@ -280,6 +349,18 @@ local function salute(obs, m)
   return false
 end
 
+-- Onto the machine: false when there is none, or not now.
+local function mount(obs)
+  if obs.in_combat or obs.casting_spell or obs.tick % 8 ~= 0 then return false end
+  local horse, knows = prizes.horse(obs.race), false
+  for _, s in ipairs(wb.spellbook() or {}) do knows = knows or s.id == horse.spell end
+  local _, thing = held({ horse.item })
+  if not knows and not thing then return false end
+  if obs.moving then wb.stop() return true end
+  if knows then wb.cast(horse.spell) else wb.use_item(thing.guid) end
+  return true
+end
+
 -- The machine of the last winner: its spell is learned from the thing itself, then it is called, and goes round the pit three times,
 -- halfway between the middle and the rim.
 -- First alone; and once more with the runner-up, as soon as that one sits in the sidecar.
@@ -300,13 +381,68 @@ local function ride(obs, sh, n)
     return true
   end
   if sh.corner and sh.corner > LAPS * CORNERS then return false end
-  if obs.in_combat or obs.casting_spell or obs.tick % 8 ~= 0 then return false end
-  local horse, knows = prizes.horse(obs.race), false
-  for _, s in ipairs(wb.spellbook() or {}) do knows = knows or s.id == horse.spell end
-  local _, thing = held({ horse.item })
-  if not knows and not thing then return false end
-  if obs.moving then wb.stop() return true end
-  if knows then wb.cast(horse.spell) else wb.use_item(thing.guid) end
+  return mount(obs)
+end
+-- After the laps: to the guest of honour, wait until they sit, and out of the arena by the way everybody came in; at a walk where
+-- people are to see it, at the machine's own pace between. The guest climbs in by a click of their own.
+local GATE = { x = -13277, y = 127 }                      -- the way in; from there on it is the road
+local ROAD = { x = -13400, y = 90, z = 28 }               -- on the road, 370 yards from the stand by our own route finder (28 December 2026)
+local SLOW_FIRST, SLOW_LAST = 20, 40                      -- yards at a walk: 8 and 16 s at 2.5 yards a second
+local function has_machine(obs)
+  local horse = prizes.horse(obs.race)
+  for _, s in ipairs(wb.spellbook() or {}) do if s.id == horse.spell then return true end end
+  return held({ horse.item }) > 0
+end
+local function gait(sh, slow)
+  if sh.slow ~= slow then sh.slow = slow wb.walk(slow) end
+end
+local function escort(obs, n, sh)
+  local ward = n.driver == my_name and honoured() or nil
+  local function go(phase, text)
+    sh.phase, sh.phase_at = phase, obs.time
+    if text then wb.log("party: ride: " .. text) end
+  end
+  if not sh.phase then
+    if ward and where(obs) then go("fetch", "to " .. title(ward))
+    else go("going", (ward and title(ward) .. " is not here, " or "") .. title(my_name) .. " rides out alone") end
+  end
+  if not (wb.mounted and wb.mounted()) then mount(obs) return true end
+  if sh.phase == "fetch" or sh.phase == "wait" then
+    local at, near = where(obs), false
+    local second = n.second and guest(n.second)
+    if second and second.seated and obs.time - sh.phase_at < WAIT then return true end      -- first the one who still sits there gets out
+    if not at then go("going", title(ward) .. " is not here, " .. title(my_name) .. " rides out alone") return true end
+    for _, p in ipairs(obs.party or {}) do near = near or low(p.name) == ward end
+    if not near and obs.party and #obs.party > 0 then
+      if obs.tick % 8 == 0 then wb.leave_party() end
+      return true
+    end
+    local far = flat(obs, at)
+    if sh.phase == "fetch" then
+      if far > 3.5 then                                   -- the server seats whoever is within 5 yards
+        if not obs.moving or obs.tick % 8 == 0 then wb.move_to(at.x, at.y, at.z) end
+        return true
+      end
+      if obs.moving then wb.stop() end
+      sh.waited = sh.waited or obs.time
+      go("wait", "beside " .. title(ward) .. ", the seat is free")
+      return true
+    end
+    local free = seat_free(obs, my_name)
+    if free then sh.was_free = true end
+    if near and sh.was_free and free == false then go("going", title(ward) .. " is in")
+    elseif obs.time - sh.waited > WAIT then go("going", title(ward) .. " did not get in, " .. title(my_name) .. " rides out alone")
+    elseif far > 10 then sh.phase = "fetch"               -- walked off: after them, the clock runs on
+    elseif not near and (not sh.invited or obs.time - sh.invited >= 10) then sh.invited = obs.time wb.invite(title(ward)) end
+    return true
+  end
+  local left = flat(obs, ROAD)
+  sh.from = sh.from or { x = obs.x, y = obs.y }
+  gait(sh, flat(obs, sh.from) < SLOW_FIRST or left < SLOW_LAST)
+  if sh.phase == "going" and flat(obs, PIT) >= flat(GATE, PIT) then go("out", "out of the arena") end
+  if left <= 4 then
+    if obs.moving then wb.stop() end
+  elseif not obs.moving then wb.move_to(ROAD.x, ROAD.y, ROAD.z) end
   return true
 end
 
@@ -336,6 +472,16 @@ local function show(obs, m, n)
   if all_on and not sh.on then sh.on = true wb.log("party: the prize is on") end
   -- If a piece is missing after a third of the crowning, the machine does not wait for it.
   if n.stage == "crown" and (sh.done or obs.time - n.since > (n.ends - n.since) / 3) and ride(obs, sh, n) then return end
+  if n.stage == "crown" and sh.corner and sh.corner > LAPS * CORNERS then
+    sh.lapped = sh.lapped or obs.time
+    -- A runner-up whose client can take the seat is waited for in the middle; after the second ride, or without one, it goes out.
+    local second = n.second and guest(n.second)
+    if sh.phase or sh.both or not (second and second.board) or obs.time - sh.lapped > WAIT then
+      sh.away = true
+      local d = n.driver ~= my_name and guest(n.driver) or nil
+      if sh.phase or not d or d.ride == "going" or d.ride == "out" or d.ride == "none" then escort(obs, n, sh) return end
+    end
+  end
   if flat(obs, PIT) > 3 then
     if not sh.sent or not obs.moving then sh.sent = true wb.move_to(PIT.x, PIT.y, PIT.z) end
     return
@@ -373,6 +519,13 @@ local function seated(obs)
 end
 
 local function sidecar(obs, n)
+  local winner = guest(n.winner)
+  if winner and winner.ride and winner.ride ~= "laps" then        -- the lap is over: out, for the seat is for another
+    if obs.tick % 8 == 0 then
+      if seated(obs) then wb.leave_vehicle() elseif obs.party and #obs.party > 0 then wb.leave_party() end
+    end
+    return seated(obs)
+  end
   if seated(obs) then return true end
   local driver
   for _, u in ipairs(obs.units or {}) do if u.is_player and name_of(u.guid) == low(n.winner) then driver = u end end
@@ -452,13 +605,24 @@ local function trouble(obs, among)
 end
 
 -- A steward stays with the one it looks after: asks it into the group when it comes in sight, heals it, goes where it goes.
-local function steward(obs, m)
+local function steward(obs, m, n)
   if not m.ward then return false end
   local ward
+  local d = n and n.stage == "crown" and n.driver and guest(n.driver)
+  if d and d.ride and d.ride ~= "laps" and d.ride ~= "none" and honoured() == low(m.ward) then        -- the driver is to have them in the group
+    if obs.party and #obs.party > 0 and obs.tick % 8 == 0 then wb.leave_party() end
+    return false
+  end
   for _, u in ipairs(obs.units or {}) do
     if u.is_player and name_of(u.guid) == low(m.ward) then ward = u end
   end
-  if not ward then m.asked = nil return false end
+  if not ward then
+    m.asked = nil
+    local at = where(obs)
+    if not at or flat(obs, at) <= 5 then return false end
+    if not obs.moving or obs.tick % 8 == 0 then wb.move_to(at.x, at.y, at.z) end
+    return true
+  end
   if not ward.in_party then
     if not m.asked then m.asked = true wb.invite(m.ward) wb.log("party: asked " .. m.ward .. " into the group") end
   elseif combat.support(obs) then return true end
@@ -562,12 +726,29 @@ local function host(obs, m, n)
       return true
     end
   end
+  -- The guest of honour is told what to do, and once more after a third of the wait.
+  local d, ward = n.stage == "crown" and n.driver and guest(n.driver), honoured()
+  if d and ward then
+    if d.ride == "wait" then
+      m.waits = m.waits or obs.time
+      if not m.bid then m.bid = 1 cry(title(ward) .. "! " .. title(d.name) .. " takes you out! Take the invitation, then click the motorcycle!") return true end
+      if m.bid == 1 and obs.time - m.waits >= WAIT / 3 then
+        m.bid = 2
+        cry(title(ward) .. "! No invitation? Then leave your group, or invite " .. title(d.name) .. ", and click the motorcycle!")
+        return true
+      end
+    elseif d.ride == "going" and m.bid and m.bid < 3 then
+      m.bid = 3
+      cry("Make way! They ride out of the arena!")
+      return true
+    end
+  end
   return tell(obs, m, n)
 end
 
 -- A host sets up its launcher for the round of all and for the crowning, and goes back to its place.
 local function plant(obs, m, n)
-  if m.as ~= "host" or not n or m.called ~= n.since or n.stage ~= "all" and n.stage ~= "crown" then return false end
+  if m.as ~= "host" or not n or n.dry or m.called ~= n.since or n.stage ~= "all" and n.stage ~= "crown" then return false end
   if n.stage == "all" and m.priced ~= n.since then return false end        -- first what they fight for
   if m.launched and obs.time - m.launched < LAUNCHER_LASTS then return resting(obs, m) end        -- it takes two seconds: no step yet
   local k, item = held({ LAUNCHER })
@@ -596,13 +777,22 @@ function M.step(obs)
   -- What we can hold is looked at anew now and then: a skill may be taught during the evening.
   if not prize or obs.tick % 40 == 0 then prize = prizes.mine(obs, function(item) return held({ item }) > 0 end) end
   local up = n and n.winner and low(n.winner) == my_name and (n.stage == "won" or n.stage == "crown")
-  local sh = up and type(m.show) == "table" and m.show.since == n.since and m.show or {}
+  local drives = not up and n and n.stage == "crown" and n.driver == my_name
+  local sh = (up or drives) and type(m.show) == "table" and m.show.since == n.since and m.show or {}
+  local sees, seat
+  if obs.tick % 4 == 0 then sees, seat = look(obs, n) end
   if obs.tick % 4 == 0 then wb.post("guests", { class = obs.class, as = m.as, there = there, side = ALLIANCE[obs.race] and "alliance" or "horde", prize = prize,
-                                                 seated = seated(obs) or nil, wears = sh.on and sh.since or nil, shown = sh.done and sh.since or nil }) end
-  if not n then m.feast, m.finale, m.left, m.salute, m.called = nil, nil, nil, nil, nil end
+                                                 seated = seated(obs) or nil, wears = sh.on and sh.since or nil, shown = sh.done and sh.since or nil,
+                                                 ward = m.as == "steward" and m.ward and low(m.ward) or nil, board = wb.board_player and true or nil, sees = sees, seat = seat,
+                                                 ride = sh.phase or sh.away and "lapped" or up and sh.corner and "laps" or nil }) end
+  if not n then m.feast, m.finale, m.left, m.salute, m.called, m.waits, m.bid = nil, nil, nil, nil, nil, nil, nil end
   local among = {}
   for _, g in ipairs(guests()) do among[g.name] = true end
 
+  if m.parked and n and n.stage ~= "crown" then
+    m.parked = nil
+    if wb.mounted and wb.mounted() then wb.dismount() return end
+  end
   if memory.pit and not memory.pit.state and undress(obs) then return end
   if pit.step(obs) then m.peace = nil return end
   if pit.rise(obs) then return end
@@ -613,12 +803,21 @@ function M.step(obs)
     if n.stage == "crown" then ask(obs, m, n) end
     return
   end
-  if n and n.stage == "crown" and n.second == my_name and wb.board_player then sidecar(obs, n) return end
-  if type(m.show) == "table" then
-    if m.show.corner and wb.mounted and wb.mounted() then wb.dismount() return end
+  if n and n.stage == "crown" and n.second == my_name and wb.board_player and sidecar(obs, n) then return end
+  if drives then                                          -- not the winner: from the stand, once the laps are over
+    if type(m.show) ~= "table" or m.show.since ~= n.since then m.show = { since = n.since } end
+    local w = guest(n.winner)
+    if m.show.phase == nil and not has_machine(obs) then m.show.phase = "none" end
+    if m.show.phase ~= "none" and (m.show.phase or w and (w.ride == "lapped" or w.ride == "going" or w.ride == "out")) then escort(obs, n, m.show) return end
+  elseif type(m.show) == "table" then
+    if m.show.slow then wb.walk(false) end
+    -- Out on the road they stay on it, whoever sits beside them: until the next evening.
+    if m.show.phase == "out" then m.parked = true end
+    if not m.parked and (m.show.corner or m.show.phase) and wb.mounted and wb.mounted() then wb.dismount() return end
     m.show = nil
   end
-  if m.as == "steward" and steward(obs, m) then return end
+  if m.parked then return end
+  if m.as == "steward" and steward(obs, m, n) then return end
   -- A better piece handed over since is put on before anything else; but the crown stays on until the next call to a round (27 Dec 2026:
   -- the helmet went back on over it).
   if n and n.stage ~= "crown" then m.crowned = nil end
@@ -630,9 +829,11 @@ function M.step(obs)
   end
   m.sent = nil
   if obs.moving or obs.casting_spell then return end
+  if wb.mounted and wb.mounted() then wb.dismount() return end
   if not m.faced then m.faced = true wb.face(math.atan2(PIT.y - obs.y, PIT.x - obs.x)) return end
   if n then
     if m.as == "host" and host(obs, m, n) then return end
+    if n.dry then emotes.tick(obs) return end
     if n.stage == "feast" and feast(obs, m, n) then return end
     if n.stage == "all" and salute(obs, m) then return end
     if n.stage == "crown" and crowning(obs, m, n) then return end
@@ -653,6 +854,7 @@ function on_invite(from)
   local n, m = note(), own()
   if m.as == "steward" and m.ward and low(from) == low(m.ward) then wb.accept_invite() return end
   if n and n.stage == "crown" and n.second == my_name and low(from) == low(n.winner) then wb.accept_invite() end
+  if n and n.stage == "crown" and n.driver == my_name and low(from) == honoured() then wb.accept_invite() end        -- the guest's own group will do
 end
 
 function on_input(text)
@@ -665,12 +867,13 @@ function on_input(text)
     wb.post("party", nil)
     wb.log("party: stopped")
   elseif now and string.match(text, "^begin") then
-    local from = string.match(text, "^begin (%a+)$")
+    local from, dry = string.match(text, "^begin (%a+) ?(%a*)$")
+    m.dry = dry == "dry" or nil
     for i, s in ipairs(PROGRAMME) do
       if not from or s.stage == from then
         -- Whoever won before this word is not cried out again, unless the evening goes straight on from that round.
         local on = type(m.lead) == "table" and m.lead.won and m.lead.at == i - 1
-        if not on then m.winner, m.prize, m.second = nil, nil, nil end
+        if not on then m.winner, m.prize, m.second, m.driver = nil, nil, nil, nil end
         enter(now, m, i)
         return
       end
