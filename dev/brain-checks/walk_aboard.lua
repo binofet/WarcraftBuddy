@@ -1,0 +1,84 @@
+-- Aboard, over the deck and ashore on foot, where the client can (world/ride.lua, wb.deck_walk); a lift is no ship.
+local inc, lift = {}, 0
+function include(n)
+  if n == "journey" then return { tick = function() end } end
+  if n == "lifts" then return { aboard = function() lift = lift + 1 return true end } end
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local w, calls
+local function say(name, ...) local a = { ... } for i, v in ipairs(a) do a[i] = type(v) == "number" and string.format("%g", v) or tostring(v) end calls[#calls + 1] = name .. " " .. table.concat(a, " ") end
+wb = setmetatable({ name = "Ann", log = function() end, transports = function() return { w.ship } end, riding = function() return w.on end,
+  stop = function() say("stop") end,
+  board = function(g, ...) say("board", ...) if w.no then return false, "no" end w.on = g return true end,
+  alight = function(...) say("alight", ...) if select("#", ...) == 3 then w.on = nil elseif w.lame then return false, "rooted" end return true end,
+  deck_walk = function(...) say("walk", ...) return true end,
+  deck = function() if w.on then return w.x, w.y, -17.8, w.walking end end,
+  deck_offset = function(_, x, y, z) return 100 + x % 1, 0, z end }, { __index = function() return function() end end })
+local ride, clock = include("ride"), 0
+local function route(name, back) for _, r in ipairs(ride.ROUTES) do if r.name:find(name, 1, true) then return { name = r.name, from = back and r.b or r.a, to = back and r.a or r.b } end end end
+local function step(rt, x, y, map) clock = clock + 1 return ride.step({ tick = clock, time = clock / 4, map = map, x = x, y = y, z = map == rt.from.map and rt.from.z or rt.to.z, moving = w.walking }, rt, function() return "going" end) end
+local function begin(entry, map, sx, sy, rt) w, calls, clock = { ship = { guid = "z", entry = entry, map = map, x = sx, y = sy, waiting = true, stops = { { map = rt.from.map, x = rt.from.x, y = rt.from.y }, { map = rt.to.map, x = rt.to.x, y = rt.to.y } } } }, {}, clock + 100 memory = { on_deck = true } end
+
+local iron = route("Orgrimmar-Grom'gol")
+begin(175080, 1, 1361, -4631, iron)
+step(iron, 1362.5, -4636.5, 1)
+expect(calls[1] and calls[1]:match("^board 100.5 0 53.6 %-5 %-2 %-17.8$"), "aboard from where we stand, on foot", calls[1])
+w.walking, w.x, w.y = true, 0, 0
+calls = {} step(iron, 1364, -4635, 1)
+expect(#calls == 0, "on the way: nothing stops it", calls[1])
+w.walking, w.x, w.y, w.ship.waiting = false, -5, -2, false
+step(iron, 1300, -4000, 1)
+expect(#calls == 0, "before the map changes: we stand", calls[1])
+w.ship.map, w.ship.x, w.ship.y = 0, -12300, 400
+step(iron, -12300, 400, 0)
+expect(calls[1] == "walk 1.5 -4 -17.9 1.5 -12 -17.9 -5 -14 -17.8", "the far side leaves by the other opening: across", calls[1])
+w.walking = true step(iron, -12310, 390, 0)
+w.walking, w.x, w.y, calls = false, -5, -14, {}
+step(iron, -12320, 380, 0)
+expect(#calls == 0, "once", calls[1])
+w.ship.waiting, w.ship.x, w.ship.y = true, -12464, 232
+step(iron, -12454, 220.6, 0)
+expect(calls[1] and calls[1]:match("^alight %-12450.9 218.9 31.6 %-5 %-14 %-17.8 100.1 0 31.6$"), "ashore on foot", calls[1])
+w.walking, calls = true, {} step(iron, -12453, 220, 0)
+expect(#calls == 0, "and not disturbed", calls[1])
+w.walking = false step(iron, -12453, 220, 0)
+expect(calls[1] == "alight -12450.9 218.9 31.6", "the walk came to nothing: the plain step", calls[1])
+
+local iron2 = route("Orgrimmar-Grom'gol", true)
+begin(175080, 1, 1361, -4631, iron2)
+w.on, w.x, w.y = "z", -5, -14
+step(iron2, 1365, -4634, 1)
+expect(calls[1] == "walk 1.5 -12 -17.9 1.5 -4 -17.9 -5 -2 -17.8", "the other way about too", calls[1])
+begin(175080, 1, 1361, -4631, iron2)
+w.on, w.x, w.y = "z", -18, -8
+step(iron2, 1365, -4634, 1)
+expect(#calls == 1 and calls[1] == "alight 1362.4 -4636.3 53.9", "beside the crew, whence no way is known: the plain step", calls[1])
+
+local boat = route("Auberdine-Stormwind")
+begin(176310, 1, 6406, 823, boat)
+step(boat, 6420.2, 819.7, 1)
+expect(calls[1] and calls[1]:match(" %-1 12.9 5.9 %-1 9 6.1$"), "a boat: over the sill", calls[1])
+w.ship.map, w.ship.x, w.ship.y, w.x, w.y, calls = 0, -8651, 1346, -1, 9, {}
+step(boat, -8644, 1340, 0)
+expect(calls[1] and calls[1]:match("^alight %-8644 1333.2 5.7 %-1 9 6.1 %-1 12.9 5.9 "), "and off over it", calls[1])
+local cross = route("Menethil-Theramore")
+begin(176231, 1, -4016, -4741, cross)
+w.on, w.x, w.y = "z", -1, 9
+step(cross, -4010, -4735, 1)
+expect(#calls == 1 and calls[1] == "alight -4006.4 -4730 5.3", "a boat that leaves by the other side: no way over is known, the plain step", calls[1])
+
+begin(175080, 1, 1361, -4631, iron)
+memory.on_deck = nil
+step(iron, 1354, -4642, 1)
+expect(calls[1] == "board ", "not told: as before", calls[1])
+begin(175080, 1, 1361, -4631, iron)
+wb.deck_walk = nil
+step(iron, 1362.5, -4636.5, 1)
+expect(calls[1] == "board -5 -2 -17.8", "an older client: the plain step", calls[1])
+begin(11898, 1, 1361, -4631, iron)
+w.on, w.ship.lift = "z", true
+expect(step(iron, 500, 500, 1) == "going" and lift == 1 and #calls == 0 and memory.ride.stage ~= "riding", "on a lift: the lift's own rule, no ship", lift)
+if bad > 0 then error(bad .. " wrong") end

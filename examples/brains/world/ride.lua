@@ -20,10 +20,15 @@ local M = {}
 -- Where one steps onto a zeppelin, in the ship's own frame: two steps inside the opening of its rail, one on each side (all
 -- three are one model; the melee lead, 28 Dec, from the collision models and the stops in the client's data). A dock's
 -- `gate`: the place on the platform 1.5 yd before its edge, which reaches into that opening while the ship lies there.
-local PORT, STARBOARD = { -5.0, -2.0, -17.8 }, { -5.0, -14.0, -17.8 }
+-- `cross`: the way to it from the other side, round the deckhouse and clear of the crew. `sill`: the edge of the deck in the
+-- opening, where a boat's rail leaves less room.
+local PORT = { -5.0, -2.0, -17.8, cross = { { 1.5, -12.0, -17.9 }, { 1.5, -4.0, -17.9 } } }
+local STARBOARD = { -5.0, -14.0, -17.8, cross = { { 1.5, -4.0, -17.9 }, { 1.5, -12.0, -17.9 } } }
 -- The boats likewise, of two builds; there the place on the pier is about 1 yd before its edge.
-local HUMAN_PORT, HUMAN_STARBOARD = { -1.0, 9.0, 6.1 }, { -1.0, -9.0, 6.1 }        -- The Lady Mehley, The Bravery
-local ELF_PORT, ELF_STARBOARD = { 3.0, 8.5, 5.0 }, { 3.0, -8.5, 5.0 }              -- Elune's Blessing
+local HUMAN_PORT = { -1.0, 9.0, 6.1, sill = { -1.0, 12.9, 5.9 } }                  -- The Lady Mehley, The Bravery
+local HUMAN_STARBOARD = { -1.0, -9.0, 6.1, sill = { -1.0, -12.9, 5.9 } }
+local ELF_PORT = { 3.0, 8.5, 5.0, sill = { 3.0, 10.4, 5.15 } }                     -- Elune's Blessing
+local ELF_STARBOARD = { 3.0, -8.5, 5.0, sill = { 3.0, -10.4, 5.15 } }
 
 M.ROUTES = {
   -- proven: the ways ridden once by order through this file and watched
@@ -206,6 +211,57 @@ local function gate(dock)
   return memory.on_deck == true and type(dock.gate) == "table" and type(dock.gate.deck) == "table" and dock.gate or nil
 end
 
+-- On foot aboard, over the deck and ashore, as a player goes, where the client can (wb.deck_walk, PR 1891): each answers
+-- like the plain call, or nil when there is no such way and the plain call is to be used.
+local function flat(out, p) out[#out + 1], out[#out + 2], out[#out + 3] = p[1], p[2], p[3] end
+local function on_foot() return rawget(wb, "deck_walk") and rawget(wb, "deck") and rawget(wb, "deck_offset") end
+local function walk_aboard(obs, t, by)
+  if not on_foot() or apart(obs, by) > 2 then return nil end
+  local x, y, z = wb.deck_offset(t.guid, obs.x, obs.y, obs.z)
+  if not x then return nil end
+  local way = { x, y, z }
+  if by.deck.sill then flat(way, by.deck.sill) end
+  flat(way, by.deck)
+  return wb.board(t.guid, unpack(way))
+end
+-- Where on deck we are for the far dock: "there" in its opening, "across" in the one we came in by, on the other side with a
+-- known way over; nil: elsewhere.
+local AT = 3               -- yards: the two openings of a deck lie 12 and more apart, the walk ends on the spot itself
+local function on_deck(route, to)
+  local x, y = wb.deck()
+  local function by(d) return x and math.sqrt((x - d[1]) ^ 2 + (y - d[2]) ^ 2) <= AT end
+  if by(to.deck) then return "there" end
+  local from = gate(route.from)
+  return from and to.deck.cross and by(from.deck) and "across" or nil
+end
+local function walk_ashore(route, to, guid)
+  if not on_foot() then return nil end
+  local place = on_deck(route, to)
+  local x, y, z = wb.deck_offset(guid, to.x, to.y, to.z)
+  if not place or not x then return nil end
+  local way = {}
+  if place == "across" then for _, p in ipairs(to.deck.cross) do flat(way, p) end end
+  flat(way, to.deck)
+  if to.deck.sill then flat(way, to.deck.sill) end
+  flat(way, { x, y, z })
+  return wb.alight(to.x, to.y, to.z, unpack(way))
+end
+
+local lifts                -- loaded from the dungeon folder too, as journey.lua below
+local function on_a_lift(obs, guid)
+  for _, t in ipairs(wb.transports()) do
+    if t.guid == guid and t.lift then
+      if not lifts then
+        local ok, found = pcall(include, "lifts")
+        lifts = ok and type(found) == "table" and found.aboard and found or include("world/lifts")
+      end
+      lifts.aboard(obs)
+      return true
+    end
+  end
+  return false
+end
+
 local function step(obs, route, walk)
   local r = store()
   if r.failed_till and obs.tick < r.failed_till then return "failed" end
@@ -214,18 +270,37 @@ local function step(obs, route, walk)
     r.round, r.rounded, r.foot, r.no_gate = nil, nil, nil, nil
   end
   local riding = wb.riding()
+  -- A lift on the way to the dock carries us too, and is no ship: two residents stood on the Great Lift for hours, taken for
+  -- riding (28 Dec, the residents' lead). Off it at a landing, then on.
+  if riding and on_a_lift(obs, riding) then return "going" end
   if riding then
     if r.stage ~= "riding" then
       r.stage, r.since = "riding", obs.tick
       wb.log(string.format("aboard the %s at %d %.0f %.0f %.0f", route.name, obs.map, obs.x, obs.y, obs.z))
     end
+    if on_foot() and select(4, wb.deck()) then return "riding" end            -- on the way aboard, across or ashore: a stop would end it
     if obs.moving then wb.stop() end
+    -- Over the deck while it still sails, once the map has changed (which would end a walk): it lies there a minute, but so
+    -- we stand at the opening when it comes to rest.
+    local off = obs.map == route.to.map and route.from.map ~= route.to.map and gate(route.to)
+    if off and on_foot() and not r.crossed and on_deck(route, off) == "across" then
+      r.crossed = true
+      local way = {}
+      for _, p in ipairs(off.deck.cross) do flat(way, p) end
+      flat(way, off.deck)
+      local ok, why = wb.deck_walk(unpack(way))
+      wb.log("over the deck of the " .. route.name .. (ok and "" or (": refused, " .. tostring(why))))
+      if ok then return "riding" end
+    end
     -- At the far dock: step off onto the tower.
     if obs.map == route.to.map and apart(obs, route.to) < 80 then
       for _, t in ipairs(wb.transports()) do
         if t.guid == riding and t.waiting then
           local at = gate(route.to) or route.to
-          local ok, why = wb.alight(at.x, at.y, at.z)
+          local ok, why
+          -- On foot once; whatever comes in its way, the plain step after that.
+          if at.deck and not r.ashore then r.ashore = true ok, why = walk_ashore(route, at, riding) end
+          if ok == nil then ok, why = wb.alight(at.x, at.y, at.z) end
           if obs.tick - (r.alight_said or -999) > 20 then
             r.alight_said = obs.tick
             wb.log("stepping off at " .. route.to.at .. (ok and "" or (": refused, " .. tostring(why))))
@@ -303,7 +378,11 @@ local function step(obs, route, walk)
     local spot = by and by.deck
     if spot then wb.log(string.format("onto the deck of the %s, at %.1f %.1f %.1f on it", route.name, spot[1], spot[2], spot[3])) end
     local ok, why
-    if spot then ok, why = wb.board(t.guid, spot[1], spot[2], spot[3]) else ok, why = wb.board(t.guid) end
+    if by then ok, why = walk_aboard(obs, t, by) end
+    if ok == nil then
+      if spot then ok, why = wb.board(t.guid, spot[1], spot[2], spot[3]) else ok, why = wb.board(t.guid) end
+    end
+    r.crossed, r.ashore = nil, nil
     wb.log("boarding the " .. route.name .. (ok and "" or (": refused, " .. tostring(why))))
     if r.tries >= 4 then
       wb.log("could not board the " .. route.name .. " four times: not riding for half an hour")
