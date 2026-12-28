@@ -5578,7 +5578,10 @@ local function talk(obs, stop)
   -- recordings: asked at 12:55:00 and 16:36:13 from the menu of 10:16, no menu came,
   -- and Ashcrombe never stirred.)
   local d = t.at and wb.dialog and wb.dialog()
-  for _, e in ipairs(d and type(t.hello) == "number" and obs.errands or {}) do if e.id == t.hello and e.stage ~= "done" then d = nil end end
+  for _, e in ipairs(d and type(t.hello) == "number" and obs.errands or {}) do if e.id == t.hello and e.stage ~= "done" then
+    d = nil
+    if e.stage == "sent" then return true end   -- still under way: not a second one on top of it
+  end end
   if d and d.npc == npc.guid and not d.closed and d.options and #d.options > 0 then
     local pick
     for _, o in ipairs(d.options) do

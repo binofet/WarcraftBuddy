@@ -33,6 +33,23 @@ end
 -- On which side of the leaf: true or false.
 local function side(l, p) return (l[6] - l[4]) * (p.y - l[5]) - (l[7] - l[5]) * (p.x - l[4]) > 0 end
 
+-- Does it stand at the door? By the same measure as our own stop before it: three to
+-- four yards from the door's own place, which lies beside the leaf. (Ragdan's five,
+-- 2026-12-27 20:20:47: Ragtok 3.8 yards from the door and 4.04 from its leaf, "waiting
+-- for Ragtok" for five minutes.)
+local function at_it(l, door, p)
+  return shut_doors.leaf_off(l, p) <= CLICK or (p.x - door.x) ^ 2 + (p.y - door.y) ^ 2 <= CLICK * CLICK
+end
+
+-- Drinking, eating, at a body or in a fight: it stands there and does not go when the
+-- door opens. (The same five, 20:20:29: Ragsyn drank, three yards before the open door.)
+local function held_up(obs, m)
+  local u = m.unit and obs.units and obs.units[m.unit]
+  if u and type(u.unit_flags) == "number" and math.floor(u.unit_flags / 0x80000) % 2 == 1 then return true end
+  local h = type(memory.heard) == "table" and memory.heard[string.lower(m.name or "")]
+  return type(h) == "table" and type(h.time) == "number" and (memory.now or 0) - h.time < 15 and h.busy == true
+end
+
 -- Does the way from here to there go through the leaf? nil: not known yet.
 local function crosses(obs, l, place)
   if not rawget(wb, "path") then return true end
@@ -116,7 +133,7 @@ function M.step(obs, goal, inside, o, away)
       local p, map = where(obs, m, w.seen)
       if not (p and inside and map == inside) and (not p or map ~= obs.map or side(leaf, p) ~= there) then
         missing = missing or m.name or "one of us"
-        if not p or map ~= obs.map or shut_doors.leaf_off(leaf, p) > CLICK then close = false missing = m.name or missing end
+        if not p or map ~= obs.map or not at_it(leaf, door, p) or held_up(obs, m) then close = false missing = m.name or missing end
       end
     end
   end
@@ -134,7 +151,7 @@ function M.step(obs, goal, inside, o, away)
   end
   if not door.ready then
     w.open = w.open or obs.tick
-    w.at, w.all = nil, nil
+    w.at, w.all, w.n = nil, nil, 0   -- it does open: the tries begin anew for whoever is left
     if not before then if obs.moving and side(leaf, obs) == there and shut_doors.leaf_off(leaf, obs) > CLICK then o.halt() end return "busy" end
     -- Only where we get through before it falls shut again.
     local left = leaf[10] - (obs.tick - w.open) / 4
