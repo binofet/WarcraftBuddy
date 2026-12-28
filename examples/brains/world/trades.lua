@@ -399,10 +399,25 @@ function unarmoured(obs)
   return name and (wb.spell_count and wb.spell_count() or 0) > 0 and not known(name) or false
 end
 
--- What our recipes go through is not sold on the way, while there is room.
+-- What our recipes go through is not sold on the way, while there is room; what we paid a vendor for, not at all while it
+-- is of use (27 Dec: enchanters sold him the rod and the wood they had bought, and bought them again). And who goes to
+-- the auction house takes other materials there, not to a vendor: of 25 lots in the first half hour none was a material.
 function keep_materials(obs, t)
-  local now = (obs.free_slots or 0) > 4 and workshop.materials(obs) or {}
-  for item in pairs(type(t.mats) == "table" and t.mats or {}) do if not now[item] then t.keep[item] = nil end end
+  local all, roomy, now = workshop.materials(obs), (obs.free_slots or 0) > 4, {}
+  t.paid = type(t.paid) == "table" and t.paid or {}
+  for item in pairs(t.paid) do if not all[item] then t.paid[item] = nil end end
+  for item in pairs(roomy and all or t.paid) do now[item] = true end
+  local stock = {}
+  if roomy and M.markets then
+    for _, i in ipairs(obs.held or wb.items and wb.items() or obs.items or {}) do
+      local f = not i.worn and not now[i.entry] and wb.item(i.entry)
+      if f and f.class == 7 and (f.buy_price or 0) > (f.sell_price or 0) then stock[i.entry] = true end
+    end
+  end
+  for item in pairs(type(t.stock) == "table" and t.stock or {}) do if not stock[item] and not now[item] then t.keep[item] = nil end end
+  for item in pairs(stock) do t.keep[item] = true end
+  t.stock = stock
+  for item in pairs(type(t.mats) == "table" and t.mats or {}) do if not now[item] and not stock[item] then t.keep[item] = nil end end
   for item in pairs(now) do t.keep[item] = true end
   t.mats = now
   for _, i in ipairs(obs.held or {}) do if M.tool(i.entry) and next(workshop.skills()) then t.keep[i.entry] = true end end
@@ -561,6 +576,8 @@ function M.step(obs, reach)
             if lots < 1 then return put_off(obs, t, "goods " .. job.item, 4800, "more than the purse bears") end
             wb.log(string.format("trade: buying %d %s for %d", lots * stack, item.name or item.entry, lots * (item.price or 0)))
             spend(obs, t, lots * (item.price or 0))
+            t.paid = type(t.paid) == "table" and t.paid or {}
+            t.paid[item.entry], t.keep[item.entry] = true, true
             job.bought, t.later["goods " .. job.item] = obs.tick, obs.tick + 480
             wb.buy(item.entry, lots)
             return true

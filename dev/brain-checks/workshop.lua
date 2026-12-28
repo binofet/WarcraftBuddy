@@ -208,8 +208,24 @@ memory.trades.job = { craft = "Skinning", entry = 1, at = { x = 0, y = 0, map = 
 trades.step(look(8040), 900)
 expect(type(memory.workshop.no) == "table" and type(memory.workshop.places) == "table", "old shapes filled in", "")
 
+-- Kept from the vendor: with room all our recipes go through, without it only what we paid for; and for who goes to the
+-- auction house any other material too.
+memory = { trades = { want = {}, keep = {}, later = {}, mats = { [LINEN] = true } } }
+recipes = { { spell = 3915, name = "Shirt", skill = 197, colour = "orange", makes = SHIRT, reagents = { { item = LINEN, count = 9 }, { item = THREAD, count = 1 } } } }
+ITEMS[HERB].buy_price = 40 held = { item(HERB, 3) }
+trades.markets = true
+trades.step(look(12000), 900)
+local k = memory.trades.keep
+expect(k[LINEN] and k[THREAD] and k[HERB], "room: all of it kept, the herb for the auction house", "")
+memory.trades.paid = { [THREAD] = true }
+trades.step(look(12200, { free_slots = 3 }), 900)
+expect(not k[LINEN] and k[THREAD] and not k[HERB], "little room: only the thread we paid for", "")
+trades.markets = false
+trades.step(look(12400), 900)
+expect(k[LINEN] and not k[HERB], "who does not go there sells the herb as before", "")
+
 -- Not for whom the policy has not opened it.
 trades.picks = false memory, skills, kept = {}, {}, {}
-trades.step(look(9000), 900)
+trades.step(look(13000), 900)
 expect(not memory.workshop and not (memory.trades.job and memory.trades.job.lesson == "*"), "M.picks off: skinning alone, as before", "")
 if bad > 0 then error("failed: " .. bad) end
