@@ -9384,13 +9384,13 @@ function decide(obs)
     if obs.moving then wb.stop() end
   end
   if obs.tick >= (memory.arrived or 0) and obs.tick - (memory.arrived or 0) < 12 and not obs.in_combat then return end
-  -- Outside before a run, and a banker in view: a raid's five puts away
+  -- Outside before a run, and a banker in this town: a raid's five puts away
   -- what may go there (bank_trip.lua). The leader stands while one of us is at it.
   if camp.keep_all and camp.places and #party > 1 and not memory.resting_order then   -- a hand's "rest" holds it
     local trip = include("bank_trip")
     local allows = trip.allows()
-    if trip.bag == nil then trip.bag = trip.more(go) or false end
-    if allows and trip.step(obs, camp.places, type(memory.run) == "table" and memory.run.n or 0, camp.holdings(obs), allows, camp.tank or role_of(obs) == "tank", trip.bag) then
+    if trip.bag == nil then trip.bag, trip.to = trip.more(go) or false, trip.walk(go, "to the banker") end
+    if allows and trip.step(obs, camp.places, type(memory.run) == "table" and memory.run.n or 0, camp.holdings(obs), allows, camp.tank or role_of(obs) == "tank", trip.bag, trip.to) then
       memory.branch = "bank"
       if not leading then trip.tell(obs, party[1]) end
       return
