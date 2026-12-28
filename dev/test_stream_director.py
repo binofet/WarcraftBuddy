@@ -459,4 +459,14 @@ assert h["on"] == ["R3"] and h["over"] == "" and h["next"] and all("R3" not in x
 people[3].update(dead="yes")
 d.learn(people, 724)
 assert d.hints()["over"] == "R3 has fallen"
+assert d.hints()["first"] is None
+# Five of one party are on air, on every client there is: the hints name the best elsewhere, and which of the five to take alone first.
+walk = [one("W%s" % c, 450 + i, map=36, x=i, target=MOB(77, 1), group="w", scene="w", scene_kind="dungeon") for i, c in enumerate("abcde")]
+d = sd.Director(sd.Places("/nowhere"))
+for i in range(6):
+    d.learn(people[:3] + people[4:] + walk, 800 + 4 * i)
+    d.look_on([r["character"] for r in walk])
+h = d.hints()
+assert len(h["on"]) == sd.SETTINGS["clients"] and h["first"]["names"][0] in h["on"] and h["next"] and all(n[0] == "R" for x in h["next"] for n in x["names"]), h
+assert all(set(v.names) <= set(h["on"]) for v in d.views())     # its own next picture stays one it can load
 print("seat passes")

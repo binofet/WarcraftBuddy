@@ -581,10 +581,11 @@ class Director:
             value += w["boss"]
         return View(layout, tuple(names), round(value, 1), why, roles or {}, tuple(scenes), share, kind, bonus)
 
-    def views(self):
-        """Everything that could be shown next."""
+    def views(self, wish=False):
+        """Everything that could be shown next. wish: also what no client is free for now."""
         w, room, out = SETTINGS["weights"], SETTINGS["places"], []
         now = set(self.on.names) if self.on else set()
+        free = SETTINGS["clients"] - (0 if wish else len(now))    # who is not loaded can only come on a client that is not on air
         at = self.visit
         offered = [n for names in self.lists.values() for n in names if self.alive(n)]
         special = [n for n in self.first if self.alive(n)]
@@ -634,13 +635,13 @@ class Director:
                 for layout in at.set("layouts"):
                     many = room.get(layout, 99)
                     names, roles = self.cast(Fight([r for r in f.rows.values() if r["character"] in at.members]), many, at.set("cast"))
-                    if len(names) == many and len(set(names) - now) <= SETTINGS["clients"] - len(now):
+                    if len(names) == many and len(set(names) - now) <= free:
                         out.append(self.view(layout, names, "team", at.title + ": who holds, who mends, who strikes", roles, w["team"] + closer))
                         break
             elif len(f.sides) == 1 and not f.boss and self.by[n][2] == "Dungeons":    # one party on its way through a dungeon
                 for layout in ("five", "split"):
                     names, roles = self.cast(f, room[layout], ("holds", "mends", "strikes"))
-                    if len(names) == room[layout] and len(set(names) - now) <= SETTINGS["clients"] - len(now):
+                    if len(names) == room[layout] and len(set(names) - now) <= free:
                         out.append(self.view(layout, names, "team", "one party, several of its people", roles, w["party"] + closer))
             elif len(f.sides) == 1 and f.boss:             # companions side by side give the same picture twice: only at a boss does each show another part
                 for layout in ("four", "split"):
@@ -674,7 +675,6 @@ class Director:
                     break
         if self.on and self.on.layout == "pip" and self.on.kind != "swap" and all(map(self.alive, self.on.names)) and self.worth(self.on.names[1]) > self.worth(self.on.names[0]):
             out.append(self.view("pip", self.on.names[::-1], "swap", "the small one has become the better one", bonus=w["aside"] + w["into"]))
-        free = SETTINGS["clients"] - len(now)              # who is not loaded can only come on a client that is not on air
         f = self.on and self.fights.get(self.on.names[0])
         if f and f.boss and not self.spoiled() and self.by.get(self.on.names[0], ("", 0, ""))[2] in SETTINGS.get("stay_with_boss", ()):    # to the end of him: others of the same fight, nobody else
             out = [v for v in out if set(v.names) <= set(f.rows)]
@@ -865,9 +865,13 @@ class Director:
             self.cut(self.view(layout, names, "other", "the other one's choice"))
 
     def hints(self):
-        """For the one who directs: who on air is over, and what this would show next, the best first."""
-        v = self.views()[:SETTINGS.get("seat", {}).get("hints", 3)]
-        return dict(at=round(self.now, 1), on=list(self.on.names) if self.on else [], over=self.spoiled() if self.on else "nobody is in the picture",
+        """For the one who directs: who on air is over, and what this would show next, the best first. first: with every client
+        on air nobody else can be loaded, so one of those alone comes before the rest."""
+        full = bool(self.on) and len(self.on.names) >= SETTINGS["clients"]
+        alone = self.views() if full else []
+        v = [x for x in self.views(full) if not full or not set(x.names) <= set(self.on.names)][:SETTINGS.get("seat", {}).get("hints", 3)]
+        return dict(first=dict(layout="one", names=alone[0].names, why="everybody else can only be loaded once fewer are on air") if alone else None,
+                    at=round(self.now, 1), on=list(self.on.names) if self.on else [], over=self.spoiled() if self.on else "nobody is in the picture",
                     next=[dict(layout=SETTINGS.get("stage", {}).get("layouts", {}).get(x.kind + " " + x.layout) or SETTINGS.get("stage", {}).get("layouts", {}).get(x.layout, x.layout),
                                names=x.names, header=self.title(x), why=self.sentence(x)) for x in v],
                     focus=[dict(title=f.title, why=f.why, seconds=round(f.hot - self.now)) for f in self.focuses.values() if f.members and f.hot > self.now])
