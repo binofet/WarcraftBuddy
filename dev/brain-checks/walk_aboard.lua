@@ -99,4 +99,25 @@ expect(calls[1] == "board -5 -2 -17.8", "an older client: the plain step", calls
 begin(11898, 1, 1361, -4631, iron)
 w.on, w.ship.lift = "z", true
 expect(step(iron, 500, 500, 1) == "going" and lift == 1 and #calls == 0 and memory.ride.stage ~= "riding", "on a lift: the lift's own rule, no ship", lift)
+-- Aboard for us and not for the server: the ship goes over the sea and comes back, and we are still on this side.
+local round = route("Undercity-Orgrimmar", true)
+if round.from.map ~= 1 then round = route("Undercity-Orgrimmar") end
+begin(164871, 1, 1318, -4650, round)
+memory.on_deck = nil
+w.on, w.x, w.y = "z", -5, -2
+step(round, 1316, -4653, 1)
+w.ship.waiting = false step(round, 1270, -4965, 1)
+w.ship.map, w.ship.x, w.ship.y, w.ship.waiting = 0, 2062, 293, true
+step(round, 1270, -4965, 1)
+expect(#calls == 0 and w.on, "while it is away: aboard", calls[1])
+w.ship.map, w.ship.x, w.ship.y = 1, 1318, -4650
+local how = step(round, 1316, -4653, 1)
+expect(#calls == 1 and calls[1] == "alight 1320.6 -4652.6 53.9" or calls[1] and calls[1]:match("^alight 13%d%d%S* %-46%d%d%S* 53.9$") and #calls == 1, "a full round: off where we came on, by the plain step", calls[1])
+expect(step(round, 1319, -4653, 1) == "failed" and step(round, 1319, -4653, 1) == "failed" and memory.ride.failed_till, "and not the same ship again for half an hour")
+begin(164871, 1, 1318, -4650, round)
+w.on = "z"
+wb.alight = function() say("alight") return false, "not now" end
+step(round, 1316, -4653, 1) w.ship.waiting = false step(round, 1316, -4700, 1) w.ship.waiting = true
+step(round, 1316, -4653, 1) step(round, 1316, -4653, 1)
+expect(#calls == 2 and not memory.ride.around, "refused: asked again while it lies there", #calls)
 if bad > 0 then error(bad .. " wrong") end
