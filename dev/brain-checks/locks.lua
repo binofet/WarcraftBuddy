@@ -99,7 +99,7 @@ for tick = 1, 200 do
   for _, t in ipairs(told) do if string.find(t, "^rook pick 161460 ") then asked = t end end
   if asked then break end
 end
-expect(said_has("trying Giant Doors") ~= nil, "the leader tries the Giant Doors", table.concat(said, " | "))
+expect(said_has("trying Giant Doors") == nil, "the leader does not press the Giant Doors: their lock stands elsewhere", table.concat(said, " | "))
 expect(asked ~= nil, "no lever near: it asks Rook to pick the Shadowforge Lock", table.concat(told, " | ") .. " || " .. table.concat(said, " | "))
 on_message("Rook", "lock 161460 short 100 250")
 for tick = 201, 210 do decide(at_door(tick)) end

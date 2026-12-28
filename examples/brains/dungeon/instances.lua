@@ -551,14 +551,18 @@ M.instances.gnomer = {
   },
 }
 
+local SHADOWFORGE_LOCK = { entry = 161460, name = "The Shadowforge Lock", x = 615.6, y = -49.8, z = -60.1,
+                           key = 11000, key_name = "the Shadowforge Key", pick = 250 }
 M.instances.brd = {
   without = { alliance = "the Ring of Law, the Seven, Phalanx, Hurley, Ribbly and Plugger", horde = "the Ring of Law, the Seven, Phalanx, Hurley, Ribbly and Plugger" },   -- not written (next.lua)
   levels = { 52, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackrock Depths", map = 230,
     -- The Giant Doors (157923) on the way to Incendius open from the Shadowforge
     -- Lock, 112 yards off: Lock.dbc 680 takes the Shadowforge Key or Lockpicking 250.
-    locks = { [157923] = { entry = 161460, name = "The Shadowforge Lock", x = 615.6, y = -49.8, z = -60.1,
-                           key = 11000, key_name = "the Shadowforge Key", pick = 250 } },
+    -- One use of it opens three doors (the lock's own script, smart_scripts.sql
+    -- 161460): the Giant Doors, the body behind them (161462) and the one on the
+    -- bridge (161516). The last two name no lock of their own.
+    locks = { [157923] = SHADOWFORGE_LOCK, [161462] = SHADOWFORGE_LOCK, [161516] = SHADOWFORGE_LOCK },
     -- The Lyceum, before Magmus: Anvilrage Reservists stand again as fast as
     -- they fall (22:55, one wipe). A group does not clear it: it kills the two
     -- Shadowforge Flame Keepers (9956), each dropping a Shadowforge Torch
