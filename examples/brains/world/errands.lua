@@ -2303,7 +2303,7 @@ function house(obs, m, keep)
   market.news(obs)
   supply.want(obs, {})                                     -- orders that came to nothing are given up
   local stock = type(memory.trades) == "table" and type(memory.trades.stock) == "table" and memory.trades.stock or nil
-  m.housing = include("stuff").step(obs, go, { stock = stock, money = trades.allowance(obs), spent = function(c) trades.spend(obs, c) end }) or
+  m.housing = include("stuff").step(obs, go, { stock = stock, money = trades.allowance(obs), spent = function(c, got) trades.spend(obs, c, got) end }) or
     supply.collect(obs, nil, go) or
     market.buy(obs, { mana = 0, heal = 0, keep = kept, share = 0.2, uses = function() return include("uses").list(obs, M.uses(obs)) end }, go) or
     market.stand(obs, { keep = kept, food = provision, better = function(entry) return M.betters(obs, entry, true) ~= nil end,
