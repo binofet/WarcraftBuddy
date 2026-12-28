@@ -177,6 +177,9 @@ Entity& World::create(uint64_t guid, ObjectType type, uint64_t now_ms) {
 }
 
 void World::remove(uint64_t guid, uint64_t now_ms) {
+  // A totem leaves the list whether or not its object was ever shown to us.
+  for (auto it = totems_.begin(); it != totems_.end();)
+    if (it->guid == guid) it = totems_.erase(it); else ++it;
   auto it = index_.find(guid);
   if (it == index_.end()) return;
   uint32_t at = it->second;
@@ -196,6 +199,7 @@ void World::clear(uint64_t now_ms) {
   entities_.clear();
   index_.clear();
   threat_.clear();
+  totems_.clear();
   counts_.fill(0);
   if (listener_) listener_->on_clear(now_ms);
 }
@@ -746,6 +750,39 @@ void World::channeling(uint64_t guid, uint64_t now_ms, uint32_t* spell, double* 
   if (e->channeling_spell == s && e->channeling_until_ms != 0)
     *left_s = std::max(0.0, static_cast<double>(static_cast<int64_t>(e->channeling_until_ms) -
                                                 static_cast<int64_t>(now_ms)) / 1000.0);
+}
+
+void World::begin_totem(uint8_t slot, uint64_t guid, uint32_t spell, uint32_t duration_ms, uint64_t now_ms) {
+  // The server sends -1 for a duration with no end; 0 here is that "no end".
+  const uint64_t until = duration_ms == 0xffffffffu ? 0 : now_ms + duration_ms;
+  for (StandingTotem& t : totems_) {
+    if (t.slot != slot) continue;
+    t.guid = guid, t.spell = spell, t.until_ms = until;
+    t.placed = false, t.x = t.y = t.z = 0;   // The new totem's object has not been shown yet.
+    return;                                  // A new totem in the slot replaces the one that was.
+  }
+  StandingTotem t;
+  t.slot = slot, t.guid = guid, t.spell = spell, t.until_ms = until;
+  totems_.push_back(t);
+}
+
+std::vector<StandingTotem> World::totems(uint64_t now_ms) const {
+  std::vector<StandingTotem> out;
+  for (const StandingTotem& t : totems_) {
+    if (t.until_ms && t.until_ms <= now_ms) continue;   // The duration is spent.
+    StandingTotem shown = t;
+    shown.left_s = t.until_ms
+                      ? std::max(0.0, static_cast<double>(static_cast<int64_t>(t.until_ms) -
+                                                          static_cast<int64_t>(now_ms)) / 1000.0)
+                      : -1.0;
+    if (const Entity* e = find(t.guid))
+      if (e->has_position) {
+        shown.placed = true;
+        shown.x = e->position.x, shown.y = e->position.y, shown.z = e->position.z;
+      }
+    out.push_back(shown);
+  }
+  return out;
 }
 
 std::vector<const Entity*> World::units_near(const Vec3& origin, float radius,

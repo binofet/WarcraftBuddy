@@ -170,7 +170,9 @@ pages every `wb` process shares.
   aura states the server reports for a unit (state n is bit n-1 of the mask) and `wb.lit_up(spell)`
   says whether the state a spell asks of its caster is lit now — Riposte lights when a parry
   or block lights the defense state; a spell that asks of its target reports through `wb.spell`
-  and `wb.aura_state(guid)`; `wb.group()` lists every other
+  and `wb.aura_state(guid)`; `wb.totems()` lists the totems that stand, each with its slot, the
+  spell that placed it, the seconds left and, once the server has shown the totem's object, where
+  it stands (x, y, z) — a totem destroyed or replaced leaves the list; `wb.group()` lists every other
   member of the party or raid and `wb.tell_party` reaches all of them; `wb.spell(id)` adds `dispel`
   (1 magic, 2 curse, 3 disease, 4 poison), `mechanic`, and the aura states a spell asks for
   (`caster_aura_state`, `target_aura_state`, and the `*Not` columns — states the spell forbids).
