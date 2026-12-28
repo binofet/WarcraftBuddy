@@ -198,4 +198,57 @@ camp.hand(me(1, 5))
 camp.consume(me(2, 5))
 expect(#calls == 0, "without the trade calls: nothing", #calls)
 
+-- Stock is counted once per look at the items, not once per question: water.stock
+-- is asked for every question of a tick (keep, asking, buy, ask), and what we hold
+-- does not change within one look. The count is kept for the same list of items and
+-- level, the way bag_room keeps bag room in world/errands.lua; a count made while an
+-- item's facts were still missing is not kept, for drink_level answers nil then ("ask
+-- again later") and the count could still grow once the server describes it.
+do
+  memory = {}
+  local walked, facts = 0, {}
+  -- A thing counts the one look a walk gives it: "worn" is read once per walk.
+  local function thing(entry, count)
+    return setmetatable({ entry = entry, count = count }, { __index = function(_, k)
+      if k == "worn" then walked = walked + 1 end
+    end })
+  end
+  wb = {
+    log = function() end,
+    item = function(e)
+      local f = facts[e]
+      if not f then return nil end                     -- the server has not described it yet
+      return { class = 0, use_spell = 900, required_level = f }
+    end,
+    spell = function(id) if id == 900 then return { auras = { 85, 0, 0 } } end return { auras = { 0, 0, 0 } } end,
+  }
+  local water = include("water")
+  local function look(tick, level, list)
+    return { tick = tick, level = level, items = list, presses = {} }
+  end
+  -- Asked twice with the same list: the items are walked through once, not twice.
+  facts[601], facts[602] = 45, 50
+  local o = look(1, 56, { thing(601, 20), thing(602, 10) })
+  walked = 0
+  local a, b = water.stock(o), water.stock(o)
+  expect(a == 30 and b == 30 and walked == 2, "the same list asked twice: 30 drunk, the items walked once", a .. "/" .. b .. ", walked " .. walked)
+  -- A new list is walked again.
+  facts[603] = 55
+  local before = walked
+  local c = water.stock(look(2, 56, { thing(603, 30) }))
+  expect(c == 30 and walked == before + 1, "a new list: walked again, 30 drunk", c .. ", walked " .. (walked - before))
+  -- A count made while a fact is missing is not remembered: the same list is walked again.
+  local o3 = look(3, 56, { thing(604, 40) })           -- 604 the server has not described
+  walked = 0
+  local d = water.stock(o3)
+  local mid = walked
+  local e = water.stock(o3)
+  expect(d == 0 and e == 0 and walked == mid + 1, "a fact missing: nothing counted, and not remembered", d .. "/" .. e .. ", walked " .. walked)
+  -- Once the server describes it, the count is made and kept.
+  facts[604] = 45
+  local f = water.stock(o3)
+  local g = water.stock(o3)
+  expect(f == 40 and g == 40 and walked == mid + 2, "described at last: 40 counted, and kept", f .. "/" .. g .. ", walked " .. walked)
+end
+
 if bad > 0 then error("failed: " .. bad) end
