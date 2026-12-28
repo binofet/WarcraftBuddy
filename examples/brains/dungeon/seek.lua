@@ -43,18 +43,26 @@ function M.who(obs, say, door)
   local now, s = obs.time, memory.sought
   if type(s) ~= "table" or type(s.name) ~= "string" or type(s.since) ~= "number" or now < s.since or s.map ~= obs.map then s = nil end
   local struck = type(memory.struck_far) == "table" and memory.struck_far or {}
+  if type(memory.seek_at) ~= "table" then memory.seek_at = {} end
+  local at = memory.seek_at   -- where each one's frame was at the last look
   local best, fights
   local to_door = type(door) == "table" and door.map == obs.map and type(door.x) == "number" and math.sqrt((door.x - obs.x) ^ 2 + (door.y - obs.y) ^ 2) or 0
   for _, m in ipairs(obs.party or {}) do
     local name = string.lower(m.name or "")
     local h = type(memory.heard) == "table" and memory.heard[name]
     local here = m.online and type(m.x) == "number" and type(m.distance) == "number" and recent(h, now) and h.map == obs.map
-    -- Its frame shows where it stands in the dungeon, its word of some seconds ago that it
-    -- was out here: gone in by the door since. Nobody walks 250 yards in those fifteen
-    -- seconds. (Guxdan's five, the Armory, 2026-12-27 17:04:05: "bexhil fights alone, 1375
-    -- yards off", two steps inside; the leader turned about at the portal, those inside
-    -- came out to it, and so on every ten seconds.)
-    if here and type(h.x) == "number" and type(h.y) == "number" and math.sqrt((m.x - h.x) ^ 2 + (m.y - h.y) ^ 2) > ROAD then here = false end
+    -- Its frame leapt farther than anybody walks in that time: gone through a door. Where it
+    -- is now only a word from after that says. (Guxdan's five, the Armory, 2026-12-27
+    -- 17:04:05: "bexhil fights alone, 1375 yards off", two steps inside, by its word from
+    -- outside; the leader turned about at the portal, those inside came out to it, and so on.)
+    if type(m.x) == "number" and type(m.y) == "number" then
+      local a = at[name]
+      if type(a) ~= "table" or type(a.x) ~= "number" or type(a.y) ~= "number" or type(a.time) ~= "number" or now < a.time then a = nil end
+      local leapt = a and type(a.leapt) == "number" and a.leapt or nil
+      if a and now - a.time < FRESH and math.sqrt((m.x - a.x) ^ 2 + (m.y - a.y) ^ 2) > ROAD then leapt = now end
+      at[name] = { x = m.x, y = m.y, time = now, leapt = leapt }
+      if leapt and here and h.time <= leapt then here = false end
+    end
     if s and s.name == name then
       if not here or m.distance <= WITH then
         say(obs, here and name .. " is with us again: on as before" or name .. " is off this land: not sought any more")
