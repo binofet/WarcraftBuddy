@@ -596,8 +596,16 @@ local function put_back(obs, id)
 end
 M.put_back = put_back      -- for quest_places.lua: nobody goes back for what it will not take
 
+-- All the work of these lies in the cave under Blackfathom's ruins, and the walking map has no way down there. By our own
+-- logs to 27 Dec, 20:40: 6563 taken 764 times and 1275 32 times, neither ever handed in; 88 of ours were told 631 times of
+-- 22 places there that no way leads to them, and ran to and fro on the roof from one to the next (47 bouts of turning about
+-- in the hour from 19:35, of 87). A quest leaves this list when a way is walked. What a dungeon five keeps is another matter.
+M.NO_WAY = { [6563] = true, [1275] = true }
+local function no_way(obs, id) return M.NO_WAY[id] == true and not include("company").keeps(obs, id) end
+
 local function acceptable(obs, id, level, cls, held)       -- held: all it asks for is in our bags
   local q = store()
+  if not held and no_way(obs, id) then return false end
   if cls then
     -- Whatever its level and wherever its work: what it teaches is ours.
     if in_log(obs, id) or #obs.quests >= LOG_FULL then return false end
@@ -620,6 +628,8 @@ local function acceptable(obs, id, level, cls, held)       -- held: all it asks 
   end
   return true
 end
+
+M.acceptable = acceptable    -- for dev/brain-checks/no_way_down.lua
 
 -- One quest giver, one step a tick: walk up, greet, do one thing, greet again.
 local function talk_to(obs, unit)
@@ -3236,6 +3246,11 @@ local function make_room(obs, q)
           wb.quest_drop(quest.id)
           return true
         end
+      elseif not quest.complete and no_way(obs, quest.id) then
+        q.failed_drop = obs.tick
+        wb.log("dropping quest " .. quest.id .. ": no way leads to its work")
+        wb.quest_drop(quest.id)
+        return true
       end
     end
   end
