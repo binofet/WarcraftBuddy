@@ -9634,6 +9634,11 @@ function decide(obs)
     memory.branch = "off what the fight planted"
     return
   end
+  if #foes == 0 and party and include("uncurse").step(obs, camp) then
+    memory.waited = obs.tick
+    memory.branch = "a curse to take off"
+    return
+  end
   -- A wound that only full health ends (class.lua, tend) comes before
   -- everything else once the fight is over: raising, loot, drink. (Rokmar, both
   -- fives, 2026-12-26 06:48: the tank dead of it 14 and 16 seconds after him.)

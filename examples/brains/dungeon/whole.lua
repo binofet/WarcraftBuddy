@@ -182,6 +182,14 @@ end
 local PERIODIC = 3        -- the aura that does damage by the tick
 local EATS = 0.08         -- of our health, still to come: worth the wait
 local POISON = 40         -- seconds
+-- How often it strikes while we would wait: what comes after the wait no waiting spares us. Three
+-- seconds between two where nobody tells it, as before. (Maldan, the Lower Spire, 28 Dec 2026,
+-- 01:57:11: Curse of the Firebrand, one strike a minute, "about 49022 damage still to come".)
+local function strikes(a, f, i)
+  local every = include("field").every(a.spell, f, i)
+  if not every then return a.remaining / 3 end
+  return math.floor(math.min(a.remaining, POISON) / every)
+end
 function M.poisoned(obs, say)
   if obs.in_combat or type(obs.guid) ~= "string" then memory.poison_wait = nil return nil end
   local due, name = 0, nil
@@ -190,7 +198,7 @@ function M.poisoned(obs, say)
       local f = wb.spell(a.spell)
       for i, kind in ipairs(type(f) == "table" and type(f.auras) == "table" and f.auras or {}) do
         local hit = kind == PERIODIC and type(f.points) == "table" and tonumber(f.points[i]) or 0
-        if hit > 0 then due, name = due + hit * math.max(1, a.stacks or 1) * a.remaining / 3, name or f.name end
+        if hit > 0 then due, name = due + hit * math.max(1, a.stacks or 1) * strikes(a, f, i), name or f.name end
       end
     end
   end
