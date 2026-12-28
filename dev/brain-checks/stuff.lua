@@ -75,13 +75,25 @@ expect(#told == 12 and kinds >= 3, "spread over several sellers", kinds)
 
 told, boards = {}, {}
 boards.sellers = { Gildan = { side = "alliance", at = 3000, goods = { { entry = HIGH, price = 200, stock = 40, lot = 1 }, { entry = LEAF, price = 25, stock = 30, lot = 3 } } } }
+ITEMS[2452] = { class = 7, subclass = 9, sell_price = 15, buy_price = 60, item_level = 15 }
+boards.sellers.Gildan.goods[3] = { entry = 2452, price = 10, stock = 30, lot = 1 }
 local scribe = character("Quill", { guid = "0c", skills = { { id = 773, value = 1, max = 75 } }, breaks = 51005,
   recipes = { { spell = 52738, name = "Ink", skill = 773, colour = "orange", makes = INK, reagents = { { item = PIGMENT, count = 1 } } } } })
 scribe.step(3010, { money = 420 })
-expect(told[1] and told[1].text == "supply:order 765 15 25 0c", "a scribe: the lowest plant, in fives", told[1] and told[1].text)
+expect(told[1] and told[1].text == "supply:order 765 15 25 0c", "a scribe: the plant it has the skill for, in fives", told[1] and told[1].text)
 told = {} scribe.memory = { supply = { orders = {}, jobs = {}, refused = { gildan765 = 9000 } } }
 scribe.step(3200, { money = 0 })
 expect(#told == 0, "no money: no order; an old store filled in", told[1] and told[1].text)
 scribe.step(3400, { money = 420 })
 expect(#told == 0, "one who said no is not asked again; the high plant is too dear", told[1] and told[1].text)
+-- What an alchemist keeps of a plant its recipes ask for: a stack of the brew; the rest is offered.
+local brewer = character("Gilfay", { guid = "0d", held = { item(LEAF, 20), item(LEAF, 15), item(LEAF, 16) },
+  recipes = { { spell = 1, name = "Brew", skill = 171, colour = "grey", reagents = { { item = LEAF, count = 2 } } } } })
+boards = {}
+brewer.run(function()
+  include("artisan_work").WANTED = {}
+  include("supply").shop({ time = 5000, race = 11, guid = "0d" }, { made = {}, grows = {} })
+end)
+local shop = boards.sellers and boards.sellers.Gilfay
+expect(shop and #shop.goods == 1 and shop.goods[1].stock == 11, "51 of a plant, 40 kept: eleven offered", shop and shop.goods[1] and shop.goods[1].stock)
 if bad > 0 then error("failed: " .. bad) end

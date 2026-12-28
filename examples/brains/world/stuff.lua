@@ -85,7 +85,7 @@ local function herb(obs, s)
   for _, one in ipairs(supply.sellers(obs)) do
     for _, g in ipairs(one.shop.goods or {}) do
       local f = wb.item(g.entry)
-      if f and f.class == 7 and f.subclass == HERB and g.stock >= STACK and not workshop.barred(obs, g.entry) and (not low or (f.item_level or f.level or 0) < low) then
+      if f and f.class == 7 and f.subclass == HERB and g.stock >= STACK and workshop.mills(g.entry) and not workshop.barred(obs, g.entry) and (not low or (f.item_level or f.level or 0) < low) then
         local o = offer(obs, s, g.entry, M.worth(g.entry))
         if o then best, low = o, f.item_level or f.level or 0 end
       end

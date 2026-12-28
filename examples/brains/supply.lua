@@ -47,6 +47,7 @@ local FEW = 5                       -- the least of a potion sold at once
 local BATCH, RIPE = 5, 900           -- orders, or seconds since the first of them, that are worth a ride to the post
 local LEAST = 100                   -- copper: a purse under this orders nothing
 local POSTAGE = 30                  -- copper the server takes for each thing sent
+local HERB, STACK = 9, 20           -- a trade good's subclass; potions in a stack
 local MAILBOX = 19                  -- a game object's type
 local BY_POST = { [0] = true, [1] = true, [530] = true }
 
@@ -726,12 +727,14 @@ function M.shop(obs, a)
       end
     end
   end
-  -- What it picked and no recipe asks for, for the scribes (stuff.lua): 13 of them held 3,158 herbs (26 Dec).
+  -- What it picked and no recipe asks for, for the scribes (stuff.lua); of plants its recipes do ask for, what is over a
+  -- stack of the brew: 13 of them held 1,240 Earthroot, the one plant a scribe can begin with, and offered none (27 Dec).
   local needs, spare = M.needs(), {}
   for _, i in ipairs(next(needs) and wb.split and holdings(obs) or {}) do
-    local f = not i.worn and not needs[i.entry] and not (a.made[i.entry] and a.made[i.entry] > 0) and not protect.keep(obs, i) and wb.item(i.entry)
-    if f and f.class == 7 then spare[i.entry] = (spare[i.entry] or 0) + (i.count or 1) end
+    local f = not i.worn and not (a.made[i.entry] and a.made[i.entry] > 0) and not protect.keep(obs, i) and wb.item(i.entry)
+    if f and f.class == 7 and (not needs[i.entry] or f.subclass == HERB) then spare[i.entry] = (spare[i.entry] or 0) + (i.count or 1) end
   end
+  for entry, n in pairs(needs) do if spare[entry] then spare[entry] = spare[entry] - n * STACK end end
   for entry, n in pairs(spare) do
     local price, lot = include("world/stuff").price(entry)
     local free = n - promised(s, entry)
@@ -743,14 +746,14 @@ function M.shop(obs, a)
   hang(s)
 end
 
--- What the recipes we have or are to learn go through.
+-- What the recipes we have or are to learn go through: { [item] = the most that one piece takes }.
 function M.needs()
   local uses = {}
   for _, w in ipairs(include("artisan_work").WANTED or {}) do
     local r = wb.recipe and wb.recipe(w.spell)
-    for _, g in ipairs(type(r) == "table" and r.reagents or {}) do uses[g.item] = true end
+    for _, g in ipairs(type(r) == "table" and r.reagents or {}) do uses[g.item] = math.max(uses[g.item] or 0, g.count or 1) end
   end
-  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do for _, g in ipairs(r.reagents or {}) do uses[g.item] = true end end
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do for _, g in ipairs(r.reagents or {}) do uses[g.item] = math.max(uses[g.item] or 0, g.count or 1) end end
   return uses
 end
 function M.sellers(obs) return look_round(obs, store()) end
