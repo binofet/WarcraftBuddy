@@ -60,7 +60,7 @@ def takes(quest, level, side):
         (not q['races'] or q['races'] & RACES[side] != 0) and q['info'] == 0 and q['sort'] > 0 and \
         not (a.get('cls') or a.get('skill') or a.get('rep') or a.get('special', 0) & 1)
 print("-- Written by tools/town_quests.py: do not edit. Quests that start within 300 yd of an inn, by our level (first number:")
-print("-- the level the list begins at), one table a side; what is not listed is none.")
+print("-- the level the list begins at), then the inn's map and its y; one table a side; what is not listed is none.")
 print("return {")
 for side, name in ((0, 'alliance'), (1, 'horde')):
     print("  %s = {" % name)
@@ -70,6 +70,6 @@ for side, name in ((0, 'alliance'), (1, 'horde')):
         counts = [sum(takes(q, level, side) for q in near) for level in range(1, TOP + 1)]
         if not any(counts): continue
         first, last = next(i for i, c in enumerate(counts) if c), max(i for i, c in enumerate(counts) if c)
-        print("    [%d] = { %d, { %s } }," % (entry, first + 1, ', '.join(map(str, counts[first:last + 1]))))
+        print("    [%d] = { %d, { %s }, %d, %.0f }," % (entry, first + 1, ', '.join(map(str, counts[first:last + 1])), m, y))
     print("  },")
 print("}")

@@ -259,6 +259,18 @@ local function came_later()
   return type(k.resident) == "table" and k.resident.converted ~= nil
 end
 
+-- The most quests for our level at one town of a land, by the same table: here and over the sea counted alike.
+local function most_in(obs, map, y)
+  local most, unreached = 0, store().unreached or {}
+  for entry, row in pairs(town_quests[ALLIANCE_RACE[obs.race] and "alliance" or "horde"] or {}) do
+    if row[3] == map and land(map, row[4]) == land(map, y) and entry ~= TRAP and not unreached[entry] then most = math.max(most, quests_at(obs, entry)) end
+  end
+  return most
+end
+
+-- Over the sea only to more quests than the best town here has, so nobody comes back for the same reason: from 18:50 on 27 Dec
+-- Valmir (54) sailed between Theramore and Menethil some 200 times, and Kerzin (60) flew between Orgrimmar and the Undercity, both
+-- sides "no ground" by the inns of their own side, with fourteen quests at Gadgetzan and sixteen at Light's Hope.
 -- Nothing here for our level, and a proven boat or zeppelin leaves for another map: no town is taken on this one, the
 -- ride is, and the town is chosen where it lands. Valgor (49) and Kelgor (58) have their stone in the Exodar, and the
 -- isles end at 20 (26 Dec). True while it uses the tick. A fight or a death on the way is life.lua's.
@@ -266,11 +278,12 @@ local function way_off(obs)
   ride.side = ALLIANCE_RACE[obs.race] and "alliance" or "horde"
   if ride.resting(obs) then return nil end
   local best
+  local here = most_in(obs, obs.map, obs.y)
   for _, r in ipairs(ride.ROUTES) do
     for _, far in ipairs({ r.a, r.b }) do
       if far.map ~= obs.map then
         local w = ride.route(obs, far.map)
-        if w and (not best or apart(obs, w.from) < apart(obs, best.from)) then best = w end
+        if w and most_in(obs, far.map, w.to.y) > here and (not best or apart(obs, w.from) < apart(obs, best.from)) then best = w end
       end
     end
   end
