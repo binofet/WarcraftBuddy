@@ -793,6 +793,8 @@ local function ammo_kind(obs)
   end
 end
 
+M.ammo_kind = ammo_kind   -- ammo_home.lua
+
 local function ammo_left(obs, sub)
   local n = 0
   for _, item in ipairs(holdings(obs)) do
@@ -975,8 +977,10 @@ function M.short(obs, any_purse)
   if obs.class == 3 then sub, kinds = ammo_kind(obs) end
   -- A run takes about 1700 (dgh Gnomeregan 2026-12-24: Ragsyn's 1615 gone
   -- in 105 minutes, before the last boss; Thrall: 3000). Asked below 2000.
+  -- Two whole runs of it since 2026-12-28, not in the raid's fives: 3,011 bought
+  -- on 2026-12-27 19:00 were gone at 23:59, in the second Kraul run after an Armory run.
   if sub and money > 300 and ammo_left(obs, sub) < 2000 then
-    list[#list + 1] = { kind = "a", list = kinds, have = function(o) return ammo_left(o, sub) end, want = 3000 }
+    list[#list + 1] = { kind = "a", list = kinds, have = function(o) return ammo_left(o, sub) end, want = M.keep_all and 3000 or 2 * 1700 }
   end
   -- A warrior with nothing to throw or shoot: a throwing weapon, to pull with
   -- (throw.lua): never used up, one is enough. Only where one is sold in the
