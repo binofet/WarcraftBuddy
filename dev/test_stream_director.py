@@ -233,6 +233,7 @@ with tempfile.TemporaryDirectory() as t:
     serve(t + "/line", "line", switch); serve(t + "/page", "page", lambda w: {})
     sw = sd.Switcher(t + "/line"); stage = sd.Stage(sw, t + "/page")
     assert not sw.held()                                        # automatic is on: the picture is ours, whoever had it last
+    sd.SETTINGS["stage"]["frames"] = True
     orc, man = one("Orc", 90, race="Orc", target=91), one("Man", 91, race="Human", target=90, x=9)
     d, cuts = run([man, orc])
     v = next(v for v in [d.on, *d.views()] if v.kind == "sides")
@@ -276,3 +277,61 @@ four[1].update(dead="yes")
 d.learn(four, 524)
 assert "has fallen" in d.spoiled()
 print("falls pass")
+
+# The backup's seat: hands off while the other one gives orders, its turn after the silence, an empty picture filled at once,
+# a click is respected, and what is put back after a restart is no order.
+class Air:                                                      # a switcher made up of its status
+    def __init__(self):
+        self.state, self.lines = dict(layout="one", places=[{"name": "Ann"}], by="agent", auto=False), []
+    def status(self):
+        return self.state
+    held = sd.Switcher.held
+    names = sd.Switcher.names
+    def say(self, line):
+        self.lines.append(line)
+        if line == "auto on":
+            self.state["auto"] = True
+        return self.state
+with tempfile.TemporaryDirectory() as t:
+    pause, a = t + "/pause", Air()
+    ago = lambda s: (open(pause, "a").close(), os.utime(pause, (sd.time.time() - s,) * 2))
+    seat = sd.Seat(a, pause)
+    ago(5)
+    assert seat.look() == "taken" and not a.lines
+    ago(599)
+    assert seat.look() == "taken" and not a.lines
+    ago(601)
+    assert seat.look() == "mine" and a.lines == ["auto on"] and seat.mine
+    ago(1)                                                      # it is back
+    a.state.update(auto=False)
+    assert seat.look() == "taken"
+    stage = sd.Stage(a, "", seat)
+    before = list(a.lines)
+    assert stage.show(None, None, False) is False and a.lines == before    # back between our look and our order: not a word
+    a.state.update(places=[{"name": None}])
+    assert seat.look() == "taken" and seat.look() == "empty"    # after a restart nobody is in the picture
+    a.state.update(places=[{"name": "Ann"}], auto=False)        # put back
+    assert seat.look() == "taken"
+    ago(700)
+    assert seat.look() == "mine"
+    a.state.update(places=[{"name": "Bob"}], by="click", auto=False)
+    assert seat.look() == "taken" and seat.look() == "taken"    # a click on the page while nobody else directs
+    seat.since -= 700
+    assert seat.look() == "mine"
+    os.unlink(pause)
+    a.state.update(auto=False)
+    assert sd.Seat(a, pause).look() == "mine"                   # started anew while a picture stands and nobody has given an order for long
+    a.state.update(auto=False)
+    assert sd.Seat(a).look() == "taken"                         # without a file: as before, until "auto on"
+# Meanwhile it counts what the other one shows, and says what it would do.
+people = [one("R%d" % i, 400 + i, x=9000 * i, target=MOB(3, i)) for i in range(8)]
+d = sd.Director(sd.Places("/nowhere"))
+for i in range(6):
+    d.learn(people, 700 + 4 * i)
+    d.look_on(["R3"])
+h = json.loads(json.dumps(d.hints()))
+assert h["on"] == ["R3"] and h["over"] == "" and h["next"] and all("R3" not in x["names"] or len(x["names"]) > 1 for x in h["next"]) and h["next"][0]["header"], h
+people[3].update(dead="yes")
+d.learn(people, 724)
+assert d.hints()["over"] == "R3 has fallen"
+print("seat passes")

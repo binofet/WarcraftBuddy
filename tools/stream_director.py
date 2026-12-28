@@ -12,6 +12,9 @@ Every so often comes a segment: one subject under its title, several at it toget
 are data in the settings.
 
 A click or an agent's order goes first: while one holds the picture, this only looks on.
+With --pause <file> it is the backup of somebody else who directs: that one touches the file with every order, and has
+the seat until it has been silent for `seat.silence` seconds. Meanwhile this keeps only the page over the picture in
+its place, fills a picture that has nobody in it, and writes down for the other what it would do (--hints).
 """
 import argparse, collections, gzip, json, math, os, re, socket, struct, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -262,7 +265,7 @@ class Focus:
 
     def over(self, now):
         ran, (least, most) = now - self.began, self.set("for")
-        return not self.members or not self.finale(now) and (ran >= most or ran >= least and not self.boss and self.hot <= now)
+        return not self.members or not self.finale(now) and (not self.boss and ran >= most or ran >= least and not self.boss and self.hot <= now)
 
 
 # ---- the choice --------------------------------------------------------------------------------------------------
@@ -419,7 +422,7 @@ class Director:
         elif v.kind == "sides":
             text = ("Horde against Alliance: " if self.against(v) else "One against the other: ") + where
         elif v.kind == "around":
-            text = "All at once"
+            text = "Round-up: %s different places" % {4: "four", 5: "five"}.get(len(v.names), "several")
         elif v.kind in ("aside", "swap"):
             text = where + ", and meanwhile " + re.sub("(?<=[a-z])(?=[A-Z])", " ", self.places.name(self.rows[v.names[1]]))
         elif v.kind == "team":
@@ -596,6 +599,9 @@ class Director:
         if self.on and self.on.layout == "pip" and self.on.kind != "swap" and all(map(self.alive, self.on.names)) and self.worth(self.on.names[1]) > self.worth(self.on.names[0]):
             out.append(self.view("pip", self.on.names[::-1], "swap", "the small one has become the better one", bonus=w["aside"] + w["into"]))
         free = SETTINGS["clients"] - len(now)              # who is not loaded can only come on a client that is not on air
+        f = self.on and self.fights.get(self.on.names[0])
+        if f and f.boss and not self.spoiled() and self.by.get(self.on.names[0], ("", 0, ""))[2] in SETTINGS.get("stay_with_boss", ()):    # to the end of him: others of the same fight, nobody else
+            out = [v for v in out if set(v.names) <= set(f.rows)]
         def again(v):                                      # the same people, or others of the same fight in the same layout: no cut worth making
             on = self.on
             return on and v.layout == on.layout and v.kind != "swap" and (set(v.names) & now if len(v.names) > 1 else v.names == on.names)
@@ -769,6 +775,27 @@ class Director:
                 return
             self.visit, f.began = None, None               # nothing to see there now: the world goes on
 
+    # while somebody else directs
+    def look_on(self, names):
+        """What is on air by another's choice: this counts it as shown and goes on from it when the seat is free."""
+        names = tuple(n for n in dict.fromkeys(names) if n in self.by)
+        if self.visit:
+            self.leave()
+        self.segment, self.next = None, None
+        if not names:
+            self.on = None
+        elif not self.on or self.on.names != names:
+            layout = next((l for l in ("one", "split", "four", "five") if SETTINGS["places"].get(l) == len(names)), "one")
+            self.cut(self.view(layout, names, "other", "the other one's choice"))
+
+    def hints(self):
+        """For the one who directs: who on air is over, and what this would show next, the best first."""
+        v = self.views()[:SETTINGS.get("seat", {}).get("hints", 3)]
+        return dict(at=round(self.now, 1), on=list(self.on.names) if self.on else [], over=self.spoiled() if self.on else "nobody is in the picture",
+                    next=[dict(layout=SETTINGS.get("stage", {}).get("layouts", {}).get(x.kind + " " + x.layout) or SETTINGS.get("stage", {}).get("layouts", {}).get(x.layout, x.layout),
+                               names=x.names, header=self.title(x), why=self.sentence(x)) for x in v],
+                    focus=[dict(title=f.title, why=f.why, seconds=round(f.hot - self.now)) for f in self.focuses.values() if f.members and f.hot > self.now])
+
     # when
     def spoiled(self):
         """Somebody on air has fallen, gone or stopped: the reason, or nothing."""
@@ -883,24 +910,103 @@ class Switcher:
         print(time.strftime("%H:%M:%S"), line, "->", self.state["error"], flush=True)
         return self.state
 
-    def held(self):
-        """Somebody's click or order has the picture. The layouts there are, and how many places each has, are its word."""
+    def status(self):
+        """How it stands. The layouts there are, and how many places each has, are the switcher's word."""
         s = self.say("status")
         if isinstance(s.get("layouts"), dict):
             SETTINGS["places"].update({k: len(v) for k, v in s["layouts"].items() if isinstance(v, list)})
+        return s
+
+    def names(self):
+        return [p["name"] for p in self.state.get("places") or () if p.get("name")]
+
+    def held(self):
+        """Somebody's click or order has the picture."""
+        s = self.status()
         return not s["auto"] if isinstance(s.get("auto"), bool) else s.get("by") not in (None, "", "director")
+
+
+class Seat:
+    """Who directs. Without a pause file: this program, unless a click or an order has the picture. With one: whoever
+    touches it, until so many seconds after the last time; a click on the page holds as long."""
+    def __init__(self, switcher, pause=""):
+        self.switcher, self.pause, self.mine, self.last, self.since, self.empty = switcher, pause, False, None, 0.0, 0
+
+    def silent(self):
+        """Seconds since the other one's last order."""
+        try:
+            return time.time() - os.stat(self.pause).st_mtime
+        except OSError:
+            return float("inf")
+
+    def taken(self):
+        return bool(self.pause) and self.silent() < SETTINGS.get("seat", {}).get("silence", 600)
+
+    def look(self):
+        """"mine", "taken", or "empty": taken, but nobody is in the picture at two looks in a row (after a restart)."""
+        held, sw = self.switcher.held(), self.switcher
+        if not self.pause:
+            self.mine = not held
+            return "mine" if self.mine else "taken"
+        if sw.state.get("error") and "places" not in sw.state:    # no switcher there: nobody has a picture to give
+            self.mine = False
+            return "taken"
+        self.empty = 0 if sw.names() or any(p.get("next") for p in sw.state.get("places") or ()) or sw.state.get("scene") else self.empty + 1
+        what = sw.names() and (sw.state.get("layout"), sw.names())
+        if what and what != self.last:                     # an order that touched no file, a click on the page: it holds as long. What stood there when we came, or is put back after a restart, is none
+            self.since, self.last = time.time() if held and self.last else self.since, what
+        if self.taken() or held and time.time() - self.since < SETTINGS.get("seat", {}).get("silence", 600):
+            self.mine = False
+            if self.empty > 1:
+                sw.say("auto on")
+                return "empty"
+            return "taken"
+        if held:
+            sw.say("auto on")                              # its orders have ended: from here on the director's count again
+        if not self.mine:
+            print(time.strftime("%H:%M:%S"), "the seat is ours", flush=True)
+        self.mine = True
+        return "mine"
 
 
 class Stage:
     """How a choice looks on air: which of the switcher's layouts it takes, the cut, and the words and frames of the
     page that lies over the picture. All by the settings (stage); without a page only layout and names are said."""
-    def __init__(self, switcher, pages):
-        self.switcher, self.pages, self.at, self.cut_now = switcher, pages, None, None
+    def __init__(self, switcher, pages, seat=None):
+        self.switcher, self.pages, self.at, self.cut_now, self.seat = switcher, pages, None, None, seat
+        self.kept = self.asked = 0.0
+        self.line = self.said = None                       # the running line, and the one the page has
+
+    def keep(self):
+        """The page lies over the picture whoever directs: laid again when it is gone after a restart, and its running line kept fresh."""
+        g, now = SETTINGS.get("stage", {}), time.time()
+        if not self.pages or not g.get("page") or now - self.kept < g.get("keep", 5):
+            return
+        self.kept = now
+        if g.get("text_command") and now - self.asked >= g.get("text_every", 60):
+            self.asked = now
+            try:                                           # read when it is done, so that no look waits for it
+                self.asking = subprocess.Popen(g["text_command"], shell=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            except OSError as e:
+                print(time.strftime("%H:%M:%S"), "the running line:", e, flush=True)
+        if getattr(self, "asking", None) and self.asking.poll() is not None:
+            self.line = "|".join(l.strip() for l in self.asking.stdout.read().splitlines() if l.strip()) or self.line
+            self.asking = None
+        text = self.line or g.get("text") or ""
+        there = self.data(**({"text": text} if text and text != self.said else {}))
+        if there is not None and g["page"] not in there.get("overlays", {g["page"]: 1}) or there and there.get("error"):
+            if g.get("page_file"):
+                by = g.get("by_other", "") if self.seat and not self.seat.mine else g.get("by", "")
+                print(time.strftime("%H:%M:%S"), "the page is gone: laid again", flush=True)
+                self.tell(do="overlay", name=g["page"], file=os.path.expanduser(g["page_file"]), place=[0, 0, 1, 1], json=dict(header=True, by=by, text=text))
+        self.said = text
 
     def data(self, **what):
         name = SETTINGS.get("stage", {}).get("page")
-        if not self.pages or not name:
-            return
+        if self.pages and name:
+            return self.tell(do="data", name=name, json=what)
+
+    def tell(self, **order):
         for _ in range(2):
             try:
                 if not self.at:
@@ -908,12 +1014,12 @@ class Stage:
                     c.settimeout(2)
                     c.connect(self.pages)
                     self.at = c.makefile("rw", encoding="utf8")
-                self.at.write(json.dumps(dict(do="data", name=name, json=what)) + "\n")
+                self.at.write(json.dumps(order) + "\n")
                 self.at.flush()
                 got = json.loads(self.at.readline())
                 if got.get("error"):
                     print(time.strftime("%H:%M:%S"), "the page:", got["error"], flush=True)
-                return
+                return got
             except (OSError, ValueError, AttributeError) as e:
                 self.at, why = None, e
         print(time.strftime("%H:%M:%S"), "the page:", why, flush=True)
@@ -924,11 +1030,15 @@ class Stage:
 
     def show(self, v, d, big):
         g, sw = SETTINGS.get("stage", {}), self.switcher
+        if self.seat and self.seat.pause and self.seat.taken() and not self.seat.empty > 1:    # the other one is back since the look: not a word more
+            return False
         cut = g.get("great_cut") if big and g.get("great_cut") else "cut 0"
         if cut != self.cut_now:
             sw.say("transition " + cut)
             self.cut_now = cut
         if v.kind == "roll":
+            if sw.state.get("layout") != "one":            # in a split each half would show the same one
+                sw.say("layout one " + d.segment["roll"][0])
             sw.say("roll %g %s" % (d.segment["subject"]["roll"], " ".join(d.segment["roll"])))
             names = None
         else:
@@ -942,8 +1052,9 @@ class Stage:
                 break
             time.sleep(0.05)
         boxes = (sw.state.get("layouts") or {}).get(layout, []) if names else []
-        self.data(mode=d.title(v), vs=d.against(v) and len(v.names) == 2, frames=[b for b in boxes if b[2] < 1 and b[3] < 1], big="", header=True,
-                  **({"text": g["text"]} if g.get("text") else {}))
+        self.data(mode=d.title(v), vs=d.against(v) and len(v.names) == 2, frames=[b for b in boxes if b[2] < 1 and b[3] < 1] if g.get("frames") else [], big="", header=True,
+                  **({"by": g["by"]} if g.get("by") else {}))
+        return True
 
 
 def looks_of(path):
@@ -992,6 +1103,8 @@ def main():
     a.add_argument("--log", required=True); a.add_argument("--settings", default=os.path.join(HERE, "stream-director.json"))
     a.add_argument("--socket", default=""); a.add_argument("--minutes", type=float, default=0, help="0: until it is stopped")
     a.add_argument("--pages", default="", help="the socket of the pages over the picture (overlays.py)")
+    a.add_argument("--pause", default="", help="the file that whoever else directs touches with every order")
+    a.add_argument("--hints", default="", help="while somebody else directs, write here what this would do (JSON, replaced whole)")
     a.add_argument("--wb", default="build/wb"); a.add_argument("--maps", default=""); a.add_argument("--tuning", default="")
     a.add_argument("--events", default=""); a.add_argument("--viewers", default="", help="a file whose last word is the number of viewers")
     a.add_argument("--keep", default="", help="keep every look at the world in this .gz file"); a.add_argument("--replay", default="", help="go through such a file instead, at once")
@@ -999,7 +1112,8 @@ def main():
     cr.MAPS.update(cr.read_maps(a.maps))
     read, tuned = read_settings(a.settings), cr.tune(a.tuning, None)
     d, switcher = Director(Places(os.path.dirname(a.maps))), Switcher(a.socket) if a.socket else None
-    stage = Stage(switcher, a.pages) if switcher else None
+    seat = Seat(switcher, a.pause) if switcher else None
+    stage = Stage(switcher, a.pages, seat) if switcher else None
     start, looks = time.time(), 0
     kept = gzip.open(a.keep, "at", 4) if a.keep else None
     past = looks_of(a.replay) if a.replay else None
@@ -1044,24 +1158,37 @@ def main():
                     kept.write(json.dumps(dict(at=began, rows=[{k: v for k, v in r.items() if k not in DULL} for r in rows])) + "\n")
                 try:
                     d.learn(rows, began)
-                    held = switcher and switcher.held()
+                    has = seat.look() if seat else "mine"
                     d.lost = set((switcher.state.get("lost") or {}) if switcher else ())
-                    if looks > 4 and not held:    # four looks: before that nobody has a past
+                    if seat and seat.empty > 1:
+                        d.on = None
+                    if stage:
+                        stage.keep()
+                    if has == "taken":
+                        d.look_on(switcher.names())
+                        if a.hints and looks > 4:
+                            with open(a.hints + ".new", "w") as f:
+                                json.dump(d.hints(), f)
+                            os.replace(a.hints + ".new", a.hints)
+                    elif seat and not d.on and switcher.names():    # just sat down: what stands there stands until something better is loaded
+                        d.look_on(switcher.names())
+                    if has != "taken" and (looks > 4 or seat and not switcher.names()):    # an empty picture does not wait for that    # four looks: before that nobody has a past
                         does = d.step()
                         if does and does[0] == "prepare":
-                            say("prepare " + " ".join(does[1].names))
+                            if not seat or not seat.pause or not seat.taken():
+                                say("prepare " + " ".join(does[1].names))
                         elif does:
                             old, v = d.on, does[1]
                             others = [dict(layout=o.layout, names=o.names, value=o.value, kind=o.kind) for o in d.views()[:4] if o.names != v.names]
-                            log.write(json.dumps(dict(
+                            line = json.dumps(dict(
                                 at=round(began, 1), clock=time.strftime("%H:%M:%S", time.localtime(began)), layout=v.layout, names=v.names, kind=v.kind, why=v.why, sentence=d.sentence(v), title=d.title(v), focus=d.visit.title if there(v) else None, value=v.value,
                                 loaded=bool(d.next and set(v.names) <= set(d.next.names) | set(old.names if old else ())),
                                 share=v.share, before=does[2], lasted=round(began - d.since, 1) if old else None, viewers=viewers(a.viewers),
                                 where=[d.places.name(d.rows[n]) for n in v.names], says=[d.says(n) for n in v.names], roles=v.roles,
-                                worth=[round(d.worth(n)) for n in v.names], others=others)) + "\n")
-                            d.cut(v)
-                            if stage:
-                                stage.show(v, d, does[2] == d.back and there(v))
+                                worth=[round(d.worth(n)) for n in v.names], others=others))
+                            if not stage or stage.show(v, d, does[2] == d.back and there(v)):
+                                log.write(line + "\n")
+                                d.cut(v)
                 except Exception as e:
                     print(time.strftime("%H:%M:%S"), "a look went wrong:", type(e).__name__, e, "line", e.__traceback__.tb_next and e.__traceback__.tb_next.tb_lineno, flush=True)
             if not past:

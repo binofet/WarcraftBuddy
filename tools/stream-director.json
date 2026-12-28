@@ -55,10 +55,17 @@
 
  "words": {"mining": "mining", "herbs": "picking herbs", "skinning": "skinning", "crafting": "at the workbench", "fishing": "fishing", "tavern": "in the tavern", "birth": "new in the world", "journey": "on a long road"},
  "stage": {
-  "page": "fx", "great_cut": "", "text": "",
+  "page": "fx", "page_file": "", "keep": 5, "great_cut": "", "text": "", "text_command": "", "text_every": 60, "frames": false,
+  "by": "DIRECTED LIVE BY AI", "by_other": "",
   "layouts": {"sides split": "duel", "team split": "mypip", "split": "duel", "four": "quad", "five": "wall5", "pip": "mypip"},
-  "_": "How it looks on air. layouts: which of the switcher's layouts a choice takes, by its kind and layout or by its layout alone; one the switcher does not have is not used. page: the page over the picture that gets mode, vs, frames and text (--pages). great_cut: 'NAME-OR-FILE MS', the cut to a focus; empty: a plain one. text: the running line, parts between |."
+  "_": "How it looks on air. layouts: which of the switcher's layouts a choice takes, by its kind and layout or by its layout alone; one the switcher does not have is not used. page: the page over the picture that gets mode, vs, frames and text (--pages). great_cut: 'NAME-OR-FILE MS', the cut to a focus; empty: a plain one. text: the running line, parts between |; text_command: a command that prints it, a part a line, asked every text_every seconds. page_file: the page itself, laid again when it is gone after a restart (looked at every keep seconds). by, by_other: who directs, in the head. frames: the page draws them round the smaller pictures; the owner wants none."
  },
+ "seat": {
+  "silence": 600, "hints": 3,
+  "_": "With --pause: the other one's seat is free so many seconds after its last order (the rule of the live set; an agent's longest pause between two orders was 176 s, 99 of 100 under 100 s: 137 orders, 27 December 18:52 to 19:27, bridge.log). hints: how many next pictures are written down for it."
+ },
+ "stay_with_boss": ["Dungeons", "Raids"],
+ "_stay_with_boss": "Shares of the ranking in which a boss fight on air is shown until it is decided. Not battlegrounds: a general there is a boss too.",
  "focus": {
   "every": 480, "soon": 45, "rest": 1.0, "for": [90, 300], "again": 2,
   "layouts": ["three", "five", "four", "split"], "cast": ["holds", "mends", "strikes", "hurt", "strikes"],
