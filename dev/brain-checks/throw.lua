@@ -63,11 +63,33 @@ expect(not at(obs(100, both())), "nothing to throw: walked up to as before")
 -- A bow or a crossbow: shot, not thrown (Maldan, Stratholme, 2026-12-27 04:49:15).
 for _, kind in ipairs({ 15, 26 }) do
   start() items[1].inventory_type = kind
+  local set = {}
+  items[2] = { guid = "a", entry = 18042, count = 999, worn = false, slot = 19, bag = 0 }
+  items[3] = { guid = "b", entry = 2512, count = 100, worn = false, slot = 20, bag = 0 }
+  items[4] = { guid = "c", entry = 2519, count = 100, worn = false, slot = 21, bag = 0 }
+  wb.item = function(e) return ({ [18042] = { class = 6, subclass = 2, dps = 5.8, required_level = 30 }, [2512] = { class = 6, subclass = 2, dps = 1 },
+                                  [2519] = { class = 6, subclass = 3, dps = 9 } })[e] or { class = 2, subclass = 18 } end
+  wb.set_ammo = function(e) set[#set + 1] = e end
   expect(at(obs(100, both(), { moving = true })) and stopped == 1 and #cast == 0, "a bow (" .. kind .. "): stops first", #cast)
-  expect(at(obs(101, both())) and cast[1] == "3018@" .. CHAP and said[1]:find("pulled with a shot", 1, true), "and shoots", table.concat(cast, " "))
+  expect(at(obs(100, both())) and #cast == 0 and set[1] == 18042, "sets the hardest arrows that fit", table.concat(set, " ") .. "/" .. #cast)
+  expect(at(obs(101, both())) and #set == 1 and cast[1] == "3018@" .. CHAP and said[1]:find("pulled with a shot", 1, true), "and shoots", table.concat(cast, " "))
   expect(at(obs(103, both(), { casting_spell = 3018 })) and #cast == 1, "stands while the shot is under way", #cast)
   expect(not at(obs(112, both(), { presses = { { id = 1, spell = 3018, stage = "failed", reason = 1, age = 1 } } })), "refused (no arrows): walked up to as before")
 end
+start() items[1].inventory_type = 26
+wb.set_ammo = none
+wb.item = function() return { class = 2, subclass = 18 } end
+expect(not at(obs(100, both())) and #cast == 0, "nothing in the bags that fits it: walked up to, nothing pressed", #cast)
+start()
+at(obs(100, both()))
+expect(at(obs(102, both(), { presses = { { id = 1, spell = 2764, stage = "failed", reason = 67, age = 0.25 } } })), "refused, not ready: stands")
+expect(at(obs(108, both())) and #cast == 2, "and throws again", #cast)
+expect(not at(obs(116, both(), { presses = { { id = 2, spell = 2764, stage = "failed", reason = 67, age = 1 } } })), "not ready for longer than its cooldown: walked up to")
+start()
+local turned
+wb.face = function(a) turned = a end
+expect(at(obs(100, both(), { facing = math.pi })) and #cast == 0 and turned and (turned < 0.01 or turned > 6.27), "back to it: turned first", tostring(turned) .. "/" .. #cast)
+expect(at(obs(101, both(), { facing = 0 })) and #cast == 1, "then thrown", #cast)
 start() items[1].inventory_type = 28
 expect(not at(obs(100, both())), "an idol or a libram: walked up to as before")
 start() memory.thrown = "x"
