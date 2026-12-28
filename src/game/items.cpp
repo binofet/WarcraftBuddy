@@ -80,14 +80,16 @@ uint32_t Banked::count_of(uint32_t entry) const {
 }
 
 Banked banked(const World& world, uint64_t self) {
-  constexpr uint8_t kFirst = 39, kFirstBag = 67, kEnd = 74;   // AzerothCore, Player.h: BANK_SLOT_ITEM_START, BANK_SLOT_BAG_START and _END.
+  constexpr uint8_t kFirst = 39, kFirstBag = kBankBagStart, kEnd = kBankBagStart + kBankBagPlaces;   // 39: BANK_SLOT_ITEM_START.
   Banked out;
   const Entity* me = world.find(self);
   if (!me) return out;
+  out.bag_places = (me->u32(field::PLAYER_BYTES_2) >> 16) & 0xff;
   for (uint8_t slot = kFirst; slot < kEnd; ++slot) {
     uint64_t guid = me->u64(static_cast<uint16_t>(field::PLAYER_INV_SLOTS + 2 * slot));
     if (!guid) {
       out.free_slots += slot < kFirstBag;
+      if (slot >= kFirstBag && !out.next_bag_slot) out.next_bag_slot = slot;
       continue;
     }
     const Entity* e = world.find(guid);

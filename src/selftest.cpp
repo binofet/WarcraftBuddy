@@ -2457,38 +2457,104 @@ static void test_bank() {
   errands.deposit(gem, 700);
   CHECK(errands.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, no_room, 710) && last().stage == Stage::failed && last().code == 51);
 
+  // Places for a bag. One is bought and has a bag; the banker is asked for the second, and his answer counts.
+  const uint64_t sack = 0x4000000000000b07ull, pouch = 0x4000000000000b08ull;
+  auto bought = [&](uint32_t n) { return change_object(world, me, {{field::PLAYER_BYTES_2, 0x02000005u | n << 16}}); };
+  auto answer = [&](uint32_t result, uint64_t at) {
+    Writer w(4);
+    w.u32(result);
+    return errands.handle(op::SMSG_BUY_BANK_SLOT_RESULT, w, at);
+  };
+  CHECK(banked(world, me).bag_places == 0 && bought(1) && banked(world, me).bag_places == 1 && banked(world, me).next_bag_slot == 68);
+  errands.buy_bank_slot(720);
+  CHECK(sent.back().opcode == op::CMSG_BUY_BANK_SLOT && sent.back().body == Bytes(guid.data().begin(), guid.data().end()) &&
+        last().pending() && last().arg == 2);
+  CHECK(answer(1, 721) && last().stage == Stage::failed && last().code == 1 && last().note == "not enough money");
+  errands.buy_bank_slot(722);
+  CHECK(answer(0, 723) && last().stage == Stage::failed && last().code == 0);
+
+  // A bag of six from the backpack goes to the exact place. Not bought: the server refuses it, naming the bag.
+  CHECK(put_object(world, sack, 2, {{3, 4496}, {field::CONTAINER_NUM_SLOTS, 6}}) && change_object(world, me, place({}, slot(30), sack)));
+  uint32_t room_before = banked(world, me).free_slots;
+  errands.bank_bag(sack, -1, 730);
+  CHECK(sent.back().opcode == op::CMSG_SWAP_ITEM && sent.back().body == Bytes({255, 68, 255, 30}) && last().pending() && last().count == 68);
+  Writer unbought;
+  unbought.u8(34).u64(sack).u64(0).u8(0);
+  CHECK(errands.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, unbought, 731) && last().stage == Stage::failed && last().code == 34);
+  errands.buy_bank_slot(732);
+  CHECK(answer(3, 733) && last().stage == Stage::done && last().code == 0 && bought(2) && banked(world, me).bag_places == 2);
+  CHECK(banked(world, me).free_slots == room_before);   // A bought place alone holds nothing.
+  errands.bank_bag(sack, -1, 740);
+  errands.poll(741);
+  CHECK(last().pending());
+  CHECK(change_object(world, me, place(place({}, slot(30), 0), slot(68), sack)));
+  errands.poll(742);
+  CHECK(last().stage == Stage::done && banked(world, me).free_slots == room_before + 6 && !holdings(world, me).find(sack) &&
+        banked(world, me).next_bag_slot == 69);
+
+  // What lies in the new bag is found, and its place is no longer free.
+  CHECK(change_object(world, sack, place({}, inside(5), gem)) && change_object(world, me, place({}, slot(23), 0)));
+  const Banked fuller = banked(world, me);
+  const HeldItem* moved = fuller.find(gem);
+  CHECK(moved && moved->bag == 68 && moved->slot == 5 && fuller.free_slots == room_before + 5);
+  CHECK(change_object(world, sack, place({}, inside(5), 0)) && change_object(world, me, place({}, slot(23), gem)));
+
+  // A bag lying among the bank's goods can be hung too, and a place named. One that hangs already stays, and
+  // no place outside the seven is asked for.
+  CHECK(put_object(world, pouch, 2, {{3, 4496}, {field::CONTAINER_NUM_SLOTS, 6}}) && change_object(world, me, place({}, slot(50), pouch)));
+  errands.bank_bag(pouch, 70, 750);
+  CHECK(sent.back().body == Bytes({255, 70, 255, 50}) && last().count == 70);
+  CHECK(change_object(world, me, place(place({}, slot(50), 0), slot(70), pouch)));
+  errands.poll(751);
+  CHECK(last().stage == Stage::done);
+  before = sent.size();
+  errands.bank_bag(sack, -1, 760);
+  CHECK(last().stage == Stage::not_sent && last().note == "hangs in the bank already");
+  errands.bank_bag(gem, 66, 761);
+  CHECK(last().stage == Stage::not_sent);
+  CHECK(bought(7));
+  errands.buy_bank_slot(762);
+  CHECK(last().stage == Stage::not_sent && last().note == "every place for a bag is bought" && sent.size() == before);
+
   // Out of his reach the server says nothing; a new connection has to open the bank again.
   errands.deposit(gem, 800);
   errands.poll(800 + 6000);
   CHECK(last().stage == Stage::unknown);
   errands.reset(7000);
   CHECK(!errands.banker());
+  errands.buy_bank_slot(7010);
+  CHECK(last().stage == Stage::not_sent && last().note == "no bank opened yet");
 
   // A policy sees both lists apart, and its three requests reach the body as asked.
   std::string dir = strf("/tmp/wb-selftest-bank-%d", getpid());
   mkdir(dir.c_str(), 0700);
   write_file(dir + "/policy.lua", R"(
     function decide(obs)
-      local there, free = wb.bank_items()
+      local there, free, places, price = wb.bank_items()
+      assert(places == 2 and price == 100000)
       assert(#there == 1 and free == 12 and there[1].entry == 6096 and there[1].slot == 66 and there[1].worn == false)
       assert(#wb.items() == 0 and #obs.items == 0 and obs.free_slots == 3)
       local ok, id = wb.bank("f130000000003309")
       assert(ok == true and id == 1)
       wb.deposit("4000000000000b01")
       wb.withdraw(there[1].guid)
+      assert(wb.buy_bank_slot() == true)
+      wb.bank_bag("4000000000000b04")
+      wb.bank_bag("4000000000000b04", 70)
     end
   )");
   struct Sink : ActionSink {
     std::vector<std::pair<Bank, uint64_t>> got;
     uint64_t act(const Action&, std::string*) override { return 0; }
-    uint64_t bank(Bank what, uint64_t g, std::string*) override { return got.push_back({what, g}), got.size(); }
+    uint64_t bank(Bank what, uint64_t g, int s, std::string*) override { return got.push_back({what, g}), slots.push_back(s), got.size(); }
+    std::vector<int> slots;
   } sink;
   BookView book;
   book.all_items = [] { return std::vector<ObsItem>(); };
-  book.bank_items = [&](uint32_t* free_slots) {
+  book.bank_items = [&](BookView::BankRoom* room) {
     std::vector<ObsItem> all(1);
     all[0].guid = robe, all[0].entry = 6096, all[0].count = 1, all[0].bag = 255, all[0].slot = 66;
-    *free_slots = 12;
+    *room = {12, 2, 100000};
     return all;
   };
   BrainContext context{nullptr, dir, "Tester", me};
@@ -2502,7 +2568,9 @@ static void test_bank() {
     lua->decide(*o, sink);
     if (lua->status().find("lua_errors=0") == std::string::npos) fprintf(stderr, "%s\n", lua->status().c_str());
     CHECK(sink.got == (std::vector<std::pair<ActionSink::Bank, uint64_t>>{
-                          {ActionSink::Bank::open, npc}, {ActionSink::Bank::deposit, ore}, {ActionSink::Bank::withdraw, robe}}));
+                          {ActionSink::Bank::open, npc}, {ActionSink::Bank::deposit, ore}, {ActionSink::Bank::withdraw, robe},
+                          {ActionSink::Bank::buy_place, 0}, {ActionSink::Bank::hang_bag, box}, {ActionSink::Bank::hang_bag, box}}));
+    CHECK(sink.slots == (std::vector<int>{-1, -1, -1, -1, -1, 70}));
   }
   unlink((dir + "/policy.lua").c_str());
   rmdir(dir.c_str());
@@ -2526,7 +2594,7 @@ static void test_post() {
   const uint64_t ore = 0x4000000000000a01ull, bar = 0x4000000000000a02ull, friend_guid = 0x99;
   CHECK(std::string(errand_kind_name(Errand::Kind::mail_list)) == "mail_list" &&
         std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" &&
-        std::string(errand_kind_name(static_cast<Errand::Kind>(kErrandKinds - 1))) == "withdraw" &&
+        std::string(errand_kind_name(static_cast<Errand::Kind>(kErrandKinds - 1))) == "bank_bag" &&
         std::string(errand_kind_name(static_cast<Errand::Kind>(200))) == "none");
 
   // --- Mail. Nothing can be taken before a list has arrived.

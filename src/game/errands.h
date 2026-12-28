@@ -25,7 +25,7 @@ struct Errand {
                              mail_list, mail_send, mail_take, mail_delete, mail_return,
                              auction_hello, auction_list, auction_mine, auction_bids,
                              auction_sell, auction_bid, auction_cancel, gossip_select, taxi_ask, taxi_go, unequip, self_raise,
-                             bank, deposit, withdraw, count_ };
+                             bank, deposit, withdraw, buy_bank_slot, bank_bag, count_ };
   enum class Stage : uint8_t { not_sent, sent, done, failed, unknown };
   uint64_t id = 0;
   Kind kind = Kind::none;
@@ -182,6 +182,15 @@ class Errands {
   uint64_t bank(uint64_t npc, uint64_t now_ms);
   uint64_t deposit(uint64_t item, uint64_t now_ms);
   uint64_t withdraw(uint64_t item, uint64_t now_ms);
+  // One more place for a bag, bought from the banker who last showed us our bank. `arg` is which place it is
+  // (1-7). Done or failed by his own answer: 0 there are no more, 1 not enough money, 2 not standing at him.
+  // Our count of bought places follows a moment after his answer.
+  uint64_t buy_bank_slot(uint64_t now_ms);
+  // Hangs a bag, carried or lying in the bank, into one of the bank's bag places: slot 67-73, or -1 for the
+  // first that has no bag. `count` is the slot. An exact place, for `deposit` would lay it among the goods.
+  // Done when it is seen there; failed with the server's code (34 that place is not bought, 31 or 5 the bag
+  // is not empty, 3 not a bag).
+  uint64_t bank_bag(uint64_t item, int slot, uint64_t now_ms);
   uint64_t banker() const { return banker_; }   // Who last showed us our bank on this connection; 0 nobody.
   // Flight paths. Asking a flight master shows which nodes we know (and learns his, if new: the
   // errand's note says so). Done: arg is the node we stand at, count how many we know.

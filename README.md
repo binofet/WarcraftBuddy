@@ -159,6 +159,9 @@ pages every `wb` process shares.
 - **The bank.** `wb.bank(banker guid)` opens it; `wb.bank_items()` lists what lies there and how many
   places are free, from anywhere and apart from what is carried; `wb.deposit(item guid)` and
   `wb.withdraw(item guid)` move one stack. `wb ctl <name> bank`, `deposit` and `withdraw` do the same.
+  Its third and fourth values are how many of the seven places for a bag are bought and what the next one
+  costs in copper. `wb.buy_bank_slot()` buys it, and `wb.bank_bag(item guid[, slot 67-73])` hangs a bag
+  there; `wb ctl <name> buy_bank_slot` and `bank_bag <item> [slot]` do the same.
 - **Repairs.** `wb.repair(npc[, item guid])` mends everything or one item; `obs.items[i].durability` and
   `max_durability` say how worn each piece is.
 - **For the class files.** `wb.cast(spell, item guid)` casts at an item held (weapon imbues, poisons);

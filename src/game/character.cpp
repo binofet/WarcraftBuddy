@@ -2173,11 +2173,11 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
       }
     return out;
   };
-  book_view_.bank_items = [this](uint32_t* free_slots) {
+  book_view_.bank_items = [this](BookView::BankRoom* room) {
     Banked stored = banked(world_, self_.guid);
     std::vector<brain::ObsItem> out(stored.items.size());
     for (size_t i = 0; i < out.size(); ++i) fill_item(out[i], stored.items[i]);
-    *free_slots = stored.free_slots;
+    *room = {stored.free_slots, stored.bag_places, next_bank_place_price(stored.bag_places)};
     return out;
   };
   book_view_.trade_state = [this](uint64_t* with, int* stage, bool* they, bool* we, int* last) {
@@ -3223,6 +3223,9 @@ std::string Character::bank_text() {
   Banked stored = banked(world_, self_.guid);
   std::string out = strf("%zu items in the bank, %u free places there%s\n", stored.items.size(), stored.free_slots,
                          errands_.banker() ? "" : ", not opened yet (bank <banker guid>)");
+  out += strf("%u of %u places for a bag bought", stored.bag_places, static_cast<unsigned>(kBankBagPlaces));
+  if (uint32_t price = next_bank_place_price(stored.bag_places)) out += strf(", the next costs %u copper", price);
+  out += "\n";
   for (const HeldItem& h : stored.items) {
     const ItemName* info = Names::get().item(h.entry);
     std::string where = h.bag != 255 ? strf("bag %u/%u", h.bag - 67, h.slot) : h.slot >= 67 ? strf("bag %u", h.slot - 67) : strf("place %u", h.slot - 39);
@@ -3450,11 +3453,23 @@ uint64_t Character::auction_sell(uint64_t npc, uint64_t item, uint32_t count, ui
   return errands_.auction_sell(npc, {{item, count}}, bid, buyout, minutes, Loop::clock_ms());
 }
 
-uint64_t Character::bank(Bank what, uint64_t guid, std::string* why) {
+uint32_t Character::next_bank_place_price(uint32_t bought) const {
+  uint32_t copper = 0;
+  return bought < kBankBagPlaces && spells_ && spells_->bank_place_price(bought + 1, &copper) ? copper : 0;
+}
+
+uint64_t Character::bank(Bank what, uint64_t guid, int slot, std::string* why) {
   if (state_ != State::in_world) return why ? (*why = "not in world", 0) : 0;
   ++brain_actions_;
   uint64_t now = Loop::clock_ms();
-  return what == Bank::open ? errands_.bank(guid, now) : what == Bank::deposit ? errands_.deposit(guid, now) : errands_.withdraw(guid, now);
+  switch (what) {
+    case Bank::open: return errands_.bank(guid, now);
+    case Bank::deposit: return errands_.deposit(guid, now);
+    case Bank::withdraw: return errands_.withdraw(guid, now);
+    case Bank::buy_place: return errands_.buy_bank_slot(now);
+    case Bank::hang_bag: return errands_.bank_bag(guid, slot, now);
+  }
+  return 0;
 }
 
 std::string Character::mail_text() {
@@ -4477,6 +4492,18 @@ std::string Character::ctl(std::string_view command) {
                   : verb == "unequip" ? errands_.unequip(guid, now)
                                       : errands_.sell(guid, count, now);
     return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
+  }
+  if (verb == "buy_bank_slot" || verb == "bank_bag") {
+    uint64_t guid = 0;
+    std::string_view name = rest.substr(0, rest.find(' '));
+    int slot = name.size() < rest.size() ? atoi(std::string(rest.substr(name.size() + 1)).c_str()) : -1;
+    if (verb == "bank_bag" && !item_arg(name, &guid) && !(name.size() > 8 && parse_guid(name, &guid)))
+      return "usage: bank_bag <item guid | item id held> [slot 67-73]\n";
+    if (state_ != State::in_world) return "not in world\n";
+    uint64_t now = Loop::clock_ms();
+    uint64_t id = verb == "bank_bag" ? errands_.bank_bag(guid, slot, now) : errands_.buy_bank_slot(now);
+    const Errand& e = errands_.errands().back();
+    return strf("errand %llu: %s%s%s\n", static_cast<unsigned long long>(id), errand_stage_name(e.stage), e.note.empty() ? "" : ", ", e.note.c_str());
   }
   if (verb == "bank" || verb == "deposit" || verb == "withdraw") {
     uint64_t guid = 0;

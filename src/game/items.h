@@ -29,12 +29,17 @@ struct Holdings {
 };
 Holdings holdings(const World& world, uint64_t self);
 
+// AzerothCore, Player.h: BANK_SLOT_BAG_START and BANK_SLOT_BAG_END.
+constexpr uint8_t kBankBagStart = 67, kBankBagPlaces = 7;
+
 // What lies in the bank. The server tells it at login with the rest of what is ours, so it is known
 // wherever we stand; only moving things needs a banker. A type of its own: nothing here is carried,
 // and none of its free places is a free slot of ours.
 struct Banked {
   std::vector<HeldItem> items;   // bag 255: slot 39-66 the bank's own places, 67-73 its bags; else bag is 67-73.
   uint32_t free_slots = 0;       // Empty places, those of the bank's bags too (not of special ones).
+  uint32_t bag_places = 0;       // Places for a bag that are bought, of kBankBagPlaces; the first one is slot 67.
+  uint8_t next_bag_slot = 0;     // The first of slots 67-73 without a bag, bought or not; 0 when each has one.
   const HeldItem* find(uint64_t guid) const;
   const HeldItem* first_of(uint32_t entry) const;
   uint32_t count_of(uint32_t entry) const;
