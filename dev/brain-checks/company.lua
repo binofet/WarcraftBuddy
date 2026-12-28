@@ -444,6 +444,23 @@ stockade({ 386, 377, 388, 387, 386 }, function(l) l[3].level = 21 end)
 expect(#runs == 0, "the Stockade: nobody of 21", runs[1])
 stockade({ 386, 377, 388, 387, 386 }, function(l) for _, c in ipairs(l) do c.race = 2 end end)
 expect(#runs == 0, "the Stockade is not the Horde's", runs[1])
+-- One born late, with older helpers: Korvash of 16 stood alone on this board for twelve hours (28 Dec).
+local function late(ages, change)
+  return cavern(2, ORG[1], ORG[2], { 5723, 5723, 5723, 5761, 5725 }, function(l)
+    for i, c in ipairs(l) do c.level = ages[i] c.holds = i == 5 end
+    if change then change(l) end
+  end)
+end
+l = late({ 25, 24, 23, 25, 16 })
+expect(#runs == 5 and say(l[1]):find("a guest for Ragefire Chasm", 1, true) and say(l[5]):find("calling", 1, true), "Ragefire: one of 16 calls four helpers of 23 to 25", #runs .. " " .. say(l[5]))
+late({ 26, 24, 23, 25, 16 })
+expect(#runs == 0, "none older than that", runs[1])
+l = late({ 25, 24, 23, 25, 16 }, function(l) l[1].holds, l[2].holds, l[2].done = true, true, true end)
+expect(#runs == 5 and say(l[2]):find("a guest for", 1, true), "an elder who still holds its quest, done or not, comes as a helper", #runs)
+late({ 25, 24, 23, 25, 24 })
+expect(#runs == 0, "elders alone, one with the quest: nobody calls", runs[1])
+stockade({ 386, 377, 388, 387, 386 }, function(l) l[1].level, l[1].holds = 31, false end)
+expect(#runs == 0, "where no helpers' level is named, guests as before", runs[1])
 cavern(1, ORG[1], ORG[2], { 5723, 5723, 5723, 5723, 5723 })
 expect(#runs == 0, "Ragefire is not the Alliance's yet", runs[1])
 cavern(8, CROSS[1], CROSS[2], { 962, 914, 1486, 1487, 1491 }, function(l) l[4].done = true end)

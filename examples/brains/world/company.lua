@@ -90,7 +90,11 @@ M.OPEN = {
   -- more, and a hundred of 19 to 22 hold its quests (26 Dec). They meet at its door
   -- in the Cleft of Shadow, a trader 69 yd off. The lost satchel (5722) is complete
   -- the moment it is taken: who takes it lies inside.
-  [5723] = { dungeon = "rfc", name = "Ragefire Chasm", side = "horde", low = 15, high = 22, players = 5,
+  -- `helpers`: guests may be older, to the highest level of the Horde's next dungeon (962, below). Its creatures are
+  -- of 13 to 16 and give nothing above 22, but those born later have nobody of their own age: Korvash, 16, stood here
+  -- alone for twelve hours, when of 848 of the Horde four were of 15 to 22, two of them over the sea, and 43 of 23 to
+  -- 25 (28 Dec, 05:33).
+  [5723] = { dungeon = "rfc", name = "Ragefire Chasm", side = "horde", low = 15, high = 22, helpers = 25, players = 5,
              also = { [5722] = true, [5725] = true, [5728] = true, [5761] = true }, inside = { [5722] = true },
              reach = math.huge, gather = GATHER, silent = 3600,
              at = { map = 1, x = 1818, y = -4427, z = -18 }, meet = { map = 1, x = 1813.5, y = -4418.6, z = -18.6 } },
@@ -296,6 +300,8 @@ end
 -- (the coordinator, 27 Dec, for both sides). Of 178 of the Alliance who held the Deadmines' quest that
 -- morning, and of 342 with one of the Stockade's, 0 and 4 were warriors: no tank, no five.
 local function guest(w) return w.dungeon ~= nil and not w.journey and not w.march end
+-- Too old to go for itself, but not to help (`helpers`): a guest, whatever quest of it is still held.
+local function elder(obs, w) return w.helpers ~= nil and obs.level > w.high and obs.level <= w.helpers end
 
 -- On a march: said on a board of its own, once a minute, by the caller while the five gather and by
 -- each of them from the start until home. Until a five has been there and back won, one at a time.
@@ -373,10 +379,11 @@ end
 
 local function free(obs, id, peer)
   local w, quest = M.OPEN[id], held(obs, id)
+  if elder(obs, w) then quest = nil end
   local as_guest = not quest
   if as_guest and not guest(w) then return false end
   quest = quest or {}
-  if quest.complete and not (w.inside and w.inside[quest.id]) or quest.failed or obs.level < w.low or obs.level > w.high then return false end
+  if quest.complete and not (w.inside and w.inside[quest.id]) or quest.failed or obs.level < w.low or obs.level > (as_guest and w.helpers or w.high) then return false end
   local at = (w.side == "both" or w.side == side_of(obs)) and meet(w, obs)
   if not at or obs.map ~= at.map or flat(obs, at) > (w.reach or REACH) then return false end
   if obs.dead or obs.ghost or obs.in_combat or mine() then return false end
@@ -538,7 +545,7 @@ local function others(obs, id)
     local e = name ~= me() and wb.posted(board(id), name)
     if type(e) == "table" and type(e.time) == "number" and type(e.since) == "number" and type(e.x) == "number" and type(e.y) == "number" and
        type(e.level) == "number" and type(e.class) == "number" and e.side == side and e.map == at.map and
-       obs.time - e.time < FRESH and obs.time - e.time > -5 and e.level >= w.low and e.level <= w.high then
+       obs.time - e.time < FRESH and obs.time - e.time > -5 and e.level >= w.low and e.level <= (e.holds == false and w.helpers or w.high) then
       local d = flat(e, at)
       if d <= (w.reach or REACH) then all[#all + 1] = { name = name, d = d, class = e.class, level = e.level, guest = e.holds == false, times = e.holds == false and tonumber(e.times) or 0, since = e.since } end
     end
@@ -548,13 +555,14 @@ end
 local function read(obs, c, id)
   local w, side = M.OPEN[id], side_of(obs)
   c.since[id] = c.since[id] or obs.time
+  local ours = held(obs, id) ~= nil and not elder(obs, w)
   wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = side,
-                       holds = held(obs, id) ~= nil, times = tonumber(c.guested) or 0 })
+                       holds = ours, times = tonumber(c.guested) or 0 })
   c.posted = type(c.posted) == "table" and c.posted or {}
   c.posted[id] = true
   -- A guest never calls, and nobody waits for it to: it would take the place of one who holds the quest.
   -- (Nor does it read the board: hundreds may stand there.)
-  if not held(obs, id) then return false end
+  if not ours then return false end
   local first, sound, has = true, role(obs.class) ~= "other", { [part(w, obs.class)] = true }
   local all = others(obs, id)
   for _, e in ipairs(all) do
@@ -689,7 +697,7 @@ local function begin(obs, co, names)
   local ok, why = false, "another five is on its way"
   if not (w.march and before_us(obs, w, co, five)) then ok, why = include("dungeon/chance").begin(names, w.dungeon) end
   wb.log(string.format("company: %s for %s: %s", table.concat(names, ", "), w.name, ok and "the run begins" or "no run, " .. tostring(why)))
-  if ok and guest(w) and not held(obs, co.quest) then
+  if ok and guest(w) and (elder(obs, w) or not held(obs, co.quest)) then
     c.guested = (tonumber(c.guested) or 0) + 1
     wb.log(string.format("company: a guest for %s, with none of its quests: our run no. %d as one", w.name, c.guested))
   end
