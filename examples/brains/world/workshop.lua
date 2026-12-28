@@ -360,13 +360,21 @@ end
 -- { ["entry"] = true }: what came of things we broke up.
 function M.bits() return store().bits end
 
+-- At its ceiling: nothing teaches us more before the next rank.
+function M.full(line) local f = M.skill(line) return f ~= nil and f.max > 0 and f.value >= f.max end
+-- Nothing left of a craft that is sure to teach us (orange).
+function M.slow(line)
+  if not book or not book.skills[line] then return false end
+  for _, r in ipairs(book.list) do if r.skill == line and r.colour == "orange" then return false end end
+  return true
+end
 -- Within the first rank of it, whose ceiling is 75, and not yet at that.
 function M.novice(line)
   local f = M.skill(line)
   return f ~= nil and f.max > 0 and f.max <= 75 and f.value < f.max
 end
 function M.idle(line)
-  if M.FIELD[line] then local f = M.skill(line) return f ~= nil and f.max > 0 and f.value >= f.max end
+  if M.FIELD[line] then return M.full(line) end
   local b = book
   local s = b and b.skills[line]
   if not s then return false end

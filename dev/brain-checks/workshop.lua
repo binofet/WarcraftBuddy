@@ -345,6 +345,50 @@ do
   wb.learn, inc.trades, boards, TEACHERS[#TEACHERS] = learn, was, before, nil
 end
 
+-- The next rank for a skinner; a craft's teacher again ten points on, once nothing we know is orange.
+do
+  TEACHERS[#TEACHERS + 1] = { entry = 13, x = 0, y = 0, z = 0, name = "Flayer", subname = "Skinning Trainer" } by[13] = TEACHERS[#TEACHERS]
+  local learn, was = wb.learn, inc.trades
+  local one, got = nil, nil
+  local function start(o)
+    inc.trades = nil one = include("trades")
+    one.picks, one.free, one.open = o.picks ~= false, trades.free, trades.open
+    memory, kept, how, got = { trades = o.trades }, {}, "there", {}
+    skills, held = o.skills, { item(7005, 1) }
+    recipes = o.recipes or {}
+    trainer = { npc = "K", spells = { { spell = 8619, cost = 500, state = "available", name = "Journeyman" } } }
+    wb.learn = function(sp) got[#got + 1] = sp trainer.spells[1].state = "known" if o.learnt then o.learnt() end end
+    local base = o.tick or 400000
+    for t = base, base + 1200 do one.step(look(t, { units = { { guid = "K", entry = o.teacher or 13, x = 0, y = 0, z = 0, distance = 2 } } }), 900) end
+    return table.concat(got, " ")
+  end
+  local skin = { id = 393, value = 75, max = 75 }
+  local two = { skin, { id = 197, value = 1, max = 75 }, { id = 129, value = 1, max = 75 } }
+  local g = start({ skills = two, learnt = function() skin.max = 150 end })
+  expect(g == "8619" and memory.trades.want[393], "a skinner at 75 of 75: the next rank, once", g)
+  skin.value, skin.max = 74, 75
+  g = start({ skills = two, tick = 410000 })
+  expect(g == "", "one short of it: nothing", g)
+  skin.value = 75
+  g = start({ skills = two, picks = false, tick = 420000 })
+  expect(g == "", "and none for whom the policy has not opened the crafts", g)
+  g = start({ skills = two, tick = 430000, trades = { want = {}, keep = {}, later = {}, taught = { ["393"] = { value = 75 } } } })
+  expect(g == "", "nor again where he had nothing for it", g)
+  -- A tailor of 12 taught at 1: with an orange pattern left it sews on, with yellow ones alone it goes.
+  local function sewer(colour, value)
+    return start({ teacher = 2, tick = 440000, skills = { { id = 393, value = 5, max = 75 }, { id = 197, value = value, max = 75 }, { id = 129, value = 1, max = 75 } },
+      trades = { want = {}, keep = {}, later = {}, taught = { ["197"] = { value = 1 }, ["129"] = { value = 1 } } },
+      recipes = { { spell = 3915, name = "Shirt", skill = 197, colour = colour, makes = SHIRT, reagents = { { item = LINEN, count = 90 } } } } })
+  end
+  g = sewer("yellow", 12)
+  expect(g == "8619", "ten points on and nothing orange: to the teacher", g)
+  g = sewer("orange", 12)
+  expect(g == "", "something orange left: not yet", g)
+  g = sewer("yellow", 8)
+  expect(g == "", "seven points on: not yet", g)
+  wb.learn, inc.trades, TEACHERS[#TEACHERS], recipes = learn, was, nil, {}
+end
+
 -- Not for whom the policy has not opened it.
 trades.picks = false memory, skills, kept = {}, {}, {}
 trades.step(look(13000), 900)
