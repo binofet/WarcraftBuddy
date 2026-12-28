@@ -148,3 +148,65 @@ assert seg[1][1].names == ("Hal",) and "in 2 s" in seg[1][1].why, seg
 assert any(v.kind != "segment" for t, v in cuts if t > seg[1][0]), cuts
 assert [t for t, v in seg if v.layout == "four" and t > seg[0][0] + 100], cuts     # and again after its time
 print("segments pass")
+
+# A focus: the picture goes to a named thing, leaves for the rest of the world, and is back at once when a boss is pulled.
+sd.SETTINGS["segments"]["every"] = 1e9
+F = sd.SETTINGS["focus"]
+F.update({"every": 200, "soon": 20, "for": [30, 80]})
+raid = [one(n, 50 + i, map=249, x=i, fight=False, group="r", scene="raid", scene_kind="raid", still_ms=0) for i, n in enumerate(["Tank", "Mend", "Hit", "Hot", "Cut", "Low"])]
+world = [one(n, 70 + i, x=9000 * i, target=MOB(3, i)) for i, n in enumerate(["Ola", "Pia", "Quy", "Rex", "Sol", "Tyr", "Una"])]
+notes = {"The Lair": {"who": [r["character"] for r in raid], "from": 0}, "Old one": {"who": ["Ola"], "until": 5}, "again": 3}
+d, log = sd.Director(sd.Places("/nowhere")), []
+for i in range(150):
+    t = 10000 + 4 * i
+    boss = 70 <= i < 100                                        # he is pulled 280 s after the start and falls 120 s later
+    for k, r in enumerate(raid):
+        r.update(in_combat="yes" if boss else "no", target=MOB(99, 1) if boss else 0, boss=99 if boss else 0, combat_ago_ms=0 if boss else -1)
+        r.pop("boss_left", None)
+        if boss:
+            r.update(boss_left=1 - (i - 69) / 31, boss_name="Old Drake")
+            r["damage_taken"] += 900 if k == 0 else 0
+            r["healing_done"] += 800 if k == 1 else 0
+            r["damage_done"] += 100 * k if k > 1 else 0
+    d.announce(notes, t)
+    d.learn(raid + world, t)
+    does = d.step() if i >= 4 else None
+    if does and does[0] == "cut":
+        d.cut(does[1])
+        log.append((4 * i, d.visit is not None, does[1], does[2], d.sentence(does[1])))
+there = lambda n: n in notes["The Lair"]["who"]
+assert set(d.focuses) == {"The Lair"}
+assert any(there(v.names[0]) for t, _, v, *_ in log if t < 100), log                                   # it goes there,
+assert any(not there(v.names[0]) for t, _, v, *_ in log if 100 < t < 280), log                         # leaves,
+pulled = [x for x in log if 280 <= x[0] <= 320 and there(x[2].names[0])]
+assert pulled and any("Old Drake is pulled" in x[4] for x in pulled), log                              # and is back for the pull
+many = next(x[2] for x in log if x[0] >= 280 and there(x[2].names[0]) and len(x[2].names) > 1)
+assert many.names[0] == "Tank" and "Mend" in many.names, many                                          # who holds him in the large place
+at = lambda t: [x for x in log if x[0] <= t][-1]
+assert at(400)[2].layout == "one" and there(at(400)[2].names[0]), log                                  # the fall in full
+assert any(not there(v.names[0]) for t, _, v, *_ in log if t > 430), log                               # then the world again
+assert max(b[0] - a[0] for a, b in zip(log, log[1:])) <= 90, log                                       # five on air use every client: it still goes on
+
+# He is only out of sight for a while: nobody says that he has fallen. What the raid's own log says is believed.
+import json, tempfile
+f = sd.Focus("The Lair", notes["The Lair"])
+for k, r in enumerate(raid):
+    r.update(in_combat="yes", target=MOB(99, 1), boss=99, boss_left=0.9)
+f.learn(raid, "Tank", 100)
+for r in raid:
+    r.update(target=0, in_combat="no")
+for t in (110, 114, 118):
+    f.learn(raid, "Tank", t)
+assert "fallen" not in f.why and not f.finale(118)
+with tempfile.NamedTemporaryFile("w", suffix=".log") as g:
+    g.write("RAID 1.0 boss down Yesterday\n"); g.flush()
+    f.entry = dict(notes["The Lair"], log=g.name)
+    f.read(200)
+    assert "Yesterday" not in f.why                             # what was said before we came is not news
+    g.write("x: RAID 2.0 pulling Old Drake from his door: 0 dead\nx: RAID 9.0 boss do"); g.flush()
+    f.read(204)
+    assert f.why == "Old Drake is pulled" and f.hot > 204
+    g.write("wn Old Drake\n"); g.flush()
+    f.read(208)
+    assert f.why == "Old Drake has fallen" and f.finale(210)
+print("focus passes")

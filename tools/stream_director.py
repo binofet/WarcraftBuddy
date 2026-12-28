@@ -159,6 +159,112 @@ def fights(rows):
     return [Fight(v) for v in out.values()]
 
 
+# ---- a thing the stream comes back to ----------------------------------------------------------------------------
+class Focus:
+    """A named thing with people, from a start to an end: a raid, a party, a gathering. The picture goes to it for a
+    while, leaves for the rest of the world and comes back, sooner and longer when something happens there."""
+    def __init__(self, title, entry):
+        self.title, self.entry = title, entry
+        self.members, self.left, self.began = set(), -1e9, None    # left: when the last visit ended
+        self.stayed = self.urgent = 0.0                            # how long that visit was; until when something waits for no rest
+        self.hot, self.why = 0.0, ""                               # until when something big goes on there, and what
+        self.boss, self.fell, self.low, self.down, self.quiet = 0, 0.0, None, None, 0
+        self.log_at, self.told = None, set()
+
+    def set(self, key):
+        """Its own number, or the one all have."""
+        return self.entry.get(key, SETTINGS["focus"].get(key))
+
+    def who(self, rows):
+        """Every condition the entry names: `who` these people, `with` everybody in this one's group, `place`, `map`."""
+        e, out = self.entry, rows
+        if "who" in e:
+            out = [r for r in out if r["character"] in e["who"]]
+        if "with" in e:
+            group = next((r.get("group") for r in rows if r["character"] == e["with"]), None)
+            out = [r for r in out if group and r.get("group") == group]
+        if "map" in e:
+            out = [r for r in out if r["map"] == e["map"]]
+        if "place" in e:
+            p = e["place"]
+            out = [r for r in out if r["map"] == p["map"] and math.dist(r["position"][:2], (p["x"], p["y"])) <= p["yards"]]
+        return out if {"who", "with", "map", "place"} & set(e) else []
+
+    def heat(self, seconds, why, now, urgent=False):
+        """Something big, for so long. urgent: a pull or a fall, which waits for no rest and is named before all else."""
+        if urgent or now + seconds >= self.hot:
+            self.hot, self.why = max(self.hot, now + seconds), why
+        if urgent:
+            self.urgent = now + seconds
+
+    def learn(self, rows, holder, now):
+        """What happens there at this look."""
+        here, big = self.who(rows), self.set("big")
+        self.members = {r["character"] for r in here}
+        for at in self.entry.get("pulls", ()):                     # a pull whose time somebody knows
+            if 0 <= at - now <= big["before"] and at not in self.told:
+                self.told.add(at)
+                self.heat(at - now + big["pull"], "the pull is at hand", now, True)
+        boss = next((r for r in here if fighting(r) and on_boss(r)), None)
+        name = boss and boss.get("boss_name") or "the boss"
+        down = sum(r.get("dead") == "yes" or r.get("ghost") == "yes" or r["health"] <= 1 for r in here)
+        if boss:
+            self.quiet = 0
+            if not self.boss:
+                self.heat(big["pull"], name + " is pulled", now)
+            self.boss, self.name = on_boss(boss), name
+            self.low = next((r["boss_left"] for r in here if isinstance(r.get("boss_left"), (int, float)) and on_boss(r)), self.low)
+            if self.low is not None and self.low <= big["near_fall"]:
+                self.heat(big["again"], "%s is about to fall, %d%% left" % (name, 100 * self.low), now, True)
+            h = next((r for r in here if r["character"] == holder), None)
+            if h and h["health"] / max(cr.number(h, "max_health"), 1) <= big["low"]:
+                self.heat(big["again"], "%s holds %s and is badly hurt" % (holder, name), now)
+        elif self.boss:
+            self.quiet += 1
+            if self.quiet > 1:                                     # one look without a target is no end
+                if down < len(here) / 2 and self.low is not None and self.low <= big["near_fall"]:    # else he is only out of sight, or ran home
+                    self.fell = now
+                    self.heat(big["after"], self.name + " has fallen", now, True)
+                self.boss, self.low = 0, None
+        if self.down is not None and down > self.down and (self.boss or down - self.down > 1):
+            self.heat(big["death"], "%d of them have fallen" % down if down > 1 else "one of them has fallen", now)
+        self.down = down
+
+    def read(self, now):
+        """New lines of the log its entry names, by the signs in the settings: what the raid says of itself beforehand."""
+        if not self.entry.get("log"):
+            return
+        try:
+            with open(self.entry["log"], "rb") as f:
+                end = f.seek(0, 2)
+                start = end if self.log_at is None or self.log_at > end else self.log_at
+                f.seek(start)
+                text = f.read(end - start)
+                cut = text.rfind(b"\n") + 1
+                self.log_at = start + cut
+        except OSError:
+            return
+        for line in text[:cut].decode("utf8", "replace").splitlines():
+            for sign in SETTINGS["focus"].get("signs", ()):
+                m = re.search(sign["match"], line)
+                if m:
+                    self.heat(sign["for"], m.expand(sign["means"]), now, True)
+                    if sign.get("fell"):
+                        self.fell = now
+
+    def finale(self, now):
+        """The end of a boss is near or just past: one large picture, and nobody leaves."""
+        return self.boss and self.low is not None and self.low <= self.set("big")["near_fall"] or now - self.fell <= self.set("big")["after"]
+
+    def due(self, now):
+        rest = self.set("soon") if self.urgent > now else max(self.set("soon"), self.set("rest") * self.stayed) if self.hot > now else self.set("every")
+        return bool(self.members) and now - self.left >= rest
+
+    def over(self, now):
+        ran, (least, most) = now - self.began, self.set("for")
+        return not self.members or not self.finale(now) and (ran >= most or ran >= least and not self.boss and self.hot <= now)
+
+
 # ---- the choice --------------------------------------------------------------------------------------------------
 View = collections.namedtuple("View", "layout names value why roles scenes share kind bonus")
 
@@ -178,7 +284,7 @@ class Director:
         self.air = collections.Counter()                   # share -> seconds, fading
         self.began, self.breath, self.big = {}, None, None
         self.segment, self.segment_at, self.subject = None, None, -1    # the one running, when the last ended, which subject it had
-        self.stay = {}                                     # scene -> on air since
+        self.focuses, self.visit, self.back = {}, None, ""         # by title; the one the picture is at; why it went there
 
     # what is there
     def learn(self, rows, now):
@@ -209,6 +315,11 @@ class Director:
         for n in self.rows:
             if n not in self.began and self.worth(n) >= self.floor(n):
                 self.began[n] = now
+        if SETTINGS.get("focus"):
+            for f in self.focuses.values():
+                holder = max((n for n in f.members if n in self.rows and fighting(self.rows[n])), key=lambda n: self.deeds.of(n)[2], default=None)
+                f.learn(rows, holder, now)
+                f.read(now)
         if self.on:                                        # a big moment on air has ended: a breath after it
             f = self.fights.get(self.on.names[0])
             boss = f.boss if f else 0
@@ -234,8 +345,24 @@ class Director:
     def floor(self, n):
         return cr.FLOOR.get(self.by[n][2], 1e9)
 
+    def announce(self, notes, now):
+        """The focuses that are on now, from the file of announcements: every entry with people or a place."""
+        on = {t: e for t, e in notes.items() if isinstance(e, dict) and {"who", "with", "map", "place"} & set(e)
+              and float(e.get("from", 0)) <= now < float(e.get("until", 1e12))}
+        for t, e in on.items():
+            e = {**e, **SETTINGS["focus"].get("entries", {}).get(t, {})}    # what the settings add to an entry of this title
+            if t in self.focuses:
+                self.focuses[t].entry = e
+            else:
+                self.focuses[t] = Focus(t, e)
+        for t in set(self.focuses) - set(on):
+            if self.visit is self.focuses.pop(t):
+                self.visit = None
+
     def alive(self, n):
         r = self.rows.get(n)
+        if r and self.visit and n in self.visit.members:   # there, whoever stands and waits belongs to it too
+            return r.get("dead") != "yes" and r.get("ghost") != "yes" and r["health"] > 1
         return bool(r) and self.worth(n) > 5
 
     def says(self, n):
@@ -257,6 +384,9 @@ class Director:
         at = [re.sub("(?<=[a-z])(?=[A-Z])", " ", self.places.name(self.rows[n])) for n in v.names]
         a, b, where = v.names[0], v.names[-1], at[0]
         f = self.fights.get(a)
+        if self.visit and a in self.visit.members:
+            what = self.visit.why if self.visit.hot > self.now else "against " + self.rows[a].get("boss_name", "a boss") if f and f.boss else ""
+            return ": ".join(filter(None, (self.visit.title, " and ".join([", ".join(v.names[:-1]), b] if len(v.names) > 1 else [a]) + (", " + what if what else ""))))
         if v.kind == "aside" or v.kind == "swap":
             return "%s in %s, and meanwhile %s in %s" % (a, where, b, at[1])
         if v.kind == "around":
@@ -277,7 +407,7 @@ class Director:
     def left(self, n):
         return self.rows[n]["health"] / max(cr.number(self.rows[n], "max_health"), 1)
 
-    def cast(self, f, many, first=None):
+    def cast(self, f, many, order=("holds", "mends", "hurt", "strikes")):
         """The people of one fight worth seeing: who holds, who mends, who is about to fall, who strikes hardest."""
         names = [n for n in f.rows if self.alive(n)]
         out, roles = [], {}
@@ -287,15 +417,26 @@ class Director:
                 out.append(n)
                 roles[n] = role
         best = lambda key: max((n for n in names if n not in out), key=key, default=None)
-        took = best(lambda n: self.deeds.of(n)[2])
-        if took and self.deeds.of(took)[2] > 0:
-            take(took, "holds it, takes %d a second" % self.deeds.of(took)[2])
-        mends = best(lambda n: self.deeds.of(n)[1])
-        if mends and self.deeds.of(mends)[1] > self.deeds.of(mends)[0]:
-            take(mends, "mends, %d a second" % self.deeds.of(mends)[1])
-        low = min((n for n in names if n not in out), key=self.left, default=None)
-        if low and self.left(low) < 1:
-            take(low, "the worst hurt, %d%% left" % (100 * self.left(low)))
+        def holds():
+            n = best(lambda n: self.deeds.of(n)[2])
+            if n and self.deeds.of(n)[2] > 0:
+                take(n, "holds it, takes %d a second" % self.deeds.of(n)[2])
+
+        def mends():
+            n = best(lambda n: self.deeds.of(n)[1])
+            if n and self.deeds.of(n)[1] > self.deeds.of(n)[0]:
+                take(n, "mends, %d a second" % self.deeds.of(n)[1])
+
+        def hurt():
+            n = min((n for n in names if n not in out), key=self.left, default=None)
+            if n and self.left(n) < 1:
+                take(n, "the worst hurt, %d%% left" % (100 * self.left(n)))
+
+        def strikes():
+            n = best(lambda n: self.deeds.of(n)[0])
+            take(n, "strikes, %d a second" % self.deeds.of(n)[0] if n else "")
+        for role in order:
+            {"holds": holds, "mends": mends, "hurt": hurt, "strikes": strikes}.get(role, strikes)()
         while len(out) < many and len(out) < len(names):
             n = best(lambda n: self.deeds.of(n)[0])
             take(n, "strikes, %d a second" % self.deeds.of(n)[0])
@@ -333,11 +474,17 @@ class Director:
         """Everything that could be shown next."""
         w, room, out = SETTINGS["weights"], SETTINGS["places"], []
         now = set(self.on.names) if self.on else set()
+        at = self.visit
         offered = [n for names in self.lists.values() for n in names if self.alive(n)]
         special = [n for n in self.first if self.alive(n)]
+        kept = set().union(*(f.members for f in self.focuses.values())) if self.focuses else set()
+        if at:                                             # there: all of its people, and nobody else
+            offered, special = [n for n in at.members if self.alive(n)], []
+        elif kept:                                         # its people have their own turns
+            offered, special = [n for n in offered if n not in kept or n in now] or offered, [n for n in special if n not in kept]
         for n in special:
             out.append(self.view("one", [n], "rare", "rare, and not yet shown", bonus=w["breath"] * (1 - self.tired(n))))
-        ranked = sorted(filter(self.busy, offered), key=lambda n: -self.worth(n))
+        ranked = sorted(list(filter(self.busy, offered)) or (offered if at else []), key=lambda n: -self.worth(n))
         several = self.on and self.on.layout in ("four", "five", "split") and len(self.on.names) > 1
         for n in ranked:                                   # one
             if self.on and self.on.names == (n,):
@@ -345,7 +492,9 @@ class Director:
             r, bonus, why = self.rows[n], 0.0, "the best of " + self.by[n][2]
             if several and n in now and (n in self.fights or self.at(r)):    # not into one who is only walking by now
                 bonus, why = w["into"], "into the best of what was just seen together"
-            quiet = not self.fights.get(n)
+            quiet = not self.fights.get(n) and not at
+            if at and at.finale(self.now):
+                bonus, why = w["fall"] if fighting(r) or n in now else 0.0, at.why
             if self.breath and quiet and not r.get("show") == "event":
                 bonus, why = w["breath"], "a breath after " + self.breath
             out.append(self.view("one", [n], "breath" if self.breath and quiet else "one", why, bonus=bonus))
@@ -369,6 +518,13 @@ class Director:
                     roles.update(how)
                 if len(names) == room["four"]:
                     out.append(self.view("four", names, "sides", "two from each side of one fight", roles, w["sides"] + closer))
+            elif at:                                       # its own cameras: the first layout there are people and clients for
+                for layout in at.set("layouts"):
+                    many = room.get(layout, 99)
+                    names, roles = self.cast(Fight([r for r in f.rows.values() if r["character"] in at.members]), many, at.set("cast"))
+                    if len(names) == many and len(set(names) - now) <= SETTINGS["clients"] - len(now):
+                        out.append(self.view(layout, names, "team", at.title + ": who holds, who mends, who strikes", roles, w["team"] + closer))
+                        break
             elif len(f.sides) == 1 and f.boss:             # companions side by side give the same picture twice: only at a boss does each show another part
                 for layout in ("four", "split"):
                     names, roles = self.cast(f, room[layout])
@@ -382,10 +538,10 @@ class Director:
             seen.add(s)
             shares[self.by[n][2]] += 1
             apart.append(n)
-        for layout in ("five", "four"):
+        for layout in ("five", "four") if not at else ():
             if len(apart) >= room[layout]:
                 out.append(self.view(layout, apart[:room[layout]], "around", "so much at once, each in another place", bonus=w["around"]))
-        if self.on and self.on.layout == "one" and self.now - self.since >= SETTINGS["running"] and self.alive(self.on.names[0]):
+        if self.on and not at and self.on.layout == "one" and self.now - self.since >= SETTINGS["running"] and self.alive(self.on.names[0]):
             main = self.on.names[0]
             for n in ranked:                               # something else begins while this runs
                 if self.fade(self.rank.shown.get(n)) > 0:
@@ -401,8 +557,10 @@ class Director:
         def again(v):                                      # the same people, or others of the same fight in the same layout: no cut worth making
             on = self.on
             return on and v.layout == on.layout and v.kind != "swap" and (set(v.names) & now if len(v.names) > 1 else v.names == on.names)
-        return sorted((v for v in out if len(set(v.names) - now) <= free and not again(v)),
-                      key=lambda v: -v.value)
+        out = [v for v in out if len(set(v.names) - now) <= free and not again(v)]
+        if not out and not free:                           # every client is on air: first one of these alone, then others can be loaded
+            out = [self.view("one", [n], "one", "alone, so that others can be loaded") for n in self.on.names if self.alive(n) and n in self.by]
+        return sorted(out, key=lambda v: -v.value)
 
     def holds(self, v):
         """What a picture was chosen for still goes on: its people live, and those of one fight fight on in one place."""
@@ -524,6 +682,30 @@ class Director:
             return "cut", self.view(s["view"].layout, s["view"].names, "segment", g["title"]), "back to all of them"
         return None
 
+    # visits
+    def leave(self):
+        f = self.visit
+        f.left, f.stayed, f.began, self.visit, self.next = self.now, self.now - f.began, None, None, None
+
+    def turn(self):
+        """Goes to a focus, or leaves it."""
+        f = self.visit
+        if f and f.over(self.now):
+            self.leave()
+            return
+        if f or not SETTINGS.get("focus"):
+            return
+        due = [f for f in self.focuses.values() if f.due(self.now) and (f.hot > self.now or not self.segment)]
+        for f in sorted(due, key=lambda f: (f.hot <= self.now, f.left)):
+            self.visit, f.began = f, self.now
+            if self.views():
+                self.back = "%s: %s" % (f.title, f.why if f.hot > self.now else "its turn again" if f.left > 0 else "it has begun")
+                if self.segment:                           # something big does not wait for a segment to end
+                    self.segment_at, self.segment = self.now, None
+                self.next = None
+                return
+            self.visit, f.began = None, None               # nothing to see there now: the world goes on
+
     # when
     def spoiled(self):
         """Somebody on air has fallen, gone or stopped: the reason, or nothing."""
@@ -533,7 +715,7 @@ class Director:
                 return n + " is gone"
             if r.get("dead") == "yes" or r["health"] <= 1:
                 return n + " has fallen"
-            if self.worth(n) <= 5:
+            if self.worth(n) <= 5 and not (self.visit and n in self.visit.members):
                 return n + " has nothing more to show"
             if self.quiet(r):
                 return n + "'s match is over"
@@ -544,7 +726,8 @@ class Director:
         if not self.on:
             v = self.views()
             return ("cut", v[0], "the first") if v else None
-        if not self.segment:
+        self.turn()
+        if not self.segment and not self.visit:
             self.segment = self.open_segment()
             if self.segment:
                 return "prepare", self.segment["view"]
@@ -556,10 +739,17 @@ class Director:
         if self.first and self.on.kind == "rare":
             short = max(short, cr.HOLD.get(self.rows.get(self.on.names[0], {}).get("show"), short))
         ran, lead, ends = self.now - self.since, SETTINGS["lead"], self.spoiled()
-        if ran < (SETTINGS["see"] if ends else short - lead):   # a fall is worth seeing, and several pictures take a while to read
+        away = self.visit and not set(self.on.names) & self.visit.members    # on the way there: its picture comes as soon as it is loaded
+        if away and not ends and self.now - self.visit.began >= lead:
+            ends = self.back
+        if self.visit and not away and not ends and self.visit.finale(self.now) and self.on.layout == "one":
+            return None                                    # the fall in full
+        if ran < (SETTINGS["see"] if ends or away else short - lead):   # a fall is worth seeing, and several pictures take a while to read
             return None
         found = self.views()
         if not found:
+            if self.visit and (ends or ran >= long):       # nothing more to see there
+                self.leave()
             return None
         best = found[0]
         if self.next and self.holds(self.next):            # those loaded stay the next ones while what they show goes on
@@ -651,6 +841,19 @@ def walks(rows, names, wb):
                 pass
 
 
+def bosses(rows, focuses, wb):
+    """How much health the boss a focus fights has left (`wb ctl <name> near`), asked of one who fights it."""
+    for f in focuses:
+        r = next((r for r in rows if r["character"] in f.members and fighting(r) and on_boss(r)), None)
+        try:
+            out = r and subprocess.run([wb, "ctl", r["character"].lower(), "near", str(SETTINGS["reach"] + 20)], capture_output=True, text=True, timeout=2).stdout
+            m = out and re.search(r"%016x\s+(.+?)\s+level \S+ hp (\d+)/(\d+)" % int(r["target"]), out)
+            if m:
+                r["boss_name"], r["boss_left"] = m[1].strip(), int(m[2]) / max(int(m[3]), 1)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
 def viewers(path):
     try:
         return int(open(path).read().split()[-1])
@@ -677,6 +880,9 @@ def main():
         if switcher:
             switcher.say(line)
 
+    def there(v):
+        return d.visit and bool(set(v.names) & d.visit.members)
+
     with open(a.log, "a", buffering=1) as log:
         while not a.minutes or time.time() - start < a.minutes * 60:
             began = time.time()
@@ -693,17 +899,27 @@ def main():
                 rows = []
             if len(rows) >= 20:
                 looks += 1
+                said = {r["character"]: r.get("show") for r in rows}
                 cr.announce(rows, a.events, began)
+                if SETTINGS.get("focus"):                  # a gathering is a focus here, not a rare scene of each of its people
+                    for r in rows:
+                        if r.pop("event", None):
+                            r["show"] = said[r["character"]]
+                    try:
+                        d.announce(json.load(open(a.events)), began)
+                    except (OSError, ValueError, TypeError, AttributeError):
+                        pass
                 if not past:
+                    bosses(rows, d.focuses.values(), a.wb)
                     walks(rows, d.watched(rows), a.wb)
                 if kept:
                     kept.write(json.dumps(dict(at=began, rows=[{k: v for k, v in r.items() if k not in DULL} for r in rows])) + "\n")
                 try:
                     d.learn(rows, began)
                     if looks > 4 and not (switcher and switcher.held()):    # four looks: before that nobody has a past
-                        had = d.segment
+                        had = d.segment or d.visit
                         does = d.step()
-                        if had and not d.segment:
+                        if had and not d.segment and not d.visit:
                             say("caption")
                         if does and does[0] == "prepare":
                             say("prepare " + " ".join(does[1].names))
@@ -711,7 +927,7 @@ def main():
                             old, v = d.on, does[1]
                             others = [dict(layout=o.layout, names=o.names, value=o.value, kind=o.kind) for o in d.views()[:4] if o.names != v.names]
                             log.write(json.dumps(dict(
-                                at=round(began, 1), clock=time.strftime("%H:%M:%S", time.localtime(began)), layout=v.layout, names=v.names, kind=v.kind, why=v.why, sentence=d.sentence(v), value=v.value,
+                                at=round(began, 1), clock=time.strftime("%H:%M:%S", time.localtime(began)), layout=v.layout, names=v.names, kind=v.kind, why=v.why, sentence=d.sentence(v), focus=d.visit.title if there(v) else None, value=v.value,
                                 loaded=bool(d.next and set(v.names) <= set(d.next.names) | set(old.names if old else ())),
                                 share=v.share, before=does[2], lasted=round(began - d.since, 1) if old else None, viewers=viewers(a.viewers),
                                 where=[d.places.name(d.rows[n]) for n in v.names], says=[d.says(n) for n in v.names], roles=v.roles,
@@ -719,12 +935,14 @@ def main():
                             d.cut(v)
                             say("layout %s %s" % (v.layout, " ".join(v.names)))
                             say("why " + d.sentence(v))
-                            if v.kind == "segment":
+                            if there(v):
+                                say("caption " + d.visit.title)
+                            elif v.kind == "segment":
                                 say("caption " + (d.segment["subject"]["title"] if len(v.names) > 1 else d.sentence(v)))
                 except Exception as e:
                     print(time.strftime("%H:%M:%S"), "a look went wrong:", type(e).__name__, e, "line", e.__traceback__.tb_next and e.__traceback__.tb_next.tb_lineno, flush=True)
             if not past:
-                again = (SETTINGS["segments"] if d.segment else SETTINGS)["again"]
+                again = (SETTINGS["segments"] if d.segment else SETTINGS["focus"] if d.visit else SETTINGS)["again"]
                 time.sleep(max(0.2, again - (time.time() - began)))
     if kept:
         kept.close()
