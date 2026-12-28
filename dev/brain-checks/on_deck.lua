@@ -1,4 +1,4 @@
--- One told "on deck" boards a ship at a spot on its open deck (world/ride.lua, DECK); everybody else as before.
+-- One told "on deck" boards a ship by the opening in its rail (world/ride.lua, a dock's gate); everybody else as before.
 local inc = {}
 function include(n)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
@@ -13,9 +13,8 @@ wb = setmetatable({ name = "Ann", log = function() end, transports = function() 
 local ride, sea = include("ride"), include("over_sea")
 local ROUTE = { name = "Undercity-Orgrimmar zeppelin", from = { map = 1, x = 1331, y = -4649, z = 54, at = "b" }, to = { map = 0, x = 2064, y = 289, z = 97, at = "a" } }
 for _, r in ipairs(ride.ROUTES) do
-  local zeppelin = r.name:find("zeppelin") ~= nil
   for _, d in ipairs({ r.a, r.b }) do
-    if (d.gate ~= nil) ~= zeppelin or d.gate and (math.sqrt((d.x - d.gate.x) ^ 2 + (d.y - d.gate.y) ^ 2) > 25 or math.abs(d.z - d.gate.z) > 1) then expect(false, "a gate on the platform by its master", d.at) end
+    if not d.gate or #d.gate.deck ~= 3 or (math.sqrt((d.x - d.gate.x) ^ 2 + (d.y - d.gate.y) ^ 2) > 25 or math.abs(d.z - d.gate.z) > 1) then expect(false, "a gate by every dock", d.at) end
   end
 end
 local function board(entry)
@@ -26,7 +25,6 @@ end
 memory = {}
 expect(board(164871) and got.n == 1, "not told: beside the crew, as before", got and got.n)
 expect(sea.input("on deck") == true, "told: on deck")
-expect(board(176310) and got.n == 4 and got[2] == 9.45 and got[4] == 11.74, "at the spot of the Bravery", got and got.n)
 ROUTE = ride.ROUTES[1].name:find("Undercity") and { name = ride.ROUTES[1].name, from = ride.ROUTES[1].b, to = ride.ROUTES[1].a }
 local walked, how = {}, "going"
 local function at(x, y, map, z) return ride.step({ tick = 200 + #walked, time = 50, map = map or 1, x = x, y = y, z = z or 54 }, ROUTE, function(_, p, w) walked[#walked + 1] = { p.x, w } return how end) end

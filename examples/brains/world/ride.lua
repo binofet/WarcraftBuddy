@@ -21,6 +21,9 @@ local M = {}
 -- three are one model; the melee lead, 28 Dec, from the collision models and the stops in the client's data). A dock's
 -- `gate`: the place on the platform 1.5 yd before its edge, which reaches into that opening while the ship lies there.
 local PORT, STARBOARD = { -5.0, -2.0, -17.8 }, { -5.0, -14.0, -17.8 }
+-- The boats likewise, of two builds; there the place on the pier is about 1 yd before its edge.
+local HUMAN_PORT, HUMAN_STARBOARD = { -1.0, 9.0, 6.1 }, { -1.0, -9.0, 6.1 }        -- The Lady Mehley, The Bravery
+local ELF_PORT, ELF_STARBOARD = { 3.0, 8.5, 5.0 }, { 3.0, -8.5, 5.0 }              -- Elune's Blessing
 
 M.ROUTES = {
   -- proven: the ways ridden once by order through this file and watched
@@ -42,21 +45,27 @@ M.ROUTES = {
   -- 04:19-04:20; Menethil to Theramore by Elntok's ordered ride, 04:30-04:34
   -- (boarded 04:32:29 first try, off at 613/613), watched as Thrall asked.
   { name = "Menethil-Theramore boat", proven = true, side = "alliance",
-    a = { map = 0, x = -3896.0, y = -596.4, z = 5.6, at = "the Menethil pier" },
-    b = { map = 1, x = -4006.6, y = -4730.7, z = 5.5, at = "the Theramore pier" } },
+    a = { map = 0, x = -3896.0, y = -596.4, z = 5.6, at = "the Menethil pier",
+      gate = { x = -3897.4, y = -598.0, z = 5.5, deck = HUMAN_PORT } },
+    b = { map = 1, x = -4006.6, y = -4730.7, z = 5.5, at = "the Theramore pier",
+      gate = { x = -4006.4, y = -4730.0, z = 5.3, deck = HUMAN_STARBOARD } } },
   -- The Draenei's way off their islands (181646; a loop of 240 s, a minute at
   -- each end). The pier spots are from the navigation data, 15 yd from where the
   -- ship stops, a whole walk to each. Proven both ways by Elngor's ordered rides,
   -- 25 Dec 09:37-09:41, first try at each pier, watched by the Alliance lead.
   { name = "Azuremyst-Auberdine boat", proven = true, side = "alliance",
-    a = { map = 530, x = -4265.0, y = -11332.2, z = 5.9, at = "the Azuremyst pier" },
-    b = { map = 1, x = 6544.7, y = 924.3, z = 6.2, at = "the Auberdine pier" } },
+    a = { map = 530, x = -4265.0, y = -11332.2, z = 5.9, at = "the Azuremyst pier",
+      gate = { x = -4261.0, y = -11328.4, z = 5.8, deck = ELF_STARBOARD } },
+    b = { map = 1, x = 6544.7, y = 924.3, z = 6.2, at = "the Auberdine pier",
+      gate = { x = 6544.3, y = 928.0, z = 6.0, deck = ELF_PORT } } },
   -- And on to the Eastern Kingdoms (176310; a loop of 234 s), from another pier
   -- a short walk off. Measured the same way. Proven both ways by Elngor's
   -- ordered rides, 25 Dec 09:59-10:04, the first after 76 s of waiting.
   { name = "Auberdine-Stormwind boat", proven = true, side = "alliance",
-    a = { map = 1, x = 6420.4, y = 822.8, z = 6.2, at = "the Auberdine south pier" },
-    b = { map = 0, x = -8650.2, y = 1331.0, z = 5.6, at = "the Stormwind Harbor pier" } },
+    a = { map = 1, x = 6420.4, y = 822.8, z = 6.2, at = "the Auberdine south pier",
+      gate = { x = 6420.2, y = 819.7, z = 5.8, deck = HUMAN_PORT } },
+    b = { map = 0, x = -8650.2, y = 1331.0, z = 5.6, at = "the Stormwind Harbor pier",
+      gate = { x = -8644.0, y = 1333.2, z = 5.7, deck = HUMAN_PORT } } },
   -- To the south of the Eastern Kingdoms, which nobody reaches on foot from the
   -- Undercity: by Grom'gol to Stranglethorn, Westfall and the Deadmines. The spots
   -- are the zeppelin masters', the stops 13 to 28 yd from them by the client's path
@@ -189,13 +198,9 @@ function M.resting(obs)
   return till ~= nil and obs.tick < till and till - obs.tick <= 7200
 end
 
--- For one told "on deck" (over_sea.lua) only, until each has been stepped over and looked at: at a dock with a `gate` it
--- waits there, boards into the opening and steps off to the gate. For the boats a place on the open deck, by the ship's
--- entry (without, wb.board puts us beside one of the crew, and that was the galley of the Bravery): between two of the crew
--- on one deck, by the melee lead from the published creature table, so the height is right; a rail or a hatch may be in the way.
-M.DECK = {
-  [176310] = { 9.45, 4.05, 11.74 },      -- The Bravery
-}
+-- For one told "on deck" (over_sea.lua) only, until each has been stepped over and looked at: it waits at the dock's `gate`,
+-- boards into the opening of the rail and steps off to the gate. (Without, wb.board puts us beside one of the crew, and that
+-- was the galley of the Bravery.)
 -- Memory may hold a dock from before this rule: one without a gate.
 local function gate(dock)
   return memory.on_deck == true and type(dock.gate) == "table" and type(dock.gate.deck) == "table" and dock.gate or nil
@@ -295,7 +300,7 @@ local function step(obs, route, walk)
   local t = docked(obs, route.to)
   if t and obs.tick - (r.board_at or -999) > 20 then
     r.board_at, r.tries = obs.tick, r.tries + 1
-    local spot = by and by.deck or memory.on_deck == true and M.DECK[t.entry]
+    local spot = by and by.deck
     if spot then wb.log(string.format("onto the deck of the %s, at %.1f %.1f %.1f on it", route.name, spot[1], spot[2], spot[3])) end
     local ok, why
     if spot then ok, why = wb.board(t.guid, spot[1], spot[2], spot[3]) else ok, why = wb.board(t.guid) end
