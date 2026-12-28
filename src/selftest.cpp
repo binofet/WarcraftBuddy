@@ -3589,16 +3589,20 @@ void test_relay() {
     const std::string to = text.substr(12, text.size() - 20);
     for (int i = 0; i < 200; ++i)
       while (!say(bob, to, strf("picture %d", i)) && errno == EAGAIN) usleep(200);
+    std::string list(reinterpret_cast<char*>(in), 20);   // The camera asks who watches, and looks for its own name.
+    list[4] = bus::kCtlReply;
+    CHECK(std::string(at.sun_path) == to && say(bob, to, list + "subscriber=" + to + " packets batches=200"));
     for (int i = 0; i < 100 && say(bob, to, "more"); ++i) usleep(30000);   // Until the camera is gone and we are told.
     CHECK(!say(bob, to, "more"));
   });
   got.clear();
   std::vector<uint8_t> ask(20);
   std::memcpy(ask.data(), &bus::kMagic, 4), ask[4] = bus::kCtlRequest;
-  CHECK(say(anna, a + "/bob.sock", std::string(ask.begin(), ask.end()) + "spectate on " + a + "/camera.view packets"));
+  CHECK(say(camera, a + "/bob.sock", std::string(ask.begin(), ask.end()) + "spectate on " + a + "/camera.view packets"));
   bool all = true;
   for (int i = 0; i < 200; ++i) all = all && hear(camera, &from) == strf("picture %d", i) && from == a + "/bob.sock";
   CHECK(all);
+  CHECK(hear(camera, &from).substr(20) == "subscriber=" + a + "/camera.view packets batches=200");
   close(camera), unlink((a + "/camera.view").c_str());
   pictures.join();
   // Who ends there is gone here; and nobody's own name is taken.
