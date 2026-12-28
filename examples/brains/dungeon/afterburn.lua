@@ -43,6 +43,9 @@ local function ahead(obs, m)
   if not left then memory.afterburn[m.guid] = nil return 0 end
   local b = memory.afterburn[m.guid]
   if type(b) ~= "table" or type(b.hp) ~= "number" or type(b.time) ~= "number" or obs.time < b.time or obs.time - b.time > 1 then b = { hp = m.health } memory.afterburn[m.guid] = b end
+  -- Another most health than a moment ago: a shape left or a blessing gone, no strike. (Nordan, a druid, the Lower Spire,
+  -- 28 Dec 2026, 01:22:04: 5,220 in bear form, 4,400 out of it, read as a wound of 820 "strikes" for five minutes.)
+  if b.most ~= m.max_health then b.most, b.hp = m.max_health, m.health end
   if m.health < b.hp then
     if b.struck then b.gap = obs.time - b.struck end
     b.struck, b.takes = obs.time, b.hp - m.health
@@ -66,6 +69,9 @@ function M.step(obs, camp)
   local worst, least, most, soon
   local function look(m, far)
     local takes, dies = ahead(obs, m)
+    -- Whole: no heal does anything for it yet; the next strike brings it back here. (The same five healed one at full
+    -- health from 01:22:04 to about 01:27, and nobody drank or went on.)
+    if type(m.max_health) == "number" and m.health >= m.max_health then return end
     if takes >= m.health and (not least or m.health < least) and (far == nil or wb.sight(m.guid) ~= false) then worst, least, most, soon = m, m.health, takes, dies end
   end
   look(obs)
