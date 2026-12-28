@@ -1,0 +1,100 @@
+{
+ "_": "Read again whenever it changes, while tools/stream_director.py runs. All are FIRST VALUES, set by eye on 27 December 2026 and to be replaced by what the log shows (each choice with its length and the viewers beside it).",
+ "clients": 5,
+ "lead": 5,
+ "_lead": "Seconds before a cut at which the next people are named, so that their clients are loaded: SWITCHER.md, five clients in turn have 5 s each.",
+ "again": 4,
+ "_again": "Seconds between two looks at everybody; the ranking's own rhythm (camera_rank.py --every).",
+
+ "see": 8,
+ "_see": "Seconds a picture stays at least, even when somebody in it falls: the fall is the thing to see.",
+
+ "places": {"one": 1, "split": 2, "four": 4, "five": 5, "pip": 2},
+ "seconds": {"one": [16, 45], "split": [14, 30], "four": [12, 26], "five": [12, 24], "pip": [14, 30]},
+ "_seconds": "At least, at most. Between the two it stays while nothing else is better. Four or five need time to be found by the eye.",
+
+ "weights": {
+  "sides": 34, "team": 30, "party": 40, "crowd": 30, "around": 26, "aside": 30,
+  "into": 26, "closer": 22, "breath": 60,
+  "same_layout": 30, "same_scene": 55, "stay": 60, "same_face": 60, "share": 110, "tired": 1.5, "boss": 15, "keep": 25, "fall": 80
+ },
+ "_weights": {
+  "sides": "two who fight each other, one from each side: split",
+  "team": "one boss, several of those who fight it: four, or split",
+  "party": "one party in a dungeon, no boss: all five, or the one who holds and the one who mends",
+  "crowd": "a focus where nobody fights: four of its people",
+  "around": "good things in several places at once: four or five",
+  "aside": "something begins elsewhere while a main thing runs: the small picture",
+  "into": "after several at once, the best of them alone",
+  "closer": "from one of a fight to all of it, or from all to one",
+  "breath": "after a big moment, one quiet picture",
+  "same_layout": "against the layout just used, fading over fade seconds",
+  "same_scene": "against a place just seen, fading over fade seconds",
+  "stay": "a minute, against staying in one place, unless a boss is fought there",
+  "same_face": "against somebody who was on not long ago, fading over the ranking's own rest for that share",
+  "share": "for a share of the ranking (Raids, Dungeons, ...) that has had less air than its weight there",
+  "tired": "a second, for what is on once its least time is over",
+  "keep": "so much better must another be before it takes the place of those already loaded",
+  "fall": "one large picture while a boss of a focus is about to fall, and just after",
+  "boss": "for a fight whose target is a boss"
+ },
+ "fade": 240,
+ "memory": 900,
+ "_memory": "Seconds of airtime the shares are counted over; half as much counts after half of it.",
+ "new": 30,
+ "_new": "Seconds for which a thing elsewhere has just begun and may come in as the small picture.",
+ "running": 14,
+ "_running": "Seconds a main thing has been on before anything comes in beside it.",
+
+ "reach": 41,
+ "_reach": "Yards within which two who go for each other are in one fight to look at: the game's own longest attack, a hunter's 35 and 6 by talent.",
+ "by_cast": ["mining", "herbs", "skinning", "crafting", "fishing"],
+ "_by_cast": "Work that is seen by its casts: who stands without one is not at it.",
+ "standing": 1100,
+ "_standing": "Milliseconds without a step from which somebody stands: one who walks shows up to 1,000 too, as the server hears of each step late (nine people, 80 s, 27 December).",
+
+ "words": {"mining": "mining", "herbs": "picking herbs", "skinning": "skinning", "crafting": "at the workbench", "fishing": "fishing", "tavern": "in the tavern", "birth": "new in the world", "journey": "on a long road"},
+ "stage": {
+  "page": "fx", "page_file": "", "keep": 5, "great_cut": "", "text": "", "text_command": "", "text_every": 60, "frames": false,
+  "by": "DIRECTED LIVE BY AI", "by_other": "",
+  "layouts": {"sides split": "duel", "team split": "mypip", "split": "duel", "four": "quad", "five": "wall5", "pip": "mypip"},
+  "_": "How it looks on air. layouts: which of the switcher's layouts a choice takes, by its kind and layout or by its layout alone; one the switcher does not have is not used. page: the page over the picture that gets mode, vs, frames and text (--pages). great_cut: 'NAME-OR-FILE MS', the cut to a focus; empty: a plain one. text: the running line, parts between |; text_command: a command that prints it, a part a line, asked every text_every seconds. page_file: the page itself, laid again when it is gone after a restart (looked at every keep seconds). by, by_other: who directs, in the head. frames: the page draws them round the smaller pictures; the owner wants none."
+ },
+ "seat": {
+  "silence": 600, "hints": 3,
+  "_": "With --pause: the other one's seat is free so many seconds after its last order (the rule of the live set; an agent's longest pause between two orders was 176 s, 99 of 100 under 100 s: 137 orders, 27 December 18:52 to 19:27, bridge.log). hints: how many next pictures are written down for it."
+ },
+ "stay_with_boss": ["Dungeons", "Raids"],
+ "_stay_with_boss": "Shares of the ranking in which a boss fight on air is shown until it is decided. Not battlegrounds: a general there is a boss too.",
+ "focus": {
+  "every": 480, "soon": 45, "rest": 1.0, "for": [90, 300], "again": 2,
+  "layouts": ["three", "five", "four", "split"], "cast": ["holds", "mends", "strikes", "hurt", "strikes"],
+  "big": {"before": 30, "pull": 40, "low": 0.3, "near_fall": 0.2, "again": 8, "death": 12, "after": 30},
+  "_": "What the stream comes back to: every entry of the events file with people or a place (who, with, map, place), from its start to its end. every: seconds between two visits; soon: when something big goes on there; rest: but at least so many times as long as the last visit was, unless a pull or a fall is known (log, pulls). for: how long a visit is, at least and at most; a boss fight is stayed with until the most. layouts: the first that exists and can be filled, the holder in the large place; cast: who comes in which place. Each of these can stand in the entry itself too, or under its title in entries.",
+  "entries": {},
+  "_for": "The boss kills of our raids took 33 to 344 s from the pull, half of them under 110 (24 kills, 23 to 26 December, raid-maldan.log).",
+  "_big": "Seconds something counts as big: before a pull whose time is known (`pulls` in the entry, unix seconds), after a pull, a death, a fall. low: health of the one who holds; near_fall: health of the boss (parts of 1); again: seconds these two count from each look.",
+  "signs": [
+   {"match": "RAID \\S+ at (.+)'s door: healers' mana", "means": "they make ready for \\1", "for": 60},
+   {"match": "RAID \\S+ pulling (.+?) from his door", "means": "\\1 is waited for", "for": 40, "urgent": false},
+   {"match": "FIGHT BEGINS on (.+) at \\d+ yards", "means": "\\1 is pulled", "for": 40, "pull": true},
+   {"match": "RAID \\S+ run \\d+ end .+: wipe", "means": "the whole raid has fallen", "for": 30, "urgent": false, "over": true},
+   {"match": "DG \\S+ wipe: all five down", "means": "the whole party has fallen", "for": 30, "urgent": false, "over": true},
+   {"match": "(?:RAID|DG) \\S+ boss down (.+?)(?: \\(seen by .*)?$", "means": "\\1 has fallen", "for": 30, "fell": true, "over": true}
+  ],
+  "_signs": "Lines of the log an entry names (log: a path), and what they tell. urgent: false: worth saying, no reason to come back early; pull: the boss is fought from here on; over: no longer; fell: he is dead. (27 December: the line of the door came 527 s before the fight it speaks of.)"
+ },
+ "segments": {
+  "every": 1200, "first": 300, "for": 90, "together": [12, 30], "alone": [6, 20], "before": 3, "again": 1,
+  "_": "Every so many seconds, the first after so many, so long in all. Together: at least; after the second, one who stands at it is taken though nobody is about to begin. Alone: at least, at most; it ends when the person walks on. Before: seconds before somebody arrives at which it is cut to. Again: seconds between two looks while a segment runs.",
+  "_before": "Those who gather stand 1 to 3 s for one pick and 5 to 15 s for a vein or a beast with several (368 stops, 27 December 17:11 to 17:43).",
+  "_subjects": "In turn, those with enough people. show: what a policy announces (wb.show), or fishing. where: fields of `wb discover`, a list of values or {from, to}. layouts: the largest that can be filled. Any number above can stand in a subject too. roll: a roll call of the best there is, seconds each; many: how many.",
+  "subjects": [
+   {"title": "At work in Emberfallen", "show": ["mining", "herbs", "skinning", "crafting", "fishing"], "layouts": ["four", "split"]},
+   {"title": "Roll call", "roll": 2, "many": 12},
+   {"title": "Newborn in Emberfallen", "where": {"level": {"from": 1, "to": 3}}, "layouts": ["four", "split", "one"]},
+   {"title": "On the road", "show": ["journey"], "layouts": ["four", "split", "one"]},
+   {"title": "In the taverns", "show": ["tavern"], "layouts": ["four", "split"]}
+  ]
+ }
+}
