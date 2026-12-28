@@ -1,5 +1,5 @@
 -- The zeppelins to Grom'gol: taken where they shorten the way, and never the wrong one of a tower's two.
-function include() return {} end
+function include(n) return n == "journey" and { tick = function() end } or {} end
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 memory = {}
