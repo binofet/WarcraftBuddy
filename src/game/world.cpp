@@ -435,26 +435,26 @@ void World::apply_self_move(uint64_t guid, const Vec3& position, float orientati
   if (listener_) listener_->on_move(*e, now_ms);
 }
 
-bool World::apply_monster_move(ByteView body, uint64_t now_ms) {
-  Reader r(body);
-  uint64_t guid = r.packed_guid();
+bool World::read_monster_move(Reader& r, uint64_t now_ms, MonsterMove* move) {
   r.u8();
   Vec3 current = read_vec3(r);
   uint32_t id = r.u32();
   uint8_t kind = r.u8();
   if (!r.ok() || !sane(current)) return false;
 
-  Spline spline;
+  Spline& spline = move->spline;
+  spline = {};
   spline.id = id;
   spline.start_ms = now_ms;
-  float final_angle = 0;
-  bool has_final_angle = false;
+  move->from = current;
+  move->kind = kind;
+  move->has_final_angle = false;
   if (kind != kMoveStop) {
     if (kind == kMoveFacingSpot) r.skip(12);
     else if (kind == kMoveFacingTarget) r.u64();
     else if (kind == kMoveFacingAngle) {
-      final_angle = r.f32();
-      has_final_angle = true;
+      move->final_angle = r.f32();
+      move->has_final_angle = true;
     }
     spline.flags = r.u32();
     if (spline.flags & kSplineAnimation) r.skip(5);
@@ -486,6 +486,19 @@ bool World::apply_monster_move(ByteView body, uint64_t now_ms) {
     for (const Vec3& p : spline.path)
       if (!sane(p)) return false;
   }
+  return true;
+}
+
+bool World::apply_monster_move(ByteView body, uint64_t now_ms) {
+  Reader r(body);
+  uint64_t guid = r.packed_guid();
+  MonsterMove move;
+  if (!read_monster_move(r, now_ms, &move)) return false;
+  const Vec3 current = move.from;
+  const uint8_t kind = move.kind;
+  const float final_angle = move.final_angle;
+  const bool has_final_angle = move.has_final_angle;
+  Spline& spline = move.spline;
 
   Entity* e = find_mutable(guid);
   if (!e) return true;

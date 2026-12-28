@@ -127,6 +127,8 @@ class Character : public ActionSink {
   // `spots`, in the transport's frame: where to stand, and further ones to walk to from there.
   std::string board(uint64_t guid, const std::vector<Vec3>& spots);
   std::string deck_walk(const std::vector<Vec3>& spots);
+  std::string board_player(uint64_t guid);   // Into a seat of that player's vehicle, and out of it.
+  std::string leave_vehicle();
   // `by`: points on deck to walk along first, the last being where one steps off.
   std::string alight(const Vec3* at, const std::vector<Vec3>& by);
   void place_self_from_world();
