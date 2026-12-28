@@ -4,11 +4,16 @@
 -- the Viewing Room Door, whose key Rattlegore had left in Sevsyn's bag and in Hoxsyn's.
 -- "no path: a shut door", two bosses behind it given up; one click by Hoxsyn, sent up
 -- by hand at 03:00:12, opened it. Uther's finding.)
+-- Asked only once the leader stands before it, out of a fight, and heeded only while the
+-- asking goes on: nobody is sent ahead of the tank. (Ventok, rogue, Vendan's five, the same
+-- door, 03:10:39 to 03:14:01: asked when the way was planned, went up alone, 68 yards from
+-- the leader, into a living pack, and died there twice. Uther's finding.)
 local camp = include("camp")
 local M = {}
 local WORD = "unlock"
 local CLICK, AGAIN, CLICKS = 4, 8, 3   -- as shut_doors.lua
 local CALL = 40                        -- ticks between two words, as for "by"
+local HOLDS = 60                       -- ticks a word holds: as long as a member's own "hi" does in party.lua
 
 -- The leader, at each walk that such a door bars.
 function M.call(obs, o, wants, say)
@@ -30,7 +35,10 @@ end
 function M.heard(peer, text, leader)
   local guid = type(text) == "string" and string.match(text, "^" .. WORD .. " (%x+)$")
   if not guid then return false end
-  if peer == leader and not (type(memory.unlock) == "table" and memory.unlock.guid == guid) then memory.unlock = { guid = guid, n = 0 } end
+  if peer == leader then
+    if not (type(memory.unlock) == "table" and memory.unlock.guid == guid) then memory.unlock = { guid = guid, n = 0 } end
+    memory.unlock.word = memory.now or 0
+  end
   return true
 end
 
@@ -43,7 +51,8 @@ function M.step(obs, say)
     memory.unlock = nil
     return false
   end
-  if type(u) ~= "table" or type(u.guid) ~= "string" or type(u.n) ~= "number" then return over() end
+  if type(u) ~= "table" or type(u.guid) ~= "string" or type(u.n) ~= "number" or type(u.word) ~= "number" then return over() end
+  if obs.time < u.word or (obs.time - u.word) * 4 > HOLDS then return over(u.said and "the leader asks for the door no more: we stay with the others") end
   if obs.in_combat or obs.dead or obs.ghost then return false end
   local o
   for _, x in ipairs(obs.objects or {}) do if x.guid == u.guid then o = x end end

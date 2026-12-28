@@ -171,7 +171,8 @@ function M.before(place, creature, approach)
   local hand = M.by_hand(o) and not (tried and tried.n >= 3 and now.tick - tried.at >= AGAIN)
   if not hand then
     once("wall", o, string.format("%s stands shut across our way to %.0f %.0f: no way there while it does", name, place.x, place.y))
-    if leads and row and now.map == row.map and common(o) then
+    -- Only from the door itself, where the leader has led the party (key_holder.lua).
+    if leads and row and now.map == row.map and leaf_off(d.leaf) <= 6 and math.abs((now.z or 0) - d.leaf[8]) < 5 and common(o) then
       local may, wants = camp.may_use(now, o)
       if not may and type(wants) == "string" and not string.find(wants, "a script", 1, true) then include("key_holder").call(now, o, wants, say) end
     end

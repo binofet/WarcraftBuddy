@@ -58,7 +58,9 @@ local ME = "0000000000000300"
 local DOOR, KEY = "F11002AC3F000022", 13873
 local LOCK = { [175167] = { id = 1199, ways = { { item = KEY } } } }
 -- `opt.who` in Scholomance before the Viewing Room Door; the key in its bag or not; the word at tick 14.
+local asked_at   -- where the leader stood at the first word
 local function scene(opt)
+  asked_at = nil
   local used, went, open = 0, 0, false
   local who = opt.who or "Degbel"
   local mine = who == "Degdan" and ME or "0000000000000404"
@@ -87,10 +89,11 @@ local function scene(opt)
     if who ~= "Degdan" then
       on_message("Degdan", "hi 289 tank 0 0 0 1 0 0 - 0")
       on_message("Degdan", "st ready 289 189.0 74.0 105.0 none 0 0 0 none 0 0 0")
-      if t % 40 == 14 and not opt.quiet then on_message(opt.from or "Degdan", "unlock " .. DOOR) end
+      if t % 40 == 14 and not opt.quiet and not (opt.once and t > 14) then on_message(opt.from or "Degdan", "unlock " .. DOOR) end
     end
     decide(o)
     if who == "Degdan" and opt.walk and t > 14 then wb.move_to(103, 74, 105) end
+    if not asked_at then for _, s in ipairs(told) do if string.find(s, "unlock", 1, true) then asked_at = x end end end
   end
   return used, went, open
 end
@@ -100,6 +103,8 @@ local function words() local n = {} for _, s in ipairs(told) do local to = strin
 local used, went, open = scene({ key = true })
 expect(used == 1 and went > 0 and open, "whoever has the key goes up and opens it, one click", used .. " " .. went .. " " .. all())
 expect(has("Viewing Room Door: we can open it"), "and says so", all())
+used, went = scene({ key = true, once = true, x = 340, ticks = 160 })
+expect(used == 0 and went > 0 and went < 70 and has("asks for the door no more"), "the leader asks no more: we stay with the others", used .. " " .. went .. " " .. all())
 used, went = scene({})
 expect(used == 0 and went == 0, "without the key: nothing", used .. " " .. went)
 expect(scene({ key = true, quiet = true }) == 0, "not asked: nothing", all())
@@ -108,6 +113,7 @@ expect(scene({ key = true, stuck = true, ticks = 48 }) == 3, "it stays shut: thr
 expect(scene({ key = true, memory = "x" }) == 1, "memory of another shape: no error", all())
 used = scene({ who = "Degdan", walk = true, ticks = 70 })
 local w = words()
+expect(used == 0 and asked_at and asked_at <= 180.5, "the leader walks up to it first, and asks only there (Ventok, 03:10:39)", tostring(asked_at) .. " " .. all())
 expect(used == 0 and w.degbel and w.degmir and w.degzan and w.degvar and w.degbel <= 2, "the leader before it: asks the party, every ten seconds", tostring(w.degbel) .. " " .. all())
 expect(has("Viewing Room Door wants item 13873"), "and says what it wants", all())
 used = scene({ who = "Degdan", walk = true, key = true })
