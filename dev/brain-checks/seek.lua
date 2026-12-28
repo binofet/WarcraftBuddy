@@ -143,4 +143,16 @@ do
 end
 memory.struck_far, memory.sought = "x", "x"
 expect(include("seek").heard("ourmir", "struck 530") and not include("seek").heard("ourmir", "struck by"), "memory of another shape: no error; other words are not taken", "")
+-- Gone in by the door a moment ago and struck in there, its last word from outside: not
+-- sought on the land. (Guxdan's five at the Armory, 2026-12-27 17:04:05: 1,375 yards off.)
+do
+  local seek = include("seek")
+  local function who(mx, my, hx, hy)
+    said, memory = {}, { now = 1000, struck_far = { bexhil = { map = 0, time = 990 } }, heard = { bexhil = { time = 996, map = 0, x = hx, y = hy, role = "damage" } } }
+    return seek.who({ time = 1000, map = 0, x = 2883.2, y = -837.3, party = { { name = "Bexhil", online = true, x = mx, y = my, distance = math.sqrt((mx - 2883.2) ^ 2 + (my + 837.3) ^ 2) } } },
+                    function(_, t) said[#said + 1] = t end, { map = 0, x = 2885, y = -822 })
+  end
+  expect(who(1610.8, -323.4, 2885, -824) == nil and #said == 0, "two steps inside, its word from before the door: not sought", said[1])
+  expect(who(2300, -837, 2310, -837) == "bexhil", "its word and its frame at one place, 580 yards off: gone to", tostring(said[1]))
+end
 if bad > 0 then error("failed: " .. bad) end

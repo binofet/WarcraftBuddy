@@ -49,6 +49,12 @@ function M.who(obs, say, door)
     local name = string.lower(m.name or "")
     local h = type(memory.heard) == "table" and memory.heard[name]
     local here = m.online and type(m.x) == "number" and type(m.distance) == "number" and recent(h, now) and h.map == obs.map
+    -- Its frame shows where it stands in the dungeon, its word of some seconds ago that it
+    -- was out here: gone in by the door since. Nobody walks 250 yards in those fifteen
+    -- seconds. (Guxdan's five, the Armory, 2026-12-27 17:04:05: "bexhil fights alone, 1375
+    -- yards off", two steps inside; the leader turned about at the portal, those inside
+    -- came out to it, and so on every ten seconds.)
+    if here and type(h.x) == "number" and type(h.y) == "number" and math.sqrt((m.x - h.x) ^ 2 + (m.y - h.y) ^ 2) > ROAD then here = false end
     if s and s.name == name then
       if not here or m.distance <= WITH then
         say(obs, here and name .. " is with us again: on as before" or name .. " is off this land: not sought any more")
