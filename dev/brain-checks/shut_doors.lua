@@ -182,4 +182,16 @@ expect(ok == false and #used == 3, "three pulls and still shut: no way", tostrin
 yard.ready = false
 look("sfk", 441, inside)
 expect(wb.move_to(-231, 2105, 79.8) and raw[#raw][1] == "to", "open: out")
+-- 6. One step of the way from the door down the whole stair behind it (the same five,
+-- 16:42:12, on the way to Silverlaine: the client's own points).
+fresh("sfk")
+yard.ready = true
+doors = { yard }
+points = { { -240.9, 2158.1, 90.8 }, { -234.7, 2176.0, 83.6 }, { -213.3, 2197.3, 79.8 } }
+look("sfk", 500, { x = -240.9, y = 2158.1, z = 90.6 })
+ok, why = wb.move_to(-275.3, 2297.4, 76.2)
+expect(ok == false and #raw == 0 and string.find(why or "", "no path", 1, true), "a step from the shut door down the stair: no way", tostring(ok) .. " " .. #raw)
+points = { { -240.9, 2158.1, 80 }, { -234.7, 2176.0, 83.6 } }
+look("sfk", 501, { x = -240.9, y = 2158.1, z = 80 })
+expect(wb.move_to(-275.3, 2297.4, 76.2), "ten yards below the door: passes under it")
 if bad > 0 then error(bad .. " wrong") end
