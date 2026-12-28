@@ -837,6 +837,28 @@ static void test_caster() {
     world.channeling(me, 151000, &spell, &left);
     CHECK(spell == 0 && left == -1);
   }
+  // The aura states the server reports for a unit: state n is bit n-1 of the mask.
+  // A field update carrying them lands on the unit; a cut-off update reads what is
+  // there and concludes nothing more.
+  {
+    Writer states;
+    states.u32(1).u8(0);
+    packed(states, me);
+    states.u8(2).u32(0).u32(1u << 29);  // Two mask words: field 0x3d lives in the second.
+    states.u32(0x49);  // States 1, 4 and 7: defense, frozen and the hunter's parry.
+    std::string error;
+    CHECK(world.apply_update(states, false, 155000, &error));
+    CHECK(world.find(me)->u32(field::UNIT_AURA_STATE) == 0x49);
+
+    Writer cut_states;  // Two fields, the second value missing.
+    cut_states.u32(1).u8(0);
+    packed(cut_states, me);
+    cut_states.u8(2).u32(1u << 22).u32(1u << 29);  // Fields 0x16 and 0x3d.
+    cut_states.u32(111);  // The first value is there...
+    CHECK(!world.apply_update(cut_states, false, 156000, &error));
+    CHECK(world.find(me)->u32(field::UNIT_CHANNEL_SPELL) == 111);  // What was there was read.
+    CHECK(world.find(me)->u32(field::UNIT_AURA_STATE) == 0x49);    // The cut part concluded nothing.
+  }
 }
 
 static void test_auras_and_combat() {
@@ -3067,6 +3089,77 @@ static void test_post() {
   rmdir(dir.c_str());
 }
 
+// The lit-up question, asked of the states a unit carries and the states a spell names.
+static void test_lit_up_logic() {
+  CHECK(!aura_state_lit(0, 1, 0));           // Riposte with no states: not lit.
+  CHECK(aura_state_lit(1, 1, 0));            // The defense state a parry or block lights.
+  CHECK(!aura_state_lit(2, 1, 0));           // Another state carried, not the one wanted.
+  CHECK(aura_state_lit(64, 7, 0));           // The hunter's parry state.
+  CHECK(!aura_state_lit(0xffffffffu, 0, 0)); // A spell that names no state: nothing to light.
+  CHECK(!aura_state_lit(4096, 0, 12));       // A spell that names only a forbidden state.
+  CHECK(aura_state_lit(1, 1, 2));            // Wanted state carried, forbidden state absent.
+  CHECK(!aura_state_lit(3, 1, 2));           // Wanted state carried, forbidden state carried too.
+  CHECK(!aura_state_lit(0, 33, 0));          // A state the mask cannot carry: not lit.
+}
+
+// wb.lit_up and wb.aura_state, answered from the states a book reports and the client's
+// spell data. Needs WB_DBC_DIR like the spell data tests.
+static void test_lit_up_word() {
+  using namespace brain;
+  const char* dir_env = getenv("WB_DBC_DIR");
+  if (!dir_env || !*dir_env) {
+    fprintf(stderr, "lit up: skipped (set WB_DBC_DIR to the dbc directory)\n");
+    return;
+  }
+  const SpellData* spells = spell_data(dir_env);
+  if (!spells) {
+    fprintf(stderr, "lit up: skipped (the dbc directory holds no spell data)\n");
+    return;
+  }
+  std::string dir = "/tmp/wb-selftest-litup-" + std::to_string(getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua",
+             "function decide(obs) local phase = litup_phase or 0 litup_phase = phase + 1 "
+             "if phase == 0 then "
+             "  assert(wb.aura_state() == 0) assert(wb.aura_state('f130000123000001') == nil) "
+             "  assert(wb.lit_up(14251) == false) assert(wb.lit_up(635) == false) "
+             "  assert(wb.lit_up(999999) == nil) "
+             "elseif phase == 1 then "
+             "  assert(wb.aura_state() == 1) assert(wb.lit_up(14251) == true) "
+             "  assert(wb.lit_up(19306) == false) "
+             "else "
+             "  assert(wb.aura_state() == 64) assert(wb.lit_up(19306) == true) "
+             "  assert(wb.lit_up(1784) == false) "
+             "end "
+             "wb.cast(1, 'f130000123000001', 1) end");
+  uint32_t states = 0;
+  BookView book;
+  book.aura_state = [&states](uint64_t guid, uint32_t* out) {
+    if (guid) return false;  // Another unit: not known here.
+    *out = states;
+    return true;
+  };
+  struct Sink : ActionSink {
+    int said = 0;
+    uint64_t act(const Action&, std::string*) override { return ++said, 1; }
+  } sink;
+  BrainContext context{nullptr, dir, "Tester", 7};
+  context.book = &book;
+  context.spells = spells;
+  std::string error;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  Observation o{};   // Zeroed: the policy asks the book and the spell data, not obs.
+  if (lua) lua->decide(o, sink);
+  states = 1;
+  if (lua) lua->decide(o, sink);
+  states = 64;
+  if (lua) lua->decide(o, sink);
+  CHECK(sink.said == 3);
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
 // Needs the client's DBC files; set WB_DBC_DIR to exercise it.
 static void test_senses(const SpellData& spells);
 static void test_spell_data() {
@@ -3096,6 +3189,16 @@ static void test_spell_data() {
     CHECK(spells->find(172, &rot) && rot.name == "Corruption" && rot.period_ms[0] == 3000);
     SpellInfo brand;
     CHECK(spells->find(16071, &brand) && brand.name == "Curse of the Firebrand" && brand.period_ms[0] == 60000);
+  }
+  {  // The states a spell asks for: Riposte lights when a parry or block lights the defense state;
+     // Execute wants a target under a fifth of its health; Stealth wants no state 12 on us.
+    SpellInfo riposte, execute, stealth;
+    CHECK(spells->find(14251, &riposte) && riposte.name == "Riposte" && riposte.caster_aura_state == 1 &&
+          riposte.target_aura_state == 0 && riposte.caster_aura_state_not == 0 && riposte.target_aura_state_not == 0);
+    CHECK(spells->find(5308, &execute) && execute.name == "Execute" && execute.target_aura_state == 2 &&
+          execute.caster_aura_state == 0);
+    CHECK(spells->find(1784, &stealth) && stealth.name == "Stealth" && stealth.caster_aura_state_not == 12 &&
+          stealth.caster_aura_state == 0);
   }
   {  // What a recipe needs beside its reagents: a copper bar the forge, a copper rod's enchantment that rod or a better.
     SpellData::Recipe smelt, health, shirt;
@@ -5077,7 +5180,9 @@ int main() {
   test_battlefield();
   test_post();
   test_bank();
+  test_lit_up_logic();
   test_spell_data();
+  test_lit_up_word();
   test_taxi();
   test_transports();
   test_joining_a_flight();

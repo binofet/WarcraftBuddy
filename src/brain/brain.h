@@ -222,6 +222,9 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // The spell that unit is channelling and the seconds it has left (-1 when no
   // end is known), or 0 when it channels nothing.
   std::function<uint32_t(uint64_t, double*)> channel;
+  // The aura states the server reports for a unit (state n is bit n-1 of the
+  // mask); false when the unit is not known.
+  std::function<bool(uint64_t, uint32_t*)> aura_state;
   // Every other member of the party or raid, however large.
   std::function<std::vector<std::pair<uint64_t, std::string>>()> group;
   // The same members with what is known of each: from sight when in view, else from the

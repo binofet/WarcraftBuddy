@@ -164,6 +164,11 @@ bool SpellData::find(uint32_t id, SpellInfo* out) const {
   s.level = u32_at(r, 39);
   s.dispel = u32_at(r, 2);
   s.mechanic = u32_at(r, 3);
+  // The aura states the spell asks for, from Spell.dbc columns 20-23 (0: none).
+  s.caster_aura_state = u32_at(r, 20);
+  s.target_aura_state = u32_at(r, 21);
+  s.caster_aura_state_not = u32_at(r, 22);
+  s.target_aura_state_not = u32_at(r, 23);
   s.school = u32_at(r, 225);
   s.prevention = u32_at(r, 214);
   s.gcd_ms = u32_at(r, 206);
