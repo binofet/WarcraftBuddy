@@ -112,20 +112,39 @@ def fighting(r):
     return r.get("in_combat") == "yes" and r.get("dead") != "yes" and r.get("ghost") != "yes" and r["health"] > 1
 
 
-BOSSES, FALLEN = set(), set()    # kinds of creature that are bosses; those of them (guid) that are dead
+BOSSES, NAMED, FALLEN = set(), {}, set()    # kinds of creature that are bosses by the game's data; by our dungeon routes; those (guid) that are dead
+
+
+def route_bosses(path):
+    """The bosses our own dungeon routes stop at, with their names: many of them the game's data gives no higher rank
+    than the guards at their door (27 and 28 December, Upper Blackrock Spire: only one of its four was seen as one)."""
+    try:
+        return {int(e): name for e, name in re.findall(r'\{ boss = (\d+), name = "([^"]+)"', open(path, encoding="utf8").read())}
+    except OSError as e:
+        print(time.strftime("%H:%M:%S"), "no dungeon routes, so only bosses by rank:", e, flush=True)
+        return {}
 
 
 def bosses_seen(rows):
     """`boss` names one boss in sight (rank 3 in the game's creature data), and where several stand not always the one
     who is fought: on 27 December Chromaggus, while Firemaw fell. So every one ever named stays known."""
     BOSSES.update(b for b in (int(cr.number(r, "boss")) for r in rows) if b > 0)
+    aims = collections.defaultdict(collections.Counter)
+    for r in rows:
+        if fighting(r) and int(cr.number(r, "target")) >> 48:
+            aims[r["map"], r.get("group") or r["character"]][int(cr.number(r, "target"))] += 1
+    for r in rows:                                                 # nobody in the party has a target with more of them on it
+        n = aims.get((r["map"], r.get("group") or r["character"]))
+        r["together"] = bool(n) and n[int(cr.number(r, "target"))] == max(n.values())
 
 
 def on_boss(r):
     """The boss it fights: one only in sight, a practice dummy or a king in his hall too, is none, so it must be the target. A
-    target stays after his death, so there must be a living boss in sight, and he not be known as fallen."""
+    target stays after his death, so there must be a living boss in sight, and he not be known as fallen;
+    for one only the routes name there is no such sight, so the party must go for him together."""
     t = int(cr.number(r, "target"))
-    return (t >> 24) & 0xFFFFFF if t >> 48 and (t >> 24) & 0xFFFFFF in BOSSES and cr.number(r, "boss") > 0 and t not in FALLEN else 0
+    kind = (t >> 24) & 0xFFFFFF if t >> 48 and t not in FALLEN else 0
+    return kind if kind in BOSSES and cr.number(r, "boss") > 0 or kind in NAMED and r.get("together") else 0
 
 
 class Fight:
@@ -183,7 +202,7 @@ class Focus:
         self.hot, self.why = 0.0, ""                               # until when something big goes on there, and what
         self.boss, self.fell, self.low, self.down, self.quiet = 0, 0.0, None, None, 0
         self.log_at, self.told = None, set()
-        self.name, self.names, self.foe = "the boss", {}, 0        # his name, all names learnt, and which one he is (guid)
+        self.name, self.names, self.foe = "the boss", dict(NAMED), 0        # his name, all names learnt, and which one he is (guid)
         self.open = False                                          # the log says that he is being fought
 
     def set(self, key):
@@ -223,13 +242,15 @@ class Focus:
             if 0 <= at - now <= big["before"] and at not in self.told:
                 self.told.add(at)
                 self.heat(at - now + big["pull"], "the pull is at hand", now, True)
+        down = sum(r.get("dead") == "yes" or r.get("ghost") == "yes" or r["health"] <= 1 for r in here)
         boss = next((r for r in here if fighting(r) and on_boss(r)), None)
+        if not self.boss and down >= len(here) / 2:                # the last ones of a lost try: no new pull
+            boss = None
         if boss and not self.boss and not self.open:                                 # he is pulled when most go for him: after a lost try some keep him as target in other fights
             most = collections.Counter(int(cr.number(r, "target")) for r in here if fighting(r) and int(cr.number(r, "target")) >> 48).most_common(1)[0][0]
             boss = next((r for r in here if fighting(r) and on_boss(r) and int(cr.number(r, "target")) == most), None)
         self.names.update((on_boss(r), r["boss_name"]) for r in here if r.get("boss_name") and on_boss(r))
         name = self.names.get(boss and on_boss(boss), "the boss")
-        down = sum(r.get("dead") == "yes" or r.get("ghost") == "yes" or r["health"] <= 1 for r in here)
         if boss:
             self.quiet = 0
             if not self.boss and not self.open:                    # else the log has said so, with his name
@@ -296,7 +317,8 @@ class Focus:
         return self.boss and self.low is not None and self.low <= self.set("big")["near_fall"] or now - self.fell <= self.set("big")["after"]
 
     def due(self, now):
-        rest = self.set("soon") if self.urgent > now else max(self.set("soon"), self.set("rest") * self.stayed) if self.hot > now else self.set("every")
+        """Is it time to go there? A boss who is being fought waits for no rest: a party of five has him down in half a minute."""
+        rest = 0 if self.boss else self.set("soon") if self.urgent > now else max(self.set("soon"), self.set("rest") * self.stayed) if self.hot > now else self.set("every")
         return bool(self.members) and now - self.left >= rest
 
     def over(self, now):
@@ -1156,11 +1178,13 @@ def main():
     a.add_argument("--pages", default="", help="the socket of the pages over the picture (overlays.py)")
     a.add_argument("--pause", default="", help="the file that whoever else directs touches with every order")
     a.add_argument("--hints", default="", help="while somebody else directs, write here what this would do (JSON, replaced whole)")
+    a.add_argument("--bosses", default=os.path.join(HERE, "..", "examples", "brains", "dungeon", "instances.lua"), help="our dungeon routes: they name the bosses")
     a.add_argument("--wb", default="build/wb"); a.add_argument("--maps", default=""); a.add_argument("--tuning", default="")
     a.add_argument("--events", default=""); a.add_argument("--viewers", default="", help="a file whose last word is the number of viewers")
     a.add_argument("--keep", default="", help="keep every look at the world in this .gz file"); a.add_argument("--replay", default="", help="go through such a file instead, at once")
     a = a.parse_args()
     cr.MAPS.update(cr.read_maps(a.maps))
+    NAMED.update(route_bosses(a.bosses))
     read, tuned = read_settings(a.settings), cr.tune(a.tuning, None)
     d, switcher = Director(Places(os.path.dirname(a.maps))), Switcher(a.socket) if a.socket else None
     seat = Seat(switcher, a.pause) if switcher else None

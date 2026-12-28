@@ -263,6 +263,26 @@ assert g.boss == 99 and g.name == "Old Drake" and g.why == "Old Drake is pulled"
 g.fall(506)
 assert not sd.on_boss(kept[1])
 sd.FALLEN.clear()
+# A boss of no rank: our routes name him. He counts while the party goes for him together, not as a target one of them has kept.
+routes = sd.route_bosses(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "brains", "dungeon", "instances.lua"))
+assert routes[9816] == "Pyroguard Emberseer" and routes[10429] == "Warchief Rend Blackhand" and sd.route_bosses("/nowhere") == {}
+sd.NAMED.update(routes)
+five = [one("R%d" % i, 20 + i, target=MOB(9816, 1) if i < 4 else MOB(5, 1), boss=0, group="g") for i in range(5)]
+sd.bosses_seen(five)
+assert [sd.on_boss(x) for x in five] == [9816] * 4 + [0]
+g = sd.Focus("The Spire", dict(who=[x["character"] for x in five]))
+g.learn(five, None, 600)
+assert g.why == "Pyroguard Emberseer is pulled"
+lost = sd.Focus("The Spire", dict(who=[x["character"] for x in five]))
+lost.learn([dict(x, dead="yes") if i > 1 else x for i, x in enumerate(five)], None, 600)
+assert not lost.boss                                            # two of five still stand: that is the end of a try
+g.left, g.stayed = 599, 90                                       # we have only just gone: back at once
+assert g.due(600)
+for x in five[1:]:
+    x["target"] = MOB(5, 2)
+sd.bosses_seen(five)
+assert not any(map(sd.on_boss, five))
+sd.NAMED.clear()
 f.boss, f.name = 7, "Old Drake"
 for low, says in ((None, "against Old Drake"), (0.9, "against Old Drake"), (0.6, "Old Drake is below three quarters"), (0.4, "Old Drake is below half"), (0.22, "Old Drake is below a quarter")):
     f.low = low
