@@ -61,7 +61,13 @@ end
 -- (The Deadmines, 2026-12-26 20:06 to 20:36: a Defias Taskmaster "moving" at
 -- every look and 59.8 yards off at each; the five waited for it half an hour,
 -- and a second five for another one from 20:20.)
+-- Another place is one it has walked to: a second's walk from the last, by the
+-- game's own pace (2.5 yards a second), within that second and a half.
+-- (Scholomance, 2026-12-28 13:17:47 to past 13:26: an Unstable Corpse behind a
+-- corner trembled between 24.5 and 24.7 yards from the tank, a new place at
+-- every look; the five waited for it.)
 local COOLDOWN = 1.5
+local WALK = 2.5
 -- `came`: they came at us, no pull of ours. Then whoever of them still runs to us
 -- is let come, others by it or not: we keep where the healer sees us. (Ragdan,
 -- Razorfen Downs, 2026-12-26 23:13:16, recording dgh-rfd-pk1: the second gong,
@@ -85,7 +91,12 @@ function M.await(obs, foes, say, came)
     local since = a.at[u.guid]
     if type(a.was) ~= "table" then a.was = {} end
     local was = a.was[u.guid]
-    local moved = type(was) ~= "table" or was[1] ~= u.x or was[2] ~= u.y
+    if type(a.from) ~= "table" then a.from = {} end
+    local from = a.from[u.guid]
+    if type(from) ~= "table" and type(was) == "table" then from = { x = was[1], y = was[2] } end
+    if type(from) == "table" then a.from[u.guid] = from end
+    local moved = not (type(from) == "table" and placed(from) and field.gap(from, u) < WALK)
+    if moved then a.from[u.guid] = { x = u.x, y = u.y } end
     a.was[u.guid] = { u.x, u.y, u.distance }
     if type(a.near) ~= "table" then a.near = {} end
     if type(was) ~= "table" or type(was[3]) ~= "number" or type(a.near[u.guid]) ~= "number" or a.near[u.guid] > obs.time or u.distance < was[3] then a.near[u.guid] = obs.time end

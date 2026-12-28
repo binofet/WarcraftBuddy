@@ -121,8 +121,15 @@ expect(on == nil, "what is waited for, of another shape: no error", on)
 -- "Moving", and on the same spot at every look (the Deadmines, 2026-12-26 20:06 to 20:36).
 scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { awaited = { fight = 9980, at = { [LOCK] = 9998 }, was = { [LOCK] = { 14, 0 } } } })
 expect(on == LOCK, "moving by the client's word, on one spot for two seconds: gone to", on)
-scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { awaited = { fight = 9980, at = { [LOCK] = 9998 }, was = { [LOCK] = { 16, 0 } } } })
-expect(on == nil, "two yards nearer than at the last look: waited for", on)
+scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { awaited = { fight = 9980, at = { [LOCK] = 9998 }, was = { [LOCK] = { 17, 0 } } } })
+expect(on == nil, "three yards nearer than at the last look: waited for", on)
+-- A tremble is no walk (Scholomance, 2026-12-28 13:17:47: between 24.5 and 24.7 yards for minutes).
+scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { awaited = { fight = 9980, at = { [LOCK] = 9998 }, was = { [LOCK] = { 14.2, 0, 14.2 } }, from = { [LOCK] = { x = 14.1, y = 0 } } } })
+expect(on == LOCK, "it trembles where it stands, nearer than at the last look: gone to", on)
+scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { awaited = { fight = 9980, at = { [LOCK] = 9998 }, was = { [LOCK] = { 14.5, 0, 14.5 } }, from = { [LOCK] = { x = 18, y = 0 } } } })
+expect(on == nil, "half a yard since the last look, four since it was last counted: waited for", on)
+scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { awaited = { fight = 9980, at = {}, from = { [LOCK] = "x" } } })
+expect(on == nil, "where it was counted, of another shape: no error", on)
 scene({ lock(14, { target = HEALER, moving = true }), idle(S1, 25, 0) }, { awaited = { fight = 9980, at = {}, was = { [LOCK] = "x" } } })
 expect(on == nil, "where it was, of another shape: no error", on)
 -- They came at us, no pull of ours, and run to us: let come (Ragdan, Razorfen Downs, 23:13:16).
