@@ -9381,7 +9381,7 @@ function decide(obs)
   if camp.keep_all and camp.places and #party > 1 then
     local trip = include("bank_trip")
     local allows = trip.allows()
-    if allows and trip.step(obs, camp.places, type(memory.run) == "table" and memory.run.n or 0, camp.holdings(obs), allows) then
+    if allows and trip.step(obs, camp.places, type(memory.run) == "table" and memory.run.n or 0, camp.holdings(obs), allows, camp.tank or role_of(obs) == "tank") then
       memory.branch = "bank"
       if not leading then trip.tell(obs, party[1]) end
       return

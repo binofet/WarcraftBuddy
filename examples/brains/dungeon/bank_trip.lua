@@ -2,7 +2,8 @@
 -- go into the bank goes there, where a banker stands in view. For a raid's five, which
 -- sells nothing (camp.keep_all); the others sell. A wish, not a bar (Thrall, 2026-12-28):
 -- bank full, nothing allowed, no way to the banker: a line, and on.
--- WHAT may go says raid/to_bank.lua (Uther's): allows(item) -> true, or false and why.
+-- WHAT may go says raid/to_bank.lua (Uther's): allows(obs, item, tank) -> true, or false
+-- and why. Not asked: what a quest in the log collects.
 -- One stack at a time, each by its own receipt; one without a sure answer ends it: a
 -- stack is never sent twice.
 local M = {}
@@ -11,6 +12,9 @@ local BANKER = 0x20000
 local AT = 3            -- yards: where the bank was opened by hand, 27 and 28 December 2026
 local FULL = 51         -- the server's code for a full bank
 local SECOND = 4        -- ticks
+-- Item classes, in the order Uther put them away by hand: weapons and armour, then recipes, then the rest.
+local FIRST = { [2] = 1, [4] = 1, [9] = 2 }
+local LATER = "not known in full yet"   -- to_bank's word for gear whose facts are still on their way
 
 local function banker(obs, not_him)
   local best
@@ -33,7 +37,7 @@ end
 
 -- One of us. `run`: the number of the last run, one visit after each. `places`: how many
 -- free places to have, nil where none are asked for. True while at it.
-function M.step(obs, places, run, items, allows)
+function M.step(obs, places, run, items, allows, tank)
   if not rawget(wb, "bank") or not rawget(wb, "deposit") or type(places) ~= "number" or type(obs.free_slots) ~= "number" or
      obs.in_combat or obs.dead or obs.ghost then return false end
   local b = memory.bank_trip
@@ -71,14 +75,19 @@ function M.step(obs, places, run, items, allows)
     if b.put > 0 then return over() end
     return false
   end
-  local item, why
+  local item, best, later
+  local wanted = include("wanted").by_quests(obs)
   for _, it in ipairs(items) do
-    if not it.worn and it.guid and not b.not_it[it.guid] and it.inventory_type ~= 18 then
-      local ok, no = allows(it)
-      if ok == true then item = it break end
-      why = why or no
+    if not it.worn and it.guid and not b.not_it[it.guid] and it.inventory_type ~= 18 and not wanted[it.entry] then
+      local ok, no = allows(obs, it, tank)
+      if ok == true then
+        local f = wb.item and wb.item(it.entry)
+        local rank = f and FIRST[f.class] or 3
+        if not best or rank < best then item, best = it, rank end
+      elseif no == LATER then later = true end
     end
   end
+  if not item and later then return false end   -- looked at again at the next tick; nobody is held for it
   if not item then return over("nothing more that may go there") end
 
   if him.distance > AT then

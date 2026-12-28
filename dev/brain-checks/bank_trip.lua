@@ -5,7 +5,10 @@ local inc, bad = {}, 0
 function include(n)
   if n == "raid/to_bank" then
     if NO_LIST then error("no such file") end
-    return { allows = function(it) if it.entry == 1 then return true end return false, "kept" end }
+    return { allows = function(o, it, tank)
+      if type(o.free_slots) ~= "number" or tank ~= TANK then return false, "asked wrongly" end
+      if it.entry == 3 then if LATE > 0 then LATE = LATE - 1 return false, "not known in full yet" end return true end
+      if it.entry == 1 or it.entry == 9 then return true end return false, "kept" end }
   end
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
   return inc[n]
@@ -13,6 +16,7 @@ end
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local none = function() end
 local said, told, put, opened, moved
+TANK, LATE = true, 0
 local function all() return table.concat(said, " | ") end
 local function has(t) return all():find(t, 1, true) ~= nil end
 local FIVE = { "Vendan", "Venmir", "Ventok", "Vensyn", "Venbel" }
@@ -23,6 +27,8 @@ local function run(w)
   local bags, errands, id, dist, room, t = {}, {}, 5, w.far or 20, w.room or 50, 0
   local function add(e) for i = 1, (w.goods or 0) + (w.kept or 0) do bags[i] = { guid = "g" .. i, entry = i <= (w.goods or 0) and 1 or 2, count = 1, inventory_type = 0, quality = 3 } end end
   add()
+  for i, e in ipairs(w.also or {}) do bags[#bags + 1] = { guid = "e" .. e, entry = e, count = 1, inventory_type = 0, quality = 3 } end
+  TANK, LATE = (w.name or "Vendan") == "Vendan", w.late or 0
   bags[#bags + 1] = { guid = "worn", entry = 1, count = 1, worn = true, inventory_type = 5, quality = 4 }
   bags[#bags + 1] = { guid = "bag", entry = 1, count = 1, inventory_type = 18, quality = 1 }
   local gone = 0
@@ -41,6 +47,7 @@ local function run(w)
       for i, it in ipairs(bags) do if it.guid == g then table.remove(bags, i) break end end
       errand("deposit", "done", 0)
     end,
+    item = function(e) return { class = e == 9 and 9 or e == 3 and 4 or 7, subclass = 0, quality = 3, inventory_type = 0 } end,
     spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end, combo_points = function() return 0 end,
     cooldown = function() return 0 end, spawns = function() return {} end, uses = function() return {} end, on_mount = function() return false end }, { __index = function() return none end })
   if w.old_client then rawset(wb, "bank", nil) end
@@ -54,7 +61,7 @@ local function run(w)
     t = tick
     for _, e in ipairs(errands) do if t >= e.till then e.stage, e.code = e.becomes, e.with end end
     local o = { tick = t, time = t / 4, guid = "0000000000000400", map = 0, x = -4895, y = -1000, z = 504, facing = 0, health = 6000, max_health = 6000, power = 50, max_power = 100, power_type = 1,
-                level = 60, race = 1, class = 1, money = 100000, free_slots = (w.free or 2) + gone, items = bags, objects = {}, party = {}, errands = errands, presses = {}, auras = {}, base_mana = 100,
+                level = 60, race = 1, class = 1, money = 100000, free_slots = (w.free or 2) + gone, items = bags, quests = w.quests, objects = {}, party = {}, errands = errands, presses = {}, auras = {}, base_mana = 100,
                 run_speed = 7, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false, casting_spell = 0, units = {} }
     if not w.nobody then
       o.units[1] = { guid = "banker", name = "Soleil Stonemantle", entry = 2461, x = -4895, y = -1000 - dist, z = 504, distance = dist, level = 30, health = 100, max_health = 100, hostile = false, dead = false,
@@ -80,6 +87,12 @@ local want = tonumber(all():match("free places for (%d+) bosses"))
 expect(want and #put == want - 2, "as many as bring us to a place for each boss, no more", tostring(want) .. " " .. #put)
 local clean = true for _, g in ipairs(put) do if g == "worn" or g == "bag" then clean = false end end
 expect(clean, "nothing worn, no bag")
+run({ free = 2, goods = 20, also = { 9, 3 } })
+expect(put[1] == "e3" and put[2] == "e9" and put[3] == "g1", "gear first, then recipes, then goods", table.concat(put, " "))
+run({ free = 2, also = { 3 }, late = 40 })
+expect(put[1] == "e3", "gear whose facts come later: asked again, not given up", all())
+run({ free = 2, goods = 20, quests = { { id = 1, objectives = { { kind = "item", id = 1, have = 2, need = 10 } } } } })
+expect(#put == 0 and has("nothing more"), "what a quest in the log collects: stays", all())
 run({ free = 30, goods = 5 })
 expect(#put == 0 and opened == 0 and not has("bank:"), "places enough: not to him", all())
 run({ free = 2, kept = 20 })
