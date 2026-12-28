@@ -41,9 +41,9 @@ M.ROUTES = {
   -- (Muradin's Elntok, allowed to ride, set off for the zeppelin).
   { name = "Undercity-Orgrimmar zeppelin", proven = true, side = "horde",
     a = { map = 0, x = 2064, y = 289, z = 97, at = "Zapetta's tower in Tirisfal",
-      gate = { x = 2066.8, y = 290.2, z = 97.0, deck = PORT } },
+      gate = { x = 2066.8, y = 290.2, z = 97.0, deck = PORT, seen = true } },
     b = { map = 1, x = 1331, y = -4649, z = 54, at = "Frezza's tower in Orgrimmar",
-      gate = { x = 1319.1, y = -4652.9, z = 53.9, deck = PORT } } },
+      gate = { x = 1319.1, y = -4652.9, z = 53.9, deck = PORT, seen = true } } },
   -- Spots on the decks, stood on by Muradin's aw (Elntok rode it by hand,
   -- 23 Dec, 04:05-04:07); the boat (176231) stops 11 and 14 yd off. Proven both
   -- ways by Thrall (#225): Theramore to Menethil by Elntok's ordered ride,
@@ -203,18 +203,20 @@ function M.resting(obs)
   return till ~= nil and obs.tick < till and till - obs.tick <= 7200
 end
 
--- For one told "on deck" (over_sea.lua) only, until each has been stepped over and looked at: it waits at the dock's `gate`,
--- boards into the opening of the rail and steps off to the gate. (Without, wb.board puts us beside one of the crew, and that
--- was the galley of the Bravery.)
--- Memory may hold a dock from before this rule: one without a gate.
+-- We wait at the dock's `gate`, board into the opening of the rail and step off to the gate, where that has been `seen` to be
+-- right: the Thundercaller's two (Kissyn, 28 Dec 01:28 to 01:32, looked at in a client by the melee lead). At the others only
+-- one told "on deck" (over_sea.lua), until a passenger has got across there. (Without a gate wb.board puts us beside one of
+-- the crew, and that was the galley of the Bravery.) Memory may hold a dock from before this rule: one without a gate.
 local function gate(dock)
-  return memory.on_deck == true and type(dock.gate) == "table" and type(dock.gate.deck) == "table" and dock.gate or nil
+  local g = dock.gate
+  return type(g) == "table" and type(g.deck) == "table" and (g.seen or memory.on_deck == true) and g or nil
 end
 
--- On foot aboard, over the deck and ashore, as a player goes, where the client can (wb.deck_walk, PR 1891): each answers
+-- On foot aboard, over the deck and ashore, as a player goes, where the client can (wb.deck_walk, PR 1891) and for one
+-- told "on deck", until one such ride has been looked at: each answers
 -- like the plain call, or nil when there is no such way and the plain call is to be used.
 local function flat(out, p) out[#out + 1], out[#out + 2], out[#out + 3] = p[1], p[2], p[3] end
-local function on_foot() return rawget(wb, "deck_walk") and rawget(wb, "deck") and rawget(wb, "deck_offset") end
+local function on_foot() return memory.on_deck == true and rawget(wb, "deck_walk") and rawget(wb, "deck") and rawget(wb, "deck_offset") end
 local function walk_aboard(obs, t, by)
   if not on_foot() or apart(obs, by) > 2 then return nil end
   local x, y, z = wb.deck_offset(t.guid, obs.x, obs.y, obs.z)

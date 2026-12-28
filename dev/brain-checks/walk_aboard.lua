@@ -74,6 +74,12 @@ begin(175080, 1, 1361, -4631, iron)
 memory.on_deck = nil
 step(iron, 1354, -4642, 1)
 expect(calls[1] == "board ", "not told: as before", calls[1])
+local thunder = route("Undercity-Orgrimmar")
+begin(164871, 0, 2062, 293, thunder)
+memory.on_deck = nil
+expect(step(thunder, 2064, 289, 0) == "going", "the Thundercaller, not told: to the gate as well")
+step(thunder, 2066.8, 290.2, 0)
+expect(calls[1] == "board -5 -2 -17.8", "aboard by the plain step, for the walk has not been looked at", calls[1])
 begin(175080, 1, 1361, -4631, iron)
 wb.deck_walk = nil
 step(iron, 1362.5, -4636.5, 1)

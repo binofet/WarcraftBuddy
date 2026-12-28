@@ -47,7 +47,10 @@ at(2067, 293, 0, 97)
 expect(off and off[1] == 2066.8 and off[2] == 290.2, "off to the gate on the other side", off and off[1])
 sea.input("below deck") off = nil
 at(2067, 293, 0, 97)
-expect(off and off[1] == 2064, "not told: off to the master, as before", off and off[1])
+expect(off and #off == 3 and off[1] == 2066.8, "not told: by the gate too, where it has been seen to be right", off and off[1])
+ROUTE.to.gate.seen, off = nil, nil
+at(2067, 293, 0, 97)
+expect(off and off[1] == 2064, "where it has not: off to the master, as before", off and off[1])
 sea.input("on deck")
 wb.riding, ship.map, ship.x, ship.y = function() end, 1, 1318, -4658
 ROUTE = { name = "x", from = { map = 1, x = 1331, y = -4649, z = 54, at = "b" }, to = { map = 0, x = 2064, y = 289, z = 97, at = "a" } }
