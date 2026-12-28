@@ -339,9 +339,11 @@ function M.hand(obs)
     if h.put > 0 and not h.said then h.said = true wb.log(string.format("water: %d stacks to %s", h.put, m.name or "?")) end
     return true
   end
-  -- Mana potions handed to us are no water (share.lua): we may ask for that all the same.
+  -- Mana potions or a Healthstone handed to us are no water (share.lua): we may ask for that all the same.
   for _, i in ipairs(type(t.their_items) == "table" and t.their_items or {}) do
     for _, d in ipairs(M.MANA_POTIONS) do if d[2] == i.entry then h.potions = true end end
+    local d = wb.item and wb.item(i.entry)
+    if type(d) == "table" and string.find(d.name or "", "Healthstone", 1, true) then h.potions = true end
   end
   -- Ours to take: we put nothing, and accept once they have.
   if include("share").make_room(obs, t, h) then return true end

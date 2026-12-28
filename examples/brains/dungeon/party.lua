@@ -9308,11 +9308,13 @@ function decide(obs)
   if camp.pick(obs) then return end   -- a lock the leader asked us to pick
   if camp.carry(obs) then return end   -- a torch for a brazier, and the like
   if fund(obs) then return end   -- gold to a healer short of it
-  if not party.raid then   -- mana potions to a healer short of them
-    if role_of(obs) == "healer" then include("share").tell(obs, camp.potion_list(obs), tell_all)
-    elseif obs.tick % 8 == 0 or type(memory.potion_gift) == "table" and memory.potion_gift.open then
-      if include("share").offer(obs, camp.potion_list(obs), memory.now or 0, say) then return end
-    end
+  -- A Healthstone to the healer and the tank, in every five; mana potions to a healer short of them, but
+  -- not in the raid's fives: theirs are the raid's supplies.
+  include("share").stone_tell(obs, role_of(obs), tell_all, party.raid)
+  if role_of(obs) == "healer" then
+    if not party.raid then include("share").tell(obs, camp.potion_list(obs), tell_all) end
+  elseif obs.tick % 8 == 0 or type(memory.potion_gift) == "table" and memory.potion_gift.open then
+    if include("share").offer(obs, party.raid and {} or camp.potion_list(obs), memory.now or 0, say) then return end
   end
   if buy(obs) then return end   -- potions from our artisans
   if here then include("exit_reach").obs = obs end
@@ -9777,6 +9779,7 @@ function on_message(peer, text)
     if type(memory.funded_heard) ~= "table" then memory.funded_heard = {} end
     memory.funded_heard[string.lower(words[2])] = memory.now or 0
   elseif words[1] == "mp" then include("share").heard(peer, words[2], memory.now, words[3], words[4])   -- a healer's mana potions
+  elseif words[1] == "stone" then include("share").stone_heard(peer, words[2], memory.now)   -- one without a Healthstone
   elseif words[1] == "home" and party then include("homes").heard(peer, words[2], words[3], words[4], memory.now, words[5])
   elseif words[1] == "homes" and party and peer == party[1] and not leading then
     local h = include("by_home").answer(rawget(wb, "items") and wb.items() or {})
