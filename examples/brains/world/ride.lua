@@ -25,9 +25,11 @@ local M = {}
 local PORT = { -5.0, -2.0, -17.8, cross = { { 1.5, -12.0, -17.9 }, { 1.5, -4.0, -17.9 } } }
 local STARBOARD = { -5.0, -14.0, -17.8, cross = { { 1.5, -4.0, -17.9 }, { 1.5, -12.0, -17.9 } } }
 -- The boats likewise, of two builds; there the place on the pier is about 1 yd before its edge.
--- Across clear of mast, hatches and cabin; on the elves' boat it is a straight line. Where the crew stands was not looked at.
-local HUMAN_PORT = { -1.0, 9.0, 6.1, sill = { -1.0, 12.9, 5.9 }, cross = { { -5.0, -6.0, 6.1 }, { -5.0, 6.0, 6.1 } } }          -- The Lady Mehley, The Bravery
+-- Across clear of mast, hatches and cabin; on the elves' boat it is a straight line. Two of the
+-- Lady Mehley's sailors walk about on her way across: one may now and then be passed through.
+local HUMAN_PORT = { -1.0, 9.0, 6.1, sill = { -1.0, 12.9, 5.9 }, cross = { { -5.0, -6.0, 6.1 }, { -5.0, 6.0, 6.1 } } }          -- The Lady Mehley
 local HUMAN_STARBOARD = { -1.0, -9.0, 6.1, sill = { -1.0, -12.9, 5.9 }, cross = { { -5.0, 6.0, 6.1 }, { -5.0, -6.0, 6.1 } } }
+local BRAVERY_PORT = { -3.5, 9.0, 6.1, sill = { -3.5, 12.9, 5.8 } }      -- The Bravery: beside the sailor who stands 1.2 yd from HUMAN_PORT
 local ELF_PORT = { 3.0, 8.5, 5.0, sill = { 3.0, 10.4, 5.15 }, cross = {} }                                                     -- Elune's Blessing
 local ELF_STARBOARD = { 3.0, -8.5, 5.0, sill = { 3.0, -10.4, 5.15 }, cross = {} }
 
@@ -69,9 +71,9 @@ M.ROUTES = {
   -- ordered rides, 25 Dec 09:59-10:04, the first after 76 s of waiting.
   { name = "Auberdine-Stormwind boat", proven = true, side = "alliance",
     a = { map = 1, x = 6420.4, y = 822.8, z = 6.2, at = "the Auberdine south pier",
-      gate = { x = 6420.2, y = 819.7, z = 5.8, deck = HUMAN_PORT } },
+      gate = { x = 6420.9, y = 822.1, z = 5.8, deck = BRAVERY_PORT } },
     b = { map = 0, x = -8650.2, y = 1331.0, z = 5.6, at = "the Stormwind Harbor pier",
-      gate = { x = -8644.0, y = 1333.2, z = 5.7, deck = HUMAN_PORT } } },
+      gate = { x = -8641.7, y = 1334.2, z = 5.7, deck = BRAVERY_PORT } } },
   -- To the south of the Eastern Kingdoms, which nobody reaches on foot from the
   -- Undercity: by Grom'gol to Stranglethorn, Westfall and the Deadmines. The spots
   -- are the zeppelin masters', the stops 13 to 28 yd from them by the client's path

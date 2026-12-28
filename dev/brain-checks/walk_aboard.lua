@@ -59,11 +59,11 @@ expect(#calls == 1 and calls[1] == "alight 1362.4 -4636.3 53.9", "beside the cre
 
 local boat = route("Auberdine-Stormwind")
 begin(176310, 1, 6406, 823, boat)
-step(boat, 6420.2, 819.7, 1)
-expect(calls[1] and calls[1]:match(" %-1 12.9 5.9 %-1 9 6.1$"), "a boat: over the sill", calls[1])
-w.ship.map, w.ship.x, w.ship.y, w.x, w.y, calls = 0, -8651, 1346, -1, 9, {}
+step(boat, 6420.9, 822.1, 1)
+expect(calls[1] and calls[1]:match(" %-3.5 12.9 5.8 %-3.5 9 6.1$"), "a boat: over the sill", calls[1])
+w.ship.map, w.ship.x, w.ship.y, w.x, w.y, calls = 0, -8651, 1346, -3.5, 9, {}
 step(boat, -8644, 1340, 0)
-expect(calls[1] and calls[1]:match("^alight %-8644 1333.2 5.7 %-1 9 6.1 %-1 12.9 5.9 "), "and off over it", calls[1])
+expect(calls[1] and calls[1]:match("^alight %-8641.7 1334.2 5.7 %-3.5 9 6.1 %-3.5 12.9 5.8 "), "and off over it", calls[1])
 local cross = route("Menethil-Theramore")
 begin(176231, 1, -4016, -4741, cross)
 w.on, w.x, w.y = "z", -1, 9
