@@ -5202,7 +5202,8 @@ local function lead_inside(obs, foes)
   if stop.strike and near(obs, stop, 40) and strike(obs, stop) then return end
   -- Out on his round. One who only passes here (Firemaw, 200 s a round) is waited for until he comes:
   -- "no Firemaw at its place, going on" ended the route on 27 Dec at 20:59 and at 21:26.
-  if near(obs, stop, 9) and (stop.passer == stop.boss or stop.roams and (memory.home_wait or 0) < 720) then
+  -- Not without end: two rounds without a sight of him walking, and he is looked for (raid/fallen.lua).
+  if near(obs, stop, 9) and (stop.passer == stop.boss and include("raid/fallen").walks(obs, stop, function(s) say(obs, s) end) or stop.roams and (memory.home_wait or 0) < 720) then
     memory.home_wait = (memory.home_wait or 0) + 1
     if memory.home_wait == 1 then say(obs, stop.name .. " is out, waiting at his place") end
     stand(obs)

@@ -77,7 +77,15 @@ do
   expect(press_at(140, 5) == "Maul", "another mark on it is no rage", cast)
   expect(press_at(180, 6) == "Maul", "nor is one that slows its blows", cast)
   expect(press_at(220, 4, "0000000000000002") ~= "Barkskin", "raging, but on another: not yet", cast)
+  local lines, log, cd = {}, wb.log, rawget(wb, "cooldown")
+  wb.log = function(s) if string.find(s, "^RAGE") then lines[#lines + 1] = s end end
   expect(press_at(260, 4) == "Barkskin", "raging and on us: Barkskin at full health", cast)
+  expect(#lines == 1 and string.find(lines[1], "Enrage 4, no end left: Barkskin pressed", 1, true), "written down: by what, for how long, pressed", lines[1])
+  wb.cooldown = function(id) return NAMES[id] == "Barkskin" and 30 or 0 end
+  memory.rage_said = nil
+  press_at(300, 4) press_at(304, 4)
+  expect(#lines == 2 and string.find(lines[2], "not ready", 1, true), "not ready: written once for each rage", table.concat(lines, "|"))
+  wb.log, wb.cooldown = log, cd
   wb.auras, wb.spell = plain, spell
 end
 
