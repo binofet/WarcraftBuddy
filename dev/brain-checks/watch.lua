@@ -178,4 +178,24 @@ wb = setmetatable({ name = "Gorgor", log = function() end, kept_list = function(
                   { __index = function() return none end })
 expect(pcall(rmod.step, at(6000, 0, 0, { race = 2 })), "a pass begun before #208 goes on without an error", "")
 
+-- Only those at hand begin a watch: rally.refuge names the inn they would run to.
+do
+  local asked, nearest = 0, { name = "Innkeeper Shay" }
+  local r = { watching = false, roster = function() return roster end, refuge = function() asked = asked + 1 return nearest end }
+  local first = 0
+  while watch.rank(roster, "gorgor", INN.name, first) > 1 do first = first + 1 end
+  local function o(t, x) local v = at(t, x, -942) v.time = first * 1200 + t return v end
+  memory.watch, nearest = nil, { name = "Innkeeper Adegwa" }
+  expect(watch.step(o(10, 3000), INN, r) == false and not memory.watch.on and not r.watching and not memory.watch.tell, "another inn is nearer: no watch, and it tells nobody that it stands", "")
+  for t = 11, 39 do watch.step(o(t, 3000), INN, r) end
+  expect(asked == 1, "where it is, is asked once in 30 s", asked)
+  nearest = { name = "Innkeeper Shay" }
+  expect(watch.step(o(40, 50), INN, r) == true and memory.watch.on, "come home within the shift: it takes its post", "")
+  nearest = { name = "Innkeeper Adegwa" }
+  expect(watch.step(o(80, 3000), INN, r) == true and memory.watch.on, "a watch begun goes on wherever it is drawn", "")
+  memory.watch, nearest = nil, nil
+  r.refuge = function() return nil end
+  expect(watch.step(o(90, 3000), INN, r) == false, "no inn known at all: no watch", "")
+end
+
 if bad > 0 then error(bad .. " wrong") end
