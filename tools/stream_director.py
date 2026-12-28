@@ -198,6 +198,7 @@ class Director:
         self.lists, self.by = self.rank.choose(rows, now, [n for n in on])
         self.rows = {r["character"]: r for r in rows}
         self.first = cr.rare(self.by, self.rank.shown, self.told, self.rank.events, now)
+        self.loud = {r["scene"] for r in rows if fighting(r)}
         self.fights = {}
         for f in fights(rows):
             for n in f.rows:
@@ -224,7 +225,11 @@ class Director:
     def busy(self, n):
         """It does something at this very look: the ranking's worth remembers half a minute."""
         r = self.rows[n]
-        return n in self.fights or bool(r.get("show")) or r.get("fishing") == "yes" or cr.number(r, "still_ms") < 1000 * SETTINGS["again"]
+        return not self.quiet(r) and (n in self.fights or bool(r.get("show")) or r.get("fishing") == "yes" or cr.number(r, "still_ms") < 1000 * SETTINGS["again"])
+
+    def quiet(self, r):
+        """A match in which nobody fights: over, with the scoreboard before every picture, or not begun."""
+        return bool(r.get("bg_instance")) and r["scene"] not in self.loud
 
     def floor(self, n):
         return cr.FLOOR.get(self.by[n][2], 1e9)
@@ -262,7 +267,8 @@ class Director:
             return "%s together in %s" % (" and ".join(v.names) if len(v.names) == 2 else "One group fights", where) + (", against a boss" if f and f.boss else "")
         words = SETTINGS.get("words", {})
         if v.kind == "segment" and len(v.names) > 1:
-            return self.segment["subject"]["title"] + ": " + ", ".join(dict.fromkeys(words.get(self.at(self.rows[n]), self.at(self.rows[n])) for n in v.names if self.at(self.rows[n])))
+            what = list(dict.fromkeys(words.get(self.at(self.rows[n]), self.at(self.rows[n])) for n in v.names if self.at(self.rows[n])))
+            return self.segment["subject"]["title"] + ": " + ", ".join(what if len(what) > 1 else dict.fromkeys(at))
         r = self.rows[a]
         does = words[self.at(r)] if self.at(r) in words else "at " + r["event"] if r.get("event") else r["show"] if r.get("show") and r["show"] != "feature" else \
             "fishing" if r.get("fishing") == "yes" else "in a fight" if f else "on the way"
@@ -389,7 +395,7 @@ class Director:
                     names = [main, n]
                     out.append(self.view("pip", names, "aside", "%s goes on; meanwhile %s" % (main, self.says(n)), bonus=w["aside"]))
                     break
-        if self.on and self.on.layout == "pip" and all(map(self.alive, self.on.names)) and self.worth(self.on.names[1]) > self.worth(self.on.names[0]):
+        if self.on and self.on.layout == "pip" and self.on.kind != "swap" and all(map(self.alive, self.on.names)) and self.worth(self.on.names[1]) > self.worth(self.on.names[0]):
             out.append(self.view("pip", self.on.names[::-1], "swap", "the small one has become the better one", bonus=w["aside"] + w["into"]))
         free = SETTINGS["clients"] - len(now)              # who is not loaded can only come on a client that is not on air
         def again(v):                                      # the same people, or others of the same fight in the same layout: no cut worth making
@@ -436,17 +442,16 @@ class Director:
         return r.get("show") or ("fishing" if r.get("fishing") == "yes" else "")
 
     def people(self, subject):
-        """One of each kind first, then a second of each; who is at it or will be before the segment ends; in other places
-        before the same; who was on longest ago before others."""
+        """One of each kind first, then a second of each; who is at it or will be before the segment ends;
+        who was on longest ago before others."""
         far = lambda n: self.eta(n) is None or self.eta(n) > subject.get("for", SETTINGS["segments"]["for"])
-        kinds, scenes, out = collections.Counter(), collections.Counter(), []
-        left = [n for n in self.rows if self.fits(n, subject)]
+        kinds, out = collections.Counter(), []
+        left = [n for n in self.rows if self.fits(n, subject)]    # each place once: two at one table are the same picture twice
         while left and len(out) < max(SETTINGS["places"].get(l, 1) for l in subject.get("layouts", ["four"])):
-            n = min(left, key=lambda n: (kinds[self.at(self.rows[n])], far(n), scenes[scene_of(self.rows[n])], self.rank.shown.get(n, 0), n))
-            left.remove(n)
+            n = min(left, key=lambda n: (kinds[self.at(self.rows[n])], far(n), self.rank.shown.get(n, 0), n))
             out.append(n)
             kinds[self.at(self.rows[n])] += 1
-            scenes[scene_of(self.rows[n])] += 1
+            left = [m for m in left if scene_of(self.rows[m]) != scene_of(self.rows[n])]
         return out
 
     def open_segment(self):
@@ -530,6 +535,8 @@ class Director:
                 return n + " has fallen"
             if self.worth(n) <= 5:
                 return n + " has nothing more to show"
+            if self.quiet(r):
+                return n + "'s match is over"
         return ""
 
     def step(self):

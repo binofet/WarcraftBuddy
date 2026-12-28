@@ -89,6 +89,32 @@ new.update(in_combat="yes", combat_ago_ms=0, target=MOB(3, 3), still_ms=0)
 d, _ = run([main, new], 4, d, d.now + 4)
 assert [v.names for v in d.views() if v.layout == "pip"] == [("Ann", "Bob")], d.views()
 
+# The two change places once, not to and fro.
+d.cut(next(v for v in d.views() if v.layout == "pip"))
+new["show"] = "fishing"; new["in_combat"] = "no"
+for _ in range(8):
+    d.learn([main, new], d.now + 4)
+    swaps = [v for v in d.views() if v.kind == "swap"]
+    if swaps:
+        break
+    main.update(in_combat="no", combat_ago_ms=-1)
+assert swaps and swaps[0].names == ("Bob", "Ann")
+d.cut(swaps[0])
+main.update(show="birth")
+for _ in range(3):
+    d.learn([main, new], d.now + 4)
+    assert not [v for v in d.views() if v.kind == "swap"]
+
+# A match in which nobody fights any more: the scoreboard is before every picture.
+bg = dict(map=489, scene="bg-1", scene_kind="battleground", bg_instance=1)
+two = [one("Ann", 1, target=2, bg_team="horde", **bg), one("Bob", 2, target=1, bg_team="alliance", **bg)]
+d2, cuts = run(two, 6)
+assert not d2.spoiled()
+for r in two:
+    r["in_combat"] = "no"
+d2.learn(two, d2.now + 4)
+assert "match is over" in d2.spoiled() and not d2.views()
+
 # Nobody comes on for whom no client is free, and a settings file that is broken changes nothing.
 assert all(len(set(v.names) - set(d.on.names)) <= sd.SETTINGS["clients"] - len(d.on.names) for v in d.views())
 before = dict(sd.SETTINGS)
