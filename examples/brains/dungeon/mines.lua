@@ -90,6 +90,13 @@ local function put(obs, u, bomb, cloud)
   m.cloud = cloud
 end
 
+-- An object of the place whose row says that it reaches nobody (`planted`, 0). The Spire's rookery lies full of
+-- eggs, traps by their type: each was a bomb just thrown for eight seconds, and one a moment out of sight was
+-- new again. Vendan's five walked to and fro among them for five minutes, "not reached in 25 s" (27 Dec 22:23 to 22:28).
+function M.harmless(here, g)
+  return here and type(here.planted) == "table" and here.planted[g.entry or 0] == 0
+end
+
 function M.note(obs, here)
   local s, nf = store(), here and type(here.not_foes) == "table" and here.not_foes or {}
   local function mark(u, bomb, cloud) put(obs, u, bomb, cloud) end
@@ -101,7 +108,7 @@ function M.note(obs, here)
   for _, u in ipairs(clouds) do mark(u, nil, true) end
   for _, u in ipairs(M.laid(obs, clouds)) do mark(u, nil, true) end
   for _, g in ipairs(obs.objects or {}) do
-    if g.type == 6 and type(g.x) == "number" and not string.find(g.name or "", "Trap", 1, true) then mark(g, true) end
+    if g.type == 6 and type(g.x) == "number" and not string.find(g.name or "", "Trap", 1, true) and not M.harmless(here, g) then mark(g, true) end
   end
   for guid, m in pairs(s) do
     local gone = type(m) ~= "table" or type(m.x) ~= "number" or type(m.seen) ~= "number" or m.map ~= obs.map or obs.time < m.seen
