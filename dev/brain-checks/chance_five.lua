@@ -270,6 +270,18 @@ chance = include("dungeon/chance")
 expect(chance.on(), "on again after a restart")
 chance.tick(obs_at(1000, 1))
 expect(memory == mine and mine.dungeon_memory.instance == "dm" and not heard("chance five: "), "and goes on", said[#said])
+-- what it has class.lua spare is gone with its turn: outside, a blow of ours asks nobody for its files
+include("dungeon/chance")
+local foe = obs_at(1001, 36, { "Healo" }) foe.in_combat = true
+foe.units = { { guid = "f1", entry = 1, name = "Defias Miner", x = 3, y = 0, z = 0, distance = 3, health = 500, max_health = 500, level = 18, unit_flags = 0x80000, target_guid = foe.guid, reaction = "hostile", dead = false, is_player = false, bearing = 0, facing = 0, casting = false,
+  hostile = true, attackable = true, target = foe.guid, auras = {} } }
+local seen
+local sparing = setmetatable({}, { __newindex = function(t, k, v) if k == "spared" and v then seen = true end rawset(t, k, v) end })
+local cls = include("class") setmetatable(cls, getmetatable(sparing))
+chance.tick(foe)
+expect(seen, "in a fight of the run it is asked", said[#said])
+expect(cls.spared == nil, "and outside it is not", tostring(cls.spared))
+setmetatable(cls, nil)
 -- a policy that faults for ever does not keep the character
 wb.kept = function() return copy(store) end
 mine.dungeon_memory.heard = 5
