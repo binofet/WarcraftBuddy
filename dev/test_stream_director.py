@@ -90,3 +90,30 @@ before = dict(sd.SETTINGS)
 sd.read_settings("/nowhere.json")
 assert sd.SETTINGS == before
 print("all checks pass")
+
+# A segment: once its time has come, several at one subject under its title, one of each kind; then the one who is about to
+# arrive, alone; and afterwards the ordinary picture again.
+sd.SETTINGS["segments"].update(every=100, first=20, together=[8, 16], alone=[4, 12], subjects=[
+    dict(title="Nobody does this", show=["dancing"]), dict(title="At work", show=["mining", "herbs", "skinning", "fishing"], layouts=["four", "split"])])
+sd.SETTINGS["segments"]["for"] = 40
+work = [one(n, 20 + i, x=5000 * i, fight=False, show=k) for i, (n, k) in enumerate(dict(Mia="mining", Moe="mining", Hal="herbs", Sky="skinning", Fin="fishing").items())]
+work[-1].update(still_ms=90000)
+d, cuts = sd.Director(sd.Places("/nowhere")), []
+for i in range(60):
+    for r in work[:-1]:
+        r["position"] = [r["position"][0] + 28, 0, 0]
+        r["yards_left"] = 5000
+        r["still_ms"] = 900                                         # what walking looks like from outside
+    work[2]["yards_left"] = 14 if i % 3 == 2 else 5000              # Hal is two seconds from a flower now and then
+    d.learn(work, 5000 + 4 * i)
+    does = d.step() if i >= 4 else None
+    if does and does[0] == "cut":
+        d.cut(does[1])
+        cuts.append((4 * i, does[1]))
+seg = [(t, v) for t, v in cuts if v.kind == "segment"]
+assert seg[0][1].layout == "four" and len({d.rows[n]["show"] for n in seg[0][1].names}) == 4, cuts
+assert d.subject == 1 and seg[0][1].why == "At work"
+assert seg[1][1].names == ("Hal",) and "in 2 s" in seg[1][1].why, seg
+assert any(v.kind != "segment" for t, v in cuts if t > seg[1][0]), cuts
+assert [t for t, v in seg if v.layout == "four" and t > seg[0][0] + 100], cuts     # and again after its time
+print("segments pass")

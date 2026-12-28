@@ -8,9 +8,12 @@ switcher in lines ("prepare", "layout", "status"). Without --socket it only writ
   stream_director.py --log <file.jsonl> [--settings tools/stream-director.json] [--socket <path>] [--minutes 60]
                      [--wb build/wb] [--maps Map.dbc] [--tuning camera-tuning.json] [--events events.json]
 
+Every so often comes a segment: one subject under its title, several at it together, then one of them alone. The subjects
+are data in the settings.
+
 A click or an agent's order goes first: while one holds the picture, this only looks on.
 """
-import argparse, collections, gzip, json, math, os, re, socket, struct, sys, time
+import argparse, collections, gzip, json, math, os, re, socket, struct, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import camera_rank as cr
 
@@ -72,17 +75,20 @@ class Deeds:
     KEYS = ("damage_done", "healing_done", "damage_taken")
 
     def __init__(self):
-        self.last, self.rate = {}, {}
+        self.last, self.rate, self.speed = {}, {}, {}
 
     def learn(self, rows, now):
         for r in rows:
             n, new = r["character"], [cr.number(r, k) for k in self.KEYS]
             old = self.last.get(n)
-            self.last[n] = (now, r["session"], new)
+            self.last[n] = (now, r["session"], new, r["map"], r["position"])
             if not old or old[1] != r["session"]:
                 self.rate[n] = [0, 0, 0]
                 continue
             dt = max(now - old[0], 0.5)
+            went = math.dist(old[4], r["position"]) / dt if old[3] == r["map"] else 0
+            if went > 0:                                   # a step just begun or ended is not its pace: the faster of the last two looks
+                self.speed[n] = max(went, self.speed.get(n, (0, 0))[1]), went
             keep = 0.5 ** (dt / cr.HALF)
             self.rate[n] = [was * keep + (1 - keep) * max(b - a, 0) / dt for was, a, b in zip(self.rate[n], old[2], new)]
 
@@ -166,6 +172,7 @@ class Director:
         self.layouts, self.scenes = {}, {}                 # when each was last on air
         self.air = collections.Counter()                   # share -> seconds, fading
         self.began, self.breath, self.big = {}, None, None
+        self.segment, self.segment_at, self.subject = None, None, -1    # the one running, when the last ended, which subject it had
         self.stay = {}                                     # scene -> on air since
 
     # what is there
@@ -248,8 +255,11 @@ class Director:
             return "%s against %s in %s" % (a, b, where) if len(v.names) == 2 else "Both sides of one fight in %s" % where
         if v.kind == "team":
             return "%s together in %s" % (" and ".join(v.names) if len(v.names) == 2 else "One group fights", where) + (", against a boss" if f and f.boss else "")
+        words = SETTINGS.get("words", {})
+        if v.kind == "segment" and len(v.names) > 1:
+            return self.segment["subject"]["title"] + ": " + ", ".join(dict.fromkeys(words.get(self.at(self.rows[n]), self.at(self.rows[n])) for n in v.names if self.at(self.rows[n])))
         r = self.rows[a]
-        does = "at " + r["event"] if r.get("event") else r["show"] if r.get("show") and r["show"] != "feature" else \
+        does = words[self.at(r)] if self.at(r) in words else "at " + r["event"] if r.get("event") else r["show"] if r.get("show") and r["show"] != "feature" else \
             "fishing" if r.get("fishing") == "yes" else "in a fight" if f else "on the way"
         return "%s, level %s %s, %s in %s" % (a, r.get("level", "?"), str(r.get("class", "")).lower(), does, where)
 
@@ -382,6 +392,118 @@ class Director:
         return all(map(self.alive, v.names)) and (v.kind not in ("sides", "team")
                or all(n in self.fights and scene_of(self.rows[n]) == scene_of(self.rows[v.names[0]]) for n in v.names))
 
+    # segments: one subject for a while, several at it together, then the one whose moment comes, alone
+    def eta(self, n):
+        """Seconds until it is where it walks to; 0: it stands there. Nothing: unknown."""
+        yards, pace = cr.number(self.rows[n], "yards_left"), self.deeds.speed.get(n, (0, 0))[0]
+        return 0.0 if self.stands(n) else yards / pace if yards > 0 and pace > 0 else None
+
+    def stands(self, n):
+        r = self.rows.get(n, {})
+        return not cr.number(r, "yards_left") > 0 and cr.number(r, "still_ms") > SETTINGS["standing"]
+
+    def fits(self, n, subject):
+        """`show`: what its policy announces. `where`: fields of its public row, each a list of values or {"from", "to"}."""
+        r = self.rows.get(n)
+        if not r or r.get("in_combat") == "yes" or not self.alive(n) or "show" in subject and self.at(r) not in subject["show"]:
+            return False
+        for key, want in subject.get("where", {}).items():
+            have = r.get(key)
+            if isinstance(want, dict):
+                if not isinstance(have, (int, float)) or not want.get("from", have) <= have <= want.get("to", have):
+                    return False
+            elif have not in want:
+                return False
+        return True
+
+    @staticmethod
+    def at(r):
+        return r.get("show") or ("fishing" if r.get("fishing") == "yes" else "")
+
+    def people(self, subject):
+        """One of each kind first, then a second of each; who is at it or will be before the segment ends; in other places
+        before the same; who was on longest ago before others."""
+        far = lambda n: self.eta(n) is None or self.eta(n) > subject.get("for", SETTINGS["segments"]["for"])
+        kinds, scenes, out = collections.Counter(), collections.Counter(), []
+        left = [n for n in self.rows if self.fits(n, subject)]
+        while left and len(out) < max(SETTINGS["places"].get(l, 1) for l in subject.get("layouts", ["four"])):
+            n = min(left, key=lambda n: (kinds[self.at(self.rows[n])], far(n), scenes[scene_of(self.rows[n])], self.rank.shown.get(n, 0), n))
+            left.remove(n)
+            out.append(n)
+            kinds[self.at(self.rows[n])] += 1
+            scenes[scene_of(self.rows[n])] += 1
+        return out
+
+    def open_segment(self):
+        """The next subject there are people for, once it is time and nothing great is on."""
+        g = SETTINGS.get("segments") or {}
+        subjects = g.get("subjects") or []
+        if self.segment_at is None:
+            self.segment_at = self.now - g.get("every", 0) + g.get("first", g.get("every", 0))
+        if not subjects or self.now - self.segment_at < g["every"] or any(n in self.rows and on_boss(self.rows[n]) for n in self.on.names):
+            return None
+        for i in range(1, len(subjects) + 1):
+            k = (self.subject + i) % len(subjects)
+            subject = subjects[k]
+            names = self.people(subject)
+            for layout in sorted(subject.get("layouts", ["four"]), key=lambda l: -SETTINGS["places"].get(l, 99)):
+                many = SETTINGS["places"].get(layout, 99)
+                if len(names) >= max(many, subject.get("least", 1)):
+                    return dict(subject=subject, index=k, view=self.view(layout, names[:many], "segment", subject["title"]), ready=self.now + SETTINGS["lead"], stage="loading", done=set())
+        return None
+
+    def watched(self, rows):
+        """Whose way to go is worth asking for now: those of the segment that runs; before one, everybody it could have."""
+        if self.segment:
+            return self.segment["view"].names
+        g = SETTINGS.get("segments") or {}
+        if self.segment_at is None or not g.get("subjects") or time.time() - self.segment_at < g["every"] - SETTINGS["again"]:
+            return ()
+        kinds = {k for s in g["subjects"] for k in s.get("show", ())}
+        return [r["character"] for r in rows if r.get("show") in kinds]
+
+    def in_segment(self):
+        """What to do within the segment that runs."""
+        g, s = {**SETTINGS["segments"], **self.segment["subject"]}, self.segment
+        ran = self.now - self.since
+        if s["stage"] == "loading":
+            if self.now < s["ready"] or ran < SETTINGS["see"]:
+                return None
+            if not all(self.fits(n, s["subject"]) for n in s["view"].names):   # somebody went on to something else meanwhile
+                self.segment = self.open_segment()
+                return ("prepare", self.segment["view"]) if self.segment else None
+            s.update(stage="together", began=self.now)
+            return "cut", s["view"], "time for a segment"
+        here = [n for n in s["view"].names if self.fits(n, s["subject"])]
+        over = self.now - s["began"] >= g["for"]
+        soon = {n: self.eta(n) for n in here if n not in self.on.names or len(self.on.names) > 1}
+        coming = sorted((t, n) for n, t in soon.items() if t is not None and 0 < t <= g["before"])
+        alone = len(self.on.names) == 1
+        if alone:
+            n = self.on.names[0]
+            stood = self.stands(n)
+            s["stood"] = s.get("stood") or stood
+            gone = n not in here or s["stood"] and not stood      # its moment is over: it walks on
+            if ran < g["alone"][0] or not gone and ran < g["alone"][1]:
+                return None
+        elif ran < g["together"][0] and here:
+            return None
+        idle = alone and ran >= g["alone"][1] and not coming and len(here) < len(s["view"].names) and not any(soon[n] == 0 and n not in s["done"] for n in soon)
+        if over or not here or idle:
+            self.segment, self.segment_at, self.subject = None, self.now, s["index"]
+            return None
+        fresh = [x for x in coming if x[1] not in s["done"]] or coming
+        if not fresh and (alone or ran >= g["together"][1]):       # nobody about to begin: one who is at it
+            fresh = [(0, n) for n in soon if soon[n] == 0 and n not in s["done"]]
+        if fresh:
+            t, n = fresh[0]
+            s["done"].add(n)
+            s["stood"] = False
+            return "cut", self.view("one", [n], "segment", "%s: %s" % (g["title"], "at the place in %.0f s" % t if t else "is at it")), "its moment comes" if t else "it is at it"
+        if alone and len(here) == len(s["view"].names):
+            return "cut", self.view(s["view"].layout, s["view"].names, "segment", g["title"]), "back to all of them"
+        return None
+
     # when
     def spoiled(self):
         """Somebody on air has fallen, gone or stopped: the reason, or nothing."""
@@ -400,6 +522,14 @@ class Director:
         if not self.on:
             v = self.views()
             return ("cut", v[0], "the first") if v else None
+        if not self.segment:
+            self.segment = self.open_segment()
+            if self.segment:
+                return "prepare", self.segment["view"]
+        if self.segment:
+            does = self.in_segment()
+            if self.segment:
+                return does
         short, long = SETTINGS["seconds"][self.on.layout]
         if self.first and self.on.kind == "rare":
             short = max(short, cr.HOLD.get(self.rows.get(self.on.names[0], {}).get("show"), short))
@@ -487,6 +617,18 @@ def looks_of(path):
         pass
 
 
+def walks(rows, names, wb):
+    """How far each of these still has to walk (`wb ctl <name> status`): what tells the moment before a pick falls."""
+    for r in rows:
+        if r["character"] in names:
+            try:
+                out = subprocess.run([wb, "ctl", r["character"].lower(), "status"], capture_output=True, text=True, timeout=2).stdout
+                m = re.search(r"^remaining_yards=([\d.]+)", out, re.M)
+                r["yards_left"] = float(m[1]) if m else None
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+
 def viewers(path):
     try:
         return int(open(path).read().split()[-1])
@@ -530,12 +672,17 @@ def main():
             if len(rows) >= 20:
                 looks += 1
                 cr.announce(rows, a.events, began)
+                if not past:
+                    walks(rows, d.watched(rows), a.wb)
                 if kept:
                     kept.write(json.dumps(dict(at=began, rows=[{k: v for k, v in r.items() if k not in DULL} for r in rows])) + "\n")
                 try:
                     d.learn(rows, began)
                     if looks > 4 and not (switcher and switcher.held()):    # four looks: before that nobody has a past
+                        had = d.segment
                         does = d.step()
+                        if had and not d.segment:
+                            say("caption")
                         if does and does[0] == "prepare":
                             say("prepare " + " ".join(does[1].names))
                         elif does:
@@ -550,10 +697,13 @@ def main():
                             d.cut(v)
                             say("layout %s %s" % (v.layout, " ".join(v.names)))
                             say("why " + d.sentence(v))
+                            if v.kind == "segment":
+                                say("caption " + (d.segment["subject"]["title"] if len(v.names) > 1 else d.sentence(v)))
                 except Exception as e:
                     print(time.strftime("%H:%M:%S"), "a look went wrong:", type(e).__name__, e, "line", e.__traceback__.tb_next and e.__traceback__.tb_next.tb_lineno, flush=True)
             if not past:
-                time.sleep(max(0.5, SETTINGS["again"] - (time.time() - began)))
+                again = (SETTINGS["segments"] if d.segment else SETTINGS)["again"]
+                time.sleep(max(0.2, again - (time.time() - began)))
     if kept:
         kept.close()
 
