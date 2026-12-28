@@ -71,7 +71,7 @@ assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 memory.woke, memory.inside, memory.phase = "used", true, "walk"
 memory.run = { n = 1, at = 0, last_fight = 0, down = { [9319] = true, [9025] = true, [9018] = true } }
 memory.stop = 4
-local DOOR = { guid = "F110000000003CD8", entry = 157923, name = "Giant Doors", type = 0, ready = true, x = 723.1, y = -105.9, z = -71.5 }
+local DOOR = { guid = "F110000000003CD8", entry = 161462, name = "Giant Doors", type = 0, ready = true, x = 723.1, y = -105.9, z = -71.5 }
 local function at_door(tick)
   local o = body(tick, 720.7, -104.4)
   o.class, o.power_type, o.max_power, o.power = 1, 1, 100, 0
