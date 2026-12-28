@@ -7,6 +7,7 @@ local function dist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) en
 local all, me, now, lines = {}, nil, 1000, {}
 local boards = { pit = {}, pitmen = {}, party = {}, guests = {} }
 local gives = true
+local split = false                                       -- the realm refuses a group across the sides
 local visitor                                             -- the guest of honour: no client of ours
 local used, outside, stage_seen, broke = {}, 0, {}, 0
 local function by_guid(g) for _, c in ipairs(all) do if c.guid == g then return c end end end
@@ -36,7 +37,7 @@ wb = setmetatable({
   equip = function(g, slot) for _, i in ipairs(me.bag) do if i.guid == g then i.worn = true if i.entry == 23323 then me.wears = i.entry else me.on = (me.on or "") .. i.entry .. " " me.held_at = { x = me.x, y = me.y, at = now } end end end end,
   invite = function(n)
     me.invited = (me.invited or 0) + 1 me.invitee = n
-    if visitor and n == "Owner" and not visitor.with then visitor.with = me end
+    if visitor and n == "Owner" and not visitor.with and not (split and me.race == 2) then visitor.with = me end
     for _, c in ipairs(all) do if c.name == n then
       local was, kept = me, memory
       me, memory, c.asked_by = c, c.memory, was
@@ -379,7 +380,8 @@ expect(not is_in and is_out and said("Owner did not get in") and not said("party
 local wasted = 0
 for _, u in ipairs(used) do if u.entry ~= 44413 then wasted = wasted + 1 end end
 expect(wasted == 0, "a rehearsal uses up neither rockets nor launchers", wasted)
--- A winner of the other side: the last of the guest's own side to fall drives, with a machine of their own.
+-- A winner of the other side takes the guest along, if the realm lets the two into one group; if not, the last of the guest's own side to
+-- fall drives, with a machine of their own.
 for i, c in ipairs(all) do
   c.was_arm = c.arm
   if i > 3 and i ~= 5 and i ~= 7 then c.race = 2 elseif i > 3 then c.arm = 0.01 end
@@ -388,10 +390,14 @@ for _, k in ipairs({ 5, 7 }) do all[k].bag[#all[k].bag + 1] = { guid = "own" .. 
 local clear = table.remove
 table.remove = function(t, k) if t[k] and string.find(tostring(t[k].guid), "^own") and t[k].count > 0 then return end return clear(t, k) end
 is_in, is_out = evening("begin all dry", true)
+expect(is_in and string.lower(is_in.who) == string.match(said("won by", "Anna").text, "won by (%a+)"), "a winner of the other side drives the guest, where the realm allows it", is_in and is_in.who)
+split = true
+is_in, is_out = evening("begin all dry", true)
+split = false
 table.remove = clear
 local victor = string.match(said("won by", "Anna").text, "won by (%a+)")
 victor = string.upper(string.sub(victor, 1, 1)) .. string.sub(victor, 2)
-expect(is_in and (is_in.who == all[5].name or is_in.who == all[7].name) and victor ~= is_in.who and said("party: ride: out of the arena", victor), "a winner of the other side rides out as well, and one of the guest's own side drives the guest", (is_in and is_in.who or "-") .. " " .. victor)
+expect(is_in and (is_in.who == all[5].name or is_in.who == all[7].name) and victor ~= is_in.who and said("party: ride: out of the arena", victor), "and where it does not, one of the guest's own side drives them, and the winner rides out as well", (is_in and is_in.who or "-") .. " " .. victor)
 for _, c in ipairs(all) do c.with, c.seat, c.taken, c.race, c.arm = nil, nil, nil, nil, c.was_arm end
 visitor, cora.memory.party.ward = nil, nil
 run(60)

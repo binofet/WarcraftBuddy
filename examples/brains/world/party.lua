@@ -152,15 +152,22 @@ local function seat_free(obs, driver)
   if taken > 0 then return false end
 end
 
+-- Whose machine it is about: the winner's, and once that one has given up, the other's.
+local function driver(n)
+  local r = n.reserve and guest(n.reserve)
+  return r and r.ride and r.ride ~= "none" and n.reserve or n.driver
+end
+
 local function look(obs, n)
   local ward, sees, seat = honoured(), nil, nil
   local crown = n and n.stage == "crown"
   if not ward and not crown then return end
+  local whose = crown and driver(n)
   for _, u in ipairs(obs.units or {}) do
     if u.is_player then
       local who = name_of(u.guid)
       if who and who == ward then sees = { x = u.x, y = u.y, z = u.z, at = obs.time } end
-      if crown and who and who == n.driver then seat = { of = who, free = math.floor((u.npc_flags or 0) / SEAT) % 2 == 1, at = obs.time } end
+      if who and who == whose then seat = { of = who, free = math.floor((u.npc_flags or 0) / SEAT) % 2 == 1, at = obs.time } end
     end
   end
   return sees, seat
@@ -183,7 +190,8 @@ local function enter(obs, m, i)
   local ends = obs.time + 60 * s.minutes
   wb.post("party", { stage = s.stage, since = obs.time, ends = ends, winner = m.winner, prize = s.stage == "crown" and m.prize or nil,
                      second = s.stage == "crown" and m.second or nil,
-                     dry = m.dry, driver = s.stage == "crown" and (m.driver or m.winner and low(m.winner)) or nil })
+                     dry = m.dry, driver = s.stage == "crown" and m.winner and low(m.winner) or nil,
+                     reserve = s.stage == "crown" and m.reserve or nil })
   m.lead.ends = ends
   wb.log(string.format("party: %s, %d guests, %d to fight", s.stage, #guests(), #names))
   if prizes.said(s.stage) then wb.log("party: prize: show " .. (s.classes and s.stage or "all rounds")) end
@@ -202,16 +210,17 @@ local function won(obs, m, stage, falls)
   local last = falls and falls[#falls]
   local b = last and guest(last.name)
   m.second = stage == "all" and g and b and g.side and g.side == b.side and b.name or nil
-  -- The guest of honour is driven out of the arena by the winner; if that one is of the other side, with whom the server lets nobody
-  -- share a group (28 December 2026: "wrong faction"), by the last of the guest's own side to fall.
+  -- The winner drives the guest of honour out of the arena. Of the other side, that takes a group across the sides, which the realm must
+  -- allow (28 December 2026: refused as "wrong faction" until it was switched on): should the guest not get in, the last of the guest's
+  -- own side to fall drives them, with a machine of their own.
   local ward, side = honoured()
-  m.driver = stage == "all" and m.winner and low(m.winner) or nil
-  if m.driver and ward and g and g.side ~= side then
+  m.reserve = nil
+  if stage == "all" and ward and g and g.side ~= side then
     for i = #(falls or {}), 1, -1 do
       local f = guest(falls[i].name)
       if f and f.side == side then
-        m.driver = f.name
-        wb.log(string.format("party: ride: %s is to drive %s, with a machine of their own", title(f.name), title(ward)))
+        m.reserve = f.name
+        wb.log(string.format("party: ride: if %s cannot take %s, %s does, with a machine of their own", title(m.winner), title(ward), title(f.name)))
         break
       end
     end
@@ -260,7 +269,7 @@ local function lead(obs, m)
       end
     elseif done and not m.lead.won then
       wb.log("party: " .. s.stage .. ": not won in time, ended")
-      m.winner, m.prize, m.second, m.driver = nil, nil, nil, nil
+      m.winner, m.prize, m.second, m.reserve = nil, nil, nil, nil
       referee.stop()
     end
     -- The next call comes as soon as the prize has been shown: the fallen go from where they are to their places in the pit, and the bell waits for them
@@ -271,7 +280,7 @@ local function lead(obs, m)
   end
   -- Nobody is stopped on the way out: the evening is over when they are out of the arena. If one is stuck, after four waits more.
   if done and s.stage == "crown" and obs.time < m.lead.ends + 4 * WAIT then
-    for _, name in ipairs({ m.winner or "", m.driver or "" }) do
+    for _, name in ipairs({ m.winner or "", m.reserve or "" }) do
       local g = guest(name)
       if g and g.ride and g.ride ~= "out" and g.ride ~= "none" then done = false end
     end
@@ -397,7 +406,7 @@ local function gait(sh, slow)
   if sh.slow ~= slow then sh.slow = slow wb.walk(slow) end
 end
 local function escort(obs, n, sh)
-  local ward = n.driver == my_name and honoured() or nil
+  local ward = honoured()
   local function go(phase, text)
     sh.phase, sh.phase_at = phase, obs.time
     if text then wb.log("party: ride: " .. text) end
@@ -431,10 +440,17 @@ local function escort(obs, n, sh)
     local free = seat_free(obs, my_name)
     if free then sh.was_free = true end
     if near and sh.was_free and free == false then go("going", title(ward) .. " is in")
+    elseif obs.time - sh.waited > WAIT and n.driver == my_name and n.reserve then go("yield", title(ward) .. " did not get in, " .. title(n.reserve) .. " is to try")
     elseif obs.time - sh.waited > WAIT then go("going", title(ward) .. " did not get in, " .. title(my_name) .. " rides out alone")
     elseif far > 10 then sh.phase = "fetch"               -- walked off: after them, the clock runs on
     elseif not near and (not sh.invited or obs.time - sh.invited >= 10) then sh.invited = obs.time wb.invite(title(ward)) end
     return true
+  end
+  if sh.phase == "yield" then                             -- the guest is free for the other's group; then both ride out together
+    local r = guest(n.reserve)
+    if obs.party and #obs.party > 0 and obs.tick % 8 == 0 then wb.leave_party() end
+    if r and r.ride ~= "none" and r.ride ~= "going" and r.ride ~= "out" and obs.time - sh.phase_at < 2 * WAIT then return true end
+    go("going", title(my_name) .. " rides out alone")
   end
   local left = flat(obs, ROAD)
   sh.from = sh.from or { x = obs.x, y = obs.y }
@@ -478,8 +494,8 @@ local function show(obs, m, n)
     local second = n.second and guest(n.second)
     if sh.phase or sh.both or not (second and second.board) or obs.time - sh.lapped > WAIT then
       sh.away = true
-      local d = n.driver ~= my_name and guest(n.driver) or nil
-      if sh.phase or not d or d.ride == "going" or d.ride == "out" or d.ride == "none" then escort(obs, n, sh) return end
+      escort(obs, n, sh)
+      return
     end
   end
   if flat(obs, PIT) > 3 then
@@ -608,7 +624,7 @@ end
 local function steward(obs, m, n)
   if not m.ward then return false end
   local ward
-  local d = n and n.stage == "crown" and n.driver and guest(n.driver)
+  local d = n and n.stage == "crown" and n.driver and guest(driver(n))
   if d and d.ride and d.ride ~= "laps" and d.ride ~= "none" and honoured() == low(m.ward) then        -- the driver is to have them in the group
     if obs.party and #obs.party > 0 and obs.tick % 8 == 0 then wb.leave_party() end
     return false
@@ -727,9 +743,11 @@ local function host(obs, m, n)
     end
   end
   -- The guest of honour is told what to do, and once more after a third of the wait.
-  local d, ward = n.stage == "crown" and n.driver and guest(n.driver), honoured()
+  local d, ward = n.stage == "crown" and n.driver and guest(driver(n)), honoured()
   if d and ward then
+    if m.bid and m.bidder ~= d.name and d.ride == "wait" then m.waits, m.bid = nil, nil end
     if d.ride == "wait" then
+      m.bidder = d.name
       m.waits = m.waits or obs.time
       if not m.bid then m.bid = 1 cry(title(ward) .. "! " .. title(d.name) .. " takes you out! Take the invitation, then click the motorcycle!") return true end
       if m.bid == 1 and obs.time - m.waits >= WAIT / 3 then
@@ -777,7 +795,7 @@ function M.step(obs)
   -- What we can hold is looked at anew now and then: a skill may be taught during the evening.
   if not prize or obs.tick % 40 == 0 then prize = prizes.mine(obs, function(item) return held({ item }) > 0 end) end
   local up = n and n.winner and low(n.winner) == my_name and (n.stage == "won" or n.stage == "crown")
-  local drives = not up and n and n.stage == "crown" and n.driver == my_name
+  local drives = not up and n and n.stage == "crown" and n.reserve == my_name
   local sh = (up or drives) and type(m.show) == "table" and m.show.since == n.since and m.show or {}
   local sees, seat
   if obs.tick % 4 == 0 then sees, seat = look(obs, n) end
@@ -804,11 +822,11 @@ function M.step(obs)
     return
   end
   if n and n.stage == "crown" and n.second == my_name and wb.board_player and sidecar(obs, n) then return end
-  if drives then                                          -- not the winner: from the stand, once the laps are over
+  if drives then                                          -- not the winner: from the stand, once that one has given up
     if type(m.show) ~= "table" or m.show.since ~= n.since then m.show = { since = n.since } end
     local w = guest(n.winner)
-    if m.show.phase == nil and not has_machine(obs) then m.show.phase = "none" end
-    if m.show.phase ~= "none" and (m.show.phase or w and (w.ride == "lapped" or w.ride == "going" or w.ride == "out")) then escort(obs, n, m.show) return end
+    if m.show.phase == nil and w and w.ride == "yield" and not has_machine(obs) then m.show.phase = "none" end
+    if m.show.phase ~= "none" and (m.show.phase or w and w.ride == "yield") then escort(obs, n, m.show) return end
   elseif type(m.show) == "table" then
     if m.show.slow then wb.walk(false) end
     -- Out on the road they stay on it, whoever sits beside them: until the next evening.
@@ -854,7 +872,7 @@ function on_invite(from)
   local n, m = note(), own()
   if m.as == "steward" and m.ward and low(from) == low(m.ward) then wb.accept_invite() return end
   if n and n.stage == "crown" and n.second == my_name and low(from) == low(n.winner) then wb.accept_invite() end
-  if n and n.stage == "crown" and n.driver == my_name and low(from) == honoured() then wb.accept_invite() end        -- the guest's own group will do
+  if n and n.stage == "crown" and driver(n) == my_name and low(from) == honoured() then wb.accept_invite() end        -- the guest's own group will do
 end
 
 function on_input(text)
@@ -873,7 +891,7 @@ function on_input(text)
       if not from or s.stage == from then
         -- Whoever won before this word is not cried out again, unless the evening goes straight on from that round.
         local on = type(m.lead) == "table" and m.lead.won and m.lead.at == i - 1
-        if not on then m.winner, m.prize, m.second, m.driver = nil, nil, nil, nil end
+        if not on then m.winner, m.prize, m.second, m.reserve = nil, nil, nil, nil end
         enter(now, m, i)
         return
       end
