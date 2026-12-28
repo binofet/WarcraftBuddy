@@ -1140,6 +1140,9 @@ class Stage:
             if not s.get("scene") and [p.get("name") for p in s.get("places") or ()] == names and not any(p.get("next") for p in s["places"]):
                 break
             time.sleep(0.05)
+        if cut != "cut 0":                                 # the switcher keeps it: whoever orders next gets a plain cut again
+            sw.say("transition cut 0")
+            self.cut_now = "cut 0"
         boxes = (sw.state.get("layouts") or {}).get(layout, []) if names else []
         self.title = d.title(v)
         self.data(mode=self.title, vs=d.against(v) and len(v.names) == 2, frames=[b for b in boxes if b[2] < 1 and b[3] < 1] if g.get("frames") else [], big="", header=True,
@@ -1258,6 +1261,8 @@ def main():
                         d.on = None
                     if stage:
                         stage.keep()
+                    if has != "mine" and stage:
+                        stage.cut_now = None               # whoever has the picture may have set another transition: ours is told anew
                     if has == "taken":
                         d.look_on(switcher.names())
                         if a.hints and looks > 4:

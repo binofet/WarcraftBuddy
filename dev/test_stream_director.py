@@ -366,6 +366,10 @@ with tempfile.TemporaryDirectory() as t:
     stage.show(v._replace(layout="pip", kind="aside"), d, False)
     page = json.loads(heard["page"][-1])["json"]
     assert "layout mypip Orc Man" in heard["line"] and page["frames"] == [[.6, .5, .3, .3]] and not page["vs"], page
+    sd.SETTINGS["stage"]["great_cut"] = "burn.glsl 900"
+    stage.show(v, d, True)
+    cuts = [l.split()[0] if l.startswith("layout") else l for l in heard["line"] if l.startswith(("transition", "layout"))][-3:]
+    assert cuts == ["transition burn.glsl 900", "layout", "transition cut 0"], cuts    # the switcher keeps a transition: the next order, whoever gives it, is a plain cut again
     many = [one("P%d" % i, 200 + i, x=9000 * i, target=MOB(3, i)) for i in range(9)]
     sd.SETTINGS["segments"].update(every=60, first=30, subjects=[dict(title="Roll call", roll=2, many=6)])
     d = sd.Director(sd.Places("/nowhere"))
