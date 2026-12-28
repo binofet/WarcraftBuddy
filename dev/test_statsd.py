@@ -232,6 +232,12 @@ def main():
     assert ends and lv['last_run'][0] == max(ends) and lv['last_run'][1] in ('clear', 'ended') and 'finished' in lv['last_run'][3], (lv['last_run'], ends)
     assert lv['cpu'] == 25.0 and lv['srv_cpu'] is None, (lv['cpu'], lv['srv_cpu'])
     assert lv['step'] == statsd.STEP, lv
+    # other machines: one seen now with its characters, one silent for ten minutes, one file that is no JSON
+    os.makedirs(tmp + '/machines')
+    for n, at in (('a', 1000), ('b', 400)): json.dump({'name': n, 'at': at, 'threads': 16, 'busy': 0.1, 'rows': [{'character': 'X'}, {'state': 'in_world'}]}, open(tmp + '/machines/%s.json' % n, 'w'))
+    open(tmp + '/machines/c.json', 'w').write('{')
+    got = c.others(1030, tmp + '/machines/*.json')
+    assert [(m['name'], m['seen'], m['busy'], len(m['rows'])) for m in got] == [('a', True, 0.1, 1), ('b', False, None, 0)], got
     # started where there is nothing to read it says so and stops, before it writes anything
     empty = tmp + '/empty/'; os.makedirs(empty + 'local/run'); os.makedirs(empty + 'build')
     assert 'no logs' in statsd.nothing_to_read(empty + 'local/run/', empty)

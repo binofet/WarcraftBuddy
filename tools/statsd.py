@@ -565,6 +565,19 @@ class Collector:
             except (OSError, ValueError, StopIteration, IndexError): pass
         return cpu, rss, n, time.time()
 
+    def others(self, now, path=None):
+        """The other machines that play characters or do other work for the realm: local/machines/<any>.json, written by
+        whoever watches that machine, each {name, at, threads, busy, cpu, mem_mb, does, rows}, with `rows` as in `wb discover`.
+        A file older than three minutes is a machine that cannot be seen: named, without numbers and without characters."""
+        out = []
+        for f in sorted(glob.glob(path or ROOT + 'local/machines/*.json')):
+            try:
+                m = json.load(open(f)); seen = 0 <= now - m['at'] < 180
+                out.append({'name': str(m['name']), 'does': str(m.get('does', '')), 'seen': seen, 'threads': m.get('threads'), 'busy': m.get('busy') if seen else None,
+                            'cpu': m.get('cpu') if seen else None, 'mem_mb': m.get('mem_mb') if seen else None, 'rows': [r for r in m.get('rows', []) if isinstance(r, dict) and r.get('character')] if seen else []})
+            except (OSError, ValueError, KeyError, TypeError): pass
+        return out
+
     def latency(self):
         """Not used on the page. The client's "latency" runs from the moment it sends a ping to the moment its own loop
         reads the answer, so it holds the realm server's wait for its next world update and the client's wait for its
@@ -584,10 +597,16 @@ class Collector:
                 except ValueError: pass
         rows = [r for r in rows if r.get('state') == 'in_world']
         if not rows: return None
-        now = int(time.time())
+        now = int(time.time()); machines = self.others(now); here = {r['character'] for r in rows}; own = len(rows)
+        for m in machines:
+            more = [r for r in m.pop('rows') if r.get('state') == 'in_world' and r['character'] not in here]
+            here |= {r['character'] for r in more}; rows += more; m['chars'] = len(more)
         cpu, rss, procs, at = self.load(); used = None
         if self.prev_cpu: used = cores(round(ticks_between(self.prev_cpu[0], cpu) / os.sysconf('SC_CLK_TCK') / max(1e-6, at - self.prev_cpu[1]), 2))
         self.prev_cpu = (cpu, at)
+        try: busy = round(os.getloadavg()[0], 1)
+        except OSError: busy = None
+        if machines: machines.insert(0, {'name': PRIVATE.get('machine') or 'Main machine', 'does': 'realm server, stream and most characters', 'seen': True, 'threads': os.cpu_count(), 'busy': busy, 'cpu': used, 'mem_mb': rss // 1024, 'chars': own})
         lat = self.latency() if with_latency else (None, None)
         srv = self.server()
         levels = [0] * 81; classes = collections.Counter(); races = collections.Counter(); kinds = collections.Counter(); maps = collections.Counter()
@@ -613,7 +632,7 @@ class Collector:
             if g: a = grp_rate[g]; a[0] += r.get('damage_done', 0); a[1] += r.get('healing_done', 0); a[2] += 1
         for g, a in grp_rate.items(): self.db.execute('insert or replace into rate values(?,?,?,?,?)', (now, g, a[0], a[1], a[2]))
         self.battlegrounds(rows, now); self.boards(now)
-        j = {'levels': levels, 'classes': classes, 'races': races, 'kinds': kinds, 'sides': sides, 'srv_cpu': cores(srv[0]), 'srv_mem_mb': srv[1],
+        j = {'levels': levels, 'classes': classes, 'races': races, 'kinds': kinds, 'sides': sides, 'srv_cpu': cores(srv[0]), 'srv_mem_mb': srv[1], 'machines': machines,
              'maps': dict(sorted(maps.items(), key=lambda x: -x[1])[:24])}
         self.db.execute('insert or replace into samples values(?,?,?,?,?,?,?,?,?,?)',
                         (now, len(rows), used, rss // 1024, procs, lat[0], lat[1], combat, dead, json.dumps(j)))
@@ -740,7 +759,7 @@ class Collector:
         self.put('live.json', {
             'at': row[0], 'step': STEP, 'online': row[1], 'cpu': cpu[0], 'srv_cpu': cores(srv.get('srv_cpu')), 'srv_mem_mb': srv.get('srv_mem_mb'), 'mem_mb': row[3], 'procs': row[4], 
             'in_combat': row[7], 'dead': row[8], 'levels': j['levels'], 'classes': j['classes'], 'races': j['races'], 'kinds': j['kinds'],
-            'sides': j['sides'], 'maps': j['maps'], 'pts': (extra or {}).get('pts', []), 'ticker': ticker[:24], 'last_run': last_run,
+            'sides': j['sides'], 'maps': j['maps'], 'machines': j.get('machines', []), 'pts': (extra or {}).get('pts', []), 'ticker': ticker[:24], 'last_run': last_run,
             'hour': {'quests': hour[0], 'levelups': hour[1], 'deaths': hour[2], 'xp': hour[3]},
             'totals': {'bg_matches': q('select count(*) from bg').fetchone()[0],
                        'dungeon_runs': q("select count(*) from ev where src='dg' and kind='run_end'").fetchone()[0],

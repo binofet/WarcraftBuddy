@@ -31,6 +31,7 @@ const Sections = [
       const g = h('div', { class: 'grid' }); sec.append(g);
       this.c = { map: card('Where they are, right now', '', 'w12'), online: card('Characters in the world', 'One reading of every character each minute.', 'w12'),
         cpu: card('Processor', 'Cores in use: all player processes together, and the realm server. The machine has 64 threads.'), mem: card('Memory', 'Resident memory in GB: all player processes together, and the realm server.'),
+        machines: card('Who runs on which machine', 'Characters played by each machine, and how many of its processor threads have work, at the last reading.', 'w12'),
         busy: card('Fighting and dead', 'Characters in combat and characters dead at each reading.'),
         level: card('By level', 'Characters at each level, now.', 'w8'), kind: card('What they are doing', 'By the kind of scene each is in, now.', 'w4'),
         cls: card('By class', '', 'w4'), race: card('By race', 'Blue is Alliance, red is Horde.', 'w4'), side: card('By side and place', 'Characters per continent or instance, now.', 'w4') };
@@ -46,7 +47,7 @@ const Sections = [
       this.c.map.src(srcLine('wb discover positions', L.at)); },
     live(L) {
       $('hero-n').textContent = L.online.toLocaleString('en');
-      setTile('cpu', L.cpu == null ? null : L.cpu.toFixed(1), L.procs + ' processes, of 64 threads'); setTile('scpu', L.srv_cpu == null ? null : L.srv_cpu.toFixed(1), 'one process for the whole world');
+      setTile('cpu', L.cpu == null ? null : L.cpu.toFixed(1), L.procs + ' processes on the main machine'); setTile('scpu', L.srv_cpu == null ? null : L.srv_cpu.toFixed(1), 'one process for the whole world');
       setTile('mem', (L.mem_mb / 1024).toFixed(1) + ' GB'); setTile('smem', L.srv_mem_mb == null ? null : (L.srv_mem_mb / 1024).toFixed(1) + ' GB');
       
       setTile('combat', Fmt.full(L.in_combat), L.dead + ' dead at this moment'); setTile('hq', Fmt.full(L.hour.quests), Fmt.full(L.hour.levelups) + ' levels gained, ' + Fmt.full(L.hour.deaths) + ' deaths');
@@ -59,6 +60,10 @@ const Sections = [
       const KN = { group: 'In a party or raid', solo: 'On their own', battleground: 'In a battleground' };
       barChart(this.c.kind.body, { items: top(L.kinds).map(([k, v]) => ({ label: KN[k] || k, value: v })), horizontal: true, unit: 'characters', category: 'Scene' });
       barChart(this.c.side.body, { items: [{ label: 'Alliance', value: L.sides.alliance || 0, color: sideColor.alliance }, { label: 'Horde', value: L.sides.horde || 0, color: sideColor.horde }].concat(top(L.maps, 10).map(([k, v]) => ({ label: MAPS[k] || 'Map ' + k, value: v, color: 'var(--s3)' }))), horizontal: true, unit: 'characters', category: 'Side or place' });
+      const MM = L.machines || []; this.c.machines.hidden = !MM.length;
+      if (MM.length) this.c.machines.body.replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, ...['Machine', 'Characters', 'Threads with work', 'What it does'].map(t => h('th', {}, t)))),
+        h('tbody', {}, ...MM.map(m => h('tr', {}, h('td', {}, h('b', {}, m.name)), h('td', {}, m.seen ? Fmt.full(m.chars) : 'not seen'), h('td', {}, m.busy == null ? '–' : m.busy.toFixed(1) + (m.threads ? ' of ' + m.threads : '')), h('td', {}, m.does))))));
+      this.c.machines.src(srcLine('each machine\'s own count, once a minute', L.at));
       this.drawMap();
       const ICON = { boss: '☠', match: '⚑', level: '▲', clear: '✓' };
       let nm = 0, nl = 0; const tk = L.ticker.filter(t => t[1] === 'match' ? nm++ < 2 : t[1] === 'level' ? nl++ < 2 : true).slice(0, 7);
