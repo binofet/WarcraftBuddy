@@ -113,6 +113,20 @@ function M.step(obs, inn, rally)
     end
   end
   local on = rank and (rank <= quota or stepped)
+  -- Only those at hand begin a watch: the inn they would run to in need (rally.refuge) is this town's. Of 96
+  -- watches begun from midnight to 03:05 on 28 Dec, 24 began with a flight, nine of them Valbel's: come to the Hinterlands
+  -- for a quest, it flew back to Southshore at once, and out again after the watch. A post left so counts as empty, and the
+  -- next in rank steps up.
+  -- Asked anew every 30 s, as often as the watchers tell of themselves.
+  if on and not (s.on and s.on.shift == shift) and rally and rally.refuge then
+    local away = s.away
+    if type(away) ~= "table" or away.shift ~= shift or obs.time < away.at or obs.time - away.at >= 30 then
+      local near = rally.refuge(obs)
+      away = { shift = shift, at = obs.time, far = not (near and near.name == town) }
+      s.away = away
+    end
+    if away.far then on = false end
+  end
   if on then
     s.tell = { shift = shift, rank = rank, to = {} }
     local order = M.order(roster, town, shift)
