@@ -9,6 +9,7 @@
 -- turn of a box: the client's own area triggers that set down on another map,
 -- from AzerothCore's published SQL (dev/tools/gen_exit_reach.py).
 local M = {}
+local VIEW = 80   -- yards: as far as the client shows us things; so near, the way is looked at (as shut_doors.lua does)
 -- generated from here
 M.OUT = {
   [33] = {
@@ -104,27 +105,54 @@ local function within(t, x, y, z, more)
   return math.abs(dx * c + dy * s) <= t[5] / 2 + more and math.abs(dy * c - dx * s) <= t[6] / 2 + more and math.abs(dz) <= t[7] / 2 + more
 end
 
--- Where to walk in place of `x y z`: a place on the straight way there, or
--- nil where it may stay as it is. As far off the exit's edge as we run in one
--- of our ticks: what we stop at is looked at that often.
+-- Where the way we would really walk first comes within `more` of `t`: the last
+-- place before it. nil: it keeps clear, or is not known (yet). A place asked for in
+-- a wall is walked to at the nearest ground. (Ragtok, the Cathedral, 2026-12-27
+-- 21:37:23: fourteen yards from the exit, called round a corner, and out by it at
+-- 855.4 1315.8, where the floor ends; outside alone before the locked door, and the
+-- four inside waited until they were fetched.)
+local function on_the_way(t, obs, x, y, z, more)
+  if not rawget(wb, "path") then return nil end
+  local way = wb.path(x, y, z)
+  if type(way) ~= "table" or type(way.points) ~= "table" then return nil end
+  local px, py, pz = obs.x, obs.y, obs.z
+  for _, q in ipairs(way.points) do
+    local n = math.max(1, math.ceil(math.sqrt((q[1] - px) ^ 2 + (q[2] - py) ^ 2)))
+    local at = { x = px, y = py, z = pz }
+    for i = 1, n do
+      local c = { x = px + (q[1] - px) * i / n, y = py + (q[2] - py) * i / n, z = pz + (q[3] - pz) * i / n }
+      if within(t, c.x, c.y, c.z, more) then return at end
+      at = c
+    end
+    px, py, pz = q[1], q[2], q[3]
+  end
+end
+
+-- Where to walk in place of `x y z`: a place on the way there, or nil where it
+-- may stay as it is. As far off the exit's edge as we run in one of our ticks:
+-- what we stop at is looked at that often.
 function M.short(obs, x, y, z)
   if type(obs) ~= "table" or type(x) ~= "number" or type(y) ~= "number" or type(obs.x) ~= "number" or obs.dead or obs.ghost then return nil end
   local more = (obs.run_speed or 7) / 4
   z = type(z) == "number" and z or obs.z
   for _, t in ipairs(M.OUT[obs.map] or {}) do
-    if within(t, x, y, z, 0) then
-      local fx, fy, fz = obs.x, obs.y, obs.z
-      if within(t, fx, fy, fz, more) then   -- we stand at its edge ourselves: we stay
-        return { x = fx, y = fy, z = fz }
+    local fx, fy, fz = obs.x, obs.y, obs.z
+    local ends = within(t, x, y, z, 0)
+    if within(t, fx, fy, fz, more) then   -- we stand at its edge ourselves: we stay, or go away from it
+      if ends then return { x = fx, y = fy, z = fz } end
+    elseif ends or within(t, fx, fy, fz, VIEW) then
+      local at = on_the_way(t, obs, x, y, z, more)
+      if at then return at end
+      if ends then   -- the way not known: straight there
+        local n = math.max(1, math.ceil(math.sqrt((x - fx) ^ 2 + (y - fy) ^ 2)))
+        at = { x = fx, y = fy, z = fz }
+        for i = 1, n do
+          local p = { x = fx + (x - fx) * i / n, y = fy + (y - fy) * i / n, z = fz + (z - fz) * i / n }
+          if within(t, p.x, p.y, p.z, more) then return at end
+          at = p
+        end
+        return at
       end
-      local n = math.max(1, math.ceil(math.sqrt((x - fx) ^ 2 + (y - fy) ^ 2)))
-      local at = { x = fx, y = fy, z = fz }
-      for i = 1, n do
-        local p = { x = fx + (x - fx) * i / n, y = fy + (y - fy) * i / n, z = fz + (z - fz) * i / n }
-        if within(t, p.x, p.y, p.z, more) then return at end
-        at = p
-      end
-      return at
     end
   end
 end

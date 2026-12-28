@@ -62,6 +62,28 @@ do
   local p = reach.short(o, t[1], t[2], t[3])
   expect(p and p.x > t[1] + 4 and p.x < t[1] + 12, "a box: short of its side", p and p.x - t[1])
   expect(reach.short(o, t[1] + 9, t[2], t[3]) == nil, "beside the box: as asked")
+  -- The way really walked: a place asked for in the wall is walked to at the nearest
+  -- ground, and that lay in the exit's reach (as where Ragtok went out, 2026-12-27
+  -- 21:37:23; these ways are the map's own, by `wb route`).
+  o = obs_at(1, 189, 859.8, 1321.9, 18.7)
+  local ways = { { 859.8, 1321.9, 18.6 }, { 855.5, 1320.0, 18.8 }, { 855.4, 1315.1, 18.8 } }
+  wb.path = function() return { points = ways } end
+  p = reach.short(o, 860, 1315, 18.7)
+  expect(p and from(p) > 9.7 and from(p) < 12, "a place in the wall, its way ends in the reach: short of it", p and from(p))
+  ways = { { 859.8, 1321.9, 18.6 }, { 855.5, 1320.0, 18.8 }, { 851.2, 1309.1, 18.8 }, { 844.3, 1308.8, 18.8 }, { 844.0, 1311.7, 19.6 } }
+  p = reach.short(o, 847, 1313, 18.7)
+  expect(p and from(p) > 9.7, "a way that leads through the reach to beyond it: short of it", p and from(p))
+  ways = { { 859.8, 1321.9, 18.6 }, { 855.5, 1320.0, 18.8 }, { 851.2, 1320.0, 18.8 } }
+  expect(reach.short(o, 850, 1320, 18.7) == nil, "a way that keeps clear: as asked")
+  local asked = 0
+  wb.path = function() asked = asked + 1 return nil, "planning" end
+  expect(reach.short(o, 860, 1315, 18.7) == nil and asked == 1, "the way not known yet: as asked", asked)
+  expect(reach.short(obs_at(1, 189, 1000, 1400, 18), 1010, 1400, 18) == nil and asked == 1, "far from any exit: no way is worked out", asked)
+  o = obs_at(1, 189, 855.4, 1316.6, 18.8)
+  ways = { { 855.4, 1316.6, 18.8 }, { 855.5, 1330.0, 18.8 } }
+  wb.path = function() return { points = ways } end
+  expect(reach.short(o, 855.5, 1330, 18.8) == nil, "at its edge, and away from it: as asked")
+  wb.path = nil
   -- Every row's own exit lies in the reach of one of its map's ways out, or within ten yards of it; no stop does.
   for key, row in pairs(include("instances").instances) do
     for i, s in ipairs(row.stops or {}) do
