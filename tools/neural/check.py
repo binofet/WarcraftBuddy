@@ -359,3 +359,62 @@ with tempfile.TemporaryDirectory() as folder:
         guard.cancel()
         run.kill()
 print("serve.py deals advice per life by coin and logs every choice of both arms, with its odds")
+
+# The refusal head's trainer: a press is learned from the last frame that does not show it yet; one cut short is
+# not a refusal, one without an answer teaches nothing; and on matches with a plain rule (refused when the target
+# is far) the head finds the rule and says so of a match it never saw.
+import json
+import refusal
+
+
+def played_match(path):
+    """A stand-in for a recording: three matches of 60 presses, a press a second, and one press after the last."""
+    rng = np.random.default_rng(int(os.path.basename(path)[0]))
+    n = 181
+    f, p = np.concatenate([frame(t + 1) for t in range(n)]), np.zeros(n, wbrec.PRESS)
+    f["obs"]["units"]["distance"][:, 0] = np.where(rng.random(n) < 0.3, 38, 8)
+    p["id"], p["target"], p["pressed_ms"] = np.arange(n) + 1, WOLF, 1000 * np.arange(n) + 500
+    p["spell"] = np.where(rng.random(n) < 0.5, FROSTBOLT, FIREBALL)
+    far = f["obs"]["units"]["distance"][:, 0] > 20
+    p["stage"] = np.where(far, refusal.FAILED, refusal.LAUNCHED)
+    p["stage"][3], p["interrupted"][3], p["stage"][4], p["spell"][5] = refusal.FAILED, True, wbrec.STAGES.index("sent"), 999999
+    f["obs"]["presses"]["id"][7, 0], p["pressed_ms"][7] = 8, 7500         # This frame shows its own press already.
+    ours = [dict(guid=ME), dict(guid=100 + int(os.path.basename(path)[0]))]
+    return SimpleNamespace(obs=f["obs"], senses=f["senses"], time_ms=1000 * np.arange(n, dtype="u8"), final_presses=lambda: p,
+                           scores=[dict(time_ms=1000 * t, ended=e, players=ours) for t, e in ((0, False), (59, False), (60, True), (61, False), (120, True), (121, False), (179.9, True))])
+
+
+with tempfile.TemporaryDirectory() as folder:
+    names = features.SpellNames(sys.argv[1], [])
+    vocabulary = [names.of[FROSTBOLT], names.of[FIREBALL]]
+    torch.manual_seed(0)
+    policy, out = os.path.join(folder, "policy.pt"), os.path.join(folder, "head.pt")
+    torch.save(dict(model=Policy(len(vocabulary)).state_dict(), names=vocabulary, classes=[8], contract=wbrec.CONTRACT,
+                    senses=wbrec.SENSES, last_target=False, at_self=vocabulary), policy)
+    for new in ("new", "old"):
+        os.makedirs(os.path.join(folder, new))
+        open(os.path.join(folder, new, "1.wbrec"), "w").close()
+    read, wbrec.load = wbrec.load, played_match
+    argv, visible = sys.argv, torch.cuda.is_available
+    try:
+        torch.cuda.is_available = lambda: False
+        got = refusal.presses("1.wbrec")
+        assert got["lost"] == dict(no_answer=1, no_frame=0, not_in_book=1, target_unseen=0), got["lost"]
+        assert not got["refused"][3] and got["o"]["tick"][5] == 7 and got["o"]["tick"][6] == 9, got["o"]["tick"][:8]
+        assert len(got["slot"]) == 179 and (got["target"] == 1).all()
+        sys.argv = ["refusal.py", os.path.join(folder, "new"), argv[1], policy, out, "--hold-out", "1", "--also", os.path.join(folder, "old"), "--epochs", "16", "--batch", "16"]
+        with open(os.devnull, "w") as quiet:
+            told, sys.stdout = sys.stdout, quiet
+            try:
+                refusal.main()
+            finally:
+                sys.stdout = told
+    finally:
+        wbrec.load, sys.argv, torch.cuda.is_available = read, argv, visible
+    report = json.load(open(os.path.join(folder, "head.json")))
+    own = report["held_out_own"]
+    assert report["held_out_advised"]["presses"] == 0 and own["presses"] == 60 and own["refused"] > 9, own
+    assert own["caught"] > 0.9 * own["refused"] and own["good_withheld"] < 0.1 * (60 - own["refused"]), (own, report["tune_loss"])
+    assert [v["open_match"] for v in report["lost"].values()] == [1, 1], report["lost"]
+    serve.Adviser(policy, sys.argv[1], device="cpu", refusal=out)            # The service takes it as it is.
+print("refusal.py learns which presses the server refuses, and is scored on a match it never saw")
