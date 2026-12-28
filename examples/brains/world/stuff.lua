@@ -56,6 +56,14 @@ local function list(obs, s, stock)
     end
   end
   for entry in pairs(type(s.stuff_up) == "table" and s.stuff_up or {}) do if not up[entry] then wb.post(board(entry, side), nil) end end
+  -- A scribe asks for plants of any kind: which there are to be had stands on a board of its own.
+  local herbs = {}
+  for _, g in ipairs(goods) do
+    local f = wb.item(g.entry)
+    if f and f.class == 7 and f.subclass == HERB then herbs[#herbs + 1] = g.entry end
+  end
+  if #herbs > 0 or s.stuff_herbs then wb.post("stuffherbs" .. side, #herbs > 0 and { at = math.floor(obs.time / 300) * 300, kinds = herbs } or nil) end
+  s.stuff_herbs = #herbs > 0 or nil
   s.goods, s.stuff_up = goods, up
 end
 
@@ -79,17 +87,26 @@ local function offer(obs, s, entry, most)
   end
   return best
 end
--- Plants for a scribe: the lowest kind an artisan has too many of.
+-- Plants for a scribe: the lowest kind an artisan has too many of, or one of us who gathers them offers.
 local function herb(obs, s)
   local best, low
-  for _, one in ipairs(supply.sellers(obs)) do
-    for _, g in ipairs(one.shop.goods or {}) do
-      local f = wb.item(g.entry)
-      if f and f.class == 7 and f.subclass == HERB and g.stock >= STACK and workshop.mills(g.entry) and not workshop.barred(obs, g.entry) and (not low or (f.item_level or f.level or 0) < low) then
-        local o = offer(obs, s, g.entry, M.worth(g.entry))
-        if o then best, low = o, f.item_level or f.level or 0 end
-      end
+  local seen = {}
+  local function see(entry)
+    if seen[entry] then return end
+    seen[entry] = true
+    local f = wb.item(entry)
+    if f and f.class == 7 and f.subclass == HERB and workshop.mills(entry) and not workshop.barred(obs, entry) and (not low or (f.item_level or f.level or 0) < low) then
+      local o = offer(obs, s, entry, M.worth(entry))
+      if o and o.stock >= STACK then best, low = o, f.item_level or f.level or 0 end
     end
+  end
+  for _, one in ipairs(supply.sellers(obs)) do
+    for _, g in ipairs(one.shop.goods or {}) do if g.stock >= STACK then see(g.entry) end end
+  end
+  local name = "stuffherbs" .. supply.side(obs)
+  for _, who in ipairs(wb.posters(name)) do
+    local g = wb.posted(name, who)
+    if type(g) == "table" and type(g.kinds) == "table" and math.abs(obs.time - (g.at or 0)) < FRESH then for _, entry in ipairs(g.kinds) do see(entry) end end
   end
   return best
 end

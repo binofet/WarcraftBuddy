@@ -19,6 +19,10 @@ local protect = include("keep")
 -- The game's skill lines that make things. Primary ones take one of two places.
 M.CRAFTS = { [164] = "Blacksmithing", [165] = "Leatherworking", [171] = "Alchemy", [197] = "Tailoring", [202] = "Engineering",
              [333] = "Enchanting", [755] = "Jewelcrafting", [773] = "Inscription", [129] = "First Aid" }
+-- And what is taken up like a craft but only gathers (mine.lua), for those who work it to buy: of 173 alchemists and 165
+-- scribes none but the artisans picked a plant (28 Dec).
+M.FIELD = { [182] = "Herbalism" }
+function M.title(line) return M.CRAFTS[line] or M.FIELD[line] end
 -- The tool each wants in the bags from the first piece on. (Which recipe wants which the client does not say yet.)
 M.TOOLS = { [164] = 5956, [202] = 5956, [755] = 20815, [773] = 39505 }
 -- Tools a craftsman makes for itself, an enchanter's rods and an engineer's spanner: one is enough.
@@ -54,6 +58,10 @@ local function skills()
   return out
 end
 M.skills = skills
+-- What we have of any line, a gathering one too: { value =, max = } or nil.
+function M.skill(line)
+  for _, s in ipairs(wb.skills and wb.skills() or {}) do if s.id == line then return { value = s.value or 0, max = s.max or 0 } end end
+end
 
 local effects = {}
 local function effect(spell)
@@ -339,6 +347,7 @@ end
 function M.bits() return store().bits end
 
 function M.idle(line)
+  if M.FIELD[line] then local f = M.skill(line) return f ~= nil and f.max > 0 and f.value >= f.max end
   local b = book
   local s = b and b.skills[line]
   if not s then return false end
@@ -478,6 +487,7 @@ function M.sign(obs)
   if hung or not wb.post then return end
   hung = true
   for line in pairs(skills()) do wb.post(board(line, obs), { skill = line }) end
+  for line in pairs(M.FIELD) do if M.skill(line) then wb.post(board(line, obs), { skill = line }) end end
 end
 local function few(obs, line) return #(wb.posters and wb.posters(board(line, obs)) or {}) end
 function M.signed(obs, line) if wb.post then wb.post(board(line, obs), { skill = line }) end end
@@ -498,13 +508,14 @@ function M.choose(obs, crafts, place_of, knows, far)
   for line in pairs(M.CRAFTS) do
     if line ~= 129 then n_of[line] = few(obs, line) all_of, kinds = all_of + n_of[line], kinds + 1 end
   end
+  for line in pairs(M.FIELD) do n_of[line] = few(obs, line) all_of, kinds = all_of + n_of[line], kinds + 1 end
   for _, craft in ipairs(crafts) do
     local n = n_of[craft.line]
     local d = place_of(craft, n <= all_of / kinds and far or nil)
     local good = d and (1 + (gathers[craft.line] and 1 or 0) + (worn == craft.line and 1 or 0)) / (1 + n)
     if good and (not best or good > best.good or good == best.good and d < best.d) then best = { craft = craft, good = good, d = d, n = n } end
   end
-  if best then wb.log(string.format("trade: %s it shall be: %d of our side have it, a teacher %.0f yd off", M.CRAFTS[best.craft.line], best.n, best.d)) end
+  if best then wb.log(string.format("trade: %s it shall be: %d of our side have it, a teacher %.0f yd off", M.title(best.craft.line), best.n, best.d)) end
   return best and best.craft
 end
 
