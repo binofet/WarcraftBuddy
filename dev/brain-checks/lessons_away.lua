@@ -333,4 +333,8 @@ end)
 ranked(60, 75, { money = 3000, asks = 90000 })
 expect(round() and not W.got and W.map == 1 and has("the next rank was not to be had: home"), "dearer than we thought: one visit, and home", all())
 W.x, W.y = 6400, 500 step(400) expect(W.rides == 1, "and not off again at once", all())
+-- Too dear at the last visit, and only the money has come since: with the flights paid and the price put by, no turning round before Farii.
+ranked(60, 75, { money = 1120 }) memory.trades = { want = {}, keep = {}, later = {}, taught = { ["755"] = { value = 60, dear = 500 } } }
+step(300, far) W.money = W.money - 420
+expect(round() and W.got, "the money has come: flights paid, and learnt", all())
 if bad > 0 then error("failed: " .. bad) end

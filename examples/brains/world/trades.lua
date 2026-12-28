@@ -231,12 +231,13 @@ function M.nobody(obs, line)
 end
 function M.affords(obs, cost) return budget(obs) >= cost end
 -- Over there: to the teacher p, by trades.step. "learnt", "busy" while a way of ours is on, or "going" as it sets out (again: may it).
--- max: come for the next rank, with the skill's ceiling at this; one visit that brought none is enough.
-function M.visit(obs, line, p, again, max)
+-- max: come for the next rank, with the skill's ceiling at this; one visit that brought none is enough. first: none
+-- made yet over there; then `due` is not asked, for with the flights paid and the price put by it finds the money short (Malfurion).
+function M.visit(obs, line, p, again, max, first)
   local t = state()
   if t.job then return "busy" end
   if has_line(line) and (not max or ((workshop.skills()[line] or {}).max or 0) > max) then t.abroad = nil return "learnt" end
-  if not again or max and not M.due(obs, line) then return nil end
+  if not again or max and not first and not M.due(obs, line) then return nil end
   local c = craft_of(line)
   t.job = { craft = c.spell, lesson = c.lesson, need = "learn", line = line, entry = p.entry, at = { entry = p.entry, map = p.map, x = p.x, y = p.y, z = p.z },
             since = obs.tick, far = true }

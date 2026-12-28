@@ -249,7 +249,7 @@ function M.step(obs, m, d, start)
   if obs.map ~= f.to and not (f.home and f.by and obs.map == f.by) then return false end
   if not f.home and f.craft then
     local p = (M.CRAFT_TEACHERS[f.craft] or {})[d.side(obs)]
-    local how = p and d.visit(obs, f.craft, p, f.tries < TRIES, f.max)
+    local how = p and d.visit(obs, f.craft, p, f.tries < TRIES, f.max, f.tries == 0)
     if how == "busy" then return false end                -- trades.lua's way: errands.lua goes on with it
     if how == "going" then f.tries = f.tries + 1 d.keep(obs, m) return true end
     f.home, f.learned = true, how == "learnt" and 1 or 0
