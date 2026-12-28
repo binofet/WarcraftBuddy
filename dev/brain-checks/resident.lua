@@ -1487,6 +1487,16 @@ do
     state = "riding"
     a = on(3, 49, 1, function(o) o.in_combat = true end)
     expect(rides == 3 and a == nil, "aboard, the far map already: still the boat's, no town asked for", tostring(a) .. " " .. rides)
+    -- A lift on the way to the pier, as wb.transports() shows one: ours to step off, not the boat to wait on.
+    local off, up = 0, false
+    put("transports", function() return { { guid = "1f", entry = 11898, lift = true, waiting = up, map = 1, x = -4665, y = -1828, z = up and 86 or -44, stops = {} } } end)
+    put("alight", function() off = off + 1 return true end)
+    on(3, 49, 1)
+    expect(rides == 0 and off == 0, "on a lift that moves: the boat is not asked, and we stand", rides .. " " .. off)
+    up = true
+    on(1, 49, 1)
+    expect(rides == 0 and off == 1, "it stands at a landing: off it", rides .. " " .. off)
+    for _, k in ipairs({ "transports", "alight" }) do put(k, function() return {} end) end
     state = "there"
     ground = { [-7158] = { 40, 45 } }
     put("services", function(f) return (f == 0x10000 or f == 0x2000) and { TANARIS } or {} end)

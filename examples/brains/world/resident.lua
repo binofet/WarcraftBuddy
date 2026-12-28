@@ -302,6 +302,9 @@ local function off_the_map(obs)
       if unit.targeting_me and unit.hostile and not unit.dead then return false end
     end
   end
+  -- A lift on the way to the pier is no boat: ride.lua takes whatever carries us for its own, and Valtok and Valgor stood on
+  -- the Great Lift waiting for Theramore (27 and 28 Dec, once from 12:41 until past 14:29). Off it by lifts.lua's rule first.
+  if include("lifts").aboard(obs) then return true end
   local state = route.orb and by_orb(obs, route) or not route.orb and ride.step(obs, route, travel.to)
   if state ~= "there" and state ~= "failed" then return true end
   wb.log(state == "there" and "resident: across by the " .. route.name .. ": a town here" or "resident: the " .. route.name .. " came to nothing: again in half an hour")
