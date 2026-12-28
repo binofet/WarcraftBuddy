@@ -9641,8 +9641,8 @@ function decide(obs)
     memory.branch = "off what the fight planted"
     return
   end
-  if #foes == 0 and party and include("uncurse").step(obs, camp) then
-    memory.waited = obs.tick
+  if party and include("uncurse").step(obs, camp, #foes > 0) then
+    if #foes == 0 then memory.waited = obs.tick end
     memory.branch = "a curse to take off"
     return
   end
