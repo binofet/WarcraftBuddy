@@ -228,7 +228,11 @@ expect(got and #got.hand_in == 1, "as many killed as came through: not", got and
 got = try({ a = { ["493 " .. name] = { killed = 25 } }, b = { ["493 " .. name] = { paid = 24 } }, c = { ["493 " .. name] = { paid = 25 } } }, 25)
 expect(got and #got.hand_in == 2, "more came through than were killed: taken", got and #got.hand_in)
 got = try({ a = { ["493 " .. name] = { killed = 24 } } }, 25)
-expect(got and #got.hand_in == 2, "killed at a lower level than ours: taken", got and #got.hand_in)
+expect(got and #got.hand_in == 2, "killed at a lower level than ours, by nobody known: taken", got and #got.hand_in)
+got = try({ a = { ["493 " .. name] = { killed = 24, by = 26 } } }, 25)
+expect(got and #got.hand_in == 1, "killed at a lower level by one over us: not", got and #got.hand_in)
+got = try({ dunzin = { ["493 " .. name] = { killed = 25, by = 27 } }, b = { ["493 " .. name] = { paid = 24 } }, c = { ["493 " .. name] = { paid = 25 } } }, 25)
+expect(got and #got.hand_in == 1, "it killed us ourselves: not again, however many came through", got and #got.hand_in)
 got = try({ a = { ["493 " .. name] = { killed = 25 } }, b = { ["493 " .. name] = { paid = 28 } }, c = { ["493 " .. name] = { paid = 29 } } }, 25)
 expect(got and #got.hand_in == 1, "who came through at a higher level says nothing for us", got and #got.hand_in)
 got = try({ a = { ["493 another boat"] = { killed = 25 } } }, 25)
@@ -236,8 +240,13 @@ expect(got and #got.hand_in == 2, "killed on the way from another pier: taken", 
 got = try({ a = "x", b = { ["493 " .. name] = 5 }, c = { ["493 " .. name] = { killed = "x" } } }, 25)
 expect(got and #got.hand_in == 2, "entries of another shape: passed over", got and #got.hand_in)
 expect(not try({}, 30, { 502 }), "502 by the camp of Dalaran at 30: not (the log of 27 Dec)", got)
-expect(table.concat(said, "|"):find("quest 502 not taken over the sea: 2 of ours killed", 1, true), "and says why", said[#said])
-expect(try({}, 31, { 502 }), "a level on: tried again", said[#said])
+expect(table.concat(said, "|"):find("quest 502 not taken over the sea: 3 of ours killed", 1, true), "and says why", said[#said])
+expect(not try({ zesnus = { ["502 Undercity-Orgrimmar zeppelin"] = { killed = 31 } } }, 31, { 502 }), "nor at 31, where it had been let through (Zesnus)")
+expect(table.concat(said, "|"):find("4 of ours killed", 1, true), "for the deaths, his own and the three of the log", said[#said])
+got = try({ a = { ["493 " .. name] = { killed = 24, by = 26 } } }, 26)
+expect(got and #got.hand_in == 1, "at the level of the strongest that did it: not", got and #got.hand_in)
+got = try({ a = { ["493 " .. name] = { killed = 24, by = 26 } } }, 27)
+expect(got and #got.hand_in == 2, "above it: taken", got and #got.hand_in)
 -- What we post ourselves.
 local _, _, at = try({ dunzin = { ["7 x"] = { paid = 3 } } }, 25)
 local land = { map = 0, x = 2064, y = 289, z = 97, quests = held(493, 1065) }
@@ -249,5 +258,15 @@ expect(board.dunzin["493 " .. name].paid == 25 and board.dunzin["7 x"].paid == 3
 memory.stats.deaths = memory.stats.deaths + 1
 sea.step(obs(at + 2, land), walk)
 expect(board.dunzin["1065 " .. name].killed == 25, "killed on the way: posted")
+memory.life.felled = { by = 33 }
+sea.landed(obs(at + 3, land), { name = name, hand_in = { { id = 1065, map = 0, x = -7, y = -899, z = 58, xp = 1, level = 18 } } }, HUBS[2])
+memory.stats.deaths = memory.stats.deaths + 1
+sea.step(obs(at + 4, land), walk)
+expect(board.dunzin["1065 " .. name].by == 33, "with the level of the strongest that did it")
+board.dunzin["1065 " .. name], memory.life.felled = nil, { by = 33, players = true }
+sea.landed(obs(at + 5, land), { name = name, hand_in = { { id = 1065, map = 0, x = -7, y = -899, z = 58, xp = 1, level = 18 } } }, HUBS[2])
+memory.stats.deaths = memory.stats.deaths + 1
+sea.step(obs(at + 6, land), walk)
+expect(board.dunzin["1065 " .. name] == nil, "killed by players: nothing said of the way")
 expect(off, "as shipped: nobody sets out")
 if bad > 0 then error(bad .. " wrong") end

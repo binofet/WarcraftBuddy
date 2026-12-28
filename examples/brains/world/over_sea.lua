@@ -162,33 +162,38 @@ local function between(obs, pier, t)
   return high
 end
 
--- How the way from the pier to the taker went for all of us: each posts its own last outcome for a quest and a ride, and
--- the level it had (a board on the disk: all groups read it, and it outlives a restart). Where as many of our level or
--- higher were killed on it as came to the taker at our level or lower, it is not tried. The ground alone does not tell:
--- the Dalaran camp on the way to 502 is of 31 to 35, fair for one of 30, but they come three and four at once. Of four who
--- went from the Undercity's tower two died there and two came through (27 Dec, 05:37 to 10:20; before there was a board).
+-- How the way from the pier to the taker went for all of us: each posts its own last outcome for a quest and a ride (a
+-- board on the disk: all groups read it, and it outlives a restart): `paid`, the level it had, or `killed`, with `by`, the
+-- level of the strongest creature that did it. A death speaks to everybody no higher than that creature; who came to the
+-- taker, to those of its level and over. Where as many were killed as came through, it is not tried, and never by one it
+-- killed itself. The ground alone does not tell: the Dalaran camp on the way to 502 is of 31 to 35, fair for one of 30,
+-- but they come three and more at once. At first a death spoke only to its own level and below: at 31 the two deaths at
+-- 30 no longer counted while both who came through did, and Zesnus was sent there twice and died twice (27 Dec).
 local BOARD = "seaways"
-local BEFORE = { ["502 Undercity-Orgrimmar zeppelin"] = { { killed = 30 }, { killed = 30 }, { paid = 30 }, { paid = 28 } } }
-local function went(id, ride, how, level)
+-- From the log of 27 Dec, 05:37 to 15:12: Ronnus, Kesgor, Nunnus, Jardan, Zesnus.
+local BEFORE = { ["502 Undercity-Orgrimmar zeppelin"] = { { paid = 28 }, { paid = 30 }, { killed = 30, by = 35 }, { killed = 30, by = 34 }, { killed = 31, by = 35 } } }
+local function went(id, ride, how, level, by)
   if not ride then return end
   local mine = wb.posted(BOARD, string.lower(wb.name or ""))
   if type(mine) ~= "table" then mine = {} end
-  mine[id .. " " .. ride] = { [how] = level }
+  mine[id .. " " .. ride] = { [how] = level, by = by }
   wb.post(BOARD, mine)
 end
 local function outcomes(key, level)
-  local killed, paid = 0, 0
+  local killed, paid, me = 0, 0, false
   local function count(o)
-    if type(o) ~= "table" then return end
-    if type(o.killed) == "number" and o.killed >= level then killed = killed + 1 end
+    if type(o) ~= "table" then return false end
     if type(o.paid) == "number" and o.paid <= level then paid = paid + 1 end
+    if type(o.killed) ~= "number" or math.max(o.killed, type(o.by) == "number" and o.by or 0) < level then return false end
+    killed = killed + 1
+    return true
   end
   for _, o in ipairs(BEFORE[key] or {}) do count(o) end
   for _, who in ipairs(wb.posters(BOARD) or {}) do
     local entry = wb.posted(BOARD, who)
-    count(type(entry) == "table" and entry[key])
+    if count(type(entry) == "table" and entry[key]) and who == string.lower(wb.name or "") then me = true end
   end
-  return killed, paid
+  return killed, paid, me
 end
 
 function M.choose(obs, side)
@@ -246,8 +251,8 @@ function M.choose(obs, side)
   local deadly = false
   for _, t in ipairs(best.list) do
     local key = t.id .. " " .. best.route.name
-    local killed, paid = outcomes(key, obs.level)
-    if killed > 0 and killed >= paid then
+    local killed, paid, me = outcomes(key, obs.level)
+    if me or killed > 0 and killed >= paid then
       s.no_way = type(s.no_way) == "table" and s.no_way or {}
       s.no_way[key], deadly = obs.level, true
       wb.log(string.format("quest %d not taken over the sea: %d of ours killed between %s and its taker, %d came to it", t.id, killed, best.route.name, paid))
@@ -340,7 +345,11 @@ function M.step(obs, walk)
     return #list > 0
   end
   local deaths = memory.stats and memory.stats.deaths or 0
-  if deaths > (s.deaths or deaths) then s.deaths = deaths went(t.id, s.by, "killed", obs.level) return without("killed on the way") end
+  if deaths > (s.deaths or deaths) then s.deaths = deaths 
+    -- Killed by players it says nothing of the way.
+    local felled = type(memory.life) == "table" and type(memory.life.felled) == "table" and memory.life.felled or {}
+    if not felled.players then went(t.id, s.by, "killed", obs.level, felled.by) end
+    return without("killed on the way") end
   if quest.deliver(obs, walk) then return true end
   local how = walk(obs, t, 5)
   if how == "going" then return true end

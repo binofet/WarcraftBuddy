@@ -2780,6 +2780,7 @@ local function witness(obs)
       wb.log("last presses: " .. (#last > 0 and table.concat(last, " ") or "none"))
     end
     if f and f.n > 0 then quest.fought(obs, false, f.n) end
+    s.felled = f and { by = f.clevel, players = f.players } or s.felled      -- the strongest of those creatures (over_sea.lua)
     -- One creature, and we began the fight whole: the ground is too much for us (quest.lua fell). A quarter of our
     -- strength in the sickness says nothing of the ground.
     s.lone_loss = f and f.n == 1 and not f.players and f.hp >= 100 and not f.sick or nil
@@ -2909,7 +2910,7 @@ local function witness(obs)
   for _, u in ipairs(obs.units) do
     if on_us(u) then
       by[#by + 1] = (u.name or u.entry) .. " " .. u.level .. (u.is_player and " (player)" or "")
-      if u.is_player then f.players, f.plevel = true, math.max(f.plevel or 0, u.level or 0) end
+      if u.is_player then f.players, f.plevel = true, math.max(f.plevel or 0, u.level or 0) else f.clevel = math.max(f.clevel or 0, u.level or 0) end
     end
     -- One far above us on us: if we die, it is dreaded (Son of Arugal, 20, on Dunsyn at 15).
     if on_us(u) and not u.is_player and might(u) >= obs.level + 4 then
