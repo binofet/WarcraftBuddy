@@ -3921,11 +3921,14 @@ local function speak(obs, npc, t)
     return true
   end
   if obs.moving then wb.stop() return true end
-  local d = wb.dialog and wb.dialog()
+  local answer = include("answered").to(obs, t.sent)   -- (the menu the client still holds may be last week's)
+  if answer == "waiting" then return true end
+  local d = answer == "yes" and wb.dialog and wb.dialog()
   if t.asked and d and d.npc == npc.guid and not d.closed and d.options and d.options[1] then
     if t.picked and obs.tick - t.picked < 8 then return true end
     t.picked = obs.tick
-    wb.gossip_select(npc.guid, d.options[1].index)
+    local _, sent = wb.gossip_select(npc.guid, d.options[1].index)
+    t.sent = sent
     say(obs, string.format("said to %s: %s", npc.name or npc.entry, d.options[1].text or "yes"))
     t.said, t.hello, t.said_at = true, obs.tick, t.tries                                   -- another menu may follow: answered, not greeted anew
     return true
@@ -3936,7 +3939,8 @@ local function speak(obs, npc, t)
   if t.said and t.tries - (t.said_at or 0) >= 3 then t.chosen = obs.tick return true end
   if t.tries >= 12 then return false end
   t.tries, t.hello, t.asked = t.tries + 1, obs.tick, true
-  wb.quest_hello(npc.guid)
+  local _, sent = wb.quest_hello(npc.guid)
+  t.sent = sent
   return true
 end
 
