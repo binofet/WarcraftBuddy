@@ -36,16 +36,19 @@ local function run(opt)
   local camp = include("camp")
   local quick = 0
   include("class").support = function() quick = quick + 1 hp = hp + 1500 return true end   -- the shield: no cast time
+  local most = opt.shape and 7313 or 6493
   for i = 1, 80 do
     W.t = 100 + i / 4
     W.left = math.max(0, W.left - 0.25)
     if W.left > 0 and i % (4 * (opt.gap or 3)) == 2 then hp = hp - (opt.hit or 947) end
-    if cast and W.t >= cast then hp, heals, cast = math.min(6493, hp + 2500), heals + 1, nil end
+    if opt.once and i == 6 then hp = hp - opt.once end
+    if opt.shape and i == 6 then hp, most = hp - 820, 6493 end
+    if cast and W.t >= cast then hp, heals, cast = math.min(most, hp + 2500), heals + 1, nil end
     if hp <= 0 then break end
     local o = { tick = 1000 + i, time = W.t, guid = "me", class = 5, level = 64, x = 0, y = 0, z = 0, health = 5000, max_health = 5315, power = 1700, max_power = 6578, base_mana = 2500,
                 power_type = 0, in_combat = opt.fight or false, moving = false, dead = false, ghost = false, units = {}, auras = {}, presses = {}, items = {}, free_slots = 9,
                 casting_spell = cast and 25314 or nil,
-                party = { { guid = "T", name = "Ouldan", in_view = true, dead = false, distance = opt.far or 7, health = hp, max_health = 6493 } } }
+                party = { { guid = "T", name = "Ouldan", in_view = true, dead = false, distance = opt.far or 7, health = hp, max_health = most } } }
     camp.consume(o, true)
   end
   return { hp = hp, heals = heals, drank = drank, said = table.concat(said, " | "), n = #said, quick = quick }
@@ -78,4 +81,12 @@ r = run({ hp = 916, hit = 750, says = 750, left = 4, gap = 2 })
 expect(r.hp > 0 and r.quick > 0, "dead before a slow heal lands, no strike seen yet: what the class does for the nearly dead", show(r) .. " quick " .. r.quick)
 r = run({ told = true })
 expect(r.hp > 0 and r.quick == 0, "time enough for the slow heal: that one", r.quick)
+-- A druid tank out of bear form: 820 health less and as much less at most, no strike
+-- (Nordan, the Lower Spire, 2026-12-28 01:22:04: healed at full health for five minutes).
+r = run({ shape = true, hp = 7313, hit = 0, left = 299 })
+expect(r.heals == 0 and r.drank ~= nil, "out of bear form at full health: the drink", show(r))
+r = run({ shape = true, hp = 5000, hit = 0, left = 299 })
+expect(r.heals == 1 and r.drank ~= nil, "hurt as well, and by the data alone it would die: one heal, then the drink", show(r))
+r = run({ hp = 6493, hit = 0, once = 820, left = 299 })
+expect(r.heals == 1 and r.drank ~= nil, "one strike and none after it: healed to the full, then the drink", show(r))
 if bad > 0 then error("failed: " .. bad) end
