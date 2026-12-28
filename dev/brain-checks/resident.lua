@@ -691,14 +691,25 @@ do
   decide(at(9002, INN.x + 200, INN.y))
   expect(dest == nil and reached == 1, "a leave on: no homecoming", tostring(dest))
   memory.resident.home_done = true
-  -- Sick, the stone ready, home 150 yd off and then 2,000 yd off: neither walked nor hearthed to.
+  -- Sick, home 150 yd off and then 2,000 yd off, no other inn near: home by the stone, never on foot (48 of 100 who
+  -- waited in the open were killed, 15 of those who took the stone: 27 Dec). Without a stone it waits where it is.
   for i, d in ipairs({ 150, 2000 }) do
-    start(THERE)
-    wb.services = function(flags) if flags == 0x10000 then return { { entry = INN.entry, x = INN.x, y = INN.y, z = INN.z, distance = d } } end return {} end
-    local o = at(9010 + i, INN.x + d, INN.y)
-    o.auras, o.items = SICK, { stone }
-    decide(o)
-    expect(dest == nil and #uses == 0 and reached == 1 and memory.resident.sick.no_way == true, "a leave on, sick " .. d .. " yd from home: no walk and no stone, it waits where it is", #uses)
+    for _, has in ipairs({ true, false }) do
+      start(THERE)
+      wb.services = function(flags) if flags == 0x10000 then return { { entry = INN.entry, x = INN.x, y = INN.y, z = INN.z, distance = d } } end return {} end
+      local o = at(9010 + 2 * i + (has and 0 or 1), INN.x + d, INN.y)
+      o.auras, o.items = SICK, has and { stone } or {}
+      decide(o)
+      if has then
+        expect(dest == nil and #uses == 1 and uses[1] == stone.guid and not memory.resident.sick.no_way, "a leave on, sick " .. d .. " yd from home: by the stone, not on foot", #uses)
+        o = at(9100 + i * 100, INN.x + 5, INN.y)
+        o.auras, o.items = SICK, { stone }
+        decide(o)
+        expect(dest == nil and #uses == 1 and memory.resident.sick.arrived ~= nil and not memory.resident.sick.no_way, "and there it stays till well", #uses)
+      else
+        expect(dest == nil and #uses == 0 and reached == 1 and memory.resident.sick.no_way == true, "a leave on, sick " .. d .. " yd from home, no stone: no walk, it waits where it is", #uses)
+      end
+    end
   end
   start(THERE)
   wb.services = function(flags) if flags == 0x10000 then return { { entry = INN.entry, x = THERE.x, y = THERE.y, z = 10, distance = 120 } } end return {} end
